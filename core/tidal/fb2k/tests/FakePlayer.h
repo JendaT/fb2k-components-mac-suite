@@ -58,6 +58,10 @@ struct World {
     std::string playlistFailure;
     std::string hintFailure;
     std::function<void()> onHints;                     // on the thread that asks for a list of hints
+    /// Tags being written. Nothing happens to them without it.
+    std::function<void(const std::vector<std::string> &paths, const service_ptr_t<file_info_filter> &filter, t_uint32 flags, const completion_notify_ptr &done)> onTags;
+    bool hasNoPaths = false;                           // no address can be made of a path
+    std::string profile;                               // the folder
 
     void line(const std::string &s) { written += "  " + s + "\n"; }
     bool onMain() const { return std::this_thread::get_id() == mainThread; }
@@ -116,7 +120,7 @@ struct NetStream : file {
 
 struct Network : filesystem {
     bool get_canonical_path(const char *path, pfc::string_base &out) override {
-        out = path;
+        out = world().hasNoPaths ? "" : path;
         return true;
     }
     bool is_our_path(const char *path) override { return std::string_view(path).starts_with("https://"); }
@@ -396,6 +400,11 @@ struct LibraryIo : metadb_io_v2 {
         for (t_size i = 0; i < tracks.get_count(); ++i) out += std::string(" ") + tracks[i]->get_path();
         world().line(out + ", type " + std::to_string(type) + " flags " + std::to_string(flags));
     }
+    void update_info_async(metadb_handle_list_cref tracks, service_ptr_t<file_info_filter> filter, fb2k::hwnd_t, t_uint32 flags, completion_notify_ptr done) override {
+        std::vector<std::string> paths;
+        for (t_size i = 0; i < tracks.get_count(); ++i) paths.push_back(tracks[i]->get_path());
+        if (world().onTags) world().onTags(paths, filter, flags, done);
+    }
 
     // Not asked for.
     bool is_busy() override { return false; }
@@ -411,7 +420,6 @@ struct LibraryIo : metadb_io_v2 {
     void hint_reader(service_ptr_t<input_info_reader>, const char *, abort_callback &) override {}
     void path_to_handles_simple(const char *, metadb_handle_list_ref) override {}
     void dispatch_refresh(metadb_handle_list_cref) override {}
-    void update_info_async(metadb_handle_list_cref, service_ptr_t<file_info_filter>, fb2k::hwnd_t, t_uint32, completion_notify_ptr) override {}
     void rewrite_info_async(metadb_handle_list_cref, fb2k::hwnd_t, t_uint32, completion_notify_ptr) override {}
     void remove_info_async(metadb_handle_list_cref, fb2k::hwnd_t, t_uint32, completion_notify_ptr) override {}
 };
@@ -603,7 +611,7 @@ struct Program final : foobar2000_api {
     bool assert_main_thread() override { return true; }
     bool is_main_thread() override { return world().onMain(); }
     bool is_shutting_down() override { return false; }
-    const char *get_profile_path() override { return ""; }
+    const char *get_profile_path() override { return world().profile.c_str(); }
     bool is_initializing() override { return false; }
     bool is_portable_mode_enabled() override { return false; }
     bool is_quiet_mode_enabled() override { return false; }

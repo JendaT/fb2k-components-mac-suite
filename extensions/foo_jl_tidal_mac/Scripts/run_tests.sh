@@ -129,6 +129,48 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/sync_tests"
 
+# What saving tracks leaves on the disk, on one thread that the test drives. Its queue, downloads and ffmpeg are the test's.
+echo "==> Compiling unit tests (Saver)..."
+clang++ "$CORE_TARGET" "${CORE_INCLUDES[@]}" "${OBJCXX_FLAGS[@]}" -DFOOBAR2000_HAVE_CFG_VAR_LEGACY=1 \
+    -isystem "$SDK_DIR" -isystem "$SDK_DIR/foobar2000" -isystem "$SDK_DIR/pfc" -include "$PROJECT_DIR/Tests/SaverGcd.h" \
+    -c "$PROJECT_DIR/src/Integration/TidalLibrarySaver.mm" -o "$TEST_BUILD_DIR/TidalLibrarySaver.o"
+core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+    "$PROJECT_DIR/Tests/SaverTests.mm" \
+    "$PROJECT_DIR/src/Integration/TidalSaveMenu.mm" \
+    "$PROJECT_DIR/src/Services/TidalStreamResolver.mm" \
+    "$PROJECT_DIR"/src/API/{TidalAPI,TidalRequestHandle,TidalSession}.mm \
+    "$PROJECT_DIR"/src/Core/{TidalSearchResults,TidalModels,TidalErrors}.mm \
+    "$CORE_DIR/fb2k/TidalConfig.cpp" "$CORE_ROOT/shared/mac/MacFiles.cpp" \
+    -Xlinker "$TEST_BUILD_DIR/TidalLibrarySaver.o" \
+    "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
+    -o "$TEST_BUILD_DIR/saver_tests"
+
+echo "==> Compiling unit tests (DownloadPanel)..."
+core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+    "$PROJECT_DIR/Tests/DownloadPanelTests.mm" \
+    "$PROJECT_DIR/src/UI/TidalDownloadPanel.mm" \
+    "${LINK_FLAGS[@]}" \
+    -o "$TEST_BUILD_DIR/download_panel_tests"
+
+echo "==> Compiling unit tests (Lookup)..."
+core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+    "$PROJECT_DIR/Tests/LookupTests.mm" \
+    "$PROJECT_DIR"/src/API/{TidalAPI,TidalRequestHandle,TidalSession}.mm \
+    "$PROJECT_DIR"/src/Core/{TidalSearchResults,TidalModels,TidalErrors}.mm \
+    "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
+    -o "$TEST_BUILD_DIR/lookup_tests"
+
+# The preferences page, with the sign-in's rig. The test stands in for the clock.
+echo "==> Compiling unit tests (Prefs)..."
+core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+    "$PROJECT_DIR/Tests/PrefsTests.mm" \
+    "$PROJECT_DIR/src/UI/TidalPreferencesController.mm" \
+    "$PROJECT_DIR/src/Services/TidalAuthService.mm" \
+    "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalTrackInfo}.cpp \
+    "${API_CLIENT_SOURCES[@]}" -Xlinker "$TEST_BUILD_DIR/MacExecutor.o" -Xlinker "$TEST_BUILD_DIR/MacSecrets.o" \
+    "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
+    -o "$TEST_BUILD_DIR/prefs_tests"
+
 echo "==> Compiling unit tests (Bridge)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/BridgeTests.mm" \
@@ -177,6 +219,10 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/auth_service_tests"
 "$TEST_BUILD_DIR/player_tests"
 "$TEST_BUILD_DIR/sync_tests"
+"$TEST_BUILD_DIR/saver_tests"
+"$TEST_BUILD_DIR/download_panel_tests"
+"$TEST_BUILD_DIR/lookup_tests"
+"$TEST_BUILD_DIR/prefs_tests"
 
 core_tests_build
 core_tests_run

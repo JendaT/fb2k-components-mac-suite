@@ -1,0 +1,461 @@
+# What looking up tempo and key does, scenario by scenario. See ../../fb2k/tests/LookupScenarios.h.
+# Recorded, never edited.
+== tracks of TIDAL's
+  > A asks for t1 t2 https://tidal.com/browse/track/3?u
+  > asked
+  GET /v1/tracks/1
+  < 200 GET /v1/tracks/1
+  log Lookup id:1: found via track id, bpm 123.5, key 'F#m'
+  A: t1 found by id, 123.456 BPM, "F#m", track 1
+  GET /v1/tracks/2
+  < 200 GET /v1/tracks/2
+  log Lookup id:2: found via track id, bpm 0.0, key ''
+  A: t2 found by id, track 2
+  GET /v1/tracks/3
+  < 200 GET /v1/tracks/3
+  log Lookup id:3: found via track id, bpm 90.0, key 'D Dorian'
+  A: https://tidal.com/browse/track/3?u found by id, 90.000 BPM, "D Dorian", track 3
+  A: done
+  cached t1: found by id, 123.456 BPM, "F#m", track 1
+  cached t2: found by id, track 2
+  cached t9: no
+  cached tidal://album/1: no
+  the file:
+    id:1: s 1 m 1 b 123.4560 k "F#m" id "1" t 1728000000
+    id:2: s 1 m 1 b 0.0000 k "" id "2" t 1728000000
+    id:3: s 1 m 1 b 90.0000 k "D Dorian" id "3" t 1728000000
+== tracks that TIDAL doesn't give
+  > A asks for t1 t2 t3 t4 t5
+  > asked
+  GET /v1/tracks/1
+  < 404 GET /v1/tracks/1
+  log Lookup id:1: not found via -, bpm 0.0, key ''
+  A: t1 not found
+  GET /v1/tracks/2
+  < no connection GET /v1/tracks/2
+  GET /v1/tracks/2
+  < no connection GET /v1/tracks/2
+  GET /v1/tracks/2
+  < no connection GET /v1/tracks/2
+  log Lookup id:2: unavailable via -, bpm 0.0, key ''
+  A: t2 unavailable
+  GET /v1/tracks/3
+  < 403 GET /v1/tracks/3
+  log Lookup id:3: unavailable via -, bpm 0.0, key ''
+  A: t3 unavailable
+  GET /v1/tracks/4
+  < 200 GET /v1/tracks/4
+  log Lookup id:4: unavailable via -, bpm 0.0, key ''
+  A: t4 unavailable
+  GET /v1/tracks/5
+  < 200 GET /v1/tracks/5
+  log Lookup id:5: unavailable via -, bpm 0.0, key ''
+  A: t5 unavailable
+  A: done
+  the file:
+    id:1: s 2 m 0 b 0.0000 k "" id "" t 1728000000
+== a file with an ISRC
+  > A asks for /a.flac /b.flac
+  > asked
+  GET https://openapi.tidal.com/v2/tracks?filter%5Bisrc%5D=QZAB12400001
+  < 200 GET https://openapi.tidal.com/v2/tracks
+  GET /v1/tracks/7
+  < 200 GET /v1/tracks/7
+  log Lookup isrc:QZAB12400001: found via ISRC, bpm 128.0, key 'Eb'
+  A: /a.flac found by ISRC, 128.000 BPM, "Eb", track 7
+  A: /b.flac found by ISRC, 128.000 BPM, "Eb", track 7
+  A: done
+  cached /b.flac: found by ISRC, 128.000 BPM, "Eb", track 7
+  the file:
+    isrc:QZAB12400001: s 1 m 2 b 128.0000 k "Eb" id "7" t 1728000000
+== an ISRC that TIDAL doesn't have
+  > A asks for /a.flac /b.flac
+  > asked
+  GET https://openapi.tidal.com/v2/tracks?filter%5Bisrc%5D=QZAB12400001
+  < 200 GET https://openapi.tidal.com/v2/tracks
+  GET /v1/search?query=Ada%20First%20Light&types=TRACKS&limit=10&offset=0
+  < 200 GET /v1/search
+  log Lookup isrc:QZAB12400001: found via search, bpm 128.0, key ''
+  A: /a.flac found by search, 128.000 BPM, track 7
+  GET https://openapi.tidal.com/v2/tracks?filter%5Bisrc%5D=QZAB12400002
+  < 200 GET https://openapi.tidal.com/v2/tracks
+  log Lookup isrc:QZAB12400002: not found via -, bpm 0.0, key ''
+  A: /b.flac not found
+  A: done
+== an ISRC while TIDAL refuses
+  > A asks for /a.flac
+  > asked
+  GET https://openapi.tidal.com/v2/tracks?filter%5Bisrc%5D=QZAB12400001
+  < 403 GET https://openapi.tidal.com/v2/tracks
+  GET /v1/search/tracks?query=QZAB12400001&limit=25
+  < 200 GET /v1/search/tracks
+  log Lookup isrc:QZAB12400001: found via ISRC, bpm 128.0, key ''
+  A: /a.flac found by ISRC, 128.000 BPM, track 7
+  A: done
+  > A asks for /b.flac
+  > asked
+  GET https://openapi.tidal.com/v2/tracks?filter%5Bisrc%5D=QZAB12400002
+  < 403 GET https://openapi.tidal.com/v2/tracks
+  GET /v1/search/tracks?query=QZAB12400002&limit=25
+  < no connection GET /v1/search/tracks
+  GET /v1/search/tracks?query=QZAB12400002&limit=25
+  < no connection GET /v1/search/tracks
+  GET /v1/search/tracks?query=QZAB12400002&limit=25
+  < no connection GET /v1/search/tracks
+  log Lookup isrc:QZAB12400002: unavailable via -, bpm 0.0, key ''
+  A: /b.flac unavailable
+  A: done
+== an ISRC that is none
+  > A asks for /a.flac
+  > asked
+  GET /v1/search?query=Ada%20First%20Light&types=TRACKS&limit=10&offset=0
+  < 200 GET /v1/search
+  log Lookup search:ada	first light	200: found via search, bpm 128.0, key ''
+  A: /a.flac found by search, 128.000 BPM, track 7
+  A: done
+== files found by search
+  > A asks for /a.flac /b.flac /c.flac /d.flac
+  > asked
+  GET /v1/search?query=Ada%20%26%20B%C3%A9la%20First%20Light&types=TRACKS&limit=10&offset=0
+  < 200 GET /v1/search
+  log Lookup search:ada & bela;ada;bela;cyril	first light (original mix) (remastered)	202: not found via -, bpm 0.0, key ''
+  A: /a.flac not found
+  GET /v1/search?query=Ada%20First%20Light&types=TRACKS&limit=10&offset=0
+  < 200 GET /v1/search
+  log Lookup search:ada	first light	202: not found via -, bpm 0.0, key ''
+  A: /b.flac not found
+  GET /v1/search?query=%C3%81DA%20first%20light&types=TRACKS&limit=10&offset=0
+  < 200 GET /v1/search
+  log Lookup search:ada	first light	200: found via search, bpm 1.0, key ''
+  A: /c.flac found by search, 1.000 BPM, track 6
+  GET /v1/search?query=Nobody%20First%20Light&types=TRACKS&limit=10&offset=0
+  < 200 GET /v1/search
+  log Lookup search:nobody	first light	200: not found via -, bpm 0.0, key ''
+  A: /d.flac not found
+  A: done
+  the file:
+    search:ada & bela;ada;bela;cyril|first light (original mix) (remastered)|202: s 2 m 0 b 0.0000 k "" id "" t 1728000000
+    search:ada|first light|200: s 1 m 3 b 1.0000 k "" id "6" t 1728000000
+    search:ada|first light|202: s 2 m 0 b 0.0000 k "" id "" t 1728000000
+    search:nobody|first light|200: s 2 m 0 b 0.0000 k "" id "" t 1728000000
+== a search result without tempo and key
+  > A asks for /a.flac
+  > asked
+  GET /v1/search?query=Ada%20First%20Light&types=TRACKS&limit=10&offset=0
+  < 200 GET /v1/search
+  GET /v1/tracks/7
+  < 200 GET /v1/tracks/7
+  log Lookup search:ada	first light	200: found via search, bpm 99.5, key ''
+  A: /a.flac found by search, 99.500 BPM, track 7
+  A: done
+  > A asks for /b.flac
+  > asked
+  GET /v1/search?query=Ada%20First%20Light&types=TRACKS&limit=10&offset=0
+  < 200 GET /v1/search
+  GET /v1/tracks/7
+  < 404 GET /v1/tracks/7
+  log Lookup search:ada	first light	201: unavailable via -, bpm 0.0, key ''
+  A: /b.flac unavailable
+  A: done
+  > A asks for /c.flac
+  > asked
+  GET /v1/search?query=Ada%20First%20Light&types=TRACKS&limit=10&offset=0
+  < 200 GET /v1/search
+  GET /v1/tracks/7
+  < 200 GET /v1/tracks/7
+  log Lookup search:ada	first light	199: found via search, bpm 0.0, key ''
+  A: /c.flac found by search, track 7
+  A: done
+== a search that fails, and one without results
+  > A asks for /a.flac
+  > asked
+  GET /v1/search?query=Ada%20First%20Light&types=TRACKS&limit=10&offset=0
+  < no connection GET /v1/search
+  GET /v1/search?query=Ada%20First%20Light&types=TRACKS&limit=10&offset=0
+  < no connection GET /v1/search
+  GET /v1/search?query=Ada%20First%20Light&types=TRACKS&limit=10&offset=0
+  < no connection GET /v1/search
+  log Lookup search:ada	first light	200: unavailable via -, bpm 0.0, key ''
+  A: /a.flac unavailable
+  A: done
+  cached /a.flac: no
+  > A asks for /a.flac
+  > asked
+  GET /v1/search?query=Ada%20First%20Light&types=TRACKS&limit=10&offset=0
+  < 200 GET /v1/search
+  log Lookup search:ada	first light	200: not found via -, bpm 0.0, key ''
+  A: /a.flac not found
+  A: done
+  cached /a.flac: not found
+== files with nothing to go by
+  > A asks for /not-read.flac /no-tags.flac /no-artist.flac /no-title.flac /no-length.flac /empty.flac
+  > asked
+  A: /not-read.flac unavailable
+  A: /no-tags.flac not found
+  A: /no-artist.flac not found
+  A: /no-title.flac not found
+  A: /no-length.flac not found
+  A: /empty.flac not found
+  A: done
+  cached /no-tags.flac: no
+  the file: none
+== nothing to look up
+  > A asks for (none)
+  > asked
+  A: done
+== known ones first
+  > A asks for t2
+  > asked
+  GET /v1/tracks/2
+  < 200 GET /v1/tracks/2
+  log Lookup id:2: found via track id, bpm 110.0, key ''
+  A: t2 found by id, 110.000 BPM, track 2
+  A: done
+  > A asks for t1 t2 t3 t1
+  > asked
+  A: t2 found by id, 110.000 BPM, track 2
+  GET /v1/tracks/1
+  < 200 GET /v1/tracks/1
+  log Lookup id:1: found via track id, bpm 100.0, key ''
+  A: t1 found by id, 100.000 BPM, track 1
+  GET /v1/tracks/3
+  < 200 GET /v1/tracks/3
+  log Lookup id:3: found via track id, bpm 120.0, key ''
+  A: t3 found by id, 120.000 BPM, track 3
+  A: t1 found by id, 100.000 BPM, track 1
+  A: done
+== two who ask
+  > A asks for t1 t2
+  > asked
+  > B asks for t2 t3
+  > asked
+  GET /v1/tracks/1
+  < 200 GET /v1/tracks/1
+  log Lookup id:1: found via track id, bpm 100.0, key ''
+  A: t1 found by id, 100.000 BPM, track 1
+  GET /v1/tracks/2
+  < 200 GET /v1/tracks/2
+  log Lookup id:2: found via track id, bpm 110.0, key ''
+  A: t2 found by id, 110.000 BPM, track 2
+  A: done
+  B: t2 found by id, 110.000 BPM, track 2
+  GET /v1/tracks/3
+  < 200 GET /v1/tracks/3
+  log Lookup id:3: found via track id, bpm 120.0, key ''
+  B: t3 found by id, 120.000 BPM, track 3
+  B: done
+== one cancels
+  > A asks for t1 t2 t3
+  > asked
+  > B asks for t3
+  > asked
+  GET /v1/tracks/1
+  < 200 GET /v1/tracks/1
+  log Lookup id:1: found via track id, bpm 100.0, key ''
+  A: t1 found by id, 100.000 BPM, track 1
+  A: done
+  GET /v1/tracks/3
+  < 200 GET /v1/tracks/3
+  log Lookup id:3: found via track id, bpm 100.0, key ''
+  B: t3 found by id, 100.000 BPM, track 3
+  B: done
+  > before it starts
+  > C asks for t1 t2
+  > asked
+  C: done
+  > while it is asked for
+  > D asks for t4 t5
+  > asked
+  GET /v1/tracks/4
+  < 200 GET /v1/tracks/4
+  log Lookup id:4: found via track id, bpm 104.0, key ''
+  D: done
+  cached t4: found by id, 104.000 BPM, track 4
+== asking again from an answer
+  > A asks for t1 t2
+  > asked
+  GET /v1/tracks/1
+  < 200 GET /v1/tracks/1
+  log Lookup id:1: found via track id, bpm 100.0, key ''
+  A: t1 found by id, 100.000 BPM, track 1
+  > B asks for t1 t3
+  > asked
+  B: t1 found by id, 100.000 BPM, track 1
+  GET /v1/tracks/2
+  < 200 GET /v1/tracks/2
+  log Lookup id:2: found via track id, bpm 100.0, key ''
+  A: t2 found by id, 100.000 BPM, track 2
+  A: done
+  > C asks for t1
+  > asked
+  C: t1 found by id, 100.000 BPM, track 1
+  C: done
+  GET /v1/tracks/3
+  < 200 GET /v1/tracks/3
+  log Lookup id:3: found via track id, bpm 100.0, key ''
+  B: t3 found by id, 100.000 BPM, track 3
+  B: done
+== signed out
+  > A asks for t1
+  > asked
+  GET /v1/tracks/1
+  < 200 GET /v1/tracks/1
+  log Lookup id:1: found via track id, bpm 100.0, key ''
+  A: t1 found by id, 100.000 BPM, track 1
+  A: done
+  > A asks for t1 t2 /not-read.flac
+  > asked
+  A: t1 found by id, 100.000 BPM, track 1
+  A: t2 unavailable
+  A: /not-read.flac unavailable
+  A: done
+  > A asks for t2
+  > asked
+  GET /v1/tracks/2
+  < 200 GET /v1/tracks/2
+  log Lookup id:2: found via track id, bpm 101.0, key ''
+  A: t2 found by id, 101.000 BPM, track 2
+  A: done
+== asked for on another thread
+  > asked
+  GET /v1/tracks/1
+  < 200 GET /v1/tracks/1
+  log Lookup id:1: found via track id, bpm 100.0, key ''
+  T: t1 found by id, 100.000 BPM, track 1
+  T: done
+== the cache over a restart
+  > A asks for t1 t2
+  > asked
+  GET /v1/tracks/1
+  < 200 GET /v1/tracks/1
+  log Lookup id:1: found via track id, bpm 123.5, key 'Am'
+  A: t1 found by id, 123.456 BPM, "Am", track 1
+  GET /v1/tracks/2
+  < 404 GET /v1/tracks/2
+  log Lookup id:2: not found via -, bpm 0.0, key ''
+  A: t2 not found
+  A: done
+  the file: none
+  the file:
+    id:1: s 1 m 1 b 123.4560 k "Am" id "1" t 1728000000
+    id:2: s 2 m 0 b 0.0000 k "" id "" t 1728000000
+  > A asks for t3
+  > asked
+  GET /v1/tracks/3
+  < 200 GET /v1/tracks/3
+  log Lookup id:3: found via track id, bpm 0.0, key ''
+  A: t3 found by id, track 3
+  A: done
+  > quit
+  the file:
+    id:1: s 1 m 1 b 123.4560 k "Am" id "1" t 1728000000
+    id:2: s 2 m 0 b 0.0000 k "" id "" t 1728000000
+    id:3: s 1 m 1 b 0.0000 k "" id "3" t 1728000010
+  > A asks for t1 t2 t3
+  > asked
+  A: t1 found by id, 123.456 BPM, "Am", track 1
+  A: t2 not found
+  A: t3 found by id, track 3
+  A: done
+  > quit, nothing new
+  the file: none
+== old answers
+  cached t1: found by id, 120.500 BPM, "C", track 1
+  cached t2: not found
+  cached t3: no
+  cached /a.flac: found by ISRC, 99.750 BPM, "F#m", track 5
+  > A asks for t2 t3
+  > asked
+  A: t2 not found
+  GET /v1/tracks/3
+  < 200 GET /v1/tracks/3
+  log Lookup id:3: found via track id, bpm 130.0, key ''
+  A: t3 found by id, 130.000 BPM, track 3
+  A: done
+  cached t2: no
+  the file:
+    id:1: s 1 m 1 b 120.5000 k "C" id "1" t 1641600000
+    id:2: s 2 m 0 b 0.0000 k "" id "" t 1725416640
+    id:3: s 1 m 1 b 130.0000 k "" id "3" t 1728000000
+    isrc:QZAB12400001: s 1 m 2 b 99.7500 k "F#m" id "5" t 1728000000
+  > A asks for t2
+  > asked
+  GET /v1/tracks/2
+  < 404 GET /v1/tracks/2
+  log Lookup id:2: not found via -, bpm 0.0, key ''
+  A: t2 not found
+  A: done
+  the file:
+    id:1: s 1 m 1 b 120.5000 k "C" id "1" t 1641600000
+    id:2: s 2 m 0 b 0.0000 k "" id "" t 1728017280
+    id:3: s 1 m 1 b 130.0000 k "" id "3" t 1728000000
+    isrc:QZAB12400001: s 1 m 2 b 99.7500 k "F#m" id "5" t 1728000000
+== records that are none
+  cached t1: no
+  cached t2: no
+  cached t3: no
+  cached t4: found
+  cached t5: no
+  cached t6: found, 80.000 BPM
+== a file that can't be read
+  cached t1: no
+  > A asks for t1
+  > asked
+  GET /v1/tracks/1
+  < 200 GET /v1/tracks/1
+  log Lookup id:1: found via track id, bpm 100.0, key ''
+  A: t1 found by id, 100.000 BPM, track 1
+  A: done
+  the file:
+    id:1: s 1 m 1 b 100.0000 k "" id "1" t 1728000000
+== a file that can't be written
+  > A asks for t1
+  > asked
+  GET /v1/tracks/1
+  < 200 GET /v1/tracks/1
+  log Lookup id:1: found via track id, bpm 100.0, key ''
+  A: t1 found by id, 100.000 BPM, track 1
+  A: done
+  log E Lookup cache not saved: WHY
+  the file: none
+  > A asks for t2
+  > asked
+  GET /v1/tracks/2
+  < 200 GET /v1/tracks/2
+  log Lookup id:2: found via track id, bpm 101.0, key ''
+  A: t2 found by id, 101.000 BPM, track 2
+  A: done
+  the file:
+    id:1: s 1 m 1 b 100.0000 k "" id "1" t 1728000000
+    id:2: s 1 m 1 b 101.0000 k "" id "2" t 1728000110
+== quit while TIDAL is asked
+  > A asks for t1
+  > asked
+  GET /v1/tracks/1
+  < 200 GET /v1/tracks/1
+  log Lookup id:1: found via track id, bpm 100.0, key ''
+  A: t1 found by id, 100.000 BPM, track 1
+  A: done
+  > A asks for t2 t1
+  > asked
+  A: t1 found by id, 100.000 BPM, track 1
+  GET /v1/tracks/2
+  > quit
+  < 200 GET /v1/tracks/2
+  > B asks for t1
+  > asked
+  cached t1: found by id, 100.000 BPM, track 1
+  cached t2: no
+  the file:
+    id:1: s 1 m 1 b 100.0000 k "" id "1" t 1728000000
+== quit before the known ones are answered
+  > A asks for t1
+  > asked
+  GET /v1/tracks/1
+  < 200 GET /v1/tracks/1
+  log Lookup id:1: found via track id, bpm 100.0, key ''
+  A: t1 found by id, 100.000 BPM, track 1
+  A: done
+  > A asks for t1
+  > asked
+  > quit

@@ -92,6 +92,7 @@ struct ImportEnd {
 
 struct LocalState {
     std::vector<LocalList> lists;
+    std::size_t active = SIZE_MAX;
     int lastNumber = 0;
     bool hasGuids = true;
     bool failsCreate = false;
@@ -116,6 +117,7 @@ struct SyncPlaylists : player::PlaylistsOn<playlist_manager_v5> {
     }
 
     t_size get_playlist_count() override { return local().lists.size(); }
+    t_size get_active_playlist() override { return local().active; }
     t_size playlist_get_item_count(t_size i) override { return at(i).rows.size(); }
     void playlist_enum_items(t_size i, enum_items_callback &callback, const bit_array &mask) override {
         for (std::size_t row = 0; row < at(i).rows.size(); ++row) {
@@ -186,6 +188,13 @@ struct SyncPlaylists : player::PlaylistsOn<playlist_manager_v5> {
         }
         list.rows = kept;
         return true;
+    }
+    bool playlist_replace_item(t_size i, t_size row, const metadb_handle_ptr &with) override {
+        LocalList &list = at(i);
+        const bool isLocked = list.lock.is_valid() && !list.lock->query_item_replace(row, player::handleOf(list.rows.at(row)), with);
+        note("replace row " + std::to_string(row) + " of " + inQuotes(list.name) + " with " + with->get_path() + (isLocked ? ": locked" : ""));
+        if (!isLocked) list.rows.at(row) = with->get_path();
+        return !isLocked;
     }
     t_size playlist_insert_items(t_size i, t_size base, const pfc::list_base_const_t<metadb_handle_ptr> &items, const bit_array &selection) override {
         LocalList &list = at(i);
