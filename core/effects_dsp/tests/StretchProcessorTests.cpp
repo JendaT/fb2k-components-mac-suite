@@ -68,3 +68,22 @@ TEST(moreChannelsMoveTheReadPosition) {
     CHECK_EQ(buffer.numSamples(), 45u);
     CHECK_EQ(buffer.ptrBegin()[0], 20.0f);                 // 10 would be right
 }
+
+// Today's result: the library refuses the rate before it hears of the channels, so it takes stereo for the 6 channels it
+// had, and reads three times the input. The larger chunk before keeps that inside the memory of the buffers.
+TEST(refusedRateKeepsTheChannels) {
+    StretchProcessor stretch(Stretch::Rate);
+    stretch.process(std::vector<double>(30000 * 6, 0.0).data(), 30000, 6, 44100, 10);
+    std::vector<double> stereo(9000 * 2, 0.0);
+    for (std::size_t i = 0; i < 9000; i += 3) stereo[i * 2] = stereo[i * 2 + 1] = 1;   // 1 in the first 2 of 6 channels
+    bool threw = false;
+    try { stretch.process(stereo.data(), 9000, 2, 352800, 10); } catch (const std::runtime_error&) { threw = true; }
+    CHECK(threw);
+    CHECK(stretch.process(stereo.data(), 9000, 2, 352800, 10) == Result::Replaced);
+    const auto out = stretch.output();
+    CHECK(out.size() >= 600);
+    for (std::size_t i = 0; i < 600 && out.size() >= 600; ++i) {   // the end of it, in the library's frames of 6
+        const std::size_t at = out.size() / 6 * 6 - 600 + i;
+        CHECK_NEAR(out[at], i % 6 < 2 ? 1.0f : 0.0f, 0.01f);       // stereo would have a 1 in one frame of three
+    }
+}

@@ -8,6 +8,8 @@ enum class Stretch { Pitch, Tempo, Rate };   // the amount is in semitones, perc
 
 // SoundTouch for a stream of chunks. It throws std::runtime_error above 192 kHz and 16 channels, and its asserts end the
 // process with 16 channels, below a rate of -100 % and, except on x64, with some small stereo chunks (1 or 31 frames).
+// If it refuses a rate that comes with other channels, it keeps the old ones: with fewer in the chunks that follow, it
+// reads past the input and can write past the output.
 class StretchProcessor {
 public:
     enum class Result { Unchanged, Replaced, Nothing };   // the chunk stays, output() replaces it, or it's taken out
