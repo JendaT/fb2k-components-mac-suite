@@ -35,12 +35,28 @@ JL_COMPONENT_END
 - (void)jl_removeObjectForKey:(NSString*)key { [self setObject:nil forKey:key]; }
 @end
 
+// Whether the spinner turns, which it doesn't tell itself
+static bool spinning = false;
+@implementation NSProgressIndicator (Tests)
+- (void)jl_startAnimation:(id)sender { spinning = true; }
+- (void)jl_stopAnimation:(id)sender { spinning = false; }
+@end
+
+// A cell that a table has no use for any more, and gives out again
+static NSTableCellView* spare = nil;
+@implementation NSTableView (Tests)
+- (NSView*)jl_makeViewWithIdentifier:(NSString*)identifier owner:(id)owner { return [spare.identifier isEqualToString:identifier] ? spare : nil; }
+@end
+
 namespace {
 [[maybe_unused]] const bool inMemory = [] {
-    const auto swap = [](SEL a, SEL b) { method_exchangeImplementations(class_getInstanceMethod(NSUserDefaults.class, a), class_getInstanceMethod(NSUserDefaults.class, b)); };
-    swap(@selector(setObject:forKey:), @selector(jl_setObject:forKey:));
-    swap(@selector(setInteger:forKey:), @selector(jl_setInteger:forKey:));
-    swap(@selector(removeObjectForKey:), @selector(jl_removeObjectForKey:));
+    const auto swap = [](Class c, SEL a, SEL b) { method_exchangeImplementations(class_getInstanceMethod(c, a), class_getInstanceMethod(c, b)); };
+    swap(NSUserDefaults.class, @selector(setObject:forKey:), @selector(jl_setObject:forKey:));
+    swap(NSUserDefaults.class, @selector(setInteger:forKey:), @selector(jl_setInteger:forKey:));
+    swap(NSUserDefaults.class, @selector(removeObjectForKey:), @selector(jl_removeObjectForKey:));
+    swap(NSProgressIndicator.class, @selector(startAnimation:), @selector(jl_startAnimation:));
+    swap(NSProgressIndicator.class, @selector(stopAnimation:), @selector(jl_stopAnimation:));
+    swap(NSTableView.class, @selector(makeViewWithIdentifier:owner:), @selector(jl_makeViewWithIdentifier:owner:));
     return true;
 }();
 using Texts = std::vector<std::string>;
@@ -150,13 +166,17 @@ TEST(buttonSearchesAndCancels) {
     Panel::act(p.button);
     CHECK_EQ(p.shows(), "Searching... / Cancel");
     CHECK_EQ(text([defaults() stringForKey:kQuery]), "a b");
+    CHECK(spinning);
     Panel::act(p.button);
+    CHECK(!spinning);
     CHECK_EQ(p.shows(), "Enter a search term / Search");
     run();
     CHECK(world->ytDlp.searches().empty());
     CHECK_EQ(p.shows(), "Enter a search term / Search");
     Panel::act(p.field);                                           // Return in the field
+    CHECK(spinning);
     run();
+    CHECK(!spinning);
     CHECK(world->ytDlp.searches() == Texts{"scsearch50:a b"});
     CHECK(p.rows() == kRows);
 
@@ -315,6 +335,9 @@ TEST(drag) {
     CHECK_EQ(text([item stringForType:NSPasteboardTypeURL]), "soundcloud://dj-two/beta");
     CHECK_EQ(text([item stringForType:NSPasteboardTypeString]), "soundcloud://dj-two/beta");
     CHECK_EQ(item.types.count, 2);
+    NSDraggingSession* none = nil;
+    for (const auto where : {NSDraggingContextWithinApplication, NSDraggingContextOutsideApplication})
+        CHECK([(id<NSDraggingSource>)p.table draggingSession:none sourceOperationMaskForDraggingContext:where] == NSDragOperationCopy);
     CHECK(world->cloud.metadata->get("soundcloud://dj-two/beta").has_value());
     CHECK([source tableView:p.table pasteboardWriterForRow:2] == nil);
     CHECK([source tableView:p.table pasteboardWriterForRow:-1] == nil);
@@ -325,14 +348,24 @@ TEST(drag) {
         "[CloudBrowser] pasteboardWriterForRow:-1", "[CloudBrowser] row out of bounds"}));
 }
 
-TEST(pictures) {
-    Panel p(@"a");
-    run();
+// Every picture is 2 by 3 pixels.
+static void answerPictures() {
     NSBitmapImageRep* pixel = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil pixelsWide:2 pixelsHigh:3 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
                                                                          isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
     NSData* png = [pixel representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
     const std::string bytes((const char*)png.bytes, png.length);
     world->http->setAnswer([bytes](const jl::HttpRequest&) { return jl::FakeHttp::text(200, bytes); });
+}
+static bool shows(NSImageView* view) {
+    NSDate* end = [NSDate dateWithTimeIntervalSinceNow:10];
+    while (!view.image && end.timeIntervalSinceNow > 0) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, true);
+    return view.image != nil;
+}
+
+TEST(pictures) {
+    Panel p(@"a");
+    run();
+    answerPictures();
     CHECK(p.cell(0, 1).imageView.image == nil);
     CHECK_EQ(world->http->waiting(), 0);
     NSImageView* view = p.cell(0, 0).imageView;
@@ -340,10 +373,24 @@ TEST(pictures) {
     CHECK_EQ(world->http->requests().back().url, "https://img.example/alpha.png");
     world->http->deliverAll();
     run();
-    NSDate* end = [NSDate dateWithTimeIntervalSinceNow:10];
-    while (!view.image && end.timeIntervalSinceNow > 0) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, true);
-    CHECK(view.image != nil && NSEqualSizes(view.image.size, NSMakeSize(2, 3)));
+    CHECK(shows(view) && NSEqualSizes(view.image.size, NSMakeSize(2, 3)));
     CHECK(p.cell(1, 2) == nil && p.cell(0, -1) == nil);
+}
+
+TEST(pictureOfAnotherRow) {
+    Panel p(@"a");
+    run();
+    answerPictures();
+    spare = p.cell(0, 0);
+    NSImageView* view = spare.imageView;
+    view.image = [[NSImage alloc] initWithSize:NSMakeSize(9, 9)];
+    CHECK(p.cell(0, 1) == spare);                                  // the second row has no picture
+    CHECK(view.image == nil);
+    run();
+    world->http->deliverAll();
+    run();
+    CHECK(shows(view));                                            // the first row's, which comes too late
+    spare = nil;
 }
 
 TEST(layout) {
@@ -367,4 +414,13 @@ TEST(layout) {
     CHECK(widths(0) == (std::vector<double>{48, 48, 48}));
     CHECK_EQ(widths(1).at(0), 100);
     CHECK(widths(2) == (std::vector<double>{60, 60, 60}));
+
+    Panel found(@"a");
+    run();
+    NSTableCellView* cell = found.cell(0, 0);
+    cell.frame = NSMakeRect(0, 0, 48, 44);
+    [cell layoutSubtreeIfNeeded];
+    CHECK(NSEqualRects([cell.imageView alignmentRectForFrame:cell.imageView.frame], NSMakeRect(4, 2, 40, 40)));
+    CHECK_EQ(cell.imageView.layer.cornerRadius, 4);
+    CHECK(found.cell(2, 0).textField.alignment == NSTextAlignmentRight);
 }

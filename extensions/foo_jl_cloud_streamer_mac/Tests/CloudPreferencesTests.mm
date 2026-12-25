@@ -23,6 +23,21 @@ static std::vector<std::string> alerts;
 }
 @end
 
+// Stands in for the system's file picker, which runs in a process of its own.
+@interface JLPicker : NSObject
+@property BOOL canChooseFiles, canChooseDirectories, allowsMultipleSelection;
+@property (copy) NSURL *directoryURL, *URL;
+@property (copy) NSString* message;
+@property (copy) void (^ended)(NSModalResponse);
+@end
+@implementation JLPicker
+- (void)beginSheetModalForWindow:(NSWindow*)window completionHandler:(void (^)(NSModalResponse))handler { self.ended = handler; }
+@end
+static JLPicker* picker = nil;
+@implementation NSOpenPanel (Tests)
++ (id)jl_openPanel { return picker = [JLPicker new]; }
+@end
+
 namespace {
 using Texts = std::vector<std::string>;
 std::string text(NSString* s) { return s.UTF8String ?: "(nil)"; }
@@ -104,6 +119,10 @@ TEST(layout) {
     }
     CHECK_EQ(rows, "20,20 20,50 36,74 36,102 20,142 36,166 36,194 20,238 36,262 36,286 36,310 36,342 20,390 36,414 36,438 ");
     const auto width = [](NSView* v) { return NSWidth([v alignmentRectForFrame:v.frame]); };
+    const auto gap = [](NSView* left, NSView* right) { return NSMinX([right alignmentRectForFrame:right.frame]) - NSMaxX([left alignmentRectForFrame:left.frame]); };
+    CHECK_EQ(gap(p.label("Path:"), p.path), 8);
+    CHECK_EQ(gap(p.path, p.button("Browse...")), 8);
+    CHECK_EQ(gap(p.label("Mixcloud:"), p.popups[0]), 8);
     CHECK_EQ(width(p.path), 250);
     CHECK_EQ(width(p.label("Path:")), 40);
     CHECK_EQ(width(p.label("Mixcloud:")), 80);
@@ -152,6 +171,23 @@ TEST(pathIsChecked) {
     p.path.stringValue = @"";
     Page::act(p.path);
     CHECK([p.label("No path specified - auto-detection failed").textColor isEqual:NSColor.systemOrangeColor]);
+}
+
+TEST(browse) {
+    method_exchangeImplementations(class_getClassMethod(NSOpenPanel.class, @selector(openPanel)), class_getClassMethod(NSOpenPanel.class, @selector(jl_openPanel)));
+    Page p;
+    CHECK(p.settles("Valid yt-dlp installation"));
+    Page::act(p.button("Browse..."));
+    CHECK(picker.canChooseFiles && !picker.canChooseDirectories && !picker.allowsMultipleSelection);
+    CHECK_EQ(text(picker.message), "Select yt-dlp executable");
+    CHECK_EQ(text(picker.directoryURL.path), "/opt/homebrew/bin");
+    picker.URL = [NSURL fileURLWithPath:@"/usr/bin/true"];
+    picker.ended(NSModalResponseCancel);
+    CHECK_EQ(text(p.path.stringValue), "/opt/homebrew/bin/yt-dlp");
+    picker.ended(NSModalResponseOK);
+    CHECK_EQ(text(p.path.stringValue), "/usr/bin/true");
+    CHECK_EQ(world->settings->getString("foo_jl_cloud_streamer.ytdlp_path", ""), "/usr/bin/true");
+    CHECK(p.settles("Invalid or not executable"));
 }
 
 TEST(noProgram) {
