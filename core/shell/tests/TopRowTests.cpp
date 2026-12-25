@@ -114,6 +114,35 @@ TEST(aTopBand) {
     CHECK_EQ(unbuilt.buttonHeight, 24.0);
 }
 
+TEST(aNewStripChangesTheHeightsUnderCompact) {
+    TopRow row;
+    TopRowFacts f = compactFacts();
+    f.bandBuilt = true;
+    (void)row.update(plan(true, true, false), f);
+    const ShellPlan band = plan(true, true, true);
+    CHECK(row.update(band, f).heightChanges);
+    CHECK(!row.update(band, f).heightChanges);
+    f.safeTop = 38.5;
+    const TopRowLayout taller = row.update(band, f);
+    CHECK(taller.heightChanges);
+    CHECK_EQ(taller.strip, 31.0);
+    // Nothing measured now: the strip stays.
+    f.safeTop = 0;
+    const TopRowLayout unmeasured = row.update(band, f);
+    CHECK(!unmeasured.heightChanges);
+    CHECK_EQ(unmeasured.strip, 31.0);
+    CHECK(row.update(plan(true, true, false), f).heightChanges);
+}
+
+TEST(largeCorners) {
+    TopRow row;
+    TopRowFacts f = compactFacts();
+    f.radius = kRadiusLarge;
+    const TopRowLayout l = row.update(plan(true, true, false), f);
+    CHECK_EQ(l.sidebar.corners.leading, 18.0);
+    CHECK_EQ(l.inspector.corners.trailing, 18.0);
+}
+
 TEST(fullScreenKeepsTheWindowsStrip) {
     TopRow row;
     TopRowFacts f = compactFacts();
@@ -158,6 +187,17 @@ TEST(hiddenButtonsNeedNoRoom) {
     const TopRowLayout l = row.update(plan(true, true, false), f);
     CHECK_EQ(text(l.sidebar), kNothing);
     CHECK_EQ(l.lightsRoom, 0.0);
+}
+
+TEST(hiddenButtonsDontMoveTheCornerButton) {
+    TopRow row;
+    TopRowFacts f = compactFacts();
+    f.bandBuilt = true;
+    const ShellPlan p = plan(true, true, true);
+    CHECK_EQ(row.update(p, f).buttonCentre, 8.0);
+    f.buttonsHidden = true;
+    f.zoomButton = {55, 20, 14, 14};
+    CHECK_EQ(row.update(p, f).buttonCentre, 8.0);
 }
 
 TEST(goingAwayIsLoggedOnce) {

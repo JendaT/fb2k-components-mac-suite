@@ -251,6 +251,21 @@ TEST(togglesDuringAnAnimation) {
     CHECK_EQ(f.take(), "min160/120");  // back to the usual ones only now
 }
 
+TEST(openedAgainWhileItFolds) {
+    Fixture f;
+    f.ready(true);
+    f.animated = true;
+    f.state->toggle();
+    f.state->toggle();
+    // The state is right; the Mac's view stays hidden after these calls when
+    // the fold still runs.
+    CHECK_EQ(f.take(), "off fold~ [pane: folded] did will on min160/120 unfold296 fold unfold~2 [pane: open] did");
+    f.state->animationEnded(false);
+    CHECK_EQ(f.take(), "");
+    CHECK(f.state->isOpen() && f.state->isLatest(2));
+    CHECK_EQ(f.storedOpen(), 1);
+}
+
 TEST(aBottomTakenOutDuringItsAnimation) {
     Fixture f;
     f.ready();
@@ -377,6 +392,27 @@ TEST(aHeightIsNotSavedOnceFoldedOrGone) {
     f.state->toggle();
     f.drag(200);
     f.state->removeBottom();
+    f.executor.advance(Millis(300));
+    CHECK_EQ(f.storedHeight(), -1);
+}
+
+TEST(leftOpenItsHeightIsKnownBeforeTheFirstDrag) {
+    Fixture f;
+    f.ready(true);
+    f.drag(f.bottom);  // a side's divider
+    f.executor.advance(Millis(300));
+    CHECK_EQ(f.storedHeight(), -1);
+    CHECK_EQ(f.take(), "");
+}
+
+TEST(aNewBottomDoesNotGetTheOldOnesSave) {
+    Fixture f;
+    f.ready(true);
+    f.drag(200);
+    f.state->removeBottom();
+    f.executor.advance(Millis(100));
+    f.state->addBottom();
+    CHECK(!f.folded);
     f.executor.advance(Millis(300));
     CHECK_EQ(f.storedHeight(), -1);
 }

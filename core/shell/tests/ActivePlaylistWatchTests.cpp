@@ -139,6 +139,18 @@ TEST(aChangeDuringADragWaitsForTheMouse) {
     CHECK_EQ(f.take(), "a-on;");
 }
 
+TEST(theMouseIsCheckedDuringTrackingToo) {
+    Fixture f;
+    f.watcher->follow(f.a, true);
+    f.take();
+    f.executor.setTracking(true);
+    f.mouse = true;
+    f.activate(1);
+    f.mouse = false;
+    f.executor.advance(Millis(50));
+    CHECK_EQ(f.take(), "a+on;");
+}
+
 TEST(backWhereTheDragBegan) {
     Fixture f;
     f.watcher->follow(f.a, true);
