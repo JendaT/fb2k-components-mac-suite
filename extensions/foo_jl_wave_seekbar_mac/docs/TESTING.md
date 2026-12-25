@@ -37,6 +37,9 @@ automatic. Conventions:
 - `// TEST_SDK: yes` adds the foobar2000 SDK, for `ViewReferenceTests` and
   `CacheReferenceTests`: they run the real view and cache against images and a
   database in `Tests/fixtures/reference`, with `FakeHost.h` as foobar2000.
+  On another macOS than the recorded one the images may differ by a small
+  tolerance. If more differs there although the view hasn't changed, record
+  again with `WAVESEEK_RECORD=1`, from a commit that passed on the old one.
 - The markers need exactly one space after `//`, or they are silently
   ignored and you get a link error instead.
 - `.cpp` compiles as plain C++, `.mm` as Objective-C++ with Foundation.

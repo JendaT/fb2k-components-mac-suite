@@ -9,12 +9,14 @@
 //  (core's SyntheticTrack.h), the clock stands still, foobar2000 is FakeHost.h.
 //
 //  On the macOS the images were recorded on (system.txt) every pixel must be
-//  equal. On another one text and antialiasing may differ a little, so the
-//  mean difference is limited instead. An image that differs is written to
-//  build/tests/reference-actual.
+//  equal. On another one antialiasing may differ a little, so every tile of
+//  8x8 pixels may differ by a small mean. The mean of a whole image wouldn't
+//  do: a missing effect changes it by less than 0.4. An image that differs is
+//  written to build/tests/reference-actual.
 //
 //  WAVESEEK_RECORD=1 build/tests/ViewReferenceTests records anew. Only for a
-//  change of the looks that is meant.
+//  change of the looks that is meant, or for a macOS that draws differently;
+//  then from a commit that passed on the old one.
 //
 // TEST_SDK: yes
 // TEST_DEPS: src/Core/WaveformData.cpp src/Core/ColumnAggregator.cpp src/Core/ThemeTokens.cpp src/Core/TrackAnalyzer.cpp src/UI/CursorEffectPainter.mm
@@ -318,6 +320,42 @@ void writePng(CGImageRef image, NSString *path) {
 }
 
 int g_images = 0;
+std::vector<std::pair<std::string, Pixels>> g_references;
+
+// The most a tile may differ on another system. The two references that are
+// most alike differ by 13.2 in one (testReferencesDiffer).
+constexpr double kTileLimit = 4.0;
+constexpr size_t kTile = 8;
+
+struct Difference {
+    size_t values = 0, worst = 0;
+    double tile = 0.0;      // the largest mean of a tile
+};
+
+// Of two images of one size
+Difference differenceOf(const Pixels &a, const Pixels &b) {
+    Difference out;
+    for (size_t top = 0; top < a.height; top += kTile) {
+        for (size_t left = 0; left < a.width; left += kTile) {
+            const size_t bottom = std::min(a.height, top + kTile), right = std::min(a.width, left + kTile);
+            size_t sum = 0;
+            for (size_t y = top; y < bottom; ++y) {
+                for (size_t i = (y * a.width + left) * 3; i < (y * a.width + right) * 3; ++i) {
+                    const size_t d = (size_t)std::abs((int)a.rgb[i] - (int)b.rgb[i]);
+                    out.values += d > 0;
+                    out.worst = std::max(out.worst, d);
+                    sum += d;
+                }
+            }
+            out.tile = std::max(out.tile, (double)sum / (double)((bottom - top) * (right - left) * 3));
+        }
+    }
+    return out;
+}
+
+bool passes(const Difference &d, bool sameSystem) {
+    return sameSystem ? d.values == 0 : d.tile <= kTileLimit;
+}
 
 // Draws `frames` frames, 1/60 s apart, and compares the last
 void compare(const std::string &name, ReferenceView *view, int frames = 1) {
@@ -333,19 +371,11 @@ void compare(const std::string &name, ReferenceView *view, int frames = 1) {
     const Pixels a = pixelsOf(image), b = pixelsOf(recorded);
     CHECK(!a.rgb.empty() && a.width == b.width && a.height == b.height, "recorded at this size");
     if (a.rgb.size() == b.rgb.size() && !a.rgb.empty()) {
-        size_t differing = 0, worst = 0;
-        double sum = 0.0;
-        for (size_t i = 0; i < a.rgb.size(); ++i) {
-            const size_t d = (size_t)std::abs((int)a.rgb[i] - (int)b.rgb[i]);
-            differing += d > 0;
-            worst = std::max(worst, d);
-            sum += (double)d;
-        }
-        const double mean = sum / (double)a.rgb.size();
-        const bool ok = g_sameSystem ? differing == 0 : mean <= 3.0;
+        const Difference d = differenceOf(a, b);
+        const bool ok = passes(d, g_sameSystem);
         char what[160];
-        std::snprintf(what, sizeof what, "%zu of %zu values differ, by up to %zu, %.3f on average", differing,
-                      a.rgb.size(), worst, mean);
+        std::snprintf(what, sizeof what, "%zu of %zu values differ, by up to %zu, a tile by %.3f on average", d.values,
+                      a.rgb.size(), d.worst, d.tile);
         CHECK(ok, what);
         if (!ok) {
             NSString *here = [@(__FILE__) stringByDeletingLastPathComponent];
@@ -353,9 +383,28 @@ void compare(const std::string &name, ReferenceView *view, int frames = 1) {
                                 stringByAppendingPathComponent:file]);
         }
     }
+    g_references.emplace_back(name, b);
     CGImageRelease(recorded);
     if (source) CFRelease(source);
     CGImageRelease(image);
+}
+
+// Another system's limit must still tell any two of the images apart, or a
+// style or effect that draws like another one would pass there
+void testReferencesDiffer() {
+    TEST_CASE("references differ");
+    int pairs = 0;
+    for (size_t i = 0; i < g_references.size(); ++i) {
+        for (size_t j = i + 1; j < g_references.size(); ++j) {
+            const auto &[nameA, a] = g_references[i];
+            const auto &[nameB, b] = g_references[j];
+            if (a.width != b.width || a.height != b.height || a.rgb.empty()) continue;
+            pairs++;
+            const Difference d = differenceOf(a, b);
+            CHECK(!passes(d, false), (nameA + " and " + nameB + " differ by only " + std::to_string(d.tile)).c_str());
+        }
+    }
+    CHECK(pairs == 554, ("every pair of one size compared: " + std::to_string(pairs)).c_str());
 }
 
 // Two minutes of beats in one: 120 a minute, a phrase of each state
@@ -591,11 +640,17 @@ int main() {
         NSString *system = [NSString stringWithFormat:@"macOS %ld.%ld %s\n", (long)os.majorVersion, (long)os.minorVersion, processor];
         if (g_record) [system writeToFile:referencePath(@"system.txt") atomically:YES encoding:NSUTF8StringEncoding error:nil];
         g_sameSystem = readText(@"system.txt") == system.UTF8String;
-        if (!g_sameSystem) printf("Recorded on %s: images compared loosely\n", readText(@"system.txt").c_str());
+        if (!g_sameSystem) printf("Images compared with a tolerance: they were recorded on %s", readText(@"system.txt").c_str());
 
         const Track track = loadTrack();
         testSettings();
+        const int before = testsupport::g_failures;
         if (track.data.isValid()) testImages(track);
+        if (!g_sameSystem && testsupport::g_failures > before) {
+            printf("This system isn't the recorded one. If a commit that passed there fails here too, record again "
+                   "from that commit with WAVESEEK_RECORD=1.\n");
+        }
+        testReferencesDiffer();
         TEST_CASE("coverage");
         CHECK(g_images == 70, ("every image compared: " + std::to_string(g_images)).c_str());
     }
