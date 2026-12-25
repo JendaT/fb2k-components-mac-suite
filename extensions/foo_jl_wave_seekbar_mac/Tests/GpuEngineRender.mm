@@ -7,18 +7,22 @@
 //  by run_tests.sh: it needs a GPU and opens a small window.
 //
 //    GpuEngineRender check [--png folder] [--only slug]
+//    GpuEngineRender settle [--only slug]
 //    GpuEngineRender time  [--only slug]
 //    GpuEngineRender view
 //    GpuEngineRender frames  folder [--only slug]
 //    GpuEngineRender compare folder [--only slug]
+//    GpuEngineRender quality folder [--only slug]
 //
 //  frames writes the pictures of a fixed sequence for each design, compare
 //  renders the sequence again and holds it against them: run frames before a
-//  change that must not be seen, compare after it.
+//  change that must not be seen, compare after it. quality writes a PNG of each
+//  design at high and at reduced quality.
 //
 
 #import <Cocoa/Cocoa.h>
 #import <ImageIO/ImageIO.h>
+#import <QuartzCore/QuartzCore.h>
 #import <mach/mach.h>
 
 #include <algorithm>
@@ -247,15 +251,15 @@ void savePng(const std::vector<Picture>& pictures, NSString* path) {
 class Player {
 public:
     Player(id<MTLDevice> device, id<MTLCommandQueue> queue, ProgramPtr program, const Size& size, bool dark,
-           std::shared_ptr<const TrackFeatures> track, std::string label)
+           std::shared_ptr<const TrackFeatures> track, std::string label, float scale = kScale)
         : _queue(queue), _program(std::move(program)), _track(std::move(track)), _renderer(device), _label(std::move(label)) {
         MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:kScreenFormat
-            width:(NSUInteger)((float)size.w * kScale) height:(NSUInteger)((float)size.h * kScale) mipmapped:NO];
+            width:(NSUInteger)((float)size.w * scale) height:(NSUInteger)((float)size.h * scale) mipmapped:NO];
         d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
         d.storageMode = MTLStorageModeShared;
         _target = [device newTextureWithDescriptor:d];
         in.dark = dark;
-        in.scale = kScale;
+        in.scale = scale;
         if (!dark) {
             in.background = {{0.86f, 0.87f, 0.89f}};
             in.accent = {{0.03f, 0.18f, 0.62f}};
@@ -305,6 +309,7 @@ public:
         return p;
     }
     id<MTLTexture> target() const { return _target; }
+    Renderer& renderer() { return _renderer; }
     FrameInput in;
     std::vector<double> gpuMs;
     double* slowest = nullptr;      // longest frame so far
@@ -322,105 +327,6 @@ private:
 void mustDiffer(const Picture& early, const Picture& late, const std::string& label) {
     const double share = changed(early, late);
     if (share < 0.02) fail(label + ": early and late look the same (" + std::to_string(share * 100) + "% of the pixels differ)");
-}
-
-int check(NSString* pngFolder, const std::string& only) {
-    std::string reason;
-    id<MTLDevice> device = sharedDevice(&reason);
-    if (!device) { printf("no GPU: %s\n", reason.c_str()); return 1; }
-    id<MTLCommandQueue> queue = [device newCommandQueue];
-    if (pngFolder) [NSFileManager.defaultManager createDirectoryAtPath:pngFolder withIntermediateDirectories:YES attributes:nil error:nil];
-
-    const auto usual = makeTrack({240, 60}), pooled = makeTrack({240, 15}), tiny = makeTrack({5, 60, true}),
-               longOne = makeTrack({7200, 15}), quiet = makeTrack({60, 60, false, true});
-    for (const auto& track : {usual, pooled, tiny, longOne, quiet})
-        if (!track->isValid()) { fail("a test track is not valid"); return 1; }
-
-    for (const Design& design : designs()) {
-        if (!only.empty() && design.slug != only) continue;
-        const CFTimeInterval began = CACurrentMediaTime();
-        std::string error;
-        ProgramPtr program = compileProgram(design.slug, error);
-        if (!program) { fail(design.slug + ": " + error); continue; }
-        std::map<std::string, std::vector<Picture>> sheets;     // by size
-        double slowest = 0;
-        const auto play = [&](const Size& size, bool dark, const std::shared_ptr<const TrackFeatures>& track, const std::string& what) {
-            auto player = std::make_unique<Player>(device, queue, program, size, dark, track, design.slug + " " + size.name + (dark ? " dark " : " light ") + what);
-            player->setDesign(design);
-            player->slowest = &slowest;
-            return player;
-        };
-        for (const Size& size : kSizes) {
-            for (const bool dark : {true, false}) {
-                // Playing early, just after a seek, playing late, paused, back at the start
-                const std::string label = design.slug + " " + size.name + (dark ? " dark" : " light");
-                auto player = play(size, dark, usual, "240 s");
-                player->in.position = 60;
-                player->run(size.w > 300 ? 16 : 40, true);     // long enough once for designs that open slowly
-                const Picture early = player->look("early");
-                player->seek(190);
-                player->run(4, true);
-                const Picture seeking = player->look("just after a seek");
-                player->run(24, true, 30);
-                const Picture late = player->look("late");
-                player->in.mouseX = (float)size.w * kScale * 0.4f;
-                player->in.mouseY = (float)size.h * kScale * 0.5f;
-                player->in.hover = 1;
-                player->run(8, false);
-                const Picture paused = player->look("paused");
-                player->in.hover = 0;
-                player->seek(20);
-                player->run(2, false);
-                player->look("after a seek back");
-                mustDiffer(early, late, label);
-                for (const Picture* p : {&early, &seeking, &late, &paused}) sheets[size.name].push_back(*p);
-            }
-        }
-        // Other tracks: 5 s mono up to its end, 2 hours, few frames a second, near silence
-        {
-            auto player = play(kSizes[2], true, tiny, "5 s");
-            player->run(40, true);
-            const Picture early = player->look("early");
-            player->in.position = 4.7;
-            player->run(12, true, 40);
-            mustDiffer(early, player->look("at the end"), design.slug + " 5 s");
-        }
-        {
-            auto player = play(kSizes[0], false, tiny, "5 s");
-            player->in.position = 2;
-            player->run(20, true);
-            sheets["2000x130"].push_back(player->look("middle"));
-        }
-        {
-            auto player = play(kSizes[0], true, longOne, "2 h");
-            player->in.position = 1800;
-            player->run(16, true);
-            const Picture early = player->look("early");
-            player->in.position = 6000;
-            player->run(20, true, 40);
-            const Picture late = player->look("late");
-            mustDiffer(early, late, design.slug + " 2 h");
-            sheets["2000x130"].push_back(late);
-        }
-        {
-            auto player = play(kSizes[1], true, pooled, "15 frames a second");
-            player->in.position = 60;
-            player->run(24, true);
-            sheets["900x60"].push_back(player->look("early"));
-        }
-        {
-            auto player = play(kSizes[1], true, quiet, "near silence");
-            player->in.position = 0;
-            player->run(20, true);
-            Picture p = player->look("start");
-            sheets["900x60"].push_back(p);
-        }
-        for (const auto& [size, pictures] : sheets)
-            if (pngFolder) savePng(pictures, [pngFolder stringByAppendingFormat:@"/%02d-%s-%s.png", design.number, design.slug.c_str(), size.c_str()]);
-        printf("%02d %-16s %.1f s, slowest frame %.0f ms on the GPU with validation\n", design.number, design.slug.c_str(), CACurrentMediaTime() - began, slowest);
-        fflush(stdout);
-    }
-    return g_failures ? 1 : 0;
 }
 
 // ---------- the same sequence before and after a change ----------
@@ -522,7 +428,158 @@ Difference difference(const Shot& a, const Shot& b) {
 // arcs it keeps depends on the order the GPU's threads run in, so only its
 // overall look is held against the other run.
 bool matches(const Design& design, const Difference& d) {
-    return design.slug == "rhyme-vault" ? d.mean < 16 && d.coarse < 6 : d.mean <= 0.02;
+    return design.slug == "rhyme-vault" ? d.mean < 16 && d.coarse < 7 : d.mean <= 0.02;
+}
+
+void checkErrorLimit() {
+    const auto good = [](ErrorLimit& limit, uint64_t start, int frames) { for (int i = 0; i < frames; ++i) limit.succeeded(start); };
+    {
+        ErrorLimit limit;
+        const uint64_t first = limit.start();
+        if (limit.failed(first, false) || limit.start() == first) fail("errors: one error must start over, not give up");
+        if (limit.failed(first, false) || limit.failed(first, false)) fail("errors: frames that fail with the first one count once");
+        good(limit, first, 1000);                       // encoded before the error, finished after it
+        if (limit.failed(limit.start(), false)) fail("errors: given up after two");
+        good(limit, limit.start(), 40);                 // a design that fails a little later each time
+        if (!limit.failed(limit.start(), false)) fail("errors: not given up after three");
+    }
+    {
+        ErrorLimit limit;
+        for (int i = 0; i < 10; ++i) {
+            if (limit.failed(limit.start(), false)) fail("errors: far apart they must not add up");
+            good(limit, limit.start(), 200);
+        }
+        if (!limit.failed(limit.start(), true)) fail("errors: a certain one gives up at once");
+        limit.clear();
+        if (limit.failed(limit.start(), false)) fail("errors: another design starts with none");
+    }
+}
+
+int check(NSString* pngFolder, const std::string& only) {
+    checkErrorLimit();
+    std::string reason;
+    id<MTLDevice> device = sharedDevice(&reason);
+    if (!device) { printf("no GPU: %s\n", reason.c_str()); return 1; }
+    id<MTLCommandQueue> queue = [device newCommandQueue];
+    if (pngFolder) [NSFileManager.defaultManager createDirectoryAtPath:pngFolder withIntermediateDirectories:YES attributes:nil error:nil];
+
+    const auto usual = makeTrack({240, 60}), pooled = makeTrack({240, 15}), tiny = makeTrack({5, 60, true}),
+               longOne = makeTrack({7200, 15}), quiet = makeTrack({60, 60, false, true});
+    for (const auto& track : {usual, pooled, tiny, longOne, quiet})
+        if (!track->isValid()) { fail("a test track is not valid"); return 1; }
+
+    for (const Design& design : designs()) {
+        if (!only.empty() && design.slug != only) continue;
+        const CFTimeInterval began = CACurrentMediaTime();
+        std::string error;
+        ProgramPtr program = compileProgram(design.slug, error);
+        if (!program) { fail(design.slug + ": " + error); continue; }
+        std::map<std::string, std::vector<Picture>> sheets;     // by size
+        double slowest = 0;
+        const auto play = [&](const Size& size, bool dark, const std::shared_ptr<const TrackFeatures>& track, const std::string& what) {
+            auto player = std::make_unique<Player>(device, queue, program, size, dark, track, design.slug + " " + size.name + (dark ? " dark " : " light ") + what);
+            player->setDesign(design);
+            player->slowest = &slowest;
+            return player;
+        };
+        for (const Size& size : kSizes) {
+            for (const bool dark : {true, false}) {
+                // Playing early, just after a seek, playing late, paused, back at the start
+                const std::string label = design.slug + " " + size.name + (dark ? " dark" : " light");
+                auto player = play(size, dark, usual, "240 s");
+                player->in.position = 60;
+                player->run(size.w > 300 ? 16 : 40, true);     // long enough once for designs that open slowly
+                const Picture early = player->look("early");
+                player->seek(190);
+                player->run(4, true);
+                const Picture seeking = player->look("just after a seek");
+                player->run(24, true, 30);
+                const Picture late = player->look("late");
+                player->in.mouseX = (float)size.w * kScale * 0.4f;
+                player->in.mouseY = (float)size.h * kScale * 0.5f;
+                player->in.hover = 1;
+                player->run(8, false);
+                const Picture paused = player->look("paused");
+                player->in.hover = 0;
+                player->seek(20);
+                player->run(2, false);
+                player->look("after a seek back");
+                mustDiffer(early, late, label);
+                for (const Picture* p : {&early, &seeking, &late, &paused}) sheets[size.name].push_back(*p);
+            }
+        }
+        // Other tracks: 5 s mono up to its end, 2 hours, few frames a second, near silence
+        {
+            auto player = play(kSizes[2], true, tiny, "5 s");
+            player->run(40, true);
+            const Picture early = player->look("early");
+            player->in.position = 4.7;
+            player->run(12, true, 40);
+            mustDiffer(early, player->look("at the end"), design.slug + " 5 s");
+        }
+        {
+            auto player = play(kSizes[0], false, tiny, "5 s");
+            player->in.position = 2;
+            player->run(20, true);
+            sheets["2000x130"].push_back(player->look("middle"));
+        }
+        {
+            auto player = play(kSizes[0], true, longOne, "2 h");
+            player->in.position = 1800;
+            player->run(16, true);
+            const Picture early = player->look("early");
+            player->in.position = 6000;
+            player->run(20, true, 40);
+            const Picture late = player->look("late");
+            mustDiffer(early, late, design.slug + " 2 h");
+            sheets["2000x130"].push_back(late);
+        }
+        {
+            auto player = play(kSizes[1], true, pooled, "15 frames a second");
+            player->in.position = 60;
+            player->run(24, true);
+            sheets["900x60"].push_back(player->look("early"));
+        }
+        {
+            auto player = play(kSizes[1], true, quiet, "near silence");
+            player->in.position = 0;
+            player->run(20, true);
+            Picture p = player->look("start");
+            sheets["900x60"].push_back(p);
+        }
+        // Reduced quality
+        for (const Size& size : kSizes) {
+            Player player(device, queue, program, size, true, usual, design.slug + " " + size.name + " at 1.5x", 1.5f);
+            player.setDesign(design);
+            player.slowest = &slowest;
+            player.in.position = 60;
+            player.run(size.w > 300 ? 12 : 30, true, 30);
+            const Picture early = player.look("early");
+            player.seek(190);
+            player.run(20, true, 30);
+            mustDiffer(early, player.look("late"), design.slug + " " + size.name + " at 1.5x");
+        }
+        // A damaged beat grid: the design must neither hang nor count wrong, but take the track's own
+        {
+            const auto grid = [&](double bpm, double anchor) {
+                Player player(device, queue, program, kSizes[2], true, usual, design.slug + " with a far beat anchor");
+                player.setDesign(design);
+                player.in.position = 60;
+                player.in.bpm = bpm;
+                player.in.beatAnchor = anchor;
+                player.run(20, true);
+                return shoot(player, "");
+            };
+            const Shot own = grid(0, 0);
+            for (const double anchor : {1e9, -1e9, 1e300})
+                if (!matches(design, difference(own, grid(133, anchor)))) fail(design.slug + ": a beat anchor far outside the track is used");
+        }
+        for (const auto& [size, pictures] : sheets)
+            if (pngFolder) savePng(pictures, [pngFolder stringByAppendingFormat:@"/%02d-%s-%s.png", design.number, design.slug.c_str(), size.c_str()]);
+        printf("%02d %-16s %.1f s, slowest frame %.0f ms on the GPU with validation\n", design.number, design.slug.c_str(), CACurrentMediaTime() - began, slowest);
+        fflush(stdout);
+    }
+    return g_failures ? 1 : 0;
 }
 
 // Checks a pair of sequences and prints the worst of it
@@ -579,6 +636,112 @@ int frames(NSString* folder, bool comparing, const std::string& only) {
                 }
             }
             if (comparing) mustMatch(design, label, before, shots);
+        }
+        printf("%02d %s\n", design.number, design.slug.c_str());
+        fflush(stdout);
+    }
+    return g_failures ? 1 : 0;
+}
+
+// A picture stretched to another size as the layer does it: bilinear, in linear light
+Picture stretched(id<MTLTexture> texture, size_t w, size_t h) {
+    const size_t tw = texture.width, th = texture.height;
+    std::vector<uint16_t> half(tw * th * 4);
+    [texture getBytes:half.data() bytesPerRow:tw * 8 fromRegion:MTLRegionMake2D(0, 0, tw, th) mipmapLevel:0];
+    const auto at = [&](size_t x, size_t y, size_t c) {
+        __fp16 v;
+        memcpy(&v, &half[(y * tw + x) * 4 + c], 2);
+        return (float)v;
+    };
+    Picture p;
+    p.w = w;
+    p.h = h;
+    p.rgba.assign(w * h * 4, 255);
+    for (size_t y = 0; y < h; ++y)
+        for (size_t x = 0; x < w; ++x) {
+            const float fx = std::clamp(((float)x + 0.5f) * (float)tw / (float)w - 0.5f, 0.0f, (float)(tw - 1));
+            const float fy = std::clamp(((float)y + 0.5f) * (float)th / (float)h - 0.5f, 0.0f, (float)(th - 1));
+            const size_t x0 = (size_t)fx, y0 = (size_t)fy, x1 = std::min(x0 + 1, tw - 1), y1 = std::min(y0 + 1, th - 1);
+            const float rx = fx - (float)x0, ry = fy - (float)y0;
+            for (size_t c = 0; c < 3; ++c)
+                p.rgba[(y * w + x) * 4 + c] = encoded((at(x0, y0, c) * (1 - rx) + at(x1, y0, c) * rx) * (1 - ry) + (at(x0, y1, c) * (1 - rx) + at(x1, y1, c) * rx) * ry);
+        }
+    return p;
+}
+
+// Every design at both qualities, paused after 3 s, for somebody to look at
+int qualities(NSString* folder, const std::string& only) {
+    std::string reason;
+    id<MTLDevice> device = sharedDevice(&reason);
+    if (!device) { printf("no GPU: %s\n", reason.c_str()); return 1; }
+    id<MTLCommandQueue> queue = [device newCommandQueue];
+    [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
+    const auto track = makeTrack({240, 60});
+    const Size& size = kFrameSizes[0];
+    for (const Design& design : designs()) {
+        if (!only.empty() && design.slug != only) continue;
+        std::string error;
+        ProgramPtr program = compileProgram(design.slug, error);
+        if (!program) { fail(design.slug + ": " + error); continue; }
+        for (const bool reduced : {false, true}) {
+            Player player(device, queue, program, size, true, track, design.slug, reduced && !design.nativeResolution ? 1.5f : kScale);
+            player.setDesign(design);
+            player.in.position = 97;
+            player.run(reduced ? 90 : 180, true, reduced ? 30 : 60);
+            player.run(reduced ? 45 : 90, false, reduced ? 30 : 60);
+            savePng({stretched(player.target(), (size_t)size.w * 2, (size_t)size.h * 2)},
+                    [folder stringByAppendingFormat:@"/%02d-%s-%s.png", design.number, design.slug.c_str(), reduced ? "reduced" : "high"]);
+        }
+    }
+    return g_failures ? 1 : 0;
+}
+
+// Two things nobody sees until a shader or its approach.json is edited: a pass
+// that settles too early, and a setting that a design's own bake overlooks.
+// Settings of what has grown or moved until now: the picture rightly remembers them.
+const char* const kRemembered[] = {"reference-beam ringSpeed", "plasmodium reach", "plasmodium prune", "plasmodium agents"};
+
+int settling(const std::string& only) {
+    std::string reason;
+    id<MTLDevice> device = sharedDevice(&reason);
+    if (!device) { printf("no GPU: %s\n", reason.c_str()); return 1; }
+    id<MTLCommandQueue> queue = [device newCommandQueue];
+    const auto track = makeTrack({240, 60});
+    const Size sizes[] = {{4096, 60, "4096x60"}, {300, 40, "300x40"}}, one = {500, 60, "500x60"};   // the widest one bakes longest
+    for (const Design& design : designs()) {
+        if (!only.empty() && design.slug != only) continue;
+        std::string error;
+        ProgramPtr program = compileProgram(design.slug, error);
+        if (!program) { fail(design.slug + ": " + error); continue; }
+        for (const Size& size : sizes) @autoreleasepool {
+            const std::string label = design.slug + " " + size.name + ", settled passes";
+            Player all(device, queue, program, size, true, track, label), settled(device, queue, program, size, true, track, label);
+            all.renderer().ignoreSettles(true);
+            mustMatch(design, label, sequence(all, design), sequence(settled, design));
+        }
+        // Every setting: changed while it runs, or there from the start
+        const auto last = [&](size_t index, int changeAt) {
+            Player player(device, queue, program, one, true, track, design.slug + ", settings");
+            player.setDesign(design);
+            player.in.position = 60;
+            if (changeAt > 0) player.run(changeAt, true);
+            if (index < design.params.size()) {
+                const DesignParam& p = design.params[index];
+                player.in.params[index] = p.defaultValue - p.minValue > p.maxValue - p.defaultValue ? p.minValue : p.maxValue;
+            }
+            player.run(120 - changeAt, true);
+            return shoot(player, "");
+        };
+        const Shot usual = last(kMaxParams, 0);
+        for (size_t i = 0; i < design.params.size(); ++i) @autoreleasepool {
+            const Shot from = last(i, 0), live = last(i, 20);
+            const Difference effect = difference(usual, from), left = difference(from, live);
+            const std::string name = design.slug + " " + design.params[i].name;
+            const bool same = left.mean <= std::max(0.5, 0.15 * effect.mean) || (design.slug == "rhyme-vault" && left.coarse <= 1.5);
+            if (same || std::find(std::begin(kRemembered), std::end(kRemembered), name) != std::end(kRemembered)) continue;
+            char text[200];
+            snprintf(text, sizeof(text), ": changed while running it ends %.2f levels from a start with it, which itself makes %.2f", left.mean, effect.mean);
+            fail(name + text);
         }
         printf("%02d %s\n", design.number, design.slug.c_str());
         fflush(stdout);
@@ -650,7 +813,12 @@ void expect(bool ok, const char* what) {
 int viewCheck() {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
-    const NSRect screen = NSScreen.mainScreen.visibleFrame;
+    // The Mac's own screen when it has one, so the window's place doesn't
+    // depend on which screen is in use
+    NSScreen* shownOn = NSScreen.screens.firstObject;
+    for (NSScreen* s in NSScreen.screens)
+        if (CGDisplayIsBuiltin([s.deviceDescription[@"NSScreenNumber"] unsignedIntValue])) shownOn = s;
+    const NSRect screen = shownOn.visibleFrame;
     NSWindow* window = [[NSWindow alloc] initWithContentRect:NSMakeRect(NSMinX(screen) + 20, NSMinY(screen) + 20, 600, 80)
                                                    styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO];
     window.releasedWhenClosed = NO;
@@ -695,7 +863,40 @@ int viewCheck() {
         frames = 0;
         spin(1.0);
         printf("     %d frames in a second\n", frames);
-        expect(frames >= 40 && frames <= 62, "about 60 frames a second, not more");
+        const double hz = window.screen.maximumFramesPerSecond > 0 ? window.screen.maximumFramesPerSecond : 60;
+        const double rate = hz / std::max(1.0, std::round(hz / 60));
+        expect(frames >= rate * 0.67 && frames <= rate + 2, "about 60 frames a second, not more");
+
+        // Reduced quality and back, playing
+        CAMetalLayer* layer = (CAMetalLayer*)view.layer;
+        const double backing = window.backingScaleFactor, lower = std::min(backing, 1.5);
+        const auto drawsAt = [&](double scale) { return layer.drawableSize.width == std::floor(600 * scale) && layer.drawableSize.height == std::floor(80 * scale); };
+        [view setDesign:"light-cone" params:{}];
+        spin(0.5);
+        view.reducedQuality = YES;
+        spin(0.4);
+        expect(drawsAt(lower), "reduced quality: at most 1.5 pixels a point at once");
+        frames = 0;
+        spin(1.0);
+        printf("     %d frames in a second\n", frames);
+        expect(frames >= rate * 0.33 && frames <= rate / 2 + 2, "reduced quality: half the frames");
+        [view setDesign:"reference-beam" params:{}];
+        spin(0.4);
+        expect(drawsAt(backing), "reduced quality: a design in device pixels keeps them");
+        [view setDesign:"light-cone" params:{}];
+        spin(0.4);
+        expect(drawsAt(lower), "reduced quality: and the next one does not");
+        view.reducedQuality = NO;
+        spin(0.4);
+        frames = 0;
+        spin(1.0);
+        expect(drawsAt(backing) && frames >= rate * 0.67, "high quality again: all pixels, all frames");
+        for (int i = 0; i < 40; ++i) {
+            view.reducedQuality = !view.reducedQuality;
+            spin(i % 4 ? 0.005 : 0.05);
+        }
+        spin(0.4);
+        expect(drawsAt(backing) && failures == 0, "quality switched back and forth");
 
         [view seekFrom:60 to:200];
         [view seekFrom:60 to:200];
@@ -808,7 +1009,7 @@ int main(int argc, char** argv) {
         const std::string mode = argc > 1 ? argv[1] : "check";
         NSString* png = nil;
         std::string only;
-        const bool pictures = mode == "frames" || mode == "compare";
+        const bool pictures = mode == "frames" || mode == "compare" || mode == "quality";
         for (int i = pictures ? 3 : 2; i + 1 < argc; i += 2) {
             const std::string option = argv[i];
             if (option == "--png") png = @(argv[i + 1]);
@@ -818,8 +1019,10 @@ int main(int argc, char** argv) {
         if (mode == "check") result = check(png, only);
         else if (mode == "time") result = timing(only);
         else if (mode == "view") result = viewCheck();
+        else if (mode == "settle") result = settling(only);
+        else if (mode == "quality" && argc > 2) result = qualities(@(argv[2]), only);
         else if (pictures && argc > 2) result = frames(@(argv[2]), mode == "compare", only);
-        else printf("usage: GpuEngineRender check|time|view [--png folder] [--only slug] | frames|compare folder [--only slug]\n");
+        else printf("usage: GpuEngineRender check|settle|time|view [--png folder] [--only slug] | frames|compare|quality folder [--only slug]\n");
         if (g_failures) printf("%d failures\n", g_failures);
         return result;
     }

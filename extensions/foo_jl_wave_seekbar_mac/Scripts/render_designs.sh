@@ -2,17 +2,20 @@
 #
 # render_designs.sh - Render every GPU design through the shipped engine and
 # exercise its view. Not part of run_tests.sh: it needs a GPU and a screen,
-# opens a small window for half a minute and takes about two minutes.
+# opens a small window for half a minute and takes about five minutes.
 #
 #   check  every design, sizes, themes, short, long and silent tracks, with
 #          Metal API and shader validation: errors, NaN, blank or still pictures
+#   settle the passes that "settles" stops against running them all, and every
+#          setting changed while running against a start with it
 #   view   GpuWaveView: pausing, hiding, resizing, quick switches, going away
 #          with frames in flight, and `leaks` at the end
 #   time   GPU time a frame, without validation
 #   frames FOLDER    write the pictures of a fixed sequence (about 1 GB)
 #   compare FOLDER   render the sequence again and hold it against them
+#   quality FOLDER   PNGs of every design at high and at reduced quality
 #
-# Usage: render_designs.sh [--png FOLDER] [--only SLUG] [--build-dir FOLDER] [check|view|time|frames FOLDER|compare FOLDER ...]
+# Usage: render_designs.sh [--png FOLDER] [--only SLUG] [--build-dir FOLDER] [check|settle|view|time|frames FOLDER|compare FOLDER|quality FOLDER ...]
 
 set -euo pipefail
 
@@ -28,15 +31,15 @@ while [ $# -gt 0 ]; do
             [ $# -ge 2 ] || { echo "ERROR: $1 needs a value" >&2; exit 1; }
             if [ "$1" = "--build-dir" ]; then BUILD_DIR="$2"; else OPTIONS+=("$1" "$2"); fi
             shift ;;
-        check|view|time) MODES+=("$1") ;;
-        frames|compare)
+        check|settle|view|time) MODES+=("$1") ;;
+        frames|compare|quality)
             [ $# -ge 2 ] || { echo "ERROR: $1 needs a folder" >&2; exit 1; }
             MODES+=("$1:$2"); shift ;;
         *) sed -n 's/^# \(Usage: .*\)/\1/p' "$0" >&2; exit 1 ;;
     esac
     shift
 done
-[ "${#MODES[@]}" -gt 0 ] || MODES=(check view time)
+[ "${#MODES[@]}" -gt 0 ] || MODES=(check settle view time)
 
 mkdir -p "$BUILD_DIR"
 BINARY="$BUILD_DIR/GpuEngineRender"
@@ -63,9 +66,11 @@ for mode in "${MODES[@]}"; do
             else
                 echo "FAIL leaks, see $BUILD_DIR/leaks.txt"; FAILED=1
             fi ;;
+        settle)
+            nice "$BINARY" settle "${OPTIONS[@]+"${OPTIONS[@]}"}" || FAILED=1 ;;
         time)
             "$BINARY" time "${OPTIONS[@]+"${OPTIONS[@]}"}" || FAILED=1 ;;
-        frames:*|compare:*)
+        frames:*|compare:*|quality:*)
             nice "$BINARY" "${mode%%:*}" "${mode#*:}" "${OPTIONS[@]+"${OPTIONS[@]}"}" || FAILED=1 ;;
     esac
 done
