@@ -131,13 +131,13 @@ TEST(outOfTime) {
     b.executor->advance(Millis(1));
     CHECK_EQ(outcome->calls, 1);
     CHECK_EQ(outcome->artwork.size(), 1u);
-    CHECK(outcome->error && outcome->error->code == ArtworkError::Timeout);
+    CHECK(outcome->error && outcome->error->code == ArtworkError::Timeout && outcome->error->service.empty());
     b.run(Millis(60000));
     CHECK_EQ(outcome->calls, 1);
     CHECK_EQ(b.http->requests().size(), 3u);
 }
 
-// Its lookup too, which only waits for its turn
+// Its lookup too, also one that only waits for its turn. It is MusicBrainz that hasn't answered then.
 TEST(outOfTimeInTheLookup) {
     Bench b;
     const auto source = make(b);
@@ -147,9 +147,11 @@ TEST(outOfTimeInTheLookup) {
     source->search(track, Millis(500), into(outcome));
     b.executor->advance(Millis(500));
     CHECK(outcome->error && outcome->error->code == ArtworkError::Timeout);
+    CHECK_EQ(outcome->error->service, "MusicBrainz");
     source->search(track, Millis(400), into(outcome));
     b.executor->advance(Millis(10000));
     CHECK_EQ(outcome->calls, 2);
+    CHECK_EQ(outcome->error->service, "MusicBrainz");
     CHECK_EQ(b.http->requests().size(), 1u);
 }
 

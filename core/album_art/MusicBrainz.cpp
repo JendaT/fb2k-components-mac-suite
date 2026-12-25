@@ -90,8 +90,8 @@ void MusicBrainz::send(Lookup lookup) {
                 self->work();
                 return;
             }
-            std::optional<SourceError> error = failureOf(reply, "MusicBrainz");
-            if (error) error->service = "MusicBrainz";
+            std::optional<SourceError> error = failureOf(reply, kName);
+            if (error) error->service = kName;
             std::vector<Release> releases;
             if (!error) releases = musicBrainzReleases(reply.text());
             if (!error && releases.empty()) error = SourceError{ArtworkError::NoResults, "No matching release found"};

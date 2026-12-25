@@ -62,6 +62,7 @@ protected:
     Millis left() const;
     const CancelToken& running() const { return running_; }        // of this search: cancelled when it ends, however it does
 
+    std::string waitingFor_;                                       // the service, if it isn't the source itself. To blame when the time is up
     std::vector<RemoteArtwork> found_;
     const std::shared_ptr<HttpClient> http_;
     const std::shared_ptr<Executor> executor_;

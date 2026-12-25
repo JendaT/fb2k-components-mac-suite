@@ -41,7 +41,7 @@ void HttpSource::search(const TrackInfo& track, Millis budget, Done done) {
     done_ = std::move(done);
     until_ = clock_->awake() + budget;
     budget_ = executor_->after(budget, [weak = weak_from_this()] {
-        if (const auto self = weak.lock()) self->end(SourceError{ArtworkError::Timeout, "Out of time"});
+        if (const auto self = weak.lock()) self->end(SourceError{ArtworkError::Timeout, "Out of time", self->waitingFor_});
     });
     begin(track);
 }
@@ -56,6 +56,7 @@ void HttpSource::stop() {
     repeat_.reset();
     running_.cancel();
     running_ = CancelToken();
+    waitingFor_.clear();
     found_.clear();
 }
 

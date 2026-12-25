@@ -71,9 +71,11 @@ std::vector<RemoteArtwork> coverArtArchiveArtwork(std::string_view reply) {
 
 void CoverArtArchive::begin(const TrackInfo& track) {
     const std::optional<std::string> tagged = track.releaseGroupId && isReleaseId(*track.releaseGroupId) ? track.releaseGroupId : std::nullopt;
+    waitingFor_ = MusicBrainz::kName;
     musicBrainz_->lookup(track, left(), running(), [this, weak = weak_from_this(), tagged](std::vector<Release> releases, std::optional<SourceError> error) {
         const auto self = weak.lock();
         if (!self) return;
+        waitingFor_.clear();
         std::vector<std::string> urls;
         std::optional<std::string> group = tagged;
         for (const Release& release : releases) {

@@ -18,6 +18,7 @@ std::string musicBrainzUserAgent(const std::optional<std::string>& program, cons
 // all searches. Main thread.
 class MusicBrainz final : public std::enable_shared_from_this<MusicBrainz> {
 public:
+    static constexpr const char* kName = "MusicBrainz";
     using Done = std::function<void(std::vector<Release> releases, std::optional<SourceError> error)>;
 
     MusicBrainz(std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor, std::shared_ptr<Clock> clock, std::string userAgent)
