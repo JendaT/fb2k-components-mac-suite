@@ -23,7 +23,8 @@
 #pragma once
 
 #import "SimPlaylistController.h"
-#include "../Core/PlaylistChangeFlush.h"
+#include "simplaylist/PlaylistChangeFlush.h"
+#include "../Core/CoreNames.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

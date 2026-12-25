@@ -1,20 +1,20 @@
 //
-//  SubgroupDetectorTests.mm
+//  SubgroupDetectorTests.cpp
 //  foo_simplaylist_mac
 //
 //  Unit tests for SubgroupDetector (disc-header emission state machine).
-//  Compiled standalone (Foundation only); gating phase of Scripts/build.sh.
+//  Run by ctest and as a gating phase of the component's Scripts/build.sh.
 //
 
-#include "../src/Core/SubgroupDetector.h"
+#include "simplaylist/SubgroupDetector.h"
 #include "TestHarness.h"
-#include "simplaylist/tests/CheckList.h"
+#include "CheckList.h"
 
 #include <cstdint>
 #include <string>
 #include <vector>
 
-using namespace simplaylist;
+using namespace jl::simplaylist;
 
 // Assert the emitted (index, header) pairs so far.
 static void checkEmittedImpl(const char *file, int line, const std::vector<int64_t> &starts,

@@ -26,7 +26,8 @@
 
 #import <Foundation/Foundation.h>
 
-#include "GroupLayout.h"
+#include "simplaylist/GroupLayout.h"
+#include "CoreNames.h"
 
 namespace simplaylist {
 

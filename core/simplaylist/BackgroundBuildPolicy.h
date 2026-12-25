@@ -6,14 +6,14 @@
 //  turn may start, when a running build reads on, and how it paces itself. Integration/BackgroundLayoutBuilder.h
 //  runs it. Times are seconds on one steady clock, given by the caller, so the tables can say exactly what happens.
 //
-//  No SDK here. Tested by Tests/BackgroundBuildPolicyTests.mm.
+//  No SDK here. Tested by tests/BackgroundBuildPolicyTests.cpp.
 //
 
 #pragma once
 
 #include "GroupLayout.h"
-#include "simplaylist/PlaylistRef.h"
-#include "CoreNames.h"
+#include "PlaylistRef.h"
+#include "common/Base.h"
 
 #include <algorithm>
 #include <atomic>
@@ -25,7 +25,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 // The kill switch. false and the builder never starts: no look, no read, no file. Nothing else changes.
 inline constexpr bool kBackgroundBuilderEnabled = true;
@@ -282,4 +282,4 @@ private:
     std::atomic<int> m_jobs{0};
 };
 
-}  // namespace simplaylist
+JL_COMPONENT_END

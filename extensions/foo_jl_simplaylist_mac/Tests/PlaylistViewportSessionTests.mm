@@ -42,9 +42,8 @@
 //
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
-// TEST_DEPS: src/Core/DetectionCore.mm src/Core/GroupLayout.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistDelta.mm
-// TEST_DEPS: src/Core/PlaylistActionPlan.cpp
-// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp ../../shared/mac/MacBridge.mm
+// TEST_DEPS: src/Core/PlaylistLayoutModel.mm
+// TEST_DEPS: src/Core/GroupLists.mm ../../shared/mac/MacBridge.mm
 // TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 // TEST_FRAMEWORKS: AppKit
 
@@ -53,8 +52,8 @@
 #include "simplaylist/DisplayStyle.h"
 #include "simplaylist/FinderOpenDetector.h"
 #include "../src/Core/GroupCacheStore.h"
-#include "../src/Core/PlaylistChangeFlush.h"
-#include "../src/Core/PlaylistDelta.h"
+#include "simplaylist/PlaylistChangeFlush.h"
+#include "simplaylist/PlaylistDelta.h"
 #include "simplaylist/PlaylistTarget.h"
 #include "../src/Core/PlaylistViewportSession.h"
 #include "simplaylist/SimPlaylistSettings.h"

@@ -1,5 +1,5 @@
 //
-//  LayoutModelTests.mm
+//  LayoutModelTests.cpp
 //  foo_simplaylist_mac
 //
 //  Unit tests for LayoutModel (the pure sparse-group geometry model).
@@ -19,9 +19,8 @@
 //
 
 
-// TEST_DEPS: src/Core/GroupLayout.mm src/Core/DetectionCore.mm src/Core/LayoutModel.cpp
 
-#include "../src/Core/LayoutModel.h"
+#include "simplaylist/LayoutModel.h"
 #include "TestHarness.h"
 
 #include <cfloat>
@@ -29,7 +28,7 @@
 #include <string>
 #include <vector>
 
-using namespace simplaylist;
+using namespace jl::simplaylist;
 
 // Deterministic PRNG (seeded) so failures are reproducible.
 static uint64_t g_rngState = 0;

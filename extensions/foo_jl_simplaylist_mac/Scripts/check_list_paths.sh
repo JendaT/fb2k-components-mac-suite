@@ -60,14 +60,14 @@ ZERO_DIFF=(
     "src/Core/GroupCacheCodec.mm 6e6e296f7b0faaed85e88fa358dd1b0c359a7131"
     "src/Core/GroupCacheStore.h ab4d746c2b19e06f7bd544e64892e768a8a27be0"
     "src/Core/GroupCacheStore.mm 6d28a76f6e23b7840f96f03bb6437677f93aa5d0"
-    "src/Core/DetectionCore.h 8a6e1b5ab61c644443280a32033e35d021a86fca"
-    "src/Core/DetectionCore.mm 277f2d2cf51ce90934faeacf765a4e996e027836"
+    "../../core/simplaylist/DetectionCore.h 8a6e1b5ab61c644443280a32033e35d021a86fca"
+    "../../core/simplaylist/DetectionCore.cpp 277f2d2cf51ce90934faeacf765a4e996e027836"
 )
 ADDITIONS_ONLY=(
     "src/UI/SimPlaylistView.h 106e67a8bf3e8e0b08c848a00fb279659469fdd2"
     "src/UI/SimPlaylistView.mm 76535606acf55612382c77da1673ffa36878e7d1"
-    "src/Core/GroupLayout.h 8483646804524780f867d40a3d23406158f3a72e"
-    "src/Core/GroupLayout.mm 13e866413e2b48884626cfe3d765cdf4330ceed6"
+    "../../core/simplaylist/GroupLayout.h 8483646804524780f867d40a3d23406158f3a72e"
+    "../../core/simplaylist/GroupLayout.cpp 13e866413e2b48884626cfe3d765cdf4330ceed6"
     "src/UI/SimPlaylistRowProvider.mm dab24932aee168c6aff93f2c74c1f105bb404310"
 )
 

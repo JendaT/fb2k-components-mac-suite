@@ -35,10 +35,8 @@
 
 #include <optional>
 
-namespace simplaylist {
-struct PlaylistChanges;
-}  // namespace simplaylist
 JL_COMPONENT_BEGIN(simplaylist)
+struct PlaylistChanges;
 struct PlaylistRef;
 JL_COMPONENT_END
 

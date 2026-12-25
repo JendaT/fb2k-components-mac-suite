@@ -1,5 +1,5 @@
 //
-//  DetectionCore.mm
+//  DetectionCore.cpp
 //  foo_simplaylist_mac
 //
 //  See DetectionCore.h.
@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 namespace {
 
@@ -351,4 +351,4 @@ uint64_t layoutFingerprint(const SharedList<int64_t> &groupStarts, size_t itemCo
     return hash.state;
 }
 
-}  // namespace simplaylist
+JL_COMPONENT_END

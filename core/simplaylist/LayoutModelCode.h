@@ -1,9 +1,12 @@
 //
-//  LayoutModel.cpp
+//  LayoutModelCode.h
 //  foo_simplaylist_mac
 //
-//  See LayoutModel.h. Keeps row placement, hit testing and drop positions in the same coordinate system.
+//  LayoutModel's functions, for LayoutModel.cpp alone, and for RowMappingBudgetTests.cpp, which compiles them with a probe
+//  that counts. Keeps row placement, hit testing and drop positions in the same coordinate system.
 //
+
+#pragma once
 
 #include "LayoutModel.h"
 
@@ -12,10 +15,9 @@
 #include <cmath>
 #include <utility>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
-// Called at each read of an input list or a row cache in a query. RowMappingBudgetTests.cpp compiles this file with one that
-// counts.
+// Called at each read of an input list or a row cache in a query.
 #ifndef JL_LAYOUT_PROBE
 #define JL_LAYOUT_PROBE() ((void)0)
 #endif
@@ -417,4 +419,4 @@ int64_t LayoutModel::insertionPlaylistIndexForDropRow(int64_t row) const {
     return -1;
 }
 
-}  // namespace simplaylist
+JL_COMPONENT_END

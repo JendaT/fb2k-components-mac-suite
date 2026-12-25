@@ -13,7 +13,7 @@
 #import "SimPlaylistController+Styles.h"
 #import "SimPlaylistView.h"
 #import "SimPlaylistRowProvider.h"
-#import "../Core/GroupLayout.h"
+#include "simplaylist/GroupLayout.h"
 #import "../Core/GroupLists.h"
 #include "../Core/OpenPathTimers.h"
 #import "../Core/PlaylistCommands.h"

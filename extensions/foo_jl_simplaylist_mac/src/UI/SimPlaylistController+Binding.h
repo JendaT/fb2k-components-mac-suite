@@ -15,7 +15,7 @@
 #pragma once
 
 #import "SimPlaylistController.h"
-#include "../Core/PlaylistChangeFlush.h"
+#include "simplaylist/PlaylistChangeFlush.h"
 #include "simplaylist/PlaylistRef.h"
 #include "../Core/CoreNames.h"
 

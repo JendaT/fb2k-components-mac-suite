@@ -10,7 +10,8 @@
 
 #import <Foundation/Foundation.h>
 
-#include "LayoutModel.h"
+#include "simplaylist/LayoutModel.h"
+#include "CoreNames.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

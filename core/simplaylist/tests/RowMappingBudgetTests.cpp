@@ -1,5 +1,5 @@
 //
-//  RowMappingBudgetTests.mm
+//  RowMappingBudgetTests.cpp
 //  foo_simplaylist_mac
 //
 //  Complexity regression test for LayoutModel's row mapping.
@@ -21,16 +21,15 @@
 #include "TestHarness.h"
 
 #include <cstdint>
-#include <cstdlib>
 #include <functional>
 #include <string>
 #include <vector>
 
 static int64_t g_probes = 0;
 #define JL_LAYOUT_PROBE() (g_probes++)
-#include "../src/Core/LayoutModel.cpp"
+#include "simplaylist/LayoutModelCode.h"
 
-using namespace simplaylist;
+using namespace jl::simplaylist;
 
 // ---------------------------------------------------------------------------
 // Fixture
@@ -95,12 +94,12 @@ static int64_t worstProbes(int64_t samples, const std::function<void(int64_t)> &
     return worst;
 }
 
-// Set BUDGET_REPORT=1 to print the measured worst case for each query. Useful
+// Compile with BUDGET_REPORT to print the measured worst case for each query. Useful
 // when re-tuning a budget after an intentional change to the mapping.
 static void checkBudget(const char *what, int64_t measured, int64_t budget) {
-    if (getenv("BUDGET_REPORT")) {
-        printf("  %-24s %5lld probes (budget %lld)\n", what, (long long)measured, (long long)budget);
-    }
+#ifdef BUDGET_REPORT
+    printf("  %-24s %5lld probes (budget %lld)\n", what, (long long)measured, (long long)budget);
+#endif
     g_checks++;
     if (measured > budget) {
         g_failures++;

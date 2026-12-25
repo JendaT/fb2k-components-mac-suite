@@ -5,15 +5,15 @@
 //  A playlist's groups as detection produced them (GroupLayout), and what the view shows
 //  of them under the current settings (DisplayLayout). Raw is what's compared and cached, and
 //  a correction replaces it whole; display is derived from it, so a display setting never needs detection.
-//  No SDK here. Tested by Tests/GroupLayoutTests.mm.
+//  No SDK here. Tested by tests/GroupLayoutTests.cpp.
 //
 
 #pragma once
 
-#include "simplaylist/PlaylistHost.h"
-#include "simplaylist/SharedList.h"
-#include "simplaylist/SimPlaylistSettings.h"
-#include "CoreNames.h"
+#include "PlaylistHost.h"
+#include "SharedList.h"
+#include "SimPlaylistSettings.h"
+#include "common/Base.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -21,7 +21,7 @@
 #include <optional>
 #include <string>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 // What decides the groups.
 struct GroupSpec {
@@ -156,4 +156,4 @@ std::optional<SharedList<double>> displayGroupDurations(const SharedList<double>
 // fingerprint.
 bool equalRaw(const GroupLayout &a, const GroupLayout &b);
 
-}  // namespace simplaylist
+JL_COMPONENT_END

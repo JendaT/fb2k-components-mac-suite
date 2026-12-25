@@ -11,8 +11,8 @@
 #pragma once
 
 #include "GroupLayout.h"
-#include "simplaylist/PlaylistHost.h"
-#include "CoreNames.h"
+#include "PlaylistHost.h"
+#include "common/Base.h"
 
 #include <atomic>
 #include <cstddef>
@@ -23,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 // How much of a list a detection reads between looks at whether it's still wanted.
 inline constexpr size_t kDetectionChunk = 2048;
@@ -195,4 +195,4 @@ public:
     virtual void findTracksAsync(TrackListPtr tracks, ChangedTracksPtr changed, Found found, Failed failed) = 0;
 };
 
-}  // namespace simplaylist
+JL_COMPONENT_END

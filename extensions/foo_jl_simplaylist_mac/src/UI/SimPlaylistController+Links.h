@@ -18,7 +18,7 @@
 #include "../fb2k_sdk.h"
 #include "simplaylist/BrowserLinks.h"
 #include "../Core/CoreNames.h"
-#include "../Core/PlaylistChangeFlush.h"
+#include "simplaylist/PlaylistChangeFlush.h"
 
 #include <optional>
 

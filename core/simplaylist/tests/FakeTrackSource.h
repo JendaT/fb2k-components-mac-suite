@@ -10,10 +10,9 @@
 
 #pragma once
 
-
-#include "../src/Core/DetectionCore.h"
+#include "CheckList.h"
 #include "TestHarness.h"
-#include "simplaylist/tests/CheckList.h"
+#include "simplaylist/DetectionCore.h"
 
 #include <memory>
 #include <string>
@@ -21,7 +20,7 @@
 
 namespace {
 
-using namespace simplaylist;
+using namespace jl::simplaylist;
 
 struct Track {
     std::string header;

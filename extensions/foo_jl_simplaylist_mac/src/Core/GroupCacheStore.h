@@ -26,7 +26,7 @@
 
 #import <Foundation/Foundation.h>
 
-#include "GroupLayout.h"
+#include "simplaylist/GroupLayout.h"
 #include "simplaylist/PlaylistRef.h"
 #include "CoreNames.h"
 #include "ShutdownGate.h"

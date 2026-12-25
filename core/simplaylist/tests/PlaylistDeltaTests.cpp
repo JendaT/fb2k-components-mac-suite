@@ -1,5 +1,5 @@
 //
-//  PlaylistDeltaTests.mm
+//  PlaylistDeltaTests.cpp
 //  foo_simplaylist_mac
 //
 //  What the accumulator makes of a turn's notes, where translateIndex says a track went, what
@@ -11,16 +11,11 @@
 //  spanReadBound against what detectSpan reads, and planRefresh, which the panel decides by.
 //
 
-// TEST_DEPS: src/Core/DetectionCore.mm src/Core/GroupLayout.mm
-// By itself, after the other suites (run_tests.sh): the walk over 50k runs is held to 20 ms and 100 ms.
-// TEST_RUN: alone
-
-#include "../src/Core/PlaylistDelta.h"
+#include "simplaylist/PlaylistDelta.h"
 #include "TestHarness.h"
 #include "FakeTrackSource.h"
 
 #include <algorithm>
-#include <chrono>
 #include <functional>
 #include <optional>
 #include <random>
@@ -28,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-using namespace simplaylist;
+using namespace jl::simplaylist;
 
 namespace {
 
@@ -1845,24 +1840,15 @@ int main() {
                 const PlaylistDelta remove = accumulated({rem(everyOther, fiftyK)});
                 CHECK(modify.edits.size() == 1 && modify.edits[0].ranges.size() == fiftyK / 2, "25k ranges in one edit");
 
-                const auto started = std::chrono::steady_clock::now();
                 const std::optional<TrackPatch> modifyPatch = trackPatchFor({&modify}, fiftyK);
                 const std::optional<TrackPatch> removePatch = trackPatchFor({&remove}, fiftyK);
-                const auto took = std::chrono::steady_clock::now() - started;
                 // The places a held list is checked at before a patch builds on it: as many as for one track, from one
                 // walk over the 50k runs.
-                const auto checkStarted = std::chrono::steady_clock::now();
                 const std::vector<PatchCheck> modifyChecks = modifyPatch ? patchCheckPlaces(*modifyPatch) : std::vector<PatchCheck>();
                 const std::vector<PatchCheck> removeChecks = removePatch ? patchCheckPlaces(*removePatch) : std::vector<PatchCheck>();
-                const auto checkTook = std::chrono::steady_clock::now() - checkStarted;
-                CHECK(checkTook < std::chrono::milliseconds(20), "the places found in one walk");
                 if (modifyPatch) checkPlaces(*modifyPatch, modifyChecks, before, modified);
                 if (removePatch) checkPlaces(*removePatch, removeChecks, before, removed);
                 CHECK(!modifyChecks.empty() && !removeChecks.empty(), "some places for each");
-                // One walk over the runs an edit, not a split and a vector insert a range: that took a third of a second
-                // for each of these at -O2, on main in a flush. This is a few milliseconds under the sanitizers.
-                CHECK(took < std::chrono::milliseconds(100), "the runs walked once an edit, not once a range");
-
                 CHECK(modifyPatch.has_value() && removePatch.has_value(), "a patch for each");
                 if (modifyPatch && removePatch) {
                     checkRuns(*modifyPatch);

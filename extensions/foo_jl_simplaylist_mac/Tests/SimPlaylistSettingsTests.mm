@@ -5,12 +5,11 @@
 //  Unit tests for the settings snapshot: each field's class, and the defaults.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
-// TEST_DEPS: src/Core/GroupLayout.mm
 
 #import <Foundation/Foundation.h>
 #include "simplaylist/SimPlaylistSettings.h"
 #include "../src/Core/CoreNames.h"
-#import "../src/Core/GroupLayout.h"
+#include "simplaylist/GroupLayout.h"
 #import "TestHarness.h"
 
 #include <functional>

@@ -42,11 +42,10 @@
 // TEST_DEPS: src/UI/SimPlaylistView+Links.mm src/UI/SimPlaylistView+Edit.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
-// TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/GroupLayout.mm
-// TEST_DEPS: src/Core/SimPlaylistSettings.cpp src/Core/PlaylistDelta.mm src/Core/DetectionCore.mm
+// TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm
 // TEST_DEPS: src/Core/SimPlaylistNotifications.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore
-// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp ../../shared/mac/MacBridge.mm
+// TEST_DEPS: src/Core/GroupLists.mm ../../shared/mac/MacBridge.mm
 // TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 
 #import "ViewFixtures.h"
@@ -54,7 +53,7 @@
 #import "../../../shared/UIStyles.h"
 #include "simplaylist/DisplayStyle.h"
 #include "simplaylist/DisplayStyleOptions.h"
-#include "../src/Core/PlaylistDelta.h"
+#include "simplaylist/PlaylistDelta.h"
 #include "simplaylist/StylePreview.h"
 #include "../src/Core/CoreNames.h"
 

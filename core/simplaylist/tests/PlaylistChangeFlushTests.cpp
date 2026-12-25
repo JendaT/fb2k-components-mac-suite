@@ -1,5 +1,5 @@
 //
-//  PlaylistChangeFlushTests.mm
+//  PlaylistChangeFlushTests.cpp
 //  foo_simplaylist_mac
 //
 //  The flush's hop and what one flush holds: one hop per burst, a take before the hop leaving the hop
@@ -13,9 +13,8 @@
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 
-// TEST_DEPS: src/Core/PlaylistDelta.mm src/Core/DetectionCore.mm src/Core/GroupLayout.mm
 
-#include "../src/Core/PlaylistChangeFlush.h"
+#include "simplaylist/PlaylistChangeFlush.h"
 #include "TestHarness.h"
 
 #include <functional>
@@ -23,7 +22,7 @@
 #include <random>
 #include <vector>
 
-using namespace simplaylist;
+using namespace jl::simplaylist;
 
 namespace {
 

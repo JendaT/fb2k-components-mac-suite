@@ -36,10 +36,9 @@
 // TEST_DEPS: src/UI/SimPlaylistRoleBand.mm src/UI/SimPlaylistHeaderBar.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/ColumnFitter.mm
-// TEST_DEPS: src/Core/GroupLayout.mm src/Core/SimPlaylistSettings.cpp
 // TEST_DEPS: src/Core/SimPlaylistNotifications.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore
-// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp ../../shared/mac/MacBridge.mm
+// TEST_DEPS: src/Core/GroupLists.mm ../../shared/mac/MacBridge.mm
 // TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 
 #import "ViewFixtures.h"

@@ -1,5 +1,5 @@
 //
-//  EstimatedLayoutTests.mm
+//  EstimatedLayoutTests.cpp
 //  foo_simplaylist_mac
 //
 //  A window shown with estimated groups around it. P4 of the speed design, over real detection and
@@ -13,14 +13,12 @@
 //
 
 
-// TEST_DEPS: src/Core/GroupLayout.mm src/Core/DetectionCore.mm src/Core/LayoutModel.cpp
 
-#include "../src/Core/DetectionCore.h"
+#include "simplaylist/DetectionCore.h"
 #include "simplaylist/GroupPadding.h"
-#include "../src/Core/CoreNames.h"
-#include "../src/Core/LayoutModel.h"
+#include "simplaylist/LayoutModel.h"
 #include "TestHarness.h"
-#include "simplaylist/tests/CheckList.h"
+#include "CheckList.h"
 #include "FakeTrackSource.h"
 
 #include <algorithm>
@@ -28,7 +26,7 @@
 #include <string>
 #include <vector>
 
-using namespace simplaylist;
+using namespace jl::simplaylist;
 
 namespace {
 
@@ -311,16 +309,16 @@ int main() {
 
         g_context = "estimateGroupSize";
         {
-            GroupLayout small = makeGroupLayout(100, 30, {10, 20}, {"A", "B"}, {}, {});
-            small.detectedBegin = 10;
-            CHECK_EQ(estimateGroupSize(std::nullopt, small), 8, "no last layout, few groups: 8");
-            CHECK_EQ(estimateGroupSize(4.7, small), 5, "the last layout's, rounded");
-            CHECK_EQ(estimateGroupSize(1.0, small), 2, "not under 2");
-            CHECK_EQ(estimateGroupSize(5000.0, small), 64, "not over 64");
-            CHECK_EQ(estimateGroupSize(1e300, small), 64, "whatever it is");
-            CHECK_EQ(estimateGroupSize(0.0, small), 8, "a last layout with nothing to say");
-            CHECK_EQ(estimateGroupSize(NAN, small), 8, "not a number");
-            CHECK_EQ(estimateGroupSize(INFINITY, small), 8, "not finite");
+            GroupLayout fewTracks = makeGroupLayout(100, 30, {10, 20}, {"A", "B"}, {}, {});
+            fewTracks.detectedBegin = 10;
+            CHECK_EQ(estimateGroupSize(std::nullopt, fewTracks), 8, "no last layout, few groups: 8");
+            CHECK_EQ(estimateGroupSize(4.7, fewTracks), 5, "the last layout's, rounded");
+            CHECK_EQ(estimateGroupSize(1.0, fewTracks), 2, "not under 2");
+            CHECK_EQ(estimateGroupSize(5000.0, fewTracks), 64, "not over 64");
+            CHECK_EQ(estimateGroupSize(1e300, fewTracks), 64, "whatever it is");
+            CHECK_EQ(estimateGroupSize(0.0, fewTracks), 8, "a last layout with nothing to say");
+            CHECK_EQ(estimateGroupSize(NAN, fewTracks), 8, "not a number");
+            CHECK_EQ(estimateGroupSize(INFINITY, fewTracks), 8, "not finite");
 
             std::vector<int64_t> starts;
             std::vector<std::string> headers;

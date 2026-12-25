@@ -8,14 +8,12 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
-#include "../Core/GroupLayout.h"
+#include "simplaylist/GroupLayout.h"
 #include "simplaylist/PlaylistHost.h"
 #include "../Core/CoreNames.h"
 
-namespace simplaylist {
-struct PlaylistChanges;
-}
 JL_COMPONENT_BEGIN(simplaylist)
+struct PlaylistChanges;
 struct PreviewLook;
 JL_COMPONENT_END
 

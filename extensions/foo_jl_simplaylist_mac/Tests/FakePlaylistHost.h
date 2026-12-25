@@ -47,8 +47,8 @@
 //
 //  FakeDetector and FakeProbe stand in for detection and the scroll view. A window is the real
 //  detectWindow, a job the real detectFull or detectSpan, as GroupDetectionService runs them, and the
-//  probe's geometry the real PlaylistLayoutModel, so a test that uses them links DetectionCore.mm,
-//  GroupLayout.mm and PlaylistLayoutModel.mm.
+//  probe's geometry the real PlaylistLayoutModel, so a test that uses them links PlaylistLayoutModel.mm
+//  and GroupLists.mm.
 //
 //  No "Tests" suffix in the name, so run_tests.sh doesn't make a binary of it.
 //
@@ -57,9 +57,9 @@
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/DetectionCore.h"
-#include "../src/Core/GroupBuilder.h"
-#include "../src/Core/GroupLayout.h"
+#include "simplaylist/DetectionCore.h"
+#include "simplaylist/GroupBuilder.h"
+#include "simplaylist/GroupLayout.h"
 #import "../src/Core/PlaylistLayoutModel.h"
 #include "simplaylist/PlaylistActionPlan.h"
 #include "simplaylist/PlaylistEditHost.h"

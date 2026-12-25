@@ -16,7 +16,6 @@
 //  and nothing in List. The loader here does what Integration/SimPlaylistSettingsLoader.mm does for these keys, with its
 //  row heights (shared/UIStyles.h). Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
-// TEST_DEPS: src/Core/SimPlaylistSettings.cpp
 // TEST_FRAMEWORKS: AppKit
 
 #import "../../../shared/UIStyles.h"

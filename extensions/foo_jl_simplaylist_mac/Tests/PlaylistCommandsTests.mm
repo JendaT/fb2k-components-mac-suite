@@ -27,8 +27,6 @@
 //  and the source's selection and undo as they were (K12), a refusal the router's, and nothing at all in mode 0.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
-// TEST_DEPS: src/Core/PlaylistDelta.mm src/Core/GroupLayout.mm src/Core/DetectionCore.mm
-// TEST_DEPS: src/Core/PlaylistActionPlan.cpp src/Core/ReorderPlanner.cpp
 
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>

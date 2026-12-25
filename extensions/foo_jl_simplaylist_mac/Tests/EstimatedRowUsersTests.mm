@@ -6,18 +6,19 @@
 //  that a correction lands in the middle of. What those rows are is core/simplaylist/tests/EstimatedLayoutTests.cpp's.
 //
 
-// TEST_DEPS: src/Core/DetectionCore.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
-// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp src/Core/GroupLayout.mm ../../shared/mac/MacBridge.mm
+// TEST_DEPS: src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
+// TEST_DEPS: src/Core/GroupLists.mm ../../shared/mac/MacBridge.mm
 // TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 // TEST_FRAMEWORKS: AppKit
 
 #import <Foundation/Foundation.h>
-#import "../src/Core/DetectionCore.h"
+#include "simplaylist/DetectionCore.h"
+#include "../src/Core/CoreNames.h"
 #import "../src/Core/GroupLists.h"
 #import "../src/Core/PlaylistLayoutModel.h"
 #import "../src/Core/PlaylistSelectionModel.h"
 #import "TestHarness.h"
-#include "FakeTrackSource.h"
+#include "simplaylist/tests/FakeTrackSource.h"
 
 #include <random>
 #include <string>

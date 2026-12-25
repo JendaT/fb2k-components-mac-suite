@@ -10,8 +10,6 @@
 //  callback's events, for a watched playlist while another is active (D207). Compiled standalone (no
 //  SDK); gating phase of Scripts/build.sh.
 //
-// TEST_DEPS: src/Core/PlaylistDelta.mm src/Core/GroupLayout.mm src/Core/DetectionCore.mm
-// TEST_DEPS: src/Core/PlaylistActionPlan.cpp
 
 #import <Foundation/Foundation.h>
 #include "FakePlaylistHost.h"

@@ -47,9 +47,9 @@
 #include <optional>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 struct PlaylistChanges;
-}  // namespace simplaylist
+JL_COMPONENT_END
 
 NS_ASSUME_NONNULL_BEGIN
 

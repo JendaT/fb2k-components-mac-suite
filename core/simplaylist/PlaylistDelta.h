@@ -7,21 +7,21 @@
 //  once and notes them here. No SDK here. The callbacks feed the accumulator (S19), and planRefresh
 //  is what the panel decides a flush by (S20).
 //
-//  Tested by Tests/PlaylistDeltaTests.mm.
+//  Tested by tests/PlaylistDeltaTests.cpp.
 //
 
 #pragma once
 
 #include "DetectionCore.h"
 #include "GroupLayout.h"
-#include "simplaylist/PlaylistRef.h"
-#include "CoreNames.h"
+#include "PlaylistRef.h"
+#include "common/Base.h"
 
 #include <cstddef>
 #include <optional>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 // More edits than this in one delta and it's cheaper to start over.
 inline constexpr size_t kMaxDeltaEdits = 32;
@@ -210,4 +210,4 @@ struct RefreshPlan {
 RefreshPlan planRefresh(const GroupLayout &shown, const std::optional<IndexRange> &shownDirty,
                         const std::vector<const PlaylistDelta *> &deltas);
 
-}  // namespace simplaylist
+JL_COMPONENT_END

@@ -30,7 +30,6 @@ core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O2 -Wall -DJL_OBJC_PREFIX=foo
     "$PROJECT_DIR/Tests/ScrollFillBenchmark.mm" \
     "$PROJECT_DIR/src/Core/PlaylistLayoutModel.mm" \
     "$PROJECT_DIR/src/Core/GroupLists.mm" \
-    "$PROJECT_DIR/src/Core/LayoutModel.cpp" \
     "$PROJECT_DIR/../../shared/mac/MacBridge.mm" \
     "$PROJECT_DIR/src/Core/DecorationStore.mm" \
     -framework AppKit \

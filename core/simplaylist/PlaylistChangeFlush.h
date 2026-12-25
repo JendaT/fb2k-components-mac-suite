@@ -10,14 +10,14 @@
 //
 //  Main thread only, as the callbacks are. No SDK here: the callbacks turn masks and orders into
 //  ranges with the helpers at the end, while they're still good, and keep the metadb's own list
-//  themselves. Tested by Tests/PlaylistChangeFlushTests.mm and the viewport tables q and r.
+//  themselves. Tested by tests/PlaylistChangeFlushTests.cpp and the viewport tables q and r.
 //
 
 #pragma once
 
 #include "PlaylistDelta.h"
-#include "simplaylist/PlaylistRef.h"
-#include "CoreNames.h"
+#include "PlaylistRef.h"
+#include "common/Base.h"
 
 #include <atomic>
 #include <cstddef>
@@ -27,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 // One flush: the same for every panel, and nobody changes it once it's taken.
 struct PlaylistChanges {
@@ -186,4 +186,4 @@ inline std::optional<IndexRange> reorderedSpan(const size_t *order, size_t count
     return IndexRange{first, last + 1};
 }
 
-}  // namespace simplaylist
+JL_COMPONENT_END

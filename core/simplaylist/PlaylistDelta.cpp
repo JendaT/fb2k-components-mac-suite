@@ -1,5 +1,5 @@
 //
-//  PlaylistDelta.mm
+//  PlaylistDelta.cpp
 //  foo_simplaylist_mac
 //
 //  See PlaylistDelta.h.
@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 namespace {
 
@@ -611,4 +611,4 @@ RefreshPlan planRefresh(const GroupLayout &shown, const std::optional<IndexRange
     return plan;
 }
 
-}  // namespace simplaylist
+JL_COMPONENT_END

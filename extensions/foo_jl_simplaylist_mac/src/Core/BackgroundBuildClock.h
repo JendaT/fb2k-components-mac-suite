@@ -7,7 +7,8 @@
 
 #pragma once
 
-#include "BackgroundBuildPolicy.h"
+#include "simplaylist/BackgroundBuildPolicy.h"
+#include "CoreNames.h"
 
 #include <chrono>
 

@@ -1,5 +1,5 @@
 //
-//  DetectionCoreTests.mm
+//  DetectionCoreTests.cpp
 //  foo_simplaylist_mac
 //
 //  The layout fingerprint: its golden values, since it's stored, and what it catches. Detection
@@ -7,14 +7,13 @@
 //  one buildGroups over the list as the controller's worker ran it, and what each may read.
 //
 //  P2 and P3 of the speed design, seeded so a failure comes back the same. detectSpan is in
-//  PlaylistDeltaTests.mm, with the layouts it builds on.
+//  PlaylistDeltaTests.cpp, with the layouts it builds on.
 //
 
 
-// TEST_DEPS: src/Core/GroupLayout.mm
 
-#include "../src/Core/DetectionCore.h"
-#include "../src/Core/GroupBuilder.h"
+#include "simplaylist/DetectionCore.h"
+#include "simplaylist/GroupBuilder.h"
 #include "common/ShutdownGate.h"
 #include "TestHarness.h"
 #include "FakeTrackSource.h"
@@ -28,7 +27,7 @@
 #include <utility>
 #include <vector>
 
-using namespace simplaylist;
+using namespace jl::simplaylist;
 
 namespace {
 

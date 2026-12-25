@@ -1,5 +1,5 @@
 //
-//  GroupLayoutTests.mm
+//  GroupLayoutTests.cpp
 //  foo_simplaylist_mac
 //
 //  Unit tests for GroupLayout: deriving what the view shows from what detection produced.
@@ -9,23 +9,21 @@
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 
-// TEST_DEPS: src/Core/LayoutModel.cpp
 
 #include "simplaylist/DisplayStyle.h"
-#include "../src/Core/GroupBuilder.h"
-#include "../src/Core/GroupLayout.h"
+#include "simplaylist/GroupBuilder.h"
+#include "simplaylist/GroupLayout.h"
 #include "simplaylist/GroupPadding.h"
-#include "../src/Core/CoreNames.h"
-#include "../src/Core/LayoutModel.h"
+#include "simplaylist/LayoutModel.h"
 #include "TestHarness.h"
-#include "simplaylist/tests/CheckList.h"
+#include "CheckList.h"
 
 #include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
 
-using namespace simplaylist;
+using namespace jl::simplaylist;
 
 namespace {
 

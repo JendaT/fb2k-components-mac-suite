@@ -2,7 +2,7 @@
 //  GroupBuilder.h
 //  foo_simplaylist_mac
 //
-//  The group/subgroup detection loop. Scan in DetectionCore.mm runs every
+//  The group/subgroup detection loop. Scan in DetectionCore.cpp runs every
 //  detection through it, a range at a time. SDK-free (callback-fed) so it is
 //  unit-testable standalone.
 //
@@ -10,8 +10,8 @@
 #pragma once
 
 #include "SubgroupDetector.h"
-#include "simplaylist/HostText.h"
-#include "CoreNames.h"
+#include "HostText.h"
+#include "common/Base.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 struct GroupBuildCallbacks {
     // Return the formatted header / subgroup for track i. Returned pointers only
@@ -90,4 +90,4 @@ inline void buildGroups(size_t begin, size_t end,
     }
 }
 
-}  // namespace simplaylist
+JL_COMPONENT_END

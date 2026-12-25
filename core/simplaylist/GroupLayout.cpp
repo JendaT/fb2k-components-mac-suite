@@ -1,20 +1,19 @@
 //
-//  GroupLayout.mm
+//  GroupLayout.cpp
 //  foo_simplaylist_mac
 //
 
 #include "GroupLayout.h"
 
-#include "simplaylist/DisplayStyle.h"
-#include "simplaylist/GroupPadding.h"
-#include "CoreNames.h"
+#include "DisplayStyle.h"
+#include "GroupPadding.h"
 
 #include <algorithm>
 #include <cmath>
 #include <utility>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 std::string GroupSpec::key() const {
     std::string key = headerPattern;
@@ -228,4 +227,4 @@ bool equalRaw(const GroupLayout &a, const GroupLayout &b) {
            a.subgroupHeaders == b.subgroupHeaders;
 }
 
-}  // namespace simplaylist
+JL_COMPONENT_END

@@ -1,5 +1,5 @@
 //
-//  BackgroundBuildPolicyTests.mm
+//  BackgroundBuildPolicyTests.cpp
 //  foo_simplaylist_mac
 //
 //  N1's background builder without the host: which playlists it skips and why, which spec it builds for, when a
@@ -7,15 +7,14 @@
 //  row says exactly what happens at that moment.
 //
 
-// TEST_DEPS: src/Core/GroupLayout.mm
 
-#include "../src/Core/BackgroundBuildPolicy.h"
+#include "simplaylist/BackgroundBuildPolicy.h"
 #include "TestHarness.h"
 
 #include <thread>
 #include <vector>
 
-using namespace simplaylist;
+using namespace jl::simplaylist;
 
 namespace {
 

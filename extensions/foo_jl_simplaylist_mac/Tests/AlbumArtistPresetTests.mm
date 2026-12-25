@@ -8,7 +8,7 @@
 //  disc subgroup as "Artist - album / cover". Neither pattern holds a field core/simplaylist/PatternWarnings.h notes or a typo it
 //  flags, so Preferences shows no note or warning under them.
 //
-//  What it groups, through detection (Core/DetectionCore.h) on the texts a small model of title formatting gives for
+//  What it groups, through detection (core/simplaylist/DetectionCore.h) on the texts a small model of title formatting gives for
 //  each track: the user's case, an album with no album artist tags whose tracks credit "X", "X, Y" and "X feat. Z" in
 //  one folder, is one group headed by its first track's artist, where [%album artist% - ][%album%] alone splits it at
 //  every change of credit and [%albumartist% - ][%album%] keeps it whole with no artist; an album with an album artist
@@ -31,18 +31,18 @@
 //  build doesn't know stay; a flag write that fails after the save leaves the next launch to find the name, with no
 //  second copy. Run by Scripts/build.sh.
 //
-// TEST_DEPS: src/Core/GroupPreset.mm src/Core/DetectionCore.mm src/Core/GroupLayout.mm src/Core/GroupCacheCodec.mm
-// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp ../../shared/mac/MacBridge.mm
+// TEST_DEPS: src/Core/GroupPreset.mm src/Core/GroupCacheCodec.mm
+// TEST_DEPS: src/Core/GroupLists.mm ../../shared/mac/MacBridge.mm
 // TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 // TEST_FRAMEWORKS: AppKit
 
 #import <Foundation/Foundation.h>
-#import "../src/Core/DetectionCore.h"
+#include "simplaylist/DetectionCore.h"
 #import "../src/Core/GroupPreset.h"
 #import "TestHarness.h"
 #include "simplaylist/PatternWarnings.h"
 #include "../src/Core/CoreNames.h"
-#include "FakeTrackSource.h"
+#include "simplaylist/tests/FakeTrackSource.h"
 
 #include <cstring>
 #include <map>

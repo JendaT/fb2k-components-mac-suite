@@ -1,20 +1,20 @@
 //
-//  GroupBuilderTests.mm
+//  GroupBuilderTests.cpp
 //  foo_simplaylist_mac
 //
 //  Unit tests for GroupBuilder (the shared group/subgroup detection loop).
 //  Fake formatters over string arrays stand in for title-format evaluation.
-//  Compiled standalone (Foundation only); gating phase of Scripts/build.sh.
+//  Run by ctest and as a gating phase of the component's Scripts/build.sh.
 //
 
-#include "../src/Core/GroupBuilder.h"
+#include "simplaylist/GroupBuilder.h"
 #include "TestHarness.h"
-#include "simplaylist/tests/CheckList.h"
+#include "CheckList.h"
 
 #include <string>
 #include <vector>
 
-using namespace simplaylist;
+using namespace jl::simplaylist;
 
 // Test track data: parallel header/subgroup/group key arrays.
 struct FakeTracks {
@@ -26,8 +26,8 @@ struct FakeTracks {
     mutable std::string shared;
     bool reuseBuffer = false;
 
-    simplaylist::GroupBuildCallbacks callbacks() const {
-        simplaylist::GroupBuildCallbacks cb;
+    GroupBuildCallbacks callbacks() const {
+        GroupBuildCallbacks cb;
         cb.formatHeader = [this](size_t i) { return handOut(headers[i]); };
         if (!subgroups.empty()) {
             cb.formatSubgroup = [this](size_t i) { return handOut(subgroups[i]); };
@@ -64,7 +64,7 @@ int main(void) {
         BuildResult r;
         std::string cur;
         SubgroupDetector det(true);
-        simplaylist::buildGroups(0, t.headers.size(), false, true, cur, det, t.callbacks(), r.groupStarts,
+        buildGroups(0, t.headers.size(), false, true, cur, det, t.callbacks(), r.groupStarts,
                                  r.groupHeaders, r.subgroupStarts, r.subgroupHeaders);
         checkList(r.groupStarts, {0, 2, 5}, "group starts at header changes");
         checkList(r.groupHeaders, {"A", "B", "C"}, "group header text");
@@ -79,7 +79,7 @@ int main(void) {
         BuildResult r;
         std::string cur;
         SubgroupDetector det(true);
-        simplaylist::buildGroups(0, 3, false, true, cur, det, t.callbacks(),
+        buildGroups(0, 3, false, true, cur, det, t.callbacks(),
                                  r.groupStarts, r.groupHeaders,
                                  r.subgroupStarts, r.subgroupHeaders);
         checkList(r.groupStarts, {0}, "single group forced at index 0");
@@ -91,7 +91,7 @@ int main(void) {
         BuildResult r;
         std::string cur;  // carried state equals the headers -> no boundary at the seam
         SubgroupDetector det(true);
-        simplaylist::buildGroups(1, 3, false, false, cur, det, t.callbacks(),
+        buildGroups(1, 3, false, false, cur, det, t.callbacks(),
                                  r.groupStarts, r.groupHeaders,
                                  r.subgroupStarts, r.subgroupHeaders);
         checkList(r.groupStarts, {}, "no forced group in continuation");
@@ -108,7 +108,7 @@ int main(void) {
         {
             std::string cur;
             SubgroupDetector det(true);
-            simplaylist::buildGroups(0, t.headers.size(), true, true, cur, det, t.callbacks(),
+            buildGroups(0, t.headers.size(), true, true, cur, det, t.callbacks(),
                                      full.groupStarts, full.groupHeaders,
                                      full.subgroupStarts, full.subgroupHeaders);
         }
@@ -116,11 +116,11 @@ int main(void) {
             BuildResult chunked;
             std::string cur;
             SubgroupDetector det(true);
-            simplaylist::buildGroups(0, split, true, true, cur, det, t.callbacks(),
+            buildGroups(0, split, true, true, cur, det, t.callbacks(),
                                      chunked.groupStarts, chunked.groupHeaders,
                                      chunked.subgroupStarts, chunked.subgroupHeaders);
             // Continuation with carried currentHeader + detector state, no force
-            simplaylist::buildGroups(split, t.headers.size(), true, false, cur, det, t.callbacks(),
+            buildGroups(split, t.headers.size(), true, false, cur, det, t.callbacks(),
                                      chunked.groupStarts, chunked.groupHeaders,
                                      chunked.subgroupStarts, chunked.subgroupHeaders);
             char what[64];
@@ -144,7 +144,7 @@ int main(void) {
         BuildResult r;
         std::string cur;
         SubgroupDetector det(true);
-        simplaylist::buildGroups(0, t.headers.size(), false, true, cur, det, t.callbacks(), r.groupStarts,
+        buildGroups(0, t.headers.size(), false, true, cur, det, t.callbacks(), r.groupStarts,
                                  r.groupHeaders, r.subgroupStarts, r.subgroupHeaders);
         checkList(r.groupStarts, {0, 2}, "groups break on key changes only");
         checkList(r.groupHeaders, {"Artist1 - Album1", "Artist3 - Album2"}, "header text from each group's first track");
@@ -152,7 +152,7 @@ int main(void) {
 
         // A continuation seeded with the key: the same key at the seam is no boundary.
         BuildResult r2;
-        simplaylist::buildGroups(2, t.headers.size(), false, false, cur, det, t.callbacks(), r2.groupStarts,
+        buildGroups(2, t.headers.size(), false, false, cur, det, t.callbacks(), r2.groupStarts,
                                  r2.groupHeaders, r2.subgroupStarts, r2.subgroupHeaders);
         checkList(r2.groupStarts, {}, "no boundary at the seam with a matching key");
 
@@ -165,7 +165,7 @@ int main(void) {
         BuildResult r3;
         std::string cur3;
         SubgroupDetector det3(true);
-        simplaylist::buildGroups(0, 4, true, true, cur3, det3, d.callbacks(), r3.groupStarts, r3.groupHeaders,
+        buildGroups(0, 4, true, true, cur3, det3, d.callbacks(), r3.groupStarts, r3.groupHeaders,
                                  r3.subgroupStarts, r3.subgroupHeaders);
         checkList(r3.groupStarts, {0, 3}, "two groups");
         checkList(r3.groupHeaders, {"X - A", "Z - B"}, "named by their first tracks");
@@ -196,16 +196,16 @@ int main(void) {
             BuildResult want;
             std::string wantCur;
             SubgroupDetector wantDet(round % 3 != 0);
-            simplaylist::buildGroups(0, count, subgroups, true, wantCur, wantDet, plain.callbacks(), want.groupStarts,
+            buildGroups(0, count, subgroups, true, wantCur, wantDet, plain.callbacks(), want.groupStarts,
                                      want.groupHeaders, want.subgroupStarts, want.subgroupHeaders);
 
             BuildResult got;
             std::string gotCur;
             SubgroupDetector gotDet(round % 3 != 0);
             const size_t split = next((uint32_t)count + 1);
-            simplaylist::buildGroups(0, split, subgroups, true, gotCur, gotDet, keyed.callbacks(), got.groupStarts,
+            buildGroups(0, split, subgroups, true, gotCur, gotDet, keyed.callbacks(), got.groupStarts,
                                      got.groupHeaders, got.subgroupStarts, got.subgroupHeaders);
-            simplaylist::buildGroups(split, count, subgroups, split == 0, gotCur, gotDet, keyed.callbacks(),
+            buildGroups(split, count, subgroups, split == 0, gotCur, gotDet, keyed.callbacks(),
                                      got.groupStarts, got.groupHeaders, got.subgroupStarts, got.subgroupHeaders);
             checkList(got.groupStarts, want.groupStarts, "starts");
             checkList(got.groupHeaders, want.groupHeaders, "headers");
@@ -224,7 +224,7 @@ int main(void) {
         BuildResult r;
         std::string cur;
         SubgroupDetector det(true);  // showFirst ON
-        simplaylist::buildGroups(0, 4, true, true, cur, det, t.callbacks(),
+        buildGroups(0, 4, true, true, cur, det, t.callbacks(),
                                  r.groupStarts, r.groupHeaders,
                                  r.subgroupStarts, r.subgroupHeaders);
         // Group A: Disc 1 at group start (emitted), Disc 2 change (emitted).
@@ -242,7 +242,7 @@ int main(void) {
         BuildResult r;
         std::string cur;
         SubgroupDetector det(true);
-        simplaylist::buildGroups(0, 3, true, true, cur, det, t.callbacks(),
+        buildGroups(0, 3, true, true, cur, det, t.callbacks(),
                                  r.groupStarts, r.groupHeaders,
                                  r.subgroupStarts, r.subgroupHeaders);
         checkList(r.groupStarts, {0, 2}, "grouping compares raw bytes");
@@ -257,7 +257,7 @@ int main(void) {
         BuildResult r;
         std::string cur;
         SubgroupDetector det(true);
-        simplaylist::buildGroups(0, 0, false, true, cur, det, t.callbacks(),
+        buildGroups(0, 0, false, true, cur, det, t.callbacks(),
                                  r.groupStarts, r.groupHeaders,
                                  r.subgroupStarts, r.subgroupHeaders);
         checkList(r.groupStarts, {}, "no groups");

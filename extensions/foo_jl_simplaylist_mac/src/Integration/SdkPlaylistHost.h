@@ -10,7 +10,7 @@
 #pragma once
 
 #include "../fb2k_sdk.h"
-#include "../Core/DetectionCore.h"
+#include "simplaylist/DetectionCore.h"
 #include "simplaylist/PlaylistEditHost.h"
 #include "simplaylist/PlaylistHost.h"
 #include "../Core/CoreNames.h"

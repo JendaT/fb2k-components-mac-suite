@@ -17,15 +17,15 @@
 
 #pragma once
 
-#include "simplaylist/HostText.h"
-#include "CoreNames.h"
+#include "HostText.h"
+#include "common/Base.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 struct SubgroupDetector {
     std::string currentSubgroup;   // Tracks the current subgroup value
@@ -83,4 +83,4 @@ struct SubgroupDetector {
     }
 };
 
-}  // namespace simplaylist
+JL_COMPONENT_END

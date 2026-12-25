@@ -15,7 +15,7 @@
 #include "../Core/OpenPathTimers.h"
 #include "simplaylist/PlaylistActionPlan.h"
 #include "../Core/CoreNames.h"
-#include "../Core/PlaylistDelta.h"
+#include "simplaylist/PlaylistDelta.h"
 #include "../Core/ShutdownGate.h"
 #include "../Core/TitleFormatHelper.h"
 #if SIMPLAYLIST_PROBE

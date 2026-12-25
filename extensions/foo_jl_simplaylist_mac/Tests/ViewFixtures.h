@@ -19,7 +19,7 @@
 
 #import "../src/UI/SimPlaylistView.h"
 #import "../src/Core/ColumnDefinition.h"
-#import "../src/Core/GroupLayout.h"
+#include "simplaylist/GroupLayout.h"
 #include "simplaylist/BrowserLinks.h"
 #include "simplaylist/SimPlaylistSettings.h"
 #include "../src/Core/CoreNames.h"

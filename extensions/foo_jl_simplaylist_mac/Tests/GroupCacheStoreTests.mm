@@ -5,8 +5,8 @@
 //  The LRU and the files, in a temporary directory, with a real queue. A hook holds the queue
 //  still where a test needs a write to be on its way.
 //
-// TEST_DEPS: src/Core/GroupCacheCodec.mm src/Core/GroupLayout.mm
-// TEST_DEPS: src/Core/GroupLists.mm src/Core/LayoutModel.cpp ../../shared/mac/MacBridge.mm
+// TEST_DEPS: src/Core/GroupCacheCodec.mm
+// TEST_DEPS: src/Core/GroupLists.mm ../../shared/mac/MacBridge.mm
 // TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 // TEST_FRAMEWORKS: AppKit
 

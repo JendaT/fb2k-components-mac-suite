@@ -11,7 +11,7 @@
 #pragma once
 
 #include "GroupLayout.h"
-#include "CoreNames.h"
+#include "common/Base.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 // PRECONDITIONS the row arithmetic relies on (not enforced at runtime - the
 // producer must guarantee them, and persisted data must be validated first):
@@ -140,4 +140,4 @@ private:
     std::vector<int64_t> m_groupFirstSubgroup;
 };
 
-}  // namespace simplaylist
+JL_COMPONENT_END

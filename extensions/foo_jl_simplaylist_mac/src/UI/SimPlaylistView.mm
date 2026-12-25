@@ -20,7 +20,7 @@
 #import "../Core/ArtWash.h"
 #import "../Core/ColumnDefinition.h"
 #include "simplaylist/GroupPadding.h"
-#import "../Core/GroupLayout.h"
+#include "simplaylist/GroupLayout.h"
 #import "../Core/GroupLists.h"
 #import "../Core/PlaylistLayoutModel.h"
 #import "../Core/PlaylistSelectionModel.h"

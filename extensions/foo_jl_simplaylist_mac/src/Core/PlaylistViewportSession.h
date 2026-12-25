@@ -30,11 +30,11 @@
 
 #pragma once
 
-#include "DetectionCore.h"
+#include "simplaylist/DetectionCore.h"
 #include "GroupCacheStore.h"
-#include "GroupLayout.h"
-#include "PlaylistChangeFlush.h"
-#include "PlaylistDelta.h"
+#include "simplaylist/GroupLayout.h"
+#include "simplaylist/PlaylistChangeFlush.h"
+#include "simplaylist/PlaylistDelta.h"
 #include "simplaylist/PlaylistHost.h"
 #include "simplaylist/PlaylistRef.h"
 #include "simplaylist/PlaylistTarget.h"

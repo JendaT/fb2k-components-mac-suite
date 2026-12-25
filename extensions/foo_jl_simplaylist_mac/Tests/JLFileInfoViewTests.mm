@@ -9,7 +9,7 @@
 //  file only, in the button and the context menu; the context menu's items; the parts inside the view, nothing over the
 //  text; the backdrop's fill and blur. Run by Scripts/build.sh.
 //
-// TEST_DEPS: src/UI/JLFileInfoView.mm src/Core/FileInfoModel.cpp
+// TEST_DEPS: src/UI/JLFileInfoView.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>

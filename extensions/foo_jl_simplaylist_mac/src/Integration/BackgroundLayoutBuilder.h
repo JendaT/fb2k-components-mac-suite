@@ -5,7 +5,7 @@
 //  N1: after launch, at low priority, the layout file of each playlist that has none, one at a time, so its first open
 //  is a hit. Reads through GroupDetectionService's BackgroundDetection and writes through GroupCacheStore::writeBuilt.
 //
-//  What it builds and when is Core/BackgroundBuildPolicy.h: one pass over the playlists as the host lists them, from
+//  What it builds and when is core/simplaylist/BackgroundBuildPolicy.h: one pass over the playlists as the host lists them, from
 //  some seconds after the first panel's first open, once that list has its layout and its art in view, and only with a
 //  spec every panel agrees on. A turn waits for quiet: no detection job out, and nothing for a few seconds since an
 //  open, a scroll or a playback start. A running build pauses between chunks for the same, so an open never waits for

@@ -24,8 +24,8 @@ NS_ASSUME_NONNULL_BEGIN
 @protocol SimPlaylistViewDataSource;
 @protocol SimPlaylistViewDelegate;
 
-namespace simplaylist { struct DisplayLayout; }
 JL_COMPONENT_BEGIN(simplaylist)
+struct DisplayLayout;
 struct SimPlaylistSettings;
 namespace BrowserLinks { enum class LinkKind; }
 JL_COMPONENT_END
