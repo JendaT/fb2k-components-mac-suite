@@ -43,6 +43,10 @@ static const auto http = std::make_shared<ThumbnailHttp>();
 bool AlbumArtOnline(void) { return fakes::online; }
 std::shared_ptr<jl::Executor> AlbumArtSharedExecutor(void) { return {std::shared_ptr<void>(), &fakes::executor()}; }
 std::shared_ptr<jl::HttpClient> AlbumArtOnlineHttp(void) { return http; }
+struct PanelLog final : jl::Log {
+    void line(std::string_view text) override { CHECK_TRUE(text.find('/') == text.npos, "no path in the system's log"); }
+};
+std::shared_ptr<jl::Log> AlbumArtLog(void) { return std::make_shared<PanelLog>(); }
 
 inline void waitForDecodes() {
     for (const auto &lane : fakes::executor().lanes) {
@@ -54,13 +58,14 @@ inline void waitForDecodes() {
 
 inline std::vector<std::string> newRequests() { return std::exchange(http->asked, {}); }
 inline size_t cancelledRequests() { return std::ranges::count_if(http->waiting, [](const auto &token) { return token.cancelled(); }); }
-inline void answerRequest(const jl::SharedBytes &bytes) {
-    http->fake.setAnswer([bytes](const jl::HttpRequest &) -> jl::Result<jl::HttpResponse> {
+// The nth that waits.
+inline void answerRequest(const jl::SharedBytes &bytes, size_t n = 0, int status = 200) {
+    http->fake.setAnswer([bytes, status](const jl::HttpRequest &) -> jl::Result<jl::HttpResponse> {
         if (!bytes) return jl::Error{jl::ErrorKind::Timeout, 0, ""};
-        return jl::HttpResponse{.status = 200, .headers = {}, .finalUrl = {}, .body = *bytes};
+        return jl::HttpResponse{.status = status, .headers = {}, .finalUrl = {}, .body = *bytes};
     });
-    if (!http->fake.deliver()) printf("FAIL no thumbnail was asked for\n"), exit(1);
-    http->waiting.pop_front();
+    if (!http->fake.deliver(n)) printf("FAIL no picture was asked for\n"), exit(1);
+    http->waiting.erase(http->waiting.begin() + (long)n);
 }
 
 namespace fakes {

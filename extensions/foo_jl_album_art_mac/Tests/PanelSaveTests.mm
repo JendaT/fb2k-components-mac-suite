@@ -18,8 +18,7 @@
 #include "album_art/fb2k/ArtworkEmbed.h"
 #include "common/Path.h"
 #include "../src/UI/ArtworkLightboxController.mm"
-#include "../src/Core/ArtworkSaveController.mm"
-#include "../src/Core/ArtworkEmbedController.mm"
+#include "../src/UI/SaveDialogs.mm"
 
 #pragma clang diagnostic ignored "-Wnonnull"
 
@@ -80,6 +79,7 @@ const std::map<std::string, RemoteArtwork> kPictures = [] {
     all["small only"].thumbnailUrl = "https://a.example/small/only";
     add("full only", RemoteType::Artist, "Service A", {});
     all["full only"].thumbnailUrl = std::nullopt;
+    all["full only"].fullUrl = "https://a.example/full/full%20only";   // as the services' links come: encoded
     add("no link", RemoteType::Artist, "Service A", {});
     all["no link"].thumbnailUrl = all["no link"].fullUrl = std::nullopt;
     return all;
@@ -110,11 +110,8 @@ public:
             found.push_back(kPictures.at(name));
         }
         act(line);
-        NSMutableArray *results = [NSMutableArray array];
-        for (const RemoteArtwork &a : found) [results addObject:[[ArtworkResult alloc] initWithArtwork:a]];
-        [lastSearch.delegate searchDidFindResults:results];
-        while (!http->waiting.empty()) answerRequest(picture(10));
-        settle();
+        search.found(found);
+        downloads::answerThumbnails(10);
     }
     void open(NSInteger thumbnail) const {
         act("a click on small picture " + std::to_string(thumbnail));
@@ -499,7 +496,7 @@ void testRemembered() {
     dialogs::defaults.kept[@"ArtworkDefaultSaveOptions"] = @8;
     saveOne(p, "icon", 62);
     act("reset");
-    [ArtworkSaveController resetToShowConfirmation];
+    AlbumArtSaveChoice()->reset();
     writeChoice();
 
     // Not as it should be: nothing is remembered but not to ask, so one picture asks, and several don't.
@@ -737,7 +734,6 @@ int main(void) {
         homePath = homePath.stringByResolvingSymlinksInPath;
         dialogs::home = jl::str(homePath);
         dialogs::install();
-        downloads::install();
         void (*const tests[])() = {testBrowsing, testTicks, testNoFullLink, testLoading, testClosing, testOne, testRemembered, testFailures, testTracks, testSeveral, testSeveralInTags};
         for (const auto test : tests) @autoreleasepool { test(); }
         [NSFileManager.defaultManager removeItemAtPath:homePath error:nil];

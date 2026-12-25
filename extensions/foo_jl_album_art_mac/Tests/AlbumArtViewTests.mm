@@ -51,11 +51,15 @@ NSImage *filled(NSColor *colour, NSSize size) {
     [image addRepresentation:rep];
     return image;
 }
-ArtworkResult *result(RemoteArtworkType type) {
-    jl::album_art::RemoteArtwork a;
-    a.fullUrl = "https://a.example/" + std::to_string(type);
-    a.type = static_cast<jl::album_art::RemoteType>(type);
-    return [[ArtworkResult alloc] initWithArtwork:a];
+// Those behind the labels have none.
+void showThumbnails(AlbumArtView *view, NSArray<NSImage *> *images, const std::vector<std::string> &labels = {}) {
+    std::vector<jl::album_art::FooterThumbnail> thumbnails;
+    for (NSImage *image in images) {
+        const size_t i = thumbnails.size();
+        thumbnails.push_back({.picture = jl::album_art::AnyPicture((__bridge_retained void *)image, CFRelease), .size = jl::size(image.size),
+                              .label = i < labels.size() ? std::optional(labels[i]) : std::nullopt});
+    }
+    view.footer.showThumbnails(std::move(thumbnails));
 }
 
 class Root {
@@ -178,7 +182,7 @@ void testPicture() {
     show("wide", {120, 40});
     show("tall", {40, 80});
     act("over the footer");
-    [r.view showError:@"no"];
+    r.view.footer.showError("no");
     r.picture();
     act("not square");
     r.view.isSquare = NO;
@@ -227,7 +231,7 @@ void testArrows() {
     r.view.canNavigateNext = YES;
     r.arrows();
     act("with the footer");
-    [r.view showError:@"no"];
+    r.view.footer.showError("no");
     r.move(150, 50);
     r.move(295, 50);
     r.press(295, 190);
@@ -254,7 +258,7 @@ void testHero() {
     r.view.canNavigatePrevious = r.view.canNavigateNext = YES;
     note(r.view.canNavigatePrevious || r.view.canNavigateNext ? "arrows" : "no arrows");
     act("the footer opens");
-    [r.view showError:@"no"];
+    r.view.footer.showError("no");
     note("hero at " + shown(hero.frame));
     act("smaller");
     r.view.frameSize = NSMakeSize(200, 150);
@@ -266,7 +270,7 @@ void testHero() {
     note("hero at " + shown(hero.frame));
     r.view.frameSize = NSMakeSize(300, 200);
     act("the footer closes");
-    [r.view hideFooter];
+    r.view.footer.hide();
     note("hero at " + shown(hero.frame));
     r.leave();
     r.enter();
@@ -288,10 +292,10 @@ void testSearch() {
     Root r({300, 200});
     r.footer();
     act("starts");
-    [r.view showSearchProgress:@"Starting search..."];
+    r.view.footer.searching("Starting search...");
     r.footer();
     act("goes on: seen when the dots move");
-    [r.view showSearchProgress:@"Searching"];
+    r.view.footer.searching("Searching");
     r.footer();
     for (int i = 0; i < 5; i++) {
         r.tick();
@@ -323,14 +327,14 @@ void testSearch() {
     turnFor(0.9);
     g_waiting = false;
     act("back: only the next word starts them");
-    [r.view showSearchProgress:@"Searching"];
+    r.view.footer.searching("Searching");
     r.tick();
     act("hidden");
-    [r.view hideFooter];
+    r.view.footer.hide();
     r.footer();
     r.press(150, 170);
     act("hidden again");
-    [r.view hideFooter];
+    r.view.footer.hide();
 }
 
 void testThumbnails() {
@@ -338,11 +342,11 @@ void testThumbnails() {
     Root r({300, 200});
     NSImage *red = filled([NSColor colorWithDeviceRed:1 green:0 blue:0 alpha:1], {40, 20}), *tall = filled([NSColor colorWithDeviceRed:1 green:0 blue:0 alpha:1], {20, 40});
     act("one");
-    [r.view showThumbnails:@[ red ] results:@[ result(RemoteArtworkTypeFront) ]];
+    showThumbnails(r.view, @[ red ], {"Front"});
     r.picture(true);
     r.footer();
     act("three, two of them with a type");
-    [r.view showThumbnails:@[ red, tall, red ] results:@[ result(RemoteArtworkTypeBack), result(RemoteArtworkTypeBooklet) ]];
+    showThumbnails(r.view, @[ red, tall, red ], {"Back", "Booklet"});
     r.picture(true);
     r.footer();
     // 48 wide, 8 apart: 70 to 118, 126 to 174, 182 to 230; from 142 to 190 down
@@ -357,37 +361,37 @@ void testThumbnails() {
     r.leave();
     r.footer();
     act("one more comes");
-    [r.view showThumbnails:@[ red, tall, red, tall ] results:@[]];
+    showThumbnails(r.view, @[ red, tall, red, tall ]);
     r.footer();
     act("seven: wider than the view");
-    [r.view showThumbnails:@[ red, red, red, red, red, red, red ] results:@[]];
+    showThumbnails(r.view, @[ red, red, red, red, red, red, red ]);
     r.toThePress(0, 150);
     r.toThePress(299, 150);
     act("none");
-    [r.view showThumbnails:@[] results:@[]];
+    showThumbnails(r.view, @[]);
     r.footer();
     r.press(150, 150);
     act("a word of the search takes them away");
-    [r.view showThumbnails:@[ red ] results:@[]];
-    [r.view showSearchProgress:@"1 images found"];
+    showThumbnails(r.view, @[ red ]);
+    r.view.footer.searching("1 images found");
     r.footer();
     r.tick();
     r.footer();
     act("an error");
-    [r.view showError:@"Went wrong"];
+    r.view.footer.showError("Went wrong");
     r.footer();
     r.press(150, 170);
     act("the same error again");
-    [r.view showError:@"Went wrong"];
+    r.view.footer.showError("Went wrong");
     r.footer();
     act("another");
-    [r.view showError:@"Went wrong again"];
+    r.view.footer.showError("Went wrong again");
     r.footer();
     act("over a thumbnail, hidden, and there again");
-    [r.view showThumbnails:@[ red ] results:@[]];
+    showThumbnails(r.view, @[ red ]);
     r.move(150, 150);
-    [r.view hideFooter];
-    [r.view showThumbnails:@[ red ] results:@[]];
+    r.view.footer.hide();
+    showThumbnails(r.view, @[ red ]);
     r.footer();
 }
 
@@ -395,7 +399,7 @@ void testParts() {
     section("only what is asked for is drawn");
     const Root r({300, 200});
     r.view.image = filled([NSColor colorWithDeviceRed:1 green:0 blue:0 alpha:1], {30, 20});
-    [r.view showError:@"no"];
+    r.view.footer.showError("no");
     for (const NSRect part : {NSMakeRect(0, 120, 300, 80), NSMakeRect(0, 0, 300, 120)}) {
         act("part " + shown(part));
         NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:600 pixelsHigh:400 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO

@@ -10,8 +10,7 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
-
-@class ArtworkResult;
+#include "album_art/FooterModel.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -83,19 +82,8 @@ typedef NS_ENUM(NSInteger, AlbumArtFooterState) {
 /// 0 when hidden
 @property (nonatomic, readonly) CGFloat footerHeight;
 
-/// A search: its start, what it says meanwhile, and its end
-- (void)showSearchStarted;
-- (void)showSearchProgress:(NSString *)message;
-- (void)showSearchCompletedWithResults:(NSUInteger)count;
-
-- (void)showThumbnails:(NSArray<NSImage *> *)thumbnails results:(NSArray<ArtworkResult *> *)results;
-
-/// One that stays, and one that goes away after some seconds
-- (void)showError:(NSString *)message;
-- (void)showPassingError:(NSString *)message;
-
-/// Hide footer and reset to idle
-- (void)hideFooter;
+/// Lives as long as the view
+@property (nonatomic, readonly) jl::album_art::PanelFooter &footer;
 
 // Refresh the display
 - (void)refreshDisplay;

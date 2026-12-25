@@ -13,14 +13,17 @@
 #import "TestHarness.h"
 #import <AppKit/AppKit.h>
 #import "../src/UI/AlbumArtController.h"
-#import "../src/Core/ArtworkEmbedController.h"
-#import "../src/Core/TrackMetadata+FB2K.h"
+#import "../src/UI/ArtworkLightboxController.h"
+#import "../src/UI/SaveDialogs.h"
 #import "../src/Integration/OnlineSearch.h"
+#include "Bridge.h"
 #include "Services.h"
 #include "album_art/HostGate.h"
+#include "album_art/PanelSearch.h"
 #include "album_art/fb2k/ArtFetch.h"
 #include "album_art/fb2k/ArtPanels.h"
 #include "album_art/fb2k/HostExecutor.h"
+#include "album_art/fb2k/TrackInfoReader.h"
 #include "common/Numbers.h"
 
 #include <condition_variable>
@@ -216,6 +219,15 @@ metadb_handle_ptr ArtPanels::trackFor(TrackSource source) const {
     return first.is_valid() ? first : second;
 }
 
+std::optional<TrackInfo> trackInfoOf(const metadb_handle_ptr &track) {
+    if (!track.is_valid()) return std::nullopt;
+    TrackInfo info;
+    info.artist = track->artist;
+    info.album = fakes::searchable ? track->album : "";
+    info.title = track->title;
+    return completed(std::move(info), track->path);
+}
+
 JL_COMPONENT_END
 
 JL_BEGIN
@@ -223,17 +235,6 @@ namespace fb2kx {
 std::shared_ptr<SettingsStore> makeSettingsStore() { return fakes::settings; }
 }
 JL_END
-
-@implementation TrackMetadata (FB2K)
-+ (instancetype)metadataFromTrack:(metadb_handle_ptr)track {
-    if (!track.is_valid()) return nil;
-    jl::album_art::TrackInfo info;
-    info.artist = track->artist;
-    info.album = fakes::searchable ? track->album : "";
-    info.title = track->title;
-    return [[TrackMetadata alloc] initWithInfo:jl::album_art::completed(std::move(info), track->path)];
-}
-@end
 
 #pragma mark - Views
 
@@ -319,8 +320,40 @@ static std::string TransitionName(AlbumArtHeroTransition t) {
 - (void)stopSlideshow { fakes::note("hero: slideshow stopped"); }
 @end
 
+@interface AlbumArtController (Search)
+- (jl::album_art::PanelSearch *)search;
+@end
+
+namespace fakes {
+
+struct Footer final : jl::album_art::PanelFooter {
+    void searchStarted() override { searching("Starting search..."); }                             // what the footer says by itself
+    void searching(std::optional<std::string> message) override { note("footer: progress " + message.value_or("")); }
+    void searchCompleted(std::size_t results) override { if (results == 0) showError("No artwork found"); }
+    void showThumbnails(std::vector<jl::album_art::FooterThumbnail> thumbnails) override {
+        std::string line = "footer: thumbnails";
+        jl::album_art::PanelSearch &search = *[(AlbumArtController *)view.delegate search];
+        for (size_t i = 0; i < thumbnails.size(); i++) {
+            const jl::album_art::RemoteArtwork result = search.results()[*search.resultAt((ptrdiff_t)i)];
+            NSImage *image = (__bridge NSImage *)thumbnails[i].picture.get();
+            line += " " + shown(image) + " of " + (result.fullUrl ? jl::str([NSURL URLWithString:jl::ns(*result.fullUrl)].lastPathComponent) : "");
+            CHECK_STR_EQ(jl::ns(thumbnails[i].label.value_or("none")), @(jl::album_art::remoteTypeName(result.type)), "its label");
+            CHECK_TRUE(thumbnails[i].size == jl::size(image.size), "its size");
+        }
+        note(line);
+    }
+    void showError(std::optional<std::string> message) override { note("footer: error " + message.value_or("")); }
+    void showPassingError(std::optional<std::string> message) override { showError(std::move(message)); }
+    void hide() override { note("footer: hidden"); }
+    __weak AlbumArtView *view;
+};
+
+}  // namespace fakes
+
 #ifndef PANEL_WITH_ITS_ROOT_VIEW                                  // PanelFooterTests takes the real one
-@implementation AlbumArtView
+@implementation AlbumArtView {
+    fakes::Footer _footer;
+}
 @synthesize image = _image, artworkTypeName = _artworkTypeName, heroMode = _heroMode, heroView = _heroView;
 @synthesize canNavigatePrevious = _canNavigatePrevious, canNavigateNext = _canNavigateNext, isSquare = _isSquare, isZoomable = _isZoomable;
 - (void)setIsSquare:(BOOL)on { if (on) fakes::note("view: square"); }
@@ -341,66 +374,68 @@ static std::string TransitionName(AlbumArtHeroTransition t) {
     [told.delegate heroViewVisibilityChanged];
 }
 - (AlbumArtFooterState)footerState { return AlbumArtFooterStateIdle; }
-- (void)showSearchProgress:(NSString *)message { fakes::note("footer: progress " + jl::str(message)); }
-- (void)showThumbnails:(NSArray<NSImage *> *)thumbnails results:(NSArray<ArtworkResult *> *)results {
-    std::string line = "footer: thumbnails";
-    for (NSUInteger i = 0; i < thumbnails.count; i++) line += " " + fakes::shown(thumbnails[i]) + " of " + jl::str(results[i].fullResolutionURL.lastPathComponent);
-    fakes::note(line);
+- (jl::album_art::PanelFooter &)footer {
+    _footer.view = self;
+    return _footer;
 }
-- (void)showError:(NSString *)message { fakes::note("footer: error " + jl::str(message)); }
-// What the footer says by itself
-- (void)showSearchStarted { [self showSearchProgress:@"Starting search..."]; }
-- (void)showSearchCompletedWithResults:(NSUInteger)count { if (count == 0) [self showError:@"No artwork found"]; }
-- (void)showPassingError:(NSString *)message { [self showError:message]; }
-- (void)hideFooter { fakes::note("footer: hidden"); }
 - (void)refreshDisplay { fakes::note("view: redraws"); }
 @end
 #endif
 
 #pragma mark - Search, lightbox, save
 
-@interface FakeSearch : RemoteArtworkSearchController
-@end
-static __weak FakeSearch *lastSearch;
-@implementation FakeSearch
-- (void)searchForArtworkWithMetadata:(TrackMetadata *)metadata { fakes::note("search: " + jl::str(metadata.artist) + ", " + jl::str(metadata.album)); }
-- (void)cancel { fakes::note("search: cancelled"); }
-@end
+namespace fakes {
+struct Search final : jl::album_art::OnlineSearch {
+    void search(const jl::album_art::TrackInfo &track) override { note("search: " + track.artist + ", " + track.album); }
+    void cancel() override { note("search: cancelled"); }
+};
+inline jl::album_art::SearchEvents search;                         // the last panel's
+}  // namespace fakes
 
-RemoteArtworkSearchController *AlbumArtNewOnlineSearch(void) {
-    FakeSearch *search = [[FakeSearch alloc] initWithSources:{} executor:jl::makeExecutor() online:[] { return true; } log:nullptr];
-    lastSearch = search;
-    return search;
+std::shared_ptr<jl::album_art::OnlineSearch> AlbumArtNewOnlineSearch(jl::album_art::SearchEvents events) {
+    fakes::search = std::move(events);
+    return std::make_shared<fakes::Search>();
 }
 
 #ifndef PANEL_WITH_ITS_SAVE                                       // PanelSaveTests takes the real ones
+namespace fakes {
+
+inline AlbumArtLightboxEnd lightbox;                               // the last one's
+
+// Asks nothing, and answers at once: into the tags, or for 0 nowhere.
+struct SaveHost final : jl::album_art::SaveHost {
+    void ask(jl::album_art::SaveQuestion, std::function<void(std::optional<std::uint64_t>)> answered) override { answered(options); }
+    void askFile(jl::album_art::SavePlace, bool, std::function<void(std::optional<std::string>)> answered) override { answered(std::nullopt); }
+    std::optional<std::string> askFolder(jl::album_art::SavePlace) override { return std::nullopt; }
+    int askAndWait(const jl::Prompt &) override { return 0; }
+    bool exists(const std::string &) override { return false; }
+    bool writable(const std::string &) override { return true; }
+    jl::Bytes jpeg(const jl::album_art::AnyPicture &, double) override { return {1}; }
+    std::optional<std::string> write(const std::string &, jl::ByteView) override { return "No"; }
+    jl::album_art::EmbedReport embed(const std::string &, jl::album_art::RemoteType, jl::ByteView) override { return {jl::album_art::EmbedOutcome::SdkError, "No"}; }
+    static inline std::uint64_t options = 0;
+};
+struct SaveChoice final : jl::album_art::SaveChoice {
+    bool asks() override { return confirmation; }
+    std::uint64_t options() override { return 0; }
+    void remember(std::uint64_t) override {}
+    void reset() override { note("save: asks again"); }
+};
+
+}  // namespace fakes
+
 @implementation ArtworkLightboxController
-- (instancetype)initWithResults:(NSArray<ArtworkResult *> *)results metadata:(TrackMetadata *)metadata initialIndex:(NSInteger)index {
+- (instancetype)initWithResults:(std::vector<jl::album_art::RemoteArtwork>)results first:(std::size_t)first http:(std::shared_ptr<jl::HttpClient>)http
+                       executor:(std::shared_ptr<jl::Executor>)executor end:(AlbumArtLightboxEnd)end {
     self = [super initWithNibName:nil bundle:nil];
-    fakes::note("lightbox: " + std::to_string(results.count) + " results, from " + jl::str(results[index].fullResolutionURL.lastPathComponent) + ", for " + jl::str(metadata.title));
+    fakes::lightbox = std::move(end);
+    fakes::note("lightbox: " + std::to_string(results.size()) + " results, from " + results[first].fullUrl->substr(results[first].fullUrl->rfind('/') + 1) + ", for " + fakes::playing->title);
     return self;
 }
 - (void)presentAsSheetOnWindow:(NSWindow *)window { fakes::note("lightbox: as a sheet"); }
 - (void)presentAsModalWindow { fakes::note("lightbox: as a window"); }
 @end
 
-@implementation ArtworkSaveController
-- (instancetype)initWithResult:(ArtworkResult *)result image:(NSImage *)image metadata:(TrackMetadata *)metadata {
-    self = [super init];
-    _image = image;
-    fakes::note("save: " + jl::str(result.fullResolutionURL.lastPathComponent) + " " + fakes::shown(image) + " for " + jl::str(metadata.title));
-    return self;
-}
-- (NSURL *)targetFileURL { return nil; }
-- (BOOL)saveImageToFolder { return NO; }
-- (BOOL)saveImageToURL:(NSURL *)url { return NO; }
-- (void)saveWithOptions:(ArtworkSaveOptions)options parentWindow:(NSWindow *)window { fakes::note("save: options " + std::to_string(options)); }
-+ (ArtworkSaveOptions)defaultSaveOptions { return ArtworkSaveOptionNone; }
-+ (BOOL)shouldShowConfirmation { return fakes::confirmation; }
-+ (void)resetToShowConfirmation { fakes::note("save: asks again"); }
-@end
-
-@implementation ArtworkEmbedController
-+ (ArtworkEmbedResult)embedImage:(NSImage *)image artworkType:(RemoteArtworkType)type metadata:(TrackMetadata *)metadata error:(NSError **)error { return ArtworkEmbedResultSDKError; }
-@end
+std::shared_ptr<jl::album_art::SaveHost> AlbumArtSaveHost(NSWindow *window) { return std::make_shared<fakes::SaveHost>(); }
+std::shared_ptr<jl::album_art::SaveChoice> AlbumArtSaveChoice(void) { return std::make_shared<fakes::SaveChoice>(); }
 #endif

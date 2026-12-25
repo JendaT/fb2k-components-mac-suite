@@ -595,11 +595,10 @@ void testMenus() {
 
 #pragma mark - Thumbnails
 
-ArtworkResult *result(NSString *name, NSString *thumbnail) {
-    return [[ArtworkResult alloc] initWithArtwork:{.sourceId = "s", .sourceName = "S", .thumbnailUrl = jl::optStr(thumbnail),
-                                                   .fullUrl = "https://a.example/full/" + jl::str(name)}];
+jl::album_art::RemoteArtwork result(const std::string &name, std::optional<std::string> thumbnail) {
+    return {.sourceId = "s", .sourceName = "S", .thumbnailUrl = std::move(thumbnail), .fullUrl = "https://a.example/full/" + name};
 }
-NSString *thumb(NSString *name) { return [@"https://a.example/small/" stringByAppendingString:name]; }
+std::string thumb(const std::string &name) { return "https://a.example/small/" + name; }
 
 void writeRequests() {
     settle();
@@ -625,16 +624,14 @@ void testThumbnails() {
     searchable = true;
     act("a search");
     [*panel fetchMissingArtwork];
-    id<RemoteArtworkSearchDelegate> search = lastSearch.delegate;
-    [search searchDidStart];
-    [search searchDidUpdateProgress:@"Searching S"];
-    ArtworkResult *one = result(@"one", thumb(@"1")), *two = result(@"two", thumb(@"2")), *three = result(@"three", nil), *four = result(@"four", @""),
-                  *same = result(@"same", thumb(@"1"));
-    [search searchDidFindResults:@[ one, two ]];
+    search.started();
+    search.progress("Searching S");
+    const auto one = result("one", thumb("1")), two = result("two", thumb("2")), three = result("three", std::nullopt), four = result("four", ""), same = result("same", thumb("1"));
+    search.found({one, two});
     writeRequests();
     deliver(picture(71));
     act("more results, in another order");
-    [search searchDidFindResults:@[ two, three, same, one, four ]];
+    search.found({two, three, same, one, four});
     writeRequests();
     deliver(nullptr);
     deliver(picture(73));
@@ -646,9 +643,9 @@ void testThumbnails() {
 
     act("twelve results");
     [*panel fetchMissingArtwork];
-    NSMutableArray *many = [NSMutableArray array];
-    for (int i = 0; i < 12; i++) [many addObject:result([NSString stringWithFormat:@"r%d", i], thumb([NSString stringWithFormat:@"t%d", i]))];
-    [search searchDidFindResults:many];
+    std::vector<jl::album_art::RemoteArtwork> many;
+    for (int i = 0; i < 12; i++) many.push_back(result("r" + std::to_string(i), thumb("t" + std::to_string(i))));
+    search.found(many);
     writeRequests();
     deliver(picture(80));
     deliver(picture(81));
@@ -659,7 +656,7 @@ void testThumbnails() {
     deliver(picture(82));
     note(std::to_string(cancelledRequests()) + " cancelled");
     act("found nothing more");
-    [search searchDidFindResults:@[]];
+    search.found({});
     writeRequests();
     act("another track");
     playing = track("B");

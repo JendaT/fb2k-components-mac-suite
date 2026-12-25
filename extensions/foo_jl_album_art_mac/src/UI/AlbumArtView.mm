@@ -6,7 +6,6 @@
 //
 
 #import "AlbumArtView.h"
-#import "../Core/ArtworkResult.h"
 #include "Bridge.h"
 #include "Services.h"
 #include "album_art/ArtViewModel.h"
@@ -368,39 +367,8 @@ void ArtViewClient::artPlaceChanged() { [view layoutHeroView]; }
     return _model->footer().height();
 }
 
-- (void)showSearchStarted {
-    _model->footer().searchStarted();
-}
-
-- (void)showSearchProgress:(NSString *)message {
-    _model->footer().searching(jl::optStr(message));
-}
-
-- (void)showSearchCompletedWithResults:(NSUInteger)count {
-    _model->footer().searchCompleted(count);
-}
-
-- (void)showThumbnails:(NSArray<NSImage *> *)thumbnails results:(NSArray<ArtworkResult *> *)results {
-    std::vector<FooterThumbnail> shown;
-    for (NSUInteger i = 0; i < thumbnails.count; i++) {
-        NSImage *image = thumbnails[i];
-        FooterThumbnail thumbnail{.picture = AnyPicture((__bridge_retained void *)image, CFRelease), .size = jl::size(image.size), .label = {}};
-        if (i < results.count) thumbnail.label = remoteTypeName(results[i].artwork.type);
-        shown.push_back(std::move(thumbnail));
-    }
-    _model->footer().showThumbnails(std::move(shown));
-}
-
-- (void)showError:(NSString *)message {
-    _model->footer().showError(jl::optStr(message));
-}
-
-- (void)showPassingError:(NSString *)message {
-    _model->footer().showPassingError(jl::optStr(message));
-}
-
-- (void)hideFooter {
-    _model->footer().hide();
+- (PanelFooter &)footer {
+    return _model->footer();
 }
 
 @end

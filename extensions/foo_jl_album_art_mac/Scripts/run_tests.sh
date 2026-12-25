@@ -1,9 +1,9 @@
 #!/bin/bash
 #
-# run_tests.sh - Compile and run unit tests for the pure-logic Core code.
+# run_tests.sh - Compile and run the component's unit tests and the core's.
 #
-# The code under test is Foundation-only (no foobar2000 SDK), so it compiles
-# standalone with clang in a few seconds - no Xcode target or SDK needed.
+# Each test includes the sources it needs, and Tests/FakeSdk stands in for the
+# foobar2000 SDK, so they compile with clang alone - no Xcode target needed.
 # Invoked as a gating phase by build.sh; exits non-zero on any failure.
 #
 # --renders builds and runs only the Hero view's offscreen renders
@@ -29,7 +29,7 @@ FRAMEWORKS="-framework Foundation -framework AppKit -framework UniformTypeIdenti
 
 # Compiled once for all. To the linker by name: -x objective-c++ would take them for sources.
 MAC_OBJECTS=()
-for name in MacBridge MacExecutor MacImages MacText; do
+for name in MacBridge MacExecutor MacImages MacPrompts MacText; do
     core_cxx $CXXFLAGS -c "$SHARED_DIR/mac/$name.mm" -o "$TEST_BUILD_DIR/$name.o"
     MAC_OBJECTS+=(-Xlinker "$TEST_BUILD_DIR/$name.o")
 done
@@ -48,33 +48,7 @@ if [ "$1" = "--renders" ]; then
     exit $?
 fi
 
-# Core sources are globbed so a new file is covered without editing this
-# script, matching generate_xcode_project.rb. Files that pull in the
-# foobar2000 SDK or AppKit cannot compile standalone and are excluded.
-SDK_DEPENDENT_SOURCES=(
-    "ArtworkEmbedController.mm"
-    "ArtworkSaveController.mm"
-    "TrackMetadataFB2K.mm"
-)
-
-CORE_SOURCES=()
-for src in "$PROJECT_DIR"/src/Core/*.mm; do
-    [ -f "$src" ] || continue
-    base="$(basename "$src")"
-    excluded=0
-    for skipped in "${SDK_DEPENDENT_SOURCES[@]}"; do
-        if [ "$base" = "$skipped" ]; then
-            excluded=1
-            break
-        fi
-    done
-    if [ $excluded -eq 0 ]; then
-        CORE_SOURCES+=("$src")
-    fi
-done
-
-# Every Tests/*.mm file is its own binary with its own main(). Tests/FakeSdk
-# stands in for the SDK, which AlbumArtControllerTests alone asks for.
+# Every Tests/*.mm file is its own binary with its own main().
 TEST_BINARIES=()
 for test_src in "$PROJECT_DIR"/Tests/*.mm; do
     [ -f "$test_src" ] || continue
@@ -85,7 +59,6 @@ for test_src in "$PROJECT_DIR"/Tests/*.mm; do
     core_cxx $CXXFLAGS \
         -I "$PROJECT_DIR/Tests/FakeSdk" -I "$PROJECT_DIR/Tests/FakeSdk/foobar2000" \
         "$test_src" \
-        "${CORE_SOURCES[@]}" \
         $FRAMEWORKS "${MAC_OBJECTS[@]}" \
         -o "$test_binary"
 

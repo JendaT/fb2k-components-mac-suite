@@ -10,70 +10,49 @@
 #include "PanelUnderTest.h"
 #include "ViewStory.h"
 
-@interface StoryDownload : NSURLProtocol
-@end
-
 namespace downloads {
 
-struct Download {
-    std::string url;
-    StoryDownload *protocol;
-    CFRunLoopRef loop;
-    bool answered = false, stopped = false, told = false;
-};
-inline std::mutex mutex;
-inline std::vector<std::shared_ptr<Download>> all;
-inline size_t written = 0;
+inline std::deque<std::string> urls;                               // of what waits, in step with http->waiting
 
+inline std::vector<std::string> take() {
+    std::vector<std::string> asked;
+    for (const std::string &url : newRequests()) urls.push_back(asked.emplace_back(url.substr(1, url.size() - 2)));
+    return asked;
+}
+inline void deliver(size_t n, const jl::SharedBytes &bytes, int status = 200) {
+    answerRequest(bytes, n, status);
+    urls.erase(urls.begin() + (long)n);
+    fakes::settle();
+}
+
+// What has happened since. A download that is cancelled ends by itself, as in the system's client.
 inline void write() {
     fakes::settle();
-    story::turnFor(0.15);                                          // the system's threads
-    std::lock_guard lock(mutex);
-    for (const auto &d : all) if (d->stopped && !std::exchange(d->told, true)) fakes::note("ended: " + d->url);
-    for (; written < all.size(); ++written) fakes::note("asks for " + all[written]->url);
+    std::vector<std::string> asked = take();
+    for (size_t n = 0; n < http->waiting.size();) {
+        if (!http->waiting[n].cancelled()) {
+            ++n;
+            continue;
+        }
+        fakes::note("ended: " + urls[n]);
+        deliver(n, nullptr);
+        for (std::string &url : take()) asked.push_back(std::move(url));
+    }
+    for (const std::string &url : asked) fakes::note("asks for " + url);
 }
 
 // The last one asked for. No bytes: it fails.
 inline void answer(const jl::SharedBytes &bytes, int status = 200) {
-    std::shared_ptr<Download> d;
-    {
-        std::lock_guard lock(mutex);
-        for (const auto &each : all) if (!each->answered && !each->stopped) d = each;
-        if (!d) printf("FAIL [%s] nothing was asked for\n", fakes::story.back().c_str()), exit(1);
-        d->answered = true;
-    }
-    CFRunLoopPerformBlock(d->loop, kCFRunLoopCommonModes, ^{
-        id<NSURLProtocolClient> client = d->protocol.client;
-        if (!bytes) {
-            [client URLProtocol:d->protocol didFailWithError:[NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorTimedOut userInfo:nil]];
-            return;
-        }
-        NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:d->protocol.request.URL statusCode:status HTTPVersion:@"HTTP/1.1" headerFields:@{}];
-        [client URLProtocol:d->protocol didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
-        [client URLProtocol:d->protocol didLoadData:jl::data(bytes)];
-        [client URLProtocolDidFinishLoading:d->protocol];
-    });
-    CFRunLoopWakeUp(d->loop);
+    if (urls.empty()) printf("FAIL [%s] nothing was asked for\n", fakes::story.back().c_str()), exit(1);
+    deliver(urls.size() - 1, bytes, status);
     write();
 }
 
-inline void install() { [NSURLProtocol registerClass:StoryDownload.class]; }
+// The small pictures of a search, all of this width.
+inline void answerThumbnails(int width) {
+    const size_t before = urls.size();
+    take();
+    while (urls.size() > before) deliver(before, fakes::picture(width));
+}
 
 }  // namespace downloads
-
-@implementation StoryDownload
-+ (BOOL)canInitWithRequest:(NSURLRequest *)request { return YES; }
-+ (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request { return request; }
-- (void)startLoading {
-    auto d = std::make_shared<downloads::Download>();
-    d->url = jl::str(self.request.URL.absoluteString);
-    d->protocol = self;
-    d->loop = CFRunLoopGetCurrent();
-    std::lock_guard lock(downloads::mutex);
-    downloads::all.push_back(d);
-}
-- (void)stopLoading {
-    std::lock_guard lock(downloads::mutex);
-    for (const auto &d : downloads::all) if (d->protocol == self && !d->answered) d->stopped = true;
-}
-@end

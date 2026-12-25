@@ -51,10 +51,9 @@ bool AlbumArtOnline(void) {
     return (*network)->online();
 }
 
-RemoteArtworkSearchController *AlbumArtNewOnlineSearch(void) {
+std::shared_ptr<jl::Log> AlbumArtLog(void) { return std::make_shared<SystemLog>(); }
+
+std::shared_ptr<OnlineSearch> AlbumArtNewOnlineSearch(SearchEvents events) {
     static const auto *const sources = new ArtworkSources(makeSources());
-    return [[RemoteArtworkSearchController alloc] initWithSources:*sources
-                                                         executor:AlbumArtSharedExecutor()
-                                                           online:AlbumArtOnline
-                                                              log:std::make_shared<SystemLog>()];
+    return std::make_shared<ArtworkSearch>(*sources, AlbumArtSharedExecutor(), AlbumArtOnline, AlbumArtLog(), std::move(events));
 }

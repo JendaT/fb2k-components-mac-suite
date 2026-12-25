@@ -10,13 +10,10 @@
 #import <Cocoa/Cocoa.h>
 #import "AlbumArtView.h"
 #import "AlbumArtHeroView.h"
-#import "ArtworkLightboxController.h"
-#import "../Core/RemoteArtworkSearchController.h"
-#import "../Core/ArtworkSaveController.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface AlbumArtController : NSViewController <AlbumArtViewDelegate, AlbumArtHeroViewDelegate, RemoteArtworkSearchDelegate, ArtworkLightboxDelegate, ArtworkSaveDelegate>
+@interface AlbumArtController : NSViewController <AlbumArtViewDelegate, AlbumArtHeroViewDelegate>
 
 // Initialize with layout parameters
 - (instancetype)initWithParameters:(nullable NSDictionary<NSString*, NSString*>*)params NS_DESIGNATED_INITIALIZER;
