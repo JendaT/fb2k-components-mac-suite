@@ -1,0 +1,163 @@
+encode		=	%01
+encode		=	%02
+encode		=	%03
+encode		=	%04
+encode		=	%05
+encode		=	%06
+encode		=	%07
+encode		=	%08
+encode		=	%0B
+encode		=	%0C
+encode		=	%0D
+encode		=	%0E
+encode		=	%0F
+encode		=	%10
+encode		=	%11
+encode		=	%12
+encode		=	%13
+encode		=	%14
+encode		=	%15
+encode		=	%16
+encode		=	%17
+encode		=	%18
+encode		=	%19
+encode		=	%1A
+encode		=	%1B
+encode		=	%1C
+encode		=	%1D
+encode		=	%1E
+encode		=	%1F
+encode	 	=	%20
+encode	!	=	!
+encode	"	=	%22
+encode	#	=	%23
+encode	$	=	$
+encode	%	=	%25
+encode	&	=	%26
+encode	'	=	'
+encode	(	=	(
+encode	)	=	)
+encode	*	=	*
+encode	+	=	%2B
+encode	,	=	,
+encode	-	=	-
+encode	.	=	.
+encode	/	=	/
+encode	0	=	0
+encode	1	=	1
+encode	2	=	2
+encode	3	=	3
+encode	4	=	4
+encode	5	=	5
+encode	6	=	6
+encode	7	=	7
+encode	8	=	8
+encode	9	=	9
+encode	:	=	:
+encode	;	=	;
+encode	<	=	%3C
+encode	=	=	%3D
+encode	>	=	%3E
+encode	?	=	?
+encode	@	=	@
+encode	A	=	A
+encode	B	=	B
+encode	C	=	C
+encode	D	=	D
+encode	E	=	E
+encode	F	=	F
+encode	G	=	G
+encode	H	=	H
+encode	I	=	I
+encode	J	=	J
+encode	K	=	K
+encode	L	=	L
+encode	M	=	M
+encode	N	=	N
+encode	O	=	O
+encode	P	=	P
+encode	Q	=	Q
+encode	R	=	R
+encode	S	=	S
+encode	T	=	T
+encode	U	=	U
+encode	V	=	V
+encode	W	=	W
+encode	X	=	X
+encode	Y	=	Y
+encode	Z	=	Z
+encode	[	=	%5B
+encode	\	=	%5C
+encode	]	=	%5D
+encode	^	=	%5E
+encode	_	=	_
+encode	`	=	%60
+encode	a	=	a
+encode	b	=	b
+encode	c	=	c
+encode	d	=	d
+encode	e	=	e
+encode	f	=	f
+encode	g	=	g
+encode	h	=	h
+encode	i	=	i
+encode	j	=	j
+encode	k	=	k
+encode	l	=	l
+encode	m	=	m
+encode	n	=	n
+encode	o	=	o
+encode	p	=	p
+encode	q	=	q
+encode	r	=	r
+encode	s	=	s
+encode	t	=	t
+encode	u	=	u
+encode	v	=	v
+encode	w	=	w
+encode	x	=	x
+encode	y	=	y
+encode	z	=	z
+encode	{	=	%7B
+encode	|	=	%7C
+encode	}	=	%7D
+encode	~	=	~
+encode		=	%7F
+encode		=	
+encode	a&b=c+d#e	=	a%26b%3Dc%2Bd%23e
+encode	Příliš žluťoučký	=	P%C5%99%C3%ADli%C5%A1%20%C5%BElu%C5%A5ou%C4%8Dk%C3%BD
+encode	中文	=	%E4%B8%AD%E6%96%87
+encode	é	=	e%CC%81
+encode	🎵	=	%F0%9F%8E%B5
+encode	100%25	=	100%2525
+encode	AC/DC: "live" [2nd]	=	AC/DC:%20%22live%22%20%5B2nd%5D
+nowplaying	Vela Norn & Co	Glass Tide	Low Water	Various	222	3	1751000000	=	3652dc242953d1f45ebd51a3f5c76534	album=Low%20Water&albumArtist=Various&artist=Vela%20Norn%20%26%20Co&duration=222&method=track.updateNowPlaying&sk=SK%261&track=Glass%20Tide&trackNumber=3	d4cb600d73cf7b4078b2b41db75e30f7
+nowplaying	Kožich	Dva břehy (živě) + 1=2?		-	100	0	1751000500	=	e145b2d1765c93d9be1a2b5edd31de77	artist=Ko%C5%BEich&duration=100&method=track.updateNowPlaying&sk=SK%261&track=Dva%20b%C5%99ehy%20(%C5%BEiv%C4%9B)%20%2B%201%3D2?	fb89fdff8c8054187391683d7acdc3c4
+nowplaying	中文	🎵 #1	-		0	-4	0	=	95abb10a5d112966f1beecabf3cd633d	artist=%E4%B8%AD%E6%96%87&method=track.updateNowPlaying&sk=SK%261&track=%F0%9F%8E%B5%20%231	93edc7464c2a3192613f474f6638d939
+nowplaying	A/B	50% "x"	C;D	E&F	86400	12	-7	=	7700025021d972839920f83b7fb764b4	album=C;D&albumArtist=E%26F&artist=A/B&duration=86400&method=track.updateNowPlaying&sk=SK%261&track=50%25%20%22x%22&trackNumber=12	b08f8a4a45673e35ad84bfe7cb209af5
+scrobble	=	cf830857750867351c46905eb66dc563	method=track.scrobble&sk=SK%261	ad0dd4a1318ea4ff9bffd9c071f9b0ff
+scrobble	Vela Norn & Co	Glass Tide	Low Water	Various	222	3	1751000000	=	f8cac5b4eef9dd826e33273fabeda846	album%5B0%5D=Low%20Water&albumArtist%5B0%5D=Various&artist%5B0%5D=Vela%20Norn%20%26%20Co&duration%5B0%5D=222&method=track.scrobble&sk=SK%261&timestamp%5B0%5D=1751000000&track%5B0%5D=Glass%20Tide&trackNumber%5B0%5D=3	16fdac27ef45cd342405ebaacecc4452
+scrobble	Vela Norn & Co	Glass Tide	Low Water	Various	222	3	1751000000	Kožich	Dva břehy (živě) + 1=2?		-	100	0	1751000500	=	326a310fa1e80e4093e9c2ae2082a867	album%5B0%5D=Low%20Water&albumArtist%5B0%5D=Various&artist%5B0%5D=Vela%20Norn%20%26%20Co&artist%5B1%5D=Ko%C5%BEich&duration%5B0%5D=222&duration%5B1%5D=100&method=track.scrobble&sk=SK%261&timestamp%5B0%5D=1751000000&timestamp%5B1%5D=1751000500&track%5B0%5D=Glass%20Tide&track%5B1%5D=Dva%20b%C5%99ehy%20(%C5%BEiv%C4%9B)%20%2B%201%3D2?&trackNumber%5B0%5D=3	62f33280d9c993a7cb1e8a94ff2aa10d
+scrobble	Vela Norn & Co	Glass Tide	Low Water	Various	222	3	1751000000	Kožich	Dva břehy (živě) + 1=2?		-	100	0	1751000500	中文	🎵 #1	-		0	-4	0	A/B	50% "x"	C;D	E&F	86400	12	-7	=	7f9eb69554debf70f3e5f6217b974321	album%5B0%5D=Low%20Water&album%5B3%5D=C;D&albumArtist%5B0%5D=Various&albumArtist%5B3%5D=E%26F&artist%5B0%5D=Vela%20Norn%20%26%20Co&artist%5B1%5D=Ko%C5%BEich&artist%5B2%5D=%E4%B8%AD%E6%96%87&artist%5B3%5D=A/B&duration%5B0%5D=222&duration%5B1%5D=100&duration%5B3%5D=86400&method=track.scrobble&sk=SK%261&timestamp%5B0%5D=1751000000&timestamp%5B1%5D=1751000500&timestamp%5B2%5D=0&timestamp%5B3%5D=-7&track%5B0%5D=Glass%20Tide&track%5B1%5D=Dva%20b%C5%99ehy%20(%C5%BEiv%C4%9B)%20%2B%201%3D2?&track%5B2%5D=%F0%9F%8E%B5%20%231&track%5B3%5D=50%25%20%22x%22&trackNumber%5B0%5D=3&trackNumber%5B3%5D=12	9a55868db366937770fdde1619fc7428
+scrobble	Vela Norn & Co	Glass Tide	Low Water	Various	222	3	1751000000	Kožich	Dva břehy (živě) + 1=2?		-	100	0	1751000500	中文	🎵 #1	-		0	-4	0	A/B	50% "x"	C;D	E&F	86400	12	-7	Vela Norn & Co	Glass Tide	Low Water	Various	222	3	1751000000	Kožich	Dva břehy (živě) + 1=2?		-	100	0	1751000500	中文	🎵 #1	-		0	-4	0	A/B	50% "x"	C;D	E&F	86400	12	-7	Vela Norn & Co	Glass Tide	Low Water	Various	222	3	1751000000	Kožich	Dva břehy (živě) + 1=2?		-	100	0	1751000500	中文	🎵 #1	-		0	-4	0	A/B	50% "x"	C;D	E&F	86400	12	-7	=	5bfd0d53d5c341b3269a5aa7439a8d3b	album%5B0%5D=Low%20Water&album%5B11%5D=C;D&album%5B3%5D=C;D&album%5B4%5D=Low%20Water&album%5B7%5D=C;D&album%5B8%5D=Low%20Water&albumArtist%5B0%5D=Various&albumArtist%5B11%5D=E%26F&albumArtist%5B3%5D=E%26F&albumArtist%5B4%5D=Various&albumArtist%5B7%5D=E%26F&albumArtist%5B8%5D=Various&artist%5B0%5D=Vela%20Norn%20%26%20Co&artist%5B1%5D=Ko%C5%BEich&artist%5B10%5D=%E4%B8%AD%E6%96%87&artist%5B11%5D=A/B&artist%5B2%5D=%E4%B8%AD%E6%96%87&artist%5B3%5D=A/B&artist%5B4%5D=Vela%20Norn%20%26%20Co&artist%5B5%5D=Ko%C5%BEich&artist%5B6%5D=%E4%B8%AD%E6%96%87&artist%5B7%5D=A/B&artist%5B8%5D=Vela%20Norn%20%26%20Co&artist%5B9%5D=Ko%C5%BEich&duration%5B0%5D=222&duration%5B1%5D=100&duration%5B11%5D=86400&duration%5B3%5D=86400&duration%5B4%5D=222&duration%5B5%5D=100&duration%5B7%5D=86400&duration%5B8%5D=222&duration%5B9%5D=100&method=track.scrobble&sk=SK%261&timestamp%5B0%5D=1751000000&timestamp%5B1%5D=1751000500&timestamp%5B10%5D=0&timestamp%5B11%5D=-7&timestamp%5B2%5D=0&timestamp%5B3%5D=-7&timestamp%5B4%5D=1751000000&timestamp%5B5%5D=1751000500&timestamp%5B6%5D=0&timestamp%5B7%5D=-7&timestamp%5B8%5D=1751000000&timestamp%5B9%5D=1751000500&track%5B0%5D=Glass%20Tide&track%5B1%5D=Dva%20b%C5%99ehy%20(%C5%BEiv%C4%9B)%20%2B%201%3D2?&track%5B10%5D=%F0%9F%8E%B5%20%231&track%5B11%5D=50%25%20%22x%22&track%5B2%5D=%F0%9F%8E%B5%20%231&track%5B3%5D=50%25%20%22x%22&track%5B4%5D=Glass%20Tide&track%5B5%5D=Dva%20b%C5%99ehy%20(%C5%BEiv%C4%9B)%20%2B%201%3D2?&track%5B6%5D=%F0%9F%8E%B5%20%231&track%5B7%5D=50%25%20%22x%22&track%5B8%5D=Glass%20Tide&track%5B9%5D=Dva%20b%C5%99ehy%20(%C5%BEiv%C4%9B)%20%2B%201%3D2?&trackNumber%5B0%5D=3&trackNumber%5B11%5D=12&trackNumber%5B3%5D=12&trackNumber%5B4%5D=3&trackNumber%5B7%5D=12&trackNumber%5B8%5D=3	2783f6da8312fd510a89eb071a18e682
+ago	-1000000	=	now
+ago	-1	=	now
+ago	0	=	now
+ago	59	=	now
+ago	59.5	=	now
+ago	60	=	1m ago
+ago	61	=	1m ago
+ago	119	=	1m ago
+ago	120	=	2m ago
+ago	3599	=	59m ago
+ago	3599.9	=	59m ago
+ago	3600	=	1h ago
+ago	7199	=	1h ago
+ago	7200	=	2h ago
+ago	86399	=	23h ago
+ago	86400	=	1d ago
+ago	172799	=	1d ago
+ago	172800	=	2d ago
+ago	864000	=	10d ago
+ago	31536000	=	365d ago
+ago	1999999999	=	23148d ago

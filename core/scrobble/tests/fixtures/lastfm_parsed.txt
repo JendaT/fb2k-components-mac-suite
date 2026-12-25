@@ -1,0 +1,824 @@
+scrobble	reply	answer
+scrobble	scrobble	1	0
+scrobble	nowplaying	0
+scrobble	token	-
+scrobble	username	-
+scrobble	userimage	-
+scrobble	albumimage	-
+scrobble	trackinfo	-	-
+scrobble	session	-
+scrobble	pages	0	0
+scrobble	actual	0	0
+scrobble_strings	reply	answer
+scrobble_strings	scrobble	48	2
+scrobble_strings	nowplaying	0
+scrobble_strings	token	-
+scrobble_strings	username	-
+scrobble_strings	userimage	-
+scrobble_strings	albumimage	-
+scrobble_strings	trackinfo	-	-
+scrobble_strings	session	-
+scrobble_strings	pages	0	0
+scrobble_strings	actual	0	0
+scrobble_odd_counts	reply	answer
+scrobble_odd_counts	scrobble	12	1
+scrobble_odd_counts	nowplaying	0
+scrobble_odd_counts	token	-
+scrobble_odd_counts	username	-
+scrobble_odd_counts	userimage	-
+scrobble_odd_counts	albumimage	-
+scrobble_odd_counts	trackinfo	-	-
+scrobble_odd_counts	session	-
+scrobble_odd_counts	pages	0	0
+scrobble_odd_counts	actual	0	0
+scrobble_fractions	reply	answer
+scrobble_fractions	scrobble	2	3
+scrobble_fractions	nowplaying	0
+scrobble_fractions	token	-
+scrobble_fractions	username	-
+scrobble_fractions	userimage	-
+scrobble_fractions	albumimage	-
+scrobble_fractions	trackinfo	-	-
+scrobble_fractions	session	-
+scrobble_fractions	pages	0	0
+scrobble_fractions	actual	0	0
+scrobble_huge	reply	answer
+scrobble_huge	scrobble	9223372036854775807	-9223372036854775808
+scrobble_huge	nowplaying	0
+scrobble_huge	token	-
+scrobble_huge	username	-
+scrobble_huge	userimage	-
+scrobble_huge	albumimage	-
+scrobble_huge	trackinfo	-	-
+scrobble_huge	session	-
+scrobble_huge	pages	0	0
+scrobble_huge	actual	0	0
+scrobble_unsigned	reply	answer
+scrobble_unsigned	scrobble	-1	-9223372036854775808
+scrobble_unsigned	nowplaying	0
+scrobble_unsigned	token	-
+scrobble_unsigned	username	-
+scrobble_unsigned	userimage	-
+scrobble_unsigned	albumimage	-
+scrobble_unsigned	trackinfo	-	-
+scrobble_unsigned	session	-
+scrobble_unsigned	pages	0	0
+scrobble_unsigned	actual	0	0
+scrobble_no_attr	reply	answer
+scrobble_no_attr	scrobble	0	0
+scrobble_no_attr	nowplaying	0
+scrobble_no_attr	token	-
+scrobble_no_attr	username	-
+scrobble_no_attr	userimage	-
+scrobble_no_attr	albumimage	-
+scrobble_no_attr	trackinfo	-	-
+scrobble_no_attr	session	-
+scrobble_no_attr	pages	0	0
+scrobble_no_attr	actual	0	0
+scrobble_null_count	reply	answer
+scrobble_null_count	scrobble	!
+scrobble_null_count	nowplaying	0
+scrobble_null_count	token	-
+scrobble_null_count	username	-
+scrobble_null_count	userimage	-
+scrobble_null_count	albumimage	-
+scrobble_null_count	trackinfo	-	-
+scrobble_null_count	session	-
+scrobble_null_count	pages	0	0
+scrobble_null_count	actual	0	0
+scrobble_text	reply	answer
+scrobble_text	scrobble	0	0
+scrobble_text	nowplaying	0
+scrobble_text	token	-
+scrobble_text	username	-
+scrobble_text	userimage	-
+scrobble_text	albumimage	-
+scrobble_text	trackinfo	-	-
+scrobble_text	session	-
+scrobble_text	pages	0	0
+scrobble_text	actual	0	0
+scrobble_array	reply	answer
+scrobble_array	scrobble	0	0
+scrobble_array	nowplaying	0
+scrobble_array	token	-
+scrobble_array	username	-
+scrobble_array	userimage	-
+scrobble_array	albumimage	-
+scrobble_array	trackinfo	-	-
+scrobble_array	session	-
+scrobble_array	pages	0	0
+scrobble_array	actual	0	0
+now_playing	reply	answer
+now_playing	scrobble	0	0
+now_playing	nowplaying	1
+now_playing	token	-
+now_playing	username	-
+now_playing	userimage	-
+now_playing	albumimage	-
+now_playing	trackinfo	-	-
+now_playing	session	-
+now_playing	pages	0	0
+now_playing	actual	0	0
+now_playing_null	reply	answer
+now_playing_null	scrobble	0	0
+now_playing_null	nowplaying	1
+now_playing_null	token	-
+now_playing_null	username	-
+now_playing_null	userimage	-
+now_playing_null	albumimage	-
+now_playing_null	trackinfo	-	-
+now_playing_null	session	-
+now_playing_null	pages	0	0
+now_playing_null	actual	0	0
+token	reply	answer
+token	scrobble	0	0
+token	nowplaying	0
+token	token	'tok-Qz81
+token	username	-
+token	userimage	-
+token	albumimage	-
+token	trackinfo	-	-
+token	session	-
+token	pages	0	0
+token	actual	0	0
+token_empty	reply	answer
+token_empty	scrobble	0	0
+token_empty	nowplaying	0
+token_empty	token	-
+token_empty	username	-
+token_empty	userimage	-
+token_empty	albumimage	-
+token_empty	trackinfo	-	-
+token_empty	session	-
+token_empty	pages	0	0
+token_empty	actual	0	0
+token_number	reply	answer
+token_number	scrobble	0	0
+token_number	nowplaying	0
+token_number	token	-
+token_number	username	-
+token_number	userimage	-
+token_number	albumimage	-
+token_number	trackinfo	-	-
+token_number	session	-
+token_number	pages	0	0
+token_number	actual	0	0
+session	reply	answer
+session	scrobble	0	0
+session	nowplaying	0
+session	token	-
+session	username	-
+session	userimage	-
+session	albumimage	-
+session	trackinfo	-	-
+session	session	'k3y-0001	'quietfox	0	1
+session	pages	0	0
+session	actual	0	0
+session_subscriber	reply	answer
+session_subscriber	scrobble	0	0
+session_subscriber	nowplaying	0
+session_subscriber	token	-
+session_subscriber	username	-
+session_subscriber	userimage	-
+session_subscriber	albumimage	-
+session_subscriber	trackinfo	-	-
+session_subscriber	session	'k3y-0002	'quietfox	1	1
+session_subscriber	pages	0	0
+session_subscriber	actual	0	0
+session_true	reply	answer
+session_true	scrobble	0	0
+session_true	nowplaying	0
+session_true	token	-
+session_true	username	-
+session_true	userimage	-
+session_true	albumimage	-
+session_true	trackinfo	-	-
+session_true	session	'k3y-0003	'quietfox	1	1
+session_true	pages	0	0
+session_true	actual	0	0
+session_half	reply	answer
+session_half	scrobble	0	0
+session_half	nowplaying	0
+session_half	token	-
+session_half	username	-
+session_half	userimage	-
+session_half	albumimage	-
+session_half	trackinfo	-	-
+session_half	session	'k3y-0004	'quietfox	1	1
+session_half	pages	0	0
+session_half	actual	0	0
+session_text	reply	answer
+session_text	scrobble	0	0
+session_text	nowplaying	0
+session_text	token	-
+session_text	username	-
+session_text	userimage	-
+session_text	albumimage	-
+session_text	trackinfo	-	-
+session_text	session	'k3y-0005	'quietfox	0	1
+session_text	pages	0	0
+session_text	actual	0	0
+session_no_key	reply	answer
+session_no_key	scrobble	0	0
+session_no_key	nowplaying	0
+session_no_key	token	-
+session_no_key	username	-
+session_no_key	userimage	-
+session_no_key	albumimage	-
+session_no_key	trackinfo	-	-
+session_no_key	session	-
+session_no_key	pages	0	0
+session_no_key	actual	0	0
+session_no_name	reply	answer
+session_no_name	scrobble	0	0
+session_no_name	nowplaying	0
+session_no_name	token	-
+session_no_name	username	-
+session_no_name	userimage	-
+session_no_name	albumimage	-
+session_no_name	trackinfo	-	-
+session_no_name	session	-
+session_no_name	pages	0	0
+session_no_name	actual	0	0
+session_number	reply	answer
+session_number	scrobble	0	0
+session_number	nowplaying	0
+session_number	token	-
+session_number	username	-
+session_number	userimage	-
+session_number	albumimage	-
+session_number	trackinfo	-	-
+session_number	session	-
+session_number	pages	0	0
+session_number	actual	0	0
+session_list	reply	answer
+session_list	scrobble	0	0
+session_list	nowplaying	0
+session_list	token	-
+session_list	username	-
+session_list	userimage	-
+session_list	albumimage	-
+session_list	trackinfo	-	-
+session_list	session	-
+session_list	pages	0	0
+session_list	actual	0	0
+user	reply	answer
+user	scrobble	0	0
+user	nowplaying	0
+user	token	-
+user	username	'quietfox
+user	userimage	'https://img.example/xl.png
+user	albumimage	-
+user	trackinfo	-	-
+user	session	-
+user	pages	0	0
+user	actual	0	0
+user_large_only	reply	answer
+user_large_only	scrobble	0	0
+user_large_only	nowplaying	0
+user_large_only	token	-
+user_large_only	username	'quietfox
+user_large_only	userimage	'https://img.example/l.png
+user_large_only	albumimage	-
+user_large_only	trackinfo	-	-
+user_large_only	session	-
+user_large_only	pages	0	0
+user_large_only	actual	0	0
+user_large_last	reply	answer
+user_large_last	scrobble	0	0
+user_large_last	nowplaying	0
+user_large_last	token	-
+user_large_last	username	'
+user_large_last	userimage	'https://img.example/x1.png
+user_large_last	albumimage	-
+user_large_last	trackinfo	-	-
+user_large_last	session	-
+user_large_last	pages	0	0
+user_large_last	actual	0	0
+user_placeholder	reply	answer
+user_placeholder	scrobble	0	0
+user_placeholder	nowplaying	0
+user_placeholder	token	-
+user_placeholder	username	'quietfox
+user_placeholder	userimage	'https://img.example/2a96cbd8b46e442fc41c2b86b821562f.png
+user_placeholder	albumimage	-
+user_placeholder	trackinfo	-	-
+user_placeholder	session	-
+user_placeholder	pages	0	0
+user_placeholder	actual	0	0
+user_bad_url	reply	answer
+user_bad_url	scrobble	0	0
+user_bad_url	nowplaying	0
+user_bad_url	token	-
+user_bad_url	username	-
+user_bad_url	userimage	-
+user_bad_url	albumimage	-
+user_bad_url	trackinfo	-	-
+user_bad_url	session	-
+user_bad_url	pages	0	0
+user_bad_url	actual	0	0
+user_no_image	reply	answer
+user_no_image	scrobble	0	0
+user_no_image	nowplaying	0
+user_no_image	token	-
+user_no_image	username	-
+user_no_image	userimage	-
+user_no_image	albumimage	-
+user_no_image	trackinfo	-	-
+user_no_image	session	-
+user_no_image	pages	0	0
+user_no_image	actual	0	0
+user_size_null	reply	answer
+user_size_null	scrobble	0	0
+user_size_null	nowplaying	0
+user_size_null	token	-
+user_size_null	username	'a
+user_size_null	userimage	!
+user_size_null	albumimage	-
+user_size_null	trackinfo	-	-
+user_size_null	session	-
+user_size_null	pages	0	0
+user_size_null	actual	0	0
+recent	reply	answer
+recent	scrobble	0	0
+recent	nowplaying	0
+recent	token	-
+recent	username	-
+recent	userimage	-
+recent	albumimage	-
+recent	trackinfo	-	-
+recent	session	-
+recent	pages	7	1234
+recent	actual	2	1
+recent	recent	'Dva břehy	'Kožich	'	-	'https://www.last.fm/music/Ko%C5%BEich/_/Dva%20b%C5%99ehy	-	1
+recent	recent	'Glass Tide	'Vela Norn	'Low Water	'https://img.example/x1.png	'https://www.last.fm/music/Vela+Norn/_/Glass+Tide	1751000000.0	0
+recent_single	reply	answer
+recent_single	scrobble	0	0
+recent_single	nowplaying	0
+recent_single	token	-
+recent_single	username	-
+recent_single	userimage	-
+recent_single	albumimage	-
+recent_single	trackinfo	-	-
+recent_single	session	-
+recent_single	pages	7	1234
+recent_single	actual	1	1
+recent_single	recent	'Glass Tide	'Vela Norn	'Low Water	'https://img.example/x1.png	'https://www.last.fm/music/Vela+Norn/_/Glass+Tide	1751000000.0	0
+recent_single_now_playing	reply	answer
+recent_single_now_playing	scrobble	0	0
+recent_single_now_playing	nowplaying	0
+recent_single_now_playing	token	-
+recent_single_now_playing	username	-
+recent_single_now_playing	userimage	-
+recent_single_now_playing	albumimage	-
+recent_single_now_playing	trackinfo	-	-
+recent_single_now_playing	session	-
+recent_single_now_playing	pages	7	1234
+recent_single_now_playing	actual	1	0
+recent_single_now_playing	recent	'Dva břehy	'Kožich	'	-	'https://www.last.fm/music/Ko%C5%BEich/_/Dva%20b%C5%99ehy	-	1
+recent_empty	reply	answer
+recent_empty	scrobble	0	0
+recent_empty	nowplaying	0
+recent_empty	token	-
+recent_empty	username	-
+recent_empty	userimage	-
+recent_empty	albumimage	-
+recent_empty	trackinfo	-	-
+recent_empty	session	-
+recent_empty	pages	7	1234
+recent_empty	actual	0	0
+recent_other_types	reply	answer
+recent_other_types	scrobble	0	0
+recent_other_types	nowplaying	0
+recent_other_types	token	-
+recent_other_types	username	-
+recent_other_types	userimage	-
+recent_other_types	albumimage	-
+recent_other_types	trackinfo	-	-
+recent_other_types	session	-
+recent_other_types	pages	3	17
+recent_other_types	actual	1	1
+recent_other_types	recent	'Kept	'	-	-	-	-	0
+recent_text	reply	answer
+recent_text	scrobble	0	0
+recent_text	nowplaying	0
+recent_text	token	-
+recent_text	username	-
+recent_text	userimage	-
+recent_text	albumimage	-
+recent_text	trackinfo	-	-
+recent_text	session	-
+recent_text	pages	0	0
+recent_text	actual	0	0
+recent_artist_kinds	reply	answer
+recent_artist_kinds	scrobble	0	0
+recent_artist_kinds	nowplaying	0
+recent_artist_kinds	token	-
+recent_artist_kinds	username	-
+recent_artist_kinds	userimage	-
+recent_artist_kinds	albumimage	-
+recent_artist_kinds	trackinfo	-	-
+recent_artist_kinds	session	-
+recent_artist_kinds	pages	7	1234
+recent_artist_kinds	actual	6	1
+recent_artist_kinds	recent	'A	'Plain	-	-	-	-	0
+recent_artist_kinds	recent	'B	'	-	-	-	-	0
+recent_artist_kinds	recent	'C	'	-	-	-	-	0
+recent_artist_kinds	recent	'D	'	-	-	-	-	0
+recent_artist_kinds	recent	'E	'	-	-	-	-	0
+recent_artist_kinds	recent	'F	'	-	-	-	-	0
+recent_album_kinds	reply	answer
+recent_album_kinds	scrobble	0	0
+recent_album_kinds	nowplaying	0
+recent_album_kinds	token	-
+recent_album_kinds	username	-
+recent_album_kinds	userimage	-
+recent_album_kinds	albumimage	-
+recent_album_kinds	trackinfo	-	-
+recent_album_kinds	session	-
+recent_album_kinds	pages	7	1234
+recent_album_kinds	actual	5	1
+recent_album_kinds	recent	'A	'	'Plain	-	-	-	0
+recent_album_kinds	recent	'B	'	-	-	-	-	0
+recent_album_kinds	recent	'C	'	-	-	-	-	0
+recent_album_kinds	recent	'D	'	'In	-	-	-	0
+recent_album_kinds	recent	'E	'	'	-	-	-	0
+recent_dates	reply	answer
+recent_dates	scrobble	0	0
+recent_dates	nowplaying	0
+recent_dates	token	-
+recent_dates	username	-
+recent_dates	userimage	-
+recent_dates	albumimage	-
+recent_dates	trackinfo	-	-
+recent_dates	session	-
+recent_dates	pages	7	1234
+recent_dates	actual	8	1
+recent_dates	recent	'A	'	-	-	-	-	0
+recent_dates	recent	'B	'	-	-	-	-	0
+recent_dates	recent	'C	'	-	-	-	-	0
+recent_dates	recent	'D	'	-	-	-	1751000000.5	0
+recent_dates	recent	'E	'	-	-	-	-	0
+recent_dates	recent	'F	'	-	-	-	1751000000.0	0
+recent_dates	recent	'G	'	-	-	-	-	0
+recent_dates	recent	'H	'	-	-	-	-	0
+recent_attr	reply	answer
+recent_attr	scrobble	0	0
+recent_attr	nowplaying	0
+recent_attr	token	-
+recent_attr	username	-
+recent_attr	userimage	-
+recent_attr	albumimage	-
+recent_attr	trackinfo	-	-
+recent_attr	session	-
+recent_attr	pages	7	1234
+recent_attr	actual	3	1
+recent_attr	recent	'A	'	-	-	-	-	1
+recent_attr	recent	'B	'	-	-	-	-	0
+recent_attr	recent	'C	'	-	-	-	-	0
+recent_only_now_playing_null	reply	answer
+recent_only_now_playing_null	scrobble	0	0
+recent_only_now_playing_null	nowplaying	0
+recent_only_now_playing_null	token	-
+recent_only_now_playing_null	username	-
+recent_only_now_playing_null	userimage	-
+recent_only_now_playing_null	albumimage	-
+recent_only_now_playing_null	trackinfo	-	-
+recent_only_now_playing_null	session	-
+recent_only_now_playing_null	pages	7	1234
+recent_only_now_playing_null	actual	1	0
+recent_only_now_playing_null	recent	'A	'	-	-	-	-	1
+recent_names	reply	answer
+recent_names	scrobble	0	0
+recent_names	nowplaying	0
+recent_names	token	-
+recent_names	username	-
+recent_names	userimage	-
+recent_names	albumimage	-
+recent_names	trackinfo	-	-
+recent_names	session	-
+recent_names	pages	7	1234
+recent_names	actual	8	1
+recent_names	recent	-
+recent_names	recent	-
+recent_names	recent	-
+recent_names	recent	' 	'	-	-	-	-	0
+recent_names	recent	'Mark	'	-	-	-	-	0
+recent_names	recent	-
+recent_names	recent	'Tab\tQuote"Slash/\\	'	-	-	-	-	0
+recent_names	recent	'🎵 note	'	-	-	-	-	0
+recent_urls	reply	answer
+recent_urls	scrobble	0	0
+recent_urls	nowplaying	0
+recent_urls	token	-
+recent_urls	username	-
+recent_urls	userimage	-
+recent_urls	albumimage	-
+recent_urls	trackinfo	-	-
+recent_urls	session	-
+recent_urls	pages	7	1234
+recent_urls	actual	5	1
+recent_urls	recent	'A	'	-	-	-	-	0
+recent_urls	recent	'B	'	-	-	-	-	0
+recent_urls	recent	'C	'	-	-	-	-	0
+recent_urls	recent	'D	'	-	-	'https://a.example/%25zz?x=%5B1%5D#y%23z	-	0
+recent_urls	recent	'E	'	-	-	'relative/path	-	0
+recent_images	reply	answer
+recent_images	scrobble	0	0
+recent_images	nowplaying	0
+recent_images	token	-
+recent_images	username	-
+recent_images	userimage	-
+recent_images	albumimage	-
+recent_images	trackinfo	-	-
+recent_images	session	-
+recent_images	pages	7	1234
+recent_images	actual	6	1
+recent_images	recent	'A	'	-	-	-	-	0
+recent_images	recent	'B	'	-	-	-	-	0
+recent_images	recent	'C	'	-	-	-	-	0
+recent_images	recent	'D	'	-	'https://img.example/s.png	-	-	0
+recent_images	recent	'E	'	-	'https://img.example/second.png	-	-	0
+recent_images	recent	'F	'	-	'https://img.example/m2.png	-	-	0
+recent_no_root	reply	answer
+recent_no_root	scrobble	0	0
+recent_no_root	nowplaying	0
+recent_no_root	token	-
+recent_no_root	username	-
+recent_no_root	userimage	-
+recent_no_root	albumimage	-
+recent_no_root	trackinfo	-	-
+recent_no_root	session	-
+recent_no_root	pages	0	0
+recent_no_root	actual	0	0
+recent_root_list	reply	answer
+recent_root_list	scrobble	0	0
+recent_root_list	nowplaying	0
+recent_root_list	token	-
+recent_root_list	username	-
+recent_root_list	userimage	-
+recent_root_list	albumimage	-
+recent_root_list	trackinfo	-	-
+recent_root_list	session	-
+recent_root_list	pages	0	0
+recent_root_list	actual	0	0
+top_albums	reply	answer
+top_albums	scrobble	0	0
+top_albums	nowplaying	0
+top_albums	token	-
+top_albums	username	-
+top_albums	userimage	-
+top_albums	albumimage	-
+top_albums	trackinfo	-	-
+top_albums	session	-
+top_albums	pages	0	0
+top_albums	actual	0	0
+top_albums	topalbums	'Low Water	'Vela Norn	137	1	'https://img.example/xl.png	'https://www.last.fm/music/Vela+Norn/Low+Water	'0b1d-77	-
+top_albums	topalbums	'Břehy	'Kožich	42	2	-	-	-	-
+top_albums_single	reply	answer
+top_albums_single	scrobble	0	0
+top_albums_single	nowplaying	0
+top_albums_single	token	-
+top_albums_single	username	-
+top_albums_single	userimage	-
+top_albums_single	albumimage	-
+top_albums_single	trackinfo	-	-
+top_albums_single	session	-
+top_albums_single	pages	0	0
+top_albums_single	actual	0	0
+top_artists	reply	answer
+top_artists	scrobble	0	0
+top_artists	nowplaying	0
+top_artists	token	-
+top_artists	username	-
+top_artists	userimage	-
+top_artists	albumimage	-
+top_artists	trackinfo	-	-
+top_artists	session	-
+top_artists	pages	0	0
+top_artists	actual	0	0
+top_artists	topartists	'Vela Norn	'Vela Norn	99	1	-	-	-	-
+top_artists	topartists	'Kožich	'Kožich	0	0	-	-	-	-
+top_tracks	reply	answer
+top_tracks	scrobble	0	0
+top_tracks	nowplaying	0
+top_tracks	token	-
+top_tracks	username	-
+top_tracks	userimage	-
+top_tracks	albumimage	-
+top_tracks	trackinfo	-	-
+top_tracks	session	-
+top_tracks	pages	0	0
+top_tracks	actual	0	0
+top_tracks	toptracks	'Glass Tide	'Vela Norn	31	1	-	-	-	'Low Water
+top_tracks	toptracks	'Two	'	1	0	-	-	-	'Plain
+top_tracks	toptracks	'Three	!	0	0	-	-	-	-
+top_tracks	toptracks	'Four	'	1000	4	-	-	-	-
+top_tracks	toptracks	'Five	'	34	0	-	-	-	-
+album_info	reply	answer
+album_info	scrobble	0	0
+album_info	nowplaying	0
+album_info	token	-
+album_info	username	-
+album_info	userimage	-
+album_info	albumimage	'https://img.example/cover.png
+album_info	trackinfo	-	-
+album_info	session	-
+album_info	pages	0	0
+album_info	actual	0	0
+album_info_text	reply	answer
+album_info_text	scrobble	0	0
+album_info_text	nowplaying	0
+album_info_text	token	-
+album_info_text	username	-
+album_info_text	userimage	-
+album_info_text	albumimage	-
+album_info_text	trackinfo	-	-
+album_info_text	session	-
+album_info_text	pages	0	0
+album_info_text	actual	0	0
+track_info	reply	answer
+track_info	scrobble	0	0
+track_info	nowplaying	0
+track_info	token	-
+track_info	username	-
+track_info	userimage	-
+track_info	albumimage	-
+track_info	trackinfo	'Low Water	'https://img.example/m.png
+track_info	session	-
+track_info	pages	0	0
+track_info	actual	0	0
+track_info_no_album	reply	answer
+track_info_no_album	scrobble	0	0
+track_info_no_album	nowplaying	0
+track_info_no_album	token	-
+track_info_no_album	username	-
+track_info_no_album	userimage	-
+track_info_no_album	albumimage	-
+track_info_no_album	trackinfo	-	-
+track_info_no_album	session	-
+track_info_no_album	pages	0	0
+track_info_no_album	actual	0	0
+track_info_odd	reply	answer
+track_info_odd	scrobble	0	0
+track_info_odd	nowplaying	0
+track_info_odd	token	-
+track_info_odd	username	-
+track_info_odd	userimage	-
+track_info_odd	albumimage	-
+track_info_odd	trackinfo	-	-
+track_info_odd	session	-
+track_info_odd	pages	0	0
+track_info_odd	actual	0	0
+track_info_empty_title	reply	answer
+track_info_empty_title	scrobble	0	0
+track_info_empty_title	nowplaying	0
+track_info_empty_title	token	-
+track_info_empty_title	username	-
+track_info_empty_title	userimage	-
+track_info_empty_title	albumimage	-
+track_info_empty_title	trackinfo	'	-
+track_info_empty_title	session	-
+track_info_empty_title	pages	0	0
+track_info_empty_title	actual	0	0
+error_9	reply	error	9	'Invalid session key - Please re-authenticate
+error_9	scrobble	0	0
+error_9	nowplaying	0
+error_9	token	-
+error_9	username	-
+error_9	userimage	-
+error_9	albumimage	-
+error_9	trackinfo	-	-
+error_9	session	-
+error_9	pages	0	0
+error_9	actual	0	0
+error_text_code	reply	error	29	'Rate limit exceeded
+error_text_code	scrobble	0	0
+error_text_code	nowplaying	0
+error_text_code	token	-
+error_text_code	username	-
+error_text_code	userimage	-
+error_text_code	albumimage	-
+error_text_code	trackinfo	-	-
+error_text_code	session	-
+error_text_code	pages	0	0
+error_text_code	actual	0	0
+error_no_message	reply	error	14	'Unknown error
+error_no_message	scrobble	0	0
+error_no_message	nowplaying	0
+error_no_message	token	-
+error_no_message	username	-
+error_no_message	userimage	-
+error_no_message	albumimage	-
+error_no_message	trackinfo	-	-
+error_no_message	session	-
+error_no_message	pages	0	0
+error_no_message	actual	0	0
+error_empty_message	reply	error	8	'
+error_empty_message	scrobble	0	0
+error_empty_message	nowplaying	0
+error_empty_message	token	-
+error_empty_message	username	-
+error_empty_message	userimage	-
+error_empty_message	albumimage	-
+error_empty_message	trackinfo	-	-
+error_empty_message	session	-
+error_empty_message	pages	0	0
+error_empty_message	actual	0	0
+error_zero	reply	error	0	'odd
+error_zero	scrobble	0	0
+error_zero	nowplaying	0
+error_zero	token	-
+error_zero	username	-
+error_zero	userimage	-
+error_zero	albumimage	-
+error_zero	trackinfo	-	-
+error_zero	session	-
+error_zero	pages	0	0
+error_zero	actual	0	0
+error_beside_answer	reply	error	6	'Příliš mnoho
+error_beside_answer	scrobble	0	0
+error_beside_answer	nowplaying	0
+error_beside_answer	token	'tok
+error_beside_answer	username	-
+error_beside_answer	userimage	-
+error_beside_answer	albumimage	-
+error_beside_answer	trackinfo	-	-
+error_beside_answer	session	-
+error_beside_answer	pages	0	0
+error_beside_answer	actual	0	0
+error_null	reply	!
+error_null	scrobble	0	0
+error_null	nowplaying	0
+error_null	token	-
+error_null	username	-
+error_null	userimage	-
+error_null	albumimage	-
+error_null	trackinfo	-	-
+error_null	session	-
+error_null	pages	0	0
+error_null	actual	0	0
+error_message_null	reply	error	11	!
+error_message_null	scrobble	0	0
+error_message_null	nowplaying	0
+error_message_null	token	-
+error_message_null	username	-
+error_message_null	userimage	-
+error_message_null	albumimage	-
+error_message_null	trackinfo	-	-
+error_message_null	session	-
+error_message_null	pages	0	0
+error_message_null	actual	0	0
+empty_object	reply	answer
+empty_object	scrobble	0	0
+empty_object	nowplaying	0
+empty_object	token	-
+empty_object	username	-
+empty_object	userimage	-
+empty_object	albumimage	-
+empty_object	trackinfo	-	-
+empty_object	session	-
+empty_object	pages	0	0
+empty_object	actual	0	0
+equal_keys	reply	answer
+equal_keys	scrobble	0	0
+equal_keys	nowplaying	0
+equal_keys	token	'first
+equal_keys	username	-
+equal_keys	userimage	-
+equal_keys	albumimage	-
+equal_keys	trackinfo	-	-
+equal_keys	session	-
+equal_keys	pages	0	0
+equal_keys	actual	0	0
+trailing_comma	reply	answer
+trailing_comma	scrobble	0	0
+trailing_comma	nowplaying	0
+trailing_comma	token	'tok
+trailing_comma	username	-
+trailing_comma	userimage	-
+trailing_comma	albumimage	-
+trailing_comma	trackinfo	-	-
+trailing_comma	session	-
+trailing_comma	pages	0	0
+trailing_comma	actual	0	0
+trailing_text	reply	not json
+top_list	reply	not an object
+top_text	reply	not json
+top_null	reply	not json
+cut_off	reply	not json
+lone_surrogate	reply	not json
+number_too_large	reply	not json
+spaces	reply	answer
+spaces	scrobble	0	0
+spaces	nowplaying	0
+spaces	token	'tok
+spaces	username	-
+spaces	userimage	-
+spaces	albumimage	-
+spaces	trackinfo	-	-
+spaces	session	-
+spaces	pages	0	0
+spaces	actual	0	0
+nothing	reply	not json
+html	reply	not json

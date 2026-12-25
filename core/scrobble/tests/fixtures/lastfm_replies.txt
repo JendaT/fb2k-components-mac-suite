@@ -1,0 +1,78 @@
+scrobble	{"scrobbles":{"scrobble":{"artist":{"corrected":"0","#text":"Vela Norn"},"ignoredMessage":{"code":"0","#text":""},"timestamp":"1751000000"},"@attr":{"ignored":0,"accepted":1}}}
+scrobble_strings	{"scrobbles":{"scrobble":[{},{}],"@attr":{"accepted":"48","ignored":"2"}}}
+scrobble_odd_counts	{"scrobbles":{"@attr":{"accepted":" 12abc","ignored":true}}}
+scrobble_fractions	{"scrobbles":{"@attr":{"accepted":2.9,"ignored":"+3.7"}}}
+scrobble_huge	{"scrobbles":{"@attr":{"accepted":"99999999999999999999","ignored":-1e30}}}
+scrobble_unsigned	{"scrobbles":{"@attr":{"accepted":18446744073709551615,"ignored":"-99999999999999999999"}}}
+scrobble_no_attr	{"scrobbles":{"scrobble":[]}}
+scrobble_null_count	{"scrobbles":{"@attr":{"accepted":null,"ignored":"1"}}}
+scrobble_text	{"scrobbles":"nope"}
+scrobble_array	{"scrobbles":[{"@attr":{"accepted":"1"}}]}
+now_playing	{"nowplaying":{"artist":{"corrected":"0","#text":"Vela Norn"},"track":{"corrected":"0","#text":"Glass Tide"}}}
+now_playing_null	{"nowplaying":null}
+token	{"token":"tok-Qz81"}
+token_empty	{"token":""}
+token_number	{"token":81}
+session	{"session":{"subscriber":0,"name":"quietfox","key":"k3y-0001"}}
+session_subscriber	{"session":{"subscriber":1,"name":"quietfox","key":"k3y-0002"}}
+session_true	{"session":{"subscriber":true,"name":"quietfox","key":"k3y-0003"}}
+session_half	{"session":{"subscriber":0.5,"name":"quietfox","key":"k3y-0004"}}
+session_text	{"session":{"subscriber":"1","name":"quietfox","key":"k3y-0005"}}
+session_no_key	{"session":{"subscriber":0,"name":"quietfox","key":""}}
+session_no_name	{"session":{"subscriber":0,"key":"k3y-0006"}}
+session_number	{"session":{"name":7,"key":"k3y-0007"}}
+session_list	{"session":[]}
+user	{"user":{"name":"quietfox","playcount":"18204","image":[{"size":"small","#text":"https://img.example/s.png"},{"size":"medium","#text":"https://img.example/m.png"},{"size":"large","#text":"https://img.example/l.png"},{"size":"extralarge","#text":"https://img.example/xl.png"}],"url":"https://www.last.fm/user/quietfox"}}
+user_large_only	{"user":{"name":"quietfox","image":[{"size":"large","#text":"https://img.example/l.png"},{"size":"extralarge","#text":""}]}}
+user_large_last	{"user":{"name":"","image":[{"size":"large","#text":"https://img.example/l1.png"},{"size":"large","#text":"https://img.example/l2.png"},5,{"size":"extralarge","#text":"https://img.example/x1.png"},{"size":"extralarge","#text":"https://img.example/x2.png"}]}}
+user_placeholder	{"user":{"name":"quietfox","image":[{"size":"large","#text":"https://img.example/2a96cbd8b46e442fc41c2b86b821562f.png"}]}}
+user_bad_url	{"user":{"name":null,"image":[{"size":"large","#text":"https://img.example/l.png"},{"size":"extralarge","#text":"http://[broken"}]}}
+user_no_image	{"user":{"name":12}}
+user_size_null	{"user":{"name":"a","image":[{"size":null,"#text":"https://img.example/n.png"},{"#text":"https://img.example/o.png"}]}}
+recent	{"recenttracks":{"track":[{"artist":{"#text":"Ko\u017eich"},"name":"Dva b\u0159ehy","album":{"#text":""},"@attr":{"nowplaying":"true"},"date":{"uts":"1751000100"},"url":"https://www.last.fm/music/Kožich/_/Dva břehy"},{"artist":{"mbid":"","#text":"Vela Norn"},"streamable":"0","image":[{"size":"small","#text":"https://img.example/s1.png"},{"size":"extralarge","#text":"https://img.example/x1.png"}],"mbid":"","album":{"mbid":"","#text":"Low Water"},"name":"Glass Tide","url":"https://www.last.fm/music/Vela+Norn/_/Glass+Tide","date":{"uts":"1751000000","#text":"27 Jun 2025, 04:53"}}],"@attr":{"user":"quietfox","totalPages":"7","page":"1","perPage":"2","total":"1234"}}}
+recent_single	{"recenttracks":{"track":{"artist":{"mbid":"","#text":"Vela Norn"},"streamable":"0","image":[{"size":"small","#text":"https://img.example/s1.png"},{"size":"extralarge","#text":"https://img.example/x1.png"}],"mbid":"","album":{"mbid":"","#text":"Low Water"},"name":"Glass Tide","url":"https://www.last.fm/music/Vela+Norn/_/Glass+Tide","date":{"uts":"1751000000","#text":"27 Jun 2025, 04:53"}},"@attr":{"user":"quietfox","totalPages":"7","page":"1","perPage":"2","total":"1234"}}}
+recent_single_now_playing	{"recenttracks":{"track":{"artist":{"#text":"Ko\u017eich"},"name":"Dva b\u0159ehy","album":{"#text":""},"@attr":{"nowplaying":"true"},"date":{"uts":"1751000100"},"url":"https://www.last.fm/music/Kožich/_/Dva břehy"},"@attr":{"user":"quietfox","totalPages":"7","page":"1","perPage":"2","total":"1234"}}}
+recent_empty	{"recenttracks":{"track":[],"@attr":{"user":"quietfox","totalPages":"7","page":"1","perPage":"2","total":"1234"}}}
+recent_other_types	{"recenttracks":{"track":[1,null,"x",{"name":"Kept"},[{}]],"@attr":{"totalPages":3,"total":17}}}
+recent_text	{"recenttracks":{"track":"none","@attr":[]}}
+recent_artist_kinds	{"recenttracks":{"track":[{"name":"A","artist":"Plain"},{"name":"B","artist":42},{"name":"C"},{"name":"D","artist":{}},{"name":"E","artist":{"#text":""}},{"name":"F","artist":null}],"@attr":{"user":"quietfox","totalPages":"7","page":"1","perPage":"2","total":"1234"}}}
+recent_album_kinds	{"recenttracks":{"track":[{"name":"A","album":"Plain"},{"name":"B","album":3},{"name":"C","album":{}},{"name":"D","album":{"#text":"In"}},{"name":"E","album":""}],"@attr":{"user":"quietfox","totalPages":"7","page":"1","perPage":"2","total":"1234"}}}
+recent_dates	{"recenttracks":{"track":[{"name":"A","date":{"uts":1751000000}},{"name":"B","date":{"uts":"0"}},{"name":"C","date":{"uts":"-5"}},{"name":"D","date":{"uts":" 1751000000.5x"}},{"name":"E","date":"1751000000"},{"name":"F","date":{"uts":"1.751e9"}},{"name":"G","date":{"uts":"soon"}},{"name":"H","date":{}}],"@attr":{"user":"quietfox","totalPages":"7","page":"1","perPage":"2","total":"1234"}}}
+recent_attr	{"recenttracks":{"track":[{"name":"A","@attr":{"nowplaying":null}},{"name":"B","@attr":{}},{"name":"C","@attr":[]}],"@attr":{"user":"quietfox","totalPages":"7","page":"1","perPage":"2","total":"1234"}}}
+recent_only_now_playing_null	{"recenttracks":{"track":[{"name":"A","@attr":{"nowplaying":null}}],"@attr":{"user":"quietfox","totalPages":"7","page":"1","perPage":"2","total":"1234"}}}
+recent_names	{"recenttracks":{"track":[{"name":""},{"name":5},{"artist":"x"},{"name":" "},{"name":"\ufeffMark"},{"name":"\ufeff"},{"name":"Tab\tQuote\"Slash\/\\"},{"name":"\ud83c\udfb5 note"}],"@attr":{"user":"quietfox","totalPages":"7","page":"1","perPage":"2","total":"1234"}}}
+recent_urls	{"recenttracks":{"track":[{"name":"A","url":""},{"name":"B","url":7},{"name":"C","url":"http://[broken"},{"name":"D","url":"https://a.example/%zz?x=[1]#y#z"},{"name":"E","url":"relative/path"}],"@attr":{"user":"quietfox","totalPages":"7","page":"1","perPage":"2","total":"1234"}}}
+recent_images	{"recenttracks":{"track":[{"name":"A","image":"x"},{"name":"B","image":[]},{"name":"C","image":[{"size":"large","#text":"https://img.example/2a96cbd8b46e442fc41c2b86b821562f.png"},{"size":"medium","#text":"https://img.example/m.png"}]},{"name":"D","image":[{"size":"small","#text":"https://img.example/s.png"},{"size":"mega","#text":"https://img.example/g.png"}]},{"name":"E","image":[{"size":"large","#text":""},{"size":"large","#text":"https://img.example/second.png"}]},{"name":"F","image":[{"size":"large","#text":9},"x",{"size":"medium","#text":"https://img.example/m2.png"}]}],"@attr":{"user":"quietfox","totalPages":"7","page":"1","perPage":"2","total":"1234"}}}
+recent_no_root	{"other":{}}
+recent_root_list	{"recenttracks":[]}
+top_albums	{"topalbums":{"album":[{"artist":{"url":"https://www.last.fm/music/Vela+Norn","name":"Vela Norn","mbid":""},"image":[{"size":"small","#text":"https://img.example/s.png"},{"size":"medium","#text":"https://img.example/m.png"},{"size":"large","#text":"https://img.example/l.png"},{"size":"extralarge","#text":"https://img.example/xl.png"}],"mbid":"0b1d-77","url":"https://www.last.fm/music/Vela+Norn/Low+Water","playcount":"137","@attr":{"rank":"1"},"name":"Low Water"},{"artist":"Kožich","playcount":42,"@attr":{"rank":2},"name":"Břehy","mbid":""}],"@attr":{"user":"quietfox","totalPages":"5"}}}
+top_albums_single	{"topalbums":{"album":{"name":"Low Water","playcount":"3"}}}
+top_artists	{"topartists":{"artist":[{"name":"Vela Norn","playcount":"99","@attr":{"rank":"1"},"image":[{"size":"extralarge","#text":"https://img.example/2a96cbd8b46e442fc41c2b86b821562f.png"}]},{"name":"Kožich","artist":"Other","playcount":"x"},{"playcount":"1"},7]}}
+top_tracks	{"toptracks":{"track":[{"name":"Glass Tide","duration":"222","artist":{"name":"Vela Norn"},"playcount":"31","@attr":{"rank":"1"},"album":{"#text":"Low Water"}},{"name":"Two","artist":{},"album":"Plain","playcount":true,"@attr":"x"},{"name":"Three","artist":{"name":null},"album":{"#text":""},"playcount":null,"@attr":{"rank":null}},{"name":"Four","artist":3,"album":"","playcount":1e3,"@attr":{"rank":"\u00a04"}},{"name":"Five","mbid":5,"url":"","playcount":"\u0663\u0664"}]}}
+album_info	{"album":{"artist":"Vela Norn","name":"Low Water","image":[{"size":"small","#text":"https://img.example/s.png"},{"size":"large","#text":"https://img.example/cover.png"}]}}
+album_info_text	{"album":"Low Water"}
+track_info	{"track":{"name":"Glass Tide","album":{"artist":"Vela Norn","title":"Low Water","image":[{"size":"medium","#text":"https://img.example/m.png"}]}}}
+track_info_no_album	{"track":{"name":"Glass Tide"}}
+track_info_odd	{"track":{"album":{"title":4,"image":{"size":"large"}}}}
+track_info_empty_title	{"track":{"album":{"title":""}}}
+error_9	{"error":9,"message":"Invalid session key - Please re-authenticate"}
+error_text_code	{"error":"29","message":"Rate limit exceeded","links":[]}
+error_no_message	{"error":14}
+error_empty_message	{"message":"","error":8}
+error_zero	{"error":0,"message":"odd"}
+error_beside_answer	{"token":"tok","error":6,"message":"P\u0159íliš mnoho"}
+error_null	{"error":null,"message":"m"}
+error_message_null	{"error":11,"message":null}
+empty_object	{}
+equal_keys	{"token":"first","token":"second"}
+trailing_comma	{"token":"tok",}
+trailing_text	{"token":"tok"} x
+top_list	[{"token":"tok"}]
+top_text	"token"
+top_null	null
+cut_off	{"token":"to
+lone_surrogate	{"token":"\ud800"}
+number_too_large	{"token":1e999}
+spaces	   {"token":"tok"}  
+nothing	
+html	<!DOCTYPE html><html><head><title>503 Service Unavailable</title></head><body>Try again</body></html>
