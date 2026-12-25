@@ -10,9 +10,7 @@
 #import "ArtistGalleryData.h"
 #import "ArtistImageCache.h"
 #import "BiographyRequest.h"
-#import "../API/FanartTvClient.h"
-#import "../API/AudioDbClient.h"
-#import "../API/DeezerClient.h"
+#import "../API/BiographySources.h"
 #import "Bridge.h"
 #include "biography/ArtistGallery.h"
 
@@ -22,15 +20,7 @@ static const NSTimeInterval kOverallFetchTimeout = 15.0;
 // Logging macro
 #define GALLERY_LOG(fmt, ...) NSLog(@"[Gallery/Coordinator] " fmt, ##__VA_ARGS__)
 
-using jl::biography::GalleryFetch;
-
-static void Record(GalleryFetch &state, NSArray<ArtistImage *> *images, NSError *error) {
-    std::vector<jl::biography::ArtistImage> found;
-    for (ArtistImage *image in images) found.push_back(image.core);
-    std::optional<jl::Error> why;
-    if (error) why = jl::Error{jl::ErrorKind::Failed, static_cast<int>(error.code), jl::str(error.localizedDescription)};
-    state.record(found, std::move(why));
-}
+using jl::biography::artistSources, jl::biography::GalleryFetch;
 
 @interface ArtistGalleryCoordinator ()
 
@@ -114,36 +104,24 @@ static void Record(GalleryFetch &state, NSArray<ArtistImage *> *images, NSError 
         }
     });
 
-    // Fetch from FanartTV (if MBID available)
-    if (mbid && mbid.length > 0) {
+    const auto record = [state, group](const jl::Result<std::vector<jl::biography::ArtistImage>> &found) {
+        if (found) state->record(found.value(), std::nullopt);
+        else state->record({}, found.error());
+        dispatch_group_leave(group);
+    };
+
+    if (mbid.length > 0) {
         dispatch_group_enter(group);
-        [[FanartTvClient shared] fetchImagesForMBID:mbid
-                                              token:request
-                                         completion:^(NSArray<ArtistImage *> *images, NSError *error) {
-            Record(*state, images, error);
-            dispatch_group_leave(group);
-        }];
+        artistSources().imagesFromFanartTv(jl::str(mbid), request.token, record);
     } else {
         GALLERY_LOG(@"Skipping FanartTV (no MBID)");
     }
 
-    // Fetch from AudioDB
     dispatch_group_enter(group);
-    [[AudioDbClient shared] fetchImagesForArtist:artistName
-                                           token:request
-                                      completion:^(NSArray<ArtistImage *> *images, NSError *error) {
-        Record(*state, images, error);
-        dispatch_group_leave(group);
-    }];
+    artistSources().imagesFromAudioDb(jl::str(artistName), request.token, record);
 
-    // Fetch from Deezer
     dispatch_group_enter(group);
-    [[DeezerClient shared] fetchImagesForArtist:artistName
-                                          token:request
-                                     completion:^(NSArray<ArtistImage *> *images, NSError *error) {
-        Record(*state, images, error);
-        dispatch_group_leave(group);
-    }];
+    artistSources().imagesFromDeezer(jl::str(artistName), request.token, record);
 
     // Wait for all to complete
     dispatch_group_notify(group, dispatch_get_main_queue(), ^{

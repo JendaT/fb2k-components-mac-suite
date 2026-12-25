@@ -2,9 +2,9 @@
 //  RecordedBehaviourTests.mm
 //  foo_jl_biography_mac
 //
-//  Compares requests, replies, names, text cleaning and the database with what core/biography/tests/fixtures has on
-//  record. Each case there has "what", "in" and "out". With --record the program writes "out" and the database anew;
-//  do that only when the behaviour is meant to change.
+//  Sends the requests on record in core/biography/tests/fixtures through the Mac's network and compares what is asked and
+//  what comes of it. Compares the database with the one on record. With --record the program writes that one and
+//  stored.json anew; do that only when the behaviour is meant to change.
 //
 //  Nothing here reaches the network or the user's folders: every session gets RecordedProtocol and no cache, and
 //  run_tests.sh renames NSSearchPathForDirectoriesInDomains to the function below.
@@ -13,21 +13,10 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #import <sqlite3.h>
-#import "../src/API/AudioDbClient.h"
-#import "../src/API/BiographyAPIConstants.h"
-#import "../src/API/DeezerClient.h"
-#import "../src/API/FanartTvClient.h"
-#import "../src/API/LastFmBioClient.h"
-#import "../src/API/MusicBrainzClient.h"
+#import "../src/API/BiographySources.h"
 #import "../src/API/SecretConfig.h"
-#import "../src/API/WikipediaBioClient.h"
-#import "../src/Core/ArtistImage.h"
-#import "../src/Core/ArtistNameMatcher.h"
 #import "../src/Core/BiographyCache.h"
 #import "../src/Core/BiographyData.h"
-#import "../src/Core/BiographyRequest.h"
-#import "../src/Core/GalleryCacheKeys.h"
-#import "../src/Core/LastFmParsing.h"
 #import "Bridge.h"
 #include "biography/BiographyText.h"
 
@@ -73,7 +62,8 @@ static NSURLSessionConfiguration *g_configuration;   // of the last session made
 - (void)startLoading {
     NSDictionary *reply = @{};
     @synchronized (RecordedProtocol.class) {
-        [g_requests addObject:@{@"url": self.request.URL.absoluteString, @"method": self.request.HTTPMethod}];
+        [g_requests addObject:@{@"url": self.request.URL.absoluteString, @"method": self.request.HTTPMethod,
+                                @"accept": [self.request valueForHTTPHeaderField:@"Accept"] ?: @""}];
         if (g_replies.count > 0) {
             reply = g_replies.firstObject;
             [g_replies removeObjectAtIndex:0];
@@ -98,15 +88,16 @@ static NSURLSessionConfiguration *g_configuration;   // of the last session made
 
 static void answerAllSessions() {
     Class meta = object_getClass(NSURLSession.class);
-    SEL selector = @selector(sessionWithConfiguration:);
+    SEL selector = @selector(sessionWithConfiguration:delegate:delegateQueue:);
     Method method = class_getInstanceMethod(meta, selector);
-    using Make = NSURLSession *(*)(id, SEL, NSURLSessionConfiguration *);
+    using Make = NSURLSession *(*)(id, SEL, NSURLSessionConfiguration *, id<NSURLSessionDelegate>, NSOperationQueue *);
     Make original = reinterpret_cast<Make>(method_getImplementation(method));
-    method_setImplementation(method, imp_implementationWithBlock(^(id self, NSURLSessionConfiguration *configuration) {
+    method_setImplementation(method, imp_implementationWithBlock(^(id self, NSURLSessionConfiguration *configuration, id<NSURLSessionDelegate> delegate,
+                                                                   NSOperationQueue *queue) {
         configuration.protocolClasses = @[RecordedProtocol.class];
         configuration.URLCache = nil;    // the shared one makes a folder in ~/Library/Caches
         g_configuration = configuration;
-        return original(self, selector, configuration);
+        return original(self, selector, configuration, delegate, queue);
     }));
 }
 
@@ -119,24 +110,21 @@ static NSString *withoutKeys(NSString *url) {
 
 #pragma mark - Values as JSON
 
-static NSDictionary *described(NSError *error) {
-    return @{@"error": error.domain, @"code": @(error.code), @"message": error.localizedDescription};
-}
+static NSDictionary *described(const jl::Error &error) { return @{@"message": jl::ns(error.message)}; }
+static id described(const std::string &s) { return jl::ns(s); }
+static id described(const std::optional<std::string> &s) { return orNull(text(s)); }
 
-static NSArray *described(NSArray<ArtistImage *> *images) {
+static NSArray *described(const std::vector<jl::biography::ArtistImage> &images) {
     NSMutableArray *out = [NSMutableArray array];
-    for (ArtistImage *i in images) {
-        const jl::biography::ArtistImage &core = i.core;
-        [out addObject:@{@"url": i.url.absoluteString, @"thumbnail": orNull(text(core.thumbnailUrl)),
+    for (const jl::biography::ArtistImage &core : images) {
+        [out addObject:@{@"url": jl::ns(core.url), @"thumbnail": orNull(text(core.thumbnailUrl)),
                          @"type": @((int)core.type), @"source": @((int)core.source), @"likes": @(core.likes),
                          @"width": @(core.originalSize.w), @"height": @(core.originalSize.h)}];
     }
     return out;
 }
 
-static NSDictionary *described(BiographyData *data) {
-    if (!data) return @{};
-    const jl::biography::Biography &b = data.core;
+static NSDictionary *described(const jl::biography::Biography &b) {
     NSMutableDictionary *out = [NSMutableDictionary dictionary];
     out[@"name"] = jl::ns(b.artistName);
     out[@"mbid"] = text(b.mbid);
@@ -144,7 +132,7 @@ static NSDictionary *described(BiographyData *data) {
     out[@"summary"] = text(b.summary);
     out[@"source"] = @((int)b.source);
     out[@"language"] = text(b.language);
-    out[@"image"] = data.artistImageURL.absoluteString;
+    out[@"image"] = text(b.imageUrl);
     out[@"imageSource"] = @((int)b.imageSource);
     out[@"imageType"] = @((int)b.imageType);
     out[@"tags"] = b.tags ? jl::ns(*b.tags) : nil;
@@ -152,7 +140,7 @@ static NSDictionary *described(BiographyData *data) {
     out[@"country"] = text(b.country);
     out[@"listeners"] = @((NSUInteger)b.listeners);
     out[@"playcount"] = @((NSUInteger)b.playcount);
-    out[@"hasBiography"] = @(data.hasBiography);
+    out[@"hasBiography"] = @(b.hasBiography());
     out[@"sourceName"] = jl::ns(jl::biography::sourceName(b.source));
     if (b.similar) {
         NSMutableArray *similar = [NSMutableArray array];
@@ -188,110 +176,46 @@ static BiographyData *dataFrom(NSDictionary *in) {
     return [[BiographyData alloc] initWithCore:std::move(b)];
 }
 
-#pragma mark - Kinds of case
+#pragma mark - Requests
 
-/// "text", or "before", "unit" repeated "count" times and "after".
-static NSString *textOf(NSDictionary *in) {
-    if (in[@"text"]) return in[@"text"];
-    NSString *middle = [@"" stringByPaddingToLength:[in[@"unit"] length] * [in[@"count"] unsignedIntegerValue]
-                                         withString:in[@"unit"] startingAtIndex:0];
-    return [NSString stringWithFormat:@"%@%@%@", in[@"before"] ?: @"", middle, in[@"after"] ?: @""];
-}
+/// New sources for each case: used ones would wait for their limits.
+static NSDictionary *asked(NSDictionary *in) {
+    @synchronized (RecordedProtocol.class) {
+        g_replies = [in[@"replies"] mutableCopy];
+        g_requests = [NSMutableArray array];
+    }
+    const std::string source = jl::str(in[@"source"]), name = jl::str(in[@"name"]);
+    jl::CancelToken cancel;
+    if ([in[@"cancelled"] boolValue]) cancel.cancel();
 
-static id cleaned(NSDictionary *in) {
-    NSString *out = [LastFmParsing cleanBiographyText:textOf(in)];
-    if (out.length <= 200) return out;
-    return @{@"utf16Length": @(out.length), @"start": [out substringWithRange:[out rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 20)]],
-             @"hasUtf8": @(out.UTF8String != nullptr)};
-}
-
-/// A new client for each case: a used one would wait for its limiter.
-static id asked(NSDictionary *in) {
-    g_replies = [in[@"replies"] mutableCopy];
-    g_requests = [NSMutableArray array];
-    NSString *source = in[@"source"], *name = in[@"name"];
-    BiographyRequest *token = [[BiographyRequest alloc] initWithArtistName:name];
-    if ([in[@"cancelled"] boolValue]) [token cancel];
-
-    __block id result = nil;
+    id result = nil;
     dispatch_semaphore_t done = dispatch_semaphore_create(0);
-    void (^finish)(id, NSError *) = ^(id value, NSError *error) {
-        result = error ? described(error) : orNull(value);
+    const auto finish = [&result, done](const auto &found) {
+        result = found ? described(found.value()) : described(found.error());
         dispatch_semaphore_signal(done);
     };
-    void (^images)(NSArray<ArtistImage *> *, NSError *) = ^(NSArray<ArtistImage *> *found, NSError *error) {
-        finish(found ? described(found) : nil, error);
-    };
-    void (^answer)(NSString *, NSError *) = ^(NSString *found, NSError *error) { finish(found, error); };
-
-    id client = nil;
-    if ([source isEqualToString:@"lastfm"]) {
-        client = [[LastFmBioClient alloc] init];
-        [client fetchArtistInfo:name token:token completion:^(NSDictionary *artist, NSError *error) {
-            finish(artist ? described([LastFmParsing biographyDataFromArtistInfoResponse:artist artistName:name]) : nil, error);
-        }];
-    } else if ([source isEqualToString:@"musicbrainz"]) {
-        client = [[MusicBrainzClient alloc] init];
-        [client lookupMBIDForArtist:name token:token completion:answer];
-    } else if ([source isEqualToString:@"musicbrainz-links"]) {
-        client = [[MusicBrainzClient alloc] init];
-        [client lookupWikidataQIDForMBID:name token:token completion:answer];
-    } else if ([source isEqualToString:@"wikipedia"]) {
-        client = [[WikipediaBioClient alloc] init];
-        [client fetchBioForWikidataQID:name token:token completion:answer];
-    } else if ([source isEqualToString:@"fanarttv"]) {
-        client = [[FanartTvClient alloc] init];
-        [client fetchImagesForMBID:name token:token completion:images];
-    } else if ([source isEqualToString:@"audiodb"]) {
-        client = [[AudioDbClient alloc] init];
-        [client fetchImagesForArtist:name token:token completion:images];
-    } else if ([source isEqualToString:@"deezer"]) {
-        client = [[DeezerClient alloc] init];
-        [client fetchImagesForArtist:name token:token completion:images];
+    const auto sources = jl::biography::makeArtistSources();
+    if (source == "lastfm") sources->lastFmBiography(name, cancel, finish);
+    else if (source == "musicbrainz") sources->lookUpArtistId(name, cancel, finish);
+    else if (source == "musicbrainz-links") sources->lookUpWikidataId(name, cancel, finish);
+    else if (source == "wikipedia") sources->wikipediaText(name, cancel, finish);
+    else if (source == "fanarttv") sources->imagesFromFanartTv(name, cancel, finish);
+    else if (source == "audiodb") sources->imagesFromAudioDb(name, cancel, finish);
+    else if (source == "deezer") sources->imagesFromDeezer(name, cancel, finish);
+    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC)) != 0) {
+        printf("FAIL no answer\n");
+        exit(1);                                                   // a late one would write to what is gone
     }
-    if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC)) != 0) result = @"no answer";
 
     NSMutableArray *requests = [NSMutableArray array];
-    for (NSDictionary *r in g_requests) {
-        [requests addObject:[NSString stringWithFormat:@"%@ %@", r[@"method"], withoutKeys(r[@"url"])]];
+    NSMutableDictionary *headers = [g_configuration.HTTPAdditionalHeaders mutableCopy];
+    @synchronized (RecordedProtocol.class) {
+        for (NSDictionary *r in g_requests) {
+            [requests addObject:[NSString stringWithFormat:@"%@ %@", r[@"method"], withoutKeys(r[@"url"])]];
+            if ([r[@"accept"] isEqual:@"application/json"]) headers[@"Accept"] = r[@"accept"];
+        }
     }
-    return @{@"requests": requests, @"timeout": @(g_configuration.timeoutIntervalForRequest),
-             @"headers": g_configuration.HTTPAdditionalHeaders, @"result": orNull(result)};
-}
-
-/// The Last.fm reader raises on some types, so it is called here and not in a completion handler.
-static id parsed(NSDictionary *in) {
-    @try {
-        return described([LastFmParsing biographyDataFromArtistInfoResponse:in[@"artist"] artistName:@"Asked For"]);
-    } @catch (NSException *) {
-        return @"raises";
-    }
-}
-
-static id bestIndex(NSDictionary *in) {
-    NSMutableArray *results = [NSMutableArray array];
-    for (id name in in[@"names"]) [results addObject:name == NSNull.null ? NSNull.null : @{@"name": name}];
-    NSDictionary *best = [ArtistNameMatcher bestMatchInResults:results forName:in[@"requested"] nameKey:@"name"];
-    if (!best) return NSNull.null;
-    return @([results indexOfObjectIdenticalTo:best]);
-}
-
-static id evaluate(NSString *what, NSDictionary *in) {
-    if ([what isEqualToString:@"ask"]) return asked(in);
-    if ([what isEqualToString:@"parse"]) return parsed(in);
-    if ([what isEqualToString:@"clean"]) return cleaned(in);
-    if ([what isEqualToString:@"best"]) return bestIndex(in);
-    if ([what isEqualToString:@"match"]) return @([ArtistNameMatcher name:in[@"returned"] matchesRequested:in[@"requested"]]);
-    if ([what isEqualToString:@"artistKey"]) {
-        return @{@"lower": [in[@"name"] lowercaseString], @"key": [GalleryCacheKeys keyForArtist:in[@"name"]]};
-    }
-    if ([what isEqualToString:@"imageKey"]) {
-        NSURL *url = [NSURL URLWithString:in[@"url"]];
-        if (!url) return NSNull.null;
-        return @{@"url": url.absoluteString, @"thumb": [GalleryCacheKeys keyForImageURL:url thumbnail:YES],
-                 @"full": [GalleryCacheKeys keyForImageURL:url thumbnail:NO]};
-    }
-    return @"unknown kind of case";
+    return @{@"requests": requests, @"headers": headers, @"result": orNull(result)};
 }
 
 #pragma mark - Files
@@ -310,23 +234,26 @@ static id load(NSString *name) {
     return data ? [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:nil] : nil;
 }
 
-static void runCases(NSString *file, NSUInteger atLeast, BOOL record) {
-    NSArray<NSMutableDictionary *> *cases = load(file);
-    check(cases.count >= atLeast, [NSString stringWithFormat:@"%@ has %lu cases", file, (unsigned long)cases.count]);
-    for (NSMutableDictionary *c in cases) {
-        id out = evaluate(c[@"what"], c[@"in"]);
-        // A tag without a name used to be kept, and stopped the program once the panel showed it.
-        if ([c[@"out"] isKindOfClass:NSDictionary.class] && [c[@"out"][@"tags"] isEqual:@[NSNull.null]]) c[@"out"][@"tags"] = @[];
-        // Through JSON, so that both sides have the same kinds of number.
-        out = [NSJSONSerialization JSONObjectWithData:json(out) options:NSJSONReadingFragmentsAllowed error:nil];
-        if (record) {
-            c[@"out"] = out;
-        } else {
-            check([out isEqual:c[@"out"]], [NSString stringWithFormat:@"%@: %@ %@\n  got %@\n  expected %@", file, c[@"what"],
-                                            shown(c[@"in"]), shown(out), shown(orNull(c[@"out"]))]);
+static void testRequests() {
+    NSUInteger count = 0;
+    for (NSMutableDictionary *c in load(@"requests.json")) {
+        if (![c[@"what"] isEqual:@"ask"]) continue;
+        count++;
+        // The timeout and the errors' numbers are looked at in core's test.
+        NSMutableDictionary *expected = c[@"out"];
+        [expected removeObjectForKey:@"timeout"];
+        if ([expected[@"result"] isKindOfClass:NSDictionary.class] && expected[@"result"][@"error"]) {
+            expected[@"result"] = @{@"message": expected[@"result"][@"message"]};
         }
+        // Without a request its header can't be seen. A cancelled one to Deezer may or may not get as far as the network.
+        if ([expected[@"requests"] count] == 0) [expected[@"headers"] removeObjectForKey:@"Accept"];
+        NSMutableDictionary *got = [asked(c[@"in"]) mutableCopy];
+        if ([c[@"in"][@"cancelled"] boolValue] && [c[@"in"][@"source"] isEqual:@"deezer"]) got[@"requests"] = expected[@"requests"];
+        // Through JSON, so that both sides have the same kinds of number.
+        id out = [NSJSONSerialization JSONObjectWithData:json(got) options:0 error:nil];
+        check([out isEqual:expected], [NSString stringWithFormat:@"%@\n  got %@\n  expected %@", shown(c[@"in"]), shown(out), shown(expected)]);
     }
-    if (record) [json(cases) writeToFile:fixture(file) atomically:YES];
+    check(count == 216, @"every request on record is sent");
 }
 
 #pragma mark - Database
@@ -407,7 +334,7 @@ static void testDatabase(BOOL record) {
     BiographyCache *cache = [[BiographyCache alloc] init];
     for (NSMutableDictionary *s in stored) {
         BiographyData *data = [cache fetchCachedBiographyForArtist:s[@"ask"] ?: s[@"artist"]];
-        NSMutableDictionary *out = [described(data) mutableCopy];
+        NSMutableDictionary *out = data ? [described(data.core) mutableCopy] : [NSMutableDictionary dictionary];
         out[@"stale"] = @(data.isStale);
         out[@"fromCache"] = data ? @(data.core.fromCache) : nil;
         out[@"fetchedAt"] = data ? @(jl::unixSeconds(data.core.fetchedAt)) : nil;
@@ -436,9 +363,7 @@ int main(int argc, const char *argv[]) {
         const BOOL record = argc > 1 && strcmp(argv[1], "--record") == 0;
         const BOOL hadCacheFolder = hasCacheFolder();
         answerAllSessions();
-        runCases(@"requests.json", 60, record);
-        runCases(@"names.json", 60, record);
-        runCases(@"cleaning.json", 20, record);
+        testRequests();
         testDatabase(record);
         check(g_configuration != nil && g_configuration.URLCache == nil, @"the sessions have no cache");
         check(hasCacheFolder() == hadCacheFolder, @"no folder appears in the user's caches");

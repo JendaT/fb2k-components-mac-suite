@@ -36,24 +36,11 @@ compile() {
         -o "$TEST_BUILD_DIR/$name"
     TESTS+=("$TEST_BUILD_DIR/$name")
 }
-MAC_FIXTURES="$PROJECT_DIR/Tests/fixtures"
 CORE_FIXTURES="$CORE_DIR/tests/fixtures"
+CORE_MAC=("$CORE_ROOT"/shared/mac/{MacHttp,MacExecutor}.mm "$CORE_ROOT/shared/mac/MacClock.cpp")
 
-compile LastFmParsing "$MAC_FIXTURES" Core/LastFmParsing.mm Core/BiographyData.mm
-compile ArtistNameMatcher "$MAC_FIXTURES" Core/ArtistNameMatcher.mm
-compile GalleryImageParsing "$MAC_FIXTURES" Core/GalleryImageParsing.mm Core/ArtistImage.mm
-compile ArtistGalleryData "$MAC_FIXTURES" Core/ArtistGalleryData.mm Core/ArtistImage.mm
-compile RateLimiter "$MAC_FIXTURES" Core/RateLimiter.mm
-compile MusicBrainzParsing "$MAC_FIXTURES" Core/MusicBrainzParsing.mm Core/ArtistNameMatcher.mm \
-    Core/GalleryImageParsing.mm Core/ArtistImage.mm
-compile WikipediaParsing "$MAC_FIXTURES" Core/WikipediaParsing.mm
-compile GalleryCacheKeys "$MAC_FIXTURES" Core/GalleryCacheKeys.mm
-compile ParsersSideBySide "$CORE_FIXTURES" Core/ArtistImage.mm Core/ArtistNameMatcher.mm Core/BiographyData.mm Core/GalleryCacheKeys.mm \
-    Core/GalleryImageParsing.mm Core/LastFmParsing.mm Core/MusicBrainzParsing.mm Core/WikipediaParsing.mm
-compile RecordedBehaviour "$CORE_FIXTURES" "$PROJECT_DIR"/src/API/*.mm Core/ArtistImage.mm \
-    Core/ArtistNameMatcher.mm Core/BiographyCache.mm Core/BiographyData.mm Core/BiographyRequest.mm \
-    Core/GalleryCacheKeys.mm Core/GalleryImageParsing.mm Core/LastFmParsing.mm Core/MusicBrainzParsing.mm \
-    Core/RateLimiter.mm Core/WikipediaParsing.mm
+compile ArtistGalleryData "$PROJECT_DIR/Tests/fixtures" Core/ArtistGalleryData.mm Core/ArtistImage.mm
+compile RecordedBehaviour "$CORE_FIXTURES" API/BiographySources.mm Core/BiographyCache.mm Core/BiographyData.mm "${CORE_MAC[@]}"
 # Without ArtistImageCache: the test has one that downloads nothing.
 compile ViewLayout "$CORE_FIXTURES" UI/ArtistGalleryView.mm UI/BiographyContentView.mm UI/BiographyEmptyView.mm \
     UI/BiographyErrorView.mm UI/BiographyLoadingView.mm UI/LightboxWindowController.mm Core/ArtistImage.mm \

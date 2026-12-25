@@ -8,6 +8,7 @@
 #include "common/Text.h"
 #include "common/Url.h"
 #include "Recorded.h"
+#include <algorithm>
 using namespace jl;
 using namespace jl::biography;
 

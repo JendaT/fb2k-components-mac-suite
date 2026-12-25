@@ -1,4 +1,5 @@
 #include "biography/RequestQueue.h"
+#include <algorithm>
 JL_COMPONENT_BEGIN(biography)
 namespace {
 constexpr Millis kLook{100};                                       // how often a waiting request looks whether it is cancelled

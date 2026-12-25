@@ -7,8 +7,8 @@
 
 #import "ArtistImageCache.h"
 #import "ArtistGalleryData.h"
-#import "GalleryCacheKeys.h"
 #import "BiographyAPIConstants.h"
+#include "biography/CacheKeys.h"
 #import <ImageIO/ImageIO.h>
 #import <CoreServices/CoreServices.h>
 
@@ -24,14 +24,12 @@ static const NSInteger kMaxConcurrentDownloads = 4;
 
 #pragma mark - Cache Key Helper
 
-// Key derivation lives in GalleryCacheKeys (SDK-free, unit-tested)
 static NSString *CacheKeyForURL(NSURL *url, ArtistImageCacheSize size) {
-    return [GalleryCacheKeys keyForImageURL:url
-                                  thumbnail:(size == ArtistImageCacheSizeThumbnail)];
+    return jl::ns(jl::biography::imageFileName(jl::str(url.absoluteString), size == ArtistImageCacheSizeThumbnail));
 }
 
 static NSString *CacheKeyForArtist(NSString *artistName) {
-    return [GalleryCacheKeys keyForArtist:artistName];
+    return jl::ns(jl::biography::galleryFileName(jl::str(artistName)));
 }
 
 @interface ArtistImageCache ()

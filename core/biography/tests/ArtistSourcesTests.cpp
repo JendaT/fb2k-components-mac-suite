@@ -3,6 +3,7 @@
 #include "biography/LastFmReply.h"
 #include "common/tests/Fakes.h"
 #include "Recorded.h"
+#include <algorithm>
 #include <map>
 using namespace jl;
 using namespace jl::biography;
@@ -303,6 +304,7 @@ TEST(without_a_name) {
 TEST(no_key_in_a_message_or_the_log) {
     const std::pair<std::string, std::string> cases[] = {              // what the connection says, what is shown
         {"URL: The Internet connection appears to be offline.", "The Internet connection appears to be offline."},
+        {"https://redirected.example/?api_key=SECRET: No.", "No."}, {"URL: see https://elsewhere.example/?api_key=SECRET", "The connection failed."},
         {"URL", "The connection failed."}, {"", "The connection failed."}, {"other: https://elsewhere.example/?api_key=SECRET", "The connection failed."}};
     for (const auto& [said, shown] : cases) {
         auto http = std::make_shared<FakeHttp>();

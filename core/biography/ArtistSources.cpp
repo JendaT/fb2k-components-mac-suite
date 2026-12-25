@@ -46,11 +46,13 @@ Error problem(Problem p, std::string_view message) {
     return {kind, static_cast<int>(p), std::string(message)};
 }
 
-// The connection's message without the address before it.
-std::string withoutAddress(const Error& e, std::string_view url) {
+// The connection's message without the address before it. There is no space in an address, so the first ": " ends it.
+std::string withoutAddress(const Error& e) {
     std::string_view message = e.message;
-    if (message.starts_with(url)) message.remove_prefix(url.size());
-    if (message.starts_with(": ")) message.remove_prefix(2);
+    if (const std::size_t address = message.find("://"); address != message.npos) {
+        const std::size_t end = message.find(": ", address);
+        message = end == message.npos ? std::string_view() : message.substr(end + 2);
+    }
     if (!message.empty() && message.find("://") == message.npos) return std::string(message);
     return e.kind == ErrorKind::Timeout ? "The request timed out." : "The connection failed.";
 }
@@ -87,15 +89,15 @@ struct ArtistSources::State : std::enable_shared_from_this<State> {
             const MonoTime start = clock->awake();
             http->send(std::move(request), cancel, [=](Result<HttpResponse> response) {
                 const MonoTime took = clock->awake() - start;
-                done(cancel.cancelled() ? problem(Problem::Cancelled, kCancelled) : read(service, *log, *url, took, response), took);
+                done(cancel.cancelled() ? problem(Problem::Cancelled, kCancelled) : read(service, *log, took, response), took);
             });
         });
     }
 
-    static Result<Json> read(const Service& service, Log& log, std::string_view url, MonoTime took, const Result<HttpResponse>& response) {
+    static Result<Json> read(const Service& service, Log& log, MonoTime took, const Result<HttpResponse>& response) {
         const auto say = [&](const std::string& what) { if (!service.log.empty()) log.line(std::string(service.log) + what); };
         if (!response) {
-            const std::string why = withoutAddress(response.error(), url);
+            const std::string why = withoutAddress(response.error());
             if (response.error().kind == ErrorKind::Timeout && !service.timedOut.empty()) {
                 say("Timeout after " + seconds(took));
                 return problem(Problem::Timeout, service.timedOut);
@@ -272,12 +274,11 @@ void ArtistSources::imagesFromDeezer(const std::string& artist, const CancelToke
     request.idleTimeout = kShortTimeout;
     const auto say = [log = state_->log](const std::string& what) { log->line(std::string(kDeezerLog) + what); };
     say("Searching: " + request.url);
-    const std::string url = request.url;
-    state_->http->send(std::move(request), cancel, [say, url, artist, cancel, done = std::move(done)](Result<HttpResponse> response) {
+    state_->http->send(std::move(request), cancel, [say, artist, cancel, done = std::move(done)](Result<HttpResponse> response) {
         if (cancel.cancelled()) { done(std::vector<ArtistImage>()); return; }
         if (!response) {
             Error error = response.error();
-            error.message = withoutAddress(error, url);
+            error.message = withoutAddress(error);
             say("Network error: " + error.message);
             done(std::move(error));
             return;

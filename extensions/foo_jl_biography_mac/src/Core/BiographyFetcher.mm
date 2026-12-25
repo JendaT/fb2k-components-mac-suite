@@ -9,11 +9,10 @@
 #import "BiographyData.h"
 #import "BiographyRequest.h"
 #import "BiographyCache.h"
-#import "LastFmParsing.h"
-#import "../API/LastFmBioClient.h"
-#import "../API/MusicBrainzClient.h"
-#import "../API/WikipediaBioClient.h"
+#import "../API/BiographySources.h"
 #import "Bridge.h"
+
+using jl::biography::Biography, jl::biography::artistSources;
 
 NSString * const BiographyFetcherErrorDomain = @"com.foobar2000.biography.fetcher";
 
@@ -95,32 +94,28 @@ NSString * const BiographyFetcherErrorDomain = @"com.foobar2000.biography.fetche
 
         // Fetch from Last.fm
         NSLog(@"[Biography] Fetching artist info for: %@", artistName);
-        [[LastFmBioClient shared] fetchArtistInfo:artistName
-                                            token:request
-                                       completion:^(NSDictionary * _Nullable response, NSError * _Nullable error) {
-            NSLog(@"[Biography] Got completion - error: %@, response: %@", error, response ? @"YES" : @"NO");
+        artistSources().lastFmBiography(jl::str(artistName), request.token, [=](const jl::Result<Biography> &found) {
+            NSLog(@"[Biography] Got completion - error: %@", found ? @"none" : jl::ns(found.error().message));
 
             if (request.isCancelled) {
                 [self completeWithError:[self cancelledError] completion:completion];
                 return;
             }
 
-            if (error) {
+            if (!found) {
                 // Try to return stale cache if available
                 BiographyData *stale = [self.cache fetchCachedBiographyForArtist:artistName];
                 if (stale) {
                     NSLog(@"[Biography] API error, returning stale cache for %@", artistName);
                     [self completeWithData:stale completion:completion];
                 } else {
-                    [self completeWithError:[self networkError:error.localizedDescription]
+                    [self completeWithError:[self networkError:jl::ns(found.error().message)]
                                  completion:completion];
                 }
                 return;
             }
 
-            // Parse response and build BiographyData
-            BiographyData *data = [LastFmParsing biographyDataFromArtistInfoResponse:response
-                                                                          artistName:artistName];
+            BiographyData *data = [[BiographyData alloc] initWithCore:found.value()];
 
             // Enrich: resolve a missing MBID via MusicBrainz (Fanart.tv needs it)
             // and fall back to Wikipedia when Last.fm has no biography text
@@ -135,7 +130,7 @@ NSString * const BiographyFetcherErrorDomain = @"com.foobar2000.biography.fetche
 
                 [self completeWithData:enriched completion:completion];
             }];
-        }];
+        });
     });
 }
 
@@ -143,8 +138,9 @@ NSString * const BiographyFetcherErrorDomain = @"com.foobar2000.biography.fetche
 
 - (void)enrichBiographyData:(BiographyData *)data
                     request:(BiographyRequest *)request
-                 completion:(void (^)(BiographyData *))completion {
+                 completion:(void (^)(BiographyData *))whenDone {
 
+    void (^completion)(BiographyData *) = [whenDone copy];
     BOOL needsMbid = data.musicBrainzId.length == 0;
     BOOL needsBio = !data.hasBiography;
 
@@ -154,14 +150,12 @@ NSString * const BiographyFetcherErrorDomain = @"com.foobar2000.biography.fetche
     }
 
     if (needsMbid) {
-        [[MusicBrainzClient shared] lookupMBIDForArtist:data.artistName
-                                                  token:request
-                                             completion:^(NSString *mbid, NSError *error) {
+        artistSources().lookUpArtistId(jl::str(data.artistName), request.token, [=](const jl::Result<std::optional<std::string>> &mbid) {
             BiographyData *current = data;
-            if (mbid.length > 0) {
+            if (mbid && mbid.value()) {
                 NSLog(@"[Biography] MusicBrainz resolved MBID for %@", data.artistName);
-                jl::biography::Biography found = data.core;
-                found.mbid = jl::str(mbid);
+                Biography found = data.core;
+                found.mbid = mbid.value();
                 current = [[BiographyData alloc] initWithCore:std::move(found)];
             }
 
@@ -170,7 +164,7 @@ NSString * const BiographyFetcherErrorDomain = @"com.foobar2000.biography.fetche
             } else {
                 completion(current);
             }
-        }];
+        });
         return;
     }
 
@@ -180,32 +174,29 @@ NSString * const BiographyFetcherErrorDomain = @"com.foobar2000.biography.fetche
 
 - (void)fetchWikipediaBioForData:(BiographyData *)data
                          request:(BiographyRequest *)request
-                      completion:(void (^)(BiographyData *))completion {
+                      completion:(void (^)(BiographyData *))whenDone {
 
-    [[MusicBrainzClient shared] lookupWikidataQIDForMBID:data.musicBrainzId
-                                                   token:request
-                                              completion:^(NSString *qid, NSError *error) {
-        if (qid.length == 0 || request.isCancelled) {
+    void (^completion)(BiographyData *) = [whenDone copy];
+    artistSources().lookUpWikidataId(jl::str(data.musicBrainzId), request.token, [=](const jl::Result<std::optional<std::string>> &wikidataId) {
+        if (!wikidataId || !wikidataId.value() || request.isCancelled) {
             completion(data);
             return;
         }
 
-        [[WikipediaBioClient shared] fetchBioForWikidataQID:qid
-                                                      token:request
-                                                 completion:^(NSString *bioText, NSError *bioError) {
-            if (bioText.length == 0) {
+        artistSources().wikipediaText(*wikidataId.value(), request.token, [=](const jl::Result<std::string> &text) {
+            if (!text) {
                 completion(data);
                 return;
             }
 
             NSLog(@"[Biography] Using Wikipedia biography for %@", data.artistName);
-            jl::biography::Biography found = data.core;
-            found.biography = jl::str(bioText);
+            Biography found = data.core;
+            found.biography = text.value();
             found.source = jl::biography::BiographySource::Wikipedia;
             found.language = "en";
             completion([[BiographyData alloc] initWithCore:std::move(found)]);
-        }];
-    }];
+        });
+    });
 }
 
 - (void)cancelCurrentRequest {
@@ -214,9 +205,6 @@ NSString * const BiographyFetcherErrorDomain = @"com.foobar2000.biography.fetche
         [current cancel];
         self.currentRequest = nil;
     }
-    [[LastFmBioClient shared] cancelAllRequests];
-    [[MusicBrainzClient shared] cancelAllRequests];
-    [[WikipediaBioClient shared] cancelAllRequests];
 }
 
 - (void)prefetchBiographyForArtist:(NSString *)artistName {

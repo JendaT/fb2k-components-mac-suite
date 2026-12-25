@@ -3,6 +3,7 @@
 #include "biography/Replacing.h"
 #include "biography/ReplyValues.h"
 #include "common/Text.h"
+#include <algorithm>
 #include <ranges>
 JL_COMPONENT_BEGIN(biography)
 namespace {
