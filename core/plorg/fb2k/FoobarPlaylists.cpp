@@ -24,8 +24,8 @@ public:
     }
 
     std::optional<size_t> find(const std::string &name) override {
-        const size_t index = playlist_manager::get()->find_playlist(name.c_str(), pfc_infinite);
-        return index == pfc_infinite ? std::nullopt : std::optional(index);
+        const size_t index = playlist_manager::get()->find_playlist(name.c_str(), pfc::infinite_size);
+        return index == pfc::infinite_size ? std::nullopt : std::optional(index);
     }
 
     bool rename(size_t index, const std::string &name) override {
