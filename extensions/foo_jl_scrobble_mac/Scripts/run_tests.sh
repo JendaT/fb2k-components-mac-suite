@@ -25,7 +25,7 @@ mac_test() {
     core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
         -I "$PROJECT_DIR/Tests/stub/foobar2000" -DJL_OBJC_PREFIX=foo_jl_scrobble "-DJL_FIXTURES=\"${TEST_FIXTURES:-$PROJECT_DIR/Tests/fixtures}\"" \
         "$PROJECT_DIR/Tests/$test_file" "${@/#/$PROJECT_DIR/src/}" "$CORE_ROOT/shared/mac/MacBridge.mm" \
-        -framework AppKit \
+        -framework AppKit -framework QuartzCore \
         -o "$TEST_BUILD_DIR/$program"
 }
 
@@ -56,6 +56,13 @@ TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test scenario_tests ScenarioTests.m
     Services/{ScrobbleCache,ScrobbleQueueFile,ScrobbleService}.mm Integration/ScrobbleEvents.mm \
     ../../../core/scrobble/fb2k/PlaybackCallbacks.cpp
 
+echo "==> Compiling unit tests (Widget view)..."
+TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test widget_view_tests WidgetViewTests.mm \
+    UI/ScrobbleWidgetView.mm Core/{RecentTrack,TopAlbum,ScrobbleTrack}.mm
+
+echo "==> Compiling unit tests (Colours)..."
+mac_test color_utils_tests ColorUtilsTests.mm
+
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/model_facade_tests"
 "$TEST_BUILD_DIR/local_midnight_tests"
@@ -64,6 +71,8 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/scrobble_cache_tests"
 "$TEST_BUILD_DIR/streak_cache_tests"
 "$TEST_BUILD_DIR/scenario_tests"
+"$TEST_BUILD_DIR/widget_view_tests"
+"$TEST_BUILD_DIR/color_utils_tests"
 
 core_tests_build
 core_tests_run
