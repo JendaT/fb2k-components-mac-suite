@@ -221,6 +221,10 @@ void testKeys() {
         {"Cmd+Q", key(@"q", kCmd), "passed on"},
         {"Cmd+Q, held", key(@"q", kCmd, YES), "passed on"},
         {"another letter", key(@"x"), "passed on"},
+        // A key goes by what it types without modifiers. Another script's layout types a Latin letter with Command.
+        {"Cyrillic ef with Command", key(@"\u0444", kCmd, NO, @"a"), "passed on"},
+        {"a ring with Option", key(@"\u00e5", kOption, NO, @"q"), "passed on"},
+        {"Cyrillic short i", key(@"\u0439"), "passed on"},
     };
     for (const long style : {(long)simplaylist::kDisplayStyleList, (long)simplaylist::kDisplayStyleRows}) {
         for (const Case &c : cases) {
@@ -295,6 +299,10 @@ void testCommands() {
         {"Backspace", key(backspace), "", NO},
         {"Cmd+A", key(@"a", kCmd), "", NO},
         {"no character", key(@"", kCmd), "", NO},
+        {"Cmd+Cyrillic ya", key(@"\u044f", kCmd, NO, @"z"), "", NO},
+        {"Cmd+Shift+Cyrillic ya", key(@"\u042f", kCmd | kShift, NO, @"Z"), "", NO},
+        {"Cmd+Cyrillic a", key(@"\u0430", kCmd, NO, @"f"), "", NO},
+        {"Cmd+Cyrillic pe", key(@"\u043f", kCmd, NO, @"g"), "", NO},
     };
     for (const Case &c : cases) {
         g_context = c.name;

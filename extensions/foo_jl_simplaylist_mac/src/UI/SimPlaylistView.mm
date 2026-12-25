@@ -1705,13 +1705,14 @@ static CGImageRef albumGlowMask() {
 
 #pragma mark - Keyboard Events
 
-// The key as ListInput takes it: a letter is the one without modifiers, as Option's and Control's type others and a dead key
-// none. A line feed is no Return here.
+// The key as ListInput takes it: a letter is the one without modifiers, as Option's and Control's type others, a dead key
+// none, and Command's with a Cyrillic layout a Latin one. A line feed is no Return here.
 static std::optional<jl::KeyInput> listKey(NSEvent *event) {
     NSString *plain = event.charactersIgnoringModifiers;
     const unichar first = plain.length > 0 ? [plain characterAtIndex:0] : 0;
     if (first == '\n') return {};
-    if (first <= ' ' || first >= NSDeleteCharacter) return jl::key(event);
+    const bool named = first <= ' ' || first == NSDeleteCharacter || (first >= 0xF700 && first <= 0xF8FF);  // AppKit's function keys
+    if (named) return jl::key(event);
     return jl::KeyInput{.key = jl::Key::Character, .text = jl::str(plain), .modifiers = jl::modifiers(event.modifierFlags),
                         .repeat = static_cast<bool>(event.isARepeat)};
 }
