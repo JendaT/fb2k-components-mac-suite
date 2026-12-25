@@ -27,6 +27,11 @@ All notable changes to Album Art (Extended) will be documented in this file.
 - **Original pictures**: saved and embedded as the service sent them, no longer recompressed; a PNG is saved as `.png`.
 - **Error pages and broken downloads**: no longer taken for a picture; the next smaller size is tried.
 - **Ticked picture**: stays the full-size one when you come back to it, also if only the thumbnail loads by then.
+- **Refresh after a save**: every panel showing the album, and other components such as SimPlaylist, show the new cover at once; untested in the app.
+- **Another picture wins**: if foobar2000 goes on showing the picture in the file's tags or another file, the panel says so after the save; untested in the app.
+- **Slow drives**: after a second without an answer the previous album's cover goes away.
+- **Drive not available**: said in place of the picture when the track's drive is gone; the cover comes back when the drive is mounted or the Mac wakes; untested in the app.
+- **Classic view**: decodes pictures in the background, and loads nothing while hidden.
 
 ### Changed
 - **Cover name**: a new front cover is saved as `cover.jpg` instead of `front.jpg`.

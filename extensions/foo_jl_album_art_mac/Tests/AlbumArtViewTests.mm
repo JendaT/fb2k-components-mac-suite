@@ -37,6 +37,13 @@ static bool g_watching = true, g_waiting = false;                  // while it w
 - (void)albumArtViewFooterStateDidChange:(AlbumArtView *)view { note("footer state " + std::to_string(view.footerState)); }
 @end
 
+@interface VisibilityStory : NSObject <AlbumArtViewDelegate>
+@property (nonatomic) int changes;
+@end
+@implementation VisibilityStory
+- (void)albumArtViewVisibilityDidChange:(AlbumArtView *)view { _changes++; }
+@end
+
 namespace {
 
 NSImage *filled(NSColor *colour, NSSize size) {
@@ -417,6 +424,30 @@ void testParts() {
     }
 }
 
+// Not in the story, which was recorded before it.
+void testVisibility() {
+    TEST_CONTEXT("visibility");
+    VisibilityStory *told = [[VisibilityStory alloc] init];
+    AlbumArtView *view = [[AlbumArtView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
+    view.delegate = told;
+    NSView *around = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
+    [around addSubview:view];
+    CHECK_FALSE(view.showable, "without a window");
+    StoryWindow *window = StoryMakeWindow(NSMakeSize(100, 100));
+    [window.contentView addSubview:around];
+    CHECK_TRUE(view.showable, "in a window");
+    CHECK_EQ(told.changes, 1, "told of the window");
+    around.hidden = YES;
+    CHECK_FALSE(view.showable, "in a hidden view");
+    CHECK_EQ(told.changes, 2, "told of the hiding");
+    around.hidden = NO;
+    CHECK_TRUE(view.showable, "shown again");
+    CHECK_EQ(told.changes, 3, "told of the showing");
+    [around removeFromSuperview];
+    CHECK_FALSE(view.showable, "out of the window");
+    CHECK_EQ(told.changes, 4, "told of the leaving");
+}
+
 }  // namespace
 
 int main(void) {
@@ -426,6 +457,7 @@ int main(void) {
         void (*const tests[])() = {testPicture, testArrows, testHero, testSearch, testThumbnails, testParts};
         for (const auto test : tests) @autoreleasepool { test(); }
         compare(__FILE__, @"album-art-view.txt");
+        testVisibility();
     }
     return test_summary("AlbumArtViewTests");
 }

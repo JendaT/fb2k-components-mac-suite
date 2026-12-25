@@ -158,6 +158,13 @@ webp, gif, bmp, tif). With **Replace** the new one is written completely first;
 then the old ones go to the Trash. A drive without a Trash, such as most network
 shares, keeps them in the folder as `old-cover.jpg`, `old-cover-2.jpg`, ...
 
+After a save every panel that shows the album reads its pictures again, and
+other components are told to do so. foobar2000 decides which picture it shows,
+and one in the file's tags may win over the saved file; the panel then says so.
+
+While a track's drive isn't available the panel says "Drive not available". It
+looks again when a drive is mounted or the Mac wakes up.
+
 #### TIDAL (optional)
 
 TIDAL requires free developer credentials from

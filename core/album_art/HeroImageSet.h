@@ -36,6 +36,7 @@ public:
     explicit HeroImageSet(Client& client) : client_(client) {}
 
     void clear();                                                  // nothing is shown, and no fetch is known
+    void clearShown();                                             // nothing is shown, but the fetch goes on
 
     // A fetch and its deliveries, in this order.
     void beginFetch();
@@ -67,7 +68,6 @@ private:
         std::optional<std::vector<int>> available;                 // the list that came last
         bool started = false;
     };
-    void clearArt();
     bool has(int type) const;
     std::size_t indexOf(int type) const;                           // 0 if it isn't there
     int nextType() const;                                          // in the slideshow's order; -1 with fewer than two

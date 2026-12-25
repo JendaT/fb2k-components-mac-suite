@@ -10,6 +10,7 @@
 #include "Bridge.h"
 #include "MacPrompts.h"
 #include "album_art/fb2k/ArtworkEmbed.h"
+#include "album_art/fb2k/HostArt.h"
 #include "album_art/fb2k/HostExecutor.h"
 #include "fb2k/SdkServices.h"
 
@@ -109,11 +110,13 @@ std::shared_ptr<jl::SettingsStore> Settings() {
 }  // namespace
 
 void AlbumArtSave(std::vector<ChosenPicture> pictures, const TrackInfo &track, std::uint64_t search, std::shared_ptr<SavePanel> panel, NSWindow *window) {
+    const std::shared_ptr<jl::Files> files = jl::makeFiles();
     savePictures(std::move(pictures), track, search, {
         .panel = std::move(panel),
         .host = std::make_shared<MacSaveHost>(window),
         .writer = std::make_shared<MacWriteHost>(),
-        .files = jl::makeFiles(),
+        .art = makeArtHost(files),
+        .files = files,
         .codec = jl::makeImageCodec(),
         .settings = Settings(),
         .executor = {std::shared_ptr<void>(), &hostExecutor()},     // never destroyed

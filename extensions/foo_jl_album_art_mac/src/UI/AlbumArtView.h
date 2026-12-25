@@ -38,6 +38,9 @@ typedef NS_ENUM(NSInteger, AlbumArtFooterState) {
 
 /// Called when the footer's state changes (search, thumbnails, error, idle)
 - (void)albumArtViewFooterStateDidChange:(AlbumArtView*)view;
+
+/// The view reached or left a window, or was hidden or shown.
+- (void)albumArtViewVisibilityDidChange:(AlbumArtView*)view;
 @end
 
 @interface AlbumArtView : NSView
@@ -58,6 +61,12 @@ typedef NS_ENUM(NSInteger, AlbumArtFooterState) {
 
 // Current artwork type name (displayed when no image)
 @property (nonatomic, copy, nullable) NSString *artworkTypeName;
+
+// "Drive not available" instead of it
+@property (nonatomic) BOOL driveMissing;
+
+// In a window and neither hidden nor under a hidden ancestor
+@property (nonatomic, readonly) BOOL showable;
 
 #pragma mark - Hero
 

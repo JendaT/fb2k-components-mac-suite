@@ -100,6 +100,19 @@ void ArtPanels::tracksChanged(metadb_handle_list_cref tracks) {
     for (const auto& panel : live()) panel->tracksChanged(tracks);
 }
 
+void ArtPanels::artChanged(metadb_handle_list_cref tracks) {
+    if (hostIsShuttingDown()) return;
+    metadb_handle_list sorted(tracks);
+    sorted.sort_by_pointer();
+    for (const auto& panel : live()) panel->artChanged(sorted);
+    metadb_io::get()->dispatch_refresh(sorted);
+}
+
+void ArtPanels::drivesChanged() {
+    if (hostIsShuttingDown()) return;
+    for (const auto& panel : live()) panel->drivesChanged();
+}
+
 void ArtPanels::shutdownForQuit() {
     setPlaying({});
     for (const auto& panel : live()) panel->releaseTracksForQuit();

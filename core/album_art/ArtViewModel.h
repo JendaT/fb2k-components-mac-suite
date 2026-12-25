@@ -1,6 +1,7 @@
 #pragma once
 
 #include "album_art/FooterModel.h"
+#include "album_art/HeroText.h"
 
 JL_COMPONENT_BEGIN(album_art)
 
@@ -45,6 +46,7 @@ public:
     void setTypeName(std::optional<std::string> name) { typeName_ = std::move(name); }
     bool square() const { return square_; }
     const std::optional<std::string>& typeName() const { return typeName_; }
+    void setDriveMissing(bool on);
     void setCanStep(int direction, bool can);                      // refused under the Hero view, which has its own arrows
     bool canStep(int direction) const { return direction < 0 ? canStepBack_ : canStepOn_; }
     void setHero(bool on);                                         // only the footer is drawn. Back in Classic the arrows show up when the pointer comes in anew
@@ -57,7 +59,7 @@ public:
 
     Rect artPlace() const;                                         // the view without the footer; not lower than 0
     Rect pictureRect(Size picture) const;                          // empty: nothing to draw
-    std::string placeholder() const { return typeName_.value_or(kNoArtwork); }
+    std::string placeholder() const { return driveMissing_ ? kDriveNotAvailable : typeName_.value_or(kNoArtwork); }
     std::vector<Arrow> arrows() const;                             // those to draw now
     FooterPlan footerPlan() const { return footer_.plan(client_.size(), *measurer_); }
 
@@ -72,6 +74,7 @@ private:
     Client& client_;
     bool square_ = false, hero_ = false, canStepBack_ = false, canStepOn_ = false;
     std::optional<std::string> typeName_;
+    bool driveMissing_ = false;
     bool inside_ = false, arrowsShown_ = false;
     bool overBack_ = false, overOn_ = false;
     FooterModel footer_;

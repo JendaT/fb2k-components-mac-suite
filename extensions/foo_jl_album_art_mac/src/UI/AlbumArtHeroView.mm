@@ -256,6 +256,7 @@ struct HeroClient final : HeroViewModel::Client {
     CALayer *_coverLayer;
     CALayer *_placeholderLayer;
     CALayer *_symbolLayer;
+    NSTextField *_noticeLabel;  // under the symbol
 
     NSTextField *_titleLabel;
     NSTextField *_artistLabel;
@@ -368,6 +369,11 @@ struct HeroClient final : HeroViewModel::Client {
     _titleLabel = [self makeLabel];
     _artistLabel = [self makeLabel];
     _albumLabel = [self makeLabel];
+    _noticeLabel = [self makeLabel];
+    _noticeLabel.stringValue = jl::ns(kDriveNotAvailable);
+    _noticeLabel.font = [NSFont systemFontOfSize:kHeroNoticeSize];
+    _noticeLabel.textColor = NSColor.secondaryLabelColor;
+    _noticeLabel.alignment = NSTextAlignmentCenter;
 
     _dotsView = [[NSView alloc] initWithFrame:NSZeroRect];
     [self addSubview:_dotsView];
@@ -605,6 +611,11 @@ struct HeroClient final : HeroViewModel::Client {
     [CATransaction commit];
 }
 
+- (void)setDriveMissing:(BOOL)driveMissing {
+    _driveMissing = driveMissing;
+    [self applyLayout];
+}
+
 - (void)addTransition:(AlbumArtHeroTransition)transition {
     const HeroFade wanted = heroFade(static_cast<HeroTransition>(transition), ReduceMotion());
     if (wanted.seconds <= 0) return;
@@ -662,6 +673,9 @@ struct HeroClient final : HeroViewModel::Client {
     _placeholderLayer.cornerRadius = L.coverRadius;
     _symbolLayer.frame = RectOf(heroSymbolRect(L.cover));
     [CATransaction commit];
+    const HeroRect notice = heroNoticeRect(L.cover);
+    _noticeLabel.hidden = !_driveMissing || _cover || notice.empty();
+    if (!_noticeLabel.hidden) _noticeLabel.frame = NSOffsetRect(RectOf(notice), NSMinX(cover), NSMinY(cover));
     [self noteFocusRingMaskChanged];  // the ring follows the cover
 
     const NSTextAlignment align = L.align == HeroAlign::Left ? NSTextAlignmentLeft : NSTextAlignmentCenter;

@@ -20,8 +20,9 @@ struct World;
 struct FakeFetch final : PanelFetch {
     FakeFetch(World& w, PanelTrack t) : world(w), track(std::move(t)) {}
     bool over() const override;
-    std::vector<int> types() override;
-    SharedBytes picture(ArtworkType type) override;
+    ClassicArt classic(ArtworkType type) override;
+    SharedBytes picture(int type) const;
+    bool driveThere() override;
     void hero(ArtworkType start, int keepType, const OnHeroImage& onImage) override;
     World& world;
     PanelTrack track;
@@ -54,7 +55,7 @@ struct World {
     PanelTrack playing, selected;
     std::vector<int> types = {Front, Back, Disc};
     std::string broken;                                            // bytes that don't decode
-    bool showable = true, mayStep = true, showsTrack = false;
+    bool showable = true, mayStep = true, showsTrack = false, driveThere = true;
     int fetches = 0;
     std::vector<std::weak_ptr<FakeFetch>> out;
     std::string log;
@@ -62,16 +63,22 @@ struct World {
 };
 
 bool FakeFetch::over() const { return stopped || world.gate.isShuttingDown(); }
-std::vector<int> FakeFetch::types() {
+ClassicArt FakeFetch::classic(ArtworkType type) {
     world.tell("types of " + shown(track));
-    return world.types;
+    const int wanted = static_cast<int>(type);
+    return {world.types, std::ranges::find(world.types, wanted) != world.types.end() ? picture(wanted) : nullptr};
 }
-SharedBytes FakeFetch::picture(ArtworkType type) { return bytes(shown(track) + std::to_string(static_cast<int>(type))); }
+SharedBytes FakeFetch::picture(int type) const { return bytes(shown(track) + std::to_string(type)); }
+bool FakeFetch::driveThere() {
+    CHECK(!world.executor->onMain());
+    world.tell("looks for the drive");
+    return world.driveThere;
+}
 void FakeFetch::hero(ArtworkType start, int keepType, const OnHeroImage& onImage) {
     world.tell("pictures of " + shown(track) + (keepType >= 0 ? " from " + std::to_string(keepType) : ""));
     HeroReport<SharedBytes, const OnHeroImage&> report(onImage);
     heroFetchInOrder<SharedBytes>(5, static_cast<int>(start), keepType, true, [&](int type) { return std::ranges::find(world.types, type) != world.types.end(); },
-                                  [&](int type) { return picture(static_cast<ArtworkType>(type)); }, report);
+                                  [&](int type) { return picture(type); }, report);
 }
 
 struct FakeHost final : PanelHost {
@@ -96,7 +103,7 @@ struct FakeHost final : PanelHost {
 
 struct FakePictures final : PanelPictures {
     explicit FakePictures(World& w) : world(w) {}
-    AnyPicture whole(SharedBytes b) override { return picture(std::string(b->begin(), b->end())); }
+    AnyPicture whole(SharedBytes b) override { CHECK(!world.executor->onMain()); return picture(std::string(b->begin(), b->end())); }
     AnyPicture decode(SharedBytes b, int most) override {
         CHECK(!world.executor->onMain());
         const std::string s(b->begin(), b->end());
@@ -118,7 +125,8 @@ struct FakeView final : PanelView {
     void restartSlideshow() override {}
     void stopSlideshow() override { world.tell("stop slideshow"); }
     bool slideshowMayStep() const override { return world.mayStep; }
-    bool heroShowable() const override { return world.showable; }
+    bool showable() const override { return world.showable; }
+    void setDriveMissing(bool on) override { world.tell(on ? "drive missing" : "drive there"); }
     bool heroShowsTrack() const override { return world.showsTrack; }
     void setHeroText(const HeroText& t) override { world.tell("text " + t.title); }
     void setHeroPages(const std::vector<std::string>& names, std::size_t current) override { world.tell("page " + std::to_string(current + 1) + "/" + std::to_string(names.size())); }
@@ -266,7 +274,7 @@ TEST(noPictures) {
     w.open();
     w.told();
     w.executor->runAll();
-    CHECK_EQ(w.told(), "pictures of a; text a; placeholder; ");
+    CHECK_EQ(w.told(), "pictures of a; looks for the drive; text a; placeholder; ");
     CHECK(w.panel->showsTrackArt());                               // its text still follows the tags
 }
 
@@ -309,6 +317,140 @@ TEST(hiddenItWaits) {
     w.panel->visibilityChanged();
     w.executor->runAll();
     CHECK_EQ(w.told(), "pictures of b from 1; text b; page 2/3; b1 with art of b0small; ");
+}
+
+TEST(hiddenClassicWaitsToo) {
+    World w;
+    w.settings->setString("foo_jl_album_art.view.layout", "classic");
+    w.showable = false;
+    w.playing = w.track("a");
+    w.open();
+    w.play(w.track("b"));
+    w.panel->visibilityChanged();
+    w.panel->refresh();
+    w.executor->runAll();
+    CHECK_EQ(w.fetches, 0);
+    w.told();
+    w.showable = true;
+    w.panel->visibilityChanged();
+    w.panel->visibilityChanged();
+    w.executor->runAll();
+    CHECK_EQ(w.told(), "types of b; arrows; image b0; Front Cover; ");
+    CHECK_EQ(w.fetches, 1);
+    w.showable = false;
+    w.panel->trackSourceChanged();
+    w.play(nullptr);
+    w.showable = true;
+    w.told();
+    w.panel->visibilityChanged();
+    CHECK_EQ(w.told(), "");
+}
+
+// The previous cover beside the new track is a wrong one.
+TEST(aSlowDrive) {
+    World w;
+    w.playing = w.track("a");
+    w.open();
+    w.executor->runAll();
+    w.play(w.track("b"));
+    w.told();
+    w.executor->advance(Millis(999));
+    CHECK_EQ(w.told(), "");
+    w.executor->advance(Millis(1));
+    CHECK_EQ(w.told(), "text b; placeholder; ");
+    w.panel->step(1);                                              // a's pictures are gone
+    CHECK_EQ(w.told(), "");
+    CHECK(w.panel->menu(true, false)[3].children.empty());
+    w.executor->advance(Millis(5000));
+    CHECK_EQ(w.told(), "");
+    w.executor->runAll();
+    CHECK_EQ(w.told(), "pictures of b; text b; page 1/3; b0 with art of b0small; ");
+    w.panel->refresh();                                            // it is b's own picture that stays
+    w.executor->advance(Millis(5000));
+    CHECK_EQ(w.told(), "");
+}
+
+TEST(aSlowDriveInClassic) {
+    World w;
+    w.settings->setString("foo_jl_album_art.view.layout", "classic");
+    w.playing = w.track("a");
+    w.open();
+    w.executor->runAll();
+    w.play(w.track("b"));
+    w.play(w.track("c"));
+    w.told();
+    w.executor->advance(PanelModel::kSlowAnswer);
+    CHECK_EQ(w.told(), "no arrows; image none; ");
+    w.executor->runAll();
+    CHECK_EQ(w.told(), "types of c; arrows; image c0; Front Cover; ");
+}
+
+TEST(anAnswerInTime) {
+    for (const char* view : {"hero", "classic"}) {
+        World w;
+        w.settings->setString("foo_jl_album_art.view.layout", view);
+        w.playing = w.track("a");
+        w.open();
+        w.executor->runAll();
+        w.play(w.track("b"));
+        w.executor->runAll();
+        w.told();
+        w.executor->advance(Millis(5000));
+        CHECK_EQ(w.told(), "");
+        w.play(w.track("c"));
+        w.play(nullptr);
+        w.told();
+        w.executor->advance(Millis(5000));
+        CHECK_EQ(w.told(), "");
+    }
+}
+
+TEST(theDriveHasGone) {
+    World w;
+    w.types.clear();
+    w.driveThere = false;
+    w.playing = w.track("a");
+    w.open();
+    w.told();
+    w.executor->runAll();
+    CHECK_EQ(w.told(), "pictures of a; looks for the drive; drive missing; text a; placeholder; ");
+    w.panel->drivesChanged();                                      // another one
+    w.executor->runAll();
+    CHECK_EQ(w.told(), "pictures of a; looks for the drive; text a; placeholder; ");
+    w.types = {Front};
+    w.panel->drivesChanged();
+    w.executor->runAll();
+    CHECK_EQ(w.told(), "pictures of a; drive there; text a; page 1/1; a0 with art of a0small; ");
+    w.panel->drivesChanged();
+    w.executor->runAll();
+    CHECK_EQ(w.told(), "");
+}
+
+TEST(theDriveHasGoneInClassic) {
+    World w;
+    w.settings->setString("foo_jl_album_art.view.layout", "classic");
+    w.types.clear();
+    w.driveThere = false;
+    w.playing = w.track("a");
+    w.open();
+    w.told();
+    w.executor->runAll();
+    CHECK_EQ(w.told(), "types of a; looks for the drive; drive missing; no arrows; image none; Front Cover; ");
+    w.choose("Hero View");                                         // which begins without it
+    w.executor->runMain();
+    CHECK(w.told().find("drive there; hero 10; ") != std::string::npos);
+    w.executor->runAll();
+    CHECK(w.told().find("drive missing; ") != std::string::npos);
+    w.play(nullptr);
+    CHECK_EQ(w.told(), "clear; drive there; no track; ");
+    w.panel->drivesChanged();
+    CHECK_EQ(w.told(), "");
+
+    w.types = {Back};                                              // no front, but its other pictures were read
+    w.driveThere = true;
+    w.play(w.track("b"));
+    w.executor->runAll();
+    CHECK(w.told().find("looks for") == std::string::npos);
 }
 
 TEST(classic) {
@@ -401,6 +543,7 @@ TEST(quit) {
     w.panel->trackSourceChanged();
     w.panel->refresh();
     w.panel->visibilityChanged();
+    w.panel->drivesChanged();
     w.playing = nullptr;
     CHECK(track.expired());
     CHECK_EQ(w.told(), "");

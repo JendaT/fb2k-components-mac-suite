@@ -60,6 +60,9 @@ void PanelModel::switchTo(ViewChoice view) {
     if (!made_) return;
     stopFetch();
     nextGeneration();
+    pending_ = false;
+    answered();
+    setDriveMissing(false);
     if (view == ViewChoice::Hero) {
         hero_ = true;
         parts_.view->installHero(slideshow_);
@@ -67,7 +70,6 @@ void PanelModel::switchTo(ViewChoice view) {
         hero_ = false;
         parts_.view->removeHero();
         images_.clear();
-        pending_ = false;
     }
     const PanelTrack track = hostTrack();
     if (!track) noTrack();
@@ -87,6 +89,7 @@ void PanelModel::showTrack(const PanelTrack& track) {
     if (hero_) return heroShow(track, false, false);
     if (track_ != track) {
         track_ = track;
+        othersPicture_ = true;
         parts_.view->clearSearch();
     }
     fetchClassic();
@@ -98,8 +101,10 @@ void PanelModel::noTrack() {
     track_ = nullptr;
     parts_.view->clearSearch();
     availableTypes_.clear();
+    pending_ = false;
+    answered();
+    setDriveMissing(false);
     if (hero_) {
-        pending_ = false;
         images_.clear();
         parts_.view->showNoTrack(HeroTransition::Track);
         return;
@@ -115,6 +120,7 @@ void PanelModel::releaseTracks() {
     if (hero_) parts_.view->stopSlideshow();
     images_.clear();
     pending_ = false;
+    answered();
 }
 
 bool PanelModel::showsTrackArt() const { return hero_ && track_ && images_.startKnown() && heroGeneration_ == generation_; }
@@ -137,6 +143,11 @@ void PanelModel::refresh() {
     else fetchClassic();                                           // the types too: it may overtake a fetch that would have brought them
 }
 
+// Of a volume that comes back under another name the track stays away.
+void PanelModel::drivesChanged() {
+    if (driveMissing_) refresh();
+}
+
 // Fetches
 
 void PanelModel::nextGeneration() { latest_->store(++generation_); }
@@ -152,23 +163,65 @@ std::shared_ptr<PanelFetch> PanelModel::beginFetch() {
     stopFetch();
     running_ = fetch;
     nextGeneration();
+    pending_ = false;
+    if (othersPicture_ && !slow_) slow_ = parts_.executor->after(kSlowAnswer, [this] { slowAnswer(); });
     return fetch;
 }
 
+void PanelModel::hold() {
+    stopFetch();
+    nextGeneration();
+    pending_ = true;
+}
+
+void PanelModel::visibilityChanged() {
+    if (!pending_ || !track_ || !parts_.view->showable()) return;
+    if (hero_) fetchHero(pendingKeepType_);
+    else fetchClassic();
+}
+
+void PanelModel::answered() {
+    othersPicture_ = false;
+    slow_.reset();
+}
+
+// The disk takes its time: the track without a picture, until there is one.
+void PanelModel::slowAnswer() {
+    answered();
+    if (closing() || !track_) return;
+    availableTypes_.clear();
+    setDriveMissing(false);
+    if (hero_) {
+        images_.clearShown();
+        updateText();
+        parts_.view->showHeroArt(nullptr, nullptr, HeroTransition::Track);
+        return;
+    }
+    parts_.view->setArrows(false);
+    parts_.view->showImage(nullptr);
+}
+
+void PanelModel::setDriveMissing(bool on) {
+    if (std::exchange(driveMissing_, on) != on) parts_.view->setDriveMissing(on);
+}
+
 void PanelModel::fetchClassic() {
+    if (!parts_.view->showable()) return hold();
     const std::shared_ptr<PanelFetch> fetch = beginFetch();
     if (!fetch) return;
     parts_.host->run([fetch, type = type_, generation = generation_, weak = weak_from_this(), pictures = parts_.pictures, executor = parts_.executor, &gate = parts_.gate] {
         if (fetch->over()) return;
-        std::vector<int> available = fetch->types();
+        ClassicArt art = fetch->classic(type);
         if (fetch->over()) return;
-        SharedBytes bytes = fetch->picture(type);
-        AnyPicture picture = bytes ? pictures->whole(std::move(bytes)) : nullptr;
+        const bool driveThere = art.picture || !art.types.empty() || fetch->driveThere();
+        AnyPicture picture = art.picture ? pictures->whole(std::move(art.picture)) : nullptr;
         if (fetch->over()) return;
         // Never the fetch: its track and its place go with this task
-        executor->postMain([weak, generation, &gate, available = std::move(available), picture = std::move(picture)] {
+        executor->postMain([weak, generation, &gate, available = std::move(art.types), picture = std::move(picture), driveThere] {
             const auto self = weak.lock();
             if (!self || gate.isShuttingDown() || self->generation_ != generation) return;
+            self->answered();
+            self->setDriveMissing(!driveThere);
             self->availableTypes_ = available;
             self->parts_.view->setArrows(available.size() > 1);
             self->parts_.view->showImage(picture);
@@ -190,24 +243,19 @@ void PanelModel::heroShow(const PanelTrack& track, bool forced, bool keepType) {
     if (!parts_.view->heroShowsTrack()) {
         updateText();
         parts_.view->showHeroArt(nullptr, nullptr, HeroTransition::None);
+    } else if (changed) {
+        othersPicture_ = true;
     }
     const bool keep = keepType && !changed;
-    if (parts_.view->heroShowable()) return fetchHero(keep);
-    stopFetch();
-    nextGeneration();
+    if (parts_.view->showable()) return fetchHero(keep);
     if (changed) pendingKeepType_ = false;
     else if (!pending_) pendingKeepType_ = keep;
-    pending_ = true;
-}
-
-void PanelModel::visibilityChanged() {
-    if (pending_ && hero_ && parts_.view->heroShowable() && track_) fetchHero(pendingKeepType_);
+    hold();
 }
 
 void PanelModel::fetchHero(bool keepType) {
     const std::shared_ptr<PanelFetch> fetch = beginFetch();
     if (!fetch) return;
-    pending_ = false;
     heroGeneration_ = generation_;
     images_.beginFetch();
 
@@ -226,6 +274,7 @@ void PanelModel::fetchHero(bool keepType) {
         fetch->hero(start, keep, [=](const std::vector<int>& available, int type, SharedBytes bytes, bool first, SharedBytes paletteBytes) {
             if (old()) return;
             if (!first) return toMain([=](PanelModel& self) { self.images_.received(available, type, bytes); });
+            const bool driveThere = bytes || fetch->driveThere();
             decodes->post([=] {
                 if (old()) return;
                 AnyPicture cover = bytes ? pictures->decode(bytes, kHeroDisplayPixels) : nullptr, art;
@@ -234,14 +283,16 @@ void PanelModel::fetchHero(bool keepType) {
                     if (!sample) sample = pictures->decode(bytes, kHeroThumbPixels);
                     art = pictures->art(sample ? sample : cover);
                 }
-                toMain([=](PanelModel& self) { self.heroStarted(available, type, bytes, cover, art); });
+                toMain([=](PanelModel& self) { self.heroStarted(available, type, bytes, cover, art, driveThere); });
             });
         });
     });
 }
 
-void PanelModel::heroStarted(const std::vector<int>& available, int type, const SharedBytes& bytes, const AnyPicture& cover, const AnyPicture& art) {
+void PanelModel::heroStarted(const std::vector<int>& available, int type, const SharedBytes& bytes, const AnyPicture& cover, const AnyPicture& art, bool driveThere) {
     if (!hero_) return;
+    answered();
+    setDriveMissing(!driveThere);
     if (!cover) {
         images_.noArt();
         availableTypes_.clear();

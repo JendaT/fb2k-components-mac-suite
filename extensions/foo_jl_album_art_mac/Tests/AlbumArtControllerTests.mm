@@ -668,6 +668,82 @@ void testThumbnails() {
 
 #pragma mark - The end
 
+// The next three have their own checks: the story was recorded before what they look at.
+
+bool told(size_t from, const char *line) {
+    return std::find(story.begin() + (ptrdiff_t)from, story.end(), std::string("  ") + line) != story.end();
+}
+
+void testDriveComesBack() {
+    TEST_CONTEXT("the drive comes back");
+    for (NSString *layout in @[ @"hero", @"classic" ]) for (NSNotificationName event in @[ NSWorkspaceDidMountNotification, NSWorkspaceDidWakeNotification ]) {
+        reset("the drive comes back");
+        driveThere = false;
+        playing = track("A");
+        Panel panel(@{@"view" : layout});
+        const auto noPicture = [&] {
+            if ([layout isEqual:@"hero"]) give({}, kFront, nullptr, true);
+            end();
+        };
+        size_t before = story.size();
+        noPicture();
+        CHECK_TRUE(told(before, "view: drive missing"), "it is said");
+        [NSWorkspace.sharedWorkspace.notificationCenter postNotificationName:event object:NSWorkspace.sharedWorkspace];
+        settle();
+        CHECK_EQ(inside.size(), 1u, "fetched again");
+        driveThere = true;
+        before = story.size();
+        if (!inside.empty()) noPicture();
+        CHECK_TRUE(told(before, "view: drive there"), "no longer said");
+        [NSWorkspace.sharedWorkspace.notificationCenter postNotificationName:event object:NSWorkspace.sharedWorkspace];
+        settle();
+        CHECK_EQ(inside.size(), 0u, "not without a reason");
+    }
+    driveThere = true;
+}
+
+void testHiddenClassic() {
+    TEST_CONTEXT("Classic hidden");
+    reset("Classic hidden");
+    playing = track("A");
+    showable = false;
+    {
+        Panel panel(@{@"view" : @"classic"});
+        CHECK_EQ(inside.size(), 0u, "nothing is fetched");
+        showable = true;
+        [panel.view() albumArtViewVisibilityDidChange:(AlbumArtView *)[*panel view]];
+        settle();
+        CHECK_EQ(inside.size(), 1u, "fetched once shown");
+        answer({kFront}, picture(31));
+    }
+    showable = true;
+}
+
+// What is left for the main thread is a fraction of the decoding.
+void testDecodedOnTheWorker() {
+    TEST_CONTEXT("decoding");
+    CHECK_TRUE(Pictures().whole(rubbish()) == nullptr, "no picture");
+    constexpr int kSide = 3000;
+    NSBitmapImageRep *noise = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:kSide pixelsHigh:kSide bitsPerSample:8 samplesPerPixel:3 hasAlpha:NO isPlanar:NO
+                                                                  colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    arc4random_buf(noise.bitmapData, (size_t)(noise.bytesPerRow * kSide));
+    const auto bytes = std::make_shared<const jl::Bytes>(jl::bytes([noise representationUsingType:NSBitmapImageFileTypeJPEG properties:@{}]));
+    const auto seconds = [](NSImage *image) {
+        NSBitmapImageRep *into = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:64 pixelsHigh:64 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+                                                                     colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:into];
+        const double start = clock();                              // the process's own time, so that a busy machine doesn't count
+        [image drawInRect:NSMakeRect(0, 0, 64, 64)];
+        const double taken = (clock() - start) / CLOCKS_PER_SEC;
+        [NSGraphicsContext restoreGraphicsState];
+        return taken;
+    };
+    const AnyPicture made = Pictures().whole(bytes);
+    const double ready = seconds(shown<NSImage>(made)), raw = seconds([[NSImage alloc] initWithData:jl::data(bytes)]);
+    CHECK_TRUE(ready * 3 < raw, "decoded before it is drawn");
+}
+
 void testQuit() {
     reset("quit");
     const metadb_handle_ptr a = track("A");
@@ -702,8 +778,11 @@ int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         void (*const tests[])() = {testHeroSteps, testHeroArrival, testHeroUndecodable, testHeroSlideshow, testHeroTracks, testHeroRefresh, testHeroHidden,
-                                   testViews, testTwoPanels, testParameters, testClassic, testMenus, testThumbnails, testQuit};
+                                   testViews, testTwoPanels, testParameters, testClassic, testMenus, testThumbnails};
+        for (const auto test : {testDriveComesBack, testHiddenClassic, testDecodedOnTheWorker}) @autoreleasepool { test(); }
+        story.clear();
         for (const auto test : tests) @autoreleasepool { test(); }
+        @autoreleasepool { testQuit(); }                           // no fetch starts after it
 
         NSString *path = [[@__FILE__ stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"Reference/panel.txt"];
         NSString *made = [[jl::ns(story) componentsJoinedByString:@"\n"] stringByAppendingString:@"\n"];

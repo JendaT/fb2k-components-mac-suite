@@ -7,6 +7,11 @@ void ArtViewModel::setCanStep(int direction, bool can) {
     client_.redrawAll();
 }
 
+void ArtViewModel::setDriveMissing(bool on) {
+    driveMissing_ = on;
+    client_.redrawAll();
+}
+
 void ArtViewModel::setHero(bool on) {
     hero_ = on;
     if (on) canStepBack_ = canStepOn_ = overBack_ = overOn_ = arrowsShown_ = false;

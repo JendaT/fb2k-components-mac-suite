@@ -77,6 +77,12 @@ TEST(placeholder) {
     CHECK_EQ(p.model.placeholder(), "Disc");
     p.model.setTypeName("");
     CHECK_EQ(p.model.placeholder(), "");
+    p.model.setDriveMissing(true);
+    CHECK_EQ(p.model.placeholder(), "Drive not available");
+    p.model.setTypeName("Disc");
+    CHECK_EQ(p.model.placeholder(), "Drive not available");
+    p.model.setDriveMissing(false);
+    CHECK_EQ(p.model.placeholder(), "Disc");
 }
 
 TEST(arrows) {

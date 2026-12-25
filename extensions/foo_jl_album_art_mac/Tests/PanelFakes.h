@@ -22,6 +22,8 @@
 #include "album_art/PanelSearch.h"
 #include "album_art/fb2k/ArtFetch.h"
 #include "album_art/fb2k/ArtPanels.h"
+#include "album_art/fb2k/HostArt.h"
+#include "album_art/fb2k/HostCover.h"
 #include "album_art/fb2k/HostExecutor.h"
 #include "album_art/fb2k/TrackInfoReader.h"
 #include "common/Numbers.h"
@@ -136,7 +138,10 @@ public:
         });
     }
     std::shared_ptr<jl::Lane> makeLane(std::string name, jl::Priority p, int width) override { return lanes.emplace_back(_real->makeLane(std::move(name), p, width)); }
-    jl::TimerToken after(jl::Millis delay, jl::Task t, jl::WhileTracking w) override { return _real->after(delay, std::move(t), w); }
+    // The panel's wait for a slow drive never ends: a busy machine must not change the story. PanelModelTests has it.
+    jl::TimerToken after(jl::Millis delay, jl::Task t, jl::WhileTracking w) override {
+        return delay == jl::album_art::PanelModel::kSlowAnswer ? _real->after(std::chrono::hours(1), std::move(t), w) : _real->after(delay, std::move(t), w);
+    }
     jl::TimerToken every(jl::Millis i, jl::Millis tolerance, jl::Task t, jl::WhileTracking w) override { return _real->every(i, tolerance, std::move(t), w); }
     jl::TimerToken atWall(jl::WallTime when, jl::Task t) override { return _real->atWall(when, std::move(t)); }
     void parallelFor(std::size_t n, const std::function<void(std::size_t)> &body) override { _real->parallelFor(n, body); }
@@ -161,7 +166,8 @@ inline NSHashTable<AlbumArtController *> *controllers() {
 inline bool online = true;
 inline bool confirmation = true;                                   // the save asks before it saves
 inline bool searchable = true;
-inline bool showable = true, gateOpen = true;                      // the Hero view's answers
+inline bool driveThere = true;
+inline bool showable = true, gateOpen = true;                      // the views' answers
 
 inline metadb_handle_ptr track(const char *name) {
     metadb_handle_ptr t = new metadb_handle;
@@ -182,22 +188,16 @@ ArtTickets &artTickets() {
     return *tickets;
 }
 
-static thread_local SharedBytes answeredBytes;
-
-std::vector<int> availableTypes(const metadb_handle_ptr &track, abort_callback &abort) {
+ClassicArt fetchClassicArt(const metadb_handle_ptr &track, ArtworkType type, abort_callback &abort) {
     const auto fetch = fakes::enter("classic fetch of " + track->title, abort, nullptr);
     fetch->serve();
-    answeredBytes = fetch->bytes;
-    return fetch->types;
+    if (abort.is_aborting()) return {};
+    std::lock_guard lock(fakes::fetchMutex);
+    fakes::arrived.push_back(std::string("  its ") + artworkTypeName(type));
+    return {fetch->types, fetch->bytes};
 }
 
-SharedBytes fetchArtwork(const metadb_handle_ptr &, ArtworkType type, abort_callback &) {
-    {
-        std::lock_guard lock(fakes::fetchMutex);
-        fakes::arrived.push_back(std::string("  its ") + artworkTypeName(type));
-    }
-    return std::exchange(answeredBytes, nullptr);
-}
+bool driveThere(const metadb_handle_ptr &, abort_callback &) { return fakes::driveThere; }
 
 void fetchHeroArt(const metadb_handle_ptr &track, ArtworkType layoutType, int keepType, bool includeOthers, abort_callback &abort,
                   const OnHeroImage &onImage) {
@@ -213,6 +213,12 @@ void ArtPanels::add(const std::shared_ptr<ArtPanel> &panel) { fakes::panels.push
 void ArtPanels::remove(const ArtPanel *panel) {
     std::erase_if(fakes::panels, [&](const auto &weak) { return weak.expired() || weak.lock().get() == panel; });
 }
+void ArtPanels::drivesChanged() {
+    for (const auto &weak : std::vector(fakes::panels)) if (const auto panel = weak.lock()) panel->drivesChanged();
+}
+void ArtPanels::artChanged(metadb_handle_list_cref tracks) {
+    for (const auto &weak : std::vector(fakes::panels)) if (const auto panel = weak.lock()) panel->artChanged(tracks);
+}
 metadb_handle_ptr ArtPanels::trackFor(TrackSource source) const {
     const bool playingFirst = source == TrackSource::PlayingFirst;
     const metadb_handle_ptr &first = playingFirst ? fakes::playing : fakes::selected, &second = playingFirst ? fakes::selected : fakes::playing;
@@ -227,6 +233,17 @@ std::optional<TrackInfo> trackInfoOf(const metadb_handle_ptr &track) {
     info.title = track->title;
     return completed(std::move(info), track->path, jl::path::kNative, track->native.empty() ? std::nullopt : std::optional(track->native));
 }
+
+// foobar2000 shows what was saved. The tracks it knows are the two that a panel can show.
+struct ArtHostFake final : ArtHost {
+    void artSaved(const TrackInfo &track, std::vector<SavedFile>, std::function<void(std::vector<ShownInstead>)> answered) override {
+        metadb_handle_list tracks;
+        for (const metadb_handle_ptr &t : {fakes::playing, fakes::selected}) if (t.is_valid() && t->path == track.location) tracks.add_item(t);
+        ArtPanels::instance().artChanged(tracks);
+        answered({});
+    }
+};
+std::shared_ptr<ArtHost> makeArtHost(std::shared_ptr<Files>) { return std::make_shared<ArtHostFake>(); }
 
 JL_COMPONENT_END
 
@@ -314,6 +331,7 @@ static std::string TransitionName(AlbumArtHeroTransition t) {
     fakes::note("hero: no track, " + TransitionName(transition));
 }
 - (BOOL)showsTrack { return _hasTrack; }
+- (void)setDriveMissing:(BOOL)on { fakes::note(on ? "hero: drive missing" : "hero: drive there"); }
 - (BOOL)showable { return fakes::showable; }
 - (BOOL)slideshowGateOpen { return fakes::gateOpen; }
 - (void)restartSlideshow { fakes::note("hero: slideshow starts again"); }
@@ -374,6 +392,8 @@ struct Footer final : jl::album_art::PanelFooter {
     [told.delegate heroViewVisibilityChanged];
 }
 - (AlbumArtFooterState)footerState { return AlbumArtFooterStateIdle; }
+- (BOOL)showable { return fakes::showable; }
+- (void)setDriveMissing:(BOOL)on { fakes::note(on ? "view: drive missing" : "view: drive there"); }
 - (jl::album_art::PanelFooter &)footer {
     _footer.view = self;
     return _footer;

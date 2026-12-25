@@ -185,6 +185,29 @@ void ArtViewClient::artPlaceChanged() { [view layoutHeroView]; }
     if (newWindow == nil) _model->footer().stopDots();
 }
 
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    [self visibilityChanged];
+}
+
+- (void)viewDidHide {
+    [super viewDidHide];
+    [self visibilityChanged];
+}
+
+- (void)viewDidUnhide {
+    [super viewDidUnhide];
+    [self visibilityChanged];
+}
+
+- (void)visibilityChanged {
+    if ([self.delegate respondsToSelector:@selector(albumArtViewVisibilityDidChange:)]) [self.delegate albumArtViewVisibilityDidChange:self];
+}
+
+- (BOOL)showable {
+    return self.window != nil && !self.hiddenOrHasHiddenAncestor;
+}
+
 - (void)updateTrackingAreas {
     [super updateTrackingAreas];
     if (_trackingArea) [self removeTrackingArea:_trackingArea];
@@ -290,6 +313,11 @@ void ArtViewClient::artPlaceChanged() { [view layoutHeroView]; }
 
 - (void)setArtworkTypeName:(NSString *)artworkTypeName {
     _model->setTypeName(jl::optStr(artworkTypeName));
+}
+
+- (void)setDriveMissing:(BOOL)driveMissing {
+    _driveMissing = driveMissing;
+    _model->setDriveMissing(driveMissing);
 }
 
 - (BOOL)canNavigatePrevious {

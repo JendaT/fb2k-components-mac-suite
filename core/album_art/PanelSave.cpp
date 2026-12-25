@@ -247,15 +247,41 @@ private:
 
     void finish() {
         const bool changed = anySaved() || std::ranges::any_of(items_, [](const Item& item) { return item.tags && item.tags->outcome == EmbedOutcome::Embedded; });
-        if (changed) {
-            if (const auto now = p_.panel->track(); one() && now && now->location == track_.location) p_.panel->showSaved(items_.front().chosen.shown);
-            p_.panel->refresh();
+        if (!changed) {
+            if (!cancelled_) tell(false, {});
+            return;
         }
-        if (changed || !cancelled_) tell(changed);
+        if (const auto now = p_.panel->track(); one() && now && now->location == track_.location) p_.panel->showSaved(items_.front().chosen.shown);
+        std::vector<SavedFile> files;
+        for (const Item& item : items_) {
+            const auto type = embeddedAs(item.chosen.artwork.type);   // foobar2000 shows no others
+            if (type && item.report && item.report->end == SaveEnd::Saved && inTheFolder(*item.report)) files.push_back({*type, item.report->path});
+        }
+        p_.art->artSaved(track_, std::move(files), [self = shared_from_this()](std::vector<ShownInstead> instead) {
+            std::erase_if(instead, [&](const ShownInstead& i) { return i.file.empty() && self->isEmbedded(i.type); });
+            self->tell(true, instead);
+        });
+    }
+    bool inTheFolder(const SaveReport& r) const { return track_.folder && path::parent(r.path, style_) == *track_.folder; }
+    bool isEmbedded(ArtworkType type) const {
+        return std::ranges::any_of(items_, [&](const Item& item) { return item.tags && item.tags->outcome == EmbedOutcome::Embedded && embeddedAs(item.chosen.artwork.type) == type; });
+    }
+
+    // foobar2000 shows these, and not what was saved
+    std::string shownStill(const std::vector<ShownInstead>& instead) const {
+        std::vector<std::string> inTags, others;
+        for (const ShownInstead& i : instead) {
+            if (i.file.empty()) inTags.push_back(artworkTypeName(i.type));
+            else if (std::ranges::find(others, i.file) == others.end()) others.push_back(i.file);
+        }
+        std::vector<std::string> all;
+        if (!inTags.empty()) all.push_back(inTags.size() > 1 ? "the pictures in the file's tags (" + listed(inTags) + ")" : one() ? "the picture in the file's tags" : "the picture in the file's tags (" + listed(inTags) + ")");
+        if (!others.empty()) all.push_back(listed(others));
+        return "foobar2000 still shows " + text::join(all, " and ") + ".";
     }
 
     // What has really happened
-    void tell(bool changed) const {
+    void tell(bool changed, const std::vector<ShownInstead>& instead) const {
         std::vector<std::string> saved, elsewhere, kept, notSaved, embedded, notEmbedded, whyNot;
         std::string otherFolder;
         for (const Item& item : items_) {
@@ -264,7 +290,7 @@ private:
                 const SaveReport& r = *item.report;
                 const std::string folder = path::parent(r.path, style_);
                 if (r.end != SaveEnd::Saved) notSaved.push_back(nameOf(r.path) + " (" + r.message + ")");
-                else if (track_.folder && folder != *track_.folder) {
+                else if (track_.folder && !inTheFolder(r)) {
                     elsewhere.push_back(nameOf(r.path));
                     otherFolder = nameOf(folder);
                 } else saved.push_back(nameOf(r.path));
@@ -279,7 +305,7 @@ private:
                 whyNot.push_back(std::move(why));
             }
         }
-        if (one() && kept.empty() && notSaved.empty() && notEmbedded.empty()) return;
+        if (one() && kept.empty() && notSaved.empty() && notEmbedded.empty() && instead.empty()) return;
 
         std::vector<std::string> all;
         if (!saved.empty()) all.push_back("Saved " + listed(saved) + ".");
@@ -289,6 +315,7 @@ private:
         if (!embedded.empty()) all.push_back("Embedded" + (notEmbedded.empty() ? "" : " " + listed(embedded)) + " in " + inQuotes(nameOf(*track_.file)) + ".");
         const bool sameReason = embedded.empty() && std::ranges::count(whyNot, whyNot.empty() ? "" : whyNot.front()) == std::ssize(whyNot);
         if (!notEmbedded.empty()) all.push_back("Not embedded: " + (sameReason ? whyNot.front() : listed(notEmbedded)) + ".");
+        if (!instead.empty()) all.push_back(shownStill(instead));
         if (all.empty()) return;
         const bool whole = notSaved.empty() && notEmbedded.empty();
         p_.host->tell({.title = whole ? "Artwork Saved" : changed ? "Artwork Partially Saved" : "Artwork Not Saved", .message = text::join(all, " "), .buttons = {"OK"}, .warning = !whole});

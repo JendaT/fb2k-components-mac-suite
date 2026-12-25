@@ -1137,7 +1137,6 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
-  hero fetch of B, start Front Cover, keep -1
   file Album/back.jpg: 60
   hero: slideshow stopped
 == no track

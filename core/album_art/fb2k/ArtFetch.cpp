@@ -20,19 +20,6 @@ void logUnsupported() { logLine("Unsupported album art format"); }
 void logError(const char* what) { logLine("Error fetching artwork: ", what); }
 void logUnknown() { logLine("Unknown error fetching artwork"); }
 
-album_art_extractor_instance_v2::ptr openArt(const metadb_handle_ptr& track, int firstType, int endType, abort_callback& abort) {
-    if (!track.is_valid()) return {};
-    abort.check();
-    auto manager = album_art_manager_v2::get();
-    if (!manager.is_valid()) return {};
-    metadb_handle_list tracks;
-    tracks.add_item(track);
-    pfc::list_t<GUID> ids;
-    for (int type = firstType; type < endType; ++type) ids.add_item(guidOf(type));
-    abort.check();
-    return manager->open(tracks, ids, abort);
-}
-
 // Null if the track has none of this type or its query failed. Only an abort goes to the caller.
 SharedBytes queryBytes(const album_art_extractor_instance_v2::ptr& extractor, int type, abort_callback& abort) {
     album_art_data_ptr data;
@@ -60,30 +47,41 @@ SharedBytes queryBytes(const album_art_extractor_instance_v2::ptr& extractor, in
 
 }  // namespace
 
+album_art_extractor_instance_v2::ptr openArt(const metadb_handle_ptr& track, int firstType, int endType, abort_callback& abort) {
+    if (!track.is_valid()) return {};
+    abort.check();
+    auto manager = album_art_manager_v2::get();
+    if (!manager.is_valid()) return {};
+    metadb_handle_list tracks;
+    tracks.add_item(track);
+    pfc::list_t<GUID> ids;
+    for (int type = firstType; type < endType; ++type) ids.add_item(guidOf(type));
+    abort.check();
+    return manager->open(tracks, ids, abort);
+}
+
 ArtTickets& artTickets() {
     static ArtTickets* const tickets = new ArtTickets(hostShutdownGate(), hostExecutor());
     return *tickets;
 }
 
-std::vector<int> availableTypes(const metadb_handle_ptr& track, abort_callback& abort) {
-    std::vector<int> available;
+ClassicArt fetchClassicArt(const metadb_handle_ptr& track, ArtworkType type, abort_callback& abort) {
+    ClassicArt art;
     try {
         const auto extractor = openArt(track, 0, kTypeCount, abort);
-        if (!extractor.is_valid()) return available;
-        for (int type = 0; type < kTypeCount; ++type) {
+        if (!extractor.is_valid()) return art;
+        const auto has = [&](int t) {
+            if (t == static_cast<int>(type)) return (art.picture = queryBytes(extractor, t, abort)) != nullptr;
             abort.check();
-            if (extractor->have_entry(guidOf(type), abort)) available.push_back(type);
-        }
-    } catch (...) {
-    }
-    return available;
-}
-
-SharedBytes fetchArtwork(const metadb_handle_ptr& track, ArtworkType type, abort_callback& abort) {
-    try {
-        const int number = static_cast<int>(type);
-        const auto extractor = openArt(track, number, number + 1, abort);
-        return extractor.is_valid() ? queryBytes(extractor, number, abort) : nullptr;
+            try {
+                return extractor->have_entry(guidOf(t), abort);
+            } catch (const foobar2000_io::exception_aborted&) {
+                throw;
+            } catch (...) {
+                return false;
+            }
+        };
+        for (int t = 0; t < kTypeCount; ++t) if (has(t)) art.types.push_back(t);
     } catch (const exception_album_art_not_found&) {
     } catch (const exception_album_art_unsupported_format&) {
         logUnsupported();
@@ -93,7 +91,7 @@ SharedBytes fetchArtwork(const metadb_handle_ptr& track, ArtworkType type, abort
     } catch (...) {
         logUnknown();
     }
-    return nullptr;
+    return art;
 }
 
 void fetchHeroArt(const metadb_handle_ptr& track, ArtworkType layoutType, int keepType, bool includeOthers, abort_callback& abort,
