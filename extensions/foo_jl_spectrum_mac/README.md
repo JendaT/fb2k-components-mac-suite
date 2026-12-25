@@ -70,15 +70,13 @@ foo_jl_spectrum_mac/
 ├── src/
 │   ├── Core/
 │   │   ├── SpectrumAnalyzer.h/cpp   # FFT, band mapping, smoothing, dynamics (pure C++)
-│   │   ├── SpectrumReader.h         # Where the analyzer gets its audio from (interface)
-│   │   ├── SpectrumSettings.h       # Enums, limits, defaults, frequency scales (SDK-free)
-│   │   ├── SpectrumConfig.h         # Config keys, configStore accessors
-│   │   └── SpectrumThemes.h         # Color theme presets
+│   │   └── SpectrumReader.h         # Where the analyzer gets its audio from (interface)
 │   ├── UI/
 │   │   ├── SpectrumView.h/mm        # Core Graphics rendering (bars, curve, grids)
 │   │   ├── SpectrumController.h/mm  # View controller, display link / timer, glass background, quit handling
 │   │   └── SpectrumPreferences.h/mm # Preferences page
 │   ├── Integration/
+│   │   ├── SpectrumServices.h/cpp   # The settings store and the "settings changed" list the panels share
 │   │   ├── SpectrumSource.h/cpp     # The analyzer's audio from the visualisation stream
 │   │   └── Main.mm                  # UI element and component registration
 │   ├── fb2k_sdk.h                   # SDK configuration
@@ -90,7 +88,14 @@ foo_jl_spectrum_mac/
 └── README.md
 ```
 
-The fractional-octave band table and band-pass filters are in `core/spectrum/FilterBank.h/cpp`, with their tests; the FFT is `core/common/RealFft`.
+The part without Cocoa is in `core/spectrum`, with its tests:
+
+- `FilterBank`: the fractional-octave band table and band-pass filters
+- `SpectrumSettings`: keys, enums, limits, defaults, and what the panel makes of the stored values
+- `SpectrumThemes.h`: color themes
+- `HostPresentation.h`: the panel's look in a JL Shell slot
+
+The FFT is `core/common/RealFft`.
 
 ## Technical Details
 

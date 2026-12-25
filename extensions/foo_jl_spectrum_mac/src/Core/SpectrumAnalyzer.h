@@ -14,6 +14,7 @@
 #pragma once
 
 #include "spectrum/FilterBank.h"
+#include "spectrum/SpectrumSettings.h"
 #include "SpectrumReader.h"
 #include "common/Base.h"
 #include "common/RealFft.h"
@@ -27,32 +28,7 @@ namespace filterbank = jl::spectrum::filterbank;
 // Hidden: its signatures name types of core, which the component must not export.
 class JL_HIDDEN SpectrumAnalyzer {
 public:
-    struct Settings {
-        int    analysis   = 0;       // spectrum_config::Analysis
-        int    bandFraction = 3;     // filter bank: bands per octave (1, 3, 6 or 12)
-        int    drawMode   = 0;       // spectrum_config::DrawMode; filter bank: Bars reads one band per bar
-        int    barCount   = 48;
-        int    fftSize    = 4096;    // power of 2
-        int    window     = 0;       // spectrum_config::WindowType
-        int    minHz      = 40;
-        int    maxHz      = 18000;
-        int    smoothing  = 60;      // attack/decay: 0-100, higher = smoother
-        int    smoothingMode = 0;    // spectrum_config::SmoothingMode
-        int    rmsMs      = 125;     // RMS: power averaging time constant (ms)
-        int    stereoMode = 0;       // spectrum_config::StereoMode
-        int    octaveFraction = 0;   // 0 = per-bin detail, N = average power over 1/N octave per bar
-        float  slopeDbPerOct = 0.0f; // level tilt around 1 kHz (0 = flat)
-        int    freqScale  = 0;       // spectrum_config::FreqScale
-        bool   peakHold    = true;
-        float  topDb      = 0.0f;    // level at bar height 1
-        float  rangeDb    = 80.0f;   // dB from bar height 1 down to 0
-
-        // Fall dynamics (concrete rates per 1/60 s frame; the UI maps friendly
-        // 0-100 sliders to these). Each layer should fall slower than the one below.
-        float  shadowFall    = 0.012f;   // shadow band linear fall per frame
-        float  peakFall      = 0.0025f;  // peak line linear fall per frame, after its hold
-        float  peakHoldSec   = 0.4f;     // how long a peak holds before falling
-    };
+    using Settings = jl::spectrum::EngineSettings;
 
     explicit SpectrumAnalyzer(std::unique_ptr<SpectrumReader> reader);
     SpectrumAnalyzer(const SpectrumAnalyzer&) = delete;

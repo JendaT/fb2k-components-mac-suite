@@ -1,6 +1,5 @@
 //
 //  SpectrumThemes.h
-//  foo_jl_spectrum_mac
 //
 //  Curated color presets (MiniMeters-style). A theme stamps the bar,
 //  background, and grid colors for both light and dark appearance at once.
@@ -9,18 +8,18 @@
 
 #pragma once
 
-#include "SpectrumConfig.h"
+#include "spectrum/SpectrumSettings.h"
 
-namespace spectrum_config {
+JL_COMPONENT_BEGIN(spectrum)
 
 struct Theme {
     const char* name;
-    uint32_t barLight,  bgLight,  gridLight;
-    uint32_t barDark,   bgDark,   gridDark;
+    std::uint32_t barLight,  bgLight,  gridLight;
+    std::uint32_t barDark,   bgDark,   gridDark;
 };
 
 // ARGB (0xAARRGGBB). Light variants adapt each palette to a light background.
-static const Theme kThemes[] = {
+inline constexpr Theme kThemes[] = {
     // 0: Custom sentinel — values mirror Default but are never applied.
     { "Custom",
       0xFF2E7DD1, 0xFFF2F2F2, 0xFF808080,   0xFF4DA3F0, 0xFF161616, 0xFF909090 },
@@ -72,22 +71,22 @@ static const Theme kThemes[] = {
       0xFF2D6CC0, 0xFFF0F4F9, 0xFF64748A,   0xFF6FB7FF, 0xFF0A0E15, 0xFFC4D6EC },
 };
 
-static const int kThemeCount = (int)(sizeof(kThemes) / sizeof(kThemes[0]));
+inline constexpr int kThemeCount = (int)(sizeof(kThemes) / sizeof(kThemes[0]));
 static_assert(sizeof(kThemes) / sizeof(kThemes[0]) == 15, "update kThemeMenuOrder");
 
 // Theme menu order: Custom, the phosphors, then the rest.
-static const int kThemeMenuOrder[] = { 0, 11, 12, 13, 14, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+inline constexpr int kThemeMenuOrder[] = { 0, 11, 12, 13, 14, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
 
-// Write a preset's colors into config. No-op for index 0 (Custom) or invalid.
-inline void applyThemeToConfig(int index) {
+// Store a theme's colors. No-op for index 0 (Custom) or invalid.
+inline void applyTheme(SettingsStore& store, int index) {
     if (index <= 0 || index >= kThemeCount) return;
     const Theme& t = kThemes[index];
-    setConfigInt(kKeyBarColorLight,  t.barLight);
-    setConfigInt(kKeyBgColorLight,   t.bgLight);
-    setConfigInt(kKeyGridColorLight, t.gridLight);
-    setConfigInt(kKeyBarColorDark,   t.barDark);
-    setConfigInt(kKeyBgColorDark,    t.bgDark);
-    setConfigInt(kKeyGridColorDark,  t.gridDark);
+    store.setInt(kKeyBarColorLight,  t.barLight);
+    store.setInt(kKeyBgColorLight,   t.bgLight);
+    store.setInt(kKeyGridColorLight, t.gridLight);
+    store.setInt(kKeyBarColorDark,   t.barDark);
+    store.setInt(kKeyBgColorDark,    t.bgDark);
+    store.setInt(kKeyGridColorDark,  t.gridDark);
 }
 
-} // namespace spectrum_config
+JL_COMPONENT_END

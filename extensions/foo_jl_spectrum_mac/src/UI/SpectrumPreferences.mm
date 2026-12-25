@@ -10,11 +10,12 @@
 
 #import "SpectrumPreferences.h"
 #include "../fb2k_sdk.h"
-#include "../Core/SpectrumConfig.h"
-#include "../Core/SpectrumThemes.h"
 #import "../../../../shared/PreferencesCommon.h"
 #import "../../../../shared/ThemeColor.h"
 #include "../Integration/ComponentInfo.h"
+#include "../Integration/SpectrumServices.h"
+#include "spectrum/SpectrumThemes.h"
+#include "spectrum/fb2k/SpectrumIds.h"
 #include <functional>
 #include <string>
 #include <vector>
@@ -26,9 +27,15 @@
 - (BOOL)isFlipped { return YES; }
 @end
 
-using namespace spectrum_config;
+using namespace jl::spectrum;
 
 namespace {
+
+jl::SettingsStore &store() { return *spectrumServices().settings; }
+int64_t getConfigInt(const char *key, int64_t def) { return store().getInt(key, def); }
+bool getConfigBool(const char *key, bool def) { return store().getBool(key, def); }
+void setConfigInt(const char *key, int64_t value) { store().setInt(key, value); }
+void setConfigBool(const char *key, bool value) { store().setBool(key, value); }
 
 constexpr CGFloat kPageWidth = 500;   // fits the preferences pane, with room for the longest note
 constexpr CGFloat kLabelX = 30;
@@ -73,7 +80,7 @@ int configInt(const char *key, int def) { return (int)getConfigInt(key, def); }
 bool configBool(const char *key, bool def) { return getConfigBool(key, def); }
 
 bool curveMode() { return configInt(kKeyDrawMode, kDefaultDrawMode) == DrawModeCurve; }
-bool filterBank() { return getDisplaySettings().analysis == AnalysisFilterBank; }
+bool filterBank() { return getDisplaySettings(store()).analysis == AnalysisFilterBank; }
 bool colorBarStyle() {
     const int style = configInt(kKeyCurveStyle, kDefaultCurveStyle);
     return curveMode() && (style == CurveStyleColorBars || style == CurveStyleLineColorBars);
@@ -392,7 +399,7 @@ const Preset kPresets[] = {
             detail.push_back({fraction == 0 ? @"Full" : [NSString stringWithFormat:@"1/%d octave", fraction], fraction});
         }
         Row r = [self popup:@"Curve detail" choices:detail width:130
-                        get:[] { return getCurveOctaveFraction(); }
+                        get:[] { return getCurveOctaveFraction(store()); }
                         set:[](int v) { setConfigInt(kKeyCurveOctaveFraction, v); }
                     tooltip:@"Full draws every FFT bin; an octave fraction averages the power around each point for a smoother curve"];
         r.visible = [] { return curveMode() && !filterBank(); };
@@ -436,14 +443,14 @@ const Preset kPresets[] = {
                            width:130 get:g set:s tooltip:nil]];
     }
     [self addRow:[self slider:@"Top" min:kMinTopDb max:kMaxTopDb
-                          get:[] { return getTopDb(); } set:[](int v) { setConfigInt(kKeyTopDb, v); }
+                          get:[] { return getTopDb(store()); } set:[](int v) { setConfigInt(kKeyTopDb, v); }
                        format:[](int v) { return fmt(@"%d dB", v); }
                       tooltip:@"Level at the top of the display; lower it to fill the height with quiet music"]];
     {
         std::vector<Choice> ranges;
         for (int range : kRangeDbChoices) ranges.push_back({fmt(@"%d dB", range), range});
         [self addRow:[self popup:@"Range" choices:ranges width:100
-                             get:[] { return getRangeDb(); } set:[](int v) { setConfigInt(kKeyRangeDb, v); }
+                             get:[] { return getRangeDb(store()); } set:[](int v) { setConfigInt(kKeyRangeDb, v); }
                          tooltip:@"dB from the top of the display to the bottom"]];
     }
     {
@@ -479,7 +486,7 @@ const Preset kPresets[] = {
     // --- Analysis ---
     [self section:@"Analysis"];
     [self addRow:[self popup:@"Analysis" choices:{{@"FFT", AnalysisFft}, {@"Filter bank", AnalysisFilterBank}}
-                       width:130 get:[] { return getAnalysis(); } set:[](int v) { setConfigInt(kKeyAnalysis, v); }
+                       width:130 get:[] { return getAnalysis(store()); } set:[](int v) { setConfigInt(kKeyAnalysis, v); }
                      tooltip:@"Filter bank measures each band with its own band-pass filter, as hardware real-time analyzers do"]];
     {
         std::vector<Choice> fractions;
@@ -487,12 +494,12 @@ const Preset kPresets[] = {
             fractions.push_back({f == 1 ? @"1 octave" : fmt(@"1/%d octave", f), f});
         }
         Row r = [self popup:@"Bands" choices:fractions width:120
-                        get:[] { return getFilterBankFraction(); }
+                        get:[] { return getFilterBankFraction(store()); }
                         set:[](int v) { setConfigInt(kKeyFilterBankFraction, v); }
                     tooltip:@"Band width: over 20 Hz-20 kHz, 1 octave gives 10 bands and 1/12 octave 120"];
         r.visible = [] { return filterBank(); };
         r.value = [self labelWithText:@""];
-        r.aside = [] { return getFilterBankFraction() >= 6 ? @"More CPU on hi-res audio" : nil; };
+        r.aside = [] { return getFilterBankFraction(store()) >= 6 ? @"More CPU on hi-res audio" : nil; };
         [self addRow:std::move(r)];
     }
     {
@@ -506,7 +513,7 @@ const Preset kPresets[] = {
     }
     {
         Row r = [self popup:@"Window" choices:{{@"Hann", WindowHann}, {@"Blackman-Harris", WindowBlackmanHarris}}
-                      width:150 get:[] { return getWindowType(); } set:[](int v) { setConfigInt(kKeyWindow, v); }
+                      width:150 get:[] { return getWindowType(store()); } set:[](int v) { setConfigInt(kKeyWindow, v); }
                     tooltip:@"Blackman-Harris keeps loud tones from spilling into quiet neighbours, at the cost of wider peaks"];
         r.visible = [] { return !filterBank(); };
         [self addRow:std::move(r)];
@@ -523,7 +530,7 @@ const Preset kPresets[] = {
                              {@"Logarithmic (compact bass)", FreqScaleSoftLog}}
                       width:210 get:g set:s tooltip:nil];
         // Filter-bank bars are bands, always on a logarithmic axis.
-        r.visible = [] { return !getDisplaySettings().fixedScale; };
+        r.visible = [] { return !getDisplaySettings(store()).fixedScale; };
         [self addRow:std::move(r)];
     }
     [self addRow:[self number:@"Lowest frequency" min:10 max:2000 unit:@"Hz"
@@ -564,7 +571,7 @@ const Preset kPresets[] = {
     }
     {
         Row r = [self slider:@"Averaging time" min:0 max:kMaxRmsMs
-                         get:[] { return getRmsMs(); } set:[](int v) { setConfigInt(kKeyRmsMs, v); }
+                         get:[] { return getRmsMs(store()); } set:[](int v) { setConfigInt(kKeyRmsMs, v); }
                       format:[](int v) { return fmt(@"%d ms", v); } tooltip:nil];
         r.step = 5;
         r.visible = rms;
@@ -582,7 +589,7 @@ const Preset kPresets[] = {
     const auto peaksOffNote = [] { return colorBarsOnly() ? @"Not drawn with color bars" : @"Show peaks is off"; };
     {
         Row r = [self slider:@"Peak fall" min:kMinPeakFallDbPerSec max:kMaxPeakFallDbPerSec
-                         get:[] { return getPeakFallDbPerSec(); } set:[](int v) { setConfigInt(kKeyPeakFallDbPerSec, v); }
+                         get:[] { return getPeakFallDbPerSec(store()); } set:[](int v) { setConfigInt(kKeyPeakFallDbPerSec, v); }
                       format:[](int v) { return fmt(@"%d dB/s", v); } tooltip:@"How fast peaks fall after their hold"];
         r.enabled = peaksOn;
         r.note = peaksOffNote;
@@ -610,7 +617,7 @@ const Preset kPresets[] = {
                                          }
                                          set:[](int v) {
                                              setConfigInt(kKeyTheme, v);
-                                             applyThemeToConfig(v);   // no-op for Custom
+                                             applyTheme(store(), v);   // no-op for Custom
                                          }
                                      tooltip:@"A color preset for levels, background and grid"]];
     }
@@ -624,7 +631,7 @@ const Preset kPresets[] = {
     [self addRow:[self popup:@"Use"
                      choices:{{@"System", ColorModeSystem}, {@"Light mode", ColorModeLight}, {@"Dark mode", ColorModeDark}}
                        width:130
-                         get:[] { return getColorMode(); } set:[](int v) { setConfigInt(kKeyColorMode, v); }
+                         get:[] { return getColorMode(store()); } set:[](int v) { setConfigInt(kKeyColorMode, v); }
                      tooltip:@"Which color pair is drawn; System follows foobar2000's light or dark appearance"]];
     {
         auto [g, s] = boolKey(kKeyGlassBackground, kDefaultGlassBackground);
@@ -755,7 +762,7 @@ const Preset kPresets[] = {
 }
 
 - (void)notifyChanged {
-    [[NSNotificationCenter defaultCenter] postNotificationName:kSettingsChangedNotification object:nil];
+    spectrumServices().settingsChanged.notify({(__bridge const void *)self, {}});
 }
 
 #pragma mark - Actions
@@ -820,7 +827,7 @@ namespace {
             return fb2k::wrapNSObject([[SpectrumPreferences alloc] init]);
         }
         const char* get_name() override { return "Spectrum Analyzer"; }
-        GUID get_guid() override { return spectrum_config::guid_preferences_page; }
+        GUID get_guid() override { return jl::spectrum::guid_preferences_page; }
         GUID get_parent_guid() override { return preferences_page::guid_display; }
     };
     FB2K_SERVICE_FACTORY(spectrum_preferences_page);

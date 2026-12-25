@@ -7,9 +7,11 @@
 #include "../../../../shared/PixelSnap.h"
 #include "Bridge.h"
 #include "../Core/SpectrumAnalyzer.h"
-#include "../Core/SpectrumConfig.h"
+#include "../Integration/SpectrumServices.h"
 #include "../Integration/SpectrumSource.h"
 #include "spectrum/HostPresentation.h"
+#include "spectrum/SpectrumSettings.h"
+#include "spectrum/fb2k/SpectrumIds.h"
 #include <memory>
 #include <vector>
 #include <mutex>
@@ -22,6 +24,7 @@
     std::unique_ptr<SpectrumAnalyzer> _analyzer;
     SpectrumAnalyzer::Settings _settings;  // last applied, for view-sized bar count updates
     bool _autoBars;             // bar count follows the view size ("Auto" bars, or Curve mode)
+    jl::SettingsChanged::Token _settingsChanged;
     id _displayLink;            // CADisplayLink (macOS 14+); otherwise _timer drives ticks
     NSTimer *_timer;
     CFTimeInterval _lastTick;   // time of the previous tick, 0 before the first
@@ -195,10 +198,10 @@ namespace {
 
     [self applySettings];
 
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(handleSettingsChanged:)
-                                                 name:spectrum_config::kSettingsChangedNotification
-                                               object:nil];
+    __weak typeof(self) weakSelf = self;
+    _settingsChanged = spectrumServices().settingsChanged.add([weakSelf](const jl::SettingsChange &) {
+        [weakSelf applySettings];
+    });
 
     registerController(self);
 
@@ -231,79 +234,30 @@ namespace {
 - (void)dealloc {
     [self stopTimer];
     unregisterController(self);
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 #pragma mark - Settings
 
 - (void)applySettings {
-    using namespace spectrum_config;
+    jl::SettingsStore &store = *spectrumServices().settings;
     // The view caches orientation and margins that the "Auto" bar count
     // depends on, so it reloads first.
     [self.spectrumView reloadSettings];
-
-    SpectrumAnalyzer::Settings s;
-    // Curve mode always draws at the view's full resolution (Curve detail
-    // smooths it instead); the Bars setting only applies to Bars mode, and
-    // in filter-bank Bars mode there is one bar per band.
-    const DisplaySettings d = getDisplaySettings();
-    const bool curve = d.drawMode == DrawModeCurve;
-    s.analysis  = d.analysis;
-    s.bandFraction = d.bandFraction;
-    s.drawMode  = d.drawMode;
-    s.barCount  = d.barCount;
-    _autoBars   = d.autoBars;
-    // Curve detail averages FFT bins; filter-bank bands are fractional-octave already.
-    s.octaveFraction = curve && d.analysis == AnalysisFft ? getCurveOctaveFraction() : 0;
-    if (_autoBars) s.barCount = (int)[self.spectrumView autoBarCount];
-    s.fftSize   = (int)getConfigInt(kKeyFftSize, kDefaultFftSize);
-    s.window    = getWindowType();
-    s.minHz     = d.minHz;
-    s.maxHz     = d.maxHz;
-    s.smoothing = (int)getConfigInt(kKeySmoothing, kDefaultSmoothing);
-    s.smoothingMode = (int)getConfigInt(kKeySmoothingMode, kDefaultSmoothingMode);
-    s.rmsMs     = getRmsMs();
-    s.stereoMode = (int)getConfigInt(kKeyStereoMode, kDefaultStereoMode);
-    s.slopeDbPerOct = getConfigInt(kKeySlopeTenths, kDefaultSlopeTenths) / 10.0f;
-    s.freqScale = d.freqScale;
-    s.peakHold  = getConfigBool(kKeyPeakHold, kDefaultPeakHold);
-    s.topDb     = (float)getTopDb();
-    s.rangeDb   = (float)getRangeDb();
-
-    // Map friendly 0-100 sliders / ms to concrete per-frame rates (60fps timer).
-    double shadowSpeed = getConfigInt(kKeyShadowFallSpeed, kDefaultShadowFallSpeed) / 100.0;
-    int    peakHoldMs  = (int)std::clamp<int64_t>(getConfigInt(kKeyPeakHoldMs, kDefaultPeakHoldMs), 0, kMaxPeakHoldMs);
-    s.shadowFall     = (float)(0.001 + shadowSpeed * 0.0275);   // ~0.001 (slow) .. 0.0285 (fast)
-    if (s.smoothingMode == SmoothingRms && s.rmsMs > 0) {
-        // An RMS curve falls at most 10*log10(e)/tau dB/s (power decaying with
-        // nothing coming in), slow enough that most fixed shadow rates would
-        // fall faster and stay hidden under it. Scale the slider to 15-90% of
-        // that rate so the shadow always trails the curve.
-        const double curveFallDbPerSec = 10.0 * std::log10(std::exp(1.0)) / (s.rmsMs / 1000.0);
-        const double curveFall = curveFallDbPerSec / 60.0 / s.rangeDb;
-        s.shadowFall = (float)(curveFall * (0.15 + 0.75 * shadowSpeed));
-    }
-    s.peakFall       = (float)(getPeakFallDbPerSec() / 60.0 / s.rangeDb);
-    s.peakHoldSec    = (float)(peakHoldMs / 1000.0);
-
-    _settings = s;
-    _analyzer->configure(s);
+    _autoBars = jl::spectrum::getDisplaySettings(store).autoBars;
+    _settings = jl::spectrum::getEngineSettings(store, (int)[self.spectrumView autoBarCount]);
+    _analyzer->configure(_settings);
 
     [self updateColorMode];
     [self updateGlassBackground];
 }
 
-- (void)handleSettingsChanged:(NSNotification *)note {
-    [self applySettings];
-}
-
 // Light or Dark pins the panel's appearance, so the system colours drawn in
 // it and the glass follow the chosen colour pair; System leaves foobar2000's
 - (void)updateColorMode {
-    using namespace spectrum_config;
+    using namespace jl::spectrum;
     NSAppearanceName name = nil;
     // In a JL Shell slot the panel follows the shell's appearance.
-    switch (_presentation.honourColourPin ? getColorMode() : (int)ColorModeSystem) {
+    switch (_presentation.honourColourPin ? getColorMode(*spectrumServices().settings) : (int)ColorModeSystem) {
         case ColorModeLight: name = NSAppearanceNameAqua; break;
         case ColorModeDark:  name = NSAppearanceNameDarkAqua; break;
         default: break;
@@ -313,9 +267,9 @@ namespace {
 }
 
 - (void)updateGlassBackground {
-    using namespace spectrum_config;
+    using namespace jl::spectrum;
     // In a JL Shell slot the shell draws the background: no blur of our own.
-    BOOL glass = !_presentation.transparent && getConfigBool(kKeyGlassBackground, kDefaultGlassBackground);
+    BOOL glass = !_presentation.transparent && spectrumServices().settings->getBool(kKeyGlassBackground, kDefaultGlassBackground);
     if (glass == (_glassEffectView != nil)) return;
 
     if (glass) {
@@ -544,7 +498,7 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
     @try {
         auto uiControl = ui_control::get();
         if (uiControl.is_valid()) {
-            uiControl->show_preferences(spectrum_config::guid_preferences_page);
+            uiControl->show_preferences(jl::spectrum::guid_preferences_page);
         }
     } @catch (...) {
         console::error("[Spectrum] Failed to open preferences");

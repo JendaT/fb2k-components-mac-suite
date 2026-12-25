@@ -4,7 +4,8 @@
 //
 
 #import "SpectrumView.h"
-#include "../Core/SpectrumConfig.h"
+#include "../Integration/SpectrumServices.h"
+#include "spectrum/SpectrumSettings.h"
 #include "../../../../shared/UIStyles.h"
 #include "../../../../shared/ThemeColor.h"
 #include <algorithm>
@@ -21,7 +22,7 @@
     // Cached settings (refreshed via reloadSettings)
     int      _barStyle;
     int      _drawMode;
-    int      _curveStyle;  // spectrum_config::CurveStyle
+    int      _curveStyle;  // jl::spectrum::CurveStyle
     int      _colorBarBrightness;  // strength of the loudest color bar, %
     bool     _vertical;
     bool     _autoBars;    // bar or point count follows the view (Auto bars, or Curve mode)
@@ -33,7 +34,7 @@
     double   _minHz;       // range drawn: the configured one, limited to Nyquist
     double   _maxHz;
     std::vector<std::string> _bandLabels;  // filter-bank Bars mode: one label per bar
-    int      _freqScale;   // spectrum_config::FreqScale
+    int      _freqScale;   // jl::spectrum::FreqScale
 
     // Transient plot geometry (set each drawRect). Frequency runs along one
     // axis, magnitude along the other, depending on orientation.
@@ -49,7 +50,7 @@
     bool     _showLegend;   // Live / Peak hold legend in Curve mode
     int      _gridOpacity;
     bool     _glass;
-    int      _colorMode;   // spectrum_config::ColorMode
+    int      _colorMode;   // jl::spectrum::ColorMode
     uint32_t _barColorLight;
     uint32_t _bgColorLight;
     uint32_t _barColorDark;
@@ -86,40 +87,40 @@
 - (BOOL)isFlipped { return NO; }  // origin bottom-left: bars grow upward
 
 - (void)reloadSettings {
-    using namespace spectrum_config;
-    const DisplaySettings d = getDisplaySettings();
-    _barStyle      = (int)getConfigInt(kKeyBarStyle, kDefaultBarStyle);
+    const jl::spectrum::ViewSettings s = jl::spectrum::getViewSettings(*spectrumServices().settings);
+    const jl::spectrum::DisplaySettings &d = s.display;
+    _barStyle      = s.barStyle;
     _drawMode      = d.drawMode;
-    _curveStyle    = (int)getConfigInt(kKeyCurveStyle, kDefaultCurveStyle);
-    _colorBarBrightness = (int)getConfigInt(kKeyColorBarBrightness, kDefaultColorBarBrightness);
-    _vertical      = getConfigInt(kKeyOrientation, kDefaultOrientation) == OrientationVertical;
+    _curveStyle    = s.curveStyle;
+    _colorBarBrightness = s.colorBarBrightness;
+    _vertical      = s.vertical;
     _autoBars      = d.autoBars;
-    _gapPercent    = (int)getConfigInt(kKeyGapPercent, kDefaultGapPercent);
+    _gapPercent    = s.gapPercent;
     // Clamped as in SpectrumAnalyzer::configure(), so fractionForHz: cannot
     // divide by zero or take log10 of a non-positive bound.
     _cfgMinHz      = d.axisMinHz;
     _cfgMaxHz      = d.axisMaxHz;
     _nyquistCap    = d.nyquistCap;
     _bandLabels.clear();
-    for (const filterbank::Band &band : d.bands) _bandLabels.push_back(band.label);
+    for (const jl::spectrum::filterbank::Band &band : d.bands) _bandLabels.push_back(band.label);
     [self updateFrequencyRange];
     _freqScale     = d.freqScale;
-    _peakHold      = getConfigBool(kKeyPeakHold, kDefaultPeakHold);
-    _shadowFill    = getConfigBool(kKeyShadowFill, kDefaultShadowFill);
-    _showDbGuides  = getConfigBool(kKeyShowDbGuides, kDefaultShowDbGuides);
-    _topDb         = getTopDb();
-    _rangeDb       = getRangeDb();
-    _showFreqAxis  = getConfigBool(kKeyShowFreqAxis, kDefaultShowFreqAxis);
-    _showLegend    = getConfigBool(kKeyShowLegend, kDefaultShowLegend);
-    _gridOpacity   = (int)getConfigInt(kKeyGridOpacity, kDefaultGridOpacity);
-    _glass         = getConfigBool(kKeyGlassBackground, kDefaultGlassBackground);
-    _colorMode     = getColorMode();
-    _barColorLight = (uint32_t)getConfigInt(kKeyBarColorLight, kDefaultBarColorLight);
-    _bgColorLight  = (uint32_t)getConfigInt(kKeyBgColorLight, kDefaultBgColorLight);
-    _barColorDark  = (uint32_t)getConfigInt(kKeyBarColorDark, kDefaultBarColorDark);
-    _bgColorDark   = (uint32_t)getConfigInt(kKeyBgColorDark, kDefaultBgColorDark);
-    _gridColorLight = (uint32_t)getConfigInt(kKeyGridColorLight, kDefaultGridColorLight);
-    _gridColorDark  = (uint32_t)getConfigInt(kKeyGridColorDark, kDefaultGridColorDark);
+    _peakHold      = s.peakHold;
+    _shadowFill    = s.shadowFill;
+    _showDbGuides  = s.showDbGuides;
+    _topDb         = s.topDb;
+    _rangeDb       = s.rangeDb;
+    _showFreqAxis  = s.showFreqAxis;
+    _showLegend    = s.showLegend;
+    _gridOpacity   = s.gridOpacity;
+    _glass         = s.glass;
+    _colorMode     = s.colorMode;
+    _barColorLight = s.barColorLight;
+    _bgColorLight  = s.bgColorLight;
+    _barColorDark  = s.barColorDark;
+    _bgColorDark   = s.bgColorDark;
+    _gridColorLight = s.gridColorLight;
+    _gridColorDark  = s.gridColorDark;
     _barLabels = nil;  // frequency range or scale may have changed
     [self setNeedsDisplay:YES];
 }
@@ -209,8 +210,8 @@ static NSGradient *gradientP3(NSColor *from, NSColor *to) {
 - (BOOL)usesDarkColours {
     if (_ignoresColourMode) return fb2k_ui::isDarkMode();
     switch (_colorMode) {
-        case spectrum_config::ColorModeLight: return NO;
-        case spectrum_config::ColorModeDark:  return YES;
+        case jl::spectrum::ColorModeLight: return NO;
+        case jl::spectrum::ColorModeDark:  return YES;
         default:                              return fb2k_ui::isDarkMode();
     }
 }
@@ -283,7 +284,7 @@ static NSGradient *gradientP3(NSColor *from, NSColor *to) {
 // Fraction 0..1 across the plot width for a given frequency, matching the
 // analyzer's band mapping so gridlines line up with the bars.
 - (CGFloat)fractionForHz:(double)f {
-    using namespace spectrum_config;
+    using namespace jl::spectrum;
     const double lo = freqScalePos(_freqScale, _minHz);
     const double hi = freqScalePos(_freqScale, _maxHz);
     return (CGFloat)((freqScalePos(_freqScale, f) - lo) / (hi - lo));
@@ -291,7 +292,7 @@ static NSGradient *gradientP3(NSColor *from, NSColor *to) {
 
 // Inverse of fractionForHz:.
 - (double)hzForFraction:(CGFloat)t {
-    using namespace spectrum_config;
+    using namespace jl::spectrum;
     const double lo = freqScalePos(_freqScale, _minHz);
     const double hi = freqScalePos(_freqScale, _maxHz);
     return freqScaleHz(_freqScale, lo + (hi - lo) * t);
@@ -403,10 +404,10 @@ static const CGFloat kPeakLineAlpha = 0.45;
 - (NSInteger)autoBarCount {
     BOOL drawDb, drawFreq;
     const CGFloat len = [self freqAxisLengthForSize:self.bounds.size drawDb:&drawDb drawFreq:&drawFreq];
-    const double pitch = _drawMode == spectrum_config::DrawModeCurve ? spectrum_config::kCurvePointPitch
-                                                                     : spectrum_config::kAutoBarPitch;
+    const double pitch = _drawMode == jl::spectrum::DrawModeCurve ? jl::spectrum::kCurvePointPitch
+                                                                     : jl::spectrum::kAutoBarPitch;
     const NSInteger n = (NSInteger)std::floor(len / pitch);
-    return std::max<NSInteger>(16, std::min<NSInteger>(n, spectrum_config::kMaxBarCount));
+    return std::max<NSInteger>(16, std::min<NSInteger>(n, jl::spectrum::kMaxBarCount));
 }
 
 - (void)setFrameSize:(NSSize)newSize {
@@ -456,7 +457,7 @@ static const CGFloat kPeakLineAlpha = 0.45;
 
     // The frequency-label margin does not change the plot's length along the
     // frequency axis, so bar labels can be laid out against that length first.
-    const BOOL barLabels = drawFreq && _drawMode == spectrum_config::DrawModeBars;
+    const BOOL barLabels = drawFreq && _drawMode == jl::spectrum::DrawModeBars;
     CGFloat freqMargin = _vertical ? kDbThick : kFreqThick;
     if (barLabels) {
         if (freqLen <= 1.0) return;
@@ -490,7 +491,7 @@ static const CGFloat kPeakLineAlpha = 0.45;
     NSColor *capColor = (dark ? blendP3(base, 0.7, [NSColor whiteColor])
                               : blendP3(base, 0.5, [NSColor blackColor])) ?: base;
 
-    if (_drawMode == spectrum_config::DrawModeCurve) {
+    if (_drawMode == jl::spectrum::DrawModeCurve) {
         [self drawCurveBase:base shadow:shadowColor cap:capColor context:ctx];
     } else {
         [self drawBarsBase:base shadow:shadowColor cap:capColor count:n context:ctx];
@@ -506,7 +507,7 @@ static const CGFloat kPeakLineAlpha = 0.45;
                  cap:(NSColor *)capColor
                count:(NSInteger)n
              context:(CGContextRef)ctx {
-    using namespace spectrum_config;
+    using namespace jl::spectrum;
     const CGFloat slot = _pFreq / (CGFloat)n;
     CGFloat gap = slot * (_gapPercent / 100.0);
     if (gap > slot - 1.0) gap = slot - 1.0;
@@ -616,7 +617,7 @@ static const CGFloat kPeakLineAlpha = 0.45;
                shadow:(NSColor *)shadowColor
                   cap:(NSColor *)capColor
               context:(CGContextRef)ctx {
-    using namespace spectrum_config;
+    using namespace jl::spectrum;
     const BOOL colorBars = _curveStyle == CurveStyleColorBars || _curveStyle == CurveStyleLineColorBars;
     const BOOL hasLine = _curveStyle != CurveStyleColorBars;
 
@@ -879,7 +880,7 @@ static CGFloat colorBarStrength(CGFloat level) {
         const CGFloat a = std::round(_pFreq * [self fractionForHz:f]) + 0.5;
         // Decades (100 Hz, 1 kHz, 10 kHz) stand out; the lines between are fainter.
         const double mantissa = f / std::pow(10.0, std::floor(std::log10(f) + 1e-9));
-        const bool isMajor = _freqScale == spectrum_config::FreqScaleLinear || std::fabs(mantissa - 1.0) < 1e-6;
+        const bool isMajor = _freqScale == jl::spectrum::FreqScaleLinear || std::fabs(mantissa - 1.0) < 1e-6;
         CGContextSetStrokeColorWithColor(ctx, (isMajor ? major : minor).CGColor);
         CGContextBeginPath(ctx);
         if (_vertical) {
@@ -903,7 +904,7 @@ static CGFloat colorBarStrength(CGFloat level) {
         NSString *label = (f >= 1000.0)
             ? [NSString stringWithFormat:@"%gk", f / 1000.0]
             : [NSString stringWithFormat:@"%g", f];
-        const bool decade = _freqScale != spectrum_config::FreqScaleLinear && std::fabs(mantissaOf(f) - 1.0) < 1e-6;
+        const bool decade = _freqScale != jl::spectrum::FreqScaleLinear && std::fabs(mantissaOf(f) - 1.0) < 1e-6;
         const NSSize sz = [label sizeWithAttributes:decade ? decadeAttrs : attrs];
         const CGFloat ext = _vertical ? sz.height : sz.width;
         CGFloat s = _pFreq * [self fractionForHz:f] - ext / 2;
@@ -918,7 +919,7 @@ static CGFloat colorBarStrength(CGFloat level) {
 
     const CGFloat pad = _vertical ? 6.0 : 14.0;
     const auto rank = [&](size_t i) {
-        if (_freqScale == spectrum_config::FreqScaleLinear) return 1;
+        if (_freqScale == jl::spectrum::FreqScaleLinear) return 1;
         const double m = mantissaOf(ticks[i]);
         if (std::fabs(m - 1.0) < 1e-6) return 1;
         if (std::fabs(m - 2.0) < 1e-6 || std::fabs(m - 5.0) < 1e-6) return 2;
@@ -947,7 +948,7 @@ static CGFloat colorBarStrength(CGFloat level) {
     std::vector<double> ticks;
     if (_pFreq <= 1.0) return ticks;
 
-    if (_freqScale != spectrum_config::FreqScaleLinear) {
+    if (_freqScale != jl::spectrum::FreqScaleLinear) {
         for (int e = 1; e <= 5; ++e) {
             const double decade = std::pow(10.0, e);
             // Per decade: the soft-log scale squeezes the low ones.
@@ -985,7 +986,7 @@ static CGFloat colorBarStrength(CGFloat level) {
 // 21.5, 147, 1k14, 12k5, 20k.
 // Shared with the filter bank's band labels, so both modes label alike.
 static NSString *compactHz(double f) {
-    return [NSString stringWithUTF8String:filterbank::compactHz(f).c_str()] ?: @"";
+    return [NSString stringWithUTF8String:jl::spectrum::filterbank::compactHz(f).c_str()] ?: @"";
 }
 
 - (NSDictionary *)barLabelAttrs {
@@ -1105,7 +1106,7 @@ static NSString *noteName(double f) {
     if (along < 0 || along > _pFreq || across < 0 || across > _pMag) return;   // over the labels
     CGFloat t = along / _pFreq;
     CGFloat m;
-    if (_drawMode == spectrum_config::DrawModeBars) {
+    if (_drawMode == jl::spectrum::DrawModeBars) {
         // The bar under the mouse: its level, at its centre frequency.
         const NSInteger n = (NSInteger)_bars.size();
         const NSInteger i = std::clamp<NSInteger>((NSInteger)(t * n), 0, n - 1);
@@ -1178,7 +1179,7 @@ static NSString *noteName(double f) {
     [text drawAtPoint:NSMakePoint(x + padX, y + padY)];
 
     // The frequency on the axis, over the labels there.
-    if (!_freqAxisDrawn || _drawMode != spectrum_config::DrawModeCurve) return;
+    if (!_freqAxisDrawn || _drawMode != jl::spectrum::DrawModeCurve) return;
     NSString *tag = hz >= 1000.0 ? [NSString stringWithFormat:@"%.2fk", hz / 1000.0]
                                  : [NSString stringWithFormat:@"%.0f", hz];
     NSDictionary *tagAttrs = textAttrs(labelFont(NSFontWeightSemibold), bg);
