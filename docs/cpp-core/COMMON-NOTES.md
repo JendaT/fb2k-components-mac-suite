@@ -243,3 +243,63 @@ The copy in PLAN.md section 5 doesn't have these comments.
 
 The build folders and my scratch files are deleted, and no background jobs are running. The reviewer's probe sources are still in `/private/tmp/claude-501/s/009339711823/scratchpad/wave0b/sqlite/review/keep/`.
 
+## Json
+
+### Header changes since `17ab4b12` (`Json.h`)
+
+- **New:** `decimal()`, `isNull()`, `numberString()`, and explicit copy, move and destructor. A moved-from value is null.
+- **Changed:** `type()` is no longer inline, and the private storage is different.
+- **Comments:**
+  - number text and kinds, and where Foundation's numbers differ
+  - `set` and `push` on another type, equal keys, and what `==` compares
+  - reader options, key order, and repair of invalid UTF-8
+
+### Open points
+
+- Not tested: real Windows, other macOS versions, real user files, Intake sidecars (no fixture) and any component build.
+- `release()` is `noexcept` but allocates, so running out of memory there ends the program.
+- `simplaylist-core-1.md` still says "Case is ignored and digit runs compare as numbers", which is incomplete.
+
+### For later workers
+
+- **Group cache and Remote:** use `Json::decimal(v, 1)` and `Json::decimal(v, 2)`.
+  - `number(2412.3)` writes `2412.3000000000002`.
+  - `decimal` rounds like `%.*f`, while the group codec uses `llround(v * 10)`. They can differ on ties such as 0.25, so pass durations that `keptGroupDuration` has already rounded.
+  - Remote writes 0 for values that aren't finite; `decimal` writes `null`.
+- **`Keys::Apple`** does not use `text::compareNumeric`. It differs from the Mac above all for Ukrainian, Serbian, Turkish, Icelandic and Japanese with `ー`. Greek, Russian, Polish with `Ł`, Vietnamese, German and French differ rarely. Symbols outside ASCII often differ.
+- **Numbers that were read keep their text.** Foundation would rewrite `0.1` as `0.10000000000000001`.
+- **Large objects:** `find` and `set` search linearly. Build a `Json::Object` and pass it to `Json::object()`.
+- **ThreadSanitizer:** `atomic_thread_fence` gives false reports there, in any core code.
+
+
+## Files, Settings, Http, Process, Secrets, Host, core/fb2k, shared/mac
+
+### Header changes since `17ab4b12`
+
+- **`Host.h`**: `HostSlot`, `HostParameters`, `hostSlot()` and `inShell()` replace `parseHostSlot`.
+- **`Settings.h`**:
+  - `SettingRow` gained `column`, `sameLine` and `read`; `decimals > 0` means the key holds a float.
+  - New functions are `settingValue`, `changeSetting` and `settingText`.
+  - `keys()` is sorted and needs a "." in the prefix. Saving an empty secret erases it.
+- **`Http.h`**: added `kHttpPoll`, `checkRequest`, `RedirectChain` and `redirectedMethod`. Repeated headers become one line.
+- **`Process.h`**: added `checkProcess`, `windowsCommandLine` and `LineReader`. Destroying `Processes` kills at once, without the `killAfter` grace.
+- **`Files.h`**: comments only, no signature changes.
+- **`Services.h` (Mac and Windows)**: `makeServices(ServiceOptions)`.
+- **New headers**: `core/fb2k/SdkServices.h`, `core/simplaylist/HeaderBarModel.h`, `shared/mac/Bridge.h`, `shared/mac/ObjcName.h`, `windows/common/WinSupport.h`.
+
+### Open points
+
+- **Not tested:** real Windows, TLS, proxies, network shares, and anything inside foobar2000.
+- **Wine can't show** a program that refuses to end, so the longest-grace test is skipped there.
+- **If foobar2000 crashes on the Mac**, started programs live on. On Windows the job ends them.
+- **`docs/cpp-core/COMMON-NOTES.md`** doesn't mention the header changes yet; it isn't mine.
+- **Services still null:** calendar, folders, volumes, watchers, reachability, images, text and prompts.
+
+### What later workers must know
+
+- **Quitting:** release `Processes` in `on_quit`. That kills everything still running at once, where Cloud Streamer sends SIGTERM today. Don't use it for programs that need to clean up.
+- **`SettingRow`:** don't set `decimals` on a key that holds an integer today, because the stored value would no longer be read. Use `format`, or `read` and `write`.
+- **Redirects:** in `onRedirect`, adding a header that is already there appends to its value. Change the existing entry to replace it.
+- **Windows programs:** `.bat` and `.cmd` never start, so tools must be `.exe` files.
+
+The build folders and generated Xcode projects are deleted, and no job of mine is running.
