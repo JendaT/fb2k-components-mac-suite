@@ -6,10 +6,9 @@
 //
 
 #import "LightboxWindowController.h"
-#import "CoreGeometry.h"
+#import "Bridge.h"
 #import "../Core/ArtistImage.h"
 #import "../Core/ArtistImageCache.h"
-#import "../Core/CoreStrings.h"
 #import <Carbon/Carbon.h>  // QUAL-4: For named key codes (kVK_*)
 #include "biography/Lightbox.h"
 
@@ -81,11 +80,11 @@ static const CGFloat kCounterFontSize = 14.0;
     NSRectFill(bounds);
 
     std::optional<jl::Size> imageSize;
-    if (self.image) imageSize = toCore(self.image.size);
-    _layout.update(toCore(bounds.size), imageSize);
+    if (self.image) imageSize = jl::size(self.image.size);
+    _layout.update(jl::size(bounds.size), imageSize);
 
     if (self.image) {
-        [self.image drawInRect:toNSRect(_layout.image())
+        [self.image drawInRect:jl::cg(_layout.image())
                       fromRect:NSZeroRect
                      operation:NSCompositingOperationSourceOver
                       fraction:1.0];
@@ -97,16 +96,16 @@ static const CGFloat kCounterFontSize = 14.0;
             NSForegroundColorAttributeName: [NSColor secondaryLabelColor]
         };
         NSSize textSize = [loadingText sizeWithAttributes:attrs];
-        NSPoint textPoint = toNSPoint(jl::biography::loadingTextAt(toCore(bounds.size), toCore(textSize)));
+        NSPoint textPoint = jl::cg(jl::biography::loadingTextAt(jl::size(bounds.size), jl::size(textSize)));
         [loadingText drawAtPoint:textPoint withAttributes:attrs];
     }
 
     // Draw arrows
     if (self.showLeftArrow) {
-        [self drawArrowInRect:toNSRect(_layout.leftArrow()) pointingLeft:YES hovered:_isHoveringLeft];
+        [self drawArrowInRect:jl::cg(_layout.leftArrow()) pointingLeft:YES hovered:_isHoveringLeft];
     }
     if (self.showRightArrow) {
-        [self drawArrowInRect:toNSRect(_layout.rightArrow()) pointingLeft:NO hovered:_isHoveringRight];
+        [self drawArrowInRect:jl::cg(_layout.rightArrow()) pointingLeft:NO hovered:_isHoveringRight];
     }
 
     // Counter text (e.g., "3 / 12")
@@ -116,7 +115,7 @@ static const CGFloat kCounterFontSize = 14.0;
             NSForegroundColorAttributeName: [NSColor colorWithWhite:1.0 alpha:0.7]
         };
         NSSize textSize = [self.counterText sizeWithAttributes:attrs];
-        NSPoint textPoint = toNSPoint(jl::biography::counterAt(toCore(bounds.size), toCore(textSize)));
+        NSPoint textPoint = jl::cg(jl::biography::counterAt(jl::size(bounds.size), jl::size(textSize)));
         [self.counterText drawAtPoint:textPoint withAttributes:attrs];
     }
 }
@@ -129,10 +128,10 @@ static const CGFloat kCounterFontSize = 14.0;
 
     // Arrow
     NSBezierPath *arrow = [NSBezierPath bezierPath];
-    const auto points = jl::biography::arrowPoints(toCore(rect), left);
-    [arrow moveToPoint:toNSPoint(points[0])];
-    [arrow lineToPoint:toNSPoint(points[1])];
-    [arrow lineToPoint:toNSPoint(points[2])];
+    const auto points = jl::biography::arrowPoints(jl::rect(rect), left);
+    [arrow moveToPoint:jl::cg(points[0])];
+    [arrow lineToPoint:jl::cg(points[1])];
+    [arrow lineToPoint:jl::cg(points[2])];
 
     arrow.lineWidth = 2.5;
     arrow.lineCapStyle = NSLineCapStyleRound;
@@ -147,7 +146,7 @@ static const CGFloat kCounterFontSize = 14.0;
     BOOL wasHoveringLeft = _isHoveringLeft;
     BOOL wasHoveringRight = _isHoveringRight;
 
-    const LightboxAction arrow = _layout.arrowAt(toCore(location), self.showLeftArrow, self.showRightArrow);
+    const LightboxAction arrow = _layout.arrowAt(jl::point(location), self.showLeftArrow, self.showRightArrow);
     _isHoveringLeft = arrow == LightboxAction::Previous;
     _isHoveringRight = arrow == LightboxAction::Next;
 
@@ -163,7 +162,7 @@ static const CGFloat kCounterFontSize = 14.0;
           location.x, location.y,
           image.x, image.y, image.w, image.h);
 
-    const LightboxAction action = _layout.click(toCore(location), self.showLeftArrow, self.showRightArrow);
+    const LightboxAction action = _layout.click(jl::point(location), self.showLeftArrow, self.showRightArrow);
     switch (action) {
         case LightboxAction::Previous:
             NSLog(@"[Lightbox] Left arrow clicked");
@@ -317,7 +316,7 @@ static const CGFloat kCounterFontSize = 14.0;
 - (void)updateDisplay {
     self.lightboxView.showLeftArrow = _position.hasPrevious();
     self.lightboxView.showRightArrow = _position.hasNext();
-    self.lightboxView.counterText = toNSString(_position.counter());
+    self.lightboxView.counterText = jl::ns(_position.counter());
     [self.lightboxView setNeedsDisplay:YES];
 }
 

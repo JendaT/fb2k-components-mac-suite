@@ -8,6 +8,9 @@
 #import "GalleryImageParsing.h"
 #import "ArtistImage.h"
 #import "../API/BiographyAPIConstants.h"
+#import "Bridge.h"
+
+using jl::biography::ArtistImageType, jl::biography::BiographySource;
 
 @implementation GalleryImageParsing
 
@@ -19,32 +22,32 @@
     // Parse fanart images (strArtistFanart, strArtistFanart2, strArtistFanart3, strArtistFanart4)
     NSArray *fanartKeys = @[@"strArtistFanart", @"strArtistFanart2", @"strArtistFanart3", @"strArtistFanart4"];
     for (NSString *key in fanartKeys) {
-        ArtistImage *image = [self audioDbImageFromArtist:artist key:key type:ArtistImageTypeBackground];
+        ArtistImage *image = [self audioDbImageFromArtist:artist key:key type:ArtistImageType::Background];
         if (image) [images addObject:image];
     }
 
     // Parse thumbnail
-    ArtistImage *thumb = [self audioDbImageFromArtist:artist key:@"strArtistThumb" type:ArtistImageTypeThumbnail];
+    ArtistImage *thumb = [self audioDbImageFromArtist:artist key:@"strArtistThumb" type:ArtistImageType::Thumbnail];
     if (thumb) [images addObject:thumb];
 
     // Parse logo
-    ArtistImage *logo = [self audioDbImageFromArtist:artist key:@"strArtistLogo" type:ArtistImageTypeLogo];
+    ArtistImage *logo = [self audioDbImageFromArtist:artist key:@"strArtistLogo" type:ArtistImageType::Logo];
     if (logo) [images addObject:logo];
 
     // Parse wide thumb (use as thumbnail)
-    ArtistImage *wideThumb = [self audioDbImageFromArtist:artist key:@"strArtistWideThumb" type:ArtistImageTypeThumbnail];
+    ArtistImage *wideThumb = [self audioDbImageFromArtist:artist key:@"strArtistWideThumb" type:ArtistImageType::Thumbnail];
     if (wideThumb) [images addObject:wideThumb];
 
     // Parse banner
-    ArtistImage *banner = [self audioDbImageFromArtist:artist key:@"strArtistBanner" type:ArtistImageTypeBanner];
+    ArtistImage *banner = [self audioDbImageFromArtist:artist key:@"strArtistBanner" type:ArtistImageType::Banner];
     if (banner) [images addObject:banner];
 
     // Parse cutout (use as thumbnail)
-    ArtistImage *cutout = [self audioDbImageFromArtist:artist key:@"strArtistCutout" type:ArtistImageTypeThumbnail];
+    ArtistImage *cutout = [self audioDbImageFromArtist:artist key:@"strArtistCutout" type:ArtistImageType::Thumbnail];
     if (cutout) [images addObject:cutout];
 
     // Parse clearart (use as logo)
-    ArtistImage *clearart = [self audioDbImageFromArtist:artist key:@"strArtistClearart" type:ArtistImageTypeLogo];
+    ArtistImage *clearart = [self audioDbImageFromArtist:artist key:@"strArtistClearart" type:ArtistImageType::Logo];
     if (clearart) [images addObject:clearart];
 
     return [images copy];
@@ -65,16 +68,14 @@
 
     // AudioDB provides /preview suffix for thumbnails
     NSURL *thumbnailURL = nil;
-    if (type == ArtistImageTypeBackground) {
+    if (type == ArtistImageType::Background) {
         NSString *thumbUrlString = [urlString stringByAppendingString:@"/preview"];
         thumbnailURL = [NSURL URLWithString:thumbUrlString];
     }
 
-    return [[ArtistImage alloc] initWithURL:url
-                               thumbnailURL:thumbnailURL
-                                  imageType:type
-                                     source:BiographySourceAudioDb
-                                      likes:0];  // AudioDB doesn't provide likes
+    return [[ArtistImage alloc] initWithCore:{.url = jl::str(url.absoluteString),
+                                              .thumbnailUrl = jl::optStr(thumbnailURL.absoluteString),
+                                              .type = type, .source = BiographySource::AudioDb, .originalSize = {}}];
 }
 
 #pragma mark - Fanart.tv
@@ -86,7 +87,7 @@
     NSArray *backgrounds = response[@"artistbackground"];
     if ([backgrounds isKindOfClass:[NSArray class]]) {
         for (NSDictionary *item in backgrounds) {
-            ArtistImage *image = [self fanartTvImageFromItem:item type:ArtistImageTypeBackground];
+            ArtistImage *image = [self fanartTvImageFromItem:item type:ArtistImageType::Background];
             if (image) [images addObject:image];
         }
     }
@@ -95,7 +96,7 @@
     NSArray *thumbs = response[@"artistthumb"];
     if ([thumbs isKindOfClass:[NSArray class]]) {
         for (NSDictionary *item in thumbs) {
-            ArtistImage *image = [self fanartTvImageFromItem:item type:ArtistImageTypeThumbnail];
+            ArtistImage *image = [self fanartTvImageFromItem:item type:ArtistImageType::Thumbnail];
             if (image) [images addObject:image];
         }
     }
@@ -104,7 +105,7 @@
     NSArray *hdLogos = response[@"hdmusiclogo"];
     if ([hdLogos isKindOfClass:[NSArray class]]) {
         for (NSDictionary *item in hdLogos) {
-            ArtistImage *image = [self fanartTvImageFromItem:item type:ArtistImageTypeLogo];
+            ArtistImage *image = [self fanartTvImageFromItem:item type:ArtistImageType::Logo];
             if (image) [images addObject:image];
         }
     }
@@ -113,7 +114,7 @@
     NSArray *logos = response[@"musiclogo"];
     if ([logos isKindOfClass:[NSArray class]]) {
         for (NSDictionary *item in logos) {
-            ArtistImage *image = [self fanartTvImageFromItem:item type:ArtistImageTypeLogo];
+            ArtistImage *image = [self fanartTvImageFromItem:item type:ArtistImageType::Logo];
             if (image) [images addObject:image];
         }
     }
@@ -122,7 +123,7 @@
     NSArray *banners = response[@"musicbanner"];
     if ([banners isKindOfClass:[NSArray class]]) {
         for (NSDictionary *item in banners) {
-            ArtistImage *image = [self fanartTvImageFromItem:item type:ArtistImageTypeBanner];
+            ArtistImage *image = [self fanartTvImageFromItem:item type:ArtistImageType::Banner];
             if (image) [images addObject:image];
         }
     }
@@ -148,11 +149,8 @@
         likes = [likesValue integerValue];
     }
 
-    return [[ArtistImage alloc] initWithURL:url
-                               thumbnailURL:nil  // FanartTV doesn't provide thumbs
-                                  imageType:type
-                                     source:BiographySourceFanartTv
-                                      likes:likes];
+    return [[ArtistImage alloc] initWithCore:{.url = jl::str(url.absoluteString), .thumbnailUrl = {}, .type = type,
+                                              .source = BiographySource::FanartTv, .likes = likes, .originalSize = {}}];
 }
 
 #pragma mark - Deezer
@@ -179,12 +177,10 @@
     if (!url) return nil;
     NSURL *thumbnailURL = thumbUrl ? [NSURL URLWithString:thumbUrl] : nil;
 
-    return [[ArtistImage alloc] initWithURL:url
-                               thumbnailURL:thumbnailURL
-                                  imageType:ArtistImageTypeThumbnail
-                                     source:BiographySourceDeezer
-                                      likes:0
-                               originalSize:CGSizeMake(1000, 1000)];
+    return [[ArtistImage alloc] initWithCore:{.url = jl::str(url.absoluteString),
+                                              .thumbnailUrl = jl::optStr(thumbnailURL.absoluteString),
+                                              .type = ArtistImageType::Thumbnail, .source = BiographySource::Deezer,
+                                              .originalSize = {1000, 1000}}];
 }
 
 #pragma mark - MBID validation

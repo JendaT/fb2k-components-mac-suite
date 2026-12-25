@@ -8,18 +8,18 @@
 #pragma once
 
 #import <Foundation/Foundation.h>
-#import "../Core/CoreStrings.h"
+#import "Bridge.h"
 #include "biography/ApiConstants.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
 #pragma mark - API Base URLs
 
-static NSString * const kLastFmApiBaseUrl = toNSString(jl::biography::kLastFmApiBaseUrl);
-static NSString * const kMusicBrainzApiBaseUrl = toNSString(jl::biography::kMusicBrainzApiBaseUrl);
-static NSString * const kWikipediaApiBaseUrl = toNSString(jl::biography::kWikipediaApiBaseUrl);
-static NSString * const kFanartTvApiBaseUrl = toNSString(jl::biography::kFanartTvApiBaseUrl);
-static NSString * const kAudioDbApiBaseUrl = toNSString(jl::biography::kAudioDbApiBaseUrl);
+static NSString * const kLastFmApiBaseUrl = jl::ns(jl::biography::kLastFmApiBaseUrl);
+static NSString * const kMusicBrainzApiBaseUrl = jl::ns(jl::biography::kMusicBrainzApiBaseUrl);
+static NSString * const kWikipediaApiBaseUrl = jl::ns(jl::biography::kWikipediaApiBaseUrl);
+static NSString * const kFanartTvApiBaseUrl = jl::ns(jl::biography::kFanartTvApiBaseUrl);
+static NSString * const kAudioDbApiBaseUrl = jl::ns(jl::biography::kAudioDbApiBaseUrl);
 
 #pragma mark - Rate Limiter Constants
 
@@ -56,7 +56,7 @@ static const NSUInteger kMaxImageCacheSizeBytes = 200 * 1024 * 1024;  // 200 MB
 
 #pragma mark - Placeholder Image Hashes
 
-static NSString * const kLastFmPlaceholderHash = toNSString(jl::biography::kLastFmPlaceholderHash);
-static NSString * const kDeezerPlaceholderHash = toNSString(jl::biography::kDeezerPlaceholderHash);
+static NSString * const kLastFmPlaceholderHash = jl::ns(jl::biography::kLastFmPlaceholderHash);
+static NSString * const kDeezerPlaceholderHash = jl::ns(jl::biography::kDeezerPlaceholderHash);
 
 NS_ASSUME_NONNULL_END

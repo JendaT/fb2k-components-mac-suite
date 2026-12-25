@@ -18,126 +18,50 @@ source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 
 core_begin -O1
 
-echo "==> Compiling unit tests (LastFmParsing)..."
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/LastFmParsingTests.mm" \
-    "$PROJECT_DIR/src/Core/LastFmParsing.mm" \
-    "$PROJECT_DIR/src/Core/BiographyData.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/lastfm_parsing_tests"
+# compile <Name> <fixtures folder> <sources below src, or whole paths>...: Tests/<Name>Tests.mm with those sources
+TESTS=()
+compile() {
+    local name="$1" fixtures="$2" source sources=()
+    shift 2
+    for source in "$@"; do
+        [[ "$source" == /* ]] || source="$PROJECT_DIR/src/$source"
+        sources+=("$source")
+    done
+    echo "==> Compiling unit tests ($name)..."
+    # The renamed function keeps the database out of the user's folders; the test that needs it defines it.
+    core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall -DJL_OBJC_PREFIX=foo_jl_biography \
+        -DNSSearchPathForDirectoriesInDomains=BiographyTestFolders "-DJL_FIXTURES=\"$fixtures\"" \
+        "$PROJECT_DIR/Tests/${name}Tests.mm" "${sources[@]}" "$CORE_ROOT/shared/mac/MacBridge.mm" \
+        -framework Cocoa -framework QuartzCore -lsqlite3 \
+        -o "$TEST_BUILD_DIR/$name"
+    TESTS+=("$TEST_BUILD_DIR/$name")
+}
+MAC_FIXTURES="$PROJECT_DIR/Tests/fixtures"
+CORE_FIXTURES="$CORE_DIR/tests/fixtures"
 
-echo "==> Compiling unit tests (ArtistNameMatcher)..."
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/ArtistNameMatcherTests.mm" \
-    "$PROJECT_DIR/src/Core/ArtistNameMatcher.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/name_matcher_tests"
-
-echo "==> Compiling unit tests (GalleryImageParsing)..."
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/GalleryImageParsingTests.mm" \
-    "$PROJECT_DIR/src/Core/GalleryImageParsing.mm" \
-    "$PROJECT_DIR/src/Core/ArtistImage.mm" \
-    -framework Foundation -framework CoreGraphics \
-    -o "$TEST_BUILD_DIR/image_parsing_tests"
-
-echo "==> Compiling unit tests (ArtistGalleryData)..."
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/ArtistGalleryDataTests.mm" \
-    "$PROJECT_DIR/src/Core/ArtistGalleryData.mm" \
-    "$PROJECT_DIR/src/Core/ArtistImage.mm" \
-    -framework Foundation -framework CoreGraphics \
-    -o "$TEST_BUILD_DIR/gallery_data_tests"
-
-echo "==> Compiling unit tests (RateLimiter)..."
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/RateLimiterTests.mm" \
-    "$PROJECT_DIR/src/Core/RateLimiter.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/rate_limiter_tests"
-
-echo "==> Compiling unit tests (GalleryFetchState)..."
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/GalleryFetchStateTests.mm" \
-    "$PROJECT_DIR/src/Core/GalleryFetchState.mm" \
-    "$PROJECT_DIR/src/Core/ArtistGalleryData.mm" \
-    "$PROJECT_DIR/src/Core/ArtistImage.mm" \
-    -framework Foundation -framework CoreGraphics \
-    -o "$TEST_BUILD_DIR/fetch_state_tests"
-
-echo "==> Compiling unit tests (MusicBrainzParsing)..."
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/MusicBrainzParsingTests.mm" \
-    "$PROJECT_DIR/src/Core/MusicBrainzParsing.mm" \
-    "$PROJECT_DIR/src/Core/ArtistNameMatcher.mm" \
-    "$PROJECT_DIR/src/Core/GalleryImageParsing.mm" \
-    "$PROJECT_DIR/src/Core/ArtistImage.mm" \
-    -framework Foundation -framework CoreGraphics \
-    -o "$TEST_BUILD_DIR/musicbrainz_parsing_tests"
-
-echo "==> Compiling unit tests (WikipediaParsing)..."
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/WikipediaParsingTests.mm" \
-    "$PROJECT_DIR/src/Core/WikipediaParsing.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/wikipedia_parsing_tests"
-
-echo "==> Compiling unit tests (GalleryCacheKeys)..."
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/GalleryCacheKeysTests.mm" \
-    "$PROJECT_DIR/src/Core/GalleryCacheKeys.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/cache_keys_tests"
-
-# The renamed function keeps the database out of the user's folders; the test defines it.
-echo "==> Compiling unit tests (RecordedBehaviour)..."
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    -DNSSearchPathForDirectoriesInDomains=BiographyTestFolders \
-    "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
-    "$PROJECT_DIR/Tests/RecordedBehaviourTests.mm" \
-    "$PROJECT_DIR"/src/API/*.mm \
-    "$PROJECT_DIR/src/Core/ArtistImage.mm" \
-    "$PROJECT_DIR/src/Core/ArtistNameMatcher.mm" \
-    "$PROJECT_DIR/src/Core/BiographyCache.mm" \
-    "$PROJECT_DIR/src/Core/BiographyData.mm" \
-    "$PROJECT_DIR/src/Core/BiographyRequest.mm" \
-    "$PROJECT_DIR/src/Core/GalleryCacheKeys.mm" \
-    "$PROJECT_DIR/src/Core/GalleryImageParsing.mm" \
-    "$PROJECT_DIR/src/Core/LastFmParsing.mm" \
-    "$PROJECT_DIR/src/Core/MusicBrainzParsing.mm" \
-    "$PROJECT_DIR/src/Core/RateLimiter.mm" \
-    "$PROJECT_DIR/src/Core/WikipediaParsing.mm" \
-    -framework Cocoa -lsqlite3 \
-    -o "$TEST_BUILD_DIR/recorded_behaviour_tests"
-
+compile LastFmParsing "$MAC_FIXTURES" Core/LastFmParsing.mm Core/BiographyData.mm
+compile ArtistNameMatcher "$MAC_FIXTURES" Core/ArtistNameMatcher.mm
+compile GalleryImageParsing "$MAC_FIXTURES" Core/GalleryImageParsing.mm Core/ArtistImage.mm
+compile ArtistGalleryData "$MAC_FIXTURES" Core/ArtistGalleryData.mm Core/ArtistImage.mm
+compile RateLimiter "$MAC_FIXTURES" Core/RateLimiter.mm
+compile MusicBrainzParsing "$MAC_FIXTURES" Core/MusicBrainzParsing.mm Core/ArtistNameMatcher.mm \
+    Core/GalleryImageParsing.mm Core/ArtistImage.mm
+compile WikipediaParsing "$MAC_FIXTURES" Core/WikipediaParsing.mm
+compile GalleryCacheKeys "$MAC_FIXTURES" Core/GalleryCacheKeys.mm
+compile RecordedBehaviour "$CORE_FIXTURES" "$PROJECT_DIR"/src/API/*.mm Core/ArtistImage.mm \
+    Core/ArtistNameMatcher.mm Core/BiographyCache.mm Core/BiographyData.mm Core/BiographyRequest.mm \
+    Core/GalleryCacheKeys.mm Core/GalleryImageParsing.mm Core/LastFmParsing.mm Core/MusicBrainzParsing.mm \
+    Core/RateLimiter.mm Core/WikipediaParsing.mm
 # Without ArtistImageCache: the test has one that downloads nothing.
-echo "==> Compiling unit tests (ViewLayout)..."
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
-    "$PROJECT_DIR/Tests/ViewLayoutTests.mm" \
-    "$PROJECT_DIR/src/UI/ArtistGalleryView.mm" \
-    "$PROJECT_DIR/src/UI/BiographyContentView.mm" \
-    "$PROJECT_DIR/src/UI/BiographyEmptyView.mm" \
-    "$PROJECT_DIR/src/UI/BiographyErrorView.mm" \
-    "$PROJECT_DIR/src/UI/BiographyLoadingView.mm" \
-    "$PROJECT_DIR/src/UI/LightboxWindowController.mm" \
-    "$PROJECT_DIR/src/Core/ArtistImage.mm" \
-    "$PROJECT_DIR/src/Core/BiographyData.mm" \
-    -framework Cocoa -framework QuartzCore \
-    -o "$TEST_BUILD_DIR/view_layout_tests"
+compile ViewLayout "$CORE_FIXTURES" UI/ArtistGalleryView.mm UI/BiographyContentView.mm UI/BiographyEmptyView.mm \
+    UI/BiographyErrorView.mm UI/BiographyLoadingView.mm UI/LightboxWindowController.mm Core/ArtistImage.mm \
+    Core/BiographyData.mm
 
 echo "==> Running unit tests..."
-"$TEST_BUILD_DIR/lastfm_parsing_tests"
-"$TEST_BUILD_DIR/name_matcher_tests"
-"$TEST_BUILD_DIR/image_parsing_tests"
-"$TEST_BUILD_DIR/gallery_data_tests"
-"$TEST_BUILD_DIR/rate_limiter_tests"
-"$TEST_BUILD_DIR/fetch_state_tests"
-"$TEST_BUILD_DIR/musicbrainz_parsing_tests"
-"$TEST_BUILD_DIR/wikipedia_parsing_tests"
-"$TEST_BUILD_DIR/cache_keys_tests"
-"$TEST_BUILD_DIR/recorded_behaviour_tests"
-"$TEST_BUILD_DIR/view_layout_tests"
+for test in "${TESTS[@]}"; do
+    echo "    $(basename "$test")"
+    "$test"
+done
 
 core_tests_build
 core_tests_run

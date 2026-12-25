@@ -6,7 +6,7 @@
 //
 
 #import "ArtistGalleryView.h"
-#import "CoreGeometry.h"
+#import "Bridge.h"
 #import "../Core/ArtistImage.h"
 #import "../Core/ArtistImageCache.h"
 #import <QuartzCore/QuartzCore.h>
@@ -94,7 +94,7 @@
         // Draw icon
         NSImage *icon = [NSImage imageWithSystemSymbolName:@"photo" accessibilityDescription:nil];
         if (icon) {
-            [icon drawInRect:toNSRect(jl::biography::placeholderIcon(toCore(bounds.size)))];
+            [icon drawInRect:jl::cg(jl::biography::placeholderIcon(jl::size(bounds.size)))];
         }
     }
 }
@@ -103,7 +103,7 @@
     NSSize imageSize = image.size;
     if (imageSize.width == 0 || imageSize.height == 0) return;
 
-    NSRect sourceRect = toNSRect(jl::biography::thumbnailCrop(toCore(imageSize), toCore(rect.size)));
+    NSRect sourceRect = jl::cg(jl::biography::thumbnailCrop(jl::size(imageSize), jl::size(rect.size)));
 
     [image drawInRect:rect
              fromRect:sourceRect
@@ -160,7 +160,7 @@
     if (_isTracking) {
         NSPoint mouseUpLocation = [self convertPoint:event.locationInWindow fromView:nil];
         // Only trigger tap if mouse didn't move much (click, not drag)
-        if (jl::biography::isClick(toCore(_mouseDownLocation), toCore(mouseUpLocation))) {
+        if (jl::biography::isClick(jl::point(_mouseDownLocation), jl::point(mouseUpLocation))) {
             NSLog(@"[Gallery/ItemView] click on item %lu", (unsigned long)self.index);
             if (self.onTap) {
                 self.onTap(self.index);
@@ -248,10 +248,10 @@
 }
 
 - (void)layoutItemViews {
-    const jl::Size size = toCore(self.bounds.size);
+    const jl::Size size = jl::size(self.bounds.size);
     const std::vector<jl::Rect> frames = jl::biography::stripItems(size.h, self.itemViews.count);
     for (NSUInteger i = 0; i < self.itemViews.count; i++) {
-        self.itemViews[i].frame = toNSRect(frames[i]);
+        self.itemViews[i].frame = jl::cg(frames[i]);
     }
 
     // Update content size
@@ -328,7 +328,7 @@
     if (!self.images || self.images.count == 0) return;
 
     // PERF-13: Only load visible images + 2 ahead
-    const jl::Rect visible = toCore(self.scrollView.documentVisibleRect);
+    const jl::Rect visible = jl::rect(self.scrollView.documentVisibleRect);
 
     for (NSUInteger i = 0; i < self.images.count; i++) {
         // Skip if already loaded
@@ -336,7 +336,7 @@
 
         // Check if this item's frame intersects visible rect (plus prefetch buffer)
         if (i < self.itemViews.count) {
-            if (!jl::biography::loadsThumbnail(toCore(self.itemViews[i].frame), visible)) continue;
+            if (!jl::biography::loadsThumbnail(jl::rect(self.itemViews[i].frame), visible)) continue;
         }
 
         ArtistImage *artistImage = self.images[i];

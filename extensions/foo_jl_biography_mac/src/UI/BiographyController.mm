@@ -10,7 +10,7 @@
 #import "../Core/BiographyData.h"
 #import "../Core/BiographyRequest.h"
 #import "../Core/BiographyFetcher.h"
-#import "../Core/CoreStrings.h"
+#import "Bridge.h"
 #import "../Core/ArtistGalleryCoordinator.h"
 #import "../Core/ArtistGalleryData.h"
 #import "../Core/ArtistImage.h"
@@ -236,7 +236,7 @@ static const NSTimeInterval kDebounceDelay = 0.3;
     self.currentArtist = nil;
     self.biographyData = nil;
 
-    [self.emptyView setMessage:toNSString(jl::biography::emptyMessage({}))];
+    [self.emptyView setMessage:jl::ns(jl::biography::emptyMessage({}))];
     [self transitionToState:BiographyViewStateEmpty];
 }
 
@@ -280,7 +280,7 @@ static const NSTimeInterval kDebounceDelay = 0.3;
         // QUAL-13: No biography is not an error - show empty state, naming
         // the artist so it does not read as "No track playing"
         if (!data || !data.hasBiography) {
-            [strongSelf.emptyView setMessage:toNSString(jl::biography::emptyMessage(toUtf8(request.artistName)))];
+            [strongSelf.emptyView setMessage:jl::ns(jl::biography::emptyMessage(jl::str(request.artistName)))];
             [strongSelf transitionToState:BiographyViewStateEmpty];
             return;
         }

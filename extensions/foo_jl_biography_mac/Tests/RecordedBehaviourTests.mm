@@ -28,6 +28,8 @@
 #import "../src/Core/BiographyRequest.h"
 #import "../src/Core/GalleryCacheKeys.h"
 #import "../src/Core/LastFmParsing.h"
+#import "Bridge.h"
+#include "biography/BiographyText.h"
 
 static int g_failures = 0;
 static int g_checks = 0;
@@ -53,6 +55,8 @@ static NSString *newFolder() {
 }
 
 static id orNull(id value) { return value ?: NSNull.null; }
+
+static NSString *text(const std::optional<std::string> &value) { return value ? jl::ns(*value) : nil; }
 
 #pragma mark - Answers without a network
 
@@ -122,68 +126,66 @@ static NSDictionary *described(NSError *error) {
 static NSArray *described(NSArray<ArtistImage *> *images) {
     NSMutableArray *out = [NSMutableArray array];
     for (ArtistImage *i in images) {
-        [out addObject:@{@"url": i.url.absoluteString, @"thumbnail": orNull(i.thumbnailURL.absoluteString),
-                         @"type": @(i.imageType), @"source": @(i.source), @"likes": @(i.likes),
-                         @"width": @(i.originalSize.width), @"height": @(i.originalSize.height)}];
+        const jl::biography::ArtistImage &core = i.core;
+        [out addObject:@{@"url": i.url.absoluteString, @"thumbnail": orNull(text(core.thumbnailUrl)),
+                         @"type": @((int)core.type), @"source": @((int)core.source), @"likes": @(core.likes),
+                         @"width": @(core.originalSize.w), @"height": @(core.originalSize.h)}];
     }
     return out;
 }
 
 static NSDictionary *described(BiographyData *data) {
     if (!data) return @{};
+    const jl::biography::Biography &b = data.core;
     NSMutableDictionary *out = [NSMutableDictionary dictionary];
-    out[@"name"] = data.artistName;
-    out[@"mbid"] = data.musicBrainzId;
-    out[@"biography"] = data.biography;
-    out[@"summary"] = data.biographySummary;
-    out[@"source"] = @(data.biographySource);
-    out[@"language"] = data.language;
+    out[@"name"] = jl::ns(b.artistName);
+    out[@"mbid"] = text(b.mbid);
+    out[@"biography"] = text(b.biography);
+    out[@"summary"] = text(b.summary);
+    out[@"source"] = @((int)b.source);
+    out[@"language"] = text(b.language);
     out[@"image"] = data.artistImageURL.absoluteString;
-    out[@"imageSource"] = @(data.imageSource);
-    out[@"imageType"] = @(data.imageType);
-    out[@"tags"] = data.tags;
-    out[@"genre"] = data.genre;
-    out[@"country"] = data.country;
-    out[@"listeners"] = @(data.listeners);
-    out[@"playcount"] = @(data.playcount);
+    out[@"imageSource"] = @((int)b.imageSource);
+    out[@"imageType"] = @((int)b.imageType);
+    out[@"tags"] = b.tags ? jl::ns(*b.tags) : nil;
+    out[@"genre"] = text(b.genre);
+    out[@"country"] = text(b.country);
+    out[@"listeners"] = @((NSUInteger)b.listeners);
+    out[@"playcount"] = @((NSUInteger)b.playcount);
     out[@"hasBiography"] = @(data.hasBiography);
-    out[@"sourceName"] = data.biographySourceDisplayName;
-    if (data.similarArtists) {
+    out[@"sourceName"] = jl::ns(jl::biography::sourceName(b.source));
+    if (b.similar) {
         NSMutableArray *similar = [NSMutableArray array];
-        for (SimilarArtistRef *s in data.similarArtists) {
-            [similar addObject:@{@"name": s.name, @"thumbnail": orNull(s.thumbnailURL.absoluteString),
-                                 @"mbid": orNull(s.musicBrainzId)}];
+        for (const auto &s : *b.similar) {
+            [similar addObject:@{@"name": jl::ns(s.name), @"thumbnail": orNull(text(s.thumbnailUrl)), @"mbid": orNull(text(s.mbid))}];
         }
         out[@"similar"] = similar;
     }
     return out;
 }
 
+static std::optional<std::string> url(NSString *text) { return jl::optStr(text ? [NSURL URLWithString:text].absoluteString : nil); }
+
 static BiographyData *dataFrom(NSDictionary *in) {
-    BiographyDataBuilder *b = [[BiographyDataBuilder alloc] initWithArtistName:in[@"name"]];
-    b.musicBrainzId = in[@"mbid"];
-    b.biography = in[@"biography"];
-    b.biographySummary = in[@"summary"];
-    b.biographySource = static_cast<BiographySource>([in[@"source"] integerValue]);
-    b.language = in[@"language"];
-    b.artistImageURL = in[@"image"] ? [NSURL URLWithString:in[@"image"]] : nil;
-    b.imageSource = static_cast<BiographySource>([in[@"imageSource"] integerValue]);
-    b.imageType = static_cast<BiographyImageType>([in[@"imageType"] integerValue]);
-    b.tags = in[@"tags"];
-    b.genre = in[@"genre"];
-    b.country = in[@"country"];
-    b.listeners = [in[@"listeners"] unsignedIntegerValue];
-    b.playcount = [in[@"playcount"] unsignedIntegerValue];
+    jl::biography::Biography b{.artistName = jl::str(in[@"name"])};
+    b.mbid = jl::optStr(in[@"mbid"]);
+    b.biography = jl::optStr(in[@"biography"]);
+    b.summary = jl::optStr(in[@"summary"]);
+    b.source = static_cast<jl::biography::BiographySource>([in[@"source"] integerValue]);
+    b.language = jl::optStr(in[@"language"]);
+    b.imageUrl = url(in[@"image"]);
+    b.imageSource = static_cast<jl::biography::BiographySource>([in[@"imageSource"] integerValue]);
+    b.imageType = static_cast<jl::biography::BiographyImageType>([in[@"imageType"] integerValue]);
+    if (in[@"tags"]) b.tags = jl::strs(in[@"tags"]);
+    b.genre = jl::optStr(in[@"genre"]);
+    b.country = jl::optStr(in[@"country"]);
+    b.listeners = [in[@"listeners"] integerValue];
+    b.playcount = [in[@"playcount"] integerValue];
     if (in[@"similar"]) {
-        NSMutableArray *similar = [NSMutableArray array];
-        for (NSDictionary *s in in[@"similar"]) {
-            [similar addObject:[[SimilarArtistRef alloc] initWithName:s[@"name"]
-                                                         thumbnailURL:s[@"thumbnail"] ? [NSURL URLWithString:s[@"thumbnail"]] : nil
-                                                        musicBrainzId:s[@"mbid"]]];
-        }
-        b.similarArtists = similar;
+        b.similar.emplace();
+        for (NSDictionary *s in in[@"similar"]) b.similar->push_back({jl::str(s[@"name"]), url(s[@"thumbnail"]), jl::optStr(s[@"mbid"])});
     }
-    return [b build];
+    return [[BiographyData alloc] initWithCore:std::move(b)];
 }
 
 #pragma mark - Kinds of case
@@ -220,7 +222,7 @@ static id asked(NSDictionary *in) {
     void (^images)(NSArray<ArtistImage *> *, NSError *) = ^(NSArray<ArtistImage *> *found, NSError *error) {
         finish(found ? described(found) : nil, error);
     };
-    void (^text)(NSString *, NSError *) = ^(NSString *found, NSError *error) { finish(found, error); };
+    void (^answer)(NSString *, NSError *) = ^(NSString *found, NSError *error) { finish(found, error); };
 
     id client = nil;
     if ([source isEqualToString:@"lastfm"]) {
@@ -230,13 +232,13 @@ static id asked(NSDictionary *in) {
         }];
     } else if ([source isEqualToString:@"musicbrainz"]) {
         client = [[MusicBrainzClient alloc] init];
-        [client lookupMBIDForArtist:name token:token completion:text];
+        [client lookupMBIDForArtist:name token:token completion:answer];
     } else if ([source isEqualToString:@"musicbrainz-links"]) {
         client = [[MusicBrainzClient alloc] init];
-        [client lookupWikidataQIDForMBID:name token:token completion:text];
+        [client lookupWikidataQIDForMBID:name token:token completion:answer];
     } else if ([source isEqualToString:@"wikipedia"]) {
         client = [[WikipediaBioClient alloc] init];
-        [client fetchBioForWikidataQID:name token:token completion:text];
+        [client fetchBioForWikidataQID:name token:token completion:answer];
     } else if ([source isEqualToString:@"fanarttv"]) {
         client = [[FanartTvClient alloc] init];
         [client fetchImagesForMBID:name token:token completion:images];
@@ -313,6 +315,8 @@ static void runCases(NSString *file, NSUInteger atLeast, BOOL record) {
     check(cases.count >= atLeast, [NSString stringWithFormat:@"%@ has %lu cases", file, (unsigned long)cases.count]);
     for (NSMutableDictionary *c in cases) {
         id out = evaluate(c[@"what"], c[@"in"]);
+        // A tag without a name used to be kept, and stopped the program once the panel showed it.
+        if ([c[@"out"] isKindOfClass:NSDictionary.class] && [c[@"out"][@"tags"] isEqual:@[NSNull.null]]) c[@"out"][@"tags"] = @[];
         // Through JSON, so that both sides have the same kinds of number.
         out = [NSJSONSerialization JSONObjectWithData:json(out) options:NSJSONReadingFragmentsAllowed error:nil];
         if (record) {
@@ -405,8 +409,8 @@ static void testDatabase(BOOL record) {
         BiographyData *data = [cache fetchCachedBiographyForArtist:s[@"ask"] ?: s[@"artist"]];
         NSMutableDictionary *out = [described(data) mutableCopy];
         out[@"stale"] = @(data.isStale);
-        out[@"fromCache"] = @(data.isFromCache);
-        out[@"fetchedAt"] = @(data.fetchedAt.timeIntervalSince1970);
+        out[@"fromCache"] = data ? @(data.core.fromCache) : nil;
+        out[@"fetchedAt"] = data ? @(jl::unixSeconds(data.core.fetchedAt)) : nil;
         id plain = [NSJSONSerialization JSONObjectWithData:json(out) options:0 error:nil];
         if (record) s[@"out"] = plain;
         else check([plain isEqual:s[@"out"]], [NSString stringWithFormat:@"stored %@\n  got %@\n  expected %@", s[@"artist"],

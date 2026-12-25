@@ -146,14 +146,13 @@ static void testBiographyDataMapping() {
     BiographyData *data = [LastFmParsing biographyDataFromArtistInfoResponse:response
                                                                   artistName:@"requested name"];
     CHECK_EQ_STR(data.artistName, @"Corrected Name", "corrected name used");
-    CHECK_EQ_STR(data.biography, @"Bio.", "biography set");
-    CHECK(data.biographySource == BiographySourceLastFm, "source is Last.fm");
-    CHECK(data.listeners == 10 && data.playcount == 20, "stats mapped");
+    CHECK(data.core.biography == "Bio.", "biography set");
+    CHECK(data.core.source == jl::biography::BiographySource::LastFm, "source is Last.fm");
+    CHECK(data.core.listeners == 10 && data.core.playcount == 20, "stats mapped");
     CHECK(data.artistImageURL != nil, "non-placeholder image kept");
-    CHECK(data.similarArtists.count == 1, "similar artist mapped");
-    CHECK_EQ_STR(data.similarArtists.firstObject.name, @"Friend", "similar name");
-    CHECK_EQ_STR(data.similarArtists.firstObject.thumbnailURL.absoluteString,
-                 @"http://img/friend.png", "similar medium thumb");
+    CHECK(data.core.similar.value().size() == 1, "similar artist mapped");
+    CHECK(data.core.similar->front().name == "Friend", "similar name");
+    CHECK(data.core.similar->front().thumbnailUrl == "http://img/friend.png", "similar medium thumb");
 
     // Placeholder image (star icon hash) is skipped
     NSDictionary *placeholderResponse = @{

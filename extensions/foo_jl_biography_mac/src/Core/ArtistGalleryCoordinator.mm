@@ -10,17 +10,27 @@
 #import "ArtistGalleryData.h"
 #import "ArtistImageCache.h"
 #import "BiographyRequest.h"
-#import "GalleryFetchState.h"
 #import "../API/FanartTvClient.h"
 #import "../API/AudioDbClient.h"
 #import "../API/DeezerClient.h"
-#import "../API/BiographyAPIConstants.h"
+#import "Bridge.h"
+#include "biography/ArtistGallery.h"
 
 // Timeout for overall fetch (both APIs)
 static const NSTimeInterval kOverallFetchTimeout = 15.0;
 
 // Logging macro
 #define GALLERY_LOG(fmt, ...) NSLog(@"[Gallery/Coordinator] " fmt, ##__VA_ARGS__)
+
+using jl::biography::GalleryFetch;
+
+static void Record(GalleryFetch &state, NSArray<ArtistImage *> *images, NSError *error) {
+    std::vector<jl::biography::ArtistImage> found;
+    for (ArtistImage *image in images) found.push_back(image.core);
+    std::optional<jl::Error> why;
+    if (error) why = jl::Error{jl::ErrorKind::Failed, static_cast<int>(error.code), jl::str(error.localizedDescription)};
+    state.record(found, std::move(why));
+}
 
 @interface ArtistGalleryCoordinator ()
 
@@ -80,7 +90,7 @@ static const NSTimeInterval kOverallFetchTimeout = 15.0;
 
     // Thread-safe accumulator: dedups images, tracks per-source errors, and
     // guards against the timeout racing the all-sources-done notification
-    GalleryFetchState *state = [[GalleryFetchState alloc] initWithArtistName:artistName mbid:mbid];
+    const auto state = std::make_shared<GalleryFetch>(jl::str(artistName), jl::optStr(mbid));
 
     // Weak reference for async callbacks
     __weak typeof(self) weakSelf = self;
@@ -98,9 +108,9 @@ static const NSTimeInterval kOverallFetchTimeout = 15.0;
         // Check if this request is still current
         if (![strongSelf.currentRequestId isEqualToString:reqId]) return;
 
-        if (strongSelf.isLoading && [state tryComplete]) {
+        if (strongSelf.isLoading && state->tryComplete()) {
             GALLERY_LOG(@"Overall timeout reached");
-            [strongSelf finishFetchWithState:state];
+            [strongSelf finishFetchWithState:*state];
         }
     });
 
@@ -110,11 +120,10 @@ static const NSTimeInterval kOverallFetchTimeout = 15.0;
         [[FanartTvClient shared] fetchImagesForMBID:mbid
                                               token:request
                                          completion:^(NSArray<ArtistImage *> *images, NSError *error) {
-            [state recordImages:images error:error fromSource:BiographySourceFanartTv];
+            Record(*state, images, error);
             dispatch_group_leave(group);
         }];
     } else {
-        [state recordSkippedSource:BiographySourceFanartTv];
         GALLERY_LOG(@"Skipping FanartTV (no MBID)");
     }
 
@@ -123,7 +132,7 @@ static const NSTimeInterval kOverallFetchTimeout = 15.0;
     [[AudioDbClient shared] fetchImagesForArtist:artistName
                                            token:request
                                       completion:^(NSArray<ArtistImage *> *images, NSError *error) {
-        [state recordImages:images error:error fromSource:BiographySourceAudioDb];
+        Record(*state, images, error);
         dispatch_group_leave(group);
     }];
 
@@ -132,7 +141,7 @@ static const NSTimeInterval kOverallFetchTimeout = 15.0;
     [[DeezerClient shared] fetchImagesForArtist:artistName
                                           token:request
                                      completion:^(NSArray<ArtistImage *> *images, NSError *error) {
-        [state recordImages:images error:error fromSource:BiographySourceDeezer];
+        Record(*state, images, error);
         dispatch_group_leave(group);
     }];
 
@@ -147,8 +156,8 @@ static const NSTimeInterval kOverallFetchTimeout = 15.0;
             return;
         }
 
-        if ([state tryComplete]) {
-            [strongSelf finishFetchWithState:state];
+        if (state->tryComplete()) {
+            [strongSelf finishFetchWithState:*state];
         }
     });
 }
@@ -182,17 +191,19 @@ static const NSTimeInterval kOverallFetchTimeout = 15.0;
 
 #pragma mark - Private
 
-- (void)finishFetchWithState:(GalleryFetchState *)state {
+- (void)finishFetchWithState:(const GalleryFetch &)state {
 
     self.isLoading = NO;
 
     // Sort, dedup, and append the Last.fm fallback when the APIs came up empty
-    ArtistGalleryData *data = [state buildGalleryDataWithFallbackURL:self.fallbackImageURL];
+    const jl::WallTime now = jl::fromUnixSeconds([NSDate date].timeIntervalSince1970);
+    ArtistGalleryData *data = [[ArtistGalleryData alloc]
+        initWithCore:state.gallery(jl::optStr(self.fallbackImageURL.absoluteString), now)];
 
+    const std::optional<jl::Error> firstError = state.firstError();
     GALLERY_LOG(@"Fetch complete: %lu images%@",
                 (unsigned long)data.imageCount,
-                state.firstError ? [NSString stringWithFormat:@" (first error: %@)",
-                                    state.firstError.localizedDescription] : @"");
+                firstError ? [NSString stringWithFormat:@" (first error: %@)", jl::ns(firstError->message)] : @"");
 
     self.galleryData = data;
 
@@ -204,9 +215,9 @@ static const NSTimeInterval kOverallFetchTimeout = 15.0;
     // Notify delegate
     [self notifyDelegateLoadingFinished];
 
-    if (data.isEmpty && state.allSourcesFailed) {
+    if (data.isEmpty && state.allFailed()) {
         // All failed and no fallback
-        [self notifyDelegateWithError:state.firstError];
+        [self notifyDelegateWithError:jl::ns(*firstError, @"com.foobar2000.biography.gallery")];
     } else {
         [self notifyDelegateWithImages:data.images];
     }

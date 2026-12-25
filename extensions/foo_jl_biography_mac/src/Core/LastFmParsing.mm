@@ -7,6 +7,7 @@
 
 #import "LastFmParsing.h"
 #import "BiographyData.h"
+#import "Bridge.h"
 #import "../API/BiographyAPIConstants.h"
 
 @implementation LastFmParsing
@@ -135,39 +136,33 @@
 
     NSDictionary *parsed = [self parseArtistInfoResponse:response];
 
-    BiographyDataBuilder *builder = [[BiographyDataBuilder alloc] initWithArtistName:artistName];
-
     // Use corrected name if available
-    if ([parsed[@"name"] length] > 0) {
-        builder.artistName = parsed[@"name"];
-    }
+    jl::biography::Biography data{.artistName = jl::str([parsed[@"name"] length] > 0 ? parsed[@"name"] : artistName)};
+    data.mbid = jl::optStr(parsed[@"mbid"]);
+    data.biography = jl::optStr(parsed[@"biography"]);
+    data.summary = jl::optStr(parsed[@"biographySummary"]);
+    data.source = jl::biography::BiographySource::LastFm;
+    data.language = "en";
 
-    builder.musicBrainzId = parsed[@"mbid"];
-    builder.biography = parsed[@"biography"];
-    builder.biographySummary = parsed[@"biographySummary"];
-    builder.biographySource = BiographySourceLastFm;
-    builder.language = @"en";
-
-    // Image URL (will need to be downloaded separately)
-    // Skip Last.fm default placeholder (star icon) - hash 2a96cbd8b46e442fc41c2b86b821562f
+    // Skip Last.fm default placeholder (star icon)
     NSURL *imageURL = parsed[@"imageURL"];
     if (imageURL && ![imageURL.absoluteString containsString:kLastFmPlaceholderHash]) {
-        builder.artistImageURL = imageURL;
-        builder.imageSource = BiographySourceLastFm;
-        builder.imageType = BiographyImageTypeThumb;
+        data.imageUrl = jl::str(imageURL.absoluteString);
+        data.imageSource = jl::biography::BiographySource::LastFm;
     }
 
-    // Tags
-    builder.tags = parsed[@"tags"];
+    if (NSArray *tags = parsed[@"tags"]) {
+        data.tags.emplace();
+        // A name that isn't text would stop the label that shows it.
+        for (id tag in tags) if ([tag isKindOfClass:[NSString class]]) data.tags->push_back(jl::str(tag));
+    }
 
-    // Stats
-    builder.listeners = [parsed[@"listeners"] unsignedIntegerValue];
-    builder.playcount = [parsed[@"playcount"] unsignedIntegerValue];
+    data.listeners = [parsed[@"listeners"] integerValue];
+    data.playcount = [parsed[@"playcount"] integerValue];
 
-    // Similar artists
     NSArray *similarRaw = parsed[@"similarArtists"];
     if (similarRaw.count > 0) {
-        NSMutableArray<SimilarArtistRef *> *similar = [NSMutableArray array];
+        data.similar.emplace();
         for (NSDictionary *artistDict in similarRaw) {
             NSString *name = artistDict[@"name"];
             if (name.length > 0) {
@@ -184,21 +179,15 @@
                         }
                     }
                 }
-
-                SimilarArtistRef *ref = [[SimilarArtistRef alloc] initWithName:name
-                                                                  thumbnailURL:thumbURL
-                                                                 musicBrainzId:artistDict[@"mbid"]];
-                [similar addObject:ref];
+                id mbid = artistDict[@"mbid"];
+                data.similar->push_back({jl::str(name), jl::optStr(thumbURL.absoluteString),
+                                         [mbid isKindOfClass:[NSString class]] ? jl::optStr(mbid) : std::nullopt});
             }
         }
-        builder.similarArtists = [similar copy];
     }
 
-    builder.fetchedAt = [NSDate date];
-    builder.isFromCache = NO;
-    builder.isStale = NO;
-
-    return [builder build];
+    data.fetchedAt = jl::fromUnixSeconds([NSDate date].timeIntervalSince1970);
+    return [[BiographyData alloc] initWithCore:std::move(data)];
 }
 
 @end

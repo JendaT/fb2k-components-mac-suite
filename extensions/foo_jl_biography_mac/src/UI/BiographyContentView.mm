@@ -9,8 +9,9 @@
 #import "../Core/BiographyData.h"
 #import "../Core/ArtistImage.h"
 #import "ArtistGalleryView.h"
-#import "CoreGeometry.h"
+#import "Bridge.h"
 #import <QuartzCore/QuartzCore.h>
+#include "biography/BiographyText.h"
 #include "biography/PanelLayout.h"
 
 @interface BiographyContentView () <NSTextViewDelegate, ArtistGalleryViewDelegate>
@@ -123,13 +124,13 @@
     [super layout];
 
     CGFloat galleryHeight = self.galleryView.hidden ? 0 : self.galleryView.galleryHeight;
-    const auto layout = jl::biography::panelLayout(toCore(self.bounds.size), !self.sourceLabel.hidden,
+    const auto layout = jl::biography::panelLayout(jl::size(self.bounds.size), !self.sourceLabel.hidden,
                                                    !self.tagsScrollView.hidden, galleryHeight);
 
-    self.bottomBar.frame = toNSRect(layout.bottomBar);
+    self.bottomBar.frame = jl::cg(layout.bottomBar);
     [self layoutBottomBar];
-    self.galleryView.frame = toNSRect(layout.gallery);
-    self.scrollView.frame = toNSRect(layout.text);
+    self.galleryView.frame = jl::cg(layout.gallery);
+    self.scrollView.frame = jl::cg(layout.text);
 
     // Update text view width
     NSSize containerSize = self.textView.textContainer.containerSize;
@@ -146,11 +147,11 @@
         sourceHeight = self.sourceLabel.frame.size.height;
     }
 
-    const auto layout = jl::biography::bottomBarLayout(toCore(self.bottomBar.bounds.size), sourceHeight,
+    const auto layout = jl::biography::bottomBarLayout(jl::size(self.bottomBar.bounds.size), sourceHeight,
                                                        !self.tagsScrollView.hidden);
-    if (layout.source) self.sourceLabel.frame = toNSRect(*layout.source);
+    if (layout.source) self.sourceLabel.frame = jl::cg(*layout.source);
     if (layout.tags) {
-        self.tagsScrollView.frame = toNSRect(*layout.tags);
+        self.tagsScrollView.frame = jl::cg(*layout.tags);
         // Size the tags stack to fit its content
         [self.tagsStack setFrameSize:NSMakeSize(self.tagsStack.fittingSize.width, jl::biography::kTagRowHeight)];
     }
@@ -166,51 +167,25 @@
 #pragma mark - Content
 
 - (void)updateWithBiographyData:(BiographyData *)data {
-    // Build attributed string
+    const jl::biography::Biography &biography = data.core;
+
     NSMutableAttributedString *content = [[NSMutableAttributedString alloc] init];
-
-    // Artist name (bold, larger)
-    if (data.artistName.length > 0) {
-        NSDictionary *nameAttrs = @{
-            NSFontAttributeName: [NSFont boldSystemFontOfSize:16],
-            NSForegroundColorAttributeName: [NSColor labelColor]
-        };
-        NSAttributedString *nameStr = [[NSAttributedString alloc] initWithString:data.artistName attributes:nameAttrs];
-        [content appendAttributedString:nameStr];
-        [content appendAttributedString:[[NSAttributedString alloc] initWithString:@"\n\n"]];
+    for (const auto &run : jl::biography::articleText(biography)) {
+        NSDictionary *attributes = run.font ? @{
+            NSFontAttributeName: jl::font(*run.font),
+            NSForegroundColorAttributeName: jl::colour({run.colour}, nil)
+        } : @{};
+        [content appendAttributedString:[[NSAttributedString alloc] initWithString:jl::ns(run.text) attributes:attributes]];
     }
-
-    // Biography text
-    NSString *bio = data.biography ?: data.biographySummary;
-    if (bio.length > 0) {
-        NSDictionary *bioAttrs = @{
-            NSFontAttributeName: [NSFont systemFontOfSize:13],
-            NSForegroundColorAttributeName: [NSColor secondaryLabelColor]
-        };
-        NSAttributedString *bioStr = [[NSAttributedString alloc] initWithString:bio attributes:bioAttrs];
-        [content appendAttributedString:bioStr];
-    } else {
-        NSDictionary *emptyAttrs = @{
-            NSFontAttributeName: [NSFont systemFontOfSize:13],
-            NSForegroundColorAttributeName: [NSColor tertiaryLabelColor]
-        };
-        NSAttributedString *emptyStr = [[NSAttributedString alloc] initWithString:@"No biography available." attributes:emptyAttrs];
-        [content appendAttributedString:emptyStr];
-    }
-
-    // Set text
     [self.textView.textStorage setAttributedString:content];
 
     // Update source
-    if (data.biographySource != BiographySourceUnknown) {
-        self.sourceLabel.stringValue = [NSString stringWithFormat:@"Source: %@", [data biographySourceDisplayName]];
-        self.sourceLabel.hidden = NO;
-    } else {
-        self.sourceLabel.hidden = YES;
-    }
+    const std::string source = jl::biography::sourceLine(biography.source);
+    if (!source.empty()) self.sourceLabel.stringValue = jl::ns(source);
+    self.sourceLabel.hidden = source.empty();
 
     // Update tags
-    [self updateTags:data.tags];
+    [self updateTags:jl::ns(biography.tags.value_or(std::vector<std::string>()))];
 
     // Force layout
     [self setNeedsLayout:YES];

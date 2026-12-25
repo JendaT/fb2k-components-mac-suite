@@ -21,9 +21,12 @@
 #import "../src/UI/BiographyErrorView.h"
 #import "../src/UI/BiographyLoadingView.h"
 #import "../src/UI/LightboxWindowController.h"
+#import "Bridge.h"
 
 #include <string>
 #include <vector>
+
+using jl::biography::BiographySource;
 
 static int g_failures = 0;
 static int g_checks = 0;
@@ -63,8 +66,7 @@ static NSArray<ArtistImage *> *imagesNamed(NSString *prefix, NSUInteger count) {
     NSMutableArray *images = [NSMutableArray array];
     for (NSUInteger i = 0; i < count; i++) {
         NSString *url = [NSString stringWithFormat:@"https://img.example/%@%lu", prefix, (unsigned long)i];
-        [images addObject:[[ArtistImage alloc] initWithURL:[NSURL URLWithString:url] thumbnailURL:nil
-                                                 imageType:ArtistImageTypeThumbnail source:BiographySourceDeezer likes:0]];
+        [images addObject:[[ArtistImage alloc] initWithCore:{.url = jl::str(url), .thumbnailUrl = {}, .originalSize = {}}]];
     }
     return images;
 }
@@ -279,14 +281,12 @@ static void testTexts() {
 static void observeContent() {
     for (const NSSize area : kAreas) {
         for (int parts = 0; parts < 8; parts++) {
-            BiographyDataBuilder *data = [[BiographyDataBuilder alloc] initWithArtistName:@"Quiet Harbour"];
-            data.biography = @"Slow songs.";
-            data.biographySource = parts & 1 ? BiographySourceLastFm : BiographySourceUnknown;
-            NSMutableArray *tags = [NSMutableArray array];
-            for (int i = 0; parts & 2 && i < 12; i++) [tags addObject:[NSString stringWithFormat:@"tag %d", i]];
-            data.tags = tags;
+            jl::biography::Biography data{.artistName = "Quiet Harbour", .biography = "Slow songs."};
+            data.source = parts & 1 ? BiographySource::LastFm : BiographySource::Unknown;
+            data.tags.emplace();
+            for (int i = 0; parts & 2 && i < 12; i++) data.tags->push_back("tag " + std::to_string(i));
             BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:{NSZeroPoint, area}];
-            [view updateWithBiographyData:[data build]];
+            [view updateWithBiographyData:[[BiographyData alloc] initWithCore:data]];
             [view updateGalleryImages:parts & 4 ? imagesNamed(@"a", 2) : @[]];
             [view layout];
 
@@ -313,18 +313,16 @@ static void observeContent() {
 static void observeArticle() {
     struct Case { NSString *name, *biography, *summary; BiographySource source; NSString *shown; NSColor *colour; NSString *line; };
     const Case cases[] = {
-        {@"Ørjan 🦊", @"Slow songs.", @"Slow.", BiographySourceWikipedia, @"Slow songs.", NSColor.secondaryLabelColor, @"Source: Wikipedia"},
-        {@"Ørjan 🦊", nil, @"Slow.", BiographySourceAudioDb, @"Slow.", NSColor.secondaryLabelColor, @"Source: TheAudioDB"},
-        {@"Ørjan 🦊", @"", @"Slow.", BiographySourceLastFm, @"No biography available.", NSColor.tertiaryLabelColor, @"Source: Last.fm"},
-        {@"Ørjan 🦊", nil, nil, BiographySourceUnknown, @"No biography available.", NSColor.tertiaryLabelColor, nil},
+        {@"Ørjan 🦊", @"Slow songs.", @"Slow.", BiographySource::Wikipedia, @"Slow songs.", NSColor.secondaryLabelColor, @"Source: Wikipedia"},
+        {@"Ørjan 🦊", nil, @"Slow.", BiographySource::AudioDb, @"Slow.", NSColor.secondaryLabelColor, @"Source: TheAudioDB"},
+        {@"Ørjan 🦊", @"", @"Slow.", BiographySource::LastFm, @"No biography available.", NSColor.tertiaryLabelColor, @"Source: Last.fm"},
+        {@"Ørjan 🦊", nil, nil, BiographySource::Unknown, @"No biography available.", NSColor.tertiaryLabelColor, nil},
     };
     for (const Case &c : cases) {
-        BiographyDataBuilder *data = [[BiographyDataBuilder alloc] initWithArtistName:c.name];
-        data.biography = c.biography;
-        data.biographySummary = c.summary;
-        data.biographySource = c.source;
+        jl::biography::Biography data{.artistName = jl::str(c.name), .biography = jl::optStr(c.biography), .summary = jl::optStr(c.summary)};
+        data.source = c.source;
         BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 320, 400)];
-        [view updateWithBiographyData:[data build]];
+        [view updateWithBiographyData:[[BiographyData alloc] initWithCore:data]];
         NSTextStorage *text = [[view valueForKey:@"textView"] textStorage];
         check([text.string isEqual:[NSString stringWithFormat:@"%@\n\n%@", c.name, c.shown]], @"the article's text");
         const NSUInteger gap = c.name.length, body = gap + 2;

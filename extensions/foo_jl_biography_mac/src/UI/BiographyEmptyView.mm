@@ -7,8 +7,7 @@
 //
 
 #import "BiographyEmptyView.h"
-#import "CoreGeometry.h"
-#import "../Core/CoreStrings.h"
+#import "Bridge.h"
 #include "biography/BiographyText.h"
 #include "biography/StatusLayout.h"
 
@@ -40,7 +39,7 @@
 
     // Create message label
     self.messageLabel = [[NSTextField alloc] initWithFrame:NSZeroRect];
-    self.messageLabel.stringValue = toNSString(jl::biography::emptyMessage({}));
+    self.messageLabel.stringValue = jl::ns(jl::biography::emptyMessage({}));
     self.messageLabel.font = [NSFont systemFontOfSize:13];
     self.messageLabel.textColor = [NSColor secondaryLabelColor];
     self.messageLabel.alignment = NSTextAlignmentCenter;
@@ -59,14 +58,14 @@
     // Size the label to fit
     [self.messageLabel sizeToFit];
 
-    const auto layout = jl::biography::pictureAndText(toCore(self.bounds.size), jl::biography::kEmptyIconSide,
-                                                      toCore(self.messageLabel.frame.size));
-    self.iconView.frame = toNSRect(layout.picture);
-    self.messageLabel.frame = toNSRect(layout.text);
+    const auto layout = jl::biography::pictureAndText(jl::size(self.bounds.size), jl::biography::kEmptyIconSide,
+                                                      jl::size(self.messageLabel.frame.size));
+    self.iconView.frame = jl::cg(layout.picture);
+    self.messageLabel.frame = jl::cg(layout.text);
 }
 
 - (void)setMessage:(NSString *)message {
-    self.messageLabel.stringValue = message ?: toNSString(jl::biography::emptyMessage({}));
+    self.messageLabel.stringValue = message ?: jl::ns(jl::biography::emptyMessage({}));
     [self setNeedsLayout:YES];
 }
 

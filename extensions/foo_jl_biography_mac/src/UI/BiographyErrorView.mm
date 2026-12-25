@@ -6,8 +6,7 @@
 //
 
 #import "BiographyErrorView.h"
-#import "CoreGeometry.h"
-#import "../Core/CoreStrings.h"
+#import "Bridge.h"
 #include "biography/BiographyText.h"
 #include "biography/StatusLayout.h"
 
@@ -32,7 +31,7 @@
 - (void)setupViews {
     // Title label
     self.titleLabel = [[NSTextField alloc] initWithFrame:NSZeroRect];
-    self.titleLabel.stringValue = toNSString(jl::biography::kNoBiographyTitle);
+    self.titleLabel.stringValue = jl::ns(jl::biography::kNoBiographyTitle);
     self.titleLabel.font = [NSFont systemFontOfSize:13];
     self.titleLabel.textColor = [NSColor secondaryLabelColor];
     self.titleLabel.alignment = NSTextAlignmentCenter;
@@ -76,18 +75,18 @@
 
     BOOL hasDetail = self.detailLabel.stringValue.length > 0;
     std::optional<jl::Size> detailSize;
-    if (hasDetail) detailSize = toCore(self.detailLabel.frame.size);
+    if (hasDetail) detailSize = jl::size(self.detailLabel.frame.size);
 
-    const auto layout = jl::biography::errorLayout(toCore(self.bounds.size), toCore(self.titleLabel.frame.size),
-                                                   detailSize, toCore(self.retryButton.frame.size));
-    self.titleLabel.frame = toNSRect(layout.title);
-    if (layout.detail) self.detailLabel.frame = toNSRect(*layout.detail);
+    const auto layout = jl::biography::errorLayout(jl::size(self.bounds.size), jl::size(self.titleLabel.frame.size),
+                                                   detailSize, jl::size(self.retryButton.frame.size));
+    self.titleLabel.frame = jl::cg(layout.title);
+    if (layout.detail) self.detailLabel.frame = jl::cg(*layout.detail);
     self.detailLabel.hidden = !hasDetail;
-    self.retryButton.frame = toNSRect(layout.button);
+    self.retryButton.frame = jl::cg(layout.button);
 }
 
 - (void)setErrorMessage:(NSString *)message {
-    self.titleLabel.stringValue = message ?: toNSString(jl::biography::kNoBiographyTitle);
+    self.titleLabel.stringValue = message ?: jl::ns(jl::biography::kNoBiographyTitle);
     [self setNeedsLayout:YES];
 }
 

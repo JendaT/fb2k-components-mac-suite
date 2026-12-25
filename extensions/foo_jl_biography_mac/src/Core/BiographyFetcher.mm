@@ -13,7 +13,7 @@
 #import "../API/LastFmBioClient.h"
 #import "../API/MusicBrainzClient.h"
 #import "../API/WikipediaBioClient.h"
-#import "../API/BiographyAPIConstants.h"
+#import "Bridge.h"
 
 NSString * const BiographyFetcherErrorDomain = @"com.foobar2000.biography.fetcher";
 
@@ -160,9 +160,9 @@ NSString * const BiographyFetcherErrorDomain = @"com.foobar2000.biography.fetche
             BiographyData *current = data;
             if (mbid.length > 0) {
                 NSLog(@"[Biography] MusicBrainz resolved MBID for %@", data.artistName);
-                BiographyDataBuilder *builder = [[BiographyDataBuilder alloc] initWithData:data];
-                builder.musicBrainzId = mbid;
-                current = [builder build];
+                jl::biography::Biography found = data.core;
+                found.mbid = jl::str(mbid);
+                current = [[BiographyData alloc] initWithCore:std::move(found)];
             }
 
             if (needsBio && current.musicBrainzId.length > 0 && !request.isCancelled) {
@@ -199,11 +199,11 @@ NSString * const BiographyFetcherErrorDomain = @"com.foobar2000.biography.fetche
             }
 
             NSLog(@"[Biography] Using Wikipedia biography for %@", data.artistName);
-            BiographyDataBuilder *builder = [[BiographyDataBuilder alloc] initWithData:data];
-            builder.biography = bioText;
-            builder.biographySource = BiographySourceWikipedia;
-            builder.language = @"en";
-            completion([builder build]);
+            jl::biography::Biography found = data.core;
+            found.biography = jl::str(bioText);
+            found.source = jl::biography::BiographySource::Wikipedia;
+            found.language = "en";
+            completion([[BiographyData alloc] initWithCore:std::move(found)]);
         }];
     }];
 }

@@ -12,6 +12,8 @@
 
 #include <string>
 
+using jl::biography::ArtistImageType, jl::biography::BiographySource;
+
 static int g_failures = 0;
 static int g_checks = 0;
 static std::string g_context;
@@ -53,21 +55,21 @@ static void testAudioDbParsing() {
 
     ArtistImage *fanart = imageWithURLString(images, @"http://adb/fanart1.jpg");
     CHECK(fanart != nil, "fanart1 parsed");
-    CHECK(fanart.imageType == ArtistImageTypeBackground, "fanart is background");
-    CHECK(fanart.source == BiographySourceAudioDb, "source is AudioDB");
-    CHECK([fanart.thumbnailURL.absoluteString isEqualToString:@"http://adb/fanart1.jpg/preview"],
+    CHECK(fanart.core.type == ArtistImageType::Background, "fanart is background");
+    CHECK(fanart.core.source == BiographySource::AudioDb, "source is AudioDB");
+    CHECK(fanart.core.thumbnailUrl == "http://adb/fanart1.jpg/preview",
           "backgrounds get /preview thumbnail");
 
     ArtistImage *thumb = imageWithURLString(images, @"http://adb/thumb.jpg");
-    CHECK(thumb.imageType == ArtistImageTypeThumbnail, "thumb type");
-    CHECK(thumb.thumbnailURL == nil, "non-backgrounds have no preview thumb");
-    CHECK(imageWithURLString(images, @"http://adb/logo.png").imageType == ArtistImageTypeLogo,
+    CHECK(thumb.core.type == ArtistImageType::Thumbnail, "thumb type");
+    CHECK(!thumb.core.thumbnailUrl, "non-backgrounds have no preview thumb");
+    CHECK(imageWithURLString(images, @"http://adb/logo.png").core.type == ArtistImageType::Logo,
           "logo type");
-    CHECK(imageWithURLString(images, @"http://adb/banner.jpg").imageType == ArtistImageTypeBanner,
+    CHECK(imageWithURLString(images, @"http://adb/banner.jpg").core.type == ArtistImageType::Banner,
           "banner type");
-    CHECK(imageWithURLString(images, @"http://adb/cutout.png").imageType == ArtistImageTypeThumbnail,
+    CHECK(imageWithURLString(images, @"http://adb/cutout.png").core.type == ArtistImageType::Thumbnail,
           "cutout used as thumbnail");
-    CHECK(imageWithURLString(images, @"http://adb/clear.png").imageType == ArtistImageTypeLogo,
+    CHECK(imageWithURLString(images, @"http://adb/clear.png").core.type == ArtistImageType::Logo,
           "clearart used as logo");
 
     CHECK([GalleryImageParsing imagesFromAudioDbArtist:@{}].count == 0, "empty artist yields none");
@@ -97,11 +99,11 @@ static void testFanartTvParsing() {
     CHECK(images.count == 6, "2 backgrounds + thumb + 2 logos + banner (malformed skipped)");
 
     ArtistImage *bg1 = imageWithURLString(images, @"http://ftv/bg1.jpg");
-    CHECK(bg1.likes == 12, "string likes parsed via integerValue");
-    CHECK(imageWithURLString(images, @"http://ftv/bg2.jpg").likes == 5, "number likes parsed");
-    CHECK(bg1.source == BiographySourceFanartTv, "source is FanartTV");
-    CHECK(bg1.thumbnailURL == nil, "FanartTV provides no thumbs");
-    CHECK(imageWithURLString(images, @"http://ftv/hdlogo.png").imageType == ArtistImageTypeLogo,
+    CHECK(bg1.core.likes == 12, "string likes parsed via integerValue");
+    CHECK(imageWithURLString(images, @"http://ftv/bg2.jpg").core.likes == 5, "number likes parsed");
+    CHECK(bg1.core.source == BiographySource::FanartTv, "source is FanartTV");
+    CHECK(!bg1.core.thumbnailUrl, "FanartTV provides no thumbs");
+    CHECK(imageWithURLString(images, @"http://ftv/hdlogo.png").core.type == ArtistImageType::Logo,
           "hd logo type");
     CHECK(imageWithURLString(images, @"http://ftv/nope.jpg") == nil, "unrelated category ignored");
 
@@ -120,10 +122,10 @@ static void testDeezerParsing() {
         @"picture_medium": @"http://dz/med.jpg",
     }];
     CHECK([image.url.absoluteString isEqualToString:@"http://dz/xl.jpg"], "XL preferred");
-    CHECK([image.thumbnailURL.absoluteString isEqualToString:@"http://dz/big.jpg"],
+    CHECK(image.core.thumbnailUrl == "http://dz/big.jpg",
           "big used as thumbnail");
-    CHECK(image.source == BiographySourceDeezer, "source is Deezer");
-    CHECK(image.originalSize.width == 1000 && image.originalSize.height == 1000, "XL is 1000x1000");
+    CHECK(image.core.source == BiographySource::Deezer, "source is Deezer");
+    CHECK(image.core.originalSize.w == 1000 && image.core.originalSize.h == 1000, "XL is 1000x1000");
 
     // Fallback chain
     image = [GalleryImageParsing imageFromDeezerArtist:@{@"picture_medium": @"http://dz/med.jpg"}];

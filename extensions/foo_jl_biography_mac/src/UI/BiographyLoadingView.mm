@@ -7,8 +7,7 @@
 //
 
 #import "BiographyLoadingView.h"
-#import "CoreGeometry.h"
-#import "../Core/CoreStrings.h"
+#import "Bridge.h"
 #include "biography/BiographyText.h"
 #include "biography/StatusLayout.h"
 
@@ -38,7 +37,7 @@
 
     // Create message label
     self.messageLabel = [[NSTextField alloc] initWithFrame:NSZeroRect];
-    self.messageLabel.stringValue = toNSString(jl::biography::loadingMessage({}));
+    self.messageLabel.stringValue = jl::ns(jl::biography::loadingMessage({}));
     self.messageLabel.font = [NSFont systemFontOfSize:13];
     self.messageLabel.textColor = [NSColor secondaryLabelColor];
     self.messageLabel.alignment = NSTextAlignmentCenter;
@@ -57,14 +56,14 @@
     // Size the label to fit
     [self.messageLabel sizeToFit];
 
-    const auto layout = jl::biography::pictureAndText(toCore(self.bounds.size), jl::biography::kSpinnerSide,
-                                                      toCore(self.messageLabel.frame.size));
-    self.spinner.frame = toNSRect(layout.picture);
-    self.messageLabel.frame = toNSRect(layout.text);
+    const auto layout = jl::biography::pictureAndText(jl::size(self.bounds.size), jl::biography::kSpinnerSide,
+                                                      jl::size(self.messageLabel.frame.size));
+    self.spinner.frame = jl::cg(layout.picture);
+    self.messageLabel.frame = jl::cg(layout.text);
 }
 
 - (void)setArtistName:(NSString *)name {
-    self.messageLabel.stringValue = toNSString(jl::biography::loadingMessage(toUtf8(name)));
+    self.messageLabel.stringValue = jl::ns(jl::biography::loadingMessage(jl::str(name)));
     [self setNeedsLayout:YES];
 }
 

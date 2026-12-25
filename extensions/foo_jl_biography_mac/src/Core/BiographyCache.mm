@@ -8,6 +8,7 @@
 #import "BiographyCache.h"
 #import "BiographyData.h"
 #import "../API/BiographyAPIConstants.h"
+#include "common/Url.h"
 #import <sqlite3.h>
 
 @interface BiographyCache ()
@@ -122,29 +123,34 @@
             return;
         }
 
+        const jl::biography::Biography &b = data.core;
+        const auto bind = [stmt](int column, const std::optional<std::string> &text) {
+            sqlite3_bind_text(stmt, column, text ? text->c_str() : NULL, -1, SQLITE_TRANSIENT);
+        };
+
         // Bind values
         sqlite3_bind_text(stmt, 1, [artistName.lowercaseString UTF8String], -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(stmt, 2, [data.artistName UTF8String], -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(stmt, 3, [data.musicBrainzId UTF8String], -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(stmt, 4, [data.biography UTF8String], -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(stmt, 5, [data.biographySummary UTF8String], -1, SQLITE_TRANSIENT);
-        sqlite3_bind_int(stmt, 6, (int)data.biographySource);
-        sqlite3_bind_text(stmt, 7, [data.language UTF8String], -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(stmt, 8, [data.artistImageURL.absoluteString UTF8String], -1, SQLITE_TRANSIENT);
-        sqlite3_bind_int(stmt, 9, (int)data.imageSource);
-        sqlite3_bind_int(stmt, 10, (int)data.imageType);
+        bind(2, b.artistName);
+        bind(3, b.mbid);
+        bind(4, b.biography);
+        bind(5, b.summary);
+        sqlite3_bind_int(stmt, 6, static_cast<int>(b.source));
+        bind(7, b.language);
+        bind(8, b.imageUrl);
+        sqlite3_bind_int(stmt, 9, static_cast<int>(b.imageSource));
+        sqlite3_bind_int(stmt, 10, static_cast<int>(b.imageType));
 
         // Serialize arrays as JSON
-        NSString *tagsJson = [self jsonStringFromArray:data.tags];
+        NSString *tagsJson = b.tags ? [self jsonStringFromArray:jl::ns(*b.tags)] : nil;
         sqlite3_bind_text(stmt, 11, [tagsJson UTF8String], -1, SQLITE_TRANSIENT);
 
-        NSString *similarJson = [self serializeSimilarArtists:data.similarArtists];
+        NSString *similarJson = b.similar ? [self serializeSimilarArtists:*b.similar] : nil;
         sqlite3_bind_text(stmt, 12, [similarJson UTF8String], -1, SQLITE_TRANSIENT);
 
-        sqlite3_bind_text(stmt, 13, [data.genre UTF8String], -1, SQLITE_TRANSIENT);
-        sqlite3_bind_text(stmt, 14, [data.country UTF8String], -1, SQLITE_TRANSIENT);
-        sqlite3_bind_int64(stmt, 15, data.listeners);
-        sqlite3_bind_int64(stmt, 16, data.playcount);
+        bind(13, b.genre);
+        bind(14, b.country);
+        sqlite3_bind_int64(stmt, 15, b.listeners);
+        sqlite3_bind_int64(stmt, 16, b.playcount);
 
         double now = [[NSDate date] timeIntervalSince1970];
         sqlite3_bind_double(stmt, 17, now);
@@ -186,43 +192,36 @@
         sqlite3_bind_text(stmt, 1, [artistName.lowercaseString UTF8String], -1, SQLITE_TRANSIENT);
 
         if (sqlite3_step(stmt) == SQLITE_ROW) {
-            BiographyDataBuilder *builder = [[BiographyDataBuilder alloc] init];
+            const auto text = [stmt](int column) {
+                const char *value = reinterpret_cast<const char *>(sqlite3_column_text(stmt, column));
+                return value ? std::optional<std::string>(value) : std::nullopt;
+            };
 
-            builder.artistName = [self stringFromColumn:0 stmt:stmt] ?: artistName;
-            builder.musicBrainzId = [self stringFromColumn:1 stmt:stmt];
-            builder.biography = [self stringFromColumn:2 stmt:stmt];
-            builder.biographySummary = [self stringFromColumn:3 stmt:stmt];
-            builder.biographySource = (BiographySource)sqlite3_column_int(stmt, 4);
-            builder.language = [self stringFromColumn:5 stmt:stmt];
+            jl::biography::Biography b{.artistName = text(0).value_or(jl::str(artistName))};
+            b.mbid = text(1);
+            b.biography = text(2);
+            b.summary = text(3);
+            b.source = static_cast<jl::biography::BiographySource>(sqlite3_column_int(stmt, 4));
+            b.language = text(5);
+            if (const auto url = text(6)) b.imageUrl = jl::url::cleanLikeNSURL(*url);
+            b.imageSource = static_cast<jl::biography::BiographySource>(sqlite3_column_int(stmt, 7));
+            b.imageType = static_cast<jl::biography::BiographyImageType>(sqlite3_column_int(stmt, 8));
+            b.tags = [self tagsFromJsonString:[self stringFromColumn:9 stmt:stmt]];
+            b.similar = [self deserializeSimilarArtists:[self stringFromColumn:10 stmt:stmt]];
+            b.genre = text(11);
+            b.country = text(12);
+            b.listeners = sqlite3_column_int64(stmt, 13);
+            b.playcount = sqlite3_column_int64(stmt, 14);
 
-            NSString *imageUrlStr = [self stringFromColumn:6 stmt:stmt];
-            if (imageUrlStr) {
-                builder.artistImageURL = [NSURL URLWithString:imageUrlStr];
-            }
-
-            builder.imageSource = (BiographySource)sqlite3_column_int(stmt, 7);
-            builder.imageType = (BiographyImageType)sqlite3_column_int(stmt, 8);
-
-            NSString *tagsJson = [self stringFromColumn:9 stmt:stmt];
-            builder.tags = [self arrayFromJsonString:tagsJson];
-
-            NSString *similarJson = [self stringFromColumn:10 stmt:stmt];
-            builder.similarArtists = [self deserializeSimilarArtists:similarJson];
-
-            builder.genre = [self stringFromColumn:11 stmt:stmt];
-            builder.country = [self stringFromColumn:12 stmt:stmt];
-            builder.listeners = sqlite3_column_int64(stmt, 13);
-            builder.playcount = sqlite3_column_int64(stmt, 14);
-
-            double cachedAt = sqlite3_column_double(stmt, 15);
-            builder.fetchedAt = [NSDate dateWithTimeIntervalSince1970:cachedAt];
-            builder.isFromCache = YES;
+            const double cachedAt = sqlite3_column_double(stmt, 15);
+            b.fetchedAt = jl::fromUnixSeconds(cachedAt);
+            b.fromCache = true;
 
             // Check if stale
-            NSTimeInterval age = [[NSDate date] timeIntervalSince1970] - cachedAt;
-            builder.isStale = age > kBiographyCacheTTL;
+            const NSTimeInterval age = [[NSDate date] timeIntervalSince1970] - cachedAt;
+            b.stale = age > kBiographyCacheTTL;
 
-            result = [builder build];
+            result = [[BiographyData alloc] initWithCore:std::move(b)];
 
             // ARCH-6: Inline touch SQL within existing dispatch_sync block
             // PERF-10: Only update last_accessed if more than 1 hour stale
@@ -367,27 +366,30 @@
     return data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
 }
 
-- (NSArray<NSString *> *)arrayFromJsonString:(NSString *)json {
+- (id)valueFromJsonString:(NSString *)json {
     if (!json) return nil;
-
-    NSData *data = [json dataUsingEncoding:NSUTF8StringEncoding];
-    NSError *error = nil;
-    id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:&error];
-
-    // SEC-7: Validate type from cached JSON
-    if (![parsed isKindOfClass:[NSArray class]]) return nil;
-    return (NSArray *)parsed;
+    return [NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
 }
 
-- (NSString *)serializeSimilarArtists:(NSArray<SimilarArtistRef *> *)artists {
-    if (!artists.count) return nil;
+- (std::optional<std::vector<std::string>>)tagsFromJsonString:(NSString *)json {
+    // SEC-7: Validate types from cached JSON
+    NSArray *parsed = [self valueFromJsonString:json];
+    if (![parsed isKindOfClass:[NSArray class]]) return std::nullopt;
+
+    std::vector<std::string> tags;
+    for (id tag in parsed) if ([tag isKindOfClass:[NSString class]]) tags.push_back(jl::str(tag));
+    return tags;
+}
+
+- (NSString *)serializeSimilarArtists:(const std::vector<jl::biography::SimilarArtist> &)artists {
+    if (artists.empty()) return nil;
 
     NSMutableArray *dicts = [NSMutableArray array];
-    for (SimilarArtistRef *ref in artists) {
+    for (const auto &artist : artists) {
         NSMutableDictionary *d = [NSMutableDictionary dictionary];
-        d[@"name"] = ref.name;
-        if (ref.thumbnailURL) d[@"thumbnailURL"] = ref.thumbnailURL.absoluteString;
-        if (ref.musicBrainzId) d[@"mbid"] = ref.musicBrainzId;
+        d[@"name"] = jl::ns(artist.name);
+        if (artist.thumbnailUrl) d[@"thumbnailURL"] = jl::ns(*artist.thumbnailUrl);
+        if (artist.mbid) d[@"mbid"] = jl::ns(*artist.mbid);
         [dicts addObject:d];
     }
 
@@ -396,40 +398,28 @@
     return data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
 }
 
-- (NSArray<SimilarArtistRef *> *)deserializeSimilarArtists:(NSString *)json {
-    if (!json) return nil;
-
-    NSData *data = [json dataUsingEncoding:NSUTF8StringEncoding];
-    NSError *error = nil;
-    id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:&error];
-
+- (std::optional<std::vector<jl::biography::SimilarArtist>>)deserializeSimilarArtists:(NSString *)json {
     // SEC-7: Validate types from cached JSON
-    if (![parsed isKindOfClass:[NSArray class]]) return nil;
-    NSArray *dicts = (NSArray *)parsed;
+    NSArray *parsed = [self valueFromJsonString:json];
+    if (![parsed isKindOfClass:[NSArray class]]) return std::nullopt;
 
-    NSMutableArray *result = [NSMutableArray array];
-    for (id element in dicts) {
-        if (![element isKindOfClass:[NSDictionary class]]) continue;
-        NSDictionary *d = (NSDictionary *)element;
+    std::vector<jl::biography::SimilarArtist> result;
+    for (NSDictionary *d in parsed) {
+        if (![d isKindOfClass:[NSDictionary class]]) continue;
 
         NSString *name = d[@"name"];
         if (![name isKindOfClass:[NSString class]] || name.length == 0) continue;
 
-        NSURL *thumbURL = nil;
-        NSString *thumbStr = d[@"thumbnailURL"];
-        if ([thumbStr isKindOfClass:[NSString class]] && thumbStr.length > 0) {
-            thumbURL = [NSURL URLWithString:thumbStr];
+        jl::biography::SimilarArtist artist{.name = jl::str(name)};
+        NSString *thumbnail = d[@"thumbnailURL"];
+        if ([thumbnail isKindOfClass:[NSString class]] && thumbnail.length > 0) {
+            artist.thumbnailUrl = jl::url::cleanLikeNSURL(jl::str(thumbnail));
         }
-
         NSString *mbid = d[@"mbid"];
-        if (![mbid isKindOfClass:[NSString class]]) mbid = nil;
-
-        SimilarArtistRef *ref = [[SimilarArtistRef alloc] initWithName:name
-                                                          thumbnailURL:thumbURL
-                                                         musicBrainzId:mbid];
-        [result addObject:ref];
+        if ([mbid isKindOfClass:[NSString class]]) artist.mbid = jl::str(mbid);
+        result.push_back(std::move(artist));
     }
-    return [result copy];
+    return result;
 }
 
 @end
