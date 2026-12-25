@@ -10,6 +10,7 @@
 #import "PlaylistLayoutModel.h"
 
 @implementation PlaylistSelectionModel {
+    NSMutableIndexSet *_selectedIndices;
     id _pressedTrack;     // what the owner knows it by, or nil
     BOOL _clickHeld;      // the press is a click waiting for the mouse to come up
 }
@@ -24,6 +25,10 @@
         _pressedPlaylistIndex = -1;
     }
     return self;
+}
+
+- (NSIndexSet *)selectedIndices {
+    return _selectedIndices;
 }
 
 - (void)selectPlaylistIndex:(NSInteger)playlistIndex extendFromAnchor:(BOOL)extend {
@@ -52,6 +57,11 @@
 
 - (void)addIndexesInRange:(NSRange)range {
     [_selectedIndices addIndexesInRange:range];
+}
+
+- (void)replaceSelection:(NSIndexSet *)indices {
+    [_selectedIndices removeAllIndexes];
+    if (indices) [_selectedIndices addIndexes:indices];
 }
 
 - (void)selectAll {

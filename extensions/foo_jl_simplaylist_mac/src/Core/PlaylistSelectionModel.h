@@ -12,9 +12,9 @@
 //  Row navigation (skipping header/subgroup/padding rows) is computed against
 //  the PlaylistLayoutModel supplied at init. Methods mutate state only; the
 //  owning view is responsible for delegate notifications, scrolling, and
-//  redraw. `selectedIndices` is a single stable NSMutableIndexSet instance for
-//  the model's lifetime — the view (and, through it, the controller) alias and
-//  mutate the same set directly.
+//  redraw. `selectedIndices` is a single stable instance for the model's
+//  lifetime, which the view (and, through it, the controller) alias and only
+//  read: every write is one of the methods here.
 //
 
 #pragma once
@@ -30,7 +30,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithLayout:(PlaylistLayoutModel *)layout;
 
 @property (nonatomic, strong, readonly) PlaylistLayoutModel *layout;
-@property (nonatomic, strong, readonly) NSMutableIndexSet *selectedIndices;  // stable identity, playlist indices
+@property (nonatomic, strong, readonly) NSIndexSet *selectedIndices;  // stable identity, playlist indices
 @property (nonatomic, assign) NSInteger focusIndex;    // playlist index, -1 = none
 @property (nonatomic, assign) NSInteger anchorIndex;   // shift-selection anchor, -1 = none
 
@@ -44,6 +44,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Additive range selection (no anchor/focus change).
 - (void)addIndexesInRange:(NSRange)range;
+
+// The host's selection taken over: what's selected is these indices, none for nil. No anchor/focus change.
+- (void)replaceSelection:(nullable NSIndexSet *)indices;
 
 // Select all tracks (additive, like the original). No anchor/focus change.
 - (void)selectAll;

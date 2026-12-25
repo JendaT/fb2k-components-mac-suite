@@ -135,7 +135,7 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 // all mapping queries to it. Extracted for unit-testing without an NSView/host.
 @property (nonatomic, strong) PlaylistLayoutModel *layout;
 // Pure selection state machine — owns selectedIndices/focus/anchor and the
-// multi-select math. The view's _selectedIndices ivar aliases its set.
+// multi-select math. The view's _selectedIndices ivar aliases its set, to read.
 @property (nonatomic, strong) PlaylistSelectionModel *selection;
 @property (nonatomic, assign) uint64_t layoutGeneration;  // Moves on with every -reloadData
 #if SIMPLAYLIST_PROBE
@@ -165,8 +165,8 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     // Whether a scroll gesture is the scroll view's to its end, or Ctrl's to resize the group column (WheelRoute.h).
     simplaylist::WheelRoute _wheelRoute;
     // The selection model's set, which never changes identity: what selectedIndices returns, and what the draw, the
-    // drag and the key handlers read.
-    NSMutableIndexSet *_selectedIndices;
+    // drag and the key handlers read. Only the model writes it.
+    NSIndexSet *_selectedIndices;
     // The clip's width as the watch on its frame last saw it, from the time the view became its document: a change from
     // this goes to the delegate (-clipFrameDidChange:).
     CGFloat _clipWidth;
@@ -204,7 +204,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     // for a value discarded a moment later.
     _columns = @[];
     // Alias the selection model's stable set: drawing code, drag and key handlers
-    // read it directly, selectedIndices hands it out, -applySelection: writes into it.
+    // read it directly, selectedIndices hands it out.
     _selectedIndices = _selection.selectedIndices;
     _playingIndex = -1;
     _echoIndex = -1;
@@ -2202,18 +2202,14 @@ static const CGFloat kAlbumGlowScale = 4.5;
     _playlistToken = [token copy];
 }
 
-// The ivar aliases the selection model's stable NSMutableIndexSet (assigned in commonInit), handed out as it is: the
+// The ivar aliases the selection model's stable set (assigned in commonInit), handed out as it is: the
 // draw path reads it, so no copy.
 - (NSIndexSet *)selectedIndices {
     return _selectedIndices;
 }
 
-// Must not replace that shared instance, so it funnels the contents instead.
 - (void)applySelection:(NSIndexSet *)selection {
-    [_selectedIndices removeAllIndexes];
-    if (selection) {
-        [_selectedIndices addIndexes:selection];
-    }
+    [_selection replaceSelection:selection];
 }
 
 - (void)moveFocusBy:(NSInteger)delta extendSelection:(BOOL)extend {

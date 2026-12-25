@@ -1682,6 +1682,30 @@ int main(void) {
     }
 
     {
+        // The view hands over its live selection. The commit's callback comes before the plan and may bring it up to date
+        // (-applySelection:), so the plan reads it after the commit: the stale entry is gone by then, and doesn't clamp.
+        g_context = "remove: the selection as it is after the commit";
+        Rig rig;
+        NSMutableIndexSet *live = [indicesOf({3, 20}) mutableCopy];
+        __block int gates = 0;
+        const auto state = rig.state;
+        const auto host = rig.host;
+        PlaylistCommands *commands = [[PlaylistCommands alloc] initWithHost:host
+            playlist:^std::optional<PlaylistRef> {
+                if (++gates == 2) [live removeIndex:20];  // the gate after the commit
+                return state->showing;
+            }
+            hop:^(dispatch_block_t block) {
+                host->post([block] { block(); });
+            }
+            log:nil];
+        [commands removeIndices:live];
+        CHECK_STR(rig.host->callLog(),
+                  "setSelection A [3,4); undoBackup A; removeItems A [3,4); setFocusItem A 3; setSelection A [3,4)",
+                  "the track after the removed one, not the list's last");
+    }
+
+    {
         g_context = "remove: everything";
         Rig rig;
         [rig.commands removeIndices:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, 10)]];

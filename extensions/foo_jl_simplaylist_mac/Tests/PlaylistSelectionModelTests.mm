@@ -168,11 +168,23 @@ int main(void) {
     {
         g_context = "set-identity";
         PlaylistSelectionModel *sel = makeSelection(layout);
-        NSMutableIndexSet *set = sel.selectedIndices;
+        NSIndexSet *set = sel.selectedIndices;
         [sel selectPlaylistIndex:1 extendFromAnchor:NO];
         [sel deselectAll];
         [sel selectAll];
+        [sel replaceSelection:rangeSet(2, 3)];
         CHECK(set == sel.selectedIndices, "selectedIndices instance was replaced");
+    }
+    {
+        g_context = "replaceSelection";
+        PlaylistSelectionModel *sel = makeSelection(layout);
+        [sel selectPlaylistIndex:5 extendFromAnchor:NO];
+        [sel replaceSelection:rangeSet(7, 40)];
+        checkSelection(sel, rangeSet(7, 40), "the host's selection, as it is, past the end too");
+        CHECK_EQ(sel.anchorIndex, 5, "replaceSelection leaves anchor");
+        CHECK_EQ(sel.focusIndex, 5, "replaceSelection leaves focus");
+        [sel replaceSelection:nil];
+        checkSelection(sel, [NSIndexSet indexSet], "nil clears");
     }
 
     // --- Group clicks (G1 = tracks 4..9) ---
