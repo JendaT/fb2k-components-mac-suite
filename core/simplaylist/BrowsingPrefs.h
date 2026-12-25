@@ -114,7 +114,7 @@ inline int64_t browsingModeOfBox(bool checked) {
 }
 
 // The layout line of a role panel, as its button puts it on the clipboard: "simplaylist jl_bind=role:browser" or
-// "simplaylist jl_bind=role:nowplaying". Core/PanelHostParams.h's parse reads it back to that role.
+// "simplaylist jl_bind=role:nowplaying". PanelHostParams.h's parse reads it back to that role.
 inline std::string roleLayoutLine(PanelRole role) {
     return role == PanelRole::Browser ? "simplaylist jl_bind=role:browser" : "simplaylist jl_bind=role:nowplaying";
 }

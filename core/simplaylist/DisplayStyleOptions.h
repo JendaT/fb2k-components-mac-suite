@@ -301,7 +301,7 @@ constexpr bool prefsControlEnabled(DisplayStylePrefsControl control, int64_t dis
 // display and both spacing controls, only under List, as an option pop-up only under its
 // own style. Rows and Grid never read them: styledViewSettings (DisplayStyle.h) gives Rows its own header style and header
 // height and Grid header style 3, which has no header row, so neither the header style nor the height group_header_spacing
-// gives reaches them, and the styled derive (GroupLayout.mm) pads no group, so Album spacing doesn't either. The card's
+// gives reaches them, and the styled derive (GroupLayout.cpp) pads no group, so Album spacing doesn't either. The card's
 // other settings are read in every style and stay enabled: Show album duration (Rows' light headers and Grid's captions
 // draw it), the column header's Size and Accent (a bound panel's band takes them in every style) and Glass background.
 constexpr bool prefsListHeaderSettingsEnabled(StylesInUse styles) {

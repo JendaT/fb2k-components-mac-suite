@@ -11,7 +11,7 @@
 //  Rows and Grid. Rows draws in its own category, UI/SimPlaylistView+Rows.mm (Y6), at its own metrics; Grid in
 //  UI/SimPlaylistView+Grid.mm (Y9), with its geometry from GridLayout.h.
 //
-//  One panel can fix its own style with the layout parameter jl_style (p7-design D221, Core/PanelHostParams.h): the
+//  One panel can fix its own style with the layout parameter jl_style (p7-design D221, PanelHostParams.h): the
 //  controller folds every load through withLayoutStyle, so that panel ignores the stored display_style.
 //
 //  Header-only, no SDK and no Foundation. Tested by tests/DisplayStyleTests.cpp.

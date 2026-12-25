@@ -5,7 +5,7 @@
 //  The split of Local's results (U3-1 P6, H7; a test setting, search_split_local, off by default): Library, the tracks
 //  that came from the Media Library, and Elsewhere, the tracks only playlists hold, shown as "Only in Playlists" (S46).
 //
-//  The rule is the corpus's own (Core/CorpusDedup.h, as LocalSourceProvider.mm builds it): the library's tracks first,
+//  The rule is the corpus's own (CorpusDedup.h, as LocalSourceProvider.mm builds it): the library's tracks first,
 //  then the playlists', each track kept at its first place. So a Build's row says its scope: the rows below libraryRows
 //  (CorpusDedup::libraryKept()) are the library's. A track the library holds stays Library when a playlist holds it too,
 //  under another Unicode form of its path included (CorpusDedupTests); a library file a playlist reaches through another
