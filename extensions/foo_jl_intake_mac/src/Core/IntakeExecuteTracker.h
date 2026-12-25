@@ -124,6 +124,7 @@
 #include "intake/IntakeCommandArgs.h"
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeMutationResult.h"
+#include "intake/IntakeTagWriteForm.h"
 #include "IntakeNames.h"
 #include "IntakeProcess.h"
 
@@ -133,12 +134,6 @@ namespace intake JL_HIDDEN {
 
 inline constexpr const char *kRunFilePrefix = "execute-";
 inline constexpr const char *kTagWriteRunPrefix = "tagwrite-";
-
-// The forms of a real tag-apply (tag plan "CLI calls"): store and write are
-// --choices before and after placement.
-enum class TagWriteForm { Store, Write, Undo, Clear, Recover };
-const char *tagWriteFormWord(TagWriteForm form);  // "store", "write", "undo", "clear", "recover"
-bool parseTagWriteFormWord(std::string_view word, TagWriteForm &out);
 
 enum class RunFileKind {
     Run,     // <stem>.run
