@@ -308,8 +308,8 @@ TEST(aSlowSinkHoldsTheServerBack) {
     });
     const auto c = newClient({});
     std::size_t got = 0, ahead = 0;
-    const auto r = send(*c, {.url = server.url("/"), .idleTimeout = 300ms, .sink = [&](jl::ByteView v) {
-        if (got == 0) { std::this_thread::sleep_for(700ms); ahead = written; }   // longer than the server may be silent
+    const auto r = send(*c, {.url = server.url("/"), .idleTimeout = 3s, .sink = [&](jl::ByteView v) {   // on a busy machine even this server is silent for 300 ms
+        if (got == 0) { std::this_thread::sleep_for(4s); ahead = written; }   // longer than the server may be silent
         got += v.size();
         return true;
     }})->wait();
