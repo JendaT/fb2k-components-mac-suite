@@ -17,8 +17,10 @@
 //  confirm removing it is safe.
 //
 
+// TEST_DEPS: src/Core/ColumnFitter.mm src/Core/ColumnMigration.mm
+
 #import <Foundation/Foundation.h>
-#import "../src/Core/ColumnDefinition.h"
+#import "ColumnsOverCore.h"
 #import "TestHarness.h"
 
 // -Wnonnull fires on a *literal* nil passed to a parameter inside an

@@ -4,10 +4,10 @@
 //
 //  The config-backed and SDK-backed half of ColumnDefinition.
 //
-//  ColumnDefinition itself is a pure model + JSON codec with no dependency on
-//  the foobar2000 SDK, which is what lets Tests/ColumnDefinitionTests.mm
-//  compile and run it standalone under clang. Everything that reads or writes
-//  the config store, or enumerates SDK column providers, lives here instead.
+//  ColumnDefinition itself has no dependency on the foobar2000 SDK, which is
+//  what lets Tests/ColumnDefinitionTests.mm compile and run it standalone.
+//  Everything that reads or writes the config store, or enumerates SDK column
+//  providers, is here instead, over core's columns::Store and ColumnProviders.h.
 //
 //  The separation has to be at file scope — see the note in GroupPresetStore.h
 //  for why a link-time stub or a fake SDK header on -I cannot substitute.
@@ -21,11 +21,10 @@
 //    kColumnsCorrupt, kCustomColumnsCorrupt, kRowsColumnsCorrupt — a malformed
 //                     document, kept before anything replaces it.
 //  What each stored column is, and what's done with a document that can't be relied
-//  on, is decided in ColumnMigration.h, with no SDK, under table tests. This file is
-//  the config keys, the provider enumeration and the console.
+//  on, is decided in core/simplaylist/ColumnDocuments.h, under table tests.
 //
 //  The first read of any of this in a launch also moves what's stored to stable ids
-//  (ColumnMigration.h), before anything can act on the answer. So that happens before a
+//  (columns::migrate), before anything can act on the answer. So that happens before a
 //  panel reads its columns, with every provider loaded (docs/DEVLOG.md, startup order).
 //  It runs once per launch: if it stops it says why in the console, changes nothing further,
 //  and the next launch carries on.
@@ -43,7 +42,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface ColumnDefinition (Store)
 
 // A set's column layout from config, resolved by id, or the defaults: see
-// +[ColumnMigration loadLayout:withIO:builtins:sdk:defaults:readOnly:] for which, and whether it
+// columns::loadLayout for which, and whether it
 // may be saved. Writes nothing to either document. A repair it reports is for the owner of the
 // live layout to save. With readOnly (a Display Style preview) no .corrupt copy is made, no repair
 // is reported, and nothing goes to the console: the next ordinary load does all three.
@@ -75,14 +74,14 @@ NS_ASSUME_NONNULL_BEGIN
                   positionDependent:(BOOL *)outPositionDependent;
 
 // User-defined custom columns (the catalogue, stored under kCustomColumns), for an editor:
-// see +[ColumnMigration catalogueForEditingWithIO:]. Empty if there are none, or none can be
+// see columns::catalogueForEditing. Empty if there are none, or none can be
 // read, and then it can't be saved either.
 + (ColumnCatalogueEdit *)customColumnEdit;
 
 // The same list, to show and not to save.
 + (NSArray<ColumnDefinition *> *)customColumns;
 
-// The catalogue's one writer: see +[ColumnMigration saveCatalogueEdit:withIO:priorState:]. YES
+// The catalogue's one writer: see columns::saveCatalogueEdit. YES
 // if it's saved, and the edit then has any ids that were given. Says in the console if not.
 + (BOOL)saveCustomColumnEdit:(ColumnCatalogueEdit *)edit;
 

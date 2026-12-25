@@ -15,7 +15,7 @@
 //  A document that can't be read or kept leaves its table disabled, with a line in place of its hint that says so.
 //
 //  No SDK (Scripts/check_sdk_free.sh): the store is what has one. Tested by Tests/SimPlaylistColumnsPageTests.mm over
-//  ColumnMigration's own rules.
+//  core's own rules (core/simplaylist/ColumnDocuments.h).
 //
 
 #pragma once

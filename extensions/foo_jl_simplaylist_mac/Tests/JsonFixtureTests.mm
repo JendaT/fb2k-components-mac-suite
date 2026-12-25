@@ -6,9 +6,9 @@
 //  over core/simplaylist/tests/fixtures/columns-json.tsv. ColumnDefinitionTests.mm holds the rules; this holds every answer
 //  to what was recorded.
 //
-// TEST_DEPS: src/Core/ColumnDefinition.mm
+// TEST_DEPS: src/Core/ColumnDefinition.mm src/Core/ColumnFitter.mm src/Core/ColumnMigration.mm
 
-#import "../src/Core/ColumnDefinition.h"
+#import "ColumnsOverCore.h"
 #include "TestHarness.h"
 #include "simplaylist/tests/FixtureFile.h"
 

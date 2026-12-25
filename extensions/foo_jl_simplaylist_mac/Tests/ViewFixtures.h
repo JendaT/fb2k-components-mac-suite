@@ -374,7 +374,7 @@ inline simplaylist::SimPlaylistSettings settings(long headerStyle = 0, bool glas
 }
 
 // 150 and 60 points: with the default 80-point group column, 290 in all.
-inline NSArray<ColumnDefinition *> *columns() {
+inline NSArray<ColumnDefinition *> *viewColumns() {
     return @[[ColumnDefinition columnWithName:@"Title" pattern:@"%title%" width:150 alignment:ColumnAlignmentLeft],
              [ColumnDefinition columnWithName:@"Time" pattern:@"%length%" width:60 alignment:ColumnAlignmentRight]];
 }
@@ -428,7 +428,7 @@ inline HostedView hostedView(NSSize visible, const simplaylist::SimPlaylistSetti
     host.view = [[(viewClass ?: [CountingPlaylistView class]) alloc]
         initWithFrame:NSMakeRect(0, 0, visible.width, visible.height)];
     host.view.delegate = host.delegate;
-    host.view.columns = columns();
+    host.view.columns = viewColumns();
     host.source.columnCount = host.view.columns.count;
     [host.view applySettings:viewSettings];
     host.view.dataSource = host.source;

@@ -21,11 +21,11 @@
 //
 // TEST_DEPS: src/UI/SimPlaylistColumnsPage.mm src/UI/SimPlaylistPrefsPage.mm src/UI/SimPlaylistPrefsCards.mm
 // TEST_DEPS: src/UI/SimPlaylistShellPreview.mm
-// TEST_DEPS: src/Core/ColumnDefinition.mm src/Core/ColumnMigration.mm src/Core/SimPlaylistNotifications.mm
+// TEST_DEPS: src/Core/ColumnDefinition.mm src/Core/ColumnFitter.mm src/Core/ColumnMigration.mm src/Core/SimPlaylistNotifications.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>
-#import "../src/Core/ColumnMigration.h"
+#import "ColumnsOverCore.h"
 #include "simplaylist/PrefsText.h"
 #include "../src/Core/CoreNames.h"
 #import "../src/Core/SimPlaylistNotifications.h"

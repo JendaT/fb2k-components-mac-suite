@@ -286,7 +286,7 @@ void testWidthSettersSizeDocument() {
     CHECK(host.view.redrawRequests >= 3, "each asked for a redraw");
 
     g_context = "the width setters, back under the clip";
-    host.view.columns = columns();
+    host.view.columns = viewColumns();
     CHECK_SIZE(host.view.frame.size, kVisible.width, 100 * kRow, "150 + 210 + 20 is under 400: the visible width");
     [host.view resetCounts];
     host.view.groupColumnWidth = 150;

@@ -8,6 +8,7 @@
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeStoreSdk -I@PROJECT@/Tests/FakeStoreSdk/foobar2000
 // TEST_DEPS: src/Core/ColumnDefinition.mm src/Core/ColumnMigration.mm
+// TEST_DEPS: ../../core/simplaylist/fb2k/ConfigStore.cpp ../../core/simplaylist/fb2k/ColumnProviders.cpp
 
 #import "../src/Core/ColumnDefinitionStore.h"
 #import "../src/Core/ColumnMigration.h"

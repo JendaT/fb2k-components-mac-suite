@@ -2,12 +2,19 @@
 //  ColumnDefinition.h
 //  foo_simplaylist_mac
 //
-//  Column configuration model
+//  Column configuration model, for the Mac's header, view and pages. The rules and the JSON are core's
+//  (core/simplaylist/Columns.h, which also says why each is as it is). No foobar2000 SDK, so tests link it alone: what reads
+//  and writes the config is in ColumnDefinitionStore.h.
 //
 
 #pragma once
 
 #import <Foundation/Foundation.h>
+
+#ifdef __cplusplus
+#include "simplaylist/Columns.h"
+#include "CoreNames.h"
+#endif
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -53,7 +60,7 @@ extern NSString *const ColumnIdPrefixLegacy;
 
 @interface ColumnDefinition : NSObject <NSCopying>
 
-// Stable id, stored as "id". Nil until something gives it one. See ColumnMigration.h.
+// Stable id, stored as "id". Nil until something gives it one. See core's ColumnDocuments.h.
 @property (nonatomic, copy, nullable) NSString *identifier;
 
 @property (nonatomic, readonly) ColumnPresentation presentation;
@@ -88,12 +95,6 @@ extern NSString *const ColumnIdPrefixLegacy;
 // at load and never stored.
 @property (nonatomic, assign) BOOL hidden;
 
-// The stored entry as it was read, so fields this build doesn't know survive a save (1.6.x's
-// clickable among them). Set by the parser, kept by a copy, and read only by the encoder, where
-// the known fields win. A column made here has none, and so does one going into the other
-// document: a catalogue entry's fields stay in the catalogue, a layout entry's in the layout.
-@property (nonatomic, copy, nullable) NSDictionary *storedFields;
-
 // Factory methods
 + (instancetype)columnWithName:(NSString *)name
                        pattern:(NSString *)pattern
@@ -105,10 +106,6 @@ extern NSString *const ColumnIdPrefixLegacy;
                          width:(CGFloat)width
                      alignment:(ColumnAlignment)alignment
                     autoResize:(BOOL)autoResize;
-
-// Parse alignment from string
-+ (ColumnAlignment)alignmentFromString:(NSString *)str;
-+ (NSString *)stringFromAlignment:(ColumnAlignment)alignment;
 
 // Built-in column templates offered by the column chooser menu. Hardcoded and
 // config-free; the SDK-provided columns are appended by the Store category.
@@ -125,14 +122,8 @@ extern NSString *const ColumnIdPrefixLegacy;
 // column (RowsBand.h).
 + (BOOL)rowsSizesToText:(NSArray<ColumnDefinition *> *)columns;
 
-// Playing, Title and Artist, which Rows draws in every row's text block and so doesn't take as columns.
-+ (BOOL)rowsAlwaysShows:(ColumnDefinition *)column;
-// The three, in that order.
+// Playing, Title and Artist, which Rows draws in every row's text block and so doesn't take as columns, in that order.
 + (NSArray<ColumnDefinition *> *)rowsAlwaysShownColumns;
-
-// Config-backed and SDK-backed accessors (the layout loader, +customColumns,
-// +columnsFromSDKProviders and the catalogue's save) live in ColumnDefinitionStore.h,
-// so this file stays free of the foobar2000 SDK and can be unit-tested standalone.
 
 #pragma mark - Pure transforms
 
@@ -154,7 +145,7 @@ extern NSString *const ColumnIdPrefixLegacy;
 
 // A set's layout with one of its chooser's items, or one of its own shown columns, taken on or off: the header menu's
 // choice and the Columns page's check alike. Off takes out the column it stands for; on adds a copy after the others, with
-// none of a catalogue entry's fields from a later version (storedFields). nil for the last column List shows, which stays.
+// none of a catalogue entry's fields from a later version (Column::stored). nil for the last column List shows, which stays.
 + (nullable NSArray<ColumnDefinition *> *)layout:(NSArray<ColumnDefinition *> *)layout
                                     togglingItem:(ColumnDefinition *)item
                                         allItems:(NSArray<ColumnDefinition *> *)items
@@ -174,74 +165,27 @@ extern NSString *const ColumnIdPrefixLegacy;
                                  allItems:(NSArray<ColumnDefinition *> *)items;
 
 // Whether the menu may toggle that item: anything but taking off the last column a panel
-// shows. List's with nothing shown can't be saved (+[ColumnMigration saveLayout:ofSet:withIO:]).
+// shows. List's with nothing shown can't be saved (columns::saveLayout).
 + (BOOL)canToggleChooserItem:(ColumnDefinition *)item
                    inColumns:(NSArray<ColumnDefinition *> *)columns
                     allItems:(NSArray<ColumnDefinition *> *)items;
 
-// Strip the legacy "$if(%isplaying%,>,)" pattern from Playing columns, now that
-// SimPlaylistView draws the indicator natively. Returns nil when no column
-// needed migrating.
-// TODO: This migration for Playing column can be removed in future. Let's keep it until end of 2026.
-+ (nullable NSArray<ColumnDefinition *> *)columnsByMigratingLegacyPlayingPattern:
-    (NSArray<ColumnDefinition *> *)columns;
-
-// The built-in Key column stored with the pattern it had up to 2.0.1, which found no key in an MP3: given today's
-// (TagEdit::kKeyPattern). By its id, or its name in a layout from before ids. Any other pattern, and a custom column, is the
-// user's. Returns nil when no column needed migrating.
-+ (nullable NSArray<ColumnDefinition *> *)columnsByMigratingOldKeyPattern:(NSArray<ColumnDefinition *> *)columns;
-
-// Give the stretch (autoResize) columns the room the others leave in `available`,
-// keeping their proportions. The widths are always written: a move left out for being small
-// leaves the columns wider than the panel. With no stretch column or no room left it changes
-// nothing.
-//
-// The 1 pt threshold is only for the redraw. *undrawn is how far the widths have moved in all
-// since the last redraw, kept by the caller, because a slow drag moves them a little per call
-// and what's on screen mustn't drift. YES, and it starts over, once that's more than 1 pt.
-+ (BOOL)fitStretchColumns:(NSArray<ColumnDefinition *> *)columns
-                  toWidth:(CGFloat)available
-                  undrawn:(CGFloat *)undrawn;
-
-#pragma mark - JSON codec
-
-// Parse columns from JSON string. Nil on corrupt or unusable input, including a document
-// with entries and none of them usable. @[] for a real empty list. Individual entries
-// with wrong types are skipped, and *outSkipped says how many: rewriting the document
-// from the result loses them. Each column's storedFields is its entry.
+// Nil on corrupt or unusable input, including a document with entries and none of them usable. @[] for a real empty list.
++ (nullable NSArray<ColumnDefinition *> *)parseColumnsJSON:(nullable NSString *)jsonString;
+// And how many entries of the document it left out.
 + (nullable NSArray<ColumnDefinition *> *)parseColumnsJSON:(nullable NSString *)jsonString
                                             skippedEntries:(nullable NSUInteger *)outSkipped;
-+ (nullable NSArray<ColumnDefinition *> *)parseColumnsJSON:(nullable NSString *)jsonString;
-
-// The same with every failure as an empty array, for a caller that has a fallback and
-// writes nothing as a result. Anything else needs to tell corrupt from empty.
-+ (NSArray<ColumnDefinition *> *)columnsFromJSON:(NSString *)jsonString;
-
-// Serialize columns to JSON string, or nil on failure. The same as over nothing stored: the
-// root holds "columns" and this build's "schema".
-//
-// Nil rather than @"" deliberately: ConfigHelper documents that storing an
-// empty string is the config store's DELETE idiom, so a caller that wrote the
-// empty-string failure value straight through would erase the user's saved
-// layout. This now matches +[GroupPreset presetsToJSON:activeIndex:], which
-// the two functions previously disagreed about despite being mirror images.
-+ (nullable NSString *)columnsToJSON:(NSArray<ColumnDefinition *> *)columns;
-
-// The same, over the stored document, so a later version's fields survive this build's save,
-// as group_presets' do (+[GroupPreset presetsToJSON:activeIndex:overJSON:]):
-//   - Each entry starts from its column's storedFields, and the known fields always win: name,
-//     pattern, width and alignment are written; auto_resize only when YES and id only when not
-//     empty, and either is taken out when not, even if the stored entry had it.
-//   - The root starts from storedJSON's, and "columns" is this build's. "schema" is the higher
-//     of the stored one and this build's, so a later version's number stays.
-//   - A stored root that doesn't parse or isn't an object keeps nothing, and a "schema" that
-//     isn't a number counts as absent.
-// Keys are written sorted, so the same columns over the same document give the same bytes
-// however either was put together. 1.6.x reads "columns" and each entry's named fields only
-// (Tests/ColumnMigrationTests.mm's frozen copy), so it reads what this writes the same.
-+ (nullable NSString *)columnsToJSON:(NSArray<ColumnDefinition *> *)columns
-                            overJSON:(nullable NSString *)storedJSON;
 
 @end
+
+#ifdef __cplusplus
+// The core object this one shows, which other lists may share. An id or a pattern set on it alone isn't seen here.
+JL_HIDDEN const columns::ColumnPtr &coreColumn(ColumnDefinition *column);
+JL_HIDDEN columns::Columns coreColumns(NSArray<ColumnDefinition *> *_Nullable columns);
+// The objects that show these: the ones among known, and new ones for the rest.
+JL_HIDDEN NSArray<ColumnDefinition *> *columnDefinitions(const columns::Columns &columns, NSArray<ColumnDefinition *> *_Nullable known = nil);
+// Whether every text in them is Unicode. Others can't be stored.
+JL_HIDDEN bool canBeStored(NSArray<ColumnDefinition *> *columns);
+#endif
 
 NS_ASSUME_NONNULL_END
