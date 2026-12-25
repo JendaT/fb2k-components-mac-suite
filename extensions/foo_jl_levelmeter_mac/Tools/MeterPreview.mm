@@ -524,6 +524,15 @@ int main(int argc, const char **argv) {
         ppm.needleLayout = NeedleLayout::Single;
         ppm.needle = NeedleBallistics::PpmNordic;
         gallery.add("analog_ppm_nordic_single", 110, 74, ppm, between);
+        // Stereo rows in the colours between the ones above, and numbers
+        // shrunk to thin bars.
+        Snapshot weak = clipped;
+        weak.correlation = 0.1f;
+        weak.balanceDb = -2.0f;
+        DisplaySettings thin = d;
+        thin.showLoudness = false;
+        thin.textScale = 1.4;
+        gallery.add("digital_thin_weak_correlation", 60, 200, thin, weak);
         return gallery.finish();
     }
 }
