@@ -264,6 +264,16 @@ int main(void) {
         CHECK_EQ(sel.focus, 5, "focus advanced");
     }
     {
+        g_context = "moveFocus-extend-without-anchor";
+        const LayoutModel flat = makeFlatLayout(6);
+        SelectionModel sel(flat);
+        sel.focus = 3;
+        sel.moveFocusBy(1, true);
+        checkSelection(sel, rangeSet(3, 4), "shift+down with a focus only extends from the focus");
+        CHECK_EQ(sel.anchor, 3, "the focus becomes the anchor");
+        CHECK_EQ(sel.focus, 4, "focus advanced");
+    }
+    {
         g_context = "moveFocus-no-focus";
         SelectionModel sel(layout);
         int64_t row = sel.moveFocusBy(1, false);
@@ -386,6 +396,17 @@ int main(void) {
         CHECK(!sel.commitHeldClick(), "a new press drops what the last one held");
         sel.holdClickOnPress();
         CHECK(!sel.commitHeldClick(), "and with nothing pressed there's nothing to hold");
+    }
+    {
+        g_context = "held-click-pressed-again";
+        SelectionModel sel(layout);
+        sel.add({0, 6});
+        sel.press(2, nullptr);
+        sel.holdClickOnPress();
+        sel.press(5, nullptr);
+        CHECK(!sel.commitHeldClick(), "the second press doesn't take over the click the first one held");
+        checkSelection(sel, rangeSet(0, 5), "so the selection stays");
+        CHECK_EQ(sel.pressed(), 5, "the second press is the one that counts");
     }
     {
         g_context = "held-click-gone";
