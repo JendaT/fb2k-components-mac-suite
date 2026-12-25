@@ -33,7 +33,8 @@ JL_COMPONENT_BEGIN(simplaylist)
 class PlaylistKindsHost {
 public:
     virtual ~PlaylistKindsHost() = default;
-    // Calls changed() for each change of the key it hears of, until unwatch.
+    // Calls changed() for each change of the key it hears of, until unwatch. On any thread: foobar2000 doesn't say on which
+    // its notify runs.
     virtual void watch(std::function<void()> changed) = 0;
     virtual void unwatch() = 0;
     virtual std::string readMarks() = 0;

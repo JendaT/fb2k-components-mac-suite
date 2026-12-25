@@ -29,7 +29,14 @@ void PlaylistKindsReader::start() {
     m_started = true;
     m_executor.postMain(m_life.guard([this] {
         if (m_stopped) return;
-        m_host.watch([this] { changed(); });
+        // From another thread a hop first, as changed() reads what main writes.
+        m_host.watch([this, &executor = m_executor, later = Task(m_life.guard([this] { changed(); }))] {
+            if (executor.onMain()) {
+                changed();
+            } else {
+                executor.postMain(later);
+            }
+        });
         readKey();
     }));
 }

@@ -115,6 +115,33 @@ void testChanges() {
     EXPECT(rig, "marks changed, read, linked 1, marks changed", "told, then the reread's own");
 }
 
+void testNotifyOffMain() {
+    g_context = "a notify on another thread";
+    Rig rig;
+    rig.reader.start();
+    rig.executor.runMain();
+    rig.host.took();
+    const auto heardBy = [&](bool worker) {
+        if (worker) {
+            rig.executor.post(jl::Priority::Default, rig.host.notify);
+            rig.executor.runWorkers();
+        } else {
+            rig.host.notify();
+        }
+        rig.executor.postMain([&] { rig.host.log.push_back("next"); });
+        rig.executor.runMain();
+    };
+    heardBy(false);
+    EXPECT(rig, "read, linked 0, next", "on main the read is the next hop");
+    heardBy(true);
+    EXPECT(rig, "next, read, linked 0", "from elsewhere it asks once it is on main");
+    rig.executor.post(jl::Priority::Default, rig.host.notify);
+    rig.executor.runWorkers();
+    rig.reader.stop();
+    rig.executor.runMain();
+    EXPECT(rig, "unwatch", "and not after a stop");
+}
+
 void testKinds() {
     g_context = "kinds";
     Rig rig;
@@ -210,6 +237,7 @@ void testStop() {
 int main() {
     testStart();
     testChanges();
+    testNotifyOffMain();
     testKinds();
     testRadioMark();
     testBrowserKind();
