@@ -69,23 +69,22 @@ See [docs/vectorscope.md](../../docs/vectorscope.md) for the full settings refer
 ```
 foo_jl_vectorscope_mac/
 ├── src/
-│   ├── Core/
-│   │   ├── VectorscopeConfig.h        # Config keys, enums, defaults, configStore accessors
-│   │   └── VectorscopeThemes.h        # Color theme presets
 │   ├── UI/
 │   │   ├── VectorscopeView.h/mm        # Grid, correlation bars, trace layer
-│   │   ├── VectorscopeController.h/mm  # View controller, 60 fps timer, glass background, quit handling
-│   │   └── VectorscopePreferences.h/mm # Preferences page
+│   │   ├── VectorscopeController.h/mm  # View controller, 60 fps timer, glass background
+│   │   └── VectorscopePreferences.h/mm # Preferences page: controls for the rows in core
 │   ├── Integration/
-│   │   ├── ScopeSource.h/cpp          # Stereo sample pull from the visualisation stream (SDK boundary)
+│   │   ├── ComponentInfo.h            # Names for the About text, the layout and the info popover
 │   │   └── Main.mm                    # UI element and component registration
 │   ├── fb2k_sdk.h                     # SDK configuration
 │   └── Prefix.pch                     # Precompiled header
 ├── Tests/
 │   ├── ScopeReferenceTests.mm         # The whole panel against fixtures/, on a fake SDK
+│   ├── PreferencesReferenceTests.mm   # The preferences page against fixtures/
+│   ├── Reference.h                    # Recording and comparing, for both
 │   ├── ScopeSignal.h                  # The audio behind fixtures/
-│   ├── FakeSdk/                       # Settings store and stream for ScopeReferenceTests
-│   ├── fixtures/                      # Settings, themes, bar readings, trace pixels, pictures
+│   ├── FakeSdk/                       # Settings store and stream for these tests
+│   ├── fixtures/                      # Settings, themes, page, bar readings, trace pixels, pictures
 │   └── TestHarness.h
 ├── Resources/
 │   └── Info.plist
@@ -96,13 +95,20 @@ core/vectorscope/                      # From the repository's root
 ├── StereoAnalysis.h/cpp               # Goniometer mapping, correlation, band split, auto gain
 ├── PhosphorBuffer.h/cpp               # Afterglow intensity buffer and color table
 ├── ScopeLayout.h                      # Scope and correlation meter geometry
+├── ScopeSettings.h/cpp                # Stored keys, ranges, defaults, and the settings the panel works with
+├── ScopeThemes.h/cpp                  # Color theme presets
+├── ScopePage.h/cpp                    # The preferences page's rows: labels, ranges, rules
+├── StreamReady.h                      # How long a new stream took to have audio
+├── fb2k/
+│   ├── ScopeSource.h/cpp              # Stereo sample pull from the visualisation stream
+│   └── ScopeHost.h/cpp                # Settings store, change and quit notices, GUIDs
 └── tests/
 ```
 
 ## Technical Details
 
 - Samples come from `visualisation_stream_v2::get_chunk_absolute`; each frame reads the audio played since the previous frame.
-- `StereoAnalysis`, `PhosphorBuffer`, and `ScopeLayout` in `core/vectorscope` have no SDK or Cocoa dependency and are unit-tested standalone; the tests gate the build.
+- Everything in `core/vectorscope` outside `fb2k/` has no SDK or Cocoa dependency and is unit-tested standalone; the tests gate the build.
 - The trace is a CPU intensity buffer (faded and added to each frame), color-mapped and shown as a layer image above the Core Graphics grid.
 - A 60 fps `NSTimer` drives the view; it pauses when the view is hidden. The stream is kept while the view is in a window, because a new stream has no audio for the first seconds, and released when it leaves the window so the core can stop the visualisation backend.
 - An `initquit` service releases all live streams before service teardown; holding a stream through shutdown aborts the app.
