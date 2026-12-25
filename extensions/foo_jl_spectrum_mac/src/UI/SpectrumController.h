@@ -14,7 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface SpectrumController : NSViewController <SpectrumViewDelegate>
 
-// The layout parameters foobar2000 passes at instantiate (Core/ShellHostParams.h):
+// The layout parameters foobar2000 passes at instantiate (core/spectrum/HostPresentation.h):
 // JL Shell's jl_host and jl_slot. nil, or no jl_host=shell, is a classic panel,
 // as is -init (the full-screen window's controller).
 - (instancetype)initWithParameters:(nullable NSDictionary *)parameters;

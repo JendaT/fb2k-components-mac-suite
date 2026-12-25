@@ -5,10 +5,11 @@
 
 #import "SpectrumController.h"
 #include "../../../../shared/PixelSnap.h"
-#include "../Core/ShellHostParams.h"
+#include "Bridge.h"
 #include "../Core/SpectrumAnalyzer.h"
 #include "../Core/SpectrumConfig.h"
 #include "../Integration/SpectrumSource.h"
+#include "spectrum/HostPresentation.h"
 #include <memory>
 #include <vector>
 #include <mutex>
@@ -27,7 +28,7 @@
     NSVisualEffectView *_glassEffectView;
     // From the host's parameters at init; never saved, never changed by a
     // settings reload. Classic unless JL Shell hosts the panel.
-    spectrum_host::SlotPresentation _presentation;
+    jl::spectrum::SlotPresentation _presentation;
     // The "first live frame" console line: when the panel was last shown and
     // whether playback was running then.
     CFTimeInterval _timerStartedAt;  // startTimer's time, until the first tick
@@ -144,7 +145,7 @@ namespace {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _analyzer = std::make_unique<SpectrumAnalyzer>(std::make_unique<SpectrumSource>());
-        _presentation = spectrum_host::presentationFor(spectrum_host::fromParameters(parameters));
+        _presentation = jl::spectrum::presentationFor(jl::hostSlot(jl::hostParameters(parameters)));
     }
     return self;
 }

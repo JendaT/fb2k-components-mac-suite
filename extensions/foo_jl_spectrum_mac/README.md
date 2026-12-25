@@ -73,8 +73,7 @@ foo_jl_spectrum_mac/
 │   │   ├── SpectrumReader.h         # Where the analyzer gets its audio from (interface)
 │   │   ├── SpectrumSettings.h       # Enums, limits, defaults, frequency scales (SDK-free)
 │   │   ├── SpectrumConfig.h         # Config keys, configStore accessors
-│   │   ├── SpectrumThemes.h         # Color theme presets
-│   │   └── ShellHostParams.h        # JL Shell's jl_host / jl_slot parameters (SDK-free)
+│   │   └── SpectrumThemes.h         # Color theme presets
 │   ├── UI/
 │   │   ├── SpectrumView.h/mm        # Core Graphics rendering (bars, curve, grids)
 │   │   ├── SpectrumController.h/mm  # View controller, display link / timer, glass background, quit handling

@@ -46,7 +46,7 @@ namespace {
     class spectrum_ui_element : public ui_element_mac {
     public:
         // arg wraps the layout parameters (JL Shell's jl_host and jl_slot);
-        // the controller parses them (Core/ShellHostParams.h).
+        // the controller parses them (core/spectrum/HostPresentation.h).
         service_ptr instantiate(service_ptr arg) override {
             @autoreleasepool {
                 NSDictionary* params = nil;
