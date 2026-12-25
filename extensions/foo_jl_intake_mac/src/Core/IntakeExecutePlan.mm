@@ -5,9 +5,8 @@
 
 #include "IntakeExecutePlan.h"
 
-#include "IntakeJsonNS.h"
-
 #include "IntakeDecorationMap.h"
+#include "intake/IntakeJson.h"
 #include "intake/IntakePath.h"
 
 #include <algorithm>
@@ -22,26 +21,11 @@ namespace {
 
 const char *const kArrow = " \xE2\x86\x92 ";  // " U+2192 "
 
-std::string fromNS(NSString *s) {
-    const char *c = s.UTF8String;
-    return c ? std::string(c) : std::string();
-}
-
-bool readString(NSDictionary *row, NSString *key, std::string &out) {
-    id v = row[key];
-    if (![v isKindOfClass:[NSString class]]) return false;
-    out = fromNS(v);
-    return true;
-}
-
-bool readCount(NSDictionary *row, NSString *key, long long &out) {
-    id v = row[key];
-    if (![v isKindOfClass:[NSNumber class]]) return false;
-    if (CFGetTypeID((__bridge CFTypeRef)v) == CFBooleanGetTypeID()) return false;
-    if (CFNumberIsFloatType((__bridge CFNumberRef)v)) return false;
-    const long long n = [v longLongValue];
-    if (n < 0) return false;
-    out = n;
+// A JSON integer that is not negative.
+bool readCount(const Json *value, long long &out) {
+    const std::optional<std::int64_t> n = value ? value->asInt() : std::nullopt;
+    if (!n || *n < 0) return false;
+    out = *n;
     return true;
 }
 
@@ -60,28 +44,24 @@ std::string labelFor(const ActionRoot &root, const DryRunRow *row) {
 
 } // anonymous namespace
 
-DryRunParse parseDryRunRows(const Json &json) {
-    const id data = foundationValue(json);
+DryRunParse parseDryRunRows(const Json &data) {
     DryRunParse out;
-    if (![data isKindOfClass:[NSArray class]]) return out;
+    const Json::Array *list = data.asArray();
+    if (!list) return out;
     out.isArray = true;
     std::unordered_set<std::string> seen;
-    for (id entry in (NSArray *)data) {
-        if (![entry isKindOfClass:[NSDictionary class]]) {
-            out.skipped++;
-            continue;
-        }
-        NSDictionary *d = entry;
+    for (const Json &entry : *list) {
         DryRunRow row;
-        if (!readString(d, @"id", row.id) || row.id.empty() || !seen.insert(row.id).second) {
+        row.id = textOrEmpty(entry.find("id"));
+        if (row.id.empty() || !seen.insert(row.id).second) {
             out.skipped++;
             continue;
         }
-        readString(d, @"root_path", row.rootPath);
-        readString(d, @"target_path", row.targetPath);
-        row.hasFiles = readCount(d, @"files", row.files);
-        row.hasArtifacts = readCount(d, @"artifacts", row.artifacts);
-        row.hasShadows = readCount(d, @"skipped_shadows", row.skippedShadows);
+        row.rootPath = textOrEmpty(entry.find("root_path"));
+        row.targetPath = textOrEmpty(entry.find("target_path"));
+        row.hasFiles = readCount(entry.find("files"), row.files);
+        row.hasArtifacts = readCount(entry.find("artifacts"), row.artifacts);
+        row.hasShadows = readCount(entry.find("skipped_shadows"), row.skippedShadows);
         out.rows.push_back(std::move(row));
     }
     return out;
