@@ -78,6 +78,7 @@ FileInfo infoOf(const Stat& s, std::string_view name) {
     FileInfo i;
     i.type = S_ISREG(s.st_mode) ? FileInfo::Type::File : S_ISDIR(s.st_mode) ? FileInfo::Type::Folder : S_ISLNK(s.st_mode) ? FileInfo::Type::Link : FileInfo::Type::Other;
     i.size = i.type == FileInfo::Type::File ? static_cast<std::uint64_t>(s.st_size) : 0;
+    i.allocated = i.type == FileInfo::Type::File ? static_cast<std::uint64_t>(s.st_blocks) * 512 : 0;
     i.modified = timeOf(s.st_mtimespec);
     i.volume = static_cast<std::uint32_t>(s.st_dev);
     i.id = s.st_ino;
@@ -275,32 +276,39 @@ public:
         return targetOf(path);
     }
     Result<std::vector<FolderEntry>> list(const std::string& folder) override {
-        if (const auto e = badPath(folder)) return *e;
-        DIR* dir = ::opendir(folder.c_str());
-        if (!dir) {
-            Stat s{};
-            if (errno == ENOTDIR && ::stat(folder.c_str(), &s) == 0) return failed(folder, "not a folder");
-            errno = errno == 0 ? ENOTDIR : errno;
-            return failure(folder);
-        }
         std::vector<FolderEntry> out;
         int broken = 0;
-        while (true) {
-            errno = 0;
-            const dirent* e = ::readdir(dir);
-            if (!e) { broken = errno; break; }
-            const std::string_view name = e->d_name;
-            if (name == "." || name == "..") continue;
+        const Status read = eachEntry(folder, [&](int dir, const dirent& e) {
             Stat s{};
-            if (::fstatat(::dirfd(dir), e->d_name, &s, AT_SYMLINK_NOFOLLOW) == 0) { out.push_back({std::string(name), infoOf(s, name)}); continue; }
-            if (errno == ENOENT) continue;                         // gone since
-            broken = errno;
-            break;
-        }
-        ::closedir(dir);
+            if (::fstatat(dir, e.d_name, &s, AT_SYMLINK_NOFOLLOW) == 0) out.push_back({e.d_name, infoOf(s, e.d_name)});
+            else if (errno != ENOENT) broken = errno;              // otherwise gone since
+            return broken == 0;
+        });
+        if (!read) return read.error();
         // Half a list would pass for files that were deleted.
         if (broken != 0) return failure(folder, broken);
         return out;
+    }
+    Status visit(const std::string& folder, const std::function<bool(const std::string&, FileInfo::Type)>& each) override {
+        int broken = 0;
+        const Status read = eachEntry(folder, [&](int dir, const dirent& e) {
+            FileInfo::Type type = FileInfo::Type::Other;
+            if (e.d_type == DT_REG) type = FileInfo::Type::File;
+            else if (e.d_type == DT_DIR) type = FileInfo::Type::Folder;
+            else if (e.d_type == DT_LNK) type = FileInfo::Type::Link;
+            else if (e.d_type == DT_UNKNOWN) {                     // some shares don't tell
+                Stat s{};
+                if (::fstatat(dir, e.d_name, &s, AT_SYMLINK_NOFOLLOW) != 0) { broken = errno == ENOENT ? 0 : errno; return broken == 0; }
+                type = infoOf(s, e.d_name).type;
+            }
+            return each(e.d_name, type);
+        });
+        if (read && broken != 0) return failure(folder, broken);
+        return read;
+    }
+    bool isExecutable(const std::string& path) override {
+        Stat s{};
+        return !badPath(path) && ::stat(path.c_str(), &s) == 0 && S_ISREG(s.st_mode) && ::access(path.c_str(), X_OK) == 0;
     }
 
     Status makeFolder(const std::string& path, bool parents, bool privateToUser) override {
@@ -317,28 +325,8 @@ public:
         // Another thread may have been faster.
         return done(::mkdir(path.c_str(), mode) == 0 || (errno == EEXIST && ::stat(path.c_str(), &s) == 0 && S_ISDIR(s.st_mode)), path);
     }
-    Status rename(const std::string& from, const std::string& to, bool replace) override {
-        for (const std::string& p : {from, to}) if (const auto e = badPath(p)) return *e;
-        Stat a{}, b{};
-        if (::lstat(from.c_str(), &a) != 0) return failure(from);
-        if (from == to) return std::monostate{};
-        const bool exists = ::lstat(to.c_str(), &b) == 0;
-        const bool same = exists && a.st_dev == b.st_dev && a.st_ino == b.st_ino
-            && (S_ISDIR(a.st_mode) || a.st_nlink == 1 || isSameEntry(from, to));   // only the case of the name changes
-        if (exists && !same) {
-            if (!replace) return failure(to, EEXIST);
-            if (S_ISDIR(a.st_mode) != S_ISDIR(b.st_mode)) return failed(to, "of another kind");
-            if (!S_ISDIR(b.st_mode) && !S_ISLNK(b.st_mode) && ::access(to.c_str(), W_OK) != 0) return failure(to);
-        }
-        if (replace || same) {
-            if (::rename(from.c_str(), to.c_str()) == 0) return std::monostate{};
-            return errno == ENOTEMPTY ? failure(to, EEXIST) : failure(errno == ENOENT ? parentOf(to) : to);
-        }
-        if (::renamex_np(from.c_str(), to.c_str(), RENAME_EXCL) == 0) return std::monostate{};
-        // Shares may not know this kind of rename. What appears between the look above and this one is replaced.
-        if (errno == ENOTSUP || errno == EINVAL) return done(::rename(from.c_str(), to.c_str()) == 0, to);
-        return failure(to);
-    }
+    Status rename(const std::string& from, const std::string& to, bool replace) override { return move(from, to, replace, false); }
+    Status replaceFile(const std::string& from, const std::string& to) override { return move(from, to, true, true); }
     Status copy(const std::string& from, const std::string& to) override {
         for (const std::string& p : {from, to}) if (const auto e = badPath(p)) return *e;
         const auto source = realPath(from);
@@ -398,6 +386,47 @@ public:
     }
 
 private:
+    // Entries until `each` returns false.
+    template <class Each> static Status eachEntry(const std::string& folder, const Each& each) {
+        if (const auto e = badPath(folder)) return *e;
+        DIR* dir = ::opendir(folder.c_str());
+        if (!dir) {
+            Stat s{};
+            if (errno == ENOTDIR && ::stat(folder.c_str(), &s) == 0) return failed(folder, "not a folder");
+            errno = errno == 0 ? ENOTDIR : errno;
+            return failure(folder);
+        }
+        const std::unique_ptr<DIR, int (*)(DIR*)> closed(dir, ::closedir);
+        while (true) {
+            errno = 0;
+            const dirent* e = ::readdir(dir);
+            if (!e) return done(errno == 0, folder);
+            const std::string_view name = e->d_name;
+            if (name != "." && name != ".." && !each(::dirfd(dir), *e)) return std::monostate{};
+        }
+    }
+    static Status move(const std::string& from, const std::string& to, bool replace, bool overReadOnly) {
+        for (const std::string& p : {from, to}) if (const auto e = badPath(p)) return *e;
+        Stat a{}, b{};
+        if (::lstat(from.c_str(), &a) != 0) return failure(from);
+        if (from == to) return std::monostate{};
+        const bool exists = ::lstat(to.c_str(), &b) == 0;
+        const bool same = exists && a.st_dev == b.st_dev && a.st_ino == b.st_ino
+            && (S_ISDIR(a.st_mode) || a.st_nlink == 1 || isSameEntry(from, to));   // only the case of the name changes
+        if (exists && !same) {
+            if (!replace) return failure(to, EEXIST);
+            if (S_ISDIR(a.st_mode) != S_ISDIR(b.st_mode)) return failed(to, "of another kind");
+            if (!overReadOnly && !S_ISDIR(b.st_mode) && !S_ISLNK(b.st_mode) && ::access(to.c_str(), W_OK) != 0) return failure(to);
+        }
+        if (replace || same) {
+            if (::rename(from.c_str(), to.c_str()) == 0) return std::monostate{};
+            return errno == ENOTEMPTY ? failure(to, EEXIST) : failure(errno == ENOENT ? parentOf(to) : to);
+        }
+        if (::renamex_np(from.c_str(), to.c_str(), RENAME_EXCL) == 0) return std::monostate{};
+        // Shares may not know this kind of rename. What appears between the look above and this one is replaced.
+        if (errno == ENOTSUP || errno == EINVAL) return done(::rename(from.c_str(), to.c_str()) == 0, to);
+        return failure(to);
+    }
     struct Opened { std::shared_ptr<Descriptor> file; off_t size; };
     static Result<Opened> open(const std::string& path) {
         if (const auto e = badPath(path)) return *e;

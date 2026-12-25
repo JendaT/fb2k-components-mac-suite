@@ -39,7 +39,9 @@ std::optional<FileInfo> infoOf(HANDLE file, std::string_view name) {
     FILE_ATTRIBUTE_TAG_INFO tag{};
     if (b.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) GetFileInformationByHandleEx(file, FileAttributeTagInfo, &tag, sizeof tag);
     FileInfo i = infoOf(b.dwFileAttributes, tag.ReparseTag, name);
+    FILE_STANDARD_INFO sizes{};
     if (i.type == FileInfo::Type::File) i.size = joined(b.nFileSizeHigh, b.nFileSizeLow);
+    if (i.type == FileInfo::Type::File && GetFileInformationByHandleEx(file, FileStandardInfo, &sizes, sizeof sizes)) i.allocated = static_cast<std::uint64_t>(sizes.AllocationSize.QuadPart);
     i.modified = timeOf(static_cast<std::int64_t>(joined(b.ftLastWriteTime.dwHighDateTime, b.ftLastWriteTime.dwLowDateTime)));
     i.volume = b.dwVolumeSerialNumber;
     i.id = joined(b.nFileIndexHigh, b.nFileIndexLow);
@@ -158,15 +160,15 @@ DWORD tagOf(const std::wstring& p) {
     return tag.ReparseTag;
 }
 
-Result<std::vector<FolderEntry>> entriesOf(HANDLE folder, const std::wstring& where, const std::string& path) {
+// Until `each` returns false.
+template <class Each> Status eachEntry(HANDLE folder, const std::wstring& where, const std::string& path, const Each& each) {
     BY_HANDLE_FILE_INFORMATION own{};
     if (!GetFileInformationByHandle(folder, &own)) return win::error(path);
-    std::vector<FolderEntry> out;
     std::vector<std::uint64_t> buffer(8192);
     for (bool first = true;; first = false) {
         if (!GetFileInformationByHandleEx(folder, first ? FileIdBothDirectoryRestartInfo : FileIdBothDirectoryInfo, buffer.data(), static_cast<DWORD>(buffer.size() * 8))) {
             const DWORD code = GetLastError();
-            if (code == ERROR_NO_MORE_FILES || (first && code == ERROR_FILE_NOT_FOUND)) return out;
+            if (code == ERROR_NO_MORE_FILES || (first && code == ERROR_FILE_NOT_FOUND)) return std::monostate{};
             return win::error(path, code);
         }
         const std::uint8_t* at = reinterpret_cast<const std::uint8_t*>(buffer.data());
@@ -179,10 +181,11 @@ Result<std::vector<FolderEntry>> entriesOf(HANDLE folder, const std::wstring& wh
                 if (e->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) tag = e->EaSize != 0 ? e->EaSize : tagOf(where + L'\\' + std::wstring(name));   // of a reparse point this field is the tag
                 f.info = infoOf(e->FileAttributes, tag, f.name);
                 if (f.info.type == FileInfo::Type::File) f.info.size = static_cast<std::uint64_t>(e->EndOfFile.QuadPart);
+                if (f.info.type == FileInfo::Type::File) f.info.allocated = static_cast<std::uint64_t>(e->AllocationSize.QuadPart);
                 f.info.modified = timeOf(e->LastWriteTime.QuadPart);
                 f.info.volume = own.dwVolumeSerialNumber;
                 f.info.id = static_cast<std::uint64_t>(e->FileId.QuadPart);
-                out.push_back(std::move(f));
+                if (!each(std::move(f))) return std::monostate{};
             }
             if (e->NextEntryOffset == 0) break;
             at += e->NextEntryOffset;
@@ -190,9 +193,19 @@ Result<std::vector<FolderEntry>> entriesOf(HANDLE folder, const std::wstring& wh
     }
 }
 
+Result<std::vector<FolderEntry>> entriesOf(HANDLE folder, const std::wstring& where, const std::string& path) {
+    std::vector<FolderEntry> out;
+    if (const Status read = eachEntry(folder, where, path, [&](FolderEntry&& e) { out.push_back(std::move(e)); return true; }); !read) return read.error();
+    return out;
+}
+
+constexpr DWORD kReadOnly = FILE_ATTRIBUTE_READONLY;
+// What can be set back. 0 would leave everything as it is.
+DWORD withoutReadOnly(DWORD attributes) { const DWORD rest = attributes & ~(kReadOnly | FILE_ATTRIBUTE_REPARSE_POINT); return rest ? rest : FILE_ATTRIBUTE_NORMAL; }
+
 bool deleteOne(const std::wstring& p, DWORD attributes) {
     // On the Mac the folder decides about deleting, not the file's own mark.
-    if (attributes & FILE_ATTRIBUTE_READONLY) SetFileAttributesW(p.c_str(), attributes & ~static_cast<DWORD>(FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_REPARSE_POINT));
+    if (attributes & kReadOnly) SetFileAttributesW(p.c_str(), withoutReadOnly(attributes));
     return (attributes & FILE_ATTRIBUTE_DIRECTORY ? RemoveDirectoryW(p.c_str()) : DeleteFileW(p.c_str())) != 0;
 }
 Status deleteTree(const std::wstring& p, const std::string& path) {
@@ -321,14 +334,16 @@ public:
         return targetOf(p.value(), path);
     }
     Result<std::vector<FolderEntry>> list(const std::string& folder) override {
-        const auto p = win::longPath(folder);
-        if (!p) return p.error();
-        const Handle h = openAny(p.value(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, true);
-        if (!h) return win::error(folder);
-        const auto info = infoOf(h.get(), {});
-        if (!info) return win::error(folder);
-        if (info->type != FileInfo::Type::Folder) return failed(folder, "not a folder");
-        return entriesOf(h.get(), p.value(), folder);
+        std::vector<FolderEntry> out;
+        if (const Status read = entries(folder, [&](FolderEntry&& e) { out.push_back(std::move(e)); return true; }); !read) return read.error();
+        return out;
+    }
+    Status visit(const std::string& folder, const std::function<bool(const std::string&, FileInfo::Type)>& each) override {
+        return entries(folder, [&](FolderEntry&& e) { return each(e.name, e.info.type); });
+    }
+    bool isExecutable(const std::string& path) override {
+        const std::string_view extension = path::extension(path, path::Style::Windows);
+        return (text::equalsAsciiCase(extension, "exe") || text::equalsAsciiCase(extension, "com")) && Files::isExecutable(path);
     }
 
     Status makeFolder(const std::string& path, bool parents, bool privateToUser) override {
@@ -350,34 +365,8 @@ public:
         if (isFolder()) return std::monostate{};                   // another thread was faster
         return again;
     }
-    Status rename(const std::string& from, const std::string& to, bool replace) override {
-        const auto a = win::longPath(from), b = newPath(to);
-        if (!a) return a.error();
-        if (!b) return b.error();
-        const auto source = stat(from, false);
-        if (!source) return source.error();
-        if (a.value() == b.value()) return std::monostate{};
-        const auto target = stat(to, false);
-        const bool same = target && source.value().id == target.value().id && source.value().volume == target.value().volume
-            && CompareStringOrdinal(a.value().c_str(), -1, b.value().c_str(), -1, TRUE) == CSTR_EQUAL;   // only the case changes
-        const bool isFolder = source.value().type == FileInfo::Type::Folder;
-        if (isFolder && !same && isInside(to, from)) return failed(to, "inside the folder that is moved");
-        if (target && !same) {
-            if (!replace) return win::error(to, ERROR_ALREADY_EXISTS);
-            if (isFolder != (target.value().type == FileInfo::Type::Folder)) return failed(to, "of another kind");
-            if (target.value().readOnly) return win::error(to, ERROR_ACCESS_DENIED);
-            const DWORD attributes = GetFileAttributesW(b.value().c_str());
-            if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
-                // Windows replaces no folder, so for a moment there is none.
-                if (!RemoveDirectoryW(b.value().c_str())) return win::error(to, GetLastError() == ERROR_DIR_NOT_EMPTY ? ERROR_ALREADY_EXISTS : GetLastError());
-            } else {
-                const DWORD code = moveOver(a.value(), b.value(), false, false);
-                if (code == ERROR_SUCCESS) return std::monostate{};
-                return win::error(to, code);
-            }
-        }
-        return done(MoveFileExW(a.value().c_str(), b.value().c_str(), 0) != 0, to);
-    }
+    Status rename(const std::string& from, const std::string& to, bool replace) override { return move(from, to, replace, false); }
+    Status replaceFile(const std::string& from, const std::string& to) override { return move(from, to, true, true); }
     Status copy(const std::string& from, const std::string& to) override {
         const auto a = win::longPath(from), b = newPath(to);
         if (!a) return a.error();
@@ -442,6 +431,47 @@ public:
     }
 
 private:
+    template <class Each> static Status entries(const std::string& folder, const Each& each) {
+        const auto p = win::longPath(folder);
+        if (!p) return p.error();
+        const Handle h = openAny(p.value(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES, true);
+        if (!h) return win::error(folder);
+        const auto info = infoOf(h.get(), {});
+        if (!info) return win::error(folder);
+        if (info->type != FileInfo::Type::Folder) return failed(folder, "not a folder");
+        return eachEntry(h.get(), p.value(), folder, each);
+    }
+    Status move(const std::string& from, const std::string& to, bool replace, bool overReadOnly) {
+        const auto a = win::longPath(from), b = newPath(to);
+        if (!a) return a.error();
+        if (!b) return b.error();
+        const auto source = stat(from, false);
+        if (!source) return source.error();
+        if (a.value() == b.value()) return std::monostate{};
+        const auto target = stat(to, false);
+        const bool same = target && source.value().id == target.value().id && source.value().volume == target.value().volume
+            && CompareStringOrdinal(a.value().c_str(), -1, b.value().c_str(), -1, TRUE) == CSTR_EQUAL;   // only the case changes
+        const bool isFolder = source.value().type == FileInfo::Type::Folder;
+        if (isFolder && !same && isInside(to, from)) return failed(to, "inside the folder that is moved");
+        if (target && !same) {
+            if (!replace) return win::error(to, ERROR_ALREADY_EXISTS);
+            if (isFolder != (target.value().type == FileInfo::Type::Folder)) return failed(to, "of another kind");
+            if (target.value().readOnly && !overReadOnly) return win::error(to, ERROR_ACCESS_DENIED);
+            const DWORD attributes = GetFileAttributesW(b.value().c_str());
+            if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY)) {
+                // Windows replaces no folder, so for a moment there is none.
+                if (!RemoveDirectoryW(b.value().c_str())) return win::error(to, GetLastError() == ERROR_DIR_NOT_EMPTY ? ERROR_ALREADY_EXISTS : GetLastError());
+            } else {
+                const bool locked = attributes != INVALID_FILE_ATTRIBUTES && (attributes & kReadOnly) != 0;
+                if (locked) SetFileAttributesW(b.value().c_str(), withoutReadOnly(attributes));
+                const DWORD code = moveOver(a.value(), b.value(), false, false);
+                if (code == ERROR_SUCCESS) return std::monostate{};
+                if (locked) SetFileAttributesW(b.value().c_str(), withoutReadOnly(attributes) | kReadOnly);
+                return win::error(to, code);
+            }
+        }
+        return done(MoveFileExW(a.value().c_str(), b.value().c_str(), 0) != 0, to);
+    }
     struct Opened { Handle handle; std::uint64_t size; };
     static Result<std::shared_ptr<Opened>> open(const std::string& path) {
         const auto p = win::longPath(path);

@@ -50,6 +50,7 @@ bool makeLink(const std::string& path, const std::string& target) {
         && (GetFileAttributesW(p->c_str()) & FILE_ATTRIBUTE_REPARSE_POINT)) return true;
     return folder && makeJunction(*p, *t);
 }
+void makeReadOnly(const std::string& path) { SetFileAttributesW(jl::win::wide(path)->c_str(), FILE_ATTRIBUTE_READONLY); }
 
 TEST(pathsThatArentAbsolute) {
     checkBadPaths();
@@ -76,6 +77,13 @@ TEST(otherSpellingsOfAPath) {
     std::ranges::replace(forward, '\\', '/');
     CHECK_EQ(kindOf(p.files->read(forward)), ErrorKind::None);
     CHECK_EQ(kindOf(p.files->read("\\\\?\\" + p.at("a"))), ErrorKind::None);
+}
+
+TEST(whatMayRun) {
+    const Place p("run");
+    for (const char* name : {"tool.exe", "Tool2.EXE", "old.com", "text.txt", "exe"}) p.put(name, "x");
+    CHECK(p.files->isExecutable(p.at("tool.exe")) && p.files->isExecutable(p.at("Tool2.EXE")) && p.files->isExecutable(p.at("old.com")));
+    CHECK(!p.files->isExecutable(p.at("text.txt")) && !p.files->isExecutable(p.at("exe")));
 }
 
 TEST(marks) {

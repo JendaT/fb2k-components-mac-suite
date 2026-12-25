@@ -8,6 +8,7 @@
 std::shared_ptr<jl::Files> newFiles();
 std::string testFolder();                                          // absolute, native, and it exists. Emptied by the caller at the end
 bool makeLink(const std::string& path, const std::string& target); // to a folder or file; false: this system can't, and those checks are left out
+void makeReadOnly(const std::string& path);
 extern const bool changesCase;                                     // whether a rename can change only the case. Wine does nothing then
 
 namespace {
@@ -148,6 +149,47 @@ TEST(information) {
     CHECK(space && space.value() > 0);
 }
 
+TEST(visits) {
+    const Place p("visit");
+    p.put("a", "1");
+    p.put("b", "2");
+    p.files->makeFolder(p.at("c"), true);
+    const bool linked = makeLink(p.at("d"), p.at("c"));
+    Names seen;
+    const auto note = [&](const std::string& name, Type type) { seen.push_back(name + (type == Type::File ? " file" : type == Type::Folder ? " folder" : type == Type::Link ? " link" : " other")); return true; };
+    CHECK_EQ(kindOf(p.files->visit(p.root, note)), ErrorKind::None);
+    std::ranges::sort(seen);
+    CHECK((seen == (linked ? Names{"a file", "b file", "c folder", "d link"} : Names{"a file", "b file", "c folder"})));
+    int calls = 0;
+    CHECK_EQ(kindOf(p.files->visit(p.root, [&](const std::string&, Type) { return ++calls < 2; })), ErrorKind::None);
+    CHECK_EQ(calls, 2);
+    seen.clear();
+    CHECK_EQ(kindOf(p.files->visit(p.at("c"), note)), ErrorKind::None);
+    CHECK_EQ(kindOf(p.files->visit(p.at("none"), note)), ErrorKind::NotFound);
+    CHECK_EQ(kindOf(p.files->visit(p.at("a"), note)), ErrorKind::Failed);
+    CHECK(seen.empty());
+}
+
+TEST(roomOnTheDisk) {
+    const Place p("room");
+    std::string noise(100'000, ' ');                               // so that no disk can pack it
+    std::uint32_t x = 1;
+    for (char& c : noise) { x = x * 1664525 + 1013904223; c = static_cast<char>(x >> 24); }
+    CHECK_EQ(p.put("a", noise, {.flush = true}), ErrorKind::None);
+    const auto a = p.files->stat(p.at("a")), folder = p.files->stat(p.root);
+    CHECK(a && a.value().allocated >= noise.size() && a.value().allocated < 10 * noise.size());
+    CHECK(folder && folder.value().allocated == 0);
+    const auto l = p.files->list(p.root);
+    CHECK(a && l && l.value().size() == 1 && l.value()[0].info.allocated == a.value().allocated);
+}
+
+TEST(programs) {
+    const Place p("programs");
+    p.files->makeFolder(p.at("folder.exe"), true);
+    CHECK(!p.files->isExecutable(p.at("folder.exe")));
+    CHECK(!p.files->isExecutable(p.at("none.exe")));
+}
+
 TEST(folders) {
     const Place p("folders");
     CHECK_EQ(kindOf(p.files->makeFolder(p.at("a"), false)), ErrorKind::None);
@@ -196,6 +238,31 @@ TEST(renames) {
     CHECK_EQ(move("d", "d/e/f", true), ErrorKind::Failed);
     CHECK_EQ(move("d", "empty", true), ErrorKind::None);
     CHECK(p.has("empty/e") && !p.has("d"));
+}
+
+TEST(replacesReadOnlyFiles) {
+    const Place p("readonly");
+    p.put("old", "old");
+    p.put("new", "new");
+    makeReadOnly(p.at("old"));
+    CHECK_EQ(kindOf(p.files->rename(p.at("new"), p.at("old"), true)), ErrorKind::Denied);
+    CHECK_EQ(p.text("old"), "old");
+    CHECK_EQ(p.text("new"), "new");
+    CHECK_EQ(kindOf(p.files->replaceFile(p.at("none"), p.at("old"))), ErrorKind::NotFound);
+    CHECK_EQ(kindOf(p.files->replaceFile(p.at("new"), p.at("old"))), ErrorKind::None);
+    CHECK_EQ(p.text("old"), "new");
+    CHECK(!p.has("new"));
+    const auto now = p.files->stat(p.at("old"));
+    CHECK(now && !now.value().readOnly);
+    p.put("a", "a");
+    makeReadOnly(p.at("a"));
+    CHECK_EQ(kindOf(p.files->replaceFile(p.at("a"), p.at("old"))), ErrorKind::None);
+    const auto kept = p.files->stat(p.at("old"));
+    CHECK(kept && kept.value().readOnly);
+    CHECK_EQ(kindOf(p.files->replaceFile(p.at("old"), p.at("first"))), ErrorKind::None);   // nothing there yet
+    p.files->makeFolder(p.at("folder"), true);
+    CHECK_EQ(kindOf(p.files->replaceFile(p.at("first"), p.at("folder"))), ErrorKind::Failed);
+    CHECK_EQ(p.text("first"), "a");
 }
 
 TEST(copies) {

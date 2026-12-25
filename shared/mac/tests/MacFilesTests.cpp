@@ -19,6 +19,7 @@ std::string testFolder() {
     return folder.path;
 }
 bool makeLink(const std::string& path, const std::string& target) { return ::symlink(target.c_str(), path.c_str()) == 0; }
+void makeReadOnly(const std::string& path) { ::chmod(path.c_str(), 0444); }
 
 namespace {
 int modeOf(const std::string& path) { struct ::stat s{}; return ::stat(path.c_str(), &s) == 0 ? s.st_mode & 0777 : -1; }
@@ -50,6 +51,17 @@ TEST(permissions) {
     ::chmod(p.at("d/e").c_str(), 0500);
     CHECK_EQ(p.put("d/e/x", "1"), ErrorKind::Denied);
     ::chmod(p.at("d/e").c_str(), 0700);
+}
+
+TEST(whatMayRun) {
+    const Place p("run");
+    p.put("plain", "x");
+    p.put("tool", "x");
+    ::chmod(p.at("tool").c_str(), 0755);
+    CHECK(!p.files->isExecutable(p.at("plain")));
+    CHECK(p.files->isExecutable(p.at("tool")));
+    CHECK(makeLink(p.at("link"), p.at("tool")) && p.files->isExecutable(p.at("link")));
+    CHECK(!p.files->isExecutable("tool"));
 }
 
 TEST(hiddenFiles) {

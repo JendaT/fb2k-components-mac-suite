@@ -9,8 +9,11 @@
 #include "common/Drawing.h"
 #include "common/Files.h"
 #include "common/Http.h"
+#include "common/Path.h"
 #include "common/Process.h"
 #include "common/QueuedLane.h"
+#include "common/Settings.h"
+#include "common/Text.h"
 JL_BEGIN
 // Stand-ins for the platform in tests. ManualClock and ManualExecutor are for the test's own thread. The others may be
 // called from any.
@@ -226,9 +229,10 @@ private:
 };
 
 // A disk in memory. Paths are absolute with "/", compared byte by byte; "/" exists. As on a real one, a file needs its folder.
+// With Style::Windows "\\" is "/" too, and "C:\\a" is a path. A drive's paths are given back with "\\", others with "/" as ever.
 class MemoryFiles final : public Files {
 public:
-    explicit MemoryFiles(std::shared_ptr<const Clock> clock = nullptr) : clock_(std::move(clock)) { nodes_["/"].info = info(FileInfo::Type::Folder); }
+    explicit MemoryFiles(std::shared_ptr<const Clock> clock = nullptr, path::Style style = path::kNative) : clock_(std::move(clock)), windows_(style == path::Style::Windows) { nodes_["/"].info = info(FileInfo::Type::Folder); }
 
     // Setting up: makes the folders above, and never fails.
     void addFile(const std::string& path, ByteView data) { Lock l(mutex_); addParents(path); Node& n = nodes_[clean(path)]; n.info = info(FileInfo::Type::File); set(n, data); }
@@ -237,6 +241,8 @@ public:
     void addLink(const std::string& path, const std::string& target) { Lock l(mutex_); addParents(path); Node& n = nodes_[clean(path)]; n.info = info(FileInfo::Type::Link); n.target = target; }
     // Changes what stat and list tell of an existing file: readOnly, hidden, volume. A read-only one refuses writes.
     void setInfo(const std::string& path, const std::function<void(FileInfo&)>& change) { Lock l(mutex_); change(nodes_.at(clean(path)).info); }
+
+    void setExecutable(const std::string& path) { Lock l(mutex_); nodes_.at(clean(path)).executable = true; }
 
     // The nth call from now fails with this error and changes nothing; 1 is the next one.
     void failCall(int n, Error error = {ErrorKind::Failed, 0, "made to fail"}) { Lock l(mutex_); failures_[calls_ + n] = std::move(error); }
@@ -249,7 +255,8 @@ public:
     std::optional<std::string> textAt(const std::string& path) const { Lock l(mutex_); const Node* n = get(clean(path)); if (!n || n->info.type != FileInfo::Type::File) return std::nullopt; return std::string(n->data.begin(), n->data.end()); }
     bool exists(const std::string& path) const { Lock l(mutex_); return get(clean(path)) != nullptr; }
     bool isPrivate(const std::string& path) const { Lock l(mutex_); const Node* n = get(clean(path)); return n && n->privateToUser; }
-    std::vector<std::string> paths() const { Lock l(mutex_); std::vector<std::string> out; for (const auto& [p, n] : nodes_) if (p != "/") out.push_back(p); return out; }
+    std::vector<std::string> paths() const { Lock l(mutex_); std::vector<std::string> out; for (const auto& [p, n] : nodes_) if (p != "/") out.push_back(shown(p)); return out; }
+    bool wasFlushed(const std::string& path) const { Lock l(mutex_); const Node* n = get(clean(path)); return n && n->flushed; }   // whether its contents were written with WriteOptions::flush
 
     Result<Bytes> read(const std::string& path, std::uint64_t maxBytes = UINT64_MAX) override {
         Lock l(mutex_);
@@ -279,6 +286,7 @@ public:
         if (!n) { n = &nodes_[p.value()]; n->info = info(FileInfo::Type::File); }
         set(*n, data);
         n->privateToUser = options.privateToUser;
+        n->flushed = options.flush;
         n->info.modified = options.modified.value_or(now());
         return std::monostate{};
     }
@@ -319,6 +327,13 @@ public:
         std::ranges::reverse(out);                                 // a caller that needs an order has to sort
         return out;
     }
+    bool isExecutable(const std::string& path) override {
+        const std::string_view extension = path::extension(path, path::Style::Windows);
+        Lock l(mutex_);
+        const auto p = find(path, true);
+        if (!p || get(p.value())->info.type != FileInfo::Type::File) return false;
+        return get(p.value())->executable || (windows_ && (text::equalsAsciiCase(extension, "exe") || text::equalsAsciiCase(extension, "com")));
+    }
     Status makeFolder(const std::string& path, bool parents, bool privateToUser = false) override {
         Lock l(mutex_);
         if (const auto e = called(path)) return *e;
@@ -342,27 +357,8 @@ public:
         }
         return std::monostate{};
     }
-    Status rename(const std::string& from, const std::string& to, bool replace) override {
-        Lock l(mutex_);
-        const auto a = find(from, false);
-        if (!a) return a.error();
-        const auto b = resolve(clean(to), false);
-        if (!b) return b.error();
-        if (a.value() == b.value()) return std::monostate{};
-        if (const auto bad = noParent(b.value())) return *bad;
-        if (within(b.value(), a.value())) return Error{ErrorKind::Failed, 0, to + " is inside " + from};
-        if (const Node* old = get(b.value())) {
-            if (!replace) return Error{ErrorKind::Exists, 0, to};
-            const bool folder = old->info.type == FileInfo::Type::Folder;
-            if (folder != (get(a.value())->info.type == FileInfo::Type::Folder)) return Error{ErrorKind::Failed, 0, to + " is of another kind"};
-            if (folder && !children(b.value()).empty()) return Error{ErrorKind::Exists, 0, to + " isn't empty"};
-            nodes_.erase(b.value());
-        }
-        std::map<std::string, Node> moved;
-        for (const std::string& p : tree(a.value())) moved.emplace(b.value() + p.substr(a.value().size()), std::move(nodes_.extract(p).mapped()));
-        nodes_.merge(moved);
-        return std::monostate{};
-    }
+    Status rename(const std::string& from, const std::string& to, bool replace) override { Lock l(mutex_); return move(from, to, replace, false); }
+    Status replaceFile(const std::string& from, const std::string& to) override { Lock l(mutex_); return move(from, to, true, true); }
     Status copy(const std::string& from, const std::string& to) override {
         Lock l(mutex_);
         const auto a = find(from, true);
@@ -375,6 +371,7 @@ public:
         for (const std::string& p : tree(a.value())) {
             Node n = nodes_.at(p);
             n.info.id = ++lastId_;
+            n.flushed = false;
             nodes_[b.value() + p.substr(a.value().size())] = std::move(n);
         }
         return std::monostate{};
@@ -383,7 +380,7 @@ public:
         Lock l(mutex_);
         const auto p = find(path, false);
         if (!p) return p.error();
-        if (p.value() == "/" || !children(p.value()).empty()) return Error{ErrorKind::Failed, 0, path + " isn't empty"};
+        if (isTop(p.value()) || !children(p.value()).empty()) return Error{ErrorKind::Failed, 0, path + " isn't empty"};
         nodes_.erase(p.value());
         return std::monostate{};
     }
@@ -391,7 +388,7 @@ public:
         Lock l(mutex_);
         const auto p = find(path, false);
         if (!p) return p.error();
-        if (p.value() == "/") return Error{ErrorKind::Denied, 0, path};
+        if (isTop(p.value())) return Error{ErrorKind::Denied, 0, path};
         for (const std::string& each : tree(p.value())) nodes_.erase(each);
         return std::monostate{};
     }
@@ -408,14 +405,49 @@ public:
         if (!p) return p.error();
         return free_;
     }
-    Result<std::string> realPath(const std::string& path) override { Lock l(mutex_); return find(path, true); }
+    Result<std::string> realPath(const std::string& path) override { Lock l(mutex_); auto p = find(path, true); if (p) p.value() = shown(std::move(p.value())); return p; }
 
 private:
-    struct Node { FileInfo info; Bytes data; std::string target; bool privateToUser = false; };
+    struct Node { FileInfo info; Bytes data; std::string target; bool privateToUser = false, flushed = false, executable = false; };
     using Lock = std::lock_guard<std::mutex>;
 
-    // No "." or "..", nor a slash at the end.
-    static std::string clean(const std::string& path) {
+    Status move(const std::string& from, const std::string& to, bool replace, bool overReadOnly) {
+        const auto a = find(from, false);
+        if (!a) return a.error();
+        const auto b = resolve(clean(to), false);
+        if (!b) return b.error();
+        if (a.value() == b.value()) return std::monostate{};
+        if (const auto bad = noParent(b.value())) return *bad;
+        if (within(b.value(), a.value())) return Error{ErrorKind::Failed, 0, to + " is inside " + from};
+        if (const Node* old = get(b.value())) {
+            if (!replace) return Error{ErrorKind::Exists, 0, to};
+            const bool folder = old->info.type == FileInfo::Type::Folder;
+            if (folder != (get(a.value())->info.type == FileInfo::Type::Folder)) return Error{ErrorKind::Failed, 0, to + " is of another kind"};
+            if (folder && !children(b.value()).empty()) return Error{ErrorKind::Exists, 0, to + " isn't empty"};
+            if (old->info.type == FileInfo::Type::File && old->info.readOnly && !overReadOnly) return Error{ErrorKind::Denied, 0, to};
+            nodes_.erase(b.value());
+        }
+        std::map<std::string, Node> moved;
+        for (const std::string& p : tree(a.value())) moved.emplace(b.value() + p.substr(a.value().size()), std::move(nodes_.extract(p).mapped()));
+        nodes_.merge(moved);
+        return std::monostate{};
+    }
+
+    static bool isDrive(std::string_view p) { return p.size() >= 2 && p[1] == ':' && (p.size() == 2 || p[2] == '/'); }
+    bool isTop(const std::string& p) const { return p == "/" || (windows_ && p.size() == 3 && isDrive(std::string_view(p).substr(1))); }
+    bool isAbsolute(const std::string& p) const { return p.starts_with('/') || (windows_ && path::isAbsolute(p, path::Style::Windows)); }
+    std::string shown(std::string p) const {
+        if (!windows_ || !isDrive(std::string_view(p).substr(1))) return p;
+        p.erase(0, 1);
+        std::ranges::replace(p, '/', '\\');
+        return p.size() == 2 ? p + '\\' : p;
+    }
+    // Inside, a path has "/", no "." or ".." and no slash at the end, and a drive is a folder: "/C:/a".
+    std::string clean(std::string path) const {
+        if (windows_) {
+            std::ranges::replace(path, '\\', '/');
+            if (isDrive(path)) path.insert(path.begin(), '/');
+        }
         assert(path.starts_with('/'));
         std::vector<std::string> parts;
         for (std::size_t from = 1; from <= path.size();) {
@@ -435,7 +467,8 @@ private:
 
     WallTime now() const { return clock_ ? clock_->wall() : WallTime{}; }
     FileInfo info(FileInfo::Type type) { FileInfo i; i.type = type; i.modified = now(); i.volume = 1; i.id = ++lastId_; return i; }
-    static void set(Node& n, ByteView data) { n.data.assign(data.begin(), data.end()); n.info.size = data.size(); }
+    static void sized(Node& n) { n.info.size = n.data.size(); n.info.allocated = (n.info.size + 4095) / 4096 * 4096; }
+    static void set(Node& n, ByteView data) { n.data.assign(data.begin(), data.end()); n.flushed = false; sized(n); }
     void addParents(const std::string& path) { for (std::string p = parentOf(clean(path)); !get(p); p = parentOf(p)) nodes_[p].info = info(FileInfo::Type::Folder); }
     Node* get(const std::string& p) { const auto it = nodes_.find(p); return it == nodes_.end() ? nullptr : &it->second; }
     const Node* get(const std::string& p) const { const auto it = nodes_.find(p); return it == nodes_.end() ? nullptr : &it->second; }
@@ -459,7 +492,7 @@ private:
             const Node* n = get(next);
             if (n && n->info.type == FileInfo::Type::Link && (last || !rest.empty())) {
                 if (++links > 32) return Error{ErrorKind::Failed, 0, path + ": too many links"};
-                const std::string target = clean(n->target.starts_with('/') ? n->target : at + '/' + n->target);
+                const std::string target = clean(isAbsolute(n->target) ? n->target : at + '/' + n->target);
                 rest = target == "/" ? rest : target + rest;
                 at = "/";
                 continue;
@@ -503,13 +536,15 @@ private:
         const std::size_t from = static_cast<std::size_t>(offset);
         if (n.data.size() < from + data.size()) n.data.resize(from + data.size());
         std::ranges::copy(data, n.data.begin() + static_cast<std::ptrdiff_t>(from));
-        n.info.size = n.data.size();
+        n.flushed = false;
+        sized(n);
         n.info.modified = now();
         return std::monostate{};
     }
 
     mutable std::mutex mutex_;
     std::shared_ptr<const Clock> clock_;
+    const bool windows_;
     std::map<std::string, Node> nodes_;
     std::map<int, Error> failures_;
     std::set<std::string> gone_;
@@ -575,6 +610,45 @@ private:
     Answer answer_;
     std::vector<HttpRequest> requests_;
     std::vector<Waiting> waiting_;
+};
+
+// A keychain in memory.
+class MemorySecrets final : public SecretStore {
+public:
+    Result<std::string> load(const std::string& name) override {
+        Lock l(mutex_);
+        if (const auto e = refused(name)) return *e;
+        const auto it = held_.find(name);
+        if (it == held_.end()) return Error{ErrorKind::NotFound, 0, name};
+        return it->second;
+    }
+    Status save(const std::string& name, const std::string& secret) override {
+        Lock l(mutex_);
+        if (const auto e = refused(name)) return *e;
+        if (secret.empty()) held_.erase(name); else held_[name] = secret;
+        return std::monostate{};
+    }
+    Status erase(const std::string& name) override { return save(name, {}); }
+    void setLocked(bool on) { Lock l(mutex_); locked_ = on; }      // everything is Denied; what it holds stays
+private:
+    using Lock = std::lock_guard<std::mutex>;
+    std::optional<Error> refused(const std::string& name) const {
+        if (name.empty()) return Error{ErrorKind::Malformed, 0, "a secret without a name"};
+        if (locked_) return Error{ErrorKind::Denied, 0, name};
+        return std::nullopt;
+    }
+    std::mutex mutex_;
+    std::map<std::string, std::string> held_;
+    bool locked_ = false;
+};
+
+// Always the same distance from UTC. Dates are shown as 2024-02-29.
+struct FixedCalendar final : LocalCalendar {
+    explicit FixedCalendar(std::chrono::seconds east = {}) : offset(east) {}
+    std::chrono::seconds offset;
+    CivilTime local(WallTime t) const override { return utcCivil(t + offset); }
+    WallTime startOfDay(Date d) const override { return fromUtc({d}) - offset; }
+    std::string displayDate(WallTime t) const override { return iso8601(t + offset).substr(0, 10); }
 };
 
 // Programs that do what the test says. Limits of time are the test's business: it ends the program with timedOut.

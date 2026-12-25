@@ -193,6 +193,51 @@ TEST(filesMoveAndGo) {
     CHECK(f.paths() == std::vector<std::string>{"/m", "/m/copy", "/m/copy/sub", "/m/copy/sub/2.txt"});
 }
 
+TEST(filesWithWindowsPaths) {
+    MemoryFiles f(nullptr, path::Style::Windows);
+    f.addFile("C:\\Music\\a.txt", "a");
+    f.addFile("/posix/b.txt", "b");
+    CHECK_EQ(string(f.read("C:/Music/x/..\\a.txt")), "a");
+    CHECK_EQ(string(f.read("\\posix\\b.txt")), "b");
+    CHECK_EQ(f.realPath("C:/Music").value(), "C:\\Music");
+    CHECK_EQ(f.realPath("C:\\").value(), "C:\\");
+    CHECK_EQ(f.realPath("/posix\\b.txt").value(), "/posix/b.txt");
+    CHECK_EQ(kind(f.removeTree("C:\\")), ErrorKind::Denied);
+    f.addLink("C:\\link", "C:\\Music");
+    CHECK_EQ(string(f.read("C:\\link\\a.txt")), "a");
+    f.addFile("\\\\server\\share\\c.txt", "c");
+    CHECK_EQ(string(f.read("//server/share/c.txt")), "c");
+    CHECK(f.paths() == std::vector<std::string>{"C:\\", "C:\\Music", "C:\\Music\\a.txt", "C:\\link", "/posix", "/posix/b.txt", "/server", "/server/share", "/server/share/c.txt"});
+
+    MemoryFiles posix(nullptr, path::Style::Posix);
+    posix.addFile("/a\\b", "one name");
+    CHECK_EQ(posix.list("/").value().at(0).name, "a\\b");
+}
+
+TEST(filesRememberHowTheyWereWritten) {
+    MemoryFiles f;
+    f.addFile("/a", "1");
+    CHECK(!f.wasFlushed("/a"));
+    CHECK(f.write("/a", view("2"), {.flush = true}));
+    CHECK(f.wasFlushed("/a"));
+    CHECK(f.rename("/a", "/b", false));
+    CHECK(f.wasFlushed("/b"));
+    CHECK(f.append("/b", view("3")));
+    CHECK(!f.wasFlushed("/b") && !f.wasFlushed("/none"));
+    CHECK(!f.isExecutable("/b"));
+    f.setExecutable("/b");
+    CHECK(f.isExecutable("/b"));
+}
+
+TEST(calendarKeepsItsDistance) {
+    const FixedCalendar c(2h);
+    const WallTime late = fromUtc({{2024, 2, 29}, 23, 30, 0});
+    CHECK((c.local(late).date == Date{2024, 3, 1}));
+    CHECK_EQ(c.local(late).hour, 1);
+    CHECK(c.startOfDay({2024, 3, 1}) == fromUtc({{2024, 2, 29}, 22, 0, 0}));
+    CHECK_EQ(c.displayDate(late), "2024-03-01");
+}
+
 TEST(filesFollowLinks) {
     MemoryFiles f;
     f.addFile("/real/a.txt", "a");
