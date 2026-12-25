@@ -15,11 +15,11 @@
 #import <objc/runtime.h>
 #include "spectrogram/tests/Recorded.h"
 #import "../src/UI/SpectrogramController.h"
-#include "../src/Core/SpectrogramConfig.h"
+#include "StubServices.h"
 
 // How the preferences page tells the panels.
 static void tellSettingsChanged() {
-    [NSNotificationCenter.defaultCenter postNotificationName:spectrogram_config::kSettingsChangedNotification object:nil];
+    spectrogramSettingsChanged().notify({});
 }
 
 __asm__(".linker_option \"-framework\", \"Cocoa\"");

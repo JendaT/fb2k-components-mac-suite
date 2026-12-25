@@ -4,7 +4,7 @@
 //
 
 #include "SpectrogramSource.h"
-#include "../Core/SpectrogramConfig.h"
+#include "../Core/SpectrogramCore.h"
 #include <algorithm>
 
 namespace {

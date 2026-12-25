@@ -7,12 +7,12 @@
 
 #import "SpectrogramPreferences.h"
 #include "../fb2k_sdk.h"
-#include "../Core/SpectrogramConfig.h"
 #include "../Core/SpectrogramCore.h"
-#include "../Core/SpectrogramThemes.h"
 #import "../../../../shared/PreferencesCommon.h"
 #import "../../../../shared/ThemeColor.h"
 #include "../Integration/ComponentInfo.h"
+#include "../Integration/SpectrogramServices.h"
+#include "spectrogram/fb2k/SpectrogramIds.h"
 #include <algorithm>
 
 // Uniquely-named flipped view (avoids ObjC runtime clashes across components)
@@ -484,58 +484,58 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
 - (void)loadSettings {
     using namespace spectrogram_config;
 
-    [self selectPopup:_fftSizePopup value:(int)getConfigInt(kKeyFftSize, kDefaultFftSize)];
-    [self selectIndexPopup:_windowPopup index:getConfigInt(kKeyWindow, kDefaultWindow)];
-    [self selectIndexPopup:_channelPopup index:getConfigInt(kKeyChannel, kDefaultChannel)];
-    [self selectIndexPopup:_freqScalePopup index:getConfigInt(kKeyFreqScale, kDefaultFreqScale)];
-    [self selectIndexPopup:_colorModePopup index:getConfigInt(kKeyColorMode, kDefaultColorMode)];
-    if (![_colormapPopup selectItemWithTag:getConfigInt(kKeyColormap, kDefaultColormap)])
+    [self selectPopup:_fftSizePopup value:(int)spectrogramSettings().getInt(kKeyFftSize, kDefaultFftSize)];
+    [self selectIndexPopup:_windowPopup index:spectrogramSettings().getInt(kKeyWindow, kDefaultWindow)];
+    [self selectIndexPopup:_channelPopup index:spectrogramSettings().getInt(kKeyChannel, kDefaultChannel)];
+    [self selectIndexPopup:_freqScalePopup index:spectrogramSettings().getInt(kKeyFreqScale, kDefaultFreqScale)];
+    [self selectIndexPopup:_colorModePopup index:spectrogramSettings().getInt(kKeyColorMode, kDefaultColorMode)];
+    if (![_colormapPopup selectItemWithTag:spectrogramSettings().getInt(kKeyColormap, kDefaultColormap)])
         [_colormapPopup selectItemWithTag:kDefaultColormap];
-    if (![_freqFontPopup selectItemWithTag:getConfigInt(kKeyFreqFontSize, kDefaultFreqFontSize)])
+    if (![_freqFontPopup selectItemWithTag:spectrogramSettings().getInt(kKeyFreqFontSize, kDefaultFreqFontSize)])
         [_freqFontPopup selectItemWithTag:kDefaultFreqFontSize];
-    if (![_dbFontPopup selectItemWithTag:getConfigInt(kKeyDbFontSize, kDefaultDbFontSize)])
+    if (![_dbFontPopup selectItemWithTag:spectrogramSettings().getInt(kKeyDbFontSize, kDefaultDbFontSize)])
         [_dbFontPopup selectItemWithTag:kDefaultDbFontSize];
     [self reloadColorWells];
-    if (![_slopePopup selectItemWithTag:getConfigInt(kKeySlopeTenths, kDefaultSlopeTenths)])
+    if (![_slopePopup selectItemWithTag:spectrogramSettings().getInt(kKeySlopeTenths, kDefaultSlopeTenths)])
         [_slopePopup selectItemWithTag:kDefaultSlopeTenths];
-    if (![_scrollSpeedPopup selectItemWithTag:getConfigInt(kKeyScrollSpeed, kDefaultScrollSpeed)])
+    if (![_scrollSpeedPopup selectItemWithTag:spectrogramSettings().getInt(kKeyScrollSpeed, kDefaultScrollSpeed)])
         [_scrollSpeedPopup selectItemWithTag:kDefaultScrollSpeed];
-    if (![_orientationPopup selectItemWithTag:getConfigInt(kKeyOrientation, kDefaultOrientation)])
+    if (![_orientationPopup selectItemWithTag:spectrogramSettings().getInt(kKeyOrientation, kDefaultOrientation)])
         [_orientationPopup selectItemWithTag:kDefaultOrientation];
-    _reverseCheckbox.state = getConfigBool(kKeyReverseScroll, kDefaultReverseScroll) ? NSControlStateValueOn : NSControlStateValueOff;
-    if (![_fullScreenOrientationPopup selectItemWithTag:getConfigInt(kKeyFullScreenOrientation, kDefaultFullScreenOrientation)])
+    _reverseCheckbox.state = spectrogramSettings().getBool(kKeyReverseScroll, kDefaultReverseScroll) ? NSControlStateValueOn : NSControlStateValueOff;
+    if (![_fullScreenOrientationPopup selectItemWithTag:spectrogramSettings().getInt(kKeyFullScreenOrientation, kDefaultFullScreenOrientation)])
         [_fullScreenOrientationPopup selectItemWithTag:kDefaultFullScreenOrientation];
 
-    _minHzField.integerValue = getConfigInt(kKeyMinHz, kDefaultMinHz);
-    _maxHzField.integerValue = getConfigInt(kKeyMaxHz, kDefaultMaxHz);
+    _minHzField.integerValue = spectrogramSettings().getInt(kKeyMinHz, kDefaultMinHz);
+    _maxHzField.integerValue = spectrogramSettings().getInt(kKeyMaxHz, kDefaultMaxHz);
 
-    int topDb = (int)getConfigInt(kKeyTopDb, kDefaultTopDb);
+    int topDb = (int)spectrogramSettings().getInt(kKeyTopDb, kDefaultTopDb);
     _topDbSlider.integerValue = topDb;
     _topDbLabel.stringValue = [NSString stringWithFormat:@"%d dB", topDb];
 
-    int rangeDb = (int)getConfigInt(kKeyRangeDb, kDefaultRangeDb);
+    int rangeDb = (int)spectrogramSettings().getInt(kKeyRangeDb, kDefaultRangeDb);
     _rangeDbSlider.integerValue = rangeDb;
     _rangeDbLabel.stringValue = [NSString stringWithFormat:@"%d dB", rangeDb];
 
-    int gridOpacity = (int)getConfigInt(kKeyGridOpacity, kDefaultGridOpacity);
+    int gridOpacity = (int)spectrogramSettings().getInt(kKeyGridOpacity, kDefaultGridOpacity);
     _gridOpacitySlider.integerValue = gridOpacity;
     _gridOpacityLabel.stringValue = [NSString stringWithFormat:@"%d%%", gridOpacity];
 
-    if (![_resolutionPopup selectItemWithTag:getConfigInt(kKeyAnalysisMode, kDefaultAnalysisMode)])
+    if (![_resolutionPopup selectItemWithTag:spectrogramSettings().getInt(kKeyAnalysisMode, kDefaultAnalysisMode)])
         [_resolutionPopup selectItemWithTag:kDefaultAnalysisMode];
-    _freqAxisCheckbox.state = getConfigBool(kKeyShowFreqAxis, kDefaultShowFreqAxis) ? NSControlStateValueOn : NSControlStateValueOff;
-    _legendCheckbox.state = getConfigBool(kKeyShowLegend, kDefaultShowLegend) ? NSControlStateValueOn : NSControlStateValueOff;
+    _freqAxisCheckbox.state = spectrogramSettings().getBool(kKeyShowFreqAxis, kDefaultShowFreqAxis) ? NSControlStateValueOn : NSControlStateValueOff;
+    _legendCheckbox.state = spectrogramSettings().getBool(kKeyShowLegend, kDefaultShowLegend) ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
 - (void)reloadColorWells {
     using namespace spectrogram_config;
     for (int i = 0; i < spectrogram_colormap::kCustomColorCount; ++i) {
-        _customWells[i].color = [self colorFromARGB:customColor(i)];
+        _customWells[i].color = [self colorFromARGB:customColor(spectrogramSettings(), i)];
     }
-    _bgColorLightWell.color   = [self colorFromARGB:(uint32_t)getConfigInt(kKeyBgColorLight, kDefaultBgColorLight)];
-    _bgColorDarkWell.color    = [self colorFromARGB:(uint32_t)getConfigInt(kKeyBgColorDark, kDefaultBgColorDark)];
-    _gridColorLightWell.color = [self colorFromARGB:(uint32_t)getConfigInt(kKeyGridColorLight, kDefaultGridColorLight)];
-    _gridColorDarkWell.color  = [self colorFromARGB:(uint32_t)getConfigInt(kKeyGridColorDark, kDefaultGridColorDark)];
+    _bgColorLightWell.color   = [self colorFromARGB:(uint32_t)spectrogramSettings().getInt(kKeyBgColorLight, kDefaultBgColorLight)];
+    _bgColorDarkWell.color    = [self colorFromARGB:(uint32_t)spectrogramSettings().getInt(kKeyBgColorDark, kDefaultBgColorDark)];
+    _gridColorLightWell.color = [self colorFromARGB:(uint32_t)spectrogramSettings().getInt(kKeyGridColorLight, kDefaultGridColorLight)];
+    _gridColorDarkWell.color  = [self colorFromARGB:(uint32_t)spectrogramSettings().getInt(kKeyGridColorDark, kDefaultGridColorDark)];
 }
 
 // Stored colours are Display P3, matching how the view draws them.
@@ -560,37 +560,37 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
 }
 
 - (void)notifyChanged {
-    [[NSNotificationCenter defaultCenter] postNotificationName:spectrogram_config::kSettingsChangedNotification object:nil];
+    spectrogramSettingsChanged().notify({.sender = (__bridge const void *)self});
 }
 
 #pragma mark - Actions
 
 - (void)fftSizeChanged:(id)sender {
-    spectrogram_config::setConfigInt(spectrogram_config::kKeyFftSize, _fftSizePopup.titleOfSelectedItem.intValue);
+    spectrogramSettings().setInt(spectrogram_config::kKeyFftSize, _fftSizePopup.titleOfSelectedItem.intValue);
     [self notifyChanged];
 }
 
 - (void)popupChanged:(id)sender {
     using namespace spectrogram_config;
-    if (sender == _resolutionPopup)       setConfigInt(kKeyAnalysisMode, _resolutionPopup.selectedItem.tag);
-    else if (sender == _windowPopup)      setConfigInt(kKeyWindow, _windowPopup.indexOfSelectedItem);
-    else if (sender == _channelPopup)     setConfigInt(kKeyChannel, _channelPopup.indexOfSelectedItem);
-    else if (sender == _freqScalePopup)   setConfigInt(kKeyFreqScale, _freqScalePopup.indexOfSelectedItem);
-    else if (sender == _freqFontPopup)    setConfigInt(kKeyFreqFontSize, _freqFontPopup.selectedItem.tag);
-    else if (sender == _dbFontPopup)      setConfigInt(kKeyDbFontSize, _dbFontPopup.selectedItem.tag);
-    else if (sender == _slopePopup)       setConfigInt(kKeySlopeTenths, _slopePopup.selectedItem.tag);
-    else if (sender == _scrollSpeedPopup) setConfigInt(kKeyScrollSpeed, _scrollSpeedPopup.selectedItem.tag);
-    else if (sender == _orientationPopup) setConfigInt(kKeyOrientation, _orientationPopup.selectedItem.tag);
-    else if (sender == _fullScreenOrientationPopup) setConfigInt(kKeyFullScreenOrientation, _fullScreenOrientationPopup.selectedItem.tag);
-    else if (sender == _colorModePopup)   setConfigInt(kKeyColorMode, _colorModePopup.indexOfSelectedItem);
+    if (sender == _resolutionPopup)       spectrogramSettings().setInt(kKeyAnalysisMode, _resolutionPopup.selectedItem.tag);
+    else if (sender == _windowPopup)      spectrogramSettings().setInt(kKeyWindow, _windowPopup.indexOfSelectedItem);
+    else if (sender == _channelPopup)     spectrogramSettings().setInt(kKeyChannel, _channelPopup.indexOfSelectedItem);
+    else if (sender == _freqScalePopup)   spectrogramSettings().setInt(kKeyFreqScale, _freqScalePopup.indexOfSelectedItem);
+    else if (sender == _freqFontPopup)    spectrogramSettings().setInt(kKeyFreqFontSize, _freqFontPopup.selectedItem.tag);
+    else if (sender == _dbFontPopup)      spectrogramSettings().setInt(kKeyDbFontSize, _dbFontPopup.selectedItem.tag);
+    else if (sender == _slopePopup)       spectrogramSettings().setInt(kKeySlopeTenths, _slopePopup.selectedItem.tag);
+    else if (sender == _scrollSpeedPopup) spectrogramSettings().setInt(kKeyScrollSpeed, _scrollSpeedPopup.selectedItem.tag);
+    else if (sender == _orientationPopup) spectrogramSettings().setInt(kKeyOrientation, _orientationPopup.selectedItem.tag);
+    else if (sender == _fullScreenOrientationPopup) spectrogramSettings().setInt(kKeyFullScreenOrientation, _fullScreenOrientationPopup.selectedItem.tag);
+    else if (sender == _colorModePopup)   spectrogramSettings().setInt(kKeyColorMode, _colorModePopup.indexOfSelectedItem);
     [self notifyChanged];
 }
 
 - (void)colormapChanged:(id)sender {
     using namespace spectrogram_config;
     const int index = (int)_colormapPopup.selectedItem.tag;
-    setConfigInt(kKeyColormap, index);
-    applyColormapToConfig(index);  // no-op for Custom
+    spectrogramSettings().setInt(kKeyColormap, index);
+    applyColormap(spectrogramSettings(), index);  // no-op for Custom
     [self reloadColorWells];
     [self notifyChanged];
 }
@@ -599,15 +599,15 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
     using namespace spectrogram_config;
     for (int i = 0; i < spectrogram_colormap::kCustomColorCount; ++i) {
         if (sender != _customWells[i]) continue;
-        setConfigInt(kKeyCustomColors[i], [self argbFromColor:_customWells[i].color]);
+        spectrogramSettings().setInt(kKeyCustomColors[i], [self argbFromColor:_customWells[i].color]);
         // An edited ramp no longer matches a preset.
-        setConfigInt(kKeyColormap, spectrogram_colormap::kCustomMap);
+        spectrogramSettings().setInt(kKeyColormap, spectrogram_colormap::kCustomMap);
         [_colormapPopup selectItemWithTag:spectrogram_colormap::kCustomMap];
     }
-    if (sender == _bgColorLightWell)        setConfigInt(kKeyBgColorLight, [self argbFromColor:_bgColorLightWell.color]);
-    else if (sender == _bgColorDarkWell)    setConfigInt(kKeyBgColorDark, [self argbFromColor:_bgColorDarkWell.color]);
-    else if (sender == _gridColorLightWell) setConfigInt(kKeyGridColorLight, [self argbFromColor:_gridColorLightWell.color]);
-    else if (sender == _gridColorDarkWell)  setConfigInt(kKeyGridColorDark, [self argbFromColor:_gridColorDarkWell.color]);
+    if (sender == _bgColorLightWell)        spectrogramSettings().setInt(kKeyBgColorLight, [self argbFromColor:_bgColorLightWell.color]);
+    else if (sender == _bgColorDarkWell)    spectrogramSettings().setInt(kKeyBgColorDark, [self argbFromColor:_bgColorDarkWell.color]);
+    else if (sender == _gridColorLightWell) spectrogramSettings().setInt(kKeyGridColorLight, [self argbFromColor:_gridColorLightWell.color]);
+    else if (sender == _gridColorDarkWell)  spectrogramSettings().setInt(kKeyGridColorDark, [self argbFromColor:_gridColorDarkWell.color]);
     [self notifyChanged];
 }
 
@@ -616,28 +616,28 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
     int lo = _minHzField.intValue;
     int hi = _maxHzField.intValue;
     if (hi <= lo + 100) { hi = lo + 100; _maxHzField.integerValue = hi; }
-    setConfigInt(kKeyMinHz, lo);
-    setConfigInt(kKeyMaxHz, hi);
+    spectrogramSettings().setInt(kKeyMinHz, lo);
+    spectrogramSettings().setInt(kKeyMaxHz, hi);
     [self notifyChanged];
 }
 
 - (void)topDbChanged:(id)sender {
     int v = (int)_topDbSlider.integerValue;
-    spectrogram_config::setConfigInt(spectrogram_config::kKeyTopDb, v);
+    spectrogramSettings().setInt(spectrogram_config::kKeyTopDb, v);
     _topDbLabel.stringValue = [NSString stringWithFormat:@"%d dB", v];
     [self notifyChanged];
 }
 
 - (void)rangeDbChanged:(id)sender {
     int v = (int)_rangeDbSlider.integerValue;
-    spectrogram_config::setConfigInt(spectrogram_config::kKeyRangeDb, v);
+    spectrogramSettings().setInt(spectrogram_config::kKeyRangeDb, v);
     _rangeDbLabel.stringValue = [NSString stringWithFormat:@"%d dB", v];
     [self notifyChanged];
 }
 
 - (void)gridOpacityChanged:(id)sender {
     int v = (int)_gridOpacitySlider.integerValue;
-    spectrogram_config::setConfigInt(spectrogram_config::kKeyGridOpacity, v);
+    spectrogramSettings().setInt(spectrogram_config::kKeyGridOpacity, v);
     _gridOpacityLabel.stringValue = [NSString stringWithFormat:@"%d%%", v];
     [self notifyChanged];
 }
@@ -645,11 +645,11 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
 - (void)checkboxChanged:(id)sender {
     using namespace spectrogram_config;
     if (sender == _freqAxisCheckbox) {
-        setConfigBool(kKeyShowFreqAxis, _freqAxisCheckbox.state == NSControlStateValueOn);
+        spectrogramSettings().setBool(kKeyShowFreqAxis, _freqAxisCheckbox.state == NSControlStateValueOn);
     } else if (sender == _reverseCheckbox) {
-        setConfigBool(kKeyReverseScroll, _reverseCheckbox.state == NSControlStateValueOn);
+        spectrogramSettings().setBool(kKeyReverseScroll, _reverseCheckbox.state == NSControlStateValueOn);
     } else if (sender == _legendCheckbox) {
-        setConfigBool(kKeyShowLegend, _legendCheckbox.state == NSControlStateValueOn);
+        spectrogramSettings().setBool(kKeyShowLegend, _legendCheckbox.state == NSControlStateValueOn);
     }
     [self notifyChanged];
 }
@@ -664,7 +664,7 @@ namespace {
             return fb2k::wrapNSObject([[SpectrogramPreferences alloc] init]);
         }
         const char* get_name() override { return "Spectrogram"; }
-        GUID get_guid() override { return spectrogram_config::guid_preferences_page; }
+        GUID get_guid() override { return jl::spectrogram::kPreferencesPageGuid; }
         GUID get_parent_guid() override { return preferences_page::guid_display; }
     };
     FB2K_SERVICE_FACTORY(spectrogram_preferences_page);

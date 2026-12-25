@@ -8,6 +8,7 @@
 #include "../fb2k_sdk.h"
 #include "../../../../shared/common_about.h"
 #include "ComponentInfo.h"
+#include "spectrogram/fb2k/SpectrogramIds.h"
 #include "../../../../shared/version.h"
 
 #import "../UI/SpectrogramController.h"
@@ -35,11 +36,6 @@ VALIDATE_COMPONENT_FILENAME("foo_jl_spectrogram.component");
 
 // UI Element service registration (embeddable view)
 namespace {
-    static const GUID g_guid_spectrogram_ui_element = {
-        0x3D7F92B6, 0x1E48, 0x4C0A,
-        {0xA6, 0x5C, 0x2B, 0x91, 0xE4, 0x07, 0xD3, 0x58}
-    };
-
     class spectrogram_ui_element : public ui_element_mac {
     public:
         // arg wraps the layout parameters (JL Shell's jl_host and jl_slot);
@@ -65,7 +61,7 @@ namespace {
         }
 
         GUID get_guid() override {
-            return g_guid_spectrogram_ui_element;
+            return jl::spectrogram::kElementGuid;
         }
     };
 

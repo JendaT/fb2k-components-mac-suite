@@ -14,6 +14,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #include "common/tests/Check.h"
+#include "StubServices.h"
 #include <cstdarg>
 #include <cstdlib>
 #include <fstream>

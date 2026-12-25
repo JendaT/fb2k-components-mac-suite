@@ -6,10 +6,11 @@
 #import "SpectrogramController.h"
 #include "../../../../shared/PixelSnap.h"
 #include "../Core/ShellHostParams.h"
-#include "../Core/SpectrogramConfig.h"
 #include "../Core/SpectrogramCore.h"
 #include "../Core/SpectrogramVdsp.h"
+#include "../Integration/SpectrogramServices.h"
 #include "../Integration/SpectrogramSource.h"
+#include "spectrogram/fb2k/SpectrogramIds.h"
 #include <memory>
 #include <vector>
 #include <mutex>
@@ -40,6 +41,7 @@ namespace {
     // From the host's parameters at init; never saved, never changed by a
     // settings reload. Classic unless JL Shell hosts the panel.
     spectrogram_host::SlotPresentation _presentation;
+    jl::SettingsChanged::Token _settingsChanged;
 }
 @property (nonatomic, readwrite) SpectrogramView *spectrogramView;
 - (void)shutdownForQuit;
@@ -190,10 +192,8 @@ namespace {
 
     [self applySettings];
 
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(handleSettingsChanged:)
-                                                 name:spectrogram_config::kSettingsChangedNotification
-                                               object:nil];
+    __weak typeof(self) weakSelf = self;
+    _settingsChanged = spectrogramSettingsChanged().add([weakSelf](const jl::SettingsChange&) { [weakSelf applySettings]; });
 
     registerController(self);
 
@@ -233,33 +233,17 @@ namespace {
 - (void)dealloc {
     [self stopTimer];
     unregisterController(self);
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 #pragma mark - Settings
 
 - (void)applySettings {
-    using namespace spectrogram_config;
     [self.spectrogramView reloadSettings];
 
-    SpectrogramEngine::Settings s;
-    s.fftSize  = (int)getConfigInt(kKeyFftSize, kDefaultFftSize);
-    s.mode     = (int)getConfigInt(kKeyAnalysisMode, kDefaultAnalysisMode);
-    s.window   = (int)getConfigInt(kKeyWindow, kDefaultWindow);
-    s.scale    = (int)getConfigInt(kKeyFreqScale, kDefaultFreqScale);
-    s.minHz    = (double)getConfigInt(kKeyMinHz, kDefaultMinHz);
-    s.maxHz    = (double)getConfigInt(kKeyMaxHz, kDefaultMaxHz);
-    s.topDb    = (float)getConfigInt(kKeyTopDb, kDefaultTopDb);
-    s.rangeDb  = (float)getConfigInt(kKeyRangeDb, kDefaultRangeDb);
-    s.slopeDb  = (float)getConfigInt(kKeySlopeTenths, kDefaultSlopeTenths) / 10.0f;
-    _engine->configure(s);
-
-    _channel = (int)getConfigInt(kKeyChannel, kDefaultChannel);
-    _scrollSpeed = (int)std::max<int64_t>(10, std::min<int64_t>(getConfigInt(kKeyScrollSpeed, kDefaultScrollSpeed), 480));
-}
-
-- (void)handleSettingsChanged:(NSNotification *)note {
-    [self applySettings];
+    const spectrogram_config::Analysis analysis = spectrogram_config::readAnalysis(spectrogramSettings());
+    _engine->configure(analysis.engine);
+    _channel = analysis.channel;
+    _scrollSpeed = analysis.scrollSpeed;
 }
 
 #pragma mark - Timer
@@ -499,7 +483,7 @@ static bool playbackRunning() {
     @try {
         auto uiControl = ui_control::get();
         if (uiControl.is_valid()) {
-            uiControl->show_preferences(spectrogram_config::guid_preferences_page);
+            uiControl->show_preferences(jl::spectrogram::kPreferencesPageGuid);
         }
     } @catch (...) {
         console::error("[Spectrogram] Failed to open preferences");

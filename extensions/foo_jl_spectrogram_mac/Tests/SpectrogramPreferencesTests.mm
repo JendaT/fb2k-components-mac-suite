@@ -14,8 +14,7 @@
 #import <Cocoa/Cocoa.h>
 #import <objc/runtime.h>
 #include "spectrogram/tests/Recorded.h"
-#include "../src/fb2k_sdk.h"
-#include "../src/Core/SpectrogramConfig.h"
+#include "StubServices.h"
 #import "../src/UI/SpectrogramPreferences.h"
 #import "../../../shared/ThemeColor.h"
 
@@ -38,8 +37,7 @@ extern "C" __attribute__((visibility("hidden"))) void JLSuiteAddButton(NSView*, 
 
 // How the page tells the panels.
 static void listenForSettings(void (^changed)()) {
-    [NSNotificationCenter.defaultCenter addObserverForName:spectrogram_config::kSettingsChangedNotification object:nil
-                                                     queue:nil usingBlock:^(NSNotification*) { changed(); }];
+    static jl::SettingsChanged::Token token = spectrogramSettingsChanged().add([changed](const jl::SettingsChange&) { changed(); });
 }
 
 namespace {

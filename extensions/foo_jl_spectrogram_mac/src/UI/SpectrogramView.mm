@@ -4,9 +4,8 @@
 //
 
 #import "SpectrogramView.h"
-#include "../Core/SpectrogramConfig.h"
 #include "../Core/SpectrogramCore.h"
-#include "../Core/SpectrogramThemes.h"
+#include "../Integration/SpectrogramServices.h"
 #include "../../../../shared/UIStyles.h"
 #include "../../../../shared/ThemeColor.h"
 #include <algorithm>
@@ -139,25 +138,7 @@ namespace {
     NSInteger _wantedRows;          // rows the current plot height asks for
     CFTimeInterval _wantedSince;
 
-    // Cached settings (refreshed via reloadSettings)
-    bool     _horizontal;           // frequency along X, time flows vertically
-    bool     _reverse;              // newest column at the left / bottom edge
-    int      _scale;
-    int      _minHz;
-    int      _maxHz;
-    int      _topDb;
-    int      _rangeDb;
-    int      _colormap;
-    int      _gridOpacity;
-    bool     _showFreqAxis;
-    bool     _showLegend;
-    CGFloat  _freqFontSize;
-    CGFloat  _dbFontSize;
-    uint32_t _bgColorLight;
-    uint32_t _bgColorDark;
-    uint32_t _gridColorLight;
-    uint32_t _gridColorDark;
-    int      _colorMode;            // ColorMode
+    spectrogram_config::Display _settings;  // refreshed via reloadSettings
     uint32_t _accentColor;          // colormap's marker color (probe)
 
     // Layout (set in layoutPlot)
@@ -178,7 +159,6 @@ namespace {
     self = [super initWithFrame:frameRect];
     if (self) {
         self.wantsLayer = YES;
-        _scale = -1;  // no mapping yet, so the first reloadSettings does not clear
 
         _plotView = [[SpectrogramPlotView alloc] initWithFrame:self.bounds];
         [self addSubview:_plotView];
@@ -208,65 +188,27 @@ namespace {
 
 - (void)reloadSettings {
     using namespace spectrogram_config;
-    const int scale = (int)getConfigInt(kKeyFreqScale, kDefaultFreqScale);
-    const int minHz = (int)getConfigInt(kKeyMinHz, kDefaultMinHz);
-    const int maxHz = std::max((int)getConfigInt(kKeyMaxHz, kDefaultMaxHz), minHz + 100);
-
-    int orientation = (int)getConfigInt(kKeyOrientation, kDefaultOrientation);
-    if (_fullScreen) {
-        const int fs = (int)getConfigInt(kKeyFullScreenOrientation, kDefaultFullScreenOrientation);
-        if (fs == OrientationHorizontal || fs == OrientationVertical) orientation = fs;
-    }
-    const bool horizontal = orientation == OrientationHorizontal;
-    const bool reverse = getConfigBool(kKeyReverseScroll, kDefaultReverseScroll);
-
+    const Display settings = readDisplay(spectrogramSettings(), _fullScreen);
     // History drawn under another frequency mapping or layout would sit at the
     // wrong place against the new axis.
-    if (_scale >= 0 && (scale != _scale || minHz != _minHz || maxHz != _maxHz ||
-                        horizontal != _horizontal || reverse != _reverse)) {
-        [self clear];
-    }
-    _horizontal = horizontal;
-    _reverse = reverse;
-    _scale = scale;
-    _minHz = minHz;
-    _maxHz = maxHz;
+    if (_settings.misplacedIn(settings)) [self clear];
+    _settings = settings;
 
-    _topDb        = (int)getConfigInt(kKeyTopDb, kDefaultTopDb);
-    _rangeDb      = std::max(10, (int)getConfigInt(kKeyRangeDb, kDefaultRangeDb));
-    _colormap     = (int)getConfigInt(kKeyColormap, kDefaultColormap);
-    _gridOpacity  = (int)getConfigInt(kKeyGridOpacity, kDefaultGridOpacity);
-    _showFreqAxis = getConfigBool(kKeyShowFreqAxis, kDefaultShowFreqAxis);
-    _showLegend   = getConfigBool(kKeyShowLegend, kDefaultShowLegend);
-    _freqFontSize = std::clamp((int)getConfigInt(kKeyFreqFontSize, kDefaultFreqFontSize), kMinFontSize, kMaxFontSize);
-    _dbFontSize   = std::clamp((int)getConfigInt(kKeyDbFontSize, kDefaultDbFontSize), kMinFontSize, kMaxFontSize);
-    _bgColorLight   = (uint32_t)getConfigInt(kKeyBgColorLight, kDefaultBgColorLight);
-    _bgColorDark    = (uint32_t)getConfigInt(kKeyBgColorDark, kDefaultBgColorDark);
-    _gridColorLight = (uint32_t)getConfigInt(kKeyGridColorLight, kDefaultGridColorLight);
-    _gridColorDark  = (uint32_t)getConfigInt(kKeyGridColorDark, kDefaultGridColorDark);
-    _colorMode      = (int)getConfigInt(kKeyColorMode, kDefaultColorMode);
     // Light or Dark pins the appearance too, so system colours match the pair.
     // In a JL Shell slot the panel follows the shell's appearance.
     NSAppearanceName appearance = _ignoresColourMode           ? nil
-                                : _colorMode == ColorModeLight ? NSAppearanceNameAqua
-                                : _colorMode == ColorModeDark  ? NSAppearanceNameDarkAqua : nil;
+                                : _settings.colorMode == ColorModeLight ? NSAppearanceNameAqua
+                                : _settings.colorMode == ColorModeDark  ? NSAppearanceNameDarkAqua : nil;
     if (!(appearance ? [self.appearance.name isEqualToString:appearance] : !self.appearance)) {
         self.appearance = appearance ? [NSAppearance appearanceNamed:appearance] : nil;
     }
 
-    if (_colormap == spectrogram_colormap::kCustomMap) {
-        uint32_t colors[spectrogram_colormap::kCustomColorCount];
-        for (int i = 0; i < spectrogram_colormap::kCustomColorCount; ++i) colors[i] = customColor(i);
-        spectrogram_colormap::buildCustomLut(colors, _lut);
-    } else {
-        spectrogram_colormap::buildLut(_colormap, _lut);
-    }
-
+    buildLut(spectrogramSettings(), _settings.colormap, _lut);
     _accentColor = spectrogram_colormap::accentColor(_lut);
 
     // Tiles, the legend, and the probe draw the LUT in its own color space.
     if (_colorSpace) CGColorSpaceRelease(_colorSpace);
-    _lutIsP3 = spectrogram_colormap::isDisplayP3Map(_colormap);
+    _lutIsP3 = spectrogram_colormap::isDisplayP3Map(_settings.colormap);
     _colorSpace = _lutIsP3 ? JLCreateThemeColorSpace() : CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     [self rebuildTileLut];
 
@@ -297,18 +239,18 @@ namespace {
 - (BOOL)usesDarkColours {
     using namespace spectrogram_config;
     if (_ignoresColourMode) return fb2k_ui::isDarkMode();
-    if (_colorMode == ColorModeLight) return NO;
-    if (_colorMode == ColorModeDark) return YES;
+    if (_settings.colorMode == ColorModeLight) return NO;
+    if (_settings.colorMode == ColorModeDark) return YES;
     return fb2k_ui::isDarkMode();
 }
 
 - (NSColor *)bgColor {
-    return colorFromARGB([self usesDarkColours] ? _bgColorDark : _bgColorLight);
+    return colorFromARGB([self usesDarkColours] ? _settings.bgColorDark : _settings.bgColorLight);
 }
 
 - (NSColor *)gridLineColor {
-    NSColor *c = colorFromARGB([self usesDarkColours] ? _gridColorDark : _gridColorLight);
-    return [c colorWithAlphaComponent:std::clamp(_gridOpacity, 0, 100) / 100.0];
+    NSColor *c = colorFromARGB([self usesDarkColours] ? _settings.gridColorDark : _settings.gridColorLight);
+    return [c colorWithAlphaComponent:std::clamp(_settings.gridOpacity, 0, 100) / 100.0];
 }
 
 // White on a dark background, black on a light one.
@@ -378,29 +320,29 @@ namespace {
 
 - (void)layoutPlot {
     const NSRect b = self.bounds;
-    NSDictionary *freqAttrs = @{NSFontAttributeName: labelFont(_freqFontSize, NSFontWeightSemibold)};
+    NSDictionary *freqAttrs = @{NSFontAttributeName: labelFont(_settings.freqFontSize, NSFontWeightSemibold)};
     const NSSize freqLabel = [@"00k0" sizeWithAttributes:freqAttrs];
 
     // Frequency labels are at most four characters ("12k5"); the font is
     // monospaced, so that size fits them all. Vertical: a column right of the
     // plot, before the dB scale. Horizontal: a row below the plot, as in the
     // Spectrum Analyzer. The dB scale is right of the plot either way.
-    if (_horizontal) {
-        _drawAxis = _showFreqAxis && b.size.height >= 80.0 && b.size.width >= 120.0;
-        _drawLegend = _showLegend && b.size.height >= 60.0 && b.size.width >= 200.0;
+    if (_settings.horizontal) {
+        _drawAxis = _settings.showFreqAxis && b.size.height >= 80.0 && b.size.width >= 120.0;
+        _drawLegend = _settings.showLegend && b.size.height >= 60.0 && b.size.width >= 200.0;
     } else {
         const BOOL tall = b.size.height >= 60.0;
-        _drawAxis = _showFreqAxis && tall && b.size.width >= 200.0;
-        _drawLegend = _showLegend && tall && b.size.width >= 280.0;
+        _drawAxis = _settings.showFreqAxis && tall && b.size.width >= 200.0;
+        _drawLegend = _settings.showLegend && tall && b.size.width >= 280.0;
     }
     _axisWidth = kAxisGap + std::ceil(freqLabel.width);
     _axisHeight = std::ceil(freqLabel.height) + 2.0 * kAxisRowPad;
 
-    const CGFloat bottom = (_horizontal && _drawAxis) ? _axisHeight : 0.0;
+    const CGFloat bottom = (_settings.horizontal && _drawAxis) ? _axisHeight : 0.0;
     const CGFloat plotH = std::floor(b.size.height - bottom);
     [self layoutDbLabelsForHeight:plotH];
 
-    const CGFloat right = (!_horizontal && _drawAxis ? _axisWidth : 0.0) + (_drawLegend ? _legendWidth : 0.0);
+    const CGFloat right = (!_settings.horizontal && _drawAxis ? _axisWidth : 0.0) + (_drawLegend ? _legendWidth : 0.0);
     _plotRect = NSMakeRect(0.0, bottom,
                            std::max<CGFloat>(0.0, std::floor(b.size.width - right)),
                            std::max<CGFloat>(0.0, plotH));
@@ -418,8 +360,8 @@ namespace {
 }
 
 // Plot size along the frequency axis and along the time axis, in points.
-- (CGFloat)frequencyLength { return _horizontal ? _plotRect.size.width : _plotRect.size.height; }
-- (CGFloat)timeLength      { return _horizontal ? _plotRect.size.height : _plotRect.size.width; }
+- (CGFloat)frequencyLength { return _settings.horizontal ? _plotRect.size.width : _plotRect.size.height; }
+- (CGFloat)timeLength      { return _settings.horizontal ? _plotRect.size.height : _plotRect.size.width; }
 
 - (void)setFrameSize:(NSSize)newSize {
     [super setFrameSize:newSize];
@@ -505,17 +447,17 @@ namespace {
 // frequencies at the top (vertical) or on the right (horizontal).
 - (void)uploadTile:(Tile &)tile {
     const size_t n = (size_t)tile.count, rows = (size_t)tile.rows;
-    const size_t w = _horizontal ? rows : n, h = _horizontal ? n : rows;
+    const size_t w = _settings.horizontal ? rows : n, h = _settings.horizontal ? n : rows;
     const size_t bytes = w * h * sizeof(uint32_t);
     uint32_t *image = (uint32_t *)malloc(bytes);
     if (!image) return;
     const uint32_t *px = tile.px.data();
 
-    if (_horizontal) {
+    if (_settings.horizontal) {
         // Image row i is one column, low frequencies on the left. New audio
         // enters at the top (image row 0) unless reversed.
         for (size_t i = 0; i < n; ++i) {
-            const uint32_t *column = px + (_reverse ? i : n - 1 - i) * rows;
+            const uint32_t *column = px + (_settings.reverse ? i : n - 1 - i) * rows;
             uint32_t *out = image + i * w;
             for (size_t x = 0; x < rows; ++x) out[x] = column[rows - 1 - x];
         }
@@ -523,7 +465,7 @@ namespace {
         // Image column j is one column. New audio enters at the right unless
         // reversed.
         for (size_t j = 0; j < n; ++j) {
-            const uint32_t *column = px + (_reverse ? n - 1 - j : j) * rows;
+            const uint32_t *column = px + (_settings.reverse ? n - 1 - j : j) * rows;
             for (size_t r = 0; r < rows; ++r) image[r * w + j] = column[r];
         }
     }
@@ -562,7 +504,7 @@ namespace {
     const int64_t timeColumns = (int64_t)std::lround([self timeLength] * scale);
     // New audio enters at the right / top (the far end of the time axis), or
     // at the left / bottom when reversed.
-    const bool enterAtFarEnd = !_reverse;
+    const bool enterAtFarEnd = !_settings.reverse;
 
     while (!_tiles.empty() && _tiles.front().start + _tiles.front().count <= _columns - timeColumns) {
         [_tiles.front().layer removeFromSuperlayer];
@@ -574,7 +516,7 @@ namespace {
         const CGFloat farDist = (CGFloat)(_columns - tile.start) + _phase;
         const CGFloat pos = (enterAtFarEnd ? (CGFloat)timeColumns - farDist : nearDist) / scale;
         const CGFloat len = (CGFloat)tile.count / scale;
-        tile.layer.frame = _horizontal ? CGRectMake(0.0, pos, _plotRect.size.width, len)
+        tile.layer.frame = _settings.horizontal ? CGRectMake(0.0, pos, _plotRect.size.width, len)
                                        : CGRectMake(pos, 0.0, len, _plotRect.size.height);
     }
 }
@@ -592,11 +534,11 @@ namespace {
 #pragma mark - Axis geometry
 
 - (CGFloat)fractionForHz:(double)hz {
-    return (CGFloat)SpectrogramEngine::fractionForHz(_scale, _minHz, _maxHz, hz);
+    return (CGFloat)SpectrogramEngine::fractionForHz(_settings.scale, _settings.minHz, _settings.maxHz, hz);
 }
 
 - (double)hzForFraction:(CGFloat)t {
-    return SpectrogramEngine::hzForFraction(_scale, _minHz, _maxHz, t);
+    return SpectrogramEngine::hzForFraction(_settings.scale, _settings.minHz, _settings.maxHz, t);
 }
 
 // Frequencies to label, chosen so labels stay at least `gap` points apart
@@ -607,14 +549,14 @@ namespace {
     std::vector<Candidate> candidates;
     const CGFloat h = [self frequencyLength];
 
-    if (_scale == SpectrogramEngine::ScaleLinear) {
-        const double target = (_maxHz - _minHz) * (gap * 2.5) / h;  // Hz per label slot
+    if (_settings.scale == SpectrogramEngine::ScaleLinear) {
+        const double target = (_settings.maxHz - _settings.minHz) * (gap * 2.5) / h;  // Hz per label slot
         const double p = std::pow(10.0, std::floor(std::log10(target)));
         double step = 10.0 * p;
         for (double m : {1.0, 2.0, 5.0}) {
             if (m * p >= target) { step = m * p; break; }
         }
-        for (double f = std::ceil(_minHz / step) * step; f <= _maxHz + 0.5; f += step) {
+        for (double f = std::ceil(_settings.minHz / step) * step; f <= _settings.maxHz + 0.5; f += step) {
             candidates.push_back({f, 0});
         }
     } else {
@@ -625,7 +567,7 @@ namespace {
             const double decade = std::pow(10.0, e);
             for (const Candidate &m : kMantissas) {
                 const double f = m.hz * decade;
-                if (f >= _minHz && f <= _maxHz) candidates.push_back({f, m.rank});
+                if (f >= _settings.minHz && f <= _settings.maxHz) candidates.push_back({f, m.rank});
             }
         }
     }
@@ -674,31 +616,31 @@ static NSString *compactHz(double f) {
     if (_plotRect.size.width < 1.0 || _plotRect.size.height < 1.0) return;
     CGContextRef ctx = [[NSGraphicsContext currentContext] CGContext];
 
-    if (_drawAxis || _gridOpacity > 0) [self drawFrequencyAxisInContext:ctx];
+    if (_drawAxis || _settings.gridOpacity > 0) [self drawFrequencyAxisInContext:ctx];
     if (_drawLegend) [self drawLegendInContext:ctx];
     if (_probing) [self drawProbeInContext:ctx];
 }
 
 - (void)drawFrequencyAxisInContext:(CGContextRef)ctx {
-    NSDictionary *attrs = @{NSFontAttributeName: labelFont(_freqFontSize, NSFontWeightRegular),
+    NSDictionary *attrs = @{NSFontAttributeName: labelFont(_settings.freqFontSize, NSFontWeightRegular),
                             NSForegroundColorAttributeName: [self labelColorWithInk:kLabelInk]};
-    NSDictionary *decadeAttrs = @{NSFontAttributeName: labelFont(_freqFontSize, NSFontWeightSemibold),
+    NSDictionary *decadeAttrs = @{NSFontAttributeName: labelFont(_settings.freqFontSize, NSFontWeightSemibold),
                                   NSForegroundColorAttributeName: [self labelColorWithInk:kDecadeInk]};
     const NSSize labelSize = [@"00k0" sizeWithAttributes:decadeAttrs];
     const NSRect p = _plotRect;
     NSColor *lineColor = [self gridLineColor];
 
     // Labels side by side need their width as the gap; stacked, their height.
-    const CGFloat gap = _horizontal ? labelSize.width + 8.0 : labelSize.height + 2.0;
+    const CGFloat gap = _settings.horizontal ? labelSize.width + 8.0 : labelSize.height + 2.0;
     CGContextSetLineWidth(ctx, 1.0);
     for (double hz : [self labelFrequenciesWithGap:gap]) {
         const CGFloat along = [self fractionForHz:hz] * [self frequencyLength];
 
-        if (_gridOpacity > 0) {
+        if (_settings.gridOpacity > 0) {
             // Per line: drawing a label sets the context's colors to its own.
             CGContextSetStrokeColorWithColor(ctx, lineColor.CGColor);
             CGContextBeginPath(ctx);
-            if (_horizontal) {
+            if (_settings.horizontal) {
                 const CGFloat x = std::min(std::floor(NSMinX(p) + along), NSMaxX(p) - 1.0) + 0.5;
                 CGContextMoveToPoint(ctx, x, NSMinY(p));
                 CGContextAddLineToPoint(ctx, x, NSMaxY(p));
@@ -713,7 +655,7 @@ static NSString *compactHz(double f) {
 
         NSString *text = compactHz(hz);
         NSDictionary *a = isDecade(hz) ? decadeAttrs : attrs;
-        if (_horizontal) {
+        if (_settings.horizontal) {
             // Centred under its frequency, kept whole within the plot's width.
             const CGFloat w = [text sizeWithAttributes:a].width;
             const CGFloat tx = std::max<CGFloat>(NSMinX(p), std::min(NSMinX(p) + along - w / 2.0, NSMaxX(p) - w));
@@ -730,18 +672,18 @@ static NSString *compactHz(double f) {
 // first, and the legend width they need. The top label carries the unit, as
 // in the Spectrum Analyzer.
 - (void)layoutDbLabelsForHeight:(CGFloat)height {
-    NSDictionary *attrs = @{NSFontAttributeName: labelFont(_dbFontSize, NSFontWeightRegular)};
+    NSDictionary *attrs = @{NSFontAttributeName: labelFont(_settings.dbFontSize, NSFontWeightRegular)};
     const CGFloat labelH = [@"0" sizeWithAttributes:attrs].height;
     const CGFloat barH = height - 2.0 * (std::ceil(labelH / 2.0) + 1.0);
 
     _dbLabels.clear();
     int step = 60;
     for (int s : {10, 20, 30}) {
-        if (barH * s / _rangeDb >= labelH + 4.0) { step = s; break; }
+        if (barH * s / _settings.rangeDb >= labelH + 4.0) { step = s; break; }
     }
-    const int floorDb = _topDb - _rangeDb;
+    const int floorDb = _settings.topDb - _settings.rangeDb;
     CGFloat widest = 0.0;
-    for (int db = (int)std::floor((double)_topDb / step) * step; db >= floorDb; db -= step) {
+    for (int db = (int)std::floor((double)_settings.topDb / step) * step; db >= floorDb; db -= step) {
         NSString *text = _dbLabels.empty() ? [NSString stringWithFormat:@"%d dB", db]
                                            : [NSString stringWithFormat:@"%d", db];
         widest = std::max(widest, [text sizeWithAttributes:attrs].width);
@@ -752,11 +694,11 @@ static NSString *compactHz(double f) {
 
 // Color bar beside the frequency labels with the dB level each color stands for.
 - (void)drawLegendInContext:(CGContextRef)ctx {
-    NSDictionary *attrs = @{NSFontAttributeName: labelFont(_dbFontSize, NSFontWeightRegular),
+    NSDictionary *attrs = @{NSFontAttributeName: labelFont(_settings.dbFontSize, NSFontWeightRegular),
                             NSForegroundColorAttributeName: [self labelColorWithInk:kLabelInk]};
     const CGFloat labelH = [@"0" sizeWithAttributes:attrs].height;
     const CGFloat inset = std::ceil(labelH / 2.0) + 1.0;  // keeps the end labels inside
-    const CGFloat left = NSMaxX(_plotRect) + (!_horizontal && _drawAxis ? _axisWidth : 0.0) + kLegendGap;
+    const CGFloat left = NSMaxX(_plotRect) + (!_settings.horizontal && _drawAxis ? _axisWidth : 0.0) + kLegendGap;
     const NSRect bar = NSMakeRect(left, NSMinY(_plotRect) + inset,
                                   kBarWidth, _plotRect.size.height - 2.0 * inset);
     if (bar.size.height < 20.0) return;
@@ -773,9 +715,9 @@ static NSString *compactHz(double f) {
                                                    colorSpace:[self lutColorSpace]];
     [gradient drawInRect:bar angle:90.0];
 
-    const int floorDb = _topDb - _rangeDb;
+    const int floorDb = _settings.topDb - _settings.rangeDb;
     for (const auto &[db, text] : _dbLabels) {
-        const CGFloat y = NSMinY(bar) + bar.size.height * (CGFloat)(db - floorDb) / _rangeDb;
+        const CGFloat y = NSMinY(bar) + bar.size.height * (CGFloat)(db - floorDb) / _settings.rangeDb;
         [text drawAtPoint:NSMakePoint(NSMaxX(bar) + kBarLabelGap, y - labelH / 2.0) withAttributes:attrs];
     }
 }
@@ -801,7 +743,7 @@ static NSString *noteName(double f) {
 // beside the cursor (flipped to stay inside the view).
 - (void)drawProbeInContext:(CGContextRef)ctx {
     const NSRect p = _plotRect;
-    const CGFloat along = _horizontal ? _probePoint.x - NSMinX(p) : _probePoint.y - NSMinY(p);
+    const CGFloat along = _settings.horizontal ? _probePoint.x - NSMinX(p) : _probePoint.y - NSMinY(p);
     CGFloat t = along / [self frequencyLength];
     if (t < 0) t = 0; else if (t > 1) t = 1;
 
@@ -811,7 +753,7 @@ static NSString *noteName(double f) {
     NSColor *bg = [self bgColor];
     NSColor *ink = [self inkColor];
     CGPoint a, b;
-    if (_horizontal) {
+    if (_settings.horizontal) {
         const CGFloat x = std::min(std::floor(NSMinX(p) + t * p.size.width), NSMaxX(p) - 1.0) + 0.5;
         a = CGPointMake(x, NSMinY(p)); b = CGPointMake(x, NSMaxY(p));
     } else {
@@ -834,7 +776,7 @@ static NSString *noteName(double f) {
 
     // Box as in the Spectrum Analyzer: "702 Hz   F5", the note in the accent.
     const double hz = [self hzForFraction:t];
-    NSFont *font = labelFont(_freqFontSize, NSFontWeightMedium);
+    NSFont *font = labelFont(_settings.freqFontSize, NSFontWeightMedium);
     NSMutableAttributedString *text = [[NSMutableAttributedString alloc]
         initWithString:[probeHz(hz) stringByAppendingString:@"   "]
             attributes:@{NSFontAttributeName: font, NSForegroundColorAttributeName: ink}];
