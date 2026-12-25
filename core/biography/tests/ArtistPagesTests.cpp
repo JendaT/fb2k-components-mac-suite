@@ -320,6 +320,52 @@ TEST(last_fm_says_that_it_mixes) {
     CHECK_EQ(w.show("Asura").line(), "Last.fm There are 8 artists with the name Asura: 1) a trio [several] | http://f http://g");
 }
 
+TEST(last_fm_says_that_it_mixes_while_musicbrainz_is_down) {
+    const std::string text = "There are 8 artists with the name Asura: 1) a trio";
+    World w;
+    w.famous("Asura");
+    w.lastFm("Asura", text);
+    w.services.says("id", "", 503);
+    CHECK_EQ(w.show("Asura", 9000).line(), "Last.fm " + text + " [several] | | busy");
+    // Another name's page says nothing about this one.
+    World other;
+    other.famous("Asura");
+    other.lastFm("The Asura", text);
+    other.services.says("id", "", 503);
+    CHECK_EQ(other.show("Asura", 9000).line(), " | http://d [name only] | busy");
+}
+
+// Else they would come and go.
+TEST(pictures_by_name_wait_for_last_fm) {
+    for (const bool down : {false, true}) {
+        World w;
+        w.famous("Asura");
+        w.services.replies.erase("fanarttv");
+        w.services.says("links", R"({"relations": []})");
+        if (down) { w.services.says("id", "", 503); w.show("Asura", 9000); w.store->clear(); w.executor->runAll(); }   // it fails at once now
+        Panel p(w.pages, {.artists = {{.name = "Asura"}}});
+        w.executor->runAll();
+        // Everybody but Last.fm, which is among the first that are asked.
+        const auto asked = w.services.http->requests();
+        std::size_t lastFm = 0;
+        while (lastFm < w.services.http->waiting() && FakeServices::nameOf(asked[asked.size() - w.services.http->waiting() + lastFm]) != "lastfm") ++lastFm;
+        CHECK(lastFm < w.services.http->waiting());
+        while (lastFm > 0) { w.services.http->deliver(0); --lastFm; }
+        const auto pass = [&](int tenths) {
+            for (int i = 0; i < tenths; ++i) {
+                w.executor->runAll();
+                while (w.services.http->waiting() > 1) w.services.http->deliver(1);
+                w.executor->runAll();
+                w.executor->advance(Millis(100));
+            }
+        };
+        pass(25);
+        CHECK_EQ(p.line(), std::string(" |") + (down ? " | busy" : "") + " | text pending | images pending");
+        pass(10);
+        CHECK_EQ(p.line(), std::string(" | http://d") + (down ? " [name only] | busy" : "") + " | text pending");
+    }
+}
+
 TEST(images_of_another_artist) {
     World w;
     w.famous("Echo");

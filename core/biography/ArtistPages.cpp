@@ -383,12 +383,13 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
     enum class Names { Wait, Free, LastResort, Marked };
     Names names(const Entry& e) const {
         if (e.who.shared == Shared::Yes) return Names::LastResort;
-        if (e.who.shared == Shared::Unknown) {
-            if (e.finding == Finding::Asking && e.patient) return Names::Wait;
-            return Names::Marked;
+        const bool isKnown = e.who.shared == Shared::No;
+        if (!isKnown && e.finding == Finding::Asking && e.patient) return Names::Wait;
+        if (const Entry::Answer& a = e.answers[LastFmPart]; a.has()) {
+            const LastFmFact fact = readLastFmFact(a.fact->value);
+            if (mixesArtists(fact.text) && (isKnown || matchNames(fact.name, e.who.name) >= NameMatch::Folded)) return Names::LastResort;
         }
-        const Entry::Answer& a = e.answers[LastFmPart];
-        return a.has() && mixesArtists(readLastFmFact(a.fact->value).text) ? Names::LastResort : Names::Free;
+        return isKnown ? Names::Free : Names::Marked;
     }
 
     ArtistPage compose(const Entry& e) const {
@@ -429,7 +430,8 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
             if (rules.similar) page.similar = fromLastFm.similar;
         }
 
-        // Pictures
+        // Pictures. Those by name wait for Last.fm for a moment too: it may say that several artists share the name.
+        const bool holds = byName == Names::Wait || (byName != Names::LastResort && e.patient && lastFm.waits() && !lastFm.fact);
         const auto add = [&](Part p) {
             const Entry::Answer& a = e.answers[p];
             if (!a.has()) return;
@@ -439,7 +441,7 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
         };
         add(FanartTvPart);
         page.imagesNameOnly = isNearMiss && !page.images.empty();
-        if (byName == Names::Free || (byName == Names::Marked && page.images.empty())) {
+        if (!holds && (byName == Names::Free || (byName == Names::Marked && page.images.empty()))) {
             add(AudioDbPart);
             add(DeezerPart);
             page.imagesNameOnly = page.imagesNameOnly || (byName == Names::Marked && !page.images.empty());
@@ -447,7 +449,7 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
         sortByPreference(page.images);
         page.imagesPending = e.answers[FanartTvPart].waits() || (noIdYet && isWanted(FanartTvPart));
         for (const Part p : {AudioDbPart, DeezerPart})
-            page.imagesPending = page.imagesPending || (byName != Names::LastResort && e.answers[p].waits()) || (byName == Names::Wait && e.answers[p].has());
+            page.imagesPending = page.imagesPending || (byName != Names::LastResort && e.answers[p].waits()) || (holds && e.answers[p].has());
         if (page.texts.empty() && !page.savedAt)
             for (const Part p : kPictures)
                 if (!page.images.empty() && page.images.front().source == e.answers[p].key.source && isOld(e.answers[p])) page.savedAt = e.answers[p].fact->checkedAt;
