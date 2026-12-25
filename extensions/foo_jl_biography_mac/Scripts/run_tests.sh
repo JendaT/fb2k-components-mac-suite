@@ -48,6 +48,8 @@ compile MusicBrainzParsing "$MAC_FIXTURES" Core/MusicBrainzParsing.mm Core/Artis
     Core/GalleryImageParsing.mm Core/ArtistImage.mm
 compile WikipediaParsing "$MAC_FIXTURES" Core/WikipediaParsing.mm
 compile GalleryCacheKeys "$MAC_FIXTURES" Core/GalleryCacheKeys.mm
+compile ParsersSideBySide "$CORE_FIXTURES" Core/ArtistImage.mm Core/ArtistNameMatcher.mm Core/BiographyData.mm Core/GalleryCacheKeys.mm \
+    Core/GalleryImageParsing.mm Core/LastFmParsing.mm Core/MusicBrainzParsing.mm Core/WikipediaParsing.mm
 compile RecordedBehaviour "$CORE_FIXTURES" "$PROJECT_DIR"/src/API/*.mm Core/ArtistImage.mm \
     Core/ArtistNameMatcher.mm Core/BiographyCache.mm Core/BiographyData.mm Core/BiographyRequest.mm \
     Core/GalleryCacheKeys.mm Core/GalleryImageParsing.mm Core/LastFmParsing.mm Core/MusicBrainzParsing.mm \
