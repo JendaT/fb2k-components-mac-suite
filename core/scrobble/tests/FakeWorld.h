@@ -74,6 +74,7 @@ struct Lines final : Log {
 struct World {
     std::shared_ptr<ManualClock> clock = std::make_shared<ManualClock>(fromUnixSeconds(scenarios::kStart));
     std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>(clock);
+    std::shared_ptr<Executor> runsOn = executor;    // or one that hands its main thread to the platform's
     std::shared_ptr<Network> network = std::make_shared<Network>();
     std::shared_ptr<Secrets> secrets = std::make_shared<Secrets>();
     std::shared_ptr<File> file = std::make_shared<File>();
@@ -86,7 +87,7 @@ struct World {
         Services s;
         s.clock = clock;
         s.calendar = std::make_shared<Calendar>();
-        s.executor = executor;
+        s.executor = runsOn;
         s.http = network;
         s.settings = settings;
         s.secrets = secrets;

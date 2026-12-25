@@ -180,13 +180,14 @@ inline std::string trimmed(std::string_view s) {
     return jl::text::replaceAll(jl::text::replaceAll(jl::text::trim(s), "\\xff", "\xff"), "\\n", "\n");
 }
 
-template <class MakeRig> void runAll(MakeRig makeRig) {
-    std::ifstream file(std::string(JL_FIXTURES) + "/scenarios.txt", std::ios::binary);
+/// `run` does a command on what `makeRig` made and leaves in its notes what came of it
+template <class MakeRig, class Run> void runFile(const char* name, MakeRig makeRig, Run run) {
+    std::ifstream file(std::string(JL_FIXTURES) + "/" + name, std::ios::binary);
     std::vector<std::string> lines;
     for (std::string line; std::getline(file, line);) lines.push_back(line);
     CHECK(lines.size() > 100);
 
-    std::unique_ptr<Rig> rig;
+    decltype(makeRig()) rig;
     std::string scenario, last;
     std::vector<std::string> wanted;
     const auto compare = [&] {
@@ -220,5 +221,7 @@ template <class MakeRig> void runAll(MakeRig makeRig) {
     compare();
     rig.reset();
 }
+
+template <class MakeRig> void runAll(MakeRig makeRig) { runFile("scenarios.txt", makeRig, run); }
 
 }  // namespace scenarios
