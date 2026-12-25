@@ -4,6 +4,8 @@
 
 #define PI 3.14159265
 
+inline float bell(float x) { return exp(-x * x); }          // not with pow: undefined left of 0
+
 kernel void prep(constant U& u [[buffer(0)]], const device float4* fineFeat [[buffer(4)]], device float4* st [[buffer(8)]],
                  texture2d<float> track [[texture(0)]], texture2d<float> stat [[texture(8)]]) {
     float4 a = st[0], b = st[1], c = st[2], e4 = st[3];
@@ -228,7 +230,7 @@ fragment float4 surface(VOut in [[stage_in]], constant U& u [[buffer(0)]], const
         cutC += float3(0.75, 0.85, 1.0) * insp * lineP * 0.05;
 
         // uncut side: black lacquer, one soft reflection of the lamp, the plan line
-        float refl = 0.050 * exp(-adx / 0.16) * exp(-pow((yv + 0.15) / 0.55, 2)) + 0.16 * exp(-adx / 0.022) * exp(-yv * yv / 0.10);
+        float refl = 0.050 * exp(-adx / 0.16) * bell((yv + 0.15) / 0.55) + 0.16 * exp(-adx / 0.022) * exp(-yv * yv / 0.10);
         float3 mirC = lacquer + lampC * lampI * refl * (1 + 0.8 * pulse);
         mirC += float3(0.62, 0.74, 1.0) * 0.016 * pv * inside * (0.6 + 1.2 * skirt);
         mirC += mix(float3(0.50, 0.62, 0.95), hotW, saturate(core + 0.5 * skirt)) * envLine * pv * (0.085 + 0.20 * skirt + 0.2 * core + 0.2 * pulse);
@@ -238,7 +240,7 @@ fragment float4 surface(VOut in [[stage_in]], constant U& u [[buffer(0)]], const
     } else {
         // silver disc: the band is the part that throws colour
         float lampL = saturate(0.9 * core + 0.55 * skirt + 0.4 * pulse);
-        float3 silver = float3(0.70, 0.72, 0.75) * (0.94 + 0.16 * exp(-adx / 0.2) * exp(-pow((yv + 0.2) / 0.6, 2)));
+        float3 silver = float3(0.70, 0.72, 0.75) * (0.94 + 0.16 * exp(-adx / 0.2) * bell((yv + 0.2) / 0.6));
         float3 cutC = silver * (0.74 + 0.24 * lineP);
         float amt = saturate(D * (0.55 + 0.9 * fibre) * (0.5 + 0.6 * inner));
         float3 irid = mix(float3(dot(rainN, float3(0.33))), rainN, 1.0 + 0.5 * u.p3);
@@ -246,7 +248,7 @@ fragment float4 surface(VOut in [[stage_in]], constant U& u [[buffer(0)]], const
         irid = mix(irid, float3(1.0, 0.95, 0.84) * (0.50 + 0.75 * lineP), 0.85 * saturate(core * 1.3));
         cutC = mix(cutC, mix(irid, silver * (0.45 + 0.6 * lineP), 0.22), saturate(amt * 1.15));
         cutC += hotW * glint * 0.9 * (0.3 + 0.7 * lampL);
-        float3 mirC = float3(0.76, 0.78, 0.81) * (0.92 + 0.16 * exp(-adx / 0.16) * exp(-pow((yv + 0.15) / 0.55, 2)));
+        float3 mirC = float3(0.76, 0.78, 0.81) * (0.92 + 0.16 * exp(-adx / 0.16) * bell((yv + 0.15) / 0.55));
         mirC *= 1 - 0.035 * pv * inside;
         mirC *= 1 - saturate(0.5 * pv * envLine);
         col = mix(mirC, cutC, cut);
@@ -291,7 +293,7 @@ fragment float4 surface(VOut in [[stage_in]], constant U& u [[buffer(0)]], const
 
     // ---- the stylus: a hairline over the full height, and the white-hot cutting point on the centre line
     float dxn = p.x - xN;
-    float nd = exp(-0.5 * pow(dxn / (0.8 * q), 2));
+    float nv = dxn / (0.8 * q), nd = exp(-0.5 * nv * nv);
     float r2 = dot(rel, rel) / (q * q);
     float point = 2.6 * exp(-r2 / 9) + 0.55 / (1 + r2 / 14)
                 + 0.9 * exp(-abs(rel.x) / (26 * q)) * exp(-0.5 * rel.y * rel.y / (0.8 * q * q))      // horizontal flare

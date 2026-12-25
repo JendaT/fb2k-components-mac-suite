@@ -35,6 +35,7 @@
 - Grating equation for the orders; glints as samples of a slope distribution (microfacet / glint rendering literature). No code taken from anywhere.
 
 **Limits**
+- Keeps all device pixels at reduced quality (`nativeResolution`): at 1.5 pixels a point the grooves fall under the prefilter and are gone.
 - The grating angle is a design choice (log of distance), not a traced geometry; dispersion is compressed.
 - Far from the lamp the hue is nearly constant over long stretches (red or green blocks on a long played part), and hue steps at section changes are fairly abrupt.
 - On dense tracks (a) the band is combed by the per-column level, so the rings are less clean than on b and c.

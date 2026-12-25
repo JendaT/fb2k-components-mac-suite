@@ -183,7 +183,7 @@ vertex Bub trackV(constant U& u [[buffer(0)]], const device float4* ff [[buffer(
     float2 p = spiral(t.L, t.th0, t.kap, f); p.x += t.x0; p.y += u.h * 0.5 + t.y0;
     p += t.z * u.hover * (float2(u.mouseX / u.w, u.mouseY / u.h) - 0.5) * float2(-14, -7) * u.scale;   // depth: two eyes on the plate
     if (p.x < -20 || p.x > u.w + 20 || p.y < -20 || p.y > u.h + 20) return cull();
-    float3 dv = develop(u, p.x); float hov = u.hover * exp(-pow((p.x - u.mouseX) / (60 * u.scale), 2.0));
+    float3 dv = develop(u, p.x); float md = (p.x - u.mouseX) / (60 * u.scale), hov = u.hover * exp(-md * md);
     float latent = u.p6 * (u.dark > 0.5 ? 1.0 : 1.4) * (t.kind > 0 ? 1.0 : t.amp > 0.55 ? 1.0 : 0.25) + hov * 0.4 * t.amp;
     float dev = dv.x; if (dev < 0.5 && (latent < 0.01 || (i % 2 == 1 && hov < 0.1))) return cull();
     float a = mix(t.kind > 0 ? latent * t.amp * 1.6 : latent, t.amp, dev);

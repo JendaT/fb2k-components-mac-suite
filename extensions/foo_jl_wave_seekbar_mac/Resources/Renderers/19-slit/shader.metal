@@ -176,7 +176,7 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], texture
     float lit = 0.50 + 0.80 * exp(-abs(px.x - cur) / (u.w * 0.10)) + 2.4 * pulse * (inLens > 0 ? 0.35 : 1.0);
     float3 L = normalize(float3(inLens > 0 ? -0.5 : clamp((cur - px.x) / (u.w * 0.05), -0.9, 0.9), 0.55, 0.8));
     float live = inLens > 0 ? 1.0 : exp(-abs(px.x - cur) / (u.w * 0.16)) * 0.9 + 0.1;
-    float near = u.hover * exp(-pow((px.x - u.mouseX) / (46 * sc), 2.0));
+    float md = (px.x - u.mouseX) / (46 * sc), near = u.hover * exp(-md * md);
     float3 col = 0; float inside = 0;
     const float2 off[4] = { float2(-0.125, -0.375), float2(0.375, -0.125), float2(-0.375, 0.125), float2(0.125, 0.375) };
     for (int i = 0; i < 4; ++i) {

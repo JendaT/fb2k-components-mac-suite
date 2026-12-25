@@ -57,7 +57,9 @@ inline float3 flam(float x, float z, float T, float F, float eps) {
     float r2 = x * x + z * z + eps;
     return -(2 / M_PI_F) * (T * x + F * z) / (r2 * r2) * float3(x * x, z * z, -x * z);
 }
-inline int mirror(int j) { return j < 0 ? -1 - j : j >= NC ? 2 * NC - 1 - j : j; }   // the bar goes on past its ends
+inline int mirror(int j) { return clamp(j < 0 ? -1 - j : j >= NC ? 2 * NC - 1 - j : j, 0, NC - 1); }   // the bar goes on past its ends
+// A length in bar heights as whole columns: at least one, and never past the bar's other end (a tall panel's bar is short)
+inline int spanOf(float len, float dx) { return clamp(int(len / dx), 1, NC - 1); }
 inline float reach(float x) { return smoothstep(REACH, REACH * 0.55, abs(x)); }
 inline float3 rem(texture2d<float> krem, float x, float z) {
     float3 k = krem.sample(smp, float2((abs(x) / REACH * 127 + 0.5) / 128, (z * 63 + 0.5) / 64)).rgb;
@@ -105,7 +107,7 @@ kernel void buildLoads(constant U& u [[buffer(0)]], constant float4* segs [[buff
                        texture2d<float> track [[texture(0)]], texture2d<float, access::write> edge [[texture(8)]], uint i [[thread_position_in_grid]]) {
     if (st[0].y > 0.5) return;
     float dx = u.w / u.h / NC; int n = int(i);
-    int Rb = int(0.13 / dx), Rt = int(0.24 / dx);
+    int Rb = spanOf(0.13, dx), Rt = spanOf(0.24, dx);
     float l4 = trackRow(track, (i + 0.5) / NC, 5).y / st[1].x, gate = l4 * l4;   // 4 s loudness squared rules every load
     float4 me = raw[i]; float mb = me.x + 1e-5 * hash1(i), mt = me.z + 1e-5 * hash1(i + 9999u);
     bool pb = me.x > 0.004, pt = me.z > 0.03;
@@ -143,14 +145,14 @@ kernel void buildLoads(constant U& u [[buffer(0)]], constant float4* segs [[buff
 kernel void balance(constant U& u [[buffer(0)]], device float4* st [[buffer(8)]], device float4* a [[buffer(9)]], device float4* loads [[buffer(10)]],
                     texture2d<float> track [[texture(0)]], texture2d<float> edge [[texture(8)]], texture2d<float, access::write> soft [[texture(9)]], uint i [[thread_position_in_grid]]) {
     if (st[0].y > 0.5) return;
-    float dx = u.w / u.h / NC; int R = int(0.8 / dx); float2 m = 0; float ws = 0, l = 0;
+    float dx = u.w / u.h / NC; int R = spanOf(0.8, dx); float2 m = 0; float ws = 0, l = 0;
     for (int d = -R; d <= R; ++d) { float w = 1 + cos(M_PI_F * d / float(R + 1)); float4 q = a[mirror(int(i) + d)]; m += q.xz * w; l += q.w * w; ws += w; }
     m /= ws; l /= ws;
     float l4 = trackRow(track, (i + 0.5) / NC, 5).y / st[1].x, l1 = 0;
     float through = THROUGH * l4 * l4 * dx * u.p0;
     float4 q = a[i]; float2 F = q.xz - m + through, T = q.xz * q.y / max(u.p0 * 0.4, 0.01);
     loads[i] = float4(F.x, T.x, F.y, T.y);
-    float h = 0, hw = 0; float2 an = 0; int Q = int(0.2 / dx);
+    float h = 0, hw = 0; float2 an = 0; int Q = spanOf(0.2, dx);
     for (int d = -Q; d <= Q; ++d) { float w = 1 + cos(M_PI_F * d / float(Q + 1)); float4 e = edge.read(uint2(clamp(int(i) + d, 0, NC - 1), 0)); h += e.y * w; hw += w; l1 += trackRow(track, (i + d + 0.5) / NC, 5).y / st[1].x * w; an += float2(cos(e.w), sin(e.w)) * w; }
     soft.write(float4(h / hw, atan2(an.y, an.x), pow(l1 / hw, 2.0), smoothstep(0.01, 0.16, l1 / hw)), uint2(i, 0));
 }
@@ -160,7 +162,7 @@ kernel void flamant(constant U& u [[buffer(0)]], device float4* st [[buffer(8)]]
                     texture2d<float> krem [[texture(8)]], texture2d<float, access::write> stress [[texture(9)]], uint2 g [[thread_position_in_grid]]) {
     int chunk = int(st[0].y) - 1; if (chunk < 0 || chunk >= NC / BAKE) return;
     int col = chunk * BAKE + int(g.x); float dx = u.w / u.h / NC, z = (g.y + 0.5) / NR;
-    int R = min(int(REACH / dx), 300); float3 s = 0;
+    int R = min(spanOf(REACH, dx), 300); float3 s = 0;
     for (int d = -R; d <= R; ++d) {
         int j = col + d; float4 q = loads[mirror(j)]; if (j < 0 || j >= NC) q.yw = -q.yw;
         float x = -d * dx, w = reach(x), eps = 0.00006;
@@ -244,7 +246,7 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], texture
 
     // Lit resin: a lamp behind the middle, the surface dimpled by the stress (z strain follows sxx + syy)
     float2 gr = clamp(float2(dfdx(S), dfdy(S)) * H, -40.0, 40.0);
-    float lamp = 0.42 + 0.58 * exp(-pow((yc - 0.5) * 2.1, 2.0));
+    float off = (yc - 0.5) * 2.1, lamp = 0.42 + 0.58 * exp(-off * off);
     if (u.dark > 0.5) {
         // Quiet glass stays dark: the first-order grey is only let through as the stress builds
         col = pow(max(col, 0), 1.15) * lamp * (0.92 + 0.25 * max(dN, 0.0)) * (0.45 + 0.6 * sqrt(sf.z)) * sf.w * mix(mix(0.06, 0.12, played), mix(1.35, 1.12, played), smoothstep(mix(0.3, 0.12, played), 1.2, N)) * mix(float3(1), mix(float3(0.62, 0.92, 1.45), float3(1), smoothstep(0.3, 0.85, N)), played);

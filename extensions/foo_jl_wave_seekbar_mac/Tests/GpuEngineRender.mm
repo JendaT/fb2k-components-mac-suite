@@ -547,6 +547,16 @@ int check(NSString* pngFolder, const std::string& only) {
             Picture p = player->look("start");
             sheets["900x60"].push_back(p);
         }
+        // Shapes at the ends of what the view allows: tables laid out in strip heights run out of columns, or get none
+        for (const Size& size : {Size{300, 600, "300x600"}, Size{4096, 8, "4096x8"}, Size{2560, 10, "2560x10"}}) {
+            auto player = play(size, true, usual, "extreme shape");
+            player->in.position = 60;
+            player->run(22, true);
+            sheets[size.name].push_back(player->look("early"));
+            player->seek(190);
+            player->run(12, true);
+            sheets[size.name].push_back(player->look("late"));
+        }
         // Reduced quality
         for (const Size& size : kSizes) {
             Player player(device, queue, program, size, true, usual, design.slug + " " + size.name + " at 1.5x", 1.5f);

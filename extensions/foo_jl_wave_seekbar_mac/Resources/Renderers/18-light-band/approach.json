@@ -1,4 +1,4 @@
-{ "title": "Light Band", "category": "Light",
+{ "title": "Light Band", "category": "Light", "nativeResolution": true,
   "tagline": "A lacquer disc is cut from the track and lit by one lamp at the stylus: a white-hot core, rainbow diffraction rings over the whole band, black uncut lacquer ahead.",
   "params": [
     {"name": "pitch", "label": "Groove pitch", "min": 0.6, "max": 2, "default": 1},

@@ -4,7 +4,7 @@
 # exercise its view. Not part of run_tests.sh: it needs a GPU and a screen,
 # opens a small window for half a minute and takes about five minutes.
 #
-#   check  every design, sizes, themes, short, long and silent tracks, with
+#   check  every design, sizes and extreme shapes, themes, short, long and silent tracks, with
 #          Metal API and shader validation: errors, NaN, blank or still pictures
 #   settle the passes that "settles" stops against running them all, and every
 #          setting changed while running against a start with it

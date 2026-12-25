@@ -26,6 +26,7 @@
 **Light mode.** Bright field: unloaded glass is white, colours are complementary, the unplayed side is sepia line work on cream. The cursor is a 2 pt black line between white hairlines, with a small bead instead of the star.
 
 **Limits**
+- The windows of the bake are lengths in bar heights, held between one column and the whole table: on a panel taller than 1.25 x its width the balance window ends at the bar's length.
 - Pin height is not a pure peak meter, see above. On track a single pins jump between neighbours, because a column is shorter than a beat.
 - Single hits are not resolved: one load is the strongest hit within about a quarter of a bar height.
 - Pause behaviour is written (waves and force ease out in about 0.5 s) but untested: the offline renderer cannot pause.
