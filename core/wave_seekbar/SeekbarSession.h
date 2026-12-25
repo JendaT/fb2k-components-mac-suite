@@ -65,7 +65,7 @@ public:
 
     // All of them have to outlive it
     SeekbarSession(SeekbarScene &scene, SessionSource &source, SessionWindow &window, HostSlot slot, const Services &services);
-    ~SeekbarSession();      // the scene lets go of the data
+    ~SeekbarSession();      // the scene lets go of the data; a beat loop plays on
 
     const SlotPresentation &presentation() const { return _presentation; }
 

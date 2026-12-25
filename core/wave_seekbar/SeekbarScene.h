@@ -79,6 +79,8 @@ public:
     const WaveformDetail *detail() const { return _detail; }
     void setPhraseGrid(const PhraseGrid *grid);
     const PhraseGrid *phraseGrid() const { return _grid; }
+    // Lets go of the three above. A beat loop plays on: the mixer has a grid of its own.
+    void forgetData();
     void setDuration(double seconds) { _duration = seconds; }
     double trackDuration() const { return _duration; }
     void setTagBpm(double bpm) { _tagBpm = bpm; }

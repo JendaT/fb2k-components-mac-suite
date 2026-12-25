@@ -26,11 +26,11 @@ struct FakeSource final : SessionSource {
     bool track = false, scans = false, broken = false, gives = true;
     GridState grid = GridState::None;
     std::optional<double> position;
-    std::function<void()> whenJoined = [] {};
+    std::function<void()> whenJoined = [] {}, whenAsked = [] {};
 
     void join() override { said.push_back("join"); whenJoined(); }
     bool hasTrack() override { return track; }
-    void requestWaveform() override { said.push_back("waveform"); }
+    void requestWaveform() override { said.push_back("waveform"); whenAsked(); }
     void requestDetail() override { said.push_back("detail"); }
     bool scanning() override { return scans; }
     GridState gridState() override { return grid; }
@@ -46,6 +46,25 @@ struct FakeSource final : SessionSource {
     }
     void setMixerAudio(bool on, int ms) override { said.push_back((on ? "mixer " : "no mixer ") + std::to_string(ms)); }
     void showPreferences() override { said.push_back("preferences"); }
+};
+
+// A loop DSP that takes nothing it is sent, and notes it
+struct Deck final : MixerDeck {
+    bool runs = false;
+    int letGo = 0;
+    std::vector<LoopAction::Kind> actions;
+    std::vector<double> armed;
+    bool running() override { return runs; }
+    uint64_t armSeek(double target, const LoopAction *, double) override { armed.push_back(target); return armed.size(); }
+    uint64_t act(const LoopAction &action) override { actions.push_back(action.kind); return actions.size(); }
+    void sync(uint64_t, double) override {}
+    LoopStatus status() override { return {}; }
+    double playedSinceSeek() override { return NAN; }
+    void releaseClock() override {}
+    void setLowLatency(const void *, bool) override {}
+    void setReserve(const void *, double, double) override {}
+    void clearReserve(const void *) override { ++letGo; }
+    int outputBufferMs() override { return 100; }
 };
 
 struct FakeWindow final : SessionWindow {
@@ -73,8 +92,9 @@ struct Stage {
     const WaveformData data = track();
     FakeHost view;
     FakePainter painter;
-    NoDeck deck;
+    Deck deck;
     std::shared_ptr<Lines> log = std::make_shared<Lines>();
+    std::shared_ptr<ManualClock> clock = std::make_shared<ManualClock>();
     std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>();
     Services services;
     std::unique_ptr<SeekbarScene> scene;
@@ -83,7 +103,7 @@ struct Stage {
     std::unique_ptr<SeekbarSession> session;
 
     explicit Stage(const std::vector<std::pair<const char *, int>> &stored = {}, HostSlot slot = HostSlot::Classic) {
-        services.clock = std::make_shared<ManualClock>();
+        services.clock = clock;
         services.executor = executor;
         services.settings = makeMemorySettings();
         services.text = std::make_shared<FixedTextMeasurer>(6, 12);
@@ -103,6 +123,14 @@ struct Stage {
     void play() {
         source.track = true;
         session->newTrack(60.0, 128.0);
+    }
+    // The mixer's beat loop, from where the cursor is
+    void loopAt(double seconds) {
+        source.grid = GridState::Ready;
+        play();
+        session->waveform(&data);
+        session->seeked(seconds);
+        scene->mixer().toggleLoop();
     }
     Said said() { return std::exchange(source.said, {}); }
     Said lines() { return std::exchange(log->lines, {}); }
@@ -147,6 +175,26 @@ void testEnd() {
     CHECK(!s.scene->waveform() && !s.scene->phraseGrid() && !s.window.checks, "the scene doesn't keep what is gone");
     s.executor->advance(std::chrono::minutes(1));
     CHECK(s.lines().size() == 1, "nor does the watchdog bark");
+}
+
+// The loop is the DSP's: a layout change or a closed panel doesn't stop it
+void testEndInALoop() {
+    TEST_CASE("the end while a beat loop plays");
+    Stage s({ { kKeyControlsMode, ControlsMixer } });
+    s.deck.runs = true;
+    s.loopAt(20.0);
+    CHECK(s.scene->mixer().loop().active() && s.deck.armed.size() == 1, "given to the DSP");
+    s.session.reset();
+    CHECK(s.deck.actions.empty() && s.deck.armed.size() == 1, "nothing more is asked of it");
+    CHECK(!s.scene->waveform() && !s.scene->phraseGrid() && s.scene->mixer().loop().active(), "only the data goes");
+    s.scene.reset();
+    CHECK(s.deck.actions.empty(), "nor when the seekbar goes");
+
+    Stage next({ { kKeyControlsMode, ControlsMixer } });
+    next.deck.runs = true;
+    next.loopAt(20.0);
+    next.play();
+    CHECK(next.deck.actions == std::vector{ LoopAction::Exit }, "another track ends it");
 }
 
 void testDetail() {
@@ -242,6 +290,40 @@ void testChecks() {
     CHECK(!s.window.checks, "hidden");
 }
 
+void testLoopChecks() {
+    TEST_CASE("position checks and a beat loop");
+    for (const bool sight : { true, false }) {
+        Stage s({ { kKeyControlsMode, ControlsMixer } });
+        s.loopAt(20.0);
+        const BeatLoop loop = s.scene->mixer().loop();
+        CHECK(loop.active() && s.view.seeks == std::vector{ loop.start }, "plays from its start");
+        s.clock->advance(std::chrono::seconds(2));
+        s.window.sight = sight;
+        s.source.position = loop.end - 1.0;
+        s.session->checkPosition();
+        CHECK(s.view.seeks.size() == 1, "inside");
+        s.source.position = loop.end + 0.01;
+        s.session->checkPosition();
+        CHECK(s.view.seeks.size() == 2 && s.view.seeks.back() < loop.start + 0.1, sight ? "back at its end" : "out of sight too");
+    }
+
+    // Until the DSP has taken a seek of ours, the cursor shows where it will play from
+    Stage s({ { kKeyControlsMode, ControlsMixer } });
+    s.deck.runs = true;
+    s.loopAt(20.0);
+    const double from = s.scene->mixer().loop().start / 60.0;
+    CHECK(s.deck.armed.size() == 1 && s.deck.armed[0] < from * 60.0 && s.scene->position() == from, "a seek that starts early");
+    s.session->seeked(s.deck.armed[0]);
+    CHECK(s.scene->position() == from, "foobar2000 tells of it");
+    s.scene->setPosition(0.0);
+    s.session->playbackTime(45.0);
+    CHECK(s.scene->position() == from, "the time");
+    s.scene->setPosition(0.0);
+    s.source.position = 45.0;
+    s.session->checkPosition();
+    CHECK(s.scene->position() == from, "a check");
+}
+
 void testJoining() {
     TEST_CASE("joining");
     Stage s;
@@ -293,6 +375,14 @@ void testWatchdog() {
     s.session->stopped();
     s.executor->advance(std::chrono::minutes(1));
     CHECK(s.lines().empty(), "nor after a stop");
+
+    // A stored waveform comes inside the request, before the watchdog starts
+    Stage at;
+    at.source.whenAsked = [&] { at.session->waveform(&at.data); };
+    at.said();
+    at.play();
+    at.executor->advance(std::chrono::seconds(61));
+    CHECK(at.scene->waveform() && at.said() == Said{ "waveform" } && at.lines().empty(), "nor when it came at once");
 }
 
 void testLocks() {
@@ -358,9 +448,11 @@ void testMixer() {
 int main() {
     testTrack();
     testEnd();
+    testEndInALoop();
     testDetail();
     testGrid();
     testChecks();
+    testLoopChecks();
     testJoining();
     testWatchdog();
     testLocks();

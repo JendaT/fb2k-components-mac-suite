@@ -79,6 +79,14 @@ void SeekbarScene::setPhraseGrid(const PhraseGrid *grid) {
     _host.redraw();
 }
 
+void SeekbarScene::forgetData() {
+    setDetail(nullptr);
+    setWaveform(nullptr);
+    _grid = nullptr;
+    _trustedGrid.reset();
+    _phrases.setGrid(nullptr);
+}
+
 void SeekbarScene::setPosition(double position) {
     _position = position;
     follow();

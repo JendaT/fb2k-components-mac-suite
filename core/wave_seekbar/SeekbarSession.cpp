@@ -15,9 +15,7 @@ SeekbarSession::SeekbarSession(SeekbarScene &scene, SessionSource &source, Sessi
 
 SeekbarSession::~SeekbarSession() {
     stopChecks();
-    if (_detail) _scene.setDetail(nullptr);
-    if (_grid) _scene.setPhraseGrid(nullptr);
-    if (_waveform) _scene.setWaveform(nullptr);
+    _scene.forgetData();
 }
 
 // MARK: - The panel
