@@ -120,8 +120,9 @@ void testTrack() {
     CHECK(s.said().empty(), "no detail and no grid unless they are wanted");
     s.session->seeked(15.0);
     CHECK(s.scene->position() == 0.25, "a seek");
+    s.deck.letGo = 0;
     s.session->paused(true);
-    CHECK(!s.window.checks && !s.scene->isPlaying(), "paused");
+    CHECK(!s.window.checks && !s.scene->isPlaying() && s.deck.letGo == 1, "paused: the loop DSP needn't read ahead");
     s.session->paused(false);
     CHECK(s.window.checks && s.scene->isPlaying(), "goes on");
     s.session->waveform(nullptr);
@@ -198,6 +199,9 @@ void testGrid() {
     s.source.gives = true;
     s.session->gridReady();
     CHECK(s.scene->phraseGrid() && s.lines() == Said{ "Beat grid: 128.01 BPM, 3 bars, 1 grid(s)" }, "there");
+    s.session->settingsChanged();
+    s.session->waveform(&s.data);
+    CHECK(s.lines().empty(), "and not read again");
     s.change(kKeyPhraseMarkers, 0);
     CHECK(!s.scene->phraseGrid(), "not wanted");
     s.change(kKeyControlsMode, ControlsMixer);
@@ -278,6 +282,9 @@ void testWatchdog() {
     CHECK(s.said().empty() && s.lines() == Said{ "Analysis timed out, giving up on this track" } && !s.scene->analyzing(), "then given up");
     s.executor->advance(std::chrono::minutes(10));
     CHECK(s.lines().empty(), "for good");
+    s.play();
+    s.executor->advance(std::chrono::seconds(30));
+    CHECK(s.said() == (Said{ "waveform", "waveform" }) && s.lines().size() == 1, "the next track is asked for again too");
     s.play();
     s.session->waveform(&s.data);
     s.executor->advance(std::chrono::minutes(1));

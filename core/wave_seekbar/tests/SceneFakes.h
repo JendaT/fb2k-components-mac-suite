@@ -17,6 +17,7 @@ using namespace jl;
 using namespace jl::wave_seekbar;
 
 struct NoDeck final : MixerDeck {
+    int letGo = 0;
     bool running() override { return false; }
     uint64_t armSeek(double, const LoopAction *, double) override { return 0; }
     uint64_t act(const LoopAction &) override { return 0; }
@@ -26,7 +27,7 @@ struct NoDeck final : MixerDeck {
     void releaseClock() override {}
     void setLowLatency(const void *, bool) override {}
     void setReserve(const void *, double, double) override {}
-    void clearReserve(const void *) override {}
+    void clearReserve(const void *) override { ++letGo; }
     int outputBufferMs() override { return 100; }
 };
 
