@@ -40,7 +40,7 @@ struct Box {
     BuildActivity activity;
     std::vector<std::string> events;
     int readsAlive = 0;
-    std::function<void()> whileReading, whileFlushing;
+    std::function<void()> beforeRead, whileReading, whileFlushing;
     bool readsThrow = false;
     std::unique_ptr<LayoutJobs> jobs;
 
@@ -79,7 +79,11 @@ struct Box {
                                   events.push_back("flush");
                                   if (whileFlushing) whileFlushing();
                               },
-                              nullptr};
+                              [this](const Cancelled &cancelled) {
+                                  if (!beforeRead) return;
+                                  events.push_back(cancelled() ? "before, cancelled" : "before");
+                                  beforeRead();
+                              }};
         jobs = std::make_unique<LayoutJobs>(std::move(host));
     }
     void ask(const std::string &name, LayoutDetector::Path path = LayoutDetector::Path::Continuation) {
@@ -149,6 +153,22 @@ int main() {
         box.executor.runAll();
         box.expect({"read a", "flush"}, "cancelled by the flush");
         CHECK_EQ(box.activity.jobs(), 0, "no job is out");
+    }
+    {
+        g_context = "before a read";
+        Box box;
+        box.beforeRead = [] {};
+        box.ask("a");
+        box.executor.runAll();
+        box.expect({"before", "read a", "flush", "done a"}, "it's called on the lane");
+        box.beforeRead = [&] { box.jobs->cancelAll(); };
+        box.ask("a");
+        box.executor.runAll();
+        box.expect({"before"}, "cancelled there: no read");
+        box.ask("a");
+        box.jobs->cancelAll();
+        box.executor.runAll();
+        box.expect({}, "cancelled earlier: not called");
     }
     {
         g_context = "a read that throws";

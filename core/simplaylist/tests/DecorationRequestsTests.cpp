@@ -35,6 +35,13 @@ int main() {
         asked.askGroup(7);
         asked.groupsChanged();
         CHECK(!asked.isAskingGroup(7), "another group has that number now");
+        // Not what it should do: the request out now loses its mark, so the provider may be asked twice.
+        const uint64_t earlier = asked.generation();
+        asked.askGroup(7);
+        asked.groupsChanged();
+        asked.askGroup(7);
+        CHECK(!asked.groupAnswered(7, earlier), "an answer from before the change doesn't count");
+        CHECK(!asked.isAskingGroup(7), "but takes the newer request's mark");
     }
     {
         g_context = "several providers";

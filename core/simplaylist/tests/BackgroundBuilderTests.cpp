@@ -254,16 +254,16 @@ int main() {
     }
     {
         g_context = "what a finished read finds";
-        for (int what = 0; what < 5; what++) {
+        for (int what = 0; what < 6; what++) {
             Box box;
             box.add(1, 640);
             int reads = 0;
             box.atChunk = [&](size_t chunk) {
                 if (chunk != 10 || reads++) return;
                 if (what == 0) box.lists.clear();
-                if (what == 1) box.panelsNow.specs = {specOf("X")};
+                if (what == 1 || what == 5) box.panelsNow.specs = {specOf("X")};
                 if (what == 2) box.builder.noteOpen(refNumbered(1));
-                if (what == 3) {
+                if (what == 3 || what == 5) {
                     GroupLayout own;
                     own.itemCount = own.detectedEnd = 640;
                     own.groupStarts = std::vector<int64_t>{0};
@@ -281,19 +281,46 @@ int main() {
                 case 1: box.expect({"1 x10", "1 x10"}, "another spec: read again"); break;
                 case 2: box.expect({"1 x10", "1 x10"}, "opened meanwhile: again"); break;
                 case 3: CHECK(box.store->holds(refNumbered(1)) && box.builder.progress().built == 0, "a panel's own layout stays"); break;
+                case 5:
+                    box.expect({"1 x10"}, "a panel's own layout, and another spec: not read again");
+                    CHECK_EQ(box.builder.progress().skipped, 0, "nor looked at again");
+                    break;
                 case 4: CHECK(box.builder.progress().passOver && box.readsAlive == 0, "a read that throws, twice"); break;
             }
         }
     }
     {
-        g_context = "the budget and the disk";
+        g_context = "a full folder";
         Box box;
         box.add(1, 640);
         box.files->addFile("/p/layouts/" + refNumbered(9).toString() + ".json", std::string(64u << 20, 'x'));
         box.builder.noteOpen(std::nullopt);
         box.pass(15);
-        box.expect({}, "a full folder: nothing is read");
+        box.expect({}, "nothing is read");
         CHECK(box.builder.progress().passOver, "and the pass ends");
+    }
+    {
+        g_context = "a disk that refuses";
+        Box box;
+        box.add(1, 640);
+        box.add(2, 640);
+        box.files->setFreeSpace(10);
+        box.builder.noteOpen(std::nullopt);
+        box.pass(20);
+        box.expect({"1 x10"}, "no other is read after the first refusal");
+        CHECK(!box.has(1) && box.store->diskRefused() && box.builder.progress().passOver, "and the pass ends");
+    }
+    {
+        g_context = "a second open during the delay";
+        Box box;
+        box.add(1, 640);
+        box.builder.noteOpen(std::nullopt);
+        box.pass(8);
+        box.builder.noteOpen(std::nullopt);
+        box.pass(2.5);
+        box.expect({}, "waits for quiet");
+        box.pass(2.5);
+        box.expect({"1 x10"}, "but not for the whole delay again");
     }
     {
         g_context = "one to begin with";
