@@ -93,6 +93,11 @@ PathStatus normalizePath(std::string_view input, std::string &out);
 // (no folder before it), or a ".." segment after the head.
 bool asciiFolderOf(std::string_view input, std::string_view &head);
 
+// `s` with each byte A9 where a character should begin as U+FFFD: that byte
+// alone has always been read so. Anything else that is not UTF-8 stays, and
+// stays invalid.
+std::string withStrayA9Replaced(std::string_view s);
+
 // `s` in NFC, or nothing when it has to stay as it is: when it is not valid
 // UTF-8, and when it holds old Hangul letters that text::normalize would turn
 // into U+FFFD (a key made of those would match other names too). A byte A9

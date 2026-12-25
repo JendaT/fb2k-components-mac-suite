@@ -100,8 +100,8 @@ size_t replacementCharacters(std::string_view s) {
     return count;
 }
 
-// Each byte A9 where a character should begin becomes U+FFFD. Anything else
-// that is not UTF-8 stays, and stays invalid.
+} // anonymous namespace
+
 std::string withStrayA9Replaced(std::string_view s) {
     std::string out;
     out.reserve(s.size() + 8);
@@ -118,8 +118,6 @@ std::string withStrayA9Replaced(std::string_view s) {
     }
     return out;
 }
-
-} // anonymous namespace
 
 std::optional<std::string> composed(std::string_view s) {
     std::string repaired;
