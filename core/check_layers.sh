@@ -21,7 +21,7 @@ ACCELERATE_FILE = 'common/RealFft.cpp'
 SDK_ROOTS = ('SDK/', 'helpers/', 'pfc/', 'foobar2000/')
 # The services components give each other. They need the SDK, so only its layer sees them, by a relative path; their value
 # types are in common, for all.
-SUITE_APIS = {'../shared/jl_beatgrid_api.h', '../shared/jl_tidal_api.h', '../shared/jl_decorator_api.h'}
+SUITE_APIS = {'../shared/jl_beatgrid_api.h', '../shared/jl_tidal_api.h', '../shared/jl_decorator_api.h', '../shared/jl_status_api.h'}
 # (file, rule): what one file may do although the rule is right for the others.
 EXCEPTIONS = {
     ('common/Codec.cpp', 'random'),          # systemRandom()
