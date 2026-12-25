@@ -24,14 +24,14 @@ kernel void control(constant U& u [[buffer(0)]], constant float4* segs [[buffer(
 }
 inline float like(texture2d<float> s, float a, float b) { return s.sample(smp, float2(a, b)).r; }
 
-kernel void contrastPass(device StateR& st [[buffer(8)]], texture2d<float> ssm [[texture(2)]],
+kernel void contrastPass(const device StateR& st [[buffer(8)]], texture2d<float> ssm [[texture(2)]],
                          texture2d<float, access::write> o [[texture(8)]], uint2 g [[thread_position_in_grid]]) {
     if (st.stage != 0) return;
     float a = (g.x + 0.5) * CELL, l = g.y * CELL; if (a + l > 1) { o.write(float4(0), g); return; }
     float n = 0; for (int j = 2; j <= 4; ++j) n += like(ssm, a, a + l + j * CELL) + like(ssm, a, a + l - j * CELL);
     o.write(float4(like(ssm, a, a + l) - n / 6), g);
 }
-kernel void rhymePass(device StateR& st [[buffer(8)]], texture2d<float> c [[texture(8)]],
+kernel void rhymePass(const device StateR& st [[buffer(8)]], texture2d<float> c [[texture(8)]],
                       texture2d<float, access::write> o [[texture(9)]], uint2 g [[thread_position_in_grid]]) {
     if (st.stage != 0) return;
     float m = 0, w = 0;
@@ -46,8 +46,8 @@ inline bool ridge(texture2d<float> r, uint2 g, float minSpan, thread float3& v) 
     v = float3(r.read(g - uint2(0, 1)).r, r.read(g).r, r.read(g + uint2(0, 1)).r);
     return v.y > v.x && v.y >= v.z && v.y > 0.008;
 }
-kernel void histClear(device StateR& st [[buffer(8)]], device uint* h [[buffer(9)]], uint i [[thread_position_in_grid]]) { if (st.stage == 0) h[i] = 0; }
-kernel void histFill(constant U& u [[buffer(0)]], device StateR& st [[buffer(8)]], device atomic_uint* h [[buffer(9)]],
+kernel void histClear(const device StateR& st [[buffer(8)]], device uint* h [[buffer(9)]], uint i [[thread_position_in_grid]]) { if (st.stage == 0) h[i] = 0; }
+kernel void histFill(constant U& u [[buffer(0)]], const device StateR& st [[buffer(8)]], device atomic_uint* h [[buffer(9)]],
                      texture2d<float> r [[texture(8)]], uint2 g [[thread_position_in_grid]]) {
     if (st.stage != 0) return; float3 v;
     if (ridge(r, g, u.p2 * 0.01, v)) atomic_fetch_add_explicit(&h[min(255u, uint(v.y * 1000))], 1, memory_order_relaxed);
@@ -103,12 +103,12 @@ inline float3 glass(float h) {
 }
 
 struct WV { float4 position [[position]]; };
-vertex WV wipeV(device StateR& st [[buffer(8)]], uint i [[vertex_id]]) {
+vertex WV wipeV(const device StateR& st [[buffer(8)]], uint i [[vertex_id]]) {
     WV o; o.position = st.stage == 0 ? float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, 0, 1) : float4(2, 2, 0, 1); return o; }
 fragment float4 wipeF(WV in [[stage_in]]) { return float4(0, 0, 0, 1); }
 
 struct RV { float4 position [[position]]; float3 c [[flat]]; float e, y; float hw [[flat]]; };
-vertex RV ribV(constant U& u [[buffer(0)]], device StateR& st [[buffer(8)]], device Arc* arcs [[buffer(9)]], uint v [[vertex_id]], uint inst [[instance_id]]) {
+vertex RV ribV(constant U& u [[buffer(0)]], const device StateR& st [[buffer(8)]], const device Arc* arcs [[buffer(9)]], uint v [[vertex_id]], uint inst [[instance_id]]) {
     RV o = {}; o.position = float4(2, 2, 0, 1);
     uint i = st.stage * BATCH + inst; if (st.stage > MAXARCS / BATCH || i >= min(st.n, MAXARCS)) return o;
     Arc A = arcs[i]; Hall hl = hall(u); float2 n; float2 p = archPoint(u, hl, A.a, A.a + A.lag, v >> 1, n);
@@ -127,7 +127,7 @@ kernel void fanPass(constant U& u [[buffer(0)]], device State& st [[buffer(8)]],
                     texture2d<float> r [[texture(8)]], uint id [[thread_position_in_grid]]) {
     for (uint grp = 0; grp < 3; ++grp) {
         if (grp == 1 && u.sinceSeek > 0.1) continue; if (grp == 2 && (u.hover < 0.02 || u.mouseX < 0)) continue;
-        uint l = id & 511u; float dir = id & 512u ? -1 : 1; if (id >= 1024 || l < 3 || l * CELL < u.p2 * 0.01) continue;
+        uint l = id & 511u; float dir = id & 512u ? -1 : 1; if (l < 3 || l * CELL < u.p2 * 0.01) continue;
         float pos = grp == 0 ? u.pos : grp == 1 ? u.seekFrom : u.mouseX / u.w, foot = pos + dir * l * CELL;
         if (foot < 0 || foot > 1) continue; float a = min(pos, foot);
         float3 v; for (int k = 0; k < 3; ++k) v[k] = r.sample(smp, float2(dir > 0 ? a : pos - (float(l) + k - 1) * CELL, (l + k - 0.5) * CELL)).r;
@@ -139,10 +139,10 @@ kernel void fanPass(constant U& u [[buffer(0)]], device State& st [[buffer(8)]],
         uint i = atomic_fetch_add_explicit(c, 1, memory_order_relaxed); if (i < FANMAX) fan[grp * FANMAX + i] = { pos, dir * (l + off) * CELL, s, 0 };
     }
 }
-inline uint fanCount(device StateR& st, uint g) { return min(FANMAX, g == 0 ? st.fan0 : g == 1 ? st.fan1 : st.fan2); }
+inline uint fanCount(const device StateR& st, uint g) { return min(FANMAX, g == 0 ? st.fan0 : g == 1 ? st.fan1 : st.fan2); }
 
 struct FV { float4 position [[position]]; float e, s, y; float str [[flat]]; float hw [[flat]]; float grp [[flat]]; float len [[flat]]; };
-vertex FV fanV(constant U& u [[buffer(0)]], device StateR& st [[buffer(8)]], device Arc* fan [[buffer(9)]], uint v [[vertex_id]], uint inst [[instance_id]]) {
+vertex FV fanV(constant U& u [[buffer(0)]], const device StateR& st [[buffer(8)]], const device Arc* fan [[buffer(9)]], uint v [[vertex_id]], uint inst [[instance_id]]) {
     FV o = {}; o.position = float4(2, 2, 0, 1); Arc A; uint g = inst / FANMAX;
     if (inst == 384) { if (u.sinceSeek > 0.9 || abs(u.pos - u.seekFrom) < 0.002) return o; A = { u.seekFrom, u.pos - u.seekFrom, 1, 0 }; }
     else { if (inst % FANMAX >= fanCount(st, g)) return o; A = fan[inst]; }
@@ -155,7 +155,7 @@ inline float beatAt(constant U& u, constant float4* fine, float ago) {
     float f = clamp((u.t - ago) * u.fineRate, 0.0, u.fineCount - 2); uint i = uint(f);
     float4 q = mix(fine[i], fine[i + 1], fract(f)); return max(q.w, 0.55 * q.x * q.x * q.x);
 }
-fragment float4 fanF(FV in [[stage_in]], constant U& u [[buffer(0)]], constant float4* fine [[buffer(4)]], device StateR& st [[buffer(8)]]) {
+fragment float4 fanF(FV in [[stage_in]], constant U& u [[buffer(0)]], constant float4* fine [[buffer(4)]], const device StateR& st [[buffer(8)]]) {
     float d = abs(in.e), core = saturate(in.hw + 0.5 - d), halo = exp(-d * d / (2.5 * u.scale * u.scale)) * 0.16;
     float3 hot = float3(1.0, 0.86, 0.62), amber = float3(1.0, 0.52, 0.16);
     if (in.grp > 2.5) {
@@ -179,7 +179,7 @@ inline float2 skyline(constant U& u, texture2d<float> track, float x, float ref)
     return float2(pk, min(e.z / ref * 1.5, pk * 0.86)) * H * 0.92 + 0.02 * u.h;
 }
 struct CV { float4 position [[position]]; float2 q; float str [[flat]]; float seed [[flat]]; };
-vertex CV candleV(constant U& u [[buffer(0)]], constant float4* fine [[buffer(4)]], device StateR& st [[buffer(8)]], device Arc* fan [[buffer(9)]],
+vertex CV candleV(constant U& u [[buffer(0)]], constant float4* fine [[buffer(4)]], const device StateR& st [[buffer(8)]], const device Arc* fan [[buffer(9)]],
                   texture2d<float> track [[texture(0)]], uint v [[vertex_id]], uint inst [[instance_id]]) {
     CV o = {}; o.position = float4(2, 2, 0, 1); bool ray = inst >= FANMAX; inst &= FANMAX - 1; if (inst >= fanCount(st, 0)) return o;
     Arc A = fan[inst]; float x = A.a + A.lag; float b = beatAt(u, fine, TRAVEL) * st.play;
@@ -207,7 +207,7 @@ inline float4 soft(texture2d<float> t, float2 uv, float want) {   // smooth wide
     return g0.y * (g0.x * T(float2(a.x, a.y)) + g1.x * T(float2(b.x, a.y))) + g1.y * (g0.x * T(float2(a.x, b.y)) + g1.x * T(float2(b.x, b.y)));
 }
 inline float4 dens(float4 c) { return float4(c.rgb, dot(c.rgb, float3(0.4, 0.4, 0.2))); }
-fragment float4 compose(VOut in [[stage_in]], constant U& u [[buffer(0)]], device StateR& st [[buffer(8)]],
+fragment float4 compose(VOut in [[stage_in]], constant U& u [[buffer(0)]], const device StateR& st [[buffer(8)]],
                         texture2d<float> track [[texture(0)]], texture2d<float> vault [[texture(8)]], texture2d<float> light [[texture(9)]]) {
     float2 px = in.position.xy, uv = in.uv; float S = u.scale, cx = u.pos * u.w, dx = px.x - cx, ad = abs(dx);
     // light front: eases from the old place to the new one after a seek
@@ -222,13 +222,11 @@ fragment float4 compose(VOut in [[stage_in]], constant U& u [[buffer(0)]], devic
 
     float4 rib = dens(vault.sample(smp, uv)), haze = dens(soft(vault, uv, 3.2 + lod)), fog = dens(soft(vault, uv, 5.0 + lod));
     float4 beam = light.sample(smp, uv); beam.rgb /= 1 + 0.28 * max(beam.r, beam.b); float4 bloom = soft(light, uv, 2.5 + lod), bloom2 = soft(light, uv, 3.9 + lod);
-    float2 muv = float2(uv.x, 1 - (2 * sky.x - yb) / u.h);                               // mirror in the polished stone
-    float4 mir = dens(soft(vault, muv, 2.0 + lod)), mirL = soft(light, muv, 2.0 + lod), over = dens(soft(vault, float2(uv.x, 1 - sky.x / u.h - 0.06), 4.0 + lod));
     float up = saturate(1 - uv.y);
 
     // the eye adapts locally: a crowded part of the vault shows its ribs, not a white-out
     float adapt = mix(0.42, 0.34, played) / (0.22 + 0.9 * fog.a + 0.35 * haze.a), wash = 0.34 / (0.5 + fog.a);
-    rib *= adapt; haze *= wash; fog *= wash; mir *= 0.34 / (0.5 + mir.a); over *= 0.34 / (0.5 + over.a);
+    rib *= adapt; haze *= wash; fog *= wash;
     if (u.dark > 0.5) {
         float G = u.p7, R = u.p0;
         float3 cool = float3(0.16, 0.30, 0.62);
@@ -236,21 +234,26 @@ fragment float4 compose(VOut in [[stage_in]], constant U& u [[buffer(0)]], devic
         float3 c = mix(float3(0.004, 0.007, 0.018), float3(0.020, 0.010, 0.007), played) * (0.5 + 0.9 * uv.y);
         c += mix(ribU, ribP, played) * R * (1 + 1.2 * near);
         c += (bloom.rgb * 0.75 + bloom2.rgb * 0.6) * G + beam.rgb;
-        // stone: dark glassy peaks in front of the vault, a lighter body, an edge that catches what hangs above it
-        float3 lit = mix(cool * (over.a * 0.5) * u.p5 * 1.5, mix(float3(dot(over.rgb, float3(0.45, 0.45, 0.1))), over.rgb, 0.35) * 0.9, played) * R + bloom2.rgb * 0.7 * G;
-        float depth = saturate(yb / max(sky.x, 1.0));
-        float3 mat = mix(float3(0.016, 0.026, 0.052), float3(0.062, 0.054, 0.044), played);
-        float3 st0 = mat * (0.35 + 1.9 * depth) + mix(cool * mir.a * u.p5, mir.rgb, played) * R * 0.16 * depth + mirL.rgb * 0.22 * depth;
-        float3 st1 = mat * (0.45 + 7.5 * depth * depth) + lit * (0.03 + 0.42 * depth * depth) * (0.5 + mat * 6);
-        float3 s = mix(st0, st1, body);
-        // relief: the cursor is the lamp, so faces turned towards it are lit and the others fall into shade
-        float slope = skyline(u, track, uv.x + 2.0 * S / u.w, st.peak).x - skyline(u, track, uv.x - 2.0 * S / u.w, st.peak).x;
-        float face = slope / (abs(slope) + 9 * S) * dx / (ad + 12 * S);
-        s *= 1 + (0.45 + 0.35 * wide) * face * (0.4 + 0.6 * depth);
-        s += float3(1.0, 0.86, 0.66) * (0.30 * near + 0.05 * wide) * (0.3 + 0.7 * body) * depth;
-        float edge = saturate(1 - abs(sky.x - yb - 0.5 * S) / (0.6 * S)); s += (mat * 3.5 + lit * 0.8) * edge;
         c *= 1 - 0.45 * exp(-max(yb - sky.x, 0.0) / (2.2 * S));                                 // the skyline stands clear of the ribs behind it
-        c = mix(c, s, stone);
+        if (stone > 0) {
+            float2 muv = float2(uv.x, 1 - (2 * sky.x - yb) / u.h);                       // mirror in the polished stone
+            float4 mir = dens(soft(vault, muv, 2.0 + lod)), mirL = soft(light, muv, 2.0 + lod), over = dens(soft(vault, float2(uv.x, 1 - sky.x / u.h - 0.06), 4.0 + lod));
+            mir *= 0.34 / (0.5 + mir.a); over *= 0.34 / (0.5 + over.a);
+            // stone: dark glassy peaks in front of the vault, a lighter body, an edge that catches what hangs above it
+            float3 lit = mix(cool * (over.a * 0.5) * u.p5 * 1.5, mix(float3(dot(over.rgb, float3(0.45, 0.45, 0.1))), over.rgb, 0.35) * 0.9, played) * R + bloom2.rgb * 0.7 * G;
+            float depth = saturate(yb / max(sky.x, 1.0));
+            float3 mat = mix(float3(0.016, 0.026, 0.052), float3(0.062, 0.054, 0.044), played);
+            float3 st0 = mat * (0.35 + 1.9 * depth) + mix(cool * mir.a * u.p5, mir.rgb, played) * R * 0.16 * depth + mirL.rgb * 0.22 * depth;
+            float3 st1 = mat * (0.45 + 7.5 * depth * depth) + lit * (0.03 + 0.42 * depth * depth) * (0.5 + mat * 6);
+            float3 s = mix(st0, st1, body);
+            // relief: the cursor is the lamp, so faces turned towards it are lit and the others fall into shade
+            float slope = skyline(u, track, uv.x + 2.0 * S / u.w, st.peak).x - skyline(u, track, uv.x - 2.0 * S / u.w, st.peak).x;
+            float face = slope / (abs(slope) + 9 * S) * dx / (ad + 12 * S);
+            s *= 1 + (0.45 + 0.35 * wide) * face * (0.4 + 0.6 * depth);
+            s += float3(1.0, 0.86, 0.66) * (0.30 * near + 0.05 * wide) * (0.3 + 0.7 * body) * depth;
+            float edge = saturate(1 - abs(sky.x - yb - 0.5 * S) / (0.6 * S)); s += (mat * 3.5 + lit * 0.8) * edge;
+            c = mix(c, s, stone);
+        }
         c += bloom.rgb * stone * 0.10 + float3(1.0, 0.66, 0.30) * beam.a * stone * 0.7;
         // shaft
         float pulse = 0.8 + 0.5 * u.bass * st.play;
