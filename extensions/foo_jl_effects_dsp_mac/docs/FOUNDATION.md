@@ -193,6 +193,8 @@ core/effects_dsp/               # Signal code, no SDK and no Cocoa; tests beside
   EffectParams.h                # Settings and defaults of each effect
   EffectInfo.h                  # GUID and name of each effect
   PresetCodec.h                 # Bytes of the stored presets
+  EffectSchema.h/cpp            # Rows of the settings popups: labels, ranges, decimals
+  EffectSettings.h/cpp          # Values in an open popup, and what it sends
   fb2k/                         # SDK layer: DSP class templates, presets, tag reading
   third_party/
     SoundTouch/                 # MIT license, compiled in-tree
@@ -201,27 +203,25 @@ core/effects_dsp/               # Signal code, no SDK and no Cocoa; tests beside
 foo_jl_effects_dsp_mac/
   src/
     Effects/
-      Echo.h/cpp
-      Tremolo.h/cpp
-      IIRFilter.h/cpp
-      Phaser.h/cpp
-      WahWah.h/cpp
-      Reverb.h/cpp
-      Chorus.h/cpp
-      Vibrato.h/cpp
-      PitchShift.h/cpp
-      TempoShift.h/cpp
-      RateShift.h/cpp
+      Echo.cpp
+      Tremolo.cpp
+      IIRFilter.cpp
+      Phaser.cpp
+      WahWah.cpp
+      Reverb.cpp
+      Chorus.cpp
+      Vibrato.cpp
+      PitchShift.cpp
+      TempoShift.cpp
+      RateShift.cpp
     UI/
-      EffectConfigBase.h/mm     # Base NSViewController for config popups
-      ParameterSlider.h/mm      # Reusable slider+label+value row
-      [11 effect config views]  # One per effect (XIB + .mm)
+      EffectConfigView.h/mm     # The settings popup of all effects
     Integration/
-      Main.mm                   # Component registration, 11 factory instances
+      Main.cpp                  # Component version and About text
     fb2k_sdk.h
     Prefix.pch
   Resources/
-    [XIB files for config UIs]
+    Info.plist
   Scripts/
     build.sh
     install.sh
@@ -243,13 +243,7 @@ foo_jl_effects_dsp_mac/
 - Buffer pre-allocation in constructor or `on_chunk()` first call (with size guard)
 - Preset make/parse helpers
 
-**Config popups use NSViewController + XIB.** Following the SDK sample pattern (`fooSampleDSPView.mm`):
-- Each effect has a `FooEffectNameView` NSViewController subclass
-- Parameters bound via KVO or direct IBAction
-- Changes pushed to host via `dsp_preset_edit_callback_v2::ptr`
-- View returned to host wrapped with `fb2k::wrapNSObject()`
-
-**Reusable `ParameterSlider` component.** Most effects have 2-5 float parameters each rendered as a horizontal row: `[Label] [Slider] [Value Field]`. A shared `ParameterSlider` NSView avoids duplicating this layout 50+ times.
+**One settings popup for all effects.** It is built from a table of rows, `[Label] [Slider] [Value Field]`, that each effect has in core; see "Settings popup" in section 4.
 
 ---
 
@@ -347,50 +341,15 @@ static dsp_factory_t<dsp_echo> g_dsp_echo_factory;
 } // namespace effects_dsp
 ```
 
-### macOS Config View (e.g., `EchoConfigView.mm`)
+### Settings popup
 
-```objc
-@interface EchoConfigView : NSViewController
-@property (nonatomic) dsp_preset_edit_callback_v2::ptr callback;
-@property (nonatomic) NSNumber* delayMs;
-@property (nonatomic) NSNumber* feedback;
-@property (nonatomic) NSNumber* wetDry;
-@end
+All effects share one view, `src/UI/EffectConfigView.mm`. It builds its rows from the effect's `EffectSchema` and hands
+every change to `EffectSettings`, which sends the new preset. A new effect needs its rows in `core/effects_dsp/EffectSchema.cpp`
+and this in its DSP class:
 
-@implementation EchoConfigView
-
-- (instancetype)init {
-    return [self initWithNibName:@"EchoConfigView"
-                          bundle:[NSBundle bundleForClass:[self class]]];
-}
-
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    dsp_preset_impl preset;
-    _callback->get_preset(preset);
-    auto params = effects_dsp::echo_common::parse_preset(preset);
-    self.delayMs = @(params.delay_ms);
-    self.feedback = @(params.feedback);
-    self.wetDry = @(params.wet_dry);
-}
-
-- (IBAction)onParameterChanged:(id)sender {
-    dsp_preset_impl preset;
-    effects_dsp::echo_common::make_preset(
-        self.delayMs.floatValue,
-        self.feedback.floatValue,
-        self.wetDry.floatValue,
-        preset);
-    _callback->set_preset(preset);
-}
-
-@end
-
-service_ptr ConfigureEchoDSP(fb2k::hwnd_t parent,
-                             dsp_preset_edit_callback_v2::ptr callback) {
-    EchoConfigView* view = [EchoConfigView new];
-    view.callback = callback;
-    return fb2k::wrapNSObject(view);
+```cpp
+static service_ptr g_show_config_popup(fb2k::hwnd_t, dsp_preset_edit_callback_v2::ptr callback) {
+    return showEffectSettings(effectSchema<EchoParams>(), callback);
 }
 ```
 

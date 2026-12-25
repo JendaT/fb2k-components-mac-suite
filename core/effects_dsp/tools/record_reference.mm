@@ -1,16 +1,16 @@
 // Writes tests/fixtures/effects.txt (effects-x64.txt with -arch x86_64) and presets.txt: what the component's registered effects make of the cases in
-// tests/EffectCases.h, through the foobar2000 SDK's own interface. It knows the effects only by their GUIDs and
-// src/Effects/*.h, so it can be built from any version of the component:
+// tests/EffectCases.h, through the foobar2000 SDK's own interface. It takes the presets' bytes
+// and GUIDs from fb2k/EffectPresets.h, all else from the registered effects:
 //
 //   cd extensions/foo_jl_effects_dsp_mac
 //   S=../../SDK-2026-10-01
 //   clang++ -std=gnu++20 -Os -w -include src/Prefix.pch -I $S -I $S/foobar2000 -I $S/pfc -I src -I ../../core
 //     -I ../../core/effects_dsp/third_party ../../core/effects_dsp/tools/record_reference.mm
-//     <all .cpp in src and core/effects_dsp but tests> ../../core/common/Codec.cpp
+//     <all .cpp in src/Effects, core/common, core/fb2k and core/effects_dsp but tests>
 //     $S/foobar2000/SDK/build/Release/libfoobar2000_SDK.a
 //     $S/foobar2000/foobar2000_component_client/build/Release/libfoobar2000_component_client.a
 //     $S/foobar2000/shared/build/Release/libshared.a $S/pfc/build/Release/libpfc.a
-//     -framework Cocoa -framework Security -o <program>
+//     -framework Cocoa -framework Security -framework Accelerate -o <program>
 //   <program> ../../core/effects_dsp/tests/fixtures
 
 #include <SDK/foobar2000.h>
@@ -18,44 +18,36 @@
 #include <cstdlib>
 #include <sys/wait.h>
 #include <unistd.h>
-#include "Effects/Chorus.h"
-#include "Effects/Echo.h"
-#include "Effects/IIRFilter.h"
-#include "Effects/Phaser.h"
-#include "Effects/PitchShift.h"
-#include "Effects/RateShift.h"
-#include "Effects/Reverb.h"
-#include "Effects/TempoShift.h"
-#include "Effects/Tremolo.h"
-#include "Effects/Vibrato.h"
-#include "Effects/WahWah.h"
+#include "UI/EffectConfigView.h"
+#include "effects_dsp/fb2k/EffectPresets.h"
 #include "effects_dsp/tests/EffectCases.h"
 
 namespace cases = jl::effects_dsp::cases;
 
-// The settings views aren't linked.
-#define NO_VIEW(name) service_ptr Configure##name##DSP(fb2k::hwnd_t, dsp_preset_edit_callback_v2::ptr) { return {}; }
-NO_VIEW(Chorus) NO_VIEW(Echo) NO_VIEW(IIRFilter) NO_VIEW(Phaser) NO_VIEW(PitchShift) NO_VIEW(RateShift)
-NO_VIEW(Reverb) NO_VIEW(TempoShift) NO_VIEW(Tremolo) NO_VIEW(Vibrato) NO_VIEW(WahWah)
+using namespace jl::effects_dsp;
+
+// The settings view isn't linked.
+service_ptr jl::effects_dsp::showEffectSettings(const EffectSchema&, dsp_preset_edit_callback_v2::ptr) { return {}; }
 
 namespace {
 
 struct Known { const char* effect; GUID guid; jl::Bytes (*again)(const jl::Bytes&); };
 
 // Reads a preset and writes it again.
-#define AGAIN(space) [](const jl::Bytes& in) { \
-    dsp_preset_impl preset, out; \
-    preset.set_owner(effects_dsp::space::guid); \
-    preset.set_data(in.data(), in.size()); \
-    effects_dsp::space::make_preset(effects_dsp::space::parse_preset(preset), out); \
-    const auto* data = static_cast<const std::uint8_t*>(out.get_data()); \
-    return jl::Bytes(data, data + out.get_data_size()); }
-#define KNOWN(effect, space) {effect, effects_dsp::space::guid, AGAIN(space)}
+template <class Params> jl::Bytes again(const jl::Bytes& in) {
+    dsp_preset_impl preset, out;
+    preset.set_owner(effectGuid<Params>());
+    preset.set_data(in.data(), in.size());
+    writePreset(readPreset<Params>(preset), out);
+    const auto data = dataOf(out);
+    return {data.begin(), data.end()};
+}
+template <class Params> Known knownAs(const char* effect) { return {effect, effectGuid<Params>(), again<Params>}; }
 const Known known[] = {
-    KNOWN("echo", echo_common), KNOWN("tremolo", tremolo_common), KNOWN("iir_filter", iir_filter_common),
-    KNOWN("phaser", phaser_common), KNOWN("wahwah", wahwah_common), KNOWN("reverb", reverb_common),
-    KNOWN("chorus", chorus_common), KNOWN("vibrato", vibrato_common), KNOWN("pitch_shift", pitchshift_common),
-    KNOWN("tempo_shift", temposhift_common), KNOWN("rate_shift", rateshift_common),
+    knownAs<EchoParams>("echo"), knownAs<TremoloParams>("tremolo"), knownAs<IIRFilterParams>("iir_filter"),
+    knownAs<PhaserParams>("phaser"), knownAs<WahWahParams>("wahwah"), knownAs<ReverbParams>("reverb"),
+    knownAs<ChorusParams>("chorus"), knownAs<VibratoParams>("vibrato"), knownAs<PitchShiftParams>("pitch_shift"),
+    knownAs<TempoShiftParams>("tempo_shift"), knownAs<RateShiftParams>("rate_shift"),
 };
 
 GUID guidOf(const std::string& effect) {
