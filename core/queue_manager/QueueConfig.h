@@ -7,7 +7,7 @@
 
 #pragma once
 
-#include "common/Base.h"
+#include "common/Drawing.h"
 
 #include <cstring>
 
@@ -43,8 +43,8 @@ static const char* const kColumnDuration = "duration";
 static const char* const kColumnCodec = "codec";
 
 // Single source of truth for column metadata. The controller builds its
-// NSTableColumns from this table and QueueItemWrapper takes its title
-// format from it; do not re-hardcode identifiers/titles/widths elsewhere.
+// table columns from this table and the SDK layer takes the title format
+// from it; do not re-hardcode identifiers/titles/widths elsewhere.
 struct ColumnInfo {
     const char* identifier;
     const char* displayName;
@@ -53,21 +53,28 @@ struct ColumnInfo {
     int minWidth;
     int maxWidth;              // 0 = no maximum
     bool flexible;             // takes horizontal autoresizing slack
+    Align align;
+    bool fixedDigits;          // digits of one width, so that numbers line up
+    Role text;                 // while the row isn't selected
+    const char* unreadable;    // shown for a text that isn't valid UTF-8
 };
 
 // Available columns (queue_index/artist_title/duration are the Phase 1
 // defaults; the rest await the Phase 4 column picker)
 static const ColumnInfo kAvailableColumns[] = {
-    { kColumnQueueIndex,  "#",              nullptr,                       30,  30,  50, false },
-    { kColumnArtistTitle, "Artist - Title", "[%artist% - ]%title%",       200, 100,   0, true  },
-    { kColumnArtist,      "Artist",         "%artist%",                   120,  60,   0, true  },
-    { kColumnTitle,       "Title",          "%title%",                    150,  60,   0, true  },
-    { kColumnAlbum,       "Album",          "%album%",                    150,  60,   0, true  },
-    { kColumnDuration,    "Duration",       "%length%",                    60,  50,  80, false },
-    { kColumnCodec,       "Codec",          "%codec%",                     80,  50, 120, false },
+    { kColumnQueueIndex,  "#",              nullptr,                       30,  30,  50, false, Align::Right, true, Role::SecondaryText, "" },
+    { kColumnArtistTitle, "Artist - Title", "[%artist% - ]%title%",       200, 100,   0, true, Align::Left, false, Role::Text, "[Invalid UTF-8]" },
+    { kColumnArtist,      "Artist",         "%artist%",                   120,  60,   0, true, Align::Left, false, Role::Text, "[Invalid UTF-8]" },
+    { kColumnTitle,       "Title",          "%title%",                    150,  60,   0, true, Align::Left, false, Role::Text, "[Invalid UTF-8]" },
+    { kColumnAlbum,       "Album",          "%album%",                    150,  60,   0, true, Align::Left, false, Role::Text, "[Invalid UTF-8]" },
+    { kColumnDuration,    "Duration",       "%length%",                    60,  50,  80, false, Align::Right, true, Role::Text, "--:--" },
+    { kColumnCodec,       "Codec",          "%codec%",                     80,  50, 120, false, Align::Left, false, Role::Text, "[Invalid UTF-8]" },
 };
 
 static const size_t kAvailableColumnsCount = sizeof(kAvailableColumns) / sizeof(kAvailableColumns[0]);
+
+// The columns of the panel, in order.
+static const char* const kShownColumns[] = { kColumnQueueIndex, kColumnArtistTitle, kColumnDuration };
 
 // Look up a column by identifier; nullptr if unknown.
 inline const ColumnInfo* findColumn(const char* identifier) {
