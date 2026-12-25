@@ -67,13 +67,13 @@ struct IntakeBadge {
 
 // Below this confidence a badge is amber (doc 02 / doc 04 v1.2: 0.6), in
 // the hundredths the badge shows.
-inline constexpr long kBadgeAmberHundredths = 60;
+inline constexpr std::int64_t kBadgeAmberHundredths = 60;
 
 // The confidence in hundredths as the badge shows it: clamped to [0, 1]
 // and truncated (0.597 is 59, 0.999 is 99), so a confidence below 0.6
 // never shows as "0.60" and the amber rule and the text agree. -1 for a
 // value that is not finite.
-long confidenceHundredths(double confidence);
+std::int64_t confidenceHundredths(double confidence);
 
 // "0.91": confidenceHundredths with two decimals; independent of the C
 // locale. "?" for a value that is not finite.

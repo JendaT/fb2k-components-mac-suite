@@ -28,19 +28,19 @@ const RankedCandidate *firstAlternate(const IntakeProposal &p) {
 
 } // anonymous namespace
 
-long confidenceHundredths(double confidence) {
+std::int64_t confidenceHundredths(double confidence) {
     if (!std::isfinite(confidence)) return -1;
     if (confidence < 0) confidence = 0;
     if (confidence > 1) confidence = 1;
     // 1e-9 absorbs binary representation error (0.29 * 100 is 28.999...).
-    return static_cast<long>(std::floor(confidence * 100.0 + 1e-9));
+    return static_cast<std::int64_t>(std::floor(confidence * 100.0 + 1e-9));
 }
 
 std::string formatConfidence(double confidence) {
-    const long hundredths = confidenceHundredths(confidence);
+    const std::int64_t hundredths = confidenceHundredths(confidence);
     if (hundredths < 0) return "?";
-    const long whole = hundredths / 100;
-    const long frac = hundredths % 100;
+    const std::int64_t whole = hundredths / 100;
+    const std::int64_t frac = hundredths % 100;
     std::string out = std::to_string(whole) + ".";
     if (frac < 10) out += "0";
     out += std::to_string(frac);
@@ -70,7 +70,7 @@ IntakeBadge recordBadge(const IntakeRecord &record, const IntakePalette &palette
         }
         // Decided on the hundredths shown: a badge reading "0.60" or more is
         // never amber for its confidence.
-        const long shown = p.hasConfidence ? confidenceHundredths(p.confidence) : -1;
+        const std::int64_t shown = p.hasConfidence ? confidenceHundredths(p.confidence) : -1;
         const bool lowConfidence = shown >= 0 && shown < kBadgeAmberHundredths;
         badge.amber = recordNeedsReview(record) || lowConfidence;
         if (badge.amber) {
