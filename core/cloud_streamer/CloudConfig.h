@@ -22,6 +22,10 @@ inline constexpr const char* kCacheStreamUrls = "foo_jl_cloud_streamer.cache_str
 inline constexpr const char* kDebugLogging = "foo_jl_cloud_streamer.debug_logging";
 inline constexpr const char* kStreamCacheTTLMixcloud = "foo_jl_cloud_streamer.stream_cache_ttl_mixcloud";
 inline constexpr const char* kStreamCacheTTLSoundCloud = "foo_jl_cloud_streamer.stream_cache_ttl_soundcloud";
+// The Mac has these two in NSUserDefaults instead, as CloudBrowserSelectedService
+// and CloudBrowserLastSearch.
+inline constexpr const char* kBrowserSite = "foo_jl_cloud_streamer.browser_site";                // a SearchSite
+inline constexpr const char* kBrowserLastSearch = "foo_jl_cloud_streamer.browser_last_search";
 
 // Format options
 enum class MixcloudFormat {

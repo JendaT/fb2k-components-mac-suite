@@ -372,7 +372,7 @@ private:
 }
 
 - (void)tableViewDoubleClick:(id)sender {
-    _browser->add([self selectedRow], true);
+    _browser->doubleClicked([self selectedRow]);
 }
 
 #pragma mark - NSTableViewDataSource

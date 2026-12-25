@@ -47,7 +47,8 @@ struct BrowserHost {
     virtual void siteChanged() = 0;                                // the field's placeholder
     virtual void addToPlaylist(const std::string& location, bool play) = 0;
 
-    // Kept from one panel to the next
+    // Kept from one panel to the next, under kBrowserSite and kBrowserLastSearch
+    // where the system has no place of its own for them
     virtual std::int64_t savedSite() = 0;                          // 0 if there is none
     virtual void saveSite(std::int64_t site) = 0;
     virtual std::string savedSearch() = 0;
@@ -99,6 +100,7 @@ public:
     const std::vector<CloudTrack>& rows() const { return m_rows; }
 
     void add(std::optional<std::size_t> row, bool play);           // nothing if there is no such row
+    void doubleClicked(std::optional<std::size_t> selected);       // plays it too, unlike Return
     // What a drag of the row carries, "" if nothing. Its metadata and picture
     // are on their way then, before foobar2000 asks for them.
     std::string dragged(std::size_t row);

@@ -82,6 +82,8 @@ TEST(statusCounts) {
     p.world.ytDlp.answer = R"({"entries": [{"id": "1", "title": "A", "url": "https://soundcloud.com/a/b"}]})";
     p.find("a");
     CHECK_EQ(p.browser->statusText(), "1 result");
+    p.browser->cancel();                                           // nothing is running
+    CHECK_EQ(p.browser->statusText(), "1 result");
 }
 
 TEST(whatStaysOnShow) {
@@ -183,6 +185,7 @@ TEST(typing) {
     p.type("e");
     p.type(" \n");
     CHECK_EQ(p.rows(), 0);
+    CHECK_EQ(p.host.held.use_count(), 1);                          // no delay is left
     p.world.executor->advance(Millis(5000));
     CHECK_EQ(p.shows(), "Enter a search term / Search");
     CHECK_EQ(p.host.search, "d");
@@ -228,6 +231,23 @@ TEST(keys) {
     CHECK_EQ(p.host.field, "");
     CHECK_EQ(p.host.search, "a");
     CHECK_EQ(p.shows(), "Enter a search term / Search");
+}
+
+TEST(doubleClick) {
+    Panel p;
+    p.find("a");
+    p.host.take();
+    p.browser->doubleClicked({});                                  // below the rows
+    p.browser->doubleClicked(2);
+    CHECK(p.host.take().empty());
+    p.browser->doubleClicked(1);
+    CHECK(p.host.take() == Texts{"play soundcloud://dj-two/beta"});
+}
+
+TEST(rowMetrics) {
+    CHECK_EQ(BrowserMetrics::kPicture, 40);
+    CHECK_EQ(BrowserMetrics::kPictureRadius, 4);
+    CHECK_EQ(BrowserMetrics::kTitleColumn, 200);
 }
 
 TEST(metadataComesFirst) {

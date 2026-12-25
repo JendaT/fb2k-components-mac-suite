@@ -144,6 +144,8 @@ void CloudBrowser::add(std::optional<std::size_t> row, bool play) {
     if (!location.empty()) m_host.addToPlaylist(location, play);
 }
 
+void CloudBrowser::doubleClicked(std::optional<std::size_t> selected) { add(selected, true); }
+
 std::string CloudBrowser::dragged(std::size_t row) {
     if (row >= m_rows.size()) return "";
     const CloudTrack& track = m_rows[row];

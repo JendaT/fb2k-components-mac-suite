@@ -45,6 +45,11 @@ TEST(keys) {
     CHECK(w.config->getStreamCacheTTL(true) == 5 && w.config->getStreamCacheTTL(false) == 6);
 }
 
+TEST(browserKeys) {
+    CHECK_EQ(std::string(kBrowserSite), "foo_jl_cloud_streamer.browser_site");
+    CHECK_EQ(std::string(kBrowserLastSearch), "foo_jl_cloud_streamer.browser_last_search");
+}
+
 TEST(detection) {
     World w;
     w.files->addFile("/usr/local/bin/yt-dlp", "x");

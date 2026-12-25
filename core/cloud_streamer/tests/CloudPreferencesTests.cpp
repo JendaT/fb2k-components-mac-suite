@@ -68,6 +68,12 @@ TEST(loadAndSave) {
     CHECK_EQ(p.page->load().path, FakeCloud::kProgram);            // found again
 }
 
+TEST(numbersAndTexts) {
+    CHECK_EQ(CloudPreferences::kGap, 8);
+    CHECK_EQ(std::string(CloudPreferences::kBrowse), "Browse...");
+    CHECK_EQ(std::string(CloudPreferences::kBrowseMessage), "Select yt-dlp executable");
+}
+
 TEST(places) {
     Page p;
     CHECK_EQ(p.page->examplePath(), "/opt/homebrew/bin/yt-dlp");
