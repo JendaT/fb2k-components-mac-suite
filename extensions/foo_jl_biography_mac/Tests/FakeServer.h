@@ -33,7 +33,7 @@ static void same(id got, id expected, NSString *what) {
 
 #pragma mark - Server
 
-static NSDictionary<NSString *, NSDictionary *> *g_replies;        // by the names below; without one: 404. {"hold": YES} keeps quiet
+static NSDictionary<NSString *, NSDictionary *> *g_replies;        // by the names below; without one it has nothing. {"hold": YES} keeps quiet
 static NSMutableArray<NSString *> *g_asked;
 
 /// What is asked. The address itself has a key in it and isn't shown.
@@ -52,7 +52,8 @@ static NSString *nameOf(NSURL *url) {
 static NSDictionary *replyTo(NSURLRequest *request) {
     @synchronized (LocalProtocol.class) {
         NSString *name = nameOf(request.URL);
-        NSDictionary *reply = g_replies[name] ?: @{@"status": @404};
+        NSDictionary *nothing = @{@"audiodb": @{@"body": @R"({"artists": null})"}, @"deezer": @{@"body": @R"({"data": []})"}};
+        NSDictionary *reply = g_replies[name] ?: nothing[name] ?: @{@"status": @404};
         if (reply[@"hold"]) reply = nil;
         [g_asked addObject:name];
         return reply;
@@ -66,7 +67,7 @@ static void serve(NSDictionary *replies) {
     }
 }
 
-/// In alphabetical order: the galleries ask three at once.
+/// In alphabetical order: several are asked at once.
 [[maybe_unused]] static NSString *asked() {
     @synchronized (LocalProtocol.class) { return [[g_asked sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@" "]; }
 }
@@ -92,6 +93,10 @@ static void waitUntil(BOOL (^done)(void), NSString *what) {
     return @{@"body": [NSString stringWithFormat:@R"({"artist": {"name": "%@", "mbid": "%@", "bio": {"content": "%@"}}})", name, mbid, text]};
 }
 
+/// MusicBrainz's only artist of that name.
+[[maybe_unused]] static NSDictionary *onlyOne(NSString *name) {
+    return @{@"body": [NSString stringWithFormat:@R"({"artists": [{"id": "%08x-1111-2222-3333-444455556666", "name": "%@", "score": 100}]})", (unsigned)name.hash, name]};
+}
 [[maybe_unused]] static NSDictionary *fanart(NSString *name) {
     return @{@"body": [NSString stringWithFormat:@R"({"artistbackground": [{"id": "1", "url": "https://img.example/%@", "likes": "3"}]})", name]};
 }

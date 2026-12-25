@@ -86,18 +86,13 @@ TEST(messagesInANarrowPanel) {
 }
 
 TEST(error) {
-    for (const Line& l : lines("error", 10)) {
-        const bool detail = l.in[4] != 0;
-        const auto layout = errorLayout({l.in[0], l.in[1]}, {l.in[2], l.in[3]},
-                                        detail ? std::optional(Size{l.in[5], l.in[6]}) : std::nullopt, {l.in[7], l.in[8]});
-        CHECK_EQ(layout.detail.has_value(), detail);
+    for (const Line& l : lines("error", 5)) {
+        const auto layout = textAndButton({l.in[0], l.in[1]}, {l.in[2], l.in[3]}, {l.in[4], l.in[5]});
         Numbers got;
-        add(got, layout.title);
-        if (layout.detail) add(got, *layout.detail);
+        add(got, layout.text);
         add(got, layout.button);
         compare(got, l);
     }
-    CHECK_EQ(errorTextWidth(200), 170.0);
     CHECK(centredStack({100, 100}, {}, 8).empty());
 }
 

@@ -26,7 +26,6 @@ TEST(addresses) {
 TEST(limits) {
     CHECK_EQ(kDefaultRequestTimeout.count(), 30);
     CHECK_EQ(kImageDownloadTimeout.count(), 60);
-    CHECK_EQ(kBiographyFresh.count(), 604800);
     CHECK_EQ(kMaxDatabaseBytes, 104857600);
 }
 

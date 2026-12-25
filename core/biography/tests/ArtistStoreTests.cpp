@@ -99,11 +99,10 @@ TEST(old_biographies_are_read) {
         const auto b = store->oldBiography(s.stringOr("ask", s.stringOr("artist")));
         Json got;
         Json expected = *s.find("out");
-        expected.erase("stale");                                   // on record it depends on the day of recording
+        for (const char* gone : {"stale", "fromCache"}) expected.erase(gone);   // what version 1.1.0's reader added
         if (b) {
             ++read;
             got = described(*b);
-            got.set("fromCache", Json::boolean(b->fromCache));
             got.set("fetchedAt", Json::number(unixSeconds(b->fetchedAt)));
         } else {
             got = Json::object();

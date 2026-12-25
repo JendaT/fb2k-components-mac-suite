@@ -8,11 +8,10 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
-#include "biography/Biography.h"
+#include "biography/ArtistPage.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class ArtistImage;
 @class ArtistGalleryView;
 @class BiographyContentView;
 
@@ -35,17 +34,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// The gallery view (for external access if needed)
 @property (nonatomic, strong, readonly) ArtistGalleryView *galleryView;
 
-/// Update the view with another biography
-- (void)updateWithBiography:(const jl::biography::Biography &)biography;
-
-/// Update gallery images (called after async image fetch)
-- (void)updateGalleryImages:(NSArray<ArtistImage *> *)images;
-
-/// Set gallery loading state
-- (void)setGalleryLoading:(BOOL)loading;
-
-/// Clear the view
-- (void)clear;
+/// Shows this page. The same text keeps its place, the same pictures their thumbnails.
+- (void)updateWithPage:(const jl::biography::ArtistPage &)page calendar:(const jl::LocalCalendar &)calendar;
 
 @end
 

@@ -41,6 +41,21 @@ Json described(const std::vector<ArtistImage>& images) {
     return out;
 }
 
+Json described(const NamedImages& i) { return described(i.images); }
+
+Json described(const std::vector<Namesake>& all) {
+    Json out = Json::array();
+    for (const Namesake& n : all) {
+        Json one = Json::object();
+        one.set("mbid", Json::string(n.mbid));
+        one.set("name", Json::string(n.name));
+        one.set("note", Json::string(n.note));
+        one.set("score", Json::integer(n.score));
+        out.push(std::move(one));
+    }
+    return out;
+}
+
 Json described(const std::string& s) { return Json::string(s); }
 Json described(const std::optional<std::string>& s) { return textOrNull(s); }
 
@@ -96,7 +111,7 @@ TEST(recorded_requests) {
             got = result ? described(result.value()) : described(result.error(), source == "musicbrainz-links" ? "musicbrainz" : source);
         };
         if (source == "lastfm") w.sources.lastFmBiography(name, cancel, done);
-        else if (source == "musicbrainz") w.sources.lookUpArtistId(name, cancel, done);
+        else if (source == "musicbrainz") w.sources.namesakes(name, cancel, done);
         else if (source == "musicbrainz-links") w.sources.lookUpWikidataId(name, cancel, done);
         else if (source == "wikipedia") w.sources.wikipediaText(name, cancel, done);
         else if (source == "fanarttv") w.sources.imagesFromFanartTv(name, cancel, done);
@@ -154,6 +169,45 @@ TEST(signs_in_a_name) {
     CHECK_EQ(all.back().url, "https://en.wikipedia.org/api/rest_v1/page/summary/AC%2FDC");
 }
 
+// ---- By the album
+
+TEST(who_is_on_a_release) {
+    World w;
+    const std::string credits = R"("artist-credit": [{"name": "J. Murray", "artist": {"id": "0a1b2c3d-1111-2222-3333-444455556666", "name": "James Murray", "disambiguation": "ambient"}}])";
+    w.http->setAnswer([&](const HttpRequest& r) {
+        return FakeHttp::text(200, r.url.find("/release/") != r.url.npos ? "{" + credits + "}" : R"({"releases": [{"title": "Floods", )" + credits + "}]}");
+    });
+    std::vector<Namesake> on, by;
+    w.sources.artistsOnRelease("AABBCCDD-1111-2222-3333-444455556666", {}, [&](const auto& r) { if (r) on = r.value(); });
+    w.settle();
+    w.pass(1100);
+    w.sources.artistsByAlbum("James \"J\" Murray", "Floods & Co", {}, [&](const auto& r) { if (r) by = r.value(); });
+    w.settle();
+    const std::string id = "0a1b2c3d-1111-2222-3333-444455556666";
+    const std::vector<Namesake> both{{id, "J. Murray", "ambient"}, {id, "James Murray", "ambient"}};
+    CHECK(on == both);
+    CHECK(by == both);
+    const auto all = w.http->requests();
+    CHECK_EQ(all.size(), 2);
+    CHECK_EQ(all.at(0).url, "https://musicbrainz.org/ws/2/release/AABBCCDD-1111-2222-3333-444455556666?inc=artist-credits&fmt=json");
+    CHECK_EQ(all.at(1).url, "https://musicbrainz.org/ws/2/release?query=release:%22Floods%20%26%20Co%22%20AND%20artist:%22James%20%5C%22J%5C%22%20Murray%22&fmt=json&limit=25");
+}
+
+TEST(audiodb_says_whose_the_images_are) {
+    World w;
+    w.http->setAnswer([](const HttpRequest&) {
+        return FakeHttp::text(200, R"({"artists": [{"strArtist": "Quiet Harbour", "strMusicBrainzID": "0A1B2C3D-1111-2222-3333-444455556666", "strArtistThumb": "http://a"}]})");
+    });
+    NamedImages got;
+    w.sources.imagesFromAudioDb("Quiet Harbour", {}, [&](const auto& r) { if (r) got = r.value(); });
+    w.settle();
+    CHECK(got.images.size() == 1 && got.mbid == "0a1b2c3d-1111-2222-3333-444455556666");
+    bool refused = false;                                          // an article makes it another artist
+    w.sources.imagesFromAudioDb("The Quiet Harbour", {}, [&](const auto& r) { refused = !r && r.error().code == static_cast<int>(Problem::OtherArtist); });
+    w.settle();
+    CHECK(refused);
+}
+
 // ---- Waiting. Fanart.tv lets 5 through at once and then 2 a second.
 
 constexpr const char* kId = "0a1b2c3d-1111-2222-3333-444455556666";
@@ -179,7 +233,7 @@ TEST(services_do_not_wait_for_each_other) {
     World w;
     for (int i = 0; i < 9; ++i) w.sources.imagesFromFanartTv(kId, {}, [](const auto&) {});
     w.sources.imagesFromAudioDb("Quiet Harbour", {}, [](const auto&) {});
-    w.sources.lookUpArtistId("Quiet Harbour", {}, [](const auto&) {});
+    w.sources.namesakes("Quiet Harbour", {}, [](const auto&) {});
     w.sources.lookUpWikidataId(kId, {}, [](const auto&) {});       // the same service as the one before
     w.executor.runAll();
     CHECK_EQ(w.http->requests().size(), 5 + 1 + 1);
@@ -229,7 +283,7 @@ TEST(a_service_says_when) {
     w.sources.lookUpWikidataId(kId, {}, w.done());
     CHECK_EQ(w.after(500), 1);
     std::string other;
-    w.sources.lookUpArtistId("Quiet Harbour", {}, [&](const auto&) { other = "answered"; });   // the same service: waits too
+    w.sources.namesakes("Quiet Harbour", {}, [&](const auto&) { other = "answered"; });   // the same service: waits too
     CHECK_EQ(w.after(3300), 1);
     CHECK_EQ(w.after(400), 2);
     w.after(1500);
@@ -385,13 +439,15 @@ TEST(without_a_name) {
     World w;
     std::vector<std::string> ends;
     const auto end = [&](const auto& r) { ends.push_back(r ? "none" : r.error().message); };
-    w.sources.lookUpArtistId("", {}, end);
+    w.sources.namesakes("", {}, end);
+    w.sources.artistsByAlbum("Quiet Harbour", "", {}, end);
+    w.sources.artistsOnRelease("not-an-id", {}, end);
     w.sources.lookUpWikidataId("not-an-id", {}, end);
     w.sources.wikipediaText("", {}, end);
     w.sources.imagesFromFanartTv("", {}, end);
     w.sources.imagesFromAudioDb("", {}, end);
     w.sources.imagesFromDeezer("", {}, end);
-    CHECK(ends == std::vector<std::string>({"Artist name required", "Malformed MusicBrainz ID", "Wikidata QID required", "MusicBrainz ID required",
+    CHECK(ends == std::vector<std::string>({"Artist name required", "Artist and album required", "Malformed MusicBrainz ID", "Malformed MusicBrainz ID", "Wikidata QID required", "MusicBrainz ID required",
                                             "Artist name required", "none"}));
     w.settle();
     CHECK_EQ(w.http->requests().size(), 0);

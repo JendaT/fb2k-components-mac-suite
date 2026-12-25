@@ -182,16 +182,8 @@ static NSString *workedOut(NSString *kind, const Numbers &in) {
         return line(kind, in, {(w - side) / 2, top - side, side, side, (w - tw) / 2, top - side - 12 - th, tw, th});
     }
     if ([kind isEqualToString:@"error"]) {
-        const BOOL detail = in[4] != 0;
-        const double total = in[3] + (detail ? 8 + in[6] : 0) + 8 + in[8];
-        double y = h - (h - total) / 2 - in[3];
-        Numbers out = {(w - in[2]) / 2, y, in[2], in[3]};
-        if (detail) {
-            y -= 8 + in[6];
-            out.insert(out.end(), {(w - in[5]) / 2, y, in[5], in[6]});
-        }
-        y -= 8 + in[8];
-        out.insert(out.end(), {(w - in[7]) / 2, y, in[7], in[8]});
+        const double y = h - (h - (in[3] + 8 + in[5])) / 2 - in[3];
+        const Numbers out = {(w - in[2]) / 2, y, in[2], in[3], (w - in[4]) / 2, y - 8 - in[5], in[4], in[5]};
         return line(kind, in, out);
     }
     if ([kind isEqualToString:@"bar"]) {
@@ -217,7 +209,7 @@ static const std::vector<NSSize> kAreas = {{320, 400}, {333.5, 400.5}, {1200, 90
 static void observeStatusViews() {
     for (const NSSize area : kAreas) {
         const NSRect frame = {NSZeroPoint, area};
-        for (NSString *message in @[@"No biography found for Quiet Harbour", @"x"]) {
+        for (NSString *message in @[@"Nothing found for Quiet Harbour", @"x"]) {
             BiographyEmptyView *empty = [[BiographyEmptyView alloc] initWithFrame:frame];
             [empty setMessage:message];
             [empty layout];
@@ -231,25 +223,12 @@ static void observeStatusViews() {
             const NSRect label = frameOf(loading, @"messageLabel");
             note(@"loading", numbers(area, label.size), numbers(frameOf(loading, @"spinner"), label));
         }
-        for (NSString *detail in @[@"", @"Check your internet connection and try again."]) {
+        for (NSString *message in @[@"You're offline. Nothing is saved for Quiet Harbour yet.", @"x"]) {
             BiographyErrorView *error = [[BiographyErrorView alloc] initWithFrame:frame];
-            [error setErrorMessage:nil];
-            [error setErrorDetail:detail];
+            [error setMessage:message];
             [error layout];
-            const NSRect title = frameOf(error, @"titleLabel"), extra = frameOf(error, @"detailLabel"), button = frameOf(error, @"retryButton");
-            const BOOL has = detail.length > 0;
-            check([[error valueForKey:@"detailLabel"] isHidden] == !has, @"the detail is hidden when there is none");
-            for (NSString *key in @[@"titleLabel", @"detailLabel"]) {
-                check([[error valueForKey:key] preferredMaxLayoutWidth] == area.width * 0.85, @"the texts wrap at 85 percent of the width");
-            }
-            Numbers in = numbers(area, title.size);
-            in.push_back(has ? 1 : 0);
-            add(in, has ? extra.size : NSZeroSize);
-            add(in, button.size);
-            Numbers out = numbers(title);
-            if (has) add(out, extra);
-            add(out, button);
-            note(@"error", in, out);
+            const NSRect label = frameOf(error, @"messageLabel"), button = frameOf(error, @"retryButton");
+            note(@"error", numbers(area, label.size, button.size), numbers(label, button));
         }
     }
 }
@@ -259,9 +238,11 @@ static void testNarrowPanel() {
     const NSRect frame = NSMakeRect(0, 0, 220, 300);
     BiographyEmptyView *empty = [[BiographyEmptyView alloc] initWithFrame:frame];
     BiographyLoadingView *loading = [[BiographyLoadingView alloc] initWithFrame:frame];
-    [empty setMessage:@"No biography found for The Quiet Harbour Orchestra of the Northern Isles"];
+    [empty setMessage:@"Nothing found for The Quiet Harbour Orchestra of the Northern Isles"];
+    BiographyErrorView *error = [[BiographyErrorView alloc] initWithFrame:frame];
+    [error setMessage:@"You're offline. Nothing is saved for The Quiet Harbour Orchestra of the Northern Isles yet."];
     [loading setMessage:@"Loading biography for The Quiet Harbour Orchestra of the Northern Isles..."];
-    for (NSView *view in @[empty, loading]) {
+    for (NSView *view in @[empty, loading, error]) {
         [view layout];
         const NSRect text = frameOf(view, @"messageLabel");
         check(NSContainsRect(view.bounds, text) && text.size.height > 30, [view.className stringByAppendingString:@": a long name wraps"]);
@@ -283,26 +264,33 @@ static void testTexts() {
     check([shown(loading, @"messageLabel") isEqual:@"Loading biography for Ørjan 🦊..."], @"loading view with a name");
     [loading setMessage:jl::ns(jl::biography::loadingMessage({}))];
     check([shown(loading, @"messageLabel") isEqual:@"Loading biography..."], @"loading view without a name");
-    check([shown(error, @"titleLabel") isEqual:@"No biography available"], @"error view at first");
-    [error setErrorMessage:@"Artist not found"];
-    check([shown(error, @"titleLabel") isEqual:@"Artist not found"], @"error view with a title");
-    [error setErrorMessage:nil];
-    check([shown(error, @"titleLabel") isEqual:@"No biography available"], @"error view without a title");
-    check([shown(error, @"detailLabel") isEqual:@""], @"error view without a detail");
+    [error setMessage:@"You're offline."];
+    check([shown(error, @"messageLabel") isEqual:@"You're offline."], @"error view with a message");
+    check([[[error valueForKey:@"retryButton"] title] isEqual:@"Try Again"], @"and its button");
 }
 
 #pragma mark - Biography
 
+struct Calendar final : jl::LocalCalendar {
+    jl::CivilTime local(jl::WallTime) const override { return {}; }
+    jl::WallTime startOfDay(jl::Date) const override { return {}; }
+    std::string displayDate(jl::WallTime) const override { return "4 Oct"; }
+};
+
+static jl::biography::ArtistPage page(NSUInteger images, std::string text = "Slow songs.", BiographySource source = BiographySource::LastFm) {
+    jl::biography::ArtistPage out{.who = {.name = "Quiet Harbour"}, .texts = {{.source = source, .text = std::move(text)}}};
+    for (ArtistImage *image in imagesNamed(@"a", images)) out.images.push_back(image.core);
+    return out;
+}
+static void show(BiographyContentView *view, const jl::biography::ArtistPage &page) { [view updateWithPage:page calendar:Calendar()]; }
+
 static void observeContent() {
     for (const NSSize area : kAreas) {
         for (int parts = 0; parts < 8; parts++) {
-            jl::biography::Biography data{.artistName = "Quiet Harbour", .biography = "Slow songs."};
-            data.source = parts & 1 ? BiographySource::LastFm : BiographySource::Unknown;
-            data.tags.emplace();
-            for (int i = 0; parts & 2 && i < 12; i++) data.tags->push_back("tag " + std::to_string(i));
+            jl::biography::ArtistPage data = page(parts & 4 ? 2 : 0, "Slow songs.", parts & 1 ? BiographySource::LastFm : BiographySource::Unknown);
+            for (int i = 0; parts & 2 && i < 12; i++) data.tags.push_back("tag " + std::to_string(i));
             BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:{NSZeroPoint, area}];
-            [view updateWithBiography:data];
-            [view updateGalleryImages:parts & 4 ? imagesNamed(@"a", 2) : @[]];
+            show(view, data);
             [view layout];
 
             const NSRect bar = frameOf(view, @"bottomBar"), gallery = view.galleryView.frame;
@@ -326,18 +314,16 @@ static void observeContent() {
 }
 
 static void observeArticle() {
-    struct Case { NSString *name, *biography, *summary; BiographySource source; NSString *shown; NSColor *colour; NSString *line; };
+    struct Case { NSString *name, *text; BiographySource source; NSString *shown; NSColor *colour; NSString *line; };
     const Case cases[] = {
-        {@"Ørjan 🦊", @"Slow songs.", @"Slow.", BiographySource::Wikipedia, @"Slow songs.", NSColor.secondaryLabelColor, @"Source: Wikipedia"},
-        {@"Ørjan 🦊", nil, @"Slow.", BiographySource::AudioDb, @"Slow.", NSColor.secondaryLabelColor, @"Source: TheAudioDB"},
-        {@"Ørjan 🦊", @"", @"Slow.", BiographySource::LastFm, @"No biography available.", NSColor.tertiaryLabelColor, @"Source: Last.fm"},
-        {@"Ørjan 🦊", nil, nil, BiographySource::Unknown, @"No biography available.", NSColor.tertiaryLabelColor, nil},
+        {@"Ørjan 🦊", @"Slow songs.", BiographySource::Wikipedia, @"Slow songs.", NSColor.secondaryLabelColor, @"Source: Wikipedia"},
+        {@"Ørjan 🦊", nil, BiographySource::Unknown, @"No biography available.", NSColor.tertiaryLabelColor, nil},
     };
     for (const Case &c : cases) {
-        jl::biography::Biography data{.artistName = jl::str(c.name), .biography = jl::optStr(c.biography), .summary = jl::optStr(c.summary)};
-        data.source = c.source;
+        jl::biography::ArtistPage data{.who = {.name = jl::str(c.name)}};
+        if (c.text) data.texts.push_back({.source = c.source, .text = jl::str(c.text)});
         BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 320, 400)];
-        [view updateWithBiography:data];
+        show(view, data);
         NSTextStorage *text = [[view valueForKey:@"textView"] textStorage];
         check([text.string isEqual:[NSString stringWithFormat:@"%@\n\n%@", c.name, c.shown]], @"the article's text");
         const NSUInteger gap = c.name.length, body = gap + 2;
@@ -430,18 +416,45 @@ static void testStripVisibility() {
         return view.galleryView.hidden == !shown && [[view.galleryView valueForKey:@"itemViews"] count] == items && view.galleryView.galleryHeight == height;
     };
     check(strip(NO, 0, 0), @"no strip at first");
-    [view setGalleryLoading:YES];
-    check(strip(YES, 3, 120), @"loading shows the strip");
-    [view setGalleryLoading:NO];
-    check(strip(YES, 0, 0), @"the end of loading doesn't hide it");
-    [view updateGalleryImages:imagesNamed(@"a", 2)];
+    jl::biography::ArtistPage loading = page(0);
+    loading.imagesPending = true;
+    show(view, loading);
+    check(strip(YES, 3, 120), @"placeholders while there are none");
+    show(view, page(2));
     check(strip(YES, 2, 120), @"the pictures");
-    [view setGalleryLoading:YES];
-    check(strip(YES, 3, 120), @"placeholders in place of the pictures");
-    [view setGalleryLoading:NO];
-    check(strip(YES, 2, 120), @"the end of loading brings the pictures back");
-    [view updateGalleryImages:@[]];
+    jl::biography::ArtistPage more = page(2);
+    more.imagesPending = true;
+    show(view, more);
+    check(strip(YES, 2, 120), @"they stay while more may come");
+    g_loads = [NSMutableArray array];
+    NSArray *items = [[view.galleryView valueForKey:@"itemViews"] copy];
+    show(view, page(2));
+    check(g_loads.count == 0 && [[view.galleryView valueForKey:@"itemViews"] isEqual:items], @"the same pictures aren't loaded anew");
+    show(view, page(0));
     check(strip(NO, 0, 0), @"no pictures hide it");
+}
+
+/// A page comes again with each answer. Who reads it mustn't lose his place.
+static void testTextKeepsItsPlace() {
+    BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 320, 400)];
+    std::string text;
+    for (int i = 0; i < 200; i++) text += "Slow songs from the north. ";
+    show(view, page(1, text));
+    NSTextView *article = [view valueForKey:@"textView"];
+    NSScrollView *scroll = [view valueForKey:@"scrollView"];
+    [article scrollPoint:NSMakePoint(0, 300)];
+    article.selectedRange = NSMakeRange(30, 5);
+    const CGFloat place = scroll.contentView.bounds.origin.y;
+    check(place > 200, @"scrolled");
+    show(view, page(1, text));
+    check(scroll.contentView.bounds.origin.y == place && NSEqualRanges(article.selectedRange, NSMakeRange(30, 5)), @"the same text stays, and what is selected");
+    jl::biography::ArtistPage noted = page(1, text);
+    noted.texts[0].nameOnly = true;
+    show(view, noted);
+    check([article.string hasPrefix:@"Quiet Harbour\nMatched by name only\n\nSlow"], @"a note comes under the name");
+    check(scroll.contentView.bounds.origin.y > 200, @"and doesn't move it to the start");
+    show(view, page(1, text + "New."));
+    check(scroll.contentView.bounds.origin.y < 1, @"another text is shown from its start");
 }
 
 static void testThumbnails() {
@@ -496,7 +509,7 @@ static void testThumbnails() {
     // None of them exists.
     BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 320, 400)];
     g_waiting = [NSMutableArray array];
-    [view updateGalleryImages:imagesNamed(@"a", 2)];
+    show(view, page(2));
     [view layout];
     check(view.galleryView.frame.size.height == 120, @"a strip");
     for (void (^answer)(NSImage *, ArtistImageOutcome) in [g_waiting copy]) answer(nil, ArtistImageOutcomeNoPicture);
@@ -655,6 +668,7 @@ int main(int argc, const char *argv[]) {
         observeArticle();
         observeStrip();
         testStripVisibility();
+        testTextKeepsItsPlace();
         testThumbnails();
         testNarrowPanel();
         observeLightbox();

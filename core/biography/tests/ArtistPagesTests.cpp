@@ -1,0 +1,433 @@
+#define _CRT_SECURE_NO_WARNINGS                                    // getenv
+#include "FakePages.h"
+using namespace jl;
+using namespace jl::biography;
+
+namespace {
+const std::string kA = "a0000000-0000-0000-0000-000000000000", kB = "b0000000-0000-0000-0000-000000000000";
+const std::string kLong(400, 'w');
+
+struct Panel {
+    TimerToken interest;
+    ArtistPage page;
+    int told = 0;
+    Panel(const std::shared_ptr<ArtistPages>& pages, const ArtistQuery& query) {
+        interest = pages->show(query, [this](const ArtistPage& p) { CHECK(!(told && p == page)); page = p; ++told; });
+        CHECK_EQ(told, 0);
+    }
+    // "Last.fm Slow songs. [name only] | http://f http://g [name only] | Busy | pending"
+    std::string line() const {
+        std::string out;
+        for (const ArtistText& t : page.texts) {
+            out += (out.empty() ? "" : " + ") + std::string(sourceName(t.source)) + " " + (t.text == kLong ? "long" : t.text);
+            if (t.severalArtists) out += " [several]";
+            if (t.nameOnly) out += " [name only]";
+        }
+        out += " |";
+        for (const ArtistImage& i : page.images) out += " " + i.url;
+        if (page.imagesNameOnly) out += " [name only]";
+        if (page.trouble == ArtistPage::Trouble::Busy) out += " | busy";
+        if (page.trouble == ArtistPage::Trouble::Offline) out += " | offline";
+        if (page.savedAt) out += " | saved";
+        if (page.textPending) out += " | text pending";
+        if (page.imagesPending) out += " | images pending";
+        return out;
+    }
+};
+
+struct World : PagesWorld {
+    std::shared_ptr<ArtistPages> pages = makePages();
+    using PagesWorld::PagesWorld;
+    Panel show(const std::string& name, int ms = 12000) { return show(ArtistQuery{.artists = {{.name = name}}}, ms); }
+    Panel show(const ArtistQuery& query, int ms) { forgetAsked(); Panel p(pages, query); pass(ms); return p; }
+    // An artist that everybody knows.
+    void famous(const std::string& name) {
+        namesakes(name, {kA});
+        lastFm(name, "Slow songs.");
+        fanartTv();
+        deezer(name);
+        wikipedia(kLong);
+    }
+};
+}
+
+TEST(everything_there_is) {
+    World w;
+    w.famous("Quiet Harbour");
+    {
+        const Panel p = w.show("quiet harbour");
+        CHECK_EQ(p.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+        CHECK_EQ(p.page.who.name, "Quiet Harbour");
+        CHECK(p.page.tags == std::vector<std::string>{"ambient"});
+        CHECK(p.page.texts[0].credit.shortened);
+        CHECK_EQ(w.asked(), "audiodb deezer fanarttv id lastfm links wikidata wikipedia");
+    }
+    // Again, from what is kept, at once.
+    const Panel again = w.show("quiet harbour", 0);
+    CHECK_EQ(again.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+    CHECK_EQ(w.asked(), "");
+}
+
+TEST(a_short_article_comes_after_last_fm) {
+    World w;
+    w.famous("Quiet Harbour");
+    w.wikipedia("Short.");
+    CHECK_EQ(w.show("Quiet Harbour").line(), "Last.fm Slow songs. + Wikipedia Short. | http://f http://g http://d");
+}
+
+TEST(pictures_without_a_text) {
+    World w;
+    w.famous("Quiet Harbour");
+    w.lastFm("Quiet Harbour", "");
+    w.services.says("links", R"({"relations": []})");
+    CHECK_EQ(w.show("Quiet Harbour").line(), " | http://f http://g http://d");
+    // Last.fm has never heard of it.
+    World u;
+    u.famous("Quiet Harbour");
+    u.services.says("lastfm", R"({"error": 6, "message": "The artist you supplied could not be found"})");
+    CHECK_EQ(u.show("Quiet Harbour").line(), "Wikipedia long | http://f http://g http://d");
+}
+
+TEST(nothing_anywhere) {
+    World w;
+    w.namesakes("x", {});
+    w.services.says("lastfm", R"({"error": 6, "message": "no"})");
+    w.services.says("audiodb", R"({"artists": null})");
+    w.services.says("deezer", R"({"data": []})");
+    const std::string asked = "audiodb deezer id lastfm";
+    CHECK_EQ(w.show("Nobody").line(), " |");
+    CHECK_EQ(w.asked(), asked);
+    CHECK_EQ(w.show("Nobody").line(), " |");
+    CHECK_EQ(w.asked(), "");                                       // that there is nothing is kept too
+    CHECK_EQ(w.show("Various Artists").line(), " |");
+    CHECK_EQ(w.show("").line(), " |");
+    CHECK_EQ(w.asked(), "");
+}
+
+TEST(only_the_summary) {
+    World w;
+    w.namesakes("Quiet Harbour", {});
+    w.services.says("lastfm", R"({"artist": {"name": "Quiet Harbour", "bio": {"content": "<b></b>", "summary": "Slow."}}})");
+    CHECK_EQ(w.show("Quiet Harbour").page.texts.at(0).text, "Slow.");
+}
+
+TEST(cancelled_halfway) {
+    World w;
+    w.famous("Quiet Harbour");
+    {
+        Panel p(w.pages, {.artists = {{.name = "Quiet Harbour"}}});
+        w.executor->runAll();
+        CHECK(w.services.http->waiting() > 0);
+    }
+    w.pass(5000);
+    CHECK_EQ(w.services.answered, 0);
+    // What didn't come isn't kept as nothing.
+    CHECK_EQ(w.show("Quiet Harbour").line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+}
+
+TEST(two_panels_share_a_lookup) {
+    World w;
+    w.famous("Quiet Harbour");
+    Panel first(w.pages, {.artists = {{.name = "Quiet Harbour"}}});
+    auto second = std::make_unique<Panel>(w.pages, ArtistQuery{.artists = {{.name = "Quiet Harbour"}}});
+    w.executor->runAll();
+    second.reset();                                                // one closes
+    w.pass(6000);
+    CHECK_EQ(w.asked(), "audiodb deezer fanarttv id lastfm links wikidata wikipedia");
+    CHECK_EQ(first.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+    // One that comes later has all of it at once.
+    Panel third(w.pages, {.artists = {{.name = "Quiet Harbour"}}});
+    w.executor->runMain();
+    CHECK_EQ(third.line(), first.line());
+}
+
+TEST(a_panel_that_goes_when_it_is_told) {
+    World w;
+    w.famous("Quiet Harbour");
+    TimerToken a, b;
+    int told = 0;
+    a = w.pages->show({.artists = {{.name = "Quiet Harbour"}}}, [&](const ArtistPage&) { ++told; a.reset(); b.reset(); });
+    b = w.pages->show({.artists = {{.name = "Quiet Harbour"}}}, [&](const ArtistPage&) { ++told; a.reset(); b.reset(); });
+    w.pass(5000);
+    CHECK_EQ(told, 1);
+    // And the pages, before the panel.
+    Panel last(w.pages, {.artists = {{.name = "Quiet Harbour"}}});
+    w.pages.reset();
+    w.pass(5000);
+    CHECK_EQ(last.told, 0);
+}
+
+TEST(offline_with_old_data) {
+    World w;
+    w.famous("Quiet Harbour");
+    w.show("Quiet Harbour");
+    w.clock->sleep(std::chrono::days(8));
+    w.allFail();
+    w.network->on = false;
+    {
+        Panel p(w.pages, {.artists = {{.name = "Quiet Harbour"}}});
+        w.executor->runAll();
+        CHECK_EQ(p.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d | text pending | images pending");   // shows while it is renewed
+        w.pass(12000);
+        CHECK_EQ(p.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d | offline | saved");
+        CHECK(p.page.savedAt && w.clock->wall() - *p.page.savedAt > std::chrono::days(8));
+    }
+    // Last.fm's text ends after thirty days, Wikipedia's doesn't.
+    w.clock->sleep(std::chrono::days(23));
+    CHECK_EQ(w.show("Quiet Harbour").line(), "Wikipedia long | http://f http://g http://d | offline | saved");
+    CHECK_EQ(w.show("Unheard").line(), " | | offline");
+}
+
+TEST(the_network_returns) {
+    World w;
+    w.famous("Quiet Harbour");
+    w.services.fails("deezer");
+    w.services.fails("links");
+    w.network->on = false;
+    Panel p = w.show("Quiet Harbour");
+    CHECK_EQ(p.line(), "Last.fm Slow songs. | http://f http://g | offline");
+    w.forgetAsked();
+    w.pass(30 * 60 * 1000);
+    CHECK_EQ(w.asked(), "");                                       // nobody is asked in vain
+    w.famous("Quiet Harbour");
+    w.network->set(true);
+    w.pass(5000);
+    CHECK_EQ(w.asked(), "deezer links wikidata wikipedia");        // only what failed
+    CHECK_EQ(p.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+}
+
+TEST(a_busy_service_is_asked_now_and_then) {
+    World w;
+    w.famous("Quiet Harbour");
+    w.services.says("lastfm", "", 503);
+    Panel p = w.show("Quiet Harbour", 8000);
+    CHECK_EQ(p.line(), "Wikipedia long | http://f http://g http://d | busy");
+    w.forgetAsked();
+    w.pass(50'000);
+    CHECK_EQ(w.asked(), "");
+    w.pass(20'000);
+    CHECK_EQ(w.asked(), "lastfm*3");
+    w.lastFm("Quiet Harbour", "Slow songs.");
+    w.pass(130'000);
+    CHECK_EQ(p.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+}
+
+// A failure isn't kept, but for ten minutes nobody is asked again at another visit.
+TEST(after_a_failure) {
+    World w;
+    w.famous("Quiet Harbour");
+    w.services.fails("lastfm");
+    w.show("Quiet Harbour", 8000);
+    w.lastFm("Quiet Harbour", "Slow songs.");
+    CHECK_EQ(w.show("Quiet Harbour", 1000).line(), "Wikipedia long | http://f http://g http://d | busy");
+    CHECK_EQ(w.asked(), "");
+    w.clock->sleep(std::chrono::minutes(11));
+    CHECK_EQ(w.show("Quiet Harbour", 1000).line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+    CHECK_EQ(w.asked(), "lastfm");
+}
+
+TEST(one_source_is_slow) {
+    World w;
+    w.famous("Quiet Harbour");
+    Panel p(w.pages, {.artists = {{.name = "Quiet Harbour"}}});
+    for (int i = 0; i < 100; ++i) {
+        w.executor->runAll();
+        // Everybody but Fanart.tv, the one that waits longest.
+        const bool onlyOne = w.services.http->waiting() == 1 && i > 5;
+        if (!onlyOne) w.services.http->deliver(w.services.http->waiting() > 1 && w.asked().find("fanarttv") != std::string::npos ? 1 : 0);
+        w.executor->advance(Millis(100));
+    }
+    w.executor->runAll();
+    CHECK_EQ(w.services.http->waiting(), 1);
+    CHECK(p.page.imagesPending != p.page.textPending);             // the others are there
+    CHECK(p.page.hasContent());
+    w.pass(3000);
+    CHECK_EQ(p.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+}
+
+TEST(musicbrainz_is_down) {
+    World w;
+    w.famous("Quiet Harbour");
+    w.services.says("id", "", 503);
+    Panel p(w.pages, {.artists = {{.name = "Quiet Harbour"}}});
+    w.pass(2800);
+    CHECK_EQ(p.line(), " | | text pending | images pending");      // held back
+    w.pass(300);
+    CHECK_EQ(p.line(), "Last.fm Slow songs. [name only] | http://d [name only] | text pending | images pending");
+    w.pass(5000);
+    CHECK_EQ(p.line(), "Last.fm Slow songs. [name only] | http://d [name only] | busy");
+    CHECK(!w.store->identity("quietharbour", ""));
+    // A late answer puts it right.
+    w.famous("Quiet Harbour");
+    w.pass(70'000);
+    CHECK_EQ(p.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+}
+
+TEST(a_name_that_only_nearly_fits_does_not_count_alone) {
+    World w;
+    w.services.says("id", "", 503);
+    w.lastFm("The Quiet Harbour", "Another one.");
+    w.deezer("The Quiet Harbour");
+    CHECK_EQ(w.show("Quiet Harbour", 9000).line(), " | | busy");
+}
+
+TEST(james_murray) {
+    World w;
+    w.famous("James Murray");
+    w.namesakes("James Murray", {kB, kA});
+    w.services.says("links", R"({"relations": []})");
+    w.services.replies.erase("fanarttv");
+    const std::string expected = "Last.fm Slow songs. [several] |";
+    {
+        const Panel tag = w.show({.artists = {{.name = "James Murray", .mbid = kA}}}, 9000);
+        CHECK_EQ(tag.line(), expected);
+        CHECK_EQ(tag.page.who.certainty, Certainty::Tag);
+        CHECK(tag.page.tags == std::vector<std::string>{"ambient"});
+    }
+    const Panel guess = w.show("James Murray", 9000);
+    CHECK_EQ(guess.line(), expected);
+    CHECK_EQ(guess.page.who.certainty, Certainty::Guess);
+    // With Wikipedia's text, Last.fm's tags would be about somebody else.
+    w.wikipedia("Short.");
+    w.clock->sleep(std::chrono::days(8));
+    Panel both = w.show({.artists = {{.name = "James Murray", .mbid = kA}}}, 9000);
+    CHECK_EQ(both.line(), "Wikipedia Short. + Last.fm Slow songs. [several] |");
+    CHECK(both.page.tags.empty());
+}
+
+TEST(last_fm_says_that_it_mixes) {
+    World w;
+    w.famous("Asura");
+    w.lastFm("Asura", "There are 8 artists with the name Asura: 1) a trio");
+    w.services.says("links", R"({"relations": []})");
+    CHECK_EQ(w.show("Asura").line(), "Last.fm There are 8 artists with the name Asura: 1) a trio [several] | http://f http://g");
+}
+
+TEST(images_of_another_artist) {
+    World w;
+    w.famous("Echo");
+    const auto adb = [](const std::string& id) { return R"({"artists": [{"strArtist": "Echo", "strMusicBrainzID": ")" + id + R"(", "strArtistThumb": "http://a"}]})"; };
+    w.services.says("audiodb", adb(kB));
+    CHECK_EQ(w.show("Echo").line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+    World same;
+    same.famous("Echo");
+    same.services.says("audiodb", adb(kA));
+    CHECK_EQ(same.show("Echo").line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://a http://d");
+}
+
+// MusicBrainz knows the credit's first artist, whom the others are then asked about.
+TEST(the_name_turns_out_to_be_another) {
+    World w;
+    w.famous("Echo");
+    const Panel p = w.show("Echo feat. Nobody");
+    CHECK_EQ(p.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+    CHECK_EQ(p.page.who.name, "Echo");
+    CHECK_EQ(w.show("Echo").line(), p.line());
+    CHECK_EQ(w.asked(), "id");
+}
+
+// The answer about the whole credit comes when the first artist is asked for already.
+TEST(an_answer_that_comes_too_late) {
+    World w;
+    w.famous("Echo");
+    w.lastFm("Echo feat. Nobody", "About both.");
+    Panel p(w.pages, {.artists = {{.name = "Echo feat. Nobody"}}});
+    std::size_t held = 0;
+    for (int i = 0; i < 20; ++i) {
+        w.executor->runAll();
+        const auto all = w.services.http->requests();
+        if (i == 0) { CHECK_EQ(w.services.http->waiting(), all.size()); while (held < all.size() && FakeServices::nameOf(all[held]) != "lastfm") ++held; }
+        if (i == 0) for (std::size_t n = all.size(); n-- > 0;) if (n != held) w.services.http->deliver(n);
+        if (i > 0) while (w.services.http->waiting() > 1 && p.page.who.name != "Echo") w.services.http->deliver(1);
+        w.executor->advance(Millis(100));
+    }
+    CHECK_EQ(p.page.who.name, "Echo");
+    w.services.http->deliver(0);
+    w.executor->runAll();
+    w.lastFm("Echo", "Slow songs.");
+    w.executor->runAll();
+    CHECK(p.line().find("About both.") == std::string::npos);
+    w.pass(5000);
+    CHECK_EQ(p.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+}
+
+TEST(refresh) {
+    World w;
+    w.famous("Quiet Harbour");
+    Panel p = w.show("Quiet Harbour");
+    w.lastFm("Quiet Harbour", "New songs.");
+    w.forgetAsked();
+    w.pages->refresh("somebody else");
+    w.pass(100);
+    CHECK_EQ(w.asked(), "");
+    w.pages->refresh(p.page.who.key());
+    w.executor->runMain();
+    CHECK_EQ(p.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d | text pending | images pending");
+    w.pass(6000);
+    CHECK_EQ(w.asked(), "audiodb deezer fanarttv id lastfm links wikidata wikipedia");
+    CHECK_EQ(p.line(), "Wikipedia long + Last.fm New songs. | http://f http://g http://d");
+}
+
+TEST(rules) {
+    PagesWorld w;
+    w.namesakes("Echo", {kA});
+    w.lastFm("Echo", "Slow songs.");
+    w.wikipedia(kLong);
+    w.fanartTv();
+    const auto shown = [&](const Rules& rules) {
+        const auto pages = w.makePages(rules);
+        Panel p(pages, {.artists = {{.name = "Echo"}}});
+        w.pass(6000);
+        return p.line() + (p.page.tags.empty() ? "" : " | tags");
+    };
+    CHECK_EQ(shown({.textFirst = Rules::TextFirst::LastFm}), "Last.fm Slow songs. + Wikipedia long | http://f http://g | tags");
+    CHECK_EQ(shown({.textFromLastFm = false}), "Wikipedia long | http://f http://g");
+    CHECK_EQ(shown({.textFromWikipedia = false, .pictures = false, .tags = false}), "Last.fm Slow songs. |");
+    CHECK_EQ(shown({.picturesFromFanartTv = false}), "Wikipedia long + Last.fm Slow songs. | | tags");
+}
+
+// ---- What version 1.1.0 kept
+
+TEST(the_old_text) {
+    const auto shown = [](BiographySource source, bool works) {
+        PagesWorld w;
+        w.executor->runAll();
+        {
+            const auto db = Database::open(w.file.path, Database::Mode::ReadWrite);
+            CHECK(db && db.value()->execute("INSERT INTO artists (artist_name, display_name, mbid, biography, biography_source, cached_at, last_accessed) VALUES ('echo', 'Echo', '" + kB +
+                                            "', 'Old text.', " + std::to_string(static_cast<int>(source)) + ", " +
+                                            std::to_string(static_cast<std::int64_t>(unixSeconds(w.clock->wall() - std::chrono::days(20)))) + ", 0)"));
+        }
+        w.allFail();
+        if (works) { w.namesakes("Echo", {kA}); w.services.says("lastfm", R"({"error": 6, "message": "no"})"); w.services.says("links", R"({"relations": []})"); }
+        const auto pages = w.makePages();
+        Panel p(pages, {.artists = {{.name = "Echo"}}});
+        w.pass(9000);
+        CHECK(p.page.texts.empty() == !p.page.savedAt);
+        return p.line();
+    };
+    CHECK_EQ(shown(BiographySource::LastFm, false), "Last.fm Old text. [name only] | | busy | saved");
+    CHECK_EQ(shown(BiographySource::Wikipedia, false), "Wikipedia Old text. [name only] | | busy | saved");
+    CHECK_EQ(shown(BiographySource::LastFm, true), "Last.fm Old text. | | busy | saved");
+    CHECK_EQ(shown(BiographySource::Wikipedia, true), " | | busy");   // it was another artist's
+}
+
+TEST(last_fm_s_old_text_is_deleted_at_the_start) {
+    PagesWorld w;
+    w.executor->runAll();
+    const auto left = [&] {
+        const auto db = Database::open(w.file.path, Database::Mode::ReadWrite);
+        CHECK(db);
+        auto rows = db.value()->prepare("SELECT count(*) FROM artists");
+        CHECK(rows && rows.value()->step());
+        return rows.value()->text(0);
+    };
+    {
+        const auto db = Database::open(w.file.path, Database::Mode::ReadWrite);
+        CHECK(db && db.value()->execute("INSERT INTO artists (artist_name, display_name, biography, biography_source, cached_at, last_accessed) VALUES ('echo', 'Echo', 'Old.', 1, 1000, 0)"));
+    }
+    CHECK_EQ(left(), "1");
+    const auto pages = w.makePages();
+    w.executor->runAll();
+    CHECK_EQ(left(), "0");
+}

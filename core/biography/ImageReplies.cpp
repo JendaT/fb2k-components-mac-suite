@@ -50,7 +50,7 @@ const Json* deezerArtist(const Json& results, std::string_view asked) {
     for (const Json& one : *all) {
         const std::string* name = textIn(one, "name");
         const NameMatch match = name ? matchNames(*name, asked) : NameMatch::None;
-        if (match > bestMatch) { best = &one; bestMatch = match; }
+        if (match >= NameMatch::Folded && match > bestMatch) { best = &one; bestMatch = match; }
     }
     return best;
 }

@@ -30,7 +30,9 @@
 
 @end
 
-@implementation BiographyContentView
+@implementation BiographyContentView {
+    std::string _name, _text;                                      // of the article that is shown
+}
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
     self = [super initWithFrame:frameRect];
@@ -165,32 +167,49 @@
 
 #pragma mark - Content
 
-- (void)updateWithBiography:(const jl::biography::Biography &)biography {
+- (void)updateWithPage:(const jl::biography::ArtistPage &)page calendar:(const jl::LocalCalendar &)calendar {
     NSMutableAttributedString *content = [[NSMutableAttributedString alloc] init];
-    for (const auto &run : jl::biography::articleText(biography)) {
+    for (const auto &run : jl::biography::articleText(page, calendar)) {
         NSDictionary *attributes = run.font ? @{
             NSFontAttributeName: jl::font(*run.font),
             NSForegroundColorAttributeName: jl::colour({run.colour}, nil)
         } : @{};
         [content appendAttributedString:[[NSAttributedString alloc] initWithString:jl::ns(run.text) attributes:attributes]];
     }
-    [self.textView.textStorage setAttributedString:content];
+    // Set only if it changes, for the sake of what is selected.
+    if (![self.textView.string isEqualToString:content.string]) [self.textView.textStorage setAttributedString:content];
 
-    // Update source
-    const std::string source = jl::biography::sourceLine(biography.source);
+    const std::string source = page.texts.empty() ? std::string() : jl::biography::sourceLine(page.texts.front().source);
     if (!source.empty()) self.sourceLabel.stringValue = jl::ns(source);
     self.sourceLabel.hidden = source.empty();
 
-    // Update tags
-    [self updateTags:jl::ns(biography.tags.value_or(std::vector<std::string>()))];
+    [self updateTags:jl::ns(page.tags)];
+    [self updateImages:page];
 
     // Force layout
     [self setNeedsLayout:YES];
     [self layoutSubtreeIfNeeded];
 
+    const std::string text = page.texts.empty() ? std::string() : page.texts.front().text;
+    if (page.who.name == _name && text == _text) return;
+    _name = page.who.name;
+    _text = text;
     // PERF-11: Force synchronous text layout then scroll once
     [self.textView.layoutManager ensureLayoutForTextContainer:self.textView.textContainer];
     [self scrollToBeginning];
+}
+
+- (void)updateImages:(const jl::biography::ArtistPage &)page {
+    if (page.images.empty()) {
+        if (!page.imagesPending) [self.galleryView clear];
+        else if (!self.galleryView.isLoading) self.galleryView.isLoading = YES;
+        self.galleryView.hidden = !page.imagesPending;
+        return;
+    }
+    NSMutableArray<ArtistImage *> *images = [NSMutableArray arrayWithCapacity:page.images.size()];
+    for (const auto &image : page.images) [images addObject:[[ArtistImage alloc] initWithCore:image]];
+    if (self.galleryView.isLoading || ![self.galleryView.images isEqualToArray:images]) self.galleryView.images = images;
+    self.galleryView.hidden = NO;
 }
 
 - (void)updateTags:(NSArray<NSString *> *)tags {
@@ -219,48 +238,6 @@
         [self.tagsStack addArrangedSubview:tag];
     }
     self.tagsScrollView.hidden = NO;
-}
-
-- (void)clear {
-    [self.textView.textStorage setAttributedString:[[NSAttributedString alloc] initWithString:@""]];
-    self.sourceLabel.hidden = YES;
-    self.tagsScrollView.hidden = YES;
-    for (NSView *v in [self.tagsStack.arrangedSubviews copy]) {
-        [self.tagsStack removeArrangedSubview:v];
-        [v removeFromSuperview];
-    }
-
-    // Clear gallery
-    [self.galleryView clear];
-    self.galleryView.hidden = YES;
-}
-
-#pragma mark - Gallery
-
-- (void)updateGalleryImages:(NSArray<ArtistImage *> *)images {
-    if (!images || images.count == 0) {
-        self.galleryView.hidden = YES;
-        [self.galleryView clear];
-    } else {
-        self.galleryView.images = images;
-        self.galleryView.hidden = NO;
-    }
-
-    [self setNeedsLayout:YES];
-    [self layoutSubtreeIfNeeded];
-}
-
-- (void)setGalleryLoading:(BOOL)loading {
-    if (loading) {
-        self.galleryView.isLoading = YES;
-        self.galleryView.hidden = NO;
-    } else {
-        self.galleryView.isLoading = NO;
-        // Don't hide here - wait for images to arrive
-    }
-
-    [self setNeedsLayout:YES];
-    [self layoutSubtreeIfNeeded];
 }
 
 #pragma mark - ArtistGalleryViewDelegate

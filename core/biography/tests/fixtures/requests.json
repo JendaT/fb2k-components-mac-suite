@@ -43,9 +43,11 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25"
       ],
-      "result" : null,
+      "result" : [
+
+      ],
       "timeout" : 10
     },
     "what" : "ask"
@@ -146,9 +148,11 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Ash%20%26%20Ember%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Ash%20%26%20Ember%22%20OR%20alias:%22Ash%20%26%20Ember%22&fmt=json&limit=25"
       ],
-      "result" : null,
+      "result" : [
+
+      ],
       "timeout" : 10
     },
     "what" : "ask"
@@ -249,9 +253,11 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Salt%2BStone%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Salt%2BStone%22%20OR%20alias:%22Salt%2BStone%22&fmt=json&limit=25"
       ],
-      "result" : null,
+      "result" : [
+
+      ],
       "timeout" : 10
     },
     "what" : "ask"
@@ -352,9 +358,11 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%2250%25%20Moon;%20again?%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%2250%25%20Moon;%20again?%22%20OR%20alias:%2250%25%20Moon;%20again?%22&fmt=json&limit=25"
       ],
-      "result" : null,
+      "result" : [
+
+      ],
       "timeout" : 10
     },
     "what" : "ask"
@@ -455,9 +463,11 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22%C3%98rjan%20S%C3%A5nn%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22%C3%98rjan%20S%C3%A5nn%22%20OR%20alias:%22%C3%98rjan%20S%C3%A5nn%22&fmt=json&limit=25"
       ],
-      "result" : null,
+      "result" : [
+
+      ],
       "timeout" : 10
     },
     "what" : "ask"
@@ -558,9 +568,11 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22%C3%96rjan%20S%C3%A5nn%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22%C3%96rjan%20S%C3%A5nn%22%20OR%20alias:%22%C3%96rjan%20S%C3%A5nn%22&fmt=json&limit=25"
       ],
-      "result" : null,
+      "result" : [
+
+      ],
       "timeout" : 10
     },
     "what" : "ask"
@@ -661,9 +673,11 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22A/B%20%231%20%5Blive%5D%20%3D%20%5C%22x%5C%22%20:%20@y%20,z!*'()%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22A/B%20%231%20%5Blive%5D%20%3D%20%5C%22x%5C%22%20:%20@y%20,z!*'()%22%20OR%20alias:%22A/B%20%231%20%5Blive%5D%20%3D%20%5C%22x%5C%22%20:%20@y%20,z!*'()%22&fmt=json&limit=25"
       ],
-      "result" : null,
+      "result" : [
+
+      ],
       "timeout" : 10
     },
     "what" : "ask"
@@ -764,9 +778,11 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22%E9%9B%A8%E3%81%AE%E7%AE%B1%E5%BA%AD%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22%E9%9B%A8%E3%81%AE%E7%AE%B1%E5%BA%AD%22%20OR%20alias:%22%E9%9B%A8%E3%81%AE%E7%AE%B1%E5%BA%AD%22&fmt=json&limit=25"
       ],
-      "result" : null,
+      "result" : [
+
+      ],
       "timeout" : 10
     },
     "what" : "ask"
@@ -867,9 +883,11 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Neon%20%F0%9F%A6%8A%20Choir%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Neon%20%F0%9F%A6%8A%20Choir%22%20OR%20alias:%22Neon%20%F0%9F%A6%8A%20Choir%22&fmt=json&limit=25"
       ],
-      "result" : null,
+      "result" : [
+
+      ],
       "timeout" : 10
     },
     "what" : "ask"
@@ -970,9 +988,11 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22back%5C%5Cslash%20%5C%22Q%5C%22%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22back%5C%5Cslash%20%5C%22Q%5C%22%22%20OR%20alias:%22back%5C%5Cslash%20%5C%22Q%5C%22%22&fmt=json&limit=25"
       ],
-      "result" : null,
+      "result" : [
+
+      ],
       "timeout" : 10
     },
     "what" : "ask"
@@ -1073,9 +1093,11 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22~tilde_under-dash.dot%7Cpipe%5E%7Bx%7D%60%3Cy%3E%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22~tilde_under-dash.dot%7Cpipe%5E%7Bx%7D%60%3Cy%3E%22%20OR%20alias:%22~tilde_under-dash.dot%7Cpipe%5E%7Bx%7D%60%3Cy%3E%22&fmt=json&limit=25"
       ],
-      "result" : null,
+      "result" : [
+
+      ],
       "timeout" : 10
     },
     "what" : "ask"
@@ -1176,9 +1198,11 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22%20%20spaced%20%20%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22%20%20spaced%20%20%22%20OR%20alias:%22%20%20spaced%20%20%22&fmt=json&limit=25"
       ],
-      "result" : null,
+      "result" : [
+
+      ],
       "timeout" : 10
     },
     "what" : "ask"
@@ -1279,9 +1303,11 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22tab%09here%0Aline%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22tab%09here%0Aline%22%20OR%20alias:%22tab%09here%0Aline%22&fmt=json&limit=25"
       ],
-      "result" : null,
+      "result" : [
+
+      ],
       "timeout" : 10
     },
     "what" : "ask"
@@ -2163,9 +2189,9 @@
         "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
       ],
       "result" : {
-        "code" : 1,
+        "code" : 3,
         "error" : "com.foobar2000.biography.lastfm",
-        "message" : "HTTP 404"
+        "message" : "Artist not found"
       },
       "timeout" : 30
     },
@@ -2516,7 +2542,7 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25"
       ],
       "result" : {
         "code" : 1,
@@ -2543,9 +2569,9 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5",
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5",
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25",
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25",
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25"
       ],
       "result" : {
         "code" : 1,
@@ -2573,7 +2599,7 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25"
       ],
       "result" : {
         "code" : 3,
@@ -2601,9 +2627,9 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5",
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5",
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25",
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25",
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25"
       ],
       "result" : {
         "code" : 4,
@@ -2631,9 +2657,9 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5",
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5",
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25",
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25",
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25"
       ],
       "result" : {
         "code" : 4,
@@ -2661,7 +2687,7 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25"
       ],
       "result" : {
         "code" : 1,
@@ -2689,7 +2715,7 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25"
       ],
       "result" : {
         "code" : 1,
@@ -2717,7 +2743,7 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25"
       ],
       "result" : {
         "code" : 2,
@@ -2745,7 +2771,7 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25"
       ],
       "result" : {
         "code" : 2,
@@ -2773,7 +2799,7 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25"
       ],
       "result" : {
         "code" : 2,
@@ -2801,9 +2827,11 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25"
       ],
-      "result" : null,
+      "result" : [
+
+      ],
       "timeout" : 10
     },
     "what" : "ask"
@@ -2825,7 +2853,7 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25"
       ],
       "result" : {
         "code" : 2,
@@ -2853,7 +2881,7 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25"
       ],
       "result" : {
         "code" : 2,
@@ -2881,7 +2909,7 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22%20OR%20alias:%22Quiet%20Harbour%22&fmt=json&limit=25"
       ],
       "result" : {
         "code" : 2,
@@ -5329,9 +5357,16 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22quiet%20harbour%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22quiet%20harbour%22%20OR%20alias:%22quiet%20harbour%22&fmt=json&limit=25"
       ],
-      "result" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "result" : [
+        {
+          "mbid" : "aabbccdd-1111-2222-3333-444455556666",
+          "name" : "Quiet Harbour",
+          "note" : "",
+          "score" : 89
+        }
+      ],
       "timeout" : 10
     },
     "what" : "ask"
@@ -5353,9 +5388,16 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22quiet%20harbour%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22quiet%20harbour%22%20OR%20alias:%22quiet%20harbour%22&fmt=json&limit=25"
       ],
-      "result" : null,
+      "result" : [
+        {
+          "mbid" : "0a1b2c3d-1111-2222-3333-444455556666",
+          "name" : "Quiet Harbour",
+          "note" : "",
+          "score" : 1
+        }
+      ],
       "timeout" : 10
     },
     "what" : "ask"
@@ -5377,9 +5419,16 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22quiet%20harbour%22&fmt=json&limit=5"
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22quiet%20harbour%22%20OR%20alias:%22quiet%20harbour%22&fmt=json&limit=25"
       ],
-      "result" : "0a1b2c3d-1111-2222-3333-444455556666",
+      "result" : [
+        {
+          "mbid" : "0a1b2c3d-1111-2222-3333-444455556666",
+          "name" : "Quiet Harbour",
+          "note" : "",
+          "score" : 90
+        }
+      ],
       "timeout" : 10
     },
     "what" : "ask"

@@ -21,8 +21,6 @@ struct Biography {
     std::optional<std::vector<SimilarArtist>> similar;
     std::int64_t listeners = 0, playcount = 0;                     // Last.fm's
     WallTime fetchedAt{};
-    bool fromCache = false;
-    bool stale = false;                                            // too old, but better than nothing
 
     bool hasBiography() const { return (biography && !biography->empty()) || (summary && !summary->empty()); }
 };

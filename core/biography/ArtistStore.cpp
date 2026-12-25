@@ -284,8 +284,6 @@ std::optional<Biography> ArtistStore::readOld(const std::string& name) {
         b.listeners = row.integer(13);
         b.playcount = row.integer(14);
         b.fetchedAt = fromUnixSeconds(row.real(15));
-        b.fromCache = true;
-        b.stale = clock_->wall() - b.fetchedAt > kBiographyFresh;
     }
     if (clock_->wall() - b.fetchedAt > kLastFmKept) {              // all but Wikipedia's text is Last.fm's
         if (b.source != BiographySource::Wikipedia) return std::nullopt;

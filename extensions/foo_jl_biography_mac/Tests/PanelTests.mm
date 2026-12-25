@@ -100,7 +100,7 @@ static NSString *shown(NSViewController *panel) {
         NSString *kind = view.className;
         if ([kind isEqual:@"BiographyEmptyView"]) [all addObject:[@"empty: " stringByAppendingString:text(view, @"messageLabel")]];
         else if ([kind isEqual:@"BiographyLoadingView"]) [all addObject:[@"loading: " stringByAppendingString:text(view, @"messageLabel")]];
-        else if ([kind isEqual:@"BiographyErrorView"]) [all addObject:[NSString stringWithFormat:@"error: %@ / %@", text(view, @"titleLabel"), text(view, @"detailLabel")]];
+        else if ([kind isEqual:@"BiographyErrorView"]) [all addObject:[@"error: " stringByAppendingString:text(view, @"messageLabel")]];
         else if ([kind isEqual:@"BiographyContentView"]) {
             NSString *article = [[[view valueForKey:@"textView"] string] stringByReplacingOccurrencesOfString:@"\n\n" withString:@" | "];
             [all addObject:[NSString stringWithFormat:@"%@ | %@ | %@", article, text(view, @"sourceLabel"), stripOf(view)]];
@@ -129,7 +129,7 @@ static NSString *const kNothing = @"empty: No track playing";
 
 /// Everything that an artist's lookup asks for, with this text and one picture.
 static NSDictionary *services(NSString *artist, NSString *text) {
-    return @{@"lastfm": lastFm(artist, kId, text), @"fanarttv": fanart([artist stringByAppendingString:@".jpg"])};
+    return @{@"id": onlyOne(artist), @"lastfm": lastFm(artist, kId, text), @"fanarttv": fanart([artist stringByAppendingString:@".jpg"])};
 }
 
 #pragma mark - Tests
@@ -187,10 +187,11 @@ static void testOneArtist() {
     same(shown(panel), kNothing, @"nor for a moment after it");
     NSString *whole = @"Quiet Harbour | Slow songs. | Source: Last.fm | strip Quiet Harbour.jpg";
     shows(panel, whole, @"text and pictures");
-    same(asked(), @"audiodb deezer fanarttv lastfm", @"what is asked");
+    NSString *everybody = @"audiodb deezer fanarttv id lastfm links";
+    waitUntil(^BOOL { return [asked() isEqual:everybody]; }, @"what is asked");
     player()->on_playback_new_track(by("Quiet Harbour"));
     staysAt(panel, whole, @"the next track of the artist");
-    same(asked(), @"audiodb deezer fanarttv lastfm", @"asks nothing");
+    same(asked(), everybody, @"asks nothing");
 
     stop();
     shows(panel, kNothing, @"stopped");
@@ -221,7 +222,7 @@ static void testOneArtist() {
 /// Which track counts, and what of it.
 static void testTracks() {
     NSViewController *panel = newPanel();
-    NSString *(^page)(NSString *) = ^(NSString *artist) { return [NSString stringWithFormat:@"empty: No biography found for %@", artist]; };
+    NSString *(^page)(NSString *) = ^(NSString *artist) { return [NSString stringWithFormat:@"empty: Nothing found for %@", artist]; };
     void (^expect)(NSString *, NSString *) = ^(NSString *artist, NSString *what) {
         serve(@{@"lastfm": lastFm(artist, @"", @"")});
         shows(panel, artist ? page(artist) : kNothing, what);
@@ -303,38 +304,54 @@ static void testFailures() {
     serve(@{@"lastfm": @{@"hold": @YES}});
     player()->on_playback_new_track(by("Loud Mountain"));
     shows(panel, @"loading: Loading biography for Loud Mountain...", @"while it loads");
-    waitUntil(^BOOL { return asked().length > 0; }, @"the request");
+    waitUntil(^BOOL { return [asked() isEqual:@"audiodb deezer id lastfm"]; }, @"the requests");
     serve(@{@"lastfm": kFailed});
+    setOnline(NO);
     answerHeld();
-    NSString *failed = @"error: Unable to load biography / Check your internet connection and try again.";
-    shows(panel, failed, @"no answer");
+    NSString *offline = @"error: You're offline. Nothing is saved for Loud Mountain yet.";
+    shows(panel, offline, @"no answer");
     player()->on_playback_new_track(by("Loud Mountain"));
-    staysAt(panel, failed, @"the same artist isn't looked up again");
+    staysAt(panel, offline, @"the same artist isn't looked up again");
     same(asked(), @"lastfm", @"asked once");
 
     serve(services(@"Loud Mountain", @"Loud songs."));
     [[viewOf(panel, @"BiographyErrorView") valueForKey:@"retryButton"] performClick:nil];
-    same(shown(panel), @"loading: Loading biography for Loud Mountain...", @"Retry loads at once");
+    same(shown(panel), @"loading: Loading biography for Loud Mountain...", @"Try Again loads at once");
     NSString *whole = @"Loud Mountain | Loud songs. | Source: Last.fm | strip Loud Mountain.jpg";
-    shows(panel, whole, @"after Retry");
+    shows(panel, whole, @"after Try Again");
+    waitUntil(^BOOL { return [asked() isEqual:@"audiodb deezer fanarttv id lastfm links"]; }, @"everybody is asked again");
+    pause_(0.3);
 
-    // An old entry, which looks like a new one.
+    // What is old, without a network.
     stop();
     shows(panel, kNothing, @"stopped");
-    execute(@"UPDATE artists SET cached_at = 1600000000 WHERE artist_name = 'loud mountain'");
-    serve(@{@"lastfm": kFailed});
+    execute(@"UPDATE facts SET checked_at = checked_at - 8 * 24 * 3600");
+    serve(@{@"lastfm": kFailed, @"fanarttv": kFailed});
     player()->on_playback_new_track(by("Loud Mountain"));
-    shows(panel, whole, @"an old entry if Last.fm fails");
-    same(asked(), @"lastfm", @"the gallery of today will do");
+    waitUntil(^BOOL { return [shown(panel) hasPrefix:@"Loud Mountain\nSaved on "]; }, @"says that it is old");
+    // The pictures are looked for once it is known who the artist is.
+    waitUntil(^BOOL { return [shown(panel) hasSuffix:@" | Loud songs. | Source: Last.fm | strip Loud Mountain.jpg"]; }, @"but shows");
+
+    // It returns.
+    serve(services(@"Loud Mountain", @"New songs."));
+    setOnline(YES);
+    shows(panel, @"Loud Mountain | New songs. | Source: Last.fm | strip Loud Mountain.jpg", @"without a click");
+
+    NSDictionary *allFail = @{@"lastfm": kFailed, @"id": kFailed, @"audiodb": kFailed, @"deezer": kFailed};
+    serve(allFail);
+    player()->on_playback_new_track(by("Busy One"));
+    shows(panel, @"empty: The services are busy. Trying again soon.", @"with a network");
 
     // No pictures.
-    serve(@{@"lastfm": lastFm(@"Plain One", @"", @"Plain songs."), @"id": kFailed, @"audiodb": kFailed, @"deezer": @{@"failure": @(-1004)}});
+    NSMutableDictionary *some = [allFail mutableCopy];
+    some[@"lastfm"] = lastFm(@"Plain One", @"", @"Plain songs.");
+    serve(some);
     player()->on_playback_new_track(by("Plain One"));
-    shows(panel, @"Plain One | Plain songs. | Source: Last.fm | no strip", @"the strip goes if no source answers");
-    serve(@{@"lastfm": lastFm(@"Bare One", kId, @"Bare songs."), @"deezer": @{@"body": @R"({"data": []})"}});
+    shows(panel, @"Plain One\nMatched by name only | Plain songs. | Source: Last.fm | no strip", @"the strip goes if no source answers");
+    serve(@{@"lastfm": lastFm(@"Bare One", kId, @"Bare songs."), @"id": onlyOne(@"Bare One")});
     player()->on_playback_new_track(by("Bare One"));
     shows(panel, @"Bare One | Bare songs. | Source: Last.fm | no strip", @"and if they have none");
-    serve(@{@"lastfm": lastFm(@"Slow One", kId, @"Slow songs."), @"fanarttv": @{@"hold": @YES}});
+    serve(@{@"lastfm": lastFm(@"Slow One", kId, @"Slow songs."), @"id": onlyOne(@"Slow One"), @"fanarttv": @{@"hold": @YES}});
     player()->on_playback_new_track(by("Slow One"));
     shows(panel, @"Slow One | Slow songs. | Source: Last.fm | strip loads", @"while the pictures load");
     stop();
@@ -345,8 +362,8 @@ static void testChanges() {
     NSViewController *panel = newPanel();
     serve(@{@"lastfm": lastFm(@"Last", @"", @"")});
     for (const char *artist : {"First", "Second", "Third", "Last"}) player()->on_playback_new_track(by(artist));
-    shows(panel, @"empty: No biography found for Last", @"of quick changes only the last");
-    same(asked(), @"id lastfm", @"is looked up");
+    shows(panel, @"empty: Nothing found for Last", @"of quick changes only the last");
+    same(asked(), @"audiodb deezer id lastfm", @"is looked up");
 
     // Another artist while the first one's answer is out.
     serve(@{@"lastfm": @{@"hold": @YES}});
@@ -355,9 +372,9 @@ static void testChanges() {
     waitUntil(^BOOL { return asked().length > 0; }, @"its request");
     serve(@{@"lastfm": lastFm(@"After", @"", @"")});
     player()->on_playback_new_track(by("After"));
-    shows(panel, @"empty: No biography found for After", @"the second");
+    shows(panel, @"empty: Nothing found for After", @"the second");
     answerHeld();
-    staysAt(panel, @"empty: No biography found for After", @"the first one's answer doesn't come");
+    staysAt(panel, @"empty: Nothing found for After", @"the first one's answer doesn't come");
 
     // Stopped while waiting, and while loading.
     player()->on_playback_new_track(by("Never"));
@@ -376,51 +393,47 @@ static void testChanges() {
     staysAt(panel, kNothing, @"what comes later isn't shown");
 }
 
-static void testKnownFaults() {
+static void testTwoPanels() {
     NSViewController *panel = newPanel();
-    serve(@{@"lastfm": lastFm(@"x", @"", @"")});
+    serve(@{});
     player()->on_playback_new_track(by("Here"));
-    shows(panel, @"empty: No biography found for Here", @"an artist");
+    shows(panel, @"empty: Nothing found for Here", @"an artist");
     player()->on_playback_new_track(by("There"));
     player()->on_playback_new_track(by("Here"));
-    staysAt(panel, @"empty: No biography found for Here", @"there and back at once");
-    same(asked(), @"id lastfm", @"and nothing more is asked");
+    staysAt(panel, @"empty: Nothing found for Here", @"there and back at once");
+    same(asked(), @"audiodb deezer id lastfm", @"and nothing more is asked");
 
-    // Two panels share one lookup.
+    // They share one lookup.
     @autoreleasepool {
         NSViewController *second = newPanel();
-        serve(@{@"lastfm": lastFm(@"Both", @"", @"")});
+        serve(services(@"Both", @"x"));
         player()->on_playback_new_track(by("Both"));
-        shows(second, @"empty: No biography found for Both", @"the panel that asked last");
-        staysAt(panel, @"loading: Loading biography for Both...", @"known fault: the one before keeps loading");
-        player()->on_playback_new_track(by("Both"));
-        staysAt(panel, @"loading: Loading biography for Both...", @"known fault: choosing the artist again doesn't help");
+        NSString *both = @"Both | x | Source: Last.fm | strip Both.jpg";
+        shows(second, both, @"one panel");
+        shows(panel, both, @"and the other");
+        waitUntil(^BOOL { return [asked() isEqual:@"audiodb deezer fanarttv id lastfm links"]; }, @"everybody is asked once");
         stop();
-        shows(panel, kNothing, @"a stop does");
+        shows(panel, kNothing, @"stopped");
 
         serve(@{@"lastfm": @{@"hold": @YES}});
         player()->on_playback_new_track(by("Closing"));
         shows(second, @"loading: Loading biography for Closing...", @"both load");
-        waitUntil(^BOOL { return asked().length > 0; }, @"the request");
+        waitUntil(^BOOL { return [asked() isEqual:@"audiodb deezer id lastfm"]; }, @"the requests");
         second = nil;
     }
+    serve(@{@"lastfm": lastFm(@"Closing", @"", @"y")});
     answerHeld();
-    staysAt(panel, @"loading: Loading biography for Closing...", @"a panel that is closed takes the lookup along");
+    shows(panel, @"Closing | y | Source: Last.fm | no strip", @"one that is closed leaves the other's lookup");
     stop();
     shows(panel, kNothing, @"stopped");
 
-    // The pictures' lookup goes on after a stop, and its end reaches the strip behind the empty panel.
-    serve(@{@"lastfm": lastFm(@"Outlived", kId, @"x"), @"fanarttv": @{@"hold": @YES}});
+    // A stop ends the lookup of the pictures too.
+    serve(@{@"lastfm": lastFm(@"Outlived", kId, @"x"), @"id": onlyOne(@"Outlived"), @"fanarttv": @{@"hold": @YES}});
     player()->on_playback_new_track(by("Outlived"));
     shows(panel, @"Outlived | x | Source: Last.fm | strip loads", @"the pictures load");
-    waitUntil(^BOOL { return [asked() isEqual:@"audiodb deezer fanarttv lastfm"]; }, @"their requests");
     stop();
     shows(panel, kNothing, @"stopped");
-    serve(@{@"fanarttv": fanart(@"late.jpg")});
-    answerHeld();
-    NSView *content = viewOf(panel, @"BiographyContentView");
-    waitUntil(^BOOL { return [stripOf(content) isEqual:@"strip late.jpg"]; }, @"known fault: the pictures of an artist who is gone");
-    same(shown(panel), kNothing, @"but nobody sees it");
+    waitUntil(^BOOL { @synchronized (LocalProtocol.class) { return g_held.count == 0; } }, @"their request is stopped");
 }
 
 static void testClosedPanel() {
@@ -456,7 +469,7 @@ int main() {
         @autoreleasepool { testTracks(); }
         @autoreleasepool { testFailures(); }
         @autoreleasepool { testChanges(); }
-        @autoreleasepool { testKnownFaults(); }
+        @autoreleasepool { testTwoPanels(); }
         @autoreleasepool { testClosedPanel(); }
         [NSFileManager.defaultManager removeItemAtPath:g_folder error:nil];
         printf("%s: %d checks, %d failures\n", g_failures == 0 ? "TESTS PASSED" : "TESTS FAILED", g_checks, g_failures);

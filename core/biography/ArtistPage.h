@@ -1,0 +1,37 @@
+#pragma once
+#include "biography/ArtistIdentity.h"
+#include "biography/ArtistImage.h"
+#include "biography/Biography.h"
+JL_COMPONENT_BEGIN(biography)
+struct ArtistText {
+    BiographySource source = BiographySource::Unknown;
+    std::string language, text;
+    Credit credit = {};
+    bool severalArtists = false;                                   // it may be about all artists of that name
+    bool nameOnly = false;                                         // only the name says that it is about this one
+    bool operator==(const ArtistText&) const = default;
+};
+
+struct ArtistLink {                                                // "Bandcamp"
+    std::string title, url;
+    bool operator==(const ArtistLink&) const = default;
+};
+
+// What a panel shows of an artist: whole at each step, so that the view takes it as it is.
+struct ArtistPage {
+    ArtistIdentity who;
+    std::vector<ArtistText> texts = {};                            // the best first, one of each source
+    std::vector<ArtistImage> images = {};
+    bool imagesNameOnly = false;                                   // as nameOnly, for all of them
+    std::vector<std::string> tags = {};
+    std::vector<SimilarArtist> similar = {};
+    std::vector<ArtistLink> links = {};
+    bool textPending = false, imagesPending = false;               // there may be more, or other ones
+    enum class Trouble { None, Offline, Busy } trouble = Trouble::None;   // a source that could have had something failed
+    std::optional<WallTime> savedAt = {};                          // since when what is shown is kept, if it is old and couldn't be renewed
+
+    bool hasContent() const { return !texts.empty() || !images.empty(); }
+    bool pending() const { return textPending || imagesPending; }
+    bool operator==(const ArtistPage&) const = default;
+};
+JL_COMPONENT_END

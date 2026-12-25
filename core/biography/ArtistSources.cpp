@@ -11,6 +11,7 @@ JL_COMPONENT_BEGIN(biography)
 namespace {
 constexpr Millis kShortTimeout{10000};
 constexpr std::string_view kCancelled = "Request cancelled", kNotJson = "Invalid JSON response";
+constexpr std::string_view kMostNamesakes = "25";
 
 struct Service {
     std::string_view lane, log;                                    // the log's prefix, empty: it keeps quiet
@@ -21,7 +22,8 @@ struct Service {
     std::string_view timedOut = {};                                // empty: a timeout is like any other network error
     RetryRule retry = {};
 };
-constexpr Service kLastFm{.lane = "com.foobar2000.biography.lastfm", .log = "[Biography] ", .rate = kLastFmRate, .timeout = kDefaultRequestTimeout};
+constexpr Service kLastFm{.lane = "com.foobar2000.biography.lastfm", .log = "[Biography] ", .rate = kLastFmRate, .timeout = kDefaultRequestTimeout,
+                          .notFound = "Artist not found"};
 constexpr Service kMusicBrainz{.lane = "com.foobar2000.biography.musicbrainz", .log = "", .rate = kMusicBrainzRate, .asksForJson = true,
                                .notFound = "Not found"};
 constexpr Service kWikipedia{.lane = "com.foobar2000.biography.wikipedia", .log = "", .rate = kWikipediaRate, .asksForJson = true,
@@ -188,12 +190,37 @@ void ArtistSources::lastFmBiography(const std::string& artist, const CancelToken
     });
 }
 
-void ArtistSources::lookUpArtistId(const std::string& artist, const CancelToken& cancel, Done<std::optional<std::string>> done) {
-    if (artist.empty()) { done(problem(Problem::InvalidReply, "Artist name required")); return; }
-    const std::string quoted = "artist:\"" + text::replaceLikeNSString(text::replaceLikeNSString(artist, "\\", "\\\\"), "\"", "\\\"") + "\"";
-    const std::string url = queryUrl(std::string(kMusicBrainzApiBaseUrl) + "artist", {{"query", quoted}, {"fmt", "json"}, {"limit", "5"}});
-    State::ask(state_, state_->log, kMusicBrainz, state_->musicBrainz, url, cancel, [artist, done = std::move(done)](Result<Json> reply, MonoTime) {
-        if (reply) done(bestMusicBrainzId(reply.value(), artist));
+// A phrase in MusicBrainz's search.
+static std::string phrase(std::string_view s) {
+    return "\"" + text::replaceLikeNSString(text::replaceLikeNSString(std::string(s), "\\", "\\\\"), "\"", "\\\"") + "\"";
+}
+
+void ArtistSources::namesakes(const std::string& name, const CancelToken& cancel, Done<std::vector<Namesake>> done) {
+    if (name.empty()) { done(problem(Problem::InvalidReply, "Artist name required")); return; }
+    const std::string url = queryUrl(std::string(kMusicBrainzApiBaseUrl) + "artist",
+                                     {{"query", "artist:" + phrase(name) + " OR alias:" + phrase(name)}, {"fmt", "json"}, {"limit", std::string(kMostNamesakes)}});
+    State::ask(state_, state_->log, kMusicBrainz, state_->musicBrainz, url, cancel, [name, done = std::move(done)](Result<Json> reply, MonoTime) {
+        if (reply) done(namesakesIn(reply.value(), name));
+        else done(reply.error());
+    });
+}
+
+void ArtistSources::artistsOnRelease(const std::string& releaseId, const CancelToken& cancel, Done<std::vector<Namesake>> done) {
+    if (!isMusicBrainzId(releaseId)) { done(problem(Problem::NoId, "Malformed MusicBrainz ID")); return; }
+    const std::string base = std::string(kMusicBrainzApiBaseUrl) + "release/" + url::encode(releaseId, url::Allowed::Path);
+    State::ask(state_, state_->log, kMusicBrainz, state_->musicBrainz, queryUrl(base, {{"inc", "artist-credits"}, {"fmt", "json"}}), cancel,
+                [done = std::move(done)](Result<Json> reply, MonoTime) {
+        if (reply) done(artistsOfRelease(reply.value()));
+        else done(reply.error());
+    });
+}
+
+void ArtistSources::artistsByAlbum(const std::string& name, const std::string& album, const CancelToken& cancel, Done<std::vector<Namesake>> done) {
+    if (name.empty() || album.empty()) { done(problem(Problem::InvalidReply, "Artist and album required")); return; }
+    const std::string url = queryUrl(std::string(kMusicBrainzApiBaseUrl) + "release",
+                                     {{"query", "release:" + phrase(album) + " AND artist:" + phrase(name)}, {"fmt", "json"}, {"limit", std::string(kMostNamesakes)}});
+    State::ask(state_, state_->log, kMusicBrainz, state_->musicBrainz, url, cancel, [album, done = std::move(done)](Result<Json> reply, MonoTime) {
+        if (reply) done(artistsOfReleases(reply.value(), album));
         else done(reply.error());
     });
 }
@@ -248,7 +275,7 @@ void ArtistSources::imagesFromFanartTv(const std::string& mbid, const CancelToke
     });
 }
 
-static Result<std::vector<ArtistImage>> readAudioDb(const Json& reply, const std::string& asked, std::string& note) {
+static Result<NamedImages> readAudioDb(const Json& reply, const std::string& asked, std::string& note) {
     const Json::Array* artists = arrayIn(reply, "artists");
     if (!artists || artists->empty()) {
         note = "Artist not found: " + asked;
@@ -257,21 +284,22 @@ static Result<std::vector<ArtistImage>> readAudioDb(const Json& reply, const std
     const Json& artist = artists->front();
     const std::string* name = textIn(artist, "strArtist");
     if (!artist.asObject() || (!name && artist.find("strArtist"))) return problem(Problem::InvalidReply, "Invalid artist data");
-    if (name && matchNames(*name, asked) == NameMatch::None) {
+    if (name && matchNames(*name, asked) < NameMatch::Folded) {
         note = "Artist mismatch: '" + *name + "' vs '" + asked + "', discarding";
         return problem(Problem::OtherArtist, "Artist name mismatch");
     }
-    return audioDbImages(artist);
+    const std::string* mbid = textIn(artist, "strMusicBrainzID");
+    return NamedImages{audioDbImages(artist), mbid && isMusicBrainzId(*mbid) ? std::optional(text::lower(*mbid)) : std::nullopt};
 }
 
-void ArtistSources::imagesFromAudioDb(const std::string& artist, const CancelToken& cancel, Done<std::vector<ArtistImage>> done) {
+void ArtistSources::imagesFromAudioDb(const std::string& artist, const CancelToken& cancel, Done<NamedImages> done) {
     if (artist.empty()) { done(problem(Problem::InvalidReply, "Artist name required")); return; }
     const std::string url = queryUrl(std::string(kAudioDbApiBaseUrl) + state_->keys.audioDb + "/search.php", {{"s", artist}});
     State::ask(state_, state_->log, kAudioDb, state_->audioDb, url, cancel, [log = state_->log, artist, done = std::move(done)](Result<Json> reply, MonoTime took) {
         if (!reply) { done(reply.error()); return; }
         std::string note;
         auto images = readAudioDb(reply.value(), artist, note);
-        if (images) note = countOf(images.value()) + " in " + seconds(took);
+        if (images) note = countOf(images.value().images) + " in " + seconds(took);
         if (!note.empty()) log->line(std::string(kAudioDb.log) + note);
         done(std::move(images));
     });

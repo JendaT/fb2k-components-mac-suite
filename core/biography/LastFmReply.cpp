@@ -83,6 +83,22 @@ std::string cleanBiographyText(std::string_view text) {
     return std::string(withoutReadMore(text::trim(withoutTags(s))));
 }
 
+bool mixesArtists(std::string_view text) {
+    constexpr std::size_t kStart = 1000, kSentence = 120;          // UTF-16 units, bytes
+    const std::string start = text::lower(text::prefixUtf16(text, kStart));
+    const auto has = [](std::string_view s, std::initializer_list<std::string_view> words) {
+        return std::ranges::any_of(words, [&](std::string_view w) { return s.find(w) != s.npos; });
+    };
+    for (const std::string_view opening : {"there are ", "there is more than one ", "there's more than one "}) {
+        for (std::size_t at = start.find(opening); at != start.npos; at = start.find(opening, at + 1)) {
+            std::string_view sentence = std::string_view(start).substr(at, kSentence);
+            sentence = sentence.substr(0, sentence.find_first_of(".\n"));
+            if (has(sentence, {"artist", "band", "group", "act ", "acts ", "musician", "project", "producer"}) && has(sentence, {" name", " called", " known as"})) return true;
+        }
+    }
+    return false;
+}
+
 std::optional<Biography> readLastFmArtist(const Json& artist, std::string_view askedFor, WallTime now) {
     Reader read;
     if (!read.object(artist)) return std::nullopt;

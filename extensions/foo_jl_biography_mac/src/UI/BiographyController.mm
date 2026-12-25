@@ -6,7 +6,6 @@
 //
 
 #import "BiographyController.h"
-#import "../API/BiographySources.h"
 #import "../Core/ArtistImage.h"
 #import "../Core/BiographyServices.h"
 #import "Bridge.h"
@@ -19,7 +18,7 @@
 #include "biography/BiographyPanel.h"
 #include "biography/fb2k/ArtistWatch.h"
 
-using jl::biography::BiographyPanel, jl::biography::PanelState;
+using jl::biography::BiographyPanel;
 
 @interface BiographyController () <BiographyErrorViewDelegate, BiographyContentViewDelegate>
 
@@ -36,7 +35,7 @@ using jl::biography::BiographyPanel, jl::biography::PanelState;
 // Lightbox (retained while showing)
 @property (nonatomic, strong, nullable) LightboxWindowController *lightboxController;
 
-- (void)showState:(PanelState)state;
+- (void)show:(NSView *)view;
 - (void)openLightbox:(NSArray<ArtistImage *> *)images at:(NSUInteger)index;
 
 @end
@@ -51,17 +50,19 @@ NSArray<ArtistImage *> *objects(const std::vector<jl::biography::ArtistImage> &i
 struct Views final : jl::biography::PanelView {
     __weak BiographyController *owner = nil;
 
-    void showState(PanelState state) override { [owner showState:state]; }
-    void setEmptyMessage(const std::string &text) override { [owner.emptyView setMessage:jl::ns(text)]; }
-    void setLoadingMessage(const std::string &text) override { [owner.loadingView setMessage:jl::ns(text)]; }
-    void setError(const std::string &title, const std::string &detail) override {
-        BiographyErrorView *view = owner.errorView;
-        [view setErrorMessage:jl::ns(title)];
-        [view setErrorDetail:jl::ns(detail)];
+    void showPage(const jl::biography::ArtistPage &page) override {
+        [owner.contentView updateWithPage:page calendar:*jl::biography::services().calendar];
+        [owner show:owner.contentView];
     }
-    void setBiography(const jl::biography::Biography &biography) override { [owner.contentView updateWithBiography:biography]; }
-    void setGalleryLoading(bool loading) override { [owner.contentView setGalleryLoading:loading]; }
-    void setGallery(const std::vector<jl::biography::ArtistImage> &images) override { [owner.contentView updateGalleryImages:objects(images)]; }
+    void showMessage(const std::string &text, bool retry) override {
+        if (retry) [owner.errorView setMessage:jl::ns(text)];
+        else [owner.emptyView setMessage:jl::ns(text)];
+        [owner show:retry ? owner.errorView : owner.emptyView];
+    }
+    void showLoading(const std::string &text) override {
+        [owner.loadingView setMessage:jl::ns(text)];
+        [owner show:owner.loadingView];
+    }
     void openLightbox(const std::vector<jl::biography::ArtistImage> &images, std::size_t index) override { [owner openLightbox:objects(images) at:index]; }
 };
 }
@@ -112,10 +113,8 @@ struct Views final : jl::biography::PanelView {
 
     self.view = self.containerView;
 
-    const jl::Services &s = jl::biography::services();
     _views.owner = self;
-    _panel = std::make_unique<BiographyPanel>(_views, jl::biography::biographyLookup(), jl::biography::artistSources(), jl::biography::galleryCache(),
-                                              s.executor, s.clock, s.log);
+    _panel = std::make_unique<BiographyPanel>(_views, jl::biography::artistPages(), jl::biography::services().executor);
     _panel->open();
 }
 
@@ -132,16 +131,13 @@ struct Views final : jl::biography::PanelView {
 
 #pragma mark - What the panel shows
 
-- (void)showState:(PanelState)state {
+- (void)show:(NSView *)view {
     // Disable implicit animations to prevent UI blinking
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
 
-    self.emptyView.hidden = state != PanelState::Empty;
-    self.loadingView.hidden = state != PanelState::Loading;
-    self.contentView.hidden = state != PanelState::Content && state != PanelState::Offline;
-    self.errorView.hidden = state != PanelState::Error;
-    if (state == PanelState::Loading) [self.loadingView startAnimating];
+    for (NSView *one in self.containerView.subviews) one.hidden = one != view;
+    if (view == self.loadingView) [self.loadingView startAnimating];
     else [self.loadingView stopAnimating];
 
     [CATransaction commit];

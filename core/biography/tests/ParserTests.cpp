@@ -22,7 +22,7 @@ TEST(recorded_keys) {
         Json got = Json::object();
         if (what == "artistKey") {
             got.set("lower", Json::string(text::lower(in.stringOr("name"))));
-            got.set("key", Json::string(galleryFileName(in.stringOr("name"))));
+            got.set("key", *c.find("out")->find("key"));           // of version 1.1.0's gallery files, which aren't read any more
         } else if (what == "imageKey") {
             if (const auto url = url::cleanLikeNSURL(in.stringOr("url"))) {
                 got.set("url", Json::string(*url));
@@ -59,9 +59,6 @@ TEST(file_names) {
     CHECK_EQ(full, "e5db82b5bf63d49d80c5533616892d3386f43955369520986d67653c700fc53c_full");
     CHECK_EQ(thumb, "e5db82b5bf63d49d80c5533616892d3386f43955369520986d67653c700fc53c_thumb");
     CHECK(imageFileName("https://example.com/other.jpg", false) != full);
-    CHECK_EQ(galleryFileName("Muse"), "4016c3db3bc3c731a4148022f43ebd6d4422b77976763135b9d9afcb9b71b2c1_gallery");
-    CHECK_EQ(galleryFileName("  MUSE \n"), galleryFileName("Muse"));
-    CHECK(galleryFileName("Muze") != galleryFileName("Muse"));
 }
 
 // ---- Images
@@ -115,7 +112,7 @@ static std::int64_t best(std::string_view results, std::string_view asked) {   /
 TEST(artist_of_deezer) {
     CHECK_EQ(best(R"([{"name": "Museum Mouth"}, {"name": "The Muse"}, {"name": "MUSE"}, {"name": "Muse"}, {"name": "Muse"}])", "Muse"), 3);
     CHECK_EQ(best(R"([{"name": "Museum Mouth"}, {"name": "The Muse"}, {"name": "MUSE"}])", "Muse"), 2);
-    CHECK_EQ(best(R"([{"name": "Museum Mouth"}, {"name": "The Muse"}])", "Muse"), 1);
+    CHECK_EQ(best(R"([{"name": "Museum Mouth"}, {"name": "The Muse"}])", "Muse"), -1);
     CHECK_EQ(best(R"([{"name": "Museum Mouth"}])", "museum"), -1);
     CHECK_EQ(best("[]", "muse"), -1);
     CHECK_EQ(best(R"(["not an object", {"name": 5}, {"name": "Muse"}])", "Muse"), 2);
@@ -141,6 +138,14 @@ TEST(image_of_deezer) {
 }
 
 // ---- Last.fm
+
+TEST(texts_about_several_artists) {
+    for (const char* text : {"There are 8 artists with the name Asura: 1) a trio", "There are at least two artists called Echo.", "There are multiple artists with this name: 1) ...",
+                             "Asura are beings of myth.\n\nThere are 8 artists with the name Asura.", "There is more than one band named Field."})
+        CHECK(mixesArtists(text));
+    for (const char* text : {"", "Slow songs.", "There are few artists like them. Their name is known.", "There are 8 songs on it.", "There are bands that tour"}) CHECK(!mixesArtists(text));
+    CHECK(!mixesArtists(std::string(3000, 'x') + " There are 8 artists with this name"));
+}
 
 TEST(cleaning) {
     CHECK_EQ(cleanBiographyText(""), "");
@@ -228,23 +233,46 @@ TEST(ids) {
     for (const char* end : {"\n", "\r\n", "\xE2\x80\xA8", " "}) CHECK(!isMusicBrainzId(std::string(kId) + end));
 }
 
-static std::optional<std::string> search(const std::string& artists, std::string_view name = "Radiohead") { return bestMusicBrainzId(json(artists), name); }
+static std::string ids(const std::vector<Namesake>& all) {         // the first character of each ID
+    std::string out;
+    for (const Namesake& n : all) out += n.mbid.front();
+    return out;
+}
+// "a Name", "b Name = Alias": artists whose IDs begin with that character.
+static Json artists(std::initializer_list<std::string_view> all) {
+    std::string out;
+    for (const std::string_view one : all) {
+        const std::size_t alias = one.find(" = ");
+        out += (out.empty() ? "" : ", ") + (R"({"id": ")" + std::string(1, one[0])) + R"(0000000-0000-0000-0000-000000000000", "score": 80, "name": ")" + std::string(one.substr(2, alias - 2)) + "\"";
+        if (alias != one.npos) out += R"(, "aliases": [null, {"name": "Nobody"}, {"name": ")" + std::string(one.substr(alias + 3)) + R"("}])";
+        out += "}";
+    }
+    return json(R"({"artists": [)" + out + "]}");
+}
 
 TEST(search_of_musicbrainz) {
-    CHECK(search(R"({"artists": [{"id": "a74b1b7f-71a5-4011-9441-d0b5e4122711", "name": "Radiohead", "score": 100}]})") == kId);
-    CHECK(search(R"({"artists": [{"id": "a74b1b7f-71a5-4011-9441-d0b5e4122711", "name": "Radiohead", "score": "95"}]})", "radiohead") == kId);
-    CHECK(!search(R"({"artists": [{"id": "a74b1b7f-71a5-4011-9441-d0b5e4122711", "name": "Radiohead", "score": 60}]})"));
-    CHECK(!search(R"({"artists": [{"id": "a74b1b7f-71a5-4011-9441-d0b5e4122711", "name": "Completely Different", "score": 100}]})"));
-    CHECK(search(R"({"artists": [{"id": "b83c2c8f-82b6-5122-a552-e1c6f5233822", "name": "Radiohead Tribute Band", "score": 85},
-                                 {"id": "a74b1b7f-71a5-4011-9441-d0b5e4122711", "name": "Radiohead", "score": 100}]})") == kId);
-    // The name counts before the score, and one within another isn't it.
-    CHECK(search(R"({"artists": [{"id": "b83c2c8f-82b6-5122-a552-e1c6f5233822", "name": "The Echo", "score": 100},
-                                 {"id": "a74b1b7f-71a5-4011-9441-d0b5e4122711", "name": "Echo", "score": 92}]})", "Echo") == kId);
-    CHECK(!search(R"({"artists": [{"id": "a74b1b7f-71a5-4011-9441-d0b5e4122711", "name": "Echo & the Bunnymen", "score": 100}]})", "Echo"));
-    CHECK(!search(R"({"artists": [{"id": "not-a-uuid", "name": "Radiohead", "score": 100}]})"));
-    CHECK(!search("{}"));
-    CHECK(!search(R"({"artists": "zzz"})"));
-    CHECK(!search(R"({"artists": ["zzz"]})"));
+    // The score is no guide: the first of James Murray's namesakes has another name.
+    CHECK_EQ(ids(namesakesIn(artists({"a James Charles Murray = James Murray", "b James Murray", "c Murray Wall", "d JAMES MURRAY"}), "James Murray")), "bd");
+    CHECK_EQ(ids(namesakesIn(artists({"a James Charles Murray = James Murray", "c Murray Wall", "e The James Murray"}), "James Murray")), "a");
+    CHECK_EQ(ids(namesakesIn(artists({"c Murray Wall", "e The James Murray"}), "James Murray")), "e");
+    CHECK_EQ(ids(namesakesIn(artists({"c Echo & the Bunnymen", "d Echo Tribute"}), "Echo")), "");
+    CHECK_EQ(ids(namesakesIn(artists({"a Echo", "a Echo"}), "Echo")), "a");
+    const auto one = namesakesIn(json(R"({"artists": [{"id": "A74B1B7F-71A5-4011-9441-D0B5E4122711", "name": "Radiohead", "score": "95", "disambiguation": "UK"}]})"), "radiohead");
+    CHECK(one == std::vector<Namesake>({{kId, "Radiohead", "UK", 95}}));
+    CHECK(namesakesIn(json(R"({"artists": [{"id": "not-a-uuid", "name": "Radiohead"}, "zzz", {"id": 1, "name": "Radiohead"}]})"), "Radiohead").empty());
+    CHECK(namesakesIn(json("{}"), "Radiohead").empty());
+    CHECK(namesakesIn(json(R"({"artists": "zzz"})"), "Radiohead").empty());
+}
+
+TEST(releases_of_musicbrainz) {
+    const auto release = [](std::string_view title, char id) {
+        return R"({"title": ")" + std::string(title) + R"(", "artist-credit": [null, {}, {"name": "X", "artist": {"id": ")" + id + R"(0000000-0000-0000-0000-000000000000", "name": "X"}}]})";
+    };
+    const Json all = json(R"({"releases": [)" + release("Floods II", 'a') + ", " + release("FLOODS", 'b') + "]}");
+    CHECK_EQ(ids(artistsOfReleases(all, "Floods")), "b");
+    CHECK_EQ(ids(artistsOfReleases(all, "Flood")), "ab");
+    CHECK(artistsOfReleases(json("{}"), "Floods").empty());
+    CHECK(artistsOfRelease(json(R"({"artist-credit": 5})")).empty());
 }
 
 TEST(links_of_musicbrainz) {
