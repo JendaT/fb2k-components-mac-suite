@@ -44,7 +44,7 @@ LOOKUP=(API/BiographySources.mm Core/BiographyServices.mm "${GALLERY[@]}" "${COR
 
 compile ArtistGalleryData "$PROJECT_DIR/Tests/fixtures" "${GALLERY[@]}"
 compile RecordedBehaviour "$CORE_FIXTURES" "${LOOKUP[@]}"
-compile Lookup "$CORE_FIXTURES" Core/ArtistImageCache.mm "${LOOKUP[@]}"
+compile Lookup "$CORE_FIXTURES" Core/ArtistImageCache.mm "$CORE_ROOT/shared/mac/MacImages.mm" "${LOOKUP[@]}"
 # Without ArtistImageCache: the test has one that downloads nothing.
 VIEWS=(UI/ArtistGalleryView.mm UI/BiographyContentView.mm UI/BiographyEmptyView.mm UI/BiographyErrorView.mm
     UI/BiographyLoadingView.mm)

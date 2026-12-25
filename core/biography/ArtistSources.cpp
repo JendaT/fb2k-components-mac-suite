@@ -3,10 +3,10 @@
 #include "biography/LastFmReply.h"
 #include "biography/MusicBrainzReply.h"
 #include "biography/NameMatching.h"
-#include "biography/Replacing.h"
 #include "biography/ReplyValues.h"
 #include "biography/RequestQueue.h"
 #include "biography/WikipediaReply.h"
+#include "common/Text.h"
 JL_COMPONENT_BEGIN(biography)
 namespace {
 constexpr Millis kShortTimeout{10000};
@@ -168,7 +168,7 @@ void ArtistSources::lastFmBiography(const std::string& artist, const CancelToken
 
 void ArtistSources::lookUpArtistId(const std::string& artist, const CancelToken& cancel, Done<std::optional<std::string>> done) {
     if (artist.empty()) { done(problem(Problem::InvalidReply, "Artist name required")); return; }
-    const std::string quoted = "artist:\"" + replaced(replaced(artist, "\\", "\\\\"), "\"", "\\\"") + "\"";
+    const std::string quoted = "artist:\"" + text::replaceLikeNSString(text::replaceLikeNSString(artist, "\\", "\\\\"), "\"", "\\\"") + "\"";
     const std::string url = queryUrl(std::string(kMusicBrainzApiBaseUrl) + "artist", {{"query", quoted}, {"fmt", "json"}, {"limit", "5"}});
     State::ask(state_, kMusicBrainz, state_->musicBrainz, url, cancel, [artist, done = std::move(done)](Result<Json> reply, MonoTime) {
         if (reply) done(bestMusicBrainzId(reply.value(), artist));
@@ -197,7 +197,7 @@ void ArtistSources::wikipediaText(const std::string& wikidataId, const CancelTok
         const auto title = englishTitle(reply.value());
         if (!title) { done(problem(Problem::NotFound, "No English Wikipedia article")); return; }
         const auto article = url::cleanLikeNSURL(std::string(kWikipediaApiBaseUrl) + "page/summary/"
-                                                 + url::encode(replaced(*title, " ", "_"), url::Allowed::Path));
+                                                 + url::encode(text::replaceLikeNSString(*title, " ", "_"), url::Allowed::Path));
         if (!article) { done(problem(Problem::InvalidReply, "Invalid article title")); return; }
         const auto queue = weakQueue.lock();
         if (!queue) { done(problem(Problem::Cancelled, kCancelled)); return; }

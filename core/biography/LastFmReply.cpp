@@ -1,6 +1,5 @@
 #include "biography/LastFmReply.h"
 #include "biography/ApiConstants.h"
-#include "biography/Replacing.h"
 #include "biography/ReplyValues.h"
 #include "common/Text.h"
 #include <algorithm>
@@ -10,11 +9,8 @@ namespace {
 constexpr std::size_t kLongestText = 50000;
 
 std::string_view withoutReadMore(std::string_view s) {
-    for (std::size_t at = s.size(); (at = s.find_last_of("Rr", at)) != s.npos; --at) {
-        if (matchAt(s, at, "Read more on Last.fm", text::FoldCase)) return text::trim(s.substr(0, at));
-        if (at == 0) break;
-    }
-    return s;
+    const auto all = text::findAll(s, "Read more on Last.fm", text::FoldCase);
+    return all.empty() ? s : text::trim(s.substr(0, all.back().at));
 }
 
 // "<", at least one other character, ">". A "<" without that stays.
@@ -83,7 +79,7 @@ std::string cleanBiographyText(std::string_view text) {
     // Entities before tags, so that no "&lt;script&gt;" comes through; "&amp;lt;" is one of them.
     constexpr std::pair<std::string_view, std::string_view> entities[] = {
         {"&amp;", "&"}, {"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", "\""}, {"&#39;", "'"}, {"&nbsp;", " "}};
-    for (const auto& [entity, character] : entities) s = replaced(s, entity, character);
+    for (const auto& [entity, character] : entities) s = text::replaceLikeNSString(s, entity, character);
     return std::string(withoutReadMore(text::trim(withoutTags(s))));
 }
 

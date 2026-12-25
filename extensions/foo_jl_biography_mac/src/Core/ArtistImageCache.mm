@@ -8,6 +8,7 @@
 #import "ArtistImageCache.h"
 #import "BiographyServices.h"
 #import "Bridge.h"
+#import "MacImages.h"
 #import "../API/BiographyAPIConstants.h"
 #include "Services.h"
 #include "biography/ImageCache.h"
@@ -33,15 +34,7 @@ struct MacPictureCodec final : jl::biography::PictureCodec {
 
     PictureRef decode(ByteView file, int longestEdge) override {
         @autoreleasepool {
-            CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)dataOf(file), NULL);
-            if (!source) return nullptr;
-            NSDictionary *options = @{
-                (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
-                (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize: @(longestEdge),
-                (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform: @YES
-            };
-            CGImageRef cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)options);
-            CFRelease(source);
+            CGImageRef cgImage = jl::newDecoded(file, longestEdge);
             if (!cgImage) return nullptr;
             NSImage *image = [[NSImage alloc] initWithCGImage:cgImage size:NSZeroSize];
             CGImageRelease(cgImage);
