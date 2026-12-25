@@ -7,8 +7,9 @@
 //  tag edit, cancelling, its states and the quit. Each case runs in a process of its own.
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
-// TEST_DEPS: src/Integration/LocalSourceProvider.mm
+// TEST_DEPS: src/Integration/HostServices.mm src/Integration/LocalSourceProvider.mm
 // TEST_DEPS: ../../core/simplaylist/fb2k/ConfigStore.cpp ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/TagRead.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp
+// TEST_DEPS: ../../core/simplaylist/fb2k/LocalCorpus.cpp ../../core/simplaylist/fb2k/LocalJobs.cpp ../../core/simplaylist/fb2k/LocalSource.cpp ../../core/simplaylist/fb2k/SearchTracksSdk.cpp
 // TEST_FRAMEWORKS: AppKit
 
 #include "../src/Integration/LocalSearch.h"

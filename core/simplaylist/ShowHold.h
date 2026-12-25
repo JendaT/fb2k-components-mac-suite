@@ -16,8 +16,8 @@
 //    is all, in constant time. A moved mark asks for the count, and only an equal count for the hash over the whole
 //    playlist, on main; the answer is kept with the mark it was for, so it is asked once a set change.
 //
-//  Users: Integration/PlayRouterService.mm makes and checks holds, Integration/LocalSourceProvider.mm hashes a resolve's
-//  tracks on its search queue, Integration/SourceHost.mm keeps a session's hold. Tested by tests/ShowHoldTests.cpp;
+//  Users: Integration/PlayRouterService.mm makes and checks holds, fb2k/LocalSource.cpp hashes a resolve's
+//  tracks on its search lane, SearchHost.cpp keeps a session's hold. Tested by tests/ShowHoldTests.cpp;
 //  compiled as plain C++ by Scripts/check_sdk_free.sh.
 //
 //  Header-only, no SDK and no Foundation.
