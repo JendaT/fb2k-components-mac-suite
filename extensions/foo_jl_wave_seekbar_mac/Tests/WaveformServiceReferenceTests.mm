@@ -10,10 +10,12 @@
 //  WAVESEEK_RECORD=1 build/tests/WaveformServiceReferenceTests records anew.
 //
 // TEST_SDK: yes
+// TEST_DEPS: ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm
 // TEST_DEPS: src/Core/WaveformService.cpp src/Core/WaveformScanner.cpp
 //
 
 #include "FakeHost.h"
+#include "FakeServices.h"
 #include "ReferenceLines.h"
 #include "TestSupport.h"
 #include "../src/Core/WaveformService.h"

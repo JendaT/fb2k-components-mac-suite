@@ -1,0 +1,19 @@
+//
+//  SeekbarGuids.h
+//  foo_wave_seekbar_mac
+//
+//  The GUIDs layouts, preferences and playback chains refer to. Never change one.
+//
+
+#pragma once
+
+#include "common/Base.h"
+#include <SDK/foobar2000.h>
+
+JL_COMPONENT_BEGIN(wave_seekbar)
+
+inline constexpr GUID guid_waveform_seekbar = { 0x7A3F8B12, 0x4C5D, 0x6E7F, { 0x8A, 0x9B, 0x0C, 0x1D, 0x2E, 0x3F, 0x4A, 0x5B } };
+inline constexpr GUID guid_preferences_page = { 0xABCD1234, 0x5678, 0x9ABC, { 0xDE, 0xF0, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC } };
+inline constexpr GUID guid_beat_loop_dsp = { 0x795D5E97, 0xEF6B, 0x4587, { 0xA6, 0x37, 0xFC, 0x2D, 0x2D, 0x98, 0x59, 0x42 } };
+
+JL_COMPONENT_END

@@ -5,7 +5,6 @@
 
 #include "../fb2k_sdk.h"
 #include "../../../../shared/jl_beatgrid_api.h"
-#include "../Core/ConfigHelper.h"
 #include "../Core/WaveformConfig.h"
 
 #import "BpmDependency.h"
@@ -30,7 +29,7 @@ JLDependencyManager *waveseekBpmDependency(void) {
         manager.preferencesPageGUID = @(pfc::print_guid(waveform_config::guid_preferences_page).c_str());
         // Installed for the phrase markers: switch them on
         manager.enableFeature = ^{
-            waveform_config::setConfigBool(waveform_config::kKeyPhraseMarkers, true);
+            waveform_config::settingsStore().setBool(waveform_config::kKeyPhraseMarkers, true);
             [[NSNotificationCenter defaultCenter] postNotificationName:@"WaveformSeekbarSettingsChanged" object:nil];
         };
     });

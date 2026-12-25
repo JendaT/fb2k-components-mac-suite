@@ -13,7 +13,7 @@ foobar2000 macOS component displaying audio waveform as interactive seekbar.
 | Rendering | `src/UI/WaveformSeekbarView.mm` | Core Graphics, effects, styles |
 | Controller | `src/UI/WaveformSeekbarController.mm` | NSViewController, 60fps timer |
 | Preferences | `src/UI/WaveformPreferences.mm` | Programmatic UI (FlippedView) |
-| Config | `src/Core/ConfigHelper.h` | fb2k::configStore wrapper |
+| Config | `core/wave_seekbar/SeekbarSettings.h` | Keys, defaults, how stored values are read |
 | Service | `src/Core/WaveformService.cpp` | Coordination, listener pattern |
 | Cache | `src/Core/WaveformCache.cpp` | SQLite WAL, SHA-256 keys |
 | Scanner | `src/Core/WaveformScanner.cpp` | GCD async, input_helper |
@@ -28,7 +28,7 @@ open foo_wave_seekbar.xcodeproj        # Open in Xcode
 
 ## Critical Patterns
 
-**Config persistence:** Use `fb2k::configStore` API via ConfigHelper.h, NOT cfg_var (doesn't persist on macOS v2).
+**Config persistence:** Use `settingsStore()` (fb2k::configStore behind it) with the keys of SeekbarSettings.h, NOT cfg_var (doesn't persist on macOS v2).
 
 **Settings updates:** Post `NSNotificationCenter` notification "WaveformSeekbarSettingsChanged", view observes and calls `reloadSettings`.
 

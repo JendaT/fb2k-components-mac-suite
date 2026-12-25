@@ -14,7 +14,7 @@
 //  live resize the composite is drawn stretched, and the masks are rebuilt
 //  once at the new size when it ends.
 //
-//  A host (JL Shell) can set how the seekbar is shown (Core/ShellHostParams.h):
+//  A host (JL Shell) can set how the seekbar is shown (core's SlotPresentation.h):
 //  transparent, and in its bar compact (no ruler, gutter or margins, no wheel
 //  zoom) or in its top band with the time ruler.
 //
@@ -23,10 +23,8 @@
 #include "../fb2k_sdk.h"
 #include "../Core/CoreNames.h"
 #include "../Core/WaveformConfig.h"
-#include "../Core/ConfigHelper.h"
 #include "../Core/PhraseMarkers.h"
 #include "../Core/BeatJump.h"
-#include "../Core/ShellHostParams.h"
 #include "CursorEffectPainter.h"
 #include "MaskSink.h"
 #include "../Integration/BeatLoop.h"
@@ -505,7 +503,7 @@ struct BarSegment {
     waveseek::BeatLoop _loopDragPreview;
     // How the host shows the seekbar: classic unless JL Shell set it. Never
     // saved, and reloadSettings leaves it alone.
-    waveseek_host::SlotPresentation _host;
+    waveseek::SlotPresentation _host;
 }
 
 @end
@@ -586,69 +584,52 @@ struct BarSegment {
 
 - (void)reloadSettings {
     using namespace waveform_config;
-    const int64_t style = getConfigInt(kKeyWaveformStyle, kDefaultStyle);
-    const int newStyle = style >= 0 && style < StyleCount ? (int)style : kDefaultStyle;
+    const SeekbarSettings now = SeekbarSettings::read(settingsStore());
     // Classic styles mix mono differently from each other
-    if (familyOf(newStyle) != familyOf(_style) || (familyOf(newStyle) == FamilyClassic && newStyle != _style)) {
+    if (familyOf(now.style) != familyOf(_style) || (familyOf(now.style) == FamilyClassic && now.style != _style)) {
         [self invalidateMasks];
     }
-    _style = newStyle;
-    const int64_t channels = getConfigInt(kKeyDisplayMode, kDefaultChannelMode);
-    _mono = channels == ChannelsMono;
-    const bool split = channels == ChannelsSplit;
-    if (split != _split) [self invalidateMasks];
-    _split = split;
-    _shadePlayedPortion = getConfigBool(kKeyShadePlayedPortion, kDefaultShadePlayedPortion);
-    _playedDimming = std::clamp<int64_t>(getConfigInt(kKeyPlayedDimming, kDefaultPlayedDimming), 0, 100) / 100.0;
-    _cursorEffect = (WaveformCursorEffect)cursorEffectFromStored(getConfigInt(kKeyCursorEffect, kDefaultCursorEffect));
-    _bpmSync = getConfigBool(kKeyBpmSync, kDefaultBpmSync);
-    _showCursorTime = getConfigBool(kKeyCursorTime, kDefaultCursorTime);
-    _gradientBands = (int)getConfigInt(kKeyGradientBands, kDefaultGradientBands);
-    if (std::find(std::begin(waveseek::kGradientBandValues), std::end(waveseek::kGradientBandValues), _gradientBands)
-        == std::end(waveseek::kGradientBandValues)) {
-        _gradientBands = kDefaultGradientBands;
-    }
-    _tintStrength = kBodyTintStrength[std::clamp<int64_t>(getConfigInt(kKeyBodyTint, kDefaultBodyTint),
-                                                          BodyTintOff, BodyTintStrong)];
-    _showReadout = getConfigBool(kKeyHoverReadout, kDefaultHoverReadout);
-    _readoutPosition = (int)std::clamp<int64_t>(getConfigInt(kKeyReadoutPosition, kDefaultReadoutPosition),
-                                                ReadoutFollowsMouse, ReadoutBottomRight);
-    _summaryMode = (int)std::clamp<int64_t>(getConfigInt(kKeySummaryMode, kDefaultSummaryMode), SummaryOff, SummaryAlways);
-    _showClipMarkers = getConfigBool(kKeyClipMarkers, kDefaultClipMarkers);
-    _clipMarkerOpacity = std::clamp<int64_t>(getConfigInt(kKeyClipMarkerOpacity, kDefaultClipMarkerOpacity),
-                                             kMinClipMarkerOpacity, kMaxClipMarkerOpacity) / 100.0;
+    _style = now.style;
+    _mono = now.mono;
+    if (now.split != _split) [self invalidateMasks];
+    _split = now.split;
+    _shadePlayedPortion = now.shadePlayed;
+    _playedDimming = now.playedDimming;
+    _cursorEffect = (WaveformCursorEffect)now.cursorEffect;
+    _bpmSync = now.bpmSync;
+    _showCursorTime = now.cursorTime;
+    _gradientBands = now.gradientBands;
+    _tintStrength = now.bodyTintStrength;
+    _showReadout = now.hoverReadout;
+    _readoutPosition = now.readoutPosition;
+    _summaryMode = now.summaryMode;
+    _showClipMarkers = now.clipMarkers;
+    _clipMarkerOpacity = now.clipMarkerOpacity;
 
     // Overlay and scale text
-    int64_t textSize = getConfigInt(kKeyTextSize, kDefaultTextSize);
-    if (std::find(std::begin(kTextSizes), std::end(kTextSizes), textSize) == std::end(kTextSizes)) {
-        textSize = kDefaultTextSize;
-    }
-    _textScale = textSize / 10.0;
-    _overlayFont = [NSFont monospacedSystemFontOfSize:textSize weight:NSFontWeightRegular]
-        ?: [NSFont systemFontOfSize:textSize];
-    _overlayBoldFont = [NSFont monospacedSystemFontOfSize:textSize weight:NSFontWeightSemibold]
-        ?: [NSFont boldSystemFontOfSize:textSize];
-    _chipFont = [NSFont monospacedSystemFontOfSize:textSize weight:NSFontWeightBold]
-        ?: [NSFont boldSystemFontOfSize:textSize];
-    _showTimeRuler = getConfigBool(kKeyTimeRuler, kDefaultTimeRuler);
-    _showLevelScale = getConfigBool(kKeyLevelScale, kDefaultLevelScale);
-    _glassBackground = getConfigBool(kKeyGlassBackground, kDefaultGlassBackground);
-    _zoomEnabled = getConfigBool(kKeyZoomEnabled, kDefaultZoomEnabled);
+    _textScale = now.textSize / 10.0;
+    _overlayFont = [NSFont monospacedSystemFontOfSize:now.textSize weight:NSFontWeightRegular]
+        ?: [NSFont systemFontOfSize:now.textSize];
+    _overlayBoldFont = [NSFont monospacedSystemFontOfSize:now.textSize weight:NSFontWeightSemibold]
+        ?: [NSFont boldSystemFontOfSize:now.textSize];
+    _chipFont = [NSFont monospacedSystemFontOfSize:now.textSize weight:NSFontWeightBold]
+        ?: [NSFont boldSystemFontOfSize:now.textSize];
+    _showTimeRuler = now.timeRuler;
+    _showLevelScale = now.levelScale;
+    _glassBackground = now.glassBackground;
+    _zoomEnabled = now.zoomEnabled;
     if (!_zoomEnabled) _zoom.reset();
-    _phraseMarkers = getConfigBool(kKeyPhraseMarkers, kDefaultPhraseMarkers);
-    _phraseLength = getConfigInt(kKeyPhraseLength, kDefaultPhraseLength) == 16 ? 16 : 32;
-    _phraseBreakColours = getConfigBool(kKeyPhraseBreakColours, kDefaultPhraseBreakColours);
-    _phraseFollowGrid = getConfigBool(kKeyPhraseFollowGrid, kDefaultPhraseFollowGrid);
+    _phraseMarkers = now.phraseMarkers;
+    _phraseLength = now.phraseLength;
+    _phraseBreakColours = now.phraseBreakColours;
+    _phraseFollowGrid = now.phraseFollowGrid;
     _phraseBeatsDrawn = 0;   // rebuild the markers
-    _controlsMode = (int)std::clamp<int64_t>(getConfigInt(kKeyControlsMode, kDefaultControlsMode), ControlsNone,
-                                             ControlsAnalytics);
-    _followMode = (int)std::clamp<int64_t>(getConfigInt(kKeyZoomFollow, kDefaultZoomFollow), FollowNone, FollowCentre);
+    _controlsMode = now.controlsMode;
+    _followMode = now.zoomFollow;
     if (_followMode != FollowCentre) _zoom.clampToTrack();
     [self followCursor];
-    const int64_t size = getConfigInt(kKeyBeatSize, waveseek::kDefaultBeatSize);
-    _beatSize = std::find(std::begin(waveseek::kBeatSizeChoices), std::end(waveseek::kBeatSizeChoices), size)
-                    != std::end(waveseek::kBeatSizeChoices) ? (int)size : waveseek::kDefaultBeatSize;
-    _snapToBeat = getConfigBool(kKeySnapToBeat, kDefaultSnapToBeat);
+    _beatSize = now.beatSize;
+    _snapToBeat = now.snapToBeat;
     _barIcons = nil;   // the text size may have changed
     if (_controlsMode != ControlsMixer) [self endLoop];
     [self updateColorsForAppearance];
@@ -697,7 +678,7 @@ struct BarSegment {
 
 #pragma mark - Host
 
-- (void)setHostPresentation:(const waveseek_host::SlotPresentation &)presentation {
+- (void)setHostPresentation:(const waveseek::SlotPresentation &)presentation {
     _host = presentation;
     self.layer.cornerRadius = presentation.containerRadius;
     self.layer.masksToBounds = presentation.containerRadius > 0.0;
@@ -719,26 +700,18 @@ struct BarSegment {
 }
 
 - (void)updateColorsForAppearance {
-    using namespace waveform_config;
-
     const BOOL dark = [self isDarkAppearance];
-    const uint32_t waveARGB = static_cast<uint32_t>(dark
-        ? getConfigInt(kKeyWaveColorDark, kDefaultWaveColorDark)
-        : getConfigInt(kKeyWaveColorLight, kDefaultWaveColorLight));
-    const uint32_t bgARGB = static_cast<uint32_t>(dark
-        ? getConfigInt(kKeyBgColorDark, kDefaultBgColorDark)
-        : getConfigInt(kKeyBgColorLight, kDefaultBgColorLight));
-
-    _waveformColor = JLColorFromARGB(waveARGB);
-    _backgroundColor = JLColorFromARGB(bgARGB);
+    const waveform_config::ColourPair colours = waveform_config::readColours(waveform_config::settingsStore(), dark);
+    _waveformColor = JLColorFromARGB(colours.wave);
+    _backgroundColor = JLColorFromARGB(colours.background);
 
     // Over glass (or a see-through colour) the guides are derived against
     // the appearance instead.
-    theme::RGB background = theme::RGB::fromARGB(bgARGB);
-    if ([self effectiveGlass] || ((bgARGB >> 24) & 0xFF) < 128) {
+    theme::RGB background = theme::RGB::fromARGB(colours.background);
+    if ([self effectiveGlass] || ((colours.background >> 24) & 0xFF) < 128) {
         background = dark ? kBlack : theme::RGB{ 1, 1, 1 };
     }
-    _tokens = theme::deriveTokens(theme::RGB::fromARGB(waveARGB), background);
+    _tokens = theme::deriveTokens(theme::RGB::fromARGB(colours.wave), background);
 
     [self invalidateComposite];
 }
@@ -1206,7 +1179,7 @@ struct BarSegment {
 // the ruler, the gutter and the margins on or off over the settings; the
 // size thresholds still apply.
 - (CGFloat)rulerHeight {
-    return (waveseek_host::resolve(_host.ruler, _showTimeRuler) &&
+    return (waveseek::resolve(_host.ruler, _showTimeRuler) &&
             self.bounds.size.height >= TS(kRulerHeight) + kMinWaveformHeight)
         ? TS(kRulerHeight) : 0.0;
 }
@@ -1216,10 +1189,10 @@ struct BarSegment {
     const CGFloat ruler = [self rulerHeight];
     r.origin.y += ruler;
     r.size.height -= ruler;
-    if (waveseek_host::resolve(_host.gutter, _showLevelScale) && r.size.width >= TS(kGutterWidth) + kMinWaveformWidth) {
+    if (waveseek::resolve(_host.gutter, _showLevelScale) && r.size.width >= TS(kGutterWidth) + kMinWaveformWidth) {
         r.size.width -= TS(kGutterWidth);
     }
-    if (waveseek_host::resolve(_host.margins, true) && r.size.height >= kMinWaveformHeight + 2 * kWaveformMargin) {
+    if (waveseek::resolve(_host.margins, true) && r.size.height >= kMinWaveformHeight + 2 * kWaveformMargin) {
         r = CGRectInset(r, 0, kWaveformMargin);
     }
     // On whole pixels: the composite is built at the pixel size and would be
@@ -2735,12 +2708,12 @@ struct BarSegment {
 // Saved and sent to every seekbar and the preferences; the controller
 // fetches the beat grid for the mixer
 - (void)controlsModeChosen:(NSMenuItem *)item {
-    waveform_config::setConfigInt(waveform_config::kKeyControlsMode, item.tag);
+    waveform_config::settingsStore().setInt(waveform_config::kKeyControlsMode, item.tag);
     [[NSNotificationCenter defaultCenter] postNotificationName:@"WaveformSeekbarSettingsChanged" object:nil];
 }
 
 - (void)followModeChosen:(NSMenuItem *)item {
-    waveform_config::setConfigInt(waveform_config::kKeyZoomFollow, item.tag);
+    waveform_config::settingsStore().setInt(waveform_config::kKeyZoomFollow, item.tag);
     [[NSNotificationCenter defaultCenter] postNotificationName:@"WaveformSeekbarSettingsChanged" object:nil];
 }
 
@@ -3333,7 +3306,7 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
 
 // Snap on or off, saved and sent to every seekbar
 - (void)toggleSnap {
-    waveform_config::setConfigBool(waveform_config::kKeySnapToBeat, !_snapToBeat);
+    waveform_config::settingsStore().setBool(waveform_config::kKeySnapToBeat, !_snapToBeat);
     [[NSNotificationCenter defaultCenter] postNotificationName:@"WaveformSeekbarSettingsChanged" object:nil];
 }
 
@@ -3360,7 +3333,7 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
 // end goes back into it, as far in as it was past a multiple of the length.
 - (void)sizeChosen:(NSMenuItem *)item {
     _beatSize = (int)item.tag;
-    waveform_config::setConfigInt(waveform_config::kKeyBeatSize, _beatSize);
+    waveform_config::settingsStore().setInt(waveform_config::kKeyBeatSize, _beatSize);
     if (_loop.active()) {
         const waveseek::BeatLoop resized = waveseek::resizedLoop([self beats], _loop, _beatSize, self.trackDuration);
         if (resized.active()) {
@@ -3514,7 +3487,7 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
         _zoom.reset();
         // Following goes off with the zoom
         if (_followMode != waveform_config::FollowNone) {
-            waveform_config::setConfigInt(waveform_config::kKeyZoomFollow, waveform_config::FollowNone);
+            waveform_config::settingsStore().setInt(waveform_config::kKeyZoomFollow, waveform_config::FollowNone);
             [[NSNotificationCenter defaultCenter] postNotificationName:@"WaveformSeekbarSettingsChanged" object:nil];
         }
         [self setNeedsDisplay:YES];
@@ -3655,7 +3628,7 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
 // fingers.
 - (void)scrollWheel:(NSEvent *)event {
     // The shell's bar: the wheel is the host's (a slim seekbar zooms by accident)
-    if (_host.wheel == waveseek_host::Wheel::Ignore || ![self canZoom]) {
+    if (_host.wheel == waveseek::Wheel::Ignore || ![self canZoom]) {
         [super scrollWheel:event];
         return;
     }

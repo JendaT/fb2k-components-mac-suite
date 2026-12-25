@@ -10,9 +10,11 @@
 //  WAVESEEK_RECORD=1 build/tests/BeatLoopReferenceTests records anew.
 //
 // TEST_SDK: yes
+// TEST_DEPS: ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm
 //
 
 #include "FakeHost.h"
+#include "FakeServices.h"
 #include "ReferenceLines.h"
 #include "TestSupport.h"
 

@@ -11,10 +11,10 @@
 
 #pragma once
 
-#include "WaveformConfig.h"   // default colors
-#include "ConfigHelper.h"
+#include "wave_seekbar/SeekbarSettings.h"
 
-namespace waveform_config {
+JL_COMPONENT_BEGIN(wave_seekbar)
+namespace settings {
 
 struct Theme {
     const char* name;
@@ -23,7 +23,7 @@ struct Theme {
 };
 
 // ARGB (0xAARRGGBB). Light variants adapt each palette to a light background.
-static const Theme kThemes[] = {
+inline constexpr Theme kThemes[] = {
     // 0: Custom sentinel - never applied.
     { "Custom",          0xFF2E7DD1, 0xFFF2F2F2,   0xFF4DA3F0, 0xFF161616 },
 
@@ -45,28 +45,28 @@ static const Theme kThemes[] = {
     { "P7 blue",         0xFF2D6CC0, 0xFFF0F4F9,   0xFF6FB7FF, 0xFF0A0E15 },
 };
 
-static const int kThemeCount = (int)(sizeof(kThemes) / sizeof(kThemes[0]));
+inline constexpr int kThemeCount = (int)(sizeof(kThemes) / sizeof(kThemes[0]));
 static_assert(sizeof(kThemes) / sizeof(kThemes[0]) == 15, "update kThemeMenuOrder");
 
 // Theme menu order: Custom, the phosphors, then the rest.
-static const int kThemeMenuOrder[] = { 0, 11, 12, 13, 14, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
+inline constexpr int kThemeMenuOrder[] = { 0, 11, 12, 13, 14, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
 
-// Write a preset's colors into config. No-op for index 0 (Custom) or invalid.
-inline void applyThemeToConfig(int index) {
+// Store a preset's colors. No-op for index 0 (Custom) or invalid.
+inline void applyTheme(SettingsStore& store, int index) {
     if (index <= 0 || index >= kThemeCount) return;
     const Theme& t = kThemes[index];
-    setConfigInt(kKeyWaveColorLight, t.waveLight);
-    setConfigInt(kKeyBgColorLight,   t.bgLight);
-    setConfigInt(kKeyWaveColorDark,  t.waveDark);
-    setConfigInt(kKeyBgColorDark,    t.bgDark);
+    store.setInt(kKeyWaveColorLight, t.waveLight);
+    store.setInt(kKeyBgColorLight,   t.bgLight);
+    store.setInt(kKeyWaveColorDark,  t.waveDark);
+    store.setInt(kKeyBgColorDark,    t.bgDark);
 }
 
-// The preset whose four colors match config, or 0 (Custom) if none does.
-inline int themeMatchingConfig() {
-    const uint32_t waveLight = (uint32_t)getConfigInt(kKeyWaveColorLight, kDefaultWaveColorLight);
-    const uint32_t bgLight   = (uint32_t)getConfigInt(kKeyBgColorLight,   kDefaultBgColorLight);
-    const uint32_t waveDark  = (uint32_t)getConfigInt(kKeyWaveColorDark,  kDefaultWaveColorDark);
-    const uint32_t bgDark    = (uint32_t)getConfigInt(kKeyBgColorDark,    kDefaultBgColorDark);
+// The preset whose four colors are the stored ones, or 0 (Custom) if none does.
+inline int matchingTheme(SettingsStore& store) {
+    const uint32_t waveLight = (uint32_t)store.getInt(kKeyWaveColorLight, kDefaultWaveColorLight);
+    const uint32_t bgLight   = (uint32_t)store.getInt(kKeyBgColorLight,   kDefaultBgColorLight);
+    const uint32_t waveDark  = (uint32_t)store.getInt(kKeyWaveColorDark,  kDefaultWaveColorDark);
+    const uint32_t bgDark    = (uint32_t)store.getInt(kKeyBgColorDark,    kDefaultBgColorDark);
     for (int i = 1; i < kThemeCount; ++i) {
         const Theme& t = kThemes[i];
         if (t.waveLight == waveLight && t.bgLight == bgLight &&
@@ -75,4 +75,5 @@ inline int themeMatchingConfig() {
     return 0;
 }
 
-} // namespace waveform_config
+} // namespace settings
+JL_COMPONENT_END

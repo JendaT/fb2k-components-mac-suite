@@ -9,6 +9,7 @@
 #include "../../../../shared/common_about.h"
 #include "ComponentInfo.h"
 #include "../../../../shared/version.h"
+#include "wave_seekbar/fb2k/SeekbarGuids.h"
 
 #import "../UI/WaveformSeekbarView.h"
 #import "../UI/WaveformSeekbarController.h"
@@ -38,15 +39,10 @@ VALIDATE_COMPONENT_FILENAME("foo_jl_wave_seekbar.component");
 
 // UI Element service registration (embeddable view)
 namespace {
-    static const GUID g_guid_waveform_seekbar = {
-        0x7A3F8B12, 0x4C5D, 0x6E7F,
-        {0x8A, 0x9B, 0x0C, 0x1D, 0x2E, 0x3F, 0x4A, 0x5B}
-    };
-
     class waveform_seekbar_ui_element : public ui_element_mac {
     public:
         // arg wraps the layout parameters (JL Shell's jl_host and jl_slot);
-        // the controller parses them (Core/ShellHostParams.h).
+        // the controller parses them.
         service_ptr instantiate(service_ptr arg) override {
             @autoreleasepool {
                 NSDictionary* params = nil;
@@ -70,7 +66,7 @@ namespace {
         }
 
         GUID get_guid() override {
-            return g_guid_waveform_seekbar;
+            return jl::wave_seekbar::guid_waveform_seekbar;
         }
     };
 

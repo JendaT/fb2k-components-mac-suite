@@ -116,11 +116,10 @@ Settings sit on four cards, plus the cache. Keys and values carried over from be
 foo_jl_wave_seekbar_mac/
 ├── src/
 │   ├── Core/                        # Settings, cache, scanning, playback logic
-│   │   ├── WaveformThemes.h         # Theme presets
 │   │   ├── WaveformScanner.h/cpp    # Async decode through the analyser
 │   │   ├── WaveformCache.h/cpp      # SQLite persistence (WAL mode)
 │   │   ├── WaveformService.h/cpp    # Coordination layer
-│   │   ├── WaveformConfig.h/cpp     # Configuration (cfg_var)
+│   │   ├── WaveformConfig.h         # The settings in core under the Mac code's names
 │   │   ├── cfg_var_legacy_stubs.cpp # SDK compatibility
 │   │   └── pfc_debug.cpp            # Debug build support
 │   ├── UI/                          # Cocoa views
@@ -147,8 +146,8 @@ foo_jl_wave_seekbar_mac/
 └── README.md
 ```
 
-The analysis, its cache format, geometry, colours, effects and the loop engine
-are in `core/wave_seekbar/` at the repository's root, with their tests.
+The settings, themes, analysis, its cache format, geometry, colours, effects
+and the loop engine are in `core/wave_seekbar/` at the repository's root, with their tests.
 
 ## Technical Details
 

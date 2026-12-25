@@ -7,7 +7,6 @@
 
 #include "WaveformService.h"
 #include "WaveformConfig.h"
-#include "ConfigHelper.h"
 #include <algorithm>
 #include <dispatch/dispatch.h>
 
@@ -143,8 +142,7 @@ void WaveformService::requestWaveform(const metadb_handle_ptr& track, WaveformRe
 }
 
 bool WaveformService::detailEnabled() {
-    using namespace waveform_config;
-    return getConfigBool(kKeyZoomEnabled, kDefaultZoomEnabled) && getConfigBool(kKeyZoomDetail, kDefaultZoomDetail);
+    return waveform_config::zoomDetailEnabled(waveform_config::settingsStore());
 }
 
 void WaveformService::requestDetail(const metadb_handle_ptr& track) {
@@ -192,7 +190,7 @@ void WaveformService::storeDetail(const metadb_handle_ptr& track, std::shared_pt
     using namespace waveform_config;
     if (!detail) return;
     // Compressing a few MB and writing it takes 30-150 ms: off the main thread
-    const int maxSizeMB = static_cast<int>(getConfigInt(kKeyCacheSizeMB, kDefaultCacheSizeMB));
+    const int maxSizeMB = static_cast<int>(settingsStore().getInt(kKeyCacheSizeMB, kDefaultCacheSizeMB));
     metadb_handle_ptr handle = track;
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
         m_cache.storeDetail(handle, *detail);
@@ -299,8 +297,8 @@ void WaveformService::notifyListeners(const metadb_handle_ptr& track, const Wave
 void WaveformService::pruneCache() {
     using namespace waveform_config;
     // Get config values via configStore
-    int retentionDays = static_cast<int>(getConfigInt(kKeyCacheRetentionDays, kDefaultCacheRetentionDays));
-    int maxSizeMB = static_cast<int>(getConfigInt(kKeyCacheSizeMB, kDefaultCacheSizeMB));
+    int retentionDays = static_cast<int>(settingsStore().getInt(kKeyCacheRetentionDays, kDefaultCacheRetentionDays));
+    int maxSizeMB = static_cast<int>(settingsStore().getInt(kKeyCacheSizeMB, kDefaultCacheSizeMB));
 
     // Prune old entries
     if (retentionDays > 0) {

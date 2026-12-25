@@ -9,7 +9,7 @@
 
 #import <Cocoa/Cocoa.h>
 #ifdef __cplusplus
-#include "common/Base.h"
+#include "wave_seekbar/SlotPresentation.h"
 #endif
 
 NS_ASSUME_NONNULL_BEGIN
@@ -23,7 +23,6 @@ JL_COMPONENT_END
 using jl::wave_seekbar::WaveformData;
 using jl::wave_seekbar::WaveformDetail;
 namespace waveseek { struct PhraseGrid; }
-namespace waveseek_host { struct SlotPresentation; }
 #else
 typedef struct WaveformData WaveformData;
 typedef struct WaveformDetail WaveformDetail;
@@ -107,7 +106,7 @@ typedef NS_ENUM(NSInteger, WaveformCursorEffect) {
 // corner radius, and the ruler, gutter, margins and wheel over the settings.
 // Set once by the controller in a JL Shell slot, before the first draw;
 // never saved, and reloadSettings leaves it alone. Classic until set.
-- (void)setHostPresentation:(const waveseek_host::SlotPresentation &)presentation;
+- (void)setHostPresentation:(const jl::wave_seekbar::SlotPresentation &)presentation;
 #endif
 
 // Actions

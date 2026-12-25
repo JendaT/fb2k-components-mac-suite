@@ -1,0 +1,26 @@
+//
+//  FakeServices.h
+//  foo_wave_seekbar_mac
+//
+//  The services of core's SDK layer in a test: the real clock and queues of
+//  the Mac, settings and console through FakeHost.h. Needs in TEST_DEPS:
+//  ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm
+//
+
+#pragma once
+
+#include "fb2k/SdkServices.h"
+#include "Services.h"
+#include "wave_seekbar/fb2k/SeekbarServices.h"
+
+const jl::Services& jl::wave_seekbar::services() {
+    static const Services made = [] {
+        Services s;
+        s.clock = makeClock();
+        s.executor = makeExecutor();
+        s.settings = fb2kx::makeSettingsStore();
+        s.log = fb2kx::makeConsoleLog("[WaveSeek]");
+        return s;
+    }();
+    return made;
+}

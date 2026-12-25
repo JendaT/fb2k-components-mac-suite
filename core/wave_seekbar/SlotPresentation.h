@@ -1,24 +1,8 @@
 //
-//  ShellHostParams.h
+//  SlotPresentation.h
 //  foo_jl_wave_seekbar_mac
 //
-//  The parameters a host hands the seekbar at instantiate. JL Shell passes an
-//  NSDictionary of strings with exactly two keys:
-//    jl_host   shell
-//    jl_slot   bar, top, pane, page, sidebar or inspector
-//  Main.mm unwraps the dictionary and WaveformSeekbarController's
-//  -initWithParameters: parses it here, once.
-//
-//  Parsing:
-//  - Anything that isn't an NSDictionary is Classic. A key or value that isn't
-//    an NSString is skipped, checked before any UTF8String is sent.
-//  - Keys match exactly; values compare ASCII case-insensitively.
-//  - jl_host absent or not "shell" is Classic, and every other key is ignored.
-//  - jl_host=shell with jl_slot bar is ShellBar, top is ShellTop; any other
-//    slot, an unknown one or none is ShellOther. JL Shell 0.2.0's "transport"
-//    falls there; there is no alias.
-//
-//  What the seekbar does with it (presentationFor):
+//  How the seekbar shows itself where the host put it (common/Host.h):
 //  - Every shell slot: no background fill and no blur of its own, no corner
 //    clip, the stored "Use: Light or Dark" ignored (it follows the window),
 //    no Required minimum size, size locks ignored and their menu items hidden,
@@ -31,22 +15,12 @@
 //  - other shell slots: ruler, gutter, margins and zoom follow the settings.
 //  Nothing here is saved, and a settings reload never changes it.
 //
-//  Plain C++ apart from fromParameters, which is under __OBJC__ and needs only
-//  Foundation. Tested by Tests/ShellHostParamsTests.mm.
-//
 
 #pragma once
 
-#include <map>
-#include <string>
+#include "common/Host.h"
 
-#ifdef __OBJC__
-#import <Foundation/Foundation.h>
-#endif
-
-namespace waveseek_host {
-
-enum class HostSlot { Classic, ShellBar, ShellTop, ShellOther };
+JL_COMPONENT_BEGIN(wave_seekbar)
 
 // A drawing part the host may force on or off over its setting
 enum class Tri { Follow, ForceOn, ForceOff };
@@ -68,34 +42,6 @@ struct SlotPresentation {
     Wheel wheel = Wheel::Follow;   // scroll wheel zoom and pan
 };
 
-namespace detail {
-
-inline bool equalsAsciiNoCase(const std::string& a, const char* b) {
-    size_t i = 0;
-    for (; i < a.size() && b[i] != '\0'; ++i) {
-        char x = a[i], y = b[i];
-        if (x >= 'A' && x <= 'Z') x = (char)(x - 'A' + 'a');
-        if (y >= 'A' && y <= 'Z') y = (char)(y - 'A' + 'a');
-        if (x != y) return false;
-    }
-    return i == a.size() && b[i] == '\0';
-}
-
-}  // namespace detail
-
-inline HostSlot parse(const std::map<std::string, std::string>& params) {
-    const auto host = params.find("jl_host");
-    if (host == params.end() || !detail::equalsAsciiNoCase(host->second, "shell")) return HostSlot::Classic;
-
-    const auto slot = params.find("jl_slot");
-    if (slot == params.end()) return HostSlot::ShellOther;
-    if (detail::equalsAsciiNoCase(slot->second, "bar")) return HostSlot::ShellBar;
-    if (detail::equalsAsciiNoCase(slot->second, "top")) return HostSlot::ShellTop;
-    return HostSlot::ShellOther;
-}
-
-inline bool inShell(HostSlot slot) { return slot != HostSlot::Classic; }
-
 inline SlotPresentation presentationFor(HostSlot slot) {
     SlotPresentation p;
     if (!inShell(slot)) return p;
@@ -107,11 +53,11 @@ inline SlotPresentation presentationFor(HostSlot slot) {
     p.colourPin = ColourPin::Ignore;
     p.containerRadius = 0.0;
     switch (slot) {
-        case HostSlot::ShellBar:
+        case HostSlot::Bar:
             p.ruler = p.gutter = p.margins = Tri::ForceOff;
             p.wheel = Wheel::Ignore;
             break;
-        case HostSlot::ShellTop:
+        case HostSlot::Top:
             p.ruler = Tri::ForceOn;
             break;
         default:
@@ -129,21 +75,9 @@ inline bool resolve(Tri tri, bool setting) {
     }
 }
 
-#ifdef __OBJC__
-inline HostSlot fromParameters(id params) {
-    if (![params isKindOfClass:[NSDictionary class]]) return HostSlot::Classic;
-    std::map<std::string, std::string> map;
-    for (id key in (NSDictionary*)params) {
-        if (![key isKindOfClass:[NSString class]]) continue;
-        id value = ((NSDictionary*)params)[key];
-        if (![value isKindOfClass:[NSString class]]) continue;
-        const char* k = [(NSString*)key UTF8String];
-        const char* v = [(NSString*)value UTF8String];
-        if (!k || !v) continue;
-        map[k] = v;
-    }
-    return parse(map);
+// For the console: which of the three ways it is
+inline const char* slotName(HostSlot slot) {
+    return slot == HostSlot::Bar ? "bar (compact)" : slot == HostSlot::Top ? "top (large)" : "other";
 }
-#endif
 
-}  // namespace waveseek_host
+JL_COMPONENT_END

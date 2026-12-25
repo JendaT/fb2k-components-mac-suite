@@ -11,7 +11,7 @@
 #import <Foundation/Foundation.h>
 
 #include "../fb2k_sdk.h"
-#include "../Core/ConfigHelper.h"
+#include "../Core/WaveformConfig.h"
 #include "BeatLoop.h"
 
 #include <algorithm>
@@ -25,8 +25,7 @@
 
 namespace {
 
-// {795D5E97-EF6B-4587-A637-FC2D2D985942}
-constexpr GUID guid_beat_loop_dsp = { 0x795d5e97, 0xef6b, 0x4587, { 0xa6, 0x37, 0xfc, 0x2d, 0x2d, 0x98, 0x59, 0x42 } };
+using jl::wave_seekbar::guid_beat_loop_dsp;
 
 using Engine = waveseek::LoopEngine<audio_sample>;
 using Clock = std::chrono::steady_clock;
@@ -413,18 +412,18 @@ void applyMixerBuffer(bool mixerOn, int mixerMs) {
         output_manager_v2::ptr manager;
         if (!output_manager_v2::tryGet(manager)) return;
         outputCoreConfig_t config = manager->getCoreConfig();
-        const int64_t saved = getConfigInt(kKeyMixerSavedBufferMs, 0);
+        const int64_t saved = settingsStore().getInt(kKeyMixerSavedBufferMs, 0);
         if (mixerOn && mixerMs > 0) {
             const double want = mixerMs / 1000.0;
             if (std::fabs(config.m_buffer_length - want) < 0.0005) return;
             const int64_t own = saved > 0 ? saved : std::llround(config.m_buffer_length * 1000.0);
-            if (saved <= 0) setConfigInt(kKeyMixerSavedBufferMs, own);
+            if (saved <= 0) settingsStore().setInt(kKeyMixerSavedBufferMs, own);
             config.m_buffer_length = want;
             manager->setCoreConfig(config);
             FB2K_console_formatter() << "[WaveSeek] Mixer: output buffer " << mixerMs << " ms while the mixer is on (yours, "
                                      << own << " ms, comes back when it goes off)";
         } else if (saved > 0) {
-            setConfigInt(kKeyMixerSavedBufferMs, 0);
+            settingsStore().setInt(kKeyMixerSavedBufferMs, 0);
             if (std::fabs(config.m_buffer_length - saved / 1000.0) < 0.0005) return;
             config.m_buffer_length = saved / 1000.0;
             manager->setCoreConfig(config);

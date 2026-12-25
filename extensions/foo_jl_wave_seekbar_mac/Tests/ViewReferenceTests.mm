@@ -19,11 +19,12 @@
 //  then from a commit that passed on the old one.
 //
 // TEST_SDK: yes
-// TEST_DEPS: src/Core/WaveformData.cpp src/Core/ColumnAggregator.cpp src/Core/ThemeTokens.cpp src/Core/TrackAnalyzer.cpp src/UI/CursorEffectPainter.mm
+// TEST_DEPS: src/Core/WaveformData.cpp src/Core/ColumnAggregator.cpp src/Core/ThemeTokens.cpp src/Core/TrackAnalyzer.cpp src/UI/CursorEffectPainter.mm ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm
 // TEST_LIBS: -framework Cocoa -framework QuartzCore -framework Accelerate -framework ImageIO -lz
 //
 
 #include "FakeHost.h"
+#include "FakeServices.h"
 #include "TestSupport.h"
 
 #import <Cocoa/Cocoa.h>
@@ -34,7 +35,6 @@ static CFAbsoluteTime standingTime() { return g_now; }
 #define CFAbsoluteTimeGetCurrent standingTime
 #include "../src/UI/WaveformSeekbarView.mm"
 #undef CFAbsoluteTimeGetCurrent
-#include "../src/Core/WaveformThemes.h"
 
 // The loop DSP isn't in the playback chain
 namespace beatloop {
@@ -132,7 +132,14 @@ void resetStore() {
 }
 
 void store(const char *key, int64_t value) {
-    config::setConfigInt(key, value);
+    config::settingsStore().setInt(key, value);
+}
+
+// The recorded lines name some keys without the component's prefix
+std::string shortKey(const char *key) {
+    const std::string full = key, prefix = "foo_wave_seekbar.";
+    CHECK(full.compare(0, prefix.size(), prefix) == 0, key);
+    return full.substr(prefix.size());
 }
 
 // The view's fields a setting decides
@@ -224,7 +231,7 @@ void testSettings() {
         [light reloadSettings];
         [dark reloadSettings];
         const std::vector<std::string> l = stateOf(light), d = stateOf(dark);   // the colours come last
-        line(std::string(key) + " light " + joined({ l.end() - 2, l.end() }) + " dark " + joined({ d.end() - 2, d.end() }));
+        line(shortKey(key) + " light " + joined({ l.end() - 2, l.end() }) + " dark " + joined({ d.end() - 2, d.end() }));
     }
     line("# defaults of the other settings");
     const std::pair<const char *, int64_t> others[] = {
@@ -238,7 +245,7 @@ void testSettings() {
         { config::kKeyLockedHeight, 0 }, { config::kKeyLockedWidthShare, 0 }, { config::kKeyLockedHeightShare, 0 },
         { config::kKeyMixerSavedBufferMs, 0 }, { config::kKeyGridMode, 0 },
     };
-    for (const auto &[key, def] : others) line(std::string(key) + " " + std::to_string(def));
+    for (const auto &[key, def] : others) line(shortKey(key) + " " + std::to_string(def));
     line("# cursor effects: stored, drawn, animates, syncs");
     for (int stored = -1; stored <= 11; ++stored) {
         const int e = config::cursorEffectFromStored(stored);
@@ -249,10 +256,10 @@ void testSettings() {
     line("# themes: what choosing one stores, and the one found again");
     for (int i = -1; i <= config::kThemeCount; ++i) {
         resetStore();
-        config::applyThemeToConfig(i);
+        config::applyTheme(config::settingsStore(), i);
         std::string stored = i >= 0 && i < config::kThemeCount ? config::kThemes[i].name : "-";
         for (const auto &[key, value] : fakehost::store.values) stored += " " + key + "=" + std::to_string(value);
-        line(std::to_string(i) + " " + stored + " found " + std::to_string(config::themeMatchingConfig()));
+        line(std::to_string(i) + " " + stored + " found " + std::to_string(config::matchingTheme(config::settingsStore())));
     }
     std::string order;
     for (int i : config::kThemeMenuOrder) order += " " + std::to_string(i);
@@ -482,7 +489,7 @@ void testImages(const Track &track) {
     }
     resetStore();
     store(config::kKeyLevelScale, 0);
-    config::applyThemeToConfig(12);
+    config::applyTheme(config::settingsStore(), 12);
     compare("theme-amber-dark", playing(track, 160, 60));
     compare("theme-amber-light", playing(track, 160, 60, 1, false));
     store(config::kKeyGlassBackground, 1);
@@ -588,10 +595,10 @@ void testImages(const Track &track) {
     // Hosts and empty views
     resetStore();
     ReferenceView *bar = playing(track, 320, 44);
-    [bar setHostPresentation:waveseek_host::presentationFor(waveseek_host::HostSlot::ShellBar)];
+    [bar setHostPresentation:waveseek::presentationFor(jl::HostSlot::Bar)];
     compare("host-bar", bar);
     ReferenceView *top = playing(track, 320, 120);
-    [top setHostPresentation:waveseek_host::presentationFor(waveseek_host::HostSlot::ShellTop)];
+    [top setHostPresentation:waveseek::presentationFor(jl::HostSlot::Top)];
     compare("host-top", top);
     ReferenceView *empty = makeView(200, 60, 1, true);
     compare("empty", empty);

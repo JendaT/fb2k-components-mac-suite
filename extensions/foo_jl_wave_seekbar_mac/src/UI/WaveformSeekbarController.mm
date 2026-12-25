@@ -7,14 +7,13 @@
 
 #import "WaveformSeekbarController.h"
 #include "../../../../shared/PixelSnap.h"
+#include "Bridge.h"
 #import "WaveformSeekbarView.h"
 #import "../Integration/PlaybackCallback.h"
 #import "../Core/WaveformService.h"
-#import "../Core/ConfigHelper.h"
 #import "../Core/WaveformConfig.h"
 #include "../Core/CoreNames.h"
 #include "../Core/PhraseMarkers.h"
-#include "../Core/ShellHostParams.h"
 #include "../../../../shared/jl_beatgrid_api.h"
 #include "../Integration/BeatLoop.h"
 #include <cmath>
@@ -50,8 +49,8 @@ public:
     int _analysisRetries;                           // Re-requests already spent on this track
     // Where the host shows the seekbar and how, from init (before loadView);
     // a settings reload never writes them
-    waveseek_host::HostSlot _hostSlot;
-    waveseek_host::SlotPresentation _host;
+    jl::HostSlot _hostSlot;
+    waveseek::SlotPresentation _host;
 }
 
 @property (nonatomic, readwrite) WaveformSeekbarView *waveformView;
@@ -69,12 +68,10 @@ public:
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _isPaused = NO;
-        _hostSlot = waveseek_host::fromParameters(parameters);
-        _host = waveseek_host::presentationFor(_hostSlot);
-        if (waveseek_host::inShell(_hostSlot)) {
-            const char *slot = _hostSlot == waveseek_host::HostSlot::ShellBar ? "bar (compact)"
-                             : _hostSlot == waveseek_host::HostSlot::ShellTop ? "top (large)" : "other";
-            FB2K_console_formatter() << "[WaveSeek] JL Shell slot: " << slot;
+        _hostSlot = jl::hostSlot(jl::hostParameters(parameters));
+        _host = waveseek::presentationFor(_hostSlot);
+        if (jl::inShell(_hostSlot)) {
+            FB2K_console_formatter() << "[WaveSeek] JL Shell slot: " << waveseek::slotName(_hostSlot);
         }
     }
     return self;
@@ -92,7 +89,7 @@ public:
     WaveformSeekbarView *view = [[WaveformSeekbarView alloc] initWithFrame:container.bounds];
     view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     view.delegate = self;  // Set delegate for context menu events
-    if (waveseek_host::inShell(_hostSlot)) [view setHostPresentation:_host];
+    if (jl::inShell(_hostSlot)) [view setHostPresentation:_host];
     self.waveformView = view;
 
     [container addSubview:view];
@@ -109,8 +106,8 @@ public:
 - (void)updateColorMode {
     using namespace waveform_config;
     NSAppearanceName name = nil;
-    const int64_t mode = _host.colourPin == waveseek_host::ColourPin::Honour
-                             ? getConfigInt(kKeyColorMode, kDefaultColorMode) : ColorModeSystem;
+    const int64_t mode = _host.colourPin == waveseek::ColourPin::Honour
+                             ? settingsStore().getInt(kKeyColorMode, kDefaultColorMode) : ColorModeSystem;
     switch (mode) {
         case ColorModeLight: name = NSAppearanceNameAqua; break;
         case ColorModeDark: name = NSAppearanceNameDarkAqua; break;
@@ -123,7 +120,7 @@ public:
 // In a JL Shell slot there is no blur of its own: the shell's surface shows through
 - (void)updateGlassBackground {
     using namespace waveform_config;
-    BOOL glass = _host.ownBlur && getConfigBool(kKeyGlassBackground, kDefaultGlassBackground);
+    BOOL glass = _host.ownBlur && settingsStore().getBool(kKeyGlassBackground, kDefaultGlassBackground);
     if (glass == (_glassEffectView != nil)) return;
 
     if (glass) {
@@ -162,13 +159,7 @@ public:
 // The grid is wanted for phrase markers, beat jumps and loops, and for
 // animated cursor effects synced to the beat
 - (BOOL)wantsBeatGrid {
-    using namespace waveform_config;
-    if (getConfigBool(kKeyPhraseMarkers, kDefaultPhraseMarkers)) return YES;
-    if (getConfigInt(kKeyControlsMode, kDefaultControlsMode) == ControlsMixer) return YES;
-    if (!getConfigBool(kKeyBpmSync, kDefaultBpmSync) || !getConfigBool(kKeyShadePlayedPortion, kDefaultShadePlayedPortion)) {
-        return NO;
-    }
-    return cursorEffectSyncsToBeat(cursorEffectFromStored(getConfigInt(kKeyCursorEffect, kDefaultCursorEffect)));
+    return waveform_config::wantsBeatGrid(waveform_config::settingsStore());
 }
 
 // The current track's grid from BPM Analyzer when it is wanted:
@@ -251,13 +242,13 @@ public:
     // Restore a locked width and height (sized for the screen once the view
     // is in a window). A JL Shell slot ignores the stored locks.
     using namespace waveform_config;
-    if (_host.honourLocks && getConfigBool(kKeyLockWidth, false) && getConfigInt(kKeyLockedWidth, 400) >= kMinLockedWidth) {
+    if (_host.honourLocks && isLocked(settingsStore(), Side::Width)) {
         _widthLocked = YES;
         _widthConstraint = [self.view.widthAnchor constraintEqualToConstant:[self lockedLength:YES]];
         _widthConstraint.priority = NSLayoutPriorityRequired;
         _widthConstraint.active = YES;
     }
-    if (_host.honourLocks && getConfigBool(kKeyLockHeight, false) && getConfigInt(kKeyLockedHeight, 80) >= kMinLockedHeight) {
+    if (_host.honourLocks && isLocked(settingsStore(), Side::Height)) {
         _heightLocked = YES;
         _heightConstraint = [self.view.heightAnchor constraintEqualToConstant:[self lockedLength:NO]];
         _heightConstraint.priority = NSLayoutPriorityRequired;
@@ -706,30 +697,25 @@ static const int kAnalysisMaxRetries = 1;
 
 - (void)applyMixerAudio {
     using namespace waveform_config;
-    const bool mixer = getConfigInt(kKeyControlsMode, kDefaultControlsMode) == ControlsMixer;
+    const bool mixer = mixerOn(settingsStore());
     beatloop::setInChain(mixer);
-    beatloop::applyMixerBuffer(mixer, static_cast<int>(getConfigInt(kKeyMixerOutputBufferMs, kDefaultMixerOutputBufferMs)));
+    beatloop::applyMixerBuffer(mixer, static_cast<int>(settingsStore().getInt(kKeyMixerOutputBufferMs, kDefaultMixerOutputBufferMs)));
 }
 
 #pragma mark - Locked Size
+
+// The side of the window's screen, 0 without one
+- (CGFloat)screenLength:(BOOL)width {
+    NSScreen *screen = self.view.window.screen ?: NSScreen.mainScreen;
+    if (!screen) return 0;
+    return width ? screen.frame.size.width : screen.frame.size.height;
+}
 
 // A locked width or height: the points stored when it was locked, or while
 // it follows the screen, the same share of the window's screen as then
 - (CGFloat)lockedLength:(BOOL)width {
     using namespace waveform_config;
-    const CGFloat minimum = width ? kMinLockedWidth : kMinLockedHeight;
-    const int64_t points = getConfigInt(width ? kKeyLockedWidth : kKeyLockedHeight, width ? 400 : 80);
-    NSScreen *screen = self.view.window.screen ?: NSScreen.mainScreen;
-    if (!getConfigBool(kKeyLockRelative, kDefaultLockRelative) || !screen) return std::max<CGFloat>(minimum, points);
-    const CGFloat screenLength = width ? screen.frame.size.width : screen.frame.size.height;
-    if (!(screenLength > 0)) return std::max<CGFloat>(minimum, points);
-    const char *shareKey = width ? kKeyLockedWidthShare : kKeyLockedHeightShare;
-    int64_t share = getConfigInt(shareKey, 0);
-    if (share <= 0) {   // locked before shares were kept: its share of this screen
-        share = std::llround(points / screenLength * 1e6);
-        setConfigInt(shareKey, share);
-    }
-    return std::max<CGFloat>(minimum, std::round(share / 1e6 * screenLength));
+    return waveform_config::lockedLength(settingsStore(), width ? Side::Width : Side::Height, [self screenLength:width]);
 }
 
 - (void)applyLockedSize {
@@ -750,12 +736,7 @@ static const int kAnalysisMaxRetries = 1;
     constraint = [width ? self.view.widthAnchor : self.view.heightAnchor constraintEqualToConstant:length];
     constraint.priority = NSLayoutPriorityRequired;
     constraint.active = YES;
-    setConfigBool(width ? kKeyLockWidth : kKeyLockHeight, true);
-    setConfigInt(width ? kKeyLockedWidth : kKeyLockedHeight, static_cast<int64_t>(length));
-    NSScreen *screen = self.view.window.screen ?: NSScreen.mainScreen;
-    const CGFloat screenLength = screen ? (width ? screen.frame.size.width : screen.frame.size.height) : 0;
-    setConfigInt(width ? kKeyLockedWidthShare : kKeyLockedHeightShare,
-                 screenLength > 0 ? std::llround(length / screenLength * 1e6) : 0);
+    waveform_config::lockLength(settingsStore(), width ? Side::Width : Side::Height, length, [self screenLength:width]);
 }
 
 - (void)unlockLength:(BOOL)width {
@@ -763,7 +744,7 @@ static const int kAnalysisMaxRetries = 1;
     NSLayoutConstraint *__strong &constraint = width ? _widthConstraint : _heightConstraint;
     if (constraint) constraint.active = NO;
     constraint = nil;
-    setConfigBool(width ? kKeyLockWidth : kKeyLockHeight, false);
+    waveform_config::unlockLength(settingsStore(), width ? Side::Width : Side::Height);
 }
 
 - (void)menuToggleLockWidth:(NSMenuItem *)sender {

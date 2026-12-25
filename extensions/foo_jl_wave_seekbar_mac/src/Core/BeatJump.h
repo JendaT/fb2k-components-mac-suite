@@ -22,11 +22,6 @@
 
 namespace waveseek {
 
-// Sizes offered in the size menu: the length of a loop and of the jumps
-// beside the menu
-constexpr int kBeatSizeChoices[] = { 1, 2, 4, 8, 16, 32 };
-constexpr int kDefaultBeatSize = 4;
-
 // Nothing is placed closer than this to the track's end: seeking there
 // skips to the next track
 constexpr double kBeatEndMargin = 0.25;

@@ -1,79 +1,72 @@
 //
-//  WaveformConfig.h
+//  SeekbarSettings.h
 //  foo_wave_seekbar_mac
 //
-//  Configuration variables for the waveform seekbar
+//  What the user can set: the stored keys, the choices with their numbers,
+//  the defaults and ranges, and how a stored value is read.
 //
 
 #pragma once
 
-#include "../fb2k_sdk.h"
+#include "common/Settings.h"
+#include <cstdint>
 
-namespace waveform_config {
+JL_COMPONENT_BEGIN(wave_seekbar)
 
-// Configuration GUIDs
-static const GUID guid_cfg_display_mode = {
-    0x1A2B3C4D, 0x5E6F, 0x7A8B,
-    {0x9C, 0x0D, 0x1E, 0x2F, 0x3A, 0x4B, 0x5C, 0x6D}
-};
+// Sizes offered in the size menu: the length of a loop and of the jumps
+// beside the menu
+constexpr int kBeatSizeChoices[] = { 1, 2, 4, 8, 16, 32 };
+constexpr int kDefaultBeatSize = 4;
 
-static const GUID guid_cfg_shade_played = {
-    0x2B3C4D5E, 0x6F7A, 0x8B9C,
-    {0x0D, 0x1E, 0x2F, 0x3A, 0x4B, 0x5C, 0x6D, 0x7E}
-};
+namespace settings {
 
-static const GUID guid_cfg_flip_display = {
-    0x3C4D5E6F, 0x7A8B, 0x9C0D,
-    {0x1E, 0x2F, 0x3A, 0x4B, 0x5C, 0x6D, 0x7E, 0x8F}
-};
+// The keys as they are stored
+inline constexpr const char* kKeyWaveformStyle = "foo_wave_seekbar.waveform_style";     // Style enum
+inline constexpr const char* kKeyGradientBands = "foo_wave_seekbar.gradient_bands";     // Classic Solid, one of GradientBandTable.h kGradientBandValues
+inline constexpr const char* kKeyBodyTint = "foo_wave_seekbar.body_tint";               // BodyTint enum (Layered)
+inline constexpr const char* kKeyDisplayMode = "foo_wave_seekbar.display_mode";          // ChannelMode enum
+inline constexpr const char* kKeyHoverReadout = "foo_wave_seekbar.hover_readout";        // readout and dashed line on hover
+inline constexpr const char* kKeyReadoutPosition = "foo_wave_seekbar.readout_position";  // ReadoutPosition enum
+inline constexpr const char* kKeySummaryMode = "foo_wave_seekbar.loudness_summary";      // SummaryMode enum
+inline constexpr const char* kKeyClipMarkers = "foo_wave_seekbar.clip_markers";          // ticks on the top edge
+inline constexpr const char* kKeyClipMarkerOpacity = "foo_wave_seekbar.clip_marker_opacity";  // 20-100 percent
+inline constexpr const char* kKeyTextSize = "foo_wave_seekbar.overlay_text_size";        // pt, one of kTextSizes
+inline constexpr const char* kKeyTimeRuler = "foo_wave_seekbar.time_ruler";              // strip under the waveform
+inline constexpr const char* kKeyLevelScale = "foo_wave_seekbar.level_scale";            // dB gutter on the right
+inline constexpr const char* kKeyShadePlayedPortion = "foo_wave_seekbar.shade_played";   // dim the played part
+inline constexpr const char* kKeyPlayedDimming = "foo_wave_seekbar.played_dimming";      // 0-100 percent
+inline constexpr const char* kKeyCursorEffect = "foo_wave_seekbar.cursor_effect";        // CursorEffect enum
+inline constexpr const char* kKeyBpmSync = "foo_wave_seekbar.bpm_sync";                  // animated effects follow the BPM tag
+inline constexpr const char* kKeyCursorTime = "foo_wave_seekbar.cursor_time";            // elapsed time chip on the cursor
+inline constexpr const char* kKeyGlassBackground = "foo_wave_seekbar.glass_background";  // Translucent blur background
+inline constexpr const char* kKeyColorMode = "foo_wave_seekbar.color_mode";              // ColorMode: which colour pair is drawn
+inline constexpr const char* kKeyZoomEnabled = "foo_wave_seekbar.zoom_enabled";          // pinch and scroll zoom
+inline constexpr const char* kKeyZoomDetail = "foo_wave_seekbar.zoom_detail";            // fine detail for deep zoom
+inline constexpr const char* kKeyPhraseMarkers = "foo_wave_seekbar.phrase_markers";      // beat grid phrase markers (BPM Analyzer)
+inline constexpr const char* kKeyPhraseLength = "foo_wave_seekbar.phrase_length";        // 16 or 32 beats
+inline constexpr const char* kKeyPhraseBreakColours = "foo_wave_seekbar.phrase_break_colours";  // off: every marker in the guide colour
+inline constexpr const char* kKeyPhraseFollowGrid = "foo_wave_seekbar.phrase_follow_grid";      // markers follow a new grid (tempo change, edit)
+inline constexpr const char* kKeyControlsMode = "foo_wave_seekbar.controls_mode";             // ControlsMode: the cog's choice at the bottom right
+inline constexpr const char* kKeyZoomFollow = "foo_wave_seekbar.zoom_follow";                 // ZoomFollow: the view follows the cursor when zoomed in
+inline constexpr const char* kKeyMixerOutputBufferMs = "foo_wave_seekbar.mixer_output_buffer_ms";   // foobar2000's output buffer while the mixer is on; 0 leaves it
+inline constexpr const char* kKeyMixerSavedBufferMs = "foo_wave_seekbar.mixer_saved_output_buffer_ms"; // the user's own, put back when the mixer goes off
+inline constexpr const char* kKeyBeatSize = "foo_wave_seekbar.beat_size";                     // loop and jump length in beats: 1 to 32
+inline constexpr const char* kKeySnapToBeat = "foo_wave_seekbar.snap_to_beat";               // mixer: clicks and the hover line on the nearest beat
+inline constexpr const char* kKeyGridMode = "foo_wave_seekbar.grid_mode";                // 0 master grid (1 follow regions: later)
+inline constexpr const char* kKeyCacheSizeMB = "foo_wave_seekbar.cache_size_mb";
+inline constexpr const char* kKeyCacheRetentionDays = "foo_wave_seekbar.cache_retention_days";
+inline constexpr const char* kKeyWaveColorLight = "foo_wave_seekbar.wave_color_light";
+inline constexpr const char* kKeyBgColorLight = "foo_wave_seekbar.bg_color_light";
+inline constexpr const char* kKeyWaveColorDark = "foo_wave_seekbar.wave_color_dark";
+inline constexpr const char* kKeyBgColorDark = "foo_wave_seekbar.bg_color_dark";
+inline constexpr const char* kKeyLockWidth = "foo_wave_seekbar.lock_width";
+inline constexpr const char* kKeyLockedWidth = "foo_wave_seekbar.locked_width";
+inline constexpr const char* kKeyLockHeight = "foo_wave_seekbar.lock_height";
+inline constexpr const char* kKeyLockedHeight = "foo_wave_seekbar.locked_height";
+inline constexpr const char* kKeyLockRelative = "foo_wave_seekbar.lock_relative";            // locked sizes kept as a share of the screen
+inline constexpr const char* kKeyLockedWidthShare = "foo_wave_seekbar.locked_width_share";   // millionths of the screen's width
+inline constexpr const char* kKeyLockedHeightShare = "foo_wave_seekbar.locked_height_share"; // millionths of the screen's height
 
-static const GUID guid_cfg_cache_size_mb = {
-    0x4D5E6F7A, 0x8B9C, 0x0D1E,
-    {0x2F, 0x3A, 0x4B, 0x5C, 0x6D, 0x7E, 0x8F, 0x90}
-};
-
-static const GUID guid_cfg_cache_retention_days = {
-    0x5E6F7A8B, 0x9C0D, 0x1E2F,
-    {0x3A, 0x4B, 0x5C, 0x6D, 0x7E, 0x8F, 0x90, 0xA1}
-};
-
-// Color configuration GUIDs (light mode)
-static const GUID guid_cfg_wave_color_light = {
-    0x6F7A8B9C, 0x0D1E, 0x2F3A,
-    {0x4B, 0x5C, 0x6D, 0x7E, 0x8F, 0x90, 0xA1, 0xB2}
-};
-
-static const GUID guid_cfg_played_color_light = {
-    0x7A8B9C0D, 0x1E2F, 0x3A4B,
-    {0x5C, 0x6D, 0x7E, 0x8F, 0x90, 0xA1, 0xB2, 0xC3}
-};
-
-static const GUID guid_cfg_bg_color_light = {
-    0x8B9C0D1E, 0x2F3A, 0x4B5C,
-    {0x6D, 0x7E, 0x8F, 0x90, 0xA1, 0xB2, 0xC3, 0xD4}
-};
-
-// Color configuration GUIDs (dark mode)
-static const GUID guid_cfg_wave_color_dark = {
-    0x9C0D1E2F, 0x3A4B, 0x5C6D,
-    {0x7E, 0x8F, 0x90, 0xA1, 0xB2, 0xC3, 0xD4, 0xE5}
-};
-
-static const GUID guid_cfg_played_color_dark = {
-    0x0D1E2F3A, 0x4B5C, 0x6D7E,
-    {0x8F, 0x90, 0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6}
-};
-
-static const GUID guid_cfg_bg_color_dark = {
-    0x1E2F3A4B, 0x5C6D, 0x7E8F,
-    {0x90, 0xA1, 0xB2, 0xC3, 0xD4, 0xE5, 0xF6, 0x07}
-};
-
-// Preferences page GUID (shared by page registration and "open preferences" actions)
-static const GUID guid_preferences_page = {
-    0xABCD1234, 0x5678, 0x9ABC,
-    {0xDE, 0xF0, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC}
-};
 
 // Waveform styles
 // Stored under waveform_style. 0-2 are the original styles with their
@@ -110,7 +103,7 @@ enum BodyTint {
     BodyTintSubtle = 1,
     BodyTintStrong = 2
 };
-constexpr float kBodyTintStrength[] = { 0.0f, 0.5f, 1.0f };
+inline constexpr float kBodyTintStrength[] = { 0.0f, 0.5f, 1.0f };
 
 // The controls the cog at the bottom right offers on hover: none, the mixer
 // (beat jumps and loops, clicks seek to a beat) or analytics (the loudness
@@ -232,7 +225,67 @@ constexpr uint32_t kDefaultBgColorLight = 0xFFF4F5F6;
 constexpr uint32_t kDefaultWaveColorDark = 0xFFE6EDF2;
 constexpr uint32_t kDefaultBgColorDark = 0xFF0F1113;
 
-} // namespace waveform_config
+// Sizes of an unlocked element that was never locked, points
+constexpr int kDefaultLockedWidth = 400;
+constexpr int kDefaultLockedHeight = 80;
 
-// Note: Configuration is now stored via fb2k::configStore API
-// See ConfigHelper.h for access functions
+// What the seekbar draws and does, read once per change of the settings.
+// A value outside its choices reads as the default, one outside its range
+// as the nearest end.
+struct SeekbarSettings {
+    int style = kDefaultStyle;                  // Style
+    bool mono = false, split = false;           // neither: stereo
+    bool shadePlayed = kDefaultShadePlayedPortion;
+    double playedDimming = 0.0;                 // 0..1
+    int cursorEffect = kDefaultCursorEffect;    // CursorEffect, never a retired one
+    bool bpmSync = kDefaultBpmSync;
+    bool cursorTime = kDefaultCursorTime;
+    int gradientBands = kDefaultGradientBands;
+    float bodyTintStrength = 0.0f;
+    bool hoverReadout = kDefaultHoverReadout;
+    int readoutPosition = kDefaultReadoutPosition;
+    int summaryMode = kDefaultSummaryMode;
+    bool clipMarkers = kDefaultClipMarkers;
+    double clipMarkerOpacity = 0.0;             // 0..1
+    int textSize = kDefaultTextSize;            // points
+    bool timeRuler = kDefaultTimeRuler;
+    bool levelScale = kDefaultLevelScale;
+    bool glassBackground = kDefaultGlassBackground;
+    bool zoomEnabled = kDefaultZoomEnabled;
+    bool phraseMarkers = kDefaultPhraseMarkers;
+    int phraseLength = kDefaultPhraseLength;    // 16 or 32
+    bool phraseBreakColours = kDefaultPhraseBreakColours;
+    bool phraseFollowGrid = kDefaultPhraseFollowGrid;
+    int controlsMode = kDefaultControlsMode;
+    int zoomFollow = kDefaultZoomFollow;
+    int beatSize = kDefaultBeatSize;
+    bool snapToBeat = kDefaultSnapToBeat;
+
+    static SeekbarSettings read(SettingsStore& store);
+};
+
+// The colours for one appearance, ARGB
+struct ColourPair { uint32_t wave = 0, background = 0; };
+ColourPair readColours(SettingsStore& store, bool dark);
+
+// The fine detail is gathered and kept
+bool zoomDetailEnabled(SettingsStore& store);
+// The mixer's controls are on: its DSP is in the chain, the output buffer short
+bool mixerOn(SettingsStore& store);
+// The beat grid is wanted for phrase markers, beat jumps and loops, and for
+// animated cursor effects synced to the beat
+bool wantsBeatGrid(SettingsStore& store);
+
+// A width or height the user locked, in points. It is stored as that and as
+// a share of the screen, which it keeps on another display.
+enum class Side { Width, Height };
+constexpr int minimumLength(Side side) { return side == Side::Width ? kMinLockedWidth : kMinLockedHeight; }
+bool isLocked(SettingsStore& store, Side side);
+// `screenLength` 0: no screen. A lock stored before shares were kept gets its share of this one.
+double lockedLength(SettingsStore& store, Side side, double screenLength);
+void lockLength(SettingsStore& store, Side side, double length, double screenLength);
+void unlockLength(SettingsStore& store, Side side);
+
+} // namespace settings
+
+JL_COMPONENT_END

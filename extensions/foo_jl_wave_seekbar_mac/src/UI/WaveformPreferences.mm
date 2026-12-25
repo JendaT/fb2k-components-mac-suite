@@ -10,8 +10,6 @@
 #include "../../../../shared/jl_beatgrid_api.h"
 #import "../Integration/BpmDependency.h"
 #include "../Core/WaveformConfig.h"
-#include "../Core/ConfigHelper.h"
-#include "../Core/WaveformThemes.h"
 #include "../Core/WaveformService.h"
 #include "../Core/CoreNames.h"
 #import "../../../../shared/PreferencesCommon.h"
@@ -654,73 +652,73 @@ static NSString *formatCacheBytes(size_t bytes) {
     using namespace waveform_config;
 
     // Checkboxes
-    _glassBackgroundCheckbox.state = getConfigBool(kKeyGlassBackground, kDefaultGlassBackground) ? NSControlStateValueOn : NSControlStateValueOff;
-    _lockRelativeCheckbox.state = getConfigBool(kKeyLockRelative, kDefaultLockRelative) ? NSControlStateValueOn : NSControlStateValueOff;
+    _glassBackgroundCheckbox.state = settingsStore().getBool(kKeyGlassBackground, kDefaultGlassBackground) ? NSControlStateValueOn : NSControlStateValueOff;
+    _lockRelativeCheckbox.state = settingsStore().getBool(kKeyLockRelative, kDefaultLockRelative) ? NSControlStateValueOn : NSControlStateValueOff;
 
     [self loadColors];
-    [_colorModePopup selectItemAtIndex:std::clamp<int64_t>(getConfigInt(kKeyColorMode, kDefaultColorMode),
+    [_colorModePopup selectItemAtIndex:std::clamp<int64_t>(settingsStore().getInt(kKeyColorMode, kDefaultColorMode),
                                                            ColorModeSystem, ColorModeDark)];
 
     // Style
-    const int64_t style = getConfigInt(kKeyWaveformStyle, kDefaultStyle);
+    const int64_t style = settingsStore().getInt(kKeyWaveformStyle, kDefaultStyle);
     [_stylePopup selectItemWithTag:(style >= 0 && style < StyleCount) ? style : kDefaultStyle];
     [self updateStyleHint];
-    [_gradientBandsPopup selectItemWithTag:getConfigInt(kKeyGradientBands, kDefaultGradientBands)];
+    [_gradientBandsPopup selectItemWithTag:settingsStore().getInt(kKeyGradientBands, kDefaultGradientBands)];
     if (_gradientBandsPopup.indexOfSelectedItem < 0) [_gradientBandsPopup selectItemWithTag:kDefaultGradientBands];
-    [_bodyTintPopup selectItemAtIndex:std::clamp<int64_t>(getConfigInt(kKeyBodyTint, kDefaultBodyTint),
+    [_bodyTintPopup selectItemAtIndex:std::clamp<int64_t>(settingsStore().getInt(kKeyBodyTint, kDefaultBodyTint),
                                                           BodyTintOff, BodyTintStrong)];
-    const int64_t channels = getConfigInt(kKeyDisplayMode, kDefaultChannelMode);
+    const int64_t channels = settingsStore().getInt(kKeyDisplayMode, kDefaultChannelMode);
     [_channelsPopup selectItemAtIndex:channels >= 0 && channels < ChannelModeCount ? channels : kDefaultChannelMode];
 
     // Played part opacity and cursor time
     // Played part
-    _shadePlayedCheckbox.state = getConfigBool(kKeyShadePlayedPortion, kDefaultShadePlayedPortion) ? NSControlStateValueOn : NSControlStateValueOff;
-    const int64_t dimming = std::clamp<int64_t>(getConfigInt(kKeyPlayedDimming, kDefaultPlayedDimming), 0, 100);
+    _shadePlayedCheckbox.state = settingsStore().getBool(kKeyShadePlayedPortion, kDefaultShadePlayedPortion) ? NSControlStateValueOn : NSControlStateValueOff;
+    const int64_t dimming = std::clamp<int64_t>(settingsStore().getInt(kKeyPlayedDimming, kDefaultPlayedDimming), 0, 100);
     _playedDimmingSlider.integerValue = dimming;
     _playedDimmingLabel.stringValue = [NSString stringWithFormat:@"%lld%%", dimming];
-    [_cursorEffectPopup selectItemWithTag:cursorEffectFromStored(getConfigInt(kKeyCursorEffect, kDefaultCursorEffect))];
-    _bpmSyncCheckbox.state = getConfigBool(kKeyBpmSync, kDefaultBpmSync) ? NSControlStateValueOn : NSControlStateValueOff;
+    [_cursorEffectPopup selectItemWithTag:cursorEffectFromStored(settingsStore().getInt(kKeyCursorEffect, kDefaultCursorEffect))];
+    _bpmSyncCheckbox.state = settingsStore().getBool(kKeyBpmSync, kDefaultBpmSync) ? NSControlStateValueOn : NSControlStateValueOff;
     [self updatePlayedControls];
-    _cursorTimeCheckbox.state = getConfigBool(kKeyCursorTime, kDefaultCursorTime) ? NSControlStateValueOn : NSControlStateValueOff;
+    _cursorTimeCheckbox.state = settingsStore().getBool(kKeyCursorTime, kDefaultCursorTime) ? NSControlStateValueOn : NSControlStateValueOff;
 
     // Overlays
-    [_textSizePopup selectItemWithTag:getConfigInt(kKeyTextSize, kDefaultTextSize)];
+    [_textSizePopup selectItemWithTag:settingsStore().getInt(kKeyTextSize, kDefaultTextSize)];
     if (_textSizePopup.indexOfSelectedItem < 0) [_textSizePopup selectItemWithTag:kDefaultTextSize];
-    _readoutCheckbox.state = getConfigBool(kKeyHoverReadout, kDefaultHoverReadout) ? NSControlStateValueOn : NSControlStateValueOff;
-    [_readoutPositionPopup selectItemAtIndex:std::clamp<int64_t>(getConfigInt(kKeyReadoutPosition, kDefaultReadoutPosition),
+    _readoutCheckbox.state = settingsStore().getBool(kKeyHoverReadout, kDefaultHoverReadout) ? NSControlStateValueOn : NSControlStateValueOff;
+    [_readoutPositionPopup selectItemAtIndex:std::clamp<int64_t>(settingsStore().getInt(kKeyReadoutPosition, kDefaultReadoutPosition),
                                                                  ReadoutFollowsMouse, ReadoutBottomRight)];
     _readoutPositionPopup.enabled = _readoutCheckbox.state == NSControlStateValueOn;
-    [_summaryPopup selectItemAtIndex:std::clamp<int64_t>(getConfigInt(kKeySummaryMode, kDefaultSummaryMode), SummaryOff, SummaryAlways)];
-    _clipMarkersCheckbox.state = getConfigBool(kKeyClipMarkers, kDefaultClipMarkers) ? NSControlStateValueOn : NSControlStateValueOff;
-    const int64_t clipOpacity = std::clamp<int64_t>(getConfigInt(kKeyClipMarkerOpacity, kDefaultClipMarkerOpacity),
+    [_summaryPopup selectItemAtIndex:std::clamp<int64_t>(settingsStore().getInt(kKeySummaryMode, kDefaultSummaryMode), SummaryOff, SummaryAlways)];
+    _clipMarkersCheckbox.state = settingsStore().getBool(kKeyClipMarkers, kDefaultClipMarkers) ? NSControlStateValueOn : NSControlStateValueOff;
+    const int64_t clipOpacity = std::clamp<int64_t>(settingsStore().getInt(kKeyClipMarkerOpacity, kDefaultClipMarkerOpacity),
                                                     kMinClipMarkerOpacity, kMaxClipMarkerOpacity);
     _clipMarkerOpacitySlider.integerValue = clipOpacity;
     _clipMarkerOpacityLabel.stringValue = [NSString stringWithFormat:@"%lld%%", clipOpacity];
     _clipMarkerOpacitySlider.enabled = _clipMarkersCheckbox.state == NSControlStateValueOn;
 
     // Scales
-    _timeRulerCheckbox.state = getConfigBool(kKeyTimeRuler, kDefaultTimeRuler) ? NSControlStateValueOn : NSControlStateValueOff;
-    _levelScaleCheckbox.state = getConfigBool(kKeyLevelScale, kDefaultLevelScale) ? NSControlStateValueOn : NSControlStateValueOff;
-    _zoomCheckbox.state = getConfigBool(kKeyZoomEnabled, kDefaultZoomEnabled) ? NSControlStateValueOn : NSControlStateValueOff;
-    _phraseMarkersCheckbox.state = getConfigBool(kKeyPhraseMarkers, kDefaultPhraseMarkers) ? NSControlStateValueOn : NSControlStateValueOff;
-    [_phraseLengthPopup selectItemWithTag:getConfigInt(kKeyPhraseLength, kDefaultPhraseLength) == 16 ? 16 : 32];
-    _phraseColoursCheckbox.state = getConfigBool(kKeyPhraseBreakColours, kDefaultPhraseBreakColours) ? NSControlStateValueOn : NSControlStateValueOff;
-    _phraseFollowCheckbox.state = getConfigBool(kKeyPhraseFollowGrid, kDefaultPhraseFollowGrid) ? NSControlStateValueOn : NSControlStateValueOff;
+    _timeRulerCheckbox.state = settingsStore().getBool(kKeyTimeRuler, kDefaultTimeRuler) ? NSControlStateValueOn : NSControlStateValueOff;
+    _levelScaleCheckbox.state = settingsStore().getBool(kKeyLevelScale, kDefaultLevelScale) ? NSControlStateValueOn : NSControlStateValueOff;
+    _zoomCheckbox.state = settingsStore().getBool(kKeyZoomEnabled, kDefaultZoomEnabled) ? NSControlStateValueOn : NSControlStateValueOff;
+    _phraseMarkersCheckbox.state = settingsStore().getBool(kKeyPhraseMarkers, kDefaultPhraseMarkers) ? NSControlStateValueOn : NSControlStateValueOff;
+    [_phraseLengthPopup selectItemWithTag:settingsStore().getInt(kKeyPhraseLength, kDefaultPhraseLength) == 16 ? 16 : 32];
+    _phraseColoursCheckbox.state = settingsStore().getBool(kKeyPhraseBreakColours, kDefaultPhraseBreakColours) ? NSControlStateValueOn : NSControlStateValueOff;
+    _phraseFollowCheckbox.state = settingsStore().getBool(kKeyPhraseFollowGrid, kDefaultPhraseFollowGrid) ? NSControlStateValueOn : NSControlStateValueOff;
     [self updatePhraseControls];
-    _zoomDetailCheckbox.state = getConfigBool(kKeyZoomDetail, kDefaultZoomDetail) ? NSControlStateValueOn : NSControlStateValueOff;
+    _zoomDetailCheckbox.state = settingsStore().getBool(kKeyZoomDetail, kDefaultZoomDetail) ? NSControlStateValueOn : NSControlStateValueOff;
     _zoomDetailCheckbox.enabled = _zoomCheckbox.state == NSControlStateValueOn;
-    [_zoomFollowPopup selectItemWithTag:std::clamp<int64_t>(getConfigInt(kKeyZoomFollow, kDefaultZoomFollow), FollowNone,
+    [_zoomFollowPopup selectItemWithTag:std::clamp<int64_t>(settingsStore().getInt(kKeyZoomFollow, kDefaultZoomFollow), FollowNone,
                                                             FollowCentre)];
     _zoomFollowPopup.enabled = _zoomCheckbox.state == NSControlStateValueOn;
-    [_controlsPopup selectItemWithTag:std::clamp<int64_t>(getConfigInt(kKeyControlsMode, kDefaultControlsMode),
+    [_controlsPopup selectItemWithTag:std::clamp<int64_t>(settingsStore().getInt(kKeyControlsMode, kDefaultControlsMode),
                                                           ControlsNone, ControlsAnalytics)];
-    if (![_mixerBufferPopup selectItemWithTag:getConfigInt(kKeyMixerOutputBufferMs, kDefaultMixerOutputBufferMs)]) {
+    if (![_mixerBufferPopup selectItemWithTag:settingsStore().getInt(kKeyMixerOutputBufferMs, kDefaultMixerOutputBufferMs)]) {
         [_mixerBufferPopup selectItemWithTag:kDefaultMixerOutputBufferMs];
     }
 
     // Cache settings
-    _cacheSizeField.integerValue = getConfigInt(kKeyCacheSizeMB, kDefaultCacheSizeMB);
-    _retentionField.integerValue = getConfigInt(kKeyCacheRetentionDays, kDefaultCacheRetentionDays);
+    _cacheSizeField.integerValue = settingsStore().getInt(kKeyCacheSizeMB, kDefaultCacheSizeMB);
+    _retentionField.integerValue = settingsStore().getInt(kKeyCacheRetentionDays, kDefaultCacheRetentionDays);
 }
 
 // Color wells and the theme popup, which shows the preset matching them
@@ -728,14 +726,14 @@ static NSString *formatCacheBytes(size_t bytes) {
     using namespace waveform_config;
 
     // Light mode colors
-    _waveColorLightWell.color = [self colorFromARGB:static_cast<uint32_t>(getConfigInt(kKeyWaveColorLight, kDefaultWaveColorLight))];
-    _bgColorLightWell.color = [self colorFromARGB:static_cast<uint32_t>(getConfigInt(kKeyBgColorLight, kDefaultBgColorLight))];
+    _waveColorLightWell.color = [self colorFromARGB:static_cast<uint32_t>(settingsStore().getInt(kKeyWaveColorLight, kDefaultWaveColorLight))];
+    _bgColorLightWell.color = [self colorFromARGB:static_cast<uint32_t>(settingsStore().getInt(kKeyBgColorLight, kDefaultBgColorLight))];
 
     // Dark mode colors
-    _waveColorDarkWell.color = [self colorFromARGB:static_cast<uint32_t>(getConfigInt(kKeyWaveColorDark, kDefaultWaveColorDark))];
-    _bgColorDarkWell.color = [self colorFromARGB:static_cast<uint32_t>(getConfigInt(kKeyBgColorDark, kDefaultBgColorDark))];
+    _waveColorDarkWell.color = [self colorFromARGB:static_cast<uint32_t>(settingsStore().getInt(kKeyWaveColorDark, kDefaultWaveColorDark))];
+    _bgColorDarkWell.color = [self colorFromARGB:static_cast<uint32_t>(settingsStore().getInt(kKeyBgColorDark, kDefaultBgColorDark))];
 
-    [_themePopup selectItemWithTag:themeMatchingConfig()];
+    [_themePopup selectItemWithTag:matchingTheme(settingsStore())];
 }
 
 // Stored colours are Display P3, matching how the seekbar draws them.
@@ -784,118 +782,118 @@ static NSString *formatCacheBytes(size_t bytes) {
 
 - (void)styleChanged:(id)sender {
     using namespace waveform_config;
-    setConfigInt(kKeyWaveformStyle, _stylePopup.selectedTag);
+    settingsStore().setInt(kKeyWaveformStyle, _stylePopup.selectedTag);
     [self updateStyleHint];
     [self notifySettingsChanged];
 }
 
 - (void)colorModeChanged:(id)sender {
     using namespace waveform_config;
-    setConfigInt(kKeyColorMode, _colorModePopup.indexOfSelectedItem);
+    settingsStore().setInt(kKeyColorMode, _colorModePopup.indexOfSelectedItem);
     [self notifySettingsChanged];
 }
 
 - (void)gradientBandsChanged:(id)sender {
     using namespace waveform_config;
-    setConfigInt(kKeyGradientBands, _gradientBandsPopup.selectedTag);
+    settingsStore().setInt(kKeyGradientBands, _gradientBandsPopup.selectedTag);
     [self notifySettingsChanged];
 }
 
 - (void)bodyTintChanged:(id)sender {
     using namespace waveform_config;
-    setConfigInt(kKeyBodyTint, _bodyTintPopup.indexOfSelectedItem);
+    settingsStore().setInt(kKeyBodyTint, _bodyTintPopup.indexOfSelectedItem);
     [self notifySettingsChanged];
 }
 
 - (void)channelsChanged:(id)sender {
     using namespace waveform_config;
-    setConfigInt(kKeyDisplayMode, _channelsPopup.indexOfSelectedItem);
+    settingsStore().setInt(kKeyDisplayMode, _channelsPopup.indexOfSelectedItem);
     [self notifySettingsChanged];
 }
 
 - (void)textSizeChanged:(id)sender {
     using namespace waveform_config;
-    setConfigInt(kKeyTextSize, _textSizePopup.selectedTag);
+    settingsStore().setInt(kKeyTextSize, _textSizePopup.selectedTag);
     [self notifySettingsChanged];
 }
 
 - (void)readoutPositionChanged:(id)sender {
     using namespace waveform_config;
-    setConfigInt(kKeyReadoutPosition, _readoutPositionPopup.indexOfSelectedItem);
+    settingsStore().setInt(kKeyReadoutPosition, _readoutPositionPopup.indexOfSelectedItem);
     [self notifySettingsChanged];
 }
 
 - (void)clipMarkerOpacityChanged:(id)sender {
     using namespace waveform_config;
     const NSInteger value = _clipMarkerOpacitySlider.integerValue;
-    setConfigInt(kKeyClipMarkerOpacity, value);
+    settingsStore().setInt(kKeyClipMarkerOpacity, value);
     _clipMarkerOpacityLabel.stringValue = [NSString stringWithFormat:@"%ld%%", (long)value];
     [self notifySettingsChanged];
 }
 
 - (void)controlsModeChanged:(id)sender {
-    waveform_config::setConfigInt(waveform_config::kKeyControlsMode, _controlsPopup.selectedTag);
+    waveform_config::settingsStore().setInt(waveform_config::kKeyControlsMode, _controlsPopup.selectedTag);
     [self notifySettingsChanged];
 }
 
 - (void)mixerBufferChanged:(id)sender {
-    waveform_config::setConfigInt(waveform_config::kKeyMixerOutputBufferMs, _mixerBufferPopup.selectedTag);
+    waveform_config::settingsStore().setInt(waveform_config::kKeyMixerOutputBufferMs, _mixerBufferPopup.selectedTag);
     [self notifySettingsChanged];
 }
 
 - (void)zoomFollowChanged:(id)sender {
-    waveform_config::setConfigInt(waveform_config::kKeyZoomFollow, _zoomFollowPopup.selectedTag);
+    waveform_config::settingsStore().setInt(waveform_config::kKeyZoomFollow, _zoomFollowPopup.selectedTag);
     [self notifySettingsChanged];
 }
 
 - (void)summaryChanged:(id)sender {
     using namespace waveform_config;
-    setConfigInt(kKeySummaryMode, _summaryPopup.indexOfSelectedItem);
+    settingsStore().setInt(kKeySummaryMode, _summaryPopup.indexOfSelectedItem);
     [self notifySettingsChanged];
 }
 
 - (void)checkboxChanged:(id)sender {
     using namespace waveform_config;
     if (sender == _lockRelativeCheckbox) {
-        setConfigBool(kKeyLockRelative, _lockRelativeCheckbox.state == NSControlStateValueOn);
+        settingsStore().setBool(kKeyLockRelative, _lockRelativeCheckbox.state == NSControlStateValueOn);
     } else if (sender == _glassBackgroundCheckbox) {
-        setConfigBool(kKeyGlassBackground, _glassBackgroundCheckbox.state == NSControlStateValueOn);
+        settingsStore().setBool(kKeyGlassBackground, _glassBackgroundCheckbox.state == NSControlStateValueOn);
     } else if (sender == _cursorTimeCheckbox) {
-        setConfigBool(kKeyCursorTime, _cursorTimeCheckbox.state == NSControlStateValueOn);
+        settingsStore().setBool(kKeyCursorTime, _cursorTimeCheckbox.state == NSControlStateValueOn);
     } else if (sender == _shadePlayedCheckbox) {
-        setConfigBool(kKeyShadePlayedPortion, _shadePlayedCheckbox.state == NSControlStateValueOn);
+        settingsStore().setBool(kKeyShadePlayedPortion, _shadePlayedCheckbox.state == NSControlStateValueOn);
         [self updatePlayedControls];
     } else if (sender == _bpmSyncCheckbox) {
-        setConfigBool(kKeyBpmSync, _bpmSyncCheckbox.state == NSControlStateValueOn);
+        settingsStore().setBool(kKeyBpmSync, _bpmSyncCheckbox.state == NSControlStateValueOn);
     } else if (sender == _readoutCheckbox) {
-        setConfigBool(kKeyHoverReadout, _readoutCheckbox.state == NSControlStateValueOn);
+        settingsStore().setBool(kKeyHoverReadout, _readoutCheckbox.state == NSControlStateValueOn);
         _readoutPositionPopup.enabled = _readoutCheckbox.state == NSControlStateValueOn;
     } else if (sender == _clipMarkersCheckbox) {
-        setConfigBool(kKeyClipMarkers, _clipMarkersCheckbox.state == NSControlStateValueOn);
+        settingsStore().setBool(kKeyClipMarkers, _clipMarkersCheckbox.state == NSControlStateValueOn);
         _clipMarkerOpacitySlider.enabled = _clipMarkersCheckbox.state == NSControlStateValueOn;
     } else if (sender == _timeRulerCheckbox) {
-        setConfigBool(kKeyTimeRuler, _timeRulerCheckbox.state == NSControlStateValueOn);
+        settingsStore().setBool(kKeyTimeRuler, _timeRulerCheckbox.state == NSControlStateValueOn);
     } else if (sender == _levelScaleCheckbox) {
-        setConfigBool(kKeyLevelScale, _levelScaleCheckbox.state == NSControlStateValueOn);
+        settingsStore().setBool(kKeyLevelScale, _levelScaleCheckbox.state == NSControlStateValueOn);
     } else if (sender == _zoomCheckbox) {
-        setConfigBool(kKeyZoomEnabled, _zoomCheckbox.state == NSControlStateValueOn);
+        settingsStore().setBool(kKeyZoomEnabled, _zoomCheckbox.state == NSControlStateValueOn);
         _zoomDetailCheckbox.enabled = _zoomCheckbox.state == NSControlStateValueOn;
         _zoomFollowPopup.enabled = _zoomCheckbox.state == NSControlStateValueOn;
     } else if (sender == _zoomDetailCheckbox) {
-        setConfigBool(kKeyZoomDetail, _zoomDetailCheckbox.state == NSControlStateValueOn);
+        settingsStore().setBool(kKeyZoomDetail, _zoomDetailCheckbox.state == NSControlStateValueOn);
     } else if (sender == _phraseMarkersCheckbox) {
-        setConfigBool(kKeyPhraseMarkers, _phraseMarkersCheckbox.state == NSControlStateValueOn);
+        settingsStore().setBool(kKeyPhraseMarkers, _phraseMarkersCheckbox.state == NSControlStateValueOn);
         [self updatePhraseControls];
     } else if (sender == _phraseColoursCheckbox) {
-        setConfigBool(kKeyPhraseBreakColours, _phraseColoursCheckbox.state == NSControlStateValueOn);
+        settingsStore().setBool(kKeyPhraseBreakColours, _phraseColoursCheckbox.state == NSControlStateValueOn);
     } else if (sender == _phraseFollowCheckbox) {
-        setConfigBool(kKeyPhraseFollowGrid, _phraseFollowCheckbox.state == NSControlStateValueOn);
+        settingsStore().setBool(kKeyPhraseFollowGrid, _phraseFollowCheckbox.state == NSControlStateValueOn);
     }
     [self notifySettingsChanged];
 }
 
 - (void)themeChanged:(id)sender {
-    waveform_config::applyThemeToConfig((int)_themePopup.selectedTag);   // no-op for Custom
+    waveform_config::applyTheme(waveform_config::settingsStore(), (int)_themePopup.selectedTag);   // no-op for Custom
     [self loadColors];
     [self notifySettingsChanged];
 }
@@ -903,29 +901,29 @@ static NSString *formatCacheBytes(size_t bytes) {
 - (void)colorChanged:(id)sender {
     using namespace waveform_config;
     if (sender == _waveColorLightWell) {
-        setConfigInt(kKeyWaveColorLight, [self argbFromColor:_waveColorLightWell.color]);
+        settingsStore().setInt(kKeyWaveColorLight, [self argbFromColor:_waveColorLightWell.color]);
     } else if (sender == _bgColorLightWell) {
-        setConfigInt(kKeyBgColorLight, [self argbFromColor:_bgColorLightWell.color]);
+        settingsStore().setInt(kKeyBgColorLight, [self argbFromColor:_bgColorLightWell.color]);
     } else if (sender == _waveColorDarkWell) {
-        setConfigInt(kKeyWaveColorDark, [self argbFromColor:_waveColorDarkWell.color]);
+        settingsStore().setInt(kKeyWaveColorDark, [self argbFromColor:_waveColorDarkWell.color]);
     } else if (sender == _bgColorDarkWell) {
-        setConfigInt(kKeyBgColorDark, [self argbFromColor:_bgColorDarkWell.color]);
+        settingsStore().setInt(kKeyBgColorDark, [self argbFromColor:_bgColorDarkWell.color]);
     }
-    [_themePopup selectItemWithTag:themeMatchingConfig()];
+    [_themePopup selectItemWithTag:matchingTheme(settingsStore())];
     [self notifySettingsChanged];
 }
 
 - (void)dimmingChanged:(id)sender {
     using namespace waveform_config;
     const NSInteger value = _playedDimmingSlider.integerValue;
-    setConfigInt(kKeyPlayedDimming, value);
+    settingsStore().setInt(kKeyPlayedDimming, value);
     _playedDimmingLabel.stringValue = [NSString stringWithFormat:@"%ld%%", (long)value];
     [self notifySettingsChanged];
 }
 
 - (void)cursorEffectChanged:(id)sender {
     using namespace waveform_config;
-    setConfigInt(kKeyCursorEffect, _cursorEffectPopup.selectedTag);
+    settingsStore().setInt(kKeyCursorEffect, _cursorEffectPopup.selectedTag);
     [self updatePlayedControls];
     [self notifySettingsChanged];
 }
@@ -952,16 +950,16 @@ static NSString *formatCacheBytes(size_t bytes) {
 }
 
 - (void)phraseLengthChanged:(id)sender {
-    waveform_config::setConfigInt(waveform_config::kKeyPhraseLength, _phraseLengthPopup.selectedTag == 16 ? 16 : 32);
+    waveform_config::settingsStore().setInt(waveform_config::kKeyPhraseLength, _phraseLengthPopup.selectedTag == 16 ? 16 : 32);
     [self notifySettingsChanged];
 }
 
 - (void)cacheSettingChanged:(id)sender {
     using namespace waveform_config;
     if (sender == _cacheSizeField) {
-        setConfigInt(kKeyCacheSizeMB, _cacheSizeField.integerValue);
+        settingsStore().setInt(kKeyCacheSizeMB, _cacheSizeField.integerValue);
     } else if (sender == _retentionField) {
-        setConfigInt(kKeyCacheRetentionDays, _retentionField.integerValue);
+        settingsStore().setInt(kKeyCacheRetentionDays, _retentionField.integerValue);
     }
 }
 
