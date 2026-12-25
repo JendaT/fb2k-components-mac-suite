@@ -86,6 +86,11 @@ void LightboxModel::load() {
         fail("No image URL available");
         return;
     }
+    // The ticked one is what is saved. Asked for again, it could come back as the small one that stands in.
+    if (const auto held = pictures_.find(shown().type); shownIsTicked() && held != pictures_.end() && !held->second.file.thumbnail) {
+        take(held->second);
+        return;
+    }
     if (const Loaded* known = cache_.get(addresses.front().url)) {
         take(*known);
         return;

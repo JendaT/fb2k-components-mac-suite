@@ -244,11 +244,44 @@ TEST(oneOfEachType) {
     CHECK_EQ(b.says(), "K [x] Save Selected (2)");
     CHECK_EQ(b.chosen(), "full/front=F full/back=K ");
     b.model->step(1);
-    CHECK_EQ(b.says(), "none loading [x]off Save Selected (2)");
+    CHECK_EQ(b.says(), "F [x] Save Selected (2)");                 // a ticked one is there all the same
     CHECK_EQ(b.chosen(), "full/front=F full/back=K ");
     b.model->showFilter(2);                                        // the ticks don't depend on what is shown
-    CHECK_EQ(b.says(), "none loading [x]off Save Selected (2)");
+    CHECK_EQ(b.says(), "K [x] Save Selected (2)");
     CHECK_EQ(b.chosen(), "full/front=F full/back=K ");
+    CHECK_EQ(b.asked(), 2u);
+}
+
+// By the time the user is back, the service may give only the small one.
+TEST(aTickedWholeOneStays) {
+    Box b({artwork("a"), artwork("b", RemoteType::Back)});
+    b.window->bytesEach = LightboxModel::kMostBytes + 1;           // none is kept
+    b.arrives("A");
+    b.model->setTicked(true);
+    b.model->step(1);
+    b.arrives("B");
+    b.model->setTicked(true);
+    b.model->step(1);
+    b.arrives("A", 503);
+    b.arrives("small");
+    CHECK_EQ(b.says(), "A [x] Save Selected (2)");
+    CHECK_EQ(b.model->view().info, "1 of 2 \xC2\xB7 Front \xC2\xB7 100 x 80 \xC2\xB7 S");
+    CHECK_EQ(b.chosen(), "full/a=A full/b=B ");
+}
+
+// One that stands in is asked for again, and is saved until the whole one comes.
+TEST(aTickedSmallOneIsReplaced) {
+    Box b({artwork("a"), artwork("b", RemoteType::Back)});
+    b.arrives("A", 503);
+    b.arrives("small");
+    b.model->setTicked(true);
+    b.model->step(1);
+    b.model->step(1);
+    CHECK_EQ(b.says(), "none loading [x]off Save Selected (1)");
+    CHECK_EQ(b.chosen(), "full/a=small ");
+    b.model->retry();
+    b.arrives("A");
+    CHECK_EQ(b.chosen(), "full/a=A ");
 }
 
 TEST(oneThatNeverCame) {
@@ -354,8 +387,11 @@ TEST(largeFilesAreNotKept) {
     b.window->bytesEach = LightboxModel::kMostBytes - 10;
     b.arrives("A");
     b.model->step(1);
+    b.arrives("B");
+    b.model->step(1);                                              // ticked, so it is still there
     b.model->step(1);
-    CHECK_EQ(b.last(), "full/a");
+    CHECK_EQ(b.asked(), 3u);
+    CHECK_EQ(b.last(), "full/b");
 }
 
 TEST(quickSteps) {

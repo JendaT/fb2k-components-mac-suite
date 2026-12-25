@@ -16,6 +16,7 @@ All notable changes to Album Art (Extended) will be documented in this file.
 - **Cover Art Archive**: pictures with `http://` links load.
 - **Original pictures**: saved and embedded as the service sent them, no longer recompressed; a PNG is saved as `.png`.
 - **Error pages and broken downloads**: no longer taken for a picture; the next smaller size is tried.
+- **Ticked picture**: stays the full-size one when you come back to it, also if only the thumbnail loads by then.
 
 ### Changed
 - **Larger covers**: up to 3000 px from iTunes and 1400 px from Deezer, where they have them.
