@@ -94,9 +94,40 @@ TEST(youtubeOther) {
     }
 }
 
-// Letters outside ASCII in a host: common/Url.h refuses most of them, NSURL turned full-width ones into ASCII.
+// Letters outside ASCII in a host. NSURL also turned rarer forms such as a mathematical "s" into ASCII.
 TEST(foreignHosts) {
-    CHECK_EQ(URLUtils::parseURL("https://soundcloud。com/dj/set").internalURL, "soundcloud://dj/set");
-    CHECK(!URLUtils::isCloudWebURL("https://ｓoundcloud.com/dj/set"));
-    CHECK(!URLUtils::isCloudWebURL("https://řsoundcloud.com/dj/set"));
+    CHECK_EQ(URLUtils::parseURL("https://soundcloud\u3002com/dj/set").internalURL, "soundcloud://dj/set");
+    CHECK_EQ(URLUtils::parseURL("https://\uFF33\uFF4Fundcloud.com/dj/set").internalURL, "soundcloud://dj/set");  // full-width
+    CHECK_EQ(URLUtils::parseURL("https://www.youtube\uFF0Dnocookie.com/embed/-bC_dE3fGh4").internalURL, "youtube://-bC_dE3fGh4");
+    CHECK(!URLUtils::isCloudWebURL("https://soundcloud.com\uFF0Fdj/set"));  // a full-width slash ends no host
+    CHECK(!URLUtils::isCloudWebURL("https://\U0001D5CCoundcloud.com/dj/set"));
+    CHECK(!URLUtils::isCloudWebURL("https://\u0159soundcloud.com/dj/set"));
+}
+
+// Characters that nobody sees and that come along with a copied link; each result is what NSURL gave.
+TEST(invisibleCharacters) {
+    for (const char* url : {
+             "\uFEFFhttps://soundcloud.com/dj/set", "https://soundcloud.com\u200B/dj/set", "https://\u200Bsoundcloud.com/dj/set",
+             "https://soundcloud.com\u00AD/dj/set", "https://soundcloud.com\uFE0F/dj/set", "https://sound\u2060cloud.com/dj/set",
+             "https://soundcloud.com\U000E0100/dj/set", "https://soundcloud.com\u200B:443/dj/set",
+             "HTTPS://me@soundcloud.com\uFEFF/dj/set", "https://SoundCloud.com\u200B/dj/set"}) {
+        CHECK_EQ(URLUtils::parseURL(url).internalURL, "soundcloud://dj/set");
+        CHECK(URLUtils::isCloudWebURL(url) && URLUtils::getService(url) == CloudService::SoundCloud);
+    }
+    CHECK_EQ(URLUtils::parseURL("https://\u200Bwww.youtube.com/watch?v=-bC_dE3fGh4").internalURL, "youtube://-bC_dE3fGh4");
+    CHECK_EQ(URLUtils::parseURL("https://soundcloud.com/dj/set\u200B").internalURL, "soundcloud://dj/set\u200B");  // kept in the path
+    for (const char* url : {"\uFEFF\uFEFFhttps://soundcloud.com/dj/set", "https://soundcloud.com\u200E/dj/set",
+                            "foo://soundcloud.com\u200B/dj/set", "https://sound%63loud.com\u200B/dj/set", "https://\u200B/dj/set"}) {
+        CHECK(!URLUtils::isCloudWebURL(url));
+    }
+    CHECK_EQ(URLUtils::parseURL("soundcloud://\uFEFFdj/set").username, "dj");
+    CHECK_EQ(URLUtils::decodeURLComponent("\uFEFF\uFEFFa"), "\uFEFFa");  // one mark
+    CHECK_EQ(URLUtils::decodeURLComponent("\uFEFF%zz"), "\uFEFF%zz");  // given back as it was
+}
+
+// An escape and a raw byte that only together make a character: not UTF-8, so nothing is decoded
+TEST(brokenText) {
+    const std::string url = "soundcloud://dj/a%C5\xA1";
+    CHECK_EQ(URLUtils::parseURL(url).internalURL, url);
+    CHECK_EQ(URLUtils::decodeURLComponent("%41\xFF"), "%41\xFF");
 }

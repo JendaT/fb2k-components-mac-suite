@@ -83,6 +83,7 @@ TEST(startTimes) {
         return text == std::string(expected) + "\n";
     };
     CHECK(shows(0.999, "00:00:74"));  // frames are cut, not rounded
+    CHECK(shows(0.987, "00:00:74"));  // 75 frames per second
     CHECK(shows(5999.5, "99:59:37"));  // 99 minutes
     CHECK(shows(6000, "100:00:00"));  // minutes may pass 99
     CHECK(shows(-0.5, "00:00:0-37"));  // negative

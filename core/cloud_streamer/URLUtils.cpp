@@ -6,6 +6,7 @@
 //
 
 #include "cloud_streamer/URLUtils.h"
+#include "common/Text.h"
 #include "common/Url.h"
 #include <algorithm>
 #include <cstring>
@@ -36,6 +37,59 @@ bool isYouTubeVideoId(const std::string& id) {
 // An address ends at a NUL byte, and so does each part of one.
 std::string untilNul(std::string_view text) {
     return std::string(text.substr(0, text.find('\0')));
+}
+
+// NSString doesn't take a byte order mark at the start for a part of the text.
+std::string_view withoutMark(std::string_view text) {
+    return text.starts_with("\xEF\xBB\xBF") ? text.substr(3) : text;
+}
+
+// Characters that host names ignore (IDNA). They come along when a link is copied from a web page.
+bool isIgnoredInHost(char32_t c) {
+    static constexpr char32_t ranges[][2] = {
+        {0xAD, 0xAD}, {0x34F, 0x34F}, {0x115F, 0x1160}, {0x17B4, 0x17B5}, {0x180B, 0x180F}, {0x200B, 0x200B},
+        {0x2060, 0x2064}, {0x206A, 0x206F}, {0x3164, 0x3164}, {0xFE00, 0xFE0F}, {0xFEFF, 0xFEFF}, {0xFFA0, 0xFFA0},
+        {0x1BCA0, 0x1BCA3}, {0x1D173, 0x1D17A}, {0xE0100, 0xE01EF}};
+    return std::any_of(std::begin(ranges), std::end(ranges), [c](const auto& range) { return c >= range[0] && c <= range[1]; });
+}
+
+// The address with its host as NSURL reads it: without the ignored characters, full-width letters as ASCII. common/Url.h
+// refuses both.
+std::string withPlainHost(std::string_view address) {
+    std::string out(address);
+    const size_t colon = address.find("://");
+    static constexpr std::string_view schemes[] = {"http", "https", "ws", "wss", "ftp", "file"};
+    if (colon == address.npos || std::none_of(std::begin(schemes), std::end(schemes), [&](std::string_view scheme) {
+            return text::equalsAsciiCase(address.substr(0, colon), scheme); })) return out;
+
+    size_t begin = colon + 3;
+    std::string_view host = address.substr(begin);
+    host = host.substr(0, host.find_first_of("/?#"));
+    if (const size_t at = host.rfind('@'); at != host.npos) {
+        begin += at + 1;
+        host = host.substr(at + 1);
+    }
+    host = host.substr(0, host.find(':'));
+    const bool ascii = std::all_of(host.begin(), host.end(), [](char c) { return static_cast<unsigned char>(c) < 0x80; });
+    if (ascii || host.starts_with('[') || host.find('%') != host.npos) return out;
+    const auto units = text::toUtf16(host);
+    if (!units) return out;
+
+    std::u16string plain;
+    for (size_t i = 0; i < units->size(); ++i) {
+        const char16_t unit = (*units)[i];
+        const bool isPair = unit >= 0xD800 && unit <= 0xDBFF;
+        const char32_t c = isPair ? 0x10000 + ((unit - 0xD800u) << 10) + ((*units)[i + 1] - 0xDC00u) : unit;
+        const bool isWide = c == 0xFF0D || (c >= 0xFF21 && c <= 0xFF3A) || (c >= 0xFF41 && c <= 0xFF5A);
+        if (isWide) plain += static_cast<char16_t>(c - 0xFEE0);
+        else if (!isIgnoredInHost(c)) plain.append(*units, i, isPair ? 2 : 1);
+        if (isPair) ++i;
+    }
+    return out.replace(begin, host.size(), text::lowerAscii(text::fromUtf16(plain)));
+}
+
+std::optional<url::Parts> partsOf(std::string_view address) {
+    return url::splitLikeNSURL(withPlainHost(withoutMark(untilNul(address))));
 }
 
 } // anonymous namespace
@@ -397,7 +451,7 @@ const char* URLUtils::serviceName(CloudService service) {
 }
 
 std::string URLUtils::extractHost(const std::string& url) {
-    const auto parts = url::splitLikeNSURL(untilNul(url));
+    const auto parts = partsOf(url);
     if (!parts) return "";
     std::string_view host = parts->host;
     if (host.starts_with('[') && host.ends_with(']')) host = host.substr(1, host.size() - 2);
@@ -405,7 +459,7 @@ std::string URLUtils::extractHost(const std::string& url) {
 }
 
 std::string URLUtils::extractPath(const std::string& url) {
-    const auto parts = url::splitLikeNSURL(untilNul(url));
+    const auto parts = partsOf(url);
     return parts ? untilNul(url::decode(parts->path).value_or("")) : "";
 }
 
@@ -423,7 +477,9 @@ std::string URLUtils::extractQueryValue(const std::string& url, const char* name
 }
 
 std::string URLUtils::decodeURLComponent(const std::string& encoded) {
-    const auto decoded = url::decode(untilNul(encoded));
+    const std::string text = untilNul(encoded);
+    if (!text::isValidUtf8(text)) return encoded;  // url::decode checks only its result
+    const auto decoded = url::decode(withoutMark(text));
     return decoded ? untilNul(*decoded) : encoded;  // Return original if decoding fails
 }
 

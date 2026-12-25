@@ -95,6 +95,7 @@ TEST(emptySkipped) {
     CHECK(!hasKey(f, "TITLE"));  // no TITLE when empty
     CHECK(!hasKey(f, "ARTIST"));  // no ARTIST when empty
     CHECK(!hasKey(f, "ALBUM"));  // no ALBUM when title empty
+    CHECK(!hasKey(f, "URL"));  // no URL when webURL empty
     CHECK(!hasKey(f, "CUESHEET"));  // no CUESHEET without chapters
     // CLOUD_SERVICE is always emitted (defaults to SoundCloud for Unknown).
     CHECK(hasKey(f, "CLOUD_SERVICE"));  // CLOUD_SERVICE always present
