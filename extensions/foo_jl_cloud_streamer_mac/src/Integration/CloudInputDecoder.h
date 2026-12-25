@@ -3,7 +3,7 @@
 #include "../fb2k_sdk.h"
 #include "cloud_streamer/TrackInfo.h"
 #include "../Core/CoreNamespace.h"
-#include "RangedStreamFile.h"
+#include "cloud_streamer/fb2k/RangedStreamFile.h"
 #include <optional>
 
 namespace cloud_streamer {

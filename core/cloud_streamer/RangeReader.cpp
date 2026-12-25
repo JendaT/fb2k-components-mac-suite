@@ -1,11 +1,11 @@
 //
-//  RangeReader.mm
-//  foo_jl_cloud_streamer_mac
+//  RangeReader.cpp
+//  cloud_streamer
 //
 //  Reads a web file in pieces, as if it were on disk
 //
 
-#include "RangeReader.h"
+#include "cloud_streamer/RangeReader.h"
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
@@ -14,12 +14,12 @@
 #include <map>
 #include <mutex>
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 namespace {
 
 constexpr int kAttempts = 3;
-constexpr double kAnswerSeconds = 30;
+constexpr auto kAnswerTime = std::chrono::seconds(30);
 constexpr auto kPoll = std::chrono::milliseconds(50);
 
 } // anonymous namespace
@@ -41,9 +41,9 @@ struct RangeReader::Shared {
     std::map<uint64_t, std::shared_ptr<Chunk>> chunks;  // the reader's own: no answer touches it
 };
 
-RangeReader::RangeReader(std::string link, RangeFetch fetch, LinkRefresh refresh)
+RangeReader::RangeReader(std::string link, RangeFetch fetch, LinkRefresh refresh, std::shared_ptr<Clock> clock)
     : m_link(std::move(link)), m_fetch(std::move(fetch)), m_refresh(std::move(refresh)),
-      m_shared(std::make_shared<Shared>()) {}
+      m_time(std::move(clock)), m_shared(std::make_shared<Shared>()) {}
 
 RangeReader::~RangeReader() = default;
 
@@ -69,9 +69,9 @@ std::shared_ptr<RangeReader::Chunk> RangeReader::chunkAt(uint64_t index) {
 
 // False when aborted. Without an answer in time the chunk stays undone.
 bool RangeReader::waitFor(const std::shared_ptr<Chunk>& chunk, const AbortCheck& aborting) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(kAnswerSeconds);
+    const auto deadline = m_time->continuous() + kAnswerTime;
     std::unique_lock<std::mutex> lock(m_shared->mutex);
-    while (!chunk->done && std::chrono::steady_clock::now() < deadline) {
+    while (!chunk->done && m_time->continuous() < deadline) {
         m_shared->answered.wait_for(lock, kPoll);
         if (chunk->done) break;
         lock.unlock();
@@ -88,7 +88,7 @@ void RangeReader::dropUnfinished() {
     });
 }
 
-RangeReader::Result RangeReader::load(uint64_t index, NSData* __strong& data, const AbortCheck& aborting) {
+RangeReader::Result RangeReader::load(uint64_t index, SharedBytes& data, const AbortCheck& aborting) {
     bool refreshed = false;
     for (int attempt = 1;; ++attempt) {
         if (aborting()) return Result::Aborted;
@@ -109,7 +109,7 @@ RangeReader::Result RangeReader::load(uint64_t index, NSData* __strong& data, co
             }
             const uint64_t offset = index * kChunkSize;
             const uint64_t left = response.totalSize > offset ? response.totalSize - offset : 0;
-            if (response.data.length == std::min(kChunkSize, left)) {
+            if ((response.data ? response.data->size() : 0) == std::min(kChunkSize, left)) {
                 m_size = response.totalSize;
                 data = response.data;
                 return Result::Ok;
@@ -139,8 +139,8 @@ RangeReader::Result RangeReader::load(uint64_t index, NSData* __strong& data, co
         if (attempt >= kAttempts || response.status == 404 || response.status == 416) return Result::Failed;
 
         // A short break, ended by an abort.
-        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(250 * attempt);
-        while (std::chrono::steady_clock::now() < until) {
+        const auto until = m_time->continuous() + std::chrono::milliseconds(250 * attempt);
+        while (m_time->continuous() < until) {
             if (aborting()) return Result::Aborted;
             std::unique_lock<std::mutex> lock(m_shared->mutex);
             m_shared->answered.wait_for(lock, kPoll);
@@ -162,7 +162,7 @@ void RangeReader::trim(uint64_t current) {
 }
 
 RangeReader::Result RangeReader::open(const AbortCheck& aborting) {
-    NSData* data = nil;
+    SharedBytes data;
     return load(0, data, aborting);
 }
 
@@ -171,13 +171,13 @@ RangeReader::Result RangeReader::read(uint64_t offset, void* buffer, size_t byte
     got = 0;
     while (got < bytes && offset < m_size) {
         const uint64_t index = offset / kChunkSize;
-        NSData* data = nil;
+        SharedBytes data;
         const Result result = load(index, data, aborting);
         if (result != Result::Ok) return result;
 
-        const size_t inChunk = (size_t)(offset - index * kChunkSize);
-        const size_t count = std::min(bytes - got, (size_t)data.length - inChunk);
-        std::memcpy((uint8_t*)buffer + got, (const uint8_t*)data.bytes + inChunk, count);
+        const size_t inChunk = static_cast<size_t>(offset - index * kChunkSize);
+        const size_t count = std::min(bytes - got, data->size() - inChunk);
+        std::memcpy(static_cast<uint8_t*>(buffer) + got, data->data() + inChunk, count);
         got += count;
         offset += count;
 
@@ -188,4 +188,4 @@ RangeReader::Result RangeReader::read(uint64_t offset, void* buffer, size_t byte
     return Result::Ok;
 }
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

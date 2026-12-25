@@ -1,5 +1,4 @@
 #import "CloudInputDecoder.h"
-#import "RangedStreamFile.h"
 #include "cloud_streamer/URLUtils.h"
 #import "../Core/CloudConfig.h"
 #include "cloud_streamer/CloudErrors.h"
@@ -7,7 +6,9 @@
 #include "cloud_streamer/YouTubeLink.h"
 #include "../Core/CoreNamespace.h"
 #include "cloud_streamer/TrackTagMapper.h"
+#include "../Services/RangeFetch.h"
 #import "../Services/StreamResolver.h"
+#include "Services.h"
 #include <algorithm>
 #include <chrono>
 #include <memory>
@@ -66,8 +67,9 @@ static RangedInput openYouTubeStream(service_ptr_t<input_decoder>& p_decoder, co
     const char* const contentType = webM ? "audio/webm" : "audio/mp4";
 
     service_ptr_t<RangedStreamFile> stream = fb2k::service_new<RangedStreamFile>();
-    stream->open(streamURL, contentType,
-                 [internalURL](const AbortCheck& aborting) { return freshLink(internalURL, aborting); }, p_abort);
+    stream->open(streamURL, contentType, fetchRange,
+                 [internalURL](const AbortCheck& aborting) { return freshLink(internalURL, aborting); },
+                 jl::makeClock(), p_abort);
     if (webM) stream->loadIndex(p_abort);
 
     pfc::list_t<input_entry::ptr> byPath, byType;

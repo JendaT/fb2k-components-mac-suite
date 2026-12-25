@@ -1,15 +1,14 @@
 //
-//  RangedStreamFile.mm
-//  foo_jl_cloud_streamer_mac
+//  RangedStreamFile.cpp
+//  cloud_streamer
 //
 //  A web stream as a seekable foobar2000 file, read through RangeReader
 //
 
-#include "RangedStreamFile.h"
-#include "../Services/RangeFetch.h"
+#include "cloud_streamer/fb2k/RangedStreamFile.h"
 #include <vector>
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 void RangedStreamFile::check(RangeReader::Result result) {
     switch (result) {
@@ -22,9 +21,9 @@ void RangedStreamFile::check(RangeReader::Result result) {
     }
 }
 
-void RangedStreamFile::open(const std::string& link, const char* contentType, LinkRefresh refresh,
-                            abort_callback& p_abort) {
-    m_reader = std::make_unique<RangeReader>(link, fetchRange, std::move(refresh));
+void RangedStreamFile::open(const std::string& link, const char* contentType, RangeFetch fetch,
+                            LinkRefresh refresh, std::shared_ptr<Clock> clock, abort_callback& p_abort) {
+    m_reader = std::make_unique<RangeReader>(link, std::move(fetch), std::move(refresh), std::move(clock));
     m_contentType = contentType;
     m_position = 0;
     check(m_reader->open([&p_abort] { return p_abort.is_aborting(); }));
@@ -76,4 +75,4 @@ bool RangedStreamFile::get_content_type(pfc::string_base& p_out) {
     return true;
 }
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

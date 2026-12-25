@@ -7,9 +7,10 @@
 
 #pragma once
 
-#include "../Core/RangeReader.h"
+#include "cloud_streamer/RangeReader.h"
+#include "../Core/CoreNamespace.h"
 
-namespace cloud_streamer {
+namespace cloud_streamer JL_HIDDEN {
 
 // For RangeReader: one HTTP range request, answered on a background queue.
 void fetchRange(const std::string& link, uint64_t offset, uint64_t length, RangeCompletion completion);

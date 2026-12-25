@@ -6,8 +6,9 @@
 //
 
 #include "RangeFetch.h"
+#include "Bridge.h"
 
-namespace cloud_streamer {
+namespace cloud_streamer JL_HIDDEN {
 
 // Nothing is kept on disk, and no cookies of the shared session go along.
 static NSURLSession* rangeSession() {
@@ -48,7 +49,7 @@ void fetchRange(const std::string& link, uint64_t offset, uint64_t length, Range
             } else if ([answer isKindOfClass:NSHTTPURLResponse.class]) {
                 NSHTTPURLResponse* http = (NSHTTPURLResponse*)answer;
                 response.status = (int)http.statusCode;
-                response.data = data;
+                response.data = std::make_shared<const jl::Bytes>(jl::bytes(data));
                 response.totalSize =
                     totalSizeFromContentRange([http valueForHTTPHeaderField:@"Content-Range"].UTF8String ?: "");
             }

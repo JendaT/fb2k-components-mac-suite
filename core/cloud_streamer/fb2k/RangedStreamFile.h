@@ -1,24 +1,25 @@
 //
 //  RangedStreamFile.h
-//  foo_jl_cloud_streamer_mac
+//  cloud_streamer
 //
 //  A web stream as a seekable foobar2000 file, read through RangeReader
 //
 
 #pragma once
 
-#include "../fb2k_sdk.h"
-#include "../Core/RangeReader.h"
-#include "../Core/WebMIndex.h"
+#include <SDK/foobar2000.h>
+#include "cloud_streamer/RangeReader.h"
+#include "cloud_streamer/WebMIndex.h"
 #include <memory>
 #include <string>
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 class RangedStreamFile : public file {
 public:
     // Before anything else. Throws when the stream can't be opened.
-    void open(const std::string& link, const char* contentType, LinkRefresh refresh, abort_callback& p_abort);
+    void open(const std::string& link, const char* contentType, RangeFetch fetch, LinkRefresh refresh,
+              std::shared_ptr<Clock> clock, abort_callback& p_abort);
 
     t_size read(void* p_buffer, t_size p_bytes, abort_callback& p_abort) override;
     void write(const void* p_buffer, t_size p_bytes, abort_callback& p_abort) override;
@@ -52,4 +53,4 @@ private:
     uint64_t m_skipEnd = 0;  // first cluster to here reads as one empty element, 0 = nothing hidden
 };
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

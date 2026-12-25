@@ -1,14 +1,15 @@
 //
 //  WebMIndex.h
-//  foo_jl_cloud_streamer_mac
+//  cloud_streamer
 //
 //  The seek index (Cues) at the start of a WebM file. foobar2000's reader
 //  doesn't use it: a seek walks every cluster from the start, which over the
-//  network is most of the file. Header-only, no SDK.
+//  network is most of the file. Header-only.
 //
 
 #pragma once
 
+#include "common/Base.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -16,7 +17,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 struct WebMIndex {
     struct Cue {
@@ -159,4 +160,4 @@ inline WebMIndex parseWebMIndex(const uint8_t* data, size_t length) {
     return index;
 }
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

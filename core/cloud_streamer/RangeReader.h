@@ -1,28 +1,27 @@
 //
 //  RangeReader.h
-//  foo_jl_cloud_streamer_mac
+//  cloud_streamer
 //
 //  Reads a web file in pieces, as if it were on disk. YouTube holds a plain
 //  download down to about twice the playing speed (30 KB/s, Dec 2026), which
 //  makes every start and seek wait for seconds; ranges come at full speed.
-//  Foundation only, the network comes in as a function: the unit tests run it
-//  with a fake one.
+//  The network comes in as a function: the unit tests run it with a fake one.
 //
 
 #pragma once
 
-#import <Foundation/Foundation.h>
+#include "common/DateTime.h"
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 struct RangeResponse {
     int status = 0;          // HTTP status, 0 = no answer
-    NSData* data = nil;
+    SharedBytes data;
     uint64_t totalSize = 0;  // the whole file's, from Content-Range
     std::string message;     // why there is no answer
 };
@@ -49,7 +48,7 @@ public:
 
     enum class Result { Ok, Aborted, Failed };
 
-    RangeReader(std::string link, RangeFetch fetch, LinkRefresh refresh);
+    RangeReader(std::string link, RangeFetch fetch, LinkRefresh refresh, std::shared_ptr<Clock> clock);
     ~RangeReader();
     RangeReader(const RangeReader&) = delete;
     RangeReader& operator=(const RangeReader&) = delete;
@@ -70,7 +69,7 @@ private:
     struct Shared;
 
     std::shared_ptr<Chunk> chunkAt(uint64_t index);  // starts its request when it isn't there yet
-    Result load(uint64_t index, NSData* __strong& data, const AbortCheck& aborting);
+    Result load(uint64_t index, SharedBytes& data, const AbortCheck& aborting);
     bool waitFor(const std::shared_ptr<Chunk>& chunk, const AbortCheck& aborting);
     void dropUnfinished();
     void trim(uint64_t current);
@@ -78,6 +77,7 @@ private:
     std::string m_link;
     const RangeFetch m_fetch;
     const LinkRefresh m_refresh;
+    const std::shared_ptr<Clock> m_time;
     const std::shared_ptr<Shared> m_shared;  // a late answer keeps it alive
     uint64_t m_size = 0;                     // 0 until open
     uint64_t m_clock = 0;
@@ -85,4 +85,4 @@ private:
     std::string m_error;
 };
 
-} // namespace cloud_streamer
+JL_COMPONENT_END
