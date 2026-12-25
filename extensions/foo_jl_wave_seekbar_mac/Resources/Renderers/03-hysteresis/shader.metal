@@ -249,6 +249,11 @@ inline float3 studio(float3 r, float aa, Scene sc, float3 accC, float spike, flo
 inline float3 shade(float2 q, Scene sc, constant U& u, const device float* st, texture2d<float> track, texture2d<float> hgt) {
     float2 iv = 1.0 / sc.size;
     float4 c = hgt.sample(smp, q * iv);
+    float shd = hgt.sample(smpMip, (q + float2(0, -0.35 * sc.L.P)) * iv, level(3.0)).b / sc.L.P;
+    float ao = exp(min(c.g, 0.0) / (3.5 * u.scale));
+    float3 tray = sc.bg * (1 + 0.5 * sc.dark * exp(-pow((q.y / u.h - 0.3) / 0.5, 2.0)));
+    tray *= (1 - 0.5 * saturate(shd * 1.4)) * (1 - 0.4 * ao);
+    if (c.g <= -0.7) return tray;                              // beside the fluid
     float hl = hgt.sample(smp, (q - float2(1, 0)) * iv).r, hr = hgt.sample(smp, (q + float2(1, 0)) * iv).r;
     float hu = hgt.sample(smp, (q - float2(0, 1)) * iv).r, hd = hgt.sample(smp, (q + float2(0, 1)) * iv).r;
     float2 gh = float2(hr - hl, hd - hu) * 0.5;
@@ -281,10 +286,6 @@ inline float3 shade(float2 q, Scene sc, constant U& u, const device float* st, t
     float mg = exp(-abs(dxp) / 70.0) * (0.35 + 1.4 * sc.bassE) * (0.25 + 0.75 * sc.playE);
     fluid += sc.hotC * mg * spike * (0.9 * pow(saturate(dot(r, lm)), 10.0) + 0.5 * pow(saturate(dot(n, lm)), 3.0) * (0.3 + 0.7 * c.a));
 
-    float shd = hgt.sample(smpMip, (q + float2(0, -0.35 * sc.L.P)) * iv, level(3.0)).b / sc.L.P;
-    float ao = exp(min(c.g, 0.0) / (3.5 * u.scale));
-    float3 tray = sc.bg * (1 + 0.5 * sc.dark * exp(-pow((q.y / u.h - 0.3) / 0.5, 2.0)));
-    tray *= (1 - 0.5 * saturate(shd * 1.4)) * (1 - 0.4 * ao);
     return mix(tray, fluid, cov);
 }
 
@@ -305,7 +306,10 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const d
     const int N = 28;
     float t = 0, tPrev = tMax, cMin = 1e3, tNear = 0; bool hit = false;
     float2 iv = 1.0 / sc.size;
-    if (T > 0.01) {
+    if (p.y > u.h * 0.5 && hgt.read(uint2(p)).g <= -1.5) {
+        // below the outline there is nothing further down either: the march would end here, next to the pixel itself
+        t = T > 0.01 ? tMax / float(N) / 32 : 0;
+    } else if (T > 0.01) {
         for (int i = 0; i <= N; ++i) {
             float ti = tMax * (1 - float(i) / float(N));
             float c = ti - hgt.sample(smp, (p + float2(0, ti * T)) * iv).r;

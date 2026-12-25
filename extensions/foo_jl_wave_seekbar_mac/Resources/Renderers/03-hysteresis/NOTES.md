@@ -60,7 +60,8 @@ Second version. The first one (a Swift-Hohenberg solver that grew a phase-locked
 5. `image`: marches the height field along a tilted view ray (28 steps + 4 bisections, soft silhouettes from the
    closest near miss), normals from the height field, Fresnel reflection of an analytic studio: overhead softbox, two
    strip lights, low far box, near accent wall, three upright tubes that draw the streaks down each cone. On erupted
-   fluid only: accent rim, the light of the kick wave, the magnet's hot glow.
+   fluid only: accent rim, the light of the kick wave, the magnet's hot glow. Below the outline nothing is marched (the
+   ray only leads further away from the fluid), and beside the fluid only the tray is shaded.
 
 ## Deviations from the concept
 
