@@ -8,7 +8,7 @@
 //  (W16). A sibling of PlaylistHost.h, not more of
 //  it, so what only reads a playlist (the viewport session and its test rig) needn't carry the
 //  rest. activePlaylist, itemCount and focusItem are the same on both, so a host that is both has
-//  one of each. No SDK here, so the commands can be tested against Tests/FakePlaylistHost.h.
+//  one of each. No SDK here, so the commands can be tested against tests/FakePlaylistHost.h.
 //
 //  Main thread only. A ref whose playlist is gone isn't an error: reads say it has nothing, and
 //  writes to it do nothing and say so where they return something.

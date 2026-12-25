@@ -41,9 +41,11 @@
 #include <optional>
 #include <string>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 class PlaylistViewportSession;
 class RoleTarget;
+JL_COMPONENT_END
+namespace simplaylist {
 class SdkPlaylistHost;
 }  // namespace simplaylist
 
@@ -84,7 +86,7 @@ class SdkPlaylistHost;
     SimPlaylistRoleBand *_band;
     std::optional<simplaylist::RoleBandState> _bandState;
     // A role panel's (jl_bind=role:browser, role:nowplaying, W14): its target, the router's playlist for the role
-    // (Integration/PanelTargets.h), which the binding category invalidates; null for every other panel. Not owned: the
+    // (core/simplaylist/PanelTargets.h), which the binding category invalidates; null for every other panel. Not owned: the
     // controller's _target holds it, set in -initWithParameters: and never changed. _panelRole is which role.
     simplaylist::RoleTarget *_roleTarget;
     simplaylist::PanelRole _panelRole;

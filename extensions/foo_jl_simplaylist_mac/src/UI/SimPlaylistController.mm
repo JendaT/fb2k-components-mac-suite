@@ -40,7 +40,7 @@
 #import "../Core/PlaylistCommands.h"
 #include "simplaylist/PlaylistChangeFlush.h"
 #include "simplaylist/PlaylistRef.h"
-#include "../Core/PlaylistViewportSession.h"
+#include "simplaylist/PlaylistViewportSession.h"
 #include "../Core/ShutdownGate.h"
 #include "simplaylist/SimPlaylistSettings.h"
 #include "simplaylist/StylePreview.h"
@@ -51,7 +51,7 @@
 #include "../Integration/GroupDetectionService.h"
 #include "../Integration/LayoutCache.h"
 #import "../Integration/DecorationCoordinator.h"
-#include "../Integration/PanelTargets.h"
+#include "simplaylist/PanelTargets.h"
 #import "../Integration/PlaylistCallbacks.h"
 #include "../Integration/PlayRouterService.h"
 #include "../Integration/PlaylistKindsService.h"
@@ -109,7 +109,7 @@
     // -initWithParameters:, after the session it asks for the playlist.
     PlaylistCommands *_commands;
     // The playlist a jl_bind=guid panel shows whichever is active (D205), or a role panel the router's playlist for its role
-    // (W14), Integration/PanelTargets.h; set on the session in -initWithParameters: and never changed; null for every other
+    // (W14), core/simplaylist/PanelTargets.h; set on the session in -initWithParameters: and never changed; null for every other
     // panel, which shows the active playlist as before. The session holds it by pointer and goes first
     // (SimPlaylistController+Private.h's ivars, _roleTarget among them, are destroyed before these).
     std::unique_ptr<simplaylist::PlaylistTarget> _target;

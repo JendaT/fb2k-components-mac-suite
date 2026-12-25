@@ -1,5 +1,5 @@
 //
-//  PlaylistViewportSession.mm
+//  PlaylistViewportSession.cpp
 //  foo_simplaylist_mac
 //
 //  See PlaylistViewportSession.h. Moved from SimPlaylistController.mm in S22 with its timers, which keep
@@ -8,15 +8,14 @@
 
 #include "PlaylistViewportSession.h"
 
-#include "simplaylist/OpenPathMarks.h"
-#include "simplaylist/SimPlaylistSettings.h"
-#include "CoreNames.h"
+#include "OpenPathMarks.h"
+#include "SimPlaylistSettings.h"
 
 #include <algorithm>
 #include <cmath>
 #include <utility>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 std::optional<RestoreIntent> restoreIntentFor(const PlaylistRef &ref, size_t count, std::optional<size_t> center,
                                               const std::optional<ScrollAnchor> &anchor, std::optional<size_t> focus) {
@@ -674,7 +673,8 @@ void PlaylistViewportSession::startContinuation(TrackListPtr tracks, const Playl
 }
 
 void PlaylistViewportSession::continuationDidFinish(const GroupLayoutPtr &full, const PlaylistRef &ref,
-                                                    size_t itemCount, uint64_t epoch, uint64_t marks) {
+                                                    [[maybe_unused]] size_t itemCount, uint64_t epoch,
+                                                    uint64_t marks) {
     m_job = Job::None;
     m_counts.corrections++;
     SPL_BEGIN(cont_merge);
@@ -739,7 +739,8 @@ void PlaylistViewportSession::validateWith(TrackListPtr tracks, const PlaylistRe
 }
 
 void PlaylistViewportSession::validationDidFinish(const GroupLayoutPtr &detected, const PlaylistRef &ref,
-                                                  bool finishingSync, uint64_t epoch, uint64_t marks) {
+                                                  [[maybe_unused]] bool finishingSync, uint64_t epoch,
+                                                  uint64_t marks) {
     m_job = Job::None;
     // Raw against raw. The view's arrays are filtered under hideSingle, so comparing those forced a reapply and a
     // cache rewrite on every switch-in, on any playlist with a single-subgroup group.
@@ -1259,4 +1260,4 @@ void PlaylistViewportSession::groupsChangedAt(const std::vector<IndexRange> &pos
     }
 }
 
-}  // namespace simplaylist
+JL_COMPONENT_END

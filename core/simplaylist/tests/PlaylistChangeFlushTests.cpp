@@ -7,7 +7,7 @@
 //  the bound callback's notes (D207) counted apart, with a delta of their own; and the marks a flush
 //  makes (flushMarkCounts: h_* for the panels' own callback's notes, b_edits for the bound one's).
 //  Then the helpers the callbacks turn the host's masks and orders with, against a plain walk. The
-//  order the panels see it in is the viewport tables' (Tests/PlaylistViewportSessionTests.mm, q and
+//  order the panels see it in is the viewport tables' (tests/PlaylistViewportSessionTests.cpp, q and
 //  r, and the bound ones).
 //
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.

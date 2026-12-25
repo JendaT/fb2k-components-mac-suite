@@ -1,5 +1,5 @@
 //
-//  PlaylistViewportSessionTests.mm
+//  PlaylistViewportSessionTests.cpp
 //  foo_simplaylist_mac
 //
 //  The M2 sequence tables: lists of host operations, and where the viewport ends, what got
@@ -38,9 +38,7 @@
 //  or focus change goes to every panel with where it was heard, and a panel acts on it only if its session takes it
 //  (takesChangeIn), as the controller's handlers do; the panels' own callback's carries the active playlist only while
 //  a playlist is watched, as PlaylistCallbacks.mm reads it only while the bound callback exists. One table drives W5's
-//  GuidTarget (Integration/PanelTargets.h), the real class, on the fake host.
-//
-//  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
+//  GuidTarget (PanelTargets.h), the real class, on the fake host.
 //
 
 #include "simplaylist/CachedLayout.h"
@@ -50,12 +48,11 @@
 #include "simplaylist/PlaylistChangeFlush.h"
 #include "simplaylist/PlaylistDelta.h"
 #include "simplaylist/PlaylistTarget.h"
-#include "../src/Core/PlaylistViewportSession.h"
+#include "simplaylist/PlaylistViewportSession.h"
 #include "simplaylist/SimPlaylistSettings.h"
-#include "../src/Core/CoreNames.h"
-#include "../src/Integration/PanelTargets.h"
+#include "simplaylist/PanelTargets.h"
 #include "FakePlaylistHost.h"
-#import "TestHarness.h"
+#include "TestHarness.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -67,7 +64,7 @@
 #include <unordered_map>
 #include <vector>
 
-using namespace simplaylist;
+using namespace jl::simplaylist;
 using namespace simplaylist_test;
 
 namespace {
@@ -6846,7 +6843,7 @@ void tableBound() {
         CHECK_EQ(r.activeOpens, 0, "no activeOpened");
     }
 
-    // W5's GuidTarget (Integration/PanelTargets.h), what a jl_bind=guid panel is given: the playlist while the host has
+    // W5's GuidTarget (PanelTargets.h), what a jl_bind=guid panel is given: the playlist while the host has
     // it, and an empty list once it's removed, with nothing reopened by the flushes after (K9).
     g_context = "bound: a GuidTarget, its playlist removed";
     {

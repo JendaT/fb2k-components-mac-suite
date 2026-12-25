@@ -2,7 +2,7 @@
 //  PlaylistCommandsTests.mm
 //  foo_simplaylist_mac
 //
-//  PlaylistCommands against Tests/FakePlaylistHost.h: the selection push (one hop later, checked again by ref and
+//  PlaylistCommands against core/simplaylist/tests/FakePlaylistHost.h: the selection push (one hop later, checked again by ref and
 //  count, out-of-range indices dropped, focus read after the hop and pushed first), the focus echo shared by every
 //  panel with a weak pusher, the press's token compared by track identity, the host's selection and focus read for the
 //  view, the gate, and commands gone before their hop; undo and redo on the active playlist with no gate, as the view's
@@ -31,7 +31,7 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #import "../src/Core/PlaylistCommands.h"
-#include "FakePlaylistHost.h"
+#include "simplaylist/tests/FakePlaylistHost.h"
 #import "TestHarness.h"
 
 #include <cstdlib>

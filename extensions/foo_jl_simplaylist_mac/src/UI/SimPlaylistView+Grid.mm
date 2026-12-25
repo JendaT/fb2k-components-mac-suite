@@ -70,7 +70,7 @@
 #include "../Core/OpenPathTimers.h"
 #import "../Core/PlaylistLayoutModel.h"
 #import "../Core/PlaylistSelectionModel.h"
-#include "../Core/PlaylistViewportSession.h"
+#include "simplaylist/PlaylistViewportSession.h"
 #if SIMPLAYLIST_PROBE
 #import "../Integration/OpenPathProbe.h"
 #endif

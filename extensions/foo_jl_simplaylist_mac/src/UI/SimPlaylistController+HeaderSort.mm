@@ -18,7 +18,7 @@
 #include "simplaylist/PlaylistChangeFlush.h"
 #include "../Core/CoreNames.h"
 #import "../Core/PlaylistCommands.h"
-#include "../Core/PlaylistViewportSession.h"
+#include "simplaylist/PlaylistViewportSession.h"
 #include "../Core/ShutdownGate.h"
 #import "../Integration/PlaylistCallbacks.h"
 #include "../Integration/SDKGuard.h"

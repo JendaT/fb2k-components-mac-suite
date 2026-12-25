@@ -158,7 +158,7 @@ bool queueFound(metadb_handle_list_cref tracks);
 // W14's role panels take SimPlaylist's own types here, never the router's: a parameter of a jl_router type would put the
 // router's namespace into an exported symbol's mangled name, which D218's nm gate holds to none.
 
-// The role's playlist now, the router's find (W14's role panels, through Integration/PanelTargets.h's RoleTarget): none in
+// The role's playlist now, the router's find (W14's role panels, through core/simplaylist/PanelTargets.h's RoleTarget): none in
 // mode 0, with nothing read; in mode 1 it reads every playlist's role property, and may write the owner record (a K3
 // re-link, a copy met), as the router's own refresh would. Main.
 std::optional<size_t> findRole(PanelRole role);

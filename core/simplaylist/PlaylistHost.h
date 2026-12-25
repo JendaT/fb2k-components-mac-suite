@@ -4,7 +4,7 @@
 //
 //  What the viewport and the layout cache ask the host about a playlist, by identity. A slice
 //  of playlist_manager, not a wrapper for it: it grows when something needs more. No SDK here,
-//  so tests can run against Tests/FakePlaylistHost.h. Integration/SdkPlaylistHost.h is the
+//  so tests can run against tests/FakePlaylistHost.h. Integration/SdkPlaylistHost.h is the
 //  real one. What list operations ask and do is its sibling, PlaylistEditHost.h.
 //
 

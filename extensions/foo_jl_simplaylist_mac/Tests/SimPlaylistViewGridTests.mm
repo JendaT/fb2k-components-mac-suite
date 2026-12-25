@@ -45,7 +45,7 @@
 #include "simplaylist/DisplayStyle.h"
 #include "simplaylist/GridLayout.h"
 #include "../src/Core/CoreNames.h"
-#include "../src/Core/PlaylistViewportSession.h"
+#include "simplaylist/PlaylistViewportSession.h"
 
 #include <algorithm>
 #include <cmath>

@@ -8,7 +8,8 @@
 
 #pragma once
 
-#include "../Core/PlaylistViewportSession.h"
+#include "simplaylist/PlaylistViewportSession.h"
+#include "../Core/CoreNames.h"
 
 namespace simplaylist {
 

@@ -22,7 +22,7 @@
 //
 //  It works through what the panel gives it: the host (PlaylistHost), detection (LayoutDetector), the
 //  stores for positions and layouts, and the controller's side, which keeps the clip view, the view and
-//  the SDK calls: ViewportProbe, LayoutSink and PanelHooks. Tests/PlaylistViewportSessionTests.mm drives
+//  the SDK calls: ViewportProbe, LayoutSink and PanelHooks. tests/PlaylistViewportSessionTests.cpp drives
 //  this class with fakes for all of them.
 //
 //  No SDK here. Main thread only.
@@ -30,16 +30,16 @@
 
 #pragma once
 
-#include "simplaylist/CachedLayout.h"
-#include "simplaylist/DetectionCore.h"
-#include "simplaylist/GroupLayout.h"
-#include "simplaylist/PlaylistChangeFlush.h"
-#include "simplaylist/PlaylistDelta.h"
-#include "simplaylist/PlaylistHost.h"
-#include "simplaylist/PlaylistRef.h"
-#include "simplaylist/PlaylistTarget.h"
-#include "CoreNames.h"
-#include "simplaylist/ScrollAnchorCodec.h"
+#include "CachedLayout.h"
+#include "DetectionCore.h"
+#include "GroupLayout.h"
+#include "PlaylistChangeFlush.h"
+#include "PlaylistDelta.h"
+#include "PlaylistHost.h"
+#include "PlaylistRef.h"
+#include "PlaylistTarget.h"
+#include "ScrollAnchorCodec.h"
+#include "common/Base.h"
 
 #include <cmath>
 #include <cstddef>
@@ -51,7 +51,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 // Where a list lands once it opens. "Established" means there is none waiting: the viewport then shows
 // the user's position, and only then may an anchor be taken from it.
@@ -568,4 +568,4 @@ private:
     std::shared_ptr<char> m_alive;
 };
 
-}  // namespace simplaylist
+JL_COMPONENT_END

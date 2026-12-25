@@ -12,7 +12,7 @@
 //  Each was the controller's, the menu's or the view's, and moved verbatim: the same checks, the
 //  same host calls in the same order, quirks kept (BACKLOG.md, "Found in the phase 4 design read").
 //  Foundation only, no SDK and no view, so Tests/PlaylistCommandsTests.mm drives it against
-//  Tests/FakePlaylistHost.h.
+//  core/simplaylist/tests/FakePlaylistHost.h.
 //
 //  The panel's playlist is its target (p7-design 3.3, D206): a bound panel's names a playlist whichever one is
 //  active, and acts on it by identity. With no target, which is every panel but a bound one, it's the active

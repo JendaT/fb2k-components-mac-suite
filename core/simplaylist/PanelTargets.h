@@ -7,23 +7,23 @@
 //  play router's playlist for that role. A panel with no jl_bind, jl_bind=active, or a jl_bind that doesn't parse
 //  (Unknown) has no target and shows the active playlist, which is today's code path.
 //
-//  No SDK: GuidTarget asks the panel's PlaylistHost, so Tests/PlaylistViewportSessionTests.mm drives it on the fake host;
-//  RoleTarget asks a function the controller gives it, the router's find (Tests/RolePanelPlanTests.cpp gives a fake).
+//  No SDK: GuidTarget asks the panel's PlaylistHost, so tests/PlaylistViewportSessionTests.cpp drives it on the fake host;
+//  RoleTarget asks a function the controller gives it, the router's find (the component's Tests/RolePanelPlanTests.cpp gives a fake).
 //  Main thread only, as the session that asks them is.
 //
 
 #pragma once
 
-#include "simplaylist/PlaylistHost.h"
-#include "simplaylist/PlaylistRef.h"
-#include "simplaylist/PlaylistTarget.h"
-#include "../Core/CoreNames.h"
+#include "PlaylistHost.h"
+#include "PlaylistRef.h"
+#include "PlaylistTarget.h"
+#include "common/Base.h"
 
 #include <functional>
 #include <optional>
 #include <utility>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 // The playlist with this GUID while the host has it, otherwise none: a removed playlist doesn't come back, as a recycler
 // restore or a duplicate gets a new GUID, so a panel bound to it shows an empty list from then on (D205). Nothing is
@@ -75,4 +75,4 @@ private:
     std::optional<PlaylistRef> m_ref;
 };
 
-}  // namespace simplaylist
+JL_COMPONENT_END

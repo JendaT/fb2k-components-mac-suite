@@ -11,7 +11,7 @@
 #import "SimPlaylistFindBar.h"
 #import "SimPlaylistView.h"
 #include "../fb2k_sdk.h"
-#include "../Core/PlaylistViewportSession.h"
+#include "simplaylist/PlaylistViewportSession.h"
 #include "../Integration/PlaylistFindIndex.h"
 #include "../Integration/SdkPlaylistHost.h"
 

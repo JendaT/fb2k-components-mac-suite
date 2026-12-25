@@ -9,7 +9,7 @@
 //  the same marks. The controller owns this, the watcher and everything either holds, and sets what they hold once.
 //
 //  Uses the SDK (the playing item, the selection holder), so it has no unit tests; the session's side of these
-//  interfaces is tested with fakes in Tests/PlaylistViewportSessionTests.mm, and what the holder is told when
+//  interfaces is tested with fakes in core/simplaylist/tests/PlaylistViewportSessionTests.cpp, and what the holder is told when
 //  (core/simplaylist/SelectionHolderPolicy.h) over a fake holder in Tests/SelectionHolderPolicyTests.cpp.
 //
 
@@ -17,7 +17,7 @@
 
 #import <Cocoa/Cocoa.h>
 #include "../fb2k_sdk.h"
-#include "../Core/PlaylistViewportSession.h"
+#include "simplaylist/PlaylistViewportSession.h"
 #include "simplaylist/SelectionHolderPolicy.h"
 #include "../Core/CoreNames.h"
 

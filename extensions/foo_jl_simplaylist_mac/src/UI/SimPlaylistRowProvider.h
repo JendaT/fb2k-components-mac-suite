@@ -23,8 +23,10 @@
 #include <memory>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 class PlaylistViewportSession;
+JL_COMPONENT_END
+namespace simplaylist {
 class SdkPlaylistHost;
 }  // namespace simplaylist
 

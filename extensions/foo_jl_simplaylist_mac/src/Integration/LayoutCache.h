@@ -11,7 +11,7 @@
 
 #include "../Core/ArtStore.h"
 #include "../Core/GroupCacheStore.h"
-#include "../Core/PlaylistViewportSession.h"
+#include "simplaylist/PlaylistViewportSession.h"
 #include "simplaylist/ShowHold.h"
 #include "../Core/CoreNames.h"
 

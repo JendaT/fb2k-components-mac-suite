@@ -24,7 +24,7 @@
 #import "SimPlaylistView.h"
 #import "../Core/ColumnDefinition.h"
 #import "../Core/SimPlaylistNotifications.h"
-#include "../Core/PlaylistViewportSession.h"
+#include "simplaylist/PlaylistViewportSession.h"
 #include "simplaylist/WelcomeSheetPolicy.h"
 #include "../Core/CoreNames.h"
 #import "../Integration/PlaylistCallbacks.h"

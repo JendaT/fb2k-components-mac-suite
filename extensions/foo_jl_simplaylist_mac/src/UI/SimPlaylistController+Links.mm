@@ -10,7 +10,7 @@
 #import "SimPlaylistController+Private.h"
 #import "SimPlaylistMenuSearch.h"
 #import "SimPlaylistView.h"
-#include "../Core/PlaylistViewportSession.h"
+#include "simplaylist/PlaylistViewportSession.h"
 #include "simplaylist/SearchFold.h"
 #include "simplaylist/TagValues.h"
 #include "../Core/CoreNames.h"

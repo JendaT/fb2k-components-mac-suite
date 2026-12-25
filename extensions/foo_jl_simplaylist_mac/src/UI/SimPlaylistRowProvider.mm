@@ -20,7 +20,7 @@
 #include "../Core/OpenPathTimers.h"
 #include "simplaylist/PlaylistRef.h"
 #include "../Core/CoreNames.h"
-#include "../Core/PlaylistViewportSession.h"
+#include "simplaylist/PlaylistViewportSession.h"
 #include "../Core/ShutdownGate.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Integration/DecorationCoordinator.h"

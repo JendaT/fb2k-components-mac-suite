@@ -11,7 +11,7 @@
 #import "SimPlaylistView.h"
 #include "simplaylist/PanelHostParams.h"
 #include "../Core/CoreNames.h"
-#include "../Core/PlaylistViewportSession.h"
+#include "simplaylist/PlaylistViewportSession.h"
 #include "../Integration/SDKGuard.h"
 #import "../Integration/StatusHost.h"
 
