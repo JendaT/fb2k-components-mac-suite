@@ -27,10 +27,12 @@ inline bool isNear(const std::string& a, const std::string& b, double tolerance 
     return !(right >> y);
 }
 
-// A line that starts with "scene " names what follows it. With JL_RECORD set the file is written first: only for a
+// A line that starts with "scene " names what follows it. Compiled with -DJL_RECORD the file is written first: only for a
 // change that is meant to show. `asExpected` leaves out what the code under test doesn't tell.
 inline void compareWithFile(const std::string& path, const std::string& text, std::string (*asExpected)(std::string line) = [](std::string line) { return line; }) {
-    if (std::getenv("JL_RECORD")) std::ofstream(path, std::ios::binary) << text;
+#ifdef JL_RECORD
+    std::ofstream(path, std::ios::binary) << text;
+#endif
     std::ifstream file(path, std::ios::binary);
     CHECK(file.good());
     std::vector<std::string> expected = linesOf(file);
