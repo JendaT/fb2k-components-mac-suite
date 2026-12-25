@@ -40,7 +40,8 @@ private:
     std::string key_;                                              // as pages_ knows it, empty until it has told something
     enum class Shown { Before, Loading, Page, Message } shown_ = Shown::Before;   // of this artist. Before: what was there still is
     std::optional<ArtistPage> page_;                               // while one is shown, as pages_ told it
-    BiographySource textOf_ = BiographySource::Unknown;            // which the user picked
+    std::optional<ArtistIdentity> who_;                            // the artist told last, with the ID if it was ever known
+    BiographySource textOf_ = BiographySource::Unknown;            // which the user picked for this artist
     TimerToken settle_, spinner_, interest_;
 };
 JL_COMPONENT_END

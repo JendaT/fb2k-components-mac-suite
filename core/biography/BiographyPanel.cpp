@@ -1,5 +1,6 @@
 #include "biography/BiographyPanel.h"
 #include "biography/BiographyText.h"
+#include "biography/Names.h"
 JL_COMPONENT_BEGIN(biography)
 namespace {
 constexpr Millis kSettle{300};                                     // while the user skips through tracks
@@ -18,6 +19,7 @@ void BiographyPanel::setTrack(const std::optional<ArtistQuery>& track) {
         interest_.reset();
         track_ = track;
         key_.clear();
+        who_.reset();
         showMessage(track ? std::string(kNoArtistTag) : emptyMessage({}), false);
         return;
     }
@@ -29,7 +31,6 @@ void BiographyPanel::setTrack(const std::optional<ArtistQuery>& track) {
 
 void BiographyPanel::lookUp() {
     key_.clear();
-    textOf_ = BiographySource::Unknown;
     shown_ = Shown::Before;
     spinner_ = executor_->after(kNoSpinner, [this] { showLoading(); });
     interest_ = pages_->show(*track_, [this](const ArtistPage& page) { told(page); });
@@ -37,6 +38,10 @@ void BiographyPanel::lookUp() {
 
 void BiographyPanel::told(const ArtistPage& page) {
     key_ = page.who.key();
+    // Each lookup starts with the name alone.
+    const bool same = who_ && (who_->mbid && page.who.mbid ? who_->key() == key_ : nameKey(who_->name) == nameKey(page.who.name));
+    if (!same) textOf_ = BiographySource::Unknown;
+    if (!same || page.who.mbid) who_ = page.who;
     if (page.hasContent()) {
         page_ = page;
         showPage();

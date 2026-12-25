@@ -284,6 +284,30 @@ TEST(another_source_s_text) {
     CHECK(w.after("Quiet Harbour").starts_with("PAGE Quiet Harbour: www"));   // but not for the next artist, or this one later
 }
 
+TEST(the_picked_text_stays_with_the_artist) {
+    World w;
+    w.wikipedia(std::string(400, 'w'));
+    const auto show = [&](const std::string& artist, const std::string& album) {
+        w.panel->setTrack(by(artist, album));
+        w.pass(9000);
+        return w.view.take();
+    };
+    show("Quiet Harbour", "Floods");
+    w.panel->pickText(BiographySource::LastFm);
+    w.view.take();
+    CHECK_EQ(show("Quiet Harbour", "Tides"), kWhole);
+    CHECK_EQ(show("quiet harbour", ""), kWhole);
+    // Another artist of that name.
+    const std::string other = "b0000000-0000-0000-0000-000000000000";
+    w.panel->setTrack(ArtistQuery{.artists = {{.name = "Quiet Harbour", .mbid = other}}});
+    w.pass(9000);
+    CHECK(w.view.take().find("PAGE Quiet Harbour: www") != std::string::npos);
+    // Another name.
+    w.panel->pickText(BiographySource::LastFm);
+    w.knows("Echo", "Loud songs.");
+    CHECK(show("Echo", "").find("PAGE Echo: www") != std::string::npos);
+}
+
 TEST(the_artist_changes_while_the_lightbox_is_open) {
     World w;
     w.after("Quiet Harbour");
