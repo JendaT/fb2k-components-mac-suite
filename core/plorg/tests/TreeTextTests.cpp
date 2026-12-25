@@ -198,6 +198,18 @@ int main() {
         CHECK_EQ(read.roots.at(0)->name, "", "empty quoted playlist name -> empty string");
     }
 
+    // --- Names that the file can't hold ---
+    {
+        g_context = "lost-names";
+        // A line break ends the line, so the name loses what comes after it.
+        CHECK(treesEqual(parseTreeFile(treeText({playlistWith("A\nB")}, std::nullopt)).roots, {playlistWith("\"A")}), "line break in a name");
+        // A quote joined by a combining mark is not escaped, but the file is read by the same rule.
+        const Nodes marked = {playlistWith("A\"\u0301B")};
+        const std::string text = treeText(marked, std::nullopt);
+        CHECK(text.find("\"A\"\u0301B\"") != std::string::npos, "quote with a mark is written as it is");
+        CHECK(treesEqual(parseTreeFile(text).roots, marked), "and comes back");
+    }
+
     printf("TreeTextTests: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
