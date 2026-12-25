@@ -49,10 +49,11 @@ Get credentials at: https://www.last.fm/api/account/create
 ```
 foo_jl_scrobble_mac/
 ├── src/
-│   ├── Core/           # Scrobble logic, API client, cache
-│   ├── LastFm/         # Last.fm API, SecretConfig.h.template
-│   ├── UI/             # Preferences controller
-│   ├── Integration/    # SDK registration, playback callbacks
+│   ├── Core/           # A play as the saved queue has it
+│   ├── LastFm/         # API credentials, SecretConfig.h.template
+│   ├── Services/       # The saved queue's file
+│   ├── UI/             # Preferences page and stats widget: controls and drawing
+│   ├── Integration/    # SDK registration, start of the scrobbler
 │   ├── fb2k_sdk.h
 │   └── Prefix.pch
 ├── Resources/
@@ -64,6 +65,8 @@ foo_jl_scrobble_mac/
 ├── CHANGELOG.md
 └── README.md
 ```
+
+Scrobbling, the Last.fm API, the saved settings and what the widget and the page show are in `core/scrobble` at the repository root.
 
 ## Features
 

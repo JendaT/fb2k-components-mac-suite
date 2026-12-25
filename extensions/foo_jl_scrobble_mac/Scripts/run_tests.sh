@@ -29,9 +29,6 @@ mac_test() {
         -o "$TEST_BUILD_DIR/$program"
 }
 
-echo "==> Compiling unit tests (Models)..."
-mac_test model_facade_tests ModelFacadeTests.mm Core/ScrobbleTrack.mm
-
 echo "==> Compiling unit tests (Calendar)..."
 mac_test system_calendar_tests SystemCalendarTests.mm ../../../shared/mac/MacCalendar.mm
 
@@ -62,7 +59,6 @@ echo "==> Compiling unit tests (Colours)..."
 mac_test color_utils_tests ColorUtilsTests.mm
 
 echo "==> Running unit tests..."
-"$TEST_BUILD_DIR/model_facade_tests"
 "$TEST_BUILD_DIR/system_calendar_tests"
 "$TEST_BUILD_DIR/track_archive_tests"
 "$TEST_BUILD_DIR/scrobble_cache_tests"

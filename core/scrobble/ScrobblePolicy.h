@@ -3,7 +3,7 @@
 //  foo_jl_scrobble_mac
 //
 //  Pure submission-failure policy: maps a Last.fm error to the action the
-//  service must take, and owns the exponential backoff schedule. No state,
+//  Submitter must take, and owns the exponential backoff schedule. No state,
 //  no singletons; unit-testable.
 //
 
@@ -15,7 +15,7 @@
 
 JL_COMPONENT_BEGIN(scrobble)
 
-/// What ScrobbleService should do about a failed batch submission
+/// What the Submitter should do about a failed batch submission
 enum ScrobbleErrorAction {
     ScrobbleErrorActionReauth,   // Session dead: sign out, requeue tracks
     ScrobbleErrorActionSuspend,  // API key rejected: stop calling, requeue tracks

@@ -7,12 +7,12 @@
 
 #import <AppKit/AppKit.h>
 
-#import "ScrobbleEvents.h"
 #import "../LastFm/LastFmCredentials.h"
 #import "../Services/ScrobbleQueueFile.h"
 
 #include "Bridge.h"
 #include "Services.h"
+#include "scrobble/Scrobbler.h"
 
 using namespace jl::scrobble;
 
@@ -28,10 +28,8 @@ static Scrobbler *makeScrobbler() {
     host.isPicture = [](const jl::Bytes &data) {
         return [[NSImage alloc] initWithData:[NSData dataWithBytes:data.data() length:data.size()]] != nil;
     };
-    auto *scrobbler = new Scrobbler(*services, std::make_shared<ScrobbleQueueFile>(ScrobbleQueueFile::defaultPath()),
-                                    ApiKeys{LastFm::kApiKey, LastFm::kApiSecret}, std::move(host));
-    static const std::shared_ptr<void> events = ScrobblePostEvents(*scrobbler);
-    return scrobbler;
+    return new Scrobbler(*services, std::make_shared<ScrobbleQueueFile>(ScrobbleQueueFile::defaultPath()),
+                         ApiKeys{LastFm::kApiKey, LastFm::kApiSecret}, std::move(host));
 }
 
 // Never deleted: timers and replies may still come while the process ends

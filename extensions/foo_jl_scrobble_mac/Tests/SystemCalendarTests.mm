@@ -6,7 +6,8 @@
 //  clocks change
 //
 
-#import "../src/Core/CoreBridge.h"
+#include "Bridge.h"
+#include "Services.h"
 
 #include <random>
 

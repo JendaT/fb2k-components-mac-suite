@@ -4,7 +4,8 @@
 //
 //  The file with the plays that wait to be sent. fixtures/queue_1.4.1.plist
 //  was written by the code of release 1.4.1; it has to stay readable, and what
-//  is written has to stay the same for that release.
+//  is written has to stay the same for that release. What a track's values mean
+//  is tested in core/scrobble/tests.
 //
 
 #import <Foundation/Foundation.h>
@@ -108,6 +109,43 @@ TEST(writes_the_same_values_from_the_core) {
         CHECK([released.firstObject[@"artist"] isEqual:@"Vela Norn & Co"]);
         CHECK([released.firstObject[@"$class"] isEqual:@"ScrobbleTrack"]);
         CHECK([codedTracks(archived(tracks)) isEqual:released]);
+    }
+}
+
+TEST(scrobble_track) {
+    @autoreleasepool {
+        ScrobbleTrack *t = [[ScrobbleTrack alloc] initWithArtist:@"A" title:@"T" duration:180];
+        CHECK(t.isValid);
+        CHECK_EQ(t.submissionId.length, 36);
+        CHECK([t.displayDescription isEqualToString:@"A - T"]);
+        t.timestamp = 1751000000;
+        CHECK([t.deduplicationKey isEqualToString:@"A|T|1751000000"]);
+        t.timestamp = static_cast<int64_t>(time(nullptr)) + 3600;       // isValid reads the wall clock
+        CHECK(!t.isValid);
+        CHECK(![[ScrobbleTrack alloc] init].isValid);
+    }
+}
+
+TEST(every_field_reaches_the_core_and_back) {
+    @autoreleasepool {
+        jl::scrobble::Track track;
+        track.artist = "Ko\u017Eich";
+        track.title = "\U0001F3B5";
+        track.album = "";
+        track.trackNumber = -1;
+        track.musicBrainzId = "id";
+        track.duration = 222;
+        track.timestamp = 1751000000;
+        track.submissionId = "X1";
+        track.status = jl::scrobble::Track::Status::Failed;
+        track.retryCount = 4;
+        CHECK([ScrobbleTrack trackWithCoreTrack:track].coreTrack == track);
+        track.album.reset();
+        track.albumArtist = "R\u016Fzn\u00ED";
+        track.lastError = "e";
+        CHECK([ScrobbleTrack trackWithCoreTrack:track].coreTrack == track);
+        CHECK([[ScrobbleTrack trackWithCoreTrack:track] copy] != nil);
+        CHECK([[[ScrobbleTrack trackWithCoreTrack:track] copy] coreTrack] == track);
     }
 }
 

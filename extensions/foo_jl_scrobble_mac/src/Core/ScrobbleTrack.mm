@@ -6,7 +6,8 @@
 //
 
 #import "ScrobbleTrack.h"
-#import "CoreBridge.h"
+
+#include "Bridge.h"
 
 @implementation ScrobbleTrack
 
