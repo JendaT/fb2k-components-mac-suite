@@ -524,7 +524,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
         [_delegate playlistView:self visibleWidthDidChange:width];
     }
     [self updateDocumentSize];
-    if (_grid.clipDepth > 0) [self grid_clipFrameChangeEnded];
+    if (_grid.widthChanging()) [self grid_clipFrameChangeEnded];
     // A bounds notification doesn't come for a size the frame brought, and what's in view has changed all the same.
     [self markArtColumnOutsideView];
 }
@@ -548,7 +548,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 - (void)applyDisplayLayout:(const simplaylist::DisplayLayout &)layout {
     [_layout setDisplayLayout:layout];
     _groupHeaders = simplaylist::arrayOf(layout.groupHeaders);
-    if (_grid.openStart >= 0) [self grid_keepOpenGroupAcrossPush];  // Grid's open group, while a detected group starts there
+    [self grid_rowsChanged];  // in any style
 
     SPL_BEGIN(apply_cache);
     [_layout rebuildPaddingCache];
@@ -943,7 +943,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
 
 // Header style 3 (p9s-design G2): its badges are under the covers (drawInlineHeaderForGroup:), and with no header rows
 // the row range the draw prepares names no group. So the groups those rows meet, detected ones only, go to the data source
-// for their group decorations, as Grid's captions' do (grid_prepareGroupDecorationsForRect:layout:). Only where the draw
+// for their group decorations, as Grid's captions' do (GridPaintRules.h's albumsAhead). Only where the draw
 // puts the covers and their text: with no group column there's nothing to show a badge in.
 - (void)prepareInlineHeaderDecorationsForRows:(simplaylist::RowSpan)rows geometry:(const simplaylist::ListGeometry &)geometry {
     const NSRange groups = simplaylist::nsRange(geometry.detectedGroupsOf(rows));
@@ -1736,19 +1736,14 @@ static CGImageRef albumGlowMask() {
     [_selection keepPressIfTrackIsAt:^id(NSInteger playlistIndex) {
         return [weakSelf trackAtPlaylistIndex:playlistIndex];
     }];
-    if (_selection.pressedPlaylistIndex < 0) _grid.pressedTileStart = -1;  // Grid's tile press: that press's index
-    _grid.toggledTileStart = -1;  // a double-click's tile, by index with no track: it may be another group's now
     [self links_dropPressed];     // a link's press (K6): likewise
     [self edit_tracksMayHaveChanged];
-    [self grid_tracksMayHaveChanged];  // Grid's anchor hint, while its index still gives its track
+    [self grid_tracksMayHaveChanged];
 }
 
 - (void)dropPress {
     [_selection dropPress];
-    _grid.pressedTileStart = _grid.toggledTileStart = -1;  // Grid's tile press and double-click's tile (Y11)
-    _grid.hint.valid = false;  // Grid's anchor hint and the track it took, one of the host's handles too (Y9)
-    _grid.hint.track = nil;
-    _grid.openTrack = nil;  // and the open group's track: a push after this would close the group
+    _grid.letGoOfTracks();  // the host's handles, which mustn't outlive on_quit
 }
 
 - (nullable id)trackAtPlaylistIndex:(NSInteger)playlistIndex {
@@ -1790,9 +1785,7 @@ static CGImageRef albumGlowMask() {
 - (void)setPlaylistToken:(NSString *)token {
     if (_playlistToken != token && ![_playlistToken isEqualToString:token]) {
         _selection.anchorIndex = -1;
-        _grid.openStart = -1;  // Grid's open group is the playlist's it was opened in, in any style (p6-design 2.4)
-        _grid.openTrack = nil;  // and the track it opened on, one of the host's handles
-        _grid.pressedTileStart = _grid.toggledTileStart = -1;  // and its tile press and double-click's tile (Y11)
+        _grid.otherPlaylist();  // in any style
         _movesAsCopies = -1;  // a drag over the view is over another playlist now
     }
     _playlistToken = [token copy];
@@ -2691,7 +2684,7 @@ static BOOL isDeleteKey(unichar key) {
 }
 
 - (NSInteger)probeGridOpenStart {
-    return _grid.openStart;
+    return (NSInteger)_grid.openStart();
 }
 
 - (NSInteger)probeGridGroupStartBeside:(NSInteger)playlistIndex {

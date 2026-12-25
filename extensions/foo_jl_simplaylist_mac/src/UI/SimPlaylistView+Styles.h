@@ -4,8 +4,7 @@
 //
 //  The view's display style state (p6-design section 2.2): a class extension, imported by SimPlaylistView.mm, whose
 //  @implementation synthesizes it, and by the style category files. Apart from the view's own extension, so List's
-//  lines stay as they are. Grid's state is one C++ struct ivar, GridViewState, which the main @implementation constructs
-//  and destroys with the view and the Grid file reads and writes.
+//  lines stay as they are. Grid's state is one C++ ivar, core/simplaylist/GridViewModel.h's.
 //
 //  And each style's entry points, the methods SimPlaylistView.mm's one-line guards call (p6-design section 2.2's
 //  dispatch table): a named category per style, implemented in its own file (SimPlaylistView+Rows.mm,
@@ -20,7 +19,7 @@
 
 #import "SimPlaylistView.h"
 #include "simplaylist/DisplayStyle.h"
-#include "simplaylist/GridLayout.h"
+#include "simplaylist/GridViewModel.h"
 #include "simplaylist/RowsViewModel.h"
 #include "../Core/CoreNames.h"
 
@@ -38,83 +37,6 @@ struct TextCell {
     NSRect text = NSZeroRect;
     NSFont *font = nil;
     NSTextAlignment alignment = NSTextAlignmentLeft;
-};
-
-// The Grid style's state in the view (p6-design sections 2.2 and 2.4). Plain data, read and written only by
-// SimPlaylistView+Grid.mm and SimPlaylistView.mm's one-line guards, which test clipDepth, close the open group on a
-// playlist switch and check it at a push, and drop the tile press where List's press goes (a playlist switch, a change
-// that took List's press, -dropPress) and the hint with its track at quit (-dropPress too), and the probe category's
-// readout of the open group.
-struct GridViewState {
-    // The geometry, built lazily for what it was built from (built*): a change in the layout generation, the clip's
-    // width, the tile size, the display size, the row height or the open group builds it again at its next use.
-    std::optional<GridLayout> layout;
-    uint64_t builtGeneration = 0;
-    double builtWidth = 0;
-    int64_t builtTileSize = 0;
-    int64_t builtDisplaySize = 0;
-    double builtRowHeight = 0;
-    int64_t builtOpenStart = -1;
-    // The group starts as GridLayout takes them, copied from the layout model once per layout generation: a build for a
-    // width or the open group copies nothing.
-    std::shared_ptr<const std::vector<int64_t>> starts;
-    uint64_t startsGeneration = 0;
-    // The open group, by its first track; -1 for none (Y11, section 2.4). A plain click on a tile or Cmd+Down opens one,
-    // a click on its tile again, Cmd+Up or Escape closes it. Kept in any style, so a switch to List or Rows and back
-    // finds it open; kept by a push while a detected group still starts there and that index still gives openTrack,
-    // else closed; closed on a playlist switch. An edit moves no index, so one that takes the group away, or puts
-    // tracks in or takes them out before it, leaves another group's first track, or none, at openStart: that closes it,
-    // and never opens the group that's there now. A correction changes no track, so it keeps it while a group starts
-    // there.
-    int64_t openStart = -1;
-    // The delegate's track at openStart when it opened (-trackAtPlaylistIndex:), nil for none or if the delegate gave
-    // none, which the next push then closes. One of the host's handles: let go of at quit (-dropPress) and on a switch.
-    id openTrack = nil;
-    // A plain single click's press on a tile, by its group's first track, -1 for none: the mouse coming up with no drag
-    // opens or closes that group. Dropped with List's press (the same index), and on a playlist switch.
-    int64_t pressedTileStart = -1;
-    // That press found its group all selected with more selected besides, and kept the selection, so a drag carries all
-    // of it: the mouse coming up with no drag selects the group alone (List's rule for a track in a multi-selection).
-    // Read only while pressedTileStart is 0 or more; set and cleared by the press and the mouse coming up.
-    bool tileClickHeld = false;
-    // The group that mouse-up opened or closed, by its first track, -1 for none: a double-click's second press goes to
-    // that tile wherever the open moved it, so it plays the group the first press was on (D167), and opens it again if
-    // the first click closed it. Dropped on a playlist switch and whenever the tracks may have changed, as an index alone
-    // may name another group then.
-    int64_t toggledTileStart = -1;
-    // Whether a focus at the open group's first track is on its tile (true) or on its first row (false). A focus
-    // anywhere else needs no flag: in a closed group it's on the tile, at another track of the open group on its row.
-    bool focusOnTile = true;
-    // The anchor hint (section 2.4): the last -scrollToPlaylistIndex:pixelOffset: in Grid, which a capture gives back
-    // while the viewport's top, the width, the open group and its item's top are as it left them, so a switch away and
-    // back with no scroll is exact, and a correction that re-flows the tile rows (captured before its push, applied
-    // after) keeps the anchored track at its place. Not the layout generation: a reload moves it on with nothing moved
-    // (the open's last, after the restore), and a push that moves the item shows in its top. A change of the tracks
-    // (-grid_tracksMayHaveChanged) keeps it only while its index still gives the track it gave when it was taken, so an
-    // edit with nothing applied after it can't leave it on another track at the same place. At quit -dropPress drops it and
-    // lets go of its track, one of the host's handles, which mustn't outlive on_quit.
-    struct Hint {
-        bool valid = false;
-        int64_t index = -1;
-        double offset = 0;
-        double top = 0;
-        double width = 0;
-        int64_t openGroup = -1;
-        double itemTop = 0;
-        id track = nil;  // the delegate's track at index when taken (-trackAtPlaylistIndex:), nil for none
-    } hint;
-    // A change of the clip's frame (section 2.4): how deep the calls are (a scroller showing or hiding changes the clip
-    // again inside the first), and what the outermost captured with the layout still built for the old width.
-    int clipDepth = 0;
-    bool clipAnchored = false;
-    bool clipFromHint = false;
-    GridAnchor clipAnchor;
-    int64_t clipColumns = 0;
-    // The drop caret (Y12, D181) as -grid_dropRowForInfo: last placed it, the rect the draw fills while the view's
-    // dropTargetRow is 0 or more: a line between tiles, or a bar between rows. A row alone doesn't say where the caret is
-    // (before a row's first tile and after the row above's last are one insertion row), so the draw and the redraws go by
-    // this, not by the row. Empty before any drag.
-    NSRect dropCaret = NSZeroRect;
 };
 
 // Album colors (P13 S1, experimental): one List or Rows draw's covers, by group, each looked up once. The wash pass fills it
@@ -166,7 +88,7 @@ struct GroupCovers {
 
 // Grid's state, constructed and destroyed with the view by the main @implementation, which sees this extension.
 @interface SimPlaylistView () {
-    simplaylist::GridViewState _grid;
+    simplaylist::GridViewModel _grid;
 }
 @end
 
@@ -223,93 +145,48 @@ struct GroupCovers {
 
 // Grid (p6-design Y9, Y11 and Y12, sections 2.2 to 2.5), in SimPlaylistView+Grid.mm: what List's methods hand over to
 // while displayStyle is Grid. The layout model has no header, padding or subgroup rows in Grid (D172), so a model row is
-// a playlist index and the row API keeps its meaning; GridLayout.h gives the pixels.
+// a playlist index and the row API keeps its meaning. GridViewModel.h says what each does.
 @interface SimPlaylistView (Grid)
 // The geometry for the view as it is now, built again first if anything it was built from changed.
 - (const simplaylist::GridLayout *)grid_layout;
-// What GridLayout takes for the tile size, display size and row height: DisplayStyle.h's Grid constants, and a caption
-// two lines of the caption's font tall.
 - (simplaylist::GridMetrics)grid_metrics;
-// -calculatedContentSize: no width of its own (the document is the clip's width), GridLayout's height.
+// -calculatedContentSize: no width of its own, as the document has the clip's.
 - (NSSize)grid_contentSize;
-// -yOffsetForRow:, -rectForRow: and -rowAtPoint:, a row being a playlist index: a track's item top and rect (its tile's
-// column of its tile row, or its own row with no groups), and what a point hits: a detected tile's first track, a track
-// row, or -1 for a gap, a caption gap, a margin or an estimated tile.
+// -yOffsetForRow:, -rectForRow: and -rowAtPoint:, a row being a playlist index. A tile's point gives its group's first
+// track; -1 for a gap, the open group's header and an estimated tile.
 - (CGFloat)grid_yOffsetForIndex:(NSInteger)index;
 - (NSRect)grid_rectForIndex:(NSInteger)index;
 - (NSInteger)grid_indexAtPoint:(NSPoint)point;
-// -anchorIndex:offset: (D177, section 2.4): the hint while it holds, else the first item whose top is at or below the
-// viewport's top, at an offset of 0 or less.
+// -anchorIndex:offset:, the end of -scrollToPlaylistIndex:pixelOffset:, and -clipFrameDidChange: at its top and after it
+// sized the document.
 - (BOOL)grid_anchorIndex:(NSInteger *)outIndex offset:(double *)outOffset;
-// The end of -scrollToPlaylistIndex:pixelOffset:, which scrolled: the hint, for the place the viewport then shows.
 - (void)grid_noteAppliedIndex:(NSInteger)index offset:(CGFloat)offset;
-// -tracksMayHaveChanged's (an open's start, an edit's end): the hint goes unless its index still gives its track, which
-// the delegate gives as for a press. At a switch it gives none, so a switch's outgoing capture is GridLayout's own.
-- (void)grid_tracksMayHaveChanged;
-// -clipFrameDidChange:, at its top and after it sized the document (section 2.4): the outermost call captures the anchor
-// with the layout built for the old width, and once the document has its new size scrolls the anchor's item back to its
-// screen y if the column count changed.
 - (void)grid_clipFrameWillChange;
 - (void)grid_clipFrameChangeEnded;
-// -drawSparseModelInRect:'s draw: the tiles the rect meets, or with no groups every track as a List row.
+// -tracksMayHaveChanged's, after the selection's press, and -applyDisplayLayout:'s line after it took the groups. In any
+// style.
+- (void)grid_tracksMayHaveChanged;
+- (void)grid_rowsChanged;
 - (void)grid_drawModelInRect:(NSRect)dirtyRect;
-// -prepareArtForDraw's plan: GridLayout::artGroupWindow, half a screen each way within 48 MiB (D175), and with album
-// colors the open group while its block is in reach.
 - (void)grid_prepareArtForDraw;
-// -artColumnRectInView and -markArtColumnOutsideView: covers are across the width, so the visible rect, and outside it
-// the full width above and below, on whole device pixels. Empty and nothing marked with no groups, which have no covers.
 - (NSRect)grid_artColumnRectInView;
 - (void)grid_markArtColumnOutsideView;
-// -windowPointsPerTrack in Grid (D178): GridLayout::pointsPerTrack at 8 tracks a tile for the clip's width, never so few
-// that the detection window reads more than 1,024 tracks after its target (windowTracksAfter). The cap is on those: the
-// window also reads the 64 before the target (kWindowTracksBefore) and goes out to whole groups at both ends.
 - (CGFloat)grid_windowPointsPerTrack;
-// Input (Y11, sections 2.2 and 2.3, D167). -mouseDown:'s first line: a press on a detected tile selects its group by
-// List's group click (Cmd toggles, Shift extends) and holds its first track for a double-click, whose second press opens
-// the group again if the first click closed it; a plain single press on a tile whose group is all selected, with more
-// selected besides, keeps the selection for a drag, as List's press on a track in a multi-selection does; on the open
-// group's header it selects the group; on an estimated tile it takes the press and selects nothing. YES when it took
-// the press; NO for an open row, a gap, a Ctrl+click and a playlist with no groups, which List's body takes.
+// The first line of -mouseDown:, -rightMouseDown: and -keyDown:. YES when it took the event, NO for List's body. After
+// -mouseUp:'s, List's body goes on to commit a held click and send a double-click's activateIndex.
 - (BOOL)grid_mouseDown:(NSEvent *)event;
-// -mouseUp:'s first line, which returns nothing: a plain single click on a tile, with no drag, selects its group alone
-// if its press kept the selection, then opens it or closes it if it's the open one. List's body goes on to commit a
-// held click and send a double-click's activateIndex.
 - (void)grid_mouseUp:(NSEvent *)event;
-// -rightMouseDown:'s first line: on a detected tile, its group selected unless all of it is, then the delegate's menu
-// for the selection. NO anywhere else, for List's body.
 - (BOOL)grid_rightMouseDown:(NSEvent *)event;
+- (BOOL)grid_keyDown:(NSEvent *)event;
 // The track a right-click there is on (K6): an open track, or the first of the tile's or the open header's group; -1 for none.
 - (NSInteger)grid_clickedIndexAtPoint:(NSPoint)point;
-// -keyDown:'s first line: the arrows, Page Up and Down, Home and End move between tiles and through the open group's
-// tracks (GridLayout::moveFocus), Cmd+Down opens the focused group, Cmd+Up and Escape close the open one. A detected tile
-// selects its group (Shift: whole detected groups from the anchor's); an estimated one takes the focus and leaves the
-// selection, as the mouse can't select it. YES for those keys, whatever they moved; NO for any other key and with no
-// groups, for List's switch.
-- (BOOL)grid_keyDown:(NSEvent *)event;
-// -applyDisplayLayout:'s line after it took the groups (section 2.4): the open group stays open while a detected group
-// still starts at its first track and that index still gives the track it opened on (the delegate's, as for a press),
-// else it closes. In any style.
-- (void)grid_keepOpenGroupAcrossPush;
-// Drops (Y12, D181). -dropRowForInfo:'s first line: the insertion row GridLayout::dropTarget gives for the pointer, a row
-// being a playlist index: in a gap between tiles the next group's start, in the open group's block the boundary between
-// its tracks nearest the pointer, past the last tile the row count (the end, which -insertionPlaylistIndexForDropRow:
-// gives as -1), and over an estimated tile the nearest real boundary. It keeps the caret's rect, and while a caret shows
-// asks a redraw where it was and where it goes when that moves, as it can with the row unchanged.
-// -invalidateDropIndicatorAtRow:'s first line: for a row of 0 or more, a redraw around the caret's rect. With no groups
-// the rows' nearest boundary and a bar across the width, as List's.
+// The first line of -dropRowForInfo: and -invalidateDropIndicatorAtRow:, which goes by the caret, not the row.
 - (NSInteger)grid_dropRowForInfo:(id<NSDraggingInfo>)sender;
 - (void)grid_invalidateDropIndicatorAtRow:(NSInteger)row;
 #if SIMPLAYLIST_PROBE
-// The probe's open group (Y11; SimPlaylistView.h's OpenPathProbe category says what each is for): a tile's click on the
-// track's group, and a detected group beside the track's in its tile row.
+// The probe's answers in Grid (Y10, Y11; SimPlaylistView.h's OpenPathProbe category says what each is for).
 - (BOOL)grid_probeToggleGroupAt:(NSInteger)playlistIndex;
 - (NSInteger)grid_probeGroupStartBeside:(NSInteger)playlistIndex;
-// The probe's answers in Grid (Y10; SimPlaylistView.h's OpenPathProbe category says what each is for). The rows a rect
-// covers: the playlist indices of the tiles of the tile rows it crosses and of the open group's tracks it meets, first to
-// last; with no groups, its track rows as List takes them. Each detected tile of the tile rows the visible rect crosses,
-// with its cover's rect as the draw puts it down. Whether one of those tiles is estimated. The column count, 0 with no
-// groups; a tile's rect, cover and caption, empty for no such group. And the art window the plan is given, as
-// -grid_prepareArtForDraw takes it: NO with no groups or nothing in view.
 - (void)grid_probeRowsInRect:(NSRect)rect first:(NSInteger *)outFirst last:(NSInteger *)outLast;
 - (void)grid_probeEachArtRectInView:(void (NS_NOESCAPE ^)(NSInteger group, NSRect rect))visit;
 - (BOOL)grid_probeEstimatedTileInView;

@@ -77,7 +77,7 @@ void testTheStyleCategoriesLink() {
         {@selector(grid_mouseUp:), "grid_mouseUp:"},
         {@selector(grid_rightMouseDown:), "grid_rightMouseDown:"},
         {@selector(grid_keyDown:), "grid_keyDown:"},
-        {@selector(grid_keepOpenGroupAcrossPush), "grid_keepOpenGroupAcrossPush"},
+        {@selector(grid_rowsChanged), "grid_rowsChanged"},
         {@selector(grid_dropRowForInfo:), "grid_dropRowForInfo:"},
         {@selector(grid_invalidateDropIndicatorAtRow:), "grid_invalidateDropIndicatorAtRow:"},
     };

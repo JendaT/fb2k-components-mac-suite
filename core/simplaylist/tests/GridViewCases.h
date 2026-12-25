@@ -9,6 +9,7 @@
 #pragma once
 
 #include "ListGeometryCases.h"
+#include "common/Collections.h"
 #include "common/Input.h"
 
 namespace grid_cases {
