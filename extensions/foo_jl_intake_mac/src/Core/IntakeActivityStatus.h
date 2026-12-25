@@ -40,7 +40,7 @@
 #include <cstdint>
 #include <string>
 
-#include "IntakeActivity.h"
+#include "intake/IntakeActivity.h"
 #include "intake/IntakeDecorationMap.h"  // IntakeIcon
 #include "IntakeNames.h"
 

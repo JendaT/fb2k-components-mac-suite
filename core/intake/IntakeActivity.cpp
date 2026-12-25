@@ -1,11 +1,11 @@
 //
-//  IntakeActivity.mm
+//  IntakeActivity.cpp
 //  foo_jl_intake
 //
 //  See IntakeActivity.h.
 //
 
-#include "IntakeActivity.h"
+#include "intake/IntakeActivity.h"
 
 #include "common/Text.h"
 
@@ -13,7 +13,7 @@
 #include <climits>
 #include <string_view>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -582,4 +582,4 @@ size_t ActivityModel::runningCount() const {
     return n;
 }
 
-} // namespace intake
+JL_COMPONENT_END

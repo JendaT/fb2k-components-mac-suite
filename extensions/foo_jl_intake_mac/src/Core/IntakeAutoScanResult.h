@@ -95,7 +95,7 @@
 #include <string>
 #include <vector>
 
-#include "IntakeActivity.h"         // ActivityResult
+#include "intake/IntakeActivity.h"         // ActivityResult
 #include "intake/IntakeAutoScan.h"         // AutoScanExit
 #include "IntakeCliRunner.h"        // CliResult
 #include "intake/IntakeEnvelope.h"         // CliError, CliOutcome

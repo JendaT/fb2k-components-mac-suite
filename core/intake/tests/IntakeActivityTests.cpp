@@ -1,6 +1,6 @@
 //
-//  IntakeActivityTests.mm
-//  foo_jl_intake_mac
+//  IntakeActivityTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeActivity (the status bar's activity model, B14) with
 //  a fake clock: the running and result texts of every kind (singular,
@@ -20,15 +20,13 @@
 //  album detail, the 30 min deadline).
 //
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeActivity.h"
-#include "TestHarness.h"
+#include "intake/IntakeActivity.h"
+#include "intake/tests/Suite.h"
 #include "common/Text.h"
 
 #include <string>
 
-using namespace intake;
+using namespace jl::intake;
 
 static const std::string kDots = "\xE2\x80\xA6";   // U+2026
 static const std::string kDash = "\xE2\x80\x93";   // U+2013 (albumLabel's)
@@ -902,26 +900,23 @@ static void testTagKinds() {
     CHECK(!d.end("w", ok, 30 * 60 * 1000 + 5, 3), "an end after it is ignored");
 }
 
-int main() {
-    @autoreleasepool {
-        testTagKinds();
-        testKeys();
-        testRunningTexts();
-        testResultTexts();
-        testUtf8();
-        testExpiry();
-        testOrderAndMore();
-        testProgress();
-        testRename();
-        testKeyPairing();
-        testClear();
-        testItemDetails();
-        testResultFor();
-        testDeadline();
-        testAfterAssign();
-        testAfterScan();
-        testScanFound();
-        testReadsResult();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testTagKinds();
+    testKeys();
+    testRunningTexts();
+    testResultTexts();
+    testUtf8();
+    testExpiry();
+    testOrderAndMore();
+    testProgress();
+    testRename();
+    testKeyPairing();
+    testClear();
+    testItemDetails();
+    testResultFor();
+    testDeadline();
+    testAfterAssign();
+    testAfterScan();
+    testScanFound();
+    testReadsResult();
 }

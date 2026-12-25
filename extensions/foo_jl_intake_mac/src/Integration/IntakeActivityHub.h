@@ -75,7 +75,7 @@
 
 #pragma once
 
-#include "../Core/IntakeActivity.h"
+#include "intake/IntakeActivity.h"
 #include "../Core/IntakeNames.h"
 
 #include <functional>

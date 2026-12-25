@@ -180,17 +180,18 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "IntakeCommandArgs.h"
+#include "intake/IntakeCliRequest.h"
 #include "intake/IntakeMutationResult.h"
-#include "IntakeNames.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 enum class ActivityKind {
     Propose,
@@ -395,4 +396,4 @@ private:
     uint64_t nextEndSeq_ = 1;
 };
 
-} // namespace intake
+JL_COMPONENT_END

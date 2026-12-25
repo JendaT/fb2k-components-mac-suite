@@ -107,7 +107,7 @@
 #include <utility>
 #include <vector>
 
-#include "IntakeActivity.h"
+#include "intake/IntakeActivity.h"
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeMutationResult.h"
 #include "IntakeNames.h"

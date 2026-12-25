@@ -6,7 +6,6 @@
 //  change in its state.
 //
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeActivity.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
 // Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
@@ -14,7 +13,7 @@
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeActivity.h"
+#include "intake/IntakeActivity.h"
 #include "../src/Core/IntakeCommandArgs.h"
 #include "intake/IntakeErrorMap.h"
 #include "intake/IntakeMutationResult.h"

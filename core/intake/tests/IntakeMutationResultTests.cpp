@@ -1,6 +1,6 @@
 //
-//  IntakeMutationResultTests.mm
-//  foo_jl_intake_mac
+//  IntakeMutationResultTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeMutationResult (which root an error belongs to,
 //  path-less errors that name an id included, the tooltip text, the console
@@ -22,24 +22,20 @@
 //  the status bar (activityResultFor, the ActivityModel), while its
 //  tooltips and console line keep the full E_CLI_TIMEOUT text.
 //
-// TEST_DEPS: src/Core/IntakeActivity.mm
-// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeActivity.h"
+#include "intake/IntakeActivity.h"
 #include "intake/IntakeErrorMap.h"
 #include "intake/IntakeMutationResult.h"
 #include "intake/IntakeRootErrors.h"
 #include "intake/IntakeStatusModel.h"
-#include "TestHarness.h"
+#include "intake/tests/Suite.h"
 
 #include <cstdlib>
 #include <string>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
+using jl::Json;
 namespace {
 
 const std::string kDump = "/income/dump/";
@@ -780,24 +776,21 @@ static void testGc() {
           "an E_VERIFY path that is no known target: the command's own error, still on its root");
 }
 
-int main() {
-    @autoreleasepool {
-        // Construct the sweep's statics before registering it, so they are
-        // destroyed after it runs at exit.
-        testOk();
-        testPartial();
-        testFailedGeneral();
-        testSharedFolder();
-        testHostAndNfd();
-        testLocked();
-        testHardCapReason();
-        testErrorStore();
-        testErrorStoreInFlight();
-        testErrorStoreTimeouts();
-        testPathlessIds();
-        testTargetPaths();
-        testBaseline();
-        testGc();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    // Construct the sweep's statics before registering it, so they are
+    // destroyed after it runs at exit.
+    testOk();
+    testPartial();
+    testFailedGeneral();
+    testSharedFolder();
+    testHostAndNfd();
+    testLocked();
+    testHardCapReason();
+    testErrorStore();
+    testErrorStoreInFlight();
+    testErrorStoreTimeouts();
+    testPathlessIds();
+    testTargetPaths();
+    testBaseline();
+    testGc();
 }

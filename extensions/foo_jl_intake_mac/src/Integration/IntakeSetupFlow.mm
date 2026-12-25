@@ -15,7 +15,7 @@
 #include "IntakeMounts.h"
 #include "IntakeService.h"
 
-#include "../Core/IntakeActivity.h"
+#include "intake/IntakeActivity.h"
 #include "intake/IntakeLog.h"
 #include "intake/IntakeSettingsParse.h"
 

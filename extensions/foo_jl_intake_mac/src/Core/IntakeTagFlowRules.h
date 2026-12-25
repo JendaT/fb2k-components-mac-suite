@@ -53,7 +53,7 @@
 #include <string_view>
 #include <vector>
 
-#include "IntakeActivity.h"
+#include "intake/IntakeActivity.h"
 #include "IntakeCommandArgs.h"
 #include "intake/IntakeEnvelope.h"
 #include "IntakeExecuteTracker.h"  // TagWriteForm, tagWriteFormWord

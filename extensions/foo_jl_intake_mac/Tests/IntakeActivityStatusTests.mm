@@ -11,7 +11,6 @@
 //  (ended 0 while running, a time before the epoch sent as 0).
 //
 
-// TEST_DEPS: src/Core/IntakeActivity.mm
 
 #import <Foundation/Foundation.h>
 

@@ -25,7 +25,7 @@
 #include "IntakeTagFlow.h"
 
 #include "../Core/IntakeActionTable.h"
-#include "../Core/IntakeActivity.h"
+#include "intake/IntakeActivity.h"
 #include "../Core/IntakeAssignPropose.h"
 #include "../Core/IntakeAutoScanResult.h"
 #include "../Core/IntakeCliRunner.h"
