@@ -7,6 +7,7 @@
 #include "cloud_streamer/tests/ThreadExecutor.h"
 #include "common/tests/Check.h"
 #include "common/tests/Fakes.h"
+#include <algorithm>
 
 // What foobar2000 calls, on a made-up yt-dlp and a made-up network. No decoder of foobar2000's is here, so nothing plays.
 using namespace jl;

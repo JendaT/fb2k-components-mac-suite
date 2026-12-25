@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <set>
 #include "ThreadExecutor.h"
 #include "cloud_streamer/CloudSourceEngine.h"
