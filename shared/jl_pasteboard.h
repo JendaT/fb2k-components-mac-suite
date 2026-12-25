@@ -29,7 +29,7 @@
 //       its item's public.url (a file URL there becomes foobar2000's file:// form, the path unescaped).
 //  Limits: plist classes only (dictionary, array, string, number); kMaxEntities entities, and locations once expanded;
 //  locations of the schemes isAllowedLocation names. What doesn't pass is counted in OrderedDrop::rejected and left out.
-//  Nothing here logs, so no location is ever logged.
+//  Nothing here logs, so no location is ever logged. The rules are core/common/DragEntities.h, over property lists here.
 //
 //  The legacy TIDAL type (kLegacyTidalRows): the TIDAL browser's archived {urls: [string]}, read from item 0 only, until
 //  TIDAL ships entities. Moved from SimPlaylist's src/Core/DragPayload.h with its checks unchanged.
@@ -40,9 +40,11 @@
 //    inline functions into one, which would mix versions. SimPlaylist's run_tests.sh suite shared_versions
 //    (Scripts/check_shared_versions.sh) loads two builds of this header with different versions into one process and
 //    checks each keeps its own (p7-design K16).
+//    The core's part is in the namespace jl, which is hidden too.
 //  - No mutable inline variable, no static member and no Objective-C class.
-//  - A change that alters behaviour bumps kPasteboardVersion; one that changes a layout or a signature also bumps the
-//    inline namespace (v1 -> v2). A change to what a key means takes a new type string instead.
+//  - A change that alters behaviour, here or in core/common/DragEntities.h, bumps kPasteboardVersion; one that changes
+//    a layout or a signature also bumps the inline namespace (v1 -> v2). A change to what a key means takes a new type
+//    string instead.
 //
 //  Threads: none of its own. The writers can run anywhere; the readers run where the drop is handled, on main.
 //
@@ -56,11 +58,13 @@
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <vector>
+
+#include "common/DragEntities.h"
 
 #pragma GCC visibility push(hidden)
 
@@ -77,7 +81,7 @@ inline NSPasteboardType const kLegacyTidalRows = @"com.foobar2000.tidal.browser.
 inline constexpr int kPasteboardVersion = 1;
 
 // Entities read, and locations once containers are expanded; also the legacy TIDAL list's length.
-inline constexpr NSUInteger kMaxEntities = 1000000;
+inline constexpr NSUInteger kMaxEntities = jl::drag::kMaxEntities;
 
 // One dragged thing, for entitiesPlist. A track has a location (and its subsong); a container has its contents, each
 // {@"loc": NSString, @"sub": NSNumber}, in order, or neither, to be resolved by the reader from its item's public.url.
@@ -110,9 +114,53 @@ struct OrderedDrop {
 
 namespace detail {
 
-inline bool hasSchemePrefix(NSString *location, NSString *prefix) {
-    return location.length > prefix.length && [location hasPrefix:prefix];
+using jl::drag::Key;
+
+inline NSString *nsKey(Key key) {
+    switch (key) {
+        case Key::Version: return @"v";
+        case Key::Drag: return @"drag";
+        case Key::Ordinal: return @"ord";
+        case Key::Source: return @"src";
+        case Key::Kind: return @"kind";
+        case Key::Identifier: return @"id";
+        case Key::Location: return @"loc";
+        case Key::Subsong: return @"sub";
+        case Key::Contents: return @"locs";
+    }
+    return @"";
 }
+
+// Property lists as jl::drag reads them.
+struct PlistTree {
+    using Value = id;
+    using Text = NSString *;
+    static bool isText(id v) { return [v isKindOfClass:[NSString class]]; }
+    static bool isNumber(id v) { return [v isKindOfClass:[NSNumber class]]; }
+    static bool isArray(id v) { return [v isKindOfClass:[NSArray class]]; }
+    static bool isObject(id v) { return [v isKindOfClass:[NSDictionary class]]; }
+    static int64_t wholeOf(id v) { return [(NSNumber *)v longLongValue]; }
+    static double realOf(id v) { return [(NSNumber *)v doubleValue]; }
+    static size_t count(id v) { return [(NSArray *)v count]; }
+    static id at(id v, size_t i) { return [(NSArray *)v objectAtIndex:i]; }
+    static id field(id v, Key key) { return [(NSDictionary *)v objectForKey:nsKey(key)]; }
+    template <class Test> static bool everyField(id v, Test &&test) {
+        for (id key in (NSDictionary *)v) {
+            if (!isText(key) || !test([(NSDictionary *)v objectForKey:key])) return false;
+        }
+        return true;
+    }
+    static NSString *textOf(id v) { return v; }
+    static bool sameText(NSString *a, NSString *b) { return [a isEqualToString:b]; }
+    // By characters, so a drop of many locations makes no string per prefix.
+    static bool startsWith(NSString *text, std::string_view prefix) {
+        for (size_t i = 0; i < prefix.size(); i++) {
+            if ([text characterAtIndex:i] != (unichar)prefix[i]) return false;
+        }
+        return true;
+    }
+    static bool isLonger(NSString *text, size_t length) { return text.length > length; }
+};
 
 }  // namespace detail
 
@@ -120,23 +168,30 @@ inline bool hasSchemePrefix(NSString *location, NSString *prefix) {
 // lower case as foobar2000 writes them, with something after the "://".
 inline bool isAllowedLocation(NSString *location) {
     if (![location isKindOfClass:[NSString class]]) return false;
-    // A local array of literals, so a drop of many locations makes no array per location.
-    NSString *const prefixes[] = {@"file://",    @"mac-volume://", @"tidal://", @"soundcloud://",
-                                  @"mixcloud://", @"http://",       @"https://"};
-    for (NSString *prefix : prefixes) {
-        if (detail::hasSchemePrefix(location, prefix)) return true;
-    }
-    return false;
+    return jl::drag::isAllowedLocation<detail::PlistTree>(location);
 }
 
 // A location on this Mac: file or mac-volume.
 inline bool isLocalLocation(NSString *location) {
     if (![location isKindOfClass:[NSString class]]) return false;
-    return detail::hasSchemePrefix(location, @"file://") || detail::hasSchemePrefix(location, @"mac-volume://");
+    return jl::drag::isLocalLocation<detail::PlistTree>(location);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Writing
+
+namespace detail {
+
+struct PlistPut {
+    NSMutableDictionary *entry;
+    void operator()(Key key, NSNumber *v) const { entry[nsKey(key)] = v; }
+    void operator()(Key key, uint32_t v) const { entry[nsKey(key)] = @(v); }
+    void operator()(Key key, NSUInteger v) const { entry[nsKey(key)] = @(v); }
+    void operator()(Key key, NSString *v) const { entry[nsKey(key)] = v ?: @""; }
+    void operator()(Key key, NSArray *v) const { entry[nsKey(key)] = [NSArray arrayWithArray:v]; }
+};
+
+}  // namespace detail
 
 // A new drag's id: a random UUID's text.
 inline NSString *newDragId() {
@@ -150,15 +205,7 @@ inline NSArray *entitiesPlist(NSString *dragId, const std::vector<Entity> &entit
     NSMutableArray *plist = [NSMutableArray arrayWithCapacity:entities.size()];
     for (const Entity &entity : entities) {
         NSMutableDictionary *entry = [NSMutableDictionary dictionaryWithCapacity:9];
-        entry[@"v"] = @(kPasteboardVersion);
-        entry[@"drag"] = dragId ?: @"";
-        entry[@"ord"] = @(entity.ordinal);
-        entry[@"src"] = entity.source ?: @"";
-        entry[@"kind"] = entity.kind ?: @"";
-        if (entity.identifier) entry[@"id"] = entity.identifier;
-        if (entity.location) entry[@"loc"] = entity.location;
-        if (entity.location || entity.subsong != 0) entry[@"sub"] = @(entity.subsong);
-        if (entity.contents) entry[@"locs"] = [NSArray arrayWithArray:entity.contents];
+        jl::drag::writeEntity(@(kPasteboardVersion), dragId, entity, detail::PlistPut{entry});
         [plist addObject:entry];
     }
     return plist;
@@ -175,45 +222,6 @@ inline bool hoverHasOrderedTypes(NSArray<NSPasteboardType> *types) {
 
 namespace detail {
 
-// Only strings and numbers, in arrays and dictionaries with string keys, at most depth containers deep, no array
-// longer than cap.
-inline bool onlyPlistClasses(id value, int depth, NSUInteger cap) {
-    if ([value isKindOfClass:[NSString class]] || [value isKindOfClass:[NSNumber class]]) return true;
-    if (depth <= 0) return false;
-    if ([value isKindOfClass:[NSArray class]]) {
-        if ([(NSArray *)value count] > cap) return false;
-        for (id element in (NSArray *)value) {
-            if (!onlyPlistClasses(element, depth - 1, cap)) return false;
-        }
-        return true;
-    }
-    if ([value isKindOfClass:[NSDictionary class]]) {
-        for (id key in (NSDictionary *)value) {
-            if (![key isKindOfClass:[NSString class]]) return false;
-            if (!onlyPlistClasses(((NSDictionary *)value)[key], depth - 1, cap)) return false;
-        }
-        return true;
-    }
-    return false;
-}
-
-// A whole number from min to max, or nothing.
-inline std::optional<long long> wholeNumber(id value, long long min, long long max) {
-    if (![value isKindOfClass:[NSNumber class]]) return std::nullopt;
-    const long long whole = [(NSNumber *)value longLongValue];
-    if ((double)whole != [(NSNumber *)value doubleValue] || whole < min || whole > max) return std::nullopt;
-    return whole;
-}
-
-// A subsong: absent is 0.
-inline std::optional<uint32_t> subsongOf(NSDictionary *entry) {
-    id sub = entry[@"sub"];
-    if (sub == nil) return 0u;
-    const std::optional<long long> whole = wholeNumber(sub, 0, UINT32_MAX);
-    if (!whole) return std::nullopt;
-    return (uint32_t)*whole;
-}
-
 // An item's public.url as a location: as it is, except a file URL, which becomes "file://" and its path unescaped, the
 // form foobar2000 keeps a local path in. nil with none.
 inline NSString *itemURLLocation(NSPasteboardItem *item) {
@@ -226,15 +234,6 @@ inline NSString *itemURLLocation(NSPasteboardItem *item) {
     }
     return text;
 }
-
-// One entity as gathered, before the dedupe and the sort.
-struct Gathered {
-    unsigned long long ordinal = 0;
-    size_t item = 0;           // its pasteboard item
-    NSString *location = nil;  // its loc, nil without one
-    uint32_t subsong = 0;
-    NSArray *contents = nil;   // its locs, nil without them
-};
 
 // readEntities with the cap as a parameter, so the tests can reach it with a small list. Over the cap (one item's
 // array, the entities met, or the locations once expanded) the whole drag is refused: no location, and every entity
@@ -251,18 +250,9 @@ inline std::optional<OrderedDrop> readEntities(NSPasteboard *pasteboard, NSUInte
     drop.locations = @[];
     drop.subsongs = @[];
     drop.legacyTidal = [items.firstObject.types containsObject:kLegacyTidalRows];
-    NSUInteger refusedValues = 0;  // items whose value isn't an array
-    NSUInteger met = 0;            // entities met
-    NSUInteger rejected = 0;       // entities and container entries left out
-    auto refuseAll = [&]() {
-        drop.rejected = refusedValues + met;
-        return drop;
-    };
 
-    // 1 and 2: every item's array, the first drag id met.
-    std::vector<Gathered> gathered;
-    NSString *dragId = nil;
-    for (size_t index = 0; index < items.count; index++) {
+    jl::drag::EntityReader<PlistTree> reader(items.count, cap);
+    for (NSUInteger index = 0; index < items.count; index++) {
         NSPasteboardItem *item = items[index];
         if (![item.types containsObject:kEntities]) continue;
         NSData *data = [item dataForType:kEntities];
@@ -271,112 +261,22 @@ inline std::optional<OrderedDrop> readEntities(NSPasteboard *pasteboard, NSUInte
                                                                     format:nil
                                                                      error:nil]
                        : nil;
-        if (![root isKindOfClass:[NSArray class]]) {
-            refusedValues++;
-            continue;
-        }
-        NSArray *entries = root;
-        met += entries.count;
-        if (met > cap) return refuseAll();
-        for (id entry in entries) {
-            // The classes first: an entity is a dictionary, its locs an array of dictionaries.
-            if (![entry isKindOfClass:[NSDictionary class]] || !onlyPlistClasses(entry, 3, cap)) {
-                rejected++;
-                continue;
-            }
-            NSDictionary *fields = entry;
-            const std::optional<long long> version = wholeNumber(fields[@"v"], 1, INT32_MAX);
-            const std::optional<long long> ordinal = wholeNumber(fields[@"ord"], 0, INT64_MAX);
-            const std::optional<uint32_t> subsong = subsongOf(fields);
-            id drag = fields[@"drag"];
-            id identifier = fields[@"id"];
-            id location = fields[@"loc"];
-            id contents = fields[@"locs"];
-            const bool shaped = version && ordinal && subsong && [drag isKindOfClass:[NSString class]] &&
-                                [fields[@"src"] isKindOfClass:[NSString class]] &&
-                                [fields[@"kind"] isKindOfClass:[NSString class]] &&
-                                (identifier == nil || [identifier isKindOfClass:[NSString class]]) &&
-                                (location == nil || [location isKindOfClass:[NSString class]]) &&
-                                (contents == nil || [contents isKindOfClass:[NSArray class]]);
-            if (!shaped) {
-                rejected++;
-                continue;
-            }
-            if (dragId == nil) dragId = drag;
-            if (![dragId isEqualToString:drag]) {
-                rejected++;
-                continue;
-            }
-            Gathered one;
-            one.ordinal = (unsigned long long)*ordinal;
-            one.item = index;
-            one.location = location;
-            one.subsong = *subsong;
-            one.contents = contents;
-            gathered.push_back(one);
-        }
+        if (!reader.add(index, root)) break;
     }
+    const auto read = reader.finish([&](size_t index) -> std::optional<NSString *> {
+        NSString *location = itemURLLocation(items[index]);
+        if (location == nil) return std::nullopt;
+        return location;
+    });
 
-    // 3: the first of each ordinal, in ordinal order.
-    std::stable_sort(gathered.begin(), gathered.end(),
-                     [](const Gathered &a, const Gathered &b) { return a.ordinal < b.ordinal; });
-    gathered.erase(std::unique(gathered.begin(), gathered.end(),
-                               [](const Gathered &a, const Gathered &b) { return a.ordinal == b.ordinal; }),
-                   gathered.end());
-
-    // 4: containers expanded in place; an entity with no location takes its item's public.url, read once per item.
-    NSMutableArray<NSString *> *locations = [NSMutableArray arrayWithCapacity:gathered.size()];
-    NSMutableArray<NSNumber *> *subsongs = [NSMutableArray arrayWithCapacity:gathered.size()];
-    std::vector<NSString *> itemURLs(items.count, nil);
-    std::vector<bool> itemURLRead(items.count, false);
-    bool allLocal = true;
-    auto take = [&](NSString *location, uint32_t subsong) {
-        if (!isAllowedLocation(location)) {
-            rejected++;
-            return;
-        }
-        allLocal = allLocal && isLocalLocation(location);
-        [locations addObject:location];
-        [subsongs addObject:@(subsong)];
-    };
-    for (const Gathered &one : gathered) {
-        if (one.contents != nil) {
-            if (locations.count + one.contents.count > cap) return refuseAll();
-            for (id content in one.contents) {
-                if (![content isKindOfClass:[NSDictionary class]]) {
-                    rejected++;
-                    continue;
-                }
-                id location = ((NSDictionary *)content)[@"loc"];
-                const std::optional<uint32_t> subsong = subsongOf(content);
-                if (![location isKindOfClass:[NSString class]] || !subsong) {
-                    rejected++;
-                    continue;
-                }
-                take(location, *subsong);
-            }
-            continue;
-        }
-        if (locations.count + 1 > cap) return refuseAll();
-        NSString *location = one.location;
-        if (location == nil) {
-            if (!itemURLRead[one.item]) {
-                itemURLs[one.item] = itemURLLocation(items[one.item]);
-                itemURLRead[one.item] = true;
-            }
-            location = itemURLs[one.item];
-        }
-        if (location == nil) {
-            rejected++;
-            continue;
-        }
-        take(location, one.subsong);
+    if (!read.locations.empty()) {
+        NSMutableArray<NSNumber *> *subsongs = [NSMutableArray arrayWithCapacity:read.subsongs.size()];
+        for (uint32_t subsong : read.subsongs) [subsongs addObject:@(subsong)];
+        drop.locations = [NSArray arrayWithObjects:read.locations.data() count:read.locations.size()];
+        drop.subsongs = subsongs;
     }
-
-    drop.locations = locations;
-    drop.subsongs = subsongs;
-    drop.allLocal = locations.count > 0 && allLocal;
-    drop.rejected = refusedValues + rejected;
+    drop.allLocal = read.allLocal;
+    drop.rejected = read.rejected;
     return drop;
 }
 
