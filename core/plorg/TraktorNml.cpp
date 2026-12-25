@@ -1,31 +1,27 @@
 //
-//  TraktorNml.mm
-//  foo_plorg_mac
+//  TraktorNml.cpp
+//  foo_plorg
 //
 //  Reads and edits Traktor's collection.nml. See TraktorNml.h.
 //
 
-#import <Foundation/Foundation.h>
+#include "plorg/TraktorNml.h"
 
-#include "TraktorNml.h"
-
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#include <uuid/uuid.h>
+#include "common/Codec.h"
+#include "plorg/PlorgDisk.h"
 
 #include <algorithm>
-#include <cerrno>
 #include <cstring>
 #include <set>
+#include <string_view>
+#include <utility>
 
-namespace plorg_link {
+JL_COMPONENT_BEGIN(plorg)
 
 namespace {
 
 const size_t kMaxFileSize = 0x7FFFFFFF;  // offsets are 32-bit
-const size_t kReadChunk = 16 * 1024 * 1024;
-const size_t kMaxDepth = 200;            // of nested elements; NSXMLParser stops at 256
+const size_t kMaxDepth = 200;            // of nested elements; the second parser on the Mac stops at 256
 const size_t kMaxAttributes = 64;        // per element
 const size_t kCancelCheckInterval = 4096;
 const size_t kXMLPiece = 4 * 1024 * 1024;  // see isValidXML
@@ -200,12 +196,9 @@ void appendAttribute(std::string &out, const char *name, const std::string &valu
 }
 
 uint64_t hashKey(const std::string &s) {
-    uint64_t h = 14695981039346656037ULL;  // FNV-1a
-    for (char c : s) {
-        h ^= (unsigned char)c;
-        h *= 1099511628211ULL;
-    }
-    return h;
+    Fnv1a64 h;
+    h.add(ByteView((const uint8_t *)s.data(), s.size()));
+    return h.state;
 }
 
 // For error messages: quoted and kept short.
@@ -820,11 +813,25 @@ std::string renderKeys(const std::vector<std::string> &keys) {
     return out;
 }
 
+// 1 to maxDigits digits at `at`, which moves past them. -1: none, or more.
+int readNumber(const std::string &s, size_t &at, size_t maxDigits) {
+    const size_t start = at;
+    int value = 0;
+    while (at < s.size() && s[at] >= '0' && s[at] <= '9') {
+        if (at - start == maxDigits) return -1;
+        value = value * 10 + (s[at++] - '0');
+    }
+    return at == start ? -1 : value;
+}
+
 bool isImportDate(const std::string &s) {
-    int year = 0, month = 0, day = 0, used = 0;
-    if (s.size() > 10 || s.find_first_not_of("0123456789/") != std::string::npos) return false;
-    if (sscanf(s.c_str(), "%4d/%2d/%2d%n", &year, &month, &day, &used) != 3) return false;
-    return (size_t)used == s.size() && year > 0 && month >= 1 && month <= 12 && day >= 1 && day <= 31;
+    size_t at = 0;
+    const int year = readNumber(s, at, 4);
+    if (year <= 0 || at >= s.size() || s[at++] != '/') return false;
+    const int month = readNumber(s, at, 2);
+    if (month < 1 || month > 12 || at >= s.size() || s[at++] != '/') return false;
+    const int day = readNumber(s, at, 2);
+    return day >= 1 && day <= 31 && at == s.size();
 }
 
 class Editor {
@@ -1269,25 +1276,16 @@ private:
     }
 };
 
-// --- A second opinion on the syntax, from a parser that is not ours -----------
+// --- The second opinion on the syntax -------------------------------------------
 
-bool acceptedByXMLParser(const std::string &xml) {
-    @autoreleasepool {
-        NSData *data = [NSData dataWithBytesNoCopy:(void *)xml.data() length:xml.size() freeWhenDone:NO];
-        NSXMLParser *parser = [[NSXMLParser alloc] initWithData:data];
-        parser.shouldResolveExternalEntities = NO;
-        return [parser parse];
-    }
-}
-
-// NSXMLParser holds about ten times the text in memory, 1.7 GB for a large
-// collection. So it gets the file in pieces: runs of whole tracks, each wrapped
+// The Mac's parser holds about ten times the text in memory, 1.7 GB for a large
+// collection. So a parser gets the file in pieces: runs of whole tracks, each wrapped
 // in an element of its own, and then the file without the tracks. Together
 // they are valid exactly when the file is.
-bool isValidXML(const NmlDocument::Impl &d, std::string &err) {
+bool isValidXML(const NmlDocument::Impl &d, const XmlCheck &accepts, std::string &err) {
     const std::vector<EntryRec> &entries = d.entries;
-    auto invalid = [&](size_t near) {
-        err = "the changed file is not valid XML after byte " + std::to_string(near);
+    auto invalid = [&](size_t start) {
+        err = "the changed file is not valid XML after byte " + std::to_string(start);
         return false;
     };
     size_t first = 0;
@@ -1296,59 +1294,55 @@ bool isValidXML(const NmlDocument::Impl &d, std::string &err) {
         while (last + 1 < entries.size() && entries[last].end - entries[first].start < kXMLPiece) last++;
         // With the white space up to the next run.
         size_t end = last + 1 < entries.size() ? entries[last + 1].start : entries[last].end;
-        if (!acceptedByXMLParser("<x>" + d.raw(entries[first].start, end) + "</x>")) {
+        if (!accepts("<x>" + d.raw(entries[first].start, end) + "</x>")) {
             return invalid(entries[first].start);
         }
         first = last + 1;
     }
     size_t from = entries.empty() ? d.collectionContentEnd : entries.front().start;
     size_t to = entries.empty() ? d.collectionContentEnd : entries.back().end;
-    return acceptedByXMLParser(d.raw(0, from) + d.raw(to, d.bytes->size())) || invalid(0);
+    return accepts(d.raw(0, from) + d.raw(to, d.bytes->size())) || invalid(0);
 }
 
 } // namespace
 
 // --- Public -----------------------------------------------------------------------
 
-std::shared_ptr<const NmlBytes> NmlBytes::readFile(const std::string &path, std::string &err) {
-    int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0) {
-        err = std::string("cannot open the collection: ") + strerror(errno);
+NmlBytes::NmlBytes(std::string text)
+    : _text(std::move(text)), _data(_text.data()), _size(_text.size()) {}
+
+NmlBytes::NmlBytes(Bytes file)
+    : _file(std::move(file)), _data(reinterpret_cast<const char *>(_file.data())), _size(_file.size()) {}
+
+std::shared_ptr<const NmlBytes> NmlBytes::read(Files &files, const std::string &path, std::string &err) {
+    const Result<FileInfo> before = files.stat(path);
+    if (!before) {
+        err = "cannot open the collection: " + reasonOf(before.error());
         return nullptr;
     }
-    struct stat before, after;
-    if (fstat(fd, &before) != 0 || !S_ISREG(before.st_mode)) {
+    if (before.value().type != FileInfo::Type::File) {
         err = "the collection is not a file";
-        close(fd);
         return nullptr;
     }
-    if ((uint64_t)before.st_size > kMaxFileSize) {
+    if (before.value().size > kMaxFileSize) {
         err = "the collection is too large";
-        close(fd);
         return nullptr;
     }
-    std::string text((size_t)before.st_size, '\0');
-    size_t got = 0;
-    while (got < text.size()) {
-        ssize_t n = read(fd, &text[got], std::min(kReadChunk, text.size() - got));
-        if (n < 0 && errno == EINTR) continue;
-        if (n < 0) {
-            err = std::string("cannot read the collection: ") + strerror(errno);
-            close(fd);
-            return nullptr;
-        }
-        if (n == 0) break;
-        got += (size_t)n;
+    Result<Bytes> bytes = files.read(path, kMaxFileSize);
+    if (!bytes && bytes.error().kind != ErrorKind::TooLarge) {
+        const ErrorKind kind = bytes.error().kind;
+        const bool opened = kind != ErrorKind::Denied && kind != ErrorKind::NotFound;
+        err = std::string("cannot ") + (opened ? "read" : "open") + " the collection: " + reasonOf(bytes.error());
+        return nullptr;
     }
-    bool same = fstat(fd, &after) == 0 && got == text.size() && after.st_size == before.st_size &&
-                after.st_mtimespec.tv_sec == before.st_mtimespec.tv_sec &&
-                after.st_mtimespec.tv_nsec == before.st_mtimespec.tv_nsec;
-    close(fd);
-    if (!same) {
+    const Result<FileInfo> after = files.stat(path);
+    const auto &was = before.value();
+    if (!bytes || !after || bytes.value().size() != was.size || after.value().size != was.size ||
+        after.value().modified != was.modified || after.value().volume != was.volume || after.value().id != was.id) {
         err = "the collection changed while it was read";
         return nullptr;
     }
-    return fromString(std::move(text));
+    return std::shared_ptr<const NmlBytes>(new NmlBytes(std::move(bytes.value())));
 }
 
 std::shared_ptr<const NmlBytes> NmlBytes::fromString(std::string text) {
@@ -1453,7 +1447,11 @@ bool applyEdit(const NmlDocument &doc, const NmlEdit &edit, std::string &out, st
 }
 
 bool verifyEdit(const NmlDocument &before, const NmlEdit &edit,
-                const std::shared_ptr<const NmlBytes> &after, std::string &err) {
+                const std::shared_ptr<const NmlBytes> &after, const XmlCheck &accepts, std::string &err) {
+    if (!accepts) {
+        err = "there is no second parser to check the changed file with";
+        return false;
+    }
     std::string why;
     std::unique_ptr<NmlDocument> doc = NmlDocument::parse(after, why);
     if (!doc) {
@@ -1461,19 +1459,11 @@ bool verifyEdit(const NmlDocument &before, const NmlEdit &edit,
         return false;
     }
     if (!Verifier(before, edit, *doc).run(err)) return false;
-    return isValidXML(doc->impl(), err);
+    return isValidXML(doc->impl(), accepts, err);
 }
 
 std::string newPlaylistUUID() {
-    uuid_t bytes;
-    uuid_generate_random(bytes);
-    static const char kHex[] = "0123456789abcdef";
-    std::string out;
-    for (unsigned char b : bytes) {
-        out += kHex[b >> 4];
-        out += kHex[b & 15];
-    }
-    return out;
+    return hexLower(Uuid::random().bytes);
 }
 
-} // namespace plorg_link
+JL_COMPONENT_END

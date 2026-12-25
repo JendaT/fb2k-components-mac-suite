@@ -16,7 +16,8 @@
 #import "../Core/ConfigHelper.h"
 #import "../Core/TreeModel.h"
 #import "LinkService.h"
-#include "../Core/TraktorNml.h"
+#include "../Core/MacDisk.h"
+#include "plorg/TraktorNml.h"
 #include "../Core/TraktorSync.h"
 
 #include <cstdio>
@@ -139,7 +140,7 @@ void finish(BOOL cleanUp) {
 
 std::unique_ptr<NmlDocument> readCopy() {
     std::string err;
-    auto bytes = NmlBytes::readFile(g_collection, err);
+    auto bytes = NmlBytes::read(macFiles(), g_collection, err);
     auto doc = bytes ? NmlDocument::parse(bytes, err) : nullptr;
     if (!doc) check(NO, [NSString stringWithFormat:@"the copy can't be read: %s", err.c_str()]);
     return doc;

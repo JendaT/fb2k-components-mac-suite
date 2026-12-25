@@ -1,25 +1,25 @@
 //
-//  TraktorNmlTests.mm
-//  foo_plorg_mac
+//  TraktorNmlTests.cpp
+//  foo_plorg
 //
 //  Unit tests for TraktorNml (reading, editing and verifying Traktor's
-//  collection.nml). Compiled standalone (Foundation only). Synthetic data only.
+//  collection.nml). Synthetic data only. The real second parser has its test
+//  with the component.
 //
 
-#import <Foundation/Foundation.h>
-#include "../src/Core/TraktorNml.h"
-
-#include <unistd.h>
+#include "common/tests/Fakes.h"
+#include "plorg/TraktorNml.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <random>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
-using namespace plorg_link;
+using namespace jl::plorg;
 
 static int g_failures = 0;
 static int g_checks = 0;
@@ -155,7 +155,7 @@ static std::unique_ptr<NmlDocument> mustParse(const std::string &xml) {
     std::unique_ptr<NmlDocument> doc = parseText(xml, err);
     if (!doc) {
         printf("FATAL [%s] sample does not parse: %s\n", g_context.c_str(), err.c_str());
-        exit(1);
+        throw std::runtime_error("no document to go on with");
     }
     return doc;
 }
@@ -217,15 +217,23 @@ static std::string mustApply(const NmlDocument &doc, const NmlEdit &edit) {
     return out;
 }
 
+// In place of the second parser: takes everything that has an XML version, and
+// the runs of tracks.
+static Strings g_pieces;
+static bool accepts(std::string_view xml) {
+    g_pieces.emplace_back(xml);
+    return xml.substr(0, 3) == "<x>" || xml.substr(0, 13) == "<?xml version";
+}
+
 static void checkVerified(const NmlDocument &doc, const NmlEdit &edit, const std::string &out) {
     std::string err;
-    CHECK(verifyEdit(doc, edit, NmlBytes::fromString(out), err), "edit verified: " + err);
+    CHECK(verifyEdit(doc, edit, NmlBytes::fromString(out), accepts, err), "edit verified: " + err);
 }
 
 static void checkNotVerified(const NmlDocument &doc, const NmlEdit &edit, const std::string &out,
                              const std::string &reason, const std::string &what) {
     std::string err;
-    CHECK(!verifyEdit(doc, edit, NmlBytes::fromString(out), err), what + ": caught");
+    CHECK(!verifyEdit(doc, edit, NmlBytes::fromString(out), accepts, err), what + ": caught");
     CHECK(contains(err, reason), what + ": reason is \"" + err + "\", expected \"" + reason + "\"");
 }
 
@@ -253,8 +261,6 @@ static size_t exercise(const NmlDocument &doc) {
 }
 
 int main(void) {
-    @autoreleasepool {
-
     const std::string sample = sampleXml();
 
     // --- Reading ---
@@ -742,7 +748,7 @@ int main(void) {
             if (bad[at] == c || bad[at] == '\n') continue;
             bad[at] = c;
             std::string err;
-            if (verifyEdit(*doc, edit, NmlBytes::fromString(bad), err)) missed++;
+            if (verifyEdit(*doc, edit, NmlBytes::fromString(bad), accepts, err)) missed++;
         }
         CHECK(missed == 0, "single changed bytes missed: " + std::to_string(missed));
 
@@ -756,7 +762,7 @@ int main(void) {
         auto looseDoc = mustParse(loose);
         checkNotVerified(*looseDoc, nothing, loose, "not valid XML", "second parser");
 
-        // Large enough for NSXMLParser to get it in several pieces.
+        // Large enough for the second parser to get it in several pieces.
         std::string tracks;
         const std::string comment(1000, 'x');
         int count = 0;
@@ -768,11 +774,30 @@ int main(void) {
         NmlEdit one;
         one.playlistKeys[kUuidMain] = {"Disk/:a/:" + std::to_string(count - 1), "Disk/:a/:0"};
         std::string largeOut = mustApply(*large, one);
+        g_pieces.clear();
         checkVerified(*large, one, largeOut);
+        CHECK(g_pieces.size() == 4, "three runs of tracks and the rest: " + std::to_string(g_pieces.size()));
+        std::string together;
+        for (size_t i = 0; i + 1 < g_pieces.size(); i++) {
+            const std::string &piece = g_pieces[i];
+            CHECK(piece.size() < 5 * 1024 * 1024 && piece.substr(0, 3) == "<x>" && piece.substr(piece.size() - 4) == "</x>", "a run in an element of its own");
+            together += piece.substr(3, piece.size() - 7);
+        }
+        std::string whole = g_pieces.empty() ? "" : g_pieces.back();
+        whole.insert(whole.find("</COLLECTION>") - 1, together);
+        CHECK(whole == largeOut, "together the whole file");
+        for (size_t refused = 0; refused < 4; refused++) {
+            size_t asked = 0;
+            std::string why;
+            CHECK(!verifyEdit(*large, one, NmlBytes::fromString(largeOut), [&](std::string_view) { return asked++ != refused; }, why), "a piece refused");
+            CHECK(contains(why, "not valid XML after byte ") && asked == refused + 1, "with the place: " + why);
+        }
         checkNotVerified(*large, one, replaced(largeOut, {{"FILE=\"4000\"", "FILE=\"4OOO\""}}), "a track changed", "track in a large collection");
 
         std::string err;
-        CHECK(!verifyEdit(*doc, edit, nullptr, err) && !err.empty(), "no bytes");
+        CHECK(!verifyEdit(*doc, edit, nullptr, accepts, err) && !err.empty(), "no bytes");
+        err.clear();
+        CHECK(!verifyEdit(*doc, edit, NmlBytes::fromString(good), nullptr, err) && contains(err, "second parser"), "no second parser, no write");
     }
 
     // --- IDs ---
@@ -790,22 +815,65 @@ int main(void) {
     // --- Files ---
     {
         g_context = "file";
+        jl::MemoryFiles files;
         std::string err;
-        CHECK(!NmlBytes::readFile("/nonexistent/collection.nml", err) && !err.empty(), "missing file");
+        CHECK(!NmlBytes::read(files, "/nonexistent/collection.nml", err) && contains(err, "cannot open the collection"), "missing file");
         err.clear();
-        CHECK(!NmlBytes::readFile("/", err) && !err.empty(), "folder");
+        CHECK(!NmlBytes::read(files, "/", err) && err == "the collection is not a file", "folder");
 
-        NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:
-            [NSString stringWithFormat:@"plorg_nml_test.%@", NSUUID.UUID.UUIDString]];
-        NSData *data = [NSData dataWithBytes:sample.data() length:sample.size()];
-        CHECK([data writeToFile:path atomically:NO], "test file written");
-        auto bytes = NmlBytes::readFile(path.fileSystemRepresentation, err);
+        files.addFile("/t/collection.nml", sample);
+        auto bytes = NmlBytes::read(files, "/t/collection.nml", err);
         CHECK(bytes && std::string(bytes->data(), bytes->size()) == sample, "file read");
-        [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+
+        files.failCall(2, {jl::ErrorKind::Denied, 13, "/t/collection.nml: Permission denied"});
+        CHECK(!NmlBytes::read(files, "/t/collection.nml", err), "not allowed");
+        CHECK_STR(err, "cannot open the collection: Permission denied", "not allowed");
+        files.failCall(2, {jl::ErrorKind::Failed, 5, "/t/collection.nml: Input/output error"});
+        CHECK(!NmlBytes::read(files, "/t/collection.nml", err), "a bad disk");
+        CHECK_STR(err, "cannot read the collection: Input/output error", "a bad disk");
+        files.failCall(3);
+        CHECK(!NmlBytes::read(files, "/t/collection.nml", err), "gone after it was read");
+        CHECK_STR(err, "the collection changed while it was read", "gone after it was read");
+
+        // Another program saves it while it is read.
+        struct Changing final : jl::Files {
+            jl::MemoryFiles &real;
+            std::function<void()> afterRead;
+            explicit Changing(jl::MemoryFiles &f) : real(f) {}
+            jl::Result<jl::Bytes> read(const std::string &p, std::uint64_t most) override { auto r = real.read(p, most); afterRead(); return r; }
+            jl::Result<jl::Bytes> readRange(const std::string &p, std::uint64_t o, std::size_t n) override { return real.readRange(p, o, n); }
+            jl::Status write(const std::string &p, jl::ByteView d, const jl::WriteOptions &o) override { return real.write(p, d, o); }
+            jl::Status append(const std::string &p, jl::ByteView d) override { return real.append(p, d); }
+            jl::Status writeAt(const std::string &p, std::uint64_t o, jl::ByteView d) override { return real.writeAt(p, o, d); }
+            jl::Result<jl::FileInfo> stat(const std::string &p, bool f) override { return real.stat(p, f); }
+            jl::Result<std::string> linkTarget(const std::string &p) override { return real.linkTarget(p); }
+            jl::Result<std::vector<jl::FolderEntry>> list(const std::string &p) override { return real.list(p); }
+            jl::Status makeFolder(const std::string &p, bool a, bool b) override { return real.makeFolder(p, a, b); }
+            jl::Status rename(const std::string &a, const std::string &b, bool r) override { return real.rename(a, b, r); }
+            jl::Status copy(const std::string &a, const std::string &b) override { return real.copy(a, b); }
+            jl::Status remove(const std::string &p) override { return real.remove(p); }
+            jl::Status removeTree(const std::string &p) override { return real.removeTree(p); }
+            jl::Status setModified(const std::string &p, jl::WallTime t) override { return real.setModified(p, t); }
+            jl::Result<std::uint64_t> freeSpace(const std::string &p) override { return real.freeSpace(p); }
+            jl::Result<std::string> realPath(const std::string &p) override { return real.realPath(p); }
+        } changing(files);
+        const std::string path = "/t/collection.nml";
+        const std::vector<std::pair<std::string, std::function<void()>>> changes = {
+            {"longer", [&] { files.addFile(path, sample + "x"); }},
+            {"saved again", [&] { files.setInfo(path, [](jl::FileInfo &i) { i.modified += std::chrono::microseconds(1); }); }},
+            {"another file", [&] { files.setInfo(path, [](jl::FileInfo &i) { i.id += 1000; }); }},
+        };
+        for (const auto &change : changes) {
+            files.addFile(path, sample);
+            changing.afterRead = change.second;
+            CHECK(!NmlBytes::read(changing, path, err), change.first);
+            CHECK_STR(err, "the collection changed while it was read", change.first);
+        }
+        files.setInfo(path, [](jl::FileInfo &i) { i.size = 0x80000000u; });
+        CHECK(!NmlBytes::read(files, path, err), "too large");
+        CHECK_STR(err, "the collection is too large", "too large");
     }
 
     printf("TraktorNml tests: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures > 0 ? 1 : 0;
-
-    } // @autoreleasepool
 }

@@ -9,7 +9,8 @@
 
 #pragma once
 
-#include "TraktorNml.h"
+#include "PlorgCore.h"
+#include "plorg/TraktorNml.h"
 
 #include <cstdint>
 #include <functional>
@@ -17,7 +18,9 @@
 #include <string>
 #include <vector>
 
-namespace plorg_link {
+// Hidden, here and around the definitions: a bundle must not export a function
+// that has a type of core in its name.
+namespace plorg_link JL_HIDDEN {
 
 // Opaque "dev:ino:size:mtimeNs:birthNs"; "" = no such file. A different stamp
 // means a different or changed file.

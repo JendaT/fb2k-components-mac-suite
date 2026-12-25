@@ -912,7 +912,7 @@ A link ties a foobar2000 playlist (the **hub**) to a playlist of another program
 | `core/plorg/LinkPlanner` | Merges the two lists, given what each held after the last sync (the **bases**) |
 | `core/plorg/LinkPolicy` | Writes by itself, asks, or waits; the bases after each outcome |
 | `Core/LinkStore` | `plorg_links.json` |
-| `Core/TraktorNml`, `TraktorCollectionFile` | Reads, edits, checks and replaces `collection.nml` |
+| `core/plorg/TraktorNml`, `Core/TraktorCollectionFile`, `Core/XMLCheck` | Reads, edits, checks and replaces `collection.nml` |
 | `core/plorg/TraktorPathMap`, `Core/TraktorSync` | Which track is which, where a track can go on the other side, the edit for a playlist |
 | `Integration/LinkService` | Runs it all on the main thread; what the UI talks to |
 | `Integration/TraktorRemote`, `TraktorWatcher` | Traktor's side, on one background queue; whether Traktor runs |

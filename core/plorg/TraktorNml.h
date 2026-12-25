@@ -1,9 +1,8 @@
 //
 //  TraktorNml.h
-//  foo_plorg_mac
+//  foo_plorg
 //
-//  Reads and edits Traktor's collection.nml. Foundation + POSIX only (no
-//  foobar2000 SDK), so Scripts/run_tests.sh compiles it standalone.
+//  Reads and edits Traktor's collection.nml.
 //
 //  The file is large (170 MB and more), so a parsed document keeps the bytes
 //  plus offsets into them and decodes strings on demand. Parsing is strict: a
@@ -13,33 +12,44 @@
 
 #pragma once
 
-#include "PlorgCore.h"
+#include "common/Files.h"
 #include "plorg/NmlLocation.h"
 
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
-namespace plorg_link {
+JL_COMPONENT_BEGIN(plorg)
 
 // The whole file in memory. Immutable, so it can be shared between threads.
 class NmlBytes {
 public:
-    // read(), not mmap: Traktor may replace the file at any time. Fails when
-    // the file changes while it is read.
-    static std::shared_ptr<const NmlBytes> readFile(const std::string &path, std::string &err);
+    // Fails when the file changes while it is read: Traktor may save it at any
+    // time.
+    static std::shared_ptr<const NmlBytes> read(Files &files, const std::string &path, std::string &err);
     static std::shared_ptr<const NmlBytes> fromString(std::string text);
 
-    const char *data() const { return _text.data(); }
-    size_t size() const { return _text.size(); }
+    NmlBytes(const NmlBytes &) = delete;
+    NmlBytes &operator=(const NmlBytes &) = delete;
+
+    const char *data() const { return _data; }
+    size_t size() const { return _size; }
 
 private:
-    explicit NmlBytes(std::string text) : _text(std::move(text)) {}
+    explicit NmlBytes(std::string text);
+    explicit NmlBytes(Bytes file);
+
+    // One of the two: a copy into a common type would need the memory twice.
     std::string _text;
+    Bytes _file;
+    const char *_data;
+    size_t _size;
 };
 
 struct NmlNode {
@@ -107,11 +117,15 @@ struct NmlEdit {
 // makes no sense (unknown folder or playlist, key without an entry, ...).
 bool applyEdit(const NmlDocument &doc, const NmlEdit &edit, std::string &out, std::string &err);
 
+// Whether a parser that is not ours takes this text for well-formed XML.
+using XmlCheck = std::function<bool(std::string_view xml)>;
+
 // Proves that `after` is `before` plus exactly this edit: parses `after` again,
-// compares it with `before` and runs NSXMLParser over it.
+// compares it with `before` and gives it to the second parser. Without one it
+// fails.
 bool verifyEdit(const NmlDocument &before, const NmlEdit &edit,
-                const std::shared_ptr<const NmlBytes> &after, std::string &err);
+                const std::shared_ptr<const NmlBytes> &after, const XmlCheck &accepts, std::string &err);
 
 std::string newPlaylistUUID();  // 32 lowercase hex digits
 
-} // namespace plorg_link
+JL_COMPONENT_END

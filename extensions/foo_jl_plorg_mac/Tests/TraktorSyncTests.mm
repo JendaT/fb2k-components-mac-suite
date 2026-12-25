@@ -8,6 +8,7 @@
 
 #import <Foundation/Foundation.h>
 #include "../src/Core/TraktorSync.h"
+#include "../src/Core/XMLCheck.h"
 
 #include <cstdio>
 #include <memory>
@@ -377,7 +378,7 @@ static std::unique_ptr<NmlDocument> written(const NmlDocument &doc, const NmlEdi
         return nullptr;
     }
     auto bytes = NmlBytes::fromString(out);
-    CHECK(verifyEdit(doc, edit, bytes, err), "verify: " + err);
+    CHECK(verifyEdit(doc, edit, bytes, acceptedByXMLParser, err), "verify: " + err);
     return NmlDocument::parse(bytes, err);
 }
 

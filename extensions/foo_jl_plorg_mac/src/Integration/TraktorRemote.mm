@@ -10,9 +10,11 @@
 #import "TraktorWatcher.h"
 #import "../Core/ConfigHelper.h"
 #import "../Core/MirrorStatusService.h"
+#include "../Core/MacDisk.h"
 #include "../Core/MirrorWalk.h"
 #include "../Core/TraktorCollectionFile.h"
 #include "../Core/TraktorSync.h"
+#include "../Core/XMLCheck.h"
 #include "plorg/LocalTrackIndex.h"
 #include "plorg/MirrorIndex.h"
 
@@ -151,7 +153,7 @@ std::unique_ptr<NmlDocument> readCollection(const std::string &path, const std::
         return nullptr;
     }
     std::string why;
-    std::shared_ptr<const NmlBytes> bytes = NmlBytes::readFile(path, why);
+    std::shared_ptr<const NmlBytes> bytes = NmlBytes::read(macFiles(), path, why);
     std::unique_ptr<NmlDocument> doc = bytes ? NmlDocument::parse(bytes, why, cancel) : nullptr;
     if (!doc) {
         err = "Traktor's collection can't be read: " + why + ".";
@@ -919,7 +921,7 @@ static std::vector<FolderRule> suggestedRules(const NmlDocument &doc, const Sett
         std::string text, err;
         if (!applyEdit(*data.doc, edit, text, err)) return failAll("Traktor's collection was not changed: " + err + ".");
         after = NmlBytes::fromString(std::move(text));
-        if (!verifyEdit(*data.doc, edit, after, err)) {
+        if (!verifyEdit(*data.doc, edit, after, acceptedByXMLParser, err)) {
             return failAll("Traktor's collection was not changed, the check found a mistake: " + err + ".");
         }
     }

@@ -19,7 +19,7 @@ source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 
 core_begin -O1
 
-echo "==> Compiling unit tests (PlorgPathCodec, PlorgTreeYamlCodec, TreeNode format, PlorgTreeOps, PlorgVolumeSyncLogic, MirrorWalk, TraktorNml, TraktorCollectionFile, LinkStore, TraktorSync)..."
+echo "==> Compiling unit tests (PlorgPathCodec, PlorgTreeYamlCodec, TreeNode format, PlorgTreeOps, PlorgVolumeSyncLogic, MirrorWalk, XMLCheck, TraktorCollectionFile, LinkStore, TraktorSync)..."
 
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/PathCodecTests.mm" \
@@ -96,16 +96,17 @@ core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
 MIRRORWALK_PID=$!
 
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-    "$PROJECT_DIR/Tests/TraktorNmlTests.mm" \
-    "$PROJECT_DIR/src/Core/TraktorNml.mm" \
+    "$PROJECT_DIR/Tests/XMLCheckTests.mm" \
+    "$PROJECT_DIR/src/Core/XMLCheck.mm" \
+    "$PROJECT_DIR/src/Core/MacDisk.mm" \
+    "$PROJECT_DIR/../../shared/mac/MacFiles.cpp" \
     -framework Foundation \
-    -o "$TEST_BUILD_DIR/traktornml_tests" &
-TRAKTORNML_PID=$!
+    -o "$TEST_BUILD_DIR/xmlcheck_tests" &
+XMLCHECK_PID=$!
 
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/TraktorCollectionFileTests.mm" \
     "$PROJECT_DIR/src/Core/TraktorCollectionFile.mm" \
-    "$PROJECT_DIR/src/Core/TraktorNml.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/traktorfile_tests" &
 TRAKTORFILE_PID=$!
@@ -120,7 +121,7 @@ LINKSTORE_PID=$!
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/TraktorSyncTests.mm" \
     "$PROJECT_DIR/src/Core/TraktorSync.mm" \
-    "$PROJECT_DIR/src/Core/TraktorNml.mm" \
+    "$PROJECT_DIR/src/Core/XMLCheck.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/traktorsync_tests" &
 TRAKTORSYNC_PID=$!
@@ -134,7 +135,7 @@ wait "$LINKPATHS_PID"  || { echo "ERROR: link paths core tests failed to compile
 wait "$LINKPATHS_HEADER_PID" || { echo "ERROR: jl_link_paths.h check failed" >&2;        COMPILE_FAILED=1; }
 wait "$VOLUMESYNC_PID" || { echo "ERROR: PlorgVolumeSyncLogic tests failed to compile" >&2; COMPILE_FAILED=1; }
 wait "$MIRRORWALK_PID" || { echo "ERROR: MirrorWalk tests failed to compile" >&2;        COMPILE_FAILED=1; }
-wait "$TRAKTORNML_PID"  || { echo "ERROR: TraktorNml tests failed to compile" >&2;            COMPILE_FAILED=1; }
+wait "$XMLCHECK_PID"    || { echo "ERROR: XMLCheck tests failed to compile" >&2;              COMPILE_FAILED=1; }
 wait "$TRAKTORFILE_PID" || { echo "ERROR: TraktorCollectionFile tests failed to compile" >&2; COMPILE_FAILED=1; }
 wait "$LINKSTORE_PID"   || { echo "ERROR: LinkStore tests failed to compile" >&2;             COMPILE_FAILED=1; }
 wait "$TRAKTORSYNC_PID" || { echo "ERROR: TraktorSync tests failed to compile" >&2;           COMPILE_FAILED=1; }
@@ -152,7 +153,7 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/linkpaths_tests"
 "$TEST_BUILD_DIR/volumesync_tests"
 "$TEST_BUILD_DIR/mirrorwalk_tests"
-"$TEST_BUILD_DIR/traktornml_tests"
+"$TEST_BUILD_DIR/xmlcheck_tests"
 "$TEST_BUILD_DIR/traktorfile_tests"
 "$TEST_BUILD_DIR/linkstore_tests"
 "$TEST_BUILD_DIR/traktorsync_tests"

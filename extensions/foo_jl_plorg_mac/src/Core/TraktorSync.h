@@ -11,8 +11,8 @@
 #pragma once
 
 #include "PlorgCore.h"
-#include "TraktorNml.h"
 #include "plorg/LinkPlanner.h"
+#include "plorg/TraktorNml.h"
 #include "plorg/TraktorPathMap.h"
 
 #include <cstddef>
