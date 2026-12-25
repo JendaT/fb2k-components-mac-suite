@@ -7,6 +7,7 @@
 
 #include "common/Text.h"
 #include "common/Url.h"
+#include "scrobble/DecodedText.h"
 #include "scrobble/LastFmApi.h"
 
 JL_COMPONENT_BEGIN(scrobble)
@@ -181,8 +182,8 @@ void ArtistImages::find(const std::string& artist, ApiDone<Image> done) {
             reply.error = networkError(result.error());
         } else {
             const Bytes& body = result.value().body;
-            const std::string_view html(reinterpret_cast<const char*>(body.data()), body.size());
-            if (text::isValidUtf8(html)) reply.value = artistImageIn(html);
+            const auto html = decodedText({reinterpret_cast<const char*>(body.data()), body.size()});
+            if (html) reply.value = artistImageIn(*html);
         }
         executor->postMain([deliver = std::move(deliver), reply = std::move(reply)]() mutable { deliver(reply); });
     });

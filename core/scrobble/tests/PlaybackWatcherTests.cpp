@@ -44,3 +44,21 @@ TEST(track_numbers) {
     CHECK_EQ(number("A3"), 0);
     CHECK_EQ(number(""), 0);
 }
+
+// As the releases sent them; NSString read the tags
+TEST(tags_that_are_not_plain_utf_8) {
+    const auto shown = [](const char* artist, const char* title) {
+        const auto track = trackFrom({artist, title, title, artist, {}, 200}, fromUnixSeconds(scenarios::kStart));
+        if (track) CHECK(track->album == track->title && track->albumArtist == track->artist);
+        return track ? track->displayText() : "none";
+    };
+    CHECK_EQ(shown("\xEF\xBB\xBFVela Norn", "Slow Tide"), "Vela Norn - Slow Tide");
+    CHECK_EQ(shown("Vela Norn", "\xEF\xBB\xBF"), "none");
+    CHECK_EQ(shown("Vela Norn", "\xEF\xBB\xBF\xEF\xBB\xBFTide"), "Vela Norn - \uFEFFTide");
+    CHECK_EQ(shown("Vela Norn", "Slow \xA9"), "Vela Norn - Slow \uFFFD");
+    CHECK_EQ(shown("Vela Norn", "\xA9 2001"), "Vela Norn - \uFFFD 2001");
+    CHECK_EQ(shown("Vela Norn", "\u00A9 2001"), "Vela Norn - \u00A9 2001");
+    CHECK_EQ(shown("Vela Norn", "Slow \xE9 x"), "none");
+    CHECK_EQ(shown("Vela Norn", "\xA9 Slow \xE9"), "none");
+    CHECK_EQ(shown("Vela Norn", "Slow \xE2"), "none");
+}

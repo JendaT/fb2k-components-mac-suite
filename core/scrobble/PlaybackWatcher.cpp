@@ -7,13 +7,13 @@
 
 #include <cstdlib>
 
-#include "common/Text.h"
+#include "scrobble/DecodedText.h"
 
 JL_COMPONENT_BEGIN(scrobble)
 
 std::optional<Track> trackFrom(const TrackTags& tags, WallTime now) {
     // A tag that isn't UTF-8 is none
-    const auto text = [](const std::optional<std::string>& tag) { return tag && text::isValidUtf8(*tag) ? *tag : std::string(); };
+    const auto text = [](const std::optional<std::string>& tag) { return tag ? decodedText(*tag).value_or("") : std::string(); };
     std::string artist = text(tags.artist), title = text(tags.title);
     if (artist.empty() || title.empty() || !ScrobbleRules::isTrackLongEnough(tags.length)) return std::nullopt;
 
