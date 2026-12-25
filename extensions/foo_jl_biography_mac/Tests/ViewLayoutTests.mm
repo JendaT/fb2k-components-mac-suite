@@ -74,6 +74,8 @@ static NSArray<ArtistImage *> *imagesNamed(NSString *prefix, NSUInteger count) {
 static NSMutableArray<NSValue *> *g_ovals;
 static NSMutableArray<NSValue *> *g_points;
 static NSMutableArray<NSDictionary *> *g_texts;
+static NSMutableArray<NSNumber *> *g_whites;    // the alpha of each translucent white that was made
+static NSMutableArray<NSValue *> *g_icons;
 static NSRect g_imageTo, g_imageFrom;
 
 @interface NotingImage : NSImage
@@ -111,6 +113,13 @@ static void noteDrawing() {
         [g_points addObject:[NSValue valueWithPoint:p]];
         line(self, @selector(lineToPoint:), p);
     }));
+    using White = NSColor *(*)(id, SEL, CGFloat, CGFloat);
+    static White white;
+    white = reinterpret_cast<White>(replace(object_getClass(NSColor.class), @selector(colorWithWhite:alpha:), ^(id self, CGFloat w, CGFloat alpha) {
+        if (w == 1) [g_whites addObject:@(alpha)];
+        return white(self, @selector(colorWithWhite:alpha:), w, alpha);
+    }));
+    replace(NSImage.class, @selector(drawInRect:), ^(NSImage *self, NSRect to) { [g_icons addObject:[NSValue valueWithRect:to]]; });
     replace(NSString.class, @selector(drawAtPoint:withAttributes:), ^(NSString *self, NSPoint p, NSDictionary *attributes) {
         [g_texts addObject:@{@"text": self, @"at": [NSValue valueWithPoint:p],
                              @"size": [NSValue valueWithSize:[self sizeWithAttributes:attributes]]}];
@@ -121,6 +130,8 @@ static void draw(NSView *view) {
     g_ovals = [NSMutableArray array];
     g_points = [NSMutableArray array];
     g_texts = [NSMutableArray array];
+    g_whites = [NSMutableArray array];
+    g_icons = [NSMutableArray array];
     g_imageTo = g_imageFrom = NSZeroRect;
     NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr pixelsWide:8 pixelsHigh:8
         bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
@@ -225,6 +236,9 @@ static void observeStatusViews() {
             const NSRect title = frameOf(error, @"titleLabel"), extra = frameOf(error, @"detailLabel"), button = frameOf(error, @"retryButton");
             const BOOL has = detail.length > 0;
             check([[error valueForKey:@"detailLabel"] isHidden] == !has, @"the detail is hidden when there is none");
+            for (NSString *key in @[@"titleLabel", @"detailLabel"]) {
+                check([[error valueForKey:key] preferredMaxLayoutWidth] == area.width * 0.85, @"the texts wrap at 85 percent of the width");
+            }
             Numbers in = numbers(area, title.size);
             in.push_back(has ? 1 : 0);
             add(in, has ? extra.size : NSZeroSize);
@@ -290,6 +304,7 @@ static void observeContent() {
             if (parts & 2) add(out, row);
             note(@"bar", in, out);
             check([[[view valueForKey:@"tagsStack"] arrangedSubviews] count] == (parts & 2 ? 10u : 0u), @"ten tags at most");
+            if (parts & 2) check(frameOf(view, @"tagsStack").size.height == 22, @"the tags are as high as their row");
             check([[[view valueForKey:@"tagsStack"] superview] isKindOfClass:NSClipView.class], @"the tags scroll");
         }
     }
@@ -342,6 +357,15 @@ static void observeStrip() {
         [item setValue:[[NotingImage alloc] initWithSize:image] forKey:@"image"];
         draw(item);
         note(@"crop", numbers(image, NSMakeSize(120, 100)), numbers(g_imageFrom));
+    }
+    for (const NSSize size : {NSMakeSize(120, 100), NSMakeSize(33, 50)}) {
+        NSView *item = [[NSClassFromString(@"ArtistGalleryItemView") alloc] initWithFrame:{NSZeroPoint, size}];
+        draw(item);
+        check(g_icons.count == 1 && NSEqualRects(g_icons[0].rectValue, NSMakeRect((size.width - 24) / 2, (size.height - 24) / 2, 24, 24)),
+              @"an item without an image has an icon in its middle");
+        [item setValue:@YES forKey:@"isLoading"];
+        draw(item);
+        check(g_icons.count == 0, @"but not while it loads");
     }
     for (const NSPoint by : std::vector<NSPoint>{{0, 0}, {4.9, 0}, {5, 0}, {3, 4}, {-3, -3.9}, {0, -5}, {3.5, 3.5}, {3.6, 3.6}}) {
         NSView *item = [[NSClassFromString(@"ArtistGalleryItemView") alloc] initWithFrame:NSMakeRect(0, 0, 120, 100)];
@@ -451,8 +475,16 @@ static void observeLightbox() {
                 [view mouseDown:mouse(NSEventTypeLeftMouseDown, {720, 450})];
                 check(action == 0, @"a click where the last image was does nothing");
             }
-            // Hover, seen by the brighter circle, is asked for in the same way as a click.
-            [view mouseMoved:mouse(NSEventTypeMouseMoved, {30, 440})];
+            // The arrow under the mouse has a brighter circle. The last white is the counter's.
+            for (const NSPoint p : std::vector<NSPoint>{{30, 440}, {720, 450}, {1400, 440}, {30, 440}, {1400, 440}, {5, 5}}) {
+                [view mouseMoved:mouse(NSEventTypeMouseMoved, p)];
+                draw(view);
+                NSMutableArray *expected = [NSMutableArray array];
+                if (shown & 1) [expected addObject:p.x == 30 ? @0.3 : @0.15];
+                if (shown & 2) [expected addObject:p.x == 1400 ? @0.3 : @0.15];
+                [expected addObject:@0.7];
+                check([g_whites isEqual:expected], [NSString stringWithFormat:@"hover at %g with arrows %d", p.x, shown]);
+            }
             (void)window;
         }
     }

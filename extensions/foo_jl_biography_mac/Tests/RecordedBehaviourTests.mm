@@ -6,8 +6,8 @@
 //  record. Each case there has "what", "in" and "out". With --record the program writes "out" and the database anew;
 //  do that only when the behaviour is meant to change.
 //
-//  Nothing here reaches the network or the user's folders: every session gets RecordedProtocol, and run_tests.sh
-//  renames NSSearchPathForDirectoriesInDomains to the function below.
+//  Nothing here reaches the network or the user's folders: every session gets RecordedProtocol and no cache, and
+//  run_tests.sh renames NSSearchPathForDirectoriesInDomains to the function below.
 //
 
 #import <Foundation/Foundation.h>
@@ -100,6 +100,7 @@ static void answerAllSessions() {
     Make original = reinterpret_cast<Make>(method_getImplementation(method));
     method_setImplementation(method, imp_implementationWithBlock(^(id self, NSURLSessionConfiguration *configuration) {
         configuration.protocolClasses = @[RecordedProtocol.class];
+        configuration.URLCache = nil;    // the shared one makes a folder in ~/Library/Caches
         g_configuration = configuration;
         return original(self, selector, configuration);
     }));
@@ -420,14 +421,23 @@ static void testDatabase(BOOL record) {
     for (NSString *folder in @[first, g_supportFolder]) [NSFileManager.defaultManager removeItemAtPath:folder error:nil];
 }
 
+/// Where the shared URL cache of this program would lie.
+static BOOL hasCacheFolder() {
+    NSURL *caches = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+    return [NSFileManager.defaultManager fileExistsAtPath:[caches URLByAppendingPathComponent:NSProcessInfo.processInfo.processName].path];
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         const BOOL record = argc > 1 && strcmp(argv[1], "--record") == 0;
+        const BOOL hadCacheFolder = hasCacheFolder();
         answerAllSessions();
         runCases(@"requests.json", 60, record);
         runCases(@"names.json", 60, record);
         runCases(@"cleaning.json", 20, record);
         testDatabase(record);
+        check(g_configuration != nil && g_configuration.URLCache == nil, @"the sessions have no cache");
+        check(hasCacheFolder() == hadCacheFolder, @"no folder appears in the user's caches");
         printf("%s: %d checks, %d failures\n", g_failures == 0 ? "TESTS PASSED" : "TESTS FAILED", g_checks, g_failures);
         return g_failures == 0 ? 0 : 1;
     }
