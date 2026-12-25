@@ -5,12 +5,11 @@
 //  posixLinkReader on a real temp directory, through WatchSet::build,
 //  readShareLink and classifyIncome.
 //
-// TEST_DEPS: src/Core/IntakeAutoScan.mm
 //
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeAutoScan.h"
+#include "intake/IntakeAutoScan.h"
 #include "../src/Core/IntakeLinkReader.h"
 #include "intake/IntakePath.h"
 #include "TestHarness.h"

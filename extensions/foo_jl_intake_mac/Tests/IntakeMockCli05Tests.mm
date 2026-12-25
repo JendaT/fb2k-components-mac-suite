@@ -23,7 +23,7 @@
 //  touched.
 //
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeAutoScan.mm src/Core/IntakeAutoScanResult.mm
+// TEST_DEPS: src/Core/IntakeAutoScanResult.mm
 // TEST_DEPS: src/Core/IntakeActivity.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
@@ -32,7 +32,7 @@
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeAutoScan.h"
+#include "intake/IntakeAutoScan.h"
 #include "../src/Core/IntakeAutoScanResult.h"
 #include "intake/IntakeCapabilities.h"
 #include "MockCliSupport.h"
@@ -361,7 +361,7 @@ static void testComponentReadsScans() {
     intake::AutoScanOutcome o = intake::autoScanOutcome("uat", scan, context);
     CHECK(o.line == "auto-scan: uat done in 1.0 s: 1 new root, 22 kept, 2 deferred; scanning again", o.line.c_str());
     CHECK(proposedIds(state, scan, o) == std::vector<std::string>({"itk_000a0030"}), "the new root is proposed");
-    CHECK(scheduler.exit(job->token, o.exit, at(20), o.deferred) == AutoScanResult::Rescan, "scanned again");
+    CHECK(scheduler.exited(job->token, o.exit, at(20), o.deferred) == AutoScanResult::Rescan, "scanned again");
     job = scheduler.next(at(25), true);
     CHECK(job && job->rescan && scheduler.started(job->token), "5 s after the run");
     context = contextBefore(state);
@@ -369,7 +369,7 @@ static void testComponentReadsScans() {
     scan = scanResult(state);
     o = intake::autoScanOutcome("uat", scan, context);
     CHECK(o.line == "auto-scan: uat done in 1.0 s: 1 new root, 23 kept" && o.deferred.empty(), o.line.c_str());
-    CHECK(scheduler.exit(job->token, o.exit, at(40), o.deferred) == AutoScanResult::Idle, "then no more");
+    CHECK(scheduler.exited(job->token, o.exit, at(40), o.deferred) == AutoScanResult::Idle, "then no more");
 
     // The same two archives twice.
     g_context = "component-no-progress";
@@ -379,14 +379,14 @@ static void testComponentReadsScans() {
     scheduler.started(job->token);
     o = intake::autoScanOutcome("uat", scanResult(state), contextBefore(state));
     CHECK(o.activity.succeeded && o.activity.archivesLeft == 2, "the first time: two archives left");
-    CHECK(scheduler.exit(job->token, o.exit, at(110), o.deferred) == AutoScanResult::Rescan, "scanned again");
+    CHECK(scheduler.exited(job->token, o.exit, at(110), o.deferred) == AutoScanResult::Rescan, "scanned again");
     job = scheduler.next(at(115), true);
     scheduler.started(job->token);
     context = contextBefore(state);
     context.deferredBefore = job->deferredBefore;
     o = intake::autoScanOutcome("uat", scanResult(state), context);
     CHECK(!o.activity.succeeded && o.activity.reason == "2 archives left, no progress", "the second time: no progress");
-    CHECK(scheduler.exit(job->token, o.exit, at(120), o.deferred) == AutoScanResult::NoProgress, "and the scans stop");
+    CHECK(scheduler.exited(job->token, o.exit, at(120), o.deferred) == AutoScanResult::NoProgress, "and the scans stop");
     CHECK(!scheduler.nextWakeup(at(120), true), "for good");
 
     // A rebuilt root and a new one.

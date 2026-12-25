@@ -37,7 +37,7 @@
 #include <string>
 #include <vector>
 
-#include "IntakeAutoScan.h"
+#include "intake/IntakeAutoScan.h"
 #include "IntakeCommandArgs.h"
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeIncome.h"

@@ -8,7 +8,7 @@
 //  output of a detached run, and the texts the component writes: run files,
 //  the choices file, the setup spec.
 //
-// TEST_DEPS: src/Core/IntakeActionTable.mm src/Core/IntakeActivity.mm src/Core/IntakeAutoScan.mm
+// TEST_DEPS: src/Core/IntakeActionTable.mm src/Core/IntakeActivity.mm
 // TEST_DEPS: src/Core/IntakeAutoScanResult.mm src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakeCliRunner.mm src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeExecutePlan.mm src/Core/IntakeExecuteTracker.mm

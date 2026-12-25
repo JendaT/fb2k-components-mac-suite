@@ -21,7 +21,6 @@
 //  from CLI-shaped JSON through parseEnvelope. Synthetic names only.
 //
 // TEST_DEPS: src/Core/IntakeActivity.mm
-// TEST_DEPS: src/Core/IntakeAutoScan.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 // TEST_FRAMEWORKS: CoreServices

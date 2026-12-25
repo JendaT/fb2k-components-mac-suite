@@ -87,7 +87,7 @@
 #include <string>
 #include <vector>
 
-#include "IntakeAutoScan.h"  // AutoScanEvent
+#include "intake/IntakeAutoScan.h"  // AutoScanEvent
 #include "intake/IntakeDebounce.h"
 #include "IntakeNames.h"
 #include "intake/IntakeWatchFilter.h"

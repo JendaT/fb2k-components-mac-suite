@@ -86,7 +86,7 @@
 //     while no income is Checking or Running and the lane is free
 //     (autoScanLaneFree, on what Integration says). It moves to Checking
 //     under a new token.
-//   - Exits (exit(token, how, now)), every one of them ends the job:
+//   - Exits (exited(token, how, now)), every one of them ends the job:
 //       Missing (presence check)        -> Idle
 //       LaneTaken (after the check)     -> Pending, retried
 //       Refused (startCliCommand false,
@@ -102,7 +102,7 @@
 //     income goes Pending by itself and is due kRescanDelay (5 s) after the
 //     exit, time for a click to take the lane first; with events during the
 //     run the earlier of that and their quiet period, and events after the
-//     exit no longer postpone it. Integration calls exit() when the run
+//     exit no longer postpone it. Integration calls exited() when the run
 //     ends, which is after the propose that follows the scan, its last
 //     chunk included: until then the job is in flight and nothing is due.
 //     An open file and a busy lane hold it like any scan. The list is
@@ -133,6 +133,8 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -143,11 +145,10 @@
 #include <vector>
 
 #include "intake/IntakeIncome.h"       // IncomeFolder
-#include "IntakeNames.h"
 #include "intake/IntakeWatchFilter.h"  // WatchEventId, kWatchSinceNow
 #include "intake/IntakeWatchSet.h"     // MountEntry, LinkReader, WatchSet
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // FSEventStreamEventFlags bits the filter reads, copied from FSEvents.h so
 // this module needs no CoreServices (IntakeWatcher.mm checks them).
@@ -332,11 +333,11 @@ public:
     // The job is in flight under `token` and not dropped.
     bool wanted(uint64_t token) const;
     // Checking -> Running. False when `token` is not a wanted job Checking:
-    // do not start it, end it with exit() (Dropped or Stale).
+    // do not start it, end it with exited() (Dropped or Stale).
     bool started(uint64_t token);
     // `deferred`: the archives a Finished scan left for the next one.
-    AutoScanResult exit(uint64_t token, AutoScanExit how, TimePoint now,
-                        const std::vector<std::string> &deferred = {});
+    AutoScanResult exited(uint64_t token, AutoScanExit how, TimePoint now,
+                          const std::vector<std::string> &deferred = {});
 
     std::optional<TimePoint> nextWakeup(TimePoint now, bool laneFree) const;
 
@@ -381,4 +382,4 @@ private:
     bool enabled_ = true;
 };
 
-} // namespace intake
+JL_COMPONENT_END

@@ -1,6 +1,6 @@
 //
-//  IntakeAutoScanTests.mm
-//  foo_jl_intake_mac
+//  IntakeAutoScanTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeAutoScan (B12). The filter: what counts (created,
 //  renamed, modified; not removal-only or metadata-only), every ignored
@@ -32,17 +32,13 @@
 //  the list as a set of keys. The lane (autoScanLaneFree): what keeps a
 //  scan off it, and that a chunked propose and an open confirmation do
 //  only with CLI 0.5.0. Not covered here: that IntakeActions fills it in
-//  and calls exit() only at the end of a chunked propose (checked in the
+//  and calls exited() only at the end of a chunked propose (checked in the
 //  app). Synthetic names only.
 //
-// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeAutoScan.h"
+#include "intake/IntakeAutoScan.h"
 #include "intake/IntakePath.h"
-#include "TestHarness.h"
+#include "intake/tests/Suite.h"
 
 #include <climits>
 #include <cstdlib>
@@ -51,7 +47,7 @@
 #include <string>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
 using Sched = AutoScanScheduler;
 using std::chrono::minutes;
 using std::chrono::seconds;
@@ -603,7 +599,7 @@ void testOneAtATime() {
     CHECK(s.started(a->token) && s.state("share") == Sched::State::Running, "started: running");
     CHECK(!s.next(at(200), true), "nothing else while one is running");
     CHECK(!s.nextWakeup(at(200), true), "no wakeup while a job is in flight: its exit reschedules");
-    CHECK(s.exit(a->token, AutoScanExit::Finished, at(300)) == AutoScanResult::Idle, "finished: idle");
+    CHECK(s.exited(a->token, AutoScanExit::Finished, at(300)) == AutoScanResult::Idle, "finished: idle");
     std::optional<AutoScanJob> b = s.next(at(300), true);
     CHECK(b && b->income.name == "local" && b->token != a->token, "then the next one, new token");
 }
@@ -665,7 +661,7 @@ void testCoalescing() {
     std::optional<AutoScanJob> job = s.next(at(49.5 + 60), true);
     CHECK(job.has_value(), "a hundred events: one scan");
     s.started(job->token);
-    CHECK(s.exit(job->token, AutoScanExit::Finished, at(200)) == AutoScanResult::Idle, "and nothing after it");
+    CHECK(s.exited(job->token, AutoScanExit::Finished, at(200)) == AutoScanResult::Idle, "and nothing after it");
     CHECK(!s.next(at(10000), true) && !s.nextWakeup(at(10000), true), "nothing pending");
 }
 
@@ -680,12 +676,12 @@ void testEventsDuringRun() {
     s.noteHits(hit({0}), L, at(80));
     s.noteHits(hit({0}), L, at(90));
     CHECK(s.state("local") == Sched::State::Running, "events during the run keep it running");
-    CHECK(s.exit(job->token, AutoScanExit::Finished, at(100)) == AutoScanResult::Pending, "finished: pending again");
+    CHECK(s.exited(job->token, AutoScanExit::Finished, at(100)) == AutoScanResult::Pending, "finished: pending again");
     CHECK(!s.next(at(149), true), "60 s after the latest event during the run");
     std::optional<AutoScanJob> again = s.next(at(150), true);
     CHECK(again && !again->startup, "exactly one more run");
     s.started(again->token);
-    CHECK(s.exit(again->token, AutoScanExit::Finished, at(200)) == AutoScanResult::Idle, "then idle");
+    CHECK(s.exited(again->token, AutoScanExit::Finished, at(200)) == AutoScanResult::Idle, "then idle");
     CHECK(!s.nextWakeup(at(200), true), "nothing left");
 
     // Events while Checking count the same way.
@@ -693,7 +689,7 @@ void testEventsDuringRun() {
     c.noteHits(hit({0}), L, at(0));
     job = c.next(at(60), true);
     c.noteHits(hit({0}), L, at(61));
-    CHECK(c.exit(job->token, AutoScanExit::Missing, at(62)) == AutoScanResult::Pending,
+    CHECK(c.exited(job->token, AutoScanExit::Missing, at(62)) == AutoScanResult::Pending,
           "events during the check: pending again even when the folder looked missing");
 }
 
@@ -743,13 +739,13 @@ void testExits() {
 
     Sched m = fresh();
     std::optional<AutoScanJob> job = checking(m);
-    CHECK(m.exit(job->token, AutoScanExit::Missing, at(61)) == AutoScanResult::Idle && m.state("local") == Sched::State::Idle,
+    CHECK(m.exited(job->token, AutoScanExit::Missing, at(61)) == AutoScanResult::Idle && m.state("local") == Sched::State::Idle,
           "presence missing: idle");
     CHECK(!m.busy() && !m.next(at(1000), true), "and not retried");
 
     Sched l = fresh();
     job = checking(l);
-    CHECK(l.exit(job->token, AutoScanExit::LaneTaken, at(61)) == AutoScanResult::Pending &&
+    CHECK(l.exited(job->token, AutoScanExit::LaneTaken, at(61)) == AutoScanResult::Pending &&
               l.state("local") == Sched::State::Pending,
           "lane taken after the check: pending");
     CHECK(l.nextWakeup(at(61), false) == at(66), "retried 5 s later while the lane is busy");
@@ -759,7 +755,7 @@ void testExits() {
     Sched ls = fresh();
     ls.noteStartup({"local"}, at(0));
     job = ls.next(at(0), true);
-    ls.exit(job->token, AutoScanExit::LaneTaken, at(1));
+    ls.exited(job->token, AutoScanExit::LaneTaken, at(1));
     retry = ls.next(at(1), true);
     CHECK(retry && retry->startup, "a startup scan stays a startup scan when retried");
 
@@ -767,7 +763,7 @@ void testExits() {
     le.noteStartup({"local"}, at(0));
     job = le.next(at(0), true);
     le.noteHits(hit({0}), L, at(1));  // a copy starts during the presence check
-    le.exit(job->token, AutoScanExit::LaneTaken, at(2));
+    le.exited(job->token, AutoScanExit::LaneTaken, at(2));
     CHECK(!le.next(at(2), true) && le.nextWakeup(at(2), true) == at(61),
           "events during a startup check: the retry waits for their quiet period");
     retry = le.next(at(61), true);
@@ -775,27 +771,27 @@ void testExits() {
 
     Sched r = fresh();
     job = checking(r);
-    CHECK(r.exit(job->token, AutoScanExit::Refused, at(61)) == AutoScanResult::Idle, "refused (or E_NO_CLI): idle");
+    CHECK(r.exited(job->token, AutoScanExit::Refused, at(61)) == AutoScanResult::Idle, "refused (or E_NO_CLI): idle");
     CHECK(!r.next(at(1000), true), "not retried");
     Sched rr = fresh();
     job = checking(rr);
     rr.started(job->token);
-    CHECK(rr.exit(job->token, AutoScanExit::Refused, at(61)) == AutoScanResult::Idle, "E_NO_CLI after the start: idle");
+    CHECK(rr.exited(job->token, AutoScanExit::Refused, at(61)) == AutoScanResult::Idle, "E_NO_CLI after the start: idle");
 
     Sched f = fresh();
     job = checking(f);
     CHECK(f.started(job->token), "started");
     CHECK(!f.started(job->token), "a second start is refused");
-    CHECK(f.exit(job->token, AutoScanExit::Finished, at(70)) == AutoScanResult::Idle, "finished: idle");
-    CHECK(f.exit(job->token, AutoScanExit::Finished, at(71)) == AutoScanResult::Stale, "a second exit is stale");
-    CHECK(f.exit(0, AutoScanExit::Finished, at(71)) == AutoScanResult::Stale, "token 0 is stale");
+    CHECK(f.exited(job->token, AutoScanExit::Finished, at(70)) == AutoScanResult::Idle, "finished: idle");
+    CHECK(f.exited(job->token, AutoScanExit::Finished, at(71)) == AutoScanResult::Stale, "a second exit is stale");
+    CHECK(f.exited(0, AutoScanExit::Finished, at(71)) == AutoScanResult::Stale, "token 0 is stale");
     CHECK(!f.started(job->token) && !f.wanted(job->token), "an ended job is neither wanted nor startable");
 
     Sched k = fresh();
     job = checking(k);
     k.started(job->token);
     k.noteHits(hit({0}), L, at(100));
-    CHECK(k.exit(job->token, AutoScanExit::CapKilled, at(960)) == AutoScanResult::Disabled, "killed at the cap: disabled");
+    CHECK(k.exited(job->token, AutoScanExit::CapKilled, at(960)) == AutoScanResult::Disabled, "killed at the cap: disabled");
     CHECK(k.disabled("local") && k.state("local") == Sched::State::Idle, "idle and disabled, events during it dropped");
     k.noteHits(hit({0}), L, at(1000));
     k.noteStartup({"local"}, at(1000));
@@ -809,7 +805,7 @@ void testExits() {
     Sched w = fresh();
     job = checking(w);
     CHECK(w.wanted(job->token) && !w.wanted(job->token + 1), "wanted: the job in flight only");
-    CHECK(w.exit(job->token + 1, AutoScanExit::Finished, at(61)) == AutoScanResult::Stale &&
+    CHECK(w.exited(job->token + 1, AutoScanExit::Finished, at(61)) == AutoScanResult::Stale &&
               w.state("local") == Sched::State::Checking,
           "a wrong token changes nothing");
 }
@@ -839,7 +835,7 @@ void testTurnedOff() {
     std::optional<AutoScanJob> job = c.next(at(60), true);
     c.setEnabled(false);
     CHECK(!c.wanted(job->token) && !c.started(job->token), "off while checking: not wanted, not started");
-    CHECK(c.exit(job->token, AutoScanExit::Refused, at(61)) == AutoScanResult::Dropped && c.state("local") == Sched::State::Idle,
+    CHECK(c.exited(job->token, AutoScanExit::Refused, at(61)) == AutoScanResult::Dropped && c.state("local") == Sched::State::Idle,
           "its exit drops it");
 
     // Off while Running: it finishes and is dropped; events before the
@@ -852,7 +848,7 @@ void testTurnedOff() {
     r.setEnabled(false);
     CHECK(r.state("local") == Sched::State::Running && r.busy(), "off while running: it runs on");
     CHECK(!r.next(at(80), true), "nothing else starts meanwhile");
-    CHECK(r.exit(job->token, AutoScanExit::Finished, at(90)) == AutoScanResult::Dropped &&
+    CHECK(r.exited(job->token, AutoScanExit::Finished, at(90)) == AutoScanResult::Dropped &&
               r.state("local") == Sched::State::Idle,
           "dropped at its exit, the events before the switch with it");
 
@@ -864,7 +860,7 @@ void testTurnedOff() {
     r2.setEnabled(true);
     CHECK(!r2.wanted(job->token), "off and on again: the job stays dropped");
     r2.noteHits(hit({0}), L, at(70));
-    CHECK(r2.exit(job->token, AutoScanExit::Finished, at(90)) == AutoScanResult::Dropped &&
+    CHECK(r2.exited(job->token, AutoScanExit::Finished, at(90)) == AutoScanResult::Dropped &&
               r2.state("local") == Sched::State::Pending,
           "events after it was turned on again still get their scan");
     CHECK(r2.next(at(130), true).has_value(), "60 s after them");
@@ -895,7 +891,7 @@ void testIncomesChange() {
     r.setIncomes(incomes());
     r.noteHits(hit({0}), L, at(210));
     CHECK(r.state("local") == Sched::State::Pending, "re-added: a new entry, pending on its own event");
-    CHECK(r.exit(job->token, AutoScanExit::Finished, at(220)) == AutoScanResult::Dropped, "the old job is dropped");
+    CHECK(r.exited(job->token, AutoScanExit::Finished, at(220)) == AutoScanResult::Dropped, "the old job is dropped");
     CHECK(r.state("local") == Sched::State::Pending && r.next(at(270), true).has_value(),
           "and leaves the new entry alone");
 
@@ -909,7 +905,7 @@ void testIncomesChange() {
     CHECK(!m.wanted(job->token) && m.state("local") == Sched::State::Idle, "moved: the checking job is dropped");
     m.noteHits(hit({0}), L, at(70));
     CHECK(m.state("local") == Sched::State::Idle, "hits from a snapshot with the old path are ignored");
-    m.exit(job->token, AutoScanExit::Missing, at(80));
+    m.exited(job->token, AutoScanExit::Missing, at(80));
     m.noteHits(hit({0}), moved, at(90));
     CHECK(m.state("local") == Sched::State::Pending, "hits with the new path count");
 
@@ -955,7 +951,7 @@ void testWakeup() {
     CHECK(job && job->income.name == "local", "the unheld one runs first");
     CHECK(!s.nextWakeup(at(80), true), "none while it is in flight");
     s.started(job->token);
-    s.exit(job->token, AutoScanExit::Finished, at(90));
+    s.exited(job->token, AutoScanExit::Finished, at(90));
     CHECK(s.nextWakeup(at(90), true) == at(25) + minutes(30), "then the held one at its cap");
     CHECK(s.nextWakeup(at(25) + minutes(30) + seconds(1), false) == at(25) + minutes(30) + seconds(6),
           "due with the lane busy: 5 s later");
@@ -993,7 +989,7 @@ void testRescanAfterDeferred() {
     Sched s = fresh();
     AutoScanJob job = runningJob(s, 0);
     CHECK(job.token != 0 && !job.rescan && job.deferredBefore.empty(), "a new-files scan, nothing remembered");
-    CHECK(s.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft) == AutoScanResult::Rescan &&
+    CHECK(s.exited(job.token, AutoScanExit::Finished, at(660), kTwoLeft) == AutoScanResult::Rescan &&
               s.state("local") == Sched::State::Pending,
           "archives left: pending by itself");
     CHECK(s.nextWakeup(at(660), true) == at(665), "the wakeup is 5 s after the exit, not 60 s");
@@ -1003,24 +999,24 @@ void testRescanAfterDeferred() {
               again->deferredBefore == kTwoLeft,
           "due exactly at 5 s: a rescan, with the list of the scan before it");
     s.started(again->token);
-    CHECK(s.exit(again->token, AutoScanExit::Finished, at(1300), kOneLeft) == AutoScanResult::Rescan, "one left: again");
+    CHECK(s.exited(again->token, AutoScanExit::Finished, at(1300), kOneLeft) == AutoScanResult::Rescan, "one left: again");
     again = s.next(at(1305), true);
     CHECK(again && again->deferredBefore == kOneLeft, "the latest list is the one remembered");
     s.started(again->token);
-    CHECK(s.exit(again->token, AutoScanExit::Finished, at(1400), {}) == AutoScanResult::Idle &&
+    CHECK(s.exited(again->token, AutoScanExit::Finished, at(1400), {}) == AutoScanResult::Idle &&
               s.state("local") == Sched::State::Idle && !s.nextWakeup(at(1400), true),
           "none left: idle, no more scans");
 
     // Cleared by it: the same archives later are not "no progress".
     job = runningJob(s, 2000);
     CHECK(job.deferredBefore.empty(), "nothing remembered after a run that returned none");
-    CHECK(s.exit(job.token, AutoScanExit::Finished, at(2100), kOneLeft) == AutoScanResult::Rescan, "a rescan again");
+    CHECK(s.exited(job.token, AutoScanExit::Finished, at(2100), kOneLeft) == AutoScanResult::Rescan, "a rescan again");
 
     // Only a Finished exit carries a list.
     for (AutoScanExit how : {AutoScanExit::Missing, AutoScanExit::Refused}) {
         Sched o = fresh();
         job = runningJob(o, 0);
-        CHECK(o.exit(job.token, how, at(100), kTwoLeft) == AutoScanResult::Idle, "another exit: idle");
+        CHECK(o.exited(job.token, how, at(100), kTwoLeft) == AutoScanResult::Idle, "another exit: idle");
     }
 
     // A startup scan too.
@@ -1028,7 +1024,7 @@ void testRescanAfterDeferred() {
     u.noteStartup({"local"}, at(0));
     std::optional<AutoScanJob> first = u.next(at(0), true);
     u.started(first->token);
-    CHECK(u.exit(first->token, AutoScanExit::Finished, at(600), kTwoLeft) == AutoScanResult::Rescan &&
+    CHECK(u.exited(first->token, AutoScanExit::Finished, at(600), kTwoLeft) == AutoScanResult::Rescan &&
               !u.next(at(604), true),
           "after a startup scan: 5 s as well");
     again = u.next(at(605), true);
@@ -1039,7 +1035,7 @@ void testRescanAfterChunks() {
     g_context = "rescan-after-chunks";
     const auto L = incomes();
     // The scan ended at 660 and left archives; its six roots are proposed
-    // in two chunks until 900. Integration calls exit() then.
+    // in two chunks until 900. Integration calls exited() then.
     Sched s = fresh();
     const AutoScanJob job = runningJob(s, 0);
     s.noteHits(hit({1}), L, at(100));  // another income has new files meanwhile
@@ -1048,24 +1044,24 @@ void testRescanAfterChunks() {
         if (s.next(at(t), true) || s.nextWakeup(at(t), true)) early++;
     }
     CHECK_EQ(early, 0, "until the last chunk nothing is due, the other income's scan neither");
-    CHECK(s.exit(job.token, AutoScanExit::Finished, at(900), kTwoLeft) == AutoScanResult::Rescan, "the run's end");
+    CHECK(s.exited(job.token, AutoScanExit::Finished, at(900), kTwoLeft) == AutoScanResult::Rescan, "the run's end");
     std::optional<AutoScanJob> next = s.next(at(900), true);
     CHECK(next && next->income.name == "share" && !next->rescan, "the other income is due and waited longer: it goes first");
     s.started(next->token);
     CHECK(!s.next(at(905), true), "one scan at a time");
-    s.exit(next->token, AutoScanExit::Finished, at(950));
+    s.exited(next->token, AutoScanExit::Finished, at(950));
     next = s.next(at(950), true);
     CHECK(next && next->income.name == "local" && next->rescan, "then the rescan");
 
     Sched alone = fresh();
     const AutoScanJob only = runningJob(alone, 0);
-    alone.exit(only.token, AutoScanExit::Finished, at(900), kTwoLeft);
+    alone.exited(only.token, AutoScanExit::Finished, at(900), kTwoLeft);
     CHECK(!alone.next(at(904.9), true) && alone.next(at(905), true).has_value(), "5 s after the last chunk");
 
     // A chain the user started: the lane is not free, in its gaps neither.
     Sched busy = fresh();
     const AutoScanJob held = runningJob(busy, 0);
-    busy.exit(held.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    busy.exited(held.token, AutoScanExit::Finished, at(660), kTwoLeft);
     AutoScanLane lane = idleLane();
     lane.proposeChain = true;
     const bool gap = autoScanLaneFree(lane);
@@ -1080,7 +1076,7 @@ void testRescanAndConfirmation() {
     // sheet stays open until 700.
     Sched s = fresh();
     const AutoScanJob job = runningJob(s, 0);
-    s.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    s.exited(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
     int early = 0;
     for (double t = 663; t < 700; t += 1) {
         AutoScanLane lane = idleLane();
@@ -1101,7 +1097,7 @@ void testRescanAndConfirmation() {
     AutoScanLane asked = idleLane();
     asked.confirmation = true;
     CHECK(!autoScanLaneFree(asked) &&
-              s.exit(again->token, AutoScanExit::LaneTaken, at(720)) == AutoScanResult::Pending,
+              s.exited(again->token, AutoScanExit::LaneTaken, at(720)) == AutoScanResult::Pending,
           "asked during the check: put back");
     again = s.next(at(725), autoScanLaneFree(idleLane()));
     CHECK(again && again->rescan && again->deferredBefore == kTwoLeft, "cancelled: the rescan as it was");
@@ -1114,23 +1110,23 @@ void testRescanAndEvents() {
     Sched late = fresh();
     AutoScanJob job = runningJob(late, 0);
     late.noteHits(hit({0}), L, at(640));
-    CHECK(late.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft) == AutoScanResult::Rescan, "both: pending");
+    CHECK(late.exited(job.token, AutoScanExit::Finished, at(660), kTwoLeft) == AutoScanResult::Rescan, "both: pending");
     CHECK(late.nextWakeup(at(660), true) == at(665), "an event 20 s before the end: the 5 s come first");
     Sched early = fresh();
     job = runningJob(early, 0);
     early.noteHits(hit({0}), L, at(602));
-    early.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    early.exited(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
     CHECK(early.nextWakeup(at(660), true) == at(662), "an event 58 s before it: its quiet period comes first");
 
     // An event while the rescan waits does not postpone it.
     Sched wait = fresh();
     job = runningJob(wait, 0);
-    wait.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    wait.exited(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
     wait.noteHits(hit({0}), L, at(662));
     std::optional<AutoScanJob> again = wait.next(at(665), true);
     CHECK(again && again->rescan, "an event in the 5 s: still due at 5 s");
     // ... and the lane taken by a click meanwhile: retried, still a rescan.
-    CHECK(wait.exit(again->token, AutoScanExit::LaneTaken, at(665)) == AutoScanResult::Pending, "lane taken");
+    CHECK(wait.exited(again->token, AutoScanExit::LaneTaken, at(665)) == AutoScanResult::Pending, "lane taken");
     again = wait.next(at(670), true);
     CHECK(again && again->rescan && again->deferredBefore == kTwoLeft, "retried as it was");
 
@@ -1139,7 +1135,7 @@ void testRescanAndEvents() {
     job = runningJob(open, 0);
     const std::string path = "/Users/x/Music/fixture-income/big.zip";
     open.noteHits(openHit(0, path, true), L, at(600));
-    open.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    open.exited(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
     CHECK(!open.next(at(700), true), "an open file holds it");
     open.noteHits(openHit(0, path, false), L, at(710));
     CHECK(open.next(at(710), true).has_value(), "closed: due at once");
@@ -1150,10 +1146,10 @@ void testRescanNoProgress() {
     const auto L = incomes();
     Sched s = fresh();
     AutoScanJob job = runningJob(s, 0);
-    s.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    s.exited(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
     std::optional<AutoScanJob> again = s.next(at(665), true);
     s.started(again->token);
-    CHECK(s.exit(again->token, AutoScanExit::Finished, at(1300), {kTwoLeft[1], kTwoLeft[0]}) ==
+    CHECK(s.exited(again->token, AutoScanExit::Finished, at(1300), {kTwoLeft[1], kTwoLeft[0]}) ==
               AutoScanResult::NoProgress &&
               s.state("local") == Sched::State::Idle,
           "the same archives in another order: no progress, idle");
@@ -1161,32 +1157,32 @@ void testRescanNoProgress() {
     // The next event scans it again, as if for the first time.
     job = runningJob(s, 10000);
     CHECK(job.token != 0 && !job.rescan && job.deferredBefore.empty(), "a new event scans; the list is forgotten");
-    CHECK(s.exit(job.token, AutoScanExit::Finished, at(10700), kTwoLeft) == AutoScanResult::Rescan, "and rescans once");
+    CHECK(s.exited(job.token, AutoScanExit::Finished, at(10700), kTwoLeft) == AutoScanResult::Rescan, "and rescans once");
 
     // Events during the run without progress: their own quiet period only.
     Sched e = fresh();
     job = runningJob(e, 0);
-    e.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    e.exited(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
     again = e.next(at(665), true);
     e.started(again->token);
     e.noteHits(hit({0}), L, at(1290));
-    CHECK(e.exit(again->token, AutoScanExit::Finished, at(1300), kTwoLeft) == AutoScanResult::Pending, "events: pending");
+    CHECK(e.exited(again->token, AutoScanExit::Finished, at(1300), kTwoLeft) == AutoScanResult::Pending, "events: pending");
     CHECK(e.nextWakeup(at(1300), true) == at(1350), "60 s after them, no 5 s");
     again = e.next(at(1350), true);
     CHECK(again && !again->rescan && again->deferredBefore == kTwoLeft, "a new-files scan; the list still remembered");
     e.started(again->token);
-    CHECK(e.exit(again->token, AutoScanExit::Finished, at(2000), kTwoLeft) == AutoScanResult::NoProgress,
+    CHECK(e.exited(again->token, AutoScanExit::Finished, at(2000), kTwoLeft) == AutoScanResult::NoProgress,
           "the same list once more: idle");
 
     // Per income: another one's list is its own.
     Sched two = fresh();
     job = runningJob(two, 0);
-    two.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    two.exited(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
     two.noteHits(hit({1}), L, at(500));
     again = two.next(at(661), true);
     CHECK(again && again->income.name == "share" && again->deferredBefore.empty(), "the other income starts clean");
     two.started(again->token);
-    CHECK(two.exit(again->token, AutoScanExit::Finished, at(700), kTwoLeft) == AutoScanResult::Rescan, "its first list");
+    CHECK(two.exited(again->token, AutoScanExit::Finished, at(700), kTwoLeft) == AutoScanResult::Rescan, "its first list");
 }
 
 void testRescanStops() {
@@ -1194,7 +1190,7 @@ void testRescanStops() {
     // Turned off while it waits.
     Sched off = fresh();
     AutoScanJob job = runningJob(off, 0);
-    off.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    off.exited(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
     off.setEnabled(false);
     CHECK(off.state("local") == Sched::State::Idle, "off: the rescan is dropped");
     off.setEnabled(true);
@@ -1206,20 +1202,20 @@ void testRescanStops() {
     Sched run = fresh();
     job = runningJob(run, 0);
     run.setEnabled(false);
-    CHECK(run.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft) == AutoScanResult::Dropped &&
+    CHECK(run.exited(job.token, AutoScanExit::Finished, at(660), kTwoLeft) == AutoScanResult::Dropped &&
               run.state("local") == Sched::State::Idle,
           "off during the run: dropped");
 
     // Off and on during a rescan, with new events: a plain new-files scan.
     Sched on = fresh();
     job = runningJob(on, 0);
-    on.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    on.exited(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
     std::optional<AutoScanJob> again = on.next(at(665), true);
     on.started(again->token);
     on.setEnabled(false);
     on.setEnabled(true);
     on.noteHits(hit({0}), incomes(), at(700));
-    CHECK(on.exit(again->token, AutoScanExit::Finished, at(720), kOneLeft) == AutoScanResult::Dropped &&
+    CHECK(on.exited(again->token, AutoScanExit::Finished, at(720), kOneLeft) == AutoScanResult::Dropped &&
               on.nextWakeup(at(720), true) == at(760),
           "the dropped run's list does not count");
     again = on.next(at(760), true);
@@ -1229,7 +1225,7 @@ void testRescanStops() {
     // reload that keeps the income keeps the rescan.
     Sched gone = fresh();
     job = runningJob(gone, 0);
-    gone.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    gone.exited(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
     gone.setIncomes(incomes());
     CHECK(gone.nextWakeup(at(661), true) == at(665), "a reload keeps it");
     gone.setIncomes({});
@@ -1240,56 +1236,53 @@ void testRescanStops() {
     // Killed at the cap during a rescan: disabled, as any scan.
     Sched cap = fresh();
     job = runningJob(cap, 0);
-    cap.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    cap.exited(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
     again = cap.next(at(665), true);
     cap.started(again->token);
-    CHECK(cap.exit(again->token, AutoScanExit::CapKilled, at(1565)) == AutoScanResult::Disabled &&
+    CHECK(cap.exited(again->token, AutoScanExit::CapKilled, at(1565)) == AutoScanResult::Disabled &&
               !cap.nextWakeup(at(1600), true),
           "killed at the cap: no more scans");
 
     // The folder went away before the rescan: idle, the list forgotten.
     Sched miss = fresh();
     job = runningJob(miss, 0);
-    miss.exit(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
+    miss.exited(job.token, AutoScanExit::Finished, at(660), kTwoLeft);
     again = miss.next(at(665), true);
-    CHECK(miss.exit(again->token, AutoScanExit::Missing, at(665)) == AutoScanResult::Idle, "missing: idle");
+    CHECK(miss.exited(again->token, AutoScanExit::Missing, at(665)) == AutoScanResult::Idle, "missing: idle");
     job = runningJob(miss, 900);
     CHECK(job.deferredBefore.empty(), "the list is forgotten");
 }
 
 } // anonymous namespace
 
-int main(void) {
-    @autoreleasepool {
-        testCounts();
-        testIgnored();
-        testMatch();
-        testRescan();
-        testMutes();
-        testMutePaths();
-        testOpenClose();
-        testDedupe();
-        testIncomeEntries();
-        testPresence();
-        testQuietPeriod();
-        testOpenFiles();
-        testOneAtATime();
-        testLaneBusy();
-        testLaneFree();
-        testCoalescing();
-        testEventsDuringRun();
-        testStartup();
-        testExits();
-        testTurnedOff();
-        testIncomesChange();
-        testWakeup();
-        testDeferredKeys();
-        testRescanAfterDeferred();
-        testRescanAfterChunks();
-        testRescanAndConfirmation();
-        testRescanAndEvents();
-        testRescanNoProgress();
-        testRescanStops();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testCounts();
+    testIgnored();
+    testMatch();
+    testRescan();
+    testMutes();
+    testMutePaths();
+    testOpenClose();
+    testDedupe();
+    testIncomeEntries();
+    testPresence();
+    testQuietPeriod();
+    testOpenFiles();
+    testOneAtATime();
+    testLaneBusy();
+    testLaneFree();
+    testCoalescing();
+    testEventsDuringRun();
+    testStartup();
+    testExits();
+    testTurnedOff();
+    testIncomesChange();
+    testWakeup();
+    testDeferredKeys();
+    testRescanAfterDeferred();
+    testRescanAfterChunks();
+    testRescanAndConfirmation();
+    testRescanAndEvents();
+    testRescanNoProgress();
+    testRescanStops();
 }

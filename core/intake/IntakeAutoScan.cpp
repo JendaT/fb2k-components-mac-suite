@@ -1,16 +1,16 @@
 //
-//  IntakeAutoScan.mm
+//  IntakeAutoScan.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeAutoScan.h"
+#include "intake/IntakeAutoScan.h"
 
 #include "intake/IntakePath.h"
 #include "intake/IntakeSettingsParse.h"  // lexicalAbsolutePath
 
 #include <algorithm>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -495,8 +495,8 @@ bool AutoScanScheduler::started(uint64_t token) {
     return true;
 }
 
-AutoScanResult AutoScanScheduler::exit(uint64_t token, AutoScanExit how, TimePoint now,
-                                       const std::vector<std::string> &deferred) {
+AutoScanResult AutoScanScheduler::exited(uint64_t token, AutoScanExit how, TimePoint now,
+                                         const std::vector<std::string> &deferred) {
     if (token == 0 || !job_ || job_->token != token) return AutoScanResult::Stale;
     const Job job = *job_;
     job_.reset();
@@ -591,4 +591,4 @@ size_t AutoScanScheduler::openPathCount(const std::string &name) const {
     return e != nullptr ? e->openPaths.size() : 0;
 }
 
-} // namespace intake
+JL_COMPONENT_END

@@ -5,7 +5,7 @@
 
 #include "IntakeWatcher.h"
 
-#include "IntakeAutoScan.h"  // fsevent
+#include "intake/IntakeAutoScan.h"  // fsevent
 
 #include "intake/IntakeLog.h"
 
