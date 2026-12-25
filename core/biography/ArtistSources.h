@@ -1,0 +1,33 @@
+#pragma once
+#include "biography/ArtistImage.h"
+#include "biography/Biography.h"
+#include "common/Http.h"
+#include "common/Log.h"
+JL_COMPONENT_BEGIN(biography)
+struct ServiceKeys { std::string lastFm, fanartTv, audioDb; };
+
+// Error.code of what a service couldn't answer, except for Deezer, which passes on the connection's error. The message may
+// be shown and never holds an address, since there are keys in some.
+enum class Problem { Other, Network, InvalidReply, NotFound, RateLimited, Cancelled, Timeout, OtherArtist, NoId };
+
+// Asks the six services. Done is called once: at once if there is nothing to ask for, else on any thread.
+class ArtistSources {
+public:
+    template <class T> using Done = std::function<void(Result<T>)>;
+
+    // The client sends the user agent; it is asked for by name in MusicBrainz's rules.
+    ArtistSources(std::shared_ptr<HttpClient> http, Executor& executor, std::shared_ptr<Clock> clock, std::shared_ptr<Log> log, ServiceKeys keys);
+
+    void lastFmBiography(const std::string& artist, const CancelToken& cancel, Done<Biography> done);
+    void lookUpArtistId(const std::string& artist, const CancelToken& cancel, Done<std::optional<std::string>> done);     // at MusicBrainz
+    void lookUpWikidataId(const std::string& mbid, const CancelToken& cancel, Done<std::optional<std::string>> done);     // the same
+    void wikipediaText(const std::string& wikidataId, const CancelToken& cancel, Done<std::string> done);                 // never empty
+    void imagesFromFanartTv(const std::string& mbid, const CancelToken& cancel, Done<std::vector<ArtistImage>> done);
+    void imagesFromAudioDb(const std::string& artist, const CancelToken& cancel, Done<std::vector<ArtistImage>> done);
+    void imagesFromDeezer(const std::string& artist, const CancelToken& cancel, Done<std::vector<ArtistImage>> done);     // none found is no error
+
+private:
+    struct State;
+    std::shared_ptr<State> state_;
+};
+JL_COMPONENT_END
