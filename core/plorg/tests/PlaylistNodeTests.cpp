@@ -1,16 +1,20 @@
 //
-//  TreeNodeFormatTests.mm
-//  foo_plorg_mac
+//  PlaylistNodeTests.cpp
+//  foo_plorg
 //
-//  Unit tests for TreeNode's titleformat mini-engine (%vars% + $if()) and
-//  dictionary serialization used by the legacy configStore migration path.
-//  Compiled standalone (Foundation only); gating phase of Scripts/build.sh.
+//  Names as the tree shows them (%vars% and $if()), and a node's children.
 //
 
-#import <Foundation/Foundation.h>
-#import "../src/Core/TreeNode.h"
+#include "common/Json.h"
+#include "plorg/PlaylistNode.h"
+#include "plorg/TreeText.h"
 
+#include <cstdio>
+#include <optional>
 #include <string>
+#include <vector>
+
+using namespace jl::plorg;
 
 static int g_failures = 0;
 static int g_checks = 0;
@@ -25,179 +29,202 @@ static std::string g_context;
         }                                                                       \
     } while (0)
 
-static BOOL objEq(id a, id b) {
-    return (a == b) || [a isEqual:b];
+static void checkEqual(const std::string &got, const std::string &want, const char *what) {
+    g_checks++;
+    if (got == want) return;
+    g_failures++;
+    printf("FAIL [%s] %s: got %s, expected %s\n", g_context.c_str(), what, got.c_str(), want.c_str());
 }
 
-#define CHECK_EQ(got, want, what)                                                \
-    do {                                                                         \
-        g_checks++;                                                             \
-        if (!objEq((got), (want))) {                                            \
-            g_failures++;                                                       \
-            printf("FAIL [%s] %s: got %s, expected %s\n", g_context.c_str(),    \
-                   what, [(got) description].UTF8String ?: "(nil)",             \
-                   [(want) description].UTF8String ?: "(nil)");                 \
-        }                                                                        \
-    } while (0)
+#define CHECK_EQ(got, want, what) checkEqual((got), (want), what)
 
-int main(void) {
-    @autoreleasepool {
+static NodePtr folderWith(const std::string &name) { return makeNode(PlaylistNode::Kind::Folder, name); }
+static NodePtr playlistWith(const std::string &name) { return makeNode(PlaylistNode::Kind::Playlist, name); }
 
+static NodePtr fromJson(const std::string &text) {
+    const jl::Result<jl::Json> json = jl::parseJson(text);
+    return json ? nodeFromJson(json.value()) : nullptr;
+}
+
+int main() {
     // --- Variable substitution ---
     {
         g_context = "variables";
-        TreeNode *pl = [TreeNode playlistWithName:@"Bebop"];
-        CHECK_EQ([pl formattedNameWithFormat:@"%node_name%" playlistItemCount:12], @"Bebop",
+        NodePtr pl = playlistWith("Bebop");
+        CHECK_EQ(pl->formatted("%node_name%", 12), "Bebop",
                  "node_name for playlist");
-        CHECK_EQ([pl formattedNameWithFormat:@"%count%" playlistItemCount:12], @"12",
+        CHECK_EQ(pl->formatted("%count%", 12), "12",
                  "count is item count for playlists");
-        CHECK_EQ([pl formattedNameWithFormat:@"[%is_folder%]" playlistItemCount:0], @"[]",
+        CHECK_EQ(pl->formatted("[%is_folder%]", 0), "[]",
                  "is_folder empty for playlists");
 
-        TreeNode *folder = [TreeNode folderWithName:@"Jazz"];
-        [folder addChild:[TreeNode playlistWithName:@"A"]];
-        [folder addChild:[TreeNode playlistWithName:@"B"]];
-        CHECK_EQ([folder formattedNameWithFormat:@"%count%" playlistItemCount:99], @"2",
+        NodePtr folder = folderWith("Jazz");
+        folder->add(playlistWith("A"));
+        folder->add(playlistWith("B"));
+        CHECK_EQ(folder->formatted("%count%", 99), "2",
                  "count is child count for folders (item count ignored)");
-        CHECK_EQ([folder formattedNameWithFormat:@"[%is_folder%]" playlistItemCount:0], @"[1]",
+        CHECK_EQ(folder->formatted("[%is_folder%]", 0), "[1]",
                  "is_folder is 1 for folders");
 
         // Empty/absent format falls back to the raw name
-        CHECK_EQ([pl formattedNameWithFormat:@"" playlistItemCount:0], @"Bebop", "empty format -> name");
-        NSString *nilFormat = nil;
-        CHECK_EQ([pl formattedNameWithFormat:nilFormat playlistItemCount:0], @"Bebop", "nil format -> name");
+        CHECK_EQ(pl->formatted("", 0), "Bebop", "empty format -> name");
+        CHECK_EQ(pl->formatted({}, 0), "Bebop", "no format -> name");
     }
 
     // --- $if() conditionals ---
     {
         g_context = "if-conditional";
-        TreeNode *folder = [TreeNode folderWithName:@"Jazz"];
-        [folder addChild:[TreeNode playlistWithName:@"A"]];
-        TreeNode *pl = [TreeNode playlistWithName:@"Solo"];
+        NodePtr folder = folderWith("Jazz");
+        folder->add(playlistWith("A"));
+        NodePtr pl = playlistWith("Solo");
 
-        // The shipped default format (see TreeModel createDefaultTree).
+        // The shipped default format (see PlaylistTree).
         // NOTE: unquoted args are whitespace-trimmed, so the space the author
         // wrote before "[" is stripped and folders render as "Jazz[1]", not
         // "Jazz [1]". Quoting the arg (' [%count%]') would preserve it.
         // Pinning current behavior; changing it alters every user's display.
-        NSString *fmt = @"%node_name%$if(%is_folder%, [%count%],)";
-        CHECK_EQ([folder formattedNameWithFormat:fmt playlistItemCount:0], @"Jazz[1]",
+        const std::string fmt = "%node_name%$if(%is_folder%, [%count%],)";
+        CHECK_EQ(folder->formatted(fmt, 0), "Jazz[1]",
                  "folder takes true branch (leading space trimmed)");
-        CHECK_EQ([pl formattedNameWithFormat:fmt playlistItemCount:7], @"Solo",
+        CHECK_EQ(pl->formatted(fmt, 7), "Solo",
                  "playlist takes (empty) false branch");
         // The quoted form preserves the space
-        CHECK_EQ([folder formattedNameWithFormat:@"%node_name%$if(%is_folder%,' [%count%]',)"
-                              playlistItemCount:0], @"Jazz [1]",
+        CHECK_EQ(folder->formatted("%node_name%$if(%is_folder%,' [%count%]',)", 0), "Jazz [1]",
                  "quoted arg preserves the leading space");
 
         // Non-empty condition -> true branch; empty -> false branch
-        CHECK_EQ([pl formattedNameWithFormat:@"$if(x,yes,no)" playlistItemCount:0], @"yes",
+        CHECK_EQ(pl->formatted("$if(x,yes,no)", 0), "yes",
                  "non-empty condition is true");
-        CHECK_EQ([pl formattedNameWithFormat:@"$if(,yes,no)" playlistItemCount:0], @"no",
+        CHECK_EQ(pl->formatted("$if(,yes,no)", 0), "no",
                  "empty condition is false");
 
         // Missing third arg is padded to empty
-        CHECK_EQ([pl formattedNameWithFormat:@"$if(,yes)" playlistItemCount:0], @"",
+        CHECK_EQ(pl->formatted("$if(,yes)", 0), "",
                  "two-arg $if falls back to empty");
-        CHECK_EQ([pl formattedNameWithFormat:@"$if(x,yes)" playlistItemCount:0], @"yes",
+        CHECK_EQ(pl->formatted("$if(x,yes)", 0), "yes",
                  "two-arg $if true branch");
     }
 
     // --- Quoting: commas and parens inside single quotes are literal ---
     {
         g_context = "if-quoting";
-        TreeNode *pl = [TreeNode playlistWithName:@"P"];
-        CHECK_EQ([pl formattedNameWithFormat:@"$if(x,'a,b',no)" playlistItemCount:0], @"a,b",
+        NodePtr pl = playlistWith("P");
+        CHECK_EQ(pl->formatted("$if(x,'a,b',no)", 0), "a,b",
                  "quoted comma not treated as arg separator");
-        CHECK_EQ([pl formattedNameWithFormat:@"$if(x,'a)b',no)" playlistItemCount:0], @"a)b",
+        CHECK_EQ(pl->formatted("$if(x,'a)b',no)", 0), "a)b",
                  "quoted paren does not close the call");
-        CHECK_EQ([pl formattedNameWithFormat:@"$if(x,' spaced ',no)" playlistItemCount:0], @" spaced ",
+        CHECK_EQ(pl->formatted("$if(x,' spaced ',no)", 0), " spaced ",
                  "quotes preserve surrounding spaces");
         // Unquoted args are whitespace-trimmed
-        CHECK_EQ([pl formattedNameWithFormat:@"$if(x,  yes  ,no)" playlistItemCount:0], @"yes",
+        CHECK_EQ(pl->formatted("$if(x,  yes  ,no)", 0), "yes",
                  "unquoted arg trimmed");
     }
 
     // --- Malformed input degrades gracefully (no crash, no hang) ---
     {
         g_context = "if-malformed";
-        TreeNode *pl = [TreeNode playlistWithName:@"P"];
-        CHECK_EQ([pl formattedNameWithFormat:@"$if(x,yes" playlistItemCount:0], @"$if(x,yes",
+        NodePtr pl = playlistWith("P");
+        CHECK_EQ(pl->formatted("$if(x,yes", 0), "$if(x,yes",
                  "unclosed $if left as-is");
-        CHECK_EQ([pl formattedNameWithFormat:@"$if(onlyone)" playlistItemCount:0], @"$if(onlyone)",
+        CHECK_EQ(pl->formatted("$if(onlyone)", 0), "$if(onlyone)",
                  "single-arg $if left as-is");
-        CHECK_EQ([pl formattedNameWithFormat:@"plain text" playlistItemCount:0], @"plain text",
+        CHECK_EQ(pl->formatted("plain text", 0), "plain text",
                  "no $if is a passthrough");
         // Nested/sequential $if: the engine iterates (capped at 10 rewrites)
-        CHECK_EQ([pl formattedNameWithFormat:@"$if(x,a,b)$if(,c,d)" playlistItemCount:0], @"ad",
+        CHECK_EQ(pl->formatted("$if(x,a,b)$if(,c,d)", 0), "ad",
                  "two sequential $if calls both resolve");
-        CHECK_EQ([pl formattedNameWithFormat:@"$if(oops)$if(x,yes,no)" playlistItemCount:0], @"$if(oops)yes",
+        CHECK_EQ(pl->formatted("$if(oops)$if(x,yes,no)", 0), "$if(oops)yes",
                  "malformed $if does not block a later well-formed $if");
-        CHECK_EQ([pl formattedNameWithFormat:@"$if(x,yes $if(broken" playlistItemCount:0], @"$if(x,yes $if(broken",
+        CHECK_EQ(pl->formatted("$if(x,yes $if(broken", 0), "$if(x,yes $if(broken",
                  "two unclosed $ifs left as-is");
     }
 
     // --- Nested $if in the condition argument ---
     {
         g_context = "if-nested-condition";
-        TreeNode *pl = [TreeNode playlistWithName:@"P"];
-        CHECK_EQ([pl formattedNameWithFormat:@"$if($if(x,y,),a,b)" playlistItemCount:0], @"a",
+        NodePtr pl = playlistWith("P");
+        CHECK_EQ(pl->formatted("$if($if(x,y,),a,b)", 0), "a",
                  "truthy nested condition takes true branch");
-        CHECK_EQ([pl formattedNameWithFormat:@"$if($if(,y,),a,b)" playlistItemCount:0], @"b",
+        CHECK_EQ(pl->formatted("$if($if(,y,),a,b)", 0), "b",
                  "falsy nested condition takes false branch");
     }
 
-    // --- Dictionary round trip (legacy JSON configStore migration path) ---
+    // --- The tree as versions before foo_plorg.yaml stored it ---
     {
-        g_context = "dictionary";
-        TreeNode *folder = [TreeNode folderWithName:@"Top"];
-        folder.isExpanded = YES;
-        TreeNode *sub = [TreeNode folderWithName:@"Sub"];
-        [sub addChild:[TreeNode playlistWithName:@"Leaf"]];
-        [folder addChild:sub];
-        [folder addChild:[TreeNode playlistWithName:@"Direct"]];
+        g_context = "json";
+        const NodePtr back = fromJson("{\"folder\":\"Top\",\"expanded\":true,\"items\":["
+                                      "{\"folder\":\"Sub\",\"items\":[{\"playlist\":\"Leaf\"}]},{\"playlist\":\"Direct\"}]}");
+        CHECK(back != nullptr && back->isFolder(), "folder is read");
+        CHECK(back->expanded, "expanded flag is read");
+        CHECK(back->children().size() == 2, "children are read");
+        const NodePtr backSub = back->childAt(0);
+        CHECK(backSub->isFolder() && backSub->children().size() == 1, "nested folder is read");
+        CHECK_EQ(backSub->childAt(0)->name, "Leaf", "nested leaf name is read");
+        CHECK(back->childAt(0)->parent() == back.get(), "parent wired");
 
-        TreeNode *back = [TreeNode fromDictionary:[folder toDictionary]];
-        CHECK(back != nil && back.isFolder, "folder round-trips");
-        CHECK(back.isExpanded, "expanded flag round-trips");
-        CHECK(back.childCount == 2, "children round-trip");
-        TreeNode *backSub = [back childAtIndex:0];
-        CHECK(backSub.isFolder && backSub.childCount == 1, "nested folder round-trips");
-        CHECK_EQ([backSub childAtIndex:0].name, @"Leaf", "nested leaf name round-trips");
-        CHECK([back childAtIndex:0].parent == back, "parent wired on rebuild");
+        const NodePtr plBack = fromJson("{\"playlist\":\"Solo\"}");
+        CHECK(plBack != nullptr && !plBack->isFolder(), "playlist is read");
 
-        TreeNode *pl = [TreeNode playlistWithName:@"Solo"];
-        TreeNode *plBack = [TreeNode fromDictionary:[pl toDictionary]];
-        CHECK(plBack != nil && !plBack.isFolder, "playlist round-trips");
-
-        NSDictionary *nilDict = nil;
-        CHECK([TreeNode fromDictionary:nilDict] == nil, "nil dict -> nil");
-        CHECK([TreeNode fromDictionary:@{}] == nil, "unrecognized dict -> nil");
+        CHECK(nodeFromJson(jl::Json()) == nullptr, "null -> nothing");
+        CHECK(fromJson("{}") == nullptr, "unrecognized object -> nothing");
     }
 
     // --- Path building ---
     {
         g_context = "path";
-        TreeNode *a = [TreeNode folderWithName:@"A"];
-        TreeNode *b = [TreeNode folderWithName:@"B"];
-        TreeNode *leaf = [TreeNode playlistWithName:@"L"];
-        [a addChild:b];
-        [b addChild:leaf];
-        CHECK_EQ(a.path, @"A", "root path is its name");
-        CHECK_EQ(leaf.path, @"A/B/L", "nested path joins ancestors");
+        NodePtr a = folderWith("A");
+        NodePtr b = folderWith("B");
+        NodePtr leaf = playlistWith("L");
+        a->add(b);
+        b->add(leaf);
+        CHECK_EQ(a->path(), "A", "root path is its name");
+        CHECK_EQ(leaf->path(), "A/B/L", "nested path joins ancestors");
     }
 
-    // --- Nil-name safety (factories coerce nil to empty) ---
+    // --- Empty name ---
     {
-        g_context = "nil-safety";
-        NSString *nilName = nil;
-        TreeNode *f = [TreeNode folderWithName:nilName];
-        CHECK_EQ(f.name, @"", "nil folder name becomes empty");
-        CHECK_EQ([f formattedNameWithFormat:@"%node_name%" playlistItemCount:0], @"",
-                 "empty name formats to empty");
+        g_context = "empty-name";
+        const NodePtr f = folderWith("");
+        CHECK_EQ(f->name, "", "empty folder name");
+        CHECK_EQ(f->formatted("%node_name%", 0), "", "empty name formats to empty");
     }
 
+    // --- Children ---
+    {
+        g_context = "children";
+        const NodePtr folder = folderWith("F"), a = playlistWith("A"), b = playlistWith("B"), c = playlistWith("C");
+        folder->insert(a, 5);
+        folder->insert(b, -3);
+        folder->insert(c, 1);
+        CHECK(folder->children() == (Nodes{b, c, a}), "an index out of range is corrected");
+        CHECK(!folder->childAt(-1) && !folder->childAt(3), "no child there");
+        folder->removeAt(3);
+        folder->removeAt(-1);
+        CHECK(folder->children().size() == 3, "nothing to remove there");
+        folder->remove(folder->children()[1]);
+        CHECK(folder->children() == (Nodes{b, a}) && !c->parent(), "removed by its place in the list");
+        folder->removeAt(0);
+        CHECK(folder->children() == Nodes{a} && !b->parent(), "removed by index");
+        a->add(b);
+        CHECK(a->children().empty() && !b->parent(), "a playlist takes no children");
+        folder->add(nullptr);
+        CHECK(folder->children().size() == 1, "no node, nothing added");
     }
-    printf("TreeNodeFormatTests: %d checks, %d failures\n", g_checks, g_failures);
+
+    // --- A folder that goes leaves nodes behind that others hold ---
+    {
+        g_context = "lifetime";
+        const NodePtr leaf = playlistWith("A \u00BB B");
+        {
+            const NodePtr folder = folderWith("F");
+            folder->add(leaf);
+            CHECK(leaf->parent() == folder.get(), "in the folder");
+            CHECK_EQ(leaf->displayName(), "B", "only the last part is shown in a folder");
+        }
+        CHECK(leaf->parent() == nullptr, "no parent once the folder is gone");
+        CHECK_EQ(leaf->displayName(), "A \u00BB B", "the whole name is shown at the top");
+    }
+
+    printf("PlaylistNodeTests: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

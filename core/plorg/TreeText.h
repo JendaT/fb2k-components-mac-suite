@@ -1,39 +1,44 @@
 //
-//  PlorgTreeYamlCodec.h
-//  foo_plorg_mac
+//  TreeText.h
+//  foo_plorg
 //
-//  YAML serialization and parsing for the playlist organizer tree.
-//  Foundation-only (no SDK) so it is unit-testable standalone.
+//  The tree as it is saved: the YAML of foo_plorg.yaml and of exported trees,
+//  read and written by hand. A YAML library would read and write other files.
 //
 
 #pragma once
 
-#import <Foundation/Foundation.h>
-#import "TreeNode.h"
+#include "common/Json.h"
+#include "plorg/PlaylistNode.h"
 
-NS_ASSUME_NONNULL_BEGIN
+#include <optional>
+#include <string>
+#include <string_view>
 
-@interface PlorgTreeYamlCodec : NSObject
+JL_COMPONENT_BEGIN(plorg)
 
-// Escape backslash and double-quote for YAML output
-+ (NSString *)escapeString:(NSString *)str;
-+ (NSString *)unescapeString:(NSString *)str;
+// Backslash and double quote.
+std::string escapeQuoted(std::string_view s);
+std::string unescapeQuoted(std::string_view s);
 
-// Full config document: header comment, node_format, tree
-+ (NSString *)yamlForTree:(NSArray<TreeNode *> *)rootNodes nodeFormat:(nullable NSString *)nodeFormat;
+// The whole file: a comment, node_format ("%node_name%" if there is none), the tree.
+std::string treeText(const Nodes &roots, const std::optional<std::string> &nodeFormat);
 
-// Parse a full config document. Returns YES if the tree section produced at
-// least one root node. outFormat is set (possibly to nil) from node_format.
-+ (BOOL)parseConfigYaml:(NSString *)yaml
-              rootNodes:(NSArray<TreeNode *> * _Nonnull * _Nullable)outRoots
-             nodeFormat:(NSString * _Nullable * _Nullable)outFormat;
+struct TreeFileContent {
+    Nodes roots;  // empty: the file has no tree to use
+    std::optional<std::string> nodeFormat;
+};
+TreeFileContent parseTreeFile(std::string_view text, const MakeNode &make = makeNode);
 
-// Parse just the tree section into detached root nodes (for import/merge)
-+ (NSArray<TreeNode *> *)parseNodeList:(nullable NSString *)yaml;
+// The nodes alone, for an import. Reads files that were changed by hand a little
+// differently: every line ends the folders that are not above it, not only one
+// with a node.
+Nodes parseNodeList(std::string_view text, const MakeNode &make = makeNode);
 
-// Extract "value" from a line like `- folder: "value"`, unescaping if quoted
-+ (nullable NSString *)extractQuotedValue:(NSString *)line afterPrefix:(NSString *)prefix;
+// "value" from a line like `- folder: "value"`, unescaped if it is in quotes.
+std::optional<std::string> quotedValue(std::string_view line, std::string_view prefix);
 
-@end
+// A node as versions before foo_plorg.yaml stored it in foobar2000's settings.
+NodePtr nodeFromJson(const Json &value, const MakeNode &make = makeNode);
 
-NS_ASSUME_NONNULL_END
+JL_COMPONENT_END

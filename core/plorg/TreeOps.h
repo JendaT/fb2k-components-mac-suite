@@ -1,63 +1,67 @@
 //
-//  PlorgTreeOps.h
-//  foo_plorg_mac
+//  TreeOps.h
+//  foo_plorg
 //
-//  Pure tree queries and merge operations on TreeNode hierarchies.
-//  Foundation-only (no SDK) so it is unit-testable standalone.
+//  Finding, merging and renaming in the organizer's tree. Names compare
+//  exactly: a composed and a decomposed letter are two names.
 //
 
 #pragma once
 
-#import <Foundation/Foundation.h>
-#import "TreeNode.h"
+#include "plorg/PlaylistNode.h"
 
-NS_ASSUME_NONNULL_BEGIN
+#include <span>
+#include <string>
+#include <string_view>
 
-@interface PlorgTreeOps : NSObject
+JL_COMPONENT_BEGIN(plorg)
 
-// Recursive search for a playlist (leaf) by exact name
-+ (nullable TreeNode *)findPlaylistNamed:(NSString *)name inNodes:(NSArray<TreeNode *> *)nodes;
+// The first playlist of this name, at any depth.
+NodePtr findPlaylist(std::string_view name, const Nodes &nodes);
 
-// Path-aware lookup: walk folder components (all but the last), then find the
-// playlist leaf in the final folder. Returns nil if any component is missing.
-+ (nullable TreeNode *)findPlaylistForComponents:(NSArray<NSString *> *)components
-                                         inRoots:(NSArray<TreeNode *> *)roots;
+// The folder of this name among nodes, not below them.
+NodePtr folderNamed(std::string_view name, const Nodes &nodes);
 
-// Walk every component as a folder name. Returns the folder the full path
-// resolves to, or nil if any component is missing or is not a folder.
-+ (nullable TreeNode *)findFolderForComponents:(NSArray<NSString *> *)components
-                                       inRoots:(NSArray<TreeNode *> *)roots;
+// Path-aware lookup: all components but the last are folders, the last is the
+// playlist in the final one. Nothing if one of them is missing.
+// Folders of one name side by side (from an imported tree) would hide each
+// other, so this first moves what is in the later ones into the first; the
+// later ones stay, empty. findFolderAt does the same.
+NodePtr findPlaylistAt(std::span<const std::string> components, const Nodes &roots);
 
-// Merge parsed nodes into the tree. Folders merge by name; playlists are
-// skipped when a playlist with the same name exists anywhere under roots.
-// Returns the number of nodes added (folders count their subtree).
-+ (NSInteger)mergeNodes:(NSArray<TreeNode *> *)nodes
-             intoParent:(nullable TreeNode *)parent
-                  roots:(NSMutableArray<TreeNode *> *)roots;
+// Every component is a folder.
+NodePtr findFolderAt(std::span<const std::string> components, const Nodes &roots);
 
-// Total node count, folders recursed
-+ (NSInteger)countNodes:(NSArray<TreeNode *> *)nodes;
+// The folder that all components but the last lead to, with the ones made that
+// are missing. Nothing if there is only one component.
+NodePtr folderFor(std::span<const std::string> components, Nodes &roots, const MakeNode &make);
 
-// Playlist node for a foobar2000 name. A path-encoded name resolves by its path;
-// a one-part name prefers a root-level leaf, then a leaf anywhere. Last resort:
-// a leaf whose name is the whole string.
-+ (nullable TreeNode *)findPlaylistForFoobarName:(NSString *)foobarName
-                                         inRoots:(NSArray<TreeNode *> *)roots;
+// Puts nodes into parent, or at the top if there is none. Folders merge by
+// name; a playlist is left out if there is one of its name anywhere below
+// roots. The number of nodes added, what is in the folders included.
+int64_t mergeNodes(const Nodes &nodes, const NodePtr &parent, Nodes &roots);
+
+// All of them, at every depth.
+int64_t countNodes(const Nodes &nodes);
+
+// The playlist for a foobar2000 name. A path-encoded name resolves by its path;
+// a one-part name prefers a playlist at the top, then one anywhere. Last resort:
+// a playlist whose name is the whole string.
+NodePtr findPlaylistForFoobarName(std::string_view foobarName, const Nodes &roots);
+
+// Takes a node out of its folder, or out of roots if it has none.
+void detach(const NodePtr &node, Nodes &roots);
 
 // Follows a foobar2000 playlist renamed outside the organizer.
-// decodeNewPath NO: the node keeps its place and takes newName as its name.
-// decodeNewPath YES: the node moves under the folders newName encodes, creating
-// missing ones, and takes the last component as its name; when the folder does
-// not change, the node keeps its position.
-// If another playlist node already sits where newName points, that node is kept
-// and the old one is removed.
-// Returns the node that now stands for the playlist, or nil when there is no
+// Without decodePath the node keeps its place and takes newName as its name.
+// With it the node moves under the folders newName encodes, missing ones are
+// made, and it takes the last component as its name; if the folder doesn't
+// change, the node keeps its position.
+// If another playlist already sits where newName points, that node is kept and
+// the old one is removed.
+// Returns the node that now stands for the playlist, or nothing if there is no
 // node for oldName (the tree is left unchanged).
-+ (nullable TreeNode *)followRenameFrom:(NSString *)oldName
-                                     to:(NSString *)newName
-                          decodeNewPath:(BOOL)decodeNewPath
-                                  roots:(NSMutableArray<TreeNode *> *)roots;
+NodePtr followRename(std::string_view oldName, std::string_view newName, bool decodePath, Nodes &roots,
+                     const MakeNode &make = makeNode);
 
-@end
-
-NS_ASSUME_NONNULL_END
+JL_COMPONENT_END

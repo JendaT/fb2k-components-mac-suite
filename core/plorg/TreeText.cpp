@@ -1,252 +1,188 @@
 //
-//  PlorgTreeYamlCodec.mm
-//  foo_plorg_mac
+//  TreeText.cpp
+//  foo_plorg
 //
 
-#import "PlorgTreeYamlCodec.h"
+#include "plorg/TreeText.h"
 
-@implementation PlorgTreeYamlCodec
+#include "common/Text.h"
+#include "plorg/PlainSearch.h"
 
-#pragma mark - Escaping
+#include <algorithm>
+#include <cstddef>
+#include <utility>
+#include <vector>
 
-+ (NSString *)escapeString:(NSString *)str {
-    return [[str stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"]
-            stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""];
-}
+JL_COMPONENT_BEGIN(plorg)
 
-+ (NSString *)unescapeString:(NSString *)str {
-    return [[str stringByReplacingOccurrencesOfString:@"\\\"" withString:@"\""]
-            stringByReplacingOccurrencesOfString:@"\\\\" withString:@"\\"];
-}
+namespace {
 
-#pragma mark - Serialization
+using Kind = PlaylistNode::Kind;
 
-+ (void)appendNode:(TreeNode *)node indent:(NSInteger)indent toYaml:(NSMutableString *)yaml {
-    NSString *indentStr = [@"" stringByPaddingToLength:indent withString:@"  " startingAtIndex:0];
+constexpr std::string_view kFolder = "- folder:", kPlaylist = "- playlist:", kFormat = "node_format:";
 
-    if (node.isFolder) {
-        [yaml appendFormat:@"%@- folder: \"%@\"\n", indentStr, [self escapeString:node.name]];
-        if (node.isExpanded) {
-            [yaml appendFormat:@"%@  expanded: true\n", indentStr];
+// Foundation's line ends, each one by itself: "\r\n" makes an empty line, which
+// is skipped.
+std::vector<std::string_view> lines(std::string_view s) {
+    std::vector<std::string_view> out;
+    size_t start = 0;
+    for (size_t i = 0; i < s.size();) {
+        const std::string_view rest = s.substr(i);
+        size_t length = 0;
+        if (rest[0] >= '\n' && rest[0] <= '\r') length = 1;
+        else if (rest.starts_with("\u0085")) length = 2;
+        else if (rest.starts_with("\u2028") || rest.starts_with("\u2029")) length = 3;
+        if (length > 0) {
+            out.push_back(s.substr(start, i - start));
+            start = i + length;
         }
-        if (node.children.count > 0) {
-            [yaml appendFormat:@"%@  items:\n", indentStr];
-            for (TreeNode *child in node.children) {
-                [self appendNode:child indent:indent + 2 toYaml:yaml];
-            }
-        }
-    } else {
-        [yaml appendFormat:@"%@- playlist: \"%@\"\n", indentStr, [self escapeString:node.name]];
+        i += length > 0 ? length : 1;
     }
+    out.push_back(s.substr(start));
+    return out;
 }
 
-+ (NSString *)yamlForTree:(NSArray<TreeNode *> *)rootNodes nodeFormat:(NSString *)nodeFormat {
-    NSMutableString *yaml = [NSMutableString string];
-    [yaml appendString:@"# Playlist Organizer Configuration\n"];
-    [yaml appendFormat:@"node_format: \"%@\"\n\n", [self escapeString:nodeFormat ?: @"%node_name%"]];
+std::string_view trimmed(std::string_view s) {
+    return text::trim(s, text::TrimSet::Whitespace);
+}
 
-    if (rootNodes.count > 0) {
-        [yaml appendString:@"tree:\n"];
-        for (TreeNode *node in rootNodes) {
-            [self appendNode:node indent:1 toYaml:yaml];
-        }
-    } else {
-        [yaml appendString:@"tree: []\n"];
+struct Line {
+    int64_t indent;
+    std::string_view text;
+};
+
+// Nothing for one that is empty or a comment.
+std::optional<Line> parsedLine(std::string_view raw) {
+    if (raw.empty() || raw.starts_with('#')) return std::nullopt;
+    const std::string_view content = trimmed(raw);
+    if (content.empty()) return std::nullopt;
+    return Line{static_cast<int64_t>(std::min(raw.find_first_not_of(' '), raw.size())), content};
+}
+
+NodePtr parsedNode(std::string_view line, const MakeNode &make) {
+    for (const auto &[prefix, kind] : {std::pair(kFolder, Kind::Folder), std::pair(kPlaylist, Kind::Playlist)}) {
+        if (!line.starts_with(prefix)) continue;
+        auto name = quotedValue(line, prefix);
+        return name ? make(kind, *std::move(name)) : nullptr;
+    }
+    return nullptr;
+}
+
+// The folders above the line that is read.
+class OpenFolders {
+public:
+    void closeFrom(int64_t indent) {
+        while (!open_.empty() && open_.back().second >= indent) open_.pop_back();
+    }
+    void setExpanded(std::string_view line) {
+        if (!open_.empty()) open_.back().first->expanded = contains(line, "true");
+    }
+    void add(const NodePtr &node, int64_t indent, Nodes &roots) {
+        if (open_.empty()) roots.push_back(node);
+        else open_.back().first->add(node);
+        if (node->isFolder()) open_.emplace_back(node, indent);
     }
 
-    return yaml;
+private:
+    std::vector<std::pair<NodePtr, int64_t>> open_;
+};
+
+void write(std::string &out, const PlaylistNode &node, size_t indent) {
+    const std::string spaces(indent, ' ');
+    out += spaces + (node.isFolder() ? "- folder: \"" : "- playlist: \"") + escapeQuoted(node.name) + "\"\n";
+    if (!node.isFolder()) return;
+    if (node.expanded) out += spaces + "  expanded: true\n";
+    if (node.children().empty()) return;
+    out += spaces + "  items:\n";
+    for (const NodePtr &child : node.children()) write(out, *child, indent + 2);
 }
 
-#pragma mark - Parsing
+} // namespace
 
-+ (BOOL)parseConfigYaml:(NSString *)yaml
-              rootNodes:(NSArray<TreeNode *> **)outRoots
-             nodeFormat:(NSString **)outFormat {
-    if (outRoots) *outRoots = @[];
-    if (outFormat) *outFormat = nil;
-    if (!yaml || yaml.length == 0) return NO;
+std::string escapeQuoted(std::string_view s) {
+    return replaced(replaced(s, "\\", "\\\\"), "\"", "\\\"");
+}
 
-    NSArray *lines = [yaml componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
-    NSMutableArray<TreeNode *> *rootNodes = [NSMutableArray array];
-    NSMutableArray<TreeNode *> *nodeStack = [NSMutableArray array];  // Stack of parent nodes
-    NSMutableArray<NSNumber *> *indentStack = [NSMutableArray array];  // Corresponding indents
+std::string unescapeQuoted(std::string_view s) {
+    return replaced(replaced(s, "\\\"", "\""), "\\\\", "\\");
+}
 
-    BOOL inTree = NO;
+std::string treeText(const Nodes &roots, const std::optional<std::string> &nodeFormat) {
+    std::string out = "# Playlist Organizer Configuration\n";
+    out += "node_format: \"" + escapeQuoted(nodeFormat.value_or("%node_name%")) + "\"\n\n";
+    out += roots.empty() ? "tree: []\n" : "tree:\n";
+    for (const NodePtr &node : roots) write(out, *node, 1);
+    return out;
+}
 
-    for (NSString *rawLine in lines) {
-        // Skip empty lines and comments
-        if (rawLine.length == 0 || [rawLine hasPrefix:@"#"]) continue;
-
-        // Count leading spaces
-        NSInteger indent = 0;
-        while (indent < (NSInteger)rawLine.length && [rawLine characterAtIndex:indent] == ' ') {
-            indent++;
+TreeFileContent parseTreeFile(std::string_view text, const MakeNode &make) {
+    TreeFileContent out;
+    OpenFolders open;
+    bool inTree = false;
+    for (const std::string_view raw : lines(text)) {
+        const auto line = parsedLine(raw);
+        if (!line) continue;
+        if (line->text.starts_with(kFormat)) {
+            std::string_view value = trimmed(line->text.substr(kFormat.size()));
+            if (value.size() >= 2 && value.starts_with('"') && value.ends_with('"')) value = value.substr(1, value.size() - 2);
+            out.nodeFormat = unescapeQuoted(value);
+        } else if (line->text.starts_with("tree:")) {
+            inTree = true;
+        } else if (inTree && line->text.starts_with("expanded:")) {
+            open.setExpanded(line->text);
+        } else if (const NodePtr node = inTree ? parsedNode(line->text, make) : nullptr) {
+            open.closeFrom(line->indent);
+            open.add(node, line->indent, out.roots);
         }
+    }
+    return out;
+}
 
-        NSString *line = [rawLine stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-        if (line.length == 0) continue;
-
-        // Parse node_format
-        if ([line hasPrefix:@"node_format:"]) {
-            NSString *value = [line substringFromIndex:12];
-            value = [value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-            if (value.length >= 2 && [value hasPrefix:@"\""] && [value hasSuffix:@"\""]) {
-                value = [value substringWithRange:NSMakeRange(1, value.length - 2)];
-            }
-            if (outFormat) *outFormat = [self unescapeString:value];
+Nodes parseNodeList(std::string_view text, const MakeNode &make) {
+    Nodes roots;
+    OpenFolders open;
+    bool inTree = false;
+    for (const std::string_view raw : lines(text)) {
+        const auto line = parsedLine(raw);
+        if (!line) continue;
+        if (line->text.starts_with("tree:")) {
+            inTree = true;
             continue;
         }
-
-        // Start of tree section
-        if ([line hasPrefix:@"tree:"]) {
-            inTree = YES;
-            continue;
-        }
-
         if (!inTree) continue;
-
-        // Parse folder or playlist
-        TreeNode *node = nil;
-
-        if ([line hasPrefix:@"- folder:"]) {
-            NSString *name = [self extractQuotedValue:line afterPrefix:@"- folder:"];
-            if (name) {
-                node = [TreeNode folderWithName:name];
-            }
-        } else if ([line hasPrefix:@"- playlist:"]) {
-            NSString *name = [self extractQuotedValue:line afterPrefix:@"- playlist:"];
-            if (name) {
-                node = [TreeNode playlistWithName:name];
-            }
-        } else if ([line hasPrefix:@"expanded:"]) {
-            // This is a property of the previous folder
-            if (nodeStack.count > 0) {
-                TreeNode *lastNode = nodeStack.lastObject;
-                if (lastNode.isFolder) {
-                    lastNode.isExpanded = [line containsString:@"true"];
-                }
-            }
-            continue;
-        } else if ([line isEqualToString:@"items:"]) {
-            // Items marker - children follow
-            continue;
-        }
-
-        if (!node) continue;
-
-        // Pop nodes from stack that are at same or higher indent
-        while (indentStack.count > 0 && indentStack.lastObject.integerValue >= indent) {
-            [nodeStack removeLastObject];
-            [indentStack removeLastObject];
-        }
-
-        // Add to parent or root
-        if (nodeStack.count > 0) {
-            TreeNode *parent = nodeStack.lastObject;
-            if (parent.isFolder) {
-                [parent addChild:node];
-            }
-        } else {
-            node.parent = nil;
-            [rootNodes addObject:node];
-        }
-
-        // Push this node if it's a folder (might have children)
-        if (node.isFolder) {
-            [nodeStack addObject:node];
-            [indentStack addObject:@(indent)];
-        }
+        open.closeFrom(line->indent);
+        if (line->text.starts_with("expanded:")) open.setExpanded(line->text);
+        else if (const NodePtr node = parsedNode(line->text, make)) open.add(node, line->indent, roots);
     }
-
-    if (outRoots) *outRoots = rootNodes;
-    return rootNodes.count > 0;
+    return roots;
 }
 
-+ (NSArray<TreeNode *> *)parseNodeList:(NSString *)yaml {
-    if (!yaml || yaml.length == 0) return @[];
-
-    NSMutableArray<TreeNode *> *parsedRoots = [NSMutableArray array];
-    NSMutableArray<TreeNode *> *nodeStack = [NSMutableArray array];
-    NSMutableArray<NSNumber *> *indentStack = [NSMutableArray array];
-
-    NSArray *lines = [yaml componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
-    BOOL inTree = NO;
-
-    for (NSString *rawLine in lines) {
-        if (rawLine.length == 0 || [rawLine hasPrefix:@"#"]) continue;
-
-        NSInteger indent = 0;
-        while (indent < (NSInteger)rawLine.length && [rawLine characterAtIndex:indent] == ' ') {
-            indent++;
-        }
-
-        NSString *line = [rawLine stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-        if (line.length == 0) continue;
-
-        if ([line hasPrefix:@"tree:"]) {
-            inTree = YES;
-            continue;
-        }
-
-        if (!inTree) continue;
-
-        while (indentStack.count > 0 && indent <= indentStack.lastObject.integerValue) {
-            [nodeStack removeLastObject];
-            [indentStack removeLastObject];
-        }
-
-        TreeNode *newNode = nil;
-
-        if ([line hasPrefix:@"- folder:"]) {
-            NSString *name = [self extractQuotedValue:line afterPrefix:@"- folder:"];
-            if (name) {
-                newNode = [TreeNode folderWithName:name];
-            }
-        } else if ([line hasPrefix:@"- playlist:"]) {
-            NSString *name = [self extractQuotedValue:line afterPrefix:@"- playlist:"];
-            if (name) {
-                newNode = [TreeNode playlistWithName:name];
-            }
-        } else if ([line hasPrefix:@"expanded:"]) {
-            if (nodeStack.count > 0 && nodeStack.lastObject.isFolder) {
-                BOOL expanded = [line containsString:@"true"];
-                nodeStack.lastObject.isExpanded = expanded;
-            }
-            continue;
-        } else if ([line hasPrefix:@"items:"]) {
-            continue;
-        }
-
-        if (newNode) {
-            if (nodeStack.count > 0) {
-                [nodeStack.lastObject addChild:newNode];
-            } else {
-                [parsedRoots addObject:newNode];
-            }
-
-            if (newNode.isFolder) {
-                [nodeStack addObject:newNode];
-                [indentStack addObject:@(indent)];
-            }
-        }
-    }
-
-    return parsedRoots;
+std::optional<std::string> quotedValue(std::string_view line, std::string_view prefix) {
+    const auto found = text::find(line, prefix, 0);
+    if (!found) return std::nullopt;
+    const std::string_view value = trimmed(line.substr(found->at + found->length));
+    if (value.size() < 2 || !value.starts_with('"') || !value.ends_with('"')) return std::string(value);
+    return unescapeQuoted(value.substr(1, value.size() - 2));
 }
 
-+ (NSString *)extractQuotedValue:(NSString *)line afterPrefix:(NSString *)prefix {
-    NSRange range = [line rangeOfString:prefix];
-    if (range.location == NSNotFound) return nil;
-
-    NSString *value = [line substringFromIndex:range.location + range.length];
-    value = [value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-
-    if (value.length >= 2 && [value hasPrefix:@"\""] && [value hasSuffix:@"\""]) {
-        value = [value substringWithRange:NSMakeRange(1, value.length - 2)];
-        return [self unescapeString:value];
+NodePtr nodeFromJson(const Json &value, const MakeNode &make) {
+    const auto textOf = [&](std::string_view key) {
+        const Json *member = value.find(key);
+        return member ? member->asString() : nullptr;
+    };
+    if (const std::string *folderName = textOf("folder")) {
+        const NodePtr folder = make(Kind::Folder, *folderName);
+        const Json *expanded = value.find("expanded"), *items = value.find("items");
+        folder->expanded = expanded && expanded->numberAsDouble().value_or(0) != 0;
+        if (const Json::Array *array = items ? items->asArray() : nullptr) {
+            for (const Json &item : *array) {
+                if (const NodePtr child = nodeFromJson(item, make)) folder->add(child);
+            }
+        }
+        return folder;
     }
-
-    return value;
+    const std::string *playlistName = textOf("playlist");
+    return playlistName ? make(Kind::Playlist, *playlistName) : nullptr;
 }
 
-@end
+JL_COMPONENT_END

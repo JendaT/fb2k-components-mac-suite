@@ -1,255 +1,157 @@
 //
-//  PlorgTreeOps.mm
-//  foo_plorg_mac
+//  TreeOps.cpp
+//  foo_plorg
 //
 
-#import "PlorgTreeOps.h"
-#import "PlorgPathCodec.h"
+#include "plorg/TreeOps.h"
 
-@implementation PlorgTreeOps
+#include "plorg/PathCodec.h"
 
-+ (TreeNode *)findPlaylistNamed:(NSString *)name inNodes:(NSArray<TreeNode *> *)nodes {
-    for (TreeNode *node in nodes) {
-        if (!node.isFolder && [node.name isEqualToString:name]) {
-            return node;
-        }
-        if (node.isFolder && node.children.count > 0) {
-            TreeNode *found = [self findPlaylistNamed:name inNodes:node.children];
-            if (found) return found;
-        }
-    }
-    return nil;
+#include <algorithm>
+#include <map>
+#include <vector>
+
+JL_COMPONENT_BEGIN(plorg)
+
+namespace {
+
+void add(const NodePtr &node, const NodePtr &parent, Nodes &roots) {
+    if (parent) parent->add(node);
+    else roots.push_back(node);
 }
 
-// Same-named sibling folders (e.g. from an imported tree) mask each other under
-// first-match resolution. Fold each duplicate's children into the first
-// occurrence and empty the duplicate; the surrounding arrays are not mutated.
-+ (void)foldDuplicateSiblingFolders:(NSArray<TreeNode *> *)nodes {
-    NSMutableDictionary<NSString *, TreeNode *> *firstFolders = [NSMutableDictionary dictionary];
-    for (TreeNode *node in nodes) {
-        if (!node.isFolder) continue;
-        TreeNode *survivor = firstFolders[node.name];
-        if (!survivor) {
-            firstFolders[node.name] = node;
-            continue;
-        }
-        NSArray<TreeNode *> *moved = [node.children copy];
-        [node.children removeAllObjects];
-        for (TreeNode *child in moved) {
-            [survivor addChild:child];
-        }
+NodePtr playlistNamed(std::string_view name, const Nodes &nodes) {
+    for (const NodePtr &node : nodes) {
+        if (!node->isFolder() && node->name == name) return node;
     }
-    for (TreeNode *folder in firstFolders.allValues) {
-        if (folder.children.count > 0) {
-            [self foldDuplicateSiblingFolders:folder.children];
-        }
-    }
+    return nullptr;
 }
 
-+ (TreeNode *)findPlaylistForComponents:(NSArray<NSString *> *)components
-                                inRoots:(NSArray<TreeNode *> *)roots {
-    if (components.count == 0) return nil;
-
-    [self foldDuplicateSiblingFolders:roots];
-
-    NSArray<TreeNode *> *currentLevel = roots;
-    for (NSUInteger i = 0; i < components.count - 1; i++) {
-        NSString *folderName = components[i];
-        TreeNode *foundFolder = nil;
-        for (TreeNode *node in currentLevel) {
-            if (node.isFolder && [node.name isEqualToString:folderName]) {
-                foundFolder = node;
-                break;
-            }
-        }
-        if (!foundFolder) return nil;
-        currentLevel = foundFolder.children;
+void foldDuplicateFolders(const Nodes &nodes) {
+    std::map<std::string, NodePtr> firsts;
+    for (const NodePtr &node : nodes) {
+        if (!node->isFolder()) continue;
+        const auto [first, isNew] = firsts.try_emplace(node->name, node);
+        if (isNew) continue;
+        for (const NodePtr &child : node->takeChildren()) first->second->add(child);
     }
-
-    // Find the playlist in the final folder
-    NSString *playlistName = components.lastObject;
-    for (TreeNode *node in currentLevel) {
-        if (!node.isFolder && [node.name isEqualToString:playlistName]) {
-            return node;
-        }
-    }
-    return nil;
+    for (const auto &[name, folder] : firsts) foldDuplicateFolders(folder->children());
 }
 
-+ (TreeNode *)findFolderForComponents:(NSArray<NSString *> *)components
-                              inRoots:(NSArray<TreeNode *> *)roots {
-    if (components.count == 0) return nil;
+} // namespace
 
-    [self foldDuplicateSiblingFolders:roots];
-
-    NSArray<TreeNode *> *currentLevel = roots;
-    TreeNode *resolved = nil;
-
-    for (NSString *component in components) {
-        TreeNode *found = nil;
-        for (TreeNode *node in currentLevel) {
-            if (node.isFolder && [node.name isEqualToString:component]) {
-                found = node;
-                break;
-            }
-        }
-        if (!found) return nil;
-        resolved = found;
-        currentLevel = found.children;
+NodePtr findPlaylist(std::string_view name, const Nodes &nodes) {
+    for (const NodePtr &node : nodes) {
+        if (!node->isFolder() && node->name == name) return node;
+        if (NodePtr found = findPlaylist(name, node->children())) return found;
     }
-
-    return resolved;
+    return nullptr;
 }
 
-+ (NSInteger)mergeNodes:(NSArray<TreeNode *> *)nodes
-             intoParent:(TreeNode *)parent
-                  roots:(NSMutableArray<TreeNode *> *)roots {
-    NSInteger count = 0;
+NodePtr folderNamed(std::string_view name, const Nodes &nodes) {
+    for (const NodePtr &node : nodes) {
+        if (node->isFolder() && node->name == name) return node;
+    }
+    return nullptr;
+}
 
-    [self foldDuplicateSiblingFolders:parent ? parent.children : roots];
+NodePtr findFolderAt(std::span<const std::string> components, const Nodes &roots) {
+    if (components.empty()) return nullptr;
+    foldDuplicateFolders(roots);
+    NodePtr folder;
+    for (const std::string &component : components) {
+        folder = folderNamed(component, folder ? folder->children() : roots);
+        if (!folder) return nullptr;
+    }
+    return folder;
+}
 
-    for (TreeNode *node in nodes) {
-        if (node.isFolder) {
-            // Check if folder exists
-            TreeNode *existingFolder = nil;
-            NSArray *searchNodes = parent ? parent.children : roots;
+NodePtr findPlaylistAt(std::span<const std::string> components, const Nodes &roots) {
+    if (components.empty()) return nullptr;
+    const auto folders = components.first(components.size() - 1);
+    if (folders.empty()) {
+        foldDuplicateFolders(roots);
+        return playlistNamed(components.back(), roots);
+    }
+    const NodePtr folder = findFolderAt(folders, roots);
+    return folder ? playlistNamed(components.back(), folder->children()) : nullptr;
+}
 
-            for (TreeNode *existing in searchNodes) {
-                if (existing.isFolder && [existing.name isEqualToString:node.name]) {
-                    existingFolder = existing;
-                    break;
-                }
-            }
+NodePtr folderFor(std::span<const std::string> components, Nodes &roots, const MakeNode &make) {
+    NodePtr folder;
+    for (size_t i = 0; i + 1 < components.size(); i++) {
+        NodePtr next = folderNamed(components[i], folder ? folder->children() : roots);
+        if (!next) {
+            next = make(PlaylistNode::Kind::Folder, components[i]);
+            add(next, folder, roots);
+        }
+        folder = next;
+    }
+    return folder;
+}
 
-            if (existingFolder) {
-                // Merge children into existing folder
-                count += [self mergeNodes:node.children intoParent:existingFolder roots:roots];
-            } else {
-                // Add new folder
-                if (parent) {
-                    [parent addChild:node];
-                } else {
-                    [roots addObject:node];
-                }
-                count += 1 + [self countNodes:node.children];
-            }
+int64_t mergeNodes(const Nodes &nodes, const NodePtr &parent, Nodes &roots) {
+    int64_t count = 0;
+    foldDuplicateFolders(parent ? parent->children() : roots);
+    for (const NodePtr &node : nodes) {
+        if (!node->isFolder()) {
+            if (findPlaylist(node->name, roots)) continue;
+            add(node, parent, roots);
+            count++;
+        } else if (const NodePtr existing = folderNamed(node->name, parent ? parent->children() : roots)) {
+            count += mergeNodes(node->children(), existing, roots);
         } else {
-            // Playlist - check if exists anywhere in tree
-            if (![self findPlaylistNamed:node.name inNodes:roots]) {
-                if (parent) {
-                    [parent addChild:node];
-                } else {
-                    [roots addObject:node];
-                }
-                count++;
-            }
-        }
-    }
-
-    return count;
-}
-
-+ (NSInteger)countNodes:(NSArray<TreeNode *> *)nodes {
-    NSInteger count = nodes.count;
-    for (TreeNode *node in nodes) {
-        if (node.isFolder) {
-            count += [self countNodes:node.children];
+            add(node, parent, roots);
+            count += 1 + countNodes(node->children());
         }
     }
     return count;
 }
 
-+ (TreeNode *)findPlaylistForFoobarName:(NSString *)foobarName
-                                inRoots:(NSArray<TreeNode *> *)roots {
-    if (foobarName.length == 0) return nil;
-
-    NSArray<NSString *> *components = [PlorgPathCodec splitEncodedName:foobarName];
-    TreeNode *node = nil;
-    if (components.count > 1) {
-        node = [self findPlaylistForComponents:components inRoots:roots];
-    } else if (components.count == 1) {
-        // A root-level leaf is the exact match; a nested leaf is the fallback
-        node = [self findPlaylistForComponents:components inRoots:roots];
-        if (!node) node = [self findPlaylistNamed:components[0] inNodes:roots];
-    }
-    if (!node) node = [self findPlaylistNamed:foobarName inNodes:roots];
-    return node;
+int64_t countNodes(const Nodes &nodes) {
+    int64_t count = static_cast<int64_t>(nodes.size());
+    for (const NodePtr &node : nodes) count += countNodes(node->children());
+    return count;
 }
 
-// Takes a node out of its folder, or out of roots when it sits at the top level
-+ (void)detachNode:(TreeNode *)node fromRoots:(NSMutableArray<TreeNode *> *)roots {
-    if (node.parent) {
-        [node.parent removeChild:node];
-    } else {
-        [roots removeObjectIdenticalTo:node];
-    }
+NodePtr findPlaylistForFoobarName(std::string_view foobarName, const Nodes &roots) {
+    if (foobarName.empty()) return nullptr;
+    const std::vector<std::string> components = splitEncodedName(foobarName);
+    NodePtr node = findPlaylistAt(components, roots);
+    if (!node && components.size() == 1) node = findPlaylist(components[0], roots);
+    return node ? node : findPlaylist(foobarName, roots);
 }
 
-+ (TreeNode *)followRenameFrom:(NSString *)oldName
-                            to:(NSString *)newName
-                 decodeNewPath:(BOOL)decodeNewPath
-                         roots:(NSMutableArray<TreeNode *> *)roots {
-    if (oldName.length == 0 || newName.length == 0 || [oldName isEqualToString:newName]) return nil;
+void detach(const NodePtr &node, Nodes &roots) {
+    const NodePtr kept = node;  // the argument may be the one in roots
+    if (PlaylistNode *parent = kept->parent()) parent->remove(kept);
+    else std::erase(roots, kept);
+}
 
-    TreeNode *node = [self findPlaylistForFoobarName:oldName inRoots:roots];
-    if (!node) return nil;
+NodePtr followRename(std::string_view oldName, std::string_view newName, bool decodePath, Nodes &roots, const MakeNode &make) {
+    if (oldName.empty() || newName.empty() || oldName == newName) return nullptr;
 
-    if (!decodeNewPath) {
-        // Flat names: any leaf already called newName stands for the same playlist
-        TreeNode *existing = [self findPlaylistNamed:newName inNodes:roots];
-        if (existing && existing != node) {
-            [self detachNode:node fromRoots:roots];
-            return existing;
-        }
-        node.name = newName;
-        return node;
-    }
+    const NodePtr node = findPlaylistForFoobarName(oldName, roots);
+    if (!node) return nullptr;
 
-    NSArray<NSString *> *components = [PlorgPathCodec splitEncodedName:newName];
-    NSString *leafName = components.lastObject;
-    if (leafName.length == 0) return nil;
-
-    TreeNode *existing = [self findPlaylistForComponents:components inRoots:roots];
+    // Flat names: any playlist already called newName stands for the same one.
+    const std::vector<std::string> components = decodePath ? splitEncodedName(newName) : std::vector<std::string>{std::string(newName)};
+    if (components.back().empty()) return nullptr;
+    const NodePtr existing = decodePath ? findPlaylistAt(components, roots) : findPlaylist(newName, roots);
     if (existing && existing != node) {
-        [self detachNode:node fromRoots:roots];
+        detach(node, roots);
         return existing;
     }
 
-    // Walk the folder path, creating folders that are missing
-    TreeNode *parent = nil;
-    NSArray<TreeNode *> *level = roots;
-    for (NSUInteger i = 0; i + 1 < components.count; i++) {
-        NSString *folderName = components[i];
-        TreeNode *folder = nil;
-        for (TreeNode *candidate in level) {
-            if (candidate.isFolder && [candidate.name isEqualToString:folderName]) {
-                folder = candidate;
-                break;
-            }
-        }
-        if (!folder) {
-            folder = [TreeNode folderWithName:folderName];
-            if (parent) {
-                [parent addChild:folder];
-            } else {
-                [roots addObject:folder];
-            }
-        }
-        parent = folder;
-        level = folder.children;
-    }
-
-    if (node.parent != parent) {
-        [self detachNode:node fromRoots:roots];
-        if (parent) {
-            [parent addChild:node];
-        } else {
-            node.parent = nil;
-            [roots addObject:node];
+    if (decodePath) {
+        const NodePtr folder = folderFor(components, roots, make);
+        if (node->parent() != folder.get()) {
+            detach(node, roots);
+            add(node, folder, roots);
         }
     }
-    node.name = leafName;
+    node->name = components.back();
     return node;
 }
 
-@end
+JL_COMPONENT_END

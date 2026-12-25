@@ -1,16 +1,18 @@
 //
-//  TreeYamlCodecTests.mm
-//  foo_plorg_mac
+//  TreeTextTests.cpp
+//  foo_plorg
 //
-//  Unit tests for PlorgTreeYamlCodec (tree YAML serialization/parsing).
-//  Compiled standalone (Foundation only); gating phase of Scripts/build.sh.
+//  Unit tests for TreeText (the tree as YAML, written and read).
 //
 
-#import <Foundation/Foundation.h>
-#import "../src/Core/TreeNode.h"
-#import "../src/Core/PlorgTreeYamlCodec.h"
+#include "plorg/TreeText.h"
 
+#include <cstdio>
+#include <optional>
 #include <string>
+#include <vector>
+
+using namespace jl::plorg;
 
 static int g_failures = 0;
 static int g_checks = 0;
@@ -25,201 +27,177 @@ static std::string g_context;
         }                                                                       \
     } while (0)
 
-static BOOL objEq(id a, id b) {
-    return (a == b) || [a isEqual:b];
+static void checkEqual(const std::string &got, const std::string &want, const char *what) {
+    g_checks++;
+    if (got == want) return;
+    g_failures++;
+    printf("FAIL [%s] %s: got %s, expected %s\n", g_context.c_str(), what, got.c_str(), want.c_str());
 }
 
-#define CHECK_EQ(got, want, what)                                                \
-    do {                                                                         \
-        g_checks++;                                                             \
-        if (!objEq((got), (want))) {                                            \
-            g_failures++;                                                       \
-            printf("FAIL [%s] %s: got %s, expected %s\n", g_context.c_str(),    \
-                   what, [(got) description].UTF8String ?: "(nil)",             \
-                   [(want) description].UTF8String ?: "(nil)");                 \
-        }                                                                        \
-    } while (0)
+#define CHECK_EQ(got, want, what) checkEqual((got), (want), what)
 
-// Structural equality of two trees (name, type, expanded, children)
-static BOOL treesEqual(NSArray<TreeNode *> *a, NSArray<TreeNode *> *b) {
-    if (a.count != b.count) return NO;
-    for (NSUInteger i = 0; i < a.count; i++) {
-        TreeNode *x = a[i], *y = b[i];
-        if (x.isFolder != y.isFolder) return NO;
-        if (![x.name isEqualToString:y.name]) return NO;
-        if (x.isFolder) {
-            if (x.isExpanded != y.isExpanded) return NO;
-            if (!treesEqual(x.children ?: @[], y.children ?: @[])) return NO;
-        }
+static NodePtr folderWith(const std::string &name) { return makeNode(PlaylistNode::Kind::Folder, name); }
+static NodePtr playlistWith(const std::string &name) { return makeNode(PlaylistNode::Kind::Playlist, name); }
+
+// Name, type, expanded, children.
+static bool treesEqual(const Nodes &a, const Nodes &b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); i++) {
+        if (a[i]->isFolder() != b[i]->isFolder() || a[i]->name != b[i]->name || a[i]->expanded != b[i]->expanded) return false;
+        if (!treesEqual(a[i]->children(), b[i]->children())) return false;
     }
-    return YES;
+    return true;
 }
 
-int main(void) {
-    @autoreleasepool {
-
+int main() {
     // --- Escaping ---
     {
         g_context = "escaping";
-        CHECK_EQ([PlorgTreeYamlCodec escapeString:@"a\"b\\c"], @"a\\\"b\\\\c", "quote and backslash escaped");
-        CHECK_EQ([PlorgTreeYamlCodec unescapeString:@"a\\\"b\\\\c"], @"a\"b\\c", "unescape round-trips");
+        CHECK_EQ(escapeQuoted("a\"b\\c"), "a\\\"b\\\\c", "quote and backslash escaped");
+        CHECK_EQ(unescapeQuoted("a\\\"b\\\\c"), "a\"b\\c", "unescape round-trips");
     }
 
-    // --- extractQuotedValue ---
+    // --- quotedValue ---
     {
         g_context = "extract-quoted";
-        CHECK_EQ([PlorgTreeYamlCodec extractQuotedValue:@"- folder: \"My Folder\"" afterPrefix:@"- folder:"],
-                 @"My Folder", "simple quoted value");
-        CHECK_EQ([PlorgTreeYamlCodec extractQuotedValue:@"- playlist: \"Q \\\"A\\\"\"" afterPrefix:@"- playlist:"],
-                 @"Q \"A\"", "escaped quotes unescaped");
-        CHECK_EQ([PlorgTreeYamlCodec extractQuotedValue:@"- folder: bare" afterPrefix:@"- folder:"],
-                 @"bare", "unquoted value returned raw");
-        CHECK(([PlorgTreeYamlCodec extractQuotedValue:@"- folder: \"x\"" afterPrefix:@"- playlist:"] == nil),
-              "missing prefix -> nil");
+        CHECK_EQ(quotedValue("- folder: \"My Folder\"", "- folder:").value_or("(none)"),
+                 "My Folder", "simple quoted value");
+        CHECK_EQ(quotedValue("- playlist: \"Q \\\"A\\\"\"", "- playlist:").value_or("(none)"),
+                 "Q \"A\"", "escaped quotes unescaped");
+        CHECK_EQ(quotedValue("- folder: bare", "- folder:").value_or("(none)"),
+                 "bare", "unquoted value returned raw");
+        CHECK(!quotedValue("- folder: \"x\"", "- playlist:"),
+              "missing prefix -> nothing");
     }
 
     // --- Serialization shape ---
     {
         g_context = "serialize";
-        TreeNode *folder = [TreeNode folderWithName:@"Jazz"];
-        folder.isExpanded = YES;
-        [folder addChild:[TreeNode playlistWithName:@"Bebop"]];
-        TreeNode *rootPl = [TreeNode playlistWithName:@"Inbox"];
+        NodePtr folder = folderWith("Jazz");
+        folder->expanded = true;
+        folder->add(playlistWith("Bebop"));
+        NodePtr rootPl = playlistWith("Inbox");
 
-        NSString *yaml = [PlorgTreeYamlCodec yamlForTree:@[folder, rootPl] nodeFormat:@"%node_name%"];
-        CHECK([yaml containsString:@"node_format: \"%node_name%\""], "node_format emitted");
-        CHECK([yaml containsString:@"- folder: \"Jazz\""], "folder emitted");
-        CHECK([yaml containsString:@"expanded: true"], "expanded emitted");
-        CHECK([yaml containsString:@"- playlist: \"Bebop\""], "child playlist emitted");
-        CHECK([yaml containsString:@"- playlist: \"Inbox\""], "root playlist emitted");
+        const std::string yaml = treeText({folder, rootPl}, "%node_name%");
+        CHECK(yaml.find("node_format: \"%node_name%\"") != std::string::npos, "node_format emitted");
+        CHECK(yaml.find("- folder: \"Jazz\"") != std::string::npos, "folder emitted");
+        CHECK(yaml.find("expanded: true") != std::string::npos, "expanded emitted");
+        CHECK(yaml.find("- playlist: \"Bebop\"") != std::string::npos, "child playlist emitted");
+        CHECK(yaml.find("- playlist: \"Inbox\"") != std::string::npos, "root playlist emitted");
 
-        NSString *empty = [PlorgTreeYamlCodec yamlForTree:@[] nodeFormat:nil];
-        CHECK([empty containsString:@"tree: []"], "empty tree emits []");
-        CHECK([empty containsString:@"node_format: \"%node_name%\""], "nil format falls back to default");
+        const std::string empty = treeText({}, std::nullopt);
+        CHECK(empty.find("tree: []") != std::string::npos, "empty tree emits []");
+        CHECK(empty.find("node_format: \"%node_name%\"") != std::string::npos, "no format falls back to default");
     }
 
-    // --- Round trip: serialize -> parseConfigYaml ---
+    // --- Round trip: serialize -> parseTreeFile ---
     {
         g_context = "round-trip";
-        TreeNode *a = [TreeNode folderWithName:@"A"];
-        a.isExpanded = YES;
-        TreeNode *b = [TreeNode folderWithName:@"B \"quoted\""];
-        [a addChild:b];
-        [b addChild:[TreeNode playlistWithName:@"deep\\pl"]];
-        [a addChild:[TreeNode playlistWithName:@"shallow"]];
-        TreeNode *c = [TreeNode folderWithName:@"C"];  // collapsed, empty
-        NSArray *orig = @[a, c, [TreeNode playlistWithName:@"root pl"]];
+        NodePtr a = folderWith("A");
+        a->expanded = true;
+        NodePtr b = folderWith("B \"quoted\"");
+        a->add(b);
+        b->add(playlistWith("deep\\pl"));
+        a->add(playlistWith("shallow"));
+        NodePtr c = folderWith("C");  // collapsed, empty
+        const Nodes orig = {a, c, playlistWith("root pl")};
 
-        NSString *yaml = [PlorgTreeYamlCodec yamlForTree:orig nodeFormat:@"fmt \"x\""];
+        const std::string yaml = treeText(orig, "fmt \"x\"");
 
-        NSArray<TreeNode *> *parsed = nil;
-        NSString *fmt = nil;
-        BOOL ok = [PlorgTreeYamlCodec parseConfigYaml:yaml rootNodes:&parsed nodeFormat:&fmt];
-        CHECK(ok, "parse succeeds");
-        CHECK_EQ(fmt, @"fmt \"x\"", "node_format round-trips with escaping");
-        CHECK(treesEqual(orig, parsed), "tree structure round-trips");
+        const TreeFileContent read = parseTreeFile(yaml);
+        CHECK(!read.roots.empty(), "parse succeeds");
+        CHECK_EQ(read.nodeFormat.value_or("(none)"), "fmt \"x\"", "node_format round-trips with escaping");
+        CHECK(treesEqual(orig, read.roots), "tree structure round-trips");
     }
 
     // --- Round trip: serialize -> parseNodeList ---
     {
         g_context = "node-list";
-        TreeNode *a = [TreeNode folderWithName:@"Rock"];
-        [a addChild:[TreeNode playlistWithName:@"70s"]];
-        [a addChild:[TreeNode playlistWithName:@"80s"]];
-        NSArray *orig = @[a, [TreeNode playlistWithName:@"Loose"]];
+        NodePtr a = folderWith("Rock");
+        a->add(playlistWith("70s"));
+        a->add(playlistWith("80s"));
+        const Nodes orig = {a, playlistWith("Loose")};
 
-        NSString *yaml = [PlorgTreeYamlCodec yamlForTree:orig nodeFormat:nil];
-        NSArray<TreeNode *> *parsed = [PlorgTreeYamlCodec parseNodeList:yaml];
+        const std::string yaml = treeText(orig, std::nullopt);
+        const Nodes parsed = parseNodeList(yaml);
         CHECK(treesEqual(orig, parsed), "parseNodeList round-trips");
-        CHECK_EQ([PlorgTreeYamlCodec parseNodeList:nil], @[], "nil yaml -> empty");
-        CHECK_EQ([PlorgTreeYamlCodec parseNodeList:@""], @[], "empty yaml -> empty");
-        CHECK_EQ([PlorgTreeYamlCodec parseNodeList:@"no tree section"], @[], "no tree section -> empty");
+        CHECK(parseNodeList({}).empty(), "no yaml -> empty");
+        CHECK(parseNodeList("").empty(), "empty yaml -> empty");
+        CHECK(parseNodeList("no tree section").empty(), "no tree section -> empty");
     }
 
     // --- Whitespace-only line between siblings ---
     {
         g_context = "whitespace-line";
-        NSString *yaml = @"tree:\n"
-                          "  - folder: \"F\"\n"
-                          "    items:\n"
-                          "      - playlist: \"A\"\n"
-                          " \n"
-                          "      - playlist: \"B\"\n";
-        NSArray<TreeNode *> *parsed = [PlorgTreeYamlCodec parseNodeList:yaml];
-        TreeNode *f = [TreeNode folderWithName:@"F"];
-        [f addChild:[TreeNode playlistWithName:@"A"]];
-        [f addChild:[TreeNode playlistWithName:@"B"]];
-        CHECK(treesEqual(@[f], parsed), "whitespace-only line does not re-parent following nodes");
+        const std::string yaml = "tree:\n"
+                                 "  - folder: \"F\"\n"
+                                 "    items:\n"
+                                 "      - playlist: \"A\"\n"
+                                 " \n"
+                                 "      - playlist: \"B\"\n";
+        const Nodes parsed = parseNodeList(yaml);
+        NodePtr f = folderWith("F");
+        f->add(playlistWith("A"));
+        f->add(playlistWith("B"));
+        CHECK(treesEqual({f}, parsed), "whitespace-only line does not re-parent following nodes");
     }
 
     // --- Deep nesting round trip ---
     {
         g_context = "deep-nesting";
-        TreeNode *root = [TreeNode folderWithName:@"L0"];
-        TreeNode *cur = root;
+        NodePtr root = folderWith("L0");
+        NodePtr cur = root;
         for (int i = 1; i < 6; i++) {
-            TreeNode *next = [TreeNode folderWithName:[NSString stringWithFormat:@"L%d", i]];
-            next.isExpanded = (i % 2 == 0);
-            [cur addChild:next];
+            NodePtr next = folderWith("L" + std::to_string(i));
+            next->expanded = (i % 2 == 0);
+            cur->add(next);
             cur = next;
         }
-        [cur addChild:[TreeNode playlistWithName:@"leaf"]];
+        cur->add(playlistWith("leaf"));
         // Sibling after the deep chain must return to root level
-        NSArray *orig = @[root, [TreeNode playlistWithName:@"after"]];
+        const Nodes orig = {root, playlistWith("after")};
 
-        NSString *yaml = [PlorgTreeYamlCodec yamlForTree:orig nodeFormat:nil];
-        NSArray *viaConfig = nil;
-        [PlorgTreeYamlCodec parseConfigYaml:yaml rootNodes:&viaConfig nodeFormat:NULL];
-        CHECK(treesEqual(orig, viaConfig), "deep nesting round-trips via parseConfigYaml");
-        CHECK(treesEqual(orig, [PlorgTreeYamlCodec parseNodeList:yaml]),
+        const std::string yaml = treeText(orig, std::nullopt);
+        CHECK(treesEqual(orig, parseTreeFile(yaml).roots), "deep nesting round-trips via parseTreeFile");
+        CHECK(treesEqual(orig, parseNodeList(yaml)),
               "deep nesting round-trips via parseNodeList");
     }
 
     // --- Malformed / degenerate input ---
     {
         g_context = "malformed";
-        NSArray *r = nil;
-        NSString *f = nil;
-        CHECK(![PlorgTreeYamlCodec parseConfigYaml:@"" rootNodes:&r nodeFormat:&f], "empty -> NO");
-        CHECK_EQ(r, @[], "empty -> empty roots");
-        CHECK(![PlorgTreeYamlCodec parseConfigYaml:@"tree:\n" rootNodes:&r nodeFormat:&f], "tree only -> NO");
-        CHECK(![PlorgTreeYamlCodec parseConfigYaml:@"node_format: \"X\"\ntree: []\n"
-                                     rootNodes:&r nodeFormat:&f], "empty tree -> NO");
-        CHECK_EQ(f, @"X", "node_format still extracted when tree empty");
+        CHECK(parseTreeFile("").roots.empty(), "empty -> no tree");
+        CHECK(!parseTreeFile("").nodeFormat, "empty -> no node_format");
+        CHECK(parseTreeFile("tree:\n").roots.empty(), "tree only -> no tree");
+        const TreeFileContent noTree = parseTreeFile("node_format: \"X\"\ntree: []\n");
+        CHECK(noTree.roots.empty(), "empty tree -> no tree");
+        CHECK_EQ(noTree.nodeFormat.value_or("(none)"), "X", "node_format still extracted when tree empty");
         // Comments and blank lines ignored
-        BOOL ok = [PlorgTreeYamlCodec parseConfigYaml:@"# c\n\ntree:\n  - playlist: \"P\"\n"
-                                       rootNodes:&r nodeFormat:&f];
-        CHECK(ok && r.count == 1, "comments/blank lines skipped");
+        CHECK(parseTreeFile("# c\n\ntree:\n  - playlist: \"P\"\n").roots.size() == 1, "comments/blank lines skipped");
     }
 
     // --- Bare-quote and empty-quoted values ---
     {
         g_context = "bare-quote";
-        CHECK_EQ([PlorgTreeYamlCodec extractQuotedValue:@"- playlist: \"" afterPrefix:@"- playlist:"],
-                 @"\"", "lone quote treated as unquoted value");
-        CHECK_EQ([PlorgTreeYamlCodec extractQuotedValue:@"- playlist: \"\"" afterPrefix:@"- playlist:"],
-                 @"", "empty quoted value -> empty string");
+        CHECK_EQ(quotedValue("- playlist: \"", "- playlist:").value_or("(none)"),
+                 "\"", "lone quote treated as unquoted value");
+        CHECK_EQ(quotedValue("- playlist: \"\"", "- playlist:").value_or("(none)"),
+                 "", "empty quoted value -> empty string");
 
-        NSArray<TreeNode *> *r = nil;
-        NSString *f = nil;
-        BOOL ok = [PlorgTreeYamlCodec parseConfigYaml:@"tree:\n  - playlist: \"\n"
-                                            rootNodes:&r nodeFormat:&f];
-        CHECK(ok && r.count == 1, "lone-quote playlist line does not crash");
-        CHECK_EQ(r.firstObject.name, @"\"", "lone-quote playlist keeps raw name");
+        TreeFileContent read = parseTreeFile("tree:\n  - playlist: \"\n");
+        CHECK(read.roots.size() == 1, "lone-quote playlist line does not crash");
+        CHECK_EQ(read.roots.at(0)->name, "\"", "lone-quote playlist keeps raw name");
 
-        ok = [PlorgTreeYamlCodec parseConfigYaml:@"node_format: \"\ntree:\n  - playlist: \"P\"\n"
-                                       rootNodes:&r nodeFormat:&f];
-        CHECK(ok && r.count == 1, "lone-quote node_format does not crash");
-        CHECK_EQ(f, @"\"", "lone-quote node_format kept raw");
+        read = parseTreeFile("node_format: \"\ntree:\n  - playlist: \"P\"\n");
+        CHECK(read.roots.size() == 1, "lone-quote node_format does not crash");
+        CHECK_EQ(read.nodeFormat.value_or("(none)"), "\"", "lone-quote node_format kept raw");
 
-        ok = [PlorgTreeYamlCodec parseConfigYaml:@"node_format: \"\"\ntree:\n  - playlist: \"\"\n"
-                                       rootNodes:&r nodeFormat:&f];
-        CHECK(ok && r.count == 1, "empty quoted values parse");
-        CHECK_EQ(f, @"", "empty quoted node_format -> empty string");
-        CHECK_EQ(r.firstObject.name, @"", "empty quoted playlist name -> empty string");
+        read = parseTreeFile("node_format: \"\"\ntree:\n  - playlist: \"\"\n");
+        CHECK(read.roots.size() == 1, "empty quoted values parse");
+        CHECK_EQ(read.nodeFormat.value_or("(none)"), "", "empty quoted node_format -> empty string");
+        CHECK_EQ(read.roots.at(0)->name, "", "empty quoted playlist name -> empty string");
     }
 
-    }
-    printf("TreeYamlCodecTests: %d checks, %d failures\n", g_checks, g_failures);
+    printf("TreeTextTests: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

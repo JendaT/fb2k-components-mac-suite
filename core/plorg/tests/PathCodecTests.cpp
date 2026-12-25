@@ -1,15 +1,18 @@
 //
-//  PathCodecTests.mm
-//  foo_plorg_mac
+//  PathCodecTests.cpp
+//  foo_plorg
 //
-//  Unit tests for PlorgPathCodec (guillemet escaping, path-encoded name codec).
-//  Compiled standalone (Foundation only); gating phase of Scripts/build.sh.
+//  Unit tests for PathCodec (guillemet escaping, path-encoded names).
 //
 
-#import <Foundation/Foundation.h>
-#import "../src/Core/PlorgPathCodec.h"
+#include "plorg/PathCodec.h"
 
+#include <cstdio>
+#include <optional>
 #include <string>
+#include <vector>
+
+using namespace jl::plorg;
 
 static int g_failures = 0;
 static int g_checks = 0;
@@ -24,78 +27,65 @@ static std::string g_context;
         }                                                                       \
     } while (0)
 
-static BOOL objEq(id a, id b) {
-    return (a == b) || [a isEqual:b];
+static void checkEqual(const std::string &got, const std::string &want, const char *what) {
+    g_checks++;
+    if (got == want) return;
+    g_failures++;
+    printf("FAIL [%s] %s: got %s, expected %s\n", g_context.c_str(), what, got.c_str(), want.c_str());
 }
 
-#define CHECK_EQ(got, want, what)                                                \
-    do {                                                                         \
-        g_checks++;                                                             \
-        if (!objEq((got), (want))) {                                            \
-            g_failures++;                                                       \
-            printf("FAIL [%s] %s: got %s, expected %s\n", g_context.c_str(),    \
-                   what, [(got) description].UTF8String ?: "(nil)",             \
-                   [(want) description].UTF8String ?: "(nil)");                 \
-        }                                                                        \
-    } while (0)
+#define CHECK_EQ(got, want, what) checkEqual((got), (want), what)
 
-static NSString *guil(void) {
-    unichar c = 0x00BB;
-    return [NSString stringWithCharacters:&c length:1];
-}
+using Names = std::vector<std::string>;
 
-int main(void) {
-    @autoreleasepool {
-
-    NSString *sep = PlorgPathSeparator;
-    NSString *g = guil();
+int main() {
+    const std::string sep(kPathSeparator), g = "\u00BB";
 
     // --- Escaping ---
     {
         g_context = "escape";
-        CHECK_EQ([PlorgPathCodec escapeComponent:@"Ambient"], @"Ambient", "plain name unchanged");
-        CHECK_EQ([PlorgPathCodec escapeComponent:nil], @"", "nil becomes empty");
-        NSString *withGuil = [NSString stringWithFormat:@"A %@ B", g];
-        NSString *escaped = [PlorgPathCodec escapeComponent:withGuil];
-        CHECK_EQ(escaped, ([NSString stringWithFormat:@"A %@%@ B", g, g]), "guillemet doubled");
-        CHECK_EQ([PlorgPathCodec unescapeComponent:escaped], withGuil, "unescape round-trips");
-        CHECK_EQ([PlorgPathCodec unescapeComponent:nil], @"", "nil unescape becomes empty");
+        CHECK_EQ(escapeComponent("Ambient"), "Ambient", "plain name unchanged");
+        CHECK_EQ(escapeComponent({}), "", "nothing becomes empty");
+        const std::string withGuil = "A " + g + " B";
+        const std::string escaped = escapeComponent(withGuil);
+        CHECK_EQ(escaped, "A " + g + g + " B", "guillemet doubled");
+        CHECK_EQ(unescapeComponent(escaped), withGuil, "unescape round-trips");
+        CHECK_EQ(unescapeComponent({}), "", "nothing unescaped becomes empty");
     }
 
     // --- Encoding components ---
     {
         g_context = "encode";
-        CHECK_EQ([PlorgPathCodec encodedNameForComponents:@[@"Ambient"]], @"Ambient",
+        CHECK_EQ(encodedName(Names{"Ambient"}), "Ambient",
                  "single component has no separator");
-        NSString *want = [NSString stringWithFormat:@"music.hq%@Ambient", sep];
-        CHECK_EQ([PlorgPathCodec encodedNameForComponents:(@[@"music.hq", @"Ambient"])], want,
+        const std::string want = "music.hq" + sep + "Ambient";
+        CHECK_EQ(encodedName(Names{"music.hq", "Ambient"}), want,
                  "two components joined by separator");
-        CHECK_EQ([PlorgPathCodec encodedNameForComponents:(@[@"", @"Ambient"])], @"Ambient",
+        CHECK_EQ(encodedName(Names{"", "Ambient"}), "Ambient",
                  "empty components skipped");
-        CHECK_EQ([PlorgPathCodec encodedNameForComponents:@[]], @"", "no components -> empty string");
-        CHECK_EQ([PlorgPathCodec encodedNameForComponents:(@[@"", @""])], @"", "all-empty -> empty string");
+        CHECK_EQ(encodedName(Names{}), "", "no components -> empty string");
+        CHECK_EQ(encodedName(Names{"", ""}), "", "all-empty -> empty string");
 
         // Component containing the guillemet is escaped before joining
-        NSString *dirty = [NSString stringWithFormat:@"A %@ B", g];
-        NSString *encoded = [PlorgPathCodec encodedNameForComponents:(@[@"Top", dirty])];
-        NSString *wantDirty = [NSString stringWithFormat:@"Top%@A %@%@ B", sep, g, g];
+        const std::string dirty = "A " + g + " B";
+        const std::string encoded = encodedName(Names{"Top", dirty});
+        const std::string wantDirty = "Top" + sep + "A " + g + g + " B";
         CHECK_EQ(encoded, wantDirty, "guillemet in component escaped");
     }
 
     // --- Splitting ---
     {
         g_context = "split";
-        NSString *encoded = [NSString stringWithFormat:@"music.hq%@Ambient", sep];
-        NSArray *parts = [PlorgPathCodec splitEncodedName:encoded];
-        CHECK_EQ(parts, (@[@"music.hq", @"Ambient"]), "split on separator");
+        const std::string encoded = "music.hq" + sep + "Ambient";
+        const Names parts = splitEncodedName(encoded);
+        CHECK(parts == (Names{"music.hq", "Ambient"}), "split on separator");
 
-        CHECK_EQ([PlorgPathCodec splitEncodedName:@"Plain"], @[@"Plain"], "no separator -> one component");
+        CHECK(splitEncodedName("Plain") == (Names{"Plain"}), "no separator -> one component");
 
         // Escaped guillemet survives the round trip
-        NSString *dirty = [NSString stringWithFormat:@"A %@ B", g];
-        NSString *roundTrip = [PlorgPathCodec encodedNameForComponents:(@[@"Top", @"Mid", dirty])];
-        CHECK_EQ([PlorgPathCodec splitEncodedName:roundTrip], (@[@"Top", @"Mid", dirty]),
-                 "encode/split round-trips with escaping");
+        const std::string dirty = "A " + g + " B";
+        const std::string roundTrip = encodedName(Names{"Top", "Mid", dirty});
+        CHECK(splitEncodedName(roundTrip) == (Names{"Top", "Mid", dirty}), "encode/split round-trips with escaping");
     }
 
     // --- Separator-in-name edge (the corruption scenario) ---
@@ -105,15 +95,13 @@ int main(void) {
         // separator itself contains an unescaped guillemet, so splitting an
         // encoded name that embeds it will split there too. Encoding only
         // escapes the guillemet characters, not the full separator.
-        NSString *leafWithSep = [NSString stringWithFormat:@"music.hq%@Ambient", sep];
-        NSString *encoded = [PlorgPathCodec encodedNameForComponents:@[leafWithSep]];
+        const std::string leafWithSep = "music.hq" + sep + "Ambient";
+        const std::string encoded = encodedName(Names{leafWithSep});
         // Escaping doubles the guillemet inside the separator
-        NSString *wantEscaped = [leafWithSep stringByReplacingOccurrencesOfString:g
-                                    withString:[NSString stringWithFormat:@"%@%@", g, g]];
+        const std::string wantEscaped = "music.hq " + g + g + " Ambient";
         CHECK_EQ(encoded, wantEscaped, "separator text inside a leaf name gets escaped");
     }
 
-    }
     printf("PathCodecTests: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }
