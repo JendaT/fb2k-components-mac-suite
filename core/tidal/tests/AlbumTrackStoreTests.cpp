@@ -91,14 +91,20 @@ TEST(waitEndsWithTheLastAnswer) {
     const std::vector<std::string> ids{"1", "3"};
     std::map<std::string, TrackList> found;
     std::atomic<bool> hasStarted = false;
+    std::chrono::steady_clock::duration waited{};
     for (const std::string &id : ids) store.prefetch(id);
     std::thread waiter([&] {
+        const auto start = std::chrono::steady_clock::now();
         hasStarted = true;
         found = store.waitForAlbums(ids, Millis(60'000));
+        waited = std::chrono::steady_clock::now() - start;
     });
     while (!hasStarted) std::this_thread::yield();
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));   // so that it is waiting by now
     h.answerAll();
     waiter.join();
+    // The lists are found at the limit too, so only the time tells who ended the wait.
+    CHECK(waited < std::chrono::seconds(30));
     CHECK_EQ(found.size(), 2u);
     CHECK_EQ(titles(found["1"]), "t501 t502");
     CHECK_EQ(titles(found["3"]), "");

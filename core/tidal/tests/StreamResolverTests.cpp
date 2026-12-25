@@ -44,13 +44,19 @@ struct Harness : ServiceHarness {
     std::shared_ptr<StreamCache> cache = std::make_shared<StreamCache>();
     std::optional<Failure> tokenFailure;
     int tokenChecks = 0;
+    bool isTokenHeld = false;
+    std::function<void(const std::optional<Failure> &)> heldToken;
     Quality preferred = Quality::HiResLossless;
     bool isDashEnabled = true;
     StreamResolver resolver{api, std::shared_ptr<Clock>(executor, &executor->clock()), cache,
                             StreamHost{.ensureValidToken =
                                            [this](const std::function<void(const std::optional<Failure> &)> &done) {
                                                ++tokenChecks;
-                                               done(tokenFailure);
+                                               if (isTokenHeld) {
+                                                   heldToken = done;
+                                               } else {
+                                                   done(tokenFailure);
+                                               }
                                            },
                                        .preferredQuality = [this] { return preferred; },
                                        .isDashEnabled = [this] { return isDashEnabled; }}};
@@ -292,6 +298,27 @@ TEST(clearedMeanwhile) {
     h.answerAll();
     CHECK(o.succeeded());
     h.resolve("100", Quality::Lossless);
+    CHECK_EQ(h.sent(), 2u);
+}
+
+// The same while the token is still being refreshed, before anything is asked.
+TEST(clearedDuringTokenCheck) {
+    Harness h({{"LOSSLESS", json(direct("LOSSLESS"))}});
+    h.isTokenHeld = true;
+    Streamed o;
+    h.resolver.resolveStream("100", Quality::Lossless, o.done());
+    h.answerAll();
+    CHECK_EQ(h.tokenChecks, 1);
+    CHECK_EQ(h.sent(), 0u);
+    h.cache->clear();
+    h.isTokenHeld = false;
+    h.heldToken(std::nullopt);
+    h.answerAll();
+    CHECK(o.succeeded());
+    CHECK_EQ(h.sent(), 1u);
+    h.resolve("100", Quality::Lossless);
+    CHECK_EQ(h.sent(), 2u);
+    h.resolve("100", Quality::Lossless);   // that one is kept
     CHECK_EQ(h.sent(), 2u);
 }
 

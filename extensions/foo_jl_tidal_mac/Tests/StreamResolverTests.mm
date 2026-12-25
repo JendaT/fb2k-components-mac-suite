@@ -2,11 +2,12 @@
 //  StreamResolverTests.mm
 //  foo_jl_tidal_mac
 //
-//  JLTidalStreamResolver and JLTidalAlbumTrackStore over the real API client
-//  and an NSURLProtocol stub: which qualities are asked for and in which order,
-//  what is remembered, what fails at once, what the console says, and how the
-//  album lists of a drag are fetched and waited for. The sign-in, the settings
-//  and the shared API client are stand-ins.
+//  JLTidalStreamResolver, JLTidalAlbumTrackStore and JLTidalSearchService over
+//  the real API client and an NSURLProtocol stub: which qualities are asked for
+//  and in which order, what is remembered, what fails at once, what the console
+//  says, how the album lists of a drag are fetched and waited for, and what the
+//  browser's search hands back. The sign-in, the settings and the shared API
+//  client are stand-ins.
 //
 
 #include "../src/fb2k_sdk.h"
@@ -15,6 +16,7 @@
 #import "../src/Core/TidalErrors.h"
 #import "../src/Services/TidalAlbumTrackStore.h"
 #import "../src/Services/TidalAuthService.h"
+#import "../src/Services/TidalSearchService.h"
 #import "../src/Services/TidalSharedServices.h"
 #import "../src/Services/TidalStreamResolver.h"
 #include "tidal/TidalLog.h"
@@ -37,6 +39,7 @@ tidal::Quality tidal::TidalConfig::getPreferredQuality() { return g_preferred; }
 bool tidal::TidalConfig::isDASHEnabled() { return g_dash; }
 
 static NSError *g_tokenError = nil;
+static std::atomic<bool> g_signedIn{true};
 static std::atomic<int> g_tokenChecks{0};
 
 #pragma clang diagnostic push
@@ -49,7 +52,7 @@ static std::atomic<int> g_tokenChecks{0};
     static JLTidalAuthService *const service = [[JLTidalAuthService alloc] init];
     return service;
 }
-- (BOOL)hasSession { return YES; }
+- (BOOL)hasSession { return g_signedIn; }
 - (void)ensureValidTokenWithCompletion:(void (^)(NSError *))completion {
     ++g_tokenChecks;
     completion(g_tokenError);
@@ -452,9 +455,62 @@ static void testAlbumWait(void) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
         [StubURLProtocol releaseHungWithStatus:200 json:@{@"items": @[@{@"id": @602, @"title": @"Late"}]}];
     });
-    found = [albums() waitForAlbumIDs:@[@"11", @"13"] timeout:10];
+    start = [NSDate date];
+    found = [albums() waitForAlbumIDs:@[@"11", @"13"] timeout:60];
+    // The lists are found at the limit too, so only the time tells who ended the wait.
+    CHECK(-start.timeIntervalSinceNow < 30, "wait: over with the last answer");
     CHECK(found.count == 2 && [titles(found[@"11"]) isEqualToString:@"Late"], "wait: joined the running fetches");
     CHECK_EQ([StubURLProtocol requests].count, 2u, "wait: nothing asked twice");
+}
+
+#pragma mark - Search
+
+@interface SearchOutcome : Outcome
+@property (atomic) NSUInteger generation;
+@end
+@implementation SearchOutcome
+@end
+
+static SearchOutcome *search(NSString *text, JLTidalSearchKinds kinds, NSUInteger generation) {
+    SearchOutcome *o = [SearchOutcome new];
+    [[JLTidalSearchService shared] searchText:text kinds:kinds limit:50 offset:100 generation:generation
+                                   completion:^(JLTidalSearchResults *results, NSError *error, NSUInteger given) {
+        o.generation = given;
+        [o record:results error:error];
+    }];
+    CHECK_EQ(o.calls, 0, "search: never answered inside the call");
+    CHECK(answered(o), "search: answered");
+    CHECK(o.onMain, "search: on main");
+    return o;
+}
+
+static void testSearch(void) {
+    answerWith(@{@"/v1/search": @{@"tracks": @{@"items": @[@{@"id": @801, @"title": @"Blue"}], @"totalNumberOfItems": @40}}});
+    SearchOutcome *found = search(@"blue train", JLTidalSearchKindTracks, 42);
+    JLTidalSearchResults *results = found.value;
+    CHECK_EQ(found.generation, 42u, "search: the caller's generation");
+    CHECK(found.error == nil && results.tracks.count == 1 && results.totalTracks == 40, "search: results");
+    CHECK_STREQ(results.tracks.firstObject.title, @"Blue", "search: the track");
+    CHECK_EQ(results.requestedKinds, JLTidalSearchKindTracks, "search: kinds");
+    NSURL *url = [StubURLProtocol requests].firstObject;
+    CHECK_EQ([StubURLProtocol requests].count, 1u, "search: one request");
+    CHECK_STREQ(queryValue(url, @"query"), @"blue train", "search: text");
+    CHECK_STREQ(queryValue(url, @"types"), @"TRACKS", "search: types");
+    CHECK_STREQ(queryValue(url, @"limit"), @"50", "search: limit");
+    CHECK_STREQ(queryValue(url, @"offset"), @"100", "search: offset");
+
+    answerWith(@{});
+    SearchOutcome *refused = search(@"q", JLTidalSearchKindTracks, 43);
+    CHECK_EQ(refused.generation, 43u, "search refused: generation");
+    CHECK(refused.value == nil && refused.error.code == JLTidalErrorSubscriptionRequired, "search refused: error");
+    CHECK_STREQ(refused.error.localizedDescription, @"Subscription required", "search refused: text");
+
+    g_signedIn = false;
+    SearchOutcome *signedOut = search(@"q", JLTidalSearchKindTracks, 44);
+    g_signedIn = true;
+    CHECK_EQ(signedOut.generation, 44u, "search signed out: generation");
+    CHECK(signedOut.value == nil && signedOut.error.code == JLTidalErrorNotAuthenticated, "search signed out: error");
+    CHECK_EQ([StubURLProtocol requests].count, 1u, "search signed out: nothing asked");
 }
 
 #pragma mark - Quit
@@ -489,6 +545,7 @@ int main(void) {
         testSeeds();
         testAlbumLists();
         testAlbumWait();
+        testSearch();
         testShutdown();
         spin(0.2);
         CHECK(waitUntil(5, ^BOOL { return [JLTidalAPI requestSlotsInUse] == 0; }), "no slot left taken at the end");
