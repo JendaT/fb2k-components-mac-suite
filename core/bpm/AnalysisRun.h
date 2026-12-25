@@ -108,4 +108,10 @@ private:
     std::vector<std::atomic<double>> shares_;
 };
 
+// The threads that run LocalRun::work
+struct Workers {
+    virtual ~Workers() = default;                   // returns when the last one has ended
+    virtual bool waitDone(Millis limit) = 0;        // false: time ran out
+};
+
 JL_COMPONENT_END

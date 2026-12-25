@@ -48,8 +48,11 @@ static bool comesFirst(const char *a, const char *b) {
 
 // Titles of a few characters from groups that Foundation might treat in its
 // own way. Left out: pairs that compare: puts in another order when they are
-// swapped ("a\u00E1" and "\u00E1", each after the other), and a mark below
-// after a letter that has one above already, which it doesn't reorder.
+// swapped ("a\u00E1" and "\u00E1", each after the other). The pieces also
+// leave out where the model differs from it: some titles whose letters carry
+// combining marks that have no one-character form, as in Hindi, Thai, vocalised
+// Arabic and pointed Hebrew, or a mark below after one above. There the model
+// goes by the characters of the decomposed text; ReviewModelTests has examples.
 static void testModelAgainstFoundation() {
     g_context = "model";
     NSArray<NSString *> *pieces = @[

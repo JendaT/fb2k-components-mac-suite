@@ -104,44 +104,33 @@ void analyzeRow(TrackRow &row, const metadb_handle_ptr &handle, abort_callback &
     applyAnalysis(row, track, grid);
 }
 
-// The workers use what the caller has on its stack, so it never leaves before them
-struct WaitForWorkers {
-    Lane &lane;
-    ~WaitForWorkers() {
-        while (!lane.waitIdle(kPollInterval)) {}
-    }
-};
-
 void analyzeLocally(const std::shared_ptr<AnalysisJob> &job, threaded_process_status &status, abort_callback &abort) {
     std::vector<size_t> todo = localWork(job->rows);
     if (todo.empty()) return;
     const size_t total = todo.size();
-    const unsigned workers = workerCount(pfc::getOptimalWorkerThreadCount(), total);
-    LocalRun run(std::move(todo), workers);
+    const unsigned count = workerCount(pfc::getOptimalWorkerThreadCount(), total);
+    LocalRun run(std::move(todo), count);
 
-    const std::shared_ptr<Lane> lane = executor().makeLane("BPM analysis", Priority::Utility, static_cast<int>(workers));
-    WaitForWorkers wait{ *lane };
-    for (unsigned worker = 0; worker < workers; worker++) {
-        lane->post([&, worker] {
-            run.work(worker, [&] { return abort.is_aborting(); }, [&](size_t row, std::atomic<double> &share) {
-                // Decoders may leave objects to an autorelease pool. No
-                // exception may pass through it.
-                std::exception_ptr thrown;
-                pfc::inAutoReleasePool([&] {
-                    try {
-                        analyzeRow(job->rows[row], job->tracks[row], abort, share);
-                    } catch (...) {
-                        thrown = std::current_exception();
-                    }
-                });
-                if (thrown) std::rethrow_exception(thrown);
+    // After everything the workers use, so it is gone before them
+    const std::unique_ptr<Workers> workers = startWorkers(count, [&](unsigned worker) {
+        run.work(worker, [&] { return abort.is_aborting(); }, [&](size_t row, std::atomic<double> &share) {
+            // Decoders may leave objects to an autorelease pool. No exception
+            // may pass through it.
+            std::exception_ptr thrown;
+            pfc::inAutoReleasePool([&] {
+                try {
+                    analyzeRow(job->rows[row], job->tracks[row], abort, share);
+                } catch (...) {
+                    thrown = std::current_exception();
+                }
             });
+            if (thrown) std::rethrow_exception(thrown);
         });
-    }
+    });
 
     status.set_progress(0, total);
-    for (bool idle = false; !idle;) {
-        idle = lane->waitIdle(kPollInterval);
+    for (bool done = false; !done;) {
+        done = workers->waitDone(kPollInterval);
         status.set_progress_float(run.progress());
         status.set_item_path(job->tracks[run.current()]->get_path());
     }
@@ -186,8 +175,7 @@ void startAnalysis(metadb_handle_list_cref items) {
         job->rows.push_back(makeRow(item));
     }
 
-    // Made here, on the main thread, before the workers ask for them
-    executor();
+    // Made here, on the main thread, before the workers ask for it
     systemClock();
     // Without foo_jl_tidal everything is analysed locally
     const std::shared_ptr<TidalLookup> tidal = tidalLookup();

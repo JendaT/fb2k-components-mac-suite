@@ -9,6 +9,7 @@
 #include "../fb2k_sdk.h"
 
 #include "MacRateConverter.h"
+#include "MacWorkers.h"
 #include "Services.h"
 #include "bpm/fb2k/Platform.h"
 #import "../UI/BpmResultsWindowController.h"
@@ -23,6 +24,10 @@ Executor &executor() {
 const std::shared_ptr<const Clock> &systemClock() {
     static auto *clock = new std::shared_ptr<const Clock>(makeClock());
     return *clock;
+}
+
+std::unique_ptr<Workers> startWorkers(unsigned count, std::function<void(unsigned worker)> body) {
+    return startMacWorkers(count, std::move(body));
 }
 
 std::unique_ptr<RateConverter> makeRateConverter(double inputRate) { return makeMacRateConverter(inputRate); }

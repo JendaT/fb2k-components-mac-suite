@@ -26,6 +26,11 @@ JL_COMPONENT_BEGIN(bpm)
 Executor &executor();
 const std::shared_ptr<const Clock> &systemClock();
 
+// Calls body(0) to body(count - 1) at once, below the priority of what the user
+// waits for. Each has a thread of its own: a track takes seconds, and a pool
+// shared with other components would hold back these or theirs. `body` doesn't throw.
+std::unique_ptr<Workers> startWorkers(unsigned count, std::function<void(unsigned worker)> body);
+
 // The process's one network, made on first use, never while the component loads
 BeatNetwork &beatNetwork();
 // Null when the system has no converter for the rate

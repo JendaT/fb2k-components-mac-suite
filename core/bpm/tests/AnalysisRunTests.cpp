@@ -184,13 +184,14 @@ TEST(progressMovesWithinTracks) {
     run.work(0, never, [&](std::size_t row, std::atomic<double> &share) {
         order.push_back(row);
         CHECK_EQ(run.current(), row);
+        seen.push_back(run.progress());     // the track before counts once
         share = 0.5;
         seen.push_back(run.progress());
         share = 1.5;                    // longer than the file says
         seen.push_back(run.progress());
     });
     CHECK(order == (std::vector<std::size_t>{ 4, 7 }));
-    CHECK(seen == (std::vector{ 0.25, 0.75, 0.75, 1.0 }));
+    CHECK(seen == (std::vector{ 0.0, 0.25, 0.75, 0.5, 0.75, 1.0 }));
     CHECK_EQ(run.progress(), 1.0);
 }
 

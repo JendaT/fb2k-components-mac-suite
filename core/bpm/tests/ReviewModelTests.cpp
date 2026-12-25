@@ -204,6 +204,23 @@ TEST(oneTrack) {
     CHECK_EQ(ReviewModel({ analysed("a", "", 100) }).summary(), "0 from TIDAL, 1 analyzed, 0 without result.");
 }
 
+// By the characters of the decomposed text. NSString's compare: puts the other
+// title of each pair first, one of the few cases where the two differ.
+TEST(titlesWithCombiningMarks) {
+    const std::pair<const char *, const char *> pairs[] = {
+        { "\u0916\u0936\u0916\u093C\u0935\u0943", "\u0916\u0936\u093C\u0902" },      // Hindi
+        { "\u0E01\u0E38\u0E4C", "\u0E01\u0E4B" },                                      // Thai
+        { "\u0637\u0651\u064D\u0628\u0650", "\u0637\u0651" },                          // Arabic: 064D goes before 0651
+        { "\u05D5\u05BC\u05BA", "\u05D5\u05BC" },                                      // Hebrew: 05BA goes before 05BC
+    };
+    const ReviewSort key[] = { { ReviewColumn::Track } };
+    for (const auto &[first, second] : pairs) {
+        ReviewModel m({ { {}, second, "second" }, { {}, first, "first" } });
+        m.sort(key);
+        CHECK_EQ(m.cell(0, ReviewColumn::Track).help, "first");
+    }
+}
+
 TEST(sortWithoutKeysKeepsTheOrder) {
     ReviewModel m({ analysed("b", "", 1), analysed("a", "", 2) });
     m.sort({});
