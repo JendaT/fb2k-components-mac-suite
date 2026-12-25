@@ -39,7 +39,7 @@ struct SettingRow {
     enum class Kind { Heading, Note, Toggle, Choice, Slider, Integer, Text, Colour, Folder, Button } kind = Kind::Heading;
     std::string id, label, help, unit;
     std::string key; double fallback = 0; std::string textFallback;   // empty key: nothing stored
-    double low = 0, high = 1, step = 0; int decimals = 0;         // step 0 is 1
+    double low = 0, high = 1, step = 0; int decimals = 0;         // step 0 is 1. With decimals the key holds a float, without them an integer
     bool wholeSteps = false;                                       // how a slider rounds: to the nearest step, or cut down to a whole one (Vectorscope)
     int column = 0;                                                // of a heading: where its section goes on a page with two columns
     bool sameLine = false;                                         // beside the row before it: light and dark colours, the two crossovers

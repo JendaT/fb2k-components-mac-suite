@@ -54,6 +54,7 @@ std::unique_ptr<SettingsStore> makeMemorySettings() { return std::make_unique<Me
 double settingValue(const SettingRow& row, SettingsStore& store) {
     const double v = row.read ? row.read(store)
         : row.key.empty() ? row.fallback
+        : row.decimals > 0 ? store.getFloat(row.key, row.fallback)
         : static_cast<double>(store.getInt(row.key, num::toInt64(row.fallback)));
     switch (row.kind) {
         case SettingRow::Kind::Toggle: return v != 0 ? 1 : 0;
@@ -81,7 +82,9 @@ bool changeSetting(const SettingRow& row, SettingsStore& store, double value) {
     }
     if (row.accepts && !row.accepts(store, v)) return false;
     if (row.write) row.write(store, v);
-    else if (!row.key.empty()) store.setInt(row.key, num::toInt64(v));
+    else if (row.key.empty()) return true;
+    else if (row.decimals > 0) store.setFloat(row.key, v);
+    else store.setInt(row.key, num::toInt64(v));
     return true;
 }
 

@@ -28,6 +28,16 @@ TEST(sliderRoundsToTheNearestStepOrDown) {
     CHECK_EQ(s->getInt("a.db", 0), -12);
 }
 
+TEST(rowsWithDecimalsStoreFractions) {
+    const auto s = makeMemorySettings();
+    const SettingRow row{.kind = Kind::Slider, .unit = " dB", .key = "a.gain", .fallback = 0.5, .low = -3, .high = 3, .step = 0.5, .decimals = 1};
+    CHECK_EQ(settingText(row, *s), "0.5 dB");
+    CHECK(changeSetting(row, *s, 2.4));
+    CHECK_EQ(s->getFloat("a.gain", 0), 2.5);
+    CHECK_EQ(settingValue(row, *s), 2.5);
+    CHECK_EQ(settingText(row, *s), "2.5 dB");
+}
+
 TEST(storedValuesStayWithinWhatTheControlOffers) {
     const auto s = makeMemorySettings();
     s->setInt("a.v", 900);
