@@ -20,6 +20,7 @@ const images = new Set([
   "pinkfloyd/controls-stacked.webp",
   "pinkfloyd/plorg.webp",
   "pinkfloyd/queue-manager.webp",
+  "queue.webp",
   "sgram.webp",
   "spec-bars.webp",
   "spec-curve.webp",
@@ -27,7 +28,11 @@ const images = new Set([
   "spec-window.webp",
   "spectrogram-p3-amber.png",
   "spectrogram-viridis.png",
+  "spl-grid-open.webp",
+  "spl-grid.webp",
+  "spl-list.webp",
   "spl-prefs.webp",
+  "spl-rows.webp",
   "spl-shell-card.webp",
   "ultimae/album-focus.webp",
   "ultimae/album-square.webp",
@@ -70,13 +75,16 @@ const images = new Set([
   "waveform-twotone-split.png",
   "waveform/assay.webp",
   "waveform/bar-loom.webp",
+  "waveform/basilica.webp",
   "waveform/branched-flow.webp",
   "waveform/canyon-sun.webp",
   "waveform/changes.webp",
+  "waveform/daybreak.webp",
   "waveform/dedispersion.webp",
   "waveform/draft.webp",
   "waveform/event-display.webp",
   "waveform/formation.webp",
+  "waveform/hollow-moon.webp",
   "waveform/hysteresis.webp",
   "waveform/light-band.webp",
   "waveform/light-cone.webp",
@@ -86,6 +94,7 @@ const images = new Set([
   "waveform/raked-ink.webp",
   "waveform/reference-beam.webp",
   "waveform/rhyme-vault.webp",
+  "waveform/shipyard.webp",
   "waveform/slit.webp",
   "waveform/towfish.webp"
 ]);
@@ -97,5 +106,11 @@ const dataFiles = {
   "data/ultimae/frequencies.webp": 1410330,
   "data/ultimae/levels.bin": 42000,
   "data/ultimae/playlist-folders.yaml": 1005,
-  "data/ultimae/stereo.bin": 556500
+  "data/ultimae/stereo.bin": 556500,
+  "previews/data/pinkfloyd/frequencies.webp": 148602,
+  "previews/data/pinkfloyd/stereo.bin": 42400,
+  "previews/data/ultimae/frequencies.webp": 113820,
+  "previews/data/ultimae/stereo.bin": 42400
 };
+const cardWidths = {"pinkfloyd/bpm-grid.webp": [360], "pinkfloyd/plorg.webp": [400, 490], "pinkfloyd/queue-manager.webp": [552], "ultimae/album-wide.webp": [360], "ultimae/bpm-grid.webp": [360], "ultimae/history.webp": [400, 800, 860], "ultimae/plorg.webp": [400, 490], "ultimae/queue-manager.webp": [552], "ultimae/shell-bio.webp": [552], "ultimae/shell-overview.webp": [360], "ultimae/spl-list-colors.webp": [400, 800, 1200, 1560], "ultimae/tidal.webp": [400, 800, 1200, 1368]};
+const motionClip = {"start": 154, "duration": 32};

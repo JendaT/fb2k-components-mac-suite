@@ -145,7 +145,7 @@ function demoCatalog(demo) {
       ]
     },
     {
-      id:'waveform', category:1, name:'Waveform Seekbar', version:'2.2.0', date:'25 Dec 2026',
+      id:'waveform', category:1, name:'Waveform Seekbar', version:'2.3.0', date:'25 Dec 2026',
       tag:'waveform-seekbar', asset:'wave_seekbar', layout:'waveform-seekbar',
       summary:'See the whole track, zoom into a passage, and click to seek.',
       setup:'To match the playback preview, choose <b>Keep the cursor centred</b> under <b>Zoom</b> in Waveform Seekbar preferences. Pinch or scroll up on the waveform to zoom in.',
@@ -160,7 +160,7 @@ function demoCatalog(demo) {
       features:[
         ['Seek by sight','Click a quiet intro, a breakdown, or a peak to jump straight to it. An optional label shows elapsed time at the cursor.'],
         ['Zoom and pan','Pinch or scroll vertically over a passage to zoom. Scroll sideways to pan, or let the waveform follow playback.'],
-        ['Twenty animated designs','Choose from six categories, from sonar and lasers to grass and woven cloth. Each design has its own settings, and seeking works the same in all of them.'],
+        ['24 animated designs','Choose from seven categories, from sonar and lasers to woven cloth and fractal cities. Each design has its own settings, and seeking works the same in all of them.'],
         ['Compare channels','Switch between stereo, mono and split views. In split mode the left channel extends up and the right channel down.']
       ]
     },
@@ -371,11 +371,18 @@ const waveDesigns = [
   {name:'Craft', intro:'Ink on water and thread on a loom.', designs:[
     ['raked-ink','Raked Ink','The track floats as bands of ink on a marbling bath. The cursor is the stylus, and every hit it passes is pulled through the ink.'],
     ['bar-loom','Bar Loom','The track is folded at its bar length and woven: across is the whole track, down is one bar. A steady kick makes even bands, and a fill shows as a flaw in the cloth.']
+  ]},
+  {name:'Cosmos', intro:'Cosmic architecture made of 3D fractals: the Mandelbulb and its relatives.', designs:[
+    ['basilica','Basilica','One long temple in open space, grown from Mandelbulbs. Its domes stand on the loudest passages. Moonlit stone waits ahead, and behind the cursor, a star inside a living bulb, warm light burns in every window.'],
+    ['hollow-moon','Hollow Moon','A moon hollowed out by the track: ribbed vaults hung with fractal rosettes, and the opening they leave is the waveform. The cursor ignites a nebula in it, coloured by the harmony.'],
+    ['shipyard','Shipyard','A ship as long as the song, still in its dock: bare steel truss ahead of the cursor, a plated and lit hull behind it. Welders at the cursor throw sparks on every hit.'],
+    ['daybreak','Daybreak','A city of fractal towers seen from low orbit; its skyline is the loudness. The cursor is the sunrise: daylight and long shadows behind it, and ahead a night lit by windows.']
   ]}
 ];
 
 const updates = [
-  ['waveform','Twenty animated designs in six categories draw the waveform and the cursor as one picture.'],
+  ['waveform','Four new animated designs build cosmic architecture from 3D fractals.'],
+  ['waveform','Twenty animated designs in six categories draw the waveform and the cursor as one picture.','2.2.0','25 Dec 2026'],
   ['simplaylist','List adds space above and below each album. A pointer in Grid shows which album is open.'],
   ['simplaylist','Three display styles and faster opening for long playlists.','2.0.0','8 Dec 2026'],
   ['shell','The compact title bar now curves around the window buttons.'],

@@ -191,7 +191,7 @@ function spectrumHistory() {
 
 function designSection() {
   return `<section class="section designs"><h2>Animated designs</h2>
-    <p class="lead">Twenty designs draw the waveform, the cursor and the background as one picture, computed from the track itself. Choose a category in the component’s settings.</p>
+    <p class="lead">24 designs draw the waveform, the cursor and the background as one picture, computed from the track itself. Choose a category in the component’s settings.</p>
     <div class="choices" role="group" aria-label="Design category">${waveDesigns.map(g=>`<button>${g.name} <span>${g.designs.length}</span></button>`).join('')}</div>
     <div id="designs"></div>
     <p class="note">Silent clips · ${musicSets.ultimae.track}</p>
