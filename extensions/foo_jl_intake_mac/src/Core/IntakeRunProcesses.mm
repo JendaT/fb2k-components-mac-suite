@@ -6,8 +6,8 @@
 #include "IntakeRunProcesses.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cerrno>
+#include <dispatch/dispatch.h>
 #include <libproc.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -61,63 +61,34 @@ bool findOutputWriter(const std::string &path, std::int64_t &pidOut, ProcessStar
     return bestRank < 4;
 }
 
-// --- ProcessExitWatch ---
-
-struct ProcessExitWatch::State {
-    std::atomic<bool> done{false};
-    dispatch_source_t source = nil;  // set once in the constructor
-    std::function<void()> onExit;
-    pid_t pid = 0;
-
-    // On the watch's queue. Exactly once, unless cancelled first.
-    // `exitSeen`: the source reported the exit, so a child of ours is a
-    // zombie now (or about to be) and waitpid may block for it; after the
-    // liveness check only WNOHANG, since a live process that merely failed
-    // the start-time comparison must never be waited for. A pid that is not
-    // our child fails with ECHILD at once either way.
-    void fire(bool exitSeen) {
-        if (done.exchange(true)) return;
-        dispatch_source_cancel(source);
-        int status = 0;
-        while (waitpid(pid, &status, exitSeen ? 0 : WNOHANG) < 0 && errno == EINTR) {
-        }
-        std::function<void()> handler = std::move(onExit);
-        onExit = nullptr;
-        if (handler) handler();
-    }
-};
-
-ProcessExitWatch::ProcessExitWatch(pid_t pid, const ProcessStartTime &start, dispatch_queue_t queue,
-                                   std::function<void()> onExit, LivenessCheck live)
-    : pid_(pid), state_(std::make_shared<State>()) {
-    if (!queue) queue = dispatch_get_main_queue();
-    std::shared_ptr<State> state = state_;
-    state->pid = pid;
-    state->onExit = std::move(onExit);
-    state->source = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)pid, DISPATCH_PROC_EXIT, queue);
-    dispatch_source_set_event_handler(state->source, ^{
-        state->fire(true);
+// NOTE_EXIT works for any pid, a child or not.
+const WatchExit &watchExitOnMac() {
+    static const auto *watch = new WatchExit([](std::int64_t pid, const ProcessStartTime &start,
+                                                std::shared_ptr<jl::Lane> lane, jl::Task onExit) {
+        ExitWatchSystem system;
+        system.arm = [](std::int64_t p, jl::Task seen) -> std::shared_ptr<void> {
+            dispatch_source_t source =
+                dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)p, DISPATCH_PROC_EXIT,
+                                       dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0));
+            dispatch_source_set_event_handler(source, ^{
+                seen();
+            });
+            dispatch_resume(source);
+            return std::shared_ptr<void>(nullptr, [source](void *) { dispatch_source_cancel(source); });
+        };
+        system.live = processIsLive;
+        // Reaps a child of ours (tests); an adopted run is none, and waitpid
+        // says ECHILD. Once the source has seen the exit, the child is a
+        // zombie or about to be one, and waitpid may block for it. Otherwise
+        // the pid may be a live process with another start time: never wait.
+        system.ended = [](std::int64_t p, bool exitSeen) {
+            int status = 0;
+            while (waitpid((pid_t)p, &status, exitSeen ? 0 : WNOHANG) < 0 && errno == EINTR) {
+            }
+        };
+        return watchExit(system, pid, start, std::move(lane), std::move(onExit));
     });
-    dispatch_resume(state->source);
-    // A process that ended before the source was armed, or whose pid now
-    // belongs to another process, is reported now.
-    const ProcessStartTime expected = start;
-    LivenessCheck check = live ? live : LivenessCheck(processIsLive);
-    dispatch_async(queue, ^{
-        if (state->done.load()) return;
-        if (!check(state->pid, expected)) state->fire(false);
-    });
-}
-
-ProcessExitWatch::~ProcessExitWatch() {
-    cancel();
-}
-
-void ProcessExitWatch::cancel() {
-    if (state_->done.exchange(true)) return;
-    dispatch_source_cancel(state_->source);
-    // The handler is released on the queue; dropping it here is enough to
-    // keep it from running (done is set).
+    return *watch;
 }
 
 } // namespace intake

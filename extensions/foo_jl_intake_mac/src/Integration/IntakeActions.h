@@ -188,7 +188,7 @@
 //  running)", Resume is disabled on its roots, Refresh stays enabled.
 //  Progress shows through the FSEvents watcher (the CLI flips the sidecars
 //  to placing, then placed); nothing polls. On exit (the runner's PROC
-//  source and waitpid for our own child; a ProcessExitWatch, whose
+//  source and waitpid for our own child; a watchExit, whose
 //  waitpid gets ECHILD, for an adopted one) the output is parsed by the
 //  envelope rules (an adopted run's exit code is inferred from the
 //  envelope), per-root errors are set (baseline: the status the next load

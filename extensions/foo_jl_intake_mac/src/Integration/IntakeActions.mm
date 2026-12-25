@@ -499,7 +499,7 @@ struct ActionsState {
     // together (0: none); taken with the first run, released with the last.
     ExecuteTracker tracker;
     uint64_t runLaneToken = 0;
-    std::unordered_map<std::string, std::shared_ptr<ProcessExitWatch>> exitWatches;  // adopted runs, by stem
+    std::unordered_map<std::string, std::unique_ptr<ExitWatch>> exitWatches;  // adopted runs, by stem
     // B9: the Delete local copy… flow in progress (sidecars being read, the
     // sheet open, or its swap running), or null: at most one.
     std::shared_ptr<DeleteFlow> deleteFlow;
@@ -3012,8 +3012,7 @@ void watchAdoptedRun(const TrackedRun &run) {
     ActionsState &st = actionsState();
     const std::string stem = run.stem;
     const std::string dir = st.outputDirectory;
-    const auto pid = static_cast<pid_t>(run.pid);
-    st.exitWatches[stem] = std::make_shared<ProcessExitWatch>(pid, run.start, st.queue, [stem, dir]() {
+    st.exitWatches[stem] = watchExitOnMac()(run.pid, run.start, laneOn(st.queue), [stem, dir]() {
         // st.queue: the output is complete now.
         std::string text, error;
         if (!readRunOutput(dir, runOutputName(stem), text, error)) text.clear();

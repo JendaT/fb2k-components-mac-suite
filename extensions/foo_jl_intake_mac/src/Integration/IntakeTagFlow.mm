@@ -68,7 +68,7 @@ struct RunningWrite {
     std::string choicesPath;
     std::int64_t pid = 0;
     bool stuck = false;  // past its 30 min deadline
-    std::shared_ptr<ProcessExitWatch> watch;  // adopted runs
+    std::unique_ptr<ExitWatch> watch;  // adopted runs
     std::function<bool(const TagWriteOutcome &)> done;  // own writes: the session's
 };
 
@@ -448,8 +448,8 @@ void watchAdopted(RunningWrite &w, const RunFile &file) {
     const std::string stem = w.stem;
     const TagWriteForm form = w.form;
     const std::string label = w.label;
-    w.watch = std::make_shared<ProcessExitWatch>(static_cast<pid_t>(file.pid), file.start, flowQueue(),
-                                                [serial, dir, stem, form, label]() {
+    w.watch = watchExitOnMac()(file.pid, file.start, laneOn(flowQueue()),
+                               [serial, dir, stem, form, label]() {
         std::string text, error;
         if (!readRunOutput(dir, runOutputName(stem), text, error)) text.clear();
         auto outcome = std::make_shared<TagWriteOutcome>(outcomeFor(form, parseDetachedOutput(text, error), label));

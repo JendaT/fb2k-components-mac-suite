@@ -32,7 +32,7 @@
 //   - the playing track: playback_control's now playing against the write
 //     set; Stop and write stops playback;
 //   - a write left by an earlier session: a live one is adopted (the lane
-//     held, its status bar entry, ProcessExitWatch), an ended one finished
+//     held, its status bar entry, watchExit), an ended one finished
 //     (its output read as a detached run's); both end like an own write;
 //   - status reloads: the window learns its root's status (header, Apply);
 //   - quit: the window closes without asking, its read calls are killed, a
