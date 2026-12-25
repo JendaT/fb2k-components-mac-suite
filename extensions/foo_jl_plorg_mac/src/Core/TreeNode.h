@@ -46,12 +46,17 @@ typedef NS_ENUM(NSInteger, TreeNodeType) {
 // Child management (folders only).
 // No-op contract: playlist nodes cannot take children, so on a playlist these
 // methods silently do nothing (childAtIndex returns nil). A nil child is
-// ignored. insertChild clamps out-of-range indexes; childAtIndex ignores them.
+// ignored. insertChild clamps out-of-range indexes; removeChildAtIndex and
+// childAtIndex ignore them.
 - (void)addChild:(TreeNode *)child;
 - (void)insertChild:(TreeNode *)child atIndex:(NSInteger)index;
 - (void)removeChild:(TreeNode *)child;
+- (void)removeChildAtIndex:(NSInteger)index;
 - (nullable TreeNode *)childAtIndex:(NSInteger)index;
 - (void)sortChildrenUsingComparator:(NSComparator NS_NOESCAPE)comparator;
+
+// Serialization (JSON)
+- (NSDictionary *)toDictionary;
 
 // Path utilities
 @property (nonatomic, readonly) NSString *path;  // e.g., "Folder/Subfolder/Playlist"

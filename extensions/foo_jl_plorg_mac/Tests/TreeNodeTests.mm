@@ -52,6 +52,22 @@ int main(void) {
         CHECK(folder.children[0] == b && folder.children[1] == a && a.parent == folder, "sorted in place");
     }
 
+    // --- By index, and as the old JSON ---
+    @autoreleasepool {
+        TreeNode *folder = [TreeNode folderWithName:@"F"], *a = [TreeNode playlistWithName:@"A"];
+        [folder addChild:a];
+        [folder addChild:[TreeNode folderWithName:@"G"]];
+        folder.isExpanded = YES;
+        NSDictionary *want = @{@"folder": @"F", @"expanded": @YES, @"items": @[@{@"playlist": @"A"}, @{@"folder": @"G", @"items": @[]}]};
+        CHECK([[folder toDictionary] isEqual:want], "as a dictionary");
+        [folder removeChildAtIndex:2];
+        [folder removeChildAtIndex:-1];
+        [a removeChildAtIndex:0];
+        CHECK(folder.childCount == 2, "an index out of range removes nothing");
+        [folder removeChildAtIndex:0];
+        CHECK(folder.childCount == 1 && a.parent == nil && [folder.children[0].name isEqualToString:@"G"], "removed by index");
+    }
+
     // --- How long they live ---
     @autoreleasepool {
         __weak TreeNode *weakFolder;

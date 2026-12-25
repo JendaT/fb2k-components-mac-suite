@@ -109,6 +109,10 @@ public:
     _node->remove(nodeOf(child));
 }
 
+- (void)removeChildAtIndex:(NSInteger)index {
+    _node->removeAt(index);
+}
+
 - (TreeNode *)childAtIndex:(NSInteger)index {
     return treeNodeOf(_node->childAt(index).get());
 }
@@ -117,6 +121,17 @@ public:
     Nodes sorted;
     for (TreeNode *child in [self.children sortedArrayUsingComparator:comparator]) sorted.push_back(nodeOf(child));
     _node->reorder(std::move(sorted));
+}
+
+#pragma mark - Serialization
+
+- (NSDictionary *)toDictionary {
+    if (!self.isFolder) return @{@"playlist": self.name};
+    NSMutableArray *items = [NSMutableArray array];
+    for (TreeNode *child in self.children) [items addObject:[child toDictionary]];
+    NSMutableDictionary *dict = [@{@"folder": self.name, @"items": items} mutableCopy];
+    if (self.isExpanded) dict[@"expanded"] = @YES;
+    return dict;
 }
 
 #pragma mark - Formatting

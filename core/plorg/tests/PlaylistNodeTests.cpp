@@ -133,6 +133,10 @@ int main() {
         // Nested/sequential $if: the engine iterates (capped at 10 rewrites)
         CHECK_EQ(pl->formatted("$if(x,a,b)$if(,c,d)", 0), "ad",
                  "two sequential $if calls both resolve");
+        std::string twelve;
+        for (int i = 0; i < 12; i++) twelve += "$if(x,a,b)";
+        CHECK_EQ(pl->formatted(twelve, 0), "aaaaaaaaaa$if(x,a,b)$if(x,a,b)",
+                 "the eleventh stays as text");
         CHECK_EQ(pl->formatted("$if(oops)$if(x,yes,no)", 0), "$if(oops)yes",
                  "malformed $if does not block a later well-formed $if");
         CHECK_EQ(pl->formatted("$if(x,yes $if(broken", 0), "$if(x,yes $if(broken",
@@ -223,6 +227,14 @@ int main() {
         }
         CHECK(leaf->parent() == nullptr, "no parent once the folder is gone");
         CHECK_EQ(leaf->displayName(), "A \u00BB B", "the whole name is shown at the top");
+
+        const NodePtr second = folderWith("G");
+        {
+            const NodePtr first = folderWith("F");
+            first->add(leaf);
+            second->add(leaf);
+        }
+        CHECK(leaf->parent() == second.get(), "a folder that goes leaves the parent of a node that is elsewhere now");
     }
 
     printf("PlaylistNodeTests: %d checks, %d failures\n", g_checks, g_failures);
