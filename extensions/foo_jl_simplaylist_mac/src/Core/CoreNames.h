@@ -12,6 +12,7 @@
 
 JL_COMPONENT_BEGIN(simplaylist)
 namespace art {}
+namespace find {}
 namespace BrowserLinks {}
 namespace LocalGroups {}
 namespace LocalQuery {}
@@ -28,9 +29,12 @@ using namespace jl::simplaylist;
 
 namespace simplaylist {
 using namespace jl::simplaylist;
-// The component has a namespace of this name too, which would hide core's.
+// The component has namespaces of these names too, which would hide core's.
 namespace art {
 using namespace jl::simplaylist::art;
+}
+namespace find {
+using namespace jl::simplaylist::find;
 }
 }  // namespace simplaylist
 
