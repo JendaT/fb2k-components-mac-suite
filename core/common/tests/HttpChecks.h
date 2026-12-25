@@ -194,6 +194,31 @@ TEST(redirectsKeepSecretsAtHome) {
     }
 }
 
+TEST(redirectsKeepTheSystemsOwnHeaders) {
+    Server server([](const Asked& a, Socket& s) { if (a.path == "/go") s.write(reply(302, "Location: /end\r\n", "moved")); else echo(a, s); });
+    const auto c = newClient({.userAgent = "jl-test/1"});
+    for (const char* method : {"GET", "POST"}) {
+        CHECK_EQ(textOf(send(*c, {.method = method, .url = server.url("/go"), .headers = {{"X-Own", "1"}}, .body = jl::Bytes(*method == 'P' ? 2 : 0, 'x')})->wait()), "GET /end ");
+        const auto asked = server.asked();
+        const jl::Headers &before = asked[asked.size() - 2].headers, &after = asked.back().headers;
+        for (const char* name : {"Accept", "Accept-Encoding", "Accept-Language", "User-Agent", "X-Own"}) CHECK_EQ(jl::header(after, name), jl::header(before, name));
+        CHECK_EQ(jl::header(after, "Accept"), "*/*");
+        for (const char* name : {"Content-Type", "Content-Length", "Referer"}) CHECK_EQ(jl::header(after, name), "");
+    }
+}
+
+TEST(aHeaderGivenTwice) {
+    Server server([](const Asked& a, Socket& s) { if (a.path == "/go") s.write(reply(302, "Location: /end\r\n", "moved")); else echo(a, s); });
+    const auto c = newClient({});
+    CHECK_EQ(statusOf(send(*c, {.url = server.url("/go"), .headers = {{"X-A", "1"}, {"Cookie", "a=1"}, {"x-a", "2"}, {"Cookie", "b=2"}}})->wait()), 200);
+    CHECK_EQ(server.asked().size(), 2u);
+    for (const Asked& a : server.asked()) {
+        CHECK_EQ(jl::header(a.headers, "X-A"), "1, 2");
+        CHECK_EQ(jl::header(a.headers, "Cookie"), "a=1; b=2");
+        CHECK_EQ(std::ranges::count_if(a.headers, [](const auto& h) { return jl::text::equalsAsciiCase(h.first, "x-a") || jl::text::equalsAsciiCase(h.first, "cookie"); }), 2);
+    }
+}
+
 TEST(redirectsCanBeRefusedAndChanged) {
     Server server([](const Asked& a, Socket& s) {
         if (a.path == "/go") s.write(reply(302, "Location: /end\r\n", "moved"));
@@ -328,6 +353,7 @@ TEST(timeouts) {
     CHECK_EQ(kindOf(send(*c, {.url = server.url("/stops"), .idleTimeout = 200ms})->wait()), ErrorKind::Timeout);
     CHECK_EQ(kindOf(send(*c, {.url = server.url("/endless"), .totalTimeout = 400ms})->wait()), ErrorKind::Timeout);
     CHECK_EQ(textOf(send(*c, {.url = server.url("/slow"), .idleTimeout = 10s, .totalTimeout = 25s})->wait()), "abcabcabcabcabcabcabcabcabcabc");
+    CHECK_EQ(textOf(send(*c, {.url = server.url("/slow"), .idleTimeout = jl::Millis::max(), .totalTimeout = jl::Millis::max()})->wait()).size(), 30u);
 }
 
 TEST(aBrokenConnectionIsNoResponse) {

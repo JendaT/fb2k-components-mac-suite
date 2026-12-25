@@ -100,7 +100,7 @@ private:
     std::optional<Error> ending() const {
         if (session_->closing.cancelled() || (stopped_ && stopped_())) return Error{ErrorKind::Cancelled, 0, url_};
         const std::uint64_t now = awakeNow();
-        const auto passed = [&](std::uint64_t since, Millis limit) { return limit.count() > 0 && now - since >= static_cast<std::uint64_t>(limit.count()) * 10'000; };
+        const auto passed = [&](std::uint64_t since, Millis limit) { return limit.count() > 0 && (now - since) / 10'000 >= static_cast<std::uint64_t>(limit.count()); };
         if (passed(startedAt_, request_.totalTimeout) || passed(activeAt_, request_.idleTimeout)) return Error{ErrorKind::Timeout, 0, url_};
         return std::nullopt;
     }

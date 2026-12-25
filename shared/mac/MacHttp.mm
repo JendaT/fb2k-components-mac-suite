@@ -49,7 +49,7 @@ struct Exchange {
     void check() {
         if (cancel.cancelled()) { fail({ErrorKind::Cancelled, 0, url}); return; }
         const std::int64_t now = awakeNow();
-        const auto passed = [&](std::int64_t since, Millis limit) { return limit.count() > 0 && now - since >= std::chrono::nanoseconds(limit).count(); };
+        const auto passed = [&](std::int64_t since, Millis limit) { return limit.count() > 0 && (now - since) / 1'000'000 >= limit.count(); };
         if (passed(startedAt, request.totalTimeout)) { fail({ErrorKind::Timeout, 0, url}); return; }
         bool idle;
         { const std::lock_guard l(mutex); idle = waiting == 0 && calls == 0 && passed(lastActive, request.idleTimeout); }
@@ -140,13 +140,14 @@ Error errorOf(NSError* e, const std::string& url) {
             const bool dropsBody = ![next.HTTPMethod isEqualToString:x->method];
             x->method = next.HTTPMethod;
             if (dropsBody) x->body = nil;
+            const jl::Headers before = x->chain->headers();
             const auto step = x->chain->next(str(next.URL.absoluteString), dropsBody);
             if (step == RedirectChain::Step::TooMany) x->fail({ErrorKind::Failed, static_cast<int>(response.statusCode), x->url + ": too many redirects"});
             if (step == RedirectChain::Step::Follow) {
                 changed = [next mutableCopy];
-                // Those of the first request, passed on for any host. Setting an empty dictionary would leave them.
-                for (NSString* name in next.allHTTPHeaderFields) [changed setValue:nil forHTTPHeaderField:name];
-                for (const auto& [name, value] : x->chain->headers()) [changed addValue:@(value.c_str()) forHTTPHeaderField:@(name.c_str())];
+                // Ours are passed on for any host. The system's own, as Accept-Encoding, stay.
+                for (const auto& [name, value] : before) [changed setValue:nil forHTTPHeaderField:@(name.c_str())];
+                for (const auto& [name, value] : x->chain->headers()) [changed setValue:@(value.c_str()) forHTTPHeaderField:@(name.c_str())];
                 changed.HTTPBody = x->body;
             }
         }
@@ -254,13 +255,13 @@ public:
             r.cachePolicy = session_.configuration.requestCachePolicy;
             r.timeoutInterval = kNoTimeout;
             r.HTTPMethod = @(request.method.c_str());
-            for (const auto& [name, value] : request.headers) [r addValue:@(value.c_str()) forHTTPHeaderField:@(name.c_str())];
             const auto x = std::make_shared<Exchange>();
             x->method = r.HTTPMethod;
             if (!request.body.empty()) x->body = [NSData dataWithBytes:request.body.data() length:request.body.size()];
             r.HTTPBody = x->body;
             x->url = std::move(url.value());
             x->chain.emplace(request, x->url);
+            for (const auto& [name, value] : x->chain->headers()) [r setValue:@(value.c_str()) forHTTPHeaderField:@(name.c_str())];
             request.body = {};
             x->request = std::move(request);
             x->cancel = std::move(cancel);

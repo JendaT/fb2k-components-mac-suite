@@ -4,7 +4,7 @@ JL_BEGIN
 using Headers = std::vector<std::pair<std::string, std::string>>;  // names compare without ASCII case
 struct Redirect { std::string url; Headers headers; bool follow = true; };   // the headers may be changed, the url is what the server gave
 struct HttpRequest {
-    std::string method = "GET", url; Headers headers; Bytes body;  // http and https only
+    std::string method = "GET", url; Headers headers; Bytes body;  // http and https only. A header given twice is sent as one line: "a, b", cookies as "a; b"
     Millis idleTimeout{60000}, totalTimeout{0};                    // 0: none. Idle: nothing came or went for that long; total: redirects and the body included
     std::uint64_t maxBytes = UINT64_MAX;                           // of the body, unpacked. Beyond it: TooLarge, and a sink has got part of it
     // May refuse, which makes the redirect itself the response, or change headers; empty: follow. Authorization, Cookie and Proxy-Authorization
@@ -28,12 +28,12 @@ struct Reachability { virtual ~Reachability() = default; virtual bool online() c
 // Shared by the adapters.
 inline constexpr Millis kHttpPoll{50};
 Result<std::string> checkRequest(const HttpRequest& r);            // the url to ask for, or why the request isn't sent: headers that would break out of their line, another scheme
-class RedirectChain {                                              // the headers of one request on its way through redirects
+class RedirectChain {                                              // the headers of one request on its way through redirects, from the first address on
 public:
     explicit RedirectChain(const HttpRequest& first, std::string url);
     enum class Step { Follow, Refused, TooMany };
     Step next(const std::string& url, bool dropsBody);             // Refused also for another scheme than http and https
-    const Headers& headers() const { return headers_; }
+    const Headers& headers() const { return headers_; }            // each name once
 private:
     std::string first_; Headers headers_;
     std::function<void(Redirect& next)> onRedirect_;

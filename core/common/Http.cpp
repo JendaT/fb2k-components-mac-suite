@@ -24,6 +24,17 @@ bool isSameServer(const url::Parts& a, const url::Parts& b) {
 void drop(Headers& headers, std::initializer_list<std::string_view> names) {
     std::erase_if(headers, [&](const auto& h) { return std::ranges::any_of(names, [&](std::string_view n) { return text::equalsAsciiCase(h.first, n); }); });
 }
+// One line for each name. The systems would do it each in its own way, and for cookies wrongly.
+Headers joined(const Headers& headers) {
+    Headers out;
+    for (const auto& [name, value] : headers) {
+        const auto same = std::ranges::find_if(out, [&](const auto& h) { return text::equalsAsciiCase(h.first, name); });
+        if (same == out.end()) { out.emplace_back(name, value); continue; }
+        if (!same->second.empty() && !value.empty()) same->second += text::equalsAsciiCase(name, "Cookie") ? "; " : ", ";
+        same->second += value;
+    }
+    return out;
+}
 }
 
 std::string_view header(const Headers& h, std::string_view name) {
@@ -45,7 +56,7 @@ Result<std::string> checkRequest(const HttpRequest& r) {
     return std::move(*clean);
 }
 
-RedirectChain::RedirectChain(const HttpRequest& first, std::string url) : first_(std::move(url)), headers_(first.headers), onRedirect_(first.onRedirect) {}
+RedirectChain::RedirectChain(const HttpRequest& first, std::string url) : first_(std::move(url)), headers_(joined(first.headers)), onRedirect_(first.onRedirect) {}
 
 RedirectChain::Step RedirectChain::next(const std::string& url, bool dropsBody) {
     if (++steps_ > kMaxRedirects) return Step::TooMany;
@@ -58,7 +69,7 @@ RedirectChain::Step RedirectChain::next(const std::string& url, bool dropsBody) 
     onRedirect_(r);
     if (!r.follow || !std::ranges::all_of(r.headers, [](const auto& h) { return isToken(h.first) && h.second.find_first_of(std::string_view("\r\n\0", 3)) == std::string::npos; }))
         return Step::Refused;
-    headers_ = std::move(r.headers);
+    headers_ = joined(r.headers);
     return Step::Follow;
 }
 

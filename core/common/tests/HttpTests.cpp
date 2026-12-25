@@ -66,6 +66,15 @@ TEST(redirectSteps) {
     CHECK_EQ(asked.size(), 3u);
 }
 
+TEST(aNameGivenTwiceIsOneLine) {
+    const HttpRequest r{.url = "http://a.com/", .headers = {{"X-A", "1"}, {"Cookie", "a=1"}, {"x-a", "2"}, {"cookie", "b=2"}, {"X-B", ""}, {"X-B", "3"}},
+        .onRedirect = [](Redirect& next) { next.headers.emplace_back("X-A", "4"); }};
+    RedirectChain chain(r, r.url);
+    CHECK((chain.headers() == Headers{{"X-A", "1, 2"}, {"Cookie", "a=1; b=2"}, {"X-B", "3"}}));
+    CHECK_EQ(chain.next("http://a.com/b", false), Step::Follow);
+    CHECK((chain.headers() == Headers{{"X-A", "1, 2, 4"}, {"Cookie", "a=1; b=2"}, {"X-B", "3"}}));
+}
+
 TEST(methodsAfterARedirect) {
     CHECK_EQ(redirectedMethod(302, "POST").value_or(""), "GET");
     CHECK_EQ(redirectedMethod(301, "PUT").value_or(""), "PUT");
