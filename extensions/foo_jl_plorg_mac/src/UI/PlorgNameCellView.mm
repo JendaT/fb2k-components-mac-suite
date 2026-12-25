@@ -5,75 +5,57 @@
 
 #import "PlorgNameCellView.h"
 
-#import "../Integration/LinkTypes.h"
+#include "Bridge.h"
+
+using jl::plorg::NameBadge;
 
 static const CGFloat kBadgeSize = 13;
 static const CGFloat kBadgeGap = 4;
 
+static NSString *symbolOf(NameBadge::Icon icon) {
+    switch (icon) {
+        case NameBadge::Icon::Browser: return @"books.vertical";
+        case NameBadge::Icon::NowPlaying: return @"speaker.wave.2";
+        case NameBadge::Icon::Link: return @"link";
+        case NameBadge::Icon::Suggested: return @"arrow.triangle.2.circlepath";
+        case NameBadge::Icon::Broken: return @"exclamationmark.triangle.fill";
+    }
+}
+
+static NSColor *colorOf(NameBadge::Tint tint) {
+    switch (tint) {
+        case NameBadge::Tint::Secondary: return [NSColor secondaryLabelColor];
+        case NameBadge::Tint::Accent: return [NSColor controlAccentColor];
+        case NameBadge::Tint::Warning: return [NSColor systemOrangeColor];
+    }
+}
+
 @implementation PlorgNameCellView {
     NSImageView *_badge;
+    std::optional<NameBadge> _shown;
 }
 
-- (void)setLink:(PlorgLinkInfo *)link {
-    _link = link;
-    [self updateBadge];
-}
-
-- (void)setRole:(PlorgPlaylistRole)role {
-    _role = role;
-    [self updateBadge];
-}
-
-- (void)updateBadge {
-    const BOOL show = _link != nil || _role != PlorgPlaylistRoleNone;
-    if (!show && !_badge) return;
+- (void)showBadge:(const std::optional<NameBadge> &)badge {
+    _shown = badge;
+    if (!badge && !_badge) return;
     if (!_badge) [self addBadge];
-    _badge.hidden = !show;
-    self.textTrailing.constant = show ? -(kBadgeSize + kBadgeGap) : 0;
-    if (!show) return;
-    if (_link) {
-        [self showLink:_link];
-    } else {
-        [self showRole:_role];
-    }
+    _badge.hidden = !badge;
+    self.textTrailing.constant = badge ? -(kBadgeSize + kBadgeGap) : 0;
+    if (!badge) return;
+    _badge.image = [NSImage imageWithSystemSymbolName:symbolOf(badge->icon) accessibilityDescription:nil];
+    _badge.toolTip = jl::ns(badge->toolTip);
+    _badge.accessibilityLabel = jl::ns(badge->label);
     [self tintBadge];
-}
-
-- (void)showRole:(PlorgPlaylistRole)role {
-    const BOOL browser = role == PlorgPlaylistRoleBrowser;
-    _badge.image = [NSImage imageWithSystemSymbolName:browser ? @"books.vertical" : @"speaker.wave.2"
-                             accessibilityDescription:nil];
-    _badge.toolTip = browser
-        ? @"SimPlaylist's Browser: what you browse shows here. Playing from it continues in Now Playing."
-        : @"SimPlaylist's Now Playing: what you play from the Browser is copied here and plays here.";
-    _badge.accessibilityLabel = _badge.toolTip;
-}
-
-- (void)showLink:(PlorgLinkInfo *)link {
-    NSString *symbol = @"link";
-    if (link.state == PlorgLinkStateSuggested) symbol = @"arrow.triangle.2.circlepath";
-    if (link.state == PlorgLinkStateBroken) symbol = @"exclamationmark.triangle.fill";
-    _badge.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
-    _badge.toolTip = [NSString stringWithFormat:@"%@: %@\n%@", link.remoteName, link.remotePath, link.sentence];
-    _badge.accessibilityLabel = [NSString stringWithFormat:@"Linked to %@: %@. %@", link.remoteName, link.remotePath,
-                                 link.sentence];
 }
 
 - (void)setBackgroundStyle:(NSBackgroundStyle)backgroundStyle {
     [super setBackgroundStyle:backgroundStyle];
-    if (_link || _role != PlorgPlaylistRoleNone) [self tintBadge];
+    if (_shown) [self tintBadge];
 }
 
 - (void)tintBadge {
-    NSColor *color = [NSColor secondaryLabelColor];
-    if (self.backgroundStyle == NSBackgroundStyleEmphasized) {
-        color = [NSColor alternateSelectedControlTextColor];
-    } else if (_link.state == PlorgLinkStateSuggested) {
-        color = [NSColor controlAccentColor];
-    } else if (_link.state == PlorgLinkStateBroken) {
-        color = [NSColor systemOrangeColor];
-    }
-    _badge.contentTintColor = color;
+    const BOOL selected = self.backgroundStyle == NSBackgroundStyleEmphasized;
+    _badge.contentTintColor = selected ? [NSColor alternateSelectedControlTextColor] : colorOf(_shown->tint);
 }
 
 - (void)addBadge {

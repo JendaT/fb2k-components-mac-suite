@@ -9,7 +9,6 @@
 
 #include "Bridge.h"
 #include "Services.h"
-#include "plorg/PlaylistTree.h"
 #include "plorg/fb2k/FoobarPlaylists.h"
 
 #include <optional>
@@ -48,6 +47,10 @@ TreeModelChangeType changeType(TreeChange::Kind kind) {
 @implementation TreeModel {
     std::optional<PlaylistTree> _tree;
     decltype(PlaylistTree::changed)::Token _told;
+}
+
+PlaylistTree &treeOf(TreeModel *model) {
+    return *model->_tree;
 }
 
 + (instancetype)shared {

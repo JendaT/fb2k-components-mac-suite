@@ -10,6 +10,8 @@
 #import <Foundation/Foundation.h>
 #import "TreeNode.h"
 
+#include "plorg/PlaylistTree.h"
+
 NS_ASSUME_NONNULL_BEGIN
 
 // Notification posted when tree structure changes
@@ -87,5 +89,8 @@ typedef NS_ENUM(NSInteger, TreeModelChangeType) {
 - (NSString *)toYaml;  // Export tree as YAML
 
 @end
+
+// The tree itself. It lives as long as the model.
+JL_HIDDEN jl::plorg::PlaylistTree &treeOf(TreeModel *model);
 
 NS_ASSUME_NONNULL_END
