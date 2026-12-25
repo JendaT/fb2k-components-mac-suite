@@ -59,7 +59,6 @@ void strokeEdge(MaskSink &sink, const std::vector<float> &frac, double centreY, 
     finishRun();
 }
 
-
 template <typename ColourAt>
 std::vector<std::uint8_t> strip(std::size_t width, ColourAt colourAt) {
     const auto byte = [](float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255)); };

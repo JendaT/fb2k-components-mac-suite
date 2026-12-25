@@ -10,7 +10,12 @@ foobar2000 macOS component displaying audio waveform as interactive seekbar.
 |------|------|---------|
 | Registration | `src/Integration/Main.mm` | Component version, ui_element_mac factory |
 | Playback | `core/wave_seekbar/fb2k/PlaybackEvents.cpp` | play_callback_static, waveform_init |
-| Rendering | `src/UI/WaveformSeekbarView.mm` | Core Graphics, effects, styles |
+| Seekbar | `core/wave_seekbar/SeekbarScene.cpp` | One frame, and what the mouse, the wheel and the menus do |
+| Waveform picture | `core/wave_seekbar/RenderPlan.cpp` | Styles as masks and their colours, and when they are made again |
+| Overlays | `core/wave_seekbar/OverlayModel.cpp` | Scales, markers, loop, badges, readout, bar, menu items |
+| Cursor effects | `core/wave_seekbar/CursorEffectModel.cpp` | What each effect draws; its numbers are in `CursorFx.h` |
+| Layout, zoom | `core/wave_seekbar/SeekbarLayout.cpp`, `ViewFollow.cpp` | Where the parts go; zoom, pan and following the cursor |
+| View | `src/UI/WaveformSeekbarView.mm`, `SeekbarPainter.mm` | Events to the scene; its drawing in Core Graphics |
 | Mixer | `core/wave_seekbar/MixerController.cpp` | Loops, jumps, Snap clicks, and their way to the "Beat loop" DSP |
 | Controller | `src/UI/WaveformSeekbarController.mm` | NSViewController, 60fps timer |
 | Preferences | `src/UI/WaveformPreferences.mm` | Programmatic UI (FlippedView) |

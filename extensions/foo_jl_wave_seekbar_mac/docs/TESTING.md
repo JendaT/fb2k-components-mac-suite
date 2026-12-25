@@ -71,6 +71,12 @@ with `CHECK` / `CHECK_EQ` / `CHECK_FLOAT_EQ` and `TEST_MAIN_END()`; both work):
 | `LoopDeck` | what passes between the seekbars and the "Beat loop" DSP, what lapses, the mixer's output buffer |
 | `BeatJump` | beat numbers, jumps, the nearest beat, loops and what they ask of playback |
 | `MixerController` | clicks, drags, jumps and loops through the real `LoopEngine` on a player of the test's own (`MixerBench.h`): what is asked of the DSP and the player, what is heard and where the cursor is, against the log recorded from the view |
+| `SeekbarScene` | a frame, clicks, drags, the wheel, the bar, its menus and the settings, with a canvas and a painter that only take notes (`PictureFakes.h`) |
+| `RenderPlan` | when the masks and the picture are made again, how wide, what each style paints; live resize |
+| `OverlayModel` | texts and places of the scales, chip, markers, badges, readout and bar; the menus; the spoken position |
+| `CursorEffectModel` | what each cursor effect asks the painter for, its tempo, sparks, fire and cracks |
+| `SeekbarLayout` | the waveform between ruler, gutter and margins, lanes, the bar's stages |
+| `ViewFollow` | zoom, pan and the spot the cursor is kept at, through clicks and jumps |
 | `ZoomRange` | zoom about the pointer, edges and limits (including a view narrowed past the maximum), pan, invalid input, maximum zoom per track |
 | `MaskPaths` | Layered half shapes and Simple bands, filled in runs of columns, against the exact pixel coverage of the whole outline (within 3/255); no seam along a lane's centre line or where runs meet |
 
