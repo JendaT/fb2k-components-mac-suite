@@ -83,8 +83,8 @@
 //     (cli.ts:1). Anything else is executed directly.
 //   - bun is the configured bun path when one is set, otherwise the first
 //     executable `bun` in the search directories (default ~/.bun/bin,
-//     /opt/homebrew/bin, /usr/local/bin; IntakeSettingsParse findBun, which
-//     the preferences page shows too). It is probed for every call, so a
+//     /opt/homebrew/bin, /usr/local/bin; findBun, which the
+//     preferences page shows too). It is probed for every call, so a
 //     non-.ts CLI with a bun shebang finds it on PATH too. A configured bun
 //     path that is not an executable file is an error (NoCli) only for a .ts
 //     CLI; any other CLI does not need bun, so it is ignored and bun probed.
@@ -106,14 +106,18 @@
 //   - NoCli: the configuration cannot run (no CLI path, bun missing, ...).
 //     IntakeCliRunner reports it as host-synthesized E_NO_CLI (doc 03).
 //
-//  Thread-safety: buildInvocation is reentrant. It reads the filesystem
-//  (access/stat on the bun candidates and a .ts CLI path), so never call it
-//  on the decorate path. It never reads `environ`: a concurrent setenv can
-//  reallocate that array under a reader on another thread.
+//  Every path here is one the CLI reads, so absolute means a leading "/" on
+//  every system.
+//
+//  Thread-safety: buildInvocation is reentrant. It asks the disk (CliFiles,
+//  for the bun candidates and a .ts CLI path), so never call it on the
+//  decorate path. The environment comes from the caller: reading the
+//  process's own on a worker races with a setenv.
 //
 
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -121,9 +125,9 @@
 #include <vector>
 
 #include "intake/IntakeCliRequest.h"  // CliRequest
-#include "IntakeCliChoice.h"      // CliSource
+#include "intake/IntakeCliSource.h"
 #include "IntakeNames.h"
-#include "intake/IntakeSettingsParse.h"  // defaultBunSearchDirs, findBun, isExecutableFile
+#include "intake/IntakeSettingsParse.h"  // defaultBunSearchDirs, bunCandidates
 
 namespace intake JL_HIDDEN {
 
@@ -194,13 +198,19 @@ struct CliInvocation {
     CommandClass commandClass = CommandClass::ReadOnly;
 };
 
-// A copy of this process's environment, "NAME=value" each. Reads `environ`,
-// so call it on the main thread (at init), never on a worker queue.
-std::vector<std::string> processEnvironmentSnapshot();
+// What buildInvocation asks the disk: whether an absolute path is a regular
+// file that this process may run, or read.
+struct CliFiles {
+    std::function<bool(const std::string &path)> isExecutable;
+    std::function<bool(const std::string &path)> isReadable;
+};
+
+// The first bun in `searchDirs` that is an executable file, or "".
+std::string findBun(const std::vector<std::string> &searchDirs, const CliFiles &files);
 
 // Request checks first (Refused, including Resume on a CLI older than
 // 0.2.1), then the configuration (NoCli).
-CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request);
+CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request, const CliFiles &files);
 
 // True for ^itk_[0-9a-f]{8}$.
 bool isSidecarId(std::string_view text);

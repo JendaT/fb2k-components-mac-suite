@@ -11,12 +11,14 @@
 //
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
-// TEST_DEPS: src/Core/IntakePathChecks.mm
+// TEST_DEPS: src/Core/IntakeEnvironment.mm src/Core/IntakePathChecks.mm
 //
 
 #import <Foundation/Foundation.h>
 
 #include "../src/Core/IntakeCommandArgs.h"
+#include "../src/Core/IntakeEnvironment.h"
+#include "../src/Core/IntakePathChecks.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 
@@ -76,8 +78,12 @@ int envCount(const CliInvocation &inv, const std::string &name) {
     return n;
 }
 
+CliInvocation build(const CliConfig &config, const CliRequest &request) {
+    return intake::buildInvocation(config, request, intake::cliFilesOnDisk());
+}
+
 bool refusedFor(const CliRequest &r) {
-    CliInvocation inv = intake::buildInvocation(plainConfig(), r);
+    CliInvocation inv = build(plainConfig(), r);
     return inv.status == BuildStatus::Refused && !inv.message.empty() && inv.arguments.empty();
 }
 
@@ -89,58 +95,58 @@ int main(void) {
 
         // --- argv shapes ---
         g_context = "argv";
-        CliInvocation inv = intake::buildInvocation(plainConfig(), req(CliCommand::Version));
+        CliInvocation inv = build(plainConfig(), req(CliCommand::Version));
         CHECK(inv.status == BuildStatus::Ok, "version builds");
         CHECK(inv.executable == kCli, "a non-.ts CLI runs directly");
         CHECK(args(inv) == v({"/opt/intake/bin/intake", "version", "--json"}), "version argv");
 
         CliRequest status = req(CliCommand::Status);
         status.filters = {{"status", "proposed"}, {"root_path", "/a=b"}};
-        CHECK(args(intake::buildInvocation(plainConfig(), status)) ==
+        CHECK(args(build(plainConfig(), status)) ==
                   v({"/opt/intake/bin/intake", "status", "--filter", "status=proposed", "--filter",
                      "root_path=/a=b", "--json"}),
               "status --filter argv (value may contain '=')");
-        CHECK(args(intake::buildInvocation(plainConfig(), req(CliCommand::Collections))) ==
+        CHECK(args(build(plainConfig(), req(CliCommand::Collections))) ==
                   v({"/opt/intake/bin/intake", "collections", "--json"}),
               "collections argv");
-        CHECK(args(intake::buildInvocation(plainConfig(), req(CliCommand::Income))) ==
+        CHECK(args(build(plainConfig(), req(CliCommand::Income))) ==
                   v({"/opt/intake/bin/intake", "income", "--json"}),
               "income argv");
-        CHECK(args(intake::buildInvocation(plainConfig(),
+        CHECK(args(build(plainConfig(),
                                            req(CliCommand::Propose, {"itk_0000000b", "itk_0000000c"}))) ==
                   v({"/opt/intake/bin/intake", "propose", "itk_0000000b", "itk_0000000c", "--json"}),
               "propose argv");
 
         CliRequest assign = req(CliCommand::Assign, {"itk_0000000e"});
         assign.collection = "[A & B]";
-        CHECK(args(intake::buildInvocation(plainConfig(), assign)) ==
+        CHECK(args(build(plainConfig(), assign)) ==
                   v({"/opt/intake/bin/intake", "assign", "itk_0000000e", "--collection", "[A & B]", "--by",
                      "user", "--json"}),
               "assign argv: collection as one literal argument, --by user");
 
-        CHECK(args(intake::buildInvocation(plainConfig(), req(CliCommand::Approve, {"itk_0000000d"}))) ==
+        CHECK(args(build(plainConfig(), req(CliCommand::Approve, {"itk_0000000d"}))) ==
                   v({"/opt/intake/bin/intake", "approve", "itk_0000000d", "--json"}),
               "approve argv");
         CliRequest reject = req(CliCommand::Reject, {"itk_0000000a"});
-        CHECK(args(intake::buildInvocation(plainConfig(), reject)) ==
+        CHECK(args(build(plainConfig(), reject)) ==
                   v({"/opt/intake/bin/intake", "reject", "itk_0000000a", "--json"}),
               "reject argv without a reason");
         reject.reason = "--approved";
-        CHECK(args(intake::buildInvocation(plainConfig(), reject)) ==
+        CHECK(args(build(plainConfig(), reject)) ==
                   v({"/opt/intake/bin/intake", "reject", "itk_0000000a", "--reason", "--approved", "--json"}),
               "a reason that looks like a flag stays the value of --reason");
-        CHECK(args(intake::buildInvocation(plainConfig(), req(CliCommand::Execute, {"itk_00000010"}))) ==
+        CHECK(args(build(plainConfig(), req(CliCommand::Execute, {"itk_00000010"}))) ==
                   v({"/opt/intake/bin/intake", "execute", "itk_00000010", "--json"}),
               "execute argv");
-        CHECK(args(intake::buildInvocation(plainConfig(), req(CliCommand::Resume, {"itk_00000011"}))) ==
+        CHECK(args(build(plainConfig(), req(CliCommand::Resume, {"itk_00000011"}))) ==
                   v({"/opt/intake/bin/intake", "execute", "itk_00000011", "--resume", "--json"}),
               "resume argv");
         CliRequest gc = req(CliCommand::Gc, {"itk_00000012"});
         gc.dryRun = true;
-        CHECK(args(intake::buildInvocation(plainConfig(), gc)) ==
+        CHECK(args(build(plainConfig(), gc)) ==
                   v({"/opt/intake/bin/intake", "gc", "itk_00000012", "--dry-run", "--json"}),
               "gc --dry-run argv");
-        CHECK(args(intake::buildInvocation(plainConfig(),
+        CHECK(args(build(plainConfig(),
                                            req(CliCommand::Approve,
                                                {"itk_0000000d", "itk_0000000e", "itk_0000000d"}))) ==
                   v({"/opt/intake/bin/intake", "approve", "itk_0000000d", "itk_0000000e", "--json"}),
@@ -162,7 +168,7 @@ int main(void) {
             }
         }
         CHECK_EQ(refusedCount, total, "every mutating command with no ids is refused");
-        CHECK(intake::buildInvocation(plainConfig(), req(CliCommand::Gc)).message.find("every root") !=
+        CHECK(build(plainConfig(), req(CliCommand::Gc)).message.find("every root") !=
                   std::string::npos,
               "the gc refusal explains the danger");
         CliRequest gcOnlyBad = req(CliCommand::Gc, {});
@@ -227,7 +233,7 @@ int main(void) {
         }
         bool clean = true, allBuilt = true, allJson = true;
         for (const CliRequest &r : all) {
-            CliInvocation i = intake::buildInvocation(plainConfig(), r);
+            CliInvocation i = build(plainConfig(), r);
             if (i.status != BuildStatus::Ok) allBuilt = false;
             for (const std::string &a : i.arguments) {
                 if (a == "--all-resolved" || a == "--approved" || a == "--all") clean = false;
@@ -283,7 +289,7 @@ int main(void) {
         const char *tooOld[] = {"", "0.1.0", "0.2.0", "0.2.1-rc.1", "garbage"};
         for (const char *version : tooOld) {
             old.cliVersion = version;
-            CliInvocation i = intake::buildInvocation(old, req(CliCommand::Resume, {"itk_00000011"}));
+            CliInvocation i = build(old, req(CliCommand::Resume, {"itk_00000011"}));
             if (i.status == BuildStatus::Refused && i.arguments.empty() &&
                 i.message.find("every placing root") != std::string::npos) {
                 resumeRefused++;
@@ -292,22 +298,22 @@ int main(void) {
         CHECK_EQ(resumeRefused, (int)(sizeof tooOld / sizeof tooOld[0]),
                  "resume is refused while the CLI is unknown or older than 0.2.1");
         old.cliVersion = "0.2.0";
-        CHECK(intake::buildInvocation(old, dryResume).status == BuildStatus::Refused,
+        CHECK(build(old, dryResume).status == BuildStatus::Refused,
               "resume --dry-run is refused on 0.2.0 too");
-        CHECK(intake::buildInvocation(old, req(CliCommand::Execute, {"itk_00000010"})).status == BuildStatus::Ok,
+        CHECK(build(old, req(CliCommand::Execute, {"itk_00000010"})).status == BuildStatus::Ok,
               "plain execute is scoped by its ids on every version");
         old.cliVersion = "0.3.0";
-        CHECK(intake::buildInvocation(old, req(CliCommand::Resume, {"itk_00000011"})).status == BuildStatus::Ok,
+        CHECK(build(old, req(CliCommand::Resume, {"itk_00000011"})).status == BuildStatus::Ok,
               "resume builds on a later CLI");
         // A v1.2 CLI (it lists commands) scopes resume to the ids whatever
         // its cli string: the same rule as cliSupportsCommand.
         CliConfig listed = plainConfig();
         listed.cliListsCommands = true;
         listed.cliVersion = "0.3.0-rc.1";
-        CHECK(intake::buildInvocation(listed, req(CliCommand::Resume, {"itk_00000011"})).status == BuildStatus::Ok,
+        CHECK(build(listed, req(CliCommand::Resume, {"itk_00000011"})).status == BuildStatus::Ok,
               "resume builds on a pre-release that lists commands");
         listed.cliVersion.clear();
-        CHECK(intake::buildInvocation(listed, dryResume).status == BuildStatus::Ok,
+        CHECK(build(listed, dryResume).status == BuildStatus::Ok,
               "and on a CLI that lists commands without a cli string");
 
         // --- scan (B12): one income, by name, or by path for a name
@@ -316,15 +322,15 @@ int main(void) {
         CliRequest scan = req(CliCommand::Scan);
         scan.income = "local";
         scan.incomePath = "/Users/x/Music/fixture-income";
-        inv = intake::buildInvocation(plainConfig(), scan);
+        inv = build(plainConfig(), scan);
         CHECK(inv.status == BuildStatus::Ok && args(inv) == v({"/opt/intake/bin/intake", "scan", "local", "--json"}),
               "scan <name> --json");
         scan.incomePath.clear();
-        CHECK(args(intake::buildInvocation(plainConfig(), scan)) ==
+        CHECK(args(build(plainConfig(), scan)) ==
                   v({"/opt/intake/bin/intake", "scan", "local", "--json"}),
               "the path is optional for an ordinary name");
         scan.income = "[A & B] 2024";
-        CHECK(args(intake::buildInvocation(plainConfig(), scan)) ==
+        CHECK(args(build(plainConfig(), scan)) ==
                   v({"/opt/intake/bin/intake", "scan", "[A & B] 2024", "--json"}),
               "a name with spaces and shell characters arrives as one literal argument");
         bool byPath = true, noFlag = true;
@@ -332,7 +338,7 @@ int main(void) {
             CliRequest r = req(CliCommand::Scan);
             r.income = dash;
             r.incomePath = "/Users/x/Music/fixture-income";
-            CliInvocation i = intake::buildInvocation(plainConfig(), r);
+            CliInvocation i = build(plainConfig(), r);
             if (args(i) != v({"/opt/intake/bin/intake", "scan", "/Users/x/Music/fixture-income", "--json"})) byPath = false;
             for (size_t k = 0; k < i.arguments.size(); k++) {
                 const std::string &a = i.arguments[k];
@@ -349,7 +355,7 @@ int main(void) {
         CHECK(refusedFor(dashNoPath), "a name starting with '-' without its path is refused");
         CliRequest bareScan = req(CliCommand::Scan);
         CHECK(refusedFor(bareScan), "scan with no income is refused (the only other form is --all)");
-        CHECK(intake::buildInvocation(plainConfig(), bareScan).message.find("--all") != std::string::npos,
+        CHECK(build(plainConfig(), bareScan).message.find("--all") != std::string::npos,
               "the refusal says why");
         CliRequest scanIds = req(CliCommand::Scan, {"itk_0000000b"});
         scanIds.income = "local";
@@ -388,29 +394,29 @@ int main(void) {
               "sent and logged as scan");
         CliConfig unconfigured = plainConfig();
         unconfigured.cliPath.clear();
-        CHECK(intake::buildInvocation(unconfigured, bareScan).status == BuildStatus::Refused,
+        CHECK(build(unconfigured, bareScan).status == BuildStatus::Refused,
               "request checks come first: a bare scan is refused even when unconfigured");
 
         // --- configuration problems are NoCli, never a spawn ---
         g_context = "no-cli";
         CliConfig c = plainConfig();
         c.cliPath.clear();
-        CHECK(intake::buildInvocation(c, req(CliCommand::Status)).status == BuildStatus::NoCli,
+        CHECK(build(c, req(CliCommand::Status)).status == BuildStatus::NoCli,
               "no CLI path: NoCli");
-        CHECK(intake::buildInvocation(c, req(CliCommand::Status)).message == intake::kNotSetUpText,
+        CHECK(build(c, req(CliCommand::Status)).message == intake::kNotSetUpText,
               "with the not-set-up text");
         c.noCliReason = "the bundled CLI is missing";
-        CHECK(intake::buildInvocation(c, req(CliCommand::Status)).message == "the bundled CLI is missing",
+        CHECK(build(c, req(CliCommand::Status)).message == "the bundled CLI is missing",
               "or the reason there is");
         c.cliPath = "intake";
-        CHECK(intake::buildInvocation(c, req(CliCommand::Status)).status == BuildStatus::NoCli,
+        CHECK(build(c, req(CliCommand::Status)).status == BuildStatus::NoCli,
               "a relative CLI path: NoCli");
         c.cliPath = "~/intake/cli.ts";
-        CHECK(intake::buildInvocation(c, req(CliCommand::Status)).status == BuildStatus::NoCli,
+        CHECK(build(c, req(CliCommand::Status)).status == BuildStatus::NoCli,
               "an unexpanded ~ path: NoCli");
         c = plainConfig();
         c.cliPath = "";
-        CHECK(intake::buildInvocation(c, req(CliCommand::Gc)).status == BuildStatus::Refused,
+        CHECK(build(c, req(CliCommand::Gc)).status == BuildStatus::Refused,
               "request checks come first: a bare gc is refused even when unconfigured");
 
         // --- .ts through bun ---
@@ -424,7 +430,7 @@ int main(void) {
         c = plainConfig();
         c.cliPath = cliTs;
         c.bunSearchDirs = {g_noBunDir, dirA, dirB + "/", dirC};
-        inv = intake::buildInvocation(c, req(CliCommand::Status));
+        inv = build(c, req(CliCommand::Status));
         CHECK(inv.status == BuildStatus::Ok, ".ts with bun builds");
         CHECK(inv.executable == dirB + "/bun", "first executable bun wins; a non-executable one is skipped");
         CHECK(args(inv) == std::vector<std::string>({dirB + "/bun", cliTs, "status", "--json"}),
@@ -433,31 +439,31 @@ int main(void) {
               "PATH: bun dir, standard dirs, inherited extras, no duplicates");
 
         c.bunPath = dirC + "/bun";
-        inv = intake::buildInvocation(c, req(CliCommand::Status));
+        inv = build(c, req(CliCommand::Status));
         CHECK(inv.executable == dirC + "/bun", "an explicit bun path wins over the search");
         c.bunPath = dirA + "/bun";
-        CHECK(intake::buildInvocation(c, req(CliCommand::Status)).status == BuildStatus::NoCli,
+        CHECK(build(c, req(CliCommand::Status)).status == BuildStatus::NoCli,
               "a .ts CLI with an explicit bun that is not executable: NoCli, no fallback");
         c.bunPath.clear();
         c.bunSearchDirs = {g_noBunDir, dirA};
-        inv = intake::buildInvocation(c, req(CliCommand::Status));
+        inv = build(c, req(CliCommand::Status));
         CHECK(inv.status == BuildStatus::NoCli && inv.message.find("bun") != std::string::npos,
               "no executable bun: NoCli naming bun");
         c.bunSearchDirs = {dirB};
         c.cliPath = cliTs + ".missing.ts";
-        CHECK(intake::buildInvocation(c, req(CliCommand::Status)).status == BuildStatus::NoCli,
+        CHECK(build(c, req(CliCommand::Status)).status == BuildStatus::NoCli,
               "a missing .ts script: NoCli");
 
         // A non-.ts CLI still gets the bun directory on PATH (bun shebang).
         c = plainConfig();
         c.bunSearchDirs = {dirB};
-        inv = intake::buildInvocation(c, req(CliCommand::Status));
+        inv = build(c, req(CliCommand::Status));
         CHECK(inv.executable == kCli && envValue(inv, "PATH").rfind(dirB + ":", 0) == 0,
               "non-.ts CLI: run directly, bun dir still first on PATH");
         // It does not need bun, so a stale explicit bun is ignored, not fatal.
         for (const std::string &stale : {dirA + "/bun", std::string("/nonexistent/bun"), std::string("bun")}) {
             c.bunPath = stale;
-            inv = intake::buildInvocation(c, req(CliCommand::Status));
+            inv = build(c, req(CliCommand::Status));
             CHECK(inv.status == BuildStatus::Ok && inv.executable == kCli &&
                       envValue(inv, "PATH").rfind(dirB + ":", 0) == 0,
                   "non-.ts CLI with an unusable explicit bun: ignored, bun probed instead");
@@ -476,7 +482,7 @@ int main(void) {
         c.baseEnvironment = std::vector<std::string>{
             "HOME=/Users/test", "PATH=/custom/bin:/usr/bin::/sbin", "INTAKE_RULES_DIR=/inherited/rules",
             "MALFORMED", "=nokey", "KEEP=a=b"};
-        inv = intake::buildInvocation(c, req(CliCommand::Status));
+        inv = build(c, req(CliCommand::Status));
         CHECK(envValue(inv, "PATH") == "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:/custom/bin",
               "PATH: standard dirs first, inherited extras kept, empty entries dropped");
         CHECK_EQ(envCount(inv, "PATH"), 1, "exactly one PATH");
@@ -488,13 +494,13 @@ int main(void) {
                   std::find(inv.environment.begin(), inv.environment.end(), "=nokey") == inv.environment.end(),
               "malformed entries are dropped");
         c.rulesDir = "/Users/test/music-rules";
-        inv = intake::buildInvocation(c, req(CliCommand::Status));
+        inv = build(c, req(CliCommand::Status));
         CHECK(envValue(inv, "INTAKE_RULES_DIR") == "/Users/test/music-rules" &&
                   envCount(inv, "INTAKE_RULES_DIR") == 1,
               "configured: INTAKE_RULES_DIR set, replacing the inherited one");
         c.baseEnvironment = std::vector<std::string>{"HOME=/h"};
         c.rulesDir.clear();
-        inv = intake::buildInvocation(c, req(CliCommand::Status));
+        inv = build(c, req(CliCommand::Status));
         CHECK(envValue(inv, "INTAKE_RULES_DIR") == "<unset>", "not configured and not inherited: unset");
         CHECK(envValue(inv, "PATH") == "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
               "no inherited PATH: the standard directories");
@@ -503,11 +509,11 @@ int main(void) {
         // snapshots it on the main thread.
         setenv("INTAKE_B1_TEST_MARKER", "present", 1);
         c.baseEnvironment.reset();
-        inv = intake::buildInvocation(c, req(CliCommand::Status));
+        inv = build(c, req(CliCommand::Status));
         CHECK(inv.status == BuildStatus::NoCli && inv.message.find("environment") != std::string::npos,
               "no environment snapshot: NoCli, environ is not read");
         c.baseEnvironment = intake::processEnvironmentSnapshot();
-        inv = intake::buildInvocation(c, req(CliCommand::Status));
+        inv = build(c, req(CliCommand::Status));
         CHECK(inv.status == BuildStatus::Ok && envValue(inv, "INTAKE_B1_TEST_MARKER") == "present",
               "a snapshot of this process's environment is inherited");
         unsetenv("INTAKE_B1_TEST_MARKER");
@@ -520,7 +526,7 @@ int main(void) {
             const std::string mbid = "0d4b5c1a-2f3e-4a5b-9c6d-7e8f9a0b1c2d";
             CliRequest tags = req(CliCommand::Tags, {"itk_000a0003"});
             tags.offline = true;
-            CHECK(args(intake::buildInvocation(plainConfig(), tags)) ==
+            CHECK(args(build(plainConfig(), tags)) ==
                       v({"/opt/intake/bin/intake", "tags", "itk_000a0003", "--offline", "--json"}),
                   "tags by id, offline");
             CHECK(intake::commandClass(tags) == CommandClass::ReadOnly, "tags: read-only");
@@ -529,7 +535,7 @@ int main(void) {
             CliRequest lookup = req(CliCommand::Tags, {"itk_000a0003"});
             lookup.mbRelease = mbid;
             lookup.discogsRelease = "1234567";
-            CHECK(args(intake::buildInvocation(plainConfig(), lookup)) ==
+            CHECK(args(build(plainConfig(), lookup)) ==
                       std::vector<std::string>({intakeBin, "tags", "itk_000a0003", "--mb", mbid, "--discogs", "1234567",
                                                 "--json"}),
                   "tags with a release switch, online");
@@ -537,12 +543,12 @@ int main(void) {
             CliRequest byDir = req(CliCommand::Tags);
             byDir.releaseDir = "/Volumes/music/music.hq/Test Collection A/UAT Artist/UAT Artist - 2026 - 09 Placed";
             byDir.incomeFolders = {"/Volumes/music/income", "/Users/x/Music/fixture-income"};
-            CHECK(args(intake::buildInvocation(plainConfig(), byDir)) ==
+            CHECK(args(build(plainConfig(), byDir)) ==
                       std::vector<std::string>({intakeBin, "tags", "--release-dir", byDir.releaseDir, "--json"}),
                   "tags --release-dir, without --offline (Look up by audio)");
             byDir.offline = true;
-            CHECK(args(intake::buildInvocation(plainConfig(), byDir)).back() == "--json" &&
-                      args(intake::buildInvocation(plainConfig(), byDir))[4] == "--offline",
+            CHECK(args(build(plainConfig(), byDir)).back() == "--json" &&
+                      args(build(plainConfig(), byDir))[4] == "--offline",
                   "tags --release-dir --offline");
 
             // One release, its rules.
@@ -620,7 +626,7 @@ int main(void) {
             store.tagForm = intake::TagApplyForm::Choices;
             store.choicesFile = "/Users/x/Library/Caches/foo_jl_intake/tagchoices-1.json";
             store.rememberArtist = true;
-            CHECK(args(intake::buildInvocation(plainConfig(), store)) ==
+            CHECK(args(build(plainConfig(), store)) ==
                       std::vector<std::string>({intakeBin, "tag-apply", "itk_000a0003", "--choices", store.choicesFile,
                                                 "--remember-artist", "--json"}),
                   "store or write: --choices with --remember-artist");
@@ -630,7 +636,7 @@ int main(void) {
             preview.rememberArtist = false;
             preview.dryRun = true;
             preview.offline = true;
-            CHECK(args(intake::buildInvocation(plainConfig(), preview)) ==
+            CHECK(args(build(plainConfig(), preview)) ==
                       std::vector<std::string>({intakeBin, "tag-apply", "itk_000a0003", "--choices", store.choicesFile,
                                                 "--offline", "--dry-run", "--json"}),
                   "Preview: --choices --offline --dry-run");
@@ -642,7 +648,7 @@ int main(void) {
             better.discogsRelease = "1234567";
             better.dryRun = true;
             better.offline = true;
-            CHECK(args(intake::buildInvocation(plainConfig(), better)) ==
+            CHECK(args(build(plainConfig(), better)) ==
                       std::vector<std::string>({intakeBin, "tag-apply", "itk_000a0003", "--all-better", "--files-from",
                                                 "income", "--discogs", "1234567", "--offline", "--dry-run", "--json"}),
                   "Pick all better: --all-better --files-from --dry-run --offline");
@@ -660,19 +666,19 @@ int main(void) {
 
             CliRequest clear = req(CliCommand::TagApply, {"itk_000a0003"});
             clear.tagForm = intake::TagApplyForm::Clear;
-            CHECK(args(intake::buildInvocation(plainConfig(), clear)) ==
+            CHECK(args(build(plainConfig(), clear)) ==
                       v({"/opt/intake/bin/intake", "tag-apply", "itk_000a0003", "--clear", "--json"}),
                   "--clear");
             CliRequest undo = req(CliCommand::TagApply, {"itk_000a0009"});
             undo.tagForm = intake::TagApplyForm::Undo;
             undo.undoId = "u_0123456789ab";
-            CHECK(args(intake::buildInvocation(plainConfig(), undo)) ==
+            CHECK(args(build(plainConfig(), undo)) ==
                       v({"/opt/intake/bin/intake", "tag-apply", "itk_000a0009", "--undo", "u_0123456789ab", "--json"}),
                   "--undo");
             CliRequest recover = req(CliCommand::TagApply);
             recover.releaseDir = "/Volumes/music/music.hq/A/B";
             recover.tagForm = intake::TagApplyForm::Recover;
-            CHECK(args(intake::buildInvocation(plainConfig(), recover)) ==
+            CHECK(args(build(plainConfig(), recover)) ==
                       v({"/opt/intake/bin/intake", "tag-apply", "--release-dir", "/Volumes/music/music.hq/A/B",
                          "--recover", "--json"}),
                   "--recover by release dir");
@@ -718,7 +724,7 @@ int main(void) {
         init.targetRulesDir = "/Users/x/.config/intake/rules";
         init.specFile = specFile;
         init.specDirectory = specDir;
-        inv = intake::buildInvocation(plainConfig(), init);
+        inv = build(plainConfig(), init);
         CHECK(inv.status == BuildStatus::Ok, "init builds");
         CHECK(args(inv) == v({"/opt/intake/bin/intake", "init", "--rules-dir", "/Users/x/.config/intake/rules", "--spec",
                               "/Users/x/Library/Caches/foo_jl_intake/setupspec-4242-7.json", "--json"}),
@@ -726,7 +732,7 @@ int main(void) {
         CHECK(inv.commandClass == CommandClass::Mutating, "init: class Mutating");
         CliRequest initDry = init;
         initDry.dryRun = true;
-        inv = intake::buildInvocation(plainConfig(), initDry);
+        inv = build(plainConfig(), initDry);
         CHECK(args(inv) == v({"/opt/intake/bin/intake", "init", "--rules-dir", "/Users/x/.config/intake/rules", "--spec",
                               "/Users/x/Library/Caches/foo_jl_intake/setupspec-4242-7.json", "--dry-run", "--json"}),
               "init dry run argv");
@@ -739,25 +745,25 @@ int main(void) {
         boot.trees = {"/Volumes/music/fixture-library/music.hq"};
         boot.libraryRoots = {"/Volumes/music/fixture-library/music.hq", "/Volumes/music/fixture-library/music.uhq"};
         boot.targetRulesDir = "/Users/x/.config/intake/rules";
-        inv = intake::buildInvocation(plainConfig(), boot);
+        inv = build(plainConfig(), boot);
         CHECK(inv.status == BuildStatus::Ok, "bootstrap builds");
         CHECK(args(inv) == v({"/opt/intake/bin/intake", "bootstrap", "--tree", "/Volumes/music/fixture-library/music.hq",
                               "--out", "/Users/x/.config/intake/rules", "--json"}),
               "bootstrap argv, one tree");
         CHECK(inv.commandClass == CommandClass::Bootstrap, "bootstrap: class Bootstrap");
         boot.trees.push_back("/Volumes/music/fixture-library/music.uhq");
-        inv = intake::buildInvocation(plainConfig(), boot);
+        inv = build(plainConfig(), boot);
         CHECK(args(inv) == v({"/opt/intake/bin/intake", "bootstrap", "--tree", "/Volumes/music/fixture-library/music.hq",
                               "--tree", "/Volumes/music/fixture-library/music.uhq", "--out",
                               "/Users/x/.config/intake/rules", "--json"}),
               "bootstrap argv, two trees");
         for (const CliRequest &r : {init, initDry, boot}) {
-            const std::vector<std::string> a = args(intake::buildInvocation(plainConfig(), r));
+            const std::vector<std::string> a = args(build(plainConfig(), r));
             CHECK(std::find(a.begin(), a.end(), "--force") == a.end() &&
                       std::find(a.begin(), a.end(), "--prior-weight") == a.end(),
                   "never --force or --prior-weight");
         }
-        inv = intake::buildInvocation(plainConfig(), req(CliCommand::Doctor));
+        inv = build(plainConfig(), req(CliCommand::Doctor));
         CHECK(args(inv) == v({"/opt/intake/bin/intake", "doctor", "--json"}), "doctor argv");
         CHECK(inv.commandClass == CommandClass::ReadOnly, "doctor: read-only");
 
@@ -788,8 +794,8 @@ int main(void) {
         CHECK(initWith([](CliRequest &r) { r.offline = true; }), "init: a tag option");
         CHECK(initWith([](CliRequest &r) { r.collection = "[A]"; }), "init: a collection");
         CHECK(initWith([](CliRequest &r) { r.filters = {{"status", "new"}}; }), "init: a filter");
-        CHECK(intake::buildInvocation(plainConfig(), init).message.empty(), "the base init request is fine");
-        inv = intake::buildInvocation(plainConfig(), [&] { CliRequest r = init; r.targetRulesDir = "/"; return r; }());
+        CHECK(build(plainConfig(), init).message.empty(), "the base init request is fine");
+        inv = build(plainConfig(), [&] { CliRequest r = init; r.targetRulesDir = "/"; return r; }());
         CHECK(inv.message.rfind("refusing init: ", 0) == 0, "an init refusal reads \"refusing init: ...\"");
 
         auto bootWith = [&](auto change) {
@@ -867,7 +873,7 @@ int main(void) {
                 if (option == 3) r.trees = {"/Volumes/music/lib"};
                 if (option == 4) r.libraryRoots = {"/Volumes/music/lib"};
                 CHECK(intake::hasSetupOptions(r), "hasSetupOptions sees each option");
-                const CliInvocation refusedInv = intake::buildInvocation(plainConfig(), r);
+                const CliInvocation refusedInv = build(plainConfig(), r);
                 if (refusedInv.status == BuildStatus::Refused &&
                     refusedInv.message == std::string(intake::cliCommandName(cmd)) + " takes no setup options") {
                     refusedAll++;
@@ -896,7 +902,7 @@ int main(void) {
         c.cliPath = mock::mockPath();
         c.baseEnvironment = mock::mockEnv(state);
         assign.collection = "[A & B]";
-        inv = intake::buildInvocation(c, assign);
+        inv = build(c, assign);
         CHECK(inv.status == BuildStatus::Ok, "assign against the mock builds");
         CHECK_EQ(mock::runSync(inv.arguments, inv.environment), 0, "the mock accepted the call");
         CHECK(mock::lastLine(mock::callsLog(state)) ==
@@ -904,7 +910,7 @@ int main(void) {
               "calls.log shows --collection [A & B] as one literal argument");
 
         assign.collection = "Rock 'n' Roll; $(echo x) `id` * ?";
-        inv = intake::buildInvocation(c, assign);
+        inv = build(c, assign);
         CHECK_EQ(mock::runSync(inv.arguments, inv.environment), 0, "shell metacharacters: accepted");
         CHECK(mock::lastLine(mock::callsLog(state)) ==
                   "assign\titk_0000000e\t--collection\tRock 'n' Roll; $(echo x) `id` * ?\t--by\tuser\t--json",

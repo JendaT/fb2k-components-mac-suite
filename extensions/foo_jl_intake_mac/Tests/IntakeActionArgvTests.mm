@@ -15,6 +15,7 @@
 
 #include "intake/IntakeActionTable.h"
 #include "../src/Core/IntakeCommandArgs.h"
+#include "../src/Core/IntakePathChecks.h"
 #include "TestHarness.h"
 #include "intake/IntakeJson.h"
 
@@ -105,7 +106,7 @@ CliConfig cliConfig() {
 std::vector<std::string> argvFor(const ActionEntry &e, const std::string &reason = std::string()) {
     CliRequest request;
     if (!requestForEntry(e, reason, request)) return {"<no request>"};
-    CliInvocation inv = buildInvocation(cliConfig(), request);
+    CliInvocation inv = buildInvocation(cliConfig(), request, cliFilesOnDisk());
     if (inv.status != BuildStatus::Ok) return {"<" + inv.message + ">"};
     return inv.arguments;
 }
@@ -358,9 +359,9 @@ static void testGcGuard() {
 
     CliRequest bare;
     bare.command = CliCommand::Gc;
-    CHECK(buildInvocation(cliConfig(), bare).status == BuildStatus::Refused, "IntakeCommandArgs refuses gc with no ids");
+    CHECK(buildInvocation(cliConfig(), bare, cliFilesOnDisk()).status == BuildStatus::Refused, "IntakeCommandArgs refuses gc with no ids");
     bare.dryRun = true;
-    CHECK(buildInvocation(cliConfig(), bare).status == BuildStatus::Refused, "and gc --dry-run with no ids");
+    CHECK(buildInvocation(cliConfig(), bare, cliFilesOnDisk()).status == BuildStatus::Refused, "and gc --dry-run with no ids");
     bool anyAll = false;
     for (const std::string &arg : argvFor(e)) anyAll = anyAll || arg == "--all" || arg.rfind("--all", 0) == 0;
     CHECK(!anyAll, "never --all");
@@ -413,7 +414,7 @@ static void testResumeAgreement() {
         CliRequest resume;
         resume.command = CliCommand::Resume;
         resume.ids = {"itk_00000011"};
-        const bool built = buildInvocation(config, resume).status == BuildStatus::Ok;
+        const bool built = buildInvocation(config, resume, cliFilesOnDisk()).status == BuildStatus::Ok;
         if (!cliSupportsCommand(vi, CliCommand::Resume) || built) agreed++;
     }
     CHECK_EQ(agreed, (int)(sizeof versions / sizeof versions[0]),

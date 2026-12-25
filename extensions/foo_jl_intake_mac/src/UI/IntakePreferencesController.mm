@@ -133,6 +133,7 @@
 #include "../Integration/IntakeSetupFlow.h"
 
 #include "../Core/IntakeCommandArgs.h"
+#include "../Core/IntakeEnvironment.h"
 #include "../Core/IntakeLinkReader.h"
 #include "intake/IntakeLoadPolicy.h"
 #include "intake/IntakeMountAliases.h"
@@ -245,7 +246,7 @@ PathHints ComputePathHints(const std::string &cli, const std::string &bun, const
     h.script = isScriptCliPath(cli);
     h.cli = cli.empty() ? PathCheck::Empty : checkCliPath(cli);
     h.bun = bun.empty() ? PathCheck::Empty : checkExecutable(bun);
-    h.autoBun = findBun(defaultBunSearchDirs(environment));
+    h.autoBun = findBun(defaultBunSearchDirs(environment), cliFilesOnDisk());
     h.rules = rules.empty() ? PathCheck::Empty : checkDirectory(rules);
     return h;
 }

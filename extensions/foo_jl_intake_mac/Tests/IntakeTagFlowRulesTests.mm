@@ -33,6 +33,7 @@
 #include "intake/IntakeErrorMap.h"
 #include "../src/Core/IntakeTagFlowRules.h"
 #include "JsonTestSupport.h"
+#include "../src/Core/IntakePathChecks.h"
 #include "TestHarness.h"
 
 #include <sys/stat.h>
@@ -65,7 +66,7 @@ CliInvocation build(const CliRequest &r) {
     config.baseEnvironment = std::vector<std::string>{"HOME=/Users/x"};
     config.cliVersion = "0.4.0";
     config.cliListsCommands = true;
-    return buildInvocation(config, r);
+    return buildInvocation(config, r, cliFilesOnDisk());
 }
 
 EnvelopeResult failed(const std::string &code, const std::string &msg = "fixture message") {

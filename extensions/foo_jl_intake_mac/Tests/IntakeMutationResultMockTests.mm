@@ -20,6 +20,7 @@
 #include "intake/IntakeRootErrors.h"
 #include "intake/IntakeStatusModel.h"
 #include "MockCliSupport.h"
+#include "../src/Core/IntakePathChecks.h"
 #include "TestHarness.h"
 
 #include <cstdlib>
@@ -47,7 +48,7 @@ static std::string runMock(const std::string &state, CliRequest request, CliOutc
     config.baseEnvironment = mock::mockEnv(state);
     config.cliVersion = "0.3.0";
     config.cliListsCommands = true;
-    CliInvocation inv = buildInvocation(config, request);
+    CliInvocation inv = buildInvocation(config, request, cliFilesOnDisk());
     if (inv.status != BuildStatus::Ok) return "build: " + inv.message;
     std::string stdoutText;
     const int code = mock::runCapture(inv.arguments, inv.environment, stdoutText);

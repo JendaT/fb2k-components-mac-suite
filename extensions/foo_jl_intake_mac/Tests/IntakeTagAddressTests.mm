@@ -19,6 +19,7 @@
 #import <Foundation/Foundation.h>
 
 #include "../src/Core/IntakeTagAddress.h"
+#include "../src/Core/IntakePathChecks.h"
 #include "TestHarness.h"
 
 #include <string>
@@ -191,9 +192,9 @@ static void testIncomeGuard() {
     config.cliPath = "/opt/intake/bin/intake";
     config.baseEnvironment = std::vector<std::string>{"PATH=/usr/bin:/bin"};
     config.bunSearchDirs = {"/nonexistent-bun-dir"};
-    CHECK(buildInvocation(config, req).status == BuildStatus::Refused, "IntakeCommandArgs refuses it too");
+    CHECK(buildInvocation(config, req, cliFilesOnDisk()).status == BuildStatus::Refused, "IntakeCommandArgs refuses it too");
     req.releaseDir = mapped("/Volumes/music/music.hq/A", m);
-    CHECK(buildInvocation(config, req).status == BuildStatus::Ok, "a library folder passes");
+    CHECK(buildInvocation(config, req, cliFilesOnDisk()).status == BuildStatus::Ok, "a library folder passes");
 }
 
 static void testFindRecordOffered() {

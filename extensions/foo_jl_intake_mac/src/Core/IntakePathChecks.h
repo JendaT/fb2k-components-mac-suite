@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "IntakeNames.h"
+#include "IntakeCommandArgs.h"
 #include "intake/IntakeSettingsParse.h"
 
 namespace intake JL_HIDDEN {
@@ -33,7 +34,7 @@ PathCheck checkDirectory(const std::string &path);
 // executable one.
 PathCheck checkCliPath(const std::string &path);
 
-// The first candidate that is an executable file, or "".
-std::string findBun(const std::vector<std::string> &searchDirs);
+// isExecutableFile and isReadableFile, for buildInvocation and findBun.
+const CliFiles &cliFilesOnDisk();
 
 } // namespace intake

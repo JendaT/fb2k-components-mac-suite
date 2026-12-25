@@ -5,13 +5,10 @@
 
 #include "IntakeCommandArgs.h"
 
-#include "IntakePathChecks.h"
 #include "intake/IntakeSemver.h"
 
 #include <algorithm>
 #include <unordered_set>
-
-extern char **environ;
 
 namespace intake JL_HIDDEN {
 
@@ -311,12 +308,6 @@ CommandClass commandClass(const CliRequest &request) {
     return CommandClass::Mutating;  // init, its dry run included
 }
 
-std::vector<std::string> processEnvironmentSnapshot() {
-    std::vector<std::string> env;
-    for (char **e = environ; e && *e; e++) env.emplace_back(*e);
-    return env;
-}
-
 bool isSidecarId(std::string_view text) {
     if (text.size() != 12 || text.substr(0, 4) != "itk_") return false;
     for (char c : text.substr(4)) {
@@ -399,7 +390,14 @@ bool isLexicallyCleanAbsolute(std::string_view path) {
     return true;
 }
 
-CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request) {
+std::string findBun(const std::vector<std::string> &searchDirs, const CliFiles &files) {
+    for (const std::string &candidate : bunCandidates(searchDirs)) {
+        if (files.isExecutable(candidate)) return candidate;
+    }
+    return std::string();
+}
+
+CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request, const CliFiles &files) {
     std::string problem = checkRequest(request);
     if (!problem.empty()) return refused(problem);
     if (request.command == CliCommand::Resume && !config.cliListsCommands &&
@@ -443,7 +441,7 @@ CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request
     std::string bun;
     bool probe = config.bunPath.empty();
     if (!probe) {
-        if (config.bunPath[0] == '/' && isExecutableFile(config.bunPath)) {
+        if (config.bunPath[0] == '/' && files.isExecutable(config.bunPath)) {
             bun = config.bunPath;
         } else if (script) {
             return noCli("bun is not an executable file: " + config.bunPath);
@@ -451,11 +449,11 @@ CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request
             probe = true;
         }
     }
-    if (probe) bun = findBun(config.bunSearchDirs.empty() ? defaultBunSearchDirs(env) : config.bunSearchDirs);
+    if (probe) bun = findBun(config.bunSearchDirs.empty() ? defaultBunSearchDirs(env) : config.bunSearchDirs, files);
 
     if (script) {
         if (bun.empty()) return noCli("bun was not found; it is needed to run " + cli);
-        if (!isReadableFile(cli)) return noCli("the intake CLI script is not a readable file: " + cli);
+        if (!files.isReadable(cli)) return noCli("the intake CLI script is not a readable file: " + cli);
         inv.executable = bun;
         inv.arguments = {bun, cli};
     } else {

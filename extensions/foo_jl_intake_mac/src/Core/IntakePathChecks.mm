@@ -62,11 +62,9 @@ PathCheck checkCliPath(const std::string &path) {
     return isScriptCliPath(path) ? checkReadableFile(path) : checkExecutable(path);
 }
 
-std::string findBun(const std::vector<std::string> &searchDirs) {
-    for (const std::string &candidate : bunCandidates(searchDirs)) {
-        if (isExecutableFile(candidate)) return candidate;
-    }
-    return std::string();
+const CliFiles &cliFilesOnDisk() {
+    static const CliFiles files{isExecutableFile, isReadableFile};
+    return files;
 }
 
 } // namespace intake

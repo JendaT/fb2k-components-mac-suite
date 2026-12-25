@@ -6,6 +6,7 @@
 #include "IntakeCliRunner.h"
 
 #include "IntakeCliChoice.h"
+#include "IntakePathChecks.h"
 #include "intake/IntakeLog.h"
 
 #include <cstdio>
@@ -87,7 +88,7 @@ bool startCliCommand(ProcessRunner &runner, const CliConfig &config, const CliRe
                      const CliRunOptions &options, dispatch_queue_t queue,
                      CliBudgetHandler onBudget, CliCompletion completion, std::string *refusal) {
     const CliCommand command = request.command;
-    CliInvocation inv = buildInvocation(config, request);
+    CliInvocation inv = buildInvocation(config, request, cliFilesOnDisk());
 
     if (inv.status == BuildStatus::Ok && commandClassUsesFiles(inv.commandClass) &&
         options.outputDirectory.empty()) {
