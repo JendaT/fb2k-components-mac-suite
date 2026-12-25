@@ -147,8 +147,9 @@ bool isContinuation(unsigned char c) {
 // CR LF). Text that is not valid UTF-8 keeps `cut`.
 size_t composedStart(const std::string &s, size_t cut) {
     if (cut == 0 || static_cast<unsigned char>(s[cut]) < 0x80 || !jl::text::isValidUtf8(s)) return cut;
-    const size_t before = jl::text::previousCharacter(s, cut);
-    return jl::text::nextCharacter(s, before) > cut ? before : cut;
+    size_t next = cut + 1;
+    while (next < s.size() && isContinuation(static_cast<unsigned char>(s[next]))) next++;
+    return jl::text::previousCharacter(s, next);
 }
 
 bool startsWith(const std::string &s, const std::string &prefix) {
