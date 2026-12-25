@@ -57,6 +57,7 @@ static void testParts() {
     const jl::Services &s = parts->services;
     CHECK(s.clock && s.files && s.text && s.prompts && s.log, "the services");
     CHECK(s.executor.get() == &simplaylist::hostExecutor() && s.settings.get() == &simplaylist::hostSettings(), "the component's own");
+    CHECK(parts->closing == &simplaylist::hostQuitGate(), "the gate that quitting closes");
     CHECK(parts->columns == &simplaylist::columnStore(), "the stored columns that the panels here read");
     CHECK(parts->notices == &simplaylistNotices() && parts->browsing == &simplaylist::browsingVerbs() &&
               parts->kinds == &simplaylist::playlistKindsReader() && parts->layouts == &simplaylist::profileLayouts() &&

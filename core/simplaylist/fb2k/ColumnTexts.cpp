@@ -43,9 +43,8 @@ void ColumnTexts::setRowsColumns(columns::Columns shown) {
 
 std::string ColumnTexts::textOf(const Script &script, size_t playlist, size_t row, int64_t queueStyle) {
     if (script.is_valid()) {
-        std::string text = TitleFormatHelper::formatWithPlaylistContext(playlist, row, script);
-        // Tags of a damaged file. The row shows nothing there.
-        return jl::text::isValidUtf8(text) ? text : std::string();
+        // Tags of a damaged file. The row shows nothing there, unless a Latin-1 copyright sign is all that's wrong.
+        return jl::text::decodeLikeNSString(TitleFormatHelper::formatWithPlaylistContext(playlist, row, script)).value_or(std::string());
     }
     if (!m_queue) m_queue = queuePositions();
     const auto found = m_queue->find(row);

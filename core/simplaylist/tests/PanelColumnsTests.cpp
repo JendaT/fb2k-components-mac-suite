@@ -314,6 +314,27 @@ void testGroupColumn() {
     CHECK_EQ(world.width(), 160, "nothing after it");
 }
 
+void testGroupColumnWaits() {
+    g_context = "group column, waiting";
+    World world;
+    Panel panel(world);
+    world.executor->setTracking(true);
+    panel.columns.groupScrolled(110);
+    world.executor->advance(Millis(1000));
+    CHECK_EQ(world.width(), 80, "a scroll doesn't end under an open menu");
+    world.executor->setTracking(false);
+    world.executor->advance(Millis(0));
+    CHECK_EQ(world.width(), 110, "but right after it");
+
+    panel.columns.groupResized(120);
+    happened();
+    panel.columns.setGroupHidden(true, true);
+    world.closing.beginShutdown();
+    world.executor->runMain();
+    HAPPENED("a notice that was to come later isn't told once the quit has begun", {});
+    CHECK_EQ(world.width(), 120, "the width was stored before");
+}
+
 void testHolds() {
     g_context = "preview";
     World world;
@@ -326,6 +347,9 @@ void testHolds() {
     panel.gutter = 0.5;
     panel.columns.refit();
     CHECK(panel.redraws == 1 && panel.documents == 1, "too little for a redraw, but the document follows");
+    panel.gutter = 16;
+    panel.columns.refit();
+    CHECK_TEXT(panel.shown(), "Title 200, Artist 144*, Duration 60", "the decorations' gutter is no room for columns");
     panel.gutter = 0;
     panel.columns.refit();
 
@@ -378,6 +402,11 @@ void testNoticesAndRows() {
     host().texts["rows_columns"] = R"({"schema":2,"columns":[{"id":"builtin.album","name":"Album","pattern":"%album%","width":90,"alignment":"left"}]})";
     world.notices.post({.kind = Notice::Kind::Columns, .columns = Notice::Columns::Rows});
     HAPPENED("another set is shown", {"told rows", "rows Album 90"});
+    world.notices.post({.kind = Notice::Kind::Columns, .columns = Notice::Columns::Rows});
+    HAPPENED("the same set isn't shown again", {"told rows"});
+    host().texts["rows_columns"] = R"({"schema":2,"columns":[{"id":"builtin.album","name":"Album","pattern":"%album%","width":90,"alignment":"right"}]})";
+    world.notices.post({.kind = Notice::Kind::Columns, .columns = Notice::Columns::Rows});
+    HAPPENED("one aligned otherwise is", {"told rows", "rows Album 90"});
     host().unreadable = {"rows_columns"};
     world.notices.post({.kind = Notice::Kind::Columns, .columns = Notice::Columns::Rows});
     CHECK_TEXT(textOf(*panel.columns.rows()), "Album 90", "a read that fails changes nothing");
@@ -394,6 +423,7 @@ int main() {
     testHeader();
     testMenu();
     testGroupColumn();
+    testGroupColumnWaits();
     testHolds();
     testNoticesAndRows();
     TEST_MAIN_END();

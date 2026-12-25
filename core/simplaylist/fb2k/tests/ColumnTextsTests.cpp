@@ -52,6 +52,8 @@ struct Rig {
             const std::string &pattern = static_cast<const FakeScript *>(script)->pattern;
             if (pattern == "bad") return std::string("\xFF\xFE");
             if (pattern == "none") return std::string("?");
+            if (pattern == "sign") return std::string("\xA9 2004 Label");
+            if (pattern == "mark") return std::string("\xEF\xBB\xBFLabel");
             return pattern + std::to_string(item);
         };
     }
@@ -114,6 +116,15 @@ TEST(rowsTexts) {
     CHECK_EQ(FakeCompiler::compiled, 5);
     rig.texts.setRowsColumns({});
     CHECK_EQ(rig.rows(0), "%title%0|[%artist%]0");
+}
+
+// As NSString reads them: a Latin-1 copyright sign alone leaves the rest of the tag, and a byte order mark isn't text.
+TEST(damagedTags) {
+    Rig rig;
+    rig.texts.setColumns({column("sign"), column("mark"), column("bad")});
+    CHECK_EQ(rig.list(0), "\xEF\xBF\xBD 2004 Label|Label|-");
+    rig.texts.setRowsColumns({column("sign", "builtin.album"), column("mark", "custom.1")});
+    CHECK_EQ(rig.rows(0), "%title%0|[%artist%]0|\xEF\xBF\xBD 2004 Label|Label");
 }
 
 TEST(queuePlaces) {

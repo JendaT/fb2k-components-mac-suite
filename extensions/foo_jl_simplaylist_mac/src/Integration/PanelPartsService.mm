@@ -8,6 +8,7 @@
 #import "../Core/AlbumArtCache.h"
 #import "../Core/ColumnDefinitionStore.h"
 #import "../Core/SimPlaylistNotifications.h"
+#include "../Core/ShutdownGate.h"
 #include "HostServices.h"
 #include "LayoutCache.h"
 #import "PlaylistCallbacks.h"
@@ -46,6 +47,7 @@ std::shared_ptr<const jl::simplaylist::PanelParts> panelParts() {
     static const auto *const parts = [] {
         auto made = std::make_shared<jl::simplaylist::PanelParts>();
         made->services = services();
+        made->closing = &hostQuitGate();
         made->notices = &simplaylistNotices();
         made->columns = &columnStore();
         made->covers = &artCacheEngine();
