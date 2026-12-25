@@ -25,7 +25,7 @@
 //  Go to the album or artist (S43, K6): the element that runs a navigation from a panel (navigationOwner), among those the
 //  user can reach (searchReachable), by core/simplaylist/BrowserLinks.h's order.
 //
-//  AppKit only, no SDK. Main thread.
+//  The steps and the keys are core/simplaylist/SearchKeys.h's. AppKit only, no SDK. Main thread.
 //
 
 #pragma once
@@ -33,7 +33,9 @@
 #import <AppKit/AppKit.h>
 
 #include "simplaylist/BrowserLinks.h"
+#include "simplaylist/SearchKeys.h"
 #include "../Core/CoreNames.h"
+#include "../../../../shared/mac/Bridge.h"
 
 #include <optional>
 #include <vector>
@@ -60,19 +62,6 @@ inline void eachSearchMenuItem(NSMenu *_Nullable menu, void (NS_NOESCAPE ^visit)
             if (stop) return;
         }
     }
-}
-
-// Cmd+Shift+F's next step (design S37), from whether a jl_search shows in the window and whether the shell has been asked
-// for its page this time.
-enum class SearchPageStep {
-    FocusField,   // the window's jl_search field, its text selected
-    RequestPage,  // ask the shell for its jl_search page, then ask again on the next run-loop turn
-    CoreSearch,   // foobar2000's search item
-};
-
-inline SearchPageStep searchPageStep(bool hasSearchInWindow, bool pageRequested) {
-    if (hasSearchInWindow) return SearchPageStep::FocusField;
-    return pageRequested ? SearchPageStep::CoreSearch : SearchPageStep::RequestPage;
 }
 
 }  // namespace simplaylist
@@ -145,15 +134,15 @@ inline id<SimPlaylistSearchFieldOwner> _Nullable backOwner(NSWindow *_Nullable w
     return nil;
 }
 
-// Whether a navigation may go through that element (S43, K6): its view is in a visible window, and the user can see a
-// Browser panel, or the view is hidden there, as the shell hides the pages that aren't selected, so it can bring the
-// element's page up. One whose page was asked for in vain counts again once the user has seen it.
+// Whether a navigation may go through that element (S43, K6).
 inline bool searchReachable(id<SimPlaylistSearchFieldOwner> _Nullable owner, bool browserVisible) {
     if (![owner respondsToSelector:@selector(navigateTo:)]) return false;
     NSView *view = [owner searchFieldOwnerView];
-    if (!view.window.isVisible) return false;
-    if (browserVisible) return true;
-    return view.isHiddenOrHasHiddenAncestor && !([owner respondsToSelector:@selector(pageUnanswered)] && [owner pageUnanswered]);
+    return jl::simplaylist::searchReachable(
+        {.inVisibleWindow = view.window.isVisible == YES,
+         .hidden = view.isHiddenOrHasHiddenAncestor == YES,
+         .pageUnanswered = [owner respondsToSelector:@selector(pageUnanswered)] && [owner pageUnanswered]},
+        browserVisible);
 }
 
 inline bool anySearchReachable(bool browserVisible) {
@@ -184,51 +173,37 @@ inline id<SimPlaylistSearchFieldOwner> _Nullable navigationOwner(NSView *_Nullab
     return at ? owners[*at] : nil;
 }
 
-// Back's next step, from whether there is such an element, whether the user can see it, and whether the shell has been
-// asked for its page this time.
-enum class BackStep {
-    Back,         // the element's backFromBrowser
-    RequestPage,  // ask the shell for its jl_search page, then ask again on the next run-loop turn
-    Nothing,
-};
-
-inline BackStep backStep(bool hasOwner, bool ownerShows, bool pageRequested) {
-    if (!hasOwner) return BackStep::Nothing;
-    if (ownerShows) return BackStep::Back;
-    return pageRequested ? BackStep::Nothing : BackStep::RequestPage;
+// A key event as SearchKeys.h reads it: its first character without the modifiers, whatever they make of it. No key for a
+// dead one, for any other event and for nil.
+inline jl::KeyInput searchKeyInput(NSEvent *_Nullable event) {
+    if (event.type != NSEventTypeKeyDown && event.type != NSEventTypeKeyUp) return {};
+    NSString *characters = event.charactersIgnoringModifiers;
+    if (characters.length == 0) return {};
+    const unichar first = [characters characterAtIndex:0];
+    const jl::Key key = first == NSDeleteCharacter || first == NSBackspaceCharacter ? jl::Key::Backspace
+                        : first == NSDeleteFunctionKey                              ? jl::Key::Delete
+                                                                                    : jl::Key::Character;
+    return {.key = key, .text = jl::str(characters), .modifiers = jl::modifiers(event.modifierFlags), .repeat = event.isARepeat == YES};
 }
 
-// A key event of Backspace, as either character a keyboard gives, or with forward also forward delete; any modifiers.
+// A key event of Backspace, or with forward also forward delete; any modifiers.
 inline bool isDeleteKeyEvent(NSEvent *_Nullable event, bool forward) {
-    if (event.type != NSEventTypeKeyDown && event.type != NSEventTypeKeyUp) return false;
-    NSString *characters = event.charactersIgnoringModifiers;
-    if (characters.length == 0) return false;
-    const unichar key = [characters characterAtIndex:0];
-    return key == NSDeleteCharacter || key == NSBackspaceCharacter || (forward && key == NSDeleteFunctionKey);
+    return isDeleteKey(searchKeyInput(event), forward);
 }
 
 // Back's key in a panel showing the Browser: a fresh press of Backspace.
 inline bool isBackKey(NSEvent *_Nullable event) {
-    return event.type == NSEventTypeKeyDown && isDeleteKeyEvent(event, false) && !event.isARepeat;
-}
-
-// Whether the event is the F key with exactly these of the four modifiers.
-inline bool isFKeyWith(NSEvent *_Nullable event, NSEventModifierFlags modifiers) {
-    if (event.type != NSEventTypeKeyDown) return false;
-    const NSEventModifierFlags four = NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption |
-                                      NSEventModifierFlagControl;
-    return (event.modifierFlags & four) == modifiers &&
-           [event.charactersIgnoringModifiers caseInsensitiveCompare:@"f"] == NSOrderedSame;
+    return event.type == NSEventTypeKeyDown && isBackToResultsKey(searchKeyInput(event));
 }
 
 // Cmd+F, as a key equivalent: the F key with Command alone of the four modifiers. jl_search's field takes it.
 inline bool isSearchKeyEquivalent(NSEvent *_Nullable event) {
-    return isFKeyWith(event, NSEventModifierFlagCommand);
+    return event.type == NSEventTypeKeyDown && isSearchFieldKey(searchKeyInput(event));
 }
 
 // Cmd+Shift+F (design S37): the F key with Command and Shift alone of the four.
 inline bool isSearchPageShortcut(NSEvent *_Nullable event) {
-    return isFKeyWith(event, NSEventModifierFlagCommand | NSEventModifierFlagShift);
+    return event.type == NSEventTypeKeyDown && isSearchPageKey(searchKeyInput(event));
 }
 
 // The first search item: the one Cmd+Shift+F's last step runs. nil when there's none.
