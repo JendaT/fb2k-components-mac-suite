@@ -534,8 +534,8 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
-  into the tags of file://~/Album/song.mp3: Front 61
   footer: hidden
+  into the tags of file://~/Album/song.mp3: Front 61
   hero fetch of A, start Front Cover, keep -1
   file Album/cover.jpg: 61
 - found: booklet
@@ -704,8 +704,8 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
-  into the tags of file://~/Café 100% #1/song.mp3: Back 60
   footer: hidden
+  into the tags of file://~/Café 100% #1/song.mp3: Back 60
   hero fetch of A, start Front Cover, keep -1
   file Café 100% #1/back.jpg: 60
   it is there
@@ -738,9 +738,9 @@
   question on the window: Save picture / This track isn't in a folder on a disk, so its cover can only be saved elsewhere. / [Save As...] [Cancel]
   answered: Save As...
   search: cancelled
+  footer: hidden
   save panel on the window: Save Artwork, in no folder, as cover.jpg, public.jpeg
   answered: ~/Elsewhere/mine.jpg
-  footer: hidden
   hero fetch of A, start Front Cover, keep -1
   file Elsewhere/mine.jpg: 60
 - found: back
@@ -816,9 +816,9 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
+  footer: hidden
   save panel by itself: Save Artwork, in ~/Album, as icon.jpg, public.jpeg
   answered: Cancel
-  footer: hidden
 - both
 - found: icon
   footer: thumbnails 10 of icon
@@ -831,8 +831,8 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
-  into the tags of file://~/Album/song.mp3: Icon 62
   footer: hidden
+  into the tags of file://~/Album/song.mp3: Icon 62
   hero fetch of A, start Front Cover, keep -1
   file Album/icon.jpg: 62
 - something else
@@ -949,9 +949,9 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
+  footer: hidden
   save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
   answered: ~/Elsewhere/mine.jpg
-  footer: hidden
   hero fetch of A, start Front Cover, keep -1
 - found: back
   footer: thumbnails 10 of back
@@ -969,9 +969,9 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
+  footer: hidden
   save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
   answered: Cancel
-  footer: hidden
 - found: back
   footer: thumbnails 10 of back
 - a click on small picture 0
@@ -988,9 +988,9 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
+  footer: hidden
   save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
   answered: ~/Album/mine.jpg
-  footer: hidden
   question on the window: Artwork Not Saved / Not saved: mine.jpg (the folder or a file in it can't be written to). / [OK]
   answered: OK
 - with the tags
@@ -1010,10 +1010,10 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
+  footer: hidden
   save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
   answered: ~/Elsewhere/mine.jpg
   into the tags of file://~/Album/song.mp3: Back 63
-  footer: hidden
   hero fetch of A, start Front Cover, keep -1
   file Elsewhere/mine.jpg: 63
 - found: back
@@ -1032,9 +1032,9 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
+  footer: hidden
   save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
   answered: Cancel
-  footer: hidden
 - the tags fail
 - found: back
   footer: thumbnails 10 of back
@@ -1052,8 +1052,8 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
-  into the tags of file://~/Album/song.mp3: Back 64
   footer: hidden
+  into the tags of file://~/Album/song.mp3: Back 64
   question on the window: Artwork Partially Saved / Saved back.jpg. Not embedded: Reason 1. / [OK]
   answered: OK
   hero fetch of A, start Front Cover, keep -1
@@ -1074,9 +1074,9 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Replace
   search: cancelled
+  footer: hidden
   to the Trash: ~/Album/old-back.jpg
   into the tags of file://~/Album/song.mp3: Back 64
-  footer: hidden
   question on the window: Artwork Partially Saved / Saved back.jpg. Not embedded: Reason 2. / [OK]
   answered: OK
   hero fetch of A, start Front Cover, keep -1
@@ -1096,9 +1096,9 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Replace
   search: cancelled
+  footer: hidden
   to the Trash: ~/Album/old-back.jpg
   into the tags of file://~/Album/song.mp3: Back 64
-  footer: hidden
   question on the window: Artwork Partially Saved / Saved back.jpg. Not embedded: Reason 4. / [OK]
   answered: OK
   hero fetch of A, start Front Cover, keep -1
@@ -1137,8 +1137,6 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
-  search: cancelled
-  footer: hidden
   hero fetch of B, start Front Cover, keep -1
   file Album/back.jpg: 60
   hero: slideshow stopped
@@ -1179,8 +1177,6 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
-  search: cancelled
-  footer: hidden
   file Album/back.jpg: 65
   search: cancelled
   footer: hidden
@@ -1207,8 +1203,6 @@
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
-  search: cancelled
-  footer: hidden
   file Album/cover.jpg: 65
   hero: slideshow stopped
 == the panel goes while the question is there
@@ -1349,9 +1343,9 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Replace
   search: cancelled
+  footer: hidden
   folder panel by itself: Choose folder for 2 remaining images, in ~/Album, folders, new ones
   answered: ~/Elsewhere
-  footer: hidden
   alert on the window: Artwork Saved / Saved cover.jpg and back.jpg in "Elsewhere". / [OK]
   answered: OK
   hero fetch of A, start Front Cover, keep -1
@@ -1380,11 +1374,11 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Replace
   search: cancelled
+  footer: hidden
   folder panel by itself: Choose folder for 2 remaining images, in ~/Album, folders, new ones
   answered: ~/Album
   question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album"||This folder already has cover.jpg (80 x 20) and back.jpg (81 x 20). Replace both?||The old pictures go to the Trash. / [Replace] [Cancel]
   answered: Replace
-  footer: hidden
   question on the window: Artwork Not Saved / Not saved: cover.jpg (the folder or a file in it can't be written to) and back.jpg (the folder or a file in it can't be written to). / [OK]
   answered: OK
 - found: front back
@@ -1410,9 +1404,9 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Replace
   search: cancelled
+  footer: hidden
   folder panel by itself: Choose folder for 2 remaining images, in ~/Album, folders, new ones
   answered: Cancel
-  footer: hidden
 == one of them can't
 - found: front back
   footer: thumbnails 10 of front 10 of back
@@ -1437,9 +1431,9 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
+  footer: hidden
   folder panel by itself: Choose folder for 1 remaining images, in ~/Album, folders, new ones
   answered: ~/Other album
-  footer: hidden
   alert on the window: Artwork Saved / Saved cover.jpg. Saved back.jpg in "Other album". / [OK]
   answered: OK
   hero fetch of A, start Front Cover, keep -1
@@ -1468,10 +1462,10 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Replace
   search: cancelled
+  footer: hidden
   to the Trash: ~/Album/old-cover.jpg
   folder panel by itself: Choose folder for 1 remaining images, in ~/Album, folders, new ones
   answered: ~/Elsewhere
-  footer: hidden
   question on the window: Artwork Partially Saved / Saved cover.jpg. Not saved: back.jpg (something else has this name). / [OK]
   answered: OK
   hero fetch of A, start Front Cover, keep -1
@@ -1498,10 +1492,10 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Replace
   search: cancelled
+  footer: hidden
   to the Trash: ~/Album/old-cover.jpg
   folder panel by itself: Choose folder for 1 remaining images, in ~/Album, folders, new ones
   answered: Cancel
-  footer: hidden
   question on the window: Artwork Partially Saved / Saved cover.jpg. Not saved: back.jpg (something else has this name). / [OK]
   answered: OK
   hero fetch of A, start Front Cover, keep -1
@@ -1532,8 +1526,6 @@
   footer: hidden
   hero: no track, as a track
   answered: Save
-  search: cancelled
-  footer: hidden
   alert on the window: Artwork Saved / Saved cover.jpg and back.jpg. / [OK]
   answered: OK
   file Album/back.jpg: 87
@@ -1570,10 +1562,8 @@
   footer: hidden
   hero: no track, as a track
   answered: Replace
-  search: cancelled
   folder panel by itself: Choose folder for 2 remaining images, in ~/Album, folders, new ones
   answered: Cancel
-  footer: hidden
   search: cancelled
   footer: hidden
   hero: text A / A artist / A album
@@ -1606,11 +1596,9 @@
   footer: hidden
   hero: no track, as a track
   answered: Replace
-  search: cancelled
   to the Trash: ~/Album/old-cover.jpg
   folder panel by itself: Choose folder for 1 remaining images, in ~/Album, folders, new ones
   answered: Cancel
-  footer: hidden
   question on the window: Artwork Partially Saved / Saved cover.jpg. Not saved: back.jpg (something else has this name). / [OK]
   answered: OK
   file Album/cover.jpg: 90
@@ -1649,9 +1637,9 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
+  footer: hidden
   into the tags of file://~/Album/song.mp3: Front 80
   into the tags of file://~/Album/song.mp3: Back 81
-  footer: hidden
   question on the window: Artwork Partially Saved / Saved cover.jpg and back.jpg. Embedded Back in "song.mp3". Not embedded: Front (Reason). / [OK]
   answered: OK
   hero fetch of A, start Front Cover, keep -1
@@ -1676,9 +1664,9 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
+  footer: hidden
   into the tags of file://~/Album/song.mp3: Front 82
   into the tags of file://~/Album/song.mp3: Back 83
-  footer: hidden
   alert on the window: Artwork Saved / Embedded in "song.mp3". / [OK]
   answered: OK
   hero fetch of A, start Front Cover, keep -1
@@ -1701,8 +1689,8 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
-  into the tags of file://~/Album/song.mp3: Front 84
   footer: hidden
+  into the tags of file://~/Album/song.mp3: Front 84
   question on the window: Artwork Partially Saved / Embedded Front in "song.mp3". Not embedded: Booklet (tags have no place for it). / [OK]
   answered: OK
   hero fetch of A, start Front Cover, keep -1
@@ -1724,9 +1712,9 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
+  footer: hidden
   into the tags of file://~/Album/song.mp3: Front 86
   into the tags of file://~/Album/song.mp3: Back 87
-  footer: hidden
   question on the window: Artwork Partially Saved / Embedded Back in "song.mp3". Not embedded: Front (Reason). / [OK]
   answered: OK
   hero fetch of A, start Front Cover, keep -1
@@ -1748,9 +1736,9 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
+  footer: hidden
   into the tags of file://~/Album/song.mp3: Front 88
   into the tags of file://~/Album/song.mp3: Back 89
-  footer: hidden
   question on the window: Artwork Not Saved / Not embedded: Reason. / [OK]
   answered: OK
   hero: slideshow stopped

@@ -20,9 +20,12 @@ public:
 
     void start(const std::optional<TrackInfo>& track);             // none: nothing happens. What was found before stays if the track can't be searched for
     void cancel();                                                 // by the user. The results stay, and the downloads it ends show them once more
-    void stop();                                                   // a save has begun. The results stay, and the footer as it is
     void clear();                                                  // another track
-    void forgetResults();                                          // a search that is under way brings new ones
+
+    // Which search the results are from. A save that began with them closes only that one, as another may have come since.
+    using Id = std::uint64_t;
+    Id id() const { return id_; }
+    void close(Id id, bool forget);                                // ends it and hides the footer. The results stay, unless they are to be forgotten
 
     std::vector<RemoteArtwork> results() const;
     const TrackInfo& track() const { return track_; }                // the one that the results are for, whatever the panel shows by now
@@ -31,11 +34,13 @@ public:
 private:
     AnyPicture thumbnail(SharedBytes bytes) override;
     void showThumbnails(const std::vector<ThumbnailStrip::Item>& items) override;
+    void forgetResults();
 
     PanelFooter& footer_;
     const std::shared_ptr<Client> client_;
     ThumbnailStrip strip_;
     TrackInfo track_;
+    Id id_ = 0;
     LifeToken life_;
     const std::shared_ptr<OnlineSearch> search_;
 };

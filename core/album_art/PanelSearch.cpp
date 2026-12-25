@@ -29,9 +29,12 @@ void PanelSearch::cancel() {
     footer_.hide();
 }
 
-void PanelSearch::stop() {
+void PanelSearch::close(Id id, bool forget) {
+    if (id != id_) return;
     search_->cancel();
-    strip_.drop();                                                 // a late one would open the footer again after the save
+    strip_.drop();                                                 // a late one would open the footer again
+    if (forget) strip_.forget();
+    footer_.hide();
 }
 
 void PanelSearch::clear() {
@@ -41,7 +44,10 @@ void PanelSearch::clear() {
     footer_.hide();
 }
 
-void PanelSearch::forgetResults() { strip_.forget(); }
+void PanelSearch::forgetResults() {
+    strip_.forget();
+    ++id_;
+}
 
 std::vector<RemoteArtwork> PanelSearch::results() const {
     std::vector<RemoteArtwork> all;

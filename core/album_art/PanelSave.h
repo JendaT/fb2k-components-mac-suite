@@ -47,11 +47,9 @@ struct WriteHost {
 struct SavePanel {
     virtual ~SavePanel() = default;
     virtual std::optional<TrackInfo> track() = 0;                  // as it is now, maybe not the one that is saved for
-    virtual void stopSearch() = 0;                                 // its results stay
+    virtual void closeSearch(std::uint64_t search, bool forget) = 0;   // PanelSearch::close
     virtual void showSaved(const AnyPicture& picture) = 0;            // until the next fetch brings it
     virtual void refresh() = 0;
-    virtual void forgetResults() = 0;                              // of the search
-    virtual void hideFooter() = 0;
 };
 
 struct SaveParts {
@@ -67,9 +65,10 @@ struct SaveParts {
     WriteGate& gate;
 };
 
-// track: the one that was searched for. Returns at once; the disk is only touched on the gate's lane. It asks before a picture
+// track, search: the one that was searched for, and PanelSearch::id then. The search is closed as soon as the user has
+// decided, so that nothing is chosen from it twice. Returns at once; the disk is only touched on the gate's lane. It asks before a picture
 // of the album is replaced, whatever its name and kind, also if the user doesn't want to be asked, and names each that goes.
 // Of one picture, saved as asked, nothing is told: it shows in the panel.
-void savePictures(std::vector<ChosenPicture> chosen, TrackInfo track, SaveParts parts, path::Style style = path::kNative);
+void savePictures(std::vector<ChosenPicture> chosen, TrackInfo track, std::uint64_t search, SaveParts parts, path::Style style = path::kNative);
 
 JL_COMPONENT_END

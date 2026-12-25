@@ -19,8 +19,8 @@ std::string inQuotes(const std::string& name) { return "\"" + name + "\""; }
 // Lives in the answers it waits for, and works in turns: the lane and the main thread never have it both at once.
 class Saver final : public std::enable_shared_from_this<Saver> {
 public:
-    Saver(std::vector<ChosenPicture> chosen, TrackInfo track, SaveParts parts, path::Style style)
-        : p_(std::move(parts)), track_(std::move(track)), style_(style), name_(storedCoverName(*p_.settings)), folder_(track_.folder) {
+    Saver(std::vector<ChosenPicture> chosen, TrackInfo track, std::uint64_t search, SaveParts parts, path::Style style)
+        : p_(std::move(parts)), track_(std::move(track)), search_(search), style_(style), name_(storedCoverName(*p_.settings)), folder_(track_.folder) {
         for (ChosenPicture& c : chosen) items_.push_back({.chosen = std::move(c)});
         for (std::size_t i = 0; i < items_.size(); ++i) pending_.push_back(i);
     }
@@ -154,16 +154,14 @@ private:
     // Writing
 
     void begin(std::uint64_t options, bool onWindow) {
-        p_.panel->stopSearch();
+        p_.panel->closeSearch(search_, one());                     // of several, the rest may be wanted next
         options_ = options & (kSaveToFolder | kSaveToTags);
         onWindow_ = onWindow;
-        if (*options_ == 0) end();                                 // no choice to remember either
-        else {
-            if (options & kSaveRemember) storeSaveManual(*p_.settings, static_cast<SaveManual>(*options_));
-            if (!(*options_ & kSaveToFolder)) embedNext();
-            else if (folder_) onLane(&Saver::write, &Saver::written);
-            else askPlace();
-        }
+        if (*options_ == 0) return;                                // no choice to remember either
+        if (options & kSaveRemember) storeSaveManual(*p_.settings, static_cast<SaveManual>(*options_));
+        if (!(*options_ & kSaveToFolder)) embedNext();
+        else if (folder_) onLane(&Saver::write, &Saver::written);
+        else askPlace();
     }
 
     void write(WriteGate::Turn& turn) {
@@ -247,13 +245,7 @@ private:
 
     // The end
 
-    void end() {
-        p_.panel->hideFooter();
-        if (one()) p_.panel->forgetResults();                      // of several, the rest may be wanted next
-    }
-
     void finish() {
-        end();
         const bool changed = anySaved() || std::ranges::any_of(items_, [](const Item& item) { return item.tags && item.tags->outcome == EmbedOutcome::Embedded; });
         if (changed) {
             if (const auto now = p_.panel->track(); one() && now && now->location == track_.location) p_.panel->showSaved(items_.front().chosen.shown);
@@ -304,6 +296,7 @@ private:
 
     const SaveParts p_;
     const TrackInfo track_;
+    const std::uint64_t search_;
     const path::Style style_;
     const CoverName name_;
     std::vector<Item> items_;
@@ -320,8 +313,8 @@ private:
 
 }  // namespace
 
-void savePictures(std::vector<ChosenPicture> chosen, TrackInfo track, SaveParts parts, path::Style style) {
-    if (!chosen.empty()) std::make_shared<Saver>(std::move(chosen), std::move(track), std::move(parts), style)->run();
+void savePictures(std::vector<ChosenPicture> chosen, TrackInfo track, std::uint64_t search, SaveParts parts, path::Style style) {
+    if (!chosen.empty()) std::make_shared<Saver>(std::move(chosen), std::move(track), search, std::move(parts), style)->run();
 }
 
 JL_COMPONENT_END

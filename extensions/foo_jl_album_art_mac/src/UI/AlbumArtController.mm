@@ -123,11 +123,9 @@ public:
         AlbumArtController *controller = _controller;
         return controller ? jl::album_art::trackInfoOf(trackOf(*[controller model])) : std::nullopt;
     }
-    void stopSearch() override { if (auto *search = [_controller search]) search->stop(); }
+    void closeSearch(std::uint64_t search, bool forget) override { if (auto *mine = [_controller search]) mine->close(search, forget); }
     void showSaved(const AnyPicture &picture) override { if (AlbumArtController *controller = _controller) [controller model]->showSaved(picture); }
     void refresh() override { [_controller refreshArtwork]; }
-    void forgetResults() override { if (auto *search = [_controller search]) search->forgetResults(); }
-    void hideFooter() override { if (AlbumArtView *view = _controller.artView) view.footer.hide(); }
 
 private:
     AlbumArtHeroView *hero() const { return _controller.heroView; }
@@ -344,7 +342,7 @@ PanelOptions Options(NSDictionary *parameters) {
                                                                           loader:AlbumArtPictureLoader()
                                                                              end:{
         .cancelled = [weakSelf] { weakSelf.lightboxController = nil; },
-        .chosen = [weakSelf, track = _search->track()](std::vector<ChosenPicture> pictures) { [weakSelf save:std::move(pictures) forTrack:track]; }}];
+        .chosen = [weakSelf, track = _search->track(), search = _search->id()](std::vector<ChosenPicture> pictures) { [weakSelf save:std::move(pictures) forTrack:track search:search]; }}];
 
     NSWindow *parentWindow = self.view.window;
     if (parentWindow) {
@@ -354,9 +352,9 @@ PanelOptions Options(NSDictionary *parameters) {
     }
 }
 
-- (void)save:(std::vector<ChosenPicture>)pictures forTrack:(const TrackInfo &)track {
+- (void)save:(std::vector<ChosenPicture>)pictures forTrack:(const TrackInfo &)track search:(PanelSearch::Id)search {
     self.lightboxController = nil;
-    AlbumArtSave(std::move(pictures), track, _views, self.view.window);
+    AlbumArtSave(std::move(pictures), track, search, _views, self.view.window);
 }
 
 @end

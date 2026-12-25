@@ -111,8 +111,8 @@ TEST(whatTheResultsAreFor) {
     CHECK_EQ(p.search->track().album, "Next");
 }
 
-// After a save of several pictures the results stay, but the footer is closed.
-TEST(aSaveStopsTheSearch) {
+// After a save of several pictures the results stay.
+TEST(aSaveClosesTheSearch) {
     for (const bool ended : {false, true}) {                       // the download has come, and only waits for the main thread
         Panel p;
         p.events.found({artwork("one"), artwork("two")});
@@ -120,13 +120,31 @@ TEST(aSaveStopsTheSearch) {
         p.executor->runMain();
         p.look();
         if (ended) p.http->deliverAll();
-        p.search->stop();
-        p.footer.hide();
+        p.search->close(p.search->id(), false);
         CHECK_EQ(p.look(), "cancel|hides|");
         p.deliverAll();
         CHECK_EQ(p.look(), "");
         CHECK_EQ(p.search->results().size(), 2u);
     }
+}
+
+TEST(aSaveClosesOnlyItsOwnSearch) {
+    Panel p;
+    p.search->start(track());
+    p.events.found({artwork("one")});
+    const PanelSearch::Id first = p.search->id();
+    p.search->start(track("Next"));
+    p.events.found({artwork("two")});
+    p.look();
+    p.search->close(first, true);
+    CHECK_EQ(p.look(), "");
+    p.deliverAll();
+    CHECK_EQ(p.look(), "shows Front:two:3|");
+    const PanelSearch::Id second = p.search->id();
+    p.search->clear();                                             // the track has changed, and nothing is searched for
+    p.look();
+    p.search->close(second, true);
+    CHECK_EQ(p.look(), "");
 }
 
 TEST(whatCannotBeSearchedFor) {
@@ -174,13 +192,14 @@ TEST(clearForgetsThem) {
     CHECK_EQ(p.http->requests().size(), 3u);                       // the ended download doesn't count
 }
 
-TEST(forgottenWhileItSearches) {
+TEST(forgottenAfterASave) {
     Panel p;
     p.search->start(track());
     p.events.found({artwork("one")});
-    p.search->forgetResults();                                     // after a save
-    p.look();
-    p.events.found({artwork("one"), artwork("two")});
+    p.search->close(p.search->id(), true);
+    CHECK_EQ(p.look(), "search Album|cancel|hides|");
+    CHECK(p.search->results().empty());
+    p.events.found({artwork("one"), artwork("two")});              // the same album again
     p.deliverAll();
     CHECK_EQ(p.look(), "shows Front:one:3|shows Front:one:3 Front:two:3|");
 }

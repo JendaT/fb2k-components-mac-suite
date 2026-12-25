@@ -416,10 +416,8 @@ inline AlbumArtLightboxEnd lightbox;                               // the last o
 @end
 
 // What core does with the panel when nothing is to be saved after all.
-void AlbumArtSave(std::vector<jl::album_art::ChosenPicture>, const jl::album_art::TrackInfo &, std::shared_ptr<jl::album_art::SavePanel> panel, NSWindow *) {
-    panel->stopSearch();
-    panel->hideFooter();
-    panel->forgetResults();
+void AlbumArtSave(std::vector<jl::album_art::ChosenPicture>, const jl::album_art::TrackInfo &, std::uint64_t search, std::shared_ptr<jl::album_art::SavePanel> panel, NSWindow *) {
+    panel->closeSearch(search, true);
 }
 bool AlbumArtSaveAsks(void) { return fakes::confirmation; }
 void AlbumArtResetSaveChoice(void) { fakes::note("save: asks again"); }

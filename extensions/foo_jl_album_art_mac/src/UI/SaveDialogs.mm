@@ -108,8 +108,8 @@ std::shared_ptr<jl::SettingsStore> Settings() {
 
 }  // namespace
 
-void AlbumArtSave(std::vector<ChosenPicture> pictures, const TrackInfo &track, std::shared_ptr<SavePanel> panel, NSWindow *window) {
-    savePictures(std::move(pictures), track, {
+void AlbumArtSave(std::vector<ChosenPicture> pictures, const TrackInfo &track, std::uint64_t search, std::shared_ptr<SavePanel> panel, NSWindow *window) {
+    savePictures(std::move(pictures), track, search, {
         .panel = std::move(panel),
         .host = std::make_shared<MacSaveHost>(window),
         .writer = std::make_shared<MacWriteHost>(),

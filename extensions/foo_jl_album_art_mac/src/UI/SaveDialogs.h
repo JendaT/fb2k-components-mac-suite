@@ -14,7 +14,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /// Starts the save of what was chosen. Without a window the dialogs are on their own
-JL_HIDDEN void AlbumArtSave(std::vector<jl::album_art::ChosenPicture> pictures, const jl::album_art::TrackInfo &track,
+JL_HIDDEN void AlbumArtSave(std::vector<jl::album_art::ChosenPicture> pictures, const jl::album_art::TrackInfo &track, std::uint64_t search,
                             std::shared_ptr<jl::album_art::SavePanel> panel, NSWindow *_Nullable window);
 
 /// Whether a save asks where to, and that it does so again
