@@ -33,7 +33,7 @@
 #include "intake/IntakeCollections.h"
 #include "intake/IntakeErrorMap.h"
 #include "../Core/IntakeExecuteFollowUp.h"
-#include "../Core/IntakeExecutePlan.h"
+#include "intake/IntakeExecutePlan.h"
 #include "../Core/IntakeExecuteTracker.h"
 #include "../Core/IntakeGcPlan.h"
 #include "intake/IntakeLog.h"

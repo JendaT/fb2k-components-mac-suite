@@ -56,7 +56,7 @@
 
 #pragma once
 
-#import <Foundation/Foundation.h>
+#include "common/Base.h"
 
 #include <cstddef>
 #include <functional>
@@ -67,10 +67,9 @@
 #include "intake/IntakeActionTable.h"
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeMutationResult.h"
-#include "IntakeNames.h"
 #include "common/Json.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 struct DryRunRow {
     std::string id;
@@ -93,7 +92,7 @@ struct DryRunParse {
 DryRunParse parseDryRunRows(const Json &data);
 
 // The name the dry run goes by in texts and log lines.
-extern const char *_Nonnull const kExecuteDryRunName;  // "execute dry run"
+extern const char *const kExecuteDryRunName;  // "execute dry run"
 
 struct ExecutePlan {
     std::vector<ActionRoot> placeable;     // selection order
@@ -129,4 +128,4 @@ std::string executeSheetText(const ExecutePlan &plan, size_t maxListed = 10);
 // plan "N unchecked (the check did not finish in 10 s): <label> | ...".
 std::string executeSheetSummary(const ExecutePlan &plan, size_t maxListed = 10);
 
-} // namespace intake
+JL_COMPONENT_END

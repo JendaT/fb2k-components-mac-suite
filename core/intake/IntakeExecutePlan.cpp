@@ -1,9 +1,9 @@
 //
-//  IntakeExecutePlan.mm
+//  IntakeExecutePlan.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeExecutePlan.h"
+#include "intake/IntakeExecutePlan.h"
 
 #include "intake/IntakeDecorationMap.h"
 #include "intake/IntakeJson.h"
@@ -13,7 +13,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 const char *const kExecuteDryRunName = "execute dry run";
 
@@ -249,4 +249,4 @@ std::string executeSheetSummary(const ExecutePlan &plan, size_t maxListed) {
     return out;
 }
 
-} // namespace intake
+JL_COMPONENT_END

@@ -1,30 +1,22 @@
 //
-//  IntakeExecutePlanTests.mm
-//  foo_jl_intake_mac
+//  IntakeExecutePlanTests.cpp
+//  foo_jl_intake
 //
 //  IntakeExecutePlan (PLAN.md B8): the execute --dry-run reply with every
 //  field optional, the plan (placeable and excluded roots, refused roots
 //  only in errors[]), the sheet texts (rows with missing parts, the cap of
 //  10 and "and N more"), and a real dry run against the mock.
 //
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeCliRunner.mm
-// TEST_DEPS: src/Core/IntakeProcess.mm
-// TEST_DEPS: src/Core/IntakeCliChoice.mm
-// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeExecutePlan.h"
-#include "TestHarness.h"
+#include "intake/IntakeExecutePlan.h"
+#include "intake/tests/Suite.h"
 #include "intake/IntakeJson.h"
 
 #include <string>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
+using jl::Json;
 namespace {
 
 const std::string kArrow = " \xE2\x86\x92 ";
@@ -369,15 +361,12 @@ static void testSheetText() {
     CHECK(executeSheetSummary(nothing) == "0 placeable, 0 excluded", "summary of nothing");
 }
 
-int main() {
-    @autoreleasepool {
-        testParseRows();
-        testPlan();
-        testPlanTargets();
-        testUnchecked();
-        testRecheck();
-        testSheetRows();
-        testSheetText();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testParseRows();
+    testPlan();
+    testPlanTargets();
+    testUnchecked();
+    testRecheck();
+    testSheetRows();
+    testSheetText();
 }
