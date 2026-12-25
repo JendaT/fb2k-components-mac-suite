@@ -1,16 +1,16 @@
 //
-//  IntakeActionTable.mm
+//  IntakeActionTable.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeActionTable.h"
+#include "intake/IntakeActionTable.h"
 
 #include "intake/IntakeReviewRule.h"
 
 #include <algorithm>
 #include <unordered_set>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 const char *const kOneAlbumSuffix = " (one album at a time)";
 
@@ -467,4 +467,4 @@ uint32_t nextMenuSerial(uint32_t serial) {
     return next == 0 ? 1 : next;
 }
 
-} // namespace intake
+JL_COMPONENT_END

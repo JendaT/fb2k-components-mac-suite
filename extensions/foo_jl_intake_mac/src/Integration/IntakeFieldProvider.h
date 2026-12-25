@@ -63,10 +63,9 @@
 #include <memory>
 
 #include "../Core/IntakeNames.h"
+#include "../Core/IntakeView.h"
 
 namespace intake JL_HIDDEN {
-
-class IntakeView;
 
 // Main thread, on_init: starts the first volume seed.
 void fieldsStart();

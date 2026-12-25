@@ -1,6 +1,6 @@
 //
-//  IntakeActionTableTests.mm
-//  foo_jl_intake_mac
+//  IntakeActionTableTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeActionTable: the doc 04 v1.2 enable rule for every
 //  action and status, the table rules (no CLI path, Refresh, inert, empty
@@ -17,21 +17,15 @@
 //  the assign argv of both entries.
 //  Synthetic records only.
 //
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakePathChecks.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeActionTable.h"
-#include "TestHarness.h"
+#include "intake/IntakeActionTable.h"
+#include "intake/tests/Suite.h"
 
 #include <algorithm>
 #include <string>
-#include <unistd.h>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
 namespace {
 
 const std::string kEllipsis = "\xE2\x80\xA6";
@@ -949,25 +943,22 @@ static void testSwapDelete() {
           "inert: Refresh only, library roots too");
 }
 
-int main() {
-    @autoreleasepool {
-        testEnableMatrix();
-        testEnableConditions();
-        testAlternates();
-        testTableRules();
-        testMixed();
-        testTierReject();
-        testLane();
-        testScanRunning();
-        testTagReviewItems();
-        testAllActionsExposed();
-        testMenuActions();
-        testQuickAssign();
-        testAssignOtherOrder();
-        testAssignOtherMixed();
-        testLabels();
-        testActionIds();
-        testSwapDelete();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testEnableMatrix();
+    testEnableConditions();
+    testAlternates();
+    testTableRules();
+    testMixed();
+    testTierReject();
+    testLane();
+    testScanRunning();
+    testTagReviewItems();
+    testAllActionsExposed();
+    testMenuActions();
+    testQuickAssign();
+    testAssignOtherOrder();
+    testAssignOtherMixed();
+    testLabels();
+    testActionIds();
+    testSwapDelete();
 }

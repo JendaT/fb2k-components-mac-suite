@@ -8,7 +8,6 @@
 //  texts at the edge of what parseJsonValue takes, and envelopes with each
 //  exit code.
 //
-// TEST_DEPS: src/Core/IntakeActionTable.mm
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeExecutePlan.mm src/Core/IntakeGcPlan.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm src/Core/IntakePathChecks.mm

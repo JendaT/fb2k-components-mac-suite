@@ -47,14 +47,13 @@
 #include <memory>
 #include <string>
 
-#include "../Core/IntakeActionTable.h"
+#include "intake/IntakeActionTable.h"
 #include "intake/IntakeEnvelope.h"
 #include "../Core/IntakeExecuteTracker.h"
 #include "../Core/IntakeNames.h"
+#include "../Core/IntakeView.h"
 
 namespace intake JL_HIDDEN {
-
-class IntakeView;
 
 // actionsDispatch: Review tags…, Edit library tags…, Find intake record
 // for this folder…. Returns what happened, for the Debug line.

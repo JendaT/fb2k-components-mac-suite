@@ -104,17 +104,18 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 #include "intake/IntakeCapabilities.h"
-#include "IntakeCommandArgs.h"
-#include "IntakeNames.h"
+#include "intake/IntakeCliRequest.h"
 #include "intake/IntakeStatusModel.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 enum class IntakeAction : uint8_t {
     Propose,
@@ -296,4 +297,4 @@ bool decodeActionId(uint32_t actionId, uint32_t &menuSerial, size_t &index);
 // The next serial after `serial`, skipping values that mask to 0.
 uint32_t nextMenuSerial(uint32_t serial);
 
-} // namespace intake
+JL_COMPONENT_END

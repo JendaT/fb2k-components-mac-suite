@@ -60,7 +60,7 @@
 #include <utility>
 #include <vector>
 
-#include "IntakeActionTable.h"
+#include "intake/IntakeActionTable.h"
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeMutationResult.h"
 #include "IntakeNames.h"

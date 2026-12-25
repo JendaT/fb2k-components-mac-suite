@@ -77,6 +77,7 @@
 
 #include "intake/IntakeActivity.h"
 #include "../Core/IntakeNames.h"
+#include "../Core/IntakeView.h"
 
 #include <functional>
 #include <memory>
@@ -85,8 +86,6 @@
 #include <vector>
 
 namespace intake JL_HIDDEN {
-
-class IntakeView;
 
 // --- the provider's side (main thread) ---
 

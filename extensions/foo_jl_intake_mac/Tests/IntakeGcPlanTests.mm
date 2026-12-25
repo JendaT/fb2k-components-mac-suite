@@ -11,7 +11,7 @@
 //  (placed with placed.verified kept; gone, gc_done, rejected and
 //  unverified roots dropped with a reason). Synthetic paths only.
 //
-// TEST_DEPS: src/Core/IntakeActionTable.mm src/Core/IntakeCommandArgs.mm
+// TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //

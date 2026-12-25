@@ -5,7 +5,6 @@
 //  The arguments that buildInvocation makes of the action table's requests,
 //  and that it accepts each Resume the capabilities offer.
 //
-// TEST_DEPS: src/Core/IntakeActionTable.mm
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm
 //
@@ -14,7 +13,8 @@
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeActionTable.h"
+#include "intake/IntakeActionTable.h"
+#include "../src/Core/IntakeCommandArgs.h"
 #include "TestHarness.h"
 #include "intake/IntakeJson.h"
 

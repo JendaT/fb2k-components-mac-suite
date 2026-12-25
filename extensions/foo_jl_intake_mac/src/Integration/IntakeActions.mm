@@ -24,7 +24,7 @@
 #include "IntakeSwap.h"
 #include "IntakeTagFlow.h"
 
-#include "../Core/IntakeActionTable.h"
+#include "intake/IntakeActionTable.h"
 #include "intake/IntakeActivity.h"
 #include "../Core/IntakeAssignPropose.h"
 #include "../Core/IntakeAutoScanResult.h"
