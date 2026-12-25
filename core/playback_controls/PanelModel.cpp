@@ -220,7 +220,10 @@ std::string PanelModel::nameForNew() const { return store_.freeName(arrangement_
 Status PanelModel::saveAsNew(const std::string& name) {
     const std::string trimmed(text::trim(name));
     const Result<std::string> copy = store_.duplicate(arrangement_.id, trimmed.empty() ? nameForNew() : trimmed);
-    return copy ? store_.choose(key_, copy.value()) : Status(copy.error());
+    if (!copy) return copy.error();
+    const Status done = store_.choose(key_, copy.value());
+    if (!done) store_.remove(copy.value());                    // else a second try would make "Name 2"
+    return done;
 }
 
 std::string PanelModel::separateLine() const { return playback_controls::separateLine(store_.panels()); }

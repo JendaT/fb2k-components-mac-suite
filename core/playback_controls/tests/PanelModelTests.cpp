@@ -1,5 +1,6 @@
 #include "common/tests/Check.h"
 #include "playback_controls/tests/ControlsFakes.h"
+#include "playback_controls/tests/FaultySettings.h"
 
 using namespace jl;
 using namespace jl::playback_controls;
@@ -232,6 +233,20 @@ TEST(saveAsNew) {
     CHECK_EQ(panel->nameForNew(), "Mine 2");
     CHECK(static_cast<bool>(panel->saveAsNew(" ")));
     CHECK_EQ(panel->arrangement().name, "Mine 2");
+}
+
+TEST(saveAsNewForAPanelThatCantSwitch) {
+    const auto settings = std::make_shared<FaultySettings>();
+    ModelSetup s{.settings = settings};
+    const auto panel = s.panel();
+    const std::size_t before = s.store.list().size();
+    settings->readOnly = {"foo_jl_playback_controls.panel."};
+    CHECK(!panel->saveAsNew("Mine"));
+    CHECK_EQ(s.store.list().size(), before);                   // no copy is left behind
+    CHECK_EQ(panel->arrangement().id, kClassicId);
+    settings->readOnly.clear();
+    CHECK(static_cast<bool>(panel->saveAsNew("Mine")));
+    CHECK_EQ(panel->arrangement().name, "Mine");
 }
 
 TEST(aTrackInNoPlaylist) {
