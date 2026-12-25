@@ -129,6 +129,27 @@ void PlaylistCheck::saveKnownBad(const std::set<std::string> &ids) {
 
 // --- The check
 
+void PlaylistCheck::check(bool tellIfFine, std::function<void()> removed) {
+    waiting_.push_back({tellIfFine, std::move(removed)});
+    next();
+}
+
+void PlaylistCheck::next() {
+    while (!asking_ && !waiting_.empty()) {
+        Request request = std::move(waiting_.front());
+        waiting_.pop_front();
+        const std::vector<DamagedPlaylist> damaged = find();
+        if (damaged.empty() && !request.tellIfFine) continue;
+        asking_ = true;
+        ask(damaged, std::move(request.removed));
+    }
+}
+
+void PlaylistCheck::answered() {
+    asking_ = false;
+    next();
+}
+
 std::vector<DamagedPlaylist> PlaylistCheck::find() {
     std::vector<DamagedPlaylist> out;
     if (!o_.exists(folder())) {
@@ -137,11 +158,13 @@ std::vector<DamagedPlaylist> PlaylistCheck::find() {
     }
 
     std::vector<std::pair<std::string, std::string>> playlists;  // id and name, as in the file
+    std::map<std::string, std::string> ids;                      // by each name in it, also one that a later line replaces
     const std::string indexPath = o_.in(folder(), kIndexFile);
     if (const Result<std::string> index = o_.text(indexPath)) {
         for (const std::string_view line : splitLines(withoutMark(index.value()))) {
             const auto entry = parsedIndexLine(line);
             if (!entry) continue;
+            ids.insert_or_assign(std::string(entry->name), std::string(entry->id));
             const auto known = std::ranges::find(playlists, entry->id, &std::pair<std::string, std::string>::first);
             if (known != playlists.end()) known->second = entry->name;
             else playlists.emplace_back(entry->id, entry->name);
@@ -155,12 +178,11 @@ std::vector<DamagedPlaylist> PlaylistCheck::find() {
         const std::string name(text ? text::trim(text.value()) : std::string_view());
         if (!name.empty()) {
             o_.note("CRASH RECOVERY: Previous crash detected on playlist: " + name);
-            const auto last = std::find_if(playlists.rbegin(), playlists.rend(), [&](const auto &p) { return p.second == name; });
-            if (last != playlists.rend()) {
-                o_.note("CRASH RECOVERY: UUID found: " + last->first);
-                addKnownBad(last->first);
+            if (const auto crashed = ids.find(name); crashed != ids.end()) {
+                o_.note("CRASH RECOVERY: UUID found: " + crashed->second);
+                addKnownBad(crashed->second);
                 // The check below finds it too, as a known one, so it is listed twice.
-                out.push_back({Problem::Crashed, name, last->first, nullptr});
+                out.push_back({Problem::Crashed, name, crashed->second, nullptr});
             } else {
                 o_.note("CRASH RECOVERY: UUID not found in index.txt, playlist may have been removed");
             }
@@ -215,7 +237,8 @@ void PlaylistCheck::findOrphans(const Nodes &nodes, std::vector<DamagedPlaylist>
 
 void PlaylistCheck::ask(const std::vector<DamagedPlaylist> &damaged, std::function<void()> removed) {
     if (damaged.empty()) {
-        o_.prompts->ask({"No Issues Found", "All playlists appear to be valid. No corrupted or orphaned playlists detected.", {"OK"}, 0, true}, nullptr);
+        o_.prompts->ask({"No Issues Found", "All playlists appear to be valid. No corrupted or orphaned playlists detected.", {"OK"}, 0, true},
+                        life_.guard([this](int) { answered(); }));
         return;
     }
     const size_t count = damaged.size();
@@ -225,7 +248,7 @@ void PlaylistCheck::ask(const std::vector<DamagedPlaylist> &damaged, std::functi
                     "The following playlists are corrupted or orphaned:" + list + "\n\nWould you like to remove them?",
                     {"Remove", "Cancel"}, 1, true};
     o_.prompts->ask(std::move(question), life_.guard([this, damaged, count, removed = std::move(removed)](int button) {
-        if (button != 0) return;
+        if (button != 0) return answered();
         const bool files = std::ranges::any_of(damaged, [](const DamagedPlaylist &p) { return p.problem != Problem::Orphan; });
         remove(damaged);
         if (removed) removed();
@@ -233,7 +256,7 @@ void PlaylistCheck::ask(const std::vector<DamagedPlaylist> &damaged, std::functi
         o_.prompts->ask({"Playlists Removed",
                          what + (files ? ".\n\nYou MUST restart foobar2000 now for filesystem changes to take effect." : " from the organizer tree."),
                          {"OK"}, 0, files},
-                        nullptr);
+                        life_.guard([this](int) { answered(); }));
     }));
 }
 

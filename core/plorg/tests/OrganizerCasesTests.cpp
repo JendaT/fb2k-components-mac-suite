@@ -98,7 +98,7 @@ public:
     }
     void importDeadbeef(const std::string &selected) override {
         panel_->sync();
-        imports().importDeadbeef("/home/Library/Preferences/deadbeef", PlaylistImports::folderFor(at(selected)));
+        imports().importDeadbeef("/home/Library/Preferences/deadbeef", "~/Library/Preferences/deadbeef", PlaylistImports::folderFor(at(selected)));
         later();
     }
     void importTheme(const std::string &data, const std::map<std::string, std::string> &mappings, const std::string &fallback,
@@ -113,7 +113,7 @@ public:
         return static_cast<int>(panel_->check.trackCount(playlist));
     }
     void check() override {
-        panel_->check.ask(panel_->check.find(), nullptr);
+        panel_->check.check(true, nullptr);
         later();
         panel_->readFiles();
     }
@@ -148,6 +148,7 @@ public:
         using Clicked = OrganizerMenuState::Clicked;
         state.clicked = !n ? Clicked::Nothing : n->isFolder() ? Clicked::Folder : Clicked::Playlist;
         state.selection = selection && !panel_->tree.roots().empty();
+        state.voxImport = state.volumeRepair = true;
         state.linking = w_.traktor;
         state.linksWork = w_.linksActive;
         if (!w_.linkProblem.empty()) state.problem = w_.linkProblem;

@@ -162,10 +162,10 @@ void PlaylistImports::addPlain(const std::string &name, const std::function<std:
     count.playlists++;
 }
 
-bool PlaylistImports::importDeadbeef(const std::string &folder, PlaylistNode *into) {
+bool PlaylistImports::importDeadbeef(const std::string &folder, const std::string &shown, PlaylistNode *into) {
     const std::string playlists = o_.in(folder, "playlists");
     if (!o_.exists(playlists)) {
-        o_.prompts->ask({"DeaDBeeF Not Found", "Could not find DeaDBeeF playlists at ~/Library/Preferences/deadbeef/playlists", {}, -1, true}, nullptr);
+        o_.prompts->ask({"DeaDBeeF Not Found", "Could not find DeaDBeeF playlists at " + o_.in(shown, "playlists"), {}, -1, true}, nullptr);
         return false;
     }
     const Result<std::string> config = o_.text(o_.in(folder, "config"));
@@ -188,7 +188,7 @@ bool PlaylistImports::importDeadbeef(const std::string &folder, PlaylistNode *in
         const auto tracks = [&] {
             const std::string path = o_.in(playlists, file);
             const Result<Bytes> data = o_.files->read(path);
-            return data ? deadbeefTracks(data.value(), path, *o_.log) : std::vector<std::string>();
+            return data ? deadbeefTracks(data.value(), path, o_.style, *o_.log) : std::vector<std::string>();
         };
         addPlain(known != names.end() ? known->second : "DeaDBeeF Playlist " + std::to_string(index), tracks, into, count);
     }
@@ -304,7 +304,7 @@ int64_t PlaylistImports::importOldTree(ByteView theme, const std::string &playli
 int64_t PlaylistImports::addOldTracks(const std::string &file, size_t index, const std::string &name, const FolderMapping &mapping, Summary &summary) {
     const Result<std::string> text = o_.text(file);
     if (!text) return 0;
-    const std::vector<std::string> paths = oldPlaylistTracks(withoutMark(text.value()), mapping, *o_.log);
+    const std::vector<std::string> paths = oldPlaylistTracks(withoutMark(text.value()), mapping, o_.style, *o_.log);
     if (paths.empty()) return 0;
 
     const std::vector<std::string> stored = o_.playlists->stored(paths);

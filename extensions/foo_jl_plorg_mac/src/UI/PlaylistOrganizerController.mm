@@ -114,37 +114,47 @@ static NSString *PlorgDropLogTypes(id<NSDraggingInfo> info) {
 
 namespace {
 
+std::vector<std::string> throughLink(const std::vector<std::string> &paths) {
+    NSMutableArray<NSString *> *texts = [NSMutableArray arrayWithCapacity:paths.size()];
+    for (const std::string &path : paths) [texts addObject:PlorgNameText(path)];
+    return jl::strs(PlorgLinkPathsTranslate(texts));
+}
+
+void dropArrived(const std::string &name) {
+    NSDictionary *info = @{@"foobarName": PlorgNameText(name)};
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"PlorgPlaylistContentsChanged" object:nil userInfo:info];
+    });
+}
+
+Organizer makeOrganizer(PlaylistTree &tree) {
+    const std::shared_ptr<jl::Log> log = jl::fb2kx::makeConsoleLog("[Plorg]");
+    return {.tree = tree,
+            .playlists = makeFoobarPlaylists({.log = log, .stored = throughLink, .dropArrived = dropArrived}),
+            .settings = plorg_config::sharedSettings(),
+            .files = jl::makeFiles(),
+            .log = log,
+            .clock = jl::makeClock(),
+            .calendar = jl::makeCalendar(),
+            .prompts = jl::makePrompts({.place = jl::PromptOptions::Place::Modal}),
+            .make = makeTreeNode,
+            .profile = jl::str([NSHomeDirectory() stringByAppendingPathComponent:@"Library/foobar2000-v2"])};
+}
+
+// Never destroyed: an alert can still be open while foobar2000 quits.
+PlaylistCheck &sharedCheck() {
+    static Organizer &organizer = *new Organizer(makeOrganizer(treeOf([TreeModel shared])));
+    static PlaylistCheck &check = *new PlaylistCheck(organizer);
+    return check;
+}
+
 // The panel's part of core/plorg.
 struct Panel {
-    Panel(PlaylistTree &tree, std::shared_ptr<jl::Log> log, TreeDrag::View view)
-        : organizer{.tree = tree,
-                    .playlists = makeFoobarPlaylists({.log = log, .stored = throughLink, .dropArrived = dropArrived}),
-                    .settings = plorg_config::sharedSettings(),
-                    .files = jl::makeFiles(),
-                    .log = log,
-                    .clock = jl::makeClock(),
-                    .calendar = jl::makeCalendar(),
-                    .prompts = jl::makePrompts({.place = jl::PromptOptions::Place::Modal}),
-                    .make = makeTreeNode,
-                    .profile = jl::str([NSHomeDirectory() stringByAppendingPathComponent:@"Library/foobar2000-v2"])},
-          drag(organizer, jl::makeExecutor(), std::move(view)) {}
-
-    static std::vector<std::string> throughLink(const std::vector<std::string> &paths) {
-        NSMutableArray<NSString *> *texts = [NSMutableArray arrayWithCapacity:paths.size()];
-        for (const std::string &path : paths) [texts addObject:PlorgNameText(path)];
-        return jl::strs(PlorgLinkPathsTranslate(texts));
-    }
-    static void dropArrived(const std::string &name) {
-        NSDictionary *info = @{@"foobarName": PlorgNameText(name)};
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [[NSNotificationCenter defaultCenter] postNotificationName:@"PlorgPlaylistContentsChanged" object:nil userInfo:info];
-        });
-    }
+    Panel(PlaylistTree &tree, TreeDrag::View view) : organizer(makeOrganizer(tree)), drag(organizer, jl::makeExecutor(), std::move(view)) {}
 
     Organizer organizer;
     TreeCommands commands{organizer};
     PlaylistImports imports{organizer};
-    PlaylistCheck check{organizer};
     TreeDrag drag;
 };
 
@@ -258,7 +268,7 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
 - (Panel &)panel {
     if (!_panel) {
         __weak PlaylistOrganizerController *weakSelf = self;
-        _panel = std::make_unique<Panel>(treeOf(self.treeModel), jl::fb2kx::makeConsoleLog("[Plorg]"), TreeDrag::View{
+        _panel = std::make_unique<Panel>(treeOf(self.treeModel), TreeDrag::View{
             .isExpanded = [weakSelf](const NodePtr &folder) { return [weakSelf.outlineView isItemExpanded:treeNodeOf(folder.get())] == YES; },
             .expand = [weakSelf](const NodePtr &folder) { [weakSelf.outlineView expandItem:treeNodeOf(folder.get())]; },
             // [plorg drop log] begin (temporary, revert before merge)
@@ -586,6 +596,7 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
     OrganizerMenuState state;
     state.clicked = !node ? Clicked::Nothing : node.isFolder ? Clicked::Folder : Clicked::Playlist;
     state.selection = self.outlineView.selectedRow >= 0;
+    state.voxImport = state.volumeRepair = true;
     state.linking = plorg_config::getConfigBool(plorg_config::kTraktorEnabled, plorg_config::kDefaultTraktorEnabled);
     if (state.linking) {
         PlorgLinkService *service = [PlorgLinkService shared];
@@ -804,11 +815,8 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
 }
 
 - (void)checkPlaylistsAndTellIfFine:(BOOL)tell {
-    PlaylistCheck &check = self.panel.check;
-    const auto damaged = check.find();
-    if (damaged.empty() && !tell) return;
     __weak typeof(self) weakSelf = self;
-    check.ask(damaged, [weakSelf] { [weakSelf reloadTree]; });
+    sharedCheck().check(tell, [weakSelf] { [weakSelf reloadTree]; });
 }
 
 #pragma mark - NSOutlineViewDataSource
@@ -911,7 +919,7 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
         }
 
         const auto name = self.panel.organizer.tree.foobarName(*nodeOf(node));
-        cellView.textField.stringValue = jl::ns(countText(name ? self.panel.check.trackCount(*name) : node.childCount));
+        cellView.textField.stringValue = jl::ns(countText(name ? sharedCheck().trackCount(*name) : node.childCount));
         return cellView;
     }
 
@@ -1287,8 +1295,9 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
 }
 
 - (void)importFromDeaDBeeF {
-    const std::string folder = jl::str([@"~/Library/Preferences/deadbeef" stringByExpandingTildeInPath]);
-    if (self.panel.imports.importDeadbeef(folder, PlaylistImports::folderFor(nodeOf([self chosenNode])))) [self reloadTree];
+    NSString *folder = @"~/Library/Preferences/deadbeef";
+    if (self.panel.imports.importDeadbeef(jl::str([folder stringByExpandingTildeInPath]), jl::str(folder),
+                                          PlaylistImports::folderFor(nodeOf([self chosenNode])))) [self reloadTree];
 }
 
 #pragma mark - Vox Import
@@ -1465,7 +1474,7 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
 #pragma mark - UUID Remapping
 
 - (void)repairVolumeUUIDs {
-    const auto scope = self.panel.check.repairScope(nodeOf([self chosenNode]));
+    const auto scope = sharedCheck().repairScope(nodeOf([self chosenNode]));
     if (!scope) return;
     if (self.uuidRemappingController) {
         [self.uuidRemappingController showWindow:nil];

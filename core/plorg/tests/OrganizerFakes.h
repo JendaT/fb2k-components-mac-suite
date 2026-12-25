@@ -13,6 +13,7 @@
 #include "plorg/TreeCommands.h"
 #include "plorg/tests/OrganizerCases.h"
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -37,13 +38,17 @@ struct WorldPlaylists final : jl::plorg::OrganizerHost {
     std::optional<size_t> active() override { return world.active; }
     std::optional<size_t> playing() override { return world.playing; }
     void activate(size_t index) override { world.activate(index); }
-    size_t trackCount(size_t index) override { return world.count(index); }
+    size_t trackCount(size_t index) override {
+        if (counting) counting();
+        return world.count(index);
+    }
     Strings stored(const Strings &paths) override {
         Strings out;
         for (const std::string &p : paths) out.push_back(throughLink(p.c_str()));  // foobar2000's texts end at a NUL
         return out;
     }
-    size_t addTracks(size_t index, size_t position, const std::vector<jl::plorg::TrackPlace> &tracks, bool) override {
+    size_t addTracks(size_t index, size_t position, const std::vector<jl::plorg::TrackPlace> &tracks, bool select) override {
+        selected.push_back(select);
         Strings places;
         for (const auto &t : tracks) places.push_back(t.subsong > 0 ? t.location + '#' + std::to_string(t.subsong) : t.location);
         world.insert(index, position, places);
@@ -72,6 +77,8 @@ struct WorldPlaylists final : jl::plorg::OrganizerHost {
 
     World &world;
     std::shared_ptr<jl::Log> log;
+    std::function<void()> counting;  // before each count
+    std::vector<bool> selected;      // of each addTracks: whether they were to be selected
 };
 
 struct SavedTree final : jl::plorg::TreeFile {
@@ -95,7 +102,8 @@ struct WorldPrompts final : jl::Prompts {
 
 // "~" in the World is "/home" here, on every platform.
 struct FakePanel {
-    explicit FakePanel(World &w) : world(w) {
+    explicit FakePanel(World &w, jl::path::Style s = jl::path::Style::Posix, std::string p = "/home/Library/foobar2000-v2")
+        : world(w), style(s), profile(std::move(p)) {
         clock->setWall(jl::fromUtc({{2025, 1, 2}, 3, 4, 5}));
     }
     static std::string shortened(std::string s) { return jl::text::replaceAll(s, "/home", "~"); }
@@ -120,9 +128,11 @@ struct FakePanel {
     }
 
     World &world;
+    const jl::path::Style style;
+    const std::string profile;
     std::shared_ptr<jl::ManualClock> clock = std::make_shared<jl::ManualClock>();
     std::shared_ptr<jl::ManualExecutor> executor = std::make_shared<jl::ManualExecutor>(clock);
-    std::shared_ptr<jl::MemoryFiles> files = std::make_shared<jl::MemoryFiles>(clock, jl::path::Style::Posix);
+    std::shared_ptr<jl::MemoryFiles> files = std::make_shared<jl::MemoryFiles>(clock, style);
     std::shared_ptr<jl::Log> log = std::make_shared<WorldLog>(world);
     std::shared_ptr<WorldPlaylists> playlists = std::make_shared<WorldPlaylists>(world, log);
     std::shared_ptr<jl::SettingsStore> settings = jl::makeMemorySettings();
@@ -130,7 +140,7 @@ struct FakePanel {
     jl::plorg::PlaylistTree tree{{playlists, saved, settings, log, executor}};
     jl::plorg::Organizer organizer{.tree = tree, .playlists = playlists, .settings = settings, .files = files, .log = log, .clock = clock,
                                    .calendar = std::make_shared<jl::FixedCalendar>(), .prompts = std::make_shared<WorldPrompts>(world, executor),
-                                   .profile = "/home/Library/foobar2000-v2", .style = jl::path::Style::Posix};
+                                   .profile = profile, .style = style};
     jl::plorg::TreeCommands commands{organizer};
     jl::plorg::PlaylistImports imports{organizer};
     jl::plorg::PlaylistCheck check{organizer};

@@ -61,12 +61,15 @@ std::vector<MenuItem> organizerMenu(const OrganizerMenuState &state) {
     out.push_back(item(Command::ExpandAll, "Expand All"));
     out.push_back(item(Command::CollapseAll, "Collapse All"));
     out.push_back(separator());
-    out.push_back(submenu("Import", {item(Command::ImportTree, "From YAML File..."), item(Command::ImportStrawberry, "From Strawberry Player..."),
-                                     item(Command::ImportDeadbeef, "From DeaDBeeF Player..."), item(Command::ImportVox, "From Vox Player..."),
-                                     item(Command::ImportOldOrganizer, "From Old foo_plorg (theme.fth)..."), separator(),
-                                     item(Command::AddMissing, "Add Missing foobar2000 Playlists")}));
+    std::vector<MenuItem> imports = {item(Command::ImportTree, "From YAML File..."), item(Command::ImportStrawberry, "From Strawberry Player..."),
+                                     item(Command::ImportDeadbeef, "From DeaDBeeF Player...")};
+    if (state.voxImport) imports.push_back(item(Command::ImportVox, "From Vox Player..."));
+    imports.push_back(item(Command::ImportOldOrganizer, "From Old foo_plorg (theme.fth)..."));
+    imports.push_back(separator());
+    imports.push_back(item(Command::AddMissing, "Add Missing foobar2000 Playlists"));
+    out.push_back(submenu("Import", std::move(imports)));
     out.push_back(item(Command::ExportTree, "Export Tree..."));
-    out.push_back(submenu("Tools", {item(Command::RepairVolumes, "Repair Volume UUIDs...")}));
+    if (state.volumeRepair) out.push_back(submenu("Tools", {item(Command::RepairVolumes, "Repair Volume UUIDs...")}));
     return out;
 }
 

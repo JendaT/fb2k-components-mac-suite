@@ -5,7 +5,6 @@
 
 #include "plorg/OldOrganizer.h"
 
-#include "common/Path.h"
 #include "common/Text.h"
 #include "common/Url.h"
 #include "plorg/PathCodec.h"
@@ -70,8 +69,23 @@ std::string slashed(std::string_view s) {
     return replaced(s, "\\", "/");
 }
 
+// Of a path with a drive or a share, for Windows, where it can be used without a mapping too.
+std::string mappedWindowsPath(const std::string &path, const FolderMapping &mapping) {
+    static constexpr path::Style kStyle = path::Style::Windows;
+    for (const auto &[key, folder] : mapping.folders) {
+        const std::string root = key.ends_with(':') ? key + '\\' : key;
+        if (folder.empty() || !path::isAbsolute(root, kStyle) || !path::isWithin(path, root, kStyle)) continue;
+        std::string out = folder;
+        const auto parts = path::components(path, kStyle);
+        for (size_t i = path::components(root, kStyle).size(); i < parts.size(); i++) out = path::join(out, parts[i], kStyle);
+        return out;
+    }
+    return text::replaceAll(path, "/", "\\");
+}
+
 // Nothing for one that can't be mapped.
-std::optional<std::string> mappedPath(std::string path, std::string_view line, const FolderMapping &mapping, Log &log) {
+std::optional<std::string> mappedPath(std::string path, std::string_view line, const FolderMapping &mapping, path::Style style, Log &log) {
+    if (style == path::Style::Windows && path::isAbsolute(path, style)) return mappedWindowsPath(path, mapping);
     if (path.starts_with('/') || path.starts_with("mac-volume://")) return path;
 
     const std::string_view drive = text::prefixUtf16(path, 2);
@@ -97,8 +111,9 @@ std::optional<std::string> mappedPath(std::string path, std::string_view line, c
         }
         static constexpr std::string_view kDownloads = "Downloads/";
         if (relative.starts_with(kDownloads)) relative.erase(0, kDownloads.size());
-        path = path::join(mapping.fallback, relative, path::Style::Posix);
+        path = path::join(mapping.fallback, relative, style);
         log.line("Converted relative path to: " + path);
+        if (style == path::Style::Windows) return path;
     }
     if (!contains(path, "\\")) return path;
     log.line("Skipping invalid path with backslashes: " + path);
@@ -139,14 +154,14 @@ std::vector<TreeMarker> oldTreeMarkers(ByteView theme, Log &log) {
     return out;
 }
 
-std::vector<std::string> oldPlaylistTracks(std::string_view fplite, const FolderMapping &mapping, Log &log) {
+std::vector<std::string> oldPlaylistTracks(std::string_view fplite, const FolderMapping &mapping, path::Style style, Log &log) {
     static constexpr std::string_view kFile = "file://";
     std::vector<std::string> out;
     for (const std::string_view raw : splitLines(fplite)) {
         const std::string_view line = text::trim(raw);
         std::string path = line.starts_with(kFile) ? unescaped(line.substr(kFile.size()), log) : std::string(line);
         if (path.empty()) continue;
-        if (auto mapped = mappedPath(std::move(path), line, mapping, log)) out.push_back(*std::move(mapped));
+        if (auto mapped = mappedPath(std::move(path), line, mapping, style, log)) out.push_back(*std::move(mapped));
     }
     return out;
 }

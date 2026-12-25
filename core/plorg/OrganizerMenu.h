@@ -23,8 +23,10 @@ enum class OrganizerCommand {
 
 struct OrganizerMenuState {
     enum class Clicked { Nothing, Folder, Playlist } clicked = Clicked::Nothing;
-    bool selection = false;  // of any row
-    bool linking = false;    // the setting for links with Traktor
+    bool selection = false;     // of any row
+    bool voxImport = false;     // Vox is a player for the Mac
+    bool volumeRepair = false;  // where a track's location has the UUID of its volume
+    bool linking = false;       // the setting for links with Traktor
     // Used only with linking:
     bool linksWork = false;
     std::optional<std::string> problem;         // why they don't

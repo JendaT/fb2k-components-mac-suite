@@ -27,7 +27,7 @@ std::map<int64_t, std::string> deadbeefNames(std::string_view config) {
 
 // The rest of the format isn't read: a track's location is found by its key,
 // ":URI" with its length before it, and two bytes of length and the value after.
-std::vector<std::string> deadbeefTracks(ByteView dbpl, const std::string &path, Log &log) {
+std::vector<std::string> deadbeefTracks(ByteView dbpl, const std::string &path, path::Style style, Log &log) {
     static constexpr std::string_view kKey{"\x04\0:URI", 6};
     std::vector<std::string> out;
     if (dbpl.size() < 12) return out;
@@ -54,7 +54,7 @@ std::vector<std::string> deadbeefTracks(ByteView dbpl, const std::string &path, 
             continue;
         }
         const std::string_view value = data.substr(start, length);
-        if (auto track = value.starts_with('/') ? text::decodeLikeNSString(value) : std::nullopt) out.push_back(*std::move(track));
+        if (auto track = path::isAbsolute(value, style) ? text::decodeLikeNSString(value) : std::nullopt) out.push_back(*std::move(track));
         at = start + length - 1;
     }
     log.line("Parsed " + std::to_string(out.size()) + " paths from DBPL (expected " + expected + ")");

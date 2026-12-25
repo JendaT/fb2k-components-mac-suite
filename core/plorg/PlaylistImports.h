@@ -43,8 +43,8 @@ public:
 
     void importStrawberry(const std::vector<FoundPlaylist> &found, PlaylistNode *folder);
 
-    // folder: DeaDBeeF's. False: it isn't there, and the user is told.
-    bool importDeadbeef(const std::string &folder, PlaylistNode *into);
+    // folder: DeaDBeeF's. shown: the same as the user knows it. False: it isn't there, and the user is told.
+    bool importDeadbeef(const std::string &folder, const std::string &shown, PlaylistNode *into);
 
     // One of a player that has no folders. Left out if foobar2000 has one of the
     // name. The tracks are only asked for when they are needed.
