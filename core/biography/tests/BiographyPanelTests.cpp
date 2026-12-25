@@ -37,6 +37,12 @@ struct View final : PanelView {
         told.push_back(line);
     }
     void closeChooser() override { told.push_back("chooser closed"); }
+    void showBack(const std::string& title) override { if (title != back) told.push_back("[" + title + "]"); back = title; }
+    void openPage(const std::string& url) override { told.push_back("open " + url); }
+    void openPreferences() override { told.push_back("preferences"); }
+    void copyText(const std::string& text) override { told.push_back("copy " + text); }
+    void copyPicture(const ArtistImage& image) override { told.push_back("copy " + image.url); }
+    std::string back;
     static std::string list(const std::vector<ArtistImage>& images) {
         std::string all;
         for (const ArtistImage& i : images) all += " " + i.url;
@@ -484,4 +490,188 @@ TEST(choosing_where_nobody_is_known_yet) {
     w.settings->setString("foo_jl_biography.choices", "damaged");
     w.panel->openChooser();
     CHECK_EQ(w.view.take(), "");
+}
+
+// ---- Going on from there
+
+namespace {
+const std::string kThird = "d0000000-0000-0000-0000-000000000000";
+// Each asks MusicBrainz and Last.fm by name; "Echo" and "Tide" are similar to each other.
+struct Similar : World {
+    Similar() {
+        services.replies.erase("fanarttv");
+        services.http->setAnswer([this](const HttpRequest& r) -> Result<HttpResponse> {
+            const std::string name = FakeServices::nameOf(r);
+            for (const auto& [artist, id, other] : {std::tuple{"Echo", kId, "Tide"}, std::tuple{"Tide", kOther, "Echo"}, std::tuple{"Guest", kThird, "Echo"}}) {
+                if (r.url.find(artist) == r.url.npos) continue;
+                if (name == "id") return FakeHttp::text(200, std::string(R"({"artists": [{"id": ")") + id + R"(", "name": ")" + artist + R"("}]})");
+                if (name == "lastfm")
+                    return FakeHttp::text(200, std::string(R"({"artist": {"name": ")") + artist + R"(", "url": "https://l/)" + artist + R"(", "similar": {"artist": [{"name": ")" + other +
+                                               R"(", "mbid": ")" + kThird + R"("}]}, "bio": {"content": "About )" + artist + R"(."}}})");
+            }
+            const auto found = services.replies.find(name);
+            return found == services.replies.end() ? Result<HttpResponse>(HttpResponse{.status = 404}) : found->second;
+        });
+        show(song("One"));
+    }
+    static ArtistQuery song(const std::string& title, const std::string& artist = "Echo") { return {.artists = {{.name = artist}, {.name = "Guest"}}, .album = "Floods", .title = title}; }
+    std::string show(const std::optional<ArtistQuery>& track) { panel->setTrack(track); return later(); }
+    std::string later() { pass(9000); return view.take(); }
+    std::string similar() { panel->pickSimilar(0); return later(); }
+    std::string run(int command) { (void)panel->menu(); panel->run(command); return later(); }
+    std::string artists() {                                        // of the menu, "*": the one that shows
+        std::string out;
+        for (const MenuItem& i : panel->menu()) for (const MenuItem& c : i.children) if (c.id >= kMenuArtist) out += c.title + (c.checked ? "* " : " ");
+        return out;
+    }
+};
+}
+
+TEST(to_a_similar_artist_and_back) {
+    Similar w;
+    w.forgetAsked();
+    CHECK_EQ(w.similar(), "[Back to Echo]; PAGE Tide: About Tide.");
+    const auto all = w.services.http->requests();
+    CHECK(std::ranges::none_of(all, [](const HttpRequest& r) { return r.url.find(kThird) != r.url.npos; }));   // Last.fm's IDs aren't trusted
+    w.panel->pickSimilar(1);
+    CHECK_EQ(w.view.take(), "");
+    CHECK_EQ(w.similar(), "[Back to Tide]; PAGE Echo: About Echo.");
+    w.panel->goBack();
+    CHECK_EQ(w.later(), "[Back to Echo]; PAGE Tide: About Tide.");
+    CHECK_EQ(w.run(kMenuBack), "[]; PAGE Echo: About Echo.");
+    w.panel->goBack();
+    CHECK_EQ(w.later(), "");
+}
+
+TEST(a_new_track_meanwhile) {
+    Similar w;
+    w.similar();
+    CHECK_EQ(w.show(Similar::song("One")), "");                    // the same one reported again
+    CHECK_EQ(w.show(Similar::song("Two")), "[]; PAGE Echo: About Echo.");   // the next one, though its artist and album are the same
+    w.similar();
+    CHECK_EQ(w.show(Similar::song("Three", "Tide")), "[]; PAGE Tide: About Tide.");
+    w.similar();
+    CHECK_EQ(w.show(std::nullopt), "[]; No track playing");
+}
+
+TEST(staying) {
+    Similar w;
+    CHECK_EQ(w.run(kMenuStay), "");
+    CHECK_EQ(w.show(Similar::song("Two", "Tide")), "");
+    CHECK_EQ(w.show(Similar::song("Three", "Guest")), "");
+    CHECK_EQ(w.run(kMenuStay), "PAGE Guest: About Guest.");        // the last one that came
+    w.panel->stay(true);
+    CHECK_EQ(w.similar(), "[Back to Guest]; PAGE Echo: About Echo.");
+    CHECK_EQ(w.show(Similar::song("Four", "Tide")), "");           // also there
+    CHECK_EQ(w.show(std::nullopt), "");
+    w.panel->stay(false);
+    CHECK_EQ(w.later(), "[]; No track playing");
+
+    // Nothing came meanwhile.
+    w.show(Similar::song("One"));
+    w.panel->stay(true);
+    w.show(Similar::song("Two", "Tide"));
+    w.show(Similar::song("One"));
+    w.panel->stay(false);
+    CHECK_EQ(w.later(), "");
+    // One that was waiting for its moment.
+    w.panel->setTrack(Similar::song("Two", "Tide"));
+    w.panel->stay(true);
+    CHECK_EQ(w.later(), "");
+    w.panel->stay(false);
+    CHECK_EQ(w.later(), "PAGE Tide: About Tide.");
+}
+
+TEST(the_track_s_other_artists) {
+    Similar w;
+    CHECK_EQ(w.artists(), "Echo* Guest ");
+    CHECK_EQ(w.run(kMenuArtist + 1), "[Back to Echo]; PAGE Guest: About Guest.");
+    CHECK_EQ(w.artists(), "Echo Guest* ");
+    CHECK_EQ(w.run(kMenuArtist + 1), "");
+    CHECK_EQ(w.run(kMenuArtist), "[]; PAGE Echo: About Echo.");
+    w.similar();
+    CHECK_EQ(w.artists(), "Echo Guest ");
+    // The same lookup with other guests.
+    ArtistQuery next = Similar::song("Two");
+    next.artists[1].name = "Tide";
+    w.show(next);
+    ArtistQuery third = next;
+    third.artists.pop_back();
+    CHECK_EQ(w.artists(), "Echo* Tide ");
+    w.show(third);
+    CHECK_EQ(w.artists(), "");
+}
+
+TEST(the_panel_s_menu) {
+    Similar w;
+    CHECK_EQ(w.run(kMenuCopyText), "copy About Echo.");
+    CHECK_EQ(w.run(kMenuPreferences), "preferences");
+    CHECK_EQ(w.run(kMenuLink), "open https://l/Echo");
+    CHECK_EQ(w.run(kMenuLink + 1), "open https://musicbrainz.org/artist/" + kId);
+    CHECK_EQ(w.run(kMenuLink + 9), "");
+    w.forgetAsked();
+    w.run(kMenuRefresh);
+    CHECK(w.asked().find("lastfm") != std::string::npos);
+    CHECK_EQ(w.run(kMenuChooseArtist).substr(0, 17), "chooser: Looking ");
+
+    // What the menu said counts, whatever shows by now.
+    (void)w.panel->menu();
+    w.show(Similar::song("Two", "Tide"));
+    w.panel->run(kMenuCopyText);
+    CHECK_EQ(w.view.take(), "copy About Echo.");
+}
+
+TEST(another_text_by_the_menu) {
+    World w;
+    w.wikipedia(std::string(400, 'w'));
+    w.after("Quiet Harbour");
+    (void)w.panel->menu();
+    w.panel->run(kMenuText + static_cast<int>(BiographySource::LastFm));
+    CHECK_EQ(w.view.take(), kWhole);
+    (void)w.panel->menu();
+    w.panel->run(kMenuCopyText);
+    CHECK_EQ(w.view.take(), "copy Slow songs.");
+}
+
+TEST(a_picture_s_menu) {
+    World w;
+    const auto run = [&](std::size_t index, int command) {
+        (void)w.panel->pictureMenu(index);
+        w.panel->run(command);
+        w.pass(100);
+        return w.view.take();
+    };
+    CHECK_EQ(w.panel->pictureMenu(0).front().title, "Refresh");    // there is none
+    w.after("Quiet Harbour");
+    CHECK_EQ(run(1, kMenuFullScreen), "lightbox http://f http://g at 1");
+    CHECK_EQ(run(1, kMenuCopyPicture), "copy http://g");
+    CHECK_EQ(run(1, kMenuPicturePage), "open https://fanart.tv/artist/" + kId + "/");
+    CHECK_EQ(run(1, kMenuMainPicture), "PAGE Quiet Harbour: Slow songs. http://g http://f");
+    CHECK(w.panel->pictureMenu(0)[2].checked && !w.panel->pictureMenu(1)[2].checked);
+    CHECK_EQ(run(0, kMenuMainPicture), kWhole);
+    CHECK_EQ(run(0, kMenuHidePicture), "PAGE Quiet Harbour: Slow songs. http://g");
+    CHECK_EQ(run(0, kMenuHidePicture), "PAGE Quiet Harbour: Slow songs.");
+    (void)w.panel->menu();
+    w.panel->run(kMenuShowHidden);                                 // without a picture to click on
+    w.pass(100);
+    CHECK_EQ(w.view.take(), kWhole);
+    (void)w.panel->pictureMenu(1);
+    (void)w.panel->menu();
+    w.panel->run(kMenuHidePicture);                                // the last menu was the panel's
+    w.pass(100);
+    CHECK_EQ(w.view.take(), "");
+}
+
+TEST(only_pictures_and_all_are_hidden) {
+    World w;
+    w.nobodyKnows();
+    w.namesakes("Seen", {kId});
+    w.fanartTv();
+    w.after("Seen");
+    for (int i = 0; i < 2; ++i) { (void)w.panel->pictureMenu(0); w.panel->run(kMenuHidePicture); w.pass(100); }
+    CHECK(w.view.take().ends_with("Nothing found for Seen"));
+    (void)w.panel->menu();
+    w.panel->run(kMenuShowHidden);
+    w.pass(100);
+    CHECK_EQ(w.view.take(), "PAGE Seen: - http://f http://g");
 }

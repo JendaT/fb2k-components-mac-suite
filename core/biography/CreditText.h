@@ -13,7 +13,7 @@ std::string webUrl(const std::string& s);                          // as NSURL h
 std::string plain(const std::vector<LinkRun>& runs);
 
 std::vector<LinkRun> textCredit(const ArtistText& text);           // Text: Wikipedia · CC BY-SA 4.0 · introduction
-// Of the text that is shown, the first one, and of Last.fm's tags. If there are other texts, the source's name opens the menu.
+// Of the text that is shown, the first one, and of Last.fm's tags and similar artists. If there are other texts, the source's name opens the menu.
 std::vector<LinkRun> pageCredit(const ArtistPage& page);
 
 inline constexpr int kOpenSourcePage = -1;                         // the other ids are the numbers of the sources

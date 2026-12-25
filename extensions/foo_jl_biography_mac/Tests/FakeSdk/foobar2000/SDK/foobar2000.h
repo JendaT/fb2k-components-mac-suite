@@ -50,6 +50,7 @@ using service_ptr = service_ptr_t<service_base>;
 
 namespace fake {
 inline std::vector<std::string> console;                           // each line, with its kind in front
+inline std::vector<GUID> openedPreferences;
 inline std::vector<std::string> versions;                          // name, version and text of the component
 template <class T> std::vector<T *> &services() { static std::vector<T *> all; return all; }   // those that were registered
 }
@@ -240,6 +241,12 @@ public:
     virtual const char *get_name() = 0;
     virtual GUID get_guid() = 0;
     virtual GUID get_parent_guid() = 0;
+};
+
+class ui_control {
+public:
+    static service_ptr_t<ui_control> get() { static ui_control one; return &one; }
+    void show_preferences(const GUID &page) { fake::openedPreferences.push_back(page); }
 };
 
 class ui_element_mac {

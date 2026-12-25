@@ -7,6 +7,7 @@
 
 #import "BiographyController.h"
 #import "../Core/ArtistImage.h"
+#import "../Core/ArtistImageCache.h"
 #import "../Core/BiographyServices.h"
 #import "ArtistChooser.h"
 #import "Bridge.h"
@@ -18,14 +19,26 @@
 #import <QuartzCore/QuartzCore.h>
 #include "biography/BiographyPanel.h"
 #include "biography/BiographySettings.h"
+#include "biography/PanelLayout.h"
 #include "biography/fb2k/ArtistWatch.h"
 
 using jl::biography::BiographyPanel;
 
+/// Around all of the panel's views: where none of them has a menu of its own, this one's comes up.
+@interface BiographyPanelView : NSView
+@property (nonatomic, copy, nullable) NSMenu * (^onMenu)(void);
+@end
+@implementation BiographyPanelView
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    return self.onMenu ? self.onMenu() : nil;
+}
+@end
+
 @interface BiographyController () <BiographyErrorViewDelegate, BiographyContentViewDelegate>
 
 // State views
-@property (nonatomic, strong) NSView *containerView;
+@property (nonatomic, strong) BiographyPanelView *containerView;
+@property (nonatomic, strong) NSButton *backButton;                // above the state views, while there is a way back
 @property (nonatomic, strong) BiographyContentView *contentView;
 @property (nonatomic, strong) BiographyLoadingView *loadingView;
 @property (nonatomic, strong) BiographyErrorView *errorView;
@@ -41,6 +54,7 @@ using jl::biography::BiographyPanel;
 @property (nonatomic, strong, nullable) ArtistChooser *chooser;
 
 - (void)show:(NSView *)view;
+- (void)showBack:(NSString *)title;
 - (void)showChooser:(const jl::biography::ChooserPage &)page;
 - (void)openLightbox:(NSArray<ArtistImage *> *)images at:(NSUInteger)index;
 
@@ -72,6 +86,22 @@ struct Views final : jl::biography::PanelView {
     void openLightbox(const std::vector<jl::biography::ArtistImage> &images, std::size_t index) override { [owner openLightbox:objects(images) at:index]; }
     void showChooser(const jl::biography::ChooserPage &page) override { [owner showChooser:page]; }
     void closeChooser() override { [owner.chooser close]; }
+    void showBack(const std::string &title) override { [owner showBack:jl::ns(title)]; }
+    void openPage(const std::string &url) override {
+        if (NSURL *page = [NSURL URLWithString:jl::ns(url)]) [NSWorkspace.sharedWorkspace openURL:page];
+    }
+    void openPreferences() override { jl::biography::openPreferences(); }
+    void copyText(const std::string &text) override {
+        [NSPasteboard.generalPasteboard clearContents];
+        [NSPasteboard.generalPasteboard setString:jl::ns(text) forType:NSPasteboardTypeString];
+    }
+    void copyPicture(const jl::biography::ArtistImage &image) override {
+        [ArtistImageCache.shared loadImageFromURL:[NSURL URLWithString:jl::ns(image.url)] size:ArtistImageCacheSizeFull completion:^(NSImage *picture, ArtistImageOutcome) {
+            if (!picture) return;
+            [NSPasteboard.generalPasteboard clearContents];
+            [NSPasteboard.generalPasteboard writeObjects:@[picture]];
+        }];
+    }
 };
 }
 
@@ -98,7 +128,20 @@ struct Views final : jl::biography::PanelView {
 
 - (void)loadView {
     // Create container view with zero frame - parent will set the size
-    self.containerView = [[NSView alloc] initWithFrame:NSZeroRect];
+    self.containerView = [[BiographyPanelView alloc] initWithFrame:NSZeroRect];
+    __weak typeof(self) weakSelf = self;
+    self.containerView.onMenu = ^NSMenu *{ return [weakSelf panelMenu]; };
+
+    self.backButton = [NSButton buttonWithTitle:@"" target:self action:@selector(goBack:)];
+    self.backButton.image = [NSImage imageWithSystemSymbolName:@"chevron.left" accessibilityDescription:nil];
+    self.backButton.bordered = NO;
+    self.backButton.imagePosition = NSImageLeading;
+    self.backButton.alignment = NSTextAlignmentLeft;
+    self.backButton.font = [NSFont systemFontOfSize:11];
+    self.backButton.contentTintColor = NSColor.secondaryLabelColor;
+    self.backButton.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.backButton.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
+    self.backButton.hidden = YES;
 
     // Create state views with zero frame
     self.contentView = [[BiographyContentView alloc] initWithFrame:NSZeroRect];
@@ -121,6 +164,7 @@ struct Views final : jl::biography::PanelView {
     [self.containerView addSubview:self.loadingView];
     [self.containerView addSubview:self.errorView];
     [self.containerView addSubview:self.emptyView];
+    [self.containerView addSubview:self.backButton];
 
     self.view = self.containerView;
 
@@ -152,11 +196,48 @@ struct Views final : jl::biography::PanelView {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
 
-    for (NSView *one in self.containerView.subviews) one.hidden = one != view;
+    for (NSView *one in [self stateViews]) one.hidden = one != view;
     if (view == self.loadingView) [self.loadingView startAnimating];
     else [self.loadingView stopAnimating];
 
     [CATransaction commit];
+}
+
+- (NSArray<NSView *> *)stateViews {
+    return @[self.contentView, self.loadingView, self.errorView, self.emptyView];
+}
+
+- (void)showBack:(NSString *)title {
+    self.backButton.title = title;
+    self.backButton.hidden = title.length == 0;
+    [self layoutBack];
+}
+
+- (void)layoutBack {
+    const jl::biography::BackLayout layout = jl::biography::backLayout(jl::size(self.containerView.bounds.size), !self.backButton.hidden);
+    self.backButton.frame = jl::cg(layout.button);
+    for (NSView *one in [self stateViews]) one.frame = jl::cg(layout.rest);
+}
+
+- (void)viewDidLayout {
+    [super viewDidLayout];
+    [self layoutBack];
+}
+
+- (void)goBack:(id)sender {
+    _panel->goBack();
+}
+
+- (NSMenu *)menuOf:(const std::vector<jl::MenuItem> &)items {
+    __weak typeof(self) weakSelf = self;
+    return jl::menu(items, [weakSelf](int chosen) {
+        typeof(self) strongSelf = weakSelf;
+        if (strongSelf) strongSelf->_panel->run(chosen);
+    });
+}
+
+- (NSMenu *)panelMenu {
+    return [self menuOf:_panel->menu()];
 }
 
 - (void)openLightbox:(NSArray<ArtistImage *> *)images at:(NSUInteger)index {
@@ -203,6 +284,18 @@ struct Views final : jl::biography::PanelView {
 
 - (void)contentView:(BiographyContentView *)contentView didSelectGalleryImageAtIndex:(NSUInteger)index {
     _panel->pickImage(index);
+}
+
+- (void)contentView:(BiographyContentView *)contentView didPickSimilarAtIndex:(NSUInteger)index {
+    _panel->pickSimilar(index);
+}
+
+- (NSMenu *)menuOfContentView:(BiographyContentView *)contentView {
+    return [self panelMenu];
+}
+
+- (NSMenu *)contentView:(BiographyContentView *)contentView menuForImageAtIndex:(NSUInteger)index {
+    return [self menuOf:_panel->pictureMenu(index)];
 }
 
 - (void)contentViewWantsChooser:(BiographyContentView *)contentView {

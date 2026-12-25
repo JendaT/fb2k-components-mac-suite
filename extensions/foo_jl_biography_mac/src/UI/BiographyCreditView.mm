@@ -42,6 +42,10 @@ static NSString *const kTextsLink = @"texts";
     return nil;
 }
 
+- (void)rightMouseDown:(NSEvent *)event {
+    [self.nextResponder rightMouseDown:event];                     // NSTextView would select a word
+}
+
 - (void)setTextColor:(NSColor *)plain linkColor:(NSColor *)link size:(CGFloat)size alignment:(NSTextAlignment)alignment {
     NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
     style.alignment = alignment;

@@ -29,6 +29,13 @@ NS_ASSUME_NONNULL_BEGIN
 /// Called when the user wants to say who the artist is
 - (void)contentViewWantsChooser:(BiographyContentView *)contentView;
 
+/// Called when the user clicks a similar artist
+- (void)contentView:(BiographyContentView *)contentView didPickSimilarAtIndex:(NSUInteger)index;
+
+/// The context menus of the text and of an image
+- (nullable NSMenu *)menuOfContentView:(BiographyContentView *)contentView;
+- (nullable NSMenu *)contentView:(BiographyContentView *)contentView menuForImageAtIndex:(NSUInteger)index;
+
 @end
 
 #pragma mark - BiographyContentView

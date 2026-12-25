@@ -24,6 +24,7 @@
 @property (nonatomic, assign) NSUInteger index;
 @property (nonatomic, copy, nullable) NSURL *address;              // of the thumbnail; nil for a placeholder
 @property (nonatomic, copy, nullable) void (^onTap)(NSUInteger index);
+@property (nonatomic, copy, nullable) NSMenu * _Nullable (^onMenu)(NSUInteger index);
 
 @end
 
@@ -172,6 +173,10 @@
 - (void)stopShimmer {
     [_shimmerLayer removeFromSuperlayer];
     _shimmerLayer = nil;
+}
+
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    return self.onMenu ? self.onMenu(self.index) : nil;
 }
 
 - (void)mouseEntered:(NSEvent *)event {
@@ -360,6 +365,12 @@ static jl::MonoTime now() { return std::chrono::nanoseconds(clock_gettime_nsec_n
                     [strongSelf.delegate galleryView:strongSelf didSelectImageAtIndex:index];
                 }
             }
+        };
+
+        itemView.onMenu = ^NSMenu *(NSUInteger index) {
+            typeof(self) strongSelf = weakSelf;
+            if (![strongSelf.delegate respondsToSelector:@selector(galleryView:menuForImageAtIndex:)]) return nil;
+            return [strongSelf.delegate galleryView:strongSelf menuForImageAtIndex:index];
         };
 
         // Check if we have a cached image

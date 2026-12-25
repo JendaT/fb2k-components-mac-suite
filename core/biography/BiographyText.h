@@ -11,7 +11,7 @@ inline constexpr std::string_view kTryAgain = "Try Again";
 
 std::string_view sourceName(BiographySource source);
 
-inline constexpr int kNoAction = -1, kChooseArtist = -2;
+inline constexpr int kNoAction = -1, kChooseArtist = -2;             // from 0 on: shows the similar artist of that number
 struct TextRun {
     std::string text;
     std::optional<Font> font;                                      // none: the text system's own, which sets the height of the gap under the name

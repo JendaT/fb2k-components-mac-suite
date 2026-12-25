@@ -402,6 +402,26 @@ static void click(BiographyCreditView *credit, NSString *pressed, NSString *rele
 - (void)contentView:(BiographyContentView *)view didPickTextOf:(BiographySource)source { self.picked = static_cast<int>(source); }
 @end
 
+@interface NotingParent : NSView
+@property (nonatomic) int clicks;
+@end
+@implementation NotingParent
+- (void)rightMouseDown:(NSEvent *)event { self.clicks++; }
+@end
+
+/// What has no menu of its own hands a right click on, until the panel shows its menu.
+static void testRightClicks() {
+    NotingParent *parent = [[NotingParent alloc] initWithFrame:NSMakeRect(0, 0, 320, 400)];
+    BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:parent.bounds];
+    [parent addSubview:view];
+    jl::biography::ArtistPage data = page(2);
+    data.tags = {"ambient"};
+    show(view, data);
+    NSArray<NSView *> *all = @[[view valueForKey:@"creditView"], [[view valueForKey:@"tagsStack"] arrangedSubviews][0], view.galleryView, [view valueForKey:@"bottomBar"]];
+    for (NSView *one in all) [one rightMouseDown:mouse(NSEventTypeRightMouseDown, NSMakePoint(5, 5))];
+    check(parent.clicks == 4, [NSString stringWithFormat:@"right clicks: %d of 4", parent.clicks]);
+}
+
 static NSString *const kPowered = @"powered by AudioScrobbler and Last.fm";
 
 static void testCredit() {
@@ -917,6 +937,7 @@ int main(int argc, const char *argv[]) {
         testThumbnails();
         testThumbnailsThatFail();
         testCredit();
+        testRightClicks();
         testTileCredits();
         testNarrowPanel();
         observeLightbox();

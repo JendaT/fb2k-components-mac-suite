@@ -63,6 +63,15 @@ std::vector<TextRun> articleText(const ArtistPage& page, const LocalCalendar& ca
     }
     if (!page.texts.empty()) { gap(); runs.push_back({page.texts.front().text, body, Role::SecondaryText}); }
     else if (!page.textPending) { gap(); runs.push_back({noTextMessage(page), body, Role::TertiaryText}); }
+    if (!page.similar.empty()) {
+        const Font font{.size = 12};
+        gap();
+        runs.push_back({"Similar artists: ", font, Role::TertiaryText});
+        for (std::size_t i = 0; i < page.similar.size(); ++i) {
+            if (i > 0) runs.push_back({", ", font, Role::TertiaryText});
+            runs.push_back({page.similar[i].name, font, Role::SecondaryText, static_cast<int>(i)});
+        }
+    }
     return runs;
 }
 JL_COMPONENT_END

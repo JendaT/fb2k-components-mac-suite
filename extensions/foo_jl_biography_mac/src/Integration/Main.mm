@@ -35,6 +35,8 @@ jl::SettingsStore &jl::biography::settings() {
     return store;
 }
 
+void jl::biography::openPreferences() { ui_control::get()->show_preferences(kPreferencesPageGuid); }
+
 // UI Element service registration (embeddable view)
 namespace {
     class biography_ui_element : public ui_element_mac {

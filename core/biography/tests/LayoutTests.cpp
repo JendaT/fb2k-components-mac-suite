@@ -328,3 +328,11 @@ TEST(lightboxPosition) {
     CHECK(!none.hasPrevious() && !none.hasNext() && !none.next() && none.neighbours().empty());
     CHECK_EQ(LightboxPosition(0, 1).counter(), "1 / 1");
 }
+
+TEST(way_back) {
+    const BackLayout none = backLayout({320, 400}, false), some = backLayout({320, 400}, true);
+    CHECK(none.rest == jl::Rect(0, 0, 320, 400));
+    CHECK(some.button == jl::Rect(12, 376, 296, 24) && some.rest == jl::Rect(0, 0, 320, 376));
+    const BackLayout low = backLayout({10, 10}, true);             // nothing negative
+    CHECK(low.button == jl::Rect(12, 0, 0, 10) && low.rest == jl::Rect(0, 0, 10, 0));
+}

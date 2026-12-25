@@ -45,8 +45,9 @@ std::vector<LinkRun> pageCredit(const ArtistPage& page) {
     std::vector<LinkRun> runs = page.texts.empty() ? std::vector<LinkRun>() : textCredit(page.texts.front());
     if (page.texts.size() > 1 && runs.size() > 1) runs[1] = {runs[1].text, {}, true};
     const bool isSaid = !page.texts.empty() && page.texts.front().source == BiographySource::LastFm;
-    if (!page.tags.empty() && !isSaid) {
-        runs.push_back({runs.empty() ? "Tags " : std::string(kDot) + "Tags "});
+    if (!(page.tags.empty() && page.similar.empty()) && !isSaid) {
+        const std::string what = page.similar.empty() ? "Tags " : page.tags.empty() ? "Similar artists " : "Tags and similar artists ";
+        runs.push_back({runs.empty() ? what : std::string(kDot) + what});
         runs.push_back({std::string(kPoweredBy), webUrl(page.lastFmUrl)});
     }
     return runs;

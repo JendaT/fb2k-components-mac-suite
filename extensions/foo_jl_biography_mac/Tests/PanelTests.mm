@@ -35,7 +35,10 @@ static std::atomic<unsigned long long> g_saved = 51ull << 20;       // of the pi
     static ArtistImageCache *cache = [[ArtistImageCache alloc] init];
     return cache;
 }
-- (void)loadImageFromURL:(NSURL *)url size:(ArtistImageCacheSize)size completion:(void (^)(NSImage *, ArtistImageOutcome))completion {}
+- (void)loadImageFromURL:(NSURL *)url size:(ArtistImageCacheSize)size completion:(void (^)(NSImage *, ArtistImageOutcome))completion {
+    if (size != ArtistImageCacheSizeFull) return;
+    completion([NSImage imageWithSize:NSMakeSize(8, 8) flipped:NO drawingHandler:^BOOL(NSRect rect) { NSRectFill(rect); return YES; }], ArtistImageOutcomeThere);
+}
 - (void)clear { g_saved = 0; }
 - (unsigned long long)bytesOnDisk { return g_saved; }
 @end
@@ -108,7 +111,8 @@ static NSString *shown(NSViewController *panel) {
     for (NSView *view in panel.view.subviews) {
         if (view.hidden) continue;
         NSString *kind = view.className;
-        if ([kind isEqual:@"BiographyEmptyView"]) [all addObject:[@"empty: " stringByAppendingString:text(view, @"messageLabel")]];
+        if ([view isKindOfClass:NSButton.class]) [all addObject:[(NSButton *)view title]];
+        else if ([kind isEqual:@"BiographyEmptyView"]) [all addObject:[@"empty: " stringByAppendingString:text(view, @"messageLabel")]];
         else if ([kind isEqual:@"BiographyLoadingView"]) [all addObject:[@"loading: " stringByAppendingString:text(view, @"messageLabel")]];
         else if ([kind isEqual:@"BiographyErrorView"]) [all addObject:[@"error: " stringByAppendingString:text(view, @"messageLabel")]];
         else if ([kind isEqual:@"BiographyContentView"]) {
@@ -327,6 +331,83 @@ static void testChooser() {
     std::vector<jl::biography::ChooserRow> many(40, {.title = std::string(200, 'x'), .note = std::string(300, 'y')});
     [view showPage:{.title = "Who is it?", .rows = many}];
     check(view.frame.size.height < 350 && view.frame.size.width == 300, @"a long list scrolls");
+}
+
+static NSString *titles(NSMenu *menu) { return [[menu.itemArray valueForKey:@"title"] componentsJoinedByString:@", "]; }
+static void pick(NSMenu *menu, NSString *title) {
+    const NSInteger at = [menu indexOfItemWithTitle:title];
+    check(at >= 0 && menu.itemArray[(NSUInteger)MAX(at, 0)].enabled, title);
+    if (at >= 0) [menu performActionForItemAtIndex:at];
+}
+
+/// The context menus, and the way to a similar artist and back.
+static void testMenus() {
+    static NSPasteboard *board = [NSPasteboard pasteboardWithUniqueName];
+    static NSMutableArray<NSString *> *opened = [NSMutableArray array];
+    method_setImplementation(class_getClassMethod(NSPasteboard.class, @selector(generalPasteboard)), imp_implementationWithBlock(^(id) { return board; }));   // never the user's
+    method_setImplementation(class_getInstanceMethod(NSWorkspace.class, @selector(openURL:)), imp_implementationWithBlock(^BOOL(id, NSURL *url) { [opened addObject:url.absoluteString]; return YES; }));
+
+    NSViewController *panel = newPanel();
+    NSEvent *click = [NSEvent mouseEventWithType:NSEventTypeRightMouseDown location:NSMakePoint(5, 5) modifierFlags:0 timestamp:0 windowNumber:0 context:nil eventNumber:0 clickCount:1 pressure:1];
+    check([[panel.view menuForEvent:click].itemArray.firstObject isEnabled] == NO, @"nothing to refresh yet");
+    pick([panel.view menuForEvent:click], @"Biography Preferences...");
+    check(fake::openedPreferences.size() == 1 && fake::openedPreferences[0].Data1 == 0x9226d907, @"the page");
+
+    NSMutableDictionary *all = [services(@"Menu One", @"Slow songs.") mutableCopy];
+    all[@"lastfm"] = @{@"body": @R"({"artist": {"name": "Menu One", "similar": {"artist": [{"name": "Menu Two"}]}, "bio": {"content": "Slow songs."}}})"};
+    serve(all);
+    metadb_handle *playing = track({{"ARTIST", "Menu One"}, {"TITLE", "One"}});
+    player()->on_playback_new_track(playing);
+    NSString *credit = @"Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm", *whole = [NSString stringWithFormat:@"Menu One | Slow songs. | Similar artists: Menu Two | %@ | strip Menu One.jpg", credit];
+    shows(panel, whole, @"with a similar artist");
+    BiographyContentView *content = (BiographyContentView *)viewOf(panel, @"BiographyContentView");
+    NSTextView *article = [content valueForKey:@"textView"];
+    NSMenu *menu = [article.delegate textView:article menu:[[NSMenu alloc] init] forEvent:click atIndex:0];
+    same(titles(menu), @"Refresh, Stay on This Artist, Choose Artist..., , Text From, Open, Copy Text, , Biography Preferences...", @"the panel's menu over the text");
+    pick(menu, @"Copy Text");
+    same([board stringForType:NSPasteboardTypeString], @"Slow songs.", @"copied");
+    pick([menu itemWithTitle:@"Open"].submenu, @"MusicBrainz");
+    check([opened.lastObject hasPrefix:@"https://musicbrainz.org/artist/"], @"opened");
+    article.selectedRange = NSMakeRange(0, 4);
+    menu = [article.delegate textView:article menu:[[NSMenu alloc] init] forEvent:click atIndex:0];
+    pick(menu, @"Copy");
+    same([board stringForType:NSPasteboardTypeString], @"Menu", @"what is selected");
+
+    // A picture.
+    ArtistGalleryView *strip = [content valueForKey:@"galleryView"];
+    NSMenu *(^ofTile)(void) = ^{ return [[strip valueForKey:@"itemViews"][0] menuForEvent:click]; };
+    same(titles(ofTile()), @"View Full Screen, , Use as Main Picture, Hide This Picture, Show Hidden Pictures, , Copy Picture, Open Source Page", @"a picture's menu");
+    pick(ofTile(), @"Copy Picture");
+    check([board canReadObjectForClasses:@[NSImage.class] options:nil], @"the picture is copied");
+    pick(ofTile(), @"Hide This Picture");
+    shows(panel, [whole stringByReplacingOccurrencesOfString:@"strip Menu One.jpg" withString:@"no strip"], @"hidden");
+    pick([panel.view menuForEvent:click], @"Show Hidden Pictures");
+    shows(panel, whole, @"and back");
+
+    // To the similar artist.
+    serve(@{});
+    const NSUInteger at = [article.string rangeOfString:@"Menu Two"].location;
+    [article clickedOnLink:[article.textStorage attribute:NSLinkAttributeName atIndex:at effectiveRange:nil] atIndex:at];
+    shows(panel, @"empty: Nothing found for Menu Two + Back to Menu One", @"nothing about that one");
+    NSButton *back = [panel valueForKey:@"backButton"];
+    NSView *empty = viewOf(panel, @"BiographyEmptyView");
+    check(NSMinY(back.frame) == 376 && NSMaxY(empty.frame) == 376 && NSMaxY(back.frame) == 400, @"the way back stands above it");
+    player()->on_playback_edited(playing);
+    staysAt(panel, @"empty: Nothing found for Menu Two + Back to Menu One", @"the same track reported again");
+    [back performClick:nil];
+    shows(panel, whole, @"back");
+    check(back.hidden && content.frame.size.height == 400, @"all of the panel again");
+    pick([panel.view menuForEvent:click], @"Stay on This Artist");
+    player()->on_playback_new_track(by("Menu Two"));
+    staysAt(panel, whole, @"it stays");
+    check([[panel.view menuForEvent:click] itemWithTitle:@"Stay on This Artist"].state == NSControlStateValueOn, @"and the menu says so");
+    NSViewController *other = newPanel();
+    shows(other, @"empty: Nothing found for Menu Two", @"only this panel");
+    pick([panel.view menuForEvent:click], @"Stay on This Artist");
+    shows(panel, @"empty: Nothing found for Menu Two", @"no longer");
+    stop();
+    shows(panel, kNothing, @"stopped");
+    [board releaseGlobally];
 }
 
 /// Which track counts, and what of it.
@@ -754,6 +835,7 @@ int main() {
         @autoreleasepool { testOneArtist(); }
         @autoreleasepool { testTexts(); }
         @autoreleasepool { testChooser(); }
+        @autoreleasepool { testMenus(); }
         @autoreleasepool { testTracks(); }
         @autoreleasepool { testArtistId(); }
         @autoreleasepool { testFailures(); }

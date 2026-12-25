@@ -106,3 +106,13 @@ TEST(a_guess_among_several) {
     page.who = {.name = "Echo", .mbid = "a", .certainty = Certainty::Guess};   // a near miss: nobody to choose from
     CHECK_EQ(flat(page), "Echo\nMatched by name only\n\nx");
 }
+
+TEST(similar_artists) {
+    ArtistPage page{.who = {.name = "Echo"}, .texts = {{.source = BiographySource::LastFm, .text = "x"}}, .similar = {{.name = "Tide"}, {.name = "Fjord"}}};
+    CHECK_EQ(flat(page), "Echo\n\nx\n\nSimilar artists: Tide, Fjord");
+    std::string links;
+    for (const TextRun& run : articleText(page, Calendar())) if (run.action != kNoAction) links += run.text + std::to_string(run.action) + " ";
+    CHECK_EQ(links, "Tide0 Fjord1 ");
+    page.texts.clear();
+    CHECK_EQ(flat(page), "Echo\n\nNo biography available.\n\nSimilar artists: Tide, Fjord");
+}

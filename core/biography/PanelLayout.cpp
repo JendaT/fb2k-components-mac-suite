@@ -24,6 +24,11 @@ PanelLayout panelLayout(Size area, std::optional<double> credit, bool tags, doub
     };
 }
 
+BackLayout backLayout(Size area, bool hasBack) {
+    const double row = hasBack ? std::min(kBackRowHeight, area.h) : 0;
+    return {.button = {kBarSide, area.h - row, std::max(0.0, area.w - 2 * kBarSide), row}, .rest = {0, 0, area.w, area.h - row}};
+}
+
 BottomBarLayout bottomBarLayout(Size bar, std::optional<double> credit, bool tags) {
     BottomBarLayout out;
     const double width = bar.w - 2 * kBarSide;

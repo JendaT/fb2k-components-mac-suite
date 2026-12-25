@@ -15,6 +15,7 @@ JL_COMPONENT_BEGIN(biography)
 const Services& services();                                        // clock, calendar, executor, files, reachability and log
 std::string cacheFolder(std::string_view name);                    // in ~/Library/Caches/foo_jl_biography
 SettingsStore& settings();                                         // foobar2000's: in Main.mm
+void openPreferences();                                            // foobar2000's, on this component's page: in Main.mm
 SettingsChanged& settingsChanged();                                // main thread
 std::shared_ptr<ArtistStore> makeArtistStore();
 std::shared_ptr<ArtistStore> artistStore();                        // the one that is used

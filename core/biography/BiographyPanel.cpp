@@ -1,6 +1,8 @@
 #include "biography/BiographyPanel.h"
 #include "biography/BiographyText.h"
+#include "biography/CreditText.h"
 #include "biography/Names.h"
+#include <algorithm>
 JL_COMPONENT_BEGIN(biography)
 namespace {
 constexpr Millis kSettle{300};                                     // while the user skips through tracks
@@ -12,12 +14,25 @@ BiographyPanel::BiographyPanel(PanelView& view, std::shared_ptr<ArtistPages> pag
 
 void BiographyPanel::open() { showMessage(emptyMessage({}), false); }
 
+bool BiographyPanel::shows(const std::optional<ArtistQuery>& track) const {
+    return track.has_value() == track_.has_value() && (!track || track->lookupKey() == track_->lookupKey());
+}
+
 void BiographyPanel::setTrack(const std::optional<ArtistQuery>& track) {
     settle_.reset();                                               // first: there and back at once ends here
-    if (track.has_value() == track_.has_value() && (!track || track->lookupKey() == track_->lookupKey())) return;   // also after an error
+    next_.reset();
+    if (shows(track) && (back_.empty() || track == track_)) {      // also after an error
+        track_ = track;                                            // its title and its other artists may be new
+        return;
+    }
+    next_ = track;
+    if (stays_) return;
     if (!track || track->artists.empty()) {
+        next_.reset();
         interest_.reset();
-        track_ = track;
+        track_ = query_ = track;
+        back_.clear();
+        view_.showBack({});
         key_.clear();
         told_.reset();
         who_.reset();
@@ -25,17 +40,46 @@ void BiographyPanel::setTrack(const std::optional<ArtistQuery>& track) {
         return;
     }
     settle_ = executor_->after(kSettle, [this, track] {
-        track_ = track;
+        next_.reset();
+        track_ = query_ = track;
+        back_.clear();
         lookUp();
     }, WhileTracking::Wait);
 }
 
 void BiographyPanel::lookUp() {
+    view_.showBack(back_.empty() ? std::string() : backTitle(back_.back().artists.front().name));
     key_.clear();
     told_.reset();
     shown_ = Shown::Before;
     spinner_ = executor_->after(kNoSpinner, [this] { showLoading(); });
-    interest_ = pages_->show(*track_, [this](const ArtistPage& page) { told(page); });
+    interest_ = pages_->show(*query_, [this](const ArtistPage& page) { told(page); });
+}
+
+// ---- Going on from there
+
+void BiographyPanel::visit(ArtistQuery query) {
+    back_.push_back(*query_);
+    query_ = std::move(query);
+    lookUp();
+}
+
+void BiographyPanel::pickSimilar(std::size_t index) {
+    if (!page_ || index >= page_->similar.size() || artist().empty()) return;
+    visit({.artists = {{.name = page_->similar[index].name}}});    // Last.fm's IDs are too often old or another artist's
+}
+
+void BiographyPanel::goBack() {
+    if (back_.empty()) return;
+    query_ = std::move(back_.back());
+    back_.pop_back();
+    lookUp();
+}
+
+void BiographyPanel::stay(bool on) {
+    stays_ = on;
+    if (on) settle_.reset();
+    else if (next_) setTrack(std::optional<ArtistQuery>(*next_));
 }
 
 void BiographyPanel::told(const ArtistPage& page) {
@@ -95,11 +139,86 @@ void BiographyPanel::pickText(BiographySource source) {
     showPage();
 }
 
+// ---- The context menus
+
+std::vector<MenuItem> BiographyPanel::menu() {
+    menu_ = {.page = told_ ? withTextOf(*told_, textOf_) : ArtistPage(), .back = back_.empty() ? std::string() : back_.back().artists.front().name,
+             .hasArtist = !key_.empty(), .stays = stays_, .canChoose = !artist().empty() && pages_->choices().writable()};
+    if (track_) for (const ArtistQuery::Credit& c : track_->artists) menu_.artists.push_back(c.name);
+    const auto shown = std::ranges::find(menu_.artists, artist());
+    menu_.artist = static_cast<std::size_t>(shown - menu_.artists.begin());
+    menuPicture_.reset();
+    return panelMenu(menu_);
+}
+
+std::vector<MenuItem> BiographyPanel::pictureMenu(std::size_t index) {
+    if (!page_ || !told_ || index >= page_->images.size()) return menu();
+    menu_ = {.page = *page_};
+    menuPicture_ = {page_->images[index], page_->who, page_->hasMain && index == 0};
+    return imageMenu(menuPicture_->image, *page_, menuPicture_->main);
+}
+
+void BiographyPanel::run(int command) {
+    const MenuFacts facts = menu_;                                 // the view may ask for another one meanwhile
+    const std::optional<MenuPicture> picture = menuPicture_;
+    if (command >= kMenuArtist) {
+        const std::size_t index = static_cast<std::size_t>(command - kMenuArtist);
+        if (index >= facts.artists.size() || !track_) return;
+        const auto found = std::ranges::find(track_->artists, facts.artists[index], &ArtistQuery::Credit::name);
+        if (found == track_->artists.end() || facts.artists[index] == artist()) return;
+        ArtistQuery query = *track_;                               // the album and the release are theirs too
+        std::rotate(query.artists.begin(), query.artists.begin() + (found - track_->artists.begin()), query.artists.begin() + (found - track_->artists.begin()) + 1);
+        back_.clear();
+        query_ = track_;
+        if (query == *track_) lookUp();
+        else visit(std::move(query));
+        return;
+    }
+    if (command >= kMenuLink) {
+        const std::vector<ArtistLink> links = pageLinks(facts.page);
+        if (const std::size_t index = static_cast<std::size_t>(command - kMenuLink); index < links.size()) view_.openPage(webUrl(links[index].url));
+        return;
+    }
+    if (command >= kMenuText) { pickText(static_cast<BiographySource>(command - kMenuText)); return; }
+    ArtistChoices& choices = pages_->choices();
+    switch (command) {
+        case kMenuBack: goBack(); break;
+        case kMenuRefresh: if (!key_.empty()) pages_->refresh(key_); break;
+        case kMenuStay: stay(!stays_); break;
+        case kMenuChooseArtist: openChooser(); break;
+        case kMenuCopyText: if (!facts.page.texts.empty()) view_.copyText(facts.page.texts.front().text); break;
+        case kMenuPreferences: view_.openPreferences(); break;
+        case kMenuShowHidden:
+            (void)choices.showHidden(facts.page.who);
+            pages_->choicesChanged();
+            break;
+        default: break;
+    }
+    if (!picture) return;
+    const std::string id = pictureId(picture->image);
+    switch (command) {
+        case kMenuFullScreen:
+            if (page_) pickImage(static_cast<std::size_t>(std::ranges::find(page_->images, id, pictureId) - page_->images.begin()));
+            break;
+        case kMenuMainPicture:
+            (void)(picture->main ? choices.takeBackMain(picture->who) : choices.makeMain(picture->who.key(), id));
+            pages_->choicesChanged();
+            break;
+        case kMenuHidePicture:
+            (void)choices.hide(picture->who.key(), id, true);
+            pages_->choicesChanged();
+            break;
+        case kMenuCopyPicture: view_.copyPicture(picture->image); break;
+        case kMenuPicturePage: view_.openPage(webUrl(picture->image.credit.pageUrl)); break;
+        default: break;
+    }
+}
+
 // ---- Who the artist is
 
 void BiographyPanel::openChooser() {
     if (artist().empty() || !pages_->choices().writable()) return;
-    chooser_ = Chooser{.query = *track_, .who = told_ ? told_->who : ArtistIdentity{.name = artist(), .mbid = {}}, .found = {}, .rows = {}, .asking = {}};
+    chooser_ = Chooser{.query = *query_, .who = told_ ? told_->who : ArtistIdentity{.name = artist(), .mbid = {}}, .found = {}, .rows = {}, .asking = {}};
     if (chooser_->who.namesakes.size() > 1) chooser_->found = chooser_->who.namesakes;
     else askNamesakes();
     showChooser();

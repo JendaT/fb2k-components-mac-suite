@@ -261,8 +261,25 @@
 #pragma mark - NSTextViewDelegate
 
 - (BOOL)textView:(NSTextView *)textView clickedOnLink:(id)link atIndex:(NSUInteger)index {
-    if ([link intValue] == jl::biography::kChooseArtist && [self.delegate respondsToSelector:@selector(contentViewWantsChooser:)]) [self.delegate contentViewWantsChooser:self];
+    const int action = [link intValue];
+    if (action == jl::biography::kChooseArtist) {
+        if ([self.delegate respondsToSelector:@selector(contentViewWantsChooser:)]) [self.delegate contentViewWantsChooser:self];
+    } else if (action >= 0 && [self.delegate respondsToSelector:@selector(contentView:didPickSimilarAtIndex:)]) {
+        [self.delegate contentView:self didPickSimilarAtIndex:static_cast<NSUInteger>(action)];
+    }
     return YES;
+}
+
+- (NSMenu *)textView:(NSTextView *)textView menu:(NSMenu *)itsOwn forEvent:(NSEvent *)event atIndex:(NSUInteger)index {
+    if (![self.delegate respondsToSelector:@selector(menuOfContentView:)]) return itsOwn;
+    NSMenu *menu = [self.delegate menuOfContentView:self];
+    if (textView.selectedRange.length > 0) {
+        NSMenuItem *copy = [[NSMenuItem alloc] initWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@""];
+        copy.target = textView;
+        [menu insertItem:copy atIndex:0];
+        [menu insertItem:NSMenuItem.separatorItem atIndex:1];
+    }
+    return menu;
 }
 
 #pragma mark - ArtistGalleryViewDelegate
@@ -272,6 +289,10 @@
     if ([self.delegate respondsToSelector:@selector(contentView:didSelectGalleryImageAtIndex:)]) {
         [self.delegate contentView:self didSelectGalleryImageAtIndex:index];
     }
+}
+
+- (NSMenu *)galleryView:(ArtistGalleryView *)view menuForImageAtIndex:(NSUInteger)index {
+    return [self.delegate respondsToSelector:@selector(contentView:menuForImageAtIndex:)] ? [self.delegate contentView:self menuForImageAtIndex:index] : nil;
 }
 
 - (NSSize)intrinsicContentSize {

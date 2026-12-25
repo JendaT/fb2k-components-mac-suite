@@ -21,6 +21,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// Called when user clicks an image
 - (void)galleryView:(ArtistGalleryView *)view didSelectImageAtIndex:(NSUInteger)index;
 
+@optional
+/// The context menu of an image
+- (nullable NSMenu *)galleryView:(ArtistGalleryView *)view menuForImageAtIndex:(NSUInteger)index;
+
 @end
 
 #pragma mark - ArtistGalleryView
