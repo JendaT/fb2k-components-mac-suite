@@ -5,6 +5,8 @@
 
 #include "IntakeWatcher.h"
 
+#include "IntakeAutoScan.h"  // fsevent
+
 #include "intake/IntakeLog.h"
 
 #include <CoreServices/CoreServices.h>
@@ -24,6 +26,20 @@ std::atomic<size_t> g_liveStreams{0};
 // Set on the watcher's queue so stop() can tell it is running there.
 const void *const kWatcherQueueKey = &kWatcherQueueKey;
 
+static_assert(fsevent::kMustScanSubDirs == kFSEventStreamEventFlagMustScanSubDirs, "FSEvents flag");
+static_assert(fsevent::kUserDropped == kFSEventStreamEventFlagUserDropped, "FSEvents flag");
+static_assert(fsevent::kKernelDropped == kFSEventStreamEventFlagKernelDropped, "FSEvents flag");
+static_assert(fsevent::kEventIdsWrapped == kFSEventStreamEventFlagEventIdsWrapped, "FSEvents flag");
+static_assert(fsevent::kHistoryDone == kFSEventStreamEventFlagHistoryDone, "FSEvents flag");
+static_assert(fsevent::kMount == kFSEventStreamEventFlagMount, "FSEvents flag");
+static_assert(fsevent::kUnmount == kFSEventStreamEventFlagUnmount, "FSEvents flag");
+static_assert(fsevent::kItemCreated == kFSEventStreamEventFlagItemCreated, "FSEvents flag");
+static_assert(fsevent::kItemRemoved == kFSEventStreamEventFlagItemRemoved, "FSEvents flag");
+static_assert(fsevent::kItemRenamed == kFSEventStreamEventFlagItemRenamed, "FSEvents flag");
+static_assert(fsevent::kItemModified == kFSEventStreamEventFlagItemModified, "FSEvents flag");
+static_assert(fsevent::kItemIsFile == kFSEventStreamEventFlagItemIsFile, "FSEvents flag");
+static_assert(fsevent::kItemIsDir == kFSEventStreamEventFlagItemIsDir, "FSEvents flag");
+static_assert(fsevent::kItemCloned == kFSEventStreamEventFlagItemCloned, "FSEvents flag");
 static_assert(kWatchSinceNow == kFSEventStreamEventIdSinceNow, "kWatchSinceNow is FSEvents' \"since now\"");
 
 // RootChanged is not listed: it arrives only with

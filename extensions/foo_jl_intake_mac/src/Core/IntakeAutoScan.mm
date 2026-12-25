@@ -8,26 +8,9 @@
 #include "intake/IntakePath.h"
 #include "intake/IntakeSettingsParse.h"  // lexicalAbsolutePath
 
-#include <CoreServices/CoreServices.h>  // the flag values only (static_assert below)
-
 #include <algorithm>
 
 namespace intake JL_HIDDEN {
-
-static_assert(fsevent::kMustScanSubDirs == kFSEventStreamEventFlagMustScanSubDirs, "FSEvents flag");
-static_assert(fsevent::kUserDropped == kFSEventStreamEventFlagUserDropped, "FSEvents flag");
-static_assert(fsevent::kKernelDropped == kFSEventStreamEventFlagKernelDropped, "FSEvents flag");
-static_assert(fsevent::kEventIdsWrapped == kFSEventStreamEventFlagEventIdsWrapped, "FSEvents flag");
-static_assert(fsevent::kHistoryDone == kFSEventStreamEventFlagHistoryDone, "FSEvents flag");
-static_assert(fsevent::kMount == kFSEventStreamEventFlagMount, "FSEvents flag");
-static_assert(fsevent::kUnmount == kFSEventStreamEventFlagUnmount, "FSEvents flag");
-static_assert(fsevent::kItemCreated == kFSEventStreamEventFlagItemCreated, "FSEvents flag");
-static_assert(fsevent::kItemRemoved == kFSEventStreamEventFlagItemRemoved, "FSEvents flag");
-static_assert(fsevent::kItemRenamed == kFSEventStreamEventFlagItemRenamed, "FSEvents flag");
-static_assert(fsevent::kItemModified == kFSEventStreamEventFlagItemModified, "FSEvents flag");
-static_assert(fsevent::kItemIsFile == kFSEventStreamEventFlagItemIsFile, "FSEvents flag");
-static_assert(fsevent::kItemIsDir == kFSEventStreamEventFlagItemIsDir, "FSEvents flag");
-static_assert(fsevent::kItemCloned == kFSEventStreamEventFlagItemCloned, "FSEvents flag");
 
 namespace {
 
@@ -70,14 +53,14 @@ std::string keyFor(std::string_view path) {
 }
 
 // The income with the longest fsKey holding `key`, or -1.
-long longestIncome(std::string_view key, const std::vector<AutoScanIncome> &incomes) {
-    long best = -1;
+std::int64_t longestIncome(std::string_view key, const std::vector<AutoScanIncome> &incomes) {
+    std::int64_t best = -1;
     size_t bestLength = 0;
     for (size_t i = 0; i < incomes.size(); i++) {
         const std::string &base = incomes[i].fsKey;
         if (!isUnderIgnoringCase(key, base)) continue;
         if (best < 0 || base.size() > bestLength) {
-            best = static_cast<long>(i);
+            best = static_cast<std::int64_t>(i);
             bestLength = base.size();
         }
     }
@@ -204,7 +187,7 @@ AutoScanHits autoScanHits(const std::vector<AutoScanEvent> &events, const std::v
                 for (size_t i = 0; i < incomes.size(); i++) counted[i] = true;
                 continue;
             }
-            const long holder = longestIncome(key, incomes);
+            const std::int64_t holder = longestIncome(key, incomes);
             if (holder >= 0) {
                 const std::string_view relative = std::string_view(key).substr(incomes[holder].fsKey.size());
                 if (!relativeIgnored(relative) && !muted(key, ev.id, muteKeys)) counted[holder] = true;
@@ -217,7 +200,7 @@ AutoScanHits autoScanHits(const std::vector<AutoScanEvent> &events, const std::v
         }
 
         if (!haveKey || !(ev.flags & kItemChangeFlags)) continue;
-        const long holder = longestIncome(key, incomes);
+        const std::int64_t holder = longestIncome(key, incomes);
         if (holder < 0) continue;
         const std::string_view relative = std::string_view(key).substr(incomes[holder].fsKey.size());
         if (relativeIgnored(relative) || muted(key, ev.id, muteKeys)) continue;
@@ -258,11 +241,11 @@ std::vector<std::string> autoScanMutePaths(const std::vector<std::string> &rootP
     for (const std::string &root : rootPaths) {
         const std::string key = keyFor(root);
         if (key.empty()) continue;
-        long best = -1;
+        std::int64_t best = -1;
         for (size_t i = 0; i < incomes.size(); i++) {
             if (incomes[i].fsKey.empty() || !isUnderIgnoringCase(key, pathKeys[i])) continue;
             if (best < 0 || pathKeys[i].size() > pathKeys[static_cast<size_t>(best)].size()) {
-                best = static_cast<long>(i);
+                best = static_cast<std::int64_t>(i);
             }
         }
         if (best < 0) continue;
