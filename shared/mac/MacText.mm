@@ -62,6 +62,9 @@ public:
     std::string truncated(std::string_view text, const Font& font, double maxWidth) override {
         @autoreleasepool {
             NSString* s = ns(text);
+            NSUInteger end = 0;
+            [s getLineStart:nullptr end:nullptr contentsEnd:&end forRange:NSMakeRange(0, 0)];
+            s = [s substringToIndex:end];                          // a box of one line shows no more
             const Face face = faceOf(font);
             if (s.length == 0 || [s sizeWithAttributes:face.attributes].width <= maxWidth) return str(s);
             if (!(maxWidth > 0)) return str(kEllipsis);

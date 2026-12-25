@@ -215,6 +215,28 @@ TEST(needleFace) {
     });
 }
 
+TEST(gradientsGoOnWhereTheyAreAskedTo) {
+    for (const bool radial : {false, true}) for (const bool before : {false, true}) for (const bool after : {false, true}) {
+        same("gradient", [&](CGContextRef c) {
+            const CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+            const CGFloat parts[8] = {1, 0, 0, 1, 0, 0, 1, 1}, at[2] = {0.25, 1};
+            const CGGradientRef g = CGGradientCreateWithColorComponents(space, parts, at, 2);
+            const CGGradientDrawingOptions options = (before ? static_cast<std::uint32_t>(kCGGradientDrawsBeforeStartLocation) : 0u) | (after ? static_cast<std::uint32_t>(kCGGradientDrawsAfterEndLocation) : 0u);
+            if (radial) CGContextDrawRadialGradient(c, g, CGPointMake(150, 100), 0, CGPointMake(150, 100), 60, options);
+            else CGContextDrawLinearGradient(c, g, CGPointMake(100, 0), CGPointMake(200, 0), options);
+            CGGradientRelease(g);
+            CGColorSpaceRelease(space);
+        }, [&](Canvas& c) {
+            const Colour red{{1, 0, 0, 1}, ColourSpace::Srgb}, blue{{0, 0, 1, 1}, ColourSpace::Srgb};
+            c.gradient({.radial = radial, .from = radial ? jl::Point{150, 100} : jl::Point{100, 0}, .to = {200, 0}, .radius = 60, .stops = {{0.25, red}, {1, blue}}, .extendStart = before, .extendEnd = after});
+        });
+    }
+    Drawing p(Y::Up);
+    const auto painted = [&](int x) { return p.pixels[static_cast<std::size_t>((kHigh * kWide * 2 + x * 2) * 4 + 3)] != 0; };
+    MacCanvas(p.context, Y::Up).gradient({.from = {100, 0}, .to = {200, 0}, .stops = {{0, themeColour({0xFFFF0000})}, {1, themeColour({0xFF0000FF})}}, .extendStart = true});
+    CHECK(painted(20) && painted(150) && !painted(300));
+}
+
 TEST(texts) {
     same("text", [](CGContextRef c) {
         NSFont* medium = [NSFont systemFontOfSize:14.45 weight:NSFontWeightMedium];

@@ -53,21 +53,63 @@ CGImageRef filled(CFStringRef space, CGFloat r, CGFloat g, CGFloat b) {
     CGColorSpaceRelease(s);
     return out;
 }
-// As Album Art's HeroImage.h and Biography decode, then drawn in sRGB.
-Image today(const Bytes& b, int side) {
+// As Album Art's HeroImage.h and Biography decode.
+CGImageRef decodedToday(const Bytes& b, int side) {
     NSData* d = [NSData dataWithBytes:b.data() length:b.size()];
     const CGImageSourceRef s = CGImageSourceCreateWithData((__bridge CFDataRef)d, (__bridge CFDictionaryRef)@{(__bridge NSString*)kCGImageSourceShouldCache: @NO});
     const CGImageRef i = CGImageSourceCreateThumbnailAtIndex(s, 0, (__bridge CFDictionaryRef)@{(__bridge NSString*)kCGImageSourceCreateThumbnailFromImageAlways: @YES, (__bridge NSString*)kCGImageSourceCreateThumbnailWithTransform: @YES, (__bridge NSString*)kCGImageSourceShouldCacheImmediately: @YES, (__bridge NSString*)kCGImageSourceThumbnailMaxPixelSize: @(side)});
+    CFRelease(s);
+    return i;
+}
+// As it appears on a screen of that colour space. Releases it.
+Image onScreen(CGImageRef i, CFStringRef screen = kCGColorSpaceSRGB) {
     const std::size_t w = CGImageGetWidth(i), h = CGImageGetHeight(i);
     auto p = std::make_shared<Bytes>(w * h * 4);
-    const CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    const CGColorSpaceRef space = CGColorSpaceCreateWithName(screen);
     const CGContextRef c = CGBitmapContextCreate(p->data(), w, h, 8, w * 4, space, static_cast<std::uint32_t>(kCGImageAlphaPremultipliedLast));
     CGContextDrawImage(c, CGRectMake(0, 0, static_cast<CGFloat>(w), static_cast<CGFloat>(h)), i);
     CGContextRelease(c);
     CGColorSpaceRelease(space);
     CGImageRelease(i);
-    CFRelease(s);
     return {static_cast<int>(w), static_cast<int>(h), true, p};
+}
+Image today(const Bytes& b, int side) { return onScreen(decodedToday(b, side)); }
+bool same(const Image& a, const Image& b) { return a.width == b.width && a.height == b.height && *a.rgba == *b.rgba; }
+
+// 40 patches, many of them outside sRGB if the space is wider.
+CGImageRef patches(CFStringRef space, int depth, bool clear) {
+    const CGColorSpaceRef s = CGColorSpaceCreateWithName(space);
+    const CGContextRef c = CGBitmapContextCreate(nullptr, 300, 200, static_cast<std::size_t>(depth), 0, s,
+                                                 static_cast<std::uint32_t>(clear ? kCGImageAlphaPremultipliedLast : kCGImageAlphaNoneSkipLast) | static_cast<std::uint32_t>(depth == 16 ? kCGBitmapByteOrder16Little : kCGBitmapByteOrderDefault));
+    for (int i = 0; i < 40; ++i) {
+        const CGFloat parts[4] = {(i * 37 % 100) / 100.0, (i * 61 % 100) / 100.0, (i * 83 % 100) / 100.0, clear ? 0.2 * (i % 5 + 1) : 1};
+        const CGColorRef colour = CGColorCreate(s, parts);
+        CGContextSetFillColorWithColor(c, colour);
+        CGContextFillRect(c, CGRectMake(i % 8 * 37.5, i / 8 * 40, 38, 40));
+        CGColorRelease(colour);
+    }
+    const CGImageRef out = CGBitmapContextCreateImage(c);
+    CGContextRelease(c);
+    CGColorSpaceRelease(s);
+    return out;
+}
+NSDictionary* resolution(int across, int down, int orientation) {
+    NSMutableDictionary* p = [@{(__bridge NSString*)kCGImagePropertyDPIWidth: @(across), (__bridge NSString*)kCGImagePropertyDPIHeight: @(down)} mutableCopy];
+    if (orientation) p[(__bridge NSString*)kCGImagePropertyOrientation] = @(orientation);
+    return p;
+}
+// As SimPlaylist's RenderToBitmap makes a cover for its store.
+NSBitmapImageRep* coverToday(NSData* file, int w, int h) {
+    NSImage* source = [[NSImage alloc] initWithData:file];
+    NSBitmapImageRep* rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nil pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    rep.size = NSMakeSize(w, h);
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext* c = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    NSGraphicsContext.currentContext = c;
+    c.imageInterpolation = NSImageInterpolationHigh;
+    [source drawInRect:NSMakeRect(0, 0, w, h) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
+    [NSGraphicsContext restoreGraphicsState];
+    return rep;
 }
 }
 
@@ -109,6 +151,129 @@ TEST(turnedPicturesComeUpright) {
             const Image old = today(f, side ? side : 64);
             CHECK(old.width == w && old.height == h && *old.rgba == *i.value().rgba);
         }
+    }
+}
+
+// A picture that isn't in sRGB looks as it does today, on a screen that shows more colours too.
+TEST(decodedKeepsItsColours) {
+    struct Kind { CFStringRef space; int depth; CFStringRef type; };
+    int wide = 0;
+    for (const Kind& k : {Kind{kCGColorSpaceSRGB, 8, CFSTR("public.png")}, Kind{kCGColorSpaceDisplayP3, 16, CFSTR("public.png")}, Kind{kCGColorSpaceDisplayP3, 8, CFSTR("public.heic")}, Kind{kCGColorSpaceAdobeRGB1998, 8, CFSTR("public.jpeg")}})
+        for (const int side : {0, 150}) @autoreleasepool {
+            const CGImageRef c = patches(k.space, k.depth, false);
+            const CGImageRef made = [&] { const Bytes f = bytes(file(c, k.type, @{})); return newDecoded(f, side); }();   // the file has gone when it is drawn
+            const CGImageRef old = decodedToday(bytes(file(c, k.type, @{})), side ? side : 2048);
+            CGImageRelease(c);
+            CHECK(made && CGImageGetBitsPerComponent(made) == CGImageGetBitsPerComponent(old));
+            if (!made) continue;
+            CHECK(CFEqual(CGImageGetColorSpace(made), CGImageGetColorSpace(old)));
+            const Image narrow = drawn(made), now = onScreen(made, kCGColorSpaceDisplayP3);
+            CHECK(same(now, onScreen(old, kCGColorSpaceDisplayP3)));
+            wide += !same(now, onScreen(newCGImage(narrow), kCGColorSpaceDisplayP3));
+        }
+    CHECK(wide >= 6);                                              // the test's colours do need it
+    CHECK(newDecoded({}, 0) == nullptr);
+}
+
+TEST(pixelsThatArentSquare) {
+    const auto codec = makeImageCodec();
+    const CGImageRef c = patches(kCGColorSpaceSRGB, 8, false);
+    for (const CFStringRef type : {CFSTR("public.jpeg"), CFSTR("public.png"), CFSTR("public.tiff")})
+        for (const int orientation : {0, 1, 6}) @autoreleasepool {
+            const Bytes f = bytes(file(c, type, resolution(72, 144, orientation)));
+            const jl::Size stored = orientation == 6 ? jl::Size{200, 300} : jl::Size{300, 200};
+            const auto size = codec->readSize(f);
+            CHECK(size && size.value() == stored);
+            for (const int side : {0, 150}) {
+                const auto i = codec->decode(f, side);
+                CHECK(i && same(i.value(), today(f, side ? side : 2048)));
+                if (i && side == 0) CHECK(i.value().width == (orientation == 6 ? 100 : 300) && i.value().height == (orientation == 6 ? 300 : 100));
+            }
+            const CGImageRef pixels = newPixels(f);
+            CHECK(pixels && static_cast<double>(CGImageGetWidth(pixels)) == stored.w && static_cast<double>(CGImageGetHeight(pixels)) == stored.h);
+            CGImageRelease(pixels);
+        }
+    CGImageRelease(c);
+}
+
+TEST(coversForTheStoreAreAsToday) {
+    const CGColorSpaceRef generic = NSColorSpace.genericRGBColorSpace.CGColorSpace;
+    int other = 0;
+    for (const CFStringRef space : {kCGColorSpaceSRGB, kCGColorSpaceDisplayP3}) for (const bool clear : {false, true}) {
+        const CGImageRef c = patches(space, 8, clear);
+        for (const CFStringRef type : {CFSTR("public.jpeg"), CFSTR("public.png"), CFSTR("public.heic")}) for (const int orientation : {1, 6}) @autoreleasepool {
+            NSData* f = file(c, type, resolution(72, 144, orientation));
+            const CGImageRef pixels = newPixels(bytes(f));
+            for (const auto& [w, h] : {std::pair(300, 200), std::pair(100, 70)}) {
+                NSBitmapImageRep* old = coverToday(f, w, h);
+                const CGImageRef made = newDrawn(pixels, w, h, generic);
+                CHECK(made);
+                NSBitmapImageRep* now = [[NSBitmapImageRep alloc] initWithCGImage:made];
+                bool equal = now.pixelsWide == w && now.pixelsHigh == h && [now.colorSpace isEqual:old.colorSpace];
+                for (int y = 0; equal && y < h; ++y) equal = std::memcmp(old.bitmapData + y * old.bytesPerRow, now.bitmapData + y * now.bytesPerRow, static_cast<std::size_t>(w) * 4) == 0;
+                CHECK(equal);
+                CHECK([[now representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.9}] isEqual:[old representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor: @0.9}]]);
+                CHECK(isOpaque(drawn(made)) == !(clear && !CFEqual(type, CFSTR("public.jpeg"))));
+                other += !same(drawn(pixels, w, h), onScreen(CGImageRetain(old.CGImage)));
+                CGImageRelease(made);
+            }
+            CGImageRelease(pixels);
+        }
+        CGImageRelease(c);
+    }
+    CHECK(other > 0);                                              // drawn alone gives other colours
+    CHECK(newDrawn(nullptr, 5, 5, generic) == nullptr && newPixels({}) == nullptr);
+    const CGImageRef nothing = newCGImage({8, 8, true, std::make_shared<Bytes>(256)});
+    CHECK(newDrawn(nothing, 4, 4, generic) == nullptr);
+    CGImageRelease(nothing);
+}
+
+TEST(theLargestOfSeveral) {
+    @autoreleasepool {
+        NSMutableData* out = [NSMutableData data];
+        const CGImageDestinationRef d = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)out, CFSTR("public.tiff"), 3, nullptr);
+        for (const int side : {16, 64, 32}) {
+            const CGImageRef c = newCGImage(quarters(side, side));
+            CGImageDestinationAddImage(d, c, nullptr);
+            CGImageRelease(c);
+        }
+        CHECK(CGImageDestinationFinalize(d));
+        CFRelease(d);
+        const CGImageRef largest = newPixels(bytes(out));
+        CHECK_EQ(CGImageGetWidth(largest), 64u);
+        CGImageRelease(largest);
+    }
+}
+
+TEST(notTheCamerasPreview) {
+    @autoreleasepool {
+        const CGImageRef c = newCGImage(quarters(1200, 800));
+        NSData* plain = file(c, CFSTR("public.jpeg"), @{});
+        const Bytes f = bytes(file(c, CFSTR("public.jpeg"), @{(__bridge NSString*)kCGImageDestinationEmbedThumbnail: @YES}));
+        CGImageRelease(c);
+        CHECK(f.size() > plain.length);
+        const auto i = makeImageCodec()->decode(f, 600);
+        CHECK(i && i.value().width == 600 && i.value().height == 400);
+    }
+}
+
+TEST(aSmallFileCantClaimGigabytes) {
+    @autoreleasepool {
+        constexpr std::size_t side = 17000, row = (side + 7) / 8;      // one bit a pixel
+        const CGColorSpaceRef grey = CGColorSpaceCreateDeviceGray();
+        const CGDataProviderRef zeros = CGDataProviderCreateWithCFData((__bridge CFDataRef)[NSMutableData dataWithLength:row * side]);
+        const CGImageRef c = CGImageCreate(side, side, 1, 1, row, grey, static_cast<std::uint32_t>(kCGImageAlphaNone), zeros, nullptr, false, kCGRenderingIntentDefault);
+        const Bytes png = bytes(file(c, CFSTR("public.png"), @{}));
+        CGImageRelease(c);
+        CGDataProviderRelease(zeros);
+        CGColorSpaceRelease(grey);
+        CHECK(png.size() < 1000000);
+        const auto codec = makeImageCodec();
+        const auto size = codec->readSize(png);
+        CHECK(size && size.value() == jl::Size{side, side});
+        const auto i = codec->decode(png, 0);
+        CHECK(!i && i.error().kind == ErrorKind::TooLarge);
+        CHECK(newDecoded(png, 0) == nullptr);
     }
 }
 

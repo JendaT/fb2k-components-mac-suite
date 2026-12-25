@@ -1,7 +1,7 @@
+#include "MacSystem.h"
 #include "Services.h"
 #include "common/Path.h"
 #import <Foundation/Foundation.h>
-#import <CoreServices/CoreServices.h>
 #include <algorithm>
 #include <atomic>
 JL_BEGIN
@@ -20,10 +20,7 @@ void arrived(ConstFSEventStreamRef, void* context, std::size_t n, void* paths, c
     const ListenerRef& listener = *static_cast<const ListenerRef*>(context);
     std::vector<FolderChange> changes;
     for (std::size_t i = 0; i < n; ++i) {
-        if (flags[i] & kFSEventStreamEventFlagHistoryDone) continue;   // only says that the replay is over
-        std::string at = static_cast<const char* const*>(paths)[i];
-        while (at.size() > 1 && at.back() == '/') at.pop_back();
-        changes.push_back({.sequence = ids[i], .path = std::move(at), .rescan = (flags[i] & kLost) != 0});
+        if (auto c = folderChange(static_cast<const char* const*>(paths)[i], flags[i], ids[i])) changes.push_back(std::move(*c));
     }
     if (changes.empty()) return;
     listener->executor->postMain([l = listener, changes = std::move(changes)]() mutable { if (!l->stopped) l->onMain(std::move(changes)); });
@@ -85,6 +82,11 @@ public:
 private:
     const std::shared_ptr<Executor> executor_;
 };
+}
+std::optional<FolderChange> folderChange(std::string path, FSEventStreamEventFlags flags, FSEventStreamEventId sequence) {
+    if (flags & kFSEventStreamEventFlagHistoryDone) return std::nullopt;
+    while (path.size() > 1 && path.back() == '/') path.pop_back();
+    return FolderChange{.sequence = sequence, .path = std::move(path), .rescan = (flags & kLost) != 0};
 }
 std::shared_ptr<FolderWatchers> makeFolderWatchers(std::shared_ptr<Executor> executor) { return std::make_shared<MacWatchers>(std::move(executor)); }
 JL_END

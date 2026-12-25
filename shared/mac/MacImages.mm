@@ -21,13 +21,13 @@ bool isWhole(const Image& i) {
 }
 Error malformed(const char* what) { return {ErrorKind::Malformed, 0, what}; }
 
-Owned<CGImageSourceRef> sourceOf(ByteView file) {
-    if (file.empty()) return nullptr;
-    NSData* d = [NSData dataWithBytesNoCopy:const_cast<std::uint8_t*>(file.data()) length:file.size() freeWhenDone:NO];   // used only as long as file lives
+NSData* borrowed(ByteView file) { return [NSData dataWithBytesNoCopy:const_cast<std::uint8_t*>(file.data()) length:file.size() freeWhenDone:NO]; }
+Owned<CGImageSourceRef> sourceOf(NSData* d) {
+    if (d.length == 0) return nullptr;
     return Owned<CGImageSourceRef>(CGImageSourceCreateWithData((__bridge CFDataRef)d, (__bridge CFDictionaryRef)@{(__bridge NSString*)kCGImageSourceShouldCache: @NO}));
 }
 
-struct Dimensions { std::int64_t w = 0, h = 0; };                  // upright
+struct Dimensions { std::int64_t w = 0, h = 0; };                  // upright, as stored: pixels needn't be square
 std::optional<Dimensions> dimensions(CGImageSourceRef source) {
     if (!source || CGImageSourceGetCount(source) < 1) return std::nullopt;
     NSDictionary* p = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source, 0, nullptr));
@@ -37,10 +37,10 @@ std::optional<Dimensions> dimensions(CGImageSourceRef source) {
     return d;
 }
 
-Image draw(CGImageRef image, int w, int h, CGInterpolationQuality quality) {
+Image draw(CGImageRef image, int w, int h, CGInterpolationQuality quality, CGColorSpaceRef space) {
     if (!image || w <= 0 || h <= 0 || std::int64_t{w} * h > kMostPixels) return {};
     const auto pixels = std::make_shared<Bytes>(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
-    const Owned<CGContextRef> context(CGBitmapContextCreate(pixels->data(), static_cast<std::size_t>(w), static_cast<std::size_t>(h), 8, static_cast<std::size_t>(w) * 4, srgb(),
+    const Owned<CGContextRef> context(CGBitmapContextCreate(pixels->data(), static_cast<std::size_t>(w), static_cast<std::size_t>(h), 8, static_cast<std::size_t>(w) * 4, space,
                                                             static_cast<std::uint32_t>(kCGImageAlphaPremultipliedLast) | static_cast<std::uint32_t>(kCGBitmapByteOrder32Big)));
     if (!context) return {};
     CGContextSetInterpolationQuality(context.get(), quality);
@@ -48,32 +48,49 @@ Image draw(CGImageRef image, int w, int h, CGInterpolationQuality quality) {
     return {w, h, true, pixels};
 }
 
+CGImageRef newImage(const Image& image, CGColorSpaceRef space) CF_RETURNS_RETAINED {
+    if (!isWhole(image)) return nullptr;
+    const Owned<CGDataProviderRef> provider(CGDataProviderCreateWithCFData((__bridge CFDataRef)data(image.rgba)));
+    const auto w = static_cast<std::size_t>(image.width), h = static_cast<std::size_t>(image.height);
+    return CGImageCreate(w, h, 8, 32, w * 4, space, static_cast<std::uint32_t>(image.premultiplied ? kCGImageAlphaPremultipliedLast : kCGImageAlphaLast) | static_cast<std::uint32_t>(kCGBitmapByteOrder32Big),
+                         provider.get(), nullptr, true, kCGRenderingIntentDefault);
+}
+
+// Where a file gives different resolutions across and down, ImageIO shortens one side, as Album Art's and Biography's views show it.
+// With some files it doesn't if the source was asked for its properties before: so there is one source for each.
+Result<Owned<CGImageRef>> decoded(NSData* file, int maxSide) {
+    const auto d = dimensions(sourceOf(file).get());
+    if (!d) return malformed("not a picture");
+    const std::int64_t own = std::max(d->w, d->h), side = maxSide > 0 ? std::min<std::int64_t>(maxSide, own) : own;
+    if (static_cast<double>(d->w) * static_cast<double>(d->h) * std::pow(static_cast<double>(side) / static_cast<double>(own), 2) > static_cast<double>(kMostPixels))
+        return Error{ErrorKind::TooLarge, 0, "too many pixels"};
+    NSDictionary* options = @{
+        (__bridge NSString*)kCGImageSourceCreateThumbnailFromImageAlways: @YES,   // not the small one that a camera puts beside it
+        (__bridge NSString*)kCGImageSourceCreateThumbnailWithTransform: @YES,
+        (__bridge NSString*)kCGImageSourceShouldCacheImmediately: @YES,
+        (__bridge NSString*)kCGImageSourceThumbnailMaxPixelSize: @(side),
+    };
+    Owned<CGImageRef> image(CGImageSourceCreateThumbnailAtIndex(sourceOf(file).get(), 0, (__bridge CFDictionaryRef)options));
+    if (!image) return malformed("the picture can't be decoded");
+    return image;
+}
+
 class MacImageCodec final : public ImageCodec {
 public:
+    // The pixels that the file has. decode gives another shape if they aren't square.
     Result<Size> readSize(ByteView file) override {
         @autoreleasepool {
-            const auto d = dimensions(sourceOf(file).get());
+            const auto d = dimensions(sourceOf(borrowed(file)).get());
             if (!d) return malformed("not a picture");
             return Size{static_cast<double>(d->w), static_cast<double>(d->h)};
         }
     }
-    // The first picture of the file. Never enlarged; maxSide 0 or less: its own size. Of a JPEG that was cut off, what there is.
+    // The first picture of the file. Never enlarged; maxSide 0 or less: as long as its own longer side. Of a JPEG that was cut off, what there is.
     Result<Image> decode(ByteView file, int maxSide) override {
         @autoreleasepool {
-            const auto source = sourceOf(file);
-            const auto d = dimensions(source.get());
-            if (!d) return malformed("not a picture");
-            const std::int64_t own = std::max(d->w, d->h), side = maxSide > 0 ? std::min<std::int64_t>(maxSide, own) : own;
-            if (static_cast<double>(d->w) * static_cast<double>(d->h) * std::pow(static_cast<double>(side) / static_cast<double>(own), 2) > static_cast<double>(kMostPixels))
-                return Error{ErrorKind::TooLarge, 0, "too many pixels"};
-            NSDictionary* options = @{
-                (__bridge NSString*)kCGImageSourceCreateThumbnailFromImageAlways: @YES,   // not the small one that a camera puts beside it
-                (__bridge NSString*)kCGImageSourceCreateThumbnailWithTransform: @YES,
-                (__bridge NSString*)kCGImageSourceShouldCacheImmediately: @YES,
-                (__bridge NSString*)kCGImageSourceThumbnailMaxPixelSize: @(side),
-            };
-            const Owned<CGImageRef> image(CGImageSourceCreateThumbnailAtIndex(source.get(), 0, (__bridge CFDictionaryRef)options));
-            Image out = drawn(image.get());
+            const auto image = decoded(borrowed(file), maxSide);
+            if (!image) return image.error();
+            Image out = drawn(image.value().get());
             if (!out.rgba) return malformed("the picture can't be decoded");
             // A PNG that was cut off comes out like this, and ImageIO calls it complete. A cover is never wholly clear.
             if (isClear(out)) return malformed("there is nothing in the picture");
@@ -96,17 +113,30 @@ private:
 };
 }
 
-CGImageRef newCGImage(const Image& image) {
-    if (!isWhole(image)) return nullptr;
-    const Owned<CGDataProviderRef> provider(CGDataProviderCreateWithCFData((__bridge CFDataRef)data(image.rgba)));
-    const auto w = static_cast<std::size_t>(image.width), h = static_cast<std::size_t>(image.height);
-    return CGImageCreate(w, h, 8, 32, w * 4, srgb(), static_cast<std::uint32_t>(image.premultiplied ? kCGImageAlphaPremultipliedLast : kCGImageAlphaLast) | static_cast<std::uint32_t>(kCGBitmapByteOrder32Big),
-                         provider.get(), nullptr, true, kCGRenderingIntentDefault);
+CGImageRef newCGImage(const Image& image) { return newImage(image, srgb()); }
+CGImageRef newDecoded(ByteView file, int maxSide) {
+    @autoreleasepool {
+        auto image = decoded([NSData dataWithBytes:file.data() length:file.size()], maxSide);   // a copy: the picture may outlive file
+        return image ? image.value().release() : nullptr;
+    }
 }
-Image drawn(CGImageRef image, int w, int h) { return draw(image, w, h, kCGInterpolationHigh); }
+CGImageRef newPixels(ByteView file) {
+    @autoreleasepool {
+        NSBitmapImageRep* best = nil;
+        for (NSImageRep* r in [NSBitmapImageRep imageRepsWithData:[NSData dataWithBytes:file.data() length:file.size()]])
+            if ([r isKindOfClass:NSBitmapImageRep.class] && r.pixelsWide > 0 && r.pixelsHigh > 0 && (!best || static_cast<double>(r.pixelsWide) * r.pixelsHigh > static_cast<double>(best.pixelsWide) * best.pixelsHigh))
+                best = static_cast<NSBitmapImageRep*>(r);
+        return CGImageRetain(best.CGImage);
+    }
+}
+CGImageRef newDrawn(CGImageRef image, int w, int h, CGColorSpaceRef space) {
+    const Image out = draw(image, w, h, kCGInterpolationHigh, space);
+    return isClear(out) ? nullptr : newImage(out, space);
+}
+Image drawn(CGImageRef image, int w, int h) { return draw(image, w, h, kCGInterpolationHigh, srgb()); }
 Image drawn(CGImageRef image) {
     if (!image || CGImageGetWidth(image) > INT_MAX || CGImageGetHeight(image) > INT_MAX) return {};
-    return draw(image, static_cast<int>(CGImageGetWidth(image)), static_cast<int>(CGImageGetHeight(image)), kCGInterpolationNone);
+    return draw(image, static_cast<int>(CGImageGetWidth(image)), static_cast<int>(CGImageGetHeight(image)), kCGInterpolationNone, srgb());
 }
 static bool everyAlpha(const Image& image, std::uint8_t is) {
     if (!image.rgba) return false;

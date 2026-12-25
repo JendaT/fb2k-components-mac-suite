@@ -24,7 +24,8 @@ std::shared_ptr<Reachability> makeReachability(std::shared_ptr<Executor> executo
 
 // Where a text is cut that doesn't fit. Tightened: where a cell with NSLineBreakByTruncatingTail cuts it. That one also moves the
 // letters closer by up to a few percent, so without that the result can be a little wider than asked.
-// Fitted: where drawWithRect: with NSStringDrawingTruncatesLastVisibleLine does, and the result fits.
+// Fitted: where drawWithRect: with NSStringDrawingTruncatesLastVisibleLine does, and the result fits. Not always in scripts whose
+// letters join, as in Arabic: the last one left takes its final form, which can be wider.
 enum class TailCut { Tightened, Fitted };
 std::shared_ptr<TextMeasurer> makeTextMeasurer(TailCut cut = TailCut::Tightened);
 

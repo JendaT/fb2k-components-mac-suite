@@ -134,6 +134,41 @@ TEST(cutsWhereTheSystemDoes) {
     }
 }
 
+// In a box of one line only the first line of a text shows, and without an ellipsis if it fits.
+TEST(truncatedIsOneLine) {
+    const auto tight = makeTextMeasurer(), fitted = makeTextMeasurer(TailCut::Fitted);
+    NSMutableParagraphStyle* tail = [NSMutableParagraphStyle new];
+    tail.lineBreakMode = NSLineBreakByTruncatingTail;
+    const double line = tight->measure("a", {}).height;
+    for (NSString* s in @[@"short\nand a long long long second line", @"short\r\nx", @"short\rx", @"short\u2028x", @"short\u2029x", @"short\n", @"Dark Side of the Moon\nx"])
+        for (const double w : {53.5, 107.3, 500.0}) @autoreleasepool {
+            const std::string a = tight->truncated(str(s), {}, w), b = fitted->truncated(str(s), {}, w);
+            NSDictionary* plain = @{NSFontAttributeName: font({})};
+            CHECK(a.find_first_of("\r\n") == std::string::npos && a.find("\u2028") == std::string::npos && a.find("\u2029") == std::string::npos);
+            if (![s hasPrefix:@"Dark"] || w > 200) CHECK(a == b && (a == "short" || a == "Dark Side of the Moon"));
+            CHECK(fitted->measure(b, {}).width <= w + 0.01);
+            CHECK_EQ(str(shown(s, plain, NSMakeSize(w, line), NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine)), str(bare(ns(std::string_view(b)))));
+            if (a == b) CHECK_EQ(str(shown(s, @{NSFontAttributeName: font({}), NSParagraphStyleAttributeName: tail}, NSMakeSize(w, line), NSStringDrawingUsesLineFragmentOrigin)), str(bare(ns(std::string_view(a)))));
+        }
+    CHECK_EQ(tight->truncated("\nabc", {}, 100), "");
+}
+
+// The cut is the system's, but the letter before it now ends its word, and that form is wider.
+TEST(joinedLettersMayTakeMoreRoom) {
+    const auto fitted = makeTextMeasurer(TailCut::Fitted);
+    const std::string s = "مرحبا بالعالم مرحبا";
+    const double whole = fitted->measure(s, {}).width;
+    int wider = 0;
+    for (double w = 30; w < whole; w += 0.5) {
+        const std::string t = fitted->truncated(s, {}, w);
+        CHECK(t.ends_with("\u2026") && s.starts_with(std::string_view(t).substr(0, t.size() - 3)));
+        const double over = fitted->measure(t, {}).width - w;
+        CHECK(over < 13);                                          // never more than a letter
+        wider += over > 0.01;
+    }
+    CHECK(wider > 0);
+}
+
 TEST(wrappedHeightsAreThoseOfTheViews) {
     [NSApplication sharedApplication];
     const auto text = makeTextMeasurer();

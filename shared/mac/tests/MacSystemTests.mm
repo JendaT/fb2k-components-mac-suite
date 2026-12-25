@@ -1,8 +1,10 @@
 #include "Bridge.h"
+#include "MacSystem.h"
 #include "Services.h"
 #include "common/Path.h"
 #include "common/tests/Check.h"
 #include "common/tests/Fakes.h"
+#import <objc/runtime.h>
 #include <unistd.h>
 using namespace jl;
 
@@ -18,6 +20,12 @@ bool runUntil(const std::function<bool()>& done, double seconds = 20) {
     while (!done() && CFAbsoluteTimeGetCurrent() < end) @autoreleasepool { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, true); }
     return done();
 }
+struct Region {                                                    // NSDateFormatter asks this method for the user's settings
+    explicit Region(NSString* name) { method_setImplementation(method, imp_implementationWithBlock(^(id) { return [NSLocale localeWithLocaleIdentifier:name]; })); }
+    ~Region() { imp_removeBlock(method_setImplementation(method, old)); }
+    const Method method = class_getClassMethod(NSLocale.class, @selector(currentLocale));
+    const IMP old = method_getImplementation(method);
+};
 struct TemporaryFolder {
     std::string path;
     TemporaryFolder() {
@@ -70,9 +78,30 @@ TEST(datesAsTheUserWritesThem) {
             NSDate* d = [NSDate dateWithTimeIntervalSince1970:unixSeconds(utc(2026, 12, 24, 18, 5))];
             CHECK_EQ(c->displayDate(utc(2026, 12, 24, 18, 5)), str([NSDateFormatter localizedStringFromDate:d dateStyle:oldDate timeStyle:oldTime]));
         }
-        [NSNotificationCenter.defaultCenter postNotificationName:NSCurrentLocaleDidChangeNotification object:nil];
-        CHECK(!c->displayDate(utc(2026, 1, 1)).empty());
     }
+}
+
+TEST(datesFollowTheRegion) {
+    const WallTime t = utc(2026, 12, 24, 18, 5);
+    const auto direct = [&] { return str([NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:unixSeconds(t)] dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterMediumStyle]); };
+    const auto changed = [] { [NSNotificationCenter.defaultCenter postNotificationName:NSCurrentLocaleDidChangeNotification object:nil]; };
+    const auto c = makeCalendar();
+    std::string german, japanese;
+    {
+        const Region r(@"de_DE");
+        changed();
+        german = c->displayDate(t);
+        CHECK_EQ(german, direct());
+    }
+    {
+        const Region r(@"ja_JP");
+        changed();
+        japanese = c->displayDate(t);
+        CHECK_EQ(japanese, direct());
+    }
+    CHECK(german != japanese);
+    changed();
+    CHECK_EQ(c->displayDate(t), direct());
 }
 
 TEST(folders) {
@@ -101,6 +130,45 @@ TEST(volumes) {
     }
     CHECK_EQ(starts, 1);
     CHECK(ids > 0);
+}
+
+TEST(whichVolumesAreHidden) {
+    NSArray* const browsable = [[NSFileManager.defaultManager mountedVolumeURLsIncludingResourceValuesForKeys:nil options:NSVolumeEnumerationSkipHiddenVolumes] valueForKey:@"path"];
+    std::vector<Uuid> ids;
+    int hidden = 0;
+    for (const MountInfo& m : makeVolumes()->mounts()) {
+        if (m.network) continue;
+        CHECK_EQ(m.hidden, ![browsable containsObject:ns(std::string_view(m.root))]);
+        hidden += m.hidden;
+        if (m.hidden || !m.id) continue;
+        CHECK(std::ranges::find(ids, *m.id) == ids.end());         // the start disk's second volume has its id, and is hidden
+        ids.push_back(*m.id);
+    }
+    CHECK(hidden > 0 && !ids.empty());
+}
+
+TEST(whatCountsAsNetwork) {
+    const auto mount = [](const char* type, std::uint32_t flags) {
+        struct statfs m = {};
+        strlcpy(m.f_fstypename, type, sizeof m.f_fstypename);
+        m.f_flags = flags;
+        return m;
+    };
+    for (const char* type : {"smbfs", "nfs", "afpfs", "webdav"}) CHECK(isNetwork(mount(type, MNT_LOCAL)) && isNetwork(mount(type, 0)));
+    for (const char* type : {"apfs", "hfs", "exfat", "msdos"}) CHECK(!isNetwork(mount(type, MNT_LOCAL)));
+    CHECK(isNetwork(mount("macfuse", 0)));
+    CHECK(isHidden(mount("apfs", MNT_LOCAL | MNT_DONTBROWSE)) && !isHidden(mount("apfs", MNT_LOCAL)));
+}
+
+TEST(whatEventsMean) {
+    const auto plain = folderChange("/a/b/", kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemIsDir, 7);
+    CHECK(plain && plain->path == "/a/b" && plain->sequence == 7 && !plain->rescan);
+    CHECK_EQ(folderChange("/", kFSEventStreamEventFlagNone, 1)->path, "/");
+    for (const FSEventStreamEventFlags lost : {kFSEventStreamEventFlagMustScanSubDirs, kFSEventStreamEventFlagUserDropped, kFSEventStreamEventFlagKernelDropped, kFSEventStreamEventFlagEventIdsWrapped, kFSEventStreamEventFlagMount, kFSEventStreamEventFlagUnmount}) {
+        const auto c = folderChange("/a", lost | kFSEventStreamEventFlagItemModified, 1);
+        CHECK(c && c->rescan);
+    }
+    CHECK(!folderChange("/a", kFSEventStreamEventFlagHistoryDone, 1));
 }
 
 TEST(watchesFolders) {
@@ -141,6 +209,52 @@ TEST(aWatcherMayEndInItsCallback) {
     CHECK(put(path::join(folder.path, "b")));
     runUntil([] { return false; }, 0.3);
     CHECK_EQ(calls, 1);
+}
+
+namespace {
+struct Holding final : Executor {                                  // keeps what is posted until the test runs it
+    std::mutex mutex;
+    std::vector<Task> tasks;
+    bool onMain() const override { return NSThread.isMainThread; }
+    void postMain(Task t) override { std::lock_guard lock(mutex); tasks.push_back(std::move(t)); }
+    void post(Priority, Task) override {}
+    std::shared_ptr<Lane> makeLane(std::string, Priority, int) override { return nullptr; }
+    TimerToken after(Millis, Task, WhileTracking) override { return {}; }
+    TimerToken every(Millis, Millis, Task, WhileTracking) override { return {}; }
+    TimerToken atWall(WallTime, Task) override { return {}; }
+    void parallelFor(std::size_t, const std::function<void(std::size_t)>&) override {}
+    std::size_t count() { std::lock_guard lock(mutex); return tasks.size(); }
+    void run() { std::vector<Task> now; { std::lock_guard lock(mutex); now.swap(tasks); } for (Task& t : now) t(); }
+};
+}
+
+TEST(whatIsUnderWayDoesNotReachAWatcherThatHasGone) {
+    const TemporaryFolder folder;
+    const auto executor = std::make_shared<Holding>();
+    int calls = 0;
+    auto w = makeFolderWatchers(executor)->watch({folder.path}, Millis(0), 0, [&](std::vector<FolderChange>) { ++calls; });
+    CHECK(put(path::join(folder.path, "a")));
+    CHECK(runUntil([&] { return executor->count() > 0; }));
+    executor->run();
+    CHECK(calls > 0);
+    calls = 0;
+    CHECK(put(path::join(folder.path, "b")));
+    CHECK(runUntil([&] { return executor->count() > 0; }));
+    w.value().reset();
+    executor->run();
+    CHECK_EQ(calls, 0);
+}
+
+TEST(watchersWaitAsLongAsAsked) {
+    const TemporaryFolder folder;
+    const auto watchers = makeFolderWatchers(makeExecutor());
+    CFAbsoluteTime soon = 0, late = 0;
+    const auto first = [](CFAbsoluteTime& at) { return [&at](std::vector<FolderChange>) { if (at == 0) at = CFAbsoluteTimeGetCurrent(); }; };
+    const auto a = watchers->watch({folder.path}, Millis(20), 0, first(soon)), b = watchers->watch({folder.path}, Millis(2000), 0, first(late));
+    CHECK(a && b);
+    CHECK(put(path::join(folder.path, "a")));
+    CHECK(runUntil([&] { return soon != 0 && late != 0; }));
+    CHECK(late - soon > 0.5);
 }
 
 TEST(whatCannotBeWatched) {
@@ -189,9 +303,19 @@ TEST(reachability) {
 }
 
 TEST(theRealNetworkAnswers) {
+    for (const nw_path_status_t s : {nw_path_status_satisfied, nw_path_status_satisfiable}) CHECK(isOnline(s));
+    for (const nw_path_status_t s : {nw_path_status_unsatisfied, nw_path_status_invalid}) CHECK(!isOnline(s));
     const auto r = makeReachability(makeExecutor());
-    const bool first = r->online();
-    CHECK(first);
-    runUntil([] { return false; }, 0.2);
-    std::printf("the network is %s\n", r->online() ? "there" : "away");
+    CHECK(r->online());                                            // not known yet
+    // Against the system's own answer, whatever that is now.
+    const nw_path_monitor_t monitor = nw_path_monitor_create();
+    nw_path_monitor_set_queue(monitor, dispatch_get_main_queue());
+    int answer = -1;
+    int* const into = &answer;
+    nw_path_monitor_set_update_handler(monitor, ^(nw_path_t p) { *into = isOnline(nw_path_get_status(p)); });
+    nw_path_monitor_start(monitor);
+    CHECK(runUntil([&] { return answer >= 0 && r->online() == (answer == 1); }));
+    runUntil([] { return false; }, 0.3);                           // and it stays so
+    CHECK_EQ(r->online(), answer == 1);
+    nw_path_monitor_cancel(monitor);
 }

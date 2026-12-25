@@ -1,6 +1,6 @@
+#include "MacSystem.h"
 #include "Services.h"
 #include "common/Observers.h"
-#import <Network/Network.h>
 #include <atomic>
 #include <mutex>
 // The components' projects don't link it.
@@ -11,9 +11,7 @@ TimerToken watchNetwork(std::function<void(bool)> changed) {
     const nw_path_monitor_t monitor = nw_path_monitor_create();
     nw_path_monitor_set_queue(monitor, dispatch_queue_create("jl.reachability", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0)));
     nw_path_monitor_set_update_handler(monitor, ^(nw_path_t path) {
-        const nw_path_status_t status = nw_path_get_status(path);
-        // satisfiable: a VPN or a modem that a request brings up
-        changed(status == nw_path_status_satisfied || status == nw_path_status_satisfiable);
+        changed(isOnline(nw_path_get_status(path)));
     });
     nw_path_monitor_start(monitor);
     return TimerToken([monitor] { nw_path_monitor_cancel(monitor); });
@@ -56,6 +54,8 @@ private:
     mutable TimerToken running_;
 };
 }
+// satisfiable: a VPN or a modem that a request brings up
+bool isOnline(nw_path_status_t status) { return status == nw_path_status_satisfied || status == nw_path_status_satisfiable; }
 std::shared_ptr<Reachability> makeReachability(std::shared_ptr<Executor> executor, NetworkWatch watch) {
     return std::make_shared<MacReachability>(std::move(executor), watch ? std::move(watch) : NetworkWatch(watchNetwork));
 }
