@@ -9,6 +9,7 @@
 //  exit code.
 //
 
+#define _CRT_SECURE_NO_WARNINGS  // getenv
 #include "intake/tests/RecordedCases.h"
 #include "intake/tests/ReplyDumps.h"
 #include "intake/tests/Suite.h"
