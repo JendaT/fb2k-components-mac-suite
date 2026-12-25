@@ -21,6 +21,7 @@
 #import "SimPlaylistView.h"
 #include "simplaylist/DisplayStyle.h"
 #include "simplaylist/GridLayout.h"
+#include "simplaylist/RowsViewModel.h"
 #include "../Core/CoreNames.h"
 
 #include <cstdint>
@@ -173,6 +174,8 @@ struct GroupCovers {
 // Rows. Rows has no geometry of its own: the layout model has Rows' metrics (DisplayStyle.h's styledViewSettings) and
 // the styled derive's rows, so row mapping, hit testing, keys, selection and drops are List's.
 @interface SimPlaylistView (Rows)
+// core/simplaylist/RowsViewModel.h, for the view as it is now.
+- (simplaylist::RowsViewModel)rows_model;
 // -drawSparseModelInRect:'s draw: the rows the rect meets, each with its group's cover, title over artist and columns.
 - (void)rows_drawModelInRect:(NSRect)dirtyRect;
 // -prepareArtForDraw's plan: the groups in view and a screen each way, with no group column to gate it.

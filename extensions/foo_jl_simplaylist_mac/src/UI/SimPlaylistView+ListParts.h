@@ -63,9 +63,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSRect)artRectAtX:(CGFloat)x y:(CGFloat)y points:(CGFloat)points;
 // Device pixels per point for a cover: the window's backing scale, 1 with no window.
 - (CGFloat)artScale;
-// The groups from one height to another, by the rows, so not for Grid; out of the rows on either side means up to that
-// end.
-- (NSRange)groupRangeFromY:(CGFloat)top toY:(CGFloat)bottom;
+// What is outside the view and covers may be drawn in: marked, so that it draws when it comes back.
+- (void)markOutsideView:(const simplaylist::art::ArtColumnOutside &)outside;
 
 // Selection.
 - (void)notifySelectionChanged;

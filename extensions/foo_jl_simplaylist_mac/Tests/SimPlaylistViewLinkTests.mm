@@ -144,7 +144,7 @@ void testTheStyleCategoriesLink() {
          "attributedString:font:textColor:dimmedColor:paragraphStyle:"},
         {@selector(artRectAtX:y:points:), "artRectAtX:y:points:"},
         {@selector(artScale), "artScale"},
-        {@selector(groupRangeFromY:toY:), "groupRangeFromY:toY:"},
+        {@selector(markOutsideView:), "markOutsideView:"},
         {@selector(notifySelectionChanged), "notifySelectionChanged"},
         {@selector(trackAtPlaylistIndex:), "trackAtPlaylistIndex:"},
         {@selector(selection), "selection"},

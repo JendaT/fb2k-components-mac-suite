@@ -68,15 +68,6 @@ inline void ringFindMatch(NSRect cover, bool current) {
     [path stroke];
 }
 
-// Before the first column's text in List and the title in Rows.
-inline NSString *playingMark() {
-    return jl::ns(kPlayingMark);
-}
-
-inline NSString *echoMark() {
-    return jl::ns(kEchoMark);
-}
-
 // Decoration RGBA (0xRRGGBBAA from jl_decorator_api) to NSColor; 0 = nil.
 inline NSColor *colorFromRGBA(uint32_t rgba) {
     if (rgba == 0) return nil;
@@ -84,10 +75,6 @@ inline NSColor *colorFromRGBA(uint32_t rgba) {
                                green:((rgba >> 16) & 0xFF) / 255.0
                                 blue:((rgba >> 8) & 0xFF) / 255.0
                                alpha:(rgba & 0xFF) / 255.0];
-}
-
-inline NSFont *titleFont(fb2k_ui::SizeVariant size) {
-    return jl::font(faceFont(CellFace::Title, static_cast<int64_t>(size)));
 }
 
 inline NSFont *albumFont(NSInteger displaySize) {
@@ -129,6 +116,10 @@ inline jl::Align alignOf(NSTextAlignment alignment) {
     return alignment == NSTextAlignmentCenter  ? jl::Align::Centre
            : alignment == NSTextAlignmentRight ? jl::Align::Right
                                                : jl::Align::Left;
+}
+
+inline NSTextAlignment alignmentOf(jl::Align align) {
+    return align == jl::Align::Centre ? NSTextAlignmentCenter : align == jl::Align::Right ? NSTextAlignmentRight : NSTextAlignmentLeft;
 }
 
 // Where a one-line text of that size is drawn in its cell, which cuts it: a link is this, not the cell's empty part (K6).

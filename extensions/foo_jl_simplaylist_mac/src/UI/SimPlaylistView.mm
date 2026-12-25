@@ -1259,8 +1259,7 @@ static NSTextAlignment textAlignmentOf(ColumnAlignment alignment) {
 
 // The mark before the first column's text: the playing row's, or the echo's (W17), which the playing row wins over.
 - (NSString *)firstColumnMarkForIndex:(NSInteger)playlistIndex {
-    if (playlistIndex == _playingIndex) return simplaylist::drawing::playingMark();
-    return playlistIndex == _echoIndex ? simplaylist::drawing::echoMark() : @"";
+    return jl::ns(simplaylist::markText(simplaylist::rowMark(playlistIndex, _playingIndex, _echoIndex)));
 }
 
 - (NSInteger)columnAtX:(CGFloat)x {
