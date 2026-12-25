@@ -22,10 +22,13 @@
 #include <sys/stat.h>
 #include <zlib.h>
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <ctime>
 #include <mutex>
 #include <optional>
+#include <thread>
 
 static time_t g_now = 1760000000;
 namespace std { static time_t standingTime(time_t *) { return g_now; } }
@@ -213,6 +216,115 @@ void testCache(const WaveformData &w, const WaveformDetail &d) {
     }
 }
 
+// Changes the database without the cache
+void change(NSString *database, const char *sql) {
+    sqlite3 *db = nullptr;
+    CHECK(sqlite3_open_v2(database.fileSystemRepresentation, &db, SQLITE_OPEN_READWRITE, nullptr) == SQLITE_OK &&
+              sqlite3_exec(db, sql, nullptr, nullptr, nullptr) == SQLITE_OK, sql);
+    sqlite3_close(db);
+}
+
+void testSizeLimit(const WaveformData &w, const WaveformDetail &d) {
+    TEST_CASE("size limit");
+    const Tracks t;
+    const Profile p;
+    {
+        WaveformCache cache;
+        CHECK(cache.initialize(), "a new cache opens");
+        storeAll(cache, t, w, d);
+        g_now += 86400;
+        CHECK(cache.storeDetail(t.remote, d), "newer detail");
+        cache.close();
+    }
+    // Three quarters of a megabyte each: 3 MB of waveforms and 1.5 MB of detail
+    change(p.database(), "UPDATE waveforms SET size_bytes = 786432; UPDATE waveform_detail SET size_bytes = 786432;");
+    WaveformCache cache;
+    CHECK(cache.initialize(), "it opens again");
+    CHECK(cache.getStats().totalSizeBytes == 6 * 786432, "waveforms and detail count");
+    CHECK(cache.enforceSizeLimit(5) == 0, "all of it fits");
+    CHECK(cache.enforceSizeLimit(4) == 1, "too large by half a megabyte: one goes");
+    CHECK(!cache.getDetail(t.first) && cache.getDetail(t.remote), "the older detail");
+    CHECK(cache.getStats().entryCount == 4, "before any waveform");
+    CHECK(cache.enforceSizeLimit(2) == 3, "then the rest of the detail and the oldest waveforms");
+    CHECK(cache.getStats().detailCount == 0 && !cache.hasWaveform(t.first) && !cache.hasWaveform(t.subsong) &&
+              cache.hasWaveform(t.unicode) && cache.hasWaveform(t.remote), "by when they were read");
+}
+
+void testMissing(const WaveformData &w) {
+    TEST_CASE("missing or only out of reach");
+    const Profile p;
+    WaveformCache cache;
+    CHECK(cache.initialize(), "a new cache opens");
+    const std::string folder = p.folder.UTF8String;
+    [NSFileManager.defaultManager createDirectoryAtPath:[p.folder stringByAppendingPathComponent:@"locked"]
+                            withIntermediateDirectories:YES attributes:nil error:nil];
+    [NSData.data writeToFile:[p.folder stringByAppendingPathComponent:@"file.flac"] atomically:YES];
+    const auto stored = [&](const std::string &path, t_uint32 subsong = 0) {
+        const metadb_handle_ptr h = track(path.c_str(), subsong, 1, 1);
+        CHECK(cache.storeWaveform(h, w), "stored");
+        return h;
+    };
+    const metadb_handle_ptr through = stored("file://" + folder + "/file.flac/inside.flac");
+    const metadb_handle_ptr locked = stored("file://" + folder + "/locked/a.flac");
+    const metadb_handle_ptr volume = stored("file:///Volumes/No such volume 4711/a.flac");
+    const metadb_handle_ptr volumeAnyCase = stored("file:///volumes/No such volume 4711/a.flac");
+    const metadb_handle_ptr member = stored("unpack://zip|1|file://" + folder + "/gone.zip|a.flac");
+    const metadb_handle_ptr one = stored("file://" + folder + "/gone 100%25.cue", 1), two = stored("file://" + folder + "/gone 100%25.cue", 2);
+    const metadb_handle_ptr percent = stored("file://" + folder + "/file%2Eflac");
+    chmod((folder + "/locked").c_str(), 0);
+    const WaveformCache::MissingFilesResult missing = cache.removeMissingFiles();
+    chmod((folder + "/locked").c_str(), 0755);
+    CHECK(!cache.hasWaveform(through), "a path through a file is gone");
+    CHECK(!cache.hasWaveform(one) && !cache.hasWaveform(two), "so are both subsongs of a file");
+    CHECK(!cache.hasWaveform(percent), "escapes aren't resolved");
+    CHECK(cache.hasWaveform(locked), "a folder that may not be read stays");
+    CHECK(cache.hasWaveform(volume) && cache.hasWaveform(volumeAnyCase), "a volume that isn't there stays");
+    CHECK(cache.hasWaveform(member), "an archive's member stays");
+    CHECK(missing.entriesRemoved == 4, "counted");
+    CHECK(cache.removeMissingFiles().entriesRemoved == 1 && !cache.hasWaveform(locked), "now that the folder can be read it goes");
+    CHECK(cache.removeMissingFiles().entriesRemoved == 0, "then nothing");
+}
+
+// What the cache does when its file can't be used
+void testUnusable(const WaveformData &w) {
+    const Tracks t;
+    {
+        TEST_CASE("a folder in its place");
+        const Profile p;
+        [NSFileManager.defaultManager createDirectoryAtPath:p.database() withIntermediateDirectories:YES attributes:nil error:nil];
+        fakehost::consoleLines.lines.clear();
+        WaveformCache cache;
+        CHECK(!cache.initialize(), "it doesn't open");
+        CHECK(fakehost::consoleLines.lines == std::vector<std::string>{ "Error: [WaveSeek] Failed to open cache database" }, "the console says so");
+        CHECK(!cache.hasWaveform(t.first) && !cache.getWaveform(t.first) && !cache.getDetail(t.first), "it knows nothing");
+        CHECK(!cache.storeWaveform(t.first, w) && !cache.removeWaveform(t.first) && !cache.clearCache(), "it stores nothing");
+        CHECK(cache.pruneOldEntries(1) == 0 && cache.enforceSizeLimit(1) == 0 && cache.removeMissingFiles().entriesRemoved == 0 &&
+                  cache.getStats().entryCount == 0, "it counts nothing");
+        cache.close();
+    }
+    {
+        // A defect: initialize() waits for itself when the tables can't be
+        // made. The thread stays until the program ends, and all it uses too.
+        TEST_CASE("a file that isn't a database");
+        const auto *p = new Profile;
+        [[@"no database, but long enough for SQLite to look at what it is: " stringByPaddingToLength:4096 withString:@"x" startingAtIndex:0]
+            writeToFile:p->database() atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        fakehost::consoleLines.lines.clear();
+        fakehost::consoleLines.lines.reserve(8);
+        auto *cache = new WaveformCache;
+        auto *returned = new std::atomic<bool>(false);
+        std::thread([=] {
+            cache->initialize();
+            *returned = true;
+        }).detach();
+        for (int i = 0; i < 20 && !*returned; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        CHECK(!*returned, "initialize doesn't return");
+        CHECK(fakehost::consoleLines.lines == std::vector<std::string>{ "Error: [WaveSeek] Failed to create tables: file is not a database" },
+              "it said why");
+        [NSFileManager.defaultManager removeItemAtPath:p->folder error:nil];
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -223,7 +335,12 @@ int main() {
         const auto w = WaveformData::decompress((const uint8_t *)data.bytes, data.length);
         const auto d = WaveformDetail::decompress((const uint8_t *)detail.bytes, detail.length);
         CHECK(w && d, "the recorded analysis reads");
-        if (w && d) testCache(*w, *d);
+        if (w && d) {
+            testCache(*w, *d);
+            testSizeLimit(*w, *d);
+            testMissing(*w);
+            testUnusable(*w);
+        }
     }
     return testsupport::summarize("CacheReferenceTests");
 }
