@@ -141,7 +141,7 @@ Size listSize(std::size_t rows) {
 ListRowPlan listRowPlan(Size bounds, const ListRow& row, TextMeasurer& measurer) {
     ListRowPlan plan;
     constexpr double kTextX = kSideInset + kGlyphSlot + kGlyphGap;
-    const TextMetrics small = measurer.measure(row.title, kSmall);
+    const TextMetrics smallText = measurer.measure(row.title, kSmall);
     if (row.message) {
         const double x = row.centred ? kSideInset : kTextX, height = lineHeight(smallText);
         plan.texts.push_back({row.title, {x, std::round((bounds.h - height) / 2), bounds.w - kSideInset - x, height}, kSmall, Tint::SecondaryText, row.centred ? Align::Centre : Align::Left});
