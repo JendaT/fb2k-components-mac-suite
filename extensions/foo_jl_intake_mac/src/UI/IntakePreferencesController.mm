@@ -134,7 +134,7 @@
 
 #include "../Core/IntakeCommandArgs.h"
 #include "../Core/IntakeLinkReader.h"
-#include "../Core/IntakeLoadPolicy.h"
+#include "intake/IntakeLoadPolicy.h"
 #include "intake/IntakeMountAliases.h"
 #include "intake/IntakeLog.h"
 #include "../Core/IntakePathChecks.h"

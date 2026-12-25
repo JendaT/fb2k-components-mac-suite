@@ -1,6 +1,6 @@
 //
-//  IntakeLoadPolicyTests.mm
-//  foo_jl_intake_mac
+//  IntakeLoadPolicyTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeLoadPolicy (the inert-state decision of doc 03 v1.2,
 //  the invalidation diffs of a load and of a remount, alias application,
@@ -9,21 +9,17 @@
 //  line) and IntakeDecorStats (the hidden decor_stats counters). Synthetic
 //  records only.
 //
-// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-//
-
-#import <Foundation/Foundation.h>
 
 #include "intake/IntakeDecorStats.h"
-#include "../src/Core/IntakeLoadPolicy.h"
+#include "intake/IntakeLoadPolicy.h"
 #include "intake/IntakePath.h"
-#include "TestHarness.h"
+#include "intake/tests/Suite.h"
 
 #include <string>
 #include <thread>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
 
 static EnvelopeResult result(CliOutcome outcome, std::vector<std::string> codes = {}, std::string detail = {}) {
     EnvelopeResult r;
@@ -675,20 +671,17 @@ static void testRulesError() {
     }
 }
 
-int main(void) {
-    @autoreleasepool {
-        testRulesError();
-        testFailureEffect();
-        testRendersAlike();
-        testApplyAliases();
-        testIncomeFolderGuard();
-        testCarryOverUnreadable();
-        testRemountChangesRows();
-        testStatusLine();
-        testStatusDisplay();
-        testIncomeDisplay();
-        testCliTestSummary();
-        testDecorStats();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testRulesError();
+    testFailureEffect();
+    testRendersAlike();
+    testApplyAliases();
+    testIncomeFolderGuard();
+    testCarryOverUnreadable();
+    testRemountChangesRows();
+    testStatusLine();
+    testStatusDisplay();
+    testIncomeDisplay();
+    testCliTestSummary();
+    testDecorStats();
 }

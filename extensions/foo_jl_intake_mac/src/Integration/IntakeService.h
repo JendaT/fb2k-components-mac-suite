@@ -97,8 +97,9 @@
 #include <string>
 
 #include "../Core/IntakeCliChoice.h"
+#include "../Core/IntakeCommandArgs.h"
 #include "intake/IntakeDoctor.h"
-#include "../Core/IntakeLoadPolicy.h"
+#include "intake/IntakeLoadPolicy.h"
 #include "../Core/IntakeNames.h"
 
 // Main thread, posted by the preferences page after it wrote a setting.

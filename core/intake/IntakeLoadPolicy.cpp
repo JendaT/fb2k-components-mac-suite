@@ -1,9 +1,9 @@
 //
-//  IntakeLoadPolicy.mm
+//  IntakeLoadPolicy.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeLoadPolicy.h"
+#include "intake/IntakeLoadPolicy.h"
 
 #include "intake/IntakeErrorMap.h"
 #include "intake/IntakePath.h"
@@ -13,7 +13,7 @@
 #include <string_view>
 #include <unordered_set>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -352,4 +352,4 @@ bool hasCliEnvelope(const EnvelopeResult &result) {
            result.outcome == CliOutcome::Failed;
 }
 
-} // namespace intake
+JL_COMPONENT_END

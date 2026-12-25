@@ -32,22 +32,23 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "intake/IntakeAutoScan.h"
-#include "IntakeCommandArgs.h"
+#include "intake/IntakeCliSource.h"
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeIncome.h"
 #include "intake/IntakeMountAliases.h"
-#include "IntakeNames.h"
 #include "intake/IntakeSnapshot.h"
 #include "intake/IntakeStatusModel.h"
 #include "intake/IntakeVersionGate.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 enum class LoadStep { Version, Status };
 
@@ -145,7 +146,7 @@ enum class LoaderState {
     Stopped,       // on_quit
 };
 
-const char *_Nonnull loaderStateName(LoaderState state);
+const char *loaderStateName(LoaderState state);
 
 struct LoaderStatus {
     LoaderState state = LoaderState::Loading;
@@ -236,4 +237,4 @@ CliTestSummary cliTestSummary(const EnvelopeResult &result, const VersionGateRes
 std::string rulesSourceDescription(const std::string &rulesDir,
                                    const std::optional<std::vector<std::string>> &environment);
 
-} // namespace intake
+JL_COMPONENT_END

@@ -23,7 +23,7 @@
 
 #include "intake/IntakeCapabilities.h"
 #include "intake/IntakeEnvelope.h"
-#include "IntakeLoadPolicy.h"
+#include "intake/IntakeLoadPolicy.h"
 #include "IntakeNames.h"
 
 namespace intake JL_HIDDEN {

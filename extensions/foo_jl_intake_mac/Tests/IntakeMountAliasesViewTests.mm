@@ -7,14 +7,14 @@
 //  remounts change rows (remountChangesRows). Synthetic mount lists and link
 //  reads only. The table by itself is in the IntakeMountAliases tests of core.
 //
-// TEST_DEPS: src/Core/IntakeLoadPolicy.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeLoadPolicy.h"
+#include "intake/IntakeLoadPolicy.h"
+#include "../src/Core/IntakeNames.h"
 #include "intake/IntakeMountAliases.h"
 #include "intake/IntakePath.h"
 #include "intake/IntakeSwapPlanner.h"

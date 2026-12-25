@@ -89,7 +89,7 @@
 #pragma once
 
 #include "intake/IntakeAutoScan.h"
-#include "../Core/IntakeLoadPolicy.h"
+#include "intake/IntakeLoadPolicy.h"
 #include "../Core/IntakeNames.h"
 
 #include <cstdint>

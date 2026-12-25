@@ -180,7 +180,7 @@
 #include "IntakeCommandArgs.h"
 #include "intake/IntakeDecorationMap.h"
 #include "intake/IntakeLibraryIndex.h"
-#include "IntakeLoadPolicy.h"
+#include "intake/IntakeLoadPolicy.h"
 #include "intake/IntakeMountAliases.h"
 #include "IntakeNames.h"
 #include "IntakeProcess.h"

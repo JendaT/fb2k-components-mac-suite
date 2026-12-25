@@ -431,8 +431,7 @@ static void testTiming() {
     const double lookupMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     CHECK_EQ(correct, 5000, "every one of the 5,000 lookups is right");
     CHECK(s->size() == 2000 && s->memberKeyCount() == 500 && s->directoryKeyCount() == 1500, "2,000 roots indexed");
-    printf("  timing: 5000 lookups over 2000 roots: %.2f ms total, %.2f us per lookup; build %.2f ms "
-           "(ASan+UBSan -O1 test build)\n",
+    printf("  timing: 5000 lookups over 2000 roots: %.2f ms total, %.2f us per lookup; build %.2f ms\n",
            lookupMs, lookupMs * 1000.0 / 5000.0, buildMs);
 }
 
