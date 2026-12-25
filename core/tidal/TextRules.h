@@ -23,6 +23,10 @@ bool beginsWith(std::string_view s, std::string_view prefix, unsigned flags = 0)
 std::vector<std::string_view> splitText(std::string_view s, std::string_view separator);   // keeps empty parts
 std::string replaceText(std::string_view s, std::string_view from, std::string_view to);
 
+/// compare: as a negative number, 0 or a positive one. Accents count as the
+/// characters they are made of; only Hangul in single letters sorts otherwise.
+int compareText(std::string_view a, std::string_view b);
+
 /// The words between whitespace and line breaks, with one space between them.
 std::string collapseSpaces(std::string_view s);
 

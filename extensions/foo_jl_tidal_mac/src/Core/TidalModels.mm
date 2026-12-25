@@ -158,22 +158,17 @@ template <class Facade, class Model> static NSArray<Facade *> *facades(const tid
 
 @end
 
-@implementation JLTidalPlaylistFolder
+@implementation JLTidalFolderTree {
+    tidal::FolderTree _core;
+}
 
-- (instancetype)initWithFolderID:(NSString *)folderID name:(NSString *)name {
+- (instancetype)initWithCore:(tidal::FolderTree)core {
     self = [super init];
-    if (self) {
-        _folderID = [folderID copy];
-        _name = [name copy];
-        _subfolders = [NSMutableArray array];
-        _playlistUUIDs = [NSMutableArray array];
-    }
+    if (self) _core = std::move(core);
     return self;
 }
 
-- (instancetype)initWithCore:(const tidal::PlaylistFolder &)folder {
-    return [self initWithFolderID:ns(folder.id) name:ns(folder.name)];
-}
+- (const tidal::FolderTree &)core { return _core; }
 
 @end
 

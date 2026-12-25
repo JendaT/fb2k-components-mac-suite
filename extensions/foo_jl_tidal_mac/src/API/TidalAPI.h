@@ -290,7 +290,7 @@ typedef void (^JLTidalAlbumNoter)(NSArray<JLTidalAlbum *> *albums);
 
 /// The whole playlist folder tree (v2 API): every folder level, every page.
 /// Any failed or incomplete listing fails the whole fetch, never returning a
-/// partial tree (see JLTidalFolderTreeWalker).
+/// partial tree (see tidal/FolderTree.h).
 - (void)getPlaylistFolderTreeWithCompletion:(JLTidalFolderTreeCompletion)completion;
 
 /// Search for a track by ISRC

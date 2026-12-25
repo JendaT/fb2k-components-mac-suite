@@ -10,24 +10,6 @@ using jl::Json;
 using jl::ns;
 using jl::str;
 
-@implementation JLTidalFolderListing
-
-- (instancetype)initWithFolders:(NSArray<JLTidalPlaylistFolder *> *)folders
-                  playlistUUIDs:(NSArray<NSString *> *)playlistUUIDs
-                         cursor:(NSString *)cursor
-             malformedItemCount:(NSInteger)malformedItemCount {
-    self = [super init];
-    if (self) {
-        _folders = [folders copy];
-        _playlistUUIDs = [playlistUUIDs copy];
-        _cursor = [cursor copy];
-        _malformedItemCount = malformedItemCount;
-    }
-    return self;
-}
-
-@end
-
 @implementation JLTidalListingPage
 
 - (instancetype)initWithEntries:(NSArray *)entries itemCount:(NSInteger)itemCount total:(NSInteger)total {
@@ -48,12 +30,6 @@ template <class Read> static auto answer(id json, Read read) {
         const Json value = tidal::jsonFrom(json);
         return read(&value);
     });
-}
-
-static NSArray<JLTidalPlaylistFolder *> *folderModels(const std::vector<tidal::PlaylistFolder> &folders) {
-    NSMutableArray<JLTidalPlaylistFolder *> *out = [NSMutableArray arrayWithCapacity:folders.size()];
-    for (const tidal::PlaylistFolder &folder : folders) [out addObject:[[JLTidalPlaylistFolder alloc] initWithCore:folder]];
-    return [out copy];
 }
 
 static NSArray<NSString *> *strings(const std::vector<std::string> &list) {
@@ -127,17 +103,6 @@ static JLTidalListingPage *pageOrNil(const std::optional<tidal::ListingPage<Mode
 + (JLTidalListingPage *)playlistPageFromResponse:(id)json strict:(BOOL)strict {
     return pageOrNil(answer(json, [&](const Json *value) { return tidal::readPlaylistPage(value, strict); }),
                      JLTidalPlaylists);
-}
-
-#pragma mark - v2 folders listing
-
-+ (JLTidalFolderListing *)folderListingFromResponse:(id)json {
-    const auto listing = answer(json, tidal::readFolderListing);
-    if (!listing) return nil;
-    return [[JLTidalFolderListing alloc] initWithFolders:folderModels(listing->folders)
-                                           playlistUUIDs:strings(listing->playlistUuids)
-                                                  cursor:tidal::nsOrNil(listing->cursor)
-                                      malformedItemCount:listing->malformedItemCount];
 }
 
 + (NSArray<JLTidalTrack *> *)tracksFromItems:(NSArray *)items

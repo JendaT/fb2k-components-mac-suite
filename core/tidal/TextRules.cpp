@@ -64,6 +64,10 @@ std::string replaceText(std::string_view s, std::string_view from, std::string_v
     return out += s.substr(at);
 }
 
+int compareText(std::string_view a, std::string_view b) {
+    return text::normalize(a, text::Form::Decomposed).compare(text::normalize(b, text::Form::Decomposed));
+}
+
 bool isPatternSpace(char32_t c) { return c != 0x200B && text::isWhitespace(c, text::TrimSet::WhitespaceAndNewlines); }
 
 std::string_view trimPatternSpace(std::string_view s) {

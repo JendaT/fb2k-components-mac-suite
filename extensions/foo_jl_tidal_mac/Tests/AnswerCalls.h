@@ -9,6 +9,7 @@
 #pragma once
 
 #import "../src/Core/ResponseParser.h"
+#import "../src/Core/TidalConvert.h"
 #import "../src/Core/TidalSearchResults.h"
 #include "tidal/tests/Recorded.h"
 #include <cmath>
@@ -101,10 +102,13 @@ template <class Model> Value page(JLTidalListingPage *p) {
     for (Model *m in p.entries) out.push_back(entry(m));
     return recorded::listed(out);
 }
-inline Value folders(JLTidalFolderListing *l) {
+inline Value folders(id answer) {
+    const jl::Json value = jl::tidal::jsonFrom(answer);
+    const auto l = jl::tidal::readFolderListing(&value);
     if (!l) return std::nullopt;
-    std::vector<std::string> out = {text(l.cursor), text(l.malformedItemCount), text(l.playlistUUIDs)};
-    for (JLTidalPlaylistFolder *f in l.folders) out.push_back(text(f.folderID) + " " + text(f.name));
+    std::vector<std::string> out = {text(jl::tidal::nsOrNil(l->cursor)), text((NSInteger)l->malformedItemCount),
+                                    text(jl::ns(std::span<const std::string>(l->playlistUuids)))};
+    for (const auto &f : l->folders) out.push_back(f.id + " " + f.name);
     return recorded::listed(out);
 }
 inline Value search(JLTidalSearchResults *r) {
@@ -147,7 +151,7 @@ inline const std::map<std::string, std::function<Value(const Args &)>> &function
         {"trackPage", [](const Args &a) { return page<JLTidalTrack>([Parser trackPageFromResponse:json(a[0]) strict:number(a[1]) != 0]); }},
         {"albumPage", [](const Args &a) { return page<JLTidalAlbum>([Parser albumPageFromResponse:json(a[0]) strict:number(a[1]) != 0]); }},
         {"playlistPage", [](const Args &a) { return page<JLTidalPlaylist>([Parser playlistPageFromResponse:json(a[0]) strict:number(a[1]) != 0]); }},
-        {"folderPage", [](const Args &a) { return folders([Parser folderListingFromResponse:json(a[0])]); }},
+        {"folderPage", [](const Args &a) { return folders(json(a[0])); }},
         {"isrcMatches", [](const Args &a) -> Value {
              return recorded::listed(entries<JLTidalTrack>([Parser tracksFromItems:json(a[0]) matchingISRC:string(a[1])]));
          }},

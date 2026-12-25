@@ -31,27 +31,14 @@ clang++ "$CORE_TARGET" "${CORE_INCLUDES[@]}" "${OBJCXX_FLAGS[@]}" -c "$CORE_ROOT
 # Through the linker: after -x objective-c++ clang would compile the object file.
 LINK_FLAGS=(-Xlinker "$TEST_BUILD_DIR/MacBridge.o" -framework AppKit -framework Foundation -framework Security)
 
-echo "==> Compiling unit tests (SyncPlanner)..."
+echo "==> Compiling unit tests (SyncFacade)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/SyncPlannerTests.mm" \
+    "$PROJECT_DIR/Tests/SyncFacadeTests.mm" \
     "$PROJECT_DIR/src/Core/TidalSyncPlanner.mm" \
     "$PROJECT_DIR/src/Core/TidalSyncMap.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "${LINK_FLAGS[@]}" \
-    -o "$TEST_BUILD_DIR/sync_planner_tests"
-
-echo "==> Compiling unit tests (FolderTreeWalker)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/FolderTreeWalkerTests.mm" \
-    "$PROJECT_DIR/src/Core/FolderTreeWalker.mm" \
-    "$PROJECT_DIR/src/Core/ResponseParser.mm" \
-    "$PROJECT_DIR/src/Core/TidalSyncPlanner.mm" \
-    "$PROJECT_DIR/src/Core/TidalSyncMap.mm" \
-    "$PROJECT_DIR/src/Core/TidalModels.mm" \
-    "$PROJECT_DIR/src/API/TidalSession.mm" \
-    "$PROJECT_DIR/src/Core/TidalErrors.mm" \
-    "${LINK_FLAGS[@]}" \
-    -o "$TEST_BUILD_DIR/folder_tree_walker_tests"
+    -o "$TEST_BUILD_DIR/sync_facade_tests"
 
 # Codec only: the test never calls the Keychain functions linked alongside.
 echo "==> Compiling unit tests (KeychainCodec)..."
@@ -76,7 +63,6 @@ API_CLIENT_SOURCES=(
     "$PROJECT_DIR/src/Core/TidalSearchResults.mm"
     "$PROJECT_DIR/src/Core/ResponseParser.mm"
     "$PROJECT_DIR/src/Core/TidalModels.mm"
-    "$PROJECT_DIR/src/Core/FolderTreeWalker.mm"
     "$PROJECT_DIR/src/Core/TidalErrors.mm"
 )
 
@@ -148,8 +134,7 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/recorded_answers_tests"
 "$TEST_BUILD_DIR/recorded_behaviour_tests"
 "$TEST_BUILD_DIR/bridge_tests"
-"$TEST_BUILD_DIR/sync_planner_tests"
-"$TEST_BUILD_DIR/folder_tree_walker_tests"
+"$TEST_BUILD_DIR/sync_facade_tests"
 "$TEST_BUILD_DIR/keychain_codec_tests"
 "$TEST_BUILD_DIR/request_handle_tests"
 "$TEST_BUILD_DIR/request_cancel_tests"

@@ -15,26 +15,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// One page of a v2 `my-collection/playlists/folders` listing.
-@interface JLTidalFolderListing : NSObject
-/// Folders on this page, in response order. Subfolders and playlists of
-/// these folders are not part of the page; each folder is listed separately.
-@property (nonatomic, copy, readonly) NSArray<JLTidalPlaylistFolder *> *folders;
-/// UUIDs of the playlists on this page, in response order.
-@property (nonatomic, copy, readonly) NSArray<NSString *> *playlistUUIDs;
-/// Cursor for the next page; nil when this is the last page.
-@property (nonatomic, copy, readonly, nullable) NSString *cursor;
-/// FOLDER items without a derivable id and PLAYLIST items without a
-/// derivable UUID. Such an item cannot be placed, so the caller must treat
-/// the listing as incomplete.
-@property (nonatomic, readonly) NSInteger malformedItemCount;
-
-- (instancetype)initWithFolders:(NSArray<JLTidalPlaylistFolder *> *)folders
-                  playlistUUIDs:(NSArray<NSString *> *)playlistUUIDs
-                         cursor:(nullable NSString *)cursor
-             malformedItemCount:(NSInteger)malformedItemCount;
-@end
-
 /// One page of a paged listing.
 @interface JLTidalListingPage : NSObject
 /// The entries that could be read.
@@ -91,11 +71,6 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable JLTidalListingPage *)trackPageFromResponse:(nullable id)json strict:(BOOL)strict;
 + (nullable JLTidalListingPage *)albumPageFromResponse:(nullable id)json strict:(BOOL)strict;
 + (nullable JLTidalListingPage *)playlistPageFromResponse:(nullable id)json strict:(BOOL)strict;
-
-/// A whole v2 folders listing page. Returns nil when the response is not a
-/// dictionary with an `items` array: an error payload must never read as an
-/// empty folder.
-+ (nullable JLTidalFolderListing *)folderListingFromResponse:(nullable id)json;
 
 /// ISRC lookup goes through the search API, which returns fuzzy matches;
 /// keep only tracks whose ISRC equals the requested one exactly.

@@ -10,7 +10,7 @@
 
 #import <Foundation/Foundation.h>
 #import "../API/TidalConstants.h"
-#include "tidal/Models.h"
+#include "tidal/FolderTree.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -143,18 +143,13 @@ NS_ASSUME_NONNULL_BEGIN
 
 @end
 
-/// Playlist folder model (from v2 API). A listing returns one level only, so
-/// subfolders and playlistUUIDs are filled in by JLTidalFolderTreeWalker as
-/// it lists each folder.
-@interface JLTidalPlaylistFolder : NSObject
+/// The playlist folders, read completely (see tidal/FolderTree.h).
+@interface JLTidalFolderTree : NSObject
 
-@property (nonatomic, copy, readonly) NSString *folderID;
-@property (nonatomic, copy, readonly) NSString *name;
-@property (nonatomic, strong, readonly) NSMutableArray<JLTidalPlaylistFolder *> *subfolders;
-@property (nonatomic, strong, readonly) NSMutableArray<NSString *> *playlistUUIDs;
+@property (nonatomic, readonly) const jl::tidal::FolderTree &core;
 
-- (instancetype)initWithFolderID:(NSString *)folderID name:(NSString *)name;
-- (instancetype)initWithCore:(const jl::tidal::PlaylistFolder &)folder;
+- (instancetype)initWithCore:(jl::tidal::FolderTree)core NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
 
 @end
 

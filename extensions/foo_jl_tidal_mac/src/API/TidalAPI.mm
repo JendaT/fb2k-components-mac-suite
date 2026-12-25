@@ -21,7 +21,7 @@
 #include "tidal/HTTPResponsePolicy.h"
 #include "tidal/PaginationPolicy.h"
 #import "../Core/ResponseParser.h"
-#import "../Core/FolderTreeWalker.h"
+#import "../Core/TidalConvert.h"
 #include <atomic>
 
 // An attempt's task is what a request handle cancels.
@@ -1503,35 +1503,40 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
     // playlists need no path), then each folder with no includeOnly, so its
     // subfolders and playlists both come back. Cursor paging follows the
     // response's "cursor"; sending it back as "cursor=" is unverified live,
-    // and the walker fails the fetch if the cursor does not advance.
+    // and the walk fails if the cursor does not advance.
     // api.tidal.com, never listen.tidal.com: the latter redirects and
     // NSURLSession drops the Authorization header on the way.
-    JLTidalFolderPageFetch fetch = ^(NSString *folderID, BOOL foldersOnly, NSString *cursor,
-                                     JLTidalFolderPageCompletion pageCompletion) {
+    __block NSError *listingError = nil;  // passed on as it came
+    const auto fetch = [self, noteError = ^(NSError *error) { listingError = error; }](
+                           const std::string &folderID, bool foldersOnly, const tidal::OptionalText &cursor,
+                           tidal::FolderPageDone done) {
         NSMutableString *urlStr = [NSMutableString stringWithFormat:
                                    @"%@/my-collection/playlists/folders?folderId=%@",
-                                   kTidalAPIv2BaseURL, JLTidalQueryValueEncode(folderID)];
+                                   kTidalAPIv2BaseURL, JLTidalQueryValueEncode(jl::ns(folderID))];
         if (foldersOnly) [urlStr appendString:@"&includeOnly=FOLDER"];
         [urlStr appendString:@"&limit=50"];
-        if (cursor.length > 0) {
-            [urlStr appendFormat:@"&cursor=%@", JLTidalQueryValueEncode(cursor)];
-        }
+        if (cursor) [urlStr appendFormat:@"&cursor=%@", JLTidalQueryValueEncode(jl::ns(*cursor))];
         [self requestWithURL:[NSURL URLWithString:urlStr] method:@"GET" body:nil
                   completion:^(NSDictionary *json, NSError *error) {
-            pageCompletion(json, error);
+            if (error) {
+                noteError(error);
+                return done(nullptr, JLTidalFailure(error));
+            }
+            const jl::Json answer = tidal::jsonFrom(json);
+            tidal::raising([&] { done(&answer, std::nullopt); });
         }];
     };
-
-    [JLTidalFolderTreeWalker walkWithFetch:fetch
-                                completion:^(JLTidalFolderTree *tree, NSError *error) {
-        if (error) {
-            completion(nil, error);
+    tidal::walkFolderTree(fetch, [completion, noted = ^{ return listingError; }](
+                                     const tidal::FolderTree *tree, const std::optional<tidal::Failure> &failure) {
+        if (!tree) {
+            NSError *error = noted();
+            completion(nil, error ?: JLTidalError((JLTidalErrorCode)*failure->code, jl::ns(failure->message)));
             return;
         }
-        tidal::logDebug([[NSString stringWithFormat:@"Got %lu top-level playlist folders in %ld request(s)",
-                          (unsigned long)tree.folders.count, (long)tree.requestCount] UTF8String]);
-        completion(tree, nil);
-    }];
+        tidal::logDebug([[NSString stringWithFormat:@"Got %zu top-level playlist folders in %lld request(s)",
+                          tree->folders.size(), (long long)tree->requestCount] UTF8String]);
+        completion([[JLTidalFolderTree alloc] initWithCore:*tree], nil);
+    });
 }
 
 - (void)getTrackByISRC:(NSString *)isrc

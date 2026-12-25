@@ -11,6 +11,7 @@
 #include "TidalNamespace.h"
 #include "common/DateTime.h"
 #include "common/Json.h"
+#include "tidal/SyncMap.h"
 #include <stdexcept>
 
 JL_COMPONENT_BEGIN(tidal)
@@ -29,6 +30,24 @@ inline NSString *_Nullable nsOrNil(const std::optional<std::string> &s) { return
 
 inline std::optional<std::vector<std::string>> optStrs(NSArray<NSString *> *_Nullable a) {
     return a ? std::optional(strs(a)) : std::nullopt;
+}
+
+inline NSDictionary<NSString *, NSString *> *_Nonnull dictionary(const TextMap &map) {
+    NSMutableDictionary<NSString *, NSString *> *result = [NSMutableDictionary dictionaryWithCapacity:map.size()];
+    for (const auto &[key, text] : map) result[ns(key)] = ns(text);
+    return [result copy];
+}
+
+inline TextMap textMap(NSDictionary<NSString *, NSString *> *_Nullable dictionary) {
+    TextMap result;
+    for (NSString *key in dictionary) result[str(key)] = str(dictionary[key]);
+    return result;
+}
+
+inline TextSet textSet(NSSet<NSString *> *_Nullable set) {
+    TextSet result;
+    for (NSString *text in set) result.insert(str(text));
+    return result;
 }
 
 inline WallTime wallNow() { return wallTime([NSDate date]); }

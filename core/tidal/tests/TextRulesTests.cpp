@@ -43,3 +43,11 @@ TEST(characterSets) {
     CHECK(!isWordBoundary("ab", 1));
     CHECK(isWordBoundary("ab", 0));
 }
+
+TEST(order) {
+    CHECK(compareText("TIDAL » A", "TIDAL » B") < 0);
+    CHECK(compareText("a", "Z") > 0);
+    CHECK(compareText("caf\u00E9", "cafe\u0301") == 0);
+    CHECK(compareText("\u00E9", "f") < 0);
+    CHECK(compareText("a", "ab") < 0);
+}
