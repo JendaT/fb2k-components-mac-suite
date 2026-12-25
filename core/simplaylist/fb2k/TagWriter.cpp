@@ -1,22 +1,19 @@
 //
-//  TagWriter.mm
+//  TagWriter.cpp
 //  foo_simplaylist_mac
 //
 //  See TagWriter.h.
 //
 
 #include "TagWriter.h"
-#include "../Core/ShutdownGate.h"
 #include "SDKGuard.h"
 
 #include <atomic>
-#include <climits>
-#include <cstdlib>
 #include <memory>
 
-using TagEdit::FilterStep;
+JL_COMPONENT_BEGIN(simplaylist)
 
-namespace simplaylist {
+using TagEdit::FilterStep;
 
 namespace {
 
@@ -53,33 +50,7 @@ void reportOutcome(const metadb_handle_ptr &track, const TagEdit::Field &field, 
     }
 }
 
-#if SIMPLAYLIST_PROBE
-std::string &probeTagFolder() {
-    static auto *folder = new std::string();
-    return *folder;
-}
-
-std::string resolvedPath(const char *path) {
-    char resolved[PATH_MAX];
-    return realpath(path, resolved) ? std::string(resolved) : std::string();
-}
-
-bool probeMayWrite(const metadb_handle_ptr &track) {
-    if (probeTagFolder().empty()) return false;
-    pfc::string8 native;
-    if (!foobar2000_io::extract_native_path(track->get_path(), native)) return false;
-    const std::string folder = resolvedPath(probeTagFolder().c_str()), file = resolvedPath(native.c_str());
-    return folder.size() > 1 && file.size() > folder.size() + 1 && file.compare(0, folder.size() + 1, folder + "/") == 0;
-}
-#endif
-
 }  // namespace
-
-#if SIMPLAYLIST_PROBE
-void setProbeTagFolder(const std::string &folder) {
-    probeTagFolder() = folder;
-}
-#endif
 
 std::vector<std::string> tagValues(const file_info &info, const std::string &tag) {
     std::vector<std::string> values;
@@ -97,12 +68,9 @@ TagEdit::HeldTag heldTag(const metadb_handle_ptr &track, const file_info &info, 
 }
 
 void writeTag(const metadb_handle_ptr &track, const TagEdit::Field &field, const std::vector<std::string> &expected,
-              const std::vector<std::string> &wanted, std::function<void(const TagWriteResult &)> onDone) {
-    bool refused = track.is_empty() || hostIsShuttingDown();
-#if SIMPLAYLIST_PROBE
-    refused = refused || !probeMayWrite(track);
-#endif
-    if (refused) {
+              const std::vector<std::string> &wanted, std::function<bool()> quitting,
+              std::function<void(const TagWriteResult &)> onDone) {
+    if (track.is_empty() || quitting()) {
         TagWriteResult result;
         result.refused = true;
         if (onDone) onDone(result);
@@ -127,19 +95,18 @@ void writeTag(const metadb_handle_ptr &track, const TagEdit::Field &field, const
         outcome->step.store((int)step, std::memory_order_release);
         return step == FilterStep::Write;
     });
-    auto done = fb2k::makeCompletionNotify([outcome, item, changed, to, onDone](unsigned code) {
+    auto done = fb2k::makeCompletionNotify([outcome, item, changed, to, quitting, onDone](unsigned code) {
         TagWriteResult result;
         result.code = code;
         const int step = outcome->step.load(std::memory_order_acquire);
         if (step >= 0) result.step = (FilterStep)step;
-        const TagWriteResult known = result;
-        runGuarded("Tag edit", ^{
-            if (!hostIsShuttingDown()) reportOutcome(item, changed, to, *outcome, known);
-            if (onDone) onDone(known);
+        runGuarded("Tag edit", [&] {
+            if (!quitting()) reportOutcome(item, changed, to, *outcome, result);
+            if (onDone) onDone(result);
         });
     });
     metadb_io_v2::get()->update_info_async(pfc::list_single_ref_t<metadb_handle_ptr>(item), filter,
                                            core_api::get_main_window(), metadb_io_v2::op_flag_delay_ui, done);
 }
 
-}  // namespace simplaylist
+JL_COMPONENT_END
