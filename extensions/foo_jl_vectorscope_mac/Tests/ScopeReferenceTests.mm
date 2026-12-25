@@ -39,6 +39,7 @@ using jl::SettingsStore;
 @interface VectorscopeController (Test)
 - (void)tick;
 - (void)applySettings;
+- (void)menuShowPreferences:(NSMenuItem *)sender;
 @end
 
 // The controller and the view read the time from here instead of QuartzCore.
@@ -217,6 +218,7 @@ public:
         g_now = 1000.0;
         fake::playTime = 1.0;
         fake::playing = true;
+        fake::paused = false;
         fake::rightInverted = false;
         fake::sound = true;
         _window = [[ReferenceWindow alloc] initWithContentRect:NSMakeRect(0, 0, width, height)
@@ -579,8 +581,10 @@ void testStream() {
     g_context = "stream";
     store({});
     CHECK_EQ(fake::openStreams, 0, "no stream without a panel");
+    fake::backlogs.clear();
     Panel panel(200, 200, 1);
     CHECK_EQ(fake::openStreams, 1, "a stream as soon as the panel is in a window");
+    CHECK(fake::backlogs == std::vector<double>{ 0.25 }, "the backlog it asks for");
     fake::console.clear();
     fake::sound = false;
     for (int i = 0; i < 19; ++i) panel.tick();
@@ -624,6 +628,31 @@ void testStream() {
     fake::playing = true;
     panel.tick();
     CHECK_EQ(fake::console.size(), 1, "only the stream's line");
+
+    // Paused when it was shown: that isn't playback either.
+    panel.leave();
+    fake::console.clear();
+    fake::paused = true;
+    fake::sound = false;
+    panel.enter();
+    for (int i = 0; i < 20; ++i) panel.tick(kStep, false);
+    fake::paused = false;
+    fake::sound = true;
+    panel.tick();
+    CHECK_EQ(fake::console.size(), 1, "only the stream's line after a pause");
+    CHECK(isReadyLine(fake::console.at(0)), "which is the stream's");
+}
+
+// Saved layouts and foobar2000's settings refer to these.
+void testIds() {
+    g_context = "ids";
+    CHECK(guidText(kElementGuid) == "{D468544C-F42E-4413-82BA-A38819BDD8AB}", "the layout element");
+    store({});
+    Panel panel(100, 100, 1);
+    fake::openedPreferences.clear();
+    [panel.controller menuShowPreferences:nil];
+    CHECK_EQ(fake::openedPreferences.size(), 1, "the menu opens the preferences");
+    CHECK(guidText(fake::openedPreferences.at(0)) == "{24282F1C-E338-43FA-BCAA-310DCBC5DDA4}", "at the component's page");
 }
 
 // The last test: nothing starts again after this.
@@ -678,6 +707,7 @@ int main() {
         testSystemAppearance();
         CHECK_EQ(fake::openStreams, 0, "a panel that left its window keeps no stream");
         testStream();
+        testIds();
         testQuit();
     }
     TEST_MAIN_END();

@@ -245,9 +245,14 @@ CGFloat popupWidth(const SettingRow& row) {
 
 - (void)controlChanged:(NSControl *)sender {
     PageRow &changed = _rows[(size_t)sender.tag];
-    for (PageRow &row : _rows)
-        if (&row == &changed || storedTogether(row.row, changed.row))
-            jl::changeSetting(row.row, ScopeHost::shared().settings(), [self controlValue:row]);
+    jl::SettingsStore &store = ScopeHost::shared().settings();
+    for (PageRow &row : _rows) {
+        if (&row != &changed && !storedTogether(row.row, changed.row)) continue;
+        const double value = [self controlValue:row];
+        // The field's formatter refuses a typed 0, so a 0 here is an empty field.
+        if (row.row.kind == Kind::Integer && value == 0) storeEmptied(row.row, store);
+        else jl::changeSetting(row.row, store, value);
+    }
     [self showText:changed];
     for (PageRow &row : _rows)
         if (showsAgain(row.row, changed.row)) [self showRow:row];

@@ -309,6 +309,23 @@ void testActions() {
     compareText(text, "page-actions.txt");
 }
 
+// Only an emptied field stores 0.
+void testTypedZero() {
+    g_context = "typed zero";
+    Script s({});
+    for (int field : { 0, 1 }) {
+        s.type(field, "0");
+        CHECK(fake::store.empty(), "a typed 0 is refused");
+        CHECK_EQ(g_announced, 0, "and not announced");
+    }
+}
+
+void testRegistration() {
+    g_context = "registration";
+    CHECK_EQ(preferences_page::all().size(), 1, "one page");
+    CHECK(guidText(preferences_page::all().at(0)->get_guid()) == "{24282F1C-E338-43FA-BCAA-310DCBC5DDA4}", "the page's id");
+}
+
 void savePictures(NSString *folder) {
     for (const bool dark : { false, true }) {
         NSApp.appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
@@ -338,6 +355,8 @@ int main() {
         testPage();
         testStoredValues();
         testActions();
+        testTypedZero();
+        testRegistration();
         if (const char* folder = getenv("JL_PICTURES")) savePictures([NSString stringWithUTF8String:folder]);
     }
     TEST_MAIN_END();

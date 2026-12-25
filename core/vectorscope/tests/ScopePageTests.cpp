@@ -91,14 +91,19 @@ TEST(crossovers) {
     Page page;
     CHECK(!page.change(kKeyLowHz, 39));
     CHECK(!page.change(kKeyLowHz, 1001));
+    CHECK(!page.change(kKeyLowHz, 0));                             // typed, not emptied
+    CHECK(!page.change(kKeyHighHz, 0));
     CHECK(!page.change(kKeyHighHz, 999));
     CHECK(!page.change(kKeyHighHz, 2000.5));
     CHECK(page.store->keys("foo_jl_vectorscope.").empty());
     CHECK(page.change(kKeyLowHz, 40));
     CHECK(page.change(kKeyHighHz, 12000));
-    CHECK(page.change(kKeyLowHz, 0));
+    storeEmptied(page.row(kKeyLowHz), *page.store);
     CHECK_EQ(page.store->getInt(kKeyLowHz, -1), 0);
     CHECK_EQ(page.value(kKeyLowHz), 40);
+    storeEmptied(page.row(kKeyHighHz), *page.store);
+    CHECK_EQ(page.store->getInt(kKeyHighHz, -1), 0);
+    CHECK_EQ(page.value(kKeyHighHz), 1000);
     int pairs = 0;
     for (const SettingRow& a : page.rows)
         for (const SettingRow& b : page.rows) pairs += storedTogether(a, b);

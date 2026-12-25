@@ -31,10 +31,13 @@ typedef double audio_sample;
 namespace fake {
 inline std::map<std::string, int64_t> store;   // full key -> value
 inline bool playing = false;
+inline bool paused = false;                    // as playback_control tells it; the test stops playTime itself
 inline double playTime = 0.0;                  // seconds
 inline bool rightInverted = false;
 inline bool sound = true;                      // off: the stream has no audio for the time yet
 inline int openStreams = 0;
+inline std::vector<double> backlogs;           // asked for, one per stream
+inline std::vector<GUID> openedPreferences;
 inline std::vector<std::string> console;
 }
 
@@ -149,7 +152,7 @@ public:
     visualisation_stream_v2() { ++fake::openStreams; }
     ~visualisation_stream_v2() { --fake::openStreams; }
     void set_channel_mode(int) {}
-    void request_backlog(double) {}
+    void request_backlog(double seconds) { fake::backlogs.push_back(seconds); }
     bool get_absolute_time(double& time) {
         time = fake::playTime;
         return fake::playing;
@@ -186,13 +189,13 @@ public:
         return p;
     }
     bool is_playing() const { return fake::playing; }
-    bool is_paused() const { return false; }
+    bool is_paused() const { return fake::paused; }
 };
 
 class ui_control {
 public:
-    static service_ptr_t<ui_control> get() { return {}; }
-    void show_preferences(const GUID&) {}
+    static service_ptr_t<ui_control> get() { return new ui_control; }
+    void show_preferences(const GUID& page) { fake::openedPreferences.push_back(page); }
 };
 
 struct service_ptr {};
@@ -201,7 +204,9 @@ template <class T> service_ptr wrapNSObject(T) { return {}; }
 }
 class preferences_page {
 public:
+    preferences_page() { all().push_back(this); }
     virtual ~preferences_page() {}
+    static std::vector<preferences_page*>& all() { static std::vector<preferences_page*> v; return v; }
     virtual service_ptr instantiate() = 0;
     virtual const char* get_name() = 0;
     virtual GUID get_guid() = 0;

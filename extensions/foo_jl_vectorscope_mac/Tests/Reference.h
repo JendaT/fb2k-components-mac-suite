@@ -38,6 +38,14 @@ inline std::string systemName() {
     return s.str();
 }
 
+// Any struct like the SDK's GUID, as {8-4-4-4-12}.
+template <class Guid> std::string guidText(const Guid& g) {
+    char text[40];
+    snprintf(text, sizeof text, "{%08X-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}", (unsigned)g.Data1, g.Data2, g.Data3, g.Data4[0], g.Data4[1],
+             g.Data4[2], g.Data4[3], g.Data4[4], g.Data4[5], g.Data4[6], g.Data4[7]);
+    return text;
+}
+
 inline std::string readText(const std::string& name) {
     NSData *d = [NSData dataWithContentsOfFile:fixture(name)];
     return d ? std::string((const char*)d.bytes, d.length) : std::string();

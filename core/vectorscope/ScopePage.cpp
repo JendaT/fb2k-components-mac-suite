@@ -45,7 +45,6 @@ SettingRow slider(const char* key, int fallback, int low, int high, const char* 
 SettingRow crossover(const char* key, int fallback, int low, int high, const char* label, const char* help) {
     SettingRow r = stored(Kind::Integer, key, fallback, label, help, bands);
     r.low = low; r.high = high;
-    r.accepts = [low, high](SettingsStore&, double v) { return v == 0 || (v >= low && v <= high); };   // 0: the field was emptied
     return r;
 }
 void colours(std::vector<SettingRow>& rows, const ColourKeys& keys, const ColourSet& fallback) {
@@ -150,4 +149,5 @@ bool showsAgain(const SettingRow& row, const SettingRow& changed) {
     return changed.kind == Kind::Colour && row.id == kThemeId;
 }
 bool storedTogether(const SettingRow& a, const SettingRow& b) { return a.kind == Kind::Integer && b.kind == Kind::Integer; }
+void storeEmptied(const SettingRow& row, SettingsStore& store) { store.setInt(row.key, 0); }
 JL_COMPONENT_END
