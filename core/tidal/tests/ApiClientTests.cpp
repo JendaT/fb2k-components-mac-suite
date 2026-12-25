@@ -250,6 +250,25 @@ TEST(retryLadder) {
     CHECK(p.slotsBack());
 }
 
+// Far more queued requests than a process has worker threads, while the first four wait for their retry. The retries
+// must still run and every request end.
+TEST(retryBehindManyQueued) {
+    Pipeline p;
+    p.http->setAnswer([n = std::make_shared<int>(0)](const HttpRequest &) -> Result<HttpResponse> {
+        if ((*n)++ < 4) return Error{ErrorKind::Unreachable, -1005, "The line is down."};
+        return FakeHttp::text(200, R"({"ok":1})");
+    });
+    std::vector<Answered> outcomes(300);
+    for (auto &o : outcomes) p.api.request(get("/v1/many"), o.done());
+    p.answerAll();
+    CHECK_EQ(p.sent(), 4u);  // the four keep their slots over the wait
+    CHECK_EQ(p.slots(), 4);
+    p.runUntil([&] { return std::ranges::all_of(outcomes, [](const Answered &o) { return o.calls > 0; }); });
+    CHECK(std::ranges::all_of(outcomes, [](const Answered &o) { return o.succeeded() && ok(o) == 1; }));
+    CHECK_EQ(p.sent(), 304u);
+    CHECK(p.slotsBack());
+}
+
 // After a 429 every request waits, not only the one that met it.
 TEST(rateLimitHoldsTheNextRequest) {
     Pipeline p;
