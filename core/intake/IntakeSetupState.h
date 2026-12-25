@@ -18,15 +18,16 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <optional>
 #include <string>
 
 #include "intake/IntakeCapabilities.h"
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeLoadPolicy.h"
-#include "IntakeNames.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // An lstat that may not have answered yet.
 enum class FileProbe {
@@ -106,9 +107,9 @@ std::string setupRulesFolderDefault(const std::string &savedRulesDir, const std:
                                     const std::string &home);
 
 // Accessibility labels of the card's buttons.
-inline constexpr const char *_Nonnull kSetUpButtonLabel = "Intake Set Up";
-inline constexpr const char *_Nonnull kBuildMapsButtonLabel = "Intake Build Maps";
-inline constexpr const char *_Nonnull kShowRulesButtonLabel = "Intake Show rules in Finder";
-inline constexpr const char *_Nonnull kCheckRequirementsButtonLabel = "Intake Check requirements";
+inline constexpr const char *kSetUpButtonLabel = "Intake Set Up";
+inline constexpr const char *kBuildMapsButtonLabel = "Intake Build Maps";
+inline constexpr const char *kShowRulesButtonLabel = "Intake Show rules in Finder";
+inline constexpr const char *kCheckRequirementsButtonLabel = "Intake Check requirements";
 
-} // namespace intake
+JL_COMPONENT_END

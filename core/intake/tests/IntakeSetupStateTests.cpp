@@ -1,22 +1,16 @@
 //
-//  IntakeSetupStateTests.mm
-//  foo_jl_intake_mac
+//  IntakeSetupStateTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeSetupState (doc 04 "Card 2 states"): every row of
 //  rulesCardState with its text, hint, button and folder, the precedence
 //  between rows, and setupRulesFolderDefault.
 //
-//  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
-//
-// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-//
 
-#import <Foundation/Foundation.h>
+#include "intake/IntakeSetupState.h"
+#include "intake/tests/Suite.h"
 
-#include "../src/Core/IntakeSetupState.h"
-#include "TestHarness.h"
-
-using namespace intake;
+using namespace jl::intake;
 
 namespace {
 
@@ -312,13 +306,10 @@ static void testDefaultFolder() {
           "the accessibility labels");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testNoCliRows();
-        testCliRows();
-        testNoRulesRows();
-        testLoadedRows();
-        testDefaultFolder();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testNoCliRows();
+    testCliRows();
+    testNoRulesRows();
+    testLoadedRows();
+    testDefaultFolder();
 }

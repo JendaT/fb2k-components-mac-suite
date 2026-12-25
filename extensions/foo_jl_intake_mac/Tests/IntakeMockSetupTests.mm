@@ -18,7 +18,6 @@
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
 // TEST_DEPS: src/Core/IntakeSetupController.mm src/Core/IntakeSetupModel.mm
-// TEST_DEPS: src/Core/IntakeSetupState.mm
 // TEST_DEPS: src/Core/IntakeSetupFiles.mm src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakeCliRunner.mm
@@ -31,7 +30,7 @@
 #include "../src/Core/IntakeCliRunner.h"
 #include "../src/Core/IntakeSetupController.h"
 #include "../src/Core/IntakeSetupFiles.h"
-#include "../src/Core/IntakeSetupState.h"
+#include "intake/IntakeSetupState.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 

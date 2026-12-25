@@ -48,7 +48,7 @@
 #import "IntakePrefsCards.h"
 
 #include "intake/IntakeDoctor.h"
-#include "../Core/IntakeSetupState.h"
+#include "intake/IntakeSetupState.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

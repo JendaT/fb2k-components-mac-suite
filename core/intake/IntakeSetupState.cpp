@@ -1,18 +1,18 @@
 //
-//  IntakeSetupState.mm
+//  IntakeSetupState.cpp
 //  foo_jl_intake
 //
 //  See IntakeSetupState.h.
 //
 
-#include "IntakeSetupState.h"
+#include "intake/IntakeSetupState.h"
 
 #include "intake/IntakeErrorMap.h"
 #include "intake/IntakeSetupSpec.h"
 
 #include <algorithm>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -152,4 +152,4 @@ RulesCardState rulesCardState(const RulesCardInput &in) {
     return card(RulesCardKind::Hidden, "");
 }
 
-} // namespace intake
+JL_COMPONENT_END
