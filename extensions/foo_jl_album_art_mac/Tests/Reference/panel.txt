@@ -1,0 +1,1210 @@
+== steps
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+- plays A
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- three pictures arrive
+  hero: text A / A artist / A album
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 31, colours 0.00 0.11 0.08, backdrops, as a track
+  hero: slideshow starts again
+- step 1
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 1
+  hero: cover 32, as a step
+- step 1
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 2
+  hero: cover 33, as a step
+- step 1
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 31, as a step
+- step -1
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 2
+  hero: cover 33, as a step
+- step -1
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 1
+  hero: cover 32, as a step
+- the third dot, the same again, and one too far
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 2
+  hero: cover 33, as a step
+  hero: slideshow starts again
+- three quick steps
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 31, as a step
+  hero: slideshow starts again
+  hero: slideshow starts again
+- two quick steps back from the first
+  hero: slideshow starts again
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 1
+  hero: cover 32, as a step
+- step -7
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 31, as a step
+- the panel goes
+  hero: slideshow stopped
+  0 panels left
+== the others arrive first
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+- plays A
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- a back, then the front
+  hero: text A / A artist / A album
+  hero: pages [Front Cover, Back Cover] at 0
+  hero: cover 31, colours 0.00 0.11 0.08, backdrops, as a track
+  hero: slideshow starts again
+- step 1
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover] at 1
+  hero: cover 32, as a step
+== steps to a picture whose bytes haven't come
+- plays B
+  search: cancelled
+  footer: hidden
+  hero fetch of B, start Front Cover, keep -1
+  hero: text B / B artist / B album
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 41, colours 0.09 0.09 0.01, backdrops, as a track
+  hero: slideshow starts again
+- step 1
+  hero: slideshow starts again
+- step 1
+  hero: slideshow starts again
+- the back comes, then the disc
+  hero: pages [Front Cover, Back Cover, Disc] at 2
+  hero: cover 43, as a step
+== a picture waited for is missing
+- plays C
+  search: cancelled
+  footer: hidden
+  hero fetch of C, start Front Cover, keep -1
+  hero: text C / C artist / C album
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 51, colours 0.13 0.06 0.11, backdrops, as a track
+  hero: slideshow starts again
+- step 1
+  hero: slideshow starts again
+- the back is missing
+  hero: pages [Front Cover, Disc] at 0
+- step 1
+  hero: slideshow starts again
+  hero: pages [Front Cover, Disc] at 1
+  hero: cover 53, as a step
+== missing before the first picture
+- plays D
+  search: cancelled
+  footer: hidden
+  hero fetch of D, start Front Cover, keep -1
+  hero: text D / D artist / D album
+  hero: pages [Back Cover] at 0
+  hero: cover 62, colours 0.15 0.05 0.07, backdrops, as a track
+  hero: slideshow starts again
+- step 1
+- the panel goes
+  hero: slideshow stopped
+  0 panels left
+== the start doesn't decode
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+- plays A
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+  hero: text A / A artist / A album
+  hero: no art, as a track
+- step 1
+- the slideshow's time
+== no art
+- plays B
+  search: cancelled
+  footer: hidden
+  hero fetch of B, start Front Cover, keep -1
+  hero: text B / B artist / B album
+  hero: no art, as a track
+== another doesn't decode
+- plays C
+  search: cancelled
+  footer: hidden
+  hero fetch of C, start Front Cover, keep -1
+  hero: text C / C artist / C album
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 51, colours 0.13 0.06 0.11, backdrops, as a track
+  hero: slideshow starts again
+  hero: pages [Front Cover, Disc] at 0
+- step 1
+  hero: slideshow starts again
+  hero: pages [Front Cover, Disc] at 1
+  hero: cover 53, as a step
+== one waited for doesn't decode
+- plays D
+  search: cancelled
+  footer: hidden
+  hero fetch of D, start Front Cover, keep -1
+  hero: text D / D artist / D album
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 61, colours 0.02 0.09 0.15, backdrops, as a track
+  hero: slideshow starts again
+- two steps, then the disc
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 1
+  hero: cover 62, as a step
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover] at 1
+- step 1
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover] at 0
+  hero: cover 61, as a step
+- the panel goes
+  hero: slideshow stopped
+  0 panels left
+== slideshow
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+- plays A
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- three pictures arrive
+  hero: text A / A artist / A album
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 31, colours 0.00 0.11 0.08, backdrops, as a track
+  hero: slideshow starts again
+- the slideshow's time
+  hero: pages [Front Cover, Back Cover, Disc] at 1
+  hero: cover 32, as the slideshow
+- the slideshow's time
+  hero: pages [Front Cover, Back Cover, Disc] at 2
+  hero: cover 33, as the slideshow
+- the slideshow's time
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 31, as the slideshow
+- plays B
+  search: cancelled
+  footer: hidden
+  hero fetch of B, start Front Cover, keep -1
+  hero: text B / B artist / B album
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 41, colours 0.09 0.09 0.01, backdrops, as a track
+  hero: slideshow starts again
+- the slideshow's time
+- the slideshow's time
+- a step while the slideshow waits: from the shown one
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 2
+  hero: cover 43, as a step
+- plays C
+  search: cancelled
+  footer: hidden
+  hero fetch of C, start Front Cover, keep -1
+  hero: text C / C artist / C album
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 51, colours 0.13 0.06 0.11, backdrops, as a track
+  hero: slideshow starts again
+- the slideshow's time
+- the gate closes before the picture is there
+- the slideshow's time
+  hero: pages [Front Cover, Back Cover, Disc] at 1
+  hero: cover 52, as the slideshow
+- one picture
+- plays D
+  search: cancelled
+  footer: hidden
+  hero fetch of D, start Front Cover, keep -1
+  hero: text D / D artist / D album
+  hero: pages [Disc] at 0
+  hero: cover 61, colours 0.02 0.09 0.15, backdrops, as a track
+  hero: slideshow starts again
+- the slideshow's time
+- step 1
+- the panel goes
+  hero: slideshow stopped
+  0 panels left
+== tracks
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+- plays A
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- three pictures arrive
+  hero: text A / A artist / A album
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 31, colours 0.00 0.11 0.08, backdrops, as a track
+  hero: slideshow starts again
+- the same track again
+- step 1
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 1
+  hero: cover 32, as a step
+- plays B
+  search: cancelled
+  footer: hidden
+  hero fetch of B, start Front Cover, keep -1
+- a step in A's pictures while B is fetched
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 2
+  hero: cover 33, as a step
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 31, as a step
+  hero: text B / B artist / B album
+  hero: pages [Front Cover, Back Cover] at 0
+  hero: cover 41, colours 0.09 0.09 0.01, backdrops, as a track
+  hero: slideshow starts again
+- two changes of track before an answer
+- plays A
+  search: cancelled
+  footer: hidden
+  hero fetch of A, start Front Cover, keep -1
+  hero: text A / A artist / A album
+  hero: pages [Front Cover, Back Cover] at 0
+  hero: cover 31, colours 0.00 0.11 0.08, backdrops, as a track
+  hero: slideshow starts again
+- plays B
+  search: cancelled
+  footer: hidden
+  hero fetch of B, start Front Cover, keep -1
+- plays A
+  search: cancelled
+  footer: hidden
+  hero fetch of A, start Front Cover, keep -1
+  the first aborted, the second goes on
+- the first answers after all
+  hero: text A / A artist / A album
+  hero: pages [Back Cover] at 0
+  hero: cover 32, colours 0.13 0.06 0.12, backdrops, as a track
+  hero: slideshow starts again
+- the text changes before and after the art
+  hero: text A2 / A artist / A album
+  hero: text A2 / A artist / A album
+- plays B
+  search: cancelled
+  footer: hidden
+  hero fetch of B, start Front Cover, keep -1
+- stops
+  search: cancelled
+  footer: hidden
+  hero: no track, as a track
+- a selection, then playback
+  search: cancelled
+  footer: hidden
+  hero: text A2 / A artist / A album
+  hero: no art, at once
+  hero fetch of A2, start Front Cover, keep -1
+  hero: text A2 / A artist / A album
+  hero: no art, as a track
+- plays B
+- the panel goes
+  hero: slideshow stopped
+  0 panels left
+== refresh keeps the picture
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+- plays A
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- three pictures arrive
+  hero: text A / A artist / A album
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 31, colours 0.00 0.11 0.08, backdrops, as a track
+  hero: slideshow starts again
+- menu: Refresh
+  hero fetch of A, start Front Cover, keep 0
+- a step meanwhile
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 1
+  hero: cover 32, as a step
+- the answer to the refresh
+  hero: text A / A artist / A album
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 31, colours 0.00 0.11 0.08, backdrops, as a track
+  hero: slideshow starts again
+- step 1
+  hero: slideshow starts again
+- menu: Refresh
+  hero fetch of A, start Front Cover, keep 0
+  hero: text A / A artist / A album
+  hero: pages [Front Cover, Back Cover] at 0
+  hero: cover 31, colours 0.00 0.11 0.08, backdrops, as a track
+  hero: slideshow starts again
+- step 1
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover] at 1
+  hero: cover 32, as a step
+  hero fetch of A, start Front Cover, keep 1
+- the back is kept, the colours are the front's
+  hero: text A / A artist / A album
+  hero: pages [Front Cover, Back Cover] at 1
+  hero: cover 32, colours 0.00 0.11 0.08, backdrops, as a track
+  hero: slideshow starts again
+- the front doesn't decode as a sample
+  hero fetch of A, start Front Cover, keep 1
+  hero: text A / A artist / A album
+  hero: pages [Front Cover, Back Cover] at 1
+  hero: cover 32, colours 0.13 0.06 0.12, backdrops, as a track
+  hero: slideshow starts again
+- no track
+- stops
+  search: cancelled
+  footer: hidden
+  hero: no track, as a track
+- the panel goes
+  hero: slideshow stopped
+  0 panels left
+== hidden
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+- shown
+  hero fetch of A, start Front Cover, keep -1
+  hero: text A / A artist / A album
+  hero: pages [Front Cover, Back Cover] at 0
+  hero: cover 31, colours 0.00 0.11 0.08, backdrops, as a track
+  hero: slideshow starts again
+- step 1
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover] at 1
+  hero: cover 32, as a step
+- hidden, refreshed, shown: keeps the picture
+  hero fetch of A, start Front Cover, keep 1
+- hidden while it fetches, and refreshed
+  the fetch aborted
+- another track, refreshed: starts at the front
+- plays B
+  search: cancelled
+  footer: hidden
+  hero fetch of B, start Front Cover, keep -1
+- hidden, another track, a stop, shown
+- plays A
+  search: cancelled
+  footer: hidden
+- stops
+  search: cancelled
+  footer: hidden
+  hero: no track, as a track
+- the panel goes
+  hero: slideshow stopped
+  0 panels left
+== views
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+  hero: text A / A artist / A album
+  hero: pages [Front Cover, Back Cover] at 0
+  hero: cover 31, colours 0.00 0.11 0.08, backdrops, as a track
+  hero: slideshow starts again
+- menu: Classic View
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: slideshow stopped
+  view: drops the hero
+  view: classic mode
+  classic fetch of A
+  stored foo_jl_album_art.view.layout = classic
+  the hero's fetch aborted
+  view: arrow back
+  view: arrow on
+  view: image 31
+  view: type Front Cover
+    its Front Cover
+- menu: Classic View
+- menu: Hero View
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+  stored foo_jl_album_art.view.layout = hero
+  hero: text A / A artist / A album
+  hero: pages [Front Cover, Back Cover] at 0
+  hero: cover 31, colours 0.00 0.11 0.08, backdrops, as a track
+  hero: slideshow starts again
+- without a track
+- stops
+  search: cancelled
+  footer: hidden
+  hero: no track, as a track
+- menu: Classic View
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: slideshow stopped
+  view: drops the hero
+  view: classic mode
+  search: cancelled
+  footer: hidden
+  view: image none
+  view: no arrow back
+  view: no arrow on
+  view: redraws
+- menu: Hero View
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: no track, as a track
+- the panel goes
+  hero: slideshow stopped
+  0 panels left
+== two panels, and one whose layout decides
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  view: square
+  view: zoomable
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  view: type Front Cover
+  hero: made
+  hero: in the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+- menu: Classic View
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: slideshow stopped
+  view: drops the hero
+  view: classic mode
+  search: cancelled
+  footer: hidden
+  view: image none
+  view: no arrow back
+  view: no arrow on
+  view: redraws
+- menu: Classic View
+  hero: slideshow stopped
+  view: drops the hero
+  view: classic mode
+  search: cancelled
+  footer: hidden
+  view: image none
+  view: no arrow back
+  view: no arrow on
+  view: redraws
+- menu: Hero View
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: no track, as a track
+- menu: 20 Seconds
+  hero: slideshow on
+  hero: every 20.0 s
+  hero: slideshow on
+  hero: every 20.0 s
+- menu: Slideshow
+  hero: slideshow off
+  hero: every 20.0 s
+  hero: slideshow off
+  hero: every 20.0 s
+- menu: Classic View
+  hero: slideshow off
+  hero: every 20.0 s
+  hero: slideshow off
+  hero: every 20.0 s
+  hero: slideshow stopped
+  view: drops the hero
+  view: classic mode
+  search: cancelled
+  footer: hidden
+  view: image none
+  view: no arrow back
+  view: no arrow on
+  view: redraws
+  stored foo_jl_album_art.hero.slideshow = 0
+  stored foo_jl_album_art.hero.slideshow_seconds = 20
+  stored foo_jl_album_art.view.layout = hero
+  stored foo_jl_album_art.view.shell.page = classic
+- the menus
+    [x] Hero View
+    [ ] Classic View
+    ---
+    [ ] Front Cover (off)
+    [ ] Back Cover (off)
+    [ ] Disc (off)
+    [ ] Icon (off)
+    [ ] Artist (off)
+    ---
+    [ ] Slideshow
+    [ ] Slideshow Interval
+        [ ] 5 Seconds (off)
+        [ ] 10 Seconds (off)
+        [x] 20 Seconds (off)
+        [ ] 30 Seconds (off)
+    ---
+    [ ] Fetch Missing... (off)
+    ---
+    [ ] Refresh
+- the panel goes
+  2 panels left
+- the panel goes
+  1 panels left
+- the panel goes
+  hero: slideshow stopped
+  0 panels left
+== a type makes it Classic
+  view: type Back Cover
+  search: cancelled
+  footer: hidden
+  classic fetch of S
+  view: arrow back
+  view: arrow on
+  view: image 32
+  view: type Back Cover
+    its Back Cover
+- menu: Hero View
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  hero: text S / S artist / S album
+  hero: no art, at once
+  hero fetch of S, start Back Cover, keep -1
+- the start is the layout's type
+- the panel goes
+  hero: slideshow stopped
+  its fetch aborted
+  0 panels left
+== an unknown type counts too
+  view: type Front Cover
+  search: cancelled
+  footer: hidden
+  classic fetch of A
+- the panel goes
+  its fetch aborted
+  0 panels left
+== an empty one doesn't, and other values than text
+  view: square
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- the panel goes
+  hero: slideshow stopped
+  its fetch aborted
+  0 panels left
+== view goes before type
+  view: type Disc
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Disc, keep -1
+- the panel goes
+  hero: slideshow stopped
+  its fetch aborted
+  0 panels left
+== the shell's page follows the playing track, but not in Classic
+  view: type Front Cover
+  hero: made
+  hero: in the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- menu: Classic View
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: slideshow stopped
+  view: drops the hero
+  view: classic mode
+  search: cancelled
+  footer: hidden
+  classic fetch of S
+- the panel goes
+  its fetch aborted
+  0 panels left
+== the shell's sidebar follows the selection
+  view: type Front Cover
+  hero: made
+  hero: in the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text S / S artist / S album
+  hero: no art, at once
+  hero fetch of S, start Front Cover, keep -1
+- the panel goes
+  hero: slideshow stopped
+  its fetch aborted
+  0 panels left
+== classic
+  view: type Front Cover
+  search: cancelled
+  footer: hidden
+  classic fetch of A
+  view: arrow back
+  view: arrow on
+  view: image 31
+  view: type Front Cover
+    its Front Cover
+- arrows
+  view: type Disc
+  view: arrow back
+  view: arrow on
+  classic fetch of A
+  view: arrow back
+  view: arrow on
+  view: image 33
+  view: type Disc
+    its Disc
+  view: type Artist
+  view: arrow back
+  view: arrow on
+  classic fetch of A
+  view: arrow back
+  view: arrow on
+  view: image 35
+  view: type Artist
+    its Artist
+  view: type Front Cover
+  view: arrow back
+  view: arrow on
+  classic fetch of A
+  view: arrow back
+  view: arrow on
+  view: image 31
+  view: type Front Cover
+    its Front Cover
+  view: type Artist
+  view: arrow back
+  view: arrow on
+  classic fetch of A
+  view: arrow back
+  view: arrow on
+  view: image 35
+  view: type Artist
+    its Artist
+  view: type Disc
+  view: arrow back
+  view: arrow on
+  classic fetch of A
+  view: arrow back
+  view: arrow on
+  view: image 33
+  view: type Disc
+    its Disc
+- menu: Icon
+  view: type Icon
+  view: arrow back
+  view: arrow on
+  classic fetch of A
+  view: arrow back
+  view: arrow on
+  view: image none
+  view: type Icon
+    its Icon
+- back from a type it hasn't
+  view: type Artist
+  view: arrow back
+  view: arrow on
+  classic fetch of A
+  view: arrow back
+  view: arrow on
+  view: image 35
+  view: type Artist
+    its Artist
+- menu: Icon
+  view: type Icon
+  view: arrow back
+  view: arrow on
+  classic fetch of A
+  view: arrow back
+  view: arrow on
+  view: image none
+  view: type Icon
+    its Icon
+- on from a type it hasn't
+  view: type Front Cover
+  view: arrow back
+  view: arrow on
+  classic fetch of A
+  view: no arrow back
+  view: no arrow on
+  view: image 31
+  view: type Front Cover
+    its Front Cover
+- the same track again
+  classic fetch of A
+- another one meanwhile
+- plays B
+  search: cancelled
+  footer: hidden
+  classic fetch of B
+  the first aborted
+- two steps on, with the types of before
+  view: type Front Cover
+  view: no arrow back
+  view: no arrow on
+  classic fetch of B
+  view: type Front Cover
+  view: no arrow back
+  view: no arrow on
+  classic fetch of B
+  the others aborted and aborted, the last goes on
+  view: no arrow back
+  view: no arrow on
+  view: image none
+  view: type Front Cover
+    its Front Cover
+- menu: Refresh
+  classic fetch of B
+- stops
+  search: cancelled
+  footer: hidden
+  view: image none
+  view: no arrow back
+  view: no arrow on
+  view: redraws
+- menu: Disc
+  view: type Disc
+  view: no arrow back
+  view: no arrow on
+  view: image none
+- menu: Refresh
+- plays A
+  search: cancelled
+  footer: hidden
+  classic fetch of A
+- the panel goes
+  its fetch aborted
+  0 panels left
+== menus
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+- no track
+    [x] Hero View
+    [ ] Classic View
+    ---
+    [ ] Front Cover (off)
+    [ ] Back Cover (off)
+    [ ] Disc (off)
+    [ ] Icon (off)
+    [ ] Artist (off)
+    ---
+    [x] Slideshow
+    [ ] Slideshow Interval
+        [ ] 5 Seconds
+        [x] 10 Seconds
+        [ ] 20 Seconds
+        [ ] 30 Seconds
+    ---
+    [ ] Fetch Missing... (off)
+    ---
+    [ ] Refresh
+- plays A
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- three pictures arrive
+  hero: text A / A artist / A album
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 31, colours 0.00 0.11 0.08, backdrops, as a track
+  hero: slideshow starts again
+- step 1
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 1
+  hero: cover 32, as a step
+- offline, with a remembered choice
+    [x] Hero View
+    [ ] Classic View
+    ---
+    [ ] Front Cover
+    [x] Back Cover
+    [ ] Disc
+    [ ] Icon (off)
+    [ ] Artist (off)
+    ---
+    [x] Slideshow
+    [ ] Slideshow Interval
+        [ ] 5 Seconds
+        [x] 10 Seconds
+        [ ] 20 Seconds
+        [ ] 30 Seconds
+    ---
+    [ ] Fetch Missing... (Offline) (off)
+    [ ] Reset Artwork Save Options
+    ---
+    [ ] Refresh
+- menu: Reset Artwork Save Options
+  save: asks again
+- menu: Disc
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 2
+  hero: cover 33, as a step
+- menu: Disc
+  hero: slideshow starts again
+- menu: Front Cover
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 31, as a step
+- menu: Slideshow
+  hero: slideshow off
+  hero: every 10.0 s
+- menu: 30 Seconds
+  hero: slideshow off
+  hero: every 30.0 s
+  stored foo_jl_album_art.hero.slideshow = 0
+  stored foo_jl_album_art.hero.slideshow_seconds = 30
+    [x] Hero View
+    [ ] Classic View
+    ---
+    [x] Front Cover
+    [ ] Back Cover
+    [ ] Disc
+    [ ] Icon (off)
+    [ ] Artist (off)
+    ---
+    [ ] Slideshow
+    [ ] Slideshow Interval
+        [ ] 5 Seconds (off)
+        [ ] 10 Seconds (off)
+        [ ] 20 Seconds (off)
+        [x] 30 Seconds (off)
+    ---
+    [ ] Fetch Missing...
+    ---
+    [ ] Refresh
+- menu: Slideshow
+  hero: slideshow on
+  hero: every 30.0 s
+  stored foo_jl_album_art.hero.slideshow = 1
+  stored foo_jl_album_art.hero.slideshow_seconds = 30
+- classic
+- menu: Classic View
+  hero: slideshow on
+  hero: every 30.0 s
+  hero: slideshow stopped
+  view: drops the hero
+  view: classic mode
+  classic fetch of A
+  view: arrow back
+  view: arrow on
+  view: image 31
+  view: type Front Cover
+    its Front Cover
+- menu: Back Cover
+  view: type Back Cover
+  view: arrow back
+  view: arrow on
+  classic fetch of A
+  view: arrow back
+  view: arrow on
+  view: image 32
+  view: type Back Cover
+    its Back Cover
+    [ ] Hero View
+    [x] Classic View
+    ---
+    [ ] Front Cover
+    [x] Back Cover
+    [ ] Disc
+    [ ] Icon
+    [ ] Artist
+    ---
+    [ ] Fetch Missing...
+    ---
+    [ ] Refresh
+- menu: Fetch Missing...
+  search: A artist, A album
+- the panel goes
+  0 panels left
+== thumbnails
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+- without a track
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+  footer: error Insufficient metadata for search
+- a search
+  search: A artist, A album
+  footer: progress Starting search...
+  footer: progress Searching S
+  asks 'https://a.example/small/1'
+  asks 'https://a.example/small/2'
+- a thumbnail comes
+  footer: thumbnails 71 of one
+- more results, in another order
+  footer: thumbnails 71 of same 71 of one
+  asks 'https://a.example/full/three'
+  asks ''
+- a thumbnail fails
+  footer: thumbnails placeholder of two 71 of same 71 of one
+- a thumbnail comes
+  footer: thumbnails placeholder of two 73 of three 71 of same 71 of one
+- a thumbnail comes
+  footer: thumbnails placeholder of two 73 of three 71 of same 71 of one placeholder of four
+- clicks
+  lightbox: 5 results, from three, for A
+  lightbox: as a window
+- twelve results
+  search: A artist, A album
+  asks 'https://a.example/small/t0'
+  asks 'https://a.example/small/t1'
+  asks 'https://a.example/small/t2'
+  asks 'https://a.example/small/t3'
+  asks 'https://a.example/small/t4'
+  asks 'https://a.example/small/t5'
+  asks 'https://a.example/small/t6'
+  asks 'https://a.example/small/t7'
+  asks 'https://a.example/small/t8'
+  asks 'https://a.example/small/t9'
+- a thumbnail comes
+  footer: thumbnails 80 of r0
+- a thumbnail comes
+  footer: thumbnails 80 of r0 81 of r1
+- a click on the second
+  lightbox: 12 results, from r1, for A
+  lightbox: as a window
+- cancelled by the user: what was asked for ends, and fails
+  search: cancelled
+  footer: hidden
+- a thumbnail comes
+  footer: thumbnails 80 of r0 81 of r1 placeholder of r2
+  7 cancelled
+- found nothing more
+- another track
+  search: cancelled
+  footer: hidden
+  hero fetch of B, start Front Cover, keep -1
+- a thumbnail comes
+- a thumbnail comes
+- a thumbnail comes
+- a thumbnail comes
+- a thumbnail comes
+- a thumbnail comes
+- a thumbnail comes
+- a save
+  search: B artist, B album
+  asks 'https://a.example/small/1'
+- a thumbnail comes
+  footer: thumbnails 71 of one
+  save: one 90 for B
+  save: options 1
+  footer: hidden
+  hero fetch of B, start Front Cover, keep -1
+- the panel goes
+  hero: slideshow stopped
+  0 panels left
+== quit
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+- plays A
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- three pictures arrive
+  hero: text A / A artist / A album
+  hero: pages [Front Cover, Back Cover, Disc] at 0
+  hero: cover 31, colours 0.00 0.11 0.08, backdrops, as a track
+  hero: slideshow starts again
+- step 1
+  hero: slideshow starts again
+  hero: pages [Front Cover, Back Cover, Disc] at 1
+  hero: cover 32, as a step
+- plays B
+  search: cancelled
+  footer: hidden
+  hero fetch of B, start Front Cover, keep -1
+- plays A
+  search: cancelled
+  footer: hidden
+  hero fetch of A, start Front Cover, keep -1
+- the gate closes
+  hero: slideshow stopped
+  0 fetches left
+  0 hold the track
+  0 hold the track
+- the panel goes
+  hero: slideshow stopped
+  0 panels left

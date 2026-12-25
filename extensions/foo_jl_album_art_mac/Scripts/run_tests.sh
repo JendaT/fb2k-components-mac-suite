@@ -66,11 +66,15 @@ for src in "$PROJECT_DIR"/src/Core/*.mm; do
     fi
 done
 
-# Compiled once for all tests. To the linker by name: -x objective-c++ would take it for a source.
-BRIDGE="$TEST_BUILD_DIR/MacBridge.o"
-core_cxx $CXXFLAGS -c "$SHARED_DIR/mac/MacBridge.mm" -o "$BRIDGE"
+# Compiled once for all tests. To the linker by name: -x objective-c++ would take them for sources.
+MAC_OBJECTS=()
+for name in MacBridge MacExecutor; do
+    core_cxx $CXXFLAGS -c "$SHARED_DIR/mac/$name.mm" -o "$TEST_BUILD_DIR/$name.o"
+    MAC_OBJECTS+=(-Xlinker "$TEST_BUILD_DIR/$name.o")
+done
 
-# Every Tests/*.mm file is its own binary with its own main()
+# Every Tests/*.mm file is its own binary with its own main(). Tests/FakeSdk
+# stands in for the SDK, which AlbumArtControllerTests alone asks for.
 TEST_BINARIES=()
 for test_src in "$PROJECT_DIR"/Tests/*.mm; do
     [ -f "$test_src" ] || continue
@@ -79,9 +83,10 @@ for test_src in "$PROJECT_DIR"/Tests/*.mm; do
 
     echo "==> Compiling unit tests ($test_name)..."
     core_cxx $CXXFLAGS \
+        -I "$PROJECT_DIR/Tests/FakeSdk" -I "$PROJECT_DIR/Tests/FakeSdk/foobar2000" \
         "$test_src" \
         "${CORE_SOURCES[@]}" \
-        $FRAMEWORKS -Xlinker "$BRIDGE" \
+        $FRAMEWORKS "${MAC_OBJECTS[@]}" \
         -o "$test_binary"
 
     TEST_BINARIES+=("$test_binary")
