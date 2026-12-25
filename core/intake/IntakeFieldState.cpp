@@ -1,15 +1,15 @@
 //
-//  IntakeFieldState.mm
+//  IntakeFieldState.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeFieldState.h"
+#include "intake/IntakeFieldState.h"
 
 #include "intake/IntakePath.h"
 
 #include <atomic>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -235,4 +235,4 @@ void addVolumeChanges(const VolumeTable &before, const VolumeTable &after, const
     if (viewShowsValues(view)) out.addAllKeys(*view);
 }
 
-} // namespace intake
+JL_COMPONENT_END

@@ -66,6 +66,8 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -73,12 +75,11 @@
 #include <string_view>
 #include <vector>
 
-#include "IntakeNames.h"
 #include "intake/IntakePathMap.h"
 #include "intake/IntakeView.h"
 #include "intake/IntakeVolumeTable.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // Per-thread buffers for FieldState::value() and FieldDirtySet::matches();
 // keep one per thread and reuse it.
@@ -166,4 +167,4 @@ void addViewChanges(const IntakeView *before, const IntakeView *after, FieldDirt
 void addVolumeChanges(const VolumeTable &before, const VolumeTable &after, const IntakeView *view,
                       FieldDirtySet &out);
 
-} // namespace intake
+JL_COMPONENT_END

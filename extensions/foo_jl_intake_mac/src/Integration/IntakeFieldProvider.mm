@@ -15,7 +15,7 @@
 
 #include "IntakeMounts.h"
 
-#include "../Core/IntakeFieldState.h"
+#include "intake/IntakeFieldState.h"
 #include "intake/IntakeFields.h"
 #include "intake/IntakeLog.h"
 #include "intake/IntakeSlowVolumeGuard.h"

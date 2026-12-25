@@ -1,6 +1,6 @@
 //
-//  IntakeFieldStateTests.mm
-//  foo_jl_intake_mac
+//  IntakeFieldStateTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeFieldState (B13 item 4): FieldState::value() for
 //  native, file:// and mac-volume rows (through the volume table and the
@@ -19,16 +19,11 @@
 //  not asserted).
 //  Synthetic paths and ids only.
 //
-// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeFieldState.h"
+#include "intake/IntakeFieldState.h"
 #include "intake/IntakePath.h"
 #include "intake/IntakeSnapshot.h"
-#include "TestHarness.h"
+#include "intake/tests/Suite.h"
 
 #include <chrono>
 #include <cstdint>
@@ -37,7 +32,7 @@
 #include <utility>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
 
 static const std::string kIdA = "0A1B2C3D-0000-4000-8000-00000000000A";
 static const std::string kIdB = "0A1B2C3D-0000-4000-8000-00000000000B";
@@ -730,20 +725,17 @@ static void testRandomSequences() {
     CHECK(refreshedRows < refreshes * w.rows.size(), "and do not refresh everything every time");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testValues();
-        testInertAndEmpty();
-        testMembers();
-        testLastRow();
-        testNonASCIIRows();
-        testLookupTiming();
-        testViewChanges();
-        testInertChanges();
-        testAliasChange();
-        testVolumeChanges();
-        testOldRootAfterViewChange();
-        testRandomSequences();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testValues();
+    testInertAndEmpty();
+    testMembers();
+    testLastRow();
+    testNonASCIIRows();
+    testLookupTiming();
+    testViewChanges();
+    testInertChanges();
+    testAliasChange();
+    testVolumeChanges();
+    testOldRootAfterViewChange();
+    testRandomSequences();
 }
