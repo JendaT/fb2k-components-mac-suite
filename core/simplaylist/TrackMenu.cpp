@@ -1,4 +1,5 @@
 #include "simplaylist/TrackMenu.h"
+#include "simplaylist/StyleMenu.h"
 JL_COMPONENT_BEGIN(simplaylist)
 namespace {
 using Kind = MenuItem::Kind;
@@ -90,7 +91,7 @@ std::vector<MenuItem> trackMenu(const TrackMenuFacts& facts) {
     // see what gets sorted.
     const bool selectionOnly = facts.tracks > 1, sorts = facts.sort != SortMenuState::Hidden;
     if (sorts) menu.push_back(submenu(SortMenu, selectionOnly ? "Sort Selection" : "Sort", sortItems(selectionOnly, facts.sort == SortMenuState::Enabled)));
-    if (facts.styles) menu.push_back(submenu(StyleMenu, "Display Style", *facts.styles));
+    if (facts.styles) menu.push_back(submenu(StyleMenu, kStyleMenuTitle, *facts.styles));
     if (sorts || facts.styles) menu.push_back(separator());
 
     menu.push_back(command(HostCommands, {}));
