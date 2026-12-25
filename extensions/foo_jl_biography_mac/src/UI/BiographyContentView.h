@@ -26,6 +26,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// Called when the user picks another source's text
 - (void)contentView:(BiographyContentView *)contentView didPickTextOf:(jl::biography::BiographySource)source;
 
+/// Called when the user wants to say who the artist is
+- (void)contentViewWantsChooser:(BiographyContentView *)contentView;
+
 @end
 
 #pragma mark - BiographyContentView

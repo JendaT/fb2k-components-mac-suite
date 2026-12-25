@@ -8,6 +8,7 @@
 #import "BiographyController.h"
 #import "../Core/ArtistImage.h"
 #import "../Core/BiographyServices.h"
+#import "ArtistChooser.h"
 #import "Bridge.h"
 #import "BiographyContentView.h"
 #import "BiographyLoadingView.h"
@@ -36,7 +37,11 @@ using jl::biography::BiographyPanel;
 // Lightbox (retained while showing)
 @property (nonatomic, strong, nullable) LightboxWindowController *lightboxController;
 
+// Who the artist is (retained while open)
+@property (nonatomic, strong, nullable) ArtistChooser *chooser;
+
 - (void)show:(NSView *)view;
+- (void)showChooser:(const jl::biography::ChooserPage &)page;
 - (void)openLightbox:(NSArray<ArtistImage *> *)images at:(NSUInteger)index;
 
 @end
@@ -65,6 +70,8 @@ struct Views final : jl::biography::PanelView {
         [owner show:owner.loadingView];
     }
     void openLightbox(const std::vector<jl::biography::ArtistImage> &images, std::size_t index) override { [owner openLightbox:objects(images) at:index]; }
+    void showChooser(const jl::biography::ChooserPage &page) override { [owner showChooser:page]; }
+    void closeChooser() override { [owner.chooser close]; }
 };
 }
 
@@ -162,6 +169,30 @@ struct Views final : jl::biography::PanelView {
     [self.lightboxController showRelativeToWindow:self.view.window];
 }
 
+- (void)showChooser:(const jl::biography::ChooserPage &)page {
+    if (!self.chooser) {
+        ArtistChooser *chooser = [[ArtistChooser alloc] init];
+        __weak typeof(self) weakSelf = self;
+        __weak ArtistChooser *weakChooser = chooser;
+        chooser.view.onChoice = ^(NSUInteger row, BOOL onlyAlbum) {
+            typeof(self) strongSelf = weakSelf;
+            if (strongSelf) strongSelf->_panel->choose(row, onlyAlbum);
+        };
+        chooser.view.onRetry = ^{
+            typeof(self) strongSelf = weakSelf;
+            if (strongSelf) strongSelf->_panel->retryChooser();
+        };
+        chooser.onClose = ^{
+            typeof(self) strongSelf = weakSelf;
+            if (!strongSelf || strongSelf.chooser != weakChooser) return;
+            strongSelf.chooser = nil;
+            strongSelf->_panel->chooserClosed();
+        };
+        self.chooser = chooser;
+    }
+    [self.chooser showPage:page in:self.view];
+}
+
 #pragma mark - BiographyErrorViewDelegate
 
 - (void)errorViewDidTapRetry:(BiographyErrorView *)errorView {
@@ -172,6 +203,10 @@ struct Views final : jl::biography::PanelView {
 
 - (void)contentView:(BiographyContentView *)contentView didSelectGalleryImageAtIndex:(NSUInteger)index {
     _panel->pickImage(index);
+}
+
+- (void)contentViewWantsChooser:(BiographyContentView *)contentView {
+    _panel->openChooser();
 }
 
 - (void)contentView:(BiographyContentView *)contentView didPickTextOf:(jl::biography::BiographySource)source {

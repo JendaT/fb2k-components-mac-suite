@@ -29,6 +29,14 @@ struct View final : PanelView {
         if (whileOpening) whileOpening();
         told.push_back("lightbox" + list(images) + " at " + std::to_string(index));
     }
+    // "chooser: message [Try Again] | a row (its note)* | only: the album*"; "*": it is on.
+    void showChooser(const ChooserPage& page) override {
+        std::string line = "chooser: " + page.message + (page.loading ? " (busy)" : "") + (page.retry ? " [Try Again]" : "");
+        for (const ChooserRow& r : page.rows) line += " | " + r.title + (r.note.empty() ? "" : " (" + r.note + ")") + (r.checked ? "*" : "");
+        if (!page.onlyAlbum.empty()) line += " | " + page.onlyAlbum + (page.isOnlyAlbum ? "*" : "");
+        told.push_back(line);
+    }
+    void closeChooser() override { told.push_back("chooser closed"); }
     static std::string list(const std::vector<ArtistImage>& images) {
         std::string all;
         for (const ArtistImage& i : images) all += " " + i.url;
@@ -386,4 +394,94 @@ TEST(gone) {
         CHECK_EQ(w.view.take(), "");
         CHECK(until > 0 || w.asked().empty());
     }
+}
+
+// ---- Who the artist is
+
+namespace {
+const std::string kOther = "b0000000-0000-0000-0000-000000000000";
+void shared(World& w) {
+    w.services.says("id", R"({"artists": [{"id": ")" + kId + R"(", "name": "Quiet Harbour", "disambiguation": "UK band"}, {"id": ")" + kOther + R"(", "name": "Quiet Harbour"}]})");
+}
+const std::string kNone = " | None of these (search by name only)", kBand = " | Quiet Harbour (UK band)", kUnsaid = " | Quiet Harbour (No description at MusicBrainz)",
+                  kAuto = " | Find out automatically (Takes your choice back)";
+}
+
+TEST(choosing_among_several) {
+    World w;
+    shared(w);
+    w.after("Quiet Harbour");
+    w.forgetAsked();
+    w.panel->openChooser();
+    CHECK_EQ(w.view.take(), "chooser: " + kBand + "*" + kUnsaid + kNone);   // known already
+    w.panel->choose(9, false);
+    CHECK_EQ(w.view.take(), "");
+    w.panel->choose(1, false);
+    CHECK_EQ(w.view.take(), "chooser closed");
+    w.pass(9000);
+    CHECK(w.choices->chosen("quietharbour", "").artist.mbid == kOther);
+    CHECK_EQ(w.view.take(), "Loading biography for Quiet Harbour...; PAGE Quiet Harbour: Slow songs. http://f http://g");
+    w.panel->choose(0, false);                                     // it is closed
+    CHECK(w.choices->chosen("quietharbour", "").artist.mbid == kOther);
+
+    w.panel->openChooser();
+    CHECK_EQ(w.view.take(), "chooser: " + kBand + kUnsaid + "*" + kNone + kAuto);
+    w.panel->choose(3, false);
+    CHECK_EQ(w.settings->getString("foo_jl_biography.choices", ""), "");
+}
+
+TEST(choosing_for_an_album) {
+    World w;
+    shared(w);
+    w.panel->setTrack(by("Quiet Harbour", "Floods"));
+    w.pass(9000);
+    w.view.take();
+    const std::string album = " | Only for the album Floods";
+    w.panel->openChooser();
+    CHECK_EQ(w.view.take(), "chooser: " + kBand + "*" + kUnsaid + kNone + album);
+    w.panel->setTrack(by("Echo"));                                 // the choice is still about the one it was opened for
+    w.pass(9000);
+    w.view.take();
+    w.panel->choose(2, true);
+    CHECK(w.choices->chosen("quietharbour", "floods").kind == ArtistChoices::Choice::Kind::NameOnly);
+    CHECK(w.choices->chosen("quietharbour", "").kind == ArtistChoices::Choice::Kind::NotMade);
+
+    w.panel->setTrack(by("Quiet Harbour", "Floods"));
+    w.pass(9000);
+    w.view.take();
+    w.panel->openChooser();
+    w.pass(9000);
+    CHECK(w.view.take().ends_with(kNone + "*" + kAuto + album + "*"));
+    w.panel->choose(0, false);                                     // for all albums: this one's doesn't stay before it
+    CHECK(w.choices->chosen("quietharbour", "floods").artist.mbid == kId && !w.choices->hasForAlbum("quietharbour", "floods"));
+}
+
+TEST(choosing_where_nobody_is_known_yet) {
+    World w;
+    w.panel->openChooser();                                        // no track
+    CHECK_EQ(w.view.take(), "");
+    w.after("Quiet Harbour");
+    const std::string asking = "chooser: Looking for artists called Quiet Harbour... (busy)";
+    w.panel->openChooser();
+    CHECK_EQ(w.view.take(), asking);
+    w.pass(3000);
+    CHECK_EQ(w.view.take(), "chooser:  | Quiet Harbour (No description at MusicBrainz)*" + kNone);
+    w.services.says("id", "{}");
+    w.panel->openChooser();
+    w.pass(3000);
+    CHECK_EQ(w.view.take(), asking + "; chooser: MusicBrainz knows nobody called Quiet Harbour." + kNone);
+    w.services.fails("id");
+    w.panel->retryChooser();
+    w.pass(30'000);
+    CHECK_EQ(w.view.take(), asking + "; chooser: MusicBrainz, which knows who is called Quiet Harbour, doesn't answer. [Try Again]" + kNone);
+    w.panel->retryChooser();
+    w.panel->chooserClosed();
+    w.pass(30'000);
+    CHECK_EQ(w.view.take(), asking);                               // the answer comes to nobody
+    w.panel->retryChooser();
+    CHECK_EQ(w.view.take(), "");
+
+    w.settings->setString("foo_jl_biography.choices", "damaged");
+    w.panel->openChooser();
+    CHECK_EQ(w.view.take(), "");
 }

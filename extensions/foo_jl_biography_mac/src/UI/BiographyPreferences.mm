@@ -226,7 +226,7 @@ struct ShownRow {
 }
 
 - (void)forgetCorrections {
-    settings().erase(kKeyChoices);
+    (void)artistChoices()->forgetAll();
     [self updateEnabled];
     settingsChanged().notify({(__bridge const void *)self, {kKeyChoices}});
 }

@@ -18,5 +18,6 @@ SettingsStore& settings();                                         // foobar2000
 SettingsChanged& settingsChanged();                                // main thread
 std::shared_ptr<ArtistStore> makeArtistStore();
 std::shared_ptr<ArtistStore> artistStore();                        // the one that is used
+std::shared_ptr<ArtistChoices> artistChoices();                    // the same. Main thread
 std::shared_ptr<ArtistPages> artistPages();                        // the one all panels share. Main thread
 JL_COMPONENT_END

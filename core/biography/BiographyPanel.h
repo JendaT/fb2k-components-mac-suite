@@ -1,5 +1,6 @@
 #pragma once
 #include "biography/ArtistPages.h"
+#include "biography/ChooserPage.h"
 JL_COMPONENT_BEGIN(biography)
 // The native panel: a page, a message or a spinner, of which it shows the one it was told last. Main thread.
 struct PanelView {
@@ -9,6 +10,8 @@ struct PanelView {
     virtual void showLoading(const std::string& text) = 0;
     // May be modal: the pictures stay valid until it returns, even if the artist changes or the panel goes.
     virtual void openLightbox(const std::vector<ArtistImage>& images, std::size_t index) = 0;
+    virtual void showChooser(const ChooserPage& page) = 0;         // opens it, or changes the one that is open
+    virtual void closeChooser() = 0;
 };
 
 // A panel that shows the page of the first artist of the track it is told. Main thread.
@@ -25,7 +28,14 @@ public:
     void pickImage(std::size_t index);                             // a click in the strip
     void pickText(BiographySource source);                         // shown first until another artist comes, if the source has a text
 
+    void openChooser();                                            // of the artist that is shown, and stays with it if another one comes
+    void retryChooser();
+    void choose(std::size_t row, bool onlyAlbum);                  // of the ChooserPage told last
+    void chooserClosed();
+
 private:
+    void askNamesakes();
+    void showChooser();
     void lookUp();
     void told(const ArtistPage& page);
     void showPage();
@@ -40,6 +50,15 @@ private:
     std::string key_;                                              // as pages_ knows it, empty until it has told something
     enum class Shown { Before, Loading, Page, Message } shown_ = Shown::Before;   // of this artist. Before: what was there still is
     std::optional<ArtistPage> page_;                               // while one is shown, as pages_ told it
+    std::optional<ArtistPage> told_;                               // the last one of this artist, shown or not
+    struct Chooser {
+        ArtistQuery query;
+        ArtistIdentity who;
+        std::optional<Result<std::vector<Namesake>>> found;
+        std::vector<ChooserRow> rows;
+        TimerToken asking;
+    };
+    std::optional<Chooser> chooser_;                               // while it is open
     std::optional<ArtistIdentity> who_;                            // the artist told last, with the ID if it was ever known
     BiographySource textOf_ = BiographySource::Unknown;            // which the user picked for this artist
     TimerToken settle_, spinner_, interest_;

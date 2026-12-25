@@ -10,6 +10,7 @@
 #include <foobar2000/SDK/foobar2000.h>
 #import "../src/Core/ArtistImage.h"
 #import "../src/Core/ArtistImageCache.h"
+#import "../src/UI/ArtistChooser.h"
 #import "../src/UI/ArtistGalleryView.h"
 #import "../src/UI/BiographyContentView.h"
 #import "../src/UI/LightboxWindowController.h"
@@ -248,6 +249,84 @@ static void testTexts() {
     same(shown(panel), first, @"and back");
     stop();
     shows(panel, kNothing, @"stopped");
+}
+
+static NSDictionary *twoOf(NSString *name) {
+    return @{@"body": [NSString stringWithFormat:@R"({"artists": [{"id": "c0000000-0000-0000-0000-000000000000", "name": "%@", "disambiguation": "UK band"}, {"id": "b0000000-0000-0000-0000-000000000000", "name": "%@"}]})", name, name]};
+}
+
+/// The texts and buttons, from top to bottom; "*": it is on.
+static NSString *said(NSView *view) {
+    NSMutableArray<NSString *> *all = [NSMutableArray array];
+    for (NSView *one in view.subviews) {
+        if ([one isKindOfClass:NSScrollView.class]) [all addObject:said([(NSScrollView *)one documentView])];
+        else if ([one isKindOfClass:NSButton.class]) [all addObject:[[(NSButton *)one title] stringByAppendingString:[(NSButton *)one state] == NSControlStateValueOn ? @"*" : @""]];
+        else if ([one isKindOfClass:NSTextField.class]) [all addObject:[(NSTextField *)one stringValue]];
+        else if ([one isKindOfClass:NSProgressIndicator.class]) [all addObject:@"(busy)"];
+        check(one.frame.size.width > 0 && NSMaxX(one.frame) <= view.bounds.size.width && NSMaxY(one.frame) <= view.bounds.size.height, [@"inside: " stringByAppendingString:all.lastObject ?: @""]);
+    }
+    return [all componentsJoinedByString:@" | "];
+}
+static NSButton *buttonIn(NSView *view, NSString *title) {
+    for (NSView *one in view.subviews) {
+        if ([one isKindOfClass:NSButton.class] && [[(NSButton *)one title] isEqual:title]) return (NSButton *)one;
+        NSButton *inside = [one isKindOfClass:NSScrollView.class] ? buttonIn([(NSScrollView *)one documentView], title) : nil;
+        if (inside) return inside;
+    }
+    return nil;
+}
+
+/// "Choose..." under the name, and the popover it opens.
+static void testChooser() {
+    jl::SettingsStore &store = jl::biography::settings();
+    NSViewController *panel = newPanel();
+    serve(@{@"id": twoOf(@"Two Names"), @"lastfm": lastFm(@"Two Names", @"", @"Slow songs.")});
+    player()->on_playback_new_track(track({{"ARTIST", "Two Names"}, {"ALBUM", "Floods"}}));
+    NSString *credit = @" | Slow songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | no strip", *mixed = @"This text may mix several artists called Two Names.";
+    shows(panel, [NSString stringWithFormat:@"Two Names\nSeveral artists are called Two Names. This may be the wrong one. Choose...\n%@%@", mixed, credit], @"a guess");
+
+    NSTextView *article = [viewOf(panel, @"BiographyContentView") valueForKey:@"textView"];
+    ArtistChooserView *(^open)(void) = ^ArtistChooserView *{
+        const NSUInteger at = [article.string rangeOfString:@"Choose..."].location;
+        [article clickedOnLink:[article.textStorage attribute:NSLinkAttributeName atIndex:at effectiveRange:nil] atIndex:at];
+        return [(ArtistChooser *)[panel valueForKey:@"chooser"] view];
+    };
+    ArtistChooserView *chooser = open();
+    NSString *rows = @"Two Names* | UK band | Two Names | No description at MusicBrainz | None of these (search by name only)";
+    same(said(chooser), ([NSString stringWithFormat:@"Who is Two Names? | %@ | Only for the album Floods", rows]), @"who there is");
+    [[panel valueForKey:@"chooser"] close];
+    check([panel valueForKey:@"chooser"] == nil && store.getString(jl::biography::kKeyChoices, "").empty(), @"closed without a choice");
+
+    chooser = open();
+    [buttonIn(chooser, @"Only for the album Floods") performClick:nil];
+    [buttonIn(chooser, @"None of these (search by name only)") performClick:nil];
+    check([panel valueForKey:@"chooser"] == nil, @"a choice closes it");
+    shows(panel, [@"Two Names" stringByAppendingString:credit], @"by the name only");
+    check(jl::biography::artistChoices()->hasForAlbum("twonames", "floods"), @"for this album");
+
+    // Forgotten on the page.
+    BiographyPreferences *page = [[BiographyPreferences alloc] init];
+    struct Yes final : jl::Prompts { void ask(jl::Prompt, std::function<void(int)> onMain) override { onMain(0); } };
+    [page setPrompts:std::make_shared<Yes>()];
+    (void)page.view;
+    [buttonIn(page.view, @"Forget My Corrections...") performClick:nil];
+    shows(panel, [NSString stringWithFormat:@"Two Names\nSeveral artists are called Two Names. This may be the wrong one. Choose...\n%@%@", mixed, credit], @"a guess again");
+    stop();
+    shows(panel, kNothing, @"stopped");
+
+    // What else it says.
+    ArtistChooserView *view = [[ArtistChooserView alloc] initWithFrame:NSZeroRect];
+    __block int retried = 0;
+    view.onRetry = ^{ retried++; };
+    [view showPage:{.title = "Who is it?", .message = "Looking...", .loading = true}];
+    same(said(view), @"Who is it? | Looking... | (busy)", @"while it looks");
+    [view showPage:{.title = "Who is it?", .message = "No answer.", .retry = true, .rows = {{.title = "None"}}}];
+    same(said(view), @"Who is it? | No answer. | Try Again | None", @"without an answer");
+    [buttonIn(view, @"Try Again") performClick:nil];
+    check(retried == 1, @"once more");
+    std::vector<jl::biography::ChooserRow> many(40, {.title = std::string(200, 'x'), .note = std::string(300, 'y')});
+    [view showPage:{.title = "Who is it?", .rows = many}];
+    check(view.frame.size.height < 350 && view.frame.size.width == 300, @"a long list scrolls");
 }
 
 /// Which track counts, and what of it.
@@ -674,6 +753,7 @@ int main() {
         @autoreleasepool { testExceptions(); }
         @autoreleasepool { testOneArtist(); }
         @autoreleasepool { testTexts(); }
+        @autoreleasepool { testChooser(); }
         @autoreleasepool { testTracks(); }
         @autoreleasepool { testArtistId(); }
         @autoreleasepool { testFailures(); }

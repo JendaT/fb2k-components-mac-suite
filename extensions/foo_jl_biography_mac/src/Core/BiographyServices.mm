@@ -8,6 +8,7 @@
 #import "../API/BiographySources.h"
 #include "Services.h"
 #include "biography/BiographySettings.h"
+#include <algorithm>
 
 JL_COMPONENT_BEGIN(biography)
 namespace {
@@ -56,11 +57,19 @@ std::shared_ptr<ArtistStore> artistStore() {
     return shared;
 }
 
+std::shared_ptr<ArtistChoices> artistChoices() {
+    static const auto& shared = *new std::shared_ptr<ArtistChoices>(std::make_shared<ArtistChoices>(settings()));
+    return shared;
+}
+
 std::shared_ptr<ArtistPages> artistPages() {
     const Services& s = services();
     static const auto& shared = *new std::shared_ptr<ArtistPages>(
-        std::make_shared<ArtistPages>(artistSources(), artistStore(), s.reachability, s.executor, s.clock, s.log, rules()));
-    [[maybe_unused]] static const auto& changes = *new SettingsChanged::Token(settingsChanged().add([](const SettingsChange&) { shared->setRules(rules()); }));
+        std::make_shared<ArtistPages>(artistSources(), artistStore(), artistChoices(), s.reachability, s.executor, s.clock, s.log, rules()));
+    [[maybe_unused]] static const auto& changes = *new SettingsChanged::Token(settingsChanged().add([](const SettingsChange& change) {
+        shared->setRules(rules());
+        if (change.keys.empty() || std::ranges::find(change.keys, kKeyChoices) != change.keys.end()) shared->choicesChanged();
+    }));
     return shared;
 }
 JL_COMPONENT_END

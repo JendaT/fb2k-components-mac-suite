@@ -92,3 +92,17 @@ TEST(notes_under_the_name) {
     page.imagesNameOnly = true;
     CHECK_EQ(flat(page), "Echo\nMatched by name only\n\ny");
 }
+
+TEST(a_guess_among_several) {
+    ArtistPage page{.who = {.name = "Echo", .mbid = "a", .certainty = Certainty::Guess, .namesakes = {{.mbid = "a", .name = "Echo"}, {.mbid = "b", .name = "Echo"}}},
+                    .texts = {{.source = BiographySource::LastFm, .text = "x", .nameOnly = true}}, .canCorrect = true};
+    CHECK_EQ(flat(page), "Echo\nSeveral artists are called Echo. This may be the wrong one. Choose...\nMatched by name only\n\nx");
+    const std::vector<TextRun> runs = articleText(page, Calendar());
+    CHECK(runs[3].text == "Choose..." && runs[3].action == kChooseArtist && runs[1].action == kNoAction);
+    page.canCorrect = false;
+    CHECK_EQ(flat(page), "Echo\nSeveral artists are called Echo. This may be the wrong one.\nMatched by name only\n\nx");
+    page.who.certainty = Certainty::Release;
+    CHECK_EQ(flat(page), "Echo\nMatched by name only\n\nx");
+    page.who = {.name = "Echo", .mbid = "a", .certainty = Certainty::Guess};   // a near miss: nobody to choose from
+    CHECK_EQ(flat(page), "Echo\nMatched by name only\n\nx");
+}

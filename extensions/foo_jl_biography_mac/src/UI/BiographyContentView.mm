@@ -105,6 +105,7 @@
     self.textView.drawsBackground = NO;
     self.textView.textColor = [NSColor secondaryLabelColor];
     self.textView.font = [NSFont systemFontOfSize:13];
+    self.textView.delegate = self;
     self.textView.textContainerInset = NSMakeSize(12, 12);
     self.textView.autoresizingMask = NSViewWidthSizable;
     [self.textView.textContainer setWidthTracksTextView:YES];
@@ -169,10 +170,12 @@
 - (void)updateWithPage:(const jl::biography::ArtistPage &)page calendar:(const jl::LocalCalendar &)calendar {
     NSMutableAttributedString *content = [[NSMutableAttributedString alloc] init];
     for (const auto &run : jl::biography::articleText(page, calendar)) {
-        NSDictionary *attributes = run.font ? @{
-            NSFontAttributeName: jl::font(*run.font),
-            NSForegroundColorAttributeName: jl::colour({run.colour}, nil)
-        } : @{};
+        NSMutableDictionary *attributes = [NSMutableDictionary dictionary];
+        if (run.font) {
+            attributes[NSFontAttributeName] = jl::font(*run.font);
+            attributes[NSForegroundColorAttributeName] = jl::colour({run.colour}, nil);
+        }
+        if (run.action != jl::biography::kNoAction) attributes[NSLinkAttributeName] = @(run.action).stringValue;
         [content appendAttributedString:[[NSAttributedString alloc] initWithString:jl::ns(run.text) attributes:attributes]];
     }
     // Set only if it changes, for the sake of what is selected.
@@ -253,6 +256,13 @@
     } else if ([self.delegate respondsToSelector:@selector(contentView:didPickTextOf:)]) {
         [self.delegate contentView:self didPickTextOf:static_cast<jl::biography::BiographySource>(chosen)];
     }
+}
+
+#pragma mark - NSTextViewDelegate
+
+- (BOOL)textView:(NSTextView *)textView clickedOnLink:(id)link atIndex:(NSUInteger)index {
+    if ([link intValue] == jl::biography::kChooseArtist && [self.delegate respondsToSelector:@selector(contentViewWantsChooser:)]) [self.delegate contentViewWantsChooser:self];
+    return YES;
 }
 
 #pragma mark - ArtistGalleryViewDelegate

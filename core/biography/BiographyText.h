@@ -11,10 +11,12 @@ inline constexpr std::string_view kTryAgain = "Try Again";
 
 std::string_view sourceName(BiographySource source);
 
+inline constexpr int kNoAction = -1, kChooseArtist = -2;
 struct TextRun {
     std::string text;
     std::optional<Font> font;                                      // none: the text system's own, which sets the height of the gap under the name
     Role colour = Role::Text;
+    int action = kNoAction;                                        // what a click on it does
 };
 std::vector<TextRun> articleText(const ArtistPage& page, const LocalCalendar& calendar);   // the artist's name, how sure or old this is, and the best text
 JL_COMPONENT_END

@@ -21,8 +21,8 @@ class ArtistPages {
 public:
     using Told = std::function<void(const ArtistPage&)>;           // each time the page is another one, never inside a call
 
-    ArtistPages(std::shared_ptr<ArtistSources> sources, std::shared_ptr<ArtistStore> store, std::shared_ptr<Reachability> network, std::shared_ptr<Executor> executor,
-                std::shared_ptr<Clock> clock, std::shared_ptr<Log> log, Rules rules = {});
+    ArtistPages(std::shared_ptr<ArtistSources> sources, std::shared_ptr<ArtistStore> store, std::shared_ptr<ArtistChoices> choices, std::shared_ptr<Reachability> network,
+                std::shared_ptr<Executor> executor, std::shared_ptr<Clock> clock, std::shared_ptr<Log> log, Rules rules = {});
     ~ArtistPages();
     ArtistPages(const ArtistPages&) = delete;
     ArtistPages& operator=(const ArtistPages&) = delete;
@@ -30,6 +30,11 @@ public:
     // Resetting the token ends the interest, and the lookup with the last one. The token may outlive this.
     [[nodiscard]] TimerToken show(const ArtistQuery& query, Told told);
     void setRules(const Rules& rules);                             // for the pages that are shown, too: asks only for what is new
+    ArtistChoices& choices() const;
+    void choicesChanged();                                         // after a change of them: finds out anew who it is where that was chosen
+    // Those that MusicBrainz knows by this name, or by the first part of it that is somebody's. told is called once, never inside
+    // the call; resetting the token ends it.
+    [[nodiscard]] TimerToken namesakes(const std::string& name, std::function<void(const Result<std::vector<Namesake>>&)> told);
     void refresh(const std::string& artistKey);                    // asks everybody again about an artist that is shown: ArtistPage::who.key()
 
 private:

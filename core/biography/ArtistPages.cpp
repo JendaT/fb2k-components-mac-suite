@@ -65,6 +65,8 @@ struct ArtistPages::Entry {
     ArtistIdentity who;
     enum class Finding { Asking, Done, Failed } finding = Finding::Asking;
     bool patient = true;                                           // for the first three seconds
+    ArtistChoices::Choice choice;
+    int search = 0;                                                // what an earlier one finds doesn't count
     std::array<Answer, kParts> answers;
     std::optional<Biography> old;                                  // version 1.1.0's
     TimerToken patience, retry;
@@ -79,6 +81,7 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
 
     const std::shared_ptr<ArtistSources> sources;
     const std::shared_ptr<ArtistStore> store;
+    const std::shared_ptr<ArtistChoices> choices;
     const std::shared_ptr<Reachability> network;
     const std::shared_ptr<Executor> executor;
     const std::shared_ptr<Clock> clock;
@@ -91,9 +94,9 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
     std::uint64_t lastListener = 0;
     TimerToken networkChange;
 
-    State(std::shared_ptr<ArtistSources> s, std::shared_ptr<ArtistStore> k, std::shared_ptr<Reachability> n, std::shared_ptr<Executor> e, std::shared_ptr<Clock> c,
-          std::shared_ptr<Log> l, Rules r)
-        : sources(s), store(k), network(std::move(n)), executor(e), clock(c), log(l), rules(r), finder(s, k, e, c, l),
+    State(std::shared_ptr<ArtistSources> s, std::shared_ptr<ArtistStore> k, std::shared_ptr<ArtistChoices> h, std::shared_ptr<Reachability> n, std::shared_ptr<Executor> e,
+          std::shared_ptr<Clock> c, std::shared_ptr<Log> l, Rules r)
+        : sources(s), store(k), choices(std::move(h)), network(std::move(n)), executor(e), clock(c), log(l), rules(r), finder(s, k, e, c, l),
           reading(e->makeLane("com.foobar2000.biography.pages", Priority::UserInitiated)) {}
 
     // f(state, entry, value) on the main thread, if both are still there.
@@ -141,9 +144,13 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
         });
     }
 
+    static std::string nameOf(const Entry& e) { return e.query.artists.empty() ? std::string() : e.query.artists.front().name; }
+    ArtistChoices::Choice choiceFor(const Entry& e) const { return choices->chosen(nameKey(nameOf(e)), nameKey(e.query.album)); }
+
     void begin(const Ref& e) {
-        const std::string name = e->query.artists.empty() ? std::string() : e->query.artists.front().name;
-        e->who.name = name;
+        const std::string name = nameOf(*e);
+        e->who = {.name = name, .mbid = {}};
+        e->choice = choiceFor(*e);
         if (isNobody(name)) {
             e->finding = Finding::Done;
             later<int>(e, [](State& s, const Ref& entry, int) { s.tell(entry); })(0);
@@ -169,8 +176,10 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
     void find(const Ref& e, std::chrono::hours keepFor) {
         e->finding = Finding::Asking;
         struct Found { Result<ArtistIdentity> who; bool last; };
-        const auto answer = later<std::shared_ptr<const Found>>(e, [](State& s, const Ref& entry, const std::shared_ptr<const Found>& f) { s.found(entry, f->who, f->last); });
-        finder.find(e->query, keepFor, e->cancel, [answer](const Result<ArtistIdentity>& who, bool last) { answer(std::make_shared<const Found>(Found{who, last})); });
+        const auto answer = later<std::shared_ptr<const Found>>(e, [search = ++e->search](State& s, const Ref& entry, const std::shared_ptr<const Found>& f) {
+            if (entry->search == search) s.found(entry, f->who, f->last);
+        });
+        finder.find(e->query, keepFor, e->cancel, [answer](const Result<ArtistIdentity>& who, bool last) { answer(std::make_shared<const Found>(Found{who, last})); }, e->choice);
     }
 
     void found(const Ref& e, const Result<ArtistIdentity>& who, bool last) {
@@ -179,6 +188,8 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
             const Shared before = e->who.shared;
             e->who = who.value();
             if (e->who.shared == Shared::Unknown && !last) e->who.shared = before;
+            if (e->who.mbid && e->who.certainty >= Certainty::OnlyOne)
+                for (const std::string& name : {nameOf(*e), e->who.name}) (void)choices->adopt(nameKey(name), *e->who.mbid);
             readByName(e);
             if (e->who.mbid) read(e, kById, e->who.key());
             else for (const Part p : kById) e->answers[p] = {};
@@ -406,6 +417,35 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
         }
     }
 
+    void choicesChanged() {
+        for (const auto& [id, e] : entries) {
+            if (isNobody(nameOf(*e))) continue;
+            if (choiceFor(*e) != e->choice) {                      // maybe another artist: nothing of the one before may stay
+                e->answers = {};
+                e->finding = Finding::Asking;
+                e->patient = true;
+                e->retry.reset();
+                e->retries = 0;
+                begin(e);
+            }
+            later<int>(e, [](State& s, const Ref& entry, int) { s.tell(entry); })(0);
+        }
+    }
+
+    using People = std::vector<Namesake>;
+    void namesakes(const std::string& name, const CancelToken& cancel, std::function<void(const Result<People>&)> told) {
+        sources->namesakes(name, cancel, [executor = executor, weak = weak_from_this(), name, cancel, told = std::move(told)](Result<People> answer) {
+            executor->postMain([weak, name, cancel, told, answer = std::move(answer)] {
+                const auto self = weak.lock();
+                if (!self || cancel.cancelled()) return;
+                const auto parts = creditParts(name);
+                const bool isNobodys = answer ? answer.value().empty() : isNone(answer.error());
+                if (isNobodys && parts.size() > 1 && !isNobody(parts.front())) self->namesakes(parts.front(), cancel, told);
+                else told(isNobodys ? Result<People>(People()) : answer);
+            });
+        });
+    }
+
     // ---- Once more
 
     void refresh(const std::string& artistKey) {
@@ -515,7 +555,7 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
     }
 
     ArtistPage compose(const Entry& e) const {
-        ArtistPage page{.who = e.who};
+        ArtistPage page{.who = e.who, .canCorrect = choices->writable()};
         const Names byName = names(e);
         const auto isOld = [&](const Entry::Answer& a) { return a.fact && a.step == Step::Failed && clock->wall() - a.fact->checkedAt > rules.keepFor; };
         const bool isNearMiss = e.who.isNearMiss();                // then what came by the ID is no surer than a name
@@ -585,6 +625,11 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
             page.imagesNameOnly = page.imagesNameOnly || (byName == Names::Marked && !page.images.empty());
         }
         sortByPreference(page.images);
+        auto [images, hasHidden, hasMain] = choices->applied(e.who, std::move(page.images));
+        page.images = std::move(images);
+        page.hasHidden = hasHidden;
+        page.hasMain = hasMain;
+        page.imagesNameOnly = page.imagesNameOnly && !page.images.empty();
         page.imagesPending = noIdYet && rules.pictures && (rules.picturesFromFanartTv || rules.picturesFromAudioDb || rules.picturesFromCommons);
         for (const Part p : {FanartTvPart, AudioDbPart, CommonsPart}) page.imagesPending = page.imagesPending || (rules.pictures && e.answers[p].waits());
         for (const Part p : {AudioDbNamePart, deezer})
@@ -627,9 +672,9 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
     }
 };
 
-ArtistPages::ArtistPages(std::shared_ptr<ArtistSources> sources, std::shared_ptr<ArtistStore> store, std::shared_ptr<Reachability> network, std::shared_ptr<Executor> executor,
-                         std::shared_ptr<Clock> clock, std::shared_ptr<Log> log, Rules rules)
-    : state_(std::make_shared<State>(std::move(sources), std::move(store), std::move(network), std::move(executor), std::move(clock), std::move(log), rules)) {
+ArtistPages::ArtistPages(std::shared_ptr<ArtistSources> sources, std::shared_ptr<ArtistStore> store, std::shared_ptr<ArtistChoices> choices,
+                         std::shared_ptr<Reachability> network, std::shared_ptr<Executor> executor, std::shared_ptr<Clock> clock, std::shared_ptr<Log> log, Rules rules)
+    : state_(std::make_shared<State>(std::move(sources), std::move(store), std::move(choices), std::move(network), std::move(executor), std::move(clock), std::move(log), rules)) {
     state_->store->endLastFm(state_->clock->wall() - kLastFmKept);
     state_->networkChange = state_->network->onChange([weak = std::weak_ptr(state_)] { if (const auto state = weak.lock()) state->networkChanged(); });
 }
@@ -641,5 +686,14 @@ ArtistPages::~ArtistPages() {
 
 TimerToken ArtistPages::show(const ArtistQuery& query, Told told) { return state_->show(query, std::move(told)); }
 void ArtistPages::setRules(const Rules& rules) { state_->setRules(rules); }
+ArtistChoices& ArtistPages::choices() const { return *state_->choices; }
+void ArtistPages::choicesChanged() { state_->choicesChanged(); }
+
+TimerToken ArtistPages::namesakes(const std::string& name, std::function<void(const Result<std::vector<Namesake>>&)> told) {
+    CancelToken cancel;
+    state_->namesakes(name, cancel, std::move(told));
+    return TimerToken([cancel] { cancel.cancel(); });
+}
+
 void ArtistPages::refresh(const std::string& artistKey) { state_->refresh(artistKey); }
 JL_COMPONENT_END
