@@ -126,7 +126,10 @@ void PanelModel::press(const Item& item) {
     switch (item.type) {
         case ItemType::Mute: toggleMute(); break;
         case ItemType::Text:
-        case ItemType::Art: player_->showPlayingTrack(); break;
+        case ItemType::Art:
+            player_->showPlayingTrack();
+            trackChanged();                                    // no report tells that it has left its playlist
+            break;
         default:
             player_->run(item);
             if (item.type == ItemType::StopAfterCurrent) trackChanged();   // no report tells of it

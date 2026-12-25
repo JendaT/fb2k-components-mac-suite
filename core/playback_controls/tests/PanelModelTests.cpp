@@ -258,6 +258,12 @@ TEST(aTrackInNoPlaylist) {
     s.player->stateNow->inPlaylist = true;
     panel->trackChanged();
     CHECK(panel->look(itemOf(*panel, ItemType::Text)).enabled);
+    s.player->stateNow->paused = true;
+    s.player->stateNow->inPlaylist = false;                    // removed while paused, which nothing reports
+    s.take();
+    panel->press(itemOf(*panel, ItemType::Text));
+    CHECK_EQ(s.take(), "show;items;");
+    CHECK(!panel->look(itemOf(*panel, ItemType::Text)).enabled);
 }
 
 TEST(presses) {
@@ -271,7 +277,7 @@ TEST(presses) {
     CHECK_EQ(s.take(), "run Previous;run Stop;run Play;run Next;run Random Track;run Back 10 Seconds;");
     panel->press(Item(ItemType::Text));
     panel->press(Item(ItemType::Art));
-    CHECK_EQ(s.take(), "show;show;");
+    CHECK_EQ(s.take(), "show;items;show;items;");
     panel->press(Item(ItemType::StopAfterCurrent));
     CHECK_EQ(s.take(), "run Stop After Current;items;");
     CHECK_EQ(panel->look(Item(ItemType::StopAfterCurrent)).pressed.value_or(false), true);
