@@ -189,7 +189,7 @@ static void testParse() {
     };
     int refused = 0;
     for (const Bad &b : bad) {
-        TagsParseResult x = parseTagsReply(jsonOf(b.data), b.ref);
+        TagsParseResult x = parseTagsReply(b.data, b.ref);
         if (!x.ok && !x.error.empty()) refused++;
         else printf("  not refused: %s\n", b.what);
     }
@@ -562,7 +562,7 @@ static void testMerge() {
     m.pickCandidate(kT1, "MUSICBRAINZ_TRACKID", TagSource::Mb);  // the file leaves the release
     m.pickTyped(kT2, "ARTIST", "Typed Artist");             // typed: unchanged
     Editable next = fixture();
-    trackField(next, 1, "TITLE")["candidates"][0]["value"] = jsonText(R"(["Two (Remastered)"])");
+    trackField(next, 1, "TITLE")["candidates"][0]["value"] = jsonText(R"j(["Two (Remastered)"])j");
     albumField(next, "DATE")["current"][0]["value"] = jsonText(R"(["2000"])");
     albumField(next, "LABEL")["candidates"] = jsonText("[]");
     trackField(next, 0, "MUSICBRAINZ_TRACKID")["field"] = "MUSICBRAINZ_TRACKID_GONE";
@@ -618,7 +618,7 @@ static void testMerge() {
               off.pick("", "LABEL")->check == TagPickCheck::None,
           "an offline re-read marks no lookup pick");
     Editable online = fixture();
-    trackField(online, 1, "TITLE")["candidates"][0]["value"] = jsonText(R"(["Two (Remastered)"])");
+    trackField(online, 1, "TITLE")["candidates"][0]["value"] = jsonText(R"j(["Two (Remastered)"])j");
     off.merge(parsed(online));
     CHECK(off.pick(kT2, "TITLE")->check == TagPickCheck::SourceChanged && off.pick("", "LABEL")->check == TagPickCheck::None,
           "the lookup's reply after it compares with the value the pick was made against");

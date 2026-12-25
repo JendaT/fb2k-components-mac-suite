@@ -76,8 +76,6 @@
 
 #include "common/Json.h"
 
-NS_ASSUME_NONNULL_BEGIN
-
 JL_COMPONENT_BEGIN(intake)
 
 using TagValue = std::vector<std::string>;
@@ -483,5 +481,3 @@ struct TagPreview {
 TagPreview tagPreview(const TagApplyReply &reply, const TagRelease &release);
 
 JL_COMPONENT_END
-
-NS_ASSUME_NONNULL_END
