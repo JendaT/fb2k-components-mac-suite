@@ -62,6 +62,7 @@ struct Box {
     std::vector<std::string> logged;
     std::vector<BuiltWrite> built;
     CachedLayouts::Limits limits;
+    std::function<void()> beforeWrite;
 
     Box() { files->addFolder("/profile"); }
     std::unique_ptr<CachedLayouts> store() {
@@ -79,6 +80,7 @@ struct Box {
         };
         host.log = [this](const std::string &line) { logged.push_back(line); };
         CachedLayouts::Watch watch;
+        watch.beforeWrite = [this] { if (beforeWrite) beforeWrite(); };
         watch.builtEnds = [this](std::size_t, BuiltWrite outcome) { built.push_back(outcome); };
         return std::make_unique<CachedLayouts>(kFolder, limits, std::move(host), std::move(watch));
     }
@@ -136,6 +138,34 @@ int main() {
         CHECK_EQ(store->counts().fileReads, 1, "which costs no read");
         box.limits.syncDecodeCap = whole.size();
         CHECK(box.store()->lookup(c, kSpec, 70, 1).has_value(), "one at it is fine");
+    }
+    {
+        g_context = "a read the disk refuses";
+        Box box;
+        box.files->addFile(Box::path(a), *layoutOf(50)->file());
+        auto store = box.store();
+        box.files->failCall(2, {ErrorKind::Denied, 13, "no"});  // after the look at its size
+        CHECK(!store->lookup(a, kSpec, 50, 1), "a miss");
+        CHECK_EQ(store->counts().fileReads, 1, "that counts as a read");
+        CHECK(!store->holds(a), "with nothing kept");
+        CHECK_DOUBLE_EQ(*store->staleAverageGroupSize(a), 5, "the next try reads it");
+        CHECK_EQ(store->counts().fileReads, 1, "for an average, uncounted");
+    }
+    {
+        g_context = "a file marked read-only";
+        Box box;
+        box.files->addFile(Box::path(a), *layoutOf(50)->file());
+        auto store = box.store();
+        store->put(a, layoutOf(50, 2), 1, 0);
+        box.files->failCall(2, {ErrorKind::Denied, 13, "no"});  // the rename onto it
+        box.run();
+        CHECK_EQ(fingerprintOf(box.store()->lookup(a, kSpec, 50, 1)), 2, "is replaced all the same");
+        CHECK(!store->diskRefused() && store->counts().fileWrites == 1, "as any other");
+        CHECK(!box.files->exists(kFolder + "/" + a.toString() + ".json.tmp"), "with no temp file left");
+        store->put(b, layoutOf(50), 1, 0);
+        box.files->failCall(2, {ErrorKind::Denied, 13, "no"});
+        box.run();
+        CHECK(store->diskRefused() && !box.has(b), "with no file there it's the disk that refuses");
     }
     {
         g_context = "when it writes";
@@ -306,6 +336,17 @@ int main() {
         store->flush(1);
         CHECK_EQ(store->counts().fileWrites, 3, "flush writes what's unsaved");
         CHECK_EQ(fingerprintOf(box.store()->lookup(a, kSpec, 50, 1)), 2, "the new one");
+
+        Box late;
+        auto slow = late.store();
+        for (const PlaylistRef &ref : {a, b}) slow->put(ref, layoutOf(50), 1, 0);
+        late.run();
+        for (const PlaylistRef &ref : {a, b}) slow->put(ref, layoutOf(50, 2), 1, 0);
+        late.beforeWrite = [&late] { late.clock->advance(std::chrono::seconds(3)); };
+        slow->flush(2);
+        CHECK_EQ(slow->counts().fileWrites, 3, "no write starts once the time is up");
+        CHECK_EQ(fingerprintOf(late.store()->lookup(b, kSpec, 50, 1)), 2, "the newest was first");
+        CHECK_EQ(fingerprintOf(late.store()->lookup(a, kSpec, 50, 1)), 1, "the other keeps its old file");
 
         Box stuck;
         auto waiting = stuck.store();

@@ -134,6 +134,13 @@ int main() {
               "[-0.0000000000000000006279486019982384017849,803293593217572790049.288]", "with no exponent");
     CHECK(asWritten("{\"a\":[1.0,true,\"1.0\"]}") == "[{\"a\":[1,true,\"1.0\"]}]", "wherever they are");
 
+    CHECK_EQ(activeIndex("{\"active_index\":18446744073709551616}"), INT64_MAX, "an index past the largest integer is the largest");
+    CHECK_EQ(activeIndex("{\"active_index\":1.0000000000000000001}"), 1, "a long decimal goes by its whole part");
+    CHECK_EQ(activeIndex("{\"active_index\":0.3e00000000004}"), 3000, "zeros before an exponent's digits say nothing");
+
+    g_context = "bytes that aren't UTF-8";
+    CHECK(parse(storedList("0", {"A\xA9"})).empty() && !isWhole(storedList("0", {"A\xA9"})), "a damaged document, which goes aside");
+
     g_context = "the pattern fields";
     {
         Preset own;

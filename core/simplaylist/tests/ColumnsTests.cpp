@@ -74,6 +74,9 @@ int main() {
         CHECK(written.find("\"schema\" : 7") != std::string::npos && written.find("\"later\" : {") != std::string::npos, "so do the root's");
         CHECK(written.find("\"id\"") == std::string::npos && written.find("auto_resize") == std::string::npos, "but no id or stretch it has lost");
         CHECK(write(*parse(written).columns, written) == written, "a second save changes nothing");
+        CHECK(write(read, "{\"schema\":99999999999999999999}").find("\"schema\" : 9223372036854775807") != std::string::npos,
+              "a schema past the largest integer is the largest");
+        CHECK(!parse("{\"columns\":[{\"name\":\"A\xA9\",\"pattern\":\"p\"}]}").columns, "bytes that aren't UTF-8 are a damaged document");
     }
 
     g_context = "the built-in columns";

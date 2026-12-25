@@ -163,7 +163,13 @@ std::optional<std::string> CachedLayouts::writeFile(const PlaylistRef &ref, cons
         (void)files.makeFolder(m_directory, true);
         status = files.write(temp, view(text), options);
     }
-    if (status) status = files.rename(temp, path, true);
+    if (status) {
+        status = files.rename(temp, path, true);
+        // A file marked read-only holds nothing but what this one has newer, so it doesn't stand in the way.
+        if (!status && status.error().kind == ErrorKind::Denied && fileAt(files, path) && files.remove(path)) {
+            status = files.rename(temp, path, true);
+        }
+    }
     if (status) return std::nullopt;
     if (fileAt(files, temp)) (void)files.remove(temp);
     // Without the file's name, which says nothing to whoever reads the console.
@@ -229,12 +235,14 @@ CachedLayoutPtr CachedLayouts::readFile(const PlaylistRef &ref, bool countRead, 
 
     if (m_watch.readBegins) m_watch.readBegins();
     const Result<Bytes> read = m_host.files->read(path);
-    const std::size_t size = read ? read.value().size() : 0;
-    if (m_watch.readEnds) m_watch.readEnds(size);
+    // Nothing, which decodes as a damaged file does, if the disk refuses.
+    std::string_view text;
+    if (read) text = {reinterpret_cast<const char *>(read.value().data()), read.value().size()};
+    if (m_watch.readEnds) m_watch.readEnds(text.size());
     if (countRead) m_fileReads.fetch_add(1, std::memory_order_relaxed);
 
     if (m_watch.parseBegins) m_watch.parseBegins();
-    CachedLayoutPtr layout = m_host.decode({reinterpret_cast<const char *>(read.value().data()), size});
+    CachedLayoutPtr layout = m_host.decode(text);
     if (m_watch.parseEnds) m_watch.parseEnds();
     return layout;
 }
