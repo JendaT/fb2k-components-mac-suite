@@ -7,7 +7,7 @@
 
 #include "IntakeDoctor.h"
 
-#include "IntakeJsonNS.h"
+#include "intake/IntakeJson.h"
 
 #include <algorithm>
 
@@ -15,47 +15,36 @@ namespace intake JL_HIDDEN {
 
 namespace {
 
-std::string str(NSString *s) {
-    const char *bytes = s.UTF8String;
-    return bytes ? std::string(bytes) : std::string();
-}
-
-bool isBool(id value) {
-    return [value isKindOfClass:[NSNumber class]] && CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID();
-}
-
 // A member that must be a string.
-bool getString(NSDictionary *dict, NSString *key, const std::string &at, std::string &out, std::string &why) {
-    id value = dict[key];
-    if (![value isKindOfClass:[NSString class]]) {
-        why = "doctor data: " + at + str(key) + " is not a string";
+bool getString(const Json &object, const char *key, const std::string &at, std::string &out, std::string &why) {
+    const std::string *value = stringOf(object.find(key));
+    if (!value) {
+        why = "doctor data: " + at + key + " is not a string";
         return false;
     }
-    out = str(value);
+    out = untilNul(*value);
     return true;
 }
 
 // A member that must be a string or null (absent counts as null).
-bool getStringOrNull(NSDictionary *dict, NSString *key, const std::string &at, std::optional<std::string> &out,
-                     std::string &why) {
-    id value = dict[key];
-    if (value == nil || value == [NSNull null]) {
-        out.reset();
-        return true;
-    }
-    if (![value isKindOfClass:[NSString class]]) {
-        why = "doctor data: " + at + str(key) + " is not a string or null";
+bool getStringOrNull(const Json &object, const std::string &key, const std::string &at,
+                     std::optional<std::string> &out, std::string &why) {
+    out.reset();
+    const Json *value = object.find(key);
+    if (!value || value->isNull()) return true;
+    if (!value->asString()) {
+        why = "doctor data: " + at + key + " is not a string or null";
         return false;
     }
-    out = str(value);
+    out = untilNul(*value->asString());
     return true;
 }
 
-NSDictionary *getObject(NSDictionary *dict, NSString *key, std::string &why) {
-    id value = dict[key];
-    if (![value isKindOfClass:[NSDictionary class]]) {
-        why = "doctor data: " + str(key) + " is not an object";
-        return nil;
+const Json *getObject(const Json &object, const char *key, std::string &why) {
+    const Json *value = object.find(key);
+    if (!value || !value->asObject()) {
+        why = std::string("doctor data: ") + key + " is not an object";
+        return nullptr;
     }
     return value;
 }
@@ -131,69 +120,63 @@ DoctorFinding tokenFinding(const DoctorData &d) {
 
 } // anonymous namespace
 
-bool parseDoctorData(const Json &json, DoctorData &out, std::string &why) {
-    const id data = foundationValue(json);
-    @autoreleasepool {
-        out = DoctorData();
-        why.clear();
-        if (![data isKindOfClass:[NSDictionary class]]) {
-            why = "doctor data is not an object";
-            return false;
-        }
-        NSDictionary *d = data;
-
-        NSDictionary *python = getObject(d, @"python", why);
-        if (!python) return false;
-        if (!getString(python, @"path", "python.", out.python.path, why) ||
-            !getString(python, @"source", "python.", out.python.source, why) ||
-            !getStringOrNull(python, @"version", "python.", out.python.version, why) ||
-            !getStringOrNull(python, @"error", "python.", out.python.error, why)) {
-            return false;
-        }
-        if (!getStringOrNull(d, @"beets", "", out.beets, why) || !getStringOrNull(d, @"mutagen", "", out.mutagen, why)) {
-            return false;
-        }
-
-        NSDictionary *scripts = getObject(d, @"scripts", why);
-        if (!scripts) return false;
-        if (!getStringOrNull(scripts, @"shim", "scripts.", out.shimScript, why) ||
-            !getStringOrNull(scripts, @"tag_io", "scripts.", out.tagIoScript, why)) {
-            return false;
-        }
-
-        id shimOverride = d[@"shim_override"];
-        if (!isBool(shimOverride)) {
-            why = "doctor data: shim_override is not a boolean";
-            return false;
-        }
-        out.shimOverride = [shimOverride boolValue];
-
-        NSDictionary *tools = getObject(d, @"tools", why);
-        if (!tools) return false;
-        std::vector<std::string> others;
-        for (id key in tools) {
-            if (![key isKindOfClass:[NSString class]]) continue;
-            const std::string name = str(key);
-            if (std::find(knownTools().begin(), knownTools().end(), name) == knownTools().end()) others.push_back(name);
-        }
-        std::sort(others.begin(), others.end());
-        std::vector<std::string> names;
-        for (const std::string &name : knownTools()) {
-            if (tools[@(name.c_str())] != nil) names.push_back(name);
-        }
-        names.insert(names.end(), others.begin(), others.end());
-        for (const std::string &name : names) {
-            std::optional<std::string> path;
-            if (!getStringOrNull(tools, @(name.c_str()), "tools.", path, why)) return false;
-            out.tools.emplace_back(name, path);
-        }
-
-        if (!getString(d, @"discogs_token", "", out.discogsToken, why) ||
-            !getString(d, @"discogs_token_file", "", out.discogsTokenFile, why)) {
-            return false;
-        }
-        return true;
+bool parseDoctorData(const Json &data, DoctorData &out, std::string &why) {
+    out = DoctorData();
+    why.clear();
+    if (!data.asObject()) {
+        why = "doctor data is not an object";
+        return false;
     }
+
+    const Json *python = getObject(data, "python", why);
+    if (!python) return false;
+    if (!getString(*python, "path", "python.", out.python.path, why) ||
+        !getString(*python, "source", "python.", out.python.source, why) ||
+        !getStringOrNull(*python, "version", "python.", out.python.version, why) ||
+        !getStringOrNull(*python, "error", "python.", out.python.error, why)) {
+        return false;
+    }
+    if (!getStringOrNull(data, "beets", "", out.beets, why) || !getStringOrNull(data, "mutagen", "", out.mutagen, why)) {
+        return false;
+    }
+
+    const Json *scripts = getObject(data, "scripts", why);
+    if (!scripts) return false;
+    if (!getStringOrNull(*scripts, "shim", "scripts.", out.shimScript, why) ||
+        !getStringOrNull(*scripts, "tag_io", "scripts.", out.tagIoScript, why)) {
+        return false;
+    }
+
+    const Json *shimOverride = data.find("shim_override");
+    if (!shimOverride || !shimOverride->asBool()) {
+        why = "doctor data: shim_override is not a boolean";
+        return false;
+    }
+    out.shimOverride = *shimOverride->asBool();
+
+    const Json *tools = getObject(data, "tools", why);
+    if (!tools) return false;
+    std::vector<std::string> names;
+    for (const std::string &name : knownTools()) {
+        if (tools->find(name)) names.push_back(name);
+    }
+    std::vector<std::string> others;
+    for (const Json::Member &tool : *tools->asObject()) {
+        std::string name = untilNul(tool.key);
+        if (std::find(knownTools().begin(), knownTools().end(), name) == knownTools().end()) {
+            others.push_back(std::move(name));
+        }
+    }
+    std::sort(others.begin(), others.end());
+    names.insert(names.end(), others.begin(), others.end());
+    for (const std::string &name : names) {
+        std::optional<std::string> path;
+        if (!getStringOrNull(*tools, name, "tools.", path, why)) return false;
+        out.tools.emplace_back(name, path);
+    }
+
+    return getString(data, "discogs_token", "", out.discogsToken, why) &&
+           getString(data, "discogs_token_file", "", out.discogsTokenFile, why);
 }
 
 std::vector<DoctorFinding> doctorFindings(const DoctorData &data, bool overrideCli) {
