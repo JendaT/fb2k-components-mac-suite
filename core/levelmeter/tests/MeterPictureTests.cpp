@@ -8,11 +8,16 @@
 
 #include "levelmeter/MeterPicture.h"
 #include "common/tests/Fakes.h"
+#include "levelmeter/BarPicture.h"
+#include "levelmeter/MeterScale.h"
 #include "levelmeter/tests/Fixture.h"
 #include "levelmeter/tests/HitTable.h"
 #include <algorithm>
+#include <cmath>
+#include <iterator>
 #include <limits>
 #include <memory>
+#include <numbers>
 
 using namespace jl;
 using namespace jl::levelmeter;
@@ -23,6 +28,7 @@ struct Call {
     enum class Kind { Fill, Stroke, Gradient, Text, Clip, Offset, Pop } kind;
     Shape shape;
     Paint paint;
+    Stroke how;
     std::string text;
     Point at;
     Font font;
@@ -36,8 +42,8 @@ public:
     int depth = 0;
 
     void fill(const Shape &s, const Paint &p, const Shadow *shadow) override { add({ .kind = Call::Kind::Fill, .shape = s, .paint = p }, shadow); }
-    void stroke(const Shape &s, const Paint &p, const Stroke &, const Shadow *shadow) override {
-        add({ .kind = Call::Kind::Stroke, .shape = s, .paint = p }, shadow);
+    void stroke(const Shape &s, const Paint &p, const Stroke &how, const Shadow *shadow) override {
+        add({ .kind = Call::Kind::Stroke, .shape = s, .paint = p, .how = how }, shadow);
     }
     void gradient(const Gradient &g) override { add({ .kind = Call::Kind::Gradient, .gradient = g }); }
     void text(std::string_view s, Point corner, const Font &font, const Paint &p) override {
@@ -107,6 +113,43 @@ Snapshot playing() {
     n.truePeakMaxDb = -0.5;
     n.stereoSilent = false;
     return n;
+}
+
+BarScale scaleOf(const DisplaySettings &s, double kReference) { return BarScale(s.floorDb, s.spacing, kReference); }
+
+// What is filled inside each bar's clip (L, R, M, S), and after it up to the next one.
+struct BarCalls { std::vector<Call> inside, after; };
+std::vector<BarCalls> barCalls(const Recorder &c) {
+    std::vector<BarCalls> out;
+    bool inside = false;
+    for (const Call &call : c.calls) {
+        if (call.kind == Call::Kind::Clip) { out.emplace_back(); inside = true; }
+        else if (call.kind == Call::Kind::Pop) inside = false;
+        else if (!out.empty()) (inside ? out.back().inside : out.back().after).push_back(call);
+    }
+    return out;
+}
+
+// A rectangle's two ends along a bar: 0 at the floor, 1 at the top.
+struct Ends { double from, to; };
+Ends along(const Rect &bar, bool vertical, const Rect &r) {
+    if (vertical) return { (bar.bottom() - r.bottom()) / bar.h, (bar.bottom() - r.y) / bar.h };
+    return { (r.x - bar.x) / bar.w, (r.right() - bar.x) / bar.w };
+}
+
+// The two ends of a straight line, and its angle from the vertical.
+struct Ray {
+    Point from, to;
+    explicit Ray(const Call &c) : from(c.shape.path.front().a), to(c.shape.path.back().a) { CHECK_EQ(c.shape.path.size(), 2u); }
+    double degrees() const { return std::atan2(to.x - from.x, from.y - to.y) * 180 / std::numbers::pi; }
+    double distance(Point p) const {
+        return std::fabs((to.x - from.x) * (p.y - from.y) - (to.y - from.y) * (p.x - from.x)) / std::hypot(to.x - from.x, to.y - from.y);
+    }
+};
+std::vector<Call> strokes(const Recorder &c) {
+    std::vector<Call> out;
+    std::ranges::copy_if(c.calls, std::back_inserter(out), [](const Call &call) { return call.kind == Call::Kind::Stroke; });
+    return out;
 }
 
 } // namespace
@@ -295,10 +338,236 @@ TEST(the_needles_and_the_peak_light) {
     CHECK(!light());
     s.peakLed = false;
     const Recorder c = draw(s, snap, Pass::Live, bounds);
-    std::vector<Call> needles;
-    for (const Call &call : c.calls) if (call.kind == Call::Kind::Stroke) needles.push_back(call);
+    const std::vector<Call> needles = strokes(c);
     CHECK_EQ(needles.size(), 2u);
     CHECK(drawn(needles[0].paint) == Drawn(0xFFB3241A, 1));        // the left channel lies on top
     CHECK(drawn(needles[1].paint) == Drawn(0xFF161412, 1));
     CHECK(needles[0].shadow && needles[1].shadow);
+}
+
+TEST(the_level_bars_show_their_readings) {
+    for (const Size panel : { kTall, Size{ 560, 120 } }) {
+        DisplaySettings s;
+        const Snapshot n = playing();
+        const auto layout = barLayout(panel, s);
+        const bool vertical = layout.vertical;
+        CHECK_EQ(vertical, panel == kTall);
+        const BarScale scale = scaleOf(s, 0);
+        const double warn = scale.position(s.warnDb), over = scale.position(s.overDb);
+        const auto check = [&](int channel, double solid, double light, double hold) {
+            const Rect &bar = layout.bar[channel];
+            const auto bars = barCalls(draw(s, n, Pass::Live, { 0, 0, panel.w, panel.h }));
+            CHECK_EQ(bars.size(), 4u);
+            double full = 0, column = 0, tint = 0, marker = 0;
+            const auto &fills = bars[channel].inside;
+            for (std::size_t i = 1; i < fills.size(); ++i) {   // after the empty track
+                const Rect &r = fills[i].shape.rect;
+                const Ends e = along(bar, vertical, r);
+                const double middle = (e.from + e.to) / 2, length = vertical ? r.h : r.w;
+                const auto colour = middle >= over ? s.palette.over : middle >= warn ? s.palette.warn : s.palette.safe;
+                CHECK_EQ(drawn(fills[i].paint).argb, colour);
+                if (std::fabs(length - 1) < 1e-9) { CHECK_NEAR(middle, scale.position(solid), 1e-9); continue; }
+                if (std::fabs(length - 2) < 1e-9) { marker = middle; continue; }
+                const bool wide = vertical ? r.w == bar.w : r.h == bar.h;
+                double &end = !wide ? column : fills[i].paint.alpha == 1 ? full : tint;
+                // Each part begins where the one before it ends.
+                CHECK_NEAR(e.from, end > 0 ? end : wide && fills[i].paint.alpha == 1 ? 0 : scale.position(solid), 1e-9);
+                end = e.to;
+            }
+            const auto at = [&](double db) { return std::isfinite(db) ? scale.position(db) : 0; };
+            CHECK_NEAR(full, at(solid), 1e-9);
+            CHECK_NEAR(column, at(light), 1e-9);
+            CHECK_NEAR(tint, at(light), 1e-9);
+            CHECK_NEAR(marker, at(hold), 1e-9);
+        };
+        const double none = -std::numeric_limits<double>::infinity();
+        for (int c = 0; c < 2; ++c) {
+            s.barMode = BarMode::PeakAndRms;
+            check(c, n.ch[c].rmsDb, n.ch[c].peakDb, n.ch[c].holdDb);
+            s.barMode = BarMode::Peak;
+            check(c, n.ch[c].peakDb, none, n.ch[c].holdDb);
+            s.barMode = BarMode::Rms;
+            check(c, n.ch[c].rmsDb, none, none);
+        }
+    }
+}
+
+TEST(the_loudness_bars_and_their_target) {
+    for (const Size panel : { kTall, Size{ 560, 120 } }) {
+        DisplaySettings s;
+        s.loudnessTarget = -15;                          // between the two readings
+        const Snapshot n = playing();
+        const auto layout = barLayout(panel, s);
+        const BarScale scale = scaleOf(s, 0);
+        const double target = scale.position(s.loudnessTarget);
+        const auto bars = barCalls(draw(s, n, Pass::Live, { 0, 0, panel.w, panel.h }));
+        CHECK_EQ(bars.size(), 4u);
+        const auto ends = [&](int bar, std::size_t fill) { return along(layout.bar[bar], layout.vertical, bars[bar].inside.at(fill).shape.rect); };
+        using meter_layout::BarM, meter_layout::BarS;
+        CHECK_NEAR(ends(BarM, 1).to, target, 1e-9);      // its own colour up to the target, then the warning
+        CHECK_NEAR(ends(BarM, 2).to, scale.position(n.momentary), 1e-9);
+        CHECK(drawn(bars[BarM].inside[1].paint) == Drawn(s.palette.loudness, 1));
+        CHECK(drawn(bars[BarM].inside[2].paint) == Drawn(s.palette.warn, 1));
+        CHECK_NEAR(ends(BarS, 1).to, scale.position(n.shortTerm), 1e-9);
+        CHECK(drawn(bars[BarS].inside[1].paint) == Drawn(s.palette.loudness, 1));
+        for (const int bar : { int(BarM), int(BarS) }) {
+            const Call &line = bars[bar].after.at(0);
+            const Ends e = along(layout.bar[bar], layout.vertical, line.shape.rect);
+            CHECK_NEAR((e.from + e.to) / 2, target, 1e-9);
+            CHECK(drawn(line.paint) == Drawn(s.palette.text, 0.8));
+        }
+    }
+}
+
+TEST(text_is_centred_or_ends_at_the_right) {
+    const DisplaySettings s;
+    const Recorder c = draw(s, playing(), Pass::Live);   // a character is 4 by 10
+    const auto layout = barLayout(kTall, s);
+    const Rect &box = layout.readout[1];
+    CHECK_NEAR(c.find("0.4")->at.x + 6, box.centre().x, 1e-9);
+    CHECK_NEAR(c.find("0.4")->at.y + 5, box.centre().y, 1e-9);
+    // The figures end 3 points before their units.
+    CHECK_NEAR(c.find("-14.2")->at.x + 20, c.find("LUFS")->at.x - 3, 1e-9);
+    CHECK_NEAR(c.find("-0.5")->at.x + 16, c.find("dBTP")->at.x - 3, 1e-9);
+    CHECK_EQ(c.find("LUFS")->at.x, c.find("dBTP")->at.x);
+    CHECK_EQ(c.find("I")->at.x, layout.stats.x);         // names begin at the left
+
+    DisplaySettings faces = analog();
+    faces.needleLayout = NeedleLayout::Single;
+    const Recorder f = draw(faces, {}, Pass::Static, { 0, 0, 320, 210 });
+    const auto clip = std::ranges::find(f.calls, Call::Kind::Clip, &Call::kind);
+    CHECK(clip != f.calls.end());
+    CHECK_NEAR(f.find("VU")->at.x + 4, clip->shape.rect.centre().x, 1e-9);
+}
+
+TEST(the_stereo_strips) {
+    const DisplaySettings s;
+    const Palette &p = s.palette;
+    const auto layout = barLayout(kTall, s);
+    // After the names at both ends: the track, then the value from the middle on, its marker and the middle line.
+    const auto check = [&](bool balance, double value, double deflection, std::uint32_t colour) {
+        Snapshot n = playing();
+        (balance ? n.balanceDb : n.correlation) = static_cast<float>(value);
+        const Recorder c = draw(s, n, Pass::Live);
+        const Rect &row = balance ? layout.balance : layout.correlation;
+        const Call *name = c.find(balance ? "R" : "+1");
+        CHECK(name && name + 4 < c.calls.data() + c.calls.size());
+        const Rect track = name[1].shape.rect, bar = name[2].shape.rect, marker = name[3].shape.rect, middle = name[4].shape.rect;
+        CHECK_NEAR(track.centre().x, row.centre().x, 1e-9);
+        CHECK_NEAR(track.centre().y, row.centre().y, 0.5);
+        const double mid = middle.centre().x, end = mid + deflection * track.w / 2;
+        CHECK_NEAR(mid, track.centre().x, 0.5);
+        CHECK_NEAR(bar.x, std::min(mid, end), 1e-4);
+        CHECK_NEAR(bar.right(), std::max(mid, end), 1e-4);
+        CHECK_NEAR(marker.centre().x, std::clamp(end, track.x + 1, track.right() - 1), 1e-4);
+        CHECK(drawn(name[2].paint) == Drawn(colour, 0.9));
+        CHECK(drawn(name[3].paint) == Drawn(colour, 1));
+    };
+    check(false, -0.5, -0.5, p.over);
+    check(false, 0.25, 0.25, p.warn);
+    check(false, 0.5, 0.5, p.safe);
+    check(false, 1, 1, p.safe);
+    check(true, 3, 0.25, p.safe);
+    check(true, -6, -0.5, p.warn);
+    check(true, 6, 0.5, p.warn);
+    check(true, 40, 1, p.warn);                          // full from 12 dB on
+}
+
+TEST(a_mono_track_still_shows_its_correlation) {
+    DisplaySettings s;
+    Snapshot n;
+    n.stereoSilent = true;                               // as the engine reports every mono source
+    const auto count = [&] { return draw(s, n, Pass::Live).calls.size(); };
+    const std::size_t silent = count();
+    n.channels = 1;
+    CHECK_EQ(count(), silent + 2);                       // the value and its marker, in the upper strip alone
+    s.showCorrelation = false;
+    const std::size_t balance = count();
+    n.channels = 2;
+    CHECK_EQ(count(), balance);
+}
+
+TEST(scale_numbers_do_not_overlap) {
+    // End numbers are pulled inside the scale and can meet the one before them.
+    for (const double textScale : { 1.0, 1.4 }) {
+        DisplaySettings s;
+        s.textScale = textScale;
+        for (double width = 300; width <= 800; width += 2) {
+            const auto layout = barLayout({ width, 50 }, s);
+            CHECK(!layout.vertical);
+            const Recorder c = draw(s, {}, Pass::Static, { 0, 0, width, 50 });
+            double last = -1000;
+            int numbers = 0;
+            for (const Call &call : c.calls) {
+                if (call.kind != Call::Kind::Text) continue;
+                if (call.text == "L") break;             // the bars' names follow the scale
+                const double centre = call.at.x + 2.0 * static_cast<double>(call.text.size());
+                CHECK(std::fabs(centre - last) >= 28 * textScale - 6 - 1e-9);
+                last = centre;
+                ++numbers;
+            }
+            CHECK(numbers >= 2);
+        }
+    }
+}
+
+TEST(the_needles_point_to_their_readings) {
+    DisplaySettings s = analog();
+    s.needleLayout = NeedleLayout::Single;
+    s.peakLed = false;
+    const Rect bounds{ 0, 0, 320, 210 };
+    Snapshot n;
+    n.ch[0].needleDb = 0;
+    n.ch[1].needleDb = -20;
+    const auto needles = strokes(draw(s, n, Pass::Live, bounds));
+    CHECK_EQ(needles.size(), 2u);
+    const Ray right(needles.at(0)), left(needles.at(1));
+    CHECK_NEAR(left.degrees(), vu_face::angle(n.ch[0].needleDb), 1e-9);
+    CHECK_NEAR(right.degrees(), vu_face::angle(n.ch[1].needleDb), 1e-9);
+    for (const Call &needle : needles) {
+        CHECK(needle.how.cap == Stroke::Cap::Round);
+        CHECK(needle.shadow->dx > 0 && needle.shadow->dy > 0);     // to the right and down
+    }
+
+    // The scale: its arc up to 0, the red band, the red arc, then a mark for each number.
+    const auto scale = strokes(draw(s, n, Pass::Static, bounds));
+    const std::vector<double> &marks = vu_face::majorMarks();
+    CHECK(scale.size() > 3 + marks.size());
+    const Path &black = scale[0].shape.path, &red = scale[2].shape.path;
+    CHECK(drawn(scale[0].paint) == Drawn(0xFF231F1A, 1));
+    CHECK(drawn(scale[2].paint) == Drawn(0xFFC4291C, 1));
+    CHECK_NEAR(black.back().a.x, red.front().a.x, 1e-9);
+    CHECK_NEAR(black.back().a.y, red.front().a.y, 1e-9);
+    for (std::size_t i = 0; i < marks.size(); ++i) {
+        const Ray mark(scale[3 + i]);
+        CHECK_NEAR(mark.degrees(), vu_face::angle(marks[i]), 1e-9);
+        CHECK_NEAR(scale[3 + i].how.width, 1.4 * scale[0].how.width, 1e-9);
+        if (marks[i] != 0) continue;
+        CHECK_NEAR(mark.from.x, red.front().a.x, 1e-9);            // on the arc
+        CHECK_NEAR(mark.from.y, red.front().a.y, 1e-9);
+        CHECK(left.distance(mark.from) < 1e-9 && left.distance(mark.to) < 1e-9);   // under the needle at 0
+    }
+}
+
+TEST(the_light_and_the_glare_of_a_face) {
+    DisplaySettings s = analog(FaceStyle::Theme);
+    s.needleLayout = NeedleLayout::Single;
+    const auto parts = [&](Pass pass) {
+        const Recorder c = draw(s, {}, pass, { 0, 0, 320, 210 });
+        const auto clip = std::ranges::find(c.calls, Call::Kind::Clip, &Call::kind);
+        const auto light = std::ranges::find(c.calls, Call::Kind::Gradient, &Call::kind);
+        CHECK(clip != c.calls.end() && light != c.calls.end());
+        return std::pair(clip->shape.rect, light->gradient);
+    };
+    const auto [window, light] = parts(Pass::Static);
+    CHECK(light.radial && light.extendEnd);
+    CHECK_NEAR(light.from.x, window.centre().x, 1e-9);
+    CHECK_NEAR(light.radius, window.w * 0.72, 1e-9);
+    for (const bool dark : { true, false }) {
+        s.palette.dark = dark;
+        const auto [same, glare] = parts(Pass::Overlay);
+        CHECK(!glare.radial && glare.from.y == window.y && glare.to.y < window.centre().y + 1e-9);
+        CHECK_NEAR(glare.stops[0].second.value.a, dark ? 0.05 : 0.10, 1e-9);
+        CHECK_EQ(glare.stops[1].second.value.a, 0.0);
+    }
 }
