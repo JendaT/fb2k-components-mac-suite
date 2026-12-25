@@ -31,6 +31,10 @@ std::string formatBpmExact(double bpm);
 // Display text with one decimal ("127.9").
 std::string formatBpmDisplay(double bpm);
 
+// The tag "Double BPM" or "Halve BPM" makes of an existing one. Nothing for
+// text that isn't a BPM, and for a result outside (0, 1000).
+std::optional<std::string> scaledTag(std::string_view tag, double factor);
+
 // How an estimate relates to an existing tag value.
 enum class Agreement {
     Same,       // within 1% (at least 0.5 BPM)

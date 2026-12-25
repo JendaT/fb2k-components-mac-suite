@@ -47,22 +47,34 @@ core/bpm/                          # The analysis, plain C++ (from the repositor
 ├── NetworkBeats.h/cpp             # Beat This! chunking and peak picking
 ├── LogMelSpectrogram.h/cpp        # Beat This! front end (matches torchaudio)
 ├── ResampleLowpass.h/cpp          # soxr HQ's response at 22.05 kHz
+├── MonoResampler.h/cpp            # The decode's rate to 22.05 kHz
+├── BeatNetwork.h/cpp              # Beat This!: loaded once, one prediction at a time
+├── TrackFeed.h/cpp                # One decode: onset envelope + network beats
+├── AnalysisRun.h/cpp              # Rules of an "Analyze BPM" run, its workers
+├── ReviewModel.h/cpp              # What the review window shows and writes
+├── TrackRow.h                     # A track of a run and its result
+├── GridQueue.h                    # Tracks waiting for a beat grid
+├── GridLog.h/cpp                  # Console line about a new grid
+├── fb2k/                          # The parts that use foobar2000's SDK
+│   ├── BpmMenu.cpp                # BPM context menu
+│   ├── BpmAnalysis.h/cpp          # TIDAL lookup + local analysis in a threaded_process
+│   ├── BpmJob.h/cpp               # The selected tracks and their results
+│   ├── BpmTagWriter.h/cpp         # BPM tag writes via metadb_io_v2
+│   ├── GridProvider.h/cpp         # Beat grids: storage, worker, shutdown
+│   ├── TrackDecode.h/cpp          # Decoding through input_helper
+│   └── Platform.h                 # What the Mac side supplies
 └── tests/                         # Its unit tests and recorded results (run by build.sh)
 
 foo_jl_bpm_mac/
 ├── src/
 │   ├── Integration/
 │   │   ├── Main.mm                # Component registration
-│   │   ├── BpmMenu.mm             # BPM context menu
-│   │   ├── BpmAnalysis.h/mm       # TIDAL lookup + local analysis in a threaded_process
-│   │   ├── BpmJob.h               # Per-track state shared by analysis and review window
-│   │   ├── BpmTagWriter.h/mm      # BPM tag writes via metadb_io_v2
-│   │   ├── CoreNamespace.h        # core/bpm in the component's namespace
+│   │   ├── MacPlatform.mm         # Platform.h for the Mac
 │   │   ├── BeatGridApi.h          # Grid values to shared/jl_beatgrid_types.h
-│   │   ├── BeatGridService.h/mm   # jl_beatgrid provider: storage, queue, notify
-│   │   ├── TrackDecode.h/mm       # One decode: onset envelope + network beats
-│   │   ├── BeatThisModel.h/mm     # The bundled model on Core ML
-│   │   └── MonoResampler.h/mm     # To 22.05 kHz as soxr resamples
+│   │   ├── BeatGridService.mm     # jl_beatgrid service and its listeners
+│   │   ├── TidalLookup.mm         # jl_tidal_lookup client
+│   │   ├── BeatThisModel.mm       # The bundled model on Core ML
+│   │   └── MacRateConverter.h/mm  # AVAudioConverter for the other rates
 │   └── UI/
 │       └── BpmResultsWindowController.h/mm  # Review window
 ├── Resources/

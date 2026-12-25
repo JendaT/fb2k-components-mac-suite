@@ -1,16 +1,15 @@
 //
-//  BpmTagWriter.mm
-//  foo_jl_bpm_mac
+//  BpmTagWriter.cpp
+//  core/bpm/fb2k
 //
 
-#include "BpmTagWriter.h"
+#include "bpm/fb2k/BpmTagWriter.h"
 
-#include "CoreNamespace.h"
 #include "bpm/BpmValue.h"
 
 #include <unordered_map>
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
 namespace {
 
@@ -52,14 +51,12 @@ void scaleBpmTags(metadb_handle_list_cref items, double factor) {
     auto filter = file_info_filter::create([factor](trackRef, t_filestats, file_info &info) {
         const char *old = info.meta_get(kField, 0);
         if (!old) return false;
-        const auto value = parseBpm(old);
-        if (!value) return false;
-        const double scaled = *value * factor;
-        if (!(scaled > 0.0) || !(scaled < 1000.0)) return false;
-        info.meta_set(kField, formatBpmExact(scaled).c_str());
+        const auto scaled = scaledTag(old, factor);
+        if (!scaled) return false;
+        info.meta_set(kField, scaled->c_str());
         return true;
     });
     runUpdate(items, filter, factor > 1.0 ? "doubling BPM" : "halving BPM");
 }
 
-} // namespace bpm
+JL_COMPONENT_END

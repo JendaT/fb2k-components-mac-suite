@@ -1,16 +1,18 @@
 //
-//  BpmMenu.mm
-//  foo_jl_bpm_mac
+//  BpmMenu.cpp
+//  core/bpm/fb2k
 //
 //  "BPM" context menu: Analyze BPM..., Double BPM, Halve BPM. Registered as
 //  a regular context menu item, so it appears in every playlist view that
 //  builds its menu from foobar2000's context menu (SimPlaylist included).
 //
 
-#include "../fb2k_sdk.h"
+#include <SDK/foobar2000.h>
 
-#include "BpmAnalysis.h"
-#include "BpmTagWriter.h"
+#include "bpm/fb2k/BpmAnalysis.h"
+#include "bpm/fb2k/BpmTagWriter.h"
+
+JL_COMPONENT_BEGIN(bpm)
 
 namespace {
 
@@ -69,9 +71,9 @@ public:
 
     void context_command(unsigned index, metadb_handle_list_cref data, const GUID &) override {
         switch (index) {
-            case cmdAnalyze: bpm::startAnalysis(data); break;
-            case cmdDouble: bpm::scaleBpmTags(data, 2.0); break;
-            case cmdHalve: bpm::scaleBpmTags(data, 0.5); break;
+            case cmdAnalyze: startAnalysis(data); break;
+            case cmdDouble: scaleBpmTags(data, 2.0); break;
+            case cmdHalve: scaleBpmTags(data, 0.5); break;
             default: uBugCheck();
         }
     }
@@ -80,3 +82,5 @@ public:
 FB2K_SERVICE_FACTORY(BpmMenu);
 
 } // namespace
+
+JL_COMPONENT_END

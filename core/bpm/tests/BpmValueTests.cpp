@@ -62,6 +62,16 @@ int main() {
     CHECK(formatBpmDisplay(127.86) == "127.9", "one decimal");
     CHECK(formatBpmDisplay(128.0) == "128.0", "keeps decimal");
 
+    g_context = "scaledTag";
+    CHECK(scaledTag("87", 2) == "174", "doubled");
+    CHECK(scaledTag("125", 0.5) == "62.5", "halved, one decimal");
+    CHECK(scaledTag("174 BPM", 0.5) == "87", "the unit goes");
+    CHECK(scaledTag("127,5", 2) == "255", "decimal comma");
+    CHECK(scaledTag("87.25", 0.5) == "43.6", "43.625 to tenths");
+    CHECK(scaledTag("499.9", 2) == "999.8", "just under the limit");
+    CHECK(!scaledTag("500", 2), "1000 is no BPM");
+    CHECK(!scaledTag("fast", 2) && !scaledTag("", 0.5), "nothing to scale");
+
     g_context = "compareBpm";
     CHECK(compareBpm(128.0, 128.4) == Agreement::Same, "same within 1%");
     CHECK(compareBpm(128.0, 129.2) == Agreement::Same, "same at 0.9%");

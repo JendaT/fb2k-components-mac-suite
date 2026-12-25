@@ -13,7 +13,7 @@
 #include <cstdint>
 #include <vector>
 
-using namespace bpm;
+using namespace jl::bpm;
 
 namespace {
 

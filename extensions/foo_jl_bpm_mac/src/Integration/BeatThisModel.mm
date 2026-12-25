@@ -2,14 +2,19 @@
 //  BeatThisModel.mm
 //  foo_jl_bpm_mac
 //
+//  The bundled Beat This! network (Resources/BeatThisSmall0.mlpackage,
+//  compiled by Xcode into the component's Resources) on Core ML, CPU and
+//  GPU.
+//
 
 #import <CoreML/CoreML.h>
 
-#include "BeatThisModel.h"
+#include "../fb2k_sdk.h"
 
-#include "fb2k/SdkServices.h"
 #include "bpm/LogMelSpectrogram.h"
 #include "bpm/NetworkBeats.h"
+#include "bpm/fb2k/Platform.h"
+#include "fb2k/SdkServices.h"
 
 // Finds the component's bundle (the class name is global in the process)
 @interface JLBpmBeatThisBundleAnchor : NSObject

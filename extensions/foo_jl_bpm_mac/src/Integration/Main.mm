@@ -2,7 +2,7 @@
 //  Main.mm
 //  foo_jl_bpm_mac
 //
-//  Component registration. The commands live in BpmMenu.mm.
+//  Component registration. The commands live in core/bpm/fb2k/BpmMenu.cpp.
 //
 
 #include "../fb2k_sdk.h"

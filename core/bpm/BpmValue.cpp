@@ -66,6 +66,14 @@ std::string formatBpmDisplay(double bpm) {
     return jl::num::fixed(bpm, 1);
 }
 
+std::optional<std::string> scaledTag(std::string_view tag, double factor) {
+    const std::optional<double> value = parseBpm(tag);
+    if (!value) return std::nullopt;
+    const double scaled = *value * factor;
+    if (!(scaled > 0.0) || !(scaled < 1000.0)) return std::nullopt;
+    return formatBpmExact(scaled);
+}
+
 Agreement compareBpm(double existing, double estimate) {
     if (closeTo(estimate, existing)) return Agreement::Same;
     if (closeTo(estimate, existing * 2.0)) return Agreement::Double;
