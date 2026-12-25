@@ -49,7 +49,8 @@
 //  Hermetic: every state directory is a fresh temp directory; the mount
 //  tables are synthetic.
 //
-// TEST_DEPS: src/Core/IntakeCliMac.mm
+// TEST_DEPS: src/Core/IntakeLoaderServices.mm src/Core/IntakeCliMac.mm
+// TEST_DEPS: ../../shared/mac/MacExecutor.mm ../../shared/mac/MacClock.cpp
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeSidecarFiles.mm
@@ -59,7 +60,7 @@
 
 #include "../src/Core/IntakeLinkReader.h"
 #include "../src/Core/IntakeCliMac.h"
-#include "../src/Core/IntakeLoader.h"
+#include "../src/Core/IntakeLoaderServices.h"
 #include "intake/IntakeLog.h"
 #include "intake/IntakeRootErrors.h"
 #include "intake/IntakeWatchSet.h"
@@ -154,7 +155,7 @@ struct Harness {
 };
 
 LoaderSettings settingsFor(const std::string &state, const std::shared_ptr<Harness> &h, double budget = 10) {
-    LoaderSettings s;
+    LoaderSettings s = loaderSettingsOnMac();
     s.cli.cliPath = mock::mockPath();
     s.cli.bunSearchDirs = {g_noBunDir};
     s.cli.baseEnvironment = mock::mockEnv(state);
@@ -297,7 +298,7 @@ const MountEntry kLocalRoot{"/", "/dev/disk-fixture", "apfs", true};
 LoaderSettings watchSettingsFor(const std::string &state, const std::shared_ptr<Harness> &h,
                                 const std::shared_ptr<WatchHarness> &w, CountingAccess *files = nullptr) {
     LoaderSettings s = settingsFor(state, h);
-    s.files = files;
+    if (files) s.files = files;
     s.readLink = [w](const std::string &path, std::string &target) {
         {
             std::lock_guard<std::mutex> lock(w->m);

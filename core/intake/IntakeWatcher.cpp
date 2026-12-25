@@ -1,98 +1,58 @@
 //
-//  IntakeWatcher.mm
+//  IntakeWatcher.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeWatcher.h"
-
-#include "intake/IntakeAutoScan.h"  // fsevent
+#include "intake/IntakeWatcher.h"
 
 #include "intake/IntakeLog.h"
 
-#include <CoreServices/CoreServices.h>
-#include <dispatch/dispatch.h>
-
 #include <algorithm>
 #include <atomic>
-#include <chrono>
+#include <cmath>
 #include <mutex>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
-std::atomic<size_t> g_liveStreams{0};
-
-// Set on the watcher's queue so stop() can tell it is running there.
-const void *const kWatcherQueueKey = &kWatcherQueueKey;
-
-static_assert(fsevent::kMustScanSubDirs == kFSEventStreamEventFlagMustScanSubDirs, "FSEvents flag");
-static_assert(fsevent::kUserDropped == kFSEventStreamEventFlagUserDropped, "FSEvents flag");
-static_assert(fsevent::kKernelDropped == kFSEventStreamEventFlagKernelDropped, "FSEvents flag");
-static_assert(fsevent::kEventIdsWrapped == kFSEventStreamEventFlagEventIdsWrapped, "FSEvents flag");
-static_assert(fsevent::kHistoryDone == kFSEventStreamEventFlagHistoryDone, "FSEvents flag");
-static_assert(fsevent::kMount == kFSEventStreamEventFlagMount, "FSEvents flag");
-static_assert(fsevent::kUnmount == kFSEventStreamEventFlagUnmount, "FSEvents flag");
-static_assert(fsevent::kItemCreated == kFSEventStreamEventFlagItemCreated, "FSEvents flag");
-static_assert(fsevent::kItemRemoved == kFSEventStreamEventFlagItemRemoved, "FSEvents flag");
-static_assert(fsevent::kItemRenamed == kFSEventStreamEventFlagItemRenamed, "FSEvents flag");
-static_assert(fsevent::kItemModified == kFSEventStreamEventFlagItemModified, "FSEvents flag");
-static_assert(fsevent::kItemIsFile == kFSEventStreamEventFlagItemIsFile, "FSEvents flag");
-static_assert(fsevent::kItemIsDir == kFSEventStreamEventFlagItemIsDir, "FSEvents flag");
-static_assert(fsevent::kItemCloned == kFSEventStreamEventFlagItemCloned, "FSEvents flag");
-static_assert(kWatchSinceNow == kFSEventStreamEventIdSinceNow, "kWatchSinceNow is FSEvents' \"since now\"");
-
 // RootChanged is not listed: it arrives only with
-// kFSEventStreamCreateFlagWatchRoot, which this stream does not use (see
+// kFSEventStreamCreateFlagWatchRoot, which the stream does not use (see
 // the header). A watched folder that moves is a directory event instead.
-constexpr FSEventStreamEventFlags kRescanFlags =
-    kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagUserDropped |
-    kFSEventStreamEventFlagKernelDropped | kFSEventStreamEventFlagMount | kFSEventStreamEventFlagUnmount;
+constexpr uint32_t kRescanFlags = fsevent::kMustScanSubDirs | fsevent::kUserDropped | fsevent::kKernelDropped |
+                                  fsevent::kMount | fsevent::kUnmount;
 
 // A directory renamed, moved or removed. FSEvents keeps item flags sticky
 // for a while, so a later event on the same folder may repeat them: at
 // worst one more coalesced load.
-constexpr FSEventStreamEventFlags kDirectoryMoveFlags =
-    kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemRemoved;
-
-void streamCallback(ConstFSEventStreamRef stream, void *info, size_t count, void *paths,
-                    const FSEventStreamEventFlags flags[], const FSEventStreamEventId ids[]);
-void releaseContext(const void *info);
+constexpr uint32_t kDirectoryMoveFlags = fsevent::kItemRenamed | fsevent::kItemRemoved;
 
 } // anonymous namespace
 
 struct IntakeWatcher::Impl : std::enable_shared_from_this<IntakeWatcher::Impl> {
-    using Clock = DebounceWindow::Clock;
+    Impl(WatchHost h, Handler f, WatcherOptions o, EventSink s)
+        : host(std::move(h)), options(o), hasSink(static_cast<bool>(s)),
+          lane(host.executor->makeLane("com.foobar2000.intake.watch", Priority::Utility)),
+          window(o.quietSeconds, o.maxWaitSeconds), builder(host.style), handler(std::move(f)), sink(std::move(s)) {}
 
-    Impl(Handler h, WatcherOptions o, EventSink s)
-        : options(o), hasSink(static_cast<bool>(s)), window(o.quietSeconds, o.maxWaitSeconds),
-          handler(std::move(h)), sink(std::move(s)) {
-        dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_autorelease_frequency(
-            DISPATCH_QUEUE_SERIAL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM);
-        attr = dispatch_queue_attr_make_with_qos_class(attr, QOS_CLASS_UTILITY, 0);
-        queue = dispatch_queue_create("com.foobar2000.intake.watch", attr);
-        dispatch_queue_set_specific(queue, kWatcherQueueKey, (void *)kWatcherQueueKey, nullptr);
-    }
-
-    ~Impl() {
-        // Every block that touches the stream holds a reference, and stop()
-        // releases it on the queue; this is the last resort.
-        releaseStream();
-    }
-
-    WatcherOptions options;
+    const WatchHost host;
+    const WatcherOptions options;
     const bool hasSink;  // a sink was given: only then are events collected for it
-    dispatch_queue_t queue = nil;
+    const std::shared_ptr<Lane> lane;
     std::atomic<bool> stopped{false};
 
-    // Queue only.
-    FSEventStreamRef stream = nullptr;
-    std::vector<FSEventStreamRef> retiring;  // replaced, flushed, released after a delay
+    // Lane only.
+    struct Retiring {  // replaced, flushed, released after a delay
+        std::unique_ptr<WatchStream> stream;
+        TimerToken release;
+    };
+    std::unique_ptr<WatchStream> stream;
+    std::vector<Retiring> retiring;
     std::vector<std::string> paths;
     WatchEventId since = kWatchSinceNow;     // where the next stream starts
     DebounceWindow window;
     WatchBatchBuilder builder;
-    uint64_t timerGeneration = 0;
+    TimerToken timer;
 
     // Held while the handler or the sink runs, so stop() returns only after
     // a running call finished. Recursive: stop() from inside the handler
@@ -100,6 +60,7 @@ struct IntakeWatcher::Impl : std::enable_shared_from_this<IntakeWatcher::Impl> {
     std::recursive_mutex handlerMutex;
     Handler handler;
     EventSink sink;
+    bool calling = false;  // the handler or the sink runs
 
     mutable std::mutex statsMutex;
     WatcherStats stats;
@@ -107,41 +68,22 @@ struct IntakeWatcher::Impl : std::enable_shared_from_this<IntakeWatcher::Impl> {
     // --- stream ---
 
     void startStream() {
-        CFMutableArrayRef cfPaths = CFArrayCreateMutable(kCFAllocatorDefault, (CFIndex)paths.size(),
-                                                         &kCFTypeArrayCallBacks);
-        for (const std::string &p : paths) {
-            CFStringRef s = CFStringCreateWithFileSystemRepresentation(kCFAllocatorDefault, p.c_str());
-            if (s) {
-                CFArrayAppendValue(cfPaths, s);
-                CFRelease(s);
-            }
-        }
-        // The stream holds a weak reference, freed when the stream is: a
-        // callback that arrives after the last owner let go does nothing.
-        FSEventStreamContext context = {0, new std::weak_ptr<Impl>(shared_from_this()), nullptr,
-                                        &releaseContext, nullptr};
-        FSEventStreamRef created = nullptr;
-        if (CFArrayGetCount(cfPaths) > 0) {
-            created = FSEventStreamCreate(kCFAllocatorDefault, &streamCallback, &context, cfPaths,
-                                          static_cast<FSEventStreamEventId>(since), options.latencySeconds,
-                                          kFSEventStreamCreateFlagFileEvents);
-        }
-        CFRelease(cfPaths);
-        if (!created) {
-            releaseContext(context.info);
-            noteStartFailure("could not create the FSEvents stream");
+        // A weak reference: events that arrive after the last owner let go do
+        // nothing. The lane takes it, so that the last owner is never the
+        // thread the events come on.
+        std::string error;
+        stream = host.streams->start(
+            paths, since, options.latencySeconds,
+            [lane = lane, weak = weak_from_this()](std::vector<WatchEvent> events) {
+                lane->post([weak, events = std::move(events)] {
+                    if (std::shared_ptr<Impl> self = weak.lock()) self->onEvents(events);
+                });
+            },
+            error);
+        if (!stream) {
+            noteStartFailure(error);
             return;
         }
-        g_liveStreams.fetch_add(1);
-        FSEventStreamSetDispatchQueue(created, queue);
-        if (!FSEventStreamStart(created)) {
-            FSEventStreamInvalidate(created);
-            FSEventStreamRelease(created);
-            g_liveStreams.fetch_sub(1);
-            noteStartFailure("could not start the FSEvents stream");
-            return;
-        }
-        stream = created;
         {
             std::lock_guard<std::mutex> lock(statsMutex);
             stats.streamStarts++;
@@ -158,50 +100,37 @@ struct IntakeWatcher::Impl : std::enable_shared_from_this<IntakeWatcher::Impl> {
         }
     }
 
-    void noteStartFailure(const char *what) {
+    void noteStartFailure(const std::string &what) {
         {
             std::lock_guard<std::mutex> lock(statsMutex);
             stats.streamStartFailures++;
             stats.streamRunning = false;
         }
-        logError(std::string(what) + " for " + std::to_string(paths.size()) +
+        logError(what + " for " + std::to_string(paths.size()) +
                  " folder(s); sidecar changes need Refresh until the next watch change");
     }
 
-    static void destroyStream(FSEventStreamRef s) {
-        FSEventStreamStop(s);
-        FSEventStreamInvalidate(s);
-        FSEventStreamRelease(s);
-        g_liveStreams.fetch_sub(1);
-    }
-
-    // Every stream, the current one and the retiring ones (stop(), the
-    // destructor).
+    // Every stream, the current one and the retiring ones (stop()).
     void releaseStream() {
-        for (FSEventStreamRef s : retiring) destroyStream(s);
         retiring.clear();
         if (!stream) return;
-        destroyStream(stream);
-        stream = nullptr;
+        stream.reset();
         std::lock_guard<std::mutex> lock(statsMutex);
         stats.streamRunning = false;
     }
 
     // A replaced stream: flushed now, so what sits in its latency buffer is
     // delivered, and released once that had time to arrive.
-    void retireStream(FSEventStreamRef old) {
-        FSEventStreamFlushAsync(old);
-        retiring.push_back(old);
-        const double delay = options.latencySeconds + 0.5;
-        std::weak_ptr<Impl> weak = shared_from_this();
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(delay * NSEC_PER_SEC)), queue, ^{
+    void retireStream(std::unique_ptr<WatchStream> old) {
+        old->flush();
+        const WatchStream *const which = old.get();
+        const Millis delay(static_cast<Millis::rep>(std::ceil((options.latencySeconds + 0.5) * 1000)));
+        TimerToken release = lane->after(delay, [weak = weak_from_this(), which] {
             std::shared_ptr<Impl> self = weak.lock();
             if (!self) return;
-            auto it = std::find(self->retiring.begin(), self->retiring.end(), old);
-            if (it == self->retiring.end()) return;  // stop() released it already
-            self->retiring.erase(it);
-            destroyStream(old);
+            std::erase_if(self->retiring, [which](const Retiring &r) { return r.stream.get() == which; });
         });
+        retiring.push_back({std::move(old), std::move(release)});
     }
 
     // `sinceEventId` applies only when a stream is created here: an
@@ -213,8 +142,7 @@ struct IntakeWatcher::Impl : std::enable_shared_from_this<IntakeWatcher::Impl> {
         next.erase(std::unique(next.begin(), next.end()), next.end());
         const bool same = next == paths && (stream != nullptr || paths.empty());
         if (same && !force) return;
-        FSEventStreamRef previous = stream;
-        stream = nullptr;
+        std::unique_ptr<WatchStream> previous = std::move(stream);
         paths = std::move(next);
         since = sinceEventId;
         {
@@ -228,20 +156,19 @@ struct IntakeWatcher::Impl : std::enable_shared_from_this<IntakeWatcher::Impl> {
             startStream();
         }
         // After the new stream started: no gap between the two.
-        if (previous) retireStream(previous);
+        if (previous) retireStream(std::move(previous));
     }
 
     // --- events ---
 
-    void onEvents(size_t count, char **eventPaths, const FSEventStreamEventFlags *flags,
-                  const FSEventStreamEventId *ids) {
+    void onEvents(const std::vector<WatchEvent> &events) {
         if (stopped) return;
-        if (hasSink) passToSink(count, eventPaths, flags, ids);
+        if (hasSink) passToSink(events);
         bool relevant = false;
-        for (size_t i = 0; i < count; i++) {
+        for (const WatchEvent &e : events) {
             // The end of a replay (the stream was created with an event id):
             // a marker on the watched path, not a change.
-            if (flags[i] & kFSEventStreamEventFlagHistoryDone) {
+            if (e.flags & fsevent::kHistoryDone) {
                 {
                     std::lock_guard<std::mutex> lock(statsMutex);
                     stats.historyDone++;
@@ -249,53 +176,45 @@ struct IntakeWatcher::Impl : std::enable_shared_from_this<IntakeWatcher::Impl> {
                 logDebug("watch: replay done");
                 continue;
             }
-            if (flags[i] & kRescanFlags) {
+            if (e.flags & kRescanFlags) {
                 builder.addRescan();
                 relevant = true;
                 continue;
             }
-            if (eventPaths[i] == nullptr) continue;
-            if ((flags[i] & kFSEventStreamEventFlagItemIsDir) && (flags[i] & kDirectoryMoveFlags)) {
-                if (builder.addDirectory(eventPaths[i])) relevant = true;
+            if ((e.flags & fsevent::kItemIsDir) && (e.flags & kDirectoryMoveFlags)) {
+                if (builder.addDirectory(e.path)) relevant = true;
                 continue;
             }
-            if (builder.addPath(eventPaths[i])) relevant = true;
+            if (builder.addPath(e.path)) relevant = true;
         }
         if (!relevant) return;
-        if (window.add(Clock::now())) arm();
+        if (window.add(host.now())) arm();
     }
 
     // B12: the whole callback, unfiltered (see the header).
-    void passToSink(size_t count, char **eventPaths, const FSEventStreamEventFlags *flags,
-                    const FSEventStreamEventId *ids) {
+    void passToSink(const std::vector<WatchEvent> &events) {
         std::lock_guard<std::recursive_mutex> lock(handlerMutex);
         if (stopped || !sink) return;
-        std::vector<AutoScanEvent> events;
-        events.reserve(count);
-        for (size_t i = 0; i < count; i++) {
-            AutoScanEvent e;
-            if (eventPaths[i] != nullptr) e.path = eventPaths[i];
-            e.flags = static_cast<uint32_t>(flags[i]);
-            e.id = ids != nullptr ? static_cast<WatchEventId>(ids[i]) : 0;
-            events.push_back(e);
-        }
-        sink(events);
+        std::vector<AutoScanEvent> views;
+        views.reserve(events.size());
+        for (const WatchEvent &e : events) views.push_back({e.path, e.flags, e.id});
+        calling = true;
+        sink(views);
+        calling = false;
     }
 
+    // Rounded up: a timer that fired before the window is due would only be
+    // set again.
     void arm() {
-        const uint64_t generation = ++timerGeneration;
-        const auto delay = window.due() - Clock::now();
-        int64_t nanos = std::chrono::duration_cast<std::chrono::nanoseconds>(delay).count();
-        if (nanos < 0) nanos = 0;
-        std::weak_ptr<Impl> weak = shared_from_this();
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, nanos), queue, ^{
-            if (std::shared_ptr<Impl> self = weak.lock()) self->onTimer(generation);
+        const auto left = std::max(window.due() - host.now(), DebounceWindow::Duration::zero());
+        timer = lane->after(std::chrono::ceil<Millis>(left), [weak = weak_from_this()] {
+            if (std::shared_ptr<Impl> self = weak.lock()) self->onTimer();
         });
     }
 
-    void onTimer(uint64_t generation) {
-        if (stopped || generation != timerGeneration) return;
-        if (window.fire(Clock::now())) {
+    void onTimer() {
+        if (stopped) return;
+        if (window.fire(host.now())) {
             deliver();
         } else if (window.pending()) {
             arm();
@@ -311,67 +230,50 @@ struct IntakeWatcher::Impl : std::enable_shared_from_this<IntakeWatcher::Impl> {
             std::lock_guard<std::mutex> statsLock(statsMutex);
             stats.batchesDelivered++;
         }
+        calling = true;
         handler(std::move(batch));
+        calling = false;
     }
 };
 
-namespace {
-
-void streamCallback(ConstFSEventStreamRef, void *info, size_t count, void *paths,
-                    const FSEventStreamEventFlags flags[], const FSEventStreamEventId ids[]) {
-    auto *weak = static_cast<std::weak_ptr<IntakeWatcher::Impl> *>(info);
-    if (std::shared_ptr<IntakeWatcher::Impl> self = weak->lock()) {
-        self->onEvents(count, static_cast<char **>(paths), flags, ids);
-    }
-}
-
-void releaseContext(const void *info) {
-    delete static_cast<const std::weak_ptr<IntakeWatcher::Impl> *>(info);
-}
-
-} // anonymous namespace
-
-IntakeWatcher::IntakeWatcher(Handler handler, WatcherOptions options, EventSink sink)
-    : impl_(std::make_shared<Impl>(std::move(handler), options, std::move(sink))) {}
+IntakeWatcher::IntakeWatcher(WatchHost host, Handler handler, WatcherOptions options, EventSink sink)
+    : impl_(std::make_shared<Impl>(std::move(host), std::move(handler), options, std::move(sink))) {}
 
 IntakeWatcher::~IntakeWatcher() {
     stop();
 }
 
 void IntakeWatcher::setPaths(std::vector<std::string> paths, WatchEventId sinceEventId) {
-    std::shared_ptr<Impl> impl = impl_;
-    if (impl->stopped) return;
-    auto next = std::make_shared<std::vector<std::string>>(std::move(paths));
-    dispatch_async(impl->queue, ^{
-        impl->applyPaths(std::move(*next), sinceEventId, false);
+    if (impl_->stopped) return;
+    impl_->lane->post([impl = impl_, paths = std::move(paths), sinceEventId]() mutable {
+        impl->applyPaths(std::move(paths), sinceEventId, false);
     });
 }
 
 void IntakeWatcher::restart(WatchEventId sinceEventId) {
-    std::shared_ptr<Impl> impl = impl_;
-    if (impl->stopped) return;
-    dispatch_async(impl->queue, ^{
-        impl->applyPaths(impl->paths, sinceEventId, true);
-    });
+    if (impl_->stopped) return;
+    impl_->lane->post([impl = impl_, sinceEventId] { impl->applyPaths(impl->paths, sinceEventId, true); });
 }
 
 void IntakeWatcher::stop() {
-    std::shared_ptr<Impl> impl = impl_;
+    // Kept here: the handler may own the watcher, and it goes below.
+    const std::shared_ptr<Impl> impl = impl_;
     if (impl->stopped.exchange(true)) return;
+    bool insideHandler;
     {
         std::lock_guard<std::recursive_mutex> lock(impl->handlerMutex);
+        insideHandler = impl->calling;  // another thread's call would hold the mutex
         impl->handler = nullptr;
         impl->sink = nullptr;
     }
-    dispatch_semaphore_t released = dispatch_semaphore_create(0);
-    dispatch_async(impl->queue, ^{
+    impl->lane->post([impl] {
         impl->releaseStream();
+        impl->timer.reset();
         impl->window.reset();
         impl->builder.take();
-        dispatch_semaphore_signal(released);
     });
-    if (dispatch_get_specific(kWatcherQueueKey) == kWatcherQueueKey) return;
-    if (dispatch_semaphore_wait(released, dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC)) != 0) {
+    if (insideHandler) return;
+    if (!impl->lane->waitIdle(Millis(250))) {
         logInfo("watch: the stream is still being set up; it is released as soon as that ends");
     }
 }
@@ -381,8 +283,4 @@ WatcherStats IntakeWatcher::stats() const {
     return impl_->stats;
 }
 
-size_t IntakeWatcher::liveStreams() {
-    return g_liveStreams.load();
-}
-
-} // namespace intake
+JL_COMPONENT_END

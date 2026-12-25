@@ -2,13 +2,12 @@
 //  IntakeWatcher.h
 //  foo_jl_intake
 //
-//  A thin FSEventStream wrapper (PLAN.md B4, 3.2, 3.5). SDK-free and in Core
-//  so the unit tests link it (Scripts/run_tests.sh, with
-//  "// TEST_FRAMEWORKS: CoreServices"); Integration (IntakeService) only owns
-//  its lifetime.
+//  Turns file events into batches for the loader (PLAN.md B4, 3.2, 3.5).
+//  SDK-free; Integration (IntakeService) only owns its lifetime. The events
+//  come from a WatchStream, which the system supplies: FSEvents on the Mac.
 //
 //  The stream: file-level events (kFSEventStreamCreateFlagFileEvents), 0.5 s
-//  latency, delivered on the watcher's own serial queue, starting at the
+//  latency, handled on the watcher's own lane, starting at the
 //  event id handed over with the paths (below). Each event path goes through
 //  IntakeWatchFilter: only sidecar names count, and their directories are
 //  collected (WatchBatchBuilder). A directory renamed, moved (Finder, the
@@ -29,7 +28,7 @@
 //  set differs from the current one (the id of an unchanged set is
 //  ignored), and an empty set means no stream. restart() replaces it with
 //  the same paths (a volume mounted or unmounted). Stream creation runs on
-//  the watcher's queue, never on the caller's thread: FSEvents may resolve
+//  the watcher's lane, never on the caller's thread: FSEvents may resolve
 //  the paths it is given, which is I/O on a share for a network path.
 //
 //  No change between the loader's `status` and the stream goes unseen:
@@ -48,7 +47,7 @@
 //  with a rescan event instead, that is one more load.
 //
 //  Across a replacement the new stream starts before the old one stops,
-//  and the old one is flushed (FSEventStreamFlushAsync) and released about
+//  and the old one is flushed (WatchStream::flush) and released about
 //  latency + 0.5 s later, so events still in its latency buffer are
 //  delivered. An event both streams report (live in the old one, replayed
 //  by the new one) lands in one batch once, or costs one more coalesced
@@ -57,15 +56,15 @@
 //  stop() (on_quit, before the loader goes): from its return on, the
 //  handler is never called again and is released; a handler call already
 //  running finishes first. The stream (and any old one not yet released) is
-//  stopped, invalidated and released on the watcher's queue; stop() waits for that up to 250 ms and then
-//  returns anyway, so a queue stuck in a stream creation on a stalled share
-//  cannot hold up quitting (the release then follows when the queue frees).
+//  released on the watcher's lane; stop() waits for that up to 250 ms and then
+//  returns anyway, so a lane stuck in a stream creation on a stalled share
+//  cannot hold up quitting (the release then follows when the lane frees).
 //  Idempotent; the destructor calls it. Called from inside the handler (on
-//  the watcher's queue) it does not deadlock, but cannot wait for the
+//  the watcher's lane) it does not deadlock, but cannot wait for the
 //  release, which then runs right after the handler returns.
 //
 //  Event sink (B12, optional, given at construction): called on the
-//  watcher's queue once per FSEvents callback with every event of it (path
+//  watcher's lane once per FSEvents callback with every event of it (path
 //  as FSEvents spelled it, empty when it had none; flags; event id), before
 //  the filter above looks at them, rescans and markers included. The paths
 //  are valid for the call only. It never changes what reaches the handler,
@@ -75,7 +74,7 @@
 //  already running finishes first.
 //
 //  Thread-safety: every public member may be called from any thread. The
-//  handler and the sink run on the watcher's queue.
+//  handler and the sink run on the watcher's lane.
 //
 
 #pragma once
@@ -87,12 +86,47 @@
 #include <string>
 #include <vector>
 
+#include "common/Executor.h"
 #include "intake/IntakeAutoScan.h"  // AutoScanEvent
 #include "intake/IntakeDebounce.h"
-#include "IntakeNames.h"
 #include "intake/IntakeWatchFilter.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
+
+// One file event, with FSEvents' flags (IntakeAutoScan fsevent) whatever the
+// system.
+struct WatchEvent {
+    std::string path;  // empty: the event had none
+    uint32_t flags = 0;
+    WatchEventId id = 0;
+};
+
+// Sends events until it is destroyed.
+struct WatchStream {
+    virtual ~WatchStream() = default;
+    // Sends what it still holds back; doesn't wait for it.
+    virtual void flush() = 0;
+};
+
+struct WatchStreams {
+    virtual ~WatchStreams() = default;
+    // Watches every folder of `paths` with all below it, from `since` on.
+    // Null when that fails, with what in `error`. It runs on the watcher's
+    // lane and may take long there; so do the stream's flush() and its end.
+    // `onEvents` may be called on any thread, and once more after the end.
+    virtual std::unique_ptr<WatchStream> start(const std::vector<std::string> &paths, WatchEventId since,
+                                               double latencySeconds,
+                                               std::function<void(std::vector<WatchEvent> events)> onEvents,
+                                               std::string &error) = 0;
+};
+
+// The system the watcher runs on.
+struct WatchHost {
+    std::shared_ptr<Executor> executor;  // makes the watcher's lane
+    std::shared_ptr<WatchStreams> streams;
+    std::function<DebounceWindow::TimePoint()> now;
+    path::Style style = path::kNative;
+};
 
 struct WatcherOptions {
     double latencySeconds = 0.5;  // an old stream is released latency + 0.5 s after its replacement started
@@ -102,7 +136,7 @@ struct WatcherOptions {
 
 struct WatcherStats {
     size_t streamStarts = 0;         // streams created and started
-    size_t streamStartFailures = 0;  // FSEventStreamCreate or Start failed
+    size_t streamStartFailures = 0;  // WatchStreams::start failed
     size_t batchesDelivered = 0;     // handler calls
     size_t historyDone = 0;          // HistoryDone markers seen (replays finished)
     std::vector<std::string> paths;  // the current watch set
@@ -116,7 +150,7 @@ public:
     // See the top of this file (B12).
     using EventSink = std::function<void(const std::vector<AutoScanEvent> &events)>;
 
-    explicit IntakeWatcher(Handler handler, WatcherOptions options = WatcherOptions(), EventSink sink = nullptr);
+    IntakeWatcher(WatchHost host, Handler handler, WatcherOptions options = WatcherOptions(), EventSink sink = nullptr);
     ~IntakeWatcher();
     IntakeWatcher(const IntakeWatcher &) = delete;
     IntakeWatcher &operator=(const IntakeWatcher &) = delete;
@@ -129,14 +163,10 @@ public:
 
     WatcherStats stats() const;
 
-    // Streams created and not yet released, process-wide (for tests). A
-    // replaced stream counts until its delayed release.
-    static size_t liveStreams();
-
     struct Impl;
 
 private:
     std::shared_ptr<Impl> impl_;
 };
 
-} // namespace intake
+JL_COMPONENT_END

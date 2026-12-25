@@ -1,41 +1,34 @@
 //
-//  IntakeLoader.mm
+//  IntakeLoader.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeLoader.h"
+#include "intake/IntakeLoader.h"
 
 #include "intake/IntakeCapabilities.h"
-#include "IntakeCliMac.h"
 #include "intake/IntakeIncome.h"
-#include "IntakeLinkReader.h"
 #include "intake/IntakeLog.h"
 #include "intake/IntakePath.h"
-#include "IntakeSidecarFiles.h"
 #include "intake/IntakeStatusModel.h"
 #include "intake/IntakeSwapPlanner.h"
 #include "intake/IntakeVersionGate.h"
-
-#include <dispatch/dispatch.h>
+#include "common/Numbers.h"
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cstdio>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
-using Clock = std::chrono::steady_clock;
+using TimePoint = std::chrono::steady_clock::time_point;
 
 std::string secondsText(double seconds) {
-    char buf[32];
-    snprintf(buf, sizeof buf, "%.2f s", seconds);
-    return buf;
+    return num::fixed(seconds, 2) + " s";
 }
 
 bool sameMountEntries(const std::vector<MountEntry> &a, const std::vector<MountEntry> &b) {
@@ -56,12 +49,12 @@ void appendUnique(std::vector<std::string> &into, const std::vector<std::string>
 }
 
 // The parent folder of every root, lexically clean, sorted, each once.
-std::vector<std::string> rootFoldersOf(const std::shared_ptr<const IntakeSnapshot> &snapshot) {
+std::vector<std::string> rootFoldersOf(const std::shared_ptr<const IntakeSnapshot> &snapshot, path::Style style) {
     std::vector<std::string> out;
     if (!snapshot) return out;
     out.reserve(snapshot->size());
     for (const IntakeRecord &rec : snapshot->records()) {
-        std::string parent = parentDirectory(lexicalAbsolutePath(rec.rootPath));
+        std::string parent = parentDirectory(lexicalAbsolutePath(rec.rootPath, style), style);
         if (!parent.empty()) out.push_back(std::move(parent));
     }
     std::sort(out.begin(), out.end());
@@ -82,24 +75,16 @@ const char *stopName(MemberLoadStop stop) {
 } // anonymous namespace
 
 struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
-    explicit Impl(LoaderSettings s) : settings(std::move(s)) {
-        files = settings.files ? settings.files : &posixSidecarFileAccess();
-        // Every block (loads, CLI completions) gets its own autorelease
-        // pool: the envelope, gate, status and sidecar parsers build
-        // Foundation objects.
-        dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_autorelease_frequency(
-            DISPATCH_QUEUE_SERIAL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM);
-        attr = dispatch_queue_attr_make_with_qos_class(attr, QOS_CLASS_UTILITY, 0);
-        queue = dispatch_queue_create("com.foobar2000.intake.loader", attr);
-    }
+    explicit Impl(LoaderSettings s)
+        : settings(std::move(s)), style(settings.host.style),
+          lane(settings.executor->makeLane("com.foobar2000.intake.loader", Priority::Utility)) {}
 
-    LoaderSettings settings;     // settings.cli is loader-queue state
-    SidecarFileAccess *files = nullptr;
-    dispatch_queue_t queue = nil;
-    ProcessRunner runner;
+    LoaderSettings settings;     // settings.cli is touched on the lane only
+    const path::Style style;
+    const std::shared_ptr<Lane> lane;
     std::atomic<bool> stopped{false};  // also the member load's cancel flag
 
-    // Loader queue only.
+    // Lane only.
     // Bumped by reconfigure(): a CLI result or timer of an older generation
     // belongs to the previous settings and is discarded.
     uint64_t generation = 0;
@@ -114,9 +99,9 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
     std::shared_ptr<const MountAliases> aliases = MountAliases::none();
     std::shared_ptr<const IntakeSnapshot> lastGood;  // the last successful load (keys rebuilt on remount)
     std::shared_ptr<const IntakeView> published;
-    Clock::time_point loadStart;
+    TimePoint loadStart;
 
-    // B4, loader queue only.
+    // B4, lane only.
     std::vector<MountEntry> mountEntries;     // the last table read (remount or watch set)
     std::vector<std::string> incomePaths;     // the last good `income` call
     std::vector<IncomeFolder> incomeFolders;  // the same call, for the status (B5)
@@ -136,23 +121,24 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
     std::vector<std::string> inFlightKeys;
     bool memberPassRan = false;               // the running load reached its member pass
     bool parseRetryArmed = false;             // the 1 s E_PARSE retry timer is set
+    TimerToken parseRetryTimer;
     std::vector<std::string> parseRetryKeys;  // folders of the unreadable sidecars, as match keys
     bool pendingParseRetry = false;           // the next load is that retry
     bool inFlightParseRetry = false;          // the running load is
     CliVersionInfo cliInfo;                   // the last passing `version` (B6), for the status
     std::optional<CliError> rulesError;       // LoaderStatus::rulesError: the last `status` envelope's
     WatchEventId statusEventId = kWatchSinceNow; // taken before the latest `status` call
-    std::chrono::steady_clock::time_point statusStartedAt; // when the latest `status` call was started
+    TimePoint statusStartedAt; // when the latest `status` call was started
     bool statusSinceRequest = false;          // a `status` call started after the latest reload()
 
-    // B9, loader queue only: the sidecar files of placed, verified roots
+    // B9, lane only: the sidecar files of placed, verified roots
     // (by id; reused while root path and target path stay the same) and the
     // library index built from them for the views.
     std::unordered_map<std::string, PlacedRootFiles> placedFiles;
     std::unordered_set<std::string> placedFailures;  // ids whose last read failed
     std::shared_ptr<const LibraryIndex> library = LibraryIndex::empty();
 
-    // B5, loader queue only: reload() requests waiting for their load.
+    // B5, lane only: reload() requests waiting for their load.
     std::vector<LoadFinishedHandler> waitersNext;     // served by the next load to start
     std::vector<LoadFinishedHandler> waitersInFlight; // served by the running load
 
@@ -173,7 +159,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         s.incomeOffered = incomeOffered;
         s.incomeFolders = incomeFolders;
         s.incomeError = incomeError;
-        s.rootFolders = rootFoldersOf(lastGood);
+        s.rootFolders = rootFoldersOf(lastGood, style);
         s.cliInfo = cliInfo;
         s.autoScanIncomes = autoScanIncomeList;
         s.rulesError = rulesError;
@@ -274,7 +260,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         }
         notConfiguredLogged = false;
         loading = true;
-        loadStart = Clock::now();
+        loadStart = settings.now();
         inFlightFull = pendingFull;
         inFlightKeys = std::move(pendingKeys);
         pendingKeys.clear();
@@ -297,7 +283,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             // change `status` may not have seen (see the header).
             statusEventId = settings.currentEventId ? settings.currentEventId() : kWatchSinceNow;
             statusSinceRequest = true;
-            statusStartedAt = std::chrono::steady_clock::now();
+            statusStartedAt = settings.now();
         }
         CliRunOptions options;
         options.limits = settings.limits;
@@ -305,7 +291,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         const uint64_t gen = generation;
         std::string refusal;
         const bool started = startCliCommand(
-            runner, settings.cli, request, options, queue, nullptr,
+            *settings.processes, settings.host, settings.cli, request, options, lane, nullptr,
             [self, step, gen](CliResult &&result) {
                 if (gen != self->generation) {
                     self->discardStale(result);
@@ -376,7 +362,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         const uint64_t gen = generation;
         std::string refusal;
         const bool started = startCliCommand(
-            runner, settings.cli, request, options, queue, nullptr,
+            *settings.processes, settings.host, settings.cli, request, options, lane, nullptr,
             [self, gen](CliResult &&result) {
                 if (gen != self->generation) {
                     self->discardStale(result);
@@ -400,7 +386,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         }
         const EnvelopeResult &env = r.envelope;
         if (env.outcome == CliOutcome::Ok || env.outcome == CliOutcome::Partial) {
-            IncomeParseResult parsed = parseIncomeFolders(env.data);
+            IncomeParseResult parsed = parseIncomeFolders(env.data, style);
             if (parsed.ok) {
                 std::vector<std::string> paths;
                 for (const IncomeFolder &f : parsed.folders) paths.push_back(f.path);
@@ -438,7 +424,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             failLoad(LoadStep::Status, env);
             return;
         }
-        StatusParseResult parsed = parseStatusRows(env.data);
+        StatusParseResult parsed = parseStatusRows(env.data, style);
         if (!parsed.ok) {
             // A shape the contract does not allow: a CLI that cannot be
             // understood is absent (doc 03 E_NO_CLI).
@@ -454,14 +440,16 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             logInfo("status: partial result, " + std::to_string(partialErrors) + " error(s); loaded the rest: " +
                     partialText);
             static const std::vector<IntakeRecord> kNoRecords;
-            unreadable = carryOverUnreadable(parsed.records, env.errors, lastGood ? lastGood->records() : kNoRecords);
+            unreadable = carryOverUnreadable(parsed.records, env.errors, lastGood ? lastGood->records() : kNoRecords,
+                                             style);
         }
 
-        applyMountAliases(parsed.records, *aliases);
+        applyMountAliases(parsed.records, *aliases, style);
         // The income-folder root guard, only while the last `income` call
         // answered (not offered or failed: no guard).
         if (incomeOffered && incomeError.empty()) {
-            for (const IgnoredIncomeRoot &ignored : dropIncomeFolderRoots(parsed.records, incomeFolders, *aliases)) {
+            for (const IgnoredIncomeRoot &ignored : 
+                 dropIncomeFolderRoots(parsed.records, incomeFolders, *aliases, style)) {
                 if (ignoredIncomeRootsLogged.insert(ignored.id).second) logInfo(ignoredIncomeRootLine(ignored));
             }
         }
@@ -470,9 +458,9 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
 
         MemberLoadLimits limits;
         limits.cancel = &stopped;
-        limits.now = [] { return Clock::now(); };
-        limits.deadline = Clock::now() + std::chrono::duration_cast<Clock::duration>(
-                                             std::chrono::duration<double>(settings.memberLoadSeconds));
+        limits.now = settings.now;
+        limits.deadline = settings.now() + std::chrono::duration_cast<TimePoint::duration>(
+                                               std::chrono::duration<double>(settings.memberLoadSeconds));
         MemberReuse reuse;
         std::unordered_map<std::string, std::string> previousKeys;
         if (!inFlightFull && lastGood) {
@@ -483,8 +471,8 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             reuse.previousKeys = &previousKeys;
         }
         MemberLoadStats stats;
-        MemberTable members = loadMembers(parsed.records, *files, lastGood ? &lastGood->members() : nullptr,
-                                          statusHasVisual, &stats, limits, reuse);
+        MemberTable members = loadMembers(parsed.records, *settings.files, lastGood ? &lastGood->members() : nullptr,
+                                          statusHasVisual, &stats, limits, reuse, style);
         if (stopped) {
             finishLoad(false);
             return;
@@ -513,16 +501,16 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             return;
         }
 
-        auto snapshot = IntakeSnapshot::build(std::move(parsed.records), std::move(members), settings.palette);
+        auto snapshot = IntakeSnapshot::build(std::move(parsed.records), std::move(members), settings.palette, style);
         const bool first = !everLoaded;
         const bool wasInert = published && published->isInert();
         const bool changed = first || wasInert || !lastGood || !rendersAlike(*lastGood, *snapshot);
         everLoaded = true;
         lastGood = snapshot;
         rebuildLibrary();
-        publish(IntakeView::make(snapshot, aliases, std::string(), library), changed, PublishReason::Load);
+        publish(viewOf(snapshot, std::string()), changed, PublishReason::Load);
 
-        const double seconds = std::chrono::duration<double>(Clock::now() - loadStart).count();
+        const double seconds = std::chrono::duration<double>(settings.now() - loadStart).count();
         const std::string summary = std::to_string(snapshot->size()) + " roots (CLI " +
                                     (settings.cli.cliVersion.empty() ? std::string("?") : settings.cli.cliVersion) +
                                     ") in " + secondsText(seconds);
@@ -568,7 +556,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
                 continue;
             }
             const bool cancelled = limits.cancel && limits.cancel->load(std::memory_order_relaxed);
-            if (cancelled || shareGone || Clock::now() >= limits.deadline) {
+            if (cancelled || shareGone || settings.now() >= limits.deadline) {
                 notTried++;
                 continue;
             }
@@ -576,7 +564,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             std::string error;
             jl::Error err;
             reads++;
-            if (readPlacedRootFiles(r, *files, placed, error, &err)) {
+            if (readPlacedRootFiles(r, *settings.files, placed, error, &err, style)) {
                 placed.tombstone = tombstone;
                 next.emplace(r.id, std::move(placed));
             } else {
@@ -609,7 +597,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         // A stable order, so ties never depend on the hash map's.
         std::sort(roots.begin(), roots.end(),
                   [](const PlacedRootFiles &a, const PlacedRootFiles &b) { return a.id < b.id; });
-        library = LibraryIndex::build(roots, *aliases);
+        library = LibraryIndex::build(roots, *aliases, style);
         if (isLogEnabled(LogLevel::Debug) && !roots.empty()) {
             logDebug("library index: " + std::to_string(library->size()) + " library path(s) of " +
                      std::to_string(library->rootCount()) + " root(s)");
@@ -624,13 +612,13 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             logDebug("row colours changed; nothing loaded yet, the next load uses them");
             return;
         }
-        auto rebuilt = IntakeSnapshot::build(lastGood->records(), lastGood->members(), settings.palette);
+        auto rebuilt = IntakeSnapshot::build(lastGood->records(), lastGood->members(), settings.palette, style);
         const bool rowsChange = !rendersAlike(*lastGood, *rebuilt);
         lastGood = rebuilt;
         const bool inert = published->isInert();
         // The published view shows lastGood whenever there is one (a load,
         // a remount, the inert view after a load, GatePassed).
-        publish(IntakeView::make(rebuilt, aliases, published->inertReason(), library), rowsChange && !inert,
+        publish(viewOf(rebuilt, published->inertReason()), rowsChange && !inert,
                 PublishReason::Palette);
         logDebug(std::string("row colours changed: ") +
                  (!rowsChange ? "no root uses them, no invalidation"
@@ -645,7 +633,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         std::string normalized;
         std::string buffer;
         for (const std::string &dir : unreadable.directories) {
-            if (normalizePath(dir, normalized) != PathStatus::Ok) continue;
+            if (normalizePath(dir, normalized, style) != PathStatus::Ok) continue;
             std::string key(aliases->rewrite(normalized, buffer));
             if (std::find(keys.begin(), keys.end(), key) == keys.end()) keys.push_back(std::move(key));
         }
@@ -663,7 +651,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         parseRetryArmed = true;
         std::weak_ptr<Impl> weak = shared_from_this();
         const uint64_t gen = generation;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(NSEC_PER_SEC)), queue, ^{
+        parseRetryTimer = lane->after(Millis(1000), [weak, gen] {
             std::shared_ptr<Impl> self = weak.lock();
             if (!self) return;
             self->parseRetryArmed = false;
@@ -697,7 +685,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             // The gate failed after a successful load and this load's
             // `version` passed it again: doc 03 v1.2 is inert only while the
             // gate fails, and a failed refresh keeps the last loaded data.
-            publish(IntakeView::make(lastGood, aliases, std::string(), library), !lastGood->isEmpty(),
+            publish(viewOf(lastGood, std::string()), !lastGood->isEmpty(),
                     PublishReason::GatePassed);
             logError(std::string(command) + " failed; the version gate passes again, showing the last loaded data: " +
                      text);
@@ -726,7 +714,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         std::shared_ptr<const IntakeSnapshot> snapshot =
             everLoaded && lastGood ? lastGood : IntakeSnapshot::empty();
         const bool sameAsShown = published && published->isInert() && published->inertReason() == reason;
-        publish(IntakeView::make(snapshot, aliases, reason, library), !snapshot->isEmpty() && !sameAsShown,
+        publish(viewOf(snapshot, reason), !snapshot->isEmpty() && !sameAsShown,
                 PublishReason::Inert);
         logError("inactive: " + reason);
         setStatus(LoaderState::Inert, reason);
@@ -792,7 +780,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         pendingParseRetry = false;
         if (published) {
             const bool shown = !published->rendersNothing();
-            publish(IntakeView::make(IntakeSnapshot::empty(), aliases), shown, PublishReason::Reconfigured);
+            publish(viewOf(IntakeSnapshot::empty(), std::string()), shown, PublishReason::Reconfigured);
         }
         logInfo(settings.cli.cliPath.empty() ? "CLI settings changed: no CLI to run"
                                              : "CLI settings changed: loading with the new settings");
@@ -801,7 +789,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             // lane only), discard what it delivers, then load again.
             again = true;
             againRecheck = true;
-            runner.cancelReadLane();
+            settings.processes->cancelReadLane();
             setStatus(settings.cli.cliPath.empty() ? LoaderState::NotConfigured : LoaderState::Loading);
             return;
         }
@@ -859,13 +847,12 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         // No CLI to run: nothing to reload, so nothing to watch.
         std::vector<std::string> inputs = settings.cli.cliPath.empty()
                                               ? std::vector<std::string>()
-                                              : watchCandidates(settings.watchFolders, incomePaths, rootPaths);
+                                              : watchCandidates(settings.watchFolders, incomePaths, rootPaths, style);
         if (watchBuilt && !watchDirty && inputs == watchInputs) {
             noteAutoScanIncomes();  // an income may be renamed with the same folders
             return;
         }
-        const LinkReader &readLink = settings.readLink ? settings.readLink : posixLinkReaderFunction();
-        watchSet = WatchSet::build(inputs, mountEntries, readLink);
+        watchSet = WatchSet::build(inputs, mountEntries, settings.readLink, style);
         watchInputs = std::move(inputs);
         watchBuilt = true;
         watchDirty = false;
@@ -889,7 +876,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
     // load-finished handler that follows sees them.
     void noteAutoScanIncomes() {
         autoScanIncomeList = settings.cli.cliPath.empty() ? std::vector<AutoScanIncome>()
-                                                          : autoScanIncomes(incomeFolders, watchSet);
+                                                          : autoScanIncomes(incomeFolders, watchSet, style);
         std::lock_guard<std::mutex> lock(statusMutex);
         if (status.state == LoaderState::Stopped) return;
         status.autoScanIncomes = autoScanIncomeList;
@@ -910,11 +897,6 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         settings.onWatchSet(handover);
     }
 
-    static const LinkReader &posixLinkReaderFunction() {
-        static const LinkReader reader = &posixLinkReader;
-        return reader;
-    }
-
     // --- mounts ---
 
     // Returns whether the mount table differs from the last one read.
@@ -929,9 +911,8 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         // B11: the links, read with this same table (see the header).
         std::vector<ShareLinkRead> links;
         if (!settings.shareLinks.empty()) {
-            const LinkReader &readLink = settings.readLink ? settings.readLink : posixLinkReaderFunction();
             links.reserve(settings.shareLinks.size());
-            for (const std::string &link : settings.shareLinks) links.push_back(readShareLink(link, entries, readLink));
+            for (const std::string &link : settings.shareLinks) links.push_back(readShareLink(link, entries, settings.readLink));
         }
         std::shared_ptr<const MountAliases> next = MountAliases::build(entries, links);
         const bool firstRead = !mountsRead;
@@ -954,7 +935,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         if (!publishChange || !lastGood || stopped) return tableChanged;
 
         std::vector<IntakeRecord> records = lastGood->records();
-        applyMountAliases(records, *aliases);
+        applyMountAliases(records, *aliases, style);
         // Member reuse compares root keys, and the changed folders already
         // queued were keyed with the old table: a root whose own key moved
         // (only one spelled through a share link can, apart from a remount,
@@ -965,7 +946,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
                 break;
             }
         }
-        auto rebuilt = IntakeSnapshot::build(std::move(records), lastGood->members(), settings.palette);
+        auto rebuilt = IntakeSnapshot::build(std::move(records), lastGood->members(), settings.palette, style);
         // The new table is published either way (rows and roots must be
         // keyed with one table), but invalidated only when a row can change:
         // a share holding no root mounting or unmounting changes none.
@@ -979,7 +960,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         }
         rebuildLibrary();
         const std::string reason = published ? published->inertReason() : std::string();
-        publish(IntakeView::make(rebuilt, aliases, reason, library), rowsChange, PublishReason::Remount);
+        publish(viewOf(rebuilt, reason), rowsChange, PublishReason::Remount);
         if (!rowsChange) logDebug("mount aliases changed under no intake root: no row changes, no invalidation");
         return tableChanged;
     }
@@ -991,6 +972,11 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             if (previous && std::binary_search(previous->notes().begin(), previous->notes().end(), note)) continue;
             logInfo(note);
         }
+    }
+
+    // With the aliases and the library index in use.
+    std::shared_ptr<const IntakeView> viewOf(std::shared_ptr<const IntakeSnapshot> snapshot, std::string inertReason) const {
+        return IntakeView::make(std::move(snapshot), aliases, std::move(inertReason), library, style);
     }
 
     void publish(std::shared_ptr<const IntakeView> view, bool invalidate, PublishReason reason) {
@@ -1007,24 +993,19 @@ IntakeLoader::~IntakeLoader() {
 }
 
 void IntakeLoader::reload(bool recheckVersion, LoadFinishedHandler served) {
-    std::shared_ptr<Impl> impl = impl_;
-    auto handler = std::make_shared<LoadFinishedHandler>(std::move(served));
-    dispatch_async(impl->queue, ^{
-        impl->requestLoad(recheckVersion, std::move(*handler));
+    impl_->lane->post([impl = impl_, recheckVersion, served = std::move(served)]() mutable {
+        impl->requestLoad(recheckVersion, std::move(served));
     });
 }
 
 void IntakeLoader::reloadForChanges(std::vector<std::string> directories, bool rescan) {
-    std::shared_ptr<Impl> impl = impl_;
-    auto dirs = std::make_shared<std::vector<std::string>>(std::move(directories));
-    dispatch_async(impl->queue, ^{
-        impl->requestChangeLoad(*dirs, rescan);
+    impl_->lane->post([impl = impl_, directories = std::move(directories), rescan] {
+        impl->requestChangeLoad(directories, rescan);
     });
 }
 
 void IntakeLoader::remount() {
-    std::shared_ptr<Impl> impl = impl_;
-    dispatch_async(impl->queue, ^{
+    impl_->lane->post([impl = impl_] {
         if (impl->stopped) return;
         impl->readMounts(true);
         // A mount change may move keys and folders: the next load lists all.
@@ -1034,56 +1015,37 @@ void IntakeLoader::remount() {
 }
 
 void IntakeLoader::relink() {
-    std::shared_ptr<Impl> impl = impl_;
-    dispatch_async(impl->queue, ^{
-        impl->applyRelink();
-    });
+    impl_->lane->post([impl = impl_] { impl->applyRelink(); });
 }
 
 void IntakeLoader::restartWatch() {
-    std::shared_ptr<Impl> impl = impl_;
-    dispatch_async(impl->queue, ^{
-        impl->applyRestartWatch();
-    });
+    impl_->lane->post([impl = impl_] { impl->applyRestartWatch(); });
 }
 
 void IntakeLoader::reconfigure(CliConfig cli) {
-    std::shared_ptr<Impl> impl = impl_;
-    auto config = std::make_shared<CliConfig>(std::move(cli));
-    dispatch_async(impl->queue, ^{
-        impl->applyReconfigure(std::move(*config));
-    });
+    impl_->lane->post([impl = impl_, cli = std::move(cli)]() mutable { impl->applyReconfigure(std::move(cli)); });
 }
 
 void IntakeLoader::setWatchFolders(std::vector<std::string> folders) {
-    std::shared_ptr<Impl> impl = impl_;
-    auto list = std::make_shared<std::vector<std::string>>(std::move(folders));
-    dispatch_async(impl->queue, ^{
-        impl->applyWatchFolders(std::move(*list));
+    impl_->lane->post([impl = impl_, folders = std::move(folders)]() mutable {
+        impl->applyWatchFolders(std::move(folders));
     });
 }
 
 void IntakeLoader::setShareLinks(std::vector<std::string> links) {
-    std::shared_ptr<Impl> impl = impl_;
-    auto list = std::make_shared<std::vector<std::string>>(std::move(links));
-    dispatch_async(impl->queue, ^{
-        impl->applyShareLinks(std::move(*list));
-    });
+    impl_->lane->post([impl = impl_, links = std::move(links)]() mutable { impl->applyShareLinks(std::move(links)); });
 }
 
 void IntakeLoader::setPalette(IntakePalette palette) {
-    std::shared_ptr<Impl> impl = impl_;
-    dispatch_async(impl->queue, ^{
-        impl->applyPalette(palette);
-    });
+    impl_->lane->post([impl = impl_, palette] { impl->applyPalette(palette); });
 }
 
 void IntakeLoader::shutdown() {
     if (impl_->stopped.exchange(true)) return;
-    // Closed, not only cancelled: a call the loader queue starts after the
+    // Closed, not only cancelled: a call the lane starts after the
     // `stopped` check it already passed is refused instead of outliving
     // the sweep.
-    impl_->runner.closeReadLane();
+    impl_->settings.processes->closeReadLane();
     std::lock_guard<std::mutex> lock(impl_->statusMutex);
     impl_->status.state = LoaderState::Stopped;
 }
@@ -1093,7 +1055,7 @@ LoaderStatus IntakeLoader::status() const {
 }
 
 std::string IntakeLoader::statusLine() const {
-    return intake::statusLine(status());
+    return jl::intake::statusLine(status());
 }
 
-} // namespace intake
+JL_COMPONENT_END

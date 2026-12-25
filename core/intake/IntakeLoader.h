@@ -3,11 +3,11 @@
 //  foo_jl_intake
 //
 //  Loads intake state into an IntakeView and publishes it (PLAN.md B3, 3.2,
-//  3.3, 3.4). SDK-free, so the whole pipeline runs in the unit tests against
-//  the mock CLI; Integration (IntakeService) only supplies the configuration,
-//  the mount table reader and the publish target (the provider).
+//  3.3, 3.4). SDK-free, so the whole pipeline runs in the unit tests; the
+//  processes, the disk, the clock and the mount table come with the settings,
+//  and so does the publish target (the provider).
 //
-//  One load, on the loader's serial queue (also the read lane):
+//  One load, on the loader's lane, one step at a time:
 //   1. `version --json` (when not yet passed, after a failure, or on a
 //      recheck): the integer schema gate (IntakeVersionGate), then `cli` and
 //      `commands` into CliConfig (cliVersion, cliListsCommands) and into
@@ -68,7 +68,7 @@
 //  Watch set (B4, IntakeWatchSet): after every load attempt and every
 //  remount, the candidates (LoaderSettings::watchFolders, the income
 //  folders, the parent of every root_path of the last good load) are
-//  resolved and reduced on the loader queue (lstat/readlink only on local
+//  resolved and reduced on the loader's lane (lstat/readlink only on local
 //  paths, decided from the mount table, read again with MNT_NOWAIT right
 //  before: a share that mounted during the load is not taken for a local
 //  folder), and onWatchSet gets the stream paths only when they differ from
@@ -125,7 +125,7 @@
 //  with links configured the start of every load and relink()) reads each
 //  link with that fresh table
 //  (readShareLink, on the
-//  loader queue: local lstat/readlink only, never inside a network mount)
+//  loader's lane: local lstat/readlink only, never inside a network mount)
 //  and builds the aliases from both (MountAliases::build(mounts, links)).
 //  relink() is that read and nothing else: the same table publishes
 //  nothing; a changed one rebuilds the last load's keys and publishes them
@@ -154,15 +154,15 @@
 //  colours only through the visuals of the published snapshot.
 //
 //  Shutdown (on_quit, PLAN.md 3.2): sets the cancel flag, kills the
-//  read-lane processes and closes the lane (ProcessRunner::closeReadLane),
+//  read-lane processes and closes that lane (ProcessService::closeReadLane),
 //  so a call already on its way to the runner is never spawned. It never
-//  waits for the loader queue, which may sit in a slow share call. Nothing
+//  waits for the loader's lane, which may sit in a slow share call. Nothing
 //  is published after it. Only read-only calls run here, so nothing else is
 //  left running.
 //
 //  Thread-safety: every public method may be called from any thread. The
-//  publish, load-finished and status-changed handlers run on the loader
-//  queue.
+//  publish, load-finished and status-changed handlers run on the
+//  loader's lane.
 //
 //  Lifetime: queued work and pending CLI completions keep the loader's state
 //  alive after the IntakeLoader object is destroyed; the destructor calls
@@ -177,19 +177,19 @@
 #include <string>
 #include <vector>
 
+#include "common/Executor.h"
+#include "intake/IntakeCliRunner.h"
 #include "intake/IntakeCommandArgs.h"
 #include "intake/IntakeDecorationMap.h"
 #include "intake/IntakeLibraryIndex.h"
 #include "intake/IntakeLoadPolicy.h"
 #include "intake/IntakeMountAliases.h"
-#include "IntakeNames.h"
-#include "IntakeProcess.h"
 #include "intake/IntakeSidecarMembers.h"
 #include "intake/IntakeView.h"
 #include "intake/IntakeWatchFilter.h"
 #include "intake/IntakeWatchSet.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 enum class PublishReason {
     Load,       // a successful status load
@@ -221,12 +221,12 @@ struct WatchHandover {
     // (IntakeWatcher::restart); otherwise IntakeWatcher::setPaths.
     bool restart = false;
 };
-// Runs on the loader queue, never after shutdown().
+// Runs on the loader's lane, never after shutdown().
 using WatchSetHandler = std::function<void(const WatchHandover &handover)>;
 // The current FSEvents event id (FSEventsGetCurrentEventId); runs on the
-// loader queue.
+// loader's lane.
 using EventIdReader = std::function<WatchEventId()>;
-// B6: runs on the loader queue with the records of every successful
+// B6: runs on the loader's lane with the records of every successful
 // `status` load, after the mount aliases and before the snapshot is built,
 // so per-root state the loader does not own (IntakeRecord::lastError, from
 // IntakeRootErrors) reaches the visuals and the load diff.
@@ -236,6 +236,13 @@ using RecordAnnotator =
     std::function<void(std::vector<IntakeRecord> &records, std::chrono::steady_clock::time_point statusStarted)>;
 
 struct LoaderSettings {
+    // The system the loader runs on; all of it is required.
+    std::shared_ptr<Executor> executor;        // makes the loader's lane
+    std::shared_ptr<ProcessService> processes; // the loader's own: shutdown() closes its read lane
+    CliHost host;                              // its style is that of every path here
+    std::function<std::chrono::steady_clock::time_point()> now;
+    SidecarFileAccess *files = nullptr;        // must outlive the loader
+
     // cliPath, bunPath, rulesDir and baseEnvironment (a main-thread
     // processEnvironmentSnapshot()). cliVersion and cliListsCommands are the
     // loader's to fill in.
@@ -243,8 +250,7 @@ struct LoaderSettings {
     IntakePalette palette;
     ProcessLimits limits;            // read-lane budgets; the defaults are production's
     double memberLoadSeconds = 10.0; // member I/O deadline per load
-    MountReader readMounts;          // empty: no mounts; runs on the loader queue
-    SidecarFileAccess *files = nullptr; // null: posixSidecarFileAccess(); must outlive the loader
+    MountReader readMounts;          // empty: no mounts; runs on the loader's lane
     PublishHandler publish;
     LoadFinishedHandler onLoadFinished; // optional: after every load attempt
     StatusChangedHandler onStatusChanged; // optional (B5: the preferences page)
@@ -253,8 +259,8 @@ struct LoaderSettings {
     WatchSetHandler onWatchSet;         // optional
     // B11: the share_links setting (absolute, lexically clean: parseShareLinks).
     std::vector<std::string> shareLinks;
-    LinkReader readLink;                // empty: posixLinkReader (local paths only); the watch set and
-                                        // the share links
+    LinkReader readLink;                // for the watch set and the share links, local paths only;
+                                        // empty: no link is resolved
     EventIdReader currentEventId;       // empty: every stream starts from now (kWatchSinceNow)
     RecordAnnotator annotateRecords;    // optional (B6)
 };
@@ -269,7 +275,7 @@ public:
     // Starts a load, or queues one more after the running one.
     // `recheckVersion` runs `version` (and `income`) again even when it
     // passed before. The member pass lists every directory (no reuse).
-    // `served` (optional; B5 "Reload now") runs once on the loader queue,
+    // `served` (optional; B5 "Reload now") runs once on the loader's lane,
     // with the status then, when the load attempt that serves this request
     // ends: the next one to start (a NotConfigured attempt included), never
     // the one already running. A load discarded by reconfigure() hands it
@@ -320,4 +326,4 @@ private:
     std::shared_ptr<Impl> impl_;
 };
 
-} // namespace intake
+JL_COMPONENT_END

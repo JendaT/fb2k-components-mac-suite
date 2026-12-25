@@ -26,12 +26,12 @@
 #include "../Core/IntakeEnvironment.h"
 #include "intake/IntakeDoctor.h"
 #include "intake/IntakeErrorMap.h"
-#include "../Core/IntakeLoader.h"
+#include "../Core/IntakeLoaderServices.h"
 #include "intake/IntakeLog.h"
 #include "intake/IntakeSetupModel.h"
 #include "intake/IntakeTint.h"
 #include "intake/IntakeVersionGate.h"
-#include "../Core/IntakeWatcher.h"
+#include "../Core/IntakeWatchStreams.h"
 
 #include <algorithm>
 #include <atomic>
@@ -152,6 +152,7 @@ public:
         // watcher's queue. It reads only the driver's own snapshot, and
         // stop() clears it together with the handler.
         watcher_ = std::make_shared<IntakeWatcher>(
+            watchHostOnMac(),
             [loaderSlot](WatchBatch batch) {
                 if (IntakeLoader *loader = *loaderSlot) {
                     loader->reloadForChanges(std::move(batch.directories), batch.rescan);
@@ -160,7 +161,7 @@ public:
             WatcherOptions(), [](const std::vector<AutoScanEvent> &events) { autoScanSink(events); });
 
         cli_ = chosenCli(settings_);
-        LoaderSettings ls;
+        LoaderSettings ls = loaderSettingsOnMac();
         ls.cli = cliConfig();
         ls.readMounts = [] { return readMountTable(); };
         ls.publish = [](std::shared_ptr<const IntakeView> view, bool invalidateAll, PublishReason reason) {
@@ -211,7 +212,7 @@ public:
         };
         // Taken before each `status` call: a stream started from it replays
         // what that call may have missed (IntakeWatcher).
-        ls.currentEventId = [] { return static_cast<WatchEventId>(FSEventsGetCurrentEventId()); };
+        ls.currentEventId = &currentWatchEventId;
         loader_ = std::make_unique<IntakeLoader>(std::move(ls));
         loaderForWatcher_ = loader_.get();
 

@@ -46,7 +46,7 @@
 JL_COMPONENT_BEGIN(intake)
 
 // An FSEventStreamEventId. kWatchSinceNow (kFSEventStreamEventIdSinceNow,
-// checked in IntakeWatcher.mm) starts a stream from its creation, with no
+// checked in IntakeWatchStreams.mm) starts a stream from its creation, with no
 // history.
 using WatchEventId = uint64_t;
 constexpr WatchEventId kWatchSinceNow = ~WatchEventId(0);

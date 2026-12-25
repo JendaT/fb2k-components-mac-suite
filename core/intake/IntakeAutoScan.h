@@ -152,7 +152,7 @@
 JL_COMPONENT_BEGIN(intake)
 
 // FSEventStreamEventFlags bits the filter reads, copied from FSEvents.h so
-// this module needs no CoreServices (IntakeWatcher.mm checks them).
+// this module needs no CoreServices (IntakeWatchStreams.mm checks them).
 namespace fsevent {
 inline constexpr uint32_t kMustScanSubDirs = 0x00000001;
 inline constexpr uint32_t kUserDropped = 0x00000002;

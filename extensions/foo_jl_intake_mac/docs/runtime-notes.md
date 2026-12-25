@@ -233,8 +233,9 @@ or `[]` is 2; otherwise 1. A truncated or empty output is `E_NO_CLI`.
 
 ## Watching for changes (FSEvents)
 
-[`core/intake/IntakeWatchSet.h`, `src/Core/IntakeWatcher.h`, `core/intake/IntakeWatchFilter.h`,
-`core/intake/IntakeDebounce.h`, `src/Core/IntakeLoader.h`]
+[`core/intake/IntakeWatchSet.h`, `core/intake/IntakeWatcher.h`,
+`src/Core/IntakeWatchStreams.h`, `core/intake/IntakeWatchFilter.h`,
+`core/intake/IntakeDebounce.h`, `core/intake/IntakeLoader.h`]
 
 **What is watched.** After every load attempt and every remount the loader
 builds the watch set from:
@@ -565,7 +566,7 @@ probe, 2026-11-15). What the component does with them:
 ## Share links
 
 [`core/intake/IntakeWatchSet.h` (readShareLink), `core/intake/IntakeMountAliases.h`,
-`src/Core/IntakeLoader.h`; doc 04 "Share links"]
+`core/intake/IntakeLoader.h`; doc 04 "Share links"]
 
 After the plorg migration ([`docs/shadow-link.md`](../../../docs/shadow-link.md))
 foobar2000 keeps share tracks as `file://<link>/<rel>` under a local
