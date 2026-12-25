@@ -2,6 +2,7 @@
 
 #include "album_art/ArtMenu.h"
 #include "album_art/HeroImageSet.h"
+#include "album_art/HeroText.h"
 #include "album_art/PanelOptions.h"
 #include "common/Executor.h"
 #include "common/Observers.h"
@@ -11,8 +12,6 @@ JL_COMPONENT_BEGIN(album_art)
 
 // A track of the host: the same one if the pointers are equal. The last copy lets go of it.
 using PanelTrack = std::shared_ptr<const void>;
-
-struct HeroText { std::string title, artist, album; bool operator==(const HeroText&) const = default; };
 
 // One fetch, with its place in the shutdown gate and its hold on the track, which both go with the last reference. Worker.
 struct PanelFetch {
@@ -60,10 +59,10 @@ struct PanelView {
     virtual bool heroShowsTrack() const = 0;                       // and not "Not Playing"
     virtual void setHeroText(const HeroText& text) = 0;
     virtual void setHeroPages(const std::vector<std::string>& names, std::size_t current) = 0;
-    // null, null: the placeholder. The view then drops the pages by itself; no setHeroPages comes.
+    // null, null: the placeholder. HeroViewModel then drops the pages by itself; no setHeroPages comes.
     virtual void showHeroArt(const AnyPicture& art, const AnyPicture& cover, HeroTransition transition) = 0;
     virtual void showHeroCover(const AnyPicture& cover, HeroTransition transition) = 0;
-    // The placeholder and the text "Not Playing", without pages. Neither setHeroText nor setHeroPages comes.
+    // The placeholder and the text "Not Playing", without pages: HeroViewModel's too. Neither setHeroText nor setHeroPages comes.
     virtual void showNoTrack(HeroTransition transition) = 0;
 
     virtual void showImage(const AnyPicture& picture) = 0;            // null: none

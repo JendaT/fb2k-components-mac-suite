@@ -12,10 +12,11 @@
 //  click leaves the playlist's keys working. A Slideshow timer steps by
 //  itself while the gate in album_art/SlideshowGate.h allows it.
 //
-//  SDK-free (AppKit, QuartzCore and the pure Core headers), so the offscreen
-//  renders build it standalone (Tests/Render). The controller owns the data:
-//  it hands over decoded images, the palette and backdrops, the text and the
-//  page names, and the view tells it about steps, ticks and visibility.
+//  SDK-free, so the offscreen renders build it standalone (Tests/Render). The
+//  controller owns the data: it hands over decoded images, the palette and
+//  backdrops, the text and the page names, and the view tells it about steps,
+//  ticks and visibility. What it decides lives in album_art/HeroViewModel.h,
+//  HeroLook.h and HeroGestures.h; the layers and controls are here.
 //
 //  Geometry comes from album_art/HeroLayout.h and is set in -layout with implicit
 //  animations off, so a live resize never animates and never recomputes an
