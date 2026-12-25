@@ -42,6 +42,130 @@ Zoom can be switched off in Preferences > Zoom. **Fine detail for deep zoom** (o
 
 Every style can show **Stereo** (L and R apart) or **Mono** (both mixed into one). **Split** draws L above and R below one centre line, each at twice the height of a Stereo lane: Layered and Classic up to each channel's peak, Simple with each channel's larger excursion and its core.
 
+### GPU Designs
+
+Settings start with a **Category**. Classic, the default, holds the styles above. The other six hold 20 animated designs that draw the waveform, the cursor and the background as one picture, computed from the track's own spectrum, harmony, repeats and hits. Every picture below is the same track at the same moment.
+
+Seeking works the same in all of them, as do the hover readout, loudness summary, clip and phrase markers, time ruler and mixer. Zoom, the glass background, the level scale and the played-part settings belong to Classic.
+
+#### Light
+
+Lamps, lasers and lenses, with the cursor as the source of light.
+
+**Canyon Sun**: The cursor is the only sun in a dark canyon, and the waveform is the matter it lights. Light has a speed here, so every kick runs down the strip as a bright front.
+
+![Canyon Sun](images/waveform-designs/canyon-sun.webp)
+
+**Reference Beam**: A laser shines through a slit shaped like the track, and the strip shows the diffracted light. The played part is sharp and bright, the rest soft, and ripples spread from the cursor.
+
+![Reference Beam](images/waveform-designs/reference-beam.webp)
+
+**Branched Flow**: The cursor fires a sheet of light into the music still to come. It splits into branches like a river delta, and the branches follow the coming spectrum.
+
+![Branched Flow](images/waveform-designs/branched-flow.webp)
+
+**Polariscope**: The track presses on a bar of clear resin between two polarisers. The colours are the stress inside it: more fringes mean more level.
+
+![Polariscope](images/waveform-designs/polariscope.webp)
+
+**Light Band**: A lacquer disc is cut from the track and lit by one lamp at the stylus. Diffraction rings cover the played grooves; the uncut lacquer ahead stays black.
+
+![Light Band](images/waveform-designs/light-band.webp)
+
+#### Signal
+
+Instruments that listen: radio, sonar and particle detectors.
+
+**Dedispersion**: The unplayed track is a radio signal that has crossed a galaxy, with every hit smeared into a curve. The cursor swings the curves upright, and behind it the beats stand as clean lines.
+
+![Dedispersion](images/waveform-designs/dedispersion.webp)
+
+**Towfish**: A side-scan sonar survey. The waveform is the black water under the fish, the spectrum is the seabed beside it, and the part ahead is only a chart.
+
+![Towfish](images/waveform-designs/towfish.webp)
+
+**Event Display**: A particle beam crosses a bubble chamber. Every hit is a collision that throws out curling tracks: wide arcs for bass, tight spirals for highs.
+
+![Event Display](images/waveform-designs/event-display.webp)
+
+#### Matter
+
+Fluid, growth and ice that the cursor changes for good.
+
+**Hysteresis**: Black magnetic fluid in the shape of the track. The cursor is a magnet: ahead of it the fluid is a calm mirror, behind it a forest of spikes that stay.
+
+![Hysteresis](images/waveform-designs/hysteresis.webp)
+
+**Plasmodium**: The track is food on a plate and the cursor is the growing edge of a slime mould. Behind it the veins thin out to the ones it needs, and they pulse with the bass.
+
+![Plasmodium](images/waveform-designs/plasmodium.webp)
+
+**Draft**: A sheet of sea ice seen from the side; its depth is the loudness. The cursor breaks it into crystals, and sunlight falls through the rubble behind.
+
+![Draft](images/waveform-designs/draft.webp)
+
+#### Structure
+
+How the track is built: repeats, harmony and form.
+
+**Rhyme Vault**: Every arch joins two moments of the track that sound alike. The cursor lights the arches that lead from the passage playing now.
+
+![Rhyme Vault](images/waveform-designs/rhyme-vault.webp)
+
+**Light Cone**: A landscape of every possible excerpt of the track, short ones at the bottom and long ones at the top, coloured by harmony. The present is a horn that opens upward from the cursor.
+
+![Light Cone](images/waveform-designs/light-cone.webp)
+
+**Ringing the Changes**: The twelve notes of the scale are twelve silk strands that may only swap places with a neighbour. The track becomes a braided rope, and you can watch a key change being plaited.
+
+![Ringing the Changes](images/waveform-designs/changes.webp)
+
+**Slit**: Each pixel column is a slice of a different fractal. The harmony picks which one, so the strip shows the path the music takes through them.
+
+![Slit](images/waveform-designs/slit.webp)
+
+#### Arcade
+
+Particles, falling grains and grass that react to every hit.
+
+**Formation**: The waveform is a docked fleet of bullets. Every hit fires a volley that opens into a turning figure, then drops back in and builds the played wave.
+
+![Formation](images/waveform-designs/formation.webp)
+
+**Assay**: The unplayed track is raw ore. The cursor cuts it into grains that fall and settle in layers: bass at the bottom, mids above, highs on top.
+
+![Assay](images/waveform-designs/assay.webp)
+
+**One Wind**: A meadow where every blade is one moment of the track. Each gust at the cursor also bends the grass in every other passage that sounds like now.
+
+![One Wind](images/waveform-designs/one-wind.webp)
+
+#### Craft
+
+Ink on water and thread on a loom.
+
+**Raked Ink**: The track floats as bands of ink on a marbling bath. The cursor is the stylus, and every hit it passes is pulled through the ink.
+
+![Raked Ink](images/waveform-designs/raked-ink.webp)
+
+**Bar Loom**: The track is folded at its bar length and woven: across is the whole track, down is one bar. A steady kick makes even bands, and a fill shows as a flaw in the cloth.
+
+![Bar Loom](images/waveform-designs/bar-loom.webp)
+
+#### Settings of a design
+
+![Settings of the Draft design: category, design, quality and sliders](images/waveform-settings-designs.png)
+
+- **Quality**: High (the default) draws about 60 frames a second at the screen's full resolution. Normal draws half as many frames at a slightly lower resolution, to save energy. It applies to all designs.
+- **Sliders**: each design has its own, eight at most, and a **Reset to Defaults** button. Changes show at once.
+
+#### Good to know
+
+- The designs need more analysis than Classic. A new track gets it in the same pass as its waveform; a track whose waveform is already cached is read once more in the background. It is cached beside the waveform, about 1-2 MB a track. Nothing extra is analysed while Classic is chosen.
+- Classic is drawn instead for live streams, on a Mac without Metal, and when a design fails to draw.
+- A design stops drawing while paused, once it has settled, and while its window is hidden. Ten seconds after it goes out of use its memory is freed.
+- The designs need more energy than Classic, and some more than others.
+
 ### Controls (the cog)
 
 Hovering the waveform shows a cog at the bottom right. Its menu picks the controls (also in Preferences > Overlays, "Controls on hover") and the zoom's follow mode:
@@ -149,6 +273,7 @@ Access settings via **Preferences > Display > Waveform Seekbar**
 
 | Card | Setting | Default |
 |------|---------|---------|
+| Category | Classic, or a category of GPU designs with its Design, Quality and sliders | Classic; High |
 | Appearance | Style, Body tint, Gradient bands, Channels, Colours, Use, Glass background | Two-tone, off, 8, Stereo, P4 white, System, off |
 | Scales | Time ruler, Level scale | off, on |
 | Overlays | Text size, Readout on hover, Elapsed time on the cursor, Loudness summary, Clip markers | 14 pt, on, off, on hover, on (67 %) |
@@ -194,6 +319,7 @@ splitter horizontal style=thin
 
 - Core Graphics: layers cached as alpha masks per track and size, coloured per theme
 - Frames redraw only the played boundary, cursor and overlays (60 FPS timer)
+- GPU designs: Metal, in a layer below the overlays; see [GPU-RENDERERS.md](../extensions/foo_jl_wave_seekbar_mac/docs/GPU-RENDERERS.md)
 
 ### Mixer DSP
 

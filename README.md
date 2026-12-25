@@ -73,8 +73,22 @@ Waveform seekbar with per-track loudness analysis. This one was my favorite, a n
 |----------|----------|
 | ![Waveform Seekbar in the Layered style with Split channels, the hover readout and the loudness summary](docs/images/waveform-layered-split.png)<br>![Waveform Seekbar in the Two-tone style (P31 green) with Split channels](docs/images/waveform-twotone-split.png)<br>![Waveform Seekbar in the Glow style with Split channels](docs/images/waveform-glow-split.png)<br>![Waveform Seekbar in the Heat style with Split channels](docs/images/waveform-heat-split.png)<br>![Waveform Seekbar in the Classic Solid style](docs/images/waveform-classic-solid.png) | ![Waveform Settings](docs/images/waveform-settings-v3.png) |
 
+**GPU designs** (6 of 20, new in 2.2):
+
+| | |
+|---|---|
+| Canyon Sun<br>(Light) | ![Canyon Sun](docs/images/waveform-designs/canyon-sun.webp) |
+| Towfish<br>(Signal) | ![Towfish](docs/images/waveform-designs/towfish.webp) |
+| Hysteresis<br>(Matter) | ![Hysteresis](docs/images/waveform-designs/hysteresis.webp) |
+| Light Cone<br>(Structure) | ![Light Cone](docs/images/waveform-designs/light-cone.webp) |
+| One Wind<br>(Arcade) | ![One Wind](docs/images/waveform-designs/one-wind.webp) |
+| Raked Ink<br>(Craft) | ![Raked Ink](docs/images/waveform-designs/raked-ink.webp) |
+
+[All 20 designs](docs/waveform.md#gpu-designs)
+
 **Features:**
 - Layered style: peak envelope around a momentary loudness body on a dBFS axis, tinted by the spectral balance
+- 20 animated GPU designs in six categories, each with its own settings; High or Normal quality
 - Simple (Two-tone, Glow, Heat) and Classic (Heat map, Rainbow, Solid) styles; stereo, mono or split (L up, R down)
 - Hover readout (LUFS-S, peak, crest, correlation, Lo/Mid/Hi) and click-to-seek
 - Loudness summary: integrated, LRA, true peak, PLR, clip count; clip markers

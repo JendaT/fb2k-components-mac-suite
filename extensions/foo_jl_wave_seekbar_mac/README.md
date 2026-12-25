@@ -20,6 +20,32 @@ An interactive waveform display and seekbar for foobar2000 macOS.
 
 ![Waveform Seekbar in the Classic Solid style](../../docs/images/waveform-classic-solid.png)
 
+GPU designs, 6 of 20 ([all of them](../../docs/waveform.md#gpu-designs)):
+
+Canyon Sun (Light)
+
+![Canyon Sun](../../docs/images/waveform-designs/canyon-sun.webp)
+
+Towfish (Signal)
+
+![Towfish](../../docs/images/waveform-designs/towfish.webp)
+
+Hysteresis (Matter)
+
+![Hysteresis](../../docs/images/waveform-designs/hysteresis.webp)
+
+Light Cone (Structure)
+
+![Light Cone](../../docs/images/waveform-designs/light-cone.webp)
+
+One Wind (Arcade)
+
+![One Wind](../../docs/images/waveform-designs/one-wind.webp)
+
+Raked Ink (Craft)
+
+![Raked Ink](../../docs/images/waveform-designs/raked-ink.webp)
+
 ## Requirements
 
 - foobar2000 for Mac 2.x
