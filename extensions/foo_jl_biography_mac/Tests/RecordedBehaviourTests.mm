@@ -6,12 +6,11 @@
 //  what comes of it. Compares the database with the one on record. With --record the program writes that one and
 //  stored.json anew; do that only when the behaviour is meant to change.
 //
-//  Nothing here reaches the network or the user's folders: every session gets RecordedProtocol and no cache, and
+//  Nothing here reaches the network or the user's folders: LocalNetwork.h answers every session, and
 //  run_tests.sh renames NSSearchPathForDirectoriesInDomains to the function below.
 //
 
 #import <Foundation/Foundation.h>
-#import <objc/runtime.h>
 #import <sqlite3.h>
 #import "../src/API/BiographySources.h"
 #import "../src/API/SecretConfig.h"
@@ -19,6 +18,7 @@
 #import "../src/Core/BiographyData.h"
 #import "../src/Core/BiographyFetcher.h"
 #import "Bridge.h"
+#import "LocalNetwork.h"
 #include "biography/BiographyText.h"
 
 static int g_failures = 0;
@@ -52,56 +52,18 @@ static NSString *text(const std::optional<std::string> &value) { return value ? 
 
 static NSMutableArray<NSDictionary *> *g_replies;    // what the server says, in order
 static NSMutableArray<NSDictionary *> *g_requests;   // what was asked
-static NSURLSessionConfiguration *g_configuration;   // of the last session made
 static NSString *g_cancelAt;                         // the fetcher's request is cancelled when an address with this is asked
 
-@interface RecordedProtocol : NSURLProtocol
-@end
-
-@implementation RecordedProtocol
-+ (BOOL)canInitWithRequest:(NSURLRequest *)request { return YES; }
-+ (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request { return request; }
-- (void)startLoading {
-    NSDictionary *reply = @{};
-    if (g_cancelAt && [self.request.URL.absoluteString containsString:g_cancelAt]) [[BiographyFetcher shared] cancelCurrentRequest];
-    @synchronized (RecordedProtocol.class) {
-        [g_requests addObject:@{@"url": self.request.URL.absoluteString, @"method": self.request.HTTPMethod,
-                                @"accept": [self.request valueForHTTPHeaderField:@"Accept"] ?: @""}];
-        if (g_replies.count > 0) {
-            reply = g_replies.firstObject;
-            [g_replies removeObjectAtIndex:0];
-        }
+static NSDictionary *replyTo(NSURLRequest *request) {
+    if (g_cancelAt && [request.URL.absoluteString containsString:g_cancelAt]) [[BiographyFetcher shared] cancelCurrentRequest];
+    @synchronized (LocalProtocol.class) {
+        [g_requests addObject:@{@"url": request.URL.absoluteString, @"method": request.HTTPMethod,
+                                @"accept": [request valueForHTTPHeaderField:@"Accept"] ?: @""}];
+        if (g_replies.count == 0) return @{};
+        NSDictionary *reply = g_replies.firstObject;
+        [g_replies removeObjectAtIndex:0];
+        return reply;
     }
-    if (reply[@"failure"]) {
-        [self.client URLProtocol:self didFailWithError:
-            [NSError errorWithDomain:NSURLErrorDomain code:[reply[@"failure"] integerValue]
-                            userInfo:@{NSLocalizedDescriptionKey: @"no luck"}]];
-        return;
-    }
-    NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:self.request.URL
-                                                              statusCode:[reply[@"status"] ?: @200 integerValue]
-                                                             HTTPVersion:@"HTTP/1.1"
-                                                            headerFields:@{@"Content-Type": @"application/json"}];
-    [self.client URLProtocol:self didReceiveResponse:response cacheStoragePolicy:NSURLCacheStorageNotAllowed];
-    [self.client URLProtocol:self didLoadData:[reply[@"body"] ?: @"" dataUsingEncoding:NSUTF8StringEncoding]];
-    [self.client URLProtocolDidFinishLoading:self];
-}
-- (void)stopLoading {}
-@end
-
-static void answerAllSessions() {
-    Class meta = object_getClass(NSURLSession.class);
-    SEL selector = @selector(sessionWithConfiguration:delegate:delegateQueue:);
-    Method method = class_getInstanceMethod(meta, selector);
-    using Make = NSURLSession *(*)(id, SEL, NSURLSessionConfiguration *, id<NSURLSessionDelegate>, NSOperationQueue *);
-    Make original = reinterpret_cast<Make>(method_getImplementation(method));
-    method_setImplementation(method, imp_implementationWithBlock(^(id self, NSURLSessionConfiguration *configuration, id<NSURLSessionDelegate> delegate,
-                                                                   NSOperationQueue *queue) {
-        configuration.protocolClasses = @[RecordedProtocol.class];
-        configuration.URLCache = nil;    // the shared one makes a folder in ~/Library/Caches
-        g_configuration = configuration;
-        return original(self, selector, configuration, delegate, queue);
-    }));
 }
 
 /// The keys come from SecretConfig.h and must not get into a fixture or a log.
@@ -183,7 +145,7 @@ static BiographyData *dataFrom(NSDictionary *in) {
 
 /// New sources for each case: used ones would wait for their limits.
 static NSDictionary *asked(NSDictionary *in) {
-    @synchronized (RecordedProtocol.class) {
+    @synchronized (LocalProtocol.class) {
         g_replies = [in[@"replies"] mutableCopy];
         g_requests = [NSMutableArray array];
     }
@@ -212,7 +174,7 @@ static NSDictionary *asked(NSDictionary *in) {
 
     NSMutableArray *requests = [NSMutableArray array];
     NSMutableDictionary *headers = [g_configuration.HTTPAdditionalHeaders mutableCopy];
-    @synchronized (RecordedProtocol.class) {
+    @synchronized (LocalProtocol.class) {
         for (NSDictionary *r in g_requests) {
             [requests addObject:[NSString stringWithFormat:@"%@ %@", r[@"method"], withoutKeys(r[@"url"])]];
             if ([r[@"accept"] isEqual:@"application/json"]) headers[@"Accept"] = r[@"accept"];
@@ -359,7 +321,7 @@ static void testDatabase(BOOL record) {
 
 /// The biography, and the number of requests it took.
 static BiographyData *fetched(NSString *artist, NSArray<NSDictionary *> *replies, NSUInteger *requests) {
-    @synchronized (RecordedProtocol.class) {
+    @synchronized (LocalProtocol.class) {
         g_replies = [replies mutableCopy];
         g_requests = [NSMutableArray array];
     }
@@ -375,7 +337,7 @@ static BiographyData *fetched(NSString *artist, NSArray<NSDictionary *> *replies
         printf("FAIL no answer from the fetcher\n");
         exit(1);
     }
-    @synchronized (RecordedProtocol.class) { *requests = g_requests.count; }
+    @synchronized (LocalProtocol.class) { *requests = g_requests.count; }
     return result;
 }
 
@@ -415,6 +377,7 @@ int main(int argc, const char *argv[]) {
         const BOOL record = argc > 1 && strcmp(argv[1], "--record") == 0;
         const BOOL hadCacheFolder = hasCacheFolder();
         answerAllSessions();
+        g_answer = ^(NSURLRequest *request) { return replyTo(request); };
         testRequests();
         testDatabase(record);
         testCancelledLookupIsStored();

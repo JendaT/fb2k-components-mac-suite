@@ -7,7 +7,7 @@
 
 #import "ArtistImageCache.h"
 #import "ArtistGalleryData.h"
-#import "BiographyAPIConstants.h"
+#import "../API/BiographyAPIConstants.h"
 #include "biography/CacheKeys.h"
 #import <ImageIO/ImageIO.h>
 #import <CoreServices/CoreServices.h>

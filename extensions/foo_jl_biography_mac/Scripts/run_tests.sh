@@ -32,7 +32,7 @@ compile() {
     core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall -DJL_OBJC_PREFIX=foo_jl_biography \
         -DNSSearchPathForDirectoriesInDomains=BiographyTestFolders "-DJL_FIXTURES=\"$fixtures\"" \
         "$PROJECT_DIR/Tests/${name}Tests.mm" "${sources[@]}" "$CORE_ROOT/shared/mac/MacBridge.mm" \
-        -framework Cocoa -framework QuartzCore -lsqlite3 \
+        -framework Cocoa -framework QuartzCore -framework ImageIO -framework CoreServices -lsqlite3 \
         -o "$TEST_BUILD_DIR/$name"
     TESTS+=("$TEST_BUILD_DIR/$name")
 }
@@ -42,6 +42,9 @@ CORE_MAC=("$CORE_ROOT"/shared/mac/{MacHttp,MacExecutor}.mm "$CORE_ROOT/shared/ma
 compile ArtistGalleryData "$PROJECT_DIR/Tests/fixtures" Core/ArtistGalleryData.mm Core/ArtistImage.mm
 compile RecordedBehaviour "$CORE_FIXTURES" API/BiographySources.mm Core/BiographyCache.mm Core/BiographyData.mm \
     Core/BiographyFetcher.mm Core/BiographyRequest.mm "${CORE_MAC[@]}"
+compile Lookup "$CORE_FIXTURES" API/BiographySources.mm Core/BiographyCache.mm Core/BiographyData.mm \
+    Core/BiographyFetcher.mm Core/BiographyRequest.mm Core/ArtistGalleryCoordinator.mm Core/ArtistGalleryData.mm \
+    Core/ArtistImage.mm Core/ArtistImageCache.mm "${CORE_MAC[@]}"
 # Without ArtistImageCache: the test has one that downloads nothing.
 compile ViewLayout "$CORE_FIXTURES" UI/ArtistGalleryView.mm UI/BiographyContentView.mm UI/BiographyEmptyView.mm \
     UI/BiographyErrorView.mm UI/BiographyLoadingView.mm UI/LightboxWindowController.mm Core/ArtistImage.mm \
