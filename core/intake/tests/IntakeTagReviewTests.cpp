@@ -808,6 +808,22 @@ static void testChoicesFile() {
     CHECK(!o.choicesFile().ok && !o.applyState().enabled, "an unknown files_from: no file, Apply disabled");
 }
 
+// The CLI compares expect with the file's tag, so a NUL inside a value must not cut it.
+static void testChoicesFileNul() {
+    g_context = "choices-nul";
+    const char *kReply = R"JSON([{"id": "itk_000a0003", "files_from": "library", "album": [], "tracks": [{"path": "1.flac", "fields": [
+        {"field": "TITLE", "current": ["Artist One\u0000Artist Two"], "candidates": []},
+        {"field": "ARTIST", "current": ["a\u0000b"], "candidates": []}]}]}])JSON";
+    TagReviewModel m;
+    m.open(parsed(jsonText(kReply)));
+    m.pickTyped("1.flac", "TITLE", "x");
+    m.pickTyped("1.flac", "ARTIST", "y");
+    const TagChoicesFile file = m.choicesFile();
+    CHECK(file.ok && file.changes == 2, "two changes");
+    CHECK(file.json.find(R"("expect":["Artist One\u0000Artist Two"])") != std::string::npos, "a long ASCII value stays whole");
+    CHECK(file.json.find(R"("expect":["a\u0000b"])") != std::string::npos, "a short one too");
+}
+
 static void testApplyStateAndUndo() {
     g_context = "apply-undo";
     struct Row {
@@ -1024,6 +1040,7 @@ TEST(suite) {
     testMerge();
     testStoredChoices();
     testChoicesFile();
+    testChoicesFileNul();
     testApplyStateAndUndo();
     testTagApplyReply();
     testWindowHelpers();
