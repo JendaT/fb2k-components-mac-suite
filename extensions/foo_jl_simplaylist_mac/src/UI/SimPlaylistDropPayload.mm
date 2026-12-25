@@ -43,20 +43,12 @@ NSArray<NSNumber *> *numbersOf(const std::vector<std::uint32_t> &values) {
     return out;
 }
 
-NSArray<NSURL *> *urlsOf(const std::vector<std::string> &addresses) {
-    NSMutableArray<NSURL *> *out = [NSMutableArray arrayWithCapacity:addresses.size()];
-    for (const std::string &address : addresses) {
-        if (NSURL *url = [NSURL URLWithString:jl::ns(address)]) [out addObject:url];
-    }
-    return out;
-}
-
 class PasteboardReader final : public DropReader {
 public:
     PasteboardReader(NSPasteboard *pasteboard, NSDictionary *localDragData) : _pb(pasteboard), _localDragData(localDragData) {}
 
-    // The files or web URLs taken, as the pasteboard gave them: a file's may name it by reference.
-    NSArray<NSURL *> *urls = nil;
+    // The plan's urls as the system made them: a file's may name it by reference, and not every URL's text reads again.
+    NSMutableArray<NSURL *> *urls = [NSMutableArray array];
 
     std::optional<jl::drag::OrderedDrop> entities() override {
         const std::optional<jl_pb::OrderedDrop> read = jl_pb::readEntities(_pb);
@@ -120,11 +112,18 @@ public:
         return jl::str([_pb stringForType:NSPasteboardTypeString]);
     }
 
+    std::optional<std::string> url(const std::string &address) override {
+        NSURL *read = [NSURL URLWithString:jl::ns(address)];
+        if (!read) return std::nullopt;
+        [urls addObject:read];
+        return jl::str(read.absoluteString);
+    }
+
 private:
     bool offers(NSPasteboardType type) const { return [_pb.types containsObject:type]; }
 
     std::vector<std::string> keep(NSArray<NSURL *> *read) {
-        urls = read;
+        [urls setArray:read ?: @[]];
         std::vector<std::string> out;
         for (NSURL *url in read) out.push_back(jl::str(url.absoluteString));
         return out;
@@ -260,7 +259,7 @@ private:
     drop.move = plan->move;
     drop.paths = jl::ns(plan->paths);
     drop.subsongs = numbersOf(plan->subsongs);
-    drop.urls = reader.urls.count > 0 ? reader.urls : urlsOf(plan->urls);
+    drop.urls = reader.urls;
     drop.debugNotes = jl::ns(plan->debugNotes);
     return drop;
 }

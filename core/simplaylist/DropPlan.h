@@ -19,7 +19,7 @@ struct DropPlan {
     bool move = false;                                  // Capture
     std::vector<std::string> paths;                     // Paths, Locations
     std::vector<std::uint32_t> subsongs;                // Locations, index-aligned
-    std::vector<std::string> urls;                      // OrderedUrls, Urls
+    std::vector<std::string> urls;                      // OrderedUrls, Urls: as the reader's url() gave them, files and web URLs as they came
     // Console lines, to print before acting. A URL's has its scheme only: the rest may hold a signature.
     std::vector<std::string> notes;
     std::vector<std::string> debugNotes;                // to print only with debug rendering on, after the notes
@@ -44,6 +44,12 @@ struct DropReader {
     virtual std::optional<std::vector<std::string>> files() = 0;       // as URLs
     virtual std::optional<std::vector<std::string>> webUrls() = 0;
     virtual std::optional<std::string> text() = 0;
+
+    // An address of an entity list that isn't all local, of TIDAL's rows or of a text, as the import takes it; nothing
+    // if it doesn't read. Asked once for each, in order: its answers are the plan's urls. This one keeps a location on
+    // this computer as foobar2000 wrote it, whatever the form of its path. It doesn't read hosts in some scripts (Arabic,
+    // Hebrew, Thai, Indic, emoji), so a system that has a reader of its own answers with that.
+    virtual std::optional<std::string> url(const std::string& address);
 };
 
 // captured: the drag's source view is in this process and captured what it drags, which goes before everything else.

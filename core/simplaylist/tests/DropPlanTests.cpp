@@ -94,6 +94,42 @@ TEST(entities) {
     CHECK(!planDrop(o, false, false));
 }
 
+// A location on this computer stays as it was written: neither a Windows path nor a space makes a URL.
+TEST(localTracksBesideARemoteOne) {
+    for (const char* local : {R"(file://C:\Music\a.flac)", R"(file://C:\Music\a b.flac)", R"(file://\\nas\music\a.flac)", "file:///m/a b.flac", "mac-volume://ab/c d.flac"}) {
+        Offered o;
+        o.entityList = drag::OrderedDrop{{local, "tidal://track/1"}, {0, 0}, false, 1};
+        const auto p = planDrop(o, false, false);
+        CHECK(p && p->kind == Kind::OrderedUrls && (p->urls == Strings{local, "tidal://track/1"}));
+        CHECK(p && (p->notes == Strings{"[SimPlaylist] Entity list drop: 2 tracks, 1 left out"}));
+    }
+}
+
+TEST(theSystemReadsTheAddresses) {
+    struct Own final : DropReader {
+        std::optional<drag::OrderedDrop> entityList; std::optional<Strings> rows; std::optional<std::string> string;
+        std::optional<drag::OrderedDrop> entities() override { return entityList; }
+        std::optional<Payload> payload() override { return {}; }
+        std::optional<Strings> tidalRows() override { return rows; }
+        std::optional<Locations> locations() override { return {}; }
+        std::optional<Strings> files() override { return {}; }
+        std::optional<Strings> webUrls() override { return {}; }
+        std::optional<std::string> text() override { return string; }
+        std::optional<std::string> url(const std::string& s) override { return s == "tidal://no" ? std::nullopt : std::optional("read:" + s); }
+    };
+    const Strings read{"read:tidal://a", "read:tidal://b"};
+    Own o;
+    o.string = "tidal://a\n tidal://no \n tidal://b ";
+    auto p = planDrop(o, false, false);
+    CHECK(p && p->kind == Kind::Urls && p->urls == read);
+    o.rows = Strings{"tidal://a", "tidal://no", "tidal://b"};
+    p = planDrop(o, false, false);
+    CHECK(p && p->kind == Kind::OrderedUrls && p->urls == read);
+    o.entityList = drag::OrderedDrop{*o.rows, {0, 0, 0}, false, 0};
+    p = planDrop(o, false, false);
+    CHECK(p && p->kind == Kind::OrderedUrls && p->urls == read);
+}
+
 TEST(aPayloadThatDoesNotRead) {
     using State = DropReader::Payload::State;
     Offered o;

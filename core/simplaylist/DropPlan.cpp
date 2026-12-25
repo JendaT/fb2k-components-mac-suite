@@ -8,15 +8,20 @@ std::string schemeOf(std::string_view address) {
     const auto parts = url::splitLikeNSURL(address);
     return parts && !parts->scheme.empty() ? parts->scheme : "unknown";
 }
-std::vector<std::string> readable(const std::vector<std::string>& addresses) {
+std::vector<std::string> readable(DropReader& reader, const std::vector<std::string>& addresses) {
     std::vector<std::string> out;
     out.reserve(addresses.size());
     for (const std::string& one : addresses) {
-        if (auto clean = url::cleanLikeNSURL(one)) out.push_back(std::move(*clean));
+        if (auto url = reader.url(one)) out.push_back(std::move(*url));
     }
     return out;
 }
 std::string tracks(const char* what, std::size_t count) { return std::string("[SimPlaylist] ") + what + " drop: " + std::to_string(count) + " tracks"; }
+}
+
+std::optional<std::string> DropReader::url(const std::string& address) {
+    if (drag::isLocalLocation(address)) return address;
+    return url::cleanLikeNSURL(address);
 }
 
 bool isSupportedUrlText(std::string_view text) {
@@ -51,7 +56,7 @@ std::optional<DropPlan> planDrop(DropReader& reader, bool captured, bool copyKey
                 plan.subsongs = std::move(entities->subsongs);
                 return plan;
             }
-            if (auto urls = readable(entities->locations); !urls.empty()) return takeUrls(Kind::OrderedUrls, std::move(urls));
+            if (auto urls = readable(reader, entities->locations); !urls.empty()) return takeUrls(Kind::OrderedUrls, std::move(urls));
         } else if (entities->rejected > 0) {
             plan.notes.push_back("[SimPlaylist] Ignoring entity list drop with unexpected shape");
         }
@@ -77,7 +82,7 @@ std::optional<DropPlan> planDrop(DropReader& reader, bool captured, bool copyKey
     // The browser has ordered these: a sort by album artist and album would undo it.
     if (const auto rows = reader.tidalRows(); rows && !rows->empty()) {
         plan.notes.push_back(tracks("Tidal browser", rows->size()));
-        if (auto urls = readable(*rows); !urls.empty()) return takeUrls(Kind::OrderedUrls, std::move(urls));
+        if (auto urls = readable(reader, *rows); !urls.empty()) return takeUrls(Kind::OrderedUrls, std::move(urls));
     }
 
     // Before the files: these paths are in foobar2000's form already.
@@ -105,7 +110,7 @@ std::optional<DropPlan> planDrop(DropReader& reader, bool captured, bool copyKey
             for (std::string_view line : text::split(*text, "\n")) {
                 line = text::trim(line);
                 if (line.empty()) continue;
-                if (auto clean = url::cleanLikeNSURL(line)) urls.push_back(std::move(*clean));
+                if (auto url = reader.url(std::string(line))) urls.push_back(std::move(*url));
             }
         }
         if (!urls.empty()) plan.notes.push_back("[SimPlaylist] received string URL drop, scheme: " + schemeOf(urls.front()));
