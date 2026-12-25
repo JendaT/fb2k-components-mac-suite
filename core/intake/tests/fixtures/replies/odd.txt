@@ -1,0 +1,1394 @@
+# choices: <> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["","other"]},{"paths":[""],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":[]},{"expect":[""],"field":"TITLE","path":"01.wav","source":"user","value":[]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":[]}],"files_from":"library","releases":{"discogs":null,"mb":null}}
+# choices: named <> ok=true error=
+{"changes":[{"expect":[],"field":"X","path":"02.wav","source":"user","value":["x"]}],"files_from":"","releases":{"discogs":null,"mb":null}}
+# choices: < > ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":[" ","other"]},{"paths":[" "],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":[" "]},{"expect":[" "],"field":"TITLE","path":"01.wav","source":"user","value":["  "]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":[" "," "]}],"files_from":"library","releases":{"discogs":" ","mb":" "}}
+# choices: named < > ok=true error=
+{"changes":[{"expect":[],"field":"X ","path":" ","source":"user","value":["x"]}],"files_from":" ","releases":{"discogs":" ","mb":" "}}
+# choices: <plain> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["plain","other"]},{"paths":["plain"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["plain"]},{"expect":["plain"],"field":"TITLE","path":"01.wav","source":"user","value":["plainplain"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["plain","plain"]}],"files_from":"library","releases":{"discogs":"plain","mb":"plain"}}
+# choices: named <plain> ok=true error=
+{"changes":[{"expect":[],"field":"Xplain","path":"plain","source":"user","value":["x"]}],"files_from":"plain","releases":{"discogs":"plain","mb":"plain"}}
+# choices: <a/b> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["a/b","other"]},{"paths":["a/b"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["a/b"]},{"expect":["a/b"],"field":"TITLE","path":"01.wav","source":"user","value":["a/ba/b"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["a/b","a/b"]}],"files_from":"library","releases":{"discogs":"a/b","mb":"a/b"}}
+# choices: named <a/b> ok=true error=
+{"changes":[{"expect":[],"field":"Xa/b","path":"a/b","source":"user","value":["x"]}],"files_from":"a/b","releases":{"discogs":"a/b","mb":"a/b"}}
+# choices: <"q" \x5C \x08\x0C\x0A\x0D\x09 \x01\x1F\x7F> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F","other"]},{"paths":["\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F"]},{"expect":["\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F"],"field":"TITLE","path":"01.wav","source":"user","value":["\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F","\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F"]}],"files_from":"library","releases":{"discogs":"\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F","mb":"\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F"}}
+# choices: named <"q" \x5C \x08\x0C\x0A\x0D\x09 \x01\x1F\x7F> ok=true error=
+{"changes":[{"expect":[],"field":"X\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F","path":"\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F","source":"user","value":["x"]}],"files_from":"\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F","releases":{"discogs":"\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F","mb":"\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F"}}
+# choices: <a\x00b> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["a\x5Cu0000b","other"]},{"paths":["a\x5Cu0000b"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["a\x5Cu0000b"]},{"expect":["a\x5Cu0000b"],"field":"TITLE","path":"01.wav","source":"user","value":["a\x5Cu0000ba\x5Cu0000b"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["a\x5Cu0000b","a\x5Cu0000b"]}],"files_from":"library","releases":{"discogs":"a\x5Cu0000b","mb":"a\x5Cu0000b"}}
+# choices: named <a\x00b> ok=true error=
+{"changes":[{"expect":[],"field":"Xa\x5Cu0000b","path":"a\x5Cu0000b","source":"user","value":["x"]}],"files_from":"a\x5Cu0000b","releases":{"discogs":"a\x5Cu0000b","mb":"a\x5Cu0000b"}}
+# choices: <\x00> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["\x5Cu0000","other"]},{"paths":["\x5Cu0000"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["\x5Cu0000"]},{"expect":["\x5Cu0000"],"field":"TITLE","path":"01.wav","source":"user","value":["\x5Cu0000\x5Cu0000"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["\x5Cu0000","\x5Cu0000"]}],"files_from":"library","releases":{"discogs":"\x5Cu0000","mb":"\x5Cu0000"}}
+# choices: named <\x00> ok=true error=
+{"changes":[{"expect":[],"field":"X\x5Cu0000","path":"\x5Cu0000","source":"user","value":["x"]}],"files_from":"\x5Cu0000","releases":{"discogs":"\x5Cu0000","mb":"\x5Cu0000"}}
+# choices: <\xEF\xBB\xBF> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["","other"]},{"paths":[""],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":[""]},{"expect":[""],"field":"TITLE","path":"01.wav","source":"user","value":["\xEF\xBB\xBF"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["",""]}],"files_from":"library","releases":{"discogs":"","mb":""}}
+# choices: named <\xEF\xBB\xBF> ok=true error=
+{"changes":[{"expect":[],"field":"X\xEF\xBB\xBF","path":"","source":"user","value":["x"]}],"files_from":"","releases":{"discogs":"","mb":""}}
+# choices: <\xEF\xBB\xBFx> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["x","other"]},{"paths":["x"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["x"]},{"expect":["x"],"field":"TITLE","path":"01.wav","source":"user","value":["x\xEF\xBB\xBFx"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["x","x"]}],"files_from":"library","releases":{"discogs":"x","mb":"x"}}
+# choices: named <\xEF\xBB\xBFx> ok=true error=
+{"changes":[{"expect":[],"field":"X\xEF\xBB\xBFx","path":"x","source":"user","value":["x"]}],"files_from":"x","releases":{"discogs":"x","mb":"x"}}
+# choices: <\xEF\xBB\xBF\xEF\xBB\xBFx> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["\xEF\xBB\xBFx","other"]},{"paths":["\xEF\xBB\xBFx"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["\xEF\xBB\xBFx"]},{"expect":["\xEF\xBB\xBFx"],"field":"TITLE","path":"01.wav","source":"user","value":["\xEF\xBB\xBFx\xEF\xBB\xBF\xEF\xBB\xBFx"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["\xEF\xBB\xBFx","\xEF\xBB\xBFx"]}],"files_from":"library","releases":{"discogs":"\xEF\xBB\xBFx","mb":"\xEF\xBB\xBFx"}}
+# choices: named <\xEF\xBB\xBF\xEF\xBB\xBFx> ok=true error=
+{"changes":[{"expect":[],"field":"X\xEF\xBB\xBF\xEF\xBB\xBFx","path":"\xEF\xBB\xBFx","source":"user","value":["x"]}],"files_from":"\xEF\xBB\xBFx","releases":{"discogs":"\xEF\xBB\xBFx","mb":"\xEF\xBB\xBFx"}}
+# choices: <x\xEF\xBB\xBF> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["x\xEF\xBB\xBF","other"]},{"paths":["x\xEF\xBB\xBF"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["x\xEF\xBB\xBF"]},{"expect":["x\xEF\xBB\xBF"],"field":"TITLE","path":"01.wav","source":"user","value":["x\xEF\xBB\xBFx\xEF\xBB\xBF"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["x\xEF\xBB\xBF","x\xEF\xBB\xBF"]}],"files_from":"library","releases":{"discogs":"x\xEF\xBB\xBF","mb":"x\xEF\xBB\xBF"}}
+# choices: named <x\xEF\xBB\xBF> ok=true error=
+{"changes":[{"expect":[],"field":"Xx\xEF\xBB\xBF","path":"x\xEF\xBB\xBF","source":"user","value":["x"]}],"files_from":"x\xEF\xBB\xBF","releases":{"discogs":"x\xEF\xBB\xBF","mb":"x\xEF\xBB\xBF"}}
+# choices: <\xA9> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["\xEF\xBF\xBD","other"]},{"paths":["\xEF\xBF\xBD"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["\xEF\xBF\xBD"]},{"expect":["\xEF\xBF\xBD"],"field":"TITLE","path":"01.wav","source":"user","value":["\xEF\xBF\xBD\xEF\xBF\xBD"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["\xEF\xBF\xBD","\xEF\xBF\xBD"]}],"files_from":"library","releases":{"discogs":"\xEF\xBF\xBD","mb":"\xEF\xBF\xBD"}}
+# choices: named <\xA9> ok=true error=
+{"changes":[{"expect":[],"field":"X\xEF\xBF\xBD","path":"\xEF\xBF\xBD","source":"user","value":["x"]}],"files_from":"\xEF\xBF\xBD","releases":{"discogs":"\xEF\xBF\xBD","mb":"\xEF\xBF\xBD"}}
+# choices: <\xA9 2026> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["\xEF\xBF\xBD 2026","other"]},{"paths":["\xEF\xBF\xBD 2026"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["\xEF\xBF\xBD 2026"]},{"expect":["\xEF\xBF\xBD 2026"],"field":"TITLE","path":"01.wav","source":"user","value":["\xEF\xBF\xBD 2026\xEF\xBF\xBD 2026"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["\xEF\xBF\xBD 2026","\xEF\xBF\xBD 2026"]}],"files_from":"library","releases":{"discogs":"\xEF\xBF\xBD 2026","mb":"\xEF\xBF\xBD 2026"}}
+# choices: named <\xA9 2026> ok=true error=
+{"changes":[{"expect":[],"field":"X\xEF\xBF\xBD 2026","path":"\xEF\xBF\xBD 2026","source":"user","value":["x"]}],"files_from":"\xEF\xBF\xBD 2026","releases":{"discogs":"\xEF\xBF\xBD 2026","mb":"\xEF\xBF\xBD 2026"}}
+# choices: <a\xA9\xA9> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["a\xEF\xBF\xBD\xEF\xBF\xBD","other"]},{"paths":["a\xEF\xBF\xBD\xEF\xBF\xBD"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["a\xEF\xBF\xBD\xEF\xBF\xBD"]},{"expect":["a\xEF\xBF\xBD\xEF\xBF\xBD"],"field":"TITLE","path":"01.wav","source":"user","value":["a\xEF\xBF\xBD\xEF\xBF\xBDa\xEF\xBF\xBD\xEF\xBF\xBD"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["a\xEF\xBF\xBD\xEF\xBF\xBD","a\xEF\xBF\xBD\xEF\xBF\xBD"]}],"files_from":"library","releases":{"discogs":"a\xEF\xBF\xBD\xEF\xBF\xBD","mb":"a\xEF\xBF\xBD\xEF\xBF\xBD"}}
+# choices: named <a\xA9\xA9> ok=true error=
+{"changes":[{"expect":[],"field":"Xa\xEF\xBF\xBD\xEF\xBF\xBD","path":"a\xEF\xBF\xBD\xEF\xBF\xBD","source":"user","value":["x"]}],"files_from":"a\xEF\xBF\xBD\xEF\xBF\xBD","releases":{"discogs":"a\xEF\xBF\xBD\xEF\xBF\xBD","mb":"a\xEF\xBF\xBD\xEF\xBF\xBD"}}
+# choices: <\xC3\xA9 \xA9> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["\xC3\xA9 \xEF\xBF\xBD","other"]},{"paths":["\xC3\xA9 \xEF\xBF\xBD"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["\xC3\xA9 \xEF\xBF\xBD"]},{"expect":["\xC3\xA9 \xEF\xBF\xBD"],"field":"TITLE","path":"01.wav","source":"user","value":["\xC3\xA9 \xEF\xBF\xBD\xC3\xA9 \xEF\xBF\xBD"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["\xC3\xA9 \xEF\xBF\xBD","\xC3\xA9 \xEF\xBF\xBD"]}],"files_from":"library","releases":{"discogs":"\xC3\xA9 \xEF\xBF\xBD","mb":"\xC3\xA9 \xEF\xBF\xBD"}}
+# choices: named <\xC3\xA9 \xA9> ok=true error=
+{"changes":[{"expect":[],"field":"X\xC3\xA9 \xEF\xBF\xBD","path":"\xC3\xA9 \xEF\xBF\xBD","source":"user","value":["x"]}],"files_from":"\xC3\xA9 \xEF\xBF\xBD","releases":{"discogs":"\xC3\xA9 \xEF\xBF\xBD","mb":"\xC3\xA9 \xEF\xBF\xBD"}}
+# choices: <\xEF\xBB\xBF\xA9> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["\xEF\xBF\xBD","other"]},{"paths":["\xEF\xBF\xBD"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["\xEF\xBF\xBD"]},{"expect":["\xEF\xBF\xBD"],"field":"TITLE","path":"01.wav","source":"user","value":["\xEF\xBF\xBD\xEF\xBB\xBF\xEF\xBF\xBD"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["\xEF\xBF\xBD","\xEF\xBF\xBD"]}],"files_from":"library","releases":{"discogs":"\xEF\xBF\xBD","mb":"\xEF\xBF\xBD"}}
+# choices: named <\xEF\xBB\xBF\xA9> ok=true error=
+{"changes":[{"expect":[],"field":"X\xEF\xBB\xBF\xEF\xBF\xBD","path":"\xEF\xBF\xBD","source":"user","value":["x"]}],"files_from":"\xEF\xBF\xBD","releases":{"discogs":"\xEF\xBF\xBD","mb":"\xEF\xBF\xBD"}}
+# choices: <\xFF> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["","other"]},{"paths":[""],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":[""]},{"expect":[""],"field":"TITLE","path":"01.wav","source":"user","value":[""]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["",""]}],"files_from":"library","releases":{"discogs":"","mb":""}}
+# choices: named <\xFF> ok=true error=
+{"changes":[{"expect":[],"field":"","path":"","source":"user","value":["x"]}],"files_from":"","releases":{"discogs":"","mb":""}}
+# choices: <a\xC3> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["","other"]},{"paths":[""],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":[""]},{"expect":[""],"field":"TITLE","path":"01.wav","source":"user","value":[""]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["",""]}],"files_from":"library","releases":{"discogs":"","mb":""}}
+# choices: named <a\xC3> ok=true error=
+{"changes":[{"expect":[],"field":"","path":"","source":"user","value":["x"]}],"files_from":"","releases":{"discogs":"","mb":""}}
+# choices: <\xA9\xFF> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["","other"]},{"paths":[""],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":[""]},{"expect":[""],"field":"TITLE","path":"01.wav","source":"user","value":[""]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["",""]}],"files_from":"library","releases":{"discogs":"","mb":""}}
+# choices: named <\xA9\xFF> ok=true error=
+{"changes":[{"expect":[],"field":"","path":"","source":"user","value":["x"]}],"files_from":"","releases":{"discogs":"","mb":""}}
+# choices: <\xED\xA0\xBD> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["","other"]},{"paths":[""],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":[""]},{"expect":[""],"field":"TITLE","path":"01.wav","source":"user","value":[""]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["",""]}],"files_from":"library","releases":{"discogs":"","mb":""}}
+# choices: named <\xED\xA0\xBD> ok=true error=
+{"changes":[{"expect":[],"field":"","path":"","source":"user","value":["x"]}],"files_from":"","releases":{"discogs":"","mb":""}}
+# choices: <\xF4\x90\x80\x80> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["","other"]},{"paths":[""],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":[""]},{"expect":[""],"field":"TITLE","path":"01.wav","source":"user","value":[""]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["",""]}],"files_from":"library","releases":{"discogs":"","mb":""}}
+# choices: named <\xF4\x90\x80\x80> ok=true error=
+{"changes":[{"expect":[],"field":"","path":"","source":"user","value":["x"]}],"files_from":"","releases":{"discogs":"","mb":""}}
+# choices: <\xC0\x80> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["","other"]},{"paths":[""],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":[""]},{"expect":[""],"field":"TITLE","path":"01.wav","source":"user","value":[""]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["",""]}],"files_from":"library","releases":{"discogs":"","mb":""}}
+# choices: named <\xC0\x80> ok=true error=
+{"changes":[{"expect":[],"field":"","path":"","source":"user","value":["x"]}],"files_from":"","releases":{"discogs":"","mb":""}}
+# choices: <Caf\xC3\xA9> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["Caf\xC3\xA9","other"]},{"paths":["Caf\xC3\xA9"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["Caf\xC3\xA9"]},{"expect":["Caf\xC3\xA9"],"field":"TITLE","path":"01.wav","source":"user","value":["Caf\xC3\xA9Caf\xC3\xA9"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["Caf\xC3\xA9","Caf\xC3\xA9"]}],"files_from":"library","releases":{"discogs":"Caf\xC3\xA9","mb":"Caf\xC3\xA9"}}
+# choices: named <Caf\xC3\xA9> ok=true error=
+{"changes":[{"expect":[],"field":"XCaf\xC3\xA9","path":"Caf\xC3\xA9","source":"user","value":["x"]}],"files_from":"Caf\xC3\xA9","releases":{"discogs":"Caf\xC3\xA9","mb":"Caf\xC3\xA9"}}
+# choices: <Cafe\xCC\x81> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["Cafe\xCC\x81","other"]},{"paths":["Cafe\xCC\x81"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["Cafe\xCC\x81"]},{"expect":["Cafe\xCC\x81"],"field":"TITLE","path":"01.wav","source":"user","value":["Cafe\xCC\x81Cafe\xCC\x81"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["Cafe\xCC\x81","Cafe\xCC\x81"]}],"files_from":"library","releases":{"discogs":"Cafe\xCC\x81","mb":"Cafe\xCC\x81"}}
+# choices: named <Cafe\xCC\x81> ok=true error=
+{"changes":[{"expect":[],"field":"XCafe\xCC\x81","path":"Cafe\xCC\x81","source":"user","value":["x"]}],"files_from":"Cafe\xCC\x81","releases":{"discogs":"Cafe\xCC\x81","mb":"Cafe\xCC\x81"}}
+# choices: <\xF0\x9F\x98\x80> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["\xF0\x9F\x98\x80","other"]},{"paths":["\xF0\x9F\x98\x80"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["\xF0\x9F\x98\x80"]},{"expect":["\xF0\x9F\x98\x80"],"field":"TITLE","path":"01.wav","source":"user","value":["\xF0\x9F\x98\x80\xF0\x9F\x98\x80"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["\xF0\x9F\x98\x80","\xF0\x9F\x98\x80"]}],"files_from":"library","releases":{"discogs":"\xF0\x9F\x98\x80","mb":"\xF0\x9F\x98\x80"}}
+# choices: named <\xF0\x9F\x98\x80> ok=true error=
+{"changes":[{"expect":[],"field":"X\xF0\x9F\x98\x80","path":"\xF0\x9F\x98\x80","source":"user","value":["x"]}],"files_from":"\xF0\x9F\x98\x80","releases":{"discogs":"\xF0\x9F\x98\x80","mb":"\xF0\x9F\x98\x80"}}
+# choices: <\xE2\x80\xA8\xE2\x80\xA9> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["\xE2\x80\xA8\xE2\x80\xA9","other"]},{"paths":["\xE2\x80\xA8\xE2\x80\xA9"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["\xE2\x80\xA8\xE2\x80\xA9"]},{"expect":["\xE2\x80\xA8\xE2\x80\xA9"],"field":"TITLE","path":"01.wav","source":"user","value":["\xE2\x80\xA8\xE2\x80\xA9\xE2\x80\xA8\xE2\x80\xA9"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["\xE2\x80\xA8\xE2\x80\xA9","\xE2\x80\xA8\xE2\x80\xA9"]}],"files_from":"library","releases":{"discogs":"\xE2\x80\xA8\xE2\x80\xA9","mb":"\xE2\x80\xA8\xE2\x80\xA9"}}
+# choices: named <\xE2\x80\xA8\xE2\x80\xA9> ok=true error=
+{"changes":[{"expect":[],"field":"X\xE2\x80\xA8\xE2\x80\xA9","path":"\xE2\x80\xA8\xE2\x80\xA9","source":"user","value":["x"]}],"files_from":"\xE2\x80\xA8\xE2\x80\xA9","releases":{"discogs":"\xE2\x80\xA8\xE2\x80\xA9","mb":"\xE2\x80\xA8\xE2\x80\xA9"}}
+# choices: <\xC2\x85> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["\xC2\x85","other"]},{"paths":["\xC2\x85"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["\xC2\x85"]},{"expect":["\xC2\x85"],"field":"TITLE","path":"01.wav","source":"user","value":["\xC2\x85\xC2\x85"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["\xC2\x85","\xC2\x85"]}],"files_from":"library","releases":{"discogs":"\xC2\x85","mb":"\xC2\x85"}}
+# choices: named <\xC2\x85> ok=true error=
+{"changes":[{"expect":[],"field":"X\xC2\x85","path":"\xC2\x85","source":"user","value":["x"]}],"files_from":"\xC2\x85","releases":{"discogs":"\xC2\x85","mb":"\xC2\x85"}}
+# choices: <\xEF\xBF\xBE> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["\xEF\xBF\xBE","other"]},{"paths":["\xEF\xBF\xBE"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["\xEF\xBF\xBE"]},{"expect":["\xEF\xBF\xBE"],"field":"TITLE","path":"01.wav","source":"user","value":["\xEF\xBF\xBE\xEF\xBF\xBE"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["\xEF\xBF\xBE","\xEF\xBF\xBE"]}],"files_from":"library","releases":{"discogs":"\xEF\xBF\xBE","mb":"\xEF\xBF\xBE"}}
+# choices: named <\xEF\xBF\xBE> ok=true error=
+{"changes":[{"expect":[],"field":"X\xEF\xBF\xBE","path":"\xEF\xBF\xBE","source":"user","value":["x"]}],"files_from":"\xEF\xBF\xBE","releases":{"discogs":"\xEF\xBF\xBE","mb":"\xEF\xBF\xBE"}}
+# choices: <\xEF\xBF\xBD> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["\xEF\xBF\xBD","other"]},{"paths":["\xEF\xBF\xBD"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["\xEF\xBF\xBD"]},{"expect":["\xEF\xBF\xBD"],"field":"TITLE","path":"01.wav","source":"user","value":["\xEF\xBF\xBD\xEF\xBF\xBD"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["\xEF\xBF\xBD","\xEF\xBF\xBD"]}],"files_from":"library","releases":{"discogs":"\xEF\xBF\xBD","mb":"\xEF\xBF\xBD"}}
+# choices: named <\xEF\xBF\xBD> ok=true error=
+{"changes":[{"expect":[],"field":"X\xEF\xBF\xBD","path":"\xEF\xBF\xBD","source":"user","value":["x"]}],"files_from":"\xEF\xBF\xBD","releases":{"discogs":"\xEF\xBF\xBD","mb":"\xEF\xBF\xBD"}}
+# choices: <\xE1\x84\x80\xE1\x85\xA1> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["\xE1\x84\x80\xE1\x85\xA1","other"]},{"paths":["\xE1\x84\x80\xE1\x85\xA1"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["\xE1\x84\x80\xE1\x85\xA1"]},{"expect":["\xE1\x84\x80\xE1\x85\xA1"],"field":"TITLE","path":"01.wav","source":"user","value":["\xE1\x84\x80\xE1\x85\xA1\xE1\x84\x80\xE1\x85\xA1"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["\xE1\x84\x80\xE1\x85\xA1","\xE1\x84\x80\xE1\x85\xA1"]}],"files_from":"library","releases":{"discogs":"\xE1\x84\x80\xE1\x85\xA1","mb":"\xE1\x84\x80\xE1\x85\xA1"}}
+# choices: named <\xE1\x84\x80\xE1\x85\xA1> ok=true error=
+{"changes":[{"expect":[],"field":"X\xE1\x84\x80\xE1\x85\xA1","path":"\xE1\x84\x80\xE1\x85\xA1","source":"user","value":["x"]}],"files_from":"\xE1\x84\x80\xE1\x85\xA1","releases":{"discogs":"\xE1\x84\x80\xE1\x85\xA1","mb":"\xE1\x84\x80\xE1\x85\xA1"}}
+# choices: <\xE1\x85\x9F\xE1\x85\xA0> ok=true error=
+{"changes":[{"expect":[{"paths":["01.wav","02.wav"],"value":["\xE1\x85\x9F\xE1\x85\xA0","other"]},{"paths":["\xE1\x85\x9F\xE1\x85\xA0"],"value":[]}],"field":"ALBUM","path":null,"source":"user","value":["\xE1\x85\x9F\xE1\x85\xA0"]},{"expect":["\xE1\x85\x9F\xE1\x85\xA0"],"field":"TITLE","path":"01.wav","source":"user","value":["\xE1\x85\x9F\xE1\x85\xA0\xE1\x85\x9F\xE1\x85\xA0"]},{"expect":[],"field":"ARTIST","path":"01.wav","source":"user","value":["\xE1\x85\x9F\xE1\x85\xA0","\xE1\x85\x9F\xE1\x85\xA0"]}],"files_from":"library","releases":{"discogs":"\xE1\x85\x9F\xE1\x85\xA0","mb":"\xE1\x85\x9F\xE1\x85\xA0"}}
+# choices: named <\xE1\x85\x9F\xE1\x85\xA0> ok=true error=
+{"changes":[{"expect":[],"field":"X\xE1\x85\x9F\xE1\x85\xA0","path":"\xE1\x85\x9F\xE1\x85\xA0","source":"user","value":["x"]}],"files_from":"\xE1\x85\x9F\xE1\x85\xA0","releases":{"discogs":"\xE1\x85\x9F\xE1\x85\xA0","mb":"\xE1\x85\x9F\xE1\x85\xA0"}}
+# setup spec: problems of <>
+0 Row 1: Give this folder a name.
+0 Row 2: Give this folder a name.
+0 Row 5: Names cannot contain "/" or control characters.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 17: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+1 Use a full path starting with "/", without "." or "..".
+3 Use a full path starting with "/", without "." or "..".
+4 Use a full path starting with "/", without "." or "..".
+# setup spec: <>
+{"income":[{"name":"","path":"/in","source_type":"web"}],"library":"/library/","hires_library":null,"journal_path":""}
+# setup spec: defaults of <>
+a
+
+
+# setup spec: problems of < >
+0 Row 2: Two folders are named " ".
+0 Row 3: Give this folder a name.
+0 Row 5: Names cannot contain "/" or control characters.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 17: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: < >
+{"income":[{"name":" ","path":"/in/ ","source_type":"web"}],"library":"/library/ ","hires_library":null,"journal_path":" "}
+# setup spec: defaults of < >
+ 
+/a/ /music.meta/intake-journal.ndjson
+ /.config/intake/rules
+# setup spec: problems of <plain>
+0 Row 2: Two folders are named "plain".
+0 Row 3: Give this folder a name.
+0 Row 5: Names cannot contain "/" or control characters.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 17: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <plain>
+{"income":[{"name":"plain","path":"/in/plain","source_type":"web"}],"library":"/library/plain","hires_library":null,"journal_path":"plain"}
+# setup spec: defaults of <plain>
+plain
+/a/plain/music.meta/intake-journal.ndjson
+plain/.config/intake/rules
+# setup spec: problems of <a/b>
+0 Row 1: Names cannot contain "/" or control characters.
+0 Row 2: Names cannot contain "/" or control characters.
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 17: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <a/b>
+{"income":[{"name":"a/b","path":"/in/a/b","source_type":"web"}],"library":"/library/a/b","hires_library":null,"journal_path":"a/b"}
+# setup spec: defaults of <a/b>
+b
+/a/a/b/music.meta/intake-journal.ndjson
+a/b/.config/intake/rules
+# setup spec: problems of <"q" \x5C \x08\x0C\x0A\x0D\x09 \x01\x1F\x7F>
+0 Row 1: Names cannot contain "/" or control characters.
+0 Row 2: Names cannot contain "/" or control characters.
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 17: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <"q" \x5C \x08\x0C\x0A\x0D\x09 \x01\x1F\x7F>
+{"income":[{"name":"\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F","path":"/in/\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F","source_type":"web"}],"library":"/library/\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F","hires_library":null,"journal_path":"\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F"}
+# setup spec: defaults of <"q" \x5C \x08\x0C\x0A\x0D\x09 \x01\x1F\x7F>
+"q" \x5C \x08\x0C\x0A\x0D\x09 \x01\x1F\x7F
+/a/"q" \x5C \x08\x0C\x0A\x0D\x09 \x01\x1F\x7F/music.meta/intake-journal.ndjson
+"q" \x5C \x08\x0C\x0A\x0D\x09 \x01\x1F\x7F/.config/intake/rules
+# setup spec: problems of <a\x00b>
+0 Row 1: Names cannot contain "/" or control characters.
+0 Row 2: Names cannot contain "/" or control characters.
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 17: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+1 Use a full path starting with "/", without "." or "..".
+3 Use a full path starting with "/", without "." or "..".
+4 Use a full path starting with "/", without "." or "..".
+# setup spec: <a\x00b>
+{"income":[{"name":"a\x5Cu0000b","path":"/in/a\x5Cu0000b","source_type":"web"}],"library":"/library/a\x5Cu0000b","hires_library":null,"journal_path":"a\x5Cu0000b"}
+# setup spec: defaults of <a\x00b>
+a\x00b
+
+a\x00b/.config/intake/rules
+# setup spec: problems of <\x00>
+0 Row 1: Names cannot contain "/" or control characters.
+0 Row 2: Names cannot contain "/" or control characters.
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 17: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+1 Use a full path starting with "/", without "." or "..".
+3 Use a full path starting with "/", without "." or "..".
+4 Use a full path starting with "/", without "." or "..".
+# setup spec: <\x00>
+{"income":[{"name":"\x5Cu0000","path":"/in/\x5Cu0000","source_type":"web"}],"library":"/library/\x5Cu0000","hires_library":null,"journal_path":"\x5Cu0000"}
+# setup spec: defaults of <\x00>
+\x00
+
+\x00/.config/intake/rules
+# setup spec: problems of <\xEF\xBB\xBF>
+0 Row 2: Two folders are named "\xEF\xBB\xBF".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 17: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xEF\xBB\xBF>
+{"income":[{"name":"\xEF\xBB\xBF","path":"/in/\xEF\xBB\xBF","source_type":"web"}],"library":"/library/\xEF\xBB\xBF","hires_library":null,"journal_path":"\xEF\xBB\xBF"}
+# setup spec: defaults of <\xEF\xBB\xBF>
+\xEF\xBB\xBF
+/a/\xEF\xBB\xBF/music.meta/intake-journal.ndjson
+\xEF\xBB\xBF/.config/intake/rules
+# setup spec: problems of <\xEF\xBB\xBFx>
+0 Row 2: Two folders are named "\xEF\xBB\xBFx".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 17: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xEF\xBB\xBFx>
+{"income":[{"name":"\xEF\xBB\xBFx","path":"/in/\xEF\xBB\xBFx","source_type":"web"}],"library":"/library/\xEF\xBB\xBFx","hires_library":null,"journal_path":"\xEF\xBB\xBFx"}
+# setup spec: defaults of <\xEF\xBB\xBFx>
+\xEF\xBB\xBFx
+/a/\xEF\xBB\xBFx/music.meta/intake-journal.ndjson
+\xEF\xBB\xBFx/.config/intake/rules
+# setup spec: problems of <\xEF\xBB\xBF\xEF\xBB\xBFx>
+0 Row 2: Two folders are named "\xEF\xBB\xBF\xEF\xBB\xBFx".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 17: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xEF\xBB\xBF\xEF\xBB\xBFx>
+{"income":[{"name":"\xEF\xBB\xBF\xEF\xBB\xBFx","path":"/in/\xEF\xBB\xBF\xEF\xBB\xBFx","source_type":"web"}],"library":"/library/\xEF\xBB\xBF\xEF\xBB\xBFx","hires_library":null,"journal_path":"\xEF\xBB\xBF\xEF\xBB\xBFx"}
+# setup spec: defaults of <\xEF\xBB\xBF\xEF\xBB\xBFx>
+\xEF\xBB\xBF\xEF\xBB\xBFx
+/a/\xEF\xBB\xBF\xEF\xBB\xBFx/music.meta/intake-journal.ndjson
+\xEF\xBB\xBF\xEF\xBB\xBFx/.config/intake/rules
+# setup spec: problems of <x\xEF\xBB\xBF>
+0 Row 2: Two folders are named "x\xEF\xBB\xBF".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 17: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <x\xEF\xBB\xBF>
+{"income":[{"name":"x\xEF\xBB\xBF","path":"/in/x\xEF\xBB\xBF","source_type":"web"}],"library":"/library/x\xEF\xBB\xBF","hires_library":null,"journal_path":"x\xEF\xBB\xBF"}
+# setup spec: defaults of <x\xEF\xBB\xBF>
+x\xEF\xBB\xBF
+/a/x\xEF\xBB\xBF/music.meta/intake-journal.ndjson
+x\xEF\xBB\xBF/.config/intake/rules
+# setup spec: problems of <\xA9>
+0 Row 2: Two folders are named "\xA9".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 17: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xA9>
+{"income":[{"name":"\xA9","path":"/in/\xA9","source_type":"web"}],"library":"/library/\xA9","hires_library":null,"journal_path":"\xA9"}
+# setup spec: defaults of <\xA9>
+\xA9
+/a/\xA9/music.meta/intake-journal.ndjson
+\xA9/.config/intake/rules
+# setup spec: problems of <\xA9 2026>
+0 Row 2: Two folders are named "\xA9 2026".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 17: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xA9 2026>
+{"income":[{"name":"\xA9 2026","path":"/in/\xA9 2026","source_type":"web"}],"library":"/library/\xA9 2026","hires_library":null,"journal_path":"\xA9 2026"}
+# setup spec: defaults of <\xA9 2026>
+\xA9 2026
+/a/\xA9 2026/music.meta/intake-journal.ndjson
+\xA9 2026/.config/intake/rules
+# setup spec: problems of <a\xA9\xA9>
+0 Row 2: Two folders are named "a\xA9\xA9".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 17: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <a\xA9\xA9>
+{"income":[{"name":"a\xA9\xA9","path":"/in/a\xA9\xA9","source_type":"web"}],"library":"/library/a\xA9\xA9","hires_library":null,"journal_path":"a\xA9\xA9"}
+# setup spec: defaults of <a\xA9\xA9>
+a\xA9\xA9
+/a/a\xA9\xA9/music.meta/intake-journal.ndjson
+a\xA9\xA9/.config/intake/rules
+# setup spec: problems of <\xC3\xA9 \xA9>
+0 Row 2: Two folders are named "\xC3\xA9 \xA9".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 17: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xC3\xA9 \xA9>
+{"income":[{"name":"\xC3\xA9 \xA9","path":"/in/\xC3\xA9 \xA9","source_type":"web"}],"library":"/library/\xC3\xA9 \xA9","hires_library":null,"journal_path":"\xC3\xA9 \xA9"}
+# setup spec: defaults of <\xC3\xA9 \xA9>
+\xC3\xA9 \xA9
+/a/\xC3\xA9 \xA9/music.meta/intake-journal.ndjson
+\xC3\xA9 \xA9/.config/intake/rules
+# setup spec: problems of <\xEF\xBB\xBF\xA9>
+0 Row 2: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 14: Two folders are named "\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xEF\xBB\xBF\xA9>
+{"income":[{"name":"\xEF\xBB\xBF\xA9","path":"/in/\xEF\xBB\xBF\xA9","source_type":"web"}],"library":"/library/\xEF\xBB\xBF\xA9","hires_library":null,"journal_path":"\xEF\xBB\xBF\xA9"}
+# setup spec: defaults of <\xEF\xBB\xBF\xA9>
+\xEF\xBB\xBF\xA9
+/a/\xEF\xBB\xBF\xA9/music.meta/intake-journal.ndjson
+\xEF\xBB\xBF\xA9/.config/intake/rules
+# setup spec: problems of <\xFF>
+0 Row 2: Two folders are named "\xFF".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 18: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xFF>
+{"income":[{"name":"\xFF","path":"/in/\xFF","source_type":"web"}],"library":"/library/\xFF","hires_library":null,"journal_path":"\xFF"}
+# setup spec: defaults of <\xFF>
+\xFF
+/a/\xFF/music.meta/intake-journal.ndjson
+\xFF/.config/intake/rules
+# setup spec: problems of <a\xC3>
+0 Row 2: Two folders are named "a\xC3".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 18: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <a\xC3>
+{"income":[{"name":"a\xC3","path":"/in/a\xC3","source_type":"web"}],"library":"/library/a\xC3","hires_library":null,"journal_path":"a\xC3"}
+# setup spec: defaults of <a\xC3>
+a\xC3
+/a/a\xC3/music.meta/intake-journal.ndjson
+a\xC3/.config/intake/rules
+# setup spec: problems of <\xA9\xFF>
+0 Row 2: Two folders are named "\xA9\xFF".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 18: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xA9\xFF>
+{"income":[{"name":"\xA9\xFF","path":"/in/\xA9\xFF","source_type":"web"}],"library":"/library/\xA9\xFF","hires_library":null,"journal_path":"\xA9\xFF"}
+# setup spec: defaults of <\xA9\xFF>
+\xA9\xFF
+/a/\xA9\xFF/music.meta/intake-journal.ndjson
+\xA9\xFF/.config/intake/rules
+# setup spec: problems of <\xED\xA0\xBD>
+0 Row 2: Two folders are named "\xED\xA0\xBD".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 18: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xED\xA0\xBD>
+{"income":[{"name":"\xED\xA0\xBD","path":"/in/\xED\xA0\xBD","source_type":"web"}],"library":"/library/\xED\xA0\xBD","hires_library":null,"journal_path":"\xED\xA0\xBD"}
+# setup spec: defaults of <\xED\xA0\xBD>
+\xED\xA0\xBD
+/a/\xED\xA0\xBD/music.meta/intake-journal.ndjson
+\xED\xA0\xBD/.config/intake/rules
+# setup spec: problems of <\xF4\x90\x80\x80>
+0 Row 2: Two folders are named "\xF4\x90\x80\x80".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 18: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xF4\x90\x80\x80>
+{"income":[{"name":"\xF4\x90\x80\x80","path":"/in/\xF4\x90\x80\x80","source_type":"web"}],"library":"/library/\xF4\x90\x80\x80","hires_library":null,"journal_path":"\xF4\x90\x80\x80"}
+# setup spec: defaults of <\xF4\x90\x80\x80>
+\xF4\x90\x80\x80
+/a/\xF4\x90\x80\x80/music.meta/intake-journal.ndjson
+\xF4\x90\x80\x80/.config/intake/rules
+# setup spec: problems of <\xC0\x80>
+0 Row 2: Two folders are named "\xC0\x80".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 18: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xC0\x80>
+{"income":[{"name":"\xC0\x80","path":"/in/\xC0\x80","source_type":"web"}],"library":"/library/\xC0\x80","hires_library":null,"journal_path":"\xC0\x80"}
+# setup spec: defaults of <\xC0\x80>
+\xC0\x80
+/a/\xC0\x80/music.meta/intake-journal.ndjson
+\xC0\x80/.config/intake/rules
+# setup spec: problems of <Caf\xC3\xA9>
+0 Row 2: Two folders are named "Caf\xC3\xA9".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 18: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <Caf\xC3\xA9>
+{"income":[{"name":"Caf\xC3\xA9","path":"/in/Caf\xC3\xA9","source_type":"web"}],"library":"/library/Caf\xC3\xA9","hires_library":null,"journal_path":"Caf\xC3\xA9"}
+# setup spec: defaults of <Caf\xC3\xA9>
+Caf\xC3\xA9
+/a/Caf\xC3\xA9/music.meta/intake-journal.ndjson
+Caf\xC3\xA9/.config/intake/rules
+# setup spec: problems of <Cafe\xCC\x81>
+0 Row 2: Two folders are named "Cafe\xCC\x81".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 18: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 25: Two folders are named "Caf\xC3\xA9".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <Cafe\xCC\x81>
+{"income":[{"name":"Cafe\xCC\x81","path":"/in/Cafe\xCC\x81","source_type":"web"}],"library":"/library/Cafe\xCC\x81","hires_library":null,"journal_path":"Cafe\xCC\x81"}
+# setup spec: defaults of <Cafe\xCC\x81>
+Cafe\xCC\x81
+/a/Cafe\xCC\x81/music.meta/intake-journal.ndjson
+Cafe\xCC\x81/.config/intake/rules
+# setup spec: problems of <\xF0\x9F\x98\x80>
+0 Row 2: Two folders are named "\xF0\x9F\x98\x80".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 18: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 26: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xF0\x9F\x98\x80>
+{"income":[{"name":"\xF0\x9F\x98\x80","path":"/in/\xF0\x9F\x98\x80","source_type":"web"}],"library":"/library/\xF0\x9F\x98\x80","hires_library":null,"journal_path":"\xF0\x9F\x98\x80"}
+# setup spec: defaults of <\xF0\x9F\x98\x80>
+\xF0\x9F\x98\x80
+/a/\xF0\x9F\x98\x80/music.meta/intake-journal.ndjson
+\xF0\x9F\x98\x80/.config/intake/rules
+# setup spec: problems of <\xE2\x80\xA8\xE2\x80\xA9>
+0 Row 2: Two folders are named "\xE2\x80\xA8\xE2\x80\xA9".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 18: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 26: Two folders are named "Cafe\xCC\x81".
+0 Row 28: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xE2\x80\xA8\xE2\x80\xA9>
+{"income":[{"name":"\xE2\x80\xA8\xE2\x80\xA9","path":"/in/\xE2\x80\xA8\xE2\x80\xA9","source_type":"web"}],"library":"/library/\xE2\x80\xA8\xE2\x80\xA9","hires_library":null,"journal_path":"\xE2\x80\xA8\xE2\x80\xA9"}
+# setup spec: defaults of <\xE2\x80\xA8\xE2\x80\xA9>
+\xE2\x80\xA8\xE2\x80\xA9
+/a/\xE2\x80\xA8\xE2\x80\xA9/music.meta/intake-journal.ndjson
+\xE2\x80\xA8\xE2\x80\xA9/.config/intake/rules
+# setup spec: problems of <\xC2\x85>
+0 Row 1: Names cannot contain "/" or control characters.
+0 Row 2: Names cannot contain "/" or control characters.
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 18: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 26: Two folders are named "Cafe\xCC\x81".
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xC2\x85>
+{"income":[{"name":"\xC2\x85","path":"/in/\xC2\x85","source_type":"web"}],"library":"/library/\xC2\x85","hires_library":null,"journal_path":"\xC2\x85"}
+# setup spec: defaults of <\xC2\x85>
+\xC2\x85
+/a/\xC2\x85/music.meta/intake-journal.ndjson
+\xC2\x85/.config/intake/rules
+# setup spec: problems of <\xEF\xBF\xBE>
+0 Row 2: Two folders are named "\xEF\xBF\xBE".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 18: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 26: Two folders are named "Cafe\xCC\x81".
+0 Row 29: Names cannot contain "/" or control characters.
+0 Row 30: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xEF\xBF\xBE>
+{"income":[{"name":"\xEF\xBF\xBE","path":"/in/\xEF\xBF\xBE","source_type":"web"}],"library":"/library/\xEF\xBF\xBE","hires_library":null,"journal_path":"\xEF\xBF\xBE"}
+# setup spec: defaults of <\xEF\xBF\xBE>
+\xEF\xBF\xBE
+/a/\xEF\xBF\xBE/music.meta/intake-journal.ndjson
+\xEF\xBF\xBE/.config/intake/rules
+# setup spec: problems of <\xEF\xBF\xBD>
+0 Row 2: Two folders are named "\xEF\xBF\xBD".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 14: Two folders are named "\xA9".
+0 Row 18: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 26: Two folders are named "Cafe\xCC\x81".
+0 Row 29: Names cannot contain "/" or control characters.
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xEF\xBF\xBD>
+{"income":[{"name":"\xEF\xBF\xBD","path":"/in/\xEF\xBF\xBD","source_type":"web"}],"library":"/library/\xEF\xBF\xBD","hires_library":null,"journal_path":"\xEF\xBF\xBD"}
+# setup spec: defaults of <\xEF\xBF\xBD>
+\xEF\xBF\xBD
+/a/\xEF\xBF\xBD/music.meta/intake-journal.ndjson
+\xEF\xBF\xBD/.config/intake/rules
+# setup spec: problems of <\xE1\x84\x80\xE1\x85\xA1>
+0 Row 2: Two folders are named "\xE1\x84\x80\xE1\x85\xA1".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 18: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 26: Two folders are named "Cafe\xCC\x81".
+0 Row 29: Names cannot contain "/" or control characters.
+0 Row 31: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xE1\x84\x80\xE1\x85\xA1>
+{"income":[{"name":"\xE1\x84\x80\xE1\x85\xA1","path":"/in/\xE1\x84\x80\xE1\x85\xA1","source_type":"web"}],"library":"/library/\xE1\x84\x80\xE1\x85\xA1","hires_library":null,"journal_path":"\xE1\x84\x80\xE1\x85\xA1"}
+# setup spec: defaults of <\xE1\x84\x80\xE1\x85\xA1>
+\xE1\x84\x80\xE1\x85\xA1
+/a/\xE1\x84\x80\xE1\x85\xA1/music.meta/intake-journal.ndjson
+\xE1\x84\x80\xE1\x85\xA1/.config/intake/rules
+# setup spec: problems of <\xE1\x85\x9F\xE1\x85\xA0>
+0 Row 2: Two folders are named "\xE1\x85\x9F\xE1\x85\xA0".
+0 Row 3: Give this folder a name.
+0 Row 6: Names cannot contain "/" or control characters.
+0 Row 7: Names cannot contain "/" or control characters.
+0 Row 8: Names cannot contain "/" or control characters.
+0 Row 9: Names cannot contain "/" or control characters.
+0 Row 18: Two folders are named "\xEF\xBB\xBF\xA9".
+0 Row 26: Two folders are named "Cafe\xCC\x81".
+0 Row 29: Names cannot contain "/" or control characters.
+0 Row 31: Two folders are named "\xEF\xBF\xBD".
+3 Use a full path starting with "/", without "." or "..".
+4 The rules folder cannot be an income or library folder, or inside one.
+# setup spec: <\xE1\x85\x9F\xE1\x85\xA0>
+{"income":[{"name":"\xE1\x85\x9F\xE1\x85\xA0","path":"/in/\xE1\x85\x9F\xE1\x85\xA0","source_type":"web"}],"library":"/library/\xE1\x85\x9F\xE1\x85\xA0","hires_library":null,"journal_path":"\xE1\x85\x9F\xE1\x85\xA0"}
+# setup spec: defaults of <\xE1\x85\x9F\xE1\x85\xA0>
+\xE1\x85\x9F\xE1\x85\xA0
+/a/\xE1\x85\x9F\xE1\x85\xA0/music.meta/intake-journal.ndjson
+\xE1\x85\x9F\xE1\x85\xA0/.config/intake/rules
+# tags: 0
+mb.releaseId="0"
+mb.distance=0
+mb.alternatives.0.releaseId="0"
+mb.alternatives.0.date="0"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=0
+mb.alternatives.0.trackCount=0
+tracks.0.path="a"
+tracks.0.disc=0
+tracks.0.track=0
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=0
+line=MusicBrainz: 0 (0, 0 tracks), a search match at distance 0.00, no tracks matched
+track=a
+undo=u, 0 tag changes
+# bootstrap: 0
+ok=false
+why="bootstrap data: read_error_paths is not a list of strings"
+out="/r"
+readErrorPaths=[]
+report=""
+# tags: -0
+mb.releaseId="0"
+mb.distance=0
+mb.alternatives.0.releaseId="0"
+mb.alternatives.0.date="0"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=0
+mb.alternatives.0.trackCount=0
+tracks.0.path="a"
+tracks.0.disc=0
+tracks.0.track=0
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=0
+line=MusicBrainz: 0 (0, 0 tracks), a search match at distance 0.00, no tracks matched
+track=a
+undo=u, 0 tag changes
+# bootstrap: -0
+ok=false
+why="bootstrap data: read_error_paths is not a list of strings"
+out="/r"
+readErrorPaths=[]
+report=""
+# tags: 0.0
+mb.releaseId="0"
+mb.distance=0
+mb.alternatives.0.releaseId="0"
+mb.alternatives.0.date="0"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=0
+mb.alternatives.0.trackCount=0
+tracks.0.path="a"
+tracks.0.disc=0
+tracks.0.track=0
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=0
+line=MusicBrainz: 0 (0, 0 tracks), a search match at distance 0.00, no tracks matched
+track=a
+undo=u, 0 tag changes
+# bootstrap: 0.0
+ok=false
+why="bootstrap data: collections is not an integer"
+out="/r"
+readErrorPaths=[]
+report=""
+# tags: 7
+mb.releaseId="7"
+mb.distance=7
+mb.alternatives.0.releaseId="7"
+mb.alternatives.0.date="7"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=7
+mb.alternatives.0.trackCount=7
+tracks.0.path="a"
+tracks.0.disc=7
+tracks.0.track=7
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=7
+line=MusicBrainz: 7 (7, 7 tracks), a search match at distance 7.00, no tracks matched
+track=7.07  a
+undo=u, 7 tag changes
+# bootstrap: 7
+ok=false
+why="bootstrap data: read_error_paths is not a list of strings"
+out="/r"
+collections=7
+artists=7
+readErrors=7
+readErrorPaths=[]
+report=""
+# tags: -7
+mb.releaseId="-7"
+mb.distance=-7
+mb.alternatives.0.releaseId="-7"
+mb.alternatives.0.date="-7"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=-7
+mb.alternatives.0.trackCount=-7
+tracks.0.path="a"
+tracks.0.disc=-7
+tracks.0.track=-7
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=-7
+line=MusicBrainz: -7 (-7), a search match at distance -7.00, no tracks matched
+track=a
+undo=u, 0 tag changes
+# bootstrap: -7
+ok=false
+why="bootstrap data: read_error_paths is not a list of strings"
+out="/r"
+collections=-7
+artists=-7
+readErrors=-7
+readErrorPaths=[]
+report=""
+# tags: 7.0
+mb.releaseId="7"
+mb.distance=7
+mb.alternatives.0.releaseId="7"
+mb.alternatives.0.date="7"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=7
+mb.alternatives.0.trackCount=7
+tracks.0.path="a"
+tracks.0.disc=7
+tracks.0.track=7
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=7
+line=MusicBrainz: 7 (7, 7 tracks), a search match at distance 7.00, no tracks matched
+track=7.07  a
+undo=u, 7 tag changes
+# bootstrap: 7.0
+ok=false
+why="bootstrap data: collections is not an integer"
+out="/r"
+readErrorPaths=[]
+report=""
+# tags: 7.9
+mb.releaseId="7.9"
+mb.distance=7.9000000000000004
+mb.alternatives.0.releaseId="7.9"
+mb.alternatives.0.date="7.9"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=7.9000000000000004
+mb.alternatives.0.trackCount=7
+tracks.0.path="a"
+tracks.0.disc=7
+tracks.0.track=7
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=7
+line=MusicBrainz: 7.9 (7.9, 7 tracks), a search match at distance 7.90, no tracks matched
+track=7.07  a
+undo=u, 7 tag changes
+# bootstrap: 7.9
+ok=false
+why="bootstrap data: collections is not an integer"
+out="/r"
+readErrorPaths=[]
+report=""
+# tags: -7.9
+mb.releaseId="-7.9"
+mb.distance=-7.9000000000000004
+mb.alternatives.0.releaseId="-7.9"
+mb.alternatives.0.date="-7.9"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=-7.9000000000000004
+mb.alternatives.0.trackCount=-7
+tracks.0.path="a"
+tracks.0.disc=-7
+tracks.0.track=-7
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=-7
+line=MusicBrainz: -7.9 (-7.9), a search match at distance -7.90, no tracks matched
+track=a
+undo=u, 0 tag changes
+# bootstrap: -7.9
+ok=false
+why="bootstrap data: collections is not an integer"
+out="/r"
+readErrorPaths=[]
+report=""
+# tags: 1e10
+mb.releaseId="10000000000"
+mb.distance=10000000000
+mb.alternatives.0.releaseId="10000000000"
+mb.alternatives.0.date="10000000000"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=10000000000
+mb.alternatives.0.trackCount=1410065408
+tracks.0.path="a"
+tracks.0.disc=1410065408
+tracks.0.track=1410065408
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=1410065408
+line=MusicBrainz: 10000000000 (10000000000, 1410065408 tracks), a search match at distance 10000000000.00, no tracks matched
+track=1410065408.1410065408  a
+undo=u, 1410065408 tag changes
+# bootstrap: 1e10
+ok=false
+why="bootstrap data: collections is not an integer"
+out="/r"
+readErrorPaths=[]
+report=""
+# tags: -1e10
+mb.releaseId="-10000000000"
+mb.distance=-10000000000
+mb.alternatives.0.releaseId="-10000000000"
+mb.alternatives.0.date="-10000000000"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=-10000000000
+mb.alternatives.0.trackCount=-1410065408
+tracks.0.path="a"
+tracks.0.disc=-1410065408
+tracks.0.track=-1410065408
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=-1410065408
+line=MusicBrainz: -10000000000 (-10000000000), a search match at distance -10000000000.00, no tracks matched
+track=a
+undo=u, 0 tag changes
+# bootstrap: -1e10
+ok=false
+why="bootstrap data: collections is not an integer"
+out="/r"
+readErrorPaths=[]
+report=""
+# tags: 1e300
+mb.releaseId="1e+300"
+mb.distance=1.0000000000000001e+300
+mb.alternatives.0.releaseId="1e+300"
+mb.alternatives.0.date="1e+300"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=1.0000000000000001e+300
+mb.alternatives.0.trackCount=-1
+tracks.0.path="a"
+tracks.0.disc=-1
+tracks.0.track=-1
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=-1
+line=MusicBrainz: 1e+300 (1e+300), a search match at distance 1000000000000000052504760255204, no tracks matched
+track=a
+undo=u, 0 tag changes
+# bootstrap: 1e300
+ok=false
+why="bootstrap data: collections is not an integer"
+out="/r"
+readErrorPaths=[]
+report=""
+# tags: -1e300
+mb.releaseId="-1e+300"
+mb.distance=-1.0000000000000001e+300
+mb.alternatives.0.releaseId="-1e+300"
+mb.alternatives.0.date="-1e+300"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=-1.0000000000000001e+300
+mb.alternatives.0.trackCount=0
+tracks.0.path="a"
+tracks.0.disc=0
+tracks.0.track=0
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=0
+line=MusicBrainz: -1e+300 (-1e+300, 0 tracks), a search match at distance -100000000000000005250476025520, no tracks matched
+track=a
+undo=u, 0 tag changes
+# bootstrap: -1e300
+ok=false
+why="bootstrap data: collections is not an integer"
+out="/r"
+readErrorPaths=[]
+report=""
+# tags: 2147483647
+mb.releaseId="2147483647"
+mb.distance=2147483647
+mb.alternatives.0.releaseId="2147483647"
+mb.alternatives.0.date="2147483647"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=2147483647
+mb.alternatives.0.trackCount=2147483647
+tracks.0.path="a"
+tracks.0.disc=2147483647
+tracks.0.track=2147483647
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=2147483647
+line=MusicBrainz: 2147483647 (2147483647, 2147483647 tracks), a search match at distance 2147483647.00, no tracks matched
+track=2147483647.2147483647  a
+undo=u, 2147483647 tag changes
+# bootstrap: 2147483647
+ok=false
+why="bootstrap data: read_error_paths is not a list of strings"
+out="/r"
+collections=2147483647
+artists=2147483647
+readErrors=2147483647
+readErrorPaths=[]
+report=""
+# tags: 2147483648
+mb.releaseId="2147483648"
+mb.distance=2147483648
+mb.alternatives.0.releaseId="2147483648"
+mb.alternatives.0.date="2147483648"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=2147483648
+mb.alternatives.0.trackCount=-2147483648
+tracks.0.path="a"
+tracks.0.disc=-2147483648
+tracks.0.track=-2147483648
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=-2147483648
+line=MusicBrainz: 2147483648 (2147483648), a search match at distance 2147483648.00, no tracks matched
+track=a
+undo=u, 0 tag changes
+# bootstrap: 2147483648
+ok=false
+why="bootstrap data: read_error_paths is not a list of strings"
+out="/r"
+collections=2147483648
+artists=2147483648
+readErrors=2147483648
+readErrorPaths=[]
+report=""
+# tags: -2147483649
+mb.releaseId="-2147483649"
+mb.distance=-2147483649
+mb.alternatives.0.releaseId="-2147483649"
+mb.alternatives.0.date="-2147483649"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=-2147483649
+mb.alternatives.0.trackCount=2147483647
+tracks.0.path="a"
+tracks.0.disc=2147483647
+tracks.0.track=2147483647
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=2147483647
+line=MusicBrainz: -2147483649 (-2147483649, 2147483647 tracks), a search match at distance -2147483649.00, no tracks matched
+track=2147483647.2147483647  a
+undo=u, 2147483647 tag changes
+# bootstrap: -2147483649
+ok=false
+why="bootstrap data: read_error_paths is not a list of strings"
+out="/r"
+collections=-2147483649
+artists=-2147483649
+readErrors=-2147483649
+readErrorPaths=[]
+report=""
+# tags: 4294967297
+mb.releaseId="4294967297"
+mb.distance=4294967297
+mb.alternatives.0.releaseId="4294967297"
+mb.alternatives.0.date="4294967297"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=4294967297
+mb.alternatives.0.trackCount=1
+tracks.0.path="a"
+tracks.0.disc=1
+tracks.0.track=1
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=1
+line=MusicBrainz: 4294967297 (4294967297, 1 track), a search match at distance 4294967297.00, no tracks matched
+track=1.01  a
+undo=u, 1 tag change
+# bootstrap: 4294967297
+ok=false
+why="bootstrap data: read_error_paths is not a list of strings"
+out="/r"
+collections=4294967297
+artists=4294967297
+readErrors=4294967297
+readErrorPaths=[]
+report=""
+# tags: 9223372036854775807
+mb.releaseId="9223372036854775807"
+mb.distance=9.2233720368547758e+18
+mb.alternatives.0.releaseId="9223372036854775807"
+mb.alternatives.0.date="9223372036854775807"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=9.2233720368547758e+18
+mb.alternatives.0.trackCount=-1
+tracks.0.path="a"
+tracks.0.disc=-1
+tracks.0.track=-1
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=-1
+line=MusicBrainz: 9223372036854775807 (9223372036854775807), a search match at distance 9223372036854775808.00, no tracks matched
+track=a
+undo=u, 0 tag changes
+# bootstrap: 9223372036854775807
+ok=false
+why="bootstrap data: read_error_paths is not a list of strings"
+out="/r"
+collections=9223372036854775807
+artists=9223372036854775807
+readErrors=9223372036854775807
+readErrorPaths=[]
+report=""
+# tags: 9223372036854775808
+mb.releaseId="9223372036854775808"
+mb.distance=9.2233720368547758e+18
+mb.alternatives.0.releaseId="9223372036854775808"
+mb.alternatives.0.date="9223372036854775808"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=9.2233720368547758e+18
+mb.alternatives.0.trackCount=0
+tracks.0.path="a"
+tracks.0.disc=0
+tracks.0.track=0
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=0
+line=MusicBrainz: 9223372036854775808 (9223372036854775808, 0 tracks), a search match at distance 9223372036854775808.00, no tracks matched
+track=a
+undo=u, 0 tag changes
+# bootstrap: 9223372036854775808
+ok=false
+why="bootstrap data: read_error_paths is not a list of strings"
+out="/r"
+collections=-9223372036854775808
+artists=-9223372036854775808
+readErrors=-9223372036854775808
+readErrorPaths=[]
+report=""
+# tags: -9223372036854775809
+mb.releaseId="-9223372036854775809"
+mb.distance=-9.2233720368547758e+18
+mb.alternatives.0.releaseId="-9223372036854775809"
+mb.alternatives.0.date="-9223372036854775809"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=-9.2233720368547758e+18
+mb.alternatives.0.trackCount=-2147483648
+tracks.0.path="a"
+tracks.0.disc=-2147483648
+tracks.0.track=-2147483648
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=-2147483648
+line=MusicBrainz: -9223372036854775809 (-9223372036854775809), a search match at distance -9223372036854775808.00, no tracks matched
+track=a
+undo=u, 0 tag changes
+# bootstrap: -9223372036854775809
+ok=false
+why="bootstrap data: collections is not an integer"
+out="/r"
+readErrorPaths=[]
+report=""
+# tags: 18446744073709551615
+mb.releaseId="18446744073709551615"
+mb.distance=1.8446744073709552e+19
+mb.alternatives.0.releaseId="18446744073709551615"
+mb.alternatives.0.date="18446744073709551615"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=1.8446744073709552e+19
+mb.alternatives.0.trackCount=-1
+tracks.0.path="a"
+tracks.0.disc=-1
+tracks.0.track=-1
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=-1
+line=MusicBrainz: 18446744073709551615 (18446744073709551615), a search match at distance 18446744073709551616.00, no tracks matched
+track=a
+undo=u, 0 tag changes
+# bootstrap: 18446744073709551615
+ok=false
+why="bootstrap data: read_error_paths is not a list of strings"
+out="/r"
+collections=-1
+artists=-1
+readErrors=-1
+readErrorPaths=[]
+report=""
+# tags: 18446744073709551616
+mb.releaseId="18446744073709551616"
+mb.distance=1.8446744073709552e+19
+mb.alternatives.0.releaseId="18446744073709551616"
+mb.alternatives.0.date="18446744073709551616"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=1.8446744073709552e+19
+mb.alternatives.0.trackCount=2147483647
+tracks.0.path="a"
+tracks.0.disc=2147483647
+tracks.0.track=2147483647
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=2147483647
+line=MusicBrainz: 18446744073709551616 (18446744073709551616, 2147483647 tracks), a search match at distance 18446744073709551616.00, no tracks matched
+track=2147483647.2147483647  a
+undo=u, 2147483647 tag changes
+# bootstrap: 18446744073709551616
+ok=false
+why="bootstrap data: collections is not an integer"
+out="/r"
+readErrorPaths=[]
+report=""
+# tags: 0.125
+mb.releaseId="0.125"
+mb.distance=0.125
+mb.alternatives.0.releaseId="0.125"
+mb.alternatives.0.date="0.125"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=0.125
+mb.alternatives.0.trackCount=0
+tracks.0.path="a"
+tracks.0.disc=0
+tracks.0.track=0
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=0
+line=MusicBrainz: 0.125 (0.125, 0 tracks), a search match at distance 0.12, no tracks matched
+track=a
+undo=u, 0 tag changes
+# bootstrap: 0.125
+ok=false
+why="bootstrap data: collections is not an integer"
+out="/r"
+readErrorPaths=[]
+report=""
+# tags: 0.135
+mb.releaseId="0.135"
+mb.distance=0.13500000000000001
+mb.alternatives.0.releaseId="0.135"
+mb.alternatives.0.date="0.135"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=0.13500000000000001
+mb.alternatives.0.trackCount=0
+tracks.0.path="a"
+tracks.0.disc=0
+tracks.0.track=0
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=0
+line=MusicBrainz: 0.135 (0.135, 0 tracks), a search match at distance 0.14, no tracks matched
+track=a
+undo=u, 0 tag changes
+# bootstrap: 0.135
+ok=false
+why="bootstrap data: collections is not an integer"
+out="/r"
+readErrorPaths=[]
+report=""
+# tags: 0.1
+mb.releaseId="0.1"
+mb.distance=0.10000000000000001
+mb.alternatives.0.releaseId="0.1"
+mb.alternatives.0.date="0.1"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=0.10000000000000001
+mb.alternatives.0.trackCount=0
+tracks.0.path="a"
+tracks.0.disc=0
+tracks.0.track=0
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=0
+line=MusicBrainz: 0.1 (0.1, 0 tracks), a search match at distance 0.10, no tracks matched
+track=a
+undo=u, 0 tag changes
+# bootstrap: 0.1
+ok=false
+why="bootstrap data: collections is not an integer"
+out="/r"
+readErrorPaths=[]
+report=""
+# tags: 123456789012
+mb.releaseId="123456789012"
+mb.distance=123456789012
+mb.alternatives.0.releaseId="123456789012"
+mb.alternatives.0.date="123456789012"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=123456789012
+mb.alternatives.0.trackCount=-1097262572
+tracks.0.path="a"
+tracks.0.disc=-1097262572
+tracks.0.track=-1097262572
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=-1097262572
+line=MusicBrainz: 123456789012 (123456789012), a search match at distance 123456789012.00, no tracks matched
+track=a
+undo=u, 0 tag changes
+# bootstrap: 123456789012
+ok=false
+why="bootstrap data: read_error_paths is not a list of strings"
+out="/r"
+collections=123456789012
+artists=123456789012
+readErrors=123456789012
+readErrorPaths=[]
+report=""
+# tags: 1.5e-7
+mb.releaseId="1.5e-07"
+mb.distance=1.4999999999999999e-07
+mb.alternatives.0.releaseId="1.5e-07"
+mb.alternatives.0.date="1.5e-07"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=1.4999999999999999e-07
+mb.alternatives.0.trackCount=0
+tracks.0.path="a"
+tracks.0.disc=0
+tracks.0.track=0
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=0
+line=MusicBrainz: 1.5e-07 (1.5e-07, 0 tracks), a search match at distance 0.00, no tracks matched
+track=a
+undo=u, 0 tag changes
+# bootstrap: 1.5e-7
+ok=false
+why="bootstrap data: collections is not an integer"
+out="/r"
+readErrorPaths=[]
+report=""
+# tags: 100000000000000000000000
+mb.releaseId="100000000000000000000000"
+mb.distance=9.9999999999999992e+22
+mb.alternatives.0.releaseId="100000000000000000000000"
+mb.alternatives.0.date="100000000000000000000000"
+mb.alternatives.0.hasDistance=true
+mb.alternatives.0.distance=9.9999999999999992e+22
+mb.alternatives.0.trackCount=2147483647
+tracks.0.path="a"
+tracks.0.disc=2147483647
+tracks.0.track=2147483647
+tracks.0.writable=true
+tracks.0.fields.count=0
+undo.0.undoId="u"
+undo.0.tagChanges=2147483647
+line=MusicBrainz: 100000000000000000000000 (100000000000000000000000, 2147483647 tracks), a search match at distance 99999999999999991611392.00, no tracks matched
+track=2147483647.2147483647  a
+undo=u, 2147483647 tag changes
+# bootstrap: 100000000000000000000000
+ok=false
+why="bootstrap data: collections is not an integer"
+out="/r"
+readErrorPaths=[]
+report=""
