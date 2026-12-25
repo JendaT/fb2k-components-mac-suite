@@ -57,7 +57,8 @@ struct ModelSetup {
     std::string calls;                                         // of the player, the display and the log, in their order
     std::shared_ptr<SettingsStore> settings = makeMemorySettings();
     std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>();
-    PlayerUpdates updates{executor, [] { return false; }};
+    bool opens = true;                                         // is_playing() while a track is on its way
+    PlayerUpdates updates{executor, [this] { return opens; }, [] { return false; }};
     VolumeMemory memory{settings};
     ArrangementStore store{settings, [n = 0]() mutable { return "id-" + std::to_string(++n); }};
     ItemsDisplay display{calls};

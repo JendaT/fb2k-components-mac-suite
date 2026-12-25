@@ -15,8 +15,9 @@ struct Panel final : PlayerListener {
 };
 struct Setup {
     std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>();
-    bool closing = false;
-    PlayerUpdates updates{executor, [this] { return closing; }};
+    bool playing = true, closing = false;                      // playing: from the start of a track on, before it is open
+    int looks = 0;
+    PlayerUpdates updates{executor, [this] { looks++; return playing; }, [this] { return closing; }};
 };
 }
 
@@ -153,21 +154,29 @@ TEST(aTrackThatNeverOpens) {
     CHECK(!s.updates.opening() && !s.updates.waiting());
     CHECK_EQ(panel.take(), "pt");
 
+    s.looks = 0;
     s.updates.starting();
-    s.executor->advance(Millis(29999));
+    s.executor->advance(Millis(120000));                       // a server that takes its time
     CHECK(s.updates.opening());
     CHECK_EQ(panel.take(), "pt");
+    CHECK_EQ(s.looks, 120);
+    s.playing = false;
+    s.executor->advance(Millis(999));
+    CHECK(s.updates.opening());
     s.executor->advance(Millis(1));
     CHECK(!s.updates.opening() && !s.updates.waiting());
     CHECK_EQ(panel.take(), "pt");
+    s.executor->advance(Millis(5000));
+    CHECK_EQ(s.looks, 121);                                    // and no more of them
 }
 
 TEST(stoppedForAnother) {
     Setup s;
     Panel panel;
     s.updates.follow(panel);
+    s.playing = false;
     s.updates.stopped(true);
-    s.executor->advance(Millis(29999));
+    s.executor->advance(Millis(999));
     CHECK(s.updates.waiting() && !s.updates.opening());        // nothing started yet
     CHECK_EQ(panel.take(), "");
     s.executor->advance(Millis(1));
@@ -237,7 +246,7 @@ TEST(postedAndThenGone) {
     const auto executor = std::make_shared<ManualExecutor>();
     Panel panel;
     {
-        PlayerUpdates updates(executor, [] { return false; });
+        PlayerUpdates updates(executor, [] { return true; }, [] { return false; });
         updates.follow(panel);
         updates.outputChanged();
         executor->runMain();

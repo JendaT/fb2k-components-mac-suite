@@ -125,7 +125,10 @@ TEST(aTrackThatNeverOpens) {
     s.updates.starting();
     s.executor->advance(Millis(400));
     CHECK_EQ(texts(*panel), "Opening...|");
-    s.executor->advance(PlayerUpdates::kOpeningLimit);
+    s.executor->advance(Millis(60000));
+    CHECK_EQ(texts(*panel), "Opening...|");                    // a slow stream
+    s.opens = false;
+    s.executor->advance(PlayerUpdates::kLooks);
     CHECK_EQ(texts(*panel), "Not Playing|");
     CHECK_EQ(panel->look(itemOf(*panel, ItemType::PlayPause)).label, "Play");
 }

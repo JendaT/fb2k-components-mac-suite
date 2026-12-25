@@ -3,8 +3,8 @@
 
 JL_COMPONENT_BEGIN(playback_controls)
 
-PlayerUpdates::PlayerUpdates(std::shared_ptr<Executor> executor, std::function<bool()> closing)
-    : executor_(std::move(executor)), closing_(std::move(closing)) {}
+PlayerUpdates::PlayerUpdates(std::shared_ptr<Executor> executor, std::function<bool()> playing, std::function<bool()> closing)
+    : executor_(std::move(executor)), playing_(std::move(playing)), closing_(std::move(closing)) {}
 
 void PlayerUpdates::follow(PlayerListener& panel) {
     if (std::ranges::find(panels_, &panel) == panels_.end()) panels_.push_back(&panel);
@@ -38,13 +38,15 @@ void PlayerUpdates::post(bool playback, bool track) {
 void PlayerUpdates::settle() {
     opening_ = false;
     soon_.reset();
-    limit_.reset();
+    look_.reset();
 }
 
 void PlayerUpdates::wait() {
-    limit_ = executor_->after(kOpeningLimit, [this] {
+    look_ = executor_->after(kLooks, [this] {
+        if (closing_()) return settle();
+        if (playing_()) return wait();
         settle();
-        if (!closing_()) tellAll(true, true);
+        tellAll(true, true);
     });
 }
 

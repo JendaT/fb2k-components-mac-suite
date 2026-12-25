@@ -5,7 +5,8 @@
 JL_COMPONENT_BEGIN(playback_controls)
 
 PlayerUpdates& playerUpdates() {
-    static PlayerUpdates updates(services().executor, [] { return core_api::is_shutting_down(); });
+    static PlayerUpdates updates(services().executor, [] { return playback_control::get()->is_playing(); },
+                                 [] { return core_api::is_shutting_down(); });
     return updates;
 }
 
