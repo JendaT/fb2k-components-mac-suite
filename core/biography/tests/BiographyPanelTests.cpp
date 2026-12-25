@@ -680,7 +680,9 @@ TEST(only_pictures_and_all_are_hidden) {
 TEST(a_hidden_panel) {
     World w;
     w.panel->setVisible(false);
-    CHECK_EQ(w.after("Other") + w.after("Quiet Harbour") + w.asked(), "");
+    CHECK_EQ(w.after("Other"), "");
+    CHECK_EQ(w.after("Quiet Harbour"), "");
+    CHECK_EQ(w.asked(), "");
     w.panel->setVisible(true);
     w.pass(0);
     CHECK(!w.asked().empty());                                     // without the wait for the next track
