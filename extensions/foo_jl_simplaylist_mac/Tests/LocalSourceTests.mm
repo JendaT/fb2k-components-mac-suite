@@ -226,10 +226,10 @@ void hop() {
 }
 // What the host tells its callbacks.
 void itemsAdded(size_t playlist) {
-    for (auto *callback : std::vector(fake_host::callbacks<playlist_callback_impl_base>)) callback->on_items_added(playlist, 0, {}, pfc::bit_array_true());
+    for (auto *callback : std::vector(fake_host::callbacks<playlist_callback_impl_base>)) callback->on_items_added(playlist, 0, metadb_handle_list(), pfc::bit_array_true());
 }
 void libraryAdded() {
-    for (auto *callback : std::vector(fake_host::callbacks<library_callback_v2_dynamic_impl_base>)) callback->on_items_added({});
+    for (auto *callback : std::vector(fake_host::callbacks<library_callback_v2_dynamic_impl_base>)) callback->on_items_added(metadb_handle_list());
 }
 void tagsChanged(const metadb_handle_ptr &track, bool fromHook = false) {
     metadb_handle_list list;

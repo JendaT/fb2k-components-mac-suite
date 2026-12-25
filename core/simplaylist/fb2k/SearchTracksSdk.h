@@ -14,10 +14,11 @@
 JL_COMPONENT_BEGIN(simplaylist)
 namespace search {
 
-// A list given on to the host: borrowed, or its own.
+// A list given on to the host: borrowed, or its own. As metadb_handle_list_cref throughout: a metadb_handle_list reference
+// would be to a copy of the list, which may be the whole library.
 class HandleTracks final : public SearchTracks {
 public:
-    explicit HandleTracks(const metadb_handle_list &borrowed) : m_tracks(borrowed) {}
+    explicit HandleTracks(metadb_handle_list_cref borrowed) : m_tracks(borrowed) {}
     explicit HandleTracks(std::shared_ptr<const metadb_handle_list> owned) : m_owned(std::move(owned)), m_tracks(*m_owned) {}
 
     size_t count() const override { return m_tracks.get_count(); }
@@ -26,14 +27,14 @@ public:
     bool is(size_t i, const TrackHandle &track) const override { return m_tracks[i].get_ptr() == track.get(); }
     std::shared_ptr<const SearchTracks> kept() const override;
 
-    const metadb_handle_list &list() const { return m_tracks; }
+    metadb_handle_list_cref list() const { return m_tracks; }
 
 private:
     const std::shared_ptr<const metadb_handle_list> m_owned;
-    const metadb_handle_list &m_tracks;
+    metadb_handle_list_cref m_tracks;
 };
 // The handles behind the host's tracks. Any from elsewhere throw std::bad_cast.
-const metadb_handle_list &foundHandles(const SearchTracks &tracks);
+metadb_handle_list_cref foundHandles(const SearchTracks &tracks);
 
 TrackHandle heldTrack(metadb_handle *track);                              // null for null
 TrackHandle trackHandleAt(const std::string &location, uint32_t subsong);   // null for a location no handle is made for

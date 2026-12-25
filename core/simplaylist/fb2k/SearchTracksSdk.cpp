@@ -13,7 +13,7 @@ std::shared_ptr<const SearchTracks> HandleTracks::kept() const {
     return std::make_shared<HandleTracks>(std::make_shared<const metadb_handle_list>(m_tracks));
 }
 
-const metadb_handle_list &foundHandles(const SearchTracks &tracks) { return dynamic_cast<const HandleTracks &>(tracks).list(); }
+metadb_handle_list_cref foundHandles(const SearchTracks &tracks) { return dynamic_cast<const HandleTracks &>(tracks).list(); }
 
 TrackHandle heldTrack(metadb_handle *track) {
     if (!track) return nullptr;

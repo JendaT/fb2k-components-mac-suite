@@ -128,6 +128,8 @@ public:
 template <class T>
 class list_t : public list_base_const_t<T> {
 public:
+    list_t() = default;
+    list_t(const list_base_const_t<T> &items) { add_items(items); }  // a copy, made without a word, as the SDK's
     void add_item(const T &item) { m_items.push_back(item); }
     void prealloc(size_t count) { m_items.reserve(count); }
     void set_size(size_t count) { m_items.resize(count); }
@@ -428,7 +430,7 @@ public:
 };
 using metadb_handle_ptr = FakeServicePtr<metadb_handle>;
 using metadb_handle_list = pfc::list_t<metadb_handle_ptr>;
-using metadb_handle_list_cref = const metadb_handle_list &;
+using metadb_handle_list_cref = const pfc::list_base_const_t<metadb_handle_ptr> &;
 
 struct FakeLocation {
     std::string path;

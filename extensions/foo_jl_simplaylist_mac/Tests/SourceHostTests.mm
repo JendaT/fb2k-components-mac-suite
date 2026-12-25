@@ -66,6 +66,15 @@ std::string names(metadb_handle_list_cref tracks) {
     return "[" + out + "]";
 }
 
+// Another kind of list than metadb_handle_list, as a source may give; it counts what is read of it.
+struct CountedList : pfc::list_base_const_t<Track> {
+    std::vector<Track> tracks;
+    mutable size_t reads = 0;
+    explicit CountedList(std::vector<Track> all) : tracks(std::move(all)) {}
+    size_t get_count() const override { return tracks.size(); }
+    const Track &operator[](size_t i) const override { return reads++, tracks[i]; }
+};
+
 // --- The sources ---
 
 struct Task : jl_source_task {
@@ -231,6 +240,7 @@ bool g_browsing = true;
 bool g_routerRefuses = false;
 bool g_holds = true;            // browserHoldsShow's, for a hold there is
 std::optional<size_t> g_browser;
+const void *g_shownList = nullptr;  // showFound's
 
 std::string scopeText(LocalScope scope) { return scope == LocalScope::All ? "all" : scope == LocalScope::Library ? "library" : "elsewhere"; }
 std::string showText(const FoundShow &show) {
@@ -316,6 +326,7 @@ void stopLocalSearchForQuit() { note("Local stopped"); }
 namespace simplaylist {
 bool browsingOn() { return g_browsing; }
 bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set, std::optional<ShowHold> &hold) {
+    g_shownList = &tracks;
     note("Browser gets " + names(tracks) + " " + showText(show) + (set ? " hashed" : ""));
     if (g_routerRefuses) return false;
     hold = ShowHold{};
@@ -545,6 +556,22 @@ void testDeadline() {
     tidal->resolved({track("/late")});
     expect({}, "a late answer is dropped");
     CHECK(!session->showing(), "nothing runs");
+}
+// A source's list may hold the whole library: it goes on as it is.
+void testNoCopy() {
+    const auto tidal = add("TIDAL", kTidal);
+    const auto session = open();
+    session->setText("abc");
+    session->returnPressed(outcome("Return"));
+    session->returnPressed(outcome("Return"));
+    g_log.clear();
+    const CountedList list({track("/a"), track("/b")});
+    tidal->notifies.at(0)->on_resolved(jl_source_ok, list, "");
+    expect({}, "a cancelled resolve's answer is dropped");
+    CHECK_EQ(list.reads, 0, "unread");
+    tidal->notifies.at(1)->on_resolved(jl_source_ok, list, "");
+    expect({"Browser gets [/a,/b] 'abc' of 'abc' TIDAL", "Return: Shown"}, "the other's is shown");
+    CHECK(g_shownList == &list, "the same list, not a copy");
 }
 void testThrows() {
     const auto a = add("A", GUID{1, 0, 0, {}}), b = add("B", GUID{2, 0, 0, {}}), c = add("C", GUID{3, 0, 0, {}}), d = add("D", GUID{4, 0, 0, {}});
@@ -1124,7 +1151,7 @@ void testQuit() {
 }
 
 const Cases kCases = {{"sources", testSources}, {"split", testSplit}, {"typing", testTyping}, {"when", testWhen}, {"states", testStates},
-                      {"deadline", testDeadline}, {"throws", testThrows}, {"return", testReturn}, {"return elsewhere", testReturnElsewhere},
+                      {"deadline", testDeadline}, {"no copy", testNoCopy}, {"throws", testThrows}, {"return", testReturn}, {"return elsewhere", testReturnElsewhere},
                       {"settle", testSettle}, {"verbs", testVerbs}, {"verbs resolved", testVerbsResolved}, {"playable mix", testPlayableMix},
                       {"drags", testDrags}, {"navigation", testNavigation}, {"navigation page", testNavigationPage}, {"related", testRelated},
                       {"related deadline", testRelatedDeadline}, {"sessions", testSessions}, {"quit", testQuit}};
