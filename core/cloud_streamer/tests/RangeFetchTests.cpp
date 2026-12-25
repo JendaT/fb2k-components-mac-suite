@@ -1,104 +1,68 @@
-#import <Foundation/Foundation.h>
+#include "cloud_streamer/RangeFetch.h"
 #include "common/tests/Check.h"
-#include "../src/Services/RangeFetch.h"
-#include <arpa/inet.h>
-#include <condition_variable>
-#include <mutex>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <thread>
-#include <unistd.h>
+#include "common/tests/Fakes.h"
 
-using namespace cloud_streamer;
+using namespace jl;
+using namespace jl::cloud_streamer;
 
-// One answer for each connection, by the path.
-struct Server {
-    int listener = socket(AF_INET, SOCK_STREAM, 0), port = 0;
-    std::mutex mutex;
-    std::string request;
-
-    Server() {
-        sockaddr_in a{};
-        a.sin_family = AF_INET;
-        a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-        bind(listener, (sockaddr*)&a, sizeof a);
-        listen(listener, 16);
-        socklen_t size = sizeof a;
-        getsockname(listener, (sockaddr*)&a, &size);
-        port = ntohs(a.sin_port);
-        std::thread([this] { for (int s; (s = accept(listener, nullptr, nullptr)) >= 0;) answer(s); }).detach();
-    }
-    void answer(int s) {
-        std::string got;
-        char part[4096];
-        while (got.find("\r\n\r\n") == std::string::npos) {
-            const ssize_t n = recv(s, part, sizeof part, 0);
-            if (n <= 0) { close(s); return; }
-            got.append(part, (size_t)n);
-        }
-        { std::lock_guard<std::mutex> lock(mutex); request = got; }
-        std::string head = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 100-104/2000\r\nSet-Cookie: a=b\r\n";
-        if (got.starts_with("GET /whole")) head = "HTTP/1.1 200 OK\r\n";
-        if (got.starts_with("GET /refused")) head = "HTTP/1.1 403 Forbidden\r\n";
-        const std::string all = head + "Content-Length: 5\r\nConnection: close\r\n\r\nsound";
-        send(s, all.data(), all.size(), 0);
-        close(s);
-    }
-    std::string last() { std::lock_guard<std::mutex> lock(mutex); return request; }
-    std::string address(const std::string& path) const { return "http://127.0.0.1:" + std::to_string(port) + path; }
-};
-static Server& server = *new Server;
-
-static RangeResponse fetched(const std::string& link, uint64_t offset = 100, uint64_t length = 5) {
-    std::mutex mutex;
-    std::condition_variable changed;
-    bool done = false;
+static RangeResponse answered(Result<HttpResponse> answer, HttpRequest* sent = nullptr) {
+    const auto http = std::make_shared<FakeHttp>([answer](const HttpRequest&) { return answer; });
     RangeResponse out;
-    fetchRange(link, offset, length, [&](const RangeResponse& r) {
-        std::lock_guard<std::mutex> lock(mutex);
-        out = r;
-        done = true;
-        changed.notify_all();
-    });
-    std::unique_lock<std::mutex> lock(mutex);
-    CHECK(changed.wait_for(lock, std::chrono::seconds(20), [&] { return done; }));
+    int told = 0;
+    rangeFetchOver(http)("https://cdn.example/a?x=1%2F2", 100, 5, [&](const RangeResponse& r) { out = r; ++told; });
+    CHECK_EQ(told, 0);
+    http->deliverAll();
+    CHECK_EQ(told, 1);
+    CHECK_EQ(http->requests().size(), 1);
+    if (sent) *sent = http->requests().at(0);
     return out;
 }
-static bool sent(const std::string& line) { return server.last().find("\r\n" + line + "\r\n") != std::string::npos; }
+static HttpResponse part(int status, const std::string& range) {
+    HttpResponse response = FakeHttp::text(status, "sound");
+    if (!range.empty()) response.headers = {{"content-range", range}};
+    return response;
+}
 
 TEST(range) {
-    for (int turn = 0; turn < 2; ++turn) {                         // the second would bring the cookie back
-        const RangeResponse r = fetched(server.address("/a?x=1%2F2"));
-        CHECK_EQ(r.status, 206);
-        CHECK_EQ(r.totalSize, 2000);
-        CHECK(r.message.empty());
-        CHECK(r.data && std::string(r.data->begin(), r.data->end()) == "sound");
-        CHECK(server.last().starts_with("GET /a?x=1%2F2 HTTP/1.1\r\n"));
-        CHECK(sent("Range: bytes=100-104"));
-        CHECK(sent("Accept-Encoding: identity"));
-        CHECK_EQ(server.last().find("Cookie"), std::string::npos);
-    }
+    HttpRequest sent;
+    const RangeResponse r = answered(part(206, "bytes 100-104/2000"), &sent);
+    CHECK_EQ(r.status, 206);
+    CHECK_EQ(r.totalSize, 2000);
+    CHECK(r.message.empty());
+    CHECK(r.data && std::string(r.data->begin(), r.data->end()) == "sound");
+    CHECK_EQ(sent.method, "GET");
+    CHECK_EQ(sent.url, "https://cdn.example/a?x=1%2F2");
+    CHECK(sent.headers == Headers{{"Range", "bytes=100-104"}, {"Accept-Encoding", "identity"}});
+    CHECK(sent.idleTimeout == Millis(15000) && sent.totalTimeout == Millis(30000));
+    CHECK(!rangeHttpOptions().cookies && !rangeHttpOptions().diskCache);
 }
 
 TEST(otherAnswers) {
-    RangeResponse r = fetched(server.address("/whole"));
+    RangeResponse r = answered(part(200, ""));
     CHECK(r.status == 200 && r.totalSize == 0 && r.message.empty() && r.data->size() == 5);
-    r = fetched(server.address("/refused"));
+    r = answered(part(403, ""));
     CHECK(r.status == 403 && r.message.empty());
-    r = fetched("http://127.0.0.1:1/a");
-    CHECK_EQ(r.status, 0);
-    CHECK(!r.data);
-    CHECK_EQ(r.message, "Could not connect to the server.");
+    const auto failed = [](ErrorKind kind, const std::string& message) {
+        const RangeResponse response = answered(Error{kind, 0, message});
+        CHECK_EQ(response.status, 0);
+        CHECK(!response.data);
+        return response.message;
+    };
+    CHECK_EQ(failed(ErrorKind::Unreachable, "https://cdn.example/a: Could not connect to the server."), "Could not connect to the server.");
+    CHECK_EQ(failed(ErrorKind::Timeout, "https://cdn.example/a"), "The request timed out.");
+    CHECK_EQ(failed(ErrorKind::Failed, "https://cdn.example/a"), "the request failed");
 }
 
 TEST(noRequest) {
-    for (const auto& [link, length] : {std::pair<std::string, uint64_t>{"\xff", 5}, {"http://127.0.0.1:1/a", 0}}) {
+    const auto http = std::make_shared<FakeHttp>();
+    for (const auto& [link, length] : {std::pair<std::string, uint64_t>{"\xff", 5}, {"", 5}, {"http://127.0.0.1:1/a", 0}}) {
         bool told = false;
-        fetchRange(link, 0, length, [&](const RangeResponse& r) {
+        rangeFetchOver(http)(link, 0, length, [&](const RangeResponse& r) {
             told = true;
             CHECK_EQ(r.status, 0);
             CHECK_EQ(r.message, "the stream's address is not valid");
         });
         CHECK(told);                                               // inside the call
     }
+    CHECK(http->requests().empty());
 }

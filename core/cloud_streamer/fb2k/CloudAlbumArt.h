@@ -1,11 +1,9 @@
 #pragma once
 
-#include "../fb2k_sdk.h"
+#include <SDK/foobar2000.h>
 #include "cloud_streamer/TrackInfo.h"
-#include "../Core/CoreNamespace.h"
-#include <string>
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 // Album art extractor instance for a specific cloud track
 class CloudAlbumArtInstance : public album_art_extractor_instance {
@@ -35,4 +33,4 @@ public:
     GUID get_guid() override;
 };
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

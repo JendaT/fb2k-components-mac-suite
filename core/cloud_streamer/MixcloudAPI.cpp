@@ -1,39 +1,38 @@
 //
-//  MixcloudAPI.mm
-//  foo_jl_cloud_streamer_mac
+//  MixcloudAPI.cpp
+//  cloud_streamer
 //
 //  Direct Mixcloud GraphQL API wrapper implementation
 //
 
-#import "MixcloudAPI.h"
-#import <dispatch/dispatch.h>
-#include <chrono>
+#include "cloud_streamer/MixcloudAPI.h"
+#include "cloud_streamer/RequestFailure.h"
 
-namespace cloud_streamer JL_HIDDEN {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
-MixcloudAPI& MixcloudAPI::shared() {
-    static MixcloudAPI instance;
-    return instance;
+namespace {
+
+constexpr const char* kGraphQLEndpoint = "https://app.mixcloud.com/graphql";
+constexpr const char* kUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
+Headers headersOfAll() {
+    return {{"User-Agent", kUserAgent}, {"Origin", "https://www.mixcloud.com"}, {"Referer", "https://www.mixcloud.com/"}};
 }
 
-// Good for as long as the data is there.
-static std::optional<std::string_view> bodyOf(NSData* data) {
-    if (!data) return std::nullopt;
-    return std::string_view((const char*)data.bytes, data.length);
+std::string_view textOfBody(const Bytes& body) {
+    return {reinterpret_cast<const char*>(body.data()), body.size()};
 }
 
-// Transport errors that mean the network itself is down, not the service.
-static bool isNetworkDownError(NSInteger code) {
-    switch (code) {
-        case NSURLErrorNotConnectedToInternet:
-        case NSURLErrorNetworkConnectionLost:
-        case NSURLErrorDataNotAllowed:
-        case NSURLErrorInternationalRoamingOff:
-            return true;
-        default:
-            return false;
-    }
+// The network itself is down, not the service. The codes are NSURLSession's: not connected, connection lost, roaming off,
+// no data allowed. Other clients have none for it.
+bool isNetworkDownError(const Error& error) {
+    if (error.kind != ErrorKind::Unreachable) return false;
+    return error.code == -1009 || error.code == -1005 || error.code == -1018 || error.code == -1020;
 }
+
+} // anonymous namespace
+
+HttpClientOptions MixcloudAPI::httpOptions() { return {.cookies = true, .diskCache = true}; }
 
 MixcloudSearchResult MixcloudAPI::search(
     const std::string& query,
@@ -43,6 +42,7 @@ MixcloudSearchResult MixcloudAPI::search(
 ) {
     MixcloudSearchResult result;
     result.error = JLCloudError::NetworkError;
+    const auto aborted = [abortFlag] { return abortFlag && abortFlag->load(); };
 
     if (query.empty()) {
         result.error = JLCloudError::SearchNoResults;
@@ -50,101 +50,48 @@ MixcloudSearchResult MixcloudAPI::search(
         return result;
     }
 
-    // Check abort before starting
-    if (abortFlag && abortFlag->load()) {
+    if (aborted()) {
         result.error = JLCloudError::SearchCancelled;
         result.errorMessage = "Search cancelled";
         return result;
     }
 
-    // Build URL with query
-    std::string encodedQuery = MixcloudParser::buildSearchQuery(query, maxResults);
+    const std::string encodedQuery = MixcloudParser::buildSearchQuery(query, maxResults);
     if (encodedQuery.empty()) {
         result.errorMessage = "Failed to encode the search text";
         return result;
     }
-    NSString* urlString = [NSString stringWithFormat:@"%s?query=%s",
-        kGraphQLEndpoint, encodedQuery.c_str()];
 
-    NSURL* url = [NSURL URLWithString:urlString];
-    if (!url) {
-        result.errorMessage = "Failed to build request URL";
-        return result;
-    }
+    HttpRequest request;
+    request.url = std::string(kGraphQLEndpoint) + "?query=" + encodedQuery;
+    request.headers = headersOfAll();
+    request.idleTimeout = request.totalTimeout = std::chrono::seconds(timeoutSeconds);
 
-    // Create request
-    NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:url];
-    [request setHTTPMethod:@"GET"];
-    [request setValue:@(kUserAgent) forHTTPHeaderField:@"User-Agent"];
-    [request setValue:@"https://www.mixcloud.com" forHTTPHeaderField:@"Origin"];
-    [request setValue:@"https://www.mixcloud.com/" forHTTPHeaderField:@"Referer"];
-    [request setTimeoutInterval:(NSTimeInterval)timeoutSeconds];
-
-    // Synchronous request using semaphore
-    __block NSData* responseData = nil;
-    __block NSError* requestError = nil;
-    __block NSInteger statusCode = 0;
-
-    dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-
-    NSURLSessionDataTask* task = [[NSURLSession sharedSession]
-        dataTaskWithRequest:request
-        completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
-            responseData = data;
-            requestError = error;
-            if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
-                statusCode = [(NSHTTPURLResponse*)response statusCode];
-            }
-            dispatch_semaphore_signal(semaphore);
-        }];
-
-    [task resume];
-
-    // Wait with periodic abort checks. The request's own timeout starts again
-    // whenever data arrives, so the total is limited here.
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(timeoutSeconds);
-    while (dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC)) != 0) {
-        if (abortFlag && abortFlag->load()) {
-            [task cancel];
+    const auto answer = m_http->sendAndWait(std::move(request), aborted);
+    if (!answer) {
+        const Error& error = answer.error();
+        if (error.kind == ErrorKind::Cancelled) {
             result.error = JLCloudError::SearchCancelled;
             result.errorMessage = "Search cancelled";
-            return result;
-        }
-        if (std::chrono::steady_clock::now() >= deadline) {
-            [task cancel];
+        } else if (error.kind == ErrorKind::Timeout) {
             result.error = JLCloudError::SearchTimeout;
-            result.errorMessage = "Search timed out";
-            return result;
-        }
-    }
-
-    // Check for errors
-    if (requestError) {
-        bool urlDomain = [requestError.domain isEqualToString:NSURLErrorDomain];
-        if (urlDomain && requestError.code == NSURLErrorCancelled) {
-            result.error = JLCloudError::SearchCancelled;
-            result.errorMessage = "Search cancelled";
+            result.errorMessage = requestFailure(error, "Search timed out");
         } else {
-            if (urlDomain && requestError.code == NSURLErrorTimedOut) {
-                result.error = JLCloudError::SearchTimeout;
-            } else if (urlDomain && isNetworkDownError(requestError.code)) {
-                result.networkDown = true;
-            }
-            result.errorMessage = [[requestError localizedDescription] UTF8String] ?: "Request failed";
+            result.networkDown = isNetworkDownError(error);
+            result.errorMessage = requestFailure(error, "", "Request failed");
         }
         return result;
     }
 
-    if (statusCode != 200) {
-        if (statusCode == 429) {
+    if (answer.value().status != 200) {
+        if (answer.value().status == 429) {
             result.error = JLCloudError::RateLimited;
         }
-        result.errorMessage = "HTTP error: " + std::to_string(statusCode);
+        result.errorMessage = "HTTP error: " + std::to_string(answer.value().status);
         return result;
     }
 
-    // Parse response
-    auto tracks = MixcloudParser::parseSearchResponse(bodyOf(responseData));
+    auto tracks = MixcloudParser::parseSearchResponse(textOfBody(answer.value().body));
     if (!tracks.has_value()) {
         result.errorMessage = "Failed to parse search response";
         return result;
@@ -162,85 +109,39 @@ MixcloudTracklistResult MixcloudAPI::fetchTracklist(
     std::atomic<bool>* abortFlag
 ) {
     MixcloudTracklistResult result;
-    result.success = false;
+    const auto aborted = [abortFlag] { return abortFlag && abortFlag->load(); };
 
     if (username.empty() || slug.empty()) {
         result.errorMessage = "Empty username or slug";
         return result;
     }
 
-    // Check abort before starting
-    if (abortFlag && abortFlag->load()) {
+    if (aborted()) {
         result.errorMessage = "Fetch cancelled";
         return result;
     }
 
-    // Build GraphQL query for tracklist
-    std::string queryBody = MixcloudParser::buildTracklistQuery(username, slug);
-    NSString* query = [NSString stringWithUTF8String:queryBody.c_str()];
+    const std::string body = MixcloudParser::buildTracklistQuery(username, slug);
+    HttpRequest request;
+    request.method = "POST";
+    request.url = kGraphQLEndpoint;
+    request.headers = headersOfAll();
+    request.headers.emplace_back("Content-Type", "application/json");
+    request.body.assign(body.begin(), body.end());
+    request.idleTimeout = std::chrono::seconds(30);
 
-    NSURL* url = [NSURL URLWithString:@(kGraphQLEndpoint)];
-    if (!url) {
-        result.errorMessage = "Failed to build request URL";
+    const auto answer = m_http->sendAndWait(std::move(request), aborted);
+    if (!answer) {
+        result.errorMessage = answer.error().kind == ErrorKind::Cancelled ? "Fetch cancelled" : requestFailure(answer.error(), "The request timed out.", "Request failed");
         return result;
     }
 
-    // Create POST request with JSON body
-    NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:url];
-    [request setHTTPMethod:@"POST"];
-    [request setValue:@(kUserAgent) forHTTPHeaderField:@"User-Agent"];
-    [request setValue:@"https://www.mixcloud.com" forHTTPHeaderField:@"Origin"];
-    [request setValue:@"https://www.mixcloud.com/" forHTTPHeaderField:@"Referer"];
-    [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
-    [request setHTTPBody:[query dataUsingEncoding:NSUTF8StringEncoding]];
-    [request setTimeoutInterval:30.0];
-
-    // Synchronous request using semaphore
-    __block NSData* responseData = nil;
-    __block NSError* requestError = nil;
-    __block NSInteger statusCode = 0;
-
-    dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-
-    NSURLSessionDataTask* task = [[NSURLSession sharedSession]
-        dataTaskWithRequest:request
-        completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
-            responseData = data;
-            requestError = error;
-            if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
-                statusCode = [(NSHTTPURLResponse*)response statusCode];
-            }
-            dispatch_semaphore_signal(semaphore);
-        }];
-
-    [task resume];
-
-    // Wait with periodic abort checks
-    while (dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC)) != 0) {
-        if (abortFlag && abortFlag->load()) {
-            [task cancel];
-            result.errorMessage = "Fetch cancelled";
-            return result;
-        }
-    }
-
-    // Check for errors
-    if (requestError) {
-        if (requestError.code == NSURLErrorCancelled) {
-            result.errorMessage = "Fetch cancelled";
-        } else {
-            result.errorMessage = [[requestError localizedDescription] UTF8String] ?: "Request failed";
-        }
+    if (answer.value().status != 200) {
+        result.errorMessage = "HTTP error: " + std::to_string(answer.value().status);
         return result;
     }
 
-    if (statusCode != 200) {
-        result.errorMessage = "HTTP error: " + std::to_string(statusCode);
-        return result;
-    }
-
-    // Parse response
-    return MixcloudParser::parseTracklistResponse(bodyOf(responseData));
+    return MixcloudParser::parseTracklistResponse(textOfBody(answer.value().body));
 }
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

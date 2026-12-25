@@ -1,20 +1,12 @@
-#import "CloudInputDecoder.h"
-#include "cloud_streamer/URLUtils.h"
-#import "../Core/CloudConfig.h"
-#include "cloud_streamer/CloudErrors.h"
-#import "../Core/Caches.h"
-#include "cloud_streamer/YouTubeLink.h"
-#include "../Core/CoreNamespace.h"
+#include "cloud_streamer/fb2k/CloudInputDecoder.h"
 #include "cloud_streamer/TrackTagMapper.h"
-#include "../Services/RangeFetch.h"
-#import "../Services/StreamResolver.h"
-#include "Services.h"
+#include "cloud_streamer/URLUtils.h"
+#include "cloud_streamer/YouTubeLink.h"
+#include "cloud_streamer/fb2k/CloudHost.h"
 #include <algorithm>
-#include <chrono>
-#include <memory>
-#include <vector>
+#include <cstring>
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 // Apply mapper-produced fields to a file_info. The mapping itself lives in the
 // SDK-free TrackTagMapper (unit-tested); this is the thin SDK translation.
@@ -38,18 +30,7 @@ static void applyFields(file_info& p_info, const std::vector<FileInfoField>& fie
 }
 
 static double secondsUntil(double availableAt) {
-    return youTubeLinkWait(availableAt, [NSDate date].timeIntervalSince1970);
-}
-
-// A new link for a stream whose old one ran out, once it works.
-static std::string freshLink(const std::string& internalURL, const AbortCheck& aborting) {
-    const ResolveResult result = StreamResolver::shared().resolveAbortable(internalURL, true, aborting);
-    if (!result.success) return "";
-    while (secondsUntil(result.availableAt) > 0) {
-        if (aborting()) return "";
-        [NSThread sleepForTimeInterval:std::min(0.05, secondsUntil(result.availableAt))];
-    }
-    return result.streamURL;
+    return youTubeLinkWait(availableAt, unixSeconds(cloud().clock->wall()));
 }
 
 // YouTube's links have no file extension to find a decoder by, and are held
@@ -58,7 +39,7 @@ static std::string freshLink(const std::string& internalURL, const AbortCheck& a
 // in no fixed order: each is tried, as TIDAL's decoder does.
 static RangedInput openYouTubeStream(service_ptr_t<input_decoder>& p_decoder, const std::string& internalURL,
                                      const std::string& streamURL, double availableAt, abort_callback& p_abort) {
-    const auto start = std::chrono::steady_clock::now();
+    const MonoTime start = cloud().clock->awake();
     const double wait = secondsUntil(availableAt);
     if (wait > 0) p_abort.sleep(wait);
 
@@ -67,9 +48,11 @@ static RangedInput openYouTubeStream(service_ptr_t<input_decoder>& p_decoder, co
     const char* const contentType = webM ? "audio/webm" : "audio/mp4";
 
     service_ptr_t<RangedStreamFile> stream = fb2k::service_new<RangedStreamFile>();
-    stream->open(streamURL, contentType, fetchRange,
-                 [internalURL](const AbortCheck& aborting) { return freshLink(internalURL, aborting); },
-                 jl::makeClock(), p_abort);
+    stream->open(streamURL, contentType, cloud().fetchRange,
+                 [internalURL](const AbortCheck& aborting) {
+                     return cloud().resolver.freshLink(internalURL, *cloud().clock, aborting);
+                 },
+                 cloud().clock, p_abort);
     if (webM) stream->loadIndex(p_abort);
 
     pfc::list_t<input_entry::ptr> byPath, byType;
@@ -88,28 +71,23 @@ static RangedInput openYouTubeStream(service_ptr_t<input_decoder>& p_decoder, co
             stream->seek(0, p_abort);
             entry->open_for_decoding(p_decoder, stream, name, p_abort);
             if (!p_decoder.is_valid()) continue;
-            const auto took = std::chrono::steady_clock::now() - start;
-            logDebug("YouTube stream opened in " +
-                     std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(took).count()) + " ms (" +
-                     std::to_string((int)(wait * 1000)) + " ms until the link worked), " +
-                     std::to_string(stream->requestCount()) + " requests");
+            const auto took = cloud().clock->awake() - start;
+            cloud().debug->line("YouTube stream opened in " +
+                                std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(took).count()) + " ms (" +
+                                std::to_string(static_cast<int>(wait * 1000)) + " ms until the link worked), " +
+                                std::to_string(stream->requestCount()) + " requests");
             return {stream, entry, name};
         } catch (const exception_aborted&) {
             throw;
         } catch (const std::exception& e) {
             if (p_abort.is_aborting()) throw exception_aborted();
             reason = e.what();
-            logDebug("A decoder turned the YouTube stream down: " + reason);
+            cloud().debug->line("A decoder turned the YouTube stream down: " + reason);
         }
     }
     p_decoder.release();
     pfc::throw_exception_with_message<exception_io_data>(reason.c_str());
 }
-
-// GUIDs for this input
-// {7A1B2C3D-4E5F-6A7B-8C9D-0E1F2A3B4C5D}
-static const GUID g_cloudInputGUID =
-    { 0x7a1b2c3d, 0x4e5f, 0x6a7b, { 0x8c, 0x9d, 0x0e, 0x1f, 0x2a, 0x3b, 0x4c, 0x5d } };
 
 // CloudInputDecoder implementation
 
@@ -154,8 +132,8 @@ void CloudInputDecoder::open(const char* p_path, abort_callback& p_abort) {
 void CloudInputDecoder::openStream(abort_callback& p_abort) {
     // Resolve stream URL
     console::info(("[Cloud Streamer] Resolving: " + m_internalURL).c_str());
-    auto result = StreamResolver::shared().resolveAbortable(m_internalURL, false,
-                                                            [&p_abort] { return p_abort.is_aborting(); });
+    auto result = cloud().resolver.resolveAbortable(m_internalURL, false,
+                                                    [&p_abort] { return p_abort.is_aborting(); });
     p_abort.check();
 
     if (!result.success) {
@@ -197,12 +175,12 @@ bool CloudInputDecoder::tryReopen(abort_callback& p_abort) {
     }
 
     m_403Retry = true;
-    logDebug("CloudInputDecoder: trying to re-resolve stream (403 retry)");
+    cloud().debug->line("CloudInputDecoder: trying to re-resolve stream (403 retry)");
 
     try {
         // Bypass cache to get fresh URL
-        auto result = StreamResolver::shared().resolveAbortable(m_internalURL, true,
-                                                                [&p_abort] { return p_abort.is_aborting(); });
+        auto result = cloud().resolver.resolveAbortable(m_internalURL, true,
+                                                        [&p_abort] { return p_abort.is_aborting(); });
         p_abort.check();
 
         if (!result.success) {
@@ -228,7 +206,7 @@ bool CloudInputDecoder::tryReopen(abort_callback& p_abort) {
         m_decoder = newDecoder;
         m_decoder->initialize(m_subsong, m_flags, p_abort);
 
-        logDebug("CloudInputDecoder: successfully re-resolved stream");
+        cloud().debug->line("CloudInputDecoder: successfully re-resolved stream");
         return true;
     } catch (const exception_aborted&) {
         throw;
@@ -241,7 +219,7 @@ t_uint32 CloudInputDecoder::get_subsong_count() {
     return 1;
 }
 
-t_uint32 CloudInputDecoder::get_subsong(t_uint32 p_index) {
+t_uint32 CloudInputDecoder::get_subsong(t_uint32) {
     return 0;
 }
 
@@ -352,7 +330,7 @@ void CloudInputDecoder::on_idle(abort_callback& p_abort) {
     }
 }
 
-bool CloudInputDecoder::run_raw(audio_chunk& out, mem_block_container& outRaw, abort_callback& abort) {
+bool CloudInputDecoder::run_raw(audio_chunk&, mem_block_container&, abort_callback&) {
     throw pfc::exception_not_implemented();
 }
 
@@ -376,10 +354,10 @@ void CloudInfoReader::open(const char* p_path) {
     }
 
     // Check metadata cache for existing info
-    m_cachedInfo = metadataCache().get(m_internalURL);
+    m_cachedInfo = cloud().metadata->get(m_internalURL);
 }
 
-void CloudInfoReader::get_info(t_uint32 p_subsong, file_info& p_info, abort_callback& p_abort) {
+void CloudInfoReader::get_info(t_uint32, file_info& p_info, abort_callback&) {
     // Use cached metadata if available; otherwise synthesize from the URL.
     // Both run through the same TrackTagMapper rules.
     if (m_cachedInfo.has_value()) {
@@ -393,7 +371,7 @@ void CloudInfoReader::get_info(t_uint32 p_subsong, file_info& p_info, abort_call
     p_info.set_length(0);
 }
 
-t_filestats CloudInfoReader::get_file_stats(abort_callback& p_abort) {
+t_filestats CloudInfoReader::get_file_stats(abort_callback&) {
     t_filestats result;
     result.m_size = filesize_invalid;
     result.m_timestamp = filetimestamp_invalid;
@@ -402,12 +380,12 @@ t_filestats CloudInfoReader::get_file_stats(abort_callback& p_abort) {
 
 // CloudInputEntry implementation
 
-bool CloudInputEntry::is_our_content_type(const char* p_type) {
+bool CloudInputEntry::is_our_content_type(const char*) {
     // We don't handle content types, only URLs
     return false;
 }
 
-bool CloudInputEntry::is_our_path(const char* p_full_path, const char* p_extension) {
+bool CloudInputEntry::is_our_path(const char* p_full_path, const char*) {
     if (!p_full_path || !*p_full_path) return false;
 
     std::string path(p_full_path);
@@ -430,7 +408,7 @@ bool CloudInputEntry::is_our_path(const char* p_full_path, const char* p_extensi
 }
 
 void CloudInputEntry::open_for_decoding(service_ptr_t<input_decoder>& p_instance,
-                                         service_ptr_t<file> p_filehint,
+                                         service_ptr_t<file>,
                                          const char* p_path,
                                          abort_callback& p_abort) {
     service_ptr_t<CloudInputDecoder> instance = new service_impl_t<CloudInputDecoder>();
@@ -439,27 +417,27 @@ void CloudInputEntry::open_for_decoding(service_ptr_t<input_decoder>& p_instance
 }
 
 void CloudInputEntry::open_for_info_read(service_ptr_t<input_info_reader>& p_instance,
-                                          service_ptr_t<file> p_filehint,
+                                          service_ptr_t<file>,
                                           const char* p_path,
-                                          abort_callback& p_abort) {
+                                          abort_callback&) {
     // Use lightweight info reader that doesn't resolve streams
     service_ptr_t<CloudInfoReader> instance = new service_impl_t<CloudInfoReader>();
     instance->open(p_path);
     p_instance = instance;
 }
 
-void CloudInputEntry::open_for_info_write(service_ptr_t<input_info_writer>& p_instance,
-                                           service_ptr_t<file> p_filehint,
-                                           const char* p_path,
-                                           abort_callback& p_abort) {
+void CloudInputEntry::open_for_info_write(service_ptr_t<input_info_writer>&,
+                                           service_ptr_t<file>,
+                                           const char*,
+                                           abort_callback&) {
     pfc::throw_exception_with_message<exception_io_unsupported_format>("Cloud streams are read-only");
 }
 
-void CloudInputEntry::get_extended_data(service_ptr_t<file> p_filehint,
-                                         const playable_location& p_location,
-                                         const GUID& p_guid,
-                                         mem_block_container& p_out,
-                                         abort_callback& p_abort) {
+void CloudInputEntry::get_extended_data(service_ptr_t<file>,
+                                         const playable_location&,
+                                         const GUID&,
+                                         mem_block_container&,
+                                         abort_callback&) {
     // Not implemented
 }
 
@@ -469,7 +447,7 @@ unsigned CloudInputEntry::get_flags() {
 }
 
 GUID CloudInputEntry::get_guid() {
-    return g_cloudInputGUID;
+    return kCloudInputGuid;
 }
 
 const char* CloudInputEntry::get_name() {
@@ -477,7 +455,7 @@ const char* CloudInputEntry::get_name() {
 }
 
 GUID CloudInputEntry::get_preferences_guid() {
-    return pfc::guid_null;  // TODO: Add preferences page GUID
+    return pfc::guid_null;
 }
 
 bool CloudInputEntry::is_low_merit() {
@@ -488,4 +466,4 @@ bool CloudInputEntry::is_low_merit() {
 // Service registration
 static service_factory_single_t<CloudInputEntry> g_cloudInputFactory;
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

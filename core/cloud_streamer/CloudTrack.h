@@ -1,38 +1,38 @@
 //
 //  CloudTrack.h
-//  foo_jl_cloud_streamer_mac
+//  cloud_streamer
 //
 //  Track model for cloud search results
 //
 
-#import <Foundation/Foundation.h>
+#pragma once
 
-NS_ASSUME_NONNULL_BEGIN
+#include "common/Base.h"
 
-@interface CloudTrack : NSObject
+JL_COMPONENT_BEGIN(cloud_streamer)
 
-@property (nonatomic, copy) NSString* title;
-@property (nonatomic, copy) NSString* artist;
-@property (nonatomic, copy) NSString* webURL;
-@property (nonatomic, copy) NSString* internalURL;
-@property (nonatomic) NSTimeInterval duration;
-@property (nonatomic, copy) NSString* trackId;
-@property (nonatomic, copy, nullable) NSString* thumbnailURL;
+struct CloudTrack {
+    std::string trackId;
+    std::string title;
+    std::string artist;
+    std::string webURL;
+    std::string internalURL;   // soundcloud://..., or the web address of what isn't a track
+    std::string thumbnailURL;  // "" = none
+    double duration = 0.0;     // seconds, 0 unknown
 
-// Convenience initializer
-- (instancetype)initWithTitle:(NSString*)title
-                       artist:(NSString*)artist
-                       webURL:(NSString*)webURL
-                     duration:(NSTimeInterval)duration
-                      trackId:(NSString*)trackId
-                 thumbnailURL:(nullable NSString*)thumbnailURL;
+    bool operator==(const CloudTrack&) const = default;
+};
 
-// Formatted duration string (e.g., "3:45")
-- (NSString*)formattedDuration;
+// The internal address of a web address, as CloudTrack holds it
+std::string trackAddressFor(const std::string& webURL);
 
-// Generate internal URL from web URL (soundcloud://...)
-- (void)generateInternalURL;
+// "3:45", "1:02:03", "--:--" when it isn't known
+std::string formattedDuration(const CloudTrack& track);
 
-@end
+// "Title - Artist"
+std::string displayTitle(const CloudTrack& track);
 
-NS_ASSUME_NONNULL_END
+// What is added to a playlist or dragged: the internal address, the web address without one
+std::string playableLocation(const CloudTrack& track);
+
+JL_COMPONENT_END

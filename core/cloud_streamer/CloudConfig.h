@@ -1,28 +1,27 @@
 //
 //  CloudConfig.h
-//  foo_jl_cloud_streamer_mac
+//  cloud_streamer
 //
-//  Configuration storage using fb2k::configStore (persists on macOS)
+//  The component's settings. Any thread.
 //
 
 #pragma once
 
-#include "../fb2k_sdk.h"
-#include <string>
+#include "cloud_streamer/YtDlpPlaces.h"
+#include "common/Files.h"
+#include "common/Log.h"
+#include "common/Settings.h"
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
-// Configuration key prefix
-static const char* const kConfigPrefix = "foo_jl_cloud_streamer.";
-
-// Configuration keys
-static const char* const kYtDlpPath = "ytdlp_path";
-static const char* const kMixcloudFormat = "mixcloud_format";
-static const char* const kSoundCloudFormat = "soundcloud_format";
-static const char* const kCacheStreamUrls = "cache_stream_urls";
-static const char* const kDebugLogging = "debug_logging";
-static const char* const kStreamCacheTTLMixcloud = "stream_cache_ttl_mixcloud";
-static const char* const kStreamCacheTTLSoundCloud = "stream_cache_ttl_soundcloud";
+// Stored keys. Never change one.
+inline constexpr const char* kYtDlpPath = "foo_jl_cloud_streamer.ytdlp_path";
+inline constexpr const char* kMixcloudFormat = "foo_jl_cloud_streamer.mixcloud_format";
+inline constexpr const char* kSoundCloudFormat = "foo_jl_cloud_streamer.soundcloud_format";
+inline constexpr const char* kCacheStreamUrls = "foo_jl_cloud_streamer.cache_stream_urls";
+inline constexpr const char* kDebugLogging = "foo_jl_cloud_streamer.debug_logging";
+inline constexpr const char* kStreamCacheTTLMixcloud = "foo_jl_cloud_streamer.stream_cache_ttl_mixcloud";
+inline constexpr const char* kStreamCacheTTLSoundCloud = "foo_jl_cloud_streamer.stream_cache_ttl_soundcloud";
 
 // Format options
 enum class MixcloudFormat {
@@ -36,65 +35,61 @@ enum class SoundCloudFormat {
 };
 
 // Default TTL values in seconds
-constexpr int kDefaultStreamCacheTTLMixcloud = 4 * 60 * 60;     // 4 hours
-constexpr int kDefaultStreamCacheTTLSoundCloud = 2 * 60 * 60;   // 2 hours
+inline constexpr int kDefaultStreamCacheTTLMixcloud = 4 * 60 * 60;     // 4 hours
+inline constexpr int kDefaultStreamCacheTTLSoundCloud = 2 * 60 * 60;   // 2 hours
 
 class CloudConfig {
 public:
-    // Get full configuration key with prefix
-    static pfc::string8 getFullKey(const char* key);
+    CloudConfig(std::shared_ptr<SettingsStore> store, std::shared_ptr<Files> files, YtDlpPlaces places)
+        : m_store(std::move(store)), m_files(std::move(files)), m_places(std::move(places)) {}
 
-    // Type-safe getters with defaults
-    static bool getConfigBool(const char* key, bool defaultVal);
-    static int getConfigInt(const char* key, int defaultVal);
-    static std::string getConfigString(const char* key, const char* defaultVal);
+    // "" if there is none. One that is found now is stored.
+    std::string getYtDlpPath();
+    void setYtDlpPath(const std::string& path) { m_store->setString(kYtDlpPath, path); }
+    // Looks for yt-dlp in the standard places
+    std::string detectYtDlpPath();
 
-    // Type-safe setters
-    static void setConfigBool(const char* key, bool value);
-    static void setConfigInt(const char* key, int value);
-    static void setConfigString(const char* key, const std::string& value);
+    MixcloudFormat getMixcloudFormat() { return static_cast<MixcloudFormat>(getInt(kMixcloudFormat, 0)); }
+    void setMixcloudFormat(MixcloudFormat format) { m_store->setInt(kMixcloudFormat, static_cast<int>(format)); }
 
-    // Convenience accessors
+    SoundCloudFormat getSoundCloudFormat() { return static_cast<SoundCloudFormat>(getInt(kSoundCloudFormat, 0)); }
+    void setSoundCloudFormat(SoundCloudFormat format) { m_store->setInt(kSoundCloudFormat, static_cast<int>(format)); }
 
-    // yt-dlp path (empty if not configured)
-    static std::string getYtDlpPath();
-    static void setYtDlpPath(const std::string& path);
+    bool isCacheEnabled() { return m_store->getBool(kCacheStreamUrls, true); }
+    void setCacheEnabled(bool enabled) { m_store->setBool(kCacheStreamUrls, enabled); }
 
-    // Mixcloud format preference
-    static MixcloudFormat getMixcloudFormat();
-    static void setMixcloudFormat(MixcloudFormat format);
+    bool isDebugLoggingEnabled() { return m_store->getBool(kDebugLogging, false); }
+    void setDebugLoggingEnabled(bool enabled) { m_store->setBool(kDebugLogging, enabled); }
 
-    // SoundCloud format preference
-    static SoundCloudFormat getSoundCloudFormat();
-    static void setSoundCloudFormat(SoundCloudFormat format);
+    // In seconds
+    int getStreamCacheTTL(bool isMixcloud) {
+        return isMixcloud ? getInt(kStreamCacheTTLMixcloud, kDefaultStreamCacheTTLMixcloud)
+                          : getInt(kStreamCacheTTLSoundCloud, kDefaultStreamCacheTTLSoundCloud);
+    }
+    void setStreamCacheTTL(bool isMixcloud, int seconds) {
+        m_store->setInt(isMixcloud ? kStreamCacheTTLMixcloud : kStreamCacheTTLSoundCloud, seconds);
+    }
 
-    // Stream URL caching enabled
-    static bool isCacheEnabled();
-    static void setCacheEnabled(bool enabled);
+private:
+    int getInt(const char* key, int fallback) { return static_cast<int>(m_store->getInt(key, fallback)); }
 
-    // Debug logging enabled
-    static bool isDebugLoggingEnabled();
-    static void setDebugLoggingEnabled(bool enabled);
-
-    // Stream cache TTL (in seconds)
-    static int getStreamCacheTTL(bool isMixcloud);
-    static void setStreamCacheTTL(bool isMixcloud, int seconds);
-
-    // Try to find yt-dlp in standard locations
-    static std::string detectYtDlpPath();
+    const std::shared_ptr<SettingsStore> m_store;
+    const std::shared_ptr<Files> m_files;
+    const YtDlpPlaces m_places;
 };
 
-// Debug logging helper
-inline void logDebug(const char* message) {
-    if (CloudConfig::isDebugLoggingEnabled()) {
-        std::string msg = "[Cloud Streamer] ";
-        msg += message;
-        console::info(msg.c_str());
+// Lines for the console that are written only while debug logging is on
+class DebugLog final : public Log {
+public:
+    DebugLog(std::shared_ptr<CloudConfig> config, std::shared_ptr<Log> console)
+        : m_config(std::move(config)), m_console(std::move(console)) {}
+    void line(std::string_view text) override {
+        if (m_config->isDebugLoggingEnabled()) m_console->line(text);
     }
-}
 
-inline void logDebug(const std::string& message) {
-    logDebug(message.c_str());
-}
+private:
+    const std::shared_ptr<CloudConfig> m_config;
+    const std::shared_ptr<Log> m_console;
+};
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

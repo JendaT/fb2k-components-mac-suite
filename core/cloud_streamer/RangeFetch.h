@@ -1,18 +1,21 @@
 //
 //  RangeFetch.h
-//  foo_jl_cloud_streamer_mac
+//  cloud_streamer
 //
-//  RangeReader's requests over the network. Foundation only (no SDK).
+//  RangeReader's requests over the network
 //
 
 #pragma once
 
 #include "cloud_streamer/RangeReader.h"
-#include "../Core/CoreNamespace.h"
+#include "common/Http.h"
 
-namespace cloud_streamer JL_HIDDEN {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
-// For RangeReader: one HTTP range request, answered on a background queue.
-void fetchRange(const std::string& link, uint64_t offset, uint64_t length, RangeCompletion completion);
+// The client it wants: nothing is kept on disk, and no cookies go along.
+inline HttpClientOptions rangeHttpOptions() { return {.cookies = false, .diskCache = false}; }
 
-} // namespace cloud_streamer
+// For RangeReader: one HTTP range request a call, answered on a background thread.
+RangeFetch rangeFetchOver(std::shared_ptr<HttpClient> http);
+
+JL_COMPONENT_END

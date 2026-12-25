@@ -6,9 +6,9 @@
 //
 
 #import "CloudPreferencesController.h"
-#import "../Core/CloudConfig.h"
-#import "../Core/Caches.h"
-#import "../Services/YtDlpWrapper.h"
+#include "../fb2k_sdk.h"
+#include "../Integration/CloudParts.h"
+#include "cloud_streamer/fb2k/CloudHost.h"
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Integration/ComponentInfo.h"
 
@@ -205,22 +205,22 @@ using namespace cloud_streamer;
 #pragma mark - Settings
 
 - (void)loadSettings {
-    std::string ytdlpPath = CloudConfig::getYtDlpPath();
+    std::string ytdlpPath = cloud().config->getYtDlpPath();
     if (!ytdlpPath.empty()) {
         self.ytdlpPathField.stringValue = [NSString stringWithUTF8String:ytdlpPath.c_str()];
     }
 
-    [self.mixcloudFormatPopup selectItemAtIndex:(NSInteger)CloudConfig::getMixcloudFormat()];
-    [self.soundcloudFormatPopup selectItemAtIndex:(NSInteger)CloudConfig::getSoundCloudFormat()];
-    self.debugLoggingCheckbox.state = CloudConfig::isDebugLoggingEnabled() ? NSControlStateValueOn : NSControlStateValueOff;
+    [self.mixcloudFormatPopup selectItemAtIndex:(NSInteger)cloud().config->getMixcloudFormat()];
+    [self.soundcloudFormatPopup selectItemAtIndex:(NSInteger)cloud().config->getSoundCloudFormat()];
+    self.debugLoggingCheckbox.state = cloud().config->isDebugLoggingEnabled() ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
 - (void)saveSettings {
     std::string path = std::string([self.ytdlpPathField.stringValue UTF8String]);
-    CloudConfig::setYtDlpPath(path);
-    CloudConfig::setMixcloudFormat((MixcloudFormat)self.mixcloudFormatPopup.indexOfSelectedItem);
-    CloudConfig::setSoundCloudFormat((SoundCloudFormat)self.soundcloudFormatPopup.indexOfSelectedItem);
-    CloudConfig::setDebugLoggingEnabled(self.debugLoggingCheckbox.state == NSControlStateValueOn);
+    cloud().config->setYtDlpPath(path);
+    cloud().config->setMixcloudFormat((MixcloudFormat)self.mixcloudFormatPopup.indexOfSelectedItem);
+    cloud().config->setSoundCloudFormat((SoundCloudFormat)self.soundcloudFormatPopup.indexOfSelectedItem);
+    cloud().config->setDebugLoggingEnabled(self.debugLoggingCheckbox.state == NSControlStateValueOn);
 }
 
 #pragma mark - Actions
@@ -257,9 +257,9 @@ using namespace cloud_streamer;
 }
 
 - (void)clearCaches:(id)sender {
-    streamCache().clear();
-    metadataCache().clear();
-    thumbnailCache().clear();
+    cloud().streams->clear();
+    cloud().metadata->clear();
+    cloud().thumbnails->clear();
 
     [self updateCacheStats];
 
@@ -289,7 +289,7 @@ using namespace cloud_streamer;
     __weak typeof(self) weakSelf = self;
 
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        bool valid = YtDlpWrapper::shared().validateBinary(pathStr);
+        bool valid = cloud().ytDlp.validateBinary(pathStr);
 
         dispatch_async(dispatch_get_main_queue(), ^{
             if (valid) {
@@ -304,10 +304,10 @@ using namespace cloud_streamer;
 }
 
 - (void)updateCacheStats {
-    size_t streamCount = streamCache().size();
-    size_t metadataCount = metadataCache().size();
-    size_t thumbnailCount = thumbnailCache().entryCount();
-    uint64_t thumbnailBytes = thumbnailCache().diskUsage();
+    size_t streamCount = cloud().streams->size();
+    size_t metadataCount = cloud().metadata->size();
+    size_t thumbnailCount = cloud().thumbnails->entryCount();
+    uint64_t thumbnailBytes = cloud().thumbnails->diskUsage();
 
     self.streamCacheLabel.stringValue = [NSString stringWithFormat:@"Stream URLs: %zu entries", streamCount];
     self.metadataCacheLabel.stringValue = [NSString stringWithFormat:@"Metadata: %zu entries", metadataCount];

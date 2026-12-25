@@ -1,69 +1,32 @@
 //
-//  CloudTrack.mm
-//  foo_jl_cloud_streamer_mac
+//  CloudTrack.cpp
+//  cloud_streamer
 //
 //  Track model for cloud search results
 //
 
-#import "CloudTrack.h"
+#include "cloud_streamer/CloudTrack.h"
 #include "cloud_streamer/URLUtils.h"
-#include "CoreNamespace.h"
+#include "common/DateTime.h"
 
-@implementation CloudTrack
+JL_COMPONENT_BEGIN(cloud_streamer)
 
-- (instancetype)initWithTitle:(NSString*)title
-                       artist:(NSString*)artist
-                       webURL:(NSString*)webURL
-                     duration:(NSTimeInterval)duration
-                      trackId:(NSString*)trackId
-                 thumbnailURL:(NSString*)thumbnailURL {
-    self = [super init];
-    if (self) {
-        _title = [title copy];
-        _artist = [artist copy];
-        _webURL = [webURL copy];
-        _duration = duration;
-        _trackId = [trackId copy];
-        _thumbnailURL = [thumbnailURL copy];
-        _internalURL = @"";
-        [self generateInternalURL];
-    }
-    return self;
+std::string trackAddressFor(const std::string& webURL) {
+    if (webURL.empty()) return "";
+    std::string internal = URLUtils::webURLToInternalScheme(webURL);
+    return internal.empty() ? webURL : internal;
 }
 
-- (NSString*)formattedDuration {
-    if (_duration <= 0) {
-        return @"--:--";
-    }
-
-    NSInteger totalSeconds = (NSInteger)_duration;
-    NSInteger hours = totalSeconds / 3600;
-    NSInteger minutes = (totalSeconds % 3600) / 60;
-    NSInteger seconds = totalSeconds % 60;
-
-    if (hours > 0) {
-        return [NSString stringWithFormat:@"%ld:%02ld:%02ld", (long)hours, (long)minutes, (long)seconds];
-    } else {
-        return [NSString stringWithFormat:@"%ld:%02ld", (long)minutes, (long)seconds];
-    }
+std::string formattedDuration(const CloudTrack& track) {
+    return track.duration <= 0 ? "--:--" : clockLength(track.duration);
 }
 
-- (void)generateInternalURL {
-    if (_webURL.length == 0) {
-        _internalURL = @"";
-        return;
-    }
-
-    std::string webURLStr = std::string([_webURL UTF8String]);
-
-    // Convert web URL to internal scheme
-    std::string internalStr = cloud_streamer::URLUtils::webURLToInternalScheme(webURLStr);
-    if (!internalStr.empty()) {
-        _internalURL = [NSString stringWithUTF8String:internalStr.c_str()];
-    } else {
-        // Fallback to web URL if conversion fails
-        _internalURL = _webURL;
-    }
+std::string displayTitle(const CloudTrack& track) {
+    return track.artist.empty() ? track.title : track.title + " - " + track.artist;
 }
 
-@end
+std::string playableLocation(const CloudTrack& track) {
+    return track.internalURL.empty() ? track.webURL : track.internalURL;
+}
+
+JL_COMPONENT_END

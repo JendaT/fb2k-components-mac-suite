@@ -2,14 +2,14 @@
 //  YtDlpProcessTests.mm
 //  foo_jl_cloud_streamer_mac
 //
-//  Unit tests for YtDlpProcess with /bin/sh as the process: ends, output,
-//  abort, kill, timeout, many threads and quit. Compiled standalone
-//  (Foundation only); gating phase of Scripts/build.sh. By hand it also runs
+//  YtDlpProcess on the Mac's processes, with /bin/sh as the program: ends,
+//  output, abort, kill, timeout, many threads and quit. By hand it also runs
 //  under -fsanitize=thread.
 //
 
 #import <Foundation/Foundation.h>
-#include "../src/Services/YtDlpProcess.h"
+#include "Services.h"
+#include "cloud_streamer/YtDlpProcess.h"
 
 #include <algorithm>
 #include <cerrno>
@@ -20,7 +20,7 @@
 #include <thread>
 #include <vector>
 
-using namespace cloud_streamer;
+using namespace jl::cloud_streamer;
 using End = YtDlpProcessResult::End;
 
 static int g_failures = 0;
@@ -46,8 +46,13 @@ static void sleepSeconds(double seconds) {
     std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
 }
 
+static YtDlpRunner& runner = *new YtDlpRunner(jl::makeProcesses(), macYtDlpPlaces([] {
+    const char* path = getenv("PATH");
+    return std::string(path ? path : "");
+}));
+
 static YtDlpProcessResult sh(const std::string& script, std::atomic<bool>* abort = nullptr, double timeout = 20) {
-    return runYtDlpProcess("/bin/sh", {"-c", script}, abort, timeout);
+    return runner.run("/bin/sh", {"-c", script}, abort, timeout);
 }
 
 static bool processGone(const std::string& pidText) {
@@ -124,7 +129,7 @@ int main(void) {
         CHECK(r.end == End::Exited && r.exitStatus == 3, "status 3");
         CHECK(r.errorOutput == "bad\n" && r.output.empty(), "stderr text");
 
-        YtDlpProcessResult args = runYtDlpProcess("/bin/sh", {"-c", "printf '%s|' \"$@\"", "sh", "a b", "$HOME", "\"&"},
+        YtDlpProcessResult args = runner.run("/bin/sh", {"-c", "printf '%s|' \"$@\"", "sh", "a b", "$HOME", "\"&"},
                                                   nullptr, 20);
         CHECK(args.output == "a b|$HOME|\"&|", "no shell expansion of arguments");
     }
@@ -132,10 +137,10 @@ int main(void) {
     // --- Launch failures ---
     {
         g_context = "launch-failed";
-        YtDlpProcessResult missing = runYtDlpProcess("/nonexistent/yt-dlp", {"--version"}, nullptr, 5);
+        YtDlpProcessResult missing = runner.run("/nonexistent/yt-dlp", {"--version"}, nullptr, 5);
         CHECK(missing.end == End::LaunchFailed && !missing.launchError.empty(), "missing path");
-        CHECK(runYtDlpProcess("", {}, nullptr, 5).end == End::LaunchFailed, "empty path");
-        CHECK(runYtDlpProcess("/bin/sh", {"-c", "\xff"}, nullptr, 5).end == End::LaunchFailed,
+        CHECK(runner.run("", {}, nullptr, 5).end == End::LaunchFailed, "empty path");
+        CHECK(runner.run("/bin/sh", {"-c", "\xff"}, nullptr, 5).end == End::LaunchFailed,
               "argument that isn't UTF-8");
     }
 
@@ -196,7 +201,7 @@ int main(void) {
         std::thread worker([&] { r = sh("echo $$; exec sleep 30"); });
         sleepSeconds(0.5);
         auto start = Clock::now();
-        terminateYtDlpProcessesForQuit();
+        runner.quit();
         CHECK(secondsSince(start) < 0.1, "returns at once");
         worker.join();
         CHECK(secondsSince(start) < 1, "the running process ended");

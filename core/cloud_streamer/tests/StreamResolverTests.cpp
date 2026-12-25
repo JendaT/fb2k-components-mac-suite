@@ -1,8 +1,11 @@
 #include "CacheTestSupport.h"
+#include "ThreadExecutor.h"
+#include "cloud_streamer/StreamResolver.h"
 
-using namespace cloud_streamer;
+using namespace jl;
+using namespace jl::cloud_streamer;
 
-// Stand-ins for yt-dlp and Mixcloud's server, in place of YtDlpWrapper.mm and MixcloudAPI.mm.
+// Stand-ins for yt-dlp and Mixcloud's server.
 namespace {
 struct Fake {
     bool available = true;
@@ -32,39 +35,44 @@ YtDlpResult refused(JLCloudError error, const std::string& message) {
     r.errorMessage = message;
     return r;
 }
+StreamLookups lookups() {
+    return {[](std::atomic<bool>*) { return fake->available; },
+            [](const std::string& address, std::atomic<bool>* abort) {
+                Fake* f = fake;
+                f->address = address;
+                ++f->lookups;
+                while (f->hold && !(abort && *abort)) std::this_thread::sleep_for(Millis(1));
+                if (abort && *abort) { f->sawAbort = true; return refused(JLCloudError::Cancelled, "Operation cancelled"); }
+                return f->answer;
+            },
+            [](const std::string& user, const std::string& slug, std::atomic<bool>*) {
+                ++fake->tracklists;
+                fake->tracklistOf = user + "/" + slug;
+                return fake->tracklist;
+            }};
+}
+ThreadExecutor& executor = *new ThreadExecutor;
+const std::shared_ptr<Executor> shared(&executor, [](Executor*) {});
+const auto clock_ = std::make_shared<ManualClock>();
+const auto log_ = std::make_shared<Lines>();
+const auto streams = std::make_shared<StreamCache>(clock_, log_);
+MetadataCache& metadata = *new MetadataCache(std::make_shared<MemoryFiles>(nullptr, path::Style::Posix), shared, clock_, log_, "/cache", path::Style::Posix);
+const std::shared_ptr<MetadataCache> metadataShared(&metadata, [](MetadataCache*) {});
+StreamResolver& made() { return *new StreamResolver(shared, streams, metadataShared, lookups(), log_); }
 StreamResolver& resolver() {
-    static StreamResolver* r = [] {
-        metadataCache().initialize();
-        auto* made = new StreamResolver;
-        made->initialize();
-        return made;
+    static StreamResolver& r = [&]() -> StreamResolver& {
+        metadata.initialize();
+        StreamResolver& first = made();
+        first.initialize();
+        return first;
     }();
-    return *r;
+    return r;
 }
 void start(YtDlpResult answer) {
     fake = new Fake;                                               // the old one may still be in use on a worker
     fake->answer = std::move(answer);
     fake->tracklist.success = false;
-    streamCache().clear();
-}
-}
-
-namespace cloud_streamer {
-YtDlpWrapper& YtDlpWrapper::shared() { static auto* w = new YtDlpWrapper; return *w; }
-bool YtDlpWrapper::isAvailable(std::atomic<bool>*) { return fake->available; }
-YtDlpResult YtDlpWrapper::extractMetadata(const std::string& address, std::atomic<bool>* abort, int) {
-    Fake* f = fake;
-    f->address = address;
-    ++f->lookups;
-    while (f->hold && !(abort && *abort)) usleep(1000);
-    if (abort && *abort) { f->sawAbort = true; return refused(JLCloudError::Cancelled, "Operation cancelled"); }
-    return f->answer;
-}
-MixcloudAPI& MixcloudAPI::shared() { static auto* a = new MixcloudAPI; return *a; }
-MixcloudTracklistResult MixcloudAPI::fetchTracklist(const std::string& user, const std::string& slug, std::atomic<bool>*) {
-    ++fake->tracklists;
-    fake->tracklistOf = user + "/" + slug;
-    return fake->tracklist;
+    streams->clear();
 }
 }
 
@@ -101,10 +109,10 @@ TEST(foundLinksAreCached) {
     CHECK_EQ(r.trackInfo->webURL, "https://other.example/");
 
     // The address as it was given is the key, and the entry holds the resolver's own addresses.
-    const auto stored = metadataCache().get(address);
+    const auto stored = metadata.get(address);
     CHECK(stored.has_value() && stored->internalURL == address && stored->webURL == "https://soundcloud.com/dj-one/ař");
     CHECK_EQ(stored->service, CloudService::SoundCloud);
-    CHECK(!metadataCache().get("soundcloud://dj-one/ař").has_value());
+    CHECK(!metadata.get("soundcloud://dj-one/ař").has_value());
 
     fake->answer = found("https://cdn.example/b");
     r = resolver().resolve(address);
@@ -121,7 +129,7 @@ TEST(errorsPassThrough) {
     start(refused(JLCloudError::GeoRestricted, "no"));
     ResolveResult r = resolver().resolve("soundcloud://dj-one/b");
     CHECK(!r.success && r.error == JLCloudError::GeoRestricted && r.errorMessage == "no");
-    CHECK(!streamCache().get("soundcloud://dj-one/b").has_value());
+    CHECK(!streams->get("soundcloud://dj-one/b").has_value());
 
     start(refused(JLCloudError::FormatNotFound, "Requested format"));
     CHECK_EQ(resolver().resolve("soundcloud://dj-one/b").errorMessage, "Requested format");
@@ -149,7 +157,7 @@ TEST(mixcloudTracklist) {
     CHECK(info.chapters[0].title == "First" && info.chapters[0].artist == "A");
     CHECK(info.chapters[0].startTime == 0 && info.chapters[0].endTime == 120.5);
     CHECK(info.chapters[1].startTime == 120.5 && info.chapters[1].endTime == 600);
-    CHECK_EQ(metadataCache().get("mixcloud://dj-one/m")->chapters.size(), 2);
+    CHECK_EQ(metadata.get("mixcloud://dj-one/m")->chapters.size(), 2);
 
     // Without an uploader's name the artist stays; without a tracklist so do the chapters.
     fake->tracklist.uploaderName = "";
@@ -167,34 +175,58 @@ TEST(abortable) {
     fake->hold = true;
     const ResolveResult r = resolver().resolveAbortable("soundcloud://dj-one/c", true, [] { return true; });
     CHECK(!r.success && r.error == JLCloudError::Cancelled && r.errorMessage == "Operation cancelled");
-    CHECK(spinUntil([] { return fake->sawAbort.load(); }));
+    CHECK(executor.spinUntil([] { return fake->sawAbort.load(); }));
 }
 
 TEST(prefetch) {
     start(found("https://cdn.example/p"));
     int told = 0;
     fake->hold = true;
-    resolver().prefetch("soundcloud://dj-one/p", [&] { told += NSThread.isMainThread ? 1 : 100; });
-    CHECK(spinUntil([] { return fake->lookups == 1; }));
+    resolver().prefetch("soundcloud://dj-one/p", [&] { told += executor.onMain() ? 1 : 100; });
+    CHECK(executor.spinUntil([] { return fake->lookups == 1; }));
     CHECK(resolver().isResolving("soundcloud://dj-one/p"));
     resolver().prefetch("soundcloud://dj-one/p", [&] { told += 100; });     // already running
     fake->hold = false;
-    CHECK(spinUntil([&] { return told != 0; }));
+    CHECK(executor.spinUntil([&] { return told != 0; }));
     CHECK(!resolver().isResolving("soundcloud://dj-one/p"));
     resolver().prefetch("soundcloud://dj-one/p", [&] { told += 100; });     // already cached
     resolver().prefetch("", [&] { told += 100; });
-    spinUntil([] { return false; }, 0.1);
+    executor.spinUntil([] { return false; }, 0.1);
     CHECK_EQ(told, 1);
     CHECK_EQ(fake->lookups, 1);
 }
 
+TEST(freshLink) {
+    start(found("https://cdn.example/f1"));
+    clock_->setWall(fromUnixSeconds(1000));
+    CHECK(resolver().resolve("youtube://-bC_dE3fGh4").success);
+    fake->answer = found("https://cdn.example/f2");
+    const auto go = [] { return false; };
+    CHECK_EQ(resolver().freshLink("youtube://-bC_dE3fGh4", *clock_, go), "https://cdn.example/f2");   // past the cache
+    fake->answer.trackInfo->streamAvailableAt = 1005;              // works in five seconds
+    int asked = 0;
+    const auto later = [&] {
+        if (++asked == 3) clock_->setWall(fromUnixSeconds(1005));
+        return false;
+    };
+    CHECK_EQ(resolver().freshLink("youtube://-bC_dE3fGh4", *clock_, later), "https://cdn.example/f2");
+    CHECK(asked >= 3);
+    clock_->setWall(fromUnixSeconds(1000));
+    asked = 0;
+    CHECK_EQ(resolver().freshLink("youtube://-bC_dE3fGh4", *clock_, [&] { return ++asked > 40; }), "");
+    fake->answer = refused(JLCloudError::GeoRestricted, "no");
+    CHECK_EQ(resolver().freshLink("youtube://-bC_dE3fGh4", *clock_, go), "");
+}
+
 TEST(afterShutdown) {
     start(found("https://cdn.example/z"));
-    auto* closed = new StreamResolver;
+    StreamResolver* closed = &made();
     closed->shutdown();
+    closed->shutdown();
+    CHECK(log_->has("StreamResolver shutdown complete"));
     const ResolveResult r = closed->resolve("soundcloud://dj-one/z");
     CHECK(!r.success && r.error == JLCloudError::Cancelled);
     CHECK_EQ(r.errorMessage, "Resolver is shutdown");
     CHECK_EQ(fake->lookups, 0);
-    metadataCache().shutdown();                            // before the home folder goes
+    metadata.shutdown();
 }

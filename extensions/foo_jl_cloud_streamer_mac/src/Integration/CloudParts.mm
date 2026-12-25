@@ -1,40 +1,34 @@
-#include "Caches.h"
+#include "CloudParts.h"
 #import <Foundation/Foundation.h>
+#include <cstdlib>
 #include "Bridge.h"
-#include "CloudConfig.h"
 #include "Services.h"
 
-namespace cloud_streamer JL_HIDDEN {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
-namespace {
-
-struct DebugLog final : jl::Log {
-    void line(std::string_view text) override { logDebug(std::string(text)); }
-};
-
-std::string folderIn(NSSearchPathDirectory directory, NSString* name) {
+static std::string folderIn(NSSearchPathDirectory directory, NSString* name) {
     NSString* base = NSSearchPathForDirectoriesInDomains(directory, NSUserDomainMask, YES).firstObject;
-    return jl::str([base stringByAppendingPathComponent:name]);
+    return str([base stringByAppendingPathComponent:name]);
 }
 
-} // anonymous namespace
-
-StreamCache& streamCache() {
-    static auto* const cache = new StreamCache(jl::makeClock(), std::make_shared<DebugLog>());
-    return *cache;
+CloudPlatform macPlatform(std::shared_ptr<SettingsStore> settings, std::shared_ptr<Log> console) {
+    const std::shared_ptr<Executor> executor = makeExecutor();
+    return {
+        .clock = makeClock(),
+        .executor = executor,
+        .files = makeFiles(),
+        .processes = makeProcesses(),
+        .reachability = makeReachability(executor),
+        .settings = std::move(settings),
+        .console = std::move(console),
+        .makeHttp = makeHttpClient,
+        .ytDlp = macYtDlpPlaces([] {
+            const char* path = getenv("PATH");
+            return std::string(path ? path : "");
+        }),
+        .metadataFolder = folderIn(NSApplicationSupportDirectory, @"foobar2000-v2/CloudStreamer"),
+        .thumbnailFolder = folderIn(NSCachesDirectory, @"com.foobar2000.CloudStreamer/thumbnails"),
+    };
 }
 
-MetadataCache& metadataCache() {
-    static auto* const cache = new MetadataCache(jl::makeFiles(), jl::makeExecutor(), jl::makeClock(), std::make_shared<DebugLog>(),
-                                                 folderIn(NSApplicationSupportDirectory, @"foobar2000-v2/CloudStreamer"));
-    return *cache;
-}
-
-ThumbnailCache& thumbnailCache() {
-    static auto* const cache = new std::shared_ptr<ThumbnailCache>(std::make_shared<ThumbnailCache>(
-        jl::makeFiles(), jl::makeHttpClient(ThumbnailCache::httpOptions()), jl::makeExecutor(), jl::makeClock(), std::make_shared<DebugLog>(),
-        folderIn(NSCachesDirectory, @"com.foobar2000.CloudStreamer/thumbnails")));
-    return **cache;
-}
-
-} // namespace cloud_streamer
+JL_COMPONENT_END

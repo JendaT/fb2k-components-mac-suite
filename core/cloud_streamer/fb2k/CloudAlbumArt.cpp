@@ -1,19 +1,9 @@
-#import "CloudAlbumArt.h"
+#include "cloud_streamer/fb2k/CloudAlbumArt.h"
+#include "cloud_streamer/Arrival.h"
 #include "cloud_streamer/URLUtils.h"
-#include "../Core/CoreNamespace.h"
-#import "../Core/Caches.h"
-#import "../Core/CloudConfig.h"
-#import "../Services/StreamResolver.h"
-#include <memory>
+#include "cloud_streamer/fb2k/CloudHost.h"
 
-namespace cloud_streamer {
-
-// Must equal CloudInputEntry's GUID — input_manager_v2 matches album art
-// extractors to inputs by GUID (see SDK input.cpp:24-35). A mismatched GUID
-// means our extractor is silently skipped.
-// {7A1B2C3D-4E5F-6A7B-8C9D-0E1F2A3B4C5D}
-static constexpr GUID g_cloudAlbumArtGUID =
-    { 0x7a1b2c3d, 0x4e5f, 0x6a7b, { 0x8c, 0x9d, 0x0e, 0x1f, 0x2a, 0x3b, 0x4c, 0x5d } };
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 // CloudAlbumArtInstance implementation
 
@@ -29,7 +19,7 @@ void CloudAlbumArtInstance::loadMetadata(abort_callback& p_abort) {
     if (m_metadataLoaded) return;
 
     // Try metadata cache first
-    auto cached = metadataCache().get(m_internalURL);
+    auto cached = cloud().metadata->get(m_internalURL);
     if (cached.has_value() && !cached->thumbnailURL.empty()) {
         m_thumbnailURL = cached->thumbnailURL;
         m_metadataLoaded = true;
@@ -43,8 +33,8 @@ void CloudAlbumArtInstance::loadMetadata(abort_callback& p_abort) {
                    "), resolving via yt-dlp...").c_str());
 
     // Need to resolve to get metadata
-    auto result = StreamResolver::shared().resolveAbortable(m_internalURL, false,
-                                                            [&p_abort] { return p_abort.is_aborting(); });
+    auto result = cloud().resolver.resolveAbortable(m_internalURL, false,
+                                                    [&p_abort] { return p_abort.is_aborting(); });
 
     if (p_abort.is_aborting()) {
         throw exception_aborted();
@@ -79,67 +69,57 @@ album_art_data_ptr CloudAlbumArtInstance::query(const GUID& p_what, abort_callba
     }
 
     // Check if thumbnail is already cached
-    auto cachedPath = thumbnailCache().getCachedPath(m_thumbnailURL);
-    NSString* filePath = nil;
+    auto cachedPath = cloud().thumbnails->getCachedPath(m_thumbnailURL);
+    std::string filePath;
 
     if (cachedPath.has_value()) {
-        filePath = [NSString stringWithUTF8String:cachedPath->c_str()];
-        console::info(("[Cloud Streamer] AlbumArt: disk cache hit: " + cachedPath.value()).c_str());
+        filePath = *cachedPath;
+        console::info(("[Cloud Streamer] AlbumArt: disk cache hit: " + filePath).c_str());
     } else {
         console::info(("[Cloud Streamer] AlbumArt: disk cache miss, fetching " + m_thumbnailURL).c_str());
 
-        // Need to fetch synchronously - use shared_ptr for thread-safe result passing
-        auto resultHolder = std::make_shared<ThumbnailResult>();
-        auto sem = dispatch_semaphore_create(0);
-
-        thumbnailCache().fetch(m_thumbnailURL, [resultHolder, sem](const ThumbnailResult& result) {
-            *resultHolder = result;
-            dispatch_semaphore_signal(sem);
-        });
-
-        // Wait with timeout, checking abort
-        while (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC)) != 0) {
+        const auto arrival = std::make_shared<Arrival<ThumbnailResult>>();
+        cloud().thumbnails->fetch(m_thumbnailURL, [arrival](const ThumbnailResult& result) { arrival->bring(result); });
+        while (!arrival->wait(Millis(100))) {
             if (p_abort.is_aborting()) {
                 throw exception_aborted();
             }
         }
 
-        if (!resultHolder->success || resultHolder->filePath.empty()) {
+        const ThumbnailResult result = arrival->take();
+        if (!result.success || result.filePath.empty()) {
             console::warning(("[Cloud Streamer] AlbumArt: fetch failed: " +
-                              (resultHolder->errorMessage.empty() ? std::string("<no error>") :
-                               resultHolder->errorMessage)).c_str());
+                              (result.errorMessage.empty() ? std::string("<no error>") : result.errorMessage)).c_str());
             throw exception_album_art_not_found();
         }
-        filePath = [NSString stringWithUTF8String:resultHolder->filePath.c_str()];
+        filePath = result.filePath;
     }
 
-    // Read the file data
-    NSData* imageData = [NSData dataWithContentsOfFile:filePath];
-    if (!imageData || imageData.length == 0) {
-        console::warning(("[Cloud Streamer] AlbumArt: empty file at " +
-                          std::string([filePath UTF8String])).c_str());
+    const auto image = cloud().files->read(filePath);
+    if (!image || image.value().empty()) {
+        console::warning(("[Cloud Streamer] AlbumArt: empty file at " + filePath).c_str());
         throw exception_album_art_not_found();
     }
 
     console::info(("[Cloud Streamer] AlbumArt: returning " +
-                   std::to_string(imageData.length) + " bytes").c_str());
+                   std::to_string(image.value().size()) + " bytes").c_str());
 
     // Create album_art_data using static factory method
-    return album_art_data_impl::g_create(imageData.bytes, imageData.length);
+    return album_art_data_impl::g_create(image.value().data(), image.value().size());
 }
 
 // CloudAlbumArtExtractor implementation
 
-bool CloudAlbumArtExtractor::is_our_path(const char* p_path, const char* p_extension) {
+bool CloudAlbumArtExtractor::is_our_path(const char* p_path, const char*) {
     if (!p_path) return false;
 
     std::string path(p_path);
     return URLUtils::isInternalScheme(path);
 }
 
-album_art_extractor_instance_ptr CloudAlbumArtExtractor::open(file_ptr p_filehint,
+album_art_extractor_instance_ptr CloudAlbumArtExtractor::open(file_ptr,
                                                                const char* p_path,
-                                                               abort_callback& p_abort) {
+                                                               abort_callback&) {
     if (!p_path) {
         throw exception_io_not_found();
     }
@@ -153,7 +133,7 @@ album_art_extractor_instance_ptr CloudAlbumArtExtractor::open(file_ptr p_filehin
 }
 
 GUID CloudAlbumArtExtractor::get_guid() {
-    return g_cloudAlbumArtGUID;
+    return kCloudInputGuid;
 }
 
 // Service factory registration
@@ -161,4 +141,4 @@ namespace {
     FB2K_SERVICE_FACTORY(CloudAlbumArtExtractor);
 }
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

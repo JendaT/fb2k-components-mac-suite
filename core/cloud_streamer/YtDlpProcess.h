@@ -1,18 +1,18 @@
 //
 //  YtDlpProcess.h
-//  foo_jl_cloud_streamer_mac
+//  cloud_streamer
 //
-//  Runs one yt-dlp process to its end, with abort, timeout and quit.
-//  Foundation only (no SDK), so the unit tests compile it standalone.
+//  Runs yt-dlp processes to their end, with abort, timeout and quit
 //
 
 #pragma once
 
+#include "cloud_streamer/YtDlpPlaces.h"
+#include "common/Process.h"
 #include <atomic>
-#include <string>
-#include <vector>
+#include <mutex>
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 struct YtDlpProcessResult {
     enum class End {
@@ -28,15 +28,25 @@ struct YtDlpProcessResult {
     std::string launchError;
 };
 
-// Any thread but main; blocks. An abort is seen within 100 ms. A process that
-// ignores SIGTERM for 1 s is killed.
-YtDlpProcessResult runYtDlpProcess(const std::string& path,
-                                   const std::vector<std::string>& arguments,
-                                   std::atomic<bool>* abort,
-                                   double timeoutSeconds);
+class YtDlpRunner {
+public:
+    // The only reference to `processes`: quit drops it, which kills what still runs.
+    YtDlpRunner(std::shared_ptr<Processes> processes, YtDlpPlaces places);
 
-// Main thread, at quit; returns at once. Asks every running process to end,
-// and nothing can be launched afterwards.
-void terminateYtDlpProcessesForQuit();
+    // Any thread but main; blocks. An abort is seen within 100 ms. A process that
+    // ignores being asked to end for 1 s is killed.
+    YtDlpProcessResult run(const std::string& path, const std::vector<std::string>& arguments,
+                           std::atomic<bool>* abort, double timeoutSeconds);
 
-} // namespace cloud_streamer
+    // Main thread, at quit; returns at once. Ends every running process, and
+    // nothing can be launched afterwards.
+    void quit();
+
+private:
+    const YtDlpPlaces m_places;
+    std::mutex m_mutex;                      // held while one is launched: quit either sees it or stops the launch
+    std::shared_ptr<Processes> m_processes;  // null once quitting
+    std::vector<std::weak_ptr<RunningProcess>> m_running;
+};
+
+JL_COMPONENT_END

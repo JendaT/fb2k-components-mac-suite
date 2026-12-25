@@ -1,24 +1,23 @@
 //
 //  CloudSourcePolicy.h
-//  foo_jl_cloud_streamer_mac
+//  cloud_streamer
 //
 //  Pure decisions for the SoundCloud and Mixcloud search sources: identity,
 //  error and state mapping, the resolve(query) join decision, row mapping and
-//  metadata seeding. Header-only. The enums are jl_source_api.h's; the unit
-//  tests compile it against Tests/FakeSDK.
+//  metadata seeding. Header-only.
 //
 
 #pragma once
 
 #include "cloud_streamer/CloudErrors.h"
-#include "CoreNamespace.h"
+#include "cloud_streamer/CloudTrack.h"
 #include "cloud_streamer/TrackInfo.h"
 #include "cloud_streamer/URLUtils.h"
-#include "../../../../shared/jl_source_api.h"
+#include "common/SourceTypes.h"
 #include <cstdint>
 #include <string>
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 constexpr const char* kSoundCloudNeedsYtDlp = "SoundCloud needs yt-dlp";
 constexpr const char* kYtDlpNotWorking = "yt-dlp isn't working";
@@ -119,7 +118,7 @@ struct CloudSourceState {
     std::string reason;  // "": the host's own words
 };
 
-// ytDlpUsable: a file check only (YtDlpWrapper::isValidYtDlpBinary), never a
+// ytDlpUsable: a file check only (YtDlpWrapper::isValidBinary), never a
 // subprocess. Setup comes first: it is needed whatever the network does.
 inline CloudSourceState stateFor(CloudService service, bool ytDlpUsable, bool networkDown) {
     if (service == CloudService::SoundCloud && !ytDlpUsable) return {jl_state_needs_setup, kSoundCloudNeedsYtDlp};
@@ -148,17 +147,6 @@ inline ResolveQueryPlan resolveQueryPlan(const std::string& text, const std::str
 // ---------------------------------------------------------------------------
 // Rows and metadata
 
-// A search result as plain strings (CloudRowMapper builds it from a CloudTrack).
-struct CloudRowInput {
-    std::string trackId;
-    std::string title;
-    std::string artist;
-    std::string webURL;
-    std::string internalURL;
-    std::string thumbnailURL;
-    double duration = 0.0;
-};
-
 // jl_entity_view with strings of its own.
 struct CloudEntityRow {
     jl_entity_kind kind = jl_kind_track;
@@ -174,10 +162,6 @@ struct CloudEntityRow {
     std::string artwork;
 };
 
-inline std::string playableLocation(const CloudRowInput& in) {
-    return in.internalURL.empty() ? in.webURL : in.internalURL;
-}
-
 // Whether playback takes the location: one track or mix under the internal
 // scheme, not a profile, a playlist or an API address.
 inline bool isPlayableRow(const std::string& location) {
@@ -192,7 +176,7 @@ inline std::string notFoundMessage(CloudService service, size_t count) {
     return std::to_string(count) + noun + " couldn't be found";
 }
 
-inline CloudEntityRow mapRow(CloudService service, const CloudRowInput& in) {
+inline CloudEntityRow mapRow(CloudService service, const CloudTrack& in) {
     CloudEntityRow row;
     row.kind = rowKind(service);
     row.id = in.trackId;
@@ -205,7 +189,7 @@ inline CloudEntityRow mapRow(CloudService service, const CloudRowInput& in) {
 }
 
 // The MetadataCache entry for a row, keyed by its location (empty when the row has none).
-inline TrackInfo seedInfoFor(const CloudRowInput& in) {
+inline TrackInfo seedInfoFor(const CloudTrack& in) {
     TrackInfo info;
     info.internalURL = playableLocation(in);
     info.webURL = in.webURL;
@@ -217,4 +201,4 @@ inline TrackInfo seedInfoFor(const CloudRowInput& in) {
     return info;
 }
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

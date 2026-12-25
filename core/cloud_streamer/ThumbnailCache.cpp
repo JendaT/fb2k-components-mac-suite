@@ -1,4 +1,5 @@
 #include "cloud_streamer/ThumbnailCache.h"
+#include "cloud_streamer/RequestFailure.h"
 #include "cloud_streamer/TextRules.h"
 #include "common/Codec.h"
 #include "common/Url.h"
@@ -9,12 +10,6 @@ JL_COMPONENT_BEGIN(cloud_streamer)
 namespace {
 
 constexpr auto kMaxAge = std::chrono::days(ThumbnailCache::kMaxAgeDays);
-
-// The client's messages begin with the address.
-std::string reasonOf(const Error& error) {
-    if (const std::string_view reason = failureReason(error); !reason.empty()) return std::string(reason);
-    return error.kind == ErrorKind::Timeout ? "The request timed out." : error.message;
-}
 
 } // anonymous namespace
 
@@ -164,7 +159,7 @@ void ThumbnailCache::start(const std::string& thumbnailURL, Waiting waiting) {
 ThumbnailResult ThumbnailCache::keep(const std::string& thumbnailURL, Result<HttpResponse> answer) {
     ThumbnailResult result;
     if (!answer) {
-        result.errorMessage = reasonOf(answer.error());
+        result.errorMessage = requestFailure(answer.error(), "The request timed out.", answer.error().message.c_str());
         return result;
     }
 

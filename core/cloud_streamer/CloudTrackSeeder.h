@@ -1,6 +1,6 @@
 //
 //  CloudTrackSeeder.h
-//  foo_jl_cloud_streamer_mac
+//  cloud_streamer
 //
 //  Seeds MetadataCache from a search result so CloudInfoReader and
 //  CloudAlbumArt find its metadata without the network.
@@ -8,15 +8,15 @@
 
 #pragma once
 
-#import <Foundation/Foundation.h>
+#include "cloud_streamer/CloudTrack.h"
+#include "cloud_streamer/MetadataCache.h"
+#include "cloud_streamer/ThumbnailCache.h"
 
-@class CloudTrack;
-
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 // Stores the track's metadata under its location unless that is already
 // cached. fetchThumbnail also starts the artwork download, as Cloud Browser
 // adds do; the search sources pass false, which never blocks.
-void seedMetadata(CloudTrack* track, bool fetchThumbnail);
+void seedMetadata(MetadataCache& metadata, ThumbnailCache& thumbnails, const CloudTrack& track, bool fetchThumbnail);
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

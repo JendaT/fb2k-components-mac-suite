@@ -6,9 +6,7 @@
 //
 
 #import <Cocoa/Cocoa.h>
-#import "../Services/CloudSearchService.h"
-
-@class CloudTrack;
+#include "../Integration/CloudParts.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -26,11 +24,8 @@ typedef NS_ENUM(NSInteger, CloudBrowserState) {
 // Current search state
 @property (nonatomic, readonly) CloudBrowserState state;
 
-// Current search results
-@property (nonatomic, readonly) NSArray<CloudTrack*>* searchResults;
-
 // Selected cloud service for search (SoundCloud, Mixcloud or YouTube)
-@property (nonatomic) CloudServiceType selectedService;
+@property (nonatomic) cloud_streamer::SearchSite selectedService;
 
 // Transparent background mode (for visual effect views)
 @property (nonatomic) BOOL transparentBackground;

@@ -1,36 +1,34 @@
 //
-//  CloudTrackSeeder.mm
-//  foo_jl_cloud_streamer_mac
+//  CloudTrackSeeder.cpp
+//  cloud_streamer
 //
 //  Seeds MetadataCache from a search result
 //
 
-#import "CloudTrackSeeder.h"
-#import "../Core/CloudTrack.h"
-#include "../Core/CloudRowMapper.h"
-#include "../Core/Caches.h"
+#include "cloud_streamer/CloudTrackSeeder.h"
+#include "cloud_streamer/CloudSourcePolicy.h"
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
-void seedMetadata(CloudTrack* track, bool fetchThumbnail) {
-    TrackInfo info = seedInfoFor(rowInputFor(track));
+void seedMetadata(MetadataCache& metadata, ThumbnailCache& thumbnails, const CloudTrack& track, bool fetchThumbnail) {
+    TrackInfo info = seedInfoFor(track);
     if (info.internalURL.empty()) return;
 
     if (!fetchThumbnail) {
         // Search sources seed whole pages on main, where get() would wait for
-        // the cache's queue, which also writes the file.
-        metadataCache().setIfAbsent(info.internalURL, info);
+        // the cache's lane, which also writes the file.
+        metadata.setIfAbsent(info.internalURL, info);
         return;
     }
 
-    if (metadataCache().get(info.internalURL).has_value()) return;
-    metadataCache().set(info.internalURL, info);
+    if (metadata.get(info.internalURL).has_value()) return;
+    metadata.set(info.internalURL, info);
 
     // Puts the image on disk before foobar2000 asks the album art extractor
     // for it. A no-op if already cached (results that scrolled into view).
     if (!info.thumbnailURL.empty()) {
-        thumbnailCache().fetch(info.thumbnailURL, [](const ThumbnailResult&) {});
+        thumbnails.fetch(info.thumbnailURL, [](const ThumbnailResult&) {});
     }
 }
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

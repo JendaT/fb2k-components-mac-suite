@@ -1,12 +1,11 @@
 #pragma once
 
-#include "../fb2k_sdk.h"
+#include <SDK/foobar2000.h>
 #include "cloud_streamer/TrackInfo.h"
-#include "../Core/CoreNamespace.h"
 #include "cloud_streamer/fb2k/RangedStreamFile.h"
 #include <optional>
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 // A stream read in ranges, with what opened it. Empty for the other services.
 struct RangedInput {
@@ -75,7 +74,7 @@ public:
 
     // input_info_reader interface
     t_uint32 get_subsong_count() override { return 1; }
-    t_uint32 get_subsong(t_uint32 p_index) override { return 0; }
+    t_uint32 get_subsong(t_uint32) override { return 0; }
     void get_info(t_uint32 p_subsong, file_info& p_info, abort_callback& p_abort) override;
     t_filestats get_file_stats(abort_callback& p_abort) override;
 
@@ -120,4 +119,4 @@ public:
     bool is_low_merit() override;
 };
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

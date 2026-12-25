@@ -1,8 +1,9 @@
 #pragma once
 
-#include "../fb2k_sdk.h"
+#include <SDK/foobar2000.h>
+#include "common/Base.h"
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 // Link resolver for Mixcloud, SoundCloud and YouTube URLs
 // Converts web URLs to internal scheme for playlist handling
@@ -14,4 +15,4 @@ public:
                  pfc::string_base& p_out, abort_callback& p_abort) override;
 };
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

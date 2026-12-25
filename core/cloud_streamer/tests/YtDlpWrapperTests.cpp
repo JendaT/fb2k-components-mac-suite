@@ -1,7 +1,8 @@
 #include "CacheTestSupport.h"
-#include "../src/Services/YtDlpProcess.h"
+#include "cloud_streamer/YtDlpWrapper.h"
 
-using namespace cloud_streamer;
+using namespace jl;
+using namespace jl::cloud_streamer;
 using End = YtDlpProcessResult::End;
 using Arguments = std::vector<std::string>;
 
@@ -9,44 +10,53 @@ namespace {
 struct Call { std::string path; Arguments arguments; double timeout; };
 std::vector<Call> calls;
 YtDlpProcessResult version, answer;
+const std::string kProgram = "/opt/homebrew/bin/yt-dlp";
 
 YtDlpProcessResult exited(int status, std::string output, std::string errorOutput = "") {
     return {End::Exited, status, std::move(output), std::move(errorOutput), ""};
 }
 
-// A program that is there, in a folder that is allowed: the rule looks only at how the path begins (a defect).
-std::string program() {
-    for (const std::string folder : {"/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"})
-        if (YtDlpWrapper::isValidYtDlpBinary(folder + "/../../../usr/bin/true")) return folder + "/../../../usr/bin/true";
-    return "";
-}
+struct World {
+    std::shared_ptr<MemoryFiles> files = std::make_shared<MemoryFiles>(nullptr, path::Style::Posix);
+    std::shared_ptr<Lines> log = std::make_shared<Lines>();
+    std::shared_ptr<CloudConfig> config = std::make_shared<CloudConfig>(makeMemorySettings(), files, YtDlpPlaces{});
+    YtDlpWrapper wrapper{[](const std::string& path, const Arguments& arguments, std::atomic<bool>*, double timeout) {
+                             calls.push_back({path, arguments, timeout});
+                             return arguments == Arguments{"--version"} ? version : answer;
+                         },
+                         config, files, log, macYtDlpPlaces({})};
+    World() {
+        for (const char* path : {"/opt/homebrew/bin/yt-dlp", "/usr/bin/true", "/etc/hosts"}) files->addFile(path, "x");
+        for (const char* path : {"/opt/homebrew/bin/yt-dlp", "/usr/bin/true"}) files->setExecutable(path);
+    }
+};
+std::unique_ptr<World> world;
 
 YtDlpWrapper& start(YtDlpProcessResult next) {
     calls.clear();
     version = exited(0, "2026.12.01\n");
     answer = std::move(next);
-    configuredYtDlpPath = program();
-    return *new YtDlpWrapper;
-}
-}
-
-namespace cloud_streamer {
-YtDlpProcessResult runYtDlpProcess(const std::string& path, const Arguments& arguments, std::atomic<bool>*, double timeout) {
-    calls.push_back({path, arguments, timeout});
-    return arguments == Arguments{"--version"} ? version : answer;
+    world = std::make_unique<World>();
+    world->config->setYtDlpPath(kProgram);
+    return world->wrapper;
 }
 }
 
 TEST(allowedPaths) {
-    CHECK(!program().empty());                                     // needs one of the package managers' folders
-    CHECK(!YtDlpWrapper::isValidYtDlpBinary(""));
-    CHECK(!YtDlpWrapper::isValidYtDlpBinary("yt-dlp"));
-    CHECK(!YtDlpWrapper::isValidYtDlpBinary("/usr/bin/true"));
-    CHECK(!YtDlpWrapper::isValidYtDlpBinary("/opt/homebrew/binary"));
-    CHECK(!YtDlpWrapper::isValidYtDlpBinary("/opt/homebrew/bin/no-such-program"));
-    const std::string folder = program().substr(0, program().find("/../") + 1);
-    CHECK(!YtDlpWrapper::isValidYtDlpBinary(folder));
-    CHECK(!YtDlpWrapper::isValidYtDlpBinary(folder + "../../../etc/hosts"));   // not executable
+    World w;
+    const auto refused = [&](const std::string& path, const std::string& why) {
+        CHECK(!w.wrapper.isValidBinary(path));
+        CHECK_EQ(w.log->all.back(), why);
+    };
+    CHECK(w.wrapper.isValidBinary(kProgram));
+    CHECK(w.wrapper.isValidBinary("/usr/local/bin/../../bin/true"));   // a defect: the rule looks only at how the path begins
+    refused("", "yt-dlp path is not absolute");
+    refused("yt-dlp", "yt-dlp path is not absolute");
+    refused("/usr/bin/true", "yt-dlp path not in allowed directory");
+    refused("/opt/homebrew/binary", "yt-dlp path not in allowed directory");
+    refused("/opt/homebrew/bin/no-such-program", "yt-dlp path does not exist");
+    refused("/opt/homebrew/bin/", "yt-dlp path does not exist");   // a folder
+    refused("/opt/homebrew/bin/../../../etc/hosts", "yt-dlp is not executable");
 }
 
 TEST(versionCheck) {
@@ -55,7 +65,7 @@ TEST(versionCheck) {
         version = std::move(result);
         const bool ok = w.isAvailable();
         CHECK_EQ(calls.size(), 1);
-        CHECK(calls[0].path == program() && calls[0].timeout == 5.0);
+        CHECK(calls[0].path == kProgram && calls[0].timeout == 5.0);
         return ok;
     };
     CHECK(accepts(exited(0, "2026.12.01\n")));
@@ -77,12 +87,12 @@ TEST(versionIsCheckedOnceAPath) {
     YtDlpWrapper& w = start({});
     CHECK(w.isAvailable() && w.isAvailable());
     CHECK_EQ(calls.size(), 1);
-    configuredYtDlpPath = program() + "-not-there";
+    world->config->setYtDlpPath(kProgram + "-not-there");
     CHECK(!w.isAvailable());
-    configuredYtDlpPath = "";
+    world->config->setYtDlpPath("");
     CHECK(!w.isAvailable());
     CHECK_EQ(calls.size(), 1);
-    configuredYtDlpPath = program();
+    world->config->setYtDlpPath(kProgram);
     CHECK(w.isAvailable());
     CHECK_EQ(calls.size(), 2);
 }
@@ -165,7 +175,7 @@ TEST(errors) {
     YtDlpWrapper& w = start(exited(0, "x"));
     std::atomic<bool> abort{true};
     CHECK_EQ(w.extractMetadata("soundcloud://dj-one/a", &abort).error, JLCloudError::Cancelled);
-    configuredYtDlpPath = "";
+    world->config->setYtDlpPath("");
     const YtDlpResult r = w.extractMetadata("soundcloud://dj-one/a");
     CHECK(r.error == JLCloudError::YtDlpNotFound && r.errorMessage == "yt-dlp not available");
 }

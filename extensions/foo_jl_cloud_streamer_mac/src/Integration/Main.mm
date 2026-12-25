@@ -7,14 +7,11 @@
 
 #include "../fb2k_sdk.h"
 #include "../../../../shared/common_about.h"
+#include "CloudParts.h"
 #include "ComponentInfo.h"
-#include "CloudSourceProvider.h"
 #include "../../../../shared/version.h"
-#include "../Core/CloudConfig.h"
-#include "../Core/Caches.h"
-#include "../Services/StreamResolver.h"
-#include "../Services/YtDlpProcess.h"
-#import "../Services/CloudSearchService.h"
+#include "cloud_streamer/fb2k/CloudHost.h"
+#include "fb2k/SdkServices.h"
 #import "../UI/CloudPreferencesController.h"
 #import "../UI/CloudBrowserController.h"
 
@@ -28,6 +25,12 @@ namespace {
     };
     static EarlyInit g_earlyInit;
 }
+
+JL_COMPONENT_BEGIN(cloud_streamer)
+CloudPlatform cloudPlatform() {
+    return macPlatform(fb2kx::makeSettingsStore(), fb2kx::makeConsoleLog("[Cloud Streamer]"));
+}
+JL_COMPONENT_END
 
 // Component registration
 JL_COMPONENT_ABOUT(
@@ -50,62 +53,6 @@ JL_COMPONENT_ABOUT(
 
 // Validate bundle filename
 VALIDATE_COMPONENT_FILENAME("foo_jl_cloud_streamer.component");
-
-namespace {
-
-// Initialization handler
-class CloudStreamerInit : public initquit {
-public:
-    void on_init() override {
-        using namespace cloud_streamer;
-
-        // Initialize caches
-        metadataCache().initialize();
-        thumbnailCache().initialize();
-
-        // Initialize resolver
-        StreamResolver::shared().initialize();
-
-        // Detect yt-dlp if not configured
-        std::string ytdlpPath = CloudConfig::getYtDlpPath();
-        if (ytdlpPath.empty()) {
-            std::string detected = CloudConfig::detectYtDlpPath();
-            if (!detected.empty()) {
-                CloudConfig::setYtDlpPath(detected);
-                logDebug("Auto-detected yt-dlp at: " + detected);
-            }
-        }
-
-        console::info("[Cloud Streamer] Component loaded");
-    }
-
-    void on_quit() override {
-        using namespace cloud_streamer;
-
-        // First, so no search source calls its host from here on
-        shutdownCloudSources();
-
-        // Aborts every search; none is delivered or started during the rest of quit
-        [[CloudSearchService shared] shutdown];
-
-        // Stops searches and stream lookups; a free function, so quit never waits on the wrapper
-        terminateYtDlpProcessesForQuit();
-
-        // Shutdown services
-        StreamResolver::shared().shutdown();
-
-        // Shutdown caches (saves metadata to disk)
-        thumbnailCache().shutdown();
-        metadataCache().shutdown();
-        streamCache().shutdown();
-
-        console::info("[Cloud Streamer] Component unloading");
-    }
-};
-
-FB2K_SERVICE_FACTORY(CloudStreamerInit);
-
-} // anonymous namespace
 
 // Preferences page registration
 namespace {

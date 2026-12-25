@@ -1,57 +1,89 @@
-#import <Foundation/Foundation.h>
-#include "common/tests/Check.h"
-#include "../src/Core/CloudConfig.h"
-#include <unistd.h>
+#include "CacheTestSupport.h"
+#include "cloud_streamer/CloudConfig.h"
 
-using namespace cloud_streamer;
+using namespace jl;
+using namespace jl::cloud_streamer;
 
-static auto& ints() { return fb2k::configStore::get()->ints; }
-static auto& strings() { return fb2k::configStore::get()->strings; }
-static std::string installed() {
-    for (const char* path : {"/opt/homebrew/bin/yt-dlp", "/usr/local/bin/yt-dlp"}) if (access(path, X_OK) == 0) return path;
-    return "";
+namespace {
+struct World {
+    std::shared_ptr<SettingsStore> store = makeMemorySettings();
+    std::shared_ptr<MemoryFiles> files = std::make_shared<MemoryFiles>(nullptr, path::Style::Posix);
+    std::shared_ptr<CloudConfig> config = std::make_shared<CloudConfig>(store, files, macYtDlpPlaces({}));
+};
 }
 
 TEST(defaults) {
-    CHECK_EQ((int)CloudConfig::getMixcloudFormat(), 0);
-    CHECK_EQ((int)CloudConfig::getSoundCloudFormat(), 0);
-    CHECK(CloudConfig::isCacheEnabled());
-    CHECK(!CloudConfig::isDebugLoggingEnabled());
-    CHECK_EQ(CloudConfig::getStreamCacheTTL(true), 14400);
-    CHECK_EQ(CloudConfig::getStreamCacheTTL(false), 7200);
+    World w;
+    CHECK_EQ(static_cast<int>(w.config->getMixcloudFormat()), 0);
+    CHECK_EQ(static_cast<int>(w.config->getSoundCloudFormat()), 0);
+    CHECK(w.config->isCacheEnabled());
+    CHECK(!w.config->isDebugLoggingEnabled());
+    CHECK_EQ(w.config->getStreamCacheTTL(true), 14400);
+    CHECK_EQ(w.config->getStreamCacheTTL(false), 7200);
+    CHECK_EQ(w.config->getYtDlpPath(), "");
 }
 
 TEST(keys) {
-    CloudConfig::setYtDlpPath("/x");
-    CloudConfig::setMixcloudFormat(MixcloudFormat::HLS);
-    CloudConfig::setSoundCloudFormat(SoundCloudFormat::HTTP_MP3);
-    CloudConfig::setCacheEnabled(false);
-    CloudConfig::setDebugLoggingEnabled(true);
-    CloudConfig::setStreamCacheTTL(true, 5);
-    CloudConfig::setStreamCacheTTL(false, 6);
-    CHECK((strings() == std::map<std::string, std::string>{{"foo_jl_cloud_streamer.ytdlp_path", "/x"}}));
-    CHECK((ints() == std::map<std::string, int64_t>{{"foo_jl_cloud_streamer.mixcloud_format", 1}, {"foo_jl_cloud_streamer.soundcloud_format", 1},
+    World w;
+    w.config->setYtDlpPath("/x");
+    w.config->setMixcloudFormat(MixcloudFormat::HLS);
+    w.config->setSoundCloudFormat(SoundCloudFormat::HTTP_MP3);
+    w.config->setCacheEnabled(false);
+    w.config->setDebugLoggingEnabled(true);
+    w.config->setStreamCacheTTL(true, 5);
+    w.config->setStreamCacheTTL(false, 6);
+    CHECK_EQ(w.store->keys("foo_jl_cloud_streamer.").size(), 7);
+    CHECK_EQ(w.store->getString("foo_jl_cloud_streamer.ytdlp_path", ""), "/x");
+    const std::pair<const char*, int> numbers[] = {
+        {"foo_jl_cloud_streamer.mixcloud_format", 1}, {"foo_jl_cloud_streamer.soundcloud_format", 1},
         {"foo_jl_cloud_streamer.cache_stream_urls", 0}, {"foo_jl_cloud_streamer.debug_logging", 1},
-        {"foo_jl_cloud_streamer.stream_cache_ttl_mixcloud", 5}, {"foo_jl_cloud_streamer.stream_cache_ttl_soundcloud", 6}}));
-    CHECK_EQ(CloudConfig::getYtDlpPath(), "/x");
-    CHECK(CloudConfig::getMixcloudFormat() == MixcloudFormat::HLS && CloudConfig::getSoundCloudFormat() == SoundCloudFormat::HTTP_MP3);
-    CHECK(!CloudConfig::isCacheEnabled() && CloudConfig::isDebugLoggingEnabled());
-    CHECK(CloudConfig::getStreamCacheTTL(true) == 5 && CloudConfig::getStreamCacheTTL(false) == 6);
+        {"foo_jl_cloud_streamer.stream_cache_ttl_mixcloud", 5}, {"foo_jl_cloud_streamer.stream_cache_ttl_soundcloud", 6}};
+    for (const auto& [key, value] : numbers) CHECK_EQ(w.store->getInt(key, -1), value);
+    CHECK_EQ(w.config->getYtDlpPath(), "/x");
+    CHECK(w.config->getMixcloudFormat() == MixcloudFormat::HLS && w.config->getSoundCloudFormat() == SoundCloudFormat::HTTP_MP3);
+    CHECK(!w.config->isCacheEnabled() && w.config->isDebugLoggingEnabled());
+    CHECK(w.config->getStreamCacheTTL(true) == 5 && w.config->getStreamCacheTTL(false) == 6);
 }
 
 TEST(detection) {
-    strings().clear();
-    CHECK_EQ(CloudConfig::detectYtDlpPath(), installed());
-    CHECK_EQ(CloudConfig::getYtDlpPath(), installed());
-    // What was found is stored at once.
-    CHECK_EQ(strings().count("foo_jl_cloud_streamer.ytdlp_path"), installed().empty() ? 0 : 1);
+    World w;
+    w.files->addFile("/usr/local/bin/yt-dlp", "x");
+    CHECK_EQ(w.config->detectYtDlpPath(), "");                     // not executable
+    w.files->setExecutable("/usr/local/bin/yt-dlp");
+    CHECK_EQ(w.config->detectYtDlpPath(), "/usr/local/bin/yt-dlp");
+    CHECK(w.store->keys("foo_jl_cloud_streamer.").empty());
+    w.files->addFile("/opt/homebrew/bin/yt-dlp", "x");
+    w.files->setExecutable("/opt/homebrew/bin/yt-dlp");
+    CHECK_EQ(w.config->getYtDlpPath(), "/opt/homebrew/bin/yt-dlp");
+    // What was found is stored at once, and stays although it goes.
+    CHECK_EQ(w.store->getString("foo_jl_cloud_streamer.ytdlp_path", ""), "/opt/homebrew/bin/yt-dlp");
+    CHECK(w.files->remove("/opt/homebrew/bin/yt-dlp"));
+    CHECK_EQ(w.config->getYtDlpPath(), "/opt/homebrew/bin/yt-dlp");
 }
 
 TEST(debugLines) {
-    ints().clear();
-    logDebug("unseen");
-    CloudConfig::setDebugLoggingEnabled(true);
-    logDebug("one");
-    logDebug(std::string("two"));
-    CHECK(console::lines == std::vector<std::string>{"[Cloud Streamer] one", "[Cloud Streamer] two"});
+    World w;
+    const auto lines = std::make_shared<Lines>();
+    DebugLog log(w.config, lines);
+    log.line("unseen");
+    w.config->setDebugLoggingEnabled(true);
+    log.line("one");
+    log.line("two");
+    CHECK(lines->all == std::vector<std::string>{"one", "two"});
+}
+
+TEST(searchPath) {
+    const auto at = [](const std::string& inherited, const std::string& program = "/bin/sh") {
+        return searchPathFor(macYtDlpPlaces([inherited] { return inherited; }), program);
+    };
+    CHECK_EQ(at("/usr/bin:/bin"), "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin");
+    CHECK_EQ(at(""), "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin");
+    CHECK_EQ(at("/opt/homebrew/bin:/usr/bin:/usr/bin", "/usr/local/bin/yt-dlp"), "/opt/homebrew/bin:/usr/bin:/usr/local/bin:/opt/local/bin");
+    CHECK_EQ(at(":/bin:"), ":/bin:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin");
+    YtDlpPlaces windows;
+    windows.separator = ';';
+    windows.style = path::Style::Windows;
+    windows.toolFolders = {"C:\\Tools"};
+    windows.inheritedPath = [] { return "C:\\Windows;D:\\x"; };
+    CHECK_EQ(searchPathFor(windows, "E:\\apps\\yt-dlp.exe"), "C:\\Windows;D:\\x;E:\\apps;C:\\Tools");
 }

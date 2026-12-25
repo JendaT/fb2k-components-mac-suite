@@ -6,13 +6,13 @@
 //
 
 #import "CloudBrowserController.h"
-#import "../Core/CloudTrack.h"
-#import "../Services/CloudSearchService.h"
-#include "../Services/CloudTrackSeeder.h"
-#include "../Core/Caches.h"
 #include "Bridge.h"
 #include "../../shared/UIStyles.h"
 #include "../fb2k_sdk.h"
+#include "cloud_streamer/CloudTrackSeeder.h"
+#include "cloud_streamer/fb2k/CloudHost.h"
+
+using namespace cloud_streamer;
 
 // NSTableView subclass that consolidates drag items into a single NSDraggingItem
 // to prevent cursor offset. Without this, NSTableView creates one NSDraggingItem
@@ -101,32 +101,37 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
 @property (nonatomic, strong) NSTableView* tableView;
 @property (nonatomic, strong) NSTextField* statusBar;
 @property (nonatomic, strong) NSProgressIndicator* progressIndicator;
-@property (nonatomic, strong) NSMutableArray<CloudTrack*>* results;
 @property (nonatomic) CloudBrowserState state;
 @property (nonatomic, strong) NSTimer* debounceTimer;
 @property (nonatomic, copy) NSString* lastError;
-// This panel's running search. Each panel owns its own, so panels never cancel each other.
-@property (nonatomic, strong, nullable) CloudSearchJob* searchJob;
 @end
 
-@implementation CloudBrowserController
+@implementation CloudBrowserController {
+    std::vector<CloudTrack> _results;
+    // This panel's running search. Each panel owns its own, so panels never cancel each other.
+    std::shared_ptr<SearchJob> _searchJob;
+}
 
 - (instancetype)init {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _results = [NSMutableArray array];
         _state = CloudBrowserStateEmpty;
         _transparentBackground = NO;
         // Restore selected service from defaults
         NSInteger savedService = [[NSUserDefaults standardUserDefaults] integerForKey:kSelectedServiceKey];
-        BOOL known = savedService >= CloudServiceTypeSoundCloud && savedService <= CloudServiceTypeYouTube;
-        _selectedService = known ? (CloudServiceType)savedService : CloudServiceTypeSoundCloud;
+        BOOL known = savedService >= (NSInteger)SearchSite::SoundCloud && savedService <= (NSInteger)SearchSite::YouTube;
+        _selectedService = known ? (SearchSite)savedService : SearchSite::SoundCloud;
     }
     return self;
 }
 
 - (void)dealloc {
-    [_searchJob cancel];
+    [self dropSearchJob];
+}
+
+- (void)dropSearchJob {
+    if (_searchJob) _searchJob->cancel();
+    _searchJob = nullptr;
 }
 
 - (void)loadView {
@@ -352,8 +357,8 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
             break;
         case CloudBrowserStateResults:
             _statusBar.stringValue = [NSString stringWithFormat:@"%lu result%@",
-                                      (unsigned long)_results.count,
-                                      _results.count == 1 ? @"" : @"s"];
+                                      (unsigned long)_results.size(),
+                                      _results.size() == 1 ? @"" : @"s"];
             break;
         case CloudBrowserStateNoResults:
             _statusBar.stringValue = @"No results found";
@@ -376,20 +381,20 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
 
 - (void)updateSearchPlaceholder {
     _searchField.placeholderString =
-        [NSString stringWithFormat:@"Search %@...", [_serviceSelector labelForSegment:_selectedService]];
+        [NSString stringWithFormat:@"Search %@...", [_serviceSelector labelForSegment:(NSInteger)_selectedService]];
 }
 
 - (void)serviceChanged:(id)sender {
-    _selectedService = (CloudServiceType)_serviceSelector.selectedSegment;
+    _selectedService = (SearchSite)_serviceSelector.selectedSegment;
 
     // Save selection
-    [[NSUserDefaults standardUserDefaults] setInteger:_selectedService forKey:kSelectedServiceKey];
+    [[NSUserDefaults standardUserDefaults] setInteger:(NSInteger)_selectedService forKey:kSelectedServiceKey];
 
     // Update placeholder
     [self updateSearchPlaceholder];
 
     // Clear current results and re-search if there's a query
-    [_results removeAllObjects];
+    _results.clear();
     [_tableView reloadData];
     self.state = CloudBrowserStateEmpty;
 
@@ -408,7 +413,7 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
 
     if (query.length == 0) {
         self.state = CloudBrowserStateEmpty;
-        [_results removeAllObjects];
+        _results.clear();
         [_tableView reloadData];
         return;
     }
@@ -417,53 +422,39 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
     [[NSUserDefaults standardUserDefaults] setObject:query forKey:kLastSearchKey];
 
     // Cancel this panel's previous search
-    [_searchJob cancel];
-    _searchJob = nil;
+    [self dropSearchJob];
 
     self.state = CloudBrowserStateSearching;
 
     __weak typeof(self) weakSelf = self;
-    _searchJob = [[CloudSearchService shared] startSearch:query
-                                                  service:_selectedService
-                                                   client:CloudSearchClientBrowser
-                                               maxResults:kSearchMaxResults
-                                           timeoutSeconds:kSearchTimeoutSeconds
-                                               completion:^(NSArray<CloudTrack*>* tracks, NSError* error) {
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) return;
+    _searchJob = cloud().searches.start(jl::str(query), _selectedService, SearchClient::Browser, kSearchMaxResults,
+                                        kSearchTimeoutSeconds, [weakSelf](const SearchOutcome& outcome) {
+        [weakSelf searchEnded:outcome];
+    });
+}
 
-        if (error.code == CloudSearchErrorCancelled) {
-            // Ignore cancelled searches (new search started)
-            return;
-        }
-        // Only the panel's current job can finish uncancelled.
-        strongSelf.searchJob = nil;
+- (void)searchEnded:(const SearchOutcome&)outcome {
+    // Ignore cancelled searches (new search started)
+    if (outcome.cancelled()) return;
 
-        if (error) {
-            strongSelf.lastError = error.localizedDescription;
-            strongSelf.state = CloudBrowserStateError;
-        } else if (tracks.count == 0) {
-            [strongSelf.results removeAllObjects];
-            strongSelf.state = CloudBrowserStateNoResults;
-        } else {
-            [strongSelf.results removeAllObjects];
-            [strongSelf.results addObjectsFromArray:tracks];
-            strongSelf.state = CloudBrowserStateResults;
-        }
-        [strongSelf.tableView reloadData];
-    }];
+    // Only the panel's current job can finish uncancelled.
+    _searchJob = nullptr;
+
+    if (outcome.error != JLCloudError::None) {
+        self.lastError = jl::ns(outcome.message);
+        self.state = CloudBrowserStateError;
+    } else {
+        _results = outcome.tracks;
+        self.state = _results.empty() ? CloudBrowserStateNoResults : CloudBrowserStateResults;
+    }
+    [_tableView reloadData];
 }
 
 - (void)cancelSearch {
-    [_searchJob cancel];
-    _searchJob = nil;
+    [self dropSearchJob];
     if (_state == CloudBrowserStateSearching) {
         self.state = CloudBrowserStateEmpty;
     }
-}
-
-- (NSArray<CloudTrack*>*)searchResults {
-    return [_results copy];
 }
 
 #pragma mark - Actions
@@ -488,21 +479,21 @@ static NSString* const kSelectedServiceKey = @"CloudBrowserSelectedService";
 
 - (void)addSelectedTrackToPlaylist {
     NSInteger row = _tableView.selectedRow;
-    if (row < 0 || row >= (NSInteger)_results.count) {
+    if (row < 0 || row >= (NSInteger)_results.size()) {
         return;
     }
 
-    CloudTrack* track = _results[row];
+    const CloudTrack& track = _results[(size_t)row];
     [self addTrackToPlaylist:track startPlayback:NO];
 }
 
 - (void)addAndPlaySelectedTrack {
     NSInteger row = _tableView.selectedRow;
-    if (row < 0 || row >= (NSInteger)_results.count) {
+    if (row < 0 || row >= (NSInteger)_results.size()) {
         return;
     }
 
-    CloudTrack* track = _results[row];
+    const CloudTrack& track = _results[(size_t)row];
     [self addTrackToPlaylist:track startPlayback:YES];
 }
 
@@ -537,14 +528,14 @@ public:
     void on_aborted() override {}
 };
 
-- (void)addTrackToPlaylist:(CloudTrack*)track startPlayback:(BOOL)play {
+- (void)addTrackToPlaylist:(const CloudTrack&)track startPlayback:(BOOL)play {
     @autoreleasepool {
         // Pre-cache metadata so CloudInfoReader finds it immediately
         [self cacheMetadataForTrack:track];
 
         // Get the internal URL for the track
-        NSString* url = track.internalURL.length > 0 ? track.internalURL : track.webURL;
-        if (url.length == 0) {
+        const std::string urlStr = playableLocation(track);
+        if (urlStr.empty()) {
             return;
         }
 
@@ -562,9 +553,6 @@ public:
             }
             api->set_active_playlist(activePlaylist);
         }
-
-        // Create URL string
-        std::string urlStr([url UTF8String]);
 
         // Get current item count to know insert position
         t_size insertPosition = api->playlist_get_item_count(activePlaylist);
@@ -597,7 +585,7 @@ public:
 #pragma mark - NSTableViewDataSource
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView*)tableView {
-    return (NSInteger)_results.count;
+    return (NSInteger)_results.size();
 }
 
 #pragma mark - NSTableViewDelegate
@@ -605,10 +593,10 @@ public:
 - (NSView*)tableView:(NSTableView*)tableView viewForTableColumn:(NSTableColumn*)tableColumn row:(NSInteger)row {
     NSString* identifier = tableColumn.identifier;
 
-    if (row < 0 || row >= (NSInteger)_results.count) {
+    if (row < 0 || row >= (NSInteger)_results.size()) {
         return nil;
     }
-    CloudTrack* track = _results[row];
+    const CloudTrack& track = _results[(size_t)row];
 
     // Artwork column - uses NSImageView
     if ([identifier isEqualToString:kColumnArtwork]) {
@@ -640,12 +628,10 @@ public:
         imageView.image = nil;  // Clear while loading
 
         // Load thumbnail asynchronously
-        if (track.thumbnailURL.length > 0) {
-            std::string url([track.thumbnailURL UTF8String]);
+        if (!track.thumbnailURL.empty()) {
             __weak NSImageView* weakImageView = imageView;
-            NSString* trackId = track.trackId;  // Capture for validation
 
-            cloud_streamer::thumbnailCache().fetchData(url, [weakImageView, trackId](const cloud_streamer::ThumbnailResult& result) {
+            cloud().thumbnails->fetchData(track.thumbnailURL, [weakImageView](const ThumbnailResult& result) {
                 if (result.success && result.imageData) {
                     NSImage* image = [[NSImage alloc] initWithData:jl::data(result.imageData)];
                     if (image) {
@@ -689,18 +675,11 @@ public:
     NSTextField* textField = cellView.textField;
 
     if ([identifier isEqualToString:kColumnTitle]) {
-        // Title - Artist format
-        NSString* displayText;
-        if (track.artist.length > 0) {
-            displayText = [NSString stringWithFormat:@"%@ - %@", track.title, track.artist];
-        } else {
-            displayText = track.title;
-        }
-        textField.stringValue = displayText ?: @"";
+        textField.stringValue = jl::ns(displayTitle(track));
         textField.font = fb2k_ui::rowFont();
         textField.textColor = fb2k_ui::textColor();
     } else if ([identifier isEqualToString:kColumnDuration]) {
-        textField.stringValue = [track formattedDuration];
+        textField.stringValue = jl::ns(formattedDuration(track));
         textField.font = fb2k_ui::monospacedDigitFont();
         textField.textColor = fb2k_ui::secondaryTextColor();
         textField.alignment = NSTextAlignmentRight;
@@ -717,8 +696,8 @@ public:
 
 // Pre-populate MetadataCache from a CloudTrack so that CloudInfoReader and
 // CloudAlbumArt find metadata immediately when foobar2000 processes the URL.
-- (void)cacheMetadataForTrack:(CloudTrack*)track {
-    cloud_streamer::seedMetadata(track, true);
+- (void)cacheMetadataForTrack:(const CloudTrack&)track {
+    seedMetadata(*cloud().metadata, *cloud().thumbnails, track, true);
 }
 
 #pragma mark - Drag Support
@@ -726,19 +705,19 @@ public:
 - (id<NSPasteboardWriting>)tableView:(NSTableView*)tableView pasteboardWriterForRow:(NSInteger)row {
     FB2K_console_formatter() << "[CloudBrowser] pasteboardWriterForRow:" << row;
 
-    if (row < 0 || row >= (NSInteger)_results.count) {
+    if (row < 0 || row >= (NSInteger)_results.size()) {
         FB2K_console_formatter() << "[CloudBrowser] row out of bounds";
         return nil;
     }
 
-    CloudTrack* track = _results[row];
+    const CloudTrack& track = _results[(size_t)row];
 
     // Pre-cache metadata so CloudInfoReader finds it immediately on drop
     [self cacheMetadataForTrack:track];
 
     // Use internal URL (soundcloud://, mixcloud://, youtube://) for drag-drop so foobar2000
     // routes it to our input decoder. Fall back to web URL if internal not set.
-    NSString* urlString = track.internalURL.length > 0 ? track.internalURL : track.webURL;
+    NSString* urlString = jl::ns(playableLocation(track));
     FB2K_console_formatter() << "[CloudBrowser] urlString: " << [urlString UTF8String];
 
     if (urlString.length == 0) {
@@ -766,7 +745,7 @@ public:
 
     if (query.length == 0) {
         self.state = CloudBrowserStateEmpty;
-        [_results removeAllObjects];
+        _results.clear();
         [_tableView reloadData];
         return;
     }
@@ -804,7 +783,7 @@ public:
         } else {
             // Clear search field
             _searchField.stringValue = @"";
-            [_results removeAllObjects];
+            _results.clear();
             [_tableView reloadData];
             self.state = CloudBrowserStateEmpty;
         }

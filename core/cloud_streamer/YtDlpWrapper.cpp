@@ -1,67 +1,50 @@
 //
-//  YtDlpWrapper.mm
-//  foo_jl_cloud_streamer_mac
+//  YtDlpWrapper.cpp
+//  cloud_streamer
 //
 //  yt-dlp subprocess wrapper with abort support and security validation
 //
 
-#import <Foundation/Foundation.h>
-#include "YtDlpWrapper.h"
-#include "YtDlpProcess.h"
-#include "../Core/CloudConfig.h"
-#include <regex>
+#include "cloud_streamer/YtDlpWrapper.h"
+#include <algorithm>
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
-YtDlpWrapper& YtDlpWrapper::shared() {
-    static YtDlpWrapper* instance = new YtDlpWrapper;
-    return *instance;
+// "2026.12.01", whatever follows (-nightly, a time)
+static bool startsWithVersion(std::string_view text) {
+    constexpr std::string_view kShape = "dddd.dd.dd";
+    if (text.size() < kShape.size()) return false;
+    for (size_t i = 0; i < kShape.size(); ++i) {
+        if (kShape[i] == 'd' ? !(text[i] >= '0' && text[i] <= '9') : text[i] != kShape[i]) return false;
+    }
+    return true;
 }
 
-bool YtDlpWrapper::isValidYtDlpBinary(const std::string& path) {
-    @autoreleasepool {
-        // Security check 1: Must be absolute path
-        if (path.empty() || path[0] != '/') {
-            logDebug("yt-dlp path is not absolute");
-            return false;
-        }
-
-        // Security check 2: Must be in allowed directory
-        NSString* nsPath = [NSString stringWithUTF8String:path.c_str()];
-        NSArray<NSString*>* allowedPrefixes = @[
-            @"/opt/homebrew/bin/",
-            @"/usr/local/bin/",
-            @"/opt/local/bin/"  // MacPorts
-        ];
-
-        BOOL inAllowedDir = NO;
-        for (NSString* prefix in allowedPrefixes) {
-            if ([nsPath hasPrefix:prefix]) {
-                inAllowedDir = YES;
-                break;
-            }
-        }
-
-        if (!inAllowedDir) {
-            logDebug("yt-dlp path not in allowed directory");
-            return false;
-        }
-
-        // Security check 3: Must exist and be executable
-        NSFileManager* fm = [NSFileManager defaultManager];
-        BOOL isDir = NO;
-        if (![fm fileExistsAtPath:nsPath isDirectory:&isDir] || isDir) {
-            logDebug("yt-dlp path does not exist");
-            return false;
-        }
-
-        if (![fm isExecutableFileAtPath:nsPath]) {
-            logDebug("yt-dlp is not executable");
-            return false;
-        }
-
-        return YES;
+bool YtDlpWrapper::isValidBinary(const std::string& path) const {
+    // Security check 1: Must be absolute path
+    if (!path::isAbsolute(path, m_places.style)) {
+        debug("yt-dlp path is not absolute");
+        return false;
     }
+
+    // Security check 2: Must be in allowed directory
+    if (std::none_of(m_places.allowedFolders.begin(), m_places.allowedFolders.end(),
+                     [&](const std::string& folder) { return path.starts_with(folder); })) {
+        debug("yt-dlp path not in allowed directory");
+        return false;
+    }
+
+    // Security check 3: Must exist and be executable
+    const auto info = m_files->stat(path);
+    if (!info || info.value().type == FileInfo::Type::Folder) {
+        debug("yt-dlp path does not exist");
+        return false;
+    }
+    if (!m_files->isExecutable(path)) {
+        debug("yt-dlp is not executable");
+        return false;
+    }
+    return true;
 }
 
 void YtDlpWrapper::storeInvalid(bool clearStoredPath) {
@@ -77,22 +60,22 @@ void YtDlpWrapper::storeValid(const std::string& path) {
 }
 
 bool YtDlpWrapper::validateBinary(const std::string& path, std::atomic<bool>* abortFlag) {
-    if (!isValidYtDlpBinary(path)) {
+    if (!isValidBinary(path)) {
         storeInvalid(true);
         return false;
     }
 
     // Security check 4: Run --version and verify output format (YYYY.MM.DD)
-    YtDlpProcessResult run = runYtDlpProcess(path, {"--version"}, abortFlag, 5);
+    YtDlpProcessResult run = m_run(path, {"--version"}, abortFlag, 5);
     switch (run.end) {
         case YtDlpProcessResult::End::Aborted:
             return false;
         case YtDlpProcessResult::End::LaunchFailed:
-            logDebug("Failed to launch yt-dlp for version check");
+            debug("Failed to launch yt-dlp for version check");
             storeInvalid(false);
             return false;
         case YtDlpProcessResult::End::TimedOut:
-            logDebug("yt-dlp version check timed out");
+            debug("yt-dlp version check timed out");
             storeInvalid(false);
             return false;
         case YtDlpProcessResult::End::Exited:
@@ -100,26 +83,25 @@ bool YtDlpWrapper::validateBinary(const std::string& path, std::atomic<bool>* ab
     }
 
     if (run.exitStatus != 0) {
-        logDebug("yt-dlp version check failed with non-zero exit");
+        debug("yt-dlp version check failed with non-zero exit");
         storeInvalid(false);
         return false;
     }
 
     // Verify version format: YYYY.MM.DD (possibly with suffix like -nightly)
-    std::regex versionRegex(R"(^\d{4}\.\d{2}\.\d{2})");
-    if (!std::regex_search(run.output, versionRegex)) {
-        logDebug("yt-dlp version output doesn't match expected format");
+    if (!startsWithVersion(run.output)) {
+        debug("yt-dlp version output doesn't match expected format");
         storeInvalid(false);
         return false;
     }
 
-    logDebug(std::string("yt-dlp validated: ") + run.output);
+    debug("yt-dlp validated: " + run.output);
     storeValid(path);
     return true;
 }
 
 std::string YtDlpWrapper::usablePath(std::atomic<bool>* abortFlag) {
-    std::string configured = CloudConfig::getYtDlpPath();
+    std::string configured = m_config->getYtDlpPath();
     if (configured.empty()) return "";
 
     // Only the configured path counts: a slow validation of an earlier one may
@@ -129,7 +111,7 @@ std::string YtDlpWrapper::usablePath(std::atomic<bool>* abortFlag) {
         std::lock_guard<std::mutex> lock(m_pathMutex);
         validated = m_pathValidated && m_validatedPath == configured;
     }
-    if (validated && isValidYtDlpBinary(configured)) return configured;
+    if (validated && isValidBinary(configured)) return configured;
 
     return validateBinary(configured, abortFlag) ? configured : "";
 }
@@ -145,7 +127,7 @@ std::string YtDlpWrapper::getYtDlpPath() const {
 
 bool YtDlpWrapper::setYtDlpPath(const std::string& path) {
     if (validateBinary(path)) {
-        CloudConfig::setYtDlpPath(path);
+        m_config->setYtDlpPath(path);
         return true;
     }
     return false;
@@ -179,7 +161,7 @@ YtDlpResult YtDlpWrapper::extractStreamURL(
 
     args.push_back(webURL);
 
-    return execute(args, YtDlpOperation::ExtractStreamURL, abortFlag, timeoutSeconds);
+    return execute(args, abortFlag, timeoutSeconds);
 }
 
 YtDlpResult YtDlpWrapper::extractMetadata(
@@ -204,24 +186,24 @@ YtDlpResult YtDlpWrapper::extractMetadata(
     }
     args.push_back(webURL);
 
-    YtDlpResult result = execute(args, YtDlpOperation::ExtractMetadata, abortFlag, timeoutSeconds);
+    YtDlpResult result = execute(args, abortFlag, timeoutSeconds);
 
     if (result.success && !result.streamURL.empty()) {
         // streamURL contains JSON in this case
         result.trackInfo = YtDlpParser::parseMetadataJSON(result.streamURL, cloudURL);
         if (!result.trackInfo.has_value()) {
-            logDebug("Failed to parse yt-dlp JSON");
+            debug("Failed to parse yt-dlp JSON");
         } else if (!result.trackInfo->chapters.empty()) {
-            logDebug("Parsed " + std::to_string(result.trackInfo->chapters.size()) +
+            debug("Parsed " + std::to_string(result.trackInfo->chapters.size()) +
                      " chapters from yt-dlp");
         }
         // Get stream URL from parsed trackInfo
         if (result.trackInfo.has_value() && !result.trackInfo->streamURL.empty()) {
             result.streamURL = result.trackInfo->streamURL;
-            logDebug("Extracted stream URL: " + result.streamURL.substr(0, 80) + "...");
+            debug("Extracted stream URL: " + result.streamURL.substr(0, 80) + "...");
         } else {
             result.streamURL.clear();
-            logDebug("No stream URL found in metadata");
+            debug("No stream URL found in metadata");
         }
     }
 
@@ -230,7 +212,6 @@ YtDlpResult YtDlpWrapper::extractMetadata(
 
 YtDlpResult YtDlpWrapper::execute(
     const std::vector<std::string>& arguments,
-    YtDlpOperation operation,
     std::atomic<bool>* abortFlag,
     int timeoutSeconds
 ) {
@@ -251,7 +232,7 @@ YtDlpResult YtDlpWrapper::execute(
         return result;
     }
 
-    YtDlpProcessResult run = runYtDlpProcess(path, arguments, abortFlag, timeoutSeconds);
+    YtDlpProcessResult run = m_run(path, arguments, abortFlag, timeoutSeconds);
     switch (run.end) {
         case YtDlpProcessResult::End::LaunchFailed:
             result.error = JLCloudError::YtDlpFailed;
@@ -317,7 +298,7 @@ YtDlpSearchResult YtDlpWrapper::search(
     args.push_back("--no-warnings");
     args.push_back(searchQuery);
 
-    YtDlpResult execResult = execute(args, YtDlpOperation::Search, abortFlag, timeoutSeconds);
+    YtDlpResult execResult = execute(args, abortFlag, timeoutSeconds);
 
     if (!execResult.success) {
         result.error = execResult.error;
@@ -342,8 +323,8 @@ YtDlpSearchResult YtDlpWrapper::search(
     }
 
     result.success = true;
-    logDebug("Search returned " + std::to_string(result.entries.size()) + " results");
+    debug("Search returned " + std::to_string(result.entries.size()) + " results");
     return result;
 }
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

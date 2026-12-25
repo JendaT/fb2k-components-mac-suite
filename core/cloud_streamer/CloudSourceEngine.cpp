@@ -1,30 +1,17 @@
 //
-//  CloudSourceEngine.mm
-//  foo_jl_cloud_streamer_mac
+//  CloudSourceEngine.cpp
+//  cloud_streamer
 //
 //  A search source's searches and resolves, and the one completion of each
 //
 
-#import "CloudSourceEngine.h"
-#import "../Core/CloudTrack.h"
-#include "../Core/CloudRowMapper.h"
+#include "cloud_streamer/CloudSourceEngine.h"
+#include "cloud_streamer/TextRules.h"
 #include <algorithm>
-#include <utility>
-#include <vector>
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
 namespace {
-
-class CloudSourceTask : public jl_source_task {
-public:
-    CloudSourceTask(CloudSourceEngine* engine, uint64_t id) : m_engine(engine), m_id(id) {}
-    void cancel() override { m_engine->cancel(m_id); }
-
-private:
-    CloudSourceEngine* const m_engine;
-    const uint64_t m_id;
-};
 
 const char* orEmpty(const char* text) { return text ? text : ""; }
 
@@ -50,11 +37,11 @@ jl_entity_view viewOf(const CloudEntityRow& row) {
 
 } // anonymous namespace
 
-CloudSourceEngine::CloudSourceEngine(CloudService service, CloudSourceHooks hooks)
-    : m_service(service), m_hooks(std::move(hooks)) {}
+CloudSourceEngine::CloudSourceEngine(CloudService service, std::shared_ptr<Executor> executor, CloudSourceHooks hooks)
+    : m_service(service), m_executor(std::move(executor)), m_hooks(std::move(hooks)) {}
 
 void CloudSourceEngine::hop(std::function<void()> work) {
-    dispatch_async(dispatch_get_main_queue(), ^{
+    m_executor->postMain([this, work = std::move(work)] {
         if (!m_quitting) work();
     });
 }
@@ -64,16 +51,16 @@ CloudSourceEngine::Waiter* CloudSourceEngine::waiting(uint64_t task) {
     return (it == m_waiters.end() || it->second.cancelled) ? nullptr : &it->second;
 }
 
-#pragma mark - Requests
+// ---------------------------------------------------------------------------
+// Requests
 
-jl_source_task::ptr CloudSourceEngine::search(const jl_search_query& query, jl_search_sink::ptr sink) {
+uint64_t CloudSourceEngine::search(const jl_search_query& query, std::shared_ptr<SearchSink> sink) {
     const uint64_t id = ++m_nextId;
-    jl_source_task::ptr task = fb2k::service_new<CloudSourceTask>(this, id);
-    if (m_quitting) return task;
+    if (m_quitting) return id;
 
     const std::string text = orEmpty(query.text);
     Waiter waiter;
-    waiter.sink = sink;
+    waiter.search = std::move(sink);
     waiter.limit = query.limit;
 
     if (text.empty() || (query.kinds & jl_kind_bit(rowKind(m_service))) == 0) {
@@ -81,33 +68,31 @@ jl_source_task::ptr CloudSourceEngine::search(const jl_search_query& query, jl_s
         hop([this, id] {
             if (waiting(id)) finish(id, jl_source_ok, "");
         });
-        return task;
+        return id;
     }
 
     // A finished result isn't reused here: searching again means a fresh search.
     waiter.fetch = runningFetch(text);
     if (waiter.fetch == 0) waiter.fetch = startFetch(text);
     m_waiters[id] = waiter;
-    return task;
+    return id;
 }
 
-jl_source_task::ptr CloudSourceEngine::resolve(const jl_entity_ref* refs, size_t count,
-                                               jl_resolve_notify::ptr notify) {
+uint64_t CloudSourceEngine::resolve(const jl_entity_ref* refs, size_t count, std::shared_ptr<ResolveSink> sink) {
     const uint64_t id = ++m_nextId;
-    jl_source_task::ptr task = fb2k::service_new<CloudSourceTask>(this, id);
-    if (m_quitting) return task;
+    if (m_quitting) return id;
 
     Waiter waiter;
-    waiter.notify = notify;
+    waiter.resolve = std::move(sink);
 
     const jl_entity_ref* query =
         std::find_if(refs, refs + count, [](const jl_entity_ref& ref) { return ref.kind == jl_kind_query; });
     if (query != refs + count) {
         const std::string text = orEmpty(query->id);
         const uint64_t running = runningFetch(text);
-        NSArray<CloudTrack*>* held = nil;
+        Tracks held;
         if (text.empty()) {
-            held = @[];
+            held = std::make_shared<const std::vector<CloudTrack>>();
         } else {
             switch (resolveQueryPlan(text, running ? text : "", m_last ? m_last->text : "")) {
                 case ResolveQueryPlan::Join:
@@ -127,20 +112,20 @@ jl_source_task::ptr CloudSourceEngine::resolve(const jl_entity_ref* refs, size_t
                 if (waiting(id)) deliverTracks(id, held);
             });
         }
-        return task;
+        return id;
     }
 
     // The rows' own locations, in their order. These sources have no containers.
-    metadb_handle_list handles;
+    TrackHandles handles;
     size_t missing = 0;
     for (size_t i = 0; i < count; ++i) {
         const jl_entity_ref& ref = refs[i];
-        metadb_handle_ptr handle;
+        TrackHandle handle;
         if ((ref.kind == jl_kind_track || ref.kind == jl_kind_mix) && isPlayableRow(orEmpty(ref.location))) {
             handle = m_hooks.makeHandle(ref.location, ref.subsong);
         }
-        if (handle.is_valid()) {
-            handles.add_item(handle);
+        if (handle) {
+            handles.push_back(std::move(handle));
         } else {
             ++missing;
         }
@@ -149,7 +134,7 @@ jl_source_task::ptr CloudSourceEngine::resolve(const jl_entity_ref* refs, size_t
     hop([this, id, handles, missing] {
         if (waiting(id)) deliverHandles(id, handles, missing);
     });
-    return task;
+    return id;
 }
 
 void CloudSourceEngine::cancel(uint64_t task) {
@@ -166,9 +151,9 @@ void CloudSourceEngine::cancel(uint64_t task) {
     if (it != m_fetches.end() && std::none_of(m_waiters.begin(), m_waiters.end(), [fetch](const auto& entry) {
             return entry.second.fetch == fetch;
         })) {
-        CloudSearchJob* job = it->second.job;
+        const std::shared_ptr<SearchJob> job = it->second.job;
         m_fetches.erase(it);
-        [job cancel];
+        if (job) job->cancel();
     }
 
     hop([this, task] { finish(task, jl_source_cancelled, ""); });
@@ -176,13 +161,16 @@ void CloudSourceEngine::cancel(uint64_t task) {
 
 void CloudSourceEngine::shutdown() {
     m_quitting = true;
-    for (const auto& entry : m_fetches) [entry.second.job cancel];
+    for (const auto& entry : m_fetches) {
+        if (entry.second.job) entry.second.job->cancel();
+    }
     m_fetches.clear();
     m_waiters.clear();
     m_last.reset();
 }
 
-#pragma mark - Fetches
+// ---------------------------------------------------------------------------
+// Fetches
 
 uint64_t CloudSourceEngine::runningFetch(const std::string& text) const {
     for (const auto& entry : m_fetches) {
@@ -198,25 +186,23 @@ uint64_t CloudSourceEngine::startFetch(const std::string& text) {
     const uint64_t id = ++m_nextId;
     if (m_service == CloudService::SoundCloud) m_hooks.log("SoundCloud search: starting yt-dlp");
 
-    CloudSearchJob* job = nil;
-    if (NSString* query = [NSString stringWithUTF8String:text.c_str()]) {
-        job = m_hooks.start(query, kCloudProviderMaxResults, searchTimeoutSeconds(m_service),
-                            ^(NSArray<CloudTrack*>* tracks, NSError* error) {
-                                fetchEnded(id, tracks, error);
-                            });
+    std::shared_ptr<SearchJob> job;
+    if (const auto query = textOf(text)) {
+        job = m_hooks.start(*query, kCloudProviderMaxResults, searchTimeoutSeconds(m_service),
+                            [this, id](const SearchOutcome& outcome) { fetchEnded(id, outcome); });
     }
     m_fetches[id] = Fetch{text, job};
 
     if (!job) {
-        NSError* error = [NSError errorWithDomain:CloudSearchErrorDomain
-                                             code:CloudSearchErrorYtDlpFailed
-                                         userInfo:@{NSLocalizedDescriptionKey: @"The search could not start"}];
-        hop([this, id, error] { fetchEnded(id, nil, error); });
+        SearchOutcome refused;
+        refused.error = JLCloudError::YtDlpFailed;
+        refused.message = "The search could not start";
+        hop([this, id, refused] { fetchEnded(id, refused); });
     }
     return id;
 }
 
-void CloudSourceEngine::fetchEnded(uint64_t fetch, NSArray<CloudTrack*>* tracks, NSError* error) {
+void CloudSourceEngine::fetchEnded(uint64_t fetch, const SearchOutcome& outcome) {
     if (m_quitting) return;
     auto it = m_fetches.find(fetch);
     if (it == m_fetches.end()) return;  // everybody left
@@ -224,22 +210,20 @@ void CloudSourceEngine::fetchEnded(uint64_t fetch, NSArray<CloudTrack*>* tracks,
     m_fetches.erase(it);
 
     CloudSearchStatus status;
-    if (error) {
-        NSNumber* raw = error.userInfo[CloudSearchRawErrorKey] ?: @(error.code);
-        const bool networkDown = [error.userInfo[CloudSearchNetworkDownKey] boolValue] || m_hooks.networkDown();
-        status = mapSearchError(m_service, (JLCloudError)raw.unsignedIntValue, networkDown);
+    if (outcome.error != JLCloudError::None) {
+        status = mapSearchError(m_service, outcome.error, outcome.networkDown || m_hooks.networkDown());
         if (status.status != jl_source_ok && status.status != jl_source_cancelled) {
             m_hooks.log(std::string(identityFor(m_service).name) + " search failed (" +
-                        std::to_string(raw.unsignedIntValue) + "): " + orEmpty(error.localizedDescription.UTF8String));
+                        std::to_string(static_cast<uint32_t>(outcome.error)) + "): " + outcome.message);
         }
     }
 
-    NSMutableArray<CloudTrack*>* playable = [NSMutableArray array];
+    auto playable = std::make_shared<std::vector<CloudTrack>>();
     if (status.status == jl_source_ok) {
-        for (CloudTrack* track in tracks) {
-            if (isPlayableRow(playableLocation(rowInputFor(track)))) [playable addObject:track];
+        for (const CloudTrack& track : outcome.tracks) {
+            if (isPlayableRow(playableLocation(track))) playable->push_back(track);
         }
-        m_last = Result{text, playable};
+        m_last = Found{text, playable};
     }
 
     // A completion may start or cancel tasks, so each one is looked up again.
@@ -251,7 +235,7 @@ void CloudSourceEngine::fetchEnded(uint64_t fetch, NSArray<CloudTrack*>* tracks,
         if (m_quitting) return;
         Waiter* waiter = waiting(task);
         if (!waiter) continue;
-        if (waiter->sink.is_valid()) {
+        if (waiter->search) {
             deliverSearch(task, playable, status);
         } else if (status.status == jl_source_ok) {
             deliverTracks(task, playable);
@@ -261,39 +245,40 @@ void CloudSourceEngine::fetchEnded(uint64_t fetch, NSArray<CloudTrack*>* tracks,
     }
 }
 
-#pragma mark - Deliveries
+// ---------------------------------------------------------------------------
+// Deliveries
 
-void CloudSourceEngine::deliverSearch(uint64_t task, NSArray<CloudTrack*>* tracks, const CloudSearchStatus& status) {
+void CloudSourceEngine::deliverSearch(uint64_t task, const Tracks& tracks, const CloudSearchStatus& status) {
     const Waiter waiter = m_waiters.at(task);
-    const size_t count = std::min<size_t>(tracks.count, waiter.limit);
+    const size_t count = std::min<size_t>(tracks->size(), waiter.limit);
 
     if (count > 0) {
         std::vector<CloudEntityRow> rows;
         rows.reserve(count);
         for (size_t i = 0; i < count; ++i) {
-            m_hooks.seed(tracks[i]);
-            rows.push_back(mapRow(m_service, rowInputFor(tracks[i])));
+            m_hooks.seed((*tracks)[i]);
+            rows.push_back(mapRow(m_service, (*tracks)[i]));
         }
         std::vector<jl_entity_view> views;
         views.reserve(count);
         for (const CloudEntityRow& row : rows) views.push_back(viewOf(row));
 
         // Neither service gives a count, and a short answer isn't proof of a full one.
-        waiter.sink->on_page(rowKind(m_service), views.data(), views.size(), jl_total_unknown);
+        waiter.search->onPage(rowKind(m_service), views.data(), views.size(), jl_total_unknown);
         if (m_quitting || !waiting(task)) return;
     }
     finish(task, status.status, status.message);
 }
 
-void CloudSourceEngine::deliverTracks(uint64_t task, NSArray<CloudTrack*>* tracks) {
-    metadb_handle_list handles;
+void CloudSourceEngine::deliverTracks(uint64_t task, const Tracks& tracks) {
+    TrackHandles handles;
     size_t missing = 0;
-    for (CloudTrack* track in tracks) {
+    for (const CloudTrack& track : *tracks) {
         m_hooks.seed(track);
-        const CloudEntityRow row = mapRow(m_service, rowInputFor(track));
-        metadb_handle_ptr handle = m_hooks.makeHandle(row.location.c_str(), row.subsong);
-        if (handle.is_valid()) {
-            handles.add_item(handle);
+        const CloudEntityRow row = mapRow(m_service, track);
+        TrackHandle handle = m_hooks.makeHandle(row.location, row.subsong);
+        if (handle) {
+            handles.push_back(std::move(handle));
         } else {
             ++missing;
         }
@@ -301,31 +286,31 @@ void CloudSourceEngine::deliverTracks(uint64_t task, NSArray<CloudTrack*>* track
     deliverHandles(task, handles, missing);
 }
 
-void CloudSourceEngine::deliverHandles(uint64_t task, const metadb_handle_list& handles, size_t missing) {
+void CloudSourceEngine::deliverHandles(uint64_t task, const TrackHandles& handles, size_t missing) {
     // A handle made from an address has no info until something reads it.
-    if (handles.get_count() > 0) m_hooks.loadInfo(handles);
+    if (!handles.empty()) m_hooks.loadInfo(handles);
     finishResolve(task, jl_source_ok, handles, notFoundMessage(m_service, missing));
 }
 
 void CloudSourceEngine::finish(uint64_t task, jl_source_status status, const std::string& message) {
     auto it = m_waiters.find(task);
     if (it == m_waiters.end()) return;
-    if (it->second.notify.is_valid()) {
-        finishResolve(task, status, metadb_handle_list(), message);
+    if (it->second.resolve) {
+        finishResolve(task, status, {}, message);
         return;
     }
-    jl_search_sink::ptr sink = it->second.sink;
+    const std::shared_ptr<SearchSink> sink = it->second.search;
     m_waiters.erase(it);
-    if (sink.is_valid()) sink->on_done(status, message.c_str());
+    if (sink) sink->onDone(status, message);
 }
 
-void CloudSourceEngine::finishResolve(uint64_t task, jl_source_status status, metadb_handle_list_cref handles,
+void CloudSourceEngine::finishResolve(uint64_t task, jl_source_status status, const TrackHandles& handles,
                                       const std::string& message) {
     auto it = m_waiters.find(task);
     if (it == m_waiters.end()) return;
-    jl_resolve_notify::ptr notify = it->second.notify;
+    const std::shared_ptr<ResolveSink> sink = it->second.resolve;
     m_waiters.erase(it);
-    if (notify.is_valid()) notify->on_resolved(status, handles, message.c_str());
+    if (sink) sink->onResolved(status, handles, message);
 }
 
-} // namespace cloud_streamer
+JL_COMPONENT_END
