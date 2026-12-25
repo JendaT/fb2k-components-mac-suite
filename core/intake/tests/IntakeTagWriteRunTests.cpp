@@ -92,7 +92,7 @@ TEST(run) {
           "the CLI's output is the run's; it is never killed");
     s.processes.spawn(0, 5000000000);
     s.processes.budget(0);
-    s.processes.exit(0, 0, "{\"ok\":true,\"data\":null,\"errors\":[]}");
+    s.processes.answer(0, 0, "{\"ok\":true,\"data\":null,\"errors\":[]}");
     CHECK_EQ(s.steps.size(), 1, "nothing runs but on the lane");
     s.executor->runLane("flow");
     CHECK(s.steps == (Setup::Steps{"provisional", "full", "spawned", "report", "done"}), "in this order");

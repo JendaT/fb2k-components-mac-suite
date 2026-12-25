@@ -107,7 +107,7 @@ TEST(classes) {
         CHECK(g_log.size() == 1, "one Debug line");
         CHECK_EQ(g_log.back(), c.line, "without the executable");
         s.processes.budget(0);
-        s.processes.exit(0, 0, kOkReply);
+        s.processes.answer(0, 0, kOkReply);
         CHECK(s.results.empty() && s.budgets.empty(), "nothing runs but on the lane");
         s.executor->runLane("callbacks");
         CHECK(s.budgets == std::vector<CliBudgetEvent>{c.event} && budgetEventFor(c.commandClass) == c.event,

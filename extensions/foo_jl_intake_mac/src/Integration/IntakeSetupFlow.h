@@ -3,8 +3,8 @@
 //  foo_jl_intake
 //
 //  The setup sheet's host in foobar2000 (doc 04 "Setup"): one
-//  SetupController (Core/IntakeSetupController, which owns the model, the
-//  runner for `version`, `doctor`, `init` and `bootstrap`, the call serials,
+//  SetupController (core/intake/IntakeSetupController, which owns the model,
+//  the runner for `version`, `doctor`, `init` and `bootstrap`, the call serials,
 //  the settings snapshot taken at Create and the auto-scan hold), wired to
 //  what needs the SDK or the action state:
 //   - the CLI: serviceSetupConfig (the CLI path, else the bundled CLI even
@@ -41,7 +41,7 @@
 #include <string>
 
 #include "../Core/IntakeNames.h"
-#include "../Core/IntakeSetupController.h"
+#include "intake/IntakeSetupController.h"
 
 namespace intake JL_HIDDEN {
 

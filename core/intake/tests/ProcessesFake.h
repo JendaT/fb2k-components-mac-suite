@@ -41,7 +41,7 @@ struct ProcessesFake final : jl::intake::ProcessService {
         auto shared = std::make_shared<jl::intake::ProcessResult>(std::move(result));
         deliver(i, [handler = calls[i].onComplete, shared] { handler(std::move(*shared)); });
     }
-    void exit(size_t i, int code, const std::string &text) {
+    void answer(size_t i, int code, const std::string &text) {
         jl::intake::ProcessResult result;
         result.end = jl::intake::ProcessEnd::Exited;
         result.exitCode = code;

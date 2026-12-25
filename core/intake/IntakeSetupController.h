@@ -3,14 +3,15 @@
 //  foo_jl_intake
 //
 //  The setup sheet's flow (doc 04 "Setup"), without the window and without
-//  the SDK: it owns the SetupModel, one ProcessRunner for `version`,
+//  the SDK: it owns the SetupModel, one ProcessService for `version`,
 //  `doctor`, `init` and `bootstrap`, the call serials, the settings
 //  snapshot taken at Create and the auto-scan hold, and asks its host
 //  (Integration/IntakeSetupFlow) for everything that needs foobar2000: the
 //  setup config, the lane, the settings, the console, the status bar, the
-//  refresh. The sheet (a SetupView) only renders the model and reports
-//  clicks and edits to the methods below. The unit tests drive a controller
-//  against the mock CLI with a host and a view of their own.
+//  refresh. SetupServices is what it needs of the system: threads,
+//  processes, the time and the disk. The sheet (a SetupView) only renders
+//  the model and reports clicks and edits to the methods below. The unit
+//  tests drive a controller with a host and a view of their own.
 //
 //  Calls:
 //   - Checking: `version` (killed at 10 s), the version gate, the mode's
@@ -39,26 +40,24 @@
 //
 //  Main thread only: every method, and every host and view callback. The
 //  spec files are written and deleted, and each call is built and started,
-//  on the controller's serial queue (building a call stats the CLI and bun
+//  on the controller's serial lane (building a call stats the CLI and bun
 //  paths, which may lie on a share that stalls); results come back to the
 //  main thread.
 //
 
 #pragma once
 
-#import <Foundation/Foundation.h>
-
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "IntakeCliMac.h"
+#include "intake/IntakeCliRunner.h"
 #include "intake/IntakeMountAliases.h"
-#include "IntakeNames.h"
 #include "intake/IntakeSetupModel.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 struct SetupDefaults {
     // Full: the sheet's default rules folder (setupRulesFolderDefault).
@@ -88,7 +87,7 @@ struct SetupHost {
     // The status bar's BuildMaps activity (optional).
     std::function<void()> buildStarted;
     // `collections` < 0 when not known.
-    std::function<void(bool ok, long long collections, const std::string &failure)> buildEnded;
+    std::function<void(bool ok, std::int64_t collections, const std::string &failure)> buildEnded;
     // serviceRefreshAfterCommand (optional).
     std::function<void()> refresh;
     // The loader's income folders (MapsOnly checks).
@@ -101,6 +100,27 @@ struct SetupHost {
     std::function<void()> busyChanged;
     // Where spec files go (actionsOutputDirectory).
     std::string outputDirectory;
+};
+
+// The disk's part, off the main thread. The files are setup spec files
+// (setupSpecFileName) in the output directory.
+struct SetupDisk {
+    std::function<DiskKind(const std::string &path)> kindOf;  // one stat, for diskFactFor
+    std::function<TopLevelListing(const std::string &root)> listTopLevelFolders;
+    std::function<bool(const std::string &path)> entryExists;  // follows no link
+    std::function<bool(const std::string &dir, const std::string &name, const std::string &json, std::string &error)>
+        writeSpecFile;  // a new file; makes `dir` when it is missing
+    std::function<void(const std::string &dir, const std::string &name)> removeSpecFile;
+    std::function<void(const std::string &dir)> sweepSpecFiles;  // those of dead processes
+};
+
+struct SetupServices {
+    std::shared_ptr<Executor> executor;
+    std::shared_ptr<ProcessService> processes;  // the controller's own
+    CliHost cli;
+    SetupDisk disk;
+    std::int64_t pid = 0;          // of this process, for the names of spec files
+    std::function<double()> now;   // seconds, on the clock the sheet passes to buildRunningText
 };
 
 struct SetupView {
@@ -121,11 +141,11 @@ struct SetupTiming {
 
 class SetupController : public std::enable_shared_from_this<SetupController> {
 public:
-    static std::shared_ptr<SetupController> create(SetupHost host, SetupTiming timing = SetupTiming());
+    static std::shared_ptr<SetupController> create(SetupServices services, SetupHost host,
+                                                   SetupTiming timing = SetupTiming());
     ~SetupController();
 
-    // Deletes the spec files of dead processes on a utility queue
-    // (setupFlowInit).
+    // Deletes the spec files of dead processes, on the lane (setupFlowInit).
     void sweepSpecFiles();
 
     // Opens a sheet. False with `why` while one is open, while busy(), or
@@ -167,13 +187,13 @@ public:
     void shutdown();
 
     // Tests.
-    ProcessRunner &runner() { return *runner_; }
+    ProcessService &runner() { return *services_.processes; }
     // The last spec of this session (MapsOnly prefill).
     const SetupSpec &lastSpec() const { return lastSpec_; }
     bool holdSet() const { return hold_; }
 
 private:
-    SetupController(SetupHost host, SetupTiming timing);
+    SetupController(SetupServices services, SetupHost host, SetupTiming timing);
 
     void render();
     void endSheet();
@@ -204,7 +224,7 @@ private:
     void armElapsedRender();
     void finishBuild(const CliResult &result, const std::string &out, BuildStop stop, MapsAfterStop maps);
 
-    // One call, built and started on queue_. With `specJson` the call gets a
+    // One call, built and started on lane_. With `specJson` the call gets a
     // spec file of its own first (request.specFile), deleted when the call
     // ends or does not start. `onBudget`, `completion` and `refused` (the
     // call did not start: the spec file or the runner's refusal) run on
@@ -219,11 +239,12 @@ private:
         std::function<void(const std::string &why)> refused;
     };
     void launch(Launch launch);
+    Millis millis(double seconds) const;
 
+    SetupServices services_;
     SetupHost host_;
     SetupTiming timing_;
-    std::shared_ptr<ProcessRunner> runner_;  // shared with the blocks on queue_
-    dispatch_queue_t queue_ = nil;
+    std::shared_ptr<Lane> lane_;
     SetupModel model_;
     SetupView view_;
     SetupSpec lastSpec_;
@@ -232,7 +253,6 @@ private:
     bool hold_ = false;
     uint64_t sheetSerial_ = 0;
     uint64_t specSerial_ = 0;
-    uint64_t dryRunDebounce_ = 0;
     uint64_t diskCheckSerial_ = 0;
     // A real init or a build, whether or not the sheet is still open.
     bool initRunning_ = false;
@@ -240,8 +260,9 @@ private:
     bool buildRunning_ = false;
     std::string buildOut_;
     BuildStop buildStop_ = BuildStop::None;
-    bool recheckArmed_ = false;
-    bool elapsedArmed_ = false;
+    TimerToken dryRunTimer_;
+    TimerToken recheckTimer_;
+    TimerToken elapsedTimer_;
 };
 
-} // namespace intake
+JL_COMPONENT_END
