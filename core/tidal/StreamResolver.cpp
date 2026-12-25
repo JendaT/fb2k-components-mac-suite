@@ -1,313 +1,192 @@
 //
-//  TidalStreamResolver.mm
-//  foo_jl_tidal_mac
-//
-//  Stream URL resolution with DRM fallback
+//  StreamResolver.cpp
 //
 
-#import "TidalStreamResolver.h"
-#import "TidalAuthService.h"
-#import "../API/TidalAPI.h"
-#include "../fb2k_sdk.h"
-#include "../Core/TidalNamespace.h"
-#include "tidal/fb2k/TidalConfig.h"
-#import "../Core/TidalErrors.h"
-#import "../Core/SharedStreamCache.h"
-#import "../Core/TidalConvert.h"
+#include "tidal/StreamResolver.h"
+
+#include "common/Text.h"
 #include "tidal/MetadataSeed.h"
 #include "tidal/StreamResolutionPolicy.h"
+#include "tidal/TidalLog.h"
 
-// Always-on diagnostic when DASH is enabled — gives us ground truth XML on
-// the first user report. Truncated to 4 KB to keep log readable.
-static void dumpRawManifestIfNeeded(JLTidalPlaybackInfo *info, BOOL dashEnabled) {
-    NSString *rawMPD = info.rawDASHManifest;
-    // Gated on debug logging as well as DASH: this dumped 4 KB of XML to the
-    // console on every single resolve.
-    if (rawMPD && dashEnabled && tidal::isDebugLoggingCached()) {
-        NSString *dump = rawMPD.length > 4096
-            ? [rawMPD substringToIndex:4096]
-            : rawMPD;
-        tidal::logInfo([[NSString stringWithFormat:@"DASH MPD raw (len=%lu):\n%@",
-                          (unsigned long)rawMPD.length, dump] UTF8String]);
+JL_COMPONENT_BEGIN(tidal)
+
+static constexpr std::size_t kMaxDumpedManifest = 4096;  // UTF-16 units
+
+// The ground truth for a report about segmented streams.
+static void dumpManifest(const PlaybackInfo &info, bool isDashEnabled) {
+    if (!info.rawDashManifest || !isDashEnabled || !isDebugLoggingCached()) return;
+    const std::string &document = *info.rawDashManifest;
+    logInfo(("DASH MPD raw (len=" + std::to_string(text::utf16Length(document)) + "):\n" +
+             std::string(text::prefixUtf16(document, kMaxDumpedManifest))).c_str());
+}
+
+static void logFallback(const ResolveDecision &decision, const std::string &trackId, const std::string &quality) {
+    if (decision.failureCode == ErrorCode::PreviewOnly) {
+        logError(("Track " + trackId + ": " + decision.failureMessage).c_str());
+    } else if (decision.failureCode == ErrorCode::DRMProtected) {
+        logInfo(("Quality " + quality + " is DRM-protected for track " + trackId + "; falling back").c_str());
+    } else {
+        logInfo(("Quality " + quality + " unavailable for track " + trackId +
+                 " (no direct URL and no DASH SegmentTemplate); falling back").c_str());
     }
 }
 
-@interface JLTidalStreamResolver ()
-@property (nonatomic, strong) dispatch_queue_t metadataQueue;
-@end
+struct StreamResolver::State : std::enable_shared_from_this<State> {
+    State(ApiClient a, std::shared_ptr<Clock> c, std::shared_ptr<StreamCache> s, StreamHost h)
+        : api(std::move(a)), clock(std::move(c)), streams(std::move(s)), host(std::move(h)) {}
 
-@implementation JLTidalStreamResolver {
-    tidal::TrackCache _metadataCache;  // on metadataQueue
-}
+    const ApiClient api;
+    const std::shared_ptr<Clock> clock;
+    const std::shared_ptr<StreamCache> streams;
+    const StreamHost host;
+    std::mutex mutex;
+    TrackCache tracks;
 
-+ (instancetype)shared {
-    static JLTidalStreamResolver *instance = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        instance = [[JLTidalStreamResolver alloc] init];
-    });
-    return instance;
-}
-
-- (instancetype)init {
-    self = [super init];
-    if (self) {
-        _metadataQueue = dispatch_queue_create("com.foobar2000.tidal.metadata", DISPATCH_QUEUE_SERIAL);
+    Shared<Track> cachedTrack(const std::string &trackId) {
+        const std::lock_guard lock(mutex);
+        const auto it = tracks.find(trackId);
+        return it == tracks.end() ? nullptr : it->second;
     }
-    return self;
+
+    void resolve(const std::string &trackId, Quality quality, StreamDone done) {
+        logDebug("Trying quality " + std::string(qualityName(quality)) + " for track " + trackId);
+
+        // Read before the request: its answer may come after foobar2000 has torn
+        // down the settings.
+        const bool isDashEnabled = host.isDashEnabled();
+        api.playbackInfo(trackId, quality, [=, self = shared_from_this(), done = std::move(done)](
+                                               const Json *json, const std::optional<Failure> &failure) {
+            const std::string name(qualityName(quality));
+            if (failure) {
+                const ErrorCode code = failure->code.value_or(ErrorCode::Internal);
+                logDebug("Quality " + name + ": API error " + std::to_string(static_cast<int>(code)) + " - " + failure->message);
+                const ResolveDecision decision = decideAfterError(code, quality);
+                if (decision.action == ResolveAction::RetryLower) return self->resolve(trackId, decision.nextQuality, done);
+                return done(nullptr, failure);
+            }
+
+            const auto info = std::make_shared<const PlaybackInfo>(readPlaybackInfo(*json, trackId, quality));
+            dumpManifest(*info, isDashEnabled);
+            const std::string mediaTemplate = info->dashMediaTemplate.value_or("");
+            const std::string previewReason = info->previewReason.value_or("");
+            const ResolveDecision decision = decideAfterPlayback({.hasDirectUrl = info->streamUrl.has_value(),
+                                                                  .dashSegmentCount = info->dashSegmentCount,
+                                                                  .dashMediaTemplate = mediaTemplate,
+                                                                  .dashEnabled = isDashEnabled,
+                                                                  .drmProtected = info->drmProtected,
+                                                                  .previewOnly = info->previewOnly,
+                                                                  .previewReason = previewReason},
+                                                                 quality);
+            if (decision.action != ResolveAction::Accept) {
+                logFallback(decision, trackId, name);
+                if (decision.action == ResolveAction::RetryLower) return self->resolve(trackId, decision.nextQuality, done);
+                return done(nullptr, Failure{decision.failureCode, decision.failureMessage});
+            }
+
+            // Tidal answers a request for a tier a track does not carry with HIGH
+            // rather than the track's real maximum, and asking lower does not help
+            // (verified: an explicit LOSSLESS request for such a track still
+            // returns HIGH). So report what we got and move on -- no extra requests.
+            logInfo(("Resolved track " + trackId + " at " + info->qualityDescription() +
+                     (info->quality >= quality ? "" : " (" + name + " not available for this track)")).c_str());
+            done(info, std::nullopt);
+        });
+    }
+};
+
+StreamResolver::StreamResolver(ApiClient api, std::shared_ptr<Clock> clock, std::shared_ptr<StreamCache> streams, StreamHost host)
+    : state_(std::make_shared<State>(std::move(api), std::move(clock), std::move(streams), std::move(host))) {}
+
+void StreamResolver::shutdown() const {
+    state_->streams->shutdown();
+    {
+        const std::lock_guard lock(state_->mutex);
+        state_->tracks.clear();
+    }
+    logDebug("StreamResolver shutdown");
 }
 
-- (void)initialize {
-    tidal::logDebug("StreamResolver initialized");
+void StreamResolver::resolveStream(const std::string &trackId, StreamDone done) const {
+    resolveStream(trackId, state_->host.preferredQuality(), std::move(done));
 }
 
-- (void)shutdown {
-    tidal::sharedStreamCache().shutdown();
-
-    dispatch_sync(self.metadataQueue, ^{
-        self->_metadataCache.clear();
-    });
-
-    tidal::logDebug("StreamResolver shutdown");
-}
-
-#pragma mark - Stream Resolution
-
-- (void)resolveStreamForTrackID:(NSString *)trackID
-                     completion:(JLTidalStreamResolverCompletion)completion {
-    [self resolveStreamForTrackID:trackID
-                          quality:JLTidalQualityFromCore(tidal::TidalConfig::getPreferredQuality())
-                       completion:completion];
-}
-
-- (void)resolveStreamForTrackID:(NSString *)trackID
-                        quality:(JLTidalQuality)quality
-                     completion:(JLTidalStreamResolverCompletion)completion {
+void StreamResolver::resolveStream(const std::string &trackId, Quality quality, StreamDone done) const {
     // The cache is keyed by the quality that was ASKED for, not the one the
     // cascade landed on: a HI_RES_LOSSLESS request that fell back to LOSSLESS
     // must hit next time it is asked for HI_RES_LOSSLESS, or it re-runs the
     // whole cascade on every play.
-    const std::string trackKey = jl::str(trackID);
-    const tidal::Quality asked = JLTidalCoreQuality(quality);
-    if (auto cached = tidal::sharedStreamCache().get(trackKey, asked, tidal::wallNow())) {
-        completion([[JLTidalPlaybackInfo alloc] initWithCore:std::move(cached)], nil);
-        return;
-    }
+    if (const auto cached = state_->streams->get(trackId, quality, state_->clock->wall())) return done(cached, std::nullopt);
 
     // Availability is known before any stream request when the track came from
     // a list response. A withdrawn or region-locked track otherwise costs a
     // 404, or five playbackinfo requests down the cascade for a 403, every time
     // it is played AND again on every prefetch.
-    JLTidalTrack *known = [self cachedTrackForID:trackID];
-    if (known && (!known.allowStreaming || !known.streamReady)) {
-        tidal::logInfo([[NSString stringWithFormat:
-                         @"Track %@ is not streamable (allowStreaming=%d streamReady=%d)",
-                         trackID, known.allowStreaming, known.streamReady] UTF8String]);
-        completion(nil, JLTidalError(JLTidalErrorStreamNotAvailable,
-                                     @"Track is not available for streaming"));
-        return;
+    const Shared<Track> known = state_->cachedTrack(trackId);
+    if (known && (!known->allowStreaming || !known->streamReady)) {
+        logInfo(("Track " + trackId + " is not streamable (allowStreaming=" + std::to_string(known->allowStreaming) +
+                 " streamReady=" + std::to_string(known->streamReady) + ")").c_str());
+        return done(nullptr, Failure{ErrorCode::StreamNotAvailable, "Track is not available for streaming"});
     }
 
-    // Taken before the request: a sign-in clears the cache meanwhile, and
-    // this answer, resolved with the previous session, must not return.
-    uint64_t cacheEpoch = tidal::sharedStreamCache().currentEpoch();
-
-    // Ensure we have a valid token
-    [[JLTidalAuthService shared] ensureValidTokenWithCompletion:^(NSError *tokenError) {
-        if (tokenError) {
-            completion(nil, tokenError);
-            return;
-        }
-
-        [self resolveWithFallbackForTrackID:trackID
-                           startingQuality:quality
-                                completion:^(JLTidalPlaybackInfo *info, NSError *error) {
-            if (info) {
-                tidal::sharedStreamCache().set(trackKey, asked, info.core, tidal::wallNow(), cacheEpoch);
-            }
-            completion(info, error);
-        }];
-    }];
-}
-
-- (void)resolveWithFallbackForTrackID:(NSString *)trackID
-                     startingQuality:(JLTidalQuality)quality
-                          completion:(JLTidalStreamResolverCompletion)completion {
-    tidal::logDebug([[NSString stringWithFormat:@"Trying quality %@ for track %@",
-                      JLTidalQualityToString(quality), trackID] UTF8String]);
-
-    // Snapshot config BEFORE the request. The completion runs on the URL
-    // session's queue and could land after fb2k has torn down configStore,
-    // whose accessor bug-checks rather than throws.
-    BOOL dashEnabled = tidal::TidalConfig::isDASHEnabled();
-
-    [[JLTidalAPI shared] getPlaybackInfoForTrackID:trackID
-                                           quality:quality
-                                        completion:^(NSDictionary *json, NSError *error) {
-        if (error) {
-            tidal::logDebug([[NSString stringWithFormat:@"Quality %@: API error %ld - %@",
-                             JLTidalQualityToString(quality),
-                             (long)error.code,
-                             error.localizedDescription] UTF8String]);
-
-            // Fallback policy lives in tidal/StreamResolutionPolicy.h (pure, unit-tested).
-            const tidal::ResolveDecision decision = tidal::decideAfterError(
-                static_cast<tidal::ErrorCode>(error.code), JLTidalCoreQuality(quality));
-            if (decision.action == tidal::ResolveAction::RetryLower) {
-                [self resolveWithFallbackForTrackID:trackID
-                                   startingQuality:JLTidalQualityFromCore(decision.nextQuality)
-                                        completion:completion];
-                return;
-            }
-
-            completion(nil, error);
-            return;
-        }
-
-        JLTidalPlaybackInfo *info = [[JLTidalPlaybackInfo alloc] initWithDictionary:json
-                                                                            trackID:trackID
-                                                                    requestedQuality:quality];
-        dumpRawManifestIfNeeded(info, dashEnabled);
-
-        const std::string mediaTemplate = jl::str(info.dashMediaTemplate);
-        const std::string previewReason = jl::str(info.previewReason);
-        const tidal::ResolveDecision decision = tidal::decideAfterPlayback(
-            {.hasDirectUrl = info.streamURL != nil,
-             .dashSegmentCount = info.dashSegmentCount,
-             .dashMediaTemplate = mediaTemplate,
-             .dashEnabled = (bool)dashEnabled,
-             .drmProtected = (bool)info.isDRMProtected,
-             .previewOnly = (bool)info.isPreviewOnly,
-             .previewReason = previewReason},
-            JLTidalCoreQuality(quality));
-
-        if (decision.action != tidal::ResolveAction::Accept) {
-            if (decision.failureCode == tidal::ErrorCode::PreviewOnly) {
-                tidal::logError([[NSString stringWithFormat:@"Track %@: %@",
-                                  trackID, jl::ns(decision.failureMessage)] UTF8String]);
-            } else if (decision.failureCode == tidal::ErrorCode::DRMProtected) {
-                tidal::logInfo([[NSString stringWithFormat:@"Quality %@ is DRM-protected for track %@; falling back",
-                                 JLTidalQualityToString(quality), trackID] UTF8String]);
-            } else {
-                tidal::logInfo([[NSString stringWithFormat:@"Quality %@ unavailable for track %@ (no direct URL and no DASH SegmentTemplate); falling back",
-                                  JLTidalQualityToString(quality), trackID] UTF8String]);
-            }
-
-            if (decision.action == tidal::ResolveAction::RetryLower) {
-                [self resolveWithFallbackForTrackID:trackID
-                                   startingQuality:JLTidalQualityFromCore(decision.nextQuality)
-                                        completion:completion];
-            } else {
-                completion(nil, JLTidalError(static_cast<JLTidalErrorCode>(decision.failureCode), jl::ns(decision.failureMessage)));
-            }
-            return;
-        }
-
-        // Tidal answers a request for a tier a track does not carry with HIGH
-        // rather than the track's real maximum, and asking lower does not help
-        // (verified: an explicit LOSSLESS request for such a track still
-        // returns HIGH). So report what we got and move on — no extra requests.
-        if (info.quality >= quality) {
-            tidal::logInfo([[NSString stringWithFormat:@"Resolved track %@ at %@",
-                             trackID, info.qualityDescription] UTF8String]);
-        } else {
-            tidal::logInfo([[NSString stringWithFormat:
-                             @"Resolved track %@ at %@ (%@ not available for this track)",
-                             trackID, info.qualityDescription,
-                             JLTidalQualityToString(quality)] UTF8String]);
-        }
-
-        completion(info, nil);
-    }];
-}
-
-- (void)invalidateCacheForTrackID:(NSString *)trackID {
-    tidal::sharedStreamCache().removeTrack(jl::str(trackID));
-}
-
-#pragma mark - Metadata
-
-- (void)getMetadataForTrackID:(NSString *)trackID
-                   completion:(JLTidalMetadataCompletion)completion {
-    // Runs per track in hot paths; skip the eager NSString formatting
-    // unless debug logging is actually enabled.
-    if (tidal::isDebugLoggingCached()) {
-        tidal::logDebug([[NSString stringWithFormat:@"getMetadataForTrackID: %@", trackID] UTF8String]);
-    }
-
-    // Check cache first
-    if (JLTidalTrack *cached = [self cachedTrackForID:trackID]) {
-        tidal::logDebug("getMetadataForTrackID: returning cached metadata");
-        completion(cached, nil);
-        return;
-    }
-
-    // Ensure we have a valid token
-    [[JLTidalAuthService shared] ensureValidTokenWithCompletion:^(NSError *tokenError) {
-        if (tokenError) {
-            if (tidal::isDebugLoggingCached()) {
-                tidal::logDebug([[NSString stringWithFormat:@"getMetadataForTrackID: token error: %@",
-                                 tokenError.localizedDescription] UTF8String]);
-            }
-            completion(nil, tokenError);
-            return;
-        }
-
-        tidal::logDebug("getMetadataForTrackID: token valid, fetching from API");
-
-        [[JLTidalAPI shared] getTrackMetadataForTrackID:trackID
-                                             completion:^(NSDictionary *json, NSError *error) {
-            if (error) {
-                if (tidal::isDebugLoggingCached()) {
-                    tidal::logDebug([[NSString stringWithFormat:@"getMetadataForTrackID: API error: %@",
-                                     error.localizedDescription] UTF8String]);
-                }
-                completion(nil, error);
-                return;
-            }
-
-            if (tidal::isDebugLoggingCached()) {
-                tidal::logDebug([[NSString stringWithFormat:@"getMetadataForTrackID: got JSON with %lu keys",
-                                 (unsigned long)[json count]] UTF8String]);
-            }
-
-            JLTidalTrack *track = [[JLTidalTrack alloc] initWithDictionary:json];
-
-            if (tidal::isDebugLoggingCached()) {
-                tidal::logDebug([[NSString stringWithFormat:@"getMetadataForTrackID: parsed track - title=%@, artist=%@",
-                                 track.title ?: @"(nil)", track.artist ?: @"(nil)"] UTF8String]);
-            }
-
-            const tidal::Shared<tidal::Track> fetched = track ? track.core : nullptr;
-            dispatch_async(self.metadataQueue, ^{
-                tidal::cacheTrack(self->_metadataCache, jl::str(trackID), fetched, tidal::kTrackCacheLimit);
-            });
-
-            completion(track, nil);
-        }];
-    }];
-}
-
-- (void)seedMetadataForTracks:(NSArray<JLTidalTrack *> *)tracks {
-    if (tracks.count == 0) return;
-    tidal::ListOf<tidal::Track> listed;
-    for (JLTidalTrack *track in tracks) listed.push_back(track.core);
-    dispatch_async(self.metadataQueue, ^{
-        tidal::seedTracks(self->_metadataCache, listed, tidal::kTrackCacheLimit);
-        tidal::logDebug([[NSString stringWithFormat:@"Seeded metadata cache with %lu track(s), now %lu",
-                          (unsigned long)listed.size(),
-                          (unsigned long)self->_metadataCache.size()] UTF8String]);
+    // Taken before the request: a sign-in clears the cache meanwhile, and this
+    // answer, resolved with the previous session, must not return.
+    const std::uint64_t epoch = state_->streams->currentEpoch();
+    state_->host.ensureValidToken([=, state = state_, done = std::move(done)](const std::optional<Failure> &tokenFailure) {
+        if (tokenFailure) return done(nullptr, tokenFailure);
+        state->resolve(trackId, quality, [=](const Shared<PlaybackInfo> &info, const std::optional<Failure> &failure) {
+            if (info) state->streams->set(trackId, quality, info, state->clock->wall(), epoch);
+            done(info, failure);
+        });
     });
 }
 
-- (JLTidalTrack *)cachedTrackForID:(NSString *)trackID {
-    if (trackID.length == 0) return nil;
-    __block tidal::Shared<tidal::Track> cached;
-    dispatch_sync(self.metadataQueue, ^{
-        const auto it = self->_metadataCache.find(jl::str(trackID));
-        if (it != self->_metadataCache.end()) cached = it->second;
+void StreamResolver::forgetStreams(const std::string &trackId) const { state_->streams->removeTrack(trackId); }
+
+void StreamResolver::fetchTrack(const std::string &trackId, TrackDone done) const {
+    logDebug("getMetadataForTrackID: " + trackId);
+    if (const Shared<Track> cached = cachedTrack(trackId)) {
+        logDebug("getMetadataForTrackID: returning cached metadata");
+        return done(cached, std::nullopt);
+    }
+    state_->host.ensureValidToken([trackId, state = state_, done = std::move(done)](const std::optional<Failure> &tokenFailure) {
+        if (tokenFailure) {
+            logDebug("getMetadataForTrackID: token error: " + tokenFailure->message);
+            return done(nullptr, tokenFailure);
+        }
+        logDebug("getMetadataForTrackID: token valid, fetching from API");
+        state->api.trackMetadata(trackId, [trackId, state, done](const Json *json, const std::optional<Failure> &failure) {
+            if (failure) {
+                logDebug("getMetadataForTrackID: API error: " + failure->message);
+                return done(nullptr, failure);
+            }
+            logDebug("getMetadataForTrackID: got JSON with " + std::to_string(json->asObject()->size()) + " keys");
+            Shared<Track> track;
+            if (auto read = readTrack(*json)) track = std::make_shared<const Track>(std::move(*read));
+            logDebug("getMetadataForTrackID: parsed track - title=" + (track ? track->title : "(nil)") +
+                     ", artist=" + (track ? track->artist.value_or("(nil)") : "(nil)"));
+            {
+                const std::lock_guard lock(state->mutex);
+                cacheTrack(state->tracks, trackId, track, kTrackCacheLimit);
+            }
+            done(track, std::nullopt);
+        });
     });
-    return cached ? [[JLTidalTrack alloc] initWithCore:cached] : nil;
 }
 
-@end
+void StreamResolver::seedTracks(const ListOf<Track> &tracks) const {
+    if (tracks.empty()) return;
+    std::size_t known = 0;
+    {
+        const std::lock_guard lock(state_->mutex);
+        tidal::seedTracks(state_->tracks, tracks, kTrackCacheLimit);
+        known = state_->tracks.size();
+    }
+    logDebug("Seeded metadata cache with " + std::to_string(tracks.size()) + " track(s), now " + std::to_string(known));
+}
+
+Shared<Track> StreamResolver::cachedTrack(const std::string &trackId) const {
+    return trackId.empty() ? nullptr : state_->cachedTrack(trackId);
+}
+
+JL_COMPONENT_END

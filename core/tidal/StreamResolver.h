@@ -1,72 +1,73 @@
 //
-//  TidalStreamResolver.h
-//  foo_jl_tidal_mac
+//  StreamResolver.h
 //
-//  Stream URL resolution with DRM fallback
+//  Streams for tracks, with the fall to a lower quality where TIDAL has none,
+//  and what is known about each track
 //
 
 #pragma once
 
-#import <Foundation/Foundation.h>
-#import "../Core/TidalModels.h"
-#import "../API/TidalConstants.h"
+#include "tidal/ApiClient.h"
+#include "tidal/StreamCache.h"
 
-NS_ASSUME_NONNULL_BEGIN
+JL_COMPONENT_BEGIN(tidal)
 
-/// Completion handler for stream resolution
-typedef void (^JLTidalStreamResolverCompletion)(JLTidalPlaybackInfo * _Nullable info, NSError * _Nullable error);
+/// What the resolver needs of the program around it. Any thread.
+struct StreamHost {
+    /// Refreshes the session's token when it has run out. Runs `done` once, on
+    /// any thread; a failure is the caller's answer.
+    std::function<void(std::function<void(const std::optional<Failure> &failure)> done)> ensureValidToken;
+    std::function<Quality()> preferredQuality;
+    std::function<bool()> isDashEnabled;
+};
 
-/// Completion handler for metadata
-typedef void (^JLTidalMetadataCompletion)(JLTidalTrack * _Nullable track, NSError * _Nullable error);
+/// Null comes with a failure.
+using StreamDone = std::function<void(const Shared<PlaybackInfo> &info, const std::optional<Failure> &failure)>;
 
-@interface JLTidalStreamResolver : NSObject
+/// Neither, when TIDAL's answer names no track.
+using TrackDone = std::function<void(const Shared<Track> &track, const std::optional<Failure> &failure)>;
 
-/// Shared resolver instance
-+ (instancetype)shared;
+/// Any thread. Answers come inside the call when nothing has to be asked, else
+/// on any thread, and never through the main thread, which may be waiting for
+/// one. Cheap to copy; copies are the same resolver.
+class StreamResolver {
+public:
+    StreamResolver(ApiClient api, std::shared_ptr<Clock> clock, std::shared_ptr<StreamCache> streams, StreamHost host);
 
-/// Initialize the resolver (call on startup)
-- (void)initialize;
+    /// Drops everything kept, and keeps no stream from then on.
+    void shutdown() const;
 
-/// Shutdown the resolver (call on quit)
-- (void)shutdown;
+    // MARK: Streams
 
-#pragma mark - Stream Resolution
+    /// At the quality set in the preferences, or the best below it that TIDAL
+    /// gives.
+    void resolveStream(const std::string &trackId, StreamDone done) const;
 
-/// Resolve stream URL for a track at the globally preferred quality.
-/// Implements quality fallback cascade if DRM is detected
-/// Uses cache when available
-- (void)resolveStreamForTrackID:(NSString *)trackID
-                     completion:(JLTidalStreamResolverCompletion)completion;
+    /// The same from an explicit quality (a playlist entry's "?q=" pin), which
+    /// is the ceiling, not a guarantee.
+    void resolveStream(const std::string &trackId, Quality quality, StreamDone done) const;
 
-/// Resolve at an explicit starting quality (a playlist entry's "?q=" pin).
-/// Same fallback cascade; the pin is the ceiling, not a guarantee.
-- (void)resolveStreamForTrackID:(NSString *)trackID
-                        quality:(JLTidalQuality)quality
-                     completion:(JLTidalStreamResolverCompletion)completion;
+    /// Forgets the track's streams at every quality (e.g. after a 403).
+    void forgetStreams(const std::string &trackId) const;
 
-/// Invalidate cached streams for a track at every quality (e.g., after 403)
-- (void)invalidateCacheForTrackID:(NSString *)trackID;
+    // MARK: Metadata
 
-#pragma mark - Metadata
+    void fetchTrack(const std::string &trackId, TrackDone done) const;
 
-/// Get track metadata (uses cache)
-- (void)getMetadataForTrackID:(NSString *)trackID
-                   completion:(JLTidalMetadataCompletion)completion;
+    /// Takes tracks a list response already carried.
+    ///
+    /// foobar2000 opens an info reader per imported location, so without this a
+    /// favourites pull of N tracks issues N authenticated GETs for data the
+    /// browser and the sync engine already hold. A full cache makes room for
+    /// them (MetadataSeed.h).
+    void seedTracks(const ListOf<Track> &tracks) const;
 
-/// Pre-populate the metadata cache from an already-parsed list response.
-///
-/// fb2k opens an info reader per imported location, so without this a
-/// favourites pull of N tracks issues N authenticated GETs for data the
-/// browser and the sync engine already hold fully parsed in memory.
-///
-/// Asynchronous, but any lookup made after this call sees the tracks. A full
-/// cache makes room for them (tidal/MetadataSeed.h).
-- (void)seedMetadataForTracks:(NSArray<JLTidalTrack *> *)tracks;
+    /// Null when it isn't known. Never asks TIDAL.
+    Shared<Track> cachedTrack(const std::string &trackId) const;
 
-/// The cached track, or nil. Never fetches; waits only for the cache's own
-/// queue, which does dictionary work.
-- (nullable JLTidalTrack *)cachedTrackForID:(NSString *)trackID;
+private:
+    struct State;
+    std::shared_ptr<State> state_;
+};
 
-@end
-
-NS_ASSUME_NONNULL_END
+JL_COMPONENT_END

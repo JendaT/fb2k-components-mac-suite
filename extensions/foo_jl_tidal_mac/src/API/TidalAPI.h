@@ -11,7 +11,7 @@
 #import "TidalSession.h"
 #import "TidalConstants.h"
 #import "TidalRequestHandle.h"
-#include "tidal/PKCEAuth.h"
+#include "tidal/ApiClient.h"
 #import "../Core/TidalSearchResults.h"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -54,14 +54,14 @@ typedef void (^JLTidalBoolCompletion)(BOOL success, NSError * _Nullable error);
 typedef void (^JLTidalETagCompletion)(NSString * _Nullable etag, NSError * _Nullable error);
 typedef void (^JLTidalSearchResultsCompletion)(JLTidalSearchResults * _Nullable results, NSError * _Nullable error);
 
-/// Told of album records an answer carried.
-typedef void (^JLTidalAlbumNoter)(NSArray<JLTidalAlbum *> *albums);
-
 @interface JLTidalAPI : NSObject
 
 /// Shared API client instance
 + (instancetype)shared;
 - (instancetype)init NS_UNAVAILABLE;
+
+/// The client behind it.
+@property (nonatomic, readonly) const jl::tidal::ApiClient &core;
 
 // Callers may ignore the handles that the methods below return. A completion
 // runs exactly once. After a cancel it reports JLTidalErrorCancelled: within
@@ -80,11 +80,6 @@ typedef void (^JLTidalAlbumNoter)(NSArray<JLTidalAlbum *> *albums);
 /// has not locally expired -- the 401 path needs that, because a token the
 /// server has already rejected still looks valid to a local clock check.
 - (void)setTokenRefreshHandler:(nullable void (^)(BOOL force, void (^completion)(BOOL success)))handler;
-
-/// Installed once, at startup. Called with every album record TIDAL sends (a
-/// search's, favourites, an artist's, a single album), on any thread and before
-/// that request's own completion.
-- (void)setAlbumNoter:(nullable JLTidalAlbumNoter)noter;
 
 /// A client for SimPlaylist's search source (TidalSourceProvider's search and
 /// resolve). Its requests take a gate of 2 slots of their own and never one of

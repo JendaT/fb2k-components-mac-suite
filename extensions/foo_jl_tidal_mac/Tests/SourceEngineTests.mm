@@ -12,7 +12,10 @@
 //
 
 #import <Foundation/Foundation.h>
-#import "../src/Services/TidalSourceEngine.h"
+#include "tidal/SourceEngine.h"
+#import "../../../shared/mac/Services.h"
+#import "../src/Core/TidalConvert.h"
+#import "../src/Core/TidalModels.h"
 #import "../src/Core/TidalErrors.h"
 #include "../src/Core/TidalNamespace.h"
 #include "tidal/MetadataSeed.h"
@@ -114,24 +117,30 @@ static RunPtr search(const HostPtr &host, SourceEngine &engine, NSString *text, 
     };
     host->record(EventType::Start, run);
     host->inside = true;
-    run->task = engine.search(text, kinds, limit, std::move(sink));
+    run->task = engine.search(jl::str(text), kinds, limit, std::move(sink));
     host->inside = false;
     return run;
 }
 
 using StopCheck = std::function<bool()>;
 
-static RunPtr resolve(const HostPtr &host, SourceEngine &engine, NSArray<JLTidalResolveRef *> *refs,
+static RunPtr resolve(const HostPtr &host, SourceEngine &engine, std::vector<ResolveRef> refs,
                       std::function<void(const StopCheck &)> inPrepare = nullptr) {
     auto run = std::make_shared<Run>();
     run->id = host->nextID++;
     host->record(EventType::Start, run);
     host->inside = true;
-    run->task = engine.resolve(refs,
+    run->task = engine.resolve(std::move(refs),
         [run, inPrepare](const ResolvedTracks &tracks, const StopCheck &shouldStop) {
             run->prepareOnMain = [NSThread isMainThread];
-            run->locations = tracks.locations;
-            run->tracks = tracks.tracksByLocation;
+            NSMutableArray<NSString *> *locations = [NSMutableArray array];
+            for (const std::string &location : tracks.locations) [locations addObject:jl::ns(location)];
+            run->locations = locations;
+            NSMutableDictionary<NSString *, JLTidalTrack *> *known = [NSMutableDictionary dictionary];
+            for (const auto &[location, track] : tracks.tracksByLocation) {
+                known[jl::ns(location)] = [[JLTidalTrack alloc] initWithCore:track];
+            }
+            run->tracks = known;
             ++run->prepares;
             run->preparing = true;
             if (inPrepare) inPrepare(shouldStop);
@@ -172,19 +181,21 @@ static void reset(StubResponder responder) {
     g_seedCalls = 0;
 }
 
-// As TidalSharedServices.mm wires the provider's: on `api`'s source client.
-static SourceEngine makeEngine(JLTidalAPI *api, JLTidalTrackSeeder seeder = nil) {
-    JLTidalSessionCheck session = ^BOOL { return g_signedIn; };
-    JLTidalTrackSeeder seed = ^(NSArray<JLTidalTrack *> *tracks) {
-        if (seeder) seeder(tracks);
+typedef void (^Seeder)(NSArray<JLTidalTrack *> *tracks);
+
+// As TidalServices wires the provider's: on `api`'s source client.
+static SourceEngine makeEngine(JLTidalAPI *api, Seeder seeder = nil) {
+    const SessionCheck session = [] { return g_signedIn.load(); };
+    const TrackSeeder seed = [seeder](const ListOf<Track> &tracks) {
+        if (seeder) seeder(JLTidalTracks(tracks));
         ++g_seedCalls;
     };
-    JLTidalAPI *source = [api sourceClient];
+    const ApiClient source = api.core.sourceClient();
     SourceEngineDeps deps;
-    deps.search = [[JLTidalSearchService alloc] initWithAPI:source sessionCheck:session trackSeeder:seed];
-    deps.resolve = [[JLTidalResolveService alloc] initWithAPI:source sessionCheck:session trackSeeder:seed
-                                                 albumArtists:nil];
-    deps.hasSession = [] { return g_signedIn.load(); };
+    deps.executor = jl::makeExecutor();
+    deps.search = std::make_shared<const SearchService>(source, deps.executor, session, seed);
+    deps.resolve = std::make_shared<const ResolveService>(source, deps.executor, session, seed, std::nullopt);
+    deps.hasSession = session;
     deps.lastRefresh = [] { return g_refresh.load(); };
     deps.rateLimitDelay = [] { return g_rateLimitDelay; };
     return SourceEngine(std::move(deps));
@@ -257,12 +268,10 @@ static StubReply *catalogueReply(NSURLRequest *request) {
     return [StubReply status:404 json:nil];
 }
 
-static JLTidalResolveRef *ref(ts_kind kind, NSString *identifier) {
-    return [JLTidalResolveRef refWithKind:kind identifier:identifier];
-}
+static ResolveRef ref(ts_kind kind, NSString *identifier) { return {kind, jl::str(identifier)}; }
 
-static NSArray<JLTidalResolveRef *> *trackRefs(void) {
-    return @[ref(ts_kind_track, @"1"), ref(ts_kind_track, @"2"), ref(ts_kind_track, @"3")];
+static std::vector<ResolveRef> trackRefs(void) {
+    return {ref(ts_kind_track, @"1"), ref(ts_kind_track, @"2"), ref(ts_kind_track, @"3")};
 }
 
 // Both gates: the shared one and the source's.
@@ -386,7 +395,7 @@ static void testNotSignedIn(void) {
         auto host = std::make_shared<Host>();
         CHECK_EQ(engine.state(), ts_state_signed_out, "signed out %d: state", rejected);
         RunPtr run = search(host, engine, @"q");
-        RunPtr resolved = resolve(host, engine, @[ref(ts_kind_album, @"77")]);
+        RunPtr resolved = resolve(host, engine, {ref(ts_kind_album, @"77")});
         CHECK(ended(run) && ended(resolved), "signed out %d: completed", rejected);
         CHECK(run->status == ts_status_signed_out && run->pages.empty(), "signed out %d: search", rejected);
         CHECK_EQ(resolved->status, ts_status_signed_out, "signed out %d: resolve", rejected);
@@ -398,7 +407,7 @@ static void testNotSignedIn(void) {
         // A cancel in the same turn, with the signed-out ending on its way.
         RunPtr dropped = search(host, engine, @"q");
         dropped->task->cancel();
-        RunPtr droppedResolve = resolve(host, engine, @[]);
+        RunPtr droppedResolve = resolve(host, engine, {});
         droppedResolve->task->cancel();
         CHECK(ended(dropped) && ended(droppedResolve), "signed out %d: cancelled ones complete", rejected);
         CHECK(dropped->status == ts_status_cancelled && droppedResolve->status == ts_status_cancelled,
@@ -415,8 +424,8 @@ static void testRateLimit(void) {
     // A long delay: answered at once.
     g_rateLimitDelay = 20;
     RunPtr run = search(host, engine, @"q");
-    RunPtr album = resolve(host, engine, @[ref(ts_kind_track, @"1"), ref(ts_kind_album, @"77")]);
-    RunPtr query = resolve(host, engine, @[ref(ts_kind_query, @"seven")]);
+    RunPtr album = resolve(host, engine, {ref(ts_kind_track, @"1"), ref(ts_kind_album, @"77")});
+    RunPtr query = resolve(host, engine, {ref(ts_kind_query, @"seven")});
     CHECK(ended(run, 1) && ended(album, 1) && ended(query, 1), "long delay: answered at once");
     CHECK(run->status == ts_status_rate_limited && run->pages.empty(), "long delay: search");
     CHECK(album->status == ts_status_rate_limited && query->status == ts_status_rate_limited, "long delay: resolve");
@@ -431,7 +440,7 @@ static void testRateLimit(void) {
     // A short one: waited out without a request slot, then searched.
     g_rateLimitDelay = 0.3;
     RunPtr waiting = search(host, engine, @"q");
-    RunPtr waitingAlbum = resolve(host, engine, @[ref(ts_kind_album, @"77")]);
+    RunPtr waitingAlbum = resolve(host, engine, {ref(ts_kind_album, @"77")});
     spin(0.1);
     CHECK(waiting->completions == 0 && requestCount() == 0, "short delay: waiting");
     CHECK(([JLTidalAPI requestSlotsInUse] == 0 && [JLTidalAPI sourceRequestSlotsInUse] == 0),
@@ -477,7 +486,7 @@ static void testSearchErrors(void) {
         return [StubReply failWithCode:NSURLErrorNotConnectedToInternet];
     });
     RunPtr offline = search(host, engine, @"q");
-    RunPtr offlineResolve = resolve(host, engine, @[ref(ts_kind_album, @"77")]);
+    RunPtr offlineResolve = resolve(host, engine, {ref(ts_kind_album, @"77")});
     CHECK(ended(offline, 10) && ended(offlineResolve, 10), "network error: completed");
     CHECK_EQ(offline->status, ts_status_offline, "network error: offline (%u)", offline->status);
     CHECK_EQ(offlineResolve->status, ts_status_offline, "network error: resolve offline");
@@ -486,7 +495,7 @@ static void testSearchErrors(void) {
     // A timeout is said as one, not as offline.
     reset(^StubReply *(NSURLRequest *r, NSInteger i) { return [StubReply failWithCode:NSURLErrorTimedOut]; });
     RunPtr slow = search(host, engine, @"q");
-    RunPtr slowResolve = resolve(host, engine, @[ref(ts_kind_album, @"77")]);
+    RunPtr slowResolve = resolve(host, engine, {ref(ts_kind_album, @"77")});
     CHECK(ended(slow, 10) && ended(slowResolve, 10), "timeout: completed");
     CHECK(slow->status == ts_status_timeout && slow->message.empty() && slow->pages.empty(),
           "timeout: search timeout, the host's words (%u)", slow->status);
@@ -522,7 +531,7 @@ static void testUnauthorized(void) {
               run->message.c_str());
 
         reset(^StubReply *(NSURLRequest *r, NSInteger i) { return [StubReply status:401 json:nil]; });
-        RunPtr resolved = resolve(host, engine, @[ref(ts_kind_album, @"77")]);
+        RunPtr resolved = resolve(host, engine, {ref(ts_kind_album, @"77")});
         CHECK(ended(resolved), "401: resolve completed");
         CHECK_EQ(resolved->status, row.status, "401, refresh %d: resolve status %u", (int)refresh, resolved->status);
         CHECK(resolved->message == row.resolveMessage, "401, refresh %d: resolve message (%s)", (int)refresh,
@@ -617,9 +626,9 @@ static void testResolve(void) {
     SourceEngine engine = makeEngine(makeStubbedAPI());
     auto host = std::make_shared<Host>();
 
-    RunPtr run = resolve(host, engine, @[ref(ts_kind_track, @"123"), ref(ts_kind_album, @"77"),
+    RunPtr run = resolve(host, engine, {ref(ts_kind_track, @"123"), ref(ts_kind_album, @"77"),
                                          ref(ts_kind_playlist, @"pl-1"), ref(ts_kind_artist, @"9"),
-                                         ref(ts_kind_query, @"seven")]);
+                                         ref(ts_kind_query, @"seven")});
     CHECK(ended(run), "resolve: completed");
     CHECK(run->status == ts_status_ok && run->message.empty(), "resolve: ok, no message");
     NSArray *expected = @[@"123", @"1000", @"1001", @"1002", @"501", @"502", @"900", @"901",
@@ -633,22 +642,22 @@ static void testResolve(void) {
     CHECK(run->prepares == 1 && !run->prepareOnMain, "resolve: prepared once, off main");
     CHECK_EQ(run->preparesAtDone, 1, "resolve: prepared before the completion");
 
-    RunPtr some = resolve(host, engine, @[ref(ts_kind_track, @"1"), ref(ts_kind_track, @"bad"),
-                                          ref(ts_kind_track, @"3")]);
+    RunPtr some = resolve(host, engine, {ref(ts_kind_track, @"1"), ref(ts_kind_track, @"bad"),
+                                          ref(ts_kind_track, @"3")});
     CHECK(ended(some), "one bad: completed");
     CHECK(some->status == ts_status_ok && some->locations.count == 2, "one bad: the others resolved");
     CHECK(some->message == "1 of 3 items could not be resolved", "one bad: message (%s)", some->message.c_str());
 
-    RunPtr bad = resolve(host, engine, @[ref(ts_kind_track, @"bad"), ref(ts_kind_mix, @"m")]);
+    RunPtr bad = resolve(host, engine, {ref(ts_kind_track, @"bad"), ref(ts_kind_mix, @"m")});
     CHECK(ended(bad), "all bad: completed");
     CHECK(bad->status == ts_status_failed && bad->message.empty() && bad->prepares == 0, "all bad: failed");
 
-    RunPtr nothing = resolve(host, engine, @[ref(ts_kind_query, @"nothing")]);
+    RunPtr nothing = resolve(host, engine, {ref(ts_kind_query, @"nothing")});
     CHECK(ended(nothing), "empty query result: completed");
     CHECK(nothing->status == ts_status_ok && nothing->locations.count == 0 && nothing->message.empty(),
           "empty query result: ok with no tracks");
 
-    RunPtr none = resolve(host, engine, @[]);
+    RunPtr none = resolve(host, engine, {});
     CHECK_EQ(none->completions, 0, "no refs: not answered inside the call");
     CHECK(ended(none, 1), "no refs: completed");
     CHECK_EQ(none->status, ts_status_ok, "no refs: ok");
@@ -660,14 +669,14 @@ static void testResolveRadio(void) {
     reset(^StubReply *(NSURLRequest *r, NSInteger i) { return catalogueReply(r); });
     SourceEngine engine = makeEngine(makeStubbedAPI());
     auto host = std::make_shared<Host>();
-    RunPtr run = resolve(host, engine, @[ref(ts_kind_mix, @"radio:track:31")]);
+    RunPtr run = resolve(host, engine, {ref(ts_kind_mix, @"radio:track:31")});
     CHECK(ended(run), "radio: completed");
     CHECK(run->status == ts_status_ok && run->message.empty() && run->locations.count == 3, "radio: resolved");
     CHECK_STREQ(run->locations.firstObject, @"tidal://track/31", "radio: the seed first");
     CHECK_STREQ(run->tracks[@"tidal://track/32"].title, @"t32", "radio: with its tracks");
 
     // catalogueReply answers 404.
-    RunPtr none = resolve(host, engine, @[ref(ts_kind_mix, @"radio:track:99")]);
+    RunPtr none = resolve(host, engine, {ref(ts_kind_mix, @"radio:track:99")});
     CHECK(ended(none), "no radio: completed");
     CHECK(none->status == ts_status_failed && none->message == "No radio for this track", "no radio: message (%s)",
           none->message.c_str());
@@ -676,13 +685,13 @@ static void testResolveRadio(void) {
     // A radio asks TIDAL, so a long rate limit refuses it.
     const NSUInteger before = requestCount();
     g_rateLimitDelay = 20;
-    RunPtr limited = resolve(host, engine, @[ref(ts_kind_mix, @"radio:track:31")]);
+    RunPtr limited = resolve(host, engine, {ref(ts_kind_mix, @"radio:track:31")});
     CHECK(ended(limited, 1), "radio while limited: completed");
     CHECK(limited->status == ts_status_rate_limited && requestCount() == before, "radio while limited: refused");
     g_rateLimitDelay = 0;
 
     reset(^StubReply *(NSURLRequest *r, NSInteger i) { return [StubReply hang]; });
-    RunPtr flying = resolve(host, engine, @[ref(ts_kind_mix, @"radio:track:31")]);
+    RunPtr flying = resolve(host, engine, {ref(ts_kind_mix, @"radio:track:31")});
     CHECK(waitUntil(5, ^BOOL { return requestCount() == 1 && [JLTidalAPI sourceRequestSlotsInUse] == 1; }),
           "radio: holds a source slot");
     CHECK_EQ([JLTidalAPI requestSlotsInUse], 0, "radio: and no shared slot");
@@ -699,7 +708,7 @@ static void testSearchedTracksKept(void) {
     });
     NSObject *lock = [[NSObject alloc] init];
     const auto cache = std::make_shared<TrackCache>();
-    JLTidalTrackSeeder seeder = ^(NSArray<JLTidalTrack *> *tracks) {
+    Seeder seeder = ^(NSArray<JLTidalTrack *> *tracks) {
         ListOf<Track> listed;
         for (JLTidalTrack *track in tracks) listed.push_back(track.core);
         @synchronized (lock) { seedTracks(*cache, listed, kTrackCacheLimit); }
@@ -726,7 +735,7 @@ static void testResolveCancel(void) {
     reset(^StubReply *(NSURLRequest *r, NSInteger i) { return [StubReply hang]; });
     SourceEngine engine = makeEngine(makeStubbedAPI());
     auto host = std::make_shared<Host>();
-    RunPtr flying = resolve(host, engine, @[ref(ts_kind_album, @"77")]);
+    RunPtr flying = resolve(host, engine, {ref(ts_kind_album, @"77")});
     CHECK(requested(1), "resolve cancel: request sent");
     host->cancel(flying);
     CHECK(ended(flying, 1), "resolve cancel: completed");
@@ -751,7 +760,7 @@ static void testResolveCancel(void) {
         return [r.URL.path isEqualToString:@"/v1/search"] ? [StubReply hang] : catalogueReply(r);
     });
     RunPtr searching = search(host, engine, @"q");
-    RunPtr resolving = resolve(host, engine, @[ref(ts_kind_album, @"77")]);
+    RunPtr resolving = resolve(host, engine, {ref(ts_kind_album, @"77")});
     host->cancel(searching);
     CHECK(ended(searching) && ended(resolving), "both: completed");
     CHECK(searching->status == ts_status_cancelled, "both: the search cancelled");
@@ -779,7 +788,7 @@ static void testSharedGateFull(void) {
     SourceEngine engine = makeEngine(api);
     auto host = std::make_shared<Host>();
     RunPtr run = search(host, engine, @"q");
-    RunPtr album = resolve(host, engine, @[ref(ts_kind_album, @"77")]);
+    RunPtr album = resolve(host, engine, {ref(ts_kind_album, @"77")});
     CHECK(ended(run) && ended(album), "shared gate full: search and resolve completed");
     CHECK(run->status == ts_status_ok && run->pages.size() == 4, "shared gate full: search results (%u, %zu pages)",
           run->status, run->pages.size());
@@ -865,7 +874,7 @@ static void testQuit(void) {
     SourceEngine engine = makeEngine(makeStubbedAPI());
     auto host = std::make_shared<Host>();
     RunPtr searching = search(host, engine, @"q");
-    RunPtr resolving = resolve(host, engine, @[ref(ts_kind_album, @"77")]);
+    RunPtr resolving = resolve(host, engine, {ref(ts_kind_album, @"77")});
     CHECK(requested(2), "quit: both running");
     host->record(EventType::Quit, nullptr);
     setQuitting();

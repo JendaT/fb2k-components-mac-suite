@@ -11,8 +11,10 @@
 #include "../../../../shared/jl_source_api_v2.h"
 #include "TidalSourceProvider.h"
 #include "TidalInputDecoder.h"
+#import "../../../../shared/mac/Services.h"
 #import "../API/SharedRateLimiter.h"
 #include "../Core/TidalNamespace.h"
+#include "tidal/SourceEngine.h"
 #include "tidal/TidalLog.h"
 #include "tidal/TidalQuit.h"
 #include "tidal/TidalRelated.h"
@@ -20,8 +22,7 @@
 #include "tidal/fb2k/TidalSourceGuid.h"
 #include "tidal/URLUtils.h"
 #import "../Services/TidalAuthService.h"
-#import "../Services/TidalSourceEngine.h"
-#import "../Services/TidalStreamResolver.h"
+#import "../Services/TidalSharedServices.h"
 #include <memory>
 #include <string>
 #include <unordered_set>
@@ -72,8 +73,9 @@ bool guarded(const char *what, Body &&body) noexcept {
     }
 }
 
-NSString *stringFrom(const char *utf8) {
-    return (utf8 ? [NSString stringWithUTF8String:utf8] : nil) ?: @"";
+// Empty when it isn't UTF-8.
+std::string stringFrom(const char *utf8) {
+    return jl::str(utf8 ? [NSString stringWithUTF8String:utf8] : nil);
 }
 
 TidalRefresh lastRefresh() {
@@ -89,9 +91,9 @@ SourceEngine *g_engine = nullptr;
 SourceEngine &engine() {
     if (!g_engine) {
         SourceEngineDeps deps;
-        // Both on the source's own request gate (TidalSharedServices.mm).
-        deps.search = [JLTidalSearchService sharedForSource];
-        deps.resolve = [JLTidalResolveService shared];
+        deps.executor = jl::makeExecutor();
+        deps.search = sharedServices().sourceSearch;
+        deps.resolve = sharedServices().sourceResolve;
         deps.hasSession = [] { return (bool)[JLTidalAuthService shared].hasSession; };
         deps.lastRefresh = lastRefresh;
         deps.rateLimitDelay = tidal::rateLimitDelay;
@@ -189,10 +191,9 @@ void prepareTracks(Prepared &prepared, const ResolvedTracks &tracks, const std::
     stats.m_size = filesize_invalid;
     stats.m_timestamp = filetimestamp_invalid;
     std::unordered_set<metadb_handle *> seen;
-    for (NSString *location in tracks.locations) {
+    for (const std::string &path : tracks.locations) {
         if (shouldStop()) return;
         @autoreleasepool {
-            const std::string path(location.UTF8String ?: "");
             metadb_handle_ptr handle;
             db->handle_create(handle, make_playable_location(path.c_str(), 0));
             prepared.handles.add_item(handle);
@@ -200,17 +201,18 @@ void prepareTracks(Prepared &prepared, const ResolvedTracks &tracks, const std::
             metadb_info_container::ptr stored;
             if (handle->get_info_ref(stored)) continue;
 
-            JLTidalTrack *track = tracks.tracksByLocation[location];
+            const auto found = tracks.tracksByLocation.find(path);
+            Shared<Track> track = found == tracks.tracksByLocation.end() ? nullptr : found->second;
             if (!track) {
                 const auto parsed = parseUrl(path);
-                if (parsed) track = [[JLTidalStreamResolver shared] cachedTrackForID:stringFrom(parsed->id.c_str())];
+                if (parsed) track = sharedServices().streams.cachedTrack(parsed->id);
             }
             if (!track) {
                 prepared.unread.add_item(handle);
                 continue;
             }
             file_info_impl info;
-            fillTidalTrackInfo(info, track);
+            fillTidalTrackInfo(info, [[JLTidalTrack alloc] initWithCore:track]);
             // Fresh: this is what reading the track would give.
             prepared.hints->add_hint(handle, info, stats, true);
             ++prepared.hintCount;
@@ -307,13 +309,10 @@ public:
         std::shared_ptr<SourceTask> task;
         const bool started = guarded("resolve", [&] {
             // A track needs only its id, which gives back its row's location.
-            NSMutableArray<JLTidalResolveRef *> *wanted = [NSMutableArray arrayWithCapacity:count];
-            for (size_t i = 0; i < count; ++i) {
-                [wanted addObject:[JLTidalResolveRef refWithKind:(ts_kind)refs[i].kind
-                                                      identifier:stringFrom(refs[i].id)]];
-            }
+            std::vector<ResolveRef> wanted;
+            for (size_t i = 0; i < count; ++i) wanted.push_back({(ts_kind)refs[i].kind, stringFrom(refs[i].id)});
             const std::shared_ptr<Prepared> prepared = delivery->prepared;
-            task = engine().resolve(wanted,
+            task = engine().resolve(std::move(wanted),
                 [prepared](const ResolvedTracks &tracks, const std::function<bool()> &shouldStop) {
                     if (!guarded("preparing tracks", [&] { prepareTracks(*prepared, tracks, shouldStop); })) {
                         prepared->failed = true;
@@ -333,8 +332,7 @@ public:
         bool found = false;
         guarded("related", [&] {
             const auto ref = relatedRef((ts_relation)relation, location ? location : "", [](const std::string &trackId) {
-                JLTidalTrack *known = [[JLTidalStreamResolver shared] cachedTrackForID:jl::ns(trackId)];
-                return known ? known.core : Shared<Track>();
+                return sharedServices().streams.cachedTrack(trackId);
             });
             if (!ref) return;
             id = ref->id.c_str();

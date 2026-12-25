@@ -1,143 +1,124 @@
 //
-//  TidalSearchService.mm
-//  foo_jl_tidal_mac
+//  SearchService.cpp
 //
 
-#import "TidalSearchService.h"
-#import "../API/TidalAPI.h"
-#import "../Core/TidalErrors.h"
-#include "../Core/TidalNamespace.h"
+#include "tidal/SearchService.h"
+
+#include "tidal/JoinedCalls.h"
 #include "tidal/TidalLog.h"
 #include "tidal/TidalQuit.h"
 
-typedef void (^JLTidalSearchFinish)(JLTidalSearchResults * _Nullable results, NSError * _Nullable error);
+JL_COMPONENT_BEGIN(tidal)
+namespace {
 
-static const JLTidalSearchKinds kKindOrder[] = {
-    JLTidalSearchKindTracks, JLTidalSearchKindAlbums, JLTidalSearchKindArtists, JLTidalSearchKindPlaylists,
+constexpr SearchKind kKindOrder[] = {SearchTracks, SearchAlbums, SearchArtists, SearchPlaylists};
+
+/// One search. The requests' answers keep it alive.
+class Search : public std::enable_shared_from_this<Search> {
+public:
+    Search(ApiClient api, std::shared_ptr<Executor> executor, TrackSeeder seed, SearchQuery query, SearchDone done)
+        : api_(std::move(api)), seed_(std::move(seed)), query_(std::move(query)),
+          deliver_([executor = std::move(executor), done = std::move(done)](Shared<SearchResults> results,
+                                                                            std::optional<Failure> failure) {
+              executor->postMain([done, results = std::move(results), failure = std::move(failure)] {
+                  if (!isQuitting()) done(results, failure);
+              });
+          }),
+          operation_(std::make_shared<OperationHandle>([deliver = deliver_] { deliver(nullptr, cancelledFailure()); })) {}
+
+    std::shared_ptr<OperationHandle> start(bool hasSession) {
+        if (!hasSession) {
+            finish(nullptr, Failure{ErrorCode::NotAuthenticated, "Not authenticated"});
+        } else if (query_.text.empty() || searchKindCount(query_.kinds) == 0) {
+            finish(nothingFound());
+        } else {
+            operation_->addChild(api_.search(query_.text, query_.kinds, query_.limit, query_.offset,
+                                             [self = shared_from_this()](const SearchResults *results,
+                                                                         const std::optional<Failure> &failure) {
+                                                 self->arrived(results, failure);
+                                             }));
+        }
+        return operation_;
+    }
+
+private:
+    /// Answers that still count, as they come in.
+    struct Merged {
+        std::mutex mutex;
+        SearchResults results;
+        std::optional<Failure> failure;  // the first
+    };
+
+    Shared<SearchResults> nothingFound() const {
+        SearchResults none;
+        none.requested = query_.kinds;
+        return std::make_shared<const SearchResults>(std::move(none));
+    }
+
+    void arrived(const SearchResults *results, const std::optional<Failure> &failure) {
+        if (operation_->isCancelled()) return;
+        const bool severalKinds = searchKindCount(query_.kinds) > 1;
+        if (failure) {
+            if (!severalKinds || failure->code != ErrorCode::InvalidResponse) return finish(nullptr, failure);
+            logInfo("TIDAL search: the multi-kind request was refused; asking per kind");
+            return searchEachKind(query_.kinds, *nothingFound());
+        }
+        const SearchKinds missing = query_.kinds & ~results->present;
+        if (severalKinds && missing) {
+            logDebug("TIDAL search: the answer left out " + std::to_string(searchKindCount(missing)) + " of " +
+                     std::to_string(searchKindCount(query_.kinds)) + " kinds; asking for those per kind");
+            return searchEachKind(missing, *results);
+        }
+        finish(std::make_shared<const SearchResults>(*results));
+    }
+
+    /// One request per kind, merged onto `base`. Any failure fails the whole
+    /// search: a partial answer never passes for a complete one.
+    void searchEachKind(SearchKinds kinds, SearchResults base) {
+        const auto merged = std::make_shared<Merged>();
+        merged->results = std::move(base);
+        const auto answers = std::make_shared<JoinedCalls>([self = shared_from_this(), merged] {
+            if (merged->failure) self->finish(nullptr, merged->failure);
+            else self->finish(std::make_shared<const SearchResults>(std::move(merged->results)));
+        });
+        for (const SearchKind kind : kKindOrder) {
+            if (!(kinds & kind)) continue;
+            if (operation_->isCancelled()) break;
+            answers->add();
+            operation_->addChild(api_.search(query_.text, kind, query_.limit, query_.offset,
+                                             [merged, answers](const SearchResults *results, const std::optional<Failure> &failure) {
+                                                 {
+                                                     const std::lock_guard lock(merged->mutex);
+                                                     if (!failure) merged->results = merged->results.mergedWith(*results);
+                                                     else if (!merged->failure) merged->failure = failure;
+                                                 }
+                                                 answers->answer();
+                                             }));
+        }
+        answers->answer();
+    }
+
+    void finish(Shared<SearchResults> results, std::optional<Failure> failure = std::nullopt) {
+        if (!operation_->finish().first) return;  // a cancel answered already
+        if (results && !results->tracks.items.empty() && seed_) seed_(results->tracks.items);
+        deliver_(std::move(results), std::move(failure));
+    }
+
+    const ApiClient api_;
+    const TrackSeeder seed_;
+    const SearchQuery query_;
+    /// The one way out: a hop to main that drops the answer during quit.
+    const std::function<void(Shared<SearchResults>, std::optional<Failure>)> deliver_;
+    const std::shared_ptr<OperationHandle> operation_;
 };
 
-@implementation JLTidalSearchService {
-    JLTidalAPI *_api;
-    JLTidalSessionCheck _hasSession;
-    JLTidalTrackSeeder _seed;
 }
 
-- (instancetype)initWithAPI:(JLTidalAPI *)api
-               sessionCheck:(JLTidalSessionCheck)sessionCheck
-                trackSeeder:(JLTidalTrackSeeder)trackSeeder {
-    if ((self = [super init])) {
-        _api = api;
-        _hasSession = [sessionCheck copy];
-        _seed = [trackSeeder copy];
-    }
-    return self;
+SearchService::SearchService(ApiClient api, std::shared_ptr<Executor> executor, SessionCheck hasSession, TrackSeeder seed)
+    : api_(std::move(api)), executor_(std::move(executor)), hasSession_(std::move(hasSession)), seed_(std::move(seed)) {}
+
+std::shared_ptr<OperationHandle> SearchService::search(SearchQuery query, SearchDone done) const {
+    return std::make_shared<Search>(api_, executor_, seed_, std::move(query), std::move(done))->start(hasSession_());
 }
 
-- (JLTidalOperationHandle *)searchText:(NSString *)text
-                                 kinds:(JLTidalSearchKinds)kinds
-                                 limit:(NSInteger)limit
-                                offset:(NSInteger)offset
-                            generation:(NSUInteger)generation
-                            completion:(JLTidalSearchServiceCompletion)completion {
-    // The one way out: a main-queue hop that drops the answer during quit.
-    JLTidalSearchServiceCompletion callerCompletion = [completion copy];
-    void (^deliver)(JLTidalSearchResults *, NSError *) = ^(JLTidalSearchResults *results, NSError *error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (tidal::isQuitting()) return;
-            callerCompletion(results, error, generation);
-        });
-    };
-    JLTidalOperationHandle *operation = [[JLTidalOperationHandle alloc] initWithCancelHandler:^{
-        deliver(nil, JLTidalError(JLTidalErrorCancelled, @"Cancelled"));
-    }];
-    JLTidalTrackSeeder seed = _seed;
-    JLTidalSearchFinish finish = ^(JLTidalSearchResults *results, NSError *error) {
-        if (![operation finishAsCancelled:NULL]) return;  // a cancel answered already
-        if (results.tracks.count > 0 && seed) seed(results.tracks);
-        deliver(results, error);
-    };
-
-    if (!_hasSession()) {
-        finish(nil, JLTidalError(JLTidalErrorNotAuthenticated, @"Not authenticated"));
-        return operation;
-    }
-    if (text.length == 0 || JLTidalSearchKindCount(kinds) == 0) {
-        finish([JLTidalSearchResults emptyResultsForKinds:kinds], nil);
-        return operation;
-    }
-
-    BOOL severalKinds = JLTidalSearchKindCount(kinds) > 1;
-    JLTidalRequestHandle *request =
-        [_api searchWithQuery:text kinds:kinds limit:limit offset:offset
-                   completion:^(JLTidalSearchResults *results, NSError *error) {
-        if (operation.isCancelled) return;
-        if (severalKinds && error && [error.domain isEqualToString:JLTidalErrorDomain] &&
-            error.code == JLTidalErrorInvalidResponse) {
-            tidal::logInfo("TIDAL search: the multi-kind request was refused; asking per kind");
-            [self searchEachKind:kinds text:text limit:limit offset:offset
-                            base:[JLTidalSearchResults emptyResultsForKinds:kinds]
-                       operation:operation finish:finish];
-            return;
-        }
-        if (error) {
-            finish(nil, error);
-            return;
-        }
-        JLTidalSearchKinds missing = kinds & ~results.presentKinds;
-        if (severalKinds && missing) {
-            tidal::logDebug([[NSString stringWithFormat:
-                @"TIDAL search: the answer left out %lu of %lu kinds; asking for those per kind",
-                (unsigned long)JLTidalSearchKindCount(missing),
-                (unsigned long)JLTidalSearchKindCount(kinds)] UTF8String]);
-            [self searchEachKind:missing text:text limit:limit offset:offset
-                            base:results operation:operation finish:finish];
-            return;
-        }
-        finish(results, nil);
-    }];
-    [operation addChild:request];
-    return operation;
-}
-
-// One request per kind, as the browser has always searched, merged onto
-// `base`. Any failure fails the whole search: a partial answer never passes
-// for a complete one.
-- (void)searchEachKind:(JLTidalSearchKinds)kinds
-                  text:(NSString *)text
-                 limit:(NSInteger)limit
-                offset:(NSInteger)offset
-                  base:(JLTidalSearchResults *)base
-             operation:(JLTidalOperationHandle *)operation
-                finish:(JLTidalSearchFinish)finish {
-    dispatch_group_t group = dispatch_group_create();
-    dispatch_queue_t mergeQueue = dispatch_queue_create("com.foobar2000.tidal.search.merge", DISPATCH_QUEUE_SERIAL);
-    __block JLTidalSearchResults *merged = base;
-    __block NSError *firstError = nil;
-    for (JLTidalSearchKinds kind : kKindOrder) {
-        if (!(kinds & kind)) continue;
-        if (operation.isCancelled) break;
-        dispatch_group_enter(group);
-        JLTidalRequestHandle *request =
-            [_api searchWithQuery:text kinds:kind limit:limit offset:offset
-                       completion:^(JLTidalSearchResults *results, NSError *error) {
-            dispatch_async(mergeQueue, ^{
-                if (error) {
-                    if (!firstError) firstError = error;
-                } else {
-                    merged = [merged resultsByMergingResults:results];
-                }
-                dispatch_group_leave(group);
-            });
-        }];
-        [operation addChild:request];
-    }
-    dispatch_group_notify(group, mergeQueue, ^{
-        if (firstError) {
-            finish(nil, firstError);
-        } else {
-            finish(merged, nil);
-        }
-    });
-}
-
-@end
+JL_COMPONENT_END

@@ -15,6 +15,7 @@
 #import "../src/Core/TidalErrors.h"
 #import "../src/Services/TidalAlbumTrackStore.h"
 #import "../src/Services/TidalAuthService.h"
+#import "../src/Services/TidalSharedServices.h"
 #import "../src/Services/TidalStreamResolver.h"
 #include "tidal/TidalLog.h"
 #include "tidal/fb2k/TidalConfig.h"
@@ -464,7 +465,7 @@ static void testShutdown(void) {
     [resolver() seedMetadataForTracks:@[track(@{@"id": @701})]];
     CHECK([resolver() cachedTrackForID:@"701"] != nil, "shutdown: known before");
     takeLog();
-    [resolver() shutdown];
+    tidal::sharedServices().streams.shutdown();
     checkLog({"StreamResolver shutdown"}, "shutdown");
     CHECK([resolver() cachedTrackForID:@"701"] == nil, "shutdown: no track kept");
     CHECK(!isRemembered(@"100", JLTidalQualityLossless), "shutdown: no stream kept");
@@ -477,8 +478,6 @@ int main(void) {
                                  imp_implementationWithBlock(^(id) { return api; }));
         tidal::setLogBackend(keepLine);
         tidal::debugLoggingCacheRef() = true;
-        [resolver() initialize];
-        checkLog({"StreamResolver initialized"}, "start");
         testRemembered();
         testPreferredQuality();
         testLowerQualities();

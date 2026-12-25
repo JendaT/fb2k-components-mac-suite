@@ -137,6 +137,8 @@ const std::shared_ptr<tidal::ApiGates> &sharedGates() {
 
 - (JLTidalAPI *)sourceClient { return _isSourceClient ? self : [[JLTidalAPI alloc] initAsSourceClientOf:self]; }
 
+- (const tidal::ApiClient &)core { return *_client; }
+
 - (JLTidalSession *)session {
     const auto session = _client->session();
     return session ? [[JLTidalSession alloc] initWithCore:*session] : nil;
@@ -151,15 +153,6 @@ const std::shared_ptr<tidal::ApiGates> &sharedGates() {
         };
     }
     _client->setRefreshHandler(std::move(core));
-}
-
-- (void)setAlbumNoter:(JLTidalAlbumNoter)noter {
-    tidal::AlbumNoter core;
-    if (noter) {
-        const JLTidalAlbumNoter kept = [noter copy];
-        core = [kept](const tidal::ListOf<tidal::Album> &albums) { kept(JLTidalAlbums(albums)); };
-    }
-    _client->setAlbumNoter(std::move(core));
 }
 
 - (void)cancelAllRequests {

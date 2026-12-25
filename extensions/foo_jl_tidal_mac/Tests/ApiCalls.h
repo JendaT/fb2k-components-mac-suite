@@ -245,10 +245,10 @@ inline std::string run(const recorded::Call &call) {
         if (++refreshes == 1) [owner updateSession:signedIn("user")];
         completion(refreshes == 1);
     };
-    api.albumNoter = ^(NSArray<JLTidalAlbum *> *list) {
+    api.core.setAlbumNoter([](const jl::tidal::ListOf<jl::tidal::Album> &list) {
         const std::lock_guard lock(g_mutex);
-        g_log.push_back("(noted " + text([[list valueForKey:@"albumID"] componentsJoinedByString:@","]) + ")");
-    };
+        g_log.push_back("(noted " + text([[JLTidalAlbums(list) valueForKey:@"albumID"] componentsJoinedByString:@","]) + ")");
+    });
     const auto outcomes = std::make_shared<Texts>();
     functions().at(call.function)({api, recorded::items(call.args[1]), [outcomes](std::string s) {
         const std::lock_guard lock(g_mutex);

@@ -84,30 +84,9 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/recorded_requests_tests"
 
-echo "==> Compiling unit tests (SearchService)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/SearchServiceTests.mm" \
-    "$PROJECT_DIR/src/Services/TidalSearchService.mm" \
-    "$PROJECT_DIR/src/Services/TidalResolveService.mm" \
-    "$PROJECT_DIR/src/Services/TidalAlbumArtistStore.mm" \
-    "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
-    "${LINK_FLAGS[@]}" \
-    -o "$TEST_BUILD_DIR/search_service_tests"
-
-echo "==> Compiling unit tests (AlbumArtistStore)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/AlbumArtistStoreTests.mm" \
-    "$PROJECT_DIR/src/Services/TidalAlbumArtistStore.mm" \
-    "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
-    "${LINK_FLAGS[@]}" \
-    -o "$TEST_BUILD_DIR/album_artist_store_tests"
-
 echo "==> Compiling unit tests (SourceEngine)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SourceEngineTests.mm" \
-    "$PROJECT_DIR/src/Services/TidalSourceEngine.mm" \
-    "$PROJECT_DIR/src/Services/TidalSearchService.mm" \
-    "$PROJECT_DIR/src/Services/TidalResolveService.mm" \
     "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/source_engine_tests"
@@ -119,6 +98,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" -isystem "$SDK_DIR" -isystem "$SDK_DIR/foobar2000"
     "$PROJECT_DIR/Tests/StreamResolverTests.mm" \
     "$PROJECT_DIR/src/Services/TidalStreamResolver.mm" \
     "$PROJECT_DIR/src/Services/TidalAlbumTrackStore.mm" \
+    "$PROJECT_DIR/src/Services/TidalSharedServices.mm" \
     "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/stream_resolver_tests"
@@ -167,8 +147,6 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/request_handle_tests"
 "$TEST_BUILD_DIR/request_cancel_tests"
 "$TEST_BUILD_DIR/recorded_requests_tests"
-"$TEST_BUILD_DIR/search_service_tests"
-"$TEST_BUILD_DIR/album_artist_store_tests"
 "$TEST_BUILD_DIR/source_engine_tests"
 "$TEST_BUILD_DIR/dash_cache_tests"
 "$TEST_BUILD_DIR/stream_resolver_tests"

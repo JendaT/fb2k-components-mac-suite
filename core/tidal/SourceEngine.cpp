@@ -1,48 +1,62 @@
 //
-//  TidalSourceEngine.mm
-//  foo_jl_tidal_mac
+//  SourceEngine.cpp
 //
 
-#import "TidalSourceEngine.h"
-#import "../Core/TidalErrors.h"
-#include "../Core/TidalNamespace.h"
+#include "tidal/SourceEngine.h"
+
 #include "tidal/TidalLog.h"
 #include "tidal/TidalQuit.h"
 #include <algorithm>
-#include <atomic>
+#include <cmath>
 #include <deque>
 #include <set>
-#include <utility>
 
-namespace tidal {
-
+JL_COMPONENT_BEGIN(tidal)
 namespace {
 
-constexpr NSInteger kMaxRowsPerKind = 50;
+constexpr std::int64_t kMaxRowsPerKind = 50;
 // Searches whose delivered tracks are kept for a later resolve of their rows.
-constexpr size_t kRecentSearches = 8;
+constexpr std::size_t kRecentSearches = 8;
 // Added to a rate-limit wait, so the timer doesn't fire just before its end.
 constexpr double kRateLimitMargin = 0.05;
 
 struct KindRow {
     ts_kind kind;
-    JLTidalSearchKinds serviceKind;
+    SearchKind serviceKind;
 };
 // Also the order of the pages.
 constexpr KindRow kKinds[] = {
-    {ts_kind_track, JLTidalSearchKindTracks},
-    {ts_kind_album, JLTidalSearchKindAlbums},
-    {ts_kind_artist, JLTidalSearchKindArtists},
-    {ts_kind_playlist, JLTidalSearchKindPlaylists},
+    {ts_kind_track, SearchTracks},
+    {ts_kind_album, SearchAlbums},
+    {ts_kind_artist, SearchArtists},
+    {ts_kind_playlist, SearchPlaylists},
 };
 
 template <class Model>
-std::vector<TidalEntityView> firstRows(const ListOf<Model> &items, size_t limit, TidalEntityView (*map)(const Model &)) {
+std::vector<TidalEntityView> firstRows(const ListOf<Model> &items, std::size_t limit, TidalEntityView (*map)(const Model &)) {
     std::vector<TidalEntityView> rows;
-    const size_t count = std::min(items.size(), limit);
+    const std::size_t count = std::min(items.size(), limit);
     rows.reserve(count);
-    for (size_t i = 0; i < count; ++i) rows.push_back(map(*items[i]));
+    for (std::size_t i = 0; i < count; ++i) rows.push_back(map(*items[i]));
     return rows;
+}
+
+using RecentTracks = std::deque<std::shared_ptr<const TracksByLocation>>;  // newest first
+
+/// Those fetched, and for the other locations those of the latest search that
+/// had them.
+TracksByLocation knownTracks(const ResolveResult &result, const RecentTracks &recent) {
+    TracksByLocation known = result.tracksByLocation;
+    for (const std::string &location : result.locations) {
+        if (known.contains(location)) continue;
+        for (const auto &tracks : recent) {
+            const auto it = tracks->find(location);
+            if (it == tracks->end()) continue;
+            known.insert(*it);
+            break;
+        }
+    }
+    return known;
 }
 
 } // namespace
@@ -53,16 +67,18 @@ struct SourceTaskState : std::enable_shared_from_this<SourceTaskState> {
     bool ended = false;
     bool cancelled = false;
     std::atomic<bool> stop{false};  // set by cancel and shutdown; read by the prepare worker
-    JLTidalOperationHandle *operation = nil;
+    std::shared_ptr<OperationHandle> operation;
+    TimerToken wait;  // for the rate limit
     std::function<void(ts_kind, const std::vector<TidalEntityView> &, uint32_t)> page;
     ResolvePrepare prepare;
-    std::function<void(ts_status, const std::string &)> done;
+    ResolveDone done;
 
     void clear() {
         page = nullptr;
         prepare = nullptr;
         done = nullptr;
-        operation = nil;
+        operation = nullptr;
+        wait.reset();
     }
 
     void cancel();
@@ -70,25 +86,26 @@ struct SourceTaskState : std::enable_shared_from_this<SourceTaskState> {
 
 using TaskPtr = std::shared_ptr<SourceTaskState>;
 
-// Methods whose blocks outlive the call take their arguments by value: a block
-// captures a reference parameter as the reference, which would dangle.
 struct SourceEngine::Core : std::enable_shared_from_this<SourceEngine::Core> {
-    SourceEngineDeps deps;
-    dispatch_queue_t prepareQueue;
+    explicit Core(SourceEngineDeps d)
+        : deps(std::move(d)), prepares(deps.executor->makeLane("com.foobar2000.tidal.source.prepare", Priority::UserInitiated)) {}
+
+    const SourceEngineDeps deps;
+    const std::shared_ptr<Lane> prepares;
     std::set<TaskPtr> live;
-    std::deque<NSDictionary<NSString *, JLTidalTrack *> *> recent;  // newest first
+    RecentTracks recent;
     bool closed = false;
 
     bool quitting() const { return closed || isQuitting(); }
 
     ts_state state() const { return sourceState(deps.hasSession(), deps.lastRefresh()); }
 
-    TidalSourceStatus statusOf(NSError *error) const {
-        return sourceStatus(JLTidalFailure(error), deps.hasSession(), deps.lastRefresh());
+    TidalSourceStatus statusOf(const std::optional<Failure> &failure) const {
+        return sourceStatus(failure, deps.hasSession(), deps.lastRefresh());
     }
 
     TaskPtr newTask() {
-        TaskPtr task = std::make_shared<SourceTaskState>();
+        const TaskPtr task = std::make_shared<SourceTaskState>();
         task->core = weak_from_this();
         if (quitting()) {
             task->ended = true;
@@ -104,7 +121,7 @@ struct SourceEngine::Core : std::enable_shared_from_this<SourceEngine::Core> {
         if (task->ended || quitting()) return;
         task->ended = true;
         const bool cancelled = task->cancelled;
-        auto done = std::move(task->done);
+        const auto done = std::move(task->done);
         task->clear();
         live.erase(task);
         if (!done) return;
@@ -116,201 +133,137 @@ struct SourceEngine::Core : std::enable_shared_from_this<SourceEngine::Core> {
     }
 
     void finishLater(TaskPtr task, ts_status status, std::string message) {
-        auto self = shared_from_this();
-        dispatch_async(dispatch_get_main_queue(), ^{
+        deps.executor->postMain([self = shared_from_this(), task = std::move(task), status, message = std::move(message)] {
             self->finish(task, status, message);
         });
     }
 
     // Calls `run` now, or once a short rate limit has passed; ends the task
     // instead when it can't start. `waited` is the time spent waiting so far.
-    void start(TaskPtr task, bool sendsRequest, bool isResolve, std::function<void()> run,
-               double waited = 0) {
-        auto fail = [&](ts_status status) {
+    void start(const TaskPtr &task, bool sendsRequest, bool isResolve, const Task &run, double waited = 0) {
+        const auto fail = [&](ts_status status) {
             finishLater(task, status, isResolve ? resolveMessage(status) : std::string());
         };
-        if (state() != ts_state_ready) {
-            fail(ts_status_signed_out);
-            return;
-        }
+        if (state() != ts_state_ready) return fail(ts_status_signed_out);
         const double delay = sendsRequest ? deps.rateLimitDelay() : 0;
-        if (delay <= 0) {
-            run();
-            return;
-        }
-        if (waited + delay > kSourceMaxRateLimitWait) {
-            fail(ts_status_rate_limited);
-            return;
-        }
-        auto self = shared_from_this();
+        if (delay <= 0) return run();
+        if (waited + delay > kSourceMaxRateLimitWait) return fail(ts_status_rate_limited);
         const double wait = delay + kRateLimitMargin;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
+        const Millis rounded(static_cast<Millis::rep>(std::ceil(wait * 1000)));
+        task->wait = deps.executor->after(rounded, [=, self = shared_from_this()] {
             // A cancel has its own completion on the way.
             if (task->ended || task->cancelled || self->quitting()) return;
             self->start(task, sendsRequest, isResolve, run, waited + wait);
         });
     }
 
-    void remember(NSArray<JLTidalTrack *> *tracks, const std::vector<TidalEntityView> &rows) {
+    void remember(const ListOf<Track> &tracks, const std::vector<TidalEntityView> &rows) {
         if (rows.empty()) return;
-        NSMutableDictionary<NSString *, JLTidalTrack *> *byLocation = [NSMutableDictionary dictionary];
-        for (size_t i = 0; i < rows.size(); ++i) {
-            NSString *location = [NSString stringWithUTF8String:rows[i].location.c_str()];
-            if (location.length) byLocation[location] = tracks[i];
+        TracksByLocation byLocation;
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            if (!rows[i].location.empty()) byLocation[rows[i].location] = tracks[i];
         }
-        recent.push_front([byLocation copy]);
+        recent.push_front(std::make_shared<const TracksByLocation>(std::move(byLocation)));
         if (recent.size() > kRecentSearches) recent.pop_back();
     }
 
-    void deliverSearch(const TaskPtr &task, uint32_t kinds, size_t limit, JLTidalSearchResults *results) {
+    void deliverSearch(const TaskPtr &task, uint32_t kinds, std::size_t limit, const SearchResults &found) {
         // A copy: a page may end the task, which clears its callbacks.
         const auto page = task->page;
-        const SearchResults found = results ? results.core : SearchResults{};
         for (const KindRow &row : kKinds) {
             if (!(kinds & (1u << row.kind))) continue;
             if (task->cancelled || task->ended || quitting()) break;
             std::vector<TidalEntityView> rows;
             std::int64_t reported = -1;
-            switch (row.kind) {
-                case ts_kind_track:
+            switch (row.serviceKind) {
+                case SearchTracks:
                     rows = firstRows(found.tracks.items, limit, entityViewForTrack);
                     reported = found.tracks.total;
-                    remember(results.tracks, rows);
+                    remember(found.tracks.items, rows);
                     break;
-                case ts_kind_album:
+                case SearchAlbums:
                     rows = firstRows(found.albums.items, limit, entityViewForAlbum);
                     reported = found.albums.total;
                     break;
-                case ts_kind_artist:
+                case SearchArtists:
                     rows = firstRows(found.artists.items, limit, entityViewForArtist);
                     reported = found.artists.total;
                     break;
-                default:
+                case SearchPlaylists:
                     rows = firstRows(found.playlists.items, limit, entityViewForPlaylist);
                     reported = found.playlists.total;
                     break;
             }
-            if (page) page(row.kind, rows, sourceTotal(reported, found.count(static_cast<SearchKinds>(row.serviceKind))));
+            if (page) page(row.kind, rows, sourceTotal(reported, found.count(row.serviceKind)));
         }
         finish(task, task->cancelled ? ts_status_cancelled : ts_status_ok, std::string());
     }
 
-    void runSearch(TaskPtr task, NSString *text, uint32_t kinds, uint32_t limit) {
-        JLTidalSearchKinds serviceKinds = 0;
+    void runSearch(const TaskPtr &task, const std::string &text, uint32_t kinds, uint32_t limit) {
+        SearchKinds serviceKinds = 0;
         for (const KindRow &row : kKinds) {
             if (kinds & (1u << row.kind)) serviceKinds |= row.serviceKind;
         }
-        if (serviceKinds == 0) {
-            finishLater(task, ts_status_ok, std::string());
-            return;
-        }
-        auto self = shared_from_this();
-        const NSInteger asked = std::clamp<NSInteger>((NSInteger)limit, 1, kMaxRowsPerKind);
-        task->operation = [deps.search searchText:text kinds:serviceKinds limit:asked offset:0 generation:0
-                                       completion:^(JLTidalSearchResults *results, NSError *error, NSUInteger) {
-            if (task->ended || self->quitting()) return;
-            if (task->cancelled) {
-                self->finish(task, ts_status_cancelled, std::string());
-                return;
-            }
-            if (error) {
-                const TidalSourceStatus status = self->statusOf(error);
-                logInfo(("TIDAL search failed: " + status.message).c_str());
-                self->finish(task, status.status, status.shown);
-                return;
-            }
-            self->deliverSearch(task, kinds, limit, results);
-        }];
+        if (serviceKinds == 0) return finishLater(task, ts_status_ok, std::string());
+        const std::int64_t asked = std::clamp<std::int64_t>(limit, 1, kMaxRowsPerKind);
+        task->operation = deps.search->search(
+            {.text = text, .kinds = serviceKinds, .limit = asked},
+            [=, self = shared_from_this()](const Shared<SearchResults> &results, const std::optional<Failure> &failure) {
+                if (task->ended || self->quitting()) return;
+                if (task->cancelled) return self->finish(task, ts_status_cancelled, std::string());
+                if (failure) {
+                    const TidalSourceStatus status = self->statusOf(failure);
+                    logInfo(("TIDAL search failed: " + status.message).c_str());
+                    return self->finish(task, status.status, status.shown);
+                }
+                self->deliverSearch(task, kinds, limit, *results);
+            });
     }
 
-    void prepareResolved(TaskPtr task, JLTidalResolveResult *result) {
-        auto self = shared_from_this();
-        const std::string message = result.message.length ? std::string(result.message.UTF8String) : std::string();
+    void prepareResolved(const TaskPtr &task, std::shared_ptr<const ResolveResult> result) {
         // The worker owns the prepare from here, so nothing of it is left once
-        // the queue has drained.
-        const auto prepare = std::make_shared<ResolvePrepare>(
-            std::exchange(task->prepare, nullptr));
-        NSArray<NSDictionary<NSString *, JLTidalTrack *> *> *searched = recentSnapshot();
-        dispatch_async(prepareQueue, ^{
-            @autoreleasepool {
+        // the lane has drained.
+        const auto prepare = std::make_shared<ResolvePrepare>(std::exchange(task->prepare, nullptr));
+        prepares->post([self = shared_from_this(), task, result = std::move(result), prepare, searched = recent] {
+            {
                 const std::function<bool()> shouldStop = [task] { return task->stop.load() || isQuitting(); };
                 const ResolvePrepare work = std::exchange(*prepare, nullptr);
-                if (work && !shouldStop()) {
-                    ResolvedTracks tracks;
-                    tracks.locations = result.locations;
-                    tracks.tracksByLocation = knownTracks(result, searched);
-                    work(tracks, shouldStop);
-                }
+                if (work && !shouldStop()) work({result->locations, knownTracks(*result, searched)}, shouldStop);
             }
-            dispatch_async(dispatch_get_main_queue(), ^{
-                self->finish(task, task->cancelled ? ts_status_cancelled : ts_status_ok,
-                             task->cancelled ? std::string() : message);
-            });
+            self->finishLater(task, ts_status_ok, result->message);
         });
     }
 
-    NSArray<NSDictionary<NSString *, JLTidalTrack *> *> *recentSnapshot() const {
-        NSMutableArray *out = [NSMutableArray array];
-        for (NSDictionary *tracks : recent) [out addObject:tracks];
-        return out;
-    }
-
-    static NSDictionary<NSString *, JLTidalTrack *> *knownTracks(
-        JLTidalResolveResult *result, NSArray<NSDictionary<NSString *, JLTidalTrack *> *> *searched) {
-        NSMutableDictionary<NSString *, JLTidalTrack *> *known = [result.tracksByLocation mutableCopy];
-        for (NSString *location in result.locations) {
-            if (known[location]) continue;
-            for (NSDictionary<NSString *, JLTidalTrack *> *tracks in searched) {
-                JLTidalTrack *track = tracks[location];
-                if (!track) continue;
-                known[location] = track;
-                break;
-            }
-        }
-        return known;
-    }
-
-    void runResolve(TaskPtr task, NSArray<JLTidalResolveRef *> *refs) {
-        if (refs.count == 0) {
-            finishLater(task, ts_status_ok, std::string());
-            return;
-        }
-        auto self = shared_from_this();
-        task->operation = [deps.resolve resolveRefs:refs
-                                         completion:^(JLTidalResolveResult *result, NSError *error) {
+    void runResolve(const TaskPtr &task, const std::vector<ResolveRef> &refs) {
+        if (refs.empty()) return finishLater(task, ts_status_ok, std::string());
+        task->operation = deps.resolve->resolve(refs, [=, self = shared_from_this()](const std::shared_ptr<const ResolveResult> &result,
+                                                                                     const std::optional<Failure> &failure) {
             if (task->ended || self->quitting()) return;
-            if (task->cancelled) {
-                self->finish(task, ts_status_cancelled, std::string());
-                return;
-            }
-            if (error) {
-                const TidalSourceStatus status = self->statusOf(error);
+            if (task->cancelled) return self->finish(task, ts_status_cancelled, std::string());
+            if (failure) {
+                const TidalSourceStatus status = self->statusOf(failure);
                 logInfo(("TIDAL resolve failed: " + status.message).c_str());
-                self->finish(task, status.status,
-                             status.shown.empty() ? resolveMessage(status.status) : status.shown);
-                return;
+                return self->finish(task, status.status, status.shown.empty() ? resolveMessage(status.status) : status.shown);
             }
             self->prepareResolved(task, result);
-        }];
+        });
     }
 
     void shutdown() {
         closed = true;
-        const std::set<TaskPtr> tasks = std::move(live);
-        live.clear();
+        const std::set<TaskPtr> tasks = std::exchange(live, {});
         for (const TaskPtr &task : tasks) {
-            JLTidalOperationHandle *operation = task->operation;
+            const auto operation = task->operation;
             task->ended = true;
             task->stop = true;
             task->clear();
-            [operation cancel];
+            if (operation) operation->cancel();
         }
         recent.clear();
         // A prepare already running or queued sees its stop flag; wait it out,
         // so none touches foobar2000 after on_quit. One whose task was
         // cancelled before is caught here too.
-        dispatch_sync(prepareQueue, ^{});
+        prepares->runAndWait([] {});
     }
 };
 
@@ -318,66 +271,49 @@ void SourceTaskState::cancel() {
     if (ended || cancelled) return;
     cancelled = true;
     stop = true;
-    // The services answer a cancel through the main queue, never inside it.
-    [operation cancel];
-    if (auto engine = core.lock()) engine->finishLater(shared_from_this(), ts_status_cancelled, std::string());
+    // The services answer a cancel through the main thread, never inside it.
+    if (operation) operation->cancel();
+    if (const auto engine = core.lock()) engine->finishLater(shared_from_this(), ts_status_cancelled, std::string());
 }
 
-SourceTask::SourceTask(std::shared_ptr<SourceTaskState> state) : m_state(std::move(state)) {}
+SourceTask::SourceTask(std::shared_ptr<SourceTaskState> state) : state_(std::move(state)) {}
 
-void SourceTask::cancel() {
-    m_state->cancel();
-}
+void SourceTask::cancel() { state_->cancel(); }
 
-SourceEngine::SourceEngine(SourceEngineDeps deps) : m_core(std::make_shared<Core>()) {
-    m_core->deps = std::move(deps);
-    m_core->prepareQueue = dispatch_queue_create(
-        "com.foobar2000.tidal.source.prepare",
-        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
-}
+SourceEngine::SourceEngine(SourceEngineDeps deps) : core_(std::make_shared<Core>(std::move(deps))) {}
 
-ts_state SourceEngine::state() const {
-    return m_core->state();
-}
+ts_state SourceEngine::state() const { return core_->state(); }
 
-std::shared_ptr<SourceTask> SourceEngine::search(NSString *text, uint32_t kinds, uint32_t limit,
-                                                 SourceSearchSink sink) {
-    TaskPtr task = m_core->newTask();
-    auto handle = std::make_shared<SourceTask>(task);
+std::shared_ptr<SourceTask> SourceEngine::search(std::string text, uint32_t kinds, uint32_t limit, SourceSearchSink sink) {
+    const TaskPtr task = core_->newTask();
+    const auto handle = std::make_shared<SourceTask>(task);
     if (task->ended) return handle;
     task->page = std::move(sink.page);
     task->done = std::move(sink.done);
 
     uint32_t known = 0;
     for (const KindRow &row : kKinds) known |= kinds & (1u << row.kind);
-    NSString *query = [text copy];
-    Core *core = m_core.get();  // alive in run: start() is its own method
-    core->start(task, known != 0, false, [core, task, query, known, limit] {
-        core->runSearch(task, query, known, limit);
-    });
+    Core *const core = core_.get();  // alive in run: start() is its own method
+    core->start(task, known != 0, false,
+                [core, task, text = std::move(text), known, limit] { core->runSearch(task, text, known, limit); });
     return handle;
 }
 
-std::shared_ptr<SourceTask> SourceEngine::resolve(NSArray<JLTidalResolveRef *> *refs, ResolvePrepare prepare,
-                                                  ResolveDone done) {
-    TaskPtr task = m_core->newTask();
-    auto handle = std::make_shared<SourceTask>(task);
+std::shared_ptr<SourceTask> SourceEngine::resolve(std::vector<ResolveRef> refs, ResolvePrepare prepare, ResolveDone done) {
+    const TaskPtr task = core_->newTask();
+    const auto handle = std::make_shared<SourceTask>(task);
     if (task->ended) return handle;
     task->prepare = std::move(prepare);
     task->done = std::move(done);
 
     // Track refs resolve without asking TIDAL, so a rate limit is no reason to
     // refuse them.
-    bool sendsRequest = false;
-    for (JLTidalResolveRef *ref in refs) sendsRequest = sendsRequest || ref.kind != ts_kind_track;
-    NSArray<JLTidalResolveRef *> *wanted = [refs copy];
-    Core *core = m_core.get();
-    core->start(task, sendsRequest, true, [core, task, wanted] { core->runResolve(task, wanted); });
+    const bool sendsRequest = std::ranges::any_of(refs, [](const ResolveRef &ref) { return ref.kind != ts_kind_track; });
+    Core *const core = core_.get();
+    core->start(task, sendsRequest, true, [core, task, refs = std::move(refs)] { core->runResolve(task, refs); });
     return handle;
 }
 
-void SourceEngine::shutdown() {
-    m_core->shutdown();
-}
+void SourceEngine::shutdown() { core_->shutdown(); }
 
-} // namespace tidal
+JL_COMPONENT_END

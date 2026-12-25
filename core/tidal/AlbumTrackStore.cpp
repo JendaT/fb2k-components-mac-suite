@@ -1,102 +1,95 @@
 //
-//  TidalAlbumTrackStore.mm
-//  foo_jl_tidal_mac
+//  AlbumTrackStore.cpp
 //
 
-#import "TidalAlbumTrackStore.h"
-#import "TidalStreamResolver.h"
-#import "../API/TidalAPI.h"
-#include "../Core/TidalNamespace.h"
+#include "tidal/AlbumTrackStore.h"
+
+#include "common/Collections.h"
 #include "tidal/TidalLog.h"
+#include <algorithm>
+#include <condition_variable>
+
+JL_COMPONENT_BEGIN(tidal)
 
 // Lists are small (an album is ~100 bytes a track); this only bounds a long
 // session of browsing.
-static const NSUInteger kMaxAlbums = 300;
+static constexpr std::size_t kMaxAlbums = 300;
 
-@implementation JLTidalAlbumTrackStore {
-    NSCache<NSString *, NSArray<JLTidalTrack *> *> *_tracks;      // thread-safe itself
-    NSMutableDictionary<NSString *, dispatch_group_t> *_inFlight;  // @synchronized(self)
-}
+struct AlbumTrackStore::State : std::enable_shared_from_this<State> {
+    struct Fetch {
+        bool hasEnded = false;
+    };
 
-+ (instancetype)shared {
-    static JLTidalAlbumTrackStore *store;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ store = [[JLTidalAlbumTrackStore alloc] init]; });
-    return store;
-}
+    State(ApiClient a, TrackSeeder s) : api(std::move(a)), seed(std::move(s)) {}
 
-- (instancetype)init {
-    if ((self = [super init])) {
-        _tracks = [[NSCache alloc] init];
-        _tracks.countLimit = kMaxAlbums;
-        _inFlight = [NSMutableDictionary dictionary];
-    }
-    return self;
-}
+    const ApiClient api;
+    const TrackSeeder seed;
+    std::mutex mutex;
+    std::condition_variable ended;
+    BoundedCache<std::string, TrackList> tracks{kMaxAlbums, 0};
+    std::map<std::string, std::shared_ptr<Fetch>> inFlight;
 
-- (void)setTracks:(NSArray<JLTidalTrack *> *)tracks forAlbumID:(NSString *)albumID {
-    if (albumID.length == 0) return;
-    [_tracks setObject:[tracks copy] forKey:albumID];
-}
-
-- (void)prefetchAlbumID:(NSString *)albumID {
-    [self fetchIfNeeded:albumID];
-}
-
-- (NSArray<JLTidalTrack *> *)cachedTracksForAlbumID:(NSString *)albumID {
-    if (albumID.length == 0) return nil;
-    return [_tracks objectForKey:albumID];
-}
-
-// The group to wait on for an album being fetched; nil when it is already
-// known (or has no ID).
-- (nullable dispatch_group_t)fetchIfNeeded:(NSString *)albumID {
-    if (albumID.length == 0) return nil;
-    dispatch_group_t group;
-    @synchronized (self) {
-        if ([_tracks objectForKey:albumID]) return nil;
-        group = _inFlight[albumID];
-        if (group) return group;
-        group = dispatch_group_create();
-        dispatch_group_enter(group);
-        _inFlight[albumID] = group;
-    }
-    [[JLTidalAPI shared] getAlbumTracksForAlbumID:albumID
-                                       completion:^(NSArray<JLTidalTrack *> *tracks, NSError *error) {
-        if (error) {
-            tidal::logDebug([[NSString stringWithFormat:@"Album %@ track list not fetched: %@",
-                              albumID, error.localizedDescription] UTF8String]);
-        } else {
-            NSArray<JLTidalTrack *> *list = tracks ?: @[];
-            [self->_tracks setObject:list forKey:albumID];
-            // Saves the info reader a request per track once they are dropped.
-            [[JLTidalStreamResolver shared] seedMetadataForTracks:list];
+    /// The fetch to wait for; null when the album is already known (or has no
+    /// id).
+    std::shared_ptr<Fetch> fetchIfNeeded(const std::string &albumId) {
+        if (albumId.empty()) return nullptr;
+        const auto fetch = std::make_shared<Fetch>();
+        {
+            const std::lock_guard lock(mutex);
+            if (tracks.get(albumId)) return nullptr;
+            const auto [running, isNew] = inFlight.emplace(albumId, fetch);
+            if (!isNew) return running->second;
         }
-        @synchronized (self) {
-            [self->_inFlight removeObjectForKey:albumID];
-        }
-        dispatch_group_leave(group);
-    }];
-    return group;
+        api.allAlbumTracks(albumId, false, [self = shared_from_this(), albumId, fetch](const ListOf<Track> *list,
+                                                                                       const std::optional<Failure> &failure) {
+            if (failure) {
+                logDebug("Album " + albumId + " track list not fetched: " + failure->message);
+            } else {
+                // Saves the info reader a request per track once they are dropped.
+                self->seed(*list);
+            }
+            {
+                const std::lock_guard lock(self->mutex);
+                if (!failure) self->tracks.put(albumId, std::make_shared<const ListOf<Track>>(*list));
+                self->inFlight.erase(albumId);
+                fetch->hasEnded = true;
+            }
+            self->ended.notify_all();
+        });
+        return fetch;
+    }
+};
+
+AlbumTrackStore::AlbumTrackStore(ApiClient api, TrackSeeder seed)
+    : state_(std::make_shared<State>(std::move(api), std::move(seed))) {}
+
+void AlbumTrackStore::setTracks(const std::string &albumId, ListOf<Track> tracks) const {
+    if (albumId.empty()) return;
+    const auto list = std::make_shared<const ListOf<Track>>(std::move(tracks));
+    const std::lock_guard lock(state_->mutex);
+    state_->tracks.put(albumId, list);
 }
 
-- (NSDictionary<NSString *, NSArray<JLTidalTrack *> *> *)waitForAlbumIDs:(NSArray<NSString *> *)albumIDs
-                                                                 timeout:(NSTimeInterval)timeout {
-    dispatch_time_t deadline = dispatch_time(DISPATCH_TIME_NOW, (int64_t)(timeout * NSEC_PER_SEC));
-    NSMutableArray<dispatch_group_t> *pending = [NSMutableArray array];
-    for (NSString *albumID in albumIDs) {
-        dispatch_group_t group = [self fetchIfNeeded:albumID];
-        if (group) [pending addObject:group];
+void AlbumTrackStore::prefetch(const std::string &albumId) const { state_->fetchIfNeeded(albumId); }
+
+TrackList AlbumTrackStore::cachedTracks(const std::string &albumId) const {
+    const std::lock_guard lock(state_->mutex);
+    const TrackList *tracks = state_->tracks.get(albumId);
+    return tracks ? *tracks : nullptr;
+}
+
+std::map<std::string, TrackList> AlbumTrackStore::waitForAlbums(std::span<const std::string> albumIds, Millis limit) const {
+    std::vector<std::shared_ptr<State::Fetch>> pending;
+    for (const std::string &albumId : albumIds) {
+        if (auto fetch = state_->fetchIfNeeded(albumId)) pending.push_back(std::move(fetch));
     }
-    for (dispatch_group_t group in pending) {
-        if (dispatch_group_wait(group, deadline) != 0) break;  // out of time
-    }
-    NSMutableDictionary<NSString *, NSArray<JLTidalTrack *> *> *found = [NSMutableDictionary dictionary];
-    for (NSString *albumID in albumIDs) {
-        NSArray<JLTidalTrack *> *tracks = [_tracks objectForKey:albumID];
-        if (tracks) found[albumID] = tracks;
+    std::map<std::string, TrackList> found;
+    std::unique_lock lock(state_->mutex);
+    state_->ended.wait_for(lock, limit, [&] { return std::ranges::all_of(pending, [](const auto &fetch) { return fetch->hasEnded; }); });
+    for (const std::string &albumId : albumIds) {
+        if (const TrackList *tracks = state_->tracks.get(albumId)) found[albumId] = *tracks;
     }
     return found;
 }
 
-@end
+JL_COMPONENT_END

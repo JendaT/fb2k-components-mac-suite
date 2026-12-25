@@ -13,8 +13,9 @@
 #include "../fb2k_sdk.h"
 #include "../Core/TidalNamespace.h"
 #include "tidal/fb2k/TidalConfig.h"
+#import "../Core/TidalConvert.h"
 #import "../Core/TidalErrors.h"
-#import "../Services/TidalAlbumArtistStore.h"
+#import "../Services/TidalSharedServices.h"
 #import "../Services/TidalStreamResolver.h"
 #import "../API/TidalConstants.h"
 #import <dispatch/dispatch.h>
@@ -190,10 +191,10 @@ static void applyTrackMeta(file_info& p_info, JLTidalTrack* track, bool logField
         p_info.meta_set("ALBUM", [track.album UTF8String]);
     }
     // A track's own record names no album artist; the album's does, once TIDAL
-    // has sent it (TidalAlbumArtistStore.h).
+    // has sent it (tidal/AlbumArtistStore.h).
     NSString *albumArtist = track.albumArtist.length > 0
         ? track.albumArtist
-        : [[JLTidalAlbumArtistStore shared] cachedArtistForAlbumID:track.albumID];
+        : nsOrNil(sharedServices().albumArtists.cachedArtist(jl::str(track.albumID)));
     if (albumArtist.length > 0) {
         p_info.meta_set("ALBUM ARTIST", [albumArtist UTF8String]);
     }
@@ -265,10 +266,8 @@ static void keepStoredAlbumArtist(file_info& p_info, const metadb_info_container
 static void waitForAlbumArtist(JLTidalTrack* track, abort_callback& p_abort) {
     if (track.albumArtist.length > 0 || track.albumID.length == 0) return;
     dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-    [[JLTidalAlbumArtistStore shared] lookUpArtistForAlbumID:track.albumID
-                                                  completion:^(NSString *artist) {
-        dispatch_semaphore_signal(semaphore);
-    }];
+    sharedServices().albumArtists.lookUpArtist(jl::str(track.albumID),
+                                               [semaphore](const OptionalText &) { dispatch_semaphore_signal(semaphore); });
     int attempts = 0;
     while (dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC)) != 0) {
         if (p_abort.is_aborting()) {

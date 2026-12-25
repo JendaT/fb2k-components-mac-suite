@@ -1,43 +1,47 @@
 //
-//  TidalAlbumTrackStore.h
-//  foo_jl_tidal_mac
+//  AlbumTrackStore.h
 //
 //  Album track lists for dragging albums out of the browser. A drag has to
 //  hand over its tracks when it is dropped, long before a fresh fetch could
 //  finish, so lists are fetched ahead -- when an album row is selected or
 //  opened -- and a drop waits only for whatever is still on its way.
 //
-//  Thread-safe. Fetch completions never go through the main thread, so the
-//  main thread may wait on them.
-//
 
 #pragma once
 
-#import <Foundation/Foundation.h>
-#import "../Core/TidalModels.h"
+#include "tidal/SearchService.h"
 
-NS_ASSUME_NONNULL_BEGIN
+JL_COMPONENT_BEGIN(tidal)
 
-@interface JLTidalAlbumTrackStore : NSObject
+/// Null: not known.
+using TrackList = std::shared_ptr<const ListOf<Track>>;
 
-+ (instancetype)shared;
+/// Any thread. The answers of its requests never go through the main thread,
+/// so the main thread may wait for them. Cheap to copy; copies are the same
+/// store.
+class AlbumTrackStore {
+public:
+    /// `seed` is told of every list fetched here.
+    AlbumTrackStore(ApiClient api, TrackSeeder seed);
 
-/// Records a list fetched elsewhere (the album drill-down), in album order.
-- (void)setTracks:(NSArray<JLTidalTrack *> *)tracks forAlbumID:(NSString *)albumID;
+    /// Records a list fetched elsewhere (the album drill-down), in album order.
+    void setTracks(const std::string &albumId, ListOf<Track> tracks) const;
 
-/// Starts fetching the album's tracks unless they are known or on the way.
-- (void)prefetchAlbumID:(NSString *)albumID;
+    /// Starts fetching the album's tracks unless they are known or on the way.
+    void prefetch(const std::string &albumId) const;
 
-/// The album's tracks if they are known now, else nil. Never waits and never
-/// starts a fetch.
-- (nullable NSArray<JLTidalTrack *> *)cachedTracksForAlbumID:(NSString *)albumID;
+    /// The album's tracks if they are known now. Never waits and never starts a
+    /// fetch.
+    TrackList cachedTracks(const std::string &albumId) const;
 
-/// Blocks until every album's tracks are known or `timeout` passes, fetching
-/// the missing ones. Returns the lists that arrived, keyed by album ID; an
-/// album whose fetch failed or ran late is absent.
-- (NSDictionary<NSString *, NSArray<JLTidalTrack *> *> *)waitForAlbumIDs:(NSArray<NSString *> *)albumIDs
-                                                                 timeout:(NSTimeInterval)timeout;
+    /// Blocks until every album's tracks are known or `limit` passes, fetching
+    /// the missing ones. The lists that arrived, by album id; an album whose
+    /// fetch failed or ran late is absent.
+    std::map<std::string, TrackList> waitForAlbums(std::span<const std::string> albumIds, Millis limit) const;
 
-@end
+private:
+    struct State;
+    std::shared_ptr<State> state_;
+};
 
-NS_ASSUME_NONNULL_END
+JL_COMPONENT_END
