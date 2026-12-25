@@ -31251,7 +31251,7 @@ __attribute__((constructor)) void armFromEnvironment() {
     g_ring->allocate(kRingEntries);
     armed.store(true, std::memory_order_relaxed);
 
-    // A local static, so without the variable the service never enters the chain, as in DebugDummyDecorator.mm.
+    // A local static, so without the variable the service never enters the chain, as in DebugDummyDecorator.cpp.
     const char *decorator = getenv("SPL_PROBE_DECORATOR");
     if (decorator && strcmp(decorator, "1") == 0) {
         static service_factory_single_t<probe_decorator> factory;

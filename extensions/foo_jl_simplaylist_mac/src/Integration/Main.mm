@@ -15,6 +15,7 @@
 #import "../UI/SimPlaylistController.h"
 #import "PlaylistCallbacks.h"
 #include "simplaylist/fb2k/FileInfoReader.h"
+#include "fb2k/SdkServices.h"
 #import "SearchPageShortcut.h"
 #import "ShellDependency.h"
 #import "../Core/GroupPresetStore.h"
@@ -45,12 +46,6 @@ VALIDATE_COMPONENT_FILENAME("foo_jl_simplaylist.component");
 
 // UI Element service registration (embeddable view)
 namespace {
-    // {8FE5C4B4-619D-4D89-8567-1D96C32E2162}
-    static const GUID g_guid_simplaylist = {
-        0x8FE5C4B4, 0x619D, 0x4D89,
-        {0x85, 0x67, 0x1D, 0x96, 0xC3, 0x2E, 0x21, 0x62}
-    };
-
     class simplaylist_ui_element : public ui_element_mac {
     public:
         service_ptr instantiate(service_ptr arg) override {
@@ -81,15 +76,11 @@ namespace {
         }
 
         GUID get_guid() override {
-            return g_guid_simplaylist;
+            return jl::fb2kx::toGuid(jl::simplaylist::kElementId);
         }
     };
 
     FB2K_SERVICE_FACTORY(simplaylist_ui_element);
-}
-
-std::string simplaylist::componentGuidText() {
-    return std::string(pfc::print_guid(g_guid_simplaylist).c_str());
 }
 
 // Initialization handler

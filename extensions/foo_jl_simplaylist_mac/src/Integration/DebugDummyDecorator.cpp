@@ -1,5 +1,5 @@
 //
-//  DebugDummyDecorator.mm
+//  DebugDummyDecorator.cpp
 //  foo_simplaylist_mac
 //
 //  Debug-only dummy jl_row_decorator_provider used to exercise the decorator
@@ -20,8 +20,8 @@
 
 #if DEBUG
 
-#import "../fb2k_sdk.h"
-#import "../../../../shared/jl_decorator_api.h"
+#include "../fb2k_sdk.h"
+#include "../../../../shared/jl_decorator_api.h"
 
 #include <atomic>
 #include <cstdlib>
