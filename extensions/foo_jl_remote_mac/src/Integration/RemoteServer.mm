@@ -6,10 +6,11 @@
 #include "../fb2k_sdk.h"
 #import "RemoteServer.h"
 
-#include "PlayerBridge.h"
 #include "remote/HttpRequest.h"
 #include "remote/NetworkPolicy.h"
+#include "remote/PlayerApi.h"
 #include "remote/RemoteApi.h"
+#include "remote/fb2k/SdkPlayer.h"
 #include "../Core/RemoteConfig.h"
 
 #import <Network/Network.h>
@@ -68,18 +69,17 @@ bool isUnreachableInterface(const char* name) {
     return false;
 }
 
-jl::remote::Response errorResponse(int status) {
-    jl::remote::Response r;
-    r.status = status;
-    r.body = jl::remote::reasonPhrase(status);
-    return r;
+// Main thread only. Never destroyed: the SDK is gone by then.
+jl::remote::Player& player() {
+    static jl::remote::Player* const instance = jl::remote::makeSdkPlayer().release();
+    return *instance;
 }
 
 jl::remote::Response indexResponse() {
     NSBundle* bundle = [NSBundle bundleForClass:[RemoteServer class]];
     NSString* path = [bundle pathForResource:@"index" ofType:@"html" inDirectory:@"web"];
     NSData* data = path ? [NSData dataWithContentsOfFile:path] : nil;
-    if (!data) return errorResponse(500);
+    if (!data) return jl::remote::errorResponse(500);
 
     jl::remote::Response r;
     r.contentType = "text/html; charset=utf-8";
@@ -105,7 +105,7 @@ void handleRequest(nw_connection_t connection, const jl::remote::Request& reques
                    const std::string& clientIp, dispatch_queue_t queue, const QueueState& state) {
     const jl::remote::Decision decision = jl::remote::decide(request, clientIp, state.token);
     if (decision.errorStatus != 0) {
-        sendAndClose(connection, errorResponse(decision.errorStatus));
+        sendAndClose(connection, jl::remote::errorResponse(decision.errorStatus));
         return;
     }
     if (decision.route == jl::remote::Route::Index) {
@@ -119,8 +119,8 @@ void handleRequest(nw_connection_t connection, const jl::remote::Request& reques
     const jl::remote::Request requestCopy = request;
     dispatch_async(dispatch_get_main_queue(), ^{
         const jl::remote::Response response = g_shuttingDown
-            ? errorResponse(503)
-            : player_bridge::execute(route, requestCopy);
+            ? jl::remote::errorResponse(503)
+            : jl::remote::execute(route, requestCopy, player());
         dispatch_async(queue, ^{ sendAndClose(connection, response); });
     });
 }
@@ -147,7 +147,7 @@ void receive(nw_connection_t connection, std::shared_ptr<std::string> buffer,
                     else receive(connection, buffer, clientIp, queue, state);
                     break;
                 case jl::remote::ParseStatus::Error:
-                    sendAndClose(connection, errorResponse(parsed.errorStatus));
+                    sendAndClose(connection, jl::remote::errorResponse(parsed.errorStatus));
                     break;
                 case jl::remote::ParseStatus::Complete:
                     handleRequest(connection, parsed.request, clientIp, queue, *state);

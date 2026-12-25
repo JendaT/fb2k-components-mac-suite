@@ -4,7 +4,7 @@
 //
 //  HTTP listener (Network.framework) that serves the web UI and the JSON API.
 //  One request per connection; requests are parsed and access-checked on the
-//  server queue, player work runs on the main thread (PlayerBridge).
+//  server queue, player work runs on the main thread (remote/PlayerApi.h).
 //
 
 #pragma once
