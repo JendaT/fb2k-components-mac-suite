@@ -5,12 +5,13 @@
 
 #import "SpectrogramController.h"
 #include "../../../../shared/PixelSnap.h"
-#include "../Core/ShellHostParams.h"
 #include "../Core/SpectrogramCore.h"
 #include "../Core/SpectrogramVdsp.h"
 #include "../Integration/SpectrogramServices.h"
 #include "../Integration/SpectrogramSource.h"
+#include "spectrogram/SlotPresentation.h"
 #include "spectrogram/fb2k/SpectrogramIds.h"
+#import "Bridge.h"
 #include <memory>
 #include <vector>
 #include <mutex>
@@ -40,7 +41,7 @@ namespace {
     SpectrogramClock _clock;
     // From the host's parameters at init; never saved, never changed by a
     // settings reload. Classic unless JL Shell hosts the panel.
-    spectrogram_host::SlotPresentation _presentation;
+    jl::spectrogram::SlotPresentation _presentation;
     jl::SettingsChanged::Token _settingsChanged;
 }
 @property (nonatomic, readwrite) SpectrogramView *spectrogramView;
@@ -143,7 +144,7 @@ namespace {
     if (self) {
         _engine = std::make_unique<SpectrogramEngine>(spectrogramVdspLevels);
         _source = std::make_unique<SpectrogramSource>();
-        _presentation = spectrogram_host::presentationFor(spectrogram_host::fromParameters(parameters));
+        _presentation = jl::spectrogram::presentationFor(jl::hostSlot(jl::hostParameters(parameters)));
     }
     return self;
 }

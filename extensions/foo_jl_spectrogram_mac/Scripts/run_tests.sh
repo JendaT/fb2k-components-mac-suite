@@ -102,7 +102,7 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp;
     echo "==> Compiling unit tests ($module)..."
     if [[ "$test_file" == *.mm ]]; then
         core_cxx -x objective-c++ "$CORE_TARGET" -std=gnu++20 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
-            -I "$PROJECT_DIR/Tests/stubs" \
+            -I "$PROJECT_DIR/Tests/stubs" -DJL_OBJC_PREFIX=foo_jl_spectrogram \
             "${sources[@]}" \
             -framework Foundation \
             -o "$out"
