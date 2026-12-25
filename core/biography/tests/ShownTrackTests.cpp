@@ -6,12 +6,12 @@ namespace {
 const std::string kA = "a0000000-0000-0000-0000-000000000000", kB = "b0000000-0000-0000-0000-000000000000";
 
 // "A a0000000 + B", with the first part of the IDs.
-std::string artists(const ArtistQuery& q) {
+std::string shown(const ArtistQuery& q) {
     std::string out;
     for (const auto& a : q.artists) out += (out.empty() ? "" : " + ") + a.name + (a.mbid ? " " + a.mbid->substr(0, 8) : "");
     return out;
 }
-std::string artists(std::vector<Tag> tags) { return artists(artistQuery(readerOf(std::move(tags)))); }
+std::string artists(std::vector<Tag> tags) { return shown(artistQuery(readerOf(std::move(tags)))); }
 }
 
 TEST(the_track) {
@@ -81,10 +81,10 @@ TEST(album_and_title) {
 }
 
 TEST(what_a_stream_says) {
-    const auto stream = [](std::vector<Tag> tags) { const ArtistQuery q = streamQuery(readerOf(std::move(tags))); return artists(q) + " | " + q.title; };
+    const auto stream = [](std::vector<Tag> tags) { const ArtistQuery q = streamQuery(readerOf(std::move(tags))); return shown(q) + " | " + q.title; };
     CHECK_EQ(stream({{"TITLE", {"Singer - A Song - Live"}}}), "Singer | A Song - Live");
     CHECK_EQ(stream({{"TITLE", {"Singer - A Song"}}, {"ARTIST", {"Other"}}}), "Other | Singer - A Song");
     CHECK_EQ(stream({{"TITLE", {"Jay-Z"}}}), " | Jay-Z");
     CHECK_EQ(stream({{"TITLE", {" - A Song"}}}), " |  - A Song");
-    CHECK_EQ(artists(artistQuery(readerOf({{"TITLE", {"Singer - A Song"}}}))), "");
+    CHECK_EQ(shown(artistQuery(readerOf({{"TITLE", {"Singer - A Song"}}}))), "");
 }
