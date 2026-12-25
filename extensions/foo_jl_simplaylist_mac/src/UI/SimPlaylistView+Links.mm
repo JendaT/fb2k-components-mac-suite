@@ -156,7 +156,7 @@ static std::optional<BrowserLinks::InputEvent> inputEvent(NSEventType type) {
 
 - (void)links_scrolled:(NSEvent *)event {
     ListViewHost host(self);
-    _links.sawWheel(host, _edit, {.dx = event.scrollingDeltaX, .dy = event.scrollingDeltaY,
+    _links.sawWheel(host, _edit, {.dx = -event.scrollingDeltaX, .dy = -event.scrollingDeltaY,
                                   .precise = static_cast<bool>(event.hasPreciseScrollingDeltas)});
 }
 

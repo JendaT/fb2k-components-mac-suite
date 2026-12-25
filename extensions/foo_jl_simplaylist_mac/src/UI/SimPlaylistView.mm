@@ -1625,7 +1625,8 @@ static CGImageRef albumGlowMask() {
     // its end, Ctrl pressed partway or not, so it sees the gesture's end and its momentum's and ends its live scroll,
     // which the controller's knob test reads (S23). A Ctrl gesture and a wheel go as before (WheelRoute.h).
     simplaylist::ListViewHost host(self);
-    const jl::WheelInput wheel{.dx = event.scrollingDeltaX, .dy = event.scrollingDeltaY,
+    // AppKit's deltas are above 0 towards the start, a WheelInput's towards the end.
+    const jl::WheelInput wheel{.dx = -event.scrollingDeltaX, .dy = -event.scrollingDeltaY,
                                .precise = static_cast<bool>(event.hasPreciseScrollingDeltas),
                                .momentum = event.momentumPhase != NSEventPhaseNone,
                                .modifiers = jl::modifiers(event.modifierFlags)};

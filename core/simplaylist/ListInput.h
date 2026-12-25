@@ -96,7 +96,7 @@ public:
     std::optional<ListCommand> command(const KeyInput &input) const;
     // False: the key is another's.
     bool key(ListHost &host, const KeyInput &input) const;
-    // False: the view scrolls.
+    // dy above 0 is towards the list's end, which makes the group column narrower. False: the view scrolls.
     bool wheel(ListHost &host, WheelPhase phase, const WheelInput &input);
 
 private:

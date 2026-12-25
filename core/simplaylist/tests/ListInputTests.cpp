@@ -254,7 +254,7 @@ void testOtherSystemsKeys() {
     input.key(view, {.key = Key::Return, .modifiers = ModAlt});
     HEARD(view, "activate:2");
     view.groupWidth = 100;
-    CHECK(input.wheel(view, WheelPhase::None, {.dy = 1, .modifiers = ModShift}), "resizes");
+    CHECK(input.wheel(view, WheelPhase::None, {.dy = -1, .modifiers = ModShift}), "resizes");
     HEARD(view, "width:110");
 }
 
@@ -288,25 +288,25 @@ void testWheel() {
     const auto wheel = [&](WheelPhase phase, double dy, bool precise, unsigned modifiers) {
         return input.wheel(view, phase, {.dy = dy, .precise = precise, .modifiers = modifiers});
     };
-    CHECK(!wheel(WheelPhase::None, 3, false, ModMacControl), "no column to resize");
+    CHECK(!wheel(WheelPhase::None, -3, false, ModMacControl), "no column to resize");
     view.groupWidth = 100;
-    CHECK(!wheel(WheelPhase::None, 3, false, 0), "a scroll");
-    CHECK(wheel(WheelPhase::None, 3, false, ModMacControl), "a line is ten points");
+    CHECK(!wheel(WheelPhase::None, -3, false, 0), "a scroll");
+    CHECK(wheel(WheelPhase::None, -3, false, ModMacControl), "a line is ten points");
     HEARD(view, "width:130");
-    CHECK(wheel(WheelPhase::Began, -20, true, ModMacControl), "a point half of one");
+    CHECK(wheel(WheelPhase::Began, 20, true, ModMacControl), "a point half of one");
     HEARD(view, "width:120");
-    wheel(WheelPhase::Changed, -400, true, ModMacControl);
+    wheel(WheelPhase::Changed, 400, true, ModMacControl);
     HEARD(view, "width:40");
-    CHECK(wheel(WheelPhase::Changed, -400, true, ModMacControl), "at the end of its way");
+    CHECK(wheel(WheelPhase::Changed, 400, true, ModMacControl), "at the end of its way");
     HEARD(view, "");
-    wheel(WheelPhase::Changed, 4000, true, ModMacControl);
+    wheel(WheelPhase::Changed, -4000, true, ModMacControl);
     HEARD(view, "width:300");
     view.redrawsHeard = true;
-    wheel(WheelPhase::Changed, -20, true, ModMacControl);
+    wheel(WheelPhase::Changed, 20, true, ModMacControl);
     HEARD(view, "width:290 redraw");
     view.redrawsHeard = false;
-    wheel(WheelPhase::Began, 1, true, 0);
-    CHECK(!wheel(WheelPhase::Changed, 1, true, ModMacControl), "a scroll stays one");
+    wheel(WheelPhase::Began, -1, true, 0);
+    CHECK(!wheel(WheelPhase::Changed, -1, true, ModMacControl), "a scroll stays one");
 }
 
 }  // namespace

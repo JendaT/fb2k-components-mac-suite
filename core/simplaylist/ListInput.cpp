@@ -143,7 +143,7 @@ void ListInput::release(ListHost &host, int clicks) {
 bool ListInput::wheel(ListHost &host, WheelPhase phase, const WheelInput &input) {
     const double width = host.groupColumn();
     if (!m_route.resizes(phase, input.momentum, (input.modifiers & m_keys.resizeColumn) != 0 && width > 0)) return false;
-    const double wanted = std::clamp(width + input.dy * (input.precise ? kPerPoint : kPerLine), kNarrowestColumn, kWidestColumn);
+    const double wanted = std::clamp(width - input.dy * (input.precise ? kPerPoint : kPerLine), kNarrowestColumn, kWidestColumn);
     if (wanted != width) {
         host.resizeGroupColumn(wanted);
         host.redraw();
