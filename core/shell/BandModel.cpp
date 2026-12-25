@@ -51,6 +51,24 @@ std::optional<BandModel> bandOn(const ShellPlan& plan, Edge edge) {
     return band;
 }
 
+BandChanges reconcileBands(const std::vector<BandModel>& there, const ShellPlan& plan) {
+    BandChanges changes;
+    bool kept[2] = {};
+    const Edge edges[] = {Edge::Top, Edge::Bottom};
+    for (std::size_t i = 0; i < there.size(); ++i) {
+        if (bandOn(plan, there[i].edge).value_or(BandModel{}).holds(there[i])) {
+            kept[there[i].edge == Edge::Top ? 0 : 1] = true;
+        } else {
+            changes.remove.push_back(i);
+        }
+    }
+    for (int i = 0; i < 2; ++i) {
+        if (kept[i]) continue;
+        if (auto band = bandOn(plan, edges[i])) changes.create.push_back(std::move(*band));
+    }
+    return changes;
+}
+
 std::string bandStyleText(const BandStyle& style) {
     std::string text = surfaceName(style.surface);
     if (style.clear) text += ", clear";
