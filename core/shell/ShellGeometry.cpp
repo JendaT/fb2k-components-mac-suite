@@ -62,12 +62,11 @@ double topOffset(double safeAreaTop) {
 
 namespace {
 
-/// A band on `edge`: a region of `plan` placed on it.
+}  // namespace
+
 bool hasBand(const ShellPlan& plan, Edge edge) {
     return (plan.controls && plan.controlsEdge == edge) || (plan.seekbar && plan.seekbarEdge == edge);
 }
-
-}  // namespace
 
 double splitHeightFor(const ShellPlan& plan, double rootHeight, double safeAreaTop, double topStrip, bool idle) {
     double top = 0;

@@ -27,8 +27,7 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "shell/ShellLook.h"
-#include "shell/ShellPlan.h"
+#include "shell/BandModel.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -50,22 +49,11 @@ NSLayoutGuide* _Nullable JLShellTopRowGuide(NSView* root);
 NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* root);
 
 @interface JLShellBandViewController : NSViewController
-/// `controls` and `seekbar` are layout names; nil leaves that region out.
-/// Together, the controls get kControlsWidth and the seekbar the rest;
-/// one region alone spans the band.
-- (instancetype)initWithControls:(nullable NSString*)controls
-                         seekbar:(nullable NSString*)seekbar
-                            edge:(jl::shell::Edge)edge
-                           style:(const jl::shell::BandStyle&)style;
-/// A column footer holding `controls`; `column` names it in log lines
-/// ("sidebar footer").
-- (instancetype)initFooterWithControls:(NSString*)controls
-                                column:(jl::shell::Column)column
-                                 style:(const jl::shell::BandStyle&)style;
+/// What the band holds, and where. Together, the controls get kControlsWidth
+/// and the seekbar the rest; one region alone spans the band.
+- (instancetype)initWithModel:(const jl::shell::BandModel&)model style:(const jl::shell::BandStyle&)style;
+@property (nonatomic, readonly) const jl::shell::BandModel& model;
 @property (nonatomic, readonly) jl::shell::Edge edge;  // Bottom for a footer
-@property (nonatomic, readonly, getter=isFooter) BOOL footer;
-/// The band holds exactly these regions (nil or empty for none).
-- (BOOL)holdsControls:(nullable NSString*)controls seekbar:(nullable NSString*)seekbar;
 /// The surface, its radius and Clear flag. Setting another style replaces
 /// subview 0 only.
 @property (nonatomic) jl::shell::BandStyle style;

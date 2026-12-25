@@ -8,22 +8,13 @@
 
 #import <QuartzCore/QuartzCore.h>
 
+#include "Bridge.h"
 #include "shell/FrameStats.h"
-
-// How long after the last resize step an interaction counts as finished.
-static const CFTimeInterval kIdleTimeout = 0.35;
-// Interactions shorter than this many measured frames are not reported.
-static const size_t kMinimumFrames = 3;
 
 @implementation JLShellFrameMeter {
     __weak NSView* _view;
-    jl::shell::FrameStats _stats;
-    id _ticker;                      // CADisplayLink (macOS 14+) or NSTimer
-    CFTimeInterval _lastActivity;
-    CFTimeInterval _previousTick;
-    CFTimeInterval _expectedInterval;
-    NSString* _source;
-    BOOL _running;
+    jl::shell::FrameMeterSession _session;
+    id _ticker;  // CADisplayLink (macOS 14+) or NSTimer
 }
 
 - (instancetype)initWithView:(NSView*)view {
@@ -38,20 +29,13 @@ static const size_t kMinimumFrames = 3;
 }
 
 - (void)noteActivity:(NSString*)source {
-    _lastActivity = CACurrentMediaTime();
-    if (_running) return;
+    if (_session.note(CACurrentMediaTime())) return;
 
     NSView* view = _view;
     NSWindow* window = view.window;
     if (!view || !window) return;
 
-    _running = YES;
-    _source = [source copy];
-    _stats.reset();
-    _previousTick = _lastActivity;
-
-    NSInteger fps = window.screen.maximumFramesPerSecond;
-    _expectedInterval = 1.0 / (double)(fps > 0 ? fps : 60);
+    _session.begin(jl::str(source), (int)window.screen.maximumFramesPerSecond);
 
     if (@available(macOS 14.0, *)) {
         CADisplayLink* link = [view displayLinkWithTarget:self selector:@selector(tick:)];
@@ -69,38 +53,14 @@ static const size_t kMinimumFrames = 3;
 }
 
 - (void)tick:(id)sender {
-    if (!_running) return;
-    const CFTimeInterval now = CACurrentMediaTime();
-
-    // Count the interval only if a resize step happened inside it: idle
-    // pauses mid-drag would otherwise dilute the numbers.
-    if (_lastActivity > _previousTick) {
-        _stats.addInterval(now - _previousTick);
-    }
-    _previousTick = now;
-
-    if (now - _lastActivity > kIdleTimeout) {
-        [self finish];
-    }
-}
-
-- (void)finish {
+    if (!_session.tick(CACurrentMediaTime())) return;
     [self invalidateTicker];
-    _running = NO;
-
-    const jl::shell::FrameSummary s = _stats.summarize(_expectedInterval);
-    if (s.frames < kMinimumFrames) return;
-
-    JLShellLog([NSString stringWithFormat:
-        @"%@: %.2f s, %zu frames, %.1f fps on a %.0f Hz display; p95 %.1f ms, worst %.1f ms, %zu slow (> %.1f ms)",
-        _source, s.durationSec, s.frames, s.meanFps,
-        1000.0 / s.expectedIntervalMs, s.p95IntervalMs, s.worstIntervalMs,
-        s.slowFrames, s.expectedIntervalMs * 1.5]);
+    if (const auto text = _session.report()) JLShellLog(jl::ns(*text));
 }
 
 - (void)stop {
     [self invalidateTicker];
-    _running = NO;
+    _session.stop();
 }
 
 - (void)invalidateTicker {

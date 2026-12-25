@@ -5,7 +5,7 @@
 //  Rules for the content pages that come from SimPlaylist 2.1's Browser page
 //  (jl_search, the "SimPlaylist with Browser" choice).
 //  tests/ShellPagesTests.cpp covers them. ColumnContents,
-//  UI/JLShellController and Integration/ActivePlaylistWatch apply them.
+//  ActivePlaylistWatch and the shell's view apply them.
 //
 //  - S2: in a layout with a Browser page, the visualisation pane's fold is
 //    kept per content page. A page with no fold of its own uses pane_open,
@@ -113,6 +113,27 @@ struct ActivationFacts {
 /// other playlist while the Browser page shows; nothing with Browsing off
 /// or without a Browser page.
 PageSwitch pageForActivePlaylist(const ActivationFacts& facts);
+
+/// The content pages as they show, and what S4 and S5 do with them.
+struct ShownPages {
+    std::vector<std::string> elements;
+    int selected = -1;
+    bool covered = false;  // an overlay is over them
+};
+
+/// S4: the Browser page's index, or -1 without one or if it shows already.
+int requestedBrowserPage(const ShownPages& pages);
+
+/// S5: the page to show and its index, or None and -1.
+struct PageChoice {
+    PageSwitch page = PageSwitch::None;
+    int index = -1;
+};
+PageChoice activePlaylistPage(const ShownPages& pages, bool toBrowser, bool browsingOn);
+
+/// The log lines, `shown` false if the pages hadn't loaded yet.
+std::string browserRequestText(bool shown);
+std::string pageChoiceText(PageSwitch page, bool shown);
 
 /// A change made while a mouse button was down, applied at mouse-up only if
 /// it still holds: the playlist active then (none for no active playlist)

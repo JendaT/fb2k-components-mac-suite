@@ -126,4 +126,33 @@ bool deferredChangeHolds(const std::optional<GuidBytes>& before, const std::opti
     return before != now;
 }
 
+int requestedBrowserPage(const ShownPages& pages) {
+    const int index = browserPageIndex(pages.elements);
+    return index >= 0 && pages.selected == index && !pages.covered ? -1 : index;
+}
+
+PageChoice activePlaylistPage(const ShownPages& pages, bool toBrowser, bool browsingOn) {
+    const int browser = browserPageIndex(pages.elements);
+    const int playlist = playlistPageIndex(pages.elements);
+    const PageSwitch page = pageForActivePlaylist({
+        .browsingOn = browsingOn,
+        .toBrowserPlaylist = toBrowser,
+        .hasBrowserPage = browser >= 0,
+        .hasPlaylistPage = playlist >= 0,
+        .browserPageShown = browser >= 0 && pages.selected == browser && !pages.covered,
+    });
+    return {page, page == PageSwitch::Browser ? browser : page == PageSwitch::Playlist ? playlist : -1};
+}
+
+std::string browserRequestText(bool shown) {
+    return shown ? "Cmd+Shift+F: Browser page" : "Cmd+Shift+F: Browser page not shown; the pages haven't loaded yet";
+}
+
+std::string pageChoiceText(PageSwitch page, bool shown) {
+    if (page == PageSwitch::None) return {};
+    return std::string(page == PageSwitch::Browser ? "active playlist: the Browser playlist; Browser page"
+                                                   : "active playlist: another playlist; Playlist page") +
+           (shown ? "" : " not shown, the pages haven't loaded yet");
+}
+
 JL_COMPONENT_END

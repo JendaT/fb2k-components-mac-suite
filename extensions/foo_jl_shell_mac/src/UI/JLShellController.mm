@@ -4,7 +4,6 @@
 //
 
 #import "JLShellController.h"
-#import "../Integration/ActivePlaylistWatch.h"
 #import "JLShellColumn.h"
 #import "JLShellFrameMeter.h"
 #import "JLShellGapSplitView.h"
@@ -27,7 +26,9 @@
 #include "shell/ShellPages.h"
 #include "shell/ShellPlan.h"
 #include "shell/ShellSettings.h"
+#include "shell/TopRow.h"
 #include "../Integration/ComponentInfo.h"
+#include "shell/fb2k/SdkPlaylists.h"
 #include "shell/fb2k/ShellContext.h"
 #include "../../../../shared/jl_search_page.h"
 
@@ -151,21 +152,6 @@ static NSString* JLShellControlsText(const jl::shell::ShellPlan& plan, jl::shell
         return [NSString stringWithFormat:present ? @"%@ (bar; %@ hidden)" : @"%@ (bar; no %@)", name, sideName];
     }
     return [name stringByAppendingString:@" (bar)"];
-}
-
-/// The layout names `plan` puts in the band on `edge`; nil for none.
-static NSString* JLShellControlsOnEdge(const jl::shell::ShellPlan& plan, jl::shell::Edge edge) {
-    return (plan.controls && plan.controlsEdge == edge) ? JLShellString(plan.controls->element) : nil;
-}
-
-static NSString* JLShellSeekbarOnEdge(const jl::shell::ShellPlan& plan, jl::shell::Edge edge) {
-    return (plan.seekbar && plan.seekbarEdge == edge) ? JLShellString(plan.seekbar->element) : nil;
-}
-
-/// `plan` puts a region in the top band.
-static BOOL JLShellHasTopBand(const jl::shell::ShellPlan& plan) {
-    return (plan.seekbar && plan.seekbarEdge == jl::shell::Edge::Top) ||
-           (plan.controls && plan.controlsEdge == jl::shell::Edge::Top);
 }
 
 /// "glass", "glass (no Liquid Glass)", "solid", "solid (reduce transparency)";
@@ -349,8 +335,25 @@ static void JLShellShowPreferences(void) {
 
 #pragma mark - Controller
 
-@interface JLShellController () <JLShellRootViewDelegate, JLShellMenuProvider, JLShellActivePlaylistFollower>
+@interface JLShellController () <JLShellRootViewDelegate, JLShellMenuProvider>
 @end
+
+@interface JLShellController ()
+- (void)activePlaylistChangedToBrowser:(BOOL)toBrowser browsingOn:(BOOL)browsingOn;
+@end
+
+namespace {
+class PlaylistFollower final : public jl::shell::ActivePlaylistFollower {
+public:
+    explicit PlaylistFollower(JLShellController* owner) : _owner(owner) {}
+    void activePlaylistChanged(bool toBrowser, bool browsingOn) override {
+        [_owner activePlaylistChangedToBrowser:toBrowser browsingOn:browsingOn];
+    }
+
+private:
+    __weak JLShellController* _owner;
+};
+}  // namespace
 
 @implementation JLShellController {
     NSDictionary<NSString*, NSString*>* _params;
@@ -385,15 +388,11 @@ static void JLShellShowPreferences(void) {
     BOOL _controlsSideRefreshPending;  // a resize: the side holding the controls follows next turn
     BOOL _openPaneAfterApply; // a pane mode chosen from a menu opens the pane once applied
     BOOL _chromeLogPending;   // meter=1: a measurement line is scheduled
-    // The Compact titlebar's top row (P13c), as updateTopRowChromeFor: last set it.
+    // The Compact titlebar's top row (P13c).
     JLShellOutputButton* _outputButton;  // the corner button, Compact only
     BOOL _playerStopped;
-    BOOL _compactRows;
-    CGFloat _compactStrip;       // the top band's strip, 0 without one
-    CGFloat _lightsRoom;         // the first column's room for the window buttons
-    CGFloat _windowedSafeTop;    // the titlebar's height outside full screen, last measured; 0 for none yet
-    CGFloat _windowedLightsMid;  // the window buttons' mid line from the root's top, outside full screen
-    NSString* _topRowText;       // the last logged state
+    jl::shell::TopRow _topRow;
+    std::unique_ptr<PlaylistFollower> _playlistFollower;
     jl::SettingsChanged::Token _settingsToken;
     jl::ObserverList<>::Token _compactAgainToken;
     jl::ObserverList<>::Token _playbackToken;
@@ -410,7 +409,7 @@ static void JLShellShowPreferences(void) {
 }
 
 - (void)dealloc {
-    JLShellFollowActivePlaylist(self, NO);
+    [self followActivePlaylist:NO];
     [NSNotificationCenter.defaultCenter removeObserver:self];
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
     [_outputButton tearDown];
@@ -451,7 +450,7 @@ static void JLShellShowPreferences(void) {
     // Window mode: the canvas behind everything (tabs mode has none).
     if (!_plan.tabs) {
         _canvas = [[JLShellCanvasView alloc] initWithFrame:root.bounds look:_look.look];
-        _canvas.dragsWindow = _compactRows;
+        _canvas.dragsWindow = _topRow.compact();
         [root addSubview:_canvas positioned:NSWindowBelow relativeTo:nil];
     }
     if (!_plan.tabs) {
@@ -724,7 +723,7 @@ static void JLShellShowPreferences(void) {
     JLShellBandViewController* top = nil;
     JLShellBandViewController* bottom = nil;
     for (JLShellBandViewController* band in [_bands copy]) {
-        if ([band holdsControls:JLShellControlsOnEdge(plan, band.edge) seekbar:JLShellSeekbarOnEdge(plan, band.edge)]) {
+        if (jl::shell::bandOn(plan, band.edge).value_or(jl::shell::BandModel{}).holds(band.model)) {
             if (band.edge == jl::shell::Edge::Top) {
                 top = band;
             } else {
@@ -763,17 +762,13 @@ static void JLShellShowPreferences(void) {
 /// The band for the regions `plan` puts on `edge`, placed in the root; nil
 /// when none is there.
 - (nullable JLShellBandViewController*)addBandOnEdge:(jl::shell::Edge)edge plan:(const jl::shell::ShellPlan&)plan {
-    NSString* controls = JLShellControlsOnEdge(plan, edge);
-    NSString* seekbar = JLShellSeekbarOnEdge(plan, edge);
-    if (!controls && !seekbar) return nil;
-    JLShellBandViewController* band = [[JLShellBandViewController alloc] initWithControls:controls
-                                                                                  seekbar:seekbar
-                                                                                     edge:edge
-                                                                                    style:[self bandStyleFor:plan]];
+    const auto model = jl::shell::bandOn(plan, edge);
+    if (!model) return nil;
+    JLShellBandViewController* band = [[JLShellBandViewController alloc] initWithModel:*model style:[self bandStyleFor:plan]];
     // Created with Compact's current strip and dragging (P13c).
     band.idleWaveform = _playerStopped && edge == jl::shell::Edge::Top;
-    band.compactStrip = edge == jl::shell::Edge::Top ? _compactStrip : 0;
-    band.dragsWindow = _compactRows && edge == jl::shell::Edge::Top;
+    band.compactStrip = edge == jl::shell::Edge::Top ? _topRow.strip() : 0;
+    band.dragsWindow = _topRow.compact() && edge == jl::shell::Edge::Top;
     [self addChildViewController:band];
     [band placeInView:self.view];
     [_bands addObject:band];
@@ -803,9 +798,8 @@ static void JLShellShowPreferences(void) {
     if (!fold || (_footerBand && _footerFold == fold)) return;
     if (_footerBand) [self detachControlsFooter];
     JLShellBandViewController* band =
-        [[JLShellBandViewController alloc] initFooterWithControls:JLShellString(plan.controls->element)
-                                                           column:plan.controlsColumn
-                                                            style:[self bandStyleFor:plan]];
+        [[JLShellBandViewController alloc] initWithModel:{.controls = plan.controls->element, .footer = plan.controlsColumn}
+                                                   style:[self bandStyleFor:plan]];
     // Hosts the controls now; an open bottom is fitted to the column this
     // plan gives first (before the window point nothing is prepared to fit).
     [fold setFooterBand:band column:[self columnHeightFor:plan]];
@@ -1132,7 +1126,7 @@ static void JLShellShowPreferences(void) {
     _look = look;
     if (canvasChanged) {
         JLShellCanvasView* canvas = [[JLShellCanvasView alloc] initWithFrame:self.view.bounds look:look.look];
-        canvas.dragsWindow = _compactRows;  // a new canvas keeps Compact's gap dragging
+        canvas.dragsWindow = _topRow.compact();  // a new canvas keeps Compact's gap dragging
         if (_canvas) {
             [self.view replaceSubview:_canvas with:canvas];
         } else {
@@ -1194,11 +1188,6 @@ static NSSize JLShellNotchSize(const jl::shell::Notch& notch) {
     return notch.empty() ? NSZeroSize : NSMakeSize(notch.width, notch.depth);
 }
 
-/// For log lines: "69x23", or "none".
-static NSString* JLShellNotchText(const jl::shell::Notch& notch) {
-    return notch.empty() ? @"none" : [NSString stringWithFormat:@"%.0fx%.0f", notch.width, notch.depth];
-}
-
 /// The titlebar's height above the root's top: what the root's safe-area
 /// top is, measured from the window so it is current before layout.
 - (CGFloat)measuredSafeTop {
@@ -1217,14 +1206,6 @@ static NSString* JLShellNotchText(const jl::shell::Notch& notch) {
     return r;
 }
 
-/// The strip `plan`'s top band gets under Compact: compactStrip of the
-/// windowed titlebar height last measured; 0 without Compact or a top band.
-- (CGFloat)compactStripFor:(const jl::shell::ShellPlan&)plan compact:(BOOL)compact {
-    if (!compact || !JLShellHasTopBand(plan)) return 0;
-    const CGFloat titlebar = _windowedSafeTop > 0 ? _windowedSafeTop : 32;  // 32: measured on macOS 27, before any measurement
-    return jl::shell::compactStrip(titlebar);
-}
-
 /// The height of the outer split (every column) for `plan` in the root
 /// now, with the top row updateTopRowChromeFor: gives it: under Compact at
 /// kGap with the top band's strip (in full screen too), otherwise below the
@@ -1234,14 +1215,14 @@ static NSString* JLShellNotchText(const jl::shell::Notch& notch) {
     NSWindow* window = root.window;
     const BOOL compact = window && [JLShellWindowChrome chromeOfWindow:window].compact;
     return jl::shell::splitHeightFor(plan, NSHeight(root.bounds), compact ? 0 : [self measuredSafeTop],
-                                   [self compactStripFor:plan compact:compact], _playerStopped);
+                                   _topRow.stripFor(plan, compact), _playerStopped);
 }
 
 - (void)playbackChanged {
     const BOOL stopped = playerStopped();
     if (_playerStopped == stopped) return;
     _playerStopped = stopped;
-    if (!JLShellHasTopBand(_plan)) return;
+    if (!jl::shell::hasBand(_plan, jl::shell::Edge::Top)) return;
     [self fitFoldsForPlan:_plan];
     for (JLShellBandViewController* band in _bands) band.idleWaveform = stopped;
 }
@@ -1256,171 +1237,89 @@ static NSString* JLShellNotchText(const jl::shell::Notch& notch) {
     [self updateTopRowChromeFor:_plan];
 }
 
-/// Puts Compact's top row in place for `plan` (idempotent; logs only on a
-/// change), from the window's effective titlebar and measured buttons:
-/// - the top-row guide at kGap (Compact) or below the safe area;
-/// - with a top band: its strip (compactStrip of the windowed titlebar
-///   height), dragging, and the corner button in the strip, level with the
-///   window buttons;
-/// - otherwise the columns: forced headers that drag, the first visible
-///   column's header keeping room for the window buttons, the last one's
-///   holding the corner button;
-/// - the notches (P15): the top band's outline curves around the window
-///   buttons and the corner button; without a band, the first visible
-///   column's top panel around the buttons and the last one's around the
-///   corner button (one column: both, as deep as the deeper one), each
-///   page area rounded where a notch's curve reaches it;
-/// - the gaps drag.
-/// Not Compact (or yielded): all of it off, the button dropped.
+/// Puts Compact's top row in place for `plan` (core/shell/TopRow.h);
+/// idempotent, and logs only a change.
 - (void)updateTopRowChromeFor:(const jl::shell::ShellPlan&)plan {
     if (plan.tabs || !_split || !self.isViewLoaded) return;
     JLShellRootView* root = (JLShellRootView*)self.view;
     NSWindow* window = root.window;
     JLShellWindowChrome* chrome = window ? [JLShellWindowChrome chromeOfWindow:window] : nil;
-    const BOOL compact = chrome.compact;
-    const BOOL fullScreen = chrome.fullScreen;
-    const BOOL topBand = JLShellHasTopBand(plan);
 
-    // Measured outside full screen only: in full screen the strip keeps its
-    // windowed height and the button its place.
-    NSRect zoom = NSZeroRect;
-    if (compact && !fullScreen) {
-        const CGFloat safeTop = [self measuredSafeTop];
-        if (safeTop > 0) _windowedSafeTop = safeTop;
-        if (!NSIsEmptyRect(chrome.zoomButtonFrame) && !chrome.buttonsHidden) {
-            zoom = [self rootTopLeftRect:chrome.zoomButtonFrame];
-            _windowedLightsMid = NSMidY(zoom);
-        }
+    JLShellBandViewController* topBand = nil;
+    for (JLShellBandViewController* band in _bands) {
+        if (band.edge == jl::shell::Edge::Top) topBand = band;
     }
-    const CGFloat strip = [self compactStripFor:plan compact:compact];
-    const CGFloat lightsRoom = compact ? jl::shell::compactLightsRoom(NSMaxX(zoom), jl::shell::kGap, fullScreen,
-                                                                    chrome.buttonsHidden || NSIsEmptyRect(zoom))
-                                       : 0;
-    // The notches (P15): from the measured zoom button and constants only,
-    // never from a panel's or the button's frame, so they are right before
-    // any layout and never go stale on a resize (R2).
-    const jl::shell::Notch lightsNotch =
-        compact ? jl::shell::compactLeadingNotch(NSMaxX(zoom), NSMaxY(zoom), fullScreen,
-                                               chrome.buttonsHidden || NSIsEmptyRect(zoom))
-                : jl::shell::Notch{};
-    // The corner button in a header: 24 tall, centred in it.
-    const jl::shell::Notch headerButtonNotch =
-        jl::shell::compactTrailingNotch(jl::shell::kHeaderHeight / 2, jl::shell::kCompactButtonHeight);
+    JLShellSideViewController* sidebar = [self sideOfItem:_sidebarItem];
+    JLShellSideViewController* inspector = [self sideOfItem:_inspectorItem];
 
-    // The split changes height with the top row: an open fold fits first
-    // (D381's class: never grow the window).
-    if (compact != _compactRows || strip != _compactStrip) {
-        [self fitFoldsForPlan:plan];
+    jl::shell::TopRowFacts facts;
+    facts.compact = chrome.compact;
+    facts.yielded = chrome.yielded;
+    facts.fullScreen = chrome.fullScreen;
+    facts.buttonsHidden = chrome.buttonsHidden;
+    facts.safeTop = [self measuredSafeTop];
+    if (chrome && !NSIsEmptyRect(chrome.zoomButtonFrame)) {
+        const NSRect zoom = [self rootTopLeftRect:chrome.zoomButtonFrame];
+        facts.zoomButton = {NSMinX(zoom), NSMinY(zoom), NSWidth(zoom), NSHeight(zoom)};
     }
-    _compactRows = compact;
-    _compactStrip = strip;
-    _lightsRoom = lightsRoom;
-    root.compactRows = compact;
-    _canvas.dragsWindow = compact;
+    facts.sidebarPages = sidebar.topPages != nil;
+    facts.middlePages = _column.pages != nil;
+    facts.inspectorPages = inspector.topPages != nil;
+    facts.bandBuilt = topBand != nil;
+    facts.radius = _look.radius;
+    const jl::shell::TopRowLayout row = _topRow.update(plan, facts);
+    if (row.heightChanges) [self fitFoldsForPlan:plan];
+
+    root.compactRows = row.compact;
+    _canvas.dragsWindow = row.compact;
 
     // The corner button lives only under Compact.
-    if (compact && !_outputButton) _outputButton = [[JLShellOutputButton alloc] init];
-    JLShellOutputButton* button = compact ? _outputButton : nil;
+    if (row.compact && !_outputButton) _outputButton = [[JLShellOutputButton alloc] init];
+    JLShellOutputButton* button = row.compact ? _outputButton : nil;
 
-    JLShellBandViewController* topBandController = nil;
-    for (JLShellBandViewController* band in _bands) {
-        if (band.edge == jl::shell::Edge::Top) topBandController = band;
-    }
-    // The columns: the sides' and the middle column's pages headers.
-    JLShellPagesViewController* sidebarPages = [self sideOfItem:_sidebarItem].topPages;
-    JLShellPagesViewController* middlePages = _column.pages;
-    JLShellPagesViewController* inspectorPages = [self sideOfItem:_inspectorItem].topPages;
-    NSMutableArray<JLShellPagesViewController*>* visible = [NSMutableArray array];
-    if (sidebarPages && plan.sidebarShown) [visible addObject:sidebarPages];
-    if (middlePages) [visible addObject:middlePages];
-    if (inspectorPages && plan.inspectorShown) [visible addObject:inspectorPages];
-    const BOOL columnsTop = compact && !topBand;
-    JLShellPagesViewController* first = columnsTop ? visible.firstObject : nil;
-    JLShellPagesViewController* last = columnsTop ? visible.lastObject : nil;
-
-    // Take the button out of every place it shouldn't be, then put it in
-    // its place (a view moving between containers never loses it).
-    NSMutableArray<JLShellPagesViewController*>* allPages = [NSMutableArray array];
-    for (JLShellPagesViewController* pages : {sidebarPages, middlePages, inspectorPages}) {
-        if (pages) [allPages addObject:pages];
-    }
-    for (JLShellPagesViewController* pages in allPages) {
-        if (pages != last && pages.cornerAccessory) pages.cornerAccessory = nil;
+    const struct {
+        JLShellPagesViewController* pages;
+        JLShellPanelViewController* panel;
+        const jl::shell::TopRowColumn& column;
+    } columns[] = {{sidebar.topPages, sidebar.topPanel, row.sidebar},
+                   {_column.pages, _column.contentPanel, row.middle},
+                   {inspector.topPages, inspector.topPanel, row.inspector}};
+    // Out of every place it shouldn't be, then into its place: moving
+    // between containers never loses the button.
+    for (const auto& it : columns) {
+        if (!it.column.holdsButton && it.pages.cornerAccessory) it.pages.cornerAccessory = nil;
     }
     for (JLShellBandViewController* band in _bands) {
-        if ((band != topBandController || !compact) && band.stripAccessory) [band setStripAccessory:nil centerFromTop:0];
+        if ((band != topBand || !row.compact) && band.stripAccessory) [band setStripAccessory:nil centerFromTop:0];
     }
-    JLShellPanelViewController* sidebarPanel = [self sideOfItem:_sidebarItem].topPanel;
-    JLShellPanelViewController* middlePanel = _column.contentPanel;
-    JLShellPanelViewController* inspectorPanel = [self sideOfItem:_inspectorItem].topPanel;
-    jl::shell::Notches firstNotches, lastNotches;  // for the log line
-    for (JLShellPagesViewController* pages in allPages) {
-        const jl::shell::Notches notches =
-            jl::shell::fitNotches(pages == first ? lightsNotch : jl::shell::Notch{},
-                                pages == last && button ? headerButtonNotch : jl::shell::Notch{}, jl::shell::kHeaderHeight);
-        if (pages == first) firstNotches = notches;
-        if (pages == last) lastNotches = notches;
-        JLShellPanelViewController* panel =
-            pages == sidebarPages ? sidebarPanel : pages == inspectorPages ? inspectorPanel : middlePanel;
-        [panel setLeadingNotch:JLShellNotchSize(notches.leading) trailingNotch:JLShellNotchSize(notches.trailing)];
-        const jl::shell::CornerRadii corners =
-            jl::shell::notchedContentCorners(_look.radius, notches.leading, notches.trailing, jl::shell::kHeaderHeight);
-        [pages setPageCornerRadiusLeading:corners.leading trailing:corners.trailing];
-        pages.forcesHeader = columnsTop;
-        pages.dragsWindow = columnsTop;
-        // The switcher and the accessory keep kCompactLightsGap clear of a notch (R5).
-        pages.leadingReserve = !notches.leading.empty() ? notches.leading.width + jl::shell::kCompactLightsGap
-                                                        : (pages == first ? lightsRoom : 0);
-        pages.trailingReserve = notches.trailing.empty() ? 0 : notches.trailing.width + jl::shell::kCompactLightsGap;
-        pages.cornerAccessory = pages == last ? button : nil;
+    for (const auto& it : columns) {
+        if (!it.pages) continue;
+        [it.panel setLeadingNotch:JLShellNotchSize(it.column.notches.leading)
+                    trailingNotch:JLShellNotchSize(it.column.notches.trailing)];
+        [it.pages setPageCornerRadiusLeading:it.column.corners.leading trailing:it.column.corners.trailing];
+        it.pages.forcesHeader = row.columnsTop;
+        it.pages.dragsWindow = row.columnsTop;
+        it.pages.leadingReserve = it.column.leadingReserve;
+        it.pages.trailingReserve = it.column.trailingReserve;
+        it.pages.cornerAccessory = it.column.holdsButton ? button : nil;
     }
-    // Level with the window buttons; the strip's middle without a measurement.
-    const CGFloat lightsMid = _windowedLightsMid > 0 ? _windowedLightsMid : jl::shell::kGap + strip / 2;
-    const jl::shell::Notches bandNotches =
-        (compact && topBand && topBandController)
-            ? jl::shell::fitNotches(lightsNotch,
-                                  jl::shell::compactTrailingNotch(lightsMid - jl::shell::kGap, jl::shell::kCompactStripButtonHeight),
-                                  strip)
-            : jl::shell::Notches{};
     for (JLShellBandViewController* band in _bands) {
-        const BOOL top = band == topBandController;
-        band.compactStrip = top ? strip : 0;
-        band.dragsWindow = compact && top;
-        [band setLeadingNotch:top ? JLShellNotchSize(bandNotches.leading) : NSZeroSize
-                trailingNotch:top ? JLShellNotchSize(bandNotches.trailing) : NSZeroSize];
+        const BOOL top = band == topBand;
+        band.compactStrip = top ? row.strip : 0;
+        band.dragsWindow = row.compact && top;
+        [band setLeadingNotch:top ? JLShellNotchSize(row.band.leading) : NSZeroSize
+                trailingNotch:top ? JLShellNotchSize(row.band.trailing) : NSZeroSize];
     }
-    if (compact && topBand && topBandController) {
-        button.buttonHeight = jl::shell::kCompactStripButtonHeight;
-        [topBandController setStripAccessory:button centerFromTop:lightsMid - jl::shell::kGap];
-    } else if (button) {
-        button.buttonHeight = jl::shell::kCompactButtonHeight;
-    }
-    if (!compact && _outputButton) {
+    button.buttonHeight = row.buttonHeight;
+    if (row.buttonInBand) [topBand setStripAccessory:button centerFromTop:row.buttonCentre];
+    if (!row.compact && _outputButton) {
         [_outputButton removeFromSuperview];
         [_outputButton tearDown];
         _outputButton = nil;
     }
 
-    // One console line per change.
-    NSString* text = nil;
-    if (!compact) {
-        text = chrome.yielded ? @"top row: below the titlebar (compact yielded)" : @"top row: below the titlebar";
-    } else if (topBand) {
-        text = [NSString stringWithFormat:@"compact top row: top band with a %.0f pt strip, shell button in the strip, notches %@ and %@%@",
-                strip, JLShellNotchText(bandNotches.leading), JLShellNotchText(bandNotches.trailing),
-                fullScreen ? @" (full screen)" : @""];
-    } else {
-        NSString* (^name)(JLShellPagesViewController*) = ^NSString*(JLShellPagesViewController* pages) {
-            return pages == sidebarPages ? @"sidebar" : pages == inspectorPages ? @"inspector" : @"middle column";
-        };
-        text = [NSString stringWithFormat:@"compact top row: columns at %.0f pt, window buttons' room %.0f pt in the %@ header, shell button in the %@ header, notches %@ and %@%@",
-                jl::shell::kGap, lightsRoom, first ? name(first) : @"no", last ? name(last) : @"no",
-                JLShellNotchText(firstNotches.leading), JLShellNotchText(lastNotches.trailing),
-                fullScreen ? @" (full screen)" : @""];
-    }
-    if (![text isEqualToString:_topRowText] && (compact || _topRowText)) {
-        _topRowText = text;
-        JLShellLog(text);
+    if (row.log) {
+        JLShellLog(jl::ns(*row.log));
         if (_plan.meter) [self scheduleChromeMeasurementLog];
     }
 }
@@ -1461,7 +1360,7 @@ static NSString* JLShellNotchText(const jl::shell::Notch& notch) {
     JLShellLog([NSString stringWithFormat:@"chrome measured: %@; root safe area top %.0f; buttons in root: close %@, miniaturize %@, zoom %@; strip %.0f, lights room %.0f, shell button %@",
                 [chrome measurementText], root.safeAreaInsets.top, [self rootRectText:chrome.closeButtonFrame],
                 [self rootRectText:chrome.miniaturizeButtonFrame], [self rootRectText:chrome.zoomButtonFrame],
-                _compactStrip, _lightsRoom, button]);
+                _topRow.strip(), _topRow.lightsRoom(), button]);
 }
 
 - (void)applySide:(BOOL)inspector target:(const jl::shell::ShellPlan&)target elementChanged:(BOOL)elementChanged {
@@ -1695,13 +1594,26 @@ static NSString* JLShellNotchText(const jl::shell::Notch& notch) {
 }
 
 /// Follows the active playlist while this shell is in a window and its
-/// plan has a Browser page (Integration/ActivePlaylistWatch.h).
+/// plan has a Browser page (core/shell/ActivePlaylistWatch.h).
 - (void)syncActivePlaylistFollowing {
     std::vector<std::string> pages;
     for (const jl::shell::Region& page : _plan.pages) pages.push_back(page.element);
     const BOOL follow = self.isViewLoaded && self.view.window != nil && jl::shell::browserPageIndex(pages) >= 0 &&
                         !jl::shell::quitState().quitting();
-    JLShellFollowActivePlaylist(self, follow);
+    [self followActivePlaylist:follow];
+}
+
+- (void)followActivePlaylist:(BOOL)follow {
+    if (!_playlistFollower) {
+        if (!follow) return;
+        _playlistFollower = std::make_unique<PlaylistFollower>(self);
+    }
+    jl::shell::activePlaylistWatch().follow(*_playlistFollower, follow == YES);
+}
+
+- (jl::shell::ShownPages)shownPages {
+    JLShellPagesViewController* pages = [self contentPages];
+    return {.elements = JLShellStrings(pages.elements), .selected = (int)pages.selectedIndex, .covered = pages.overlayCovers == YES};
 }
 
 /// SimPlaylist's Cmd+Shift+F (shared/jl_search_page.h): in this shell's
@@ -1717,49 +1629,19 @@ static NSString* JLShellNotchText(const jl::shell::Notch& notch) {
         return;
     }
     if (!self.isViewLoaded || !self.view.window || notification.object != self.view.window) return;
-    JLShellPagesViewController* pages = [self contentPages];
-    const int index = jl::shell::browserPageIndex(JLShellStrings(pages.elements));
-    if (index < 0 || (pages.selectedIndex == index && !pages.overlayCovers)) return;
-    if ([pages showPageAtIndex:index]) {
-        JLShellLog(@"Cmd+Shift+F: Browser page");
-    } else {
-        JLShellLog(@"Cmd+Shift+F: Browser page not shown; the pages haven't loaded yet");
-    }
+    const int index = jl::shell::requestedBrowserPage([self shownPages]);
+    if (index < 0) return;
+    JLShellLog(jl::ns(jl::shell::browserRequestText([[self contentPages] showPageAtIndex:index])));
 }
 
-/// S5 (core/shell/ShellPages.h, pageForActivePlaylist): the Browser playlist made
+/// S5 (core/shell/ShellPages.h, activePlaylistPage): the Browser playlist made
 /// active shows the Browser page; another one while the Browser page shows
 /// shows the Playlist page.
 - (void)activePlaylistChangedToBrowser:(BOOL)toBrowser browsingOn:(BOOL)browsingOn {
     if (!self.isViewLoaded || !self.view.window) return;
-    JLShellPagesViewController* pages = [self contentPages];
-    const std::vector<std::string> elements = JLShellStrings(pages.elements);
-    const int browser = jl::shell::browserPageIndex(elements);
-    const int playlist = jl::shell::playlistPageIndex(elements);
-    jl::shell::ActivationFacts facts;
-    facts.browsingOn = browsingOn;
-    facts.toBrowserPlaylist = toBrowser;
-    facts.hasBrowserPage = browser >= 0;
-    facts.hasPlaylistPage = playlist >= 0;
-    facts.browserPageShown = browser >= 0 && pages.selectedIndex == browser && !pages.overlayCovers;
-    switch (jl::shell::pageForActivePlaylist(facts)) {
-        case jl::shell::PageSwitch::Browser:
-            if ([pages showPageAtIndex:browser]) {
-                JLShellLog(@"active playlist: the Browser playlist; Browser page");
-            } else {
-                JLShellLog(@"active playlist: the Browser playlist; Browser page not shown, the pages haven't loaded yet");
-            }
-            break;
-        case jl::shell::PageSwitch::Playlist:
-            if ([pages showPageAtIndex:playlist]) {
-                JLShellLog(@"active playlist: another playlist; Playlist page");
-            } else {
-                JLShellLog(@"active playlist: another playlist; Playlist page not shown, the pages haven't loaded yet");
-            }
-            break;
-        case jl::shell::PageSwitch::None:
-            break;
-    }
+    const jl::shell::PageChoice choice = jl::shell::activePlaylistPage([self shownPages], toBrowser, browsingOn);
+    if (choice.page == jl::shell::PageSwitch::None) return;
+    JLShellLog(jl::ns(jl::shell::pageChoiceText(choice.page, [[self contentPages] showPageAtIndex:choice.index])));
 }
 
 #pragma mark - JLShellRootViewDelegate

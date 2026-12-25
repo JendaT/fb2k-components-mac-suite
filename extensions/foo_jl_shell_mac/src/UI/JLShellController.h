@@ -45,7 +45,7 @@
 //  SimPlaylist's Cmd+Shift+F request (shared/jl_search_page.h) shows it in
 //  the window it names (S4); while the shell is in a window with one, the
 //  active playlist's changes move between it and the Playlist page (S5,
-//  Integration/ActivePlaylistWatch.h).
+//  core/shell/ActivePlaylistWatch.h).
 //
 //  Layout parameters (all optional):
 //    mode=window|tabs            default window

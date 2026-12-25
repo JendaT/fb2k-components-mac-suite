@@ -243,3 +243,36 @@ TEST(DeferredChangeHolds) {
     CHECK(deferredChangeHolds(a, std::nullopt));
     CHECK(!deferredChangeHolds(std::nullopt, std::nullopt));
 }
+
+// --- S4, S5 on the pages as they show ------------------------------------------
+
+TEST(RequestedBrowserPage) {
+    CHECK_EQ(requestedBrowserPage({{"simplaylist", "jl_search"}, 0, false}), 1);
+    CHECK_EQ(requestedBrowserPage({{"simplaylist", "jl_search"}, 1, false}), -1);
+    CHECK_EQ(requestedBrowserPage({{"simplaylist", "jl_search"}, 1, true}), 1);
+    CHECK_EQ(requestedBrowserPage({{"simplaylist"}, -1, false}), -1);
+    CHECK_EQ(requestedBrowserPage({}), -1);
+    CHECK_EQ(browserRequestText(true), "Cmd+Shift+F: Browser page");
+    CHECK_EQ(browserRequestText(false), "Cmd+Shift+F: Browser page not shown; the pages haven't loaded yet");
+}
+
+TEST(ActivePlaylistPage) {
+    const auto is = [](PageChoice c, PageSwitch page, int index) { return c.page == page && c.index == index; };
+    ShownPages pages{{"albumart_ext", "simplaylist", "jl_search"}, 0, false};
+    CHECK(is(activePlaylistPage(pages, true, true), PageSwitch::Browser, 2));
+    CHECK(is(activePlaylistPage(pages, true, false), PageSwitch::None, -1));
+    CHECK(is(activePlaylistPage(pages, false, true), PageSwitch::None, -1));
+    pages.selected = 2;
+    CHECK(is(activePlaylistPage(pages, true, true), PageSwitch::None, -1));
+    CHECK(is(activePlaylistPage(pages, false, true), PageSwitch::Playlist, 1));
+    pages.covered = true;
+    CHECK(is(activePlaylistPage(pages, true, true), PageSwitch::Browser, 2));
+    CHECK(is(activePlaylistPage(pages, false, true), PageSwitch::None, -1));
+    CHECK_EQ(pageChoiceText(PageSwitch::Browser, true), "active playlist: the Browser playlist; Browser page");
+    CHECK_EQ(pageChoiceText(PageSwitch::Browser, false),
+             "active playlist: the Browser playlist; Browser page not shown, the pages haven't loaded yet");
+    CHECK_EQ(pageChoiceText(PageSwitch::Playlist, true), "active playlist: another playlist; Playlist page");
+    CHECK_EQ(pageChoiceText(PageSwitch::Playlist, false),
+             "active playlist: another playlist; Playlist page not shown, the pages haven't loaded yet");
+    CHECK_EQ(pageChoiceText(PageSwitch::None, true), "");
+}

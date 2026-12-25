@@ -103,6 +103,9 @@ inline constexpr double kControlsTimeWidth = 66;
 /// padding, 320 (the sidebar's maximum).
 inline constexpr double kControlsColumnMinWidth = kControlsFixedWidth + kControlsTimeWidth + 2 * kFooterPaddingX;
 
+/// `plan` has a region on `edge`, so a band there.
+bool hasBand(const ShellPlan& plan, Edge edge);
+
 /// Band height for the regions on `edge`: Bottom 76, Top 136, None 0.
 double bandHeight(Edge edge);
 /// The same with a strip `strip` tall at the band's top (Compact's top

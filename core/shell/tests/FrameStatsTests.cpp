@@ -85,3 +85,45 @@ TEST(SlowFactorBoundary) {
     const FrameSummary s = stats.summarize(dt);
     CHECK(s.slowFrames == 1);
 }
+
+using jl::shell::FrameMeterSession;
+
+TEST(SessionReport) {
+    FrameMeterSession s;
+    CHECK(!s.running() && !s.tick(1));
+    CHECK(!s.note(10));
+    s.begin("window resize", 100);
+    double now = 10;
+    for (int i = 0; i < 4; ++i) {
+        CHECK(s.note(now + 0.005));
+        CHECK(!s.tick(now += i == 3 ? 0.03 : 0.01));
+    }
+    // Idle ticks don't count; the end comes 0.35 s after the last step.
+    CHECK(!s.tick(10.38));
+    CHECK(s.running());
+    CHECK(s.tick(10.39));
+    CHECK(!s.running());
+    CHECK_EQ(s.report().value(), "window resize: 0.06 s, 4 frames, 66.7 fps on a 100 Hz display; p95 30.0 ms, worst 30.0 ms, 1 slow (> 15.0 ms)");
+}
+
+TEST(SessionTooShortOrStopped) {
+    FrameMeterSession s;
+    (void)s.note(1);
+    s.begin("divider drag", 0);
+    (void)s.note(1.005);
+    CHECK(!s.tick(1.01));
+    (void)s.note(1.015);
+    CHECK(!s.tick(1.02));
+    CHECK(s.tick(2));
+    CHECK(!s.report());
+    // The next interaction starts from nothing.
+    CHECK(!s.note(3));
+    s.begin("divider drag", 0);
+    for (int i = 0; i < 3; ++i) {
+        (void)s.note(3.001 + i * 0.02);
+        CHECK(!s.tick(3.02 + i * 0.02));
+    }
+    CHECK_EQ(s.report().value(), "divider drag: 0.06 s, 3 frames, 50.0 fps on a 60 Hz display; p95 20.0 ms, worst 20.0 ms, 0 slow (> 25.0 ms)");
+    s.stop();
+    CHECK(!s.running() && !s.tick(9));
+}

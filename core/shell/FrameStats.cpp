@@ -5,10 +5,17 @@
 
 #include "shell/FrameStats.h"
 
+#include "common/Numbers.h"
+
 #include <algorithm>
 #include <cmath>
 
 JL_COMPONENT_BEGIN(shell)
+
+namespace {
+constexpr double kIdleTimeout = 0.35;     // after the last step
+constexpr std::size_t kMinimumFrames = 3;
+}  // namespace
 
 FrameSummary FrameStats::summarize(double expectedIntervalSec, double slowFactor) const {
     FrameSummary s;
@@ -36,6 +43,34 @@ FrameSummary FrameStats::summarize(double expectedIntervalSec, double slowFactor
     const std::size_t index = std::min(rank == 0 ? 0 : rank - 1, sorted.size() - 1);
     s.p95IntervalMs = sorted[index] * 1000.0;
     return s;
+}
+
+void FrameMeterSession::begin(std::string source, int fps) {
+    running_ = true;
+    source_ = std::move(source);
+    stats_.reset();
+    previousTick_ = lastActivity_;
+    expected_ = 1.0 / (fps > 0 ? fps : 60);
+}
+
+bool FrameMeterSession::tick(double now) {
+    if (!running_) return false;
+    // An interval counts only with a resize step inside it: pauses within a
+    // drag would dilute the numbers.
+    if (lastActivity_ > previousTick_) stats_.addInterval(now - previousTick_);
+    previousTick_ = now;
+    if (now - lastActivity_ <= kIdleTimeout) return false;
+    running_ = false;
+    return true;
+}
+
+std::optional<std::string> FrameMeterSession::report() const {
+    const FrameSummary s = stats_.summarize(expected_);
+    if (s.frames < kMinimumFrames) return std::nullopt;
+    return source_ + ": " + num::fixed(s.durationSec, 2) + " s, " + std::to_string(s.frames) + " frames, " +
+           num::fixed(s.meanFps, 1) + " fps on a " + num::fixed(1000.0 / s.expectedIntervalMs, 0) + " Hz display; p95 " +
+           num::fixed(s.p95IntervalMs, 1) + " ms, worst " + num::fixed(s.worstIntervalMs, 1) + " ms, " +
+           std::to_string(s.slowFrames) + " slow (> " + num::fixed(s.expectedIntervalMs * 1.5, 1) + " ms)";
 }
 
 JL_COMPONENT_END

@@ -10,9 +10,10 @@
 #import "JLShellTheme.h"
 #import "JLShellSlot.h"
 
-#include "shell/ShellGeometry.h"
-
 #import "JLShellWindowChrome.h"
+
+#include "Bridge.h"
+#include "shell/ShellGeometry.h"
 
 NSString* const JLShellTopRowGuideIdentifier = @"jlshell.topRow";
 
@@ -81,23 +82,21 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 
 - (void)drawRect:(NSRect)dirtyRect {
     if (!self.idleWaveform) return;
-    const CGFloat mid = NSMidX(self.bounds);
-    if (mid < 136) return;
-    const CGFloat y = NSMidY(self.bounds);
     NSColor* tint = NSColor.secondaryLabelColor;
-    NSDictionary* attrs = @{NSFontAttributeName: [NSFont systemFontOfSize:11 weight:NSFontWeightMedium],
+    NSDictionary* attrs = @{NSFontAttributeName: [NSFont systemFontOfSize:jl::shell::kIdleLabelSize weight:NSFontWeightMedium],
                             NSForegroundColorAttributeName: tint};
-    NSString* label = @"No waveform";
-    const NSSize size = [label sizeWithAttributes:attrs];
-    const CGFloat start = floor(mid - (size.width + 21) / 2);
-    JLShellDrawSymbol(@"waveform", NSMakeRect(start, y - 7, 14, 14), tint);
-    [label drawAtPoint:NSMakePoint(start + 21, floor(y - size.height / 2)) withAttributes:attrs];
-    if (start > 130) {
-        [NSColor.separatorColor setFill];
-        const CGFloat pixel = 1 / MAX(self.window.backingScaleFactor, 1);
-        for (CGFloat x : {100.0, 2 * mid - start + 12}) {
-            NSRectFillUsingOperation(NSMakeRect(x, floor(y), start - 112, pixel), NSCompositingOperationSourceOver);
-        }
+    NSString* text = jl::ns(jl::shell::kIdleLabel);
+    const NSSize size = [text sizeWithAttributes:attrs];
+    const auto label = jl::shell::idleLabel(NSWidth(self.bounds), NSHeight(self.bounds), size.width, size.height,
+                                            1 / MAX(self.window.backingScaleFactor, 1));
+    if (!label) return;
+    const auto rect = [](const jl::shell::SlotFrame& f) { return NSMakeRect(f.x, f.y, f.width, f.height); };
+    JLShellDrawSymbol(@"waveform", rect(label->symbol), tint);
+    [text drawAtPoint:NSMakePoint(label->textX, label->textY) withAttributes:attrs];
+    if (!label->lines) return;
+    [NSColor.separatorColor setFill];
+    for (const jl::shell::SlotFrame& line : label->line) {
+        NSRectFillUsingOperation(rect(line), NSCompositingOperationSourceOver);
     }
 }
 
@@ -180,9 +179,7 @@ API_AVAILABLE(macos(26.0))
 #pragma mark - Controller
 
 @implementation JLShellBandViewController {
-    NSString* _controls;
-    NSString* _seekbar;
-    jl::shell::Column _column;  // a footer's column
+    jl::shell::BandModel _model;
     NSView* _surfaceView;
     JLShellBandContentView* _contentView;
     NSArray<NSLayoutConstraint*>* _placement;
@@ -190,41 +187,24 @@ API_AVAILABLE(macos(26.0))
     NSArray<NSLayoutConstraint*>* _stripAccessoryConstraints;
 }
 
-- (instancetype)initWithControls:(NSString*)controls
-                         seekbar:(NSString*)seekbar
-                            edge:(jl::shell::Edge)edge
-                           style:(const jl::shell::BandStyle&)style {
+- (instancetype)initWithModel:(const jl::shell::BandModel&)model style:(const jl::shell::BandStyle&)style {
     if ((self = [super initWithNibName:nil bundle:nil])) {
-        _controls = [controls copy];
-        _seekbar = [seekbar copy];
-        _edge = edge;
+        _model = model;
         _style = style;
     }
     return self;
 }
 
-- (instancetype)initFooterWithControls:(NSString*)controls
-                                column:(jl::shell::Column)column
-                                 style:(const jl::shell::BandStyle&)style {
-    if ((self = [self initWithControls:controls seekbar:nil edge:jl::shell::Edge::Bottom style:style])) {
-        _footer = YES;
-        _column = column;
-    }
-    return self;
+- (const jl::shell::BandModel&)model {
+    return _model;
+}
+
+- (jl::shell::Edge)edge {
+    return _model.edge;
 }
 
 - (void)loadView {
-    const CGFloat height = _footer ? jl::shell::kColumnFooterHeight : jl::shell::bandHeight(_edge);
-    self.view = [[JLShellBandView alloc] initWithFrame:NSMakeRect(0, 0, _footer ? 320 : 800, height)];
-}
-
-- (NSString*)edgeName {
-    if (_footer) return [NSString stringWithFormat:@"%s footer", jl::shell::columnName(_column)];
-    return _edge == jl::shell::Edge::Top ? @"top band" : @"bottom bar";
-}
-
-- (BOOL)holdsControls:(NSString*)controls seekbar:(NSString*)seekbar {
-    return [(_controls ?: @"") isEqualToString:controls ?: @""] && [(_seekbar ?: @"") isEqualToString:seekbar ?: @""];
+    self.view = [[JLShellBandView alloc] initWithFrame:NSMakeRect(0, 0, _model.isFooter() ? 320 : 800, _model.height(0, false))];
 }
 
 static jl::shell::Notch JLShellBandNotch(NSSize size) {
@@ -306,14 +286,6 @@ static jl::shell::Notch JLShellBandNotch(NSSize size) {
     return view;
 }
 
-/// For log lines: "liquid glass", "liquid glass, clear, radius 18".
-static NSString* JLShellBandStyleText(const jl::shell::BandStyle& style) {
-    NSMutableString* text = [NSMutableString stringWithUTF8String:jl::shell::surfaceName(style.surface)];
-    if (style.clear) [text appendString:@", clear"];
-    if (style.radius != jl::shell::kRadius) [text appendFormat:@", radius %.0f", style.radius];
-    return text;
-}
-
 /// A new surface for the current style and notches, in the old one's place.
 - (void)replaceSurface {
     NSView* replacement = [self makeSurfaceView:_style];
@@ -326,7 +298,7 @@ static NSString* JLShellBandStyleText(const jl::shell::BandStyle& style) {
     _style = style;
     if (!self.isViewLoaded || !_surfaceView) return;
     [self replaceSurface];  // with the notches (P15 R3)
-    JLShellLog([NSString stringWithFormat:@"band: %@ surface %@", [self edgeName], JLShellBandStyleText(style)]);
+    JLShellLog(jl::ns(_model.surfaceText(style)));
 }
 
 - (void)setLeadingNotch:(NSSize)leading trailingNotch:(NSSize)trailing {
@@ -338,15 +310,14 @@ static NSString* JLShellBandStyleText(const jl::shell::BandStyle& style) {
         [(JLShellPanelView*)_surfaceView setLeadingNotch:leading trailingNotch:trailing];
     } else if (_style.surface == jl::shell::BandSurface::LiquidGlass) {
         [self replaceSurface];  // one glass view, or the notched pair
-        JLShellLog([NSString stringWithFormat:@"band: %@ surface %@, %@", [self edgeName], JLShellBandStyleText(_style),
-                    [self isNotched] ? @"notched (two glass views merged)" : @"not notched"]);
+        JLShellLog(jl::ns(_model.notchedText(_style, [self isNotched])));
     }
 }
 
-- (nullable NSView*)addSlotForElement:(NSString*)element toContent:(NSView*)content {
-    if (element.length == 0) return nil;
+- (nullable NSView*)addSlotForElement:(const std::string&)element toContent:(NSView*)content {
+    if (element.empty()) return nil;
     JLShellSlotViewController* slot =
-        [[JLShellSlotViewController alloc] initWithElementName:element slot:@(jl::shell::slotFor(_edge))];
+        [[JLShellSlotViewController alloc] initWithElementName:jl::ns(element) slot:@(jl::shell::slotFor(_model.edge))];
     [self addChildViewController:slot];
     NSView* view = slot.view;
     view.autoresizingMask = NSViewNotSizable;  // placed by frame in -layout
@@ -362,26 +333,22 @@ static NSString* JLShellBandStyleText(const jl::shell::BandStyle& style) {
     [band addSubview:_surfaceView];  // subview 0
 
     // A footer clips: its slot may be wider than a narrow column allows.
-    if (_footer) band.clipsToBounds = YES;
+    if (_model.isFooter()) band.clipsToBounds = YES;
 
     JLShellBandContentView* content = [[JLShellBandContentView alloc] initWithFrame:band.bounds];
-    content.edge = _edge;
-    content.footer = _footer;
+    content.edge = _model.edge;
+    content.footer = _model.isFooter();
     content.dragsWindow = _dragsWindow;
     _contentView = content;
     content.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [band addSubview:content];  // subview 1, above the surface
 
-    content.controlsSlot = [self addSlotForElement:_controls toContent:content];
-    content.seekbarSlot = [self addSlotForElement:_seekbar toContent:content];
+    content.controlsSlot = [self addSlotForElement:_model.controls toContent:content];
+    content.seekbarSlot = [self addSlotForElement:_model.seekbar toContent:content];
     content.seekbarSlot.hidden = _idleWaveform;
     content.idleWaveform = _idleWaveform;
 
-    NSMutableArray<NSString*>* regions = [NSMutableArray array];
-    if (_controls.length) [regions addObject:_controls];
-    if (_seekbar.length) [regions addObject:_seekbar];
-    JLShellLog([NSString stringWithFormat:@"band: %@ (%@), %@ surface", [self edgeName],
-                [regions componentsJoinedByString:@", "], JLShellBandStyleText(_style)]);
+    JLShellLog(jl::ns(_model.placedText(_style)));
 }
 
 - (void)placeInView:(NSView*)root {
@@ -389,7 +356,7 @@ static NSString* JLShellBandStyleText(const jl::shell::BandStyle& style) {
     band.translatesAutoresizingMaskIntoConstraints = NO;
     [root addSubview:band];
 
-    if (_footer) {
+    if (_model.isFooter()) {
         NSArray<NSLayoutConstraint*>* constraints = @[
             [band.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
             [band.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
@@ -408,11 +375,11 @@ static NSString* JLShellBandStyleText(const jl::shell::BandStyle& style) {
         [band.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-jl::shell::kGap],
         _heightConstraint,
     ]];
-    if (_edge != jl::shell::Edge::Top) {
+    if (_model.edge != jl::shell::Edge::Top) {
         [constraints addObject:[band.bottomAnchor constraintEqualToAnchor:root.bottomAnchor constant:-jl::shell::kGap]];
     }
     for (NSLayoutConstraint* constraint in constraints) constraint.priority = 999;
-    if (_edge == jl::shell::Edge::Top) [constraints addObjectsFromArray:JLShellTopOffsetConstraints(band, root)];
+    if (_model.edge == jl::shell::Edge::Top) [constraints addObjectsFromArray:JLShellTopOffsetConstraints(band, root)];
 
     [NSLayoutConstraint activateConstraints:constraints];
     _placement = constraints;
@@ -427,13 +394,12 @@ static NSString* JLShellBandStyleText(const jl::shell::BandStyle& style) {
 
 #pragma mark - Compact (P13c)
 
-/// The edge's height, with the strip for a top band.
 - (CGFloat)bandHeightNow {
-    return _edge == jl::shell::Edge::Top ? jl::shell::bandHeight(_edge, _compactStrip, _idleWaveform) : jl::shell::bandHeight(_edge);
+    return _model.height(_compactStrip, _idleWaveform);
 }
 
 - (void)setIdleWaveform:(BOOL)idle {
-    idle = idle && _edge == jl::shell::Edge::Top && _seekbar.length && !_controls.length;
+    idle = _model.idle(idle);
     if (idle == _idleWaveform) return;
     _idleWaveform = idle;
     _contentView.seekbarSlot.hidden = idle;
@@ -443,7 +409,7 @@ static NSString* JLShellBandStyleText(const jl::shell::BandStyle& style) {
 }
 
 - (void)setCompactStrip:(CGFloat)compactStrip {
-    const CGFloat strip = (_edge == jl::shell::Edge::Top && !_footer) ? MAX(0, compactStrip) : 0;
+    const CGFloat strip = _model.strip(compactStrip);
     if (strip == _compactStrip) return;
     _compactStrip = strip;
     _heightConstraint.constant = [self bandHeightNow];

@@ -11,6 +11,8 @@
 #include "common/Base.h"
 
 #include <cstddef>
+#include <optional>
+#include <string>
 #include <vector>
 
 JL_COMPONENT_BEGIN(shell)
@@ -46,6 +48,33 @@ public:
 
 private:
     std::vector<double> m_intervals;
+};
+
+/// One interaction at a time, measured from its first resize step until 0.35 s
+/// after the last. Times in seconds on any steady clock.
+class FrameMeterSession {
+public:
+    /// A resize step. True if it is being measured; otherwise the caller
+    /// starts its ticks and calls begin.
+    bool note(double now) {
+        lastActivity_ = now;
+        return running_;
+    }
+    /// `source` names the interaction, `fps` is the display's most frames per
+    /// second, 0 or less if unknown.
+    void begin(std::string source, int fps);
+    /// One tick a frame. True when the interaction has ended.
+    bool tick(double now);
+    /// The log line, none after fewer than 3 frames.
+    std::optional<std::string> report() const;
+    void stop() { running_ = false; }
+    bool running() const { return running_; }
+
+private:
+    FrameStats stats_;
+    std::string source_;
+    double lastActivity_ = 0, previousTick_ = 0, expected_ = 0;
+    bool running_ = false;
 };
 
 JL_COMPONENT_END
