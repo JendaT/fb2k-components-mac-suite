@@ -4,20 +4,20 @@
 //
 //  Preferences page in the Waveform Seekbar's style: two columns of cards,
 //  each setting a heading, its control at full card width and a short hint.
-//  Rows that do not apply to the chosen style are hidden (cards with nothing
-//  left disappear and the column closes up) or disabled with a note saying
-//  why.
+//  The rows, their texts and rules come from core/levelmeter: those that do
+//  not apply to the chosen style are hidden (cards with nothing left
+//  disappear and the column closes up) or disabled with a note saying why.
 //
 
 #import "LevelMeterPreferences.h"
-#include "levelmeter/LevelMeterConfig.h"
-#include "levelmeter/fb2k/MeterHost.h"
-#include "levelmeter/fb2k/MeterIds.h"
 #import "../../../../shared/PreferencesCommon.h"
 #import "../../../../shared/ThemeColor.h"
 #include "../Integration/ComponentInfo.h"
+#include "Bridge.h"
+#include "levelmeter/MeterPreferences.h"
+#include "levelmeter/fb2k/MeterHost.h"
+#include "levelmeter/fb2k/MeterIds.h"
 #include <algorithm>
-#include <functional>
 #include <vector>
 
 // Uniquely-named flipped view (avoids ObjC runtime clashes across components)
@@ -44,47 +44,24 @@ constexpr CGFloat kTop = kTitleY + 32;  // below the page title
 
 enum class RowKind { Popup, SmallPopup, Slider, Checkbox, ColorPair };
 
-struct Choice {
-    NSString *title;
-    int value;
-};
-
-// One setting. get/set read and write config; the optional blocks decide
-// whether the row shows, whether it can be changed, and the note shown in
-// place of a slider's value while it cannot.
+// The views of one setting, or of the light and the dark colour of a pair.
 struct Row {
     RowKind kind = RowKind::Popup;
     int card = 0;
+    size_t setting = 0;             // index in _settings; the dark colour is the next
     NSTextField *heading = nil;     // popup / slider title, colour name, small popup label
     NSControl *control = nil;       // popup, slider, checkbox, or light colour well
     NSColorWell *darkWell = nil;    // colour pair
     NSTextField *value = nil;       // slider value or note
     NSTextField *hint = nil;
     NSTextField *lightCaption = nil, *darkCaption = nil;
-    int step = 1;
-    std::function<int()> get;
-    std::function<void(int)> set;
-    std::function<NSString *(int)> format;
-    std::function<bool()> visible;
-    std::function<bool()> enabled;
-    std::function<NSString *()> note;
-    int colorIndex = -1;            // colour pair
 };
 
 struct Card {
     NSTextField *title = nil;
     NSBox *box = nil;
     int column = 0;
-    std::function<bool()> visible;
 };
-
-NSString *fmt(NSString *format, int v) { return [NSString stringWithFormat:format, v]; }
-
-int configInt(const char *key, int def) { return (int)getConfigInt(settings(), key, def); }
-bool configBool(const char *key, bool def) { return getConfigBool(settings(), key, def); }
-
-bool digital() { return configInt(kKeyStyle, kDefaultStyle) == (int)MeterStyle::Digital; }
-bool analog() { return !digital(); }
 
 void hideViews(std::initializer_list<NSView *> views, bool hidden) {
     for (NSView *v : views) if (v) v.hidden = hidden;
@@ -94,6 +71,7 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
 
 @interface LevelMeterPreferences () {
     LevelMeterFlippedView *_page;
+    std::vector<jl::SettingRow> _settings;
     std::vector<Row> _rows;
     std::vector<Card> _cards;
     jl::SettingsChanged::Token _settingsToken;
@@ -150,23 +128,23 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
 
 #pragma mark - Building blocks
 
-- (NSTextField *)headingWithText:(NSString *)text {
-    NSTextField *l = [NSTextField labelWithString:text];
+- (NSTextField *)headingWithText:(const std::string &)text {
+    NSTextField *l = [NSTextField labelWithString:jl::ns(text)];
     l.font = [NSFont systemFontOfSize:13];
     [_page addSubview:l];
     return l;
 }
 
-- (NSTextField *)smallLabel:(NSString *)text {
-    NSTextField *l = [NSTextField labelWithString:text];
+- (NSTextField *)smallLabel:(const std::string &)text {
+    NSTextField *l = [NSTextField labelWithString:jl::ns(text)];
     l.font = [NSFont systemFontOfSize:11];
     [_page addSubview:l];
     return l;
 }
 
-- (NSTextField *)hintWithText:(NSString *)text {
-    if (text.length == 0) return nil;
-    NSTextField *h = [NSTextField wrappingLabelWithString:text];
+- (NSTextField *)hintWithText:(const std::string &)text {
+    if (text.empty()) return nil;
+    NSTextField *h = [NSTextField wrappingLabelWithString:jl::ns(text)];
     h.font = [NSFont systemFontOfSize:11];
     h.textColor = [NSColor secondaryLabelColor];
     [_page addSubview:h];
@@ -174,12 +152,11 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
 }
 
 // Starts a card; the rows added after it belong to it.
-- (void)card:(NSString *)title column:(int)column visible:(std::function<bool()>)visible {
+- (void)addCard:(const jl::SettingRow &)heading {
     Card c;
-    c.column = column;
-    c.visible = std::move(visible);
+    c.column = heading.column;
     c.title = [NSTextField labelWithAttributedString:[[NSAttributedString alloc]
-        initWithString:title.uppercaseString
+        initWithString:jl::ns(heading.label).uppercaseString
             attributes:@{ NSFontAttributeName: [NSFont systemFontOfSize:11 weight:NSFontWeightMedium],
                           NSForegroundColorAttributeName: [NSColor secondaryLabelColor],
                           NSKernAttributeName: @0.6 }]];
@@ -196,7 +173,7 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
     _cards.push_back(std::move(c));
 }
 
-- (NSInteger)addRow:(Row)row {
+- (void)addRow:(Row)row {
     const NSInteger index = (NSInteger)_rows.size();
     row.card = (int)_cards.size() - 1;
     for (NSControl *c : { row.control, (NSControl *)row.darkWell }) {
@@ -207,63 +184,50 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
         [_page addSubview:c];
     }
     _rows.push_back(std::move(row));
-    return index;
 }
 
-- (Row)popup:(NSString *)title choices:(std::vector<Choice>)choices
-         get:(std::function<int()>)get set:(std::function<void(int)>)set hint:(NSString *)hint {
+- (Row)popup:(const jl::SettingRow &)setting {
     Row r;
     r.kind = RowKind::Popup;
-    r.heading = [self headingWithText:title];
+    r.heading = [self headingWithText:setting.label];
     NSPopUpButton *p = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-    for (const Choice &c : choices) {   // item tags hold the stored value
-        [p addItemWithTitle:c.title];
-        p.lastItem.tag = c.value;
+    for (const auto &[value, title] : setting.choices) {   // item tags hold the stored value
+        [p addItemWithTitle:jl::ns(title)];
+        p.lastItem.tag = (NSInteger)value;
     }
     r.control = p;
-    r.hint = [self hintWithText:hint];
-    r.get = std::move(get);
-    r.set = std::move(set);
+    r.hint = [self hintWithText:setting.help];
     return r;
 }
 
 // A popup beside a small label, lined up with the colour pairs' wells.
-- (Row)smallPopup:(NSString *)title choices:(std::vector<Choice>)choices
-              get:(std::function<int()>)get set:(std::function<void(int)>)set hint:(NSString *)hint {
-    Row r = [self popup:title choices:std::move(choices) get:std::move(get) set:std::move(set) hint:hint];
+- (Row)smallPopup:(const jl::SettingRow &)setting {
+    Row r = [self popup:setting];
     r.kind = RowKind::SmallPopup;
     r.heading.font = [NSFont systemFontOfSize:11];
     return r;
 }
 
-- (Row)slider:(NSString *)title min:(int)lo max:(int)hi
-          get:(std::function<int()>)get set:(std::function<void(int)>)set
-       format:(std::function<NSString *(int)>)format hint:(NSString *)hint {
+- (Row)slider:(const jl::SettingRow &)setting {
     Row r;
     r.kind = RowKind::Slider;
-    r.heading = [self headingWithText:title];
-    NSSlider *s = [NSSlider sliderWithValue:lo minValue:lo maxValue:hi target:nil action:nil];
+    r.heading = [self headingWithText:setting.label];
+    NSSlider *s = [NSSlider sliderWithValue:setting.low minValue:setting.low maxValue:setting.high target:nil action:nil];
     s.continuous = YES;
     r.control = s;
-    r.value = [self headingWithText:@""];
+    r.value = [self headingWithText:""];
     r.value.alignment = NSTextAlignmentRight;
-    r.hint = [self hintWithText:hint];
-    r.get = std::move(get);
-    r.set = std::move(set);
-    r.format = std::move(format);
+    r.hint = [self hintWithText:setting.help];
     return r;
 }
 
-- (Row)checkbox:(NSString *)title get:(std::function<int()>)get set:(std::function<void(int)>)set
-           hint:(NSString *)hint {
+- (Row)checkbox:(const jl::SettingRow &)setting {
     Row r;
     r.kind = RowKind::Checkbox;
-    NSButton *b = [NSButton checkboxWithTitle:title target:nil action:nil];
+    NSButton *b = [NSButton checkboxWithTitle:jl::ns(setting.label) target:nil action:nil];
     b.font = [NSFont systemFontOfSize:13];
     r.control = b;
-    r.hint = [self hintWithText:hint];
-    r.get = std::move(get);
-    r.set = std::move(set);
+    r.hint = [self hintWithText:setting.help];
     return r;
 }
 
@@ -273,18 +237,17 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
     return w;
 }
 
-- (void)colorPair:(int)index hint:(NSString *)hint {
+- (Row)colorPair:(const jl::SettingRow &)light dark:(const jl::SettingRow &)dark {
     Row r;
     r.kind = RowKind::ColorPair;
-    r.heading = [self smallLabel:[NSString stringWithUTF8String:kColorNames[index]]];
+    r.heading = [self smallLabel:light.label];
     r.control = [self colorWell];
     r.darkWell = [self colorWell];
-    r.lightCaption = [self smallLabel:@"Light"];
-    r.darkCaption = [self smallLabel:@"Dark"];
+    r.lightCaption = [self smallLabel:light.unit];
+    r.darkCaption = [self smallLabel:dark.unit];
     r.lightCaption.textColor = r.darkCaption.textColor = [NSColor secondaryLabelColor];
-    r.hint = [self hintWithText:hint];
-    r.colorIndex = index;
-    [self addRow:std::move(r)];
+    r.hint = [self hintWithText:dark.help];
+    return r;
 }
 
 #pragma mark - Cards
@@ -295,265 +258,25 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
     [_page addSubview:title];
     JLAddPreferencesInfoButton(_page, title, self, @selector(showComponentInfo:));
 
-    const auto intKey = [](const char *key, int def) {
-        return std::make_pair([key, def] { return configInt(key, def); }, [key](int v) { setConfigInt(settings(), key, v); });
-    };
-    const auto boolKey = [](const char *key, bool def) {
-        return std::make_pair([key, def] { return configBool(key, def) ? 1 : 0; }, [key](int v) { setConfigBool(settings(), key, v != 0); });
-    };
-    const auto isDigital = [] { return digital(); };
-    const auto isAnalog = [] { return analog(); };
-
-    // ---------- Left column ----------
-
-    [self card:@"Display" column:0 visible:nullptr];
-    {
-        auto [g, s] = intKey(kKeyStyle, kDefaultStyle);
-        [self addRow:[self popup:@"Style" choices:{{@"Digital", (int)MeterStyle::Digital}, {@"Analog VU", (int)MeterStyle::Analog}}
-                             get:g set:s
-                            hint:@"Bars with loudness and stereo figures, or moving-coil needle faces."]];
-    }
-    {
-        auto [g, s] = intKey(kKeyOrientation, kDefaultOrientation);
-        Row r = [self popup:@"Orientation"
-                    choices:{{@"Auto", (int)Orientation::Auto}, {@"Vertical", (int)Orientation::Vertical},
-                             {@"Horizontal", (int)Orientation::Horizontal}}
-                        get:g set:s hint:@"Auto runs the bars along the panel's longer side."];
-        r.visible = isDigital;
-        [self addRow:std::move(r)];
-    }
-    {
-        static NSString *const kSizeNames[] = { @"Small", @"Medium", @"Large", @"Extra large" };
-        std::vector<Choice> sizes;
-        for (size_t i = 0; i < sizeof(kTextSizes) / sizeof(kTextSizes[0]); ++i) {
-            sizes.push_back({[NSString stringWithFormat:@"%@ (%d pt)", kSizeNames[i], kTextSizes[i]], kTextSizes[i]});
+    using Kind = jl::SettingRow::Kind;
+    _settings = preferenceRows();
+    for (size_t i = 0; i < _settings.size(); ++i) {
+        const jl::SettingRow &setting = _settings[i];
+        Row r;
+        switch (setting.kind) {
+            case Kind::Heading: [self addCard:setting]; continue;
+            case Kind::Choice:
+                r = i > 0 && _settings[i - 1].kind == Kind::Colour ? [self smallPopup:setting] : [self popup:setting];
+                break;
+            case Kind::Slider: r = [self slider:setting]; break;
+            case Kind::Toggle: r = [self checkbox:setting]; break;
+            case Kind::Colour:
+                if (setting.sameLine) continue;   // made with the light one before it
+                r = [self colorPair:setting dark:_settings.at(i + 1)];
+                break;
+            default: continue;
         }
-        Row r = [self popup:@"Text size" choices:sizes
-                        get:[] { return getTextSize(settings()); } set:[](int v) { setConfigInt(settings(), kKeyTextSize, v); }
-                       hint:@"Readouts, scales, labels and loudness figures."];
-        r.visible = isDigital;
-        [self addRow:std::move(r)];
-    }
-    {
-        auto [g, s] = intKey(kKeyBarMode, kDefaultBarMode);
-        Row r = [self popup:@"Bars"
-                    choices:{{@"Peak + RMS", (int)BarMode::PeakAndRms}, {@"Peak", (int)BarMode::Peak}, {@"RMS", (int)BarMode::Rms}}
-                        get:g set:s hint:@"Peak + RMS: the wide bar is RMS, the slim column above it the peak."];
-        r.visible = isDigital;
-        [self addRow:std::move(r)];
-    }
-    {
-        auto [g, s] = intKey(kKeyScale, kDefaultScale);
-        Row r = [self popup:@"Scale"
-                    choices:{{@"dBFS", (int)ScaleType::Dbfs}, {@"K-20", (int)ScaleType::K20},
-                             {@"K-14", (int)ScaleType::K14}, {@"K-12", (int)ScaleType::K12}}
-                        get:g set:s
-                       hint:@"K-system: 0 at -20 / -14 / -12 dBFS; green below 0, yellow to +4, red above."];
-        r.visible = isDigital;
-        [self addRow:std::move(r)];
-    }
-    {
-        auto [g, s] = intKey(kKeySpacing, kDefaultSpacing);
-        Row r = [self popup:@"Scale spacing"
-                    choices:{{@"Extended top", (int)ScaleSpacing::Extended}, {@"Linear", (int)ScaleSpacing::Linear}}
-                        get:g set:s hint:@"Extended gives the top 20 dB half the bar."];
-        r.visible = isDigital;
-        [self addRow:std::move(r)];
-    }
-    {
-        std::vector<Choice> floors;
-        for (int f : kFloorChoices) floors.push_back({fmt(@"%d dB", f), f});
-        auto [g, s] = intKey(kKeyFloorDb, kDefaultFloorDb);
-        Row r = [self popup:@"Range" choices:floors get:g set:s hint:@"Level at the bottom of the bars."];
-        r.visible = isDigital;
-        [self addRow:std::move(r)];
-    }
-    {
-        auto [g, s] = boolKey(kKeySegments, kDefaultSegments);
-        Row r = [self checkbox:@"LED segments" get:g set:s hint:@"Bars split into segments like an LED meter."];
-        r.visible = isDigital;
-        [self addRow:std::move(r)];
-    }
-
-    [self card:@"Appearance" column:0 visible:nullptr];
-    {
-        std::vector<Choice> themes;
-        for (int index : kMeterThemeMenuOrder) themes.push_back({[NSString stringWithUTF8String:kMeterThemes[index].name], index});
-        [self addRow:[self popup:@"Theme" choices:themes
-                             get:[] {
-                                 const int t = configInt(kKeyTheme, kDefaultMeterTheme);
-                                 return t >= 0 && t < kMeterThemeCount ? t : 0;
-                             }
-                             set:[](int v) {
-                                 setConfigInt(settings(), kKeyTheme, v);
-                                 applyThemeToConfig(settings(), v);   // no-op for Custom
-                             }
-                            hint:nil]];
-    }
-    for (int i = 0; i < kColorCount; ++i) [self colorPair:i hint:nil];
-    // Which set is drawn: in ColorMode order
-    [self addRow:[self smallPopup:@"Use"
-                          choices:{{@"System", ColorModeSystem}, {@"Light mode", ColorModeLight},
-                                   {@"Dark mode", ColorModeDark}}
-                              get:[] { return getColorMode(settings()); } set:[](int v) { setConfigInt(settings(), kKeyColorMode, v); }
-                             hint:@"Editing a colour switches Theme to Custom. The Vintage and Dark faces keep their "
-                                   "own colours. System follows foobar2000's light or dark appearance."]];
-    {
-        auto [g, s] = boolKey(kKeyGlass, kDefaultGlass);
-        [self addRow:[self checkbox:@"Glass background" get:g set:s
-                               hint:@"Translucent blur behind the meter instead of the background colour."]];
-    }
-
-    // ---------- Right column ----------
-
-    [self card:@"Show" column:1 visible:isDigital];
-    {
-        auto [g, s] = boolKey(kKeyShowReadouts, kDefaultShowReadouts);
-        [self addRow:[self checkbox:@"Readouts" get:g set:s
-                               hint:@"Highest peak above each bar (click to reset) and the loudness values."]];
-    }
-    {
-        auto [g, s] = boolKey(kKeyShowLoudness, kDefaultShowLoudness);
-        [self addRow:[self checkbox:@"Loudness" get:g set:s
-                               hint:@"Momentary and short-term bars; integrated, range, true peak and PLR."]];
-    }
-    [self addRow:[self checkbox:@"Correlation" get:[] { return getShowCorrelation(settings()) ? 1 : 0; }
-                            set:[](int v) { setConfigBool(settings(), kKeyShowCorrelation, v != 0); }
-                           hint:@"+1 mono, 0 wide, below 0 out of phase."]];
-    [self addRow:[self checkbox:@"Balance" get:[] { return getShowBalance(settings()) ? 1 : 0; }
-                            set:[](int v) { setConfigBool(settings(), kKeyShowBalance, v != 0); }
-                           hint:@"Which channel is louder; full scale at 12 dB."]];
-
-    [self card:@"Levels" column:1 visible:nullptr];
-    {
-        auto [g, s] = boolKey(kKeyTruePeak, kDefaultTruePeak);
-        [self addRow:[self checkbox:@"True peak (4x oversampled)" get:g set:s
-                               hint:@"Catches peaks between samples, which can pass 0 dBFS after conversion."]];
-    }
-    const auto rmsShown = [] { return configInt(kKeyBarMode, kDefaultBarMode) != (int)BarMode::Peak; };
-    {
-        auto [g, s] = intKey(kKeyRmsMs, kDefaultRmsMs);
-        Row r = [self slider:@"RMS window" min:kMinRmsMs max:kMaxRmsMs get:g set:s
-                      format:[](int v) { return fmt(@"%d ms", v); } hint:nil];
-        r.step = 10;
-        r.visible = isDigital;
-        r.enabled = rmsShown;
-        r.note = [] { return @"Bars show peak only"; };
-        [self addRow:std::move(r)];
-    }
-    {
-        auto [g, s] = boolKey(kKeyRmsSinePeak, kDefaultRmsSinePeak);
-        Row r = [self checkbox:@"RMS +3 dB" get:g set:s
-                          hint:@"A full-scale sine reads 0 dB on both peak and RMS (AES17)."];
-        r.visible = isDigital;
-        r.enabled = rmsShown;
-        [self addRow:std::move(r)];
-    }
-    {
-        auto [g, s] = intKey(kKeyPeakFallTenths, kDefaultPeakFallTenths);
-        Row r = [self slider:@"Peak fall" min:kMinPeakFallTenths max:kMaxPeakFallTenths get:g set:s
-                      format:[](int v) { return [NSString stringWithFormat:@"%.1f dB/s", v / 10.0]; }
-                        hint:@"11.8 dB/s is the usual digital meter rate (20 dB in 1.7 s)."];
-        r.visible = isDigital;
-        [self addRow:std::move(r)];
-    }
-    {
-        auto [g, s] = intKey(kKeyPeakHoldMs, kDefaultPeakHoldMs);
-        Row r = [self slider:@"Peak hold" min:0 max:kMaxPeakHoldMs get:g set:s
-                      format:[](int v) { return v == 0 ? @"Off" : [NSString stringWithFormat:@"%.1f s", v / 1000.0]; }
-                        hint:nil];
-        r.step = 100;
-        r.visible = isDigital;
-        r.enabled = [] { return !configBool(kKeyHoldForever, kDefaultHoldForever); };
-        r.note = [] { return @"Held until clicked"; };
-        [self addRow:std::move(r)];
-    }
-    {
-        auto [g, s] = boolKey(kKeyHoldForever, kDefaultHoldForever);
-        Row r = [self checkbox:@"Hold peaks until clicked" get:g set:s hint:nil];
-        r.visible = isDigital;
-        [self addRow:std::move(r)];
-    }
-    {
-        auto [g, s] = boolKey(kKeyResetPeaksOnTrack, kDefaultResetPeaksOnTrack);
-        Row r = [self checkbox:@"Reset peaks on track change" get:g set:s
-                          hint:@"Clears maxima and clip lights; off keeps overs latched until you click the bars."];
-        r.visible = isDigital;
-        [self addRow:std::move(r)];
-    }
-    const auto dbfsScale = [] { return digital() && configInt(kKeyScale, kDefaultScale) == (int)ScaleType::Dbfs; };
-    {
-        auto [g, s] = intKey(kKeyWarnDb, kDefaultWarnDb);
-        Row r = [self slider:@"Warning from" min:kMinZoneDb max:0 get:g set:s
-                      format:[](int v) { return fmt(@"%d dBFS", v); } hint:nil];
-        r.visible = dbfsScale;
-        [self addRow:std::move(r)];
-    }
-    {
-        auto [g, s] = intKey(kKeyOverDb, kDefaultOverDb);
-        Row r = [self slider:@"Over from" min:kMinZoneDb max:0 get:g set:s
-                      format:[](int v) { return fmt(@"%d dBFS", v); }
-                        hint:@"Where the bars turn the warning and over colours (dBFS scale)."];
-        r.visible = dbfsScale;
-        [self addRow:std::move(r)];
-    }
-
-    [self card:@"Loudness" column:1 visible:isDigital];
-    {
-        std::vector<Choice> targets = {
-            {@"-9 LUFS (club, loud masters)", -9}, {@"-11 LUFS", -11}, {@"-14 LUFS (streaming)", -14},
-            {@"-16 LUFS (podcasts, Apple)", -16}, {@"-18 LUFS", -18}, {@"-23 LUFS (EBU R128)", -23},
-            {@"-24 LUFS (ATSC A/85)", -24} };
-        auto [g, s] = intKey(kKeyTargetLufs, kDefaultTargetLufs);
-        [self addRow:[self popup:@"Target" choices:targets get:g set:s
-                            hint:@"Marker on the loudness bars; readings above it turn the warning colour."]];
-    }
-    {
-        auto [g, s] = boolKey(kKeyResetOnTrack, kDefaultResetOnTrack);
-        [self addRow:[self checkbox:@"Reset on track change" get:g set:s
-                               hint:@"Off: the measurement runs across tracks until you click the figures."]];
-    }
-
-    [self card:@"Analog" column:1 visible:isAnalog];
-    {
-        auto [g, s] = intKey(kKeyFace, kDefaultFace);
-        [self addRow:[self popup:@"Face"
-                         choices:{{@"Vintage", (int)FaceStyle::Vintage}, {@"Dark", (int)FaceStyle::Dark},
-                                  {@"Theme colours", (int)FaceStyle::Theme}}
-                             get:g set:s hint:nil]];
-    }
-    {
-        auto [g, s] = intKey(kKeyNeedleLayout, kDefaultNeedleLayout);
-        [self addRow:[self popup:@"Meters"
-                         choices:{{@"Auto", (int)NeedleLayout::Auto}, {@"Two faces", (int)NeedleLayout::Pair},
-                                  {@"One face, two needles", (int)NeedleLayout::Single}}
-                             get:g set:s hint:@"Auto puts two faces side by side or stacked, whichever is bigger."]];
-    }
-    {
-        auto [g, s] = intKey(kKeyNeedle, kDefaultNeedle);
-        [self addRow:[self popup:@"Ballistics"
-                         choices:{{@"VU (300 ms)", (int)NeedleBallistics::VU},
-                                  {@"PPM, DIN style", (int)NeedleBallistics::PpmDin},
-                                  {@"PPM, BBC / EBU style", (int)NeedleBallistics::PpmBbc},
-                                  {@"PPM, Nordic style", (int)NeedleBallistics::PpmNordic}}
-                             get:g set:s hint:@"VU averages over 300 ms; PPMs rise fast and fall slowly."]];
-    }
-    {
-        auto [g, s] = intKey(kKeyReferenceDb, kDefaultReferenceDb);
-        [self addRow:[self slider:@"Reference" min:kMinReferenceDb max:kMaxReferenceDb get:g set:s
-                           format:[](int v) { return fmt(@"0 VU = %d dBFS", v); }
-                             hint:@"The sine level that reads 0 VU. Around -10 dBFS suits loud modern masters."]];
-    }
-    {
-        auto [g, s] = boolKey(kKeyPeakLed, kDefaultPeakLed);
-        [self addRow:[self checkbox:@"Peak LED" get:g set:s hint:nil]];
-    }
-    {
-        auto [g, s] = intKey(kKeyPeakLedDb, kDefaultPeakLedDb);
-        Row r = [self slider:@"Peak LED at" min:kMinPeakLedDb max:0 get:g set:s
-                      format:[](int v) { return fmt(@"%d dBFS", v); } hint:nil];
-        r.enabled = [] { return configBool(kKeyPeakLed, kDefaultPeakLed); };
-        r.note = [] { return @"Peak LED is off"; };
+        r.setting = i;
         [self addRow:std::move(r)];
     }
 }
@@ -565,22 +288,22 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
 }
 
 - (void)loadValueOfRow:(Row &)r {
+    const double value = jl::settingValue(_settings[r.setting], settings());
     switch (r.kind) {
         case RowKind::Popup:
-        case RowKind::SmallPopup: {
-            NSPopUpButton *p = (NSPopUpButton *)r.control;
-            if (![p selectItemWithTag:r.get()]) [p selectItemAtIndex:0];
+        case RowKind::SmallPopup:
+            [(NSPopUpButton *)r.control selectItemWithTag:(NSInteger)value];
             break;
-        }
         case RowKind::Slider:
-            ((NSSlider *)r.control).integerValue = r.get();
+            ((NSSlider *)r.control).doubleValue = value;
             break;
         case RowKind::Checkbox:
-            ((NSButton *)r.control).state = r.get() ? NSControlStateValueOn : NSControlStateValueOff;
+            ((NSButton *)r.control).state = value != 0 ? NSControlStateValueOn : NSControlStateValueOff;
             break;
         case RowKind::ColorPair:
-            ((NSColorWell *)r.control).color = [self colorFromARGB:getColor(settings(), r.colorIndex, false)];
-            r.darkWell.color = [self colorFromARGB:getColor(settings(), r.colorIndex, true)];
+            // Stored colours are Display P3, matching how the meter draws them.
+            ((NSColorWell *)r.control).color = JLColorFromARGB((uint32_t)value);
+            r.darkWell.color = JLColorFromARGB((uint32_t)jl::settingValue(_settings[r.setting + 1], settings()));
             break;
     }
 }
@@ -598,7 +321,8 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
 
 // Lays out one row from y and returns the y below it.
 - (CGFloat)layoutRow:(Row &)r x:(CGFloat)x y:(CGFloat)y width:(CGFloat)w {
-    const bool enabled = !r.enabled || r.enabled();
+    const jl::SettingRow &setting = _settings[r.setting];
+    const bool enabled = !setting.enabled || setting.enabled(settings());
     switch (r.kind) {
         case RowKind::Popup:
             r.heading.frame = NSMakeRect(x, y, w, 17);
@@ -618,9 +342,7 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
             break;
         case RowKind::Slider: {
             r.heading.frame = NSMakeRect(x, y, w * 0.5, 17);
-            // While disabled the value gives way to a note saying why.
-            const bool showNote = !enabled && r.note;
-            r.value.stringValue = showNote ? r.note() : r.format(r.get());
+            r.value.stringValue = jl::ns(valueText(setting, settings()));
             r.value.textColor = [NSColor secondaryLabelColor];
             r.value.frame = NSMakeRect(x + w * 0.4, y, w * 0.6, 17);
             y += 21;
@@ -661,13 +383,13 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
     const CGFloat columnX[2] = { kMargin, kMargin + kColumnWidth + kColumnGap };
     CGFloat columnY[2] = { kTop, kTop };
 
+    const std::vector<bool> shows = shownRows(_settings, settings());
     for (size_t c = 0; c < _cards.size(); ++c) {
         Card &card = _cards[c];
-        const bool cardShown = !card.visible || card.visible();
         bool anyRow = false;
         for (Row &r : _rows) {
-            const bool shown = cardShown && r.card == (int)c && (!r.visible || r.visible());
             if (r.card != (int)c) continue;
+            const bool shown = shows[r.setting];
             hideViews({ r.heading, r.control, r.darkWell, r.value, r.hint, r.lightCaption, r.darkCaption }, !shown);
             anyRow = anyRow || shown;
         }
@@ -696,29 +418,25 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
 - (void)rowChanged:(NSControl *)sender {
     if (sender.tag < 0 || sender.tag >= (NSInteger)_rows.size()) return;
     Row &r = _rows[(size_t)sender.tag];
+    double value = 0;
+    size_t setting = r.setting;
     switch (r.kind) {
         case RowKind::Popup:
         case RowKind::SmallPopup:
-            r.set((int)((NSPopUpButton *)r.control).selectedItem.tag);
+            value = ((NSPopUpButton *)r.control).selectedItem.tag;
             break;
-        case RowKind::Slider: {
-            NSSlider *s = (NSSlider *)r.control;
-            const int v = (int)std::lround(s.doubleValue / r.step) * r.step;
-            r.set(v);
+        case RowKind::Slider:
+            value = r.control.doubleValue;
             break;
-        }
         case RowKind::Checkbox:
-            r.set(((NSButton *)r.control).state == NSControlStateValueOn ? 1 : 0);
+            value = ((NSButton *)r.control).state == NSControlStateValueOn ? 1 : 0;
             break;
-        case RowKind::ColorPair: {
-            const bool dark = sender != r.control;
-            setConfigInt(settings(), dark ? kKeyColorDark[r.colorIndex] : kKeyColorLight[r.colorIndex],
-                         [self argbFromColor:((NSColorWell *)sender).color]);
-            // A manual colour edit means the palette no longer matches a theme.
-            setConfigInt(settings(), kKeyTheme, 0);
+        case RowKind::ColorPair:
+            if (sender != r.control) ++setting;
+            value = JLARGBFromColor(((NSColorWell *)sender).color);
             break;
-        }
     }
+    jl::changeSetting(_settings[setting], settings(), value);
     // A setting can change others (theme colours) and which rows apply, so
     // reload everything except the control being dragged.
     for (size_t i = 0; i < _rows.size(); ++i) {
@@ -729,15 +447,6 @@ void hideViews(std::initializer_list<NSView *> views, bool hidden) {
 }
 
 #pragma mark - Helpers
-
-// Stored colours are Display P3, matching how the meter draws them.
-- (NSColor *)colorFromARGB:(uint32_t)argb {
-    return JLColorFromARGB(argb);
-}
-
-- (uint32_t)argbFromColor:(NSColor *)color {
-    return JLARGBFromColor(color);
-}
 
 - (void)notifyChanged {
     jl::levelmeter::settingsChanged().notify({ (__bridge const void *)self, {} });

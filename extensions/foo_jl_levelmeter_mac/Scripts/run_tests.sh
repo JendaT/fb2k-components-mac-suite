@@ -58,8 +58,8 @@ fi
 core_begin "$OPT_FLAG" "${INSTRUMENT_FLAGS[@]}"
 
 BINARIES=()
-# Tests/stubs stands in for the SDK.
-TEST_FLAGS=(-I "$PROJECT_DIR/Tests/stubs" "-DJL_FIXTURES=\"$PROJECT_DIR/Tests/fixtures\"")
+# Tests/stubs stands in for the SDK; the prefix is the one shared/core_sources.rb sets.
+TEST_FLAGS=(-I "$PROJECT_DIR/Tests/stubs" -DJL_OBJC_PREFIX=foo_jl_levelmeter "-DJL_FIXTURES=\"$PROJECT_DIR/Tests/fixtures\"")
 
 for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp; do
     [ -e "$test_file" ] || continue
