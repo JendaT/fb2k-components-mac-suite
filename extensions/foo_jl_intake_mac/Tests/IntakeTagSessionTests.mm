@@ -37,7 +37,7 @@
 //     the id with --offline after a write.
 //
 // TEST_DEPS: src/UI/IntakeTagSession.mm src/UI/IntakeTagReviewWindow.mm
-// TEST_DEPS: src/Core/IntakeTagChoicesFiles.mm src/Core/IntakeTagWriteRun.mm
+// TEST_DEPS: src/Core/IntakeTagChoicesFiles.mm
 // TEST_DEPS: src/Core/IntakeCliMac.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeExecuteTracker.mm
@@ -49,7 +49,9 @@
 #import <Cocoa/Cocoa.h>
 
 #include "intake/IntakeTagAddress.h"
-#include "../src/Core/IntakeTagWriteRun.h"
+#include "../src/Core/IntakeCliMac.h"
+#include "../src/Core/IntakeExecuteTracker.h"
+#include "intake/IntakeTagWriteRun.h"
 #include "../src/UI/IntakeTagSession.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
@@ -171,7 +173,10 @@ TagSessionHost makeHost(std::shared_ptr<Host> h) {
         };
         std::string refusal;
         static dispatch_queue_t q = dispatch_queue_create("test.tagwrite", DISPATCH_QUEUE_SERIAL);
-        if (!startTagWriteRun(*h->runner, config, job.request, spec, q, handlers, refusal)) return refusal;
+        if (!startTagWriteRun(*h->runner, cliHostOnMac(), runFilesOnDisk(), config, job.request, spec, laneOn(q), handlers,
+                              refusal)) {
+            return refusal;
+        }
         return std::string();
     };
     host.playing = [h](const TagWriteJob &) { return h->playing; };

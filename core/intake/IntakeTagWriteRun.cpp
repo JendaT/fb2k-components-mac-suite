@@ -1,19 +1,17 @@
 //
-//  IntakeTagWriteRun.mm
+//  IntakeTagWriteRun.cpp
 //  foo_jl_intake
 //
 //  See IntakeTagWriteRun.h.
 //
 
-#include "IntakeTagWriteRun.h"
+#include "intake/IntakeTagWriteRun.h"
 
-#include <memory>
+JL_COMPONENT_BEGIN(intake)
 
-namespace intake JL_HIDDEN {
-
-bool startTagWriteRun(ProcessRunner &runner, const CliConfig &config, const CliRequest &request,
-                      const TagWriteRunSpec &spec, dispatch_queue_t queue, TagWriteRunHandlers handlers,
-                      std::string &refusal) {
+bool startTagWriteRun(ProcessService &processes, const CliHost &host, const RunFileStore &files,
+                      const CliConfig &config, const CliRequest &request, const TagWriteRunSpec &spec,
+                      std::shared_ptr<Lane> callbacks, TagWriteRunHandlers handlers, std::string &refusal) {
     if (commandClass(request) != CommandClass::TagWrite) {
         refusal = "not a tag write";
         return false;
@@ -25,7 +23,7 @@ bool startTagWriteRun(ProcessRunner &runner, const CliConfig &config, const CliR
     provisional.start = ProcessStartTime();
     provisional.output = runOutputName(spec.stem);
     std::string error;
-    if (!writeRunFile(spec.directory, spec.stem, provisional, error)) {
+    if (!files.write(spec.directory, spec.stem, provisional, error)) {
         refusal = "the run file could not be written: " + error;
         return false;
     }
@@ -36,25 +34,25 @@ bool startTagWriteRun(ProcessRunner &runner, const CliConfig &config, const CliR
     options.stderrToDevNull = true;
     const std::string dir = spec.directory;
     const std::string stem = spec.stem;
-    auto spawned = std::make_shared<std::function<void(pid_t, bool, const std::string &)>>(handlers.spawned);
-    options.onSpawn = [dir, stem, provisional, spawned](const ProcessSpawnInfo &info) {
+    auto spawned = std::make_shared<std::function<void(std::int64_t, bool, const std::string &)>>(handlers.spawned);
+    options.onSpawn = [dir, stem, provisional, spawned, write = files.write](const ProcessSpawnInfo &info) {
         std::string why;
         bool written = false;
         if (info.startTimeKnown) {
             RunFile file = provisional;
             file.provisional = false;
-            file.pid = static_cast<pid_t>(info.pid);
+            file.pid = info.pid;
             file.start = info.startTime;
-            written = writeRunFile(dir, stem, file, why);
+            written = write(dir, stem, file, why);
         } else {
             why = "it had already exited";
         }
-        if (*spawned) (*spawned)(static_cast<pid_t>(info.pid), written, why);
+        if (*spawned) (*spawned)(info.pid, written, why);
     };
     auto report = std::make_shared<std::function<void()>>(handlers.report);
     auto done = std::make_shared<std::function<void(CliResult &&)>>(handlers.done);
     const bool started = startCliCommand(
-        runner, config, request, options, queue,
+        processes, host, config, request, options, std::move(callbacks),
         [report](CliBudgetEvent) {
             if (*report) (*report)();
         },
@@ -62,8 +60,8 @@ bool startTagWriteRun(ProcessRunner &runner, const CliConfig &config, const CliR
             if (*done) (*done)(std::move(result));
         },
         &refusal);
-    if (!started) deleteRunFiles(dir, stem);
+    if (!started) files.remove(dir, stem);
     return started;
 }
 
-} // namespace intake
+JL_COMPONENT_END

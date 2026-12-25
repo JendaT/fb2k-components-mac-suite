@@ -32,21 +32,12 @@ const char *const kResumeRevertedText =
 
 namespace {
 
-constexpr size_t kMaxTokenLength = 64;
 constexpr size_t kMaxRunFileBytes = 64 * 1024;
 constexpr size_t kMaxOutputBytes = size_t(32) << 20;  // the runner's stdout cap
 
 // The code of the synthetic error a reverted resume row becomes. Never
 // shown: unknown codes are rendered from their msg (IntakeErrorMap).
 const char *const kRevertedCode = "E_RESUME_REVERTED";
-
-bool tokenChar(char c) {
-    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
-}
-
-bool endsWith(std::string_view s, std::string_view suffix) {
-    return s.size() >= suffix.size() && s.compare(s.size() - suffix.size(), suffix.size(), suffix) == 0;
-}
 
 std::string joinPath(const std::string &dir, const std::string &name) {
     if (dir.empty()) return name;
@@ -138,53 +129,6 @@ bool jsonInteger(id value, long long min, long long max, long long &out) {
 } // anonymous namespace
 
 // --- names ---
-
-namespace {
-
-bool isStemWithPrefix(std::string_view stem, std::string_view prefix) {
-    if (stem.size() <= prefix.size() || stem.compare(0, prefix.size(), prefix) != 0) return false;
-    const std::string_view token = stem.substr(prefix.size());
-    if (token.empty() || token.size() > kMaxTokenLength) return false;
-    return std::all_of(token.begin(), token.end(), tokenChar);
-}
-
-} // anonymous namespace
-
-bool isRunStem(std::string_view stem) {
-    return isStemWithPrefix(stem, kRunFilePrefix) || isStemWithPrefix(stem, kTagWriteRunPrefix);
-}
-
-bool isTagWriteStem(std::string_view stem) {
-    return isStemWithPrefix(stem, kTagWriteRunPrefix);
-}
-
-bool parseRunFileName(std::string_view name, std::string &stem, RunFileKind &kind) {
-    static const struct {
-        const char *ext;
-        RunFileKind kind;
-    } kExts[] = {{".run", RunFileKind::Run}, {".json", RunFileKind::Output}, {".tmp", RunFileKind::Temp}};
-    for (const auto &e : kExts) {
-        if (!endsWith(name, e.ext)) continue;
-        const std::string_view s = name.substr(0, name.size() - strlen(e.ext));
-        if (!isRunStem(s)) return false;
-        stem = std::string(s);
-        kind = e.kind;
-        return true;
-    }
-    return false;
-}
-
-std::string runFileName(const std::string &stem) {
-    return stem + ".run";
-}
-
-std::string runOutputName(const std::string &stem) {
-    return stem + ".json";
-}
-
-std::string runTempName(const std::string &stem) {
-    return stem + ".tmp";
-}
 
 std::string newRunStem(std::chrono::system_clock::time_point now, const char *prefix) {
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
@@ -315,7 +259,7 @@ bool parseRunFile(std::string_view text, RunFile &out, std::string &error) {
             error = "start_usec is not an integer from 0 to 999999";
             return false;
         }
-        f.pid = (pid_t)pid;
+        f.pid = pid;
         f.start.seconds = (uint64_t)sec;
         f.start.micros = (uint32_t)usec;
         NSArray *ids = d[@"ids"];
@@ -567,7 +511,7 @@ LeftoverScan scanLeftoverRuns(const std::string &dir, const LivenessCheck &live,
                 scan.adopt.push_back(std::move(run));
                 continue;
             }
-        } else if (live && live(file.pid, file.start)) {
+        } else if (live && live(static_cast<pid_t>(file.pid), file.start)) {
             scan.adopt.push_back(std::move(run));
             continue;
         }
@@ -579,6 +523,13 @@ LeftoverScan scanLeftoverRuns(const std::string &dir, const LivenessCheck &live,
         scan.finish.push_back(std::move(run));
     }
     return scan;
+}
+
+RunFileStore runFilesOnDisk() {
+    RunFileStore store;
+    store.write = writeRunFile;
+    store.remove = [](const std::string &dir, const std::string &stem) { deleteRunFiles(dir, stem); };
+    return store;
 }
 
 // --- results ---
@@ -692,7 +643,7 @@ bool ExecuteTracker::adopt(const std::string &stem, const RunFile &file) {
     r.stem = stem;
     r.command = file.command;
     r.state = RunState::Adopted;
-    r.pid = file.pid;
+    r.pid = static_cast<pid_t>(file.pid);
     r.start = file.start;
     r.ids = file.ids;
     if (file.rootPaths.size() == file.ids.size()) r.rootPaths = file.rootPaths;

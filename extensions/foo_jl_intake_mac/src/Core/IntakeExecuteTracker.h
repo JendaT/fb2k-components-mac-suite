@@ -124,30 +124,15 @@
 #include "intake/IntakeCommandArgs.h"
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeMutationResult.h"
+#include "intake/IntakeRunFile.h"
 #include "intake/IntakeTagWriteForm.h"
+#include "intake/IntakeTagWriteRun.h"  // RunFileStore
 #include "IntakeNames.h"
 #include "IntakeProcess.h"
 
 namespace intake JL_HIDDEN {
 
-// --- names ---
-
-inline constexpr const char *kRunFilePrefix = "execute-";
-inline constexpr const char *kTagWriteRunPrefix = "tagwrite-";
-
-enum class RunFileKind {
-    Run,     // <stem>.run
-    Output,  // <stem>.json
-    Temp,    // <stem>.tmp (a run file being written)
-};
-
-// True when `name` is one of this module's files; sets `stem` and `kind`.
-bool parseRunFileName(std::string_view name, std::string &stem, RunFileKind &kind);
-bool isRunStem(std::string_view stem);          // execute-<token> or tagwrite-<token>
-bool isTagWriteStem(std::string_view stem);     // tagwrite-<token>
-std::string runFileName(const std::string &stem);     // <stem>.run
-std::string runOutputName(const std::string &stem);   // <stem>.json
-std::string runTempName(const std::string &stem);     // <stem>.tmp
+// --- names (IntakeRunFile.h has the rest) ---
 
 // "execute-YYYYMMDD-HHMMSS-mmm" for `now`, in local time (`prefix`
 // kTagWriteRunPrefix: "tagwrite-...").
@@ -159,32 +144,6 @@ std::string uniqueRunStem(const std::string &dir, std::chrono::system_clock::tim
                           const char *prefix = kRunFilePrefix);
 
 // --- the run file ---
-
-// The follow-ups chosen in the Execute sheet (IntakeExecuteFollowUp): kept
-// in the run file from its start, applied when the run ends, whoever
-// finishes it (this session, or a later one that adopts or finishes it).
-struct RunFollowUps {
-    bool recorded = false;     // the run file holds the choice; false: no follow-ups
-    bool swap = false;         // swap the playlist rows of the roots now placed
-    bool deleteLocal = false;  // then gc those whose census is clear (only with swap)
-};
-
-struct RunFile {
-    CliCommand command = CliCommand::Execute;  // Execute, Resume, or TagApply (a tagwrite- stem)
-    // Written before the spawn: no pid or start time (both left 0).
-    bool provisional = false;
-    pid_t pid = 0;
-    ProcessStartTime start;
-    std::vector<std::string> ids;
-    std::vector<std::string> rootPaths;  // empty, or aligned with ids
-    std::string output;                  // the stdout file's name, in the same directory
-    RunFollowUps followUps;              // swap_after, delete_after
-    // TagApply only (see the top of this file).
-    TagWriteForm tagForm = TagWriteForm::Write;
-    std::string releaseDir;  // in the CLI's namespace
-    std::string undoId;
-    std::string label;
-};
 
 // One JSON object (see the top of this file), with a trailing newline.
 std::string formatRunFile(const RunFile &file);
@@ -238,6 +197,9 @@ bool readRunOutput(const std::string &dir, const std::string &name, std::string 
 // Deletes <stem>.run, <stem>.json and <stem>.tmp in `dir` (regular files
 // only). Returns how many were deleted.
 size_t deleteRunFiles(const std::string &dir, const std::string &stem);
+
+// writeRunFile and deleteRunFiles, for startTagWriteRun.
+RunFileStore runFilesOnDisk();
 
 // --- results ---
 
