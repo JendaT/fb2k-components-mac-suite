@@ -15,6 +15,7 @@
 #   // TEST_DEPS: src/Core/Foo.cpp
 #   // TEST_LIBS: -lz
 # .mm tests compile as Objective-C++ with Foundation; .cpp tests as plain C++.
+# Tests/stubs has the few SDK types that the controller needs.
 #
 # Tests run under ASan+UBSan (tests only - never the component build).
 # UBSan findings abort (-fno-sanitize-recover) so they gate like any failure.
@@ -111,6 +112,7 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.cpp "$PROJECT_DIR"/Tests/*Tests.mm;
     echo "==> Compiling unit tests ($module)..."
     if [[ "$test_file" == *.mm ]]; then
         core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
+            -I "$PROJECT_DIR/Tests/stubs" -DJL_OBJC_PREFIX=foo_jl_spectrum \
             "${sources[@]}" \
             -framework Foundation "${link_flags[@]+"${link_flags[@]}"}" \
             -o "$out"
