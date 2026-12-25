@@ -72,7 +72,7 @@ LocalSource &local() {
 // localResolvedSet's and localResolvedCorpus's answers while an on_resolved runs. Main's.
 LocalResolved g_resolved;
 
-class TaskService final : public jl_source_task {
+class TaskService : public jl_source_task {
 public:
     explicit TaskService(std::shared_ptr<LocalTask> task) : m_task(std::move(task)) {}
     void cancel() override { m_task->cancel(); }

@@ -124,7 +124,7 @@ size_t providerIndex(const SearchProvider *service);
 
 // --- A provider's services ---
 
-class SinkService final : public jl_search_sink {
+class SinkService : public jl_search_sink {
 public:
     explicit SinkService(std::shared_ptr<SearchSink> sink) : m_sink(std::move(sink)) {}
 
@@ -155,7 +155,7 @@ private:
     const std::shared_ptr<SearchSink> m_sink;
 };
 
-class NotifyService final : public jl_resolve_notify {
+class NotifyService : public jl_resolve_notify {
 public:
     explicit NotifyService(std::shared_ptr<ResolveSink> sink) : m_sink(std::move(sink)) {}
 
