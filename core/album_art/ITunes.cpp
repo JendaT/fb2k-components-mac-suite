@@ -7,7 +7,7 @@ JL_COMPONENT_BEGIN(album_art)
 
 std::string iTunesUrl(const TrackInfo& track) {
     return "https://itunes.apple.com/search?" +
-           url::composeQuery({{"term", track.albumArtist + " " + track.album}, {"media", "music"}, {"entity", "album"}, {"limit", "10"}});
+           url::composeQuery({{"term", track.albumArtist + " " + track.album}, {"media", "music"}, {"entity", "album"}, {"limit", "10"}}, url::Allowed::FormValue);
 }
 
 std::vector<RemoteArtwork> iTunesArtwork(std::string_view reply) {

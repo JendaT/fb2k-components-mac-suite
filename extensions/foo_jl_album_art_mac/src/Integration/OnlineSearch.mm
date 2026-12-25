@@ -9,7 +9,6 @@
 #import "OnlineSearch.h"
 #include "Bridge.h"
 #include "Services.h"
-#include "album_art/MusicBrainz.h"
 #include "album_art/fb2k/HostExecutor.h"
 
 using namespace jl::album_art;
@@ -20,7 +19,7 @@ struct SystemLog final : jl::Log {
     void line(std::string_view text) override { NSLog(@"[AlbumArt] %@", jl::ns(text)); }
 };
 
-// These, the sources and the loader are never destroyed: a reply may come while the process exits
+// These, what the sources share and the loader are never destroyed: a reply may come while the process exits
 
 std::shared_ptr<jl::Executor> sharedExecutor() { return {std::shared_ptr<void>(), &hostExecutor()}; }
 
@@ -29,19 +28,20 @@ std::shared_ptr<jl::HttpClient> onlineHttp() {
     return *http;
 }
 
-ArtworkSources makeSources() {
+OnlineServices makeServices() {
     NSDictionary *host = NSBundle.mainBundle.infoDictionary;
-    return makeOnlineSources({
+    const auto clock = jl::makeClock();
+    return {
         .http = onlineHttp(),
         .executor = sharedExecutor(),
-        .clock = jl::makeClock(),
-        .musicBrainzUserAgent = musicBrainzUserAgent(jl::optStr(host[@"CFBundleName"]), jl::optStr(host[@"CFBundleShortVersionString"])),
+        .clock = clock,
+        .musicBrainz = std::make_shared<MusicBrainz>(onlineHttp(), sharedExecutor(), clock, musicBrainzUserAgent(jl::optStr(host[@"CFBundleName"]), jl::optStr(host[@"CFBundleShortVersionString"]))),
         .tidalCredentials = [] {
             NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
             return TidalCredentials{jl::str([defaults stringForKey:@"JLAlbumArtTidalClientID"]), jl::str([defaults stringForKey:@"JLAlbumArtTidalClientSecret"])};
         },
         .region = [] { return jl::str([NSLocale.currentLocale objectForKey:NSLocaleCountryCode]); },
-    });
+    };
 }
 
 }  // namespace
@@ -59,6 +59,6 @@ bool AlbumArtOnline(void) {
 std::shared_ptr<jl::Log> AlbumArtLog(void) { return std::make_shared<SystemLog>(); }
 
 std::shared_ptr<OnlineSearch> AlbumArtNewOnlineSearch(SearchEvents events) {
-    static const auto *const sources = new ArtworkSources(makeSources());
-    return std::make_shared<ArtworkSearch>(*sources, sharedExecutor(), AlbumArtOnline, AlbumArtLog(), std::move(events));
+    static const auto *const services = new OnlineServices(makeServices());
+    return std::make_shared<ArtworkSearch>([] { return makeOnlineSources(*services); }, sharedExecutor(), AlbumArtOnline, AlbumArtLog(), std::move(events));
 }

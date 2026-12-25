@@ -27,7 +27,7 @@ struct Footer final : PanelFooter {
     explicit Footer(std::string& log) : story(log) {}
     void searchStarted() override { story += "started|"; }
     void searching(std::optional<std::string> message) override { story += *message + "|"; }
-    void searchCompleted(std::size_t results) override { story += "completed " + std::to_string(results) + "|"; }
+    void setNote(std::string note) override { story += "note " + note + "|"; }
     void showThumbnails(std::vector<FooterThumbnail> thumbnails) override {
         story += "shows";
         for (const FooterThumbnail& t : thumbnails) story += " " + t.label.value_or("?") + ":" + *static_cast<const std::string*>(t.picture.get()) + ":" + std::to_string(static_cast<int>(t.size.w));
@@ -76,10 +76,8 @@ TEST(aSearch) {
     CHECK_EQ(p.search->results().size(), 2u);
     CHECK_EQ(p.search->results()[1].fullUrl.value_or(""), "https://a.example/three");
     CHECK_EQ(p.search->resultAt(1), std::optional<std::size_t>(1));
-    p.events.completed();
-    CHECK_EQ(p.look(), "completed 2|");
-    p.events.failed({ArtworkError::Timeout, "Search timed out"});
-    CHECK_EQ(p.look(), "passing error Search timed out|");
+    p.events.failed({ArtworkError::Timeout, "S didn't answer in time."});
+    CHECK_EQ(p.look(), "note S didn't answer in time.|");          // the pictures stay
 }
 
 TEST(theNextWordKeepsTheSmallPictures) {
@@ -93,8 +91,7 @@ TEST(theNextWordKeepsTheSmallPictures) {
     p.look();
     p.events.found({artwork("one"), artwork("two")});
     p.events.progress("2 images found");
-    p.events.completed();
-    CHECK_EQ(p.look(), "shows Front:one:3|completed 2|");
+    CHECK_EQ(p.look(), "shows Front:one:3|");
     p.search->start(track("Next"));
     p.look();
     p.events.progress("Searching S, T");                           // of a new search
@@ -114,8 +111,8 @@ TEST(whatTheResultsAreFor) {
     CHECK_EQ(p.search->track().album, "Next");
 }
 
-// After a save of several pictures the results stay, but the footer is closed.
-TEST(aSaveStopsTheSearch) {
+// After a save of several pictures the results stay.
+TEST(aSaveClosesTheSearch) {
     for (const bool ended : {false, true}) {                       // the download has come, and only waits for the main thread
         Panel p;
         p.events.found({artwork("one"), artwork("two")});
@@ -123,13 +120,31 @@ TEST(aSaveStopsTheSearch) {
         p.executor->runMain();
         p.look();
         if (ended) p.http->deliverAll();
-        p.search->stop();
-        p.footer.hide();
+        p.search->close(p.search->id(), false);
         CHECK_EQ(p.look(), "cancel|hides|");
         p.deliverAll();
         CHECK_EQ(p.look(), "");
         CHECK_EQ(p.search->results().size(), 2u);
     }
+}
+
+TEST(aSaveClosesOnlyItsOwnSearch) {
+    Panel p;
+    p.search->start(track());
+    p.events.found({artwork("one")});
+    const PanelSearch::Id first = p.search->id();
+    p.search->start(track("Next"));
+    p.events.found({artwork("two")});
+    p.look();
+    p.search->close(first, true);
+    CHECK_EQ(p.look(), "");
+    p.deliverAll();
+    CHECK_EQ(p.look(), "shows Front:two:3|");
+    const PanelSearch::Id second = p.search->id();
+    p.search->clear();                                             // the track has changed, and nothing is searched for
+    p.look();
+    p.search->close(second, true);
+    CHECK_EQ(p.look(), "");
 }
 
 TEST(whatCannotBeSearchedFor) {
@@ -145,8 +160,8 @@ TEST(whatCannotBeSearchedFor) {
     p.search->start(track());
     CHECK_EQ(p.look(), "search Album|");
     CHECK(p.search->results().empty());
-    p.events.completed();
-    CHECK_EQ(p.look(), "completed 0|");
+    p.events.failed({ArtworkError::NoResults, "No cover found."});
+    CHECK_EQ(p.look(), "passing error No cover found.|");
 }
 
 // Not as it should be: the cancelled downloads bring the small pictures back.
@@ -177,18 +192,19 @@ TEST(clearForgetsThem) {
     CHECK_EQ(p.http->requests().size(), 3u);                       // the ended download doesn't count
 }
 
-TEST(forgottenWhileItSearches) {
+TEST(forgottenAfterASave) {
     Panel p;
     p.search->start(track());
     p.events.found({artwork("one")});
-    p.search->forgetResults();                                     // after a save
-    p.look();
-    p.events.found({artwork("one"), artwork("two")});
+    p.search->close(p.search->id(), true);
+    CHECK_EQ(p.look(), "search Album|cancel|hides|");
+    CHECK(p.search->results().empty());
+    p.events.found({artwork("one"), artwork("two")});              // the same album again
     p.deliverAll();
     CHECK_EQ(p.look(), "shows Front:one:3|shows Front:one:3 Front:two:3|");
 }
 
-// The search may outlive the panel for a moment, and isn't told: cancelling it would stop another panel's too.
+// What the search has still under way finds nobody.
 TEST(thePanelHasGone) {
     Panel p;
     p.search->start(track());
@@ -200,7 +216,6 @@ TEST(thePanelHasGone) {
     p.events.progress("Searching S");
     p.events.found({artwork("two")});
     p.events.failed({});
-    p.events.completed();
     p.deliverAll();
     CHECK_EQ(p.look(), "");
 }

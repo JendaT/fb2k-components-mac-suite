@@ -6,7 +6,9 @@ using namespace fixtures;
 
 namespace {
 
-std::shared_ptr<AlbumSearchSource> make(Bench& b) { return std::make_shared<AlbumSearchSource>(kDeezer, b.http, b.executor); }
+constexpr Millis kBudget{35000};
+
+std::shared_ptr<AlbumSearchSource> make(Bench& b) { return std::make_shared<AlbumSearchSource>(kDeezer, b.http, b.executor, b.clock); }
 
 TEST(replies) { checkArtwork("deezer", 10, deezerArtwork); }
 TEST(addresses) { checkUrls("deezer", deezerUrl); }
@@ -34,27 +36,25 @@ TEST(cancel) {
     track.artist = track.albumArtist = track.album = "x";
 
     const auto first = std::make_shared<Outcome>(), second = std::make_shared<Outcome>(), third = std::make_shared<Outcome>();
-    source->search(track, into(first));
+    source->search(track, kBudget, into(first));
     source->cancel();
     b.run();
     CHECK_EQ(first->calls, 0);
 
-    // The reply was there already: the search still ends.
-    source->search(track, into(second));
+    // Also if the reply was there already
+    source->search(track, kBudget, into(second));
     b.http->deliver();
     source->cancel();
     b.run();
-    CHECK_EQ(second->calls, 1);
-    CHECK_EQ(second->artwork.size(), 1u);
+    CHECK_EQ(second->calls, 0);
 
-    // Cancelled and asked again before the first request has ended: its end is told, for whoever still listens.
+    // Cancelled and asked again before the first request has ended
     const auto fourth = std::make_shared<Outcome>();
-    source->search(track, into(third));
+    source->search(track, kBudget, into(third));
     source->cancel();
-    source->search(track, into(fourth));
+    source->search(track, kBudget, into(fourth));
     b.run();
-    CHECK_EQ(third->calls, 1);
-    CHECK(third->error && third->error->code == ArtworkError::ApiError);
+    CHECK_EQ(third->calls, 0);
     CHECK_EQ(fourth->artwork.size(), 1u);
 }
 
@@ -64,7 +64,7 @@ TEST(gone) {
     TrackInfo track;
     track.artist = track.album = "x";
     const auto outcome = std::make_shared<Outcome>();
-    source->search(track, into(outcome));
+    source->search(track, kBudget, into(outcome));
     source.reset();
     b.run();
     CHECK_EQ(outcome->calls, 0);

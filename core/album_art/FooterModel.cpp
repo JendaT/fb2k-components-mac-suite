@@ -43,6 +43,7 @@ void FooterModel::setVisible(bool visible) {
 
 void FooterModel::searchStarted() {
     errorTimer_.reset();
+    note_.clear();
     searching(kFooterStarting);
 }
 
@@ -57,8 +58,9 @@ void FooterModel::searching(std::optional<std::string> message) {
     }, WhileTracking::Wait);
 }
 
-void FooterModel::searchCompleted(std::size_t results) {
-    if (results == 0) showPassingError(kFooterNothingFound);
+void FooterModel::setNote(std::string note) {
+    note_ = std::move(note);
+    if (state_ == FooterState::Thumbnails) client_.redrawFooter();
 }
 
 void FooterModel::showThumbnails(std::vector<FooterThumbnail> thumbnails) {
@@ -82,6 +84,7 @@ void FooterModel::showPassingError(std::optional<std::string> message) {
 
 void FooterModel::hide() {
     lit_.reset();
+    note_.clear();
     set(FooterState::Idle, std::nullopt);
     setVisible(false);
 }
@@ -146,8 +149,11 @@ FooterPlan FooterModel::plan(Size view, TextMeasurer& measurer) const {
         }
         case FooterState::Thumbnails: {
             if (thumbnails_.empty()) break;
-            const std::string text = std::to_string(thumbnails_.size()) + " images found";
-            Rect box = centred(measured(text, kCountSize, measurer), p.rect, 0);
+            std::string text = std::to_string(thumbnails_.size()) + " images found";
+            if (!note_.empty()) text += ". " + note_;
+            Size size = measured(text, kCountSize, measurer);
+            if (!note_.empty() && size.w > p.rect.w) size = measured(text = note_, kCountSize, measurer);   // the pictures can be counted
+            Rect box = centred(size, p.rect, 0);
             box.y = p.rect.y + kCountTop;
             p.texts.push_back({.text = text, .box = box, .size = kCountSize, .opacity = 0.7});
             for (std::size_t i = 0; i < thumbnails_.size(); ++i) {

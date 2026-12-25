@@ -195,7 +195,7 @@
   lightbox: picture none, loading, '3 of 3 · Back · Service A', [ ] (off), [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Front artwork as "front.jpg"? / [Save] [Cancel]
+  question on the window: Save cover / As "cover.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
@@ -204,7 +204,7 @@
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
   ended: https://a.example/full/back
-  file Album/front.jpg: 41
+  file Album/cover.jpg: 41
 == the first one never came
 - found: front front2 back
   footer: thumbnails 10 of front
@@ -224,7 +224,7 @@
   lightbox: picture 43, '3 of 3 · Back · 43 x 20 · Service A', [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
@@ -242,7 +242,7 @@
   lightbox: picture 42, '2 of 3 · Front (Vinyl, Limited Edition) · 42 x 20 · Service B', [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Front artwork as "front.jpg"? / [Save] [Cancel]
+  question on the window: Save cover / As "cover.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
@@ -285,7 +285,7 @@
   lightbox: picture 41, 'Only a small preview could be loaded (41 x 20)', [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Artist artwork as "artist.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "artist.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
@@ -442,7 +442,7 @@
   lightbox: picture 41, '1 of 1 · Front · 41 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   no longer modal
-  question by itself: Save Artwork / Save Front artwork as "front.jpg"? / [Save] [Cancel]
+  question by itself: Save cover / As "cover.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
@@ -486,7 +486,7 @@
   lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
@@ -506,7 +506,7 @@
   lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"?||A file with this name already exists and will be replaced. / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album"||This folder already has back.jpg (60 x 20). Replace it?||The old picture goes to the Trash. / [Replace] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
@@ -528,16 +528,16 @@
   lightbox: picture 61, '1 of 1 · Front · 61 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Front artwork as "front.jpg"? / [Save] [Cancel]
+  question on the window: Save cover / As "cover.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
-  into the tags of file://~/Album/song.mp3: Front 61
   footer: hidden
+  into the tags of file://~/Album/song.mp3: Front 61
   hero fetch of A, start Front Cover, keep -1
-  file Album/front.jpg: 61
+  file Album/cover.jpg: 61
 - found: booklet
   footer: thumbnails 10 of booklet
 - a click on small picture 0
@@ -548,15 +548,13 @@
   lightbox: picture 62, '1 of 1 · Booklet · 62 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Booklet artwork as "booklet.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "booklet.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
-      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Embed in audio file (no place in tags) (off) at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
-  into the tags of file://~/Album/song.mp3: Booklet 62
   footer: hidden
-  hero fetch of A, start Front Cover, keep -1
 - found: back
   footer: thumbnails 10 of back
 - a click on small picture 0
@@ -567,14 +565,14 @@
   lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"?||A file with this name already exists and will be replaced. / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album"||This folder already has back.jpg (60 x 20). Replace it?||The old picture goes to the Trash. / [Replace] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
-  answered: Save
+  answered: Replace
   search: cancelled
   footer: hidden
-  kept:
+  kept: 0
   hero: slideshow stopped
 == in the classic view
   view: type Front Cover
@@ -596,7 +594,7 @@
   lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
@@ -635,7 +633,7 @@
   lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file (format not supported) (off) at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
@@ -669,7 +667,7 @@
   lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file (file not writable) (off) at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
@@ -700,14 +698,14 @@
   lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Café 100% #1" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
-  into the tags of file://~/Café 100% #1/song.mp3: Back 60
   footer: hidden
+  into the tags of file://~/Café 100% #1/song.mp3: Back 60
   hero fetch of A, start Front Cover, keep -1
   file Café 100% #1/back.jpg: 60
   it is there
@@ -737,12 +735,12 @@
   lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / This track isn't in a folder on a disk, so its cover can only be saved elsewhere. / [Save As...] [Cancel]
+  question on the window: Save picture / This track isn't in a folder on a disk, so its cover can only be saved elsewhere. / [Save As...] [Cancel]
   answered: Save As...
   search: cancelled
+  footer: hidden
   save panel on the window: Save Artwork, in no folder, as cover.jpg, public.jpeg
   answered: ~/Elsewhere/mine.jpg
-  footer: hidden
   hero fetch of A, start Front Cover, keep -1
   file Elsewhere/mine.jpg: 60
 - found: back
@@ -755,7 +753,7 @@
   lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / This track isn't in a folder on a disk, so its cover can only be saved elsewhere. / [Save As...] [Cancel]
+  question on the window: Save picture / This track isn't in a folder on a disk, so its cover can only be saved elsewhere. / [Save As...] [Cancel]
   answered: Cancel
   hero: slideshow stopped
 == the remembered choice
@@ -783,7 +781,7 @@
   lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
@@ -791,7 +789,7 @@
   search: cancelled
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
-  kept: ArtworkDefaultSaveOptions=1 ArtworkShowSaveConfirmation=0
+  kept: 1
 - found: disc
   footer: thumbnails 10 of disc
 - a click on small picture 0
@@ -818,9 +816,9 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
+  footer: hidden
   save panel by itself: Save Artwork, in ~/Album, as icon.jpg, public.jpeg
   answered: Cancel
-  footer: hidden
 - both
 - found: icon
   footer: thumbnails 10 of icon
@@ -833,8 +831,8 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
-  into the tags of file://~/Album/song.mp3: Icon 62
   footer: hidden
+  into the tags of file://~/Album/song.mp3: Icon 62
   hero fetch of A, start Front Cover, keep -1
   file Album/icon.jpg: 62
 - something else
@@ -848,10 +846,13 @@
   lightbox: picture 62, '1 of 1 · Icon · 62 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  search: cancelled
-  footer: hidden
+  question on the window: Save picture / As "icon.jpg" in "Album"||This folder already has icon.jpg (62 x 20). Replace it?||The old picture goes to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Cancel
 - reset
-  kept: ArtworkShowSaveConfirmation=1
+  kept: 0
 == nothing remembered
 - found: back
   footer: thumbnails 10 of back
@@ -863,14 +864,14 @@
   lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
   footer: hidden
-  kept:
+  kept: 0
 - found: back
   footer: thumbnails 10 of back
 - a click on small picture 0
@@ -881,7 +882,7 @@
   lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
@@ -904,15 +905,18 @@
   lightbox: picture 72, '2 of 2 · Back · 72 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
-  alert by itself: Artwork Saved / Saved 2 images: front.jpg, back.jpg / [OK]
-  answered: OK
   footer: hidden
+  alert on the window: Artwork Saved / Saved cover.jpg and back.jpg. / [OK]
+  answered: OK
   hero fetch of A, start Front Cover, keep -1
   file Album/back.jpg: 72
-  file Album/front.jpg: 71
+  file Album/cover.jpg: 71
   hero: slideshow stopped
 == failures
   view: type Front Cover
@@ -939,15 +943,15 @@
   lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
+  footer: hidden
   save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
   answered: ~/Elsewhere/mine.jpg
-  footer: hidden
   hero fetch of A, start Front Cover, keep -1
 - found: back
   footer: thumbnails 10 of back
@@ -959,15 +963,15 @@
   lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
+  footer: hidden
   save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
   answered: Cancel
-  footer: hidden
 - found: back
   footer: thumbnails 10 of back
 - a click on small picture 0
@@ -978,16 +982,17 @@
   lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
+  footer: hidden
   save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
   answered: ~/Album/mine.jpg
-  footer: hidden
-  footer: error Failed to write image file
+  question on the window: Artwork Not Saved / Not saved: mine.jpg (the folder or a file in it can't be written to). / [OK]
+  answered: OK
 - with the tags
 - found: back
   footer: thumbnails 10 of back
@@ -999,16 +1004,16 @@
   lightbox: picture 63, '1 of 1 · Back · 63 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
+  footer: hidden
   save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
   answered: ~/Elsewhere/mine.jpg
   into the tags of file://~/Album/song.mp3: Back 63
-  footer: hidden
   hero fetch of A, start Front Cover, keep -1
   file Elsewhere/mine.jpg: 63
 - found: back
@@ -1021,15 +1026,15 @@
   lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
+  footer: hidden
   save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
   answered: Cancel
-  footer: hidden
 - the tags fail
 - found: back
   footer: thumbnails 10 of back
@@ -1041,15 +1046,17 @@
   lightbox: picture 64, '1 of 1 · Back · 64 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
-  into the tags of file://~/Album/song.mp3: Back 64
   footer: hidden
-  footer: error Reason 1
+  into the tags of file://~/Album/song.mp3: Back 64
+  question on the window: Artwork Partially Saved / Saved back.jpg. Not embedded: Reason 1. / [OK]
+  answered: OK
+  hero fetch of A, start Front Cover, keep -1
   file Album/back.jpg: 64
 - found: back
   footer: thumbnails 10 of back
@@ -1061,15 +1068,18 @@
   lightbox: picture 64, '1 of 1 · Back · 64 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"?||A file with this name already exists and will be replaced. / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album"||This folder already has back.jpg (64 x 20). Replace it?||The old picture goes to the Trash. / [Replace] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
-  answered: Save
+  answered: Replace
   search: cancelled
-  into the tags of file://~/Album/song.mp3: Back 64
   footer: hidden
-  footer: error Reason 2
+  to the Trash: ~/Album/old-back.jpg
+  into the tags of file://~/Album/song.mp3: Back 64
+  question on the window: Artwork Partially Saved / Saved back.jpg. Not embedded: Reason 2. / [OK]
+  answered: OK
+  hero fetch of A, start Front Cover, keep -1
 - found: back
   footer: thumbnails 10 of back
 - a click on small picture 0
@@ -1080,15 +1090,18 @@
   lightbox: picture 64, '1 of 1 · Back · 64 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"?||A file with this name already exists and will be replaced. / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album"||This folder already has back.jpg (64 x 20). Replace it?||The old picture goes to the Trash. / [Replace] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
-  answered: Save
+  answered: Replace
   search: cancelled
-  into the tags of file://~/Album/song.mp3: Back 64
   footer: hidden
-  footer: error Reason 4
+  to the Trash: ~/Album/old-back.jpg
+  into the tags of file://~/Album/song.mp3: Back 64
+  question on the window: Artwork Partially Saved / Saved back.jpg. Not embedded: Reason 4. / [OK]
+  answered: OK
+  hero fetch of A, start Front Cover, keep -1
   hero: slideshow stopped
 == another track
   view: type Front Cover
@@ -1119,13 +1132,11 @@
   lightbox: picture 60, '1 of 1 · Back · 60 x 20 · Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
-  search: cancelled
-  footer: hidden
   hero fetch of B, start Front Cover, keep -1
   file Album/back.jpg: 60
   hero: slideshow stopped
@@ -1161,13 +1172,11 @@
   hero: no track, as a track
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
-  search: cancelled
-  footer: hidden
   file Album/back.jpg: 65
   search: cancelled
   footer: hidden
@@ -1189,14 +1198,12 @@
   hero: no track, as a track
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Front artwork as "front.jpg"? / [Save] [Cancel]
+  question on the window: Save cover / As "cover.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
-  search: cancelled
-  footer: hidden
-  file Album/front.jpg: 65
+  file Album/cover.jpg: 65
   hero: slideshow stopped
 == the panel goes while the question is there
   view: type Front Cover
@@ -1224,7 +1231,7 @@
 - save, and gone
   the sheet ends
   hero: slideshow stopped
-  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+  question on the window: Save picture / As "back.jpg" in "Album" / [Save] [Cancel]
       [x] Save to album folder at 0 45, 280x20
       [ ] Embed in audio file at 0 25, 280x20
       [ ] Remember my choice at 0 0, 280x20
@@ -1264,7 +1271,10 @@
   lightbox: picture 81, '2 of 2 · Back · 81 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
   answered: Cancel
 - a click on small picture 0
   sheet: Select Artwork, 700x600
@@ -1290,15 +1300,18 @@
   lightbox: picture 81, '2 of 2 · Back · 81 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
-  alert by itself: Artwork Saved / Saved 2 images: front.jpg, back.jpg / [OK]
-  answered: OK
   footer: hidden
+  alert on the window: Artwork Saved / Saved cover.jpg and back.jpg. / [OK]
+  answered: OK
   hero fetch of A, start Front Cover, keep -1
   file Album/back.jpg: 81
-  file Album/front.jpg: 80
+  file Album/cover.jpg: 80
 - a click on small picture 0
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front
@@ -1324,17 +1337,20 @@
   lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
-  answered: Save
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album"||This folder already has cover.jpg (80 x 20) and back.jpg (81 x 20). Replace both?||The old pictures go to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Replace
   search: cancelled
+  footer: hidden
   folder panel by itself: Choose folder for 2 remaining images, in ~/Album, folders, new ones
   answered: ~/Elsewhere
-  alert by itself: Artwork Saved / Saved 2 images: front.jpg, back.jpg / [OK]
+  alert on the window: Artwork Saved / Saved cover.jpg and back.jpg in "Elsewhere". / [OK]
   answered: OK
-  footer: hidden
   hero fetch of A, start Front Cover, keep -1
   file Elsewhere/back.jpg: 83
-  file Elsewhere/front.jpg: 82
+  file Elsewhere/cover.jpg: 82
 - found: front back
   footer: thumbnails 10 of front 10 of back
 - a click on small picture 0
@@ -1352,15 +1368,19 @@
   lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
-  answered: Save
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album"||This folder already has cover.jpg (80 x 20) and back.jpg (81 x 20). Replace both?||The old pictures go to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Replace
   search: cancelled
+  footer: hidden
   folder panel by itself: Choose folder for 2 remaining images, in ~/Album, folders, new ones
   answered: ~/Album
-  question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
-  answered: Save
-  footer: error Failed to save images
-  footer: hidden
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album"||This folder already has cover.jpg (80 x 20) and back.jpg (81 x 20). Replace both?||The old pictures go to the Trash. / [Replace] [Cancel]
+  answered: Replace
+  question on the window: Artwork Not Saved / Not saved: cover.jpg (the folder or a file in it can't be written to) and back.jpg (the folder or a file in it can't be written to). / [OK]
+  answered: OK
 - found: front back
   footer: thumbnails 10 of front 10 of back
 - a click on small picture 0
@@ -1378,13 +1398,15 @@
   lightbox: picture 83, '2 of 2 · Back · 83 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
-  answered: Save
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album"||This folder already has cover.jpg (80 x 20) and back.jpg (81 x 20). Replace both?||The old pictures go to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Replace
   search: cancelled
+  footer: hidden
   folder panel by itself: Choose folder for 2 remaining images, in ~/Album, folders, new ones
   answered: Cancel
-  footer: error Failed to save images
-  footer: hidden
 == one of them can't
 - found: front back
   footer: thumbnails 10 of front 10 of back
@@ -1403,16 +1425,19 @@
   lightbox: picture 85, '2 of 2 · Back · 85 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg, back.jpg (replaces the existing file) / [Save] [Cancel]
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
+  footer: hidden
   folder panel by itself: Choose folder for 1 remaining images, in ~/Album, folders, new ones
   answered: ~/Other album
-  alert by itself: Artwork Saved / Saved 2 images: front.jpg, back.jpg / [OK]
+  alert on the window: Artwork Saved / Saved cover.jpg. Saved back.jpg in "Other album". / [OK]
   answered: OK
-  footer: hidden
   hero fetch of A, start Front Cover, keep -1
-  file Album/front.jpg: 84
+  file Album/cover.jpg: 84
   file Other album/back.jpg: 85
 - found: front back
   footer: thumbnails 10 of front 10 of back
@@ -1431,16 +1456,18 @@
   lightbox: picture 85, '2 of 2 · Back · 85 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
-  answered: Save
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album"||This folder already has cover.jpg (84 x 20). Replace it?||The old picture goes to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Replace
   search: cancelled
+  footer: hidden
+  to the Trash: ~/Album/old-cover.jpg
   folder panel by itself: Choose folder for 1 remaining images, in ~/Album, folders, new ones
   answered: ~/Elsewhere
-  question by itself: Save 1 images? / back.jpg (replaces the existing file) / [Save] [Cancel]
-  answered: Save
-  question by itself: Artwork Partially Saved / Saved 1 images, 1 failed.|Saved: front.jpg / [OK]
+  question on the window: Artwork Partially Saved / Saved cover.jpg. Not saved: back.jpg (something else has this name). / [OK]
   answered: OK
-  footer: hidden
   hero fetch of A, start Front Cover, keep -1
 - found: front back
   footer: thumbnails 10 of front 10 of back
@@ -1459,14 +1486,18 @@
   lightbox: picture 85, '2 of 2 · Back · 85 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
-  answered: Save
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album"||This folder already has cover.jpg (84 x 20). Replace it?||The old picture goes to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Replace
   search: cancelled
+  footer: hidden
+  to the Trash: ~/Album/old-cover.jpg
   folder panel by itself: Choose folder for 1 remaining images, in ~/Album, folders, new ones
   answered: Cancel
-  question by itself: Artwork Partially Saved / Saved 1 images, 1 failed.|Saved: front.jpg / [OK]
+  question on the window: Artwork Partially Saved / Saved cover.jpg. Not saved: back.jpg (something else has this name). / [OK]
   answered: OK
-  footer: hidden
   hero fetch of A, start Front Cover, keep -1
 == the track goes meanwhile
 - found: front back
@@ -1486,18 +1517,19 @@
   lightbox: picture 87, '2 of 2 · Back · 87 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg, back.jpg / [Save] [Cancel]
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album" / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
 - nothing plays
   search: cancelled
   footer: hidden
   hero: no track, as a track
   answered: Save
-  search: cancelled
-  alert by itself: Artwork Saved / Saved 2 images: front.jpg, back.jpg / [OK]
+  alert on the window: Artwork Saved / Saved cover.jpg and back.jpg. / [OK]
   answered: OK
-  footer: hidden
   file Album/back.jpg: 87
-  file Album/front.jpg: 86
+  file Album/cover.jpg: 86
   search: cancelled
   footer: hidden
   hero: text A / A artist / A album
@@ -1521,17 +1553,17 @@
   lightbox: picture 89, '2 of 2 · Back · 89 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album"||This folder already has cover.jpg (86 x 20) and back.jpg (87 x 20). Replace both?||The old pictures go to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
 - nothing plays
   search: cancelled
   footer: hidden
   hero: no track, as a track
-  answered: Save
-  search: cancelled
+  answered: Replace
   folder panel by itself: Choose folder for 2 remaining images, in ~/Album, folders, new ones
   answered: Cancel
-  footer: error Failed to save images
-  footer: hidden
   search: cancelled
   footer: hidden
   hero: text A / A artist / A album
@@ -1555,19 +1587,21 @@
   lightbox: picture 91, '2 of 2 · Back · 91 x 20 · Service A', [x], [Save Selected (2)]
 - a click: confirmButton
   the sheet ends
-  question by itself: Save 2 images? / front.jpg (replaces the existing file), back.jpg (replaces the existing file) / [Save] [Cancel]
+  question on the window: Save 2 pictures / As "cover.jpg" and "back.jpg" in "Album"||This folder already has cover.jpg (86 x 20). Replace it?||The old picture goes to the Trash. / [Replace] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
 - nothing plays
   search: cancelled
   footer: hidden
   hero: no track, as a track
-  answered: Save
-  search: cancelled
+  answered: Replace
+  to the Trash: ~/Album/old-cover.jpg
   folder panel by itself: Choose folder for 1 remaining images, in ~/Album, folders, new ones
   answered: Cancel
-  question by itself: Artwork Partially Saved / Saved 1 images, 1 failed.|Saved: front.jpg / [OK]
+  question on the window: Artwork Partially Saved / Saved cover.jpg. Not saved: back.jpg (something else has this name). / [OK]
   answered: OK
-  footer: hidden
-  file Album/front.jpg: 90
+  file Album/cover.jpg: 90
   hero: slideshow stopped
 == several, in the tags too
   view: type Front Cover
@@ -1603,14 +1637,14 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
+  footer: hidden
   into the tags of file://~/Album/song.mp3: Front 80
   into the tags of file://~/Album/song.mp3: Back 81
-  alert by itself: Artwork Saved / Saved 2 images: front.jpg, back.jpg / [OK]
+  question on the window: Artwork Partially Saved / Saved cover.jpg and back.jpg. Embedded Back in "song.mp3". Not embedded: Front (Reason). / [OK]
   answered: OK
-  footer: hidden
   hero fetch of A, start Front Cover, keep -1
   file Album/back.jpg: 81
-  file Album/front.jpg: 80
+  file Album/cover.jpg: 80
 - only there
 - found: front back
   footer: thumbnails 10 of front 10 of back
@@ -1630,11 +1664,11 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
+  footer: hidden
   into the tags of file://~/Album/song.mp3: Front 82
   into the tags of file://~/Album/song.mp3: Back 83
-  alert by itself: Artwork Saved / Embedded 2 images in "A". / [OK]
+  alert on the window: Artwork Saved / Embedded in "song.mp3". / [OK]
   answered: OK
-  footer: hidden
   hero fetch of A, start Front Cover, keep -1
 - found: front booklet
   footer: thumbnails 10 of front
@@ -1655,11 +1689,10 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
-  into the tags of file://~/Album/song.mp3: Front 84
-  into the tags of file://~/Album/song.mp3: Booklet 85
-  alert by itself: Artwork Saved / Embedded 2 images in "A". / [OK]
-  answered: OK
   footer: hidden
+  into the tags of file://~/Album/song.mp3: Front 84
+  question on the window: Artwork Partially Saved / Embedded Front in "song.mp3". Not embedded: Booklet (tags have no place for it). / [OK]
+  answered: OK
   hero fetch of A, start Front Cover, keep -1
 - found: front back
   footer: thumbnails 10 of front 10 of back
@@ -1679,11 +1712,11 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
+  footer: hidden
   into the tags of file://~/Album/song.mp3: Front 86
   into the tags of file://~/Album/song.mp3: Back 87
-  question by itself: Artwork Partially Saved / Embedded 1 images, 1 failed. / [OK]
+  question on the window: Artwork Partially Saved / Embedded Back in "song.mp3". Not embedded: Front (Reason). / [OK]
   answered: OK
-  footer: hidden
   hero fetch of A, start Front Cover, keep -1
 - found: front back
   footer: thumbnails 10 of front 10 of back
@@ -1703,8 +1736,9 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
+  footer: hidden
   into the tags of file://~/Album/song.mp3: Front 88
   into the tags of file://~/Album/song.mp3: Back 89
-  footer: error Failed to embed images
-  footer: hidden
+  question on the window: Artwork Not Saved / Not embedded: Reason. / [OK]
+  answered: OK
   hero: slideshow stopped

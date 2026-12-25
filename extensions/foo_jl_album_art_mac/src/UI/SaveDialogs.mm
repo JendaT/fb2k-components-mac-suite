@@ -5,9 +5,13 @@
 
 #import "SaveDialogs.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import "../Integration/FileTrash.h"
+#import "../Integration/OnlineSearch.h"
 #include "Bridge.h"
 #include "MacPrompts.h"
 #include "album_art/fb2k/ArtworkEmbed.h"
+#include "album_art/fb2k/HostExecutor.h"
+#include "fb2k/SdkServices.h"
 
 using namespace jl::album_art;
 
@@ -73,39 +77,51 @@ public:
         return [panel runModal] == NSModalResponseOK ? PathOf(panel.URL) : std::nullopt;
     }
 
-    int askAndWait(const jl::Prompt &prompt) override { return jl::answerOf(prompt, [jl::alertFor(prompt) runModal]); }
-
-    bool exists(const std::string &file) override { return [NSFileManager.defaultManager fileExistsAtPath:jl::ns(file)]; }
-    bool writable(const std::string &file) override { return [NSFileManager.defaultManager isWritableFileAtPath:jl::ns(file)]; }
-
-    std::optional<std::string> write(const std::string &file, jl::ByteView data) override {
-        NSError *error = nil;
-        NSData *whole = [NSData dataWithBytesNoCopy:(void *)data.data() length:data.size() freeWhenDone:NO];
-        if ([whole writeToURL:FileURL(file) options:NSDataWritingAtomic error:&error]) return std::nullopt;
-        return jl::str(error.localizedDescription);
+    void tell(const jl::Prompt &prompt) override {
+        NSAlert *alert = jl::alertFor(prompt);
+        if (_window) [alert beginSheetModalForWindow:_window completionHandler:nil];
+        else [alert runModal];
     }
-
-    EmbedReport embed(const std::string &location, RemoteType type, jl::ByteView picture) override { return embedArtwork(location, type, picture); }
 
 private:
     NSWindow *const _window;
 };
 
-struct StoredChoice final : SaveChoice {
-    bool asks() override { return ![defaults() objectForKey:@(kAskKey)] || [defaults() boolForKey:@(kAskKey)]; }
-    std::uint64_t options() override { return (std::uint64_t)[defaults() integerForKey:@(kOptionsKey)]; }
-    void remember(std::uint64_t options) override {
-        [defaults() setInteger:(NSInteger)options forKey:@(kOptionsKey)];
-        [defaults() setBool:NO forKey:@(kAskKey)];
-    }
-    void reset() override {
-        [defaults() setBool:YES forKey:@(kAskKey)];
-        [defaults() removeObjectForKey:@(kOptionsKey)];
-    }
-    static NSUserDefaults *defaults() { return NSUserDefaults.standardUserDefaults; }
+struct MacWriteHost final : WriteHost {
+    bool hasTrash(const std::string &folder) override { return AlbumArtHasTrash(folder); }
+    jl::Result<std::string> moveToTrash(const std::string &file) override { return AlbumArtMoveToTrash(file); }
+    bool writable(const std::string &file) override { return [NSFileManager.defaultManager isWritableFileAtPath:jl::ns(file)]; }
+    bool tagsTakePictures(const std::string &location) override { return jl::album_art::tagsTakePictures(location); }
+    EmbedReport embed(const std::string &location, RemoteType type, jl::ByteView picture, WriteGate::Turn &turn) override { return embedArtwork(location, type, picture, turn); }
 };
+
+std::shared_ptr<jl::SettingsStore> Settings() {
+    const std::shared_ptr<jl::SettingsStore> store = jl::fb2kx::makeSettingsStore();
+    importSaveChoice(*store, [] {
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        OldSaveChoice old{.options = [defaults integerForKey:@(OldSaveChoice::kOptionsKey)]};
+        if ([defaults objectForKey:@(OldSaveChoice::kAskKey)]) old.asks = [defaults boolForKey:@(OldSaveChoice::kAskKey)];
+        return old;
+    });
+    return store;
+}
 
 }  // namespace
 
-std::shared_ptr<SaveHost> AlbumArtSaveHost(NSWindow *window) { return std::make_shared<MacSaveHost>(window); }
-std::shared_ptr<SaveChoice> AlbumArtSaveChoice(void) { return std::make_shared<StoredChoice>(); }
+void AlbumArtSave(std::vector<ChosenPicture> pictures, const TrackInfo &track, std::uint64_t search, std::shared_ptr<SavePanel> panel, NSWindow *window) {
+    savePictures(std::move(pictures), track, search, {
+        .panel = std::move(panel),
+        .host = std::make_shared<MacSaveHost>(window),
+        .writer = std::make_shared<MacWriteHost>(),
+        .files = jl::makeFiles(),
+        .codec = jl::makeImageCodec(),
+        .settings = Settings(),
+        .executor = {std::shared_ptr<void>(), &hostExecutor()},     // never destroyed
+        .clock = jl::makeClock(),
+        .log = AlbumArtLog(),
+        .gate = artWrites(),
+    });
+}
+
+bool AlbumArtSaveAsks(void) { return storedSaveManual(*Settings()) == SaveManual::Ask; }
+void AlbumArtResetSaveChoice(void) { storeSaveManual(*Settings(), SaveManual::Ask); }

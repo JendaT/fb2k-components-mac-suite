@@ -72,9 +72,10 @@ inline void answerRequest(const jl::SharedBytes &bytes, size_t n = 0, int status
 namespace fakes {
 
 // Until no worker, decode or block for main is under way, but for the fetches
-// that wait for their answer. A block may start another, so a few times over.
+// that wait for their answer. A block may start another, so many times over: a
+// save goes from the main thread to its lane and back for each of its steps.
 inline void settle() {
-    for (int round = 0; round < 4; round++) {
+    for (int round = 0; round < 16; round++) {
         const auto start = std::chrono::steady_clock::now();
         for (;;) {
             size_t waiting;

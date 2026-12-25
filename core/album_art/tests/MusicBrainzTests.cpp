@@ -8,18 +8,18 @@ namespace {
 constexpr const char* kId = "01234567-89ab-cdef-0123-456789abcdef";
 const std::string kFound = std::string(R"({"releases":[{"id":")") + kId + R"(","score":100}]})";
 
-struct Found { int calls = 0; std::optional<std::string> id; std::optional<SourceError> error; };
+struct Found { int calls = 0; std::vector<Release> releases; std::optional<SourceError> error; CancelToken cancel; };
 struct Setup : Bench {
     std::shared_ptr<MusicBrainz> subject = std::make_shared<MusicBrainz>(http, executor, clock, "test/1");
     Setup() { http->setAnswer([](const HttpRequest&) { return FakeHttp::text(200, kFound); }); }
 
-    std::shared_ptr<Found> lookup(std::string album, std::optional<std::string> id = {}) {
+    std::shared_ptr<Found> lookup(std::string album, std::optional<std::string> id = {}, Millis budget = Millis(35000)) {
         TrackInfo t;
         t.artist = t.albumArtist = "Hakan Polat";
         t.album = std::move(album);
         t.releaseId = std::move(id);
         const auto found = std::make_shared<Found>();
-        subject->lookup(t, [found](std::optional<std::string> i, std::optional<SourceError> e) { ++found->calls; found->id = std::move(i); found->error = std::move(e); });
+        subject->lookup(t, budget, found->cancel, [found](std::vector<Release> r, std::optional<SourceError> e) { ++found->calls; found->releases = std::move(r); found->error = std::move(e); });
         return found;
     }
     std::size_t asked() const { return http->requests().size(); }
@@ -27,9 +27,16 @@ struct Setup : Bench {
 
 TEST(replies) {
     checkParsed("musicbrainz", 13, [](std::string_view reply) {
-        const auto id = musicBrainzReleaseId(reply);
-        return id ? Json::string(*id) : Json();
+        Json out = Json::array();
+        for (const Release& r : musicBrainzReleases(reply)) out.push(Json::string(r.id));
+        return out;
     });
+}
+TEST(releaseGroups) {
+    const auto releases = musicBrainzReleases(R"({"releases":[{"id":"a","release-group":{"id":"g"}},{"id":"b","release-group":[]},{"id":"c"}]})");
+    CHECK_EQ(releases.size(), 3u);
+    CHECK_EQ(releases.at(0).groupId.value_or("-"), "g");
+    CHECK(!releases.at(1).groupId && !releases.at(2).groupId);
 }
 TEST(addresses) { checkUrls("musicbrainz", musicBrainzUrl); }
 
@@ -52,8 +59,12 @@ TEST(idFromTheTags) {
     const auto found = s.lookup("", kId);
     CHECK_EQ(found->calls, 0);
     s.run();
-    CHECK_EQ(found->id.value_or(""), kId);
+    CHECK(found->releases.size() == 1 && found->releases[0].id == kId);
     CHECK_EQ(s.asked(), 0u);
+    const auto cancelled = s.lookup("", kId);
+    cancelled->cancel.cancel();
+    s.run();
+    CHECK_EQ(cancelled->calls, 0);
 }
 
 // Three at once go out one second apart, the first at once.
@@ -75,97 +86,98 @@ TEST(oneASecond) {
     CHECK(s.http->requests()[2].url.find("%22c%22") != std::string::npos);
 }
 
-// The bucket doesn't fill while the clock is behind. By the clock 30 seconds later the lookup goes out without a token.
+// The turns go by a clock that nobody sets.
 TEST(clockSetBack) {
     Setup s;
     s.lookup("a");
+    s.lookup("b");
     s.run();
     s.clock->setWall(s.clock->wall() - std::chrono::hours(1));
-    const auto b = s.lookup("b");
-    s.run(Millis(29000));
-    CHECK_EQ(s.asked(), 1u);
-    s.run(Millis(1100));
-    CHECK_EQ(s.asked(), 2u);
-    CHECK_EQ(b->calls, 1);
-}
-
-TEST(clockSetBackALittle) {
-    Setup s;
-    s.lookup("a");
-    s.run();
-    s.clock->setWall(s.clock->wall() - std::chrono::seconds(10));
-    s.lookup("b");
-    for (int i = 0; i < 10; ++i) s.run(Millis(1000));
-    CHECK_EQ(s.asked(), 1u);
+    s.lookup("c");
     s.run(Millis(1000));
     CHECK_EQ(s.asked(), 2u);
-}
-
-// The longest wait goes by the clock as well, so it moves along.
-TEST(clockSetBackDuringTheWait) {
-    Setup s;
-    s.lookup("a");
-    s.run();
-    s.lookup("b");
-    s.run();
-    s.clock->setWall(s.clock->wall() - std::chrono::minutes(1));
-    for (int i = 0; i < 60; ++i) s.run(Millis(1000));
-    CHECK_EQ(s.asked(), 1u);
     s.run(Millis(1000));
-    CHECK_EQ(s.asked(), 2u);
+    CHECK_EQ(s.asked(), 3u);
 }
 
-// A cancelled lookup that hasn't gone out isn't sent, but uses up its turn.
+// Only that one, which uses up no turn, whoever asks next.
 TEST(cancelWhileWaiting) {
     Setup s;
     s.lookup("a");
+    const auto b = s.lookup("b"), c = s.lookup("c");
     s.run();
-    const auto b = s.lookup("b");
-    s.executor->runAll();
-    s.subject->cancel();
+    b->cancel.cancel();
+    const auto d = s.lookup("d");
     s.run(Millis(1000));
-    CHECK_EQ(s.asked(), 1u);
-    CHECK_EQ(b->calls, 0);
-    const auto c = s.lookup("c");
-    s.run(Millis(500));
-    CHECK_EQ(c->calls, 0);
-    s.run(Millis(500));
+    CHECK_EQ(s.asked(), 2u);
     CHECK_EQ(c->calls, 1);
-    CHECK_EQ(s.asked(), 2u);
-}
-
-// A new lookup takes the cancel back also for one that still waits: it goes out, and the cancel, whose turn is after
-// it, then stops it. The new one isn't affected.
-TEST(cancelAndNewLookup) {
-    Setup s;
-    s.lookup("a");
-    s.run();
-    const auto b = s.lookup("b");
-    s.executor->runAll();
-    s.subject->cancel();
-    const auto c = s.lookup("c");
     s.run(Millis(1000));
-    CHECK_EQ(s.asked(), 2u);
-    CHECK(b->calls == 1 && b->error && b->error->code == ArtworkError::ApiError);
-    s.run(Millis(1000));
-    CHECK_EQ(c->id.value_or(""), kId);
+    CHECK_EQ(d->calls, 1);
+    CHECK_EQ(b->calls, 0);
+    CHECK_EQ(s.asked(), 3u);
 }
 
 TEST(cancelWhileAsking) {
+    for (const bool answered : {false, true}) {                    // the reply only waits for the main thread
+        Setup s;
+        const auto a = s.lookup("a");
+        CHECK_EQ(s.http->waiting(), 1u);
+        if (answered) s.http->deliver();
+        a->cancel.cancel();
+        s.run();
+        CHECK_EQ(a->calls, 0);
+    }
+}
+
+TEST(askedAgainWhileBusy) {
     Setup s;
+    int busy = 2;
+    s.http->setAnswer([&busy](const HttpRequest&) { return busy-- > 0 ? HttpResponse{.status = 503} : FakeHttp::text(200, kFound); });
     const auto a = s.lookup("a");
-    s.executor->runAll();
-    CHECK_EQ(s.http->waiting(), 1u);
-    s.subject->cancel();
-    s.run();
+    s.run(Millis(1999));
+    CHECK_EQ(s.asked(), 1u);
+    s.run(Millis(1));
+    CHECK_EQ(s.asked(), 2u);
+    s.run(Millis(4999));
     CHECK_EQ(a->calls, 0);
+    s.run(Millis(1));
+    CHECK_EQ(a->calls, 1);
+    CHECK(a->releases.size() == 1 && !a->error);
+    CHECK_EQ(s.http->requests()[2].url, s.http->requests()[0].url);
+}
+
+// A repeat waits for its turn like the others.
+TEST(repeatsKeepTheirDistance) {
+    Setup s;
+    s.http->setAnswer([](const HttpRequest& r) { return r.url.find("%22a%22") != std::string::npos ? HttpResponse{.status = 503} : FakeHttp::text(200, kFound); });
+    s.lookup("a");
+    s.run(Millis(1500));
+    s.lookup("b");
+    s.run(Millis(500));
+    CHECK_EQ(s.asked(), 2u);
+    s.run(Millis(499));
+    CHECK_EQ(s.asked(), 2u);
+    s.run(Millis(1));
+    CHECK_EQ(s.asked(), 3u);
+}
+
+TEST(busyToTheEnd) {
+    Setup s;
+    s.http->setAnswer([](const HttpRequest&) { return HttpResponse{.status = 503}; });
+    const auto a = s.lookup("a"), hasty = s.lookup("b", {}, Millis(2500));
+    s.run(Millis(1000));
+    CHECK_EQ(hasty->calls, 1);                                     // no time for another
+    for (int i = 0; i < 16; ++i) s.run(Millis(1000));
+    CHECK_EQ(s.asked(), 5u);
+    CHECK_EQ(a->calls, 1);
+    CHECK(a->error && a->error->code == ArtworkError::RateLimited);
+    CHECK_EQ(a->error ? a->error->service : "", "MusicBrainz");
 }
 
 TEST(goneWhileWaiting) {
     Setup s;
     s.lookup("a");
     const auto b = s.lookup("b");
-    s.executor->runAll();
     s.subject.reset();
     s.run(Millis(5000));
     CHECK_EQ(s.asked(), 1u);

@@ -7,8 +7,10 @@ PanelSearch::PanelSearch(const MakeSearch& make, std::shared_ptr<PictureLoader> 
       search_(make({.started = life_.guard([this] { footer_.searchStarted(); }),
                     .progress = life_.guard([this](const std::string& text) { if (!strip_.showing()) footer_.searching(text); }),
                     .found = life_.guard([this](const std::vector<RemoteArtwork>& artwork) { strip_.setResults(artwork); }),
-                    .failed = life_.guard([this](const SourceError& error) { footer_.showPassingError(error.message); }),
-                    .completed = life_.guard([this] { footer_.searchCompleted(strip_.results()); })})) {}   // some small pictures may still be on their way
+                    .failed = life_.guard([this](const SourceError& error) {
+                        if (strip_.results() == 0) footer_.showPassingError(error.message);
+                        else footer_.setNote(error.message);       // some small pictures may still be on their way
+                    })})) {}
 
 void PanelSearch::start(const std::optional<TrackInfo>& track) {
     if (!track) return;
@@ -27,9 +29,12 @@ void PanelSearch::cancel() {
     footer_.hide();
 }
 
-void PanelSearch::stop() {
+void PanelSearch::close(Id id, bool forget) {
+    if (id != id_) return;
     search_->cancel();
-    strip_.drop();                                                 // a late one would open the footer again after the save
+    strip_.drop();                                                 // a late one would open the footer again
+    if (forget) strip_.forget();
+    footer_.hide();
 }
 
 void PanelSearch::clear() {
@@ -39,7 +44,10 @@ void PanelSearch::clear() {
     footer_.hide();
 }
 
-void PanelSearch::forgetResults() { strip_.forget(); }
+void PanelSearch::forgetResults() {
+    strip_.forget();
+    ++id_;
+}
 
 std::vector<RemoteArtwork> PanelSearch::results() const {
     std::vector<RemoteArtwork> all;

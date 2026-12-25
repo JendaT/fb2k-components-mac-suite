@@ -87,7 +87,8 @@ TEST(searchable) {
     CHECK(read({{"ARTIST", "Artist"}, {"ALBUM", "Album"}}).searchable());
     CHECK(!read({{"ALBUM", "Album"}}).searchable());
     CHECK(!read({{"ARTIST", "Artist"}}).searchable());
-    CHECK(!read({{"ALBUM ARTIST", "Artist"}, {"ALBUM", "Album"}}).searchable());   // an album artist alone won't do
+    CHECK(read({{"ALBUM ARTIST", "Artist"}, {"ALBUM", "Album"}}).searchable());
+    CHECK(!read({{"ALBUM ARTIST", "Artist"}}).searchable());
     CHECK(!read({}).searchable());
 }
 

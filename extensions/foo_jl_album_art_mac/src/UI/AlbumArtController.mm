@@ -88,7 +88,7 @@ public:
     void removeHero() override { [_controller removeHeroView]; }
     void clearSearch() override { if (auto *search = [_controller search]) search->clear(); }
     void fetchMissing() override { [_controller fetchMissingArtwork]; }
-    void resetSaveOptions() override { AlbumArtSaveChoice()->reset(); }
+    void resetSaveOptions() override { AlbumArtResetSaveChoice(); }
 
     void setSlideshow(Slideshow slideshow) override {
         hero().slideshowEnabled = slideshow.on;
@@ -123,13 +123,9 @@ public:
         AlbumArtController *controller = _controller;
         return controller ? jl::album_art::trackInfoOf(trackOf(*[controller model])) : std::nullopt;
     }
-    void stopSearch() override { if (auto *search = [_controller search]) search->stop(); }
+    void closeSearch(std::uint64_t search, bool forget) override { if (auto *mine = [_controller search]) mine->close(search, forget); }
     void showSaved(const AnyPicture &picture) override { if (AlbumArtController *controller = _controller) [controller model]->showSaved(picture); }
     void refresh() override { [_controller refreshArtwork]; }
-    void forgetResults() override { if (auto *search = [_controller search]) search->forgetResults(); }
-    void showError(const std::string &message) override { if (AlbumArtView *view = _controller.artView) view.footer.showError(message); }
-    void showPassingError(const std::string &message) override { if (AlbumArtView *view = _controller.artView) view.footer.showPassingError(message); }
-    void hideFooter() override { if (AlbumArtView *view = _controller.artView) view.footer.hide(); }
 
 private:
     AlbumArtHeroView *hero() const { return _controller.heroView; }
@@ -291,7 +287,7 @@ PanelOptions Options(NSDictionary *parameters) {
 
 - (NSMenu *)contextMenu {
     __weak AlbumArtController *weakSelf = self;
-    return jl::menu(_model->menu(AlbumArtOnline(), !AlbumArtSaveChoice()->asks()), [weakSelf](int item) {
+    return jl::menu(_model->menu(AlbumArtOnline(), !AlbumArtSaveAsks()), [weakSelf](int item) {
         if (AlbumArtController *strongSelf = weakSelf) strongSelf->_model->choose(item);
     });
 }
@@ -346,7 +342,7 @@ PanelOptions Options(NSDictionary *parameters) {
                                                                           loader:AlbumArtPictureLoader()
                                                                              end:{
         .cancelled = [weakSelf] { weakSelf.lightboxController = nil; },
-        .chosen = [weakSelf, track = _search->track()](std::vector<ChosenPicture> pictures) { [weakSelf save:std::move(pictures) forTrack:track]; }}];
+        .chosen = [weakSelf, track = _search->track(), search = _search->id()](std::vector<ChosenPicture> pictures) { [weakSelf save:std::move(pictures) forTrack:track search:search]; }}];
 
     NSWindow *parentWindow = self.view.window;
     if (parentWindow) {
@@ -356,9 +352,9 @@ PanelOptions Options(NSDictionary *parameters) {
     }
 }
 
-- (void)save:(std::vector<ChosenPicture>)pictures forTrack:(const TrackInfo &)track {
+- (void)save:(std::vector<ChosenPicture>)pictures forTrack:(const TrackInfo &)track search:(PanelSearch::Id)search {
     self.lightboxController = nil;
-    jl::album_art::savePictures(std::move(pictures), track, {.panel = _views, .host = AlbumArtSaveHost(self.view.window), .choice = AlbumArtSaveChoice(), .log = AlbumArtLog()});
+    AlbumArtSave(std::move(pictures), track, search, _views, self.view.window);
 }
 
 @end

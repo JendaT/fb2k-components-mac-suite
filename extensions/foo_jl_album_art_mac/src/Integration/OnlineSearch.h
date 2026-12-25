@@ -11,7 +11,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// A panel's search over the online sources, which all panels share
+/// A panel's search over the online sources
 JL_HIDDEN std::shared_ptr<jl::album_art::OnlineSearch> AlbumArtNewOnlineSearch(jl::album_art::SearchEvents events);
 
 /// Whether there is a network, as far as the system has said

@@ -33,6 +33,10 @@ for name in MacBridge MacExecutor MacImages MacPrompts MacText; do
     core_cxx $CXXFLAGS -c "$SHARED_DIR/mac/$name.mm" -o "$TEST_BUILD_DIR/$name.o"
     MAC_OBJECTS+=(-Xlinker "$TEST_BUILD_DIR/$name.o")
 done
+for name in MacClock MacFiles; do
+    core_cxx -std=gnu++20 -O1 -Wall -c "$SHARED_DIR/mac/$name.cpp" -o "$TEST_BUILD_DIR/$name.o"
+    MAC_OBJECTS+=(-Xlinker "$TEST_BUILD_DIR/$name.o")
+done
 
 if [ "$1" = "--renders" ]; then
     RENDER_BINARY="$TEST_BUILD_DIR/herorendertests"

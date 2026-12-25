@@ -35,12 +35,11 @@ struct Panel {
         return "?";
     }
     void fails(const char *text) const { search.failed({jl::album_art::ArtworkError::Timeout, text}); }
-    // As if one was chosen in the lightbox. The tags refuse it, or the user wants it nowhere.
-    void saves(bool intoTags) const {
+    // As if one was chosen in the lightbox.
+    void saves() const {
         finds(1);
         answerAll();
         [(id<AlbumArtViewDelegate>)controller albumArtView:view didSelectThumbnailAtIndex:0];
-        fakes::SaveHost::options = intoTags ? jl::album_art::kSaveToTags : 0;
         fakes::lightbox.chosen({{.artwork = {}, .picture = {.bytes = fakes::rubbish()}, .shown = std::make_shared<int>(1)}});
     }
     void finds(int count) const {
@@ -82,7 +81,7 @@ void testSearch() {
     check(p, "2 thumbnails", "found again");
     p.search.progress("2 images found");
     check(p, "2 thumbnails", "the last word");
-    p.search.completed();
+    p.fails("TIDAL didn't answer in time.");
     check(p, "2 thumbnails", "they stay");
 
     [(id<AlbumArtViewDelegate>)p.controller albumArtViewDidRequestCancelSearch:p.view];
@@ -95,7 +94,7 @@ void testErrors() {
     fakes::playing = fakes::track("A");
     fakes::playing->path = "file:///Album/a.mp3";
     fakes::searchable = false;
-    const Panel noTags, stale, fresh, twice, timedOut, foundAndTimedOut, refused;
+    const Panel noTags, stale, fresh, twice, late;
 
     [noTags.controller fetchMissingArtwork];
     check(noTags, "error: Insufficient metadata for search", "without tags");
@@ -106,26 +105,9 @@ void testErrors() {
     fresh.fails("Network unavailable");
     twice.fails("One");
 
-    // The timeout's own words are gone at once if nothing was found
-    timedOut.search.started();
-    timedOut.fails("Search timed out");
-    check(timedOut, "error: Search timed out", "timed out");
-    timedOut.search.completed();
-    check(timedOut, "error: No artwork found", "nothing found");
-
-    // And take the thumbnails away if something was
-    foundAndTimedOut.finds(1);
-    answerAll();
-    check(foundAndTimedOut, "1 thumbnails", "found");
-    foundAndTimedOut.fails("Search timed out");
-    foundAndTimedOut.search.completed();
-    check(foundAndTimedOut, "error: Search timed out", "found and timed out");
-
-    fakes::searchable = true;
-    [refused.controller fetchMissingArtwork];
-    fakes::searchable = false;
-    refused.saves(true);
-    check(refused, "error: No", "not saved");
+    late.search.started();
+    late.fails("TIDAL didn't answer in time.");
+    check(late, "error: TIDAL didn't answer in time.", "nothing found");
 
     turnFor(0.5);
     [stale.controller fetchMissingArtwork];                        // an error that stays, over one that goes
@@ -134,7 +116,7 @@ void testErrors() {
     const CFAbsoluteTime second = CFAbsoluteTimeGetCurrent();
     twice.fails("Two");
 
-    waitFor("the errors to go", [&] { return stale.footer() == "gone" && timedOut.footer() == "gone" && foundAndTimedOut.footer() == "gone" && refused.footer() == "gone"; });
+    waitFor("the errors to go", [&] { return stale.footer() == "gone" && late.footer() == "gone"; });
     CHECK_TRUE(CFAbsoluteTimeGetCurrent() - start > 2.95, "after three seconds");
     waitFor("the second error to go", [&] { return twice.footer() == "gone"; });
     CHECK_TRUE(CFAbsoluteTimeGetCurrent() - second > 2.95, "three seconds after the second");
@@ -155,7 +137,7 @@ void testSaveDuringASearch() {
     p.finds(1);
     answerAll();
     fakes::story.clear();
-    p.saves(false);
+    p.saves();
     check(p, "gone", "saved");
     CHECK_EQ(std::ranges::count(fakes::story, "  search: cancelled"), 1, "it ends the search");
     fakes::playing.release();
