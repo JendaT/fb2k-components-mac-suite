@@ -466,13 +466,16 @@ static void testStatusLine() {
     CHECK(std::string(loaderStateName(LoaderState::Inert)) == "inactive", "state names");
 
     g_context = "rules-source";
-    CliConfig config;
-    CHECK(rulesSourceDescription(config) == "the CLI's own config.toml (no INTAKE_RULES_DIR)", "nothing set");
-    config.baseEnvironment = std::vector<std::string>{"HOME=/Users/someone", "INTAKE_RULES_DIR=/tmp/rules-fixture"};
-    CHECK(rulesSourceDescription(config) == "INTAKE_RULES_DIR inherited from the environment: /tmp/rules-fixture",
+    std::string rulesDir;
+    std::optional<std::vector<std::string>> environment;
+    CHECK(rulesSourceDescription(rulesDir, environment) == "the CLI's own config.toml (no INTAKE_RULES_DIR)", "nothing set");
+    environment = std::vector<std::string>{"HOME=/Users/someone", "INTAKE_RULES_DIR=/tmp/rules-fixture"};
+    CHECK(rulesSourceDescription(rulesDir, environment) ==
+              "INTAKE_RULES_DIR inherited from the environment: /tmp/rules-fixture",
           "inherited");
-    config.rulesDir = "/tmp/rules-pref";
-    CHECK(rulesSourceDescription(config) == "rules folder from the rules_dir preference: /tmp/rules-pref",
+    rulesDir = "/tmp/rules-pref";
+    CHECK(rulesSourceDescription(rulesDir, environment) ==
+              "rules folder from the rules_dir preference: /tmp/rules-pref",
           "the preference wins");
 }
 

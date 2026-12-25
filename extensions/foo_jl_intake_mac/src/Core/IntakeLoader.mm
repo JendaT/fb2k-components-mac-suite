@@ -11,6 +11,7 @@
 #include "IntakeLinkReader.h"
 #include "intake/IntakeLog.h"
 #include "intake/IntakePath.h"
+#include "IntakeSidecarFiles.h"
 #include "IntakeStatusModel.h"
 #include "IntakeSwapPlanner.h"
 #include "IntakeVersionGate.h"
@@ -282,7 +283,9 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         pendingParseRetry = false;
         memberPassRan = false;
         if (!everLoaded) setStatus(LoaderState::Loading);
-        if (isLogEnabled(LogLevel::Debug)) logDebug("load: rules from " + rulesSourceDescription(settings.cli));
+        if (isLogEnabled(LogLevel::Debug)) {
+            logDebug("load: rules from " + rulesSourceDescription(settings.cli.rulesDir, settings.cli.baseEnvironment));
+        }
         startCall(needVersion ? LoadStep::Version : LoadStep::Status);
     }
 
@@ -467,6 +470,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
 
         MemberLoadLimits limits;
         limits.cancel = &stopped;
+        limits.now = [] { return Clock::now(); };
         limits.deadline = Clock::now() + std::chrono::duration_cast<Clock::duration>(
                                              std::chrono::duration<double>(settings.memberLoadSeconds));
         MemberReuse reuse;
@@ -490,7 +494,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
         if (stats.stop != MemberLoadStop::None) pendingFull = true;
         if (stats.stop != MemberLoadStop::None && stats.stop != MemberLoadStop::Cancelled) {
             logInfo(std::string("member lists: stopped early (") + stopName(stats.stop) +
-                    (stats.stopError ? ", errno " + std::to_string(stats.stopError) : std::string()) +
+                    (stats.stopError.code ? ", errno " + std::to_string(stats.stopError.code) : std::string()) +
                     "); unanswered roots keep their previous membership");
         }
         if (isLogEnabled(LogLevel::Debug)) {
@@ -570,7 +574,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
             }
             PlacedRootFiles placed;
             std::string error;
-            int err = 0;
+            jl::Error err;
             reads++;
             if (readPlacedRootFiles(r, *files, placed, error, &err)) {
                 placed.tombstone = tombstone;
@@ -585,7 +589,7 @@ struct IntakeLoader::Impl : std::enable_shared_from_this<IntakeLoader::Impl> {
                     logInfo(line);
                 }
                 failed.insert(r.id);
-                if (isShareUnreachableError(err)) shareGone = true;
+                if (err.kind == jl::ErrorKind::Unreachable) shareGone = true;
             }
         }
         placedFiles = std::move(next);

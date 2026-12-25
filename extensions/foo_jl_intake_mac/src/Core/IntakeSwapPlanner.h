@@ -63,6 +63,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -92,10 +93,10 @@ bool parseSidecarFiles(std::string_view json, std::vector<SidecarFile> &files, s
 // CLI writes sidecars in place). The document's id must be the record's.
 // On success `out` holds the record's id, rootPath, rootKey and
 // placedTargetPath plus the files. False with `error` (one line) otherwise;
-// `errnoOut` (optional) gets the errno of the last failed read (0 for a
-// parse or id problem), so the caller can stop on isShareUnreachableError.
+// `readError` (optional) gets the error of the last failed read (none for a
+// parse or id problem), so the caller can stop on ErrorKind::Unreachable.
 bool readPlacedRootFiles(const IntakeRecord &record, SidecarFileAccess &fs, PlacedRootFiles &out,
-                         std::string &error, int *errnoOut = nullptr);
+                         std::string &error, jl::Error *readError = nullptr);
 
 // --- planning one row ---
 
@@ -131,7 +132,7 @@ struct SwapPlan {
 // The files[] index `itemKey` stands for, or -1. `itemKey` is an IntakePath
 // match key built like IntakeView's (normalized, then the mount aliases of
 // the table root.rootKey was built with).
-long matchSidecarFile(const PlacedRootFiles &root, std::string_view itemKey);
+std::int64_t matchSidecarFile(const PlacedRootFiles &root, std::string_view itemKey);
 
 // Steps 1-3 for one row.
 SwapPlan planSwap(const PlacedRootFiles &root, std::string_view itemKey);
@@ -196,8 +197,8 @@ struct CanonicalCandidate {
 // on yet), the first whose canonical form round-trips to its own mount:
 // the form foobar2000 itself resolves to that mount. Candidates without a
 // volume form never count.
-long chooseCanonicalCandidate(const std::vector<CanonicalCandidate> &candidates,
-                              const std::vector<std::string> &playlistForms);
+std::int64_t chooseCanonicalCandidate(const std::vector<CanonicalCandidate> &candidates,
+                                      const std::vector<std::string> &playlistForms);
 
 // --- share links (B11; see the top of this file) ---
 
@@ -226,7 +227,7 @@ void noteLinkForm(PlaylistLinkForms &forms, const std::vector<MountAliases::Link
 
 struct LinkForm {
     std::string path;          // "file://" + rawLink + the candidate's bytes past the target; "" with none
-    long candidateIndex = -1;  // the candidate it stands for, or -1
+    std::int64_t candidateIndex = -1;  // the candidate it stands for, or -1
 };
 
 // The link form of the first of `candidates` (raw library paths Swap

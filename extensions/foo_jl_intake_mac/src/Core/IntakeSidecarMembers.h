@@ -51,8 +51,8 @@
 //  Stopping early (a stalled share blocks each call for the SMB timeout,
 //  and the loader queue is also the read lane): before every filesystem
 //  call the load checks `limits.cancel` (on_quit) and `limits.deadline`,
-//  and a listing or read that fails with an errno saying the share is gone
-//  (ETIMEDOUT, ENOTCONN, EIO, EHOSTDOWN, ...: isShareUnreachableError) ends
+//  and a listing or read that fails because the share is gone
+//  (ErrorKind::Unreachable; IntakeSidecarFiles has the errnos) ends
 //  all further I/O. Every root not yet answered then keeps its previous
 //  classification or is assumed, as for an unlistable directory (a root
 //  whose named sidecar the listing showed keeps only a previous member
@@ -76,7 +76,7 @@
 //
 //  Thread-safety: loadMembers runs on one thread at a time per
 //  SidecarFileAccess (the loader queue); it calls `fs` synchronously and in
-//  order. The POSIX access is stateless and may be shared. `limits.cancel`
+//  order. `limits.cancel`
 //  may be set from any thread. Results are plain values.
 //
 
@@ -103,17 +103,14 @@ class SidecarFileAccess {
 public:
     virtual ~SidecarFileAccess() = default;
     // The entry names of `directory` (not "." or ".."), raw bytes as stored.
-    // False when it cannot be listed, with `error` set to the errno (0 when
-    // there is none).
-    virtual bool listDirectory(const std::string &directory, std::vector<std::string> &names, int &error) = 0;
+    // False when it cannot be listed, with `error` set: NotFound for a
+    // missing entry, Unreachable when the share itself does not answer. Its
+    // message ends up in the log.
+    virtual bool listDirectory(const std::string &directory, std::vector<std::string> &names, jl::Error &error) = 0;
     // The whole content of `path`. False when it cannot be read, with
     // `error` as above.
-    virtual bool readFile(const std::string &path, std::string &contents, int &error) = 0;
+    virtual bool readFile(const std::string &path, std::string &contents, jl::Error &error) = 0;
 };
-
-// opendir/readdir and open/read; files over 16 MB fail to read. Stateless,
-// so the one instance may serve any thread.
-SidecarFileAccess &posixSidecarFileAccess();
 
 enum class MemberKind {
     WholeDirectory, // every file under root_path
@@ -148,14 +145,16 @@ enum class MemberLoadStop {
     None,
     Cancelled,         // limits.cancel was set
     Deadline,          // limits.deadline passed
-    ShareUnreachable,  // a call failed with isShareUnreachableError
+    ShareUnreachable,  // a call failed with ErrorKind::Unreachable
 };
 
 struct MemberLoadLimits {
     // Checked before every filesystem call; on_quit sets it. Null: none.
     const std::atomic<bool> *cancel = nullptr;
-    // No filesystem call starts at or after this moment.
+    // No filesystem call starts at or after `deadline` by `now`; without
+    // `now` there is no deadline.
     std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::time_point::max();
+    std::function<std::chrono::steady_clock::time_point()> now;
 };
 
 struct MemberLoadStats {
@@ -166,7 +165,7 @@ struct MemberLoadStats {
     size_t directoriesNotTried = 0; // left unlisted after a stop
     size_t directoriesReused = 0;  // incremental: unchanged, previous classification kept, no I/O
     MemberLoadStop stop = MemberLoadStop::None;
-    int stopError = 0;             // the errno, for ShareUnreachable
+    jl::Error stopError;           // for ShareUnreachable
     size_t listFailures = 0;
     size_t sidecarReads = 0;       // readFile calls, retries included
     size_t sidecarRetries = 0;     // second reads after a failed read or parse
@@ -189,12 +188,6 @@ std::string namedSidecarName(std::string_view id);
 
 // The CLI's isSafeRelPath (util.ts).
 bool isSafeRelativePath(std::string_view path);
-
-// An errno that says the share itself is unreachable (a stalled or dropped
-// network mount), not that one entry is missing: ETIMEDOUT, ENOTCONN, EIO,
-// EHOSTDOWN, EHOSTUNREACH, ENETDOWN, ENETUNREACH, ECONNRESET, ECONNABORTED,
-// ESTALE.
-bool isShareUnreachableError(int error);
 
 // The `files[].path` list of a sidecar document; false when the document is
 // not acceptable (see above). Unknown fields are ignored. `singles`

@@ -5,17 +5,15 @@
 
 #include "IntakeSwapPlanner.h"
 
-#include "IntakeEnvelope.h"
+#include "common/Text.h"
+#include "intake/IntakeJson.h"
 #include "intake/IntakePath.h"
-#include "IntakeJsonNS.h"
-#include "IntakePathNS.h"
 #include "intake/IntakeSettingsParse.h"  // lexicalAbsolutePath
 #include "IntakeSidecarMembers.h"
 #include "IntakeStatusModel.h"
+#include "intake/IntakeTargetPath.h"  // nfcText
 
 #include <algorithm>
-#include <cerrno>
-#include <cstring>
 
 namespace intake JL_HIDDEN {
 
@@ -34,12 +32,6 @@ std::string joinPath(std::string_view directory, std::string_view name) {
     if (out.empty() || out.back() != '/') out += '/';
     out.append(name.data(), name.size());
     return out;
-}
-
-// The JSON boolean true (an NSNumber 1 does not count).
-bool isJsonTrue(id value) {
-    return [value isKindOfClass:[NSNumber class]] &&
-           CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID() && [value boolValue];
 }
 
 char asciiLower(char c) {
@@ -74,21 +66,21 @@ bool underShare(std::string_view key, std::string_view share) {
 }
 
 bool readAndParse(SidecarFileAccess &fs, const std::string &path, std::vector<SidecarFile> &files, std::string &docId,
-                  bool &isVirtual, int &error, bool &missing) {
+                  bool &isVirtual, jl::Error &error, bool &missing) {
     missing = false;
     for (int attempt = 0; attempt < 2; attempt++) {
         std::string contents;
-        error = 0;
+        error = {};
         if (!fs.readFile(path, contents, error)) {
-            if (error == ENOENT || error == ENOTDIR) {
+            if (error.kind == jl::ErrorKind::NotFound) {
                 missing = true;
                 return false;
             }
-            if (isShareUnreachableError(error)) return false;  // no retry on a share that is gone
+            if (error.kind == jl::ErrorKind::Unreachable) return false;  // no retry on a share that is gone
             continue;
         }
         if (parseSidecarFiles(contents, files, &docId, &isVirtual)) return true;
-        error = 0;
+        error = {};
     }
     return false;
 }
@@ -101,47 +93,29 @@ bool parseSidecarFiles(std::string_view json, std::vector<SidecarFile> &files, s
     if (isVirtual) *isVirtual = false;
     const std::string_view text = trimmedJson(json);
     if (text.empty()) return false;
-    bool ok = true;
-    @autoreleasepool {
-        id root = foundationValue(parseJsonValue(text));
-        if (![root isKindOfClass:[NSDictionary class]]) return false;
-        NSDictionary *doc = (NSDictionary *)root;
-        id list = doc[@"files"];
-        if (![list isKindOfClass:[NSArray class]]) return false;
-        files.reserve([list count]);
-        for (id entry in (NSArray *)list) {
-            if (![entry isKindOfClass:[NSDictionary class]]) {
-                ok = false;
-                break;
-            }
-            id value = ((NSDictionary *)entry)[@"path"];
-            if (![value isKindOfClass:[NSString class]]) {
-                ok = false;
-                break;
-            }
-            SidecarFile f;
-            copyUTF8(value, f.path);
-            if (!isSafeRelativePath(f.path)) {
-                ok = false;
-                break;
-            }
-            id shadow = ((NSDictionary *)entry)[@"quality_shadow"];
-            f.shadow = isJsonTrue(shadow);
-            files.push_back(std::move(f));
+    const Json doc = parseJsonValue(text);
+    const Json *list = doc.find("files");
+    if (!list || !list->asArray()) return false;
+    files.reserve(list->asArray()->size());
+    for (const Json &entry : *list->asArray()) {
+        const std::string *path = stringOf(entry.find("path"));
+        if (!path || !isSafeRelativePath(*path)) {
+            files.clear();
+            return false;
         }
-        if (ok && docId) {
-            id value = doc[@"id"];
-            if ([value isKindOfClass:[NSString class]]) copyUTF8(value, *docId);
-        }
-        if (ok && isVirtual) *isVirtual = isJsonTrue(doc[@"virtual"]);
+        SidecarFile f;
+        f.path = *path;
+        f.shadow = isTrue(entry.find("quality_shadow"));
+        files.push_back(std::move(f));
     }
-    if (!ok) files.clear();
-    return ok;
+    if (docId) *docId = doc.stringOr("id");
+    if (isVirtual) *isVirtual = isTrue(doc.find("virtual"));
+    return true;
 }
 
 bool readPlacedRootFiles(const IntakeRecord &record, SidecarFileAccess &fs, PlacedRootFiles &out, std::string &error,
-                         int *errnoOut) {
-    if (errnoOut) *errnoOut = 0;
+                         jl::Error *readError) {
+    if (readError) *readError = {};
     error.clear();
     if (record.rootPath.empty()) {
         error = "no root path";
@@ -150,7 +124,7 @@ bool readPlacedRootFiles(const IntakeRecord &record, SidecarFileAccess &fs, Plac
     std::vector<SidecarFile> files;
     std::string docId;
     bool isVirtual = false;
-    int err = 0;
+    jl::Error err;
     bool missing = false;
     std::string path = joinPath(record.rootPath, namedSidecarName(record.id));
     bool read = readAndParse(fs, path, files, docId, isVirtual, err, missing);
@@ -158,12 +132,12 @@ bool readPlacedRootFiles(const IntakeRecord &record, SidecarFileAccess &fs, Plac
         path = joinPath(record.rootPath, ".intake.json");
         read = readAndParse(fs, path, files, docId, isVirtual, err, missing);
     }
-    if (errnoOut) *errnoOut = err;
+    if (readError) *readError = err;
     if (!read) {
         if (missing) {
             error = "no sidecar for " + record.id + " in " + record.rootPath;
-        } else if (err != 0) {
-            error = "cannot read " + path + " (" + strerror(err) + ")";
+        } else if (err.kind != jl::ErrorKind::None) {
+            error = "cannot read " + path + " (" + err.message + ")";
         } else {
             error = "unusable sidecar " + path;
         }
@@ -204,7 +178,7 @@ const char *swapSkipText(SwapSkip skip) {
     return "unknown";
 }
 
-long matchSidecarFile(const PlacedRootFiles &root, std::string_view itemKey) {
+std::int64_t matchSidecarFile(const PlacedRootFiles &root, std::string_view itemKey) {
     if (root.rootKey.empty() || itemKey.empty()) return -1;
     std::string normalizedItem;
     if (normalizePath(itemKey, normalizedItem) != PathStatus::Ok) return -1;
@@ -213,7 +187,7 @@ long matchSidecarFile(const PlacedRootFiles &root, std::string_view itemKey) {
     for (size_t i = 0; i < root.files.size(); i++) {
         joined = joinPath(root.rootKey, root.files[i].path);
         if (normalizePath(joined, normalized) != PathStatus::Ok) continue;
-        if (normalized == normalizedItem) return static_cast<long>(i);
+        if (normalized == normalizedItem) return static_cast<std::int64_t>(i);
     }
     return -1;
 }
@@ -224,7 +198,7 @@ SwapPlan planSwap(const PlacedRootFiles &root, std::string_view itemKey) {
         plan.skip = SwapSkip::NoTarget;
         return plan;
     }
-    const long index = matchSidecarFile(root, itemKey);
+    const std::int64_t index = matchSidecarFile(root, itemKey);
     if (index < 0) {
         plan.skip = SwapSkip::NotInSidecar;
         return plan;
@@ -280,25 +254,14 @@ std::vector<std::string> aliasMountPaths(const std::vector<MountEntry> &mounts, 
 }
 
 std::string otherNormalizationForm(std::string_view path) {
-    if (path.empty()) return std::string();
-    bool ascii = true;
-    for (char c : path) ascii = ascii && static_cast<unsigned char>(c) < 0x80;
-    if (ascii) return std::string();
-    std::string out;
-    @autoreleasepool {
-        NSString *s = [[NSString alloc] initWithBytes:path.data() length:path.size() encoding:NSUTF8StringEncoding];
-        if (s == nil) return std::string();
-        NSString *nfc = s.precomposedStringWithCanonicalMapping;
-        std::string nfcBytes;
-        copyUTF8(nfc, nfcBytes);
-        if (nfcBytes != path) {
-            out = std::move(nfcBytes);
-        } else {
-            copyUTF8(s.decomposedStringWithCanonicalMapping, out);
-            if (out == path) out.clear();
-        }
+    if (std::all_of(path.begin(), path.end(), [](char c) { return static_cast<unsigned char>(c) < 0x80; })) {
+        return std::string();
     }
-    return out;
+    if (!composed(path)) return std::string();
+    std::string nfc = nfcText(path);
+    if (nfc != path) return nfc;
+    std::string nfd = jl::text::normalize(path, jl::text::Form::Decomposed);
+    return nfd == path ? std::string() : nfd;
 }
 
 std::string canonicalVolumePrefix(std::string_view path) {
@@ -363,14 +326,14 @@ bool hasVolumeForm(const std::vector<std::string> &forms, std::string_view path)
     return false;
 }
 
-long chooseCanonicalCandidate(const std::vector<CanonicalCandidate> &candidates,
-                              const std::vector<std::string> &playlistForms) {
+std::int64_t chooseCanonicalCandidate(const std::vector<CanonicalCandidate> &candidates,
+                                      const std::vector<std::string> &playlistForms) {
     for (size_t i = 0; i < candidates.size(); i++) {
-        if (hasVolumeForm(playlistForms, candidates[i].form)) return static_cast<long>(i);
+        if (hasVolumeForm(playlistForms, candidates[i].form)) return static_cast<std::int64_t>(i);
     }
     for (size_t i = 0; i < candidates.size(); i++) {
         if (candidates[i].roundTrips && !canonicalVolumePrefix(candidates[i].form).empty()) {
-            return static_cast<long>(i);
+            return static_cast<std::int64_t>(i);
         }
     }
     return -1;
@@ -439,7 +402,7 @@ LinkForm linkFormFor(const std::vector<std::string> &candidates, const std::vect
             }
             out.path = "file://" + rawLink;
             out.path.append(rest.data(), rest.size());
-            out.candidateIndex = static_cast<long>(i);
+            out.candidateIndex = static_cast<std::int64_t>(i);
             return out;
         }
     }

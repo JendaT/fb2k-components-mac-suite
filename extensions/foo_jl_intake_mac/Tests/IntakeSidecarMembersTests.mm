@@ -37,43 +37,48 @@
 #include <vector>
 
 using namespace intake;
+using jl::Error;
+using jl::ErrorKind;
+
+static const Error kMissing = {ErrorKind::NotFound, 2, "No such file or directory"};
+static const Error kTimedOut = {ErrorKind::Unreachable, 60, "Operation timed out"};
 
 // A scripted SidecarFileAccess that counts every call.
 class FakeAccess : public SidecarFileAccess {
 public:
     std::map<std::string, std::vector<std::string>> dirs;      // listable directories
     std::map<std::string, std::deque<std::string>> reads;      // per path: successive answers
-    std::map<std::string, int> listErrors, readErrors;         // errno of a failure (default ENOENT)
+    std::map<std::string, Error> listErrors, readErrors;       // of a failure (default kMissing)
     std::map<std::string, int> listCalls, readCalls;
     std::function<void(const std::string &)> onList;           // runs inside each listing
     static constexpr const char *kFail = "<read fails>";       // a read that fails
 
-    bool listDirectory(const std::string &directory, std::vector<std::string> &names, int &error) override {
+    bool listDirectory(const std::string &directory, std::vector<std::string> &names, jl::Error &error) override {
         listCalls[directory]++;
         if (onList) onList(directory);
-        error = 0;
+        error = {};
         auto it = dirs.find(directory);
         if (it == dirs.end()) {
             auto e = listErrors.find(directory);
-            error = e == listErrors.end() ? ENOENT : e->second;
+            error = e == listErrors.end() ? kMissing : e->second;
             return false;
         }
         names = it->second;
         return true;
     }
-    bool readFile(const std::string &path, std::string &contents, int &error) override {
+    bool readFile(const std::string &path, std::string &contents, jl::Error &error) override {
         readCalls[path]++;
-        error = 0;
+        error = {};
         auto e = readErrors.find(path);
         auto it = reads.find(path);
         if (e != readErrors.end() || it == reads.end() || it->second.empty()) {
-            error = e == readErrors.end() ? ENOENT : e->second;
+            error = e == readErrors.end() ? kMissing : e->second;
             return false;
         }
         std::string answer = it->second.front();
         if (it->second.size() > 1) it->second.pop_front();  // the last answer repeats
         if (answer == kFail) {
-            error = EINVAL;
+            error = {ErrorKind::Failed, 22, "Invalid argument"};
             return false;
         }
         contents = answer;
@@ -365,7 +370,7 @@ static void testStop() {
     previous["itk_00000083"].relativePaths = {"old.wav"};
     previous["itk_00000084"].kind = MemberKind::WholeDirectory;
     FakeAccess stalled;
-    stalled.listErrors[a] = ETIMEDOUT;
+    stalled.listErrors[a] = kTimedOut;
     stalled.dirs[b] = {".intake.itk_00000083.json"};
     stalled.dirs[c] = {".intake.itk_00000085.json"};
     MemberLoadStats stats;
@@ -373,7 +378,7 @@ static void testStop() {
     CHECK(stalled.listCalls[a] == 1 && stalled.listCalls.count(b) == 0 && stalled.listCalls.count(c) == 0 &&
               stalled.totalReads() == 0,
           "after an ETIMEDOUT listing nothing else is tried");
-    CHECK(stats.stop == MemberLoadStop::ShareUnreachable && stats.stopError == ETIMEDOUT &&
+    CHECK(stats.stop == MemberLoadStop::ShareUnreachable && stats.stopError.code == kTimedOut.code &&
               stats.directoriesNotTried == 2 && stats.listFailures == 1,
           "stats: stopped on an unreachable share, two directories not tried");
     CHECK(t["itk_00000083"].kind == MemberKind::Members && t["itk_00000083"].source == MemberSource::Previous &&
@@ -384,20 +389,11 @@ static void testStop() {
     CHECK(t["itk_00000087"].kind == MemberKind::WholeDirectory, "a lone root needs no I/O and is still answered");
     CHECK_EQ(t.size(), records.size(), "every record still gets an entry");
 
-    int unreachable = 0;
-    for (int e : {ETIMEDOUT, ENOTCONN, EIO, EHOSTDOWN, EHOSTUNREACH, ENETDOWN, ENETUNREACH, ECONNRESET, ECONNABORTED,
-                  ESTALE}) {
-        if (isShareUnreachableError(e)) unreachable++;
-    }
-    CHECK(unreachable == 10 && !isShareUnreachableError(ENOENT) && !isShareUnreachableError(EACCES) &&
-              !isShareUnreachableError(0),
-          "share errors stop the load; a missing or forbidden folder does not");
-
     g_context = "stop-read";
     // A sidecar read that times out: no retry, no other read, no listing.
     FakeAccess slowRead;
     slowRead.dirs[b] = {".intake.itk_00000083.json", ".intake.itk_00000084.json"};
-    slowRead.readErrors[b + "/.intake.itk_00000083.json"] = ENOTCONN;
+    slowRead.readErrors[b + "/.intake.itk_00000083.json"] = {ErrorKind::Unreachable, 57, "Socket is not connected"};
     slowRead.reads[b + "/.intake.itk_00000084.json"] = {sidecarJson({"b.wav"})};
     slowRead.dirs[c] = {};
     t = loadMembers({records[2], records[3], records[4], records[5]}, slowRead, &previous, statusHasVisual, &stats);
@@ -440,7 +436,10 @@ static void testStop() {
 
     g_context = "stop-deadline";
     MemberLoadLimits past;
-    past.deadline = std::chrono::steady_clock::now() - std::chrono::milliseconds(1);
+    using TimePoint = std::chrono::steady_clock::time_point;
+    TimePoint now = TimePoint(std::chrono::hours(1));
+    past.now = [&now] { return now; };
+    past.deadline = now - std::chrono::milliseconds(1);
     FakeAccess late;
     late.dirs[a] = {};
     loadMembers(records, late, nullptr, statusHasVisual, &stats, past);
@@ -448,15 +447,21 @@ static void testStop() {
 
     // A listing that blocks past the deadline: the next one never starts.
     MemberLoadLimits soon;
-    soon.deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+    soon.now = past.now;
+    soon.deadline = now + std::chrono::milliseconds(100);
     FakeAccess blocking;
     blocking.dirs[a] = {};
     blocking.dirs[b] = {};
     blocking.dirs[c] = {};
-    blocking.onList = [](const std::string &) { std::this_thread::sleep_for(std::chrono::milliseconds(250)); };
+    blocking.onList = [&now](const std::string &) { now += std::chrono::milliseconds(250); };
     loadMembers(records, blocking, nullptr, statusHasVisual, &stats, soon);
     CHECK(blocking.totalLists() == 1 && stats.stop == MemberLoadStop::Deadline && stats.directoriesNotTried == 2,
           "a slow listing past the deadline: the rest are not tried");
+    past.now = nullptr;
+    FakeAccess noClock;
+    noClock.dirs[a] = {};
+    loadMembers(records, noClock, nullptr, statusHasVisual, &stats, past);
+    CHECK(noClock.totalLists() == 3 && stats.stop == MemberLoadStop::None, "without a clock there is no deadline");
 }
 
 static void testSpellings() {
@@ -479,52 +484,6 @@ static void testSpellings() {
           "the member path keeps the sidecar's NFD bytes");
     CHECK(t["itk_00000062"].kind == MemberKind::Members, "the NFC-spelled root found its sidecar");
     CHECK(stats.directories == 1, "one directory");
-}
-
-static void testPosix() {
-    g_context = "posix";
-    SidecarFileAccess &fs = posixSidecarFileAccess();
-    std::string dir = mock::newDir("members");
-    CHECK(!dir.empty(), "temp directory");
-    std::string singles = dir + "/Singles";
-    std::string album = dir + "/Fixture Artist - Test Album";
-    mkdir(singles.c_str(), 0755);
-    mkdir(album.c_str(), 0755);
-    mock::writeFile(album + "/.intake.json", "{\"schema\":1}\n");
-    mock::writeFile(album + "/01.wav", "");
-    mock::writeFile(singles + "/.intake.itk_00000071.json", sidecarJson({"Fixture Artist - One.wav"}));
-    mock::writeFile(singles + "/.intake.itk_00000072.json", sidecarJson({"Fixture Artist - Two.wav"}));
-    mock::writeFile(singles + "/.intake.itk_00000073.json", sidecarJson({"Fixture Artist - Three.wav"}));
-    mock::writeFile(singles + "/Fixture Artist - One.wav", "");
-
-    std::vector<std::string> names;
-    int posixError = 0;
-    CHECK(fs.listDirectory(singles, names, posixError) && names.size() == 4, "listing returns the four entries");
-    bool dots = false;
-    for (const std::string &n : names) dots = dots || n == "." || n == "..";
-    CHECK(!dots, "no . or .. entries");
-    CHECK(!fs.listDirectory(dir + "/missing", names, posixError) && names.empty(), "a missing directory fails");
-    std::string contents;
-    CHECK(fs.readFile(album + "/.intake.json", contents, posixError) && contents == "{\"schema\":1}\n", "readFile");
-    CHECK(!fs.readFile(album + "/missing.json", contents, posixError) && contents.empty(), "a missing file fails");
-
-    MemberLoadStats stats;
-    MemberTable t = loadMembers({record("itk_00000070", album, IntakeStatus::Resolved),
-                                 record("itk_00000071", singles, IntakeStatus::New),
-                                 record("itk_00000072", singles, IntakeStatus::Proposed),
-                                 record("itk_00000073", singles, IntakeStatus::Approved)},
-                                fs, nullptr, statusHasVisual, &stats);
-    CHECK(t["itk_00000070"].kind == MemberKind::WholeDirectory, "posix: whole-directory album");
-    CHECK(t["itk_00000071"].kind == MemberKind::Members && t["itk_00000072"].kind == MemberKind::Members &&
-              t["itk_00000073"].kind == MemberKind::Members,
-          "posix: three singles");
-    CHECK(t["itk_00000073"].relativePaths == std::vector<std::string>{"Fixture Artist - Three.wav"},
-          "posix: the third single's member");
-    CHECK(stats.directoriesListed == 1 && stats.directoriesAssumed == 1 && stats.sidecarReads == 3,
-          "posix: one listing (the lone album is assumed), three reads");
-    int error = 0;
-    CHECK(!fs.listDirectory(dir + "/missing", names, error) && error == ENOENT, "posix: a failed listing's errno");
-    CHECK(!fs.readFile(dir + "/missing.json", contents, error) && error == ENOENT, "posix: a failed read's errno");
 }
 
 static std::unordered_map<std::string, std::string> keysOf(const std::vector<IntakeRecord> &records) {
@@ -644,7 +603,6 @@ int main(void) {
         testRetryAndPrevious();
         testStop();
         testSpellings();
-        testPosix();
         testIncremental();
     }
     mock::removeTempRoot();

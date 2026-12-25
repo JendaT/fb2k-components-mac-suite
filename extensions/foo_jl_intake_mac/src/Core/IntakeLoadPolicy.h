@@ -231,8 +231,9 @@ struct CliTestSummary {
 CliTestSummary cliTestSummary(const EnvelopeResult &result, const VersionGateResult &gate);
 
 // Which rules folder the CLI will use, for a Debug line (PLAN.md 3.10): the
-// configured folder, an inherited INTAKE_RULES_DIR, or the CLI's own
-// config.toml.
-std::string rulesSourceDescription(const CliConfig &config);
+// configured folder (CliConfig::rulesDir), an INTAKE_RULES_DIR inherited in
+// CliConfig::baseEnvironment, or the CLI's own config.toml.
+std::string rulesSourceDescription(const std::string &rulesDir,
+                                   const std::optional<std::vector<std::string>> &environment);
 
 } // namespace intake

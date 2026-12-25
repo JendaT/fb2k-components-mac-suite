@@ -60,19 +60,19 @@ std::string file(const std::string &path, bool shadow = false) {
 class FakeAccess : public SidecarFileAccess {
 public:
     std::map<std::string, std::string> files;
-    std::map<std::string, int> errors;       // path -> errno on read
+    std::map<std::string, jl::Error> errors; // path -> the error of a read
     std::map<std::string, int> failFirst;    // path -> reads that answer half-written JSON first
     std::vector<std::string> reads;
 
-    bool listDirectory(const std::string &, std::vector<std::string> &names, int &error) override {
+    bool listDirectory(const std::string &, std::vector<std::string> &names, jl::Error &error) override {
         names.clear();
-        error = ENOTSUP;
+        error = {jl::ErrorKind::Failed, 45, "Operation not supported"};
         return false;
     }
-    bool readFile(const std::string &path, std::string &contents, int &error) override {
+    bool readFile(const std::string &path, std::string &contents, jl::Error &error) override {
         reads.push_back(path);
         contents.clear();
-        error = 0;
+        error = {};
         auto e = errors.find(path);
         if (e != errors.end()) {
             error = e->second;
@@ -86,7 +86,7 @@ public:
         }
         auto f = files.find(path);
         if (f == files.end()) {
-            error = ENOENT;
+            error = {jl::ErrorKind::NotFound, 2, "No such file or directory"};
             return false;
         }
         contents = f->second;
@@ -159,12 +159,12 @@ static void testRead() {
     fs.files[dir + "/.intake.json"] = sidecar("itk_00000012", file("01.wav") + "," + file("02.wav", true));
     PlacedRootFiles out;
     std::string error;
-    int err = -1;
+    jl::Error err{jl::ErrorKind::Failed, -1, ""};
     CHECK(readPlacedRootFiles(rec, fs, out, error, &err), "a whole-folder root reads its .intake.json");
     CHECK(fs.reads.size() == 2 && fs.reads[0] == dir + "/.intake.itk_00000012.json" && fs.reads[1] == dir + "/.intake.json",
           "the named sidecar is tried first, then .intake.json");
     CHECK(out.id == "itk_00000012" && out.rootPath == dir && out.targetPath == "/library/A/Album" &&
-              out.rootKey == rec.rootKey && out.wholeFolder && out.files.size() == 2 && err == 0,
+              out.rootKey == rec.rootKey && out.wholeFolder && out.files.size() == 2 && err.kind == jl::ErrorKind::None,
           "the record's paths and the files");
 
     FakeAccess named;
@@ -188,14 +188,14 @@ static void testRead() {
           "a half-written sidecar is read once more");
     retry.failFirst[dir + "/.intake.json"] = 2;
     retry.reads.clear();
-    CHECK(!readPlacedRootFiles(rec, retry, out, error, &err) && err == 0 && error.find("unusable sidecar") == 0,
+    CHECK(!readPlacedRootFiles(rec, retry, out, error, &err) && err.kind == jl::ErrorKind::None && error.find("unusable sidecar") == 0,
           "twice half written: unusable, no errno");
 
     FakeAccess gone;
-    gone.errors[dir + "/.intake.itk_00000012.json"] = ETIMEDOUT;
-    CHECK(!readPlacedRootFiles(rec, gone, out, error, &err) && err == ETIMEDOUT && gone.reads.size() == 1 &&
-              isShareUnreachableError(err),
-          "a share that is gone: one read, the errno handed back, no fallback");
+    gone.errors[dir + "/.intake.itk_00000012.json"] = {jl::ErrorKind::Unreachable, 60, "Operation timed out"};
+    CHECK(!readPlacedRootFiles(rec, gone, out, error, &err) && err.kind == jl::ErrorKind::Unreachable && err.code == 60 &&
+              gone.reads.size() == 1 && error.ends_with(" (Operation timed out)"),
+          "a share that is gone: one read, the error handed back, no fallback");
 
     FakeAccess none;
     CHECK(!readPlacedRootFiles(rec, none, out, error) && error.find("no sidecar for itk_00000012") == 0,

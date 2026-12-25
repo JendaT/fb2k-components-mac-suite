@@ -326,11 +326,12 @@ CliTestSummary cliTestSummary(const EnvelopeResult &result, const VersionGateRes
     return out;
 }
 
-std::string rulesSourceDescription(const CliConfig &config) {
-    if (!config.rulesDir.empty()) return "rules folder from the rules_dir preference: " + config.rulesDir;
-    if (config.baseEnvironment) {
+std::string rulesSourceDescription(const std::string &rulesDir,
+                                   const std::optional<std::vector<std::string>> &environment) {
+    if (!rulesDir.empty()) return "rules folder from the rules_dir preference: " + rulesDir;
+    if (environment) {
         static const std::string kName = "INTAKE_RULES_DIR=";
-        for (const std::string &entry : *config.baseEnvironment) {
+        for (const std::string &entry : *environment) {
             if (entry.compare(0, kName.size(), kName) == 0) {
                 return "INTAKE_RULES_DIR inherited from the environment: " + entry.substr(kName.size());
             }

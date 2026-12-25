@@ -63,6 +63,7 @@
 // TEST_DEPS: src/Core/IntakeFields.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
+// TEST_DEPS: src/Core/IntakeSidecarFiles.mm
 //
 
 #import <Foundation/Foundation.h>
@@ -75,6 +76,7 @@
 #include "intake/IntakeWatchSet.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
+#include "../src/Core/IntakeSidecarFiles.h"
 
 #include <algorithm>
 #include <climits>
@@ -252,14 +254,14 @@ bool replaceInFile(const std::string &path, const std::string &from, const std::
 // Counts listDirectory per directory; answers through the POSIX access.
 class CountingAccess : public SidecarFileAccess {
 public:
-    bool listDirectory(const std::string &directory, std::vector<std::string> &names, int &error) override {
+    bool listDirectory(const std::string &directory, std::vector<std::string> &names, jl::Error &error) override {
         {
             std::lock_guard<std::mutex> lock(m);
             lists[directory]++;
         }
         return posixSidecarFileAccess().listDirectory(directory, names, error);
     }
-    bool readFile(const std::string &path, std::string &contents, int &error) override {
+    bool readFile(const std::string &path, std::string &contents, jl::Error &error) override {
         return posixSidecarFileAccess().readFile(path, contents, error);
     }
     int listsOf(const std::string &directory) {
@@ -1657,10 +1659,10 @@ static void testAnnotateAndBadges() {
 // B9: counts readFile per path; answers through the POSIX access.
 class ReadCountingAccess : public SidecarFileAccess {
 public:
-    bool listDirectory(const std::string &directory, std::vector<std::string> &names, int &error) override {
+    bool listDirectory(const std::string &directory, std::vector<std::string> &names, jl::Error &error) override {
         return posixSidecarFileAccess().listDirectory(directory, names, error);
     }
-    bool readFile(const std::string &path, std::string &contents, int &error) override {
+    bool readFile(const std::string &path, std::string &contents, jl::Error &error) override {
         {
             std::lock_guard<std::mutex> lock(m);
             reads[path]++;

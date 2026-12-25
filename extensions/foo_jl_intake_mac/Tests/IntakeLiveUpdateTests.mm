@@ -34,6 +34,7 @@
 // TEST_DEPS: src/Core/IntakeFields.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
+// TEST_DEPS: src/Core/IntakeSidecarFiles.mm
 //
 
 #import <Foundation/Foundation.h>
