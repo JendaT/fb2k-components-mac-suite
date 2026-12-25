@@ -20,7 +20,9 @@ using widget::shown;
 namespace {
 
 struct ScriptMeasurer final : TextMeasurer {
+    std::vector<std::pair<std::string, Font>> asked;
     TextMetrics measure(std::string_view text, const Font& font) override {
+        asked.emplace_back(text, font);
         const Size s = widget::textSize(text, font.size);
         return {.width = s.w, .height = s.h};
     }
@@ -94,7 +96,8 @@ struct Describer {
 
 struct Bench {
     std::shared_ptr<ManualClock> clock = std::make_shared<ManualClock>();
-    WidgetViewModel model{std::make_shared<ScriptMeasurer>(), clock, std::make_shared<ScriptCalendar>()};
+    std::shared_ptr<ScriptMeasurer> measurer = std::make_shared<ScriptMeasurer>();
+    WidgetViewModel model{measurer, clock, std::make_shared<ScriptCalendar>()};
     Size size{200, 300};
 
     void setAlbums(int count) {
@@ -228,6 +231,16 @@ std::vector<Plan::Fill> plainFills(const WidgetPlan& plan) {
     return found;
 }
 
+/// The points of a path, "/" between its parts. The file has only the box around them.
+std::string pointsOf(const Shape& s, Point origin, double unit = 1) {
+    std::string out;
+    for (const PathSegment& p : s.path) {
+        if (!out.empty()) out += p.kind == PathSegment::Kind::Move ? " / " : " ";
+        out += shown(Point{(p.a.x - origin.x) / unit, (p.a.y - origin.y) / unit});
+    }
+    return out;
+}
+
 } // namespace
 
 TEST(widget_view) {
@@ -280,6 +293,7 @@ TEST(symbols) {
     bench.model.info.state = WidgetState::Ready;
     std::vector<Plan::Symbol> symbols = all<Plan::Symbol>(bench.draw());
     CHECK_EQ(symbols.size(), 2u);
+    CHECK(symbols.at(0).kind == Plan::Symbol::Kind::Reload);
     CHECK(symbols.at(1).kind == Plan::Symbol::Kind::Slideshow);
     CHECK_EQ(shownPaint(symbols[1].layers.at(0)), std::string("secondary"));
 
@@ -293,6 +307,146 @@ TEST(symbols) {
     CHECK_EQ(symbols[1].layers.size(), 2u);
     CHECK_EQ(shownPaint(symbols[1].layers.at(0)), widget::grey(1, 1));
     CHECK_EQ(shownPaint(symbols[1].layers.at(1)), std::string("accent"));
+}
+
+TEST(points_of_the_icons) {
+    Bench bench;
+    bench.size = {420, 360};
+    bench.model.info.state = WidgetState::Ready;
+    bench.model.enter();
+    bench.model.arrowOpacity = 1;
+    const WidgetPlan plan = bench.draw();
+    const std::vector<Plan::Line> lines = all<Plan::Line>(plan);        // three pills, the link, two arrows
+    CHECK_EQ(lines.size(), 6u);
+
+    const std::vector<Plan::Text> titles = all<Plan::Text>(plan);
+    for (std::size_t i = 0; i < 3; ++i) {
+        const Rect& title = titles.at(i).box;
+        CHECK_EQ(pointsOf(lines.at(i).shape, {title.right() + 4, title.centre().y}), std::string("0,-2 4,2 8,-2"));      // down
+    }
+
+    const Rect link = boundsOf(lines.at(3).shape);
+    CHECK_EQ(pointsOf(lines[3].shape, {link.x, link.y}, link.w), std::string("0.4,0 0,0 0,1 1,1 1,0.6 / 0.4,0.6 1,0 / 0.6,0 1,0 1,0.4"));
+
+    const std::vector<Plan::Shade> shades = all<Plan::Shade>(plan);
+    CHECK_EQ(shades.size(), 2u);
+    for (const Plan::Shade& s : shades) CHECK(s.gradient.radial);
+    CHECK_EQ(pointsOf(lines.at(4).shape, shades.at(0).gradient.from), std::string("5.33,-8 -5.33,0 5.33,8"));
+    CHECK_EQ(pointsOf(lines.at(5).shape, shades.at(1).gradient.from), std::string("-5.33,-8 5.33,0 -5.33,8"));
+    CHECK(shades[0].gradient.from.x < shades[1].gradient.from.x);
+}
+
+TEST(arrows_that_can_hardly_be_seen) {
+    Bench bench;
+    bench.size = {420, 360};
+    bench.model.info.state = WidgetState::Ready;
+    const auto arrowsAt = [&](double opacity) {
+        bench.model.arrowOpacity = opacity;
+        return all<Plan::Shade>(bench.draw()).size();
+    };
+    CHECK_EQ(arrowsAt(1), 0u);                                      // the pointer isn't here
+    bench.model.enter();
+    CHECK_EQ(arrowsAt(0.01), 0u);
+    CHECK_EQ(arrowsAt(0.02), 2u);
+}
+
+TEST(round_shapes) {
+    Bench bench;
+    bench.size = {420, 360};
+    bench.model.info.state = WidgetState::Ready;
+    bench.setAlbums(2);                                             // the second has no picture
+    bench.model.setStyle(DisplayStyle::Bubbles, bench.size, false);
+    WidgetPlan plan = bench.draw();
+    const auto isEllipse = [](const auto& step) { return step.shape.kind == Shape::Kind::Ellipse; };
+    CHECK_EQ(std::ranges::count_if(all<Plan::Clip>(plan), isEllipse), 1);
+    CHECK_EQ(std::ranges::count_if(all<Plan::Line>(plan), isEllipse), 2);
+    CHECK_EQ(std::ranges::count_if(all<Plan::Fill>(plan), isEllipse), 2);      // the bubble, and in place of the profile picture
+
+    bench.model.info.hasProfilePicture = true;
+    bench.model.info.refreshing = true;
+    plan = bench.draw();
+    CHECK_EQ(std::ranges::count_if(all<Plan::Fill>(plan), isEllipse), 9);      // the bubble and eight dots
+    const Shape profile = all<Plan::Clip>(plan).at(0).shape;
+    CHECK(profile.kind == Shape::Kind::Rounded);
+    CHECK_EQ(profile.radius, profile.rect.w / 2);
+}
+
+TEST(corners_of_a_row) {
+    Bench bench;
+    bench.size = {420, 360};
+    bench.model.info.state = WidgetState::Ready;
+    bench.model.setMode(WidgetMode::Tracks);
+    bench.setPlays(2, false);                                       // the second has no picture
+    const Rect art = all<Plan::Picture>(bench.draw()).at(0).box;
+    bench.model.hover(art.centre());
+    const WidgetPlan plan = bench.draw();
+    std::vector<double> radii;
+    for (const Plan::Fill& f : all<Plan::Fill>(plan)) if (f.shape.kind == Shape::Kind::Rounded) radii.push_back(f.shape.radius);
+    CHECK(radii == (std::vector<double>{10, 10, 4, 4}));            // pills, the row under the mouse, no picture
+    const Shape clip = all<Plan::Clip>(plan).at(1).shape;           // within that of the content
+    CHECK(clip.kind == Shape::Kind::Rounded);
+    CHECK_EQ(clip.radius, 4.0);
+}
+
+// Each item has its own picture. The second and the fourth have none yet.
+TEST(addresses_of_pictures) {
+    const std::vector<std::string> expected{widget::picture(0), widget::picture(2), widget::picture(4)};
+    const auto drawn = [](Bench& bench) {
+        std::vector<std::string> urls;
+        for (const Plan::Picture& p : all<Plan::Picture>(bench.draw())) urls.push_back(p.url);
+        return urls;
+    };
+    Bench bench;
+    bench.size = {420, 600};
+    bench.model.info.state = WidgetState::Ready;
+    bench.setAlbums(5);
+    bench.setPlays(5, true);
+    CHECK(drawn(bench) == expected);
+    const std::vector<TileMove> moves = bench.model.setStyle(DisplayStyle::Bubbles, bench.size, true);
+    CHECK_EQ(moves.size(), 5u);
+    for (std::size_t i = 0; i < moves.size(); ++i) CHECK_EQ(moves[i].url, widget::picture(static_cast<int>(i)));
+    bench.model.styleChangeEnded();
+    CHECK(drawn(bench) == expected);
+    bench.model.setMode(WidgetMode::Tracks);
+    CHECK(drawn(bench) == expected);
+}
+
+// The widths in the file don't depend on the weight, real ones do
+TEST(measured_as_drawn) {
+    int compared = 0;
+    const auto compare = [&](Bench& bench) {
+        bench.measurer->asked.clear();
+        const std::vector<Plan::Text> texts = all<Plan::Text>(bench.draw());
+        for (const auto& [text, font] : bench.measurer->asked) {
+            const auto sameText = [&](const Plan::Text& t) { return t.text == text; };
+            CHECK(std::ranges::any_of(texts, sameText));
+            for (const Plan::Text& t : texts) {
+                if (!sameText(t)) continue;
+                ++compared;
+                CHECK(t.font.role == FontRole::Body && font.role == FontRole::Body);
+                CHECK_EQ(font.size, t.font.size);
+                CHECK_EQ(font.weight, t.font.weight);
+            }
+        }
+    };
+    for (const WidgetState state : {WidgetState::Loading, WidgetState::SignedOut, WidgetState::Empty, WidgetState::Error, WidgetState::Ready}) {
+        for (const WidgetMode mode : kWidgetModes) {
+            for (const bool items : {false, true}) {
+                Bench bench;
+                bench.size = {420, 360};
+                bench.model.info.state = state;
+                bench.model.info.username = "someone";
+                bench.model.info.updated = bench.clock->wall();
+                bench.model.setMode(mode);
+                bench.setAlbums(items ? 1 : 0);
+                bench.setPlays(items ? 2 : 0, true);
+                compare(bench);
+                bench.model.hover({60, 100});                       // the tooltip
+                compare(bench);
+            }
+        }
+    }
+    CHECK(compared > 100);
 }
 
 // Where the mouse was counts until it moves, though nothing is drawn there any more

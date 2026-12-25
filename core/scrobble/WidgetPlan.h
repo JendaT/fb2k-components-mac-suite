@@ -20,7 +20,7 @@ struct EndClip {};
 struct Fill {
     Shape shape;
     Paint paint;
-    std::optional<Shadow> shadow = {};
+    std::optional<Shadow> shadow = {};                          // as CoreGraphics counts, against the rest of the plan: a negative dy is down
     bool replaces = false;                                      // puts a translucent colour in place of what is there, not over it
 };
 
@@ -31,7 +31,10 @@ struct Line {
 };
 
 struct Text {
-    enum class Fit { Free, Wrapped, Cut };                      // from the corner of the box in one line, in the box's lines, or in one that ends in "..."
+    /// Free: one line from the corner of the box, however long. Cut: one line that ends in "..." where the box does.
+    /// Wrapped: at words, to the width of the box. The first line is always there, each further one only if it fits
+    /// completely: never half a line. Nothing in a box without a height.
+    enum class Fit { Free, Wrapped, Cut };
     std::string text;
     Rect box;
     Font font;
@@ -50,7 +53,7 @@ struct ProfilePicture { Rect box; };                            // all of it
 struct Symbol {
     enum class Kind { Reload, Slideshow, SlideshowOn };
     Kind kind;
-    Rect box;                                                   // the symbol goes to its middle, in its own size
+    Rect box;                                                   // the symbol goes to its middle, in its own size. Its corner is rounded to whole points
     std::vector<Paint> layers;                                  // SlideshowOn: the arrow, then the box around it
     const char* spokenName;
 };
