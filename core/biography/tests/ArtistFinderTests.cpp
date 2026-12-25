@@ -193,6 +193,22 @@ TEST(busy_at_the_release) {
     CHECK_EQ(w.find(query), "Echo b Release ?; Echo b Release shared!");
 }
 
+// An old guess for the name is no answer to who is on the release.
+TEST(busy_after_the_release) {
+    World w;
+    w.namesakes("Echo", {kA, kB});
+    CHECK_EQ(w.find(named("Echo")), "Echo a Guess shared!");
+    w.clock->sleep(std::chrono::days(8));
+    w.release("release", "Echo", kB);
+    w.services.says("id", "", 503);
+    ArtistQuery query = onAlbum("Echo");
+    query.releaseId = kB;
+    CHECK_EQ(w.find(query), "Echo b Release ?; error!");
+    CHECK_EQ(w.find(query), "Echo b Release ?; error!");
+    CHECK_EQ(w.asked(), "");
+    CHECK_EQ(w.find(named("Echo")), "Echo a Guess shared; error!");   // told already
+}
+
 TEST(busy_at_the_album) {
     World w;
     w.services.says("album", "", 503);

@@ -63,12 +63,13 @@ struct ArtistFinder::State : std::enable_shared_from_this<State> {
             askShared(r, {.name = r->name, .mbid = r->mbid, .certainty = Certainty::Tag});
             return;
         }
-        if (const auto kept = keptOf(r)) {
+        const auto kept = keptOf(r);
+        if (kept) {
             const bool sure = kept->certainty >= Certainty::OnlyOne;
             if (r->keepFor.count() > 0 && (sure || isFresh(r, *kept))) { askShared(r, *kept); return; }
             r->found(*kept, false);
         }
-        if (failedLately(r)) return;
+        if (failedLately(r, kept.has_value())) return;
         if (!r->releaseId) { askName(r, r->name, 1); return; }
         sources->artistsOnRelease(*r->releaseId, r->cancel, then(r, [r](State& s, const Result<People>& all) {
             if (!all && !isAnswer(all.error())) { r->found(all.error(), true); return; }
@@ -79,12 +80,13 @@ struct ArtistFinder::State : std::enable_shared_from_this<State> {
         }));
     }
 
-    // Tells the error of the last ten minutes. If it was only the album that couldn't be asked for, there is a guess.
-    bool failedLately(const Ref& r) {
+    // Tells the error of the last ten minutes. If nothing was told yet, and it was only the album that couldn't be asked for,
+    // there is a guess.
+    bool failedLately(const Ref& r, bool isTold) {
         const auto failure = failures.find(r->key);
         if (failure == failures.end()) return false;
         if (r->keepFor.count() > 0 && clock->continuous() - failure->second.at < kAskAgainAfter) {
-            const auto guess = r->mbid ? std::nullopt : store->identity(r->key, {});
+            const auto guess = isTold ? std::nullopt : store->identity(r->key, {});
             r->found(guess && guess->mbid ? Result<ArtistIdentity>(*guess) : failure->second.why, true);
             return true;
         }
@@ -117,7 +119,7 @@ struct ArtistFinder::State : std::enable_shared_from_this<State> {
         r->found(who, false);
         const auto general = store->identity(r->key, {});
         if (r->keepFor.count() > 0 && general && general->shared != Shared::Unknown && isFresh(r, *general)) { tellShared(r, who, general->namesakes, general->mbid); return; }
-        if (failedLately(r)) return;
+        if (failedLately(r, true)) return;
         sources->namesakes(r->name, r->cancel, then(r, [r, who = std::move(who)](State& s, const Result<People>& all) {
             if (!all && !isAnswer(all.error())) { r->found(all.error(), true); return; }
             const ArtistIdentity one = s.keepGeneral(r->key, r->name, all ? all.value() : People());
