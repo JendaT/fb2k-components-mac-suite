@@ -51,19 +51,30 @@ double clamped(const SettingRow& row, double v) { return v < row.low ? row.low :
 
 std::unique_ptr<SettingsStore> makeMemorySettings() { return std::make_unique<MemorySettings>(); }
 
-double settingValue(const SettingRow& row, SettingsStore& store) {
+double storedSetting(const SettingRow& row, SettingsStore& store) {
     const double v = row.read ? row.read(store)
         : row.key.empty() ? row.fallback
         : row.decimals > 0 ? store.getFloat(row.key, row.fallback)
         : static_cast<double>(store.getInt(row.key, num::toInt64(row.fallback)));
     switch (row.kind) {
         case SettingRow::Kind::Toggle: return v != 0 ? 1 : 0;
-        case SettingRow::Kind::Choice: return isOffered(row, v) || row.choices.empty() ? v : static_cast<double>(row.choices.front().first);
-        case SettingRow::Kind::Slider:
-        case SettingRow::Kind::Integer: return clamped(row, v);
         case SettingRow::Kind::Colour: return static_cast<double>(static_cast<std::uint32_t>(num::toInt64(v)));
         default: return v;
     }
+}
+
+double settingValue(const SettingRow& row, SettingsStore& store) {
+    const double v = storedSetting(row, store);
+    switch (row.kind) {
+        case SettingRow::Kind::Choice: return isOffered(row, v) || row.choices.empty() ? v : static_cast<double>(row.choices.front().first);
+        case SettingRow::Kind::Slider:
+        case SettingRow::Kind::Integer: return clamped(row, v);
+        default: return v;
+    }
+}
+
+bool offersChoice(const SettingRow& row, SettingsStore& store, std::int64_t choice) {
+    return isOffered(row, static_cast<double>(choice)) && (!row.offers || row.offers(store, choice));
 }
 
 bool changeSetting(const SettingRow& row, SettingsStore& store, double value) {
@@ -76,7 +87,9 @@ bool changeSetting(const SettingRow& row, SettingsStore& store, double value) {
             v = clamped(row, (row.wholeSteps ? std::trunc(value / step) : std::round(value / step)) * step);
             break;
         }
-        case SettingRow::Kind::Choice: if (!isOffered(row, v)) return false; break;
+        case SettingRow::Kind::Choice: 
+            if (!isOffered(row, v) || (!offersChoice(row, store, num::toInt64(v)) && v != settingValue(row, store))) return false;
+            break;
         case SettingRow::Kind::Integer: if (v != std::trunc(v) || (!row.accepts && v != clamped(row, v))) return false; break;
         default: break;
     }
@@ -88,9 +101,13 @@ bool changeSetting(const SettingRow& row, SettingsStore& store, double value) {
     return true;
 }
 
-std::string settingText(const SettingRow& row, SettingsStore& store) {
+namespace {
+std::string textOf(const SettingRow& row, SettingsStore& store, double (*value)(const SettingRow&, SettingsStore&)) {
     if (row.note && row.enabled && !row.enabled(store)) return row.note(store);
-    const double v = settingValue(row, store);
+    const double v = value(row, store);
     return row.format ? row.format(v) : num::fixed(v, row.decimals) + row.unit;
 }
+}
+std::string settingText(const SettingRow& row, SettingsStore& store) { return textOf(row, store, settingValue); }
+std::string storedSettingText(const SettingRow& row, SettingsStore& store) { return textOf(row, store, storedSetting); }
 JL_END

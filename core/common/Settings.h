@@ -21,6 +21,10 @@ struct SettingsStore {
     virtual void flush() = 0;                                      // waits until all is on disk
     enum class Presence { Present, Absent, Unreadable };           // Unreadable: do not write a default over it
     virtual Presence presence(const std::string& key) = 0;
+    // Called on the writing thread, during the write, for each one that is lost. Only one at a time, set before the store is
+    // shared. A store that can't fail or can't tell never calls it.
+    using FailedWrite = std::function<void(const std::string& key, std::string_view why)>;
+    virtual void onFailedWrite(FailedWrite) {}
 };
 struct SecretStore {                                               // Keychain; on Windows files that only this user on this computer can decrypt
     virtual ~SecretStore() = default;
@@ -51,9 +55,16 @@ struct SettingRow {
     std::function<std::string(double)> format;
     std::function<double(SettingsStore&)> read;                    // if the control shows something else than its key (a theme found by its colours, a switch that follows an older key)
     std::function<void(SettingsStore&, double)> write;             // if one control writes more than its key (theme), or something else
+    std::function<bool(SettingsStore&, std::int64_t choice)> offers;   // whether a choice can be picked. Empty: all. One that can't still shows if it is stored
+    std::vector<std::int64_t> separatorsBefore;                    // the choices that a line goes above of
+    std::string spokenName;                                        // for screen readers, where the label doesn't do
+    std::string prompt;                                            // what a pull-down shows in place of a value: "Apply preset..."
 };
 // What a page does with a row of numbers, on both platforms. A colour is its ARGB as a number.
 double settingValue(const SettingRow& row, SettingsStore& store);  // within the row's range, or the first choice if the stored one isn't on offer
-bool changeSetting(const SettingRow& row, SettingsStore& store, double value);   // rounds and writes. False: refused, nothing written
+bool offersChoice(const SettingRow& row, SettingsStore& store, std::int64_t choice);
+bool changeSetting(const SettingRow& row, SettingsStore& store, double value);   // rounds and writes. False: refused, nothing written. The choice that is shown is never refused by offers
 std::string settingText(const SettingRow& row, SettingsStore& store);   // the value as it is shown, or the note of a row that is disabled
+double storedSetting(const SettingRow& row, SettingsStore& store);   // for a page that shows what is stored, in range or not. A switch is still 0 or 1
+std::string storedSettingText(const SettingRow& row, SettingsStore& store);
 JL_END

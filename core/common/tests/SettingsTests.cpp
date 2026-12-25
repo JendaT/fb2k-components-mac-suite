@@ -90,3 +90,33 @@ TEST(rowsWithRulesOfTheirOwn) {
     s->setBool("a.forever", true);
     CHECK_EQ(settingText(hold, *s), "Held until clicked");
 }
+
+TEST(choicesThatCantBePicked) {
+    const auto store = makeMemorySettings();
+    SettingRow row{.kind = SettingRow::Kind::Choice, .key = "a.b", .choices = {{1, "One"}, {2, "Two"}, {3, "Three"}}};
+    CHECK(offersChoice(row, *store, 2) && !offersChoice(row, *store, 4));
+    row.offers = [](SettingsStore&, std::int64_t choice) { return choice != 2; };
+    CHECK(!offersChoice(row, *store, 2) && offersChoice(row, *store, 3));
+    CHECK(!changeSetting(row, *store, 2));
+    CHECK(store->presence("a.b") == SettingsStore::Presence::Absent);
+    CHECK(changeSetting(row, *store, 3));
+    store->setInt("a.b", 2);                                       // stored before it became impossible
+    CHECK_EQ(settingValue(row, *store), 2.0);
+    CHECK(changeSetting(row, *store, 2));
+}
+
+TEST(valuesAsStored) {
+    const auto store = makeMemorySettings();
+    SettingRow row{.kind = SettingRow::Kind::Slider, .unit = " dB", .key = "a.b", .fallback = 5, .low = 0, .high = 10};
+    store->setInt("a.b", 50);
+    CHECK_EQ(settingText(row, *store), "10 dB");
+    CHECK_EQ(storedSetting(row, *store), 50.0);
+    CHECK_EQ(storedSettingText(row, *store), "50 dB");
+    row.enabled = [](SettingsStore&) { return false; };
+    row.note = [](SettingsStore&) { return std::string("off"); };
+    CHECK_EQ(storedSettingText(row, *store), "off");
+    row = {.kind = SettingRow::Kind::Choice, .key = "a.b", .choices = {{1, "One"}}};
+    CHECK(settingValue(row, *store) == 1 && storedSetting(row, *store) == 50);
+    row.kind = SettingRow::Kind::Toggle;
+    CHECK_EQ(storedSetting(row, *store), 1.0);
+}
