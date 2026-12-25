@@ -53,8 +53,11 @@ struct FakeStream : visualisation_stream_v2 {
     inline static bool playing = true;
     inline static double time = 10, begin = 0, end = 20, backlog = 0;   // begin, end: what sound there is
     inline static std::vector<std::pair<double, double>> read;
-    bool get_absolute_time(double& t) override { t = time; return playing; }
+    inline static bool broken = false;
+    static void use() { if (broken) throw 5; }
+    bool get_absolute_time(double& t) override { use(); t = time; return playing; }
     bool get_chunk_absolute(audio_chunk& chunk, double from, double length) override {
+        use();
         read.emplace_back(from, length);
         if (from < begin || from + length > end) return false;
         const audio_sample samples[4] = {1, 2, 3, 4};

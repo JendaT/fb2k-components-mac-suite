@@ -38,7 +38,12 @@ TEST(aStoreThatFails) {
     CHECK(s->getBlob("jl.a").empty());
     CHECK_EQ(s->presence("jl.a"), SettingsStore::Presence::Unreadable);
     CHECK(s->keys("jl.").empty());
+    std::vector<std::string> lost;
+    s->onFailedWrite([&](const std::string& key, std::string_view why) { lost.push_back(key + ": " + std::string(why)); });
     s->setInt("jl.a", 4);
+    s->setBlob("jl.b", {});
+    s->erase("jl.a");
+    CHECK((lost == std::vector<std::string>{"jl.a: unknown exception", "jl.b: unknown exception", "jl.a: unknown exception"}));
     bool ran = false;
     s->transaction([&] { ran = true; });
     CHECK(ran);
@@ -47,11 +52,31 @@ TEST(aStoreThatFails) {
     s->erase("jl.a");
 }
 
+TEST(noStoreAtAll) {                                               // before the start, late in the shutdown
+    Host& h = host();
+    const auto services = std::exchange(h.services, {});
+    const auto s = fb2kx::makeSettingsStore();
+    int lost = 0;
+    s->onFailedWrite([&](const std::string&, std::string_view) { ++lost; });
+    CHECK_EQ(s->getInt("jl.a", 7), 7);
+    CHECK_EQ(s->presence("jl.a"), SettingsStore::Presence::Unreadable);
+    s->setString("jl.a", "x");
+    s->flush();
+    CHECK_EQ(lost, 1);
+    fb2kx::VisStreamPull p({});
+    CHECK(!p.now() && !p.hasStream() && !p.lastFailed());
+    h.services = services;
+}
+
 TEST(theConsole) {
     host();
     FakeConsole::lines.clear();
     fb2kx::makeConsoleLog("[Test]")->line("a line");
     CHECK(FakeConsole::lines == std::vector<std::string>{"[Test] a line"});
+    FakeConsole::lines.clear();
+    fb2kx::makeConsoleLog("[Test]")->error("a fault");
+    CHECK_EQ(FakeConsole::lines.size(), 1u);
+    if (!FakeConsole::lines.empty()) CHECK(FakeConsole::lines[0].ends_with("[Test] a fault") && FakeConsole::lines[0] != "[Test] a fault");
 }
 
 TEST(nothingGetsPastTheGuard) {
@@ -61,7 +86,11 @@ TEST(nothingGetsPastTheGuard) {
     CHECK(fb2kx::guarded("here", [] {}));
     CHECK(!fb2kx::guarded("here", [] { throw exception_aborted(); }));
     CHECK(lines.empty());
-    CHECK(!fb2kx::guarded("here", [] { throw std::runtime_error("bad"); }));
+    bool aborted = false;
+    CHECK(!fb2kx::guarded("here", [] { throw exception_aborted(); }, aborted) && aborted);
+    CHECK(fb2kx::guarded("here", [] {}, aborted) && !aborted);
+    CHECK(lines.empty());
+    CHECK(!fb2kx::guarded("here", [] { throw std::runtime_error("bad"); }, aborted) && !aborted);
     CHECK(!fb2kx::guarded("there", [] { throw exception_io_not_found(); }));
     CHECK(!fb2kx::guarded("here", [] { throw 5; }));
     CHECK_EQ(lines.size(), 3u);
@@ -137,6 +166,19 @@ TEST(soundSinceTheLastTime) {
     keeps.now();
     keeps.hide();
     CHECK(keeps.hasStream());
+}
+
+TEST(aCallThatFailsIsNoSilence) {
+    host();
+    fb2kx::VisStreamPull p({});
+    audio_chunk_impl chunk;
+    CHECK(!p.read(chunk, 100, 1) && !p.lastFailed());              // no such sound
+    FakeStream::broken = true;
+    CHECK(!p.read(chunk, 1, 1) && p.lastFailed());
+    CHECK(!p.now() && p.lastFailed());
+    CHECK(p.next(chunk) == fb2kx::VisStreamPull::Pulled::NoAudio && p.lastFailed());
+    FakeStream::broken = false;
+    CHECK(p.now() && !p.lastFailed());
 }
 
 TEST(monoAndSurround) {

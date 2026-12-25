@@ -6,15 +6,15 @@
 JL_BEGIN
 namespace fb2kx {
 namespace {
-// Late in the shutdown there is no store, and its calls throw. What they throw needn't be a std::exception.
+// Before the start and late in the shutdown there is no store: get() would end the process then. Its calls may throw, and
+// what they throw needn't be a std::exception.
 template <class T, class F> T asked(T fallback, F f) {
     try {
-        const auto store = fb2k::configStore::get();
+        const auto store = fb2k::configStore::tryGet();
         if (store.is_valid()) return f(*store);
     } catch (...) {}
     return fallback;
 }
-template <class F> void told(F f) { asked(0, [&](fb2k::configStore& s) { f(s); return 0; }); }
 
 class SdkSettings final : public SettingsStore {
 public:
@@ -30,16 +30,16 @@ public:
             return v.is_valid() && v->size() > 0 ? Bytes(v->begin(), v->end()) : Bytes();
         });
     }
-    void setInt(const std::string& key, std::int64_t v) override { told([&](auto& s) { s.setConfigInt(key.c_str(), v); }); }
-    void setFloat(const std::string& key, double v) override { told([&](auto& s) { s.setConfigFloat(key.c_str(), v); }); }
+    void setInt(const std::string& key, std::int64_t v) override { told(key, [&](auto& s) { s.setConfigInt(key.c_str(), v); }); }
+    void setFloat(const std::string& key, double v) override { told(key, [&](auto& s) { s.setConfigFloat(key.c_str(), v); }); }
     void setBool(const std::string& key, bool v) override { setInt(key, v ? 1 : 0); }
-    void setString(const std::string& key, const std::string& v) override { told([&](auto& s) { s.setConfigString(key.c_str(), v.c_str()); }); }
-    void setBlob(const std::string& key, ByteView v) override { told([&](auto& s) { s.setConfigBlob(key.c_str(), static_cast<const void*>(v.data()), v.size()); }); }
+    void setString(const std::string& key, const std::string& v) override { told(key, [&](auto& s) { s.setConfigString(key.c_str(), v.c_str()); }); }
+    void setBlob(const std::string& key, ByteView v) override { told(key, [&](auto& s) { s.setConfigBlob(key.c_str(), static_cast<const void*>(v.data()), v.size()); }); }
     void erase(const std::string& key) override {                  // the store has a table for each type
-        told([&](auto& s) { s.deleteConfigInt(key.c_str()); });
-        told([&](auto& s) { s.deleteConfigString(key.c_str()); });
-        told([&](auto& s) { s.deleteConfigFloat(key.c_str()); });
-        told([&](auto& s) { s.deleteConfigBlob(key.c_str()); });
+        std::string why;                                           // of the last that failed: the others are deleted all the same
+        for (const auto call : {&fb2k::configStore::deleteConfigInt, &fb2k::configStore::deleteConfigString, &fb2k::configStore::deleteConfigFloat, &fb2k::configStore::deleteConfigBlob})
+            if (std::string bad = attempted([&](auto& s) { (s.*call)(key.c_str()); }); !bad.empty()) why = std::move(bad);
+        if (!why.empty() && failed_) failed_(key, why);
     }
     std::vector<std::string> keys(const std::string& prefix) override {
         const std::size_t dot = prefix.rfind('.');
@@ -59,7 +59,9 @@ public:
         const fb2k::objRef scope = asked(fb2k::objRef(), [](auto& s) { return s.acquireTransactionScope(); });
         body();
     }
-    void flush() override { told([](auto& s) { s.commitBlocking(); }); }
+    void flush() override { asked(0, [](auto& s) { s.commitBlocking(); return 0; }); }
+
+    void onFailedWrite(FailedWrite f) override { failed_ = std::move(f); }
 
     Presence presence(const std::string& key) override {
         return asked(Presence::Unreadable, [&](fb2k::configStore& s) {
@@ -76,6 +78,25 @@ public:
             return is(!given("a") || !given("b"));
         });
     }
+
+private:
+    // What went wrong, or nothing.
+    template <class F> static std::string attempted(F f) {
+        try {
+            const auto store = fb2k::configStore::tryGet();
+            if (!store.is_valid()) return "foobar2000's settings aren't open";
+            f(*store);
+            return {};
+        } catch (const std::exception& e) {
+            return std::string("exception: ") + e.what();          // never empty
+        } catch (...) {
+            return "unknown exception";
+        }
+    }
+    template <class F> void told(const std::string& key, F f) {
+        if (const std::string why = attempted(f); !why.empty() && failed_) failed_(key, why);
+    }
+    FailedWrite failed_;
 };
 
 class ConsoleLog final : public Log {
@@ -83,6 +104,9 @@ public:
     explicit ConsoleLog(const char* prefix) : prefix_(std::string(prefix) + ' ') {}
     void line(std::string_view text) override {
         try { console::print((prefix_ + std::string(text)).c_str()); } catch (...) {}
+    }
+    void error(std::string_view text) override {
+        try { console::error((prefix_ + std::string(text)).c_str()); } catch (...) {}
     }
 private:
     const std::string prefix_;
@@ -95,7 +119,9 @@ std::shared_ptr<SettingsStore> makeSettingsStore() { return std::make_shared<Sdk
 std::shared_ptr<Log> makeConsoleLog(const char* prefix) { return std::make_shared<ConsoleLog>(prefix); }
 
 void setForeignCatch(ForeignCatch hook) { foreignCatch = hook; }
-bool guarded(const char* where, const std::function<void()>& f) noexcept {
+bool guarded(const char* where, const std::function<void()>& f) noexcept { bool aborted; return guarded(where, f, aborted); }
+bool guarded(const char* where, const std::function<void()>& f, bool& aborted) noexcept {
+    aborted = false;
     try {
         std::string what;
         try {
@@ -105,6 +131,7 @@ bool guarded(const char* where, const std::function<void()>& f) noexcept {
             if (!hook) { run(body); return true; }
             if (hook(run, body, what)) return true;
         } catch (const exception_aborted&) {
+            aborted = true;
             return false;
         } catch (const std::exception& e) {
             what = e.what();
@@ -144,7 +171,7 @@ GUID toGuid(const Uuid& u) {
 bool VisStreamPull::ensure() {
     if (stream_.is_valid()) return true;
     last_ = -1;
-    const auto manager = visualisation_manager::get();
+    const auto manager = visualisation_manager::tryGet();
     if (manager.is_empty()) return false;
     manager->create_stream(stream_, 0);
     if (stream_.is_empty()) return false;
@@ -154,6 +181,7 @@ bool VisStreamPull::ensure() {
     return true;
 }
 VisStreamPull::Pulled VisStreamPull::next(audio_chunk& into) {
+    failed_ = false;
     try {
         if (!ensure()) return Pulled::NoAudio;
         double now = 0;
@@ -166,17 +194,20 @@ VisStreamPull::Pulled VisStreamPull::next(audio_chunk& into) {
         last_ = now;
         return got && !into.is_empty() ? Pulled::Audio : Pulled::NoAudio;
     } catch (...) {
+        failed_ = true;
         return Pulled::NoAudio;
     }
 }
 std::optional<double> VisStreamPull::now() {
+    failed_ = false;
     double t = 0;
-    try { if (ensure() && stream_->get_absolute_time(t)) return t; } catch (...) {}
+    try { if (ensure() && stream_->get_absolute_time(t)) return t; } catch (...) { failed_ = true; }
     return std::nullopt;
 }
 bool VisStreamPull::read(audio_chunk& into, double from, double length) {
+    failed_ = false;
     if (from < 0) { length += from; from = 0; }
-    try { return length > 0 && ensure() && stream_->get_chunk_absolute(into, from, length); } catch (...) { return false; }
+    try { return length > 0 && ensure() && stream_->get_chunk_absolute(into, from, length); } catch (...) { failed_ = true; return false; }
 }
 void VisStreamPull::wantBacklog(double seconds) {
     if (seconds <= options_.backlog) return;

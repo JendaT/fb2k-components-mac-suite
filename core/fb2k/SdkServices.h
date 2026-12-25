@@ -6,7 +6,7 @@
 JL_BEGIN
 namespace fb2kx {
 // fb2k::configStore. Until foobar2000 has started its services and after it has stopped them, every read gives the
-// fallback, writes are dropped and presence says Unreadable. A write goes on although foobar2000 may keep it for a
+// fallback, writes are dropped, which onFailedWrite tells, and presence says Unreadable. A write goes on although foobar2000 may keep it for a
 // moment before it is on the disk.
 std::shared_ptr<SettingsStore> makeSettingsStore();
 std::shared_ptr<Log> makeConsoleLog(const char* prefix);           // "[Vectorscope]", with a space after it in front of each text
@@ -16,6 +16,7 @@ std::shared_ptr<Log> makeConsoleLog(const char* prefix);           // "[Vectorsc
 using ForeignCatch = bool (*)(void (*body)(void*), void* context, std::string& what);   // false: something of its own language was caught. C++ exceptions pass through it
 void setForeignCatch(ForeignCatch hook);                           // the Mac bridge installs an @try block; Windows none
 bool guarded(const char* where, const std::function<void()>& f) noexcept;
+bool guarded(const char* where, const std::function<void()>& f, bool& aborted) noexcept;   // aborted: whether it was exception_aborted, for a caller that has to say or do something then
 
 std::string evaluate(const titleformat_object::ptr& script, const metadb_handle_ptr& track);   // empty if either is missing
 std::string_view view(const pfc::string_base& s);                  // as long as s lives unchanged
@@ -38,6 +39,7 @@ public:
     Pulled next(audio_chunk& into);
     std::optional<double> now();                                   // seconds since the start or the last seek. Nothing: not playing
     bool read(audio_chunk& into, double from, double length);      // any part the stream has, cut where it reaches before 0
+    bool lastFailed() const { return failed_; }                    // the last next(), now() or read() threw. If not, what it didn't give isn't there
     void wantBacklog(double seconds);                              // never less than before
     void restart() { last_ = -1; }                                 // next() begins with a first window
     void hide();
@@ -50,6 +52,7 @@ private:
     service_ptr_t<visualisation_stream_v2> stream_;
     double last_ = -1;                                             // where next() stopped
     unsigned streams_ = 0;
+    bool failed_ = false;
 };
 std::vector<float> stereo(const audio_chunk& chunk);               // left and right in turn; mono goes to both, of more channels the first two count
 }

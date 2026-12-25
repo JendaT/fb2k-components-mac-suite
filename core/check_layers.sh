@@ -212,9 +212,11 @@ def check_place(rel):
         return 'folder', 'only scripts belong here: sources go to common or a component'
     library = parts[:2] if parts[:2] in LIBRARIES else parts[:1]
     folder = parts[len(library):-1]
-    if folder not in ((), ('tests',), ('tools',)) and not (folder == ('fb2k',) and len(library) == 1):
+    of_component = len(library) == 1 and parts[0] not in ('common', 'fb2k')
+    if folder not in ((), ('tests',), ('tools',)) and not (folder == ('fb2k',) and len(library) == 1) \
+            and not (folder == ('fb2k', 'tests') and of_component):
         return 'folder', 'the builds take only the files directly in a folder'
-    if extension in ('.mm', '.m') and not folder[-1:] in (('tests',), ('tools',)):
+    if extension in ('.mm', '.m') and folder not in (('tests',), ('tools',)):
         return 'folder', 'Objective-C belongs in shared/mac or the component'
     if parts[-1] == 'CMakeLists.txt' and not folder or parts[1:] == ('services.txt',):
         return None
@@ -222,7 +224,7 @@ def check_place(rel):
         return None
     if extension not in ('.h', '.cpp', '.mm'):
         return 'file-type', 'neither the builds nor this check read such a file: use .h or .cpp'
-    if extension != '.h' and stem.endswith('Tests') != (folder == ('tests',)):
+    if extension != '.h' and stem.endswith('Tests') != (folder[-1:] == ('tests',)):
         return 'test-name', 'test programs are tests/*Tests.cpp and tests/*Tests.mm, and nothing else is named so'
     if extension == '.h' and stem.lower() in C_HEADERS:
         return 'header-name', f'{parts[-1]} is a standard header on a disk that ignores case'
@@ -330,7 +332,11 @@ CONTROLS = [
     ('folder', 'x/fixtures/A.cpp', 'int a;'),
     ('folder', 'x/build/A.cpp', 'int a;'),
     ('folder', 'x/sqlite/A.cpp', 'int a;'),
-    ('folder', 'x/fb2k/tests/ATests.cpp', 'int a;'),
+    ('folder', 'x/fb2k/tests/ATests.mm', ''),
+    ('folder', 'x/fb2k/tools/a.py', ''),
+    ('folder', 'fb2k/fb2k/tests/ATests.cpp', 'int a;'),
+    ('test-name', 'x/fb2k/tests/A.cpp', 'int a;'),
+    ('header', 'x/tests/ATests.cpp', '#include <SDK/foobar2000.h>'),
     ('folder', 'common/sqlite/fb2k/A.cpp', 'int a;'),
     ('file-type', 'x/A.cc', ''),
     ('file-type', 'x/A.cxx', ''),
@@ -411,7 +417,7 @@ SDK_LOOKALIKES = '''#include <SDK/foobar2000.h>
 PLACES = [
     'CMakeLists.txt', 'check_layers.sh', 'tools/a.sh', 'common/CMakeLists.txt', 'common/sqlite/CMakeLists.txt',
     'common/sqlite/A.cpp', 'common/sqlite/tests/ATests.cpp', 'common/tools/make.mm', 'x/CMakeLists.txt',
-    'x/services.txt', 'x/A.h', 'x/A.cpp', 'x/fb2k/A.cpp', 'x/tests/ATests.cpp', 'x/tests/ATests.mm', 'x/tests/Fake.h',
+    'x/services.txt', 'x/A.h', 'x/A.cpp', 'x/fb2k/A.cpp', 'x/fb2k/tests/ATests.cpp', 'x/fb2k/tests/Fake.h', 'x/tests/ATests.cpp', 'x/tests/ATests.mm', 'x/tests/Fake.h',
     'x/tools/make.py',
 ]
 
@@ -426,7 +432,8 @@ def main():
         if got != {rule}:
             failures += 1
             print(f'FAIL negative control for {rule}: {text!r} in {rel} gave {sorted(got) or "nothing"}')
-    for rel, text in ('x/A.cpp', LOOKALIKES), ('x/tests/ATests.cpp', TEST_LOOKALIKES), ('x/fb2k/A.cpp', SDK_LOOKALIKES):
+    for rel, text in ('x/A.cpp', LOOKALIKES), ('x/tests/ATests.cpp', TEST_LOOKALIKES), ('x/fb2k/A.cpp', SDK_LOOKALIKES), \
+            ('x/fb2k/tests/ATests.cpp', TEST_LOOKALIKES + '#include <SDK/foobar2000.h>\n#include "x/fb2k/Main.h"\n'):
         for line, rule, message in check_file(rel, text, fake.__contains__):
             failures += 1
             print(f'FAIL positive control: line {line} of {rel} refused by {rule}: {message}')

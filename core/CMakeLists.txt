@@ -7,10 +7,12 @@
 # Every folder here that has a CMakeLists.txt is built. One without may hold services.txt and nothing else.
 # A component's is one line:
 #
-#   jl_component(<folder name> [LIBS jl_sqlite jl_gzip])
+#   jl_component(<folder name> [LIBS jl_sqlite jl_gzip] [ALONE <name>Tests...])
 #
 # Folders are flat. *.cpp in a component's folder is its core, fb2k/ its SDK layer, third_party/ the code it brings
-# along, tests/ its tests. shared/core_sources.rb and shared/scripts/core_tests.sh follow the same rules.
+# along, tests/ its tests, fb2k/tests/ those that link the SDK, on Windows only: fb2k/tests/FakeHost.h of core/fb2k stands in
+# for foobar2000. ALONE names tests that ctest runs while no other test of the same ctest runs, as they measure time.
+# shared/core_sources.rb and shared/scripts/core_tests.sh follow the same rules.
 
 cmake_minimum_required(VERSION 3.24)
 set(CMAKE_OSX_DEPLOYMENT_TARGET 12.0 CACHE STRING "Oldest macOS, as in the components")
@@ -87,17 +89,29 @@ function(jl_library target)
   endif()
 endfunction()
 
-# jl_tests(<target>): each tests/*Tests.cpp is a program, on the Mac each tests/*Tests.mm too.
+set(JL_FIXTURES_PREFIX "")
+if(WIN32 AND NOT CMAKE_HOST_WIN32)
+  set(JL_FIXTURES_PREFIX "Z:")
+endif()
+
+function(_jl_alone prefix)
+  foreach(name ${ARGN})
+    if(NOT TEST ${prefix}_${name})
+      message(FATAL_ERROR "ALONE ${name}: ${CMAKE_CURRENT_SOURCE_DIR} has no such test")
+    endif()
+    set_tests_properties(${prefix}_${name} PROPERTIES RUN_SERIAL TRUE)
+  endforeach()
+endfunction()
+
+# jl_tests(<target> [ALONE <name>Tests...]): each tests/*Tests.cpp is a program, on the Mac each tests/*Tests.mm too.
 function(jl_tests target)
+  cmake_parse_arguments(A "" "" "ALONE" ${ARGN})
   file(GLOB tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/*Tests.cpp")
   if(APPLE)
     file(GLOB mac CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/*Tests.mm")
     list(APPEND tests ${mac})
   endif()
-  set(fixtures "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
-  if(WIN32 AND NOT CMAKE_HOST_WIN32)
-    set(fixtures "Z:${fixtures}")
-  endif()
+  set(fixtures "${JL_FIXTURES_PREFIX}${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
   foreach(t ${tests})
     get_filename_component(name "${t}" NAME_WE)
     set(program ${target}_${name})
@@ -110,10 +124,38 @@ function(jl_tests target)
     endif()
     add_test(NAME ${program} COMMAND ${program})
   endforeach()
+  _jl_alone(${target} ${A_ALONE})
+endfunction()
+
+# jl_sdk_tests(<target> TESTS <file>... [SOURCES <file>...]): programs that link the SDK, with core/common, core/fb2k and
+# these sources. The SDK's libraries, if they were made beforehand, use the runtime of the components, which is a DLL.
+# The other tests use the static one, so these compile all they need by themselves.
+function(jl_sdk_tests target)
+  cmake_parse_arguments(A "" "" "TESTS;SOURCES" ${ARGN})
+  if(NOT A_TESTS)
+    return()
+  endif()
+  file(GLOB shared CONFIGURE_DEPENDS "${JL_CORE_DIR}/common/*.cpp" "${JL_CORE_DIR}/fb2k/*.cpp")
+  add_library(${target}_with_sdk OBJECT ${shared} ${A_SOURCES})   # the objects, as a linker leaves out service factories of a library
+  target_include_directories(${target}_with_sdk PUBLIC "${JL_CORE_DIR}")
+  target_link_libraries(${target}_with_sdk PRIVATE jl_options PUBLIC fb2k_all delayimp bcrypt)
+  set(programs "")
+  foreach(t ${A_TESTS})
+    get_filename_component(name "${t}" NAME_WE)
+    add_executable(${target}_${name} "${t}")
+    target_link_libraries(${target}_${name} PRIVATE jl_options ${target}_with_sdk)
+    target_link_options(${target}_${name} PRIVATE /delayload:shared.dll)   # comes with foobar2000, and no test needs it
+    target_compile_definitions(${target}_${name} PRIVATE "JL_FIXTURES=\"${JL_FIXTURES_PREFIX}${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures\"")
+    add_test(NAME ${target}_${name} COMMAND ${target}_${name})
+    list(APPEND programs ${target}_${name})
+  endforeach()
+  if(FB2K_SDK_LIBS)
+    set_target_properties(${target}_with_sdk ${programs} PROPERTIES MSVC_RUNTIME_LIBRARY MultiThreadedDLL)
+  endif()
 endfunction()
 
 function(jl_component name)
-  cmake_parse_arguments(A "" "" "LIBS" ${ARGN})
+  cmake_parse_arguments(A "" "" "LIBS;ALONE" ${ARGN})
   set(target jl_${name})
   set(libs jl_common ${A_LIBS})
 
@@ -133,7 +175,7 @@ function(jl_component name)
   endif()
 
   jl_library(${target} LIBS ${libs})
-  jl_tests(${target})
+  jl_tests(${target} ALONE ${A_ALONE})
 
   # An OBJECT library: a linker leaves out objects of a static one that nothing refers to, and service factories
   # are such objects. On the Mac the component build compiles this layer.
@@ -143,6 +185,20 @@ function(jl_component name)
     target_link_libraries(${target}_fb2k PRIVATE jl_options PUBLIC ${target} fb2k_sdk fb2k_pfc)
     if(TARGET jl_fb2k)
       target_link_libraries(${target}_fb2k PUBLIC jl_fb2k)
+    endif()
+    file(GLOB sdk_tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/fb2k/tests/*Tests.cpp")
+    if(sdk_tests)
+      if(A_LIBS)
+        message(FATAL_ERROR "core/${name}/fb2k/tests: tests that link the SDK can't have ${A_LIBS} yet, which use another runtime")
+      endif()
+      file(GLOB core_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*.cpp")
+      if(vendored)
+        set_source_files_properties(${vendored} PROPERTIES COMPILE_OPTIONS /w)
+      endif()
+      jl_sdk_tests(${target}_fb2k TESTS ${sdk_tests} SOURCES ${core_sources} ${sdk_sources} ${vendored})
+      if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
+        target_include_directories(${target}_fb2k_with_sdk SYSTEM PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
+      endif()
     endif()
   endif()
 endfunction()
