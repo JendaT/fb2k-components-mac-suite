@@ -7,6 +7,8 @@
 //  show." with none. Times are absolute ("Started 14:03", "Done 14:05 · 2:10"), so no timer runs. The pill
 //  (SimPlaylistStatusPill.h) owns it, and the host refreshes its rows on every read tick while it is open.
 //
+//  Its rows and where each part of one goes: core/simplaylist/StatusViews.h.
+//
 //  It retains nothing of the host's or the controller's (C3): its delegate is weak, and its table's data source and
 //  delegate are itself.
 //
@@ -18,7 +20,7 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "simplaylist/StatusLineModel.h"
+#include "simplaylist/StatusViews.h"
 #include "../Core/CoreNames.h"
 
 #include <vector>
@@ -51,7 +53,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, weak, nullable) id<SimPlaylistStatusPopoverDelegate> delegate;
 
-// The rows for these items (core/simplaylist/StatusLineModel.h's itemText, timeLine and itemRows), reloaded in place: the table
+// The rows for these items (core/simplaylist/StatusViews.h's listRows), reloaded in place: the table
 // keeps its scroll offset. Sizes the popover to them.
 - (void)setItems:(const std::vector<simplaylist::status::Item> &)items;
 @property (nonatomic, readonly) NSArray<SimPlaylistStatusRow *> *rows;
