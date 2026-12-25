@@ -1,6 +1,5 @@
 //
-//  SpectrumAnalyzer.h
-//  foo_jl_spectrum_mac
+//  SpectrumEngine.h
 //
 //  Reads PCM from the foobar2000 visualisation stream (through
 //  SpectrumReader), runs a windowed FFT
@@ -13,26 +12,24 @@
 
 #pragma once
 
-#include "spectrum/FilterBank.h"
-#include "spectrum/SpectrumSettings.h"
-#include "SpectrumReader.h"
-#include "common/Base.h"
-#include "common/RealFft.h"
-#include <chrono>
 #include <deque>
 #include <memory>
 #include <vector>
+#include "common/DateTime.h"
+#include "common/RealFft.h"
+#include "spectrum/FilterBank.h"
+#include "spectrum/SpectrumReader.h"
+#include "spectrum/SpectrumSettings.h"
 
-namespace filterbank = jl::spectrum::filterbank;
+JL_COMPONENT_BEGIN(spectrum)
 
-// Hidden: its signatures name types of core, which the component must not export.
-class JL_HIDDEN SpectrumAnalyzer {
+class SpectrumEngine {
 public:
-    using Settings = jl::spectrum::EngineSettings;
+    using Settings = EngineSettings;
 
-    explicit SpectrumAnalyzer(std::unique_ptr<SpectrumReader> reader);
-    SpectrumAnalyzer(const SpectrumAnalyzer&) = delete;
-    SpectrumAnalyzer& operator=(const SpectrumAnalyzer&) = delete;
+    SpectrumEngine(std::unique_ptr<SpectrumReader> reader, std::shared_ptr<const Clock> clock);
+    SpectrumEngine(const SpectrumEngine&) = delete;
+    SpectrumEngine& operator=(const SpectrumEngine&) = delete;
 
     // Apply new settings. Rebuilds internal band tables when needed.
     void configure(const Settings& settings);
@@ -86,7 +83,7 @@ private:
     // `mag`; `cumPow` is the running sum of mag^2 (needed for octave smoothing).
     float barTarget(int bar, const std::vector<float>& mag, const std::vector<double>& cumPow, int binCount) const;
     // The "stream ready" line's timing, after each read attempt until logged.
-    void noteReadAttempt(bool hasTime, bool gotData, std::chrono::steady_clock::time_point attemptAt);
+    void noteReadAttempt(bool hasTime, bool gotData, MonoTime attemptAt);
     // Fill _mid (and _side) with fftSize samples around stream time `t`.
     bool readAudio(double t);
     // Filter bank: feed the audio up to stream time `now` that was not fed
@@ -106,15 +103,16 @@ private:
 
     Settings _settings;
     const std::unique_ptr<SpectrumReader> _reader;
+    const std::shared_ptr<const Clock> _time;
     double _backlogSec = 0.0;     // history requested from the stream
     // The "stream ready" console line: once per created stream, on its first
     // read with audio, timed from the first read attempt during playback.
     bool _readyLogged = true;
     bool _readyTiming = false;
-    std::chrono::steady_clock::time_point _readyFrom;
+    MonoTime _readyFrom{};
 
     // FFT
-    std::unique_ptr<jl::RealFft<float>> _fft;
+    std::unique_ptr<RealFft<float>> _fft;
     std::vector<float> _window;      // analysis window, fftSize
     float _windowSum = 1.0f;
     std::vector<float> _windowed;    // scratch, fftSize
@@ -169,3 +167,5 @@ private:
     bool _active = false;
     double _lastSampleRate = 0.0;
 };
+
+JL_COMPONENT_END

@@ -1,18 +1,16 @@
 //
-//  SpectrumAnalyzer.cpp
-//  foo_jl_spectrum_mac
+//  SpectrumEngine.cpp
 //
 
-#include "SpectrumAnalyzer.h"
-#include "spectrum/SpectrumSettings.h"
+#include "spectrum/SpectrumEngine.h"
 #include <cmath>
 #include <algorithm>
 #include <bit>
-#include <chrono>
+#include <cstddef>
 #include <numbers>
 #include <utility>
 
-namespace spectrum_config = jl::spectrum;
+JL_COMPONENT_BEGIN(spectrum)
 
 namespace {
     // Convert a normalized magnitude (a full-scale sine reads 1.0) into a
@@ -117,11 +115,12 @@ namespace {
     constexpr double kFbTimeBack = 0.01;
 }
 
-SpectrumAnalyzer::SpectrumAnalyzer(std::unique_ptr<SpectrumReader> reader) : _reader(std::move(reader)) {
+SpectrumEngine::SpectrumEngine(std::unique_ptr<SpectrumReader> reader, std::shared_ptr<const Clock> clock)
+    : _reader(std::move(reader)), _time(std::move(clock)) {
     configure(Settings{});
 }
 
-float SpectrumAnalyzer::barTarget(int i, const std::vector<float>& mag, const std::vector<double>& cumPow,
+float SpectrumEngine::barTarget(int i, const std::vector<float>& mag, const std::vector<double>& cumPow,
                                   int binCount) const {
     const int lo = _binLo[i];
     int hi = _binHi[i];
@@ -184,45 +183,45 @@ float SpectrumAnalyzer::barTarget(int i, const std::vector<float>& mag, const st
     return w >= 1.0f ? smoothed : plain() * (1.0f - w) + smoothed * w;
 }
 
-void SpectrumAnalyzer::configure(const SpectrumAnalyzer::Settings& settings) {
+void SpectrumEngine::configure(const SpectrumEngine::Settings& settings) {
     const Settings old = _settings;
     const int oldFftSize = old.fftSize;
     const int oldWindow = old.window;
     _settings = settings;
 
     // Sanitize
-    const bool filterBank = _settings.analysis == spectrum_config::AnalysisFilterBank;
-    if (!filterBank) _settings.analysis = spectrum_config::AnalysisFft;
+    const bool filterBank = _settings.analysis == AnalysisFilterBank;
+    if (!filterBank) _settings.analysis = AnalysisFft;
     if (!filterbank::isValidFraction(_settings.bandFraction)) _settings.bandFraction = 3;
     // Curve detail averages FFT bins; filter-bank bands are fractional-octave already.
     if (filterBank) _settings.octaveFraction = 0;
     // A filter-bank bar is one band, and a narrow range holds only one.
     const int minBars = filterBank ? 1 : 4;
     if (_settings.barCount < minBars) _settings.barCount = minBars;
-    if (_settings.barCount > spectrum_config::kMaxBarCount) _settings.barCount = spectrum_config::kMaxBarCount;
+    if (_settings.barCount > kMaxBarCount) _settings.barCount = kMaxBarCount;
     _settings.fftSize = nextPow2(std::max(256, std::min(_settings.fftSize, 32768)));
     if (_settings.minHz < 10)     _settings.minHz = 10;
     if (_settings.maxHz <= _settings.minHz + 100) _settings.maxHz = _settings.minHz + 100;
     if (_settings.smoothing < 0)   _settings.smoothing = 0;
     if (_settings.smoothing > 100) _settings.smoothing = 100;
-    _settings.rmsMs = std::max(0, std::min(_settings.rmsMs, spectrum_config::kMaxRmsMs));
+    _settings.rmsMs = std::max(0, std::min(_settings.rmsMs, kMaxRmsMs));
     if (_settings.shadowFall < 0.0005f) _settings.shadowFall = 0.0005f;
     if (_settings.peakFall < 0.0001f) _settings.peakFall = 0.0001f;
     // The peak history grows with the hold time.
     _settings.peakHoldSec = std::max(0.0f, std::min(_settings.peakHoldSec,
-                                                    spectrum_config::kMaxPeakHoldMs / 1000.0f));
+                                                    kMaxPeakHoldMs / 1000.0f));
     if (_settings.rangeDb < 10.0f) _settings.rangeDb = 10.0f;
 
     // Transform and analysis window for the current size.
     if (!_fft || _settings.fftSize != oldFftSize || _settings.window != oldWindow) {
         const int n = _settings.fftSize;
-        _fft = std::make_unique<jl::RealFft<float>>(std::countr_zero((unsigned)n));   // size 0 on failure: tick() then reads nothing
+        _fft = std::make_unique<RealFft<float>>(std::countr_zero((unsigned)n));   // size 0 on failure: tick() then reads nothing
         _window.resize((size_t)n);
         // Periodic (DFT-even) window. Blackman-Harris (4-term, -92 dB
         // sidelobes) gives a cleaner floor than Hann at the cost of wider peaks.
         for (int k = 0; k < n; ++k) {
             const double x = 2.0 * std::numbers::pi * k / n;
-            _window[(size_t)k] = (float)(_settings.window == spectrum_config::WindowBlackmanHarris
+            _window[(size_t)k] = (float)(_settings.window == WindowBlackmanHarris
                 ? 0.35875 - 0.48829 * std::cos(x) + 0.14128 * std::cos(2 * x) - 0.01168 * std::cos(3 * x)
                 : 0.5 - 0.5 * std::cos(x));
         }
@@ -268,20 +267,20 @@ void SpectrumAnalyzer::configure(const SpectrumAnalyzer::Settings& settings) {
     resampleTo(_peakQ, n);
     for (auto& entry : _peakRing) resampleTo(entry, n);
     _peakPool.clear();
-    if (_settings.stereoMode == spectrum_config::StereoMidSide) {
+    if (_settings.stereoMode == StereoMidSide) {
         resampleTo(_sideBars, n);
     } else {
         _sideBars.clear();
         _binPowSide.clear();
     }
-    if (_settings.smoothingMode != spectrum_config::SmoothingRms) {
+    if (_settings.smoothingMode != SmoothingRms) {
         _binPow.clear();
         _binPowSide.clear();
     }
     _bandsDirty = true;  // bin ranges depend on sample rate, computed lazily
 }
 
-void SpectrumAnalyzer::mapFilterBankBands() {
+void SpectrumEngine::mapFilterBankBands() {
     const int bars = _settings.barCount;
     const int bands = (int)_fbBands.size();
     _binLo.assign(bars, 1);
@@ -298,7 +297,7 @@ void SpectrumAnalyzer::mapFilterBankBands() {
         return (float)std::pow(10.0, _settings.slopeDbPerOct * std::log2(hz / 1000.0) / 20.0);
     };
 
-    if (_settings.drawMode != spectrum_config::DrawModeCurve) {
+    if (_settings.drawMode != DrawModeCurve) {
         // Bars: one band per bar, read as it is.
         for (int i = 0; i < bars; ++i) {
             const int band = std::min(i, bands - 1);
@@ -322,12 +321,12 @@ void SpectrumAnalyzer::mapFilterBankBands() {
     const double minHz = std::min<double>(_settings.minHz, nyquist - 1);
     const double maxHz = std::min<double>(_settings.maxHz, nyquist);
     const int scale = _settings.freqScale;
-    const double posMin = spectrum_config::freqScalePos(scale, minHz);
-    const double posMax = spectrum_config::freqScalePos(scale, maxHz);
+    const double posMin = freqScalePos(scale, minHz);
+    const double posMax = freqScalePos(scale, maxHz);
     const double bandStep = std::log(std::pow(10.0, 0.3 / _settings.bandFraction));   // ln of G^(1/b)
     const double firstFm = _fbBands.front().fm;
     for (int i = 0; i < bars; ++i) {
-        const double fc = spectrum_config::freqScaleHz(scale, posMin + (posMax - posMin) * ((double)i + 0.5) / bars);
+        const double fc = freqScaleHz(scale, posMin + (posMax - posMin) * ((double)i + 0.5) / bars);
         double x = 1.0 + std::log(std::max(fc, 1e-3) / firstFm) / bandStep;
         x = std::max(1.0, std::min(x, (double)lastBin));
         // barTarget interpolates only below the last bin; at the last bin it
@@ -338,8 +337,8 @@ void SpectrumAnalyzer::mapFilterBankBands() {
     }
 }
 
-void SpectrumAnalyzer::rebuildBands() {
-    if (_settings.analysis == spectrum_config::AnalysisFilterBank) {
+void SpectrumEngine::rebuildBands() {
+    if (_settings.analysis == AnalysisFilterBank) {
         mapFilterBankBands();
         return;
     }
@@ -363,10 +362,10 @@ void SpectrumAnalyzer::rebuildBands() {
     const double hzPerBin = sr / fftSize;
 
     const int scale = _settings.freqScale;
-    const double posMin = spectrum_config::freqScalePos(scale, minHz);
-    const double posMax = spectrum_config::freqScalePos(scale, maxHz);
+    const double posMin = freqScalePos(scale, minHz);
+    const double posMax = freqScalePos(scale, maxHz);
     const auto hzAt = [&](double t) {
-        return spectrum_config::freqScaleHz(scale, posMin + (posMax - posMin) * t);
+        return freqScaleHz(scale, posMin + (posMax - posMin) * t);
     };
 
     for (int i = 0; i < bars; ++i) {
@@ -420,7 +419,7 @@ void SpectrumAnalyzer::rebuildBands() {
     _bandsDirty = false;
 }
 
-bool SpectrumAnalyzer::readAudio(double t) {
+bool SpectrumEngine::readAudio(double t) {
     const int n = _settings.fftSize;
     SpectrumAudio audio;
 
@@ -457,12 +456,12 @@ bool SpectrumAnalyzer::readAudio(double t) {
     const double* data = audio.samples;
     if (channels == 0 || frames == 0 || data == nullptr) return false;
 
-    const bool wantSide = _settings.stereoMode == spectrum_config::StereoMidSide;
+    const bool wantSide = _settings.stereoMode == StereoMidSide;
     const size_t count = std::min(frames, (size_t)n);
     splitMidSide(data, channels, count, _mid.data(), wantSide ? _side.data() : nullptr);
     // A short chunk (start of a track) is zero-padded.
-    std::fill(_mid.begin() + (long)count, _mid.end(), 0.0f);
-    if (wantSide) std::fill(_side.begin() + (long)count, _side.end(), 0.0f);
+    std::fill(_mid.begin() + (std::ptrdiff_t)count, _mid.end(), 0.0f);
+    if (wantSide) std::fill(_side.begin() + (std::ptrdiff_t)count, _side.end(), 0.0f);
     return true;
 }
 
@@ -470,8 +469,8 @@ bool SpectrumAnalyzer::readAudio(double t) {
 // reads on from where the previous tick stopped (`_fbEnd`) to the playback
 // position. The pattern of Level Meter's MeterSource::pull, except that no
 // audio is fed twice and the catch-up is short.
-bool SpectrumAnalyzer::readFilterBank(double now) {
-    const bool wantSide = _settings.stereoMode == spectrum_config::StereoMidSide;
+bool SpectrumEngine::readFilterBank(double now) {
+    const bool wantSide = _settings.stereoMode == StereoMidSide;
 
     // Absolute time restarts at every playback start or seek (vis.h), so a
     // seek either way shows as time going back.
@@ -541,13 +540,13 @@ bool SpectrumAnalyzer::readFilterBank(double now) {
     return _fbRate > 0.0;
 }
 
-void SpectrumAnalyzer::resetFilterBank() {
+void SpectrumEngine::resetFilterBank() {
     _fbMid.reset();
     _fbSide.reset();
     _fbEnd = -1.0;
 }
 
-void SpectrumAnalyzer::bandLevels(const filterbank::FilterBank& bank, std::vector<float>& mag) const {
+void SpectrumEngine::bandLevels(const filterbank::FilterBank& bank, std::vector<float>& mag) const {
     // Level sqrt(2 x power): a full-scale sine at a band centre reads 1.0
     // (0 dB), as in FFT mode, so Top, Range and the dB scale apply unchanged.
     const std::vector<double>& power = bank.power();
@@ -556,7 +555,7 @@ void SpectrumAnalyzer::bandLevels(const filterbank::FilterBank& bank, std::vecto
     for (size_t i = 0; i < n; ++i) mag[i + 1] = (float)std::sqrt(2.0 * std::max(0.0, power[i]));
 }
 
-void SpectrumAnalyzer::computeSpectrum(const std::vector<float>& in, std::vector<float>& mag) {
+void SpectrumEngine::computeSpectrum(const std::vector<float>& in, std::vector<float>& mag) {
     const size_t n = (size_t)_settings.fftSize;
     const size_t half = n / 2;
     // Remove DC first. Zeroing bin 0 afterwards is not enough: the window
@@ -582,10 +581,10 @@ void SpectrumAnalyzer::computeSpectrum(const std::vector<float>& in, std::vector
     mag[0] = 0.0f;  // packed DC/Nyquist, never displayed
 }
 
-void SpectrumAnalyzer::updateLayer(std::vector<float>& layer, std::vector<float>& mag, std::vector<float>& pow,
+void SpectrumEngine::updateLayer(std::vector<float>& layer, std::vector<float>& mag, std::vector<float>& pow,
                                    bool live, int binCount, float attackKeep, float decayKeep, float rmsKeep) {
     const int bars = (int)layer.size();
-    const bool rms = _settings.smoothingMode == spectrum_config::SmoothingRms;
+    const bool rms = _settings.smoothingMode == SmoothingRms;
     // Running power sums for octave smoothing, taken from `mag` once it holds
     // the values the bars are read from.
     const auto prepare = [&](int bins) {
@@ -641,7 +640,7 @@ void SpectrumAnalyzer::updateLayer(std::vector<float>& layer, std::vector<float>
 // forgets a slightly lower level that arrives during the hold, so neighbouring
 // bars end up seconds apart in their fall and the line shows notches; this
 // form keeps every level and stays as smooth across frequency as the bars.
-void SpectrumAnalyzer::updatePeaks(double dtSec) {
+void SpectrumEngine::updatePeaks(double dtSec) {
     _clock += dtSec;
     const size_t n = _bars.size();
     const double hold = _settings.peakHoldSec;
@@ -682,7 +681,7 @@ void SpectrumAnalyzer::updatePeaks(double dtSec) {
     for (float& p : _peaks) p = std::max(p, 0.0f);
 }
 
-void SpectrumAnalyzer::clearPeakHistory() {
+void SpectrumEngine::clearPeakHistory() {
     for (auto& entry : _peakRing) _peakPool.push_back(std::move(entry));
     _peakRing.clear();
     _peakTimes.clear();
@@ -690,7 +689,7 @@ void SpectrumAnalyzer::clearPeakHistory() {
     _peakQTime = _clock;
 }
 
-bool SpectrumAnalyzer::tick(double dt) {
+bool SpectrumEngine::tick(double dt) {
     // All rates are defined per 1/60 s frame; `frames` rescales them to the
     // actual step so motion looks the same at any refresh rate. Clamped so a
     // stall does not turn into one huge step.
@@ -707,12 +706,11 @@ bool SpectrumAnalyzer::tick(double dt) {
     const float rmsKeep = rmsTauMs > 0.0 ? (float)std::exp(-(frames * 1000.0 / 60.0) / rmsTauMs) : 0.0f;
 
     bool gotData = false;
-    const bool filterBank = _settings.analysis == spectrum_config::AnalysisFilterBank;
+    const bool filterBank = _settings.analysis == AnalysisFilterBank;
     if (!_reader->isOpen()) ensureStream();
     try {
         if (_reader->isOpen()) {
-            const auto attemptAt = _readyLogged ? std::chrono::steady_clock::time_point{}
-                                                : std::chrono::steady_clock::now();
+            const MonoTime attemptAt = _readyLogged ? MonoTime{} : _time->continuous();
             double t = 0;
             const bool hasTime = _reader->now(t);
             if (hasTime) gotData = filterBank ? readFilterBank(t) : readAudio(t);
@@ -739,7 +737,7 @@ bool SpectrumAnalyzer::tick(double dt) {
     if (_bandsDirty) rebuildBands();
     // Filter bank: bin 0 (zero) and one bin per band.
     const int binCount = filterBank ? (int)_fbBands.size() + 1 : _settings.fftSize / 2;
-    const bool wantSide = _settings.stereoMode == spectrum_config::StereoMidSide;
+    const bool wantSide = _settings.stereoMode == StereoMidSide;
 
     if (gotData && filterBank) {
         bandLevels(_fbMid, _binMag);
@@ -785,7 +783,7 @@ bool SpectrumAnalyzer::tick(double dt) {
     return gotData;
 }
 
-void SpectrumAnalyzer::ensureStream() {
+void SpectrumEngine::ensureStream() {
     if (_reader->isOpen()) return;
     try {
         _reader->open();
@@ -805,8 +803,7 @@ void SpectrumAnalyzer::ensureStream() {
     }
 }
 
-void SpectrumAnalyzer::noteReadAttempt(bool hasTime, bool gotData,
-                                       std::chrono::steady_clock::time_point attemptAt) {
+void SpectrumEngine::noteReadAttempt(bool hasTime, bool gotData, MonoTime attemptAt) {
     // Timed from the first attempt the stream reported a playback time for;
     // an attempt with no time restarts it. Attempts come only from ticks
     // while the view is shown and its window uncovered, so a stream that
@@ -817,12 +814,10 @@ void SpectrumAnalyzer::noteReadAttempt(bool hasTime, bool gotData,
     if (!_readyTiming) { _readyTiming = true; _readyFrom = attemptAt; }
     if (!gotData) return;
     _readyLogged = true;
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now() - _readyFrom).count();
-    _reader->noteReady((int64_t)ms);
+    _reader->noteReady(std::chrono::duration_cast<Millis>(_time->continuous() - _readyFrom).count());
 }
 
-void SpectrumAnalyzer::reset() {
+void SpectrumEngine::reset() {
     std::fill(_bars.begin(), _bars.end(), 0.0f);
     std::fill(_shadow.begin(), _shadow.end(), 0.0f);
     std::fill(_peaks.begin(), _peaks.end(), 0.0f);
@@ -834,9 +829,11 @@ void SpectrumAnalyzer::reset() {
     _active = false;
 }
 
-void SpectrumAnalyzer::suspend() {
+void SpectrumEngine::suspend() {
     // Lets the core stop the visualisation backend once no stream is left.
     // Never per idle frame: a new stream would have to warm up again.
     reset();
     _reader->close();
 }
+
+JL_COMPONENT_END

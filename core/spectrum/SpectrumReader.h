@@ -1,9 +1,8 @@
 //
 //  SpectrumReader.h
-//  foo_jl_spectrum_mac
 //
-//  Where SpectrumAnalyzer gets its audio from. The component's own reads the
-//  foobar2000 visualisation stream (Integration/SpectrumSource.h); a test can
+//  Where SpectrumEngine gets its audio from. The component's own reads the
+//  foobar2000 visualisation stream (fb2k/SpectrumSource.h); a test can
 //  play anything.
 //
 
@@ -11,6 +10,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include "common/Base.h"
+
+JL_COMPONENT_BEGIN(spectrum)
 
 // One read: interleaved samples, valid until the reader's next call.
 struct SpectrumAudio {
@@ -20,7 +22,7 @@ struct SpectrumAudio {
     double rate = 0.0;
 };
 
-// Every call but isOpen() and close() may throw; the analyzer catches it.
+// Every call but isOpen() and close() may throw; the engine catches it.
 class SpectrumReader {
 public:
     virtual ~SpectrumReader() = default;
@@ -38,5 +40,7 @@ public:
     virtual bool read(double from, double length, SpectrumAudio& audio) = 0;
 
     // The first audio after open() arrived this long after it was first wanted.
-    virtual void noteReady(int64_t ms) = 0;
+    virtual void noteReady(std::int64_t ms) = 0;
 };
+
+JL_COMPONENT_END

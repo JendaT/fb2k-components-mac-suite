@@ -96,7 +96,7 @@
     _vertical      = s.vertical;
     _autoBars      = d.autoBars;
     _gapPercent    = s.gapPercent;
-    // Clamped as in SpectrumAnalyzer::configure(), so fractionForHz: cannot
+    // Clamped as in SpectrumEngine::configure(), so fractionForHz: cannot
     // divide by zero or take log10 of a non-positive bound.
     _cfgMinHz      = d.axisMinHz;
     _cfgMaxHz      = d.axisMaxHz;
@@ -125,7 +125,7 @@
     [self setNeedsDisplay:YES];
 }
 
-// The analyzer stops at half the sample rate (SpectrumAnalyzer::rebuildBands);
+// The analyzer stops at half the sample rate (SpectrumEngine::rebuildBands);
 // the grid, labels and readout follow it so they line up with the curve.
 // Filter-bank bars are bands, which keep their place above it and read zero.
 - (void)updateFrequencyRange {

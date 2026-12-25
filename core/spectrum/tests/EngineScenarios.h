@@ -1,10 +1,9 @@
 //
-//  AnalyzerScenarios.h
-//  foo_jl_spectrum_mac
+//  EngineScenarios.h
 //
-//  Plays a made-up visualisation stream to a SpectrumAnalyzer and writes down
+//  Plays a made-up visualisation stream to a SpectrumEngine and writes down
 //  what it shows, as text: for each scenario a hash over every frame, and the
-//  levels of a few frames. Include SpectrumAnalyzer.h first.
+//  levels of a few frames.
 //
 
 #pragma once
@@ -21,8 +20,10 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include "spectrum/SpectrumEngine.h"
 
 namespace scenarios {
+using jl::spectrum::SpectrumEngine;
 
 class Hash {
 public:
@@ -98,13 +99,13 @@ inline double sineAt(double hz, double rate, int64_t i, double phase = 0.0) {
 
 class Run {
 public:
-    using Settings = SpectrumAnalyzer::Settings;
-    using Make = std::function<std::unique_ptr<SpectrumAnalyzer>(FakeStream&)>;
+    using Settings = SpectrumEngine::Settings;
+    using Make = std::function<std::unique_ptr<SpectrumEngine>(FakeStream&)>;
 
     Run(std::string& out, const std::string& name, const Make& make) : _out(out) {
         _out += "scenario " + name + "\n";
         tones();
-        _analyzer = make(stream);
+        _engine = make(stream);
     }
     ~Run() {
         char line[160];
@@ -117,8 +118,8 @@ public:
     FakeStream stream;
     Settings settings;
 
-    SpectrumAnalyzer& analyzer() { return *_analyzer; }
-    void configure() { _analyzer->configure(settings); }
+    SpectrumEngine& engine() { return *_engine; }
+    void configure() { _engine->configure(settings); }
 
     // Three tones over quiet noise, the channels unlike enough for a side line.
     void tones() {
@@ -137,11 +138,11 @@ public:
     void play(int ticks, double dt = 1.0 / 60.0, bool timeRuns = true) {
         for (int i = 0; i < ticks; ++i) {
             if (timeRuns) stream.now += dt;
-            const bool live = _analyzer->tick(dt);
+            const bool live = _engine->tick(dt);
             ++_tick;
             _hash.add(live);
-            _hash.add(_analyzer->isActive());
-            _hash.add(_analyzer->sampleRate());
+            _hash.add(_engine->isActive());
+            _hash.add(_engine->sampleRate());
             for (const auto* layer : layers()) for (float v : *layer) _hash.add(v);
             _live = live;
         }
@@ -151,7 +152,7 @@ public:
     void show() {
         char line[96];
         std::snprintf(line, sizeof line, "tick %d live %d active %d rate %.17g bars %zu\n", _tick, (int)_live,
-                      (int)_analyzer->isActive(), _analyzer->sampleRate(), _analyzer->bars().size());
+                      (int)_engine->isActive(), _engine->sampleRate(), _engine->bars().size());
         _out += line;
         const char* names[] = {"bars", "shadow", "peaks", "side"};
         for (size_t k = 0; k < 4; ++k) {
@@ -174,18 +175,18 @@ public:
 
 private:
     std::array<const std::vector<float>*, 4> layers() const {
-        return {&_analyzer->bars(), &_analyzer->shadow(), &_analyzer->peaks(), &_analyzer->side()};
+        return {&_engine->bars(), &_engine->shadow(), &_engine->peaks(), &_engine->side()};
     }
 
     std::string& _out;
-    std::unique_ptr<SpectrumAnalyzer> _analyzer;
+    std::unique_ptr<SpectrumEngine> _engine;
     Hash _hash;
     int _tick = 0;
     bool _live = false;
 };
 
 // The settings a new panel starts with, at a fixed number of points.
-inline void likePanel(SpectrumAnalyzer::Settings& s) {
+inline void likePanel(SpectrumEngine::Settings& s) {
     s.drawMode = 1;
     s.barCount = 400;
     s.fftSize = 2048;
@@ -461,14 +462,14 @@ inline std::string runAll(const Run::Make& make) {
         }
         {   Run r(out, how + "reset and suspend", make);
             start(r);
-            r.analyzer().ensureStream();
-            r.analyzer().ensureStream();
+            r.engine().ensureStream();
+            r.engine().ensureStream();
             r.stream.now = 1.0;
             r.playAndShow(20);
-            r.analyzer().reset();
+            r.engine().reset();
             r.show();
             r.playAndShow(3);
-            r.analyzer().suspend();
+            r.engine().suspend();
             r.show();
             r.playAndShow(3);
         }

@@ -1,111 +1,134 @@
-//
-//  SpectrumAnalyzerTests.cpp
-//  foo_jl_spectrum_mac
-//
-//  SpectrumAnalyzer against fixtures/analyzer.txt: the levels, shadow, peaks
-//  and side line that version 17ab4b12 showed for the made-up streams of
-//  AnalyzerScenarios.h. Compiled standalone (no SDK).
-//
-//  With an argument, writes what it shows now to that file instead.
-//
+#include "spectrum/SpectrumEngine.h"
+#include "spectrum/tests/EngineRecord.h"
+using namespace jl;
+using namespace jl::spectrum;
 
-#include "../src/Core/SpectrumAnalyzer.h"
-#include "AnalyzerScenarios.h"
-#include "TestHarness.h"
-
-#include <cstdlib>
-#include <fstream>
-#include <sstream>
+TEST(asRecorded) { record::compare(false); }
 
 namespace {
+struct Player {
+    scenarios::FakeStream stream;
+    std::shared_ptr<ManualClock> clock = std::make_shared<ManualClock>();
+    record::FakeReader* reader = nullptr;
+    std::unique_ptr<SpectrumEngine> engine;
 
-// Elsewhere than on arm64, and without optimization, the last bits differ:
-// multiply and add are not fused, and pow() is another function.
-#if defined(__aarch64__) && defined(__OPTIMIZE__)
-constexpr bool kExact = true;
-#else
-constexpr bool kExact = false;
-#endif
-constexpr double kTolerance = 0.002;
-
-class FakeReader : public SpectrumReader {
-public:
-    explicit FakeReader(scenarios::FakeStream& stream) : _stream(stream) {}
-    bool isOpen() const override { return _open; }
-    void open() override { _open = _stream.open(); }
-    void close() override { _open = false; }
-    void requestHistory(double seconds) override { _stream.requestHistory(seconds); }
-    bool now(double& time) override { return _stream.time(time); }
-    bool read(double from, double length, SpectrumAudio& audio) override {
-        if (!_stream.read(from, length)) return false;
-        audio = {_stream.noSamples ? nullptr : _stream.samples.data(), _stream.channels, _stream.frames, _stream.rate};
-        return true;
+    explicit Player(EngineSettings settings = {}) {
+        stream.now = 10.0;
+        stream.signal = [this](std::int64_t i, unsigned) { return 0.5 * scenarios::sineAt(1000.0, stream.rate, i); };
+        auto owned = std::make_unique<record::FakeReader>(stream);
+        reader = owned.get();
+        engine = std::make_unique<SpectrumEngine>(std::move(owned), clock);
+        engine->configure(settings);
     }
-    void noteReady(int64_t) override { ++_stream.logged; }
-
-private:
-    scenarios::FakeStream& _stream;
-    bool _open = false;
+    bool frame(double seconds = 1.0 / 60.0) {
+        stream.now += seconds;
+        clock->advance(std::chrono::milliseconds(16));
+        return engine->tick(1.0 / 60.0);
+    }
+    bool frames(int n) {
+        bool live = false;
+        for (int i = 0; i < n; ++i) live = frame();
+        return live;
+    }
+    float loudest() const { return *std::max_element(engine->bars().begin(), engine->bars().end()); }
 };
-
-std::vector<std::string> linesOf(std::istream& in) {
-    std::vector<std::string> lines;
-    for (std::string line; std::getline(in, line);) lines.push_back(line);
-    return lines;
+EngineSettings bank() {
+    EngineSettings s;
+    s.analysis = AnalysisFilterBank;
+    s.barCount = 27;
+    s.smoothingMode = SmoothingRms;
+    return s;
+}
 }
 
-// Word by word, numbers within the tolerance.
-bool isNear(const std::string& a, const std::string& b) {
-    std::istringstream left(a), right(b);
-    std::string x, y;
-    while (left >> x) {
-        if (!(right >> y)) return false;
-        if (x == y) continue;
-        char *endX, *endY;
-        const double dx = std::strtod(x.c_str(), &endX), dy = std::strtod(y.c_str(), &endY);
-        if (*endX || *endY || !(std::fabs(dx - dy) <= kTolerance)) return false;
-    }
-    return !(right >> y);
+// Timed from the first frame that had a playback time.
+TEST(readyIsToldOncePerStream) {
+    Player p;
+    p.stream.playing = false;
+    p.frames(5);
+    CHECK_EQ(p.stream.logged, 0);
+    p.stream.playing = true;
+    p.stream.last = 0.0;                                           // no audio yet
+    p.frames(10);
+    CHECK_EQ(p.stream.logged, 0);
+    p.stream.last = 1e9;
+    CHECK(p.frame());
+    CHECK_EQ(p.stream.logged, 1);
+    CHECK_EQ(p.reader->readyMs, 160);
+    p.frames(20);
+    p.engine->reset();                                             // hidden and shown again: the same stream
+    p.frames(20);
+    CHECK_EQ(p.stream.logged, 1);
+    CHECK_EQ(p.stream.opened, 1);
+    p.engine->suspend();
+    CHECK(p.frame());
+    CHECK_EQ(p.stream.opened, 2);
+    CHECK_EQ(p.stream.logged, 2);
+    CHECK_EQ(p.reader->readyMs, 0);
 }
 
-// A hash line without its first hash, the one over the levels: what was asked of
-// the reader, and how often it was opened and noted ready, is the same everywhere.
-std::string withoutLevels(const std::string& hashLine) {
-    std::istringstream words(hashLine);
-    std::string name, levels, rest;
-    words >> name >> levels;
-    std::getline(words, rest);
-    return rest;
+TEST(aStopWhileWaitingStartsTheTimeAgain) {
+    Player p;
+    p.stream.last = 0.0;
+    p.frames(10);
+    p.stream.playing = false;
+    p.frame();
+    p.stream.playing = true;
+    p.frames(2);
+    p.stream.last = 1e9;
+    p.frame();
+    CHECK_EQ(p.reader->readyMs, 32);
 }
 
-} // namespace
-
-int main(int argc, char** argv) {
-    const std::string shown = scenarios::runAll([](scenarios::FakeStream& stream) {
-        return std::make_unique<SpectrumAnalyzer>(std::make_unique<FakeReader>(stream));
-    });
-    if (argc > 1) {
-        std::ofstream(argv[1], std::ios::binary) << shown;
-        return 0;
+TEST(pausedBarsStayUp) {
+    for (const EngineSettings& settings : {EngineSettings{}, bank()}) {
+        Player p(settings);
+        p.frames(60);
+        const float before = p.loudest();
+        CHECK(before > 0.5f);
+        for (int i = 0; i < 60; ++i) CHECK(p.frame(0.0));
+        CHECK_NEAR(static_cast<double>(p.loudest()), static_cast<double>(before), 0.02);
     }
+}
 
-    const std::string here = __FILE__;
-    std::ifstream file(here.substr(0, here.rfind('/') + 1) + "fixtures/analyzer.txt", std::ios::binary);
-    CHECK(file.good(), "the recorded levels are there");
-    const std::vector<std::string> expected = linesOf(file);
-    std::istringstream stream(shown);
-    const std::vector<std::string> got = linesOf(stream);
-    CHECK_EQ(got.size(), expected.size(), "as many lines as recorded");
-    int line = 0;
-    for (size_t i = 0; i < got.size() && i < expected.size(); ++i) {
-        ++line;
-        if (got[i].rfind("scenario ", 0) == 0) g_context = got[i].substr(9);
-        const bool isHash = got[i].rfind("hash ", 0) == 0;
-        const bool same = kExact ? got[i] == expected[i]
-                        : isHash ? withoutLevels(got[i]) == withoutLevels(expected[i])
-                                 : isNear(got[i], expected[i]);
-        CHECK(same, ("line " + std::to_string(line) + " as recorded").c_str());
-        if (!same && g_failures <= 5) printf("  got      %s\n  recorded %s\n", got[i].c_str(), expected[i].c_str());
+TEST(aSeekGoesOnFromTheNewPlace) {
+    for (const EngineSettings& settings : {EngineSettings{}, bank()}) {
+        for (const double to : {3.0, 500.0}) {
+            Player p(settings);
+            p.frames(60);
+            const float before = p.loudest();
+            p.stream.now = to;
+            CHECK(p.frame());
+            CHECK_NEAR(static_cast<double>(p.loudest()), static_cast<double>(before), 0.05);
+        }
     }
-    TEST_MAIN_END();
+}
+
+TEST(aGapRunsDownAndComesBack) {
+    for (const EngineSettings& settings : {EngineSettings{}, bank()}) {
+        Player p(settings);
+        p.frames(60);
+        const float before = p.loudest();
+        p.stream.last = 0.0;                                       // time goes on, audio is missing
+        CHECK(!p.frames(30));
+        CHECK(p.loudest() < before);
+        CHECK(p.engine->isActive());
+        p.stream.last = 1e9;
+        CHECK(p.frames(60));
+        CHECK_NEAR(static_cast<double>(p.loudest()), static_cast<double>(before), 0.02);
+    }
+}
+
+TEST(anotherRateMovesNoBar) {
+    for (const EngineSettings& settings : {EngineSettings{}, bank()}) {
+        const auto top = [](const Player& p) { return std::max_element(p.engine->bars().begin(), p.engine->bars().end()) - p.engine->bars().begin(); };
+        Player p(settings);
+        p.frames(60);
+        CHECK_EQ(p.engine->sampleRate(), 44100.0);
+        const auto before = top(p);
+        p.stream.rate = 96000.0;
+        CHECK(p.frames(60));
+        CHECK_EQ(p.engine->sampleRate(), 96000.0);
+        CHECK_EQ(top(p), before);
+    }
 }

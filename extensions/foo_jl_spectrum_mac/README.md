@@ -68,29 +68,27 @@ See [docs/spectrum.md](../../docs/spectrum.md) for the full settings reference.
 ```
 foo_jl_spectrum_mac/
 ├── src/
-│   ├── Core/
-│   │   ├── SpectrumAnalyzer.h/cpp   # FFT, band mapping, smoothing, dynamics (pure C++)
-│   │   └── SpectrumReader.h         # Where the analyzer gets its audio from (interface)
 │   ├── UI/
 │   │   ├── SpectrumView.h/mm        # Core Graphics rendering (bars, curve, grids)
 │   │   ├── SpectrumController.h/mm  # View controller, display link / timer, glass background, quit handling
 │   │   └── SpectrumPreferences.h/mm # Preferences page
 │   ├── Integration/
 │   │   ├── SpectrumServices.h/cpp   # The settings store and the "settings changed" list the panels share
-│   │   ├── SpectrumSource.h/cpp     # The analyzer's audio from the visualisation stream
 │   │   └── Main.mm                  # UI element and component registration
 │   ├── fb2k_sdk.h                   # SDK configuration
 │   └── Prefix.pch                   # Precompiled header
 ├── Resources/
 │   └── Info.plist
 ├── Scripts/                         # build.sh runs run_tests.sh first
-├── Tests/                           # SDK-free unit tests
+├── Tests/                           # Unit tests of the Mac part
 └── README.md
 ```
 
 The part without Cocoa is in `core/spectrum`, with its tests:
 
 - `FilterBank`: the fractional-octave band table and band-pass filters
+- `SpectrumEngine`: FFT, band mapping, smoothing, dynamics
+- `SpectrumReader.h`: where the engine gets its audio from; `fb2k/SpectrumSource` reads foobar2000's visualisation stream
 - `SpectrumSettings`: keys, enums, limits, defaults, and what the panel makes of the stored values
 - `SpectrumThemes.h`: color themes
 - `HostPresentation.h`: the panel's look in a JL Shell slot

@@ -6,12 +6,11 @@
 #import "SpectrumController.h"
 #include "../../../../shared/PixelSnap.h"
 #include "Bridge.h"
-#include "../Core/SpectrumAnalyzer.h"
 #include "../Integration/SpectrumServices.h"
-#include "../Integration/SpectrumSource.h"
 #include "spectrum/HostPresentation.h"
-#include "spectrum/SpectrumSettings.h"
+#include "spectrum/SpectrumEngine.h"
 #include "spectrum/fb2k/SpectrumIds.h"
+#include "spectrum/fb2k/SpectrumSource.h"
 #include <memory>
 #include <vector>
 #include <mutex>
@@ -21,8 +20,8 @@
 #import <QuartzCore/QuartzCore.h>
 
 @interface SpectrumController () {
-    std::unique_ptr<SpectrumAnalyzer> _analyzer;
-    SpectrumAnalyzer::Settings _settings;  // last applied, for view-sized bar count updates
+    std::unique_ptr<jl::spectrum::SpectrumEngine> _engine;
+    jl::spectrum::EngineSettings _settings;  // last applied, for view-sized bar count updates
     bool _autoBars;             // bar count follows the view size ("Auto" bars, or Curve mode)
     jl::SettingsChanged::Token _settingsChanged;
     id _displayLink;            // CADisplayLink (macOS 14+); otherwise _timer drives ticks
@@ -147,7 +146,7 @@ namespace {
 - (instancetype)initWithParameters:(NSDictionary *)parameters {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _analyzer = std::make_unique<SpectrumAnalyzer>(std::make_unique<SpectrumSource>());
+        _engine = std::make_unique<jl::spectrum::SpectrumEngine>(std::make_unique<jl::spectrum::SpectrumSource>(), spectrumServices().clock);
         _presentation = jl::spectrum::presentationFor(jl::hostSlot(jl::hostParameters(parameters)));
     }
     return self;
@@ -217,18 +216,18 @@ namespace {
 
 // Hidden (a page or tab switch, a folded pane) or the window ordered out:
 // stop drawing and clear what is shown, but keep the stream. A new stream has
-// no audio for the first seconds of playback (SpectrumAnalyzer.h), which was
+// no audio for the first seconds of playback (core/spectrum/SpectrumEngine.h), which was
 // the delay before the bars moved each time the panel was shown again.
 - (void)viewDidDisappear {
     [super viewDidDisappear];
     [self stopTimer];
-    _analyzer->reset();
+    _engine->reset();
     [self.spectrumView clearBars];
 }
 
 - (void)shutdownForQuit {
     [self stopTimer];
-    if (_analyzer) _analyzer->suspend();
+    if (_engine) _engine->suspend();
 }
 
 - (void)dealloc {
@@ -245,7 +244,7 @@ namespace {
     [self.spectrumView reloadSettings];
     _autoBars = jl::spectrum::getDisplaySettings(store).autoBars;
     _settings = jl::spectrum::getEngineSettings(store, (int)[self.spectrumView autoBarCount]);
-    _analyzer->configure(_settings);
+    _engine->configure(_settings);
 
     [self updateColorMode];
     [self updateGlassBackground];
@@ -364,7 +363,7 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
             _shownPlaying = isPlaybackRunning();
         }
 
-        bool live = _analyzer->tick(dt);
+        bool live = _engine->tick(dt);
         if (live && _shownAt > 0) {
             // The panel keeps its stream through a hide, so it starts at once
             // and should not log this. The full-screen window's controller
@@ -378,14 +377,14 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
             _shownAt = 0;
         }
         self.spectrumView.playing = live;
-        if (live) [self.spectrumView setSampleRate:_analyzer->sampleRate()];
+        if (live) [self.spectrumView setSampleRate:_engine->sampleRate()];
 
         // Redraw while there is live audio or bars/peaks are still settling.
-        if (live || _analyzer->isActive()) {
-            const auto &bars = _analyzer->bars();
-            const auto &shadow = _analyzer->shadow();
-            const auto &peaks = _analyzer->peaks();
-            const auto &side = _analyzer->side();
+        if (live || _engine->isActive()) {
+            const auto &bars = _engine->bars();
+            const auto &shadow = _engine->shadow();
+            const auto &peaks = _engine->peaks();
+            const auto &side = _engine->side();
             [self.spectrumView setBarsData:bars.data()
                                     shadow:shadow.data()
                                      peaks:peaks.data()
@@ -400,7 +399,7 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
 - (void)spectrumView:(SpectrumView *)view autoBarCountChanged:(NSInteger)count {
     if (!_autoBars || count == _settings.barCount) return;
     _settings.barCount = (int)count;
-    _analyzer->configure(_settings);
+    _engine->configure(_settings);
 }
 
 - (void)spectrumViewRequestsContextMenu:(SpectrumView *)view atPoint:(NSPoint)point {
@@ -426,11 +425,11 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
     if (view.window) {
         // Hidden or not: by the time a hidden page or folded pane is shown,
         // the stream has its audio.
-        _analyzer->ensureStream();
+        _engine->ensureStream();
         if (!view.isHiddenOrHasHiddenAncestor) [self startTimer];
     } else {
         [self stopTimer];
-        _analyzer->suspend();
+        _engine->suspend();
         [view clearBars];
     }
 }
