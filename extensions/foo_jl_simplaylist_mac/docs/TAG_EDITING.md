@@ -13,7 +13,7 @@ the view. The controller and the writer ran in one sandbox trial (s47tag, 2026-1
 | The request: a quick look at the path on main, then the file and its stored tag on a worker | `SimPlaylistController+TagEdit.mm` |
 | The field, over the cell | `SimPlaylistView+Edit.mm` |
 | The typed text against the stored one | `TagEdit::changeOf` |
-| The write | `writeTag` in `TagWriter.mm`, and nowhere else |
+| The write | `writeTag` in `core/simplaylist/fb2k/TagWriter.cpp`, called through `Integration/TagWriter.h`, and nowhere else |
 
 ## What keeps the file safe
 

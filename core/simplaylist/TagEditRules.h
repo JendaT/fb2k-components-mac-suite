@@ -14,7 +14,7 @@
 //  a missing title, or padded, such as 03 for 3, and must never be saved.
 //
 //  Users: ColumnDefinition.mm (the Key column's pattern), SimPlaylistView+Edit.mm (the columns and the click), SimPlaylistController+TagEdit.mm (the start and the change)
-//  and TagWriter.mm (the filter).
+//  and fb2k/TagWriter.cpp (the filter).
 //
 //  Header-only, no SDK and no Foundation. Tested by tests/TagEditRulesTests.cpp; compiled as plain C++ by
 //  Scripts/check_sdk_free.sh.

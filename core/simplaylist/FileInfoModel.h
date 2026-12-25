@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  The File Info element's model (display-profiles design B.2-B.4, jl_fileinfo): which track the panel shows, and what it
-//  shows of it, from plain facts the SDK side reads (Integration/FileInfoReader.h). Three sections:
+//  shows of it, from plain facts the SDK side reads (fb2k/FileInfoReader.h). Three sections:
 //  - Metadata: every tag, standard fields first in a fixed order (title, artist, album artist, album, date, genre, track,
 //    disc, composer, comment), then the rest A-Z; names as stored; a tag with several values is one row, a value a line.
 //  - Technical: the length (m:ss and samples), the friendly five (codec, bitrate in kbps, sample rate in Hz, channels,

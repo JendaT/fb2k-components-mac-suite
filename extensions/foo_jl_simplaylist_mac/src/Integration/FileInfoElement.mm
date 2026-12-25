@@ -8,7 +8,7 @@
 //  keys its one-of-each rule on it.
 //
 //  The factory is always registered; nothing else happens until a layout names jl_fileinfo: the panel's callbacks are made
-//  with its view (UI/JLFileInfoController.h) and let go of at on_quit (Integration/FileInfoReader.h, fileInfoQuit).
+//  with its view (UI/JLFileInfoController.h) and let go of at on_quit (core/simplaylist/fb2k/FileInfoReader.h, fileInfoQuit).
 //
 
 #include "../fb2k_sdk.h"

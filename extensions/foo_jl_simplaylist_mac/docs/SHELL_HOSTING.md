@@ -279,7 +279,7 @@ the roles trial's part 2 and launch 3 check what the panels show ("Role panels" 
 uses as its tab title; display-profiles design B.1-B.5): every tag, the technical info and the location of one track, in a
 selectable text view with a top row (caption, Copy All, Show in Finder). `Integration/FileInfoElement.mm` matches the exact
 name only; `UI/JLFileInfoController.h` is the controller, `UI/JLFileInfoView.h` the SDK-free view,
-`Core/FileInfoModel.h` the SDK-free model, `Integration/FileInfoReader.h` the reads and callbacks. Its root has no
+`Core/FileInfoModel.h` the SDK-free model, `core/simplaylist/fb2k/FileInfoReader.h` the reads and callbacks. Its root has no
 intrinsic size and hugs at 1. Untested in the app.
 
 | Key | Values | What it does |

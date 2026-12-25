@@ -1423,7 +1423,7 @@ a held worker lets a quit go, and marks `worker_released` with `a` = 0. The wind
    `# estimated_straddle` has `host_same` too, read a hop after the release.
 
 **The provider.** `probe_sandbox.sh launch --decorator` sets `SPL_PROBE_DECORATOR=1`, and the probe's constructor then registers its own
-`jl_row_decorator_provider`, a local static as `DebugDummyDecorator.mm` has it, so every launch but these and `--decorated`'s ("Decorated rows") has none. It tints and marks every track and badges every group
+`jl_row_decorator_provider`, a local static as `DebugDummyDecorator.cpp` has it, so every launch but these and `--decorated`'s ("Decorated rows") has none. It tints and marks every track and badges every group
 it's asked about, so anything asked of it shows. `noteGroupBadgeAsked` in `playlistView:groupDecorationForGroup:` and `noteGroupPrepared` just inside the guard
 in `prepareDecorationsForRowRange:` (and for each group in `prepareDecorationsForGroupRange:`, which Grid and List's header style 3 call) count by group. With the gutter it adds, these launches' columns start 16 pt further on, which is why they aren't timed or compared.
 
@@ -6286,7 +6286,7 @@ $M --matrix hit --label s20-edits --rows 10k-deep,50k-deep --edits
   with "a trial couldn't run". One from S20 to before X1 runs the first five steps and ignores `replace_with`, and the report flags each
   such trial: "the plan asked for a full replace, and the probe has no such step: a build from before X1".
 - **The Finder-open policy's marks** (BT1). The full replace and its put back have a Finder open's shape, a clear and an add at the
-  top, so the policy in `FinderOpenPolicy.mm` sees them, and with `finder_open_behavior` 1 or 2 in the run copy
+  top, so the policy in `core/simplaylist/fb2k/FinderOpenPolicy.cpp` sees them, and with `finder_open_behavior` 1 or 2 in the run copy
   it acts on them a hop later. `finder_arm` at each clear of the active playlist that reaches the detector, `a` 1 if it
   armed; `finder_detect` at the add that uses the clear up, `a` 1 for a Finder open's replace; `finder_exit` at each way out of
   `applyFinderOpenOverride`, `a` the `FinderExit`, `b` the mode. Under the full replace's table, a row per target, step and what the
