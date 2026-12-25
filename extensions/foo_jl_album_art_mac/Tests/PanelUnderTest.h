@@ -9,71 +9,56 @@
 #pragma once
 
 #include "PanelFakes.h"
+#include "../src/Core/ArtFetchQueue.h"
 #include "../src/UI/AlbumArtController.mm"
-
-#import <objc/runtime.h>
+#include "album_art/fb2k/HostPanel.cpp"
+#include "common/tests/Fakes.h"
 
 @protocol HasMenu
 - (NSMenu *)contextMenu;
 @end
 
-@implementation JLNetworkReachability
-+ (JLNetworkReachability *)sharedInstance {
-    static JLNetworkReachability *one;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ one = class_createInstance(self, 0); });
-    return one;
+JL_COMPONENT_BEGIN(album_art)
+// As HostExecutor.mm, whose executor is a fake here
+void postFetch(Task fetch) {
+    const auto kept = std::make_shared<const Task>(std::move(fetch));
+    AlbumArtRunFetch(^{ (*kept)(); });
 }
-- (BOOL)isReachable { return fakes::online; }
-@end
+JL_COMPONENT_END
 
-@interface FakeTask : NSObject
-@property (nonatomic, copy) void (^done)(NSData *, NSURLResponse *, NSError *);
-@property (nonatomic) BOOL cancelled;
-@end
-static NSMutableArray<FakeTask *> *tasks;
-static std::vector<std::string> asked;
-@implementation FakeTask
-- (void)resume {}
-- (void)cancel { self.cancelled = YES; }
-@end
-@interface FakeSession : NSObject
-@end
-@implementation FakeSession
-- (id)dataTaskWithURL:(NSURL *)url completionHandler:(void (^)(NSData *, NSURLResponse *, NSError *))done {
-    FakeTask *task = [FakeTask new];
-    task.done = done;
-    [tasks addObject:task];
-    asked.push_back("'" + jl::str(url.absoluteString) + "'");
-    return task;
-}
-@end
+// FakeHttp, which doesn't say what was cancelled
+struct ThumbnailHttp final : jl::HttpClient {
+    void send(jl::HttpRequest request, jl::CancelToken cancel, jl::HttpDone done) override {
+        asked.push_back("'" + request.url + "'");
+        waiting.push_back(cancel);
+        fake.send(std::move(request), std::move(cancel), std::move(done));
+    }
+    jl::Result<jl::HttpResponse> sendAndWait(jl::HttpRequest request, const std::function<bool()> &aborted) override { return fake.sendAndWait(std::move(request), aborted); }
+    jl::FakeHttp fake;
+    std::vector<std::string> asked;
+    std::deque<jl::CancelToken> waiting;
+};
+static const auto http = std::make_shared<ThumbnailHttp>();
 
-static void prepare() {
-    tasks = [NSMutableArray array];
-    FakeSession *session = [FakeSession new];
-    method_setImplementation(class_getClassMethod(AlbumArtController.class, @selector(thumbnailSession)), imp_implementationWithBlock(^(id) { return session; }));
-}
+bool AlbumArtOnline(void) { return fakes::online; }
+std::shared_ptr<jl::Executor> AlbumArtSharedExecutor(void) { return {std::shared_ptr<void>(), &fakes::executor()}; }
+std::shared_ptr<jl::HttpClient> AlbumArtOnlineHttp(void) { return http; }
 
 static void waitForDecodes() {
-    for (AlbumArtController *controller in fakes::controllers()) {
-        dispatch_queue_t queue = object_getIvar(controller, class_getInstanceVariable(AlbumArtController.class, "_decodeQueue"));
-        dispatch_sync(queue, ^{});
+    for (const auto &lane : fakes::executor().lanes) {
+        if (lane->waitIdle(jl::Millis(60000))) continue;
+        printf("FAIL a decode never ends\n");
+        exit(1);
     }
 }
 
-static std::vector<std::string> newRequests() { return std::exchange(asked, {}); }
-static size_t cancelledRequests() {
-    size_t n = 0;
-    for (FakeTask *task in tasks) n += task.cancelled;
-    return n;
-}
+static std::vector<std::string> newRequests() { return std::exchange(http->asked, {}); }
+static size_t cancelledRequests() { return std::ranges::count_if(http->waiting, [](const auto &token) { return token.cancelled(); }); }
 static void answerRequest(const jl::SharedBytes &bytes) {
-    FakeTask *task = tasks.firstObject;
-    if (!task) printf("FAIL no thumbnail was asked for\n"), exit(1);
-    [tasks removeObjectAtIndex:0];
-    const BOOL failed = !bytes || task.cancelled;
-    void (^done)(NSData *, NSURLResponse *, NSError *) = task.done;
-    task.done = nil;                                               // it holds the task and the controller
-    done(failed ? nil : jl::data(bytes), nil, failed ? [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorTimedOut userInfo:nil] : nil);
+    http->fake.setAnswer([bytes](const jl::HttpRequest &) -> jl::Result<jl::HttpResponse> {
+        if (!bytes) return jl::Error{jl::ErrorKind::Timeout, 0, ""};
+        return jl::HttpResponse{.status = 200, .headers = {}, .finalUrl = {}, .body = *bytes};
+    });
+    if (!http->fake.deliver()) printf("FAIL no thumbnail was asked for\n"), exit(1);
+    http->waiting.pop_front();
 }

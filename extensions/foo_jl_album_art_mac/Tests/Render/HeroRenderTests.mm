@@ -26,7 +26,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 #import "../../src/UI/AlbumArtHeroView.h"
-#include "../../src/Core/ArtPaletteImage.h"
+#include "MacImages.h"
 #include "../../src/Core/HeroBackdropImage.h"
 #include "../../src/Core/HeroImage.h"
 #include "album_art/HeroImageSizes.h"
@@ -167,7 +167,7 @@ Decoded decode(CGImageRef source, bool withArt) {
     d.cover = [[AlbumArtHeroImage alloc] initWithImage:display];
     if (withArt) {
         CGImageRef thumb = createHeroImage(bytes, kHeroThumbPixels);
-        const pal::Palette p = albumart::paletteFromImage(thumb);
+        const pal::Palette p = jl::paletteFromImage(thumb);
         CGImageRef dark = createHeroBackdrop(thumb, p.dark);
         CGImageRef light = createHeroBackdrop(thumb, p.light);
         d.art = [[AlbumArtHeroArt alloc] initWithPalette:p backdropDark:dark backdropLight:light];

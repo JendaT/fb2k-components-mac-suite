@@ -189,13 +189,12 @@ Never call `xcodebuild` directly; `build.sh` keeps output in the local `build/` 
 foo_jl_album_art_mac/
 ├── src/
 │   ├── Core/
-│   │   ├── ArtPaletteImage.h       # Palette of a CGImage
 │   │   ├── HeroBackdropImage.h     # Hero backdrop as a CGImage
 │   │   └── HeroImage.h             # Hero decode (size cap, EXIF orientation)
 │   ├── UI/
 │   │   ├── AlbumArtView.h/mm       # NSView with navigation arrows (Classic), footer
 │   │   ├── AlbumArtHeroView.h/mm   # The Hero view
-│   │   └── AlbumArtController.h/mm # View controller, context menu
+│   │   └── AlbumArtController.h/mm # View controller, search, lightbox, save
 │   ├── Integration/
 │   │   ├── HostExecutor.mm         # Main thread and workers for core/album_art/fb2k
 │   │   ├── OnlineSearch.h/mm       # Network, credentials and region for the online sources
@@ -212,7 +211,7 @@ foo_jl_album_art_mac/
 └── README.md
 ```
 
-The artwork types, track info, embed rules and settings, the online sources and the search over them, and the Hero's layout, image set, slideshow gate and backdrop are plain C++ in `core/album_art`, with their tests. The part that uses the SDK (fetching, callbacks, tags, embedding) is in `core/album_art/fb2k`; the palette and the shutdown gate are in `core/common`.
+The artwork types, track info, embed rules and settings, the online sources and the search over them, a panel's views, fetches, steps, menu and thumbnails (`PanelModel`), and the Hero's layout, image set, slideshow gate and backdrop are plain C++ in `core/album_art`, with their tests. The part that uses the SDK (fetching, callbacks, text, tags, embedding) is in `core/album_art/fb2k`; the palette and the shutdown gate are in `core/common`.
 
 ## Technical Details
 

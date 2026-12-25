@@ -16,7 +16,7 @@
 //
 
 #import "TestHarness.h"
-#include "../src/Core/ArtPaletteImage.h"
+#include "MacImages.h"
 #include "../src/Core/HeroBackdropImage.h"
 
 #include <cmath>
@@ -95,7 +95,7 @@ std::vector<uint8_t> bytesOf(CGImageRef image) {
 double radiusOf(int x, int y) { return std::hypot(x + 0.5 - 32, y + 0.5 - 32) / 32; }
 
 pal::Scheme schemeFor(CGImageRef image, bool dark) {
-    const pal::Palette p = albumart::paletteFromImage(image);
+    const pal::Palette p = jl::paletteFromImage(image);
     return dark ? p.dark : p.light;
 }
 

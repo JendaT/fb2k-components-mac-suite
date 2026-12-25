@@ -27,6 +27,13 @@ core_begin -O1
 CXXFLAGS="-x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall -DJL_OBJC_PREFIX=foo_jl_album_art"
 FRAMEWORKS="-framework Foundation -framework AppKit -framework CoreGraphics -framework ImageIO"
 
+# Compiled once for all. To the linker by name: -x objective-c++ would take them for sources.
+MAC_OBJECTS=()
+for name in MacBridge MacExecutor MacImages; do
+    core_cxx $CXXFLAGS -c "$SHARED_DIR/mac/$name.mm" -o "$TEST_BUILD_DIR/$name.o"
+    MAC_OBJECTS+=(-Xlinker "$TEST_BUILD_DIR/$name.o")
+done
+
 if [ "$1" = "--renders" ]; then
     RENDER_BINARY="$TEST_BUILD_DIR/herorendertests"
     echo "==> Compiling Hero renders..."
@@ -34,7 +41,7 @@ if [ "$1" = "--renders" ]; then
         "$PROJECT_DIR/Tests/Render/HeroRenderTests.mm" \
         "$PROJECT_DIR/src/UI/AlbumArtHeroView.mm" \
         -framework Foundation -framework AppKit -framework QuartzCore -framework CoreGraphics \
-        -framework ImageIO -framework Metal \
+        -framework ImageIO -framework Metal "${MAC_OBJECTS[@]}" \
         -o "$RENDER_BINARY"
     echo "==> Rendering..."
     "$RENDER_BINARY" "$TEST_BUILD_DIR/renders"
@@ -64,13 +71,6 @@ for src in "$PROJECT_DIR"/src/Core/*.mm; do
     if [ $excluded -eq 0 ]; then
         CORE_SOURCES+=("$src")
     fi
-done
-
-# Compiled once for all tests. To the linker by name: -x objective-c++ would take them for sources.
-MAC_OBJECTS=()
-for name in MacBridge MacExecutor; do
-    core_cxx $CXXFLAGS -c "$SHARED_DIR/mac/$name.mm" -o "$TEST_BUILD_DIR/$name.o"
-    MAC_OBJECTS+=(-Xlinker "$TEST_BUILD_DIR/$name.o")
 done
 
 # Every Tests/*.mm file is its own binary with its own main(). Tests/FakeSdk

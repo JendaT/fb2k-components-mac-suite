@@ -759,7 +759,6 @@ void testQuit() {
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
-        prepare();
         void (*const tests[])() = {testHeroSteps, testHeroArrival, testHeroUndecodable, testHeroSlideshow, testHeroTracks, testHeroRefresh, testHeroHidden,
                                    testViews, testTwoPanels, testParameters, testClassic, testMenus, testThumbnails, testQuit};
         for (const auto test : tests) @autoreleasepool { test(); }
