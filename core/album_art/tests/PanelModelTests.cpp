@@ -185,15 +185,17 @@ TEST(aDecodeLandsOnlyInItsOwnPictures) {
     w.playing = w.track("a");
     w.open();
     w.executor->runAll();
+    w.types = {Front, Disc};                                       // of b: its next one has the type of a's last
     w.play(w.track("b"));
     w.executor->runWorkers();
     w.panel->step(2);                                              // a2's decode comes behind b's start image in the lane
     w.told();
     w.executor->runLane("albumart.decode");
     w.executor->runMain();
-    CHECK_EQ(w.told(), "text b; page 1/3; b0 with art of b0small; ");
+    w.panel->step(1);
+    CHECK_EQ(w.told(), "text b; page 1/2; b0 with art of b0small; ");   // a2 isn't taken for b2
     w.executor->runAll();
-    CHECK_EQ(w.told(), "");
+    CHECK_EQ(w.told(), "page 2/2; b2; ");
 }
 
 TEST(aNewerFetchStopsTheOlder) {
@@ -266,6 +268,21 @@ TEST(noPictures) {
     w.executor->runAll();
     CHECK_EQ(w.told(), "pictures of a; text a; placeholder; ");
     CHECK(w.panel->showsTrackArt());                               // its text still follows the tags
+}
+
+// The view empties its dots by itself, and writes "Not Playing".
+TEST(noPagesAreSentWithoutAPicture) {
+    World w;
+    w.playing = w.track("a");
+    w.open();
+    w.executor->runAll();
+    w.told();
+    w.broken = "b0";
+    w.play(w.track("b"));
+    w.executor->runAll();
+    CHECK_EQ(w.told(), "clear; pictures of b; text b; placeholder; ");
+    w.play(nullptr);
+    CHECK_EQ(w.told(), "clear; no track; ");
 }
 
 TEST(hiddenItWaits) {

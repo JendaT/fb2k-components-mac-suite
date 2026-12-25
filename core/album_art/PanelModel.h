@@ -60,8 +60,10 @@ struct PanelView {
     virtual bool heroShowsTrack() const = 0;                       // and not "Not Playing"
     virtual void setHeroText(const HeroText& text) = 0;
     virtual void setHeroPages(const std::vector<std::string>& names, std::size_t current) = 0;
-    virtual void showHeroArt(const AnyPicture& art, const AnyPicture& cover, HeroTransition transition) = 0;   // null, null: the placeholder
+    // null, null: the placeholder. The view then drops the pages by itself; no setHeroPages comes.
+    virtual void showHeroArt(const AnyPicture& art, const AnyPicture& cover, HeroTransition transition) = 0;
     virtual void showHeroCover(const AnyPicture& cover, HeroTransition transition) = 0;
+    // The placeholder and the text "Not Playing", without pages. Neither setHeroText nor setHeroPages comes.
     virtual void showNoTrack(HeroTransition transition) = 0;
 
     virtual void showImage(const AnyPicture& picture) = 0;            // null: none

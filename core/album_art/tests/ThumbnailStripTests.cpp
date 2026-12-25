@@ -126,6 +126,27 @@ TEST(forgottenResults) {
     CHECK_EQ(f.times, 2);
 }
 
+TEST(aForgottenResultsDownloadIsNotKept) {
+    Footer f;
+    f.strip->setResults({result("a")});
+    f.strip->forget();
+    f.deliverAll();
+    f.strip->setResults({result("a")});                            // asked for again
+    CHECK_EQ(f.http->requests().size(), 2u);
+    CHECK_EQ(f.shown, "");
+    f.deliverAll();
+    CHECK_EQ(f.shown, "a@0 ");
+}
+
+TEST(afterACancelTheSameAddressIsAskedForAgain) {
+    Footer f;
+    f.strip->setResults({result("a")});
+    f.strip->cancel();
+    f.strip->forget();
+    f.strip->setResults({result("a")});                            // the cancelled one hasn't come back yet
+    CHECK_EQ(f.http->requests().size(), 2u);
+}
+
 TEST(nothingComesAfterTheStripIsGone) {
     Footer f;
     f.strip->setResults({result("a"), result("b")});
