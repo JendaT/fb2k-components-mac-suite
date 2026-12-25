@@ -6,9 +6,24 @@
 #include "intake/IntakeSetupSheetModel.h"
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 JL_COMPONENT_BEGIN(intake)
+
+namespace {
+
+std::optional<SetupPage> pageOf(SetupPart field) {
+    switch (field) {
+        case SetupPart::LibraryField:
+        case SetupPart::HiresField: return SetupPage::Library;
+        case SetupPart::JournalField: return SetupPage::Journal;
+        case SetupPart::RulesField: return SetupPage::Rules;
+        default: return std::nullopt;
+    }
+}
+
+} // anonymous namespace
 
 SetupSheetModel::SetupSheetModel(std::shared_ptr<SetupSheetEvents> events) : events_(std::move(events)) {}
 
@@ -27,6 +42,10 @@ bool SetupSheetModel::show(const SetupModel &model) {
 
 // --- edits ---
 
+bool SetupSheetModel::shows(std::optional<SetupPage> page) const {
+    return built_ && page == model_.page;
+}
+
 void SetupSheetModel::reportSpec() {
     SetupSpec spec = model_.spec;
     if (model_.page == SetupPage::Income) {
@@ -41,6 +60,7 @@ void SetupSheetModel::reportSpec() {
 }
 
 void SetupSheetModel::typed(SetupPart field, const std::string &content) {
+    if (!shows(pageOf(field))) return;
     switch (field) {
         case SetupPart::LibraryField:
             inputs_.library = content;
@@ -63,7 +83,7 @@ void SetupSheetModel::typed(SetupPart field, const std::string &content) {
 }
 
 void SetupSheetModel::typedInRow(std::size_t row, SetupCell cell, const std::string &content) {
-    if (row >= inputs_.income.size()) return;
+    if (!shows(SetupPage::Income) || row >= inputs_.income.size()) return;
     SetupIncome &income = inputs_.income[row];
     switch (cell) {
         case SetupCell::Name: income.name = content; break;
@@ -74,6 +94,7 @@ void SetupSheetModel::typedInRow(std::size_t row, SetupCell cell, const std::str
 }
 
 void SetupSheetModel::setSameAsLibrary(bool on) {
+    if (!shows(SetupPage::Library)) return;
     inputs_.sameAsLibrary = on;
     reportSpec();
 }
@@ -84,7 +105,7 @@ void SetupSheetModel::rowsChanged() {
 }
 
 void SetupSheetModel::addFolders(const std::vector<std::string> &folders) {
-    if (folders.empty()) return;
+    if (!shows(SetupPage::Income) || folders.empty()) return;
     for (const std::string &folder : folders) {
         SetupIncome income;
         income.path = folder;
@@ -96,7 +117,7 @@ void SetupSheetModel::addFolders(const std::vector<std::string> &folders) {
 }
 
 void SetupSheetModel::removeRows(const std::vector<std::size_t> &rows) {
-    if (rows.empty()) return;
+    if (!shows(SetupPage::Income) || rows.empty()) return;
     std::vector<SetupIncome> kept;
     for (std::size_t i = 0; i < inputs_.income.size(); i++) {
         if (std::find(rows.begin(), rows.end(), i) == rows.end()) kept.push_back(inputs_.income[i]);

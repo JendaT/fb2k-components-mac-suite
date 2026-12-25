@@ -172,7 +172,7 @@ struct Page {
         : m(model), inputs(setupInputs(model)), states(setupPageState(model, inputs, setup_cases::kNow)) {
         line("title " + inQuotes(setupPageTitle(m.page, m.mode)));
         if (const std::string step = setupStepLine(m); !step.empty()) line("step " + inQuotes(step));
-        const std::vector<SetupItem> all = setupPageItems(m.page, m.mode);
+        const std::vector<SetupItem> all = setupPageItems(m.page, m.mode, m.style);
         items(all);
         const SetupFooter f = setupFooter(m);
         const auto footer = [&](const std::string &place, const std::string &title, bool enabled) {
@@ -242,6 +242,45 @@ TEST(windowsPaths) {
     m.rulesDir = "\\\\nas\\music\\library\\rules";
     in = setupInputs(m);
     CHECK_EQ(stateOf(m, in, SetupPart::Problems).content, std::string(kSetupRulesInsideText), "inside the library");
+}
+
+TEST(windowsWords) {
+    g_context = "words";
+    using enum SetupPart;
+    for (const auto style : {kPosix, kWindows}) {
+        const bool windows = style == kWindows;
+        SetupModel m = setup_cases::model(SetupPage::Maps);
+        m.style = style;
+        const SetupItem report = setupPageItems(m.page, m.mode, m.style).back().inside.back();
+        CHECK(report.part == ShowReport, "the report's button");
+        CHECK_EQ(report.content, windows ? "Show in Explorer" : "Show in Finder", "its title");
+        CHECK_EQ(report.name, windows ? "Show name variants in Explorer" : "Show name variants in Finder", "its name");
+        CHECK(setupFooter(m).footnote.ends_with(windows ? " rebuilt from a terminal." : " rebuilt from Terminal."),
+              "the footnote");
+        for (const SetupPage page : {SetupPage::Checking, SetupPage::Requirements, SetupPage::Income, SetupPage::Library,
+                                     SetupPage::Journal, SetupPage::Rules, SetupPage::Done}) {
+            const auto mac = setupPageItems(page, m.mode, kPosix), here = setupPageItems(page, m.mode, style);
+            CHECK(setupKeyOrder(mac) == setupKeyOrder(here) && mac.size() == here.size(), "the same controls");
+        }
+    }
+}
+
+// Only the bad line or path is empty, not all that is shown with it.
+TEST(namesThatAreNotUtf8) {
+    g_context = "not UTF-8";
+    SetupModel m = setup_cases::model(SetupPage::Maps);
+    m.build.layoutLines = {"/a: [bad \xff]", "/b: [B]"};
+    CHECK_EQ(stateOf(m, setupInputs(m), SetupPart::LayoutLines).content, "\n/b: [B]", "the layout");
+    m = setup_cases::model(SetupPage::Rules);
+    m.create.phase = CreatePhase::Failed;
+    m.create.errorLines = {"bad \xff", "good"};
+    CHECK_EQ(stateOf(m, setupInputs(m), SetupPart::Errors).content, "\ngood", "the errors");
+    m.spec.income = {{"\xff", "/in", "web"}, {"b", "/\xff", "web"}};
+    m.spec.library = "/lib";
+    m.spec.journalPath = "/\xff";
+    CHECK_EQ(stateOf(m, setupInputs(m), SetupPart::Summary).content,
+             "Income folders:\n (web): /in\nb (web): \nLibrary: /lib\nHi-res library: Same as library\nJournal: ",
+             "the summary");
 }
 
 TEST(problemsWaitForTheUser) {

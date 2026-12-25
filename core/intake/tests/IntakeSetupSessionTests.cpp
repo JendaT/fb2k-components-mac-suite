@@ -223,6 +223,27 @@ TEST(theUsersOwnCli) {
     CHECK_EQ(p.store->getInt(config::storedKey(config::kUseBundledCli), 0), 0, "the bundled one stays off");
 }
 
+TEST(aCliPathOfSpaces) {
+    g_context = "blank CLI";
+    Player p(kPosix);
+    p.store->setString(config::storedKey(config::kCliPath), "  ");
+    p.start();
+    p.create();
+    p.answer(p.initData(false));
+    CHECK_EQ(p.store->getInt(config::storedKey(config::kUseBundledCli), 0), 1, "is none: the bundled one");
+}
+
+TEST(automaticScan) {
+    g_context = "automatic scan";
+    for (const int setting : {0, 1}) {
+        Player p(kPosix);
+        p.store->setInt(config::storedKey(config::kAutoScan), setting);
+        p.start();
+        p.create();
+        CHECK_EQ(p.model.autoScanOn, setting == 1, "what Create promises");
+    }
+}
+
 TEST(aFailedBuild) {
     g_context = "failed build";
     Player p(kPosix);

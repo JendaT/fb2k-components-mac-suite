@@ -134,8 +134,16 @@ SetupPartState fieldState(SetupPart part, bool enabled = true, std::string hintT
     return s;
 }
 
+// A folder's name may not be UTF-8. It then shows as nothing by itself,
+// where a window could show nothing of the whole text it stands in.
+std::string showable(const std::string &s) {
+    return text::isValidUtf8(s) ? s : std::string();
+}
+
 std::string lines(const std::vector<std::string> &all) {
-    return text::join(all, "\n");
+    std::vector<std::string> out;
+    for (const std::string &line : all) out.push_back(showable(line));
+    return text::join(out, "\n");
 }
 
 std::vector<SetupProblem> problemsOnPage(const SetupModel &m) {
@@ -202,18 +210,20 @@ SetupPartState summary(const SetupModel &m) {
     };
     const auto name = [&](const std::string &content) { add(content, Role::SecondaryText); };
     const auto value = [&](const std::string &content) { add(content, Role::Text); };
+    const auto path = [&](const std::string &typed) { value(showable(cleanTypedPath(typed, m.style))); };
     name("Income folders:");
     for (const SetupIncome &income : s.income) {
         value("\n");
-        name(income.name + " (" + income.sourceType + "): ");
-        value(cleanTypedPath(income.path, m.style));
+        name(showable(income.name) + " (" + showable(income.sourceType) + "): ");
+        path(income.path);
     }
     name("\nLibrary: ");
-    value(cleanTypedPath(s.library, m.style));
+    path(s.library);
     name("\nHi-res library: ");
-    value(s.hiresLibrary.empty() ? std::string(kSameAsLibrary) : cleanTypedPath(s.hiresLibrary, m.style));
+    if (s.hiresLibrary.empty()) value(kSameAsLibrary);
+    else path(s.hiresLibrary);
     name("\nJournal: ");
-    value(cleanTypedPath(s.journalPath, m.style));
+    path(s.journalPath);
     return out;
 }
 
@@ -363,7 +373,7 @@ SetupFooter setupFooter(const SetupModel &m) {
             right("Create", SetupAction::Create, canCreate(m));
             break;
         case SetupPage::Maps:
-            f.footnote = kMapsLaterText;
+            f.footnote = m.style == path::Style::Windows ? kMapsLaterTextWindows : kMapsLaterText;
             if (m.build.phase == BuildPhase::Running) {
                 f.left = "Close";
                 break;
@@ -397,7 +407,8 @@ std::string setupButtonLabel(std::string_view title) {
 
 // --- a page's items ---
 
-std::vector<SetupItem> setupPageItems(SetupPage page, SetupMode mode) {
+std::vector<SetupItem> setupPageItems(SetupPage page, SetupMode mode, path::Style style) {
+    const bool windows = style == path::Style::Windows;
     using enum SetupPart;
     const SetupItem checkAgain = control(SetupItemKind::Button, CheckAgain, kCheckAgain, kCheckAgain, 0);
     switch (page) {
@@ -464,7 +475,8 @@ std::vector<SetupItem> setupPageItems(SetupPage page, SetupMode mode) {
                 box("Library layout", 0,
                     {whole(paragraph(kLayoutIntro, 12, 4)), changing(LayoutLines, 11, 12),
                      status("Building collection maps", 12, kBesideSpinner, 6),
-                     control(SetupItemKind::Button, ShowReport, "Show in Finder", "Show name variants in Finder", 0)}),
+                     control(SetupItemKind::Button, ShowReport, windows ? "Show in Explorer" : "Show in Finder",
+                             windows ? "Show name variants in Explorer" : "Show name variants in Finder", 0)}),
             };
     }
     return {};

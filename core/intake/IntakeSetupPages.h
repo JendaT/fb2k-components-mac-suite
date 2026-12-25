@@ -14,7 +14,8 @@
 //  or Close; Escape) at the left, Back and the default button (Return) at
 //  the right, per the footer table of doc 04; a page with no left button
 //  closes on Escape when its only button closes the sheet. The Maps page has
-//  one more line under the buttons, always: kMapsLaterText.
+//  one more line under the buttons, always: kMapsLaterText (on Windows
+//  kMapsLaterTextWindows).
 //
 //  Pages:
 //   - Checking: a spinner and kSetupCheckingText. CheckFailed: its text.
@@ -206,7 +207,8 @@ struct SetupItem {
     std::vector<SetupItem> inside;
 };
 
-std::vector<SetupItem> setupPageItems(SetupPage page, SetupMode mode);
+// `style`: the model's; Windows has its own word for the Finder.
+std::vector<SetupItem> setupPageItems(SetupPage page, SetupMode mode, path::Style style);
 
 // The page's controls in the order of the Tab key.
 std::vector<SetupPart> setupKeyOrder(const std::vector<SetupItem> &items);

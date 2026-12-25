@@ -432,7 +432,7 @@ void Add(NSStackView *stack, NSView *view, CGFloat after) {
 - (void)buildPage {
     [self clearPage];
     const SetupModel &m = _model->shown();
-    const std::vector<SetupItem> items = setupPageItems(m.page, m.mode);
+    const std::vector<SetupItem> items = setupPageItems(m.page, m.mode, m.style);
     NSStackView *stack = VStack();
     [self build:items in:stack width:kBodyWidth];
     _pageView = stack;

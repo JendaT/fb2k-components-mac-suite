@@ -9,7 +9,9 @@
 //
 //  The inputs are filled when a page is built (a new page or mode), not by
 //  later renders of the same page. Every edit goes out at once: on Income
-//  and Library as the whole spec, else as the path of the field.
+//  and Library as the whole spec, else as the path of the field. An edit of
+//  a control that isn't on the page shown is ignored: a folder chooser can
+//  return after its page has gone.
 //
 //  An event may lead to another show(), and to the end of the sheet, before
 //  the call that caused it returns. A window therefore stays alive until its
@@ -24,6 +26,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -79,6 +82,7 @@ public:
     void ownerClosed();
 
 private:
+    bool shows(std::optional<SetupPage> page) const;
     void rowsChanged();
     void reportSpec();
 

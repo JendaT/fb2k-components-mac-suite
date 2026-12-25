@@ -695,6 +695,12 @@ static void testRulesScrolls() {
     CHECK(showsTextContaining(sheet, @"No rules file was written."), "the error line");
     CHECK(!showsText(sheet, S(kDryRunRunningText)), "no Checking… while nothing runs");
     CHECK(!sheet.rightButton.enabled, "Create disabled until a check passes");
+
+    g_context = "rules page: a line that is not UTF-8";
+    failedCreate.create.errorLines = {"bad \xff", "good"};
+    sheet = newSheet(d);
+    [sheet render:failedCreate];
+    CHECK(showsText(sheet, @"\ngood"), "only that line is empty");
 }
 
 // Long texts wrap: CheckFailed, a failed doctor, a failed build.

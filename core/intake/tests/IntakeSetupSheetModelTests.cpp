@@ -88,6 +88,36 @@ TEST(typing) {
     CHECK_EQ(t.s.inputs().rulesDir, "/r", "kept");
 }
 
+// A folder chooser that returns after its page has gone.
+TEST(lateEdits) {
+    g_context = "late";
+    using enum SetupPart;
+    const auto after = [](SetupPage page, const std::function<void(SetupSheetModel &)> &edit) {
+        SetupModel m = setup_cases::model(page == SetupPage::Journal ? SetupPage::Library : SetupPage::Journal);
+        Sheet t(m);
+        m.page = page;
+        t.s.show(m);
+        edit(t.s);
+        const SetupInputs in = setupInputs(m), &now = t.s.inputs();
+        CHECK(now.income == in.income && now.library == in.library && now.hiresLibrary == in.hiresLibrary &&
+                  now.sameAsLibrary == in.sameAsLibrary && now.journalPath == in.journalPath && now.rulesDir == in.rulesDir,
+              "the inputs stay");
+        CHECK_EQ(t.reloads, 0, "no rows to read");
+        return t.heard();
+    };
+    const auto type = [](SetupPart field) { return [field](SetupSheetModel &s) { s.typed(field, "/late"); }; };
+    CHECK(after(SetupPage::Rules, type(JournalField)).empty(), "the journal, on Rules");
+    CHECK(after(SetupPage::Maps, type(RulesField)).empty(), "the rules folder, on Maps");
+    CHECK(after(SetupPage::Journal, type(LibraryField)).empty(), "the library, on Journal");
+    CHECK(after(SetupPage::Journal, type(HiresField)).empty(), "the hi-res library, on Journal");
+    CHECK(after(SetupPage::Library, [](SetupSheetModel &s) { s.addFolders({"/late"}); }).empty(), "folders, on Library");
+    CHECK(after(SetupPage::Library, [](SetupSheetModel &s) { s.removeRows({0}); }).empty(), "removing, on Library");
+    CHECK(after(SetupPage::Library, [](SetupSheetModel &s) { s.typedInRow(0, SetupCell::Name, "x"); }).empty(),
+          "a cell, on Library");
+    CHECK(after(SetupPage::Journal, [](SetupSheetModel &s) { s.setSameAsLibrary(false); }).empty(),
+          "Same as library, on Journal");
+}
+
 TEST(rows) {
     g_context = "rows";
     for (const auto style : {kPosix, kWindows}) {
