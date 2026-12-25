@@ -1,0 +1,379 @@
+# What a launch reads and saves of the stored columns: a stored value or an answer, then what was written, said in the
+# console and given back. core/simplaylist/tests/StoreScript.h plays it.
+== nothing stored
+> service
+> provides Play Count|%play_count%|1|12345678-9ABC-DEF0-1234-56789ABCDEF0|$num(%play_count%,6)
+> provides Rating|%rating%|2|22345678-9ABC-DEF0-1234-56789ABCDEF0|-
+> provides Loose|%loose%|0||-
+> load list
+    repair no, may be saved yes, replaces yes
+    [builtin.playing|Playing||24|center]
+    [builtin.tracknumber|#|%tracknumber%|32|right]
+    [builtin.title|Title|%title%|250|left|stretch]
+    [builtin.artist|Artist|%artist%|150|left|stretch]
+    [builtin.duration|Duration|%length%|50|right]
+> load rows
+    repair no, may be saved yes, replaces yes
+    [builtin.duration|Duration|[%length%]|50|right]
+> persist rows first
+    rows_columns = {\n  "columns" : [\n    {\n      "alignment" : "right",\n      "id" : "builtin.duration",\n      "name" : "Duration",\n      "pattern" : "[%length%]",\n      "width" : 50\n    }\n  ],\n  "schema" : 1\n}
+    saved yes
+> catalogue
+    may be saved yes
+== a document from before ids is given them once
+> service
+> provides Play Count|%play_count%|1|12345678-9ABC-DEF0-1234-56789ABCDEF0|$num(%play_count%,6)
+> provides Rating|%rating%|2|22345678-9ABC-DEF0-1234-56789ABCDEF0|-
+> provides Loose|%loose%|0||-
+> store columns {"columns":[{"name":"Title","pattern":"%title%","width":250,"alignment":"left","auto_resize":true},{"name":"Mood","pattern":"%mood%","width":80,"alignment":"center"},{"name":"Play Count","pattern":"%play_count%","width":60,"alignment":"right"},{"name":"Gone","pattern":"%gone%","width":60}]}
+> store custom_columns {"columns":[{"name":"Mood","pattern":"%mood%","width":80,"alignment":"center"}]}
+> load list
+    custom_columns = {\n  "columns" : [\n    {\n      "alignment" : "center",\n      "id" : "custom.(new 1)",\n      "name" : "Mood",\n      "pattern" : "%mood%",\n      "width" : 80\n    }\n  ],\n  "schema" : 1\n}
+    columns.pre_ids = {"columns":[{"name":"Title","pattern":"%title%","width":250,"alignment":"left","auto_resize":true},{"name":"Mood","pattern":"%mood%","width":80,"alignment":"center"},{"name":"Play Count","pattern":"%play_count%","width":60,"alignment":"right"},{"name":"Gone","pattern":"%gone%","width":60}]}
+    columns = {\n  "columns" : [\n    {\n      "alignment" : "left",\n      "auto_resize" : true,\n      "id" : "builtin.title",\n      "name" : "Title",\n      "pattern" : "%title%",\n      "width" : 250\n    },\n    {\n      "alignment" : "center",\n      "id" : "custom.(new 1)",\n      "name" : "Mood",\n      "pattern" : "%mood%",\n      "width" : 80\n    },\n    {\n      "alignment" : "right",\n      "id" : "sdk.12345678-9ABC-DEF0-1234-56789ABCDEF0",\n      "name" : "Play Count",\n      "pattern" : "%play_count%",\n      "width" : 60\n    },\n    {\n      "alignment" : "left",\n      "id" : "legacy.Gone",\n      "name" : "Gone",\n      "pattern" : "%gone%",\n      "width" : 60\n    }\n  ],\n  "schema" : 1\n}
+    console: [SimPlaylist] Column ids: migrated
+    repair no, may be saved yes, replaces yes
+    [builtin.title|Title|%title%|250|left|stretch]
+    [custom.(new 1)|Mood|%mood%|80|center]
+    [sdk.12345678-9ABC-DEF0-1234-56789ABCDEF0|Play Count|%play_count%|60|right]
+    [legacy.Gone|Gone|%gone%|60|left|hidden]
+> load list
+    repair no, may be saved yes, replaces yes
+    [builtin.title|Title|%title%|250|left|stretch]
+    [custom.(new 1)|Mood|%mood%|80|center]
+    [sdk.12345678-9ABC-DEF0-1234-56789ABCDEF0|Play Count|%play_count%|60|right]
+    [legacy.Gone|Gone|%gone%|60|left|hidden]
+> widen 0 312.5
+> persist list resize
+    columns = {\n  "columns" : [\n    {\n      "alignment" : "left",\n      "auto_resize" : true,\n      "id" : "builtin.title",\n      "name" : "Title",\n      "pattern" : "%title%",\n      "width" : 312.5\n    },\n    {\n      "alignment" : "center",\n      "id" : "custom.(new 1)",\n      "name" : "Mood",\n      "pattern" : "%mood%",\n      "width" : 80\n    },\n    {\n      "alignment" : "right",\n      "id" : "sdk.12345678-9ABC-DEF0-1234-56789ABCDEF0",\n      "name" : "Play Count",\n      "pattern" : "%play_count%",\n      "width" : 60\n    },\n    {\n      "alignment" : "left",\n      "id" : "legacy.Gone",\n      "name" : "Gone",\n      "pattern" : "%gone%",\n      "width" : 60\n    }\n  ],\n  "schema" : 1\n}
+    saved yes
+> catalogue
+    may be saved yes
+    [custom.(new 1)|Mood|%mood%|80|center]
+== fields of a later version stay through a save
+> store columns {"columns":[{"id":"builtin.title","name":"Title","pattern":"%title%","width":250,"alignment":"left","later":{"b":[1,2.50,null],"a/b":"x/y"}}],"schema":7,"zeta":true,"alpha":"\xC3\xA9"}
+> store custom_columns {"columns":[{"id":"custom.0F0F0F0F-1111-2222-3333-444455556666","name":"Mood","pattern":"%mood%","width":80,"alignment":"center","note":"n"}],"kept":1}
+> load list
+    repair no, may be saved yes, replaces yes
+    [builtin.title|Title|%title%|250|left]
+> widen 0 99
+> persist list resize
+    columns = {\n  "alpha" : "\xC3\xA9",\n  "columns" : [\n    {\n      "alignment" : "left",\n      "id" : "builtin.title",\n      "later" : {\n        "a\\/b" : "x\\/y",\n        "b" : [\n          1,\n          2.5,\n          null\n        ]\n      },\n      "name" : "Title",\n      "pattern" : "%title%",\n      "width" : 99\n    }\n  ],\n  "schema" : 7,\n  "zeta" : true\n}
+    saved yes
+> catalogue
+    may be saved yes
+    [custom.0F0F0F0F-1111-2222-3333-444455556666|Mood|%mood%|80|center]
+> add Key2 %k%
+> save-catalogue
+    custom_columns = {\n  "columns" : [\n    {\n      "alignment" : "center",\n      "id" : "custom.0F0F0F0F-1111-2222-3333-444455556666",\n      "name" : "Mood",\n      "note" : "n",\n      "pattern" : "%mood%",\n      "width" : 80\n    },\n    {\n      "alignment" : "left",\n      "id" : "custom.(new 1)",\n      "name" : "Key2",\n      "pattern" : "%k%",\n      "width" : 100\n    }\n  ],\n  "kept" : 1,\n  "schema" : 1\n}
+    saved yes
+    [custom.0F0F0F0F-1111-2222-3333-444455556666|Mood|%mood%|80|center]
+    [custom.(new 1)|Key2|%k%|100|left]
+== a malformed layout is copied aside, once
+> store columns {"columns":[{"name":"Title","pattern":"%title%","width":250,"alignment":"left","auto_resize":true},3]}
+> load list
+    console: [SimPlaylist] Column ids: stopped: a stored document is malformed
+    columns.corrupt = {"columns":[{"name":"Title","pattern":"%title%","width":250,"alignment":"left","auto_resize":true},3]}
+    console: [SimPlaylist] The stored column layout is malformed. It's kept in columns.corrupt, and the next save replaces it
+    repair no, may be saved yes, replaces yes
+    [builtin.title|Title|%title%|250|left|stretch]
+> load list
+    console: [SimPlaylist] The stored column layout is malformed. It's kept in columns.corrupt, and the next save replaces it
+    repair no, may be saved yes, replaces yes
+    [builtin.title|Title|%title%|250|left|stretch]
+> persist list repair
+    columns = {\n  "columns" : [\n    {\n      "alignment" : "left",\n      "auto_resize" : true,\n      "id" : "builtin.title",\n      "name" : "Title",\n      "pattern" : "%title%",\n      "width" : 250\n    }\n  ],\n  "schema" : 1\n}
+    saved yes
+> load list
+    repair no, may be saved yes, replaces yes
+    [builtin.title|Title|%title%|250|left|stretch]
+== nothing of a malformed layout can be read
+> store columns {"columns":
+> load list
+    console: [SimPlaylist] Column ids: stopped: a stored document is malformed
+    columns.corrupt = {"columns":
+    console: [SimPlaylist] The stored column layout is malformed. It's kept in columns.corrupt, and the next save replaces it
+    repair no, may be saved yes, replaces yes
+    [builtin.playing|Playing||24|center]
+    [builtin.tracknumber|#|%tracknumber%|32|right]
+    [builtin.title|Title|%title%|250|left|stretch]
+    [builtin.artist|Artist|%artist%|150|left|stretch]
+    [builtin.duration|Duration|%length%|50|right]
+> persist list repair
+    columns = {\n  "columns" : [\n    {\n      "alignment" : "center",\n      "id" : "builtin.playing",\n      "name" : "Playing",\n      "pattern" : "",\n      "width" : 24\n    },\n    {\n      "alignment" : "right",\n      "id" : "builtin.tracknumber",\n      "name" : "#",\n      "pattern" : "%tracknumber%",\n      "width" : 32\n    },\n    {\n      "alignment" : "left",\n      "auto_resize" : true,\n      "id" : "builtin.title",\n      "name" : "Title",\n      "pattern" : "%title%",\n      "width" : 250\n    },\n    {\n      "alignment" : "left",\n      "auto_resize" : true,\n      "id" : "builtin.artist",\n      "name" : "Artist",\n      "pattern" : "%artist%",\n      "width" : 150\n    },\n    {\n      "alignment" : "right",\n      "id" : "builtin.duration",\n      "name" : "Duration",\n      "pattern" : "%length%",\n      "width" : 50\n    }\n  ],\n  "schema" : 1\n}
+    saved yes
+== text that is not UTF-8
+> store columns {"columns":[{"name":"\xFF","pattern":"a"}]}
+> load list
+    console: [SimPlaylist] Column ids: stopped: a stored document is malformed
+    columns.corrupt = {"columns":[{"name":"\xFF","pattern":"a"}]}
+    console: [SimPlaylist] The stored column layout is malformed. It's kept in columns.corrupt, and the next save replaces it
+    repair no, may be saved yes, replaces yes
+    [builtin.playing|Playing||24|center]
+    [builtin.tracknumber|#|%tracknumber%|32|right]
+    [builtin.title|Title|%title%|250|left|stretch]
+    [builtin.artist|Artist|%artist%|150|left|stretch]
+    [builtin.duration|Duration|%length%|50|right]
+== a read-only load copies nothing
+> store columns {"columns":[{"name":"Title","pattern":"%title%","width":250,"alignment":"left","auto_resize":true},3]}
+> store rows_columns x
+> load list preview
+    console: [SimPlaylist] Column ids: stopped: a stored document is malformed
+    repair no, may be saved no, replaces yes
+    [builtin.title|Title|%title%|250|left|stretch]
+> load rows preview
+    repair no, may be saved no, replaces yes
+    [builtin.duration|Duration|[%length%]|50|right]
+> load rows
+    rows_columns.corrupt = x
+    console: [SimPlaylist] The stored Rows column layout is malformed. It's kept in rows_columns.corrupt, and the next save replaces it
+    repair no, may be saved yes, replaces yes
+    [builtin.duration|Duration|[%length%]|50|right]
+== the copy fails
+> store columns {"columns":[{"name":"Title","pattern":"%title%","width":250,"alignment":"left","auto_resize":true},3]}
+> store custom_columns [
+> refused columns.corrupt
+> lost custom_columns.corrupt
+> load list
+    console: [SimPlaylist] Column ids: stopped: a stored document is malformed
+    console: [SimPlaylist] Config write error for key: columns.corrupt: refused
+    console: [SimPlaylist] The stored column layout is malformed, and couldn't be copied to columns.corrupt. Nothing will replace it
+    console: [SimPlaylist] The stored custom column list is malformed, and couldn't be copied to custom_columns.corrupt. Nothing will replace it
+    repair no, may be saved no, replaces yes
+    [builtin.title|Title|%title%|250|left|stretch]
+> catalogue
+    may be saved yes
+> save-catalogue
+    console: [SimPlaylist] The stored custom column list is malformed, and couldn't be copied to custom_columns.corrupt. Nothing will replace it
+    console: [SimPlaylist] Custom columns not saved: stopped: a malformed document couldn't be copied aside
+    saved no
+== a layout that cannot be read
+> store columns {"columns":[{"id":"builtin.title","name":"Title","pattern":"%title%","width":250.5,"alignment":"left","auto_resize":true}]}
+> unreadable columns
+> load list
+    console: [SimPlaylist] Config read error for key: columns: no answer
+    console: [SimPlaylist] Column ids: stopped: a stored document can't be read
+    console: [SimPlaylist] Config read error for key: columns: no answer
+    console: [SimPlaylist] The stored column layout can't be read. Nothing will replace it
+    repair no, may be saved no, replaces no
+    [builtin.playing|Playing||24|center]
+    [builtin.tracknumber|#|%tracknumber%|32|right]
+    [builtin.title|Title|%title%|250|left|stretch]
+    [builtin.artist|Artist|%artist%|150|left|stretch]
+    [builtin.duration|Duration|%length%|50|right]
+> persist list drag
+    console: [SimPlaylist] Config read error for key: columns: no answer
+    console: [SimPlaylist] Column layout not saved (drag): stopped: a stored document can't be read
+    saved no
+> catalogue
+    console: [SimPlaylist] Config read error for key: columns: no answer
+    may be saved no
+> well
+> load list
+    repair no, may be saved yes, replaces yes
+    [builtin.title|Title|%title%|250.5|left|stretch]
+> catalogue
+    may be saved yes
+== no store
+> store columns {"columns":[{"id":"builtin.title","name":"Title","pattern":"%title%","width":250.5,"alignment":"left","auto_resize":true}]}
+> gone
+> load list
+    console: [SimPlaylist] Column ids: stopped: a stored document can't be read
+    console: [SimPlaylist] The stored column layout can't be read. Nothing will replace it
+    console: [SimPlaylist] The stored custom column list can't be read. Nothing will replace it
+    repair no, may be saved no, replaces no
+    [builtin.playing|Playing||24|center]
+    [builtin.tracknumber|#|%tracknumber%|32|right]
+    [builtin.title|Title|%title%|250|left|stretch]
+    [builtin.artist|Artist|%artist%|150|left|stretch]
+    [builtin.duration|Duration|%length%|50|right]
+> persist list drag
+    console: [SimPlaylist] Column layout not saved (drag): stopped: a stored document can't be read
+    saved no
+> catalogue
+    may be saved no
+> save-catalogue
+    console: [SimPlaylist] The stored custom column list can't be read. Nothing will replace it
+    console: [SimPlaylist] Custom columns not saved: stopped: a stored document can't be read
+    saved no
+== the first write of ids fails
+> store columns {"columns":[{"name":"Title","pattern":"%title%","width":250,"alignment":"left","auto_resize":true}]}
+> refused columns.pre_ids
+> load list
+    console: [SimPlaylist] Config write error for key: columns.pre_ids: refused
+    console: [SimPlaylist] Column ids: stopped: the layout backup wasn't saved
+    repair yes, may be saved yes, replaces yes
+    [builtin.title|Title|%title%|250|left|stretch]
+> persist list drag
+    console: [SimPlaylist] Config write error for key: columns.pre_ids: refused
+    console: [SimPlaylist] Column layout not saved (drag): stopped: the layout backup wasn't saved
+    saved no
+> well
+> persist list drag
+    columns.pre_ids = {"columns":[{"name":"Title","pattern":"%title%","width":250,"alignment":"left","auto_resize":true}]}
+    columns = {\n  "columns" : [\n    {\n      "alignment" : "left",\n      "auto_resize" : true,\n      "id" : "builtin.title",\n      "name" : "Title",\n      "pattern" : "%title%",\n      "width" : 250\n    }\n  ],\n  "schema" : 1\n}
+    saved yes
+== a write that is lost
+> store columns {"columns":[{"id":"builtin.title","name":"Title","pattern":"%title%","width":250.5,"alignment":"left","auto_resize":true}]}
+> lost columns
+> load list
+    repair no, may be saved yes, replaces yes
+    [builtin.title|Title|%title%|250.5|left|stretch]
+> persist list drag
+    console: [SimPlaylist] Column layout not saved (drag): stopped: the layout wasn't saved
+    saved no
+== the catalogue is refused
+> store custom_columns {"columns":[{"name":"Mood","pattern":"%mood%","width":80,"alignment":"center"}]}
+> refused custom_columns
+> catalogue
+    console: [SimPlaylist] Config write error for key: custom_columns: refused
+    console: [SimPlaylist] Column ids: stopped: the custom column catalogue wasn't saved
+    may be saved yes
+    [(none)|Mood|%mood%|80|center]
+> add New %new%
+> save-catalogue
+    console: [SimPlaylist] Config write error for key: custom_columns: refused
+    console: [SimPlaylist] Custom columns not saved: stopped: the custom column catalogue wasn't saved
+    saved no
+    [(none)|Mood|%mood%|80|center]
+    [(none)|New|%new%|100|left]
+> well
+> save-catalogue
+    custom_columns = {\n  "columns" : [\n    {\n      "alignment" : "center",\n      "id" : "custom.(new 1)",\n      "name" : "Mood",\n      "pattern" : "%mood%",\n      "width" : 80\n    },\n    {\n      "alignment" : "left",\n      "id" : "custom.(new 2)",\n      "name" : "New",\n      "pattern" : "%new%",\n      "width" : 100\n    }\n  ],\n  "schema" : 1\n}
+    saved yes
+    [custom.(new 1)|Mood|%mood%|80|center]
+    [custom.(new 2)|New|%new%|100|left]
+== an empty layout
+> store rows_columns {"columns":[]}
+> store columns {"columns":[]}
+> load list
+    repair no, may be saved yes, replaces yes
+    [builtin.playing|Playing||24|center]
+    [builtin.tracknumber|#|%tracknumber%|32|right]
+    [builtin.title|Title|%title%|250|left|stretch]
+    [builtin.artist|Artist|%artist%|150|left|stretch]
+    [builtin.duration|Duration|%length%|50|right]
+> load rows
+    repair no, may be saved yes, replaces yes
+> persist-none list drop
+    console: [SimPlaylist] Column layout not saved (drop): stopped: the layout would be empty
+    saved no
+> persist-none rows drop
+    rows_columns = {\n  "columns" : [\n\n  ],\n  "schema" : 1\n}
+    saved yes
+== a provider is away
+> store columns {"columns":[{"id":"builtin.title","name":"Title","pattern":"%title%","width":250.5,"alignment":"left","auto_resize":true},{"id":"sdk.12345678-9ABC-DEF0-1234-56789ABCDEF0","name":"Play Count","pattern":"%play_count%","width":60,"alignment":"right"}]}
+> load list
+    repair no, may be saved yes, replaces yes
+    [builtin.title|Title|%title%|250.5|left|stretch]
+    [sdk.12345678-9ABC-DEF0-1234-56789ABCDEF0|Play Count|%play_count%|60|right|hidden]
+> persist list drag
+    columns = {\n  "columns" : [\n    {\n      "alignment" : "left",\n      "auto_resize" : true,\n      "id" : "builtin.title",\n      "name" : "Title",\n      "pattern" : "%title%",\n      "width" : 250.5\n    },\n    {\n      "alignment" : "right",\n      "id" : "sdk.12345678-9ABC-DEF0-1234-56789ABCDEF0",\n      "name" : "Play Count",\n      "pattern" : "%play_count%",\n      "width" : 60\n    }\n  ],\n  "schema" : 1\n}
+    saved yes
+== a provider fails halfway
+> service
+> provides Play Count|%play_count%|1|12345678-9ABC-DEF0-1234-56789ABCDEF0|$num(%play_count%,6)
+> provides Rating|%rating%|2|22345678-9ABC-DEF0-1234-56789ABCDEF0|-
+> provides Loose|%loose%|0||-
+> throws 1
+> store columns {"columns":[{"name":"Title","pattern":"%title%","width":250,"alignment":"left","auto_resize":true},{"id":"sdk.12345678-9ABC-DEF0-1234-56789ABCDEF0","name":"Play Count","pattern":"%old%","width":60,"alignment":"right"}]}
+> providers
+    console: [SimPlaylist] Column provider enumeration failed: provider failed
+    complete no
+    [sdk.12345678-9ABC-DEF0-1234-56789ABCDEF0|Play Count|%play_count%|100|right]
+> load list
+    console: [SimPlaylist] Column provider enumeration failed: provider failed
+    console: [SimPlaylist] Column ids: stopped: column provider enumeration was incomplete
+    console: [SimPlaylist] Column provider enumeration failed: provider failed
+    repair no, may be saved yes, replaces yes
+    [builtin.title|Title|%title%|250|left|stretch]
+    [sdk.12345678-9ABC-DEF0-1234-56789ABCDEF0|Play Count|%old%|60|right]
+> sort sdk.12345678-9ABC-DEF0-1234-56789ABCDEF0
+    sorts by "$num(%play_count%,6)"
+> sort sdk.22345678-9ABC-DEF0-1234-56789ABCDEF0
+    sorts by its pattern
+> well
+> load list
+    repair yes, may be saved yes, replaces yes
+    [builtin.title|Title|%title%|250|left|stretch]
+    [sdk.12345678-9ABC-DEF0-1234-56789ABCDEF0|Play Count|%play_count%|60|right]
+== what providers answer
+> service
+> provides -|%a%|0|12345678-9ABC-DEF0-1234-56789ABCDEF0|-
+> provides A|-|0|12345678-9ABC-DEF0-1234-56789ABCDEF0|-
+> provides |%a%|0|12345678-9ABC-DEF0-1234-56789ABCDEF0|-
+> provides B||0|12345678-9ABC-DEF0-1234-56789ABCDEF0|-
+> provides \xFF|%a%|0|12345678-9ABC-DEF0-1234-56789ABCDEF0|-
+> provides Both|%a%|3|12345678-9ABC-DEF0-1234-56789ABCDEF0|-
+> provides Center|%a%|2|22345678-9ABC-DEF0-1234-56789ABCDEF0|-
+> service
+> provides Both|%b%|0|22345678-9ABC-DEF0-1234-56789ABCDEF0|-
+> provides Glyphs \xC3\xA9|%b%|28||-
+> providers
+    complete yes
+    [sdk.12345678-9ABC-DEF0-1234-56789ABCDEF0|Both|%a%|100|right]
+    [sdk.22345678-9ABC-DEF0-1234-56789ABCDEF0|Center|%a%|100|center]
+    [(none)|Glyphs \xC3\xA9|%b%|100|left]
+== what a provider column sorts by
+> service
+> provides Play Count|%play_count%|1|12345678-9ABC-DEF0-1234-56789ABCDEF0|$num(%play_count%,6)
+> provides Rating|%rating%|2|22345678-9ABC-DEF0-1234-56789ABCDEF0|-
+> provides Loose|%loose%|0||-
+> provides Position|%i%|9|32345678-9ABC-DEF0-1234-56789ABCDEF0|%list_index%
+> sort sdk.12345678-9ABC-DEF0-1234-56789ABCDEF0
+    sorts by "$num(%play_count%,6)"
+> sort sdk.22345678-9ABC-DEF0-1234-56789ABCDEF0
+    sorts by its pattern
+> sort sdk.32345678-9ABC-DEF0-1234-56789ABCDEF0
+    sorts by "%list_index%", by position
+> sort sdk.00000000-0000-0000-0000-000000000000
+    not found
+> sort sdk.12345678-9abc-def0-1234-56789abcdef0
+    not found
+> sort builtin.title
+    not found
+== a catalogue without ids takes them from the layouts
+> store columns {"columns":[{"id":"custom.0F0F0F0F-1111-2222-3333-444455556666","name":"Mood","pattern":"%mood%","width":80,"alignment":"center"},{"name":"Title","pattern":"%title%","width":250,"alignment":"left","auto_resize":true}]}
+> store rows_columns {"columns":[{"id":"custom.1A1A1A1A-1111-2222-3333-444455556666","name":"Tempo","pattern":"%t%","width":50,"alignment":"left"}]}
+> store custom_columns {"columns":[{"name":"Mood","pattern":"%mood%","width":80,"alignment":"center"},{"name":"Tempo","pattern":"%t%","width":50},{"name":"New","pattern":"%n%","width":50}]}
+> load list
+    custom_columns = {\n  "columns" : [\n    {\n      "alignment" : "center",\n      "id" : "custom.0F0F0F0F-1111-2222-3333-444455556666",\n      "name" : "Mood",\n      "pattern" : "%mood%",\n      "width" : 80\n    },\n    {\n      "alignment" : "left",\n      "id" : "custom.1A1A1A1A-1111-2222-3333-444455556666",\n      "name" : "Tempo",\n      "pattern" : "%t%",\n      "width" : 50\n    },\n    {\n      "alignment" : "left",\n      "id" : "custom.(new 1)",\n      "name" : "New",\n      "pattern" : "%n%",\n      "width" : 50\n    }\n  ],\n  "schema" : 1\n}
+    columns.pre_ids = {"columns":[{"id":"custom.0F0F0F0F-1111-2222-3333-444455556666","name":"Mood","pattern":"%mood%","width":80,"alignment":"center"},{"name":"Title","pattern":"%title%","width":250,"alignment":"left","auto_resize":true}]}
+    columns = {\n  "columns" : [\n    {\n      "alignment" : "center",\n      "id" : "custom.0F0F0F0F-1111-2222-3333-444455556666",\n      "name" : "Mood",\n      "pattern" : "%mood%",\n      "width" : 80\n    },\n    {\n      "alignment" : "left",\n      "auto_resize" : true,\n      "id" : "builtin.title",\n      "name" : "Title",\n      "pattern" : "%title%",\n      "width" : 250\n    }\n  ],\n  "schema" : 1\n}
+    console: [SimPlaylist] Column ids: migrated
+    repair no, may be saved yes, replaces yes
+    [custom.0F0F0F0F-1111-2222-3333-444455556666|Mood|%mood%|80|center]
+    [builtin.title|Title|%title%|250|left|stretch]
+> load rows
+    repair no, may be saved yes, replaces yes
+    [custom.1A1A1A1A-1111-2222-3333-444455556666|Tempo|%t%|50|left]
+> catalogue
+    may be saved yes
+    [custom.0F0F0F0F-1111-2222-3333-444455556666|Mood|%mood%|80|center]
+    [custom.1A1A1A1A-1111-2222-3333-444455556666|Tempo|%t%|50|left]
+    [custom.(new 1)|New|%n%|50|left]
+> save-catalogue
+    custom_columns = {\n  "columns" : [\n    {\n      "alignment" : "center",\n      "id" : "custom.0F0F0F0F-1111-2222-3333-444455556666",\n      "name" : "Mood",\n      "pattern" : "%mood%",\n      "width" : 80\n    },\n    {\n      "alignment" : "left",\n      "id" : "custom.1A1A1A1A-1111-2222-3333-444455556666",\n      "name" : "Tempo",\n      "pattern" : "%t%",\n      "width" : 50\n    },\n    {\n      "alignment" : "left",\n      "id" : "custom.(new 1)",\n      "name" : "New",\n      "pattern" : "%n%",\n      "width" : 50\n    }\n  ],\n  "schema" : 1\n}
+    saved yes
+    [custom.0F0F0F0F-1111-2222-3333-444455556666|Mood|%mood%|80|center]
+    [custom.1A1A1A1A-1111-2222-3333-444455556666|Tempo|%t%|50|left]
+    [custom.(new 1)|New|%n%|50|left]
+== a deleted custom column leaves the layouts
+> store columns {"columns":[{"id":"builtin.title","name":"Title","pattern":"%title%","width":250.5,"alignment":"left","auto_resize":true},{"id":"custom.0F0F0F0F-1111-2222-3333-444455556666","name":"Mood","pattern":"%mood%","width":80,"alignment":"center"}]}
+> store rows_columns {"columns":[{"id":"custom.0F0F0F0F-1111-2222-3333-444455556666","name":"Mood","pattern":"%mood%","width":80,"alignment":"center"},{"id":"builtin.title","name":"Title","pattern":"%title%","width":250.5,"alignment":"left","auto_resize":true}]}
+> store custom_columns {"columns":[]}
+> load list
+    columns.pre_ids = {"columns":[{"id":"builtin.title","name":"Title","pattern":"%title%","width":250.5,"alignment":"left","auto_resize":true},{"id":"custom.0F0F0F0F-1111-2222-3333-444455556666","name":"Mood","pattern":"%mood%","width":80,"alignment":"center"}]}
+    columns = {\n  "columns" : [\n    {\n      "alignment" : "left",\n      "auto_resize" : true,\n      "id" : "builtin.title",\n      "name" : "Title",\n      "pattern" : "%title%",\n      "width" : 250.5\n    }\n  ],\n  "schema" : 1\n}
+    console: [SimPlaylist] Column ids: migrated
+    repair no, may be saved yes, replaces yes
+    [builtin.title|Title|%title%|250.5|left|stretch]
+> persist list repair
+    columns = {\n  "columns" : [\n    {\n      "alignment" : "left",\n      "auto_resize" : true,\n      "id" : "builtin.title",\n      "name" : "Title",\n      "pattern" : "%title%",\n      "width" : 250.5\n    }\n  ],\n  "schema" : 1\n}
+    saved yes
+> load rows
+    repair yes, may be saved yes, replaces yes
+    [builtin.title|Title|%title%|250.5|left|stretch|hidden]
+> persist rows repair
+    rows_columns = {\n  "columns" : [\n    {\n      "alignment" : "left",\n      "auto_resize" : true,\n      "id" : "builtin.title",\n      "name" : "Title",\n      "pattern" : "%title%",\n      "width" : 250.5\n    }\n  ],\n  "schema" : 1\n}
+    saved yes

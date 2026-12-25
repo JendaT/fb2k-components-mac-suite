@@ -1,0 +1,212 @@
+# What a launch reads and saves of the stored group presets: a stored value or an answer, then what was written, said in
+# the console and given back. core/simplaylist/tests/StoreScript.h plays it.
+== nothing stored
+> load
+    [Artist - album / cover|[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]||[Disc %discnumber%]]
+    [Album|[%album%]||[Disc %discnumber%]]
+    [Album artist - album / cover|[%album artist% - ][%album%]|[%album%]|$if2($meta(album artist),$directory_path(%path%))|[Disc %discnumber%]]
+> active
+    0
+> add-once
+    preset_album_artist_added = 1
+    in the defaults
+> add-once
+    already added
+> rename 0 Mine
+> save 1
+    group_presets = {"active_index":1,"presets":[{"group_column":{"display":"front","pattern":"[%album%]"},"header":{"display":"text","pattern":"[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]"},"name":"Mine","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]},{"group_column":{"display":"front","pattern":"[%album%]"},"header":{"display":"text","pattern":"[%album%]"},"name":"Album","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]},{"group_column":{"display":"front","pattern":"[%album%]"},"grouping_pattern":"[%album%]|$if2($meta(album artist),$directory_path(%path%))","grouping_pattern_enabled":true,"header":{"display":"text","pattern":"[%album artist% - ][%album%]"},"name":"Album artist - album / cover","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]}],"schema":1}
+    saved yes
+> active
+    1
+== fields of a later version stay
+> store group_presets {"presets":[{"name":"One","sorting_pattern":"%path_sort%","header":{"pattern":"[%album%]","display":"text"},"group_column":{"pattern":"[%album%]","display":"front"},"subgroups":[],"later":[1.0,"a/b"]},{"name":"Two","header":{"pattern":"h","color":3},"group_column":{"pattern":"g","shape":"round"},"subgroups":[{"pattern":"s","display":"disc","tail":null},7],"grouping_pattern":"g"}],"active_index":1,"schema":4,"extra":{"k":0.1}}
+> load
+    [One|[%album%]||]
+    [Two|h|g|s]
+> active
+    1
+> rename 0 Renamed
+> save 1
+    group_presets = {"active_index":1,"extra":{"k":0.10000000000000001},"presets":[{"group_column":{"display":"front","pattern":"[%album%]"},"header":{"display":"text","pattern":"[%album%]"},"later":[1,"a/b"],"name":"Renamed","sorting_pattern":"%path_sort%","subgroups":[]},{"group_column":{"display":"front","pattern":"g","shape":"round"},"grouping_pattern":"g","grouping_pattern_enabled":true,"header":{"color":3,"display":"text","pattern":"h"},"name":"Two","sorting_pattern":"%path_sort%","subgroups":[{"display":"disc","pattern":"s","tail":null}]}],"schema":4}
+    saved yes
+> load
+    [Renamed|[%album%]||]
+    [Two|h|g|s]
+== the album artist preset is added once
+> store group_presets {"presets":[{"name":"One","sorting_pattern":"%path_sort%","header":{"pattern":"[%album%]","display":"text"},"group_column":{"pattern":"[%album%]","display":"front"},"subgroups":[]}],"active_index":5}
+> add-once
+    group_presets = {"active_index":0,"presets":[{"group_column":{"display":"front","pattern":"[%album%]"},"header":{"display":"text","pattern":"[%album%]"},"name":"One","sorting_pattern":"%path_sort%","subgroups":[]},{"group_column":{"display":"front","pattern":"[%album%]"},"grouping_pattern":"[%album%]|$if2($meta(album artist),$directory_path(%path%))","grouping_pattern_enabled":true,"header":{"display":"text","pattern":"[%album artist% - ][%album%]"},"name":"Album artist - album / cover","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]}],"schema":1}
+    preset_album_artist_added = 1
+    console: [SimPlaylist] Added the group preset "Album artist - album / cover" to Preferences
+    appended
+> add-once
+    already added
+> load
+    [One|[%album%]||]
+    [Album artist - album / cover|[%album artist% - ][%album%]|[%album%]|$if2($meta(album artist),$directory_path(%path%))|[Disc %discnumber%]]
+> active
+    0
+== its name is taken
+> store group_presets {"presets":[{"name":"Album artist - album / cover","sorting_pattern":"%path_sort%","header":{"pattern":"[%album%]","display":"text"},"group_column":{"pattern":"[%album%]","display":"front"},"subgroups":[]}],"active_index":0}
+> add-once
+    preset_album_artist_added = 1
+    name taken
+> add-once
+    already added
+== its flag is refused
+> store group_presets {"presets":[{"name":"One","sorting_pattern":"%path_sort%","header":{"pattern":"[%album%]","display":"text"},"group_column":{"pattern":"[%album%]","display":"front"},"subgroups":[]}],"active_index":0}
+> refused preset_album_artist_added
+> add-once
+    group_presets = {"active_index":0,"presets":[{"group_column":{"display":"front","pattern":"[%album%]"},"header":{"display":"text","pattern":"[%album%]"},"name":"One","sorting_pattern":"%path_sort%","subgroups":[]},{"group_column":{"display":"front","pattern":"[%album%]"},"grouping_pattern":"[%album%]|$if2($meta(album artist),$directory_path(%path%))","grouping_pattern_enabled":true,"header":{"display":"text","pattern":"[%album artist% - ][%album%]"},"name":"Album artist - album / cover","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]}],"schema":1}
+    console: [SimPlaylist] Config write error for key: preset_album_artist_added: refused
+    stopped
+> well
+> add-once
+    preset_album_artist_added = 1
+    name taken
+== its list is refused
+> store group_presets {"presets":[{"name":"One","sorting_pattern":"%path_sort%","header":{"pattern":"[%album%]","display":"text"},"group_column":{"pattern":"[%album%]","display":"front"},"subgroups":[]}],"active_index":0}
+> refused group_presets
+> add-once
+    console: [SimPlaylist] Config write error for key: group_presets: refused
+    stopped
+== a damaged list is copied aside, once
+> store group_presets {"presets":[{"name":"One","sorting_pattern":"%path_sort%","header":{"pattern":"[%album%]","display":"text"},"group_column":{"pattern":"[%album%]","display":"front"},"subgroups":[]},3],"active_index":0}
+> load
+    group_presets.corrupt = {"presets":[{"name":"One","sorting_pattern":"%path_sort%","header":{"pattern":"[%album%]","display":"text"},"group_column":{"pattern":"[%album%]","display":"front"},"subgroups":[]},3],"active_index":0}
+    console: [SimPlaylist] Group presets couldn't be read in full. Copied to group_presets.corrupt
+    [One|[%album%]||]
+> load
+    [One|[%album%]||]
+> add-once
+    stopped
+> save 0
+    group_presets = {"active_index":0,"presets":[{"group_column":{"display":"front","pattern":"[%album%]"},"header":{"display":"text","pattern":"[%album%]"},"name":"One","sorting_pattern":"%path_sort%","subgroups":[]}],"schema":1}
+    saved yes
+> load
+    [One|[%album%]||]
+> add-once
+    group_presets = {"active_index":0,"presets":[{"group_column":{"display":"front","pattern":"[%album%]"},"header":{"display":"text","pattern":"[%album%]"},"name":"One","sorting_pattern":"%path_sort%","subgroups":[]},{"group_column":{"display":"front","pattern":"[%album%]"},"grouping_pattern":"[%album%]|$if2($meta(album artist),$directory_path(%path%))","grouping_pattern_enabled":true,"header":{"display":"text","pattern":"[%album artist% - ][%album%]"},"name":"Album artist - album / cover","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]}],"schema":1}
+    preset_album_artist_added = 1
+    console: [SimPlaylist] Added the group preset "Album artist - album / cover" to Preferences
+    appended
+== nothing can be read of it
+> store group_presets {"presets":
+> load
+    group_presets.corrupt = {"presets":
+    console: [SimPlaylist] Group presets couldn't be read in full. Copied to group_presets.corrupt
+    [Artist - album / cover|[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]||[Disc %discnumber%]]
+    [Album|[%album%]||[Disc %discnumber%]]
+    [Album artist - album / cover|[%album artist% - ][%album%]|[%album%]|$if2($meta(album artist),$directory_path(%path%))|[Disc %discnumber%]]
+> active
+    0
+> save 0
+    group_presets = {"active_index":0,"presets":[{"group_column":{"display":"front","pattern":"[%album%]"},"header":{"display":"text","pattern":"[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]"},"name":"Artist - album / cover","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]},{"group_column":{"display":"front","pattern":"[%album%]"},"header":{"display":"text","pattern":"[%album%]"},"name":"Album","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]},{"group_column":{"display":"front","pattern":"[%album%]"},"grouping_pattern":"[%album%]|$if2($meta(album artist),$directory_path(%path%))","grouping_pattern_enabled":true,"header":{"display":"text","pattern":"[%album artist% - ][%album%]"},"name":"Album artist - album / cover","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]}],"schema":1}
+    saved yes
+> active
+    0
+== text that is not UTF-8
+> store group_presets {"presets":[{"name":"\xFF"}]}
+> load
+    group_presets.corrupt = {"presets":[{"name":"\xFF"}]}
+    console: [SimPlaylist] Group presets couldn't be read in full. Copied to group_presets.corrupt
+    [Artist - album / cover|[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]||[Disc %discnumber%]]
+    [Album|[%album%]||[Disc %discnumber%]]
+    [Album artist - album / cover|[%album artist% - ][%album%]|[%album%]|$if2($meta(album artist),$directory_path(%path%))|[Disc %discnumber%]]
+> active
+    0
+> save 0
+    group_presets = {"active_index":0,"presets":[{"group_column":{"display":"front","pattern":"[%album%]"},"header":{"display":"text","pattern":"[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]"},"name":"Artist - album / cover","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]},{"group_column":{"display":"front","pattern":"[%album%]"},"header":{"display":"text","pattern":"[%album%]"},"name":"Album","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]},{"group_column":{"display":"front","pattern":"[%album%]"},"grouping_pattern":"[%album%]|$if2($meta(album artist),$directory_path(%path%))","grouping_pattern_enabled":true,"header":{"display":"text","pattern":"[%album artist% - ][%album%]"},"name":"Album artist - album / cover","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]}],"schema":1}
+    saved yes
+== the first copy stays
+> store group_presets [
+> store group_presets.corrupt older
+> load
+    [Artist - album / cover|[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]||[Disc %discnumber%]]
+    [Album|[%album%]||[Disc %discnumber%]]
+    [Album artist - album / cover|[%album artist% - ][%album%]|[%album%]|$if2($meta(album artist),$directory_path(%path%))|[Disc %discnumber%]]
+> save 0
+    group_presets = {"active_index":0,"presets":[{"group_column":{"display":"front","pattern":"[%album%]"},"header":{"display":"text","pattern":"[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]"},"name":"Artist - album / cover","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]},{"group_column":{"display":"front","pattern":"[%album%]"},"header":{"display":"text","pattern":"[%album%]"},"name":"Album","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]},{"group_column":{"display":"front","pattern":"[%album%]"},"grouping_pattern":"[%album%]|$if2($meta(album artist),$directory_path(%path%))","grouping_pattern_enabled":true,"header":{"display":"text","pattern":"[%album artist% - ][%album%]"},"name":"Album artist - album / cover","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]}],"schema":1}
+    saved yes
+== the copy is refused
+> store group_presets [
+> refused group_presets.corrupt
+> load
+    console: [SimPlaylist] Config write error for key: group_presets.corrupt: refused
+    [Artist - album / cover|[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]||[Disc %discnumber%]]
+    [Album|[%album%]||[Disc %discnumber%]]
+    [Album artist - album / cover|[%album artist% - ][%album%]|[%album%]|$if2($meta(album artist),$directory_path(%path%))|[Disc %discnumber%]]
+> save 0
+    console: [SimPlaylist] Config write error for key: group_presets.corrupt: refused
+    saved no
+== the copy is lost
+> store group_presets [
+> lost group_presets.corrupt
+> load
+    [Artist - album / cover|[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]||[Disc %discnumber%]]
+    [Album|[%album%]||[Disc %discnumber%]]
+    [Album artist - album / cover|[%album artist% - ][%album%]|[%album%]|$if2($meta(album artist),$directory_path(%path%))|[Disc %discnumber%]]
+> save 0
+    saved no
+> well
+> save 0
+    group_presets.corrupt = [
+    console: [SimPlaylist] Group presets couldn't be read in full. Copied to group_presets.corrupt
+    group_presets = {"active_index":0,"presets":[{"group_column":{"display":"front","pattern":"[%album%]"},"header":{"display":"text","pattern":"[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]"},"name":"Artist - album / cover","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]},{"group_column":{"display":"front","pattern":"[%album%]"},"header":{"display":"text","pattern":"[%album%]"},"name":"Album","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]},{"group_column":{"display":"front","pattern":"[%album%]"},"grouping_pattern":"[%album%]|$if2($meta(album artist),$directory_path(%path%))","grouping_pattern_enabled":true,"header":{"display":"text","pattern":"[%album artist% - ][%album%]"},"name":"Album artist - album / cover","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]}],"schema":1}
+    saved yes
+== the copy cannot be read
+> store group_presets [
+> unreadable group_presets.corrupt
+> load
+    console: [SimPlaylist] Config read error for key: group_presets.corrupt: no answer
+    [Artist - album / cover|[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]||[Disc %discnumber%]]
+    [Album|[%album%]||[Disc %discnumber%]]
+    [Album artist - album / cover|[%album artist% - ][%album%]|[%album%]|$if2($meta(album artist),$directory_path(%path%))|[Disc %discnumber%]]
+> save 0
+    console: [SimPlaylist] Config read error for key: group_presets.corrupt: no answer
+    saved no
+== a list that cannot be read
+> store group_presets {"presets":[{"name":"One","sorting_pattern":"%path_sort%","header":{"pattern":"[%album%]","display":"text"},"group_column":{"pattern":"[%album%]","display":"front"},"subgroups":[]}],"active_index":0}
+> unreadable group_presets
+> load
+    console: [SimPlaylist] Config read error for key: group_presets: no answer
+    [Artist - album / cover|[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]||[Disc %discnumber%]]
+    [Album|[%album%]||[Disc %discnumber%]]
+    [Album artist - album / cover|[%album artist% - ][%album%]|[%album%]|$if2($meta(album artist),$directory_path(%path%))|[Disc %discnumber%]]
+> active
+    console: [SimPlaylist] Config read error for key: group_presets: no answer
+    0
+> add-once
+    console: [SimPlaylist] Config read error for key: group_presets: no answer
+    stopped
+> save 0
+    console: [SimPlaylist] Config read error for key: group_presets: no answer
+    saved no
+== no store
+> store group_presets {"presets":[{"name":"One","sorting_pattern":"%path_sort%","header":{"pattern":"[%album%]","display":"text"},"group_column":{"pattern":"[%album%]","display":"front"},"subgroups":[]}],"active_index":0}
+> gone
+> load
+    [Artist - album / cover|[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]||[Disc %discnumber%]]
+    [Album|[%album%]||[Disc %discnumber%]]
+    [Album artist - album / cover|[%album artist% - ][%album%]|[%album%]|$if2($meta(album artist),$directory_path(%path%))|[Disc %discnumber%]]
+> active
+    0
+> add-once
+    stopped
+> save 0
+    saved no
+== an empty list
+> store group_presets {"presets":[],"active_index":0}
+> load
+    group_presets.corrupt = {"presets":[],"active_index":0}
+    console: [SimPlaylist] Group presets couldn't be read in full. Copied to group_presets.corrupt
+    [Artist - album / cover|[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]||[Disc %discnumber%]]
+    [Album|[%album%]||[Disc %discnumber%]]
+    [Album artist - album / cover|[%album artist% - ][%album%]|[%album%]|$if2($meta(album artist),$directory_path(%path%))|[Disc %discnumber%]]
+> active
+    0
+> add-once
+    stopped
+> save 0
+    group_presets = {"active_index":0,"presets":[{"group_column":{"display":"front","pattern":"[%album%]"},"header":{"display":"text","pattern":"[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]"},"name":"Artist - album / cover","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]},{"group_column":{"display":"front","pattern":"[%album%]"},"header":{"display":"text","pattern":"[%album%]"},"name":"Album","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]},{"group_column":{"display":"front","pattern":"[%album%]"},"grouping_pattern":"[%album%]|$if2($meta(album artist),$directory_path(%path%))","grouping_pattern_enabled":true,"header":{"display":"text","pattern":"[%album artist% - ][%album%]"},"name":"Album artist - album / cover","sorting_pattern":"%path_sort%","subgroups":[{"display":"text","pattern":"[Disc %discnumber%]"}]}],"schema":1}
+    saved yes
