@@ -16,9 +16,9 @@
 
 #include "IntakeActivityHub.h"
 #include "IntakeAutoScanDriver.h"
-#include "IntakeConfig.h"
+#include "intake/fb2k/IntakeConfig.h"
 #include "IntakeDecoratorProvider.h"
-#include "IntakeNativePath.h"
+#include "intake/fb2k/IntakeNativePath.h"
 #include "IntakeService.h"
 #include "IntakeSetupFlow.h"
 #include "IntakeSwap.h"

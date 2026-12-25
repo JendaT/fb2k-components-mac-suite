@@ -11,7 +11,7 @@
 #include "IntakeActivityHub.h"
 #include "IntakeDecoratorProvider.h"
 #include "IntakeMounts.h"
-#include "IntakeNativePath.h"
+#include "intake/fb2k/IntakeNativePath.h"
 #include "IntakeService.h"
 
 #include "intake/IntakeActivity.h"

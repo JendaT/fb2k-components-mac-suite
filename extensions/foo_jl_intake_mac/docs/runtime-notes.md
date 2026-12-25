@@ -503,7 +503,7 @@ The measurements are in
 [`docs/intake-mac-paths.md`](../../../docs/intake-mac-paths.md) (the S0
 probe, 2026-11-15). What the component does with them:
 
-- **Converted inline on the decorate path** [`src/Integration/IntakeNativePath.h`]:
+- **Converted inline on the decorate path** [`core/intake/fb2k/IntakeNativePath.h`]:
   - foobar2000 stores share tracks as `mac-volume://<UUID>/<path>`.
     `filesystem::g_get_native_path` turns that into `/Volumes/<mount>/<path>`
     in about 1 µs, with no I/O, and is thread-safe. So each row is

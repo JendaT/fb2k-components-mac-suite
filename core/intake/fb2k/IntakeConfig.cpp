@@ -1,77 +1,55 @@
 //
-//  IntakeConfig.mm
+//  IntakeConfig.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeConfig.h"
+#include "intake/fb2k/IntakeConfig.h"
 
+#include "fb2k/SdkServices.h"
 #include "intake/IntakeLog.h"
-#include "intake/IntakeSettingsParse.h"
-#include "intake/IntakeTint.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 namespace config {
 
 namespace {
 
-pfc::string8 fullKey(const char *key) {
-    pfc::string8 out;
-    out << kPrefix << key;
-    return out;
-}
+const char *g_change = "save";  // what a write under way does, for the log
 
-PaletteSettings readPalette() {
-    return paletteFromSettings([](const char *key) { return getInt(key, kTintSettingAbsent); });
+// Leaked on purpose: a setting may be read while static destructors run.
+SettingsStore &store() {
+    static const auto *instance = [] {
+        auto s = fb2kx::makeSettingsStore();
+        s->onFailedWrite([](const std::string &key, std::string_view) {
+            logError(std::string("could not ") + g_change + " the setting " +
+                     key.substr(std::string_view(kPrefix).size()));
+        });
+        return new auto(std::move(s));
+    }();
+    return **instance;
 }
 
 } // anonymous namespace
 
 int64_t getInt(const char *key, int64_t defaultValue) {
-    try {
-        auto store = fb2k::configStore::get();
-        if (!store.is_valid()) return defaultValue;
-        return store->getConfigInt(fullKey(key).c_str(), defaultValue);
-    } catch (...) {
-        return defaultValue;
-    }
+    return store().getInt(storedKey(key), defaultValue);
 }
 
 std::string getString(const char *key, const char *defaultValue) {
-    try {
-        auto store = fb2k::configStore::get();
-        if (!store.is_valid()) return std::string(defaultValue);
-        fb2k::stringRef value = store->getConfigString(fullKey(key).c_str(), defaultValue);
-        return value.is_valid() ? std::string(value->c_str()) : std::string(defaultValue);
-    } catch (...) {
-        return std::string(defaultValue);
-    }
+    return store().getString(storedKey(key), defaultValue);
 }
 
 void setInt(const char *key, int64_t value) {
-    try {
-        auto store = fb2k::configStore::get();
-        if (store.is_valid()) store->setConfigInt(fullKey(key).c_str(), value);
-    } catch (...) {
-        logError(std::string("could not save the setting ") + key);
-    }
+    store().setInt(storedKey(key), value);
 }
 
 void setString(const char *key, const std::string &value) {
-    try {
-        auto store = fb2k::configStore::get();
-        if (store.is_valid()) store->setConfigString(fullKey(key).c_str(), value.c_str());
-    } catch (...) {
-        logError(std::string("could not save the setting ") + key);
-    }
+    store().setString(storedKey(key), value);
 }
 
 void deleteInt(const char *key) {
-    try {
-        auto store = fb2k::configStore::get();
-        if (store.is_valid()) store->deleteConfigInt(fullKey(key).c_str());
-    } catch (...) {
-        logError(std::string("could not reset the setting ") + key);
-    }
+    g_change = "reset";
+    store().erase(storedKey(key));
+    g_change = "save";
 }
 
 int defaultLogLevel() {
@@ -83,35 +61,12 @@ int defaultLogLevel() {
 }
 
 IntakeSettings load() {
-    IntakeSettings s;
-    s.cliPath = trimmedSetting(getString(kCliPath, ""));
-    s.useBundledCli = getInt(kUseBundledCli, 0) != 0;
-    s.bunPath = trimmedSetting(getString(kBunPath, ""));
-    s.rulesDir = trimmedSetting(getString(kRulesDir, ""));
-    int64_t level = getInt(kLogLevel, defaultLogLevel());
-    if (level < 0) level = 0;
-    if (level > 2) level = 2;
-    s.logLevel = static_cast<int>(level);
-    s.decorStats = getInt(kDecorStats, 0) != 0;
-    s.logFile = getInt(kLogFile, 0) != 0;
-    WatchFolderList folders = parseWatchFolders(getString(kWatchFolders, ""));
-    s.watchFolders = std::move(folders.folders);
-    s.ignoredWatchFolders = std::move(folders.ignored);
-    ShareLinkList links = parseShareLinks(getString(kShareLinks, ""));
-    s.shareLinks = std::move(links.links);
-    s.ignoredShareLinks = std::move(links.ignored);
-    s.confirmReject = confirmSetting(getInt(kConfirmReject, kConfirmSettingDefault));
-    s.confirmGc = confirmSetting(getInt(kConfirmGc, kConfirmSettingDefault));
-    s.autoScan = autoScanSetting(getInt(kAutoScan, kAutoScanSettingDefault));
-    PaletteSettings tints = readPalette();
-    s.palette = tints.palette;
-    s.tintProblems = std::move(tints.problems);
-    return s;
+    return load(store(), defaultLogLevel());
 }
 
 IntakePalette loadPalette() {
-    return readPalette().palette;
+    return loadPalette(store());
 }
 
 } // namespace config
-} // namespace intake
+JL_COMPONENT_END

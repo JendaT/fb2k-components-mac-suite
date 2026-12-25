@@ -13,11 +13,12 @@
 #include "IntakeActions.h"
 #include "IntakeActivityHub.h"
 #include "IntakeAutoScanDriver.h"
-#include "IntakeConfig.h"
+#include "intake/fb2k/IntakeConfig.h"
 #include "IntakeDecoratorProvider.h"
 #include "IntakeFieldProvider.h"
 #include "IntakeMounts.h"
-#include "IntakeNativePath.h"
+#include "intake/fb2k/IntakeNativePath.h"
+#include "intake/fb2k/IntakePlatform.h"
 #include "IntakeStatusProvider.h"
 #include "IntakeTagFlow.h"
 
@@ -714,3 +715,11 @@ void serviceTestCli(std::function<void(bool ok, const std::string &text)> comple
 }
 
 } // namespace intake
+
+JL_COMPONENT_BEGIN(intake)
+
+std::chrono::steady_clock::time_point steadyNow() {
+    return std::chrono::steady_clock::now();
+}
+
+JL_COMPONENT_END

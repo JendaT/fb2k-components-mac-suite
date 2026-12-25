@@ -11,7 +11,7 @@
 
 #include "IntakeActions.h"
 #include "IntakeActivityHub.h"
-#include "IntakeConfig.h"
+#include "intake/fb2k/IntakeConfig.h"
 #include "IntakeMounts.h"
 #include "IntakeService.h"
 

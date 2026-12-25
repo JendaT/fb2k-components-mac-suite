@@ -19,6 +19,8 @@
 //     guard costs two atomic loads and two clock reads per mac-volume row.
 //   - Every other scheme (tidal://, soundcloud://, http://, archives, ...)
 //     is no match at once, without calling into the SDK.
+//  Windows has drive and share paths, with "file://" before them or not, and
+//  no mac-volume:// (IntakeItemPath itemPathKind).
 //
 //  Thread-safety: reentrant; `scratch` is the caller's. The guard is
 //  process-wide and thread-safe.
@@ -26,12 +28,11 @@
 
 #pragma once
 
-#include "../Core/IntakeNames.h"
+#include <SDK/foobar2000.h>
+
 #include "intake/IntakeSlowVolumeGuard.h"
-#import "../fb2k_sdk.h"
 
-namespace intake JL_HIDDEN {
-
+JL_COMPONENT_BEGIN(intake)
 
 // The path to match, or nullptr for no match. The result points into `path`
 // or `scratch` and is valid until either changes. `menuBudget` (the context
@@ -53,4 +54,4 @@ const char *intakeNativePath(const char *path, pfc::string_base &scratch,
 // log line ("mount change", "refresh").
 bool resetSlowVolumes(const char *why);
 
-} // namespace intake
+JL_COMPONENT_END

@@ -46,7 +46,7 @@
 #include "IntakeActions.h"
 #include "IntakeDecoratorProvider.h"
 #include "IntakeFieldProvider.h"
-#include "IntakeNativePath.h"
+#include "intake/fb2k/IntakeNativePath.h"
 
 #include "intake/IntakeDecorStats.h"
 #include "intake/IntakeDecorationMap.h"
