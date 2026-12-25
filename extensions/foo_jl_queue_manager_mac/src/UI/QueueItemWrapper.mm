@@ -6,7 +6,7 @@
 //
 
 #import "QueueItemWrapper.h"
-#include "../Core/QueueOperations.h"
+#include "queue_manager/fb2k/QueueOperations.h"
 #include "../Core/CoreNames.h"
 #include "queue_manager/QueueConfig.h"
 

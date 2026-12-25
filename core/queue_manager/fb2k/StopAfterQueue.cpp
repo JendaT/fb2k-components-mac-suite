@@ -1,5 +1,5 @@
 //
-//  StopAfterQueue.mm
+//  StopAfterQueue.cpp
 //  foo_jl_queue_manager
 //
 //  SDK glue for "Stop After Queue": translates queue and playback
@@ -8,27 +8,27 @@
 //  Playback > Stop After Queue menu command.
 //
 
-#import "StopAfterQueue.h"
-#include "../Core/CoreNames.h"
+#include "queue_manager/fb2k/StopAfterQueue.h"
+#include "queue_manager/fb2k/QueueOperations.h"
 #include "queue_manager/fb2k/StoredSettings.h"
-#include "../Core/QueueOperations.h"
 #include "queue_manager/StopAfterQueuePolicy.h"
 
+JL_COMPONENT_BEGIN(queue_manager)
 namespace stop_after_queue {
 
 namespace {
 
-queue_stop::StopAfterQueuePolicy g_policy;
+StopAfterQueuePolicy g_policy;
 
 // Handles kept alive so their pointers stay valid as policy TrackIds
 metadb_handle_ptr g_lastQueuedTrack;  // sole queue item as of the last change
 metadb_handle_ptr g_armedTrack;       // track the policy armed for
 
-queue_stop::TrackId trackId(const metadb_handle_ptr& handle) {
-    return reinterpret_cast<queue_stop::TrackId>(handle.get_ptr());
+TrackId trackId(const metadb_handle_ptr& handle) {
+    return reinterpret_cast<TrackId>(handle.get_ptr());
 }
 
-queue_stop::TrackId nowPlayingId() {
+TrackId nowPlayingId() {
     metadb_handle_ptr playing;
     if (!playback_control::get()->get_now_playing(playing)) return 0;
     // Only identity matters; comparing against g_armedTrack (kept alive)
@@ -36,34 +36,34 @@ queue_stop::TrackId nowPlayingId() {
     return trackId(playing);
 }
 
-void apply(const queue_stop::Actions& actions) {
+void apply(const Actions& actions) {
     auto pc = playback_control::get();
     if (actions.setStopAfterCurrent) pc->set_stop_after_current(true);
     if (actions.clearStopAfterCurrent) pc->set_stop_after_current(false);
     if (actions.disableSetting) {
-        queue_config::settings().setStopAfterQueue(false);
+        settings().setStopAfterQueue(false);
     }
     if (!g_policy.isArmed()) g_armedTrack.release();
 }
 
-queue_stop::StopReason toStopReason(play_control::t_stop_reason reason) {
+StopReason toStopReason(play_control::t_stop_reason reason) {
     switch (reason) {
-        case play_control::stop_reason_eof: return queue_stop::StopReason::EndOfFile;
-        case play_control::stop_reason_starting_another: return queue_stop::StopReason::StartingAnother;
-        case play_control::stop_reason_shutting_down: return queue_stop::StopReason::ShuttingDown;
+        case play_control::stop_reason_eof: return StopReason::EndOfFile;
+        case play_control::stop_reason_starting_another: return StopReason::StartingAnother;
+        case play_control::stop_reason_shutting_down: return StopReason::ShuttingDown;
         case play_control::stop_reason_user:
-        default: return queue_stop::StopReason::User;
+        default: return StopReason::User;
     }
 }
 
 } // namespace
 
 bool isEnabled() {
-    return queue_config::settings().stopAfterQueue();
+    return settings().stopAfterQueue();
 }
 
 void setEnabled(bool enabled) {
-    queue_config::settings().setStopAfterQueue(enabled);
+    settings().setStopAfterQueue(enabled);
     if (!enabled) {
         apply(g_policy.onSettingDisabled(
             nowPlayingId(), playback_control::get()->get_stop_after_current()));
@@ -71,11 +71,11 @@ void setEnabled(bool enabled) {
 }
 
 bool isOnlyOnce() {
-    return queue_config::settings().stopAfterQueueOnce();
+    return settings().stopAfterQueueOnce();
 }
 
 void setOnlyOnce(bool onlyOnce) {
-    queue_config::settings().setStopAfterQueueOnce(onlyOnce);
+    settings().setStopAfterQueueOnce(onlyOnce);
 }
 
 void onQueueChanged(playback_queue_callback::t_change_origin origin) {
@@ -91,7 +91,7 @@ void onQueueChanged(playback_queue_callback::t_change_origin origin) {
 
     auto pc = playback_control::get();
     if (origin == playback_queue_callback::changed_playback_advance && count == 0) {
-        queue_stop::Actions actions = g_policy.onQueueAdvancedToEmpty(isEnabled(), trackId(consumed));
+        Actions actions = g_policy.onQueueAdvancedToEmpty(isEnabled(), trackId(consumed));
         if (g_policy.isArmed()) g_armedTrack = consumed;
         apply(actions);
     } else if (origin == playback_queue_callback::changed_user_added) {
@@ -125,14 +125,14 @@ public:
     }
 
     // Unused callbacks
-    void on_playback_starting(play_control::t_track_command p_command, bool p_paused) override {}
-    void on_playback_seek(double p_time) override {}
-    void on_playback_pause(bool p_state) override {}
-    void on_playback_edited(metadb_handle_ptr p_track) override {}
-    void on_playback_dynamic_info(const file_info& p_info) override {}
-    void on_playback_dynamic_info_track(const file_info& p_info) override {}
-    void on_playback_time(double p_time) override {}
-    void on_volume_change(float p_new_val) override {}
+    void on_playback_starting(play_control::t_track_command, bool) override {}
+    void on_playback_seek(double) override {}
+    void on_playback_pause(bool) override {}
+    void on_playback_edited(metadb_handle_ptr) override {}
+    void on_playback_dynamic_info(const file_info&) override {}
+    void on_playback_dynamic_info_track(const file_info&) override {}
+    void on_playback_time(double) override {}
+    void on_volume_change(float) override {}
 };
 
 FB2K_SERVICE_FACTORY(stop_after_queue_play_callback);
@@ -146,18 +146,15 @@ class stop_after_queue_mainmenu : public mainmenu_commands {
 public:
     t_uint32 get_command_count() override { return 1; }
 
-    GUID get_command(t_uint32 p_index) override {
-        (void)p_index;
+    GUID get_command(t_uint32) override {
         return guid_cmd_stop_after_queue;
     }
 
-    void get_name(t_uint32 p_index, pfc::string_base& p_out) override {
-        (void)p_index;
+    void get_name(t_uint32, pfc::string_base& p_out) override {
         p_out = "Stop After Queue";
     }
 
-    bool get_description(t_uint32 p_index, pfc::string_base& p_out) override {
-        (void)p_index;
+    bool get_description(t_uint32, pfc::string_base& p_out) override {
         p_out = "Stops playback when the last track in the playback queue finishes.";
         return true;
     }
@@ -172,9 +169,7 @@ public:
         return rv;
     }
 
-    void execute(t_uint32 p_index, service_ptr_t<service_base> p_callback) override {
-        (void)p_index;
-        (void)p_callback;
+    void execute(t_uint32, service_ptr_t<service_base>) override {
         setEnabled(!isEnabled());
     }
 };
@@ -184,3 +179,4 @@ static mainmenu_commands_factory_t<stop_after_queue_mainmenu> g_stop_after_queue
 } // namespace
 
 } // namespace stop_after_queue
+JL_COMPONENT_END

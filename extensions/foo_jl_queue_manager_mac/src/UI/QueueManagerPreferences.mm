@@ -10,7 +10,7 @@
 #include "../Core/CoreNames.h"
 #include "queue_manager/QueueConfig.h"
 #include "queue_manager/fb2k/StoredSettings.h"
-#import "../Integration/StopAfterQueue.h"
+#include "queue_manager/fb2k/StopAfterQueue.h"
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Integration/ComponentInfo.h"
 

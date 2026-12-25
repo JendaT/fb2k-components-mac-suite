@@ -5,14 +5,14 @@
 //  Wrapper for SDK queue operations
 //
 
-#include "QueueOperations.h"
-#include "CoreNames.h"
+#include "queue_manager/fb2k/QueueOperations.h"
 #include "queue_manager/QueueConfig.h"
 #include "queue_manager/QueueFormatting.h"
 #include "queue_manager/QueueReorderPlanner.h"
 #include <unordered_map>
 
-namespace queue_ops JL_HIDDEN {
+JL_COMPONENT_BEGIN(queue_manager)
+namespace queue_ops {
 
 titleformat_object::ptr getCompiledScript(const char* formatString) {
     // Main-thread only (see header) and unbounded — acceptable while callers
@@ -123,7 +123,7 @@ void insertFromPlaylist(const std::vector<t_playback_queue_item>& contents,
     }
 
     clear();
-    for (const auto& slot : queue_reorder::planInsert(contents.size(), playlistItems.size(), destRow)) {
+    for (const auto& slot : planInsert(contents.size(), playlistItems.size(), destRow)) {
         if (slot.inserted) {
             addItemFromPlaylist(playlist, playlistItems[slot.index]);
         } else {
@@ -132,11 +132,11 @@ void insertFromPlaylist(const std::vector<t_playback_queue_item>& contents,
     }
 }
 
-std::vector<queue_persist::SavedEntry> captureForPersistence() {
-    std::vector<queue_persist::SavedEntry> result;
+std::vector<SavedEntry> captureForPersistence() {
+    std::vector<SavedEntry> result;
     for (const auto& item : getContentsVector()) {
         if (!item.m_handle.is_valid()) continue;
-        queue_persist::SavedEntry e;
+        SavedEntry e;
         e.path = item.m_handle->get_path();
         e.subsong = item.m_handle->get_subsong_index();
         if (!isOrphanItem(item)) {
@@ -148,7 +148,7 @@ std::vector<queue_persist::SavedEntry> captureForPersistence() {
     return result;
 }
 
-size_t restoreFromPersistence(const std::vector<queue_persist::SavedEntry>& entries) {
+size_t restoreFromPersistence(const std::vector<SavedEntry>& entries) {
     auto db = metadb::get();
     size_t added = 0;
     for (const auto& e : entries) {
@@ -157,8 +157,8 @@ size_t restoreFromPersistence(const std::vector<queue_persist::SavedEntry>& entr
 
         t_playback_queue_item probe;
         probe.m_handle = handle;
-        probe.m_playlist = e.playlist == queue_persist::kNoPlaylist
-            ? queue_config::kOrphanPlaylistIndex : e.playlist;
+        probe.m_playlist = e.playlist == kNoPlaylist
+            ? kOrphanPlaylistIndex : e.playlist;
         probe.m_item = e.item;
 
         if (!isOrphanItem(probe) && isItemValid(probe)) {
@@ -212,7 +212,7 @@ bool isItemValid(const t_playback_queue_item& item) {
 
 bool isOrphanItem(const t_playback_queue_item& item) {
     // Orphan items have m_playlist set to ~0 (SIZE_MAX)
-    return item.m_playlist == queue_config::kOrphanPlaylistIndex;
+    return item.m_playlist == kOrphanPlaylistIndex;
 }
 
 void playQueueFront() {
@@ -253,8 +253,9 @@ pfc::string8 formatDuration(const t_playback_queue_item& item) {
         return result;
     }
 
-    result = queue_format::formatDurationSeconds(item.m_handle->get_length()).c_str();
+    result = formatDurationSeconds(item.m_handle->get_length()).c_str();
     return result;
 }
 
 } // namespace queue_ops
+JL_COMPONENT_END

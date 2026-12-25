@@ -10,8 +10,10 @@
 
 #pragma once
 
-#include <foobar2000/SDK/foobar2000.h>
+#include "common/Base.h"
+#include <SDK/foobar2000.h>
 
+JL_COMPONENT_BEGIN(queue_manager)
 namespace stop_after_queue {
 
 bool isEnabled();
@@ -29,3 +31,4 @@ void onQueueChanged(playback_queue_callback::t_change_origin origin);
 void shutdown();
 
 } // namespace stop_after_queue
+JL_COMPONENT_END

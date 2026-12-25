@@ -8,15 +8,13 @@
 
 #pragma once
 
-#include <foobar2000/SDK/foobar2000.h>
-#include "CoreNames.h"
+#include <SDK/foobar2000.h>
 #include "queue_manager/QueuePersistence.h"
 #include <vector>
 #include <string>
 
-// Hidden: a function that takes a type of core would otherwise be exported with
-// that type in its name. The definitions need the attribute as well.
-namespace queue_ops JL_HIDDEN {
+JL_COMPONENT_BEGIN(queue_manager)
+namespace queue_ops {
 
 // Get a cached compiled titleformat script for a pattern string.
 // Avoids recompiling the same format on every call.
@@ -66,12 +64,12 @@ void insertFromPlaylist(const std::vector<t_playback_queue_item>& contents,
                         const std::vector<size_t>& playlistItems);
 
 // Snapshot the current queue as location + playlist position entries
-std::vector<queue_persist::SavedEntry> captureForPersistence();
+std::vector<SavedEntry> captureForPersistence();
 
 // Append saved entries to the queue. Entries whose playlist position
 // still holds the same track are re-added from the playlist; the rest are
 // added by handle (orphan). Returns the number of entries added.
-size_t restoreFromPersistence(const std::vector<queue_persist::SavedEntry>& entries);
+size_t restoreFromPersistence(const std::vector<SavedEntry>& entries);
 
 // Playlist lookups (thin playlist_manager wrappers so UI code never
 // touches the SDK directly)
@@ -98,3 +96,4 @@ pfc::string8 formatItem(const t_playback_queue_item& item, const char* formatStr
 pfc::string8 formatDuration(const t_playback_queue_item& item);
 
 } // namespace queue_ops
+JL_COMPONENT_END

@@ -7,11 +7,11 @@
 //
 
 #import "QueueCallbackManager.h"
-#import "StopAfterQueue.h"
+#include "queue_manager/fb2k/StopAfterQueue.h"
 #include <foobar2000/SDK/foobar2000.h>
 #include "../Core/CoreNames.h"
 #include "queue_manager/fb2k/StoredSettings.h"
-#include "../Core/QueueOperations.h"
+#include "queue_manager/fb2k/QueueOperations.h"
 #include "queue_manager/QueuePersistence.h"
 
 namespace {
