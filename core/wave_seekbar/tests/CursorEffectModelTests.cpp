@@ -23,21 +23,14 @@ struct Stage {
     WaveformPicture picture{ painter };
     CursorEffectModel effects{ painter };
     CursorEffectModel::Frame f;
+    WaveformLook look;
 
     explicit Stage(int effect) {
         // A pattern of loud and quiet, so sparks have something to burst on
         for (std::size_t i = 0; i < data.blockRms[0].size(); ++i) data.blockRms[0][i] = data.blockRms[1][i] = i % 50 < 10 ? 0.5f : 0.05f;
-        FakeCanvas canvas;
-        WaveformLook look;
         look.style = StyleTwoTone;
         look.tokens = theme::deriveTokens({ 0.9f, 0.6f, 0.2f }, { 0, 0, 0 });
-        WaveformPicture::Frame drawn;
-        drawn.data = &data;
-        drawn.rect = { 0, 8, 400, 84 };
-        drawn.pixelWidth = 800;
-        drawn.pixelHeight = 168;
-        drawn.scale = 2;
-        picture.draw(canvas, drawn, look);
+        show(400, false);
 
         f.effect = effect;
         f.dimming = 0.5;
@@ -54,6 +47,18 @@ struct Stage {
         f.lanes = 2;
         f.waveY = 8;
         f.waveHeight = 84;
+    }
+    // The waveform, `width` points wide
+    void show(double width, bool resizing) {
+        FakeCanvas canvas;
+        WaveformPicture::Frame drawn;
+        drawn.data = &data;
+        drawn.rect = { 0, 8, width, 84 };
+        drawn.pixelWidth = static_cast<std::size_t>(width * 2);
+        drawn.pixelHeight = 168;
+        drawn.scale = 2;
+        drawn.resizing = resizing;
+        picture.draw(canvas, drawn, look);
     }
     const std::vector<DimStep> &draw() {
         effects.draw(f);
@@ -182,6 +187,16 @@ void testCracks() {
     s.picture.drop();
     (void)s.draw();
     CHECK(s.painter.scorched.size() == 3, "no waveform, nothing to crack");
+
+    // The view made narrower by hand: the waveform is drawn at 300 points
+    // from masks 800 pixels wide
+    Stage live(CursorEffectEarthcrusher);
+    live.show(300, true);
+    live.f.width = 300;
+    (void)live.draw();
+    const ScorchPlan &cut = live.painter.scorched[0];
+    CHECK(cut.maskTo == 400, "the cursor is at the same column of the masks");
+    CHECK_NEAR(cut.maskRect.right(), 150.0, 1e-9, "where that column is drawn");
 }
 
 }  // namespace

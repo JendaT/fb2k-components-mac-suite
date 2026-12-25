@@ -37,7 +37,9 @@ struct SceneHost {
     virtual double scale() = 0;                     // pixels per point
     virtual Rect aligned(const Rect &rect) = 0;     // each edge on the closest whole pixel
     virtual Size pixels(Size points) = 0;
-    virtual bool resizing() = 0;                    // the user is at it, more sizes follow
+    // The user is at it, more sizes follow. Until then the picture is only
+    // stretched: the view has to draw once more when the resizing has ended.
+    virtual bool resizing() = 0;
     virtual bool dark() = 0;                        // the appearance
     virtual double now() = 0;                       // seconds, for what moves: finer than Clock's microseconds
     virtual void redraw() = 0;
@@ -51,13 +53,15 @@ struct SceneHost {
     virtual bool altHeld() = 0;                     // Option on the Mac
 };
 
+// The host redraws after the setters and reloads below; only setPhraseGrid, the
+// pointer, the wheel, a pinch and the bar ask for it themselves.
 class SeekbarScene final : private MixerHost {
 public:
     // All of them, and the services, have to outlive it
     SeekbarScene(SceneHost &host, SeekbarPainter &painter, MixerDeck &deck, const Services &services);
     ~SeekbarScene() override;
 
-    // The settings as stored now; the host redraws
+    // The settings as stored now
     void reloadSettings();
     const settings::SeekbarSettings &options() const { return _settings; }
     // The stored colours for the appearance of now
@@ -102,7 +106,9 @@ public:
     void press(const PointerInput &input);
     void drag(Point at);
     void release();
-    // `wheel.dy` above 0: away from the user. False: not for the seekbar.
+    // `dy` above 0: away from the user, zooms in. `dx` above 0: the waveform
+    // moves right, to earlier parts of the track. One notch is 1, not the lines
+    // the system scrolls for it; `precise`: points. False: not for the seekbar.
     bool wheel(const WheelInput &input, Point at);
     bool magnify(double amount, Point at);
 

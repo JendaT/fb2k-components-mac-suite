@@ -71,7 +71,7 @@ struct DotBatch {
 };
 
 // A row of heat, to be scaled up smoothly to pixels and then coloured with
-// fx::FireField::colour
+// fx::FireField::colour: sRGB, premultiplied
 struct HeatRow {
     const std::uint8_t *heat = nullptr;     // columns * rows, top row first
     int columns = 0, rows = 0;

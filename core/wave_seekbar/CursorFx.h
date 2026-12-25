@@ -417,7 +417,7 @@ public:
         ++steps_;
     }
 
-    // Premultiplied RGBA for a heat: clear when cool, then deep red,
+    // Premultiplied sRGB, RGBA, for a heat: clear when cool, then deep red,
     // orange, yellow, nearly white at the hottest
     static const std::array<uint8_t, 4>& colour(uint8_t heat) {
         static const std::array<std::array<uint8_t, 4>, 256> table = [] {

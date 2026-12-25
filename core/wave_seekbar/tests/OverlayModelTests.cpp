@@ -137,6 +137,12 @@ void testMarks() {
     overlay::drawLoop(l.f, { 10.0, 12.0 });
     CHECK(l.canvas.fills(kLoopRgb).size() == 2 && l.canvas.fills(kLoopRgb)[0].x == 0, "its start out of view");
     l.canvas.marks.clear();
+    l.f.zoom = { .zoom = 4.0, .start = 0.02 };
+    overlay::drawLoop(l.f, { 10.0, 12.0 });
+    const auto cut = l.canvas.fills(kLoopRgb);
+    CHECK(cut.size() == 2 && cut[0].right() == 400 && cut[1].x == cut[0].x, "its end out of view: no edge there");
+    l.canvas.marks.clear();
+    l.f.zoom = { .zoom = 4.0, .start = 0.26 };
     overlay::drawLoop(l.f, { 1.0, 2.0 });
     CHECK(l.canvas.marks.empty(), "all of it out of view");
 }
@@ -184,6 +190,32 @@ void testPhrases() {
     CHECK(layer.beatsAsked() == 16 && layer.beatsDrawn() == 32, "fewer where they would crowd");
     layer.setGrid(nullptr);
     CHECK(layer.lineAt(0).empty() && layer.summary().empty(), "another track");
+}
+
+void testPhrasesFollowing() {
+    TEST_CASE("phrases of a new grid");
+    Stage s;
+    Lines log;
+    PhraseGrid grid = gridWith({ 0, 0, 0, 0, 0 });
+    // From 20 s on 150 BPM
+    jl_grid_section late{};
+    late.start_seconds = late.anchor_seconds = 20.0;
+    late.bpm = 150.0;
+    late.phrase_phase_bars = -1;
+    late.first_bar = 10;
+    late.bar_count = 12;
+    grid.sections = { jl_master_section(grid.summary, 10), late };
+    grid.sectionBars.assign(22, grid.bars[0]);
+    overlay::PhraseLayer layer;
+    layer.setGrid(&grid);
+    layer.configure(true, 16, true, false);
+    layer.draw(s.f, log);
+    CHECK(joined(layer.lineAt(240)).starts_with("Phrase 4 ") && layer.lineAt(264).empty(), "on the master");
+    CHECK(joined(layer.summary()) == "  Grid 120.00 BPM · 100% locked", joined(layer.summary()).c_str());
+    layer.configure(true, 16, true, true);      // nothing else has changed
+    layer.draw(s.f, log);
+    CHECK(joined(layer.lineAt(264)).starts_with("Phrase 2 ") && layer.lineAt(240).empty(), joined(layer.lineAt(264)).c_str());
+    CHECK(joined(layer.summary()) == "  Grid 120.00 BPM · 2 grids · 100% locked", joined(layer.summary()).c_str());
 }
 
 void testSummary() {
@@ -300,6 +332,7 @@ int main() {
     testCursor();
     testMarks();
     testPhrases();
+    testPhrasesFollowing();
     testSummary();
     testReadout();
     testBarAndMenus();

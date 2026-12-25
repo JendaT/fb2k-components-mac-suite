@@ -92,6 +92,8 @@ struct Stage {
         set(kKeyLevelScale, 0);
         set(kKeyTextSize, 10);
         for (const auto &[key, value] : stored) set(key, value);
+        // Loud and quiet in turn, so the effects have beats to show
+        for (std::size_t i = 0; i < data.blockRms[0].size(); ++i) data.blockRms[0][i] = data.blockRms[1][i] = i % 50 < 10 ? 0.5f : 0.05f;
         scene = std::make_unique<SeekbarScene>(host, painter, deck, services);
         host.reload = [this] { if (scene) scene->reloadSettings(); };
         scene->setHaveBeatGrids(true);
@@ -183,9 +185,13 @@ void testClicks() {
     s.scene->setPosition(0.95);
     CHECK(s.scene->step(5) && s.scene->step(-5) && s.host.seeks[4] == 40.0, "steps for accessibility");
     CHECK_NEAR(s.host.seeks[5], 33.0, 1e-9, "back by five seconds");
+    s.scene->setPosition(42.0 / 40);
+    CHECK(s.scene->step(-5) && s.scene->step(5), "playback beyond the stored length");
+    CHECK_NEAR(s.host.seeks[6], 37.0, 1e-9, "five seconds back from there");
+    CHECK(s.host.seeks[7] == 40.0, "forward to the end");
     s.scene->setDuration(0);
     s.click({ 138, 60 });
-    CHECK(!s.scene->step(5) && s.host.seeks.size() == 6, "no track");
+    CHECK(!s.scene->step(5) && s.host.seeks.size() == 8, "no track");
 }
 
 void testZoom() {
@@ -197,6 +203,10 @@ void testZoom() {
     CHECK(s.scene->wheel({ .dy = 4, .momentum = true }, { 150, 60 }) && s.scene->view().range().zoom == 2.0, "momentum doesn't");
     CHECK(s.scene->wheel({ .dx = -30, .precise = true }, { 150, 60 }), "pans");
     CHECK_NEAR(s.scene->view().range().start, 0.15, 1e-9, "with the fingers");
+    CHECK(s.scene->wheel({ .dx = 30, .precise = true }, { 150, 60 }), "and back");
+    CHECK_NEAR(s.scene->view().range().start, 0.125, 1e-9, "above 0: the waveform to the right");
+    CHECK(s.scene->wheel({ .dx = -3 }, { 150, 60 }), "three notches");
+    CHECK_NEAR(s.scene->view().range().start, 0.15, 1e-9, "ten points each");
     CHECK(s.scene->magnify(std::log(2.0), { 0, 60 }), "pinched");
     CHECK_NEAR(s.scene->view().range().zoom, 4.0, 1e-9, "twice as far");
 
@@ -213,6 +223,13 @@ void testZoom() {
     s.set(kKeyZoomEnabled, 0);
     s.scene->reloadSettings();
     CHECK(!s.scene->magnify(1, { 0, 0 }) && s.scene->view().range().zoom == 1.0, "switched off");
+    s.set(kKeyZoomEnabled, 1);
+    s.scene->reloadSettings();
+    CHECK(s.scene->magnify(1, { 0, 0 }) && s.scene->view().range().zoomed(), "and on");
+    s.scene->setWaveform(&s.data);
+    CHECK(s.scene->view().range().zoomed(), "the same track analysed further");
+    s.scene->setWaveform(nullptr);
+    CHECK(!s.scene->view().range().zoomed(), "another track");
 }
 
 void testFollowing() {
@@ -232,11 +249,62 @@ void testFollowing() {
     (void)s.draw();
     CHECK(s.painter.masksMade == made, "moved");
 
+    s.set(kKeyZoomFollow, FollowNone);
+    s.scene->reloadSettings();
+    s.scene->setPosition(0.3);
+    CHECK(s.scene->view().range().acrossOf(0.3) < 0.0, "left behind");
+    s.set(kKeyZoomFollow, FollowCentre);
+    s.scene->reloadSettings();
+    CHECK_NEAR(s.scene->view().range().acrossOf(0.3), 0.5, 1e-3, "centred as soon as it is chosen");
+
     s.set(kKeyZoomFollow, FollowCursor);
     s.scene->reloadSettings();
     s.click({ 450, 60 });
     s.scene->setPosition(s.host.seeks.back() / 40.0);
     CHECK_NEAR(s.scene->view().range().acrossOf(s.scene->position()), 0.75, 1e-3, "stays where it was clicked");
+}
+
+void testTextSize() {
+    TEST_CASE("text size");
+    Stage s({ { kKeyTimeRuler, 1 } });
+    CHECK(s.draw().find("0:00")->font.size == 10 && s.scene->waveformRect().y == 30, "10 pt");
+    s.set(kKeyTextSize, 16);
+    s.scene->reloadSettings();
+    CHECK(s.draw().find("0:00")->font.size == 16 && s.scene->waveformRect().y == 43, "16 pt, the ruler higher with it");
+}
+
+// What makes the masks anew, beside a new size or zoom
+void testRebuilds() {
+    TEST_CASE("rebuilds");
+    Stage s({ { kKeyWaveformStyle, StyleTwoTone }, { kKeyDisplayMode, ChannelsMono } });
+    const auto made = [&] {
+        const int before = s.painter.masksMade;
+        (void)s.draw();
+        return s.painter.masksMade > before;
+    };
+    CHECK(made() && !made(), "once");
+    s.set(kKeyDisplayMode, ChannelsStereo);
+    s.scene->reloadSettings();
+    CHECK(made() && !made(), "two lanes");
+    s.set(kKeyDisplayMode, ChannelsSplit);
+    s.scene->reloadSettings();
+    CHECK(made() && !made(), "split");
+
+    WaveformDetail detail;
+    detail.channelCount = 2;
+    detail.sampleRate = 8000;
+    detail.blockFrames = 40;
+    detail.frames = 320000;
+    for (int ch = 0; ch < 2; ++ch) {
+        detail.blockMin[ch].assign(8000, -8000);
+        detail.blockMax[ch].assign(8000, 8000);
+        detail.blockRms[ch].assign(8000, 8000);
+    }
+    CHECK(detail.matches(s.data), "of this track");
+    s.scene->setDetail(&detail);
+    CHECK(made(), "fine detail");
+    s.scene->setDetail(&detail);
+    CHECK(!made(), "the same again");
 }
 
 void testBar() {
@@ -258,6 +326,18 @@ void testBar() {
     CHECK(s.draw().find("0:10.50"), "shows the beat a click goes to");
     s.click({ 155, 60 });
     CHECK_NEAR(s.host.seeks.back(), 10.5, 1e-9, "and goes there");
+    s.scene->press({ { 155, 60 } });
+    s.scene->drag({ 200, 60 });
+    CHECK(s.draw().find("0:13.50") && !s.draw().find("0:10.50"), "the line goes along with a drag");
+    s.scene->drag({ 155, 60 });
+    s.scene->release();
+    // The grid goes and comes back while the mouse is down
+    s.scene->setPhraseGrid(nullptr);
+    s.scene->press({ { 300, 60 } });
+    s.scene->setPhraseGrid(&s.grid);
+    s.scene->drag({ 155, 60 });
+    s.scene->release();
+    CHECK(s.host.seeks[s.host.seeks.size() - 2] == 20.0 && s.host.seeks.back() == 10.5, "a new click knows nothing of the last drag's beat");
 
     s.click(loop);
     CHECK(s.scene->mixer().loop().active(), "loops");
@@ -340,6 +420,46 @@ void testChanges() {
     CHECK(!s.scene->changesAt(1), "no track");
 }
 
+void testEffectsTrack() {
+    TEST_CASE("effects and the track");
+    Stage s({ { kKeyCursorEffect, CursorEffectParticles } });
+    s.scene->setPosition(0.5);
+    const auto sparks = [&] {
+        s.painter.dotted.clear();
+        (void)s.draw();
+        std::size_t n = 0;
+        for (const auto &batches : s.painter.dotted) for (const DotBatch &b : batches) n += b.dots.size();
+        return n;
+    };
+    CHECK(sparks() > 0, "off its beats");
+    for (auto &rms : s.data.blockRms) std::ranges::fill(rms, 0.0f);
+    s.scene->setWaveform(&s.data);
+    CHECK(sparks() == 0, "a silent track, even at the same address");
+}
+
+void testEffectsSections() {
+    TEST_CASE("effects in a section");
+    Stage s({ { kKeyCursorEffect, CursorEffectPulse }, { kKeyBpmSync, 1 }, { kKeyPlayedDimming, 100 }, { kKeyPhraseFollowGrid, 1 } });
+    // From 20 s on 150 BPM instead of 120
+    jl_grid_section late{};
+    late.start_seconds = late.anchor_seconds = 20.0;
+    late.bpm = 150.0;
+    late.first_bar = 10;
+    late.bar_count = 12;
+    s.grid.sections = { jl_master_section(s.grid.summary, 10), late };
+    s.grid.sectionBars.assign(22, s.grid.bars[0]);
+    s.scene->setPhraseGrid(&s.grid);
+    s.scene->setPlaying(true);
+    s.scene->setPosition(20.2 / 40);
+    (void)s.draw();
+    CHECK_NEAR(s.painter.steps[0].alpha, 0.3, 1e-6, "between two of the section's beats");
+    s.set(kKeyPhraseFollowGrid, 0);
+    s.scene->reloadSettings();
+    s.scene->setPosition(20.25 / 40);
+    (void)s.draw();
+    CHECK_NEAR(s.painter.steps[0].alpha, 0.3, 1e-6, "of the master's");
+}
+
 void testEffectsClock() {
     TEST_CASE("effects on the beat");
     Stage s({ { kKeyCursorEffect, CursorEffectPulse }, { kKeyBpmSync, 1 }, { kKeyPlayedDimming, 100 } });
@@ -370,10 +490,14 @@ int main() {
     testClicks();
     testZoom();
     testFollowing();
+    testTextSize();
+    testRebuilds();
     testBar();
     testMenus();
     testAnalytics();
     testChanges();
+    testEffectsTrack();
+    testEffectsSections();
     testEffectsClock();
     return testsupport::summarize("SeekbarSceneTests");
 }
