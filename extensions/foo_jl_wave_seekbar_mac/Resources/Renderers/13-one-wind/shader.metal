@@ -1,5 +1,6 @@
 // One Wind. A meadow: every blade is one moment of the track. Units are device pixels.
-// state[0] = (height norm, sim threshold, sim top, activity), state[2..13] = gusts (pos 0..1, track time, strength, seed)
+// state[0] = (height norm, sim threshold, sim top, activity), state[1] = (height exponent, full loudness, busy, -),
+// state[2..13] = gusts (pos 0..1, track time, strength, seed), state[14] = gale, state[15].x = 1 once the track's own scale is known
 constant uint NROW = 6144;       // blades per depth row, 4 rows
 constant int GUSTS = 12;
 constant float CRLO = 0.36, CRHI = 0.5;
@@ -30,28 +31,33 @@ static float dropAt(texture2d<float> track, float T, float dur, float hiL) {
 // ---------------------------------------------------------------- state: one thread
 kernel void stepState(constant U& u [[buffer(0)]], const device float4* fine [[buffer(4)]], const device float4* segs [[buffer(5)]], device float4* st [[buffer(8)]],
                       texture2d<float> track [[texture(0)]], texture2d<float> ssm [[texture(2)]]) {
-    // 95th percentile of the peaks sets the meadow's height
-    int cnt[32]; for (int i = 0; i < 32; ++i) cnt[i] = 0;
-    for (int i = 0; i < 512; ++i) {
-        float4 l = track.read(uint2(i * 8 + 3, 0)), r = track.read(uint2(i * 8 + 3, 1));
-        float pk = max(max(abs(l.x), abs(l.y)), max(abs(r.x), abs(r.y)));
-        cnt[clamp(int(pk * 32), 0, 31)]++;
+    // The track's own scale never changes: read it once
+    float norm = st[0].x, gam = st[1].x, hiL = st[1].y;
+    if (st[15].x < 0.5) {
+        // 95th percentile of the peaks sets the meadow's height
+        int cnt[32]; for (int i = 0; i < 32; ++i) cnt[i] = 0;
+        for (int i = 0; i < 512; ++i) {
+            float4 l = track.read(uint2(i * 8 + 3, 0)), r = track.read(uint2(i * 8 + 3, 1));
+            float pk = max(max(abs(l.x), abs(l.y)), max(abs(r.x), abs(r.y)));
+            cnt[clamp(int(pk * 32), 0, 31)]++;
+        }
+        int acc = 0, bin = 31; for (; bin > 0; --bin) { acc += cnt[bin]; if (acc >= 26) break; }
+        norm = 1.0 / max((float(bin) + 0.5) / 32.0, 0.04);
+        // 95th percentile of the loudness: the height of a full-grown stretch
+        for (int i = 0; i < 32; ++i) cnt[i] = 0;
+        for (int i = 0; i < 512; ++i) cnt[clamp(int(track.read(uint2(i * 8 + 3, 5)).x * 32), 0, 31)]++;
+        int hb = 31; acc = 0; for (; hb > 0; --hb) { acc += cnt[hb]; if (acc >= 26) break; }
+        hiL = max((float(hb) + 0.5) / 32.0, 0.05);
+        int mb = 0; acc = 0; for (; mb < 31; ++mb) { acc += cnt[mb]; if (acc >= 256) break; }
+        // contrast: the exponent that puts the median loudness at half height (flat, loud tracks get expanded)
+        gam = clamp(log(0.5) / log(clamp((float(mb) + 0.5) / (float(hb) + 0.5), 0.05, 0.95)), 0.7, 1.9);
+        st[15].x = 1;
     }
-    int acc = 0, bin = 31; for (; bin > 0; --bin) { acc += cnt[bin]; if (acc >= 26) break; }
-    float norm = 1.0 / max((float(bin) + 0.5) / 32.0, 0.04);
     // similarity of now to the whole track: only the best third may bow
     float m = 0, m2 = 0;
     for (int i = 0; i < 128; ++i) { float s = ssm.sample(smp, float2((float(i) + 0.5) / 128, u.pos), level(0)).x; m += s; m2 += s * s; }
     m /= 128; float sd = sqrt(max(m2 / 128 - m * m, 0.0));
     float thr = max(u.p2, m + 0.4 * sd), top = thr + max(0.03, 0.8 * sd);
-    // 95th percentile of the loudness: the height of a full-grown stretch
-    for (int i = 0; i < 32; ++i) cnt[i] = 0;
-    for (int i = 0; i < 512; ++i) cnt[clamp(int(track.read(uint2(i * 8 + 3, 5)).x * 32), 0, 31)]++;
-    int hb = 31; acc = 0; for (; hb > 0; --hb) { acc += cnt[hb]; if (acc >= 26) break; }
-    float hiL = max((float(hb) + 0.5) / 32.0, 0.05);
-    int mb = 0; acc = 0; for (; mb < 31; ++mb) { acc += cnt[mb]; if (acc >= 256) break; }
-    // contrast: the exponent that puts the median loudness at half height (flat, loud tracks get expanded)
-    float gam = clamp(log(0.5) / log(clamp((float(mb) + 0.5) / (float(hb) + 0.5), 0.05, 0.95)), 0.7, 1.9);
     float act = st[0].w + (u.playing - st[0].w) * (1 - exp(-u.dt * 5));
     st[0] = float4(norm, thr, top, act);
     // the latest onsets before now, each a gust. Stateless: a scan of the fine frames.
@@ -137,13 +143,20 @@ kernel void spring(constant U& u [[buffer(0)]], const device float4* st [[buffer
 }
 
 // ---------------------------------------------------------------- blades
-struct Blade { float2 root; float L, phi0, kappa, hw0, x01, played, theta, bass, cen, h1, h2, keep, lamp, loud, part, like, kind; };
+inline float3 bladeHash(uint id) { return hash3(id * 2654435761u + 17u); }
+inline bool grows(constant U& u, uint id) { return bladeHash(id).z < u.p0 * clamp(u.w / 4000.0, 0.2, 1.0); }
+// Which blades grow at this density and width, in the order they are drawn: back row first
+kernel void choose(constant U& u [[buffer(0)]], device ushort* order [[buffer(8)]], device uint* count [[buffer(9)]]) {
+    uint n = 0;
+    for (uint row = 4; row-- > 0;) for (uint j = 0; j < NROW; ++j) { uint id = row * NROW + j; if (grows(u, id)) order[n++] = ushort(id); }
+    count[0] = 14; count[1] = n;
+}
+struct Blade { float2 root; float L, phi0, kappa, hw0, x01, played, theta, bass, cen, h1, h2, lamp, loud, part, like, kind; };
 
 static Blade mkBlade(constant U& u, const device float4* st, texture2d<float> track, texture2d<float> bend, uint row, uint j) {
     Blade b; uint id = row * NROW + j; float S = unitS(u);
-    float3 hs = hash3(id * 2654435761u + 17u);
+    float3 hs = bladeHash(id);
     b.h1 = hs.x; b.h2 = hs.y;
-    b.keep = hs.z < u.p0 * clamp(u.w / 4000.0, 0.2, 1.0) ? 1 : 0;
     b.x01 = (float(j) + 0.5 + (hash1(id ^ 0xABCD1234u) - 0.5) * 1.8) / float(NROW);
     float xp = b.x01 * u.w;
     float4 r0 = trow(track, b.x01, 0), r1 = trow(track, b.x01, 1), r2 = trow(track, b.x01, 2), r3 = trow(track, b.x01, 3), r5 = trow(track, b.x01, 5);
@@ -223,12 +236,9 @@ static float3 bladeCol(constant U& u, Blade b, uint row, float s) {
 }
 
 struct BV { float4 position [[position]]; float3 col; float c; float hw; float s; float side [[flat]]; };
-vertex BV bladeV(uint vid [[vertex_id]], uint iid [[instance_id]], constant U& u [[buffer(0)]], const device float4* st [[buffer(8)]],
+vertex BV bladeV(uint vid [[vertex_id]], uint iid [[instance_id]], constant U& u [[buffer(0)]], const device float4* st [[buffer(8)]], const device ushort* order [[buffer(9)]],
                  texture2d<float> track [[texture(0)]], texture2d<float> bend [[texture(8)]]) {
-    BV o; o.position = float4(2, 2, 0, 1); o.col = 0; o.c = 0; o.hw = 0; o.s = 0; o.side = 0;
-    uint row = 3 - iid / NROW, j = iid % NROW;                         // back row first
-    Blade b = mkBlade(u, st, track, bend, row, j);
-    if (b.keep < 0.5) return o;
+    BV o; uint id = order[iid], row = id / NROW; Blade b = mkBlade(u, st, track, bend, row, id % NROW);
     float s = float(vid >> 1) / 6.0, sd = (vid & 1) ? 1.0 : -1.0;
     float phi = b.phi0 + b.kappa * s;
     float2 p = bladeAt(b, s), n = float2(cos(phi), sin(phi));
@@ -274,8 +284,9 @@ vertex FV flowerV(uint vid [[vertex_id]], uint iid [[instance_id]], constant U& 
     float3 hs = hash3(iid * 747796405u + 5u);
     uint row = iid % 3; float x01 = (float(iid) + hs.x) / 4096.0;
     uint j = min(uint(x01 * float(NROW)), NROW - 1);
-    Blade b = mkBlade(u, st, track, bend, row, j);
-    if (b.keep < 0.5 || b.part > 0.3) return o;
+    uint id = row * NROW + j;
+    if (!grows(u, id)) return o;
+    Blade b = mkBlade(u, st, track, bend, row, j); if (b.part > 0.3) return o;
     float4 r4 = trow(track, b.x01, 4), r3 = trow(track, b.x01, 3);
     float tonal = r4.z;
     bool flower = tonal > 0.35 && hs.y < tonal * u.p3 * 0.62;

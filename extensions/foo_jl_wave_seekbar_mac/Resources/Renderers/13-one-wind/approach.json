@@ -14,11 +14,16 @@
     {"name": "bend", "size": [2048, 4], "format": "rgba16f", "pingpong": true},
     {"name": "grass", "scale": [1, 1], "format": "rgba16f", "mip": true}
   ],
-  "buffers": [ {"name": "state", "count": 16, "stride": 16} ],
+  "buffers": [
+    {"name": "state", "count": 16, "stride": 16},
+    {"name": "order", "count": 24576, "stride": 2},
+    {"name": "bladeCount", "count": 2, "stride": 4}
+  ],
   "passes": [
     {"type": "compute", "fn": "stepState", "threads": [1, 1], "buf": ["state"]},
     {"type": "compute", "fn": "spring", "threads": [2048, 4], "tex": ["bend", "bend.next"], "buf": ["state"]},
-    {"type": "draw", "vs": "bladeV", "fs": "bladeF", "prim": "triangleStrip", "count": 14, "instances": 24576, "target": "grass", "blend": "premul", "clear": true, "tex": ["bend"], "buf": ["state"]},
+    {"type": "compute", "fn": "choose", "threads": [1, 1], "buf": ["order", "bladeCount"], "settles": 1},
+    {"type": "draw", "vs": "bladeV", "fs": "bladeF", "prim": "triangleStrip", "count": 14, "instances": 24576, "counts": "bladeCount", "target": "grass", "blend": "premul", "clear": true, "tex": ["bend"], "buf": ["state", "order"]},
     {"type": "draw", "vs": "flowerV", "fs": "flowerF", "prim": "triangleStrip", "count": 4, "instances": 4096, "target": "grass", "blend": "premul", "tex": ["bend"], "buf": ["state"]},
     {"type": "draw", "vs": "seedV", "fs": "seedF", "prim": "triangleStrip", "count": 4, "instances": 104, "target": "grass", "blend": "premul", "buf": ["state"]},
     {"type": "draw", "vs": "petalV", "fs": "petalF", "prim": "triangleStrip", "count": 4, "instances": 640, "target": "grass", "blend": "premul", "buf": ["state"]},

@@ -43,7 +43,9 @@ and the same gust bows every other passage of the song that sounds like now.
 ## Technique
 - `bend` rgba16f 2048x4 ping-pong: angle, angular velocity, eased similarity. `spring` integrates a damped
   oscillator with the exact solution for the step (frame-rate independent), clamped, NaN-guarded.
-- `bladeV`: 24576 instances x 14 vertices, back row first, premultiplied alpha. A blade is a circular arc
+- `stepState` reads the height and loudness percentiles of the track once (`state[15].x`). `choose` lists the blades that
+  grow at this density and width, once per change; only those are drawn (`counts`).
+- `bladeV`: up to 24576 instances x 14 vertices, back row first, premultiplied alpha. A blade is a circular arc
   (start angle + constant curvature), so its length never changes when it bends. Width tapers; fragment alpha is
   analytic coverage, with a fold along the midrib (left half lit, right half shaded).
 - `flowerV` 4096 quads at the tips of real blades (same blade function), `seedV` 104 quads.
