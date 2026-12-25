@@ -13,8 +13,9 @@
 //  that is not an object with an absolute string `path` is skipped and
 //  counted. Absolute is what the style says: on Windows a drive or a share.
 //  A folder skipped here is missing from the check that keeps tag writes out
-//  of the income folders (IntakeTagAddress). `name` is optional (empty when absent), `exists` defaults to
-//  true when absent or not a boolean. Unknown fields are ignored (doc 03).
+//  of the income folders (IntakeTagAddress).
+//  `name` is optional (empty when absent), `exists` defaults to true when
+//  absent or not a boolean. Unknown fields are ignored (doc 03).
 //  A folder that does not exist is still watched: it may appear later.
 //
 //  Thread-safety: pure.
