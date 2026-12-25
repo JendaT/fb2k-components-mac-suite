@@ -18,6 +18,7 @@ source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 
 core_begin -O1
 
+FLAGS=()
 # compile <Name> <fixtures folder> <sources below src, or whole paths>...: Tests/<Name>Tests.mm with those sources
 TESTS=()
 compile() {
@@ -30,7 +31,7 @@ compile() {
     echo "==> Compiling unit tests ($name)..."
     # The renamed function keeps the database out of the user's folders; the test that needs it defines it.
     core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall -DJL_OBJC_PREFIX=foo_jl_biography \
-        -DNSSearchPathForDirectoriesInDomains=BiographyTestFolders "-DJL_FIXTURES=\"$fixtures\"" \
+        -DNSSearchPathForDirectoriesInDomains=BiographyTestFolders "-DJL_FIXTURES=\"$fixtures\"" ${FLAGS[@]+"${FLAGS[@]}"} \
         "$PROJECT_DIR/Tests/${name}Tests.mm" "${sources[@]}" "$CORE_ROOT/shared/mac/MacBridge.mm" \
         -framework Cocoa -framework QuartzCore -framework ImageIO -framework CoreServices \
         -o "$TEST_BUILD_DIR/$name"
@@ -46,9 +47,13 @@ compile ArtistGalleryData "$PROJECT_DIR/Tests/fixtures" "${GALLERY[@]}"
 compile RecordedBehaviour "$CORE_FIXTURES" "${LOOKUP[@]}"
 compile Lookup "$CORE_FIXTURES" Core/ArtistGalleryCoordinator.mm Core/ArtistImageCache.mm "${LOOKUP[@]}"
 # Without ArtistImageCache: the test has one that downloads nothing.
-compile ViewLayout "$CORE_FIXTURES" UI/ArtistGalleryView.mm UI/BiographyContentView.mm UI/BiographyEmptyView.mm \
-    UI/BiographyErrorView.mm UI/BiographyLoadingView.mm UI/LightboxWindowController.mm Core/ArtistImage.mm \
-    Core/BiographyData.mm
+VIEWS=(UI/ArtistGalleryView.mm UI/BiographyContentView.mm UI/BiographyEmptyView.mm UI/BiographyErrorView.mm
+    UI/BiographyLoadingView.mm)
+compile ViewLayout "$CORE_FIXTURES" "${VIEWS[@]}" UI/LightboxWindowController.mm Core/ArtistImage.mm Core/BiographyData.mm
+# The whole panel, with a foobar2000 of its own: Tests/FakeSdk.
+FLAGS=(-I "$PROJECT_DIR/Tests/FakeSdk")
+compile Panel "$CORE_FIXTURES" Integration/Main.mm UI/BiographyController.mm "${VIEWS[@]}" Core/ArtistGalleryCoordinator.mm \
+    Core/BiographyCallbackManager.mm Core/BiographyRequest.mm "${LOOKUP[@]}"
 
 echo "==> Running unit tests..."
 for test in "${TESTS[@]}"; do
