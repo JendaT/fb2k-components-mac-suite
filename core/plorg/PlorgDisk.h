@@ -37,7 +37,8 @@ struct PlorgDisk {
     // In one step, also over a file that is read-only; a link at `to` is
     // replaced, not followed.
     virtual Status replace(const std::string &from, const std::string &to) = 0;
-    // To the disk itself: a file's contents, or the names in a folder.
+    // To the disk itself: a file's contents, also of one that is read-only, or
+    // the names in a folder.
     virtual Status flush(const std::string &path) = 0;
 };
 

@@ -8,6 +8,7 @@
 
 #include "common/tests/Check.h"
 #include "plorg/TraktorCollectionFile.h"
+#include "plorg/tests/DiskChecks.h"
 #include "plorg/tests/FakeDisk.h"
 
 #include <algorithm>
@@ -74,6 +75,25 @@ TEST(works) {
     CHECK(s.stamp != s.request.expectedStamp);
     CHECK(!s.leftovers());
     CHECK(s.files.stat(kBak).value().modified == jl::WallTime(std::chrono::seconds(kNow)));
+}
+
+// A backup reaches the disk before it takes the place of an older one.
+TEST(orderOnTheDisk) {
+    Stage s;
+    CHECK(s.run());
+    const std::vector<std::string> wanted = {
+        "flush " + kBackups + "/collection.nml.new", "replace " + kBak + "2", "replace " + kBak,
+        "replace " + kPath, "flush /docs/Traktor 4.5.1",
+    };
+    CHECK(s.disk.done == wanted);
+}
+
+TEST(diskKeepsItsWord) {
+    jl::MemoryFiles files;
+    plorg_tests::FakeDisk disk(files);
+    files.addFolder("/disk");
+    const auto markReadOnly = [&](const std::string &path) { files.setInfo(path, [](jl::FileInfo &i) { i.readOnly = true; }); };
+    for (const std::string &problem : plorg_tests::diskProblems(files, disk, "/disk", markReadOnly, jl::path::Style::Posix)) CHECK_EQ(problem, "");
 }
 
 // One call fails, whichever it is: the collection is the old one, or all of the

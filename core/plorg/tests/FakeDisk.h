@@ -3,7 +3,8 @@
 //  foo_plorg
 //
 //  PlorgDisk on MemoryFiles. Each call here is one call or more there, so
-//  MemoryFiles::failCall() reaches every step.
+//  MemoryFiles::failCall() reaches every step. `done` lists what was flushed and
+//  replaced, in that order.
 //
 
 #pragma once
@@ -14,6 +15,7 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace plorg_tests {
 
@@ -38,13 +40,20 @@ public:
         return std::unique_ptr<NewFile>(new Made(_files, path, like.value().readOnly));
     }
 
-    jl::Status replace(const std::string &from, const std::string &to) override { return _files.rename(from, to, true); }
+    jl::Status replace(const std::string &from, const std::string &to) override {
+        const jl::Status renamed = _files.rename(from, to, true);
+        if (renamed) done.push_back("replace " + to);
+        return renamed;
+    }
 
     jl::Status flush(const std::string &path) override {
         const jl::Result<jl::FileInfo> info = _files.stat(path);
         if (!info) return info.error();
+        done.push_back("flush " + path);
         return std::monostate{};
     }
+
+    std::vector<std::string> done;
 
 private:
     class Made final : public NewFile {

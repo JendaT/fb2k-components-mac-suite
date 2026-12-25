@@ -18,6 +18,7 @@
 #include "common/Numbers.h"
 #include "common/tests/Check.h"
 #include "plorg/LinkStore.h"
+#include "plorg/TraktorNml.h"
 #include "plorg/TraktorSync.h"
 #include "plorg/tests/FakeDisk.h"
 #include "plorg/tests/LinkCases.h"
@@ -26,6 +27,7 @@
 #include <cstdint>
 #include <fstream>
 #include <string>
+#include <vector>
 
 using namespace jl::plorg;
 
@@ -59,6 +61,36 @@ std::string sorted(const std::string &json) {
     options.escapeSlashes = false;
     return jl::writeJson(parsed.value(), options);
 }
+
+// MemoryFiles doesn't tell how it was asked to write.
+class WatchedFiles final : public jl::Files {
+public:
+    explicit WatchedFiles(jl::MemoryFiles &files) : _files(files) {}
+    std::vector<std::string> writes;
+
+    jl::Status write(const std::string &path, jl::ByteView data, const jl::WriteOptions &options) override {
+        writes.push_back(path + (options.flush ? " flushed" : " not flushed"));
+        return _files.write(path, data, options);
+    }
+    jl::Result<jl::Bytes> read(const std::string &path, uint64_t maxBytes) override { return _files.read(path, maxBytes); }
+    jl::Result<jl::Bytes> readRange(const std::string &path, uint64_t offset, size_t length) override { return _files.readRange(path, offset, length); }
+    jl::Status append(const std::string &path, jl::ByteView data) override { return _files.append(path, data); }
+    jl::Status writeAt(const std::string &path, uint64_t offset, jl::ByteView data) override { return _files.writeAt(path, offset, data); }
+    jl::Result<jl::FileInfo> stat(const std::string &path, bool followLink) override { return _files.stat(path, followLink); }
+    jl::Result<std::string> linkTarget(const std::string &path) override { return _files.linkTarget(path); }
+    jl::Result<std::vector<jl::FolderEntry>> list(const std::string &folder) override { return _files.list(folder); }
+    jl::Status makeFolder(const std::string &path, bool parents, bool privateToUser) override { return _files.makeFolder(path, parents, privateToUser); }
+    jl::Status rename(const std::string &from, const std::string &to, bool replace) override { return _files.rename(from, to, replace); }
+    jl::Status copy(const std::string &from, const std::string &to) override { return _files.copy(from, to); }
+    jl::Status remove(const std::string &path) override { return _files.remove(path); }
+    jl::Status removeTree(const std::string &path) override { return _files.removeTree(path); }
+    jl::Status setModified(const std::string &path, jl::WallTime t) override { return _files.setModified(path, t); }
+    jl::Result<uint64_t> freeSpace(const std::string &path) override { return _files.freeSpace(path); }
+    jl::Result<std::string> realPath(const std::string &path) override { return _files.realPath(path); }
+
+private:
+    jl::MemoryFiles &_files;
+};
 
 LinkStoreData someData(const std::string &id) {
     LinkRecord link;
@@ -162,6 +194,18 @@ TEST(existingFile) {
     CHECK(jl::parseJson(files.textAt(kPath).value_or("")).value() == jl::parseJson(text).value());
 }
 
+// Otherwise a power cut after the rename could leave an empty file.
+TEST(flushedBeforeItReplaces) {
+    jl::MemoryFiles memory;
+    WatchedFiles files(memory);
+    plorg_tests::FakeDisk disk(memory);
+    memory.addFolder("/profile");
+    std::string err;
+    CHECK(saveLinks(files, disk, kPath, link_cases::kProfile, someData("1"), err));
+    CHECK(files.writes == std::vector<std::string>{kPath + ".tmp flushed"});
+    CHECK(disk.done == std::vector<std::string>{"replace " + kPath});
+}
+
 // Whichever call fails, the file is the old one or the new one.
 TEST(savingFails) {
     std::string wanted;
@@ -214,4 +258,26 @@ TEST(damagedFileThatStays) {
 TEST(loneCopyrightByte) {
     CHECK_EQ(traktorNameProblem("\xA9 four"), "");
     CHECK_EQ(traktorNameProblem("\xA8 four"), "Traktor doesn't allow this name.");
+
+    std::string err;
+    const auto doc = NmlDocument::parse(NmlBytes::fromString(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\" ?>\n<NML VERSION=\"20\"><COLLECTION ENTRIES=\"0\"></COLLECTION>\n"
+        "<PLAYLISTS><NODE TYPE=\"FOLDER\" NAME=\"$ROOT\"><SUBNODES COUNT=\"0\"></SUBNODES>\n</NODE>\n</PLAYLISTS>\n</NML>\n"), err);
+    CHECK_EQ(err, "");
+    CHECK(doc != nullptr);
+    if (!doc) return;
+    NmlNewEntry good, bad;
+    good.loc.volume = bad.loc.volume = "D";
+    good.loc.dir = bad.loc.dir = "/:";
+    good.loc.file = "b";
+    bad.loc.file = "a";
+    good.title = "four";
+    bad.title = "\xA9 four";
+    NmlEdit edit;
+    edit.newEntries = {good};
+    std::string out;
+    CHECK(applyEdit(*doc, edit, out, err));
+    edit.newEntries = {good, bad};
+    CHECK(!applyEdit(*doc, edit, out, err));
+    CHECK_EQ(err, "a new track has text that cannot be written: \"D/:a\"");
 }

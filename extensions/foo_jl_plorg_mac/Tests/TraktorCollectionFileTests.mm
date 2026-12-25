@@ -9,6 +9,7 @@
 #import <Foundation/Foundation.h>
 #include "../src/Core/MacDisk.h"
 #include "plorg/TraktorCollectionFile.h"
+#include "plorg/tests/DiskChecks.h"
 
 #include <sys/stat.h>
 #include <unistd.h>
@@ -178,6 +179,21 @@ int main(void) {
         writeFile(f, content("ab"));
         utimensat(AT_FDCWD, f.c_str(), times, 0);
         CHECK(macDisk().stamp(f) != c, "another file with the same date and size");
+        // plorg_links.json holds stamps of earlier versions: the format is fixed.
+        writeFile(f, content("abc"));  // the two dates differ from here on
+        struct stat st;
+        CHECK(stat(f.c_str(), &st) == 0 && st.st_mtimespec.tv_sec != st.st_birthtimespec.tv_sec, "two dates");
+        char wanted[200];
+        snprintf(wanted, sizeof(wanted), "%lld:%llu:%lld:%lld:%lld", (long long)st.st_dev, (unsigned long long)st.st_ino, (long long)st.st_size,
+                 st.st_mtimespec.tv_sec * 1000000000LL + st.st_mtimespec.tv_nsec, st.st_birthtimespec.tv_sec * 1000000000LL + st.st_birthtimespec.tv_nsec);
+        CHECK_STR(macDisk().stamp(f), wanted, "device, file, size, date, date made");
+
+        g_context = "disk";
+        makeFolder(tmp + "/disk");
+        const auto markReadOnly = [](const std::string &path) { chmod(path.c_str(), 0444); };
+        for (const std::string &problem : plorg_tests::diskProblems(macFiles(), macDisk(), tmp + "/disk", markReadOnly)) CHECK(false, problem);
+        CHECK(symlink((tmp + "/nowhere").c_str(), (tmp + "/dangling").c_str()) == 0, "link made");
+        CHECK(!macDisk().create(tmp + "/dangling", f) && !exists(tmp + "/nowhere"), "create does not follow a link");
 
         g_context = "complete";
         struct { const char *text; bool complete; } cases[] = {
@@ -394,6 +410,29 @@ int main(void) {
         utimensat(AT_FDCWD, bak2.c_str(), old, 0);
         s.mustFail("older backup", "backup cannot be rotated");
         removeTree(bak2);
+    }
+
+    // --- Locked in the Finder ---
+    // A known defect: the copy for the backup is locked as well and stays, so
+    // later swaps are refused even when the collection is unlocked again.
+    {
+        g_context = "locked";
+        Stage s(tmp, "locked");
+        const std::string copy = s.backups + "/collection.nml.new";
+        CHECK(chflags(s.path.c_str(), UF_IMMUTABLE) == 0, "locked");
+        std::string stamp, err;
+        CHECK(!s.run(stamp, err), "refused");
+        CHECK_STR(err, "the backup of the collection is not complete", "reason");
+        CHECK_STR(readFile(s.path), content("original"), "the collection is untouched");
+        CHECK(exists(copy), "the locked copy stays");
+        CHECK(chflags(s.path.c_str(), 0) == 0, "unlocked");
+        s.prepare("new");
+        CHECK(!s.run(stamp, err), "still refused");
+        CHECK(err.starts_with("cannot back up the collection: "), "reason after unlocking: " + err);
+        CHECK(chflags(copy.c_str(), 0) == 0, "copy unlocked");
+        s.prepare("new");
+        CHECK(s.run(stamp, err), "swapped once both are unlocked: " + err);
+        s.noLeftovers("unlocked");
     }
 
     // --- Rotation ---
