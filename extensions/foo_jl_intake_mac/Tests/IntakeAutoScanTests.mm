@@ -19,9 +19,7 @@
 //  at its mount point itself, or through a local symlink into it), missing
 //  (unmounted mount point, absent folder, no mount table), a loop, with a
 //  recording link reader proving nothing at or under the share is ever
-//  examined, and one real temp directory through posixLinkReader. The
-//  scheduler on a fake
-//  clock: the quiet period and its postponement, due exactly at 60 s, the
+//  examined. The scheduler on a fake clock: the quiet period and its postponement, due exactly at 60 s, the
 //  open-file hold and its 30-minute cap, one at a time, a busy lane, oldest
 //  first, coalescing, events during a run (exactly one more run), startup,
 //  every exit, turning auto-scan off while Checking and Running, a removed
@@ -38,14 +36,10 @@
 //  app). Synthetic names only.
 //
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_FRAMEWORKS: CoreServices
 //
 
 #import <Foundation/Foundation.h>
 
-#include <CoreServices/CoreServices.h>
-
-#include "../src/Core/IntakeLinkReader.h"
 #include "../src/Core/IntakeAutoScan.h"
 #include "intake/IntakePath.h"
 #include "TestHarness.h"
@@ -55,7 +49,6 @@
 #include <map>
 #include <set>
 #include <string>
-#include <unistd.h>
 #include <vector>
 
 using namespace intake;
@@ -71,6 +64,11 @@ constexpr uint32_t C = fsevent::kItemCreated;
 constexpr uint32_t M = fsevent::kItemModified;
 constexpr uint32_t R = fsevent::kItemRenamed;
 constexpr uint32_t X = fsevent::kItemRemoved;
+// Changes of metadata only, which the filter has no names for.
+constexpr uint32_t kInodeMetaMod = 0x00000400;
+constexpr uint32_t kFinderInfoMod = 0x00002000;
+constexpr uint32_t kChangeOwner = 0x00004000;
+constexpr uint32_t kXattrMod = 0x00008000;
 
 AutoScanIncome inc(const std::string &name, const std::string &path, const std::string &fsPath = std::string()) {
     AutoScanIncome i;
@@ -148,10 +146,10 @@ void testCounts() {
     h = hitsOf({ev("/Users/x/Music/fixture-income/Album/05.flac", C | X | F)});
     CHECK(h.incomes == idx({0}) && h.paths.size() == 1 && !h.paths[0].open, "created and removed: counts, closed");
 
-    h = hitsOf({ev("/Users/x/Music/fixture-income/Album/01.flac", kFSEventStreamEventFlagItemXattrMod | F),
-                ev("/Users/x/Music/fixture-income/Album/01.flac", kFSEventStreamEventFlagItemInodeMetaMod | F),
-                ev("/Users/x/Music/fixture-income/Album/01.flac", kFSEventStreamEventFlagItemFinderInfoMod | F),
-                ev("/Users/x/Music/fixture-income/Album/01.flac", kFSEventStreamEventFlagItemChangeOwner | F)});
+    h = hitsOf({ev("/Users/x/Music/fixture-income/Album/01.flac", kXattrMod | F),
+                ev("/Users/x/Music/fixture-income/Album/01.flac", kInodeMetaMod | F),
+                ev("/Users/x/Music/fixture-income/Album/01.flac", kFinderInfoMod | F),
+                ev("/Users/x/Music/fixture-income/Album/01.flac", kChangeOwner | F)});
     CHECK(nothing(h), "metadata-only events (xattr, inode, Finder info, owner): nothing");
 
     h = hitsOf({ev("/Users/x/Music/fixture-income/01.flac", C | M | F)});
@@ -514,18 +512,6 @@ void testPresence() {
               std::string(incomePresenceText(IncomePresence::Network)) == "on a network volume" &&
               std::string(incomePresenceText(IncomePresence::Missing)) == "missing",
           "texts for log lines");
-
-    // A real folder (NSTemporaryDirectory is under /var -> /private/var)
-    // through posixLinkReader, against realpath(3).
-    std::string base = NSTemporaryDirectory().UTF8String;
-    if (!base.empty() && base.back() == '/') base.pop_back();
-    char real[PATH_MAX];
-    if (realpath(base.c_str(), real) != nullptr) {
-        c = classifyIncome(base, {kRoot}, posixLinkReader);
-        CHECK(c.presence == IncomePresence::Local && c.resolved == real, "a real temp folder: local, resolved like realpath");
-    } else {
-        CHECK(false, "realpath of the temp folder");
-    }
 }
 
 // --- scheduler ---

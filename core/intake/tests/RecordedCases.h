@@ -119,9 +119,11 @@ template <class Dump> std::string blocks(const std::string& text, Dump dump) {
     return out;
 }
 
-// Calls same(name, bool) for each block, and once for the number of blocks.
-template <class Same> void compare(const std::string& path, const std::string& now, Same same) {
-    if (recording()) writeFile(path, now);
+// Calls same(name, bool) for each block, and once for the number of blocks. With `only`, `now` has the recorded
+// blocks that begin with it, and another test the rest: such a file can't be recorded again.
+template <class Same>
+void compare(const std::string& path, const std::string& now, Same same, const std::string& only = {}) {
+    if (recording() && only.empty()) writeFile(path, now);
     const auto split = [](const std::string& text) {
         std::vector<std::string> all;
         for (size_t at = 0; at < text.size();) {
@@ -132,7 +134,9 @@ template <class Same> void compare(const std::string& path, const std::string& n
         }
         return all;
     };
-    const std::vector<std::string> want = split(readFile(path)), have = split(now);
+    std::vector<std::string> want = split(readFile(path));
+    std::erase_if(want, [&](const std::string& block) { return !block.starts_with(only); });
+    const std::vector<std::string> have = split(now);
     same("the number of blocks in " + path, !want.empty() && want.size() == have.size());
     for (size_t i = 0; i < std::min(want.size(), have.size()); ++i)
         same(want[i] == have[i] ? std::string() : path + ": got\n" + have[i] + "expected\n" + want[i], want[i] == have[i]);
