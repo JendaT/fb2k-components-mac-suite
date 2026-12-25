@@ -45,7 +45,7 @@ void ArtViewModel::press(Point at) {
     const Size size = client_.size();
     if (footer_.cancelAt(at, size, *measurer_)) return client_.cancelSearch();
     if (const auto thumbnail = footer_.thumbnailAt(at, size)) return client_.pickThumbnail(*thumbnail);
-    if (!inside_ || hero_) return;
+    if (!inside_) return;
     // Beside the footer too, where the arrows aren't drawn
     if (canStepBack_ && at.x < kArrowZone) client_.step(-1);
     else if (canStepOn_ && at.x > size.w - kArrowZone) client_.step(1);
