@@ -3,17 +3,7 @@
 // Each effect registers its own dsp_factory_t<> in its .cpp file.
 // This file provides the component version declaration.
 
-#include "Effects/Echo.h"
-#include "Effects/Tremolo.h"
-#include "Effects/IIRFilter.h"
-#include "Effects/Reverb.h"
-#include "Effects/Phaser.h"
-#include "Effects/WahWah.h"
-#include "Effects/Chorus.h"
-#include "Effects/Vibrato.h"
-#include "Effects/PitchShift.h"
-#include "Effects/TempoShift.h"
-#include "Effects/RateShift.h"
+#include "../fb2k_sdk.h"
 #include "../../../../shared/version.h"
 #include "../../../../shared/common_about.h"
 

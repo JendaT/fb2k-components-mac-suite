@@ -1,5 +1,5 @@
 #include "effects_dsp/fb2k/MetadataReader.h"
-#include <cstdlib>
+#include "effects_dsp/TagNumber.h"
 
 JL_COMPONENT_BEGIN(effects_dsp)
 
@@ -21,11 +21,7 @@ float MetadataReader::read_float(const char* field_name, float default_value) {
     const char* val = info->meta_get(field_name, 0);
     if (!val) return default_value;
 
-    char* end = nullptr;
-    float result = std::strtof(val, &end);
-    if (end == val) return default_value;
-
-    return result;
+    return tagNumber(val).value_or(default_value);
 }
 
 JL_COMPONENT_END
