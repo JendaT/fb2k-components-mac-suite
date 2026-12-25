@@ -101,7 +101,7 @@ SettingRow amount(const char *key, int fallback, int high, const char *label, co
     row.low = 1;
     row.high = high;
     row.unit = unit;
-    row.accepts = [](SettingsStore &, double) { return true; };
+    row.accepts = [high](SettingsStore &, double v) { return v == 0 || (v >= 1 && v <= high); };
     return row;
 }
 

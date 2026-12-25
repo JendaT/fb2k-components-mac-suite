@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <set>
+#include <tuple>
 
 using namespace jl;
 using namespace jl::wave_seekbar;
@@ -126,6 +127,13 @@ void testChanges() {
     CHECK(p.change("played_dimming", 28.6) && p.stored(kKeyPlayedDimming) == 28, "a slider is cut to a whole number");
     CHECK(settingText(p.row("played_dimming"), *p.store) == "28%", "its text");
     CHECK(p.change("cache_size_mb", 0) && p.stored(kKeyCacheSizeMB) == 0, "an emptied field: no limit");
+    for (const auto &[id, key, high] : { std::tuple{ "cache_size_mb", kKeyCacheSizeMB, 10000 }, { "cache_retention_days", kKeyCacheRetentionDays, 3650 } }) {
+        CHECK(p.change(id, 1) && p.change(id, high) && p.stored(key) == high, "up to the field's limit");
+        CHECK(!p.change(id, -5) && !p.change(id, high + 1) && !p.change(id, 99999) && p.stored(key) == high, "not beyond");
+        CHECK(p.change(id, 0) && p.stored(key) == 0, "emptied");
+        p.set(key, 99999);
+        CHECK(!p.change(id, 99999) && p.stored(key) == 99999, "one stored before stays");
+    }
     CHECK(!showsInSeekbars(p.row("cache_size_mb")) && !showsInSeekbars(p.row("cache_retention_days")) && showsInSeekbars(p.row("time_ruler")),
           "whom it concerns");
     CHECK(alsoChanged(p.row("time_ruler")).empty(), "alone");
