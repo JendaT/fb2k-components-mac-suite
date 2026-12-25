@@ -21,6 +21,26 @@
 
 JL_COMPONENT_BEGIN(plorg)
 
+namespace review_window {
+
+inline constexpr Size kSize = {860, 500}, kMinSize = {640, 340};
+inline constexpr double kListWidth = 260, kMinListWidth = 180, kMinDetailsWidth = 435;
+inline constexpr const char *kTitle = "Review Changes";
+inline constexpr const char *kList = "Linked playlists", *kLines = "Changes", *kWarning = "Warning";  // for a screen reader, as kModes
+inline constexpr const char *kModes = "What to do";
+inline constexpr const char *kOrder = "Order:", *kOrderTip = "The tracks were put in another order on both sides.";
+inline constexpr const char *kNoChanges = "No changes.";
+inline constexpr const char *kSkip = "Skip", *kSkipTip = "Leaves this playlist alone until it changes again on one of the sides.";
+inline constexpr const char *kUpdate = "Update", *kUpdateTip = "Updates the ticked playlists.";
+
+inline constexpr const char *kSide = "side", *kKind = "kind", *kTrack = "track", *kReason = "reason";
+inline constexpr ListColumn kColumns[] = {{kSide, "Where", 84, 80, ListColumn::Sizing::User},
+                                          {kKind, "Change", 92, 80, ListColumn::Sizing::User},
+                                          {kTrack, "Track", 220, 80},
+                                          {kReason, "Reason", 160, 80}};
+
+} // namespace review_window
+
 // Main thread only.
 class LinkReviewModel {
 public:

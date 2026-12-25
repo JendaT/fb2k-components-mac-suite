@@ -121,11 +121,11 @@ static const CGFloat kPickerMargin = 20;
 }
 
 - (instancetype)initFor:(LinkPickerModel::Purpose)purpose {
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 440, 520)
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, picker_sheet::kSize.w, picker_sheet::kSize.h)
                                                    styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable
                                                      backing:NSBackingStoreBuffered
                                                        defer:YES];
-    window.contentMinSize = NSMakeSize(360, 380);
+    window.contentMinSize = NSMakeSize(picker_sheet::kMinSize.w, picker_sheet::kMinSize.h);
     if ((self = [super initWithWindow:window])) {
         __weak PlorgLinkPickerController *weakSelf = self;
         _model.emplace(
@@ -179,7 +179,7 @@ static NSView *space() {
     title.allowsExpansionToolTips = YES;
 
     _search = [[NSSearchField alloc] init];
-    _search.placeholderString = @"Search";
+    _search.placeholderString = @(picker_sheet::kSearch);
     _search.delegate = self;
     _search.target = self;
     _search.action = @selector(searchChanged:);
@@ -198,7 +198,7 @@ static NSView *space() {
     _outline.delegate = self;
     _outline.target = self;
     _outline.doubleAction = @selector(doubleClicked:);
-    _outline.accessibilityLabel = @"Traktor playlists";
+    _outline.accessibilityLabel = @(picker_sheet::kList);
     _scroll = [[NSScrollView alloc] init];
     _scroll.documentView = _outline;
     _scroll.hasVerticalScroller = YES;
@@ -210,7 +210,7 @@ static NSView *space() {
     _message.textColor = [NSColor secondaryLabelColor];
     _message.font = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
     _message.hidden = YES;
-    _cancel = [self button:@"Cancel" action:@selector(cancel:)];
+    _cancel = [self button:@(picker_sheet::kCancel) action:@selector(cancel:)];
     _cancel.keyEquivalent = @"\e";
     _pick = [self button:jl::ns(_model->pickTitle()) action:@selector(pick:)];
     _pick.keyEquivalent = @"\r";
@@ -221,19 +221,19 @@ static NSView *space() {
 
     NSMutableArray<NSView *> *rows = [NSMutableArray arrayWithArray:@[title, _search, _scroll]];
     if (_model->importing()) {
-        _keepLinked = [NSButton checkboxWithTitle:@"Keep linked" target:self action:@selector(keepLinkedChanged:)];
-        _keepLinked.toolTip = @"The new playlist and Traktor's are kept in step.";
+        _keepLinked = [NSButton checkboxWithTitle:@(picker_sheet::kKeepLinked) target:self action:@selector(keepLinkedChanged:)];
+        _keepLinked.toolTip = @(picker_sheet::kKeepLinkedTip);
         [rows addObject:_keepLinked];
     } else {
-        _newFolder = [self button:@"New Folder..." action:@selector(newFolder:)];
-        _newPlaylist = [self button:@"New Playlist..." action:@selector(newPlaylist:)];
+        _newFolder = [self button:@(picker_sheet::kNewFolder) action:@selector(newFolder:)];
+        _newPlaylist = [self button:@(picker_sheet::kNewPlaylist) action:@selector(newPlaylist:)];
         [rows addObject:horizontal(@[_newFolder, _newPlaylist, space()])];
         _start = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-        [_start addItemsWithTitles:@[@"Both sides' tracks", @"Traktor's tracks", @"foobar2000's tracks"]];
-        _start.itemArray[0].tag = (NSInteger)LinkStart::Both;
-        _start.itemArray[1].tag = (NSInteger)LinkStart::Remote;
-        _start.itemArray[2].tag = (NSInteger)LinkStart::Foobar;
-        NSTextField *label = [NSTextField labelWithString:@"Start with:"];
+        for (const picker_sheet::Start &choice : picker_sheet::kStarts) {
+            [_start addItemWithTitle:@(choice.title)];
+            _start.lastItem.tag = (NSInteger)choice.start;
+        }
+        NSTextField *label = [NSTextField labelWithString:@(picker_sheet::kStartWith)];
         _start.accessibilityTitleUIElement = label;
         [rows addObject:horizontal(@[label, _start, space()])];
     }
@@ -311,7 +311,7 @@ static NSView *space() {
     else [_importSpinner stopAnimation:nil];
     if (!buttons.finished) return;
     _pick.hidden = YES;
-    _cancel.title = @"Close";
+    _cancel.title = @(picker_sheet::kClose);
     _cancel.keyEquivalent = @"\r";
 }
 
@@ -382,9 +382,10 @@ static NSView *space() {
     }
     if (command == @selector(moveDown:)) {
         [self.window makeFirstResponder:_outline];
-        for (NSInteger row = 0; _outline.selectedRow < 0 && row < _outline.numberOfRows; row++) {
-            PickerItem *item = [self itemAtRow:row];
-            if (!item->isFolder && !item->problem) [self select:item];
+        if (_outline.selectedRow < 0) {
+            std::vector<PickerItem *> rows;
+            for (NSInteger row = 0; row < _outline.numberOfRows; row++) rows.push_back([self itemAtRow:row]);
+            if (PickerItem *item = LinkPickerModel::firstPick(rows)) [self select:item];
         }
         return YES;
     }
@@ -444,8 +445,8 @@ static NSView *space() {
 
 - (void)add:(NSString *)name for:(const LinkPickerModel::NameQuestion &)question {
     const bool wasSearching = _model->searching();
-    PickerItem &item = _model->add(question, jl::str(name));
-    if (!item.node) {
+    const LinkPickerModel::Added added = _model->add(question, jl::str(name));
+    if (added.isNew) {
         if (wasSearching) {
             _search.stringValue = @"";
             [self searchChanged:nil];
@@ -454,7 +455,7 @@ static NSView *space() {
         }
         [self showStatus];
     }
-    [self reveal:&item];
+    [self reveal:&added.item];
 }
 
 - (void)reveal:(PickerItem *)item {
@@ -470,12 +471,12 @@ static NSView *space() {
     NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 230, 22)];
     field.stringValue = jl::ns(question.suggestion);
     field.delegate = self;
-    field.accessibilityLabel = @"Name";
+    field.accessibilityLabel = @(picker_sheet::kNameField);
     _nameAlert = [[NSAlert alloc] init];
     _nameAlert.messageText = jl::ns(question.title);
     _nameAlertText = jl::ns(question.place);
-    [_nameAlert addButtonWithTitle:@"Add"];
-    [_nameAlert addButtonWithTitle:@"Cancel"];
+    [_nameAlert addButtonWithTitle:@(picker_sheet::kAdd)];
+    [_nameAlert addButtonWithTitle:@(picker_sheet::kCancel)];
     _nameAlert.accessoryView = field;
     [self checkName:field.stringValue];
     _nameAlert.window.initialFirstResponder = field;

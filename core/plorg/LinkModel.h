@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include "common/Geometry.h"
 #include "plorg/LinkPolicy.h"
 #include "plorg/TraktorPathMap.h"
 #include "plorg/TreeRow.h"
@@ -102,6 +103,14 @@ struct LinkResult {
     std::string linkId;
     LinkOutcome outcome = LinkOutcome::Done;
     std::string message;  // a sentence; empty with Done
+};
+
+// A column of a list in a dialog.
+struct ListColumn {
+    enum class Sizing { Shared, User, Fixed };  // gets a part of the list's width; only the user changes it; nobody does
+    const char *id, *title;
+    double width, minWidth;
+    Sizing sizing = Sizing::Shared;
 };
 
 // The links with Traktor. Main thread only; so are the answers, which may come

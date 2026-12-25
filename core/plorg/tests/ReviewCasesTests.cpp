@@ -165,3 +165,32 @@ TEST(recordedSequences) {
         return run(seed, world, subject);
     });
 }
+
+// The answer to an update belongs to that update only, also when links were off meanwhile.
+TEST(lateAnswerAfterLinksWereOff) {
+    World world;
+    Link link;
+    link.info.id = "a";
+    link.info.playlistName = "Jazz";
+    link.review.emplace();
+    link.review->linkId = "a";
+    world.links.push_back(link);
+    Subject subject(world);
+    subject.open(std::nullopt);
+    subject.update();
+    const auto first = std::exchange(subject.links.answer, nullptr);
+    CHECK(first != nullptr);
+    world.active = false;
+    subject.linksChanged();
+    CHECK(!subject.model.busy());
+    world.active = true;
+    subject.linksChanged();
+    subject.update();
+    CHECK(subject.links.answer != nullptr);
+    first({{"a", LinkOutcome::Failed, "Too late."}});
+    CHECK(subject.model.busy());
+    CHECK_EQ(subject.model.row(0).detail, "Updating...");
+    subject.answer({{"a", LinkOutcome::Failed, "In time."}});
+    CHECK(!subject.model.busy());
+    CHECK_EQ(subject.model.row(0).detail, "In time.");
+}

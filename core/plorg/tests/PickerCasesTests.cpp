@@ -169,9 +169,9 @@ struct Subject final : PickerSubject {
         if (whyNot) return;
         PickerItem *before = selected;
         const bool wasSearching = model->searching();
-        PickerItem &item = model->add(question, name);
-        if (!item.node) remembered.clear();
-        if (!item.node && wasSearching) {
+        const auto [item, isNew] = model->add(question, name);
+        if (isNew) remembered.clear();
+        if (isNew && wasSearching) {
             typed.clear();
             openOnes.clear();
             restore(model->top());
@@ -225,4 +225,39 @@ TEST(recordedSequences) {
         Subject subject(world);
         return run(seed, world, subject);
     });
+}
+
+// A folder that was added just before is no new one either: the search stays.
+TEST(sameNewFolderAgain) {
+    World world;
+    world.playlistName = world.title = "Mine";
+    world.root = RemoteNode{.name = "Root", .path = {}, .isFolder = true, .children = {}, .remoteId = "", .trackCount = 0, .problem = {}};
+    Subject subject(world);
+    subject.open();
+    subject.answerLoad();
+    subject.select(0);
+    subject.create(true, "X");
+    PickerItem *folder = subject.selected;
+    CHECK_EQ(folder->name, "X");
+    subject.search("X");
+    subject.select(0);
+    subject.create(true, "X");
+    CHECK(subject.model->searching());
+    CHECK_EQ(subject.typed, "X");
+    CHECK(subject.selected == folder);
+    CHECK_EQ(subject.rows(), 2u);
+    subject.select(0);
+    subject.create(true, "Y");
+    CHECK(!subject.model->searching());
+    CHECK_EQ(subject.typed, "");
+    CHECK_EQ(subject.rows(), 3u);
+}
+
+TEST(firstPick) {
+    PickerItem folder, refused, first, second;
+    folder.isFolder = true;
+    refused.problem = "Linked already";
+    CHECK(LinkPickerModel::firstPick(std::vector{&folder, &refused, &first, &second}) == &first);
+    CHECK(!LinkPickerModel::firstPick(std::vector{&folder, &refused}));
+    CHECK(!LinkPickerModel::firstPick({}));
 }

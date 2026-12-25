@@ -16,6 +16,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -36,6 +37,25 @@ struct PickerItem {
 
     std::vector<std::string> inside() const;            // of a folder: the path of what is in it
 };
+
+namespace picker_sheet {
+
+inline constexpr Size kSize = {440, 520}, kMinSize = {360, 380};
+inline constexpr const char *kSearch = "Search";
+inline constexpr const char *kList = "Traktor playlists";  // for a screen reader, as kNameField
+inline constexpr const char *kNewFolder = "New Folder...", *kNewPlaylist = "New Playlist...";
+inline constexpr const char *kStartWith = "Start with:";
+struct Start {
+    LinkStart start;
+    const char *title;
+};
+inline constexpr Start kStarts[] = {{LinkStart::Both, "Both sides' tracks"}, {LinkStart::Remote, "Traktor's tracks"}, {LinkStart::Foobar, "foobar2000's tracks"}};
+inline constexpr const char *kKeepLinked = "Keep linked", *kKeepLinkedTip = "The new playlist and Traktor's are kept in step.";
+inline constexpr const char *kCancel = "Cancel", *kClose = "Close";  // kClose: once it is finished
+// The question for a name
+inline constexpr const char *kNameField = "Name", *kAdd = "Add";
+
+} // namespace picker_sheet
 
 // Main thread only.
 class LinkPickerModel {
@@ -91,6 +111,8 @@ public:
     };
     std::optional<Found> search(const std::string &text);  // nothing: not loaded yet
     bool searching() const { return searching_; }
+    // Where the down arrow goes from the search field when no row is selected. rows: as the control shows them now.
+    static PickerItem *firstPick(std::span<PickerItem *const> rows);
 
     struct Buttons {
         bool pick = false, start = false, create = false, list = true, keepLinked = true;
@@ -110,8 +132,11 @@ public:
     NameQuestion newFolder() const { return question(true); }
     NameQuestion newPlaylist() const { return question(false); }
     std::optional<std::string> whyNotName(const std::string &name) const;
-    // The item to show and select: a new one, which ends a search (search for "" then), or a folder that has that name already.
-    PickerItem &add(const NameQuestion &question, const std::string &name);
+    struct Added {
+        PickerItem &item;                               // to show and select
+        bool isNew = true;                              // it ended a search: search for "" then. Else a folder that had that name already
+    };
+    Added add(const NameQuestion &question, const std::string &name);
 
     bool pick(LinkStart start);                         // false: refused, see message
 

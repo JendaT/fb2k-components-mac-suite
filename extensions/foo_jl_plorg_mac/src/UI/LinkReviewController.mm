@@ -10,9 +10,9 @@
 #import "../Integration/LinkService.h"
 
 #include "Bridge.h"
+#include "ListColumns.h"
 #include "plorg/LinkReviewModel.h"
 
-#include <algorithm>
 #include <optional>
 
 using namespace jl::plorg;
@@ -178,13 +178,13 @@ NSStackView *horizontal(NSArray<NSView *> *views) {
 }
 
 - (instancetype)init {
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 860, 500)
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, review_window::kSize.w, review_window::kSize.h)
                                                    styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                                              NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
                                                      backing:NSBackingStoreBuffered
                                                        defer:YES];
-    window.title = @"Review Changes";
-    window.contentMinSize = NSMakeSize(640, 340);
+    window.title = @(review_window::kTitle);
+    window.contentMinSize = NSMakeSize(review_window::kMinSize.w, review_window::kMinSize.h);
     window.releasedWhenClosed = NO;
     if ((self = [super initWithWindow:window])) {
         __weak PlorgLinkReviewController *weakSelf = self;
@@ -229,7 +229,7 @@ NSStackView *horizontal(NSArray<NSView *> *views) {
 
 - (NSScrollView *)buildList {
     _list = [[PlorgReviewListView alloc] init];
-    [self setUp:_list label:@"Linked playlists"];
+    [self setUp:_list label:@(review_window::kList)];
     [_list addTableColumn:[[NSTableColumn alloc] initWithIdentifier:@"link"]];
     _list.headerView = nil;
     _list.rowHeight = 42;
@@ -242,14 +242,6 @@ NSStackView *horizontal(NSArray<NSView *> *views) {
     return [self scrolling:_list];
 }
 
-- (NSTableColumn *)column:(NSString *)identifier title:(NSString *)title width:(CGFloat)width {
-    NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:identifier];
-    column.title = title;
-    column.width = width;
-    column.minWidth = std::min<CGFloat>(width, 80);
-    return column;
-}
-
 - (NSView *)buildDetails {
     _name = oneLine();
     _name.font = [NSFont systemFontOfSize:15 weight:NSFontWeightSemibold];
@@ -257,7 +249,7 @@ NSStackView *horizontal(NSArray<NSView *> *views) {
     _notes = wrapping();
     _warningText = wrapping();
     NSImageView *sign = [NSImageView imageViewWithImage:
-        [NSImage imageWithSystemSymbolName:@"exclamationmark.triangle.fill" accessibilityDescription:@"Warning"]];
+        [NSImage imageWithSystemSymbolName:@"exclamationmark.triangle.fill" accessibilityDescription:@(review_window::kWarning)]];
     sign.contentTintColor = [NSColor systemOrangeColor];
     [sign setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
     _warning = horizontal(@[sign, _warningText]);
@@ -266,12 +258,12 @@ NSStackView *horizontal(NSArray<NSView *> *views) {
     _mode = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     _mode.target = self;
     _mode.action = @selector(modeChanged:);
-    _mode.accessibilityLabel = @"What to do";
+    _mode.accessibilityLabel = @(review_window::kModes);
     _order = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     _order.target = self;
     _order.action = @selector(orderChanged:);
-    NSTextField *orderLabel = [NSTextField labelWithString:@"Order:"];
-    orderLabel.toolTip = @"The tracks were put in another order on both sides.";
+    NSTextField *orderLabel = [NSTextField labelWithString:@(review_window::kOrder)];
+    orderLabel.toolTip = @(review_window::kOrderTip);
     _order.accessibilityTitleUIElement = orderLabel;
     _orderChoice = horizontal(@[orderLabel, _order]);
     _decision = horizontal(@[_mode, _orderChoice, space()]);
@@ -289,19 +281,13 @@ NSStackView *horizontal(NSArray<NSView *> *views) {
                          forOrientation:NSLayoutConstraintOrientationVertical];
     }
 
-    _table = [self setUp:[[NSTableView alloc] init] label:@"Changes"];
-    [_table addTableColumn:[self column:@"side" title:@"Where" width:84]];
-    [_table addTableColumn:[self column:@"kind" title:@"Change" width:92]];
-    [_table addTableColumn:[self column:@"track" title:@"Track" width:220]];
-    [_table addTableColumn:[self column:@"reason" title:@"Reason" width:160]];
+    _table = [self setUp:[[NSTableView alloc] init] label:@(review_window::kLines)];
+    addColumns(_table, review_window::kColumns);
     _table.rowHeight = 20;
     _table.allowsMultipleSelection = YES;
     _table.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
-    for (NSString *fixed in @[@"side", @"kind"]) {
-        [_table tableColumnWithIdentifier:fixed].resizingMask = NSTableColumnUserResizingMask;
-    }
     NSScrollView *scroll = [self scrolling:_table];
-    _noRows = [NSTextField labelWithString:@"No changes."];
+    _noRows = [NSTextField labelWithString:@(review_window::kNoChanges)];
     _noRows.textColor = [NSColor secondaryLabelColor];
     _noRows.translatesAutoresizingMaskIntoConstraints = NO;
 
@@ -338,17 +324,17 @@ NSStackView *horizontal(NSArray<NSView *> *views) {
     [_split addArrangedSubview:details];
     [_split setHoldingPriority:NSLayoutPriorityDefaultLow + 10 forSubviewAtIndex:0];
     [NSLayoutConstraint activateConstraints:@[
-        [list.widthAnchor constraintGreaterThanOrEqualToConstant:180],
-        [details.widthAnchor constraintGreaterThanOrEqualToConstant:435],
+        [list.widthAnchor constraintGreaterThanOrEqualToConstant:review_window::kMinListWidth],
+        [details.widthAnchor constraintGreaterThanOrEqualToConstant:review_window::kMinDetailsWidth],
     ]];
 
-    _skip = [NSButton buttonWithTitle:@"Skip" target:self action:@selector(skip:)];
-    _skip.toolTip = @"Leaves this playlist alone until it changes again on one of the sides.";
-    _later = [NSButton buttonWithTitle:@"Later" target:self action:@selector(later:)];
+    _skip = [NSButton buttonWithTitle:@(review_window::kSkip) target:self action:@selector(skip:)];
+    _skip.toolTip = @(review_window::kSkipTip);
+    _later = [NSButton buttonWithTitle:jl::ns(_model->buttons().later) target:self action:@selector(later:)];
     _later.keyEquivalent = @"\e";
-    _update = [NSButton buttonWithTitle:@"Update" target:self action:@selector(update:)];
+    _update = [NSButton buttonWithTitle:@(review_window::kUpdate) target:self action:@selector(update:)];
     _update.keyEquivalent = @"\r";
-    _update.toolTip = @"Updates the ticked playlists.";
+    _update.toolTip = @(review_window::kUpdateTip);
     _spinner = [[NSProgressIndicator alloc] init];
     _spinner.style = NSProgressIndicatorStyleSpinning;
     _spinner.controlSize = NSControlSizeSmall;
@@ -382,7 +368,7 @@ NSStackView *horizontal(NSArray<NSView *> *views) {
     self.window.initialFirstResponder = _list;
 
     [content layoutSubtreeIfNeeded];
-    [_split setPosition:260 ofDividerAtIndex:0];
+    [_split setPosition:review_window::kListWidth ofDividerAtIndex:0];
     _split.autosaveName = @"PlorgLinkReview";
 }
 
@@ -452,7 +438,7 @@ static void fill(NSPopUpButton *popup, const std::vector<std::pair<Value, std::s
     _table.usesAlternatingRowBackgroundColors = !details.lines->empty();
     if (details.lines == _lines) return;
     _lines = details.lines;
-    NSTableColumn *reason = [_table tableColumnWithIdentifier:@"reason"];
+    NSTableColumn *reason = [_table tableColumnWithIdentifier:@(review_window::kReason)];
     if (reason.hidden == details.reasons) {
         reason.hidden = !details.reasons;
         [_table sizeToFit];
@@ -557,7 +543,7 @@ static void fill(NSPopUpButton *popup, const std::vector<std::pair<Value, std::s
 }
 
 - (NSView *)cellForLine:(const LinkLine &)line column:(NSString *)column {
-    const BOOL isKind = [column isEqualToString:@"kind"];
+    const BOOL isKind = [column isEqualToString:@(review_window::kKind)];
     NSTableCellView *cell = [_table makeViewWithIdentifier:isKind ? @"kind" : @"text" owner:nil];
     if (!cell) {
         cell = [[NSTableCellView alloc] initWithFrame:NSZeroRect];
@@ -598,10 +584,10 @@ static void fill(NSPopUpButton *popup, const std::vector<std::pair<Value, std::s
         text = kindText(line.kind);
         cell.imageView.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:@""];
         cell.imageView.contentTintColor = tint;
-    } else if ([column isEqualToString:@"side"]) {
+    } else if ([column isEqualToString:@(review_window::kSide)]) {
         text = line.inFoobar ? std::string_view("foobar2000") : std::string_view(_remoteName);
     } else {
-        text = [column isEqualToString:@"track"] ? line.text : line.reason;
+        text = [column isEqualToString:@(review_window::kTrack)] ? line.text : line.reason;
     }
     cell.textField.stringValue = jl::ns(text);
     cell.textField.textColor = color;

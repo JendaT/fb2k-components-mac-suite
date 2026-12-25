@@ -11,6 +11,7 @@
 #import "../Integration/LinkService.h"
 
 #include "Bridge.h"
+#include "ListColumns.h"
 #include "plorg/FolderRuleEditor.h"
 
 #include <optional>
@@ -41,11 +42,11 @@ static const CGFloat kFoldersMargin = 20;
 }
 
 - (instancetype)init {
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 640, 380)
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, folder_sheet::kSize.w, folder_sheet::kSize.h)
                                                    styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable
                                                      backing:NSBackingStoreBuffered
                                                        defer:YES];
-    window.contentMinSize = NSMakeSize(520, 300);
+    window.contentMinSize = NSMakeSize(folder_sheet::kMinSize.w, folder_sheet::kMinSize.h);
     if ((self = [super initWithWindow:window])) {
         __weak PlorgLinkFoldersController *weakSelf = self;
         _editor.emplace(
@@ -59,14 +60,6 @@ static const CGFloat kFoldersMargin = 20;
 }
 
 #pragma mark Building
-
-- (void)addColumn:(NSString *)identifier title:(NSString *)title width:(CGFloat)width {
-    NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:identifier];
-    column.title = title;
-    column.width = width;
-    column.minWidth = 70;
-    [_table addTableColumn:column];
-}
 
 - (NSButton *)iconButton:(NSString *)symbol label:(NSString *)label action:(SEL)action {
     NSButton *button = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:symbol accessibilityDescription:label]
@@ -91,26 +84,20 @@ static NSStackView *horizontal(NSArray<NSView *> *views) {
 }
 
 - (void)buildWindow {
-    NSTextField *title = [NSTextField labelWithString:@"Traktor folders"];
+    NSTextField *title = [NSTextField labelWithString:@(folder_sheet::kTitle)];
     title.font = [NSFont boldSystemFontOfSize:[NSFont systemFontSize]];
-    NSTextField *hint = [NSTextField wrappingLabelWithString:
-        @"Where foobar2000 finds the files on Traktor's disks. Leave the folder on the disk empty for the whole disk. "
-         "Tracks that are new to Traktor are looked up in the folders ticked under New tracks."];
+    NSTextField *hint = [NSTextField wrappingLabelWithString:@(folder_sheet::kExplanation)];
     hint.font = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
     hint.textColor = [NSColor secondaryLabelColor];
 
     _table = [[NSTableView alloc] init];
-    [self addColumn:@"volume" title:@"Traktor disk" width:130];
-    [self addColumn:@"prefix" title:@"Folder on it" width:150];
-    [self addColumn:@"folder" title:@"foobar2000 folder" width:200];
-    [self addColumn:@"newTracks" title:@"New tracks" width:74];
-    [_table tableColumnWithIdentifier:@"newTracks"].resizingMask = NSTableColumnNoResizing;
+    addColumns(_table, folder_sheet::kColumns);
     _table.rowHeight = 24;
     _table.usesAlternatingRowBackgroundColors = YES;
     _table.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
     _table.dataSource = self;
     _table.delegate = self;
-    _table.accessibilityLabel = @"Traktor folders";
+    _table.accessibilityLabel = @(folder_sheet::kTitle);
     NSScrollView *scroll = [[NSScrollView alloc] init];
     scroll.documentView = _table;
     scroll.hasVerticalScroller = YES;
@@ -118,10 +105,10 @@ static NSStackView *horizontal(NSArray<NSView *> *views) {
     scroll.borderType = NSBezelBorder;
     [scroll.heightAnchor constraintGreaterThanOrEqualToConstant:90].active = YES;
 
-    NSButton *add = [self iconButton:@"plus" label:@"Add folder" action:@selector(add:)];
-    _remove = [self iconButton:@"minus" label:@"Remove folder" action:@selector(remove:)];
-    _suggest = [NSButton buttonWithTitle:@"Suggest" target:self action:@selector(suggest:)];
-    _suggest.toolTip = @"Replaces the list with what Traktor's collection and the Mirror SSD settings suggest.";
+    NSButton *add = [self iconButton:@"plus" label:@(folder_sheet::kAdd) action:@selector(add:)];
+    _remove = [self iconButton:@"minus" label:@(folder_sheet::kRemove) action:@selector(remove:)];
+    _suggest = [NSButton buttonWithTitle:@(folder_sheet::kSuggest) target:self action:@selector(suggest:)];
+    _suggest.toolTip = @(folder_sheet::kSuggestTip);
     _spinner = [[NSProgressIndicator alloc] init];
     _spinner.style = NSProgressIndicatorStyleSpinning;
     _spinner.controlSize = NSControlSizeSmall;
@@ -129,9 +116,9 @@ static NSStackView *horizontal(NSArray<NSView *> *views) {
     _message = [NSTextField wrappingLabelWithString:@""];
     _message.font = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
     _message.hidden = YES;
-    NSButton *cancel = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancel:)];
+    NSButton *cancel = [NSButton buttonWithTitle:@(folder_sheet::kCancel) target:self action:@selector(cancel:)];
     cancel.keyEquivalent = @"\e";
-    NSButton *save = [NSButton buttonWithTitle:@"Save" target:self action:@selector(save:)];
+    NSButton *save = [NSButton buttonWithTitle:@(folder_sheet::kSave) target:self action:@selector(save:)];
     save.keyEquivalent = @"\r";
 
     NSStackView *edit = horizontal(@[add, _remove, space(), _spinner, _suggest]);
@@ -240,8 +227,8 @@ static NSStackView *horizontal(NSArray<NSView *> *views) {
 }
 
 static FolderRuleEditor::Column columnOf(NSString *identifier) {
-    if ([identifier isEqualToString:@"prefix"]) return FolderRuleEditor::Column::Prefix;
-    if ([identifier isEqualToString:@"folder"]) return FolderRuleEditor::Column::Folder;
+    if ([identifier isEqualToString:@(folder_sheet::kPrefix)]) return FolderRuleEditor::Column::Prefix;
+    if ([identifier isEqualToString:@(folder_sheet::kFolder)]) return FolderRuleEditor::Column::Folder;
     return FolderRuleEditor::Column::Disk;
 }
 
@@ -268,7 +255,7 @@ static FolderRuleEditor::Column columnOf(NSString *identifier) {
 
 - (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
     const FolderRule &rule = _editor->rows()[(size_t)row];
-    const BOOL isTick = [column.identifier isEqualToString:@"newTracks"];
+    const BOOL isTick = [column.identifier isEqualToString:@(folder_sheet::kNewTracks)];
     NSTableCellView *cell = [table makeViewWithIdentifier:column.identifier owner:nil];
     if (!cell) cell = isTick ? [self tickCell] : [self textCell:column];
     if (isTick) {
@@ -285,9 +272,9 @@ static FolderRuleEditor::Column columnOf(NSString *identifier) {
 
 - (NSTableCellView *)tickCell {
     NSTableCellView *cell = [[NSTableCellView alloc] initWithFrame:NSZeroRect];
-    cell.identifier = @"newTracks";
+    cell.identifier = @(folder_sheet::kNewTracks);
     NSButton *tick = [NSButton checkboxWithTitle:@"" target:self action:@selector(newTracksChanged:)];
-    tick.accessibilityLabel = @"New tracks";
+    tick.accessibilityLabel = @(folder_sheet::kColumns[3].title);
     tick.translatesAutoresizingMaskIntoConstraints = NO;
     [cell addSubview:tick];
     [NSLayoutConstraint activateConstraints:@[
@@ -304,9 +291,9 @@ static FolderRuleEditor::Column columnOf(NSString *identifier) {
     field.identifier = column.identifier;
     field.bordered = NO;
     field.drawsBackground = NO;
-    field.lineBreakMode = [column.identifier isEqualToString:@"folder"] ? NSLineBreakByTruncatingMiddle
+    field.lineBreakMode = [column.identifier isEqualToString:@(folder_sheet::kFolder)] ? NSLineBreakByTruncatingMiddle
                                                                         : NSLineBreakByTruncatingTail;
-    if ([column.identifier isEqualToString:@"prefix"]) field.placeholderString = @"Whole disk";
+    if ([column.identifier isEqualToString:@(folder_sheet::kPrefix)]) field.placeholderString = @(folder_sheet::kNoPrefix);
     field.allowsExpansionToolTips = YES;
     field.cell.sendsActionOnEndEditing = YES;
     field.target = self;

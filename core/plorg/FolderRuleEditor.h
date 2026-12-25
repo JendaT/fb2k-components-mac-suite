@@ -21,6 +21,26 @@
 
 JL_COMPONENT_BEGIN(plorg)
 
+namespace folder_sheet {
+
+inline constexpr Size kSize = {640, 380}, kMinSize = {520, 300};
+inline constexpr const char *kTitle = "Traktor folders";
+inline constexpr const char *kExplanation =
+    "Where foobar2000 finds the files on Traktor's disks. Leave the folder on the disk empty for the whole disk. "
+    "Tracks that are new to Traktor are looked up in the folders ticked under New tracks.";
+inline constexpr const char *kAdd = "Add folder", *kRemove = "Remove folder";
+inline constexpr const char *kSuggest = "Suggest", *kSuggestTip = "Replaces the list with what Traktor's collection and the Mirror SSD settings suggest.";
+inline constexpr const char *kCancel = "Cancel", *kSave = "Save";
+
+inline constexpr const char *kDisk = "volume", *kPrefix = "prefix", *kFolder = "folder", *kNewTracks = "newTracks";
+inline constexpr ListColumn kColumns[] = {{kDisk, "Traktor disk", 130, 70},
+                                          {kPrefix, "Folder on it", 150, 70},
+                                          {kFolder, "foobar2000 folder", 200, 70},
+                                          {kNewTracks, "New tracks", 74, 70, ListColumn::Sizing::Fixed}};
+inline constexpr const char *kNoPrefix = "Whole disk";  // in an empty field
+
+} // namespace folder_sheet
+
 // Main thread only.
 class FolderRuleEditor {
 public:

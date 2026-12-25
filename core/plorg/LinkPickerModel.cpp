@@ -7,6 +7,8 @@
 
 #include "common/Text.h"
 
+#include <algorithm>
+
 JL_COMPONENT_BEGIN(plorg)
 
 namespace {
@@ -131,6 +133,11 @@ std::optional<LinkPickerModel::Found> LinkPickerModel::search(const std::string 
     return Found{!searching_, searching_ && selected_ && selected_->isFolder ? nullptr : selected_};
 }
 
+PickerItem *LinkPickerModel::firstPick(std::span<PickerItem *const> rows) {
+    const auto found = std::ranges::find_if(rows, [](const PickerItem *item) { return !item->isFolder && !item->problem; });
+    return found == rows.end() ? nullptr : *found;
+}
+
 // What opens and closes in a search is not the user's doing.
 void LinkPickerModel::expansionChanged(PickerItem &item, bool expanded) {
     if (!searching_) item.expanded = expanded;
@@ -195,19 +202,19 @@ std::optional<std::string> LinkPickerModel::whyNotName(const std::string &name) 
     return services_.links.whyNotName(std::string(text::trim(name)));
 }
 
-PickerItem &LinkPickerModel::add(const NameQuestion &question, const std::string &typed) {
+LinkPickerModel::Added LinkPickerModel::add(const NameQuestion &question, const std::string &typed) {
     const std::string name(text::trim(typed));
     PickerItem &folder = *question.folder;
     if (question.isFolder) {
         for (const auto &item : folder.children) {
-            if (item->isFolder && item->name == name) return *item;
+            if (item->isFolder && item->name == name) return {*item, false};
         }
     }
     folder.children.insert(folder.children.begin(), makeItem(name, question.isFolder, &folder, nullptr));
     searching_ = false;
     showAll(*root_);
     status_.reset();
-    return *folder.children.front();
+    return {*folder.children.front(), true};
 }
 
 bool LinkPickerModel::pick(LinkStart start) {
