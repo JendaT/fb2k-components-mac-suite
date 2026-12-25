@@ -12,6 +12,6 @@
 JL_COMPONENT_BEGIN(simplaylist)
 
 static_assert(std::is_abstract_v<PanelView> && std::is_abstract_v<PanelInput> && std::is_abstract_v<PanelDrop>);
-static_assert(std::is_copy_constructible_v<PanelDragContent> && std::is_copy_constructible_v<HostMenu>);
+static_assert(std::is_copy_constructible_v<PanelDragContent> && std::is_copy_constructible_v<PanelMenu> && std::is_copy_constructible_v<PanelLook>);
 
 JL_COMPONENT_END
