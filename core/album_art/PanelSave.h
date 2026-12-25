@@ -28,7 +28,7 @@ struct SaveQuestion {
     struct Tick { std::string title; SaveOption option; bool on = false, enabled = true; Rect box; };
     static constexpr Size kTicksSize{300, 70};                     // the boxes are in this, y down
     Prompt prompt;
-    std::vector<Tick> ticks;
+    std::vector<Tick> ticks;                                       // maybe none
 };
 struct SavePlace { std::string title, name; std::optional<std::string> folder; };   // to begin with; none: the system's
 
@@ -44,7 +44,7 @@ struct SaveHost {
     virtual bool writable(const std::string& file) = 0;            // an existing one. A hint: the write itself tells
     virtual Bytes jpeg(const AnyPicture& picture, double quality) = 0;   // empty: it can't be made
     virtual std::optional<std::string> write(const std::string& file, ByteView data) = 0;   // whole or not at all. Why not, if it failed
-    virtual EmbedReport embed(const std::string& file, RemoteType type, ByteView jpeg) = 0;
+    virtual EmbedReport embed(const std::string& location, RemoteType type, ByteView jpeg) = 0;   // TrackInfo::location
 };
 
 // The panel. After it has gone, a save that is under way goes on without it: then none of these does anything.

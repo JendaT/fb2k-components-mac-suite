@@ -63,7 +63,7 @@ public:
     void ask(SaveQuestion question, std::function<void(std::optional<std::uint64_t>)> answered) override {
         NSAlert *alert = jl::alertFor(question.prompt);
         NSView *ticks = TicksView(question.ticks);
-        alert.accessoryView = ticks;
+        if (!question.ticks.empty()) alert.accessoryView = ticks;
         const auto ended = [ticks, prompt = question.prompt, answered = std::move(answered)](NSModalResponse response) {
             if (jl::answerOf(prompt, response) != 0) {
                 answered(std::nullopt);
@@ -117,10 +117,7 @@ public:
         return jl::str(error.localizedDescription);
     }
 
-    // The path as NSURL writes it, which decomposes the characters
-    EmbedReport embed(const std::string &file, RemoteType type, jl::ByteView jpeg) override {
-        return embedArtwork(PathOf(FileURL(file)).value_or(""), type, jpeg);
-    }
+    EmbedReport embed(const std::string &location, RemoteType type, jl::ByteView jpeg) override { return embedArtwork(location, type, jpeg); }
 
 private:
     NSWindow *const _window;

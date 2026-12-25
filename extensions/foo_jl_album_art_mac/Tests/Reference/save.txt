@@ -527,7 +527,7 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
-  into the tags of ~/Album/song.mp3: Front 61
+  into the tags of file://~/Album/song.mp3: Front 61
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
   file Album/front.jpg: 61
@@ -547,7 +547,7 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
-  into the tags of ~/Album/song.mp3: Booklet 62
+  into the tags of file://~/Album/song.mp3: Booklet 62
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
 - found: back
@@ -699,7 +699,7 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
-  into the tags of ~/Café 100% #1/song.mp3: Back 60
+  into the tags of file://~/Café 100% #1/song.mp3: Back 60
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
   file Café 100% #1/back.jpg: 60
@@ -730,11 +730,8 @@
   lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "(null)"? / [Save] [Cancel]
-      [x] Save to album folder at 0 45, 280x20
-      [ ] Embed in audio file (format not supported) (off) at 0 25, 280x20
-      [ ] Remember my choice at 0 0, 280x20
-  answered: Save
+  question on the window: Save Artwork / This track isn't in a folder on a disk, so its cover can only be saved elsewhere. / [Save As...] [Cancel]
+  answered: Save As...
   search: cancelled
   save panel on the window: Save Artwork, in no folder, as cover.jpg, public.jpeg
   answered: ~/Elsewhere/mine.jpg
@@ -751,13 +748,8 @@
   lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
 - a click: confirmButton
   the sheet ends
-  question on the window: Save Artwork / Save Back artwork as "(null)"? / [Save] [Cancel]
-      [x] Save to album folder at 0 45, 280x20
-      [ ] Embed in audio file (format not supported) (off) at 0 25, 280x20
-      [ ] Remember my choice at 0 0, 280x20
-  answered: Save
-  search: cancelled
-  footer: hidden
+  question on the window: Save Artwork / This track isn't in a folder on a disk, so its cover can only be saved elsewhere. / [Save As...] [Cancel]
+  answered: Cancel
   hero: slideshow stopped
 == the remembered choice
   view: type Front Cover
@@ -834,7 +826,7 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
-  into the tags of ~/Album/song.mp3: Icon 62
+  into the tags of file://~/Album/song.mp3: Icon 62
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
   file Album/icon.jpg: 62
@@ -1008,7 +1000,7 @@
   search: cancelled
   save panel on the window: Save Artwork, in ~/Album, as back.jpg, public.jpeg
   answered: ~/Elsewhere/mine.jpg
-  into the tags of ~/Album/song.mp3: Back 63
+  into the tags of file://~/Album/song.mp3: Back 63
   footer: hidden
   hero fetch of A, start Front Cover, keep -1
   file Elsewhere/mine.jpg: 63
@@ -1048,7 +1040,7 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
-  into the tags of ~/Album/song.mp3: Back 64
+  into the tags of file://~/Album/song.mp3: Back 64
   footer: hidden
   footer: error Reason 1
   file Album/back.jpg: 64
@@ -1068,7 +1060,7 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
-  into the tags of ~/Album/song.mp3: Back 64
+  into the tags of file://~/Album/song.mp3: Back 64
   footer: hidden
   footer: error Reason 2
 - found: back
@@ -1087,7 +1079,7 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Save
   search: cancelled
-  into the tags of ~/Album/song.mp3: Back 64
+  into the tags of file://~/Album/song.mp3: Back 64
   footer: hidden
   footer: error Reason 4
   hero: slideshow stopped
@@ -1604,8 +1596,8 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
-  into the tags of ~/Album/song.mp3: Front 80
-  into the tags of ~/Album/song.mp3: Back 81
+  into the tags of file://~/Album/song.mp3: Front 80
+  into the tags of file://~/Album/song.mp3: Back 81
   alert by itself: Artwork Saved / Saved 2 images: front.jpg, back.jpg / [OK]
   answered: OK
   footer: hidden
@@ -1631,8 +1623,8 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
-  into the tags of ~/Album/song.mp3: Front 82
-  into the tags of ~/Album/song.mp3: Back 83
+  into the tags of file://~/Album/song.mp3: Front 82
+  into the tags of file://~/Album/song.mp3: Back 83
   alert by itself: Artwork Saved / Embedded 2 images in "A". / [OK]
   answered: OK
   footer: hidden
@@ -1656,8 +1648,8 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
-  into the tags of ~/Album/song.mp3: Front 84
-  into the tags of ~/Album/song.mp3: Booklet 85
+  into the tags of file://~/Album/song.mp3: Front 84
+  into the tags of file://~/Album/song.mp3: Booklet 85
   alert by itself: Artwork Saved / Embedded 2 images in "A". / [OK]
   answered: OK
   footer: hidden
@@ -1680,8 +1672,8 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
-  into the tags of ~/Album/song.mp3: Front 86
-  into the tags of ~/Album/song.mp3: Back 87
+  into the tags of file://~/Album/song.mp3: Front 86
+  into the tags of file://~/Album/song.mp3: Back 87
   question by itself: Artwork Partially Saved / Embedded 1 images, 1 failed. / [OK]
   answered: OK
   footer: hidden
@@ -1704,8 +1696,8 @@
 - a click: confirmButton
   the sheet ends
   search: cancelled
-  into the tags of ~/Album/song.mp3: Front 88
-  into the tags of ~/Album/song.mp3: Back 89
+  into the tags of file://~/Album/song.mp3: Front 88
+  into the tags of file://~/Album/song.mp3: Back 89
   footer: error Failed to embed images
   footer: hidden
   hero: slideshow stopped

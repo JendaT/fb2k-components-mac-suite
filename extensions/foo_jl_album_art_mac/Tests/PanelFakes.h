@@ -225,7 +225,7 @@ std::optional<TrackInfo> trackInfoOf(const metadb_handle_ptr &track) {
     info.artist = track->artist;
     info.album = fakes::searchable ? track->album : "";
     info.title = track->title;
-    return completed(std::move(info), track->path);
+    return completed(std::move(info), track->path, jl::path::kNative, track->native.empty() ? std::nullopt : std::optional(track->native));
 }
 
 JL_COMPONENT_END

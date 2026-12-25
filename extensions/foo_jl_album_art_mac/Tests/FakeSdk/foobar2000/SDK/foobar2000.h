@@ -70,7 +70,7 @@ private:
 
 class metadb_handle : public service_base {
 public:
-    std::string title, artist, album, path;
+    std::string title, artist, album, path, native;                // native: for g_get_native_path, or empty
 };
 typedef service_ptr_t<metadb_handle> metadb_handle_ptr;
 

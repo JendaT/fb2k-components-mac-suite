@@ -32,7 +32,7 @@ TEST(macLocations) {
         CHECK_EQ(info.file.value_or("none"), c.file);
         CHECK_EQ(info.folder.value_or("none"), c.folder);
     }
-    // mac-volume:// is how foobar2000 stores files on external and network volumes
+    // mac-volume:// is how foobar2000 stores files on external and network volumes. Only the host knows where they are
     for (const char* location : {"", "file://", "relative/path.mp3", "file://relative.mp3", "http://example.com/stream", "mms://example.com/radio",
                                  "mac-volume://ABC/x.mp3", "file-relative://x.mp3", "file:/Music/x.mp3", "://x", "/Music/a://b.mp3",
                                  "unpack://zip|5|file:///a.zip|x.mp3", " file:///Music/x.mp3", "file://C:\\Music\\x.mp3", "C:\\Music\\x.mp3"}) {
@@ -40,6 +40,32 @@ TEST(macLocations) {
         CHECK(!info.file);
         CHECK(!info.folder);
     }
+}
+
+// What the host makes of a location that doesn't tell the file
+TEST(nativePaths) {
+    const TrackInfo info = completed({}, "mac-volume://ABC/Album/x.mp3", Style::Posix, "/Volumes/music/Album/x.mp3");
+    CHECK(info.file == Text("/Volumes/music/Album/x.mp3"));
+    CHECK(info.folder == Text("/Volumes/music/Album"));
+    CHECK_EQ(info.location, "mac-volume://ABC/Album/x.mp3");
+
+    // Its bytes stay, composed or not, and count more than the location's
+    const std::string folder = "/Volumes/music/Cafe\xCC\x81 100% #1";
+    const TrackInfo decomposed = completed({}, "file:///Volumes/music/Caf\xC3\xA9 100% #1/x.mp3", Style::Posix, folder + "/x.mp3");
+    CHECK(decomposed.file == folder + "/x.mp3");
+    CHECK(decomposed.folder == folder);
+    const TrackInfo tagged = readTrackInfo([](const char*) { return nullptr; }, "mac-volume://ABC/x.mp3", Style::Posix, folder + "/x.mp3");
+    CHECK(tagged.folder == folder);
+    CHECK_EQ(tagged.location, "mac-volume://ABC/x.mp3");
+
+    // Without a file it gives the location back
+    for (const char* location : {"unpack://zip|5|file:///a.zip|x.mp3", "http://example.com/stream", "mac-volume://ABC/x.mp3"}) {
+        CHECK(!completed({}, location, Style::Posix, location).file);
+        CHECK(!completed({}, location, Style::Posix, location).folder);
+    }
+    CHECK(!completed({}, "mac-volume://ABC/x.mp3", Style::Posix, "/Volumes/caf\xE9/x.mp3").file);
+    CHECK(completed({}, "file:///Music/x.mp3", Style::Posix, "x.mp3").file == Text("/Music/x.mp3"));
+    CHECK(completed({}, "file://C:\\Music\\x.mp3", Style::Windows, "D:\\x.mp3").folder == Text("D:\\"));
 }
 
 TEST(windowsLocations) {

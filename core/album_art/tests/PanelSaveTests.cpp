@@ -157,7 +157,7 @@ TEST(theTicksLieInTheirBox) {
     Story s;
     const auto host = std::make_shared<Host>();
     const std::shared_ptr<Story> story(std::shared_ptr<void>(), &s);
-    savePictures({chosen(RemoteType::Back, "B")}, {}, {story, host, story, story});
+    savePictures({chosen(RemoteType::Back, "B")}, *s.playing, {story, host, story, story});
     CHECK(host->asked.prompt.buttons == (std::vector<std::string>{"Save", "Cancel"}));
     CHECK_EQ(host->asked.prompt.cancel, 1);
     CHECK_EQ(host->asked.ticks.size(), 3u);
@@ -262,20 +262,39 @@ TEST(theTagsFail) {
     CHECK_EQ(s.look(), "log: Failed to convert image to JPEG\nlog: Direct save not possible, using save panel\nSave Artwork on the window: back.jpg in /Music/Album\n");
 }
 
-// Not as it should be: "(null)", and "Save to album folder" for a track without one.
-TEST(noFile) {
+const std::string kElsewhere = "! Save Artwork: This track isn't in a folder on a disk, so its cover can only be saved elsewhere.\n";
+
+TEST(aTrackWithoutAFolder) {
     Story s;
     s.playing = s.info("http://radio.example/x");
     s.save({chosen(RemoteType::Back, "B")});
-    CHECK_EQ(s.look(), "! Save Artwork: Save Back artwork as \"(null)\"?\n[x] Save to album folder\n[ ] Embed in audio file (format not supported) (off)\n[ ] Remember my choice\n");
-    s.answers(kSaveToFolder);
+    CHECK_EQ(s.look(), kElsewhere);                                // and no ticks
+    s.answers(std::nullopt);
+    CHECK_EQ(s.look(), "");
+    s.save({chosen(RemoteType::Back, "B")});
+    s.look();
+    s.answers(0);
     CHECK_EQ(s.look(), "log: Direct save not possible, using save panel\nSave Artwork on the window: cover.jpg in -\n");
-    s.gives("/Else/b.jpg");
-    CHECK(s.look().find("log: Saved artwork to: (null)\n") != std::string::npos);
-    s.asking = false;
+    s.gives("/Else/mine.jpg");
+    CHECK_EQ(s.look(), "file /Else/mine.jpg = B@90\nlog: Saved artwork to mine.jpg\n" + kEnd + "shows B\nlog: Saved artwork to: mine.jpg\nrefresh\n");
+    s.asking = false;                                              // to the album folder: there is none
+    s.stored = kSaveToFolder;
+    s.save({chosen(RemoteType::Back, "B")});
+    CHECK_EQ(s.look(), "log: Direct save not possible, using save panel\nSave Artwork by itself: cover.jpg in -\n");
     s.stored = kSaveToTags;
     s.save({chosen(RemoteType::Back, "B")});
     CHECK_EQ(s.look(), kEnd + "passing error: No file URL available\n");
+}
+
+// mac-volume:// is what foobar2000 calls it, and the disk another name.
+TEST(onAVolumeThatTheHostNames) {
+    Story s;
+    s.playing = completed({}, "mac-volume://ABC/Album/song.mp3", path::Style::Posix, "/Volumes/music/Album/song.mp3");
+    s.save({chosen(RemoteType::Back, "B")});
+    CHECK_EQ(s.look(), "! Save Artwork: Save Back artwork as \"back.jpg\"?\n" + kTicks);
+    s.answers(kSaveToFolder | kSaveToTags);
+    CHECK_EQ(s.look(), "file /Volumes/music/Album/back.jpg = B@90\nlog: Saved artwork to back.jpg\ntags of mac-volume://ABC/Album/song.mp3: Back B@92\n"
+                       "log: Embedded Back Cover artwork in song.mp3\n" + kEnd + "shows B\nlog: Saved artwork to: back.jpg\nrefresh\n");
 }
 
 TEST(nothingChosen) {

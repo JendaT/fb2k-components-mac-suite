@@ -7,6 +7,8 @@ All notable changes to Album Art (Extended) will be documented in this file.
 ### Fixed
 - **Save, right album**: covers go to the album that was searched for, also when the track changes while the viewer is open.
 - **Save, right picture**: "Save Selected" saves the picture on screen or ticked by hand, never the one shown before it.
+- **Network and external drives**: covers are saved to the album folder and embedded there too; untested in the app.
+- **Tracks without a folder**: the question says so and offers Save As.
 - **Replacing a file**: always asks, also with "Remember my choice" and in a folder chosen for the rest.
 - **Remember my choice**: with nothing ticked, nothing is remembered.
 - **Viewer**: closing it by its window button ends it like Cancel, and ends its download.

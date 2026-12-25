@@ -8,7 +8,7 @@ JL_COMPONENT_BEGIN(album_art)
 struct TrackInfo {
     std::string artist, albumArtist, album, title;                 // albumArtist: the artist if the track names none
     std::optional<std::string> releaseId, releaseGroupId, discogsReleaseId;
-    std::optional<std::string> file, folder;                       // none for streams, and for volumes that only foobar2000 can name
+    std::optional<std::string> file, folder;                       // none for streams, and in archives
     std::string location;                                          // what the host calls the track, byte for byte
 
     bool searchable() const { return !artist.empty() && !album.empty(); }
@@ -19,12 +19,13 @@ struct TrackInfo {
 // the name. Nothing for other schemes and for paths that aren't absolute.
 std::optional<std::string> localFile(std::string_view location, path::Style style = path::kNative);
 
-// Works out what follows from the rest: the album artist, the location, the file and its folder.
-TrackInfo completed(TrackInfo info, std::string_view location, path::Style style = path::kNative);
+// Works out what follows from the rest: the album artist, the location, the file and its folder. nativePath: the file as the
+// host finds it, byte for byte, if it does. For files on external and network volumes of the Mac the location doesn't tell it.
+TrackInfo completed(TrackInfo info, std::string_view location, path::Style style = path::kNative, const std::optional<std::string>& nativePath = {});
 
 // firstValue gives the first value of a field, or null. Of several names for one field, the first that isn't empty counts,
 // even if its text turns out to be unreadable.
 TrackInfo readTrackInfo(const std::function<const char*(const char* field)>& firstValue, const char* location,
-                        path::Style style = path::kNative);
+                        path::Style style = path::kNative, const std::optional<std::string>& nativePath = {});
 
 JL_COMPONENT_END

@@ -455,7 +455,7 @@ void testOne() {
         answers.push_back({.button = 1});
         saveOne(p);
     }
-    // The tags' editor gets the path decomposed, as NSURL has it, whatever foobar2000 says.
+    // The tags' editor gets what foobar2000 says, byte for byte.
     reset("a folder with an accent");
     {
         makeFolder(@"Caf\u00E9 100% #1");
@@ -465,14 +465,13 @@ void testOne() {
         saveOne(p);
         note([[NSFileManager defaultManager] fileExistsAtPath:at(@"Caf\u00E9 100% #1/back.jpg")] ? "it is there" : "it isn't there");
     }
-    // Not as it should be: so it is for all files on external and network volumes.
     reset("no file");
     {
         Panel p(nil);
         answers.push_back({});
         places.push_back(at(@"Elsewhere/mine.jpg"));
         saveOne(p);
-        answers.push_back({.clicks = {"Save to album folder"}});
+        answers.push_back({.button = 1});
         saveOne(p);
     }
 }
@@ -736,12 +735,24 @@ void testDigitsWithOption() {
     p.click(@"cancelButton");
 }
 
+// On a volume that only foobar2000 can name
+void testOnAVolume() {
+    reset("on a volume");
+    Panel p;
+    playing->path = "mac-volume://ABC/song.mp3";
+    playing->native = jl::str(at(@"Album/song.mp3"));
+    answers.push_back({.clicks = {"Embed in audio file"}});
+    saveOne(p);
+    CHECK_TRUE([NSFileManager.defaultManager fileExistsAtPath:at(@"Album/back.jpg")], "in the album");
+    CHECK_EQ(std::ranges::count(fakes::story, "  into the tags of mac-volume://ABC/song.mp3: Back 60"), 1, "by foobar2000's name");
+}
+
 }  // namespace
 
 JL_COMPONENT_BEGIN(album_art)
-EmbedReport embedArtwork(const std::string &file, RemoteType type, ByteView jpeg) {
+EmbedReport embedArtwork(const std::string &location, RemoteType type, ByteView jpeg) {
     NSData *data = [NSData dataWithBytes:jpeg.data() length:jpeg.size()];
-    note("into the tags of " + dialogs::told(jl::ns(file)) + ": " + remoteTypeName(type) + " " + written(data, kEmbedJpegQuality));
+    note("into the tags of " + dialogs::told(jl::ns(location)) + ": " + remoteTypeName(type) + " " + written(data, kEmbedJpegQuality));
     if (embedAnswers.empty()) return {};
     const EmbedReport answer = embedAnswers.front();
     embedAnswers.pop_front();
@@ -761,6 +772,7 @@ int main(void) {
         for (const auto test : tests) @autoreleasepool { test(); }
         const std::vector<std::string> recorded(fakes::story.begin(), fakes::story.end());
         @autoreleasepool { testDigitsWithOption(); }
+        @autoreleasepool { testOnAVolume(); }
         [NSFileManager.defaultManager removeItemAtPath:homePath error:nil];
         ::story::lines = recorded;
         ::story::compare(__FILE__, @"save.txt");

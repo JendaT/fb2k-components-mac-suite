@@ -14,15 +14,17 @@ std::optional<std::string> localFile(std::string_view location, path::Style styl
     return std::string(file);
 }
 
-TrackInfo completed(TrackInfo info, std::string_view location, path::Style style) {
+TrackInfo completed(TrackInfo info, std::string_view location, path::Style style, const std::optional<std::string>& nativePath) {
     if (info.albumArtist.empty()) info.albumArtist = info.artist;
     info.location = location;
-    info.file = localFile(location, style);
+    const bool found = nativePath && path::isAbsolute(*nativePath, style) && text::isValidUtf8(*nativePath);   // else maybe the location again
+    info.file = found ? nativePath : localFile(location, style);
     info.folder = info.file ? std::optional(path::parent(*info.file, style)) : std::nullopt;
     return info;
 }
 
-TrackInfo readTrackInfo(const std::function<const char*(const char* field)>& firstValue, const char* location, path::Style style) {
+TrackInfo readTrackInfo(const std::function<const char*(const char* field)>& firstValue, const char* location, path::Style style,
+                        const std::optional<std::string>& nativePath) {
     const auto read = [&](std::initializer_list<const char*> names) -> std::optional<std::string> {
         for (const char* name : names) {
             const char* value = firstValue(name);
@@ -38,7 +40,7 @@ TrackInfo readTrackInfo(const std::function<const char*(const char* field)>& fir
     info.releaseId = read({"MUSICBRAINZ_RELEASEID", "MUSICBRAINZ RELEASE ID", "MUSICBRAINZ_ALBUMID", "MUSICBRAINZ ALBUM ID"});
     info.releaseGroupId = read({"MUSICBRAINZ_RELEASEGROUPID", "MUSICBRAINZ RELEASE GROUP ID", "MUSICBRAINZ_ALBUMGROUPID"});
     info.discogsReleaseId = read({"DISCOGS_RELEASE_ID", "DISCOGS RELEASE ID", "DISCOGSID"});
-    info = completed(std::move(info), location ? hostText(location).value_or("") : std::string(), style);
+    info = completed(std::move(info), location ? hostText(location).value_or("") : std::string(), style, nativePath);
     info.location = location ? location : "";
     return info;
 }

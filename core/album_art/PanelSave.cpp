@@ -7,7 +7,6 @@ JL_COMPONENT_BEGIN(album_art)
 
 namespace {
 
-constexpr const char* kNoName = "(null)";                          // of a track without a file
 
 std::string fileNameOf(RemoteType type) { return std::string(remoteTypeFileName(type)) + ".jpg"; }
 
@@ -37,7 +36,7 @@ protected:
         if (auto refusal = embedRefusal(track_.file, style_)) return *refusal;
         const Bytes jpeg = p_.host->jpeg(chosen.picture, kEmbedJpegQuality);
         if (jpeg.empty()) return embedNotEncoded();
-        const EmbedReport report = p_.host->embed(*track_.file, chosen.artwork.type, jpeg);
+        const EmbedReport report = p_.host->embed(track_.location, chosen.artwork.type, jpeg);
         if (report.outcome == EmbedOutcome::Embedded) {
             p_.log->line(std::string("Embedded ") + remoteTypeDisplayName(chosen.artwork.type) + " artwork in " + nameOf(*track_.file));
         }
@@ -62,15 +61,19 @@ public:
             return;
         }
         p_.host->ask(question(remembered), [self = shared_from_this()](std::optional<std::uint64_t> options) {
-            if (options) self->save(*options, true);               // else the results stay in the footer
+            if (options) self->save(self->target_ ? *options : std::uint64_t{kSaveToFolder}, true);   // else the results stay in the footer
         });
     }
 
 private:
     // remembered: 0 if nothing is
     SaveQuestion question(std::uint64_t remembered) const {
+        if (!target_) {
+            return {.prompt = {.title = "Save Artwork", .message = "This track isn't in a folder on a disk, so its cover can only be saved elsewhere.",
+                               .buttons = {"Save As...", "Cancel"}, .cancel = 1, .warning = true}, .ticks = {}};
+        }
         SaveQuestion q;
-        q.prompt = {.title = "Save Artwork", .message = std::string("Save ") + remoteTypeName(chosen_.artwork.type) + " artwork as \"" + (target_ ? nameOf(*target_) : kNoName) + "\"?",
+        q.prompt = {.title = "Save Artwork", .message = std::string("Save ") + remoteTypeName(chosen_.artwork.type) + " artwork as \"" + nameOf(*target_) + "\"?",
                     .buttons = {"Save", "Cancel"}, .cancel = 1, .warning = true};
         if (replaces(target_)) q.prompt.message += "\n\nA file with this name already exists and will be replaced.";
 
@@ -97,15 +100,15 @@ private:
                              [self = shared_from_this(), intoTags](std::optional<std::string> file) {
                                  if (!file) self->end();
                                  else if (!self->write(self->chosen_.picture, *file)) self->fail("Failed to write image file");
-                                 else self->saved(intoTags);
+                                 else self->saved(intoTags, *file);
                              });
             return;
         }
-        saved(intoTags);
+        saved(intoTags, {});
     }
 
-    // What there was to write is written.
-    void saved(bool intoTags) {
+    // What there was to write is written. file: the one that the user chose, if so
+    void saved(bool intoTags, const std::string& file) {
         if (intoTags) {
             const EmbedReport report = embed(chosen_);
             if (report.outcome != EmbedOutcome::Embedded) {
@@ -115,7 +118,7 @@ private:
         }
         end();
         if (const auto now = p_.panel->track(); now && now->location == track_.location) p_.panel->showSaved(chosen_.picture);
-        p_.log->line("Saved artwork to: " + (target_ ? nameOf(*target_) : kNoName));
+        p_.log->line("Saved artwork to: " + nameOf(target_.value_or(file)));
         p_.panel->refresh();
     }
     void fail(const std::string& message) {
