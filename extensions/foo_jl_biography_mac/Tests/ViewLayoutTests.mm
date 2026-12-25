@@ -408,6 +408,27 @@ static void observeStrip() {
     }
 }
 
+// When a biography's strip is in sight, and with how many thumbnails or placeholders.
+static void testStripVisibility() {
+    BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 320, 400)];
+    auto strip = [&](BOOL shown, NSUInteger items, CGFloat height) {
+        return view.galleryView.hidden == !shown && [[view.galleryView valueForKey:@"itemViews"] count] == items && view.galleryView.galleryHeight == height;
+    };
+    check(strip(NO, 0, 0), @"no strip at first");
+    [view setGalleryLoading:YES];
+    check(strip(YES, 3, 120), @"loading shows the strip");
+    [view setGalleryLoading:NO];
+    check(strip(YES, 0, 0), @"the end of loading doesn't hide it");
+    [view updateGalleryImages:imagesNamed(@"a", 2)];
+    check(strip(YES, 2, 120), @"the pictures");
+    [view setGalleryLoading:YES];
+    check(strip(YES, 3, 120), @"placeholders in place of the pictures");
+    [view setGalleryLoading:NO];
+    check(strip(YES, 2, 120), @"the end of loading brings the pictures back");
+    [view updateGalleryImages:@[]];
+    check(strip(NO, 0, 0), @"no pictures hide it");
+}
+
 static void testStripFaults() {
     g_loads = [NSMutableArray array];
     g_waiting = [NSMutableArray array];
@@ -563,6 +584,7 @@ int main(int argc, const char *argv[]) {
         observeContent();
         observeArticle();
         observeStrip();
+        testStripVisibility();
         testStripFaults();
         observeLightbox();
         testLightboxNavigation();

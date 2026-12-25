@@ -78,7 +78,10 @@ void BiographyPanel::findGallery(const Biography& b) {
 }
 
 void BiographyPanel::pickImage(std::size_t index) {
-    if (const auto& gallery = gallery_.gallery(); gallery && index < gallery->images.size()) view_.openLightbox(gallery->images, index);
+    const auto& gallery = gallery_.gallery();
+    if (!gallery || index >= gallery->images.size()) return;
+    const std::vector<ArtistImage> images = gallery->images;       // a modal lightbox outlasts the gallery, and maybe this
+    view_.openLightbox(images, index);
 }
 
 void BiographyPanel::galleryStarted() { view_.setGalleryLoading(true); }

@@ -13,6 +13,7 @@ constexpr Millis kSettle{300};
 // The panel, as lines of what it was told.
 struct View final : PanelView {
     std::vector<std::string> told;
+    std::function<void()> whileOpening;                            // what a modal lightbox lets happen before it reads its pictures
     std::string take() {                                           // what came since the last time
         std::string all;
         for (const std::string& s : told) all += (all.empty() ? "" : "; ") + s;
@@ -29,7 +30,10 @@ struct View final : PanelView {
     void setBiography(const Biography& b) override { told.push_back(b.artistName + ": " + b.biography.value_or("-")); }
     void setGalleryLoading(bool loading) override { told.push_back(loading ? "strip loads" : "strip loaded"); }
     void setGallery(const std::vector<ArtistImage>& images) override { told.push_back("strip" + list(images)); }
-    void openLightbox(const std::vector<ArtistImage>& images, std::size_t index) override { told.push_back("lightbox" + list(images) + " at " + std::to_string(index)); }
+    void openLightbox(const std::vector<ArtistImage>& images, std::size_t index) override {
+        if (whileOpening) whileOpening();
+        told.push_back("lightbox" + list(images) + " at " + std::to_string(index));
+    }
     static std::string list(const std::vector<ArtistImage>& images) {
         std::string all;
         for (const ArtistImage& i : images) all += " " + i.url;
@@ -202,6 +206,8 @@ TEST(what_the_pictures_are_asked_with) {
     w.services.says("deezer", R"({"data": [{"name": "Quiet Harbour", "picture_xl": "http://d"}]})");
     CHECK(w.after("QUIET harbour").ends_with("strip http://d"));
     CHECK_EQ(w.services.asked(), "lastfm id deezer audiodb");      // without an id Fanart.tv isn't asked
+    for (const HttpRequest& r : w.services.http->requests())
+        if (const std::string name = FakeServices::nameOf(r); name == "deezer" || name == "audiodb") CHECK(r.url.find("Quiet%20Harbour") != r.url.npos);
     CHECK(std::ranges::find(w.log->all, "[Gallery] Fetching gallery for: Quiet Harbour (mbid: nil, fallback: yes)") != w.log->all.end());
     w.services.says("lastfm", R"({"artist": {"name": "Other", "image": [{"#text": "http://l", "size": "mega"}], "bio": {"content": "x"}}})");
     CHECK(w.after("other").ends_with("strip http://l"));
@@ -216,6 +222,20 @@ TEST(a_click_on_a_picture) {
     CHECK_EQ(w.view.take(), "lightbox http://f http://g at 1");
     w.panel->pickImage(2);
     CHECK_EQ(w.view.take(), "");
+}
+
+TEST(the_artist_changes_while_the_lightbox_is_open) {
+    World w;
+    w.after("Quiet Harbour");
+    w.services.says("lastfm", R"({"artist": {"name": "Other", "bio": {"content": "x"}}})");
+    w.services.says("deezer", R"({"data": [{"name": "Other", "picture_xl": "http://d"}]})");
+    w.view.whileOpening = [&] { CHECK(w.after("Other").ends_with("strip http://d")); };
+    w.panel->pickImage(1);
+    CHECK_EQ(w.view.take(), "lightbox http://f http://g at 1");
+    // Or the panel is closed.
+    w.view.whileOpening = [&] { w.panel.reset(); };
+    w.panel->pickImage(0);
+    CHECK_EQ(w.view.take(), "lightbox http://d at 0");
 }
 
 TEST(old_answers_are_dropped) {

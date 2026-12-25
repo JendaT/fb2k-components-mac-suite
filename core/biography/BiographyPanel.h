@@ -5,7 +5,8 @@ JL_COMPONENT_BEGIN(biography)
 enum class PanelState { Empty, Loading, Content, Offline, Error };   // Offline: an old biography, as no new one could be had
 
 // The native panel: one view for each state, Content and Offline sharing one, of which it shows one at a time. Main thread.
-// Texts and contents are set before their view is shown, and may change while another one is.
+// Texts and contents are set before their view is shown, and may change while another one is. Only the loading text
+// follows at once after its view, so a view that paints within showState would show the artist before.
 struct PanelView {
     virtual ~PanelView() = default;
     virtual void showState(PanelState state) = 0;                  // another than before
@@ -13,8 +14,11 @@ struct PanelView {
     virtual void setLoadingMessage(const std::string& text) = 0;
     virtual void setError(const std::string& title, const std::string& detail) = 0;
     virtual void setBiography(const Biography& biography) = 0;
+    // The strip is hidden at first. true shows it with placeholders. false takes these away and brings back the pictures it had,
+    // but doesn't hide it: setGallery follows, or true for the next artist. Either may repeat.
     virtual void setGalleryLoading(bool loading) = 0;
-    virtual void setGallery(const std::vector<ArtistImage>& images) = 0;   // maybe none: the strip goes
+    virtual void setGallery(const std::vector<ArtistImage>& images) = 0;   // shows the strip, or hides and empties it if there are none
+    // May be modal: the pictures stay valid until it returns, even if the artist changes or the panel goes.
     virtual void openLightbox(const std::vector<ArtistImage>& images, std::size_t index) = 0;
 };
 
