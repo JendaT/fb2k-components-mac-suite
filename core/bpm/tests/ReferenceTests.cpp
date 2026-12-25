@@ -40,6 +40,28 @@ const double kTau = 6.283185307179586;
 // The recorded lines: "name|value value ...", in the order they are asked for
 // ---------------------------------------------------------------------------
 
+struct Comparison {
+    double worst = 0.0;     // infinite if a value is not a number
+    double allowed = 0.0;
+    bool passes() const { return worst <= allowed; }
+};
+
+// The tolerance is absolute, or a share of the largest recorded value: never of
+// the new ones, which could then excuse themselves
+enum class Tolerance { Absolute, ShareOfLargest };
+
+Comparison compareValues(const std::vector<double> &values, const std::vector<double> &recorded, double tolerance, Tolerance kind) {
+    Comparison out;
+    double largest = 0.0;
+    for (double v : recorded) largest = std::max(largest, std::fabs(v));
+    out.allowed = kind == Tolerance::Absolute ? tolerance : tolerance * largest;
+    for (size_t i = 0; i < std::min(values.size(), recorded.size()); i++) {
+        const double difference = std::fabs(values[i] - recorded[i]);
+        if (!(difference <= out.worst)) out.worst = std::isnan(difference) ? HUGE_VAL : difference;
+    }
+    return out;
+}
+
 class Reference {
 public:
     bool open(const std::string &path, bool record) {
@@ -61,7 +83,7 @@ public:
         text(name, joined);
     }
 
-    void within(const std::string &name, const std::vector<double> &values, double tolerance) {
+    void within(const std::string &name, const std::vector<double> &values, double tolerance, Tolerance kind = Tolerance::Absolute) {
         std::string joined;
         for (double v : values) {
             char number[40];
@@ -74,20 +96,13 @@ public:
         std::vector<double> recorded;
         for (std::string number; in >> number;) recorded.push_back(std::strtod(number.c_str(), nullptr));
         CHECK_EQ(values.size(), recorded.size(), "as many values as recorded");
-        double worst = 0.0;
-        for (size_t i = 0; i < std::min(values.size(), recorded.size()); i++) {
-            const double difference = std::fabs(values[i] - recorded[i]);
-            if (!(difference <= worst)) worst = std::isnan(difference) ? HUGE_VAL : difference;
-        }
-        if (worst > tolerance) printf("  %s: off by %.3g, tolerance %.3g\n", name.c_str(), worst, tolerance);
-        CHECK(worst <= tolerance, "the recorded values");
+        const Comparison result = compareValues(values, recorded, tolerance, kind);
+        if (!result.passes()) printf("  %s: off by %.3g, tolerance %.3g\n", name.c_str(), result.worst, result.allowed);
+        CHECK(result.passes(), "the recorded values");
     }
 
-    // The tolerance as a share of the largest recorded value
     void share(const std::string &name, const std::vector<double> &values, double tolerance) {
-        double largest = 0.0;
-        for (double v : values) largest = std::max(largest, std::fabs(v));
-        within(name, values, tolerance * largest);
+        within(name, values, tolerance, Tolerance::ShareOfLargest);
     }
 
     void finish() {
@@ -119,6 +134,17 @@ template <typename T> std::vector<double> every(const std::vector<T> &values, si
     std::vector<double> out;
     for (size_t i = 0; i < values.size(); i += step) out.push_back(static_cast<double>(values[i]));
     return out;
+}
+
+void testComparison() {
+    g_context = "comparison";
+    const std::vector<double> recorded = { 1.0, -4.0, 0.0 };
+    auto passes = [&](const std::vector<double> &values) { return compareValues(values, recorded, 0.01, Tolerance::ShareOfLargest).passes(); };
+    CHECK(passes({ 1.039, -4.0, 0.0 }), "within 1% of the largest recorded value");
+    CHECK(!passes({ 1.041, -4.0, 0.0 }), "beyond it");
+    CHECK(!passes({ HUGE_VAL, -4.0, 0.0 }), "an infinite value doesn't widen the tolerance");
+    CHECK(!passes({ 1.0, -4.041, 0.0 }), "nor does a larger one");
+    CHECK(!passes({ 1.0, -4.0, std::nan("") }), "not a number");
 }
 
 // ---------------------------------------------------------------------------
@@ -426,6 +452,7 @@ int main(int argc, char **argv) {
         printf("TESTS FAILED: can't open %s\n", path.c_str());
         return 1;
     }
+    testComparison();
     testSongs();
     testNetworkInput();
     testNetworkOutput();

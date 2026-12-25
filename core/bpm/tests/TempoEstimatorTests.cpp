@@ -166,6 +166,19 @@ int main() {
         CHECK(!estimate(p).valid, "silence is not valid");
     }
 
+    // Where silence ends: a pulse of 1.19e-9 is the weakest that has a tempo.
+    // The gain of the autocorrelation's window sets this level.
+    {
+        g_context = "silence threshold";
+        auto found = [](float level) {
+            std::vector<float> pulses(6000, 0.0f);
+            for (size_t i = 0; i < pulses.size(); i++) if (i % 86 < 3) pulses[i] = level;
+            return estimateTempo(pulses, 172.0).valid;
+        };
+        CHECK(!found(1.15e-9f), "just below: silence");
+        CHECK(found(1.23e-9f), "just above: a tempo");
+    }
+
     // Noise has no pulse: valid or not, it must be reported as uncertain.
     {
         g_context = "noise";

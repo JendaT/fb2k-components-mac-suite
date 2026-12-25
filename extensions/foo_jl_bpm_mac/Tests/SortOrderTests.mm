@@ -5,7 +5,8 @@
 //  The order of the review window's rows for each sorted column, as recorded
 //  in fixtures/sort_order.txt: text by NSString's compare:, letters with
 //  accents in one or two characters alike, equal rows in the order they had,
-//  columns clicked earlier as secondary keys.
+//  columns clicked earlier as secondary keys. This checks the recording against
+//  Foundation; it doesn't run the window's own rows and columns.
 //
 //  Lines, tab-separated: "row", title, tag, new, vs. tag, source; and "order",
 //  the keys with + or -, the row numbers. A number that is missing is "-".
