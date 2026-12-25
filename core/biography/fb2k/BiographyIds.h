@@ -1,0 +1,8 @@
+#pragma once
+#include <SDK/foobar2000.h>
+#include "common/Base.h"
+JL_COMPONENT_BEGIN(biography)
+// Saved layouts refer to the element's GUID. Neither ever changes.
+inline constexpr GUID kElementGuid = {0x7A3E5B2D, 0x4C6F, 0x8E1A, {0x9B, 0xDE, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD}};
+inline constexpr GUID kPreferencesPageGuid = {0x9226d907, 0x5c35, 0x4388, {0xa1, 0x31, 0xdd, 0x22, 0x54, 0x1f, 0xf7, 0xbb}};
+JL_COMPONENT_END

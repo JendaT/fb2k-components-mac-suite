@@ -13,6 +13,7 @@
 #import "../src/UI/ArtistGalleryView.h"
 #import "../src/UI/LightboxWindowController.h"
 #import "FakeServer.h"
+#include "fb2k/SdkServices.h"
 
 #pragma mark - Pictures and lightbox
 
@@ -41,6 +42,12 @@ static void (^g_dismiss)(void);
 #pragma clang diagnostic pop
 
 #pragma mark - foobar2000
+
+// core/fb2k needs all of the SDK, so its boundary is a short one here.
+bool jl::fb2kx::guarded(const char *where, const std::function<void()> &f) noexcept {
+    try { f(); return true; }
+    catch (const std::exception &) { fake::console.push_back(where); return false; }
+}
 
 /// A track that lives as long as the program.
 static metadb_handle *track(std::map<std::string, std::string> tags) {
@@ -148,6 +155,20 @@ static void testServices() {
     check(fake::versions.size() == 3 && fake::versions[0] == "Artist Biography", @"the component's name");
     check(fake::versions[2].starts_with("Artist biography viewer for foobar2000 macOS\n\nLayout element: biography\nPreferences: Display > Biography\n\n"),
           @"the component's text");
+}
+
+/// Nothing that is thrown gets out to foobar2000.
+static void testExceptions() {
+    fake::console.clear();
+    lists().active = 5;                                            // there is no such playlist
+    player()->on_playback_new_track(by("Quiet Harbour"));
+    player()->on_playback_stop({});
+    selectionChanged(5);
+    playlists()->on_playlist_activate(0, 5);
+    lists().active = pfc::infinite_size;
+    check(fake::console == std::vector<std::string>{"[Biography] Exception in on_playback_new_track", "[Biography] Exception in on_playback_stop",
+                                                    "[Biography] Exception in on_items_selection_change", "[Biography] Exception in on_playlist_activate"},
+          @"each callback stops it");
 }
 
 /// From the start to the pictures, and back.
@@ -425,6 +446,7 @@ int main() {
         [NSApplication sharedApplication];
         startServer();
         @autoreleasepool { testServices(); }
+        @autoreleasepool { testExceptions(); }
         @autoreleasepool { testOneArtist(); }
         @autoreleasepool { testTracks(); }
         @autoreleasepool { testFailures(); }

@@ -52,7 +52,7 @@ compile ViewLayout "$CORE_FIXTURES" "${VIEWS[@]}" UI/LightboxWindowController.mm
 # The whole panel, with a foobar2000 of its own: Tests/FakeSdk.
 FLAGS=(-I "$PROJECT_DIR/Tests/FakeSdk")
 compile Panel "$CORE_FIXTURES" Integration/Main.mm UI/BiographyController.mm "${VIEWS[@]}" \
-    Core/BiographyCallbackManager.mm "${LOOKUP[@]}"
+    "$CORE_DIR"/fb2k/{ArtistWatch,BiographyCallbacks}.cpp "${LOOKUP[@]}"
 
 echo "==> Running unit tests..."
 for test in "${TESTS[@]}"; do

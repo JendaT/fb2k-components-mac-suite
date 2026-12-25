@@ -8,11 +8,10 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
-#import "../Core/BiographyCallbackManager.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface BiographyController : NSViewController <BiographyArtistObserver>
+@interface BiographyController : NSViewController
 
 /// Initialize with layout parameters
 - (instancetype)initWithParameters:(nullable NSDictionary<NSString*, NSString*>*)params;

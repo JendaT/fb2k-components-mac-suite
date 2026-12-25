@@ -8,7 +8,6 @@
 #import "BiographyController.h"
 #import "../API/BiographySources.h"
 #import "../Core/ArtistImage.h"
-#import "../Core/BiographyCallbackManager.h"
 #import "../Core/BiographyServices.h"
 #import "Bridge.h"
 #import "BiographyContentView.h"
@@ -18,6 +17,7 @@
 #import "LightboxWindowController.h"
 #import <QuartzCore/QuartzCore.h>
 #include "biography/BiographyPanel.h"
+#include "biography/fb2k/ArtistWatch.h"
 
 using jl::biography::BiographyPanel, jl::biography::PanelState;
 
@@ -69,6 +69,7 @@ struct Views final : jl::biography::PanelView {
 @implementation BiographyController {
     Views _views;
     std::unique_ptr<BiographyPanel> _panel;                        // from loadView on
+    jl::biography::ArtistWatch::Observers::Token _artist;
 }
 
 - (instancetype)init {
@@ -81,11 +82,6 @@ struct Views final : jl::biography::PanelView {
         _displayMode = params[@"mode"] ?: @"full";
     }
     return self;
-}
-
-- (void)dealloc {
-    _panel.reset();
-    BiographyCallbackManager::instance().unregisterController(self);
 }
 
 - (void)loadView {
@@ -127,7 +123,11 @@ struct Views final : jl::biography::PanelView {
     [super viewDidLoad];
 
     // Nothing is looked up now, to avoid layout issues at the start: the panel waits for the next event.
-    BiographyCallbackManager::instance().registerController(self);
+    __weak typeof(self) weakSelf = self;
+    _artist = jl::biography::artistWatch().add([weakSelf](const std::string &artist) {
+        typeof(self) strongSelf = weakSelf;                        // through the whole call
+        if (strongSelf) strongSelf->_panel->setArtist(artist);
+    });
 }
 
 #pragma mark - What the panel shows
@@ -155,16 +155,6 @@ struct Views final : jl::biography::PanelView {
         weakSelf.lightboxController = nil;
     };
     [self.lightboxController showRelativeToWindow:self.view.window];
-}
-
-#pragma mark - BiographyArtistObserver
-
-- (void)handleArtistChange:(NSString *)artistName {
-    _panel->setArtist(jl::str(artistName));
-}
-
-- (void)handlePlaybackStop {
-    _panel->setArtist({});
 }
 
 #pragma mark - BiographyErrorViewDelegate

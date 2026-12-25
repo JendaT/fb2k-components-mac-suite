@@ -2,43 +2,34 @@
 //  Main.mm
 //  foo_jl_biography_mac
 //
-//  Component registration and SDK integration
+//  The component and its layout element. The callbacks are in core/biography/fb2k
 //
 
 #include "../fb2k_sdk.h"
 #include "../../../../shared/common_about.h"
 #include "ComponentInfo.h"
-#include "../../../../shared/version.h"
+#include "biography/fb2k/ArtistWatch.h"
+#include "biography/fb2k/BiographyIds.h"
 
+#import "../Core/BiographyServices.h"
 #import "../UI/BiographyController.h"
-#import "../Core/BiographyCallbackManager.h"
 
 // Component version declaration with unified branding
 JL_COMPONENT_ABOUT(
-    "Artist Biography",
-    BIOGRAPHY_VERSION,
+    JL_COMPONENT_TITLE,
+    JL_COMPONENT_VERSION,
     "Artist biography viewer for foobar2000 macOS\n\n"
     "Layout element: " JL_LAYOUT_NAME "\n"
     "Preferences: " JL_PREFERENCES_PATH "\n\n"
-    "Features:\n"
-    "- Artist biography from Last.fm, Wikipedia as fallback\n"
-    "- Follows the selected track, else the playing track\n"
-    "- Artist images from Fanart.tv, TheAudioDB and Deezer\n"
-    "- Full-size image viewer with keyboard navigation\n"
-    "- Artist tags and biography source\n"
-    "- Automatic caching for offline use"
+    JL_COMPONENT_FEATURES
 );
 
 VALIDATE_COMPONENT_FILENAME("foo_jl_biography.component");
 
+std::shared_ptr<jl::Executor> jl::biography::hostExecutor() { return services().executor; }
+
 // UI Element service registration (embeddable view)
 namespace {
-    // Unique GUID for this component
-    static const GUID g_guid_biography = {
-        0x7A3E5B2D, 0x4C6F, 0x8E1A,
-        {0x9B, 0xDE, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD}
-    };
-
     class biography_ui_element : public ui_element_mac {
     public:
         service_ptr instantiate(service_ptr arg) override {
@@ -63,100 +54,13 @@ namespace {
         }
 
         fb2k::stringRef get_name() override {
-            return fb2k::makeString("Artist Biography");
+            return fb2k::makeString(JL_COMPONENT_TITLE);
         }
 
         GUID get_guid() override {
-            return g_guid_biography;
+            return jl::biography::kElementGuid;
         }
     };
 
     FB2K_SERVICE_FACTORY(biography_ui_element);
 }
-
-// play_callback_static implementation for track changes
-class biography_play_callback : public play_callback_static {
-public:
-    unsigned get_flags() override {
-        return flag_on_playback_new_track |
-               flag_on_playback_stop;
-    }
-
-    void on_playback_new_track(metadb_handle_ptr p_track) override {
-        BiographyCallbackManager::instance().onPlaybackNewTrack(p_track);
-    }
-
-    void on_playback_stop(play_control::t_stop_reason p_reason) override {
-        BiographyCallbackManager::instance().onPlaybackStop(p_reason);
-    }
-
-    // Unused callbacks
-    void on_playback_starting(play_control::t_track_command p_command, bool p_paused) override {}
-    void on_playback_seek(double p_time) override {}
-    void on_playback_pause(bool p_state) override {}
-    void on_playback_edited(metadb_handle_ptr p_track) override {}
-    void on_playback_dynamic_info(const file_info& p_info) override {}
-    void on_playback_dynamic_info_track(const file_info& p_info) override {}
-    void on_playback_time(double p_time) override {}
-    void on_volume_change(float p_new_val) override {}
-};
-
-FB2K_SERVICE_FACTORY(biography_play_callback);
-
-// playlist_callback_static implementation for selection changes
-class biography_playlist_callback : public playlist_callback_static {
-public:
-    unsigned get_flags() override {
-        return flag_on_items_selection_change |
-               flag_on_playlist_activate;
-    }
-
-    void on_items_added(t_size p_playlist, t_size p_start, const pfc::list_base_const_t<metadb_handle_ptr>& p_data, const bit_array& p_selection) override {}
-    void on_items_reordered(t_size p_playlist, const t_size* p_order, t_size p_count) override {}
-    void on_items_removing(t_size p_playlist, const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {}
-    void on_items_removed(t_size p_playlist, const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {}
-
-    void on_items_selection_change(t_size p_playlist, const bit_array& p_affected, const bit_array& p_state) override {
-        // Only react to changes in the active playlist
-        auto pm = playlist_manager::get();
-        if (pm.is_valid() && pm->get_active_playlist() == p_playlist) {
-            BiographyCallbackManager::instance().onSelectionChanged();
-        }
-    }
-
-    void on_item_focus_change(t_size p_playlist, t_size p_from, t_size p_to) override {}
-    void on_items_modified(t_size p_playlist, const bit_array& p_mask) override {}
-    void on_items_modified_fromplayback(t_size p_playlist, const bit_array& p_mask, play_control::t_display_level p_level) override {}
-    void on_items_replaced(t_size p_playlist, const bit_array& p_mask, const pfc::list_base_const_t<t_on_items_replaced_entry>& p_data) override {}
-    void on_item_ensure_visible(t_size p_playlist, t_size p_idx) override {}
-
-    void on_playlist_activate(t_size p_old, t_size p_new) override {
-        // When switching playlists, update biography based on new playlist's selection
-        BiographyCallbackManager::instance().onSelectionChanged();
-    }
-
-    void on_playlist_created(t_size p_index, const char* p_name, t_size p_name_len) override {}
-    void on_playlists_reorder(const t_size* p_order, t_size p_count) override {}
-    void on_playlists_removing(const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {}
-    void on_playlists_removed(const bit_array& p_mask, t_size p_old_count, t_size p_new_count) override {}
-    void on_playlist_renamed(t_size p_index, const char* p_new_name, t_size p_new_name_len) override {}
-    void on_default_format_changed() override {}
-    void on_playback_order_changed(t_size p_new_index) override {}
-    void on_playlist_locked(t_size p_playlist, bool p_locked) override {}
-};
-
-FB2K_SERVICE_FACTORY(biography_playlist_callback);
-
-// Initialize component on startup
-class biography_init : public initquit {
-public:
-    void on_init() override {
-        console::info("[Biography] Artist Biography component initialized");
-    }
-
-    void on_quit() override {
-        // Cleanup if needed
-    }
-};
-
-FB2K_SERVICE_FACTORY(biography_init);
