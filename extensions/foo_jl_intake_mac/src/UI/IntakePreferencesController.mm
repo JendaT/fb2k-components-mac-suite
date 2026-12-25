@@ -132,7 +132,7 @@
 #include "../Integration/IntakeService.h"
 #include "../Integration/IntakeSetupFlow.h"
 
-#include "../Core/IntakeCommandArgs.h"
+#include "intake/IntakeCommandArgs.h"
 #include "../Core/IntakeEnvironment.h"
 #include "../Core/IntakeLinkReader.h"
 #include "intake/IntakeLoadPolicy.h"

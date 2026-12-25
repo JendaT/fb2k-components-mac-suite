@@ -6,7 +6,6 @@
 //  items (IntakeActionTable) until it is free again, and a background scan
 //  is named "(scan running)" there.
 //
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm
 //
 

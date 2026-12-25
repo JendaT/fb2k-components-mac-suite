@@ -117,6 +117,8 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <functional>
 #include <optional>
 #include <string>
@@ -126,10 +128,9 @@
 
 #include "intake/IntakeCliRequest.h"  // CliRequest
 #include "intake/IntakeCliSource.h"
-#include "IntakeNames.h"
 #include "intake/IntakeSettingsParse.h"  // defaultBunSearchDirs, bunCandidates
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 struct CliConfig {
     // The CLI to run: the cli_path preference or the bundled CLI, whichever
@@ -232,4 +233,4 @@ bool isLexicallyCleanAbsolute(std::string_view path);
 // leading zero, pid and serial above 0 (IntakeSetupSpec setupSpecFileName).
 bool isSetupSpecFileName(std::string_view name);
 
-} // namespace intake
+JL_COMPONENT_END

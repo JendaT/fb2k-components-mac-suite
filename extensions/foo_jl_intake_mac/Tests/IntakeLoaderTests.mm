@@ -49,7 +49,7 @@
 //  Hermetic: every state directory is a fresh temp directory; the mount
 //  tables are synthetic.
 //
-// TEST_DEPS: src/Core/IntakeCliRunner.mm src/Core/IntakeCommandArgs.mm
+// TEST_DEPS: src/Core/IntakeCliRunner.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm

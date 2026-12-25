@@ -20,7 +20,7 @@
 //
 // TEST_FRAMEWORKS: CoreServices
 // TEST_DEPS: src/Core/IntakeWatcher.mm
-// TEST_DEPS: src/Core/IntakeLoader.mm src/Core/IntakeCliRunner.mm src/Core/IntakeCommandArgs.mm
+// TEST_DEPS: src/Core/IntakeLoader.mm src/Core/IntakeCliRunner.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm

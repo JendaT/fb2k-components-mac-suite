@@ -22,7 +22,6 @@
 //
 // TEST_DEPS: src/Core/IntakeTagReview.mm
 // TEST_DEPS: src/Core/IntakeExecuteTracker.mm src/Core/IntakeProcess.mm
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //

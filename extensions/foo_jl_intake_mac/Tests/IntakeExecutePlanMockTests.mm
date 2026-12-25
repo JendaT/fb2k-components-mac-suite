@@ -4,7 +4,6 @@
 //
 //  The execute dry run of the mock CLI through CliRunner and its parser.
 //
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeCliRunner.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm

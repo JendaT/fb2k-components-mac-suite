@@ -54,7 +54,7 @@
 #include <vector>
 
 #include "intake/IntakeActivity.h"
-#include "IntakeCommandArgs.h"
+#include "intake/IntakeCommandArgs.h"
 #include "intake/IntakeEnvelope.h"
 #include "IntakeExecuteTracker.h"  // TagWriteForm, tagWriteFormWord
 #include "IntakeNames.h"

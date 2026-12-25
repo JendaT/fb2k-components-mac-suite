@@ -58,7 +58,7 @@
 #include <string_view>
 #include <vector>
 
-#include "IntakeCommandArgs.h"
+#include "intake/IntakeCommandArgs.h"
 #include "intake/IntakeMountAliases.h"
 #include "IntakeNames.h"
 #include "IntakeProcess.h"

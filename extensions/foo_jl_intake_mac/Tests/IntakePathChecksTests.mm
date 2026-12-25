@@ -5,7 +5,6 @@
 //  IntakePathChecks on real files: the CLI path, the rules folder and the
 //  search for bun.
 //
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm
 //
 
 #import <Foundation/Foundation.h>

@@ -1,30 +1,22 @@
 //
-//  IntakeActionArgvTests.mm
-//  foo_jl_intake_mac
+//  IntakeActionArgvTests.cpp
+//  foo_jl_intake
 //
 //  The arguments that buildInvocation makes of the action table's requests,
 //  and that it accepts each Resume the capabilities offer.
 //
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakePathChecks.mm
-//
-// Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
-//
-
-#import <Foundation/Foundation.h>
 
 #include "intake/IntakeActionTable.h"
-#include "../src/Core/IntakeCommandArgs.h"
-#include "../src/Core/IntakePathChecks.h"
-#include "TestHarness.h"
+#include "intake/IntakeCommandArgs.h"
+#include "intake/tests/CliFilesFake.h"
+#include "intake/tests/Suite.h"
 #include "intake/IntakeJson.h"
 
 #include <algorithm>
 #include <string>
-#include <unistd.h>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
 namespace {
 
 const std::string kEllipsis = "\xE2\x80\xA6";
@@ -91,7 +83,7 @@ std::vector<std::string> v(std::initializer_list<std::string> items) {
 }
 
 const std::string kCli = "/opt/intake/bin/intake";
-std::string g_emptyDir;
+const std::string g_emptyDir = "/bun/none";
 
 CliConfig cliConfig() {
     CliConfig c;
@@ -106,7 +98,7 @@ CliConfig cliConfig() {
 std::vector<std::string> argvFor(const ActionEntry &e, const std::string &reason = std::string()) {
     CliRequest request;
     if (!requestForEntry(e, reason, request)) return {"<no request>"};
-    CliInvocation inv = buildInvocation(cliConfig(), request, cliFilesOnDisk());
+    CliInvocation inv = buildInvocation(cliConfig(), request, filesOf());
     if (inv.status != BuildStatus::Ok) return {"<" + inv.message + ">"};
     return inv.arguments;
 }
@@ -359,9 +351,9 @@ static void testGcGuard() {
 
     CliRequest bare;
     bare.command = CliCommand::Gc;
-    CHECK(buildInvocation(cliConfig(), bare, cliFilesOnDisk()).status == BuildStatus::Refused, "IntakeCommandArgs refuses gc with no ids");
+    CHECK(buildInvocation(cliConfig(), bare, filesOf()).status == BuildStatus::Refused, "IntakeCommandArgs refuses gc with no ids");
     bare.dryRun = true;
-    CHECK(buildInvocation(cliConfig(), bare, cliFilesOnDisk()).status == BuildStatus::Refused, "and gc --dry-run with no ids");
+    CHECK(buildInvocation(cliConfig(), bare, filesOf()).status == BuildStatus::Refused, "and gc --dry-run with no ids");
     bool anyAll = false;
     for (const std::string &arg : argvFor(e)) anyAll = anyAll || arg == "--all" || arg.rfind("--all", 0) == 0;
     CHECK(!anyAll, "never --all");
@@ -414,29 +406,17 @@ static void testResumeAgreement() {
         CliRequest resume;
         resume.command = CliCommand::Resume;
         resume.ids = {"itk_00000011"};
-        const bool built = buildInvocation(config, resume, cliFilesOnDisk()).status == BuildStatus::Ok;
+        const bool built = buildInvocation(config, resume, filesOf()).status == BuildStatus::Ok;
         if (!cliSupportsCommand(vi, CliCommand::Resume) || built) agreed++;
     }
     CHECK_EQ(agreed, (int)(sizeof versions / sizeof versions[0]),
              "every Resume that cliSupportsCommand offers also builds (a pre-release that lists execute included)");
 }
 
-int main() {
-    @autoreleasepool {
-        // An empty folder as the only bun search directory: no bun found.
-        std::string base = NSTemporaryDirectory().UTF8String;
-        if (base.empty() || base.back() != '/') base += '/';
-        std::vector<char> dirTemplate;
-        for (char ch : base + "intake-actiontable-XXXXXX") dirTemplate.push_back(ch);
-        dirTemplate.push_back('\0');
-        const char *dir = mkdtemp(dirTemplate.data());
-        g_emptyDir = dir ? dir : "/nonexistent-intake-test-dir";
-        testArgv();
-        testExecuteResume();
-        testAssignArgv();
-        testGcGuard();
-        testResumeAgreement();
-        if (dir) rmdir(dir);
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testArgv();
+    testExecuteResume();
+    testAssignArgv();
+    testGcGuard();
+    testResumeAgreement();
 }

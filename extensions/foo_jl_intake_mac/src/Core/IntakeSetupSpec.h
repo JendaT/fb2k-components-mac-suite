@@ -44,7 +44,7 @@
 #include <string>
 #include <vector>
 
-#include "IntakeCommandArgs.h"   // isSetupSpecFileName, pathAtOrUnder, isLexicallyCleanAbsolute
+#include "intake/IntakeCommandArgs.h"   // isSetupSpecFileName, pathAtOrUnder, isLexicallyCleanAbsolute
 #include "intake/IntakeMountAliases.h"  // MountEntry
 #include "IntakeNames.h"
 

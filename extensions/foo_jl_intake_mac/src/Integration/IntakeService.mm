@@ -23,7 +23,7 @@
 
 #include "../Core/IntakeCliChoice.h"
 #include "../Core/IntakeCliRunner.h"
-#include "../Core/IntakeCommandArgs.h"
+#include "intake/IntakeCommandArgs.h"
 #include "../Core/IntakeEnvironment.h"
 #include "intake/IntakeDoctor.h"
 #include "intake/IntakeErrorMap.h"

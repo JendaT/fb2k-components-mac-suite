@@ -1,16 +1,16 @@
 //
-//  IntakeCommandArgs.mm
+//  IntakeCommandArgs.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeCommandArgs.h"
+#include "intake/IntakeCommandArgs.h"
 
 #include "intake/IntakeSemver.h"
 
 #include <algorithm>
 #include <unordered_set>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -544,4 +544,4 @@ CliInvocation buildInvocation(const CliConfig &config, const CliRequest &request
     return inv;
 }
 
-} // namespace intake
+JL_COMPONENT_END

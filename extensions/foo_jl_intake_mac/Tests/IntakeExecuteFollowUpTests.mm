@@ -13,7 +13,6 @@
 //  baselines), and the log and tooltip texts (the quit line included).
 //  Synthetic ids and paths only.
 //
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //

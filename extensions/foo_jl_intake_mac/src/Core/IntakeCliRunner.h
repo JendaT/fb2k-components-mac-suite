@@ -60,7 +60,7 @@
 #include <functional>
 #include <string>
 
-#include "IntakeCommandArgs.h"
+#include "intake/IntakeCommandArgs.h"
 #include "intake/IntakeEnvelope.h"
 #include "IntakeNames.h"
 #include "IntakeProcess.h"

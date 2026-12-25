@@ -121,7 +121,7 @@
 #include <string_view>
 #include <vector>
 
-#include "IntakeCommandArgs.h"
+#include "intake/IntakeCommandArgs.h"
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeMutationResult.h"
 #include "IntakeNames.h"
