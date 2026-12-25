@@ -6,6 +6,7 @@
 //
 
 #include "cloud_streamer/URLUtils.h"
+#include "cloud_streamer/TextRules.h"
 #include "common/Text.h"
 #include "common/Url.h"
 #include <algorithm>
@@ -32,16 +33,6 @@ bool isYouTubeVideoId(const std::string& id) {
     return id.size() == 11 && std::all_of(id.begin(), id.end(), [](unsigned char c) {
         return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
     });
-}
-
-// An address ends at a NUL byte, and so does each part of one.
-std::string untilNul(std::string_view text) {
-    return std::string(text.substr(0, text.find('\0')));
-}
-
-// NSString doesn't take a byte order mark at the start for a part of the text.
-std::string_view withoutMark(std::string_view text) {
-    return text.starts_with("\xEF\xBB\xBF") ? text.substr(3) : text;
 }
 
 // Characters that host names ignore (IDNA). They come along when a link is copied from a web page.
