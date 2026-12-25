@@ -8,7 +8,10 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
+#include <iterator>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -33,6 +36,8 @@ public:
     bool is_empty() const { return _object == nullptr; }
     T *operator->() const { return _object; }
     void release() { _object = nullptr; }
+    bool operator==(const service_ptr_t &) const = default;
+    auto operator<=>(const service_ptr_t &) const = default;
 private:
     T *_object;
 };
@@ -73,30 +78,35 @@ public:
     virtual ~string_base() = default;
 };
 class string8 : public string_base {};
-class bit_array {
+template <class T> class list_base_const_t {
 public:
-    virtual ~bit_array() = default;
-    virtual bool get(t_size n) const = 0;
+    virtual ~list_base_const_t() = default;
+    virtual t_size get_count() const = 0;
+    virtual T get_item(t_size n) const = 0;
+    T operator[](t_size n) const { return get_item(n); }
 };
-class bit_array_bittable : public bit_array {
+template <class T> class list_t : public list_base_const_t<T> {
 public:
-    explicit bit_array_bittable(t_size count) : _bits(count) {}
-    bool get(t_size n) const override { return _bits.at(n); }
-    void set(t_size n, bool on) { _bits.at(n) = on; }
-private:
-    std::vector<bool> _bits;
+    list_t() = default;
+    list_t(std::initializer_list<T> items) : _items(items) {}
+    explicit list_t(const list_base_const_t<T> &other) { for (t_size i = 0; i < other.get_count(); ++i) _items.push_back(other[i]); }
+    t_size get_count() const override { return _items.size(); }
+    T get_item(t_size n) const override { return _items.at(n); }
+protected:
+    std::vector<T> _items;
 };
-template <class T> class list_base_const_t {};
+template <class T> list_t<T> list_single(const T &item) { return {item}; }
 }
-using pfc::bit_array, pfc::bit_array_bittable;
 
 class file_info {
 public:
-    std::map<std::string, std::string> tags;
-    const char *meta_get(const char *name, t_size index) const {
-        const auto found = tags.find(name);
-        return index > 0 || found == tags.end() ? nullptr : found->second.c_str();
-    }
+    std::map<std::string, std::vector<std::string>> tags;
+    t_size meta_get_count() const { return tags.size(); }
+    const char *meta_enum_name(t_size tag) const { return at(tag).first.c_str(); }
+    t_size meta_enum_value_count(t_size tag) const { return at(tag).second.size(); }
+    const char *meta_enum_value(t_size tag, t_size value) const { return at(tag).second.at(value).c_str(); }
+private:
+    const std::pair<const std::string, std::vector<std::string>> &at(t_size tag) const { return *std::next(tags.begin(), static_cast<std::ptrdiff_t>(tag)); }
 };
 class metadb_info_container {
 public:
@@ -115,6 +125,53 @@ public:
     }
 };
 using metadb_handle_ptr = service_ptr_t<metadb_handle>;
+using metadb_handle_list_cref = const pfc::list_base_const_t<metadb_handle_ptr> &;
+
+namespace metadb_handle_list_helper {
+inline t_size bsearch_by_pointer(metadb_handle_list_cref list, const metadb_handle_ptr &track) {
+    for (t_size i = 0; i < list.get_count(); ++i) {
+        if (i > 0 && list[i] < list[i - 1]) throw std::logic_error("not sorted");
+        if (list[i] == track) return i;
+    }
+    return pfc::infinite_size;
+}
+}
+class metadb_handle_list : public pfc::list_t<metadb_handle_ptr> {
+public:
+    using list_t::list_t;
+    void sort_by_pointer() { std::sort(_items.begin(), _items.end()); }
+    t_size bsearch_by_pointer(const metadb_handle_ptr &track) const { return metadb_handle_list_helper::bsearch_by_pointer(*this, track); }
+};
+using metadb_handle_list_ref = metadb_handle_list &;
+
+class metadb_io_callback_dynamic_impl_base {
+public:
+    metadb_io_callback_dynamic_impl_base() { fake::services<metadb_io_callback_dynamic_impl_base>().push_back(this); }
+    virtual ~metadb_io_callback_dynamic_impl_base() { std::erase(fake::services<metadb_io_callback_dynamic_impl_base>(), this); }
+    virtual void on_changed_sorted(metadb_handle_list_cref, bool) {}
+};
+
+class ui_selection_callback {
+public:
+    ui_selection_callback() { fake::services<ui_selection_callback>().push_back(this); }
+    virtual ~ui_selection_callback() { std::erase(fake::services<ui_selection_callback>(), this); }
+    virtual void on_selection_changed(metadb_handle_list_cref) {}
+};
+class ui_selection_manager_v2 {
+public:
+    enum { flag_no_now_playing = 1 };
+    metadb_handle_list selection;
+    bool fails = false;
+    static ui_selection_manager_v2 &fake() { static ui_selection_manager_v2 one; return one; }
+    static service_ptr_t<ui_selection_manager_v2> get() { return &fake(); }
+    void get_selection(metadb_handle_list_ref out, std::uint32_t flags) const {
+        if (fails || flags != flag_no_now_playing) throw std::runtime_error("no selection");
+        out = selection;
+    }
+};
+template <unsigned flags> class ui_selection_callback_impl_base_ex : public ui_selection_callback {
+    static_assert(flags == ui_selection_manager_v2::flag_no_now_playing);
+};
 
 class titleformat_object {
 public:
@@ -131,7 +188,7 @@ struct play_control {
 
 class play_callback_static {
 public:
-    enum { flag_on_playback_new_track = 1 << 1, flag_on_playback_stop = 1 << 2 };
+    enum { flag_on_playback_new_track = 1 << 1, flag_on_playback_stop = 1 << 2, flag_on_playback_edited = 1 << 5, flag_on_playback_dynamic_info_track = 1 << 7 };
     play_callback_static() { fake::services<play_callback_static>().push_back(this); }
     virtual ~play_callback_static() = default;
     virtual unsigned get_flags() = 0;
@@ -147,53 +204,14 @@ public:
     virtual void on_volume_change(float volume) = 0;
 };
 
-class playlist_callback_static {
-public:
-    struct t_on_items_replaced_entry {};
-    enum { flag_on_items_selection_change = 1 << 4, flag_on_playlist_activate = 1 << 10 };
-    playlist_callback_static() { fake::services<playlist_callback_static>().push_back(this); }
-    virtual ~playlist_callback_static() = default;
-    virtual unsigned get_flags() = 0;
-    virtual void on_items_added(t_size, t_size, const pfc::list_base_const_t<metadb_handle_ptr> &, const bit_array &) = 0;
-    virtual void on_items_reordered(t_size, const t_size *, t_size) = 0;
-    virtual void on_items_removing(t_size, const bit_array &, t_size, t_size) = 0;
-    virtual void on_items_removed(t_size, const bit_array &, t_size, t_size) = 0;
-    virtual void on_items_selection_change(t_size, const bit_array &, const bit_array &) = 0;
-    virtual void on_item_focus_change(t_size, t_size, t_size) = 0;
-    virtual void on_items_modified(t_size, const bit_array &) = 0;
-    virtual void on_items_modified_fromplayback(t_size, const bit_array &, play_control::t_display_level) = 0;
-    virtual void on_items_replaced(t_size, const bit_array &, const pfc::list_base_const_t<t_on_items_replaced_entry> &) = 0;
-    virtual void on_item_ensure_visible(t_size, t_size) = 0;
-    virtual void on_playlist_activate(t_size, t_size) = 0;
-    virtual void on_playlist_created(t_size, const char *, t_size) = 0;
-    virtual void on_playlists_reorder(const t_size *, t_size) = 0;
-    virtual void on_playlists_removing(const bit_array &, t_size, t_size) = 0;
-    virtual void on_playlists_removed(const bit_array &, t_size, t_size) = 0;
-    virtual void on_playlist_renamed(t_size, const char *, t_size) = 0;
-    virtual void on_default_format_changed() = 0;
-    virtual void on_playback_order_changed(t_size) = 0;
-    virtual void on_playlist_locked(t_size, bool) = 0;
-};
-
 class playlist_manager {
 public:
-    struct Item { metadb_handle *track; bool selected; };
-    struct Playlist { std::vector<Item> items; t_size focus = pfc::infinite_size; };
-    std::vector<Playlist> playlists;
-    t_size active = pfc::infinite_size;
-
-    static playlist_manager &fake() { static playlist_manager all; return all; }
+    metadb_handle_ptr focused;
+    static playlist_manager &fake() { static playlist_manager one; return one; }
     static service_ptr_t<playlist_manager> get() { return &fake(); }
-    t_size get_active_playlist() const { return active; }
-    t_size playlist_get_item_count(t_size list) const { return playlists.at(list).items.size(); }
-    t_size playlist_get_focus_item(t_size list) const { return playlists.at(list).focus; }
-    void playlist_get_selection_mask(t_size list, bit_array_bittable &out) const {
-        for (t_size i = 0; i < playlists.at(list).items.size(); ++i) out.set(i, playlists[list].items[i].selected);
-    }
-    bool playlist_get_item_handle(metadb_handle_ptr &out, t_size list, t_size item) const {
-        if (item >= playlists.at(list).items.size()) return false;
-        out = playlists[list].items[item].track;
-        return true;
+    bool activeplaylist_get_focus_item_handle(metadb_handle_ptr &out) const {
+        if (focused.is_valid()) out = focused;
+        return focused.is_valid();
     }
 };
 

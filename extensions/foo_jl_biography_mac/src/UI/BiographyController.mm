@@ -121,12 +121,14 @@ struct Views final : jl::biography::PanelView {
 - (void)viewDidLoad {
     [super viewDidLoad];
 
-    // Nothing is looked up now, to avoid layout issues at the start: the panel waits for the next event.
+    // Nothing is looked up now, to avoid layout issues at the start, but with the next turn of the main loop.
     __weak typeof(self) weakSelf = self;
-    _artist = jl::biography::artistWatch().add([weakSelf](const std::string &artist) {
+    const auto look = [weakSelf] {
         typeof(self) strongSelf = weakSelf;                        // through the whole call
-        if (strongSelf) strongSelf->_panel->setArtist(artist);
-    });
+        if (strongSelf) strongSelf->_panel->setTrack(jl::biography::artistWatch().artist());
+    };
+    _artist = jl::biography::artistWatch().add(look);
+    jl::biography::services().executor->postMain(look);
 }
 
 #pragma mark - What the panel shows

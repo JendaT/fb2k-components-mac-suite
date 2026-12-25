@@ -11,18 +11,18 @@ BiographyPanel::BiographyPanel(PanelView& view, std::shared_ptr<ArtistPages> pag
 
 void BiographyPanel::open() { showMessage(emptyMessage({}), false); }
 
-void BiographyPanel::setArtist(const std::string& artist) {
+void BiographyPanel::setTrack(const std::optional<ArtistQuery>& track) {
     settle_.reset();                                               // first: there and back at once ends here
-    if (artist == artist_) return;                                 // also after an error
-    if (artist.empty()) {
+    if (track.has_value() == track_.has_value() && (!track || track->lookupKey() == track_->lookupKey())) return;   // also after an error
+    if (!track || track->artists.empty()) {
         interest_.reset();
-        artist_.clear();
+        track_ = track;
         key_.clear();
-        showMessage(emptyMessage({}), false);
+        showMessage(track ? std::string(kNoArtistTag) : emptyMessage({}), false);
         return;
     }
-    settle_ = executor_->after(kSettle, [this, artist] {
-        artist_ = artist;
+    settle_ = executor_->after(kSettle, [this, track] {
+        track_ = track;
         lookUp();
     }, WhileTracking::Wait);
 }
@@ -31,7 +31,7 @@ void BiographyPanel::lookUp() {
     key_.clear();
     shown_ = Shown::Before;
     spinner_ = executor_->after(kNoSpinner, [this] { showLoading(); });
-    interest_ = pages_->show({.artists = {{.name = artist_}}}, [this](const ArtistPage& page) { told(page); });
+    interest_ = pages_->show(*track_, [this](const ArtistPage& page) { told(page); });
 }
 
 void BiographyPanel::told(const ArtistPage& page) {
@@ -44,9 +44,9 @@ void BiographyPanel::told(const ArtistPage& page) {
     } else if (page.pending()) {
         if (shown_ == Shown::Page) showLoading();                  // what was there is another artist's. A message stays while it is asked again
     } else if (page.trouble == ArtistPage::Trouble::Offline) {
-        showMessage(offlineMessage(artist_), true);
+        showMessage(offlineMessage(artist()), true);
     } else {
-        showMessage(page.trouble == ArtistPage::Trouble::Busy ? std::string(kBusyMessage) : emptyMessage(artist_), false);
+        showMessage(page.trouble == ArtistPage::Trouble::Busy ? std::string(kBusyMessage) : emptyMessage(artist()), false);
     }
 }
 
@@ -54,7 +54,7 @@ void BiographyPanel::showLoading() {
     spinner_.reset();
     shown_ = Shown::Loading;
     images_.clear();
-    view_.showLoading(loadingMessage(artist_));
+    view_.showLoading(loadingMessage(artist()));
 }
 
 void BiographyPanel::showMessage(const std::string& text, bool retry) {

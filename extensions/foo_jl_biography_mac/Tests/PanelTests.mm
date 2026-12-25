@@ -50,28 +50,26 @@ bool jl::fb2kx::guarded(const char *where, const std::function<void()> &f) noexc
 }
 
 /// A track that lives as long as the program.
-static metadb_handle *track(std::map<std::string, std::string> tags) {
+static metadb_handle *track(const std::map<std::string, std::string> &tags) {
     auto *made = new metadb_handle;
-    made->known.tags.tags = std::move(tags);
+    for (const auto &[name, value] : tags) made->known.tags.tags[name] = {value};
     return made;
 }
 static metadb_handle *by(const char *artist) { return track({{"ARTIST", artist}}); }
 
-static playlist_manager &lists() { return playlist_manager::fake(); }
 static play_callback_static *player() { return fake::services<play_callback_static>().at(0); }
-static playlist_callback_static *playlists() { return fake::services<playlist_callback_static>().at(0); }
 
-static void selectionChanged(t_size list) {
-    const pfc::bit_array_bittable none(0);
-    playlists()->on_items_selection_change(list, none, none);
+/// foobar2000 reports these selected tracks, from whichever window.
+static void select(const metadb_handle_list &tracks) {
+    ui_selection_manager_v2::fake().selection = tracks;
+    for (ui_selection_callback *callback : fake::services<ui_selection_callback>()) callback->on_selection_changed(tracks);
 }
-/// The only playlist, with this track selected, or none.
-static void select(metadb_handle *track) {
-    lists().playlists = {{}};
-    if (track) lists().playlists[0] = {{{track, true}}, 0};
-    lists().active = 0;
-    selectionChanged(0);
+static void changed(const metadb_handle_list &tracks, bool fromHook = false) {
+    metadb_handle_list sorted = tracks;
+    sorted.sort_by_pointer();
+    for (auto *callback : fake::services<metadb_io_callback_dynamic_impl_base>()) callback->on_changed_sorted(sorted, fromHook);
 }
+static void streamSays(const std::map<std::string, std::string> &tags) { player()->on_playback_dynamic_info_track(track(tags)->known.tags); }
 static void stop() { player()->on_playback_stop(play_control::stop_reason_user); }
 
 static NSViewController *newPanel() {
@@ -126,6 +124,7 @@ static void staysAt(NSViewController *panel, NSString *expected, NSString *what)
 }
 
 static NSString *const kNothing = @"empty: No track playing";
+static NSString *const kNoArtist = @"empty: This track has no artist tag.";
 
 /// Everything that an artist's lookup asks for, with this text and one picture.
 static NSDictionary *services(NSString *artist, NSString *text) {
@@ -143,15 +142,18 @@ static void testServices() {
     check(element->get_name() == "Artist Biography", @"the element's name");
     const GUID id = element->get_guid(), known = {0x7A3E5B2D, 0x4C6F, 0x8E1A, {0x9B, 0xDE, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD}};
     check(memcmp(&id, &known, sizeof id) == 0, @"the element's GUID");
-    check(player()->get_flags() == (play_callback_static::flag_on_playback_new_track | play_callback_static::flag_on_playback_stop), @"what is heard of the player");
-    check(playlists()->get_flags() == (playlist_callback_static::flag_on_items_selection_change | playlist_callback_static::flag_on_playlist_activate),
-          @"what is heard of the playlists");
+    using P = play_callback_static;
+    check(player()->get_flags() == (P::flag_on_playback_new_track | P::flag_on_playback_stop | P::flag_on_playback_edited | P::flag_on_playback_dynamic_info_track),
+          @"what is heard of the player");
     check(fake::services<initquit>().size() == 1 && fake::services<play_callback_static>().size() == 1, @"each is registered once");
     fake::console.clear();
     fake::services<initquit>()[0]->on_init();
     check(fake::console == std::vector<std::string>{"info [Biography] Artist Biography component initialized"}, @"the line at the start");
     fake::services<initquit>()[0]->on_quit();
     check(fake::console.size() == 1, @"none at the end");
+    check(fake::services<ui_selection_callback>().empty() && fake::services<metadb_io_callback_dynamic_impl_base>().empty(), @"and nothing more is heard");
+    fake::services<initquit>()[0]->on_init();
+    check(fake::services<ui_selection_callback>().size() == 1 && fake::services<metadb_io_callback_dynamic_impl_base>().size() == 1, @"the selection and the tags");
     check(fake::versions.size() == 3 && fake::versions[0] == "Artist Biography", @"the component's name");
     check(fake::versions[2].starts_with("Artist biography viewer for foobar2000 macOS\n\nLayout element: biography\nPreferences: Display > Biography\n\n"),
           @"the component's text");
@@ -160,27 +162,27 @@ static void testServices() {
 /// Nothing that is thrown gets out to foobar2000.
 static void testExceptions() {
     fake::console.clear();
-    lists().active = 5;                                            // there is no such playlist
+    metadb_handle *a = by("A"), *b = by("B");
+    const metadb_handle_list unsorted = a < b ? metadb_handle_list{b, a} : metadb_handle_list{a, b};
     player()->on_playback_new_track(by("Quiet Harbour"));
-    player()->on_playback_stop(play_control::stop_reason_user);
-    selectionChanged(5);
-    playlists()->on_playlist_activate(0, 5);
-    lists().active = pfc::infinite_size;
-    check(fake::console == std::vector<std::string>{"[Biography] Exception in on_playback_new_track", "[Biography] Exception in on_playback_stop",
-                                                    "[Biography] Exception in on_items_selection_change", "[Biography] Exception in on_playlist_activate"},
-          @"each callback stops it");
+    fake::services<metadb_io_callback_dynamic_impl_base>().at(0)->on_changed_sorted(unsorted, false);
+    check(fake::console == std::vector<std::string>{"[Biography] Exception in on_changed_sorted"}, @"a callback stops it");
+    pause_(0.05);
+    fake::console.clear();
+    ui_selection_manager_v2::fake().fails = true;
+    NSViewController *panel = newPanel();
+    staysAt(panel, kNothing, @"a selection that can't be read");
+    ui_selection_manager_v2::fake().fails = false;
+    check(fake::console == std::vector<std::string>{"[Biography] Exception while reading a track"}, @"is said once");
+    stop();
+    pause_(0.05);
 }
 
 /// From the start to the pictures, and back.
 static void testOneArtist() {
     serve(services(@"Quiet Harbour", @"Slow songs."));
     metadb_handle *playing = by("Quiet Harbour");
-    player()->on_playback_new_track(playing);
-    pause_(0.1);
     NSViewController *panel = newPanel();
-    staysAt(panel, kNothing, @"a new panel waits for the next event");
-    same(asked(), @"", @"and asks nobody");
-
     player()->on_playback_new_track(playing);
     same(shown(panel), kNothing, @"nothing changes inside the callback");
     pause_(0.05);
@@ -227,40 +229,41 @@ static void testTracks() {
         serve(@{@"lastfm": lastFm(artist, @"", @"")});
         shows(panel, artist ? page(artist) : kNothing, what);
     };
-    serve(@{@"lastfm": lastFm(@"x", @"", @"")});
-    player()->on_playback_new_track(by("Player"));
-    expect(@"Player", @"the playing track, without a playlist");
-    select(by("Selected"));
-    expect(@"Selected", @"the selected track goes first");
+    metadb_handle *player1 = by("Player"), *selected = by("Selected");
+    player()->on_playback_new_track(player1);
+    expect(@"Player", @"the playing track");
+    select({selected});
+    expect(@"Selected", @"the selected track is newer");
     player()->on_playback_new_track(by("Next"));
-    staysAt(panel, page(@"Selected"), @"whatever is played");
-    select(nullptr);
-    expect(@"Next", @"without a selection the playing track again");
+    expect(@"Next", @"the next track is, too");
+    select({selected});
+    staysAt(panel, page(@"Next"), @"the same selection reported again is no change");
+    select({});
+    staysAt(panel, page(@"Next"), @"without a selection the playing track");
+    select({selected});
+    expect(@"Selected", @"selected again");
+    select({});
+    expect(@"Next", @"a selection that is emptied hands over");
 
-    playlist_manager::Playlist &list = lists().playlists[0];
-    list = {{{by("One"), false}, {by("Two"), true}, {by("Three"), true}}, 2};
-    selectionChanged(0);
+    metadb_handle *one = by("One"), *two = by("Two"), *three = by("Three");
+    playlist_manager::fake().focused = three;
+    select({two, three});
     expect(@"Three", @"of several the one with the focus");
-    list.focus = 0;
-    selectionChanged(0);
+    playlist_manager::fake().focused = one;
+    select({three, two});
+    staysAt(panel, page(@"Three"), @"another order is no change");
+    select({two, three, selected});
     expect(@"Two", @"else the first");
-    list.focus = pfc::infinite_size;
-    selectionChanged(0);
-    expect(@"Next", @"without a focus the selection isn't looked at");
-    list.focus = 1;
-    selectionChanged(1);
-    staysAt(panel, page(@"Next"), @"another playlist's selection doesn't count");
-    lists().playlists.push_back({{{by("Other list"), true}}, 0});
-    playlists()->on_playlist_activate(0, 0);
-    expect(@"Two", @"the list becomes active");
-    lists().active = 1;
-    playlists()->on_playlist_activate(0, 1);
-    expect(@"Other list", @"another one does");
+    playlist_manager::fake().focused = nullptr;
+    select({three, two});
+    expect(@"Three", @"also without a focus");
+    player()->on_playback_stop(play_control::stop_reason_starting_another);
+    player()->on_playback_new_track(player1);
+    expect(@"Player", @"the next track again");
     stop();
-    staysAt(panel, page(@"Other list"), @"a stop leaves the selected track");
-    lists().active = pfc::infinite_size;
-    playlists()->on_playlist_activate(1, pfc::infinite_size);
-    expect(nil, @"neither a list nor a playing track");
+    expect(@"Three", @"a stop leaves the selected track");
+    select({});
+    expect(nil, @"neither a selection nor a playing track");
 
     // The tags, in the order they are tried.
     std::map<std::string, std::string> tags{{"ARTIST", "A"}, {"ALBUM ARTIST", "B"}, {"ALBUMARTIST", "C"}, {"PERFORMER", "D"}};
@@ -276,9 +279,11 @@ static void testTracks() {
     player()->on_playback_new_track(track(tags));
     expect(@"D", @"PERFORMER");
     player()->on_playback_new_track(track({{"TITLE", "t"}}));
-    expect(nil, @"no artist is as if nothing played");
+    shows(panel, kNoArtist, @"no artist");
     player()->on_playback_new_track(by(" "));
-    expect(@" ", @"a blank is a name");
+    staysAt(panel, kNoArtist, @"a blank is no name");
+    player()->on_playback_new_track(track({{"ARTIST", "Various Artists"}, {"PERFORMER", "Somebody"}}));
+    expect(@"Somebody", @"Various Artists is nobody");
     metadb_handle *unread = by("Unread");
     unread->hasInfo = false;
     player()->on_playback_new_track(unread);
@@ -288,15 +293,64 @@ static void testTracks() {
     player()->on_playback_new_track(by("\xEF\xBB\xBFMarked"));
     expect(@"Marked", @"a byte order mark isn't part of the name");
     player()->on_playback_new_track(by("Broken \xFF"));
-    expect(nil, @"no UTF-8");
+    shows(panel, kNoArtist, @"no UTF-8");
     player()->on_playback_new_track(by("Sign \xA9"));
     expect(@"Sign \uFFFD", @"a lone copyright sign");
-    select(by("Broken \xFF"));
-    expect(nil, @"no UTF-8 in the selection");
-    select(by("\xEF\xBB\xBF"));
-    staysAt(panel, kNothing, @"nothing but a mark");
-    select(nullptr);
     stop();
+    expect(nil, @"stopped");
+
+    // A stream, whose first track has no artist.
+    player()->on_playback_new_track(track({{"TITLE", "Radio Harbour"}}));
+    shows(panel, kNoArtist, @"a station");
+    streamSays({{"TITLE", "First Singer - A Song"}});
+    expect(@"First Singer", @"what it plays");
+    select({selected});
+    expect(@"Selected", @"a selection meanwhile");
+    streamSays({{"TITLE", "First Singer - A Song"}});
+    staysAt(panel, page(@"Selected"), @"the same said again");
+    streamSays({{"TITLE", "Song"}, {"ARTIST", "Second Singer"}});
+    expect(@"Second Singer", @"its next track");
+    stop();
+    expect(@"Selected", @"the stream ends");
+    select({});
+
+    // Tags that are changed.
+    metadb_handle *wrong = by("Wrong");
+    player()->on_playback_new_track(wrong);
+    expect(@"Wrong", @"as it was");
+    wrong->known.tags.tags["ARTIST"] = {"Right"};
+    changed({one, two}, false);
+    changed({one, wrong}, true);
+    staysAt(panel, page(@"Wrong"), @"other tracks, and a change of titles only");
+    changed({one, wrong, two});
+    expect(@"Right", @"the playing track's");
+    wrong->known.tags.tags["ARTIST"] = {"Better"};
+    player()->on_playback_edited(wrong);
+    expect(@"Better", @"as the player says it");
+    select({selected});
+    expect(@"Selected", @"selected");
+    selected->known.tags.tags["ARTIST"] = {"Chosen"};
+    changed({selected});
+    expect(@"Chosen", @"the selected track's");
+
+    // A panel that is made in the middle of a track.
+    serve(@{});
+    NSViewController *late = newPanel();
+    same(shown(late), kNothing, @"nothing is looked up while it is made");
+    shows(late, page(@"Chosen"), @"but right after");
+    select({});
+    stop();
+    shows(panel, kNothing, @"the end");
+}
+
+/// The ID in the tags goes to the services.
+static void testArtistId() {
+    NSViewController *panel = newPanel();
+    serve(@{@"fanarttv": fanart(@"tagged.jpg")});
+    player()->on_playback_new_track(track({{"ARTIST", "Tagged"}, {"MusicBrainz Artist Id", kId.UTF8String}}));
+    shows(panel, @"Tagged | No biography available. |  | strip tagged.jpg", @"MusicBrainz knows nobody of that name");
+    stop();
+    shows(panel, kNothing, @"stopped");
 }
 
 static void testFailures() {
@@ -467,6 +521,7 @@ int main() {
         @autoreleasepool { testExceptions(); }
         @autoreleasepool { testOneArtist(); }
         @autoreleasepool { testTracks(); }
+        @autoreleasepool { testArtistId(); }
         @autoreleasepool { testFailures(); }
         @autoreleasepool { testChanges(); }
         @autoreleasepool { testTwoPanels(); }

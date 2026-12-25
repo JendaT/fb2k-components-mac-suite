@@ -11,7 +11,7 @@ struct PanelView {
     virtual void openLightbox(const std::vector<ArtistImage>& images, std::size_t index) = 0;
 };
 
-// A panel that shows the page of the artist it is told. Main thread.
+// A panel that shows the page of the first artist of the track it is told. Main thread.
 class BiographyPanel {
 public:
     BiographyPanel(PanelView& view, std::shared_ptr<ArtistPages> pages, std::shared_ptr<Executor> executor);   // the view has to outlive this
@@ -19,7 +19,8 @@ public:
     BiographyPanel& operator=(const BiographyPanel&) = delete;
 
     void open();                                                   // the first message, once the view is there
-    void setArtist(const std::string& artist);                     // looked up a moment later, if no other comes. Empty: nothing plays, at once
+    // Looked up a moment later, if no other comes. Nothing, if there is no track, and a track without an artist show at once.
+    void setTrack(const std::optional<ArtistQuery>& track);
     void retry();                                                  // asks everybody again
     void pickImage(std::size_t index);                             // a click in the strip
 
@@ -32,7 +33,8 @@ private:
     PanelView& view_;
     const std::shared_ptr<ArtistPages> pages_;
     const std::shared_ptr<Executor> executor_;
-    std::string artist_;                                           // the one that is shown or looked up; empty if none is
+    std::string artist() const { return track_ && !track_->artists.empty() ? track_->artists.front().name : std::string(); }
+    std::optional<ArtistQuery> track_;                             // the one that is shown or looked up
     std::string key_;                                              // as pages_ knows it, empty until it has told something
     enum class Shown { Before, Loading, Page, Message } shown_ = Shown::Before;   // of this artist. Before: what was there still is
     std::vector<ArtistImage> images_;                              // in the strip

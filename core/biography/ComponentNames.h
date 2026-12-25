@@ -10,11 +10,11 @@
 #define JL_PREFERENCES_TITLE "Biography"
 #define JL_PREFERENCES_PATH "Display > " JL_PREFERENCES_TITLE
 #define JL_PREFERENCES_TEXT \
-    "The panel has no settings. It follows the selected track, or the playing one when nothing is selected."
+    "The panel has no settings. It follows the playing track or the selected one, whichever changed last."
 #define JL_COMPONENT_FEATURES \
     "Features:\n" \
     "- Artist biography from Last.fm, Wikipedia as fallback\n" \
-    "- Follows the selected track, else the playing track\n" \
+    "- Follows the playing or the selected track, whichever changed last\n" \
     "- Artist images from Fanart.tv, TheAudioDB and Deezer\n" \
     "- Full-size image viewer with keyboard navigation\n" \
     "- Artist tags and biography source\n" \

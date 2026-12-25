@@ -40,6 +40,7 @@ struct ArtistQuery {                                               // what is kn
     std::vector<Credit> artists;                                   // the first is shown
     std::string album = {}, title = {};
     std::optional<std::string> releaseId = {};
+    std::string lookupKey() const;                                 // the same if the lookup is
     bool operator==(const ArtistQuery&) const = default;
 };
 

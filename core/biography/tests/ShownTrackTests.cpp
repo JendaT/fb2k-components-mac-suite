@@ -1,44 +1,90 @@
 #include "biography/ShownTrack.h"
 #include "common/tests/Check.h"
-#include <map>
 using namespace jl::biography;
 
 namespace {
-// The item for a selection like "-x-x": x is selected.
-std::optional<std::size_t> item(const std::string& selection, std::optional<std::size_t> focus) {
-    return shownItem(selection.size(), focus, [&](std::size_t i) { CHECK(i < selection.size()); return selection.at(i) == 'x'; });
+const std::string kA = "a0000000-0000-0000-0000-000000000000", kB = "b0000000-0000-0000-0000-000000000000";
+
+// "A a0000000 + B", with the first part of the IDs.
+std::string artists(const ArtistQuery& q) {
+    std::string out;
+    for (const auto& a : q.artists) out += (out.empty() ? "" : " + ") + a.name + (a.mbid ? " " + a.mbid->substr(0, 8) : "");
+    return out;
 }
-std::string artist(const std::map<std::string, std::string>& tags) {
-    return artistOf([&](const char* name) { const auto found = tags.find(name); return found == tags.end() ? nullptr : found->second.c_str(); });
-}
+std::string artists(std::vector<Tag> tags) { return artists(artistQuery(readerOf(std::move(tags)))); }
 }
 
-TEST(the_item) {
-    CHECK(item("xxx", 1) == 1u);
-    CHECK(item("-x-x", 3) == 3u);
-    CHECK(item("-x-x", 0) == 1u);                                  // the focus isn't selected: the first that is
-    CHECK(item("-x-x", 2) == 1u);
-    CHECK(!item("---", 1));
-    CHECK(!item("xxx", std::nullopt));                             // without a focus the selection doesn't count
-    CHECK(!item("", 0));
-    CHECK(item("-x", 7) == 1u);
+TEST(the_track) {
+    struct Case { Follow follow; bool selected, playing, newer; Shown shown; };
+    const Case cases[] = {
+        {Follow::Last, false, false, false, Shown::Nothing}, {Follow::Last, false, false, true, Shown::Nothing},
+        {Follow::Last, false, true, false, Shown::Playing}, {Follow::Last, false, true, true, Shown::Playing},
+        {Follow::Last, true, false, false, Shown::Selection}, {Follow::Last, true, false, true, Shown::Selection},
+        {Follow::Last, true, true, false, Shown::Playing}, {Follow::Last, true, true, true, Shown::Selection},
+        {Follow::Playing, false, false, false, Shown::Nothing}, {Follow::Playing, false, false, true, Shown::Nothing},
+        {Follow::Playing, false, true, false, Shown::Playing}, {Follow::Playing, false, true, true, Shown::Playing},
+        {Follow::Playing, true, false, false, Shown::Nothing}, {Follow::Playing, true, false, true, Shown::Nothing},
+        {Follow::Playing, true, true, false, Shown::Playing}, {Follow::Playing, true, true, true, Shown::Playing},
+        {Follow::SelectionFirst, false, false, false, Shown::Nothing}, {Follow::SelectionFirst, false, false, true, Shown::Nothing},
+        {Follow::SelectionFirst, false, true, false, Shown::Playing},
+        {Follow::SelectionFirst, false, true, true, Shown::Playing},
+        {Follow::SelectionFirst, true, false, false, Shown::Selection}, {Follow::SelectionFirst, true, false, true, Shown::Selection},
+        {Follow::SelectionFirst, true, true, false, Shown::Selection}, {Follow::SelectionFirst, true, true, true, Shown::Selection}};
+    for (const Case& c : cases) CHECK_EQ(static_cast<int>(shownTrack(c.follow, c.selected, c.playing, c.newer)), static_cast<int>(c.shown));
 }
 
-TEST(the_artist) {
-    std::map<std::string, std::string> tags{{"ARTIST", "A"}, {"ALBUM ARTIST", "B"}, {"ALBUMARTIST", "C"}, {"PERFORMER", "D"}, {"COMPOSER", "E"}};
-    for (const char* name : {"ARTIST", "ALBUM ARTIST", "ALBUMARTIST", "PERFORMER"}) {
-        CHECK_EQ(artist(tags), tags[name]);
-        tags[name] = "";
+TEST(the_name) {
+    std::vector<Tag> tags{{"COMPOSER", {"E"}}, {"PERFORMER", {"D"}}, {"ALBUM ARTIST", {"B"}}, {"ARTIST", {"A"}}};
+    CHECK_EQ(artists(tags), "A");
+    tags[3].values = {""};
+    CHECK_EQ(artists(tags), "B");
+    tags[2] = {"AlbumArtist", {"C"}};
+    CHECK_EQ(artists(tags), "C");
+    tags[2].values = {" "};
+    CHECK_EQ(artists(tags), "D");
+    CHECK_EQ(artists({{"COMPOSER", {"E"}}}), "");
+    CHECK_EQ(artists({{"ALBUM ARTIST", {""}}, {"ALBUMARTIST", {"C"}}}), "C");
+    CHECK_EQ(artists({{"ARTIST", {"A", "", "B"}}}), "A + B");
+}
+
+TEST(names_that_stand_for_nobody) {
+    CHECK_EQ(artists({{"ARTIST", {"Various Artists"}}, {"ALBUM ARTIST", {"[unknown]"}}, {"PERFORMER", {"D"}}}), "D");
+    CHECK_EQ(artists({{"ARTIST", {"VA", "A"}}}), "A");
+    CHECK_EQ(artists({{"ARTIST", {"Various Artists"}}, {"ALBUM ARTIST", {"VA"}}}), "Various Artists");
+}
+
+TEST(ids) {
+    for (const char* tag : {"MUSICBRAINZ_ARTISTID", "MusicBrainz Artist Id", "musicbrainz_artist_id"}) {
+        CHECK_EQ(artists({{"ARTIST", {"A"}}, {tag, {kA}}}), "A a0000000");
+        CHECK_EQ(artists({{"ARTIST", {""}}, {"ALBUM ARTIST", {"B"}}, {tag, {kA}}}), "B");
+        CHECK_EQ(artists({{"PERFORMER", {"D"}}, {tag, {kA}}}), "D");
     }
-    CHECK_EQ(artist(tags), "");
-    CHECK_EQ(artist({}), "");
-    CHECK_EQ(artist({{"ARTIST", " "}, {"PERFORMER", "D"}}), " ");
+    for (const char* tag : {"MUSICBRAINZ_ALBUMARTISTID", "MusicBrainz Album Artist Id"}) {
+        CHECK_EQ(artists({{"ALBUM ARTIST", {"B"}}, {tag, {kB}}}), "B b0000000");
+        CHECK_EQ(artists({{"ALBUMARTIST", {"B"}}, {tag, {kB}}}), "B b0000000");
+        CHECK_EQ(artists({{"ARTIST", {"A"}}, {"ALBUM ARTIST", {"B"}}, {tag, {kB}}}), "A");
+    }
+    for (const char* tag : {"MUSICBRAINZ_ALBUMID", "MusicBrainz Album Id"}) CHECK(artistQuery(readerOf({{tag, {kA}}})).releaseId == kA);
+    CHECK_EQ(artists({{"ARTIST", {"A", "B"}}, {"MUSICBRAINZ_ARTISTID", {kA, kB}}}), "A a0000000 + B b0000000");
+    CHECK_EQ(artists({{"ARTIST", {"VA", "B"}}, {"MUSICBRAINZ_ARTISTID", {kA, kB}}}), "B b0000000");   // by position
+    CHECK_EQ(artists({{"ARTIST", {"A feat. B"}}, {"MUSICBRAINZ_ARTISTID", {kA, kB}}}), "A feat. B");
+    CHECK_EQ(artists({{"ARTIST", {"A", "B"}}, {"MUSICBRAINZ_ARTISTID", {kA}}}), "A + B");
+    CHECK_EQ(artists({{"ARTIST", {"A", "B"}}, {"MUSICBRAINZ_ARTISTID", {"none", kB}}}), "A + B b0000000");
+    CHECK_EQ(artists({{"ARTIST", {"A"}}, {"MUSICBRAINZ_ARTISTID", {" A0000000-0000-0000-0000-000000000000 "}}}), "A a0000000");
+    CHECK(!artistQuery(readerOf({{"MUSICBRAINZ_ALBUMID", {"x"}}})).releaseId);
 }
 
-// As foobar2000 for Mac has always shown them.
-TEST(bytes_that_are_no_text) {
-    CHECK_EQ(artist({{"ARTIST", "\xEF\xBB\xBFMarked"}}), "Marked");
-    CHECK_EQ(artist({{"ARTIST", "\xEF\xBB\xBF"}, {"PERFORMER", "D"}}), "");
-    CHECK_EQ(artist({{"ARTIST", "Broken \xFF"}, {"PERFORMER", "D"}}), "");   // the next tag isn't tried
-    CHECK_EQ(artist({{"ARTIST", "Sign \xA9"}}), "Sign \xEF\xBF\xBD");
+TEST(album_and_title) {
+    const ArtistQuery q = artistQuery(readerOf({{"Album", {"Floods"}}, {"title", {"Rain"}}}));
+    CHECK_EQ(q.album, "Floods");
+    CHECK_EQ(q.title, "Rain");
+}
+
+TEST(what_a_stream_says) {
+    const auto stream = [](std::vector<Tag> tags) { const ArtistQuery q = streamQuery(readerOf(std::move(tags))); return artists(q) + " | " + q.title; };
+    CHECK_EQ(stream({{"TITLE", {"Singer - A Song - Live"}}}), "Singer | A Song - Live");
+    CHECK_EQ(stream({{"TITLE", {"Singer - A Song"}}, {"ARTIST", {"Other"}}}), "Other | Singer - A Song");
+    CHECK_EQ(stream({{"TITLE", {"Jay-Z"}}}), " | Jay-Z");
+    CHECK_EQ(stream({{"TITLE", {" - A Song"}}}), " |  - A Song");
+    CHECK_EQ(artists(artistQuery(readerOf({{"TITLE", {"Singer - A Song"}}}))), "");
 }

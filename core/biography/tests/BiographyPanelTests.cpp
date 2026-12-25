@@ -6,6 +6,7 @@ using namespace jl::biography;
 
 namespace {
 const std::string kId = "0a1b2c3d-1111-2222-3333-444455556666";
+std::optional<ArtistQuery> by(const std::string& artist, const std::string& album = {}) { return ArtistQuery{.artists = {{.name = artist}}, .album = album}; }
 constexpr Millis kSettle{300}, kNoSpinner{200};
 
 // The panel, as lines of what it was told. Of the pages that follow each other only the last one.
@@ -63,7 +64,7 @@ struct World : PagesWorld {
         services.says("deezer", R"({"data": []})");
     }
     std::string after(const std::string& artist, int ms = 9000) {
-        panel->setArtist(artist);
+        panel->setTrack(artist.empty() ? std::nullopt : by(artist));
         pass(ms);
         return view.take();
     }
@@ -88,9 +89,39 @@ TEST(from_the_start_to_the_page) {
     CHECK_EQ(w.asked(), "");
 }
 
+TEST(a_track_without_an_artist) {
+    World w;
+    w.after("Quiet Harbour");
+    w.panel->setTrack(ArtistQuery{.title = "Untitled"});
+    CHECK_EQ(w.view.take(), "This track has no artist tag.");
+    w.panel->setTrack(ArtistQuery{.title = "Untitled 2"});
+    CHECK_EQ(w.view.take(), "");
+    w.panel->setTrack(std::nullopt);
+    CHECK_EQ(w.view.take(), "No track playing");
+}
+
+// Another title asks for the same page, another album may have another artist of that name.
+TEST(what_makes_another_lookup) {
+    World w;
+    w.after("Quiet Harbour");
+    ArtistQuery query = *by("Quiet Harbour");
+    query.title = "Second song";
+    query.artists.push_back({.name = "Guest"});
+    w.namesakes("Quiet Harbour", {kId, "b0000000-0000-0000-0000-000000000000"});
+    w.store->clear();
+    w.forgetAsked();
+    w.panel->setTrack(query);
+    w.pass(9000);
+    CHECK_EQ(w.view.take() + w.asked(), "");
+    query.album = "Floods";
+    w.panel->setTrack(query);
+    w.pass(9000);
+    CHECK(w.asked().starts_with("album "));
+}
+
 TEST(the_spinner_comes_late) {
     World w;
-    w.panel->setArtist("Quiet Harbour");
+    w.panel->setTrack(by("Quiet Harbour"));
     w.executor->advance(kSettle + kNoSpinner - Millis(1));
     CHECK_EQ(w.view.take(), "");
     w.executor->advance(Millis(1));
@@ -101,16 +132,16 @@ TEST(the_spinner_comes_late) {
 
 TEST(a_moment_passes_before_the_lookup) {
     World w;
-    w.panel->setArtist("First");
+    w.panel->setTrack(by("First"));
     w.executor->advance(kSettle - Millis(1));
-    w.panel->setArtist("Second");                                  // the time begins anew
+    w.panel->setTrack(by("Second"));                                  // the time begins anew
     w.executor->advance(kSettle - Millis(1));
     w.executor->runAll();
     CHECK_EQ(w.asked(), "");
     w.executor->advance(kNoSpinner + Millis(1));
     CHECK_EQ(w.view.take(), "Loading biography for Second...");
-    w.panel->setArtist("Third");
-    w.panel->setArtist("");
+    w.panel->setTrack(by("Third"));
+    w.panel->setTrack(std::nullopt);
     w.executor->advance(Millis(1000));
     CHECK_EQ(w.view.take(), "No track playing");
 }
@@ -118,7 +149,7 @@ TEST(a_moment_passes_before_the_lookup) {
 TEST(not_while_a_menu_is_open) {
     World w;
     w.executor->setTracking(true);
-    w.panel->setArtist("Quiet Harbour");
+    w.panel->setTrack(by("Quiet Harbour"));
     w.pass(5000);
     CHECK_EQ(w.view.take(), "");
     CHECK_EQ(w.asked(), "");
@@ -130,9 +161,9 @@ TEST(not_while_a_menu_is_open) {
 TEST(there_and_back) {
     World w;
     w.after("Quiet Harbour");
-    w.panel->setArtist("Other");
+    w.panel->setTrack(by("Other"));
     w.executor->advance(kSettle - Millis(1));
-    w.panel->setArtist("Quiet Harbour");
+    w.panel->setTrack(by("Quiet Harbour"));
     w.pass(1000);
     CHECK_EQ(w.view.take(), "");
     CHECK(!w.after("Other").empty());
@@ -151,7 +182,7 @@ TEST(nothing_found) {
 TEST(nothing_is_said_too_early) {
     World w;
     w.nobodyKnows();
-    w.panel->setArtist("Quiet Harbour");
+    w.panel->setTrack(by("Quiet Harbour"));
     w.executor->advance(kSettle);
     w.executor->runAll();
     while (w.services.http->waiting() > 1) { w.services.http->deliver(); w.executor->runAll(); }
@@ -251,11 +282,11 @@ TEST(the_artist_changes_while_the_lightbox_is_open) {
 
 TEST(a_stop_stops_the_requests) {
     World w;
-    w.panel->setArtist("Quiet Harbour");
+    w.panel->setTrack(by("Quiet Harbour"));
     w.executor->advance(kSettle);
     w.executor->runAll();
     CHECK(w.services.http->waiting() > 0);
-    w.panel->setArtist("");
+    w.panel->setTrack(std::nullopt);
     w.pass(5000);
     CHECK_EQ(w.services.answered, 0);
     CHECK_EQ(w.view.take(), "No track playing");
@@ -264,10 +295,10 @@ TEST(a_stop_stops_the_requests) {
 // Until the next one's time has come, the answer to the one before is shown.
 TEST(an_answer_while_the_next_one_waits) {
     World w;
-    w.panel->setArtist("Quiet Harbour");
+    w.panel->setTrack(by("Quiet Harbour"));
     w.executor->advance(kSettle);
     w.executor->runAll();
-    w.panel->setArtist("Next");
+    w.panel->setTrack(by("Next"));
     w.services.http->deliverAll();
     w.executor->runAll();
     CHECK(w.view.take().starts_with("PAGE Quiet Harbour: Slow songs."));
@@ -284,16 +315,16 @@ TEST(two_panels) {
     View second;
     auto other = w.open(second);
     second.take();
-    w.panel->setArtist("Quiet Harbour");
-    other->setArtist("Quiet Harbour");
+    w.panel->setTrack(by("Quiet Harbour"));
+    other->setTrack(by("Quiet Harbour"));
     w.pass(5000);
     CHECK_EQ(w.view.take(), kWhole);
     CHECK_EQ(second.take(), kWhole);
 
     // One that is closed leaves the other's lookup.
     w.knows("Echo", "Loud songs.");
-    w.panel->setArtist("Echo");
-    other->setArtist("Echo");
+    w.panel->setTrack(by("Echo"));
+    other->setTrack(by("Echo"));
     w.executor->advance(kSettle);
     other.reset();
     w.pass(5000);
@@ -303,7 +334,7 @@ TEST(two_panels) {
 TEST(gone) {
     for (const int until : {0, 1, 2, 3}) {                         // while it waits, asks, has the answers, has told
         World w;
-        w.panel->setArtist("Quiet Harbour");
+        w.panel->setTrack(by("Quiet Harbour"));
         if (until > 0) w.executor->advance(kSettle);
         if (until > 1) { w.executor->runAll(); w.services.http->deliverAll(); }
         if (until > 2) w.executor->runAll();

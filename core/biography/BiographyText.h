@@ -4,6 +4,7 @@
 JL_COMPONENT_BEGIN(biography)
 std::string emptyMessage(std::string_view artist);                 // nothing found. Without an artist nothing is playing or selected
 std::string offlineMessage(std::string_view artist);
+inline constexpr std::string_view kNoArtistTag = "This track has no artist tag.";
 inline constexpr std::string_view kBusyMessage = "The services are busy. Trying again soon.";
 std::string loadingMessage(std::string_view artist);
 inline constexpr std::string_view kTryAgain = "Try Again";

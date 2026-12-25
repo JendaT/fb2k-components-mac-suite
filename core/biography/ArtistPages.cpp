@@ -43,11 +43,6 @@ int rank(const ArtistText& t, const ArtistIdentity& who, Rules::TextFirst first)
     if (who.certainty < Certainty::OnlyOne || !isLong) return 4;
     return first == Rules::TextFirst::Wikipedia ? 1 : 3;
 }
-
-std::string idOf(const ArtistQuery& q) {
-    const ArtistQuery::Credit first = q.artists.empty() ? ArtistQuery::Credit{} : q.artists.front();
-    return first.name + "\n" + first.mbid.value_or("") + "\n" + q.album + "\n" + q.releaseId.value_or("");
-}
 }
 
 struct ArtistPages::Entry {
@@ -110,7 +105,7 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
     // ---- Who asks
 
     TimerToken show(const ArtistQuery& query, Told told) {
-        const std::string id = idOf(query);
+        const std::string id = query.lookupKey();
         Ref& entry = entries[id];
         const std::uint64_t listener = ++lastListener;
         if (!entry) {
