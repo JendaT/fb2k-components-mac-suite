@@ -45,8 +45,25 @@ fi
 mkdir -p "$SLOT_DIR" || exit $NOT_STARTED
 slot=0
 waiting=0
+# Those who wait longest go first: a ticket is a file named by its time and process.
+mkdir -p "$SLOT_DIR/queue" || exit $NOT_STARTED
+ticket="$SLOT_DIR/queue/$(perl -MTime::HiRes=time -e 'printf "%.6f", time').$$"
+: > "$ticket" || exit $NOT_STARTED
+trap 'rm -f "$ticket"' EXIT
+trap 'exit 143' TERM HUP INT
+
+my_turn() {
+    local other before=0
+    for other in "$SLOT_DIR"/queue/*; do
+        [ "$other" != "$ticket" ] || break
+        if kill -0 "${other##*.}" 2>/dev/null; then before=$((before + 1)); else rm -f "$other"; fi
+    done
+    [ "$before" -lt "$SLOTS" ]
+}
+
 while [ "$slot" = 0 ]; do
     for n in $(seq 1 $SLOTS); do
+        my_turn || break
         exec 9>>"$SLOT_DIR/slot$n" || exit $NOT_STARTED
         if lockf -s -t 0 9; then
             slot=$n
@@ -62,6 +79,7 @@ while [ "$slot" = 0 ]; do
         sleep "${JL_SLOT_POLL:-2}"
     fi
 done
+rm -f "$ticket"
 # The wait may have been long.
 check_disk
 
