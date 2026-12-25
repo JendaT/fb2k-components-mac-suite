@@ -105,7 +105,8 @@ void testMarks() {
     CHECK(!selectionShape({0, 0, 2, 22}, true, true, false), "no room");
     CHECK(is(findOutline(row).line, 82, 45, 416, 20) && findOutline(row).radius == 4 && findOutline(row).width == 2, "find's outline");
     CHECK(is(findRing({0, 0, 100, 100}, true).line, 2, 2, 96, 96) && findRing({0, 0, 100, 100}, false).width == 2, "find's ring");
-    CHECK(is(focusRing(row, true).line, 82, 45, 416, 20) && focusRing(row, true).width == 1 && focusRing(row, false).width == 2, "the focus");
+    CHECK(is(focusRing(row, true).line, 82, 45, 416, 20) && focusRing(row, true).radius == 3 && focusRing(row, true).width == 1 &&
+              focusRing(row, false).width == 2, "the focus");
     CHECK(focusInk(true).alpha == 0.55 && focusInk(false).role == Role::Highlight, "its colour");
 
     const SelectionLook active = selectionLook(true), inactive = selectionLook(false);
@@ -128,9 +129,16 @@ void testMarks() {
     CHECK(!selectionJoins(layout, 1, 0, 1, false, false), "not selected");
     CHECK(!selectionJoins(layout, 2, 1, 1, true, false), "a header is between");
     CHECK(!selectionJoins(layout, 1, 0, -1, true, false), "nothing before the first track");
-    CHECK(selectionJoins(layout, 1, 0, 1, true, true) && !selectionJoins(layout, 2, 1, 2, true, true), "in an open album, only its own rows");
     CHECK(unmappedRowText(layout, 4) == "BLANK r4 g1 rIG1 gS2-4 sg0 pad0 tot6", "a diagnostic");
     CHECK(missingValuesText(12) == "NIL VALUES idx12", "another");
+
+    // Without header rows a row is a track, as in Grid.
+    layout.setHeaderDisplayStyle(3);
+    layout.rebuildPaddingCache();
+    layout.rebuildSubgroupRowCache();
+    CHECK(selectionJoins(layout, 1, 1, 1, true, false), "the next group's track is in the next row");
+    CHECK(!selectionJoins(layout, 1, 1, 1, true, true) && !selectionJoins(layout, 2, 2, -1, true, true), "an open album ends at its own rows");
+    CHECK(selectionJoins(layout, 0, 0, 1, true, true) && !selectionJoins(layout, 0, 0, 1, false, true), "and joins inside");
 }
 
 void testCovers() {

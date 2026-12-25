@@ -163,12 +163,14 @@ void testHeadings() {
     CHECK_TEXT(divider(plain(2), 1), "(104 200 408 1)", "Inline has a line between groups");
     CHECK_TEXT(divider(plain(2), 0), "none", "but not over the first");
     CHECK_TEXT(divider(plain(2, 1), 1), "none", "nor where empty rows part them");
+    CHECK(!plain(2).geometry().divider(1, {0, 200, 112, 34}) && plain(2).geometry().divider(1, {0, 200, 113, 34})->w == 1, "nor with no room");
     CoreAnswers inset = plain(0, 3);
     CHECK_TEXT(divider(inset, 1), "(104 200 408 1)", "Inset has it in any style");
     CHECK_TEXT(list_cases::text(inset.geometry().headingRow(header)), "(0 206 520 28)", "its heading is under the inset");
     inset.m.scale = 2;
     CHECK_TEXT(divider(inset, 1), "(104 200 408 0.5)", "a device pixel thick");
     CHECK(!plain(2).geometry().headingHasRule() && plain(1).geometry().headingHasRule(), "Inline has no rule after the heading");
+    CHECK(plain(3).geometry().headingUnderCover() && !plain(2).geometry().headingUnderCover(), "only Under has it below the cover");
     CHECK_DOUBLE_EQ(plain(0).geometry().subgroupLeft(), 120, "a disc's heading is further in");
 }
 
@@ -187,6 +189,9 @@ void testMarks() {
     CHECK_TEXT(all(g.washOutside({5, 5, 0, 0})), "(0 0 520 " + list_cases::text(end) + ")", "all of it while hidden");
     a.m.albumColors = true;
     CHECK_TEXT(all(a.geometry().artOutside(visible)), all(g.washOutside(visible)), "a cover brings its wash");
+    CoreAnswers noColumn = a;
+    noColumn.m.groupWidth = 0;
+    CHECK(noColumn.geometry().artOutside(visible).count == 0, "no group column, no covers and no washes");
     a.m.scale = 1.5;
     CHECK_TEXT(list_cases::text(a.geometry().washRedraw({0, 0.5, 520, 300})), "(0 0 520 300.666666667)", "out to whole pixels");
     CHECK(!g.artWanted({0, 100, 520, 0}), "nothing to ask for while nothing is in view");
@@ -206,7 +211,8 @@ void testStyles() {
     CHECK_DOUBLE_EQ(configuredArtSide(kDisplayStyleRows, 0, 64, 22, 1, 1), rowsArtSide(1), "Rows' covers go by the display size");
     CHECK_DOUBLE_EQ(configuredArtSide(kDisplayStyleGrid, 0, 64, 22, 1, 2), gridCoverSide(2), "Grid's by the tile size");
     CHECK_DOUBLE_EQ(clampedTop(500, 200, 300), 0, "a short document doesn't scroll");
-    CHECK(!revealingTop({}, {0, 0, 10, 10}), "nothing to show");
+    CHECK(!revealingTop({}, {0, 50, 10, 10}), "nothing to show");
+    CHECK(revealingTop({0, 0, 10, 4}, {0, 50, 10, 10}) == -3, "an item above the view goes to its middle, before the clamp");
 }
 
 }  // namespace
