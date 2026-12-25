@@ -157,8 +157,8 @@ void HostSession::takeHold(HostSession &from) {
     from.m_impl->holds = false;
 }
 bool HostSession::moveMark(int delta) {
-    const long to = (long)m_impl->mark.source + delta;
-    const bool moved = to >= 0 && to < (long)g_world.sources.size();
+    const int64_t to = (int64_t)m_impl->mark.source + delta;
+    const bool moved = to >= 0 && to < (int64_t)g_world.sources.size();
     note(m_impl->name() + "move the mark by " + std::to_string(delta) + (moved ? "" : ", at the end"));
     if (moved) m_impl->mark = {(size_t)to, true, m_impl->text};
     return moved;

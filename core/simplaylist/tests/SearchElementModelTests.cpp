@@ -8,6 +8,7 @@
 //  drag and the views' frames; here come the ones that the record can't hold.
 //
 
+#define _CRT_SECURE_NO_WARNINGS  // getenv
 #include "simplaylist/SearchElementModel.h"
 
 #include "TestHarness.h"
