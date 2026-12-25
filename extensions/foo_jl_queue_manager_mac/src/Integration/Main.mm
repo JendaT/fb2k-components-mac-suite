@@ -10,6 +10,7 @@
 #include "../../../../shared/version.h"
 #include "../../../../shared/common_about.h"
 #include "ComponentInfo.h"
+#include "queue_manager/AboutText.h"
 
 namespace {
 
@@ -20,13 +21,7 @@ JL_COMPONENT_ABOUT(
     "Visual queue management for foobar2000 macOS\n\n"
     "Layout element: " JL_LAYOUT_NAME "\n"
     "Preferences: " JL_PREFERENCES_PATH "\n\n"
-    "Features:\n"
-    "- View, play and remove queued tracks, updated live\n"
-    "- Drag & drop reordering, several rows at once\n"
-    "- Drag tracks in from SimPlaylist\n"
-    "- Queue restored after restart\n"
-    "- Stop After Queue in the Playback menu and right-click menu\n"
-    "- Optional one-shot mode for Stop After Queue"
+    JL_QUEUE_MANAGER_FEATURES
 );
 
 // FROZEN: foobar2000 persists saved layouts by element GUID, so changing
@@ -54,7 +49,7 @@ public:
 
     // Display name in layout editor
     fb2k::stringRef get_name() override {
-        return fb2k::makeString("Queue Manager");
+        return fb2k::makeString(jl::queue_manager::kComponentName);
     }
 
     // Unique GUID

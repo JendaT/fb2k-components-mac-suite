@@ -7,6 +7,7 @@
 //  Pure C++, compiled standalone; run by CTest and by every build of the component.
 //
 
+#include "queue_manager/AboutText.h"
 #include "queue_manager/QueueConfig.h"
 
 #include <cstdio>
@@ -77,6 +78,13 @@ int main() {
     check(findColumn("") == nullptr, "empty identifier");
     check(findColumn("Title") == nullptr, "identifiers are case-sensitive");
     check(kOrphanPlaylistIndex == static_cast<size_t>(-1), "orphan index");
+
+    checkText(kComponentName, "Queue Manager");
+    checkText(JL_QUEUE_MANAGER_FEATURES,
+              "Features:\n- View, play and remove queued tracks, updated live\n"
+              "- Drag & drop reordering, several rows at once\n- Drag tracks in from SimPlaylist\n"
+              "- Queue restored after restart\n- Stop After Queue in the Playback menu and right-click menu\n"
+              "- Optional one-shot mode for Stop After Queue");
 
     if (g_failures > 0) {
         printf("QueueConfigTests: %d of %d checks FAILED\n", g_failures, g_checks);
