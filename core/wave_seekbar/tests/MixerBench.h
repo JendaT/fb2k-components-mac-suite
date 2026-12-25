@@ -13,6 +13,7 @@
 
 #pragma once
 
+#include "common/Executor.h"
 #include "wave_seekbar/LoopDeck.h"
 
 #include <chrono>
@@ -20,6 +21,7 @@
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <deque>
 #include <functional>
 #include <memory>
@@ -383,6 +385,36 @@ private:
     int64_t _next = 0, _played = 0, _decodeAt = 0, _seekAt = 0, _nextCheck = 0;
     bool _paused = false, _silent = true, _ended = false, _checking = false, _low = false;
     double _reserve = -1.0, _cap = INFINITY;
+};
+
+// The bench playing now, for services that are made once
+inline Bench *current = nullptr;
+
+struct BenchClock final : jl::Clock {
+    jl::WallTime wall() const override {
+        constexpr int64_t k2001 = 978'307'200'000'000;
+        return jl::WallTime(std::chrono::microseconds((current ? current->us : 0) + k2001));
+    }
+    jl::MonoTime awake() const override { return current ? current->mono() : jl::MonoTime{}; }
+    jl::MonoTime continuous() const override { return awake(); }
+};
+
+// Timers of the main thread, by the bench's clock; nothing else is asked for
+struct BenchExecutor final : jl::Executor {
+    jl::TimerToken after(jl::Millis delay, jl::Task task, jl::WhileTracking) override {
+        auto alive = std::make_shared<bool>(true);
+        current->after(delay.count(), [alive, task = std::move(task)] {
+            if (*alive) task();
+        });
+        return jl::TimerToken([alive] { *alive = false; });
+    }
+    bool onMain() const override { return true; }
+    void postMain(jl::Task) override { std::abort(); }
+    void post(jl::Priority, jl::Task) override { std::abort(); }
+    std::shared_ptr<jl::Lane> makeLane(std::string, jl::Priority, int) override { std::abort(); }
+    jl::TimerToken every(jl::Millis, jl::Millis, jl::Task, jl::WhileTracking) override { std::abort(); }
+    jl::TimerToken atWall(jl::WallTime, jl::Task) override { std::abort(); }
+    void parallelFor(std::size_t, const std::function<void(std::size_t)> &) override { std::abort(); }
 };
 
 // What the user does in one go, on a new player and seekbar each

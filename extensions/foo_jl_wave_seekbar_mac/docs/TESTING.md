@@ -35,8 +35,8 @@ automatic. Conventions:
   no spaces in paths).
 - Extra link flags: `// TEST_LIBS: -lz`.
 - `// TEST_SDK: yes` adds the foobar2000 SDK, for `PlaybackCallbackTests` and the
-  reference tests: they run the real view, cache, analysis service and "Beat
-  loop" DSP against images, a database and logs in `Tests/fixtures/reference`,
+  reference tests: they run the real view and its mixer, cache, analysis
+  service and "Beat loop" DSP against images, a database and logs in `Tests/fixtures/reference`,
   with `FakeHost.h` as foobar2000 and `FakeServices.h` for core's SDK layer.
   On another macOS than the recorded one the images may differ by a small
   tolerance. If more differs there although the view hasn't changed, record
@@ -69,6 +69,8 @@ with `CHECK` / `CHECK_EQ` / `CHECK_FLOAT_EQ` and `TEST_MAIN_END()`; both work):
 | `SeekbarSettings`, `WaveformThemes` | defaults, values outside their range, colours by appearance, locked sizes, themes |
 | `SlotPresentation` | how the seekbar looks in each JL Shell slot |
 | `LoopDeck` | what passes between the seekbars and the "Beat loop" DSP, what lapses, the mixer's output buffer |
+| `BeatJump` | beat numbers, jumps, the nearest beat, loops and what they ask of playback |
+| `MixerController` | clicks, drags, jumps and loops through the real `LoopEngine` on a player of the test's own (`MixerBench.h`): what is asked of the DSP and the player, what is heard and where the cursor is, against the log recorded from the view |
 | `ZoomRange` | zoom about the pointer, edges and limits (including a view narrowed past the maximum), pan, invalid input, maximum zoom per track |
 | `MaskPaths` | Layered half shapes and Simple bands, filled in runs of columns, against the exact pixel coverage of the whole outline (within 3/255); no seam along a lane's centre line or where runs meet |
 

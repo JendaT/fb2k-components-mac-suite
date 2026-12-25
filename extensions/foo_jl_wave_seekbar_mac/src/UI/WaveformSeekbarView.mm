@@ -24,9 +24,10 @@
 #include "../Core/SdkNames.h"
 #include "../Core/WaveformConfig.h"
 #include "../Core/PhraseMarkers.h"
-#include "../Core/BeatJump.h"
+#include "../Core/TrustedGrid.h"
 #include "CursorEffectPainter.h"
 #include "MaskSink.h"
+#include "wave_seekbar/fb2k/BeatLoopDeck.h"
 #include "../../../../shared/ThemeColor.h"
 #include "../../../../shared/jl_beatgrid_api.h"
 #include <algorithm>
@@ -235,28 +236,9 @@ const CGFloat kClipMarkerHeight = 5.0;
 const CGFloat kBarSegmentPadX = 5.0;
 const CGFloat kBarGroupGap = 7.0;
 const CGFloat kBarIconSize = 11.0;
-const double kLoopLookahead = 2.5 / 60.0;   // the loop's end within 2.5 position checks: seek on time
-const double kSeekLanded = 0.15;            // the playback position this near a seek's target shows it
-const double kSeekTimeout = 1.0;            // a seek not shown by then is taken as done
-const double kDeckMargin = 0.05;            // a splice target this far inside the DSP's audio, at least
 const uint32_t kLoopColor = 0x35C27A;
 // With Snap on, the line at the beat a click would go to
 const CGFloat kSnapLineAlpha = 0.7;
-// The decode-ahead reserve while the mixer has the track's beats: 32 beats
-// and 2 s, at least 20 s. The audio decoded ahead (the reserve's, or while
-// hovering) stays under half of what is left of the track before its last
-// kAheadEndSeconds, so it drains towards the end and the next track starts live.
-const double kReserveBeats = 32.0;
-const double kReserveExtraSeconds = 2.0;
-const double kReserveMinSeconds = 20.0;
-const double kAheadEndSeconds = 20.0;
-// A seek of our own with the mixer's beats starts this much before its
-// target (32 beats and 1 s, at most 30 s): the DSP keeps that audio as
-// history without playing it, so a jump back right after the seek is a splice
-const double kPrerollBeats = 32.0;
-const double kPrerollExtraSeconds = 1.0;
-const double kPrerollMaxSeconds = 30.0;
-
 // Zoom: vertical scroll and pinch zoom about the pointer, horizontal scroll
 // pans. A wheel notch is one line; trackpad scroll comes in points.
 const double kZoomOctavesPerLine = 0.25;        // ~1.19x per notch
@@ -405,12 +387,10 @@ struct BarSegment {
     // A jump or click of ours while following at a spot (holdSpot:): the
     // spot to keep the cursor at once the jump shows (NAN: none), the DSP
     // output time it shows from (NAN: not taken yet), when it was asked for;
-    // the output time the cursor was last placed from (displayedTimeFor:);
     // the spot just taken, kept even with the cursor out of view
     double _jumpSpot;
     double _jumpSpotFrom;
     CFAbsoluteTime _jumpSpotAt;
-    double _shownOut;
     bool _spotJustSet;
     CFAbsoluteTime _lastZoomChange;
     bool _zoomEnabled;
@@ -429,83 +409,62 @@ struct BarSegment {
     // trustedGrid(*_phraseGrid): the beats, jumps, loops and beat-synced
     // effects go by it (sections that don't fit give way to the master);
     // the markers show the grid as stored
-    std::unique_ptr<waveseek::PhraseGrid> _trustedGrid;
+    std::shared_ptr<const waveseek::TrustedGrid> _trustedGrid;
 
     // The bottom bar: the cog's controls and zoom modes, and whether BPM
-    // Analyzer is there for the mixer. The mixer: the loop and jump size,
-    // the beats of the grid shown, the loop, and a seek sent but not yet in
-    // the playback position
+    // Analyzer is there for the mixer
     int _controlsMode;
     int _followMode;
     bool _haveBeatGrids;
     bool _barMenuOpen;
     NSMutableDictionary<NSString *, NSImage *> *_barIcons;   // by symbol and colour
-    int _beatSize;
-    bool _snapToBeat;               // clicks go to the nearest beat, in phase; a line shows it on hover
-    std::vector<double> _beats;
-    const waveseek::PhraseGrid *_beatsFor;
-    bool _beatsFollow;
-    double _beatsDuration;
-    waveseek::BeatLoop _loop;
-    unsigned _loopGeneration;       // a scheduled seek to the start is for this loop
-    bool _loopEndScheduled;
-    double _pendingSeek;            // NAN when none
-    CFAbsoluteTime _pendingSince;
-    // The loop DSP: its status as of the last position check, the seek
-    // whose timeline the cursor follows, a seek of ours on its way, a
-    // request on its way and the seek that replaces it when turned down,
-    // the track time being measured, the low-latency hint
-    beatloop::Status _deck;
-    uint64_t _deckEpoch;
-    uint64_t _armId;
-    CFAbsoluteTime _armAt;
-    double _armTarget;              // where our seek plays from (the cursor shows it)
-    double _armSent;                // the time sent to foobar2000 (earlier with a pre-roll)
-    double _prerollSeconds;         // the last pre-roll asked for, for the console
-    CFAbsoluteTime _loopCheckAfter;
-    uint64_t _requestId;
-    double _requestTarget;          // where it plays from, for the console when it is turned down
-    bool _requestNoted;             // say so in the console when it is turned down (not for a drag)
-    double _fallbackTarget;
-    bool _fallbackHasThen;
-    waveseek::LoopAction _fallbackThen;
-    std::vector<double> _syncSamples;
-    uint64_t _syncEpoch;
-    bool _lowLatency;
-    CFAbsoluteTime _latencyNoteAt;
-    // The visualisation clock less the audio actually heard (measured while
-    // the audio is untouched; 0 when the clock is exact)
-    double _clockOffset;
-    std::vector<double> _clockSamples;
-    bool _jumpMovesLoop;
-    CFAbsoluteTime _loopRearmAt;
-    CFAbsoluteTime _timingNoteAt;
-    bool _wasInsideLoop;            // playback was in the loop at the last check (seek-based looping)
-    // A click's drag: the seeks it makes are not noted in the console, and
-    // with Snap the beat it went to last (NAN: none yet), so staying on one
-    // beat doesn't jump again
-    bool _dragSeeking;
-    double _dragBeat;
-    double _measuredLag;
-    // A seek of our own, from asking for it to hearing its target (0: not
-    // measured yet), and the seek being measured (0: none)
-    double _seekGap;
-    uint64_t _gapEpoch;
-    CFAbsoluteTime _gapFrom;
-    // The DSP's seek last noted in the console without the track time (once per seek)
-    uint64_t _unsyncedEpoch;
-    // Option-dragging the loop: the beat under the mouse when it began, the
-    // loop then, and where it would go
-    bool _loopDragging;
-    double _loopDragBeat;
-    waveseek::BeatLoop _loopDragOrigin;
-    waveseek::BeatLoop _loopDragPreview;
+    // The loop, the jumps and what they ask of playback
+    std::unique_ptr<jl::wave_seekbar::MixerHost> _mixerHost;
+    std::unique_ptr<jl::wave_seekbar::MixerDeck> _mixerDeck;
+    std::unique_ptr<jl::wave_seekbar::MixerController> _mixer;
     // How the host shows the seekbar: classic unless JL Shell set it. Never
     // saved, and reloadSettings leaves it alone.
     waveseek::SlotPresentation _host;
 }
 
+- (BOOL)hasTrackShown;
+- (BOOL)mixerAttended;
+- (void)performSeekToTime:(double)seekTime;
+- (void)holdFollowSpot;
+- (void)jumpTakenFrom:(double)from;
+- (void)seekShown;
+
 @end
+
+namespace {
+
+// The mixer's seekbar: the view, which owns both
+struct ViewMixerHost final : jl::wave_seekbar::MixerHost {
+    explicit ViewMixerHost(WaveformSeekbarView *owner) : view(owner) {}
+
+    double duration() override { return view.trackDuration; }
+    bool playing() override { return view.playing; }
+    bool trackShown() override { return [view hasTrackShown]; }
+    double cursor() override { return view.playbackPosition * view.trackDuration; }
+    void showCursor(double seconds) override { view.playbackPosition = seconds / view.trackDuration; }
+    double playbackTime() override {
+        if (![view.delegate respondsToSelector:@selector(waveformSeekbarViewPlaybackTime:)]) return NAN;
+        return [view.delegate waveformSeekbarViewPlaybackTime:view];
+    }
+    void seek(double seconds) override { [view performSeekToTime:seconds]; }
+    void redraw() override { [view setNeedsDisplay:YES]; }
+    bool attended() override { return [view mixerAttended]; }
+    void settingsChanged() override {
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"WaveformSeekbarSettingsChanged" object:nil];
+    }
+    void jumpAsked() override { [view holdFollowSpot]; }
+    void jumpTaken(double from) override { [view jumpTakenFrom:from]; }
+    void seekShown() override { [view seekShown]; }
+
+    __unsafe_unretained WaveformSeekbarView *view;
+};
+
+}  // namespace
 
 @implementation WaveformSeekbarView
 
@@ -534,16 +493,18 @@ struct BarSegment {
         NSForegroundColorAttributeName: [NSColor secondaryLabelColor]
     };
 
+    const jl::Services &services = jl::wave_seekbar::services();
+    _mixerHost = std::make_unique<ViewMixerHost>(self);
+    _mixerDeck = std::make_unique<jl::wave_seekbar::BeatLoopDeck>();
+    _mixer = std::make_unique<jl::wave_seekbar::MixerController>(*_mixerHost, *_mixerDeck, services.clock, services.executor,
+                                                                 services.settings, services.log);
+
     // Default display settings from config
     [self reloadSettings];
 
-    _pendingSeek = NAN;
-    _requestTarget = NAN;
-    _dragBeat = NAN;
     _followSpot = 0.5;
     _jumpSpot = NAN;
     _jumpSpotFrom = NAN;
-    _shownOut = NAN;
     jl_beatgrid::ptr grids;
     _haveBeatGrids = fb2k::std_api_try_get(grids);
 
@@ -571,8 +532,7 @@ struct BarSegment {
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-    beatloop::clearReserve((__bridge const void *)self);   // a seekbar that goes away asks no decode-ahead
-    beatloop::setLowLatency((__bridge const void *)self, false);   // nor short steps or the hint
+    _mixer.reset();   // a seekbar that goes away asks nothing more of the loop DSP
     [self invalidateMasks];
     if (_deviceRGBColorSpace) CGColorSpaceRelease(_deviceRGBColorSpace);
 }
@@ -627,10 +587,8 @@ struct BarSegment {
     _followMode = now.zoomFollow;
     if (_followMode != FollowCentre) _zoom.clampToTrack();
     [self followCursor];
-    _beatSize = now.beatSize;
-    _snapToBeat = now.snapToBeat;
     _barIcons = nil;   // the text size may have changed
-    if (_controlsMode != ControlsMixer) [self endLoop];
+    _mixer->configure(_controlsMode == ControlsMixer, now.beatSize, now.snapToBeat, _phraseFollowGrid);
     [self updateColorsForAppearance];
     [self setNeedsDisplay:YES];
 }
@@ -748,13 +706,11 @@ struct BarSegment {
 
 - (void)setPhraseGrid:(const waveseek::PhraseGrid *)phraseGrid {
     _phraseGrid = phraseGrid;
-    _trustedGrid = phraseGrid ? std::make_unique<waveseek::PhraseGrid>(waveseek::trustedGrid(*phraseGrid)) : nullptr;
+    _trustedGrid = phraseGrid ? std::make_shared<const waveseek::TrustedGrid>(*phraseGrid) : nullptr;
     _phrases.clear();
     _phrasesFor = nullptr;
     _phraseHits.clear();
-    _beatsFor = nullptr;
-    _beats.clear();
-    [self endLoop];   // its beats are another grid's, or none
+    _mixer->setGrid(_trustedGrid);
     [self setNeedsDisplay:YES];
 }
 
@@ -1369,7 +1325,8 @@ struct BarSegment {
     if (!std::isnan(_jumpSpot)) {
         if (CFAbsoluteTimeGetCurrent() - _jumpSpotAt > 2.0) {
             _jumpSpot = NAN;   // never shown (turned down and dropped, or a seek from elsewhere)
-        } else if (std::isfinite(_jumpSpotFrom) && std::isfinite(_shownOut) && _shownOut >= _jumpSpotFrom) {
+        } else if (std::isfinite(_jumpSpotFrom) && std::isfinite(_mixer->shownOutput()) &&
+                   _mixer->shownOutput() >= _jumpSpotFrom) {
             [self takeJumpSpot];
         }
     }
@@ -1398,6 +1355,21 @@ struct BarSegment {
     _jumpSpot = std::clamp(spot, 0.0, 1.0);
     _jumpSpotFrom = NAN;
     _jumpSpotAt = CFAbsoluteTimeGetCurrent();
+}
+
+// The cursor stays at its spot through a jump
+- (void)holdFollowSpot {
+    if (_followSpotSet) [self holdSpot:_followSpot];
+}
+
+// The DSP took the jump the spot is held for: it is heard from `from` on
+- (void)jumpTakenFrom:(double)from {
+    if (!std::isnan(_jumpSpot)) _jumpSpotFrom = from;
+}
+
+// A seek shows at once
+- (void)seekShown {
+    if (!std::isnan(_jumpSpot)) [self takeJumpSpot];
 }
 
 - (void)takeJumpSpot {
@@ -1498,7 +1470,7 @@ struct BarSegment {
 // The grid at the playback position: following a new grid when the
 // markers do, on the trusted sections
 - (waveseek::GridAt)gridAtPlayback {
-    return waveseek::gridAt(*_trustedGrid, self.playbackPosition * self.trackDuration, _phraseFollowGrid);
+    return _trustedGrid->at(self.playbackPosition * self.trackDuration, _phraseFollowGrid);
 }
 
 // The animation rate: with sync on, the beat grid's tempo when there is one
@@ -2129,15 +2101,15 @@ struct BarSegment {
 // With Snap on in the mixer, while the mouse is over the waveform (not the
 // bar or the zoom button, not dragging the loop)
 - (BOOL)snapLineShownFor:(CGRect)wave {
-    return _snapToBeat && _hovering && !_loopDragging && _hoverX >= wave.origin.x && _hoverX < CGRectGetMaxX(wave) &&
-           [self mixerReady] && ![self isOverZoomButton] && ![self isOverBar];
+    return _mixer->snap() && _hovering && !_mixer->loopDragging() && _hoverX >= wave.origin.x && _hoverX < CGRectGetMaxX(wave) &&
+           _mixer->ready() && ![self isOverZoomButton] && ![self isOverBar];
 }
 
 // Where a click would go: a line at the beat nearest the mouse (at any
 // zoom; zoomed out the beats are a few points apart) and its time in the
 // cursor's chip
 - (void)drawSnapLineInContext:(CGContextRef)context rect:(CGRect)rect {
-    const double beat = waveseek::nearestBeat([self beats], [self secondsAtX:_hoverX]);
+    const double beat = waveseek::nearestBeat(_mixer->beats(), [self secondsAtX:_hoverX]);
     if (std::isnan(beat)) return;
     const double across = _zoom.acrossOf(beat / self.trackDuration);
     if (across < 0.0 || across > 1.0) return;   // beyond the part shown
@@ -2523,28 +2495,8 @@ struct BarSegment {
 
 #pragma mark - Bottom Bar
 
-// Every beat of the grid shown (following a new grid when the markers do),
-// on the trusted sections: one that doesn't fit its bars takes the master's
-// beats; a new list ends the loop, whose beats were the old one's
-- (const std::vector<double> &)beats {
-    if (_beatsFor != _phraseGrid || _beatsFollow != _phraseFollowGrid || _beatsDuration != self.trackDuration) {
-        _beats = _trustedGrid ? waveseek::beatTimes(*_trustedGrid, self.trackDuration, _phraseFollowGrid)
-                              : std::vector<double>();
-        _beatsFor = _phraseGrid;
-        _beatsFollow = _phraseFollowGrid;
-        _beatsDuration = self.trackDuration;
-        [self endLoop];
-    }
-    return _beats;
-}
-
 - (BOOL)hasTrackShown {
     return self.waveformData && self.waveformData->isValid() && self.trackDuration > 0.0;
-}
-
-// The mixer is chosen and the track's beats are in
-- (BOOL)mixerReady {
-    return _controlsMode == waveform_config::ControlsMixer && [self hasTrackShown] && [self beats].size() >= 2;
 }
 
 // The loudness summary and the readout show with the analytics controls,
@@ -2559,7 +2511,11 @@ struct BarSegment {
 
 // On hover, and while one of its menus is open
 - (BOOL)barShown {
-    return (_hovering || _barMenuOpen) && [self hasTrackShown];
+    return [self mixerAttended] && [self hasTrackShown];
+}
+
+- (BOOL)mixerAttended {
+    return _hovering || _barMenuOpen;
 }
 
 - (NSImage *)barIcon:(NSString *)name color:(uint32_t)color {
@@ -2593,7 +2549,7 @@ struct BarSegment {
     auto layout = [&](int stage, CGRect *outBox) {
         std::vector<BarSegment> segments;
         if (stage < 2) {
-            NSString *size = [NSString stringWithFormat:@"%d▾", _beatSize];
+            NSString *size = [NSString stringWithFormat:@"%d▾", _mixer->beatSize()];
             if (stage == 0) segments.push_back({ BarControlBack32, @"‹32" });
             segments.insert(segments.end(), {
                 { BarControlBack16, @"‹16" }, { BarControlBackSize, @"‹" }, { BarControlSizeMenu, size },
@@ -2620,7 +2576,7 @@ struct BarSegment {
     };
 
     CGRect frame;
-    int stage = [self mixerReady] ? 0 : 2;
+    int stage = _mixer->ready() ? 0 : 2;
     std::vector<BarSegment> segments = layout(stage, &frame);
     while (frame.origin.x < wave.origin.x + kBadgeInset && stage < 2) segments = layout(++stage, &frame);
     if (frame.origin.x < wave.origin.x + kBadgeInset || CGRectGetMaxY(frame) > CGRectGetMaxY(wave)) return {};
@@ -2650,8 +2606,8 @@ struct BarSegment {
         }
         const bool hot = (_hovering && CGRectContainsPoint(s.rect, mouse)) || (s.control == BarControlCog && _barMenuOpen);
         // The toggles while on: Loop in the loop's colour, Snap in the accent
-        const bool looping = s.control == BarControlLoop && _loop.active();
-        const bool snapping = s.control == BarControlSnap && _snapToBeat;
+        const bool looping = s.control == BarControlLoop && _mixer->loop().active();
+        const bool snapping = s.control == BarControlSnap && _mixer->snap();
         const uint32_t color = looping ? kLoopColor : hot ? kOverlayValue : kOverlayLabel;
         if (!s.title) {
             NSImage *icon = [self barIcon:@"gearshape" color:color];
@@ -2718,8 +2674,8 @@ struct BarSegment {
 
 // The loop's range in the loop colour, edges and a light fill
 - (void)drawLoopInContext:(CGContextRef)context rect:(CGRect)rect {
-    if (!_loop.active() || !(self.trackDuration > 0.0)) return;
-    const waveseek::BeatLoop &shown = _loopDragging ? _loopDragPreview : _loop;   // where a drag would put it
+    if (!_mixer->loop().active() || !(self.trackDuration > 0.0)) return;
+    const waveseek::BeatLoop &shown = _mixer->shownLoop();   // where a drag would put it
     const double a = _zoom.acrossOf(shown.start / self.trackDuration);
     const double b = _zoom.acrossOf(shown.end / self.trackDuration);
     if (b <= 0.0 || a >= 1.0) return;
@@ -2736,455 +2692,20 @@ struct BarSegment {
     CGContextRestoreGState(context);
 }
 
-// `seconds`, the playback position just read, or where a seek just sent
-// will put it while the position doesn't show that yet
-- (double)settledPosition:(double)seconds {
-    if (std::isnan(_pendingSeek)) return seconds;
-    const double elapsed = CFAbsoluteTimeGetCurrent() - _pendingSince;
-    const double expected = _pendingSeek + (self.playing ? elapsed : 0.0);
-    if (std::fabs(seconds - expected) < kSeekLanded || elapsed > kSeekTimeout) {
-        _pendingSeek = NAN;
-        return seconds;
-    }
-    return expected;
+- (void)followLoopAt:(double)seconds {
+    _mixer->check(seconds);
 }
 
-// The audible position: foobar2000's, mapped through the loop DSP's timeline
-// while it changes what plays
-- (double)currentSeconds {
-    double seconds = self.playbackPosition * self.trackDuration;
-    if ([self.delegate respondsToSelector:@selector(waveformSeekbarViewPlaybackTime:)]) {
-        const double read = [self.delegate waveformSeekbarViewPlaybackTime:self];
-        if (std::isfinite(read)) seconds = [self displayedTimeFor:read];
-    }
-    return [self settledPosition:seconds];
-}
-
-- (void)seekTo:(double)seconds {
-    [self seekTo:seconds showing:seconds];
-}
-
-// A seek to `seconds`, the cursor at `shown` (a seek of ours that starts
-// early plays from its target)
-- (void)seekTo:(double)seconds showing:(double)shown {
-    if (!std::isnan(_jumpSpot)) [self takeJumpSpot];   // a seek shows at once
-    _pendingSeek = shown;
-    _pendingSince = CFAbsoluteTimeGetCurrent();
-    [self performSeekToTime:seconds];
-    if (self.trackDuration > 0.0) self.playbackPosition = shown / self.trackDuration;
-    [self setNeedsDisplay:YES];
-}
-
-- (void)setLoop:(const waveseek::BeatLoop &)loop {
-    _loop = loop;
-    ++_loopGeneration;          // a seek scheduled for the old one is dropped
-    _loopEndScheduled = false;
-    [self updateLowLatency];
-    [self setNeedsDisplay:YES];
-}
-
-// Off; with the loop DSP, playback goes on from where it is
-- (void)endLoop {
-    if (!_loop.active()) return;
-    if ([self deckMode]) {
-        waveseek::LoopAction exit;
-        exit.kind = waveseek::LoopAction::Exit;
-        beatloop::act(exit);
-    }
-    [self setLoop:waveseek::BeatLoop()];
-}
-
-#pragma mark - Loop DSP
-
-// The mixer plays through the loop DSP when it is running
-- (BOOL)deckMode {
-    return _controlsMode == waveform_config::ControlsMixer && beatloop::running();
-}
-
-// It knows the track time of what it plays and no seek of ours is on its way
-- (BOOL)deckReady {
-    return [self deckMode] && _deck.synced && _deckEpoch != 0 && _deck.epoch == _deckEpoch && _armId == 0;
-}
-
-// It holds the track's audio over from .. to (to may be NAN: not needed)
-- (BOOL)deckHolds:(double)from to:(double)to {
-    return [self deckReady] && from >= _deck.bufferedFrom + kDeckMargin &&
-           (std::isnan(to) || to <= _deck.bufferedTo - kDeckMargin);
-}
-
-// A seek of our own: it gives the DSP the track time, then `then` applies.
-// With a pre-roll (prerollSeekFor:), except during a drag: scrubbing with
-// one would go silent.
-- (void)armedSeekTo:(double)target then:(const waveseek::LoopAction *)then {
-    [self armedSeekTo:target then:then preroll:!_dragSeeking];
-}
-
-// With `preroll`, it seeks earlier (prerollSeekFor:) and the DSP starts
-// playing at `target`; the cursor shows `target` either way
-- (void)armedSeekTo:(double)target then:(const waveseek::LoopAction *)then preroll:(BOOL)preroll {
-    const double sent = preroll ? [self prerollSeekFor:target] : target;
-    const bool early = sent < target;
-    _armId = beatloop::armSeek(sent, then, early ? target : NAN);
-    _armAt = CFAbsoluteTimeGetCurrent();
-    _armTarget = target;
-    _armSent = sent;
-    if (early) _prerollSeconds = target - sent;
-    _loopCheckAfter = _armAt + 0.5;
-    [self seekTo:sent showing:target];
-}
-
-// Where a seek of ours to `target` starts: kPrerollBeats and
-// kPrerollExtraSeconds before it on the mixer's grid there (at most
-// kPrerollMaxSeconds, never before 0), so the DSP holds the audio before
-// the target as history and a jump back right after the seek is a splice.
-// The cost: that audio is decoded before the first sound (the console's
-// timing line shows how long). Without the DSP or the beats, `target`.
-- (double)prerollSeekFor:(double)target {
-    if (![self deckMode] || ![self mixerReady] || !_trustedGrid || !std::isfinite(target)) return target;
-    const waveseek::GridAt grid = waveseek::gridAt(*_trustedGrid, target, _phraseFollowGrid);
-    if (!(grid.bpm > 0.0)) return target;
-    const double preroll = std::min(kPrerollMaxSeconds, kPrerollBeats * 60.0 / grid.bpm + kPrerollExtraSeconds);
-    return std::max(0.0, target - preroll);
-}
-
-// foobar2000's seek to `time` is one of ours: on its way, or just taken by
-// the DSP (foobar2000's note of it can come after)
-- (BOOL)ownSeekPendingFor:(double)time {
-    if (![self deckMode]) return NO;
-    if (_armId != 0) return YES;
-    return CFAbsoluteTimeGetCurrent() - _armAt <= waveseek::kArmTimeout && std::fabs(time - _armSent) < 0.01;
-}
-
-// A request to the DSP; when it is turned down, the seek instead
-- (void)request:(waveseek::LoopAction)action orSeekTo:(double)target then:(const waveseek::LoopAction *)then {
-    _requestId = beatloop::act(action);
-    _requestTarget = std::isfinite(action.to) ? action.to : target;
-    _requestNoted = !_dragSeeking;
-    _fallbackTarget = target;
-    _fallbackHasThen = then != nullptr;
-    if (then) _fallbackThen = *then;
-    _loopCheckAfter = CFAbsoluteTimeGetCurrent() + 0.5;
-}
-
-static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double start, double end, double to) {
-    waveseek::LoopAction a;
-    a.kind = kind;
-    a.start = start;
-    a.end = end;
-    a.to = to;
-    return a;
-}
-
-// Playback to `target`: inside the DSP's audio a splice, else a seek
-// The loop stays set: inside it playback loops, before it playback runs
-// into it, past it playback plays on and the loop waits. The cursor follows
-// the audio, so it moves when the jump is heard.
-- (void)deckSeekTo:(double)target {
-    [self deckSeekTo:target by:NAN onBeat:NO];
-}
-
-// Where a seek in place of a jump lands. It is heard a seek's gap after it
-// is asked for (measured on our own seeks; none until then): relative, `by`
-// from what plays then; in phase, the place nearest `to` at the place
-// within the beat of what plays then; else `to`. The gap is a silence, but
-// the beats after it fall where they would have.
-- (double)seekLandingFor:(double)to
-                      by:(double)by
-                 playing:(const waveseek::GridAt &)playing
-                 landing:(const waveseek::GridAt &)landing {
-    const double resume = [self currentSeconds] + _seekGap;
-    double t = to;
-    if (std::isfinite(by)) {
-        t = resume + by;
-    } else if (playing.bpm > 0.0 && landing.bpm > 0.0) {
-        t = waveseek::inPhaseLanding(resume, 60.0 / playing.bpm, playing.anchorSeconds, to, 60.0 / landing.bpm,
-                                     landing.anchorSeconds);
-    }
-    if (!std::isfinite(t)) return to;
-    return std::clamp(t, 0.0, std::max(0.0, self.trackDuration - waveseek::kBeatEndMargin));
-}
-
-// `by` (relative to what plays when the DSP takes it, so the beat holds
-// however late) or to `target`; onBeat: in phase, the DSP lands at the
-// place nearest `target` at the same place within its beat as what it
-// plays, so the beat holds at once (a wait for the next beat delayed the
-// jump up to a beat): the place within the beat on the grid of what plays,
-// the landing on the grid that holds at `target` (another one across a
-// tempo change). `target` also places the fallback seek (seekLanding) and decides what
-// the loop does. The fallback seek's own `then` plays from its `to`: after
-// a seek there is nothing to be relative to or in phase with.
-- (void)deckSeekTo:(double)target by:(double)by onBeat:(BOOL)onBeat {
-    using Kind = waveseek::LoopAction::Kind;
-    waveseek::GridAt playing{}, landing{};
-    if (onBeat && std::isnan(by) && _trustedGrid) {
-        playing = waveseek::gridAt(*_trustedGrid, [self currentSeconds], _phraseFollowGrid);
-        landing = waveseek::gridAt(*_trustedGrid, target, _phraseFollowGrid);
-    }
-    const bool inPhase = playing.bpm > 0.0 && landing.bpm > 0.0;
-    // In phase from the beat at the loop's end, the landing is within half
-    // a beat of it, inside the loop about half the time: aimed half a beat
-    // later it is between that beat and the next, past the loop. From a
-    // beat further on it is past the loop anyway, within half a beat of it.
-    double to = target, heldTo = target;
-    if (inPhase && _loop.active() && target >= _loop.end && target < _loop.end + 0.5 * 60.0 / landing.bpm) {
-        to = target + 0.5 * 60.0 / landing.bpm;
-        heldTo = target + 60.0 / landing.bpm;
-    }
-    // How the direct request finds where to play from: relative, in phase,
-    // or from `target`
-    auto direct = [&](waveseek::LoopAction a) {
-        a.by = by;
-        if (inPhase) {
-            a.beat = 60.0 / playing.bpm;
-            a.beatAnchor = playing.anchorSeconds;
-            a.toBeat = 60.0 / landing.bpm;
-            a.toBeatAnchor = landing.anchorSeconds;
-        }
-        return a;
-    };
-    const waveseek::LoopAction jump = direct(makeAction(Kind::Jump, 0, 0, to));
-    if (!_loop.active()) {
-        const double landed = [self seekLandingFor:to by:by playing:playing landing:landing];
-        if ([self deckHolds:target to:target]) {
-            [self request:jump orSeekTo:landed then:nullptr];
-        } else {
-            [self noteSeekFor:target];
-            [self armedSeekTo:landed then:nullptr];
-        }
-        return;
-    }
-    // The seek when the DSP does not hold the audio: inside the loop from
-    // its start (playing on from the target once decoded), before it from
-    // where it lands (seekLanding) with the loop set ahead, past it just there
-    const bool inside = _loop.contains(target), before = target < _loop.start;
-    const double landed = inside ? target : [self seekLandingFor:to by:by playing:playing landing:landing];
-    const waveseek::LoopAction setLoop = makeAction(Kind::Loop, _loop.start, _loop.end, landed);   // after a seek
-    const double seekTarget = inside ? _loop.start : landed;
-    const waveseek::LoopAction *then = inside || before ? &setLoop : nullptr;
-    if ([self deckHolds:target to:heldTo]) {
-        const waveseek::LoopAction loopHere = direct(makeAction(Kind::Loop, _loop.start, _loop.end, target));
-        [self request:(_deck.looping || !then) ? jump : loopHere orSeekTo:seekTarget then:then];
-    } else {
-        [self noteSeekFor:target];
-        [self armedSeekTo:seekTarget then:then];
-    }
-}
-
-// A jump, click or loop that becomes a seek (the view finds its target not
-// held, or the DSP turns it down), once in the console: a seek is a gap and
-// lands late, so the beat goes. With the audio the DSP held. Not for a
-// drag: it seeks at every move.
-- (void)noteSeekFor:(double)target {
-    if (_dragSeeking) return;
-    console::formatter out;   // printed as one line when it goes
-    out << "[WaveSeek] Mixer: jump target " << pfc::format_float(target, 0, 2) << " s not in the DSP's audio ";
-    if ([self deckReady]) {
-        out << "(it holds " << pfc::format_float(_deck.bufferedFrom, 0, 2) << "-" << pfc::format_float(_deck.bufferedTo, 0, 2)
-            << " s)";
-    } else {
-        out << "(it has no track time yet)";
-    }
-    out << "; seeking, which does not keep the beat";
-}
-
-// The DSP's status, once per position check: our seek taken, a seek from
-// elsewhere (the loop ends), the track time measured while untouched, a
-// request turned down (seek instead), the DSP leaving a loop by itself
-- (void)pollDeck:(double)seconds {
-    if (![self deckMode]) {
-        if (_deckEpoch != 0) {
-            _deckEpoch = 0;
-            beatloop::releaseClock();
-        }
-        return;
-    }
-    _deck = beatloop::status();
-    const CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-    if (_armId != 0) {
-        if (_deck.boundArmId == _armId) {
-            _armId = 0;
-            _deckEpoch = _deck.epoch;
-            _gapEpoch = _deck.epoch;
-            _gapFrom = _armAt;
-        } else if (now - _armAt > waveseek::kArmTimeout) {
-            _armId = 0;
-            FB2K_console_formatter() << "[WaveSeek] Beat loop: the loop DSP missed a seek";
-        }
-    }
-    if (_armId == 0 && _deckEpoch != 0 && _deck.epoch != _deckEpoch) {   // a seek from elsewhere
-        _deckEpoch = 0;
-        _requestId = 0;   // the loop stays set; it is given to the DSP again below
-    }
-    if (_armId == 0 && _deck.synced) _deckEpoch = _deck.epoch;
-    if (_gapEpoch != 0) [self measureSeekGapAt:now];
-    if (_armId == 0 && ![self deckReady] && self.playing) [self noteUnsyncedAt:seconds];
-    if (_armId == 0 && !_deck.synced && _deck.pristine && self.playing) [self measureTrackTime:seconds];
-    if (_armId == 0 && _deck.synced && _deck.pristine && _deck.live && self.playing) [self measureClock:seconds];
-    if (_requestId != 0 && _deck.rejectedId == _requestId) {
-        _requestId = 0;
-        if (!std::isnan(_fallbackTarget)) {
-            if (_requestNoted) [self noteSeekFor:_requestTarget];
-            // A drag's (not noted) without a pre-roll, as during the drag
-            [self armedSeekTo:_fallbackTarget then:_fallbackHasThen ? &_fallbackThen : nullptr preroll:_requestNoted];
-        }
-    } else if (_requestId != 0 && _deck.lastActionId >= _requestId) {
-        if (_deck.lastTakenId == _requestId) {
-            // A spot held for it: taken once the splice is heard
-            if (!std::isnan(_jumpSpot) && !_deck.timeline.empty()) _jumpSpotFrom = _deck.timeline.back().first;
-            FB2K_console_formatter() << "[WaveSeek] Mixer: request taken by the DSP after "
-                                     << pfc::format_int(std::lround(_deck.lastTakenMs)) << " ms; playback runs "
-                                     << pfc::format_int(std::lround(_measuredLag * 1000.0)) << " ms behind the DSP";
-        }
-        _requestId = 0;
-    }
-    // The loop set, the DSP without it (a seek from elsewhere, or it ran too
-    // far ahead) and playback before it: set it in the DSP again, ahead, so
-    // it catches playback (once a second at most when turned down)
-    if (_loop.active() && [self deckReady] && !_deck.looping && _requestId == 0 && now > _loopCheckAfter &&
-        now - _loopRearmAt > 1.0 && [self displayedTimeFor:seconds] < _loop.start) {
-        _loopRearmAt = now;
-        [self request:makeAction(waveseek::LoopAction::Loop, _loop.start, _loop.end, NAN) orSeekTo:NAN then:nullptr];
-    }
-    [self noteTimingAt:now seconds:seconds];
-    if (_latencyNoteAt > 0 && now >= _latencyNoteAt && [self deckReady]) {
-        _latencyNoteAt = 0;
-        const double played = beatloop::playedSinceSeek();
-        static bool noted = false;
-        if (std::isfinite(played) && !noted) {
-            noted = true;
-            FB2K_console_formatter() << "[WaveSeek] Beat loop: a change is heard about "
-                                     << pfc::format_float(std::max(0.0, _deck.outSeconds - played), 0, 2)
-                                     << " s after it is made (the output buffer; Preferences > Playback > Output)";
-        }
-    }
-}
-
-// Untouched audio: foobar2000's position less the audio played since the
-// seek is the seek's target, the track time of the DSP's first frame
-- (void)measureTrackTime:(double)seconds {
-    const double played = beatloop::playedSinceSeek();
-    if (!std::isfinite(played) || !std::isfinite(seconds)) return;
-    if (_syncEpoch != _deck.epoch) {
-        _syncEpoch = _deck.epoch;
-        _syncSamples.clear();
-    }
-    _syncSamples.push_back(seconds - played);
-    if (_syncSamples.size() > 12) _syncSamples.erase(_syncSamples.begin());
-    if (_syncSamples.size() < 5) return;
-    std::vector<double> sorted(_syncSamples.end() - 5, _syncSamples.end());
-    std::sort(sorted.begin(), sorted.end());
-    if (sorted.back() - sorted.front() > 0.01) return;   // still settling
-    double t0 = sorted[2];
-    if (std::fabs(t0) < 0.02) t0 = 0.0;                 // from the track's start
-    beatloop::sync(_deck.epoch, t0);
-    _syncSamples.clear();
-}
-
-// Untouched audio: foobar2000's position is what is heard, so the
-// visualisation clock less (position - the seek's track time) is how far
-// the clock runs ahead of the audio (if it does not count the output buffer)
-- (void)measureClock:(double)seconds {
-    const double played = beatloop::playedSinceSeek();
-    if (!std::isfinite(played) || !std::isfinite(seconds)) return;
-    _clockSamples.push_back(played - (seconds - _deck.startTime));
-    if (_clockSamples.size() > 9) _clockSamples.erase(_clockSamples.begin());
-    if (_clockSamples.size() < 5) return;
-    std::vector<double> sorted(_clockSamples);
-    std::sort(sorted.begin(), sorted.end());
-    _clockOffset = sorted[sorted.size() / 2];
-}
-
-// A seek of our own: from asking for it to hearing its target, the wall
-// clock less the audio heard since (once it plays; the clock may still be
-// the one before the seek for a moment). Given up 2 s after the seek.
-- (void)measureSeekGapAt:(CFAbsoluteTime)now {
-    if (_deck.epoch != _gapEpoch || now - _gapFrom > 2.0) {   // another seek came first, or paused
-        _gapEpoch = 0;
-        return;
-    }
-    const double heard = beatloop::playedSinceSeek() - _clockOffset;
-    if (!std::isfinite(heard) || heard < 0.05) return;
-    const double gap = (now - _gapFrom) - heard;
-    if (!(gap >= 0.0 && gap < 1.0)) return;
-    _gapEpoch = 0;
-    _seekGap = _seekGap > 0.0 ? 0.7 * _seekGap + 0.3 * gap : gap;
-}
-
-// The view without the DSP's track time once the DSP has sent 3 s since
-// its seek: once per seek in the console, with the DSP's seek and the
-// view's, whether the DSP is synced and untouched, and the last samples of
-// the measurement (position less the audio played; it needs the audio
-// untouched and them steady)
-- (void)noteUnsyncedAt:(double)seconds {
-    if (_unsyncedEpoch == _deck.epoch || _deck.outSeconds < 3.0) return;
-    _unsyncedEpoch = _deck.epoch;
-    console::formatter out;   // printed as one line when it goes
-    out << "[WaveSeek] Mixer: no track time from the DSP 3 s into playback (its seek "
-        << pfc::format_uint(_deck.epoch) << ", the view's " << pfc::format_uint(_deckEpoch) << ", synced "
-        << (_deck.synced ? "yes" : "no") << ", untouched " << (_deck.pristine ? "yes" : "no") << ", position "
-        << pfc::format_float(seconds, 0, 3) << " s, played since the seek "
-        << pfc::format_float(beatloop::playedSinceSeek(), 0, 3) << " s, position - played:";
-    const size_t first = _syncSamples.size() > 5 ? _syncSamples.size() - 5 : 0;
-    for (size_t i = first; i < _syncSamples.size(); ++i) out << " " << pfc::format_float(_syncSamples[i], 0, 3);
-    if (_syncSamples.empty()) out << " none";
-    out << " s); jumps seek until it has";
-}
-
-// The track time playing: through the DSP's timeline while it changes what
-// plays, else foobar2000's position
 - (double)displayedTimeFor:(double)seconds {
-    if (![self deckMode]) return seconds;
-    // A seek of ours on its way: where it plays from, not foobar2000's
-    // position (the time before it, or an earlier start for a pre-roll)
-    if (_armId != 0) return _armTarget;
-    if (_deckEpoch == 0 || _deck.epoch != _deckEpoch || !_deck.synced || _deck.pristine) return seconds;
-    const double played = beatloop::playedSinceSeek();
-    if (!std::isfinite(played)) return seconds;
-    // Never more than the DSP sent since its seek: right after one the clock
-    // may still count the audio before it (with a pre-roll the cursor would
-    // flick ahead while the first sound is decoded)
-    const double heard = std::min(played - _clockOffset, _deck.outSeconds);
-    _shownOut = heard;
-    const double t = waveseek::trackTimeAt(_deck.timeline, std::max(0.0, heard));
-    return std::isfinite(t) ? t : seconds;
+    return _mixer->displayedTimeFor(seconds);
 }
 
-// While a change may come (the mouse over the seekbar, a menu or a drag),
-// short steps from the DSP and foobar2000's low-latency hint; only with the
-// track's beats (not for a stream, or a track without a grid). Sent at
-// every position check too (not renewed, it lapses within a second).
-- (void)updateLowLatency {
-    _lowLatency = [self deckMode] && (_hovering || _barMenuOpen || _loopDragging) && [self mixerReady];
-    beatloop::setLowLatency((__bridge const void *)self, _lowLatency);
-}
-
-// The DSP's decode-ahead at `seconds`, sent at every position check (not
-// refreshed, it lapses within a second). The reserve: while the mixer has
-// the track's beats, 32 beats and 2 s (at least 20 s) decoded ahead when no
-// change is expected, so a forward jump within it plays without a seek;
-// none for a stream or a track without a grid. The cap, on the reserve and
-// on hovering alike: half of what is left of the track before its last
-// kAheadEndSeconds. The audio waiting drains as fast as the cap comes down
-// (half a second per second), so it is gone 20 s before the end and the
-// next track starts live, as without the DSP; no cap for an unknown length.
-- (void)updateReserveAt:(double)seconds {
-    double reserve = 0.0;
-    if ([self deckMode] && [self mixerReady] && _trustedGrid && std::isfinite(seconds)) {
-        const waveseek::GridAt grid = waveseek::gridAt(*_trustedGrid, seconds, _phraseFollowGrid);
-        if (grid.bpm > 0.0) {
-            reserve = std::max(kReserveMinSeconds, kReserveBeats * 60.0 / grid.bpm + kReserveExtraSeconds);
-        }
-    }
-    double cap = INFINITY;
-    if (self.trackDuration > 0.0 && std::isfinite(seconds)) {
-        cap = std::max(0.0, (self.trackDuration - seconds - kAheadEndSeconds) / 2.0);
-    }
-    beatloop::setReserve((__bridge const void *)self, reserve, cap);
+- (BOOL)ownSeekPendingFor:(double)time {
+    return _mixer->ownSeekPending(time);
 }
 
 - (void)positionChecksStopped {
-    beatloop::clearReserve((__bridge const void *)self);
-    beatloop::setLowLatency((__bridge const void *)self, false);   // the next check sends it again
+    _mixer->checksStopped();
 }
 
 #pragma mark - Mixer Actions
@@ -3192,121 +2713,20 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
 - (void)performBarControl:(const BarSegment &)segment {
     // Option with a jump while looping moves the whole loop
     const bool option = (NSEvent.modifierFlags & NSEventModifierFlagOption) != 0;
-    _jumpMovesLoop = option;
     switch (segment.control) {
         case BarControlCog: [self showControlsMenuFor:segment]; break;
-        case BarControlBack32: [self jumpBeats:-32]; break;
-        case BarControlBack16: [self jumpBeats:-16]; break;
-        case BarControlBackSize: [self jumpBeats:-_beatSize]; break;
-        case BarControlForwardSize: [self jumpBeats:_beatSize]; break;
-        case BarControlForward16: [self jumpBeats:16]; break;
-        case BarControlForward32: [self jumpBeats:32]; break;
-        case BarControlLoop: [self toggleLoop]; break;
-        case BarControlSnap: [self toggleSnap]; break;
+        case BarControlBack32: _mixer->jump(-32, option); break;
+        case BarControlBack16: _mixer->jump(-16, option); break;
+        case BarControlBackSize: _mixer->jump(-_mixer->beatSize(), option); break;
+        case BarControlForwardSize: _mixer->jump(_mixer->beatSize(), option); break;
+        case BarControlForward16: _mixer->jump(16, option); break;
+        case BarControlForward32: _mixer->jump(32, option); break;
+        case BarControlLoop: _mixer->toggleLoop(); break;
+        case BarControlSnap: _mixer->toggleSnap(); break;
         case BarControlSizeMenu: [self showSizeMenuFor:segment]; break;
         case BarControlNone: break;
     }
     [self setNeedsDisplay:YES];
-}
-
-// The loop moved by `count` beats, playback at the same place in it
-- (void)moveLoopBy:(int)count {
-    const std::vector<double> &beats = [self beats];
-    const waveseek::BeatLoop moved = waveseek::movedLoop(beats, _loop, count, self.trackDuration);
-    if (!moved.active() || count == 0) return;
-    const double now = [self currentSeconds];
-    // Playback elsewhere (the loop waiting): only the loop moves
-    if (!_loop.contains(now)) {
-        [self setLoop:moved];
-        if ([self deckReady]) {
-            [self request:makeAction(waveseek::LoopAction::Loop, moved.start, moved.end, NAN) orSeekTo:NAN then:nullptr];
-        }
-        return;
-    }
-    const double shifted = waveseek::timeAtBeat(beats, waveseek::beatPosition(beats, now) + count);
-    const double target = moved.contains(shifted) ? shifted : waveseek::wrappedIntoLoop(moved, shifted);
-    if ([self deckMode]) {
-        if (_followSpotSet) [self holdSpot:_followSpot];   // the cursor stays at its spot
-        const waveseek::LoopAction then = makeAction(waveseek::LoopAction::Loop, moved.start, moved.end, target);
-        const double delta = moved.start - _loop.start;
-        const bool held = [self deckHolds:moved.start to:NAN] &&
-                          _deck.bufferedTo - kDeckMargin >= std::max(moved.start, now + delta);
-        if (held && _deck.looping) {
-            [self request:makeAction(waveseek::LoopAction::Move, moved.start, moved.end, NAN) orSeekTo:moved.start
-                     then:&then];
-        } else {
-            if (!held) [self noteSeekFor:moved.start];
-            [self armedSeekTo:moved.start then:&then];
-        }
-        [self setLoop:moved];
-        return;
-    }
-    [self setLoop:moved];
-    [self seekTo:target];
-}
-
-// `count` beats on or back, at the same place in the beat. While looping,
-// with Option the whole loop moves (nothing happens when it would leave the
-// track); without, playback jumps and the loop stays set (see deckSeekTo:).
-- (void)jumpBeats:(int)count {
-    if (_loop.active() && _jumpMovesLoop) {
-        [self moveLoopBy:count];
-        return;
-    }
-    const double now = [self currentSeconds];
-    const double target = waveseek::jumpTarget([self beats], now, count, self.trackDuration);
-    if (std::isnan(target)) return;
-    if ([self deckMode]) {
-        if (_followSpotSet) [self holdSpot:_followSpot];   // the cursor stays at its spot
-        [self deckSeekTo:target by:target - now onBeat:NO];   // relative: the beat holds
-        return;
-    }
-    [self seekTo:target];
-}
-
-// Where the 16-beat phrases (and new grids) start, for a loop to catch: on
-// the trusted sections, as the beats; a section's start only where the
-// grid changes there (loopPhraseStarts)
-- (std::vector<double>)phraseStartTimes {
-    if (!_trustedGrid) return {};
-    return waveseek::loopPhraseStarts(*_trustedGrid, 16, _phraseFollowGrid);
-}
-
-// A loop of the chosen length from the beat behind the cursor (or a phrase
-// start near it), playing from its start; or off
-- (void)toggleLoop {
-    if (_loop.active()) {
-        [self endLoop];
-        return;
-    }
-    const double now = [self currentSeconds];
-    const waveseek::BeatLoop loop = waveseek::makeLoop([self beats], now, _beatSize, self.trackDuration,
-                                                       [self phraseStartTimes]);
-    if (!loop.active()) return;
-    [self setLoop:loop];
-    if ([self deckMode]) {
-        // Set around what plays, no jump: it wraps at its end, on the beat
-        // (past its end already: into it as far as its length goes; a phrase
-        // start just ahead: plays into it)
-        waveseek::LoopAction around = makeAction(waveseek::LoopAction::Loop, loop.start, loop.end, NAN);
-        around.keepPhase = true;
-        const waveseek::LoopAction then = makeAction(waveseek::LoopAction::Loop, loop.start, loop.end, loop.start);
-        if ([self deckHolds:loop.start to:NAN]) {
-            [self request:around orSeekTo:loop.start then:&then];
-        } else {
-            [self noteSeekFor:loop.start];
-            [self armedSeekTo:loop.start then:&then];
-        }
-        if (_latencyNoteAt == 0) _latencyNoteAt = CFAbsoluteTimeGetCurrent() + 1.0;
-        return;
-    }
-    [self seekTo:loop.start];
-}
-
-// Snap on or off, saved and sent to every seekbar
-- (void)toggleSnap {
-    waveform_config::settingsStore().setBool(waveform_config::kKeySnapToBeat, !_snapToBeat);
-    [[NSNotificationCenter defaultCenter] postNotificationName:@"WaveformSeekbarSettingsChanged" object:nil];
 }
 
 - (void)showSizeMenuFor:(const BarSegment &)segment {
@@ -3317,7 +2737,7 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
                    action:@selector(sizeChosen:) keyEquivalent:@""];
         item.target = self;
         item.tag = beats;
-        item.state = beats == _beatSize ? NSControlStateValueOn : NSControlStateValueOff;
+        item.state = beats == _mixer->beatSize() ? NSControlStateValueOn : NSControlStateValueOff;
         [menu addItem:item];
     }
     _barMenuOpen = YES;
@@ -3327,105 +2747,9 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
     [self setNeedsDisplay:YES];
 }
 
-// The new size for the jumps beside the menu and the loop. A loop playing
-// keeps its start and takes the new length at once: playback past its new
-// end goes back into it, as far in as it was past a multiple of the length.
 - (void)sizeChosen:(NSMenuItem *)item {
-    _beatSize = (int)item.tag;
-    waveform_config::settingsStore().setInt(waveform_config::kKeyBeatSize, _beatSize);
-    if (_loop.active()) {
-        const waveseek::BeatLoop resized = waveseek::resizedLoop([self beats], _loop, _beatSize, self.trackDuration);
-        if (resized.active()) {
-            const double now = [self currentSeconds];
-            const bool playing = _loop.contains(now);   // playback in the loop, not elsewhere with it waiting
-            const double into = resized.contains(now) ? now : waveseek::wrappedIntoLoop(resized, now);
-            [self setLoop:resized];
-            if ([self deckMode]) {
-                const waveseek::LoopAction then = makeAction(waveseek::LoopAction::Loop, resized.start, resized.end, into);
-                if ([self deckReady] && _deck.looping) {
-                    [self request:makeAction(waveseek::LoopAction::Resize, resized.start, resized.end, NAN)
-                         orSeekTo:playing ? resized.start : NAN then:&then];
-                } else if (playing) {
-                    [self armedSeekTo:resized.start then:&then];
-                }
-            } else if (playing && !resized.contains(now)) {
-                [self seekTo:into];
-            }
-        }
-    }
+    _mixer->chooseSize((int)item.tag);
     [self setNeedsDisplay:YES];
-}
-
-// The loop by seeking, at the position checks: without the loop DSP, or
-// with it when it does not hold the loop and playback is inside (after a
-// seek from elsewhere into it; the seek to its start then gives it the loop)
-- (void)followLoopAt:(double)seconds {
-    [self pollDeck:seconds];
-    [self updateLowLatency];
-    const double position = [self displayedTimeFor:seconds];
-    [self updateReserveAt:position];
-    const bool wasInside = _wasInsideLoop;
-    _wasInsideLoop = _loop.active() && _loop.contains(position);
-    if (!_loop.active()) return;
-    if ([self deckMode] && (_deck.looping || _armId != 0 || _requestId != 0)) return;   // the DSP has it
-    const waveseek::LoopStep step = waveseek::loopStep(_loop, [self settledPosition:position], kLoopLookahead, wasInside);
-    switch (step.kind) {
-        case waveseek::LoopStep::None:
-            break;
-        case waveseek::LoopStep::Seek:     // late: as far in as it overran, so the beat holds
-            if ([self deckMode]) [self seekToLoopStartArmed];
-            else [self seekTo:step.value];
-            break;
-        case waveseek::LoopStep::Schedule: {
-            if (_loopEndScheduled) break;
-            _loopEndScheduled = true;
-            const unsigned generation = _loopGeneration;
-            __weak WaveformSeekbarView *weakSelf = self;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(step.value * NSEC_PER_SEC)),
-                           dispatch_get_main_queue(), ^{
-                WaveformSeekbarView *me = weakSelf;
-                if (!me || me->_loopGeneration != generation) return;
-                me->_loopEndScheduled = false;
-                if (!me->_loop.active() || !me.playing) return;
-                if (![me deckMode]) [me seekTo:me->_loop.start];
-                else if (!me->_deck.looping && me->_armId == 0) [me seekToLoopStartArmed];
-            });
-            break;
-        }
-    }
-}
-
-// To the loop's start, giving the loop DSP the loop there
-- (void)seekToLoopStartArmed {
-    const waveseek::LoopAction then = makeAction(waveseek::LoopAction::Loop, _loop.start, _loop.end, _loop.start);
-    [self armedSeekTo:_loop.start then:&then];
-}
-
-// How far playback runs behind what the DSP takes in, measured while the
-// audio is untouched and passes through (foobar2000's position is then
-// what is heard); every 10 s while the mixer is on, the console line with
-// it, foobar2000's block size and the output buffer
-- (void)noteTimingAt:(CFAbsoluteTime)now seconds:(double)seconds {
-    if (![self deckReady] || !self.playing) return;
-    if (_deck.live && _deck.pristine && std::isfinite(seconds)) {
-        const double lag = _deck.bufferedTo - seconds;
-        // Right after a seek the DSP's status can still be the old one's
-        if (lag >= 0.0 && lag < 5.0) _measuredLag = _measuredLag > 0.0 ? 0.8 * _measuredLag + 0.2 * lag : lag;
-    }
-    if (now < _timingNoteAt) return;
-    _timingNoteAt = now + 10.0;
-    console::formatter out;   // printed as one line when it goes
-    out << "[WaveSeek] Mixer timing: blocks of " << pfc::format_int(std::lround(_deck.blockSeconds * 1000.0))
-        << " ms, playback " << pfc::format_int(std::lround(_measuredLag * 1000.0)) << " ms behind the DSP, output buffer "
-        << pfc::format_int(beatloop::outputBufferMs()) << " ms, " << pfc::format_float(_deck.ahead, 0, 2)
-        << " s decoded ahead" << (_lowLatency ? ", short steps" : "") << ", a seek is heard after "
-        << pfc::format_int(std::lround(_seekGap * 1000.0)) << " ms";
-    // Of that, the last pre-roll's own time: the decoder's seek and the
-    // audio before the target decoded before the first sound
-    if (_deck.prerollMs > 0.0) {
-        out << " (the last pre-roll, " << pfc::format_float(_prerollSeconds, 0, 1) << " s, took "
-            << pfc::format_int(std::lround(_deck.prerollMs)) << " ms)";
-    }
 }
 
 #pragma mark - Mouse Events
@@ -3439,7 +2763,7 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
 
 - (void)mouseEntered:(NSEvent *)event {
     [self trackHoverWithEvent:event];
-    [self updateLowLatency];
+    _mixer->updateLowLatency();
     [self setNeedsDisplay:YES];
 }
 
@@ -3451,7 +2775,7 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
 
 - (void)mouseExited:(NSEvent *)event {
     _hovering = NO;
-    [self updateLowLatency];
+    _mixer->updateLowLatency();
     [self setNeedsDisplay:YES];
 }
 
@@ -3472,12 +2796,9 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
         return;
     }
     // Option-drag moves the loop, by whole beats
-    if ((event.modifierFlags & NSEventModifierFlagOption) && _loop.active() && [self mixerReady] &&
-        p.x < CGRectGetMaxX([self waveformRect])) {
+    if ((event.modifierFlags & NSEventModifierFlagOption) && p.x < CGRectGetMaxX([self waveformRect]) &&
+        _mixer->beginLoopDrag([self secondsAtX:p.x])) {
         _seeking = NO;
-        _loopDragging = YES;
-        _loopDragOrigin = _loopDragPreview = _loop;
-        _loopDragBeat = waveseek::beatPosition([self beats], [self secondsAtX:p.x]);
         [[NSCursor closedHandCursor] push];
         return;
     }
@@ -3496,37 +2817,30 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
     // and skip to the next track
     const CGFloat x = p.x;
     _seeking = x < CGRectGetMaxX([self waveformRect]);
-    _dragBeat = NAN;
+    _mixer->beginClick();
     if (_seeking) [self handleSeekWithEvent:event];
 }
 
 - (void)mouseDragged:(NSEvent *)event {
     _hoverX = [self convertPoint:event.locationInWindow fromView:nil].x;
-    if (_loopDragging) {
-        const long count = std::lround(waveseek::beatPosition([self beats], [self secondsAtX:_hoverX]) - _loopDragBeat);
-        const waveseek::BeatLoop moved = waveseek::movedLoop([self beats], _loopDragOrigin, static_cast<int>(count),
-                                                             self.trackDuration);
-        if (moved.active()) _loopDragPreview = moved;
+    if (_mixer->loopDragging()) {
+        _mixer->dragLoop([self secondsAtX:_hoverX]);
         [self setNeedsDisplay:YES];
         return;
     }
     if (_seeking) {
-        _dragSeeking = YES;
+        _mixer->setDragging(true);
         [self handleSeekWithEvent:event];
-        _dragSeeking = NO;
+        _mixer->setDragging(false);
         [self setNeedsDisplay:YES];   // Snap's line follows the mouse
     }
 }
 
 - (void)mouseUp:(NSEvent *)event {
     _seeking = NO;
-    if (_loopDragging) {
-        _loopDragging = NO;
+    if (_mixer->loopDragging()) {
         [NSCursor pop];
-        const long count = _loopDragPreview.firstBeat - _loopDragOrigin.firstBeat;
-        if (count != 0 && _loop.active() && _loop.firstBeat == _loopDragOrigin.firstBeat) {
-            [self moveLoopBy:static_cast<int>(count)];
-        }
+        _mixer->endLoopDrag();
         [self setNeedsDisplay:YES];
     }
 }
@@ -3552,23 +2866,12 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
     const CGRect wave = [self waveformRect];
     const CGFloat across = std::clamp<CGFloat>((location.x - wave.origin.x) / std::max<CGFloat>(1.0, wave.size.width),
                                                0.0, 1.0);
-    double seekTime = _zoom.positionAt(across) * self.trackDuration;
-    // With the mixer and Snap on, a click goes to the nearest beat, in phase
-    // with what plays (at most half a beat from it); with Snap off exactly
-    // where it is. A drag that stays nearest the same beat doesn't jump again.
-    bool onBeat = false;
-    if ([self mixerReady] && _snapToBeat) {
-        const double beat = waveseek::nearestBeat([self beats], seekTime);
-        if (!std::isnan(beat)) {
-            if (_dragSeeking && beat == _dragBeat) return;
-            _dragBeat = beat;
-            seekTime = beat;
-            onBeat = true;
-        }
-    }
+    // Nothing for a drag that stays at the beat it went to
+    const auto click = _mixer->clickAt(_zoom.positionAt(across) * self.trackDuration);
+    if (!click) return;
     // Following at a spot: the cursor stays where it was clicked (not at the
     // beat Snap took the click to); with the DSP once the jump shows
-    if ([self deckMode]) {
+    if (_mixer->throughDeck()) {
         [self holdSpot:across];
     } else if ([self following]) {
         _followSpot = across;
@@ -3576,10 +2879,11 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
     }
 
     // With the loop DSP, inside its audio without a seek
-    if ([self deckMode]) {
-        [self deckSeekTo:seekTime by:NAN onBeat:onBeat];
+    if (_mixer->throughDeck()) {
+        _mixer->play(*click);
         return;
     }
+    const double seekTime = click->seconds;
     // Seek via SDK - must be on main thread
     if ([NSThread isMainThread]) {
         [self performSeekToTime:seekTime];

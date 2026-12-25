@@ -16,6 +16,7 @@
 #pragma once
 
 #include "../../../../shared/jl_beatgrid_types.h"
+#include "wave_seekbar/BeatJump.h"
 
 #include <algorithm>
 #include <cmath>
@@ -178,10 +179,7 @@ inline std::vector<PhraseMarker> phraseMarkers(const PhraseGrid &grid, int phras
 // synced to the beat and jumps in phase. Following the sections, a section
 // holds from its start or its first beat, whichever comes first (its beat 0
 // can sit up to 25 ms before its start), as in the beat list (beatTimes).
-struct GridAt {
-    double bpm = 0.0;
-    double anchorSeconds = 0.0;
-};
+using jl::wave_seekbar::GridAt;
 inline GridAt gridAt(const PhraseGrid &grid, double seconds, bool follow) {
     GridAt out{ grid.summary.bpm, grid.summary.anchor_seconds };
     if (!follow || !grid.hasSections()) return out;
@@ -191,6 +189,43 @@ inline GridAt gridAt(const PhraseGrid &grid, double seconds, bool follow) {
         if (k > 0) begin = std::max(begin, std::min(s.start_seconds, s.anchor_seconds));
         if (begin > seconds) break;
         if (s.bpm > 0.0) out = { s.bpm, s.anchor_seconds };
+    }
+    return out;
+}
+
+// Every beat from 0 to `duration`, ascending: the master grid's, or with
+// `follow` and sections each section's own grid, from its first beat up to
+// the next section's first beat. An earlier grid's beat closer than half
+// its beat to the next grid's first beat is left out. Beats to jump, snap
+// and loop on come from trustedGrid(grid) (PhraseMarkers.h).
+inline std::vector<double> beatTimes(const PhraseGrid &grid, double duration, bool follow) {
+    std::vector<double> out;
+    if (!(duration > 0.0)) return out;
+    auto addGrid = [&](double anchor, double bpm, double from, double to) {
+        if (!(bpm >= 1.0) || !(bpm <= 1000.0) || !(to > from) || !std::isfinite(anchor)) return;
+        const double period = 60.0 / bpm;
+        for (double j = std::ceil((from - anchor) / period - 1e-9);; j += 1.0) {
+            const double t = anchor + j * period;
+            if (t >= to) break;
+            if (t >= from - 1e-9) out.push_back(std::max(0.0, t));
+        }
+    };
+    const double end = duration + 1e-9;
+    if (follow && grid.hasSections()) {
+        const std::vector<jl_grid_section> &sections = grid.sections;
+        // Where each section's beats begin: the track's start, else its first beat
+        std::vector<double> begin(sections.size(), 0.0);
+        for (size_t k = 1; k < sections.size(); ++k) {
+            begin[k] = std::max(begin[k - 1], std::min(sections[k].start_seconds, sections[k].anchor_seconds));
+        }
+        for (size_t k = 0; k < sections.size(); ++k) {
+            const jl_grid_section &s = sections[k];
+            if (!(s.bpm > 0.0)) continue;
+            const double to = k + 1 < sections.size() ? std::min(end, begin[k + 1] - 0.5 * 60.0 / s.bpm) : end;
+            addGrid(s.anchor_seconds, s.bpm, begin[k], to);
+        }
+    } else {
+        addGrid(grid.summary.anchor_seconds, grid.summary.bpm, 0.0, end);
     }
     return out;
 }

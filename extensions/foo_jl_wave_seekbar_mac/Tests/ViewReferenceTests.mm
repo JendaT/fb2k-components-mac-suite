@@ -51,6 +51,13 @@ void clearReserve(const void *) {}
 int outputBufferMs() { return 0; }
 }
 
+@interface WaveformSeekbarView (Reference)
+- (const jl::wave_seekbar::MixerController &)mixer;
+@end
+@implementation WaveformSeekbarView (Reference)
+- (const jl::wave_seekbar::MixerController &)mixer { return *_mixer; }
+@end
+
 // A pointer event without a window
 @interface FakeEvent : NSObject
 @property NSPoint locationInWindow;
@@ -142,7 +149,7 @@ std::string shortKey(const char *key) {
     return full.substr(prefix.size());
 }
 
-// The view's fields a setting decides
+// The view's fields a setting decides, and the mixer's two
 const char *const kState[] = {
     "_style", "_mono", "_split", "_shadePlayedPortion", "_playedDimming", "_cursorEffect", "_bpmSync",
     "_showCursorTime", "_gradientBands", "_tintStrength", "_showReadout", "_readoutPosition", "_summaryMode",
@@ -154,7 +161,9 @@ const char *const kState[] = {
 std::vector<std::string> stateOf(ReferenceView *view) {
     std::vector<std::string> out;
     for (const char *name : kState) {
-        const double v = [[view valueForKey:@(name)] doubleValue];
+        const double v = !std::strcmp(name, "_beatSize") ? [view mixer].beatSize()
+            : !std::strcmp(name, "_snapToBeat")          ? [view mixer].snap()
+                                                         : [[view valueForKey:@(name)] doubleValue];
         char text[96];
         std::snprintf(text, sizeof text, "%s=%.9g", name + 1, v);
         out.push_back(text);

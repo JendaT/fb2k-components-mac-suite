@@ -11,6 +11,7 @@ foobar2000 macOS component displaying audio waveform as interactive seekbar.
 | Registration | `src/Integration/Main.mm` | Component version, ui_element_mac factory |
 | Playback | `core/wave_seekbar/fb2k/PlaybackEvents.cpp` | play_callback_static, waveform_init |
 | Rendering | `src/UI/WaveformSeekbarView.mm` | Core Graphics, effects, styles |
+| Mixer | `core/wave_seekbar/MixerController.cpp` | Loops, jumps, Snap clicks, and their way to the "Beat loop" DSP |
 | Controller | `src/UI/WaveformSeekbarController.mm` | NSViewController, 60fps timer |
 | Preferences | `src/UI/WaveformPreferences.mm` | Programmatic UI (FlippedView) |
 | Config | `core/wave_seekbar/SeekbarSettings.h` | Keys, defaults, how stored values are read |

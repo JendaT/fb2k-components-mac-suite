@@ -23,19 +23,12 @@
 #import <Cocoa/Cocoa.h>
 #import <objc/runtime.h>
 
-static mixerbench::Bench *g_bench = nullptr;
+static mixerbench::Bench *&g_bench = mixerbench::current;
 
 static CFAbsoluteTime benchTime() { return g_bench ? g_bench->now() : 0.0; }
-static void benchAfter(int64_t nanoseconds, dispatch_block_t block) {
-    g_bench->after(std::llround(static_cast<double>(nanoseconds) / 1e6), [block] { block(); });
-}
 #define CFAbsoluteTimeGetCurrent benchTime
-#define dispatch_time(from, nanoseconds) (nanoseconds)
-#define dispatch_after(when, queue, block) benchAfter(when, block)
 #include "../src/UI/WaveformSeekbarView.mm"
 #undef CFAbsoluteTimeGetCurrent
-#undef dispatch_time
-#undef dispatch_after
 
 // The loop DSP is the bench's
 namespace jl::wave_seekbar::beatloop {
@@ -84,18 +77,17 @@ static NSEventModifierFlags g_flags = 0;
 @end
 @implementation WaveformSeekbarView (Bench)
 - (std::string)benchState {
-    std::string out = "size " + std::to_string(_beatSize) + (_snapToBeat ? " snap" : "");
+    std::string out = "size " + std::to_string(_mixer->beatSize()) + (_mixer->snap() ? " snap" : "");
     const auto text = [](const waveseek::BeatLoop &loop) {
         return mixerbench::Bench::number(loop.start) + "-" + mixerbench::Bench::number(loop.end) + " #" + std::to_string(loop.firstBeat);
     };
-    if (_loop.active()) out += " loop " + text(_loop);
-    if (_loopDragging) out += " drag " + text(_loopDragPreview);
+    if (_mixer->loop().active()) out += " loop " + text(_mixer->loop());
+    if (_mixer->loopDragging()) out += " drag " + text(_mixer->shownLoop());
     return out;
 }
 - (waveseek::ZoomRange)benchZoom { return _zoom; }
 - (void)benchJump:(int)beats movingLoop:(bool)option {
-    _jumpMovesLoop = option;
-    [self jumpBeats:beats];
+    _mixer->jump(beats, option);
 }
 @end
 
@@ -255,6 +247,20 @@ void testBenchGrid() {
     }
 }
 
+// Core's numbers in the console are the SDK's
+void testConsoleNumbers() {
+    TEST_CASE("console numbers");
+    const double special[] = { 0.0, -0.0, 0.005, 0.015, 1.005, -0.001, -0.125, 2.675, 99.995, 119.9995, 1e9, NAN };
+    for (int places = 1; places <= 3; ++places) {
+        const auto same = [&](double v) {
+            const std::string core = jl::wave_seekbar::consoleNumber(v, places), sdk = pfc::format_float(v, 0, places).get_ptr();
+            CHECK(core == sdk, (core + " for the SDK's " + sdk).c_str());
+        };
+        for (double v : special) same(v);
+        for (int i = -300; i < 3000; ++i) same(i * 0.0437 + 0.0005 * (i % 7));
+    }
+}
+
 // Zoomed in with the view following: the cursor's place across it
 void testFollowing() {
     using namespace mixerbench;
@@ -318,9 +324,12 @@ void testFollowing() {
 int main() {
     @autoreleasepool {
         fakehost::start();
+        fakeservices::clock = std::make_shared<mixerbench::BenchClock>();
+        fakeservices::executor = std::make_shared<mixerbench::BenchExecutor>();
         Method flags = class_getClassMethod(NSEvent.class, @selector(modifierFlags));
         method_setImplementation(flags, imp_implementationWithBlock(^NSEventModifierFlags(id) { return g_flags; }));
         testBenchGrid();
+        testConsoleNumbers();
         const std::string log = mixerbench::play([](mixerbench::Bench &bench) { return std::make_unique<ViewSeekbar>(bench); });
         referencelines::compare("../../../../../core/wave_seekbar/tests/fixtures/mixer.txt", log);
         testFollowing();

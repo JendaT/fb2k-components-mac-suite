@@ -2,25 +2,31 @@
 //  BeatJump.h
 //  foo_wave_seekbar_mac
 //
-//  Beat jumps, beat loops and seeking to a beat, on the track's beat grid:
-//  every beat's time (the master grid's, or section by section when
-//  following a new grid), jumps that keep the position's place within its
-//  beat, the beat nearest a click, loops from the beat behind the cursor,
-//  and what a playing loop asks of playback at each position check.
-//  Header-only, tested standalone; the view keeps the state and seeks.
+//  Beat jumps, beat loops and seeking to a beat, on a track's list of beats:
+//  jumps that keep the position's place within its beat, the beat nearest a
+//  click, loops from the beat behind the cursor, and what a playing loop asks
+//  of playback at each position check. Header-only; MixerController keeps the
+//  state and seeks.
 //
 
 #pragma once
 
-#include "PhraseMarkers.h"
+#include "common/Base.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <limits>
 #include <vector>
 
-namespace waveseek {
+JL_COMPONENT_BEGIN(wave_seekbar)
+
+// The grid that holds at a place of the track: its tempo and beat 0
+struct GridAt {
+    double bpm = 0.0;
+    double anchorSeconds = 0.0;
+};
 
 // Nothing is placed closer than this to the track's end: seeking there
 // skips to the next track
@@ -31,43 +37,6 @@ constexpr double kLoopSnapAhead = 0.03;
 // Playback this far past a loop's end was moved there (a click, a jump, a
 // seek from elsewhere), not carried by playing: it plays on, the loop waits
 constexpr double kLoopSlack = 0.5;
-
-// Every beat from 0 to `duration`, ascending: the master grid's, or with
-// `follow` and sections each section's own grid, from its first beat up to
-// the next section's first beat. An earlier grid's beat closer than half
-// its beat to the next grid's first beat is left out. Beats to jump, snap
-// and loop on come from trustedGrid(grid) (PhraseMarkers.h).
-inline std::vector<double> beatTimes(const PhraseGrid &grid, double duration, bool follow) {
-    std::vector<double> out;
-    if (!(duration > 0.0)) return out;
-    auto addGrid = [&](double anchor, double bpm, double from, double to) {
-        if (!(bpm >= 1.0) || !(bpm <= 1000.0) || !(to > from) || !std::isfinite(anchor)) return;
-        const double period = 60.0 / bpm;
-        for (double j = std::ceil((from - anchor) / period - 1e-9);; j += 1.0) {
-            const double t = anchor + j * period;
-            if (t >= to) break;
-            if (t >= from - 1e-9) out.push_back(std::max(0.0, t));
-        }
-    };
-    const double end = duration + 1e-9;
-    if (follow && grid.hasSections()) {
-        const std::vector<jl_grid_section> &sections = grid.sections;
-        // Where each section's beats begin: the track's start, else its first beat
-        std::vector<double> begin(sections.size(), 0.0);
-        for (size_t k = 1; k < sections.size(); ++k) {
-            begin[k] = std::max(begin[k - 1], std::min(sections[k].start_seconds, sections[k].anchor_seconds));
-        }
-        for (size_t k = 0; k < sections.size(); ++k) {
-            const jl_grid_section &s = sections[k];
-            if (!(s.bpm > 0.0)) continue;
-            const double to = k + 1 < sections.size() ? std::min(end, begin[k + 1] - 0.5 * 60.0 / s.bpm) : end;
-            addGrid(s.anchor_seconds, s.bpm, begin[k], to);
-        }
-    } else {
-        addGrid(grid.summary.anchor_seconds, grid.summary.bpm, 0.0, end);
-    }
-    return out;
-}
 
 // `seconds` as a beat number: i at beats[i], fractional between beats;
 // before the first beat and after the last the nearest interval carries
@@ -126,7 +95,7 @@ inline double inPhaseLanding(double now, double beat, double anchor, double to, 
 struct BeatLoop {
     double start = 0.0;
     double end = 0.0;
-    long firstBeat = 0;         // index into the beats
+    int64_t firstBeat = 0;      // index into the beats
     int beats = 0;              // its length; 0 = no loop
 
     bool active() const { return beats > 0 && end > start; }
@@ -136,7 +105,7 @@ struct BeatLoop {
 
 // `length` beats from beat `first`; no loop when that starts before the
 // track or ends too near its end
-inline BeatLoop loopFromBeat(const std::vector<double> &beats, long first, int length, double duration) {
+inline BeatLoop loopFromBeat(const std::vector<double> &beats, int64_t first, int length, double duration) {
     BeatLoop loop;
     if (beats.size() < 2 || length <= 0 || first < 0) return loop;
     const double start = timeAtBeat(beats, static_cast<double>(first));
@@ -166,15 +135,15 @@ inline BeatLoop makeLoop(const std::vector<double> &beats, double seconds, int l
                          const std::vector<double> &phraseStarts = {}) {
     if (beats.size() < 2 || !std::isfinite(seconds)) return {};
     const auto above = std::upper_bound(beats.begin(), beats.end(), seconds + kLoopSnapAhead);
-    long first = above == beats.begin() ? 0 : static_cast<long>(above - beats.begin()) - 1;
-    long best = first;
-    long bestDistance = std::numeric_limits<long>::max();
+    int64_t first = above == beats.begin() ? 0 : static_cast<int64_t>(above - beats.begin()) - 1;
+    int64_t best = first;
+    int64_t bestDistance = std::numeric_limits<int64_t>::max();
     for (double p : phraseStarts) {
-        const long phrase = static_cast<long>(std::lround(beatPosition(beats, p)));
-        const long d = phrase - first;   // positive: the phrase starts after the beat behind the cursor
+        const int64_t phrase = static_cast<int64_t>(std::llround(beatPosition(beats, p)));
+        const int64_t d = phrase - first;   // positive: the phrase starts after the beat behind the cursor
         if (d < -phraseCatchBehind(length) || d > kPhraseCatchAhead || phrase < 0) continue;
-        if (std::labs(d) < bestDistance) {
-            bestDistance = std::labs(d);
+        if (std::abs(d) < bestDistance) {
+            bestDistance = std::abs(d);
             best = phrase;
         }
     }
@@ -220,4 +189,4 @@ inline LoopStep loopStep(const BeatLoop &loop, double seconds, double lookahead,
     return {};
 }
 
-} // namespace waveseek
+JL_COMPONENT_END

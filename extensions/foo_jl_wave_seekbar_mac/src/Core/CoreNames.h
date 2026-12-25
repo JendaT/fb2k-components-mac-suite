@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "wave_seekbar/BeatJump.h"
 #include "wave_seekbar/CachePolicy.h"
 #include "wave_seekbar/ColumnAggregator.h"
 #include "wave_seekbar/CursorFx.h"
@@ -14,6 +15,7 @@
 #include "wave_seekbar/LayeredShape.h"
 #include "wave_seekbar/LoopEngine.h"
 #include "wave_seekbar/MaskPaths.h"
+#include "wave_seekbar/MixerController.h"
 #include "wave_seekbar/OverlayText.h"
 #include "wave_seekbar/SeekbarSettings.h"
 #include "wave_seekbar/SimpleShape.h"
