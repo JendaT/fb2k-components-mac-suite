@@ -559,6 +559,24 @@ TEST(a_guess_moves_no_corrections) {
     CHECK_EQ(w.settings->getString("foo_jl_biography.choices", ""), before);
 }
 
+TEST(none_of_these_on_one_album_keeps_its_corrections) {
+    World w;
+    w.famous("Echo");
+    CHECK(w.choices->choose("echo", "floods", {.kind = ArtistChoices::Choice::Kind::NameOnly, .artist = {.mbid = {}, .name = "Echo"}}));
+    const auto on = [&](const std::string& album) { return w.show(ArtistQuery{.artists = {{.name = "Echo"}}, .album = album}, 12000); };
+    {
+        const Panel p = on("Floods");
+        CHECK_EQ(p.line(), "Last.fm Slow songs. | http://d");
+        CHECK(w.choices->hide(p.page.who.key(), pictureId(p.page.images.at(0)), true));
+    }
+    const Panel other = on("Tides");
+    CHECK(other.page.who.mbid == kA && other.page.who.certainty == Certainty::OnlyOne && !other.page.hasHidden);
+    CHECK_EQ(other.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+    const Panel again = on("Floods");
+    CHECK(again.page.images.empty() && again.page.hasHidden);
+    CHECK(w.settings->getString("foo_jl_biography.choices", "").find(kA) == std::string::npos);
+}
+
 TEST(who_has_the_name) {
     World w;
     w.namesakes("Echo", {kA, kB});

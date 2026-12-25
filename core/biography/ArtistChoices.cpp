@@ -1,6 +1,7 @@
 #include "biography/ArtistChoices.h"
 #include "biography/BiographySettings.h"
 #include "biography/MusicBrainzReply.h"
+#include "biography/Names.h"
 #include "biography/ReplyValues.h"
 #include "common/Text.h"
 #include <algorithm>
@@ -53,6 +54,24 @@ void putPictures(Json& all, const std::string& artistKey, const Pictures& p) {
     else its.set(kMain, Json::string(p.main));
     put(pictures, artistKey, std::move(its));
     put(all, kPictures, std::move(pictures));
+}
+
+// Whether the user has said, for all albums or for one, that an artist shown by this name is none of MusicBrainz's. The name's
+// pictures are that one's then. A longer credit may show it, too.
+bool isNobodys(const Json& all, const std::string& key) {
+    const Json artists = childOf(all, kArtists);
+    for (const auto& [tagged, its] : *artists.asObject()) {
+        const auto says = [&](const Choice& c) { return c.kind == Choice::Kind::NameOnly && (tagged == key || nameKey(c.artist.name) == key); };
+        if (says(choiceIn(its, kGeneral))) return true;
+        const Json albums = childOf(its, kAlbums);
+        for (const auto& [album, who] : *albums.asObject()) if (says(choiceIn(albums, album))) return true;
+    }
+    return false;
+}
+// What was kept under the name of an artist with an ID, as far as it is this one's.
+Pictures picturesByName(const Json& all, const ArtistIdentity& who) {
+    const Pictures its = who.mbid ? picturesIn(all, artistKey(who.name)) : Pictures();
+    return (its.main.empty() && its.hidden.empty()) || isNobodys(all, nameKey(who.name)) ? Pictures() : its;
 }
 
 bool has(const std::vector<std::string>& all, const std::string& one) { return std::ranges::find(all, one) != all.end(); }
@@ -147,12 +166,12 @@ Status ArtistChoices::makeMain(const std::string& artistKey, const std::string& 
 
 Status ArtistChoices::showHidden(const ArtistIdentity& who) {
     const Status first = changePictures(who.key(), [](Pictures& its) { its.hidden.clear(); });
-    return first ? changePictures(artistKey(who.name), [](Pictures& its) { its.hidden.clear(); }) : first;
+    return first && !picturesByName(*read(), who).hidden.empty() ? changePictures(artistKey(who.name), [](Pictures& its) { its.hidden.clear(); }) : first;
 }
 
 Status ArtistChoices::takeBackMain(const ArtistIdentity& who) {
     const Status first = changePictures(who.key(), [](Pictures& its) { its.main.clear(); });
-    return first ? changePictures(artistKey(who.name), [](Pictures& its) { its.main.clear(); }) : first;
+    return first && !picturesByName(*read(), who).main.empty() ? changePictures(artistKey(who.name), [](Pictures& its) { its.main.clear(); }) : first;
 }
 
 Status ArtistChoices::adopt(const std::string& nameKey, const std::string& mbid) {
@@ -160,7 +179,7 @@ Status ArtistChoices::adopt(const std::string& nameKey, const std::string& mbid)
     if (!now) return unreadable();
     const std::string from = "name:" + nameKey, to = text::lower(mbid);
     const Pictures old = picturesIn(*now, from);
-    if ((old.main.empty() && old.hidden.empty()) || chosen(nameKey, {}).kind == Choice::Kind::NameOnly) return std::monostate();
+    if ((old.main.empty() && old.hidden.empty()) || isNobodys(*now, nameKey)) return std::monostate();
     Json all = *now;
     Pictures its = picturesIn(all, to);
     for (const std::string& id : old.hidden) if (!has(its.hidden, id) && id != its.main) its.hidden.push_back(id);
@@ -174,7 +193,7 @@ ArtistChoices::Applied ArtistChoices::applied(const ArtistIdentity& who, std::ve
     Applied out{.images = std::move(images)};
     const Json* all = read();
     if (!all) return out;
-    const Pictures byId = picturesIn(*all, who.key()), byName = who.mbid ? picturesIn(*all, artistKey(who.name)) : Pictures();
+    const Pictures byId = picturesIn(*all, who.key()), byName = picturesByName(*all, who);
     if (byId.main.empty() && byId.hidden.empty() && byName.main.empty() && byName.hidden.empty()) return out;
     // The ID's own main picture shows even if it is hidden under the name.
     out.hasHidden = std::erase_if(out.images, [&](const ArtistImage& i) {

@@ -147,3 +147,24 @@ TEST(nobody_s_corrections_stay_with_the_name) {
     CHECK(w.choices.adopt("echo", kA));                            // an album whose tags say who it is
     CHECK_EQ(w.shown(kByName, kThree), "2 3, hidden");
 }
+
+TEST(nobody_s_corrections_on_one_album) {
+    // By the album, and by a longer credit that shows the same name.
+    for (const auto& [tagged, album] : {std::pair<std::string, std::optional<std::string>>{"echo", "floods"}, {"echofeatb", std::nullopt}, {"echofeatb", "floods"}}) {
+        World w;
+        CHECK(w.choices.choose(tagged, album, kNobody) && w.choices.hide(kByName.key(), "https://f/1", true) && w.choices.makeMain(kByName.key(), "https://f/3"));
+        const std::string before = w.stored();
+        CHECK(w.choices.adopt("echo", kA) && w.choices.adopt(tagged, kA));
+        CHECK_EQ(w.stored(), before);
+        CHECK_EQ(w.shown(kByName, kThree), "main: 3 2, hidden");
+        CHECK_EQ(w.shown(known(kA), kThree), "1 2 3");             // another Echo
+        CHECK(w.choices.showHidden(known(kA)) && w.choices.takeBackMain(known(kA)));
+        CHECK_EQ(w.stored(), before);
+        CHECK(w.choices.choose(tagged, album, {}) && w.choices.adopt("echo", kA));
+        CHECK_EQ(w.shown(known(kA), kThree), "main: 3 2, hidden");
+    }
+    World w;                                                       // somebody else's choice changes nothing
+    CHECK(w.choices.choose("other", "floods", {.kind = Kind::NameOnly, .artist = {.mbid = {}, .name = "Other"}}) && w.choices.hide(kByName.key(), "https://f/1", true));
+    CHECK(w.choices.adopt("echo", kA));
+    CHECK_EQ(w.shown(kByName, kThree), "1 2 3");
+}

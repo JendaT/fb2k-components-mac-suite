@@ -26,8 +26,8 @@ public:
     Status makeMain(const std::string& artistKey, const std::string& pictureId);   // an empty one takes it back
     Status showHidden(const ArtistIdentity& who);                  // all of them again
     Status takeBackMain(const ArtistIdentity& who);
-    // Moves what was kept while only the name was known to the ID, whose own main picture stays. Not if the user has said that
-    // the name is none of MusicBrainz's.
+    // Moves what was kept while only the name was known to the ID, whose own main picture stays. Not if the user has said, be it
+    // for one album, that the name is none of MusicBrainz's: then the name's corrections are only that one's.
     Status adopt(const std::string& nameKey, const std::string& mbid);
 
     struct Applied { std::vector<ArtistImage> images; bool hasHidden = false, hasMain = false; };   // hasMain: the first one is the user's
