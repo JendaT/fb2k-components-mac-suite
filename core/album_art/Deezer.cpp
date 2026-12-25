@@ -7,11 +7,11 @@ JL_COMPONENT_BEGIN(album_art)
 
 // The query has its values in quotes, and no way to write one inside. Backslashes go too: a value that ends in one
 // would escape the closing quote, and the rest would act as query operators.
-static std::string quoted(std::string_view s) { return '"' + replacedText(replacedText(s, "\\", ""), "\"", "") + '"'; }
+static std::string inQuotes(std::string_view s) { return '"' + replacedText(replacedText(s, "\\", ""), "\"", "") + '"'; }
 
 std::string deezerUrl(const TrackInfo& track) {
     return "https://api.deezer.com/search/album?" +
-           url::composeQuery({{"q", "artist:" + quoted(track.albumArtist) + " album:" + quoted(track.album)}, {"limit", "10"}});
+           url::composeQuery({{"q", "artist:" + inQuotes(track.albumArtist) + " album:" + inQuotes(track.album)}, {"limit", "10"}});
 }
 
 std::vector<RemoteArtwork> deezerArtwork(std::string_view reply) {
