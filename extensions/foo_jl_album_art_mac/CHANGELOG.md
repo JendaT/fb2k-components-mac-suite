@@ -17,7 +17,13 @@ All notable changes to Album Art (Extended) will be documented in this file.
 - **Remember my choice**: with nothing ticked, nothing is remembered.
 - **Viewer**: closing it by its window button ends it like Cancel, and ends its download.
 - **Search**: a save ends it; results already shown stay while it goes on. The footer doesn't reopen after several pictures are saved.
-- **Cover Art Archive**: pictures with `http://` links load.
+- **Cover Art Archive**: pictures with `http://` links load; up to three matching releases and their release group are asked, not only the first; pictures of an unknown kind are no longer called front covers.
+- **Several panels**: cancelling a search in one no longer stops the search in another.
+- **Busy servers**: a source that is busy or doesn't answer is asked again, up to three times.
+- **Slow sources**: each has 35 seconds; what the others found stays.
+- **Search messages**: say which source is busy or didn't answer, and when you're offline.
+- **Names with `+`**: found at iTunes, Deezer and MusicBrainz.
+- **Tracks with only an album artist**: can be searched for.
 - **Original pictures**: saved and embedded as the service sent them, no longer recompressed; a PNG is saved as `.png`.
 - **Error pages and broken downloads**: no longer taken for a picture; the next smaller size is tried.
 - **Ticked picture**: stays the full-size one when you come back to it, also if only the thumbnail loads by then.

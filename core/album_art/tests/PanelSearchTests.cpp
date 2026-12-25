@@ -27,7 +27,7 @@ struct Footer final : PanelFooter {
     explicit Footer(std::string& log) : story(log) {}
     void searchStarted() override { story += "started|"; }
     void searching(std::optional<std::string> message) override { story += *message + "|"; }
-    void searchCompleted(std::size_t results) override { story += "completed " + std::to_string(results) + "|"; }
+    void setNote(std::string note) override { story += "note " + note + "|"; }
     void showThumbnails(std::vector<FooterThumbnail> thumbnails) override {
         story += "shows";
         for (const FooterThumbnail& t : thumbnails) story += " " + t.label.value_or("?") + ":" + *static_cast<const std::string*>(t.picture.get()) + ":" + std::to_string(static_cast<int>(t.size.w));
@@ -76,10 +76,8 @@ TEST(aSearch) {
     CHECK_EQ(p.search->results().size(), 2u);
     CHECK_EQ(p.search->results()[1].fullUrl.value_or(""), "https://a.example/three");
     CHECK_EQ(p.search->resultAt(1), std::optional<std::size_t>(1));
-    p.events.completed();
-    CHECK_EQ(p.look(), "completed 2|");
-    p.events.failed({ArtworkError::Timeout, "Search timed out"});
-    CHECK_EQ(p.look(), "passing error Search timed out|");
+    p.events.failed({ArtworkError::Timeout, "S didn't answer in time."});
+    CHECK_EQ(p.look(), "note S didn't answer in time.|");          // the pictures stay
 }
 
 TEST(theNextWordKeepsTheSmallPictures) {
@@ -93,8 +91,7 @@ TEST(theNextWordKeepsTheSmallPictures) {
     p.look();
     p.events.found({artwork("one"), artwork("two")});
     p.events.progress("2 images found");
-    p.events.completed();
-    CHECK_EQ(p.look(), "shows Front:one:3|completed 2|");
+    CHECK_EQ(p.look(), "shows Front:one:3|");
     p.search->start(track("Next"));
     p.look();
     p.events.progress("Searching S, T");                           // of a new search
@@ -145,8 +142,8 @@ TEST(whatCannotBeSearchedFor) {
     p.search->start(track());
     CHECK_EQ(p.look(), "search Album|");
     CHECK(p.search->results().empty());
-    p.events.completed();
-    CHECK_EQ(p.look(), "completed 0|");
+    p.events.failed({ArtworkError::NoResults, "No cover found."});
+    CHECK_EQ(p.look(), "passing error No cover found.|");
 }
 
 // Not as it should be: the cancelled downloads bring the small pictures back.
@@ -188,7 +185,7 @@ TEST(forgottenWhileItSearches) {
     CHECK_EQ(p.look(), "shows Front:one:3|shows Front:one:3 Front:two:3|");
 }
 
-// The search may outlive the panel for a moment, and isn't told: cancelling it would stop another panel's too.
+// What the search has still under way finds nobody.
 TEST(thePanelHasGone) {
     Panel p;
     p.search->start(track());
@@ -200,7 +197,6 @@ TEST(thePanelHasGone) {
     p.events.progress("Searching S");
     p.events.found({artwork("two")});
     p.events.failed({});
-    p.events.completed();
     p.deliverAll();
     CHECK_EQ(p.look(), "");
 }

@@ -93,10 +93,6 @@ Each one is moved as it is, with a test that records it where the last column na
 |---|---|---|---|
 | Album Art | reading tags | A field with unreadable text hides the next name of the same field (`ALBUM ARTIST` before `ALBUMARTIST`) | `TrackInfoTests` |
 | Album Art | `RemoteArtwork` equality | A result with neither a hash nor a full link isn't equal to itself | `RemoteArtworkTests` |
-| Album Art | online sources, shared by all panels (map defect 4) | Cancelling a search in one panel stops the other's request; that search then runs into the 45 s limit. If the first panel searches again at once, the other's source counts as failed ("cancelled" in the log) and its pictures are missing | `ArtworkSearchTests`, `twoPanelsShareTheSources` |
-| Album Art | iTunes, Deezer and MusicBrainz addresses | `+` in a name isn't encoded; by the map, servers read it as a space | `sources.json`, queries |
-| Album Art | `MusicBrainz` | If the clock is set back before a lookup, it waits until the clock has caught up plus up to 1 s, at most 30 s. If it is set back during the wait, the 30 s limit moves too, and the wait grows by as much | `MusicBrainzTests`, `clockSetBack`, `clockSetBackALittle`, `clockSetBackDuringTheWait` |
-| Album Art | `MusicBrainz` | A new lookup revives a cancelled one that is still waiting; it goes out and uses a turn | `MusicBrainzTests`, `cancelAndNewLookup` |
 | Album Art | Deezer query | A `"` followed by a combining mark stays and ends the quoted value early | `sources.json`, queries |
 | Biography | `BiographyFetcher.mm` | A lookup cancelled at MusicBrainz or Wikipedia is stored as finished; ID or text stay missing for 7 days | `RecordedBehaviourTests.mm` |
 | Biography | `isMusicBrainzId` | Accepts a line break at the end | `ParserTests.cpp` |

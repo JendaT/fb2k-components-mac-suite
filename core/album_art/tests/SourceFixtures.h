@@ -8,7 +8,7 @@
 #include <iterator>
 
 // sources.json was recorded from the Mac component when it still asked with NSURLSession: requests, replies and what
-// became of them. The larger addresses were added by hand. All names in it are invented.
+// became of them. What has changed since was edited by hand. All names in it are invented.
 namespace fixtures {
 using namespace jl;
 using namespace jl::album_art;
@@ -91,7 +91,8 @@ inline ArtworkSource::Done into(const std::shared_ptr<Outcome>& o) {
     return [o](std::vector<RemoteArtwork> artwork, std::optional<SourceError> error) { ++o->calls; o->artwork = std::move(artwork); o->error = std::move(error); };
 }
 
-// Searches whole: the requests in their order, headers included, and how each search ended.
+// Searches whole: the requests in their order, headers included, and how each search ended. They have too little time for
+// repeats, which RetryTests has.
 inline void checkSearches(std::string_view source, std::size_t cases, const std::function<std::shared_ptr<ArtworkSource>(Bench&)>& make) {
     std::size_t n = 0;
     for (const Json& c : arrayIn(all(), "searches")) {
@@ -112,7 +113,7 @@ inline void checkSearches(std::string_view source, std::size_t cases, const std:
         Json outcomes = Json::array(), requests = Json::array();
         for (const Json& t : arrayIn(c, "tracks")) {
             const auto outcome = std::make_shared<Outcome>();
-            subject->search(trackOf(t), into(outcome));
+            subject->search(trackOf(t), Millis(1000), into(outcome));
             b.run(Millis(10));
             CHECK_EQ(outcome->calls, 1);
             Json o = Json::object({{"artwork", described(outcome->artwork)}});

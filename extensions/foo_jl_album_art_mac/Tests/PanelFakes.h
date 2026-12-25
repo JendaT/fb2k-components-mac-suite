@@ -329,7 +329,7 @@ namespace fakes {
 struct Footer final : jl::album_art::PanelFooter {
     void searchStarted() override { searching("Starting search..."); }                             // what the footer says by itself
     void searching(std::optional<std::string> message) override { note("footer: progress " + message.value_or("")); }
-    void searchCompleted(std::size_t results) override { if (results == 0) showError("No artwork found"); }
+    void setNote(std::string text) override { note("footer: note " + text); }
     void showThumbnails(std::vector<jl::album_art::FooterThumbnail> thumbnails) override {
         std::string line = "footer: thumbnails";
         jl::album_art::PanelSearch &search = *[(AlbumArtController *)view.delegate search];

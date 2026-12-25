@@ -7,8 +7,10 @@ PanelSearch::PanelSearch(const MakeSearch& make, std::shared_ptr<PictureLoader> 
       search_(make({.started = life_.guard([this] { footer_.searchStarted(); }),
                     .progress = life_.guard([this](const std::string& text) { if (!strip_.showing()) footer_.searching(text); }),
                     .found = life_.guard([this](const std::vector<RemoteArtwork>& artwork) { strip_.setResults(artwork); }),
-                    .failed = life_.guard([this](const SourceError& error) { footer_.showPassingError(error.message); }),
-                    .completed = life_.guard([this] { footer_.searchCompleted(strip_.results()); })})) {}   // some small pictures may still be on their way
+                    .failed = life_.guard([this](const SourceError& error) {
+                        if (strip_.results() == 0) footer_.showPassingError(error.message);
+                        else footer_.setNote(error.message);       // some small pictures may still be on their way
+                    })})) {}
 
 void PanelSearch::start(const std::optional<TrackInfo>& track) {
     if (!track) return;

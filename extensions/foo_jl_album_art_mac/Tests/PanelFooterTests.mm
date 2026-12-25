@@ -81,7 +81,7 @@ void testSearch() {
     check(p, "2 thumbnails", "found again");
     p.search.progress("2 images found");
     check(p, "2 thumbnails", "the last word");
-    p.search.completed();
+    p.fails("TIDAL didn't answer in time.");
     check(p, "2 thumbnails", "they stay");
 
     [(id<AlbumArtViewDelegate>)p.controller albumArtViewDidRequestCancelSearch:p.view];
@@ -94,7 +94,7 @@ void testErrors() {
     fakes::playing = fakes::track("A");
     fakes::playing->path = "file:///Album/a.mp3";
     fakes::searchable = false;
-    const Panel noTags, stale, fresh, twice, timedOut, foundAndTimedOut;
+    const Panel noTags, stale, fresh, twice, late;
 
     [noTags.controller fetchMissingArtwork];
     check(noTags, "error: Insufficient metadata for search", "without tags");
@@ -105,20 +105,9 @@ void testErrors() {
     fresh.fails("Network unavailable");
     twice.fails("One");
 
-    // The timeout's own words are gone at once if nothing was found
-    timedOut.search.started();
-    timedOut.fails("Search timed out");
-    check(timedOut, "error: Search timed out", "timed out");
-    timedOut.search.completed();
-    check(timedOut, "error: No artwork found", "nothing found");
-
-    // And take the thumbnails away if something was
-    foundAndTimedOut.finds(1);
-    answerAll();
-    check(foundAndTimedOut, "1 thumbnails", "found");
-    foundAndTimedOut.fails("Search timed out");
-    foundAndTimedOut.search.completed();
-    check(foundAndTimedOut, "error: Search timed out", "found and timed out");
+    late.search.started();
+    late.fails("TIDAL didn't answer in time.");
+    check(late, "error: TIDAL didn't answer in time.", "nothing found");
 
     turnFor(0.5);
     [stale.controller fetchMissingArtwork];                        // an error that stays, over one that goes
@@ -127,7 +116,7 @@ void testErrors() {
     const CFAbsoluteTime second = CFAbsoluteTimeGetCurrent();
     twice.fails("Two");
 
-    waitFor("the errors to go", [&] { return stale.footer() == "gone" && timedOut.footer() == "gone" && foundAndTimedOut.footer() == "gone"; });
+    waitFor("the errors to go", [&] { return stale.footer() == "gone" && late.footer() == "gone"; });
     CHECK_TRUE(CFAbsoluteTimeGetCurrent() - start > 2.95, "after three seconds");
     waitFor("the second error to go", [&] { return twice.footer() == "gone"; });
     CHECK_TRUE(CFAbsoluteTimeGetCurrent() - second > 2.95, "three seconds after the second");

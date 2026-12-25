@@ -116,10 +116,6 @@ TEST(words) {
     CHECK_EQ(f.says(), "Searching");
     f.model.showError(std::nullopt);
     CHECK_EQ(f.says(), "Search failed");
-    f.model.searchCompleted(1);
-    CHECK_EQ(f.says(), "Search failed");
-    f.model.searchCompleted(0);
-    CHECK_EQ(f.says(), "No artwork found");
     f.model.showThumbnails(pictures(1));
     CHECK_EQ(f.says(), "1 images found");
     f.model.showThumbnails({});
@@ -175,12 +171,27 @@ TEST(aWordTakesThePicturesAway) {
     CHECK(f.model.state() == FooterState::Searching);
     CHECK(f.model.thumbnails().empty());
 }
-TEST(theSearchsEndHidesItsError) {
+// What a source didn't deliver, beside what the others did
+TEST(aNoteOnTheCount) {
     Footer f;
     f.model.searchStarted();
-    f.model.showPassingError("Search timed out");
-    f.model.searchCompleted(0);
-    CHECK_EQ(f.says(), "No artwork found");
+    f.model.setNote("T is late.");                                 // the small pictures are still on their way
+    CHECK_EQ(f.says(), "Starting search...");
+    f.model.showThumbnails(pictures(2));
+    CHECK_EQ(f.says(), "2 images found. T is late.");
+    f.look();
+    f.model.setNote("T is late, and U.");                          // too long for both
+    CHECK_EQ(f.look(), "footer ");
+    CHECK_EQ(f.says(), "T is late, and U.");
+    CHECK(same(f.plan().texts[0].box, 65, 126, 170, 16));
+
+    f.model.searchStarted();
+    f.model.showThumbnails(pictures(2));
+    CHECK_EQ(f.says(), "2 images found");
+    f.model.setNote("T is late.");
+    f.model.hide();
+    f.model.showThumbnails(pictures(2));
+    CHECK_EQ(f.says(), "2 images found");
 }
 
 TEST(layoutOfASearch) {

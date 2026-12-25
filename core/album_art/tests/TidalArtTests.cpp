@@ -6,7 +6,7 @@ using namespace fixtures;
 namespace {
 
 std::shared_ptr<TidalArt> make(Bench& b, TidalCredentials credentials = {"client", "s3cret:ž"}, std::string region = "CZ") {
-    return std::make_shared<TidalArt>(b.http, b.executor, b.clock, [credentials] { return credentials; }, [region] { return region; });
+    return std::make_shared<TidalArt>(b.http, b.executor, b.clock, std::make_shared<KeptTidalToken>(), [credentials] { return credentials; }, [region] { return region; });
 }
 TrackInfo track() {
     TrackInfo t;
@@ -42,7 +42,7 @@ TEST(credentials) {
     CHECK(!make(b, {"client", ""})->configured());
     CHECK(!make(b, {"", "secret"})->configured());
     const auto outcome = std::make_shared<Outcome>();
-    make(b, {"", "secret"})->search(track(), into(outcome));
+    make(b, {"", "secret"})->search(track(), Millis(35000), into(outcome));
     CHECK(outcome->error && outcome->error->message == "TIDAL credentials not configured");
     CHECK_EQ(b.http->requests().size(), 0u);
 }
@@ -53,7 +53,7 @@ TEST(countries) {
         Bench b;
         b.http->setAnswer([](const HttpRequest&) { return FakeHttp::text(200, R"({"access_token":"t"})"); });
         const auto source = make(b, {"a", "b"}, c.region);
-        source->search(track(), [](auto&&...) {});
+        source->search(track(), Millis(35000), [](auto&&...) {});
         b.run();
         CHECK_EQ(b.http->requests().back().url, std::string("https://openapi.tidal.com/v2/searchResults/x%20x?countryCode=") + c.asked + "&include=albums");
     }
@@ -65,7 +65,7 @@ TEST(tokenRunsOut) {
     b.http->setAnswer([](const HttpRequest&) { return FakeHttp::text(200, R"({"access_token":"t","expires_in":100})"); });
     const auto source = make(b);
     const auto tokensAsked = [&] {
-        source->search(track(), [](auto&&...) {});
+        source->search(track(), Millis(35000), [](auto&&...) {});
         b.run();
         return std::ranges::count_if(b.http->requests(), [](const HttpRequest& r) { return r.method == "POST"; });
     };
@@ -85,7 +85,7 @@ TEST(cancelInEachStep) {
         b.http->setAnswer([&answered](const HttpRequest&) { ++answered; return FakeHttp::text(200, R"({"access_token":"t","included":[{"id":"1","type":"albums"}]})"); });
         const auto source = make(b);
         const auto outcome = std::make_shared<Outcome>();
-        source->search(track(), into(outcome));
+        source->search(track(), Millis(35000), into(outcome));
         for (int i = 0; i < step; ++i) { b.executor->runAll(); b.http->deliver(); }
         b.executor->runAll();
         CHECK_EQ(b.http->waiting(), 1u);
@@ -97,21 +97,20 @@ TEST(cancelInEachStep) {
     }
 }
 
-// A token that is still good comes later too, and a cancel before that counts.
-TEST(cancelBeforeTheKeptToken) {
+TEST(cancelWithAKeptToken) {
     Bench b;
     b.http->setAnswer([](const HttpRequest&) { return FakeHttp::text(200, R"({"access_token":"t"})"); });
     const auto source = make(b);
     const auto outcome = std::make_shared<Outcome>();
-    source->search(track(), into(outcome));
+    source->search(track(), Millis(35000), into(outcome));
     b.run();
     CHECK_EQ(outcome->calls, 1);
     CHECK_EQ(b.http->requests().size(), 2u);
-    source->search(track(), into(outcome));
+    source->search(track(), Millis(35000), into(outcome));
     source->cancel();
     b.run();
     CHECK_EQ(outcome->calls, 1);
-    CHECK_EQ(b.http->requests().size(), 2u);
+    CHECK_EQ(b.http->requests().size(), 3u);
 }
 
 }  // namespace

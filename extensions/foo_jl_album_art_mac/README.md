@@ -131,13 +131,15 @@ Playing page it follows the playing track.
 *Coming in 1.1.0, not released yet.*
 
 Right-click the panel and choose **Fetch Missing...** to search online sources
-for artwork matching the current track (artist + album, or MusicBrainz IDs when
-tagged). Results appear as thumbnails in a footer below the artwork; click one
+for artwork matching the current track (artist or album artist + album, or
+MusicBrainz IDs when tagged). Results appear as thumbnails in a footer below the artwork; click one
 to open the lightbox, filter by artwork type, select the images you want, and
 save them.
 
 Sources (no configuration needed): **Cover Art Archive** (all artwork types,
-via MusicBrainz lookup), **iTunes**, and **Deezer** (front covers).
+via MusicBrainz lookup), **iTunes**, and **Deezer** (front covers). A source that
+is busy is asked again for up to 35 seconds. If one doesn't answer, the footer
+names it and shows what the others found.
 
 Save options:
 - **Save to album folder** - writes `cover.jpg`, `back.jpg`, `disc.jpg`, ...

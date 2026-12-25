@@ -11,7 +11,7 @@ struct TrackInfo {
     std::optional<std::string> file, folder;                       // none for streams, and in archives
     std::string location;                                          // what the host calls the track, byte for byte
 
-    bool searchable() const { return !artist.empty() && !album.empty(); }
+    bool searchable() const { return !(artist.empty() && albumArtist.empty()) && !album.empty(); }
     bool hasMusicBrainzIds() const { return (releaseId && !releaseId->empty()) || (releaseGroupId && !releaseGroupId->empty()); }
 };
 

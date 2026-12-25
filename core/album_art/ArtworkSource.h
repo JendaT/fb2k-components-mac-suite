@@ -5,27 +5,26 @@
 #include "common/Http.h"
 #include "common/Json.h"
 
-#include <atomic>
-
 JL_COMPONENT_BEGIN(album_art)
 
 struct SourceError {
     ArtworkError code = ArtworkError::ApiError;
-    std::string message;
+    std::string message;                                           // for the log
+    std::string service = {};                                      // that is to blame, if it isn't the source itself
 };
 
-// A service that is asked for the pictures of an album. Main thread only.
+// A service that is asked for the pictures of an album. Each search makes its own. Main thread only.
 struct ArtworkSource {
-    // On the main thread, maybe before search returns, and not at all after a cancel. No error and no pictures: it has none.
+    // Once, on the main thread, maybe before search returns, and not at all after a cancel. No error and no pictures: it
+    // has none. With an error, what it had found until then.
     using Done = std::function<void(std::vector<RemoteArtwork> artwork, std::optional<SourceError> error)>;
 
     virtual ~ArtworkSource() = default;
     virtual const char* id() const = 0;                            // "caa"
     virtual const char* name() const = 0;                          // "Cover Art Archive"
     virtual bool configured() const { return true; }               // false: it isn't asked
-    virtual void search(const TrackInfo& track, Done done) = 0;
-    // Everyone's searches, not only the caller's: a source is shared by all panels. A new search takes the cancel back,
-    // so the answer to an older one may still come.
+    // One at a time. budget: for all its requests and their repeats; then it ends with Timeout.
+    virtual void search(const TrackInfo& track, Millis budget, Done done) = 0;
     virtual void cancel() = 0;
 };
 
@@ -34,10 +33,14 @@ struct SourceReply {
     std::optional<SourceError> error;                              // there was no answer
     int status = 0;
     Bytes body;
+    std::optional<Millis> retryAfter = {};                         // the server's wish. Nothing also if it named a date
 
+    bool busy() const { return !error && (status == 429 || status == 503); }
     std::string_view text() const { return {reinterpret_cast<const char*>(body.data()), body.size()}; }
 };
 SourceReply sourceReply(Result<HttpResponse> response);
+// Why a reply can't be used: anything but 200.
+std::optional<SourceError> failureOf(const SourceReply& reply, std::string_view service);
 
 inline constexpr Millis kSourceTimeout{30000};                     // without a sign of the server
 SourceError missingNames();                                        // the track has no artist or no album
@@ -45,26 +48,34 @@ SourceError missingNames();                                        // the track 
 // A source over http.
 class HttpSource : public ArtworkSource, public std::enable_shared_from_this<HttpSource> {
 public:
-    HttpSource(std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor) : http_(std::move(http)), executor_(std::move(executor)) {}
-    void cancel() override;
+    HttpSource(std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor, std::shared_ptr<Clock> clock)
+        : http_(std::move(http)), executor_(std::move(executor)), clock_(std::move(clock)) {}
+    void search(const TrackInfo& track, Millis budget, Done done) final;
+    void cancel() final;
 
 protected:
-    using Parser = std::vector<RemoteArtwork> (*)(std::string_view reply);
+    virtual void begin(const TrackInfo& track) = 0;                // asks, and calls end in the end
+    void end(std::optional<SourceError> error = {});               // with found_. The last call of whoever makes it
 
-    bool cancelled() const { return cancelled_; }
-    void renew() { cancelled_ = false; }
-    // The answer comes on the main thread, unless the source is cancelled when the reply arrives. The slot takes what
-    // cancels the request.
-    void send(HttpRequest request, CancelToken& slot, std::function<void(const SourceReply&)> answer);
-    void send(HttpRequest request, std::function<void(const SourceReply&)> answer) { send(std::move(request), request_, std::move(answer)); }
-    static void finish(const SourceReply& reply, std::string_view service, Parser artwork, const Done& done);
+    // One request at a time, sent again as Retry says. The answer comes on the main thread, unless the search has ended.
+    void ask(HttpRequest request, std::function<void(const SourceReply&)> answer);
+    Millis left() const;
+    const CancelToken& running() const { return running_; }        // of this search: cancelled when it ends, however it does
 
+    std::vector<RemoteArtwork> found_;
     const std::shared_ptr<HttpClient> http_;
     const std::shared_ptr<Executor> executor_;
+    const std::shared_ptr<Clock> clock_;
 
 private:
-    std::atomic<bool> cancelled_ = false;                          // read where the replies arrive
-    CancelToken request_;
+    struct Request;
+    void send(std::shared_ptr<Request> request);
+    void stop();
+
+    CancelToken running_;
+    Done done_;
+    MonoTime until_{};
+    TimerToken budget_, repeat_;
 };
 
 // A service that has front covers only and answers an album search with them.
@@ -75,13 +86,14 @@ struct AlbumSearch {
 };
 class AlbumSearchSource final : public HttpSource {
 public:
-    AlbumSearchSource(const AlbumSearch& service, std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor)
-        : HttpSource(std::move(http), std::move(executor)), service_(service) {}
+    AlbumSearchSource(const AlbumSearch& service, std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor, std::shared_ptr<Clock> clock)
+        : HttpSource(std::move(http), std::move(executor), std::move(clock)), service_(service) {}
     const char* id() const override { return service_.id; }
     const char* name() const override { return service_.name; }
-    void search(const TrackInfo& track, Done done) override;
 
 private:
+    void begin(const TrackInfo& track) override;
+
     const AlbumSearch service_;
 };
 

@@ -12,7 +12,6 @@ enum class FooterState { Idle, Searching, Thumbnails, Error };
 inline constexpr const char* kFooterStarting = "Starting search...";
 inline constexpr const char* kFooterSearching = "Searching";        // a search that says nothing
 inline constexpr const char* kFooterFailed = "Search failed";       // an error that says nothing
-inline constexpr const char* kFooterNothingFound = "No artwork found";
 inline constexpr const char* kFooterNoTags = "Insufficient metadata for search";
 inline constexpr const char* kFooterCancel = "Cancel";
 
@@ -27,7 +26,7 @@ struct PanelFooter {
     virtual ~PanelFooter() = default;
     virtual void searchStarted() = 0;                              // an error that was to go away by itself no longer does
     virtual void searching(std::optional<std::string> message) = 0;   // without the dots. Takes the small pictures away
-    virtual void searchCompleted(std::size_t results) = 0;         // an error if there are none, also over the search's own
+    virtual void setNote(std::string note) = 0;                    // beside the count of the small pictures, until the next search
     virtual void showThumbnails(std::vector<FooterThumbnail> thumbnails) = 0;
     virtual void showError(std::optional<std::string> message) = 0;   // stays, unless an earlier one is about to go away: that takes it along
     virtual void showPassingError(std::optional<std::string> message) = 0;   // goes away after a while
@@ -78,7 +77,7 @@ public:
 
     void searchStarted() override;
     void searching(std::optional<std::string> message) override;
-    void searchCompleted(std::size_t results) override;
+    void setNote(std::string note) override;
     void showThumbnails(std::vector<FooterThumbnail> thumbnails) override;
     void showError(std::optional<std::string> message) override;
     void showPassingError(std::optional<std::string> message) override;
@@ -107,6 +106,7 @@ private:
     FooterState state_ = FooterState::Idle;
     std::optional<std::string> message_;
     std::vector<FooterThumbnail> thumbnails_;
+    std::string note_;
     bool visible_ = false;
     std::optional<std::size_t> lit_;
     bool overCancel_ = false;
