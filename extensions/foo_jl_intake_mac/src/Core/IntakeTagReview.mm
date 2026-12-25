@@ -5,13 +5,16 @@
 
 #include "IntakeTagReview.h"
 
-#include "IntakeJsonNS.h"
-
+#include "common/Numbers.h"
+#include "common/Text.h"
+#include "intake/IntakeJson.h"
 #include "intake/IntakePath.h"
-#include "IntakePathNS.h"
 
 #include <algorithm>
-#include <cstdio>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <limits>
 
 namespace intake JL_HIDDEN {
 
@@ -105,54 +108,67 @@ const Phrase kSkipped[] = {
 
 // --- JSON helpers ---
 
-bool isJsonBool(id value) {
-    return value != nil && CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID();
+const Json::Array kNone;
+
+const Json::Array &listOf(const Json *value) {
+    const Json::Array *list = value != nullptr ? value->asArray() : nullptr;
+    return list != nullptr ? *list : kNone;
 }
 
-bool isJsonNumber(id value) {
-    return [value isKindOfClass:[NSNumber class]] && !isJsonBool(value);
+bool isArray(const Json *value) {
+    return value != nullptr && value->asArray() != nullptr;
 }
 
-bool getString(id value, std::string &out) {
-    if (![value isKindOfClass:[NSString class]]) return false;
-    copyUTF8(value, out);
+bool isObject(const Json *value) {
+    return value != nullptr && value->asObject() != nullptr;
+}
+
+bool isNumber(const Json *value) {
+    return value != nullptr && value->isNumber();
+}
+
+bool getString(const Json *value, std::string &out) {
+    const std::string *text = stringOf(value);
+    if (text == nullptr) return false;
+    out = *text;
     return true;
 }
 
 // A string, or "" for null or absent; false for any other type.
-bool getStringOrNull(id value, std::string &out) {
+bool getStringOrNull(const Json *value, std::string &out) {
     out.clear();
-    if (value == nil || value == [NSNull null]) return true;
+    if (value == nullptr || value->isNull()) return true;
     return getString(value, out);
 }
 
 // A string or a number as text (Discogs ids), "" for null.
-std::string idText(id value) {
+std::string idText(const Json *value) {
     std::string out;
     if (getString(value, out)) return out;
-    if (isJsonNumber(value)) {
-        copyUTF8([(NSNumber *)value stringValue], out);
-    }
-    return out;
+    return isNumber(value) ? value->numberString().value_or(std::string()) : out;
 }
 
-bool getStringList(id value, std::vector<std::string> &out) {
+bool getStringList(const Json *value, std::vector<std::string> &out) {
     out.clear();
-    if (![value isKindOfClass:[NSArray class]]) return false;
-    for (id item in (NSArray *)value) {
+    if (!isArray(value)) return false;
+    for (const Json &item : listOf(value)) {
         std::string s;
-        if (!getString(item, s)) return false;
+        if (!getString(&item, s)) return false;
         out.push_back(std::move(s));
     }
     return true;
 }
 
-int intOrZero(id value) {
-    return isJsonNumber(value) ? [(NSNumber *)value intValue] : 0;
+// Beyond 32 bits only the low ones count, but an integer beyond 64 bits is the largest or smallest int.
+int intOf(const Json &number) {
+    if (number.type() == Json::Type::Double && writeJson(number).find_first_of(".eE") == std::string::npos) {
+        return *number.asDouble() < 0 ? std::numeric_limits<int>::min() : std::numeric_limits<int>::max();
+    }
+    return static_cast<int>(number.numberAsInt().value_or(0));
 }
 
-NSArray *arrayOf(id value) {
-    return [value isKindOfClass:[NSArray class]] ? (NSArray *)value : @[];
+int intOrZero(const Json *value) {
+    return isNumber(value) ? intOf(*value) : 0;
 }
 
 TagHint hintFromKey(std::string_view key) {
@@ -163,7 +179,7 @@ TagHint hintFromKey(std::string_view key) {
     return TagHint::Unknown;
 }
 
-TagAlignment alignmentFromKey(id value) {
+TagAlignment alignmentFromKey(const Json *value) {
     std::string key;
     getString(value, key);
     if (key == "full") return TagAlignment::Full;
@@ -171,102 +187,99 @@ TagAlignment alignmentFromKey(id value) {
     return TagAlignment::None;
 }
 
-bool parseCandidates(id value, std::vector<TagCandidate> &out, size_t &skipped) {
-    if (![value isKindOfClass:[NSArray class]]) return false;
-    for (id item in (NSArray *)value) {
-        if (![item isKindOfClass:[NSDictionary class]]) {
+bool parseCandidates(const Json *value, std::vector<TagCandidate> &out, size_t &skipped) {
+    if (!isArray(value)) return false;
+    for (const Json &d : listOf(value)) {
+        if (!isObject(&d)) {
             skipped++;
             continue;
         }
-        NSDictionary *d = item;
         TagCandidate c;
-        if (!getString(d[@"source"], c.sourceKey) || !getStringList(d[@"value"], c.value)) {
+        if (!getString(d.find("source"), c.sourceKey) || !getStringList(d.find("value"), c.value)) {
             skipped++;
             continue;
         }
         c.source = tagSourceFromKey(c.sourceKey);
-        getString(d[@"hint"], c.hintRaw);
+        getString(d.find("hint"), c.hintRaw);
         c.hint = hintFromKey(c.hintRaw);
-        getStringList(d[@"reasons"], c.reasons);
+        getStringList(d.find("reasons"), c.reasons);
         std::vector<std::string> agree;
-        getStringList(d[@"agree"], agree);
+        getStringList(d.find("agree"), agree);
         for (const std::string &a : agree) c.agree.push_back(tagSourceFromKey(a));
         out.push_back(std::move(c));
     }
     return true;
 }
 
-std::vector<TagAlternative> parseAlternatives(id value) {
+std::vector<TagAlternative> parseAlternatives(const Json *value) {
     std::vector<TagAlternative> out;
-    for (id item in arrayOf(value)) {
-        if (![item isKindOfClass:[NSDictionary class]]) continue;
-        NSDictionary *d = item;
+    for (const Json &d : listOf(value)) {
+        if (!isObject(&d)) continue;
         TagAlternative a;
-        a.releaseId = idText(d[@"release_id"]);
+        a.releaseId = idText(d.find("release_id"));
         if (a.releaseId.empty()) continue;
-        getString(d[@"title"], a.title);
-        a.date = idText(d[@"date"]);
-        getString(d[@"country"], a.country);
-        getString(d[@"format"], a.format);
-        getString(d[@"catno"], a.catno);
-        if (isJsonNumber(d[@"distance"])) {
+        getString(d.find("title"), a.title);
+        a.date = idText(d.find("date"));
+        getString(d.find("country"), a.country);
+        getString(d.find("format"), a.format);
+        getString(d.find("catno"), a.catno);
+        if (const Json *distance = d.find("distance"); isNumber(distance)) {
             a.hasDistance = true;
-            a.distance = [d[@"distance"] doubleValue];
+            a.distance = distance->asDouble().value_or(0);
         }
-        if (isJsonNumber(d[@"track_count"])) a.trackCount = [d[@"track_count"] intValue];
+        if (const Json *count = d.find("track_count"); isNumber(count)) a.trackCount = intOf(*count);
         out.push_back(std::move(a));
     }
     return out;
 }
 
-void parseSources(id value, TagRelease &r) {
-    for (id item in arrayOf(value)) {
-        if (![item isKindOfClass:[NSDictionary class]]) continue;
-        NSDictionary *d = item;
+void parseSources(const Json *value, TagRelease &r) {
+    for (const Json &d : listOf(value)) {
+        if (!isObject(&d)) continue;
         std::string key;
-        if (!getString(d[@"key"], key)) continue;
+        if (!getString(d.find("key"), key)) continue;
         if (key == "current") {
             std::string label;
-            getString(d[@"label"], label);
+            getString(d.find("label"), label);
             r.tidal = label == "tidal";
         } else if (key == "mb" || key == "discogs") {
             TagSourceRelease &s = key == "mb" ? r.mb : r.discogs;
             s.present = true;
-            s.releaseId = idText(d[@"release_id"]);
-            if (isJsonNumber(d[@"distance"])) {
+            s.releaseId = idText(d.find("release_id"));
+            if (const Json *distance = d.find("distance"); isNumber(distance)) {
                 s.hasDistance = true;
-                s.distance = [d[@"distance"] doubleValue];
+                s.distance = distance->asDouble().value_or(0);
             }
-            s.search = isJsonBool(d[@"search"]) && [d[@"search"] boolValue];
-            s.alternatives = parseAlternatives(d[@"alternatives"]);
+            s.search = isTrue(d.find("search"));
+            s.alternatives = parseAlternatives(d.find("alternatives"));
         } else if (key == "canonical") {
             r.canonical = true;
         }
     }
 }
 
-void parseChoices(id value, TagStoredChoices &c, size_t &skipped) {
-    if (![value isKindOfClass:[NSDictionary class]]) return;
-    NSDictionary *d = value;
+void parseChoices(const Json *value, TagStoredChoices &c, size_t &skipped) {
+    if (!isObject(value)) return;
+    const Json &d = *value;
     c.present = true;
-    c.stale = isJsonBool(d[@"stale"]) && [d[@"stale"] boolValue];
-    getString(d[@"by"], c.by);
-    getString(d[@"made_at"], c.madeAt);
-    getStringOrNull(d[@"applied_at"], c.appliedAt);
+    c.stale = isTrue(d.find("stale"));
+    getString(d.find("by"), c.by);
+    getString(d.find("made_at"), c.madeAt);
+    getStringOrNull(d.find("applied_at"), c.appliedAt);
     c.written = !c.appliedAt.empty();
-    NSDictionary *releases = [d[@"releases"] isKindOfClass:[NSDictionary class]] ? d[@"releases"] : nil;
-    c.releaseMb = idText(releases[@"mb"]);
-    c.releaseDiscogs = idText(releases[@"discogs"]);
-    for (id item in arrayOf(d[@"changes"])) {
-        if (![item isKindOfClass:[NSDictionary class]]) {
+    if (const Json *releases = d.find("releases")) {
+        c.releaseMb = idText(releases->find("mb"));
+        c.releaseDiscogs = idText(releases->find("discogs"));
+    }
+    for (const Json &ch : listOf(d.find("changes"))) {
+        if (!isObject(&ch)) {
             skipped++;
             continue;
         }
-        NSDictionary *ch = item;
         TagStoredChange change;
         std::string source;
-        if (!getStringOrNull(ch[@"path"], change.path) || !getString(ch[@"field"], change.field) ||
-            !getString(ch[@"source"], source) || !getStringList(ch[@"value"], change.value)) {
+        if (!getStringOrNull(ch.find("path"), change.path) || !getString(ch.find("field"), change.field) ||
+            !getString(ch.find("source"), source) || !getStringList(ch.find("value"), change.value)) {
             skipped++;
             continue;
         }
@@ -275,85 +288,83 @@ void parseChoices(id value, TagStoredChoices &c, size_t &skipped) {
     }
 }
 
-bool parseEntry(NSDictionary *d, TagRelease &r, std::string &error, size_t &skipped) {
-    getStringOrNull(d[@"id"], r.id);
-    getStringOrNull(d[@"root_path"], r.rootPath);
-    getStringOrNull(d[@"release_dir"], r.releaseDir);
-    getStringOrNull(d[@"status"], r.status);
-    if (!getString(d[@"files_from"], r.filesFromRaw)) {
+bool parseEntry(const Json &d, TagRelease &r, std::string &error, size_t &skipped) {
+    getStringOrNull(d.find("id"), r.id);
+    getStringOrNull(d.find("root_path"), r.rootPath);
+    getStringOrNull(d.find("release_dir"), r.releaseDir);
+    getStringOrNull(d.find("status"), r.status);
+    if (!getString(d.find("files_from"), r.filesFromRaw)) {
         error = "tags entry has no files_from";
         return false;
     }
     r.filesFrom = r.filesFromRaw == "income"    ? TagFilesFrom::Income
                   : r.filesFromRaw == "library" ? TagFilesFrom::Library
                                                 : TagFilesFrom::Unknown;
-    parseSources(d[@"sources"], r);
-    NSDictionary *alignment = [d[@"alignment"] isKindOfClass:[NSDictionary class]] ? d[@"alignment"] : nil;
-    r.mbAlignment = alignmentFromKey(alignment[@"mb"]);
-    r.discogsAlignment = alignmentFromKey(alignment[@"discogs"]);
+    parseSources(d.find("sources"), r);
+    if (const Json *alignment = d.find("alignment")) {
+        r.mbAlignment = alignmentFromKey(alignment->find("mb"));
+        r.discogsAlignment = alignmentFromKey(alignment->find("discogs"));
+    }
 
-    if (![d[@"album"] isKindOfClass:[NSArray class]] || ![d[@"tracks"] isKindOfClass:[NSArray class]]) {
+    if (!isArray(d.find("album")) || !isArray(d.find("tracks"))) {
         error = "tags entry has no album or tracks array";
         return false;
     }
-    for (id item in (NSArray *)d[@"album"]) {
-        if (![item isKindOfClass:[NSDictionary class]]) {
+    for (const Json &a : listOf(d.find("album"))) {
+        if (!isObject(&a)) {
             skipped++;
             continue;
         }
-        NSDictionary *a = item;
         TagFieldRow row;
-        if (!getString(a[@"field"], row.field) || row.field.empty() || r.row("", row.field)) {
+        if (!getString(a.find("field"), row.field) || row.field.empty() || r.row("", row.field)) {
             skipped++;
             continue;
         }
-        getStringOrNull(a[@"alias"], row.alias);
-        bool good = [a[@"current"] isKindOfClass:[NSArray class]];
-        for (id g in arrayOf(a[@"current"])) {
+        getStringOrNull(a.find("alias"), row.alias);
+        bool good = isArray(a.find("current"));
+        for (const Json &g : listOf(a.find("current"))) {
             TagCurrentGroup group;
-            if (![g isKindOfClass:[NSDictionary class]] || !getStringList(g[@"value"], group.value) ||
-                !getStringList(g[@"paths"], group.paths)) {
+            if (!isObject(&g) || !getStringList(g.find("value"), group.value) ||
+                !getStringList(g.find("paths"), group.paths)) {
                 good = false;
                 break;
             }
             row.current.push_back(std::move(group));
         }
-        if (!good || !parseCandidates(a[@"candidates"], row.candidates, skipped)) {
+        if (!good || !parseCandidates(a.find("candidates"), row.candidates, skipped)) {
             skipped++;
             continue;
         }
         r.album.push_back(std::move(row));
     }
-    for (id item in (NSArray *)d[@"tracks"]) {
-        if (![item isKindOfClass:[NSDictionary class]]) {
+    for (const Json &t : listOf(d.find("tracks"))) {
+        if (!isObject(&t)) {
             skipped++;
             continue;
         }
-        NSDictionary *t = item;
         TagTrack track;
-        if (!getString(t[@"path"], track.path) || track.path.empty() || r.trackAt(track.path)) {
+        if (!getString(t.find("path"), track.path) || track.path.empty() || r.trackAt(track.path)) {
             skipped++;
             continue;
         }
-        track.disc = intOrZero(t[@"disc"]);
-        track.track = intOrZero(t[@"track"]);
-        track.writable = !isJsonBool(t[@"writable"]) || [t[@"writable"] boolValue];
-        for (id f in arrayOf(t[@"fields"])) {
-            if (![f isKindOfClass:[NSDictionary class]]) {
+        track.disc = intOrZero(t.find("disc"));
+        track.track = intOrZero(t.find("track"));
+        track.writable = t.find("writable") == nullptr || t.find("writable")->asBool() != false;
+        for (const Json &fd : listOf(t.find("fields"))) {
+            if (!isObject(&fd)) {
                 skipped++;
                 continue;
             }
-            NSDictionary *fd = f;
             TagFieldRow row;
             row.path = track.path;
             TagCurrentGroup group;
-            if (!getString(fd[@"field"], row.field) || row.field.empty() || track.field(row.field) ||
-                !getStringList(fd[@"current"], group.value) ||
-                !parseCandidates(fd[@"candidates"], row.candidates, skipped)) {
+            if (!getString(fd.find("field"), row.field) || row.field.empty() || track.field(row.field) ||
+                !getStringList(fd.find("current"), group.value) ||
+                !parseCandidates(fd.find("candidates"), row.candidates, skipped)) {
                 skipped++;
                 continue;
             }
-            getStringOrNull(fd[@"alias"], row.alias);
+            getStringOrNull(fd.find("alias"), row.alias);
             group.paths.push_back(track.path);
             row.current.push_back(std::move(group));
             row.writable = track.writable;
@@ -361,11 +372,11 @@ bool parseEntry(NSDictionary *d, TagRelease &r, std::string &error, size_t &skip
         }
         r.tracks.push_back(std::move(track));
     }
-    for (id item in arrayOf(d[@"not_writable"])) {
-        if (![item isKindOfClass:[NSDictionary class]]) continue;
+    for (const Json &item : listOf(d.find("not_writable"))) {
+        if (!isObject(&item)) continue;
         std::string path, reason;
-        if (!getString(item[@"path"], path)) continue;
-        getString(item[@"reason"], reason);
+        if (!getString(item.find("path"), path)) continue;
+        getString(item.find("reason"), reason);
         r.notWritable.emplace_back(path, reason);
         for (TagTrack &track : r.tracks) {
             if (track.path != path) continue;
@@ -374,19 +385,19 @@ bool parseEntry(NSDictionary *d, TagRelease &r, std::string &error, size_t &skip
             for (TagFieldRow &row : track.fields) row.writable = false;
         }
     }
-    parseChoices(d[@"choices"], r.choices, skipped);
-    for (id item in arrayOf(d[@"undo"])) {
-        if (![item isKindOfClass:[NSDictionary class]]) continue;
+    parseChoices(d.find("choices"), r.choices, skipped);
+    for (const Json &item : listOf(d.find("undo"))) {
+        if (!isObject(&item)) continue;
         TagUndoRecord u;
-        if (!getString(item[@"undo_id"], u.undoId)) continue;
-        getString(item[@"ts"], u.ts);
-        getString(item[@"state"], u.state);
-        u.tagChanges = intOrZero(item[@"tag_changes"]);
+        if (!getString(item.find("undo_id"), u.undoId)) continue;
+        getString(item.find("ts"), u.ts);
+        getString(item.find("state"), u.state);
+        u.tagChanges = intOrZero(item.find("tag_changes"));
         r.undo.push_back(std::move(u));
     }
-    for (id item in arrayOf(d[@"issues"])) {
+    for (const Json &item : listOf(d.find("issues"))) {
         std::string issue;
-        if (!getString(item, issue)) continue;
+        if (!getString(&item, issue)) continue;
         if (issue == "recovery_pending") r.recoveryPending = true;
         if (issue == "write_in_progress") r.writeInProgress = true;
         r.issues.push_back(std::move(issue));
@@ -409,6 +420,11 @@ std::string lastComponent(const std::string &path) {
 std::string capitalised(std::string text) {
     if (!text.empty() && text[0] >= 'a' && text[0] <= 'z') text[0] = char(text[0] - 'a' + 'A');
     return text;
+}
+
+// "07", "123". Not for negative numbers.
+std::string twoDigits(std::int64_t n) {
+    return (n < 10 ? "0" : "") + std::to_string(n);
 }
 
 std::string plural(size_t n, const char *one, const char *many) {
@@ -442,17 +458,19 @@ const TagStoredChange *storedChange(const TagStoredChoices &c, const std::string
     return nullptr;
 }
 
-NSArray *nsList(const TagValue &value) {
-    NSMutableArray *out = [NSMutableArray arrayWithCapacity:value.size()];
-    for (const std::string &s : value) {
-        NSString *ns = [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding];
-        [out addObject:ns ?: @""];
-    }
-    return out;
+// Text for the choices file. One that isn't UTF-8 is written empty.
+Json textJson(std::string_view value) {
+    std::string out = jl::text::isValidUtf8(value) ? std::string(value) : withStrayA9Replaced(value);
+    if (!jl::text::isValidUtf8(out)) out.clear();
+    if (out.starts_with("\uFEFF")) out.erase(0, 3);
+    return Json::string(std::move(out));
 }
 
-NSString *nsText(const std::string &s) {
-    return [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding] ?: @"";
+Json listJson(const TagValue &value) {
+    Json::Array out;
+    out.reserve(value.size());
+    for (const std::string &text : value) out.push_back(textJson(text));
+    return Json::array(std::move(out));
 }
 
 } // anonymous namespace
@@ -596,92 +614,84 @@ const TagTrack *TagRelease::trackAt(std::string_view path) const {
 }
 
 TagsParseResult parseTagsReply(const Json &json, const TagReleaseRef &want) {
-    const id data = foundationValue(json);
     TagsParseResult out;
-    @autoreleasepool {
-        if (![data isKindOfClass:[NSArray class]]) {
-            out.error = data == nil || data == [NSNull null] ? "tags data is null" : "tags data is not an array";
-            return out;
-        }
-        std::vector<NSDictionary *> entries;
-        for (id item in (NSArray *)data) {
-            if ([item isKindOfClass:[NSDictionary class]]) entries.push_back(item);
-        }
-        std::vector<NSDictionary *> matches;
-        if (!want.id.empty()) {
-            for (NSDictionary *e : entries) {
-                std::string id;
-                if (getString(e[@"id"], id) && id == want.id) matches.push_back(e);
-            }
-        } else if (!want.releaseDir.empty()) {
-            const std::string key = pathKey(want.releaseDir);
-            for (NSDictionary *e : entries) {
-                std::string dir;
-                if (getString(e[@"release_dir"], dir) && pathKey(dir) == key) matches.push_back(e);
-            }
-            if (matches.empty() && entries.size() == 1) matches = entries;
-        } else {
-            matches = entries;
-        }
-        const std::string what = !want.id.empty() ? want.id : !want.releaseDir.empty() ? want.releaseDir : "the release";
-        if (matches.empty()) {
-            out.error = "tags data has no entry for " + what;
-            return out;
-        }
-        if (matches.size() > 1) {
-            out.error = "tags data has " + std::to_string(matches.size()) + " entries for " + what;
-            return out;
-        }
-        out.ok = parseEntry(matches[0], out.release, out.error, out.skipped);
+    if (!isArray(&json)) {
+        out.error = json.isNull() ? "tags data is null" : "tags data is not an array";
+        return out;
     }
+    std::vector<const Json *> entries;
+    for (const Json &item : listOf(&json)) {
+        if (isObject(&item)) entries.push_back(&item);
+    }
+    std::vector<const Json *> matches;
+    if (!want.id.empty()) {
+        for (const Json *e : entries) {
+            std::string id;
+            if (getString(e->find("id"), id) && id == want.id) matches.push_back(e);
+        }
+    } else if (!want.releaseDir.empty()) {
+        const std::string key = pathKey(want.releaseDir);
+        for (const Json *e : entries) {
+            std::string dir;
+            if (getString(e->find("release_dir"), dir) && pathKey(dir) == key) matches.push_back(e);
+        }
+        if (matches.empty() && entries.size() == 1) matches = entries;
+    } else {
+        matches = entries;
+    }
+    const std::string what = !want.id.empty() ? want.id : !want.releaseDir.empty() ? want.releaseDir : "the release";
+    if (matches.empty()) {
+        out.error = "tags data has no entry for " + what;
+        return out;
+    }
+    if (matches.size() > 1) {
+        out.error = "tags data has " + std::to_string(matches.size()) + " entries for " + what;
+        return out;
+    }
+    out.ok = parseEntry(*matches[0], out.release, out.error, out.skipped);
     return out;
 }
 
 TagApplyReply parseTagApplyReply(const Json &json) {
-    const id data = foundationValue(json);
     TagApplyReply out;
-    @autoreleasepool {
-        if (![data isKindOfClass:[NSDictionary class]]) {
-            out.error = data == nil || data == [NSNull null] ? "tag-apply data is null" : "tag-apply data is not an object";
-            return out;
-        }
-        NSDictionary *d = data;
-        if (!getString(d[@"mode"], out.mode)) {
-            out.error = "tag-apply data has no mode";
-            return out;
-        }
-        getStringOrNull(d[@"id"], out.id);
-        getStringOrNull(d[@"root_path"], out.rootPath);
-        getStringOrNull(d[@"release_dir"], out.releaseDir);
-        getStringOrNull(d[@"recovered"], out.recovered);
-        getStringOrNull(d[@"undo_id"], out.undoId);
-        auto rows = [](id value, std::vector<TagApplyRow> &into) {
-            for (id item in arrayOf(value)) {
-                if (![item isKindOfClass:[NSDictionary class]]) continue;
-                NSDictionary *r = item;
-                TagApplyRow row;
-                if (!getString(r[@"field"], row.field)) continue;
-                if (r[@"path"] == nil || r[@"path"] == [NSNull null]) row.pathNull = true;
-                else if (!getString(r[@"path"], row.path)) continue;
-                getString(r[@"scope"], row.scope);
-                getString(r[@"source"], row.source);
-                getString(r[@"reason"], row.reason);
-                getStringList(r[@"before"], row.before);
-                getStringList(r[@"after"], row.after);
-                into.push_back(std::move(row));
-            }
-        };
-        rows(d[@"applied"], out.applied);
-        rows(d[@"skipped"], out.skipped);
-        if ([d[@"target_path"] isKindOfClass:[NSDictionary class]]) {
-            out.hasTargetPath = true;
-            getString(d[@"target_path"][@"before"], out.targetBefore);
-            getString(d[@"target_path"][@"after"], out.targetAfter);
-        }
-        getStringList(d[@"replaced_spellings"], out.replacedSpellings);
-        getStringList(d[@"issues"], out.issues);
-        out.ok = true;
+    if (!isObject(&json)) {
+        out.error = json.isNull() ? "tag-apply data is null" : "tag-apply data is not an object";
+        return out;
     }
+    if (!getString(json.find("mode"), out.mode)) {
+        out.error = "tag-apply data has no mode";
+        return out;
+    }
+    getStringOrNull(json.find("id"), out.id);
+    getStringOrNull(json.find("root_path"), out.rootPath);
+    getStringOrNull(json.find("release_dir"), out.releaseDir);
+    getStringOrNull(json.find("recovered"), out.recovered);
+    getStringOrNull(json.find("undo_id"), out.undoId);
+    auto rows = [](const Json *value, std::vector<TagApplyRow> &into) {
+        for (const Json &r : listOf(value)) {
+            TagApplyRow row;
+            if (!getString(r.find("field"), row.field)) continue;
+            const Json *path = r.find("path");
+            if (path == nullptr || path->isNull()) row.pathNull = true;
+            else if (!getString(path, row.path)) continue;
+            getString(r.find("scope"), row.scope);
+            getString(r.find("source"), row.source);
+            getString(r.find("reason"), row.reason);
+            getStringList(r.find("before"), row.before);
+            getStringList(r.find("after"), row.after);
+            into.push_back(std::move(row));
+        }
+    };
+    rows(json.find("applied"), out.applied);
+    rows(json.find("skipped"), out.skipped);
+    if (const Json *target = json.find("target_path"); isObject(target)) {
+        out.hasTargetPath = true;
+        getString(target->find("before"), out.targetBefore);
+        getString(target->find("after"), out.targetAfter);
+    }
+    getStringList(json.find("replaced_spellings"), out.replacedSpellings);
+    getStringList(json.find("issues"), out.issues);
+    out.ok = true;
     return out;
 }
 
@@ -694,10 +704,8 @@ std::string tagTrackLabel(const TagTrack &track) {
     }
     if (title.empty()) title = lastComponent(track.path);
     if (track.track <= 0) return title;
-    char number[32];
-    if (track.disc > 0) snprintf(number, sizeof number, "%d.%02d", track.disc, track.track);
-    else snprintf(number, sizeof number, "%02d", track.track);
-    return std::string(number) + "  " + title;
+    const std::string disc = track.disc > 0 ? std::to_string(track.disc) + "." : std::string();
+    return disc + twoDigits(track.track) + "  " + title;
 }
 
 std::vector<TagGroup> tagGroups(const TagRelease &r) {
@@ -894,9 +902,7 @@ std::string tagSourceLine(const TagRelease &r, TagSource source) {
     }
     line += name;
     if (s->search && s->hasDistance) {
-        char distance[32];
-        snprintf(distance, sizeof distance, "%.2f", s->distance);
-        line += std::string(", a search match at distance ") + distance;
+        line += ", a search match at distance " + jl::num::fixed(s->distance, 2).substr(0, 31);  // a distance is 0 to 1
     }
     const size_t total = r.tracks.size();
     switch (*alignmentOf(r, source)) {
@@ -1297,62 +1303,52 @@ TagChoicesFile TagReviewModel::choicesFile() const {
         out.error = "the reply named no files_from";
         return out;
     }
-    @autoreleasepool {
-        NSMutableArray *changes = [NSMutableArray array];
-        auto emit = [&](const TagFieldRow &row) {
-            const TagPick *p = pick(row.path, row.field);
-            if (!p) return;
-            if (!row.writable) {
-                out.leftOut++;
-                return;
+    Json::Array changes;
+    auto emit = [&](const TagFieldRow &row) {
+        const TagPick *p = pick(row.path, row.field);
+        if (!p) return;
+        if (!row.writable) {
+            out.leftOut++;
+            return;
+        }
+        Json change = Json::object();
+        change.set("field", textJson(row.field));
+        change.set("source", textJson(tagSourceKey(p->source)));
+        change.set("value", listJson(p->value));
+        if (row.album()) {
+            change.set("path", Json());
+            Json expect = Json::array();
+            for (const TagCurrentGroup &g : row.current) {
+                expect.push(Json::object({{"value", listJson(g.value)}, {"paths", listJson(g.paths)}}));
             }
-            NSMutableDictionary *ch = [NSMutableDictionary dictionary];
-            ch[@"field"] = nsText(row.field);
-            ch[@"source"] = nsText(tagSourceKey(p->source));
-            ch[@"value"] = nsList(p->value);
-            if (row.album()) {
-                ch[@"path"] = [NSNull null];
-                NSMutableArray *expect = [NSMutableArray array];
-                for (const TagCurrentGroup &g : row.current) {
-                    [expect addObject:@{@"value" : nsList(g.value), @"paths" : nsList(g.paths)}];
-                }
-                ch[@"expect"] = expect;
-            } else {
-                ch[@"path"] = nsText(row.path);
-                ch[@"expect"] = row.current.empty() ? @[] : nsList(row.current[0].value);
-            }
-            [changes addObject:ch];
-        };
-        for (const TagFieldRow &row : release_.album) emit(row);
-        for (const TagTrack &track : release_.tracks) {
-            for (const TagFieldRow &row : track.fields) emit(row);
+            change.set("expect", std::move(expect));
+        } else {
+            change.set("path", textJson(row.path));
+            change.set("expect", row.current.empty() ? Json::array() : listJson(row.current[0].value));
         }
-        for (const auto &[key, p] : picks_) {
-            if (!release_.row(p.path, p.field)) out.leftOut++;
-        }
-        out.changes = changes.count;
-        if (out.changes == 0) {
-            out.error = "no changes picked";
-            return out;
-        }
-        id mb = release_.mb.releaseId.empty() ? (id)[NSNull null] : nsText(release_.mb.releaseId);
-        id discogs = release_.discogs.releaseId.empty() ? (id)[NSNull null] : nsText(release_.discogs.releaseId);
-        NSDictionary *root = @{
-            @"files_from" : nsText(release_.filesFromRaw),
-            @"releases" : @{@"mb" : mb, @"discogs" : discogs},
-            @"changes" : changes,
-        };
-        NSError *error = nil;
-        NSData *json = [NSJSONSerialization dataWithJSONObject:root
-                                                       options:NSJSONWritingSortedKeys | NSJSONWritingWithoutEscapingSlashes
-                                                         error:&error];
-        if (!json) {
-            out.error = "the choices could not be written as JSON";
-            return out;
-        }
-        out.json.assign(static_cast<const char *>(json.bytes), json.length);
-        out.ok = true;
+        changes.push_back(std::move(change));
+    };
+    for (const TagFieldRow &row : release_.album) emit(row);
+    for (const TagTrack &track : release_.tracks) {
+        for (const TagFieldRow &row : track.fields) emit(row);
     }
+    for (const auto &[key, p] : picks_) {
+        if (!release_.row(p.path, p.field)) out.leftOut++;
+    }
+    out.changes = changes.size();
+    if (out.changes == 0) {
+        out.error = "no changes picked";
+        return out;
+    }
+    const auto releaseId = [](const std::string &id) { return id.empty() ? Json() : textJson(id); };
+    const Json root = Json::object({
+        {"files_from", textJson(release_.filesFromRaw)},
+        {"releases", Json::object({{"mb", releaseId(release_.mb.releaseId)},
+                                   {"discogs", releaseId(release_.discogs.releaseId)}})},
+        {"changes", Json::array(std::move(changes))},
+    });
+    out.json = writeJson(root, {.keys = jl::JsonWriteOptions::Keys::Apple, .escapeSlashes = false});
+    out.ok = true;
     return out;
 }
 
@@ -1398,8 +1394,8 @@ TagColumn tagStepCell(const TagFieldRow &row, const TagColumns &columns, TagColu
     const auto at = std::find(order.begin(), order.end(), from);
     if (at == order.end()) return TagColumn::Current;
     if (direction == 0) return from;
-    const long step = direction < 0 ? -1 : 1;
-    for (long i = long(at - order.begin()) + step; i >= 0 && i < long(order.size()); i += step) {
+    const std::ptrdiff_t step = direction < 0 ? -1 : 1;
+    for (std::ptrdiff_t i = at - order.begin() + step; i >= 0 && i < std::ssize(order); i += step) {
         const TagColumn c = order[size_t(i)];
         if (c == TagColumn::Current || row.candidate(tagColumnSource(c))) return c;
     }
@@ -1448,12 +1444,9 @@ std::string tagRememberNamesText(const std::vector<std::string> &names) {
 }
 
 std::string tagElapsedText(double seconds) {
-    const long total = seconds > 0 ? long(seconds) : 0;
-    const long h = total / 3600, m = (total / 60) % 60, s = total % 60;
-    char text[32];
-    if (h > 0) snprintf(text, sizeof text, "%ld:%02ld:%02ld", h, m, s);
-    else snprintf(text, sizeof text, "%ld:%02ld", m, s);
-    return text;
+    const std::int64_t total = seconds > 0 ? jl::num::toInt64(seconds) : 0;
+    const std::int64_t h = total / 3600, m = (total / 60) % 60, s = total % 60;
+    return h > 0 ? std::to_string(h) + ":" + twoDigits(m) + ":" + twoDigits(s) : std::to_string(m) + ":" + twoDigits(s);
 }
 
 std::string tagProgressText(std::string_view activity, double seconds, std::string_view detail) {
