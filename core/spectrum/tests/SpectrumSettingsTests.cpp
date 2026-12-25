@@ -110,6 +110,19 @@ TEST(oldKeysAreReadAndLeftAlone) {
     CHECK_EQ(getPeakFallDbPerSec(*store), kMaxPeakFallDbPerSec);
 }
 
+// The filter bank's bands have their own width, and bars show every bin.
+TEST(curveDetailIsForTheFftCurveOnly) {
+    const auto fraction = [](int analysis, int drawMode) {
+        const auto store = record::stored(
+            {{kKeyAnalysis, analysis}, {kKeyDrawMode, drawMode}, {kKeyCurveOctaveFraction, 6}});
+        return getEngineSettings(*store, 100).octaveFraction;
+    };
+    CHECK_EQ(fraction(AnalysisFft, DrawModeCurve), 6);
+    CHECK_EQ(fraction(AnalysisFilterBank, DrawModeCurve), 0);
+    CHECK_EQ(fraction(AnalysisFft, DrawModeBars), 0);
+    CHECK_EQ(fraction(AnalysisFilterBank, DrawModeBars), 0);
+}
+
 TEST(themesStoreTheirColours) {
     for (int i = 1; i < kThemeCount; ++i) {
         const auto store = makeMemorySettings();
