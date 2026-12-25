@@ -266,6 +266,24 @@ TEST(a_click_on_a_picture) {
     CHECK_EQ(w.view.take(), "");
 }
 
+TEST(another_source_s_text) {
+    World w;
+    w.panel->pickText(BiographySource::LastFm);                    // there is no page yet
+    CHECK_EQ(w.view.take(), "");
+    w.wikipedia(std::string(400, 'w'));
+    CHECK(w.after("Quiet Harbour").starts_with("PAGE Quiet Harbour: www"));
+    w.panel->pickText(BiographySource::LastFm);
+    CHECK_EQ(w.view.take(), kWhole);
+    w.panel->pickImage(1);
+    CHECK_EQ(w.view.take(), "lightbox http://f http://g at 1");
+    w.lastFm("Quiet Harbour", "New songs.");
+    w.pages->refresh(kId);                                         // it stays when the page changes
+    w.pass(9000);
+    CHECK_EQ(w.view.take(), "PAGE Quiet Harbour: New songs. http://f http://g");
+    w.after("");
+    CHECK(w.after("Quiet Harbour").starts_with("PAGE Quiet Harbour: www"));   // but not for the next artist, or this one later
+}
+
 TEST(the_artist_changes_while_the_lightbox_is_open) {
     World w;
     w.after("Quiet Harbour");

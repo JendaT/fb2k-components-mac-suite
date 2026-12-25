@@ -33,8 +33,6 @@ TEST(names_of_the_sources) {
     CHECK_EQ(sourceName(BiographySource::WikimediaCommons), "Wikimedia Commons");
     CHECK_EQ(sourceName(BiographySource::MusicBrainz), "MusicBrainz");
     CHECK_EQ(sourceName(static_cast<BiographySource>(99)), "Unknown");
-    CHECK_EQ(sourceLine(BiographySource::Wikipedia), "Source: Wikipedia");
-    CHECK_EQ(sourceLine(BiographySource::Unknown), "");
 }
 
 TEST(stored_numbers_of_the_images) {

@@ -10,6 +10,7 @@
 #import "../Core/ArtistImage.h"
 #import "../Core/ArtistImageCache.h"
 #import <QuartzCore/QuartzCore.h>
+#include "biography/CreditText.h"
 #include "biography/GalleryStrip.h"
 
 #pragma mark - Gallery Item View
@@ -17,6 +18,7 @@
 @interface ArtistGalleryItemView : NSView
 
 @property (nonatomic, strong, nullable) NSImage *image;
+@property (nonatomic, copy, nullable) NSString *caption;           // whose the image is, at its lower edge
 @property (nonatomic, assign) BOOL isLoading;
 @property (nonatomic, assign) NSUInteger index;
 @property (nonatomic, copy, nullable) NSURL *address;              // of the thumbnail; nil for a placeholder
@@ -87,6 +89,7 @@
             [[NSColor colorWithWhite:1.0 alpha:0.1] setFill];
             NSRectFillUsingOperation(bounds, NSCompositingOperationSourceOver);
         }
+        [self drawCaption];
     } else if (!self.isLoading) {
         // Empty placeholder
         [[NSColor tertiaryLabelColor] setFill];
@@ -100,6 +103,18 @@
     }
 }
 
+- (void)drawCaption {
+    if (self.caption.length == 0) return;
+    NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
+    style.lineBreakMode = NSLineBreakByTruncatingTail;
+    NSDictionary *attributes = @{NSFontAttributeName: [NSFont systemFontOfSize:9], NSForegroundColorAttributeName: NSColor.whiteColor,
+                                 NSParagraphStyleAttributeName: style};
+    const jl::Size size = jl::size(self.bounds.size);
+    [[NSColor colorWithWhite:0.0 alpha:0.6] setFill];
+    NSRectFillUsingOperation(jl::cg(jl::biography::captionBand(size)), NSCompositingOperationSourceOver);
+    [self.caption drawInRect:jl::cg(jl::biography::captionText(size, [self.caption sizeWithAttributes:attributes].height)) withAttributes:attributes];
+}
+
 - (void)drawImage:(NSImage *)image inRect:(NSRect)rect {
     NSSize imageSize = image.size;
     if (imageSize.width == 0 || imageSize.height == 0) return;
@@ -110,6 +125,12 @@
              fromRect:sourceRect
             operation:NSCompositingOperationSourceOver
              fraction:1.0];
+}
+
+- (BOOL)accessibilityPerformPress {
+    if (!self.onTap) return NO;
+    self.onTap(self.index);
+    return YES;
 }
 
 - (void)startShimmer {
@@ -310,6 +331,11 @@ static jl::MonoTime now() { return std::chrono::nanoseconds(clock_gettime_nsec_n
         itemView.index = i;
         itemView.address = address;
         itemView.isLoading = NO;
+        const jl::biography::ArtistImage &image = self.images[i].core;
+        itemView.caption = jl::ns(jl::biography::tileCredit(image));
+        itemView.toolTip = jl::ns(jl::biography::plain(jl::biography::imageCredit(image)));
+        itemView.accessibilityElement = YES;
+        itemView.accessibilityLabel = jl::ns(jl::biography::spokenCredit(image, i, self.images.count));
 
         // Set tap handler
         itemView.onTap = ^(NSUInteger index) {

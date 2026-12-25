@@ -16,6 +16,7 @@
 #import "../src/Core/ArtistImageCache.h"
 #import "../src/UI/ArtistGalleryView.h"
 #import "../src/UI/BiographyContentView.h"
+#import "../src/UI/BiographyCreditView.h"
 #import "../src/UI/BiographyEmptyView.h"
 #import "../src/UI/BiographyErrorView.h"
 #import "../src/UI/BiographyLoadingView.h"
@@ -91,6 +92,7 @@ static NSMutableArray<NSValue *> *g_points;
 static NSMutableArray<NSDictionary *> *g_texts;
 static NSMutableArray<NSNumber *> *g_whites;    // the alpha of each translucent white that was made
 static NSMutableArray<NSValue *> *g_icons;
+static NSMutableArray<NSString *> *g_captions;
 static NSRect g_imageTo, g_imageFrom;
 
 @interface NotingImage : NSImage
@@ -144,6 +146,7 @@ static void noteDrawing() {
         return white(self, @selector(colorWithWhite:alpha:), w, alpha);
     }));
     replace(NSImage.class, @selector(drawInRect:), ^(NSImage *self, NSRect to) { [g_icons addObject:[NSValue valueWithRect:to]]; });
+    replace(NSString.class, @selector(drawInRect:withAttributes:), ^(NSString *self, NSRect, NSDictionary *) { [g_captions addObject:self]; });
     replace(NSString.class, @selector(drawAtPoint:withAttributes:), ^(NSString *self, NSPoint p, NSDictionary *attributes) {
         [g_texts addObject:@{@"text": self, @"at": [NSValue valueWithPoint:p],
                              @"size": [NSValue valueWithSize:[self sizeWithAttributes:attributes]],
@@ -157,6 +160,7 @@ static void draw(NSView *view) {
     g_texts = [NSMutableArray array];
     g_whites = [NSMutableArray array];
     g_icons = [NSMutableArray array];
+    g_captions = [NSMutableArray array];
     g_imageTo = g_imageFrom = NSZeroRect;
     NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr pixelsWide:8 pixelsHigh:8
         bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
@@ -207,6 +211,10 @@ static NSString *workedOut(NSString *kind, const Numbers &in) {
         const double y = h - (h - (in[3] + 8 + in[5])) / 2 - in[3];
         const Numbers out = {(w - in[2]) / 2, y, in[2], in[3], (w - in[4]) / 2, y - 8 - in[5], in[4], in[5]};
         return line(kind, in, out);
+    }
+    if ([kind isEqualToString:@"panel"]) {
+        const double bar = 8 + (in[2] > 0 ? in[2] + 4 : 0) + (in[3] != 0 ? 26 : 0) + 8;
+        return line(kind, in, numbers(asFrame(0, 0, w, bar), asFrame(0, h - in[4], w, in[4]), asFrame(0, bar, w, h - bar - in[4])));
     }
     if ([kind isEqualToString:@"bar"]) {
         double y = h - 8;
@@ -316,16 +324,18 @@ static void observeContent() {
             [view layout];
 
             const NSRect bar = frameOf(view, @"bottomBar"), gallery = view.galleryView.frame;
+            const bool credited = parts & 3;                       // the tags have one too
+            const NSRect source = frameOf(view, @"creditView"), row = frameOf(view, @"tagsScrollView");
+            check(!credited || source.size.height < 16 || area.width <= 100, @"one line if there is room");
             Numbers in = numbers(area);
-            in.insert(in.end(), {parts & 1 ? 1. : 0., parts & 2 ? 1. : 0., parts & 4 ? 120. : 0.});
+            in.insert(in.end(), {credited ? MAX(14, source.size.height) : 0., parts & 2 ? 1. : 0., parts & 4 ? 120. : 0.});
             Numbers out = numbers(bar, gallery, frameOf(view, @"scrollView"));
             note(@"panel", in, out);
 
-            const NSRect source = frameOf(view, @"sourceLabel"), row = frameOf(view, @"tagsScrollView");
             in = numbers(bar.size);
-            in.insert(in.end(), {parts & 1 ? source.size.height : -1, parts & 2 ? 1. : 0.});
+            in.insert(in.end(), {credited ? source.size.height : -1, parts & 2 ? 1. : 0.});
             out = {};
-            if (parts & 1) add(out, source);
+            if (credited) add(out, source);
             if (parts & 2) add(out, row);
             note(@"bar", in, out);
             check([[[view valueForKey:@"tagsStack"] arrangedSubviews] count] == (parts & 2 ? 10u : 0u), @"ten tags at most");
@@ -338,7 +348,7 @@ static void observeContent() {
 static void observeArticle() {
     struct Case { NSString *name, *text; BiographySource source; NSString *shown; NSColor *colour; NSString *line; };
     const Case cases[] = {
-        {@"Ørjan 🦊", @"Slow songs.", BiographySource::Wikipedia, @"Slow songs.", NSColor.secondaryLabelColor, @"Source: Wikipedia"},
+        {@"Ørjan 🦊", @"Slow songs.", BiographySource::Wikipedia, @"Slow songs.", NSColor.secondaryLabelColor, @"Text: Wikipedia"},
         {@"Ørjan 🦊", nil, BiographySource::Unknown, @"No biography available.", NSColor.tertiaryLabelColor, nil},
     };
     for (const Case &c : cases) {
@@ -355,9 +365,114 @@ static void observeArticle() {
         check(![[text attribute:NSFontAttributeName atIndex:gap effectiveRange:nil] isEqual:[NSFont boldSystemFontOfSize:16]], @"the gap has the text system's font");
         check([[text attribute:NSFontAttributeName atIndex:body effectiveRange:nil] isEqual:[NSFont systemFontOfSize:13]], @"the text's font");
         check([[text attribute:NSForegroundColorAttributeName atIndex:body effectiveRange:nil] isEqual:c.colour], @"the text's colour");
-        NSTextField *source = [view valueForKey:@"sourceLabel"];
-        check(source.hidden == (c.line == nil) && (!c.line || [source.stringValue isEqual:c.line]), @"the line with the source");
+        NSTextView *credit = [view valueForKey:@"creditView"];
+        check(credit.hidden == (c.line == nil) && (!c.line || [credit.string isEqual:c.line]), @"the line with the source");
     }
+}
+
+#pragma mark - Credits
+
+static NSMutableArray<NSString *> *g_opened;                       // in the browser
+static NSMenu *g_menu;                                             // the last one that popped up
+
+static void noteOpening() {
+    g_opened = [NSMutableArray array];
+    replace(NSWorkspace.class, @selector(openURL:), ^BOOL(id, NSURL *url) { [g_opened addObject:url.absoluteString]; return YES; });
+    replace(NSMenu.class, @selector(popUpMenuPositioningItem:atLocation:inView:), ^BOOL(NSMenu *menu, NSMenuItem *, NSPoint, NSView *) { g_menu = menu; return YES; });
+}
+
+static NSEvent *mouse(NSEventType type, NSPoint at);
+static NSWindow *windowWith(NSView *view);
+
+/// Where these words stand, in the window.
+static NSPoint placeOf(BiographyCreditView *credit, NSString *words) {
+    const NSRange glyphs = [credit.layoutManager glyphRangeForCharacterRange:[credit.string rangeOfString:words] actualCharacterRange:nil];
+    const NSRect place = [credit.layoutManager boundingRectForGlyphRange:NSMakeRange(glyphs.location, 1) inTextContainer:credit.textContainer];
+    return [credit convertPoint:NSMakePoint(NSMidX(place), NSMidY(place)) toView:nil];
+}
+static void click(BiographyCreditView *credit, NSString *pressed, NSString *released) {
+    [credit mouseDown:mouse(NSEventTypeLeftMouseDown, placeOf(credit, pressed))];
+    [credit mouseUp:mouse(NSEventTypeLeftMouseUp, placeOf(credit, released))];
+}
+
+@interface NotingDelegate : NSObject <BiographyContentViewDelegate>
+@property (nonatomic) int picked;
+@end
+@implementation NotingDelegate
+- (void)contentView:(BiographyContentView *)view didPickTextOf:(BiographySource)source { self.picked = static_cast<int>(source); }
+@end
+
+static NSString *const kPowered = @"powered by AudioScrobbler and Last.fm";
+
+static void testCredit() {
+    BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 220, 400)];
+    NSWindow *window = windowWith(view);
+    BiographyCreditView *credit = [view valueForKey:@"creditView"];
+    NotingDelegate *delegate = [[NotingDelegate alloc] init];
+    view.delegate = delegate;
+    jl::biography::ArtistPage data{.who = {.name = "Quiet Harbour"}, .tags = {"ambient"}, .lastFmUrl = "https://last.example/quiet"};
+    show(view, data);
+    check(!credit.hidden && [credit.string isEqual:[@"Tags " stringByAppendingString:kPowered]], @"Last.fm is named for its tags alone");
+    click(credit, @"powered", @"Last.fm");
+    check([g_opened isEqual:@[@"https://last.example/quiet"]], @"and linked");
+
+    data.texts = {{.source = BiographySource::LastFm, .text = "Slow songs.", .credit = {.pageUrl = data.lastFmUrl}}};
+    show(view, data);
+    check([credit.string isEqual:[@"Text: Last.fm \u00B7 " stringByAppendingString:kPowered]], @"and for its text");
+    data.texts.insert(data.texts.begin(), {.source = BiographySource::Wikipedia, .text = "A band.",
+                                           .credit = {.licence = "CC BY-SA 4.0", .licenceUrl = "https://licence.example/", .pageUrl = "https://wiki.example/"}});
+    show(view, data);
+    const NSRect frame = credit.frame, text = [credit.layoutManager usedRectForTextContainer:credit.textContainer];
+    check(frame.size.width == 196 && NSMaxX(text) <= 196 && frame.size.height >= text.size.height && frame.size.height > 20, @"a long one wraps");
+    check(NSContainsRect([[view valueForKey:@"bottomBar"] bounds], frame), @"and is never cut");
+    [g_opened removeAllObjects];
+    click(credit, @"CC BY", @"SA 4.0");
+    click(credit, @"Text", @"Text");
+    click(credit, @"CC BY", @"powered");
+    check([g_opened isEqual:@[@"https://licence.example/"]], @"only a click that begins and ends on the link");
+    check(!credit.acceptsFirstResponder, @"it leaves the keyboard alone");
+
+    // The source's name opens the menu.
+    g_menu = nil;
+    click(credit, @"Wikipedia", @"Wikipedia");
+    check([[g_menu.itemArray valueForKey:@"title"] isEqual:(@[@"Last.fm", @"Wikipedia", @"", @"Open Source Page"])], @"the texts there are");
+    check(g_menu.itemArray[1].state == NSControlStateValueOn, @"the one that shows");
+    [g_menu performActionForItemAtIndex:0];
+    check(delegate.picked == static_cast<int>(BiographySource::LastFm), @"another one");
+    [g_menu performActionForItemAtIndex:3];
+    check([g_opened.lastObject isEqual:@"https://wiki.example/"], @"or the page of this one");
+    (void)window;
+}
+
+static jl::biography::ArtistImage photo(std::string author) {
+    return {.url = "https://img.example/p", .source = BiographySource::WikimediaCommons,
+            .credit = {.author = std::move(author), .licence = "CC BY-SA 4.0", .licenceUrl = "https://licence.example/", .pageUrl = "https://commons.example/"}};
+}
+
+static void testTileCredits() {
+    ArtistGalleryView *strip = [[ArtistGalleryView alloc] initWithFrame:NSMakeRect(0, 0, 320, 120)];
+    strip.images = @[[[ArtistImage alloc] initWithCore:photo("Itokyl")],
+                     [[ArtistImage alloc] initWithCore:{.url = "https://img.example/f", .source = BiographySource::FanartTv}]];
+    NSArray<NSView *> *items = [strip valueForKey:@"itemViews"];
+    NSArray *captions = @[@"Itokyl \u00B7 CC BY-SA 4.0", @"Fanart.tv"];
+    for (NSUInteger i = 0; i < 2; i++) {
+        draw(items[i]);
+        check(g_captions.count == 0, @"no picture, no caption");
+        [items[i] setValue:[[NotingImage alloc] initWithSize:NSMakeSize(500, 300)] forKey:@"image"];
+        draw(items[i]);
+        check([g_captions isEqual:@[captions[i]]], @"each picture has its caption");
+    }
+    check([items[0].toolTip isEqual:@"Photo: Itokyl \u00B7 CC BY-SA 4.0 \u00B7 Wikimedia Commons"], @"all of it under the mouse");
+    check(items[0].isAccessibilityElement && [items[0].accessibilityLabel isEqual:@"Picture 1 of 2, photo by Itokyl, CC BY-SA 4.0, Wikimedia Commons"], @"and for VoiceOver");
+
+    // The same picture whose credit was renewed.
+    BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 320, 400)];
+    jl::biography::ArtistPage data = page(0);
+    for (const char *author : {"", "Itokyl"}) {
+        data.images = {photo(author)};
+        show(view, data);
+    }
+    check([[[view.galleryView valueForKey:@"itemViews"][0] toolTip] containsString:@"Itokyl"], @"the strip follows");
 }
 
 #pragma mark - Gallery strip
@@ -660,6 +775,35 @@ static void observeLightbox() {
     }
 }
 
+static void testLightboxCredit() {
+    g_waiting = [NSMutableArray array];
+    NSArray *images = @[[[ArtistImage alloc] initWithCore:photo("Itokyl")], [[ArtistImage alloc] initWithCore:photo("")]];
+    LightboxWindowController *box = [[LightboxWindowController alloc] initWithImages:images initialIndex:0];
+    NSView *view = [box valueForKey:@"lightboxView"];
+    [box.window setFrame:NSMakeRect(0, 0, 1440, 900) display:NO];
+    BiographyCreditView *credit = [view valueForKey:@"creditView"];
+    __block int closed = 0;
+    [view setValue:^{ closed++; } forKey:@"onBackgroundClick"];
+    [view layoutSubtreeIfNeeded];
+    check(credit.hidden, @"no picture yet, no credit");
+    g_waiting[0]([[NotingImage alloc] initWithSize:NSMakeSize(640, 480)], ArtistImageOutcomeThere);
+    [view layoutSubtreeIfNeeded];
+    draw(view);
+    check(!credit.hidden && [credit.string isEqual:@"Photo: Itokyl \u00B7 CC BY-SA 4.0 \u00B7 Wikimedia Commons"], @"the picture's credit");
+    check(NSMaxY(credit.frame) == NSMinY(g_imageTo) - 8 && credit.frame.size.height > 10, @"right under it");
+    check([view.accessibilityLabel hasSuffix:@"Picture 1 of 2, photo by Itokyl, CC BY-SA 4.0, Wikimedia Commons"], @"and for VoiceOver");
+    [g_opened removeAllObjects];
+    click(credit, @"Wikimedia", @"Commons");
+    [view mouseDown:mouse(NSEventTypeLeftMouseDown, [credit convertPoint:NSMakePoint(3, 3) toView:nil])];
+    check([g_opened isEqual:@[@"https://commons.example/"]] && closed == 0, @"a click on it opens the page and doesn't close the window");
+    [box showNextImage];
+    [view layoutSubtreeIfNeeded];
+    check(credit.hidden, @"the next one loads");
+    g_waiting.lastObject([[NotingImage alloc] initWithSize:NSMakeSize(640, 480)], ArtistImageOutcomeThere);
+    [view layoutSubtreeIfNeeded];
+    check(!credit.hidden && [credit.string hasPrefix:@"Photo: Unknown author"], @"and has its own");
+}
+
 static void testLightboxNavigation() {
     g_loads = [NSMutableArray array];
     g_waiting = [NSMutableArray array];
@@ -715,6 +859,7 @@ int main(int argc, const char *argv[]) {
         [NSApplication sharedApplication];
         noteDrawing();
         noteTimers();
+        noteOpening();
         g_lines = [NSMutableArray array];
         testTexts();
         observeStatusViews();
@@ -725,9 +870,12 @@ int main(int argc, const char *argv[]) {
         testTextKeepsItsPlace();
         testThumbnails();
         testThumbnailsThatFail();
+        testCredit();
+        testTileCredits();
         testNarrowPanel();
         observeLightbox();
         testLightboxNavigation();
+        testLightboxCredit();
 
         NSString *path = @JL_FIXTURES "/layouts.txt";
         if (argc > 1 && strcmp(argv[1], "--record") == 0) {

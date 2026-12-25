@@ -23,10 +23,12 @@ public:
     void setTrack(const std::optional<ArtistQuery>& track);
     void retry();                                                  // asks everybody again
     void pickImage(std::size_t index);                             // a click in the strip
+    void pickText(BiographySource source);                         // shown first until another artist comes, if the source has a text
 
 private:
     void lookUp();
     void told(const ArtistPage& page);
+    void showPage();
     void showLoading();
     void showMessage(const std::string& text, bool retry);
 
@@ -37,7 +39,8 @@ private:
     std::optional<ArtistQuery> track_;                             // the one that is shown or looked up
     std::string key_;                                              // as pages_ knows it, empty until it has told something
     enum class Shown { Before, Loading, Page, Message } shown_ = Shown::Before;   // of this artist. Before: what was there still is
-    std::vector<ArtistImage> images_;                              // in the strip
+    std::optional<ArtistPage> page_;                               // while one is shown, as pages_ told it
+    BiographySource textOf_ = BiographySource::Unknown;            // which the user picked
     TimerToken settle_, spinner_, interest_;
 };
 JL_COMPONENT_END

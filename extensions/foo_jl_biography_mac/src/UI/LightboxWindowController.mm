@@ -8,8 +8,10 @@
 #import "LightboxWindowController.h"
 #import "Bridge.h"
 #import "../Core/ArtistImage.h"
+#import "BiographyCreditView.h"
 #import "../Core/ArtistImageCache.h"
 #import <Carbon/Carbon.h>  // QUAL-4: For named key codes (kVK_*)
+#include "biography/CreditText.h"
 #include "biography/Lightbox.h"
 
 using jl::biography::LightboxAction;
@@ -17,6 +19,7 @@ using jl::biography::LightboxAction;
 // UI Constants
 static const CGFloat kBackgroundAlpha = 0.85;
 static const CGFloat kCounterFontSize = 14.0;
+static const CGFloat kCreditFontSize = 12.0;
 
 /// A borderless window doesn't become key by itself, and then no key would arrive.
 @interface BiographyLightboxPanel : NSPanel
@@ -39,6 +42,11 @@ static const CGFloat kCounterFontSize = 14.0;
 @property (nonatomic, assign) BOOL showRightArrow;
 @property (nonatomic, copy, nullable) NSString *counterText;
 
+@property (nonatomic, copy, nullable) NSString *spokenText;        // which picture it is and whose
+@property (nonatomic, strong, readonly) BiographyCreditView *creditView;
+
+- (void)setCredit:(const std::vector<jl::biography::LinkRun> &)credit;
+
 @property (nonatomic, copy, nullable) void (^onLeftClick)(void);
 @property (nonatomic, copy, nullable) void (^onRightClick)(void);
 @property (nonatomic, copy, nullable) void (^onBackgroundClick)(void);
@@ -54,6 +62,11 @@ static const CGFloat kCounterFontSize = 14.0;
 - (instancetype)initWithFrame:(NSRect)frameRect {
     self = [super initWithFrame:frameRect];
     if (self) {
+        _creditView = [[BiographyCreditView alloc] initWithFrame:NSZeroRect];
+        [_creditView setTextColor:[NSColor colorWithWhite:0.8 alpha:1.0] linkColor:NSColor.whiteColor size:kCreditFontSize alignment:NSTextAlignmentCenter];
+        _creditView.hidden = YES;
+        [self addSubview:_creditView];
+
         NSTrackingArea *trackingArea = [[NSTrackingArea alloc]
                                         initWithRect:self.bounds
                                         options:NSTrackingMouseMoved | NSTrackingActiveInKeyWindow | NSTrackingInVisibleRect
@@ -78,7 +91,32 @@ static const CGFloat kCounterFontSize = 14.0;
 }
 
 - (NSString *)accessibilityLabel {
-    return [NSString stringWithFormat:@"Lightbox image viewer. %@", self.counterText ?: @""];
+    return [NSString stringWithFormat:@"Lightbox image viewer. %@", self.spokenText ?: self.counterText ?: @""];
+}
+
+- (void)setImage:(NSImage *)image {
+    _image = image;
+    self.needsLayout = YES;
+}
+
+- (void)setCredit:(const std::vector<jl::biography::LinkRun> &)credit {
+    [self.creditView showRuns:credit];
+    self.needsLayout = YES;
+}
+
+- (void)layout {
+    [super layout];
+    [self updateLayout];
+    self.creditView.hidden = _layout.credit().empty();
+    self.creditView.frame = jl::cg(_layout.credit());
+}
+
+- (void)updateLayout {
+    const jl::Size area = jl::size(self.bounds.size);
+    std::optional<jl::Size> image, credit;
+    if (self.image) image = jl::size(self.image.size);
+    if (self.creditView.string.length > 0) credit = jl::size([self.creditView sizeForWidth:jl::biography::LightboxLayout::creditWidth(area)]);
+    _layout.update(area, image, credit);
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
@@ -90,9 +128,7 @@ static const CGFloat kCounterFontSize = 14.0;
     [[NSColor colorWithWhite:0.0 alpha:kBackgroundAlpha] setFill];
     NSRectFill(bounds);
 
-    std::optional<jl::Size> imageSize;
-    if (self.image) imageSize = jl::size(self.image.size);
-    _layout.update(jl::size(bounds.size), imageSize);
+    [self updateLayout];
 
     if (self.image) {
         [self.image drawInRect:jl::cg(_layout.image())
@@ -183,6 +219,7 @@ static const CGFloat kCounterFontSize = 14.0;
         case LightboxAction::Close:
             NSLog(@"[Lightbox] Background clicked - closing");
             break;
+        case LightboxAction::Credit:
         case LightboxAction::None:
             NSLog(@"[Lightbox] Image clicked - no action");
             break;
@@ -210,7 +247,7 @@ static const CGFloat kCounterFontSize = 14.0;
         case LightboxAction::Previous: callback = self.onLeftClick; break;
         case LightboxAction::Next: callback = self.onRightClick; break;
         case LightboxAction::Close: callback = self.onBackgroundClick; break;
-        case LightboxAction::None: break;
+        case LightboxAction::Credit: case LightboxAction::None: break;
     }
     if (callback) callback();
 }
@@ -331,6 +368,11 @@ static const CGFloat kCounterFontSize = 14.0;
     self.lightboxView.showLeftArrow = _position.hasPrevious();
     self.lightboxView.showRightArrow = _position.hasNext();
     self.lightboxView.counterText = jl::ns(_position.counter());
+    if (self.currentIndex < self.images.count) {
+        const jl::biography::ArtistImage &image = self.images[self.currentIndex].core;
+        [self.lightboxView setCredit:jl::biography::imageCredit(image)];
+        self.lightboxView.spokenText = jl::ns(jl::biography::spokenCredit(image, self.currentIndex, self.imageCount));
+    }
     [self.lightboxView setNeedsDisplay:YES];
 }
 

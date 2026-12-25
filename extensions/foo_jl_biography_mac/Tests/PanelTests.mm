@@ -11,6 +11,7 @@
 #import "../src/Core/ArtistImage.h"
 #import "../src/Core/ArtistImageCache.h"
 #import "../src/UI/ArtistGalleryView.h"
+#import "../src/UI/BiographyContentView.h"
 #import "../src/UI/LightboxWindowController.h"
 #import "FakeServer.h"
 #include "fb2k/SdkServices.h"
@@ -101,7 +102,7 @@ static NSString *shown(NSViewController *panel) {
         else if ([kind isEqual:@"BiographyErrorView"]) [all addObject:[@"error: " stringByAppendingString:text(view, @"messageLabel")]];
         else if ([kind isEqual:@"BiographyContentView"]) {
             NSString *article = [[[view valueForKey:@"textView"] string] stringByReplacingOccurrencesOfString:@"\n\n" withString:@" | "];
-            [all addObject:[NSString stringWithFormat:@"%@ | %@ | %@", article, text(view, @"sourceLabel"), stripOf(view)]];
+            [all addObject:[NSString stringWithFormat:@"%@ | %@ | %@", article, [[view valueForKey:@"creditView"] isHidden] ? @"" : [[view valueForKey:@"creditView"] string], stripOf(view)]];
         } else [all addObject:kind];
     }
     return [all componentsJoinedByString:@" + "];
@@ -187,7 +188,7 @@ static void testOneArtist() {
     same(shown(panel), kNothing, @"nothing changes inside the callback");
     pause_(0.05);
     same(shown(panel), kNothing, @"nor for a moment after it");
-    NSString *whole = @"Quiet Harbour | Slow songs. | Source: Last.fm | strip Quiet Harbour.jpg";
+    NSString *whole = @"Quiet Harbour | Slow songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip Quiet Harbour.jpg";
     shows(panel, whole, @"text and pictures");
     NSString *everybody = @"audiodb audiodb deezer fanarttv id lastfm links";
     waitUntil(^BOOL { return [asked() isEqual:everybody]; }, @"what is asked");
@@ -219,6 +220,24 @@ static void testOneArtist() {
     same(g_boxes, (@[@"Quiet Harbour.jpg from 0", @"Quiet Harbour.jpg from 0"]), @"once more after it was closed");
     stop();
     shows(panel, kNothing, @"stopped again");
+}
+
+/// Another source's text, from the menu of the credit.
+static void testTexts() {
+    NSViewController *panel = newPanel();
+    NSMutableDictionary *all = [services(@"Two Texts", @"Slow songs.") mutableCopy];
+    all[@"audiodb"] = @{@"body": @R"({"artists": [{"idArtist": "7", "strArtist": "Two Texts", "strBiographyEN": "Other words."}]})"};
+    serve(all);
+    player()->on_playback_new_track(by("Two Texts"));
+    NSString *first = @"Two Texts | Slow songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip Two Texts.jpg";
+    shows(panel, first, @"Last.fm's text");
+    BiographyContentView *content = (BiographyContentView *)viewOf(panel, @"BiographyContentView");
+    [content.delegate contentView:content didPickTextOf:jl::biography::BiographySource::AudioDb];
+    shows(panel, @"Two Texts | Other words. | Text: TheAudioDB | strip Two Texts.jpg", @"the other one");
+    [content.delegate contentView:content didPickTextOf:jl::biography::BiographySource::LastFm];
+    same(shown(panel), first, @"and back");
+    stop();
+    shows(panel, kNothing, @"stopped");
 }
 
 /// Which track counts, and what of it.
@@ -371,7 +390,7 @@ static void testFailures() {
     serve(services(@"Loud Mountain", @"Loud songs."));
     [[viewOf(panel, @"BiographyErrorView") valueForKey:@"retryButton"] performClick:nil];
     same(shown(panel), @"loading: Loading biography for Loud Mountain...", @"Try Again loads at once");
-    NSString *whole = @"Loud Mountain | Loud songs. | Source: Last.fm | strip Loud Mountain.jpg";
+    NSString *whole = @"Loud Mountain | Loud songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip Loud Mountain.jpg";
     shows(panel, whole, @"after Try Again");
     waitUntil(^BOOL { return [asked() isEqual:@"audiodb audiodb deezer fanarttv id lastfm links"]; }, @"everybody is asked again");
     pause_(0.3);
@@ -384,12 +403,12 @@ static void testFailures() {
     player()->on_playback_new_track(by("Loud Mountain"));
     waitUntil(^BOOL { return [shown(panel) hasPrefix:@"Loud Mountain\nSaved on "]; }, @"says that it is old");
     // The pictures are looked for once it is known who the artist is.
-    waitUntil(^BOOL { return [shown(panel) hasSuffix:@" | Loud songs. | Source: Last.fm | strip Loud Mountain.jpg"]; }, @"but shows");
+    waitUntil(^BOOL { return [shown(panel) hasSuffix:@" | Loud songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip Loud Mountain.jpg"]; }, @"but shows");
 
     // It returns.
     serve(services(@"Loud Mountain", @"New songs."));
     setOnline(YES);
-    shows(panel, @"Loud Mountain | New songs. | Source: Last.fm | strip Loud Mountain.jpg", @"without a click");
+    shows(panel, @"Loud Mountain | New songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip Loud Mountain.jpg", @"without a click");
 
     NSDictionary *allFail = @{@"lastfm": kFailed, @"id": kFailed, @"audiodb": kFailed, @"deezer": kFailed};
     serve(allFail);
@@ -401,13 +420,13 @@ static void testFailures() {
     some[@"lastfm"] = lastFm(@"Plain One", @"", @"Plain songs.");
     serve(some);
     player()->on_playback_new_track(by("Plain One"));
-    shows(panel, @"Plain One\nMatched by name only | Plain songs. | Source: Last.fm | no strip", @"the strip goes if no source answers");
+    shows(panel, @"Plain One\nMatched by name only | Plain songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | no strip", @"the strip goes if no source answers");
     serve(@{@"lastfm": lastFm(@"Bare One", kId, @"Bare songs."), @"id": onlyOne(@"Bare One")});
     player()->on_playback_new_track(by("Bare One"));
-    shows(panel, @"Bare One | Bare songs. | Source: Last.fm | no strip", @"and if they have none");
+    shows(panel, @"Bare One | Bare songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | no strip", @"and if they have none");
     serve(@{@"lastfm": lastFm(@"Slow One", kId, @"Slow songs."), @"id": onlyOne(@"Slow One"), @"fanarttv": @{@"hold": @YES}});
     player()->on_playback_new_track(by("Slow One"));
-    shows(panel, @"Slow One | Slow songs. | Source: Last.fm | strip loads", @"while the pictures load");
+    shows(panel, @"Slow One | Slow songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip loads", @"while the pictures load");
     stop();
     shows(panel, kNothing, @"stopped while they load");
 }
@@ -462,7 +481,7 @@ static void testTwoPanels() {
         NSViewController *second = newPanel();
         serve(services(@"Both", @"x"));
         player()->on_playback_new_track(by("Both"));
-        NSString *both = @"Both | x | Source: Last.fm | strip Both.jpg";
+        NSString *both = @"Both | x | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip Both.jpg";
         shows(second, both, @"one panel");
         shows(panel, both, @"and the other");
         waitUntil(^BOOL { return [asked() isEqual:@"audiodb audiodb deezer fanarttv id lastfm links"]; }, @"everybody is asked once");
@@ -477,14 +496,14 @@ static void testTwoPanels() {
     }
     serve(@{@"lastfm": lastFm(@"Closing", @"", @"y")});
     answerHeld();
-    shows(panel, @"Closing | y | Source: Last.fm | no strip", @"one that is closed leaves the other's lookup");
+    shows(panel, @"Closing | y | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | no strip", @"one that is closed leaves the other's lookup");
     stop();
     shows(panel, kNothing, @"stopped");
 
     // A stop ends the lookup of the pictures too.
     serve(@{@"lastfm": lastFm(@"Outlived", kId, @"x"), @"id": onlyOne(@"Outlived"), @"fanarttv": @{@"hold": @YES}});
     player()->on_playback_new_track(by("Outlived"));
-    shows(panel, @"Outlived | x | Source: Last.fm | strip loads", @"the pictures load");
+    shows(panel, @"Outlived | x | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip loads", @"the pictures load");
     stop();
     shows(panel, kNothing, @"stopped");
     waitUntil(^BOOL { @synchronized (LocalProtocol.class) { return g_held.count == 0; } }, @"their request is stopped");
@@ -520,6 +539,7 @@ int main() {
         @autoreleasepool { testServices(); }
         @autoreleasepool { testExceptions(); }
         @autoreleasepool { testOneArtist(); }
+        @autoreleasepool { testTexts(); }
         @autoreleasepool { testTracks(); }
         @autoreleasepool { testArtistId(); }
         @autoreleasepool { testFailures(); }

@@ -29,6 +29,7 @@ void BiographyPanel::setTrack(const std::optional<ArtistQuery>& track) {
 
 void BiographyPanel::lookUp() {
     key_.clear();
+    textOf_ = BiographySource::Unknown;
     shown_ = Shown::Before;
     spinner_ = executor_->after(kNoSpinner, [this] { showLoading(); });
     interest_ = pages_->show(*track_, [this](const ArtistPage& page) { told(page); });
@@ -37,10 +38,8 @@ void BiographyPanel::lookUp() {
 void BiographyPanel::told(const ArtistPage& page) {
     key_ = page.who.key();
     if (page.hasContent()) {
-        spinner_.reset();
-        shown_ = Shown::Page;
-        images_ = page.images;
-        view_.showPage(page);
+        page_ = page;
+        showPage();
     } else if (page.pending()) {
         if (shown_ == Shown::Page) showLoading();                  // what was there is another artist's. A message stays while it is asked again
     } else if (page.trouble == ArtistPage::Trouble::Offline) {
@@ -50,17 +49,23 @@ void BiographyPanel::told(const ArtistPage& page) {
     }
 }
 
+void BiographyPanel::showPage() {
+    spinner_.reset();
+    shown_ = Shown::Page;
+    view_.showPage(withTextOf(*page_, textOf_));
+}
+
 void BiographyPanel::showLoading() {
     spinner_.reset();
     shown_ = Shown::Loading;
-    images_.clear();
+    page_.reset();
     view_.showLoading(loadingMessage(artist()));
 }
 
 void BiographyPanel::showMessage(const std::string& text, bool retry) {
     spinner_.reset();
     shown_ = Shown::Message;
-    images_.clear();
+    page_.reset();
     view_.showMessage(text, retry);
 }
 
@@ -71,8 +76,14 @@ void BiographyPanel::retry() {
 }
 
 void BiographyPanel::pickImage(std::size_t index) {
-    if (index >= images_.size()) return;
-    const std::vector<ArtistImage> images = images_;               // a modal lightbox outlasts the page, and maybe this
+    if (!page_ || index >= page_->images.size()) return;
+    const std::vector<ArtistImage> images = page_->images;         // a modal lightbox outlasts the page, and maybe this
     view_.openLightbox(images, index);
+}
+
+void BiographyPanel::pickText(BiographySource source) {
+    if (!page_) return;
+    textOf_ = source;
+    showPage();
 }
 JL_COMPONENT_END

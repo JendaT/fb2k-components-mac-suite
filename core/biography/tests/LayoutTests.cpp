@@ -98,7 +98,7 @@ TEST(error) {
 
 TEST(panel) {
     for (const Line& l : lines("panel", 40)) {
-        const auto layout = panelLayout({l.in[0], l.in[1]}, l.in[2] != 0, l.in[3] != 0, l.in[4]);
+        const auto layout = panelLayout({l.in[0], l.in[1]}, l.in[2] != 0 ? std::optional(l.in[2]) : std::nullopt, l.in[3] != 0, l.in[4]);
         Numbers got;
         for (const Rect& r : {layout.bottomBar, layout.gallery, layout.text}) add(got, asFrame(r));
         compare(got, l);
@@ -109,7 +109,7 @@ TEST(panel) {
 
 // A known fault: with less height than the bar and the pictures need, the text's view covers them.
 TEST(panelTooLow) {
-    const auto layout = panelLayout({300, 100}, true, true, 120);
+    const auto layout = panelLayout({300, 100}, 14, true, 120);
     CHECK_EQ(layout.text.h, -80.0);
     CHECK(intersects(asFrame(layout.text), layout.gallery));
     CHECK(intersects(asFrame(layout.text), layout.bottomBar));
@@ -119,10 +119,26 @@ TEST(bottomBar) {
     for (const Line& l : lines("bar", 20)) {
         const auto layout = bottomBarLayout({l.in[0], l.in[1]}, l.in[2] >= 0 ? std::optional(l.in[2]) : std::nullopt, l.in[3] != 0);
         Numbers got;
-        if (layout.source) add(got, asFrame(*layout.source));
+        if (layout.credit) add(got, asFrame(*layout.credit));
         if (layout.tags) add(got, asFrame(*layout.tags));
         compare(got, l);
     }
+}
+
+TEST(creditInTwoLines) {
+    CHECK_EQ(creditWidth(220), 196.0);
+    CHECK_EQ(creditWidth(20), 60.0);
+    const auto layout = panelLayout({220, 400}, 26, true, 120);
+    CHECK(layout.bottomBar == Rect(0, 0, 220, 72) && layout.text == Rect(0, 72, 220, 208));
+    const auto bar = bottomBarLayout({220, 72}, 26, true);
+    CHECK(bar.credit == Rect(12, 38, 196, 26) && bar.tags == Rect(12, 12, 196, 22));
+    CHECK_EQ(bottomBarHeight(12, false), bottomBarHeight(14, false));   // one line, whatever the font
+}
+
+TEST(captions) {
+    CHECK(captionBand({120, 100}) == Rect(0, 0, 120, 16));
+    CHECK(captionText({120, 100}, 12) == Rect(5, 2, 110, 12));
+    CHECK(captionBand({120, 10}) == Rect(0, 0, 120, 10));
 }
 
 TEST(strip) {
@@ -237,6 +253,22 @@ TEST(lightboxClicks) {
         const bool onArrow = action == LightboxAction::Previous || action == LightboxAction::Next;
         CHECK(layout.arrowAt(at, left, right) == (onArrow ? action : LightboxAction::None));
     }
+}
+
+TEST(lightboxCredit) {
+    const Size area{1440, 900};
+    CHECK_EQ(LightboxLayout::creditWidth(area), 1280.0);
+    CHECK_EQ(LightboxLayout::creditWidth({220, 300}), 100.0);
+    LightboxLayout layout;
+    layout.update(area, Size{640, 480}, Size{1280, 30});           // it fits without making room
+    CHECK(layout.image() == Rect(400, 229, 640, 480) && layout.credit() == Rect(80, 191, 1280, 30));
+    CHECK(layout.click({720, 200}, true, true) == LightboxAction::Credit);
+    CHECK(layout.click({720, 225}, true, true) == LightboxAction::Close);
+    layout.update(area, Size{2000, 2000}, Size{1280, 30});         // the counter and the upper margin stay free
+    CHECK(layout.credit().y == 40 && layout.image().y == 78 && layout.image().bottom() == 860);
+    layout.update(area, std::nullopt, Size{1280, 30});             // nobody's picture while the next one loads
+    CHECK(layout.credit().empty());
+    CHECK(layout.click({720, 50}, true, true) == LightboxAction::Close);
 }
 
 TEST(lightboxWhileLoading) {

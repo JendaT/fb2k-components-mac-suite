@@ -10,7 +10,6 @@ std::string loadingMessage(std::string_view artist);
 inline constexpr std::string_view kTryAgain = "Try Again";
 
 std::string_view sourceName(BiographySource source);
-std::string sourceLine(BiographySource source);                    // under the biography; empty if the source isn't known
 
 struct TextRun {
     std::string text;

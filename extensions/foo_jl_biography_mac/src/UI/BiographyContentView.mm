@@ -8,9 +8,11 @@
 #import "BiographyContentView.h"
 #import "../Core/ArtistImage.h"
 #import "ArtistGalleryView.h"
+#import "BiographyCreditView.h"
 #import "Bridge.h"
 #import <QuartzCore/QuartzCore.h>
 #include "biography/BiographyText.h"
+#include "biography/CreditText.h"
 #include "biography/PanelLayout.h"
 
 @interface BiographyContentView () <NSTextViewDelegate, ArtistGalleryViewDelegate>
@@ -24,7 +26,7 @@
 
 // Fixed bottom bar
 @property (nonatomic, strong) NSView *bottomBar;
-@property (nonatomic, strong) NSTextField *sourceLabel;
+@property (nonatomic, strong) BiographyCreditView *creditView;
 @property (nonatomic, strong) NSScrollView *tagsScrollView;
 @property (nonatomic, strong) NSStackView *tagsStack;
 
@@ -32,6 +34,8 @@
 
 @implementation BiographyContentView {
     std::string _name, _text;                                      // of the article that is shown
+    std::vector<jl::MenuItem> _texts;
+    std::string _sourcePage;
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -67,10 +71,11 @@
 - (void)createBottomBar {
     self.bottomBar = [[NSView alloc] initWithFrame:NSZeroRect];
 
-    self.sourceLabel = [NSTextField labelWithString:@""];
-    self.sourceLabel.font = [NSFont systemFontOfSize:10];
-    self.sourceLabel.textColor = [NSColor tertiaryLabelColor];
-    self.sourceLabel.hidden = YES;
+    self.creditView = [[BiographyCreditView alloc] initWithFrame:NSZeroRect];
+    [self.creditView setTextColor:NSColor.tertiaryLabelColor linkColor:NSColor.secondaryLabelColor size:10 alignment:NSTextAlignmentLeft];
+    self.creditView.hidden = YES;
+    __weak typeof(self) weakSelf = self;
+    self.creditView.onTexts = ^{ [weakSelf openTextMenu]; };
 
     // Tags stack inside a horizontal scroll view
     self.tagsStack = [[NSStackView alloc] init];
@@ -86,7 +91,7 @@
     self.tagsScrollView.backgroundColor = [NSColor clearColor];
     self.tagsScrollView.hidden = YES;
 
-    [self.bottomBar addSubview:self.sourceLabel];
+    [self.bottomBar addSubview:self.creditView];
     [self.bottomBar addSubview:self.tagsScrollView];
     [self addSubview:self.bottomBar];
 }
@@ -125,11 +130,12 @@
     [super layout];
 
     CGFloat galleryHeight = self.galleryView.hidden ? 0 : self.galleryView.galleryHeight;
-    const auto layout = jl::biography::panelLayout(jl::size(self.bounds.size), !self.sourceLabel.hidden,
-                                                   !self.tagsScrollView.hidden, galleryHeight);
+    std::optional<double> credit;
+    if (!self.creditView.hidden) credit = [self.creditView sizeForWidth:jl::biography::creditWidth(self.bounds.size.width)].height;
+    const auto layout = jl::biography::panelLayout(jl::size(self.bounds.size), credit, !self.tagsScrollView.hidden, galleryHeight);
 
     self.bottomBar.frame = jl::cg(layout.bottomBar);
-    [self layoutBottomBar];
+    [self layoutBottomBar:credit];
     self.galleryView.frame = jl::cg(layout.gallery);
     self.scrollView.frame = jl::cg(layout.text);
 
@@ -141,16 +147,9 @@
     [self.textView sizeToFit];
 }
 
-- (void)layoutBottomBar {
-    std::optional<double> sourceHeight;
-    if (!self.sourceLabel.hidden) {
-        [self.sourceLabel sizeToFit];
-        sourceHeight = self.sourceLabel.frame.size.height;
-    }
-
-    const auto layout = jl::biography::bottomBarLayout(jl::size(self.bottomBar.bounds.size), sourceHeight,
-                                                       !self.tagsScrollView.hidden);
-    if (layout.source) self.sourceLabel.frame = jl::cg(*layout.source);
+- (void)layoutBottomBar:(std::optional<double>)credit {
+    const auto layout = jl::biography::bottomBarLayout(jl::size(self.bottomBar.bounds.size), credit, !self.tagsScrollView.hidden);
+    if (layout.credit) self.creditView.frame = jl::cg(*layout.credit);
     if (layout.tags) {
         self.tagsScrollView.frame = jl::cg(*layout.tags);
         // Size the tags stack to fit its content
@@ -179,9 +178,11 @@
     // Set only if it changes, for the sake of what is selected.
     if (![self.textView.string isEqualToString:content.string]) [self.textView.textStorage setAttributedString:content];
 
-    const std::string source = page.texts.empty() ? std::string() : jl::biography::sourceLine(page.texts.front().source);
-    if (!source.empty()) self.sourceLabel.stringValue = jl::ns(source);
-    self.sourceLabel.hidden = source.empty();
+    const auto credit = jl::biography::pageCredit(page);
+    [self.creditView showRuns:credit];
+    self.creditView.hidden = credit.empty();
+    _texts = jl::biography::textMenu(page);
+    _sourcePage = page.texts.empty() ? std::string() : jl::biography::webUrl(page.texts.front().credit.pageUrl);
 
     [self updateTags:jl::ns(page.tags)];
     [self updateImages:page];
@@ -238,6 +239,20 @@
         [self.tagsStack addArrangedSubview:tag];
     }
     self.tagsScrollView.hidden = NO;
+}
+
+- (void)openTextMenu {
+    __weak typeof(self) weakSelf = self;
+    NSMenu *menu = jl::menu(_texts, [weakSelf](int chosen) { [weakSelf pickText:chosen]; });
+    [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(NSMinX(self.creditView.frame), NSMaxY(self.creditView.frame)) inView:self.bottomBar];
+}
+
+- (void)pickText:(int)chosen {
+    if (chosen == jl::biography::kOpenSourcePage) {
+        [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:jl::ns(_sourcePage)]];
+    } else if ([self.delegate respondsToSelector:@selector(contentView:didPickTextOf:)]) {
+        [self.delegate contentView:self didPickTextOf:static_cast<jl::biography::BiographySource>(chosen)];
+    }
 }
 
 #pragma mark - ArtistGalleryViewDelegate

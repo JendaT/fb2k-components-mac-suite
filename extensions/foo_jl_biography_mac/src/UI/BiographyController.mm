@@ -167,4 +167,8 @@ struct Views final : jl::biography::PanelView {
     _panel->pickImage(index);
 }
 
+- (void)contentView:(BiographyContentView *)contentView didPickTextOf:(jl::biography::BiographySource)source {
+    _panel->pickText(source);
+}
+
 @end

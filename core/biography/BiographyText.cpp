@@ -27,11 +27,6 @@ std::string_view sourceName(BiographySource source) {
     return "Unknown";
 }
 
-std::string sourceLine(BiographySource source) {
-    if (source == BiographySource::Unknown) return {};
-    return "Source: " + std::string(sourceName(source));
-}
-
 static std::string notes(const ArtistPage& page, const LocalCalendar& calendar) {
     std::string out;
     const auto add = [&](const std::string& note) { out += (out.empty() ? "" : " \xC2\xB7 ") + note; };

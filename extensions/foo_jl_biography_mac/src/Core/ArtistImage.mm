@@ -32,7 +32,7 @@ using CoreImage = jl::biography::ArtistImage;
 }
 
 - (BOOL)isEqual:(id)object {
-    return [object isKindOfClass:[ArtistImage class]] && _core.url == [object core].url;
+    return [object isKindOfClass:[ArtistImage class]] && _core == [object core];
 }
 
 - (NSUInteger)hash {

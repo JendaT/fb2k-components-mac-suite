@@ -23,6 +23,9 @@ NS_ASSUME_NONNULL_BEGIN
 /// Called when user clicks an image in the gallery
 - (void)contentView:(BiographyContentView *)contentView didSelectGalleryImageAtIndex:(NSUInteger)index;
 
+/// Called when the user picks another source's text
+- (void)contentView:(BiographyContentView *)contentView didPickTextOf:(jl::biography::BiographySource)source;
+
 @end
 
 #pragma mark - BiographyContentView

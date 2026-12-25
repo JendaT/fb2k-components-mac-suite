@@ -5,6 +5,7 @@ JL_COMPONENT_BEGIN(biography)
 namespace {
 constexpr double kStripHeight = 120, kItemWidth = 120, kItemHeight = 100, kItemGap = 8, kMargin = 12;
 constexpr double kItemsAhead = 2, kIconSide = 24, kClickDistance = 5;
+constexpr double kCaptionHeight = 16, kCaptionMargin = 5;
 constexpr std::chrono::seconds kAfterFailure{10}, kLongestWait{300};
 }
 
@@ -31,6 +32,10 @@ bool loadsThumbnail(const Rect& item, const Rect& visible) {
 Rect thumbnailCrop(Size image, Size item) { return aspectFit(item, {0, 0, image.w, image.h}); }
 
 Rect placeholderIcon(Size item) { return {(item.w - kIconSide) / 2, (item.h - kIconSide) / 2, kIconSide, kIconSide}; }
+
+Rect captionBand(Size item) { return {0, 0, item.w, std::min(kCaptionHeight, item.h)}; }
+
+Rect captionText(Size item, double height) { return {kCaptionMargin, (captionBand(item).h - height) / 2, std::max(0.0, item.w - 2 * kCaptionMargin), height}; }
 
 bool ThumbnailLoads::begin(const std::string& address, MonoTime now) {
     Load& load = all_.try_emplace(address, Load{.next = now}).first->second;

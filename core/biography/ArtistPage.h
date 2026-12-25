@@ -9,6 +9,7 @@ struct ArtistText {
     Credit credit = {};
     bool severalArtists = false;                                   // it may be about all artists of that name
     bool nameOnly = false;                                         // only the name says that it is about this one
+    std::optional<WallTime> savedAt = {};                          // as ArtistPage::savedAt, for this one
     bool operator==(const ArtistText&) const = default;
 };
 
@@ -23,8 +24,9 @@ struct ArtistPage {
     std::vector<ArtistText> texts = {};                            // the best first, one of each source
     std::vector<ArtistImage> images = {};
     bool imagesNameOnly = false;                                   // as nameOnly, for all of them
-    std::vector<std::string> tags = {};
+    std::vector<std::string> tags = {};                            // these two are Last.fm's
     std::vector<SimilarArtist> similar = {};
+    std::string lastFmUrl = {};                                    // the artist's page there, if anything here is from it
     std::vector<ArtistLink> links = {};
     bool textPending = false, imagesPending = false;               // there may be more, or other ones
     enum class Trouble { None, Offline, Busy } trouble = Trouble::None;   // a source that could have had something failed
@@ -35,4 +37,5 @@ struct ArtistPage {
     bool pending() const { return textPending || imagesPending; }
     bool operator==(const ArtistPage&) const = default;
 };
+ArtistPage withTextOf(ArtistPage page, BiographySource source);    // with this source's text first, if there is one
 JL_COMPONENT_END

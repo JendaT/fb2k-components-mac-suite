@@ -167,6 +167,10 @@ std::optional<WikidataEntry> wikidataEntry(const Json& reply, const std::string&
     return out;
 }
 
+Credit wikipediaCredit(std::string pageUrl) {
+    return {.licence = "CC BY-SA 4.0", .licenceUrl = "https://creativecommons.org/licenses/by-sa/4.0/", .pageUrl = std::move(pageUrl), .shortened = true};
+}
+
 std::string articleUrl(const std::string& language, const std::string& title) {
     return "https://" + language + ".wikipedia.org/wiki/" + url::encode(text::replaceAll(title, " ", "_"), url::Allowed::Path, "?");
 }
@@ -179,7 +183,7 @@ std::optional<ArtistText> introduction(const Json& reply, const std::string& lan
     const std::string_view text = text::trim(extract);
     if (text.empty()) return std::nullopt;
     return ArtistText{.source = BiographySource::Wikipedia, .language = language, .text = std::string(text),
-                      .credit = {.licence = "CC BY-SA 4.0", .licenceUrl = "https://creativecommons.org/licenses/by-sa/4.0/", .pageUrl = page->stringOr("fullurl"), .shortened = true}};
+                      .credit = wikipediaCredit(page->stringOr("fullurl"))};
 }
 
 std::vector<CommonsFile> commonsFiles(const Json& reply) {

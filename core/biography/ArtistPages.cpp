@@ -5,6 +5,7 @@
 #include "biography/Names.h"
 #include "biography/TextChoice.h"
 #include "common/Text.h"
+#include "common/Url.h"
 #include <algorithm>
 #include <array>
 #include <iterator>
@@ -38,6 +39,14 @@ FactKey keyOf(Part p, std::string artist, const Rules& rules) {
 
 // What a source has nothing for, or has another artist's.
 bool isNone(const Error& e) { return e.code == static_cast<int>(Problem::NotFound) || e.code == static_cast<int>(Problem::OtherArtist); }
+}
+
+ArtistPage withTextOf(ArtistPage page, BiographySource source) {
+    const auto found = std::ranges::find(page.texts, source, &ArtistText::source);
+    if (found == page.texts.end() || found == page.texts.begin()) return page;
+    std::rotate(page.texts.begin(), found, found + 1);
+    page.savedAt = page.texts.front().savedAt;
+    return page;
 }
 
 struct ArtistPages::Entry {
@@ -455,6 +464,11 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
         return e.answers[LinksPart].waits() ? std::nullopt : std::optional(false);
     }
 
+    // Its terms ask for a link wherever its data shows.
+    static std::string lastFmUrl(const LastFmFact& fact, const Entry& e) {
+        return fact.pageUrl.empty() ? "https://www.last.fm/music/" + url::encode(fact.name.empty() ? lastFmName(e) : fact.name, url::Allowed::FormValue) : fact.pageUrl;
+    }
+
     std::optional<ArtistText> textFromAudioDb(const Entry& e) const {
         if (!rules.textFromAudioDb || !e.answers[AudioDbPart].has()) return std::nullopt;
         const std::vector<ArtistText> texts = readAudioDbArtist(e.answers[AudioDbPart].fact->value).texts;
@@ -507,20 +521,20 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
             const std::optional<bool> isRight = isAskedFor(e, fromLastFm);
             holdsLastFm = !isRight;
             if (!isRight.value_or(false)) fromLastFm = {};
+            if (isRight.value_or(false)) page.lastFmUrl = lastFmUrl(fromLastFm, e);
             if (!fromLastFm.text.empty())
-                page.texts.push_back({.source = BiographySource::LastFm, .language = lastFm.key.language, .text = fromLastFm.text, .credit = {.pageUrl = fromLastFm.pageUrl},
+                page.texts.push_back({.source = BiographySource::LastFm, .language = lastFm.key.language, .text = fromLastFm.text, .credit = {.pageUrl = page.lastFmUrl},
                                       .severalArtists = byName == Names::LastResort, .nameOnly = byName == Names::Marked});
         }
         page.texts = ordered(std::move(page.texts), {.first = rules.textFirst, .languages = rules.languages, .certain = e.who.certainty >= Certainty::OnlyOne});
         page.textPending = wikipedia.waits() || lastFm.waits() || holdsLastFm || (rules.textFromAudioDb && audioDb.waits())
                            || (noIdYet && (rules.textFromWikipedia || rules.textFromAudioDb));
-        if (!page.texts.empty()) {
-            const BiographySource source = page.texts.front().source;
-            const Entry::Answer& shown = source == BiographySource::LastFm ? lastFm : source == BiographySource::AudioDb ? audioDb : wikipedia;
-            if (isOld(shown)) page.savedAt = shown.fact->checkedAt;
-        } else if (!page.textPending) {
-            addOld(page, e, byName);
+        for (ArtistText& text : page.texts) {
+            const Entry::Answer& its = text.source == BiographySource::LastFm ? lastFm : text.source == BiographySource::AudioDb ? audioDb : wikipedia;
+            if (isOld(its)) text.savedAt = its.fact->checkedAt;
         }
+        if (page.texts.empty() && !page.textPending) addOld(page, e, byName);
+        if (!page.texts.empty()) page.savedAt = page.texts.front().savedAt;
         const bool isLastFmShown = !page.texts.empty() && page.texts.front().source == BiographySource::LastFm;
         if (byName != Names::LastResort || isLastFmShown) {
             if (rules.tags) page.tags = fromLastFm.tags;
@@ -574,10 +588,18 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
         if (isWikipedia && e.who.mbid && e.old->mbid && text::lower(*e.old->mbid) != *e.who.mbid) return;
         const LastFmFact fact = lastFmFact(*e.old);
         if (!isWikipedia && byName == Names::Marked && matchNames(fact.name, e.who.name) < NameMatch::Folded) return;
+        Credit credit;
+        if (isWikipedia) {
+            const auto articles = wikidataOf(e).articles;
+            const auto article = articles.find("en");
+            credit = wikipediaCredit(article == articles.end() ? std::string() : articleUrl(article->first, article->second));
+        } else {
+            page.lastFmUrl = credit.pageUrl = lastFmUrl(fact, e);
+        }
         page.texts.push_back({.source = isWikipedia ? BiographySource::Wikipedia : BiographySource::LastFm, .language = e.old->language.value_or("en"), .text = fact.text,
+                              .credit = std::move(credit),
                               .severalArtists = !isWikipedia && (byName == Names::LastResort || mixesArtists(fact.text)),
-                              .nameOnly = byName == Names::Marked || (isWikipedia && e.who.isNearMiss())});
-        page.savedAt = e.old->fetchedAt;
+                              .nameOnly = byName == Names::Marked || (isWikipedia && e.who.isNearMiss()), .savedAt = e.old->fetchedAt});
     }
 };
 

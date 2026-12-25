@@ -10,6 +10,7 @@ struct WikidataEntry {
     bool operator==(const WikidataEntry&) const = default;
 };
 std::optional<WikidataEntry> wikidataEntry(const Json& reply, const std::string& id);   // nothing: there is no such entry
+Credit wikipediaCredit(std::string pageUrl);                       // of an introduction
 std::string articleUrl(const std::string& language, const std::string& title);
 
 // The introduction of the article that is about this entry of Wikidata. Nothing for any other subject, which a redirect may lead to,

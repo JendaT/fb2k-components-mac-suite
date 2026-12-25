@@ -44,7 +44,7 @@ LOOKUP=(API/BiographySources.mm Core/BiographyServices.mm Core/ArtistImage.mm "$
 compile RecordedBehaviour "$CORE_FIXTURES" "${LOOKUP[@]}"
 compile Picture "$CORE_FIXTURES" Core/ArtistImageCache.mm "$CORE_ROOT/shared/mac/MacImages.mm" "${LOOKUP[@]}"
 # Without ArtistImageCache: the test has one that downloads nothing.
-VIEWS=(UI/ArtistGalleryView.mm UI/BiographyContentView.mm UI/BiographyEmptyView.mm UI/BiographyErrorView.mm
+VIEWS=(UI/ArtistGalleryView.mm UI/BiographyContentView.mm UI/BiographyCreditView.mm UI/BiographyEmptyView.mm UI/BiographyErrorView.mm
     UI/BiographyLoadingView.mm)
 compile ViewLayout "$CORE_FIXTURES" "${VIEWS[@]}" UI/LightboxWindowController.mm Core/ArtistImage.mm
 # The whole panel, with a foobar2000 of its own: Tests/FakeSdk.

@@ -60,6 +60,7 @@ TEST(everything_there_is) {
         CHECK_EQ(p.page.who.name, "Quiet Harbour");
         CHECK(p.page.tags == std::vector<std::string>{"ambient"});
         CHECK(p.page.texts[0].credit.shortened);
+        CHECK(p.page.texts[1].credit.pageUrl == "https://www.last.fm/music/Quiet%20Harbour" && p.page.lastFmUrl == p.page.texts[1].credit.pageUrl);   // Last.fm didn't say it
         CHECK_EQ(w.asked(), "audiodb*2 deezer fanarttv id lastfm links wikidata wikipedia");
     }
     // Again, from what is kept, at once.
@@ -597,6 +598,32 @@ TEST(rules) {
     CHECK_EQ(shown({.picturesFromFanartTv = false}), "Wikipedia long + Last.fm Slow songs. | | tags");
 }
 
+// ---- Whose it is
+
+TEST(last_fm_s_page) {
+    World w;
+    w.famous("Quiet Harbour");
+    w.services.says("lastfm", R"({"artist": {"name": "Quiet Harbour", "url": "https://www.last.fm/music/Quiet+Harbour", "tags": {"tag": [{"name": "ambient"}]}}})");
+    const Panel p = w.show("Quiet Harbour");
+    CHECK(p.page.texts.size() == 1 && p.page.tags.size() == 1);    // its tags alone
+    CHECK_EQ(p.page.lastFmUrl, "https://www.last.fm/music/Quiet+Harbour");
+
+    World none;
+    none.services.says("lastfm", R"({"error": 6, "message": "no"})");
+    CHECK_EQ(none.show("Quiet Harbour").page.lastFmUrl, "");
+}
+
+TEST(another_text_first) {
+    const WallTime then = fromUnixSeconds(1000);
+    const ArtistPage page{.texts = {{.source = BiographySource::Wikipedia, .text = "w"}, {.source = BiographySource::LastFm, .text = "l"},
+                                    {.source = BiographySource::AudioDb, .text = "a", .savedAt = then}}};
+    const ArtistPage other = withTextOf(page, BiographySource::AudioDb);
+    CHECK(other.texts[0].text == "a" && other.texts[1].text == "w" && other.texts[2].text == "l");
+    CHECK(other.savedAt == then);
+    CHECK(!withTextOf(other, BiographySource::Wikipedia).savedAt);
+    CHECK(withTextOf(page, BiographySource::Unknown) == page && withTextOf({}, BiographySource::LastFm) == ArtistPage());
+}
+
 // ---- What version 1.1.0 kept
 
 TEST(the_old_text) {
@@ -615,6 +642,7 @@ TEST(the_old_text) {
         Panel p(pages, {.artists = {{.name = "Echo"}}});
         w.pass(9000);
         CHECK(p.page.texts.empty() == !p.page.savedAt);
+        if (!p.page.texts.empty()) CHECK(source == BiographySource::LastFm ? p.page.texts[0].credit.pageUrl == "https://www.last.fm/music/Echo" : p.page.texts[0].credit.licence == "CC BY-SA 4.0");
         return p.line();
     };
     CHECK_EQ(shown(BiographySource::LastFm, false), "Last.fm Old text. [name only] | | busy | saved");

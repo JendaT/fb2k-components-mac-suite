@@ -19,19 +19,22 @@ private:
     std::size_t index_ = 0, count_ = 0;
 };
 
-enum class LightboxAction { None, Previous, Next, Close };
+enum class LightboxAction { None, Previous, Next, Close, Credit };   // Credit: its links are the view's
 
 // Where things are, y up, and what a click means there. The rectangles are those of the last update.
 class LightboxLayout {
 public:
-    void update(Size area, std::optional<Size> image);             // without an image, the last one's rectangle stays
+    static double creditWidth(Size area);                          // where the lines of a credit wrap
+    // Without an image, the last one's rectangle stays. credit: the size of its text, for which the image makes room.
+    void update(Size area, std::optional<Size> image, std::optional<Size> credit = std::nullopt);
     const Rect& image() const { return image_; }
+    const Rect& credit() const { return credit_; }                 // right under the image; empty without one
     const Rect& leftArrow() const { return left_; }
     const Rect& rightArrow() const { return right_; }
     LightboxAction arrowAt(Point p, bool leftShown, bool rightShown) const;   // None beside the arrows
     LightboxAction click(Point p, bool leftShown, bool rightShown) const;     // on the image nothing, on a hidden arrow as on the background
 private:
-    Rect image_, left_, right_;
+    Rect image_, credit_, left_, right_;
 };
 
 LightboxAction lightboxKey(Key key, bool leftShown, bool rightShown);
