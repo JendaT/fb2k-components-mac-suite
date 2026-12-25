@@ -137,9 +137,10 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]],
         // footprint: steep arcs span several columns per pixel down; a low strip spans several rows
         float lod = max(0.0, log2(max(tpp * max(J, 0.8 * slope), 0.8 * tpy)) - 0.3);
         float3 s = spx.sample(smpMip, st, level(lod)).rgb;
+        // Only the few pixels of the cursor's edge need both sides, the others skip the reads of the side not seen.
         // streak: the same instant at neighbouring frequencies lies along the arc's tangent
-        float sk = u.p5 * 5.0 / 128.0;
-        float pS = (spx.sample(smpMip, st + float2(0, sk), level(lod)).g + spx.sample(smpMip, st - float2(0, sk), level(lod)).g
+        float sk = u.p5 * 5.0 / 128.0, pS = 0;
+        if (played < 1) pS = (spx.sample(smpMip, st + float2(0, sk), level(lod)).g + spx.sample(smpMip, st - float2(0, sk), level(lod)).g
                   + spx.sample(smpMip, st + float2(0, 2 * sk), level(lod)).g + spx.sample(smpMip, st - float2(0, 2 * sk), level(lod)).g) * 0.25;
         float3 gl = spx.sample(smpMip, st, level(lod + 2.5)).rgb;       // free bloom from the mip chain
         float4 f2 = trackRow(track, st.x, 2), f3 = trackRow(track, st.x, 3), f4 = trackRow(track, st.x, 4);
@@ -156,26 +157,29 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]],
         float pm = mix(s.g, pS, 0.5);
         float percU = pow(saturate((pm - 0.02 * small) * (4.5 + 3.5 * small)), gm + 0.7 + 0.3 * small);
         float iu = (0.03 * body + 1.15 * percU + 0.16 * harm * (1.0 - 0.6 * small) + 0.05 * pG) * amp;
-        float nz = looks(floor(p / (2.0 * max(1.0, sc * 0.5))), u.time * mix(2.0, 12.0, u.playing));
+        float nz = played < 1 ? looks(floor(p / (2.0 * max(1.0, sc * 0.5))), u.time * mix(2.0, 12.0, u.playing)) : 0;
         float nAmp = u.p3 * 0.35 * (0.03 + 0.08 * f3.z) * smoothstep(0.02, 0.2, loud);
         float3 LU = tintU * iu * 0.9 + float3(0.5, 0.7, 1.0) * nz * nAmp;
 
         // played: the detections. One hairline per 6 pt at the strongest broadband column, brightness by
         // strength, lit along its height by the hit's own spectrum; tonal threads above a threshold; dark sky.
-        float cw = 6.0 * sc;
-        float cell = floor(xs / cw);
-        float clod = max(0.0, log2(tpp * cw / 8.0));
-        float best = 0, bx = 0;
-        for (int i = 0; i < 8; ++i) {
-            float x = (cell + (float(i) + 0.5) / 8.0) * cw;
-            float c = col.sample(smpMip, float2(x / u.w, 0.5), level(clod)).r;
-            if (c > best) { best = c; bx = x; }
+        float str = 0, hairI = 0;
+        if (played > 0) {
+            float cw = 6.0 * sc;
+            float cell = floor(xs / cw);
+            float clod = max(0.0, log2(tpp * cw / 8.0));
+            float best = 0, bx = 0;
+            for (int i = 0; i < 8; ++i) {
+                float x = (cell + (float(i) + 0.5) / 8.0) * cw;
+                float c = col.sample(smpMip, float2(x / u.w, 0.5), level(clod)).r;
+                if (c > best) { best = c; bx = x; }
+            }
+            str = saturate(best / (1.25 * ref.a));
+            float hd = abs(xs - bx);
+            float hair = smoothstep(0.75 * sc, 0.2 * sc, hd) + 0.07 * exp(-hd / (2.0 * sc));
+            float vp = saturate(spx.sample(smpMip, float2(bx / u.w, st.y), level(max(lod, 1.0))).g * 7.0);
+            hairI = hair * smoothstep(0.2, 0.5, str) * str * str * (0.10 + 1.3 * vp);
         }
-        float str = saturate(best / (1.25 * ref.a));
-        float hd = abs(xs - bx);
-        float hair = smoothstep(0.75 * sc, 0.2 * sc, hd) + 0.07 * exp(-hd / (2.0 * sc));
-        float vp = saturate(spx.sample(smpMip, float2(bx / u.w, st.y), level(max(lod, 1.0))).g * 7.0);
-        float hairI = hair * smoothstep(0.2, 0.5, str) * str * str * (0.10 + 1.3 * vp);
         float hue = atan2(f4.y, f4.x) / (2 * M_PI_F);
         float3 keyC = mix(float3(0.75, 0.85, 1.0), hsv(0.60 + 0.17 * sin(hue * 2 * M_PI_F), 0.62, 1.0), u.p6 * saturate(0.4 + f4.z));
         float3 gold = mix(float3(1.0, 0.82, 0.52), float3(1), str * str * 0.5);
@@ -251,7 +255,7 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]],
     float tick = 0;
     int n = int(u.segCount);
     float th = mix(3.5, 2.0, small) * sc;
-    for (int i = 1; i < n && i < 64; ++i) {
+    if (dv < th) for (int i = 1; i < n && i < 64; ++i) {
         float tx = abs(p.x - segs[i].x * u.w);
         tick = max(tick, smoothstep(0.9 * sc, 0.4 * sc, tx) * smoothstep(th, th - sc, dv));
     }
