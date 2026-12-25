@@ -43,11 +43,11 @@ static MountEntry smb(const std::string &mountPoint, const std::string &source) 
 
 // The share "music" mounted once, or twice (LAN name and VPN address).
 static std::shared_ptr<const MountAliases> musicOnce() {
-    return MountAliases::build({smb("/Volumes/music", "//user@nas.local/music")});
+    return MountAliases::build({smb("/Volumes/music", "//user@nas.local/music")}, kPosix);
 }
 static std::shared_ptr<const MountAliases> musicTwice() {
     return MountAliases::build(
-        {smb("/Volumes/music", "//user@nas.local/music"), smb("/Volumes/music-1", "//user@10.0.0.2/music")});
+        {smb("/Volumes/music", "//user@nas.local/music"), smb("/Volumes/music-1", "//user@10.0.0.2/music")}, kPosix);
 }
 
 struct Root {
@@ -221,10 +221,10 @@ static void testNonASCIIRows() {
         musicTwice(),
         // A share whose mount point has a non-ASCII name.
         MountAliases::build({smb("/Volumes/Caf" + nfc, "//user@nas.local/cafe"),
-                             smb("/Volumes/music", "//user@nas.local/music")}),
+                             smb("/Volumes/music", "//user@nas.local/music")}, kPosix),
         // A local disk mounted inside a share.
         MountAliases::build({smb("/Volumes/music", "//user@nas.local/music"),
-                             MountEntry{"/Volumes/music/disk", "/dev/disk4s1", "hfs"}}),
+                             MountEntry{"/Volumes/music/disk", "/dev/disk4s1", "hfs"}}, kPosix),
     };
     const std::vector<Root> roots = {
         {"itk_00000011", "/Volumes/music/income/Caf" + nfd + " Album", IntakeStatus::New},

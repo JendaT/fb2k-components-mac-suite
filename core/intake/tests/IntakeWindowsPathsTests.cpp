@@ -4,7 +4,8 @@
 //
 //  Drive and share paths through everything between the CLI's reply and a
 //  playlist row: keys and their parents, records, members, snapshot, library
-//  index and view, the watch set and the events a watcher reports. The same
+//  index and view, the watch set and the events a watcher reports, drives
+//  that are shares, and links. The same
 //  steps with paths from "/" are in each module's own suite.
 //
 
@@ -12,6 +13,7 @@
 #include "intake/IntakeExecutePlan.h"
 #include "intake/IntakeExecuteTracker.h"
 #include "intake/IntakeFieldState.h"
+#include "intake/IntakeGcPlan.h"
 #include "intake/IntakeJson.h"
 #include "intake/IntakeLoadPolicy.h"
 #include "intake/IntakePath.h"
@@ -20,6 +22,8 @@
 #include "intake/IntakeView.h"
 #include "intake/IntakeWatchSet.h"
 #include "intake/tests/Suite.h"
+
+#include <map>
 
 using namespace jl::intake;
 
@@ -322,4 +326,166 @@ TEST(watching) {
     CHECK(builder.take().directories == (std::vector<std::string>{"D:\\", "E:\\Album"}), "a drive stays a drive");
     std::string directory;
     CHECK(!sidecarEventDirectory("D:\\Income\\.intake.json", directory, kPosix), "\"\\\" is part of a name elsewhere");
+}
+
+namespace {
+
+// C: a disk, Z: the share, Y: a folder of it, the share itself, and a disk in a folder.
+const std::vector<MountEntry> kMounts = {{"C:\\", "C:\\", "NTFS", true},
+                                         {"Z:\\", "\\\\NAS\\Music", "smbfs", false},
+                                         {"Y:\\", "\\\\nas\\music\\100% New", "smbfs", false},
+                                         {"\\\\nas\\music\\", "\\\\nas\\music", "smbfs", false},
+                                         {"C:\\Disks\\Two", "\\\\?\\Volume{1}\\", "NTFS", true}};
+
+std::string keyOf(std::string_view path) {
+    std::string out;
+    normalizePath(path, out, kWindows);
+    return out;
+}
+
+// Links by path; every other path is a folder, or missing below "gone".
+struct Links {
+    std::map<std::string, std::string> targets;
+    std::vector<std::string> asked;
+    LinkReader reader() {
+        return [this](const std::string &path, std::string &target) {
+            asked.push_back(path);
+            if (path.find("gone") != path.npos) return LinkCheck::Missing;
+            const auto it = targets.find(path);
+            if (it == targets.end()) return LinkCheck::NotLink;
+            target = it->second;
+            return LinkCheck::Link;
+        };
+    }
+};
+
+} // anonymous namespace
+
+TEST(sharesAndDrives) {
+    g_context = "sources";
+    CHECK_EQ(smbShareKey("\\\\nas\\Music"), "music", "a share");
+    CHECK_EQ(smbShareKey("\\\\nas\\Music\\100%25 New\\"), "music/100%25 New", "a folder of it, with nothing decoded");
+    CHECK(smbShareKey("\\\\nas").empty() && smbShareKey("\\\\nas\\").empty() && smbShareKey("C:\\").empty(), "no share");
+
+    g_context = "aliases";
+    const auto aliases = MountAliases::build(kMounts, kWindows);
+    CHECK_EQ(aliases->aliasCount(), 3u, "one for each way to the share");
+    const auto rewritten = [&](const char *path) { return aliases->rewritten(keyOf(path)); };
+    CHECK_EQ(rewritten("Z:\\Album\\01.flac"), "/smbfs:music/Album/01.flac", "through the drive");
+    CHECK_EQ(rewritten("z:/Album/01.flac"), "/smbfs:music/Album/01.flac", "in another spelling");
+    CHECK_EQ(rewritten("\\\\nas\\music\\Album\\01.flac"), "/smbfs:music/Album/01.flac", "by its own name");
+    CHECK_EQ(rewritten("\\\\NAS\\MUSIC\\Album"), "/smbfs:music/Album", "in capitals");
+    CHECK_EQ(rewritten("Y:\\Album"), "/smbfs:music/100% New/Album", "through a drive for a folder of it");
+    CHECK(rewritten("Z:\\") == "/smbfs:music" && rewritten("\\\\nas\\music") == "/smbfs:music", "the roots");
+    CHECK(rewritten("C:\\Album") == "C:/Album" && rewritten("\\\\nas\\music2\\Album") == "//nas/music2/Album", "nothing else");
+    CHECK(aliases->hasMountBelow(keyOf("Z:\\")) == false && MountAliases::build(kMounts, kPosix)->aliasCount() == 0,
+          "these are no Mac paths");
+
+    g_context = "holding";
+    const auto holding = [](const char *path) {
+        const MountEntry *m = mountHolding(path, kMounts, kWindows);
+        return m ? m->mountPoint : std::string("-");
+    };
+    CHECK(holding("C:\\Music\\a") == "C:\\" && holding("c:\\disks\\two\\a") == "C:\\Disks\\Two" && holding("C:\\Disks\\Twofold") == "C:\\",
+          "the longest one");
+    CHECK(holding("Z:\\a") == "Z:\\" && holding("\\\\nas\\music\\a") == "\\\\nas\\music\\" && holding("D:\\a") == "-", "shares, and no drive");
+    CHECK(mayResolvePath("C:\\Disks\\Two\\a", kMounts, kWindows) && !mayResolvePath("Z:\\a", kMounts, kWindows) &&
+              !mayResolvePath("D:\\a", kMounts, kWindows),
+          "only on a disk of this computer");
+    CHECK(isSharePath("\\\\nas\\other\\a", kWindows) && isSharePath("\\\\?\\UNC\\nas\\other\\a", kWindows) &&
+              !isSharePath("\\\\?\\C:\\a", kWindows) && !isSharePath("C:\\a", kWindows) && !isSharePath("//a/b", kPosix),
+          "what names a server");
+}
+
+TEST(links) {
+    g_context = "link";
+    Links disk;
+    disk.targets = {{"C:\\Links\\nas", "Z:\\Music"},      {"C:\\Links\\share", "\\\\nas\\music\\Albums"},
+                    {"C:\\Links\\near", "..\\Local\\.\\A"}, {"C:\\Links\\root", "\\Local"},
+                    {"C:\\Links\\loop", "C:\\Links\\loop"}, {"C:\\Users\\x", "C:\\Links"},
+                    {"C:\\Links\\drive", "D:\\"},          {"C:\\Links\\deep", "C:\\Links\\near\\B"}};
+    const auto read = [&](const char *path) { return readShareLink(path, kMounts, disk.reader(), kWindows); };
+    const auto target = [&](const char *path) {
+        const ShareLinkRead r = read(path);
+        return r.status == ShareLinkStatus::Link ? r.rawTarget : std::string(shareLinkStatusText(r.status));
+    };
+    CHECK_EQ(target("C:\\Links\\nas\\"), "Z:\\Music", "to a drive that is a share");
+    CHECK_EQ(target("C:\\Links\\share"), "\\\\nas\\music\\Albums", "to a share");
+    CHECK_EQ(target("C:\\Links\\near"), "C:\\Local\\A", "from where it lies");
+    CHECK_EQ(target("C:\\Links\\root"), "C:\\Local", "from the drive's root");
+    CHECK_EQ(target("C:\\Links\\deep"), "C:\\Local\\A\\B", "through another");
+    CHECK_EQ(read("C:\\Users\\x\\nas").resolvedParent, "C:\\Links", "in a folder that is one");
+    CHECK_EQ(target("C:\\Links\\drive"), "D:\\", "to a drive that is not there");
+    CHECK(read("C:\\Links\\loop").status == ShareLinkStatus::Loop && read("C:\\Links\\gone").status == ShareLinkStatus::Missing &&
+              read("C:\\Local").status == ShareLinkStatus::NotLink && read("C:\\").status == ShareLinkStatus::NotLink &&
+              read("Links\\nas").status == ShareLinkStatus::Missing,
+          "a loop, nothing, a folder, a root, a relative path");
+    disk.asked.clear();
+    CHECK(read("Z:\\Links\\nas").status == ShareLinkStatus::OnNetwork && read("\\\\nas\\music\\x").status == ShareLinkStatus::OnNetwork &&
+              read("D:\\x").status == ShareLinkStatus::OnNetwork && disk.asked.empty(),
+          "nothing on a share or an unknown drive is examined");
+
+    g_context = "link table";
+    const auto table = MountAliases::build(kMounts, {read("C:\\Links\\nas"), read("C:\\Links\\near"), read("C:\\Links\\gone")}, kWindows);
+    CHECK_EQ(table->rewritten("C:/Links/nas/One/01.flac"), "/smbfs:music/Music/One/01.flac", "its rows are the share's");
+    CHECK_EQ(table->rewritten("C:/Links/near/01.flac"), "C:/Local/A/01.flac", "or the folder's");
+    CHECK(!table->underOffShareLink("C:/Links/nas/a") && table->underOffShareLink("C:/Links/near/a") && table->notes().size() == 2,
+          "which of them leave the share");
+    ShareLinkRead toRoot = read("C:\\Links\\nas");
+    toRoot.rawTarget = "C:\\";
+    CHECK_EQ(MountAliases::build(kMounts, {toRoot}, kWindows)->rewritten("C:/Links/nas/a"), "C:/a", "a link to a drive's root");
+    toRoot.linkPath = "C:\\";
+    CHECK(MountAliases::build(kMounts, {toRoot}, kWindows)->links().empty(), "a root is no link");
+    CHECK_EQ(summarizeShareLink(read("C:\\Links\\nas"), kMounts, kWindows).text, "\xE2\x86\x92 Z:\\Music (share music)", "in the preferences");
+}
+
+TEST(incomeFolders) {
+    g_context = "presence";
+    Links disk;
+    disk.targets = {{"C:\\Income", "Z:\\Income"}};
+    const auto check = [&](const char *path) { return classifyIncome(path, kMounts, disk.reader(), kWindows).presence; };
+    CHECK(check("C:\\Music\\Income") == IncomePresence::Local && check("C:\\gone") == IncomePresence::Missing, "on a disk");
+    CHECK(check("C:\\Income\\a") == IncomePresence::Network && check("Z:\\Income") == IncomePresence::Network, "on a share");
+    CHECK(check("\\\\other\\share\\Income") == IncomePresence::Network, "a share that no drive stands for");
+    CHECK(check("D:\\Income") == IncomePresence::Missing && check("Income") == IncomePresence::Missing, "nowhere");
+
+    g_context = "archives";
+    CHECK(autoScanDeferredKeys({"C:\\In\\b.zip", "c:/In/a.zip", "C:\\In\\.\\b.zip"}, kWindows) ==
+              (std::vector<std::string>{"C:/In/a.zip", "C:/In/b.zip"}),
+          "each once, however it is spelled");
+
+    g_context = "mutes";
+    const auto income = [](const char *name, const char *path, const char *fsPath) {
+        return AutoScanIncome{name, path, fsPath, keyOf(fsPath)};
+    };
+    const std::vector<AutoScanIncome> incomes = {income("local", "C:\\In", "D:\\Real\\In"), income("drive", "E:\\", "E:\\")};
+    CHECK(autoScanMutePaths({"c:\\in\\Placed", "E:\\Other", "F:\\Else"}, incomes, kWindows) ==
+              (std::vector<std::string>{"D:/Real/In/Placed", "E:/Other"}),
+          "in the spelling of the events");
+    AutoScanEvent event;
+    event.path = "D:\\Real\\In\\Placed\\01.flac";
+    event.flags = fsevent::kItemIsFile | fsevent::kItemRenamed;
+    event.id = 5;
+    AutoScanMute mute;
+    mute.id = 1;
+    mute.startId = 1;
+    mute.paths = {"D:/Real/In/Placed"};
+    CHECK(autoScanHits({event}, incomes, {mute}, kWindows).incomes.empty(), "a muted folder");
+    mute.paths = {"D:/"};
+    CHECK_EQ(autoScanHits({event}, incomes, {mute}, kWindows).incomes.size(), 1u, "a root is never muted");
+}
+
+TEST(shownPaths) {
+    g_context = "names";
+    TagTrack track;
+    track.path = "D:\\Music\\Album\\01 One.flac";
+    CHECK_EQ(tagTrackLabel(track, kWindows), "01 One.flac", "a track without a title");
+    TagRelease release;
+    release.releaseDir = "\\\\nas\\music\\Album\\";
+    CHECK_EQ(tagReleaseTitle(release, kWindows), "Album", "a release without one");
+    PlacedRootFiles files;
+    files.rootPath = "D:\\Income\\Album";
+    files.files.resize(1);
+    files.files[0].path = "CD1/01.wav";
+    CHECK(gcLocalPaths(files, kWindows) == std::vector<std::string>{"D:\\Income\\Album\\CD1\\01.wav"}, "what a gc deletes");
 }

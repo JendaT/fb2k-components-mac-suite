@@ -202,7 +202,7 @@ static void testRendersAlike() {
 
 static void testApplyAliases() {
     g_context = "apply-aliases";
-    auto aliases = MountAliases::build({MountEntry{"/Volumes/share", "//user@host/share", "smbfs"}});
+    auto aliases = MountAliases::build({MountEntry{"/Volumes/share", "//user@host/share", "smbfs"}}, kPosix);
     std::vector<IntakeRecord> records = {record("itk_00000001", "/Volumes/share/income/a"),
                                          record("itk_00000002", "/Users/someone/income/b"),
                                          record("itk_00000003", "/Volumes/share/income/Mu\xCC\x81sica/")};
@@ -263,7 +263,7 @@ static void testIncomeFolderGuard() {
     // The CLI reports the root under one mount of the share and the income
     // folder under the other: both meet on the share's alias key.
     auto aliases = MountAliases::build({MountEntry{"/Volumes/share", "//user@host-a/share", "smbfs"},
-                                        MountEntry{"/Volumes/share-1", "//user@host-b/share", "smbfs"}});
+                                        MountEntry{"/Volumes/share-1", "//user@host-b/share", "smbfs"}}, kPosix);
     std::vector<IntakeRecord> shared = {record("itk_00000004", "/Volumes/share-1/income/dump"),
                                         record("itk_00000005", "/Volumes/share-1/income/dump/Artist - Album")};
     applyMountAliases(shared, *aliases);
@@ -371,10 +371,10 @@ static void testRemountChangesRows() {
     const MountEntry backup{"/Volumes/backup", "//user@host-a/backup", "smbfs"};
     const std::vector<IntakeRecord> roots = {record("itk_00000001", "/Volumes/share/income/a"),
                                              record("itk_00000002", "/Users/someone/income/b")};
-    auto shareOnly = MountAliases::build({lan});
-    auto withBackup = MountAliases::build({lan, backup});
-    auto both = MountAliases::build({lan, vpn});
-    auto none = MountAliases::build({});
+    auto shareOnly = MountAliases::build({lan}, kPosix);
+    auto withBackup = MountAliases::build({lan, backup}, kPosix);
+    auto both = MountAliases::build({lan, vpn}, kPosix);
+    auto none = MountAliases::build({}, kPosix);
     auto s0 = keyedSnapshot(roots, *shareOnly);
 
     CHECK(!remountChangesRows(*s0, *shareOnly, *keyedSnapshot(roots, *withBackup), *withBackup),

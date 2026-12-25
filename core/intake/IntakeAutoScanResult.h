@@ -143,6 +143,7 @@ struct AutoScanContext {
     // The roots the view had when the scan started, by id; empty: none
     // counts as updated (IntakeCapabilities cliRebuildsGrownRoots).
     std::function<bool(const std::string &id)> knownRoot;
+    path::Style style = path::kNative;  // of the deferred paths
 };
 
 // `income`: the income's name, for the texts.

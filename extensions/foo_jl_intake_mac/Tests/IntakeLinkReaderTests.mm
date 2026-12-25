@@ -92,14 +92,14 @@ static void testRealShareLink() {
     char buffer[PATH_MAX];
     const std::string realDir = ::realpath(dir.c_str(), buffer) ? std::string(buffer) : dir;
 
-    ShareLinkRead l = readShareLink(link + "/", {kRoot}, &posixLinkReader);
+    ShareLinkRead l = readShareLink(link + "/", {kRoot}, &posixLinkReader, jl::path::kNative);
     CHECK(l.status == ShareLinkStatus::Link && l.linkPath == link && l.resolvedParent == realDir &&
               l.rawTarget == realDir + "/target",
           "a relative link: read from the resolved parent, target in realpath's spelling, link path as configured");
-    l = readShareLink(dangling, {kRoot}, &posixLinkReader);
+    l = readShareLink(dangling, {kRoot}, &posixLinkReader, jl::path::kNative);
     CHECK(l.status == ShareLinkStatus::Link && l.rawTarget == realDir + "/gone", "a dangling link keeps its target");
-    CHECK(readShareLink(target, {kRoot}, &posixLinkReader).status == ShareLinkStatus::NotLink, "a folder");
-    CHECK(readShareLink(dir + "/none", {kRoot}, &posixLinkReader).status == ShareLinkStatus::Missing, "missing");
+    CHECK(readShareLink(target, {kRoot}, &posixLinkReader, jl::path::kNative).status == ShareLinkStatus::NotLink, "a folder");
+    CHECK(readShareLink(dir + "/none", {kRoot}, &posixLinkReader, jl::path::kNative).status == ShareLinkStatus::Missing, "missing");
 
     unlink(link.c_str());
     unlink(dangling.c_str());
@@ -117,7 +117,7 @@ static void testRealIncome() {
         CHECK(false, "realpath of the temp folder");
         return;
     }
-    const IncomeCheck c = classifyIncome(base, {kRoot}, posixLinkReader);
+    const IncomeCheck c = classifyIncome(base, {kRoot}, posixLinkReader, jl::path::kNative);
     CHECK(c.presence == IncomePresence::Local && c.resolved == real, "a real temp folder: local, resolved like realpath");
 }
 

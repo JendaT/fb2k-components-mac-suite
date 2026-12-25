@@ -127,47 +127,47 @@ static void testMounts() {
     const std::vector<MountEntry> mounts = {kRoot, kData, kLan, kVpn, kNfs, kOddSmb, kNotLocal};
     CHECK(!isNetworkMount(kRoot) && isNetworkMount(kLan) && isNetworkMount(kNfs), "apfs local, smbfs and nfs not");
     CHECK(isNetworkMount(kOddSmb) && isNetworkMount(kNotLocal), "type or missing MNT_LOCAL is enough");
-    const MountEntry *m = mountHolding("/Volumes/fixture-share-1/income", mounts);
+    const MountEntry *m = mountHolding("/Volumes/fixture-share-1/income", mounts, kPosix);
     CHECK(m && m->mountPoint == "/Volumes/fixture-share-1", "the longest mount point wins (-1 over the plain name)");
-    m = mountHolding("/Volumes/FIXTURE-SHARE/income", mounts);
+    m = mountHolding("/Volumes/FIXTURE-SHARE/income", mounts, kPosix);
     CHECK(m && m->mountPoint == "/Volumes/fixture-share", "mount points match ignoring ASCII case");
-    m = mountHolding("/Volumes/fixture-shared/income", mounts);
+    m = mountHolding("/Volumes/fixture-shared/income", mounts, kPosix);
     CHECK(m && m->mountPoint == "/", "a name that only starts like a mount point is not under it");
-    CHECK(mayResolvePath("/Users/fixture/Music/income", mounts), "a local path may be resolved");
-    CHECK(!mayResolvePath("/Volumes/fixture-share/income", mounts) &&
-              !mayResolvePath("/Volumes/Fixture-Share-1/income/dump", mounts) &&
-              !mayResolvePath("/Volumes/fixture-nfs/x", mounts),
+    CHECK(mayResolvePath("/Users/fixture/Music/income", mounts, kPosix), "a local path may be resolved");
+    CHECK(!mayResolvePath("/Volumes/fixture-share/income", mounts, kPosix) &&
+              !mayResolvePath("/Volumes/Fixture-Share-1/income/dump", mounts, kPosix) &&
+              !mayResolvePath("/Volumes/fixture-nfs/x", mounts, kPosix),
           "paths on network mounts are never resolved");
-    CHECK(!mayResolvePath("/Users/fixture", {}), "an empty mount table resolves nothing");
-    CHECK(mayResolvePath("/Volumes/fixture-share/income", {kRoot}),
+    CHECK(!mayResolvePath("/Users/fixture", {}, kPosix), "an empty mount table resolves nothing");
+    CHECK(mayResolvePath("/Volumes/fixture-share/income", {kRoot}, kPosix),
           "an unmounted share's path lies on the local disk: resolving it cannot reach a server");
 
     g_context = "mounts-nfc";
     // The share mounted under an NFD name; the CLI spells the path NFC.
     const MountEntry nfd{"/Volumes/Mu\xCC\x81sica", "//user@host-lan/musica", "smbfs", false};
     const std::vector<MountEntry> nfdMounts = {kRoot, nfd};  // mountHolding points into it
-    m = mountHolding("/Volumes/M\xC3\xBAsica/income/dump", nfdMounts);
+    m = mountHolding("/Volumes/M\xC3\xBAsica/income/dump", nfdMounts, kPosix);
     CHECK(m && m->mountPoint == nfd.mountPoint, "an NFD mount point holds the NFC spelling of a path under it");
-    CHECK(!mayResolvePath("/Volumes/M\xC3\xBAsica/income/dump", {kRoot, nfd}), "so that path is never resolved");
+    CHECK(!mayResolvePath("/Volumes/M\xC3\xBAsica/income/dump", {kRoot, nfd}, kPosix), "so that path is never resolved");
     const MountEntry nfc{"/Volumes/M\xC3\xBAsica", "//user@host-lan/musica", "smbfs", false};
-    CHECK(!mayResolvePath("/Volumes/Mu\xCC\x81sica/income", {kRoot, nfc}), "and the other way round");
+    CHECK(!mayResolvePath("/Volumes/Mu\xCC\x81sica/income", {kRoot, nfc}, kPosix), "and the other way round");
 
     g_context = "mounts-stacked";
     // Two mounts on one point: the later one is on top (MountAliases agrees).
     const MountEntry under{"/Volumes/fixture-stack", "/dev/disk9s1", "apfs", true};
     const MountEntry over{"/Volumes/fixture-stack", "//user@host-lan/fixture-stack", "smbfs", false};
-    CHECK(!mayResolvePath("/Volumes/fixture-stack/income", {kRoot, under, over}), "a share mounted over a disk");
-    CHECK(mayResolvePath("/Volumes/fixture-stack/income", {kRoot, over, under}), "a disk mounted over a share");
+    CHECK(!mayResolvePath("/Volumes/fixture-stack/income", {kRoot, under, over}, kPosix), "a share mounted over a disk");
+    CHECK(mayResolvePath("/Volumes/fixture-stack/income", {kRoot, over, under}, kPosix), "a disk mounted over a share");
 
     g_context = "mounts-firmlink";
     const MountEntry home{"/System/Volumes/Data/home", "map auto_home", "autofs", true};
     const std::vector<MountEntry> homeMounts = {kRoot, kData, home};
-    m = mountHolding("/home/fixture/income", homeMounts);
+    m = mountHolding("/home/fixture/income", homeMounts, kPosix);
     CHECK(m && m->fsType == "autofs", "the autofs map on the Data volume holds the firmlinked /home");
-    CHECK(!mayResolvePath("/home/fixture/income", {kRoot, kData, home}), "so /home paths are never resolved");
-    CHECK(!mayResolvePath("/System/Volumes/Data/home/fixture", {kRoot, kData, home}), "nor the full spelling");
-    CHECK(mayResolvePath("/homework/fixture", {kRoot, kData, home}), "a name that only starts like it is local");
-    CHECK(mayResolvePath("/Users/fixture", {kRoot, kData, home}), "the Data volume itself maps nothing");
+    CHECK(!mayResolvePath("/home/fixture/income", {kRoot, kData, home}, kPosix), "so /home paths are never resolved");
+    CHECK(!mayResolvePath("/System/Volumes/Data/home/fixture", {kRoot, kData, home}, kPosix), "nor the full spelling");
+    CHECK(mayResolvePath("/homework/fixture", {kRoot, kData, home}, kPosix), "a name that only starts like it is local");
+    CHECK(mayResolvePath("/Users/fixture", {kRoot, kData, home}, kPosix), "the Data volume itself maps nothing");
 }
 
 static void testResolveLocal() {
@@ -181,24 +181,24 @@ static void testResolveLocal() {
     r.missing.insert("/Users/fixture/later");
     bool touched = false;
 
-    CHECK(resolveLocalPath("/tmp/fixture-watch", mounts, r.fn(), &touched) == "/private/tmp/fixture-watch" && touched,
+    CHECK(resolveLocalPath("/tmp/fixture-watch", mounts, r.fn(), kPosix, &touched) == "/private/tmp/fixture-watch" && touched,
           "a relative link is read from its folder");
-    CHECK(resolveLocalPath("/Users/fixture/NAS/dump", mounts, r.fn()) == "/Volumes/fixture-share/income/dump",
+    CHECK(resolveLocalPath("/Users/fixture/NAS/dump", mounts, r.fn(), kPosix) == "/Volumes/fixture-share/income/dump",
           "a local link into the share is followed as text");
     CHECK(!r.calledUnder("/Volumes/fixture-share"), "and nothing on the share is examined");
     CHECK(r.called("/Volumes"), "only the local components of the link text are");
-    CHECK(resolveLocalPath("/Users/fixture/up/x", mounts, r.fn()) == "/Users/fixture/real/x", "'..' in a link");
-    CHECK(resolveLocalPath("/Users/fixture/later/a/b", mounts, r.fn()) == "/Users/fixture/later/a/b" &&
+    CHECK(resolveLocalPath("/Users/fixture/up/x", mounts, r.fn(), kPosix) == "/Users/fixture/real/x", "'..' in a link");
+    CHECK(resolveLocalPath("/Users/fixture/later/a/b", mounts, r.fn(), kPosix) == "/Users/fixture/later/a/b" &&
               !r.called("/Users/fixture/later/a"),
           "a missing component ends the walk; the rest kept as written");
-    CHECK(resolveLocalPath("/Users/fixture/loop/x", mounts, r.fn()) == "/Users/fixture/loop/x",
+    CHECK(resolveLocalPath("/Users/fixture/loop/x", mounts, r.fn(), kPosix) == "/Users/fixture/loop/x",
           "a link loop keeps the path as written");
     r.calls.clear();
-    CHECK(resolveLocalPath("/Volumes/fixture-share/income", mounts, r.fn(), &touched) ==
+    CHECK(resolveLocalPath("/Volumes/fixture-share/income", mounts, r.fn(), kPosix, &touched) ==
                   "/Volumes/fixture-share/income" &&
               r.calls.size() == 1 && r.calls[0] == "/Volumes",
           "the walk stops at the share's mount point (never lstat'd)");
-    CHECK(resolveLocalPath("/x", mounts, LinkReader(), &touched) == "/x" && !touched, "no reader: as written");
+    CHECK(resolveLocalPath("/x", mounts, LinkReader(), kPosix, &touched) == "/x" && !touched, "no reader: as written");
 
     g_context = "resolve-nested";
     // A local disk image mounted inside the share: the path's own mount is
@@ -255,7 +255,7 @@ static void testBuild() {
 static void testMapping() {
     g_context = "mapping";
     const std::vector<MountEntry> mounts = {kRoot, kLan, kVpn};
-    std::shared_ptr<const MountAliases> aliases = MountAliases::build(mounts);
+    std::shared_ptr<const MountAliases> aliases = MountAliases::build(mounts, kPosix);
     RecordingResolver r;
     r.links["/tmp"] = "private/tmp";
     WatchSet ws = WatchSet::build({"/tmp/fixture-watch/income", "/Volumes/fixture-share/income/dump"}, mounts, r.fn());
@@ -319,28 +319,28 @@ static void testResolveEnd() {
     r.links["/Users/x/empty"] = "";
     r.missing.insert("/Users/x/later");
     ResolveEnd end = ResolveEnd::Loop;
-    CHECK(resolveLocalPath("/tmp/scratch", mounts, r.fn(), nullptr, &end) == "/private/tmp/scratch" &&
+    CHECK(resolveLocalPath("/tmp/scratch", mounts, r.fn(), kPosix, nullptr, &end) == "/private/tmp/scratch" &&
               end == ResolveEnd::Complete,
           "every component examined: Complete");
-    CHECK(resolveLocalPath("/", mounts, r.fn(), nullptr, &end) == "/" && end == ResolveEnd::Complete,
+    CHECK(resolveLocalPath("/", mounts, r.fn(), kPosix, nullptr, &end) == "/" && end == ResolveEnd::Complete,
           "the root: Complete, nothing read");
-    CHECK(resolveLocalPath("/Users/x/later/a", mounts, r.fn(), nullptr, &end) == "/Users/x/later/a" &&
+    CHECK(resolveLocalPath("/Users/x/later/a", mounts, r.fn(), kPosix, nullptr, &end) == "/Users/x/later/a" &&
               end == ResolveEnd::Missing,
           "a missing component: Missing");
-    CHECK(resolveLocalPath("/Users/x/empty/a", mounts, r.fn(), nullptr, &end) == "/Users/x/empty/a" &&
+    CHECK(resolveLocalPath("/Users/x/empty/a", mounts, r.fn(), kPosix, nullptr, &end) == "/Users/x/empty/a" &&
               end == ResolveEnd::Missing,
           "a link with empty text: Missing");
-    CHECK(resolveLocalPath("/Users/x/NAS/music", mounts, r.fn(), nullptr, &end) == "/Volumes/fixture-share/music" &&
+    CHECK(resolveLocalPath("/Users/x/NAS/music", mounts, r.fn(), kPosix, nullptr, &end) == "/Volumes/fixture-share/music" &&
               end == ResolveEnd::Network,
           "into a share: Network");
-    CHECK(resolveLocalPath("/Users/x/loop/a", mounts, r.fn(), nullptr, &end) == "/Users/x/loop/a" &&
+    CHECK(resolveLocalPath("/Users/x/loop/a", mounts, r.fn(), kPosix, nullptr, &end) == "/Users/x/loop/a" &&
               end == ResolveEnd::Loop,
           "a loop: Loop, as written");
-    CHECK(resolveLocalPath("/x", mounts, LinkReader(), nullptr, &end) == "/x" && end == ResolveEnd::Missing,
+    CHECK(resolveLocalPath("/x", mounts, LinkReader(), kPosix, nullptr, &end) == "/x" && end == ResolveEnd::Missing,
           "no reader: Missing");
-    CHECK(resolveLocalPath("relative", mounts, r.fn(), nullptr, &end) == "relative" && end == ResolveEnd::Missing,
+    CHECK(resolveLocalPath("relative", mounts, r.fn(), kPosix, nullptr, &end) == "relative" && end == ResolveEnd::Missing,
           "not absolute: Missing");
-    CHECK(resolveLocalPath("/x", {}, r.fn(), nullptr, &end) == "/x" && end == ResolveEnd::Network,
+    CHECK(resolveLocalPath("/x", {}, r.fn(), kPosix, nullptr, &end) == "/x" && end == ResolveEnd::Network,
           "an empty mount table: Network (nothing may be examined)");
 }
 
@@ -366,34 +366,34 @@ static void testReadShareLink() {
     r.missing.insert("/Users/x/gone");
     r.missing.insert("/Users/x/none");
 
-    ShareLinkRead l = readShareLink("/Users/x/Music/NAS/music", mounts, r.fn());
+    ShareLinkRead l = readShareLink("/Users/x/Music/NAS/music", mounts, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::Link && l.rawTarget == "/Volumes/fixture-share" &&
               l.linkPath == "/Users/x/Music/NAS/music" && l.resolvedParent == "/Users/x/Music/NAS",
           "a link to the share's mount point");
     CHECK(!r.calledUnder("/Volumes/fixture-share"), "the mount point is never examined");
 
     r.calls.clear();
-    l = readShareLink("/Users/x/Music/NAS/vpn", mounts, r.fn());
+    l = readShareLink("/Users/x/Music/NAS/vpn", mounts, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::Link && l.rawTarget == "/Volumes/fixture-share-1/sub",
           "a target under a network mount: kept as written past the mount point");
     CHECK(!r.calledUnder("/Volumes/fixture-share-1") && r.called("/Volumes"),
           "read only up to the mount point, never at or past it");
 
-    l = readShareLink("/Users/x/Music/NAS/hop", mounts, r.fn());
+    l = readShareLink("/Users/x/Music/NAS/hop", mounts, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::Link && l.rawTarget == "/Volumes/fixture-share",
           "a chain of links is followed locally (a relative one from the link's folder)");
-    l = readShareLink("/Users/x/Music/NAS/up", mounts, r.fn());
+    l = readShareLink("/Users/x/Music/NAS/up", mounts, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::Link && l.rawTarget == "/Volumes/fixture-share", "'..' in the target text");
 
-    l = readShareLink("/Users/x/a", mounts, r.fn());
+    l = readShareLink("/Users/x/a", mounts, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::Loop && l.rawTarget.empty(), "a loop of two links");
-    l = readShareLink("/Users/x/self", mounts, r.fn());
+    l = readShareLink("/Users/x/self", mounts, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::Loop, "a link to itself");
 
-    l = readShareLink("/Users/x/dangling", mounts, r.fn());
+    l = readShareLink("/Users/x/dangling", mounts, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::Link && l.rawTarget == "/Users/x/gone/deeper",
           "a dangling target: still a Link, the target kept");
-    l = readShareLink("/Users/x/mirror-link", mounts, r.fn());
+    l = readShareLink("/Users/x/mirror-link", mounts, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::Link && l.rawTarget == "/Users/x/mirror", "a link to a local folder");
 
     g_context = "share-link-placeholder";
@@ -402,62 +402,62 @@ static void testReadShareLink() {
     RecordingResolver u;
     u.links["/Users/x/Music/NAS/music"] = "/Volumes/fixture-share";
     u.missing.insert("/Volumes/fixture-share");
-    l = readShareLink("/Users/x/Music/NAS/music", {kRoot, kData}, u.fn());
+    l = readShareLink("/Users/x/Music/NAS/music", {kRoot, kData}, u.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::Link && l.rawTarget == "/Volumes/fixture-share",
           "the unmounted placeholder is a Link with its target");
 
     g_context = "share-link-not";
-    l = readShareLink("/Users/x/Music", mounts, r.fn());
+    l = readShareLink("/Users/x/Music", mounts, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::NotLink && l.rawTarget.empty(), "a folder that is not a link");
     r.calls.clear();
-    l = readShareLink("/Users/x/none", mounts, r.fn());
+    l = readShareLink("/Users/x/none", mounts, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::Missing && r.called("/Users/x/none"), "a missing path");
     r.calls.clear();
-    l = readShareLink("/Users/x/gone/link", mounts, r.fn());
+    l = readShareLink("/Users/x/gone/link", mounts, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::Missing && !r.called("/Users/x/gone/link"),
           "a missing parent: the link itself is not read");
     r.calls.clear();
-    l = readShareLink("/", mounts, r.fn());
+    l = readShareLink("/", mounts, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::NotLink && r.calls.empty(), "/ is never a link, nothing read");
-    l = readShareLink("relative/link", mounts, r.fn());
+    l = readShareLink("relative/link", mounts, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::Missing && l.linkPath.empty() && r.calls.empty(), "not absolute");
-    l = readShareLink("/Users/x/Music/NAS/music", mounts, LinkReader());
+    l = readShareLink("/Users/x/Music/NAS/music", mounts, LinkReader(), kPosix);
     CHECK(l.status == ShareLinkStatus::Missing, "no reader: nothing examined");
-    l = readShareLink("/Users/x/Music/NAS/music", {}, r.fn());
+    l = readShareLink("/Users/x/Music/NAS/music", {}, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::OnNetwork && r.calls.empty(), "an empty mount table: nothing examined");
 
     g_context = "share-link-network";
     // The parent passes through a local symlink into the share: an lstat of
     // the configured path would follow it onto the share.
     r.calls.clear();
-    l = readShareLink("/Users/x/NAS/music", mounts, r.fn());
+    l = readShareLink("/Users/x/NAS/music", mounts, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::OnNetwork, "a link whose parent leads into a share");
     CHECK(!r.calledUnder("/Volumes/fixture-share") && !r.called("/Users/x/NAS/music"),
           "zero reads under that mount, and the configured path is never lstat'd");
     r.calls.clear();
-    l = readShareLink("/Volumes/fixture-share/link", mounts, r.fn());
+    l = readShareLink("/Volumes/fixture-share/link", mounts, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::OnNetwork && !r.calledUnder("/Volumes/fixture-share"),
           "a path on the share itself: never examined");
     r.calls.clear();
-    l = readShareLink("/Volumes/FIXTURE-SHARE-1/link", mounts, r.fn());
+    l = readShareLink("/Volumes/FIXTURE-SHARE-1/link", mounts, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::OnNetwork && !r.calledUnder("/Volumes/FIXTURE-SHARE-1"),
           "the mount point in another case too");
-    l = readShareLink("/Volumes/fixture-nfs/link", {kRoot, kNfs}, r.fn());
+    l = readShareLink("/Volumes/fixture-nfs/link", {kRoot, kNfs}, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::OnNetwork, "any network type");
 
     g_context = "share-link-lexical";
-    l = readShareLink("/tmp/scratch/music-link/", mounts, r.fn());
+    l = readShareLink("/tmp/scratch/music-link/", mounts, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::Link && l.linkPath == "/tmp/scratch/music-link" &&
               l.resolvedParent == "/private/tmp/scratch" && l.rawTarget == "/private/tmp/scratch/target",
           "a trailing slash is cleaned; the link path keeps its spelling, the parent is resolved");
     CHECK(r.called("/private/tmp/scratch/music-link") && !r.called("/tmp/scratch/music-link"),
           "the read goes to the resolved parent");
-    l = readShareLink("/Users//x/./Music/NAS/../NAS/music", mounts, r.fn());
+    l = readShareLink("/Users//x/./Music/NAS/../NAS/music", mounts, r.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::Link && l.linkPath == "/Users/x/Music/NAS/music", "// . and .. cleaned");
     const std::string nfd = "/Users/x/Mu\xCC\x81sica/link";
     RecordingResolver n;
     n.links[nfd] = "/Volumes/fixture-share";
-    l = readShareLink(nfd, mounts, n.fn());
+    l = readShareLink(nfd, mounts, n.fn(), kPosix);
     CHECK(l.status == ShareLinkStatus::Link && l.linkPath == nfd, "NFD bytes kept (no NFC on a path for I/O)");
 
     CHECK(std::string(shareLinkStatusText(ShareLinkStatus::NotLink)) == "not a symlink" &&

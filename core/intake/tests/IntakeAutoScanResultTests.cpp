@@ -512,6 +512,7 @@ void testDeferredOutcome() {
     const CliResult left = result(okReply(block05(three, kept, kTwoZips)), 0, 600.2);
     AutoScanContext cli05;
     cli05.defersScans = true;
+    cli05.style = kPosix;
 
     AutoScanOutcome o = autoScanOutcome("uat", left, cli05);
     CHECK(o.line == "auto-scan: uat done in 600.2 s: 3 new roots, 1 kept, 2 deferred; scanning again", "the done line");
@@ -522,13 +523,13 @@ void testDeferredOutcome() {
 
     // Less left than the scan before: progress.
     AutoScanContext progress = cli05;
-    progress.deferredBefore = autoScanDeferredKeys({kOne, kTwo, std::string(kIncome) + "/Zero.zip"});
+    progress.deferredBefore = autoScanDeferredKeys({kOne, kTwo, std::string(kIncome) + "/Zero.zip"}, kPosix);
     o = autoScanOutcome("uat", left, progress);
     CHECK(o.activity.succeeded && o.line.find("; scanning again") != std::string::npos, "another list: progress");
 
     // The same: none.
     AutoScanContext same = cli05;
-    same.deferredBefore = autoScanDeferredKeys({kTwo, kOne});
+    same.deferredBefore = autoScanDeferredKeys({kTwo, kOne}, kPosix);
     o = autoScanOutcome("uat", left, same);
     CHECK(o.line == "auto-scan: uat done in 600.2 s: 3 new roots, 1 kept, 2 deferred", "no progress: not scanned again");
     CHECK(!o.activity.succeeded && resultLine(o) == "Scan failed: 2 archives left, no progress" &&

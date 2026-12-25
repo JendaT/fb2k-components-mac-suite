@@ -78,7 +78,7 @@ static void testViewThroughAliases() {
     g_context = "view-aliases";
     std::vector<MountEntry> both = withSystem({smb("/Volumes/share", "//user@nas-lan.local/share"),
                                                smb("/Volumes/share-1", "//user@10.8.0.1/share")});
-    auto aliases = MountAliases::build(both);
+    auto aliases = MountAliases::build(both, jl::path::kNative);
     // The CLI reports roots under the LAN mount; foobar2000 resolved its
     // items to the VPN mount (S0).
     std::vector<IntakeRecord> records = {
@@ -123,7 +123,7 @@ static void testViewThroughAliases() {
     const std::string vpnRow = "/Volumes/share-1/income/dump/Fixture Artist - Proposed Album/01.wav";
     CHECK(bothView->visualFor(lanRow, scratch) && bothView->visualFor(vpnRow, scratch),
           "with both mounts, rows under either mount point match");
-    auto vpnOnly = MountAliases::build(withSystem({smb("/Volumes/share-1", "//user@10.8.0.1/share")}));
+    auto vpnOnly = MountAliases::build(withSystem({smb("/Volumes/share-1", "//user@10.8.0.1/share")}), jl::path::kNative);
     CHECK(!vpnOnly->sameAs(*aliases), "losing a mount changes the table");
     auto lostView = IntakeView::make(aliasedSnapshot(vpnRoots, *vpnOnly), vpnOnly);
     CHECK(lostView->visualFor(lanRow, scratch) == nullptr, "rows under the lost mount point stop matching");
@@ -167,7 +167,7 @@ static void testViewMountPointCase() {
     g_context = "view-mount-case";
     // The CLI config names /Volumes/music; the share is mounted at
     // /Volumes/Music, where foobar2000 resolves its rows.
-    auto aliases = MountAliases::build(withSystem({smb("/Volumes/Music", "//user@host/Music")}));
+    auto aliases = MountAliases::build(withSystem({smb("/Volumes/Music", "//user@host/Music")}), jl::path::kNative);
     std::vector<IntakeRecord> records = {
         record("itk_00000001", "/Volumes/music/income/dump/Fixture Artist - New Album", IntakeStatus::New)};
     auto view = IntakeView::make(aliasedSnapshot(records, *aliases), aliases);
@@ -182,7 +182,7 @@ static void testViewMountPointCase() {
 static void testShareLinkRootAndView() {
     g_context = "link-view";
     const std::vector<MountEntry> mounts = bothMounts();
-    auto aliases = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music-1")});
+    auto aliases = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music-1")}, jl::path::kNative);
     std::vector<IntakeRecord> records = {
         record("itk_00000001", "/Volumes/music/income/dump/Fixture Artist - New Album", IntakeStatus::New),
         // A root the CLI spelled through the link (pure test: the CLI keeps /Volumes roots).
@@ -200,7 +200,8 @@ static void testShareLinkRootAndView() {
     CHECK(snapshot->recordForId("itk_00000002") &&
               snapshot->recordForId("itk_00000002")->rootKey == "/smbfs:music/income/dump/Fixture Artist - Linked Album",
           "its root key is the share key");
-    auto unlinked = IntakeView::make(aliasedSnapshot(records, *MountAliases::build(mounts)), MountAliases::build(mounts));
+    auto unlinked = IntakeView::make(aliasedSnapshot(records, *MountAliases::build(mounts, jl::path::kNative)),
+                                     MountAliases::build(mounts, jl::path::kNative));
     CHECK(unlinked->visualFor("file://" + kLink + "/income/dump/Fixture Artist - New Album/01.wav", scratch) == nullptr,
           "without the link entry the same row matches nothing (negative control)");
 }
@@ -219,7 +220,7 @@ static void testShareLinkCensus() {
     const std::string rootPath = "/Volumes/music/income/dump/Fixture Artist - Placed Album";
     const std::vector<IntakeRecord> records = {record("itk_00000001", rootPath, IntakeStatus::Placed)};
     auto viewWith = [&](const std::vector<MountEntry> &m, const std::vector<ShareLinkRead> &links) {
-        auto aliases = MountAliases::build(m, links);
+        auto aliases = MountAliases::build(m, links, jl::path::kNative);
         return IntakeView::make(aliasedSnapshot(records, *aliases), aliases);
     };
     const std::string linkRow = "file://" + kLink + "/income/dump/Fixture Artist - Placed Album/01.wav";
@@ -263,9 +264,9 @@ static void testShareLinkCensus() {
 
 static void testRemountRows() {
     const std::vector<MountEntry> mounts = withSystem({smb("/Volumes/music", "//user@host/music")});
-    auto onShare = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music")});
-    auto repointed = MountAliases::build(mounts, {linkRead(kLink, "/Users/x/mirror/music")});
-    auto removed = MountAliases::build(mounts);
+    auto onShare = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music")}, jl::path::kNative);
+    auto repointed = MountAliases::build(mounts, {linkRead(kLink, "/Users/x/mirror/music")}, jl::path::kNative);
+    auto removed = MountAliases::build(mounts, jl::path::kNative);
     g_context = "link-remount-rows";
     std::vector<IntakeRecord> records = {
         record("itk_00000001", "/Volumes/music/income/dump/Fixture Artist - New Album", IntakeStatus::New)};
@@ -274,8 +275,8 @@ static void testRemountRows() {
           "a re-point off the share changes rows under a share root");
     CHECK(remountChangesRows(*before, *onShare, *aliasedSnapshot(records, *removed), *removed),
           "removing the link does too");
-    auto other = MountAliases::build(bothMounts(), {linkRead(kLink, "/Volumes/music")});
-    auto otherVpn = MountAliases::build(bothMounts(), {linkRead(kLink, "/Volumes/music-1")});
+    auto other = MountAliases::build(bothMounts(), {linkRead(kLink, "/Volumes/music")}, jl::path::kNative);
+    auto otherVpn = MountAliases::build(bothMounts(), {linkRead(kLink, "/Volumes/music-1")}, jl::path::kNative);
     CHECK(!remountChangesRows(*aliasedSnapshot(records, *other), *other, *aliasedSnapshot(records, *otherVpn), *otherVpn),
           "a move between two mounts of one share changes no row");
 }

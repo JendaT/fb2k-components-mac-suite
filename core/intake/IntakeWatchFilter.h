@@ -35,6 +35,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -50,6 +51,9 @@ JL_COMPONENT_BEGIN(intake)
 // history.
 using WatchEventId = uint64_t;
 constexpr WatchEventId kWatchSinceNow = ~WatchEventId(0);
+
+// The current event id (FSEventsGetCurrentEventId).
+using EventIdReader = std::function<WatchEventId()>;
 
 // The CLI's isSidecarName, on a file name (no '/').
 bool isSidecarFileName(std::string_view name);

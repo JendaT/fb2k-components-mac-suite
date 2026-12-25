@@ -269,7 +269,7 @@ static void testPlanVirtualAndKeys() {
     std::vector<MountEntry> mounts = {{"/", "/dev/disk1", "apfs", true},
                                       {"/Volumes/share", "//user@lan-host/share", "smbfs", false},
                                       {"/Volumes/share-1", "//user@vpn-host/share", "smbfs", false}};
-    auto aliases = MountAliases::build(mounts);
+    auto aliases = MountAliases::build(mounts, kPosix);
     PlacedRootFiles aliased = root(aliases->rewritten(key("/Volumes/share/income/Album")), "/library/A/Album",
                                    {{"01.wav", false}});
     CHECK(planSwap(aliased, aliases->rewritten(key("/Volumes/share-1/income/Album/01.wav"))).skip ==
@@ -449,7 +449,7 @@ static PlaylistLinkForms noted(const std::shared_ptr<const MountAliases> &table,
 static void testLinkForms() {
     g_context = "link-forms";
     const std::vector<MountEntry> mounts = shareMounts();
-    auto lan = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music")});
+    auto lan = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music")}, kPosix);
     const std::string item = "file://" + kLink + "/library/Fixture Artist - Other/01.wav";
     PlaylistLinkForms forms = noted(lan, {"mac-volume://U1/library/x.wav", item, item,
                                           "file://" + kLink + "/library/Fixture Artist - Third/02.wav"});
@@ -475,10 +475,10 @@ static void testLinkForms() {
           "both spellings in one playlist: each noted");
     CHECK(noted(lan, {"file:///Users/x/music/NAS/music2/a.wav"}).empty(),
           "another letter case still at a component boundary");
-    CHECK(noted(MountAliases::build(mounts), {item}).empty(), "no link configured: nothing noted");
+    CHECK(noted(MountAliases::build(mounts, kPosix), {item}).empty(), "no link configured: nothing noted");
 
     auto nested = MountAliases::build(mounts, {linkRead("/Users/x/a", "/Users/x/mirror"),
-                                               linkRead("/Users/x/a/b", "/Volumes/music-1/sub")});
+                                               linkRead("/Users/x/a/b", "/Volumes/music-1/sub")}, kPosix);
     CHECK(noted(nested, {"file:///Users/x/a/b/c.wav"}).links == std::vector<std::string>({"/Users/x/a/b"}),
           "nested links: the longer one, as rewrite() picks");
     CHECK(noted(nested, {"file:///Users/x/a/c.wav"}).links == std::vector<std::string>({"/Users/x/a"}),
@@ -493,12 +493,12 @@ static void testLinkForm() {
                                            "/Volumes/music-1/library/Fixture Artist - Album/01.wav"};
     const std::string linkForm = "file://" + kLink + "/library/Fixture Artist - Album/01.wav";
 
-    auto lan = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music")});
+    auto lan = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music")}, kPosix);
     LinkForm f = linkFormFor(both, lan->links(), noted(lan, {playlistItem}).links);
     CHECK(f.candidateIndex == 0 && f.path == linkForm,
           "link -> /Volumes/music, the file found there: that candidate's link form");
 
-    auto vpn = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music-1")});
+    auto vpn = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music-1")}, kPosix);
     const std::vector<std::string> vpnForms = noted(vpn, {playlistItem}).links;
     f = linkFormFor(both, vpn->links(), vpnForms);
     CHECK(f.candidateIndex == 1 && f.path == linkForm,
@@ -507,10 +507,10 @@ static void testLinkForm() {
           "the copy only under the mount the link does not lead to: none");
 
     g_context = "link-off-share";
-    auto mirror = MountAliases::build(mounts, {linkRead(kLink, "/Users/x/mirror/music")});
+    auto mirror = MountAliases::build(mounts, {linkRead(kLink, "/Users/x/mirror/music")}, kPosix);
     f = linkFormFor(both, mirror->links(), noted(mirror, {playlistItem}).links);
     CHECK(f.candidateIndex == -1 && f.path.empty(), "link -> mirror: no candidate under it (Swap: LinkOffShare)");
-    auto placeholder = MountAliases::build({mounts[0]}, {linkRead(kLink, "/Volumes/music")});
+    auto placeholder = MountAliases::build({mounts[0]}, {linkRead(kLink, "/Volumes/music")}, kPosix);
     CHECK(linkFormFor({}, placeholder->links(), noted(placeholder, {playlistItem}).links).candidateIndex == -1,
           "the unmounted placeholder: no library copy was found at all");
     CHECK(std::string(swapSkipText(SwapSkip::LinkOffShare)) == "the share link does not lead to the library copy",
@@ -552,16 +552,16 @@ static void testLinkForm() {
         }
         return LinkCheck::NotLink;
     };
-    const ShareLinkRead read = readShareLink(configured.links[0], mounts, reader);
+    const ShareLinkRead read = readShareLink(configured.links[0], mounts, reader, kPosix);
     CHECK(read.status == ShareLinkStatus::Link && read.linkPath == kLink && read.rawTarget == "/Volumes/music",
           "read as a link to /Volumes/music");
     bool onShare = false;
     for (const std::string &r : reads) onShare = onShare || r.rfind("/Volumes/music", 0) == 0;
     CHECK(!reads.empty() && !onShare, "nothing on the share was read");
-    auto cleaned = MountAliases::build(mounts, {read});
+    auto cleaned = MountAliases::build(mounts, {read}, kPosix);
     f = linkFormFor(both, cleaned->links(), noted(cleaned, {playlistItem}).links);
     CHECK(f.path == linkForm, "no double slash after the link");
-    auto dirty = MountAliases::build(mounts, {linkRead(kLink + "/", "/Volumes/music/")});
+    auto dirty = MountAliases::build(mounts, {linkRead(kLink + "/", "/Volumes/music/")}, kPosix);
     f = linkFormFor(both, dirty->links(), noted(dirty, {playlistItem}).links);
     CHECK(f.candidateIndex == 0 && f.path == linkForm, "a raw link or target with a trailing slash is cleaned here too");
 
@@ -574,20 +574,20 @@ static void testLinkForm() {
           "the link matched at a component boundary");
 
     g_context = "link-target-case";
-    auto upper = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/MUSIC")});
+    auto upper = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/MUSIC")}, kPosix);
     f = linkFormFor(both, upper->links(), noted(upper, {playlistItem}).links);
     CHECK(f.candidateIndex == 0 && f.path == linkForm, "the target compared ignoring ASCII case, as mount points are");
     CHECK(linkFormFor({"/Volumes/music2/library/a.wav"}, lan->links(), mixed.links).candidateIndex == -1,
           "the target matched at a component boundary");
 
     g_context = "link-to-root";
-    auto root = MountAliases::build(mounts, {linkRead(kLink, "/")});
+    auto root = MountAliases::build(mounts, {linkRead(kLink, "/")}, kPosix);
     f = linkFormFor(both, root->links(), noted(root, {playlistItem}).links);
     CHECK(f.candidateIndex == 0 && f.path == "file://" + kLink + both[0], "a link to /: the whole path past the link");
 
     g_context = "link-several";
     auto two = MountAliases::build(mounts, {linkRead("/Users/x/mirror-link", "/Users/x/mirror"),
-                                            linkRead(kLink, "/Volumes/music-1")});
+                                            linkRead(kLink, "/Volumes/music-1")}, kPosix);
     const PlaylistLinkForms twoForms = noted(two, {"file:///Users/x/mirror-link/a.wav", playlistItem});
     CHECK(twoForms.links.size() == 2, "two links in use");
     f = linkFormFor(both, two->links(), twoForms.links);
@@ -599,7 +599,7 @@ static void testLinkForm() {
 static void testLinkSpelling() {
     g_context = "link-spelling";
     const std::vector<MountEntry> mounts = shareMounts();
-    auto lan = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music")});
+    auto lan = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music")}, kPosix);
     const std::string nfc = "file://" + kLink + "/library/" + kNfc + "/01.wav";
     const std::string nfd = "file://" + kLink + "/library/" + kNfd + "/01.wav";
     const PlaylistLinkForms nfdItems = noted(lan, {nfd});
@@ -620,7 +620,7 @@ static void testLinkDecision() {
     const std::vector<std::string> both = {"/Volumes/music/library/Fixture Artist - Album/01.wav",
                                            "/Volumes/music-1/library/Fixture Artist - Album/01.wav"};
     const std::string playlistItem = "file://" + kLink + "/library/Fixture Artist - Other/01.wav";
-    auto lan = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music")});
+    auto lan = MountAliases::build(mounts, {linkRead(kLink, "/Volumes/music")}, kPosix);
 
     LinkDecision d = decideLinkForm(both, lan->links(), noted(lan, {"mac-volume://U1/library/x.wav"}));
     CHECK(d.skip == SwapSkip::None && d.path.empty(), "rule 3, no link form in the playlist: the volume-form rule");
@@ -634,7 +634,7 @@ static void testLinkDecision() {
     d = decideLinkForm({"/Volumes/music/library/" + kNfc + "/01.wav"}, lan->links(), noted(lan, {nfdItem}));
     CHECK(d.skip == SwapSkip::None && d.path == nfdItem, "an item's existing spelling of the link form first");
 
-    auto mirror = MountAliases::build(mounts, {linkRead(kLink, "/Users/x/mirror/music")});
+    auto mirror = MountAliases::build(mounts, {linkRead(kLink, "/Users/x/mirror/music")}, kPosix);
     d = decideLinkForm(both, mirror->links(), noted(mirror, {playlistItem}));
     CHECK(d.skip == SwapSkip::LinkOffShare && d.path.empty(), "rule 2, link -> mirror: skipped, no volume form");
     d = decideLinkForm({}, lan->links(), noted(lan, {playlistItem}));

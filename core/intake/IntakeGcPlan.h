@@ -66,6 +66,7 @@
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeMutationResult.h"
 #include "common/Json.h"
+#include "common/Path.h"
 #include "intake/IntakeSwapPlanner.h"
 
 JL_COMPONENT_BEGIN(intake)
@@ -121,10 +122,11 @@ struct GcListState {
 };
 
 // root_path + "/" + files[].path for every entry, shadows included.
-std::vector<std::string> gcLocalPaths(const PlacedRootFiles &files);
+std::vector<std::string> gcLocalPaths(const PlacedRootFiles &files, path::Style style = path::kNative);
 
 // The confirmation for `roots` once their sidecars were read.
-GcConfirmRoot gcConfirmRoot(const ActionRoot &root, const PlacedRootFiles *files, const std::string &error);
+GcConfirmRoot gcConfirmRoot(const ActionRoot &root, const PlacedRootFiles *files, const std::string &error,
+                            path::Style style = path::kNative);
 
 // Puts the reply of `gc <ids> --dry-run` into `roots` (listed, gcFiles,
 // listError, whatever they held before) and says how the whole went.
@@ -132,7 +134,7 @@ GcConfirmRoot gcConfirmRoot(const ActionRoot &root, const PlacedRootFiles *files
 // run still running from an earlier click); its errors are placed over
 // them (IntakeMutationResult).
 GcListState applyGcDryRun(std::vector<GcConfirmRoot> &roots, const std::vector<MutationRoot> &named,
-                          const EnvelopeResult &reply);
+                          const EnvelopeResult &reply, path::Style style = path::kNative);
 
 // What a Delete of `ids` does about the dry run, given the ids of the one
 // still running (empty: none): starts one, waits for that one (it covers

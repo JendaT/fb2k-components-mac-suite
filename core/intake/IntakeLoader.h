@@ -208,7 +208,6 @@ using LoadFinishedHandler = std::function<void(const LoaderStatus &status)>;
 // Every change of status(): a load starting (Loading), every load attempt's
 // end, NotConfigured. Not called for Stopped (shutdown).
 using StatusChangedHandler = std::function<void(const LoaderStatus &status)>;
-using MountReader = std::function<std::vector<MountEntry>()>;
 // What onWatchSet gets (see the top of this file).
 struct WatchHandover {
     // The stream paths (IntakeWatchSet::streamPaths()), sorted; empty:
@@ -223,9 +222,6 @@ struct WatchHandover {
 };
 // Runs on the loader's lane, never after shutdown().
 using WatchSetHandler = std::function<void(const WatchHandover &handover)>;
-// The current FSEvents event id (FSEventsGetCurrentEventId); runs on the
-// loader's lane.
-using EventIdReader = std::function<WatchEventId()>;
 // B6: runs on the loader's lane with the records of every successful
 // `status` load, after the mount aliases and before the snapshot is built,
 // so per-root state the loader does not own (IntakeRecord::lastError, from
@@ -261,7 +257,7 @@ struct LoaderSettings {
     std::vector<std::string> shareLinks;
     LinkReader readLink;                // for the watch set and the share links, local paths only;
                                         // empty: no link is resolved
-    EventIdReader currentEventId;       // empty: every stream starts from now (kWatchSinceNow)
+    EventIdReader currentEventId;       // runs on the loader's lane; empty: every stream starts from now (kWatchSinceNow)
     RecordAnnotator annotateRecords;    // optional (B6)
 };
 

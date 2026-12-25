@@ -6,6 +6,7 @@
 #include "intake/IntakeGcPlan.h"
 
 #include "intake/IntakeJson.h"
+#include "intake/IntakePath.h"
 
 #include <algorithm>
 #include <unordered_map>
@@ -81,27 +82,23 @@ std::string listNote(const std::vector<GcConfirmRoot> &roots, const GcListState 
     return note + "; this list comes from the " + (roots.size() == 1 ? "album's record." : "albums' records.");
 }
 
-std::string joinPath(const std::string &directory, const std::string &name) {
-    if (!directory.empty() && directory.back() == '/') return directory + name;
-    return directory + "/" + name;
-}
-
 } // anonymous namespace
 
-std::vector<std::string> gcLocalPaths(const PlacedRootFiles &files) {
+std::vector<std::string> gcLocalPaths(const PlacedRootFiles &files, path::Style style) {
     std::vector<std::string> out;
     out.reserve(files.files.size());
-    for (const SidecarFile &f : files.files) out.push_back(joinPath(files.rootPath, f.path));
+    for (const SidecarFile &f : files.files) out.push_back(pathInFolder(files.rootPath, f.path, style));
     return out;
 }
 
-GcConfirmRoot gcConfirmRoot(const ActionRoot &root, const PlacedRootFiles *files, const std::string &error) {
+GcConfirmRoot gcConfirmRoot(const ActionRoot &root, const PlacedRootFiles *files, const std::string &error,
+                            path::Style style) {
     GcConfirmRoot c;
     c.root = root;
     if (files != nullptr) {
         c.filesKnown = true;
         c.wholeFolder = files->wholeFolder;
-        c.localPaths = gcLocalPaths(*files);
+        c.localPaths = gcLocalPaths(*files, style);
     } else {
         c.filesError = error.empty() ? std::string("its sidecar could not be read") : error;
     }
@@ -109,8 +106,8 @@ GcConfirmRoot gcConfirmRoot(const ActionRoot &root, const PlacedRootFiles *files
 }
 
 GcListState applyGcDryRun(std::vector<GcConfirmRoot> &roots, const std::vector<MutationRoot> &named,
-                          const EnvelopeResult &reply) {
-    const MutationOutcome outcome = summarizeMutation(CliCommand::Gc, named, reply, kGcDryRunName);
+                          const EnvelopeResult &reply, path::Style style) {
+    const MutationOutcome outcome = summarizeMutation(CliCommand::Gc, named, reply, kGcDryRunName, style);
     std::unordered_map<std::string, std::string> why;
     const std::string prefix = std::string(kGcDryRunName) + ": ";
     for (const auto &e : outcome.rootErrors) {

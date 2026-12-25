@@ -237,10 +237,10 @@ TEST(aStreamWithoutHistory) {
     income.name = "dump";
     income.path = income.fsPath = income.fsKey = "/m/income";
     const AutoScanMute mute{5, {"/m/income/A"}, 70, 77};
-    const AutoScanHits hits = autoScanHits({{"", kNoHistoryFlags, 78}}, {income}, {mute});
+    const AutoScanHits hits = autoScanHits({{"", kNoHistoryFlags, 78}}, {income}, {mute}, kPosix);
     CHECK(hits.incomes.empty() && hits.paths.empty(), "as no arrival");
     CHECK(hits.passedMutes == std::vector<uint64_t>{5}, "its id counts all the same");
-    CHECK_EQ(autoScanHits({{"", fsevent::kMustScanSubDirs, 78}}, {income}, {}).incomes.size(), 1u, "unlike lost events");
+    CHECK_EQ(autoScanHits({{"", fsevent::kMustScanSubDirs, 78}}, {income}, {}, kPosix).incomes.size(), 1u, "unlike lost events");
 }
 
 TEST(stopping) {

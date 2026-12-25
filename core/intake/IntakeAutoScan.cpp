@@ -34,7 +34,7 @@ bool endsWith(std::string_view lower, std::string_view suffix) {
     return lower.size() >= suffix.size() && lower.compare(lower.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
-std::string keyFor(std::string_view path, path::Style style = path::Style::Posix) {
+std::string keyFor(std::string_view path, path::Style style) {
     std::string key;
     if (normalizePath(path, key, style) != PathStatus::Ok) key.clear();
     return key;
@@ -138,7 +138,7 @@ bool autoScanIgnoredName(std::string_view name) {
 }
 
 AutoScanHits autoScanHits(const std::vector<AutoScanEvent> &events, const std::vector<AutoScanIncome> &incomes,
-                          const std::vector<AutoScanMute> &mutes) {
+                          const std::vector<AutoScanMute> &mutes, path::Style style) {
     AutoScanHits hits;
     if (incomes.empty() && mutes.empty()) return hits;
 
@@ -147,8 +147,9 @@ AutoScanHits autoScanHits(const std::vector<AutoScanEvent> &events, const std::v
     for (const AutoScanMute &m : mutes) {
         MuteKeys mk{&m, {}};
         for (const std::string &p : m.paths) {
-            std::string key = keyFor(p);
-            if (!key.empty() && key != "/") mk.keys.push_back(std::move(key));
+            std::string key = keyFor(p, style);
+            // Not the root of a disk or a share: that would mute everything.
+            if (!parentKey(key).empty()) mk.keys.push_back(std::move(key));
         }
         muteKeys.push_back(std::move(mk));
     }
@@ -168,7 +169,7 @@ AutoScanHits autoScanHits(const std::vector<AutoScanEvent> &events, const std::v
         if (ev.flags & (fsevent::kMount | fsevent::kUnmount)) continue;
 
         key.clear();
-        const bool haveKey = !ev.path.empty() && normalizePath(ev.path, key, path::Style::Posix) == PathStatus::Ok;
+        const bool haveKey = !ev.path.empty() && normalizePath(ev.path, key, style) == PathStatus::Ok;
 
         if (ev.flags & kRescanFlags) {
             if (!haveKey) {
@@ -222,13 +223,13 @@ AutoScanHits autoScanHits(const std::vector<AutoScanEvent> &events, const std::v
 }
 
 std::vector<std::string> autoScanMutePaths(const std::vector<std::string> &rootPaths,
-                                           const std::vector<AutoScanIncome> &incomes) {
+                                           const std::vector<AutoScanIncome> &incomes, path::Style style) {
     std::vector<std::string> pathKeys;  // each income's `path` as a key ("" when it has none)
     pathKeys.reserve(incomes.size());
-    for (const AutoScanIncome &income : incomes) pathKeys.push_back(keyFor(income.path));
+    for (const AutoScanIncome &income : incomes) pathKeys.push_back(keyFor(income.path, style));
     std::vector<std::string> out;
     for (const std::string &root : rootPaths) {
-        const std::string key = keyFor(root);
+        const std::string key = keyFor(root, style);
         if (key.empty()) continue;
         std::int64_t best = -1;
         for (size_t i = 0; i < incomes.size(); i++) {
@@ -240,20 +241,23 @@ std::vector<std::string> autoScanMutePaths(const std::vector<std::string> &rootP
         if (best < 0) continue;
         const std::string &base = pathKeys[static_cast<size_t>(best)];
         const std::string &fsKey = incomes[static_cast<size_t>(best)].fsKey;
-        // `base` "/" keeps the root's whole key (its '/' boundary is the first byte).
-        const std::string rest = base == "/" ? key : key.substr(base.size());
-        const std::string muted = fsKey == "/" ? (rest.empty() ? fsKey : rest) : fsKey + rest;
+        // The rest begins with the '/' that the root of a disk ends in itself.
+        const std::string rest = key.substr(base.size() - (base.back() == '/' ? 1 : 0));
+        const std::string muted = fsKey.back() != '/' ? fsKey + rest
+                                  : rest.empty()      ? fsKey
+                                                      : fsKey.substr(0, fsKey.size() - 1) + rest;
         if (std::find(out.begin(), out.end(), muted) == out.end()) out.push_back(muted);
     }
     return out;
 }
 
-IncomeCheck classifyIncome(const std::string &path, const std::vector<MountEntry> &mounts, const LinkReader &readLink) {
+IncomeCheck classifyIncome(const std::string &path, const std::vector<MountEntry> &mounts, const LinkReader &readLink,
+                           path::Style style) {
     IncomeCheck out;
-    const std::string clean = lexicalAbsolutePath(path);
+    const std::string clean = lexicalAbsolutePath(path, style);
     if (clean.empty() || !readLink) return out;
     ResolveEnd end = ResolveEnd::Missing;
-    out.resolved = resolveLocalPath(clean, mounts, readLink, nullptr, &end);
+    out.resolved = resolveLocalPath(clean, mounts, readLink, style, nullptr, &end);
     switch (end) {
         case ResolveEnd::Complete:
             out.presence = IncomePresence::Local;
@@ -261,8 +265,9 @@ IncomeCheck classifyIncome(const std::string &path, const std::vector<MountEntry
         case ResolveEnd::Network: {
             // The walk stopped where the mount table refuses an lstat: a
             // mounted share, or no table at all (then nothing is known).
-            const MountEntry *m = mountHolding(out.resolved, mounts);
-            out.presence = m != nullptr && isNetworkMount(*m) ? IncomePresence::Network : IncomePresence::Missing;
+            const MountEntry *m = mountHolding(out.resolved, mounts, style);
+            const bool network = m != nullptr ? isNetworkMount(*m) : isSharePath(out.resolved, style);
+            out.presence = network ? IncomePresence::Network : IncomePresence::Missing;
             break;
         }
         case ResolveEnd::Missing:
@@ -282,11 +287,11 @@ const char *incomePresenceText(IncomePresence presence) {
     return "";
 }
 
-std::vector<std::string> autoScanDeferredKeys(const std::vector<std::string> &paths) {
+std::vector<std::string> autoScanDeferredKeys(const std::vector<std::string> &paths, path::Style style) {
     std::vector<std::string> keys;
     keys.reserve(paths.size());
     for (const std::string &path : paths) {
-        std::string key = keyFor(path);
+        std::string key = keyFor(path, style);
         keys.push_back(key.empty() ? path : std::move(key));
     }
     std::sort(keys.begin(), keys.end());
@@ -527,7 +532,7 @@ AutoScanResult AutoScanScheduler::exited(uint64_t token, AutoScanExit how, TimeP
     }
     const bool events = e->eventsDuringRun;
     const std::vector<std::string> left =
-        how == AutoScanExit::Finished ? autoScanDeferredKeys(deferred) : std::vector<std::string>();
+        how == AutoScanExit::Finished ? autoScanDeferredKeys(deferred, style_) : std::vector<std::string>();
     const bool noProgress = !left.empty() && left == e->deferred;
     const bool rescan = !left.empty() && !noProgress;
     if (!events && !rescan) {

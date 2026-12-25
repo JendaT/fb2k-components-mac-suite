@@ -64,7 +64,7 @@ static void testRelativePaths() {
 
 static void testTarget() {
     g_context = "target";
-    auto aliases = MountAliases::build(mounts());
+    auto aliases = MountAliases::build(mounts(), kPosix);
     const TagKeyFunction key = keyWith(aliases);
     const std::string dir = "/Volumes/music/music.hq/Fixture Artist/" + kNfc + " Album";
     TagRereadTarget t =
@@ -104,7 +104,7 @@ static void testTarget() {
     link.linkPath = "/Users/x/Music/nas";
     link.rawTarget = "/Volumes/music";
     link.status = ShareLinkStatus::Link;
-    auto linked = MountAliases::build(mounts(), {link});
+    auto linked = MountAliases::build(mounts(), {link}, kPosix);
     const TagKeyFunction linkKey = keyWith(linked);
     TagRereadTarget viaLink = tagRereadTarget(dir, {"01 One.wav"}, false, linkKey);
     std::string k;
@@ -143,7 +143,7 @@ static void testLinkPaths() {
             r.status = ShareLinkStatus::Link;
             reads.push_back(r);
         }
-        return MountAliases::build(mounts(), reads)->links();
+        return MountAliases::build(mounts(), reads, kPosix)->links();
     };
     const std::string viaLink = "file:///Users/x/Music/nas" + rest;
     std::vector<std::string> p = tagLinkPaths(file, mounts(), linksOf({{"/Users/x/Music/nas", "/Volumes/music"}}));

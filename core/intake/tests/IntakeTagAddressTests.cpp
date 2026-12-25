@@ -208,7 +208,7 @@ static void testFindRecordOffered() {
 
     // With the mount aliases, a second mount of the share counts as the same
     // place on both sides.
-    std::shared_ptr<const MountAliases> aliases = MountAliases::build(twoMounts().mounts);
+    std::shared_ptr<const MountAliases> aliases = MountAliases::build(twoMounts().mounts, kPosix);
     CHECK(findRecordOffered("/Volumes/music-1/income/A", income, nullptr, kPosix), "byte for byte, the second mount misses the income");
     CHECK(!findRecordOffered("/Volumes/music-1/income/A", income, aliases.get(), kPosix),
           "through the aliases its income folder is still income");

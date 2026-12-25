@@ -183,7 +183,7 @@ struct AutoScanIncome {
 // WatchSet entry built from that path (matched by its lexically clean
 // spelling); an income the set does not hold keeps that clean spelling.
 std::vector<AutoScanIncome> autoScanIncomes(const std::vector<IncomeFolder> &folders, const WatchSet &set,
-                                            path::Style style = path::Style::Posix);
+                                            path::Style style);
 
 // One FSEvents event. `path` is valid for the call only (the callback's).
 struct AutoScanEvent {
@@ -221,7 +221,7 @@ bool autoScanIgnoredName(std::string_view name);
 // One callback's events against the incomes and mutes (see the top of this
 // file). Pure string work: no filesystem access.
 AutoScanHits autoScanHits(const std::vector<AutoScanEvent> &events, const std::vector<AutoScanIncome> &incomes,
-                          const std::vector<AutoScanMute> &mutes);
+                          const std::vector<AutoScanMute> &mutes, path::Style style);
 
 // gc's root folders (`rootPaths`, the CLI's spelling from `status`) in the
 // spelling FSEvents reports, for an AutoScanMute: each root under an
@@ -230,7 +230,8 @@ AutoScanHits autoScanHits(const std::vector<AutoScanEvent> &events, const std::v
 // no income is left out (its events never count anyway), and so is a
 // repeat. Pure string work.
 std::vector<std::string> autoScanMutePaths(const std::vector<std::string> &rootPaths,
-                                           const std::vector<AutoScanIncome> &incomes);
+                                           const std::vector<AutoScanIncome> &incomes,
+                                           path::Style style);
 
 enum class IncomePresence {
     Local,   // on a local disk, every component examined; the caller lstat()s `resolved` for S_ISDIR
@@ -244,8 +245,10 @@ struct IncomeCheck {
 };
 
 // See the top of this file. `readLink` runs only where mayResolvePath
-// allows; an empty function or a path that is not absolute is Missing.
-IncomeCheck classifyIncome(const std::string &path, const std::vector<MountEntry> &mounts, const LinkReader &readLink);
+// allows; an empty function or a path that is not absolute is Missing. A
+// Windows share needs no mount: "\\nas\music\income" is Network.
+IncomeCheck classifyIncome(const std::string &path, const std::vector<MountEntry> &mounts, const LinkReader &readLink,
+                           path::Style style);
 
 // "local", "on a network volume" or "missing", for log lines.
 const char *incomePresenceText(IncomePresence presence);
@@ -264,7 +267,8 @@ struct AutoScanJob {
 // The archives a scan left for the next one (`deferred`) as a set: their
 // IntakePath keys, sorted, each once (a path that has none counts as
 // given).
-std::vector<std::string> autoScanDeferredKeys(const std::vector<std::string> &paths);
+std::vector<std::string> autoScanDeferredKeys(const std::vector<std::string> &paths,
+                                              path::Style style);
 
 enum class AutoScanExit {
     Missing,   // the presence check found the folder missing or unmounted
@@ -320,6 +324,9 @@ public:
     static constexpr std::chrono::seconds kRescanDelay{5};
 
     enum class State : uint8_t { Idle, Pending, Checking, Running };
+
+    // `style`: of the archives exited() gets.
+    explicit AutoScanScheduler(path::Style style) : style_(style) {}
 
     // See the top of this file.
     void setIncomes(const std::vector<AutoScanIncome> &incomes);
@@ -378,6 +385,7 @@ private:
     void pruneOpenPaths(Entry &e, TimePoint now);
     void makeIdle(Entry &e);
 
+    path::Style style_;
     std::vector<Entry> entries_;  // income order
     std::optional<Job> job_;
     uint64_t nextToken_ = 1;

@@ -410,10 +410,11 @@ std::string pathKey(std::string_view path, path::Style style) {
     return normalizePath(path, out, style) == PathStatus::Ok ? out : std::string(path);
 }
 
-std::string lastComponent(const std::string &path) {
+std::string lastComponent(const std::string &path, path::Style style) {
+    const std::string_view separators = style == path::Style::Windows ? "/\\" : "/";
     size_t end = path.size();
-    while (end > 1 && path[end - 1] == '/') end--;
-    const size_t slash = path.rfind('/', end - 1);
+    while (end > 1 && separators.find(path[end - 1]) != std::string_view::npos) end--;
+    const size_t slash = path.find_last_of(separators, end - 1);
     return slash == std::string::npos ? path.substr(0, end) : path.substr(slash + 1, end - slash - 1);
 }
 
@@ -697,12 +698,12 @@ TagApplyReply parseTagApplyReply(const Json &json) {
 
 // --- layout and cells ---
 
-std::string tagTrackLabel(const TagTrack &track) {
+std::string tagTrackLabel(const TagTrack &track, path::Style style) {
     std::string title;
     if (const TagFieldRow *t = track.field("TITLE")) {
         if (!t->current.empty()) title = tagValueText(t->current[0].value);
     }
-    if (title.empty()) title = lastComponent(track.path);
+    if (title.empty()) title = lastComponent(track.path, style);
     if (track.track <= 0) return title;
     const std::string disc = track.disc > 0 ? std::to_string(track.disc) + "." : std::string();
     return disc + twoDigits(track.track) + "  " + title;
@@ -844,7 +845,7 @@ TagCandidateCell tagCandidateCell(const TagFieldRow &row, TagSource source) {
     return cell;
 }
 
-std::string tagReleaseTitle(const TagRelease &r) {
+std::string tagReleaseTitle(const TagRelease &r, path::Style style) {
     auto first = [](const TagFieldRow *row) {
         for (const TagCurrentGroup &g : row ? row->current : std::vector<TagCurrentGroup>()) {
             std::string text = tagValueText(g.value);
@@ -857,7 +858,7 @@ std::string tagReleaseTitle(const TagRelease &r) {
     std::string album = first(r.row("", "ALBUM"));
     if (album.empty()) {
         const std::string &dir = !r.releaseDir.empty() ? r.releaseDir : r.rootPath;
-        album = dir.empty() ? std::string("Unknown album") : lastComponent(dir);
+        album = dir.empty() ? std::string("Unknown album") : lastComponent(dir, style);
     }
     return artist.empty() ? album : artist + " \xE2\x80\x93 " + album;
 }

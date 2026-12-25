@@ -181,7 +181,7 @@ AutoScanOutcome autoScanOutcome(const std::string &income, const CliResult &resu
             out.reply = readScanReply(envelope.data);
             const size_t updated = updatedRoots(out.reply, context.knownRoot);
             out.newRoots = out.reply.writtenCount - updated;
-            if (context.defersScans) out.deferred = autoScanDeferredKeys(out.reply.deferred);
+            if (context.defersScans) out.deferred = autoScanDeferredKeys(out.reply.deferred, context.style);
             const size_t left = out.deferred.size();
             const bool noProgress = left > 0 && out.deferred == context.deferredBefore;
 
