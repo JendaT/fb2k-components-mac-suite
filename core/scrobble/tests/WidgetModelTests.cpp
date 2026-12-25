@@ -265,6 +265,12 @@ TEST(time_zone_change) {
     CHECK_EQ(looked(), 2);
 }
 
+TEST(the_client_for_pictures) {
+    const HttpClientOptions options = WidgetPictures::httpOptions();
+    CHECK(options.cookies && options.diskCache && options.userAgent.empty());
+    CHECK_EQ(options.connectionsPerHost, 4);
+}
+
 TEST(downloaded_pictures) {
     auto network = std::make_shared<fake::Network>();
     auto executor = std::make_shared<ManualExecutor>();

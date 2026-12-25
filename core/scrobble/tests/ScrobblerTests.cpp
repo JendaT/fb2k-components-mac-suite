@@ -66,6 +66,12 @@ struct Streak : Fixture {
 
 } // namespace
 
+TEST(the_client_it_wants) {
+    const HttpClientOptions options = Scrobbler::httpOptions();
+    CHECK(options.cookies && options.diskCache && options.userAgent.empty());
+    CHECK_EQ(options.connectionsPerHost, 0);
+}
+
 TEST(no_retry_while_a_menu_is_open) {
     SignedIn f;
     f.play("One");

@@ -2,7 +2,9 @@
 //  PreferencesPage.h
 //  foo_jl_scrobble_mac
 //
-//  The preferences page as data: its rows, their words and their places
+//  The preferences page as data: its rows, their words and their places.
+//  The platform's own: fonts, the gaps within a row, the size of a colour
+//  control and the heights of the list's header and rows.
 //
 
 #pragma once

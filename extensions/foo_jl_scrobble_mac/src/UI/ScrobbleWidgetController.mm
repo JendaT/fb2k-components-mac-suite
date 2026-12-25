@@ -28,8 +28,7 @@ NSImage *decode(const jl::Bytes &file) {
 
 /// The downloads have connections of their own
 std::shared_ptr<WidgetPictures> makePictures(std::shared_ptr<jl::Executor> executor) {
-    const jl::HttpClientOptions options{.userAgent = {}, .connectionsPerHost = WidgetPictures::kConnectionsPerHost, .cookies = true, .diskCache = true};
-    return std::make_shared<WidgetPictures>(jl::makeHttpClient(options), std::move(executor), [](const jl::Bytes &file) -> WidgetPicturePtr {
+    return std::make_shared<WidgetPictures>(jl::makeHttpClient(WidgetPictures::httpOptions()), std::move(executor), [](const jl::Bytes &file) -> WidgetPicturePtr {
         @autoreleasepool {
             NSImage *image = decode(file);
             return image ? std::make_shared<MacPicture>(image) : nullptr;

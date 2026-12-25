@@ -143,6 +143,7 @@ jl::scrobble::Scrobbler& jl::scrobble::scrobbler() { return *theScrobbler; }
 /// Only for the pictures: the scrobbler has its own
 std::shared_ptr<jl::HttpClient> jl::makeHttpClient(const HttpClientOptions& options) {
     CHECK_EQ(options.connectionsPerHost, 4);
+    CHECK(options.cookies && options.diskCache && options.userAgent.empty());
     return rig->w.network;
 }
 

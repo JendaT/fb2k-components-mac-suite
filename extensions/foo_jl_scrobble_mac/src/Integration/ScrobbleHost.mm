@@ -19,7 +19,7 @@ using namespace jl::scrobble;
 static Scrobbler *makeScrobbler() {
     jl::ServiceOptions options;
     options.logPrefix = "[Scrobble]";
-    options.http = jl::HttpClientOptions{.userAgent = {}, .cookies = true, .diskCache = true};
+    options.http = Scrobbler::httpOptions();
     options.secretService = "com.foobar2000.foo_scrobble_mac";      // the releases' Keychain items
     const std::shared_ptr<jl::Services> services = jl::makeServices(options);
 

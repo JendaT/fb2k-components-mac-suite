@@ -20,6 +20,8 @@ JL_COMPONENT_BEGIN(scrobble)
 
 class Scrobbler {
 public:
+    /// The client it wants. Requests to Last.fm's API and pages name their user agent themselves.
+    static HttpClientOptions httpOptions() { return {.userAgent = {}, .connectionsPerHost = 0, .cookies = true, .diskCache = true}; }
     /// Of the services: clock, calendar, executor, http, settings, secrets and log
     Scrobbler(const Services& s, std::shared_ptr<QueueFile> queueFile, ApiKeys keys, AuthFlow::Host host)
         : settings(s.settings), api(s.http, s.executor, std::move(keys)), artistImages(s.http, s.executor),
