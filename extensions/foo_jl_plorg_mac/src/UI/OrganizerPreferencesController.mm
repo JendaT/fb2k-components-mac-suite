@@ -7,6 +7,8 @@
 #import "../Core/TreeModel.h"
 #import "../Core/ConfigHelper.h"
 #import "../../../../shared/PreferencesCommon.h"
+#include "../fb2k_sdk.h"
+#include "../../../../shared/PanelBackground.h"
 #include "../Integration/ComponentInfo.h"
 
 @interface OrganizerPreferencesController ()
@@ -16,6 +18,8 @@
 @property (nonatomic, strong) NSButton *showIconsCheckbox;
 @property (nonatomic, strong) NSButton *showTreeLinesCheckbox;
 @property (nonatomic, strong) NSButton *transparentBackgroundCheckbox;
+@property (nonatomic, strong) NSPopUpButton *panelBackgroundPopup;
+@property (nonatomic, strong) NSColorWell *panelBackgroundWell;
 @property (nonatomic, strong) NSButton *pathEncodedNamesCheckbox;
 @property (nonatomic, strong) NSTextField *nodeFormatField;
 @property (nonatomic, strong) NSButton *checkCorruptedOnStartupCheckbox;
@@ -37,7 +41,7 @@
     // Using manual frame positioning with y counting down will align content to bottom.
     // Solution: Use Auto Layout with constraints pinned to TOP of container.
 
-    NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 555)];
+    NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 593)];
 
     CGFloat leftMargin = 20;
     __block CGFloat currentY = 20;  // Start from top with padding
@@ -130,7 +134,23 @@
     self.transparentBackgroundCheckbox = [NSButton checkboxWithTitle:@"Transparent background (glass effect) - requires restart"
                                                               target:self
                                                               action:@selector(settingsChanged:)];
-    addIndentedRow(self.transparentBackgroundCheckbox, rowHeight + 8);
+    addIndentedRow(self.transparentBackgroundCheckbox, rowHeight + 4);
+
+    // Shared panel background (a custom color overrides the transparent background)
+    NSView *bgRow = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 360, 30)];
+    NSPopUpButton *bgPopup = nil;
+    NSColorWell *bgWell = nil;
+    jl_panel_bg::addPreferencesRow(bgRow, 0, 76, 0, 74,
+                                   @"Shared with SimPlaylist and Playback Controls",
+                                   self, @selector(panelBackgroundPopupChanged:),
+                                   @selector(panelBackgroundWellChanged:), &bgPopup, &bgWell);
+    self.panelBackgroundPopup = bgPopup;
+    self.panelBackgroundWell = bgWell;
+    [NSLayoutConstraint activateConstraints:@[
+        [bgRow.widthAnchor constraintEqualToConstant:360],
+        [bgRow.heightAnchor constraintEqualToConstant:30],
+    ]];
+    addIndentedRow(bgRow, 30 + 8);
 
     // Node format label
     NSTextField *formatLabel = [NSTextField labelWithString:@"Node format:"];
@@ -244,6 +264,16 @@
     self.autoRestartAfterSyncCheckbox.state = autoRestartAfterSync ? NSControlStateValueOn : NSControlStateValueOff;
     self.volumeSelfHealCheckbox.state = volumeSelfHeal ? NSControlStateValueOn : NSControlStateValueOff;
     self.nodeFormatField.stringValue = format ?: @"%node_name%";
+    jl_panel_bg::syncControls(self.panelBackgroundPopup, self.panelBackgroundWell);
+}
+
+// Panels pick the change up through the shared config listener
+- (void)panelBackgroundPopupChanged:(id)sender {
+    jl_panel_bg::popupChanged(self.panelBackgroundPopup, self.panelBackgroundWell);
+}
+
+- (void)panelBackgroundWellChanged:(id)sender {
+    jl_panel_bg::wellChanged(self.panelBackgroundPopup, self.panelBackgroundWell);
 }
 
 - (void)saveSettings {

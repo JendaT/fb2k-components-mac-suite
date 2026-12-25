@@ -140,6 +140,8 @@ extern NSString *const SimPlaylistPrefsShellPreviewId;           // the drawing 
 - (void)rowsGroupHeadersChanged:(id)sender;
 - (void)gridTileSizeChanged:(id)sender;
 - (void)glassBackgroundChanged:(id)sender;
+- (void)panelBackgroundPopupChanged:(id)sender;
+- (void)panelBackgroundWellChanged:(id)sender;
 - (void)albumColorsChanged:(id)sender;
 - (void)showWelcomeSheet:(id)sender;
 - (void)displaySizeChanged:(id)sender;
@@ -249,6 +251,8 @@ typedef struct {
 @property (nonatomic, readonly) NSPopUpButton *headerAccentPopup;
 // Display Style: Panel
 @property (nonatomic, readonly) NSButton *glassBackgroundCheckbox;
+@property (nonatomic, readonly) NSPopUpButton *panelBackgroundPopup;  // System or Custom, shared between components
+@property (nonatomic, readonly) NSColorWell *panelBackgroundWell;     // right of it; the controller sets and enables it
 @property (nonatomic, readonly) NSButton *albumColorsCheckbox;  // experimental (P13 S1)
 @property (nonatomic, readonly) NSButton *welcomeSheetButton;
 // Track Lines

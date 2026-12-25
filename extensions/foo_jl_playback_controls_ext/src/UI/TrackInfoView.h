@@ -39,6 +39,21 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong) NSColor *topRowColor;
 @property (nonatomic, strong) NSColor *bottomRowColor;
 
+// NO: two lines (title over time). YES: one line, title left, time right.
+@property (nonatomic, assign) BOOL singleLine;
+
+// Shows the second (time) row. Default YES.
+@property (nonatomic, assign) BOOL showsBottomRow;
+
+// Alignment of the title text. Default left.
+@property (nonatomic, assign) NSTextAlignment titleAlignment;
+
+// Height the view needs in the given line mode, with or without the time
+- (CGFloat)heightForSingleLine:(BOOL)singleLine showsTime:(BOOL)showsTime;
+
+// Font of the time in single-line mode, for time shown elsewhere
++ (NSFont *)singleLineTimeFont;
+
 @end
 
 NS_ASSUME_NONNULL_END

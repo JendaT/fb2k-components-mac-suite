@@ -23,6 +23,11 @@ static const char* const kDisplayMode = "display_mode";
 static const char* const kVolumeOrientation = "volume_orientation";
 static const char* const kShowVolume = "show_volume";
 static const char* const kShowTrackInfo = "show_track_info";
+static const char* const kTrackInfoPosition = "track_info_position";
+static const char* const kShowTime = "show_time";
+static const char* const kExpandWhenTall = "expand_when_tall";
+static const char* const kLaneTimeOnLeft = "lane_time_on_left";
+static const char* const kLaneTitleOnRight = "lane_title_on_right";
 
 // Default values
 static const char* const kDefaultTopRowFormat = "%artist% - %title%";
@@ -39,6 +44,14 @@ enum DisplayMode {
 enum VolumeOrientation {
     VolumeOrientationHorizontal = 0,
     VolumeOrientationVertical = 1
+};
+
+// Where the track info sits relative to the buttons
+enum TrackInfoPosition {
+    TrackInfoPositionInline = 0,   // in the button row
+    TrackInfoPositionTop = 1,      // own line above the buttons
+    TrackInfoPositionBottom = 2,   // own line below the buttons
+    TrackInfoPositionHidden = 3
 };
 
 // Button types (for ordering)
@@ -192,6 +205,83 @@ inline bool isTrackInfoVisible(const char* instanceId = nullptr) {
 
 inline void setTrackInfoVisible(bool visible, const char* instanceId = nullptr) {
     setConfigBool(kShowTrackInfo, visible, instanceId);
+}
+
+inline TrackInfoPosition getTrackInfoPosition(const char* instanceId = nullptr) {
+    int64_t v = getConfigInt(kTrackInfoPosition, TrackInfoPositionInline, instanceId);
+    if (v < TrackInfoPositionInline || v > TrackInfoPositionHidden) return TrackInfoPositionInline;
+    return static_cast<TrackInfoPosition>(v);
+}
+
+inline void setTrackInfoPosition(TrackInfoPosition position, const char* instanceId = nullptr) {
+    setConfigInt(kTrackInfoPosition, static_cast<int64_t>(position), instanceId);
+}
+
+inline bool isTimeVisible(const char* instanceId = nullptr) {
+    return getConfigBool(kShowTime, true, instanceId);
+}
+
+inline void setTimeVisible(bool visible, const char* instanceId = nullptr) {
+    setConfigBool(kShowTime, visible, instanceId);
+}
+
+// Three lanes (title / buttons + time / volume) when the panel is tall enough
+inline bool isExpandWhenTall(const char* instanceId = nullptr) {
+    return getConfigBool(kExpandWhenTall, true, instanceId);
+}
+
+inline void setExpandWhenTall(bool expand, const char* instanceId = nullptr) {
+    setConfigBool(kExpandWhenTall, expand, instanceId);
+}
+
+// Three lanes: time at the left end of the button lane (default: right end)
+inline bool isLaneTimeOnLeft(const char* instanceId = nullptr) {
+    return getConfigBool(kLaneTimeOnLeft, false, instanceId);
+}
+
+inline void setLaneTimeOnLeft(bool left, const char* instanceId = nullptr) {
+    setConfigBool(kLaneTimeOnLeft, left, instanceId);
+}
+
+// Three lanes: artist/title aligned right (default: left)
+inline bool isLaneTitleOnRight(const char* instanceId = nullptr) {
+    return getConfigBool(kLaneTitleOnRight, false, instanceId);
+}
+
+inline void setLaneTitleOnRight(bool right, const char* instanceId = nullptr) {
+    setConfigBool(kLaneTitleOnRight, right, instanceId);
+}
+
+// Fill of the volume slider's played part
+static const char* const kVolumeColorMode = "volume_color_mode";
+// Custom fill as 0xAARRGGBB, Display P3 (shared/ThemeColor.h), like the visualisers' colours
+static const char* const kVolumeColor = "volume_color";
+
+enum VolumeColorMode {
+    VolumeColorAccent = 0,  // system accent colour (the default, as before)
+    VolumeColorGrey = 1,
+    VolumeColorCustom = 2
+};
+
+// Amber, the visualisers' default dark-theme colour
+constexpr uint32_t kDefaultVolumeColor = 0xFFFFB000;
+
+inline VolumeColorMode getVolumeColorMode(const char* instanceId = nullptr) {
+    int64_t v = getConfigInt(kVolumeColorMode, VolumeColorAccent, instanceId);
+    if (v < VolumeColorAccent || v > VolumeColorCustom) return VolumeColorAccent;
+    return static_cast<VolumeColorMode>(v);
+}
+
+inline void setVolumeColorMode(VolumeColorMode mode, const char* instanceId = nullptr) {
+    setConfigInt(kVolumeColorMode, static_cast<int64_t>(mode), instanceId);
+}
+
+inline uint32_t getVolumeColor(const char* instanceId = nullptr) {
+    return static_cast<uint32_t>(getConfigInt(kVolumeColor, kDefaultVolumeColor, instanceId));
+}
+
+inline void setVolumeColor(uint32_t argb, const char* instanceId = nullptr) {
+    setConfigInt(kVolumeColor, static_cast<int64_t>(argb | 0xFF000000u), instanceId);
 }
 
 } // namespace playback_controls_config

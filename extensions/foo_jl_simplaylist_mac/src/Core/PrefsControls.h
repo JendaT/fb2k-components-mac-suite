@@ -18,7 +18,8 @@
 //  fit changes it.
 //
 //  The group presets (group_presets, the pattern fields), the library sort pattern and the Layout Lines playlist aren't
-//  rows: no single control stores them.
+//  rows: no single control stores them. Nor is the panel's background color: its keys are shared between components
+//  (shared/PanelBackground.h), without this component's prefix.
 //
 //  Pure C++: no SDK, no Foundation. Tested by Tests/PrefsControlsTests.cpp.
 //

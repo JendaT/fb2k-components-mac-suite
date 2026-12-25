@@ -53,6 +53,7 @@ constexpr CGFloat kCardsTop = kTitleY + 32;  // as Waveform's page
 constexpr CGFloat kNilHintAdvance = 8;       // what addCheckbox adds after a checkbox with no hint
 constexpr CGFloat kButtonGap = 8;            // between a pop-up or a label and the button right of it
 constexpr CGFloat kSliderHeight = 21;
+constexpr CGFloat kColorWellWidth = 44;
 constexpr int kPatternLineLines = 2;         // a pattern's line at least: its preview or typo warning
 constexpr CGFloat kHintLineHeight = 14;      // a line of an 11 pt hint, as addHint: reserves them
 constexpr CGFloat kValueLabelReserve = 64;   // a heading's width left to the value label right of it
@@ -513,6 +514,8 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSTextField *gridTileSizeHeading;
 @property (nonatomic, readwrite) NSPopUpButton *gridTileSizePopup;
 @property (nonatomic, readwrite) NSButton *glassBackgroundCheckbox;
+@property (nonatomic, readwrite) NSPopUpButton *panelBackgroundPopup;
+@property (nonatomic, readwrite) NSColorWell *panelBackgroundWell;
 @property (nonatomic, readwrite) NSButton *albumColorsCheckbox;
 @property (nonatomic, readwrite) NSButton *welcomeSheetButton;
 @property (nonatomic, readwrite) NSPopUpButton *displaySizePopup;
@@ -1151,7 +1154,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     y += kRowGap;
     // P9-7 adds the sort hint here.
 
-    // The panel: its glass background, album colors (experimental, P13 S1), and the welcome sheet at the card's end.
+    // The panel: its glass background, background color, album colors (experimental, P13 S1), and the welcome sheet at the card's end.
     [self addSubsection:prefs_text::kPanelSubsection x:x y:&y];
     _c.glassBackgroundCheckbox = [self addCheckbox:prefs_text::kGlassBackgroundCheckbox
                                               hint:prefs_text::kGlassBackgroundHint
@@ -1159,6 +1162,26 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
                                                  y:&y
                                             action:@selector(glassBackgroundChanged:)
                                         identifier:@"glass_background"];
+    // The background color shared with other components (shared/PanelBackground.h, which needs the SDK, so the
+    // controller loads and stores it).
+    [self addHeading:prefs_text::kPanelBackgroundHeading x:x y:&y width:w];
+    const CGFloat backgroundY = y;
+    _c.panelBackgroundPopup = [_cards addPopup:itemsOf(prefs_text::kPanelBackgroundItems)
+                                        action:@selector(panelBackgroundPopupChanged:)
+                                             x:x
+                                             y:&y
+                                         width:w - kColorWellWidth - kButtonGap];
+    _c.panelBackgroundPopup.identifier = @"panel_background";
+    NSColorWell *well = [[NSColorWell alloc]
+        initWithFrame:NSMakeRect(x + w - kColorWellWidth, backgroundY + 2, kColorWellWidth, 22)];
+    well.target = _target;
+    well.action = @selector(panelBackgroundWellChanged:);
+    well.continuous = YES;
+    well.identifier = @"panel_background_color";
+    [_page addSubview:well];
+    _c.panelBackgroundWell = well;
+    [_cards addHint:ns(prefs_text::kPanelBackgroundHint) x:x y:&y width:w lines:1];
+    y += kRowGap;
     _c.albumColorsCheckbox = [self addCheckbox:prefs_text::kAlbumColorsCheckbox
                                           hint:prefs_text::kAlbumColorsHint
                                              x:x

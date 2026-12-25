@@ -66,6 +66,7 @@ inline constexpr const char *kGroupHeaderSpacingHeading = "Group header spacing"
 inline constexpr const char *kAlbumSpacingHeading = "Album spacing";
 inline constexpr const char *kColumnHeaderSizeHeading = "Size";
 inline constexpr const char *kAccentHeading = "Accent";
+inline constexpr const char *kPanelBackgroundHeading = "Background color";
 inline constexpr const char *kAlbumArtSizeHeading = "Size";
 inline constexpr const char *kStyleHeading = "Style";
 inline constexpr const char *kRowsHeading = "Rows";
@@ -108,6 +109,8 @@ inline constexpr const char *kCoverCacheHint =
 inline constexpr const char *kDisplayStyleHint =
     "Settings the chosen style doesn't use are dimmed. A panel whose layout line sets jl_style keeps its own style.";
 inline constexpr const char *kGlassBackgroundHint = "Adds translucency and soft highlights to the column header, selections and covers.";
+inline constexpr const char *kPanelBackgroundHint =
+    "Shared with Playlist Organizer and Playback Controls. A custom color replaces Glass background.";
 inline constexpr const char *kAlbumColorsHint =
     "Tints each album with a color from its cover. Needs album art shown. Turning it on reloads the covers once.";
 inline constexpr const char *kKeepPlayingNote =
@@ -349,6 +352,7 @@ inline constexpr const char *kSizeItems[] = {"Compact", "Normal", "Large"};  // 
 inline constexpr const char *kGroupHeaderSpacingItems[] = {"Compact", "Normal", "Larger"};
 inline constexpr const char *kAlbumSpacingItems[] = {"Close", "One row", "Two rows", "Inset"};
 inline constexpr const char *kAccentItems[] = {"None", "Tinted"};
+inline constexpr const char *kPanelBackgroundItems[] = {"System", "Custom"};
 inline constexpr const char *kQueueColumnItems[] = {"Brackets [1]", "Accent color"};
 inline constexpr const char *kFinderOpenItems[] = {"Replace active playlist", "Append to active playlist",
                                                    "Send to named playlist"};
@@ -385,6 +389,7 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kAlbumSpacingHeading", kAlbumSpacingHeading, false},
     {"kColumnHeaderSizeHeading", kColumnHeaderSizeHeading, false},
     {"kAccentHeading", kAccentHeading, false},
+    {"kPanelBackgroundHeading", kPanelBackgroundHeading, false},
     {"kAlbumArtSizeHeading", kAlbumArtSizeHeading, false},
     {"kStyleHeading", kStyleHeading, false},
     {"kRowsHeading", kRowsHeading, false},
@@ -416,6 +421,7 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kCoverCacheHint", kCoverCacheHint, false},
     {"kDisplayStyleHint", kDisplayStyleHint, false},
     {"kGlassBackgroundHint", kGlassBackgroundHint, false},
+    {"kPanelBackgroundHint", kPanelBackgroundHint, false},
     {"kAlbumColorsHint", kAlbumColorsHint, false},
     {"kKeepPlayingNote", kKeepPlayingNote, false},
     {"kLibrarySortNote", kLibrarySortNote, false},
@@ -509,6 +515,7 @@ inline constexpr PrefsItemList kPrefsItemLists[] = {
     {"kGroupHeaderSpacingItems", kGroupHeaderSpacingItems, std::size(kGroupHeaderSpacingItems)},
     {"kAlbumSpacingItems", kAlbumSpacingItems, std::size(kAlbumSpacingItems)},
     {"kAccentItems", kAccentItems, std::size(kAccentItems)},
+    {"kPanelBackgroundItems", kPanelBackgroundItems, std::size(kPanelBackgroundItems)},
     {"kQueueColumnItems", kQueueColumnItems, std::size(kQueueColumnItems)},
     {"kFinderOpenItems", kFinderOpenItems, std::size(kFinderOpenItems)},
 };

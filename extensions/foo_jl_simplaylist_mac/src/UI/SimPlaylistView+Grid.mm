@@ -566,7 +566,10 @@ constexpr unichar kEscapeCharacter = 0x1B;
     const NSRect block = NSMakeRect(0, grid.openBlockTop(), grid.contentWidth(), grid.openBlockHeight());
     if (!NSIntersectsRect(block, dirtyRect)) return;
     if (!self.glassBackground) {
-        [fb2k_ui::alternateRowColor() setFill];
+        // Over a custom panel color, the same lift from that color rather than from the system background.
+        NSColor *custom = self.customBackground;
+        NSColor *band = custom ? [custom blendedColorWithFraction:0.03 ofColor:fb2k_ui::textColor()] : nil;
+        [(band ?: fb2k_ui::alternateRowColor()) setFill];
         NSRectFill(NSIntersectionRect(block, dirtyRect));
     }
     // Album colors (experimental): the open group's wash from the block's top, over its band, or alone under glass, falling

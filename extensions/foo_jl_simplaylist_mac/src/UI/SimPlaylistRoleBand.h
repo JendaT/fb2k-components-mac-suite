@@ -31,6 +31,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) fb2k_ui::SizeVariant headerSize;
 @property (nonatomic, assign) fb2k_ui::AccentMode accentMode;
 @property (nonatomic, assign) BOOL glassBackground;
+// The column header's solid color from the shared panel background; nil = normal styling
+@property (nonatomic, strong, nullable) NSColor *customBackground;
 // The button at the right end: shown with a title, hidden with nil or an empty one. A click calls action once, on main.
 // A guid panel's states have none; a role panel's [Turn On...] and [Create] (W14, RoleBandText.h), and [Save] with W17.
 - (void)setButtonTitle:(nullable NSString *)title action:(nullable void (^)(void))action;

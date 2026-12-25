@@ -106,6 +106,8 @@ RECORD(displayStyleChanged)
 RECORD(rowsGroupHeadersChanged)
 RECORD(gridTileSizeChanged)
 RECORD(glassBackgroundChanged)
+RECORD(panelBackgroundPopupChanged)
+RECORD(panelBackgroundWellChanged)
 RECORD(albumColorsChanged)
 RECORD(showWelcomeSheet)
 RECORD(displaySizeChanged)
@@ -485,7 +487,7 @@ void checkMainPage() {
     CHECK(findLabel(page, @"HEADERS AND GROUPS") == nil, "no Headers and Groups card (P10-1)");
     {
         // Display Style, top to bottom: the style and Rows' and Grid's options, List's group headers, the column header,
-        // then the panel's glass background, album colors (P13 S1) and the welcome sheet at the card's end.
+        // then the panel's glass background, background color, album colors (P13 S1) and the welcome sheet at the card's end.
         NSBox *style = cardTitled(page, c.cards, prefs_text::kDisplayStyleCard);
         NSTextField *groupHeaders = findLabel(page, ns(prefs_text::kGroupHeadersSubsection));
         NSTextField *columnHeader = findLabel(page, ns(prefs_text::kColumnHeaderSubsection));
@@ -495,7 +497,8 @@ void checkMainPage() {
             groupHeaders, c.headerDisplayHeading, c.headerStylePopup, c.groupHeaderSpacingPopup,
             c.showGroupDurationCheckbox,                                                 // List's group headers
             columnHeader, c.headerSizePopup, c.headerAccentPopup,                        // the column header
-            panel, c.glassBackgroundCheckbox, c.albumColorsCheckbox, c.welcomeSheetButton,  // the panel
+            panel, c.glassBackgroundCheckbox, c.panelBackgroundPopup, c.albumColorsCheckbox,
+            c.welcomeSheetButton,                                                        // the panel
         };
         bool all = style != nil, ordered = true;
         for (size_t i = 0; i < std::size(order); i++) {
@@ -504,6 +507,16 @@ void checkMainPage() {
             ordered = ordered && NSMinY(order[i].frame) >= NSMaxY(order[i - 1].frame) - 0.001;
         }
         CHECK(all, "each in Display Style");
+        CHECK(cardOf(c.cards, c.panelBackgroundWell) == style &&
+                  NSMinX(c.panelBackgroundWell.frame) >= NSMaxX(c.panelBackgroundPopup.frame) &&
+                  NSMidY(c.panelBackgroundWell.frame) == NSMidY(c.panelBackgroundPopup.frame),
+              "the background's color well right of its pop-up");
+        for (NSControl *control in @[c.panelBackgroundPopup, c.panelBackgroundWell]) {
+            const NSUInteger calls = target.calls.count;
+            CHECK(control.target == target && [NSApp sendAction:control.action to:control.target from:control] &&
+                      target.calls.count == calls + 1,
+                  "the background's controls reach the target");
+        }
         CHECK(ordered, "in that order, top to bottom");
         CHECK(cardOf(c.cards, c.inlineAlbumSpacingPopup) == style && cardOf(c.cards, c.albumSpacingHeading) == style,
               "Album spacing is in Display Style");

@@ -53,6 +53,7 @@
 #if SIMPLAYLIST_PROBE
 #import "../Integration/OpenPathProbe.h"
 #endif
+#include "../../../../shared/PanelBackground.h"
 #import "../../../../shared/UIStyles.h"
 
 #include <algorithm>
@@ -78,6 +79,8 @@
     // isn't the host (-applyViewSettings). A subview of the controller's permanent root view — see
     // -updateGlassEffectView: for why the root is never replaced.
     NSVisualEffectView *_glassEffectView;
+    // Listener for the shared panel background (Playlist Organizer, Playback Controls)
+    fb2k::objRef _backgroundObserver;
     // Selection holder — drives Selection Properties (sections=metadata) panel. Acquired and told to track, or a bound
     // panel's own tracks, by the panel side's followSelection (Core/SelectionHolderPolicy.h).
     ui_selection_holder::ptr _selectionHolder;
@@ -255,6 +258,8 @@
     [self applyViewSettings];
     [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self
         selector:@selector(displayOptionsChanged:) name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification object:nil];
+    __weak SimPlaylistController *weakBgSelf = self;
+    _backgroundObserver = jl_panel_bg::observe([weakBgSelf] { [weakBgSelf refreshBackground]; });
 
     // Observe scroll changes to sync header
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -359,8 +364,13 @@
 
 // Only the controller knows whether the shell owns the backdrop. A style preview and an
 // accessibility change must make the same decision as the initial load and a live toggle.
+// A custom shared panel color is a solid fill: while it's set it wins over Glass and over the shell's backdrop.
 - (void)applyViewSettings {
-    const auto background = simplaylist::panelBackground(_settings.glass, _hostParams, fb2k_ui::shouldReduceTransparency());
+    NSColor *custom = jl_panel_bg::customColor();
+    const auto background = custom ? simplaylist::PanelBackground{}
+                                   : simplaylist::panelBackground(_settings.glass, _hostParams,
+                                                                  fb2k_ui::shouldReduceTransparency());
+    _playlistView.customBackground = custom;
     [_playlistView applySettings:simplaylist::styledViewSettings(_settings)
                      transparent:!background.fill glassFinish:background.glassFinish];
     [self updateGlassEffectView:background.ownBlur];
@@ -368,9 +378,17 @@
     _headerBar.glassFinish = background.glassFinish;
     _band.glassBackground = !background.fill;
     fb2k_ui::configureScrollViewForGlass(_scrollView, !background.fill);
+    if (custom) _scrollView.backgroundColor = custom;
+    _headerBar.customBackground = custom ? jl_panel_bg::headerShade(custom) : nil;
+    _band.customBackground = _headerBar.customBackground;
+    self.view.appearance = jl_panel_bg::appearanceForBackground(custom);
 }
 
 - (void)displayOptionsChanged:(NSNotification *)notification {
+    [self refreshBackground];
+}
+
+- (void)refreshBackground {
     [self applyViewSettings];
     [_headerBar setNeedsDisplay:YES];
     [_band setNeedsDisplay:YES];

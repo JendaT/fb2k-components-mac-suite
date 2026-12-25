@@ -43,6 +43,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) fb2k_ui::AccentMode accentMode;
 @property (nonatomic, assign) BOOL glassBackground;
 @property (nonatomic, assign) BOOL glassFinish;
+// Solid header color from the shared panel background; nil = normal styling
+@property (nonatomic, strong, nullable) NSColor *customBackground;
 
 // Sync horizontal scroll with main view
 - (void)setScrollOffset:(CGFloat)offset;

@@ -60,6 +60,8 @@ namespace stepper = playback_controls_volume::stepper;
     self.slider.target = self;
     self.slider.action = @selector(sliderChanged:);
     self.slider.continuous = YES;
+    // Small knob sits better next to the 11pt track info and the icon buttons
+    self.slider.controlSize = NSControlSizeSmall;
     self.slider.translatesAutoresizingMaskIntoConstraints = NO;
 
     if (self.orientation == VolumeSliderOrientationVertical) {
@@ -134,7 +136,7 @@ namespace stepper = playback_controls_volume::stepper;
             [self.muteButton.heightAnchor constraintEqualToConstant:20],
 
             // Slider fills the rest
-            [self.slider.leadingAnchor constraintEqualToAnchor:self.muteButton.trailingAnchor constant:4],
+            [self.slider.leadingAnchor constraintEqualToAnchor:self.muteButton.trailingAnchor constant:6],
             [self.slider.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
             [self.slider.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
 
@@ -143,10 +145,14 @@ namespace stepper = playback_controls_volume::stepper;
             [self.stepDownButton.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
             [self.stepUpButton.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
             [self.stepUpButton.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-            [self.stepValueLabel.leadingAnchor constraintEqualToAnchor:self.stepDownButton.trailingAnchor
-                                                              constant:stepper::kGap],
-            [self.stepValueLabel.trailingAnchor constraintEqualToAnchor:self.stepUpButton.leadingAnchor
-                                                               constant:-stepper::kGap],
+            // Centred and bounded, never stretched: the classic view lets the
+            // volume fill its row, and a stretched label's hugging (hidden or
+            // not) would hold the whole panel at its narrowest.
+            [self.stepValueLabel.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+            [self.stepValueLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.stepDownButton.trailingAnchor
+                                                                           constant:stepper::kGap],
+            [self.stepValueLabel.trailingAnchor constraintLessThanOrEqualToAnchor:self.stepUpButton.leadingAnchor
+                                                                         constant:-stepper::kGap],
             [self.stepValueLabel.centerYAnchor constraintEqualToAnchor:self.centerYAnchor]
         ]];
     } else {
@@ -174,27 +180,30 @@ namespace stepper = playback_controls_volume::stepper;
     }
 }
 
+- (void)setFillColor:(NSColor *)fillColor {
+    _fillColor = fillColor;
+    self.slider.trackFillColor = fillColor;  // nil = system accent
+}
+
 #pragma mark - Volume Conversion
 
-// Convert dB to slider value (0-100)
-// foobar2000 uses 0 dB = max, -100 dB = mute
-// We use a logarithmic-ish scale for better UX
+// foobar2000 volume: 0 dB = max, -100 dB = mute.
+// The slider follows a cubic amplitude curve (gain = position^3, so
+// dB = 60 * log10(position)), which matches how loud things sound:
+// 75% = -7.5 dB, 50% = -18 dB, 25% = -36 dB, 10% = -60 dB.
+// A linear dB scale put everything below about 40% out of earshot.
+static const double kCurveDB = 60.0;
+
 - (double)sliderValueFromDB:(float)db {
     if (db <= -100) return 0;
     if (db >= 0) return 100;
-
-    // Linear mapping for simplicity
-    // -100 dB -> 0, 0 dB -> 100
-    return 100.0 + db;
+    return 100.0 * pow(10.0, db / kCurveDB);
 }
 
-// Convert slider value (0-100) to dB
 - (float)dbFromSliderValue:(double)value {
     if (value <= 0) return -100.0f;
     if (value >= 100) return 0.0f;
-
-    // Linear mapping
-    return (float)(value - 100.0);
+    return (float)fmax(-100.0, kCurveDB * log10(value / 100.0));
 }
 
 #pragma mark - Icon Selection
@@ -255,6 +264,7 @@ namespace stepper = playback_controls_volume::stepper;
 
 - (void)updateMuteButtonIcon {
     self.muteButton.image = [self volumeIconForDB:self.isMuted ? -100 : self.volumeDB];
+    self.slider.toolTip = self.isMuted ? @"Muted" : [NSString stringWithFormat:@"%.1f dB", self.volumeDB];
 }
 
 #pragma mark - External Update
@@ -303,9 +313,8 @@ namespace stepper = playback_controls_volume::stepper;
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
 
-    // Add tooltip to slider
     if (self.window) {
-        [self.slider setToolTip:[NSString stringWithFormat:@"%.1f dB", self.volumeDB]];
+        [self updateMuteButtonIcon];
     }
 }
 
