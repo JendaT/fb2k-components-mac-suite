@@ -1,9 +1,9 @@
 //
-//  IntakeExecuteTracker.mm
+//  IntakeExecuteTracker.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeExecuteTracker.h"
+#include "intake/IntakeExecuteTracker.h"
 
 #include <algorithm>
 #include <map>
@@ -12,7 +12,7 @@
 
 #include "intake/IntakeJson.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 const char *const kResumeRevertedText =
     "reverted to approved: the library copy was missing or did not verify; execute it again";
@@ -320,4 +320,4 @@ std::vector<std::string> ExecuteTracker::liveRunIds() const {
     return out;
 }
 
-} // namespace intake
+JL_COMPONENT_END

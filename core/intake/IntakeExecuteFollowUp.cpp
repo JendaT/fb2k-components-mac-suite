@@ -1,15 +1,15 @@
 //
-//  IntakeExecuteFollowUp.mm
+//  IntakeExecuteFollowUp.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeExecuteFollowUp.h"
+#include "intake/IntakeExecuteFollowUp.h"
 
 #include "intake/IntakeGcPlan.h"
 
 #include <unordered_set>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 FollowUpCheckboxes followUpCheckboxes(bool swapTicked, bool deleteWanted) {
     FollowUpCheckboxes out;
@@ -134,4 +134,4 @@ std::string followUpQuitLine(const std::string &stem, const RunFollowUps &follow
            " not finished: foobar2000 quit first (use Swap to library paths by hand)";
 }
 
-} // namespace intake
+JL_COMPONENT_END

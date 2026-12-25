@@ -20,9 +20,9 @@
 #include <memory>
 #include <string>
 
-#include "IntakeExecuteTracker.h"
 #include "IntakeNames.h"
 #include "IntakeProcess.h"
+#include "intake/IntakeExecuteTracker.h"
 
 namespace intake JL_HIDDEN {
 

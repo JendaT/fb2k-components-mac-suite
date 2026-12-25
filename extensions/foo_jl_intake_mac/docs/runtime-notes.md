@@ -156,7 +156,8 @@ at most one mutating call at a time [`core/intake/IntakeMutationLane.h`]:
 
 ### Detached execute and resume, and the run files
 
-[`src/Core/IntakeExecuteTracker.h`]
+[`core/intake/IntakeExecuteTracker.h`; the Mac's disk and processes:
+`src/Core/IntakeRunFiles.h`, `src/Core/IntakeRunProcesses.h`]
 
 **Files.** Each run uses a stem `execute-YYYYMMDD-HHMMSS-mmm` (local time,
 `-2`, `-3`... if taken) in `~/Library/Caches/foo_jl_intake/`:

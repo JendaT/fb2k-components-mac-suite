@@ -56,11 +56,10 @@
 #include <vector>
 
 #include "intake/IntakeActionTable.h"
-#include "IntakeExecuteTracker.h"
-#include "IntakeNames.h"
+#include "intake/IntakeExecuteTracker.h"
 #include "intake/IntakeStatusModel.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // --- the sheet ---
 
@@ -141,4 +140,4 @@ std::string earlierRunFollowUpLine(const std::string &stem, const RunFollowUps &
 // paths, then Delete local copy… by hand)".
 std::string followUpQuitLine(const std::string &stem, const RunFollowUps &followUps);
 
-} // namespace intake
+JL_COMPONENT_END

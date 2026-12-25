@@ -1,6 +1,6 @@
 //
-//  IntakeExecuteFollowUpTests.mm
-//  foo_jl_intake_mac
+//  IntakeExecuteFollowUpTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeExecuteFollowUp (Execute placement…'s follow-ups):
 //  the two checkboxes (delete enabled only while swap is on, unticked while
@@ -13,19 +13,15 @@
 //  baselines), and the log and tooltip texts (the quit line included).
 //  Synthetic ids and paths only.
 //
-// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeExecuteFollowUp.h"
-#include "TestHarness.h"
+#include "intake/IntakeExecuteFollowUp.h"
+#include "intake/tests/Suite.h"
 
 #include <string>
 #include <unordered_map>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
 
 namespace {
 
@@ -73,7 +69,7 @@ const FollowUpSkip *skipFor(const FollowUpGcPlan &plan, const std::string &id) {
 
 } // namespace
 
-static void testCheckboxes() {
+TEST(checkboxes) {
     g_context = "checkboxes";
     FollowUpCheckboxes b = followUpCheckboxes(true, false);
     CHECK(b.swapOn && b.deleteEnabled && !b.deleteOn, "the defaults: swap on, delete off and clickable");
@@ -108,7 +104,7 @@ static void testCheckboxes() {
           "0 is off, anything else on");
 }
 
-static void testSwapRoots() {
+TEST(swapRoots) {
     g_context = "swap-roots";
     Records now;
     now.list = {record("itk_00000010", IntakeStatus::Placed), record("itk_00000011", IntakeStatus::Approved),
@@ -137,7 +133,7 @@ static void testSwapRoots() {
     CHECK(blind.swap.empty() && blind.notSwapped.size() == 1, "no lookup: nothing swapped");
 }
 
-static void testGcRoots() {
+TEST(gcRoots) {
     g_context = "gc-roots";
     Records now;
     now.list = {record("itk_00000010", IntakeStatus::Placed), record("itk_00000011", IntakeStatus::Placed),
@@ -202,7 +198,7 @@ static void testGcRoots() {
           "no lookup: nothing deleted");
 }
 
-static void testTexts() {
+TEST(texts) {
     g_context = "texts";
     FollowUpSkip skip;
     skip.id = "itk_00000011";
@@ -228,14 +224,4 @@ static void testTexts() {
               "execute: swap, then delete after run execute-20261121-101500-123 not finished: foobar2000 quit "
               "first (nothing was deleted; use Swap to library paths, then Delete local copy\xE2\x80\xA6 by hand)",
           "quit before the follow-ups: swap, then delete, says nothing was deleted");
-}
-
-int main() {
-    @autoreleasepool {
-        testCheckboxes();
-        testSwapRoots();
-        testGcRoots();
-        testTexts();
-    }
-    TEST_MAIN_END();
 }

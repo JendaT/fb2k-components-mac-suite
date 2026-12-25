@@ -85,14 +85,15 @@
 #include <string_view>
 #include <vector>
 
+#include "common/DateTime.h"
+#include "common/Path.h"
 #include "intake/IntakeCommandArgs.h"
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeMutationResult.h"
 #include "intake/IntakeRunFile.h"
 #include "intake/IntakeTagWriteRun.h"  // RunFileStore
-#include "IntakeNames.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // --- the files ---
 
@@ -240,4 +241,4 @@ private:
     std::vector<TrackedRun> runs_;
 };
 
-} // namespace intake
+JL_COMPONENT_END
