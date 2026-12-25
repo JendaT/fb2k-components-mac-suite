@@ -6,8 +6,8 @@
 //  \xHH for every other byte outside printable ASCII), so invalid UTF-8 and two Unicode forms of one text survive an
 //  editor. A line that starts with # is a comment.
 //
-//  Compiled with SPL_RECORD_FIXTURES a suite writes what the code answers now over what was recorded. Only for a change
-//  of behaviour that is meant, or a new case.
+//  With SPL_RECORD_FIXTURES=1 in the environment a suite writes what the code answers now over what was recorded. Only for
+//  a change of behaviour that is meant, or a new case.
 //
 
 #pragma once
@@ -38,11 +38,7 @@ inline std::string path(const char *name) {
 #endif
 }
 
-#ifdef SPL_RECORD_FIXTURES
-inline constexpr bool kRecording = true;
-#else
-inline constexpr bool kRecording = false;
-#endif
+inline bool recording() { return std::getenv("SPL_RECORD_FIXTURES") != nullptr; }
 
 inline std::string escaped(std::string_view text) {
     std::string out;
@@ -112,20 +108,20 @@ void checkTable(const char *name, size_t inputs, Answer answer) {
         std::string line;
         for (const std::string &field : given) line += (&field == &given[0] ? "" : "\t") + escaped(field);
         for (const std::string &field : got) line += "\t" + escaped(field);
-        if (kRecording) {
+        if (recording()) {
             lines[n] = line;
             continue;
         }
         g_checks++;
         if (line != lines[n]) FAIL_AT(name, (int)n + 1, "\n  recorded %s\n  now      %s", lines[n].c_str(), line.c_str());
     }
-    if (kRecording) writeLines(name, lines);
+    if (recording()) writeLines(name, lines);
     CHECK(cases > 0, "the fixture has cases");
 }
 
 // A whole text, line by line.
 inline void checkLines(const char *name, const std::vector<std::string> &now) {
-    if (kRecording) {
+    if (recording()) {
         writeLines(name, now);
         return;
     }
