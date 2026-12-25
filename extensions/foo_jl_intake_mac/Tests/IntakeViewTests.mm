@@ -7,7 +7,6 @@
 //  must never rule out a row that has a record; and the library lookup.
 //  Mount points and share links are in IntakeMountAliasesViewTests.
 //
-// TEST_DEPS: src/Core/IntakeSnapshot.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //

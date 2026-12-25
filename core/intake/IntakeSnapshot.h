@@ -54,6 +54,8 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -63,12 +65,11 @@
 #include <vector>
 
 #include "intake/IntakeDecorationMap.h"
-#include "IntakeNames.h"
 #include "intake/IntakePathMap.h"
 #include "intake/IntakeSidecarMembers.h"
 #include "intake/IntakeStatusModel.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // Whether `record` is a singles root, for the null-target wording
 // (IntakeDecorationMap, IntakeGroupBadge). `members` is its entry, or null.
@@ -138,4 +139,4 @@ private:
     std::unordered_map<std::string, uint32_t, PathKeyHash, std::equal_to<>> byId_;
 };
 
-} // namespace intake
+JL_COMPONENT_END

@@ -1,14 +1,14 @@
 //
-//  IntakeSnapshot.mm
+//  IntakeSnapshot.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeSnapshot.h"
+#include "intake/IntakeSnapshot.h"
 
 #include "intake/IntakeLog.h"
 #include "intake/IntakePath.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -141,4 +141,4 @@ const IntakeRecord *IntakeSnapshot::recordForId(std::string_view id) const {
     return it == byId_.end() ? nullptr : &records_[it->second];
 }
 
-} // namespace intake
+JL_COMPONENT_END

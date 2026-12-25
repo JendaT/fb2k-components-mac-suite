@@ -43,7 +43,7 @@
 #include "intake/IntakeIncome.h"
 #include "intake/IntakeMountAliases.h"
 #include "IntakeNames.h"
-#include "IntakeSnapshot.h"
+#include "intake/IntakeSnapshot.h"
 #include "intake/IntakeStatusModel.h"
 #include "intake/IntakeVersionGate.h"
 

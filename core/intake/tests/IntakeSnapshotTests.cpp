@@ -1,6 +1,6 @@
 //
-//  IntakeSnapshotTests.mm
-//  foo_jl_intake_mac
+//  IntakeSnapshotTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeSnapshot (member map first, then the ancestor walk,
 //  and mayMatchUnder over the keys' ancestors),
@@ -9,19 +9,12 @@
 //  lookups of the tree's real file paths. Also prints the time of 5,000
 //  lookups over 2,000 roots (printed, not asserted). Synthetic names only.
 //
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
-// TEST_DEPS: src/Core/IntakeSidecarFiles.mm
-//
-
-#import <Foundation/Foundation.h>
 
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakePath.h"
-#include "../src/Core/IntakeSnapshot.h"
+#include "intake/IntakeSnapshot.h"
 #include "intake/IntakeVersionGate.h"
-#include "TestHarness.h"
+#include "intake/tests/Suite.h"
 
 #include <atomic>
 #include <chrono>
@@ -30,7 +23,7 @@
 #include <thread>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
 static IntakeRecord record(const std::string &id, const std::string &rootPath,
                            IntakeStatus status = IntakeStatus::Resolved) {
     IntakeRecord r;
@@ -443,19 +436,16 @@ static void testTiming() {
            lookupMs, lookupMs * 1000.0 / 5000.0, buildMs);
 }
 
-int main(void) {
-    @autoreleasepool {
-        testEmpty();
-        testWholeDirectory();
-        testSingles();
-        testSinglesKind();
-        testNested();
-        testUnicode();
-        testMayMatchUnder();
-        testTiesAndKinds();
-        testKeysAndVisuals();
-        testConcurrentReaders();
-        testTiming();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testEmpty();
+    testWholeDirectory();
+    testSingles();
+    testSinglesKind();
+    testNested();
+    testUnicode();
+    testMayMatchUnder();
+    testTiesAndKinds();
+    testKeysAndVisuals();
+    testConcurrentReaders();
+    testTiming();
 }

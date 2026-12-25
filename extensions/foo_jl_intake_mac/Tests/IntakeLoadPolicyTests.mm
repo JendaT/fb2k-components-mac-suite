@@ -9,7 +9,6 @@
 //  line) and IntakeDecorStats (the hidden decor_stats counters). Synthetic
 //  records only.
 //
-// TEST_DEPS: src/Core/IntakeSnapshot.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
 

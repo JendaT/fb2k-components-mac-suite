@@ -1,6 +1,6 @@
 //
-//  IntakeFieldsTests.mm
-//  foo_jl_intake_mac
+//  IntakeFieldsTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeFields (B13 item 4): the field names, and the three
 //  values per record: every doc 03 status id, an unknown status kept as the
@@ -8,23 +8,17 @@
 //  collection with or without a target, and the values IntakeSnapshot::build
 //  stores on its records. Synthetic names only.
 //
-// TEST_DEPS: src/Core/IntakeSnapshot.mm
-// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
-//
-
-#import <Foundation/Foundation.h>
 
 #include "intake/IntakeFields.h"
 #include "intake/IntakePath.h"
-#include "../src/Core/IntakeSnapshot.h"
+#include "intake/IntakeSnapshot.h"
 #include "intake/IntakeStatusModel.h"
 #include "intake/IntakeTargetPath.h"
-#include "TestHarness.h"
+#include "intake/tests/Suite.h"
 
 #include <string>
 
-using namespace intake;
+using namespace jl::intake;
 
 static IntakeRecord record(IntakeStatus status, const std::string &statusText = std::string()) {
     IntakeRecord r;
@@ -172,15 +166,12 @@ static void testSnapshotStoresValues() {
     }
 }
 
-int main(void) {
-    @autoreleasepool {
-        testNames();
-        testStatusIds();
-        testUnknownStatus();
-        testTarget();
-        testNfc();
-        testValueAccess();
-        testSnapshotStoresValues();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testNames();
+    testStatusIds();
+    testUnknownStatus();
+    testTarget();
+    testNfc();
+    testValueAccess();
+    testSnapshotStoresValues();
 }

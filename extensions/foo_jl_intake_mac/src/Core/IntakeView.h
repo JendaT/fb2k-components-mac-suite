@@ -54,7 +54,7 @@
 #include "intake/IntakeLibraryIndex.h"
 #include "intake/IntakeMountAliases.h"
 #include "IntakeNames.h"
-#include "IntakeSnapshot.h"
+#include "intake/IntakeSnapshot.h"
 
 namespace intake JL_HIDDEN {
 

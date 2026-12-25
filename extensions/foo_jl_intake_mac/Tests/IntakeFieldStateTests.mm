@@ -19,7 +19,7 @@
 //  not asserted).
 //  Synthetic paths and ids only.
 //
-// TEST_DEPS: src/Core/IntakeView.mm src/Core/IntakeSnapshot.mm
+// TEST_DEPS: src/Core/IntakeView.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
@@ -28,7 +28,7 @@
 
 #include "../src/Core/IntakeFieldState.h"
 #include "intake/IntakePath.h"
-#include "../src/Core/IntakeSnapshot.h"
+#include "intake/IntakeSnapshot.h"
 #include "TestHarness.h"
 
 #include <chrono>
