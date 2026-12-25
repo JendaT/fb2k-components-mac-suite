@@ -11,6 +11,7 @@
 using jl::playback_controls::Speaker;
 using jl::playback_controls::VolumeModel;
 namespace stepper = jl::playback_controls::stepper;
+namespace slider = jl::playback_controls::slider;
 
 @interface VolumeSliderView ()
 
@@ -65,16 +66,16 @@ namespace stepper = jl::playback_controls::stepper;
 
     // The stepper, hidden until the output uses custom volume. Each click is
     // one unit; the buttons don't repeat while held.
-    self.stepDownButton = [self stepButtonWithSymbol:@"minus" label:@"Volume Down" direction:-1];
-    self.stepUpButton = [self stepButtonWithSymbol:@"plus" label:@"Volume Up" direction:1];
+    self.stepDownButton = [self stepButtonWithSymbol:@"minus" label:@(stepper::kDownLabel) direction:-1];
+    self.stepUpButton = [self stepButtonWithSymbol:@"plus" label:@(stepper::kUpLabel) direction:1];
 
     self.stepValueLabel = [NSTextField labelWithString:@""];
-    self.stepValueLabel.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
+    self.stepValueLabel.font = [NSFont monospacedDigitSystemFontOfSize:stepper::kTextSize weight:NSFontWeightRegular];
     self.stepValueLabel.alignment = NSTextAlignmentCenter;
     self.stepValueLabel.lineBreakMode = NSLineBreakByClipping;
     self.stepValueLabel.usesSingleLineMode = YES;
-    self.stepValueLabel.toolTip = @"Output device volume";
-    self.stepValueLabel.accessibilityLabel = @"Output device volume";
+    self.stepValueLabel.toolTip = @(stepper::kValueLabel);
+    self.stepValueLabel.accessibilityLabel = @(stepper::kValueLabel);
     self.stepValueLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [self.stepValueLabel setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
                                                   forOrientation:NSLayoutConstraintOrientationHorizontal];
@@ -98,7 +99,7 @@ namespace stepper = jl::playback_controls::stepper;
 
 - (NSButton *)stepButtonWithSymbol:(NSString *)symbol label:(NSString *)label direction:(NSInteger)direction {
     NSImageSymbolConfiguration *config =
-        [NSImageSymbolConfiguration configurationWithPointSize:11 weight:NSFontWeightSemibold];
+        [NSImageSymbolConfiguration configurationWithPointSize:stepper::kTextSize weight:NSFontWeightSemibold];
     NSImage *image = [[NSImage imageWithSystemSymbolName:symbol accessibilityDescription:label]
                       imageWithSymbolConfiguration:config];
     NSButton *button = [NSButton buttonWithImage:image target:self action:@selector(stepButtonClicked:)];
@@ -126,11 +127,11 @@ namespace stepper = jl::playback_controls::stepper;
             // Mute button on the left
             [self.muteButton.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
             [self.muteButton.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
-            [self.muteButton.widthAnchor constraintEqualToConstant:20],
-            [self.muteButton.heightAnchor constraintEqualToConstant:20],
+            [self.muteButton.widthAnchor constraintEqualToConstant:slider::kMuteSize],
+            [self.muteButton.heightAnchor constraintEqualToConstant:slider::kMuteSize],
 
             // Slider fills the rest
-            [self.slider.leadingAnchor constraintEqualToAnchor:self.muteButton.trailingAnchor constant:4],
+            [self.slider.leadingAnchor constraintEqualToAnchor:self.muteButton.trailingAnchor constant:slider::kGap],
             [self.slider.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
             [self.slider.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
 
@@ -150,12 +151,12 @@ namespace stepper = jl::playback_controls::stepper;
             // Mute button at the bottom
             [self.muteButton.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
             [self.muteButton.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
-            [self.muteButton.widthAnchor constraintEqualToConstant:20],
-            [self.muteButton.heightAnchor constraintEqualToConstant:20],
+            [self.muteButton.widthAnchor constraintEqualToConstant:slider::kMuteSize],
+            [self.muteButton.heightAnchor constraintEqualToConstant:slider::kMuteSize],
 
             // Slider fills the rest above
             [self.slider.topAnchor constraintEqualToAnchor:self.topAnchor],
-            [self.slider.bottomAnchor constraintEqualToAnchor:self.muteButton.topAnchor constant:-4],
+            [self.slider.bottomAnchor constraintEqualToAnchor:self.muteButton.topAnchor constant:-slider::kGap],
             [self.slider.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
 
             // Stepper: "+" at the top, "-" at the bottom, the value between

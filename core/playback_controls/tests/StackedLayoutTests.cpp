@@ -1,6 +1,9 @@
 #include "common/tests/Check.h"
 #include "playback_controls/StackedLayout.h"
+#include "playback_controls/PlayButton.h"
 #include "playback_controls/StepVolume.h"
+#include "playback_controls/TrackInfo.h"
+#include <algorithm>
 
 using namespace jl;
 using namespace jl::playback_controls;
@@ -55,4 +58,63 @@ TEST(fitsTheShell) {
     CHECK_EQ(kShellControlsWidth - stacked::kFixedWidth, 82.0);    // for the time
     CHECK(stacked::kGroupHeight <= kShellBarSlotHeight);
     CHECK(stacked::kGroupHeight <= kShellTopSlotHeight);
+}
+
+TEST(framesInTheBar) {
+    const auto f = stacked::frames({320, 60}, {64, 14}, 1);
+    CHECK(f.title == (Rect{0, 40, 320, 16}));
+    CHECK(f.previous == (Rect{0, 6, 28, 28}));
+    CHECK(f.stop == (Rect{34, 6, 28, 28}));
+    CHECK(f.play == (Rect{68, 4, 32, 32}));
+    CHECK(f.next == (Rect{106, 6, 28, 28}));
+    CHECK(f.time == (Rect{146, 13, 64, 14}));
+    CHECK(f.volume == (Rect{240, 8, 80, 24}));
+}
+
+TEST(framesAtEveryWidth) {
+    for (int w = 238; w <= 1000; w++) {
+        const double width = w;
+        const auto f = stacked::frames({width, 52}, {200, 14}, 1);
+        CHECK(f.title == (Rect{0, 36, width, 16}));
+        CHECK_EQ(f.previous.x, 0.0);
+        CHECK_EQ(f.next.right(), stacked::kButtonsWidth);
+        CHECK_EQ(f.time.w, std::min(200.0, width - 238));
+        CHECK_EQ(f.volume.right(), width);
+        CHECK(f.time.right() + stacked::kVolumeGap <= f.volume.x);
+    }
+}
+
+TEST(framesWithoutRoom) {
+    auto f = stacked::frames({200, 60}, {64, 14}, 1);          // too narrow: the right end stays
+    CHECK(f.title == (Rect{-38, 40, 238, 16}));
+    CHECK_EQ(f.previous.x, -38.0);
+    CHECK_EQ(f.time.w, 0.0);
+    CHECK(f.volume == (Rect{120, 8, 80, 24}));
+    f = stacked::frames({320, 20}, {64, 14}, 1);               // too low: still in the middle
+    CHECK_EQ(f.play.y, -16.0);
+    CHECK_EQ(f.title.bottom(), 36.0);
+}
+
+TEST(framesOnWholePixels) {
+    auto f = stacked::frames({320, 51}, {64, 14}, 1);          // the rows start at -0.5
+    CHECK_EQ(f.play.y, 0.0);
+    CHECK_EQ(f.title.y, 36.0);
+    f = stacked::frames({320, 51}, {64, 14}, 2);
+    CHECK_EQ(f.play.y, -0.5);
+    CHECK_EQ(f.title.y, 35.5);
+    f = stacked::frames({320.3, 60}, {64, 14}, 2);
+    CHECK_EQ(f.volume.right(), 320.5);
+    CHECK_EQ(f.volume.w, 80.0);
+    f = stacked::frames({320.3, 60}, {64, 14}, 0);             // not on a screen
+    CHECK_EQ(f.volume.right(), 320.3);
+}
+
+TEST(looks) {
+    CHECK_EQ(track_info::topFont(false).weight, 500);
+    CHECK_EQ(track_info::topFont(true).weight, 600);
+    CHECK_EQ(track_info::topFont(true).size, 13.0);
+    CHECK_EQ(track_info::bottomFont().size, 10.0);
+    CHECK(stacked::timeFont().fixedDigits);
+    CHECK_EQ(std::string(play_button::label(false)), "Play");
+    CHECK_EQ(std::string(play_button::label(true)), "Pause");
 }

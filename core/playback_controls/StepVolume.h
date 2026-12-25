@@ -54,6 +54,16 @@ constexpr double kButtonHeight = 20;
 constexpr double kGap = 2;
 constexpr double kValueMinWidth = 24;  // three digits at 11 pt, with the label's insets
 constexpr double kMinWidth = 2 * kButtonWidth + 2 * kGap + kValueMinWidth;  // 60
+constexpr double kTextSize = 11;       // of the value, and of the semibold symbols
+constexpr const char* kDownLabel = "Volume Down";  // tooltips, also read out
+constexpr const char* kUpLabel = "Volume Up";
+constexpr const char* kValueLabel = "Output device volume";
 }  // namespace stepper
+
+// The slider takes what the mute button before it leaves. Both are centred in the height, as the stepper is.
+namespace slider {
+constexpr double kMuteSize = 20;
+constexpr double kGap = 4;
+}  // namespace slider
 
 JL_COMPONENT_END

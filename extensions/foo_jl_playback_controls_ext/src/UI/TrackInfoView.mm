@@ -6,6 +6,11 @@
 //
 
 #import "TrackInfoView.h"
+#include "Bridge.h"
+#include "playback_controls/ControlsState.h"
+#include "playback_controls/TrackInfo.h"
+
+namespace track_info = jl::playback_controls::track_info;
 
 @interface TrackInfoView ()
 
@@ -44,16 +49,13 @@
 }
 
 - (void)commonInit {
-    _topRowText = @"Not Playing";
+    _topRowText = @(jl::playback_controls::kNotPlaying);
     _bottomRowText = @"";
-    _topRowFont = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
-    _bottomRowFont = [NSFont systemFontOfSize:10 weight:NSFontWeightRegular];
+    _topRowFont = jl::font(track_info::topFont(_singleRow));
+    _bottomRowFont = jl::font(track_info::bottomFont());
     _topRowColor = [NSColor labelColor];
     _bottomRowColor = [NSColor secondaryLabelColor];
     _isHovering = NO;
-    if (_singleRow) {
-        _topRowFont = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
-    }
 
     [self setupViews];
     [self setupTrackingArea];
@@ -92,14 +94,14 @@
     [self addSubview:stack];
 
     [NSLayoutConstraint activateConstraints:@[
-        [stack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:4],
-        [stack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-4],
+        [stack.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:track_info::kInset],
+        [stack.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-track_info::kInset],
         [stack.centerYAnchor constraintEqualToAnchor:self.centerYAnchor]
     ]];
 
     // Minimum width
     [NSLayoutConstraint activateConstraints:@[
-        [self.widthAnchor constraintGreaterThanOrEqualToConstant:100]
+        [self.widthAnchor constraintGreaterThanOrEqualToConstant:track_info::kMinWidth]
     ]];
 }
 
@@ -120,7 +122,7 @@
     [self addSubview:self.topRowLabel];
 
     [NSLayoutConstraint activateConstraints:@[
-        [self.topRowLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:2],
+        [self.topRowLabel.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:track_info::kSingleInset],
         [self.topRowLabel.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
         [self.topRowLabel.centerYAnchor constraintEqualToAnchor:self.centerYAnchor]
     ]];
@@ -202,7 +204,7 @@
 
 - (void)mouseDown:(NSEvent *)event {
     // Visual feedback
-    self.alphaValue = 0.7;
+    self.alphaValue = track_info::kPressedAlpha;
 }
 
 - (void)mouseUp:(NSEvent *)event {
@@ -223,13 +225,13 @@
     // Draw subtle background on hover
     if (self.isHovering) {
         if (_singleRow) {
-            [[[NSColor labelColor] colorWithAlphaComponent:0.06] setFill];
+            [[[NSColor labelColor] colorWithAlphaComponent:track_info::hoverAlpha(true)] setFill];
         } else {
-            [[NSColor colorWithWhite:0.5 alpha:0.1] setFill];
+            [[NSColor colorWithWhite:track_info::kHoverGrey alpha:track_info::hoverAlpha(false)] setFill];
         }
         NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:self.bounds
-                                                             xRadius:4
-                                                             yRadius:4];
+                                                             xRadius:track_info::kHoverRadius
+                                                             yRadius:track_info::kHoverRadius];
         [path fill];
     }
 }

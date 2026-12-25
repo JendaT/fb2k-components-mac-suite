@@ -24,7 +24,7 @@ namespace play_button = jl::playback_controls::play_button;
         _showsPause = NO;
 
         NSImageSymbolConfiguration *config =
-            [NSImageSymbolConfiguration configurationWithPointSize:13 weight:NSFontWeightBold];
+            [NSImageSymbolConfiguration configurationWithPointSize:play_button::kIconSize weight:NSFontWeightBold];
         _playImage = [[NSImage imageWithSystemSymbolName:@"play.fill" accessibilityDescription:nil]
                       imageWithSymbolConfiguration:config];
         _pauseImage = [[NSImage imageWithSystemSymbolName:@"pause.fill" accessibilityDescription:nil]
@@ -35,7 +35,7 @@ namespace play_button = jl::playback_controls::play_button;
         self.imagePosition = NSNoImage;
         self.target = target;
         self.action = action;
-        self.accessibilityLabel = @"Play";
+        self.accessibilityLabel = @(play_button::label(false));
         self.translatesAutoresizingMaskIntoConstraints = NO;
     }
     return self;
@@ -48,7 +48,7 @@ namespace play_button = jl::playback_controls::play_button;
 - (void)setShowsPause:(BOOL)showsPause {
     if (_showsPause == showsPause) return;
     _showsPause = showsPause;
-    self.accessibilityLabel = showsPause ? @"Pause" : @"Play";
+    self.accessibilityLabel = @(play_button::label(showsPause));
     [self setNeedsDisplay:YES];
 }
 
