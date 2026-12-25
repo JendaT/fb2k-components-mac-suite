@@ -359,6 +359,7 @@ struct BarSegment {
 
     // Mouse over the view, for the readout and the summary badge
     BOOL _hovering;
+    CGRect _chipDrawn;              // the cursor's time chip as last drawn; null when none
     CGFloat _hoverX, _hoverY;
     BOOL _seeking;               // a click on the waveform, until the mouse is up
     BOOL _showReadout;
@@ -560,6 +561,8 @@ struct BarSegment {
     jl_beatgrid::ptr grids;
     _haveBeatGrids = fb2k::std_api_try_get(grids);
 
+    _chipDrawn = CGRectNull;
+
     // Default playback state
     _playbackPosition = 0.0;
     _trackDuration = 0.0;
@@ -699,6 +702,7 @@ struct BarSegment {
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
     _hovering = NO;
+    [self tellMouseAt:NSZeroPoint inside:NO];
 }
 
 #pragma mark - Appearance
@@ -1516,6 +1520,21 @@ struct BarSegment {
     [self followCursor];
 }
 
+- (void)moveDesignCursorTo:(double)position {
+    const double before = _playbackPosition;
+    self.playbackPosition = position;
+    if (!_showCursorTime || !(_trackDuration > 0.0)) return;
+    const CGRect rect = [self cursorRectFor:[self waveformRect]];
+    const CGFloat x = [self cursorXAt:position rect:rect];
+    const bool sameSecond = std::floor(position * _trackDuration) == std::floor(before * _trackDuration);
+    if (sameSecond && x == [self cursorXAt:before rect:rect]) return;
+    const CGRect chip = [self chipRectFor:str(overlay::formatClock(position * _trackDuration)) atX:x rect:rect];
+    if (sameSecond && CGRectEqualToRect(chip, _chipDrawn)) return;
+    for (const CGRect &r : { _chipDrawn, chip }) {
+        if (!CGRectIsNull(r)) [self setNeedsDisplayInRect:CGRectInset(r, -1.0, -1.0)];
+    }
+}
+
 #pragma mark - Played Part
 
 // Dims the played part with an overlay of the background the style draws
@@ -1989,15 +2008,23 @@ struct BarSegment {
        withAttributes:attrs];
 }
 
+// The cursor's x in `rect`, in the middle of a pixel; NAN when zoomed in on
+// another part
+- (CGFloat)cursorXAt:(double)position rect:(CGRect)rect {
+    const CGFloat scale = [self backingScale];
+    const double across = _zoom.acrossOf(std::clamp(position, 0.0, 1.0));
+    if (across < 0.0 || across > 1.0) return NAN;
+    return std::min((std::floor((rect.origin.x + rect.size.width * across) * scale) + 0.5) / scale,
+                    CGRectGetMaxX(rect) - 0.5 / scale);
+}
+
 // 1 pt line, and the time in a chip beside it at the top
 - (void)drawCursorInContext:(CGContextRef)context rect:(CGRect)rect {
+    _chipDrawn = CGRectNull;
     if (self.trackDuration <= 0.0 || (self.playbackPosition <= 0.0 && !self.playing)) return;
 
-    const CGFloat scale = [self backingScale];
-    const double across = _zoom.acrossOf(std::clamp(self.playbackPosition, 0.0, 1.0));
-    if (across < 0.0 || across > 1.0) return;   // zoomed in on another part
-    const CGFloat x = std::min((std::floor((rect.origin.x + rect.size.width * across) * scale) + 0.5) / scale,
-                               CGRectGetMaxX(rect) - 0.5 / scale);
+    const CGFloat x = [self cursorXAt:self.playbackPosition rect:rect];
+    if (std::isnan(x)) return;
 
     if (_designActive) {
         // The design draws the line
@@ -2014,28 +2041,38 @@ struct BarSegment {
     }
 
     if (!self.showCursorTime) return;
-    [self drawChip:str(overlay::formatClock(self.playbackPosition * self.trackDuration)) atX:x rect:rect
-           context:context];
+    NSString *time = str(overlay::formatClock(self.playbackPosition * self.trackDuration));
+    _chipDrawn = [self chipRectFor:time atX:x rect:rect];
+    [self drawChip:time atX:x rect:rect context:context];
 }
 
-// `text` in the cursor's chip beside a line at `x`, at the top of `rect`
-// (left of the line near the right edge); none in a view too short for it
-- (void)drawChip:(NSString *)text atX:(CGFloat)x rect:(CGRect)rect context:(CGContextRef)context {
-    NSDictionary *attrs = @{
+- (NSDictionary *)chipAttributes {
+    return @{
         NSFontAttributeName: _chipFont,
         NSForegroundColorAttributeName: [NSColor colorWithDisplayP3Red:_tokens.cursorText.r
                                                                   green:_tokens.cursorText.g
                                                                    blue:_tokens.cursorText.b
                                                                   alpha:1.0]
     };
-    const NSSize textSize = [text sizeWithAttributes:attrs];
+}
+
+// Where the chip for `text` goes beside a line at `x`, at the top of `rect`
+// (left of the line near the right edge); null in a view too short for it
+- (CGRect)chipRectFor:(NSString *)text atX:(CGFloat)x rect:(CGRect)rect {
+    const NSSize textSize = [text sizeWithAttributes:[self chipAttributes]];
     const CGFloat chipW = std::ceil(textSize.width + 2 * TS(kChipPadX));
     const CGFloat chipH = std::ceil(textSize.height + 2 * TS(kChipPadY));
-    if (chipH + 2 * kChipOffset > rect.size.height) return;
+    if (chipH + 2 * kChipOffset > rect.size.height) return CGRectNull;
 
     CGFloat chipX = x + kChipOffset;
     if (chipX + chipW > CGRectGetMaxX(rect)) chipX = x - kChipOffset - chipW;   // flip near the right edge
-    const CGRect chip = CGRectMake(std::round(chipX), CGRectGetMaxY(rect) - kChipOffset - chipH, chipW, chipH);
+    return CGRectMake(std::round(chipX), CGRectGetMaxY(rect) - kChipOffset - chipH, chipW, chipH);
+}
+
+// `text` in the cursor's chip beside a line at `x`
+- (void)drawChip:(NSString *)text atX:(CGFloat)x rect:(CGRect)rect context:(CGContextRef)context {
+    const CGRect chip = [self chipRectFor:text atX:x rect:rect];
+    if (CGRectIsNull(chip)) return;
 
     CGContextSaveGState(context);
     setFill(context, _tokens.cursor, 1.0);
@@ -2045,7 +2082,8 @@ struct BarSegment {
     CGPathRelease(shape);
     CGContextRestoreGState(context);
 
-    [text drawAtPoint:NSMakePoint(chip.origin.x + TS(kChipPadX), chip.origin.y + TS(kChipPadY)) withAttributes:attrs];
+    [text drawAtPoint:NSMakePoint(chip.origin.x + TS(kChipPadX), chip.origin.y + TS(kChipPadY))
+        withAttributes:[self chipAttributes]];
 }
 
 #pragma mark - Phrase Markers
@@ -3538,6 +3576,10 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
     if ([self.delegate respondsToSelector:@selector(waveformSeekbarView:mouseAt:inside:)]) {
         [self.delegate waveformSeekbarView:self mouseAt:p inside:inside];
     }
+}
+
+- (void)tellMouse {
+    if (_hovering) [self tellMouseAt:NSMakePoint(_hoverX, _hoverY) inside:YES];
 }
 
 - (void)mouseEntered:(NSEvent *)event {

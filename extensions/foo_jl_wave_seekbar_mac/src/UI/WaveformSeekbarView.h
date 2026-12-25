@@ -72,6 +72,11 @@ typedef NS_ENUM(NSInteger, WaveformCursorEffect) {
 @property (nonatomic, assign) BOOL designWaiting;
 // The waveform's rect in this view (without the ruler): where a design goes
 @property (nonatomic, readonly) NSRect designRect;
+// The position while a design is active, at every check: only the time chip
+// moves with it here, so only that is redrawn
+- (void)moveDesignCursorTo:(double)position;
+// Tells the delegate where the mouse is once more, for a design just made
+- (void)tellMouse;
 
 // Playback state
 @property (nonatomic, assign) double playbackPosition;    // 0.0 to 1.0
