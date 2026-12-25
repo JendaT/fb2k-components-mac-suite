@@ -18,14 +18,14 @@
 //     counted while mapsOffered holds, which is recounted after each Ok dry
 //     run from its `found`.
 //
-//  No SDK, no I/O. Thread-safety: pure; the parsers add their own
-//  autorelease pool.
+//  No SDK, no I/O. Thread-safety: pure.
 //
 
 #pragma once
 
 #import <Foundation/Foundation.h>
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -73,12 +73,12 @@ bool parseInitData(const Json &data, InitData &out, std::string &why);
 // `bootstrap --json` data (doc 03 v1.4).
 struct BootstrapData {
     std::string out;
-    long long collections = 0;
-    long long artists = 0;
-    long long labels = 0;
-    long long releases = 0;
-    long long unparsed = 0;
-    long long readErrors = 0;
+    std::int64_t collections = 0;
+    std::int64_t artists = 0;
+    std::int64_t labels = 0;
+    std::int64_t releases = 0;
+    std::int64_t unparsed = 0;
+    std::int64_t readErrors = 0;
     std::vector<std::string> readErrorPaths;
     std::string report;  // empty when null
 };

@@ -7,43 +7,35 @@
 
 #include "IntakeSetupModel.h"
 
-#include "IntakeJsonNS.h"
-
+#include "common/Numbers.h"
 #include "intake/IntakeErrorMap.h"
+#include "intake/IntakeJson.h"
 
 #include <algorithm>
-#include <cmath>
-#include <cstring>
+#include <cstddef>
+#include <string_view>
 
 namespace intake JL_HIDDEN {
 
 namespace {
 
-std::string str(NSString *s) {
-    const char *bytes = s.UTF8String;
-    return bytes ? std::string(bytes) : std::string();
-}
-
-bool isBool(id value) {
-    return [value isKindOfClass:[NSNumber class]] && CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID();
-}
-
-// A JSON integer (not a boolean, not a float).
-bool getInteger(NSDictionary *d, NSString *key, long long &out) {
-    id value = d[key];
-    if (![value isKindOfClass:[NSNumber class]] || isBool(value)) return false;
-    if (CFNumberIsFloatType((__bridge CFNumberRef)value)) return false;
-    out = [value longLongValue];
+// A JSON integer (not a boolean, not a float). One beyond 64 bits wraps.
+bool getInteger(const Json &data, std::string_view key, std::int64_t &out) {
+    const Json *value = data.find(key);
+    if (value == nullptr || (value->type() != Json::Type::Int && value->type() != Json::Type::UInt)) return false;
+    out = *value->numberAsInt();
     return true;
 }
 
-bool getStrings(NSDictionary *d, NSString *key, std::vector<std::string> &out) {
-    id value = d[key];
-    if (![value isKindOfClass:[NSArray class]]) return false;
+bool getStrings(const Json &data, std::string_view key, std::vector<std::string> &out) {
+    const Json *value = data.find(key);
+    const Json::Array *list = value != nullptr ? value->asArray() : nullptr;
+    if (list == nullptr) return false;
     out.clear();
-    for (id item in (NSArray *)value) {
-        if (![item isKindOfClass:[NSString class]]) return false;
-        out.push_back(str(item));
+    for (const Json &item : *list) {
+        const std::string *text = item.asString();
+        if (text == nullptr) return false;
+        out.push_back(untilNul(*text));
     }
     return true;
 }
@@ -98,7 +90,7 @@ std::string lstatSentence(MapsAfterStop maps, const std::string &out) {
 }
 
 // The N a message starts with ("3 library folder(s) could not be read"), or 0.
-long long leadingCount(const std::string &msg) {
+std::int64_t leadingCount(const std::string &msg) {
     size_t i = 0;
     while (i < msg.size() && msg[i] >= '0' && msg[i] <= '9') i++;
     if (i == 0 || i > 12 || i >= msg.size() || msg[i] != ' ') return 0;
@@ -136,77 +128,69 @@ const char *setupPageName(SetupPage page) {
     return "Checking";
 }
 
-bool parseInitData(const Json &json, InitData &out, std::string &why) {
-    const id data = foundationValue(json);
-    @autoreleasepool {
-        out = InitData();
-        if (![data isKindOfClass:[NSDictionary class]]) {
-            why = "init data is not an object";
-            return false;
-        }
-        NSDictionary *d = data;
-        if (![d[@"rules_dir"] isKindOfClass:[NSString class]]) {
-            why = "init data: rules_dir is not a string";
-            return false;
-        }
-        out.rulesDir = str(d[@"rules_dir"]);
-        if (!isBool(d[@"dry_run"])) {
-            why = "init data: dry_run is not a boolean";
-            return false;
-        }
-        out.dryRun = [d[@"dry_run"] boolValue];
-        if (!getStrings(d, @"files", out.files)) {
-            why = "init data: files is not a list of strings";
-            return false;
-        }
-        if (!getStrings(d, @"found", out.found)) {
-            why = "init data: found is not a list of strings";
-            return false;
-        }
-        return true;
+bool parseInitData(const Json &data, InitData &out, std::string &why) {
+    out = InitData();
+    if (data.asObject() == nullptr) {
+        why = "init data is not an object";
+        return false;
     }
+    if (stringOf(data.find("rules_dir")) == nullptr) {
+        why = "init data: rules_dir is not a string";
+        return false;
+    }
+    out.rulesDir = textOrEmpty(data.find("rules_dir"));
+    const Json *dryRun = data.find("dry_run");
+    if (dryRun == nullptr || !dryRun->asBool()) {
+        why = "init data: dry_run is not a boolean";
+        return false;
+    }
+    out.dryRun = isTrue(dryRun);
+    if (!getStrings(data, "files", out.files)) {
+        why = "init data: files is not a list of strings";
+        return false;
+    }
+    if (!getStrings(data, "found", out.found)) {
+        why = "init data: found is not a list of strings";
+        return false;
+    }
+    return true;
 }
 
-bool parseBootstrapData(const Json &json, BootstrapData &out, std::string &why) {
-    const id data = foundationValue(json);
-    @autoreleasepool {
-        out = BootstrapData();
-        if (![data isKindOfClass:[NSDictionary class]]) {
-            why = "bootstrap data is not an object";
-            return false;
-        }
-        NSDictionary *d = data;
-        if (![d[@"out"] isKindOfClass:[NSString class]]) {
-            why = "bootstrap data: out is not a string";
-            return false;
-        }
-        out.out = str(d[@"out"]);
-        struct Count {
-            NSString *key;
-            long long *value;
-        };
-        const Count counts[] = {{@"collections", &out.collections}, {@"artists", &out.artists},
-                                {@"labels", &out.labels},           {@"releases", &out.releases},
-                                {@"unparsed", &out.unparsed},       {@"read_errors", &out.readErrors}};
-        for (const Count &c : counts) {
-            if (!getInteger(d, c.key, *c.value)) {
-                why = "bootstrap data: " + str(c.key) + " is not an integer";
-                return false;
-            }
-        }
-        if (!getStrings(d, @"read_error_paths", out.readErrorPaths)) {
-            why = "bootstrap data: read_error_paths is not a list of strings";
-            return false;
-        }
-        id report = d[@"report"];
-        if ([report isKindOfClass:[NSString class]]) {
-            out.report = str(report);
-        } else if (report != nil && report != [NSNull null]) {
-            why = "bootstrap data: report is not a string or null";
-            return false;
-        }
-        return true;
+bool parseBootstrapData(const Json &data, BootstrapData &out, std::string &why) {
+    out = BootstrapData();
+    if (data.asObject() == nullptr) {
+        why = "bootstrap data is not an object";
+        return false;
     }
+    if (stringOf(data.find("out")) == nullptr) {
+        why = "bootstrap data: out is not a string";
+        return false;
+    }
+    out.out = textOrEmpty(data.find("out"));
+    struct Count {
+        const char *key;
+        std::int64_t *value;
+    };
+    const Count counts[] = {{"collections", &out.collections}, {"artists", &out.artists},
+                            {"labels", &out.labels},           {"releases", &out.releases},
+                            {"unparsed", &out.unparsed},       {"read_errors", &out.readErrors}};
+    for (const Count &c : counts) {
+        if (!getInteger(data, c.key, *c.value)) {
+            why = std::string("bootstrap data: ") + c.key + " is not an integer";
+            return false;
+        }
+    }
+    if (!getStrings(data, "read_error_paths", out.readErrorPaths)) {
+        why = "bootstrap data: read_error_paths is not a list of strings";
+        return false;
+    }
+    const Json *report = data.find("report");
+    if (report != nullptr && !report->isNull() && report->asString() == nullptr) {
+        why = "bootstrap data: report is not a string or null";
+        return false;
+    }
+    out.report = textOrEmpty(report);
+    return true;
 }
 
 bool doctorListed(const CliVersionInfo &info) {
@@ -431,8 +415,8 @@ std::string setupWritingText(const std::string &folder) {
 }
 
 std::string buildRunningText(double startedAt, double now) {
-    const double minutes = std::floor(std::max(0.0, now - startedAt) / 60.0);
-    return std::string(kBuildBusyText) + " Started " + std::to_string(static_cast<long long>(minutes)) + " min ago.";
+    const std::int64_t minutes = jl::num::toInt64(std::max(0.0, now - startedAt) / 60.0);
+    return std::string(kBuildBusyText) + " Started " + std::to_string(minutes) + " min ago.";
 }
 
 std::string buildBlockedText(const std::string &reason) {
@@ -479,7 +463,7 @@ BuildResultText bootstrapResultText(const EnvelopeResult &result, const std::str
         if (e.code == "E_EXISTS") {
             exists = true;
         } else if (e.code == "E_IO") {
-            const long long n = leadingCount(e.msg);
+            const std::int64_t n = leadingCount(e.msg);
             if (n >= 1) {
                 std::string line = e.path;
                 if (n > 1) line += " (and " + std::to_string(n - 1) + " more)";
@@ -574,7 +558,7 @@ std::string topLevelLine(const std::string &root, const TopLevelListing &listing
     if (!listing.ok) return root + ": Could not be read: " + listing.error;
     if (listing.names.empty()) return root + ": No folders found.";
     const size_t shown = std::min<size_t>(listing.names.size(), 6);
-    std::vector<std::string> first(listing.names.begin(), listing.names.begin() + static_cast<long>(shown));
+    std::vector<std::string> first(listing.names.begin(), listing.names.begin() + static_cast<std::ptrdiff_t>(shown));
     std::string line = root + ": " + joined(first, ", ");
     if (listing.names.size() > shown) line += " and " + std::to_string(listing.names.size() - shown) + " more";
     return line;
