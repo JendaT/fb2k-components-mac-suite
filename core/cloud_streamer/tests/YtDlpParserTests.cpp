@@ -143,12 +143,28 @@ TEST(searchThumbs) {
             {"title": "B", "webpage_url": "https://x/b", "thumbnails": [
                 {"id": "weird", "url": "https://img/weird"},
                 {"id": "odd", "url": "https://img/odd"}
+            ]},
+            {"title": "C", "webpage_url": "https://x/c", "thumbnails": [
+                {"id": "t67x67", "url": "https://img/67"},
+                {"id": "large", "url": "https://img/large"}
+            ]},
+            {"title": "D", "webpage_url": "https://x/d", "thumbnails": [
+                {"id": "badge", "url": "https://img/badge"},
+                {"id": "small", "url": "https://img/small"},
+                {"id": "t67x67", "url": "https://img/67"}
+            ]},
+            {"title": "E", "webpage_url": "https://x/e", "thumbnails": [
+                {"id": "badge", "url": "https://img/badge"},
+                {"id": "small", "url": "https://img/small"}
             ]}
         ]
     })";
     auto entries = YtDlpParser::parseSearchJSON(json);
-    CHECK(entries.size() == 2);
+    CHECK(entries.size() == 5);
     CHECK_EQ(entries[0].thumbnailUrl, "https://img/large");  // large preferred over badge/small
+    CHECK_EQ(entries[2].thumbnailUrl, "https://img/large");  // and over t67x67
+    CHECK_EQ(entries[3].thumbnailUrl, "https://img/67");
+    CHECK_EQ(entries[4].thumbnailUrl, "https://img/small");
     CHECK_EQ(entries[1].thumbnailUrl, "https://img/weird");  // fallback to first with URL
 }
 

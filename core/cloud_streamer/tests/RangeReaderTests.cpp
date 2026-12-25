@@ -282,3 +282,42 @@ TEST(noAnswer) {
     CHECK_EQ(server.total(), 3);
     CHECK_EQ(reader.error(), "no answer in time");
 }
+
+// Each look for an abort takes that long, and a request notes when it came.
+struct Steps final : jl::Clock {
+    explicit Steps(jl::MonoTime length) : step(length) {}
+    jl::WallTime wall() const override { return {}; }
+    jl::MonoTime awake() const override { return {}; }
+    jl::MonoTime continuous() const override { return time; }
+    const jl::MonoTime step;
+    jl::MonoTime time{0};
+};
+
+TEST(waitsHalfAMinute) {
+    const auto steps = std::make_shared<Steps>(std::chrono::seconds(5));
+    std::vector<jl::MonoTime> asked;
+    std::vector<RangeCompletion> unanswered;
+    RangeReader reader("link1", [&](const std::string&, uint64_t, uint64_t, RangeCompletion completion) {
+        asked.push_back(steps->time);
+        unanswered.push_back(std::move(completion));
+    }, nullptr, steps);
+    // A reader that waits longer is stopped too.
+    CHECK(reader.open([&] { steps->time += steps->step; return asked.size() == 2 || steps->time > std::chrono::minutes(2); }) == Result::Aborted);
+    CHECK_EQ(asked.size(), 2);
+    // The wait, one step of the break and the look before the request.
+    if (asked.size() == 2) CHECK(asked[1] - asked[0] == std::chrono::seconds(40));
+}
+
+TEST(breaksBetweenAttempts) {
+    using std::chrono::milliseconds;
+    const auto steps = std::make_shared<Steps>(milliseconds(125));
+    std::vector<jl::MonoTime> asked;
+    RangeReader reader("link1", [&](const std::string&, uint64_t, uint64_t, const RangeCompletion& completion) {
+        asked.push_back(steps->time);
+        completion({});
+    }, nullptr, steps);
+    CHECK(reader.open([&] { steps->time += steps->step; return false; }) == Result::Failed);
+    CHECK_EQ(asked.size(), 3);
+    // 250 and 500 ms, and the look before the request.
+    if (asked.size() == 3) CHECK(asked[1] - asked[0] == milliseconds(375) && asked[2] - asked[1] == milliseconds(625));
+}

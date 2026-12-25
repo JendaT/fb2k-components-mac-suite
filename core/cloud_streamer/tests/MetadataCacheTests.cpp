@@ -1,6 +1,7 @@
 #include "cloud_streamer/MetadataCache.h"
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include "cloud_streamer/tests/CacheTestSupport.h"
 
 using namespace jl::cloud_streamer;
@@ -46,6 +47,44 @@ TEST(readingSavesAfterFiveSeconds) {
     CHECK(s.text() != fixture());
     CHECK_EQ(s.entry(kVideo).asObject()->size(), 3);
     CHECK(s.log->has("Metadata cache saved: 3 entries"));
+}
+
+TEST(everyChangeIsSavedAfterFiveSeconds) {
+    TrackInfo info;
+    info.title = "T";
+    const auto savesInTime = [](Setup& s) {
+        const std::string before = s.text();
+        s.executor->runAll();
+        s.executor->advance(jl::Millis(4999));
+        s.executor->runAll();
+        CHECK_EQ(s.text(), before);
+        s.executor->advance(jl::Millis(1));
+        s.executor->runAll();
+        CHECK(s.text() != before);
+    };
+    {
+        Setup s;
+        const auto cache = s.opened();
+        cache->set(kMix, info);
+        savesInTime(s);
+        CHECK_EQ(s.entry(kMix).stringOr("title"), "T");
+        cache->setIfAbsent(kVideo, info);                          // and again after a save
+        savesInTime(s);
+        CHECK_EQ(s.entry(kVideo).stringOr("title"), "T");
+    }
+    {
+        Setup s(fixture());
+        const auto cache = s.opened();
+        cache->setIfAbsent(kVideo, info);                          // only its time changes
+        savesInTime(s);
+        CHECK_EQ(s.entry(kVideo).stringOr("title"), "Only a title");
+        CHECK_NEAR(s.entry(kVideo).find("lastAccess")->asDouble().value(), s.now(), 5.001);
+    }
+    Setup s(fixture());
+    const auto cache = s.opened();
+    cache->remove(kMix);
+    savesInTime(s);
+    CHECK_EQ(s.saved().find("entries")->asObject()->size(), 2);
 }
 
 TEST(readsAFile) {
@@ -275,12 +314,41 @@ TEST(oddTexts) {
     CHECK_EQ(saved.stringOr("album"), "\uFFFD A");
 }
 
+TEST(oddValuesInAFile) {
+    // Numbers beyond 32 bits lose their upper part, text stops at the limit.
+    Setup s("{\"version\": 4294967297, \"entries\": {\"a\": {\"service\": 4294967298, \"tags\": {}, \"chapters\": {}},"
+            "\"b\": {\"service\": \"4294967298\"}, \"\xEF\xBB\xBF" "c\": {\"title\": \"first\"}, \"c\": {\"title\": \"second\"}}}");
+    const std::string before = s.text();
+    const auto cache = s.opened();
+    cache->flush();
+    CHECK_EQ(s.text(), before);                                    // the version counts as 1
+    const auto a = cache->get("a");
+    CHECK(a.has_value() && a->tags.empty() && a->chapters.empty());
+    CHECK_EQ(static_cast<int>(a->service), 2);
+    CHECK_EQ(static_cast<int>(cache->get("b")->service), 2147483647);
+    CHECK_EQ(cache->size(), 3);                                    // a mark in front is no part of a key
+    CHECK_EQ(cache->get("c")->title, "first");
+}
+
+TEST(aNumberThatIsNotFiniteIsSavedAsZero) {
+    constexpr double endless = std::numeric_limits<double>::infinity();
+    Setup s;
+    TrackInfo info;
+    info.title = "T";
+    info.duration = endless;
+    info.chapters = {{"C", "", -endless, std::numeric_limits<double>::quiet_NaN()}};
+    s.opened()->set("k", info);
+    const auto read = s.opened()->get("k");
+    CHECK(read.has_value() && read->title == "T" && read->duration == 0);
+    CHECK(read->chapters.size() == 1 && read->chapters[0].startTime == 0 && read->chapters[0].endTime == 0);
+}
+
 // Defects, kept as they are.
 TEST(wrongDataRaises) {
-    Setup s(R"({"version": 1, "entries": {"a": {"title": 5}, "b": {"duration": []}, "c": {"title": null}, "d": 5}})");
+    Setup s(R"({"version": 1, "entries": {"a": {"title": 5}, "b": {"duration": []}, "c": {"title": null}, "d": 5, "e": {"chapters": {"x": 1}}}})");
     const auto cache = s.opened();
     TrackInfo info;
     info.tags = {"\xff"};
     CHECK(raises([&] { cache->set("k", info); }));
-    for (const char* key : {"a", "b", "c", "d"}) CHECK(raises([&] { cache->get(key); }));
+    for (const char* key : {"a", "b", "c", "d", "e"}) CHECK(raises([&] { cache->get(key); }));
 }

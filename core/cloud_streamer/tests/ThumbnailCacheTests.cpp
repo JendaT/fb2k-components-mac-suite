@@ -99,6 +99,11 @@ TEST(anAddressThatIsNone) {
     CHECK(s.http->requests().empty());
 }
 
+TEST(theClientItWants) {
+    const jl::HttpClientOptions options = ThumbnailCache::httpOptions();
+    CHECK(options.cookies && options.diskCache && options.userAgent.empty());
+}
+
 TEST(downloadsOnceForAll) {
     Setup s;
     s.answer(200, "image/png");
@@ -138,6 +143,12 @@ TEST(whatCountsAsAPicture) {
     r = s.fetched("https://img.example/missing");
     CHECK(!r.success);
     CHECK_EQ(r.errorMessage, "The server answered 404");
+    for (const int status : {201, 206, 304}) {                     // only 200 will do
+        s.answer(status, "image/jpeg");
+        r = s.fetched("https://img.example/other");
+        CHECK(!r.success);
+        CHECK_EQ(r.errorMessage, "The server answered " + std::to_string(status));
+    }
     s.http->setAnswer([](const HttpRequest& q) { return Result<HttpResponse>(Error{ErrorKind::Unreachable, -1004, q.url + ": Could not connect to the server."}); });
     r = s.fetched("https://img.example/ř");
     CHECK(!r.success);
@@ -200,6 +211,13 @@ TEST(pruning) {
     s.prune();
     CHECK(!s.exists("a") && !s.exists("b") && s.exists("c") && s.exists("d"));
     CHECK_EQ(s.cache->diskUsage(), 80 * mb);
+
+    s.cache->clear();
+    s.executor->runAll();
+    // 86 MB are still too many.
+    s.put("a", 15 * mb, 5); s.put("b", 6 * mb, 4); s.put("c", 40 * mb, 3); s.put("d", 40 * mb, 2);
+    s.prune();
+    CHECK(!s.exists("a") && !s.exists("b") && s.exists("c") && s.exists("d"));
 }
 
 TEST(removing) {

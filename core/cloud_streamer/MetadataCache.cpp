@@ -2,6 +2,7 @@
 #include "cloud_streamer/TextRules.h"
 #include "common/Numbers.h"
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 JL_COMPONENT_BEGIN(cloud_streamer)
@@ -51,14 +52,20 @@ int integerOfValue(const Json& value) {
     if (const std::string* text = value.asString()) return num::clampToInt32(num::leadingInt(*text));
     const auto number = value.numberAsInt();
     if (!number) wrongType();
-    return num::clampToInt32(*number);
+    return static_cast<int>(*number);  // the low 32 bits, as NSNumber gives them
 }
 
+// An empty object counts as an empty list.
 const Json::Array& arrayOfValue(const Json& value) {
+    static const Json::Array none;
+    if (const Json::Object* object = value.asObject(); object && object->empty()) return none;
     const Json::Array* array = value.asArray();
     if (!array) wrongType();
     return *array;
 }
+
+// null in the file would make the entry unreadable.
+Json savedNumber(double value) { return Json::number(std::isfinite(value) ? value : 0.0); }
 
 TrackInfo infoOf(const Json& entry) {
     if (!entry.asObject()) wrongType();
@@ -173,7 +180,7 @@ void MetadataCache::loadFromDisk() {
     const Json* entries = root.value().find(kEntriesKey);
     if (!entries || !entries->asObject()) return;
     m_cache.clear();
-    for (const auto& [key, entry] : *entries->asObject()) m_cache.emplace(key, entry);
+    for (const auto& [key, entry] : *entries->asObject()) m_cache.emplace(withoutMark(key), entry);
 }
 
 void MetadataCache::saveToDisk() {
@@ -233,7 +240,7 @@ Json MetadataCache::entryFor(const TrackInfo& info) const {
     write(kAlbumKey, info.album);
     write(kUploaderKey, info.uploader);
     write(kDescriptionKey, info.description);
-    entry.set(kDurationKey, Json::number(info.duration));
+    entry.set(kDurationKey, savedNumber(info.duration));
     write(kThumbnailURLKey, info.thumbnailURL);
     write(kUploadDateKey, info.uploadDate);
 
@@ -252,8 +259,8 @@ Json MetadataCache::entryFor(const TrackInfo& info) const {
             Json saved = Json::object();
             saved.set(kTitleKey, Json::string(textOf(chapter.title).value_or("")));
             saved.set(kArtistKey, Json::string(textOf(chapter.artist).value_or("")));
-            saved.set(kStartTimeKey, Json::number(chapter.startTime));
-            saved.set(kEndTimeKey, Json::number(chapter.endTime));
+            saved.set(kStartTimeKey, savedNumber(chapter.startTime));
+            saved.set(kEndTimeKey, savedNumber(chapter.endTime));
             chapters.push(std::move(saved));
         }
         entry.set(kChaptersKey, std::move(chapters));
