@@ -16,7 +16,8 @@
 //
 //   TEST(name) { CHECK(x); CHECK_EQ(actual, expected); CHECK_NEAR(actual, expected, tolerance); }
 //
-// Checks may run on any thread. A program that ends before all tests have run fails, whatever its exit code was.
+// One expression each: CHECK(x, "text") doesn't compile, since the comma would make it always pass. C strings are
+// compared as text. Checks may run on any thread. A program that ends before all tests have run fails, whatever its exit code was.
 
 JL_BEGIN
 namespace test {
@@ -49,6 +50,9 @@ template <class T> std::string shown(const T& v) {
     else return "(a value that can't be printed)";
 }
 
+template <class T> const T& only(const T& v) { return v; }
+template <class T> concept CString = std::is_convertible_v<const T&, const char*> && !std::is_null_pointer_v<T>;
+
 inline void report(bool ok, const char* file, int line, const std::string& what) {
     ++checks;
     if (ok) return;
@@ -59,6 +63,7 @@ inline void report(bool ok, const char* file, int line, const std::string& what)
 template <class A, class B> void equal(const A& a, const B& b, const char* text, const char* file, int line) {
     bool ok;
     if constexpr (Integer<A> && Integer<B>) ok = std::cmp_equal(a, b);
+    else if constexpr (CString<A> && CString<B>) ok = std::string_view(a) == std::string_view(b);
     else ok = a == b;
     report(ok, file, line, ok ? std::string() : std::string(text) + ": got " + shown(a) + ", expected " + shown(b));
 }
@@ -82,8 +87,8 @@ inline int runAll() {
 }
 JL_END
 
-#define CHECK(...) jl::test::report(static_cast<bool>(__VA_ARGS__), __FILE__, __LINE__, #__VA_ARGS__)
-#define CHECK_EQ(a, ...) jl::test::equal((a), (__VA_ARGS__), #a, __FILE__, __LINE__)
+#define CHECK(...) jl::test::report(static_cast<bool>(jl::test::only(__VA_ARGS__)), __FILE__, __LINE__, #__VA_ARGS__)
+#define CHECK_EQ(a, ...) jl::test::equal((a), jl::test::only(__VA_ARGS__), #a, __FILE__, __LINE__)
 #define CHECK_NEAR(a, b, tol) jl::test::near_((a), (b), (tol), #a, __FILE__, __LINE__)
 #define TEST(name)                                                       \
     static void jlTest_##name();                                         \
