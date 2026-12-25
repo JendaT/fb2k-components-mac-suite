@@ -168,6 +168,7 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
 @property (nonatomic, readonly, copy) NSString *problem;
 @property (nonatomic, readonly, copy) NSString *lockHolder;    // another component's install
 @property (nonatomic, copy) void (^changed)(void);              // the open popover's redraw
+@property (nonatomic, weak) id owner;                           // whose redraw it is
 - (void)opened;
 - (void)refresh;
 - (void)reload;
@@ -495,6 +496,7 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
     [super viewWillAppear];
     __weak JLSuiteViewController *weakSelf = self;
     [JLSuiteFlow shared].changed = ^{ [weakSelf update]; };
+    [JLSuiteFlow shared].owner = self;
     [[JLSuiteFlow shared] opened];
     [self update];
 }
@@ -503,7 +505,8 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
     [_guide stop];
     [_poll invalidate];
     _poll = nil;
-    [JLSuiteFlow shared].changed = nil;
+    // This can come after the next popover has opened
+    if ([JLSuiteFlow shared].owner == self) [JLSuiteFlow shared].changed = nil;
 }
 
 - (NSTextField *)label:(NSString *)text size:(CGFloat)size color:(NSColor *)color frame:(NSRect)frame {
