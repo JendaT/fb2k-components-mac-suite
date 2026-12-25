@@ -6,7 +6,7 @@
 //  current track plays from, where the next one will come from, and how many
 //  playlists there are. Pure C++, unit tested in
 //  tests/PlayingGuardDecisionTests.cpp. The guard itself is
-//  Integration/PlayingPlaylistGuard.mm; see docs/playing-playlist-guard.md.
+//  fb2k/PlayingPlaylistGuard.cpp; see docs/playing-playlist-guard.md.
 //
 
 #pragma once

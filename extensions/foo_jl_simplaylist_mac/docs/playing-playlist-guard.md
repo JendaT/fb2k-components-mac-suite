@@ -1,7 +1,7 @@
 # Playing-Playlist Guard (ReFacets playback hijack)
 
-Added 2026-07-07 (post-1.5.0). Implementation: `src/Integration/PlayingPlaylistGuard.mm`
-(`simplaylist_playing_playlist_guard` + `runPlayingPlaylistGuardCheck`), its decision in
+Added 2026-07-07 (post-1.5.0). Implementation: `core/simplaylist/fb2k/PlayingPlaylistGuard.cpp`
+(started by `src/Integration/PlaylistPolicies.mm`), its decision in
 `src/Core/PlayingGuardDecision.h` (table test `Tests/PlayingGuardDecisionTests.cpp`), config key
 `keep_playing_playlist` (default on), checkbox on the Behavior preferences page.
 

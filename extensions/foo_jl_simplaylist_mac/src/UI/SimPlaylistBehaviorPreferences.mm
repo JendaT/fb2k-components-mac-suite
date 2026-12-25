@@ -21,7 +21,7 @@
 #include "simplaylist/PrefsText.h"
 #include "../Core/CoreNames.h"
 #include "../Integration/ComponentInfo.h"
-#include "../Integration/LibrarySelectionSort.h"
+#include "../Integration/PlaylistPolicies.h"
 #include "../Integration/PlayRouterService.h"
 #include "../Integration/SDKGuard.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
