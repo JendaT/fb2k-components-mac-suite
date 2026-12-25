@@ -10,6 +10,7 @@ All notable changes to Album Art (Extended) will be documented in this file.
 - **Network and external drives**: covers are saved to the album folder and embedded there too; untested in the app.
 - **Tracks without a folder**: the question says so and offers Save As.
 - **Replacing a file**: always asks, also with "Remember my choice" and in a folder chosen for the rest.
+- **Same name, another kind**: with `front.jpg` in the folder and a PNG to save, the question says that the old one stays; always asked.
 - **Remember my choice**: with nothing ticked, nothing is remembered.
 - **Viewer**: closing it by its window button ends it like Cancel, and ends its download.
 - **Search**: a save ends it; results already shown stay while it goes on. The footer doesn't reopen after several pictures are saved.

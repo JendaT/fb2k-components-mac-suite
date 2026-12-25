@@ -257,7 +257,6 @@ const std::string kElsewhere = "! Save Artwork: This track isn't in a folder on 
 // The name follows the picture, for the question too.
 TEST(aPngStaysOne) {
     Story s;
-    s.files["/Music/Album/back.jpg"] = "old";
     s.save({chosen(RemoteType::Back, "B", PictureFormat::Png)});
     CHECK_EQ(s.look(), "! Save Artwork: Save Back artwork as \"back.png\"?\n" + kTicks);
     s.answers(kSaveToFolder | kSaveToTags);
@@ -272,6 +271,49 @@ TEST(aPngStaysOne) {
     s.save({chosen(RemoteType::Back, "B", PictureFormat::Png)});
     s.answers(0);
     CHECK(s.look().ends_with("Save Artwork on the window: cover.png in -\n"));
+}
+
+// The old one stays, and foobar2000 may prefer it: so this asks as replacing does.
+TEST(besideOneOfAnotherKindAlwaysAsks) {
+    const std::string stays = "\n\nThe folder already has back.jpg, which will stay. foobar2000 may keep showing it.\n";
+    Story s;
+    s.asking = false;
+    s.stored = kSaveToFolder;
+    s.files["/Music/Album/back.jpg"] = "old";
+    s.save({chosen(RemoteType::Back, "B", PictureFormat::Png)});
+    CHECK_EQ(s.look(), "! Save Artwork: Save Back artwork as \"back.png\"?" + stays + kTicks);
+    s.answers(std::nullopt);
+    CHECK_EQ(s.files.size(), 1u);
+    s.save({chosen(RemoteType::Back, "B", PictureFormat::Png)});
+    s.answers(kSaveToFolder);
+    CHECK_EQ(s.files["/Music/Album/back.jpg"], "old");
+    CHECK_EQ(s.files["/Music/Album/back.png"], "B");
+    s.look();
+    s.save({chosen(RemoteType::Back, "B", PictureFormat::Png)});
+    CHECK_EQ(s.look(), "! Save Artwork: Save Back artwork as \"back.png\"?\n\nA file with this name already exists and will be replaced." + stays + kTicks);
+
+    s.answer = 1;
+    const std::vector<ChosenPicture> two{chosen(RemoteType::Front, "F", PictureFormat::Png), chosen(RemoteType::Back, "B", PictureFormat::Png)};
+    s.save(two);
+    CHECK_EQ(s.look(), "! Save 2 images?: front.png, back.png (replaces the existing file, back.jpg will stay)\n");
+    s.files = {{"/Music/Album/front.jpeg", "old"}};
+    s.save(two);
+    CHECK_EQ(s.look(), "! Save 2 images?: front.png (front.jpeg will stay), back.png\n");
+    s.files = {{"/Music/Album/disc.png", "old"}};                  // the other way round
+    s.save({chosen(RemoteType::Disc, "D")});
+    CHECK(s.look().find("The folder already has disc.png, which will stay.") != std::string::npos);
+
+    s.files = {{"/Else/back.jpg", "old"}};                         // in the folder for the rest too
+    s.refused = {"/Music/Album/front.png", "/Music/Album/back.png"};
+    s.folder = "/Else";
+    s.save(two);
+    CHECK(s.look().find("! Save 2 images?: front.png, back.png (back.jpg will stay)\n") != std::string::npos);
+    CHECK_EQ(s.files.size(), 1u);
+
+    s.stored = kSaveToTags;                                        // no file is written
+    s.files["/Music/Album/back.jpg"] = "old";
+    s.save({chosen(RemoteType::Back, "B", PictureFormat::Png)});
+    CHECK_EQ(s.look().substr(0, 8), "tags of ");
 }
 
 TEST(aTrackWithoutAFolder) {

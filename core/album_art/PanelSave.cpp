@@ -18,6 +18,16 @@ protected:
         return track_.folder ? std::optional(path::join(*track_.folder, fileNameOf(c), style_)) : std::nullopt;
     }
     bool replaces(const std::optional<std::string>& file) const { return file && p_.host->exists(*file); }
+    // The names of those that differ only in their kind. They stay, and foobar2000 may go on showing one of them.
+    std::vector<std::string> beside(const std::optional<std::string>& folder, const ChosenPicture& c) const {
+        std::vector<std::string> names;
+        if (!folder) return names;
+        for (const char* extension : {"jpg", "jpeg", "png", "webp", "gif", "bmp", "tif"}) {
+            std::string name = std::string(remoteTypeFileName(c.artwork.type)) + "." + extension;
+            if (name != fileNameOf(c) && p_.host->exists(path::join(*folder, name, style_))) names.push_back(std::move(name));
+        }
+        return names;
+    }
     std::string nameOf(const std::string& file) const { return std::string(path::fileName(file, style_)); }
 
     // The log is the system's, so it gets names and no paths.
@@ -48,7 +58,7 @@ public:
 
     void run() {
         const std::uint64_t remembered = p_.choice->asks() ? 0 : p_.choice->options();
-        if (remembered != 0 && !((remembered & kSaveToFolder) && replaces(target_))) {
+        if (remembered != 0 && !((remembered & kSaveToFolder) && (replaces(target_) || !beside(track_.folder, chosen_).empty()))) {
             save(remembered, false);
             return;
         }
@@ -68,6 +78,9 @@ private:
         q.prompt = {.title = "Save Artwork", .message = std::string("Save ") + remoteTypeName(chosen_.artwork.type) + " artwork as \"" + nameOf(*target_) + "\"?",
                     .buttons = {"Save", "Cancel"}, .cancel = 1, .warning = true};
         if (replaces(target_)) q.prompt.message += "\n\nA file with this name already exists and will be replaced.";
+        if (const std::vector<std::string> others = beside(track_.folder, chosen_); !others.empty()) {
+            q.prompt.message += "\n\nThe folder already has " + text::join(others, ", ") + ", which will stay. foobar2000 may keep showing it.";
+        }
 
         const bool takes = formatTakesArtwork(track_.file, style_), canEmbed = takes && p_.host->writable(*track_.file);
         const char* const why = canEmbed ? "" : takes ? " (file not writable)" : " (format not supported)";
@@ -164,18 +177,20 @@ private:
         const std::uint64_t remembered = p_.choice->asks() ? 0 : p_.choice->options() & (kSaveToFolder | kSaveToTags);
         const std::uint64_t options = remembered != 0 ? remembered : std::uint64_t{kSaveToFolder};
         const std::optional<std::string> folder = options & kSaveToFolder ? track_.folder : std::nullopt;
-        if (remembered != 0 && !replacesAny(chosen, folder)) return options;
+        if (remembered != 0 && !mustAsk(chosen, folder)) return options;
         return ask(chosen, folder) ? std::optional(options) : std::nullopt;
     }
     std::string fileIn(const std::string& folder, const ChosenPicture& c) const { return path::join(folder, fileNameOf(c), style_); }
-    bool replacesAny(const std::vector<ChosenPicture>& chosen, const std::optional<std::string>& folder) const {
-        return folder && std::ranges::any_of(chosen, [&](const ChosenPicture& c) { return replaces(fileIn(*folder, c)); });
+    bool mustAsk(const std::vector<ChosenPicture>& chosen, const std::optional<std::string>& folder) const {
+        return folder && std::ranges::any_of(chosen, [&](const ChosenPicture& c) { return replaces(fileIn(*folder, c)) || !beside(folder, c).empty(); });
     }
     bool ask(const std::vector<ChosenPicture>& chosen, const std::optional<std::string>& folder) const {
         std::vector<std::string> names;
         for (const ChosenPicture& c : chosen) {
-            const bool there = folder && replaces(fileIn(*folder, c));
-            names.push_back(fileNameOf(c) + (there ? " (replaces the existing file)" : ""));
+            std::vector<std::string> notes;
+            if (folder && replaces(fileIn(*folder, c))) notes.push_back("replaces the existing file");
+            for (const std::string& other : beside(folder, c)) notes.push_back(other + " will stay");
+            names.push_back(fileNameOf(c) + (notes.empty() ? "" : " (" + text::join(notes, ", ") + ")"));
         }
         return p_.host->askAndWait({.title = "Save " + std::to_string(chosen.size()) + " images?", .message = text::join(names, ", "),
                                     .buttons = {"Save", "Cancel"}, .cancel = 1, .warning = true}) == 0;
@@ -184,7 +199,7 @@ private:
     // Into another folder.
     void saveLeft(const std::vector<ChosenPicture>& left) {
         std::optional<std::string> folder = p_.host->askFolder({.title = "Choose folder for " + std::to_string(left.size()) + " remaining images", .name = {}, .folder = track_.folder});
-        if (replacesAny(left, folder) && !ask(left, folder)) folder.reset();
+        if (mustAsk(left, folder) && !ask(left, folder)) folder.reset();
         std::size_t failed = folder ? 0 : left.size();
         if (folder) {
             for (const ChosenPicture& c : left) {

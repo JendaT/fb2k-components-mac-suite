@@ -146,7 +146,8 @@ Save options:
   M4A, ...; not available for WAV/AIFF)
 
 Pictures are saved as the service sent them, without recompression; a PNG is
-saved as `front.png`. Other formats are converted to JPEG.
+saved as `front.png`. Other formats are converted to JPEG. A `front.jpg` that is
+already there stays; the question before saving says so.
 
 #### TIDAL (optional)
 

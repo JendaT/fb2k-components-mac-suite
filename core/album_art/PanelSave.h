@@ -67,7 +67,7 @@ struct SaveParts {
 };
 
 // track: the one that was searched for. One picture and several go two ways, with other questions and other words. Both ask
-// before a file is replaced, also if the user doesn't want to be asked.
+// before a file is replaced, or is put beside a picture of the same name and another kind, also if the user doesn't want to be asked.
 void savePictures(std::vector<ChosenPicture> chosen, TrackInfo track, SaveParts parts, path::Style style = path::kNative);
 
 JL_COMPONENT_END
