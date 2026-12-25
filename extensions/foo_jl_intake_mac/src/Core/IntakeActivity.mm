@@ -7,7 +7,7 @@
 
 #include "IntakeActivity.h"
 
-#include <CoreFoundation/CoreFoundation.h>
+#include "common/Text.h"
 
 #include <algorithm>
 #include <climits>
@@ -140,56 +140,15 @@ bool isContinuation(unsigned char c) {
     return (c & 0xC0) == 0x80;
 }
 
-// The UTF-16 length of the UTF-8 bytes s[0, bytes): one unit per
-// character, two for one of four bytes (outside the BMP).
-CFIndex utf16Length(std::string_view s, size_t bytes) {
-    CFIndex units = 0;
-    for (size_t i = 0; i < bytes; i++) {
-        const unsigned char c = static_cast<unsigned char>(s[i]);
-        if (isContinuation(c)) continue;
-        units += c >= 0xF0 ? 2 : 1;
-    }
-    return units;
-}
-
-// The byte offset in UTF-8 `s` of UTF-16 index `units` (a character start).
-size_t utf8Offset(std::string_view s, CFIndex units) {
-    size_t i = 0;
-    CFIndex seen = 0;
-    while (i < s.size() && seen < units) {
-        const unsigned char c = static_cast<unsigned char>(s[i]);
-        seen += c >= 0xF0 ? 2 : 1;
-        i++;
-        while (i < s.size() && isContinuation(static_cast<unsigned char>(s[i]))) i++;
-    }
-    return i;
-}
-
 // `cut` (a UTF-8 character start in `s`, 0 < cut < s.size()) moved back to
-// the start of the composed character sequence it lies in
-// (CFStringGetRangeOfComposedCharactersAtIndex): a letter keeps the
-// combining marks after it, a Hangul syllable its jamo. An ASCII byte at
+// the start of the composed character sequence it lies in: a letter keeps
+// the combining marks after it, a Hangul syllable its jamo. An ASCII byte at
 // `cut` always starts one (control characters are spaces by now, so no
 // CR LF). Text that is not valid UTF-8 keeps `cut`.
 size_t composedStart(const std::string &s, size_t cut) {
-    if (cut == 0 || static_cast<unsigned char>(s[cut]) < 0x80) return cut;
-    // CoreFoundation drops a leading UTF-8 BOM even from bytes that are not
-    // an external representation; a BOM is a character of its own, so the
-    // text after it is enough (cut, a character start, lies past it).
-    const size_t skip = s.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
-    const std::string_view body = std::string_view(s).substr(skip);
-    CFStringRef str = CFStringCreateWithBytes(kCFAllocatorDefault, reinterpret_cast<const UInt8 *>(body.data()),
-                                              static_cast<CFIndex>(body.size()), kCFStringEncodingUTF8, false);
-    if (str == nullptr) return cut;
-    const CFIndex at = utf16Length(body, cut - skip);
-    size_t start = cut;
-    // The units must line up with the bytes (a second BOM would shift them).
-    if (CFStringGetLength(str) == utf16Length(body, body.size())) {
-        const CFRange range = CFStringGetRangeOfComposedCharactersAtIndex(str, at);
-        if (range.location < at) start = skip + utf8Offset(body, range.location);
-    }
-    CFRelease(str);
-    return start;
+    if (cut == 0 || static_cast<unsigned char>(s[cut]) < 0x80 || !jl::text::isValidUtf8(s)) return cut;
+    const size_t before = jl::text::previousCharacter(s, cut);
+    return jl::text::nextCharacter(s, before) > cut ? before : cut;
 }
 
 bool startsWith(const std::string &s, const std::string &prefix) {
