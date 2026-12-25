@@ -1,65 +1,12 @@
 #include "common/tests/Check.h"
-#include "common/tests/Fakes.h"
-#include "playback_controls/ControlsPanel.h"
+#include "playback_controls/tests/ControlsFakes.h"
 
 using namespace jl;
 using namespace jl::playback_controls;
+using namespace jl::playback_controls::fakes;
 
 namespace {
 const std::string kPrefix = "foo_playback_controls.";
-
-struct FakePlayer final : Player {
-    std::string& calls;
-    std::optional<State> stateNow = State{};
-    std::optional<Track> trackNow = Track{};
-    std::optional<Volume> volumeNow = Volume{};
-    bool takesDb = true;
-    explicit FakePlayer(std::string& c) : calls(c) {}
-
-    void setFormats(const std::string& top, const std::string& bottom) override { calls += "formats " + top + "|" + bottom + ";"; }
-    std::optional<State> state() override { return stateNow; }
-    std::optional<Track> track() override { return trackNow; }
-    std::optional<Volume> volume() override { return volumeNow; }
-    void playOrPause() override { calls += "play;"; }
-    void stop() override { calls += "stop;"; }
-    void previous() override { calls += "previous;"; }
-    void next() override { calls += "next;"; }
-    bool setVolume(float db) override { calls += "set " + std::to_string(static_cast<int>(db)) + ";"; return takesDb; }
-    void stepVolume(int direction) override { calls += "step " + std::to_string(direction) + ";"; }
-    void showPlayingTrack() override { calls += "show;"; }
-};
-struct Display final : ControlsDisplay {
-    std::string& calls;
-    explicit Display(std::string& c) : calls(c) {}
-    void showPlayback(const ControlsState& s) override { calls += std::string("pause ") + (s.showsPause() ? "1" : "0") + (s.dimsTrack() ? " dim;" : ";"); }
-    void showTrack(const ControlsState& s) override { calls += "track " + s.topRow + "|" + s.bottomRow + ";"; }
-    void showVolume(const VolumeDisplay& v) override {
-        calls += v.stepped ? "steps " + std::to_string(v.value) + (v.canStepDown ? "-" : "") + (v.canStepUp ? "+" : "") + ";"
-                           : "db " + std::to_string(static_cast<int>(v.db)) + ";";
-    }
-    void showEditing(bool on) override { calls += on ? "edit;" : "done;"; }
-};
-struct Lines final : Log {
-    std::string& calls;
-    explicit Lines(std::string& c) : calls(c) {}
-    void line(std::string_view text) override { calls += "'" + std::string(text) + "';"; }
-};
-struct Setup {
-    std::string calls;                                         // of the player, the display and the log, in their order
-    std::shared_ptr<SettingsStore> store = makeMemorySettings();
-    std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>();
-    PlayerUpdates updates{executor, [] { return false; }};
-    Display display{calls};
-    FakePlayer* player = nullptr;
-
-    std::unique_ptr<ControlsPanel> panel(const HostParameters& parameters = {}) {
-        auto made = std::make_unique<FakePlayer>(calls);
-        player = made.get();
-        return std::make_unique<ControlsPanel>(parameters, store, std::make_shared<Lines>(calls), std::move(made), updates, display);
-    }
-    std::string take() { return std::exchange(calls, {}); }
-};
-const HostParameters kBar{{"jl_host", "shell"}, {"jl_slot", "bar"}};
 }
 
 TEST(classicPanelOpens) {
@@ -142,6 +89,24 @@ TEST(aPlayerThatFails) {
     s.player->volumeNow.reset();
     panel->shown();
     CHECK_EQ(s.take(), "pause 0 dim;");
+}
+
+// What the view throws ends there, on the console, and the panel goes on.
+TEST(aViewThatFails) {
+    Setup s;
+    const auto panel = s.panel(kBar);
+    s.take();
+    s.display.fail = [] { throw 5; };
+    panel->shown();
+    CHECK_EQ(s.take(), "failed to update playback state;failed to update track info;");   // the volume isn't shown then
+    s.player->volumeNow = Player::Volume{true, 0, 40, 0, 100};
+    panel->volumeChanged();
+    CHECK_EQ(s.take(), "failed to read the volume;");
+    s.display.fail = nullptr;
+    panel->volumeChanged();
+    CHECK_EQ(s.take(), "steps 40-+;'Output device volume: steps, 40 (0 to 100)';");       // only now the line
+    panel->shown();
+    CHECK_EQ(s.take(), "pause 0 dim;steps 40-+;track Not Playing|;");
 }
 
 TEST(volume) {

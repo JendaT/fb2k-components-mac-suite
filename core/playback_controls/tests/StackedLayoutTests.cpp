@@ -109,12 +109,40 @@ TEST(framesOnWholePixels) {
     CHECK_EQ(f.volume.right(), 320.3);
 }
 
+// Plain numbers and texts, so that a change of one is seen here.
 TEST(looks) {
-    CHECK_EQ(track_info::topFont(false).weight, 500);
-    CHECK_EQ(track_info::topFont(true).weight, 600);
-    CHECK_EQ(track_info::topFont(true).size, 13.0);
-    CHECK_EQ(track_info::bottomFont().size, 10.0);
-    CHECK(stacked::timeFont().fixedDigits);
-    CHECK_EQ(std::string(play_button::label(false)), "Play");
-    CHECK_EQ(std::string(play_button::label(true)), "Pause");
+    using std::string;
+    CHECK(track_info::topFont(false) == (Font{FontRole::Body, 13, 500}));
+    CHECK(track_info::topFont(true) == (Font{FontRole::Body, 13, 600}));
+    CHECK(track_info::bottomFont() == (Font{FontRole::Body, 10, 400}));
+    CHECK_EQ(track_info::kInset, 4.0);
+    CHECK_EQ(track_info::kSingleInset, 2.0);
+    CHECK_EQ(track_info::kMinWidth, 100.0);
+    CHECK_EQ(track_info::kHoverRadius, 4.0);
+    CHECK_EQ(track_info::kHoverGrey, 0.5);
+    CHECK_EQ(track_info::hoverAlpha(false), 0.1);
+    CHECK_EQ(track_info::hoverAlpha(true), 0.06);
+    CHECK_EQ(track_info::kPressedAlpha, 0.7);
+
+    CHECK_EQ(string(stacked::kPrevious.label), "Previous");
+    CHECK_EQ(stacked::kPrevious.iconSize, 14.0);
+    CHECK_EQ(string(stacked::kStop.label), "Stop");
+    CHECK_EQ(stacked::kStop.iconSize, 12.0);
+    CHECK_EQ(string(stacked::kNext.label), "Next");
+    CHECK_EQ(stacked::kNext.iconSize, 14.0);
+    CHECK(stacked::timeFont() == (Font{.role = FontRole::Body, .size = 11, .weight = 400, .fixedDigits = true}));
+
+    CHECK_EQ(play_button::kIconSize, 13.0);
+    CHECK_EQ(string(play_button::label(false)), "Play");
+    CHECK_EQ(string(play_button::label(true)), "Pause");
+
+    CHECK_EQ(slider::kMuteSize, 20.0);
+    CHECK_EQ(slider::kGap, 4.0);
+    CHECK_EQ(stepper::kButtonWidth, 16.0);
+    CHECK_EQ(stepper::kButtonHeight, 20.0);
+    CHECK_EQ(stepper::kGap, 2.0);
+    CHECK_EQ(stepper::kTextSize, 11.0);
+    CHECK_EQ(string(stepper::kDownLabel), "Volume Down");
+    CHECK_EQ(string(stepper::kUpLabel), "Volume Up");
+    CHECK_EQ(string(stepper::kValueLabel), "Output device volume");
 }

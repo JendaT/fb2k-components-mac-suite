@@ -9,7 +9,8 @@
 
 JL_COMPONENT_BEGIN(playback_controls)
 
-// The view of a panel, classic or stacked.
+// The view of a panel, classic or stacked. An exception from the first three, also one of Objective-C, becomes an error
+// on the console.
 struct ControlsDisplay {
     virtual ~ControlsDisplay() = default;
     virtual void showPlayback(const ControlsState& state) = 0;   // the Play button and the colour of the track's name
@@ -51,6 +52,8 @@ public:
     void choose(int command);                                  // a new display mode shows when the panel is made again
 
 private:
+    template <class F> bool display(const char* what, F show);   // false: it threw
+
     Layout layout_;
     ControlsSettings settings_;
     std::shared_ptr<Log> log_;

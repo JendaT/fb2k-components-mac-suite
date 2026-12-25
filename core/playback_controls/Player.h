@@ -32,6 +32,8 @@ struct Player {
     virtual bool setVolume(float db) = 0;                      // false: the output has a custom volume now, and nothing was set
     virtual void stepVolume(int direction) = 0;                // one unit up (1) or down (-1)
     virtual void showPlayingTrack() = 0;                       // in its playlist, which becomes the active one
+
+    virtual void failed(const char* what) = 0;                 // an error on the console: "Failed to " and this
 };
 
 JL_COMPONENT_END

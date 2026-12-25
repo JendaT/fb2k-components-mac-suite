@@ -17,8 +17,11 @@ public:
     bool setVolume(float db) override;
     void stepVolume(int direction) override;
     void showPlayingTrack() override;
+    void failed(const char* what) override { report(what); }
 
 private:
+    static void report(const char* what);
+    template <class F> static bool attempt(const char* what, F f);
     titleformat_object::ptr topRow_, bottomRow_;
 };
 

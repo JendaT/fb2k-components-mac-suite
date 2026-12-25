@@ -36,13 +36,22 @@ void ControlsPanel::shown() {
 
 void ControlsPanel::hidden() { updates_.leave(*this); }
 
+template <class F> bool ControlsPanel::display(const char* what, F show) {
+    try {
+        show();
+        return true;
+    } catch (...) {
+        player_->failed(what);
+        return false;
+    }
+}
+
 void ControlsPanel::playbackChanged() {
     const auto now = player_->state();
     if (!now) return;
     state_.playing = now->playing;
     state_.paused = now->paused;
-    display_.showPlayback(state_);
-    volumeChanged();
+    if (display("update playback state", [&] { display_.showPlayback(state_); })) volumeChanged();
 }
 
 void ControlsPanel::trackChanged() {
@@ -56,7 +65,7 @@ void ControlsPanel::trackChanged() {
         state_.time = now->time;
         if (now->length) state_.length = *now->length;
     }
-    display_.showTrack(state_);
+    display("update track info", [&] { display_.showTrack(state_); });
 }
 
 void ControlsPanel::volumeChanged() {
@@ -64,7 +73,7 @@ void ControlsPanel::volumeChanged() {
     if (!now) return;
     state_.volume = now->db;
     const VolumeDisplay shown = displayFor(now->custom, now->db, now->value, now->lowest, now->highest);
-    display_.showVolume(shown);
+    if (!display("read the volume", [&] { display_.showVolume(shown); })) return;
     if (const auto line = volumeModeLog_.line(shown, now->lowest, now->highest)) log_->line(*line);
 }
 

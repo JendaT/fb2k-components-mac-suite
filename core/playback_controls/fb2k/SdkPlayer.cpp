@@ -3,21 +3,25 @@
 JL_COMPONENT_BEGIN(playback_controls)
 
 namespace {
-template <class F> bool attempt(const char* what, F f) {
-    try {
-        f();
-        return true;
-    } catch (...) {
-        console::error((std::string("[PlaybackControls] Failed to ") + what).c_str());
-        return false;
-    }
-}
-
 std::string format(playback_control& player, const titleformat_object::ptr& script) {
     pfc::string8 text;
     player.playback_format_title(nullptr, text, script, nullptr, playback_control::display_level_all);
     return text.c_str();
 }
+}
+
+void SdkPlayer::report(const char* what) {
+    console::error((std::string("[PlaybackControls] Failed to ") + what).c_str());
+}
+
+template <class F> bool SdkPlayer::attempt(const char* what, F f) {
+    try {
+        f();
+        return true;
+    } catch (...) {
+        report(what);
+        return false;
+    }
 }
 
 void SdkPlayer::setFormats(const std::string& topRow, const std::string& bottomRow) {
