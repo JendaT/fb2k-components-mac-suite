@@ -48,6 +48,10 @@ def check(design, path):
     for index, entry in enumerate(design["passes"]):
         if not isinstance(entry, dict):
             fail("%s: pass %d is not an object" % (path, index))
+        if "counts" in entry:
+            sizes = {b.get("name"): b.get("count", 0) * b.get("stride", 0) for b in design.get("buffers", []) if isinstance(b, dict)}
+            if entry.get("type") != "draw" or sizes.get(entry["counts"], 0) < 8:
+                fail("%s: pass %d: counts is not a buffer of two uints for a draw" % (path, index))
         if "settles" not in entry:
             continue
         if type(entry["settles"]) is not int or not 1 <= entry["settles"] <= MAX_SETTLES:

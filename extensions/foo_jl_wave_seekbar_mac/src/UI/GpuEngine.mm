@@ -88,6 +88,8 @@ struct Pass {
     bool clear = false;
     MTLPrimitiveType primitive = MTLPrimitiveTypeTriangle;
     NSUInteger vertices = 3, instances = 1;
+    int counts = -1;                // buffer with the counts to draw, those above at most
+    std::vector<size_t> limits;     // compute: the later passes whose counts it wrote
 };
 
 const NSUInteger kFirstOwnSlot = 8;     // of textures and buffers; the lower ones are common
@@ -95,6 +97,19 @@ const NSUInteger kMaxOwnSlots = 16;
 const NSUInteger kMaxTextureSide = 16384;
 const NSUInteger kMaxBufferBytes = 64u << 20;
 const int kMaxSettles = 600;
+const NSUInteger kCountsBytes = 2 * sizeof(uint32_t);   // vertices, instances
+const NSUInteger kLimitSlot = 28;       // above a design's own
+
+// The counts a design wrote become the arguments of its draw here, in a buffer no
+// design can reach: whatever it wrote, no more is drawn than approach.json says.
+const char* const kLimitCounts = R"(#include <metal_stdlib>
+kernel void limitCounts(const device uint* wanted [[buffer(28)]], constant uint* most [[buffer(29)]], device uint* arguments [[buffer(30)]]) {
+    arguments[0] = metal::min(wanted[0], most[0]);
+    arguments[1] = metal::min(wanted[1], most[1]);
+    arguments[2] = 0;
+    arguments[3] = 0;
+})";
+static_assert(sizeof(MTLDrawPrimitivesIndirectArguments) == 4 * sizeof(uint32_t), "limitCounts writes four uints");
 const double kMaxBeats = 1 << 22;       // from the anchor; up to there a float still counts half beats one by one
 
 struct FormatName { const char* name; MTLPixelFormat format; };
@@ -131,6 +146,7 @@ public:
     std::vector<TextureDef> textures;
     std::vector<BufferDef> buffers;
     std::vector<Pass> passes;
+    id<MTLComputePipelineState> limitCounts = nil;      // when a pass has counts
     bool usesLiveSpec = false, usesLiveWave = false, usesFineSpec = false;
 
     bool build(id<MTLDevice> device, const RendererSource& source, std::string& error);
@@ -286,6 +302,7 @@ bool Program::readPass(NSDictionary* json, id<MTLDevice> device, id<MTLLibrary> 
     else if (type == "draw") pass.kind = PassKind::Draw;
     else { error = "unknown type \"" + type + "\""; return false; }
 
+    if (json[@"counts"] && pass.kind != PassKind::Draw) { error = "counts are for draws"; return false; }
     pass.repeat = std::clamp((int)number(json, @"repeat", 1), 1, 64);
     for (id name in asArray(json[@"tex"])) {
         TextureRef ref;
@@ -356,6 +373,12 @@ bool Program::readPass(NSDictionary* json, id<MTLDevice> device, id<MTLLibrary> 
             if (!(vertices >= 1 && vertices <= 1e7f && instances >= 1 && instances <= 1e7f)) { error = "bad count"; return false; }
             pass.vertices = (NSUInteger)vertices;
             pass.instances = (NSUInteger)instances;
+            if (id counts = json[@"counts"]) {
+                pass.counts = findBuffer(text(asString(counts)));
+                if (pass.counts < 0) { error = "no buffer for the counts"; return false; }
+                const BufferDef& b = buffers[(size_t)pass.counts];
+                if (b.count * b.stride < kCountsBytes) { error = "the buffer " + b.name + " is too small for counts"; return false; }
+            }
         }
         descriptor.inputPrimitiveTopology = pass.primitive == MTLPrimitiveTypePoint ? MTLPrimitiveTopologyClassPoint
             : (pass.primitive == MTLPrimitiveTypeLine || pass.primitive == MTLPrimitiveTypeLineStrip) ? MTLPrimitiveTopologyClassLine
@@ -397,6 +420,19 @@ bool Program::build(id<MTLDevice> device, const RendererSource& source, std::str
         if (!readPass(asDictionary(entry), device, library, pass, reason)) {
             error = "pass " + std::to_string(index) + ": " + reason;
             return false;
+        }
+        if (pass.counts >= 0) {
+            // The last kernel before it that has the buffer
+            const auto writer = std::find_if(passes.rbegin(), passes.rend(), [&](const Pass& p) {
+                return p.kind == PassKind::Compute && std::find(p.buffers.begin(), p.buffers.end(), pass.counts) != p.buffers.end(); });
+            if (writer == passes.rend()) { error = "pass " + std::to_string(index) + ": no kernel before it writes the counts"; return false; }
+            writer->limits.push_back(passes.size());
+        }
+        if (pass.counts >= 0 && !limitCounts) {
+            id<MTLLibrary> own = [device newLibraryWithSource:@(kLimitCounts) options:options error:&failure];
+            id<MTLFunction> f = [own newFunctionWithName:@"limitCounts"];
+            limitCounts = f ? [device newComputePipelineStateWithFunction:f error:&failure] : nil;
+            if (!limitCounts) { error = describe(failure); return false; }
         }
         passes.push_back(std::move(pass));
         ++index;
@@ -562,6 +598,7 @@ struct Renderer::Impl {
     std::unique_ptr<TrackData> track;
     std::vector<Pair> textures;
     std::vector<id<MTLBuffer>> buffers;
+    std::vector<id<MTLBuffer>> arguments;   // of the passes with counts, by pass
     id<MTLBuffer> waves[kMaxFramesInFlight] = {};
     size_t width = 0, height = 0;
     double time = 0;
@@ -585,6 +622,7 @@ struct Renderer::Impl {
 bool Renderer::Impl::allocate(size_t w, size_t h, std::string& error) {
     textures.clear();
     buffers.clear();
+    arguments.assign(program->passes.size(), nil);
     for (const TextureDef& def : program->textures) {
         const auto side = [](double share, size_t of, NSUInteger least) {
             return std::min(std::max((NSUInteger)(share * (double)of), least), kMaxTextureSide);
@@ -604,6 +642,11 @@ bool Renderer::Impl::allocate(size_t w, size_t h, std::string& error) {
         id<MTLBuffer> b = [device newBufferWithLength:def.count * def.stride options:MTLResourceStorageModePrivate];
         if (!b) { error = "not enough graphics memory"; return false; }
         buffers.push_back(b);
+    }
+    for (size_t i = 0; i < arguments.size(); ++i) {
+        if (program->passes[i].counts < 0) continue;
+        arguments[i] = [device newBufferWithLength:sizeof(MTLDrawPrimitivesIndirectArguments) options:MTLResourceStorageModePrivate];
+        if (!arguments[i]) { error = "not enough graphics memory"; return false; }
     }
     return true;
 }
@@ -688,7 +731,8 @@ bool Renderer::Impl::encodePasses(id<MTLCommandBuffer> commands, id<MTLTexture> 
     // Compute passes in a row share an encoder, as do draws into one texture:
     // Metal keeps their order, and nothing is stored and loaded again between them
     OpenEncoder open;
-    for (const Pass& pass : program->passes) {
+    for (size_t index = 0; index < program->passes.size(); ++index) {
+        const Pass& pass = program->passes[index];
         if (pass.settles && settledFrames > pass.settles && !ignoreSettles) continue;
         if (pass.kind == PassKind::Mipmaps) {
             id<MTLTexture> t = texture(pass.textures[0]);
@@ -769,9 +813,21 @@ bool Renderer::Impl::encodePasses(id<MTLCommandBuffer> commands, id<MTLTexture> 
                 bytes(&iteration, sizeof(iteration), 7);
                 for (size_t k = 0; k < pass.buffers.size(); ++k) buffer(buffers[(size_t)pass.buffers[k]], kFirstOwnSlot + k);
                 for (size_t k = 0; k < pass.textures.size(); ++k) bind(texture(pass.textures[k]), kFirstOwnSlot + k);
-                [e drawPrimitives:pass.primitive vertexStart:0 vertexCount:pass.vertices instanceCount:pass.instances];
+                if (pass.counts >= 0) [e drawPrimitives:pass.primitive indirectBuffer:arguments[index] indirectBufferOffset:0];
+                else [e drawPrimitives:pass.primitive vertexStart:0 vertexCount:pass.vertices instanceCount:pass.instances];
             }
-            for (int index : pass.swaps) std::swap(textures[(size_t)index].current, textures[(size_t)index].next);
+            for (int pair : pass.swaps) std::swap(textures[(size_t)pair].current, textures[(size_t)pair].next);
+        }
+        for (size_t drawn : pass.limits) {
+            const Pass& draw = program->passes[drawn];
+            const uint32_t most[2] = {(uint32_t)draw.vertices, (uint32_t)draw.instances};
+            id<MTLComputeCommandEncoder> e = open.compute;
+            [e setComputePipelineState:program->limitCounts];
+            [e setBuffer:buffers[(size_t)draw.counts] offset:0 atIndex:kLimitSlot];
+            [e setBytes:most length:sizeof(most) atIndex:kLimitSlot + 1];
+            [e setBuffer:arguments[drawn] offset:0 atIndex:kLimitSlot + 2];
+            [e dispatchThreads:MTLSizeMake(1, 1, 1) threadsPerThreadgroup:MTLSizeMake(1, 1, 1)];
+            [e setBuffer:nil offset:0 atIndex:kLimitSlot + 2];
         }
     }
     return true;

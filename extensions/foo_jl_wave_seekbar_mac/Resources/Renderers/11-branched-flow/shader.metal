@@ -2,7 +2,7 @@
 // coming music; it folds into caustic branches (kick-and-drift ray map). See NOTES.md.
 
 #define NR 1024          // live rays at 4000 px wide (fewer on a smaller target, see nRays)
-#define NS 768           // live steps, likewise
+#define NS 448           // live steps, likewise
 #define PR 384           // plate rays per station
 #define PS 384           // plate steps per station
 #define SLOTS 2          // stations baked per frame
@@ -26,7 +26,8 @@
 #define S_BAND 16        // 128 floats: mean of spec^0.8 per band
 
 static inline float nRays(constant U& u) { return clamp(floor(u.w * 0.256), 512.0, float(NR)); }
-static inline float nSteps(constant U& u) { return clamp(floor(u.w * 0.112), 320.0, 448.0); }
+static inline float nSteps(constant U& u) { return clamp(floor(u.w * 0.112), 320.0, float(NS)); }
+static inline float stepX(constant U& u, float s) { float n = nSteps(u); return u.p1 * u.w / (n * (1 + 0.5 * GROW)) * (s + GROW * s * s / (2.0 * n)); }      // px from the slit
 static inline float4 envAt(texture2d<float> envT, float x, float k) {   // xy fine L R, zw smooth L R (the waveguide)
     float4 e = envT.sample(smp, float2(x, 0.5), level(0)) * k;
     e = min(e, 0.7 + 0.26 * (1 - exp(-max(e - 0.7, 0.0) / 0.26)));      // soft knee: peaks keep their shape, 4% headroom
@@ -51,7 +52,7 @@ static inline float3 ramp(float a, float amount) {
 static inline float strand(uint i) { float h = hash1(i * 2654435761u); return 0.3 + 1.9 * h * h * h + 0.4 * hash1((i >> 3) * 40503u + 7u); }
 
 // ---------------------------------------------------------------- state, once a frame
-kernel void stateStep(constant U& u [[buffer(0)]], const device float2* wave [[buffer(2)]], device float* st [[buffer(8)]],
+kernel void stateStep(constant U& u [[buffer(0)]], const device float2* wave [[buffer(2)]], device float* st [[buffer(8)]], device uint* beamCount [[buffer(9)]],
                       texture2d<float> track [[texture(0)]], uint2 gid [[thread_position_in_grid]]) {
     if (gid.x != 0 || gid.y != 0) return;
     uint W = track.get_width();
@@ -79,6 +80,9 @@ kernel void stateStep(constant U& u [[buffer(0)]], const device float2* wave [[b
     st[S_TILT] = isfinite(tl) ? tl : 0;
     float pl = st[S_PLAY] + (u.playing - st[S_PLAY]) * (1 - exp(-u.dt * 6));
     st[S_PLAY] = isfinite(pl) ? saturate(pl) : 0;
+    // the beam: two vertices a step, up to the first step past the end of the track, where it is dark
+    float ns = nSteps(u), far = (u.w - u.pos * u.w) / max(stepX(u, 1) - stepX(u, 0), 1e-6);     // later steps are longer than the first
+    beamCount[0] = 2 * uint(min(ns, floor(far) + 3)); beamCount[1] = uint(nRays(u)) - 1;
 }
 
 // the slit is a phase screen: each ray leaves with a small sideways push taken from the live waveform (L above, R below),
@@ -213,15 +217,36 @@ vertex float4 ghostV(constant U& u [[buffer(0)]], uint i [[vertex_id]]) {
 fragment float4 ghostF(float4 pos [[position]], constant U& u [[buffer(0)]], texture2d<float> live [[texture(8)]]) {
     return live.sample(smp, pos.xy * 2 / float2(u.w, u.h), level(1));
 }
-static inline float stepX(constant U& u, float s) { float n = nSteps(u); return u.p1 * u.w / (n * (1 + 0.5 * GROW)) * (s + GROW * s * s / (2.0 * n)); }
 
-kernel void rays(constant U& u [[buffer(0)]], const device float* st [[buffer(8)]], texture2d<float> pot [[texture(8)]],
+// Along the beam all but the height is the same for every ribbon, so it is worked out once per step:
+// x, light left there, strength of the onset packet passing. The rays themselves don't use it: they fold,
+// and a rounding made differently in one step grows into another picture.
+kernel void beamSteps(constant U& u [[buffer(0)]], const device float4* fineFeat [[buffer(4)]], const device float* st [[buffer(8)]],
+                      device float4* steps [[buffer(9)]], texture2d<float> track [[texture(0)]], uint i [[thread_position_in_grid]]) {
+    float s = float(i), ns = nSteps(u); if (s >= ns) return;
+    float x0 = u.pos * u.w, d = stepX(u, s), x = x0 + d, reach = u.p1 * u.w;
+    float grow = smoothstep(0.0, 0.45, u.sinceSeek), smax = grow * (ns - 1);
+    // onsets ride outwards: the brightness at distance d is the onset strength d / speed seconds ago
+    float ft = max((u.t - d / (0.6 * u.w)) * u.fineRate, 0.0); int fi = min(int(ft), int(u.fineCount) - 2);
+    float on = mix(fineFeat[fi].w, fineFeat[fi + 1].w, saturate(ft - float(fi)));
+    float pk = u.p6 * 0.45 * smoothstep(0.05, 0.7, on) * st[S_PLAY];
+    float fall = exp(-d / (0.75 * reach)) * sqrt(1 - smoothstep(reach * 0.5, reach, d)) * (1 - smoothstep(smax - ns / 15, smax, s)) * (0.25 + 0.75 * grow);
+    // no light where there is no music: the beam dies in silence and at the end of the track
+    fall *= smoothstep(0.004, 0.07, track.sample(smp, float2(x / u.w, 5.5 / 8), level(0)).x) * step(x, u.w);
+    steps[i] = float4(x, fall, pk, 0);
+}
+kernel void rays(constant U& u [[buffer(0)]], const device float* liveSpec [[buffer(1)]], const device float* st [[buffer(8)]], texture2d<float> pot [[texture(8)]],
                  texture2d<float, access::write> path [[texture(9)]], texture2d<float> envT [[texture(10)]],
-                 const device float* scr [[buffer(9)]], uint2 gid [[thread_position_in_grid]]) {
+                 const device float* scr [[buffer(9)]], device float4* sheet [[buffer(10)]], uint2 gid [[thread_position_in_grid]]) {
     float nr = nRays(u); uint ns = uint(nSteps(u));
     if (float(gid.x) >= nr || gid.y > 0) return;
     float H = u.h * 0.5, eps = EPS0 * u.p0, x0 = u.pos * u.w;
     float4 e0 = envAt(envT, u.pos, st[S_ENV]);
+    // the ribbon between this ray and the next: its colour and light where it leaves the slit
+    float q0 = ((float(gid.x) + 1.0) / nr * 2 - 1) * QMAX, a0 = abs(q0) / QMAX;
+    float P = mix(0.4, max(liveSpec[min(511, int(a0 * 511))] * 1.3, 0.25), st[S_PLAY]) * strand(gid.x);
+    sheet[gid.x] = float4(ramp(a0, u.p3), P * (2 * QMAX / nr) * H * (q0 > 0 ? e0.z : e0.w));
+
     float q = ((float(gid.x) + 0.5) / nr * 2 - 1) * QMAX, p = (st[S_TILT] * 0.09 + scr[gid.x]) * u.p2; q *= q > 0 ? e0.z : e0.w;
     for (uint s = 0; s < ns; ++s) {
         path.write(float4(q), uint2(s, gid.x));
@@ -229,31 +254,14 @@ kernel void rays(constant U& u [[buffer(0)]], const device float* st [[buffer(8)
         p += accel(pot, envT, st[S_ENV], (x0 + xa) / u.w, q, eps) * dX; p *= exp(-0.12 * dX); q = clamp(q + p * dX, -1.0, 1.0);
     }
 }
-vertex RV beamV(constant U& u [[buffer(0)]], const device float* liveSpec [[buffer(1)]], const device float4* fineFeat [[buffer(4)]],
-                const device float* st [[buffer(8)]], texture2d<float> track [[texture(0)]], texture2d<float> path [[texture(8)]],
-                texture2d<float> envT [[texture(9)]], uint vid [[vertex_id]], uint iid [[instance_id]]) {
-    float nr = nRays(u), ns = nSteps(u);
-    RV o; o.position = float4(0, 0, 0, 1); o.col = 0; o.c = 0; o.hw = 0;
-    if (float(iid) + 1.5 > nr) return o;
-    float grow = smoothstep(0.0, 0.45, u.sinceSeek), smax = grow * (ns - 1);
-    float s = min(float(vid >> 1), floor(smax));
-    float H = u.h * 0.5, x0 = u.pos * u.w, d = stepX(u, s), x = x0 + d, reach = u.p1 * u.w;
-    float qa = path.read(uint2(uint(s), iid)).x, qb = path.read(uint2(uint(s), iid + 1)).x;
-    float4 e0 = envAt(envT, u.pos, st[S_ENV]);
-    float q0 = ((float(iid) + 1.0) / nr * 2 - 1) * QMAX, a0 = abs(q0) / QMAX;
-    float play = st[S_PLAY];
-    float P = mix(0.4, max(liveSpec[min(511, int(a0 * 511))] * 1.3, 0.25), play) * strand(iid);
-    // onsets ride outwards: the brightness at distance d is the onset strength d / speed seconds ago
-    float ft = max((u.t - d / (0.6 * u.w)) * u.fineRate, 0.0); int fi = min(int(ft), int(u.fineCount) - 2);
-    float on = mix(fineFeat[fi].w, fineFeat[fi + 1].w, saturate(ft - float(fi)));
-    float pk = 1 + u.p6 * 0.45 * smoothstep(0.05, 0.7, on) * play;
-    float fall = exp(-d / (0.75 * reach)) * sqrt(1 - smoothstep(reach * 0.5, reach, d)) * (1 - smoothstep(smax - ns / 15, smax, s)) * (0.25 + 0.75 * grow);
-    // no light where there is no music: the beam dies in silence and at the end of the track
-    fall *= smoothstep(0.004, 0.07, track.sample(smp, float2(x / u.w, 5.5 / 8), level(0)).x) * step(x, u.w);
-    float es = q0 > 0 ? e0.z : e0.w;
-    float I = P * fall * (2 * QMAX / nr) * H * es;
+vertex RV beamV(constant U& u [[buffer(0)]], const device float4* steps [[buffer(8)]], const device float4* sheet [[buffer(9)]],
+                texture2d<float> path [[texture(8)]], uint vid [[vertex_id]], uint iid [[instance_id]]) {
+    float smax = smoothstep(0.0, 0.45, u.sinceSeek) * (nSteps(u) - 1);
+    uint s = min(vid >> 1, uint(smax)); float H = u.h * 0.5;
+    float qa = path.read(uint2(s, iid)).x, qb = path.read(uint2(s, iid + 1)).x;
+    float4 l = steps[s], c = sheet[iid]; float I = c.a * l.y;
     // the packet travels in alpha, so that compose can light the folds with it and leave the unfolded sheet alone
-    return ribbon(u, x, H - qa * H, H - qb * H, 0, float4(ramp(a0, u.p3) * I, I * (pk - 1)), vid & 1);
+    return ribbon(u, l.x, H - qa * H, H - qb * H, 0, float4(c.rgb * I, I * l.z), vid & 1);
 }
 
 // ---------------------------------------------------------------- the picture

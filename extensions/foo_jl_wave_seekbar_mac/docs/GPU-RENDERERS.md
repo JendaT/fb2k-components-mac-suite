@@ -44,6 +44,8 @@ Classic is drawn instead when a track can't be analysed (live streams), when the
 
 A signature that a shader compares to know when to bake again must hold every setting the bake reads, and `u.w`, `u.h`, `u.scale` if it reads them.
 
+**`"counts": "buffer"`** on a draw: how much of it to draw this frame. A kernel before the draw writes two uints at the buffer's start, vertices and instances. `count` and `instances` stay the most that is ever drawn: the engine takes the smaller numbers over into a buffer of its own, right after the last kernel that has the buffer in its `buf`. Worth it where most of a fixed count is thrown away in the vertex function.
+
 Compute passes in a row share an encoder, and so do draws without `clear` into one target that they do not sample: put them next to each other.
 
 Buffers: 0 `constant U& u`; 1 `float liveSpec[512]` (log bands 30 Hz-16 kHz, 0..1); 2 `float2 liveWave[2048]`; 3 `uchar fineSpec[fineCount*64]` (0..255); 4 `float4 fineFeat[fineCount]` (bass, mid, high, onset per 1/60 s); 5 `float4 segs[64]` (start, end, kind, energy); 7 `constant uint& iteration`; 8+ the pass's `buf`. Textures: 0 track, 1 spec, 2 ssm, 3 chroma; 8+ the pass's `tex`.

@@ -28,8 +28,10 @@ Past = monochrome photograph, future = coloured moving light, far future = dim f
 
 **Technique.** State buffer (signature, stations done, envelope scale, tilt, play, 128 band means). Bake when the signature
 changes: `bandMean`, `potH`, `envBake`, `potV` (all early-out otherwise). Plate: 2 stations a frame, `plateRays` compute ->
-`ppath`, additive ribbons into `plate` (46 frames, nearest to the cursor first). Every frame: `rays` compute (1024 x 768
-steps) -> `path` r32f; `beam` 1023 instanced triangle strips x 1536 vertices, additive into `live`; mipmaps for glow;
+`ppath`, additive ribbons into `plate` (46 frames, nearest to the cursor first). Every frame: `rays` compute (up to 1024 x
+448 steps) -> `path` r32f; `beam` instanced triangle strips, additive into `live`, only as many rays and steps as the
+width uses and none past the end of the track (`counts`; 511 strips x 640 vertices up to 2000 px, 1023 x 896 at 4000).
+What is the same for all rays at a step, and for all steps of a ray, comes from two small tables; mipmaps for glow;
 `compose`. Light mode: cyanotype (prussian blue absorption) for the plate, subtractive inks for the beam.
 
 **Changed from the concept, and why.**
