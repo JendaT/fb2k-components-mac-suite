@@ -73,6 +73,14 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/request_cancel_tests"
 
+# What each call sends, compared with core/tidal/tests/fixtures.
+echo "==> Compiling unit tests (RecordedRequests)..."
+core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+    "$PROJECT_DIR/Tests/RecordedRequestsTests.mm" \
+    "${API_CLIENT_SOURCES[@]}" \
+    "${LINK_FLAGS[@]}" \
+    -o "$TEST_BUILD_DIR/recorded_requests_tests"
+
 echo "==> Compiling unit tests (SearchService)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SearchServiceTests.mm" \
@@ -138,6 +146,7 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/keychain_codec_tests"
 "$TEST_BUILD_DIR/request_handle_tests"
 "$TEST_BUILD_DIR/request_cancel_tests"
+"$TEST_BUILD_DIR/recorded_requests_tests"
 "$TEST_BUILD_DIR/search_service_tests"
 "$TEST_BUILD_DIR/album_artist_store_tests"
 "$TEST_BUILD_DIR/source_engine_tests"
