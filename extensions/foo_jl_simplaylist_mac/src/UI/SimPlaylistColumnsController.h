@@ -2,11 +2,10 @@
 //  SimPlaylistColumnsController.h
 //  foo_simplaylist_mac
 //
-//  A panel's column list: the header bar's delegate, the column menu, persistence,
-//  fitting the columns to the panel (Core/ColumnFitter.h), and formatting row values
-//  with the compiled column scripts. Rows' own set too (K3), from its first use on:
-//  loaded, shown and formatted here, changed only in the Preferences. A click on a column's cell and the menu's sort items
-//  go to the host, which sorts (p9-design P9-7); the bar's chevron is set here.
+//  A panel's columns on the Mac: core's PanelColumns (core/simplaylist/PanelColumns.h, which says what each gesture stores
+//  and tells) and ColumnTexts (core/simplaylist/fb2k/ColumnTexts.h) over the header bar, the list and its scroll view.
+//  This is the bar's delegate and shows the column menu. A click on a column's cell and the menu's sort items go to the
+//  host, which sorts (p9-design P9-7); the bar's chevron is set here.
 //
 
 #pragma once
@@ -48,7 +47,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface SimPlaylistColumnsController : NSObject <SimPlaylistHeaderBarDelegate>
 
 // The host is held weakly. Loads the column list from config. forceFill: the panel is hosted by the shell, so its
-// fitter's display list fills the width with a copy of one column (Core/ColumnFitter.h), for display only. NO in
+// fitter's display list fills the width with a copy of one column (core/simplaylist/ColumnWidths.h), for display only. NO in
 // classic, where the display list is the stored one. Fixed for the controller's life.
 - (instancetype)initWithHost:(id<SimPlaylistColumnsHost>)host forceFill:(BOOL)forceFill NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
@@ -115,8 +114,7 @@ NS_ASSUME_NONNULL_BEGIN
 // it only says what the attach shows. Nothing when it's already so.
 - (void)setGroupColumnHidden:(BOOL)hidden;
 // The same, for an open's adopt of the incoming playlist's style (display-profiles design A.4 case b): a gesture under way
-// is stored at once and its SimPlaylistColumnsChangedNotification posted one main-queue hop later
-// (-finishGroupColumnGestureDeferringPost), so nothing is posted from inside an open.
+// is stored at once and its SimPlaylistColumnsChangedNotification posted one main-queue hop later, so nothing is posted from inside an open.
 - (void)setGroupColumnHiddenDeferringPost:(BOOL)hidden;
 
 // For on_quit: a gesture that hasn't ended, or whose delayed end is still waiting, is stored
@@ -124,7 +122,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)storeGroupColumnGestureForQuit;
 
 // The Display Style preview (SimPlaylistController+Styles.mm, D179). Its steps from and to List hide and show the group
-// column, and each refits the stretch columns to the new room, which a fit back doesn't always undo (ColumnFitter.h). The
+// column, and each refits the stretch columns to the new room, which a fit back doesn't always undo (ColumnWidths.h). The
 // hold keeps the columns' widths as the preview found them, for the room they had. After each step, back at that room,
 // -restoreColumnWidthsForPreview puts them back and redraws, so leaving the menu leaves the columns as they were and no
 // later save stores what the preview fitted. A step at another room keeps that room's fit. A column change (another
@@ -143,7 +141,7 @@ NS_ASSUME_NONNULL_BEGIN
 // it left the widths, their room and List's horizontal scroll. Before its next step, the keep and the revert: a change
 // since then that no step made takes the hold again as things are now, so neither puts it back. Widths: the user's drag of
 // a column on this panel, another panel's drag or the editor's change reaching it (a reload of the layout, which lets the
-// hold go: -applyColumns:reason:persist:), a group column width or a clip width that changed the room. The horizontal
+// hold go), a group column width or a clip width that changed the room. The horizontal
 // scroll: the user's, while the panel shows List (inList). A menu's session notes nothing, so its hold never moves.
 - (void)notePreviewStepLanded;
 - (void)holdPreviewAgainIfMovedInList:(BOOL)inList;

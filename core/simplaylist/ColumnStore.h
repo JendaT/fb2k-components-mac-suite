@@ -42,8 +42,13 @@ public:
     // False if it wasn't saved, which the console says with the reason of the save.
     bool save(const Columns &columns, Set set, const char *reason);
 
+    // What there is of other components' columns, to choose from. Fewer than all if asking for them failed on the way.
+    Columns components() const { return m_host.provided().columns; }
     CatalogueEdit customColumns();
     bool saveCustomColumns(CatalogueEdit &edit);
+
+    // A line in the console, for who decides not to save.
+    void say(const std::string &line) const { m_host.config.log(line); }
 
 private:
     void ensureMigrated();

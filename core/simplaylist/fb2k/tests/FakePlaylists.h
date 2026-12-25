@@ -11,6 +11,8 @@
 #include "fb2k/tests/FakeHost.h"
 
 #include <algorithm>
+#include <functional>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -66,6 +68,9 @@ struct FakePlaylists : playlist_manager_v5 {
     inline static size_t active = 0;
     inline static std::vector<Heard<playlist_callback>> every;
     inline static std::vector<Heard<playlist_callback_single>> single;
+    // Asked for only where a test sets them.
+    inline static std::optional<std::vector<t_playback_queue_item>> queue;
+    inline static std::function<std::string(size_t list, size_t item, const titleformat_object *script)> formatted;
 
     t_size get_playlist_count() override { return lists.size(); }
     t_size get_active_playlist() override { return active; }
@@ -110,7 +115,10 @@ struct FakePlaylists : playlist_manager_v5 {
     bool playlist_redo_restore(t_size) override { unasked(); }
     bool playlist_is_undo_available(t_size) override { unasked(); }
     bool playlist_is_redo_available(t_size) override { unasked(); }
-    void playlist_item_format_title(t_size, t_size, titleformat_hook*, pfc::string_base&, const service_ptr_t<titleformat_object>&, titleformat_text_filter*, playback_control::t_display_level) override { unasked(); }
+    void playlist_item_format_title(t_size list, t_size item, titleformat_hook*, pfc::string_base &out, const service_ptr_t<titleformat_object> &script, titleformat_text_filter*, playback_control::t_display_level) override {
+        if (!formatted) unasked();
+        out = formatted(list, item, script.get_ptr()).c_str();
+    }
     bool get_playing_item_location(t_size*, t_size*) override { unasked(); }
     bool playlist_sort_by_format(t_size, const char*, bool) override { unasked(); }
     void on_files_deleted_sorted(const pfc::list_base_const_t<const char*>&) override { unasked(); }
@@ -129,8 +137,15 @@ struct FakePlaylists : playlist_manager_v5 {
     void queue_remove_mask(bit_array const&) override { unasked(); }
     void queue_add_item_playlist(t_size, t_size) override { unasked(); }
     void queue_add_item(metadb_handle_ptr) override { unasked(); }
-    t_size queue_get_count() override { unasked(); }
-    void queue_get_contents(pfc::list_base_t<t_playback_queue_item>&) override { unasked(); }
+    t_size queue_get_count() override {
+        if (!queue) unasked();
+        return queue->size();
+    }
+    void queue_get_contents(pfc::list_base_t<t_playback_queue_item> &out) override {
+        if (!queue) unasked();
+        out.remove_all();
+        for (const t_playback_queue_item &item : *queue) out.add_item(item);
+    }
     t_size queue_find_index(t_playback_queue_item const&) override { unasked(); }
     void modify_callback(playlist_callback*, unsigned) override { unasked(); }
     void modify_callback(playlist_callback_single*, unsigned) override { unasked(); }

@@ -90,6 +90,7 @@
 #import "PlaylistCallbacks.h"
 #include "simplaylist/BrowserLinks.h"
 #include "simplaylist/BrowsingPrefs.h"
+#include "simplaylist/ColumnMenu.h"
 #include "simplaylist/ColumnSort.h"
 #include "../Core/ConfigHelper.h"
 #include "simplaylist/DisplayStyle.h"
@@ -14778,7 +14779,7 @@ std::string sortMenuOf(SimPlaylistController *panel, NSInteger column) {
     std::vector<SortMenuItemSeen> seen;
     for (NSMenuItem *item in [panel probeSortMenuItemsForColumn:column]) {
         SortMenuItemSeen one;
-        one.kind = item.tag == 0 ? 'A' : item.tag == 1 ? 'D' : 'U';
+        one.kind = item.tag == kSortAscendingId ? 'A' : item.tag == kSortDescendingId ? 'D' : 'U';
         one.enabled = item.enabled;
         one.checked = item.state == NSControlStateValueOn;
         seen.push_back(one);
@@ -14846,7 +14847,7 @@ std::string sortClickUnsortable(SortRun &run, SimPlaylistController *panel) {
     return [panel probeClickHeaderColumn:column clickCount:1 travel:0] ? "" : "no_header";
 }
 
-// A sort item's action, as the menu sends it when it's clicked: tag 0 ascending, 1 descending, 2 Undo Sort.
+// A sort item's action, as the menu sends it when it's clicked: its id in core/simplaylist/ColumnMenu.h.
 std::string sortMenuItem(SortRun &run, SimPlaylistController *panel, int target, NSInteger tag) {
     SortTarget *t = sortTargetOf(run, target);
     if (!t || t->column < 0) return "no_column";
@@ -14854,7 +14855,7 @@ std::string sortMenuItem(SortRun &run, SimPlaylistController *panel, int target,
     for (NSMenuItem *item in [panel probeSortMenuItemsForColumn:t->column]) {
         if (item.tag != tag) continue;
         if (!item.enabled) return "item_disabled";
-        if (tag == 2) g_sortDraws.undoNs = nowNs();
+        if (tag == kUndoSortId) g_sortDraws.undoNs = nowNs();
         return [NSApp sendAction:item.action to:item.target from:item] ? "" : "action_not_sent";
     }
     return "no_item";
@@ -15049,8 +15050,8 @@ std::vector<SortStep> sortSteps(const std::string &variant) {
         steps.push_back({names[3], t, K::Sort, true, [t](R &r, C *c) { return sortClick(r, c, t); }});
         steps.push_back({names[4], t, K::Plain, false, [](R &r, C *c) { return sortUndoKey(r, c); }});
         steps.push_back({names[5], t, K::Plain, false, [](R &r, C *c) { return sortUndoKey(r, c); }});
-        steps.push_back({names[6], t, K::Sort, true, [t](R &r, C *c) { return sortMenuItem(r, c, t, 1); }});
-        steps.push_back({names[7], t, K::Plain, false, [t](R &r, C *c) { return sortMenuItem(r, c, t, 2); }});
+        steps.push_back({names[6], t, K::Sort, true, [t](R &r, C *c) { return sortMenuItem(r, c, t, kSortDescendingId); }});
+        steps.push_back({names[7], t, K::Plain, false, [t](R &r, C *c) { return sortMenuItem(r, c, t, kUndoSortId); }});
         if (extras) {
             steps.push_back({names[8], t, K::Plain, false, [](R &r, C *c) { return sortClickUnsortable(r, c); }});
             steps.push_back({names[9], t, K::Sort, false, [t](R &r, C *c) { return sortDoubleClick(r, c, t); }});

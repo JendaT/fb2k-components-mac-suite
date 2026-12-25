@@ -10,7 +10,7 @@
 //  Fixtures use column names and patterns only: test files are public.
 //
 
-// TEST_DEPS: src/Core/ColumnDefinition.mm src/Core/ColumnFitter.mm
+// TEST_DEPS: src/Core/ColumnDefinition.mm Tests/ColumnFitter.mm
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/ColumnDefinition.h"

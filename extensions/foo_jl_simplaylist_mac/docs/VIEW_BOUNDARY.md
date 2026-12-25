@@ -121,7 +121,7 @@ and `-cancelPendingLink` and `-closeTagEdit` (S47: a playlist switch and the qui
 separately from `glassFinish`, which controls highlights on selections, artwork and the column header. The shell
 can supply a backdrop even with Glass off. Reduce transparency disables both flags. See `docs/SHELL_HOSTING.md`.
 
-**The header and the view hold the display list** (`Core/ColumnFitter.h`): the columns controller hands both the fitter's
+**The header and the view hold the display list** (`core/simplaylist/ColumnWidths.h`): the columns controller hands both the fitter's
 `displayColumns`, with the stored list's order and count, so their column indices are indices into the shown columns
 (`_columns`; the saved layout may also hold hidden ones). In classic it is the
 stored array itself; in the shell only the fill column is a copy, whose width takes the spare room and is never stored.
@@ -334,9 +334,9 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   `SimPlaylistRoleBand.mm` (W7, the band), `SimPlaylistStyleMenu.mm` (Y13, with `DisplayStyleOptions.h`),
   `SimPlaylistTrackMenu.mm` (W16, with `PlaylistCommands.h`), `SimPlaylistWelcomeSheet.mm` (Z5, the welcome sheet, with
   `WelcomeSheetPolicy.h` as Objective-C++), `SimPlaylistPrefsCards.mm` (P9-3, the Preferences page's card helpers),
-  `SimPlaylistPrefsPage.mm` (P9-4, the Preferences pages in cards), (since P9-7) `SimPlaylistHeaderSortMenu.mm`, (since
+  `SimPlaylistPrefsPage.mm` (P9-4, the Preferences pages in cards), (since
   P9-S, S4) `SimPlaylistStatusPill.mm` and `SimPlaylistStatusPopover.mm` (with `StatusLineModel.h` as Objective-C++),
-  `ColumnFitter.mm`, `PlaylistCommands.mm`, six one-line files importing `SimPlaylistController.h`, (since BX2)
+  `PlaylistCommands.mm`, six one-line files importing `SimPlaylistController.h`, (since BX2)
   `SimPlaylistController+Private.h` (since W7 with `RoleBandText.h`), (since Y13) `SimPlaylistController+Styles.h`, (since W7)
   `SimPlaylistController+Binding.h`, (since P9-7) `SimPlaylistController+HeaderSort.h` and (since P9-S, S5)
   `SimPlaylistController+Status.h` (with the pill's header and `StatusLineModel.h`), and (since W9) a one-line file

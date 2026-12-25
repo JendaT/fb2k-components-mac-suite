@@ -7,12 +7,13 @@
 //  from being overwritten, the group column's width, a preview's hold, the texts of a row, and the queue's positions.
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
-// TEST_DEPS: src/UI/SimPlaylistColumnsController.mm src/UI/SimPlaylistHeaderSortMenu.mm src/UI/SimPlaylistHeaderBar.mm
+// TEST_DEPS: src/UI/SimPlaylistColumnsController.mm src/UI/SimPlaylistHeaderBar.mm
 // TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
 // TEST_DEPS: src/UI/SimPlaylistView+Links.mm src/UI/SimPlaylistView+Edit.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm src/UI/AlbumArtPlaceholder.mm
 // TEST_DEPS: src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm src/Core/DecorationStore.mm
-// TEST_DEPS: src/Core/GroupLists.mm src/Core/SimPlaylistNotifications.mm src/Core/ColumnFitter.mm src/Core/ColumnMigration.mm
+// TEST_DEPS: src/Core/GroupLists.mm src/Core/SimPlaylistNotifications.mm src/Core/ColumnMigration.mm
+// TEST_DEPS: ../../core/simplaylist/fb2k/ColumnTexts.cpp
 // TEST_DEPS: src/Core/ColumnDefinition.mm src/Core/ColumnDefinitionStore.mm src/Integration/HostServices.mm
 // TEST_DEPS: src/Integration/SimPlaylistSettingsLoader.mm src/Core/GroupPreset.mm src/Core/GroupPresetStore.mm
 // TEST_DEPS: ../../core/simplaylist/fb2k/ColumnProviders.cpp ../../core/simplaylist/fb2k/ConfigStore.cpp
@@ -204,11 +205,14 @@ struct Panel {
         if (refit) [controller refit];
         __unsafe_unretained SimPlaylistColumnsController *mine = controller;
         observer = [[NSNotificationCenter defaultCenter] addObserverForName:SimPlaylistColumnsChangedNotification
-                                                                     object:controller
+                                                                     object:nil
                                                                       queue:nil
                                                                  usingBlock:^(NSNotification *n) {
+            // From core, or by its name.
+            NSValue *sender = n.userInfo[@"sender"];
+            if (n.object != mine && !(sender && sender.pointerValue == (__bridge void *)mine)) return;
             NSString *set = n.userInfo[SimPlaylistColumnsChangedSetKey];
-            note(std::string("told the others: ") + (set ? set.UTF8String : "all") + (n.object == mine ? "" : " as another"));
+            note(std::string("told the others: ") + (set ? set.UTF8String : "all"));
         }];
         view.reloads = 0;
     }
@@ -460,9 +464,9 @@ static void testMenu() {
     g_log.clear();
     g_texts = state().config;
 
-    NSMenuItem *stale = [[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
-    stale.tag = 999;
-    [(id)p.controller performSelector:@selector(columnMenuItemClicked:) withObject:stale];
+    NSMenuItem *stale = itemTitled(@"Album");
+    stale.tag = 0x1999;
+    [NSApp sendAction:stale.action to:stale.target from:stale];
     EXPECT("nothing for an item that isn't there", {});
 }
 
@@ -481,8 +485,8 @@ static void testGroupColumn() {
     CHECK_DOUBLE_EQ(p.view.groupColumnWidth, 100.0, "a stored width doesn't move a drag under way");
     EXPECT("nothing saved yet", {});
     [p.controller headerBar:p.bar didFinishResizingGroupColumn:100];
-    EXPECT("its end saves it and tells", {"write group_column_width: 100", "told the others: list",
-                                          "host: columns changed to Title 200, Artist 240*, Duration 60"});
+    EXPECT("its end saves it and tells", {"write group_column_width: 100", "host: columns changed to Title 200, Artist 240*, Duration 60",
+                                          "told the others: list"});
     CHECK_DOUBLE_EQ(other.view.groupColumnWidth, 100.0, "the other panel follows");
 
     [p.controller viewDidChangeGroupColumnWidth:110];
@@ -499,8 +503,8 @@ static void testGroupColumn() {
     settle(0.5);
     EXPECT("a drag has its own end, not the scroll's before it", {});
     [p.controller setGroupColumnHidden:YES];
-    EXPECT("hiding ends a gesture first", {"write group_column_width: 140", "told the others: list",
-                                          "host: columns changed to Title 200, Artist 200*, Duration 60"});
+    EXPECT("hiding ends a gesture first", {"write group_column_width: 140", "host: columns changed to Title 200, Artist 200*, Duration 60",
+                                          "told the others: list"});
     CHECK_DOUBLE_EQ(p.view.groupColumnWidth, 0.0, "hidden is 0");
     [p.controller viewDidChangeGroupColumnWidth:50];
     [p.controller headerBar:p.bar didFinishResizingGroupColumn:0];
@@ -513,7 +517,7 @@ static void testGroupColumn() {
     [p.controller setGroupColumnHiddenDeferringPost:YES];
     EXPECT("inside an open it's saved at once", {"write group_column_width: 150"});
     settle(0.05);
-    EXPECT("and told a turn later", {"told the others: list", "host: columns changed to Title 200, Artist 190*, Duration 60"});
+    EXPECT("and told a turn later", {"host: columns changed to Title 200, Artist 190*, Duration 60", "told the others: list"});
     [p.controller setGroupColumnHidden:NO];
 
     [p.controller viewDidChangeGroupColumnWidth:160];

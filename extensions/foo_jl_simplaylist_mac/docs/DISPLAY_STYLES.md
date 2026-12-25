@@ -276,7 +276,7 @@ both size through `-updateDocumentSize`, and both keep the anchor. The session n
   revert keeps the pin held for later switches (`holdCommitted`, `keepThroughRevert`): its index names another track.
 - **The columns.** A step from or to List hides or shows the group column, and the fit after it writes stretch widths for the
   new room. So the session holds the columns' widths as it found them, with their room, and puts them back after every step at
-  that room (`ColumnFitter -holdWidthsAtRoom:`, `-restoreHeldWidthsAtRoom:`, Y14's fix). Putting them back can bring back a
+  that room (`columns::Fitter::hold`, `restoreHeld`, Y14's fix). Putting them back can bring back a
   horizontal scroller the fit removed (legacy scrollers), which shortens the clip after the anchor was applied; the step
   then applies the anchor again. A session that begins in List holds its horizontal scroll too, which Rows and Grid take
   to 0, and puts it back whenever a step, the revert or a commit lands in List; the header follows. Resting on Rows or
@@ -310,8 +310,8 @@ both size through `-updateDocumentSize`, and both keep the anchor. The session n
   The columns' widths and List's sideways scroll held at the session's start are taken again before each later change,
   the revert and the keep, when something other than a step changed them since the last step: the user's drag of a column
   or sideways scroll on that panel, another panel's or the editor's column change reaching it (a reload of the layout from
-  config, `SimPlaylistColumnsChangedNotification`, which lets the hold go), a new room (`ColumnFitter
-  -holdAgainIfMovedAtRoom:`, `PreviewOriginHold::follow`). So the next change and the revert don't undo on screen what
+  config, `SimPlaylistColumnsChangedNotification`, which lets the hold go), a new room
+  (`columns::Fitter::holdAgainIfMoved`, `PreviewOriginHold::follow`). So the next change and the revert don't undo on screen what
   was already saved. The menu's session notes nothing, so its hold never moves.
 - **Preferences** (Y15): a Display Style box with a Style pop-up and the Rows and Grid option pop-ups, each enabled only
   while Style is its style, and a note pointing to Display Settings for List's Header Display. Each pop-up writes one key,

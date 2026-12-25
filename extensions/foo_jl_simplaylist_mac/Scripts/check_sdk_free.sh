@@ -71,8 +71,7 @@ fi
 # header and Core/ColumnMigration.h. SimPlaylistShellPreview.mm, the card's drawing of JL Shell's layout (P16), covers
 # its header and core/simplaylist/ShellPreviewLayout.h. SimPlaylistShellSetConfirmView.mm, the install confirmation's table (P17),
 # covers its header and Core/ShellDependencyRules.h with the shared jl_dependency core it includes.
-# SimPlaylistHeaderSortMenu.mm, the header menu's sort items
-# (p9-design P9-7), covers its header and core/simplaylist/ColumnSort.h; SimPlaylistHeaderBar.mm draws the sort chevron with them.
+# SimPlaylistHeaderBar.mm draws the sort chevron (p9-design P9-7).
 # SimPlaylistStatusPill.mm and SimPlaylistStatusPopover.mm, the status pill and its popover (p9s-design S4), cover their
 # headers and, as Objective-C++, core/simplaylist/StatusLineModel.h. The
 # controller's .mm files are the SDK side, so its headers are checked alone, through CONTROLLER_HEADER,
@@ -139,10 +138,8 @@ FILES=(
     src/UI/SimPlaylistColumnsPage.mm
     src/UI/SimPlaylistShellPreview.mm
     src/UI/SimPlaylistShellSetConfirmView.mm
-    src/UI/SimPlaylistHeaderSortMenu.mm
     src/UI/SimPlaylistStatusPill.mm
     src/UI/SimPlaylistStatusPopover.mm
-    src/Core/ColumnFitter.mm
     src/Core/PlaylistCommands.mm
     "$CONTROLLER_HEADER"
     "$CONTROLLER_PRIVATE_HEADER"

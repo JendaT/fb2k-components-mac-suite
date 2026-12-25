@@ -6,7 +6,7 @@
 //
 
 #import "ColumnFitter.h"
-#import "ColumnDefinition.h"
+#import "../src/Core/ColumnDefinition.h"
 
 #include "simplaylist/ColumnWidths.h"
 

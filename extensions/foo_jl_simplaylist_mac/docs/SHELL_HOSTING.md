@@ -13,7 +13,7 @@ Where the code is:
 | File | What it does here |
 |---|---|
 | `Core/PanelHostParams.{h,mm}` | Parses the parameters once; `panelBackground`, `showsHeader`, `headerAccent`, `showsBand` |
-| `Core/ColumnFitter.{h,mm}` | The stored column list, the display list the header and the view draw, and the fill |
+| `core/simplaylist/ColumnWidths.{h,cpp}` | The stored column list, the display list the header and the view draw, and the fill |
 | `UI/SimPlaylistController.mm` | `-initWithParameters:`, `-applyViewSettings`, `-layoutHeaderAndScrollView` (the header also goes by the display style: hidden in Rows and Grid) |
 | `UI/SimPlaylistColumnsController.mm` | Hands the display list to the header and the view, locks the fill column's handle, refills per drag tick |
 | `UI/SimPlaylistHeaderBar.mm` | `lockedColumnIndex`; the header's fill through `fb2k_ui::headerBackgroundColorForGlass` |
@@ -74,7 +74,7 @@ panel a tick moves nothing until the clip's width next changes. Where the tick's
 spare width when nothing else stretches, or shrinks it when the columns overflow the panel), unticking keeps the fitted
 width, so a tick and untick there replaces the stored width, in both hosts.
 
-**Two lists** (`ColumnFitter`). The stored list is the panel's shown columns (`_columns`): the layout's own objects less
+**Two lists** (`columns::Fitter`). The stored list is the panel's shown columns (`PanelColumns::shown()`): the layout's own objects less
 any hidden ones. Scripts, reorder, remove, the chooser and the Stretch item go by those objects, and persistence saves the
 whole layout (`_layout`, hidden columns in their places) they belong to. The display list is what the header and the view
 draw, with the stored list's order and count, so a display index is an index into the shown columns, not into the saved

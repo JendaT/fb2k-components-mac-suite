@@ -9,6 +9,7 @@
 
 #include "common/Services.h"
 #include "simplaylist/ArtCacheEngine.h"
+#include "simplaylist/ColumnStore.h"
 #include "simplaylist/ListInput.h"
 #include "simplaylist/Notices.h"
 #include "simplaylist/PlaylistEditHost.h"
@@ -27,6 +28,7 @@ struct PanelParts {
     ListKeys keys;
     unsigned copiesDrop = ModAlt;    // held while tracks are dropped: they are copied, not moved
     Notices *notices = nullptr;
+    columns::Store *columns = nullptr;
     art::ArtCacheEngine *covers = nullptr;
     PanelCallbacks *callbacks = nullptr;
     BrowsingVerbs *browsing = nullptr;

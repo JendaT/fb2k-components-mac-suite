@@ -35,7 +35,7 @@
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
 // TEST_DEPS: src/UI/SimPlaylistRoleBand.mm src/UI/SimPlaylistHeaderBar.mm
 // TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
-// TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/ColumnFitter.mm
+// TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm Tests/ColumnFitter.mm
 // TEST_DEPS: src/Core/SimPlaylistNotifications.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore
 // TEST_DEPS: src/Core/GroupLists.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacText.mm
@@ -43,7 +43,7 @@
 
 #import "ViewFixtures.h"
 #import "TestHarness.h"
-#import "../src/Core/ColumnFitter.h"
+#import "ColumnFitter.h"
 #import "../src/Core/SimPlaylistNotifications.h"
 #import "../src/UI/SimPlaylistHeaderBar.h"
 #import "../src/UI/SimPlaylistRoleBand.h"

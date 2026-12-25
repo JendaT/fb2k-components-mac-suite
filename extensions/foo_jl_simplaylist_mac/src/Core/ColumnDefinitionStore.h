@@ -34,6 +34,15 @@
 
 #import "ColumnDefinition.h"
 
+#ifdef __cplusplus
+#include "simplaylist/ColumnStore.h"
+
+namespace simplaylist {
+// The component's stored columns, which everything below goes through. Never destroyed: a panel let go of at exit still has it.
+JL_HIDDEN columns::Store &columnStore();
+}  // namespace simplaylist
+#endif
+
 NS_ASSUME_NONNULL_BEGIN
 
 @class ColumnCatalogueEdit;
