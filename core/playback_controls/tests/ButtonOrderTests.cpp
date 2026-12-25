@@ -79,3 +79,42 @@ TEST(compactMoveLosesStopAndTrackInfo) {
     full.set(compact.saved());
     CHECK_EQ(shown(full), "4,0,2,3");
 }
+
+TEST(savedText) {
+    struct { const char *json, *numbers, *written; } const rows[] = {
+        {"[0,1,2,3,4,5]", "0,1,2,3,4,5", "[0,1,2,3,4,5]"},
+        {" [ 5 , 0 ] ", "5,0", "[5,0]"},
+        {"[]", "", "[]"},
+        {"[3,1,]", "3,1", "[3,1]"},
+        {"[1.7,\"2\",true,4]", "1,2,1,4", "[1.7,\"2\",true,4]"},
+        {"[1.0,2e0,-0.5]", "1,2,0", "[1,2,-0.5]"},
+        {"[\" 3 x\",\"x\",\"\"]", "3,0,0", "[\" 3 x\",\"x\",\"\"]"},
+        {"[9,-1,0,0]", "9,-1,0,0", "[9,-1,0,0]"},
+    };
+    for (const auto& r : rows) {
+        ButtonOrder order(false);
+        CHECK(order.read(r.json));
+        CHECK_EQ(text(order.saved()), r.numbers);
+        CHECK_EQ(order.json(), r.written);
+    }
+}
+
+TEST(textThatIsNoOrder) {
+    for (const char* json : {"", "x", "{}", "{\"0\":1}", "1", "\"[0]\"", "null", "[0,1", "[null]", "[0,[1]]", "[{}]", "[\xff]"}) {
+        ButtonOrder order(true);
+        order.set({3, 0});
+        CHECK(!order.read(json));
+        CHECK_EQ(shown(order), "3,0");
+        CHECK_EQ(order.json(), "[3,0]");
+    }
+}
+
+TEST(aMoveReplacesTheTextRead) {
+    ButtonOrder order(false);
+    CHECK_EQ(order.json(), "[0,1,2,3,4,5]");
+    CHECK(order.read("[1.7,9,0,0,3]"));
+    CHECK(!order.move(7, 0));
+    CHECK_EQ(order.json(), "[1.7,9,0,0,3]");
+    CHECK_EQ(order.move(2, 0).value_or(99), std::size_t{0});
+    CHECK_EQ(order.json(), "[3,1,0]");
+}
