@@ -758,8 +758,7 @@ static NSString *formatCacheBytes(size_t bytes) {
 #pragma mark - Actions
 
 - (void)notifySettingsChanged {
-    [[NSNotificationCenter defaultCenter] postNotificationName:@"WaveformSeekbarSettingsChanged"
-                                                        object:nil];
+    jl::wave_seekbar::settingsChanged().notify({});
 }
 
 - (void)updateStyleHint {

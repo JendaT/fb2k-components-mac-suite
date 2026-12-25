@@ -50,7 +50,7 @@ struct ViewSceneHost final : jl::wave_seekbar::SceneHost {
     }
     void seek(double seconds) override { [view performSeekToTime:seconds]; }
     void settingsChanged() override {
-        [[NSNotificationCenter defaultCenter] postNotificationName:@"WaveformSeekbarSettingsChanged" object:nil];
+        jl::wave_seekbar::settingsChanged().notify({});
     }
     void showMenu(const std::vector<jl::MenuItem> &items, jl::Point corner, std::function<void(int)> chosen) override {
         [jl::menu(items, std::move(chosen)) popUpMenuPositioningItem:nil atLocation:jl::cg(corner) inView:view];
@@ -73,6 +73,7 @@ struct ViewSceneHost final : jl::wave_seekbar::SceneHost {
     std::unique_ptr<jl::wave_seekbar::MacSeekbarPainter> _painter;
     std::unique_ptr<jl::wave_seekbar::MixerDeck> _deck;
     std::unique_ptr<jl::wave_seekbar::SeekbarScene> _scene;
+    jl::SettingsChanged::Token _settings;
 }
 
 #pragma mark - Initialization
@@ -106,22 +107,15 @@ struct ViewSceneHost final : jl::wave_seekbar::SceneHost {
     self.layer.masksToBounds = YES;
     self.layerContentsRedrawPolicy = NSViewLayerContentsRedrawDuringViewResize;
 
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(handleSettingsChanged:)
-                                                 name:@"WaveformSeekbarSettingsChanged"
-                                               object:nil];
+    __weak typeof(self) weakSelf = self;
+    _settings = jl::wave_seekbar::settingsChanged().add([weakSelf](const jl::SettingsChange &) { [weakSelf reloadSettings]; });
 
     [self setAccessibilityRole:NSAccessibilitySliderRole];
     [self setAccessibilityLabel:@"Waveform Seekbar"];
 }
 
 - (void)dealloc {
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
     _scene.reset();     // before what it uses
-}
-
-- (void)handleSettingsChanged:(NSNotification *)notification {
-    [self reloadSettings];
 }
 
 - (void)reloadSettings {
@@ -144,41 +138,12 @@ struct ViewSceneHost final : jl::wave_seekbar::SceneHost {
 
 #pragma mark - The Track
 
-- (const WaveformData *)waveformData { return _scene->waveform(); }
-- (void)setWaveformData:(const WaveformData *)waveformData { _scene->setWaveform(waveformData); }
-- (const WaveformDetail *)waveformDetail { return _scene->detail(); }
-- (void)setWaveformDetail:(const WaveformDetail *)waveformDetail { _scene->setDetail(waveformDetail); }
-- (const jl::wave_seekbar::PhraseGrid *)phraseGrid { return _scene->phraseGrid(); }
-- (void)setPhraseGrid:(const jl::wave_seekbar::PhraseGrid *)phraseGrid { _scene->setPhraseGrid(phraseGrid); }
-- (double)trackDuration { return _scene->trackDuration(); }
-- (void)setTrackDuration:(double)trackDuration { _scene->setDuration(trackDuration); }
-- (double)trackBpm { return _scene->tagBpm(); }
-- (void)setTrackBpm:(double)trackBpm { _scene->setTagBpm(trackBpm); }
-- (double)playbackPosition { return _scene->position(); }
-- (void)setPlaybackPosition:(double)playbackPosition { _scene->setPosition(playbackPosition); }
-- (BOOL)isPlaying { return _scene->isPlaying(); }
-- (void)setPlaying:(BOOL)playing { _scene->setPlaying(playing); }
-- (BOOL)isAnalyzing { return _scene->analyzing(); }
-- (void)setAnalyzing:(BOOL)analyzing { _scene->setAnalyzing(analyzing); }
-- (double)zoomFactor { return _scene->view().range().zoom; }
-
-- (BOOL)changesAt:(double)seconds { return _scene->changesAt(seconds); }
-- (void)followLoopAt:(double)seconds { _scene->mixer().check(seconds); }
-- (double)displayedTimeFor:(double)seconds { return _scene->mixer().displayedTimeFor(seconds); }
-- (BOOL)ownSeekPendingFor:(double)time { return _scene->mixer().ownSeekPending(time); }
-- (void)positionChecksStopped { _scene->mixer().checksStopped(); }
+- (jl::wave_seekbar::SeekbarScene &)scene { return *_scene; }
 
 - (void)performSeekToTime:(double)seekTime {
     if ([self.delegate respondsToSelector:@selector(waveformSeekbarView:requestsSeekToTime:)]) {
         [self.delegate waveformSeekbarView:self requestsSeekToTime:seekTime];
     }
-}
-
-- (void)clearWaveform {
-    self.waveformData = nil;
-    self.playbackPosition = 0.0;
-    self.trackDuration = 0.0;
-    [self setNeedsDisplay:YES];
 }
 
 - (void)refreshDisplay {

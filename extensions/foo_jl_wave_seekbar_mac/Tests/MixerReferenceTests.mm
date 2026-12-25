@@ -74,12 +74,7 @@ using jl::wave_seekbar::BarControl;
 using jl::wave_seekbar::MixerController;
 using jl::wave_seekbar::SeekbarScene;
 
-@interface WaveformSeekbarView (Bench)
-- (SeekbarScene &)scene;
-@end
-@implementation WaveformSeekbarView (Bench)
-- (SeekbarScene &)scene { return *_scene; }
-@end
+#include "SceneProperties.h"
 
 static std::string benchState(const MixerController &mixer) {
     std::string out = "size " + std::to_string(mixer.beatSize()) + (mixer.snap() ? " snap" : "");

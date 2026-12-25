@@ -13,38 +13,18 @@
 #include "FakeHost.h"
 #include "FakeServices.h"
 #include "TestSupport.h"
-#import "../src/UI/WaveformSeekbarController.h"
 #import "../src/Core/SdkNames.h"
 
+#import <Foundation/Foundation.h>
+#include <functional>
 #include <future>
 #include <memory>
 
 namespace {
 std::vector<std::string> g_heard;
 std::string g_now;                      // what happened outside the seekbars
-void (^g_during)(void) = nil;           // run inside the next event
+std::function<void()> g_during;         // run inside the next event
 }  // namespace
-
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wincomplete-implementation"
-#pragma clang diagnostic ignored "-Wprotocol"
-@implementation WaveformSeekbarController
-- (void)heard:(NSString *)what {
-    g_heard.push_back(std::string(self.title.UTF8String ?: "") + " " + what.UTF8String);
-    if (g_during) {
-        void (^during)(void) = g_during;
-        g_during = nil;
-        during();
-    }
-}
-- (void)handleNewTrack:(metadb_handle_ptr)track duration:(double)duration bpm:(double)bpm {
-    [self heard:[NSString stringWithFormat:@"track %s %.1f s %.2f bpm", track.is_valid() ? track->get_path() : "none", duration, bpm]];
-}
-- (void)handlePlaybackStop { [self heard:@"stop"]; }
-- (void)handleSeekToTime:(double)time { [self heard:[NSString stringWithFormat:@"seek %.2f", time]]; }
-- (void)handlePlaybackPause:(BOOL)paused { [self heard:paused ? @"paused" : @"goes on"]; }
-@end
-#pragma clang diagnostic pop
 
 void jl::wave_seekbar::afterStart() { g_now += "dependency;"; }
 
@@ -64,8 +44,9 @@ void WaveformService::cancelAllRequests() { g_now += "cancel;"; }
 void jl::wave_seekbar::beatloop::shutdown() { g_now += "loop off;"; }
 
 #include "wave_seekbar/fb2k/PlaybackEvents.cpp"
-#include "../src/Integration/PlaybackCallback.mm"
 
+using jl::wave_seekbar::PlaybackEvents;
+using jl::wave_seekbar::PlaybackListener;
 using jl::wave_seekbar::waveform_init;
 using jl::wave_seekbar::waveform_play_callback;
 
@@ -82,6 +63,34 @@ public:
 
 private:
     std::vector<std::pair<const char *, const char *>> _tags;
+};
+
+// A seekbar: hears until it goes
+class Seekbar {
+public:
+    explicit Seekbar(std::string name) : _name(std::move(name)) {}
+    ~Seekbar() { leave(); }
+    void join() { PlaybackEvents::instance().add(this, std::make_shared<Ears>(_name)); }
+    void leave() { PlaybackEvents::instance().remove(this); }
+
+private:
+    struct Ears final : PlaybackListener {
+        explicit Ears(std::string n) : name(std::move(n)) {}
+        void heard(const char *format, auto... values) {
+            char what[200];
+            std::snprintf(what, sizeof what, format, values...);
+            g_heard.push_back(name + " " + what);
+            if (const auto during = std::exchange(g_during, nullptr)) during();
+        }
+        void onNewTrack(const metadb_handle_ptr &track, double duration, double bpm) override {
+            heard("track %s %.1f s %.2f bpm", track.is_valid() ? track->get_path() : "none", duration, bpm);
+        }
+        void onStop() override { heard("%s", "stop"); }
+        void onSeek(double time) override { heard("seek %.2f", time); }
+        void onPause(bool paused) override { heard("%s", paused ? "paused" : "goes on"); }
+        const std::string name;
+    };
+    const std::string _name;
 };
 
 void turn() { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, false); }
@@ -118,12 +127,10 @@ void testEvents() {
     CHECK(events.get_flags() == (play_callback::flag_on_playback_new_track | play_callback::flag_on_playback_stop |
                                  play_callback::flag_on_playback_seek | play_callback::flag_on_playback_pause), "what it wants to hear");
 
-    WaveformSeekbarController *one = [[WaveformSeekbarController alloc] init], *two = [[WaveformSeekbarController alloc] init];
-    one.title = @"one";
-    two.title = @"two";
-    registerForPlayback(one);
-    registerForPlayback(two);
-    registerForPlayback(one);
+    Seekbar one("one"), two("two");
+    one.join();
+    two.join();
+    one.join();
 
     metadb_handle_ptr track = new service_impl_t<TaggedTrack>("file:///Example/One.flac", std::vector<std::pair<const char *, const char *>>{ { "TBPM", "128" } });
     events.on_playback_new_track(track);
@@ -146,17 +153,16 @@ void testEvents() {
           "in the order it happened");
 
     TEST_CASE("who hears");
-    unregisterFromPlayback(one);
+    one.leave();
     events.on_playback_seek(1.0);
     CHECK(heard() == (Lines{ "two seek 1.00" }), "one that left");
-    registerForPlayback(one);
+    one.join();
     events.on_playback_seek(2.0);
-    unregisterFromPlayback(two);
+    two.leave();
     CHECK(heard() == (Lines{ "one seek 2.00" }), "who is there at the turn, not at the event");
-    @autoreleasepool {
-        WaveformSeekbarController *gone = [[WaveformSeekbarController alloc] init];
-        gone.title = @"gone";
-        registerForPlayback(gone);
+    {
+        Seekbar gone("gone");
+        gone.join();
     }
     events.on_playback_seek(3.0);
     CHECK(heard() == (Lines{ "one seek 3.00" }), "one that died");
@@ -164,9 +170,9 @@ void testEvents() {
     // The list stays locked while the seekbars are told: another thread's
     // change waits. So would one from inside an event, for ever.
     auto joined = std::make_shared<std::future<void>>();
-    __block bool waited = false;
-    g_during = ^{
-        *joined = std::async(std::launch::async, [&] { registerForPlayback(two); });
+    bool waited = false;
+    g_during = [&] {
+        *joined = std::async(std::launch::async, [&] { two.join(); });
         waited = joined->wait_for(std::chrono::milliseconds(100)) == std::future_status::timeout;
     };
     events.on_playback_seek(4.0);

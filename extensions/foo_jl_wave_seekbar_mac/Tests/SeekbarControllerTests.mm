@@ -19,7 +19,7 @@
 #include "ReferenceLines.h"
 #include "ReferenceView.h"
 #include "wave_seekbar/fb2k/PlaybackEvents.cpp"
-#include "../src/Integration/PlaybackCallback.mm"
+#include "wave_seekbar/fb2k/SeekbarHost.cpp"
 #include "../src/UI/WaveformSeekbarController.mm"
 
 #import <objc/runtime.h>
@@ -157,6 +157,13 @@ static int g_redraws = 0;
     ++g_redraws;
     [super setNeedsDisplay:on];
 }
+@end
+
+@interface WaveformSeekbarController (SeekbarControllerTests)
+- (jl::wave_seekbar::SeekbarSession &)session;
+@end
+@implementation WaveformSeekbarController (SeekbarControllerTests)
+- (jl::wave_seekbar::SeekbarSession &)session { return _host->session(); }
 @end
 
 // MARK: - foobar2000
@@ -353,7 +360,7 @@ namespace {
 // MARK: - What is noted
 
 void store(const char *key, int64_t value) { config::settingsStore().setInt(key, value); }
-void settingsChanged() { [[NSNotificationCenter defaultCenter] postNotificationName:@"WaveformSeekbarSettingsChanged" object:nil]; }
+void settingsChanged() { jl::wave_seekbar::settingsChanged().notify({}); }
 
 // What waits on the main thread
 void turn() {
@@ -490,7 +497,7 @@ void tracks() {
         CHECK(p.c.waveformView.waveformData != &a, "the controller keeps its own copy");
         events().seek(15.0);
         p.step("seek to 15 s");
-        [p.c handlePlaybackTime:30.0];
+        [p.c session].playbackTime(30.0);
         p.step("time 30 s");
         events().newTrack(two);
         p.step("the next track");

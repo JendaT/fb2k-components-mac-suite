@@ -2,14 +2,14 @@
 //  WaveformSeekbarController.h
 //  foo_wave_seekbar_mac
 //
-//  View controller for the waveform seekbar UI element
+//  View controller for the waveform seekbar UI element: the panel around
+//  core's SeekbarHost, which has the track and decides what happens
 //
 
 #pragma once
 
 #import <Cocoa/Cocoa.h>
 #import "WaveformSeekbarView.h"
-#include "../fb2k_sdk.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -21,17 +21,6 @@ NS_ASSUME_NONNULL_BEGIN
 // core's Host.h), parsed once; nil or anything else is classic.
 // -init is classic.
 - (instancetype)initWithParameters:(nullable NSDictionary *)parameters;
-
-// Playback event handlers (called from PlaybackCallback.mm)
-- (void)handleNewTrack:(metadb_handle_ptr)track duration:(double)duration bpm:(double)bpm;
-- (void)handlePlaybackStop;
-- (void)handleSeekToTime:(double)time;
-- (void)handlePlaybackTime:(double)time;
-- (void)handlePlaybackPause:(BOOL)paused;
-
-// Waveform data update
-// nullable: a failed or abandoned scan reports "no waveform" with a null pointer
-- (void)updateWaveformData:(nullable const WaveformData *)waveform;
 
 @end
 

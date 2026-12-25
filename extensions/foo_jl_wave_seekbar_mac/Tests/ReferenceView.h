@@ -46,12 +46,7 @@ void clearReserve(const void *) { if (g_deckLetGo) g_deckLetGo(); }
 int outputBufferMs() { return 0; }
 }
 
-@interface WaveformSeekbarView (Reference)
-- (jl::wave_seekbar::SeekbarScene &)scene;
-@end
-@implementation WaveformSeekbarView (Reference)
-- (jl::wave_seekbar::SeekbarScene &)scene { return *_scene; }
-@end
+#include "SceneProperties.h"
 
 // A pointer event without a window
 @interface FakeEvent : NSObject

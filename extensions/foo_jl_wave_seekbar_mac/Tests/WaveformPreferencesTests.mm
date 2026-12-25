@@ -46,8 +46,7 @@ std::string plain(NSString *s) { return s ? s.UTF8String : ""; }
 
 // How the page tells the seekbars
 void listenForSettings() {
-    static id token = [[NSNotificationCenter defaultCenter] addObserverForName:@"WaveformSeekbarSettingsChanged" object:nil queue:nil
-                                                                    usingBlock:^(NSNotification *) { ++g_told; }];
+    static jl::SettingsChanged::Token token = jl::wave_seekbar::settingsChanged().add([](const jl::SettingsChange &) { ++g_told; });
     (void)token;
 }
 

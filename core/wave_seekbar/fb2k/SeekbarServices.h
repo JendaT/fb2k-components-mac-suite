@@ -13,6 +13,12 @@ JL_COMPONENT_BEGIN(wave_seekbar)
 const Services& services();
 inline SettingsStore& settingsStore() { return *services().settings; }
 
+// Told by whoever writes a setting that shows. Main thread.
+inline SettingsChanged& settingsChanged() {
+    static SettingsChanged told;
+    return told;
+}
+
 // What only the platform does when foobar2000 starts, after the cache is open. The platform defines it.
 void afterStart();
 

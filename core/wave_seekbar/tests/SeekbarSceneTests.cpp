@@ -8,69 +8,15 @@
 //  and many more clicks in the Mac's ViewReferenceTests and ViewInputTests.
 //
 
-#include "PictureFakes.h"
-#include "wave_seekbar/SeekbarScene.h"
+#include "SceneFakes.h"
 
 using namespace jl;
 using namespace jl::wave_seekbar;
 using namespace jl::wave_seekbar::settings;
 using namespace picturefakes;
+using namespace scenefakes;
 
 namespace {
-
-struct NoDeck final : MixerDeck {
-    bool running() override { return false; }
-    uint64_t armSeek(double, const LoopAction *, double) override { return 0; }
-    uint64_t act(const LoopAction &) override { return 0; }
-    void sync(uint64_t, double) override {}
-    LoopStatus status() override { return {}; }
-    double playedSinceSeek() override { return NAN; }
-    void releaseClock() override {}
-    void setLowLatency(const void *, bool) override {}
-    void setReserve(const void *, double, double) override {}
-    void clearReserve(const void *) override {}
-    int outputBufferMs() override { return 100; }
-};
-
-struct Lines final : Log {
-    std::vector<std::string> lines;
-    void line(std::string_view text) override { lines.emplace_back(text); }
-};
-
-struct FakeHost final : SceneHost {
-    Rect view{ 0, 0, 600, 120 };
-    double time = 100.0;
-    bool night = true, live = false, alt = false;
-    int redraws = 0, stored = 0;
-    std::vector<double> seeks;
-    std::vector<bool> grabs;
-    std::vector<MenuItem> menu;
-    Point corner;
-    std::function<void()> reload = [] {};       // every seekbar reads them again
-    std::function<void(const std::function<void(int)> &)> whileOpen = [](const auto &) {};
-
-    Rect bounds() override { return view; }
-    double scale() override { return 2.0; }
-    Rect aligned(const Rect &r) override {
-        const auto snap = [](double v) { return std::round(v * 2) / 2; };
-        return { snap(r.x), snap(r.y), snap(r.right()) - snap(r.x), snap(r.bottom()) - snap(r.y) };
-    }
-    Size pixels(Size s) override { return { s.w * 2, s.h * 2 }; }
-    bool resizing() override { return live; }
-    bool dark() override { return night; }
-    double now() override { return time; }
-    void redraw() override { ++redraws; }
-    double playbackTime() override { return NAN; }
-    void seek(double seconds) override { seeks.push_back(seconds); }
-    void settingsChanged() override { ++stored; reload(); }
-    void showMenu(const std::vector<MenuItem> &items, Point at, std::function<void(int)> chosen) override {
-        menu = items;
-        corner = at;
-        whileOpen(chosen);
-    }
-    void setGrabbing(bool on) override { grabs.push_back(on); }
-    bool altHeld() override { return alt; }
-};
 
 struct Stage {
     WaveformData data = track();
