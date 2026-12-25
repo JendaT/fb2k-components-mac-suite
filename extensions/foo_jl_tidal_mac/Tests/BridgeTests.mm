@@ -29,6 +29,16 @@ static void testConstants(void) {
     CHECK_STREQ(([NSString stringWithFormat:kTidalTrackMetadataEndpoint, @"77"]), @"/v1/tracks/77", "track path");
     CHECK_STREQ(([NSString stringWithFormat:kTidalTrackRadioEndpoint, @"77"]), @"/v1/tracks/77/radio", "radio path");
     CHECK_STREQ(kTidalAPIv2BaseURL, @"https://api.tidal.com/v2", "v2 base");
+    CHECK_STREQ(kTidalAPIBaseURL, @"https://api.tidal.com", "v1 base");
+    CHECK_STREQ(kTidalOpenAPIBaseURL, @"https://openapi.tidal.com/v2", "public API base");
+    CHECK_STREQ(kTidalAuthBaseURL, @"https://auth.tidal.com", "sign-in base");
+    CHECK_STREQ(kTidalDeviceAuthEndpoint, @"/v1/oauth2/device_authorization", "device code path");
+    CHECK_STREQ(kTidalTokenEndpoint, @"/v1/oauth2/token", "token path");
+    CHECK_STREQ(kTidalMetadataQuality, @"TIDAL_QUALITY", "quality field");
+    CHECK_STREQ(kTidalMetadataTrackID, @"TIDAL_TRACK_ID", "track id field");
+    CHECK_STREQ(kTidalKeychainService, @"com.foobar2000.tidal", "Keychain service");
+    CHECK_STREQ(kTidalKeychainAccessTokenKey, @"access_token", "Keychain access token");
+    CHECK_STREQ(kTidalKeychainRefreshTokenKey, @"refresh_token", "Keychain refresh token");
     CHECK_STREQ(kTidalPKCEScopes, @"r_usr+w_usr+w_sub", "scopes keep their plus signs");
     CHECK_STREQ(JLTidalClientIDForKind(JLTidalClientKindPKCE), kTidalPKCEClientID, "client of the browser sign-in");
     CHECK_STREQ(JLTidalClientIDForKind(JLTidalClientKindDeviceCode), kTidalClientID, "client of the device code");

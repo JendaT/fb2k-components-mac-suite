@@ -35,6 +35,33 @@ TEST(clientsStayTogether) {
     CHECK_EQ(clientLogName(ClientKind::Pkce), "browser (PKCE)");
 }
 
+// Another service or account name signs every user out.
+TEST(keychainNames) {
+    CHECK_EQ(kKeychainService, "com.foobar2000.tidal");
+    CHECK_EQ(kKeychainAccessTokenKey, "access_token");
+    CHECK_EQ(kKeychainRefreshTokenKey, "refresh_token");
+}
+
+TEST(metadataFields) {
+    CHECK_EQ(kMetadataQuality, "TIDAL_QUALITY");
+    CHECK_EQ(kMetadataTrackId, "TIDAL_TRACK_ID");
+}
+
+TEST(addresses) {
+    CHECK_EQ(kAuthBaseUrl, "https://auth.tidal.com");
+    CHECK_EQ(kDeviceAuthPath, "/v1/oauth2/device_authorization");
+    CHECK_EQ(kTokenPath, "/v1/oauth2/token");
+    CHECK_EQ(kApiBaseUrl, "https://api.tidal.com");
+    CHECK_EQ(kApiV2BaseUrl, "https://api.tidal.com/v2");
+    CHECK_EQ(kOpenApiBaseUrl, "https://openapi.tidal.com/v2");
+}
+
+TEST(timings) {
+    CHECK_EQ(kDeviceCodePollInterval, 5.0);
+    CHECK_EQ(kStreamCacheTtl, 900.0);
+    CHECK_EQ(kTokenRefreshBuffer, 300.0);
+}
+
 TEST(errorsThatEndTheSession) {
     int terminal = 0, retryable = 0;
     for (int code = 0; code < 1000; ++code) {
