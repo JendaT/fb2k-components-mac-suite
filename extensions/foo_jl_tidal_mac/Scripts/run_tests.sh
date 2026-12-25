@@ -112,6 +112,17 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/source_engine_tests"
 
+# The settings behind it are the SDK's; the test stands in for them.
+SDK_DIR="${FB2K_SDK_PATH:-$CORE_ROOT/SDK-2026-10-01}"
+echo "==> Compiling unit tests (StreamResolver)..."
+core_cxx "${OBJCXX_FLAGS[@]}" -isystem "$SDK_DIR" -isystem "$SDK_DIR/foobar2000" \
+    "$PROJECT_DIR/Tests/StreamResolverTests.mm" \
+    "$PROJECT_DIR/src/Services/TidalStreamResolver.mm" \
+    "$PROJECT_DIR/src/Services/TidalAlbumTrackStore.mm" \
+    "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
+    "${LINK_FLAGS[@]}" \
+    -o "$TEST_BUILD_DIR/stream_resolver_tests"
+
 echo "==> Compiling unit tests (Bridge)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/BridgeTests.mm" \
@@ -160,6 +171,7 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/album_artist_store_tests"
 "$TEST_BUILD_DIR/source_engine_tests"
 "$TEST_BUILD_DIR/dash_cache_tests"
+"$TEST_BUILD_DIR/stream_resolver_tests"
 
 core_tests_build
 core_tests_run
