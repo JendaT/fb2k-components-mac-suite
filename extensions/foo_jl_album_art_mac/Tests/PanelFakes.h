@@ -319,6 +319,7 @@ static std::string TransitionName(AlbumArtHeroTransition t) {
 - (void)stopSlideshow { fakes::note("hero: slideshow stopped"); }
 @end
 
+#ifndef PANEL_WITH_ITS_ROOT_VIEW                                  // PanelFooterTests takes the real one
 @implementation AlbumArtView
 @synthesize image = _image, artworkTypeName = _artworkTypeName, heroMode = _heroMode, heroView = _heroView;
 @synthesize canNavigatePrevious = _canNavigatePrevious, canNavigateNext = _canNavigateNext, isSquare = _isSquare, isZoomable = _isZoomable;
@@ -350,6 +351,7 @@ static std::string TransitionName(AlbumArtHeroTransition t) {
 - (void)hideFooter { fakes::note("footer: hidden"); }
 - (void)refreshDisplay { fakes::note("view: redraws"); }
 @end
+#endif
 
 #pragma mark - Search, lightbox, save
 

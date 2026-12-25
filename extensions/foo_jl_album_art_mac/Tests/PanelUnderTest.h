@@ -44,7 +44,7 @@ bool AlbumArtOnline(void) { return fakes::online; }
 std::shared_ptr<jl::Executor> AlbumArtSharedExecutor(void) { return {std::shared_ptr<void>(), &fakes::executor()}; }
 std::shared_ptr<jl::HttpClient> AlbumArtOnlineHttp(void) { return http; }
 
-static void waitForDecodes() {
+inline void waitForDecodes() {
     for (const auto &lane : fakes::executor().lanes) {
         if (lane->waitIdle(jl::Millis(60000))) continue;
         printf("FAIL a decode never ends\n");
@@ -52,9 +52,9 @@ static void waitForDecodes() {
     }
 }
 
-static std::vector<std::string> newRequests() { return std::exchange(http->asked, {}); }
-static size_t cancelledRequests() { return std::ranges::count_if(http->waiting, [](const auto &token) { return token.cancelled(); }); }
-static void answerRequest(const jl::SharedBytes &bytes) {
+inline std::vector<std::string> newRequests() { return std::exchange(http->asked, {}); }
+inline size_t cancelledRequests() { return std::ranges::count_if(http->waiting, [](const auto &token) { return token.cancelled(); }); }
+inline void answerRequest(const jl::SharedBytes &bytes) {
     http->fake.setAnswer([bytes](const jl::HttpRequest &) -> jl::Result<jl::HttpResponse> {
         if (!bytes) return jl::Error{jl::ErrorKind::Timeout, 0, ""};
         return jl::HttpResponse{.status = 200, .headers = {}, .finalUrl = {}, .body = *bytes};
