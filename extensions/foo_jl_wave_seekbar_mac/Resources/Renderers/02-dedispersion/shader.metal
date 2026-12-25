@@ -36,16 +36,32 @@ fragment float4 mark(VOut in [[stage_in]], constant U& u [[buffer(0)]], texture2
     float4 old = flag.read(uint2(0, 0));
     if (old.r == trackSig(u)) return old;
     uint W = track.get_width();
-    float3 lo = float3(0), hi = float3(1.5, 1.5, 4.0);
-    for (int it = 0; it < 12; ++it) {
-        float3 mid = (lo + hi) * 0.5, cnt = float3(0);
+    // The percentile on a grid of 4096 steps up to `top`, in two passes of 64 bins: first the coarse step, then
+    // within it. One pixel does all the work, and the GPU cannot interrupt a long loop, so it has to stay short.
+    const float3 top = float3(1.5, 1.5, 4.0);
+    const int need = int(ceil(0.95 * float(W)));
+    int3 base = int3(0);                                         // grid steps below the bin looked into
+    float3 hi = top;
+    for (int pass = 0; pass < 2; ++pass) {
+        int3 bins[64];
+        for (int k = 0; k < 64; ++k) bins[k] = int3(0);
+        int3 below = int3(0);
+        const int size = pass == 0 ? 64 : 1;                     // grid steps in a bin
         for (uint i = 0; i < W; ++i) {
             float4 l = track.read(uint2(i, 0)), r = track.read(uint2(i, 1));
             float3 val = float3(max(l.z, r.z), max(max(-l.x, l.y), max(-r.x, r.y)), col.read(uint2(i, 0)).r);
-            cnt += step(val, mid);
+            int3 g = int3(ceil(clamp(val / top, 0.0, 1.0) * 4096.0));   // the first grid step at or above the value
+            for (int c = 0; c < 3; ++c) {
+                int k = (max(g[c], 1) - 1 - base[c]) / size;
+                if (g[c] <= base[c]) ++below[c]; else if (k < 64) ++bins[k][c];
+            }
         }
-        float3 below = step(float3(0.95 * float(W)), cnt);       // 1: the percentile is at or below mid
-        hi = mix(hi, mid, below); lo = mix(mid, lo, below);
+        for (int c = 0; c < 3; ++c) {
+            int k = 0, sum = below[c] + bins[0][c];
+            while (sum < need && k < 63) sum += bins[++k][c];
+            base[c] += k * size;
+            hi[c] = top[c] * float(base[c] + 1) / 4096.0;
+        }
     }
     return float4(trackSig(u), max(hi.x, 0.02), max(hi.y, 0.05), max(hi.z, 0.01));
 }
@@ -60,6 +76,8 @@ static inline float looks(float2 cell, float tt) {    // 3-look average of a re-
     float a = hash1(c + float2(0, n * 17.0)), b = hash1(c + float2(0, (n - 1) * 17.0)), d = hash1(c + float2(0, (n - 2) * 17.0));
     return (a * f + b + d * (1 - f)) * 0.5;
 }
+
+static inline float onsetAt(const device float4* fine, float f) { int i = int(f); return mix(fine[i].w, fine[i + 1].w, f - float(i)); }
 
 fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]],
                       const device float* liveSpec [[buffer(1)]], const device float4* fineFeat [[buffer(4)]],
@@ -209,10 +227,9 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]],
     {
         float c = R / 0.7;                                        // px per second
         float tt = dx > 0 ? u.t + bdx / c : u.t + dx / (c * 0.6);
-        float fi = clamp(tt * u.fineRate, 2.0, u.fineCount - 4.0); int i = int(fi); float fr = fi - float(i);
-        // widened: the onset envelope held for about 4 fine frames
-        float on = max(max(mix(fineFeat[i].w, fineFeat[i + 1].w, fr), mix(fineFeat[i - 1].w, fineFeat[i].w, fr)),
-                       max(mix(fineFeat[i + 1].w, fineFeat[i + 2].w, fr), 0.8 * mix(fineFeat[i - 2].w, fineFeat[i - 1].w, fr)));
+        float fi = clamp(tt * u.fineRate, 2.0, u.fineCount - 4.0), q = fineStep(u);
+        // widened: the onset envelope held for about 4/60 s
+        float on = max(max(onsetAt(fineFeat, fi), onsetAt(fineFeat, fi - q)), max(onsetAt(fineFeat, fi + q), 0.8 * onsetAt(fineFeat, fi - 2 * q)));
         on = pow(on, 1.3) * u.playing * (p.y < divY ? 1.0 : exp(-abs(dx) / (30.0 * sc))) * (dx > 0 ? exp(-dx / (R * 0.9)) : 0.6 * exp(dx / (R * 0.12)));
         L *= 1.0 + 6.0 * on;
         L += L * float3(0.5, 0.25, 0.0) * on;
@@ -261,7 +278,7 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]],
         // stamped pulses: each recent onset drops a dot from the divider onto the profile's centre line
         float fnow = u.t * u.fineRate; int i0 = int(fnow);
         float yc = divY + laneP * 0.5;
-        for (int k = 1; k < 26; ++k) {
+        for (int k = 1; k < max(fineFrames(u, 26), 2); ++k) {
             int i = i0 - k; if (i < 1 || i + 1 >= int(u.fineCount)) continue;
             float o = fineFeat[i].w;
             if (o < 0.3 || o < fineFeat[i - 1].w || o <= fineFeat[i + 1].w) continue;

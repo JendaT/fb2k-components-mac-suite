@@ -75,11 +75,12 @@ kernel void bake(constant U& u [[buffer(0)]], const device float4* fineFeat [[bu
     // the last kicks before now (peaks of the bass band that stand out of what came just before), for the closed-form waves
     int now = int(u.t * u.fineRate), cnt = 0, fc = int(u.fineCount);
     float lastAge = -1;
-    for (int k = 2; k < 112 && cnt < NS; ++k) {
+    int near = fineFrames(u, 2), reach = fineFrames(u, 112), b0 = fineFrames(u, 3), b1 = fineFrames(u, 8);
+    for (int k = near; k < reach && cnt < NS; ++k) {
         int i = now - k; if (i < 9 || i + 2 >= fc) continue;
         float b = fineFeat[i].x;
-        if (b < 0.25 || b < fineFeat[i - 1].x || b <= fineFeat[i + 1].x || b < fineFeat[i - 2].x || b < fineFeat[i + 2].x) continue;
-        float lo = b; for (int m = 3; m <= 8; ++m) lo = min(lo, fineFeat[i - m].x);
+        if (b < 0.25 || b < fineFeat[i - 1].x || b <= fineFeat[i + 1].x || b < fineFeat[i - near].x || b < fineFeat[i + near].x) continue;
+        float lo = b; for (int m = b0; m <= b1; ++m) lo = min(lo, fineFeat[i - m].x);
         float str = 1.3 * saturate((b - lo) * 2.6 - 0.15) * saturate(b * 1.5) * (0.6 + 0.4 * saturate(fineFeat[i].w * 3.0 + fineFeat[i - 1].w * 3.0));
         float age = u.t - (float(i) + 0.5) / u.fineRate;
         if (str < 0.05 || (lastAge > 0 && age - lastAge < 0.12)) continue;

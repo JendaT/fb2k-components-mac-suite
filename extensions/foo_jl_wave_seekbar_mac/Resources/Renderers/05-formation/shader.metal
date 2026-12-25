@@ -33,6 +33,7 @@ inline float regularity(constant U& u, const device float4* fine, float t) {
 inline float2 cellPeak(constant U& u, const device float4* fine, float cell) {
     float P2 = 30 / max(u.bpm, 30.0), t0 = u.t - (u.beat * 2 - cell) * P2; float2 best = float2(t0, 0);
     int a = int(ceil(t0 * u.fineRate)), n = max(1, int(P2 * u.fineRate));
+    if (u.fineRate < 59.0) n = max(1, int(ceil((t0 + P2) * u.fineRate)) - a);      // a cell is only a few frames then: miss none
     for (int i = 0; i < n; ++i) {
         float4 f = fine[clamp(a + i, 0, int(u.fineCount) - 1)]; float e = f.w + 0.35 * f.w * f.x;
         if (e > best.y) best = float2((a + i) / u.fineRate, e);

@@ -274,8 +274,8 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const d
     float rise = saturate(open * 1.05 - yc) > 0 ? 1 : 0;
     float dA = (a - u.pos) * u.w * edgeN, dB = (b - u.pos) * u.w * edgeN;
     float sp = 0; for (int i = 0; i < 9; ++i) sp += spec[clamp(int(yc * 511) + i * 3 - 12, 0, 511)] / 9 * s.live;
-    float pf = clamp((u.t - yc * 0.25) * u.fineRate, 3.0, u.fineCount - 4), pulse = 0;       // a wave, not steps: tent over five frames
-    for (int i = -2; i <= 3; ++i) { int q = int(pf) + i; pulse += fine[q].w * max(1 - abs(float(q) - pf) / 2.5, 0.0) / 2.5 * s.live; }
+    float pf = clamp((u.t - yc * 0.25) * u.fineRate, 3.0, u.fineCount - 4), pulse = 0, wide = max(2.5 * fineStep(u), 1.0);       // a wave, not steps: tent over five frames
+    for (int i = -2; i <= 3; ++i) { int q = int(pf) + i; pulse += fine[q].w * max(1 - abs(float(q) - pf) / wide, 0.0) / wide * s.live; }
     float up = smoothstep(-4 * S, 2 * S, y - base) * rise;
     float oldUp = step(0.0, yn) * step(yc, 1 - smoothstep(0.0, 0.22, ss)) * step(ss, 0.22);     // the horn that was left collapses to its apex
     float drive = 0.55 + 0.9 * sp + 1.2 * pulse;

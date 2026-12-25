@@ -49,6 +49,11 @@ inline float3 envelopeAt(texture2d<float> track, float x, float px) {
     return float3(lo, hi, r);
 }
 
+// Windows over the fine frames are written in 1/60 s. A long track has fewer frames a second (u.fineRate 30, 15...):
+// fineStep is 1/60 s in frames, fineFrames n/60 s as a whole number of them, at least one. At 60 both change nothing.
+inline float fineStep(constant U& u) { return u.fineRate / 60.0; }
+inline int fineFrames(constant U& u, int n) { return max(1, int(round(float(n) * u.fineRate / 60.0))); }
+
 inline uint hashu(uint x) { x ^= x >> 16; x *= 0x7FEB352Du; x ^= x >> 15; x *= 0x846CA68Bu; x ^= x >> 16; return x; }
 inline float hash1(uint x) { return float(hashu(x) >> 8) * (1.0 / 16777216.0); }
 inline float hash1(float2 p) { return hash1(hashu(as_type<uint>(p.x)) ^ as_type<uint>(p.y)); }

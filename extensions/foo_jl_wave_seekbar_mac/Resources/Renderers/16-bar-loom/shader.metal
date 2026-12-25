@@ -6,9 +6,9 @@
 static inline float sq(float x) { return x * x; }
 
 // What the period search listens to: onsets plus the rise of the bass
-static inline float pulse(const device float4* fine, int N, int i) {
+static inline float pulse(const device float4* fine, int N, int i, int back) {      // back: 2/60 s in frames, 1 or 2
     i = clamp(i, 2, N - 1);
-    return fine[i].w + 0.7 * max(0.0, fine[i].x - fine[i - 2].x);
+    return fine[i].w + 0.7 * max(0.0, fine[i].x - fine[i - back].x);
 }
 static inline float candPeriod(constant U& u, float c) { return 240.0 / max(u.bpm, 40.0) * (1.0 + 0.03 * (c / (0.5 * float(NCAND - 1)) - 1.0)); }
 
@@ -70,12 +70,12 @@ kernel void ctl(constant U& u [[buffer(0)]], device float* st [[buffer(8)]], con
 kernel void accum(constant U& u [[buffer(0)]], const device float4* fine [[buffer(4)]], const device float* st [[buffer(8)]],
                   device float* prof [[buffer(9)]], uint id [[thread_position_in_grid]]) {
     int stage = int(st[0]); if (stage > 7 || id >= NCAND) return;
-    int N = int(u.fineCount), step = max(1, N / 49152), chunk = N / 8;
+    int N = int(u.fineCount), step = max(1, N / 49152), chunk = N / 8, back = fineFrames(u, 2);
     float inv = 1.0 / (u.fineRate * candPeriod(u, float(id)));
     float acc[NBIN]; for (int b = 0; b < NBIN; ++b) acc[b] = 0;
     for (int i = chunk * stage; i < chunk * (stage + 1); i += step) {
         float ph = fract(float(i) * inv);
-        acc[min(int(ph * float(NBIN)), NBIN - 1)] += pulse(fine, N, i);
+        acc[min(int(ph * float(NBIN)), NBIN - 1)] += pulse(fine, N, i, back);
     }
     for (int b = 0; b < NBIN; ++b) prof[id * NBIN + b] = (stage == 0 ? 0.0 : prof[id * NBIN + b]) + acc[b];
 }
@@ -85,13 +85,13 @@ kernel void windows(constant U& u [[buffer(0)]], const device float4* fine [[buf
                     device float* win [[buffer(9)]], uint id [[thread_position_in_grid]]) {
     if (st[0] != 8 || id >= 64) return;
     int N = int(u.fineCount); float P = st[1], r = 0;
-    int c = int((float(id) + 0.5) / 64.0 * float(N)), hw = int(8.0 * u.fineRate);
+    int c = int((float(id) + 0.5) / 64.0 * float(N)), hw = int(8.0 * u.fineRate), back = fineFrames(u, 2);
     for (int k = 1; k <= 2; ++k) {
         float lag = P * u.fineRate * float(k); int li = int(lag); float lf = lag - float(li);
         float sa = 0, sb = 0, sab = 0, saa = 0, sbb = 0, cnt = 0;
         for (int i = max(c - hw, 2); i < min(c + hw, N - li - 3); ++i) {
-            float a = pulse(fine, N, i - 1) + 2 * pulse(fine, N, i) + pulse(fine, N, i + 1);
-            float b0 = pulse(fine, N, i + li - 1), b1 = pulse(fine, N, i + li), b2 = pulse(fine, N, i + li + 1), b3 = pulse(fine, N, i + li + 2);
+            float a = pulse(fine, N, i - 1, back) + 2 * pulse(fine, N, i, back) + pulse(fine, N, i + 1, back);
+            float b0 = pulse(fine, N, i + li - 1, back), b1 = pulse(fine, N, i + li, back), b2 = pulse(fine, N, i + li + 1, back), b3 = pulse(fine, N, i + li + 2, back);
             float b = mix(b0 + 2 * b1 + b2, b1 + 2 * b2 + b3, lf);
             sa += a; sb += b; sab += a * b; saa += a * a; sbb += b * b; cnt += 1;
         }
@@ -100,13 +100,13 @@ kernel void windows(constant U& u [[buffer(0)]], const device float4* fine [[buf
     win[id] = r;
 }
 
-static inline float3 hitsAt(const device float4* fine, int N, float f) {
-    int i = clamp(int(f), 8, N - 2); float fr = saturate(f - float(i));
+static inline float3 hitsAt(constant U& u, const device float4* fine, int N, float f) {
+    int i = clamp(int(f), 10, N - 2), d2 = fineFrames(u, 2), d4 = fineFrames(u, 4), tail = fineFrames(u, 6); float fr = saturate(f - float(i));
     float4 a = mix(fine[i], fine[i + 1], fr);
-    float3 lo = min(fine[i - 2].xyz, fine[i - 4].xyz);
+    float3 lo = min(fine[i - d2].xyz, fine[i - d4].xyz);
     float3 r = max(float3(0), a.xyz - lo);
     float k = r.x * (0.4 + 2.6 * a.w);
-    for (int q = 1; q <= 6; ++q) { int e = i - q; k = max(k, (1.0 - 0.1 * float(q)) * max(0.0, fine[e].x - min(fine[e - 2].x, fine[e - 4].x)) * (0.4 + 2.6 * fine[e].w)); }
+    for (int q = 1; q <= tail; ++q) { int e = i - q; k = max(k, (1.0 - 0.1 * float(q) / fineStep(u)) * max(0.0, fine[e].x - min(fine[e - d2].x, fine[e - d4].x)) * (0.4 + 2.6 * fine[e].w)); }
     return saturate(float3(k * 2.4, r.y * 2.0, r.z * 2.2));
 }
 
@@ -121,7 +121,7 @@ kernel void fold(constant U& u [[buffer(0)]], const device float4* fine [[buffer
         float t = (float(int(id.x) * n + k) + ph - off) * P;
         bool own = k >= 0 && k < n; if (own) tm += t;
         if (t < 0 || t > u.dur) continue;
-        float3 hh = hitsAt(fine, N, t * u.fineRate);
+        float3 hh = hitsAt(u, fine, N, t * u.fineRate);
         if (own) v = max(v, hh); else nb += hh * (0.5 / float(n));
     }
     v = float3(mix(v.x, nb.x, 0.25), mix(v.yz, nb.yz, 0.5));
@@ -224,7 +224,7 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const d
     float2 p = q;
     // Kick: a compression ripple runs left from the reed through the woven cloth, and a pulse runs right along the bare warp
     float dl = abs(cx - p.x) / (1.5 * u.w);
-    float rip = hitsAt(fine, N, (u.t - dl) * u.fineRate).x * exp(-dl * 5.0) * u.playing;
+    float rip = hitsAt(u, fine, N, (u.t - dl) * u.fineRate).x * exp(-dl * 5.0) * u.playing;
     if (q.x < cx) p.x += 2.0 * S * rip;
     else if (sk < 0.6) p.x += 3.0 * S * sin(p.y * 0.045 / S - sk * 42.0) * exp(-sk / 0.13) * exp(-(p.x - cx) / (500.0 * S));   // warp twang after a seek
 

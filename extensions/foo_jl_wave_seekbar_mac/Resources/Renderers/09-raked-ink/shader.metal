@@ -56,10 +56,11 @@ kernel void stackBands(constant U& u [[buffer(0)]], const device float4* st [[bu
 inline float s0(float o, float thr) { return saturate((o - thr) / (1 - thr)); }
 
 // punch: how much the level really jumps at a hit
-inline float punchAt(const device float4* feat, int i, int N) {
+inline float punchAt(constant U& u, const device float4* feat, int i, int N) {
+    int K = fineFrames(u, 6);
     float before = 0, after = 0;
-    for (int k = 1; k <= 6; ++k) { before += dot(feat[max(i - k, 0)].xyz, float3(1)); after += dot(feat[min(i + k - 1, N - 1)].xyz, float3(1)); }
-    return saturate((after - before) / 6 * 1.6);
+    for (int k = 1; k <= K; ++k) { before += dot(feat[max(i - k, 0)].xyz, float3(1)); after += dot(feat[min(i + k - 1, N - 1)].xyz, float3(1)); }
+    return saturate((after - before) / K * 1.6);
 }
 
 // 3. One serial scan over the fine onsets: which hits become tines, which tonal ones become drops
@@ -75,11 +76,11 @@ kernel void findTines(constant U& u [[buffer(0)]], const device float4* feat [[b
     st[0].z = top99;
     int N = int(u.fineCount), n = 0;
     float px = u.scale * 0.5;                                  // design unit: one pixel at 2x
-    int R = max(6, int(6.5 * px / u.w * N));
+    int R = max(fineFrames(u, 6), int(6.5 * px / u.w * N));
     float thr = u.p2 * 0.5;
     // Onsets are normalised per track, so ambient music has as many as techno. What differs is whether the level jumps with them.
     float drive = 0, hits = 0;
-    for (int i = 1; i < N - 1; ++i) if (feat[i].w >= thr && feat[i].w >= feat[i - 1].w && feat[i].w > feat[i + 1].w) { drive += punchAt(feat, i, N); ++hits; }
+    for (int i = 1; i < N - 1; ++i) if (feat[i].w >= thr && feat[i].w >= feat[i - 1].w && feat[i].w > feat[i + 1].w) { drive += punchAt(u, feat, i, N); ++hits; }
     drive = smoothstep(0.28, 0.58, drive / max(hits, 1.0)); st[0].w = drive;
     for (int i = 1; i < N - 1 && n < 1023; ++i) {
         float o = feat[i].w;
@@ -90,7 +91,7 @@ kernel void findTines(constant U& u [[buffer(0)]], const device float4* feat [[b
         float fx = float(i) / N;
         float4 f = feat[i];
         float lvl = 0; for (int k = -3; k <= 3; ++k) lvl += trackRow(track, fx + k * 4.0 * px / u.w, 0).z / 7;
-        float punch = punchAt(feat, i, N);
+        float punch = punchAt(u, feat, i, N);
         float s = s0(o, thr), bite = smoothstep(0.05, 0.7, punch) * (0.4 + 0.6 * s);
         if (bite < 0.03 || (n > 0 && fx * u.w - tn[n - 1].x < px * mix(mix(52, 30, drive), mix(26, 11, drive), saturate(bite * 2)))) continue;   // soft hits need room
         int rule = int(round(trackRow(track, fx, 4).w * 64)) % 3;
@@ -185,10 +186,10 @@ kernel void displace(constant U& u [[buffer(0)]], const device float4* feat [[bu
         float d = abs(x - cur), delay = d / (u.w / 2.4);
         float env = exp(-delay * 0.9) * smoothstep(0.0, 6 * px, d) * st[1].y;
         float h = 0;
-        float ft = max((u.t - delay) * u.fineRate, 0.0), fi = floor(ft), wsum = 0;
-        for (int k = -3; k <= 4; ++k) {                        // smooth in time, or the wave shows its 1/60 s steps
+        float ft = max((u.t - delay) * u.fineRate, 0.0), fi = floor(ft), wsum = 0, wide = max(1.7 * fineStep(u), 0.8);
+        for (int k = -3; k <= 4; ++k) {                        // smooth in time, or the wave shows the steps of the frames
             float4 f = feat[clamp(int(fi) + k, 0, int(u.fineCount) - 1)];
-            float q = (fi + k + 0.5 - ft) / 1.7, w = exp(-q * q);
+            float q = (fi + k + 0.5 - ft) / wide, w = exp(-q * q);
             h += w * f.w * (0.35 + 0.65 * f.x); wsum += w;
         }
         h *= u.t > delay ? 1 / wsum : 0;

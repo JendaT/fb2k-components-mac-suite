@@ -39,10 +39,11 @@ kernel void prepare(constant U& u [[buffer(0)]], const device float4* feat [[buf
     // The last eight onsets, read back from the analysis: closed form, nothing accumulates
     int f1 = int(u.t * u.fineRate), found = 0; float hard = mix(0.18, 1.0, percussive(track, u.pos));
     for (int k = 0; k < 8; ++k) s.on[k] = float4(1e3, 0, 0, 0);
-    for (int k = 0; k < 170 && found < 8; ++k) {
+    int near = fineFrames(u, 2);
+    for (int k = 0; k < fineFrames(u, 170) && found < 8; ++k) {
         int f = f1 - k; if (f < 2 || f >= int(u.fineCount) - 2) continue;
         float o = feat[f].w;
-        if (o < 0.22 || o < feat[f - 1].w || o <= feat[f + 1].w || o < feat[f - 2].w || o < feat[f + 2].w) continue;
+        if (o < 0.22 || o < feat[f - 1].w || o <= feat[f + 1].w || o < feat[f - near].w || o < feat[f + near].w) continue;
         float age = u.t - f / u.fineRate; if (age > u.sinceSeek || age < 0) continue;
         s.on[found++] = float4(age, saturate(o * (0.5 + 0.8 * feat[f].x)) * hard, hash1(uint(f)), 0);
     }

@@ -30,7 +30,7 @@ kernel void prep(constant U& u [[buffer(0)]], const device float4* fineFeat [[bu
     }
     // bass envelope read back from the fine features: no state needed
     float env = 0; int fi = int(u.t * u.fineRate), fc = int(u.fineCount);
-    for (int k = 0; k < 24; ++k) {
+    for (int k = 0; k < fineFrames(u, 24); ++k) {
         int j = clamp(fi - k, 0, max(fc - 1, 0));
         env = max(env, fineFeat[j].x * exp(-float(k) / (u.fineRate * 0.16)));
     }
@@ -163,12 +163,12 @@ fragment float4 surface(VOut in [[stage_in]], constant U& u [[buffer(0)]], const
     float core = exp(-adx / (0.030 * reach * (1 + 0.7 * bassE)));
     float skirt = 1 / (1 + pow(adx / (0.11 * reach), 2));
     float fpos = (u.t - adx / 0.42) * u.fineRate;            // light travels 0.42 strip widths a second
-    int fc = max(int(u.fineCount) - 1, 0), fi = int(floor(fpos));
-    float ff = fpos - floor(fpos);
+    int fc = max(int(u.fineCount) - 1, 0);
     float sig = 0;
     for (int k = 0; k < 5; ++k) {                            // each onset leaves a short tail behind its front
-        float4 fa = fineFeat[clamp(fi - 3 * k, 0, fc)], fb = fineFeat[clamp(fi - 3 * k + 1, 0, fc)];
-        float2 v = mix(fa.xw, fb.xw, ff);
+        float fk = fpos - float(3 * k) * fineStep(u); int fi = int(floor(fk));
+        float4 fa = fineFeat[clamp(fi, 0, fc)], fb = fineFeat[clamp(fi + 1, 0, fc)];
+        float2 v = mix(fa.xw, fb.xw, fk - floor(fk));
         sig = max(sig, v.y * (0.6 + 0.8 * v.x) * 1.4 * exp(-float(k) * 0.6));
     }
     float pulse = u.p4 * 2 * play * step(0.0, fpos) * saturate(sig) * exp(-adx / (0.35 * reach)) * smoothstep(0.0, 0.015, adx);

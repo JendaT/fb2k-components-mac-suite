@@ -190,8 +190,8 @@ inline float3 press(texture2d<float> krem, float2 P, float x0, float F, float de
 
 // Bass `lag` seconds before now, over a 0.1 s bell
 inline float bassAgo(constant float4* fine, constant U& u, float lag) {
-    float f = (u.t - lag) * u.fineRate, s = 0, w = 0; int b = int(floor(f));
-    for (int i = -2; i <= 3; ++i) { float d = (float(b + i) - f) / 3.0, k = max(0.0, 1 - d * d); w += k; int j = b + i; if (j >= 0 && j < int(u.fineCount)) s += k * fine[j].x; }
+    float f = (u.t - lag) * u.fineRate, s = 0, w = 0, wide = max(3.0 * fineStep(u), 1.25); int b = int(floor(f));
+    for (int i = -2; i <= 3; ++i) { float d = (float(b + i) - f) / wide, k = max(0.0, 1 - d * d); w += k; int j = b + i; if (j >= 0 && j < int(u.fineCount)) s += k * fine[j].x; }
     return s / w;
 }
 
@@ -238,7 +238,8 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], texture
     white = mix(white, whiteMean, wash);
     float fr = 0.5 - 0.5 * cos(2 * M_PI_F * N) * (1 - wash) * exp(-w * w * 3);
     float3 amber = float3(1.0, 0.50, 0.045) * fr * u.p6;
-    float brush = 1 - u.p3 * pow(cos(2 * (phi - sf.y - 0.25 * st[1].w)), 6.0);
+    float cross_ = cos(2 * (phi - sf.y - 0.25 * st[1].w)); cross_ *= cross_;      // squared first: pow of a negative number is undefined
+    float brush = 1 - u.p3 * cross_ * cross_ * cross_;
     float3 col = mix(amber, white, played) * brush;
 
     // Lit resin: a lamp behind the middle, the surface dimpled by the stress (z strain follows sxx + syy)

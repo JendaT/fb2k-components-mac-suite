@@ -53,13 +53,14 @@ kernel void control(constant U& u [[buffer(0)]], const device float4* fineFeat [
 
     int n = 0, N = int(u.fineCount), i0 = min(int(u.t * u.fineRate), N - 1);
     float lastT = 1e9;
-    for (int j = 0; j < 420 && n < NPING - 1; ++j) {
+    int reach = fineFrames(u, 420), near = fineFrames(u, 2);
+    for (int j = 0; j < reach && n < NPING - 1; ++j) {
         int i = i0 - j; if (i < 3) break;
         float age = float(j) / u.fineRate;
         if (age > u.sinceSeek) break;                         // what was before the seek was never heard
         float o = fineFeat[i].w;
         if (o < 0.28) continue;
-        float nb = max(max(fineFeat[i - 1].w, fineFeat[i - 2].w), max(fineFeat[min(i + 1, N - 1)].w, fineFeat[min(i + 2, N - 1)].w));
+        float nb = max(max(fineFeat[i - 1].w, fineFeat[i - near].w), max(fineFeat[min(i + 1, N - 1)].w, fineFeat[min(i + near, N - 1)].w));
         if (o < nb) continue;
         float tk = float(i) / u.fineRate;
         if (lastT - tk < 0.14) continue;

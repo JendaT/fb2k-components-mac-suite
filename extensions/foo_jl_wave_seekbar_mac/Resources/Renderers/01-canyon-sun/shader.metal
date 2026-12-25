@@ -150,7 +150,7 @@ inline float3 sunColor(float c) { return mix(float3(1.0, 0.36, 0.10), float3(1.0
 inline float4 lightAt(constant U& u, const device float4* fine, float play, float r) {
     float fi = (u.t - r / CLIGHT) * u.fineRate; if (u.fineCount < 2.0) return float4(sunColor(u.centroid + 0.25), 1); float4 f = 0;
     for (int k = -1; k <= 1; ++k) {                      // a front is about 40 pt deep
-        float g = clamp(fi + float(k) * 1.3, 0.0, u.fineCount - 1.001); int i0 = int(g);
+        float g = clamp(fi + float(k) * 1.3 * fineStep(u), 0.0, u.fineCount - 1.001); int i0 = int(g);
         f += mix(fine[i0], fine[i0 + 1], g - float(i0)) * (k == 0 ? 0.4 : 0.3);
     }
     float kick = saturate(f.x * f.x * 1.6 + f.w * 0.5);

@@ -136,8 +136,8 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const d
         float amp = (q == 0 ? (seeking ? 1 - exp(-u.sinceSeek / 0.12) : 1.0) : exp(-u.sinceSeek / 0.3)) * (seeking ? 1 + 1.2 * exp(-u.sinceSeek / 0.3) : 1.0);
         float r = length(float2(p.x - ox, dy * 1.6));
         float tau = r / v;
-        float ff = clamp((u.t - tau) * u.fineRate - 0.5, 0.0, u.fineCount - 2); int fi = int(ff);
-        float on = mix(fine[fi].w + fine[max(fi - 1, 0)].w + fine[max(fi - 2, 0)].w, fine[fi + 1].w + fine[fi].w + fine[max(fi - 1, 0)].w, ff - float(fi)) / 3;
+        float ff = clamp((u.t - tau) * u.fineRate - 0.5, 0.0, u.fineCount - 2), on = 0;
+        for (int k = 0; k < 3; ++k) { float g = max(ff - float(k) * fineStep(u), 0.0); int fi = int(g); on += mix(fine[fi].w, fine[fi + 1].w, g - float(fi)) / 3; }
         float pulse = q == 0 ? on * exp(-tau / 1.1) * play : 0;
         if (q == 0) push = pulse * (p.x - ox) / sqrt((p.x - ox) * (p.x - ox) + 1600 * s * s);
         float rho = u.p1 * amp * (0.22 + 0.14 * u.loud + 0.55 * pulse) * exp(-r / (0.42 * u.w)) * (0.3 + 0.7 * play);

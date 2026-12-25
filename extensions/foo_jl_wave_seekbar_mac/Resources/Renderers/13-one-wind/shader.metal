@@ -57,12 +57,13 @@ kernel void stepState(constant U& u [[buffer(0)]], const device float4* fine [[b
     // the latest onsets before now, each a gust. Stateless: a scan of the fine frames.
     float shsum = 0; int n = 0, f0 = min(int(u.t * u.fineRate), int(u.fineCount) - 2);
     float landed = u.t - (u.sinceSeek - FURROW);        // gusts from before a seek are gone
-    for (int f = f0 - 1; f > max(f0 - 130, 4) && n < GUSTS - 1; --f) {
+    int near = fineFrames(u, 3), side = fineFrames(u, 5);
+    for (int f = f0 - 1; f > max(f0 - fineFrames(u, 130), 4) && n < GUSTS - 1; --f) {
         float o = fine[f].w; if (o < 0.22) continue;
-        bool peak = true; for (int k = 1; k <= 3; ++k) if (fine[f - k].w > o || fine[f + min(k, f0 - f)].w > o) peak = false;
+        bool peak = true; for (int k = 1; k <= near; ++k) if (fine[f - k].w > o || fine[f + min(k, f0 - f)].w > o) peak = false;
         if (!peak) continue;
         float tt = float(f) / u.fineRate; if (tt < landed) break;
-        shsum += 1 - (fine[max(f - 5, 0)].w + fine[min(f + 5, f0)].w) / (2 * o);    // percussive onsets stand alone; swells do not
+        shsum += 1 - (fine[max(f - side, 0)].w + fine[min(f + side, f0)].w) / (2 * o);    // percussive onsets stand alone; swells do not
         float ld = trow(track, tt / u.dur, 2).w;                 // quiet music raises only a light air
         st[2 + n] = float4(tt / u.dur, tt, saturate(o * 1.3) * (0.3 + 0.7 * smoothstep(0.05, 0.6, ld)), float(f)); ++n;
     }
@@ -78,7 +79,7 @@ kernel void stepState(constant U& u [[buffer(0)]], const device float4* fine [[b
         float T = float(k) * DQ, jmp = dropAt(track, T, u.dur, st[1].y);
         if (T < 2 || jmp <= 0) continue;
         int fc = int(T * u.fineRate), fb = fc; float ob = -1;       // the exact moment: the strongest onset nearby
-        for (int f = max(fc - 30, 4); f < min(fc + 40, int(u.fineCount) - 2); ++f) if (fine[f].w > ob) { ob = fine[f].w; fb = f; }
+        for (int f = max(fc - fineFrames(u, 30), 4); f < min(fc + fineFrames(u, 40), int(u.fineCount) - 2); ++f) if (fine[f].w > ob) { ob = fine[f].w; fb = f; }
         float tt = float(fb) / u.fineRate; if (tt > u.t || u.t - tt > 3.4 || tt < landed) continue;
         gale = float4(tt / u.dur, tt, saturate(0.5 + jmp), float(fb)); break;
     }

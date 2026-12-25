@@ -57,7 +57,7 @@ kernel void follow(constant U& u [[buffer(0)]], const device float4* ff [[buffer
     st[0] = 1.0 / max(pow(s / 64, 1 / 3.0), 0.02);
     st[1] += (u.playing - st[1]) * (1 - exp(-u.dt * 5));
     int n = 0, now = int(u.t * u.fineRate);
-    for (int f = now; f > max(1, now - 110) && n < 12; --f) {
+    for (int f = now; f > max(1, now - fineFrames(u, 110)) && n < 12; --f) {
         float o = ff[f].w;
         if (o < 0.12 || o < ff[f - 1].w || o <= ff[min(f + 1, int(u.fineCount) - 1)].w) continue;
         float x = float(f) / u.fineRate / u.dur;
@@ -125,7 +125,7 @@ kernel void shapeTracks(constant U& u [[buffer(0)]], const device float* fs [[bu
         t.L = min(reach / ym, max(reach, 14 * u.scale) * (t.kind > 0 ? 1.7 : 2.3) / xm);
         // the field: a follower of the bass, arriving from the cursor at 1400 pt/s
         float te = u.t - abs(t.x0 - u.pos * u.w) / (1400 * u.scale), acc = 0, ws = 0;
-        for (int s = 0; s < 24; ++s) { float w = exp(-s * 0.13) * (1 - exp(-(s + 1) * 0.5)); acc += w * feat(ff, u, te - s / u.fineRate, 0); ws += w; }
+        for (int s = 0; s < 24; ++s) { float w = exp(-s * 0.13) * (1 - exp(-(s + 1) * 0.5)); acc += w * feat(ff, u, te - s / 60.0, 0); ws += w; }
         t.B = 1 + u.p1 * (acc / ws) * st[1]; t.kap = k0 * t.B;
         float sp = mix(4.6, 2.9, t.band) * u.scale / 2 * (t.kind > 0 ? 1.0 : mix(1.35, 0.9, t.amp));
         t.n = clamp(t.L / max(sp, 1.0), 5.0, 128.0);
@@ -155,7 +155,7 @@ inline float3 charge(constant U& u, float q, float amt) {
 }
 inline float lampLight(constant U& u, const device float4* ff, float x, float ease) {   // kick flash rolling out over the plate
     float d = abs(x - u.pos * u.w) / u.scale, te = u.t - d / 1400, k = 0;
-    for (int s = 0; s < 6; ++s) k = max(k, feat(ff, u, te - s / u.fineRate, 0) * exp(-s * 0.35));
+    for (int s = 0; s < 6; ++s) k = max(k, feat(ff, u, te - s / 60.0, 0) * exp(-s * 0.35));
     return 1.1 * exp(-d / 70) + k * k * ease * 1.1 * exp(-d / 420);
 }
 
@@ -178,7 +178,8 @@ vertex Bub beamV(constant U& u [[buffer(0)]], const device float4* ff [[buffer(4
 vertex Bub trackV(constant U& u [[buffer(0)]], const device float4* ff [[buffer(4)]], const device Trk* trk [[buffer(8)]], const device float* st [[buffer(9)]],
                   uint i [[vertex_id]], uint j [[instance_id]]) {
     Trk t = trk[j]; if (i >= t.n) return cull();
-    float s = (i + 0.5) / t.n, f = 1 - pow(1 - s, 1.3);                        // slower particles boil denser
+    float s = (i + 0.5) / t.n; if (s > 1) return cull();
+    float f = 1 - pow(1 - s, 1.3);                                             // slower particles boil denser
     float2 p = spiral(t.L, t.th0, t.kap, f); p.x += t.x0; p.y += u.h * 0.5 + t.y0;
     p += t.z * u.hover * (float2(u.mouseX / u.w, u.mouseY / u.h) - 0.5) * float2(-14, -7) * u.scale;   // depth: two eyes on the plate
     if (p.x < -20 || p.x > u.w + 20 || p.y < -20 || p.y > u.h + 20) return cull();
