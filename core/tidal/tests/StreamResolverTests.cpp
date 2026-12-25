@@ -239,6 +239,30 @@ TEST(longManifestInTheLog) {
     CHECK(h.said() == Lines{"Resolved track 100 at Lossless (16-bit/44.1kHz)"});
 }
 
+// The addresses in it are signed. Their queries stay out, a "<?" is none.
+TEST(signedManifestInTheLog) {
+    const auto document = [](const std::string &query) {
+        return "<?xml version=\"1.0\"?><MPD><Period><BaseURL>https://cdn.example/a.flac" + query +
+               "</BaseURL><SegmentTemplate initialization=\"https://cdn.example/i.mp4" + query +
+               "\" media=\"https://cdn.example/$Number$.mp4" + query + "\"/></Period></MPD>";
+    };
+    const std::string whole = document("?token=secret/a?b='secret' secret&amp;c=secret>secret");
+    Harness h({{"LOSSLESS", json(withManifest("LOSSLESS", "application/dash+xml", whole))}});
+    const Streamed o = h.resolve("100", Quality::Lossless);
+    CHECK(streamOf(o).find("secret") != std::string::npos);
+    const Lines lines = h.said();
+    CHECK_EQ(lines.size(), 3u);
+    CHECK_EQ(lines[1], "DASH MPD raw (len=" + std::to_string(whole.size()) + "):\n" + document("?..."));
+
+    // One that breaks off.
+    h.answerWith({{"LOSSLESS", json(withManifest("LOSSLESS", "application/dash+xml", "<MPD><BaseURL>https://cdn.example/a?token=secret"))}});
+    h.resolver.forgetStreams("100");
+    h.resolve("100", Quality::Lossless);
+    const Lines broken = h.said();
+    CHECK(std::ranges::count(broken, "DASH MPD raw (len=48):\n<MPD><BaseURL>https://cdn.example/a?...") == 1);
+    for (const std::string &line : broken) CHECK(line.find("secret") == std::string::npos);
+}
+
 TEST(segmentsTurnedOff) {
     Harness h({{"LOSSLESS", json(withManifest("LOSSLESS", "application/dash+xml", mpd("")))}, {"HIGH", json(direct("HIGH"))}});
     // Read before the request.
