@@ -2,12 +2,14 @@
 //  RecentTrack.h
 //  foo_jl_scrobble_mac
 //
-//  Data model for Last.fm recent track (user.getRecentTracks)
+//  A recent play of the core for the widget, with Foundation types
 //
 
 #pragma once
 
 #import <Foundation/Foundation.h>
+
+#include "scrobble/RecentPlay.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -23,17 +25,13 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, strong, nullable) NSDate *scrobbleDate;
 @property (nonatomic, assign) BOOL isNowPlaying;
 
-/// Create from user.getRecentTracks track dictionary
-+ (nullable instancetype)trackFromDictionary:(NSDictionary *)dict;
++ (instancetype)trackWithPlay:(const jl::scrobble::RecentPlay &)play;
 
 /// Create a synthetic now-playing entry from local playback data
 + (instancetype)trackFromScrobbleTrack:(ScrobbleTrack *)scrobbleTrack;
 
 /// Human-readable relative time string (e.g., "now", "2m ago", "1h ago", "3d ago")
 - (NSString *)relativeTimeString;
-
-/// Same as relativeTimeString, computed against an explicit reference date (testable)
-- (NSString *)relativeTimeStringAtDate:(NSDate *)now;
 
 @end
 

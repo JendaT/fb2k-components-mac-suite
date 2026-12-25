@@ -715,7 +715,7 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
 
     for (int i = 0; i < WidgetSlideshow::kSlideshowIntervalCount; i++) {
         int seconds = WidgetSlideshow::kSlideshowIntervals[i];
-        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:ScrobbleNSString(WidgetSlideshow::intervalLabel(seconds))
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:jl::ns(WidgetSlideshow::intervalLabel(seconds))
                                                       action:@selector(selectSlideshowInterval:)
                                                keyEquivalent:@""];
         item.target = self;
@@ -931,14 +931,14 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
     WidgetLayout::HeaderGeometry header = WidgetLayout::headerGeometry(
         kPadding, contentWidth, chartsMode, viewModeW, periodW, typeW, countW);
 
-    _profileImageRect = ScrobbleNSRect(header.profileImageRect);
-    _profileLinkRect = ScrobbleNSRect(header.linkButtonRect);
-    _reloadButtonRect = ScrobbleNSRect(header.reloadButtonRect);
-    _slideshowButtonRect = ScrobbleNSRect(header.slideshowButtonRect);
-    _viewModePillRect = ScrobbleNSRect(header.viewModePillRect);
-    _periodPillRect = ScrobbleNSRect(header.periodPillRect);
-    _typePillRect = ScrobbleNSRect(header.typePillRect);
-    _trackCountPillRect = ScrobbleNSRect(header.trackCountPillRect);
+    _profileImageRect = jl::cg(header.profileImageRect);
+    _profileLinkRect = jl::cg(header.linkButtonRect);
+    _reloadButtonRect = jl::cg(header.reloadButtonRect);
+    _slideshowButtonRect = jl::cg(header.slideshowButtonRect);
+    _viewModePillRect = jl::cg(header.viewModePillRect);
+    _periodPillRect = jl::cg(header.periodPillRect);
+    _typePillRect = jl::cg(header.typePillRect);
+    _trackCountPillRect = jl::cg(header.trackCountPillRect);
 
     WidgetLayout::ContentMode mode;
     NSInteger itemCount;
@@ -954,9 +954,9 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
     }
 
     WidgetLayout::ContentGeometry content = WidgetLayout::contentGeometry(
-        ScrobbleSize(self.bounds.size), header.headerEndY, mode, itemCount, _contentScrollOffset);
+        jl::size(self.bounds.size), header.headerEndY, mode, itemCount, _contentScrollOffset);
 
-    _contentAreaRect = ScrobbleNSRect(content.contentAreaRect);
+    _contentAreaRect = jl::cg(content.contentAreaRect);
     _contentTotalHeight = content.contentTotalHeight;
     _contentScrollOffset = content.scrollOffset;
     if (mode == WidgetLayout::ContentMode::Grid) {
@@ -965,7 +965,7 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
 
     NSMutableArray<NSValue *> *rects = [NSMutableArray arrayWithCapacity:content.itemRects.size()];
     for (const jl::Rect &r : content.itemRects) {
-        [rects addObject:[NSValue valueWithRect:ScrobbleNSRect(r)]];
+        [rects addObject:[NSValue valueWithRect:jl::cg(r)]];
     }
     if (mode == WidgetLayout::ContentMode::TrackRows) {
         _trackRowRects = rects;
@@ -1345,8 +1345,8 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
     if (imageSize.width <= 0 || imageSize.height <= 0) return;
 
     // Scale to fill (crop if needed)
-    NSRect sourceRect = ScrobbleNSRect(WidgetLayout::aspectFillSourceRect(ScrobbleSize(imageSize),
-                                                                          ScrobbleSize(rect.size)));
+    NSRect sourceRect = jl::cg(WidgetLayout::aspectFillSourceRect(jl::size(imageSize),
+                                                                          jl::size(rect.size)));
 
     [image drawInRect:rect
              fromRect:sourceRect
@@ -1368,14 +1368,14 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
 
     // If there's an error message in Ready state, show it instead of normal status
     if (_errorMessage.length > 0 && _state == ScrobbleWidgetStateReady) {
-        NSString *errorText = ScrobbleNSString(WidgetFooterErrorText(ScrobbleString(_errorMessage)));
+        NSString *errorText = jl::ns(WidgetFooterErrorText(jl::str(_errorMessage)));
         NSRect errorRect = NSMakeRect(kPadding, y, width, 14);
         [errorText drawInRect:errorRect withAttributes:errorAttrs];
         return;
     }
 
     // "15 day streak | 7 scrobbles today | 2 queued         Updated 14:32"
-    NSString *statusText = ScrobbleNSString(WidgetFooterStatusText(_streakEnabled,
+    NSString *statusText = jl::ns(WidgetFooterStatusText(_streakEnabled,
                                                                    _streakDays,
                                                                    _streakDiscoveryInProgress,
                                                                    _streakNeedsContinuation,

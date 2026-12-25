@@ -2,12 +2,14 @@
 //  TopAlbum.h
 //  foo_jl_scrobble
 //
-//  Data model for Last.fm top album statistics
+//  A chart item of the core for the widget, with Foundation types
 //
 
 #pragma once
 
 #import <Foundation/Foundation.h>
+
+#include "scrobble/ChartItem.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -17,16 +19,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *artist;
 @property (nonatomic) NSInteger playcount;
 @property (nonatomic) NSInteger rank;
-@property (nonatomic, copy, nullable) NSURL *imageURL;      // Best available from fallback chain
+@property (nonatomic, copy, nullable) NSURL *imageURL;
 @property (nonatomic, copy, nullable) NSURL *lastfmURL;
 @property (nonatomic, copy, nullable) NSString *mbid;       // MusicBrainz ID (optional)
 @property (nonatomic, copy, nullable) NSString *albumName;  // For tracks: the album this track belongs to
 
-/// Create from Last.fm API response dictionary
-+ (nullable instancetype)albumFromDictionary:(NSDictionary *)dict;
-
-/// Get best available image URL from image array (fallback chain: extralarge > large > medium > small)
-+ (nullable NSURL *)bestImageURLFromArray:(NSArray *)images;
++ (instancetype)albumWithItem:(const jl::scrobble::ChartItem &)item;
 
 @end
 

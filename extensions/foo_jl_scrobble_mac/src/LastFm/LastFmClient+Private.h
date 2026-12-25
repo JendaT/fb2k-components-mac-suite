@@ -10,6 +10,8 @@
 
 #import "LastFmClient.h"
 
+#include "common/Json.h"
+
 NS_ASSUME_NONNULL_BEGIN
 
 /// Internal state for a streak discovery operation. The walk itself
@@ -42,13 +44,13 @@ NS_ASSUME_NONNULL_BEGIN
 /// @param toTimestamp End of time range (UTC timestamp)
 /// @param page Page number (1-indexed)
 /// @param limit Tracks per page (max 200)
-/// @param completion Returns tracks array, total pages, and error
+/// @param completion Returns the entries (empty on error), total pages, and error
 - (void)fetchRecentTracksPage:(NSString*)username
                          from:(NSTimeInterval)fromTimestamp
                            to:(NSTimeInterval)toTimestamp
                          page:(NSInteger)page
                         limit:(NSInteger)limit
-                   completion:(void(^)(NSArray* _Nullable tracks, NSInteger totalPages, NSError* _Nullable error))completion;
+                   completion:(void(^)(const jl::Json::Array& entries, NSInteger totalPages, NSError* _Nullable error))completion;
 
 /// Check if a specific day has any scrobbles
 /// @param username Last.fm username

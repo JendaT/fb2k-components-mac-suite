@@ -6,22 +6,18 @@
 //
 
 #import "ScrobbleTrack.h"
-
-#include <ctime>
-
-#include "scrobble/ScrobbleRules.h"
-
-using namespace jl::scrobble;
+#import "CoreBridge.h"
 
 @implementation ScrobbleTrack
 
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _submissionId = [[NSUUID UUID] UUIDString];
+        const jl::scrobble::Track fresh = jl::scrobble::makeTrack("", "", 0, *ScrobbleWallTime([NSDate date]));
+        _submissionId = jl::ns(fresh.submissionId);
         _status = ScrobbleTrackStatusQueued;
         _retryCount = 0;
-        _timestamp = (int64_t)[[NSDate date] timeIntervalSince1970];
+        _timestamp = fresh.timestamp;
     }
     return self;
 }
@@ -38,42 +34,52 @@ using namespace jl::scrobble;
     return self;
 }
 
-#pragma mark - Validation
+#pragma mark - Core
 
-- (BOOL)isValid {
-    // Required fields must be present and within length limits
-    if (_artist.length == 0 || _artist.length > ScrobbleRules::kMaxArtistLength) {
-        return NO;
-    }
-    if (_title.length == 0 || _title.length > ScrobbleRules::kMaxTitleLength) {
-        return NO;
-    }
-
-    // Duration must be within bounds
-    if (_duration < ScrobbleRules::kMinTrackLength ||
-        _duration > ScrobbleRules::kMaxTrackLength) {
-        return NO;
-    }
-
-    // Timestamp must be valid
-    if (!ScrobbleRules::isValidTimestamp(_timestamp, static_cast<int64_t>(time(nullptr)))) {
-        return NO;
-    }
-
-    return YES;
++ (instancetype)trackWithCoreTrack:(const jl::scrobble::Track &)track {
+    ScrobbleTrack *result = [[ScrobbleTrack alloc] init];
+    result.artist = jl::ns(track.artist);
+    result.title = jl::ns(track.title);
+    result.album = track.album ? jl::ns(*track.album) : nil;
+    result.albumArtist = track.albumArtist ? jl::ns(*track.albumArtist) : nil;
+    result.trackNumber = track.trackNumber;
+    result.mbTrackId = track.musicBrainzId ? jl::ns(*track.musicBrainzId) : nil;
+    result.duration = track.duration;
+    result.timestamp = track.timestamp;
+    result.submissionId = jl::ns(track.submissionId);
+    result.status = static_cast<ScrobbleTrackStatus>(track.status);
+    result.retryCount = track.retryCount;
+    result.lastError = track.lastError ? jl::ns(*track.lastError) : nil;
+    return result;
 }
 
-#pragma mark - Helpers
+- (jl::scrobble::Track)coreTrack {
+    jl::scrobble::Track track;
+    track.artist = jl::str(_artist);
+    track.title = jl::str(_title);
+    track.album = jl::optStr(_album);
+    track.albumArtist = jl::optStr(_albumArtist);
+    track.trackNumber = _trackNumber;
+    track.musicBrainzId = jl::optStr(_mbTrackId);
+    track.duration = _duration;
+    track.timestamp = _timestamp;
+    track.submissionId = jl::str(_submissionId);
+    track.status = static_cast<jl::scrobble::Track::Status>(_status);
+    track.retryCount = _retryCount;
+    track.lastError = jl::optStr(_lastError);
+    return track;
+}
+
+- (BOOL)isValid {
+    return self.coreTrack.isValid(static_cast<int64_t>([[NSDate date] timeIntervalSince1970]));
+}
 
 - (NSString *)deduplicationKey {
-    return [NSString stringWithFormat:@"%@|%@|%lld",
-            _artist ?: @"",
-            _title ?: @"",
-            _timestamp];
+    return jl::ns(self.coreTrack.deduplicationKey());
 }
 
 - (NSString *)displayDescription {
-    return [NSString stringWithFormat:@"%@ - %@", _artist ?: @"?", _title ?: @"?"];
+    return jl::ns(self.coreTrack.displayText());
 }
 
 #pragma mark - NSSecureCoding

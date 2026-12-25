@@ -75,6 +75,42 @@ TEST(writes_the_same_file) {
     }
 }
 
+// Each track's coded values, with references to other objects followed
+static NSArray<NSDictionary *> *codedTracks(NSData *data) {
+    NSDictionary *plist = [NSPropertyListSerialization propertyListWithData:data options:0 format:nil error:nil];
+    NSArray *objects = plist[@"$objects"];
+    // The type of a reference is private; its description ends with the index: "...{value = 7}"
+    id (^followed)(id) = ^id(id value) {
+        NSString *text = [value description];
+        NSRange at = [text rangeOfString:@"{value = "];
+        return at.length ? objects[[text substringFromIndex:NSMaxRange(at)].integerValue] : value;
+    };
+    NSMutableArray *tracks = [NSMutableArray array];
+    for (id object in objects) {
+        if (![object isKindOfClass:[NSDictionary class]] || !object[@"submissionId"]) continue;
+        NSMutableDictionary *values = [NSMutableDictionary dictionary];
+        for (NSString *key in object) values[key] = followed(object[key]);
+        values[@"$class"] = values[@"$class"][@"$classname"];
+        [tracks addObject:values];
+    }
+    return tracks;
+}
+
+// The queue keeps the core's tracks; ScrobbleTrack is only on the way to the file.
+TEST(writes_the_same_values_from_the_core) {
+    @autoreleasepool {
+        NSData *data = fixture();
+        NSMutableArray<ScrobbleTrack *> *tracks = [NSMutableArray array];
+        for (ScrobbleTrack *t in tracksIn(data)) [tracks addObject:[ScrobbleTrack trackWithCoreTrack:t.coreTrack]];
+        NSArray<NSDictionary *> *released = codedTracks(data);
+        CHECK_EQ(released.count, 3);
+        CHECK_EQ(released.firstObject.count, 13);           // twelve values and the class
+        CHECK([released.firstObject[@"artist"] isEqual:@"Vela Norn & Co"]);
+        CHECK([released.firstObject[@"$class"] isEqual:@"ScrobbleTrack"]);
+        CHECK([codedTracks(archived(tracks)) isEqual:released]);
+    }
+}
+
 TEST(round_trip_of_one_track) {
     @autoreleasepool {
         ScrobbleTrack *t = [[ScrobbleTrack alloc] initWithArtist:@"A" title:@"T" duration:180];

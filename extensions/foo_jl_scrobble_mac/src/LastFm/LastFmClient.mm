@@ -8,13 +8,15 @@
 #import "LastFmClient.h"
 #import "LastFmClient+Private.h"
 #import "LastFmCredentials.h"
-#import "LastFmRequestBuilder.h"
-#import "LastFmResponseParser.h"
 #import "../Core/ScrobbleTrack.h"
 #import "../Core/TopAlbum.h"
 #import "../Core/RecentTrack.h"
 #import "../Core/ScrobbleConfig.h"
+#import "../Core/CoreBridge.h"
+#include "common/Numbers.h"
 #include "scrobble/LastFmConstants.h"
+#include "scrobble/LastFmReply.h"
+#include "scrobble/LastFmRequest.h"
 #include "scrobble/StreakWalker.h"
 
 using namespace jl::scrobble;
@@ -29,6 +31,8 @@ using namespace jl::scrobble;
 @interface LastFmClient ()
 @property (nonatomic, strong) NSURLSession* urlSession;
 @end
+
+using LastFmReplyCompletion = void (^)(const jl::Json& response, NSError* _Nullable error);
 
 @implementation LastFmClient
 
@@ -59,80 +63,70 @@ using namespace jl::scrobble;
 
 #pragma mark - Request Execution
 
-- (void)executeSignedRequest:(NSDictionary<NSString*, NSString*>*)baseParams
-                  completion:(void(^)(NSDictionary* _Nullable response, NSError* _Nullable error))completion {
+/// Hands the reply or the error to `completion` on the main thread
+static void FinishRequest(NSData* data, NSError* error, LastFmReplyCompletion completion) {
+    LastFmReply::Reply reply;
+    if (!error) {
+        // Whatever the HTTP status was: Last.fm's error code is in the body
+        reply = LastFmReply::decode(std::string_view(static_cast<const char*>(data.bytes), data.length));
+        switch (reply.kind) {
+            case LastFmReply::Reply::Kind::Answer:
+                break;
+            case LastFmReply::Reply::Kind::ApiError:
+                error = LastFmMakeError((LastFmErrorCode)reply.errorCode, jl::ns(reply.message));
+                break;
+            case LastFmReply::Reply::Kind::NotJson:
+                // Foundation's own error for it: the text is shown, the code decides about a retry
+                error = [NSError errorWithDomain:NSCocoaErrorDomain
+                                            code:NSPropertyListReadCorruptError
+                                        userInfo:nil];
+                break;
+            case LastFmReply::Reply::Kind::NotAnObject:
+                error = LastFmMakeError(LastFmErrorOperationFailed, @"Invalid response");
+                break;
+        }
+    }
+
+    const jl::Json json = error ? jl::Json() : reply.json;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        completion(json, error);
+    });
+}
+
+- (void)executeSignedRequest:(LastFmRequest::Params)params
+                  completion:(LastFmReplyCompletion)completion {
 
     // Add common parameters
-    NSMutableDictionary* params = [baseParams mutableCopy];
-    params[@"api_key"] = @(LastFm::kApiKey);
-    params[@"format"] = @"json";
-
-    // Add signature
-    NSString* signature = [LastFmRequestBuilder signatureForParameters:params
-                                                                secret:@(LastFm::kApiSecret)];
-    params[@"api_sig"] = signature;
+    params["api_key"] = LastFm::kApiKey;
+    params["format"] = "json";
+    params["api_sig"] = LastFmRequest::signature(params, LastFm::kApiSecret);
 
     // Build POST request
     NSURL* url = [NSURL URLWithString:@(LastFm::kBaseUrl)];
     NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:url];
     request.HTTPMethod = @"POST";
-    request.HTTPBody = [[LastFmRequestBuilder postBodyFromParameters:params]
-                           dataUsingEncoding:NSUTF8StringEncoding];
+    const std::string body = LastFmRequest::formBody(params);
+    request.HTTPBody = [NSData dataWithBytes:body.data() length:body.size()];
     [request setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
     [request setValue:@"foo_scrobble_mac/1.0" forHTTPHeaderField:@"User-Agent"];
 
     // Execute
     [[_urlSession dataTaskWithRequest:request
                     completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
-        if (error) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                completion(nil, error);
-            });
-            return;
-        }
-
-        // Parse JSON response
-        NSError* jsonError = nil;
-        NSDictionary* json = [NSJSONSerialization JSONObjectWithData:data
-                                                             options:0
-                                                               error:&jsonError];
-        if (jsonError || ![json isKindOfClass:[NSDictionary class]]) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                completion(nil, jsonError ?: [NSError errorWithDomain:LastFmErrorDomain
-                                                                 code:LastFmErrorOperationFailed
-                                                             userInfo:@{NSLocalizedDescriptionKey: @"Invalid response"}]);
-            });
-            return;
-        }
-
-        // Check for API error
-        if (json[@"error"]) {
-            NSInteger errorCode = [json[@"error"] integerValue];
-            NSString* message = json[@"message"] ?: @"Unknown error";
-            NSError* apiError = LastFmMakeError((LastFmErrorCode)errorCode, message);
-            dispatch_async(dispatch_get_main_queue(), ^{
-                completion(nil, apiError);
-            });
-            return;
-        }
-
-        dispatch_async(dispatch_get_main_queue(), ^{
-            completion(json, nil);
-        });
+        FinishRequest(data, error, completion);
     }] resume];
 }
 
-- (void)executeUnsignedGETRequest:(NSDictionary<NSString*, NSString*>*)baseParams
-                       completion:(void(^)(NSDictionary* _Nullable response, NSError* _Nullable error))completion {
+- (void)executeUnsignedGETRequest:(LastFmRequest::Params)params
+                       completion:(LastFmReplyCompletion)completion {
     // Build URL with query parameters (no signing needed for public API methods)
-    NSMutableDictionary* params = [baseParams mutableCopy];
-    params[@"api_key"] = @(LastFm::kApiKey);
-    params[@"format"] = @"json";
+    params["api_key"] = LastFm::kApiKey;
+    params["format"] = "json";
 
     NSURLComponents* components = [NSURLComponents componentsWithString:@(LastFm::kBaseUrl)];
     NSMutableArray* queryItems = [NSMutableArray array];
-    for (NSString* key in params) {
-        [queryItems addObject:[NSURLQueryItem queryItemWithName:key value:params[key]]];
+    for (const auto& [key, value] : params) {
+        [queryItems addObject:[NSURLQueryItem queryItemWithName:jl::ns(key) value:jl::ns(value)]];
     }
     components.queryItems = queryItems;
 
@@ -142,58 +136,38 @@ using namespace jl::scrobble;
 
     [[_urlSession dataTaskWithRequest:request
                     completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
-        if (error) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                completion(nil, error);
-            });
-            return;
-        }
-
-        NSError* jsonError = nil;
-        NSDictionary* json = [NSJSONSerialization JSONObjectWithData:data
-                                                             options:0
-                                                               error:&jsonError];
-        if (jsonError || ![json isKindOfClass:[NSDictionary class]]) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                completion(nil, jsonError ?: [NSError errorWithDomain:LastFmErrorDomain
-                                                                 code:LastFmErrorOperationFailed
-                                                             userInfo:@{NSLocalizedDescriptionKey: @"Invalid response"}]);
-            });
-            return;
-        }
-
-        if (json[@"error"]) {
-            NSInteger errorCode = [json[@"error"] integerValue];
-            NSString* message = json[@"message"] ?: @"Unknown error";
-            NSError* apiError = LastFmMakeError((LastFmErrorCode)errorCode, message);
-            dispatch_async(dispatch_get_main_queue(), ^{
-                completion(nil, apiError);
-            });
-            return;
-        }
-
-        dispatch_async(dispatch_get_main_queue(), ^{
-            completion(json, nil);
-        });
+        FinishRequest(data, error, completion);
     }] resume];
+}
+
+static NSString* _Nullable UsernameIn(const jl::Json& response) {
+    const std::optional<std::string> name = LastFmReply::username(response);
+    return name ? jl::ns(*name) : nil;
+}
+
+static NSArray<TopAlbum*>* TopItemsIn(const jl::Json& response, const char* rootKey, const char* itemKey, bool asArtists) {
+    NSMutableArray<TopAlbum*>* items = [NSMutableArray array];
+    for (const ChartItem& item : LastFmReply::topItems(response, rootKey, itemKey, asArtists)) {
+        [items addObject:[TopAlbum albumWithItem:item]];
+    }
+    return items;
 }
 
 #pragma mark - Authentication
 
 - (void)requestAuthTokenWithCompletion:(LastFmTokenCompletion)completion {
-    NSDictionary* params = @{
-        @"method": @(LastFm::kMethodGetToken)
+    const LastFmRequest::Params params{
+        {"method", LastFm::kMethodGetToken}
     };
 
-    [self executeSignedRequest:params completion:^(NSDictionary* response, NSError* error) {
+    [self executeSignedRequest:params completion:^(const jl::Json& response, NSError* error) {
         if (error) {
             completion(nil, error);
             return;
         }
 
-        NSString* token = [LastFmResponseParser tokenFromResponse:response];
-        if (token) {
-            completion(token, nil);
+        if (const auto token = LastFmReply::token(response)) {
+            completion(jl::ns(*token), nil);
         } else {
             completion(nil, LastFmMakeError(LastFmErrorOperationFailed, @"No token in response"));
         }
@@ -202,20 +176,19 @@ using namespace jl::scrobble;
 
 - (void)requestSessionWithToken:(NSString*)token
                      completion:(LastFmSessionCompletion)completion {
-    NSDictionary* params = @{
-        @"method": @(LastFm::kMethodGetSession),
-        @"token": token
+    const LastFmRequest::Params params{
+        {"method", LastFm::kMethodGetSession},
+        {"token", jl::str(token)}
     };
 
-    [self executeSignedRequest:params completion:^(NSDictionary* response, NSError* error) {
+    [self executeSignedRequest:params completion:^(const jl::Json& response, NSError* error) {
         if (error) {
             completion(nil, error);
             return;
         }
 
-        LastFmSession* session = [LastFmSession sessionFromResponse:response];
-        if (session) {
-            completion(session, nil);
+        if (const auto session = LastFmReply::session(response)) {
+            completion([LastFmSession sessionWithCoreSession:*session], nil);
         } else {
             completion(nil, LastFmMakeError(LastFmErrorOperationFailed, @"Invalid session response"));
         }
@@ -226,7 +199,7 @@ using namespace jl::scrobble;
     NSString* urlString = [NSString stringWithFormat:@"%s?api_key=%s&token=%@",
                            LastFm::kAuthUrl,
                            LastFm::kApiKey,
-                           [LastFmRequestBuilder urlEncode:token]];
+                           jl::ns(LastFmRequest::encode(jl::str(token)))];
     return [NSURL URLWithString:urlString];
 }
 
@@ -236,12 +209,12 @@ using namespace jl::scrobble;
         return;
     }
 
-    NSDictionary* params = @{
-        @"method": @(LastFm::kMethodGetUserInfo),
-        @"sk": _session.sessionKey
+    const LastFmRequest::Params params{
+        {"method", LastFm::kMethodGetUserInfo},
+        {"sk", jl::str(_session.sessionKey)}
     };
 
-    [self executeSignedRequest:params completion:^(NSDictionary* response, NSError* error) {
+    [self executeSignedRequest:params completion:^(const jl::Json& response, NSError* error) {
         if (error) {
             // Check if session is invalid
             if (error.code == LastFmErrorInvalidSessionKey ||
@@ -254,7 +227,7 @@ using namespace jl::scrobble;
             return;
         }
 
-        completion(YES, [LastFmResponseParser usernameFromUserInfoResponse:response], nil);
+        completion(YES, UsernameIn(response), nil);
     }];
 }
 
@@ -264,20 +237,18 @@ using namespace jl::scrobble;
         return;
     }
 
-    NSDictionary* params = @{
-        @"method": @(LastFm::kMethodGetUserInfo),
-        @"sk": _session.sessionKey
+    const LastFmRequest::Params params{
+        {"method", LastFm::kMethodGetUserInfo},
+        {"sk", jl::str(_session.sessionKey)}
     };
 
-    [self executeSignedRequest:params completion:^(NSDictionary* response, NSError* error) {
+    [self executeSignedRequest:params completion:^(const jl::Json& response, NSError* error) {
         if (error) {
             completion(nil, nil, error);
             return;
         }
 
-        completion([LastFmResponseParser usernameFromUserInfoResponse:response],
-                   [LastFmResponseParser userImageURLFromUserInfoResponse:response],
-                   nil);
+        completion(UsernameIn(response), ScrobbleURL(LastFmReply::userImageUrl(response)), nil);
     }];
 }
 
@@ -287,16 +258,15 @@ using namespace jl::scrobble;
                     limit:(NSInteger)limit
                completion:(LastFmRecentTracksCompletion)completion {
     [self fetchRecentTracksPage:username from:0 to:0 page:1 limit:limit
-                     completion:^(NSArray *trackDicts, NSInteger totalPages, NSError *error) {
+                     completion:^(const jl::Json::Array &entries, NSInteger totalPages, NSError *error) {
         if (error) {
             completion(nil, error);
             return;
         }
         NSMutableArray<RecentTrack *> *tracks = [NSMutableArray array];
-        for (NSDictionary *dict in trackDicts) {
-            RecentTrack *track = [RecentTrack trackFromDictionary:dict];
-            if (track) {
-                [tracks addObject:track];
+        for (const jl::Json &entry : entries) {
+            if (const auto play = recentPlayFrom(entry)) {
+                [tracks addObject:[RecentTrack trackWithPlay:*play]];
             }
         }
         completion(tracks, nil);
@@ -441,16 +411,14 @@ using namespace jl::scrobble;
         return;
     }
 
-    NSDictionary* params = [LastFmRequestBuilder nowPlayingParamsForTrack:track
-                                                               sessionKey:_session.sessionKey];
-
-    [self executeSignedRequest:params completion:^(NSDictionary* response, NSError* error) {
+    [self executeSignedRequest:LastFmRequest::nowPlaying(track.coreTrack, jl::str(_session.sessionKey))
+                    completion:^(const jl::Json& response, NSError* error) {
         if (error) {
             completion(NO, error);
             return;
         }
 
-        completion([LastFmResponseParser nowPlayingConfirmedInResponse:response], nil);
+        completion(LastFmReply::confirmsNowPlaying(response), nil);
     }];
 }
 
@@ -467,24 +435,21 @@ using namespace jl::scrobble;
     }
 
     // Limit to max batch size
-    NSArray* batch = tracks;
-    if (batch.count > LastFm::kMaxScrobblesPerBatch) {
-        batch = [tracks subarrayWithRange:NSMakeRange(0, LastFm::kMaxScrobblesPerBatch)];
+    std::vector<Track> batch;
+    for (ScrobbleTrack* track in tracks) {
+        if (batch.size() == LastFm::kMaxScrobblesPerBatch) break;
+        batch.push_back(track.coreTrack);
     }
 
-    NSDictionary* params = [LastFmRequestBuilder scrobbleParamsForTracks:batch
-                                                              sessionKey:_session.sessionKey];
-
-    [self executeSignedRequest:params completion:^(NSDictionary* response, NSError* error) {
+    [self executeSignedRequest:LastFmRequest::scrobble(batch, jl::str(_session.sessionKey))
+                    completion:^(const jl::Json& response, NSError* error) {
         if (error) {
             completion(0, 0, error);
             return;
         }
 
-        NSInteger accepted = 0;
-        NSInteger ignored = 0;
-        [LastFmResponseParser scrobbleResponse:response accepted:&accepted ignored:&ignored];
-        completion(accepted, ignored, nil);
+        const LastFmReply::ScrobbleCounts counts = LastFmReply::scrobbleCounts(response);
+        completion(counts.accepted, counts.ignored, nil);
     }];
 }
 
@@ -500,23 +465,20 @@ using namespace jl::scrobble;
         return;
     }
 
-    NSDictionary* params = @{
-        @"method": @(LastFm::kMethodGetTopAlbums),
-        @"user": username,
-        @"period": period ?: @"7day",
-        @"limit": [NSString stringWithFormat:@"%ld", (long)MIN(limit, 50)]
+    const LastFmRequest::Params params{
+        {"method", LastFm::kMethodGetTopAlbums},
+        {"user", jl::str(username)},
+        {"period", jl::str(period ?: @"7day")},
+        {"limit", std::to_string(MIN(limit, 50))}
     };
 
-    [self executeUnsignedGETRequest:params completion:^(NSDictionary* response, NSError* error) {
+    [self executeUnsignedGETRequest:params completion:^(const jl::Json& response, NSError* error) {
         if (error) {
             completion(nil, error);
             return;
         }
 
-        completion([LastFmResponseParser topItemsFromResponse:response
-                                                      rootKey:@"topalbums"
-                                                      itemKey:@"album"
-                                                    asArtists:NO], nil);
+        completion(TopItemsIn(response, "topalbums", "album", false), nil);
     }];
 }
 
@@ -530,23 +492,20 @@ using namespace jl::scrobble;
         return;
     }
 
-    NSDictionary* params = @{
-        @"method": @(LastFm::kMethodGetTopArtists),
-        @"user": username,
-        @"period": period ?: @"7day",
-        @"limit": [NSString stringWithFormat:@"%ld", (long)MIN(limit, 50)]
+    const LastFmRequest::Params params{
+        {"method", LastFm::kMethodGetTopArtists},
+        {"user", jl::str(username)},
+        {"period", jl::str(period ?: @"7day")},
+        {"limit", std::to_string(MIN(limit, 50))}
     };
 
-    [self executeUnsignedGETRequest:params completion:^(NSDictionary* response, NSError* error) {
+    [self executeUnsignedGETRequest:params completion:^(const jl::Json& response, NSError* error) {
         if (error) {
             completion(nil, error);
             return;
         }
 
-        completion([LastFmResponseParser topItemsFromResponse:response
-                                                      rootKey:@"topartists"
-                                                      itemKey:@"artist"
-                                                    asArtists:YES], nil);
+        completion(TopItemsIn(response, "topartists", "artist", true), nil);
     }];
 }
 
@@ -560,23 +519,20 @@ using namespace jl::scrobble;
         return;
     }
 
-    NSDictionary* params = @{
-        @"method": @(LastFm::kMethodGetTopTracks),
-        @"user": username,
-        @"period": period ?: @"7day",
-        @"limit": [NSString stringWithFormat:@"%ld", (long)MIN(limit, 50)]
+    const LastFmRequest::Params params{
+        {"method", LastFm::kMethodGetTopTracks},
+        {"user", jl::str(username)},
+        {"period", jl::str(period ?: @"7day")},
+        {"limit", std::to_string(MIN(limit, 50))}
     };
 
-    [self executeUnsignedGETRequest:params completion:^(NSDictionary* response, NSError* error) {
+    [self executeUnsignedGETRequest:params completion:^(const jl::Json& response, NSError* error) {
         if (error) {
             completion(nil, error);
             return;
         }
 
-        completion([LastFmResponseParser topItemsFromResponse:response
-                                                      rootKey:@"toptracks"
-                                                      itemKey:@"track"
-                                                    asArtists:NO], nil);
+        completion(TopItemsIn(response, "toptracks", "track", false), nil);
     }];
 }
 
@@ -590,21 +546,21 @@ using namespace jl::scrobble;
     }
 
     // Request just 1 track to get total count from pagination info
-    NSDictionary* params = @{
-        @"method": @(LastFm::kMethodGetRecentTracks),
-        @"user": username,
-        @"from": [NSString stringWithFormat:@"%.0f", fromTimestamp],
-        @"limit": @"1"
+    const LastFmRequest::Params params{
+        {"method", LastFm::kMethodGetRecentTracks},
+        {"user", jl::str(username)},
+        {"from", jl::num::fixed(fromTimestamp, 0)},
+        {"limit", "1"}
     };
 
-    [self executeUnsignedGETRequest:params completion:^(NSDictionary* response, NSError* error) {
+    [self executeUnsignedGETRequest:params completion:^(const jl::Json& response, NSError* error) {
         if (error) {
             completion(0, error);
             return;
         }
 
         // Total count is in the @attr pagination info
-        completion([LastFmResponseParser totalFromRecentTracksResponse:response], nil);
+        completion(LastFmReply::totalTracks(response), nil);
     }];
 }
 
@@ -617,19 +573,19 @@ using namespace jl::scrobble;
         return;
     }
 
-    NSDictionary* params = @{
-        @"method": @(LastFm::kMethodGetAlbumInfo),
-        @"artist": artist,
-        @"album": album
+    const LastFmRequest::Params params{
+        {"method", LastFm::kMethodGetAlbumInfo},
+        {"artist", jl::str(artist)},
+        {"album", jl::str(album)}
     };
 
-    [self executeUnsignedGETRequest:params completion:^(NSDictionary* response, NSError* error) {
+    [self executeUnsignedGETRequest:params completion:^(const jl::Json& response, NSError* error) {
         if (error) {
             completion(nil, error);
             return;
         }
 
-        completion([LastFmResponseParser albumImageURLFromAlbumInfoResponse:response], nil);
+        completion(ScrobbleURL(LastFmReply::albumImageUrl(response)), nil);
     }];
 }
 
@@ -642,24 +598,20 @@ using namespace jl::scrobble;
         return;
     }
 
-    NSDictionary* params = @{
-        @"method": @(LastFm::kMethodGetTrackInfo),
-        @"artist": artist,
-        @"track": track
+    const LastFmRequest::Params params{
+        {"method", LastFm::kMethodGetTrackInfo},
+        {"artist", jl::str(artist)},
+        {"track", jl::str(track)}
     };
 
-    [self executeUnsignedGETRequest:params completion:^(NSDictionary* response, NSError* error) {
+    [self executeUnsignedGETRequest:params completion:^(const jl::Json& response, NSError* error) {
         if (error) {
             completion(nil, nil, error);
             return;
         }
 
-        NSString* albumName = nil;
-        NSURL* imageURL = nil;
-        [LastFmResponseParser trackInfoFromResponse:response
-                                          albumName:&albumName
-                                           imageURL:&imageURL];
-        completion(albumName, imageURL, nil);
+        const LastFmReply::TrackInfo info = LastFmReply::trackInfo(response);
+        completion(info.albumName ? jl::ns(*info.albumName) : nil, ScrobbleURL(info.imageUrl), nil);
     }];
 }
 
@@ -694,35 +646,34 @@ using namespace jl::scrobble;
                            to:(NSTimeInterval)toTimestamp
                          page:(NSInteger)page
                         limit:(NSInteger)limit
-                   completion:(void(^)(NSArray* _Nullable tracks, NSInteger totalPages, NSError* _Nullable error))completion {
+                   completion:(void(^)(const jl::Json::Array& entries, NSInteger totalPages, NSError* _Nullable error))completion {
 
     if (!username || username.length == 0) {
-        completion(nil, 0, LastFmMakeError(LastFmErrorInvalidParameters, @"Username required"));
+        completion({}, 0, LastFmMakeError(LastFmErrorInvalidParameters, @"Username required"));
         return;
     }
 
-    NSMutableDictionary* params = [NSMutableDictionary dictionary];
-    params[@"method"] = @(LastFm::kMethodGetRecentTracks);
-    params[@"user"] = username;
-    params[@"limit"] = [NSString stringWithFormat:@"%ld", (long)MIN(limit, 200)];
-    params[@"page"] = [NSString stringWithFormat:@"%ld", (long)page];
+    LastFmRequest::Params params{
+        {"method", LastFm::kMethodGetRecentTracks},
+        {"user", jl::str(username)},
+        {"limit", std::to_string(MIN(limit, 200))},
+        {"page", std::to_string(page)}
+    };
 
     if (fromTimestamp > 0) {
-        params[@"from"] = [NSString stringWithFormat:@"%.0f", fromTimestamp];
+        params["from"] = jl::num::fixed(fromTimestamp, 0);
     }
     if (toTimestamp > 0) {
-        params[@"to"] = [NSString stringWithFormat:@"%.0f", toTimestamp];
+        params["to"] = jl::num::fixed(toTimestamp, 0);
     }
 
-    [self executeUnsignedGETRequest:params completion:^(NSDictionary* response, NSError* error) {
+    [self executeUnsignedGETRequest:params completion:^(const jl::Json& response, NSError* error) {
         if (error) {
-            completion(nil, 0, error);
+            completion({}, 0, error);
             return;
         }
 
-        completion([LastFmResponseParser recentTrackDictsFromResponse:response],
-                   [LastFmResponseParser totalPagesFromRecentTracksResponse:response],
-                   nil);
+        completion(LastFmReply::recentTracks(response), LastFmReply::totalPages(response), nil);
     }];
 }
 
@@ -739,14 +690,14 @@ using namespace jl::scrobble;
 
     // Request just 1 track to check if any exist
     [self fetchRecentTracksPage:username from:fromTimestamp to:toTimestamp page:1 limit:1
-                     completion:^(NSArray* tracks, NSInteger totalPages, NSError* error) {
+                     completion:^(const jl::Json::Array& tracks, NSInteger totalPages, NSError* error) {
         if (error) {
             completion(NO, error);
             return;
         }
 
         // Ignore "now playing" entries (no timestamp)
-        completion([LastFmResponseParser containsActualScrobbles:tracks], nil);
+        completion(LastFmReply::containsActualScrobbles(tracks), nil);
     }];
 }
 

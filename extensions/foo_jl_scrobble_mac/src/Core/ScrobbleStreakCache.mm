@@ -63,14 +63,14 @@ using namespace jl::scrobble;
 
 - (BOOL)isValid {
     std::optional<std::string> storedTimezoneName;
-    if (_calculatedTimezone) storedTimezoneName = ScrobbleString(_calculatedTimezone.name);
+    if (_calculatedTimezone) storedTimezoneName = jl::str(_calculatedTimezone.name);
     return StreakCacheIsValid(ScrobbleWallTime(_calculatedAt),
                               *ScrobbleWallTime([NSDate date]),
                               std::chrono::duration<double>(scrobble_config::getStreakCacheDuration()),
                               ScrobbleWallTime(_todayMidnight),
                               *ScrobbleWallTime([self currentMidnight]),
                               storedTimezoneName,
-                              ScrobbleString([NSTimeZone localTimeZone].name));
+                              jl::str([NSTimeZone localTimeZone].name));
 }
 
 - (BOOL)needsMoreDiscovery {

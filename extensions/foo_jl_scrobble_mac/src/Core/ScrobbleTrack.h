@@ -2,12 +2,15 @@
 //  ScrobbleTrack.h
 //  foo_scrobble_mac
 //
-//  Track model for scrobbling
+//  Track model for scrobbling. The saved queue is an archive of this class:
+//  its name and coding keys are part of the file format.
 //
 
 #pragma once
 
 #import <Foundation/Foundation.h>
+
+#include "scrobble/Track.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -45,6 +48,9 @@ typedef NS_ENUM(NSInteger, ScrobbleTrackStatus) {
 - (instancetype)initWithArtist:(NSString *)artist
                          title:(NSString *)title
                       duration:(NSInteger)duration;
+
++ (instancetype)trackWithCoreTrack:(const jl::scrobble::Track &)track;
+- (jl::scrobble::Track)coreTrack;
 
 /// Check if track has valid required fields
 - (BOOL)isValid;

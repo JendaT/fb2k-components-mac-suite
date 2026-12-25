@@ -6,6 +6,7 @@
 //
 
 #import "LastFmSession.h"
+#import "../Core/CoreBridge.h"
 
 @implementation LastFmSession
 
@@ -23,29 +24,10 @@
     return self;
 }
 
-+ (instancetype)sessionFromResponse:(NSDictionary*)response {
-    // Response format: { "session": { "name": "...", "key": "...", "subscriber": 0/1 } }
-    NSDictionary* session = response[@"session"];
-    if (![session isKindOfClass:[NSDictionary class]]) {
-        return nil;
-    }
-
-    NSString* key = session[@"key"];
-    NSString* name = session[@"name"];
-    NSNumber* subscriber = session[@"subscriber"];
-
-    if (![key isKindOfClass:[NSString class]] || key.length == 0) {
-        return nil;
-    }
-    if (![name isKindOfClass:[NSString class]] || name.length == 0) {
-        return nil;
-    }
-
-    BOOL isSubscriber = [subscriber isKindOfClass:[NSNumber class]] && subscriber.boolValue;
-
-    return [[LastFmSession alloc] initWithSessionKey:key
-                                            username:name
-                                        isSubscriber:isSubscriber];
++ (instancetype)sessionWithCoreSession:(const jl::scrobble::Session&)session {
+    return [[LastFmSession alloc] initWithSessionKey:jl::ns(session.key)
+                                            username:jl::ns(session.username)
+                                        isSubscriber:session.isSubscriber];
 }
 
 - (BOOL)isValid {

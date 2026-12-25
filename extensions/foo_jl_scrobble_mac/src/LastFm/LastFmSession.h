@@ -9,6 +9,8 @@
 
 #import <Foundation/Foundation.h>
 
+#include "scrobble/Session.h"
+
 NS_ASSUME_NONNULL_BEGIN
 
 @interface LastFmSession : NSObject <NSSecureCoding, NSCopying>
@@ -29,8 +31,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (instancetype)init NS_UNAVAILABLE;
 
-/// Create from API response dictionary
-+ (nullable instancetype)sessionFromResponse:(NSDictionary*)response;
++ (instancetype)sessionWithCoreSession:(const jl::scrobble::Session&)session;
 
 /// Check if session appears valid (non-empty key)
 @property (nonatomic, readonly, getter=isValid) BOOL valid;
