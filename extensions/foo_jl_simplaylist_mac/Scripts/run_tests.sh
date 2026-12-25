@@ -63,7 +63,8 @@
 # (Tests/SimPlaylistViewListGoldenTests.mm) stay here as an ordinary suite.
 #
 # core/common and core/<component>, the shared C++ core, are the suite core_tests once the component has a folder there
-# (shared/scripts/core_tests.sh); a module or a TEST_DEPS file that has moved there comes from libcore.a.
+# (shared/scripts/core_tests.sh); a module or a TEST_DEPS file that has moved there comes from libcore.a. An
+# Objective-C++ suite has shared/mac's bridge, executor, clock and files as well.
 #
 # Usage: run_tests.sh [--coverage]
 #   --coverage  Recompile with llvm source coverage instead of sanitizers and
@@ -115,6 +116,20 @@ else
 fi
 
 core_begin "$OPT_FLAG" "${INSTRUMENT_FLAGS[@]}"
+
+# What src/Core uses of shared/mac, as a library, so that a suite takes only what it needs. MacServices.mm needs the SDK.
+MAC_DEFINE=-DJL_OBJC_PREFIX=foo_jl_simplaylist
+MAC_LIB="$TEST_BUILD_DIR/libmac.a"
+echo "==> Compiling shared/mac..."
+mac_objects=()
+for source in MacBridge.mm MacClock.cpp MacExecutor.mm MacFiles.cpp; do
+    mac_kind=()
+    [[ "$source" != *.mm ]] || mac_kind=(-x objective-c++ -fobjc-arc)
+    core_cxx ${mac_kind[@]+"${mac_kind[@]}"} -std=gnu++20 -mmacosx-version-min=12.0 "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
+        "$MAC_DEFINE" -c "$PROJECT_DIR/../../shared/mac/$source" -o "$TEST_BUILD_DIR/$source.o"
+    mac_objects+=("$TEST_BUILD_DIR/$source.o")
+done
+xcrun libtool -static -o "$MAC_LIB" "${mac_objects[@]}"
 
 # The values of a test file's "// <name>: <value> [<value>...]" lines.
 directive_values() {
@@ -361,8 +376,8 @@ for test_file in ${TEST_FILES[@]+"${TEST_FILES[@]}"}; do
     done
 
     if [[ "$test_file" == *.mm ]]; then
-        compile_flags=(-x objective-c++ -fobjc-arc)
-        link_flags=(-framework Foundation)
+        compile_flags=(-x objective-c++ -fobjc-arc "$MAC_DEFINE")
+        link_flags=(-framework Foundation -framework AppKit -Xlinker "$MAC_LIB")
     else
         compile_flags=()
         link_flags=()

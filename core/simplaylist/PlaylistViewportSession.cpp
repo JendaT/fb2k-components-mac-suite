@@ -568,7 +568,7 @@ bool PlaylistViewportSession::ownWindowUp() const {
 bool PlaylistViewportSession::openCached(const PlaylistRef &ref, size_t itemCount, const GroupSpec &spec,
                                          int32_t *outFreshness, std::optional<Parked> &arriving) {
     const uint64_t epoch = m_layouts.metadbEpoch();
-    const std::optional<CachedLayout> hit = m_layouts.lookup(ref, spec.key(), itemCount, epoch);
+    const std::optional<LayoutHit> hit = m_layouts.lookup(ref, spec.key(), itemCount, epoch);
     if (!hit) return false;
     *outFreshness = (int32_t)hit->freshness;
 

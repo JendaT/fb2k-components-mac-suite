@@ -1,5 +1,5 @@
 //
-//  CachedLayout.h
+//  LayoutHit.h
 //  foo_simplaylist_mac
 //
 //  What the layout cache answers for a playlist, and how that stands against the metadb: between the cache and the
@@ -26,7 +26,7 @@ constexpr uint64_t kNoMetadbEpoch = 0;
 // after that read, which wins when the epoch has moved too; or put at another epoch.
 enum class LayoutFreshness : uint8_t { Clean = 1, FromFile = 2, Marked = 3, OtherEpoch = 4 };
 
-struct CachedLayout {
+struct LayoutHit {
     GroupLayoutPtr layout;
     LayoutFreshness freshness = LayoutFreshness::FromFile;
     bool clean() const { return freshness == LayoutFreshness::Clean; }

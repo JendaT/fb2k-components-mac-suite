@@ -6,11 +6,12 @@
 //  written back as: core/simplaylist/tests/fixtures/layout-files.tsv and presets-json.tsv. GroupCacheCodecTests.mm and
 //  GroupPresetTests.mm hold the rules; this holds every answer to what was recorded.
 //
-// TEST_DEPS: src/Core/GroupCacheCodec.mm src/Core/GroupLayout.mm src/Core/SimPlaylistSettings.cpp src/Core/GroupPreset.mm
+// TEST_DEPS: src/Core/GroupCacheCodec.mm src/Core/GroupPreset.mm
 
 #import "../src/Core/GroupCacheCodec.h"
 #import "../src/Core/GroupPreset.h"
-#include "FixtureFile.h"
+#include "TestHarness.h"
+#include "simplaylist/tests/FixtureFile.h"
 
 namespace {
 
@@ -24,11 +25,13 @@ std::string bytes(NSData *data) { return std::string((const char *)data.bytes, d
 std::string utf8(NSString *text) { return bytes([text dataUsingEncoding:NSUTF8StringEncoding]); }
 
 // A list of numbers or of texts, each text in quotes.
-std::string listed(NSArray *values) {
+template <class T>
+std::string listed(const SharedList<T> &values) {
     std::string out;
-    for (id value in values) {
+    for (const T &value : values) {
         if (!out.empty()) out += ",";
-        out += [value isKindOfClass:[NSString class]] ? "\"" + utf8(value) + "\"" : number([value doubleValue]);
+        if constexpr (std::is_same_v<T, std::string>) out += "\"" + value + "\"";
+        else out += number((double)value);
     }
     return out;
 }

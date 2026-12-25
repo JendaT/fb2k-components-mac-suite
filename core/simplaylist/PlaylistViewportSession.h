@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "CachedLayout.h"
+#include "LayoutHit.h"
 #include "DetectionCore.h"
 #include "GroupLayout.h"
 #include "PlaylistChangeFlush.h"
@@ -139,7 +139,7 @@ public:
 class LayoutStore {
 public:
     virtual ~LayoutStore() = default;
-    virtual std::optional<CachedLayout> lookup(const PlaylistRef &ref, const std::string &specKey, size_t itemCount,
+    virtual std::optional<LayoutHit> lookup(const PlaylistRef &ref, const std::string &specKey, size_t itemCount,
                                                uint64_t epoch) = 0;
     virtual std::optional<double> staleAverageGroupSize(const PlaylistRef &ref) = 0;
     virtual void put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t validatedEpoch, uint64_t readMarks) = 0;

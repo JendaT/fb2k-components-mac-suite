@@ -41,7 +41,7 @@
 //  GuidTarget (PanelTargets.h), the real class, on the fake host.
 //
 
-#include "simplaylist/CachedLayout.h"
+#include "simplaylist/LayoutHit.h"
 #include "simplaylist/ColumnSort.h"
 #include "simplaylist/DisplayStyle.h"
 #include "simplaylist/FinderOpenDetector.h"
@@ -393,13 +393,13 @@ public:
 
     explicit RigLayouts(Shared &shared) : m_shared(shared) {}
 
-    std::optional<CachedLayout> lookup(const PlaylistRef &ref, const std::string &specKey, size_t itemCount,
+    std::optional<LayoutHit> lookup(const PlaylistRef &ref, const std::string &specKey, size_t itemCount,
                                        uint64_t epoch) override {
         const auto entry = m_shared.layouts.find(ref);
         if (entry == m_shared.layouts.end() || entry->second.specKey != specKey || entry->second.itemCount != itemCount) {
             return std::nullopt;
         }
-        CachedLayout hit;
+        LayoutHit hit;
         hit.layout = std::make_shared<const GroupLayout>(entry->second);
         const auto stamp = m_shared.stamps.find(ref);
         if (stamp == m_shared.stamps.end()) {
