@@ -29,13 +29,13 @@
 #include "TestHarness.h"
 #include "simplaylist/PanelCommands.h"
 #include "simplaylist/tests/FixtureFile.h"
+#include "simplaylist/tests/SearchOrderWorld.h"
+
+using namespace jl::simplaylist;
+using namespace order;
+using search::ShowOutcome;
 
 namespace {
-
-std::vector<std::string> g_trace;
-
-void note(const std::string &line) { g_trace.push_back(line); }
-void act(const std::string &line) { note("> " + line); }
 
 struct Timer {
     int64_t at;
@@ -44,7 +44,7 @@ struct Timer {
 std::vector<Timer> g_timers;
 int64_t g_now = 0;  // ms
 
-void afterOnTestClock(dispatch_time_t, int64_t delayMs, dispatch_block_t block) {
+void afterOnTestClock(int64_t delayMs, dispatch_block_t block) {
     g_timers.push_back({g_now + delayMs, [block copy]});
 }
 
@@ -118,8 +118,7 @@ void afterOnTestClock(dispatch_time_t, int64_t delayMs, dispatch_block_t block) 
 }
 @end
 
-// The controller itself, with the traced views in place of its own, its delays on the test's clock and its beeps written
-// down. Its other headers come first, so that nothing but the controller reads the replacements.
+// The controller itself, with the traced views in place of its own and its beeps written down. Its other headers come first, so that nothing but the controller reads the replacements.
 #import "../src/UI/SimPlaylistController.h"
 #import "../src/UI/SimPlaylistController+Binding.h"
 #import "../src/UI/SimPlaylistMenuSearch.h"
@@ -130,47 +129,16 @@ void afterOnTestClock(dispatch_time_t, int64_t delayMs, dispatch_block_t block) 
 #define JLSearchResultsView TracedResults
 #define JLSearchStripView TracedStrip
 #define NSBeep() note("beep")
-#define dispatch_time(base, delta) ((delta) / (int64_t)NSEC_PER_MSEC)
-#define dispatch_after(when, queue, block) afterOnTestClock(DISPATCH_TIME_NOW, (int64_t)(when), block)
 #include "../src/UI/JLSearchController.mm"
 #undef JLSearchBar
 #undef JLSearchResultsView
 #undef JLSearchStripView
 #undef NSBeep
-#undef dispatch_time
-#undef dispatch_after
 
 #pragma mark - The host
 
-using SearchSession::ItemType;
-using SearchSession::LayoutItem;
-using SearchSession::RowState;
-using SearchSession::Section;
 
 namespace {
-
-struct World {
-    SearchMode mode = SearchMode::Preview;
-    bool split = false;
-    bool browsing = true;
-    bool browserVisible = true;
-    size_t browserItems = 5;
-    size_t browserFocus = SIZE_MAX;
-    // What a session answers.
-    std::vector<std::string> sources = {"Library", "Radio Hub"};
-    InstantHits hits = InstantHits::Under;
-    bool ready = true;
-    bool delivered = false;  // results have come for the text
-    bool failed = false;     // and there is nothing to show
-    bool holdsShow = false;
-    SearchRowVerbs::Action verbAction = SearchRowVerbs::Action::PlayList;
-    int sessions = 0;
-    bool elementVisible = true;
-    PlaylistKind kind = PlaylistKind::Search;  // the Browser's, and the style stored for it
-    int64_t kindStyle = -1;
-    uint64_t content = 0;                      // changes with what the Browser holds
-};
-World g_world;
 
 NSView *g_browserView = nil;
 
@@ -186,202 +154,39 @@ size_t fakeBrowserItemCount() { return g_world.browserItems; }
 size_t fakeBrowserFocusItem() { return g_world.browserFocus; }
 void fakeSetBrowserFocusItem(size_t item) { g_world.browserFocus = item; }
 
-namespace jl::simplaylist::search {
-
-struct HostSession::Impl {
-    int number = 0;
-    std::function<void()> changed;
-    std::string text;
-    SearchSession::Mark mark;
-    bool holds = false;
-    bool split = g_world.split;
-    // The one Show, verb, settle or navigation that runs.
-    std::function<void(ShowOutcome, std::string)> done;
-    std::function<void(ShowOutcome, std::optional<size_t>, std::string)> navigated;
-    std::function<bool()> mayWrite;
-    bool settling = false;
-
-    std::string name() const { return "session " + std::to_string(number) + ": "; }
-};
-
-namespace {
-std::weak_ptr<HostSession::Impl> g_session;  // the last one opened
-}
-
-HostSession::HostSession(std::shared_ptr<Impl> impl) : m_impl(std::move(impl)) {}
-HostSession::~HostSession() { note(m_impl->name() + "close"); }
-
-std::shared_ptr<HostSession> openStandIn(std::function<void()> changed) {
-    auto impl = std::make_shared<HostSession::Impl>();
-    impl->number = ++g_world.sessions;
-    impl->changed = std::move(changed);
-    g_session = impl;
-    note(impl->name() + "open");
-    return std::make_shared<HostSession>(impl);
-}
-
-void HostSession::setText(const std::string &typed) {
-    note(m_impl->name() + "text \"" + typed + "\"");
-    if (LocalQuery::normalize(typed) == LocalQuery::normalize(m_impl->text)) return;
-    m_impl->text = typed;
-    m_impl->done = nullptr;
-    m_impl->navigated = nullptr;
-    m_impl->settling = false;
-    if (!m_impl->mark.chosen) m_impl->mark.source = 0;
-    g_world.delivered = false;
-}
-void HostSession::returnPressed(std::function<void(ShowOutcome, std::string)> done) {
-    note(m_impl->name() + "return, source " + std::to_string(m_impl->mark.source));
-    m_impl->done = std::move(done);
-    m_impl->navigated = nullptr;
-    m_impl->settling = false;
-}
-bool HostSession::showing() const { return m_impl->done || m_impl->navigated; }
-void HostSession::settle(std::function<bool()> mayWrite, std::function<void(ShowOutcome, std::string)> done) {
-    note(m_impl->name() + "settle, source " + std::to_string(m_impl->mark.source));
-    m_impl->mayWrite = std::move(mayWrite);
-    m_impl->done = std::move(done);
-    m_impl->settling = true;
-}
-void HostSession::cancelSettle() {
-    note(m_impl->name() + "cancel settle");
-    if (m_impl->settling) m_impl->done = nullptr;
-    m_impl->settling = false;
-}
-std::optional<size_t> HostSession::markedSource() const {
-    return m_impl->text.empty() ? std::nullopt : std::optional<size_t>(m_impl->mark.source);
-}
-bool HostSession::localMarked() const { return !m_impl->text.empty() && m_impl->mark.source == 0; }
-InstantHits HostSession::markedHits() const { return g_world.delivered ? g_world.hits : InstantHits::Pending; }
-bool HostSession::markedReady() const { return g_world.ready; }
-SearchRowVerbs::Plan HostSession::verbPlan(const LayoutItem &item, SearchRowVerbs::Verb) {
-    SearchRowVerbs::Plan plan;
-    if (!SearchSession::usable(item)) return plan;
-    plan.action = !g_world.browsing                   ? SearchRowVerbs::Action::Prompt
-                  : item.type == ItemType::ShowAll    ? SearchRowVerbs::Action::ShowAll
-                                                      : g_world.verbAction;
-    return plan;
-}
-void HostSession::rowVerb(const LayoutItem &item, SearchRowVerbs::Verb verb,
-                          std::function<void(ShowOutcome, std::string)> done) {
-    note(m_impl->name() + "row verb " + std::to_string((int)verb) + ", slot " + std::to_string(item.slot));
-    m_impl->done = std::move(done);
-    m_impl->navigated = nullptr;
-    m_impl->settling = false;
-}
-void HostSession::navigate(HostNavigation navigation,
-                           std::function<void(ShowOutcome, std::optional<size_t>, std::string)> done) {
-    note(m_impl->name() + "navigate to " + navigation.label);
-    m_impl->navigated = std::move(done);
-    m_impl->mayWrite = std::move(navigation.wanted);
-    m_impl->done = nullptr;
-    m_impl->settling = false;
-}
-void HostSession::cancelNavigation() {
-    note(m_impl->name() + "cancel navigation");
-    m_impl->navigated = nullptr;
-}
-bool HostSession::browserHoldsShow() { return m_impl->holds && g_world.holdsShow; }
-void HostSession::takeHold(HostSession &from) {
-    note(m_impl->name() + "take the hold of session " + std::to_string(from.m_impl->number));
-    m_impl->holds = from.m_impl->holds;
-    from.m_impl->holds = false;
-}
-bool HostSession::moveMark(int delta) {
-    const long to = (long)m_impl->mark.source + delta;
-    const bool moved = to >= 0 && to < (long)g_world.sources.size();
-    note(m_impl->name() + "move the mark by " + std::to_string(delta) + (moved ? "" : ", at the end"));
-    if (moved) m_impl->mark = {(size_t)to, true, m_impl->text};
-    return moved;
-}
-void HostSession::markSource(size_t source, bool chosen) {
-    note(m_impl->name() + "mark " + std::to_string(source) + (chosen ? ", chosen" : ""));
-    m_impl->mark = {source, chosen, m_impl->text};
-}
-SearchSession::Mark HostSession::mark() const { return m_impl->mark; }
-void HostSession::putBackMark(SearchSession::Mark mark) {
-    note(m_impl->name() + "put the mark back to " + std::to_string(mark.source));
-    m_impl->mark = std::move(mark);
-}
-void HostSession::openSettings(size_t source) { note(m_impl->name() + "open settings " + std::to_string(source)); }
-size_t HostSession::sourceCount() const { return g_world.sources.size(); }
-std::string HostSession::sourceNote(size_t) const { return {}; }
-bool HostSession::splitLocal() const { return m_impl->split; }
-HostLine HostSession::line(size_t source, bool toShow) const {
-    HostLine line;
-    line.visible = true;
-    line.marked = source == m_impl->mark.source;
-    line.text = g_world.sources[source] + (g_world.delivered ? ": 12" : "") + (line.marked && toShow ? ", to show" : "");
-    return line;
-}
-std::vector<LayoutItem> HostSession::layout() const {
-    std::vector<LayoutItem> items;
-    if (!g_world.delivered || m_impl->text.empty()) return items;
-    for (size_t source = 0; source < g_world.sources.size(); source++) {
-        LayoutItem header;
-        header.type = ItemType::SourceHeader;
-        header.source = source;
-        header.text = g_world.sources[source];
-        items.push_back(header);
-        for (uint32_t slot = 0; slot < 2; slot++) {
-            LayoutItem row;
-            row.source = source;
-            row.section = Section::Tracks;
-            row.slot = slot;
-            items.push_back(row);
-        }
-        LayoutItem all;
-        all.type = ItemType::ShowAll;
-        all.source = source;
-        all.text = "Show all";
-        items.push_back(all);
-    }
-    return items;
-}
-std::optional<SearchSession::RowData> HostSession::rowAt(const LayoutItem &item) const {
-    if (item.type != ItemType::Row) return std::nullopt;
-    SearchSession::RowData row;
-    row.id = std::to_string(item.source) + "." + std::to_string(item.slot);
-    row.title = "Track " + row.id;
-    return row;
-}
-bool HostSession::hasSomethingToShow() const { return g_world.delivered && !g_world.failed; }
-bool HostSession::stillUsable(const LayoutItem &) const { return g_world.delivered; }
-size_t HostSession::heldRows(size_t, SearchSession::EntityKind) const { return 2; }
-std::optional<HostDragTrack> HostSession::dragTrack(const LayoutItem &item) const {
-    if (!g_world.delivered || item.type != ItemType::Row) return std::nullopt;
-    HostDragTrack track;
-    track.id = std::to_string(item.source) + "." + std::to_string(item.slot);
-    track.location = item.slot == 0 ? "file:///Music/one.flac" : "file:///Music/\xFF.flac";
-    track.subsong = item.slot;
-    track.kind = "track";
-    track.providerGuid = "{a source}";
-    return track;
-}
-
-}  // namespace jl::simplaylist::search
-
 namespace simplaylist {
 
 std::shared_ptr<search::HostSession> search::openSearchSession(std::function<void()> changed) {
-    return jl::simplaylist::search::openStandIn(std::move(changed));
+    return openStandIn(std::move(changed));
 }
 
-SearchMode loadSearchMode() { return g_world.mode; }
-void storeSearchMode(SearchMode mode) {
-    note("store search mode " + std::to_string((int)mode));
-    g_world.mode = mode;
+jl::SettingsStore &hostSettings() {
+    static order::WorldSettings settings;
+    return settings;
 }
-bool loadSearchSplitLocal() { return g_world.split; }
-void storeSearchSplitLocal(bool split) {
-    note(std::string("store split ") + (split ? "on" : "off"));
-    g_world.split = split;
-}
-int64_t loadKindStyle(PlaylistKind) { return g_world.kindStyle; }
-DisplayStyle loadDisplayStyle() { return DisplayStyle(0); }
-void storeDisplayStyleKeyWrite(const DisplayStyleKeyWrite &write) {
-    note("store display style");
-    g_world.kindStyle = write.value;
+// The main queue, and timers on the test's clock.
+class TestClockExecutor final : public jl::Executor {
+public:
+    bool onMain() const override { return true; }
+    void postMain(jl::Task task) override {
+        dispatch_async(dispatch_get_main_queue(), ^{ task(); });
+    }
+    jl::TimerToken after(jl::Millis delay, jl::Task task, jl::WhileTracking) override {
+        auto live = std::make_shared<jl::Task>(std::move(task));
+        afterOnTestClock(delay.count(), ^{
+            if (*live) (*live)();
+        });
+        return jl::TimerToken([live] { *live = nullptr; });
+    }
+    void post(jl::Priority, jl::Task) override { std::abort(); }
+    std::shared_ptr<jl::Lane> makeLane(std::string, jl::Priority, int) override { std::abort(); }
+    jl::TimerToken every(jl::Millis, jl::Millis, jl::Task, jl::WhileTracking) override { std::abort(); }
+    jl::TimerToken atWall(jl::WallTime, jl::Task) override { std::abort(); }
+    void parallelFor(size_t, const std::function<void(size_t)> &) override { std::abort(); }
+};
+jl::Executor &hostExecutor() {
+    static TestClockExecutor executor;
+    return executor;
 }
 NSArray *dragTrackEntities(NSString *source, NSString *kind, NSArray<NSString *> *locations, const std::vector<uint32_t> &subsongs,
                            NSArray<NSString *> *ids) {
@@ -514,8 +319,6 @@ void advance(int64_t ms) {
     g_now = until;
 }
 
-std::shared_ptr<HostSession::Impl> session() { return simplaylist::search::g_session.lock(); }
-
 void type(const Element &element, const char *text) {
     act(std::string("type \"") + text + "\"");
     TracedBar *bar = element.bar();
@@ -531,38 +334,13 @@ void deliver(int times = 1) {
     settleMain();
 }
 
-const char *outcomeName(ShowOutcome outcome) {
-    static const char *const names[] = {"Shown", "Held",   "NoMatches", "Failed", "Refused",
-                                        "Nothing", "Played", "Queued",    "NoPanel"};
-    return names[(int)outcome];
-}
-
 void finish(ShowOutcome outcome, const char *message = "") {
-    const std::shared_ptr<HostSession::Impl> now = session();
-    const auto done = std::exchange(now->done, nullptr);
-    if (!done) {
-        act("nothing runs");
-        return;
-    }
-    if (std::exchange(now->settling, false) && outcome == ShowOutcome::Shown && !now->mayWrite()) {
-        outcome = ShowOutcome::Nothing;
-    }
-    if (outcome == ShowOutcome::Shown) now->holds = g_world.holdsShow = true;
-    act(std::string("ends: ") + outcomeName(outcome));
-    done(outcome, message);
+    endShow(outcome, message);
     settleMain();
 }
 
 void finishNavigation(ShowOutcome outcome, std::optional<size_t> place, const char *message = "") {
-    const std::shared_ptr<HostSession::Impl> now = session();
-    const auto done = std::exchange(now->navigated, nullptr);
-    if (!done) {
-        act("no navigation runs");
-        return;
-    }
-    if (outcome == ShowOutcome::Shown) now->holds = g_world.holdsShow = true;
-    act(std::string("navigation ends: ") + outcomeName(outcome) + (now->mayWrite() ? "" : ", not wanted any more"));
-    done(outcome, place, message);
+    endNavigation(outcome, place, message);
     settleMain();
 }
 
@@ -950,17 +728,17 @@ int main() {
             settleMain();
             act("the menu: split");
             element.strip().onMenuItem((NSInteger)SearchStripCommand::SplitLocal);
-            settingsChange();
+            settleMain();
             CHECK(element.bar().hasFocus, "the field has the focus");
             deliver();
             act("the menu: Instant");
             element.strip().onMenuItem((NSInteger)SearchStripCommand::Instant);
-            settingsChange();
+            settleMain();
             advance(300);
             finish(ShowOutcome::Shown);
             act("the menu: Preview");
             element.strip().onMenuItem((NSInteger)SearchStripCommand::Preview);
-            settingsChange();
+            settleMain();
             act("the menu: Preferences");
             element.strip().onMenuItem((NSInteger)SearchStripCommand::Preferences);
         });

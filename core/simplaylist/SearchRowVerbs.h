@@ -17,7 +17,7 @@
 //  A track verb needs no resolve when every row it takes has a handle (Local's); otherwise the rows go through
 //  resolve() as track refs, in order.
 //
-//  Users: Integration/SourceHost.mm (HostSession::verbPlan, rowVerb and dragTrack) and UI/JLSearchController.mm. Tested by
+//  Users: Integration/SourceHost.mm (HostSession::verbPlan, rowVerb and dragTrack) and SearchElementModel.cpp. Tested by
 //  tests/SearchRowVerbsTests.cpp; compiled as plain C++ by Scripts/check_sdk_free.sh.
 //
 //  Header-only, no SDK and no Foundation.
