@@ -42,7 +42,7 @@ bool IntakeView::mayHaveRecord(std::string_view path, ViewScratch &scratch) cons
     // ASCII: normalizePath composes nothing, and copies only
     // a folder that is not already normal.
     std::string_view headKey;
-    if (normalizePath(head, scratch.normalized, headKey) != PathStatus::Ok) return true;
+    if (normalizePath(head, scratch.normalized, headKey, path::Style::Posix) != PathStatus::Ok) return true;
     // A mount point below the folder may give the row another alias.
     if (aliases_->hasMountBelow(headKey)) return true;
     // `headKey` views `path` or scratch.normalized, never scratch.aliased.

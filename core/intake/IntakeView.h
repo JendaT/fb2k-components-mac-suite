@@ -87,6 +87,8 @@ public:
     const std::shared_ptr<const MountAliases> &aliasesPtr() const { return aliases_; }
     const LibraryIndex &library() const { return *library_; }
     const std::shared_ptr<const LibraryIndex> &libraryPtr() const { return library_; }
+    // How the paths of its rows are written.
+    path::Style style() const { return style_; }
     bool isInert() const { return !inertReason_.empty(); }
     const std::string &inertReason() const { return inertReason_; }
     // No row can be decorated: decorate() may skip the batch.

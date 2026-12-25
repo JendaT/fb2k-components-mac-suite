@@ -193,7 +193,8 @@ struct RunSummary {
     std::vector<std::string> reverted;  // resume: ids that ended approved again (failures)
 };
 
-RunSummary summarizeRun(CliCommand command, const std::vector<MutationRoot> &roots, const EnvelopeResult &envelope);
+RunSummary summarizeRun(CliCommand command, const std::vector<MutationRoot> &roots, const EnvelopeResult &envelope,
+                        jl::path::Style style = jl::path::kNative);
 
 // The tooltip and console text of a reverted root (after "resume: ").
 extern const char *const kResumeRevertedText;

@@ -70,12 +70,12 @@ const MountEntry *mountHolding(std::string_view path, const std::vector<MountEnt
     // Both sides as IntakePath keys (NFC), as MountAliases::build does: an
     // NFD mount point must still hold the NFC spelling of a path under it.
     std::string pathKey;
-    if (normalizePath(path, pathKey) != PathStatus::Ok) return nullptr;
+    if (normalizePath(path, pathKey, path::Style::Posix) != PathStatus::Ok) return nullptr;
     const MountEntry *best = nullptr;
     size_t bestLength = 0;
     std::string point;
     for (const MountEntry &m : mounts) {
-        if (normalizePath(m.mountPoint, point) != PathStatus::Ok) continue;
+        if (normalizePath(m.mountPoint, point, path::Style::Posix) != PathStatus::Ok) continue;
         size_t length = 0;
         if (isKeyUnder(pathKey, point, true)) {
             length = point.size();

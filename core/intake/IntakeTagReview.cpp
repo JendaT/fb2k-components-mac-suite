@@ -405,9 +405,9 @@ bool parseEntry(const Json &d, TagRelease &r, std::string &error, size_t &skippe
     return true;
 }
 
-std::string pathKey(std::string_view path) {
+std::string pathKey(std::string_view path, path::Style style) {
     std::string out;
-    return normalizePath(path, out) == PathStatus::Ok ? out : std::string(path);
+    return normalizePath(path, out, style) == PathStatus::Ok ? out : std::string(path);
 }
 
 std::string lastComponent(const std::string &path) {
@@ -613,7 +613,7 @@ const TagTrack *TagRelease::trackAt(std::string_view path) const {
     return nullptr;
 }
 
-TagsParseResult parseTagsReply(const Json &json, const TagReleaseRef &want) {
+TagsParseResult parseTagsReply(const Json &json, const TagReleaseRef &want, path::Style style) {
     TagsParseResult out;
     if (!isArray(&json)) {
         out.error = json.isNull() ? "tags data is null" : "tags data is not an array";
@@ -630,10 +630,10 @@ TagsParseResult parseTagsReply(const Json &json, const TagReleaseRef &want) {
             if (getString(e->find("id"), id) && id == want.id) matches.push_back(e);
         }
     } else if (!want.releaseDir.empty()) {
-        const std::string key = pathKey(want.releaseDir);
+        const std::string key = pathKey(want.releaseDir, style);
         for (const Json *e : entries) {
             std::string dir;
-            if (getString(e->find("release_dir"), dir) && pathKey(dir) == key) matches.push_back(e);
+            if (getString(e->find("release_dir"), dir) && pathKey(dir, style) == key) matches.push_back(e);
         }
         if (matches.empty() && entries.size() == 1) matches = entries;
     } else {

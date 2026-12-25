@@ -94,12 +94,33 @@
 JL_COMPONENT_BEGIN(intake)
 
 // One file event, with FSEvents' flags (IntakeAutoScan fsevent) whatever the
-// system.
+// system. What the handler and the auto-scan need of them:
+//  - A folder that was renamed, moved or removed has kItemIsDir, also when it
+//    is no longer there to be looked at: without it the event counts as a
+//    file's, and the sidecars that went with the folder go unnoticed.
+//  - A rename is an event for the old name and one for the new, each with
+//    kItemRenamed; the name on the other side of a watched folder has none.
+//  - A file has kItemIsFile. kItemCreated without kItemModified, kItemRenamed,
+//    kItemRemoved or kItemCloned says it is still being written, and holds the
+//    auto-scan until an event with one of those comes for it.
+//  - Events lost: kMustScanSubDirs, with the folder they were lost under or
+//    with no path. The auto-scan takes it for new music there.
 struct WatchEvent {
     std::string path;  // empty: the event had none
     uint32_t flags = 0;
+    // Ids rise in the order things happened and come from the counter that
+    // LoaderSettings::currentEventId and the auto-scan's mutes read: what
+    // happened before a reading has an id up to it, what happens after it a
+    // higher one, however late the event is sent.
     WatchEventId id = 0;
 };
+
+// The flags of the one event, without a path, that a stream sends first when
+// it can't replay what happened since `since`: everything may have changed
+// (the handler gets a rescan), but nothing is known to have arrived, so the
+// auto-scan passes it over like the mounting of a volume. A stream from
+// kWatchSinceNow sends none.
+inline constexpr uint32_t kNoHistoryFlags = fsevent::kMount;
 
 // Sends events until it is destroyed.
 struct WatchStream {
@@ -110,7 +131,9 @@ struct WatchStream {
 
 struct WatchStreams {
     virtual ~WatchStreams() = default;
-    // Watches every folder of `paths` with all below it, from `since` on.
+    // Watches every folder of `paths` with all below it, from `since` on: it
+    // replays what happened after that id, or watches already when it sends
+    // the event of kNoHistoryFlags.
     // Null when that fails, with what in `error`. It runs on the watcher's
     // lane and may take long there; so do the stream's flush() and its end.
     // `onEvents` may be called on any thread, and once more after the end.

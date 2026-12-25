@@ -196,7 +196,7 @@ static void testHostAndNfd() {
     const std::string nfc = kDump + "Caf\xC3\xA9";
     const std::string nfd = kDump + "Cafe\xCC\x81";
     MutationOutcome n = summarizeMutation(CliCommand::Approve, {root("itk_0000000b", nfc)},
-                                          env(CliOutcome::Failed, Json(), {err("E_BAD_STATUS", "cannot approve", nfd)}));
+                                          env(CliOutcome::Failed, Json(), {err("E_BAD_STATUS", "cannot approve", nfd)}), {}, kPosix);
     CHECK(errorFor(n, "itk_0000000b") == "approve: Not allowed in the current state: cannot approve",
           "folders compare as normalized keys");
 

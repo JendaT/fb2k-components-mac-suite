@@ -66,7 +66,7 @@ bool underShare(std::string_view key, std::string_view share) {
 }
 
 bool readAndParse(SidecarFileAccess &fs, const std::string &path, std::vector<SidecarFile> &files, std::string &docId,
-                  bool &isVirtual, jl::Error &error, bool &missing) {
+                  bool &isVirtual, jl::Error &error, bool &missing, path::Style style) {
     missing = false;
     for (int attempt = 0; attempt < 2; attempt++) {
         std::string contents;
@@ -79,7 +79,7 @@ bool readAndParse(SidecarFileAccess &fs, const std::string &path, std::vector<Si
             if (error.kind == jl::ErrorKind::Unreachable) return false;  // no retry on a share that is gone
             continue;
         }
-        if (parseSidecarFiles(contents, files, &docId, &isVirtual)) return true;
+        if (parseSidecarFiles(contents, files, &docId, &isVirtual, style)) return true;
         error = {};
     }
     return false;
@@ -87,7 +87,8 @@ bool readAndParse(SidecarFileAccess &fs, const std::string &path, std::vector<Si
 
 } // anonymous namespace
 
-bool parseSidecarFiles(std::string_view json, std::vector<SidecarFile> &files, std::string *docId, bool *isVirtual) {
+bool parseSidecarFiles(std::string_view json, std::vector<SidecarFile> &files, std::string *docId, bool *isVirtual,
+                       path::Style style) {
     files.clear();
     if (docId) docId->clear();
     if (isVirtual) *isVirtual = false;
@@ -99,7 +100,7 @@ bool parseSidecarFiles(std::string_view json, std::vector<SidecarFile> &files, s
     files.reserve(list->asArray()->size());
     for (const Json &entry : *list->asArray()) {
         const std::string *path = stringOf(entry.find("path"));
-        if (!path || !isSafeRelativePath(*path)) {
+        if (!path || !isSafeRelativePath(*path, style)) {
             files.clear();
             return false;
         }
@@ -127,10 +128,10 @@ bool readPlacedRootFiles(const IntakeRecord &record, SidecarFileAccess &fs, Plac
     jl::Error err;
     bool missing = false;
     std::string path = pathInFolder(record.rootPath, namedSidecarName(record.id), style);
-    bool read = readAndParse(fs, path, files, docId, isVirtual, err, missing);
+    bool read = readAndParse(fs, path, files, docId, isVirtual, err, missing, style);
     if (!read && missing) {
         path = pathInFolder(record.rootPath, ".intake.json", style);
-        read = readAndParse(fs, path, files, docId, isVirtual, err, missing);
+        read = readAndParse(fs, path, files, docId, isVirtual, err, missing, style);
     }
     if (readError) *readError = err;
     if (!read) {
@@ -181,12 +182,12 @@ const char *swapSkipText(SwapSkip skip) {
 std::int64_t matchSidecarFile(const PlacedRootFiles &root, std::string_view itemKey) {
     if (root.rootKey.empty() || itemKey.empty()) return -1;
     std::string normalizedItem;
-    if (normalizePath(itemKey, normalizedItem) != PathStatus::Ok) return -1;
+    if (normalizePath(itemKey, normalizedItem, path::Style::Posix) != PathStatus::Ok) return -1;
     std::string joined;
     std::string normalized;
     for (size_t i = 0; i < root.files.size(); i++) {
         joined = joinPath(root.rootKey, root.files[i].path);
-        if (normalizePath(joined, normalized) != PathStatus::Ok) continue;
+        if (normalizePath(joined, normalized, path::Style::Posix) != PathStatus::Ok) continue;
         if (normalized == normalizedItem) return static_cast<std::int64_t>(i);
     }
     return -1;
@@ -347,7 +348,7 @@ void noteLinkForm(PlaylistLinkForms &forms, const std::vector<MountAliases::Link
         return;
     }
     std::string_view key;
-    if (normalizePath(path, buffer, key) != PathStatus::Ok) return;
+    if (normalizePath(path, buffer, key, path::Style::Posix) != PathStatus::Ok) return;
     const MountAliases::LinkEntry *holder = nullptr;     // byte-exact, as rewrite() matches
     const MountAliases::LinkEntry *caseHolder = nullptr; // only ignoring ASCII case
     for (const MountAliases::LinkEntry &link : links) {
@@ -412,7 +413,7 @@ LinkForm linkFormFor(const std::vector<std::string> &candidates, const std::vect
 std::string linkSpellingFor(const PlaylistLinkForms &forms, const std::string &path) {
     if (forms.items.empty()) return path;
     std::string key;
-    if (normalizePath(path, key) != PathStatus::Ok) return path;
+    if (normalizePath(path, key, path::Style::Posix) != PathStatus::Ok) return path;
     auto found = forms.items.find(key);
     return found == forms.items.end() ? path : found->second;
 }

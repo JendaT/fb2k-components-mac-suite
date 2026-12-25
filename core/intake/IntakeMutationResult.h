@@ -60,6 +60,7 @@
 #pragma once
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 #include <string>
 #include <utility>
@@ -94,6 +95,7 @@ struct MutationOutcome {
 // `displayName` replaces cliCommandName(command) in the texts and the
 // console line when given ("execute dry run", B8).
 MutationOutcome summarizeMutation(CliCommand command, const std::vector<MutationRoot> &roots,
-                                  const EnvelopeResult &envelope, const std::string &displayName = std::string());
+                                  const EnvelopeResult &envelope, const std::string &displayName = std::string(),
+                                  path::Style style = path::kNative);
 
 JL_COMPONENT_END

@@ -82,14 +82,14 @@ enum class PathStatus {
 // normalised and returned as Ok with its bytes otherwise unchanged, so an
 // exact byte match remains possible. For the byte A9 see composed().
 //
-// The style is Posix unless the caller names another, because most callers
-// know only paths from "/".
+// There is no default style: a path of the other one is Relative, which most
+// callers pass over without a word.
 PathStatus normalizePath(std::string_view input, std::string &buffer, std::string_view &out,
-                         path::Style style = path::Style::Posix);
+                         path::Style style);
 
 // Convenience overload that always copies the result into `out` (cleared on
 // any status other than Ok).
-PathStatus normalizePath(std::string_view input, std::string &out, path::Style style = path::Style::Posix);
+PathStatus normalizePath(std::string_view input, std::string &out, path::Style style);
 
 // A key of normalizePath() written as the style writes paths: with "\" on
 // Windows, unchanged otherwise.

@@ -63,7 +63,7 @@ static IntakeRecord makeRecord(const Root &root, const MountAliases &aliases) {
     r.id = root.id;
     r.rootPath = root.path;
     std::string normalized;
-    normalizePath(root.path, normalized);
+    normalizePath(root.path, normalized, kPosix);
     r.rootKey = aliases.rewritten(normalized);  // the loader's applyMountAliases
     r.status = root.status;
     r.statusText = intakeStatusName(root.status);
@@ -208,7 +208,7 @@ static void testLastRow() {
 // The lookup with no folder test: full normalisation, alias, snapshot.
 static const IntakeRecord *slowRecordFor(const IntakeView &view, const std::string &path) {
     std::string key;
-    if (normalizePath(path, key) != PathStatus::Ok) return nullptr;
+    if (normalizePath(path, key, kPosix) != PathStatus::Ok) return nullptr;
     return view.snapshot().lookupKey(view.aliases().rewritten(key));
 }
 

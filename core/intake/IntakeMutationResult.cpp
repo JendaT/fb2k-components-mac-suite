@@ -17,9 +17,9 @@ namespace {
 
 const char *const kJoin = " \xC2\xB7 ";  // " U+00B7 "
 
-std::string pathKey(const std::string &path) {
+std::string pathKey(const std::string &path, path::Style style) {
     std::string normalized;
-    if (normalizePath(path, normalized) == PathStatus::Ok) return normalized;
+    if (normalizePath(path, normalized, style) == PathStatus::Ok) return normalized;
     return path;
 }
 
@@ -52,7 +52,7 @@ bool namesId(const std::string &msg, const std::string &id) {
 } // anonymous namespace
 
 MutationOutcome summarizeMutation(CliCommand command, const std::vector<MutationRoot> &roots,
-                                  const EnvelopeResult &envelope, const std::string &displayName) {
+                                  const EnvelopeResult &envelope, const std::string &displayName, path::Style style) {
     MutationOutcome out;
     const std::string name = displayName.empty() ? std::string(cliCommandName(command)) : displayName;
     const CliOutcome outcome = envelope.outcome;
@@ -75,7 +75,7 @@ MutationOutcome summarizeMutation(CliCommand command, const std::vector<Mutation
         if (inData.count(roots[i].id)) {
             out.succeeded.push_back(roots[i].id);
         } else {
-            failed.push_back({i, pathKey(roots[i].rootPath), std::string()});
+            failed.push_back({i, pathKey(roots[i].rootPath, style), std::string()});
         }
     }
 
@@ -101,7 +101,9 @@ MutationOutcome summarizeMutation(CliCommand command, const std::vector<Mutation
         std::vector<bool> placed(envelope.errors.size(), false);
         std::vector<std::string> targetKeys;
         targetKeys.reserve(roots.size());
-        for (const MutationRoot &r : roots) targetKeys.push_back(r.targetPath.empty() ? std::string() : pathKey(r.targetPath));
+        for (const MutationRoot &r : roots) {
+            targetKeys.push_back(r.targetPath.empty() ? std::string() : pathKey(r.targetPath, style));
+        }
         auto hasTarget = [&roots, &targetKeys](size_t index, const std::string &path, const std::string &key) {
             const MutationRoot &r = roots[index];
             return !r.targetPath.empty() && (targetKeys[index] == key || r.targetPath == path);
@@ -127,7 +129,7 @@ MutationOutcome summarizeMutation(CliCommand command, const std::vector<Mutation
                 // 1c. a path that is a named root's target folder: the first
                 // failed root with that target and no error yet, else the
                 // last one; never broadcast. The path stays in the text.
-                const std::string key = pathKey(e.path);
+                const std::string key = pathKey(e.path, style);
                 for (size_t r = 0; r < roots.size() && !placed[i]; r++) placed[i] = hasTarget(r, e.path, key);
                 if (!placed[i]) continue;
                 FailedRoot *target = nullptr;
@@ -170,7 +172,7 @@ MutationOutcome summarizeMutation(CliCommand command, const std::vector<Mutation
             if (e.hasPath && !e.path.empty()) {
                 // 2. a folder: the first failed root there without an error,
                 // else the last one there.
-                const std::string key = pathKey(e.path);
+                const std::string key = pathKey(e.path, style);
                 FailedRoot *last = nullptr;
                 for (FailedRoot &f : failed) {
                     if (f.key != key && roots[f.index].rootPath != e.path) continue;

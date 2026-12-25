@@ -262,7 +262,7 @@ PathStatus normalizePath(std::string_view input, std::string &out, path::Style s
 
 std::string_view parentKey(std::string_view key) {
     size_t root = 0;  // the length of a drive's or share's root
-    if (key.size() > 2 && key[1] == ':' && key[2] == '/') {
+    if (key.size() > 2 && isAlpha(key[0]) && key[1] == ':' && key[2] == '/') {
         root = 3;
     } else if (key.size() > 2 && key[0] == '/' && key[1] == '/') {
         const size_t share = key.find('/', 2);

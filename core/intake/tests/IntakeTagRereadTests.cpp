@@ -32,7 +32,7 @@ const std::string kNfd = "E\xCC\x81te\xCC\x81";
 TagKeyFunction keyWith(std::shared_ptr<const MountAliases> aliases) {
     return [aliases](std::string_view path, std::string &key) {
         std::string normal;
-        if (normalizePath(path, normal) != PathStatus::Ok) return false;
+        if (normalizePath(path, normal, kPosix) != PathStatus::Ok) return false;
         key = aliases->rewritten(normal);
         return true;
     };

@@ -168,7 +168,7 @@ static void testSidecarWrite() {
     g_context = "sidecar-write-mapping";
     std::vector<std::string> keys;
     std::string expected;
-    normalizePath(root + "/B", expected);
+    normalizePath(root + "/B", expected, jl::path::Style::Posix);
     CHECK(!b.directories.empty() && ws.mapEventDirectory(b.directories[0], *MountAliases::none(), keys) &&
               keys.size() == 1 && keys[0] == expected,
           "the reported folder maps back to the key of the folder as the CLI spells it");

@@ -9,10 +9,14 @@
 //
 
 #include "intake/IntakeAutoScan.h"
+#include "intake/IntakeExecutePlan.h"
+#include "intake/IntakeExecuteTracker.h"
+#include "intake/IntakeFieldState.h"
 #include "intake/IntakeJson.h"
 #include "intake/IntakeLoadPolicy.h"
 #include "intake/IntakePath.h"
 #include "intake/IntakeSwapPlanner.h"
+#include "intake/IntakeTagReview.h"
 #include "intake/IntakeView.h"
 #include "intake/IntakeWatchSet.h"
 #include "intake/tests/Suite.h"
@@ -68,6 +72,7 @@ TEST(keysAndTheirParents) {
     CHECK_EQ(chain("D:/Music/A"), "D:/Music/A|D:/Music|D:/|", "a drive");
     CHECK_EQ(chain("//nas/music/A/B"), "//nas/music/A/B|//nas/music/A|//nas/music/|", "a share");
     CHECK_EQ(chain("a/b"), "a/b|a|", "a relative path ends by itself");
+    CHECK_EQ(chain("/:/x"), "/:/x|/:|/|", "a folder named \":\" is no drive");
 
     g_context = "under";
     CHECK(isKeyUnder("D:/Music", "D:/", false) && isKeyUnder("D:/", "D:/", false), "a drive's root holds all of it");
@@ -141,11 +146,101 @@ TEST(rowsMeetTheirRecords) {
     CHECK(readPlacedRootFiles(records[0], disk, placed, error, nullptr, kWindows), "the sidecar is read");
     CHECK(disk.asked == (std::vector<std::string>{"D:\\Income\\Album\\.intake.a1.json", "D:\\Income\\Album\\.intake.json"}),
           "from the root's folder");
+    Disk drive;
+    drive.files["D:\\Income\\Album\\.intake.json"] = "{\"id\":\"a1\",\"files\":[{\"path\":\"C:x.flac\"}]}";
+    PlacedRootFiles refused;
+    CHECK(!readPlacedRootFiles(records[0], drive, refused, error, nullptr, kWindows) &&
+              error == "unusable sidecar D:\\Income\\Album\\.intake.json",
+          "a name with a drive in it is refused");
+    std::vector<SidecarFile> names;
+    CHECK(parseSidecarFiles(drive.files.begin()->second, names, nullptr, nullptr, kPosix) && names.size() == 1,
+          "elsewhere it is a name");
     const auto library = LibraryIndex::build({placed}, *MountAliases::none(), kWindows);
     const auto withLibrary = IntakeView::make(IntakeSnapshot::build(records, members, IntakePalette(), kWindows),
                                               MountAliases::none(), "", library, kWindows);
     const IntakeRecord *found = withLibrary->libraryRecordFor("\\\\nas\\music\\Library\\Album\\CD1\\01.flac", scratch);
     CHECK(found && found->id == "a1", "its copy in the library");
+}
+
+TEST(fieldValuesAreRefreshed) {
+    g_context = "refresh";
+    const auto viewOf = [](IntakeStatus status) {
+        std::vector<IntakeRecord> records = {record("a1", "d:\\Income\\Album"), record("b2", "\\\\nas\\music\\Album"),
+                                             record("c3", "D:\\Income\\Other")};
+        records[0].status = records[1].status = status;
+        return IntakeView::make(IntakeSnapshot::build(records, {}, IntakePalette(), kWindows), MountAliases::none(), "",
+                                nullptr, kWindows);
+    };
+    const auto before = viewOf(IntakeStatus::New), after = viewOf(IntakeStatus::Approved);
+    const auto volumes = VolumeTable::empty();
+    FieldScratch scratch;
+    const std::string row = "file://D:\\Income\\Album\\CD1\\01 \xC3\xA9.flac";
+    std::string_view was, is;
+    const FieldState old(before, volumes), now(after, volumes);
+    CHECK(old.value(0, row, scratch, was) && now.value(0, row, scratch, is) && was != is, "its value changes");
+
+    FieldDirtySet changes;
+    addViewChanges(before.get(), after.get(), changes);
+    CHECK_EQ(changes.keyCount(), 2u, "the two albums that changed");
+    CHECK(changes.matches(row, *volumes, scratch), "a row on a drive");
+    CHECK(changes.matches("\\\\nas\\music\\Album\\1.flac", *volumes, scratch), "one on a share");
+    CHECK(!changes.matches("D:\\Income\\Other\\1.flac", *volumes, scratch), "not one of the third album");
+    CHECK(!changes.matches("http://x/y", *volumes, scratch), "nor a stream");
+    FieldDirtySet all, gone;
+    all.addAllKeys(*after);
+    CHECK_EQ(all.keyCount(), 3u, "all of them");
+    addViewChanges(after.get(), IntakeView::make(nullptr, nullptr, "", nullptr, kWindows).get(), gone);
+    CHECK(gone.keyCount() == 3 && gone.matches(row, *volumes, scratch), "when nothing is left");
+}
+
+// The CLI may spell one folder in two ways, in an error and in `status`.
+TEST(twoSpellingsOfAFolder) {
+    g_context = "errors";
+    EnvelopeResult failed;
+    failed.outcome = CliOutcome::Failed;
+    CliError folder;
+    folder.code = "E_BAD_STATUS";
+    folder.msg = "not approved";
+    folder.hasPath = true;
+    folder.path = "D:/Income/Album/";
+    CliError target = folder;
+    target.msg = "exists";
+    target.path = "\\\\nas/music\\Library/B";
+    failed.errors = {folder, target};
+    const std::vector<MutationRoot> roots = {{"a1", "d:\\Income\\Album", IntakeStatus::Approved, ""},
+                                             {"b2", "D:\\Income\\B", IntakeStatus::Approved, "\\\\nas\\music\\Library\\B"}};
+    const auto errorsOf = [](const MutationOutcome &outcome) {
+        std::string out;
+        for (const auto &[id, text] : outcome.rootErrors) out += id + (text.find("exists") != std::string::npos ? " target|" : " folder|");
+        return out;
+    };
+    CHECK_EQ(errorsOf(summarizeMutation(CliCommand::Execute, roots, failed, {}, kWindows)), "a1 folder|b2 target|", "each its own");
+    CHECK_EQ(errorsOf(summarizeRun(CliCommand::Execute, roots, failed, kWindows).outcome), "a1 folder|b2 target|", "after a run");
+
+    g_context = "recheck";
+    ExecutePlan plan;
+    ActionRoot root;
+    root.id = "b2";
+    plan.placeable = {root};
+    plan.rows.resize(1);
+    plan.rows[0].id = "b2";
+    plan.rows[0].targetPath = "\\\\nas\\music\\Library\\B";
+    IntakeRecord current = record("b2", "D:\\Income\\B");
+    current.status = IntakeStatus::Approved;
+    current.hasProposal = true;
+    current.proposal.targetPathState = TargetPathState::Set;
+    const auto lookup = [&](const std::string &) { return &current; };
+    current.proposal.targetPath = "\\\\nas/music/Library/B";
+    CHECK_EQ(recheckPlaceable(plan, lookup, kWindows).keep.size(), 1u, "the same target");
+    current.proposal.targetPath = "\\\\nas/music/Library/C";
+    CHECK_EQ(recheckPlaceable(plan, lookup, kWindows).dropped.size(), 1u, "another one");
+
+    g_context = "tags";
+    const TagsParseResult tags = parseTagsReply(
+        parseJsonValue("[{\"id\":\"\",\"release_dir\":\"D:\\\\Library\\\\A\"},{\"id\":\"\",\"release_dir\":\"D:\\\\Library\\\\B\"}]"),
+        {"", "d:/Library/B/"}, kWindows);
+    CHECK(tags.error.find("no entry") == std::string::npos && tags.error.find("entries for") == std::string::npos,
+          "a release is found by its folder");
 }
 
 TEST(membersAndPolicy) {
@@ -223,6 +318,8 @@ TEST(watching) {
           "nothing else");
     CHECK(builder.addDirectory("D:\\Income\\Album\\") && builder.addDirectory("E:\\"), "folders");
     CHECK(builder.take().directories == (std::vector<std::string>{"D:\\Income\\Album", "D:\\", "E:\\"}), "each once");
+    CHECK(builder.addDirectory("D:/") && builder.addDirectory("E:/Album/"), "with \"/\"");
+    CHECK(builder.take().directories == (std::vector<std::string>{"D:\\", "E:\\Album"}), "a drive stays a drive");
     std::string directory;
     CHECK(!sidecarEventDirectory("D:\\Income\\.intake.json", directory, kPosix), "\"\\\" is part of a name elsewhere");
 }

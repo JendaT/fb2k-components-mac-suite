@@ -168,7 +168,7 @@ AutoScanHits autoScanHits(const std::vector<AutoScanEvent> &events, const std::v
         if (ev.flags & (fsevent::kMount | fsevent::kUnmount)) continue;
 
         key.clear();
-        const bool haveKey = !ev.path.empty() && normalizePath(ev.path, key) == PathStatus::Ok;
+        const bool haveKey = !ev.path.empty() && normalizePath(ev.path, key, path::Style::Posix) == PathStatus::Ok;
 
         if (ev.flags & kRescanFlags) {
             if (!haveKey) {

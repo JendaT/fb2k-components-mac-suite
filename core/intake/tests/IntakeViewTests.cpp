@@ -149,7 +149,7 @@ namespace library {
 
 static std::string key(const std::string &path) {
     std::string out;
-    normalizePath(path, out);
+    normalizePath(path, out, kPosix);
     return out;
 }
 

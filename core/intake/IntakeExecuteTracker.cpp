@@ -200,12 +200,13 @@ EnvelopeResult parseDetachedOutput(std::string_view text, const std::string &rea
     return parseEnvelope(text, exitCode);
 }
 
-RunSummary summarizeRun(CliCommand command, const std::vector<MutationRoot> &roots, const EnvelopeResult &envelope) {
+RunSummary summarizeRun(CliCommand command, const std::vector<MutationRoot> &roots, const EnvelopeResult &envelope,
+                        path::Style style) {
     RunSummary summary;
     if (command != CliCommand::Resume ||
         (envelope.outcome != CliOutcome::Ok && envelope.outcome != CliOutcome::Partial) ||
         !envelope.data.asArray()) {
-        summary.outcome = summarizeMutation(command, roots, envelope);
+        summary.outcome = summarizeMutation(command, roots, envelope, {}, style);
         return summary;
     }
     std::unordered_set<std::string> named;
@@ -238,7 +239,7 @@ RunSummary summarizeRun(CliCommand command, const std::vector<MutationRoot> &roo
         adjusted.outcome = kept.empty() ? CliOutcome::Failed : CliOutcome::Partial;
         adjusted.data = Json::array(std::move(kept));
     }
-    summary.outcome = summarizeMutation(command, roots, adjusted);
+    summary.outcome = summarizeMutation(command, roots, adjusted, {}, style);
     return summary;
 }
 

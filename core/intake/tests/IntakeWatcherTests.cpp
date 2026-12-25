@@ -224,6 +224,25 @@ TEST(theSink) {
     CHECK(t.batches.empty(), "no batch for them");
 }
 
+// A system that keeps no history: the gap before the stream costs one load, and no scan.
+TEST(aStreamWithoutHistory) {
+    g_context = "no-history";
+    Watch t(kPosix, true);
+    t.set({"/m"}, 77);
+    t.send({{"", kNoHistoryFlags, 78}});
+    t.after(1000);
+    CHECK(t.batches.size() == 1 && t.batches[0].rescan && t.batches[0].directories.empty(), "everything is read again");
+    CHECK(t.sunk.size() == 1, "the auto-scan sees it");
+    AutoScanIncome income;
+    income.name = "dump";
+    income.path = income.fsPath = income.fsKey = "/m/income";
+    const AutoScanMute mute{5, {"/m/income/A"}, 70, 77};
+    const AutoScanHits hits = autoScanHits({{"", kNoHistoryFlags, 78}}, {income}, {mute});
+    CHECK(hits.incomes.empty() && hits.paths.empty(), "as no arrival");
+    CHECK(hits.passedMutes == std::vector<uint64_t>{5}, "its id counts all the same");
+    CHECK_EQ(autoScanHits({{"", fsevent::kMustScanSubDirs, 78}}, {income}, {}).incomes.size(), 1u, "unlike lost events");
+}
+
 TEST(stopping) {
     g_context = "stop";
     {

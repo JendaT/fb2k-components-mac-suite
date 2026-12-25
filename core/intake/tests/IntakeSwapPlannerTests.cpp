@@ -90,7 +90,7 @@ IntakeRecord placedRecord(const std::string &id, const std::string &rootPath, co
     IntakeRecord r;
     r.id = id;
     r.rootPath = rootPath;
-    normalizePath(rootPath, r.rootKey);
+    normalizePath(rootPath, r.rootKey, kPosix);
     r.status = IntakeStatus::Placed;
     r.hasPlaced = true;
     r.placedVerified = true;
@@ -110,7 +110,7 @@ PlacedRootFiles root(const std::string &rootKey, const std::string &target, std:
 
 std::string key(const std::string &path) {
     std::string out;
-    normalizePath(path, out);
+    normalizePath(path, out, kPosix);
     return out;
 }
 

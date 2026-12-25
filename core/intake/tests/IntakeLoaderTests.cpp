@@ -68,6 +68,7 @@ struct Load {
     std::shared_ptr<ProcessesFake> processes = std::make_shared<ProcessesFake>(executor);
     Disk disk;
     WatchEventId eventId = 100;
+    std::vector<MountEntry> mounts;
 
     struct Published {
         std::shared_ptr<const IntakeView> view;
@@ -98,6 +99,7 @@ struct Load {
         settings.publish = [this](std::shared_ptr<const IntakeView> view, bool invalidate, PublishReason reason) {
             published.push_back({std::move(view), invalidate, reason});
         };
+        settings.readMounts = [this] { return mounts; };
         settings.onLoadFinished = [this](const LoaderStatus &st) { finished.push_back(st); };
         settings.onWatchSet = [this](const WatchHandover &h) { handovers.push_back(h); };
         settings.currentEventId = [this] { return ++eventId; };
@@ -262,6 +264,85 @@ static void testTheRetryLists(jl::path::Style style) {
     t.after(1000);
     t.answer(envelope("[" + rows + "]"));
     CHECK(t.disk.listed == Texts{folder}, "the retry looks");
+}
+
+// What is published again without a load, or by one that failed, still has every row.
+static void testTheSameRowsAgain(jl::path::Style style) {
+    Load t(style);
+    const std::string album = t.in(t.income, "Album"), song = t.in(album, "01.flac");
+    const auto tint = [&] {
+        const IntakeRecord *r = t.recordFor(song);
+        return r ? r->visual.bgTint : 0;
+    };
+    const std::string context = g_context;
+    t.toStatus();
+    t.answer(envelope("[" + t.row("itk_0000000a", album) + "]"));
+    CHECK_EQ(tint(), IntakePalette().tintNew, "the colour");
+
+    g_context = context + "-palette";
+    IntakePalette palette;
+    palette.tintPlaced = 0x11223344;
+    t.loader->setPalette(palette);
+    t.run();
+    CHECK(t.published.size() == 2 && t.published.back().reason == PublishReason::Palette && !t.published.back().invalidate,
+          "a colour no row has");
+    palette.tintNew = 0x55667788;
+    t.loader->setPalette(palette);
+    t.run();
+    CHECK(t.published.size() == 3 && t.published.back().invalidate, "one that a row has");
+    CHECK_EQ(tint(), 0x55667788u, "the new colour");
+
+    g_context = context + "-mounts";
+    t.mounts = {{"/Volumes/other", "//user@nas/other", "smbfs"}};
+    t.loader->remount();
+    t.run();
+    CHECK(t.published.size() == 4 && t.published.back().reason == PublishReason::Remount && !t.published.back().invalidate,
+          "a share without an album");
+    CHECK_EQ(tint(), 0x55667788u, "the row is still found");
+
+    g_context = context + "-gate";
+    t.loader->reload(true);
+    t.run();
+    t.answer(envelope("{\"cli\":\"9.0.0\",\"schema\":2}"));
+    CHECK(t.published.back().reason == PublishReason::Inert && t.published.back().view->isInert(), "a CLI it doesn't know");
+    t.toStatus();
+    const size_t before = t.published.size();
+    t.answer(envelope("null", "{\"code\":\"E_BAD_RULES\",\"msg\":\"no rules\",\"path\":null}"), 2);
+    CHECK(t.published.size() == before + 1 && t.published.back().reason == PublishReason::GatePassed &&
+              t.published.back().invalidate && !t.published.back().view->isInert(),
+          "a known one again, but no albums from it");
+    CHECK_EQ(tint(), 0x55667788u, "the last ones are shown");
+    CHECK(t.loader->status().state == LoaderState::Stale, "as old");
+}
+
+TEST(theSameRowsAgain) {
+    testTheSameRowsAgain(kPosix);
+    testTheSameRowsAgain(kWindows);
+}
+
+static void testRestartWatch(jl::path::Style style) {
+    Load t(style);
+    t.loader->restartWatch();
+    t.run();
+    CHECK(t.handovers.empty(), "nothing to restart yet");
+    t.toStatus();
+    t.answer(envelope("[" + t.row("itk_0000000a", t.in(t.income, "Album")) + "]"));
+    CHECK(t.handovers.size() == 1 && !t.handovers[0].restart, "the first set is no restart");
+    t.loader->reload(false);
+    t.loader->restartWatch();
+    t.run();
+    CHECK(t.handovers.size() == 2 && t.handovers[1].restart && t.handovers[1].paths == t.handovers[0].paths, "the same folders");
+    CHECK_EQ(t.handovers.at(1).sinceEventId, 102u, "from the reload's status");
+    // While that load runs, the next one's status is still to come.
+    t.loader->reload(false);
+    t.loader->restartWatch();
+    t.run();
+    CHECK(t.handovers.size() == 3 && t.handovers[2].restart && t.handovers[2].sinceEventId == kWatchSinceNow, "from now");
+}
+
+TEST(restartWatch) {
+    testRestartWatch(kPosix);
+    testRestartWatch(kWindows);
 }
 
 // A placed album is found by its library copy, from its sidecar's list.

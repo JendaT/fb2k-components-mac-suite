@@ -86,7 +86,7 @@ JL_COMPONENT_BEGIN(intake)
 // `isVirtual` (optional) whether `virtual` is true. False when the document
 // is not acceptable.
 bool parseSidecarFiles(std::string_view json, std::vector<SidecarFile> &files, std::string *docId = nullptr,
-                       bool *isVirtual = nullptr);
+                       bool *isVirtual = nullptr, path::Style style = path::kNative);
 
 // Reads the sidecar of `record` with `fs`: `.intake.<id>.json` in root_path
 // first (virtual roots and singles), then `.intake.json` (whole folder) when

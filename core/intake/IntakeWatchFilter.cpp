@@ -78,9 +78,14 @@ bool WatchBatchBuilder::addPath(std::string_view path) {
 bool WatchBatchBuilder::addDirectory(std::string_view path) {
     if (!path::isAbsolute(path, style_)) return false;
     // "/a/b/" and "/a/b" are one folder.
-    while (path.size() > 1 && path.back() == '/') path.remove_suffix(1);
+    std::string directory;
+    if (style_ == path::Style::Windows) {
+        directory = path::normalize(path, style_);
+    } else {
+        while (path.size() > 1 && path.back() == '/') path.remove_suffix(1);
+        directory = path;
+    }
     batch_.directoryEvents++;
-    std::string directory = style_ == path::Style::Windows ? path::normalize(path, style_) : std::string(path);
     if (seen_.insert(directory).second) batch_.directories.push_back(std::move(directory));
     return true;
 }

@@ -36,7 +36,7 @@ static IntakeRecord record(const std::string &id, const std::string &rootPath, I
     IntakeRecord r;
     r.id = id;
     r.rootPath = rootPath;
-    normalizePath(rootPath, r.rootKey);
+    normalizePath(rootPath, r.rootKey, jl::path::Style::Posix);
     r.status = status;
     r.hasPlaced = status == IntakeStatus::Placed;
     r.placedVerified = verified;
