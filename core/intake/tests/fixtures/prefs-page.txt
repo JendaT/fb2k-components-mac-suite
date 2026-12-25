@@ -1,0 +1,932 @@
+# the page
+0 card
+0.0 view
+0.1 view
+0.1.0 stack
+0.1.0.0 label "COMMAND-LINE TOOL" 13 label break 0 runs [secondary 11 medium "COMMAND-LINE TOOL"] gap 10
+0.1.0.1 button "Use the bundled CLI" off 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0. Not turned on: nothing runs and no row is tinted." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0. Not turned on: nothing runs and no row is tinted." 11 secondary break 0 tip "Bundled CLI 0.6.0. Not turned on: nothing runs and no row is tinted." gap 12
+0.1.0.3 row by 10 8 gap 4
+0.1.0.3.0 label "Requirements" 13 label break 4
+0.1.0.3.1 button "Check Again" off 13 disabled name "Intake Check requirements" help "Checking…"
+0.1.0.4 label "Checking…" 11 secondary select break 0 name "Requirements" gap 0
+0.1.0.5 label "" 11 secondary select break 0 hidden name "Requirements details" gap 0
+0.1.0.6 view gap 0
+0.1.0.7 row by 10 2 gap 4
+0.1.0.7.0 button "" off 13 name "Use another CLI (advanced)"
+0.1.0.7.1 button "Use another CLI (advanced)" off 13 plain name "Use another CLI (advanced)"
+0.1.0.8 row by 10 8 hidden gap 4
+0.1.0.8.0 label "CLI path" 13 label break 4
+0.1.0.8.1 button "Browse…" off 13 name "Choose the intake CLI"
+0.1.0.9 field "" 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" hidden name "Intake CLI path" help "Leave empty to use the CLI that comes with Intake." gap 4
+0.1.0.10 label "Leave empty to use the CLI that comes with Intake." 11 secondary break 0 hidden tip "Leave empty to use the CLI that comes with Intake." gap 12
+0.1.0.11 row by 10 8 hidden gap 4
+0.1.0.11.0 label "bun" 13 label break 4
+0.1.0.11.1 button "Browse…" off 13 name "Choose bun"
+0.1.0.12 field "" 13 control select break 5 empty "Automatic: not found" hidden name "bun path" help "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 4
+0.1.0.13 label "Empty: looks in ~/⁠.bun/⁠bin, /⁠opt/⁠homebrew/⁠bin and /⁠usr/⁠local/⁠bin." 11 secondary break 0 hidden tip "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 0
+1 card
+1.0 view
+1.1 view
+1.1.0 stack
+1.1.0.0 label "RULES" 13 label break 0 runs [secondary 11 medium "RULES"] gap 10
+1.1.0.1 row by 10 8 gap 4
+1.1.0.1.0 label "Rules folder" 13 label break 4
+1.1.0.1.1 button "Browse…" off 13 name "Choose the rules folder"
+1.1.0.2 field "" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "Empty: the CLI uses its own rules setting." gap 4
+1.1.0.3 label "Empty: the CLI uses its own rules setting." 11 secondary break 0 tip "Empty: the CLI uses its own rules setting." gap 12
+1.1.0.4 row by 12 8 gap 4
+1.1.0.4.0 label "Intake is not set up." 13 label select break 0 name "Rules setup" help "Set Up writes new rules and turns on the bundled CLI. Already have rules? Turn on "Use the bundled CLI" above and choose their folder under Rules folder."
+1.1.0.4.1 button "Set Up…" off 13 name "Intake Set Up"
+1.1.0.5 label "Set Up writes new rules and turns on the bundled CLI. Already have rules? Turn on "Use the bundled CLI" above and choose their folder under Rules folder." 11 secondary break 0 name "Rules setup hint" gap 0
+2 card
+2.0 view
+2.1 view
+2.1.0 stack
+2.1.0.0 label "STATUS" 13 label break 0 runs [secondary 11 medium "STATUS"] gap 10
+2.1.0.1 row by 12 8 gap 4
+2.1.0.1.0 label "State:" 11 label break 4
+2.1.0.1.1 label "Loading…" 11 label select break 0 name "State"
+2.1.0.2 row by 12 8 gap 4
+2.1.0.2.0 label "CLI version:" 11 label break 4
+2.1.0.2.1 label "—" 11 label select break 0 name "CLI version"
+2.1.0.3 row by 12 8 gap 4
+2.1.0.3.0 label "Releases:" 11 label break 4
+2.1.0.3.1 label "—" 11 label select break 0 name "Releases"
+2.1.0.4 row by 12 8 gap 8
+2.1.0.4.0 label "Last error:" 11 label break 4
+2.1.0.4.1 label "none" 11 label select break 0 name "Last error"
+2.1.0.5 row by 10 8 gap 4
+2.1.0.5.0 button "Test CLI" off 13 name "Test CLI: run intake version"
+2.1.0.5.1 button "Reload now" off 13 name "Reload now"
+2.1.0.5.2 spinner name "Test CLI running"
+2.1.0.6 label "" 11 secondary select break 0 hidden name "Test CLI result" gap 0
+3 card
+3.0 view
+3.1 view
+3.1.0 stack
+3.1.0.0 label "WATCHED FOLDERS" 13 label break 0 runs [secondary 11 medium "WATCHED FOLDERS"] gap 10
+3.1.0.1 scroll gap 4
+3.1.0.1.0 text "" 11 text name "Watched folders, one absolute path per line" help "One absolute path per line, added to the income folders and the folders of known releases, which are always watched."
+3.1.0.2 label "One absolute path per line, added to the income folders and the folders of known releases, which are always watched." 11 secondary break 0 gap 0
+4 card
+4.0 view
+4.1 view
+4.1.0 stack
+4.1.0.0 label "SHARE LINKS" 13 label break 0 runs [secondary 11 medium "SHARE LINKS"] gap 10
+4.1.0.1 scroll gap 4
+4.1.0.1.0 text "" 11 text name "Share links, one absolute symlink path per line" help "Symlinks to the music share, one per line. Spell each link as foobar2000's items do, letter case included. Their rows match the share's releases while the link points at a mounted share."
+4.1.0.2 label "Symlinks to the music share, one per line. Spell each link as foobar2000's items do, letter case included. Their rows match the share's releases while the link points at a mounted share." 11 secondary break 0 gap 0
+5 card
+5.0 view
+5.1 view
+5.1.0 stack
+5.1.0.0 label "ROW COLOURS" 13 label break 0 runs [secondary 11 medium "ROW COLOURS"] gap 10
+5.1.0.1 row by 10 8 gap 4
+5.1.0.1.0 label "New:" 13 label break 4
+5.1.0.1.1 well 0x4A90D938 name "New row colour"
+5.1.0.1.2 button "No tint" off 13 plain name "No tint for New rows"
+5.1.0.2 row by 10 8 gap 4
+5.1.0.2.0 label "Needs review:" 13 label break 4
+5.1.0.2.1 well 0xE5A50A38 name "Needs review row colour"
+5.1.0.2.2 button "No tint" off 13 plain name "No tint for Needs review rows"
+5.1.0.3 row by 10 8 gap 4
+5.1.0.3.0 label "Proposed:" 13 label break 4
+5.1.0.3.1 well 0x2AA19838 name "Proposed row colour"
+5.1.0.3.2 button "No tint" off 13 plain name "No tint for Proposed rows"
+5.1.0.4 row by 10 8 gap 4
+5.1.0.4.0 label "Approved / placing:" 13 label break 4
+5.1.0.4.1 well 0x2AA19838 name "Approved / placing row colour"
+5.1.0.4.2 button "No tint" off 13 plain name "No tint for Approved / placing rows"
+5.1.0.5 row by 10 8 gap 4
+5.1.0.5.0 label "Placed:" 13 label break 4
+5.1.0.5.1 well 0x3FB95038 name "Placed row colour"
+5.1.0.5.2 button "No tint" off 13 plain name "No tint for Placed rows"
+5.1.0.6 row by 10 8 gap 8
+5.1.0.6.0 label "Rejected:" 13 label break 4
+5.1.0.6.1 well 0x80808028 name "Rejected row colour"
+5.1.0.6.2 button "No tint" off 13 plain name "No tint for Rejected rows"
+5.1.0.7 row by 10 8 gap 4
+5.1.0.7.0 button "Reset colours" off 13 name "Reset the row colours to the defaults"
+5.1.0.8 label "Row backgrounds, with opacity. Icons that take a colour use it at full opacity; on a tint of 60% opacity or more they use the text colour. No tint: normal background, normal icon colour." 11 secondary break 0 gap 0
+6 card
+6.0 view
+6.1 view
+6.1.0 stack
+6.1.0.0 label "BEHAVIOUR" 13 label break 0 runs [secondary 11 medium "BEHAVIOUR"] gap 14
+6.1.0.1 label "Confirmations" 12 semibold label break 4 gap 6
+6.1.0.2 button "Ask before Delete local copy" on 13 plain name "Ask before Delete local copy" gap 3
+6.1.0.3 label "Lists the local files and offers Swap, then delete. Off: the local copy is deleted at once." 11 secondary break 0 gap 12
+6.1.0.4 button "Ask before Reject" on 13 plain name "Ask before Reject" gap 3
+6.1.0.5 label "Lists the albums and asks for an optional reason. Off: Reject runs at once, without a reason." 11 secondary break 0 gap 12
+6.1.0.6 label "Execute placement always asks: it lists what it will place." 11 secondary break 0 gap 16
+6.1.0.7 label "Logging" 12 semibold label break 4 gap 6
+6.1.0.8 label "Log level" 13 label break 4 gap 4
+6.1.0.9 popup 1 of "Error" "Info" "Debug" name "Log level" gap 4
+6.1.0.10 label "Messages appear in View > Console with an [intake] prefix." 11 secondary break 0 gap 0
+7 card
+7.0 view
+7.1 view
+7.1.0 stack
+7.1.0.0 label "INCOME FOLDERS" 13 label break 0 runs [secondary 11 medium "INCOME FOLDERS"] gap 10
+7.1.0.1 button "Scan income folders automatically" on 13 plain name "Scan income folders automatically" gap 3
+7.1.0.2 label "Runs intake scan on an income folder 60 s after new files stop arriving there. Folders on this Mac are also scanned once at startup." 11 secondary break 0 gap 12
+7.1.0.3 scroll gap 4
+7.1.0.3.0 table row 18 "name" "Name" 50 "state" "State" 50 "path" "Folder" 50 name "Income folders"
+7.1.0.4 label "Loading…" 11 secondary break 0 gap 0
+8 label "Intake" 15 label break 2
+9 label "Tints SimPlaylist rows by music intake status. Changes apply at once." 11 secondary break 0
+10 button "" off 13 tip "Component details" name "Component details"
+> "doctor"
+# configured
+0.1.0.1 button "Use the bundled CLI" on 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0." 11 secondary break 0 tip "Bundled CLI 0.6.0." gap 12
+1.1.0.2 field "/Volumes/tunes/rules" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "The CLI reads its rules from this folder." gap 4
+1.1.0.3 label "The CLI reads its rules from this folder." 11 secondary break 0 tip "The CLI reads its rules from this folder." gap 12
+1.1.0.4 row by 12 8 hidden gap 4
+1.1.0.4.0 label "" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+2.1.0.1.1 label "Active" 11 green select break 0 name "State"
+2.1.0.2.1 label "0.6.0 (bundled)" 11 label select break 0 name "CLI version"
+2.1.0.3.1 label "3" 11 label select break 0 name "Releases"
+7.1.0.3.0.row0.name label "incoming" 11 label break 5
+7.1.0.3.0.row0.state label "Found" 11 secondary break 5
+7.1.0.3.0.row0.path label "/Users/x/Music/incoming" 11 label break 5 tip "/Users/x/Music/incoming"
+7.1.0.3.0.row1.name label "shared" 11 label break 5
+7.1.0.3.0.row1.state label "Missing" 11 orange break 5
+7.1.0.3.0.row1.path label "/Volumes/tunes/shared" 11 secondary break 5 tip "/Volumes/tunes/shared"
+7.1.0.4 label "As listed by the CLI." 11 secondary break 0 gap 0
+> "doctor"
+# everything set
+0.1.0.1 button "Use the bundled CLI" on 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0. Not used: a CLI path is set below." 11 secondary break 0 tip "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 12
+0.1.0.7.0 button "" on 13 name "Use another CLI (advanced)"
+0.1.0.8 row by 10 8 gap 4
+0.1.0.9 field "/opt/intake/cli.ts" 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" name "Intake CLI path" help "A .ts script: runs through bun." gap 4
+0.1.0.10 label "A .ts script: runs through bun." 11 secondary break 0 tip "A .ts script: runs through bun." gap 12
+0.1.0.11 row by 10 8 gap 4
+0.1.0.12 field "/opt/bun" 13 control select break 5 empty "Automatic: not found" name "bun path" help "An executable file." gap 4
+0.1.0.13 label "An executable file." 11 secondary break 0 tip "An executable file." gap 0
+1.1.0.2 field "/Volumes/tunes/rules" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "The CLI reads its rules from this folder." gap 4
+1.1.0.3 label "The CLI reads its rules from this folder." 11 secondary break 0 tip "The CLI reads its rules from this folder." gap 12
+1.1.0.4 row by 12 8 hidden gap 4
+1.1.0.4.0 label "" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+2.1.0.1.1 label "Active" 11 green select break 0 name "State"
+2.1.0.2.1 label "0.6.0 (your CLI)" 11 label select break 0 name "CLI version"
+2.1.0.3.1 label "3" 11 label select break 0 name "Releases"
+3.1.0.1.0 text "/a\n/b\n" 11 text name "Watched folders, one absolute path per line" help "One absolute path per line, added to the income folders and the folders of known releases, which are always watched."
+4.1.0.1.0 text "/Users/x/link" 11 text name "Share links, one absolute symlink path per line" help "Symlinks to the music share, one per line. Spell each link as foobar2000's items do, letter case included. Their rows match the share's releases while the link points at a mounted share.\nLine 1 (/Users/x/link): → /Volumes/tunes/music (share tunes)"
+4.1.0.2 label "Symlinks to the music share, one per line. Spell each link as foobar2000's items do, letter case included. Their rows match the share's releases while the link points at a mounted share.\nLine 1 (/Users/x/link): → /Volumes/tunes/music (share tunes)" 11 secondary break 0 gap 0
+5.1.0.1.1 well 0x4A90D938 disabled name "New row colour"
+5.1.0.1.2 button "No tint" on 13 plain name "No tint for New rows"
+5.1.0.5.1 well 0x11223344 name "Placed row colour"
+6.1.0.2 button "Ask before Delete local copy" off 13 plain name "Ask before Delete local copy" gap 3
+6.1.0.4 button "Ask before Reject" off 13 plain name "Ask before Reject" gap 3
+6.1.0.9 popup 2 of "Error" "Info" "Debug" name "Log level" gap 4
+7.1.0.1 button "Scan income folders automatically" off 13 plain name "Scan income folders automatically" gap 3
+7.1.0.3.0.row0.name label "incoming" 11 label break 5
+7.1.0.3.0.row0.state label "Found" 11 secondary break 5
+7.1.0.3.0.row0.path label "/Users/x/Music/incoming" 11 label break 5 tip "/Users/x/Music/incoming"
+7.1.0.3.0.row1.name label "shared" 11 label break 5
+7.1.0.3.0.row1.state label "Missing" 11 orange break 5
+7.1.0.3.0.row1.path label "/Volumes/tunes/shared" 11 secondary break 5 tip "/Volumes/tunes/shared"
+7.1.0.4 label "As listed by the CLI." 11 secondary break 0 gap 0
+> "doctor"
+# odd numbers
+0.1.0.1 button "Use the bundled CLI" on 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0." 11 secondary break 0 tip "Bundled CLI 0.6.0." gap 12
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+6.1.0.9 popup 2 of "Error" "Info" "Debug" name "Log level" gap 4
+# a log level below the lowest
+6.1.0.9 popup 0 of "Error" "Info" "Debug" name "Log level" gap 4
+> "doctor"
+# text that is not UTF-8
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+# a byte order mark
+1.1.0.2 field "/rules" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "Not usable: not found." gap 4
+1.1.0.3 label "Not usable: not found." 11 red break 0 tip "Not usable: not found." gap 12
+> "doctor"
+# a byte order mark, left alone
+> "doctor"
+# bundled CLI missing
+0.1.0.1 button "Use the bundled CLI" off 13 plain name "Use the bundled CLI" help "Missing from this copy of Intake: reinstall it." gap 3
+0.1.0.2 label "Missing from this copy of Intake: reinstall it." 11 orange break 0 tip "Missing from this copy of Intake: reinstall it." gap 12
+1.1.0.4.0 label "Intake is not set up." 13 label select break 0 name "Rules setup" help "The bundled CLI is missing from this copy of Intake: reinstall it, or set your own under "Use another CLI (advanced)"."
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Intake Set Up"
+1.1.0.5 label "The bundled CLI is missing from this copy of Intake: reinstall it, or set your own under "Use another CLI (advanced)"." 11 secondary break 0 name "Rules setup hint" gap 0
+> "doctor"
+# bundled CLI missing but used
+0.1.0.1 button "Use the bundled CLI" on 13 plain name "Use the bundled CLI" help "Missing from this copy of Intake: reinstall it." gap 3
+0.1.0.2 label "Missing from this copy of Intake: reinstall it." 11 red break 0 tip "Missing from this copy of Intake: reinstall it." gap 12
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+# bundled CLI missing, a CLI path
+0.1.0.1 button "Use the bundled CLI" on 13 plain name "Use the bundled CLI" help "Missing from this copy of Intake: reinstall it." gap 3
+0.1.0.2 label "Missing from this copy of Intake: reinstall it." 11 orange break 0 tip "Missing from this copy of Intake: reinstall it." gap 12
+0.1.0.7.0 button "" on 13 name "Use another CLI (advanced)"
+0.1.0.8 row by 10 8 gap 4
+0.1.0.9 field "/opt/intake" 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" name "Intake CLI path" help "An executable file." gap 4
+0.1.0.10 label "An executable file." 11 secondary break 0 tip "An executable file." gap 12
+0.1.0.11 row by 10 8 gap 4
+0.1.0.12 field "" 13 control select break 5 empty "Automatic: not found" name "bun path" help "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 4
+0.1.0.13 label "Empty: looks in ~/⁠.bun/⁠bin, /⁠opt/⁠homebrew/⁠bin and /⁠usr/⁠local/⁠bin." 11 secondary break 0 tip "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 0
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+# bundled CLI without a version
+0.1.0.1 button "Use the bundled CLI" on 13 plain name "Use the bundled CLI" help "Bundled CLI." gap 3
+0.1.0.2 label "Bundled CLI." 11 secondary break 0 tip "Bundled CLI." gap 12
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+# a CLI path that is a program
+0.1.0.1 button "Use the bundled CLI" off 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0. Not used: a CLI path is set below." 11 secondary break 0 tip "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 12
+0.1.0.7.0 button "" on 13 name "Use another CLI (advanced)"
+0.1.0.8 row by 10 8 gap 4
+0.1.0.9 field "/opt/intake" 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" name "Intake CLI path" help "An executable file." gap 4
+0.1.0.10 label "An executable file." 11 secondary break 0 tip "An executable file." gap 12
+0.1.0.11 row by 10 8 gap 4
+0.1.0.12 field "" 13 control select break 5 empty "Automatic: not found" name "bun path" help "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 4
+0.1.0.13 label "Empty: looks in ~/⁠.bun/⁠bin, /⁠opt/⁠homebrew/⁠bin and /⁠usr/⁠local/⁠bin." 11 secondary break 0 tip "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 0
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+# a CLI path: not an absolute path
+0.1.0.1 button "Use the bundled CLI" off 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0. Not used: a CLI path is set below." 11 secondary break 0 tip "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 12
+0.1.0.7.0 button "" on 13 name "Use another CLI (advanced)"
+0.1.0.8 row by 10 8 gap 4
+0.1.0.9 field "/opt/intake" 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" name "Intake CLI path" help "Cannot run: not an absolute path." gap 4
+0.1.0.10 label "Cannot run: not an absolute path." 11 red break 0 tip "Cannot run: not an absolute path." gap 12
+0.1.0.11 row by 10 8 gap 4
+0.1.0.12 field "" 13 control select break 5 empty "Automatic: not found" name "bun path" help "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 4
+0.1.0.13 label "Empty: looks in ~/⁠.bun/⁠bin, /⁠opt/⁠homebrew/⁠bin and /⁠usr/⁠local/⁠bin." 11 secondary break 0 tip "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 0
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+# a CLI path: not found
+0.1.0.1 button "Use the bundled CLI" off 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0. Not used: a CLI path is set below." 11 secondary break 0 tip "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 12
+0.1.0.7.0 button "" on 13 name "Use another CLI (advanced)"
+0.1.0.8 row by 10 8 gap 4
+0.1.0.9 field "/opt/intake" 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" name "Intake CLI path" help "Cannot run: not found." gap 4
+0.1.0.10 label "Cannot run: not found." 11 red break 0 tip "Cannot run: not found." gap 12
+0.1.0.11 row by 10 8 gap 4
+0.1.0.12 field "" 13 control select break 5 empty "Automatic: not found" name "bun path" help "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 4
+0.1.0.13 label "Empty: looks in ~/⁠.bun/⁠bin, /⁠opt/⁠homebrew/⁠bin and /⁠usr/⁠local/⁠bin." 11 secondary break 0 tip "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 0
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+# a CLI path: not a file
+0.1.0.1 button "Use the bundled CLI" off 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0. Not used: a CLI path is set below." 11 secondary break 0 tip "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 12
+0.1.0.7.0 button "" on 13 name "Use another CLI (advanced)"
+0.1.0.8 row by 10 8 gap 4
+0.1.0.9 field "/opt/intake" 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" name "Intake CLI path" help "Cannot run: not a file." gap 4
+0.1.0.10 label "Cannot run: not a file." 11 red break 0 tip "Cannot run: not a file." gap 12
+0.1.0.11 row by 10 8 gap 4
+0.1.0.12 field "" 13 control select break 5 empty "Automatic: not found" name "bun path" help "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 4
+0.1.0.13 label "Empty: looks in ~/⁠.bun/⁠bin, /⁠opt/⁠homebrew/⁠bin and /⁠usr/⁠local/⁠bin." 11 secondary break 0 tip "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 0
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+# a CLI path: not executable
+0.1.0.1 button "Use the bundled CLI" off 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0. Not used: a CLI path is set below." 11 secondary break 0 tip "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 12
+0.1.0.7.0 button "" on 13 name "Use another CLI (advanced)"
+0.1.0.8 row by 10 8 gap 4
+0.1.0.9 field "/opt/intake" 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" name "Intake CLI path" help "Cannot run: not executable." gap 4
+0.1.0.10 label "Cannot run: not executable." 11 red break 0 tip "Cannot run: not executable." gap 12
+0.1.0.11 row by 10 8 gap 4
+0.1.0.12 field "" 13 control select break 5 empty "Automatic: not found" name "bun path" help "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 4
+0.1.0.13 label "Empty: looks in ~/⁠.bun/⁠bin, /⁠opt/⁠homebrew/⁠bin and /⁠usr/⁠local/⁠bin." 11 secondary break 0 tip "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 0
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+# a CLI path: not readable
+0.1.0.1 button "Use the bundled CLI" off 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0. Not used: a CLI path is set below." 11 secondary break 0 tip "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 12
+0.1.0.7.0 button "" on 13 name "Use another CLI (advanced)"
+0.1.0.8 row by 10 8 gap 4
+0.1.0.9 field "/opt/intake" 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" name "Intake CLI path" help "Cannot run: not readable." gap 4
+0.1.0.10 label "Cannot run: not readable." 11 red break 0 tip "Cannot run: not readable." gap 12
+0.1.0.11 row by 10 8 gap 4
+0.1.0.12 field "" 13 control select break 5 empty "Automatic: not found" name "bun path" help "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 4
+0.1.0.13 label "Empty: looks in ~/⁠.bun/⁠bin, /⁠opt/⁠homebrew/⁠bin and /⁠usr/⁠local/⁠bin." 11 secondary break 0 tip "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 0
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+# a script, no bun
+0.1.0.1 button "Use the bundled CLI" off 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0. Not used: a CLI path is set below." 11 secondary break 0 tip "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 12
+0.1.0.7.0 button "" on 13 name "Use another CLI (advanced)"
+0.1.0.8 row by 10 8 gap 4
+0.1.0.9 field "/opt/cli.ts" 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" name "Intake CLI path" help "A .ts script runs through bun, and bun was not found." gap 4
+0.1.0.10 label "A .ts script runs through bun, and bun was not found." 11 orange break 0 tip "A .ts script runs through bun, and bun was not found." gap 12
+0.1.0.11 row by 10 8 gap 4
+0.1.0.12 field "" 13 control select break 5 empty "Automatic: not found" name "bun path" help "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 4
+0.1.0.13 label "Empty: looks in ~/⁠.bun/⁠bin, /⁠opt/⁠homebrew/⁠bin and /⁠usr/⁠local/⁠bin." 11 secondary break 0 tip "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 0
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+# a script, bun found
+0.1.0.1 button "Use the bundled CLI" off 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0. Not used: a CLI path is set below." 11 secondary break 0 tip "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 12
+0.1.0.7.0 button "" on 13 name "Use another CLI (advanced)"
+0.1.0.8 row by 10 8 gap 4
+0.1.0.9 field "/opt/cli.ts" 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" name "Intake CLI path" help "A .ts script: runs through bun." gap 4
+0.1.0.10 label "A .ts script: runs through bun." 11 secondary break 0 tip "A .ts script: runs through bun." gap 12
+0.1.0.11 row by 10 8 gap 4
+0.1.0.12 field "" 13 control select break 5 empty "Automatic: /opt/homebrew/bin/bun" name "bun path" help "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 4
+0.1.0.13 label "Empty: looks in ~/⁠.bun/⁠bin, /⁠opt/⁠homebrew/⁠bin and /⁠usr/⁠local/⁠bin." 11 secondary break 0 tip "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 0
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+# a script, a bun that can't run
+0.1.0.1 button "Use the bundled CLI" off 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0. Not used: a CLI path is set below." 11 secondary break 0 tip "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 12
+0.1.0.7.0 button "" on 13 name "Use another CLI (advanced)"
+0.1.0.8 row by 10 8 gap 4
+0.1.0.9 field "/opt/cli.ts" 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" name "Intake CLI path" help "A .ts script runs through bun, and bun was not found." gap 4
+0.1.0.10 label "A .ts script runs through bun, and bun was not found." 11 orange break 0 tip "A .ts script runs through bun, and bun was not found." gap 12
+0.1.0.11 row by 10 8 gap 4
+0.1.0.12 field "/opt/bun" 13 control select break 5 empty "Automatic: /Users/x/.bun/bin/bun" name "bun path" help "Cannot run: not found; the .ts CLI needs it." gap 4
+0.1.0.13 label "Cannot run: not found; the .ts CLI needs it." 11 red break 0 tip "Cannot run: not found; the .ts CLI needs it." gap 0
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+# a bun that can't run, no script
+0.1.0.7.0 button "" on 13 name "Use another CLI (advanced)"
+0.1.0.8 row by 10 8 gap 4
+0.1.0.9 field "" 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" name "Intake CLI path" help "Leave empty to use the CLI that comes with Intake." gap 4
+0.1.0.10 label "Leave empty to use the CLI that comes with Intake." 11 secondary break 0 tip "Leave empty to use the CLI that comes with Intake." gap 12
+0.1.0.11 row by 10 8 gap 4
+0.1.0.12 field "bun" 13 control select break 5 empty "Automatic: not found" name "bun path" help "Cannot run: not an absolute path; ignored, this CLI does not need bun." gap 4
+0.1.0.13 label "Cannot run: not an absolute path; ignored, this CLI does not need bun." 11 orange break 0 tip "Cannot run: not an absolute path; ignored, this CLI does not need bun." gap 0
+> "doctor"
+# a rules folder that isn't one
+1.1.0.2 field "/rules" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "Not usable: not a folder." gap 4
+1.1.0.3 label "Not usable: not a folder." 11 red break 0 tip "Not usable: not a folder." gap 12
+> "doctor"
+# a rules folder
+1.1.0.2 field "/rules" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "The CLI reads its rules from this folder." gap 4
+1.1.0.3 label "The CLI reads its rules from this folder." 11 secondary break 0 tip "The CLI reads its rules from this folder." gap 12
+> "doctor"
+# watched folders
+3.1.0.1.0 text "/a\n~/b/\n\n  /a/  \n/čaj/🎵\nx" 11 text mark red at 0.22 "~/b" mark orange at 0.22 "/" mark orange at 0.22 "  /a/  " mark red at 0.22 "x" name "Watched folders, one absolute path per line" help "Line 2 (~/b): not an absolute path (ignored)\nLine 3 (/): the root folder is never watched\nLine 5 (/a/): listed twice\nLine 7 (x): not an absolute path (ignored)"
+3.1.0.2 label "Line 2 (~/b): not an absolute path (ignored)\nLine 3 (/): the root folder is never watched\nLine 5 (/a/): listed twice\nLine 7 (x): not an absolute path (ignored)" 11 secondary break 0 runs [red 11 "Line 2 (~/b): not an absolute path (ignored)"] [orange 11 "\nLine 3 (/): the root folder is never watched\nLine 5 (/a/): listed twice"] [red 11 "\nLine 7 (x): not an absolute path (ignored)"] gap 0
+> "doctor"
+> "write foo_jl_intake.watch_folders = "/a\n~/b/\n\n  /a/  \n/čaj/🎵\nx""
+> "settings changed"
+# many bad folders
+3.1.0.1.0 text "a\nb\nc\nd\ne\nf\ng\nh" 11 text mark red at 0.22 "a" mark red at 0.22 "b" mark red at 0.22 "c" mark red at 0.22 "d" mark red at 0.22 "e" mark red at 0.22 "f" mark red at 0.22 "g" mark red at 0.22 "h" name "Watched folders, one absolute path per line" help "Line 1 (a): not an absolute path (ignored)\nLine 2 (b): not an absolute path (ignored)\nLine 3 (c): not an absolute path (ignored)\nLine 4 (d): not an absolute path (ignored)\nLine 5 (e): not an absolute path (ignored)\nLine 6 (f): not an absolute path (ignored)\n… and 2 more"
+3.1.0.2 label "Line 1 (a): not an absolute path (ignored)\nLine 2 (b): not an absolute path (ignored)\nLine 3 (c): not an absolute path (ignored)\nLine 4 (d): not an absolute path (ignored)\nLine 5 (e): not an absolute path (ignored)\nLine 6 (f): not an absolute path (ignored)\n… and 2 more" 11 secondary break 0 runs [red 11 "Line 1 (a): not an absolute path (ignored)\nLine 2 (b): not an absolute path (ignored)\nLine 3 (c): not an absolute path (ignored)\nLine 4 (d): not an absolute path (ignored)\nLine 5 (e): not an absolute path (ignored)\nLine 6 (f): not an absolute path (ignored)"] [secondary 11 "\n… and 2 more"] gap 0
+> "doctor"
+# one more than are listed
+3.1.0.1.0 text "a\nb\nc\nd\ne\nf\ng" 11 text mark red at 0.22 "a" mark red at 0.22 "b" mark red at 0.22 "c" mark red at 0.22 "d" mark red at 0.22 "e" mark red at 0.22 "f" mark red at 0.22 "g" name "Watched folders, one absolute path per line" help "Line 1 (a): not an absolute path (ignored)\nLine 2 (b): not an absolute path (ignored)\nLine 3 (c): not an absolute path (ignored)\nLine 4 (d): not an absolute path (ignored)\nLine 5 (e): not an absolute path (ignored)\nLine 6 (f): not an absolute path (ignored)\n… and 1 more"
+3.1.0.2 label "Line 1 (a): not an absolute path (ignored)\nLine 2 (b): not an absolute path (ignored)\nLine 3 (c): not an absolute path (ignored)\nLine 4 (d): not an absolute path (ignored)\nLine 5 (e): not an absolute path (ignored)\nLine 6 (f): not an absolute path (ignored)\n… and 1 more" 11 secondary break 0 runs [red 11 "Line 1 (a): not an absolute path (ignored)\nLine 2 (b): not an absolute path (ignored)\nLine 3 (c): not an absolute path (ignored)\nLine 4 (d): not an absolute path (ignored)\nLine 5 (e): not an absolute path (ignored)\nLine 6 (f): not an absolute path (ignored)"] [secondary 11 "\n… and 1 more"] gap 0
+> "doctor"
+# folders corrected
+3.1.0.1.0 text "/a\n/b" 11 text name "Watched folders, one absolute path per line" help "One absolute path per line, added to the income folders and the folders of known releases, which are always watched."
+3.1.0.2 label "One absolute path per line, added to the income folders and the folders of known releases, which are always watched." 11 secondary break 0 gap 0
+> "doctor"
+# share links
+4.1.0.1.0 text "/Users/x/link\n/Users/x/local\n/Users/x/folder\n\n/Users/x/link/\n/\nlink" 11 text mark orange at 0.22 "/Users/x/folder" mark orange at 0.22 "/Users/x/link/" mark red at 0.22 "/" mark red at 0.22 "link" name "Share links, one absolute symlink path per line" help "Symlinks to the music share, one per line. Spell each link as foobar2000's items do, letter case included. Their rows match the share's releases while the link points at a mounted share.\nLine 1 (/Users/x/link): → /Volumes/tunes/music (share tunes)\nLine 2 (/Users/x/local): → /Users/x/Music (not on a share)\nLine 3 (/Users/x/folder): not a symlink\nLine 5 (/Users/x/link/): listed twice\nLine 6 (/): the root folder (ignored)\nLine 7 (link): not an absolute path (ignored)"
+4.1.0.2 label "Symlinks to the music share, one per line. Spell each link as foobar2000's items do, letter case included. Their rows match the share's releases while the link points at a mounted share.\nLine 1 (/Users/x/link): → /Volumes/tunes/music (share tunes)\nLine 2 (/Users/x/local): → /Users/x/Music (not on a share)\nLine 3 (/Users/x/folder): not a symlink\nLine 5 (/Users/x/link/): listed twice\nLine 6 (/): the root folder (ignored)\nLine 7 (link): not an absolute path (ignored)" 11 secondary break 0 runs [secondary 11 "Symlinks to the music share, one per line. Spell each link as foobar2000's items do, letter case included. Their rows match the share's releases while the link points at a mounted share.\nLine 1 (/Users/x/link): → /Volumes/tunes/music (share tunes)\nLine 2 (/Users/x/local): → /Users/x/Music (not on a share)"] [orange 11 "\nLine 3 (/Users/x/folder): not a symlink\nLine 5 (/Users/x/link/): listed twice"] [red 11 "\nLine 6 (/): the root folder (ignored)\nLine 7 (link): not an absolute path (ignored)"] gap 0
+> "doctor"
+> "write foo_jl_intake.share_links = "/Users/x/link\n/Users/x/local\n/Users/x/folder\n\n/Users/x/link/\n/\nlink""
+> "settings changed"
+# many share links
+4.1.0.1.0 text "/Users/x/none\n/Users/x/loop\n/Volumes/tunes/a\n/Users/x/link\n/Users/x/č🎵\n/1\n/2\n/3" 11 text mark orange at 0.22 "/Users/x/none" mark orange at 0.22 "/Users/x/loop" mark orange at 0.22 "/Volumes/tunes/a" mark orange at 0.22 "/Users/x/č🎵" mark orange at 0.22 "/1" mark orange at 0.22 "/2" mark orange at 0.22 "/3" name "Share links, one absolute symlink path per line" help "Symlinks to the music share, one per line. Spell each link as foobar2000's items do, letter case included. Their rows match the share's releases while the link points at a mounted share.\nLine 1 (/Users/x/none): missing\nLine 2 (/Users/x/loop): a symlink loop\nLine 3 (/Volumes/tunes/a): missing\nLine 4 (/Users/x/link): → /Volumes/tunes/music (share tunes)\nLine 5 (/Users/x/č🎵): missing\nLine 6 (/1): missing\n… and 2 more"
+4.1.0.2 label "Symlinks to the music share, one per line. Spell each link as foobar2000's items do, letter case included. Their rows match the share's releases while the link points at a mounted share.\nLine 1 (/Users/x/none): missing\nLine 2 (/Users/x/loop): a symlink loop\nLine 3 (/Volumes/tunes/a): missing\nLine 4 (/Users/x/link): → /Volumes/tunes/music (share tunes)\nLine 5 (/Users/x/č🎵): missing\nLine 6 (/1): missing\n… and 2 more" 11 secondary break 0 runs [secondary 11 "Symlinks to the music share, one per line. Spell each link as foobar2000's items do, letter case included. Their rows match the share's releases while the link points at a mounted share."] [orange 11 "\nLine 1 (/Users/x/none): missing\nLine 2 (/Users/x/loop): a symlink loop\nLine 3 (/Volumes/tunes/a): missing"] [secondary 11 "\nLine 4 (/Users/x/link): → /Volumes/tunes/music (share tunes)"] [orange 11 "\nLine 5 (/Users/x/č🎵): missing\nLine 6 (/1): missing"] [secondary 11 "\n… and 2 more"] gap 0
+> "doctor"
+# a list left without a change
+> "doctor"
+# a CLI path typed
+> "doctor"
+> "write foo_jl_intake.cli_path = "/opt/intake""
+> "settings changed"
+> "-- again"
+> "-- cleared"
+> "write foo_jl_intake.cli_path = """
+> "settings changed"
+# all fields at once
+0.1.0.1 button "Use the bundled CLI" off 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0. Not used: a CLI path is set below." 11 secondary break 0 tip "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 12
+0.1.0.9 field " /opt/intake " 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" hidden name "Intake CLI path" help "Cannot run: not found." gap 4
+0.1.0.10 label "Cannot run: not found." 11 red break 0 hidden tip "Cannot run: not found." gap 12
+0.1.0.12 field "/opt/bun" 13 control select break 5 empty "Automatic: not found" hidden name "bun path" help "Cannot run: not found; ignored, this CLI does not need bun." gap 4
+0.1.0.13 label "Cannot run: not found; ignored, this CLI does not need bun." 11 orange break 0 hidden tip "Cannot run: not found; ignored, this CLI does not need bun." gap 0
+1.1.0.2 field "/rules/" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "Not usable: not found." gap 4
+1.1.0.3 label "Not usable: not found." 11 red break 0 tip "Not usable: not found." gap 12
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Intake Set Up"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+3.1.0.1.0 text " /w " 11 text name "Watched folders, one absolute path per line" help "One absolute path per line, added to the income folders and the folders of known releases, which are always watched."
+4.1.0.1.0 text "/l\n" 11 text mark orange at 0.22 "/l" name "Share links, one absolute symlink path per line" help "Symlinks to the music share, one per line. Spell each link as foobar2000's items do, letter case included. Their rows match the share's releases while the link points at a mounted share.\nLine 1 (/l): missing"
+4.1.0.2 label "Symlinks to the music share, one per line. Spell each link as foobar2000's items do, letter case included. Their rows match the share's releases while the link points at a mounted share.\nLine 1 (/l): missing" 11 secondary break 0 runs [secondary 11 "Symlinks to the music share, one per line. Spell each link as foobar2000's items do, letter case included. Their rows match the share's releases while the link points at a mounted share."] [orange 11 "\nLine 1 (/l): missing"] gap 0
+> "doctor"
+> "-- saved"
+> "write foo_jl_intake.cli_path = "/opt/intake""
+> "write foo_jl_intake.bun_path = "/opt/bun""
+> "write foo_jl_intake.rules_dir = "/rules/""
+> "write foo_jl_intake.watch_folders = " /w ""
+> "write foo_jl_intake.share_links = "/l\n""
+> "settings changed"
+# an edit when the page goes away
+1.1.0.2 field " /rules" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "Not usable: not found." gap 4
+1.1.0.3 label "Not usable: not found." 11 red break 0 tip "Not usable: not found." gap 12
+5.1.0.5.1 well 0xFF000080 name "Placed row colour"
+> "doctor"
+> "-- away"
+> "write foo_jl_intake.tint_placed = 4278190208"
+> "write foo_jl_intake.rules_dir = "/rules""
+> "settings changed"
+# the switches
+6.1.0.2 button "Ask before Delete local copy" off 13 plain name "Ask before Delete local copy" gap 3
+7.1.0.1 button "Scan income folders automatically" off 13 plain name "Scan income folders automatically" gap 3
+> "doctor"
+> "write foo_jl_intake.use_bundled_cli = 1"
+> "settings changed"
+> "write foo_jl_intake.use_bundled_cli = 0"
+> "settings changed"
+> "write foo_jl_intake.confirm_gc = 0"
+> "settings changed"
+> "write foo_jl_intake.confirm_reject = 0"
+> "settings changed"
+> "write foo_jl_intake.confirm_reject = 1"
+> "settings changed"
+> "write foo_jl_intake.auto_scan = 0"
+> "settings changed"
+> "write foo_jl_intake.log_level = 2"
+> "settings changed"
+> "write foo_jl_intake.log_level = 0"
+> "settings changed"
+> "write foo_jl_intake.log_level = 1"
+> "settings changed"
+# the bundled CLI turned on
+0.1.0.1 button "Use the bundled CLI" on 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0." 11 secondary break 0 tip "Bundled CLI 0.6.0." gap 12
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Intake Set Up"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+> "doctor"
+> "write foo_jl_intake.use_bundled_cli = 1"
+> "settings changed"
+# the user's own CLI shown
+0.1.0.7.0 button "" on 13 name "Use another CLI (advanced)"
+0.1.0.8 row by 10 8 gap 4
+0.1.0.9 field "" 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" name "Intake CLI path" help "Leave empty to use the CLI that comes with Intake." gap 4
+0.1.0.10 label "Leave empty to use the CLI that comes with Intake." 11 secondary break 0 tip "Leave empty to use the CLI that comes with Intake." gap 12
+0.1.0.11 row by 10 8 gap 4
+0.1.0.12 field "" 13 control select break 5 empty "Automatic: not found" name "bun path" help "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 4
+0.1.0.13 label "Empty: looks in ~/⁠.bun/⁠bin, /⁠opt/⁠homebrew/⁠bin and /⁠usr/⁠local/⁠bin." 11 secondary break 0 tip "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 0
+> "doctor"
+# an edit under way in a window
+0.1.0.1 button "Use the bundled CLI" on 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0. Not used: a CLI path is set below." 11 secondary break 0 tip "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 12
+0.1.0.7.0 button "" on 13 name "Use another CLI (advanced)"
+0.1.0.8 row by 10 8 gap 4
+0.1.0.9 field "/opt" 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" name "Intake CLI path" help "Cannot run: not found." gap 4
+0.1.0.10 label "Cannot run: not found." 11 red break 0 tip "Cannot run: not found." gap 12
+0.1.0.11 row by 10 8 gap 4
+0.1.0.12 field "" 13 control select break 5 empty "Automatic: not found" name "bun path" help "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 4
+0.1.0.13 label "Empty: looks in ~/⁠.bun/⁠bin, /⁠opt/⁠homebrew/⁠bin and /⁠usr/⁠local/⁠bin." 11 secondary break 0 tip "Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin." gap 0
+2.1.0.5.0 button "Test CLI" off 13 disabled name "Test CLI: run intake version"
+2.1.0.6 label "Reloading…" 11 secondary select break 0 name "Test CLI result" gap 0
+> "doctor"
+> "write foo_jl_intake.cli_path = "/opt""
+> "settings changed"
+> "test the CLI"
+> "editing ended"
+> "reload with version"
+> "editing ended"
+# a colour dragged
+5.1.0.1.1 well 0x333333FF name "New row colour"
+5.1.0.5.1 well 0x80808080 name "Placed row colour"
+> "doctor"
+> "-- still waiting"
+> "write foo_jl_intake.tint_new = 858993663"
+> "write foo_jl_intake.tint_placed = 2155905152"
+> "settings changed"
+# the same colour again
+> "doctor"
+# a colour without numbers
+5.1.0.5.1 well 0x666666FF name "Placed row colour"
+> "doctor"
+> "write foo_jl_intake.tint_placed = 1717987071"
+> "settings changed"
+# a colour that is nothing
+5.1.0.2.1 well 0xE5A50A38 disabled name "Needs review row colour"
+5.1.0.2.2 button "No tint" on 13 plain name "No tint for Needs review rows"
+> "doctor"
+> "write foo_jl_intake.tint_review = 0"
+> "settings changed"
+# no tint
+5.1.0.1.1 well 0x4D4D4DFF disabled name "New row colour"
+5.1.0.1.2 button "No tint" on 13 plain name "No tint for New rows"
+5.1.0.3.1 well 0x999999FF name "Proposed row colour"
+> "doctor"
+> "write foo_jl_intake.tint_proposed = 2576980479"
+> "write foo_jl_intake.tint_new = 0"
+> "settings changed"
+# no tint, and back
+> "doctor"
+> "write foo_jl_intake.tint_rejected = 0"
+> "settings changed"
+> "write foo_jl_intake.tint_rejected = 2155905064"
+> "settings changed"
+# a tint again
+5.1.0.1.1 well 0x4A90D938 name "New row colour"
+5.1.0.1.2 button "No tint" off 13 plain name "No tint for New rows"
+> "doctor"
+> "write foo_jl_intake.tint_new = 1251006776"
+> "settings changed"
+> "-- a black one without opacity"
+# colours reset
+5.1.0.1.1 well 0x4A90D938 name "New row colour"
+5.1.0.1.2 button "No tint" off 13 plain name "No tint for New rows"
+5.1.0.2.1 well 0xE5A50A38 name "Needs review row colour"
+> "doctor"
+> "erase foo_jl_intake.tint_new"
+> "erase foo_jl_intake.tint_review"
+> "erase foo_jl_intake.tint_proposed"
+> "erase foo_jl_intake.tint_approved"
+> "erase foo_jl_intake.tint_placed"
+> "erase foo_jl_intake.tint_rejected"
+> "settings changed"
+> "-- again"
+> "erase foo_jl_intake.tint_new"
+> "erase foo_jl_intake.tint_review"
+> "erase foo_jl_intake.tint_proposed"
+> "erase foo_jl_intake.tint_approved"
+> "erase foo_jl_intake.tint_placed"
+> "erase foo_jl_intake.tint_rejected"
+# browsing
+0.1.0.1 button "Use the bundled CLI" off 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0. Not used: a CLI path is set below." 11 secondary break 0 tip "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 12
+0.1.0.9 field "intake" 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" hidden name "Intake CLI path" help "Cannot run: not found." gap 4
+0.1.0.10 label "Cannot run: not found." 11 red break 0 hidden tip "Cannot run: not found." gap 12
+0.1.0.12 field "/opt/tools/bun" 13 control select break 5 empty "Automatic: not found" hidden name "bun path" help "Cannot run: not found; ignored, this CLI does not need bun." gap 4
+0.1.0.13 label "Cannot run: not found; ignored, this CLI does not need bun." 11 orange break 0 hidden tip "Cannot run: not found; ignored, this CLI does not need bun." gap 0
+1.1.0.2 field "/opt/rules" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "Not usable: not found." gap 4
+1.1.0.3 label "Not usable: not found." 11 red break 0 tip "Not usable: not found." gap 12
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Intake Set Up"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+> "doctor"
+> "panel, by itself, files, may create, hidden ones: "Choose the intake CLI: an executable, or a .ts script that runs through bun." at "/Users/x""
+> "panel, by itself, files, may create, hidden ones: "Choose the bun executable." at "/Users/x/.bun/bin""
+> "panel, by itself, folders, hidden ones: "Choose the folder that holds the intake rules." at "/Users/x""
+> "-- chosen"
+> "panel, by itself, files, may create, hidden ones: "Choose the intake CLI: an executable, or a .ts script that runs through bun." at "/Users/x""
+> "write foo_jl_intake.cli_path = "/opt/tools/intake""
+> "settings changed"
+> "panel, by itself, files, may create, hidden ones: "Choose the bun executable." at "/Users/x/.bun/bin""
+> "write foo_jl_intake.bun_path = "/opt/tools/bun""
+> "settings changed"
+> "panel, by itself, folders, hidden ones: "Choose the folder that holds the intake rules." at "/Users/x""
+> "write foo_jl_intake.rules_dir = "/opt/rules""
+> "settings changed"
+> "-- from there"
+> "panel, by itself, files, may create, hidden ones: "Choose the intake CLI: an executable, or a .ts script that runs through bun." at "/opt/tools""
+> "panel, by itself, files, may create, hidden ones: "Choose the bun executable." at "/opt/tools""
+> "panel, by itself, folders, hidden ones: "Choose the folder that holds the intake rules." at "/opt/rules""
+> "-- a name alone"
+> "panel, by itself, files, may create, hidden ones: "Choose the intake CLI: an executable, or a .ts script that runs through bun." at """
+# browsing on a window
+0.1.0.1 button "Use the bundled CLI" off 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0. Not used: a CLI path is set below." 11 secondary break 0 tip "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 12
+0.1.0.9 field "intake" 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" hidden name "Intake CLI path" help "Cannot run: not found." gap 4
+0.1.0.10 label "Cannot run: not found." 11 red break 0 hidden tip "Cannot run: not found." gap 12
+0.1.0.12 field "/opt/tools/bun" 13 control select break 5 empty "Automatic: not found" hidden name "bun path" help "Cannot run: not found; ignored, this CLI does not need bun." gap 4
+0.1.0.13 label "Cannot run: not found; ignored, this CLI does not need bun." 11 orange break 0 hidden tip "Cannot run: not found; ignored, this CLI does not need bun." gap 0
+1.1.0.2 field "/opt/rules" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "Not usable: not found." gap 4
+1.1.0.3 label "Not usable: not found." 11 red break 0 tip "Not usable: not found." gap 12
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Intake Set Up"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+> "doctor"
+> "panel, on the window, files, may create, hidden ones: "Choose the intake CLI: an executable, or a .ts script that runs through bun." at "/Users/x""
+> "panel, on the window, files, may create, hidden ones: "Choose the bun executable." at "/Users/x/.bun/bin""
+> "panel, on the window, folders, hidden ones: "Choose the folder that holds the intake rules." at "/Users/x""
+> "-- chosen"
+> "panel, on the window, files, may create, hidden ones: "Choose the intake CLI: an executable, or a .ts script that runs through bun." at "/Users/x""
+> "write foo_jl_intake.cli_path = "/opt/tools/intake""
+> "settings changed"
+> "panel, on the window, files, may create, hidden ones: "Choose the bun executable." at "/Users/x/.bun/bin""
+> "write foo_jl_intake.bun_path = "/opt/tools/bun""
+> "settings changed"
+> "panel, on the window, folders, hidden ones: "Choose the folder that holds the intake rules." at "/Users/x""
+> "write foo_jl_intake.rules_dir = "/opt/rules""
+> "settings changed"
+> "-- from there"
+> "panel, on the window, files, may create, hidden ones: "Choose the intake CLI: an executable, or a .ts script that runs through bun." at "/opt/tools""
+> "panel, on the window, files, may create, hidden ones: "Choose the bun executable." at "/opt/tools""
+> "panel, on the window, folders, hidden ones: "Choose the folder that holds the intake rules." at "/opt/rules""
+> "-- a name alone"
+> "panel, on the window, files, may create, hidden ones: "Choose the intake CLI: an executable, or a .ts script that runs through bun." at """
+# set up
+0.1.0.1 button "Use the bundled CLI" off 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0. Not used: a CLI path is set below." 11 secondary break 0 tip "Bundled CLI 0.6.0. Not used: a CLI path is set below." gap 12
+0.1.0.9 field "/opt/intake" 13 control select break 5 empty "Absolute path of the intake CLI (or its cli.ts)" hidden name "Intake CLI path" help "Cannot run: not found." gap 4
+0.1.0.10 label "Cannot run: not found." 11 red break 0 hidden tip "Cannot run: not found." gap 12
+1.1.0.2 field "/new" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "Not usable: not found." gap 4
+1.1.0.3 label "Not usable: not found." 11 red break 0 tip "Not usable: not found." gap 12
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Intake Set Up"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+> "doctor"
+> "setup full "/Users/x/.config/intake/rules""
+> "-- refused"
+> "setup full "/Users/x/.config/intake/rules""
+> "[intake] setup: the sheet did not open: Intake is still starting."
+> "beep"
+> "-- with a folder that isn't saved"
+> "write foo_jl_intake.rules_dir = "/new""
+> "settings changed"
+> "-- with a CLI path that isn't saved"
+> "write foo_jl_intake.cli_path = "/opt/intake""
+> "settings changed"
+# build maps
+> "doctor"
+> "setup maps """
+# show the rules
+> "doctor"
+> "reveal "/Volumes/tunes/rules/income.yaml""
+# rules found, no CLI
+1.1.0.2 field "/rules" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "Not usable: not found." gap 4
+1.1.0.3 label "Not usable: not found." 11 red break 0 tip "Not usable: not found." gap 12
+1.1.0.4.0 label "Rules found in /rules." 13 label select break 0 name "Rules setup" help "Turn on "Use the bundled CLI" above to use them."
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "Turn on "Use the bundled CLI" above to use them." 11 secondary break 0 name "Rules setup hint" gap 0
+> "doctor"
+# no rules in the CLI's folder
+0.1.0.1 button "Use the bundled CLI" on 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0." 11 secondary break 0 tip "Bundled CLI 0.6.0." gap 12
+1.1.0.4.0 label "Rules folder not found: /Users/x/.config/intake/rules" 13 label select break 0 name "Rules setup" help "On a share? Mount it, then click Reload now. Set Up can also write new rules there."
+1.1.0.5 label "On a share? Mount it, then click Reload now. Set Up can also write new rules there." 11 secondary break 0 name "Rules setup hint" gap 0
+2.1.0.1.1 label "Inactive: no income folders configured" 11 red select break 0 name "State"
+2.1.0.2.1 label "0.6.0 (bundled)" 11 label select break 0 name "CLI version"
+2.1.0.3.1 label "3" 11 label select break 0 name "Releases"
+2.1.0.4.1 label "no income folders configured" 11 red select break 0 name "Last error"
+7.1.0.3.0.row0.name label "incoming" 11 label break 5
+7.1.0.3.0.row0.state label "Found" 11 secondary break 5
+7.1.0.3.0.row0.path label "/Users/x/Music/incoming" 11 label break 5 tip "/Users/x/Music/incoming"
+7.1.0.3.0.row1.name label "shared" 11 label break 5
+7.1.0.3.0.row1.state label "Missing" 11 orange break 5
+7.1.0.3.0.row1.path label "/Volumes/tunes/shared" 11 secondary break 5 tip "/Volumes/tunes/shared"
+7.1.0.4 label "As listed by the CLI." 11 secondary break 0 gap 0
+> "doctor"
+# setup busy
+1.1.0.4 row by 12 8 gap 4
+1.1.0.4.0 label "Building collection maps…" 13 label select break 0 name "Rules setup"
+> "doctor"
+# doctor finds all
+0.1.0.3.1 button "Check Again" off 13 name "Intake Check requirements" help "All found."
+0.1.0.4 label "All found." 11 secondary select break 0 name "Requirements" gap 0
+> "doctor"
+# doctor finds problems
+0.1.0.3.1 button "Check Again" off 13 name "Intake Check requirements" help "2 missing: beets, unar."
+0.1.0.4 label "2 missing: beets, unar." 11 orange select break 0 name "Requirements" gap 0
+0.1.0.5 label "beets not found.\nToo old." 11 secondary select break 0 name "Requirements details" gap 0
+> "doctor"
+# doctor fails
+0.1.0.3.1 button "Check Again" off 13 name "Intake Check requirements" help "Could not be checked: no answer."
+0.1.0.4 label "Could not be checked: no answer." 11 red select break 0 name "Requirements" gap 0
+> "doctor"
+# doctor not run
+0.1.0.3.1 button "Check Again" off 13 hidden name "Intake Check requirements" help "This CLI cannot check requirements (needs CLI 0.6.0)."
+0.1.0.4 label "This CLI cannot check requirements (needs CLI 0.6.0)." 11 secondary select break 0 name "Requirements" gap 0
+> "doctor"
+# check again
+0.1.0.3.1 button "Check Again" off 13 name "Intake Check requirements" help "All found."
+0.1.0.4 label "All found." 11 secondary select break 0 name "Requirements" gap 0
+> "doctor"
+> "doctor"
+> "doctor"
+> "-- an old answer, then the last"
+# when doctor runs
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+> "doctor"
+> "-- a status without news"
+> "-- another version"
+> "doctor"
+> "-- one that doesn't list it"
+> "doctor"
+> "-- no answer yet"
+> "-- none at all"
+> "-- shown again"
+> "doctor"
+> "-- and again"
+> "doctor"
+# the first load
+0.1.0.1 button "Use the bundled CLI" on 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0." 11 secondary break 0 tip "Bundled CLI 0.6.0." gap 12
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+# a failed load
+0.1.0.1 button "Use the bundled CLI" on 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0." 11 secondary break 0 tip "Bundled CLI 0.6.0." gap 12
+1.1.0.2 field "/Volumes/tunes/rules" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "The CLI reads its rules from this folder." gap 4
+1.1.0.3 label "The CLI reads its rules from this folder." 11 secondary break 0 tip "The CLI reads its rules from this folder." gap 12
+1.1.0.4 row by 12 8 hidden gap 4
+1.1.0.4.0 label "" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+2.1.0.1.1 label "Inactive: the first load failed" 11 red select break 0 name "State"
+2.1.0.2.1 label "0.6.0 (bundled)" 11 label select break 0 name "CLI version"
+2.1.0.4.1 label "intake status failed" 11 red select break 0 name "Last error"
+7.1.0.3.0.row0.name label "incoming" 11 label break 5
+7.1.0.3.0.row0.state label "Found" 11 secondary break 5
+7.1.0.3.0.row0.path label "/Users/x/Music/incoming" 11 label break 5 tip "/Users/x/Music/incoming"
+7.1.0.3.0.row1.name label "shared" 11 label break 5
+7.1.0.3.0.row1.state label "Missing" 11 orange break 5
+7.1.0.3.0.row1.path label "/Volumes/tunes/shared" 11 secondary break 5 tip "/Volumes/tunes/shared"
+7.1.0.4 label "As the CLI listed them earlier; listing them again failed: timed out" 11 secondary break 0 gap 0
+> "doctor"
+# an old load
+0.1.0.1 button "Use the bundled CLI" on 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0." 11 secondary break 0 tip "Bundled CLI 0.6.0." gap 12
+1.1.0.2 field "/Volumes/tunes/rules" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "The CLI reads its rules from this folder." gap 4
+1.1.0.3 label "The CLI reads its rules from this folder." 11 secondary break 0 tip "The CLI reads its rules from this folder." gap 12
+1.1.0.4 row by 12 8 hidden gap 4
+1.1.0.4.0 label "" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+2.1.0.1.1 label "Active, last refresh failed" 11 orange select break 0 name "State"
+2.1.0.2.1 label "0.6.0 (bundled)" 11 label select break 0 name "CLI version"
+2.1.0.3.1 label "3" 11 label select break 0 name "Releases"
+2.1.0.4.1 label "intake status failed" 11 orange select break 0 name "Last error"
+7.1.0.3.0.row0.name label "incoming" 11 label break 5
+7.1.0.3.0.row0.state label "Found" 11 secondary break 5
+7.1.0.3.0.row0.path label "/Users/x/Music/incoming" 11 label break 5 tip "/Users/x/Music/incoming"
+7.1.0.3.0.row1.name label "shared" 11 label break 5
+7.1.0.3.0.row1.state label "Missing" 11 orange break 5
+7.1.0.3.0.row1.path label "/Volumes/tunes/shared" 11 secondary break 5 tip "/Volumes/tunes/shared"
+7.1.0.4 label "As listed by the CLI." 11 secondary break 0 gap 0
+> "doctor"
+# a load with errors
+0.1.0.1 button "Use the bundled CLI" on 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0." 11 secondary break 0 tip "Bundled CLI 0.6.0." gap 12
+1.1.0.2 field "/Volumes/tunes/rules" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "The CLI reads its rules from this folder." gap 4
+1.1.0.3 label "The CLI reads its rules from this folder." 11 secondary break 0 tip "The CLI reads its rules from this folder." gap 12
+1.1.0.4 row by 12 8 hidden gap 4
+1.1.0.4.0 label "" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+2.1.0.1.1 label "Active" 11 orange select break 0 name "State"
+2.1.0.2.1 label "0.6.0 (bundled)" 11 label select break 0 name "CLI version"
+2.1.0.3.1 label "3" 11 label select break 0 name "Releases"
+2.1.0.4.1 label "1 error in the last load: 1 sidecar could not be read" 11 orange select break 0 name "Last error"
+7.1.0.3.0.row0.name label "incoming" 11 label break 5
+7.1.0.3.0.row0.state label "Found" 11 secondary break 5
+7.1.0.3.0.row0.path label "/Users/x/Music/incoming" 11 label break 5 tip "/Users/x/Music/incoming"
+7.1.0.3.0.row1.name label "shared" 11 label break 5
+7.1.0.3.0.row1.state label "Missing" 11 orange break 5
+7.1.0.3.0.row1.path label "/Volumes/tunes/shared" 11 secondary break 5 tip "/Volumes/tunes/shared"
+7.1.0.4 label "As listed by the CLI." 11 secondary break 0 gap 0
+> "doctor"
+# a CLI without income
+0.1.0.1 button "Use the bundled CLI" on 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0." 11 secondary break 0 tip "Bundled CLI 0.6.0." gap 12
+1.1.0.2 field "/Volumes/tunes/rules" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "The CLI reads its rules from this folder." gap 4
+1.1.0.3 label "The CLI reads its rules from this folder." 11 secondary break 0 tip "The CLI reads its rules from this folder." gap 12
+1.1.0.4 row by 12 8 hidden gap 4
+1.1.0.4.0 label "" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+2.1.0.1.1 label "Active" 11 green select break 0 name "State"
+2.1.0.2.1 label "0.6.0 (bundled)" 11 label select break 0 name "CLI version"
+2.1.0.3.1 label "3" 11 label select break 0 name "Releases"
+7.1.0.3.0.row0.name label "" 11 label break 5
+7.1.0.3.0.row0.state label "Has releases" 11 secondary break 5
+7.1.0.3.0.row0.path label "/Users/x/Music/a" 11 label break 5 tip "/Users/x/Music/a"
+7.1.0.3.0.row1.name label "" 11 label break 5
+7.1.0.3.0.row1.state label "Has releases" 11 secondary break 5
+7.1.0.3.0.row1.path label "/Users/x/Music/b" 11 label break 5 tip "/Users/x/Music/b"
+7.1.0.4 label "This CLI version cannot list income folders; showing the folders of the loaded releases." 11 secondary break 0 gap 0
+> "doctor"
+# stopped
+0.1.0.1 button "Use the bundled CLI" on 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0." 11 secondary break 0 tip "Bundled CLI 0.6.0." gap 12
+0.1.0.3.1 button "Check Again" off 13 hidden name "Intake Check requirements" help "Checked once a CLI is in use."
+0.1.0.4 label "Checked once a CLI is in use." 11 secondary select break 0 name "Requirements" gap 0
+1.1.0.2 field "/Volumes/tunes/rules" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "The CLI reads its rules from this folder." gap 4
+1.1.0.3 label "The CLI reads its rules from this folder." 11 secondary break 0 tip "The CLI reads its rules from this folder." gap 12
+1.1.0.4 row by 12 8 hidden gap 4
+1.1.0.4.0 label "" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Set Up…"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+2.1.0.1.1 label "Stopped" 11 label select break 0 name "State"
+2.1.0.3.1 label "0" 11 label select break 0 name "Releases"
+7.1.0.4 label "No CLI is running." 11 secondary break 0 gap 0
+# test the CLI
+2.1.0.6 label "Test CLI: CLI 0.6.0, schema 1, 7 commands" 11 green select break 0 name "Test CLI result" gap 0
+> "doctor"
+> "test the CLI"
+> "waits"
+> "Running intake version…"
+# the CLI fails the test
+2.1.0.6 label "Test CLI: Failed: no answer" 11 red select break 0 name "Test CLI result" gap 0
+> "doctor"
+> "test the CLI"
+# reload
+2.1.0.3.1 label "4" 11 label select break 0 name "Releases"
+2.1.0.6 label "Reload finished." 11 secondary select break 0 name "Test CLI result" gap 0
+> "doctor"
+> "reload with version"
+> "Reloading…"
+> "reload with version"
+> "Reloading…"
+# reload after quitting
+2.1.0.6 label "Not running." 11 secondary select break 0 name "Test CLI result" gap 0
+> "doctor"
+> "reload with version"
+# a status while hidden
+> "doctor"
+# a status while shown
+1.1.0.4 row by 12 8 gap 4
+1.1.0.4.0 label "No collection maps yet." 13 label select break 0 name "Rules setup" help "Build them before you assign or place releases. After the first assignment or placement Intake keeps its own genre map, and Build Maps is no longer offered."
+1.1.0.4.1 button "Build Maps…" off 13 name "Intake Build Maps"
+1.1.0.5 label "Build them before you assign or place releases. After the first assignment or placement Intake keeps its own genre map, and Build Maps is no longer offered." 11 secondary break 0 name "Rules setup hint" gap 0
+2.1.0.3.1 label "9" 11 label select break 0 name "Releases"
+> "doctor"
+# settings from the setup sheet
+0.1.0.1 button "Use the bundled CLI" on 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0." 11 secondary break 0 tip "Bundled CLI 0.6.0." gap 12
+1.1.0.2 field "/new/rules" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "Not usable: not found." gap 4
+1.1.0.3 label "Not usable: not found." 11 red break 0 tip "Not usable: not found." gap 12
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Intake Set Up"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+> "doctor"
+> "[intake] prefs: settings changed by the setup flow; fields read again"
+# settings from the setup sheet while hidden
+0.1.0.1 button "Use the bundled CLI" on 13 plain name "Use the bundled CLI" help "Bundled CLI 0.6.0." gap 3
+0.1.0.2 label "Bundled CLI 0.6.0." 11 secondary break 0 tip "Bundled CLI 0.6.0." gap 12
+1.1.0.2 field "/new/rules" 13 control select break 5 empty "The CLI's own configuration" name "Rules folder" help "Not usable: not found." gap 4
+1.1.0.3 label "Not usable: not found." 11 red break 0 tip "Not usable: not found." gap 12
+1.1.0.4.0 label "Checking the rules…" 13 label select break 0 name "Rules setup"
+1.1.0.4.1 button "Set Up…" off 13 hidden name "Intake Set Up"
+1.1.0.5 label "" 11 secondary break 0 hidden name "Rules setup hint" gap 0
+> "doctor"
+> "shows "
+> "[intake] prefs: settings changed by the setup flow; fields read again"
+> "shows /new/rules"
+# settings from elsewhere
+> "doctor"
+> "settings changed"
+# the Tab key
+> "doctor"
+> "tab "Component details""
+> "tab "Use the bundled CLI""
+> "tab "Intake Check requirements""
+> "tab "Use another CLI (advanced)""
+> "tab "Intake CLI path""
+> "tab "Choose the intake CLI""
+> "tab "bun path""
+> "tab "Choose bun""
+> "tab "Rules folder""
+> "tab "Choose the rules folder""
+> "tab "Intake Set Up""
+> "tab "Test CLI: run intake version""
+> "tab "Reload now""
+> "tab "Watched folders, one absolute path per line""
+> "tab "Share links, one absolute symlink path per line""
+> "tab "New row colour""
+> "tab "No tint for New rows""
+> "tab "Needs review row colour""
+> "tab "No tint for Needs review rows""
+> "tab "Proposed row colour""
+> "tab "No tint for Proposed rows""
+> "tab "Approved / placing row colour""
+> "tab "No tint for Approved / placing rows""
+> "tab "Placed row colour""
+> "tab "No tint for Placed rows""
+> "tab "Rejected row colour""
+> "tab "No tint for Rejected rows""
+> "tab "Reset the row colours to the defaults""
+> "tab "Ask before Delete local copy""
+> "tab "Ask before Reject""
+> "tab "Log level""
+> "tab "Scan income folders automatically""
+> "tab "Income folders""
+# Tab in the lists
+> "doctor"
+> "insertTab: taken, moved on"
+> "insertBacktab: taken, moved on"
+> "insertNewline: left to the text"
+> "insertTab: taken, moved on"
+> "insertBacktab: taken, moved on"
+> "insertNewline: left to the text"
