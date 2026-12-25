@@ -316,7 +316,7 @@ static void testRetries() {
     reset([](const std::string &, int) { return Reply{.kind = Reply::Fail, .errorCode = NSURLErrorNetworkConnectionLost}; });
     CHECK(!cache.blob({"4"}));
     CHECK(requestCount() == 3);
-    CHECK(logged("[Tidal] DASH GET 0.mp4?token=secret → The line is down. (after 3 attempts)") == 1);
+    CHECK(logged("[Tidal] DASH GET 0.mp4 → The line is down. (after 3 attempts)") == 1);
     CHECK(logged("[Tidal] DASH segment 1 of 1 failed for 4") == 1);
 
     clearLog();
