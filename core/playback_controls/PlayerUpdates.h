@@ -8,7 +8,7 @@ JL_COMPONENT_BEGIN(playback_controls)
 struct PlayerListener {
     virtual ~PlayerListener() = default;
     virtual void playbackChanged() = 0;                        // playing, paused, and the volume
-    virtual void trackChanged() = 0;                           // the two rows of text
+    virtual void trackChanged() = 0;                           // the texts and times
     virtual void volumeChanged() = 0;
 };
 

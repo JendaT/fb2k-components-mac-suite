@@ -2,7 +2,7 @@
 //  PlaybackPlayButton.h
 //  foo_jl_playback_controls_ext
 //
-//  The stacked layout's Play/Pause button: a filled circle in the label colour
+//  The Play/Pause button on a disc: a filled circle in the label colour
 //  with the play or pause symbol cut out of it in the control background
 //  colour. Both follow the window's appearance.
 //

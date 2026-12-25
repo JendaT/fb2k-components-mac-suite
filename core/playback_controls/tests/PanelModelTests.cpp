@@ -85,6 +85,7 @@ TEST(whatPlays) {
 TEST(theNextTrackOpens) {
     ModelSetup s;
     const auto panel = s.panel(kBar);
+    FakePlayer* const first = s.player;
     plays(s, "A");
     panel->shown();
     plays(s, nullptr);
@@ -96,6 +97,13 @@ TEST(theNextTrackOpens) {
     s.executor->advance(Millis(400));
     CHECK_EQ(texts(*panel), "Opening...|");
     CHECK_EQ(panel->look(itemOf(*panel, ItemType::PlayPause)).label, "Pause");
+    const auto late = s.panel(kBar);                           // one shown meanwhile says so too
+    FakePlayer* const lateOne = std::exchange(s.player, first);
+    CHECK_EQ(texts(*late), "Not Playing|");
+    late->shown();
+    CHECK_EQ(texts(*late), "Opening...|");
+    late->hidden();
+    CHECK(!lateOne->stateNow->playing);
     plays(s, "B");
     s.updates.trackStarted();
     s.executor->runMain();
@@ -107,6 +115,32 @@ TEST(theNextTrackOpens) {
     s.updates.trackStarted();
     s.executor->runMain();
     CHECK_EQ(texts(*panel), "Not Playing|");
+}
+
+TEST(aTrackThatNeverOpens) {
+    ModelSetup s;
+    const auto panel = s.panel(kBar);
+    panel->shown();
+    s.updates.starting();
+    s.executor->advance(Millis(400));
+    CHECK_EQ(texts(*panel), "Opening...|");
+    s.executor->advance(PlayerUpdates::kOpeningLimit);
+    CHECK_EQ(texts(*panel), "Not Playing|");
+    CHECK_EQ(panel->look(itemOf(*panel, ItemType::PlayPause)).label, "Play");
+}
+
+TEST(pausing) {
+    ModelSetup s;
+    const auto panel = s.panel(kBar);
+    plays(s, "A");
+    panel->shown();
+    s.take();
+    s.player->stateNow->paused = true;
+    s.updates.paused();
+    s.executor->runMain();
+    CHECK_EQ(s.take(), "items;volume;");
+    CHECK_EQ(panel->look(itemOf(*panel, ItemType::PlayPause)).label, "Play");
+    CHECK_EQ(texts(*panel), "A|0:00");
 }
 
 TEST(everyShownPanelFollows) {
@@ -259,6 +293,37 @@ TEST(aSliderLeftOver) {
     CHECK(panel->volume().stepped);
 }
 
+TEST(volumeOfTheOutput) {
+    ModelSetup s;
+    const auto panel = s.panel(kBar);
+    panel->setVolume(-30);
+    CHECK_EQ(s.take(), "set -30;");
+    s.player->volumeNow = Player::Volume{true, std::nullopt, 40, 0, 100};
+    panel->volumeChanged();
+    s.take();
+    s.player->volumeNow->value = 100;
+    panel->stepVolume(1);
+    CHECK_EQ(s.take(), "step 1;volume;");
+    CHECK(panel->volume().value == 100 && panel->volume().canStepDown && !panel->volume().canStepUp);
+    s.player->volumeNow.reset();
+    panel->stepVolume(-1);
+    CHECK_EQ(s.take(), "step -1;");                            // the player failed: what shows stays
+    s.player->volumeNow = Player::Volume{.db = -20.0f};
+    panel->volumeChanged();
+    CHECK_EQ(s.take(), "volume;'Volume: dB slider';");
+    CHECK(!panel->volume().stepped && panel->volume().db == -20.0f);
+}
+
+TEST(whatTheMemoryHears) {
+    ModelSetup s;
+    const auto panel = s.panel(kBar);
+    const auto told = [&](Player::Volume v) { s.player->volumeNow = v; panel->volumeChanged(); return s.memory.audible(); };
+    CHECK_EQ(told({.db = -30.0f}), -30.0f);
+    CHECK_EQ(told({true, std::nullopt, 40, 0, 100}), -30.0f);  // steps of a device
+    CHECK_EQ(told({.db = -25.0f}), -25.0f);
+    CHECK_EQ(told({.db = -100.0f}), -25.0f);
+}
+
 TEST(theListOfOrders) {
     ModelSetup s;
     const auto panel = s.panel(kBar);
@@ -314,9 +379,13 @@ TEST(failures) {
     s.display.fail = [] { throw 5; };
     panel->shown();
     CHECK_EQ(s.take(), "failed to update playback state;failed to update track info;");
+    s.player->volumeNow = Player::Volume{true, std::nullopt, 40, 0, 100};
     panel->volumeChanged();
-    CHECK_EQ(s.take(), "failed to read the volume;");
+    CHECK_EQ(s.take(), "failed to read the volume;");          // and no line yet of what doesn't show
     CHECK(static_cast<bool>(s.store.choose(panel->key(), kCompactId)));
     CHECK_EQ(s.take(), "failed to show the arrangement;");
     CHECK_EQ(panel->arrangement().id, kCompactId);
+    s.display.fail = nullptr;
+    panel->shown();
+    CHECK_EQ(s.take(), "items;volume;'Output device volume: steps, 40 (0 to 100)';items;");
 }

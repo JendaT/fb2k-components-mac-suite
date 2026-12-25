@@ -33,8 +33,6 @@ Each one is moved as it is, with a test that records it where the last column na
 | Effects DSP | IIR, WahWah | Unstable above half the sample rate | recorded |
 | Effects DSP | tag overrides `pitch_amt`, `tempo_amt`, `pbrate_amt` | Never apply: nothing calls `on_new_track` | reading only |
 | Effects DSP | stretch effects | The tail of a stream isn't played at the end | the map |
-| Playback Controls | `ButtonOrder::move` | A drop in the compact view saves the order without Stop and track info; both are then missing in the full view | `ButtonOrderTests.cpp` |
-| Playback Controls | `ClassicLayout` | Edit mode mixes view and row coordinates: drop line and presses are 8 points off | `ClassicLayoutTests.cpp` |
 | Queue Manager | `StopAfterQueuePolicy::onQueueAdvancedToEmpty` | Doesn't know whether Stop After Current was already set, so a later refill or skip can clear a flag the user had set | in part; needs a look in the app |
 | Level Meter | `MeterRenderer.mm`, Theme face with glass | The face turns opaque black in light appearance too | `preview.sh --check` |
 | Level Meter | `MeterRenderer.mm`, LED segments with glass | The gaps between segments are opaque black instead of clear | `preview.sh --check` |
@@ -113,7 +111,6 @@ Each one is moved as it is, with a test that records it where the last column na
 | Level Meter | `MeterSession::tick` | If the panel was at rest and sound comes and goes while its window is covered, the old maxima and loudness stay on screen after uncovering, until something else redraws them | `MeterSessionTests.cpp` |
 | Level Meter | preferences page | A stored style other than 0 or 1 can show the other style's page than the meter draws (-1: Analog page, digital meter) | `MeterPreferencesTests.cpp` |
 | Level Meter | preferences page | Numbers are cut to 32 bits and shown unclamped, e.g. "RMS window -2147483648 ms" | `preferences.txt` |
-| Playback Controls | stacked view narrower than 238 points | Which edge was cut off depended on earlier sizes. Settled by step 4: the right edge always stays | `StackedLayoutTests.cpp` |
 | Plorg | - | A quote followed by a combining mark is written unescaped; a real YAML parser may refuse it | `TreeTextTests`, lost names |
 | Plorg | - | The model doesn't stop a folder from being moved into itself; only the drop code checks | none |
 | Plorg | - | Turning path encoding off can rename a node (`P (2)`) without saving the tree or telling the panels | `migrationThereAndBack`, the rename only |

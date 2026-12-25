@@ -1,8 +1,8 @@
 #include "common/tests/Check.h"
 #include "playback_controls/ArrangementLayout.h"
 #include "playback_controls/BuiltIns.h"
-#include "playback_controls/StackedLayout.h"
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <random>
 
@@ -81,7 +81,23 @@ Arrangement barWith(int more) {
 }
 }
 
-// As the stacked view placed them. PlayerBarFramesTests in the component compares with what was recorded from it.
+// As the view of 0.2.0 placed them: halves of a pixel go up. PlayerBarFramesTests in the component compares with what was
+// recorded from it.
+namespace {
+struct BarFrames { Rect title, previous, stop, play, next, time, volume; };
+BarFrames barFrames(Size view, double time, double scale) {
+    const auto whole = [scale](double v) { return scale > 0 ? std::floor(v * scale + 0.5) / scale : v; };
+    const auto frame = [&](double x, double y, double w, double h) {
+        const double left = whole(x), bottom = whole(y);
+        return Rect{left, bottom, whole(x + w) - left, whole(y + h) - bottom};
+    };
+    const double bottom = (view.h - 52) / 2, middle = bottom + 16;
+    const auto item = [&](double x, double w, double h) { return frame(x, middle - h / 2, w, h); };
+    return {frame(0, bottom + 36, view.w, 16), item(0, 28, 28), item(34, 28, 28), item(68, 32, 32), item(106, 28, 28),
+            item(146, std::min(time, view.w - 238), 14), item(view.w - 80, 80, 24)};
+}
+}
+
 TEST(thePlayerBarAsItWas) {
     for (const double scale : {1.0, 2.0}) {
         for (const double time : {0.0, 25.0, 64.0, 2000.0}) {
@@ -89,7 +105,7 @@ TEST(thePlayerBarAsItWas) {
                 for (int w = 238; w <= 1000; w++) {
                     const Size view{static_cast<double>(w), h};
                     const Solved s = solved(bar(), view, time, scale);
-                    const stacked::Frames f = stacked::frames(view, {time, 14}, scale);
+                    const BarFrames f = barFrames(view, time, scale);
                     CHECK(at(s, 1) == f.title);
                     CHECK(at(s, 2) == f.previous);
                     CHECK(at(s, 3) == f.stop);
@@ -104,6 +120,11 @@ TEST(thePlayerBarAsItWas) {
             }
         }
     }
+}
+
+TEST(aBarThatIsNotOnAScreen) {
+    CHECK_EQ(at(solved(bar(), {320.3, 60}, 64, 0), 8).right(), 320.3);
+    CHECK_EQ(at(solved(bar(), {320.3, 60}, 64, 2), 8).right(), 320.5);
 }
 
 TEST(theClassicViewAsItWas) {

@@ -10,6 +10,7 @@
 #import "TrackInfoView.h"
 #import "VolumeSliderView.h"
 #include "Bridge.h"
+#include "playback_controls/TrackInfo.h"
 
 using namespace jl::playback_controls;
 
@@ -116,7 +117,7 @@ using namespace jl::playback_controls;
 
 + (instancetype)label {
     PlaybackControlsTimeLabel *label = [self labelWithString:@""];
-    label.font = jl::font({.role = jl::FontRole::Body, .size = 11, .weight = 400, .fixedDigits = true});
+    label.font = jl::font(track_info::timeFont());
     label.lineBreakMode = NSLineBreakByTruncatingTail;
     label.usesSingleLineMode = YES;
     return label;

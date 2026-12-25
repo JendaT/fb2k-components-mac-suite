@@ -1,7 +1,7 @@
 #pragma once
 #include "common/Geometry.h"
 
-// The stacked layout's Play button: a circle with the symbol cut out of it.
+// The Play button on a disc: a circle with the symbol cut out of it.
 JL_COMPONENT_BEGIN(playback_controls)
 namespace play_button {
 

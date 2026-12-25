@@ -2,14 +2,6 @@
 
 JL_COMPONENT_BEGIN(playback_controls)
 
-namespace {
-std::optional<std::string> format(playback_control& player, const titleformat_object::ptr& script) {
-    pfc::string8 text;
-    if (!player.playback_format_title(nullptr, text, script, nullptr, playback_control::display_level_all)) return std::nullopt;
-    return text.c_str();
-}
-}
-
 void SdkPlayer::report(const char* what) {
     console::error((std::string("[PlaybackControls] Failed to ") + what).c_str());
 }
@@ -22,14 +14,6 @@ template <class F> bool SdkPlayer::attempt(const char* what, F f) {
         report(what);
         return false;
     }
-}
-
-void SdkPlayer::setFormats(const std::string& topRow, const std::string& bottomRow) {
-    attempt("compile titleformat scripts", [&] {
-        const auto compiler = titleformat_compiler::get();
-        compiler->compile_safe(topRow_, topRow.c_str());
-        compiler->compile_safe(bottomRow_, bottomRow.c_str());
-    });
 }
 
 std::optional<Player::State> SdkPlayer::state() {
@@ -48,21 +32,6 @@ std::optional<Player::State> SdkPlayer::state() {
         now.inPlaylist = now.playing && manager->get_playing_item_location(&playlist, &item);
     });
     return known ? std::optional(now) : std::nullopt;
-}
-
-std::optional<Player::Track> SdkPlayer::track() {
-    Track now;
-    const bool known = attempt("update track info", [&] {
-        const auto player = playback_control::get();
-        now.playing = player->is_playing();
-        if (!now.playing) return;
-        if (topRow_.is_valid()) now.topRow = format(*player, topRow_);
-        if (bottomRow_.is_valid()) now.bottomRow = format(*player, bottomRow_);
-        now.time = player->playback_get_position();
-        metadb_handle_ptr track;
-        if (player->get_now_playing(track)) now.length = track->get_length();
-    });
-    return known ? std::optional(std::move(now)) : std::nullopt;
 }
 
 std::optional<Player::Volume> SdkPlayer::volume() {
@@ -93,7 +62,8 @@ std::optional<std::string> SdkPlayer::text(const std::string& format) {
         if (compiled_.size() >= 64 && !compiled_.contains(format)) compiled_.clear();   // left from arrangements since changed
         titleformat_object::ptr& script = compiled_[format];
         if (script.is_empty()) titleformat_compiler::get()->compile_safe(script, format.c_str());
-        made = playback_controls::format(*player, script);
+        pfc::string8 text;
+        if (player->playback_format_title(nullptr, text, script, nullptr, playback_control::display_level_all)) made = text.c_str();
     });
     return made;
 }
@@ -126,10 +96,10 @@ void SdkPlayer::setOrder(std::size_t index) {
 
 void SdkPlayer::run(const Item& item) {
     switch (item.type) {
-        case ItemType::PlayPause: playOrPause(); break;
-        case ItemType::Stop: stop(); break;
-        case ItemType::Previous: previous(); break;
-        case ItemType::Next: next(); break;
+        case ItemType::PlayPause: attempt("play/pause", [] { playback_control::get()->play_or_pause(); }); break;
+        case ItemType::Stop: attempt("stop", [] { playback_control::get()->stop(); }); break;
+        case ItemType::Previous: attempt("go to previous", [] { playback_control::get()->previous(); }); break;
+        case ItemType::Next: attempt("go to next", [] { playback_control::get()->next(); }); break;
         case ItemType::Random:
             attempt("play a random track", [] { playback_control::get()->start(playback_control::track_command_rand); });
             break;
@@ -145,11 +115,6 @@ void SdkPlayer::run(const Item& item) {
         default: break;
     }
 }
-
-void SdkPlayer::playOrPause() { attempt("play/pause", [] { playback_control::get()->play_or_pause(); }); }
-void SdkPlayer::stop() { attempt("stop", [] { playback_control::get()->stop(); }); }
-void SdkPlayer::previous() { attempt("go to previous", [] { playback_control::get()->previous(); }); }
-void SdkPlayer::next() { attempt("go to next", [] { playback_control::get()->next(); }); }
 
 bool SdkPlayer::setVolume(float db) {
     bool custom = false;

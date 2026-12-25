@@ -103,8 +103,7 @@ namespace track_info = jl::playback_controls::track_info;
 }
 
 // The single row: one label, inset 2 on the leading side, flush on the
-// trailing side, centred vertically. The host pins the height (16 pt in the
-// stacked layout); the width is whatever the host gives, with no minimum.
+// trailing side, centred vertically.
 - (void)setupSingleRowViews {
     self.topRowLabel = [NSTextField labelWithString:self.topRowText];
     self.topRowLabel.font = self.topRowFont;

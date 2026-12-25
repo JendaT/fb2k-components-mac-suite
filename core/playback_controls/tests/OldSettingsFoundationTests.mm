@@ -1,27 +1,38 @@
 #import <Foundation/Foundation.h>
 #include "common/tests/Check.h"
-#include "playback_controls/ButtonOrder.h"
+#include "playback_controls/OldSettings.h"
 #include <random>
 
-// The saved order against what NSJSONSerialization reads and writes, which earlier versions used.
+// The saved order against what NSJSONSerialization reads, which the versions that wrote it used.
 
 using namespace jl::playback_controls;
 
 namespace {
+constexpr ItemType kButtons[] = {ItemType::Previous, ItemType::Stop, ItemType::PlayPause, ItemType::Next, ItemType::Volume, ItemType::Text};
+
 void compare(const std::string& json) {
     NSData* data = [NSData dataWithBytes:json.data() length:json.size()];
     NSArray* list = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
     bool usable = [list isKindOfClass:NSArray.class];
     if (usable) for (id item in list) usable = usable && [item respondsToSelector:@selector(integerValue)];
 
-    ButtonOrder order(false);
-    CHECK_EQ(order.read(json), usable);
-    if (!usable) return;
-    std::vector<std::int64_t> numbers;
-    for (id item in list) numbers.push_back([item integerValue]);
-    CHECK(order.saved() == numbers);
-    NSData* written = [NSJSONSerialization dataWithJSONObject:list options:0 error:nil];
-    CHECK_EQ(order.json(), std::string(static_cast<const char*>(written.bytes), written.length));
+    std::vector<ItemType> expected(std::begin(kButtons), std::end(kButtons));
+    if (usable) {
+        expected.clear();
+        for (id item in list) {
+            const NSInteger number = [item integerValue];
+            if (number < 0 || number >= std::ssize(kButtons)) continue;
+            std::erase(expected, kButtons[number]);
+            expected.push_back(kButtons[number]);
+        }
+        for (const ItemType type : {ItemType::Stop, ItemType::Text}) {
+            if (std::ranges::find(expected, type) == expected.end()) expected.push_back(type);
+        }
+    }
+    std::vector<ItemType> imported;
+    const Arrangement full = importedFrom({.buttonOrder = json}, jl::HostSlot::Classic);
+    for (const Item& i : full.rows.at(0).zones[0]) imported.push_back(i.type);
+    CHECK(imported == expected);
 }
 }
 

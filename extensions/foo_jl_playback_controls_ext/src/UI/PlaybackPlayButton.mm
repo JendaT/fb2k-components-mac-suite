@@ -2,7 +2,7 @@
 //  PlaybackPlayButton.mm
 //  foo_jl_playback_controls_ext
 //
-//  The stacked layout's Play/Pause button
+//  The Play/Pause button on a disc
 //
 
 #import "PlaybackPlayButton.h"

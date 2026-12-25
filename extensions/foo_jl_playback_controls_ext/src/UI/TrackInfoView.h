@@ -23,10 +23,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, weak, nullable) id<TrackInfoViewDelegate> delegate;
 
-// One row instead of two, for the stacked layout in JL Shell's bar: the top
-// row only, 13 pt semibold, truncated at the tail, a lighter hover fill. The
+// One row instead of two: the top row only, 13 pt semibold, truncated at the tail, a lighter hover fill. The
 // bottom row isn't shown.
-// -init and -initWithFrame: give the classic two rows.
+// -init and -initWithFrame: give two rows.
 - (instancetype)initSingleRow;
 @property (nonatomic, assign, readonly) BOOL singleRow;
 
