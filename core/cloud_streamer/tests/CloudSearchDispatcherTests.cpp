@@ -210,6 +210,21 @@ TEST(sameQueueSerial) {
     CHECK(sc->maxRunning.load() == 1);  // never at the same time
 }
 
+// A job cancelled while it waits for its turn never asks the service
+TEST(cancelledBeforeItsTurn) {
+    auto sc = std::make_shared<FakeControl>();
+    CloudSearchDispatcher& d = dispatcher(sc, sc);
+    Recorder& one = *new Recorder;
+    Recorder& two = *new Recorder;
+    start(d, "1", SearchSite::SoundCloud, SearchClient::Browser, one);
+    CHECK(executor().spinUntil([&] { return sc->entered.load() == 1; }));
+    start(d, "2", SearchSite::SoundCloud, SearchClient::Browser, two)->cancel();
+    sc->release = true;
+    CHECK(executor().spinUntil([&] { return one.calls > 0 && two.calls > 0; }));
+    CHECK(one.outcome.tracks.size() == 1 && two.outcome.cancelled());
+    CHECK(sc->entered.load() == 1);
+}
+
 // Nothing is delivered inside the start call
 TEST(notInsideStart) {
     auto sc = std::make_shared<FakeControl>();

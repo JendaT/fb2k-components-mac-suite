@@ -40,7 +40,7 @@ CloudStreamer::CloudStreamer(CloudPlatform p)
       thumbnails(std::make_shared<ThumbnailCache>(files, p.makeHttp(ThumbnailCache::httpOptions()), executor, clock,
                                                   debug, p.thumbnailFolder)),
       fetchRange(rangeFetchOver(p.makeHttp(rangeHttpOptions()))),
-      m_runner(std::move(p.processes), p.ytDlp),
+      m_runner(std::move(p.processes), files, p.ytDlp),
       ytDlp([this](const std::string& path, const std::vector<std::string>& arguments, std::atomic<bool>* abort,
                    double timeoutSeconds) { return m_runner.run(path, arguments, abort, timeoutSeconds); },
             config, files, debug, p.ytDlp),
@@ -53,7 +53,11 @@ CloudStreamer::CloudStreamer(CloudPlatform p)
                 }},
                debug),
       searches(executor, {ytDlpSearch(ytDlp, CloudService::SoundCloud), mixcloudSearch(mixcloud),
-                          ytDlpSearch(ytDlp, CloudService::YouTube)}) {}
+                          ytDlpSearch(ytDlp, CloudService::YouTube)}) {
+    p.settings->onFailedWrite([console = console](const std::string&, std::string_view) {
+        console->error("Failed to save config value");
+    });
+}
 
 void CloudStreamer::start() {
     metadata->initialize();

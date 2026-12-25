@@ -8,6 +8,7 @@
 #pragma once
 
 #include "cloud_streamer/YtDlpPlaces.h"
+#include "common/Files.h"
 #include "common/Process.h"
 #include <atomic>
 #include <mutex>
@@ -31,7 +32,7 @@ struct YtDlpProcessResult {
 class YtDlpRunner {
 public:
     // The only reference to `processes`: quit drops it, which kills what still runs.
-    YtDlpRunner(std::shared_ptr<Processes> processes, YtDlpPlaces places);
+    YtDlpRunner(std::shared_ptr<Processes> processes, std::shared_ptr<Files> files, YtDlpPlaces places);
 
     // Any thread but main; blocks. An abort is seen within 100 ms. A process that
     // ignores being asked to end for 1 s is killed.
@@ -43,6 +44,9 @@ public:
     void quit();
 
 private:
+    std::string launchErrorOf(const Error& error, const std::string& path) const;
+
+    const std::shared_ptr<Files> m_files;
     const YtDlpPlaces m_places;
     std::mutex m_mutex;                      // held while one is launched: quit either sees it or stops the launch
     std::shared_ptr<Processes> m_processes;  // null once quitting

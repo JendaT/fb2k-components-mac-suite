@@ -59,6 +59,32 @@ TEST(allowedPaths) {
     refused("/opt/homebrew/bin/../../../etc/hosts", "yt-dlp is not executable");
 }
 
+TEST(allowedPathsOnWindows) {
+    YtDlpPlaces places;
+    places.style = path::Style::Windows;
+    places.allowedFolders = {"C:\\Tools\\", "\\\\nas\\Řeka\\bin\\"};
+    for (const char* path : {"C:\\Tools\\yt-dlp.exe", "c:\\Tools\\yt-dlp.exe", "C:\\tools\\yt-dlp.exe", "C:/Tools/yt-dlp.exe",
+                             "C:\\Tools\\sub\\yt-dlp.exe", "//NAS/řEKA/Bin/yt-dlp.exe"}) CHECK(isAllowedPlace(places, path));
+    for (const char* path : {"C:\\Tools2\\yt-dlp.exe", "D:\\Tools\\yt-dlp.exe", "C:\\Tools\\..\\yt-dlp.exe", "C:\\yt-dlp.exe"}) CHECK(!isAllowedPlace(places, path));
+
+    // The path of the user's choice, for a system that sets no folders.
+    const auto files = std::make_shared<MemoryFiles>(nullptr, path::Style::Windows);
+    files->addFile("D:\\My programs\\yt-dlp.exe", "x");
+    const auto log = std::make_shared<Lines>();
+    const auto accepts = [&](const std::string& path) {
+        return YtDlpWrapper({}, std::make_shared<CloudConfig>(makeMemorySettings(), files, places), files, log, places).isValidBinary(path);
+    };
+    CHECK(!accepts("D:\\My programs\\yt-dlp.exe"));
+    CHECK_EQ(log->all.back(), "yt-dlp path not in allowed directory");
+    places.anyFolder = true;
+    CHECK(accepts("D:\\My programs\\yt-dlp.exe"));
+    CHECK(!accepts("My programs\\yt-dlp.exe"));
+    CHECK_EQ(log->all.back(), "yt-dlp path is not absolute");
+    CHECK(!accepts("D:\\My programs\\other.exe"));
+    CHECK_EQ(log->all.back(), "yt-dlp path does not exist");
+    CHECK(!macYtDlpPlaces({}).anyFolder);
+}
+
 TEST(versionCheck) {
     const auto accepts = [](YtDlpProcessResult result) {
         YtDlpWrapper& w = start({});

@@ -26,7 +26,7 @@ struct CloudPlatform {
     std::shared_ptr<Files> files;
     std::shared_ptr<Processes> processes;          // the only reference, see YtDlpRunner
     std::shared_ptr<Reachability> reachability;
-    std::shared_ptr<SettingsStore> settings;
+    std::shared_ptr<SettingsStore> settings;       // its failed writes are told on the console from here on
     std::shared_ptr<Log> console;                  // adds "[Cloud Streamer] "
     std::function<std::shared_ptr<HttpClient>(const HttpClientOptions&)> makeHttp;
     YtDlpPlaces ytDlp;

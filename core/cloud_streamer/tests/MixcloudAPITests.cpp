@@ -27,6 +27,8 @@ const char* const kTracklist = R"({"data": {"cloudcastLookup": {"name": "Mix One
 const char* const kAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 }
 
+TEST(client) { CHECK(MixcloudAPI::httpOptions().cookies && MixcloudAPI::httpOptions().diskCache); }
+
 TEST(searchRequest) {
     const MixcloudSearchResult r = next(FakeHttp::text(200, kFound)).search("řeka & co", 7, nullptr, 9);
     CHECK_EQ(http->requests().size(), 1);

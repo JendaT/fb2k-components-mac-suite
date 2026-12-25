@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <condition_variable>
 #include <deque>
 #include <mutex>
@@ -14,7 +15,7 @@ public:
         { std::lock_guard lock(mutex_); tasks_.push_back(std::move(t)); }
         posted_.notify_all();
     }
-    void post(jl::Priority, jl::Task t) override { std::thread(std::move(t)).detach(); }
+    void post(jl::Priority p, jl::Task t) override { lastPriority = p; std::thread(std::move(t)).detach(); }
     std::shared_ptr<jl::Lane> makeLane(std::string name, jl::Priority, int width) override {
         { std::lock_guard lock(mutex_); lanes_.push_back(std::move(name)); }
         return std::make_shared<jl::QueuedLane>(std::make_unique<Host>(), width);
@@ -41,6 +42,8 @@ public:
         }
         return true;
     }
+    std::size_t waitingForMain() { std::lock_guard lock(mutex_); return tasks_.size(); }
+    std::atomic<jl::Priority> lastPriority{jl::Priority::Default};   // of post
     void spinFor(double seconds) { spinUntil([] { return false; }, seconds); }
     std::vector<std::string> laneNames() { std::lock_guard lock(mutex_); return lanes_; }
 

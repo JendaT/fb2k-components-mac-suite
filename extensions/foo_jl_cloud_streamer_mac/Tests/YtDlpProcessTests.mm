@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <signal.h>
+#include <sys/stat.h>
 #include <string>
 #include <thread>
 #include <vector>
@@ -46,7 +47,7 @@ static void sleepSeconds(double seconds) {
     std::this_thread::sleep_for(std::chrono::duration<double>(seconds));
 }
 
-static YtDlpRunner& runner = *new YtDlpRunner(jl::makeProcesses(), macYtDlpPlaces([] {
+static YtDlpRunner& runner = *new YtDlpRunner(jl::makeProcesses(), jl::makeFiles(), macYtDlpPlaces([] {
     const char* path = getenv("PATH");
     return std::string(path ? path : "");
 }));
@@ -138,7 +139,20 @@ int main(void) {
     {
         g_context = "launch-failed";
         YtDlpProcessResult missing = runner.run("/nonexistent/yt-dlp", {"--version"}, nullptr, 5);
-        CHECK(missing.end == End::LaunchFailed && !missing.launchError.empty(), "missing path");
+        CHECK(missing.end == End::LaunchFailed && missing.launchError == "The file “yt-dlp” doesn’t exist.", "missing path");
+        // What NSTask said of these. A script stays behind like the first when its Python is removed.
+        NSString* script = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        [@"#!/nonexistent/python\n" writeToFile:script atomically:NO encoding:NSUTF8StringEncoding error:nil];
+        const std::string path = script.fileSystemRepresentation;
+        chmod(path.c_str(), 0755);
+        CHECK(runner.run(path, {}, nullptr, 5).launchError == "The operation couldn’t be completed. No such file or directory",
+              "a script without its interpreter");
+        chmod(path.c_str(), 0644);
+        CHECK(runner.run(path, {}, nullptr, 5).launchError ==
+                  "The file “" + std::string(script.lastPathComponent.UTF8String) + "” doesn’t exist.", "not executable");
+        [NSFileManager.defaultManager removeItemAtPath:script error:nil];
+        CHECK(runner.run("/usr/bin", {}, nullptr, 5).launchError == "The operation couldn’t be completed. Permission denied",
+              "a folder");
         CHECK(runner.run("", {}, nullptr, 5).end == End::LaunchFailed, "empty path");
         CHECK(runner.run("/bin/sh", {"-c", "\xff"}, nullptr, 5).end == End::LaunchFailed,
               "argument that isn't UTF-8");

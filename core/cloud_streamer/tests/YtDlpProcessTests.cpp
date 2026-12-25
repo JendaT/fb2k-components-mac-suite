@@ -11,7 +11,8 @@ namespace {
 // The programs answer on the test's thread while run() waits on another.
 struct Run {
     std::shared_ptr<FakeProcesses> processes = std::make_shared<FakeProcesses>();
-    YtDlpRunner runner{processes, macYtDlpPlaces([] { return std::string("/usr/bin"); })};
+    std::shared_ptr<MemoryFiles> files = std::make_shared<MemoryFiles>(nullptr, path::Style::Posix);
+    YtDlpRunner runner{processes, files, macYtDlpPlaces([] { return std::string("/usr/bin"); })};
     std::atomic<bool> abort{false};
     YtDlpProcessResult result;
     std::thread worker;
@@ -65,8 +66,26 @@ TEST(notLaunched) {
     CHECK(r.processes->started().empty());
     r.processes->failStart({ErrorKind::NotFound, 2, "/no/yt-dlp: No such file or directory"});
     CHECK_EQ(why("/no/yt-dlp", {}), "The file “yt-dlp” doesn’t exist.");
-    r.processes->failStart({ErrorKind::Denied, 13, "/no/yt-dlp: Permission denied"});
-    CHECK_EQ(why("/no/yt-dlp", {}), "The operation couldn’t be completed. Permission denied");
+    // The program is there: something else is missing, such as a script's interpreter.
+    r.files->addFile("/bin/yt-dlp", "x");
+    r.files->setExecutable("/bin/yt-dlp");
+    r.processes->failStart({ErrorKind::NotFound, 2, "/bin/yt-dlp: No such file or directory"});
+    CHECK_EQ(why("/bin/yt-dlp", {}), "The operation couldn’t be completed. No such file or directory");
+    r.processes->failStart({ErrorKind::Denied, 13, "/bin: Permission denied"});
+    CHECK_EQ(why("/bin", {}), "The operation couldn’t be completed. Permission denied");
+    r.files->addFile("/bin/plain", "x");                           // the Mac says so of a file that can't be run, too
+    r.processes->failStart({ErrorKind::Denied, 13, "/bin/plain: Permission denied"});
+    CHECK_EQ(why("/bin/plain", {}), "The file “plain” doesn’t exist.");
+}
+
+TEST(noTimeIsNotNoLimit) {
+    for (const double seconds : {0.0, -1.0, 0.0001}) {
+        Run r;
+        const auto p = r.start("/a", {}, seconds);
+        CHECK(p->spec().timeLimit == Millis(1));
+        p->finish();
+        r.ended();
+    }
 }
 
 TEST(aborted) {

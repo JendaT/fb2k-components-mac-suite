@@ -15,6 +15,15 @@ YtDlpPlaces macYtDlpPlaces(std::function<std::string()> inheritedPath) {
     };
 }
 
+bool isAllowedPlace(const YtDlpPlaces& places, const std::string& program) {
+    if (places.anyFolder) return true;
+    return std::any_of(places.allowedFolders.begin(), places.allowedFolders.end(), [&](const std::string& folder) {
+        if (places.style == path::Style::Posix) return program.starts_with(folder);
+        // Windows takes "/" for "\\", and names that differ in case alone for the same.
+        return path::isWithin(text::lower(program), text::lower(folder), places.style);
+    });
+}
+
 std::string searchPathFor(const YtDlpPlaces& places, const std::string& program) {
     std::string inherited = places.inheritedPath ? places.inheritedPath() : std::string();
     if (inherited.empty()) inherited = places.defaultPath;

@@ -8,7 +8,7 @@ using namespace jl::cloud_streamer;
 // Stand-ins for yt-dlp and Mixcloud's server.
 namespace {
 struct Fake {
-    bool available = true;
+    bool available = true, abortedInCheck = false;
     std::atomic<bool> hold{false};
     std::atomic<bool> sawAbort{false};
     std::atomic<int> lookups{0}, tracklists{0};
@@ -36,7 +36,10 @@ YtDlpResult refused(JLCloudError error, const std::string& message) {
     return r;
 }
 StreamLookups lookups() {
-    return {[](std::atomic<bool>*) { return fake->available; },
+    return {[](std::atomic<bool>* abort) {
+                if (fake->abortedInCheck && abort) *abort = true;
+                return fake->available;
+            },
             [](const std::string& address, std::atomic<bool>* abort) {
                 Fake* f = fake;
                 f->address = address;
@@ -92,6 +95,10 @@ TEST(refusedBeforeAnyLookup) {
     r = resolver().resolve("soundcloud://dj-one/a");
     CHECK(!r.success && r.error == JLCloudError::YtDlpNotFound);
     CHECK_EQ(r.errorMessage, "yt-dlp binary not configured or invalid");
+    fake->abortedInCheck = true;                                   // an abort ends the check too, with no yt-dlp found
+    abort = false;
+    r = resolver().resolve("soundcloud://dj-one/a", &abort);
+    CHECK(!r.success && r.error == JLCloudError::Cancelled && r.errorMessage == "Operation cancelled");
     CHECK_EQ(fake->lookups, 0);
     CHECK(!resolver().isResolving("soundcloud://dj-one/a") && !resolver().isResolving("soundcloud://dj-one"));
 }
@@ -183,6 +190,7 @@ TEST(prefetch) {
     int told = 0;
     fake->hold = true;
     resolver().prefetch("soundcloud://dj-one/p", [&] { told += executor.onMain() ? 1 : 100; });
+    CHECK(executor.lastPriority == Priority::Utility);
     CHECK(executor.spinUntil([] { return fake->lookups == 1; }));
     CHECK(resolver().isResolving("soundcloud://dj-one/p"));
     resolver().prefetch("soundcloud://dj-one/p", [&] { told += 100; });     // already running
@@ -216,6 +224,20 @@ TEST(freshLink) {
     CHECK_EQ(resolver().freshLink("youtube://-bC_dE3fGh4", *clock_, [&] { return ++asked > 40; }), "");
     fake->answer = refused(JLCloudError::GeoRestricted, "no");
     CHECK_EQ(resolver().freshLink("youtube://-bC_dE3fGh4", *clock_, go), "");
+}
+
+// Quit comes while the news of a finished prefetch waits for the main thread.
+TEST(prefetchedAsItQuits) {
+    start(found("https://cdn.example/q"));
+    executor.spinFor(0.05);
+    StreamResolver& closing = made();
+    int told = 0;
+    closing.prefetch("soundcloud://dj-one/q", [&] { ++told; });
+    for (int i = 0; i < 10000 && executor.waitingForMain() == 0; ++i) std::this_thread::sleep_for(Millis(1));
+    CHECK(executor.waitingForMain() != 0 && fake->lookups == 1);
+    closing.shutdown();
+    executor.spinFor(0.1);
+    CHECK_EQ(told, 0);
 }
 
 TEST(afterShutdown) {

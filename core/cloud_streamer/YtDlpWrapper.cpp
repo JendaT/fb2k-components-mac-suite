@@ -28,8 +28,7 @@ bool YtDlpWrapper::isValidBinary(const std::string& path) const {
     }
 
     // Security check 2: Must be in allowed directory
-    if (std::none_of(m_places.allowedFolders.begin(), m_places.allowedFolders.end(),
-                     [&](const std::string& folder) { return path.starts_with(folder); })) {
+    if (!isAllowedPlace(m_places, path)) {
         debug("yt-dlp path not in allowed directory");
         return false;
     }

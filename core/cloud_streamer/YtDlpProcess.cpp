@@ -21,20 +21,23 @@ constexpr Millis kStopTime{2000};  // for a stopped process to be gone
 
 std::string textIn(const std::string& output) { return untilNul(text::decodeLikeNSString(output).value_or("")); }
 
-// As the system words it.
-std::string launchErrorOf(const Error& error, const std::string& path, path::Style style) {
-    if (error.kind == ErrorKind::NotFound) {
-        return "The file “" + std::string(path::fileName(path, style)) + "” doesn’t exist.";
+} // anonymous namespace
+
+YtDlpRunner::YtDlpRunner(std::shared_ptr<Processes> processes, std::shared_ptr<Files> files, YtDlpPlaces places)
+    : m_files(std::move(files)), m_places(std::move(places)), m_processes(std::move(processes)) {}
+
+// As the Mac words it. A script whose interpreter is missing gives NotFound too, so the error alone doesn't say which
+// file it is about.
+std::string YtDlpRunner::launchErrorOf(const Error& error, const std::string& path) const {
+    const auto info = m_files->stat(path);
+    const bool isFolder = info && info.value().type == FileInfo::Type::Folder;
+    if (!isFolder && !m_files->isExecutable(path)) {
+        return "The file “" + std::string(path::fileName(path, m_places.style)) + "” doesn’t exist.";
     }
     std::string reason = error.message;
     if (reason.starts_with(path + ": ")) reason.erase(0, path.size() + 2);
     return "The operation couldn’t be completed. " + reason;
 }
-
-} // anonymous namespace
-
-YtDlpRunner::YtDlpRunner(std::shared_ptr<Processes> processes, YtDlpPlaces places)
-    : m_places(std::move(places)), m_processes(std::move(processes)) {}
 
 YtDlpProcessResult YtDlpRunner::run(const std::string& path, const std::vector<std::string>& arguments,
                                     std::atomic<bool>* abort, double timeoutSeconds) {
@@ -63,7 +66,7 @@ YtDlpProcessResult YtDlpRunner::run(const std::string& path, const std::vector<s
         }
         auto started = m_processes->start(std::move(spec), [answer](ProcessResult r) { answer->bring(std::move(r)); });
         if (!started) {
-            result.launchError = launchErrorOf(started.error(), path, m_places.style);
+            result.launchError = launchErrorOf(started.error(), path);
             return result;
         }
         process = started.value();
