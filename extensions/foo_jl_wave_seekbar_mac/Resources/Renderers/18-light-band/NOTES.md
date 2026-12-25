@@ -18,6 +18,7 @@
 
 **Technique**
 - `prep` (1 thread): 95th percentiles of rms and peak from 64-bin histograms; bass envelope from `fineFeat`; eased high band and loudness; seek swing. `bake`: `stat` 4096x2 rgba16f. Both heavy parts run only when a fingerprint of the track and the gain changes or the texture was cleared.
+- `windCoil`: the 110 steps of the swarf coil, once a frame, for the pixels around it.
 - `surface`: one fragment pass into rgba16f with mips; alpha carries glint, point and swarf light for bloom. Groove lines are two cosine harmonics of the stack coordinate, each attenuated by a Gaussian prefilter of the full gradient, so they fade to the mean before they can beat with the pixel grid. Band = super-Gaussian (power 3) of height / half-width, its edge broken per groove by two octaves of hashed 1D noise. Glints: one candidate per groove and 9 px cell. Swarf: a 110-segment polyline of a helix projected with a tilt (so it shows loops), only inside its bounding box.
 - `image`: scene + three mip levels of bloom.
 - About 9 texture reads and 10 `fineFeat` reads per pixel. GPU median 0.33-0.45 ms at 4000x260.

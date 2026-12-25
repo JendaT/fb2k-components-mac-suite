@@ -96,8 +96,28 @@ inline float3 grating(float g) {
     return c;
 }
 
+// The thread of lacquer the stylus lifts: a coil of NS steps from the needle (0, 0), once a frame. xy: the point, z: how near the viewer
+#define NS 110
+struct Swarf { float sq, L, Rm; };
+static Swarf swarfOf(constant U& u, const device float4* st) {
+    Swarf s; s.sq = min(u.scale * 0.5, u.h * 0.5 / 130);
+    float edgeSw = u.sinceSeek < 1.2 && u.pos * u.w > u.seekFrom * u.w ? smoothstep(0.7, 0.1, u.sinceSeek) : 0.0;
+    s.L = (150 + 190 * sqrt(st[3].x) + 160 * edgeSw) * s.sq * (0.4 + u.p7); s.Rm = 16 * s.sq; return s;
+}
+kernel void windCoil(constant U& u [[buffer(0)]], const device float4* st [[buffer(8)]], device float4* coil [[buffer(9)]], uint i [[thread_position_in_grid]]) {
+    if (i == 0) { coil[0] = float4(0); return; }
+    Swarf s = swarfOf(u, st); float play = st[0].z, Hs = 0.56 * (u.h * 0.5);
+    float turns = s.L / (30 * s.sq), spin = u.time * 6 * play;
+    float sway = 0.10 * sin(u.time * 1.3) * play;
+    float t = float(i) / float(NS), ph = 2 * PI * turns * t - spin;
+    float R = s.Rm * (0.10 + 0.90 * pow(t, 0.55));
+    float2 axp = float2(-s.L * t, -Hs * (1 + sway * t) * (1 - pow(1 - t, 2.4)) + 0.5 * Hs * t * t * t);
+    float2 c = axp + R * float2(0.75 * sin(ph) + 0.75 * sin(spin) * (1 - t), cos(ph) - cos(spin) * (1 - t));
+    coil[i] = float4(c, 0.5 + 0.5 * sin(ph + 1.2), 0);
+}
+
 fragment float4 surface(VOut in [[stage_in]], constant U& u [[buffer(0)]], const device float4* fineFeat [[buffer(4)]], const device float4* st [[buffer(8)]],
-                        texture2d<float> track [[texture(0)]], texture2d<float> spec [[texture(1)]], texture2d<float> stat [[texture(8)]]) {
+                        const device float4* coil [[buffer(9)]], texture2d<float> track [[texture(0)]], texture2d<float> spec [[texture(1)]], texture2d<float> stat [[texture(8)]]) {
     float2 p = in.position.xy;
     float q = u.scale * 0.5, H2 = u.h * 0.5, yp = p.y - H2, yv = yp / H2, ay = abs(yv);
     float px = 1 / u.w;
@@ -107,7 +127,7 @@ fragment float4 surface(VOut in [[stage_in]], constant U& u [[buffer(0)]], const
     float d1 = stat.sample(smp, float2(in.uv.x + 2 * px, 0.75)).x, d0 = stat.sample(smp, float2(in.uv.x - 2 * px, 0.75)).x;
 
     float hL = st[0].x, bassE = st[0].y, play = st[0].z, xL = st[1].y, lift = st[1].z;
-    float highE = st[3].x, loudE = st[3].y;
+    float loudE = st[3].y;
     float xN = u.pos * u.w;
     float dxl = (p.x - xL) / u.w, adx = abs(dxl);
     float lampI = mix(0.8, 0.75 + 0.5 * loudE, play) * (1 + 0.5 * lift);
@@ -116,10 +136,9 @@ fragment float4 surface(VOut in [[stage_in]], constant U& u [[buffer(0)]], const
     float dark = u.dark;
 
     // ---- which side: cut (played) or uncut lacquer
-    float cut = p.x < xN ? 1 : 0, edgeGlow = 0, edgeSw = 0;
+    float cut = p.x < xN ? 1 : 0, edgeGlow = 0;
     if (u.sinceSeek < 1.2) {
         float sf = u.seekFrom * u.w;
-        if (xN > sf) edgeSw = smoothstep(0.7, 0.1, u.sinceSeek);
         if (xN > sf && p.x > sf && p.x < xN) {               // forward: cut in a streak, from the centre outward
             float front = sf + 3 * u.sinceSeek * u.w, back = (front - p.x) / (0.06 * u.w);
             cut = smoothstep(0.0, 0.06, back - ay);
@@ -260,26 +279,18 @@ fragment float4 surface(VOut in [[stage_in]], constant U& u [[buffer(0)]], const
 
     // ---- swarf: the thread of lacquer the stylus lifts, a coil seen from the side
     float2 rel = p - float2(xN, H2);
-    float sq = min(q, H2 / 130);
-    float L = (150 + 190 * sqrt(highE) + 160 * edgeSw) * sq * (0.4 + u.p7);
+    Swarf sw = swarfOf(u, st); float sq = sw.sq, L = sw.L, Rm = sw.Rm;
     float swarf = 0, swT = 0, swF = 0;
-    float Rm = 16 * sq, Hs = 0.56 * H2;
     if (u.p7 > 0.001 && rel.x < Rm && rel.x > -L - Rm && rel.y < Rm) {
-        float turns = L / (30 * sq), spin = u.time * 6 * play;
-        float sway = 0.10 * sin(u.time * 1.3) * play;
         float2 prev = float2(0); float best = 1e9;
-        const int NS = 110;
         for (int i = 1; i <= NS; ++i) {
-            float t = float(i) / float(NS), ph = 2 * PI * turns * t - spin;
-            float R = Rm * (0.10 + 0.90 * pow(t, 0.55));
-            float2 axp = float2(-L * t, -Hs * (1 + sway * t) * (1 - pow(1 - t, 2.4)) + 0.5 * Hs * t * t * t);
-            float2 c = axp + R * float2(0.75 * sin(ph) + 0.75 * sin(spin) * (1 - t), cos(ph) - cos(spin) * (1 - t));
+            float2 c = coil[i].xy;
             float2 pa = rel - prev, ba = c - prev;
             float hh = saturate(dot(pa, ba) / max(dot(ba, ba), 1e-4));
             float dist = length(pa - ba * hh);
-            float nearS = 0.5 + 0.5 * sin(ph + 1.2);
+            float nearS = coil[i].z;
             dist -= 0.5 * sq * nearS;                                        // the near side of the coil is drawn over the far side
-            if (dist < best) { best = dist; swT = t; swF = nearS; }
+            if (dist < best) { best = dist; swT = float(i) / float(NS); swF = nearS; }
             prev = c;
         }
         best = max(best, 0.0);

@@ -130,6 +130,15 @@ kernel void fold(constant U& u [[buffer(0)]], const device float4* fine [[buffer
 }
 
 
+// The kick ripple is the same all the way down a pixel column. x: how hard the kick was that passes it now
+static inline float rippleAt(constant U& u, const device float4* fine, float x) {
+    float dl = abs(u.pos * u.w - x) / (1.5 * u.w);
+    return hitsAt(u, fine, int(u.fineCount), (u.t - dl) * u.fineRate).x * exp(-dl * 5.0) * u.playing;
+}
+kernel void ripple(constant U& u [[buffer(0)]], const device float4* fine [[buffer(4)]], texture2d<float, access::write> rip [[texture(8)]], uint2 id [[thread_position_in_grid]]) {
+    rip.write(float4(u.playing > 0 ? rippleAt(u, fine, float(id.x) + 0.5) : 0.0), id);
+}
+
 struct Pal { float3 bg, warp, ground, copper, silk, silver, specC; };
 
 static inline float3 lit(float3 base, float3 n, float gloss, float3 specC, float amb) {
@@ -185,7 +194,7 @@ static inline Cell cellAt(constant U& u, const device float* st, texture2d<float
 
 fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const device float* spec [[buffer(1)]],
                       const device float4* fine [[buffer(4)]], const device float* st [[buffer(8)]],
-                      texture2d<float> track [[texture(0)]], texture2d<float> specT [[texture(1)]], texture2d<float> folded [[texture(8)]]) {
+                      texture2d<float> track [[texture(0)]], texture2d<float> specT [[texture(1)]], texture2d<float> folded [[texture(8)]], texture2d<float> ripT [[texture(9)]]) {
     float2 q = in.position.xy;
     float pp = u.h >= 200.0 ? 4.0 : 3.0, wp = pp + 1.0;
     float S = max(u.scale * 0.5, 0.5);
@@ -194,7 +203,6 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const d
     bool ready = st[0] >= 8 && st[1] > 0;
     float P = ready ? st[1] : 240.0 / max(u.bpm, 40.0), off = st[2], n = max(st[4], 1.0);
     float fade = ready ? smoothstep(0.0, 0.5, u.time - st[6]) : 0.0;
-    int N = int(u.fineCount);
     bool dk = u.dark > 0.5;
 
     Pal c;
@@ -223,8 +231,7 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const d
     if (lens > 0.5 && u.mouseX >= 0) q = lc + (q - lc) / 3.0;
     float2 p = q;
     // Kick: a compression ripple runs left from the reed through the woven cloth, and a pulse runs right along the bare warp
-    float dl = abs(cx - p.x) / (1.5 * u.w);
-    float rip = hitsAt(u, fine, N, (u.t - dl) * u.fineRate).x * exp(-dl * 5.0) * u.playing;
+    float rip = lens > 0 ? rippleAt(u, fine, p.x) : ripT.read(uint2(uint(in.position.x), 0)).x;      // the glass shows places between the columns
     if (q.x < cx) p.x += 2.0 * S * rip;
     else if (sk < 0.6) p.x += 3.0 * S * sin(p.y * 0.045 / S - sk * 42.0) * exp(-sk / 0.13) * exp(-(p.x - cx) / (500.0 * S));   // warp twang after a seek
 

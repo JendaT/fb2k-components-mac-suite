@@ -14,11 +14,12 @@
     {"name": "stat", "size": [4096, 2], "format": "rgba16f"},
     {"name": "scene", "scale": [1, 1], "format": "rgba16f", "mip": true}
   ],
-  "buffers": [ {"name": "st", "count": 4, "stride": 16} ],
+  "buffers": [ {"name": "st", "count": 4, "stride": 16}, {"name": "coil", "count": 111, "stride": 16} ],
   "passes": [
     {"type": "compute", "fn": "prep", "threads": [1, 1], "tex": ["stat"], "buf": ["st"]},
     {"type": "compute", "fn": "bake", "threads": "tex:stat", "tex": ["stat"], "buf": ["st"], "settles": 2},
-    {"type": "fragment", "fn": "surface", "target": "scene", "tex": ["stat"], "buf": ["st"]},
+    {"type": "compute", "fn": "windCoil", "threads": "buffer:coil", "buf": ["st", "coil"]},
+    {"type": "fragment", "fn": "surface", "target": "scene", "tex": ["stat"], "buf": ["st", "coil"]},
     {"type": "mipmaps", "tex": "scene"},
     {"type": "fragment", "fn": "image", "target": "screen", "tex": ["scene"], "buf": ["st"]}
   ] }

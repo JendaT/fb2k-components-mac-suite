@@ -10,7 +10,7 @@
     {"name": "dots", "label": "Draft dots on the unplayed warp", "min": 0, "max": 1, "default": 0.5},
     {"name": "scan", "label": "Travelling sheen", "min": 0, "max": 1, "default": 0.6}
   ],
-  "textures": [ {"name": "folded", "size": [1024, 128], "format": "rgba16f"} ],
+  "textures": [ {"name": "folded", "size": [1024, 128], "format": "rgba16f"}, {"name": "ripple", "scale": [1, 0.0001], "format": "r32f"} ],
   "buffers": [
     {"name": "st", "count": 16, "stride": 4},
     {"name": "prof", "count": 32768, "stride": 4},
@@ -21,5 +21,6 @@
     {"type": "compute", "fn": "accum", "threads": [1024, 1], "buf": ["st", "prof"], "settles": 14},
     {"type": "compute", "fn": "windows", "threads": [64, 1], "buf": ["st", "win"], "settles": 14},
     {"type": "compute", "fn": "fold", "threads": "tex:folded", "tex": ["folded"], "buf": ["st", "win"], "settles": 14},
-    {"type": "fragment", "fn": "image", "target": "screen", "tex": ["folded"], "buf": ["st"]}
+    {"type": "compute", "fn": "ripple", "threads": "tex:ripple", "tex": ["ripple"]},
+    {"type": "fragment", "fn": "image", "target": "screen", "tex": ["folded", "ripple"], "buf": ["st"]}
   ] }

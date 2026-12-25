@@ -18,7 +18,7 @@
 - Shuttle: a boat with a bobbin on the reed at y = phase in the bar, trailing a glowing weft; halo follows onset and bass. The picks woven in the last 0.5 s glow and cool. The current stripe is woven only down to the shuttle; below it the rest of the bar's wefts lie slack and wavy in the shed, not yet beaten up.
 - Shed: right of the reed, alternate warps lift; how far, at each height, is the live spectrum (low at the bottom).
 - Sheen: once a bar a soft slanted band of light travels across the woven cloth from the start to the reed, and the row at the shuttle's phase glows softly; floats and a few metal-thread sparkles flash as they pass. 15 % when paused.
-- Each kick sends a 2 px compression ripple left through the cloth and a pulse of light right along the bare warp, at 1.5 strip widths a second (read back from `fineFeat`, no state).
+- Each kick sends a 2 px compression ripple left through the cloth and a pulse of light right along the bare warp, at 1.5 strip widths a second (read back from `fineFeat` once per pixel column by `ripple`, no state).
 - Seek forward: a front weaves the gap in 0.45 s, each column top to bottom in 0.15 s, the shuttle streaks, the bare warp twangs. Backward: unpicked from the right, bottom to top. The fringe turns with the same front. All a function of x, y, pos, seekFrom, sinceSeek.
 - Hover: a pick glass, 3x, with a hairline at the pointer.
 
