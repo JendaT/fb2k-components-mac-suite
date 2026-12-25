@@ -11,11 +11,15 @@
 #include "common/tests/Fakes.h"
 #include "wave_seekbar/WaveformDatabase.h"
 
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <random>
+#include <system_error>
+#include <thread>
 
 using namespace jl;
 using namespace jl::wave_seekbar;
@@ -44,19 +48,22 @@ struct Lines final : Log {
     void line(std::string_view text) override { lines.emplace_back(text); }
 };
 
+std::string newDatabasePath() {
+    const char* folder = std::getenv("TMPDIR");
+    if (!folder) folder = std::getenv("TEMP");
+    std::random_device random;
+    return std::string(folder ? folder : ".") + "/jl-waveforms-" + std::to_string(random()) + std::to_string(random()) + ".db";
+}
+
 // A database file of its own, deleted at the end
 struct Bench {
-    std::string path;
+    std::string path = newDatabasePath();
     std::shared_ptr<ManualClock> clock = std::make_shared<ManualClock>(WallTime(std::chrono::seconds(kStart)));
     std::shared_ptr<MemoryFiles> files = std::make_shared<MemoryFiles>();
     std::shared_ptr<Lines> errors = std::make_shared<Lines>();
     WaveformDatabase cache{ clock, files, errors };
 
     Bench() {
-        const char* folder = std::getenv("TMPDIR");
-        if (!folder) folder = std::getenv("TEMP");
-        std::random_device random;
-        path = std::string(folder ? folder : ".") + "/jl-waveforms-" + std::to_string(random()) + std::to_string(random()) + ".db";
         CHECK(cache.initialize(path));
     }
     ~Bench() {
@@ -254,4 +261,43 @@ TEST(withoutAFile) {
     CHECK_EQ(errors->lines.size(), 1u);
     CHECK_EQ(errors->lines.at(0), "Failed to open cache database");
     nothing();
+}
+
+// A defect: when the tables can't be made, initialize() locks its mutex once
+// more. The Mac waits for ever; Microsoft's runtime notices and throws.
+TEST(aFileThatIsNoDatabase) {
+    enum Outcome { Running, Returned, Deadlock, OtherError };
+    struct Said final : Log {
+        std::atomic<bool> tables = false;
+        void line(std::string_view text) override { tables = text == "Failed to create tables: file is not a database"; }
+    };
+    struct Shared {
+        std::string path = newDatabasePath();
+        std::shared_ptr<Said> errors = std::make_shared<Said>();
+        WaveformDatabase cache{ std::make_shared<ManualClock>(), std::make_shared<MemoryFiles>(), errors };
+        std::atomic<Outcome> outcome = Running;
+    };
+    auto* shared = new Shared;      // the thread may stay until the program ends, and what it uses too
+    std::ofstream(shared->path, std::ios::binary) << std::string(4096, 'x');
+    std::thread([shared] {
+        try {
+            shared->cache.initialize(shared->path);
+            shared->outcome = Returned;
+        } catch (const std::system_error& e) {
+            shared->outcome = e.code() == std::errc::resource_deadlock_would_occur ? Deadlock : OtherError;
+        }
+    }).detach();
+    const auto wait = [](int tenths, auto done) {
+        for (int i = 0; i < tenths && !done(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    };
+    wait(300, [&] { return shared->errors->tables.load(); });
+    CHECK(shared->errors->tables);
+    wait(20, [&] { return shared->outcome != Running; });
+#if defined(_WIN32)
+    CHECK_EQ(shared->outcome.load(), Deadlock);
+    shared->cache.close();
+#else
+    CHECK_EQ(shared->outcome.load(), Running);
+#endif
+    std::remove(shared->path.c_str());
 }
