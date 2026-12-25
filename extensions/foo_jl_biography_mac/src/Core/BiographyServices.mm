@@ -7,6 +7,7 @@
 #import "Bridge.h"
 #import "../API/BiographySources.h"
 #include "Services.h"
+#include "biography/TextChoice.h"
 
 JL_COMPONENT_BEGIN(biography)
 namespace {
@@ -39,10 +40,16 @@ std::shared_ptr<ArtistStore> makeArtistStore() {
     return std::make_shared<ArtistStore>(path::join(folder, "biography.db"), *s.executor, s.clock, s.log);
 }
 
+static Rules rules() {
+    std::vector<std::string> languages;
+    for (NSString *language in NSLocale.preferredLanguages) languages.push_back(str(language));
+    return {.languages = wikipediaLanguages(languages)};
+}
+
 std::shared_ptr<ArtistPages> artistPages() {
     const Services& s = services();
     static const auto& shared = *new std::shared_ptr<ArtistPages>(
-        std::make_shared<ArtistPages>(artistSources(), makeArtistStore(), s.reachability, s.executor, s.clock, s.log));
+        std::make_shared<ArtistPages>(artistSources(), makeArtistStore(), s.reachability, s.executor, s.clock, s.log, rules()));
     return shared;
 }
 JL_COMPONENT_END

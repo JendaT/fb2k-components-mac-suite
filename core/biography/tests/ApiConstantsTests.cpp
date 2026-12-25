@@ -18,7 +18,9 @@ TEST(sourcesKeepTheirStoredNumbers) {
 TEST(addresses) {
     CHECK_EQ(kLastFmApiBaseUrl, "https://ws.audioscrobbler.com/2.0/");
     CHECK_EQ(kMusicBrainzApiBaseUrl, "https://musicbrainz.org/ws/2/");
-    CHECK_EQ(kWikipediaApiBaseUrl, "https://en.wikipedia.org/api/rest_v1/");
+    CHECK_EQ(kWikidataApiUrl, "https://www.wikidata.org/w/api.php");
+    CHECK_EQ(kCommonsApiUrl, "https://commons.wikimedia.org/w/api.php");
+    CHECK_EQ(kDeezerApiBaseUrl, "https://api.deezer.com/");
     CHECK_EQ(kFanartTvApiBaseUrl, "https://webservice.fanart.tv/v3/music/");
     CHECK_EQ(kAudioDbApiBaseUrl, "https://www.theaudiodb.com/api/v1/json/");
 }

@@ -3,15 +3,17 @@
 JL_COMPONENT_BEGIN(biography)
 inline constexpr std::string_view kLastFmApiBaseUrl = "https://ws.audioscrobbler.com/2.0/";
 inline constexpr std::string_view kMusicBrainzApiBaseUrl = "https://musicbrainz.org/ws/2/";
-inline constexpr std::string_view kWikipediaApiBaseUrl = "https://en.wikipedia.org/api/rest_v1/";
+inline constexpr std::string_view kWikidataApiUrl = "https://www.wikidata.org/w/api.php";
+inline constexpr std::string_view kCommonsApiUrl = "https://commons.wikimedia.org/w/api.php";
 inline constexpr std::string_view kFanartTvApiBaseUrl = "https://webservice.fanart.tv/v3/music/";
+inline constexpr std::string_view kDeezerApiBaseUrl = "https://api.deezer.com/";
 inline constexpr std::string_view kAudioDbApiBaseUrl = "https://www.theaudiodb.com/api/v1/json/";
 
 struct RateLimit { double perSecond = 0; int burst = 0; };
 inline constexpr RateLimit kLastFmRate{1, 5};
 inline constexpr RateLimit kMusicBrainzRate{1, 1};                 // the service allows no bursts
 inline constexpr RateLimit kAudioDbRate{0.5, 5};                   // 30 a minute
-inline constexpr RateLimit kWikipediaRate{2, 10};
+inline constexpr RateLimit kWikipediaRate{2, 10};                 // for Wikidata and Commons too
 inline constexpr RateLimit kFanartTvRate{2, 5};                    // no documented limit
 inline constexpr RateLimit kDeezerRate{5, 5};
 

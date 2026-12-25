@@ -1,12 +1,14 @@
 #pragma once
-#include "biography/ArtistImage.h"
-#include "biography/Biography.h"
+#include "biography/ArtistPage.h"
+#include "biography/ImageReplies.h"
+#include "biography/MusicBrainzReply.h"
+#include "biography/WikimediaReply.h"
 #include "common/Json.h"
 JL_COMPONENT_BEGIN(biography)
 // What ArtistStore keeps of the sources' answers. Reading leaves out what is damaged.
 
 struct LastFmFact {                                                // what is used of Last.fm's page. Its pictures aren't: its terms forbid it
-    std::string name, text;                                        // name: as Last.fm writes it
+    std::string name, text, pageUrl;                               // name: as Last.fm writes it
     std::vector<std::string> tags;
     std::vector<SimilarArtist> similar;
 };
@@ -14,14 +16,17 @@ LastFmFact lastFmFact(const Biography& b);                         // the summar
 Json write(const LastFmFact& fact);
 LastFmFact readLastFmFact(const Json& value);
 
-struct ImagesFact {
-    std::vector<ArtistImage> images;
-    std::optional<std::string> mbid;                               // whose they are, if the source said so
-};
-Json write(const ImagesFact& fact);
-ImagesFact readImagesFact(const Json& value, BiographySource source);
+Json write(const std::vector<ArtistImage>& images);
+std::vector<ArtistImage> readImages(const Json& value, BiographySource source);
+Json write(const AudioDbArtist& artist);
+AudioDbArtist readAudioDbArtist(const Json& value);
+Json write(const DeezerArtist& artist);
+DeezerArtist readDeezerArtist(const Json& value);
 
-struct TextFact { std::string text; Credit credit; };
-Json write(const TextFact& fact);
-TextFact readTextFact(const Json& value);
+Json write(const ArtistText& text);                                // without what the page adds to it
+ArtistText readText(const Json& value, BiographySource source);
+Json write(const ArtistLinks& links);
+ArtistLinks readLinks(const Json& value);
+Json write(const WikidataEntry& entry);
+WikidataEntry readWikidataEntry(const Json& value);
 JL_COMPONENT_END

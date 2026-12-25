@@ -60,7 +60,7 @@ TEST(everything_there_is) {
         CHECK_EQ(p.page.who.name, "Quiet Harbour");
         CHECK(p.page.tags == std::vector<std::string>{"ambient"});
         CHECK(p.page.texts[0].credit.shortened);
-        CHECK_EQ(w.asked(), "audiodb deezer fanarttv id lastfm links wikidata wikipedia");
+        CHECK_EQ(w.asked(), "audiodb*2 deezer fanarttv id lastfm links wikidata wikipedia");
     }
     // Again, from what is kept, at once.
     const Panel again = w.show("quiet harbour", 0);
@@ -133,7 +133,7 @@ TEST(two_panels_share_a_lookup) {
     w.executor->runAll();
     second.reset();                                                // one closes
     w.pass(6000);
-    CHECK_EQ(w.asked(), "audiodb deezer fanarttv id lastfm links wikidata wikipedia");
+    CHECK_EQ(w.asked(), "audiodb*2 deezer fanarttv id lastfm links wikidata wikipedia");
     CHECK_EQ(first.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
     // One that comes later has all of it at once.
     Panel third(w.pages, {.artists = {{.name = "Quiet Harbour"}}});
@@ -247,13 +247,14 @@ TEST(after_a_failure) {
 
 TEST(one_source_is_slow) {
     World w;
+    w.pages = w.makePages({.textFromAudioDb = false, .picturesFromAudioDb = false});
     w.famous("Quiet Harbour");
     Panel p(w.pages, {.artists = {{.name = "Quiet Harbour"}}});
     for (int i = 0; i < 100; ++i) {
         w.executor->runAll();
         // Everybody but Fanart.tv, the one that waits longest.
-        const bool onlyOne = w.services.http->waiting() == 1 && i > 5;
-        if (!onlyOne) w.services.http->deliver(w.services.http->waiting() > 1 && w.asked().find("fanarttv") != std::string::npos ? 1 : 0);
+        const std::size_t first = w.asked().find("fanarttv") == std::string::npos ? 0 : 1;
+        if (w.services.http->waiting() > first) w.services.http->deliver(first);
         w.executor->advance(Millis(100));
     }
     w.executor->runAll();
@@ -446,8 +447,136 @@ TEST(refresh) {
     w.executor->runMain();
     CHECK_EQ(p.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d | text pending | images pending");
     w.pass(6000);
-    CHECK_EQ(w.asked(), "audiodb deezer fanarttv id lastfm links wikidata wikipedia");
+    CHECK_EQ(w.asked(), "audiodb*2 deezer fanarttv id lastfm links wikidata wikipedia");
     CHECK_EQ(p.line(), "Wikipedia long + Last.fm New songs. | http://f http://g http://d");
+}
+
+// ---- From one source to the next
+
+namespace {
+std::string titles(const ArtistPage& page) {
+    std::string out;
+    for (const ArtistLink& l : page.links) out += (out.empty() ? "" : ", ") + l.title;
+    return out;
+}
+std::string wikidata(const std::string& sitelinks, const std::string& claims = {}) { return R"({"entities": {"Q1": {"sitelinks": {)" + sitelinks + R"(}, "claims": {)" + claims + "}}}}"; }
+bool wasAsked(const World& w, std::string_view part) { return std::ranges::any_of(w.services.http->requests(), [&](const HttpRequest& r) { return r.url.find(part) != r.url.npos; }); }
+}
+
+TEST(links_and_photos) {
+    World w;
+    w.famous("Biosphere");
+    w.links(R"(, {"type": "bandcamp", "url": {"resource": "https://b"}})");
+    w.services.says("wikidata", wikidata(R"("huwiki": {"title": "Az"})", R"("P18": [{"rank": "normal", "mainsnak": {"datavalue": {"value": "A.jpg"}}}])"));
+    w.services.says("commons", R"({"query": {"pages": [{"title": "File:A.jpg", "imageinfo": [{"url": "https://c/A.jpg", "width": 600, "height": 600, "mime": "image/jpeg",
+        "extmetadata": {"LicenseShortName": {"value": "CC0"}}}]}]}})");
+    const Panel p = w.show("Biosphere");
+    CHECK_EQ(p.line(), "Last.fm Slow songs. | http://f http://g https://c/A.jpg http://d");
+    CHECK_EQ(titles(p.page), "Wikipedia (hu), MusicBrainz, Bandcamp");
+    CHECK_EQ(p.page.links.at(0).url, "https://hu.wikipedia.org/wiki/Az");
+    CHECK_EQ(p.page.images.at(2).credit.licence, "CC0");
+    CHECK_EQ(w.asked(), "audiodb*2 commons deezer fanarttv id lastfm links wikidata");
+    CHECK_EQ(w.show("Biosphere", 0).page.links.size(), 3);         // from what is kept
+}
+
+TEST(the_languages_of_wikipedia) {
+    World w;
+    w.famous("Aes Dana");
+    w.services.says("wikidata", wikidata(R"("dewiki": {"title": "D"}, "enwiki": {"title": "E"}, "huwiki": {"title": "H"})"));
+    const auto shown = [&](std::vector<std::string> languages, int asked) {
+        const auto pages = w.makePages({.languages = std::move(languages)});
+        w.forgetAsked();
+        const Panel p(pages, {.artists = {{.name = "Aes Dana"}}});
+        w.pass(12000);
+        const auto all = w.services.http->requests();
+        CHECK_EQ(std::count_if(all.begin() + static_cast<std::ptrdiff_t>(w.seen), all.end(), [](const HttpRequest& r) { return FakeServices::nameOf(r) == "wikipedia"; }), asked);
+        std::string out;
+        for (const ArtistText& t : p.page.texts) out += t.language + " ";
+        return out + p.page.links.at(0).url;
+    };
+    CHECK_EQ(shown({"cs", "hu", "de"}, 1), "hu en https://hu.wikipedia.org/wiki/H");
+    CHECK_EQ(shown({"cs"}, 1), "en en https://en.wikipedia.org/wiki/E");
+    w.wikipedia("Short.");
+    w.services.says("wikidata", wikidata(R"("dewiki": {"title": "D"}, "huwiki": {"title": "H"})"));
+    w.store->clear();
+    CHECK_EQ(shown({"hu", "de"}, 2), "en hu https://hu.wikipedia.org/wiki/H");   // both are short: the first one
+}
+
+TEST(audiodb_s_text) {
+    World w;
+    w.famous("Echo");
+    w.wikipedia("Short.");
+    w.services.says("audiodb", R"({"artists": [{"strArtist": "Echo", "strBiographyEN": "From there.", "strBiographyDE": "Von dort."}]})");
+    CHECK_EQ(w.show("Echo").line(), "Last.fm Slow songs. + TheAudioDB From there. + Wikipedia Short. | http://f http://g http://d");
+    CHECK_EQ(w.asked(), "audiodb deezer fanarttv id lastfm links wikidata wikipedia");
+    // By the name alone it isn't used.
+    World none;
+    none.famous("Echo");
+    none.namesakes("Echo", {});
+    none.services.says("audiodb", R"({"artists": [{"strArtist": "Echo", "strBiographyEN": "From there.", "strArtistThumb": "http://a"}]})");
+    CHECK_EQ(none.show("Echo").line(), "Last.fm Slow songs. | http://a http://d");
+}
+
+TEST(deezer_s_right_one) {
+    const std::string linked = R"(, {"type": "free streaming", "url": {"resource": "https://www.deezer.com/artist/7"}})";
+    const auto shown = [&](const std::string& byName, std::initializer_list<std::string> ids) {
+        World w;
+        w.famous("Echo");
+        w.namesakes("Echo", ids);
+        w.links(linked);
+        // The answer to the ID is the entry itself, to a search a list.
+        w.services.says("deezer", R"({"id": 7, "picture_xl": "http://seven", "data": [{"id": )" + byName + R"(, "name": "Echo", "picture_xl": "http://d"}]})");
+        const Panel p = w.show("Echo");
+        return p.line().substr(p.line().find('|')) + (wasAsked(w, "deezer.com/artist/7") ? " by ID" : "");
+    };
+    CHECK_EQ(shown("8", {kA}), "| http://f http://g http://seven by ID");
+    CHECK_EQ(shown("7", {kA}), "| http://f http://g http://d");    // it was the right one
+    CHECK_EQ(shown("8", {kA, kB}), "| http://f http://g");         // a shared name: never
+}
+
+TEST(last_fm_s_linked_page) {
+    World w;
+    w.famous("Biosphere");
+    w.lastFm("Geir Jenssen", "Slow songs.");
+    w.links(R"(, {"type": "last.fm", "url": {"resource": "https://www.last.fm/music/Geir+Jenssen"}})");
+    CHECK_EQ(w.show("Biosphere").line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+    CHECK(wasAsked(w, "&artist=Geir%20Jenssen&"));
+}
+
+TEST(last_fm_corrects_the_name) {
+    const auto shown = [](const std::string& corrected, const std::string& alias) {
+        World w;
+        w.famous("Biosphere");
+        w.lastFm(corrected, "Slow songs.");
+        w.services.says("links", R"({"name": "Biosphere", "aliases": [{"name": ")" + alias + R"("}], "relations": []})");
+        const Panel p = w.show("Biosphere");
+        CHECK(!p.page.textPending);
+        return p.line();
+    };
+    CHECK_EQ(shown("Novelty Waves", "Novelty Waves"), "Last.fm Slow songs. | http://f http://g http://d");
+    CHECK_EQ(shown("Somebody Else", "Novelty Waves"), " | http://f http://g http://d");
+}
+
+TEST(old_links_will_do) {
+    World w;
+    w.famous("Echo");
+    w.services.fails("wikidata");
+    w.show("Echo");
+    w.clock->sleep(std::chrono::days(8));
+    w.wikipedia(kLong);
+    w.services.fails("links");
+    CHECK_EQ(w.show("Echo", 20000).line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d | busy");
+}
+
+TEST(a_link_that_is_gone) {
+    World w;
+    w.famous("Echo");
+    w.show("Echo");
+    w.clock->sleep(std::chrono::days(8));
+    w.services.says("links", R"({"relations": []})");
+    const Panel p = w.show("Echo");
+    CHECK_EQ(p.line(), "Last.fm Slow songs. | http://f http://g http://d");
+    CHECK_EQ(titles(p.page), "MusicBrainz");
 }
 
 TEST(rules) {

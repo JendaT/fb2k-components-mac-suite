@@ -14,7 +14,7 @@ struct SimilarArtist {
 // What is known of an artist. A text that a source left out isn't the same as an empty one: the database keeps the difference.
 struct Biography {
     std::string artistName;
-    std::optional<std::string> mbid, biography, summary, language, imageUrl, genre, country;
+    std::optional<std::string> mbid, biography, summary, language, imageUrl, genre, country, pageUrl;
     BiographySource source = BiographySource::Unknown, imageSource = BiographySource::Unknown;
     BiographyImageType imageType = BiographyImageType::Thumb;
     std::optional<std::vector<std::string>> tags;

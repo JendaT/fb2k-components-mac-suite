@@ -28,7 +28,7 @@ TEST(recorded_names) {
                 one.set("name", name);
                 results.push(name.isNull() ? Json() : one);
             }
-            const Json* best = deezerArtist(results, in.stringOr("requested"));
+            const Json* best = deezerNamesake(results, in.stringOr("requested"));
             if (best) got = Json::integer(best - results.asArray()->data());
         } else continue;
         ++compared;

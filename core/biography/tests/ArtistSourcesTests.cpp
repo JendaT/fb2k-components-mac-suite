@@ -18,7 +18,7 @@ struct World {
     void settle() {
         do { executor.runAll(); http->deliverAll(); } while (http->waiting() > 0 || hasWork());
     }
-    // The second request to Wikipedia is posted from the answer to the first.
+    // The second request to Commons is posted from the answer to the first.
     bool hasWork() { const std::size_t before = http->requests().size(); executor.runAll(); return http->requests().size() != before; }
     void pass(int ms) { for (int i = 0; i < ms; i += 10) { executor.advance(Millis(10)); executor.runAll(); } }
 };
@@ -41,7 +41,8 @@ Json described(const std::vector<ArtistImage>& images) {
     return out;
 }
 
-Json described(const NamedImages& i) { return described(i.images); }
+Json described(const AudioDbArtist& a) { return described(a.images); }
+Json described(const DeezerArtist& a) { return described(a.images); }
 
 Json described(const std::vector<Namesake>& all) {
     Json out = Json::array();
@@ -56,8 +57,7 @@ Json described(const std::vector<Namesake>& all) {
     return out;
 }
 
-Json described(const std::string& s) { return Json::string(s); }
-Json described(const std::optional<std::string>& s) { return textOrNull(s); }
+Json described(const ArtistLinks& l) { return l.wikidata.empty() ? Json() : Json::string(l.wikidata); }
 
 // The record has the numbers and the domain that each service has of its own.
 Json described(const Error& e, const std::string& source) {
@@ -65,7 +65,6 @@ Json described(const Error& e, const std::string& source) {
     static const std::map<std::string, std::vector<Problem>> numbers{
         {"lastfm", {Other, Network, InvalidReply, NotFound, Busy, Cancelled}},
         {"musicbrainz", {Other, Network, InvalidReply, NotFound, Busy, Cancelled}},
-        {"wikipedia", {Other, Network, InvalidReply, NotFound, Cancelled}},
         {"fanarttv", {Other, Network, InvalidReply, NotFound, Busy, Timeout, Cancelled, NoId}},
         {"audiodb", {Other, Network, InvalidReply, NotFound, OtherArtist, Busy, Timeout, Cancelled}},
         {"deezer", {Other, Network, InvalidReply, NotFound, Busy, Cancelled}}};
@@ -112,11 +111,10 @@ TEST(recorded_requests) {
         };
         if (source == "lastfm") w.sources.lastFmBiography(name, cancel, done);
         else if (source == "musicbrainz") w.sources.namesakes(name, cancel, done);
-        else if (source == "musicbrainz-links") w.sources.lookUpWikidataId(name, cancel, done);
-        else if (source == "wikipedia") w.sources.wikipediaText(name, cancel, done);
+        else if (source == "musicbrainz-links") w.sources.links(name, cancel, done);
         else if (source == "fanarttv") w.sources.imagesFromFanartTv(name, cancel, done);
-        else if (source == "audiodb") w.sources.imagesFromAudioDb(name, cancel, done);
-        else if (source == "deezer") w.sources.imagesFromDeezer(name, cancel, done);
+        else if (source == "audiodb") w.sources.audioDb({.name = name}, cancel, done);
+        else if (source == "deezer") w.sources.deezer({}, name, cancel, done);
         w.settle();
         for (int i = 0; i < 100 && answers == 0; ++i) { w.executor.advance(Millis(100)); w.settle(); }   // until it is asked again
 
@@ -132,7 +130,7 @@ TEST(recorded_requests) {
         }
         same(requests, *out.find("requests"), what, __LINE__);
     }
-    CHECK_EQ(asked, 216);
+    CHECK_EQ(asked, 191);
 }
 
 TEST(recorded_artists_of_lastfm) {
@@ -153,20 +151,108 @@ TEST(recorded_artists_of_lastfm) {
 
 TEST(signs_in_a_name) {
     World w;
-    w.http->setAnswer([](const HttpRequest& r) {
-        return FakeHttp::text(200, r.url.find("wikidata") != r.url.npos ? R"({"entities": {"Q1": {"sitelinks": {"enwiki": {"title": "AC/DC"}}}}})" : "{}");
-    });
-    w.sources.imagesFromAudioDb("Simon & Garfunkel", {}, [](const auto&) {});
+    w.sources.audioDb({.name = "Simon & Garfunkel"}, {}, [](const auto&) {});
     w.sources.lastFmBiography("+44", {}, [](const auto&) {});
     w.settle();
-    w.sources.wikipediaText("Q1", {}, [](const auto&) {});
+    w.sources.wikipediaIntro("en", "AC/DC & co", "Q1", {}, [](const auto&) {});
     w.settle();
     const auto all = w.http->requests();
-    CHECK_EQ(all.size(), 4);
+    CHECK_EQ(all.size(), 3);
     const auto asked = [&](std::string_view part) { return std::ranges::any_of(all, [&](const HttpRequest& r) { return r.url.find(part) != r.url.npos; }); };
     CHECK(asked("/search.php?s=Simon%20%26%20Garfunkel"));
     CHECK(asked("&artist=%2B44&"));
-    CHECK_EQ(all.back().url, "https://en.wikipedia.org/api/rest_v1/page/summary/AC%2FDC");
+    CHECK(asked("&titles=AC/DC%20%26%20co&"));
+}
+
+// ---- By the ID, on replies that were recorded
+
+namespace {
+// Answers each request with the first of these whose part is in its address.
+struct Replies : World {
+    Replies(std::vector<std::pair<std::string, std::string>> all) {
+        http->setAnswer([all = std::move(all), recorded = recordedReplies()](const HttpRequest& r) {
+            for (const auto& [part, name] : all) if (r.url.find(part) != r.url.npos) return FakeHttp::text(200, writeJson(*recorded.find(name)));
+            return FakeHttp::text(404, "");
+        });
+    }
+    std::string asked(std::size_t i) const { return i < http->requests().size() ? http->requests()[i].url : ""; }
+};
+const std::string kCommons = "https://commons.wikimedia.org/w/api.php?action=query&prop=imageinfo&iiprop=url%7Csize%7Cmime%7Cextmetadata&iiurlwidth=500"
+                             "&iiextmetadatafilter=Artist%7CAttribution%7CLicenseShortName%7CLicenseUrl%7CCategories&format=json&formatversion=2&";
+}
+
+TEST(from_wikidata_to_wikipedia) {
+    Replies w({{"wbgetentities", "wikidata Aes Dana"}, {"en.wikipedia", "wikipedia Aes Dana en"}, {"de.wikipedia", "wikipedia Aes Dana de"}});
+    WikidataEntry entry;
+    w.sources.wikidata("Q381814", {}, [&](const auto& r) { if (r) entry = r.value(); });
+    w.settle();
+    CHECK_EQ(entry.id, "Q381814");
+    CHECK_EQ(w.asked(0), "https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q381814&props=sitelinks%7Cclaims&format=json");
+    std::vector<std::string> ends;
+    const auto end = [&](const Result<ArtistText>& r) { ends.push_back(r ? r.value().language : r.error().message); };
+    w.sources.wikipediaIntro("de", entry.articles["de"], entry.id, {}, end);
+    w.sources.wikipediaIntro("en", "Aes Dana", entry.id, {}, end);
+    w.settle();
+    CHECK(ends == std::vector<std::string>({"de", "No article about this artist"}));
+    CHECK_EQ(w.asked(1), "https://de.wikipedia.org/w/api.php?action=query&prop=extracts%7Cinfo%7Cpageprops&ppprop=disambiguation%7Cwikibase_item&redirects=1&exintro=1&explaintext=1&inprop=url"
+                         "&titles=Aes%20Dana%20(Ambient)&format=json&formatversion=2");
+}
+
+TEST(photos_at_commons) {
+    Replies w({{"gcmtitle=Category:Asura", "commons Asura"}, {"titles=File:Solar", "commons Solar Fields"}, {"gcmtitle=Category:Murcof", "commons Murcof"}});
+    std::vector<std::size_t> found;
+    const auto count = [&](const auto& r) { found.push_back(r ? r.value().size() : 99); };
+    w.sources.commonsImages({.id = "Q1", .category = "Asura (band)"}, {}, count);
+    w.settle();
+    CHECK_EQ(w.asked(0), kCommons + "generator=categorymembers&gcmtype=file&gcmlimit=50&gcmtitle=Category:Asura%20(band)");
+    w.sources.commonsImages({.id = "Q1", .image = "Solar_Fields.jpg"}, {}, count);
+    w.settle();
+    CHECK_EQ(w.asked(1), kCommons + "titles=File:Solar%20Fields.jpg");
+    w.pass(2000);
+    w.sources.commonsImages({.id = "Q1", .image = "Murcof.jpg", .category = "Murcof"}, {}, count);
+    w.settle();
+    CHECK_EQ(w.http->requests().size(), 3);                        // it was in the category
+    w.pass(2000);
+    w.sources.commonsImages({.id = "Q1", .image = "Solar Fields.jpg", .category = "Asura (band)"}, {}, count);
+    w.settle();
+    w.pass(2000);
+    w.settle();
+    CHECK_EQ(w.http->requests().size(), 5);
+    w.sources.commonsImages({.id = "Q1"}, {}, count);
+    CHECK(found == std::vector<std::size_t>({8, 1, 1, 8, 0}));
+}
+
+TEST(the_right_one_of_four_at_deezer) {
+    Replies w({{"/search/", "deezer Biosphere"}, {"/artist/8291", "deezer 8291"}});
+    std::vector<DeezerArtist> found;
+    const auto keep = [&](const auto& r) { if (r) found.push_back(r.value()); };
+    w.sources.deezer({}, "Biosphere", {}, keep);
+    w.sources.deezer({"8291", "7"}, "Biosphere", {}, keep);
+    w.settle();
+    CHECK_EQ(w.asked(1), "https://api.deezer.com/artist/8291");
+    CHECK(found.size() == 2 && found[0].id == "8291" && found[1].id == "8291" && found[0].images.size() == 1 && found[0].images == found[1].images);
+    w.http->setAnswer([](const HttpRequest&) { return FakeHttp::text(200, R"({"error": {"type": "DataException", "message": "no data", "code": 800}})"); });
+    w.sources.deezer({"5"}, "Biosphere", {}, keep);
+    w.settle();
+    CHECK(found.size() == 3 && found[2].images.empty());
+}
+
+TEST(audiodb_by_the_id) {
+    World w;
+    std::string mbid = "0A1B2C3D-1111-2222-3333-444455556666";
+    w.http->setAnswer([&](const HttpRequest&) {
+        return FakeHttp::text(200, R"({"artists": [{"strArtist": "Another Name", "strMusicBrainzID": ")" + mbid + R"(", "strBiographyEN": "Slow songs.", "strArtistThumb": "http://a"}]})");
+    });
+    std::vector<std::string> ends;
+    const auto end = [&](const auto& r) { ends.push_back(r ? r.value().texts.at(0).text : std::to_string(r.error().code)); };
+    const ArtistIdentity who{.name = "Quiet Harbour", .mbid = "0a1b2c3d-1111-2222-3333-444455556666"};
+    w.sources.audioDb(who, {}, end);
+    w.settle();
+    mbid[0] = 'f';
+    w.sources.audioDb(who, {}, end);
+    w.settle();
+    CHECK(ends == std::vector<std::string>({"Slow songs.", std::to_string(static_cast<int>(Problem::OtherArtist))}));
+    CHECK_EQ(w.http->requests().at(0).url, "https://www.theaudiodb.com/api/v1/json/KEY/artist-mb.php?i=0a1b2c3d-1111-2222-3333-444455556666");
 }
 
 // ---- By the album
@@ -198,12 +284,12 @@ TEST(audiodb_says_whose_the_images_are) {
     w.http->setAnswer([](const HttpRequest&) {
         return FakeHttp::text(200, R"({"artists": [{"strArtist": "Quiet Harbour", "strMusicBrainzID": "0A1B2C3D-1111-2222-3333-444455556666", "strArtistThumb": "http://a"}]})");
     });
-    NamedImages got;
-    w.sources.imagesFromAudioDb("Quiet Harbour", {}, [&](const auto& r) { if (r) got = r.value(); });
+    AudioDbArtist got;
+    w.sources.audioDb({.name = "Quiet Harbour"}, {}, [&](const auto& r) { if (r) got = r.value(); });
     w.settle();
     CHECK(got.images.size() == 1 && got.mbid == "0a1b2c3d-1111-2222-3333-444455556666");
     bool refused = false;                                          // an article makes it another artist
-    w.sources.imagesFromAudioDb("The Quiet Harbour", {}, [&](const auto& r) { refused = !r && r.error().code == static_cast<int>(Problem::OtherArtist); });
+    w.sources.audioDb({.name = "The Quiet Harbour"}, {}, [&](const auto& r) { refused = !r && r.error().code == static_cast<int>(Problem::OtherArtist); });
     w.settle();
     CHECK(refused);
 }
@@ -232,9 +318,9 @@ TEST(requests_wait_for_their_turn_in_order) {
 TEST(services_do_not_wait_for_each_other) {
     World w;
     for (int i = 0; i < 9; ++i) w.sources.imagesFromFanartTv(kId, {}, [](const auto&) {});
-    w.sources.imagesFromAudioDb("Quiet Harbour", {}, [](const auto&) {});
+    w.sources.audioDb({.name = "Quiet Harbour"}, {}, [](const auto&) {});
     w.sources.namesakes("Quiet Harbour", {}, [](const auto&) {});
-    w.sources.lookUpWikidataId(kId, {}, [](const auto&) {});       // the same service as the one before
+    w.sources.links(kId, {}, [](const auto&) {});       // the same service as the one before
     w.executor.runAll();
     CHECK_EQ(w.http->requests().size(), 5 + 1 + 1);
     w.pass(1020);
@@ -280,7 +366,7 @@ TEST(a_service_says_when) {
     HttpResponse later = FakeHttp::text(429, "");
     later.headers = {{"Retry-After", "4"}};
     Busy w({later});
-    w.sources.lookUpWikidataId(kId, {}, w.done());
+    w.sources.links(kId, {}, w.done());
     CHECK_EQ(w.after(500), 1);
     std::string other;
     w.sources.namesakes("Quiet Harbour", {}, [&](const auto&) { other = "answered"; });   // the same service: waits too
@@ -304,7 +390,7 @@ TEST(a_service_that_stays_busy) {
 
 TEST(wikimedia_wants_more_time) {
     Busy w({FakeHttp::text(429, "")});
-    w.sources.wikipediaText("Q1", {}, w.done());
+    w.sources.wikidata("Q1", {}, w.done());
     CHECK_EQ(w.after(4900), 1);
     CHECK_EQ(w.after(300), 2);
 }
@@ -312,7 +398,7 @@ TEST(wikimedia_wants_more_time) {
 TEST(cancelled_before_it_is_asked_again) {
     Busy w({FakeHttp::text(503, "")});
     const CancelToken cancel;
-    w.sources.imagesFromDeezer("Quiet Harbour", cancel, w.done());
+    w.sources.deezer({}, "Quiet Harbour", cancel, w.done());
     CHECK_EQ(w.after(500), 1);
     cancel.cancel();
     CHECK_EQ(w.after(200), 1);
@@ -328,7 +414,7 @@ TEST(a_lost_connection) {
         return FakeHttp::text(200, R"({"data": []})");
     });
     bool found = false;
-    w.sources.imagesFromDeezer("Quiet Harbour", {}, [&](const auto& r) { found = static_cast<bool>(r); });
+    w.sources.deezer({}, "Quiet Harbour", {}, [&](const auto& r) { found = static_cast<bool>(r); });
     for (int i = 0; i < 50; ++i) { w.executor.runAll(); w.http->deliverAll(); w.pass(100); }
     CHECK_EQ(asked, 3);
     CHECK(found);
@@ -340,7 +426,7 @@ TEST(sources_that_are_gone_before_another_try) {
     int ends = 0;
     {
         ArtistSources sources(http, executor, std::make_shared<ManualClock>(), std::make_shared<Lines>(), {});
-        sources.imagesFromDeezer("Quiet Harbour", {}, [&](const auto& r) { ends += !r; });
+        sources.deezer({}, "Quiet Harbour", {}, [&](const auto& r) { ends += !r; });
         executor.runAll();
     }
     http->deliverAll();
@@ -380,29 +466,28 @@ TEST(cancelled_while_it_is_answered) {
     CHECK(ends.size() == 1 && ends[0].kind == ErrorKind::Cancelled && ends[0].code == static_cast<int>(Problem::Cancelled));
 }
 
-TEST(cancelled_between_the_two_requests_to_wikipedia) {
+TEST(cancelled_between_the_two_requests_to_commons) {
     World w;
     const CancelToken cancel;
-    w.http->setAnswer([](const HttpRequest&) { return FakeHttp::text(200, R"({"entities": {"Q1": {"sitelinks": {"enwiki": {"title": "Quiet Harbour"}}}}})"); });
+    w.http->setAnswer([](const HttpRequest&) { return FakeHttp::text(200, "{}"); });
     int cancelled = 0;
-    w.sources.wikipediaText("Q1", cancel, [&](const Result<std::string>& r) { cancelled += !r && r.error().kind == ErrorKind::Cancelled; });
+    w.sources.commonsImages({.id = "Q1", .image = "A.jpg", .category = "A"}, cancel, [&](const auto& r) { cancelled += !r && r.error().kind == ErrorKind::Cancelled; });
     w.executor.runAll();
     w.http->deliver();
     cancel.cancel();
     w.settle();
+    w.pass(200);
     CHECK_EQ(cancelled, 1);
     CHECK_EQ(w.http->requests().size(), 1);
 }
 
 TEST(sources_that_are_gone_before_the_second_request) {
     ManualExecutor executor;
-    const auto http = std::make_shared<FakeHttp>([](const HttpRequest&) {
-        return FakeHttp::text(200, R"({"entities": {"Q1": {"sitelinks": {"enwiki": {"title": "Quiet Harbour"}}}}})");
-    });
+    const auto http = std::make_shared<FakeHttp>([](const HttpRequest&) { return FakeHttp::text(200, "{}"); });
     int cancelled = 0;
     {
         ArtistSources sources(http, executor, std::make_shared<ManualClock>(), std::make_shared<Lines>(), {});
-        sources.wikipediaText("Q1", {}, [&](const Result<std::string>& r) { cancelled += !r && r.error().kind == ErrorKind::Cancelled; });
+        sources.commonsImages({.id = "Q1", .image = "A.jpg", .category = "A"}, {}, [&](const auto& r) { cancelled += !r && r.error().kind == ErrorKind::Cancelled; });
         executor.runAll();
     }
     http->deliverAll();
@@ -442,11 +527,11 @@ TEST(without_a_name) {
     w.sources.namesakes("", {}, end);
     w.sources.artistsByAlbum("Quiet Harbour", "", {}, end);
     w.sources.artistsOnRelease("not-an-id", {}, end);
-    w.sources.lookUpWikidataId("not-an-id", {}, end);
-    w.sources.wikipediaText("", {}, end);
+    w.sources.links("not-an-id", {}, end);
+    w.sources.wikidata("", {}, end);
     w.sources.imagesFromFanartTv("", {}, end);
-    w.sources.imagesFromAudioDb("", {}, end);
-    w.sources.imagesFromDeezer("", {}, end);
+    w.sources.audioDb({.name = ""}, {}, end);
+    w.sources.deezer({}, "", {}, end);
     CHECK(ends == std::vector<std::string>({"Artist name required", "Artist and album required", "Malformed MusicBrainz ID", "Malformed MusicBrainz ID", "Wikidata QID required", "MusicBrainz ID required",
                                             "Artist name required", "none"}));
     w.settle();
@@ -473,8 +558,8 @@ TEST(no_key_in_a_message_or_the_log) {
         const auto end = [&](const auto& r) { messages.push_back(r ? "" : r.error().message); };
         sources.lastFmBiography("Quiet Harbour", {}, end);
         sources.imagesFromFanartTv(kId, {}, end);
-        sources.imagesFromAudioDb("Quiet Harbour", {}, end);
-        sources.imagesFromDeezer("Quiet Harbour", {}, end);
+        sources.audioDb({.name = "Quiet Harbour"}, {}, end);
+        sources.deezer({}, "Quiet Harbour", {}, end);
         for (int i = 0; i < 50; ++i) { executor.runAll(); http->deliverAll(); executor.advance(Millis(100)); }
         CHECK(messages == std::vector<std::string>(4, shown));
         CHECK(!log->all.empty());
@@ -502,9 +587,9 @@ TEST(log_of_the_galleries) {
         if (r.url.find("deezer") != r.url.npos) return FakeHttp::text(200, R"({"data": [{"name": "Quiet Harbour", "picture_xl": "https://img.example/a.jpg"}]})");
         return FakeHttp::text(200, R"({"artists": [{"strArtist": "Loud Mountain"}]})");
     });
-    w.sources.imagesFromAudioDb("Quiet Harbour", {}, [](const auto&) {});
+    w.sources.audioDb({.name = "Quiet Harbour"}, {}, [](const auto&) {});
     w.settle();
-    w.sources.imagesFromDeezer("Quiet Harbour", {}, [](const auto&) {});
+    w.sources.deezer({}, "Quiet Harbour", {}, [](const auto&) {});
     w.settle();
     CHECK(w.log->all == std::vector<std::string>({
         "[Gallery/AudioDB] Artist mismatch: 'Loud Mountain' vs 'Quiet Harbour', discarding",

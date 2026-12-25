@@ -1,9 +1,7 @@
 #include "biography/LastFmReply.h"
-#include "biography/ApiConstants.h"
 #include "biography/ReplyValues.h"
 #include "common/Text.h"
 #include <algorithm>
-#include <ranges>
 JL_COMPONENT_BEGIN(biography)
 namespace {
 constexpr std::size_t kLongestText = 50000;
@@ -46,32 +44,6 @@ struct Reader {
 };
 
 std::optional<std::string> notEmpty(const std::string* s) { return s && !s->empty() ? std::optional(*s) : std::nullopt; }
-
-// The last one that is an address: they go from small to large.
-std::optional<std::string> largestImage(const Json& artist, Reader& read) {
-    const Json::Array* images = arrayIn(artist, "image");
-    if (!images) return std::nullopt;
-    for (const Json& image : std::views::reverse(*images)) {
-        if (!read.object(image)) return std::nullopt;
-        const std::string* address = read.text(image, "#text");
-        if (!address || address->empty()) continue;
-        if (auto url = url::cleanLikeNSURL(*address)) return url;
-    }
-    return std::nullopt;
-}
-
-std::optional<std::string> mediumImage(const Json& artist, Reader& read) {
-    const Json::Array* images = arrayIn(artist, "image");
-    if (!images) return std::nullopt;
-    for (const Json& image : *images) {
-        if (!read.object(image)) return std::nullopt;
-        const std::string* size = read.text(image, "size");
-        if (!size || *size != "medium") continue;
-        const auto address = notEmpty(read.text(image, "#text"));
-        return address ? url::cleanLikeNSURL(*address) : std::nullopt;
-    }
-    return std::nullopt;
-}
 }
 
 std::string cleanBiographyText(std::string_view text) {
@@ -106,6 +78,7 @@ std::optional<Biography> readLastFmArtist(const Json& artist, std::string_view a
     b.artistName = notEmpty(read.text(artist, "name")).value_or(std::string(askedFor));
     b.mbid = notEmpty(read.text(artist, "mbid"));
     b.language = "en";
+    b.pageUrl = notEmpty(textIn(artist, "url"));
 
     if (const Json* bio = artist.find("bio"); bio && read.object(*bio)) {
         if (const auto content = notEmpty(read.text(*bio, "content"))) b.biography = cleanBiographyText(*content);
@@ -116,12 +89,6 @@ std::optional<Biography> readLastFmArtist(const Json& artist, std::string_view a
     if (const Json::Array* names = tags ? arrayIn(*tags, "tag") : nullptr; names && !names->empty()) {
         b.tags.emplace();
         for (const Json& tag : *names) if (const std::string* name = textIn(tag, "name")) b.tags->push_back(*name);
-    }
-
-    // The star that stands for "no picture" isn't one.
-    if (auto image = largestImage(artist, read); image && image->find(kLastFmPlaceholderHash) == image->npos) {
-        b.imageUrl = std::move(image);
-        b.imageSource = BiographySource::LastFm;
     }
 
     if (const Json* stats = artist.find("stats"); stats && read.object(*stats)) {
@@ -136,7 +103,7 @@ std::optional<Biography> readLastFmArtist(const Json& artist, std::string_view a
             if (!read.object(other)) return std::nullopt;
             const auto name = notEmpty(read.text(other, "name"));
             if (!name) continue;
-            SimilarArtist one{.name = *name, .thumbnailUrl = mediumImage(other, read)};
+            SimilarArtist one{.name = *name, .thumbnailUrl = {}, .mbid = {}};
             if (const std::string* mbid = textIn(other, "mbid")) one.mbid = *mbid;
             b.similar->push_back(std::move(one));
         }

@@ -1,12 +1,11 @@
 #include "biography/ArtistSources.h"
-#include "biography/ImageReplies.h"
 #include "biography/LastFmReply.h"
-#include "biography/MusicBrainzReply.h"
 #include "biography/Names.h"
 #include "biography/ReplyValues.h"
 #include "biography/RequestQueue.h"
-#include "biography/WikipediaReply.h"
 #include "common/Text.h"
+#include <algorithm>
+#include <iterator>
 JL_COMPONENT_BEGIN(biography)
 namespace {
 constexpr Millis kShortTimeout{10000};
@@ -167,7 +166,7 @@ ArtistSources::ArtistSources(std::shared_ptr<HttpClient> http, Executor& executo
     state_->keys = std::move(keys);
 }
 
-// ---- Texts
+// ---- Last.fm and MusicBrainz
 
 static Result<Biography> readLastFm(const Json& reply, std::string_view artist, WallTime now) {
     if (reply.find("error")) {
@@ -225,37 +224,68 @@ void ArtistSources::artistsByAlbum(const std::string& name, const std::string& a
     });
 }
 
-void ArtistSources::lookUpWikidataId(const std::string& mbid, const CancelToken& cancel, Done<std::optional<std::string>> done) {
+void ArtistSources::links(const std::string& mbid, const CancelToken& cancel, Done<ArtistLinks> done) {
     if (!isMusicBrainzId(mbid)) { done(problem(Problem::InvalidReply, "Malformed MusicBrainz ID")); return; }
     const std::string base = std::string(kMusicBrainzApiBaseUrl) + "artist/" + url::encode(mbid, url::Allowed::Path);
-    State::ask(state_, state_->log, kMusicBrainz, state_->musicBrainz, queryUrl(base, {{"inc", "url-rels"}, {"fmt", "json"}}), cancel,
+    State::ask(state_, state_->log, kMusicBrainz, state_->musicBrainz, queryUrl(base, {{"inc", "url-rels aliases"}, {"fmt", "json"}}), cancel,
                 [done = std::move(done)](Result<Json> reply, MonoTime) {
-        if (reply) done(wikidataId(reply.value()));
+        if (reply) done(artistLinks(reply.value()));
         else done(reply.error());
     });
 }
 
-void ArtistSources::wikipediaText(const std::string& wikidataId, const CancelToken& cancel, Done<std::string> done) {
-    if (wikidataId.empty()) { done(problem(Problem::InvalidReply, "Wikidata QID required")); return; }
-    const std::string url = queryUrl("https://www.wikidata.org/w/api.php", {{"action", "wbgetentities"}, {"ids", wikidataId}, {"props", "sitelinks"},
-                                                                            {"sitefilter", "enwiki"}, {"format", "json"}});
-    // The state isn't locked in the callback, since the client mustn't end within it. The queue is weak because it holds this callback.
-    State::ask(state_, state_->log, kWikipedia, state_->wikipedia, url, cancel, [weak = std::weak_ptr(state_), log = state_->log,
-                                                                                 weakQueue = std::weak_ptr(state_->wikipedia), cancel,
-                                                                                 done = std::move(done)](Result<Json> reply, MonoTime) {
+// ---- Wikimedia
+
+void ArtistSources::wikidata(const std::string& id, const CancelToken& cancel, Done<WikidataEntry> done) {
+    if (id.empty()) { done(problem(Problem::InvalidReply, "Wikidata QID required")); return; }
+    const std::string url = queryUrl(kWikidataApiUrl, {{"action", "wbgetentities"}, {"ids", id}, {"props", "sitelinks|claims"}, {"format", "json"}});
+    State::ask(state_, state_->log, kWikipedia, state_->wikipedia, url, cancel, [id, done = std::move(done)](Result<Json> reply, MonoTime) {
         if (!reply) { done(reply.error()); return; }
-        const auto title = englishTitle(reply.value());
-        if (!title) { done(problem(Problem::NotFound, "No English Wikipedia article")); return; }
-        const auto article = url::cleanLikeNSURL(std::string(kWikipediaApiBaseUrl) + "page/summary/"
-                                                 + url::encode(text::replaceLikeNSString(*title, " ", "_"), url::Allowed::Path, "/"));
-        if (!article) { done(problem(Problem::InvalidReply, "Invalid article title")); return; }
+        if (auto entry = wikidataEntry(reply.value(), id)) done(std::move(*entry));
+        else done(problem(Problem::NotFound, "No such entry"));
+    });
+}
+
+void ArtistSources::wikipediaIntro(const std::string& language, const std::string& title, const std::string& wikidataId, const CancelToken& cancel, Done<ArtistText> done) {
+    const std::string url = queryUrl("https://" + language + ".wikipedia.org/w/api.php",
+                                     {{"action", "query"}, {"prop", "extracts|info|pageprops"}, {"ppprop", "disambiguation|wikibase_item"}, {"redirects", "1"}, {"exintro", "1"},
+                                      {"explaintext", "1"}, {"inprop", "url"}, {"titles", title}, {"format", "json"}, {"formatversion", "2"}});
+    State::ask(state_, state_->log, kWikipedia, state_->wikipedia, url, cancel, [language, wikidataId, done = std::move(done)](Result<Json> reply, MonoTime) {
+        if (!reply) { done(reply.error()); return; }
+        if (auto text = introduction(reply.value(), language, wikidataId)) done(std::move(*text));
+        else done(problem(Problem::NotFound, "No article about this artist"));
+    });
+}
+
+static std::string commonsUrl(const url::Query& which) {
+    url::Query query{{"action", "query"}, {"prop", "imageinfo"}, {"iiprop", "url|size|mime|extmetadata"}, {"iiurlwidth", "500"},
+                     {"iiextmetadatafilter", "Artist|Attribution|LicenseShortName|LicenseUrl|Categories"}, {"format", "json"}, {"formatversion", "2"}};
+    query.insert(query.end(), which.begin(), which.end());
+    return queryUrl(kCommonsApiUrl, query);
+}
+
+// Its category and, if that doesn't have it, its own image.
+void ArtistSources::commonsImages(const WikidataEntry& entry, const CancelToken& cancel, Done<std::vector<ArtistImage>> done) {
+    using Files = std::vector<CommonsFile>;
+    // The state isn't locked in the callback, since the client mustn't end within it. The queue is weak because it holds this callback.
+    const auto withOwnImage = [weak = std::weak_ptr(state_), log = state_->log, weakQueue = std::weak_ptr(state_->wikipedia), cancel, image = entry.image,
+                               done](Files files) {
+        const std::string title = "File:" + text::replaceAll(image, "_", " ");
+        if (image.empty() || std::ranges::any_of(files, [&](const CommonsFile& f) { return f.title == title; })) { done(chosenPhotos(files, image)); return; }
         const auto queue = weakQueue.lock();
         if (!queue) { done(problem(Problem::Cancelled, kCancelled)); return; }
-        State::ask(weak, log, kWikipedia, queue, *article, cancel, [done](Result<Json> summary, MonoTime) {
-            if (!summary) { done(summary.error()); return; }
-            if (auto text = articleSummary(summary.value())) done(std::move(*text));
-            else done(problem(Problem::NotFound, "Article has no usable summary"));
+        State::ask(weak, log, kWikipedia, queue, commonsUrl({{"titles", title}}), cancel, [files = std::move(files), image, done](Result<Json> reply, MonoTime) {
+            if (!reply) { done(reply.error()); return; }
+            Files all = files;
+            std::ranges::move(commonsFiles(reply.value()), std::back_inserter(all));
+            done(chosenPhotos(all, image));
         });
+    };
+    if (entry.category.empty()) { withOwnImage({}); return; }
+    const url::Query members{{"generator", "categorymembers"}, {"gcmtype", "file"}, {"gcmlimit", "50"}, {"gcmtitle", "Category:" + entry.category}};
+    State::ask(state_, state_->log, kWikipedia, state_->wikipedia, commonsUrl(members), cancel, [withOwnImage, done](Result<Json> reply, MonoTime) {
+        if (reply) withOwnImage(commonsFiles(reply.value()));
+        else done(reply.error());
     });
 }
 
@@ -267,63 +297,64 @@ void ArtistSources::imagesFromFanartTv(const std::string& mbid, const CancelToke
     if (mbid.empty()) { done(problem(Problem::NoId, "MusicBrainz ID required")); return; }
     if (!isMusicBrainzId(mbid)) { done(problem(Problem::NoId, "Malformed MusicBrainz ID")); return; }
     const std::string url = queryUrl(std::string(kFanartTvApiBaseUrl) + url::encode(mbid, url::Allowed::Path), {{"api_key", state_->keys.fanartTv}});
-    State::ask(state_, state_->log, kFanartTv, state_->fanartTv, url, cancel, [log = state_->log, done = std::move(done)](Result<Json> reply, MonoTime took) {
+    State::ask(state_, state_->log, kFanartTv, state_->fanartTv, url, cancel, [log = state_->log, mbid, done = std::move(done)](Result<Json> reply, MonoTime took) {
         if (!reply) { done(reply.error()); return; }
-        auto images = fanartTvImages(reply.value());
+        auto images = fanartTvImages(reply.value(), text::lower(mbid));
         log->line(std::string(kFanartTv.log) + countOf(images) + " in " + seconds(took));
         done(std::move(images));
     });
 }
 
-static Result<NamedImages> readAudioDb(const Json& reply, const std::string& asked, std::string& note) {
+static Result<AudioDbArtist> readAudioDb(const Json& reply, const ArtistIdentity& asked, std::string& note) {
     const Json::Array* artists = arrayIn(reply, "artists");
     if (!artists || artists->empty()) {
-        note = "Artist not found: " + asked;
+        note = "Artist not found: " + asked.name;
         return problem(Problem::NotFound, "Artist not found");
     }
     const Json& artist = artists->front();
     const std::string* name = textIn(artist, "strArtist");
     if (!artist.asObject() || (!name && artist.find("strArtist"))) return problem(Problem::InvalidReply, "Invalid artist data");
-    if (name && matchNames(*name, asked) < NameMatch::Folded) {
-        note = "Artist mismatch: '" + *name + "' vs '" + asked + "', discarding";
+    AudioDbArtist found = audioDbArtist(artist);
+    if (asked.mbid ? found.mbid && *found.mbid != text::lower(*asked.mbid) : name && matchNames(*name, asked.name) < NameMatch::Folded) {
+        note = "Artist mismatch: '" + (name ? *name : std::string()) + "' vs '" + asked.name + "', discarding";
         return problem(Problem::OtherArtist, "Artist name mismatch");
     }
-    const std::string* mbid = textIn(artist, "strMusicBrainzID");
-    return NamedImages{audioDbImages(artist), mbid && isMusicBrainzId(*mbid) ? std::optional(text::lower(*mbid)) : std::nullopt};
+    return found;
 }
 
-void ArtistSources::imagesFromAudioDb(const std::string& artist, const CancelToken& cancel, Done<NamedImages> done) {
-    if (artist.empty()) { done(problem(Problem::InvalidReply, "Artist name required")); return; }
-    const std::string url = queryUrl(std::string(kAudioDbApiBaseUrl) + state_->keys.audioDb + "/search.php", {{"s", artist}});
-    State::ask(state_, state_->log, kAudioDb, state_->audioDb, url, cancel, [log = state_->log, artist, done = std::move(done)](Result<Json> reply, MonoTime took) {
+void ArtistSources::audioDb(const ArtistIdentity& who, const CancelToken& cancel, Done<AudioDbArtist> done) {
+    if (!who.mbid && who.name.empty()) { done(problem(Problem::InvalidReply, "Artist name required")); return; }
+    const std::string base = std::string(kAudioDbApiBaseUrl) + state_->keys.audioDb;
+    const std::string url = who.mbid ? queryUrl(base + "/artist-mb.php", {{"i", *who.mbid}}) : queryUrl(base + "/search.php", {{"s", who.name}});
+    State::ask(state_, state_->log, kAudioDb, state_->audioDb, url, cancel, [log = state_->log, who, done = std::move(done)](Result<Json> reply, MonoTime took) {
         if (!reply) { done(reply.error()); return; }
         std::string note;
-        auto images = readAudioDb(reply.value(), artist, note);
-        if (images) note = countOf(images.value().images) + " in " + seconds(took);
+        auto artist = readAudioDb(reply.value(), who, note);
+        if (artist) note = countOf(artist.value().images) + " in " + seconds(took);
         if (!note.empty()) log->line(std::string(kAudioDb.log) + note);
-        done(std::move(images));
+        done(std::move(artist));
     });
 }
 
-static std::vector<ArtistImage> readDeezer(const Json& reply, const std::string& asked, const std::function<void(const std::string&)>& say) {
+static DeezerArtist readDeezer(const Json& reply, const std::string& asked, const std::function<void(const std::string&)>& say) {
     const Json* results = reply.find("data");
     if (!results || !results->asArray() || results->asArray()->empty()) { say("No results for " + asked); return {}; }
-    const Json* artist = deezerArtist(*results, asked);
+    const Json* artist = deezerNamesake(*results, asked);
     if (!artist) { say("No acceptable match for " + asked); return {}; }
     say("Matched: " + *textIn(*artist, "name"));
-    std::vector<ArtistImage> images;
-    if (auto image = deezerImage(*artist)) images.push_back(std::move(*image));
-    say(countOf(images) + " for " + asked);
-    return images;
+    DeezerArtist found = deezerArtist(*artist);
+    say(countOf(found.images) + " for " + asked);
+    return found;
 }
 
-void ArtistSources::imagesFromDeezer(const std::string& artist, const CancelToken& cancel, Done<std::vector<ArtistImage>> done) {
-    if (artist.empty()) { done(std::vector<ArtistImage>()); return; }
-    const std::string url = queryUrl("https://api.deezer.com/search/artist", {{"q", artist}, {"limit", "5"}});
+void ArtistSources::deezer(const std::vector<std::string>& ids, const std::string& name, const CancelToken& cancel, Done<DeezerArtist> done) {
+    if (ids.empty() && name.empty()) { done(DeezerArtist()); return; }
+    const std::string base(kDeezerApiBaseUrl);
+    const std::string url = ids.empty() ? queryUrl(base + "search/artist", {{"q", name}, {"limit", "5"}}) : base + "artist/" + url::encode(ids.front(), url::Allowed::PathSegment);
     const auto say = [log = state_->log](const std::string& what) { State::say(*log, kDeezer, what); };
-    say("Searching: " + url);
-    State::ask(state_, state_->log, kDeezer, state_->deezer, url, cancel, [say, artist, done = std::move(done)](Result<Json> reply, MonoTime) {
-        if (reply) done(readDeezer(reply.value(), artist, say));
+    say((ids.empty() ? "Searching: " : "Asking: ") + url);
+    State::ask(state_, state_->log, kDeezer, state_->deezer, url, cancel, [say, name, byId = !ids.empty(), done = std::move(done)](Result<Json> reply, MonoTime) {
+        if (reply) done(byId ? deezerArtist(reply.value()) : readDeezer(reply.value(), name, say));   // of an unknown ID it says {"error": ...}
         else done(reply.error());
     });
 }

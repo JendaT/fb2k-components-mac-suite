@@ -77,8 +77,7 @@ static NSArray *described(const std::vector<jl::biography::Namesake> &all) {
     return out;
 }
 
-static id described(const std::string &s) { return jl::ns(s); }
-static id described(const std::optional<std::string> &s) { return orNull(text(s)); }
+static id described(const jl::biography::ArtistLinks &links) { return links.wikidata.empty() ? NSNull.null : jl::ns(links.wikidata); }
 
 static NSArray *described(const std::vector<jl::biography::ArtistImage> &images) {
     NSMutableArray *out = [NSMutableArray array];
@@ -90,7 +89,8 @@ static NSArray *described(const std::vector<jl::biography::ArtistImage> &images)
     return out;
 }
 
-static NSArray *described(const jl::biography::NamedImages &found) { return described(found.images); }
+static NSArray *described(const jl::biography::AudioDbArtist &found) { return described(found.images); }
+static NSArray *described(const jl::biography::DeezerArtist &found) { return described(found.images); }
 
 static NSDictionary *described(const jl::biography::Biography &b) {
     NSMutableDictionary *out = [NSMutableDictionary dictionary];
@@ -141,11 +141,10 @@ static NSDictionary *asked(NSDictionary *in) {
     const auto sources = jl::biography::makeArtistSources();
     if (source == "lastfm") sources->lastFmBiography(name, cancel, finish);
     else if (source == "musicbrainz") sources->namesakes(name, cancel, finish);
-    else if (source == "musicbrainz-links") sources->lookUpWikidataId(name, cancel, finish);
-    else if (source == "wikipedia") sources->wikipediaText(name, cancel, finish);
+    else if (source == "musicbrainz-links") sources->links(name, cancel, finish);
     else if (source == "fanarttv") sources->imagesFromFanartTv(name, cancel, finish);
-    else if (source == "audiodb") sources->imagesFromAudioDb(name, cancel, finish);
-    else if (source == "deezer") sources->imagesFromDeezer(name, cancel, finish);
+    else if (source == "audiodb") sources->audioDb({.name = name}, cancel, finish);
+    else if (source == "deezer") sources->deezer({}, name, cancel, finish);
     if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC)) != 0) {
         printf("FAIL no answer\n");
         exit(1);                                                   // a late one would write to what is gone
@@ -199,7 +198,7 @@ static void testRequests() {
         id out = [NSJSONSerialization JSONObjectWithData:json(got) options:0 error:nil];
         check([out isEqual:expected], [NSString stringWithFormat:@"%@\n  got %@\n  expected %@", shown(c[@"in"]), shown(out), shown(expected)]);
     }
-    check(count == 216, @"every request on record is sent");
+    check(count == 191, @"every request on record is sent");
 }
 
 #pragma mark - Database

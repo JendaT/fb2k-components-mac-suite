@@ -3,7 +3,6 @@
 #include "biography/ImageReplies.h"
 #include "biography/LastFmReply.h"
 #include "biography/MusicBrainzReply.h"
-#include "biography/WikipediaReply.h"
 #include "common/Text.h"
 #include "common/Url.h"
 #include "Recorded.h"
@@ -65,10 +64,10 @@ TEST(file_names) {
 
 TEST(images_of_audiodb) {
     using enum ArtistImageType;
-    const auto images = audioDbImages(json(R"({"strArtist": "Muse", "strArtistFanart": "http://adb/fanart1.jpg", "strArtistFanart2": "http://adb/fanart2.jpg",
+    const auto images = audioDbArtist(json(R"({"strArtist": "Muse", "idArtist": "111239", "strArtistFanart": "http://adb/fanart1.jpg", "strArtistFanart2": "http://adb/fanart2.jpg",
         "strArtistFanart3": null, "strArtistFanart4": "", "strArtistThumb": "http://adb/thumb.jpg", "strArtistLogo": "http://adb/logo.png",
         "strArtistWideThumb": "http://adb/wide.jpg", "strArtistBanner": "http://adb/banner.jpg", "strArtistCutout": "http://adb/cutout.png",
-        "strArtistClearart": "http://adb/clear.png"})"));
+        "strArtistClearart": "http://adb/clear.png"})")).images;
     const std::pair<const char*, ArtistImageType> expected[] = {
         {"http://adb/fanart1.jpg", Background}, {"http://adb/fanart2.jpg", Background}, {"http://adb/thumb.jpg", Thumbnail}, {"http://adb/logo.png", Logo},
         {"http://adb/wide.jpg", Thumbnail}, {"http://adb/banner.jpg", Banner}, {"http://adb/cutout.png", Thumbnail}, {"http://adb/clear.png", Logo}};
@@ -78,9 +77,20 @@ TEST(images_of_audiodb) {
         CHECK_EQ(images[i].type, expected[i].second);
         CHECK_EQ(images[i].source, BiographySource::AudioDb);
         CHECK(images[i].thumbnailUrl == (images[i].type == Background ? std::optional(images[i].url + "/preview") : std::nullopt));
+        CHECK_EQ(images[i].credit.pageUrl, "https://www.theaudiodb.com/artist/111239");
     }
-    CHECK(audioDbImages(json("{}")).empty());
-    CHECK(audioDbImages(json(R"({"strArtistThumb": 123})")).empty());
+    CHECK(audioDbArtist(json("{}")).images.empty());
+    CHECK(audioDbArtist(json(R"({"strArtistThumb": 123})")).images.empty());
+}
+
+TEST(texts_of_audiodb) {
+    const AudioDbArtist artist = audioDbArtist(json(R"({"idArtist": 7, "strMusicBrainzID": "A74B1B7F-71A5-4011-9441-D0B5E4122711", "strBiographyEN": " Slow songs.\n", "strBiographyDE": null,
+        "strBiographyCN": "\u6162", "strBiographySE": "", "strBiographyJP": 5, "strBiographyXX": "Unknown"})"));
+    const Credit credit{.pageUrl = "https://www.theaudiodb.com/artist/7"};
+    CHECK(artist.texts == std::vector<ArtistText>({{.source = BiographySource::AudioDb, .language = "en", .text = "Slow songs.", .credit = credit},
+                                                   {.source = BiographySource::AudioDb, .language = "zh", .text = "\xE6\x85\xA2", .credit = credit}}));
+    CHECK(artist.mbid == "a74b1b7f-71a5-4011-9441-d0b5e4122711");
+    CHECK(!audioDbArtist(json(R"({"strMusicBrainzID": "x"})")).mbid);
 }
 
 TEST(images_of_fanarttv) {
@@ -88,7 +98,7 @@ TEST(images_of_fanarttv) {
     const auto images = fanartTvImages(json(R"({
         "artistbackground": [{"url": "http://ftv/bg1.jpg", "likes": "12"}, {"url": "http://ftv/bg2.jpg", "likes": 5}, "not an object", {"url": 123}, {"nourl": "x"}],
         "artistthumb": [{"url": "http://ftv/thumb.jpg"}], "hdmusiclogo": [{"url": "http://ftv/hdlogo.png"}], "musiclogo": [{"url": "http://ftv/logo.png"}],
-        "musicbanner": [{"url": "http://ftv/banner.jpg"}], "unrelated": [{"url": "http://ftv/nope.jpg"}]})"));
+        "musicbanner": [{"url": "http://ftv/banner.jpg"}], "unrelated": [{"url": "http://ftv/nope.jpg"}]})"), "a74b");
     const struct { const char* url; ArtistImageType type; int likes; } expected[] = {
         {"http://ftv/bg1.jpg", Background, 12}, {"http://ftv/bg2.jpg", Background, 5}, {"http://ftv/thumb.jpg", Thumbnail, 0},
         {"http://ftv/hdlogo.png", Logo, 0}, {"http://ftv/logo.png", Logo, 0}, {"http://ftv/banner.jpg", Banner, 0}};
@@ -99,13 +109,14 @@ TEST(images_of_fanarttv) {
         CHECK_EQ(images[i].likes, expected[i].likes);
         CHECK_EQ(images[i].source, BiographySource::FanartTv);
         CHECK(!images[i].thumbnailUrl);
+        CHECK_EQ(images[i].credit.pageUrl, "https://fanart.tv/artist/a74b/");
     }
-    CHECK(fanartTvImages(json(R"({"artistbackground": "zzz"})")).empty());
+    CHECK(fanartTvImages(json(R"({"artistbackground": "zzz"})"), "a74b").empty());
 }
 
 static std::int64_t best(std::string_view results, std::string_view asked) {   // -1: none
     const Json all = json(results);
-    const Json* found = deezerArtist(all, asked);
+    const Json* found = deezerNamesake(all, asked);
     return found ? found - all.asArray()->data() : -1;
 }
 
@@ -115,26 +126,28 @@ TEST(artist_of_deezer) {
     CHECK_EQ(best(R"([{"name": "Museum Mouth"}, {"name": "The Muse"}])", "Muse"), -1);
     CHECK_EQ(best(R"([{"name": "Museum Mouth"}])", "museum"), -1);
     CHECK_EQ(best("[]", "muse"), -1);
+    CHECK_EQ(best(R"([{"name": "Muse", "nb_fan": 3}, {"name": "MUSE", "nb_fan": 90}, {"name": "The Muse", "nb_fan": 900}, {"name": "Muse", "nb_fan": 5}])", "Muse"), 1);   // the most fans
     CHECK_EQ(best(R"(["not an object", {"name": 5}, {"name": "Muse"}])", "Muse"), 2);
     CHECK_EQ(best(R"([{"name": null}])", "muse"), -1);
     CHECK_EQ(best(R"({"name": "muse"})", "muse"), -1);
 }
 
 TEST(image_of_deezer) {
-    auto image = deezerImage(json(R"({"picture_xl": "http://dz/xl.jpg", "picture_big": "http://dz/big.jpg", "picture_medium": "http://dz/med.jpg"})"));
+    const auto of = [](std::string_view artist) { const auto all = deezerArtist(json(artist)).images; return all.empty() ? std::nullopt : std::optional(all.front()); };
+    auto image = of(R"({"picture_xl": "http://dz/xl.jpg", "picture_big": "http://dz/big.jpg", "picture_medium": "http://dz/med.jpg"})");
     CHECK(image && image->url == "http://dz/xl.jpg" && image->thumbnailUrl == "http://dz/big.jpg");
     CHECK(image && image->source == BiographySource::Deezer && image->type == ArtistImageType::Thumbnail);
     CHECK(image && image->originalSize == Size(1000, 1000));
-    image = deezerImage(json(R"({"picture_medium": "http://dz/med.jpg"})"));
+    image = of(R"({"picture_medium": "http://dz/med.jpg"})");
     CHECK(image && image->url == "http://dz/med.jpg" && image->thumbnailUrl == "http://dz/med.jpg");
-    CHECK(!deezerImage(json(R"({"picture_xl": "https://cdn-images.dzcdn.net/images/artist/d41d8cd98f00b204e9800998ecf8427e/1000x1000.jpg"})")));
-    CHECK(!deezerImage(json("{}")));
-    CHECK(!deezerImage(json(R"({"picture_xl": 42})")));
-    image = deezerImage(json(R"({"picture_xl": "", "picture_big": "", "picture_medium": "http://dz/med.jpg"})"));
+    CHECK(!of(R"({"picture_xl": "https://cdn-images.dzcdn.net/images/artist/d41d8cd98f00b204e9800998ecf8427e/1000x1000.jpg"})"));
+    CHECK(!of("{}"));
+    CHECK(!of(R"({"picture_xl": 42})"));
+    image = of(R"({"picture_xl": "", "picture_big": "", "picture_medium": "http://dz/med.jpg"})");
     CHECK(image && image->url == "http://dz/med.jpg" && image->thumbnailUrl == "http://dz/med.jpg");
-    image = deezerImage(json(R"({"picture_xl": "http://dz/xl.jpg", "picture_big": "", "picture_medium": "http://dz/med.jpg"})"));
+    image = of(R"({"picture_xl": "http://dz/xl.jpg", "picture_big": "", "picture_medium": "http://dz/med.jpg"})");
     CHECK(image && image->url == "http://dz/xl.jpg" && image->thumbnailUrl == "http://dz/med.jpg");
-    CHECK(!deezerImage(json(R"({"picture_xl": "", "picture_big": "", "picture_medium": ""})")));
+    CHECK(!of(R"({"picture_xl": "", "picture_big": "", "picture_medium": ""})"));
 }
 
 // ---- Last.fm
@@ -170,7 +183,7 @@ static Biography lastFm(std::string_view artist, std::string_view askedFor) {
 }
 
 TEST(artist_of_lastfm) {
-    Biography b = lastFm(R"({"name": "Radiohead", "mbid": "a74b1b7f-71a5-4011-9441-d0b5e4122711",
+    Biography b = lastFm(R"({"name": "Radiohead", "mbid": "a74b1b7f-71a5-4011-9441-d0b5e4122711", "url": "https://www.last.fm/music/Radiohead",
         "bio": {"content": "Radiohead are an <b>English</b> rock band. Read more on Last.fm", "summary": "English rock band."},
         "tags": {"tag": [{"name": "alternative"}, {"name": "rock"}]},
         "image": [{"#text": "http://img/small.png", "size": "small"}, {"#text": "http://img/mega.png", "size": "mega"}],
@@ -182,15 +195,15 @@ TEST(artist_of_lastfm) {
     CHECK(b.summary == "English rock band.");
     CHECK(b.language == "en");
     CHECK(b.tags == std::vector<std::string>({"alternative", "rock"}));
-    CHECK(b.imageUrl == "http://img/mega.png");
-    CHECK_EQ(b.imageSource, BiographySource::LastFm);
+    CHECK(!b.imageUrl);                                            // its terms forbid to show them
+    CHECK(b.pageUrl == "https://www.last.fm/music/Radiohead");
     CHECK_EQ(b.source, BiographySource::LastFm);
     CHECK_EQ(b.listeners, 5000000);
     CHECK_EQ(b.playcount, 300000000);
     CHECK(b.fetchedAt == WallTime(std::chrono::days(20000)));
     CHECK(b.similar && b.similar->size() == 1);
     CHECK(b.similar && b.similar->front().name == "Friend");
-    CHECK(b.similar && b.similar->front().thumbnailUrl == "http://img/friend.png");
+    CHECK(b.similar && !b.similar->front().thumbnailUrl);
     CHECK(b.similar && b.similar->front().mbid == "b74b1b7f-71a5-4011-9441-d0b5e4122712");
 
     b = lastFm(R"({"name": "", "mbid": ""})", "Fallback");
@@ -199,23 +212,18 @@ TEST(artist_of_lastfm) {
     b = lastFm("{}", "Fallback");
     CHECK_EQ(b.artistName, "Fallback");
 
-    b = lastFm(R"({"name": "X", "tags": "not an object", "similar": ["not an object"], "image": "not an array"})", "X");
+    b = lastFm(R"({"name": "X", "tags": "not an object", "similar": ["not an object"], "image": ["text"], "url": 5})", "X");
     CHECK(!b.tags);
     CHECK(!b.similar);
-    CHECK(!b.imageUrl);
+    CHECK(!b.pageUrl);
     b = lastFm(R"({"name": "X", "tags": {"tag": [{"name": null}, 5, {"name": "rock"}]}})", "X");
     CHECK(b.tags == std::vector<std::string>({"rock"}));
-    CHECK(!lastFm(R"({"image": [{"#text": ""}, {"#text": ""}]})", "X").imageUrl);
-    b = lastFm(R"({"image": [{"#text": "https://lastfm.freetls.fastly.net/i/u/2a96cbd8b46e442fc41c2b86b821562f.png"}]})", "X");
-    CHECK(!b.imageUrl);
-    CHECK_EQ(b.imageSource, BiographySource::Unknown);
 }
 
 // Each of these stopped the program.
 TEST(wrong_types_from_lastfm_are_refused) {
     for (const std::string_view artist : {R"("text")", R"({"name": 5})", R"({"mbid": null})", R"({"bio": "text"})", R"({"bio": {"content": 5}})", R"({"stats": []})",
-                                          R"({"stats": {"listeners": null}})", R"({"image": ["text"]})", R"({"image": [{"#text": 5}]})",
-                                          R"({"similar": {"artist": ["text"]}})", R"({"similar": {"artist": [{"name": 5}]}})"})
+                                          R"({"stats": {"listeners": null}})", R"({"similar": {"artist": ["text"]}})", R"({"similar": {"artist": [{"name": 5}]}})"})
         CHECK(!readLastFmArtist(parseJson(artist, {.allowFragment = true}).value(), "X", WallTime()));
 }
 
@@ -276,31 +284,23 @@ TEST(releases_of_musicbrainz) {
 }
 
 TEST(links_of_musicbrainz) {
-    CHECK(wikidataId(json(R"({"relations": [{"type": "official homepage", "url": {"resource": "https://radiohead.com"}},
-                                            {"type": "wikidata", "url": {"resource": "https://www.wikidata.org/wiki/Q11647"}}]})")) == "Q11647");
-    CHECK(!wikidataId(json(R"({"relations": [{"type": "discogs", "url": {"resource": "https://www.discogs.com/artist/3840"}}]})")));
-    for (const char* page : {"NotAQid", "Q", "Q12a", "q12", "Q-1", ""})
-        CHECK(!wikidataId(json(R"({"relations": [{"type": "wikidata", "url": {"resource": "https://www.wikidata.org/wiki/)" + std::string(page) + R"("}}]})")));
-    CHECK(!wikidataId(json("{}")));
-    CHECK(!wikidataId(json(R"({"relations": "zzz"})")));
-    CHECK(!wikidataId(json(R"({"relations": [{"type": "wikidata", "url": "not an object"}]})")));
-}
+    const Json all = recordedReplies();
+    const ArtistLinks biosphere = artistLinks(*all.find("links Biosphere"));
+    CHECK(biosphere == ArtistLinks({.wikidata = "Q616371", .deezer = {"8291"}, .lastFm = "Geir Jenssen", .names = {"Biosphere", "Novelty Waves"},
+                                    .pages = {{"Homepage", "http://www.biosphere.no/"}, {"Bandcamp", "https://biosphere.bandcamp.com/"}, {"Discogs", "https://www.discogs.com/artist/3956"},
+                                              {"Last.fm", "https://www.last.fm/music/Geir+Jenssen"}}}));
+    CHECK_EQ(artistLinks(*all.find("links Asura")).lastFm, "Asura");
 
-// ---- Wikipedia
-
-TEST(title_from_wikidata) {
-    CHECK(englishTitle(json(R"({"entities": {"Q11647": {"sitelinks": {"enwiki": {"site": "enwiki", "title": "Radiohead"}}}}})")) == "Radiohead");
-    CHECK(!englishTitle(json(R"({"entities": {"Q11647": {"sitelinks": {"dewiki": {"site": "dewiki", "title": "Radiohead"}}}}})")));
-    CHECK(!englishTitle(json("{}")));
-    CHECK(!englishTitle(json(R"({"entities": "zzz"})")));
-    CHECK(!englishTitle(json(R"({"entities": {"Q1": {"sitelinks": {"enwiki": {"title": ""}}}}})")));
-}
-
-TEST(summary_of_wikipedia) {
-    CHECK(articleSummary(json(R"({"type": "standard", "title": "Radiohead", "extract": "Radiohead are a band."})")) == "Radiohead are a band.");
-    CHECK(!articleSummary(json(R"({"type": "disambiguation", "extract": "Genesis may refer to:"})")));
-    CHECK(!articleSummary(json(R"({"extract": "  \n "})")));
-    CHECK(!articleSummary(json("{}")));
-    CHECK(!articleSummary(json(R"({"extract": 123})")));
-    CHECK(articleSummary(json(R"({"extract": "  Padded bio.  \n"})")) == "Padded bio.");
+    const auto of = [](const std::string& type, const std::string& address, bool ended = false) {
+        return artistLinks(json(R"({"relations": [{"type": ")" + type + R"(", "ended": )" + (ended ? "true" : "false") + R"(, "url": {"resource": ")" + address + R"("}}]})"));
+    };
+    CHECK_EQ(of("wikidata", "https://www.wikidata.org/wiki/Q11647").wikidata, "Q11647");
+    for (const char* page : {"NotAQid", "Q", "Q12a", "q12", "Q-1", ""}) CHECK_EQ(of("wikidata", "https://www.wikidata.org/wiki/" + std::string(page)).wikidata, "");
+    CHECK(of("streaming", "https://www.deezer.com/artist/12").deezer == std::vector<std::string>{"12"});
+    for (const char* address : {"https://www.deezer.com/album/12", "https://www.deezer.com/artist/x", "https://tidal.com/artist/12"}) CHECK(of("streaming", address).deezer.empty());
+    CHECK_EQ(of("last.fm", "https://www.last.fm/music/AC%2FDC").lastFm, "AC/DC");
+    CHECK_EQ(of("last.fm", "https://www.last.fm/music/%2B44").lastFm, "+44");
+    CHECK(of("bandcamp", "https://a.example", true) == ArtistLinks());   // no longer
+    CHECK(of("bandcamp", "javascript:alert(1)") == ArtistLinks());
+    for (const char* reply : {"{}", R"({"relations": "zzz", "aliases": 5})", R"({"relations": [null, {"type": "wikidata", "url": "not an object"}]})"}) CHECK(artistLinks(json(reply)) == ArtistLinks());
 }

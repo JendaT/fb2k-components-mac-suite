@@ -189,7 +189,7 @@ static void testOneArtist() {
     same(shown(panel), kNothing, @"nor for a moment after it");
     NSString *whole = @"Quiet Harbour | Slow songs. | Source: Last.fm | strip Quiet Harbour.jpg";
     shows(panel, whole, @"text and pictures");
-    NSString *everybody = @"audiodb deezer fanarttv id lastfm links";
+    NSString *everybody = @"audiodb audiodb deezer fanarttv id lastfm links";
     waitUntil(^BOOL { return [asked() isEqual:everybody]; }, @"what is asked");
     player()->on_playback_new_track(by("Quiet Harbour"));
     staysAt(panel, whole, @"the next track of the artist");
@@ -373,7 +373,7 @@ static void testFailures() {
     same(shown(panel), @"loading: Loading biography for Loud Mountain...", @"Try Again loads at once");
     NSString *whole = @"Loud Mountain | Loud songs. | Source: Last.fm | strip Loud Mountain.jpg";
     shows(panel, whole, @"after Try Again");
-    waitUntil(^BOOL { return [asked() isEqual:@"audiodb deezer fanarttv id lastfm links"]; }, @"everybody is asked again");
+    waitUntil(^BOOL { return [asked() isEqual:@"audiodb audiodb deezer fanarttv id lastfm links"]; }, @"everybody is asked again");
     pause_(0.3);
 
     // What is old, without a network.
@@ -465,7 +465,7 @@ static void testTwoPanels() {
         NSString *both = @"Both | x | Source: Last.fm | strip Both.jpg";
         shows(second, both, @"one panel");
         shows(panel, both, @"and the other");
-        waitUntil(^BOOL { return [asked() isEqual:@"audiodb deezer fanarttv id lastfm links"]; }, @"everybody is asked once");
+        waitUntil(^BOOL { return [asked() isEqual:@"audiodb audiodb deezer fanarttv id lastfm links"]; }, @"everybody is asked once");
         stop();
         shows(panel, kNothing, @"stopped");
 

@@ -42,7 +42,8 @@ static NSString *nameOf(NSURL *url) {
     if ([host isEqual:@"ws.audioscrobbler.com"]) return @"lastfm";
     if ([host isEqual:@"musicbrainz.org"]) return [url.query containsString:@"url-rels"] ? @"links" : @"id";
     if ([host isEqual:@"www.wikidata.org"]) return @"wikidata";
-    if ([host isEqual:@"en.wikipedia.org"]) return @"wikipedia";
+    if ([host hasSuffix:@".wikipedia.org"]) return @"wikipedia";
+    if ([host isEqual:@"commons.wikimedia.org"]) return @"commons";
     if ([host isEqual:@"webservice.fanart.tv"]) return @"fanarttv";
     if ([host isEqual:@"www.theaudiodb.com"]) return @"audiodb";
     if ([host isEqual:@"api.deezer.com"]) return @"deezer";

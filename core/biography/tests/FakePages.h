@@ -51,12 +51,18 @@ struct PagesWorld {
     }
     void deezer(const std::string& name) { services.says("deezer", R"({"data": [{"name": ")" + name + R"(", "picture_xl": "http://d"}]})"); }
     void fanartTv() { services.says("fanarttv", R"({"artistbackground": [{"id": "1", "url": "http://f", "likes": "3"}, {"id": "2", "url": "http://g", "likes": "1"}]})"); }
-    void wikipedia(const std::string& text) {
-        services.says("links", R"({"relations": [{"type": "wikidata", "url": {"resource": "https://www.wikidata.org/wiki/Q1"}}]})");
-        services.says("wikidata", R"({"entities": {"Q1": {"sitelinks": {"enwiki": {"title": "It"}}}}})");
-        services.says("wikipedia", R"({"type": "standard", "extract": ")" + text + R"("})");
+    void links(const std::string& more = {}) {
+        services.says("links", R"({"relations": [{"type": "wikidata", "url": {"resource": "https://www.wikidata.org/wiki/Q1"}})" + more + "]}");
     }
-    void allFail() { for (const char* name : {"lastfm", "id", "links", "wikidata", "wikipedia", "fanarttv", "audiodb", "deezer"}) services.fails(name); }
+    static std::string article(const std::string& text) {
+        return R"({"query": {"pages": [{"extract": ")" + text + R"(", "fullurl": "https://w", "pageprops": {"wikibase_item": "Q1"}}]}})";
+    }
+    void wikipedia(const std::string& text) {
+        links();
+        services.says("wikidata", R"({"entities": {"Q1": {"sitelinks": {"enwiki": {"title": "It"}}}}})");
+        services.says("wikipedia", article(text));
+    }
+    void allFail() { for (const char* name : {"lastfm", "id", "links", "wikidata", "wikipedia", "commons", "fanarttv", "audiodb", "deezer"}) services.fails(name); }
     // How often each was asked, in alphabetical order: "deezer fanarttv id*2".
     std::string asked() const {
         std::map<std::string, int> counts;
