@@ -55,7 +55,9 @@ using Layout = EffectPopupLayout;
 
     dsp_preset_impl preset;
     _callback->get_preset(preset);
-    _settings.emplace(openSettings(*_schema, preset, [callback = _callback](const dsp_preset& changed) { callback->set_preset(changed); }));
+    __weak EffectConfigViewController *weakSelf = self;   // which owns the settings
+    _settings.emplace(openSettings(*_schema, preset, [callback = _callback](const dsp_preset& changed) { callback->set_preset(changed); },
+        [weakSelf](std::size_t row) { [weakSelf showRow:row]; }));
 
     _rows = [NSMutableArray array];
     for (std::size_t i = 0; i < _schema->rows.size(); ++i) {
@@ -147,22 +149,27 @@ using Layout = EffectPopupLayout;
     for (std::size_t i = 0; i < _rows.count; ++i) _rows[i].alphaValue = _settings->relevant(i) ? 1.0 : Layout::dimmed;
 }
 
+- (void)showRow:(std::size_t)index {
+    EffectConfigRow *row = _rows[index];
+    if (row.popup) {
+        [self updateDimming];
+        return;
+    }
+    const float value = _settings->value(index);
+    if (row.slider.floatValue != value) row.slider.floatValue = value;   // not while it is being dragged
+    [self showText:index];
+}
+
 - (void)choiceChanged:(NSPopUpButton *)sender {
     _settings->choose(static_cast<std::size_t>(sender.tag), static_cast<int>(sender.indexOfSelectedItem));
-    [self updateDimming];
 }
 
 - (void)sliderChanged:(NSSlider *)sender {
-    const auto index = static_cast<std::size_t>(sender.tag);
-    _settings->drag(index, sender.floatValue);
-    [self showText:index];
+    _settings->drag(static_cast<std::size_t>(sender.tag), sender.floatValue);
 }
 
 - (void)fieldChanged:(NSTextField *)sender {
-    const auto index = static_cast<std::size_t>(sender.tag);
-    _settings->type(index, jl::str(sender.stringValue));
-    _rows[index].slider.floatValue = _settings->value(index);
-    [self showText:index];
+    _settings->type(static_cast<std::size_t>(sender.tag), jl::str(sender.stringValue));
 }
 
 @end

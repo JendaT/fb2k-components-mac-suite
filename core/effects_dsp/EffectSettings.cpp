@@ -5,8 +5,8 @@
 
 JL_COMPONENT_BEGIN(effects_dsp)
 
-EffectSettings::EffectSettings(const EffectSchema& schema, ByteView preset, Send send)
-    : schema_(schema), values_(schema.read(preset)), send_(std::move(send)) {}
+EffectSettings::EffectSettings(const EffectSchema& schema, ByteView preset, Send send, Changed changed)
+    : schema_(schema), values_(schema.read(preset)), send_(std::move(send)), changed_(std::move(changed)) {}
 
 std::string EffectSettings::text(std::size_t row) const {
     const EffectRow& r = schema_.rows[row];
@@ -31,6 +31,7 @@ void EffectSettings::choose(std::size_t row, int index) { change(row, static_cas
 
 void EffectSettings::change(std::size_t row, float value) {
     values_[row] = value;
+    if (changed_) changed_(row);
     send_(schema_.write(values_));
 }
 

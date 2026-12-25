@@ -4,6 +4,7 @@
 #include <fstream>
 #include <map>
 #include <sstream>
+#include <stdexcept>
 #include "SettingsCases.h"
 #include "common/tests/Check.h"
 
@@ -83,6 +84,41 @@ TEST(stagesAreWholeInThePresetOnly) {
     CHECK_EQ(popup.text(3), "2");
     CHECK_EQ(popup.settings.value(3), 2.5f);
     CHECK_EQ(jl::hexLower(popup.sent.at(0)).substr(24, 8), "03000000");
+}
+
+// The host may draw the popup, or throw, while it takes the preset.
+TEST(showsAChangeBeforeSendingIt) {
+    std::string order;
+    EffectSettings* open = nullptr;
+    const auto state = [&] { return open->text(0) + (open->relevant(3) ? " gain" : " dimmed") + " " + open->text(3) + "; "; };
+    EffectSettings settings(effectSchema<IIRFilterParams>(), {},
+        [&](const jl::Bytes&) { order += "send " + state(); throw std::runtime_error("host"); },
+        [&](std::size_t row) { order += "changed " + std::to_string(row) + " " + state(); });
+    open = &settings;
+    const auto refused = [&](auto step) {
+        order.clear();
+        bool thrown = false;
+        try { step(); } catch (const std::runtime_error&) { thrown = true; }
+        CHECK(thrown);
+    };
+    refused([&] { settings.choose(0, 6); });
+    const std::string type = settings.schema().rows[0].choices[6];
+    CHECK_EQ(order, "changed 0 " + type + " gain 0.0; send " + type + " gain 0.0; ");
+    refused([&] { settings.drag(3, 6.0f); });
+    CHECK_EQ(order, "changed 3 " + type + " gain 6.0; send " + type + " gain 6.0; ");
+    refused([&] { settings.type(3, "99"); });
+    CHECK_EQ(order, "changed 3 " + type + " gain 30.0; send " + type + " gain 30.0; ");
+    CHECK_EQ(settings.value(3), 30.0f);
+}
+
+// A float can't hold the largest number of stages: it would be 1 too large for the preset.
+TEST(extremeStagesStayInRange) {
+    const std::pair<std::int32_t, const char*> known[] = {{2147483647, "ffffff7f"}, {2147483600, "ffffff7f"}, {-2147483647 - 1, "00000080"}};
+    for (const auto& [stages, sent] : known) {
+        CorePopup popup("phaser", settings_cases::presetOf("fffif", 0.5f, 0.0f, stages));
+        popup.drag(0, 1.0f);
+        CHECK_EQ(jl::hexLower(popup.sent.at(0)).substr(24, 8), sent);
+    }
 }
 
 // As the text field of the Mac reads them.

@@ -8,7 +8,9 @@ JL_COMPONENT_BEGIN(effects_dsp)
 class EffectSettings {
 public:
     using Send = std::function<void(const Bytes& preset)>;
-    EffectSettings(const EffectSchema& schema, ByteView preset, Send send);
+    using Changed = std::function<void(std::size_t row)>;
+    // changed comes before send: whatever the host does with a preset, the popup already shows it.
+    EffectSettings(const EffectSchema& schema, ByteView preset, Send send, Changed changed = {});
 
     const EffectSchema& schema() const { return schema_; }
     float value(std::size_t row) const { return values_[row]; }              // not rounded as text() is
@@ -24,6 +26,7 @@ private:
     const EffectSchema& schema_;
     std::vector<float> values_;
     Send send_;
+    Changed changed_;
 };
 
 JL_COMPONENT_END
