@@ -377,7 +377,7 @@ void popover() {
     expect({"A items " + kRow}, "each read reads the items");
     first->line = "First";
     first->callback->on_status_changed();
-    settle();
+    quietInterval();  // the read above was less than an interval ago
     expect({"A shows Busy|3/12|8|1 stale", "A items " + kRow}, "another provider's line doesn't replace it, but it is old");
     CHECK_EQ(first->itemReads, 0, "nor do its items");
     quietInterval();
