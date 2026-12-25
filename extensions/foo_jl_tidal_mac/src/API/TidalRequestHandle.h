@@ -2,9 +2,8 @@
 //  TidalRequestHandle.h
 //  foo_jl_tidal_mac
 //
-//  Cancel handles for TIDAL requests. Foundation-only and free of the request
-//  gate and NSURLSession: the API applies the decisions, so the state machine
-//  is unit-tested standalone (Tests/RequestHandleTests.mm).
+//  Cancel handles for TIDAL requests, over the state machine of
+//  tidal/RequestHandle.h. The API applies the decisions.
 //
 //  A request ends exactly once. Its completion runs once, the request slot it
 //  took is given back once, and a cancel that returns before the request has

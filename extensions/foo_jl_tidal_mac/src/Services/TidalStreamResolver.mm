@@ -14,7 +14,7 @@
 #import "../Core/TidalErrors.h"
 #import "../Core/MetadataSeed.h"
 #import "../Core/StreamCache.h"
-#import "../Core/StreamResolutionPolicy.h"
+#include "tidal/StreamResolutionPolicy.h"
 
 // Always-on diagnostic when DASH is enabled — gives us ground truth XML on
 // the first user report. Truncated to 4 KB to keep log readable.
@@ -154,12 +154,12 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
                              (long)error.code,
                              error.localizedDescription] UTF8String]);
 
-            // Fallback policy lives in JLTidalStreamResolutionPolicy (pure, unit-tested).
-            JLTidalResolveDecision *decision =
-                [JLTidalStreamResolutionPolicy decisionForError:error atQuality:quality];
-            if (decision.action == JLTidalResolveActionRetryLower) {
+            // Fallback policy lives in tidal/StreamResolutionPolicy.h (pure, unit-tested).
+            const tidal::ResolveDecision decision = tidal::decideAfterError(
+                static_cast<tidal::ErrorCode>(error.code), JLTidalCoreQuality(quality));
+            if (decision.action == tidal::ResolveAction::RetryLower) {
                 [self resolveWithFallbackForTrackID:trackID
-                                   startingQuality:decision.nextQuality
+                                   startingQuality:JLTidalQualityFromCore(decision.nextQuality)
                                         completion:completion];
                 return;
             }
@@ -173,21 +173,23 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
                                                                     requestedQuality:quality];
         dumpRawManifestIfNeeded(info, dashEnabled);
 
-        JLTidalResolveDecision *decision =
-            [JLTidalStreamResolutionPolicy decisionForPlaybackWithDirectURL:(info.streamURL != nil)
-                                                           dashSegmentCount:info.dashSegmentCount
-                                                          dashMediaTemplate:info.dashMediaTemplate
-                                                                dashEnabled:dashEnabled
-                                                               drmProtected:info.isDRMProtected
-                                                                previewOnly:info.isPreviewOnly
-                                                              previewReason:info.previewReason
-                                                                    quality:quality];
+        const std::string mediaTemplate = tidal::str(info.dashMediaTemplate);
+        const std::string previewReason = tidal::str(info.previewReason);
+        const tidal::ResolveDecision decision = tidal::decideAfterPlayback(
+            {.hasDirectUrl = info.streamURL != nil,
+             .dashSegmentCount = info.dashSegmentCount,
+             .dashMediaTemplate = mediaTemplate,
+             .dashEnabled = (bool)dashEnabled,
+             .drmProtected = (bool)info.isDRMProtected,
+             .previewOnly = (bool)info.isPreviewOnly,
+             .previewReason = previewReason},
+            JLTidalCoreQuality(quality));
 
-        if (decision.action != JLTidalResolveActionAccept) {
-            if (decision.failureCode == JLTidalErrorPreviewOnly) {
+        if (decision.action != tidal::ResolveAction::Accept) {
+            if (decision.failureCode == tidal::ErrorCode::PreviewOnly) {
                 tidal::logError([[NSString stringWithFormat:@"Track %@: %@",
-                                  trackID, decision.failureMessage] UTF8String]);
-            } else if (decision.failureCode == JLTidalErrorDRMProtected) {
+                                  trackID, tidal::ns(decision.failureMessage)] UTF8String]);
+            } else if (decision.failureCode == tidal::ErrorCode::DRMProtected) {
                 tidal::logInfo([[NSString stringWithFormat:@"Quality %@ is DRM-protected for track %@; falling back",
                                  JLTidalQualityToString(quality), trackID] UTF8String]);
             } else {
@@ -195,12 +197,12 @@ static const NSUInteger kMaxMetadataCacheSize = 500;
                                   JLTidalQualityToString(quality), trackID] UTF8String]);
             }
 
-            if (decision.action == JLTidalResolveActionRetryLower) {
+            if (decision.action == tidal::ResolveAction::RetryLower) {
                 [self resolveWithFallbackForTrackID:trackID
-                                   startingQuality:decision.nextQuality
+                                   startingQuality:JLTidalQualityFromCore(decision.nextQuality)
                                         completion:completion];
             } else {
-                completion(nil, JLTidalError(decision.failureCode, decision.failureMessage));
+                completion(nil, JLTidalError(static_cast<JLTidalErrorCode>(decision.failureCode), tidal::ns(decision.failureMessage)));
             }
             return;
         }

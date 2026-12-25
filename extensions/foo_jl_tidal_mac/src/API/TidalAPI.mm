@@ -8,7 +8,7 @@
 #import "TidalAPI.h"
 #import "TidalAPIPrivate.h"
 #import "TidalAPITesting.h"
-#import "RateLimiter.h"
+#import "SharedRateLimiter.h"
 #import "../Core/TidalErrors.h"
 // TidalLog, not TidalConfig: the only thing this file wanted from TidalConfig
 // was tidal::log*, and that one include was what bound the whole API client to
@@ -18,8 +18,8 @@
 #include "../Core/TidalNamespace.h"
 #include "tidal/TidalLog.h"
 #import "../Core/TidalModels.h"
-#import "../Core/HTTPResponsePolicy.h"
-#import "../Core/PaginationPolicy.h"
+#include "tidal/HTTPResponsePolicy.h"
+#include "tidal/PaginationPolicy.h"
 #import "../Core/ResponseParser.h"
 #import "../Core/FolderTreeWalker.h"
 #import "../Core/PKCEAuth.h"
@@ -52,7 +52,7 @@ static NSError *JLTidalTransportError(NSError *transportError) {
 #pragma mark - Pagination
 
 // Hard cap per collection. Hitting it fails the fetch (see
-// JLTidalPaginationPolicy) — the sync engine must never see a
+// tidal/PaginationPolicy.h) — the sync engine must never see a
 // truncated-but-"complete" list.
 static const NSInteger kTidalPaginationCeiling = 10000;
 
@@ -270,14 +270,8 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
         // a full page look like the last, nor shift the next offset.
         const NSInteger received = offset + page.itemCount;
         const NSInteger total = page.total >= 0 ? page.total : statedTotal;
-        JLTidalPageAction action =
-            [JLTidalPaginationPolicy actionAfterPageCount:page.itemCount
-                                              accumulated:received
-                                                    total:total
-                                                    limit:limit
-                                                  ceiling:kTidalPaginationCeiling];
-        switch (action) {
-            case JLTidalPageActionDone:
+        switch (tidal::actionAfterPage(page.itemCount, received, total, limit, kTidalPaginationCeiling)) {
+            case tidal::PageAction::Done:
                 if (strict && received < total) {
                     completion(nil, JLTidalError(JLTidalErrorInvalidResponse,
                         [NSString stringWithFormat:@"The list of %@ ended early", what]));
@@ -285,7 +279,7 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
                 }
                 completion([accumulated copy], nil);
                 break;
-            case JLTidalPageActionFailCeiling:
+            case tidal::PageAction::FailCeiling:
                 tidal::logError([[NSString stringWithFormat:
                     @"Pagination ceiling (%ld) hit fetching %@ - treating fetch as failed",
                     (long)kTidalPaginationCeiling, what] UTF8String]);
@@ -293,7 +287,7 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
                     [NSString stringWithFormat:@"%@ exceeds %ld items",
                      what, (long)kTidalPaginationCeiling]));
                 break;
-            case JLTidalPageActionContinue:
+            case tidal::PageAction::Continue:
                 [self fetchPagesWithLimit:limit
                                    offset:received
                                     total:total
@@ -451,7 +445,7 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
         JLTidalSession *session = [JLTidalResponseParser sessionFromTokenResponse:json
                                                                        clientKind:JLTidalClientKindDeviceCode];
         if (session) {
-            [[JLTidalRateLimiter shared] recordSuccess];
+            tidal::sharedRateLimiter().recordSuccess();
             tidal::logInfo("Successfully obtained access token");
         }
         completion(session, session ? nil : JLTidalError(JLTidalErrorInvalidResponse, @"Failed to parse token response"));
@@ -580,7 +574,7 @@ static BOOL beginWait(JLTidalRequestHandle *handle, JLTidalDataHeadersCompletion
         }
         // Transport only: the new session is handed to the completion.
         // AuthService persists it and pushes it back via -updateSession:.
-        [[JLTidalRateLimiter shared] recordSuccess];
+        tidal::sharedRateLimiter().recordSuccess();
         tidal::logDebug([[NSString stringWithFormat:@"Token refreshed, expires in %.0fs",
                           [newSession.expiryDate timeIntervalSinceNow]] UTF8String]);
         completion(newSession, nil);
@@ -665,7 +659,7 @@ static NSError *JLTidalExchangeError(NSInteger status, NSData *data) {
             completion(nil, JLTidalError(JLTidalErrorInvalidResponse, @"TIDAL's answer had no tokens"));
             return;
         }
-        [[JLTidalRateLimiter shared] recordSuccess];
+        tidal::sharedRateLimiter().recordSuccess();
 
         if (session.userId.length > 0 && session.countryCode.length > 0) {
             completion(session, nil);
@@ -1741,7 +1735,7 @@ static JLTidalRequestGate *sourceRequestGate(void) {
         }
 
         // Check rate limiting
-        NSTimeInterval delay = [[JLTidalRateLimiter shared] currentDelay];
+        NSTimeInterval delay = tidal::rateLimitDelay();
         if (delay > 0) {
             if (!beginWait(handle, ending)) return;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
@@ -1877,7 +1871,7 @@ static JLTidalRequestGate *sourceRequestGate(void) {
             tidal::logDebug([[NSString stringWithFormat:
                               @"Retrying %@ %@%@ in %.1fs (attempt %ld of %ld)",
                               method, url.host ?: @"?", url.path ?: @"", delay,
-                              (long)(attempt + 2), (long)kTidalMaxRequestAttempts] UTF8String]);
+                              (long)(attempt + 2), (long)tidal::kMaxRequestAttempts] UTF8String]);
             if (!beginWait(handle, completion)) return;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delay * NSEC_PER_SEC)),
                            dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
@@ -1903,10 +1897,8 @@ static JLTidalRequestGate *sourceRequestGate(void) {
         }
 
         if (error) {
-            if ([JLTidalHTTPResponsePolicy shouldRetryMethod:method attempt:attempt
-                                             transportFailed:YES statusCode:0]) {
-                retryAfterDelay([JLTidalHTTPResponsePolicy retryDelayForAttempt:attempt
-                                                             retryAfterSeconds:-1]);
+            if (tidal::shouldRetry(tidal::str(method), attempt, true, 0)) {
+                retryAfterDelay(tidal::retryDelay(attempt, -1));
                 return;
             }
             completion(nil, nil, JLTidalTransportError(error));
@@ -1916,8 +1908,8 @@ static JLTidalRequestGate *sourceRequestGate(void) {
         NSHTTPURLResponse *httpResponse = [response isKindOfClass:[NSHTTPURLResponse class]]
             ? (NSHTTPURLResponse *)response : nil;
 
-        // Status -> action mapping lives in JLTidalHTTPResponsePolicy (pure,
-        // unit-tested); this block applies the decision (limiter bookkeeping,
+        // Status -> action mapping lives in tidal/HTTPResponsePolicy.h
+        // (pure, unit-tested); this block applies the decision (limiter bookkeeping,
         // token refresh, completion).
         NSString *retryAfterHeader = httpResponse.allHeaderFields[@"Retry-After"]
                                   ?: httpResponse.allHeaderFields[@"retry-after"];
@@ -1944,29 +1936,24 @@ static JLTidalRequestGate *sourceRequestGate(void) {
             }
         }
 
-        JLTidalHTTPDecision *decision =
-            [JLTidalHTTPResponsePolicy decisionForStatusCode:httpResponse.statusCode
-                                            retryAfterHeader:retryAfterHeader
-                                                   subStatus:subStatus
-                                                 userMessage:userMessage
-                                                     isRetry:isRetry];
+        const tidal::HTTPDecision decision =
+            tidal::decideResponse(httpResponse.statusCode, tidal::str(retryAfterHeader), isRetry,
+                                  {.subStatus = subStatus, .userMessage = tidal::str(userMessage)});
 
-        if (decision.action == JLTidalHTTPActionRateLimited) {
+        if (decision.action == tidal::HTTPAction::RateLimited) {
             NSTimeInterval retryAfter;
             if (decision.retryAfterSeconds >= 0) {
                 retryAfter = decision.retryAfterSeconds;
-                [[JLTidalRateLimiter shared] recordRateLimitHit];
+                tidal::recordRateLimitHit();
             } else {
-                retryAfter = [[JLTidalRateLimiter shared] recordRateLimitHit];
+                retryAfter = tidal::recordRateLimitHit();
             }
             tidal::logDebug([[NSString stringWithFormat:@"Rate limited, retry after %.1fs", retryAfter] UTF8String]);
-            if ([JLTidalHTTPResponsePolicy shouldRetryMethod:method attempt:attempt
-                                             transportFailed:NO statusCode:429]) {
+            if (tidal::shouldRetry(tidal::str(method), attempt, false, 429)) {
                 // Honour the server's own Retry-After here rather than only
                 // logging it, which is what let a "Retry-After: 30" become a
                 // 1s limiter gate and an immediate re-hit.
-                retryAfterDelay([JLTidalHTTPResponsePolicy retryDelayForAttempt:attempt
-                                                             retryAfterSeconds:decision.retryAfterSeconds]);
+                retryAfterDelay(tidal::retryDelay(attempt, decision.retryAfterSeconds));
                 return;
             }
             completion(nil, nil, JLTidalError(JLTidalErrorRateLimited,
@@ -1974,7 +1961,7 @@ static JLTidalRequestGate *sourceRequestGate(void) {
             return;
         }
 
-        if (decision.action == JLTidalHTTPActionRetryAuth) {
+        if (decision.action == tidal::HTTPAction::RetryAuth) {
             void (^refreshHandler)(BOOL, void (^)(BOOL)) = self.tokenRefreshHandler;
             if (!refreshHandler) {
                 completion(nil, nil, JLTidalError(JLTidalErrorNotAuthenticated, @"Authentication required"));
@@ -1996,19 +1983,16 @@ static JLTidalRequestGate *sourceRequestGate(void) {
             return;
         }
 
-        if (decision.action == JLTidalHTTPActionFail) {
-            if ([JLTidalHTTPResponsePolicy shouldRetryMethod:method attempt:attempt
-                                             transportFailed:NO
-                                                  statusCode:httpResponse.statusCode]) {
-                retryAfterDelay([JLTidalHTTPResponsePolicy retryDelayForAttempt:attempt
-                                                             retryAfterSeconds:-1]);
+        if (decision.action == tidal::HTTPAction::Fail) {
+            if (tidal::shouldRetry(tidal::str(method), attempt, false, httpResponse.statusCode)) {
+                retryAfterDelay(tidal::retryDelay(attempt, -1));
                 return;
             }
-            completion(nil, nil, JLTidalError(decision.errorCode, decision.message));
+            completion(nil, nil, JLTidalError(static_cast<JLTidalErrorCode>(decision.errorCode), tidal::ns(decision.message)));
             return;
         }
 
-        [[JLTidalRateLimiter shared] recordSuccess];
+        tidal::sharedRateLimiter().recordSuccess();
 
         // 204 No Content or empty body - return empty dict
         if (httpResponse.statusCode == 204 || !data || data.length == 0) {

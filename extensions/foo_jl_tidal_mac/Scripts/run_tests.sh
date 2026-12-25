@@ -31,22 +31,6 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/manifest_parser_tests"
 
-echo "==> Compiling unit tests (StreamResolutionPolicy)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/StreamResolutionPolicyTests.mm" \
-    "$PROJECT_DIR/src/Core/StreamResolutionPolicy.mm" \
-    "$PROJECT_DIR/src/Core/TidalErrors.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/stream_resolution_policy_tests"
-
-echo "==> Compiling unit tests (HTTPResponsePolicy)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/HTTPResponsePolicyTests.mm" \
-    "$PROJECT_DIR/src/Core/HTTPResponsePolicy.mm" \
-    "$PROJECT_DIR/src/Core/TidalErrors.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/http_response_policy_tests"
-
 echo "==> Compiling unit tests (URLUtils)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/URLUtilsTests.mm" \
@@ -71,13 +55,6 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/response_parser_tests"
-
-echo "==> Compiling unit tests (DashCachePolicy)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/DashCachePolicyTests.mm" \
-    "$PROJECT_DIR/src/Core/DashCachePolicy.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/dash_cache_policy_tests"
 
 echo "==> Compiling unit tests (BrowserLogic)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
@@ -118,13 +95,6 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/src/Core/LibraryLayout.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/library_layout_tests"
-
-echo "==> Compiling unit tests (PaginationPolicy)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/PaginationPolicyTests.mm" \
-    "$PROJECT_DIR/src/Core/PaginationPolicy.mm" \
-    -framework Foundation \
-    -o "$TEST_BUILD_DIR/pagination_policy_tests"
 
 echo "==> Compiling unit tests (StreamCache)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
@@ -200,14 +170,11 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
 API_CLIENT_SOURCES=(
     "$PROJECT_DIR/src/API/TidalAPI.mm"
     "$PROJECT_DIR/src/API/TidalRequestHandle.mm"
-    "$PROJECT_DIR/src/API/RateLimiter.mm"
     "$PROJECT_DIR/src/API/TidalSession.mm"
     "$PROJECT_DIR/src/Core/TidalSearchResults.mm"
     "$PROJECT_DIR/src/Core/ResponseParser.mm"
     "$PROJECT_DIR/src/Core/TidalModels.mm"
     "$PROJECT_DIR/src/Core/ManifestParser.mm"
-    "$PROJECT_DIR/src/Core/HTTPResponsePolicy.mm"
-    "$PROJECT_DIR/src/Core/PaginationPolicy.mm"
     "$PROJECT_DIR/src/Core/FolderTreeWalker.mm"
     "$PROJECT_DIR/src/Core/PKCEAuth.mm"
     "$PROJECT_DIR/src/Core/TidalErrors.mm"
@@ -289,17 +256,12 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
 echo "==> Compiling unit tests (RecordedBehaviour)..."
 core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/RecordedBehaviourTests.mm" \
-    "$PROJECT_DIR/src/API/RateLimiter.mm" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \
     "$PROJECT_DIR/src/Core/BrowserLogic.mm" \
-    "$PROJECT_DIR/src/Core/DashCachePolicy.mm" \
     "$PROJECT_DIR/src/Core/DownloadLink.mm" \
-    "$PROJECT_DIR/src/Core/HTTPResponsePolicy.mm" \
     "$PROJECT_DIR/src/Core/LibraryLayout.mm" \
     "$PROJECT_DIR/src/Core/ManifestParser.mm" \
-    "$PROJECT_DIR/src/Core/PaginationPolicy.mm" \
     "$PROJECT_DIR/src/Core/PKCEAuth.mm" \
-    "$PROJECT_DIR/src/Core/StreamResolutionPolicy.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "$PROJECT_DIR/src/Core/TrackMatcher.mm" \
@@ -311,17 +273,13 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/recorded_behaviour_tests"
 "$TEST_BUILD_DIR/bridge_tests"
 "$TEST_BUILD_DIR/manifest_parser_tests"
-"$TEST_BUILD_DIR/stream_resolution_policy_tests"
-"$TEST_BUILD_DIR/http_response_policy_tests"
 "$TEST_BUILD_DIR/url_utils_tests"
 "$TEST_BUILD_DIR/tidal_session_tests"
 "$TEST_BUILD_DIR/response_parser_tests"
 "$TEST_BUILD_DIR/sync_planner_tests"
 "$TEST_BUILD_DIR/folder_tree_walker_tests"
 "$TEST_BUILD_DIR/browser_logic_tests"
-"$TEST_BUILD_DIR/dash_cache_policy_tests"
 "$TEST_BUILD_DIR/library_layout_tests"
-"$TEST_BUILD_DIR/pagination_policy_tests"
 "$TEST_BUILD_DIR/stream_cache_tests"
 "$TEST_BUILD_DIR/metadata_seed_tests"
 "$TEST_BUILD_DIR/track_matcher_tests"

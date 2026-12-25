@@ -2,98 +2,61 @@
 //  TidalRequestHandle.mm
 //  foo_jl_tidal_mac
 //
+//  Objective-C face of tidal/RequestHandle.h
+//
 
 #import "TidalRequestHandle.h"
-#import <os/lock.h>
+#include "tidal/RequestHandle.h"
+
+using namespace jl::tidal;
+
+static_assert((NSInteger)RequestState::Queued == JLTidalRequestStateQueued);
+static_assert((NSInteger)RequestState::Running == JLTidalRequestStateRunning);
+static_assert((NSInteger)RequestState::Cancelled == JLTidalRequestStateCancelled);
+static_assert((NSInteger)RequestState::Done == JLTidalRequestStateDone);
+
+namespace {
+
+struct ObjCTask final : CancellableTask {
+    explicit ObjCTask(id<JLTidalCancellableTask> task) : task_(task) {}
+    void cancel() override { [task_ cancel]; }
+    id<JLTidalCancellableTask> task_;
+};
+
+struct ObjCChild final : Cancellable {
+    explicit ObjCChild(id<JLTidalCancellable> child) : child_(child) {}
+    void cancel() override { [child_ cancel]; }
+    bool isCancelled() const override { return child_.isCancelled; }
+    id<JLTidalCancellable> child_;
+};
+
+}
 
 @implementation JLTidalRequestHandle {
-    os_unfair_lock _lock;
-    JLTidalRequestState _state;
-    BOOL _cancelled;
-    BOOL _slotHeld;
-    id<JLTidalCancellableTask> _task;
+    RequestHandle _handle;
 }
 
-- (instancetype)init {
-    if ((self = [super init])) {
-        _lock = OS_UNFAIR_LOCK_INIT;
-        _state = JLTidalRequestStateQueued;
-    }
-    return self;
-}
+- (JLTidalRequestState)state { return static_cast<JLTidalRequestState>(_handle.state()); }
 
-- (JLTidalRequestState)state {
-    os_unfair_lock_lock(&_lock);
-    JLTidalRequestState state = _state;
-    os_unfair_lock_unlock(&_lock);
-    return state;
-}
+- (BOOL)isCancelled { return _handle.isCancelled(); }
 
-- (BOOL)isCancelled {
-    os_unfair_lock_lock(&_lock);
-    BOOL cancelled = _cancelled;
-    os_unfair_lock_unlock(&_lock);
-    return cancelled;
-}
+- (void)cancel { _handle.cancel(); }
 
-- (void)cancel {
-    id<JLTidalCancellableTask> task = nil;
-    os_unfair_lock_lock(&_lock);
-    if (_state == JLTidalRequestStateQueued || _state == JLTidalRequestStateRunning) {
-        _cancelled = YES;
-        _state = JLTidalRequestStateCancelled;
-        task = _task;
-        _task = nil;
-    }
-    os_unfair_lock_unlock(&_lock);
-    // Outside the lock: a task's own cancel may take NSURLSession's locks while
-    // its delegate queue is calling -finish on this handle. No attempt can
-    // register a new task in between, because -beginAttemptWithTask: refuses
-    // once the state is Cancelled.
-    [task cancel];
-}
-
-- (BOOL)slotAcquired {
-    os_unfair_lock_lock(&_lock);
-    _slotHeld = YES;
-    BOOL proceed = (_state == JLTidalRequestStateQueued);
-    if (proceed) _state = JLTidalRequestStateRunning;
-    os_unfair_lock_unlock(&_lock);
-    return proceed;
-}
+- (BOOL)slotAcquired { return _handle.slotAcquired(); }
 
 - (BOOL)beginAttemptWithTask:(id<JLTidalCancellableTask>)task {
-    os_unfair_lock_lock(&_lock);
-    BOOL proceed = (_state == JLTidalRequestStateRunning);
-    if (proceed) _task = task;
-    os_unfair_lock_unlock(&_lock);
-    return proceed;
+    return _handle.beginAttempt(std::make_shared<ObjCTask>(task));
 }
 
 - (JLTidalRequestEnding)finish {
-    JLTidalRequestEnding ending = {NO, NO, NO};
-    os_unfair_lock_lock(&_lock);
-    // The slot goes back on every path, even a late one after the ending.
-    ending.releaseSlot = _slotHeld;
-    _slotHeld = NO;
-    if (_state != JLTidalRequestStateDone) {
-        ending.deliver = YES;
-        ending.asCancelled = _cancelled;
-        _state = JLTidalRequestStateDone;
-    }
-    _task = nil;
-    os_unfair_lock_unlock(&_lock);
-    return ending;
+    const RequestEnding ending = _handle.finish();
+    return {ending.deliver, ending.releaseSlot, ending.asCancelled};
 }
 
 @end
 
 @implementation JLTidalOperationHandle {
-    os_unfair_lock _lock;
-    BOOL _cancelled;
-    BOOL _finished;
-    NSMutableArray<id<JLTidalCancellable>> *_children;
-    void (^_cancelHandler)(void);
+    std::unique_ptr<OperationHandle> _handle;
 }
 
 - (instancetype)init {
@@ -102,71 +65,31 @@
 
 - (instancetype)initWithCancelHandler:(void (^)(void))cancelHandler {
     if ((self = [super init])) {
-        _lock = OS_UNFAIR_LOCK_INIT;
-        _children = [NSMutableArray array];
-        _cancelHandler = [cancelHandler copy];
+        std::function<void()> handler;
+        if (cancelHandler) {
+            void (^block)(void) = [cancelHandler copy];
+            handler = [block] { block(); };
+        }
+        _handle = std::make_unique<OperationHandle>(std::move(handler));
     }
     return self;
 }
 
-- (BOOL)isCancelled {
-    os_unfair_lock_lock(&_lock);
-    BOOL cancelled = _cancelled;
-    os_unfair_lock_unlock(&_lock);
-    return cancelled;
-}
+- (BOOL)isCancelled { return _handle->isCancelled(); }
 
-- (BOOL)isFinished {
-    os_unfair_lock_lock(&_lock);
-    BOOL finished = _finished;
-    os_unfair_lock_unlock(&_lock);
-    return finished;
-}
+- (BOOL)isFinished { return _handle->isFinished(); }
 
-- (void)cancel {
-    NSArray<id<JLTidalCancellable>> *children = nil;
-    void (^handler)(void) = nil;
-    os_unfair_lock_lock(&_lock);
-    if (!_cancelled && !_finished) {
-        _cancelled = YES;
-        children = [_children copy];
-        [_children removeAllObjects];
-        if (_cancelHandler) {
-            handler = _cancelHandler;
-            _cancelHandler = nil;
-            _finished = YES;
-        }
-    }
-    os_unfair_lock_unlock(&_lock);
-    for (id<JLTidalCancellable> child in children) [child cancel];
-    if (handler) handler();
-}
+- (void)cancel { _handle->cancel(); }
 
 - (BOOL)addChild:(id<JLTidalCancellable>)child {
     if (!child) return YES;
-    os_unfair_lock_lock(&_lock);
-    BOOL cancelled = _cancelled;
-    if (!cancelled && !_finished) [_children addObject:child];
-    os_unfair_lock_unlock(&_lock);
-    if (cancelled) {
-        [child cancel];
-        return NO;
-    }
-    return YES;
+    return _handle->addChild(std::make_shared<ObjCChild>(child));
 }
 
 - (BOOL)finishAsCancelled:(BOOL *)asCancelled {
-    os_unfair_lock_lock(&_lock);
-    BOOL first = !_finished;
-    BOOL cancelled = _cancelled;
-    _finished = YES;
-    // Children and handler hold blocks that capture this handle; drop them so
-    // nothing outlives the ending.
-    [_children removeAllObjects];
-    _cancelHandler = nil;
-    os_unfair_lock_unlock(&_lock);
-    if (asCancelled) *asCancelled = first && cancelled;
-    return first;
+    const OperationEnding ending = _handle->finish();
+    if (asCancelled) *asCancelled = ending.asCancelled;
+    return ending.first;
 }
 
 @end

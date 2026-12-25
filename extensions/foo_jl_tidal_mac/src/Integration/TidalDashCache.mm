@@ -4,7 +4,8 @@
 //
 
 #import "TidalDashCache.h"
-#import "../Core/DashCachePolicy.h"
+#import "../Core/TidalBridge.h"
+#include "tidal/DashCachePolicy.h"
 #include "../Core/TidalNamespace.h"
 #include "tidal/TidalLog.h"
 
@@ -359,20 +360,19 @@ static NSString *blobKey(NSString *trackID, JLTidalQuality quality) {
 }
 
 - (void)evictLocked {
-    NSMutableDictionary<NSString *, NSNumber *> *sizes = [NSMutableDictionary dictionary];
+    std::vector<tidal::CachedBlob> blobs;
     for (NSString *key in self.order) {
-        sizes[key] = @(self.blobs[key].length);
+        blobs.push_back({tidal::str(key), (std::int64_t)self.blobs[key].length});
     }
-    NSArray<NSString *> *evict = [JLTidalDashCachePolicy evictionKeysForOrder:self.order
-                                                                        sizes:sizes
-                                                                     capBytes:kDashCacheCapBytes];
-    for (NSString *key in evict) {
+    const std::vector<std::string> evict = tidal::evictionKeys(blobs, kDashCacheCapBytes);
+    for (const std::string &evicted : evict) {
+        NSString *key = tidal::ns(evicted);
         [self.blobs removeObjectForKey:key];
         [self.order removeObject:key];
     }
-    if (evict.count > 0) {
+    if (!evict.empty()) {
         tidal::logDebug([[NSString stringWithFormat:@"DASH cache evicted %lu blob(s)",
-                          (unsigned long)evict.count] UTF8String]);
+                          (unsigned long)evict.size()] UTF8String]);
     }
 }
 
@@ -382,8 +382,10 @@ static NSString *blobKey(NSString *trackID, JLTidalQuality quality) {
               mediaTemplate:(NSString *)mediaTemplate
                segmentCount:(NSInteger)segmentCount
                          op:(JLTidalDashOp *)op {
-    NSArray<NSString *> *urls = [JLTidalDashCachePolicy segmentURLsForTemplate:mediaTemplate
-                                                                         count:segmentCount];
+    NSMutableArray<NSString *> *urls = [NSMutableArray array];
+    for (const std::string &url : tidal::dashSegmentUrls(tidal::str(mediaTemplate), segmentCount)) {
+        [urls addObject:tidal::ns(url)];
+    }
     if (urls.count == 0) return nil;
     const CFAbsoluteTime started = CFAbsoluteTimeGetCurrent();
 

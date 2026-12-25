@@ -12,7 +12,7 @@
 #include "TidalSourceProvider.h"
 #include "TidalInputDecoder.h"
 #include "TidalPrefsGuid.h"
-#import "../API/RateLimiter.h"
+#import "../API/SharedRateLimiter.h"
 #include "../Core/TidalNamespace.h"
 #include "tidal/TidalLog.h"
 #include "tidal/TidalQuit.h"
@@ -94,7 +94,7 @@ SourceEngine &engine() {
         deps.resolve = [JLTidalResolveService shared];
         deps.hasSession = [] { return (bool)[JLTidalAuthService shared].hasSession; };
         deps.lastRefresh = lastRefresh;
-        deps.rateLimitDelay = [] { return [JLTidalRateLimiter shared].currentDelay; };
+        deps.rateLimitDelay = tidal::rateLimitDelay;
         g_engine = new SourceEngine(std::move(deps));
     }
     return *g_engine;

@@ -9,15 +9,10 @@
 //
 
 #import <Foundation/Foundation.h>
-#import "../src/API/RateLimiter.h"
 #import "../src/Core/BrowserLogic.h"
-#import "../src/Core/DashCachePolicy.h"
 #import "../src/Core/DownloadLink.h"
-#import "../src/Core/HTTPResponsePolicy.h"
 #import "../src/Core/LibraryLayout.h"
-#import "../src/Core/PaginationPolicy.h"
 #import "../src/Core/PKCEAuth.h"
-#import "../src/Core/StreamResolutionPolicy.h"
 #import "../src/Core/TidalModels.h"
 #import "../src/Core/TrackMatcher.h"
 #import "../src/Core/URLUtils.h"
@@ -101,16 +96,6 @@ static NSDate *albumDate(NSString *text) {
 }
 
 #pragma mark - Calls
-
-static JLTidalHTTPDecision *respond(const Args &a) {
-    return [JLTidalHTTPResponsePolicy decisionForStatusCode:integer(a[0]) retryAfterHeader:nil
-                                                  subStatus:integer(a[1]) userMessage:ns(a[2]) isRetry:integer(a[3]) != 0];
-}
-
-static Value resolved(JLTidalResolveDecision *d) {
-    return value([NSString stringWithFormat:@"%ld %ld %ld %@", (long)d.action, (long)d.nextQuality, (long)d.failureCode,
-                                            d.failureMessage ?: @"-"]);
-}
 
 static const std::map<std::string, std::function<Value(const Args &)>> &functions() {
     static const std::map<std::string, std::function<Value(const Args &)>> table = {
@@ -251,57 +236,6 @@ static const std::map<std::string, std::function<Value(const Args &)>> &function
         {"ffmpegArguments", [](const Args &a) {
              return value([JLTidalLibraryLayout ffmpegArgumentsForInput:ns(a[0]) output:ns(a[1]) metadata:@{@"key": ns(a[2])}]);
          }},
-        // Answers, retries, paging, stream choice
-        {"retryAfter", [](const Args &a) {
-             return number([JLTidalHTTPResponsePolicy decisionForStatusCode:429 retryAfterHeader:ns(a[0]) isRetry:NO].retryAfterSeconds);
-         }},
-        {"retryDelay", [](const Args &a) {
-             return number([JLTidalHTTPResponsePolicy retryDelayForAttempt:integer(a[0]) retryAfterSeconds:std::stod(*a[1])]);
-         }},
-        {"response", [](const Args &a) {
-             JLTidalHTTPDecision *d = respond(a);
-             return value([NSString stringWithFormat:@"%ld %ld %@", (long)d.action, (long)d.errorCode, d.message ?: @"-"]);
-         }},
-        {"retries", [](const Args &a) {
-             return yesNo([JLTidalHTTPResponsePolicy shouldRetryMethod:ns(a[0]) attempt:integer(a[1])
-                                                       transportFailed:integer(a[2]) != 0 statusCode:integer(a[3])]);
-         }},
-        {"backoffs", [](const Args &a) -> Value {
-             JLTidalRateLimiter *limiter = [[JLTidalRateLimiter alloc] init];
-             std::vector<std::string> delays;
-             for (NSInteger i = 0; i < integer(a[0]); i++) delays.push_back(*number([limiter recordRateLimitHit]));
-             return recorded::listed(delays);
-         }},
-        {"segmentUrls", [](const Args &a) { return value([JLTidalDashCachePolicy segmentURLsForTemplate:ns(a[0]) count:integer(a[1])]); }},
-        {"evictions", [](const Args &a) {
-             NSMutableArray *order = [NSMutableArray array];
-             NSMutableDictionary *sizes = [NSMutableDictionary dictionary];
-             for (const std::string &size : recorded::items(a[0])) {
-                 NSString *key = @(order.count).stringValue;
-                 [order addObject:key];
-                 sizes[key] = @(std::stoll(size));
-             }
-             return number([JLTidalDashCachePolicy evictionKeysForOrder:order sizes:sizes capBytes:integer(a[1])].count);
-         }},
-        {"lowerQuality", [](const Args &a) { return number([JLTidalStreamResolutionPolicy nextLowerQuality:(JLTidalQuality)integer(a[0])]); }},
-        {"afterError", [](const Args &a) {
-             NSError *error = [NSError errorWithDomain:@"any" code:integer(a[0]) userInfo:nil];
-             return resolved([JLTidalStreamResolutionPolicy decisionForError:error atQuality:(JLTidalQuality)integer(a[1])]);
-         }},
-        {"afterPlayback", [](const Args &a) {
-             return resolved([JLTidalStreamResolutionPolicy
-                 decisionForPlaybackWithDirectURL:integer(a[0]) != 0 dashSegmentCount:integer(a[1]) dashMediaTemplate:ns(a[2])
-                 dashEnabled:integer(a[3]) != 0 drmProtected:integer(a[4]) != 0 previewOnly:integer(a[5]) != 0
-                 previewReason:ns(a[6]) quality:(JLTidalQuality)integer(a[7])]);
-         }},
-        {"nextPage", [](const Args &a) {
-             return number([JLTidalPaginationPolicy actionAfterPageCount:integer(a[0]) accumulated:integer(a[1]) total:integer(a[2])
-                                                                   limit:integer(a[3]) ceiling:integer(a[4])]);
-         }},
-        {"nextPageNoTotal", [](const Args &a) {
-             return number([JLTidalPaginationPolicy actionAfterPageCount:integer(a[0]) accumulated:integer(a[1])
-                                                                   limit:integer(a[2]) ceiling:integer(a[3])]);
-         }},
     };
     return table;
 }
@@ -369,7 +303,7 @@ int main(int argc, char **argv) {
         [NSUserDefaults.standardUserDefaults setVolatileDomain:@{@"AppleLocale": @"en_US", @"AppleLanguages": @[@"en"]}
                                                        forName:NSArgumentDomain];
         const std::vector<std::pair<const char *, size_t>> files = {
-            {"urls", 666}, {"signin", 92}, {"text", 347}, {"names", 141}, {"dates", 203}, {"numbers", 55}, {"order", 13}, {"http", 527},
+            {"urls", 666}, {"signin", 92}, {"text", 347}, {"names", 141}, {"dates", 203}, {"numbers", 55}, {"order", 13},
         };
         for (const auto &[name, calls] : files) {
             if (getenv("JL_RECORD")) record(name);
