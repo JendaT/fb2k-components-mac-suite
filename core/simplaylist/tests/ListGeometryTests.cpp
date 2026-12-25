@@ -6,6 +6,7 @@
 //  (Tests/SimPlaylistViewGeometryTests.mm), and the hit tests, fills and marks the fixture doesn't have.
 //
 
+#define _CRT_SECURE_NO_WARNINGS  // getenv
 #include "ListGeometryCases.h"
 #include "FixtureFile.h"
 #include "simplaylist/ListGeometry.h"

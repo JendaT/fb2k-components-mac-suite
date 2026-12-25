@@ -6,6 +6,7 @@
 //  (Tests/SimPlaylistViewGeometryTests.mm).
 //
 
+#define _CRT_SECURE_NO_WARNINGS  // getenv
 #include "FixtureFile.h"
 #include "common/Text.h"
 #include "simplaylist/HeadingText.h"
