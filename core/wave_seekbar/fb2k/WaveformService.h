@@ -7,13 +7,13 @@
 
 #pragma once
 
-#include "CoreNames.h"
-#include "WaveformScanner.h"
-#include "WaveformCache.h"
-#include "../fb2k_sdk.h"
+#include "wave_seekbar/fb2k/WaveformScanner.h"
+#include "wave_seekbar/fb2k/WaveformStore.h"
 #include <functional>
 #include <vector>
 #include <mutex>
+
+JL_COMPONENT_BEGIN(wave_seekbar)
 
 // Callback for waveform availability
 using WaveformReadyCallback = std::function<void(const metadb_handle_ptr&, const WaveformData&)>;
@@ -23,7 +23,7 @@ using ListenerId = uint64_t;
 static constexpr ListenerId InvalidListenerId = 0;
 
 // Waveform service singleton
-class JL_HIDDEN WaveformService {
+class WaveformService {
 public:
     WaveformService();
     ~WaveformService();
@@ -76,15 +76,9 @@ public:
     void pruneCache();
     void clearCache();
     // Entries of local files that no longer exist; off the main thread
-    WaveformCache::MissingFilesResult removeMissingFiles();
+    WaveformStore::MissingFilesResult removeMissingFiles();
 
-    // Cache statistics (forwarded from WaveformCache)
-    struct CacheStats {
-        size_t entryCount = 0;
-        size_t totalSizeBytes = 0;
-        size_t detailCount = 0;
-        double oldestAccessDays = 0;
-    };
+    using CacheStats = WaveformStore::CacheStats;
     CacheStats getCacheStats() const;
 
 private:
@@ -98,7 +92,7 @@ private:
     bool isScanningLocked(const metadb_handle_ptr& track) const;
 
     WaveformScanner& m_scanner;
-    WaveformCache& m_cache;
+    WaveformStore& m_cache;
 
     // Listener storage with IDs for safe removal
     struct ListenerEntry {
@@ -122,3 +116,5 @@ private:
 
 // Singleton accessor
 WaveformService& getWaveformService();
+
+JL_COMPONENT_END

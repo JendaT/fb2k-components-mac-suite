@@ -37,10 +37,10 @@ static CFAbsoluteTime standingTime() { return g_now; }
 #undef CFAbsoluteTimeGetCurrent
 
 // The loop DSP isn't in the playback chain
-namespace beatloop {
+namespace jl::wave_seekbar::beatloop {
 bool running() { return false; }
-uint64_t armSeek(double, const waveseek::LoopAction *, double) { return 0; }
-uint64_t act(waveseek::LoopAction) { return 0; }
+uint64_t armSeek(double, const LoopAction *, double) { return 0; }
+uint64_t act(LoopAction) { return 0; }
 void sync(uint64_t, double) {}
 Status status() { return {}; }
 double playedSinceSeek() { return NAN; }

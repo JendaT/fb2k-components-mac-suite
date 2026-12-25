@@ -115,10 +115,8 @@ Settings sit on four cards, plus the cache. Keys and values carried over from be
 ```
 foo_jl_wave_seekbar_mac/
 ├── src/
-│   ├── Core/                        # Settings, cache, scanning, playback logic
-│   │   ├── WaveformScanner.h/cpp    # Async decode through the analyser
+│   ├── Core/                        # Cache, and core's names for the Mac code
 │   │   ├── WaveformCache.h/cpp      # SQLite persistence (WAL mode)
-│   │   ├── WaveformService.h/cpp    # Coordination layer
 │   │   ├── WaveformConfig.h         # The settings in core under the Mac code's names
 │   │   ├── cfg_var_legacy_stubs.cpp # SDK compatibility
 │   │   └── pfc_debug.cpp            # Debug build support
@@ -128,7 +126,7 @@ foo_jl_wave_seekbar_mac/
 │   │   └── WaveformPreferences.h/mm # Preferences page
 │   ├── Integration/                 # SDK registration
 │   │   ├── Main.mm                  # Component registration
-│   │   └── PlaybackCallback.h/mm    # Playback events
+│   │   └── PlaybackCallback.h/mm    # The controllers on core's playback events
 │   ├── fb2k_sdk.h                   # SDK configuration
 │   └── Prefix.pch                   # Precompiled header
 ├── Resources/
@@ -147,7 +145,9 @@ foo_jl_wave_seekbar_mac/
 ```
 
 The settings, themes, analysis, its cache format, geometry, colours, effects
-and the loop engine are in `core/wave_seekbar/` at the repository's root, with their tests.
+and the loop engine are in `core/wave_seekbar/` at the repository's root, with
+their tests. Its `fb2k/` folder is the code on the foobar2000 SDK: the scanner,
+the service, the "Beat loop" DSP and the playback events.
 
 ## Technical Details
 

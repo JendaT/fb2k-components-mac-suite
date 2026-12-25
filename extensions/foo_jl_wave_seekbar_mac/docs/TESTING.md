@@ -34,9 +34,10 @@ automatic. Conventions:
 - Extra sources: `// TEST_DEPS: src/Core/Foo.cpp` (project-relative,
   no spaces in paths).
 - Extra link flags: `// TEST_LIBS: -lz`.
-- `// TEST_SDK: yes` adds the foobar2000 SDK, for `ViewReferenceTests` and
-  `CacheReferenceTests`: they run the real view and cache against images and a
-  database in `Tests/fixtures/reference`, with `FakeHost.h` as foobar2000.
+- `// TEST_SDK: yes` adds the foobar2000 SDK, for `PlaybackCallbackTests` and the
+  reference tests: they run the real view, cache, analysis service and "Beat
+  loop" DSP against images, a database and logs in `Tests/fixtures/reference`,
+  with `FakeHost.h` as foobar2000 and `FakeServices.h` for core's SDK layer.
   On another macOS than the recorded one the images may differ by a small
   tolerance. If more differs there although the view hasn't changed, record
   again with `WAVESEEK_RECORD=1`, from a commit that passed on the old one.
@@ -64,13 +65,16 @@ with `CHECK` / `CHECK_EQ` / `CHECK_FLOAT_EQ` and `TEST_MAIN_END()`; both work):
 | `WaveformColorMap` | heat map and rainbow ramps, gamut bounds, exact ARGB round trip, BPM sync, oscillator bounds |
 | `GradientBandTable` | index/value round trip, out-of-range and unknown stored values |
 | `CachePolicy` | eviction count and bounds, prune cutoff, age, cache key identity |
+| `SeekbarSettings`, `WaveformThemes` | defaults, values outside their range, colours by appearance, locked sizes, themes |
+| `SlotPresentation` | how the seekbar looks in each JL Shell slot |
+| `LoopDeck` | what passes between the seekbars and the "Beat loop" DSP, what lapses, the mixer's output buffer |
 | `ZoomRange` | zoom about the pointer, edges and limits (including a view narrowed past the maximum), pan, invalid input, maximum zoom per track |
 | `MaskPaths` | Layered half shapes and Simple bands, filled in runs of columns, against the exact pixel coverage of the whole outline (within 3/255); no seam along a lane's centre line or where runs meet |
 
 ## What these tests do not cover
 
-Drawing, playback callbacks, SQLite, config persistence, and the decode path
-all still need the running host. When changing render or scan behaviour, the
+The controller, the preferences page, real decoders and real output still need
+the running host. When changing render or scan behaviour, the
 useful check is a differential one: transcribe the previous implementation
 next to the new one and compare outputs over generated inputs. That is how
 the Core extraction was validated — the binner was confirmed bit-identical

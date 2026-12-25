@@ -11,19 +11,20 @@
 //
 // TEST_SDK: yes
 // TEST_DEPS: ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm
-// TEST_DEPS: src/Core/WaveformService.cpp src/Core/WaveformScanner.cpp
+// TEST_DEPS: ../../core/wave_seekbar/fb2k/WaveformService.cpp ../../core/wave_seekbar/fb2k/WaveformScanner.cpp
 //
 
 #include "FakeHost.h"
 #include "FakeServices.h"
 #include "ReferenceLines.h"
 #include "TestSupport.h"
-#include "../src/Core/WaveformService.h"
+#include "../src/Core/SdkNames.h"
 
 #import <Foundation/Foundation.h>
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
+#include <future>
 #include <map>
 #include <set>
 #include <thread>
@@ -97,6 +98,7 @@ std::map<std::string, WaveformData> g_waveforms;
 std::map<std::string, WaveformDetail> g_details;
 std::atomic<bool> g_cacheOpens{ true };
 std::atomic<int> g_limits{ 0 };
+int g_missesLeft = 0;      // looks at the cache that find nothing, whatever is there
 
 std::string nameOf(const metadb_handle_ptr &track) {
     if (!track.is_valid()) return "no track";
@@ -108,6 +110,10 @@ bool cacheOpen() { line("  cache: open"); return g_cacheOpens; }
 void cacheClose() { line("  cache: close"); }
 std::optional<WaveformData> cachedWaveform(const metadb_handle_ptr &track) {
     std::lock_guard<std::mutex> lock(g_cacheMutex);
+    if (g_missesLeft > 0) {
+        g_missesLeft--;
+        return std::nullopt;
+    }
     const auto found = g_waveforms.find(nameOf(track));
     line("  cache: asked for " + nameOf(track) + (found == g_waveforms.end() ? ", none" : ", there"));
     if (found == g_waveforms.end()) return std::nullopt;
@@ -135,25 +141,27 @@ bool cacheDetail(const metadb_handle_ptr &track, const WaveformDetail &d) {
 size_t cachePrune(int days) { line("  cache: older than " + std::to_string(days) + " days go"); return 0; }
 size_t cacheLimit(size_t mb) { lineBackground("  cache: at most " + std::to_string(mb) + " MB"); g_limits++; return 0; }
 
+class FakeStore : public WaveformStore {
+public:
+    bool initialize() override { return cacheOpen(); }
+    void close() override { cacheClose(); }
+    std::optional<WaveformData> getWaveform(const metadb_handle_ptr &track) const override { return cachedWaveform(track); }
+    bool storeWaveform(const metadb_handle_ptr &track, const WaveformData &w) override { return cacheWaveform(track, w); }
+    std::optional<WaveformDetail> getDetail(const metadb_handle_ptr &track) const override { return cachedDetail(track); }
+    bool storeDetail(const metadb_handle_ptr &track, const WaveformDetail &d) override { return cacheDetail(track, d); }
+    bool clearCache() override { line("  cache: cleared"); return true; }
+    MissingFilesResult removeMissingFiles() override { return { 3, 4000 }; }
+    size_t pruneOldEntries(int days) override { return cachePrune(days); }
+    size_t enforceSizeLimit(size_t mb) override { return cacheLimit(mb); }
+    CacheStats getStats() const override { return { 5, 6000, 2, 7.5 }; }
+};
+
 }  // namespace
 
-WaveformCache &getWaveformCache() {
-    static WaveformCache cache;
-    return cache;
+WaveformStore &jl::wave_seekbar::waveformStore() {
+    static FakeStore store;
+    return store;
 }
-WaveformCache::WaveformCache() = default;
-WaveformCache::~WaveformCache() = default;
-bool WaveformCache::initialize() { return cacheOpen(); }
-void WaveformCache::close() { cacheClose(); }
-std::optional<WaveformData> WaveformCache::getWaveform(const metadb_handle_ptr &track) const { return cachedWaveform(track); }
-bool WaveformCache::storeWaveform(const metadb_handle_ptr &track, const WaveformData &w) { return cacheWaveform(track, w); }
-std::optional<WaveformDetail> WaveformCache::getDetail(const metadb_handle_ptr &track) const { return cachedDetail(track); }
-bool WaveformCache::storeDetail(const metadb_handle_ptr &track, const WaveformDetail &d) { return cacheDetail(track, d); }
-bool WaveformCache::clearCache() { line("  cache: cleared"); return true; }
-WaveformCache::MissingFilesResult WaveformCache::removeMissingFiles() { return { 3, 4000 }; }
-size_t WaveformCache::pruneOldEntries(int days) { return cachePrune(days); }
-size_t WaveformCache::enforceSizeLimit(size_t mb) { return cacheLimit(mb); }
-WaveformCache::CacheStats WaveformCache::getStats() const { return { 5, 6000, 2, 7.5 }; }
 
 namespace {
 
@@ -513,6 +521,24 @@ void scenario() {
     lineConsole();
 }
 
+// A waveform stored between the two looks at the cache is told with the lock
+// of the pending track held: whoever asks about a scan meanwhile waits, and
+// a listener that asked from inside would for ever.
+void toldUnderTheLock() {
+    TEST_CASE("found at the second look");
+    WaveformService &service = getWaveformService();
+    { std::lock_guard<std::mutex> lock(g_cacheMutex); g_waveforms["Late.flac"] = WaveformData(); }
+    g_missesLeft = 1;
+    std::future<bool> scanning;
+    bool waited = false;
+    service.requestWaveform(track("Late.flac"), [&](const metadb_handle_ptr &, const WaveformData &) {
+        scanning = std::async(std::launch::async, [&] { return service.isScanning(track("Late.flac")); });
+        waited = scanning.wait_for(std::chrono::milliseconds(100)) == std::future_status::timeout;
+    });
+    CHECK(waited, "asking waits for the listener");
+    CHECK(scanning.valid() && !scanning.get(), "nothing is scanned");
+}
+
 }  // namespace
 
 int main() {
@@ -529,6 +555,7 @@ int main() {
         TEST_CASE("scenario");
         scenario();
         referencelines::compare("service.txt", g_log);
+        toldUnderTheLock();
     }
     return testsupport::summarize("WaveformServiceReferenceTests");
 }

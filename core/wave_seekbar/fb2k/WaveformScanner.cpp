@@ -5,17 +5,17 @@
 //  Async decode of a track through the TrackAnalyzer
 //
 
-#include "WaveformScanner.h"
-#include "CoreNames.h"
-#include <chrono>
-#include <dispatch/dispatch.h>
+#include "wave_seekbar/fb2k/WaveformScanner.h"
+#include "wave_seekbar/TrackAnalyzer.h"
+#include "wave_seekbar/fb2k/SeekbarServices.h"
+#include <helpers/input_helpers.h>
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <limits>
 #include <vector>
 
-namespace analysis = waveseek::analysis;
+JL_COMPONENT_BEGIN(wave_seekbar)
 
 // Construct-on-first-use singleton to avoid static initialization order issues
 WaveformScanner& getWaveformScanner() {
@@ -48,9 +48,7 @@ void WaveformScanner::cancel() {
 void WaveformScanner::scanAsync(const metadb_handle_ptr& track, bool withDetail, WaveformScanCallback callback) {
     if (!track.is_valid()) {
         if (callback) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                callback(std::nullopt, nullptr, "Invalid track handle");
-            });
+            services().executor->postMain([callback] { callback(std::nullopt, nullptr, "Invalid track handle"); });
         }
         return;
     }
@@ -67,12 +65,11 @@ void WaveformScanner::scanAsync(const metadb_handle_ptr& track, bool withDetail,
     }
     m_scanning.store(true);
 
-    // Capture track path for the block
+    // The handle is made anew on the worker
     pfc::string8 path = track->get_path();
     t_uint32 subsong = track->get_subsong_index();
 
-    // Dispatch to background queue
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+    services().executor->post(Priority::Default, [this, withDetail, callback, abort, gen, path, subsong] {
         std::optional<WaveformData> result;
         std::shared_ptr<const WaveformDetail> detail;
         const char* error = nullptr;
@@ -124,15 +121,9 @@ void WaveformScanner::scanAsync(const metadb_handle_ptr& track, bool withDetail,
 
         // Callback on main thread only if this generation is still current
         if (callback && m_generation.load() == gen) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                callback(result, detail, error);
-            });
+            services().executor->postMain([callback, result, detail, error] { callback(result, detail, error); });
         }
     });
-}
-
-std::optional<WaveformData> WaveformScanner::scanSync(const metadb_handle_ptr& track, abort_callback& abort) {
-    return performScan(track, abort);
 }
 
 namespace {
@@ -231,7 +222,7 @@ std::optional<WaveformData> WaveformScanner::performScan(const metadb_handle_ptr
         // segments seek; some inputs skip building seek tables otherwise
         input_helper decoder;
         decoder.open(nullptr, track, input_flag_no_looping, abort);
-        const auto started = std::chrono::steady_clock::now();
+        const MonoTime started = services().clock->continuous();
 
         // One decoder on one core is slow for long tracks. Split them into
         // segments analysed in parallel, unless seeking is unavailable or
@@ -303,7 +294,7 @@ std::optional<WaveformData> WaveformScanner::performScan(const metadb_handle_ptr
         WaveformData waveform = std::move(*result);
         if (detail && *detail && !(*detail)->matches(waveform)) detail->reset();
 
-        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+        const double seconds = std::chrono::duration<double>(services().clock->continuous() - started).count();
         const LoudnessSummary& sum = waveform.summary;
         FB2K_console_formatter() << "[WaveSeek] Analysed " << track->get_path() << " in "
             << pfc::format_float(seconds, 0, 2) << " s (" << segments.size()
@@ -327,3 +318,5 @@ std::optional<WaveformData> WaveformScanner::performScan(const metadb_handle_ptr
         return std::nullopt;
     }
 }
+
+JL_COMPONENT_END

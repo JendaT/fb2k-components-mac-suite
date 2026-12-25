@@ -9,14 +9,14 @@ foobar2000 macOS component displaying audio waveform as interactive seekbar.
 | Area | File | Purpose |
 |------|------|---------|
 | Registration | `src/Integration/Main.mm` | Component version, ui_element_mac factory |
-| Playback | `src/Integration/PlaybackCallback.mm` | play_callback_static, waveform_init |
+| Playback | `core/wave_seekbar/fb2k/PlaybackEvents.cpp` | play_callback_static, waveform_init |
 | Rendering | `src/UI/WaveformSeekbarView.mm` | Core Graphics, effects, styles |
 | Controller | `src/UI/WaveformSeekbarController.mm` | NSViewController, 60fps timer |
 | Preferences | `src/UI/WaveformPreferences.mm` | Programmatic UI (FlippedView) |
 | Config | `core/wave_seekbar/SeekbarSettings.h` | Keys, defaults, how stored values are read |
-| Service | `src/Core/WaveformService.cpp` | Coordination, listener pattern |
+| Service | `core/wave_seekbar/fb2k/WaveformService.cpp` | Coordination, listener pattern |
 | Cache | `src/Core/WaveformCache.cpp` | SQLite WAL, SHA-256 keys |
-| Scanner | `src/Core/WaveformScanner.cpp` | GCD async, input_helper |
+| Scanner | `core/wave_seekbar/fb2k/WaveformScanner.cpp` | input_helper on a worker thread |
 
 ## Build Commands
 ```bash

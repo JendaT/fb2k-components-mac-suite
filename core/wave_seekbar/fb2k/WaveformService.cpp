@@ -5,10 +5,12 @@
 //  Coordination service for waveform scanning and caching
 //
 
-#include "WaveformService.h"
-#include "WaveformConfig.h"
+#include "wave_seekbar/fb2k/WaveformService.h"
+#include "wave_seekbar/SeekbarSettings.h"
+#include "wave_seekbar/fb2k/SeekbarServices.h"
 #include <algorithm>
-#include <dispatch/dispatch.h>
+
+JL_COMPONENT_BEGIN(wave_seekbar)
 
 // Construct-on-first-use singleton to avoid static initialization order issues
 WaveformService& getWaveformService() {
@@ -18,7 +20,7 @@ WaveformService& getWaveformService() {
 
 WaveformService::WaveformService()
     : m_scanner(getWaveformScanner())
-    , m_cache(getWaveformCache())
+    , m_cache(waveformStore())
 {
 }
 
@@ -142,7 +144,7 @@ void WaveformService::requestWaveform(const metadb_handle_ptr& track, WaveformRe
 }
 
 bool WaveformService::detailEnabled() {
-    return waveform_config::zoomDetailEnabled(waveform_config::settingsStore());
+    return settings::zoomDetailEnabled(settingsStore());
 }
 
 void WaveformService::requestDetail(const metadb_handle_ptr& track) {
@@ -150,11 +152,11 @@ void WaveformService::requestDetail(const metadb_handle_ptr& track) {
 
     // The blob is up to a few MB: load it off the main thread
     metadb_handle_ptr handle = track;
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+    services().executor->post(Priority::Default, [this, handle] {
         std::optional<WaveformDetail> cached = m_cache.getDetail(handle);
         std::shared_ptr<const WaveformDetail> detail =
             cached ? std::make_shared<const WaveformDetail>(std::move(*cached)) : nullptr;
-        dispatch_async(dispatch_get_main_queue(), ^{
+        services().executor->postMain([this, handle, detail] {
             if (detail) {
                 notifyDetail(handle, detail);
                 return;
@@ -187,12 +189,12 @@ void WaveformService::requestDetail(const metadb_handle_ptr& track) {
 }
 
 void WaveformService::storeDetail(const metadb_handle_ptr& track, std::shared_ptr<const WaveformDetail> detail) {
-    using namespace waveform_config;
+    using namespace settings;
     if (!detail) return;
     // Compressing a few MB and writing it takes 30-150 ms: off the main thread
     const int maxSizeMB = static_cast<int>(settingsStore().getInt(kKeyCacheSizeMB, kDefaultCacheSizeMB));
     metadb_handle_ptr handle = track;
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+    services().executor->post(Priority::Utility, [this, handle, detail, maxSizeMB] {
         m_cache.storeDetail(handle, *detail);
         if (maxSizeMB > 0) m_cache.enforceSizeLimit(static_cast<size_t>(maxSizeMB));
     });
@@ -295,7 +297,7 @@ void WaveformService::notifyListeners(const metadb_handle_ptr& track, const Wave
 }
 
 void WaveformService::pruneCache() {
-    using namespace waveform_config;
+    using namespace settings;
     // Get config values via configStore
     int retentionDays = static_cast<int>(settingsStore().getInt(kKeyCacheRetentionDays, kDefaultCacheRetentionDays));
     int maxSizeMB = static_cast<int>(settingsStore().getInt(kKeyCacheSizeMB, kDefaultCacheSizeMB));
@@ -315,11 +317,12 @@ void WaveformService::clearCache() {
     m_cache.clearCache();
 }
 
-WaveformCache::MissingFilesResult WaveformService::removeMissingFiles() {
+WaveformStore::MissingFilesResult WaveformService::removeMissingFiles() {
     return m_cache.removeMissingFiles();
 }
 
 WaveformService::CacheStats WaveformService::getCacheStats() const {
-    auto raw = m_cache.getStats();
-    return {raw.entryCount, raw.totalSizeBytes, raw.detailCount, raw.oldestAccessDays};
+    return m_cache.getStats();
 }
+
+JL_COMPONENT_END

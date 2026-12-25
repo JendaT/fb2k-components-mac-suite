@@ -10,12 +10,10 @@
 #include "Bridge.h"
 #import "WaveformSeekbarView.h"
 #import "../Integration/PlaybackCallback.h"
-#import "../Core/WaveformService.h"
 #import "../Core/WaveformConfig.h"
-#include "../Core/CoreNames.h"
+#include "../Core/SdkNames.h"
 #include "../Core/PhraseMarkers.h"
 #include "../../../../shared/jl_beatgrid_api.h"
-#include "../Integration/BeatLoop.h"
 #include <cmath>
 #include <memory>
 
@@ -261,7 +259,7 @@ public:
     [self applyMixerAudio];
 
     // Register for playback callbacks
-    PlaybackCallbackManager::instance().registerController(self);
+    registerForPlayback(self);
 
     // Observe settings changes for glass background toggle without restart
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -344,7 +342,7 @@ public:
     [self stopPositionTimer];
     [self stopAnalysisWatchdog];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-    PlaybackCallbackManager::instance().unregisterController(self);
+    unregisterFromPlayback(self);
     // Remove only our listeners from the waveform service
     getWaveformService().removeListener(_waveformListenerId);
     getWaveformService().removeDetailListener(_detailListenerId);

@@ -9,65 +9,56 @@
 
 #include "CoreNames.h"
 #include "../fb2k_sdk.h"
+#include "wave_seekbar/fb2k/WaveformStore.h"
 #include <sqlite3.h>
 #include <mutex>
 #include <string>
 
-class JL_HIDDEN WaveformCache {
+class JL_HIDDEN WaveformCache : public jl::wave_seekbar::WaveformStore {
 public:
     WaveformCache();
-    ~WaveformCache();
+    ~WaveformCache() override;
 
     // Initialize cache (creates database if needed)
-    bool initialize();
+    bool initialize() override;
 
     // Close database connection
-    void close();
+    void close() override;
 
     // Check if waveform exists for track
     bool hasWaveform(const metadb_handle_ptr& track) const;
 
     // Get cached waveform (returns nullopt if not cached)
-    std::optional<WaveformData> getWaveform(const metadb_handle_ptr& track) const;
+    std::optional<WaveformData> getWaveform(const metadb_handle_ptr& track) const override;
 
     // Store waveform in cache
-    bool storeWaveform(const metadb_handle_ptr& track, const WaveformData& waveform);
+    bool storeWaveform(const metadb_handle_ptr& track, const WaveformData& waveform) override;
 
     // Fine detail for deep zoom, stored beside the waveform under its key
-    std::optional<WaveformDetail> getDetail(const metadb_handle_ptr& track) const;
-    bool storeDetail(const metadb_handle_ptr& track, const WaveformDetail& detail);
+    std::optional<WaveformDetail> getDetail(const metadb_handle_ptr& track) const override;
+    bool storeDetail(const metadb_handle_ptr& track, const WaveformDetail& detail) override;
 
     // Remove waveform (and its detail) from cache
     bool removeWaveform(const metadb_handle_ptr& track);
 
     // Clear entire cache
-    bool clearCache();
+    bool clearCache() override;
 
     // Remove the entries of local files that no longer exist (see
     // waveseek::MissingFileCheck). Slow on a network share: call it off the
     // main thread. The file checks run without the lock.
-    struct MissingFilesResult {
-        size_t entriesRemoved = 0;
-        size_t bytesRemoved = 0;            // waveforms and their detail
-    };
-    MissingFilesResult removeMissingFiles();
+    MissingFilesResult removeMissingFiles() override;
 
     // Prune old entries (by access time)
-    size_t pruneOldEntries(int maxAgeDays);
+    size_t pruneOldEntries(int maxAgeDays) override;
 
     // Enforce size limit over waveforms and detail together: the oldest
     // detail goes first (it is the bulk, and optional), then the oldest
     // waveforms
-    size_t enforceSizeLimit(size_t maxSizeMB);
+    size_t enforceSizeLimit(size_t maxSizeMB) override;
 
     // Get cache statistics
-    struct CacheStats {
-        size_t entryCount = 0;
-        size_t totalSizeBytes = 0;          // waveforms and detail
-        size_t detailCount = 0;
-        double oldestAccessDays = 0;
-    };
-    CacheStats getStats() const;
+    CacheStats getStats() const override;
 
 private:
     // Generate cache key from track

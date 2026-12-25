@@ -21,13 +21,12 @@
 
 #import "WaveformSeekbarView.h"
 #include "../fb2k_sdk.h"
-#include "../Core/CoreNames.h"
+#include "../Core/SdkNames.h"
 #include "../Core/WaveformConfig.h"
 #include "../Core/PhraseMarkers.h"
 #include "../Core/BeatJump.h"
 #include "CursorEffectPainter.h"
 #include "MaskSink.h"
-#include "../Integration/BeatLoop.h"
 #include "../../../../shared/ThemeColor.h"
 #include "../../../../shared/jl_beatgrid_api.h"
 #include <algorithm>
@@ -2853,7 +2852,7 @@ struct BarSegment {
 - (BOOL)ownSeekPendingFor:(double)time {
     if (![self deckMode]) return NO;
     if (_armId != 0) return YES;
-    return CFAbsoluteTimeGetCurrent() - _armAt <= beatloop::kArmTimeout && std::fabs(time - _armSent) < 0.01;
+    return CFAbsoluteTimeGetCurrent() - _armAt <= waveseek::kArmTimeout && std::fabs(time - _armSent) < 0.01;
 }
 
 // A request to the DSP; when it is turned down, the seek instead
@@ -3007,7 +3006,7 @@ static waveseek::LoopAction makeAction(waveseek::LoopAction::Kind kind, double s
             _deckEpoch = _deck.epoch;
             _gapEpoch = _deck.epoch;
             _gapFrom = _armAt;
-        } else if (now - _armAt > beatloop::kArmTimeout) {
+        } else if (now - _armAt > waveseek::kArmTimeout) {
             _armId = 0;
             FB2K_console_formatter() << "[WaveSeek] Beat loop: the loop DSP missed a seek";
         }

@@ -13,10 +13,15 @@
 #include "Services.h"
 #include "wave_seekbar/fb2k/SeekbarServices.h"
 
+namespace fakeservices {
+// Set before the first use: a clock of the test's own
+inline std::shared_ptr<jl::Clock> clock;
+}
+
 const jl::Services& jl::wave_seekbar::services() {
     static const Services made = [] {
         Services s;
-        s.clock = makeClock();
+        s.clock = fakeservices::clock ? fakeservices::clock : makeClock();
         s.executor = makeExecutor();
         s.settings = fb2kx::makeSettingsStore();
         s.log = fb2kx::makeConsoleLog("[WaveSeek]");

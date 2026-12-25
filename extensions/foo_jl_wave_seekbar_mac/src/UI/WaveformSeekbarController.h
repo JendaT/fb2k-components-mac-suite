@@ -22,7 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
 // -init is classic.
 - (instancetype)initWithParameters:(nullable NSDictionary *)parameters;
 
-// Playback event handlers (called from PlaybackCallback)
+// Playback event handlers (called from PlaybackCallback.mm)
 - (void)handleNewTrack:(metadb_handle_ptr)track duration:(double)duration bpm:(double)bpm;
 - (void)handlePlaybackStop;
 - (void)handleSeekToTime:(double)time;

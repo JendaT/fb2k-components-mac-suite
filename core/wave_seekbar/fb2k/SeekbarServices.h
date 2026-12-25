@@ -13,4 +13,7 @@ JL_COMPONENT_BEGIN(wave_seekbar)
 const Services& services();
 inline SettingsStore& settingsStore() { return *services().settings; }
 
+// What only the platform does when foobar2000 starts, after the cache is open. The platform defines it.
+void afterStart();
+
 JL_COMPONENT_END

@@ -7,19 +7,15 @@
 
 #pragma once
 
-#include "CoreNames.h"
-#include "../fb2k_sdk.h"
+#include <SDK/foobar2000.h>
+#include "wave_seekbar/WaveformData.h"
 #include <functional>
 #include <memory>
 #include <atomic>
 #include <mutex>
+#include <optional>
 
-// Forward declaration for Objective-C compatibility
-#ifdef __OBJC__
-@class WaveformScanOperation;
-#else
-typedef void* WaveformScanOperation;
-#endif
+JL_COMPONENT_BEGIN(wave_seekbar)
 
 // Scan result callback: the waveform, and its fine detail when that was
 // asked for and could be gathered (null otherwise)
@@ -27,7 +23,7 @@ using WaveformScanCallback = std::function<void(std::optional<WaveformData>,
                                                 std::shared_ptr<const WaveformDetail> detail, const char* error)>;
 
 // Scanner for extracting waveform data from audio files
-class JL_HIDDEN WaveformScanner {
+class WaveformScanner {
 public:
     WaveformScanner();
     ~WaveformScanner();
@@ -41,9 +37,6 @@ public:
 
     // Check if a scan is in progress
     bool isScanning() const;
-
-    // Synchronous scan (for testing)
-    std::optional<WaveformData> scanSync(const metadb_handle_ptr& track, abort_callback& abort);
 
 private:
     // Internal scan implementation; `detail` non-null gathers the fine detail into it
@@ -63,3 +56,5 @@ private:
 
 // Singleton accessor
 WaveformScanner& getWaveformScanner();
+
+JL_COMPONENT_END

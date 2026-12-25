@@ -16,23 +16,12 @@
 
 // Component version declaration with unified branding
 JL_COMPONENT_ABOUT(
-    "Waveform Seekbar",
+    JL_COMPONENT_TITLE,
     WAVEFORM_VERSION,
     "Waveform seekbar for foobar2000 macOS\n\n"
     "Layout element: " JL_LAYOUT_NAME "\n"
     "Preferences: " JL_PREFERENCES_PATH "\n\n"
-    "Features:\n"
-    "- Full-track waveform with per-track loudness analysis (BS.1770)\n"
-    "- Layered, Simple (two-tone, glow, heat) and Classic (solid, heat map, rainbow) styles\n"
-    "- Stereo, mono or split (L up, R down) channels\n"
-    "- Hover readout, loudness summary and clip markers\n"
-    "- Time ruler and dB level scale\n"
-    "- Click or drag to seek; zoom with pinch or scroll, following the cursor\n"
-    "- With BPM Analyzer: phrase markers, beat jumps and gapless beat loops\n"
-    "- Played part dimming with animated cursor effects, synced to the beat\n"
-    "- Phosphor and other color themes in Display P3, light/dark colors, glass background\n"
-    "- Waveform cache with size and age limits\n"
-    "- Lock width/height via context menu"
+    JL_COMPONENT_FEATURES
 );
 
 VALIDATE_COMPONENT_FILENAME("foo_jl_wave_seekbar.component");
@@ -62,7 +51,7 @@ namespace {
         }
 
         fb2k::stringRef get_name() override {
-            return fb2k::makeString("Waveform Seekbar");
+            return fb2k::makeString(JL_COMPONENT_TITLE);
         }
 
         GUID get_guid() override {
@@ -72,5 +61,3 @@ namespace {
 
     FB2K_SERVICE_FACTORY(waveform_seekbar_ui_element);
 }
-
-// Note: WaveformService initialization handled in PlaybackCallback.mm (waveform_init)

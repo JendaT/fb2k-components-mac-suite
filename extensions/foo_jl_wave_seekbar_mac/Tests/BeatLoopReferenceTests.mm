@@ -22,20 +22,17 @@
 #include <chrono>
 #include <cmath>
 
-static std::chrono::nanoseconds g_now = std::chrono::hours(2);
-namespace std::chrono {
-struct standing_clock {
-    using duration = nanoseconds;
-    using rep = duration::rep;
-    using period = duration::period;
-    using time_point = std::chrono::time_point<standing_clock>;
-    static constexpr bool is_steady = true;
-    static time_point now() { return time_point(g_now); }
+#include "wave_seekbar/fb2k/BeatLoop.cpp"
+#include "../src/Core/SdkNames.h"
+
+using jl::wave_seekbar::dsp_beat_loop;
+
+static jl::MonoTime g_now = std::chrono::hours(2);
+struct StandingClock final : jl::Clock {
+    jl::WallTime wall() const override { return {}; }
+    jl::MonoTime awake() const override { return {}; }      // would give an arm no age
+    jl::MonoTime continuous() const override { return g_now; }
 };
-}
-#define steady_clock standing_clock
-#include "../src/Integration/BeatLoop.mm"
-#undef steady_clock
 
 namespace {
 
@@ -411,6 +408,7 @@ int main() {
             { visualisation_manager::class_guid, &g_visualisations },
         };
         fakehost::start();
+        fakeservices::clock = std::make_shared<StandingClock>();
         testRequests();
         testOwners();
         testHostSettings();

@@ -3,7 +3,7 @@
 //  foo_wave_seekbar_mac
 //
 //  The mixer's audio side from the main thread: the "Beat loop" DSP
-//  (BeatLoop.mm) runs LoopEngine first in the playback chain. Loops, jumps
+//  (BeatLoop.cpp) runs LoopEngine first in the playback chain. Loops, jumps
 //  and moves go to it as requests and play without a seek; one it turns
 //  down (the audio is not buffered, or it has no track time) the view does
 //  by seeking, armed so the seek gives it the track time again.
@@ -17,41 +17,15 @@
 
 #pragma once
 
-#include "../Core/CoreNames.h"
+#include "wave_seekbar/LoopDeck.h"
 
 #include <cmath>
 #include <cstdint>
-#include <vector>
 
+JL_COMPONENT_BEGIN(wave_seekbar)
 namespace beatloop {
 
-// An arm not taken by a seek within this long is dropped
-constexpr double kArmTimeout = 2.0;
-
-struct Status {
-    uint64_t epoch = 0;         // the DSP's seek: unique to it and to each seek, never 0 (0: no DSP yet)
-    bool synced = false;        // it knows the track time of what it plays
-    double startTime = 0.0;     // when synced: the track time of the first frame after the seek
-    bool pristine = true;       // nothing changed since the seek
-    bool live = true;           // passing the audio through
-    bool looping = false;
-    unsigned rate = 0;
-    double loopStart = 0.0, loopEnd = 0.0;
-    double bufferedFrom = 0.0, bufferedTo = 0.0;   // the track audio it holds
-    double outSeconds = 0.0;    // output since the seek
-    double ahead = 0.0;         // decoded audio waiting, seconds (0 while waiting for a pre-roll's start)
-    double blockSeconds = 0.0;  // how much audio foobar2000 hands the DSP at a time (recent average)
-    double lastTakenMs = 0.0;   // how long the last request waited for the DSP to take it
-    uint64_t lastTakenId = 0;
-    uint64_t boundArmId = 0;    // the arm the last seek took
-    uint64_t lastActionId = 0;
-    uint64_t rejectedId = 0;
-    // The last pre-roll (a seek of ours starting early): from the seek to its
-    // first frame out, the decoder's seek and the audio before the target
-    // decoded (0: none yet)
-    double prerollMs = 0.0;
-    std::vector<waveseek::LoopSegment> timeline;
-};
+using Status = LoopStatus;
 
 // Adds the DSP first in the playback chain, or removes it (only when that
 // changes the chain)
@@ -63,9 +37,9 @@ bool running();
 // track time, then `then` (optional) applies. With `playFrom` later than
 // `target` (a pre-roll) the DSP holds the audio from `target` as history
 // and starts playing at `playFrom` (see LoopArm). Returns the arm's id.
-JL_HIDDEN uint64_t armSeek(double target, const waveseek::LoopAction *then, double playFrom = NAN);
+uint64_t armSeek(double target, const LoopAction *then, double playFrom = NAN);
 // A request; returns its id. The status says when it was turned down.
-JL_HIDDEN uint64_t act(waveseek::LoopAction action);
+uint64_t act(LoopAction action);
 // The view's measurement for the DSP's seek `epoch` (see LoopEngine::sync)
 void sync(uint64_t epoch, double t0);
 Status status();
@@ -74,11 +48,6 @@ Status status();
 // Keeps a visualisation stream open until releaseClock().
 double playedSinceSeek();
 void releaseClock();
-
-// The view sends its low latency, reserve and cap at every position check;
-// what is older than this lapses, so a seekbar that went away or stopped
-// its checks leaves nothing behind
-constexpr double kFreshSeconds = 1.0;
 
 // While the user may change the loop: asks foobar2000 to keep its output
 // latency low (foobar2000 2.25 and later), and the DSP sends short steps
@@ -117,3 +86,4 @@ int outputBufferMs();
 void shutdown();
 
 } // namespace beatloop
+JL_COMPONENT_END

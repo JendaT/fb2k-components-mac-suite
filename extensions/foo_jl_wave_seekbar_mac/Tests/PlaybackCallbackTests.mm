@@ -7,12 +7,14 @@
 //  and the tempo read from the tags.
 //
 // TEST_SDK: yes
+// TEST_DEPS: ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm
 //
 
 #include "FakeHost.h"
+#include "FakeServices.h"
 #include "TestSupport.h"
 #import "../src/UI/WaveformSeekbarController.h"
-#import "../src/Integration/BpmDependency.h"
+#import "../src/Core/SdkNames.h"
 
 #include <future>
 #include <memory>
@@ -44,26 +46,28 @@ void (^g_during)(void) = nil;           // run inside the next event
 @end
 #pragma clang diagnostic pop
 
-JLDependencyManager *waveseekBpmDependency(void) { g_now += "dependency;"; return nil; }
+void jl::wave_seekbar::afterStart() { g_now += "dependency;"; }
 
 // The service says only what it is asked
-#include "../src/Core/WaveformService.h"
 namespace {
 template <class T> T &unused() { alignas(T) static char room[sizeof(T)]; return *reinterpret_cast<T *>(room); }
 }
-WaveformService::WaveformService() : m_scanner(unused<WaveformScanner>()), m_cache(unused<WaveformCache>()) {}
+WaveformService::WaveformService() : m_scanner(unused<jl::wave_seekbar::WaveformScanner>()), m_cache(unused<WaveformStore>()) {}
 WaveformService::~WaveformService() {}
-WaveformService &getWaveformService() {
+WaveformService &jl::wave_seekbar::getWaveformService() {
     static WaveformService service;
     return service;
 }
 void WaveformService::initialize() { g_now += "service on;"; }
 void WaveformService::shutdown() { g_now += "service off;"; }
 void WaveformService::cancelAllRequests() { g_now += "cancel;"; }
-#include "../src/Integration/BeatLoop.h"
-void beatloop::shutdown() { g_now += "loop off;"; }
+void jl::wave_seekbar::beatloop::shutdown() { g_now += "loop off;"; }
 
+#include "wave_seekbar/fb2k/PlaybackEvents.cpp"
 #include "../src/Integration/PlaybackCallback.mm"
+
+using jl::wave_seekbar::waveform_init;
+using jl::wave_seekbar::waveform_play_callback;
 
 namespace {
 
@@ -117,10 +121,9 @@ void testEvents() {
     WaveformSeekbarController *one = [[WaveformSeekbarController alloc] init], *two = [[WaveformSeekbarController alloc] init];
     one.title = @"one";
     two.title = @"two";
-    PlaybackCallbackManager &manager = PlaybackCallbackManager::instance();
-    manager.registerController(one);
-    manager.registerController(two);
-    manager.registerController(one);
+    registerForPlayback(one);
+    registerForPlayback(two);
+    registerForPlayback(one);
 
     metadb_handle_ptr track = new service_impl_t<TaggedTrack>("file:///Example/One.flac", std::vector<std::pair<const char *, const char *>>{ { "TBPM", "128" } });
     events.on_playback_new_track(track);
@@ -143,17 +146,17 @@ void testEvents() {
           "in the order it happened");
 
     TEST_CASE("who hears");
-    manager.unregisterController(one);
+    unregisterFromPlayback(one);
     events.on_playback_seek(1.0);
     CHECK(heard() == (Lines{ "two seek 1.00" }), "one that left");
-    manager.registerController(one);
+    registerForPlayback(one);
     events.on_playback_seek(2.0);
-    manager.unregisterController(two);
+    unregisterFromPlayback(two);
     CHECK(heard() == (Lines{ "one seek 2.00" }), "who is there at the turn, not at the event");
     @autoreleasepool {
         WaveformSeekbarController *gone = [[WaveformSeekbarController alloc] init];
         gone.title = @"gone";
-        manager.registerController(gone);
+        registerForPlayback(gone);
     }
     events.on_playback_seek(3.0);
     CHECK(heard() == (Lines{ "one seek 3.00" }), "one that died");
@@ -163,7 +166,7 @@ void testEvents() {
     auto joined = std::make_shared<std::future<void>>();
     __block bool waited = false;
     g_during = ^{
-        *joined = std::async(std::launch::async, [&] { PlaybackCallbackManager::instance().registerController(two); });
+        *joined = std::async(std::launch::async, [&] { registerForPlayback(two); });
         waited = joined->wait_for(std::chrono::milliseconds(100)) == std::future_status::timeout;
     };
     events.on_playback_seek(4.0);
