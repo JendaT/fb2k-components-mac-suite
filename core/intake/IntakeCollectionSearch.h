@@ -40,15 +40,15 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "IntakeNames.h"
-
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 inline constexpr size_t kRecentCollectionsMax = 5;
 inline constexpr size_t kSuggestedCollectionsMax = 3;
@@ -104,4 +104,4 @@ std::vector<PickerRow> pickerRows(const std::vector<std::string> &suggested, con
 std::int64_t pickerHighlight(const std::vector<PickerRow> &rows, const std::vector<std::string> &names,
                              std::string_view query);
 
-} // namespace intake
+JL_COMPONENT_END

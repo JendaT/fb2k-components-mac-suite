@@ -1,6 +1,6 @@
 //
-//  IntakeCollectionSearchTests.mm
-//  foo_jl_intake_mac
+//  IntakeCollectionSearchTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeCollectionSearch: the picker's matcher (case,
 //  diacritics, brackets, substring, ranking), its Recent list (parse,
@@ -9,19 +9,15 @@
 //  "[Folktronica & Ezo techno]" and "[Psytrance & Goa]" are the user's own
 //  examples.
 //
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeCollectionSearch.h"
-#include "TestHarness.h"
+#include "intake/IntakeCollectionSearch.h"
+#include "intake/tests/Suite.h"
 
 #include <initializer_list>
 #include <string>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
 
 namespace {
 
@@ -172,12 +168,9 @@ static void testSections() {
     CHECK_EQ(pickerHighlight(onlyHeader, names, "x"), -1, "a header is never highlighted");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testKey();
-        testMatch();
-        testRecent();
-        testSections();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testKey();
+    testMatch();
+    testRecent();
+    testSections();
 }

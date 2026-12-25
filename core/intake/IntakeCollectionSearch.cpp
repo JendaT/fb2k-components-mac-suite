@@ -1,9 +1,9 @@
 //
-//  IntakeCollectionSearch.mm
+//  IntakeCollectionSearch.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeCollectionSearch.h"
+#include "intake/IntakeCollectionSearch.h"
 
 #include "intake/IntakeCollections.h"
 
@@ -13,7 +13,7 @@
 #include <algorithm>
 #include <unordered_set>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -205,4 +205,4 @@ std::int64_t pickerHighlight(const std::vector<PickerRow> &rows, const std::vect
     return -1;
 }
 
-} // namespace intake
+JL_COMPONENT_END

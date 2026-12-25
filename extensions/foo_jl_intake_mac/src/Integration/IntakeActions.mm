@@ -29,7 +29,7 @@
 #include "../Core/IntakeAssignPropose.h"
 #include "../Core/IntakeAutoScanResult.h"
 #include "../Core/IntakeCliRunner.h"
-#include "../Core/IntakeCollectionSearch.h"
+#include "intake/IntakeCollectionSearch.h"
 #include "intake/IntakeCollections.h"
 #include "intake/IntakeErrorMap.h"
 #include "../Core/IntakeExecuteFollowUp.h"
