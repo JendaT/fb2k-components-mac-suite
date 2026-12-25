@@ -1,18 +1,23 @@
 //
-//  QueueCallback.mm
+//  QueueCallback.cpp
 //  foo_jl_queue_manager
 //
-//  Service factory for playback_queue_callback
-//  Delegates to QueueCallbackManager singleton
+//  Service factory for playback_queue_callback, and the queue's restore and
+//  save at start and quit
 //
 
-#import "QueueCallbackManager.h"
-#include "queue_manager/fb2k/StopAfterQueue.h"
-#include <foobar2000/SDK/foobar2000.h>
-#include "../Core/CoreNames.h"
-#include "queue_manager/fb2k/StoredSettings.h"
+#include "queue_manager/fb2k/QueueCallback.h"
 #include "queue_manager/fb2k/QueueOperations.h"
+#include "queue_manager/fb2k/StopAfterQueue.h"
+#include "queue_manager/fb2k/StoredSettings.h"
 #include "queue_manager/QueuePersistence.h"
+
+JL_COMPONENT_BEGIN(queue_manager)
+
+ObserverList<>& queueChanges() {
+    static ObserverList<> observers;
+    return observers;
+}
 
 namespace {
 
@@ -21,7 +26,8 @@ class queue_callback_impl : public playback_queue_callback {
 public:
     void on_changed(t_change_origin origin) override {
         stop_after_queue::onQueueChanged(origin);
-        QueueCallbackManager::instance().onQueueChanged(origin);
+        if (core_api::is_main_thread()) queueChanges().notify();
+        else fb2k::inMainThread([] { queueChanges().notify(); });
     }
 };
 
@@ -30,11 +36,10 @@ FB2K_SERVICE_FACTORY(queue_callback_impl);
 // foobar2000 does not keep the playback queue across restarts, so it is
 // saved on quit and re-added on the next start (when enabled).
 void restoreSavedQueue() {
-    using namespace queue_config;
     if (!settings().persistQueue()) return;
 
     try {
-        auto entries = queue_persist::deserialize(settings().savedQueue());
+        auto entries = deserialize(settings().savedQueue());
         if (entries.empty()) return;
 
         // Never append to a queue something else already populated
@@ -52,13 +57,12 @@ void restoreSavedQueue() {
 }
 
 void saveQueue() {
-    using namespace queue_config;
     try {
         // Disabled: clear any old snapshot so re-enabling later does not
         // resurrect a stale queue
         std::string blob;
         if (settings().persistQueue()) {
-            blob = queue_persist::serialize(queue_ops::captureForPersistence());
+            blob = serialize(queue_ops::captureForPersistence());
         }
         settings().setSavedQueue(blob);
     } catch (const std::exception& e) {
@@ -72,14 +76,12 @@ void saveQueue() {
 class queue_manager_init : public initquit {
 public:
     void on_init() override {
-        // Initialize the callback manager singleton
-        QueueCallbackManager::instance();
         restoreSavedQueue();
         console::info("[Queue Manager] Initialized");
     }
 
     void on_quit() override {
-        // Controllers unregister themselves; only the queue needs saving
+        // Panels unregister themselves; only the queue needs saving
         saveQueue();
 
         stop_after_queue::shutdown();
@@ -89,3 +91,4 @@ public:
 FB2K_SERVICE_FACTORY(queue_manager_init);
 
 } // namespace
+JL_COMPONENT_END

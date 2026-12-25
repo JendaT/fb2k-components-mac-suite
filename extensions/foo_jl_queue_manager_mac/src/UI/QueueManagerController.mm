@@ -8,7 +8,9 @@
 #import "QueueManagerController.h"
 #import "QueueItemWrapper.h"
 #import "QueueRowView.h"
-#import "../Integration/QueueCallbackManager.h"
+#import "queue_manager/fb2k/QueueCallback.h"
+#import "queue_manager/PanelReload.h"
+#import "Services.h"
 #import "queue_manager/fb2k/StopAfterQueue.h"
 #import "queue_manager/fb2k/QueueOperations.h"
 #import "../Core/CoreNames.h"
@@ -72,7 +74,10 @@ public:
     }
 };
 
-@implementation QueueManagerController
+@implementation QueueManagerController {
+    std::unique_ptr<jl::queue_manager::PanelReload> _reload;
+    jl::ObserverList<>::Token _queueChanged;
+}
 
 #pragma mark - Lifecycle
 
@@ -80,15 +85,9 @@ public:
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
         _queueItems = [NSMutableArray array];
-        _isReorderingInProgress = NO;
         _transparentBackground = queue_config::settings().transparentBackground();
     }
     return self;
-}
-
-- (void)dealloc {
-    // Unregister from callback manager
-    QueueCallbackManager::instance().unregisterController(self);
 }
 
 - (void)loadView {
@@ -170,8 +169,11 @@ public:
 - (void)viewDidLoad {
     [super viewDidLoad];
 
-    // Register with callback manager
-    QueueCallbackManager::instance().registerController(self);
+    __weak QueueManagerController* weakSelf = self;
+    _reload = std::make_unique<jl::queue_manager::PanelReload>(jl::makeExecutor(), [weakSelf] { [weakSelf reloadQueueContents]; });
+    _queueChanged = jl::queue_manager::queueChanges().add([weakSelf] {
+        if (QueueManagerController* controller = weakSelf) controller->_reload->queueChanged();
+    });
 
     // Initial load
     [self reloadQueueContents];
@@ -433,22 +435,11 @@ public:
 }
 
 // Rebuild the queue in a planned order (flush-and-readd; the SDK has no
-// reorder primitive for the playback queue). The flag suppresses the
-// per-mutation callbacks, which arrive synchronously on this thread —
-// it must be reset and the view reloaded even if an SDK call throws
-// mid-rebuild, otherwise updates stay suppressed forever.
+// reorder primitive for the playback queue)
 - (void)rebuildQueue:(const std::vector<t_playback_queue_item>&)contents
              inOrder:(const std::vector<size_t>&)order {
-    _isReorderingInProgress = YES;
-    try {
-        queue_ops::rebuildInOrder(contents, order);
-    } catch (...) {
-        console::error("[Queue Manager] Queue rebuild failed mid-reorder");
-    }
-    _isReorderingInProgress = NO;
-
-    // Manually reload since callbacks were suppressed
-    [self reloadQueueContents];
+    _reload->rebuild([&] { queue_ops::rebuildInOrder(contents, order); },
+                     [] { console::error("[Queue Manager] Queue rebuild failed mid-reorder"); });
 }
 
 // Handle drop from SimPlaylist component, inserting before targetRow
@@ -491,18 +482,11 @@ public:
 
     if (targetRow < 0) targetRow = 0;
 
-    // A mid-queue insert is a flush-and-readd; suppress the per-mutation
-    // callbacks exactly as rebuildQueue:inOrder: does
-    _isReorderingInProgress = YES;
-    try {
+    // A mid-queue insert is a flush-and-readd too
+    _reload->rebuild([&] {
         queue_ops::insertFromPlaylist(queue_ops::getContentsVector(), (size_t)targetRow,
                                       sourcePlaylist, playlistItems);
-    } catch (...) {
-        console::error("[Queue Manager] Queue rebuild failed mid-insert");
-    }
-    _isReorderingInProgress = NO;
-
-    [self reloadQueueContents];
+    }, [] { console::error("[Queue Manager] Queue rebuild failed mid-insert"); });
 
     return YES;
 }

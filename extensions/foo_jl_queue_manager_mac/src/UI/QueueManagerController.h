@@ -21,8 +21,7 @@
 // Data
 @property (nonatomic, strong) NSMutableArray<QueueItemWrapper*>* queueItems;
 
-// State flags
-@property (nonatomic) BOOL isReorderingInProgress;
+// State
 @property (nonatomic) BOOL transparentBackground;
 
 // Reload queue contents from SDK
