@@ -10,6 +10,7 @@
 #include "plorg/TraktorRemote.h"
 #include "plorg/tests/EngineCases.h"
 
+#include <atomic>
 #include <cstdlib>
 #include <memory>
 #include <string>
@@ -128,7 +129,10 @@ struct Computer final : TraktorHost {
         traktorChanged = std::move(traktor);
         diskConnected = std::move(connected);
     }
-    void stopWatching() override { traktorChanged = diskConnected = nullptr; }
+    void stopWatching() override {
+        traktorChanged = diskConnected = nullptr;
+        stopped = true;
+    }
     std::string number(size_t n) override { return '#' + std::to_string(n); }
     std::optional<int64_t> traktorOpenedAt() override { return w.traktorRuns ? std::optional(w.openedAt) : std::nullopt; }
     std::string bootVolume() override { return kBoot; }
@@ -149,6 +153,7 @@ struct Computer final : TraktorHost {
 
     World &w;
     std::function<void()> traktorChanged, diskConnected;
+    std::atomic<bool> stopped = false;
 };
 
 struct TreeText final : TreeFile {
@@ -178,7 +183,7 @@ struct Subject final : EngineSubject {
     ~Subject() override { w.edited = nullptr; }
 
     std::shared_ptr<LinkRemote> remote() {
-        return makeTraktorRemote({.host = computer, .hub = hub, .settings = w.settings, .files = w.files, .disk = w.disk, .log = log,
+        return made = makeTraktorRemote({.host = computer, .hub = hub, .settings = w.settings, .files = w.files, .disk = w.disk, .log = log,
                                   .executor = w.executor, .clock = w.clock, .calendar = std::make_shared<jl::FixedCalendar>(), .home = kHome,
                                   .documents = kDocuments, .backups = kHome + "/Library/Application Support/foo_jl_plorg/traktor",
                                   .style = jl::path::Style::Posix});
@@ -212,6 +217,7 @@ struct Subject final : EngineSubject {
     std::shared_ptr<Hub> hub;
     std::shared_ptr<Computer> computer;
     std::shared_ptr<jl::Log> log;
+    std::shared_ptr<LinkRemote> made;  // the last one
     PlaylistTree tree;
     LinkEngine engine;
     jl::ObserverList<>::Token changed, suggested;

@@ -34,9 +34,13 @@ struct TraktorHost {
     // counts as running, since then nothing may be written.
     virtual std::optional<int64_t> traktorOpenedAt() = 0;
 
-    virtual std::string bootVolume() = 0;             // the start disk's name
-    virtual std::vector<MirrorVolume> volumes() = 0;  // as MirrorHost's, and so is linkTarget()
-    virtual std::string linkTarget(const std::string &folder) = 0;
+    // The start disk, and all disks as MirrorHost gives them. But their names
+    // are those that Traktor writes as VOLUME in its collection: they are
+    // compared with it and written into it. On the Mac that is the name people
+    // see; elsewhere it may not be.
+    virtual std::string bootVolume() = 0;
+    virtual std::vector<MirrorVolume> volumes() = 0;
+    virtual std::string linkTarget(const std::string &folder) = 0;  // as MirrorHost's
     virtual bool acceptsXml(std::string_view xml) = 0;  // the system's parser reads it to its end
     virtual void pause(Millis time) = 0;              // of a worker thread
 };

@@ -210,8 +210,9 @@ FileState Collection::fileState(const std::string &path, uint64_t &sizeKB) {
         return info.value().type == FileInfo::Type::File ? FileState::Exists : FileState::Missing;
     }
     // A name that isn't there counts as missing on a disk that has gone, too.
+    // Windows: ERROR_FILE_NOT_FOUND is 2 as ENOENT is, ERROR_PATH_NOT_FOUND 3.
     const Error &error = info.error();
-    const bool noSuchName = error.kind == ErrorKind::Unreachable && (error.code == ENOENT || error.code == ENOTDIR);
+    const bool noSuchName = error.kind == ErrorKind::Unreachable && (error.code == ENOENT || error.code == ENOTDIR || error.code == 3);
     return error.kind == ErrorKind::NotFound || noSuchName ? FileState::Missing : FileState::Unknown;
 }
 

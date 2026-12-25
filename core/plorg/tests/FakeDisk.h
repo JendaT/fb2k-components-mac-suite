@@ -12,6 +12,7 @@
 #include "common/tests/Fakes.h"
 #include "plorg/PlorgDisk.h"
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -41,12 +42,14 @@ public:
     }
 
     jl::Status replace(const std::string &from, const std::string &to) override {
+        if (before) before("replace " + to);
         const jl::Status renamed = _files.replaceFile(from, to);
         if (renamed) done.push_back("replace " + to);
         return renamed;
     }
 
     jl::Status flush(const std::string &path) override {
+        if (before) before("flush " + path);
         const jl::Result<jl::FileInfo> info = _files.stat(path);
         if (!info) return info.error();
         done.push_back("flush " + path);
@@ -54,6 +57,7 @@ public:
     }
 
     std::vector<std::string> done;
+    std::function<void(const std::string &step)> before;  // what `done` will list
 
 private:
     class Made final : public NewFile {

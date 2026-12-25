@@ -125,6 +125,7 @@ TEST(filesThatCantBeChecked) {
     CHECK(reasons(jl::ErrorKind::Denied, EACCES).find(unsure) != std::string::npos);
     CHECK(reasons(jl::ErrorKind::Unreachable, 0).find(unsure) != std::string::npos);
     CHECK_EQ(reasons(jl::ErrorKind::Unreachable, ENOENT).find(unsure), std::string::npos);
+    CHECK_EQ(reasons(jl::ErrorKind::Unreachable, 3).find(unsure), std::string::npos);  // Windows' ERROR_PATH_NOT_FOUND
     CHECK_EQ(reasons(jl::ErrorKind::NotFound, 0).find(unsure), std::string::npos);
 }
 

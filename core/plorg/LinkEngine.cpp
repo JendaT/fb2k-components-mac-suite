@@ -255,7 +255,17 @@ void LinkEngine::writeKinds() {
         const std::optional<Uuid> id = Uuid::parse(link.hubGuid);
         if (id && *id != Uuid{}) marks.push_back({id->text(true), "linked:" + link.kind});
     }
-    const std::string now = services_.settings->getString(kinds::kKindsKey, "");
+    // The key holds other components' marks too, which writing after a failed
+    // read would delete. Such a read gives the fallback: one that is never stored.
+    const std::string unread("\0", 1);
+    std::string now = services_.settings->getString(kinds::kKindsKey, unread);
+    if (now == unread) {
+        if (services_.settings->presence(kinds::kKindsKey) != SettingsStore::Presence::Absent) {
+            services_.log->line(kMarksNotWritten);
+            return;
+        }
+        now.clear();
+    }
     const std::string next = kinds::replaceFamily(now, kinds::kLinkedFamily, marks);
     if (next != now) services_.settings->setString(kinds::kKindsKey, next);
 }

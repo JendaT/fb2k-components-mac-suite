@@ -4,12 +4,16 @@
 //  What playlist links promise, step by step; sequences of all kinds are in EngineCasesTests.cpp.
 //
 
+#include "common/PlaylistKinds.h"
 #include "common/tests/Check.h"
 #include "plorg/tests/FakeEngine.h"
 
+#include <atomic>
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace engine_cases;
@@ -111,7 +115,36 @@ struct Desk {
 
     World w;
     std::vector<Entry> entries;
-    std::unique_ptr<EngineSubject> s;
+    std::unique_ptr<fake_engine::Subject> s;
+};
+
+// Settings whose texts can't be read or written for a while, as foobar2000's behave then.
+struct Shaky final : jl::SettingsStore {
+    explicit Shaky(std::shared_ptr<jl::SettingsStore> kept) : s(std::move(kept)) {}
+    std::int64_t getInt(const std::string &key, std::int64_t fallback) override { return s->getInt(key, fallback); }
+    double getFloat(const std::string &key, double fallback) override { return s->getFloat(key, fallback); }
+    bool getBool(const std::string &key, bool fallback) override { return s->getBool(key, fallback); }
+    std::string getString(const std::string &key, const std::string &fallback) override { return broken ? fallback : s->getString(key, fallback); }
+    jl::Bytes getBlob(const std::string &key) override { return s->getBlob(key); }
+    void setInt(const std::string &key, std::int64_t v) override { s->setInt(key, v); }
+    void setFloat(const std::string &key, double v) override { s->setFloat(key, v); }
+    void setBool(const std::string &key, bool v) override { s->setBool(key, v); }
+    void setString(const std::string &key, const std::string &v) override {
+        if (!loses) s->setString(key, v);
+        else if (failed) failed(key, "why");
+    }
+    void onFailedWrite(FailedWrite f) override { failed = std::move(f); }
+    void setBlob(const std::string &key, jl::ByteView v) override { s->setBlob(key, v); }
+    void erase(const std::string &key) override { s->erase(key); }
+    std::vector<std::string> keys(const std::string &prefix) override { return s->keys(prefix); }
+    void transaction(const std::function<void()> &body) override { s->transaction(body); }
+    void flush() override {}
+    Presence presence(const std::string &key) override { return broken && !passing ? Presence::Unreadable : s->presence(key); }
+
+    std::shared_ptr<jl::SettingsStore> s;
+    FailedWrite failed;
+    bool loses = false, broken = false;
+    bool passing = false;  // the store answers again when it is asked whether the key is there
 };
 
 } // namespace
@@ -423,4 +456,97 @@ TEST(strangeTrackStopsAllWrites) {
     d.settle();
     CHECK_EQ(d.night().size(), 2u);
     CHECK_EQ(d.link().sentence, "Traktor's collection was not changed, the check found a mistake: the playlist \"Strange\" holds a track that is not in the collection: \"SSD/:gone.mp3\".");
+}
+
+// SimPlaylist's marks are in the same key.
+TEST(failedReadKeepsMarksOfOthers) {
+    const std::string others = "BBBBBBBB-0000-0000-0000-000000000000 radio:tidal\n", mine = "AAAAAAAA-0000-0000-0000-000000000001 linked:traktor\n";
+    const std::string problem = "> Can't write the linked playlist marks\n";
+    for (const bool passing : {false, true}) {
+        Desk d;
+        d.s->start();
+        d.settle();
+        const auto store = std::make_shared<Shaky>(d.w.settings);
+        d.w.settings->setString(jl::kinds::kKindsKey, others);
+        d.w.settings = store;
+        d.startAnew();
+        d.settle();
+        CHECK_EQ(d.w.log.find(problem), std::string::npos);
+        store->broken = true;
+        store->passing = passing;
+        CHECK(!d.s->links().link("Party", d.remote(), LinkStart::Both));
+        CHECK(d.w.log.find(problem) != std::string::npos);
+        CHECK_EQ(store->s->getString(jl::kinds::kKindsKey, ""), others);
+        store->broken = false;
+        d.settle();
+        d.w.log.clear();
+        d.startAnew();
+        CHECK_EQ(store->s->getString(jl::kinds::kKindsKey, ""), mine + others);
+        CHECK_EQ(d.w.log.find(problem), std::string::npos);
+    }
+}
+
+TEST(lostMarksAreLogged) {
+    const std::string problem = "> Can't write the linked playlist marks\n";
+    Desk d;
+    const auto store = std::make_shared<Shaky>(d.w.settings);
+    d.w.settings = store;
+    d.startAnew();
+    logLostMarks(*store, d.s->log);
+    store->loses = true;
+    store->setString(keys::kTraktorRules, "");
+    CHECK_EQ(d.w.log.find(problem), std::string::npos);
+    CHECK(!d.s->links().link("Party", d.remote(), LinkStart::Both));
+    CHECK(d.w.log.find(problem) != std::string::npos);
+    CHECK_EQ(store->s->getString(jl::kinds::kKindsKey, ""), "");
+}
+
+// Quitting in the middle of a write waits for its end: no half of it stays beside the collection.
+TEST(quitWaitsForTheSwap) {
+    Desk d;
+    d.start();
+    d.edit({kOne, kTwo, kThree});
+    const std::string folder(jl::path::parent(kCollection, jl::path::Style::Posix));
+    std::atomic<bool> stopped = false;
+    size_t written = 0, files = 0;
+    std::thread quitting;
+    d.w.disk->before = [&](const std::string &step) {
+        if (step != "replace " + kCollection || quitting.joinable()) return;
+        quitting = std::thread([&] {
+            d.s->made->stop();
+            written = d.night().size();
+            files = d.w.files->list(folder).value().size();
+            stopped = true;
+        });
+        while (!d.s->computer->stopped) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        for (int i = 0; i < 300 && !stopped; i++) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        CHECK(!stopped);
+    };
+    d.w.executor->advance(jl::Millis(31000));
+    d.settle();
+    CHECK(quitting.joinable());
+    if (quitting.joinable()) quitting.join();
+    CHECK_EQ(written, 3u);
+    CHECK_EQ(files, 1u);
+}
+
+// Someone else saves the collection right after plorg did: what plorg wrote may be gone.
+TEST(collectionSavedRightAfterAWrite) {
+    Desk d;
+    d.start();
+    const std::string before = d.w.collection();
+    d.edit({kOne, kTwo, kThree});
+    bool replaced = false, saved = false;
+    d.w.disk->before = [&](const std::string &step) {
+        if (step == "replace " + kCollection) replaced = true;
+        else if (replaced && !saved) {
+            saved = true;
+            d.w.files->addFile(kCollection, before);
+        }
+    };
+    d.w.executor->advance(jl::Millis(31000));
+    d.settle();
+    CHECK(saved);
+    CHECK_EQ(d.night().size(), 2u);
+    CHECK(d.link().sentence.find("Traktor's collection was changed, but can't be read back now.") != std::string::npos);
 }

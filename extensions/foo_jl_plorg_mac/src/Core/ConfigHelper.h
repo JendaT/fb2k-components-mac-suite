@@ -20,7 +20,11 @@ using namespace jl::plorg::settings;
 
 // Never destroyed: read from background queues, also while foobar2000 quits.
 JL_HIDDEN inline const std::shared_ptr<jl::SettingsStore> &sharedSettings() {
-    static const auto &store = *new std::shared_ptr<jl::SettingsStore>(jl::fb2kx::makeSettingsStore());
+    static const auto &store = *[] {
+        auto *made = new std::shared_ptr<jl::SettingsStore>(jl::fb2kx::makeSettingsStore());
+        jl::plorg::logLostMarks(**made, jl::fb2kx::makeConsoleLog("[Plorg]"));
+        return made;
+    }();
     return store;
 }
 JL_HIDDEN inline jl::SettingsStore &settingsStore() {
