@@ -1232,6 +1232,42 @@ int main() {
     CHECK_STR(prefsItemTitle(DisplayStylePrefsControl::Style, 1), "Rows (Experimental)", "Rows");
     CHECK_STR(prefsItemTitle(DisplayStylePrefsControl::Style, 2), "Grid (Prototype)", "Grid");
 
+    // --- The sheet's own state ---
+
+    g_context = "the Style pop-up's item";
+    for (std::size_t item = 0; item < kDisplayStylePrefsStyleCount; item++) {
+        CHECK(welcomeStyleItem(kDisplayStylePrefsStyles[item]) == item, "each style's own");
+    }
+    CHECK(!welcomeStyleItem(-1) && !welcomeStyleItem(3), "none for anything else");
+
+    g_context = "the sheet's state: the controls";
+    {
+        WelcomeSheetState state({7, 9, 9});
+        CHECK((state.values() == WelcomeValues{kDisplayStyleList, 1, 2}), "preselected as the controls can hold it");
+        CHECK(!state.chooseStyle(-1) && !state.chooseStyle(3) && !state.chooseSize(-1) && !state.chooseSize(3), "no such item");
+        CHECK((state.values() == WelcomeValues{kDisplayStyleList, 1, 2}), "and nothing changed");
+        CHECK(state.chooseSize(2) && state.values().rowSize == 2 && state.values().tileSize == 2, "List: the row size");
+        CHECK(state.chooseStyle(2) && state.chooseSize(0), "Grid, small");
+        CHECK((state.values() == WelcomeValues{kDisplayStyleGrid, 2, 0}), "Grid: the tile size, the row size kept");
+    }
+
+    g_context = "the sheet's state: one beginning and one end";
+    {
+        WelcomeSheetState state(WelcomeValues{});
+        CHECK(state.begin() && !state.begin(), "begun once");
+        CHECK(!state.takeAnswer(), "no answer yet");
+        CHECK(state.end(WelcomeOutcome::Done, WelcomeVia::Key) && state.ended(), "ended");
+        CHECK(!state.end(WelcomeOutcome::Closed, WelcomeVia::Window), "once");
+        CHECK(state.chooseStyle(1), "a pop-up moved after it");
+        const std::optional<WelcomeAnswer> answer = state.takeAnswer();
+        CHECK(answer && answer->outcome == WelcomeOutcome::Done && answer->via == WelcomeVia::Key &&
+                  answer->values == WelcomeValues{},
+              "the first end's answer, with the values of then");
+        CHECK(!state.takeAnswer(), "handed on once");
+        WelcomeSheetState early(WelcomeValues{});
+        CHECK(early.end(WelcomeOutcome::Skip, WelcomeVia::Button) && !early.begin(), "no beginning after the end");
+    }
+
     // --- What Done says (4.3, Z5) ---
 
     g_context = "Done's console words";
