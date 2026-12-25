@@ -1,8 +1,8 @@
 # The local art store
 
 Covers on the local disk, so that one seen before reaches the screen with nothing touching the network. Code:
-`core/simplaylist/ArtStore.{h,cpp}`, `Core/ArtImage.{h,mm}`, and the lane in `Core/AlbumArtCache.mm`. `docs/ART_LOADING.md` has the
-way from a draw to the store.
+`core/simplaylist/ArtStore.{h,cpp}`, the lane in `core/simplaylist/ArtCacheEngine.{h,cpp}`, and `Core/ArtImage.{h,mm}` for the pixels.
+`docs/ART_LOADING.md` has the way from a draw to the store.
 
 It's the component's second persistent store, after the layout files beside it, and it's a cache: anything wrong with a
 file is a miss, and a miss costs a fetch. 1.6.x ignores it ("Going back to 1.6.x"). Nothing else reads it.
@@ -11,7 +11,7 @@ file is a miss, and a miss costs a fetch. 1.6.x ignores it ("Going back to 1.6.x
 
 `<profile>/simplaylist_layout/art/<32 hex>.art`, flat, one file per cover. The name is the first 16 bytes of the SHA-256 of
 the key. The layout sweep leaves the directory alone, as its name isn't a GUID. The directory is excluded from backups each
-time it's made. A temp file is `<hex>.tmp`, and a clear leaves `art.trash.<pid>.<n>` beside it until it's deleted.
+time it's made. A temp file is `.jl-<random>.tmp`, or `<hex>.tmp` from an older version, and the sweep removes both. A clear leaves `art.trash.<pid>.<n>` beside the directory until it's deleted.
 
 | Offset | Size | Field |
 |---|---|---|
@@ -61,19 +61,18 @@ view comes over the network again. With the volume away those stay on placeholde
 | Queue | Width, QoS | Work | Can the volume block it? |
 |---|---|---|---|
 | Main | n/a | Memory lookups, the request queue, delivery, the notification | No |
-| Store lane: serial | 1, user-initiated | Every `ArtStore` call, hit decode, `decideArtAction`, `_checked`, `_coversRead`, `_seenThisSession`, `_rechecksWaiting` | No. It never calls the host for art |
-| `_loadQueue` | 8, user-initiated (`kArtLoadSlots.total`; overscan starts only while fewer than 4 are for keys not in view, and all 8 can be once a view is left) | First-sight fetch, encode, decode | Yes |
-| `_recheckQueue` | 1, utility | Recheck | Yes |
-| `ArtStore`'s deletes | any, utility | A clear's trash, a sweep's trash and evictions, polling the quit flag | No. It has no host call |
+| Store lane: serial | 1, user-initiated | Every `ArtStore` call, hit decode, `decideArtAction`, `m_checked`, `m_coversRead`, `m_seenThisSession`, `m_rechecksWaiting` | No. It never calls the host for art |
+| Load lane | 8, user-initiated (`kArtLoadSlots.total`; overscan starts only while fewer than 4 are for keys not in view, and all 8 can be once a view is left) | First-sight fetch, encode, decode | Yes |
+| Recheck lane | 1, utility | Recheck | Yes |
+| `ArtStore`'s deletes: serial | 1, utility | A clear's trash, a sweep's trash and evictions, polling the quit flag | No. It has no host call |
 
 Rules for whoever changes this:
 
 - **No hop to main captures a ticket.** A read's ticket is made on main, and the lane's block moves it to a recheck or lets it go. A
   recheck's answer keeps its ticket on the way to the lane, in case a mount means asking again, and gives it up there. A load's answer has none.
-- **A block can't capture a C++ reference.** It keeps the reference, and that dangles once the caller's gone. Copy first.
-- **`@autoreleasepool` around every `addOperationWithBlock:` and `cancelAllOperations`.** `Tests/ShutdownGateTests.mm` shows why.
-- **A suspended queue never gets round to a cancelled operation,** so cancelling has to resume it, or its block and its place in the
-  gate stay.
+- **A task takes copies.** A reference dangles once the caller's gone.
+- **Dropping what's queued destroys it at once,** and its place in the gate with it, which the wait at quit counts on. `ArtCacheEngineTests.cpp`
+  has a quit between any two steps. On the Mac each task runs in an autorelease pool of its own; `Tests/ShutdownGateTests.mm` shows why.
 - **Writes, flags, sweeps, clears and their deletes hold a `ShutdownGate::Entry`.** A refused entry skips the disk work.
 
 ## What happens
@@ -81,7 +80,7 @@ Rules for whoever changes this:
 **A hit.** Main marks the key and posts to the lane, at most 8 at once. The lane reads and decodes, and hops to main with no ticket,
 and main holds the image and tells the panels. If this session hasn't checked this cover, its ticket moves to a recheck.
 
-**A miss.** The lane adds the cover to `_checked`, and main lets it go to the workers, in view first. A worker fetches, hashes the bytes,
+**A miss.** The lane adds the cover to `m_checked`, and main lets it go to the workers, in view first. A worker fetches, hashes the bytes,
 encodes and decodes, then posts to the lane, which asks `decideArtAction` and writes, then hops to main. A failed write still
 delivers. Going through the lane means a read after it sees the write. There's one fetch out per cover: another size that misses waits for
 it, and is read again once it's back. A read that missed before the write is back on main before the load is, as the lane is serial and its
@@ -125,25 +124,25 @@ image that's Failed, not Not found, since a cover is there and can't be used, an
 aren't an image at all are the same as none from that source, so they're Not found only if the other source has nothing wrong either. A draw that leaves nothing counts as won't render, as a PNG cut in its first data chunk draws nothing with no error.
 So a cover like that costs a host call a minute while it's in view, as any error does, and a recheck of the same bytes as the row renders nothing.
 
-**A mount** forgets what's known about missing art in memory, and clears `_checked`. The store refills what it knows with no network, and
+**A mount** forgets what's known about missing art in memory, and clears `m_checked`. The store refills what it knows with no network, and
 what it doesn't gets asked. What's held stays, and a change of tags still reaches it: a recheck counts from when it starts, so one queued at
 a mount goes on as if nothing happened, and one in the host then is asked again, as a held cover won't be read again. A load from before a mount
 delivers and doesn't write.
 
-**A clear** stays gone, and it has a count of its own for that (`_clearEpoch`), which a read and a change of tags take when they're asked for, and a
+**A clear** stays gone, and it has a count of its own for that (`m_clearEpoch`), which a read and a change of tags take when they're asked for, and a
 recheck gets from them and keeps through a mount. From before a clear, a read or a change of tags queues no recheck, a recheck stops at its start, and
-nothing it found is written or asked again. A load carries no count: the clear moves the generation, so it doesn't write, and empties `_loads`, so it
+nothing it found is written or asked again. A load carries no count: the clear moves the generation, so it doesn't write, and empties `m_loads`, so it
 doesn't deliver. An abort isn't what decides: one that had finished and was waiting on the lane doesn't get one.
 
 **The volume gone.** Hits and stored no-art rows are unaffected, whatever UUID the playlist holds. A not-found with the track out of reach
 never changes a row. Unseen covers wait 60 s between tries while they're drawn.
 
-**Quit.** Queued loads and rechecks are cancelled, and the running ones get their aborts. Lane blocks return at once on the flag, giving up
+**Quit.** Queued loads and rechecks are dropped, and the running ones get their aborts. Lane blocks return at once on the flag, giving up
 their tickets. There's no flush: a cut-off write leaves a temp file, which the sweep removes. `on_quit` then waits up to 1 s for whoever is still in
 the host. The wait ends when the last one is out, so a quit with nothing out pays nothing. After the layout store's own wait of up to 300 ms, that's about 1.3 s on main at worst.
 
 A worker stuck in the kernel past that 1 s is the same risk as before, with at most 9 threads in the host: 8 loads (G2; 4 before it) plus 1 recheck,
-as suspending the recheck queue when a load starts doesn't stop the one running. A host call leaves at its next abort check, so only a kernel wait
+as suspending the recheck lane when a load starts doesn't stop the one running. A host call leaves at its next abort check, so only a kernel wait
 outlives the abort, and a stalled share stalls them all alike. It's also a wider risk than before the store: a settled panel used to have no worker
 out, and now has one in the host for as long as rechecks are queued. That backlog is about 18 s after unchecked covers come into view, and can reach
 about 36 s after a tag edit, with the 64 places a change has of its own. A recheck takes 143 ms on average and up to 547 ms at p90, hence the 1 s

@@ -1,7 +1,8 @@
 # Album art loading
 
-How a cover gets from the track to the screen. Code: `Core/AlbumArtCache.mm`, `Core/ArtRequestQueue.h`,
-`Core/ArtBudget.h`, `Core/ArtSize.h`, `Core/ArtNegatives.h`, and the Album Art part of
+How a cover gets from the track to the screen. Code, in `core/simplaylist`: `ArtCacheEngine.{h,cpp}`,
+`ArtFetch.{h,cpp}`, `ArtRequestQueue.h`, `ArtBudget.h`, `ArtSize.h`, `ArtNegatives.h`, and `fb2k/ArtHostTracks.cpp`, which asks
+the host. On the Mac `Core/AlbumArtCache.mm` puts them behind the class the panels use, with the Album Art part of
 `UI/SimPlaylistRowProvider.mm`, the panel's side, which was the controller's until phase 4. The local store has
 `docs/ART_STORE.md`. What the Rows and Grid display styles ask for is under "Sizes per display style".
 
@@ -193,7 +194,7 @@ in Rows and Grid is the style's own and ignores Album Art Size and Header Style.
   next plan for a while.
 - **Closing a panel removes its keys.** What's running runs on.
 - **Only main touches the queue, the budget, the image store and the negatives.** There's no lock. Only the lane touches
-  the store, `_checked`, `_coversRead`, `_seenThisSession` and `_rechecksWaiting`.
+  the store, `m_checked`, `m_coversRead`, `m_seenThisSession` and `m_rechecksWaiting`.
 
 ## When a track changes
 
@@ -202,8 +203,8 @@ be told apart from it. `+tracksDidChange:` takes it from there, on the lane, wit
 
 - **What counts.** `fromhook` false: with it true the file is as it was, and only what a title formats to has
   changed. At most 2,000 tracks: a longer change is skipped, and the next launch's recheck catches it.
-- **Which tracks count.** Those whose cover is in `_coversRead`, as every cover read or fetched this session is. A cover held
-  in memory isn't read again, so `_checked` can't say: a mount empties it, and a read with the queue full never gets in it.
+- **Which tracks count.** Those whose cover is in `m_coversRead`, as every cover read or fetched this session is. A cover held
+  in memory isn't read again, so `m_checked` can't say: a mount empties it, and a read with the queue full never gets in it.
   One not read yet will be rechecked at its first read anyway. Only a group's first track is ever asked about, so editing
   another track in the album changes nothing here.
 - **What happens.** A recheck: the host is asked in the background, and the same bytes end there, so a first read costs one
@@ -223,10 +224,10 @@ be told apart from it. `+tracksDidChange:` takes it from there, on the lane, wit
 
 ## Quit
 
-`stopLoadsForHostShutdown` cancels what's queued, loads and rechecks, empties the queue, and aborts everything out, off main.
-Each load's abort lives with its track in a `GateHeld`, owned by the worker's block. Main has only a weak
-pointer, so no hop to main holds a place in the gate. The block doing the aborts holds strong ones, so
-on_quit's wait covers it. A lane block returns at once on the flag, which gives up its ticket.
+`stopLoadsForHostShutdown` drops what's queued, loads and rechecks, empties the queue, and aborts everything out, off main.
+Each load's abort lives with its track in a `GateHeld`, owned by the worker's task. Main has only a weak
+pointer, so no hop to main holds a place in the gate. The task doing the aborts holds strong ones, so
+on_quit's wait covers it. A task on the lane returns at once on the flag, which gives up its ticket.
 
 ## Album colors (P13 S1, experimental)
 

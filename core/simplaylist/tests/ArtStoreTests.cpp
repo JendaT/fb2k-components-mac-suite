@@ -8,7 +8,7 @@
 //
 
 #include "TestHarness.h"
-#include "common/tests/Fakes.h"
+#include "SlashFiles.h"
 #include "simplaylist/ArtStore.h"
 
 #include <fstream>
@@ -38,7 +38,7 @@ ArtStore::Limits openLimits() {
 struct Box {
     std::shared_ptr<jl::ManualClock> clock = std::make_shared<jl::ManualClock>();
     std::shared_ptr<jl::ManualExecutor> executor = std::make_shared<jl::ManualExecutor>(clock);
-    std::shared_ptr<jl::MemoryFiles> files = std::make_shared<jl::MemoryFiles>(clock);
+    std::shared_ptr<SlashFiles> files = std::make_shared<SlashFiles>(clock);
     std::shared_ptr<Lines> log = std::make_shared<Lines>();
     jl::ShutdownGate gate;
     QuitGateOf<jl::ShutdownGate> quit{gate};
@@ -106,7 +106,7 @@ void testOldStore() {
         box.files->addFile(path, text);
         const std::string key = artStoreKey(f[0].c_str(), (uint32_t)std::stoul(f[1]));
         CHECK(key == f[2], "the key");
-        CHECK(box.store.pathForTesting(key) == path, "the file's name");
+        CHECK(SlashFiles::at(box.store.pathForTesting(key)) == path, "the file's name");
         bool corrupt = false;
         const std::optional<ArtEntry> entry = box.store.read(key, &corrupt);
         CHECK(entry && !corrupt, "it reads");

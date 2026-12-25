@@ -221,3 +221,12 @@ struct album_art_manager_v2 {
         return instance;
     }
 };
+
+// Named by core/fb2k/SdkServices.h, and used by nothing here.
+template <class T>
+using service_ptr_t = FakeServicePtr<T>;
+struct titleformat_object {
+    using ptr = FakeServicePtr<titleformat_object>;
+};
+struct visualisation_stream_v2 {};
+struct audio_chunk {};

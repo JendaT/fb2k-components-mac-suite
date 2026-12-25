@@ -8,7 +8,7 @@
 //  gate, so each runs in a process of its own: this binary again, with the case's name.
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkArt -DJL_OBJC_PREFIX=ArtTest
-// TEST_DEPS: src/Core/ArtImage.mm src/Core/SimPlaylistNotifications.mm src/UI/AlbumArtPlaceholder.mm
+// TEST_DEPS: src/Core/ArtPlatform.mm src/Core/ArtImage.mm ../../core/simplaylist/fb2k/ArtHostTracks.cpp src/Core/SimPlaylistNotifications.mm src/UI/AlbumArtPlaceholder.mm
 // TEST_DEPS: ../../shared/mac/MacFiles.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacClock.cpp ../../shared/mac/MacBridge.mm
 // TEST_FRAMEWORKS: AppKit CoreGraphics
 
@@ -20,6 +20,7 @@
 #import "../src/Core/ArtStorePlatform.h"
 #include "../src/Core/ShutdownGate.h"
 #include "../src/Integration/LayoutCache.h"
+#include "fb2k/SdkServices.h"
 #import "../src/UI/AlbumArtPlaceholder.h"
 #import "Bridge.h"
 #import "TestHarness.h"
@@ -111,6 +112,18 @@ int64_t configInt(const std::string &key, int64_t value) {
 }
 
 }  // namespace fake_art
+
+namespace {
+struct Console final : jl::Log {
+    std::string prefix;
+    void line(std::string_view text) override { fake_art::console(prefix + " " + std::string(text)); }
+};
+}  // namespace
+std::shared_ptr<jl::Log> jl::fb2kx::makeConsoleLog(const char *prefix) {
+    auto log = std::make_shared<Console>();
+    log->prefix = prefix;
+    return log;
+}
 
 namespace simplaylist::art {
 ArtStore &artStoreForTest() {

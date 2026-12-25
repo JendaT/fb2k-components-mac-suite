@@ -7,6 +7,7 @@
 
 #import "ArtImage.h"
 #import "ArtWashImage.h"
+#import "Bridge.h"
 
 namespace simplaylist::art {
 
@@ -41,19 +42,9 @@ NSSize SourceSize(NSImage *source) {
     return size;
 }
 
-// Whether a draw left any mark. A source cut short can report its size and then draw nothing at all, with no
-// error anywhere: a PNG cut in its first data chunk, a JPEG cut just after its headers. A cover is never wholly clear, and
-// this stops at its first pixel with anything in it.
-bool DrewAnything(NSBitmapImageRep *rep) {
-    const NSInteger alphaAt = (rep.bitmapFormat & NSBitmapFormatAlphaFirst) ? 0 : 3;
-    const unsigned char *row = rep.bitmapData;
-    if (!row) return false;
-    for (NSInteger y = 0; y < rep.pixelsHigh; y++, row += rep.bytesPerRow) {
-        for (NSInteger x = 0; x < rep.pixelsWide; x++) {
-            if (row[x * 4 + alphaAt] != 0) return true;
-        }
-    }
-    return false;
+ArtPixels PixelsOf(NSBitmapImageRep *rep) {
+    return {rep.bitmapData, rep.pixelsWide, rep.pixelsHigh, (size_t)rep.bytesPerRow,
+            (rep.bitmapFormat & NSBitmapFormatAlphaFirst) ? 0 : 3};
 }
 
 // Every failure path here fails *closed*: returning the source image instead would
@@ -95,7 +86,7 @@ NSImage *RenderToBitmap(NSImage *source, NSSize newSize) {
         [NSGraphicsContext restoreGraphicsState];
     }
 
-    if (!DrewAnything(rep)) return nil;
+    if (!artDrewAnything(PixelsOf(rep))) return nil;
 
     NSImage *resizedImage = [[NSImage alloc] initWithSize:newSize];
     [resizedImage addRepresentation:rep];
@@ -105,15 +96,7 @@ NSImage *RenderToBitmap(NSImage *source, NSSize newSize) {
 bool IsOpaque(NSBitmapImageRep *rep) {
     if (!rep.hasAlpha) return true;
     if (rep.samplesPerPixel != 4 || rep.bitsPerSample != 8 || rep.isPlanar) return false;
-    const NSInteger alphaAt = (rep.bitmapFormat & NSBitmapFormatAlphaFirst) ? 0 : 3;
-    const unsigned char *row = rep.bitmapData;
-    if (!row) return false;
-    for (NSInteger y = 0; y < rep.pixelsHigh; y++, row += rep.bytesPerRow) {
-        for (NSInteger x = 0; x < rep.pixelsWide; x++) {
-            if (row[x * 4 + alphaAt] != 255) return false;
-        }
-    }
-    return true;
+    return artIsOpaque(PixelsOf(rep));
 }
 
 }  // namespace
@@ -122,8 +105,7 @@ NSImage *artResize(NSImage *source, CGFloat maxSize) {
     @try {
         const NSSize size = SourceSize(source);
         if (size.width <= 0) return nil;
-        return RenderToBitmap(source, NSMakeSize(MAX(1.0, round(MIN(size.width, maxSize))),
-                                                 MAX(1.0, round(MIN(size.height, maxSize)))));
+        return RenderToBitmap(source, jl::cg(artSizeForPanel(jl::size(size), maxSize)));
     } @catch (NSException *) {
         return nil;
     }
@@ -133,8 +115,7 @@ NSImage *artForStore(NSImage *source) {
     @try {
         const NSSize size = SourceSize(source);
         if (size.width <= 0) return nil;
-        const CGFloat scale = MIN(1.0, kArtStorePixels / MAX(size.width, size.height));
-        return RenderToBitmap(source, NSMakeSize(MAX(1.0, round(size.width * scale)), MAX(1.0, round(size.height * scale))));
+        return RenderToBitmap(source, jl::cg(artSizeForStore(jl::size(size))));
     } @catch (NSException *) {
         return nil;
     }
@@ -150,12 +131,12 @@ NSData *artEncode(NSImage *resized, ArtKind *kindOut) {
             }
         }
         if (!rep) return nil;
-        const bool opaque = IsOpaque(rep);
-        NSData *encoded = opaque ? [rep representationUsingType:NSBitmapImageFileTypeJPEG
-                                                     properties:@{NSImageCompressionFactor: @0.9}]
-                                 : [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        const ArtKind kind = artKindFor(IsOpaque(rep));
+        NSData *encoded = kind == ArtKind::Jpeg ? [rep representationUsingType:NSBitmapImageFileTypeJPEG
+                                                                    properties:@{NSImageCompressionFactor: @(kArtJpegQuality)}]
+                                                : [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
         if (encoded.length == 0) return nil;
-        if (kindOut) *kindOut = opaque ? ArtKind::Jpeg : ArtKind::Png;
+        if (kindOut) *kindOut = kind;
         return encoded;
     } @catch (NSException *) {
         return nil;

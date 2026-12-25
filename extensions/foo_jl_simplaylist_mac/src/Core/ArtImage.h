@@ -2,7 +2,8 @@
 //  ArtImage.h
 //  foo_simplaylist_mac
 //
-//  A cover's pixels: sized, and encoded for the local store and back. AppKit only, and no SDK.
+//  A cover's pixels: sized, and encoded for the local store and back, at the sizes core/simplaylist/ArtImageRules.h gives.
+//  AppKit only, and no SDK.
 //
 //  All of these run off main. Each returns nil if it can't, and never hands back more pixels than it
 //  was asked for, which the byte budget relies on. A cover whose draw leaves nothing is one it can't.
@@ -15,23 +16,16 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "simplaylist/ArtStore.h"
+#include "simplaylist/ArtImageRules.h"
 #include "CoreNames.h"
 
 namespace simplaylist::art {
 
-// What the store holds of a cover, on its longer side. Nothing is decoded larger than this: a cover
-// drawn larger is drawn up.
-inline constexpr CGFloat kArtStorePixels = 512;
-
-// The decoded image, for a panel drawing at this many pixels (ArtSize.h). Each side is capped on its
-// own, so a cover that isn't square comes out stretched to the square every draw stretches it to anyway.
-// Kept in shape, a 2:1 cover at 128 px would be 128 x 64, and the draw would blow its short side up.
-// Nothing that keeps a cover's shape reads these images.
+// The decoded image, for a panel drawing at this many pixels (ArtSize.h), at artSizeForPanel: each side is capped on its
+// own.
 NSImage *artResize(NSImage *source, CGFloat maxSize);
 
-// What's encoded for the store: at most kArtStorePixels on its longer side, in its own shape. A later
-// reader could want that, and pixels stretched here couldn't be got back.
+// What's encoded for the store, at artSizeForStore: in the cover's own shape.
 NSImage *artForStore(NSImage *source);
 
 // JPEG at quality 0.9, or PNG if any pixel isn't opaque. nil on failure.
