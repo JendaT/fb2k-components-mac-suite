@@ -24,14 +24,13 @@
 //  Every directory is a fresh temp state (MockCliSupport), nothing real is
 //  touched.
 //
-// TEST_DEPS: src/Core/IntakeTagReview.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeTagReview.h"
+#include "intake/IntakeTagReview.h"
 #include "MockCliSupport.h"
 #include "JsonTestSupport.h"
 #include "TestHarness.h"

@@ -37,7 +37,7 @@
 //     close callback), the frame kept for the next window; while a write
 //     runs, only the picks it doesn't include are asked about.
 //
-// TEST_DEPS: src/UI/IntakeTagReviewWindow.mm src/Core/IntakeTagReview.mm
+// TEST_DEPS: src/UI/IntakeTagReviewWindow.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 // TEST_FRAMEWORKS: AppKit

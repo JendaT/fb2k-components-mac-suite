@@ -1,9 +1,9 @@
 //
-//  IntakeTagReview.mm
+//  IntakeTagReview.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeTagReview.h"
+#include "intake/IntakeTagReview.h"
 
 #include "common/Numbers.h"
 #include "common/Text.h"
@@ -16,7 +16,7 @@
 #include <iterator>
 #include <limits>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -460,8 +460,8 @@ const TagStoredChange *storedChange(const TagStoredChoices &c, const std::string
 
 // Text for the choices file. One that isn't UTF-8 is written empty.
 Json textJson(std::string_view value) {
-    std::string out = jl::text::isValidUtf8(value) ? std::string(value) : withStrayA9Replaced(value);
-    if (!jl::text::isValidUtf8(out)) out.clear();
+    std::string out = text::isValidUtf8(value) ? std::string(value) : withStrayA9Replaced(value);
+    if (!text::isValidUtf8(out)) out.clear();
     if (out.starts_with("\uFEFF")) out.erase(0, 3);
     return Json::string(std::move(out));
 }
@@ -902,7 +902,7 @@ std::string tagSourceLine(const TagRelease &r, TagSource source) {
     }
     line += name;
     if (s->search && s->hasDistance) {
-        line += ", a search match at distance " + jl::num::fixed(s->distance, 2).substr(0, 31);  // a distance is 0 to 1
+        line += ", a search match at distance " + num::fixed(s->distance, 2).substr(0, 31);  // a distance is 0 to 1
     }
     const size_t total = r.tracks.size();
     switch (*alignmentOf(r, source)) {
@@ -1347,7 +1347,7 @@ TagChoicesFile TagReviewModel::choicesFile() const {
                                    {"discogs", releaseId(release_.discogs.releaseId)}})},
         {"changes", Json::array(std::move(changes))},
     });
-    out.json = writeJson(root, {.keys = jl::JsonWriteOptions::Keys::Apple, .escapeSlashes = false});
+    out.json = writeJson(root, {.keys = JsonWriteOptions::Keys::Apple, .escapeSlashes = false});
     out.ok = true;
     return out;
 }
@@ -1444,7 +1444,7 @@ std::string tagRememberNamesText(const std::vector<std::string> &names) {
 }
 
 std::string tagElapsedText(double seconds) {
-    const std::int64_t total = seconds > 0 ? jl::num::toInt64(seconds) : 0;
+    const std::int64_t total = seconds > 0 ? num::toInt64(seconds) : 0;
     const std::int64_t h = total / 3600, m = (total / 60) % 60, s = total % 60;
     return h > 0 ? std::to_string(h) + ":" + twoDigits(m) + ":" + twoDigits(s) : std::to_string(m) + ":" + twoDigits(s);
 }
@@ -1521,4 +1521,4 @@ TagPreview tagPreview(const TagApplyReply &reply, const TagRelease &release) {
     return p;
 }
 
-} // namespace intake
+JL_COMPONENT_END

@@ -10,7 +10,7 @@
 #include "../src/Core/IntakeAutoScanResult.h"
 #include "../src/Core/IntakeExecuteTracker.h"
 #include "../src/Core/IntakeSetupModel.h"
-#include "../src/Core/IntakeTagReview.h"
+#include "intake/IntakeTagReview.h"
 #include "../src/Core/IntakeNames.h"
 #include "intake/tests/ReplyDumps.h"
 

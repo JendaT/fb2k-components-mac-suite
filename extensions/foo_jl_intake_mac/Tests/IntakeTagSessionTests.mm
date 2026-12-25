@@ -36,7 +36,7 @@
 //     Preview and Pick all better by --release-dir without --offline, and
 //     the id with --offline after a write.
 //
-// TEST_DEPS: src/UI/IntakeTagSession.mm src/UI/IntakeTagReviewWindow.mm src/Core/IntakeTagReview.mm
+// TEST_DEPS: src/UI/IntakeTagSession.mm src/UI/IntakeTagReviewWindow.mm
 // TEST_DEPS: src/Core/IntakeTagFlowRules.mm src/Core/IntakeTagWriteRun.mm
 // TEST_DEPS: src/Core/IntakeCliRunner.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm

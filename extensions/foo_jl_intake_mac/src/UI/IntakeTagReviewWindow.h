@@ -76,7 +76,8 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include "../Core/IntakeTagReview.h"
+#include "intake/IntakeTagReview.h"
+#include "../Core/IntakeNames.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

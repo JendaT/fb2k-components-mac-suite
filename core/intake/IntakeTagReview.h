@@ -64,7 +64,7 @@
 
 #pragma once
 
-#import <Foundation/Foundation.h>
+#include "common/Base.h"
 
 #include <cstddef>
 #include <map>
@@ -74,12 +74,11 @@
 #include <utility>
 #include <vector>
 
-#include "IntakeNames.h"
 #include "common/Json.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 using TagValue = std::vector<std::string>;
 
@@ -141,7 +140,7 @@ struct TagFieldRow {
     bool writable = true;                  // track rows: the file takes writes
 
     bool album() const { return path.empty(); }
-    const TagCandidate *_Nullable candidate(TagSource source) const;
+    const TagCandidate *candidate(TagSource source) const;
 };
 
 struct TagTrack {
@@ -151,7 +150,7 @@ struct TagTrack {
     bool writable = true;
     std::string notWritableReason;
     std::vector<TagFieldRow> fields;
-    const TagFieldRow *_Nullable field(std::string_view name) const;
+    const TagFieldRow *field(std::string_view name) const;
 };
 
 struct TagAlternative {
@@ -208,8 +207,8 @@ struct TagRelease {
     bool recoveryPending = false;
     bool writeInProgress = false;
 
-    const TagFieldRow *_Nullable row(std::string_view path, std::string_view field) const;
-    const TagTrack *_Nullable trackAt(std::string_view path) const;
+    const TagFieldRow *row(std::string_view path, std::string_view field) const;
+    const TagTrack *trackAt(std::string_view path) const;
 };
 
 // Which entry of the array to take: by id when set, else by release dir
@@ -341,7 +340,7 @@ struct TagNewValueCell {
     bool check = false;    // marked by a merge
     std::string tooltip;
 };
-TagNewValueCell tagNewValueCell(const TagPick *_Nullable pick);
+TagNewValueCell tagNewValueCell(const TagPick *pick);
 std::string tagPickCheckText(const TagPick &pick);
 
 enum class TagPickStatus { Ok, NoSuchRow, NotWritable, NoCandidate, Disabled };
@@ -404,7 +403,7 @@ public:
 
     const TagRelease &release() const { return release_; }
     const std::map<Key, TagPick> &picks() const { return picks_; }
-    const TagPick *_Nullable pick(std::string_view path, std::string_view field) const;
+    const TagPick *pick(std::string_view path, std::string_view field) const;
 
     bool picksEnabled() const { return !release_.recoveryPending; }
     TagPickStatus pickCandidate(std::string_view path, std::string_view field, TagSource source);
@@ -483,6 +482,6 @@ struct TagPreview {
 };
 TagPreview tagPreview(const TagApplyReply &reply, const TagRelease &release);
 
-} // namespace intake
+JL_COMPONENT_END
 
 NS_ASSUME_NONNULL_END

@@ -76,7 +76,7 @@
 #include "../Core/IntakeCliRunner.h"
 #include "../Core/IntakeNames.h"
 #include "../Core/IntakeTagFlowRules.h"
-#include "../Core/IntakeTagReview.h"
+#include "intake/IntakeTagReview.h"
 #include "IntakeTagReviewWindow.h"
 
 NS_ASSUME_NONNULL_BEGIN

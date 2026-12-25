@@ -20,7 +20,6 @@
 //     target folder change);
 //   - Apply blocked by status, the choices file name, write and sweep.
 //
-// TEST_DEPS: src/Core/IntakeTagReview.mm
 // TEST_DEPS: src/Core/IntakeExecuteTracker.mm src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm

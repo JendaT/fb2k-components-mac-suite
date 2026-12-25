@@ -1,6 +1,6 @@
 //
-//  IntakeTagReviewTests.mm
-//  foo_jl_intake_mac
+//  IntakeTagReviewTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeTagReview (tag plan Part 1, step 2): the `tags`
 //  reply parsed into album rows, track rows and source columns; the groups
@@ -9,22 +9,16 @@
 //  choices; the choices file; Apply's title and state; the undo list.
 //  Synthetic data only.
 //
-//  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
-//
-// TEST_DEPS: src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeTagReview.h"
-#include "JsonTestSupport.h"
-#include "TestHarness.h"
+#include "intake/IntakeTagReview.h"
+#include "intake/tests/EditableJson.h"
+#include "intake/tests/Suite.h"
 
 #include <string>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
+using jl::Json;
 
 namespace {
 
@@ -103,41 +97,45 @@ const char *kFixture = R"JSON([{
   "issues": ["discogs_offline_miss", "beets_error: fixture"]
 }])JSON";
 
-id json(const char *text) {
-    NSData *bytes = [NSData dataWithBytes:text length:strlen(text)];
-    return [NSJSONSerialization JSONObjectWithData:bytes options:NSJSONReadingMutableContainers error:nil];
+std::string twoDigits(int n) {
+    return (n < 10 ? "0" : "") + std::to_string(n);
 }
 
-NSMutableArray *fixture() {
-    return json(kFixture);
+Editable fixture() {
+    return jsonText(kFixture);
 }
 
-NSMutableDictionary *entry(NSMutableArray *data) {
+Editable &entry(Editable &data) {
     return data[0];
 }
 
-TagRelease parsed(NSMutableArray *data, const char *id = "itk_000a0003") {
-    TagsParseResult r = parseTagsReply(jsonOf(data), TagReleaseRef{id, ""});
+TagRelease parsed(const Editable &data, const char *id = "itk_000a0003") {
+    TagsParseResult r = parseTagsReply(data, TagReleaseRef{id, ""});
     if (!r.ok) printf("  parse failed: %s\n", r.error.c_str());
     return r.release;
 }
 
-NSMutableDictionary *albumField(NSMutableArray *data, NSString *field) {
-    for (NSMutableDictionary *a in entry(data)[@"album"]) {
-        if ([a[@"field"] isEqualToString:field]) return a;
+Editable &fieldOf(Editable &rows, std::string_view field) {
+    for (Editable &row : rows.items()) {
+        if (row["field"].is(field)) return row;
     }
-    return nil;
+    return rows["no such field"];
 }
 
-NSMutableDictionary *trackField(NSMutableArray *data, NSUInteger track, NSString *field) {
-    for (NSMutableDictionary *f in entry(data)[@"tracks"][track][@"fields"]) {
-        if ([f[@"field"] isEqualToString:field]) return f;
-    }
-    return nil;
+Editable &albumField(Editable &data, std::string_view field) {
+    return fieldOf(entry(data)["album"], field);
 }
 
-NSDictionary *choicesJson(const TagChoicesFile &file) {
-    return json(file.json.c_str());
+Editable &trackField(Editable &data, int track, std::string_view field) {
+    return fieldOf(entry(data)["tracks"][track]["fields"], field);
+}
+
+Editable choicesJson(const TagChoicesFile &file) {
+    return jsonText(file.json);
+}
+
+bool equals(const Editable &value, std::string_view text) {
+    return Json(value) == Json(jsonText(text));
 }
 
 const std::string kT1 = "01 one.flac", kT2 = "02 Two.flac", kT3 = "03 Three.m4a";
@@ -146,7 +144,7 @@ const std::string kT1 = "01 one.flac", kT2 = "02 Two.flac", kT3 = "03 Three.m4a"
 
 static void testParse() {
     g_context = "parse";
-    TagsParseResult r = parseTagsReply(jsonOf(fixture()), TagReleaseRef{"itk_000a0003", ""});
+    TagsParseResult r = parseTagsReply(fixture(), TagReleaseRef{"itk_000a0003", ""});
     CHECK(r.ok && r.skipped == 0, "the fixture parses whole");
     const TagRelease &t = r.release;
     CHECK(t.id == "itk_000a0003" && t.status == "proposed" && t.releaseDir.empty() &&
@@ -180,13 +178,13 @@ static void testParse() {
 
     // Errors and entry selection.
     struct Bad {
-        id data;
+        Editable data;
         TagReleaseRef ref;
         const char *what;
     } bad[] = {
-        {nil, {"itk_000a0003", ""}, "nil data"},
-        {[NSNull null], {"itk_000a0003", ""}, "null data"},
-        {@{}, {"itk_000a0003", ""}, "an object, not an array"},
+        {Json(), {"itk_000a0003", ""}, "no data"},
+        {nullptr, {"itk_000a0003", ""}, "null data"},
+        {jsonText("{}"), {"itk_000a0003", ""}, "an object, not an array"},
         {fixture(), {"itk_000a0004", ""}, "no entry for the id"},
     };
     int refused = 0;
@@ -196,34 +194,34 @@ static void testParse() {
         else printf("  not refused: %s\n", b.what);
     }
     CHECK_EQ(refused, 4, "unusable data and a missing entry are errors");
-    NSMutableArray *twice = fixture();
-    [twice addObject:[entry(fixture()) mutableCopy]];
-    TagsParseResult dup = parseTagsReply(jsonOf(twice), TagReleaseRef{"itk_000a0003", ""});
+    Editable twice = fixture();
+    twice.add(twice[0]);
+    TagsParseResult dup = parseTagsReply(twice, TagReleaseRef{"itk_000a0003", ""});
     CHECK(!dup.ok && dup.error.find("2 entries") != std::string::npos, "two entries for one id: an error");
-    NSMutableArray *noFrom = fixture();
-    [entry(noFrom) removeObjectForKey:@"files_from"];
-    CHECK(!parseTagsReply(jsonOf(noFrom), TagReleaseRef{"itk_000a0003", ""}).ok, "an entry without files_from: an error");
-    NSMutableArray *noTracks = fixture();
-    entry(noTracks)[@"tracks"] = [NSNull null];
-    CHECK(!parseTagsReply(jsonOf(noTracks), TagReleaseRef{"itk_000a0003", ""}).ok, "an entry without tracks: an error");
+    Editable noFrom = fixture();
+    entry(noFrom).remove("files_from");
+    CHECK(!parseTagsReply(noFrom, TagReleaseRef{"itk_000a0003", ""}).ok, "an entry without files_from: an error");
+    Editable noTracks = fixture();
+    entry(noTracks)["tracks"] = nullptr;
+    CHECK(!parseTagsReply(noTracks, TagReleaseRef{"itk_000a0003", ""}).ok, "an entry without tracks: an error");
 
-    NSMutableArray *placed = fixture();
-    entry(placed)[@"release_dir"] = @"/volume1/music/music.hq/Fixture Artist/Fixture Album";
-    entry(placed)[@"id"] = [NSNull null];
-    [placed addObject:[entry(fixture()) mutableCopy]];
+    Editable placed = fixture();
+    entry(placed)["release_dir"] = "/volume1/music/music.hq/Fixture Artist/Fixture Album";
+    entry(placed)["id"] = nullptr;
+    placed.add(fixture()[0]);
     TagsParseResult byDir =
-        parseTagsReply(jsonOf(placed), TagReleaseRef{"", "/volume1/music/music.hq/Fixture Artist/./Fixture Album/"});
+        parseTagsReply(placed, TagReleaseRef{"", "/volume1/music/music.hq/Fixture Artist/./Fixture Album/"});
     CHECK(byDir.ok && byDir.release.id.empty() && !byDir.release.releaseDir.empty(),
           "by release dir: the entry whose release_dir matches, compared lexically");
-    NSMutableArray *single = fixture();
-    TagsParseResult fallback = parseTagsReply(jsonOf(single), TagReleaseRef{"", "/volume1/music/elsewhere"});
+    Editable single = fixture();
+    TagsParseResult fallback = parseTagsReply(single, TagReleaseRef{"", "/volume1/music/elsewhere"});
     CHECK(fallback.ok, "by release dir with no match: the only entry");
 
     // Malformed parts are skipped and counted, never fatal.
-    NSMutableArray *rough = fixture();
-    [albumField(rough, @"DATE")[@"candidates"] addObject:@{@"source" : @"mb", @"value" : @"not a list"}];
-    [entry(rough)[@"tracks"] addObject:@{@"path" : @"01 one.flac", @"fields" : @[]}];
-    TagsParseResult skipped = parseTagsReply(jsonOf(rough), TagReleaseRef{"itk_000a0003", ""});
+    Editable rough = fixture();
+    albumField(rough, "DATE")["candidates"].add(jsonText(R"({"source": "mb", "value": "not a list"})"));
+    entry(rough)["tracks"].add(jsonText(R"({"path": "01 one.flac", "fields": []})"));
+    TagsParseResult skipped = parseTagsReply(rough, TagReleaseRef{"itk_000a0003", ""});
     CHECK(skipped.ok && skipped.skipped == 2 && skipped.release.tracks.size() == 3,
           "a malformed candidate and a duplicate track path: skipped and counted");
 }
@@ -251,24 +249,23 @@ static void testLayout() {
           "IDs: the two album ids, then a MUSICBRAINZ_TRACKID row per track labelled like its group");
     CHECK(!groups[1].collapsed, "three tracks: groups open");
 
-    NSMutableArray *big = fixture();
-    NSMutableArray *tracks = entry(big)[@"tracks"];
-    NSDictionary *proto = tracks[0];
-    [tracks removeAllObjects];
+    Editable big = fixture();
+    std::vector<Editable> &tracks = entry(big)["tracks"].items();
+    tracks.resize(1);
+    for (int i = 2; i <= 31; i++) tracks.push_back(tracks[0]);
     for (int i = 1; i <= 31; i++) {
-        NSMutableDictionary *t2 = [proto mutableCopy];
-        t2[@"path"] = [NSString stringWithFormat:@"%02d.flac", i];
-        t2[@"track"] = @(i);
-        [tracks addObject:t2];
+        tracks[size_t(i - 1)]["path"] = twoDigits(i) + ".flac";
+        tracks[size_t(i - 1)]["track"] = i;
     }
-    entry(big)[@"not_writable"] = @[];
+    entry(big)["not_writable"] = jsonText("[]");
     std::vector<TagGroup> many = tagGroups(parsed(big));
     CHECK(many.size() == 33 && many[1].collapsed && many[31].collapsed, "above 30 tracks the track groups start collapsed");
 
     TagColumns c = tagColumns(t);
     CHECK(c.currentTitle == "Tidal" && c.mb && c.discogs && c.canonical, "every column; Current titled Tidal");
-    NSMutableArray *plain = fixture();
-    entry(plain)[@"sources"] = [@[ @{@"key" : @"current", @"label" : [NSNull null]}, @{@"key" : @"mb", @"release_id" : [NSNull null], @"alternatives" : @[]} ] mutableCopy];
+    Editable plain = fixture();
+    entry(plain)["sources"] = jsonText(
+        R"([{"key": "current", "label": null}, {"key": "mb", "release_id": null, "alternatives": []}])");
     TagColumns p = tagColumns(parsed(plain));
     CHECK(p.currentTitle == "Current" && p.mb && !p.discogs && !p.canonical, "absent sources hide their columns");
 }
@@ -411,17 +408,17 @@ static void testHeader() {
     CHECK(lines == std::vector<std::string>({"Discogs: not in the cache yet", "beets_error: fixture"}),
           "issues as grey lines, unknown as given");
 
-    NSMutableArray *none = fixture();
-    entry(none)[@"sources"][1][@"release_id"] = [NSNull null];
+    Editable none = fixture();
+    entry(none)["sources"][1]["release_id"] = nullptr;
     CHECK(tagSourceLine(parsed(none), TagSource::Mb) == "MusicBrainz: no release taken; 2 alternatives",
           "a search with hits but no release");
-    NSMutableArray *bare = fixture();
-    albumField(bare, @"ALBUMARTIST")[@"current"] = [@[] mutableCopy];
-    albumField(bare, @"ALBUM")[@"current"] = [@[] mutableCopy];
+    Editable bare = fixture();
+    albumField(bare, "ALBUMARTIST")["current"] = jsonText("[]");
+    albumField(bare, "ALBUM")["current"] = jsonText("[]");
     CHECK(tagReleaseTitle(parsed(bare)) == "Fixture Artist; Guest \xE2\x80\x93 Fixture Album",
           "no album tags: the first track's artist and the folder name");
-    NSMutableArray *lib = fixture();
-    entry(lib)[@"files_from"] = @"library";
+    Editable lib = fixture();
+    entry(lib)["files_from"] = "library";
     CHECK(tagFilesFromLine(parsed(lib)) == "Read from the library files", "files_from library");
 }
 
@@ -487,9 +484,9 @@ static void testPicks() {
     CHECK(m.planColumn(TagSource::Mb, "ALBUM").paths.empty(), "no column action on an album field");
 
     // A worse pick.
-    NSMutableArray *worse = fixture();
-    [trackField(worse, 0, @"TITLE")[@"candidates"] addObject:[@{@"source" : @"canonical", @"value" : @[ @"on" ], @"hint" : @"worse",
-                                                                 @"reasons" : @[ @"removes_text" ], @"agree" : @[ @"canonical" ]} mutableCopy]];
+    Editable worse = fixture();
+    trackField(worse, 0, "TITLE")["candidates"].add(jsonText(
+        R"({"source": "canonical", "value": ["on"], "hint": "worse", "reasons": ["removes_text"], "agree": ["canonical"]})"));
     TagReviewModel w;
     w.open(parsed(worse));
     w.pickCandidate(kT1, "TITLE", TagSource::Canonical);
@@ -497,8 +494,8 @@ static void testPicks() {
           "a worse pick: marked and counted");
 
     // recovery_pending: picks disabled.
-    NSMutableArray *owed = fixture();
-    [entry(owed)[@"issues"] addObject:@"recovery_pending"];
+    Editable owed = fixture();
+    entry(owed)["issues"].add("recovery_pending");
     TagReviewModel r;
     r.open(parsed(owed));
     CHECK(!r.picksEnabled() && r.pickCandidate(kT1, "TITLE", TagSource::Mb) == TagPickStatus::Disabled &&
@@ -511,7 +508,7 @@ static void testAllBetter() {
     TagReviewModel m;
     m.open(parsed(fixture()));
     m.pickCandidate("", "DATE", TagSource::Discogs);  // picked first: kept
-    id reply = json(R"JSON({"id": "itk_000a0003", "root_path": "/r", "release_dir": null, "mode": "stored", "recovered": null,
+    const Editable reply = jsonText(R"JSON({"id": "itk_000a0003", "root_path": "/r", "release_dir": null, "mode": "stored", "recovered": null,
       "applied": [
         {"path": "01 one.flac", "field": "TITLE", "scope": "track", "before": ["one"], "after": ["One"], "source": "mb"},
         {"path": "01 one.flac", "field": "ALBUM", "scope": "album", "before": ["Fixture Album"], "after": ["Fixture Album"], "source": "mb"},
@@ -527,7 +524,7 @@ static void testAllBetter() {
         {"path": null, "field": "DATE", "scope": "album", "reason": "weak_match"},
         {"path": "03 Three.m4a", "field": "TITLE", "scope": "track", "reason": "not_writable"}],
       "target_path": null, "replaced_spellings": [], "undo_id": null, "issues": []})JSON");
-    TagApplyReply dry = parseTagApplyReply(jsonOf(reply));
+    TagApplyReply dry = parseTagApplyReply(reply);
     CHECK(dry.ok && dry.applied.size() == 9 && dry.skipped.size() == 3 && dry.skipped[1].pathNull, "the dry run parses");
     TagAllBetterResult r = m.applyAllBetter(dry);
     CHECK(r.added == 4 && r.alreadyPicked == 1 && r.notFolded == 1, "4 added, DATE kept, LABEL not folded (rows disagree)");
@@ -564,11 +561,11 @@ static void testMerge() {
     m.pickCandidate("", "LABEL", TagSource::Discogs);       // discogs drops its value
     m.pickCandidate(kT1, "MUSICBRAINZ_TRACKID", TagSource::Mb);  // the file leaves the release
     m.pickTyped(kT2, "ARTIST", "Typed Artist");             // typed: unchanged
-    NSMutableArray *next = fixture();
-    trackField(next, 1, @"TITLE")[@"candidates"][0][@"value"] = [@[ @"Two (Remastered)" ] mutableCopy];
-    albumField(next, @"DATE")[@"current"][0][@"value"] = [@[ @"2000" ] mutableCopy];
-    albumField(next, @"LABEL")[@"candidates"] = [@[] mutableCopy];
-    [trackField(next, 0, @"MUSICBRAINZ_TRACKID") setObject:@"MUSICBRAINZ_TRACKID_GONE" forKey:@"field"];
+    Editable next = fixture();
+    trackField(next, 1, "TITLE")["candidates"][0]["value"] = jsonText(R"(["Two (Remastered)"])");
+    albumField(next, "DATE")["current"][0]["value"] = jsonText(R"(["2000"])");
+    albumField(next, "LABEL")["candidates"] = jsonText("[]");
+    trackField(next, 0, "MUSICBRAINZ_TRACKID")["field"] = "MUSICBRAINZ_TRACKID_GONE";
     TagMergeSummary s = m.merge(parsed(next));
     CHECK(s.kept == 6 && s.dropped == 0 && s.marked == 4, "every pick kept, four marked");
     struct Want {
@@ -607,43 +604,30 @@ static void testMerge() {
     off.open(parsed(fixture()));
     off.pickCandidate(kT2, "TITLE", TagSource::Mb);
     off.pickCandidate("", "LABEL", TagSource::Discogs);
-    NSMutableArray *offline = fixture();
-    NSMutableArray *sources = [NSMutableArray array];
-    for (NSDictionary *src in entry(offline)[@"sources"]) {
-        if (![src[@"key"] isEqual:@"mb"] && ![src[@"key"] isEqual:@"discogs"]) [sources addObject:src];
-    }
-    entry(offline)[@"sources"] = sources;
-    for (NSMutableDictionary *a in entry(offline)[@"album"]) {
-        NSMutableArray *keep = [NSMutableArray array];
-        for (NSDictionary *c in a[@"candidates"]) {
-            if (![c[@"source"] isEqual:@"mb"] && ![c[@"source"] isEqual:@"discogs"]) [keep addObject:c];
-        }
-        a[@"candidates"] = keep;
-    }
-    for (NSMutableDictionary *t in entry(offline)[@"tracks"]) {
-        for (NSMutableDictionary *f in t[@"fields"]) {
-            NSMutableArray *keep = [NSMutableArray array];
-            for (NSDictionary *c in f[@"candidates"]) {
-                if (![c[@"source"] isEqual:@"mb"] && ![c[@"source"] isEqual:@"discogs"]) [keep addObject:c];
-            }
-            f[@"candidates"] = keep;
-        }
+    Editable offline = fixture();
+    const auto withoutLookups = [](Editable &list, std::string_view key) {
+        std::erase_if(list.items(), [&](Editable &each) { return each[key].is("mb") || each[key].is("discogs"); });
+    };
+    withoutLookups(entry(offline)["sources"], "key");
+    for (Editable &a : entry(offline)["album"].items()) withoutLookups(a["candidates"], "source");
+    for (Editable &t : entry(offline)["tracks"].items()) {
+        for (Editable &f : t["fields"].items()) withoutLookups(f["candidates"], "source");
     }
     TagMergeSummary offSummary = off.merge(parsed(offline));
     CHECK(offSummary.marked == 0 && off.pick(kT2, "TITLE")->check == TagPickCheck::None &&
               off.pick("", "LABEL")->check == TagPickCheck::None,
           "an offline re-read marks no lookup pick");
-    NSMutableArray *online = fixture();
-    trackField(online, 1, @"TITLE")[@"candidates"][0][@"value"] = [@[ @"Two (Remastered)" ] mutableCopy];
+    Editable online = fixture();
+    trackField(online, 1, "TITLE")["candidates"][0]["value"] = jsonText(R"(["Two (Remastered)"])");
     off.merge(parsed(online));
     CHECK(off.pick(kT2, "TITLE")->check == TagPickCheck::SourceChanged && off.pick("", "LABEL")->check == TagPickCheck::None,
           "the lookup's reply after it compares with the value the pick was made against");
 
     // Placement: the same relative paths in the library.
-    NSMutableArray *placed = fixture();
-    entry(placed)[@"files_from"] = @"library";
-    entry(placed)[@"status"] = @"placed";
-    entry(placed)[@"release_dir"] = @"/volume1/music/music.hq/Fixture Artist/Fixture Album";
+    Editable placed = fixture();
+    entry(placed)["files_from"] = "library";
+    entry(placed)["status"] = "placed";
+    entry(placed)["release_dir"] = "/volume1/music/music.hq/Fixture Artist/Fixture Album";
     TagReviewModel carry;
     carry.open(parsed(fixture()));
     carry.pickCandidate(kT1, "TITLE", TagSource::Mb);
@@ -654,11 +638,12 @@ static void testMerge() {
           "Reopen: picks carried across placement by (path, field), marked for checking");
     CHECK(carry.applyState().title == "Write tags" && carry.applyState().enabled, "Apply now reads Write tags");
     TagChoicesFile file = carry.choicesFile();
-    CHECK(file.ok && [choicesJson(file)[@"files_from"] isEqual:@"library"], "the choices file names the library files");
+    CHECK(file.ok && choicesJson(file)["files_from"].is("library"), "the choices file names the library files");
 
     // The file stops taking writes.
-    NSMutableArray *locked = fixture();
-    entry(locked)[@"not_writable"] = [@[ @{@"path" : @"01 one.flac", @"reason" : @"unreadable"}, @{@"path" : @"03 Three.m4a", @"reason" : @"fsha1_key"} ] mutableCopy];
+    Editable locked = fixture();
+    entry(locked)["not_writable"] = jsonText(
+        R"([{"path": "01 one.flac", "reason": "unreadable"}, {"path": "03 Three.m4a", "reason": "fsha1_key"}])");
     TagReviewModel nw;
     nw.open(parsed(fixture()));
     nw.pickCandidate(kT1, "TITLE", TagSource::Mb);
@@ -676,8 +661,8 @@ static void testMerge() {
 
 static void testStoredChoices() {
     g_context = "stored";
-    NSMutableArray *data = fixture();
-    entry(data)[@"choices"] = json(R"JSON({"made_at": "2026-12-09T10:00:00", "by": "user",
+    Editable data = fixture();
+    entry(data)["choices"] = jsonText(R"JSON({"made_at": "2026-12-09T10:00:00", "by": "user",
       "releases": {"mb": "aaaaaaaa-1111-2222-3333-444444444444", "discogs": null}, "applied_at": null,
       "changes": [{"path": "01 one.flac", "field": "TITLE", "source": "mb", "value": ["One"], "expect": ["one"]},
                   {"path": null, "field": "ALBUM", "source": "user", "value": ["Fixture Album"],
@@ -705,14 +690,14 @@ static void testStoredChoices() {
 
     // Store: applied rows mark the picks; then the re-read holds them.
     m.pickCandidate(kT2, "TITLE", TagSource::Mb);
-    TagApplyReply stored = parseTagApplyReply(jsonOf(json(R"JSON({"mode": "stored", "applied": [
+    TagApplyReply stored = parseTagApplyReply(jsonText(R"JSON({"mode": "stored", "applied": [
         {"path": "02 Two.flac", "field": "TITLE", "scope": "track", "before": ["Two"], "after": ["Two (Remix)"], "source": "mb"},
         {"path": "01 one.flac", "field": "ALBUM", "scope": "album", "before": ["Fixture Album"], "after": ["Fixture Album"], "source": "user"}],
-      "skipped": []})JSON")));
+      "skipped": []})JSON"));
     m.markApplied(stored);
     CHECK(!m.hasUnappliedPicks(), "after the store nothing is unapplied");
-    NSMutableArray *after = fixture();
-    entry(after)[@"choices"] = json(R"JSON({"made_at": "2026-12-09T10:05:00", "by": "user", "releases": {"mb": null, "discogs": null},
+    Editable after = fixture();
+    entry(after)["choices"] = jsonText(R"JSON({"made_at": "2026-12-09T10:05:00", "by": "user", "releases": {"mb": null, "discogs": null},
       "applied_at": null, "changes": [
         {"path": "02 Two.flac", "field": "TITLE", "source": "mb", "value": ["Two (Remix)"], "expect": ["Two"]},
         {"path": null, "field": "ALBUM", "source": "user", "value": ["Fixture Album"], "expect": []}]})JSON");
@@ -726,9 +711,9 @@ static void testStoredChoices() {
           "after Clear: stored picks dropped, the unapplied one kept");
 
     // Stale choices: loaded and marked; the header says so.
-    NSMutableArray *stale = fixture();
-    entry(stale)[@"choices"] = [entry(data)[@"choices"] mutableCopy];
-    entry(stale)[@"choices"][@"stale"] = @YES;
+    Editable stale = fixture();
+    entry(stale)["choices"] = entry(data)["choices"];
+    entry(stale)["choices"]["stale"] = true;
     TagReviewModel st;
     TagMergeSummary ss = st.open(parsed(stale));
     CHECK(ss.added == 2 && ss.marked == 2 && st.pick(kT1, "TITLE")->check == TagPickCheck::StaleChoices,
@@ -737,27 +722,27 @@ static void testStoredChoices() {
     CHECK(!lines.empty() && lines.back() == kTagStaleChoicesLine, "and the header line says so");
 
     // Written choices (applied_at) are not loaded; a library write drops applied picks.
-    NSMutableArray *written = fixture();
-    entry(written)[@"choices"] = [entry(data)[@"choices"] mutableCopy];
-    entry(written)[@"choices"][@"applied_at"] = @"2026-12-09T11:00:00";
+    Editable written = fixture();
+    entry(written)["choices"] = entry(data)["choices"];
+    entry(written)["choices"]["applied_at"] = "2026-12-09T11:00:00";
     TagReviewModel wr;
     CHECK(wr.open(parsed(written)).added == 0 && wr.picks().empty(), "choices execute wrote are not picks");
 
-    NSMutableArray *lib = fixture();
-    entry(lib)[@"files_from"] = @"library";
+    Editable lib = fixture();
+    entry(lib)["files_from"] = "library";
     TagReviewModel lw;
     lw.open(parsed(lib));
     lw.pickCandidate(kT1, "TITLE", TagSource::Mb);
     lw.pickCandidate(kT2, "TITLE", TagSource::Mb);
-    TagApplyReply wrote = parseTagApplyReply(jsonOf(json(R"JSON({"mode": "written", "applied": [
+    TagApplyReply wrote = parseTagApplyReply(jsonText(R"JSON({"mode": "written", "applied": [
         {"path": "01 one.flac", "field": "TITLE", "scope": "track", "before": ["one"], "after": ["One"], "source": "mb"}],
-      "skipped": [{"path": "02 Two.flac", "field": "TITLE", "scope": "track", "reason": "conflict"}]})JSON")));
+      "skipped": [{"path": "02 Two.flac", "field": "TITLE", "scope": "track", "reason": "conflict"}]})JSON"));
     lw.markApplied(wrote);
     TagMergeSummary rd = lw.merge(parsed(lib));
     CHECK(rd.dropped == 1 && !lw.pick(kT1, "TITLE") && lw.pick(kT2, "TITLE") && !lw.pick(kT2, "TITLE")->applied,
           "after a partial write: the written pick goes, the skipped one stays");
-    TagApplyReply undone = parseTagApplyReply(jsonOf(json(R"JSON({"mode": "undone", "applied": [
-        {"path": "02 Two.flac", "field": "TITLE", "scope": "track", "before": ["x"], "after": ["Two"], "source": "undo"}], "skipped": []})JSON")));
+    TagApplyReply undone = parseTagApplyReply(jsonText(R"JSON({"mode": "undone", "applied": [
+        {"path": "02 Two.flac", "field": "TITLE", "scope": "track", "before": ["x"], "after": ["Two"], "source": "undo"}], "skipped": []})JSON"));
     lw.markApplied(undone);
     CHECK(!lw.pick(kT2, "TITLE")->applied, "an undo's rows mark no pick");
 }
@@ -775,48 +760,48 @@ static void testChoicesFile() {
     m.pickTyped("", "LABEL", "");
     TagChoicesFile file = m.choicesFile();
     CHECK(file.ok && file.changes == 5 && file.leftOut == 0, "five changes");
-    NSDictionary *root = choicesJson(file);
-    CHECK([root[@"files_from"] isEqual:@"income"], "files_from as the reply gave it");
-    CHECK([root[@"releases"][@"mb"] isEqual:@"aaaaaaaa-1111-2222-3333-444444444444"] &&
-              [root[@"releases"][@"discogs"] isEqual:@"12345"],
+    Editable root = choicesJson(file);
+    CHECK(root["files_from"].is("income"), "files_from as the reply gave it");
+    CHECK(root["releases"]["mb"].is("aaaaaaaa-1111-2222-3333-444444444444") &&
+              root["releases"]["discogs"].is("12345"),
           "releases as shown");
-    NSArray *changes = root[@"changes"];
-    CHECK(changes.count == 5, "every pick a change");
-    NSDictionary *album = changes[0];
-    NSArray *expect = album[@"expect"];
-    CHECK(album[@"path"] == [NSNull null] && [album[@"field"] isEqual:@"ALBUM"] && [album[@"source"] isEqual:@"mb"] &&
-              expect.count == 2 && [expect[0][@"paths"] isEqual:(@[ @"01 one.flac", @"02 Two.flac" ])] &&
-              [expect[1][@"value"] isEqual:@[ @"Fixture album" ]],
+    Editable &changes = root["changes"];
+    CHECK(changes.items().size() == 5, "every pick a change");
+    Editable &album = changes[0];
+    Editable &expect = album["expect"];
+    CHECK(equals(album["path"], "null") && album["field"].is("ALBUM") && album["source"].is("mb") &&
+              expect.items().size() == 2 && equals(expect[0]["paths"], R"(["01 one.flac", "02 Two.flac"])") &&
+              equals(expect[1]["value"], R"(["Fixture album"])"),
           "an album change: path null, expect the album's current list, every file covered");
-    NSDictionary *label = changes[1];
-    CHECK([label[@"field"] isEqual:@"LABEL"] && [label[@"source"] isEqual:@"user"] && [label[@"value"] count] == 0,
+    Editable &label = changes[1];
+    CHECK(label["field"].is("LABEL") && label["source"].is("user") && equals(label["value"], "[]"),
           "a removal: source user, value []");
-    NSDictionary *mbid = changes[2];
-    NSArray *idExpect = mbid[@"expect"];
-    CHECK([mbid[@"field"] isEqual:@"MUSICBRAINZ_ALBUMID"] && idExpect.count == 2 &&
-              [idExpect[0][@"value"] isEqual:@[ @"cccccccc-1111-2222-3333-444444444444" ]] &&
-              [idExpect[1][@"paths"] isEqual:(@[ @"02 Two.flac", @"03 Three.m4a" ])],
+    Editable &mbid = changes[2];
+    Editable &idExpect = mbid["expect"];
+    CHECK(mbid["field"].is("MUSICBRAINZ_ALBUMID") && idExpect.items().size() == 2 &&
+              equals(idExpect[0]["value"], R"(["cccccccc-1111-2222-3333-444444444444"])") &&
+              equals(idExpect[1]["paths"], R"(["02 Two.flac", "03 Three.m4a"])"),
           "an album ID pick on a mixed album: offered, expect covering every file (the CLI fills the empty ones)");
-    NSDictionary *track = changes[3];
-    CHECK([track[@"path"] isEqual:@"01 one.flac"] && [track[@"expect"] isEqual:@[ @"one" ]] && [track[@"value"] isEqual:@[ @"One" ]],
+    Editable &track = changes[3];
+    CHECK(track["path"].is("01 one.flac") && equals(track["expect"], R"(["one"])") && equals(track["value"], R"(["One"])"),
           "a track change: expect the current value shown");
-    NSDictionary *typed = changes[4];
-    CHECK([typed[@"source"] isEqual:@"user"] && [typed[@"value"] isEqual:(@[ @"Typed", @"Artist" ])] &&
-              [typed[@"expect"] isEqual:@[ @"FIXTURE ARTIST" ]],
+    Editable &typed = changes[4];
+    CHECK(typed["source"].is("user") && equals(typed["value"], R"(["Typed", "Artist"])") &&
+              equals(typed["expect"], R"(["FIXTURE ARTIST"])"),
           "a typed artist: split, source user");
     CHECK(file.json.find("\\/") == std::string::npos, "slashes are not escaped");
 
-    NSMutableArray *noSources = fixture();
-    entry(noSources)[@"sources"] = [@[ @{@"key" : @"current", @"label" : [NSNull null]} ] mutableCopy];
+    Editable noSources = fixture();
+    entry(noSources)["sources"] = jsonText(R"([{"key": "current", "label": null}])");
     TagReviewModel n;
     n.open(parsed(noSources));
     n.pickTyped(kT1, "TITLE", "x");
-    NSDictionary *nr = choicesJson(n.choicesFile());
-    CHECK(nr[@"releases"][@"mb"] == [NSNull null] && nr[@"releases"][@"discogs"] == [NSNull null],
+    Editable nr = choicesJson(n.choicesFile());
+    CHECK(equals(nr["releases"]["mb"], "null") && equals(nr["releases"]["discogs"], "null"),
           "absent sources: releases null");
 
-    NSMutableArray *odd = fixture();
-    entry(odd)[@"files_from"] = @"elsewhere";
+    Editable odd = fixture();
+    entry(odd)["files_from"] = "elsewhere";
     TagReviewModel o;
     o.open(parsed(odd));
     o.pickTyped(kT1, "TITLE", "x");
@@ -845,10 +830,10 @@ static void testApplyStateAndUndo() {
     };
     int ok = 0;
     for (const Row &r : rows) {
-        NSMutableArray *data = fixture();
-        entry(data)[@"status"] = @(r.status);
-        entry(data)[@"files_from"] = @(r.filesFrom);
-        if (r.issue) [entry(data)[@"issues"] addObject:@(r.issue)];
+        Editable data = fixture();
+        entry(data)["status"] = r.status;
+        entry(data)["files_from"] = r.filesFrom;
+        if (r.issue) entry(data)["issues"].add(r.issue);
         TagReviewModel m;
         m.open(parsed(data));
         if (r.pick) m.pickCandidate(kT1, "TITLE", TagSource::Mb);
@@ -858,8 +843,8 @@ static void testApplyStateAndUndo() {
     }
     CHECK_EQ(ok, (int)(sizeof rows / sizeof rows[0]),
              "Apply: titled by files_from; disabled while placing, new, rejected, owed recovery, a write running, no picks");
-    NSMutableArray *running = fixture();
-    [entry(running)[@"issues"] addObject:@"write_in_progress"];
+    Editable running = fixture();
+    entry(running)["issues"].add("write_in_progress");
     TagReviewModel wip;
     wip.open(parsed(running));
     CHECK(wip.release().writeInProgress && wip.picksEnabled() &&
@@ -867,36 +852,38 @@ static void testApplyStateAndUndo() {
           "write_in_progress: picks kept and allowed, Apply disabled");
 
     // The undo list: done records, newest first (as given), at most 20, library only.
-    NSMutableArray *lib = fixture();
-    entry(lib)[@"files_from"] = @"library";
-    NSMutableArray *undo = [NSMutableArray array];
+    Editable lib = fixture();
+    entry(lib)["files_from"] = "library";
+    Editable undo = jsonText("[]");
     for (int i = 25; i >= 1; i--) {
-        [undo addObject:@{@"undo_id" : [NSString stringWithFormat:@"u%02d", i],
-                          @"ts" : [NSString stringWithFormat:@"2026-12-%02dT10:00:00", i],
-                          @"tag_changes" : @(i),
-                          @"state" : i == 24 ? @"rolled_back" : i == 23 ? @"pending" : @"done"}];
+        Editable record = jsonText("{}");
+        record["undo_id"] = "u" + twoDigits(i);
+        record["ts"] = "2026-12-" + twoDigits(i) + "T10:00:00";
+        record["tag_changes"] = i;
+        record["state"] = i == 24 ? "rolled_back" : i == 23 ? "pending" : "done";
+        undo.add(record);
     }
-    entry(lib)[@"undo"] = undo;
+    entry(lib)["undo"] = undo;
     std::vector<TagUndoRecord> menu = tagUndoMenu(parsed(lib));
     CHECK(menu.size() == 20 && menu[0].undoId == "u25" && menu[1].undoId == "u22" && menu.back().undoId == "u04",
           "done records only, newest first, at most 20");
     CHECK(tagUndoLabel(menu[0]) == "2026-12-25T10:00:00, 25 tag changes" &&
               tagUndoLabel(TagUndoRecord{"u1", "2026-12-01T10:00:00", "done", 1}) == "2026-12-01T10:00:00, 1 tag change",
           "an undo entry: when, and how many changes");
-    NSMutableArray *income = fixture();
-    entry(income)[@"undo"] = undo;
+    Editable income = fixture();
+    entry(income)["undo"] = undo;
     CHECK(tagUndoMenu(parsed(income)).empty(), "no undo before placement");
 }
 
 static void testTagApplyReply() {
     g_context = "tag-apply-reply";
-    TagApplyReply r = parseTagApplyReply(jsonOf(json(R"JSON({"id": "itk_000a0003", "root_path": "/r/a", "release_dir": null,
+    TagApplyReply r = parseTagApplyReply(jsonText(R"JSON({"id": "itk_000a0003", "root_path": "/r/a", "release_dir": null,
       "mode": "stored", "recovered": null,
       "applied": [{"path": "01 one.flac", "field": "TITLE", "scope": "track", "before": ["one"], "after": ["One"], "source": "mb"}],
       "skipped": [{"path": null, "field": "ALBUM", "scope": "album", "reason": "bad_expect"},
                   {"path": "02 Two.flac", "field": "TITLE", "scope": "track", "reason": "future_reason"}],
       "target_path": {"before": "/lib/A/Old", "after": "/lib/A/New"},
-      "replaced_spellings": ["Fixture Artist"], "undo_id": null, "issues": []})JSON")));
+      "replaced_spellings": ["Fixture Artist"], "undo_id": null, "issues": []})JSON"));
     CHECK(r.ok && r.mode == "stored" && r.id == "itk_000a0003" && r.releaseDir.empty() && r.undoId.empty() &&
               r.recovered.empty(),
           "the reply's scalars; nulls empty");
@@ -908,8 +895,8 @@ static void testTagApplyReply() {
           "skipped rows: a whole album change has path null; reasons in words, unknown as given");
     CHECK(r.hasTargetPath && r.targetBefore == "/lib/A/Old" && r.targetAfter == "/lib/A/New", "target_path");
     CHECK(r.replacedSpellings == std::vector<std::string>{"Fixture Artist"}, "replaced_spellings, the array");
-    CHECK(!parseTagApplyReply(Json()).ok && !parseTagApplyReply(jsonOf([NSNull null])).ok && !parseTagApplyReply(jsonOf(@[])).ok &&
-              !parseTagApplyReply(jsonOf(@{@"applied" : @[]})).ok,
+    CHECK(!parseTagApplyReply(Json()).ok && !parseTagApplyReply(jsonText("null")).ok && !parseTagApplyReply(jsonText("[]")).ok &&
+              !parseTagApplyReply(jsonText(R"({"applied": []})")).ok,
           "null data (every exit 2), not an object, no mode: errors");
 }
 
@@ -991,7 +978,7 @@ static void testWindowHelpers() {
                   "Writing tags\xE2\x80\xA6 1:12 (a library write takes a few minutes)",
           "progress lines");
 
-    TagApplyReply dry = parseTagApplyReply(jsonOf(json(R"JSON({"id": "itk_000a0003", "mode": "stored",
+    TagApplyReply dry = parseTagApplyReply(jsonText(R"JSON({"id": "itk_000a0003", "mode": "stored",
       "applied": [
         {"path": "01 one.flac", "field": "ALBUM", "scope": "album", "before": ["Fixture Album"], "after": ["Fixture Album!"], "source": "user"},
         {"path": "01 one.flac", "field": "TITLE", "scope": "track", "before": ["one"], "after": ["One"], "source": "mb"},
@@ -1002,7 +989,7 @@ static void testWindowHelpers() {
         {"path": "gone.flac", "field": "TITLE", "scope": "track", "before": ["x"], "after": ["y"], "source": "mb"}],
       "skipped": [{"path": "02 Two.flac", "field": "TITLE", "scope": "track", "reason": "conflict"},
                   {"path": null, "field": "DATE", "scope": "album", "reason": "bad_expect"}],
-      "target_path": {"before": "/lib/A/Old", "after": "/lib/A/New"}})JSON")));
+      "target_path": {"before": "/lib/A/Old", "after": "/lib/A/New"}})JSON"));
     const TagPreview p = tagPreview(dry, t);
     CHECK(p.changes == 5 && p.title == "Preview: 5 changes", "album fields count once, track rows each");
     CHECK(p.lines == std::vector<std::string>({
@@ -1018,29 +1005,26 @@ static void testWindowHelpers() {
                      }),
           "the target folder, album changes folded per value, track changes with their track, skipped rows");
     CHECK(p.info.find("stores these with the album") != std::string::npos, "a stored dry run: where they go");
-    TagApplyReply nothing = parseTagApplyReply(jsonOf(json(R"JSON({"mode": "written", "applied": [], "skipped": [],
-      "target_path": {"before": "/lib/A/Same", "after": "/lib/A/Same"}})JSON")));
+    TagApplyReply nothing = parseTagApplyReply(jsonText(R"JSON({"mode": "written", "applied": [], "skipped": [],
+      "target_path": {"before": "/lib/A/Same", "after": "/lib/A/Same"}})JSON"));
     const TagPreview none = tagPreview(nothing, t);
     CHECK(none.changes == 0 && none.title == "Preview: nothing would change" && none.lines.empty(),
           "nothing to change; an unchanged target folder is not a line");
     CHECK(none.info == "Apply writes these to the library files now.", "a written dry run: the library files");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testParse();
-        testLayout();
-        testCells();
-        testPhrases();
-        testHeader();
-        testPicks();
-        testAllBetter();
-        testMerge();
-        testStoredChoices();
-        testChoicesFile();
-        testApplyStateAndUndo();
-        testTagApplyReply();
-        testWindowHelpers();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testParse();
+    testLayout();
+    testCells();
+    testPhrases();
+    testHeader();
+    testPicks();
+    testAllBetter();
+    testMerge();
+    testStoredChoices();
+    testChoicesFile();
+    testApplyStateAndUndo();
+    testTagApplyReply();
+    testWindowHelpers();
 }
