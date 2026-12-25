@@ -10,6 +10,7 @@
 #include "common/tests/Fakes.h"
 #include "tidal/fb2k/TidalDashFlacFile.h"
 #include "tidal/fb2k/TidalMenuActions.h"
+#include "tidal/tests/Fmp4Flac.h"
 #include <thread>
 
 // The menus are linked into this program, too, and nothing here opens one.
@@ -38,33 +39,6 @@ struct Feed {
     void open(DashFlacFile &file, std::uint64_t duration, std::uint64_t timescale) { file.init(stream, duration, timescale); }
 };
 
-// The rest needs nothing but Feed.
-
-std::string number(std::size_t n) {
-    std::string out;
-    for (int shift = 24; shift >= 0; shift -= 8) out += static_cast<char>(n >> shift & 0xFF);
-    return out;
-}
-std::string box(const std::string &type, const std::string &content) { return number(8 + content.size()) + type + content; }
-
-/// 24-bit stereo at 96 kHz, of so many samples.
-std::string header(char samples) {
-    std::string info(34, '\0');
-    info[0] = info[2] = 0x10;
-    info[10] = 0x17;
-    info[11] = 0x70;
-    info[12] = 0x02;
-    info[13] = 0x70;
-    info[17] = samples;
-    return std::string("\x80\0\0\x22", 4) + info;
-}
-std::string firstSegment() {
-    const std::string entry = std::string(28, '\0') + box("dfLa", std::string(4, '\0') + header(0));
-    const std::string description = std::string("\0\0\0\0\0\0\0\1", 8) + box("fLaC", entry);
-    return box("ftyp", "iso6") + box("moov", box("trak", box("mdia", box("minf", box("stbl", box("stsd", description))))));
-}
-std::string segment(const std::string &frames) { return box("moof", "0123456789") + box("mdat", frames); }
-
 std::string read(file &f, std::size_t bytes, abort_callback &abort) {
     std::string out(bytes, '?');
     out.resize(f.read(out.data(), bytes, abort));
@@ -91,7 +65,7 @@ struct Stop final : abort_callback_dummy {
     bool is_aborting() const override { return stopped; }
 };
 
-const std::string kStart = "fLaC" + header(77);
+const std::string kStart = "fLaC" + flacHeader(77);
 
 }
 
@@ -119,13 +93,13 @@ TEST(readsWhatIsThere) {
     auto f = fb2k::service_new<DashFlacFile>();
     feed.open(*f, 77, 96000);
     abort_callback_dummy abort;
-    feed.give(firstSegment());
+    feed.give(flacFirstSegment());
     CHECK_EQ(read(*f, 4, abort), "fLaC");
     CHECK_EQ(f->get_position(abort), 4);
-    CHECK(read(*f, 38, abort) == header(77));  // with the length from the manifest
-    feed.give(segment("frames one,"));
+    CHECK(read(*f, 38, abort) == flacHeader(77));  // with the length from the manifest
+    feed.give(flacSegment("frames one,"));
     CHECK_EQ(read(*f, 6, abort), "frames");
-    feed.give(segment("frames two"));
+    feed.give(flacSegment("frames two"));
     CHECK_EQ(read(*f, 100, abort), " one,frames two");  // short only at the end
     CHECK_EQ(read(*f, 100, abort), "");
     CHECK_EQ(f->get_position(abort), 63);
@@ -150,11 +124,11 @@ TEST(waitsForTheRest) {
     abort_callback_dummy abort;
     std::thread later([&] {
         std::this_thread::sleep_for(std::chrono::milliseconds(60));
-        feed.give(firstSegment());
+        feed.give(flacFirstSegment());
         std::this_thread::sleep_for(std::chrono::milliseconds(60));
-        feed.give(segment("ab"));
+        feed.give(flacSegment("ab"));
         std::this_thread::sleep_for(std::chrono::milliseconds(60));
-        feed.give(segment("cd"));
+        feed.give(flacSegment("cd"));
     });
     CHECK(read(*f, 45, abort) == kStart + "abc");
     later.join();
@@ -171,7 +145,7 @@ TEST(aborted) {
     });
     CHECK_EQ(thrown([&] { read(*f, 4, abort); }), "aborted");
     later.join();
-    feed.give(firstSegment());
+    feed.give(flacFirstSegment());
     CHECK_EQ(thrown([&] { read(*f, 4, abort); }), "aborted");  // also with the bytes there
 }
 
@@ -180,7 +154,7 @@ TEST(brokenOff) {
     auto f = fb2k::service_new<DashFlacFile>();
     feed.open(*f, 77, 96000);
     abort_callback_dummy abort;
-    feed.give(firstSegment());
+    feed.give(flacFirstSegment());
     feed.fail();
     CHECK(read(*f, 42, abort) == kStart);  // what came is still good
     CHECK_EQ(thrown([&] { read(*f, 1, abort); }), "data: Tidal DASH download failed mid-track");
