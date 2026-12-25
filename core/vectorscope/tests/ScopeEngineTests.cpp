@@ -60,6 +60,8 @@ TEST(resolutionGoesInSteps) {
     e.resize({140, 140}, 2);
     CHECK_EQ(e.side(), 256);
     CHECK(!e.lit());
+    e.resize({60, 60}, 1);                                         // a plot of 48, and a step is 16
+    CHECK_EQ(e.side(), 48);
     e.resize({28, 28}, 1);                                         // a plot of 16
     CHECK_EQ(e.side(), 32);
     e.resize({3000, 3000}, 2);
