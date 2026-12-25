@@ -1,0 +1,27 @@
+{ "title": "Formation", "category": "Arcade",
+  "tagline": "The waveform is a docked fleet of bullets; every hit fires a volley that opens into a turning 3D figure above and below it, then drops back in, bullet by bullet, and builds the played wave",
+  "params": [
+    {"name": "reach", "label": "Bloom size", "min": 0.3, "max": 1.6, "default": 1},
+    {"name": "flight", "label": "Flight time (s)", "min": 1.5, "max": 5, "default": 2.5},
+    {"name": "bullet", "label": "Bullet size", "min": 0.6, "max": 1.6, "default": 1},
+    {"name": "pitch", "label": "Fleet spacing (pt)", "min": 3, "max": 7, "default": 4},
+    {"name": "glow", "label": "Glow", "min": 0, "max": 1, "default": 0.5},
+    {"name": "clear", "label": "Clear space around the cursor (pt)", "min": 0, "max": 20, "default": 9},
+    {"name": "symmetry", "label": "Symmetry (0 = from the section)", "min": 0, "max": 8, "default": 0},
+    {"name": "light", "label": "Light on the fleet", "min": 0, "max": 2, "default": 1}
+  ],
+  "textures": [ {"name": "fleet", "scale": [1, 1], "format": "rgba16f", "mip": true} ],
+  "buffers": [ {"name": "state", "count": 1, "stride": 48}, {"name": "tint", "count": 2048, "stride": 16}, {"name": "hull", "count": 2048, "stride": 16},
+               {"name": "volleys", "count": 56, "stride": 32}, {"name": "heat", "count": 15360, "stride": 4} ],
+  "passes": [
+    {"type": "compute", "fn": "stepVolleys", "threads": "buffer:volleys", "buf": ["volleys"]},
+    {"type": "compute", "fn": "stepState", "threads": "buffer:state", "buf": ["state", "volleys"]},
+    {"type": "compute", "fn": "stepTrack", "threads": "buffer:tint", "buf": ["tint", "hull"]},
+    {"type": "compute", "fn": "clearHeat", "threads": "buffer:heat", "buf": ["heat"]},
+    {"type": "compute", "fn": "stepHeat", "threads": [5376, 1], "buf": ["heat", "volleys", "hull"]},
+    {"type": "draw", "vs": "flightBackV", "fs": "flightF", "prim": "triangleStrip", "count": 4, "instances": 5796, "target": "fleet", "blend": "premul", "clear": true, "buf": ["state", "tint", "hull", "volleys"]},
+    {"type": "draw", "vs": "dockV", "fs": "dockF", "prim": "triangleStrip", "count": 4, "instances": 15360, "target": "fleet", "blend": "premul", "buf": ["state", "tint", "hull", "heat"]},
+    {"type": "draw", "vs": "flightFrontV", "fs": "flightF", "prim": "triangleStrip", "count": 4, "instances": 5796, "target": "fleet", "blend": "premul", "buf": ["state", "tint", "hull", "volleys"]},
+    {"type": "mipmaps", "tex": "fleet"},
+    {"type": "fragment", "fn": "compose", "target": "screen", "tex": ["fleet"], "buf": ["state", "tint"]}
+  ] }

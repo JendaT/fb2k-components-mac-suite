@@ -1,0 +1,35 @@
+{ "title": "Polariscope", "category": "Light",
+  "tagline": "The track presses on a bar of clear resin between crossed polarisers; the colours are the stress inside it, and the number of fringes measures the level.",
+  "params": [
+    {"name": "fringes", "label": "Fringe count", "min": 0.4, "max": 2.5, "default": 1},
+    {"name": "stylus", "label": "Stylus force", "min": 0, "max": 2, "default": 1},
+    {"name": "bend", "label": "Bending with bass", "min": 0, "max": 1, "default": 0.5},
+    {"name": "brush", "label": "Dark brushes", "min": 0, "max": 1, "default": 0.35},
+    {"name": "sharp", "label": "Hit sharpness", "min": 0, "max": 1, "default": 0.6},
+    {"name": "pins", "label": "Pin height", "min": 0.1, "max": 0.55, "default": 0.42},
+    {"name": "sodium", "label": "Unplayed light", "min": 0.3, "max": 1, "default": 0.7},
+    {"name": "stereo", "label": "Stereo tilt", "min": 0, "max": 1, "default": 0.5}
+  ],
+  "textures": [
+    {"name": "krem", "size": [128, 64], "format": "rgba16f"},
+    {"name": "lut", "size": [1024, 2], "format": "rgba16f"},
+    {"name": "edge", "size": [2048, 1], "format": "rgba16f"},
+    {"name": "soft", "size": [2048, 1], "format": "rgba16f"},
+    {"name": "stress", "size": [2048, 128], "format": "rgba16f"}
+  ],
+  "buffers": [
+    {"name": "st", "count": 4, "stride": 16},
+    {"name": "raw", "count": 2048, "stride": 16},
+    {"name": "load0", "count": 2048, "stride": 16},
+    {"name": "loads", "count": 2048, "stride": 16}
+  ],
+  "passes": [
+    {"type": "compute", "fn": "stepState", "threads": [1, 1], "buf": ["st"]},
+    {"type": "compute", "fn": "buildKernel", "threads": "tex:krem", "tex": ["krem"], "buf": ["st"]},
+    {"type": "compute", "fn": "buildLut", "threads": "tex:lut", "tex": ["lut"], "buf": ["st"]},
+    {"type": "compute", "fn": "buildRaw", "threads": "buffer:raw", "buf": ["st", "raw"]},
+    {"type": "compute", "fn": "buildLoads", "threads": "buffer:loads", "tex": ["edge"], "buf": ["st", "raw", "load0"]},
+    {"type": "compute", "fn": "balance", "threads": "buffer:loads", "tex": ["edge", "soft"], "buf": ["st", "load0", "loads"]},
+    {"type": "compute", "fn": "flamant", "threads": [128, 128], "tex": ["krem", "stress"], "buf": ["st", "loads"]},
+    {"type": "fragment", "fn": "image", "target": "screen", "tex": ["krem", "lut", "edge", "stress", "soft"], "buf": ["st"]}
+  ] }

@@ -1,0 +1,37 @@
+{ "title": "Draft", "category": "Matter",
+  "tagline": "The unplayed track is a sheet of sea ice in cross-section: its keel is the loudness, its growth layers the spectrum. The cursor is a cut of polarised light that breaks it: crystals flash in interference colours, the played track is rubble with stained sunlight falling through.",
+  "params": [
+    {"name": "block", "label": "Block size", "min": 0.5, "max": 2, "default": 1},
+    {"name": "tumble", "label": "Tumble angle", "min": 0, "max": 1.5, "default": 1},
+    {"name": "wave", "label": "Wave strength", "min": 0, "max": 2, "default": 1},
+    {"name": "strata", "label": "Strata contrast", "min": 0, "max": 1.5, "default": 1},
+    {"name": "shafts", "label": "Light shafts", "min": 0, "max": 1.5, "default": 1},
+    {"name": "polar", "label": "Polarised colours", "min": 0, "max": 1.5, "default": 1},
+    {"name": "cracks", "label": "Crack forecast", "min": 0, "max": 1, "default": 0.6},
+    {"name": "snow", "label": "Snow and ridges", "min": 0, "max": 1, "default": 0.5}
+  ],
+  "textures": [
+    {"name": "prof", "size": [4096, 1], "format": "rgba32f"},
+    {"name": "strata", "size": [1024, 128], "format": "r16f"},
+    {"name": "ice", "scale": [1, 1], "format": "rgba16f", "mip": true},
+    {"name": "light", "scale": [0.5, 0.5], "format": "rgba16f"},
+    {"name": "grain", "scale": [1, 1], "format": "rgba16f"}
+  ],
+  "buffers": [
+    {"name": "state", "count": 1, "stride": 144},
+    {"name": "cols", "count": 1024, "stride": 32},
+    {"name": "cidx", "count": 4096, "stride": 4}
+  ],
+  "passes": [
+    {"type": "compute", "fn": "prepare", "threads": "buffer:state", "buf": ["state"]},
+    {"type": "compute", "fn": "profile", "threads": "tex:prof", "tex": ["prof"], "buf": ["state"]},
+    {"type": "compute", "fn": "fracture", "threads": [1, 1], "tex": ["prof"], "buf": ["state", "cols", "cidx"]},
+    {"type": "compute", "fn": "layers", "threads": "tex:strata", "tex": ["strata"], "buf": ["state"]},
+    {"type": "fragment", "fn": "sheet", "target": "ice", "tex": ["prof", "strata"], "buf": ["state", "cols", "cidx"]},
+    {"type": "draw", "vs": "blockV", "fs": "blockF", "prim": "triangleStrip", "count": 4, "instances": 5120, "target": "ice", "blend": "premul", "tex": ["prof", "strata"], "buf": ["state", "cols"]},
+    {"type": "draw", "vs": "blockV", "fs": "crystalF", "prim": "triangleStrip", "count": 4, "instances": 5120, "target": "grain", "clear": true, "blend": "premul", "tex": ["prof"], "buf": ["state", "cols"]},
+    {"type": "mipmaps", "tex": "ice"},
+    {"type": "fragment", "fn": "sunlight", "target": "light", "tex": ["ice", "grain"], "buf": ["state"]},
+    {"type": "fragment", "fn": "compose", "target": "screen", "tex": ["ice", "light", "prof", "grain"], "buf": ["state"]},
+    {"type": "draw", "vs": "chipV", "fs": "chipF", "prim": "triangleStrip", "count": 4, "instances": 320, "target": "screen", "blend": "add", "buf": ["state"]}
+  ] }

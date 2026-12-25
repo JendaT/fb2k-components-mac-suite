@@ -1,0 +1,31 @@
+{ "title": "Raked Ink", "category": "Craft",
+  "tagline": "The track floats as bands of ink on a marbling bath; the cursor is the stylus, and every hit it passes is pulled through the ink as a tine.",
+  "params": [
+    {"name": "pull", "label": "Pull length", "min": 0.3, "max": 2.5, "default": 1},
+    {"name": "sharp", "label": "Sharpness", "min": 0, "max": 1, "default": 0.5},
+    {"name": "threshold", "label": "Onset threshold", "min": 0.1, "max": 0.9, "default": 0.4},
+    {"name": "drops", "label": "Ink drops", "min": 0, "max": 1, "default": 0.5},
+    {"name": "comb", "label": "Horizontal comb", "min": 0, "max": 12, "default": 7},
+    {"name": "height", "label": "Stack height", "min": 0.6, "max": 1, "default": 1},
+    {"name": "gloss", "label": "Gloss", "min": 0, "max": 1, "default": 0.5},
+    {"name": "palette", "label": "Pigment set", "min": 0, "max": 3, "default": 0}
+  ],
+  "textures": [
+    {"name": "raw", "size": [4096, 4], "format": "rgba16f"},
+    {"name": "bands", "size": [4096, 4], "format": "rgba16f"},
+    {"name": "disp", "scale": [1, 0.045], "format": "rgba16f"}
+  ],
+  "buffers": [
+    {"name": "st", "count": 4, "stride": 16},
+    {"name": "tines", "count": 1024, "stride": 32},
+    {"name": "tstart", "count": 8192, "stride": 4},
+    {"name": "drops", "count": 512, "stride": 32}
+  ],
+  "passes": [
+    {"type": "compute", "fn": "findTines", "threads": [1, 1], "buf": ["st", "tines", "tstart", "drops"]},
+    {"type": "compute", "fn": "poolBands", "threads": "tex:raw", "tex": ["raw"], "buf": ["st"]},
+    {"type": "compute", "fn": "stackBands", "threads": "tex:bands", "tex": ["raw", "bands"], "buf": ["st"]},
+    {"type": "compute", "fn": "seal", "threads": [1, 1], "buf": ["st"]},
+    {"type": "compute", "fn": "displace", "threads": "tex:disp", "tex": ["disp"], "buf": ["st", "tines", "tstart"]},
+    {"type": "fragment", "fn": "marble", "target": "screen", "tex": ["bands", "disp"], "buf": ["st", "drops"]}
+  ] }

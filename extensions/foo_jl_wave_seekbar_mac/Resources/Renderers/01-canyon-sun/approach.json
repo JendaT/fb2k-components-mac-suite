@@ -1,0 +1,212 @@
+{
+ "title": "Canyon Sun",
+ "category": "Light",
+ "tagline": "The waveform is matter in a flat 2D world and the cursor is its only sun; light has a speed, so every kick runs down the strip as a front of light.",
+ "params": [
+  {
+   "name": "sunPower",
+   "label": "Sun power",
+   "min": 0.3,
+   "max": 2,
+   "default": 1
+  },
+  {
+   "name": "haze",
+   "label": "Haze in air",
+   "min": 0,
+   "max": 1,
+   "default": 0.35
+  },
+  {
+   "name": "bodyDensity",
+   "label": "Body density",
+   "min": 0.3,
+   "max": 3,
+   "default": 1
+  },
+  {
+   "name": "ember",
+   "label": "Ember glow (played)",
+   "min": 0,
+   "max": 1,
+   "default": 0.5
+  },
+  {
+   "name": "filament",
+   "label": "Filament length (of the height)",
+   "min": 0.3,
+   "max": 1,
+   "default": 1
+  },
+  {
+   "name": "bounce",
+   "label": "Bounce light",
+   "min": 0,
+   "max": 1.5,
+   "default": 0.7
+  },
+  {
+   "name": "bodyHeight",
+   "label": "Body height",
+   "min": 0.5,
+   "max": 1,
+   "default": 0.92
+  },
+  {
+   "name": "lightFronts",
+   "label": "Light fronts (kicks travel)",
+   "min": 0,
+   "max": 1,
+   "default": 0.8
+  }
+ ],
+ "textures": [
+  {
+   "name": "profH",
+   "size": [
+    4096,
+    1
+   ],
+   "format": "rgba16f",
+   "mip": true
+  },
+  {
+   "name": "profS",
+   "size": [
+    4096,
+    1
+   ],
+   "format": "rgba16f",
+   "mip": true
+  },
+  {
+   "name": "rays",
+   "size": [
+    5120,
+    1024
+   ],
+   "format": "rgba8"
+  },
+  {
+   "name": "flu",
+   "scale": [
+    0.25,
+    0.25
+   ],
+   "format": "rgba16f",
+   "pingpong": true
+  },
+  {
+   "name": "lit",
+   "scale": [
+    0.25,
+    0.25
+   ],
+   "format": "rgba16f",
+   "mip": true
+  }
+ ],
+ "buffers": [
+  {
+   "name": "state",
+   "count": 96,
+   "stride": 4
+  }
+ ],
+ "passes": [
+  {
+   "type": "compute",
+   "fn": "prep",
+   "threads": [
+    1,
+    1
+   ],
+   "buf": [
+    "state"
+   ]
+  },
+  {
+   "type": "fragment",
+   "fn": "buildH",
+   "target": "profH",
+   "buf": [
+    "state"
+   ]
+  },
+  {
+   "type": "fragment",
+   "fn": "buildS",
+   "target": "profS",
+   "buf": [
+    "state"
+   ]
+  },
+  {
+   "type": "mipmaps",
+   "tex": "profH"
+  },
+  {
+   "type": "mipmaps",
+   "tex": "profS"
+  },
+  {
+   "type": "compute",
+   "fn": "march",
+   "threads": [
+    8,
+    1024
+   ],
+   "tex": [
+    "rays",
+    "profH",
+    "profS"
+   ],
+   "buf": [
+    "state"
+   ]
+  },
+  {
+   "type": "fragment",
+   "fn": "fluPass",
+   "target": "flu.next",
+   "tex": [
+    "rays",
+    "flu"
+   ],
+   "buf": [
+    "state"
+   ]
+  },
+  {
+   "type": "fragment",
+   "fn": "litPass",
+   "target": "lit",
+   "tex": [
+    "flu",
+    "profH",
+    "profS"
+   ],
+   "buf": [
+    "state"
+   ]
+  },
+  {
+   "type": "mipmaps",
+   "tex": "lit"
+  },
+  {
+   "type": "fragment",
+   "fn": "compose",
+   "target": "screen",
+   "tex": [
+    "flu",
+    "profH",
+    "profS",
+    "lit"
+   ],
+   "buf": [
+    "state"
+   ]
+  }
+ ]
+}

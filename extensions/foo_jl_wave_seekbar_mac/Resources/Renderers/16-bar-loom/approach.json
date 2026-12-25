@@ -1,0 +1,25 @@
+{ "title": "Bar Loom", "category": "Craft",
+  "tagline": "The track folded at its own bar length and woven: across is the whole track, down is one bar, so a steady kick is four bands of thread, a fill is a flaw in the cloth, and a tempo change is a slanted weave.",
+  "params": [
+    {"name": "bars", "label": "Bars per stripe", "min": 1, "max": 4, "default": 1},
+    {"name": "contrast", "label": "Pattern contrast", "min": 0.3, "max": 2, "default": 1},
+    {"name": "threshold", "label": "Float threshold", "min": 0.2, "max": 0.8, "default": 0.45},
+    {"name": "relief", "label": "Thread relief", "min": 0, "max": 1.5, "default": 1},
+    {"name": "sheen", "label": "Sheen", "min": 0, "max": 1, "default": 0.6},
+    {"name": "fringe", "label": "Fringe share of the height", "min": 0.1, "max": 0.45, "default": 0.28},
+    {"name": "dots", "label": "Draft dots on the unplayed warp", "min": 0, "max": 1, "default": 0.5},
+    {"name": "scan", "label": "Travelling sheen", "min": 0, "max": 1, "default": 0.6}
+  ],
+  "textures": [ {"name": "folded", "size": [1024, 128], "format": "rgba16f"} ],
+  "buffers": [
+    {"name": "st", "count": 16, "stride": 4},
+    {"name": "prof", "count": 32768, "stride": 4},
+    {"name": "win", "count": 64, "stride": 4}
+  ],
+  "passes": [
+    {"type": "compute", "fn": "ctl", "threads": [1, 1], "buf": ["st", "prof"]},
+    {"type": "compute", "fn": "accum", "threads": [1024, 1], "buf": ["st", "prof"]},
+    {"type": "compute", "fn": "windows", "threads": [64, 1], "buf": ["st", "win"]},
+    {"type": "compute", "fn": "fold", "threads": "tex:folded", "tex": ["folded"], "buf": ["st", "win"]},
+    {"type": "fragment", "fn": "image", "target": "screen", "tex": ["folded"], "buf": ["st"]}
+  ] }

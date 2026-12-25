@@ -1,0 +1,24 @@
+{ "title": "Light Band", "category": "Light",
+  "tagline": "A lacquer disc is cut from the track and lit by one lamp at the stylus: a white-hot core, rainbow diffraction rings over the whole band, black uncut lacquer ahead.",
+  "params": [
+    {"name": "pitch", "label": "Groove pitch", "min": 0.6, "max": 2, "default": 1},
+    {"name": "gain", "label": "Band gain", "min": 0.4, "max": 2.5, "default": 1},
+    {"name": "glints", "label": "Glints", "min": 0, "max": 1.5, "default": 1},
+    {"name": "diffraction", "label": "Diffraction", "min": 0, "max": 1.5, "default": 0.8},
+    {"name": "lampmove", "label": "Lamp movement and pulses with bass", "min": 0, "max": 1, "default": 0.5},
+    {"name": "reach", "label": "Lamp reach", "min": 0.4, "max": 2.5, "default": 1},
+    {"name": "plan", "label": "Plan line on the unplayed side", "min": 0, "max": 1, "default": 0.5},
+    {"name": "swarf", "label": "Swarf", "min": 0, "max": 1, "default": 0.6}
+  ],
+  "textures": [
+    {"name": "stat", "size": [4096, 2], "format": "rgba16f"},
+    {"name": "scene", "scale": [1, 1], "format": "rgba16f", "mip": true}
+  ],
+  "buffers": [ {"name": "st", "count": 4, "stride": 16} ],
+  "passes": [
+    {"type": "compute", "fn": "prep", "threads": [1, 1], "tex": ["stat"], "buf": ["st"]},
+    {"type": "compute", "fn": "bake", "threads": "tex:stat", "tex": ["stat"], "buf": ["st"]},
+    {"type": "fragment", "fn": "surface", "target": "scene", "tex": ["stat"], "buf": ["st"]},
+    {"type": "mipmaps", "tex": "scene"},
+    {"type": "fragment", "fn": "image", "target": "screen", "tex": ["scene"], "buf": ["st"]}
+  ] }

@@ -1,0 +1,32 @@
+{ "title": "Event Display", "category": "Signal",
+  "tagline": "The music is a particle beam crossing a bubble chamber in a magnetic field: every hit is a collision that throws out curling tracks, and the whole track is one long photographic plate of them.",
+  "params": [
+    {"name": "field", "label": "Field strength", "min": 0.5, "max": 2, "default": 1},
+    {"name": "pump", "label": "Bass pumps the field", "min": 0, "max": 0.4, "default": 0.16},
+    {"name": "threshold", "label": "Onset threshold", "min": 0, "max": 0.6, "default": 0.1},
+    {"name": "tracks", "label": "Tracks per collision", "min": 2, "max": 7, "default": 7},
+    {"name": "length", "label": "Track reach", "min": 0.4, "max": 1.5, "default": 1},
+    {"name": "bubble", "label": "Bubble size", "min": 0.6, "max": 1.6, "default": 1},
+    {"name": "latent", "label": "Unplayed tracks", "min": 0, "max": 0.6, "default": 0.27},
+    {"name": "fiducials", "label": "Plate marks", "min": 0, "max": 1, "default": 0.5}
+  ],
+  "textures": [ {"name": "plate", "scale": [1, 1], "format": "rgba16f", "mip": true} ],
+  "buffers": [
+    {"name": "bins", "count": 64, "stride": 4},
+    {"name": "state", "count": 80, "stride": 4},
+    {"name": "cells", "count": 512, "stride": 32},
+    {"name": "tracks", "count": 3712, "stride": 48},
+    {"name": "body", "count": 4096, "stride": 16}
+  ],
+  "passes": [
+    {"type": "compute", "fn": "peakBins", "threads": "buffer:bins", "buf": ["bins"]},
+    {"type": "compute", "fn": "follow", "threads": [1, 1], "buf": ["bins", "state"]},
+    {"type": "compute", "fn": "condense", "threads": "buffer:body", "buf": ["body", "state"]},
+    {"type": "compute", "fn": "findHits", "threads": "buffer:cells", "buf": ["cells", "state"]},
+    {"type": "compute", "fn": "shapeTracks", "threads": "buffer:tracks", "buf": ["cells", "state", "tracks"]},
+    {"type": "draw", "vs": "beamV", "fs": "bubbleF", "prim": "point", "count": 32768, "target": "plate", "blend": "add", "clear": true, "buf": ["state"]},
+    {"type": "draw", "vs": "trackV", "fs": "bubbleF", "prim": "point", "count": 128, "instances": 3712, "target": "plate", "blend": "add", "buf": ["tracks", "state"]},
+    {"type": "draw", "vs": "showerV", "fs": "bubbleF", "prim": "point", "count": 128, "instances": 192, "target": "plate", "blend": "add", "buf": ["state"]},
+    {"type": "mipmaps", "tex": "plate"},
+    {"type": "fragment", "fn": "compose", "target": "screen", "tex": ["plate"], "buf": ["state", "body"]}
+  ] }
