@@ -47,8 +47,16 @@ struct RefreshOutcome {
     bool wasTerminal = false;
 };
 
-/// Main thread, except where it says any. Only as a shared_ptr, let go of on
-/// the main thread.
+/// Main thread, except where it says any. Only as a shared_ptr.
+///
+/// Every request on the way holds the flow, so it outlives its owner until the
+/// transport has answered and the main thread has done what that posted; it may
+/// end on the transport's thread. The executor, the stores and what AuthHost's
+/// functions capture have to work until then. A renewal answered meanwhile is
+/// still stored, or its refresh token would be lost.
+///
+/// When the program quits: the client's close(), which makes every answer still
+/// to come a failure, then drop the tokens of `changed` and let go of the flow.
 class AuthFlow : public std::enable_shared_from_this<AuthFlow> {
 public:
     using Finished = ApiClient::Finished;
@@ -111,7 +119,10 @@ public:
     void loadStoredSession();
 
     /// The device code flow: opens the browser for the user to approve and asks
-    /// TIDAL until they have. `done` isn't called after a cancel or a new start.
+    /// TIDAL until they have. `done` is dropped by cancel(), beginBrowser(),
+    /// signOut() and the next start(). It can report the failure of an attempt
+    /// that this one overtook, and then isn't called for this one's own end: what
+    /// is shown has to follow `changed` and state().
     void start(Finished done);
     void cancel();
 

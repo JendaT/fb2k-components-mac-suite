@@ -1,7 +1,7 @@
 #pragma once
 // What the sign-in does as a whole: from the user, TIDAL's answers and the clock on one side to the browser, the log,
-// the observers and what is kept on the other. Each scenario writes down what it sees; fixtures/signin_flow.txt was
-// recorded once, on the Mac, and is never changed to make a test pass.
+// the observers and what is kept on the other. Each scenario writes down what it sees; fixtures/signin_flow.txt holds what
+// each did when it was recorded, once, on the Mac, and is never changed to make a test pass.
 //
 // The Mac component's Tests/AuthServiceTests.mm runs the same scenarios on its own service.
 #include "ClientHarness.h"
@@ -451,6 +451,47 @@ inline const std::vector<Scenario> &scenarios() {
              rig.look();
              user.ensure();
              user.pass(5);
+             rig.look();
+         }},
+        {"device code: started twice, no code for the first",
+         [](Rig &rig, Script &user) {
+             user.start();
+             user.signIn();
+             user.signIn();
+             rig.answer(500, "");
+             rig.look();
+             rig.answer(200, codeAnswer("B"));
+             rig.look();
+             user.pass(5);
+             rig.answer(200, tokens("1", kAda));
+             rig.look();
+         }},
+        {"device code: the refresh at the start ends while the code waits",
+         [](Rig &rig, Script &user) {
+             user.startSignedIn("pkce", -100);
+             user.signIn();
+             rig.answer(200, codeAnswer("A", 5, 12), 1);
+             rig.look();
+             user.pass(5);
+             rig.answer(200, R"({"access_token":"a1","refresh_token":"r1","expires_in":3600})");
+             rig.look();
+             rig.answer(200, tokens("9", kBob));
+             rig.look();
+             user.pass(7);
+             rig.look();
+             user.ensure();
+         }},
+        {"device code: the refresh at the start is rejected while the code waits",
+         [](Rig &rig, Script &user) {
+             user.startSignedIn("pkce", -100);
+             user.signIn();
+             rig.answer(200, codeAnswer("A"), 1);
+             user.pass(5);
+             rig.answer(400, kRejected);
+             rig.look();
+             rig.answer(200, tokens("9", kBob));
+             rig.look();
+             user.start();
              rig.look();
          }},
         {"device code: started while signed in",

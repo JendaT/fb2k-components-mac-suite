@@ -18,7 +18,8 @@ JL_COMPONENT_BEGIN(tidal)
 ///
 /// When foobar2000 quits, while the settings and the console still work:
 /// setQuitting() first, then the source engine's and the lookups' shutdown, the
-/// client's close(), and only then streams.shutdown().
+/// client's close(), and only then streams.shutdown(). The sign-in ends after
+/// close(), see AuthFlow.h.
 struct TidalServices {
     TidalServices(const ApiClient &api, std::shared_ptr<Executor> executor, std::shared_ptr<Clock> clock,
                   std::shared_ptr<StreamCache> streamCache, StreamHost host, SessionCheck hasSession);

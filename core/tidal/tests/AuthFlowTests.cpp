@@ -269,3 +269,71 @@ TEST(everyoneIsAnsweredOnceWhileTheUserSignsInAndOut) {
     for (const auto &n : answers) wrong += n != 1;
     CHECK_EQ(wrong, 0);
 }
+
+namespace {
+
+/// A program with an expired session that it is renewing, on the test's thread.
+struct Renewing {
+    Renewing() {
+        setLogBackend([](LogLevel, const char *) {});
+        http->setAnswer([](const HttpRequest &) {
+            return FakeHttp::text(200, R"({"access_token":"a1","refresh_token":"r1","expires_in":3600})");
+        });
+        CHECK(secrets->save("access_token", "a0"));
+        CHECK(secrets->save("refresh_token", "r0"));
+        flow = AuthFlow::make(api, executor, clock, secrets, std::make_shared<LockedDetails>(), std::make_shared<StreamCache>(),
+                              AuthHost{.openUrl = [](const std::string &) { return true; },
+                                       .systemCountry = [] { return std::optional<std::string>("NZ"); },
+                                       .secretPlace = "the Keychain"});
+        flow->loadStoredSession();
+        CHECK_EQ(http->waiting(), std::size_t{1});
+    }
+    std::string storedToken() const { return readRefreshSecret(secrets->load("refresh_token").value())->token; }
+
+    const std::shared_ptr<ManualClock> clock = std::make_shared<ManualClock>();
+    const std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>(clock);
+    const std::shared_ptr<FakeHttp> http = std::make_shared<FakeHttp>();
+    const std::shared_ptr<MemorySecrets> secrets = std::make_shared<MemorySecrets>();
+    const ApiClient api{ApiServices{.http = http,
+                                    .executor = executor,
+                                    .clock = clock,
+                                    .limiter = std::make_shared<RateLimiter>(),
+                                    .gates = std::make_shared<ApiGates>()}};
+    std::shared_ptr<AuthFlow> flow;
+};
+
+}
+
+TEST(letGoOfWhileRenewingItStoresTheNewTokenAndEnds) {
+    Renewing program;
+    const std::weak_ptr<AuthFlow> flow = std::exchange(program.flow, nullptr);
+    program.executor->runAll();
+    CHECK(!flow.expired());
+    program.http->deliverAll();
+    program.executor->runAll();
+    CHECK(flow.expired());
+    CHECK_EQ(program.storedToken(), "r1");
+}
+
+TEST(afterTheClientClosedItEndsWithTheLastAnswerAndStoresNothing) {
+    Renewing program;
+    program.api.close();
+    const std::weak_ptr<AuthFlow> flow = std::exchange(program.flow, nullptr);
+    program.executor->runAll();
+    CHECK(!flow.expired());
+    program.http->deliverAll();
+    program.executor->runAll();
+    CHECK(flow.expired());
+    CHECK_EQ(program.storedToken(), "r0");
+}
+
+// With nothing left to post, the answer is the last to hold it.
+TEST(afterASignOutItEndsOnTheThreadOfTheAnswer) {
+    Renewing program;
+    program.flow->signOut();
+    program.executor->runAll();
+    const std::weak_ptr<AuthFlow> flow = std::exchange(program.flow, nullptr);
+    CHECK(!flow.expired());
+    std::thread([&] { program.http->deliverAll(); }).join();
+    CHECK(flow.expired());
+}
