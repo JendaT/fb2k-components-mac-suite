@@ -26,6 +26,7 @@
 #include "shell/ShellPages.h"
 #include "shell/ShellPlan.h"
 #include "shell/ShellSettings.h"
+#include "shell/SideWidths.h"
 #include "shell/TopRow.h"
 #include "../Integration/ComponentInfo.h"
 #include "shell/fb2k/SdkPlaylists.h"
@@ -34,7 +35,6 @@
 
 // Sizes live in core/shell/ShellGeometry.h.
 static const NSTimeInterval kSideAnimation = 0.2;
-static const NSTimeInterval kWidthSaveDelay = 0.3;  // after the last divider drag step
 
 namespace {
 /// Unknown counts as playing: the seekbar stays visible.
@@ -340,6 +340,10 @@ static void JLShellShowPreferences(void) {
 
 @interface JLShellController ()
 - (void)activePlaylistChangedToBrowser:(BOOL)toBrowser browsingOn:(BOOL)browsingOn;
+- (nullable NSSplitViewItem*)itemOfSide:(jl::shell::Side)side;
+- (nullable NSView*)arrangedViewOfItem:(nullable NSSplitViewItem*)item;
+- (void)setWidth:(CGFloat)width ofSideItem:(nullable NSSplitViewItem*)item;
+@property (nonatomic, readonly, nullable) NSSplitView* columnsView;
 @end
 
 namespace {
@@ -351,6 +355,36 @@ public:
     }
 
 private:
+    __weak JLShellController* _owner;
+};
+
+/// The outer split, for the rules in core/shell.
+class ControllerColumns final : public jl::shell::SplitColumns {
+public:
+    explicit ControllerColumns(JLShellController* owner) : _owner(owner) {}
+
+    double splitWidth() override { return NSWidth(_owner.columnsView.bounds); }
+    std::optional<double> layOutWindow() override {
+        JLShellController* owner = _owner;
+        NSWindow* window = owner.columnsView ? owner.view.window : nil;
+        if (!window) return std::nullopt;
+        [window layoutIfNeeded];
+        return splitWidth();
+    }
+    bool has(jl::shell::Side side) override { return [_owner itemOfSide:side] != nil; }
+    std::optional<double> shownWidth(jl::shell::Side side) override {
+        NSSplitViewItem* item = [_owner itemOfSide:side];
+        NSView* arranged = item.collapsed ? nil : [_owner arrangedViewOfItem:item];
+        return arranged ? std::optional<double>(NSWidth(arranged.frame)) : std::nullopt;
+    }
+    double minimum(jl::shell::Side side) override { return [_owner itemOfSide:side].minimumThickness; }
+    void setWidth(jl::shell::Side side, double width) override { [_owner setWidth:width ofSideItem:[_owner itemOfSide:side]]; }
+    std::shared_ptr<void> keepAlive() override { return std::make_shared<Strong>(Strong{_owner}); }
+
+private:
+    struct Strong {
+        JLShellController* owner;
+    };
     __weak JLShellController* _owner;
 };
 }  // namespace
@@ -375,15 +409,10 @@ private:
     JLShellBandViewController* _footerBand;       // nil while the controls are in the bar
     __weak JLShellFoldViewController* _footerFold; // the column holding it
     jl::shell::ControlsPlace _controlsPlace;  // the stored place, for log lines; the plan holds the result
-    // The column holding the controls: the built plan's, and during an apply
-    // the target's from before the side steps, so a side shown or rebuilt
-    // for them gets their width.
-    jl::shell::Column _holdingColumn;
+    std::unique_ptr<ControllerColumns> _columns;
+    std::unique_ptr<jl::shell::SideWidthState> _widths;
     CGFloat _controlsWidthBefore[2];  // sidebar, inspector: its width before it held the controls; 0 for none
     JLShellFrameMeter* _meter;
-    BOOL _windowTurnPassed;   // one turn after the shell reached a window
-    BOOL _widthsSettled;      // initial widths applied, or the user dragged a divider first
-    BOOL _widthRetryPending;
     BOOL _applyPending;
     BOOL _controlsSideRefreshPending;  // a resize: the side holding the controls follows next turn
     BOOL _openPaneAfterApply; // a pane mode chosen from a menu opens the pane once applied
@@ -434,7 +463,10 @@ private:
     _paneMode = settings.paneMode;
     _controlsPlace = settings.controlsPlace;
     _plan = jl::shell::makePlan(settings, _layout, JLShellResolver(), JLShellIdentity());
-    _holdingColumn = _plan.controlsColumn;
+    _columns = std::make_unique<ControllerColumns>(self);
+    _widths = std::make_unique<jl::shell::SideWidthState>(*_columns, jl::shell::config(), jl::shell::shellLog(),
+                                                          *jl::shell::platform().executor, _plan.tabs);
+    _widths->setHolding(_plan.controlsColumn);
     _look = [self currentLookFor:_plan];
     root.titlebar = _plan.titlebar;
 
@@ -462,8 +494,9 @@ private:
     [self buildBandsForPlan:_plan];
     [self attachControlsFooterForPlan:_plan];
     // A side holding the controls from launch gives back its remembered width when they leave.
-    if (_holdingColumn == jl::shell::Column::Sidebar) _controlsWidthBefore[0] = [self rememberedWidthForInspector:NO holding:NO];
-    if (_holdingColumn == jl::shell::Column::Inspector) _controlsWidthBefore[1] = [self rememberedWidthForInspector:YES holding:NO];
+    if (const auto side = jl::shell::sideOf(_plan.controlsColumn)) {
+        _controlsWidthBefore[*side == jl::shell::Side::Inspector ? 1 : 0] = _widths->remembered(*side, false);
+    }
 
     // --- Frame meter (meter=1) ----------------------------------------------
     if (_plan.meter) {
@@ -805,7 +838,7 @@ private:
     [fold setFooterBand:band column:[self columnHeightFor:plan]];
     _footerBand = band;
     _footerFold = fold;
-    if (plan.controlsColumn != jl::shell::Column::Middle && _windowTurnPassed) {
+    if (plan.controlsColumn != jl::shell::Column::Middle && _widths->ready()) {
         const BOOL inspector = plan.controlsColumn == jl::shell::Column::Inspector;
         __weak JLShellController* weakSelf = self;
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -825,7 +858,7 @@ private:
 /// (a safety net: raising the minimum normally widens it).
 - (void)widenControlsSide:(BOOL)inspector {
     NSSplitViewItem* item = inspector ? _inspectorItem : _sidebarItem;
-    if (_holdingColumn != (inspector ? jl::shell::Column::Inspector : jl::shell::Column::Sidebar) || !item || item.collapsed) return;
+    if (_widths->holding() != (inspector ? jl::shell::Column::Inspector : jl::shell::Column::Sidebar) || !item || item.collapsed) return;
     NSView* arranged = [self arrangedViewOfItem:item];
     if (!arranged || NSWidth(arranged.frame) >= item.minimumThickness - 0.5) return;
     JLShellLog([NSString stringWithFormat:@"controls: %@ widened %.0f -> %.0f", inspector ? @"inspector" : @"sidebar",
@@ -846,7 +879,7 @@ private:
     CGFloat otherWidth = 0;
     if (otherShown) {
         // The wider of what it has and what it gets, while it may be animating.
-        otherWidth = [self wantedWidthForInspector:!inspector];
+        otherWidth = _widths->wanted(inspector ? jl::shell::Side::Sidebar : jl::shell::Side::Inspector);
         NSView* arranged = other.collapsed ? nil : [self arrangedViewOfItem:other];
         if (arranged) otherWidth = MAX(otherWidth, NSWidth(arranged.frame));
     }
@@ -887,7 +920,7 @@ private:
 }
 
 - (void)refreshControlsSide {
-    if (_plan.tabs || !_windowTurnPassed || !_split) return;
+    if (_plan.tabs || !_widths->ready() || !_split) return;
     const BOOL inspector = _plan.controlsColumn == jl::shell::Column::Inspector;
     if (!inspector && _plan.controlsColumn != jl::shell::Column::Sidebar) return;
     NSSplitViewItem* item = inspector ? _inspectorItem : _sidebarItem;
@@ -946,10 +979,10 @@ private:
         if (next == column && built != column) {
             NSSplitViewItem* item = inspector ? _inspectorItem : _sidebarItem;
             NSView* arranged = (item && !item.collapsed) ? [self arrangedViewOfItem:item] : nil;
-            _controlsWidthBefore[i] = arranged ? NSWidth(arranged.frame) : [self rememberedWidthForInspector:inspector holding:NO];
+            _controlsWidthBefore[i] = arranged ? NSWidth(arranged.frame) : _widths->remembered(inspector ? jl::shell::Side::Inspector : jl::shell::Side::Sidebar, false);
         }
     }
-    _holdingColumn = next;
+    _widths->setHolding(next);
     [self applyControlsSideMetrics:target];
 }
 
@@ -1376,7 +1409,7 @@ static NSSize JLShellNotchSize(const jl::shell::Notch& notch) {
     // Another element (between a preset and the layout line, or the sidebar's
     // element chosen in Preferences), or another inspector list: a new item
     // in the same place, collapsed per `shown`, at the old width.
-    CGFloat width = [self wantedWidthForInspector:inspector];
+    CGFloat width = _widths->wanted(inspector ? jl::shell::Side::Inspector : jl::shell::Side::Sidebar);
     if (item) {
         if (!item.collapsed && item.viewController.viewLoaded) width = NSWidth(item.viewController.view.frame);
         JLShellSideViewController* side = [self sideOfItem:item];
@@ -1405,7 +1438,7 @@ static NSSize JLShellNotchSize(const jl::shell::Notch& notch) {
                            shown:shown
                           drawer:inspector ? target.inspectorDrawer : target.sidebarDrawer];
         [_split insertSplitViewItem:item atIndex:inspector ? (NSInteger)_split.splitViewItems.count : 0];
-        if (_windowTurnPassed) [[self sideOfItem:item] prepareFold];
+        if (_widths->ready()) [[self sideOfItem:item] prepareFold];
         if (shown) {
             // One turn later, once the split has laid the new item out.
             __weak JLShellController* weakSelf = self;
@@ -1438,7 +1471,7 @@ static NSSize JLShellNotchSize(const jl::shell::Notch& notch) {
         side.sideShown = YES;  // before the load: its drawer prepares on first show
         item.collapsed = NO;
         [_split.view layoutSubtreeIfNeeded];
-        [self setWidth:[self wantedWidthForInspector:inspector] ofSideItem:item];
+        [self setWidth:_widths->wanted(inspector ? jl::shell::Side::Inspector : jl::shell::Side::Sidebar) ofSideItem:item];
         return;
     }
     if (shown) {
@@ -1480,24 +1513,16 @@ static NSSize JLShellNotchSize(const jl::shell::Notch& notch) {
 
 #pragma mark - Side widths
 
-/// The remembered width of a side, or its initial width; at least 320 (or
-/// its maximum) while it holds the controls (sideMetricsHoldingControls).
-/// Tabs mode keeps 0.2.0's behaviour: initial widths, nothing remembered.
-- (CGFloat)wantedWidthForInspector:(BOOL)inspector {
-    return [self rememberedWidthForInspector:inspector
-                                     holding:_holdingColumn == (inspector ? jl::shell::Column::Inspector : jl::shell::Column::Sidebar)];
+- (NSSplitView*)columnsView {
+    return _split.splitView;
 }
 
-- (CGFloat)rememberedWidthForInspector:(BOOL)inspector holding:(BOOL)holding {
-    const jl::shell::SideMetrics& base = inspector ? jl::shell::kInspectorMetrics : jl::shell::kSidebarMetrics;
-    if (_plan.tabs) return base.initial;
-    const jl::shell::SideMetrics metrics = holding ? jl::shell::sideMetricsHoldingControls(base) : base;
-    const char* key = inspector ? jl::shell::keys::kInspectorWidth : jl::shell::keys::kSidebarWidth;
-    return jl::shell::sideWidth(jl::shell::config().loadInt(key, 0), metrics);
+- (NSSplitViewItem*)itemOfSide:(jl::shell::Side)side {
+    return side == jl::shell::Side::Inspector ? _inspectorItem : _sidebarItem;
 }
 
 /// The split view's arranged subview that holds `item`'s view.
-- (nullable NSView*)arrangedViewOfItem:(NSSplitViewItem*)item {
+- (nullable NSView*)arrangedViewOfItem:(nullable NSSplitViewItem*)item {
     if (!item.viewController.viewLoaded) return nil;
     NSView* view = item.viewController.view;
     for (NSView* arranged in _split.splitView.arrangedSubviews) {
@@ -1524,30 +1549,6 @@ static NSSize JLShellNotchSize(const jl::shell::Notch& notch) {
     }
 }
 
-/// Writes the widths of the sides that are shown (after a divider drag).
-- (void)saveWidths {
-    if (_plan.tabs) return;
-    NSView* sidebar = (_sidebarItem && !_sidebarItem.collapsed) ? [self arrangedViewOfItem:_sidebarItem] : nil;
-    NSView* inspector = (_inspectorItem && !_inspectorItem.collapsed) ? [self arrangedViewOfItem:_inspectorItem] : nil;
-    // A side at the minimum the controls gave it keeps its own remembered
-    // width (dragging the other divider saves both).
-    if (sidebar && _holdingColumn == jl::shell::Column::Sidebar &&
-        NSWidth(sidebar.frame) <= _sidebarItem.minimumThickness + 0.5) {
-        sidebar = nil;
-    }
-    if (inspector && _holdingColumn == jl::shell::Column::Inspector &&
-        NSWidth(inspector.frame) <= _inspectorItem.minimumThickness + 0.5) {
-        inspector = nil;
-    }
-    if (sidebar) jl::shell::config().saveInt(jl::shell::keys::kSidebarWidth, llround(NSWidth(sidebar.frame)));
-    if (inspector) jl::shell::config().saveInt(jl::shell::keys::kInspectorWidth, llround(NSWidth(inspector.frame)));
-    if (sidebar || inspector) {
-        JLShellLog([NSString stringWithFormat:@"widths remembered:%@%@",
-                    sidebar ? [NSString stringWithFormat:@" sidebar %.0f", NSWidth(sidebar.frame)] : @"",
-                    inspector ? [NSString stringWithFormat:@" inspector %.0f", NSWidth(inspector.frame)] : @""]);
-    }
-}
-
 - (void)splitDidResize:(NSNotification*)notification {
     NSWindow* window = self.view.window;
     if (!window) return;
@@ -1563,27 +1564,9 @@ static NSSize JLShellNotchSize(const jl::shell::Notch& notch) {
         [_meter noteActivity:@"divider drag"];
     }
 
-    if (drag) {
-        _widthsSettled = YES;  // the user sizes the sides from here on
-        if (!_plan.tabs) {
-            // Default run loop mode: fires once the drag has ended.
-            [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(saveWidths) object:nil];
-            [self performSelector:@selector(saveWidths) withObject:nil afterDelay:kWidthSaveDelay];
-        }
-    } else if (_windowTurnPassed && !_widthsSettled && !_widthRetryPending) {
-        // Too narrow at the window point: retry once the split has grown,
-        // one turn later so the split isn't resized from inside its layout.
-        _widthRetryPending = YES;
-        __weak JLShellController* weakSelf = self;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            JLShellController* strongSelf = weakSelf;
-            if (!strongSelf) return;
-            strongSelf->_widthRetryPending = NO;
-            [strongSelf applyInitialWidths];
-        });
-    }
+    _widths->resized(drag == YES);
     // The side holding the controls follows the room the window gives it.
-    if (!drag && _windowTurnPassed && !_plan.tabs) [self scheduleControlsSideRefresh];
+    if (!drag && _widths->ready() && !_plan.tabs) [self scheduleControlsSideRefresh];
 }
 
 #pragma mark - The Browser page (S4, S5)
@@ -1651,14 +1634,13 @@ static NSSize JLShellNotchSize(const jl::shell::Notch& notch) {
 }
 
 - (void)shellRootViewDidMoveToWindow:(NSWindow*)window {
-    if (_windowTurnPassed) return;
+    if (_widths->ready()) return;
     // Wait one turn of the run loop so the split view has its real width.
     __weak JLShellController* weakSelf = self;
     dispatch_async(dispatch_get_main_queue(), ^{
         JLShellController* strongSelf = weakSelf;
-        if (!strongSelf || strongSelf->_windowTurnPassed) return;
-        strongSelf->_windowTurnPassed = YES;
-        [strongSelf applyInitialWidths];
+        if (!strongSelf || strongSelf->_widths->ready()) return;
+        strongSelf->_widths->windowReady();
         // A side holding the controls from launch: its minimum, now the split has a width.
         [strongSelf applyControlsSideMetrics:strongSelf->_plan];
         // Independently of whether the widths fit yet. A hidden side isn't
@@ -1668,36 +1650,6 @@ static NSSize JLShellNotchSize(const jl::shell::Notch& notch) {
         [[strongSelf sideOfItem:strongSelf->_sidebarItem] prepareFold];
         [[strongSelf sideOfItem:strongSelf->_inspectorItem] prepareFold];
     });
-}
-
-/// Applies the remembered (or initial) widths to the shown sides, once, when
-/// the split holds every shown side and the content at their minimums. Until
-/// then it is retried at each split resize, or given up when the user drags
-/// a divider first.
-- (void)applyInitialWidths {
-    if (_widthsSettled || !_split) return;
-    NSWindow* window = self.view.window;
-    if (!window) return;
-    // Measure the split at its real width: the turn after reaching the window
-    // can come before the window's first layout pass (found in an offscreen
-    // render: a stale width fitted the sides to it).
-    [window layoutIfNeeded];
-    NSSplitView* splitView = _split.splitView;
-    const CGFloat width = NSWidth(splitView.bounds);
-    const BOOL sidebar = _sidebarItem && !_sidebarItem.collapsed;
-    const BOOL inspector = _inspectorItem && !_inspectorItem.collapsed;
-    if (width < jl::shell::initialWidthsMinimum(sidebar, inspector)) return;
-    _widthsSettled = YES;
-    if (!sidebar && !inspector) return;
-
-    jl::shell::SideWidths wanted;
-    if (sidebar) wanted.sidebar = [self wantedWidthForInspector:NO];
-    if (inspector) wanted.inspector = [self wantedWidthForInspector:YES];
-    const jl::shell::SideWidths fitted = jl::shell::fitSideWidths(width, wanted);
-    if (sidebar) [self setWidth:fitted.sidebar ofSideItem:_sidebarItem];
-    if (inspector) [self setWidth:fitted.inspector ofSideItem:_inspectorItem];
-    JLShellLog([NSString stringWithFormat:@"initial widths applied: sidebar %.0f, inspector %.0f (split width %.0f)",
-                fitted.sidebar, fitted.inspector, width]);
 }
 
 #pragma mark - JLShellMenuProvider
