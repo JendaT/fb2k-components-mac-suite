@@ -2,22 +2,18 @@
 //  LinkService.h
 //  foo_plorg_mac
 //
-//  Keeps foobar2000 playlists in step with the Traktor playlists they are
-//  linked to. A change made in foobar2000 is written to Traktor by itself once
-//  Traktor is closed; anything else becomes a review the user decides about.
-//  See FOUNDATION.md, "Playlist links".
-//
-//  Playlists are named by their foobar2000 (path-encoded) names. A method that
-//  returns a sentence returns nil when it worked. Completions come on the main
-//  thread, but not once links were switched off or foobar2000 quits. The UI
-//  uses playlistLinks().
+//  Playlist links for the UI, see core/plorg/LinkEngine.h. Playlists are named
+//  by their foobar2000 (path-encoded) names. The dialogs use playlistLinks().
 //
 
 #pragma once
 
-#import "LinkTypes.h"
+#import <Foundation/Foundation.h>
 
-#include "common/Base.h"
+#include "plorg/LinkModel.h"
+
+#include <optional>
+#include <vector>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -46,9 +42,9 @@ extern NSNotificationName const PlorgLinkReviewSuggestedNotification;
 
 #pragma mark Links
 
-- (std::vector<plorg_link::LinkInfo>)links;
+- (std::vector<jl::plorg::LinkInfo>)links;
 // Cheap enough for drawing a row.
-- (std::optional<plorg_link::LinkInfo>)linkForPlaylist:(NSString *)playlistName;
+- (std::optional<jl::plorg::LinkInfo>)linkForPlaylist:(NSString *)playlistName;
 
 // Why this playlist can't be linked to Traktor; nil = it can.
 - (nullable NSString *)whyNotLinkable:(NSString *)playlistName;
@@ -64,14 +60,5 @@ extern NSNotificationName const PlorgLinkReviewSuggestedNotification;
 
 // For the dialogs. A new link is first reviewed, see PlorgLinkReviewSuggestedNotification.
 JL_HIDDEN jl::plorg::PlaylistLinks &playlistLinks();
-
-#pragma mark - For foobar2000's callbacks
-
-// Return at once unless the playlist is linked. Main thread.
-void PlorgLinksPlaylistEdited(t_size playlist);
-void PlorgLinksItemsReplaced(t_size playlist,
-                             const pfc::list_base_const_t<playlist_callback::t_on_items_replaced_entry> &items);
-void PlorgLinksPlaylistRenamed(t_size playlist, const char *name, t_size length);
-void PlorgLinksPlaylistsRemoved();
 
 NS_ASSUME_NONNULL_END

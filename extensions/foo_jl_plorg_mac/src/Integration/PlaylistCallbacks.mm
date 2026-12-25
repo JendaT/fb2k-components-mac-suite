@@ -11,6 +11,7 @@
 
 #include "Services.h"
 #include "fb2k/SdkServices.h"
+#include "plorg/fb2k/FoobarLinks.h"
 #include "plorg/fb2k/FoobarPlaylists.h"
 // [plorg traktor selftest] begin (temporary, revert before merge)
 void PlorgTraktorSelfTestStart();
@@ -34,10 +35,10 @@ struct Shared {
     PlaylistWatch watch{{tree, roles, playlists, ids, makePlaylistPlayer(), log, executor}};
     PlaylistListeners listeners{
         .watch = watch,
-        .edited = [](size_t playlist) { PlorgLinksPlaylistEdited(playlist); },
-        .replaced = [](size_t playlist, const ReplacedItems &items) { PlorgLinksItemsReplaced(playlist, items); },
-        .renamed = [](size_t playlist, const std::string &name) { PlorgLinksPlaylistRenamed(playlist, name.data(), name.size()); },
-        .removed = [] { PlorgLinksPlaylistsRemoved(); },
+        .edited = [](size_t playlist) { linkEngine().playlistEdited(playlist); },
+        .replaced = [](size_t playlist, const ReplacedItems &items) { tellReplaced(linkEngine(), playlist, items); },
+        .renamed = [](size_t playlist, const std::string &name) { linkEngine().playlistRenamed(playlist, name); },
+        .removed = [] { linkEngine().playlistsRemoved(); },
     };
     std::optional<RoleKeysWatch> roleKeys;
 };

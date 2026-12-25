@@ -171,7 +171,7 @@ struct List {
     std::string folder, name, id;
     std::vector<size_t> entries;
     bool smart = false;
-    std::string strange;  // the key of a track that isn't there
+    std::string strange = {};  // the key of a track that isn't there
 };
 
 inline std::string collectionText(const std::vector<Entry> &entries, const std::vector<List> &lists) {
@@ -507,9 +507,9 @@ private:
                 }
                 if (w.playlists[i].tracks.empty()) return "nothing to replace";
                 const size_t row = r.below(w.playlists[i].tracks.size());
-                const std::string before = w.playlists[i].tracks[row], after = r.of(usualTracks());
+                const std::string old = w.playlists[i].tracks[row], after = r.of(usualTracks());
                 w.playlists[i].tracks[row] = after;
-                s->playlistReplaced(i, {{before, after}});
+                s->playlistReplaced(i, {{old, after}});
                 return "replace";
             }
             case 20:

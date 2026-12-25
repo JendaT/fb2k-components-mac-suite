@@ -21,50 +21,6 @@ using namespace jl::plorg;
 
 namespace {
 
-struct Library : library_manager {
-    metadb_handle_list tracks;
-    void get_all_items(pfc::list_base_t<metadb_handle_ptr> &out) override { out.add_items(tracks); }
-
-    // Not asked for.
-    bool is_item_in_library(const metadb_handle_ptr &) override { return false; }
-    bool is_item_addable(const metadb_handle_ptr &) override { return false; }
-    bool is_path_addable(const char *) override { return false; }
-    bool get_relative_path(const metadb_handle_ptr &, pfc::string_base &) override { return false; }
-    void enum_items(enum_callback &) override {}
-    void add_items(const pfc::list_base_const_t<metadb_handle_ptr> &) override {}
-    void remove_items(const pfc::list_base_const_t<metadb_handle_ptr> &) override {}
-    void add_items_async(const pfc::list_base_const_t<metadb_handle_ptr> &) override {}
-    void on_files_deleted_sorted(const pfc::list_base_const_t<const char *> &) override {}
-    bool is_library_enabled() override { return true; }
-    void show_preferences() override {}
-    void rescan() override {}
-    void check_dead_entries(const pfc::list_base_t<metadb_handle_ptr> &) override {}
-};
-
-struct Refreshes : metadb_io {
-    std::vector<Strings> calls;
-    void dispatch_refresh(metadb_handle_list_cref tracks) override {
-        Strings paths;
-        for (size_t i = 0; i < tracks.get_count(); i++) paths.push_back(tracks[i]->get_path());
-        std::ranges::sort(paths);
-        calls.push_back(paths);
-    }
-
-    // Not asked for.
-    bool is_busy() override { return false; }
-    bool is_updating_disabled() override { return false; }
-    bool is_file_updating_blocked() override { return false; }
-    void highlight_running_process() override {}
-    t_load_info_state load_info_multi(metadb_handle_list_cref, t_load_info_type, fb2k::hwnd_t, bool) override { return load_info_success; }
-    t_update_info_state update_info_multi(metadb_handle_list_cref, const pfc::list_base_const_t<file_info *> &, fb2k::hwnd_t, bool) override { return update_info_success; }
-    t_update_info_state rewrite_info_multi(metadb_handle_list_cref, fb2k::hwnd_t, bool) override { return update_info_success; }
-    t_update_info_state remove_info_multi(metadb_handle_list_cref, fb2k::hwnd_t, bool) override { return update_info_success; }
-    void hint_multi(metadb_handle_list_cref, const pfc::list_base_const_t<const file_info *> &, const pfc::list_base_const_t<t_filestats> &, const bit_array &) override {}
-    void hint_multi_async(metadb_handle_list_cref, const pfc::list_base_const_t<const file_info *> &, const pfc::list_base_const_t<t_filestats> &, const bit_array &) override {}
-    void hint_reader(service_ptr_t<class input_info_reader>, const char *, abort_callback &) override {}
-    void path_to_handles_simple(const char *, metadb_handle_list_ref) override {}
-};
-
 struct FieldText : titleformat_text_out {
     std::string text;
     void write(const GUID &, const char *data, t_size length) override { text.append(data, strnlen(data, length)); }
@@ -90,15 +46,13 @@ struct Fixture {
         published = nullptr;
         manager.all = {{"A", {"file:///nas/1", "file:///nas/2", "file:///nas/1"}, {}}, {"B", {"file:///other/3", "file:///nas/2"}, {}}};
         playback.track = nullptr;
-        library.tracks.remove_all();
-        library.tracks.add_item(handle(std::string("file:///nas/2")));
-        library.tracks.add_item(handle(std::string("file:///nas/4")));
-        io.calls.clear();
+        library.tracks = {"file:///nas/2", "file:///nas/4"};
+        io.refreshed.clear();
     }
     Manager &manager = service<Manager, playlist_manager>();
     Playback &playback = service<Playback, playback_control>();
     Library &library = service<Library, library_manager>();
-    Refreshes &io = service<Refreshes, metadb_io>();
+    TagReader &io = service<TagReader, metadb_io>();
     std::shared_ptr<jl::ManualClock> clock = std::make_shared<jl::ManualClock>();
     std::shared_ptr<jl::ManualExecutor> executor = std::make_shared<jl::ManualExecutor>(clock);
     std::vector<MirrorRefresh::Pass> passes;
@@ -139,7 +93,7 @@ TEST(tracksWhoseValueChanged) {
     f.refresh.schedule();
     f.refresh.schedule();
     f.executor->runAll();
-    CHECK(f.io.calls == (std::vector<Strings>{{"file:///nas/1", "file:///nas/2", "file:///nas/4", "file:///nas/5"}}));
+    CHECK(f.io.refreshed == (std::vector<Strings>{{"file:///nas/1", "file:///nas/2", "file:///nas/4", "file:///nas/5"}}));
     CHECK_EQ(f.passes.size(), 1u);
     CHECK_EQ(f.passes[0].collected, 8u);
     CHECK_EQ(f.passes[0].unique, 5u);
@@ -149,20 +103,20 @@ TEST(tracksWhoseValueChanged) {
     published = snapshot(MirrorState::Ready, "/nas", {"1", "4"});
     f.refresh.schedule();
     f.executor->runAll();
-    CHECK(f.io.calls.back() == Strings{"file:///nas/4"});
+    CHECK(f.io.refreshed.back() == Strings{"file:///nas/4"});
 
     // The same values: no pass at all.
     published = snapshot(MirrorState::Ready, "/nas", {"1", "4"});
     f.refresh.schedule();
     f.executor->runAll();
-    CHECK_EQ(f.io.calls.size(), 2u);
+    CHECK_EQ(f.io.refreshed.size(), 2u);
     CHECK_EQ(f.passes.size(), 2u);
 
     // Another folder: the rows of the old one are emptied.
     published = snapshot(MirrorState::Ready, "/other", {"3"});
     f.refresh.schedule();
     f.executor->runAll();
-    CHECK(f.io.calls.back() == (Strings{"file:///nas/1", "file:///nas/2", "file:///nas/4", "file:///nas/5", "file:///other/3"}));
+    CHECK(f.io.refreshed.back() == (Strings{"file:///nas/1", "file:///nas/2", "file:///nas/4", "file:///nas/5", "file:///other/3"}));
 }
 
 TEST(snapshotsDuringAPass) {
@@ -175,10 +129,10 @@ TEST(snapshotsDuringAPass) {
         f.refresh.schedule();
         f.executor->runMain();
     }
-    CHECK(f.io.calls.empty());
+    CHECK(f.io.refreshed.empty());
     f.executor->runAll();
     // One more pass for both, from what the first one was for.
-    CHECK(f.io.calls == (std::vector<Strings>{{"file:///nas/1", "file:///nas/2", "file:///nas/4"}, {"file:///nas/2"}}));
+    CHECK(f.io.refreshed == (std::vector<Strings>{{"file:///nas/1", "file:///nas/2", "file:///nas/4"}, {"file:///nas/2"}}));
 }
 
 TEST(nothingWhileQuitting) {
@@ -191,7 +145,7 @@ TEST(nothingWhileQuitting) {
     f.executor->runAll();
     f.refresh.schedule();
     f.executor->runAll();
-    CHECK(f.io.calls.empty());
+    CHECK(f.io.refreshed.empty());
     CHECK(f.passes.empty());
 }
 

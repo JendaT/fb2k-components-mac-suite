@@ -162,6 +162,8 @@ bool isOnNetworkMount(const std::string &path) {
     return onNetwork;
 }
 
+} // namespace
+
 // Current target of the share folder link, or "" (not a link, unreadable, or
 // on a network mount). readlink reads the link itself and never enters the
 // share.
@@ -172,6 +174,8 @@ std::string linkTargetOfFolder(const std::string &folder) {
     if (n <= 0) return "";
     return resolveLinkTarget(folder, std::string(buf, (size_t)n));
 }
+
+namespace {
 
 // Never destroyed: process_field may still run during static destruction.
 const std::shared_ptr<MirrorSnapshotHolder> &snapshotHolder() {
