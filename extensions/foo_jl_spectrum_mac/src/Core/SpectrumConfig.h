@@ -3,7 +3,7 @@
 //  foo_jl_spectrum_mac
 //
 //  Configuration GUIDs, keys, and fb2k::configStore accessors. The enums and
-//  defaults are in SpectrumSettings.h.
+//  defaults are in core/spectrum/SpectrumSettings.h.
 //  Config is persisted via fb2k::configStore (cfg_var does not persist on macOS v2).
 //
 
@@ -11,7 +11,7 @@
 
 #include "../fb2k_sdk.h"
 #include "spectrum/FilterBank.h"
-#include "SpectrumSettings.h"
+#include "spectrum/SpectrumSettings.h"
 #include <cmath>
 #include <algorithm>
 #include <vector>
@@ -19,6 +19,7 @@
 namespace filterbank = jl::spectrum::filterbank;
 
 namespace spectrum_config {
+using namespace jl::spectrum;
 
 // Preferences page GUID (shared by page registration and "open preferences" actions)
 static const GUID guid_preferences_page = {

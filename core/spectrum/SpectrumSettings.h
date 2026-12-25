@@ -1,6 +1,5 @@
 //
 //  SpectrumSettings.h
-//  foo_jl_spectrum_mac
 //
 //  What the settings can be: enums, limits and defaults, and the frequency
 //  scales. No SDK.
@@ -10,8 +9,9 @@
 
 #include <cmath>
 #include <cstdint>
+#include "common/Base.h"
 
-namespace spectrum_config {
+JL_COMPONENT_BEGIN(spectrum)
 
 // Bar fill styles
 enum BarStyle {
@@ -167,4 +167,4 @@ constexpr uint32_t kDefaultBgColorDark   = 0xFF130F07;
 constexpr uint32_t kDefaultGridColorLight = 0xFF7D6E55;
 constexpr uint32_t kDefaultGridColorDark  = 0xFFE8D4AE;
 
-} // namespace spectrum_config
+JL_COMPONENT_END

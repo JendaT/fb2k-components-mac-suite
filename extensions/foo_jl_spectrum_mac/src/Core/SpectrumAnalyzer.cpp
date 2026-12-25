@@ -4,13 +4,15 @@
 //
 
 #include "SpectrumAnalyzer.h"
-#include "SpectrumSettings.h"
+#include "spectrum/SpectrumSettings.h"
 #include <cmath>
 #include <algorithm>
 #include <bit>
 #include <chrono>
 #include <numbers>
 #include <utility>
+
+namespace spectrum_config = jl::spectrum;
 
 namespace {
     // Convert a normalized magnitude (a full-scale sine reads 1.0) into a
