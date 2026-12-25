@@ -10,8 +10,6 @@
 #include "ComponentInfo.h"
 #include "../../../../shared/version.h"
 #import "../UI/PlaybackControlsController.h"
-#include "Services.h"
-#include "playback_controls/fb2k/ControlsHost.h"
 
 // Component version declaration with unified branding
 JL_COMPONENT_ABOUT(
@@ -32,17 +30,6 @@ JL_COMPONENT_ABOUT(
 
 // Validate bundle filename
 VALIDATE_COMPONENT_FILENAME("foo_jl_playback_controls.component");
-
-const jl::Services& jl::playback_controls::services() {
-    static const std::shared_ptr<Services> made = [] {
-        const std::shared_ptr<Services> services = makeServices({.logPrefix = "[PlaybackControls]"});
-        services->settings->onFailedWrite([log = services->log](const std::string& key, std::string_view) {
-            log->line("Setting not saved: " + key);
-        });
-        return services;
-    }();
-    return *made;
-}
 
 // UI Element registration
 namespace {

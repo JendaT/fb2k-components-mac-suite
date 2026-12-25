@@ -93,7 +93,7 @@ private:
 };
 
 SdkSelectors& sdkSelectors() {
-    static SdkSelectors all;
+    static SdkSelectors& all = *new SdkSelectors;              // never destroyed: foobar2000 may still report to it while the app exits
     return all;
 }
 

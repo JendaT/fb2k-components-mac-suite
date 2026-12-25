@@ -4,19 +4,20 @@
 
 JL_COMPONENT_BEGIN(playback_controls)
 
+// None of these is destroyed: a report or a view may still come while the app exits.
 PlayerUpdates& playerUpdates() {
-    static PlayerUpdates updates(services().executor, [] { return playback_control::get()->is_playing(); },
-                                 [] { return core_api::is_shutting_down(); });
+    static PlayerUpdates& updates = *new PlayerUpdates(services().executor, [] { return playback_control::get()->is_playing(); },
+                                                       [] { return core_api::is_shutting_down(); });
     return updates;
 }
 
 VolumeMemory& volumeMemory() {
-    static VolumeMemory memory(services().settings);
+    static VolumeMemory& memory = *new VolumeMemory(services().settings);
     return memory;
 }
 
 ArrangementStore& arrangements() {
-    static ArrangementStore store(services().settings, [] { return Uuid::random().text(false); });
+    static ArrangementStore& store = *new ArrangementStore(services().settings, [] { return Uuid::random().text(false); });
     return store;
 }
 

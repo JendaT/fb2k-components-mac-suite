@@ -239,8 +239,8 @@ FB2K_SERVICE_FACTORY(MenuCommandWatch);
 }
 
 CommandBoard& menuCommands() {
-    static SdkMenuCommands menus;
-    static CommandBoard board(services().executor, menus, [] { return core_api::is_shutting_down(); });
+    // Never destroyed: another component may report a command's state while the app exits.
+    static CommandBoard& board = *new CommandBoard(services().executor, *new SdkMenuCommands, [] { return core_api::is_shutting_down(); });
     return board;
 }
 
