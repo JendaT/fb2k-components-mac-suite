@@ -23,7 +23,7 @@
 // TEST_DEPS: src/Core/IntakeLoader.mm src/Core/IntakeCliRunner.mm src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
-// TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeErrorMap.mm src/Core/IntakeVersionGate.mm
+// TEST_DEPS: src/Core/IntakeErrorMap.mm
 // TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeSidecarMembers.mm src/Core/IntakeSnapshot.mm
 // TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm
 // TEST_DEPS: src/Core/IntakeLoadPolicy.mm src/Core/IntakeView.mm

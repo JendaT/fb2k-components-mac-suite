@@ -6,7 +6,7 @@
 //  and that it accepts each Resume the capabilities offer.
 //
 // TEST_DEPS: src/Core/IntakeActionTable.mm
-// TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm
+// TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeReviewRule.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm
 //

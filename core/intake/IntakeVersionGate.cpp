@@ -1,11 +1,11 @@
 //
-//  IntakeVersionGate.mm
+//  IntakeVersionGate.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeVersionGate.h"
+#include "intake/IntakeVersionGate.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 const char *gateVerdictName(GateVerdict verdict) {
     switch (verdict) {
@@ -72,4 +72,4 @@ VersionGateResult checkVersionGate(const Json &data) {
     return r;
 }
 
-} // namespace intake
+JL_COMPONENT_END

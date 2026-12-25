@@ -109,7 +109,7 @@
 #include <string>
 #include <vector>
 
-#include "IntakeCapabilities.h"
+#include "intake/IntakeCapabilities.h"
 #include "IntakeCommandArgs.h"
 #include "IntakeNames.h"
 #include "IntakeStatusModel.h"

@@ -1,26 +1,22 @@
 //
-//  IntakeVersionGateTests.mm
-//  foo_jl_intake_mac
+//  IntakeVersionGateTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeVersionGate (doc 03 v1.2 "Versioning": data.schema
 //  must be the integer 1), plus the gate over the mock CLI's `version`
 //  output in every scenario that changes it. Synthetic data only; the mock
 //  runs with INTAKE_MOCK_STATE in a fresh temp directory.
 //
-// TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakePathChecks.mm
-//
-
-#import <Foundation/Foundation.h>
 
 #include "intake/IntakeEnvelope.h"
-#include "../src/Core/IntakeVersionGate.h"
-#include "TestHarness.h"
+#include "intake/IntakeVersionGate.h"
+#include "intake/tests/Suite.h"
 #include "intake/IntakeJson.h"
 
 #include <string>
 
-using namespace intake;
+using namespace jl::intake;
+using jl::Json;
 static Json json(const char *text) {
     return parseJsonValue(text);
 }
@@ -114,12 +110,9 @@ static void testIsJsonInteger() {
     CHECK(!isJsonInteger(element("null"), nullptr), "null");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testSchemaVariants();
-        testEngineIgnored();
-        testInfoSurfaced();
-        testIsJsonInteger();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testSchemaVariants();
+    testEngineIgnored();
+    testInfoSurfaced();
+    testIsJsonInteger();
 }

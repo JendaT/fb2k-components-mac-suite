@@ -13,7 +13,7 @@
 //  baselines), and the log and tooltip texts (the quit line included).
 //  Synthetic ids and paths only.
 //
-// TEST_DEPS: src/Core/IntakeGcPlan.mm src/Core/IntakeActionTable.mm src/Core/IntakeCapabilities.mm
+// TEST_DEPS: src/Core/IntakeGcPlan.mm src/Core/IntakeActionTable.mm
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeReviewRule.mm src/Core/IntakeStatusModel.mm
 // TEST_DEPS: src/Core/IntakeErrorMap.mm

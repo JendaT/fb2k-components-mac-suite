@@ -10,7 +10,7 @@
 #include "IntakeCliChoice.h"
 #include "IntakeErrorMap.h"
 #include "intake/IntakeSettingsParse.h"
-#include "IntakeVersionGate.h"
+#include "intake/IntakeVersionGate.h"
 
 #include <sys/stat.h>
 #include <unistd.h>

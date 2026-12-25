@@ -1,16 +1,16 @@
 //
-//  IntakeCapabilities.mm
+//  IntakeCapabilities.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeCapabilities.h"
+#include "intake/IntakeCapabilities.h"
 
 #include "intake/IntakeJson.h"
 #include "intake/IntakeSemver.h"
 
 #include <algorithm>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -89,4 +89,4 @@ bool cliRebuildsGrownRoots(const CliVersionInfo &info) {
     return semverAtLeast(info.cli, 0, 5, 0);
 }
 
-} // namespace intake
+JL_COMPONENT_END

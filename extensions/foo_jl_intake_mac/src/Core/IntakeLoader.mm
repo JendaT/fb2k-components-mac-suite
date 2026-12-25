@@ -5,7 +5,7 @@
 
 #include "IntakeLoader.h"
 
-#include "IntakeCapabilities.h"
+#include "intake/IntakeCapabilities.h"
 #include "IntakeCliRunner.h"
 #include "IntakeIncome.h"
 #include "IntakeLinkReader.h"
@@ -14,7 +14,7 @@
 #include "IntakeSidecarFiles.h"
 #include "IntakeStatusModel.h"
 #include "IntakeSwapPlanner.h"
-#include "IntakeVersionGate.h"
+#include "intake/IntakeVersionGate.h"
 
 #include <dispatch/dispatch.h>
 

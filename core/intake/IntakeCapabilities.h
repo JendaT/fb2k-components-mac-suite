@@ -42,14 +42,15 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <string>
 #include <vector>
 
-#include "IntakeCommandArgs.h"
-#include "IntakeNames.h"
+#include "intake/IntakeCliRequest.h"
 #include "common/Json.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 struct CliVersionInfo {
     std::string cli;                   // `cli`; empty when absent or not a string
@@ -85,4 +86,4 @@ bool cliDefersScans(const CliVersionInfo &info);
 // `written` under its old id (004.18).
 bool cliRebuildsGrownRoots(const CliVersionInfo &info);
 
-} // namespace intake
+JL_COMPONENT_END

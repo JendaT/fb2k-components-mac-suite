@@ -4,8 +4,7 @@
 //
 //  The version gate on what the mock CLI answers, per scenario.
 //
-// TEST_DEPS: src/Core/IntakeVersionGate.mm
-// TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm
+// TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm
 //
 // Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
@@ -14,7 +13,8 @@
 #import <Foundation/Foundation.h>
 
 #include "intake/IntakeEnvelope.h"
-#include "../src/Core/IntakeVersionGate.h"
+#include "../src/Core/IntakeNames.h"
+#include "intake/IntakeVersionGate.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 

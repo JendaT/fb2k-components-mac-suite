@@ -22,13 +22,14 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <string>
 
-#include "IntakeCapabilities.h"
-#include "IntakeNames.h"
+#include "intake/IntakeCapabilities.h"
 #include "common/Json.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // The one `schema` value this component supports (doc 03: "The component's
 // supported schema for P4 is 1").
@@ -62,4 +63,4 @@ VersionGateResult checkVersionGate(const Json &data);
 // 2^63 to 2^64-1 wrap to negative ones.
 bool isJsonInteger(const Json &value, long long *out);
 
-} // namespace intake
+JL_COMPONENT_END

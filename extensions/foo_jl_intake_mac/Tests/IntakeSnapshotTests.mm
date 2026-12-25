@@ -11,7 +11,6 @@
 //
 // TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeSidecarMembers.mm
 // TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm
-// TEST_DEPS: src/Core/IntakeVersionGate.mm src/Core/IntakeCapabilities.mm
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeGroupBadge.mm
 // TEST_DEPS: src/Core/IntakeFields.mm
@@ -25,7 +24,7 @@
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakePath.h"
 #include "../src/Core/IntakeSnapshot.h"
-#include "../src/Core/IntakeVersionGate.h"
+#include "intake/IntakeVersionGate.h"
 #include "TestHarness.h"
 
 #include <atomic>

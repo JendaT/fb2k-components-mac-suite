@@ -30,7 +30,7 @@
 #include "intake/IntakeLog.h"
 #include "../Core/IntakeSetupModel.h"
 #include "../Core/IntakeTint.h"
-#include "../Core/IntakeVersionGate.h"
+#include "intake/IntakeVersionGate.h"
 #include "../Core/IntakeWatcher.h"
 
 #include <algorithm>

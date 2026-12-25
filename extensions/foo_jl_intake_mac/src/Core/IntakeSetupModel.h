@@ -30,7 +30,7 @@
 #include <string>
 #include <vector>
 
-#include "IntakeCapabilities.h"
+#include "intake/IntakeCapabilities.h"
 #include "IntakeDoctor.h"
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeMutationLane.h"

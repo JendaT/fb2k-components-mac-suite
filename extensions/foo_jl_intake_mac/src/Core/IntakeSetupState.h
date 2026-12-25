@@ -21,7 +21,7 @@
 #include <optional>
 #include <string>
 
-#include "IntakeCapabilities.h"
+#include "intake/IntakeCapabilities.h"
 #include "intake/IntakeEnvelope.h"
 #include "IntakeLoadPolicy.h"
 #include "IntakeNames.h"

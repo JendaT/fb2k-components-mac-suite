@@ -16,7 +16,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "../src/Core/IntakeCapabilities.h"
+#include "intake/IntakeCapabilities.h"
 #include "../src/Core/IntakeCollections.h"
 #include "../src/Core/IntakeDoctor.h"
 #include "intake/IntakeEnvelope.h"
@@ -28,7 +28,7 @@
 #include "../src/Core/IntakeSidecarMembers.h"
 #include "../src/Core/IntakeStatusModel.h"
 #include "../src/Core/IntakeSwapPlanner.h"
-#include "../src/Core/IntakeVersionGate.h"
+#include "intake/IntakeVersionGate.h"
 
 namespace reply_dumps {
 

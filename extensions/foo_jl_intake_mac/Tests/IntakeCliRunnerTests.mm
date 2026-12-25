@@ -16,14 +16,13 @@
 //
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm src/Core/IntakeErrorMap.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
-// TEST_DEPS: src/Core/IntakeCapabilities.mm
 // TEST_DEPS: src/Core/IntakeCliChoice.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm
 //
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeCapabilities.h"
+#include "intake/IntakeCapabilities.h"
 #include "../src/Core/IntakeCliChoice.h"
 #include "../src/Core/IntakeCliRunner.h"
 #include "../src/Core/IntakeErrorMap.h"
