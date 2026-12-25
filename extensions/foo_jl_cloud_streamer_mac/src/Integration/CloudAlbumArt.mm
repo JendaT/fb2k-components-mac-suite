@@ -1,8 +1,7 @@
 #import "CloudAlbumArt.h"
 #include "cloud_streamer/URLUtils.h"
 #include "../Core/CoreNamespace.h"
-#import "../Core/MetadataCache.h"
-#import "../Core/ThumbnailCache.h"
+#import "../Core/Caches.h"
 #import "../Core/CloudConfig.h"
 #import "../Services/StreamResolver.h"
 #include <memory>
@@ -30,7 +29,7 @@ void CloudAlbumArtInstance::loadMetadata(abort_callback& p_abort) {
     if (m_metadataLoaded) return;
 
     // Try metadata cache first
-    auto cached = MetadataCache::shared().get(m_internalURL);
+    auto cached = metadataCache().get(m_internalURL);
     if (cached.has_value() && !cached->thumbnailURL.empty()) {
         m_thumbnailURL = cached->thumbnailURL;
         m_metadataLoaded = true;
@@ -80,7 +79,7 @@ album_art_data_ptr CloudAlbumArtInstance::query(const GUID& p_what, abort_callba
     }
 
     // Check if thumbnail is already cached
-    auto cachedPath = ThumbnailCache::shared().getCachedPath(m_thumbnailURL);
+    auto cachedPath = thumbnailCache().getCachedPath(m_thumbnailURL);
     NSString* filePath = nil;
 
     if (cachedPath.has_value()) {
@@ -93,7 +92,7 @@ album_art_data_ptr CloudAlbumArtInstance::query(const GUID& p_what, abort_callba
         auto resultHolder = std::make_shared<ThumbnailResult>();
         auto sem = dispatch_semaphore_create(0);
 
-        ThumbnailCache::shared().fetch(m_thumbnailURL, [resultHolder, sem](const ThumbnailResult& result) {
+        thumbnailCache().fetch(m_thumbnailURL, [resultHolder, sem](const ThumbnailResult& result) {
             *resultHolder = result;
             dispatch_semaphore_signal(sem);
         });

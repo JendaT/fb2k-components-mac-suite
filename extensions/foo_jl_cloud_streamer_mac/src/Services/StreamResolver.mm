@@ -4,8 +4,7 @@
 #import "../Core/CloudConfig.h"
 #include "cloud_streamer/URLUtils.h"
 #include "../Core/CoreNamespace.h"
-#import "../Core/StreamCache.h"
-#import "../Core/MetadataCache.h"
+#import "../Core/Caches.h"
 
 namespace cloud_streamer {
 
@@ -126,14 +125,14 @@ ResolveResult StreamResolver::doResolve(const std::string& internalURL,
 
     // Check stream cache first (unless bypassing)
     if (!bypassCache) {
-        auto cached = StreamCache::shared().get(internalURL);
+        auto cached = streamCache().get(internalURL);
         if (cached.has_value()) {
             result.success = true;
             result.streamURL = cached->streamURL;
             result.availableAt = cached->availableAt;
 
             // Also get metadata from cache
-            result.trackInfo = MetadataCache::shared().get(internalURL);
+            result.trackInfo = metadataCache().get(internalURL);
 
             logDebug("StreamResolver: cache hit for " + internalURL);
             return result;
@@ -262,7 +261,7 @@ ResolveResult StreamResolver::doResolve(const std::string& internalURL,
     }
 
     // Cache stream URL
-    StreamCache::shared().set(internalURL, result.streamURL, service, result.availableAt);
+    streamCache().set(internalURL, result.streamURL, service, result.availableAt);
 
     // Cache metadata if available
     if (result.trackInfo.has_value()) {
@@ -270,7 +269,7 @@ ResolveResult StreamResolver::doResolve(const std::string& internalURL,
         info.internalURL = internalURL;
         info.webURL = webURL;
         info.service = service;
-        MetadataCache::shared().set(internalURL, info);
+        metadataCache().set(internalURL, info);
     }
 
     logDebug("StreamResolver: resolved " + internalURL + " -> stream URL obtained");
@@ -306,7 +305,7 @@ void StreamResolver::prefetch(const std::string& internalURL, std::function<void
     if (m_shutdown || internalURL.empty()) return;
 
     // Check if already cached
-    auto cached = StreamCache::shared().get(internalURL);
+    auto cached = streamCache().get(internalURL);
     if (cached.has_value()) {
         logDebug("StreamResolver: prefetch skipped (already cached) for " + internalURL);
         return;
@@ -349,7 +348,7 @@ std::optional<TrackInfo> StreamResolver::getMetadata(const std::string& internal
     }
 
     // Check metadata cache first
-    auto cached = MetadataCache::shared().get(internalURL);
+    auto cached = metadataCache().get(internalURL);
     if (cached.has_value()) {
         return cached;
     }

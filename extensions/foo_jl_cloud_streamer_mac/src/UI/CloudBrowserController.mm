@@ -9,7 +9,8 @@
 #import "../Core/CloudTrack.h"
 #import "../Services/CloudSearchService.h"
 #include "../Services/CloudTrackSeeder.h"
-#include "../Core/ThumbnailCache.h"
+#include "../Core/Caches.h"
+#include "Bridge.h"
 #include "../../shared/UIStyles.h"
 #include "../fb2k_sdk.h"
 
@@ -644,9 +645,9 @@ public:
             __weak NSImageView* weakImageView = imageView;
             NSString* trackId = track.trackId;  // Capture for validation
 
-            cloud_streamer::ThumbnailCache::shared().fetchData(url, [weakImageView, trackId](const cloud_streamer::ThumbnailResult& result) {
+            cloud_streamer::thumbnailCache().fetchData(url, [weakImageView, trackId](const cloud_streamer::ThumbnailResult& result) {
                 if (result.success && result.imageData) {
-                    NSImage* image = [[NSImage alloc] initWithData:result.imageData];
+                    NSImage* image = [[NSImage alloc] initWithData:jl::data(result.imageData)];
                     if (image) {
                         dispatch_async(dispatch_get_main_queue(), ^{
                             NSImageView* strongImageView = weakImageView;

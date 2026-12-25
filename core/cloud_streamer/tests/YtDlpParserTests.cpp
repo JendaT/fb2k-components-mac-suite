@@ -260,6 +260,7 @@ TEST(oddValues) {
     CHECK(YtDlpParser::parseMetadataJSON(std::string("{\"title\": \"T\"}\0more", 19), address)->title == "T");  // the output ends at a NUL
     CHECK(!YtDlpParser::parseMetadataJSON("{\"title\": \"\xff\"}", address).has_value());
     CHECK(YtDlpParser::parseSearchJSON("{\"entries\": [{\"title\": \"\xff\", \"url\": \"u\"}]}").empty());
+    CHECK_EQ(YtDlpParser::parseMetadataJSON("{\"title\": \"\xA9 T\"}", address)->title, "\uFFFD T");  // a sign of Latin-1
     info = YtDlpParser::parseMetadataJSON(
         R"({"formats": [{"format_id": "http", "url": ""}, {"format_id": "http", "url": "\u0000x"}, {"format_id": "a", "url": "second"}],
             "url": "top"})", address);

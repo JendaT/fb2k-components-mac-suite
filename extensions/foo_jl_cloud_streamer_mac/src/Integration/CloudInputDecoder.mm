@@ -2,7 +2,7 @@
 #include "cloud_streamer/URLUtils.h"
 #import "../Core/CloudConfig.h"
 #include "cloud_streamer/CloudErrors.h"
-#import "../Core/MetadataCache.h"
+#import "../Core/Caches.h"
 #include "cloud_streamer/YouTubeLink.h"
 #include "../Core/CoreNamespace.h"
 #include "cloud_streamer/TrackTagMapper.h"
@@ -376,7 +376,7 @@ void CloudInfoReader::open(const char* p_path) {
     }
 
     // Check metadata cache for existing info
-    m_cachedInfo = MetadataCache::shared().get(m_internalURL);
+    m_cachedInfo = metadataCache().get(m_internalURL);
 }
 
 void CloudInfoReader::get_info(t_uint32 p_subsong, file_info& p_info, abort_callback& p_abort) {

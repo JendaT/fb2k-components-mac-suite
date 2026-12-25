@@ -1,18 +1,26 @@
 #pragma once
 
-#import <Foundation/Foundation.h>
-#include <string>
-#include <optional>
 #include "cloud_streamer/TrackInfo.h"
-#include "CoreNamespace.h"
+#include "common/Executor.h"
+#include "common/Files.h"
+#include "common/Json.h"
+#include "common/Log.h"
+#include <map>
 
-namespace cloud_streamer JL_HIDDEN {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
-// Thread-safe persistent cache for track metadata
-// Stores to JSON file in Application Support directory
+// Thread-safe persistent cache for track metadata, a JSON file. Entries stay
+// as they were read, with keys that this version doesn't know.
+// set and setIfAbsent throw if a tag isn't UTF-8, get if a value in the file
+// is of the wrong type.
 class MetadataCache {
 public:
-    static MetadataCache& shared();
+    // The file is metadata_cache.json in this folder, which is made when needed.
+    MetadataCache(std::shared_ptr<Files> files, const std::shared_ptr<Executor>& executor, std::shared_ptr<Clock> clock,
+                  std::shared_ptr<Log> log, std::string folder);
+    ~MetadataCache();  // not on the cache's own lane
+    MetadataCache(const MetadataCache&) = delete;
+    MetadataCache& operator=(const MetadataCache&) = delete;
 
     // Current cache format version (increment on schema changes)
     static constexpr int kCacheVersion = 1;
@@ -20,7 +28,7 @@ public:
     // Maximum entries before pruning old entries
     static constexpr size_t kMaxEntries = 5000;
 
-    // Cache operations (all thread-safe)
+    static constexpr const char* kLaneName = "com.jl.cloudstreamer.metadatacache";
 
     // Get cached metadata for internal URL
     std::optional<TrackInfo> get(const std::string& internalURL);
@@ -54,45 +62,30 @@ public:
     void shutdown();
 
 private:
-    MetadataCache();
-    ~MetadataCache();
+    using Entries = std::map<std::string, Json>;
 
-    // Non-copyable
-    MetadataCache(const MetadataCache&) = delete;
-    MetadataCache& operator=(const MetadataCache&) = delete;
+    std::string filePath();
+    Json entryFor(const TrackInfo& info) const;
+    void store(const std::string& internalURL, const TrackInfo& info, bool keepExisting);
 
-    // Get cache file path
-    NSString* getCacheFilePath();
-
-    // Load cache from disk
+    // On the lane
     void loadFromDisk();
-
-    // Save cache to disk
     void saveToDisk();
-
-    // Schedule deferred save (coalesces multiple writes)
-    void scheduleSave();
-
-    // Mark an entry as used now (on m_queue)
-    void touch(NSString* key, NSDictionary* entry);
-
-    // Prune old entries if over limit
+    void scheduleSave();  // coalesces multiple writes
+    void touch(Json& entry);
     void pruneIfNeeded();
 
-    // Migrate from older cache versions
-    void migrateIfNeeded(NSDictionary* loadedData);
-
-    // Convert TrackInfo to/from NSDictionary
-    NSDictionary* trackInfoToDict(const TrackInfo& info);
-    TrackInfo dictToTrackInfo(NSDictionary* dict);
-
-    // Internal state
-    dispatch_queue_t m_queue;
-    NSMutableDictionary<NSString*, NSDictionary*>* m_cache;
-    bool m_dirty;
-    bool m_saveScheduled;
-    bool m_shutdown;
-    bool m_initialized;
+    const std::shared_ptr<Files> m_files;
+    const std::shared_ptr<Clock> m_clock;
+    const std::shared_ptr<Log> m_log;
+    const std::string m_folder;
+    const std::shared_ptr<Lane> m_lane;
+    Entries m_cache;      // these four on the lane
+    bool m_dirty = false;
+    bool m_saveScheduled = false;
+    TimerToken m_save;
+    std::atomic<bool> m_shutdown{false};
+    std::atomic<bool> m_initialized{false};
 };
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

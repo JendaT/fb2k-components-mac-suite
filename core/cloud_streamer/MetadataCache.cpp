@@ -1,148 +1,194 @@
-#import "MetadataCache.h"
-#import "CloudConfig.h"
-#include "cloud_streamer/URLUtils.h"
-#include "CoreNamespace.h"
+#include "cloud_streamer/MetadataCache.h"
+#include "cloud_streamer/TextRules.h"
+#include "common/Numbers.h"
+#include "common/Path.h"
+#include <algorithm>
+#include <stdexcept>
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
+
+namespace {
+
+constexpr Millis kSaveDelay{5000};
 
 // Keys for serialization
-static NSString* const kVersionKey = @"version";
-static NSString* const kEntriesKey = @"entries";
-static NSString* const kLastAccessKey = @"lastAccess";
+constexpr const char* kVersionKey = "version";
+constexpr const char* kEntriesKey = "entries";
+constexpr const char* kLastAccessKey = "lastAccess";
 
 // TrackInfo keys
-static NSString* const kInternalURLKey = @"internalURL";
-static NSString* const kWebURLKey = @"webURL";
-static NSString* const kServiceKey = @"service";
-static NSString* const kTitleKey = @"title";
-static NSString* const kArtistKey = @"artist";
-static NSString* const kAlbumKey = @"album";
-static NSString* const kUploaderKey = @"uploader";
-static NSString* const kDescriptionKey = @"description";
-static NSString* const kDurationKey = @"duration";
-static NSString* const kThumbnailURLKey = @"thumbnailURL";
-static NSString* const kTagsKey = @"tags";
-static NSString* const kUploadDateKey = @"uploadDate";
-static NSString* const kChaptersKey = @"chapters";
-static NSString* const kStartTimeKey = @"start";
-static NSString* const kEndTimeKey = @"end";
+constexpr const char* kInternalURLKey = "internalURL";
+constexpr const char* kWebURLKey = "webURL";
+constexpr const char* kServiceKey = "service";
+constexpr const char* kTitleKey = "title";
+constexpr const char* kArtistKey = "artist";
+constexpr const char* kAlbumKey = "album";
+constexpr const char* kUploaderKey = "uploader";
+constexpr const char* kDescriptionKey = "description";
+constexpr const char* kDurationKey = "duration";
+constexpr const char* kThumbnailURLKey = "thumbnailURL";
+constexpr const char* kTagsKey = "tags";
+constexpr const char* kUploadDateKey = "uploadDate";
+constexpr const char* kChaptersKey = "chapters";
+constexpr const char* kStartTimeKey = "start";
+constexpr const char* kEndTimeKey = "end";
 
-MetadataCache& MetadataCache::shared() {
-    static MetadataCache instance;
-    return instance;
+[[noreturn]] void wrongType() { throw std::invalid_argument("metadata cache: a value of the wrong type"); }
+
+std::string textOfValue(const Json& value) {
+    const std::string* text = value.asString();
+    if (!text) wrongType();
+    return untilNul(withoutMark(*text));
 }
 
-MetadataCache::MetadataCache()
-    : m_queue(dispatch_queue_create("com.jl.cloudstreamer.metadatacache", DISPATCH_QUEUE_SERIAL))
-    , m_cache([[NSMutableDictionary alloc] init])
-    , m_dirty(false)
-    , m_saveScheduled(false)
-    , m_shutdown(false)
-    , m_initialized(false) {
+// Numbers count as text too.
+double numberOfValue(const Json& value) {
+    if (const std::string* text = value.asString()) return num::leadingDouble(*text);
+    const auto number = value.numberAsDouble();
+    if (!number) wrongType();
+    return *number;
+}
+int integerOfValue(const Json& value) {
+    if (const std::string* text = value.asString()) return num::clampToInt32(num::leadingInt(*text));
+    const auto number = value.numberAsInt();
+    if (!number) wrongType();
+    return num::clampToInt32(*number);
+}
+
+const Json::Array& arrayOfValue(const Json& value) {
+    const Json::Array* array = value.asArray();
+    if (!array) wrongType();
+    return *array;
+}
+
+TrackInfo infoOf(const Json& entry) {
+    if (!entry.asObject()) wrongType();
+    TrackInfo info;
+    const auto read = [&](const char* key, std::string& into) {
+        if (const Json* value = entry.find(key)) into = textOfValue(*value);
+    };
+    read(kInternalURLKey, info.internalURL);
+    read(kWebURLKey, info.webURL);
+    if (const Json* service = entry.find(kServiceKey)) info.service = static_cast<CloudService>(integerOfValue(*service));
+    read(kTitleKey, info.title);
+    read(kArtistKey, info.artist);
+    read(kAlbumKey, info.album);
+    read(kUploaderKey, info.uploader);
+    read(kDescriptionKey, info.description);
+    if (const Json* duration = entry.find(kDurationKey)) info.duration = numberOfValue(*duration);
+    read(kThumbnailURLKey, info.thumbnailURL);
+    read(kUploadDateKey, info.uploadDate);
+
+    if (const Json* tags = entry.find(kTagsKey)) {
+        for (const Json& tag : arrayOfValue(*tags)) info.tags.push_back(textOfValue(tag));
+    }
+    if (const Json* chapters = entry.find(kChaptersKey)) {
+        for (const Json& saved : arrayOfValue(*chapters)) {
+            if (!saved.asObject()) wrongType();
+            Chapter chapter;
+            if (const Json* title = saved.find(kTitleKey)) chapter.title = textOfValue(*title);
+            if (const Json* artist = saved.find(kArtistKey)) chapter.artist = textOfValue(*artist);
+            if (const Json* start = saved.find(kStartTimeKey)) chapter.startTime = numberOfValue(*start);
+            if (const Json* end = saved.find(kEndTimeKey)) chapter.endTime = numberOfValue(*end);
+            info.chapters.push_back(std::move(chapter));
+        }
+    }
+    return info;
+}
+
+double lastAccessOf(const Json& entry) {
+    const Json* access = entry.find(kLastAccessKey);
+    return access ? access->numberAsDouble().value_or(0.0) : 0.0;
+}
+
+} // anonymous namespace
+
+MetadataCache::MetadataCache(std::shared_ptr<Files> files, const std::shared_ptr<Executor>& executor,
+                             std::shared_ptr<Clock> clock, std::shared_ptr<Log> log, std::string folder)
+    : m_files(std::move(files))
+    , m_clock(std::move(clock))
+    , m_log(std::move(log))
+    , m_folder(std::move(folder))
+    , m_lane(executor->makeLane(kLaneName, Priority::Default)) {
 }
 
 MetadataCache::~MetadataCache() {
     shutdown();
+    m_lane->runAndWait([this] { m_save.reset(); });
 }
 
 void MetadataCache::initialize() {
     if (m_initialized) return;
 
-    dispatch_sync(m_queue, ^{
+    size_t count = 0;
+    m_lane->runAndWait([&] {
         loadFromDisk();
+        count = m_cache.size();
         m_initialized = true;
     });
 
-    logDebug("MetadataCache initialized with " +
-                          std::to_string(m_cache.count) + " entries");
+    m_log->line("MetadataCache initialized with " + std::to_string(count) + " entries");
 }
 
 void MetadataCache::shutdown() {
-    if (m_shutdown) return;
-    m_shutdown = true;
+    if (m_shutdown.exchange(true)) return;
 
-    dispatch_sync(m_queue, ^{
-        if (m_dirty) {
-            saveToDisk();
-        }
-        [m_cache removeAllObjects];
+    m_lane->runAndWait([this] {
+        if (m_dirty) saveToDisk();
+        m_cache.clear();
     });
 
-    logDebug("MetadataCache shutdown complete");
+    m_log->line("MetadataCache shutdown complete");
 }
 
-NSString* MetadataCache::getCacheFilePath() {
-    NSArray<NSString*>* paths = NSSearchPathForDirectoriesInDomains(
-        NSApplicationSupportDirectory, NSUserDomainMask, YES);
-    NSString* appSupport = paths.firstObject;
-    NSString* cacheDir = [appSupport stringByAppendingPathComponent:@"foobar2000-v2/CloudStreamer"];
-
-    // Ensure directory exists
-    NSFileManager* fm = [NSFileManager defaultManager];
-    if (![fm fileExistsAtPath:cacheDir]) {
-        [fm createDirectoryAtPath:cacheDir
-      withIntermediateDirectories:YES
-                       attributes:nil
-                            error:nil];
-    }
-
-    return [cacheDir stringByAppendingPathComponent:@"metadata_cache.json"];
+std::string MetadataCache::filePath() {
+    m_files->makeFolder(m_folder, true);
+    return path::join(m_folder, "metadata_cache.json");
 }
 
 void MetadataCache::loadFromDisk() {
-    NSString* path = getCacheFilePath();
-    NSFileManager* fm = [NSFileManager defaultManager];
-
-    if (![fm fileExistsAtPath:path]) {
-        logDebug("No existing metadata cache file");
-        return;
-    }
-
-    NSData* data = [NSData dataWithContentsOfFile:path];
+    const auto data = m_files->read(filePath());
     if (!data) {
-        logDebug("Failed to read metadata cache file");
+        m_log->line(data.error().kind == ErrorKind::NotFound ? "No existing metadata cache file" : "Failed to read metadata cache file");
         return;
     }
 
-    NSError* error = nil;
-    NSDictionary* root = [NSJSONSerialization JSONObjectWithData:data
-                                                         options:0
-                                                           error:&error];
-    if (error || ![root isKindOfClass:[NSDictionary class]]) {
-        logDebug("Failed to parse metadata cache JSON");
+    const auto root = parseJson({reinterpret_cast<const char*>(data.value().data()), data.value().size()});
+    if (!root || !root.value().asObject()) {
+        m_log->line("Failed to parse metadata cache JSON");
         return;
     }
 
-    migrateIfNeeded(root);
-
-    NSDictionary* entries = root[kEntriesKey];
-    if ([entries isKindOfClass:[NSDictionary class]]) {
-        [m_cache setDictionary:(NSMutableDictionary*)entries];
+    // Version 0 -> 1: No schema changes, just set version
+    // Future migrations would go here
+    const Json* version = root.value().find(kVersionKey);
+    const int loadedVersion = version ? integerOfValue(*version) : 0;
+    if (loadedVersion != kCacheVersion) {
+        m_log->line("Migrating metadata cache from version " + std::to_string(loadedVersion) + " to " +
+                    std::to_string(kCacheVersion));
+        m_dirty = true;  // Force save with new version
     }
+
+    const Json* entries = root.value().find(kEntriesKey);
+    if (!entries || !entries->asObject()) return;
+    m_cache.clear();
+    for (const auto& [key, entry] : *entries->asObject()) m_cache.emplace(key, entry);
 }
 
 void MetadataCache::saveToDisk() {
-    NSString* path = getCacheFilePath();
+    Json::Object entries;
+    entries.reserve(m_cache.size());
+    for (const auto& [key, entry] : m_cache) entries.push_back({key, entry});
+    Json root = Json::object();
+    root.set(kVersionKey, Json::integer(kCacheVersion));
+    root.set(kEntriesKey, Json::object(std::move(entries)));
 
-    NSDictionary* root = @{
-        kVersionKey: @(kCacheVersion),
-        kEntriesKey: m_cache
-    };
-
-    NSError* error = nil;
-    NSData* data = [NSJSONSerialization dataWithJSONObject:root
-                                                   options:NSJSONWritingPrettyPrinted
-                                                     error:&error];
-    if (error || !data) {
-        logDebug("Failed to serialize metadata cache");
-        return;
-    }
-
-    if ([data writeToFile:path atomically:YES]) {
+    const std::string text = writeJson(root, {.pretty = true});
+    if (m_files->write(filePath(), ByteView(reinterpret_cast<const uint8_t*>(text.data()), text.size()))) {
         m_dirty = false;
-        logDebug("Metadata cache saved: " + std::to_string(m_cache.count) + " entries");
+        m_log->line("Metadata cache saved: " + std::to_string(m_cache.size()) + " entries");
     } else {
-        logDebug("Failed to write metadata cache file");
+        m_log->line("Failed to write metadata cache file");
     }
 }
 
@@ -150,212 +196,114 @@ void MetadataCache::scheduleSave() {
     if (m_saveScheduled || m_shutdown) return;
     m_saveScheduled = true;
 
-    // Delay save by 5 seconds to coalesce multiple writes
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), m_queue, ^{
+    m_save = m_lane->after(kSaveDelay, [this] {
         m_saveScheduled = false;
-        if (m_dirty && !m_shutdown) {
-            saveToDisk();
-        }
+        if (m_dirty && !m_shutdown) saveToDisk();
     });
 }
 
-void MetadataCache::migrateIfNeeded(NSDictionary* loadedData) {
-    NSNumber* version = loadedData[kVersionKey];
-    int loadedVersion = version ? version.intValue : 0;
-
-    if (loadedVersion == kCacheVersion) {
-        return; // No migration needed
-    }
-
-    logDebug("Migrating metadata cache from version " +
-                          std::to_string(loadedVersion) + " to " +
-                          std::to_string(kCacheVersion));
-
-    // Version 0 -> 1: No schema changes, just set version
-    // Future migrations would go here
-
-    m_dirty = true; // Force save with new version
-}
-
 void MetadataCache::pruneIfNeeded() {
-    if (m_cache.count <= kMaxEntries) return;
+    if (m_cache.size() <= kMaxEntries) return;
 
-    // Sort entries by last access time and remove oldest
-    NSMutableArray<NSString*>* sortedKeys = [[m_cache allKeys] mutableCopy];
-    [sortedKeys sortUsingComparator:^NSComparisonResult(NSString* key1, NSString* key2) {
-        NSDictionary* entry1 = m_cache[key1];
-        NSDictionary* entry2 = m_cache[key2];
-        NSNumber* access1 = entry1[kLastAccessKey] ?: @0;
-        NSNumber* access2 = entry2[kLastAccessKey] ?: @0;
-        return [access1 compare:access2];
-    }];
+    // Remove the entries used longest ago to get back under the limit, and some more to avoid frequent pruning
+    std::vector<std::pair<double, Entries::iterator>> byAccess;
+    byAccess.reserve(m_cache.size());
+    for (auto it = m_cache.begin(); it != m_cache.end(); ++it) byAccess.emplace_back(lastAccessOf(it->second), it);
+    std::stable_sort(byAccess.begin(), byAccess.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
 
-    // Remove oldest entries to get back under limit
-    size_t toRemove = m_cache.count - kMaxEntries + 100; // Remove extra to avoid frequent pruning
-    for (size_t i = 0; i < toRemove && i < sortedKeys.count; i++) {
-        [m_cache removeObjectForKey:sortedKeys[i]];
-    }
+    const size_t toRemove = m_cache.size() - kMaxEntries + 100;
+    for (size_t i = 0; i < toRemove; ++i) m_cache.erase(byAccess[i].second);
 
-    logDebug("Pruned " + std::to_string(toRemove) + " old metadata entries");
+    m_log->line("Pruned " + std::to_string(toRemove) + " old metadata entries");
     m_dirty = true;
 }
 
-NSDictionary* MetadataCache::trackInfoToDict(const TrackInfo& info) {
-    NSMutableDictionary* dict = [[NSMutableDictionary alloc] init];
+Json MetadataCache::entryFor(const TrackInfo& info) const {
+    Json entry = Json::object();
+    // What isn't UTF-8 is left out.
+    const auto write = [&](const char* key, const std::string& value) {
+        if (auto text = textOf(value)) entry.set(key, Json::string(std::move(*text)));
+    };
+    write(kInternalURLKey, info.internalURL);
+    write(kWebURLKey, info.webURL);
+    entry.set(kServiceKey, Json::integer(static_cast<int>(info.service)));
+    write(kTitleKey, info.title);
+    write(kArtistKey, info.artist);
+    write(kAlbumKey, info.album);
+    write(kUploaderKey, info.uploader);
+    write(kDescriptionKey, info.description);
+    entry.set(kDurationKey, Json::number(info.duration));
+    write(kThumbnailURLKey, info.thumbnailURL);
+    write(kUploadDateKey, info.uploadDate);
 
-    dict[kInternalURLKey] = [NSString stringWithUTF8String:info.internalURL.c_str()];
-    dict[kWebURLKey] = [NSString stringWithUTF8String:info.webURL.c_str()];
-    dict[kServiceKey] = @(static_cast<int>(info.service));
-    dict[kTitleKey] = [NSString stringWithUTF8String:info.title.c_str()];
-    dict[kArtistKey] = [NSString stringWithUTF8String:info.artist.c_str()];
-    dict[kAlbumKey] = [NSString stringWithUTF8String:info.album.c_str()];
-    dict[kUploaderKey] = [NSString stringWithUTF8String:info.uploader.c_str()];
-    dict[kDescriptionKey] = [NSString stringWithUTF8String:info.description.c_str()];
-    dict[kDurationKey] = @(info.duration);
-    dict[kThumbnailURLKey] = [NSString stringWithUTF8String:info.thumbnailURL.c_str()];
-    dict[kUploadDateKey] = [NSString stringWithUTF8String:info.uploadDate.c_str()];
-
-    // Convert tags vector to NSArray
-    NSMutableArray<NSString*>* tagsArray = [[NSMutableArray alloc] init];
+    Json tags = Json::array();
     for (const auto& tag : info.tags) {
-        [tagsArray addObject:[NSString stringWithUTF8String:tag.c_str()]];
+        auto text = textOf(tag);
+        if (!text) throw std::invalid_argument("metadata cache: a tag that isn't UTF-8");
+        tags.push(Json::string(std::move(*text)));
     }
-    dict[kTagsKey] = tagsArray;
+    entry.set(kTagsKey, std::move(tags));
 
     // Chapters: a track played from the cached stream link has them only from here
     if (!info.chapters.empty()) {
-        NSMutableArray<NSDictionary*>* chapters = [[NSMutableArray alloc] init];
+        Json chapters = Json::array();
         for (const auto& chapter : info.chapters) {
-            [chapters addObject:@{
-                kTitleKey: [NSString stringWithUTF8String:chapter.title.c_str()] ?: @"",
-                kArtistKey: [NSString stringWithUTF8String:chapter.artist.c_str()] ?: @"",
-                kStartTimeKey: @(chapter.startTime),
-                kEndTimeKey: @(chapter.endTime)
-            }];
+            Json saved = Json::object();
+            saved.set(kTitleKey, Json::string(textOf(chapter.title).value_or("")));
+            saved.set(kArtistKey, Json::string(textOf(chapter.artist).value_or("")));
+            saved.set(kStartTimeKey, Json::number(chapter.startTime));
+            saved.set(kEndTimeKey, Json::number(chapter.endTime));
+            chapters.push(std::move(saved));
         }
-        dict[kChaptersKey] = chapters;
+        entry.set(kChaptersKey, std::move(chapters));
     }
 
-    // Last access timestamp
-    dict[kLastAccessKey] = @([[NSDate date] timeIntervalSince1970]);
-
-    return dict;
+    entry.set(kLastAccessKey, Json::number(unixSeconds(m_clock->wall())));
+    return entry;
 }
 
-TrackInfo MetadataCache::dictToTrackInfo(NSDictionary* dict) {
-    TrackInfo info;
-
-    NSString* internalURL = dict[kInternalURLKey];
-    if (internalURL) info.internalURL = std::string([internalURL UTF8String]);
-
-    NSString* webURL = dict[kWebURLKey];
-    if (webURL) info.webURL = std::string([webURL UTF8String]);
-
-    NSNumber* service = dict[kServiceKey];
-    if (service) info.service = static_cast<CloudService>(service.intValue);
-
-    NSString* title = dict[kTitleKey];
-    if (title) info.title = std::string([title UTF8String]);
-
-    NSString* artist = dict[kArtistKey];
-    if (artist) info.artist = std::string([artist UTF8String]);
-
-    NSString* album = dict[kAlbumKey];
-    if (album) info.album = std::string([album UTF8String]);
-
-    NSString* uploader = dict[kUploaderKey];
-    if (uploader) info.uploader = std::string([uploader UTF8String]);
-
-    NSString* desc = dict[kDescriptionKey];
-    if (desc) info.description = std::string([desc UTF8String]);
-
-    NSNumber* duration = dict[kDurationKey];
-    if (duration) info.duration = duration.doubleValue;
-
-    NSString* thumbnailURL = dict[kThumbnailURLKey];
-    if (thumbnailURL) info.thumbnailURL = std::string([thumbnailURL UTF8String]);
-
-    NSString* uploadDate = dict[kUploadDateKey];
-    if (uploadDate) info.uploadDate = std::string([uploadDate UTF8String]);
-
-    NSArray<NSString*>* tags = dict[kTagsKey];
-    if (tags) {
-        for (NSString* tag in tags) {
-            info.tags.push_back(std::string([tag UTF8String]));
-        }
-    }
-
-    for (NSDictionary* saved in dict[kChaptersKey]) {
-        Chapter chapter;
-        chapter.title = [saved[kTitleKey] UTF8String] ?: "";
-        chapter.artist = [saved[kArtistKey] UTF8String] ?: "";
-        chapter.startTime = [saved[kStartTimeKey] doubleValue];
-        chapter.endTime = [saved[kEndTimeKey] doubleValue];
-        info.chapters.push_back(std::move(chapter));
-    }
-
-    return info;
-}
-
-void MetadataCache::touch(NSString* key, NSDictionary* entry) {
-    NSMutableDictionary* updated = [entry mutableCopy];
-    updated[kLastAccessKey] = @([[NSDate date] timeIntervalSince1970]);
-    m_cache[key] = updated;
+void MetadataCache::touch(Json& entry) {
+    entry.set(kLastAccessKey, Json::number(unixSeconds(m_clock->wall())));
     m_dirty = true;
     scheduleSave();
 }
 
 std::optional<TrackInfo> MetadataCache::get(const std::string& internalURL) {
-    if (m_shutdown || !m_initialized || internalURL.empty()) {
-        return std::nullopt;
-    }
+    if (m_shutdown || !m_initialized || internalURL.empty()) return std::nullopt;
+    const auto key = textOf(internalURL);
+    if (!key) return std::nullopt;
 
-    __block std::optional<TrackInfo> result = std::nullopt;
-    NSString* key = [NSString stringWithUTF8String:internalURL.c_str()];
-
-    dispatch_sync(m_queue, ^{
-        NSDictionary* dict = m_cache[key];
-        if (dict) {
-            result = dictToTrackInfo(dict);
-
-            touch(key, dict);
-        }
+    std::optional<Json> entry;
+    m_lane->runAndWait([&] {
+        const auto found = m_cache.find(*key);
+        if (found == m_cache.end()) return;
+        entry = found->second;
+        if (entry->asObject()) touch(found->second);
     });
-
-    return result;
+    if (!entry) return std::nullopt;
+    return infoOf(*entry);  // here, so that what it throws reaches the caller
 }
 
 void MetadataCache::set(const std::string& internalURL, const TrackInfo& info) {
-    if (m_shutdown || !m_initialized || internalURL.empty()) {
-        return;
-    }
-
-    NSString* key = [NSString stringWithUTF8String:internalURL.c_str()];
-    NSDictionary* dict = trackInfoToDict(info);
-
-    dispatch_async(m_queue, ^{
-        m_cache[key] = dict;
-        m_dirty = true;
-        pruneIfNeeded();
-        scheduleSave();
-    });
+    store(internalURL, info, false);
 }
 
 void MetadataCache::setIfAbsent(const std::string& internalURL, const TrackInfo& info) {
-    if (m_shutdown || !m_initialized || internalURL.empty()) {
-        return;
-    }
+    store(internalURL, info, true);
+}
 
-    NSString* key = [NSString stringWithUTF8String:internalURL.c_str()];
-    NSDictionary* dict = trackInfoToDict(info);
+void MetadataCache::store(const std::string& internalURL, const TrackInfo& info, bool keepExisting) {
+    if (m_shutdown || !m_initialized || internalURL.empty()) return;
+    auto key = textOf(internalURL);
+    if (!key) return;
 
-    dispatch_async(m_queue, ^{
-        NSDictionary* existing = m_cache[key];
-        if (existing) {
-            touch(key, existing);
+    m_lane->post([this, key = std::move(*key), entry = entryFor(info), keepExisting] {
+        const auto existing = m_cache.find(key);
+        if (keepExisting && existing != m_cache.end()) {
+            touch(existing->second);
             return;
         }
-        m_cache[key] = dict;
+        m_cache.insert_or_assign(key, entry);
         m_dirty = true;
         pruneIfNeeded();
         scheduleSave();
@@ -364,11 +312,11 @@ void MetadataCache::setIfAbsent(const std::string& internalURL, const TrackInfo&
 
 void MetadataCache::remove(const std::string& internalURL) {
     if (m_shutdown || internalURL.empty()) return;
+    auto key = textOf(internalURL);
+    if (!key) return;
 
-    NSString* key = [NSString stringWithUTF8String:internalURL.c_str()];
-
-    dispatch_async(m_queue, ^{
-        [m_cache removeObjectForKey:key];
+    m_lane->post([this, key = std::move(*key)] {
+        m_cache.erase(key);
         m_dirty = true;
         scheduleSave();
     });
@@ -377,44 +325,34 @@ void MetadataCache::remove(const std::string& internalURL) {
 void MetadataCache::clear() {
     if (m_shutdown) return;
 
-    dispatch_async(m_queue, ^{
-        [m_cache removeAllObjects];
+    m_lane->post([this] {
+        m_cache.clear();
         m_dirty = true;
         saveToDisk();
     });
 
-    logDebug("MetadataCache cleared");
+    m_log->line("MetadataCache cleared");
 }
 
 size_t MetadataCache::size() {
     if (m_shutdown) return 0;
 
-    __block size_t count = 0;
-    dispatch_sync(m_queue, ^{
-        count = m_cache.count;
-    });
+    size_t count = 0;
+    m_lane->runAndWait([&] { count = m_cache.size(); });
     return count;
 }
 
 uint64_t MetadataCache::diskUsage() {
-    NSString* path = getCacheFilePath();
-    NSFileManager* fm = [NSFileManager defaultManager];
-
-    NSDictionary* attrs = [fm attributesOfItemAtPath:path error:nil];
-    if (attrs) {
-        return [attrs fileSize];
-    }
-    return 0;
+    const auto info = m_files->stat(filePath());
+    return info ? info.value().size : 0;
 }
 
 void MetadataCache::flush() {
     if (m_shutdown) return;
 
-    dispatch_sync(m_queue, ^{
-        if (m_dirty) {
-            saveToDisk();
-        }
+    m_lane->runAndWait([this] {
+        if (m_dirty) saveToDisk();
     });
 }
 
-} // namespace cloud_streamer
+JL_COMPONENT_END

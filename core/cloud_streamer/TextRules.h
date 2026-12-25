@@ -9,10 +9,6 @@ inline std::string untilNul(std::string_view text) { return std::string(text.sub
 // A byte order mark in front is no part of it.
 inline std::string_view withoutMark(std::string_view text) { return text.starts_with("\xEF\xBB\xBF") ? text.substr(3) : text; }
 
-// Both; nullopt if what is left isn't UTF-8.
-inline std::optional<std::string> textOf(std::string_view text) {
-    std::string out = untilNul(withoutMark(text));
-    if (!text::isValidUtf8(out)) return std::nullopt;
-    return out;
-}
+// Both; nullopt if it isn't UTF-8. A lone byte A9, the copyright sign of Latin-1, is taken as U+FFFD.
+std::optional<std::string> textOf(std::string_view text);
 JL_COMPONENT_END

@@ -7,9 +7,7 @@
 
 #import "CloudPreferencesController.h"
 #import "../Core/CloudConfig.h"
-#import "../Core/StreamCache.h"
-#import "../Core/MetadataCache.h"
-#import "../Core/ThumbnailCache.h"
+#import "../Core/Caches.h"
 #import "../Services/YtDlpWrapper.h"
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Integration/ComponentInfo.h"
@@ -259,9 +257,9 @@ using namespace cloud_streamer;
 }
 
 - (void)clearCaches:(id)sender {
-    StreamCache::shared().clear();
-    MetadataCache::shared().clear();
-    ThumbnailCache::shared().clear();
+    streamCache().clear();
+    metadataCache().clear();
+    thumbnailCache().clear();
 
     [self updateCacheStats];
 
@@ -306,10 +304,10 @@ using namespace cloud_streamer;
 }
 
 - (void)updateCacheStats {
-    size_t streamCount = StreamCache::shared().size();
-    size_t metadataCount = MetadataCache::shared().size();
-    size_t thumbnailCount = ThumbnailCache::shared().entryCount();
-    uint64_t thumbnailBytes = ThumbnailCache::shared().diskUsage();
+    size_t streamCount = streamCache().size();
+    size_t metadataCount = metadataCache().size();
+    size_t thumbnailCount = thumbnailCache().entryCount();
+    uint64_t thumbnailBytes = thumbnailCache().diskUsage();
 
     self.streamCacheLabel.stringValue = [NSString stringWithFormat:@"Stream URLs: %zu entries", streamCount];
     self.metadataCacheLabel.stringValue = [NSString stringWithFormat:@"Metadata: %zu entries", metadataCount];

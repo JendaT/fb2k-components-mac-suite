@@ -34,7 +34,7 @@ YtDlpResult refused(JLCloudError error, const std::string& message) {
 }
 StreamResolver& resolver() {
     static StreamResolver* r = [] {
-        MetadataCache::shared().initialize();
+        metadataCache().initialize();
         auto* made = new StreamResolver;
         made->initialize();
         return made;
@@ -45,7 +45,7 @@ void start(YtDlpResult answer) {
     fake = new Fake;                                               // the old one may still be in use on a worker
     fake->answer = std::move(answer);
     fake->tracklist.success = false;
-    StreamCache::shared().clear();
+    streamCache().clear();
 }
 }
 
@@ -101,10 +101,10 @@ TEST(foundLinksAreCached) {
     CHECK_EQ(r.trackInfo->webURL, "https://other.example/");
 
     // The address as it was given is the key, and the entry holds the resolver's own addresses.
-    const auto stored = MetadataCache::shared().get(address);
+    const auto stored = metadataCache().get(address);
     CHECK(stored.has_value() && stored->internalURL == address && stored->webURL == "https://soundcloud.com/dj-one/ař");
     CHECK_EQ(stored->service, CloudService::SoundCloud);
-    CHECK(!MetadataCache::shared().get("soundcloud://dj-one/ař").has_value());
+    CHECK(!metadataCache().get("soundcloud://dj-one/ař").has_value());
 
     fake->answer = found("https://cdn.example/b");
     r = resolver().resolve(address);
@@ -121,7 +121,7 @@ TEST(errorsPassThrough) {
     start(refused(JLCloudError::GeoRestricted, "no"));
     ResolveResult r = resolver().resolve("soundcloud://dj-one/b");
     CHECK(!r.success && r.error == JLCloudError::GeoRestricted && r.errorMessage == "no");
-    CHECK(!StreamCache::shared().get("soundcloud://dj-one/b").has_value());
+    CHECK(!streamCache().get("soundcloud://dj-one/b").has_value());
 
     start(refused(JLCloudError::FormatNotFound, "Requested format"));
     CHECK_EQ(resolver().resolve("soundcloud://dj-one/b").errorMessage, "Requested format");
@@ -149,7 +149,7 @@ TEST(mixcloudTracklist) {
     CHECK(info.chapters[0].title == "First" && info.chapters[0].artist == "A");
     CHECK(info.chapters[0].startTime == 0 && info.chapters[0].endTime == 120.5);
     CHECK(info.chapters[1].startTime == 120.5 && info.chapters[1].endTime == 600);
-    CHECK_EQ(MetadataCache::shared().get("mixcloud://dj-one/m")->chapters.size(), 2);
+    CHECK_EQ(metadataCache().get("mixcloud://dj-one/m")->chapters.size(), 2);
 
     // Without an uploader's name the artist stays; without a tracklist so do the chapters.
     fake->tracklist.uploaderName = "";
@@ -188,31 +188,6 @@ TEST(prefetch) {
     CHECK_EQ(fake->lookups, 1);
 }
 
-TEST(streamCacheTimes) {
-    auto* cache = new StreamCache;
-    const auto left = [&](CloudService service, const std::string& link) {
-        cache->set("k", link, service, 7);
-        const auto entry = cache->get("k");
-        return entry ? entry->timeRemaining() : -1;
-    };
-    CHECK_NEAR(left(CloudService::Mixcloud, "l"), 14400, 10);
-    CHECK_NEAR(left(CloudService::SoundCloud, "l"), 7200, 10);
-    CHECK_NEAR(left(CloudService::Unknown, "l"), 3600, 10);
-    CHECK_NEAR(left(CloudService::YouTube, "l"), 3600, 10);
-    CHECK_NEAR(left(CloudService::YouTube, "l?expire=" + std::to_string(time(nullptr) + 1000)), 700, 10);
-    CHECK_EQ(left(CloudService::YouTube, "l?expire=" + std::to_string(time(nullptr) + 100)), -1);
-    CHECK_EQ(cache->size(), 0);                                    // reading an expired one removed it
-    CHECK_NEAR(left(CloudService::Mixcloud, "l"), 14400, 10);
-    CHECK_EQ(cache->get("k")->streamURL, "l");
-    CHECK_EQ(cache->get("k")->service, CloudService::Mixcloud);
-    CHECK_EQ(cache->get("k")->availableAt, 7.0);
-    cache->set("k2", "", CloudService::Mixcloud);
-    cache->set("", "l", CloudService::Mixcloud);
-    CHECK_EQ(cache->size(), 1);
-    cache->shutdown();
-    CHECK(!cache->get("k").has_value());
-}
-
 TEST(afterShutdown) {
     start(found("https://cdn.example/z"));
     auto* closed = new StreamResolver;
@@ -221,5 +196,5 @@ TEST(afterShutdown) {
     CHECK(!r.success && r.error == JLCloudError::Cancelled);
     CHECK_EQ(r.errorMessage, "Resolver is shutdown");
     CHECK_EQ(fake->lookups, 0);
-    MetadataCache::shared().shutdown();                            // before the home folder goes
+    metadataCache().shutdown();                            // before the home folder goes
 }

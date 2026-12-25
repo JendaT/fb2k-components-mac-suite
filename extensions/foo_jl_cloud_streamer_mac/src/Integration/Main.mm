@@ -11,9 +11,7 @@
 #include "CloudSourceProvider.h"
 #include "../../../../shared/version.h"
 #include "../Core/CloudConfig.h"
-#include "../Core/StreamCache.h"
-#include "../Core/MetadataCache.h"
-#include "../Core/ThumbnailCache.h"
+#include "../Core/Caches.h"
 #include "../Services/StreamResolver.h"
 #include "../Services/YtDlpProcess.h"
 #import "../Services/CloudSearchService.h"
@@ -62,8 +60,8 @@ public:
         using namespace cloud_streamer;
 
         // Initialize caches
-        MetadataCache::shared().initialize();
-        ThumbnailCache::shared().initialize();
+        metadataCache().initialize();
+        thumbnailCache().initialize();
 
         // Initialize resolver
         StreamResolver::shared().initialize();
@@ -97,9 +95,9 @@ public:
         StreamResolver::shared().shutdown();
 
         // Shutdown caches (saves metadata to disk)
-        ThumbnailCache::shared().shutdown();
-        MetadataCache::shared().shutdown();
-        StreamCache::shared().shutdown();
+        thumbnailCache().shutdown();
+        metadataCache().shutdown();
+        streamCache().shutdown();
 
         console::info("[Cloud Streamer] Component unloading");
     }

@@ -16,11 +16,9 @@
 #include "common/tests/Check.h"
 #include "../src/Core/CloudConfig.h"
 
-// The caches and the resolver are singletons with private members. The tests make instances of their own and look inside.
+// The resolver and the services are singletons with private members. The tests make instances of their own.
 #define private public
-#include "../src/Core/MetadataCache.h"
-#include "../src/Core/StreamCache.h"
-#include "../src/Core/ThumbnailCache.h"
+#include "../src/Core/Caches.h"
 #include "../src/Services/StreamResolver.h"
 #include "../src/Services/YtDlpWrapper.h"
 #include "../src/Services/MixcloudAPI.h"
@@ -60,9 +58,4 @@ inline bool spinUntil(const std::function<bool()>& done, double timeoutSeconds =
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.005, true);
     }
     return true;
-}
-
-template <class F> bool raises(F body) {
-    @try { body(); } @catch (NSException*) { return true; }
-    return false;
 }

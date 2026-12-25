@@ -24,6 +24,10 @@ CXXFLAGS=(-x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall -framework Foundati
 FIXTURES="-DJL_FIXTURES=\"$PROJECT_DIR/Tests/fixtures\""
 # For what includes the SDK: the stand-in from Tests/FakeSDK.
 SDK_FLAGS=("$FIXTURES" -I "$PROJECT_DIR/Tests/FakeSDK")
+# The caches with what they need from shared/mac.
+MAC_DIR="$PROJECT_DIR/../../shared/mac"
+CACHES=(-DJL_OBJC_PREFIX=cloud_streamer_test -framework AppKit "$PROJECT_DIR/src/Core/Caches.mm"
+    "$MAC_DIR/MacBridge.mm" "$MAC_DIR/MacClock.cpp" "$MAC_DIR/MacExecutor.mm" "$MAC_DIR/MacFiles.cpp" "$MAC_DIR/MacHttp.mm")
 
 echo "==> Compiling unit tests (CloudSearchDispatcher)..."
 core_cxx "${CXXFLAGS[@]}" \
@@ -58,24 +62,15 @@ core_cxx "${CXXFLAGS[@]}" "$FIXTURES" \
     "$PROJECT_DIR/src/Core/CloudTrack.mm" \
     -o "$TEST_BUILD_DIR/cloud_track_tests"
 
-echo "==> Compiling unit tests (MetadataCache)..."
-core_cxx "${CXXFLAGS[@]}" "${SDK_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/MetadataCacheTests.mm" \
-    "$PROJECT_DIR/src/Core/MetadataCache.mm" \
-    -o "$TEST_BUILD_DIR/metadata_cache_tests"
+echo "==> Compiling unit tests (Caches)..."
+core_cxx "${CXXFLAGS[@]}" "${SDK_FLAGS[@]}" "${CACHES[@]}" \
+    "$PROJECT_DIR/Tests/CachesTests.mm" \
+    -o "$TEST_BUILD_DIR/caches_tests"
 
-echo "==> Compiling unit tests (ThumbnailCache)..."
-core_cxx "${CXXFLAGS[@]}" "${SDK_FLAGS[@]}" \
-    "$PROJECT_DIR/Tests/ThumbnailCacheTests.mm" \
-    "$PROJECT_DIR/src/Core/ThumbnailCache.mm" \
-    -o "$TEST_BUILD_DIR/thumbnail_cache_tests"
-
-echo "==> Compiling unit tests (StreamResolver and StreamCache)..."
-core_cxx "${CXXFLAGS[@]}" "${SDK_FLAGS[@]}" \
+echo "==> Compiling unit tests (StreamResolver)..."
+core_cxx "${CXXFLAGS[@]}" "${SDK_FLAGS[@]}" "${CACHES[@]}" \
     "$PROJECT_DIR/Tests/StreamResolverTests.mm" \
     "$PROJECT_DIR/src/Services/StreamResolver.mm" \
-    "$PROJECT_DIR/src/Core/StreamCache.mm" \
-    "$PROJECT_DIR/src/Core/MetadataCache.mm" \
     -o "$TEST_BUILD_DIR/stream_resolver_tests"
 
 echo "==> Compiling unit tests (YtDlpWrapper)..."
@@ -90,8 +85,7 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/ytdlp_process_tests"
 "$TEST_BUILD_DIR/source_engine_tests"
 "$TEST_BUILD_DIR/cloud_track_tests"
-"$TEST_BUILD_DIR/metadata_cache_tests"
-"$TEST_BUILD_DIR/thumbnail_cache_tests"
+"$TEST_BUILD_DIR/caches_tests"
 "$TEST_BUILD_DIR/stream_resolver_tests"
 "$TEST_BUILD_DIR/ytdlp_wrapper_tests"
 

@@ -1,51 +1,58 @@
-#include "CacheTestSupport.h"
+#include "cloud_streamer/MetadataCache.h"
+#include <fstream>
+#include <iterator>
+#include "cloud_streamer/tests/CacheTestSupport.h"
 
-using namespace cloud_streamer;
+using namespace jl::cloud_streamer;
+using jl::Json;
 
 static const std::string kMix = "mixcloud://dj-one/summer-mix", kRiver = "soundcloud://dj-two/řeka", kVideo = "youtube://-bC_dE3fGh4";
+static const std::string kFolder = "/home/CloudStreamer", kFile = kFolder + "/metadata_cache.json";
 
-static NSString* cacheFile() {
-    return [temporaryHome.path stringByAppendingPathComponent:
-        @"Library/Application Support/foobar2000-v2/CloudStreamer/metadata_cache.json"];
-}
-static void writeFile(NSString* text) {
-    [NSFileManager.defaultManager createDirectoryAtPath:cacheFile().stringByDeletingLastPathComponent
-                            withIntermediateDirectories:YES attributes:nil error:nil];
-    [text writeToFile:cacheFile() atomically:YES encoding:NSUTF8StringEncoding error:nil];
-}
-static void useFixture() {
-    writeFile([NSString stringWithContentsOfFile:@(JL_FIXTURES "/metadata_cache.json") encoding:NSUTF8StringEncoding error:nil]);
-}
-static NSDictionary* savedFile() {
-    NSData* data = [NSData dataWithContentsOfFile:cacheFile()];
-    return data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-}
-// Never freed: a delayed save may still refer to it.
-static MetadataCache& opened() {
-    auto* cache = new MetadataCache;
-    cache->initialize();
-    return *cache;
+static std::string fixture() {
+    std::ifstream in(JL_FIXTURES "/metadata_cache.json", std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), {}};
 }
 
-// First: the other tests leave caches behind that save later.
+struct Setup {
+    explicit Setup(std::optional<std::string> file = std::nullopt) { if (file) files->addFile(kFile, *file); }
+    std::unique_ptr<MetadataCache> made() const { return std::make_unique<MetadataCache>(files, executor, clock, log, kFolder); }
+    std::unique_ptr<MetadataCache> opened() const { auto cache = made(); cache->initialize(); return cache; }
+    std::string text() const { return files->textAt(kFile).value_or(""); }
+    Json saved() const { auto json = jl::parseJson(text()); return json ? json.value() : Json(); }
+    Json entry(const std::string& key) const { const Json root = saved(); const Json* e = root.find("entries"); const Json* found = e ? e->find(key) : nullptr; return found ? *found : Json(); }
+    double now() const { return jl::unixSeconds(clock->wall()); }
+
+    std::shared_ptr<jl::ManualClock> clock = std::make_shared<jl::ManualClock>();
+    std::shared_ptr<jl::ManualExecutor> executor = std::make_shared<jl::ManualExecutor>(clock);
+    std::shared_ptr<jl::MemoryFiles> files = std::make_shared<jl::MemoryFiles>(clock);
+    std::shared_ptr<Lines> log = std::make_shared<Lines>();
+};
+static Json json(std::string_view text) { return jl::parseJson(text).value(); }
+
 TEST(readingSavesAfterFiveSeconds) {
-    useFixture();
-    NSString* before = [NSString stringWithContentsOfFile:cacheFile() encoding:NSUTF8StringEncoding error:nil];
-    MetadataCache& cache = opened();
-    CHECK_EQ(cache.diskUsage(), [before lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
-    CHECK(cache.get(kVideo).has_value());
-    const auto isSame = [&] { return [[NSString stringWithContentsOfFile:cacheFile() encoding:NSUTF8StringEncoding error:nil] isEqual:before]; };
-    spinUntil([] { return false; }, 2);
-    CHECK(isSame());
-    CHECK(spinUntil([&] { return !isSame(); }, 10));
-    CHECK(savedFile()[@"entries"][@"youtube://-bC_dE3fGh4"][@"lastAccess"] != nil);
+    Setup s(fixture());
+    const auto cache = s.opened();
+    CHECK(s.log->has("MetadataCache initialized with 3 entries"));
+    CHECK_EQ(cache->diskUsage(), fixture().size());
+    CHECK(cache->get(kVideo).has_value());
+    s.executor->advance(jl::Millis(3000));
+    CHECK(cache->get(kMix).has_value());                           // doesn't put it off
+    s.executor->advance(jl::Millis(1999));
+    s.executor->runAll();
+    CHECK_EQ(s.text(), fixture());
+    s.executor->advance(jl::Millis(1));
+    s.executor->runAll();
+    CHECK(s.text() != fixture());
+    CHECK_EQ(s.entry(kVideo).asObject()->size(), 3);
+    CHECK(s.log->has("Metadata cache saved: 3 entries"));
 }
 
 TEST(readsAFile) {
-    useFixture();
-    MetadataCache& cache = opened();
-    CHECK_EQ(cache.size(), 3);
-    const auto mix = cache.get(kMix);
+    Setup s(fixture());
+    const auto cache = s.opened();
+    CHECK_EQ(cache->size(), 3);
+    const auto mix = cache->get(kMix);
     CHECK(mix.has_value());
     CHECK_EQ(mix->internalURL, kMix);
     CHECK_EQ(mix->webURL, "https://www.mixcloud.com/dj-one/summer-mix/");
@@ -65,18 +72,18 @@ TEST(readsAFile) {
     CHECK_EQ(mix->chapters[1].startTime, 90.5);
     CHECK_EQ(mix->chapters[1].artist, "");
 
-    const auto video = cache.get(kVideo);
+    const auto video = cache->get(kVideo);
     CHECK(video.has_value() && video->title == "Only a title" && video->service == CloudService::YouTube);
     CHECK(video->artist.empty() && video->duration == 0 && video->tags.empty() && video->chapters.empty());
-    CHECK(!cache.get("soundcloud://dj-two/other").has_value());
-    CHECK(!cache.get("").has_value());
+    CHECK(!cache->get("soundcloud://dj-two/other").has_value());
+    CHECK(!cache->get("").has_value());
     // The other way of writing the same letter is another address.
-    CHECK(!cache.get("soundcloud://dj-two/r\u030Ceka").has_value());
+    CHECK(!cache->get("soundcloud://dj-two/r\u030Ceka").has_value());
 }
 
 TEST(rewritesAFile) {
-    useFixture();
-    MetadataCache& cache = opened();
+    Setup s(fixture());
+    const auto cache = s.opened();
     TrackInfo added;
     added.internalURL = "soundcloud://dj-one/new/one";
     added.title = "New \"one\"";
@@ -86,116 +93,146 @@ TEST(rewritesAFile) {
     added.tags = {"Techno"};
     added.chapters = {{"C", "\xff", 1.5, 2.5}};
     added.streamURL = "https://cdn.example/secret";
-    cache.set("soundcloud://dj-one/new", added);
-    CHECK(cache.get(kRiver).has_value());
-    const double now = NSDate.date.timeIntervalSince1970;
-    cache.shutdown();
+    cache->set("soundcloud://dj-one/new", added);
+    CHECK(cache->get(kRiver).has_value());
+    cache->shutdown();
 
-    NSDictionary* root = savedFile();
-    CHECK([root[@"version"] isEqual:@1]);
-    CHECK_EQ(root.count, 2);
-    NSDictionary* entries = root[@"entries"];
-    CHECK_EQ(entries.count, 4);
+    const Json root = s.saved(), before = json(fixture());
+    CHECK_EQ(root.intOr("version", 0), 1);
+    CHECK_EQ(root.asObject()->size(), 2);
+    const Json* entries = root.find("entries");
+    CHECK_EQ(entries->asObject()->size(), 4);
     // Read: only its time has changed, and a key this version doesn't know is still there.
-    NSMutableDictionary* river = [entries[@(kRiver.c_str())] mutableCopy];
-    CHECK_NEAR([river[@"lastAccess"] doubleValue], now, 5);
-    CHECK([river[@"fromLaterVersion"] isEqual:@{@"kept": @YES}]);
+    Json river = s.entry(kRiver), oldRiver = *before.find("entries")->find(kRiver);
+    CHECK_NEAR(river.find("lastAccess")->asDouble().value(), s.now(), 0.001);
+    CHECK(*river.find("fromLaterVersion") == json(R"({"kept": true})"));
+    river.erase("lastAccess");
+    oldRiver.erase("lastAccess");
+    CHECK(river == oldRiver);
     // Not read: exactly as it was.
-    CHECK_EQ([entries[@(kMix.c_str())][@"lastAccess"] doubleValue], 1764000000.123456);
-    CHECK_EQ([entries[@(kMix.c_str())] count], 14);
-    CHECK_EQ([entries[@(kVideo.c_str())] count], 2);
+    CHECK_EQ(s.entry(kMix).find("lastAccess")->asDouble().value(), 1764000000.123456);
+    CHECK_EQ(s.entry(kMix).asObject()->size(), 14);
+    CHECK(s.entry(kMix) == *before.find("entries")->find(kMix));
+    CHECK_EQ(s.entry(kVideo).asObject()->size(), 2);
 
-    NSMutableDictionary* one = [entries[@"soundcloud://dj-one/new"] mutableCopy];
-    CHECK_NEAR([one[@"lastAccess"] doubleValue], now, 5);
-    [one removeObjectForKey:@"lastAccess"];
-    NSDictionary* expected = @{
-        @"internalURL": @"soundcloud://dj-one/new/one", @"webURL": @"", @"service": @2, @"title": @"New \"one\"",
-        // The artist isn't UTF-8 and is left out; a chapter's becomes empty.
-        @"album": @"", @"uploader": @"", @"description": @"", @"duration": @61.25, @"thumbnailURL": @"", @"uploadDate": @"",
-        @"tags": @[@"Techno"], @"chapters": @[@{@"title": @"C", @"artist": @"", @"start": @1.5, @"end": @2.5}]};
-    CHECK([one isEqual:expected]);
+    Json one = s.entry("soundcloud://dj-one/new");
+    CHECK_NEAR(one.find("lastAccess")->asDouble().value(), s.now(), 0.001);
+    one.erase("lastAccess");
+    // The artist isn't UTF-8 and is left out; a chapter's becomes empty.
+    CHECK(one == json(R"({"internalURL": "soundcloud://dj-one/new/one", "webURL": "", "service": 2, "title": "New \"one\"",
+        "album": "", "uploader": "", "description": "", "duration": 61.25, "thumbnailURL": "", "uploadDate": "",
+        "tags": ["Techno"], "chapters": [{"title": "C", "artist": "", "start": 1.5, "end": 2.5}]})"));
 
-    NSString* text = [NSString stringWithContentsOfFile:cacheFile() encoding:NSUTF8StringEncoding error:nil];
-    CHECK([text containsString:@"\"version\" : 1"]);
-    CHECK([text containsString:@"\"https:\\/\\/soundcloud.com\\/dj-two\\/řeka\""]);
+    CHECK(s.text().find("\"version\" : 1") != std::string::npos);
+    CHECK(s.text().find("\"https:\\/\\/soundcloud.com\\/dj-two\\/řeka\"") != std::string::npos);
 
-    MetadataCache& again = opened();
-    CHECK_EQ(again.size(), 4);
-    const auto mix = again.get(kMix);
+    const auto again = s.opened();
+    CHECK_EQ(again->size(), 4);
+    const auto mix = again->get(kMix);
     CHECK(mix.has_value() && mix->duration == 3723.5 && mix->chapters.size() == 2);
-    const auto read = again.get("soundcloud://dj-one/new");
+    const auto read = again->get("soundcloud://dj-one/new");
     CHECK(read.has_value() && read->title == added.title && read->artist.empty() && read->duration == 61.25);
     CHECK(read->streamURL.empty());
 }
 
+TEST(anUntouchedFileIsRewrittenAsItWas) {
+    Setup s(fixture());
+    const auto cache = s.opened();
+    cache->remove("soundcloud://dj-one/none");
+    cache->flush();
+    CHECK_EQ(s.text() + "\n", fixture());
+}
+
 TEST(otherVersionsAreTakenAsTheyAre) {
-    for (NSString* version in @[@"", @"\"version\": 0,", @"\"version\": 7,"]) {
-        writeFile([NSString stringWithFormat:@"{%@\"entries\": {\"youtube://-bC_dE3fGh4\": {\"title\": \"T\"}}, \"more\": 1}", version]);
-        MetadataCache& cache = opened();
-        CHECK_EQ(cache.size(), 1);
-        cache.shutdown();
-        NSDictionary* root = savedFile();
-        CHECK([root isEqual:(@{@"version": @1, @"entries": @{@"youtube://-bC_dE3fGh4": @{@"title": @"T"}}})]);
+    for (const char* version : {"", "\"version\": 0,", "\"version\": 7,"}) {
+        Setup s("{" + std::string(version) + R"("entries": {"youtube://-bC_dE3fGh4": {"title": "T"}}, "more": 1})");
+        const auto cache = s.opened();
+        CHECK_EQ(cache->size(), 1);
+        cache->shutdown();
+        CHECK(s.saved() == json(R"({"version": 1, "entries": {"youtube://-bC_dE3fGh4": {"title": "T"}}})"));
     }
 }
 
 TEST(unreadableFiles) {
-    for (NSString* text in @[@"", @"not json", @"[1]", @"{\"version\": 1}", @"{\"version\": 1, \"entries\": [1]}"]) {
-        writeFile(text);
-        MetadataCache& cache = opened();
-        CHECK_EQ(cache.size(), 0);
-        cache.shutdown();
+    for (const char* text : {"", "not json", "[1]", R"({"version": 1})", R"({"version": 1, "entries": [1]})"}) {
+        Setup s(text);
+        const auto cache = s.opened();
+        CHECK_EQ(cache->size(), 0);
+        cache->shutdown();
         // Nothing was added, so the file stays.
-        CHECK([[NSString stringWithContentsOfFile:cacheFile() encoding:NSUTF8StringEncoding error:nil] isEqual:text]);
+        CHECK_EQ(s.text(), text);
     }
-    [NSFileManager.defaultManager removeItemAtPath:cacheFile() error:nil];
-    MetadataCache& cache = opened();
-    CHECK_EQ(cache.size(), 0);
-    cache.shutdown();
-    CHECK(savedFile() == nil);
+    Setup s;
+    const auto cache = s.opened();
+    CHECK(s.log->has("No existing metadata cache file"));
+    CHECK_EQ(cache->size(), 0);
+    CHECK_EQ(cache->diskUsage(), 0);
+    cache->shutdown();
+    CHECK(!s.files->exists(kFile));
 }
 
 TEST(setIfAbsentKeepsAFullerEntry) {
-    useFixture();
-    MetadataCache& cache = opened();
+    Setup s(fixture());
+    const auto cache = s.opened();
     TrackInfo less;
     less.title = "Less";
-    cache.setIfAbsent(kMix, less);
-    cache.setIfAbsent("soundcloud://dj-one/new", less);
-    CHECK_EQ(cache.get(kMix)->title, "Summer Mix");
-    CHECK_EQ(cache.get("soundcloud://dj-one/new")->title, "Less");
-    cache.set(kMix, less);
-    CHECK_EQ(cache.get(kMix)->title, "Less");
-    CHECK(cache.get(kMix)->chapters.empty());
+    cache->setIfAbsent(kMix, less);
+    cache->setIfAbsent("soundcloud://dj-one/new", less);
+    CHECK_EQ(cache->get(kMix)->title, "Summer Mix");
+    CHECK_EQ(cache->get("soundcloud://dj-one/new")->title, "Less");
+    cache->set(kMix, less);
+    CHECK_EQ(cache->get(kMix)->title, "Less");
+    CHECK(cache->get(kMix)->chapters.empty());
 }
 
 TEST(prunesTheOldest) {
-    auto* cache = new MetadataCache;
-    const auto fill = [&](int count) {
-        [cache->m_cache removeAllObjects];
-        for (int i = 0; i < count; ++i) cache->m_cache[[NSString stringWithFormat:@"k%d", i]] = @{@"lastAccess": @(1000000 - i)};
+    const auto file = [](int count) {
+        std::string text = R"({"version": 1, "entries": {"k0": {"title": "no time"})";
+        for (int i = 1; i < count; ++i) text += ",\"k" + std::to_string(i) + "\": {\"lastAccess\": " + std::to_string(1000000 - i) + "}";
+        return text + "}}";
     };
-    fill(5000);
-    cache->pruneIfNeeded();
-    CHECK_EQ(cache->m_cache.count, 5000);
-    fill(5003);
-    cache->m_cache[@"k0"] = @{};                                   // without a time it counts as the oldest
-    cache->pruneIfNeeded();
-    CHECK_EQ(cache->m_cache.count, 4900);
-    CHECK(cache->m_cache[@"k0"] == nil && cache->m_cache[@"k1"] != nil);
-    CHECK(cache->m_cache[@"k4900"] != nil && cache->m_cache[@"k4901"] == nil && cache->m_cache[@"k5002"] == nil);
+    TrackInfo info;
+    {
+        Setup s(file(4999));
+        const auto cache = s.opened();
+        cache->set("new", info);
+        CHECK_EQ(cache->size(), 5000);
+    }
+    Setup s(file(5002));
+    const auto cache = s.opened();
+    CHECK_EQ(cache->size(), 5002);                                 // loading alone removes nothing
+    cache->set("new", info);
+    CHECK_EQ(cache->size(), 4900);
+    CHECK(s.log->has("Pruned 103 old metadata entries"));
+    CHECK(!cache->get("k0").has_value() && cache->get("k1").has_value());   // without a time it counts as the oldest
+    CHECK(cache->get("k4899").has_value() && !cache->get("k4900").has_value() && !cache->get("k5001").has_value());
+    CHECK(cache->get("new").has_value());
 }
 
 TEST(clearSavesAtOnce) {
-    useFixture();
-    MetadataCache& cache = opened();
-    cache.clear();
-    CHECK_EQ(cache.size(), 0);
-    CHECK([savedFile() isEqual:(@{@"version": @1, @"entries": @{}})]);
+    Setup s(fixture());
+    const auto cache = s.opened();
+    cache->clear();
+    CHECK_EQ(cache->size(), 0);
+    CHECK(s.saved() == json(R"({"version": 1, "entries": {}})"));
+}
+
+TEST(aFailedSaveIsTriedAgain) {
+    Setup s(fixture());
+    const auto cache = s.opened();
+    cache->remove(kMix);
+    s.files->setFreeSpace(10);
+    cache->flush();
+    CHECK(s.log->has("Failed to write metadata cache file"));
+    CHECK_EQ(s.text(), fixture());
+    s.files->setFreeSpace(1000000);
+    cache->flush();
+    CHECK_EQ(s.saved().find("entries")->asObject()->size(), 2);
 }
 
 TEST(notReady) {
-    auto* cache = new MetadataCache;
+    Setup s;
+    const auto cache = s.made();
     cache->set(kMix, {});
     CHECK(!cache->get(kMix).has_value());
     CHECK_EQ(cache->size(), 0);
@@ -205,12 +242,23 @@ TEST(notReady) {
     CHECK_EQ(cache->size(), 0);
 }
 
+TEST(goneWithASaveWaiting) {
+    Setup s(fixture());
+    s.opened()->remove(kMix);
+    CHECK_EQ(s.saved().find("entries")->asObject()->size(), 2);    // saved on the way out
+    const std::string text = s.text();
+    s.executor->advance(jl::Millis(10000));
+    s.executor->runAll();
+    CHECK_EQ(s.text(), text);
+}
+
 TEST(oddTexts) {
-    writeFile(@"{\"version\": \"1\", \"entries\": {\"youtube://-bC_dE3fGh4\": {\"title\": \"A\\u0000B\", \"artist\": \"\\uFEFFC\", "
-              @"\"duration\": true, \"service\": 3.9}}}");
-    MetadataCache& cache = opened();
-    CHECK(!cache.m_dirty);                                         // a version as text counts
-    const auto read = cache.get(kVideo);
+    Setup s(R"({"version": "1", "entries": {"youtube://-bC_dE3fGh4": {"title": "A\u0000B", "artist": "\uFEFFC", "duration": true, "service": 3.9}}})");
+    const std::string before = s.text();
+    const auto cache = s.opened();
+    cache->flush();
+    CHECK_EQ(s.text(), before);                                    // a version as text counts
+    const auto read = cache->get(kVideo);
     CHECK_EQ(read->title, "A");
     CHECK_EQ(read->artist, "C");
     CHECK_EQ(read->duration, 1.0);
@@ -218,18 +266,21 @@ TEST(oddTexts) {
     TrackInfo info;
     info.title = std::string("A\0B", 3);
     info.artist = "\xEF\xBB\xBF" "C";
+    info.album = "\xA9 A";
     info.tags = {"", "\xEF\xBB\xBF" "D"};
-    NSDictionary* dict = cache.trackInfoToDict(info);
-    CHECK([dict[@"title"] isEqual:@"A"] && [dict[@"artist"] isEqual:@"C"] && [dict[@"tags"] isEqual:(@[@"", @"D"])]);
+    cache->set("k", info);
+    cache->flush();
+    const Json saved = s.entry("k");
+    CHECK(saved.stringOr("title") == "A" && saved.stringOr("artist") == "C" && *saved.find("tags") == json(R"(["", "D"])"));
+    CHECK_EQ(saved.stringOr("album"), "\uFFFD A");
 }
 
 // Defects, kept as they are.
 TEST(wrongDataRaises) {
-    auto* cache = new MetadataCache;
+    Setup s(R"({"version": 1, "entries": {"a": {"title": 5}, "b": {"duration": []}, "c": {"title": null}, "d": 5}})");
+    const auto cache = s.opened();
     TrackInfo info;
     info.tags = {"\xff"};
-    CHECK(raises([&] { cache->trackInfoToDict(info); }));
-    CHECK(raises([&] { cache->dictToTrackInfo(@{@"title": @5}); }));
-    CHECK(raises([&] { cache->dictToTrackInfo(@{@"duration": @[]}); }));
-    CHECK(raises([&] { cache->dictToTrackInfo(@{@"title": NSNull.null}); }));
+    CHECK(raises([&] { cache->set("k", info); }));
+    for (const char* key : {"a", "b", "c", "d"}) CHECK(raises([&] { cache->get(key); }));
 }

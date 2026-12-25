@@ -1,395 +1,266 @@
-#import "ThumbnailCache.h"
-#import "CloudConfig.h"
-#import <CommonCrypto/CommonDigest.h>
+#include "cloud_streamer/ThumbnailCache.h"
+#include "cloud_streamer/TextRules.h"
+#include "common/Codec.h"
+#include "common/Path.h"
+#include "common/Url.h"
+#include <algorithm>
 
-namespace cloud_streamer {
+JL_COMPONENT_BEGIN(cloud_streamer)
 
-ThumbnailCache& ThumbnailCache::shared() {
-    static ThumbnailCache instance;
-    return instance;
+namespace {
+
+constexpr auto kMaxAge = std::chrono::days(ThumbnailCache::kMaxAgeDays);
+
+// The client's messages begin with the address.
+std::string reasonOf(const Error& error, const std::string& url) {
+    const std::string prefix = url + ": ";
+    if (error.message.starts_with(prefix)) return error.message.substr(prefix.size());
+    return error.kind == ErrorKind::Timeout ? "The request timed out." : error.message;
 }
 
-ThumbnailCache::ThumbnailCache()
-    : m_queue(dispatch_queue_create("com.jl.cloudstreamer.thumbnailcache", DISPATCH_QUEUE_SERIAL))
-    , m_session(nil)
-    , m_pendingCallbacks([[NSMutableDictionary alloc] init])
-    , m_shutdown(false)
-    , m_initialized(false) {
+} // anonymous namespace
+
+ThumbnailCache::ThumbnailCache(std::shared_ptr<Files> files, std::shared_ptr<HttpClient> http,
+                               std::shared_ptr<Executor> executor, std::shared_ptr<Clock> clock,
+                               std::shared_ptr<Log> log, std::string folder)
+    : m_files(std::move(files))
+    , m_http(std::move(http))
+    , m_executor(std::move(executor))
+    , m_clock(std::move(clock))
+    , m_log(std::move(log))
+    , m_folder(std::move(folder))
+    , m_lane(m_executor->makeLane(kLaneName, Priority::Default)) {
 }
 
 ThumbnailCache::~ThumbnailCache() {
-    shutdown();
+    m_cancel.cancel();
+}
+
+HttpClientOptions ThumbnailCache::httpOptions() {
+    return {.userAgent = {}, .cookies = true, .diskCache = true};
 }
 
 void ThumbnailCache::initialize() {
     if (m_initialized) return;
-
-    dispatch_sync(m_queue, ^{
-        // Create URL session with reasonable timeout
-        NSURLSessionConfiguration* config = [NSURLSessionConfiguration defaultSessionConfiguration];
-        config.timeoutIntervalForRequest = 30.0;
-        config.timeoutIntervalForResource = 60.0;
-        m_session = [NSURLSession sessionWithConfiguration:config];
-
-        // Ensure cache directory exists
-        getCacheDirectory();
-
-        m_initialized = true;
-    });
-
-    logDebug("ThumbnailCache initialized");
+    folder();
+    m_initialized = true;
+    m_log->line("ThumbnailCache initialized");
 }
 
 void ThumbnailCache::shutdown() {
-    if (m_shutdown) return;
-    m_shutdown = true;
-
-    dispatch_sync(m_queue, ^{
-        [m_session invalidateAndCancel];
-        m_session = nil;
-        [m_pendingCallbacks removeAllObjects];
-    });
-
-    logDebug("ThumbnailCache shutdown complete");
+    if (m_shutdown.exchange(true)) return;
+    m_cancel.cancel();
+    m_lane->runAndWait([this] { m_pending.clear(); });
+    m_log->line("ThumbnailCache shutdown complete");
 }
 
-NSString* ThumbnailCache::getCacheDirectory() {
-    NSArray<NSString*>* paths = NSSearchPathForDirectoriesInDomains(
-        NSCachesDirectory, NSUserDomainMask, YES);
-    NSString* cacheBase = paths.firstObject;
-    NSString* cacheDir = [cacheBase stringByAppendingPathComponent:@"com.foobar2000.CloudStreamer/thumbnails"];
-
-    NSFileManager* fm = [NSFileManager defaultManager];
-    if (![fm fileExistsAtPath:cacheDir]) {
-        [fm createDirectoryAtPath:cacheDir
-      withIntermediateDirectories:YES
-                       attributes:nil
-                            error:nil];
-    }
-
-    return cacheDir;
+std::string ThumbnailCache::folder() {
+    m_files->makeFolder(m_folder, true);
+    return m_folder;
 }
 
-NSString* ThumbnailCache::cacheFileNameForURL(const std::string& url) {
-    // Create SHA256 hash of URL for unique filename
-    NSString* urlString = [NSString stringWithUTF8String:url.c_str()];
-    NSData* urlData = [urlString dataUsingEncoding:NSUTF8StringEncoding];
-
-    unsigned char hash[CC_SHA256_DIGEST_LENGTH];
-    CC_SHA256(urlData.bytes, (CC_LONG)urlData.length, hash);
-
-    NSMutableString* hashString = [[NSMutableString alloc] init];
-    for (int i = 0; i < CC_SHA256_DIGEST_LENGTH; i++) {
-        [hashString appendFormat:@"%02x", hash[i]];
-    }
+std::string ThumbnailCache::fileNameFor(const std::string& thumbnailURL) {
+    const std::string url = textOf(thumbnailURL).value_or("");
+    const Sha256 hash = sha256(ByteView(reinterpret_cast<const uint8_t*>(url.data()), url.size()));
 
     // Extract extension from URL if present
-    NSString* extension = @"jpg"; // Default
-    NSString* lowercaseURL = [urlString lowercaseString];
-    if ([lowercaseURL containsString:@".png"]) {
-        extension = @"png";
-    } else if ([lowercaseURL containsString:@".webp"]) {
-        extension = @"webp";
-    } else if ([lowercaseURL containsString:@".gif"]) {
-        extension = @"gif";
+    std::string extension = "jpg";  // Default
+    const std::string lowercase = text::lower(url);
+    for (const char* known : {"png", "webp", "gif"}) {
+        if (!text::find(lowercase, std::string(".") + known, 0)) continue;
+        extension = known;
+        break;
     }
-
-    return [NSString stringWithFormat:@"%@.%@", hashString, extension];
+    return hexLower(hash) + "." + extension;
 }
 
-NSString* ThumbnailCache::cachePathForURL(const std::string& url) {
-    NSString* cacheDir = getCacheDirectory();
-    NSString* fileName = cacheFileNameForURL(url);
-    return [cacheDir stringByAppendingPathComponent:fileName];
+std::string ThumbnailCache::pathFor(const std::string& thumbnailURL) {
+    return path::join(folder(), fileNameFor(thumbnailURL));
 }
 
 std::optional<std::string> ThumbnailCache::getCachedPath(const std::string& thumbnailURL) {
-    if (m_shutdown || !m_initialized || thumbnailURL.empty()) {
-        return std::nullopt;
-    }
+    if (m_shutdown || !m_initialized || thumbnailURL.empty()) return std::nullopt;
 
-    NSString* cachePath = cachePathForURL(thumbnailURL);
-    NSFileManager* fm = [NSFileManager defaultManager];
+    const std::string file = pathFor(thumbnailURL);
+    const auto info = m_files->stat(file);
+    if (!info) return std::nullopt;
+    if (m_clock->wall() - info.value().modified < kMaxAge) return file;
 
-    if ([fm fileExistsAtPath:cachePath]) {
-        // Check if file is not too old
-        NSDictionary* attrs = [fm attributesOfItemAtPath:cachePath error:nil];
-        if (attrs) {
-            NSDate* modDate = attrs[NSFileModificationDate];
-            NSTimeInterval age = -[modDate timeIntervalSinceNow];
-            if (age < kMaxAgeDays * 24 * 60 * 60) {
-                return std::string([cachePath UTF8String]);
-            }
-            // Too old, remove it
-            [fm removeItemAtPath:cachePath error:nil];
-        }
-    }
-
+    m_files->remove(file);
     return std::nullopt;
 }
 
-void ThumbnailCache::fetch(const std::string& thumbnailURL, ThumbnailCallback callback) {
-    if (m_shutdown || !m_initialized || thumbnailURL.empty()) {
-        ThumbnailResult result;
-        result.success = false;
-        result.errorMessage = "Cache not initialized or invalid URL";
-        callback(result);
-        return;
-    }
+bool ThumbnailCache::refuse(const std::string& thumbnailURL, const ThumbnailCallback& callback) const {
+    if (!m_shutdown && m_initialized && !thumbnailURL.empty()) return false;
+    ThumbnailResult result;
+    result.errorMessage = "Cache not initialized or invalid URL";
+    callback(result);
+    return true;
+}
 
-    // Check cache first
-    auto cachedPath = getCachedPath(thumbnailURL);
-    if (cachedPath.has_value()) {
+void ThumbnailCache::fetch(const std::string& thumbnailURL, ThumbnailCallback callback) {
+    if (refuse(thumbnailURL, callback)) return;
+
+    if (const auto cachedPath = getCachedPath(thumbnailURL)) {
         ThumbnailResult result;
         result.success = true;
-        result.filePath = cachedPath.value();
+        result.filePath = *cachedPath;
         callback(result);
         return;
     }
-
-    NSString* cachePath = cachePathForURL(thumbnailURL);
-    downloadThumbnail(thumbnailURL, cachePath, callback, false);
+    download(thumbnailURL, {std::move(callback), false});
 }
 
 void ThumbnailCache::fetchData(const std::string& thumbnailURL, ThumbnailCallback callback) {
-    if (m_shutdown || !m_initialized || thumbnailURL.empty()) {
-        ThumbnailResult result;
-        result.success = false;
-        result.errorMessage = "Cache not initialized or invalid URL";
-        callback(result);
-        return;
-    }
+    if (refuse(thumbnailURL, callback)) return;
 
-    // Check cache first
-    auto cachedPath = getCachedPath(thumbnailURL);
-    if (cachedPath.has_value()) {
-        NSString* path = [NSString stringWithUTF8String:cachedPath.value().c_str()];
-        NSData* data = [NSData dataWithContentsOfFile:path];
-        if (data) {
+    if (const auto cachedPath = getCachedPath(thumbnailURL)) {
+        if (auto data = m_files->read(*cachedPath)) {
             ThumbnailResult result;
             result.success = true;
-            result.filePath = cachedPath.value();
-            result.imageData = data;
+            result.filePath = *cachedPath;
+            result.imageData = std::make_shared<const Bytes>(std::move(data.value()));
             callback(result);
             return;
         }
     }
-
-    NSString* cachePath = cachePathForURL(thumbnailURL);
-    downloadThumbnail(thumbnailURL, cachePath, callback, true);
+    download(thumbnailURL, {std::move(callback), true});
 }
 
-void ThumbnailCache::downloadThumbnail(const std::string& url,
-                                        NSString* cachePath,
-                                        ThumbnailCallback callback,
-                                        bool returnData) {
-    NSString* urlKey = [NSString stringWithUTF8String:url.c_str()];
-
-    // Coalesce multiple requests for the same URL
-    dispatch_async(m_queue, ^{
-        // Wrap callback info
-        NSDictionary* callbackInfo = @{
-            @"callback": [^(const ThumbnailResult& r) { callback(r); } copy],
-            @"returnData": @(returnData)
-        };
-
-        NSMutableArray* pending = m_pendingCallbacks[urlKey];
-        if (pending) {
-            // Already downloading, add to pending list
-            [pending addObject:callbackInfo];
-            return;
-        }
-
-        // Start new download
-        pending = [[NSMutableArray alloc] initWithObjects:callbackInfo, nil];
-        m_pendingCallbacks[urlKey] = pending;
-
-        NSURL* nsurl = [NSURL URLWithString:urlKey];
-        if (!nsurl) {
-            ThumbnailResult result;
-            result.success = false;
-            result.errorMessage = "Invalid URL";
-
-            for (NSDictionary* info in pending) {
-                void (^cb)(const ThumbnailResult&) = info[@"callback"];
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    cb(result);
-                });
-            }
-            [m_pendingCallbacks removeObjectForKey:urlKey];
-            return;
-        }
-
-        NSURLSessionDataTask* task = [m_session dataTaskWithURL:nsurl
-            completionHandler:^(NSData* data, NSURLResponse* response, NSError* error) {
-                dispatch_async(m_queue, ^{
-                    NSMutableArray* callbacks = m_pendingCallbacks[urlKey];
-                    [m_pendingCallbacks removeObjectForKey:urlKey];
-
-                    ThumbnailResult result;
-
-                    if (error || !data) {
-                        result.success = false;
-                        result.errorMessage = error ? std::string([[error localizedDescription] UTF8String]) : "No data received";
-                    } else {
-                        // Verify it's an image
-                        NSHTTPURLResponse* httpResponse = (NSHTTPURLResponse*)response;
-                        NSString* contentType = httpResponse.allHeaderFields[@"Content-Type"];
-                        if (httpResponse.statusCode != 200) {
-                            // An error may come with a picture too: YouTube's 404 does.
-                            result.success = false;
-                            result.errorMessage = "The server answered " + std::to_string(httpResponse.statusCode);
-                        } else if (contentType && ![contentType containsString:@"image"]) {
-                            result.success = false;
-                            result.errorMessage = "Response is not an image";
-                        } else {
-                            // Save to cache
-                            if ([data writeToFile:cachePath atomically:YES]) {
-                                result.success = true;
-                                result.filePath = std::string([cachePath UTF8String]);
-                                result.imageData = data;
-                                if (contentType) {
-                                    result.mimeType = std::string([contentType UTF8String]);
-                                }
-                                logDebug("Thumbnail cached: " + url);
-                            } else {
-                                result.success = false;
-                                result.errorMessage = "Failed to write cache file";
-                            }
-                        }
-                    }
-
-                    // Call all pending callbacks
-                    for (NSDictionary* info in callbacks) {
-                        void (^cb)(const ThumbnailResult&) = info[@"callback"];
-                        BOOL wantsData = [info[@"returnData"] boolValue];
-
-                        ThumbnailResult cbResult = result;
-                        if (!wantsData) {
-                            cbResult.imageData = nil; // Don't pass data if not requested
-                        }
-
-                        dispatch_async(dispatch_get_main_queue(), ^{
-                            cb(cbResult);
-                        });
-                    }
-                });
-            }];
-
-        [task resume];
+void ThumbnailCache::download(const std::string& thumbnailURL, Waiting waiting) {
+    m_lane->post([self = shared_from_this(), thumbnailURL, waiting = std::move(waiting)] {
+        if (!self->m_shutdown) self->start(thumbnailURL, waiting);
     });
+}
+
+// One download for all who want the same address.
+void ThumbnailCache::start(const std::string& thumbnailURL, Waiting waiting) {
+    std::vector<Waiting>& pending = m_pending[thumbnailURL];
+    pending.push_back(std::move(waiting));
+    if (pending.size() > 1) return;
+
+    const auto address = textOf(thumbnailURL);
+    auto url = address ? url::cleanLikeNSURL(*address) : std::nullopt;
+    if (!url) {
+        ThumbnailResult result;
+        result.errorMessage = "Invalid URL";
+        finish(thumbnailURL, result);
+        return;
+    }
+
+    HttpRequest request;
+    request.url = std::move(*url);
+    request.idleTimeout = std::chrono::seconds(30);
+    request.totalTimeout = std::chrono::seconds(60);
+    m_http->send(std::move(request), m_cancel, [weak = weak_from_this(), thumbnailURL](Result<HttpResponse> answer) {
+        const auto self = weak.lock();
+        if (!self) return;
+        self->m_lane->post([self, thumbnailURL, answer = std::move(answer)] {
+            if (!self->m_shutdown) self->finish(thumbnailURL, self->keep(thumbnailURL, answer));
+        });
+    });
+}
+
+ThumbnailResult ThumbnailCache::keep(const std::string& thumbnailURL, Result<HttpResponse> answer) {
+    ThumbnailResult result;
+    if (!answer) {
+        result.errorMessage = reasonOf(answer.error(), url::cleanLikeNSURL(thumbnailURL).value_or(thumbnailURL));
+        return result;
+    }
+
+    HttpResponse& response = answer.value();
+    const std::string contentType(header(response.headers, "Content-Type"));
+    if (response.status != 200) {
+        // An error may come with a picture too: YouTube's 404 does.
+        result.errorMessage = "The server answered " + std::to_string(response.status);
+    } else if (!contentType.empty() && contentType.find("image") == std::string::npos) {
+        result.errorMessage = "Response is not an image";
+    } else if (const std::string file = pathFor(thumbnailURL); m_files->write(file, response.body)) {
+        result.success = true;
+        result.filePath = file;
+        result.imageData = std::make_shared<const Bytes>(std::move(response.body));
+        result.mimeType = contentType;
+        m_log->line("Thumbnail cached: " + thumbnailURL);
+    } else {
+        result.errorMessage = "Failed to write cache file";
+    }
+    return result;
+}
+
+void ThumbnailCache::finish(const std::string& thumbnailURL, const ThumbnailResult& result) {
+    auto pending = m_pending.extract(thumbnailURL);
+    if (pending.empty()) return;
+    for (Waiting& waiting : pending.mapped()) {
+        ThumbnailResult own = result;
+        if (!waiting.wantsData) own.imageData = nullptr;
+        m_executor->postMain([callback = std::move(waiting.callback), own = std::move(own)] { callback(own); });
+    }
 }
 
 void ThumbnailCache::remove(const std::string& thumbnailURL) {
     if (m_shutdown || thumbnailURL.empty()) return;
+    m_files->remove(pathFor(thumbnailURL));
+}
 
-    NSString* cachePath = cachePathForURL(thumbnailURL);
-    NSFileManager* fm = [NSFileManager defaultManager];
-    [fm removeItemAtPath:cachePath error:nil];
+std::vector<FolderEntry> ThumbnailCache::entries() {
+    auto list = m_files->list(folder());
+    return list ? std::move(list.value()) : std::vector<FolderEntry>{};
 }
 
 void ThumbnailCache::clear() {
     if (m_shutdown) return;
 
-    dispatch_async(m_queue, ^{
-        NSString* cacheDir = getCacheDirectory();
-        NSFileManager* fm = [NSFileManager defaultManager];
-
-        NSArray<NSString*>* files = [fm contentsOfDirectoryAtPath:cacheDir error:nil];
-        for (NSString* file in files) {
-            NSString* path = [cacheDir stringByAppendingPathComponent:file];
-            [fm removeItemAtPath:path error:nil];
-        }
+    m_lane->post([self = shared_from_this()] {
+        for (const FolderEntry& entry : self->entries()) self->m_files->removeTree(path::join(self->m_folder, entry.name));
     });
 
-    logDebug("ThumbnailCache cleared");
+    m_log->line("ThumbnailCache cleared");
 }
 
 void ThumbnailCache::prune() {
     if (m_shutdown || !m_initialized) return;
 
-    dispatch_async(m_queue, ^{
-        NSString* cacheDir = getCacheDirectory();
-        NSFileManager* fm = [NSFileManager defaultManager];
+    m_lane->post([self = shared_from_this()] {
+        std::vector<FolderEntry> files = self->entries();
+        if (files.empty()) return;
+        const auto remove = [&](const FolderEntry& entry) { self->m_files->removeTree(path::join(self->m_folder, entry.name)); };
 
-        NSArray<NSString*>* files = [fm contentsOfDirectoryAtPath:cacheDir error:nil];
-        if (!files || files.count == 0) return;
-
-        // Collect file info
-        NSMutableArray<NSDictionary*>* fileInfos = [[NSMutableArray alloc] init];
+        // Remove files older than max age
+        const WallTime cutoff = self->m_clock->wall() - kMaxAge;
         uint64_t totalSize = 0;
-        NSDate* cutoffDate = [NSDate dateWithTimeIntervalSinceNow:-(kMaxAgeDays * 24 * 60 * 60)];
-
-        for (NSString* file in files) {
-            NSString* path = [cacheDir stringByAppendingPathComponent:file];
-            NSDictionary* attrs = [fm attributesOfItemAtPath:path error:nil];
-            if (!attrs) continue;
-
-            NSDate* modDate = attrs[NSFileModificationDate];
-            uint64_t fileSize = [attrs fileSize];
-            totalSize += fileSize;
-
-            // Remove files older than max age
-            if ([modDate compare:cutoffDate] == NSOrderedAscending) {
-                [fm removeItemAtPath:path error:nil];
-                totalSize -= fileSize;
-                continue;
+        std::erase_if(files, [&](const FolderEntry& entry) {
+            if (entry.info.modified < cutoff) {
+                remove(entry);
+                return true;
             }
-
-            [fileInfos addObject:@{
-                @"path": path,
-                @"date": modDate,
-                @"size": @(fileSize)
-            }];
-        }
+            totalSize += entry.info.size;
+            return false;
+        });
 
         // If still over size limit, remove oldest files
         if (totalSize > kMaxCacheSize) {
-            [fileInfos sortUsingComparator:^NSComparisonResult(NSDictionary* a, NSDictionary* b) {
-                return [a[@"date"] compare:b[@"date"]];
-            }];
-
-            for (NSDictionary* info in fileInfos) {
-                if (totalSize <= kMaxCacheSize * 0.8) break; // Leave 20% headroom
-
-                NSString* path = info[@"path"];
-                uint64_t fileSize = [info[@"size"] unsignedLongLongValue];
-                [fm removeItemAtPath:path error:nil];
-                totalSize -= fileSize;
+            std::stable_sort(files.begin(), files.end(),
+                             [](const FolderEntry& a, const FolderEntry& b) { return a.info.modified < b.info.modified; });
+            for (const FolderEntry& entry : files) {
+                if (totalSize <= kMaxCacheSize / 5 * 4) break;  // Leave 20% headroom
+                remove(entry);
+                totalSize -= entry.info.size;
             }
         }
 
-        logDebug("ThumbnailCache pruned, size: " +
-                              std::to_string(totalSize / 1024 / 1024) + " MB");
+        self->m_log->line("ThumbnailCache pruned, size: " + std::to_string(totalSize / 1024 / 1024) + " MB");
     });
 }
 
 size_t ThumbnailCache::entryCount() {
-    if (m_shutdown) return 0;
-
-    NSString* cacheDir = getCacheDirectory();
-    NSFileManager* fm = [NSFileManager defaultManager];
-    NSArray<NSString*>* files = [fm contentsOfDirectoryAtPath:cacheDir error:nil];
-    return files ? files.count : 0;
+    return m_shutdown ? 0 : entries().size();
 }
 
 uint64_t ThumbnailCache::diskUsage() {
     if (m_shutdown) return 0;
-
-    NSString* cacheDir = getCacheDirectory();
-    NSFileManager* fm = [NSFileManager defaultManager];
-    NSArray<NSString*>* files = [fm contentsOfDirectoryAtPath:cacheDir error:nil];
-
     uint64_t totalSize = 0;
-    for (NSString* file in files) {
-        NSString* path = [cacheDir stringByAppendingPathComponent:file];
-        NSDictionary* attrs = [fm attributesOfItemAtPath:path error:nil];
-        if (attrs) {
-            totalSize += [attrs fileSize];
-        }
-    }
-
+    for (const FolderEntry& entry : entries()) totalSize += entry.info.size;
     return totalSize;
 }
 
-} // namespace cloud_streamer
+JL_COMPONENT_END
