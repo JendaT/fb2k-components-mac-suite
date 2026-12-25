@@ -1,5 +1,5 @@
 //
-//  IntakeReplyTests.mm
+//  IntakeReplyTests.cpp
 //  foo_jl_intake
 //
 //  The parsers of the CLI's replies against results recorded from them
@@ -8,22 +8,14 @@
 //  texts at the edge of what parseJsonValue takes, and envelopes with each
 //  exit code.
 //
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm src/Core/IntakePathChecks.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "ReplyDumps.h"
-#include "TestHarness.h"
 #include "intake/tests/RecordedCases.h"
+#include "intake/tests/ReplyDumps.h"
+#include "intake/tests/Suite.h"
 
 using namespace reply_dumps;
 
-static std::string folder() {
-    const std::string here = __FILE__;
-    return here.substr(0, here.rfind("/extensions/")) + "/core/intake/tests/fixtures/replies/";
-}
+static std::string folder() { return JL_FIXTURES "/replies/"; }
 
 static void same(const std::string &what, bool ok) {
     CHECK(ok, what.c_str());
@@ -200,12 +192,9 @@ static void testExitCodes() {
     recorded::compare(folder() + "exit-codes.txt", out, same, "# exit ");
 }
 
-int main() {
-    @autoreleasepool {
-        testReplies();
-        testSyntax();
-        testExitCodes();
-    }
+TEST(suite) {
+    testReplies();
+    testSyntax();
+    testExitCodes();
     CHECK(!recorded::recording(), "a run that records checks nothing");
-    TEST_MAIN_END();
 }

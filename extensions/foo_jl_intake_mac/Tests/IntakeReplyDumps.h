@@ -11,9 +11,12 @@
 #include "../src/Core/IntakeExecuteTracker.h"
 #include "../src/Core/IntakeSetupModel.h"
 #include "../src/Core/IntakeTagReview.h"
-#include "ReplyDumps.h"
+#include "../src/Core/IntakeNames.h"
+#include "intake/tests/ReplyDumps.h"
 
 namespace reply_dumps {
+
+using namespace intake;
 
 inline Lines init(std::string_view text) {
     Dump d;

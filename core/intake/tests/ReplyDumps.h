@@ -17,7 +17,6 @@
 #include <vector>
 
 #include "intake/IntakeCapabilities.h"
-#include "../src/Core/IntakeNames.h"
 #include "intake/IntakeCollections.h"
 #include "intake/IntakeDoctor.h"
 #include "intake/IntakeEnvelope.h"
@@ -33,7 +32,8 @@
 
 namespace reply_dumps {
 
-using namespace intake;
+using namespace jl::intake;
+using jl::Json;
 
 using Lines = std::vector<std::string>;
 
