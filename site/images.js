@@ -21,6 +21,7 @@ const images = new Set([
   "pinkfloyd/plorg.webp",
   "pinkfloyd/queue-manager.webp",
   "queue.webp",
+  "scrobble-services.webp",
   "sgram.webp",
   "spec-bars.webp",
   "spec-curve.webp",
