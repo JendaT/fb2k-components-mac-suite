@@ -26,6 +26,9 @@
 # Works with bash 3.2 and set -euo pipefail.
 
 CORE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# No sounds from the tests that this script and run_tests.sh start.
+DYLD_INSERT_LIBRARIES="$("$CORE_ROOT/core/tools/quiet.sh")"
+if [ -n "$DYLD_INSERT_LIBRARIES" ]; then export DYLD_INSERT_LIBRARIES; else unset DYLD_INSERT_LIBRARIES; fi
 CORE_COMPONENT="$(basename "$PROJECT_DIR")"
 CORE_COMPONENT="${CORE_COMPONENT#foo_jl_}"
 CORE_COMPONENT="${CORE_COMPONENT%_mac}"
