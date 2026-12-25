@@ -8,7 +8,6 @@
 #include "MirrorWalk.h"
 
 #include "PlorgCore.h"
-#include "plorg/MirrorIndex.h"
 
 #include <fcntl.h>
 #include <fts.h>
@@ -42,7 +41,7 @@ bool isNetworkFsType(const char *fstypename) {
 }
 
 WalkResult walkMirrorTree(const std::string &root, const RootCheck &check,
-                          const std::atomic<bool> *cancel) {
+                          const jl::CancelToken *cancel) {
     WalkResult r;
     std::string rootPath = root;
     while (rootPath.size() > 1 && rootPath.back() == '/') rootPath.pop_back();
@@ -50,7 +49,7 @@ WalkResult walkMirrorTree(const std::string &root, const RootCheck &check,
         r.error = "invalid SSD folder";
         return r;
     }
-    if (cancel && cancel->load()) {
+    if (cancel && cancel->cancelled()) {
         r.error = "cancelled";
         return r;
     }
@@ -126,7 +125,7 @@ WalkResult walkMirrorTree(const std::string &root, const RootCheck &check,
             }
             break;
         }
-        if (++entries % kCancelCheckInterval == 0 && cancel && cancel->load()) {
+        if (++entries % kCancelCheckInterval == 0 && cancel && cancel->cancelled()) {
             r.error = "cancelled";
             failed = true;
             break;

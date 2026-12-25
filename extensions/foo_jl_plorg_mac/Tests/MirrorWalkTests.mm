@@ -149,7 +149,8 @@ int main(void) {
         WalkResult invalid = walkMirrorTree("/", accept, nullptr);
         CHECK(!invalid.ok && !invalid.rootMissing, "filesystem root refused");
 
-        std::atomic<bool> cancelled{true};
+        const jl::CancelToken cancelled;
+        cancelled.cancel();
         WalkResult pre = walkMirrorTree(root, accept, &cancelled);
         CHECK(!pre.ok && pre.error == "cancelled", "cancel before start");
 
@@ -160,9 +161,9 @@ int main(void) {
             bigBuilt = makeFile(big + "/f" + std::to_string(i) + ".flac");
         }
         CHECK(bigBuilt, "big tree built");
-        std::atomic<bool> midCancel{false};
+        const jl::CancelToken midCancel;
         RootCheck cancelOnFirstCheck = [&](const struct statfs &) {
-            midCancel.store(true);
+            midCancel.cancel();
             return std::string();
         };
         WalkResult mid = walkMirrorTree(big, cancelOnFirstCheck, &midCancel);
