@@ -480,7 +480,7 @@ void testDateAndBpm() {
     [in.view() clearFormattedValuesCache];
     in.move(in.cellMiddle(3, 1));
     CHECK(in.view()->_links.hover.kind == LinkKind::Year && in.view()->_links.hover.value.empty(), "a date links to its year");
-    CHECK(in.view()->_links.hoverRange.location == NSNotFound, "the whole text");
+    CHECK(in.view()->_links.hoverRange().location == NSNotFound, "the whole text");
     in.click(in.cellMiddle(3, 1));
     in.fire();
     CHECK(in.lastNavigation() == "year 3", "and goes there");
@@ -602,9 +602,9 @@ void testWhichGenres() {
     LinkHost twice = genreHost(@[@"House", @"House"], 300, ColumnAlignmentLeft, kSecond);
     const std::vector<NSRect> parts = [twice.view() cellPartRectsForIndex:3 column:kSecond ranges:rangesOf(@[@"House", @"House"])];
     twice.move(NSMakePoint(NSMidX(parts[0]), NSMidY(parts[0])));
-    CHECK(NSEqualRanges(twice.view()->_links.hoverRange, NSMakeRange(0, 5)), "the first is underlined where it is");
+    CHECK(NSEqualRanges(twice.view()->_links.hoverRange(), NSMakeRange(0, 5)), "the first is underlined where it is");
     twice.move(NSMakePoint(NSMidX(parts[1]), NSMidY(parts[1])));
-    CHECK(NSEqualRanges(twice.view()->_links.hoverRange, NSMakeRange(7, 5)), "and the second where that is");
+    CHECK(NSEqualRanges(twice.view()->_links.hoverRange(), NSMakeRange(7, 5)), "and the second where that is");
 
     g_context = "a drawn text that isn't the tag's";
     LinkHost other = genreHost(@[@"House", @"Techno"], 300, ColumnAlignmentLeft, kSecond);
@@ -644,10 +644,10 @@ void testGenresChangedUnderTheMouse() {
     };
     const NSRect cell = in.cell(3, kSecond);
     in.move(NSMakePoint(NSMinX(cell) + 4, NSMidY(cell)));
-    CHECK(hovered(in) == "House" && NSEqualRanges(in.view()->_links.hoverRange, NSMakeRange(0, 5)), "the first");
+    CHECK(hovered(in) == "House" && NSEqualRanges(in.view()->_links.hoverRange(), NSMakeRange(0, 5)), "the first");
     become(@[@"Drum & Bass", @"House"]);
     CHECK(hovered(in) == "Drum & Bass", "the one there now");
-    CHECK(NSEqualRanges(in.view()->_links.hoverRange, NSMakeRange(0, 11)), "underlined whole");
+    CHECK(NSEqualRanges(in.view()->_links.hoverRange(), NSMakeRange(0, 11)), "underlined whole");
     become(@[]);
     CHECK(hovered(in).empty() && !in.view().hand, "none, and no hand, once they are gone");
 

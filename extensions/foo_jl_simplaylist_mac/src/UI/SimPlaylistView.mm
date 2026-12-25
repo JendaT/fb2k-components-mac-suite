@@ -11,6 +11,7 @@
 #import "SimPlaylistView+Edit.h"
 #import "SimPlaylistView+ListParts.h"
 #import "SimPlaylistViewDrawing.h"
+#import "SimPlaylistViewHost.h"
 #import <QuartzCore/QuartzCore.h>
 #import "SimPlaylistDragItem.h"
 #import "AlbumArtPlaceholder.h"
@@ -28,8 +29,7 @@
 #include "../Core/OpenPathTimers.h"
 #include "simplaylist/SimPlaylistSettings.h"
 #import "../Core/SimPlaylistNotifications.h"
-#include "simplaylist/SourceWalk.h"
-#include "simplaylist/WheelRoute.h"
+#include "simplaylist/ListInput.h"
 #include "../Core/CoreNames.h"
 #if SIMPLAYLIST_PROBE
 #import "../Integration/OpenPathProbe.h"
@@ -126,7 +126,7 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 - (simplaylist::ListGeometry)listGeometry;
 @end
 
-// NSEventPhase, one phase at a time as a scroll event has it, as WheelRoute takes it.
+// NSEventPhase, one phase at a time as a scroll event has it, as ListInput takes it.
 static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
     if (phase & NSEventPhaseMayBegin) return simplaylist::WheelPhase::MayBegin;
     if (phase & NSEventPhaseBegan) return simplaylist::WheelPhase::Began;
@@ -137,8 +137,7 @@ static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
 }
 
 @implementation SimPlaylistView {
-    // Whether a scroll gesture is the scroll view's to its end, or Ctrl's to resize the group column (WheelRoute.h).
-    simplaylist::WheelRoute _wheelRoute;
+    simplaylist::ListInput _input;
     // The selection model's set, which never changes identity: what selectedIndices returns, and what the draw, the
     // drag and the key handlers read. Only the model writes it.
     NSIndexSet *_selectedIndices;
@@ -1337,7 +1336,7 @@ static NSTextAlignment textAlignmentOf(ColumnAlignment alignment) {
     const CellFonts fonts(_displaySize);
     const CGFloat textHeight = fonts.textHeight();
     const int hoveredPlace = [self links_hoveredPlaceAtIndex:playlistIndex];  // -1 but for the link under the mouse (K6)
-    NSRange hoveredPart = _links.hoverRange;  // one genre of several (S48), in the drawn text once a mark is before it
+    NSRange hoveredPart = _links.hoverRange();  // one genre of several (S48), in the drawn text once a mark is before it
     if (hoveredPlace == 0 && hoveredPart.location != NSNotFound) {
         hoveredPart.location += [self firstColumnMarkForIndex:playlistIndex].length;
     }
@@ -1699,11 +1698,8 @@ static CGImageRef albumGlowMask() {
 }
 
 - (void)selectAll {
-    // Select all playlist items (not row indices)
-    if (_layout.itemCount == 0) return;
-    [_selection selectAll];
-    [self notifySelectionChanged];
-    [self setNeedsDisplay:YES];
+    simplaylist::ListViewHost host(self);
+    simplaylist::selectAll(host);
 }
 
 - (void)deselectAll {
@@ -1718,6 +1714,7 @@ static CGImageRef albumGlowMask() {
         return [weakSelf trackAtPlaylistIndex:playlistIndex];
     }];
     [self links_dropPressed];     // a link's press (K6): likewise
+    [self links_tracksMayHaveChanged];
     [self edit_tracksMayHaveChanged];
     [self grid_tracksMayHaveChanged];
 }
@@ -1729,19 +1726,6 @@ static CGImageRef albumGlowMask() {
 
 - (nullable id)trackAtPlaylistIndex:(NSInteger)playlistIndex {
     return [_delegate playlistView:self pressedTrackAtIndex:playlistIndex];
-}
-
-- (void)toggleSelectionAtIndex:(NSInteger)index {
-    NSInteger totalRows = [self rowCount];
-    if (index < 0 || index >= totalRows) return;
-
-    // Convert row to playlist index
-    NSInteger playlistIndex = [self playlistIndexForRow:index];
-    if (playlistIndex < 0) return;  // Don't select headers
-
-    [_selection togglePlaylistIndex:playlistIndex];
-    [self notifySelectionChanged];
-    [self setNeedsDisplay:YES];
 }
 
 // focusIndex lives in the selection model; both accessors are implemented so
@@ -1780,15 +1764,6 @@ static CGImageRef albumGlowMask() {
 
 - (void)applySelection:(NSIndexSet *)selection {
     [_selection replaceSelection:selection];
-}
-
-- (void)moveFocusBy:(NSInteger)delta extendSelection:(BOOL)extend {
-    NSInteger newRow = [_selection moveFocusBy:delta extendSelection:extend];
-    if (newRow < 0) return;  // No move (empty list or no valid track found)
-
-    [self scrollRowToVisible:newRow];
-    [self notifySelectionChanged];
-    [self setNeedsDisplay:YES];
 }
 
 - (void)scrollRowToVisible:(NSInteger)row {
@@ -1872,96 +1847,31 @@ static CGImageRef albumGlowMask() {
         return;
     }
 
-    NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
-    NSInteger row = [self rowAtPoint:location];
     [self edit_pressedAt:event.locationInWindow event:event];  // before this press selects: its mouse-up may edit (S47)
     if (_linksOffered) [self links_pressedAt:event.locationInWindow];  // it selects as any press; its mouse-up may go there
 
     // Store for potential drag
     _dragStartInWindow = event.locationInWindow;
     _isDragging = NO;
-    [_selection dropPress];
-
-    if (row < 0) {
-        [self deselectAll];
-        return;
-    }
-
-    // Any track row, a group column's included: what a double-click plays when this press is its second, by the
-    // track and not the row.
-    NSInteger playlistIndex = [self playlistIndexForRow:row];
-    if (playlistIndex >= 0) [_selection pressPlaylistIndex:playlistIndex track:[self trackAtPlaylistIndex:playlistIndex]];
-
-    BOOL hasCmd = (event.modifierFlags & NSEventModifierFlagCommand) != 0;
-    BOOL hasShift = (event.modifierFlags & NSEventModifierFlagShift) != 0;
-
-    // Check if clicked on group header or group column (album art area)
-    BOOL isGroupHeader = [self isRowGroupHeader:row];
-    BOOL isInGroupColumn = (location.x < _groupColumnWidth && _groupColumnWidth > 0 && _layout.groupStarts.count > 0);
-
-    if (isGroupHeader || isInGroupColumn) {
-        // Select all items in the group (cmd toggles, shift extends from anchor). An estimated group
-        // isn't one to select: this falls through to the normal click, which takes a track and ignores
-        // any other row.
-        NSInteger groupIndex = [self groupIndexForRow:row];
-        if ([_layout isGroupDetected:groupIndex]) {
-            NSRange range = [self playlistIndexRangeForGroup:groupIndex];
-            if (range.location != NSNotFound && range.length > 0) {
-                [_selection clickGroupRange:range commandKey:hasCmd shiftKey:hasShift];
-                [self notifySelectionChanged];
-                [self setNeedsDisplay:YES];
-                return;
-            }
-        }
-    }
-
-    if (hasCmd) {
-        // Cmd+click: toggle selection
-        [self toggleSelectionAtIndex:row];
-        if (playlistIndex >= 0) {
-            _selection.focusIndex = playlistIndex;
-        }
-    } else if (hasShift && _selection.focusIndex >= 0) {
-        // Shift+click: extend selection
-        [self selectRowAtIndex:row extendSelection:YES];
-    } else {
-        // Regular click: check if item is already selected
-        BOOL alreadySelected = (playlistIndex >= 0 && [_selectedIndices containsIndex:playlistIndex]);
-
-        if (alreadySelected && _selectedIndices.count > 1) {
-            // Clicked on already-selected item in multi-selection
-            // Defer selection change until mouseUp (allows multi-item drag)
-            [_selection holdClickOnPress];
-        } else {
-            // Not selected or single selection - select immediately
-            [self selectRowAtIndex:row extendSelection:NO];
-        }
-    }
+    simplaylist::ListViewHost host(self);
+    simplaylist::ListInput::press(host, jl::pointer(event, self));
 }
 
 - (void)mouseDragged:(NSEvent *)event {
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
 
-    // Check drag threshold (5 pixels)
-    CGFloat dx = event.locationInWindow.x - _dragStartInWindow.x;
-    CGFloat dy = event.locationInWindow.y - _dragStartInWindow.y;
-    if (!_isDragging && (dx * dx + dy * dy) < 25) {
-        return;
-    }
-
     if (_isDragging) return;  // Already started drag
-    [self links_dragBegan];  // a drag from a link is a drag (K6)
-    _isDragging = YES;
-    [_selection dropHeldClick];  // Cancel pending selection change since drag started
-
-    // Only drag if there's a selection. Reset the flag on this and the later
-    // early return: no session begins, so the session-ended callback that
-    // normally clears it never fires and a stale YES would suppress the focus
-    // ring and anchor capture for the rest of the session.
-    if (_selectedIndices.count == 0) {
-        _isDragging = NO;
+    if (!simplaylist::isDragDistance({event.locationInWindow.x - _dragStartInWindow.x,
+                                      event.locationInWindow.y - _dragStartInWindow.y})) {
         return;
     }
+    [self links_dragBegan];  // a drag from a link is a drag (K6)
+
+    // YES only with something to drag, here and at the return below: no session begins without, so the callback that ends one
+    // never clears it, and a stale YES would suppress the focus ring and anchor capture for the rest of the session.
+    simplaylist::ListViewHost host(self);
+    _isDragging = simplaylist::ListInput::dragBegins(host);
+    if (!_isDragging) return;
 
     SimPlaylistDragStart *start = [self buildDragStart:_selectedIndices];
     // Nothing to put on the pasteboard: no file goes and the internal data didn't archive (setData:
@@ -2045,23 +1955,8 @@ static CGImageRef albumGlowMask() {
 
 - (void)mouseUp:(NSEvent *)event {
     if (_displayStyle == simplaylist::kDisplayStyleGrid) [self grid_mouseUp:event];
-    // If we had a pending click (multi-selection drag start) and no drag occurred,
-    // now select just the clicked track
-    if ([_selection commitHeldClick]) {
-        [self notifySelectionChanged];
-        [self setNeedsDisplay:YES];
-    }
-
-    // Handle double-click: on the track the second press was on, at its row now, not the row under the mouse,
-    // which a correction with the mouse down renumbers. Nothing if that press wasn't on a track, or it's gone.
-    if (event.clickCount == 2) {
-        const NSInteger pressed = _selection.pressedPlaylistIndex;
-        const NSInteger row = pressed >= 0 ? [self rowForPlaylistIndex:pressed] : -1;
-        if (row >= 0) {
-            [_delegate playlistView:self activateIndex:pressed];
-        }
-    }
-    [_selection dropPress];
+    simplaylist::ListViewHost host(self);
+    simplaylist::ListInput::release(host, (int)event.clickCount);
     [self links_mouseUp:event];
 }
 
@@ -2071,36 +1966,14 @@ static CGImageRef albumGlowMask() {
     [self links_dropPressed];
     if (_displayStyle == simplaylist::kDisplayStyleGrid && [self grid_rightMouseDown:event]) return;
     NSPoint location = [self convertPoint:event.locationInWindow fromView:nil];
-    NSInteger row = [self rowAtPoint:location];
-
-    // If clicked row not selected, select it
-    // Note: _selectedIndices contains playlist indices, not row indices
-    if (row >= 0) {
-        NSInteger playlistIndex = [self playlistIndexForRow:row];
-        if (playlistIndex >= 0 && ![_selectedIndices containsIndex:playlistIndex]) {
-            [self selectRowAtIndex:row];
-        }
-    }
-
+    simplaylist::ListViewHost host(self);
+    simplaylist::ListInput::menuPress(host, jl::point(location));
+    const int64_t clicked = _displayStyle == simplaylist::kDisplayStyleGrid ? [self grid_clickedIndexAtPoint:location]
+                                                                            : simplaylist::clickedIndex(host, jl::point(location));
     [_delegate playlistView:self
         contextMenuForIndices:[_selectedIndices copy]
-                 clickedIndex:[self clickedIndexAtPoint:location row:row]
+                 clickedIndex:(NSInteger)clicked
                       atPoint:location];
-}
-
-// The track a right-click there is on: the row's, or the first of its group's on a header or in the group column, as a
-// press there takes the group. -1 for an estimated group, a padding row and empty space.
-- (NSInteger)clickedIndexAtPoint:(NSPoint)point row:(NSInteger)row {
-    if (_displayStyle == simplaylist::kDisplayStyleGrid) return [self grid_clickedIndexAtPoint:point];
-    if (row < 0) return -1;
-    const BOOL inGroupColumn = point.x < _groupColumnWidth && _groupColumnWidth > 0 && _layout.groupStarts.count > 0;
-    if (!inGroupColumn && ![self isRowGroupHeader:row] && ![self isRowSubgroupHeader:row]) {
-        return [self playlistIndexForRow:row];
-    }
-    const NSInteger group = [self groupIndexForRow:row];
-    if (![_layout isGroupDetected:group]) return -1;
-    const NSRange range = [self playlistIndexRangeForGroup:group];
-    return range.location != NSNotFound && range.length > 0 ? (NSInteger)range.location : -1;
 }
 
 - (void)scrollWheel:(NSEvent *)event {
@@ -2108,47 +1981,29 @@ static CGImageRef albumGlowMask() {
     // Ctrl+scroll resizes the group column (album art). A gesture the scroll view saw begin stays the scroll view's to
     // its end, Ctrl pressed partway or not, so it sees the gesture's end and its momentum's and ends its live scroll,
     // which the controller's knob test reads (S23). A Ctrl gesture and a wheel go as before (WheelRoute.h).
-    const BOOL hasCtrl = (event.modifierFlags & NSEventModifierFlagControl) != 0;
-    const bool resizes = _wheelRoute.resizes(wheelPhaseOf(event.phase), event.momentumPhase != NSEventPhaseNone,
-                                             hasCtrl && _groupColumnWidth > 0);
-
-    if (resizes) {
-        // Resize group column. Clamp matches the header-bar group-column
-        // resize; sensitivity is tuned per input device.
-        static const CGFloat kGroupColumnMinWidth = 40;
-        static const CGFloat kGroupColumnMaxWidth = 300;
-        static const CGFloat kTrackpadResizeSensitivity = 0.5;   // reduce for precise deltas
-        static const CGFloat kMouseWheelResizeSensitivity = 10;  // amplify line-based deltas
-
-        CGFloat delta = event.scrollingDeltaY;
-        delta *= event.hasPreciseScrollingDeltas ? kTrackpadResizeSensitivity
-                                                 : kMouseWheelResizeSensitivity;
-
-        CGFloat newWidth = _groupColumnWidth + delta;
-        newWidth = MAX(kGroupColumnMinWidth, MIN(kGroupColumnMaxWidth, newWidth));
-
-        if (newWidth != _groupColumnWidth) {
-            // Only asks: the width comes back through the columns controller, with the
-            // header bar's and the fit.
-            [_delegate playlistView:self didChangeGroupColumnWidth:newWidth];
-
-            // Update layout
-            [self setNeedsDisplay:YES];
-        }
-    } else {
-        // Normal scroll - pass to super (scroll view handles it)
+    simplaylist::ListViewHost host(self);
+    const jl::WheelInput wheel{.dx = event.scrollingDeltaX, .dy = event.scrollingDeltaY,
+                               .precise = static_cast<bool>(event.hasPreciseScrollingDeltas),
+                               .momentum = event.momentumPhase != NSEventPhaseNone,
+                               .modifiers = jl::modifiers(event.modifierFlags)};
+    if (_input.wheel(host, wheelPhaseOf(event.phase), wheel)) return;
 #if SIMPLAYLIST_PROBE
-        _probeStatusWheelCount++;
+    _probeStatusWheelCount++;
 #endif
-        [super scrollWheel:event];
-    }
+    [super scrollWheel:event];
 }
 
 #pragma mark - Keyboard Events
 
-// Backspace, as either character a keyboard gives, or forward delete.
-static BOOL isDeleteKey(unichar key) {
-    return key == NSDeleteCharacter || key == NSBackspaceCharacter || key == NSDeleteFunctionKey;
+// The key as ListInput takes it: a letter is the one without modifiers, as Option's and Control's type others and a dead key
+// none. A line feed is no Return here.
+static std::optional<jl::KeyInput> listKey(NSEvent *event) {
+    NSString *plain = event.charactersIgnoringModifiers;
+    const unichar first = plain.length > 0 ? [plain characterAtIndex:0] : 0;
+    if (first == '\n') return {};
+    if (first <= ' ' || first >= NSDeleteCharacter) return jl::key(event);
+    return jl::KeyInput{.key = jl::Key::Character, .text = jl::str(plain), .modifiers = jl::modifiers(event.modifierFlags),
+                        .repeat = static_cast<bool>(event.isARepeat)};
 }
 
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
@@ -2156,174 +2011,43 @@ static BOOL isDeleteKey(unichar key) {
     // gate Cmd+Z in another panel's text field would undo the playlist instead.
     if (self.window.firstResponder != self) return [super performKeyEquivalent:event];
 
-    NSUInteger modifiers = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask;
-    NSString *chars = event.charactersIgnoringModifiers;
-    if (chars.length == 0) return [super performKeyEquivalent:event];
-    unichar key = [chars characterAtIndex:0];
+    // With no delegate, no key is the view's.
+    const std::optional<jl::KeyInput> key = _delegate ? listKey(event) : std::nullopt;
+    if (!key) return [super performKeyEquivalent:event];
 
-    BOOL cmd = (modifiers & NSEventModifierFlagCommand) != 0;
-    BOOL onlyCmd = (modifiers == NSEventModifierFlagCommand);
-    BOOL cmdShift = (modifiers == (NSEventModifierFlagCommand | NSEventModifierFlagShift));
-
-    if (cmd && (key == 'z' || key == 'Z')) {
-        // Cmd+Z: undo, Cmd+Shift+Z: redo, the delegate's to do. With none, the key isn't the view's.
-        if (!cmdShift && !onlyCmd) {
-            return [super performKeyEquivalent:event];
+    const NSEventModifierFlags others = NSEventModifierFlagDeviceIndependentFlagsMask &
+        ~(NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption | NSEventModifierFlagControl);
+    if ((event.modifierFlags & others) == 0) {
+        using simplaylist::ListCommand;
+        switch (simplaylist::commandFor(*key).value_or(ListCommand(-1))) {
+            case ListCommand::Undo: [_delegate playlistViewRequestsUndo:self]; return YES;
+            case ListCommand::Redo: [_delegate playlistViewRequestsRedo:self]; return YES;
+            case ListCommand::Find: [_delegate playlistViewRequestsFind:self]; return YES;  // the panel's find bar (H4, S37)
+            // The find bar's while it's open; NO, and the menu bar gets its turn.
+            case ListCommand::FindNext:
+                if ([_delegate playlistView:self requestsFindNextBackward:NO]) return YES;
+                break;
+            case ListCommand::FindPrevious:
+                if ([_delegate playlistView:self requestsFindNextBackward:YES]) return YES;
+                break;
         }
-        if (!_delegate) return [super performKeyEquivalent:event];
-        if (cmdShift) {
-            [_delegate playlistViewRequestsRedo:self];
-        } else {
-            [_delegate playlistViewRequestsUndo:self];
-        }
-        return YES;
-    }
-
-    if (onlyCmd && (key == 'f' || key == 'F')) {
-        // Cmd+F: the panel's find bar (H4, unified-search design S37). With no delegate, the key isn't the view's.
-        if (!_delegate) return [super performKeyEquivalent:event];
-        [_delegate playlistViewRequestsFind:self];
-        return YES;
-    }
-
-    if ((onlyCmd || cmdShift) && (key == 'g' || key == 'G')) {
-        // Cmd+G, Cmd+Shift+G: the find bar's next and previous match while it's open; NO, and the menu bar gets its turn.
-        if (!_delegate) return [super performKeyEquivalent:event];
-        if ([_delegate playlistView:self requestsFindNextBackward:cmdShift]) return YES;
     }
 
     // Command with a Delete key: the delegate's when it takes the key (S43, K1), before a menu item bound to it can.
     // Otherwise the menu bar's, then -keyDown:'s.
-    if (cmd && isDeleteKey(key) && [_delegate playlistView:self handlesDeleteKey:event]) return YES;
+    const bool deletes = key->key == jl::Key::Backspace || key->key == jl::Key::Delete;
+    if ((key->modifiers & jl::ModPrimary) && deletes && [_delegate playlistView:self handlesDeleteKey:event]) return YES;
     return [super performKeyEquivalent:event];
 }
 
 - (void)keyDown:(NSEvent *)event {
     [self pendingLinkSawEvent:event];
     if (_displayStyle == simplaylist::kDisplayStyleGrid && [self grid_keyDown:event]) return;
-    NSString *chars = event.charactersIgnoringModifiers;
-    NSUInteger modifiers = event.modifierFlags;
-    BOOL hasCmd = (modifiers & NSEventModifierFlagCommand) != 0;
-    BOOL hasShift = (modifiers & NSEventModifierFlagShift) != 0;
-
-    if (chars.length == 0) {
-        [super keyDown:event];
-        return;
-    }
-
-    unichar key = [chars characterAtIndex:0];
-
-    switch (key) {
-        case NSUpArrowFunctionKey:
-            if ([self upGoesToField:event]) break;
-            [self moveFocusBy:-1 extendSelection:hasShift];
-            break;
-
-        case NSDownArrowFunctionKey:
-            [self moveFocusBy:1 extendSelection:hasShift];
-            break;
-
-        case NSLeftArrowFunctionKey:
-        case NSRightArrowFunctionKey: {  // S46: the Browser's other source; the key goes on where the delegate has none
-            const NSEventModifierFlags held = modifiers & (NSEventModifierFlagCommand | NSEventModifierFlagShift |
-                                                           NSEventModifierFlagOption | NSEventModifierFlagControl);
-            if (held == 0 && [_delegate respondsToSelector:@selector(playlistView:showsSourceBy:)] &&
-                [_delegate playlistView:self showsSourceBy:key == NSRightArrowFunctionKey ? 1 : -1]) {
-                break;
-            }
-            [super keyDown:event];
-            break;
-        }
-
-        case NSPageUpFunctionKey:
-            [self moveFocusBy:-[self visibleRowCount] extendSelection:hasShift];
-            break;
-
-        case NSPageDownFunctionKey:
-            [self moveFocusBy:[self visibleRowCount] extendSelection:hasShift];
-            break;
-
-        // moveFocusBy: takes a delta in DISPLAY ROWS, not playlist indices. A
-        // whole-list delta clamps to the first/last row and then skips back to
-        // the nearest track, which is what Home/End mean. Deriving the delta
-        // from focusIndex instead undershoots in grouped playlists, where a
-        // track's row is always past its index by the headers above it.
-        case NSHomeFunctionKey:
-            [self moveFocusBy:-[self rowCount] extendSelection:hasShift];
-            break;
-
-        case NSEndFunctionKey:
-            [self moveFocusBy:[self rowCount] extendSelection:hasShift];
-            break;
-
-        case ' ':  // Space - toggle play/pause (consistent with foobar2000 convention), the delegate's to do
-        {
-            // With no delegate, the key isn't the view's, repeats included.
-            if (!_delegate) {
-                [super keyDown:event];
-                break;
-            }
-            if (event.isARepeat) break;  // Holding the key must not flip it back and forth
-            [_delegate playlistViewRequestsPlayPause:self];
-            break;
-        }
-
-        case '\r':  // Return - execute default action on focused track
-        case NSEnterCharacter:  // Keypad Enter
-            if (event.isARepeat) break;  // Holding the key must not restart the track
-            // W16, K14: Option alone of the four modifiers goes to the delegate first (Show in Browser with Browsing on);
-            // its NO is the Return below, as every modifier always was.
-            if ((modifiers & (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption |
-                              NSEventModifierFlagControl)) == NSEventModifierFlagOption &&
-                [_delegate playlistView:self
-                    handleReturnWithModifiers:(modifiers & NSEventModifierFlagDeviceIndependentFlagsMask)
-                                   focusIndex:_selection.focusIndex]) {
-                break;
-            }
-            if (_selection.focusIndex >= 0) {
-                NSInteger row = [self rowForPlaylistIndex:_selection.focusIndex];
-                if (row >= 0) {
-                    [_delegate playlistView:self activateIndex:_selection.focusIndex];
-                }
-            }
-            break;
-
-        case NSDeleteCharacter:
-        case NSBackspaceCharacter:
-        case NSDeleteFunctionKey:  // Forward delete
-            if ([_delegate playlistView:self handlesDeleteKey:event]) break;  // S43, K1: the Browser gives up no track
-            [_delegate playlistView:self removeIndices:_selectedIndices];
-            break;
-
-        default:
-            if (hasCmd && (key == 'a' || key == 'A')) {
-                [self selectAll];
-            } else if (!hasCmd && (key == 'q' || key == 'Q')) {
-                // Q: queue all selected tracks, once per press. A repeat stops
-                // here instead of going up the responder chain.
-                if (!event.isARepeat && _selectedIndices.count > 0) {
-                    [_delegate playlistView:self queueIndices:[_selectedIndices copy]];
-                }
-            } else {
-                [super keyDown:event];
-            }
-            break;
-    }
-}
-
-// S49: Up on the first track, where the delegate has a search field above the list.
-- (BOOL)upGoesToField:(NSEvent *)event {
-    SourceKey key;
-    key.held = event.isARepeat;
-    key.modified = (event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagShift |
-                                           NSEventModifierFlagOption | NSEventModifierFlagControl)) != 0;
-    return _displayStyle != simplaylist::kDisplayStyleGrid && upGoesToField(key, (long)_selection.focusIndex) &&
-           [_delegate respondsToSelector:@selector(playlistViewMovesUpToField:)] && [_delegate playlistViewMovesUpToField:self];
-}
-
-- (NSInteger)visibleRowCount {
-    NSRect visible = [self visibleRect];
-    return (NSInteger)(visible.size.height / _layout.rowHeight);
+    const std::optional<jl::KeyInput> key = listKey(event);
+    simplaylist::ListViewHost host(self, event);
+    // With no delegate there is nobody to play or pause.
+    if (key && !(key->key == jl::Key::Space && !_delegate) && _input.key(host, *key)) return;
+    [super keyDown:event];
 }
 
 #pragma mark - NSDraggingSource

@@ -24,6 +24,7 @@
 #import "SimPlaylistView+Styles.h"
 #import "SimPlaylistView+ListParts.h"
 #import "SimPlaylistViewDrawing.h"
+#import "SimPlaylistViewHost.h"
 #include "simplaylist/GridPaintRules.h"
 #include "simplaylist/ListGeometry.h"
 #include "../Core/CoreNames.h"
@@ -38,7 +39,6 @@
 
 #include <array>
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <vector>
 
@@ -51,11 +51,10 @@ using simplaylist::GridLayout;
 using simplaylist::GridTile;
 
 // What the model asks of the view, for one call.
-class ViewHost final : public simplaylist::GridHost {
+class ViewHost final : public simplaylist::SelectionHostOf<simplaylist::GridHost> {
 public:
-    explicit ViewHost(SimPlaylistView *view) : view_(view) {}
+    using SelectionHostOf::SelectionHostOf;
 
-    const simplaylist::LayoutModel &rows() const override { return view_.layout.model; }
     uint64_t generation() const override { return view_.layoutGeneration; }
     double width() const override {
         NSScrollView *scrollView = view_.enclosingScrollView;
@@ -68,23 +67,10 @@ public:
         const NSRect visible = scrollView.contentView.bounds;
         return Viewport{NSMinY(visible), NSHeight(visible)};
     }
-    simplaylist::PressedTrackPtr trackAt(int64_t index) const override {
-        return simplaylist::pressedTrack([view_ trackAtPlaylistIndex:(NSInteger)index]);
-    }
-
-    const simplaylist::SelectionModel &selection() const override { return view_.selection.model; }
-    void changeSelection(const std::function<void(simplaylist::SelectionModel &)> &change) override { [view_.selection change:change]; }
-    void selectionChanged() override { [view_ notifySelectionChanged]; }
     void takesPress() override { [view_ setIsDragging:NO]; }
 
     void resizeDocument() override { [view_ updateDocumentSize]; }
     void scrollTo(double top) override { [view_ scrollViewportToY:top]; }
-    void reveal(const jl::Rect &item) override { [view_ scrollRectToVisible:jl::cg(item)]; }
-    void redraw() override { [view_ setNeedsDisplay:YES]; }
-    void redraw(const jl::Rect &area) override { [view_ setNeedsDisplayInRect:jl::cg(area)]; }
-
-private:
-    __unsafe_unretained SimPlaylistView *view_;
 };
 
 // As the text system lays out a line of the caption's font. Fonts don't change, so once per size; the draw and the

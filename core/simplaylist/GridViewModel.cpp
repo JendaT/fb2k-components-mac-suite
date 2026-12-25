@@ -7,6 +7,7 @@
 
 #include "simplaylist/DisplayStyle.h"
 #include "simplaylist/GridPaintRules.h"
+#include "simplaylist/ListInput.h"
 #include "simplaylist/PlaylistViewportSession.h"
 
 #include <algorithm>
@@ -16,8 +17,6 @@
 JL_COMPONENT_BEGIN(simplaylist)
 
 namespace {
-
-constexpr double kDragDistance = 5;  // from here on a press is a drag, as in List
 
 IndexRange tracksOf(const GridLayout &grid, int64_t group) {
     const int64_t start = grid.groupStart(group);
@@ -299,7 +298,7 @@ void GridViewModel::release(GridHost &host, int clicks, Point moved, bool draggi
     const int64_t start = std::exchange(m_pressedTile, -1);
     const bool keptSelection = std::exchange(m_pressKeptSelection, false);
     if (start < 0 || clicks != 1 || dragging) return;
-    if (moved.x * moved.x + moved.y * moved.y >= kDragDistance * kDragDistance) return;
+    if (isDragDistance(moved)) return;
     const GridLayout &grid = layout(host);
     const int64_t group = groupStartingAt(host, start);  // the rows may have changed with the button down
     if (group < 0 || !grid.isDetected(group)) return;

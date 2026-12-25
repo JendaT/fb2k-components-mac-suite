@@ -290,7 +290,7 @@ void drawTrackText(SimPlaylistView *view, NSArray<NSString *> *values, NSRect re
         if (onlyCovers) continue;
         NSArray<NSString *> *values = rowsTextForIndex(self, index);
         const int hoveredPlace = [self links_hoveredPlaceAtIndex:index];
-        if (values) drawTrackText(self, values, rect, isSelected, mark, hoveredPlace, _links.hoverRange, decoration, text);
+        if (values) drawTrackText(self, values, rect, isSelected, mark, hoveredPlace, _links.hoverRange(), decoration, text);
         if (isFindMatch && index == findCurrent) drawing::outlineFindCurrent(rect);
     }
 

@@ -14,9 +14,9 @@
 //    scrollCancels, fireCancels).
 //  - Which jl_search element runs it (pickElement).
 //
-//  Users: SimPlaylistView+Links.mm (the links and the wait), SimPlaylistController+Links.mm (the kinds, the targets, the
-//  element, the menu items' titles) and SimPlaylistMenuSearch.h (pickElement). Event types and modifiers are AppKit's own
-//  values; SimPlaylistView+Links.mm asserts that they are.
+//  Users: LinkSession.h (the links and the wait), SimPlaylistController+Links.mm (the kinds, the targets, the
+//  element, the menu items' titles) and SimPlaylistMenuSearch.h (pickElement). Event types are AppKit's own values, which
+//  SimPlaylistView+Links.mm asserts; modifiers are common/Input.h's.
 //
 //  Header-only, no SDK and no Foundation. Tested by tests/BrowserLinksTests.cpp; compiled as plain C++ by
 //  Scripts/check_sdk_free.sh.
@@ -28,6 +28,7 @@
 #include "SourceRelations.h"
 #include "TagValues.h"
 #include "common/Base.h"
+#include "common/Input.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -198,8 +199,7 @@ inline std::string sourceGoToTitle(LinkKind kind, std::string_view label, std::s
 
 // --- When a click navigates ---
 
-// NSEventModifierFlags' values.
-inline constexpr uint64_t kShift = 1ull << 17, kControl = 1ull << 18, kOption = 1ull << 19, kCommand = 1ull << 20;
+inline constexpr uint64_t kShift = ModShift, kControl = ModMacControl, kOption = ModAlt, kCommand = ModPrimary;
 
 // NSEventType's values.
 inline constexpr uint64_t kLeftMouseDown = 1, kRightMouseDown = 3, kKeyDown = 10, kFlagsChanged = 12,

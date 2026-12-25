@@ -15,11 +15,9 @@
 #include "common/Drawing.h"
 #include "common/Input.h"
 #include "simplaylist/GridLayout.h"
-#include "simplaylist/LayoutModel.h"
-#include "simplaylist/SelectionModel.h"
+#include "simplaylist/SelectionHost.h"
 
 #include <cstdint>
-#include <functional>
 #include <optional>
 
 JL_COMPONENT_BEGIN(simplaylist)
@@ -31,30 +29,20 @@ GridMetrics gridMetrics(int64_t tileSize, double rowHeight, double captionLine);
 double gridPointsPerTrack(double width, const GridMetrics &metrics, double viewportHeight, double screenHeight);
 
 // The view, as GridViewModel needs it.
-class GridHost {
+class GridHost : public SelectionHost {
 public:
     struct Viewport {
         double top = 0, height = 0;
     };
 
-    virtual ~GridHost() = default;
-    virtual const LayoutModel &rows() const = 0;
     virtual uint64_t generation() const = 0;  // another one after each change of the rows
     virtual double width() const = 0;         // the viewport's: the document is as wide
     virtual GridMetrics metrics() const = 0;
     virtual std::optional<Viewport> viewport() const = 0;  // none for a view that isn't in one
-    virtual PressedTrackPtr trackAt(int64_t index) const = 0;
-
-    virtual const SelectionModel &selection() const = 0;
-    virtual void changeSelection(const std::function<void(SelectionModel &)> &change) = 0;
-    virtual void selectionChanged() = 0;      // after the last of an input's changes: tells whoever listens
     virtual void takesPress() = 0;            // a press isn't List's: a drag may start from it
 
     virtual void resizeDocument() = 0;        // to the layout's height
     virtual void scrollTo(double top) = 0;    // no further than the document goes
-    virtual void reveal(const Rect &item) = 0;  // scrolls as little as it takes
-    virtual void redraw() = 0;
-    virtual void redraw(const Rect &area) = 0;
 };
 
 class GridViewModel {

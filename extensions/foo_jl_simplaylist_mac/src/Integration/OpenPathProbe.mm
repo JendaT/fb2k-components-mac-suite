@@ -30397,7 +30397,7 @@ void linksHover(LinksRunPtr run) {
             if (view->_links.handShown) hands++;
             NSString *before = [NSString stringWithUTF8String:drawn.substr(0, parts[i].begin).c_str()];
             NSString *value = [NSString stringWithUTF8String:values[i].c_str()];
-            if (NSEqualRanges(view->_links.hoverRange, NSMakeRange(before.length, value.length))) ranges++;
+            if (NSEqualRanges(view->_links.hoverRange(), NSMakeRange(before.length, value.length))) ranges++;
         }
         [view links_mouseGone];
         const bool one = drawn == joined;

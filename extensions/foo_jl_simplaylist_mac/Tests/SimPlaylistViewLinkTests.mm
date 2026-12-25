@@ -100,6 +100,7 @@ void testTheStyleCategoriesLink() {
         {@selector(links_dropPressed), "links_dropPressed"},
         {@selector(links_scrolled:), "links_scrolled:"},
         {@selector(links_cancelPending), "links_cancelPending"},
+        {@selector(links_tracksMayHaveChanged), "links_tracksMayHaveChanged"},
     };
     for (const Entry &entry : links) {
         g_context = std::string("Links entry point ") + entry.name;
@@ -113,12 +114,9 @@ void testTheStyleCategoriesLink() {
     const Entry edits[] = {
         {@selector(edit_becameFirstResponder), "edit_becameFirstResponder"},
         {@selector(edit_pressedAt:event:), "edit_pressedAt:event:"},
-        {@selector(edit_dropPressed), "edit_dropPressed"},
         {@selector(edit_userLeft), "edit_userLeft"},
         {@selector(edit_placeAt:), "edit_placeAt:"},
-        {@selector(edit_waitBegins:), "edit_waitBegins:"},
-        {@selector(edit_prepareAt:), "edit_prepareAt:"},
-        {@selector(edit_dropAsked), "edit_dropAsked"},
+        {@selector(edit_askForColumn:pattern:index:serial:), "edit_askForColumn:pattern:index:serial:"},
         {@selector(edit_placeField), "edit_placeField"},
         {@selector(edit_tracksMayHaveChanged), "edit_tracksMayHaveChanged"},
         {@selector(edit_columnsChangedFrom:to:inStyle:), "edit_columnsChangedFrom:to:inStyle:"},
