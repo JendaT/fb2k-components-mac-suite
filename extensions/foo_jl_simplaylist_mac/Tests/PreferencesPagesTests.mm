@@ -536,6 +536,16 @@ void oddPresets() {
     CHECK_TEXT(str(page.c.headerPatternField.stringValue), "[%album%]", "over the active one's fields");
 }
 
+void damagedPresets() {
+    begin();
+    const std::string damaged = R"({"presets":[{"name":"First","header":{"pattern":"a"}},{"header":{}}]})";
+    strings()[full("group_presets")] = damaged;
+    const Page page(PrefsControl::Page::Main);
+    CHECK_TEXT(strings()[full("group_presets.corrupt")], damaged, "opening sets what can't be read in full aside");
+    CHECK_TEXT(strings()[full("group_presets")], damaged, "and leaves it");
+    CHECK_EQ(page.c.presetPopup.numberOfItems, 1, "the one that can be read shows");
+}
+
 void previews() {
     begin();
     strings()[full("group_presets")] = kPresets;
@@ -777,7 +787,8 @@ int main(int argc, char **argv) {
                     {{"main opening", mainOpening}, {"behavior opening", behaviorOpening}, {"main storing", mainStoring},
                      {"behavior storing", behaviorStoring}, {"enabling", enabling}, {"album art", albumArt},
                      {"preset fields", presetFields}, {"group pattern", groupPattern}, {"odd presets", oddPresets},
-                     {"previews", previews}, {"pattern lines", patternLines}, {"layout lines", layoutLines},
+                     {"damaged presets", damagedPresets}, {"previews", previews}, {"pattern lines", patternLines},
+                     {"layout lines", layoutLines},
                      {"welcome sheet", welcomeSheet}, {"browsing", browsing}, {"library sort", librarySort},
                      {"registration", registration}});
 }

@@ -8,6 +8,7 @@
 //
 //  Loading writes nothing, and leaving a field saves only what differs from what is stored. Typing saves by itself half a
 //  second after the last key. A save that waits then still runs when the page has closed: the editor lives until it has.
+//  So a page over a draft calls flush() before it applies the draft, and one of flush() and discard() before the draft goes.
 //
 //  Main thread only. Unit tested in tests/PrefsEditorsTests.cpp.
 //
@@ -42,7 +43,7 @@ public:
     // The presets outlive it.
     static std::shared_ptr<PresetEditor> make(presets::Store &presets, Executor &executor, Host host);
 
-    void load();
+    void load();                      // writes nothing, not even the copy of a damaged list
     std::vector<std::string> names() const;
     std::size_t active() const { return m_active; }
 
@@ -63,6 +64,10 @@ public:
     void editingEnded(PatternField field);
     // End the field's editing first, so that its editor can't put the old text back.
     void replaceTypo(PatternField field);
+    void flush();                     // saves what was typed now, if it differs from what's stored
+    // Drops the save and the previews that wait. Until the next load nothing is stored, also when a closing field reports
+    // the end of its editing.
+    void discard();
 
 private:
     struct Private {};
@@ -112,6 +117,8 @@ public:
     // Sorts only if this saves or the pattern isn't the one it last sorted by from here.
     void editingEnded();
     void replaceTypo();
+    bool flush();                                            // as PresetEditor's, without sorting. Whether it stored
+    void discard();                                          // as PresetEditor's
 
 private:
     struct Private {};
@@ -125,7 +132,7 @@ private:
     Executor &m_executor;
     const Host m_host;
     std::string m_text, m_sortedBy;
-    bool m_enabled = false;
+    bool m_enabled = false, m_discarded = false;
     TimerToken m_saveDue;
 };
 

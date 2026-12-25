@@ -136,6 +136,7 @@ static std::string shellDateText(int64_t seconds) {
 }
 
 - (void)loadSettings {
+    presetStore().load();  // sets a damaged list aside, which the editor leaves to the first save
     _editor->load();
     [_controls.presetPopup removeAllItems];
     for (const std::string &name : _editor->names()) [_controls.presetPopup addItemWithTitle:jl::ns(name)];

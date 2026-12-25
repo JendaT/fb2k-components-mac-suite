@@ -33,7 +33,7 @@ PresetEditor::PresetEditor(Private, presets::Store &presets, Executor &executor,
     : m_store(presets), m_executor(executor), m_host(std::move(host)) {}
 
 void PresetEditor::load() {
-    m_presets = m_store.load();
+    m_presets = m_store.read();
     m_active = activePreset(m_presets, m_store.loadActiveIndex());
     showPreset();
 }
@@ -135,10 +135,22 @@ void PresetEditor::typed(PatternField field, std::string text) {
     }, WhileTracking::Wait);
 }
 
-void PresetEditor::editingEnded(PatternField field) {
+void PresetEditor::flush() {
     const std::shared_ptr<PresetEditor> me = shared_from_this();  // the task that waits may hold the last one
     m_saveDue.reset();
     if (differs()) save();
+}
+
+void PresetEditor::discard() {
+    const std::shared_ptr<PresetEditor> me = shared_from_this();
+    m_saveDue.reset();
+    for (TimerToken &due : m_previewDue) due.reset();
+    m_presets.clear();  // with no preset nothing below stores
+}
+
+void PresetEditor::editingEnded(PatternField field) {
+    const std::shared_ptr<PresetEditor> me = shared_from_this();
+    flush();
     // A cleared group pattern is off: the box says so once the editing has ended, as typing may go on past empty.
     if (field == PatternField::Group && text(field).empty() && m_ticked) {
         m_ticked = false;
@@ -164,6 +176,7 @@ std::shared_ptr<LibrarySortEditor> LibrarySortEditor::make(Executor &executor, H
 }
 
 void LibrarySortEditor::load(bool enabled) {
+    m_discarded = false;
     m_text = m_host.stored();
     m_enabled = enabled;
     m_sortedBy = pattern();
@@ -187,6 +200,7 @@ std::string LibrarySortEditor::pattern() const {
 void LibrarySortEditor::typed(std::string text) {
     m_text = std::move(text);
     m_host.showStates();
+    if (m_discarded) return;
     m_saveDue = m_executor.after(kSaveDelay, [self = shared_from_this()] {
         const std::shared_ptr<LibrarySortEditor> me = self;
         me->m_saveDue.reset();
@@ -194,13 +208,25 @@ void LibrarySortEditor::typed(std::string text) {
     }, WhileTracking::Wait);
 }
 
-void LibrarySortEditor::editingEnded() {
+bool LibrarySortEditor::flush() {
     const std::shared_ptr<LibrarySortEditor> me = shared_from_this();
     m_saveDue.reset();
+    if (m_discarded || pattern() == m_host.stored()) return false;
+    m_host.store(m_text);
+    return true;
+}
+
+void LibrarySortEditor::discard() {
+    const std::shared_ptr<LibrarySortEditor> me = shared_from_this();
+    m_saveDue.reset();
+    m_discarded = true;
+}
+
+void LibrarySortEditor::editingEnded() {
+    const std::shared_ptr<LibrarySortEditor> me = shared_from_this();
+    if (m_discarded) return;
     const std::string now = pattern();
-    const bool save = now != m_host.stored();
-    if (save) m_host.store(m_text);
-    if (!save && now == m_sortedBy) return;
+    if (!flush() && now == m_sortedBy) return;
     m_host.sort();
     m_sortedBy = now;
 }

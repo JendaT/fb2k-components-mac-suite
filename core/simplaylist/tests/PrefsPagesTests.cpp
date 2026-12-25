@@ -202,6 +202,97 @@ void resetting() {
           "the presets and the suite's switch");
 }
 
+void resettingPlainly() {
+    g_context = "a reset of the plain list";
+    auto store = makeMemorySettings();
+    const PrefsRow &preset = rowNamed(prefs_row::kPreset), &box = rowNamed(prefs_row::kGroupPatternOn);
+    changeRow(preset, *store, 1);
+    changeRow(box, *store, 1);
+    changeRow(rowNamed(kDisplaySize), *store, 0);
+    const std::string presets = store->getString(getFullKey(kGroupPresets), "");
+    for (const PrefsPage *page : {&kMain, &kBehavior}) {
+        for (const SettingRow &row : settingRows(*page)) {
+            if (row.kind == Kind::Toggle || row.kind == Kind::Choice || row.kind == Kind::Slider) changeSetting(row, *store, row.fallback);
+            if (row.kind == Kind::Text) store->setString(row.key, row.textFallback);
+        }
+    }
+    CHECK_EQ(stored(*store, kDisplaySize), kDefaultDisplaySize, "the settings");
+    CHECK_TEXT(store->getString(getFullKey(kGroupPresets), ""), presets, "not the presets");
+    CHECK(settingValue(preset.row, *store) == 1 && settingValue(box.row, *store) == 1, "nor the active one");
+
+    g_context = "the art's column";
+    store = makeMemorySettings();
+    store->setInt(getFullKey(kGroupColumnWidth), 60);
+    changeRow(rowNamed(kAlbumArtSize), *store, 40);
+    CHECK_DOUBLE_EQ(readGroupColumnWidth(*store), 60, "wide enough for a small one");
+    CHECK(resetPage(kMain, *store) == (std::vector<std::string>{getFullKey(kAlbumArtSize), getFullKey(kGroupColumnWidth)}),
+          "a reset that widens it says so");
+    CHECK(readGroupColumnWidth(*store) > 60, "for the default size");
+    changeRow(rowNamed(kAlbumArtSize), *store, 300);
+    const double wide = readGroupColumnWidth(*store);
+    CHECK(resetPage(kMain, *store) == std::vector<std::string>{getFullKey(kAlbumArtSize)}, "one that needn't");
+    CHECK_DOUBLE_EQ(readGroupColumnWidth(*store), wide, "leaves the width");
+}
+
+// What the Mac's page has in its own code or doesn't use, and another page has only from here.
+void properties() {
+    const auto listed = [](auto has) {
+        std::string out;
+        for (const PrefsPage *page : {&kMain, &kBehavior}) {
+            for (const PrefsCard &card : page->cards) {
+                for (const PrefsRow &row : card.rows) {
+                    if (has(row)) out += (out.empty() ? "" : " ") + row.row.id;
+                }
+            }
+        }
+        return out;
+    };
+    g_context = "properties";
+    CHECK_TEXT(listed([](const PrefsRow &r) { return r.warns; }), "drag_to_finder_move", "a warning");
+    CHECK_TEXT(listed([](const PrefsRow &r) { return r.under; }), "grouping_pattern library_selection_sort_pattern", "under a checkbox");
+    CHECK_TEXT(listed([](const PrefsRow &r) { return r.status; }), "clear_art_cache", "a status beside it");
+    CHECK_TEXT(listed([](const PrefsRow &r) { return r.row.sameLine; }), "copy_layout_line", "beside the row before");
+    CHECK_TEXT(listed([](const PrefsRow &r) { return r.hintLines == 3; }), "radio_display_style link_click", "three lines of hint");
+    CHECK_TEXT(listed([](const PrefsRow &r) { return r.hintLines != 3 && r.hintLines != 1; }), "", "one for the others");
+    CHECK_TEXT(listed([](const PrefsRow &r) { return r.row.wholeSteps; }), "album_art_size", "whole steps");
+    CHECK_TEXT(listed([](const PrefsRow &r) { return r.pattern && r.tell == Tell::Settings; }),
+               "header_pattern grouping_pattern subgroup_pattern", "patterns of the panels");
+    CHECK_TEXT(listed([](const PrefsRow &r) { return r.tell == Tell::SortLibrary; }),
+               "sort_library_selection library_selection_sort_pattern", "the library's sorting");
+    const SettingRow &size = rowNamed(kAlbumArtSize).row;
+    CHECK(size.low == 40 && size.high == 300, "the slider's range");
+    auto store = makeMemorySettings();
+    changeSetting(size, *store, 99.9);
+    CHECK_EQ(stored(*store, kAlbumArtSize), 99, "cut to a whole one");
+}
+
+void lookingOnly() {
+    g_context = "a damaged list of presets";
+    auto store = makeMemorySettings();
+    const std::string damaged = R"({"presets":[{"name":"First","header":{"pattern":"a"}},{"header":{}}]})";
+    store->setString(getFullKey(kGroupPresets), damaged);
+    for (const PrefsPage *page : {&kMain, &kBehavior}) {
+        for (const PrefsCard &card : page->cards) {
+            for (const PrefsRow &row : card.rows) {
+                if (row.row.enabled) row.row.enabled(*store);
+                if (row.readPattern) row.readPattern(*store);
+                settingValue(row.row, *store);
+            }
+        }
+    }
+    CHECK_EQ(store->keys(kPrefix).size(), std::size_t(1), "a look writes nothing");
+    rowNamed(prefs_row::kHeaderPattern).writePattern(*store, "b");
+    CHECK_TEXT(store->getString(getFullKey(kGroupPresetsCorrupt), ""), damaged, "a change sets it aside first");
+
+    g_context = "a page without the presets' names";
+    const PrefsPage page = mainPrefsPage();
+    PrefsRow preset = *findRow(page, prefs_row::kPreset);
+    store = makeMemorySettings();
+    CHECK(!changeRow(preset, *store, 1) && store->keys(kPrefix).empty(), "refuses every preset");
+    preset.row.choices = {{0, "First"}, {1, "Second"}};
+    CHECK(changeRow(preset, *store, 1) && settingValue(preset.row, *store) == 1, "until it has them");
+}
+
 void leavingOut() {
     g_context = "without what a platform lacks";
     PrefsPage page = mainPrefsPage();
@@ -215,6 +306,7 @@ void leavingOut() {
     const std::vector<SettingRow> rows = settingRows(page);
     std::size_t headings = 0, want = page.cards.size();
     for (const PrefsCard &card : page.cards) want += card.rows.size();
+    want -= 5;  // the presets' rows
     for (const SettingRow &row : rows) headings += row.id.starts_with("card.");
     CHECK_EQ(rows.size(), want, "all in one list");
     CHECK_EQ(headings, page.cards.size(), "under the cards' titles");
@@ -299,6 +391,9 @@ int main() {
     storing();
     enabling();
     resetting();
+    resettingPlainly();
+    properties();
+    lookingOnly();
     leavingOut();
     places();
     texts();

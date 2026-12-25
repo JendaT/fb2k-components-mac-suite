@@ -11,6 +11,7 @@
 //  without the prefix (PrefsControls.h).
 //
 //  A row with an empty key stores no setting of its own, and a reset leaves it alone: the group presets are the user's.
+//  What a row shows and whether it takes input is only read: asking writes nothing, on a damaged list of presets neither.
 //
 //  Unit tested in tests/PrefsPagesTests.cpp.
 //
@@ -98,20 +99,25 @@ struct PrefsPage {
     std::vector<PrefsCard> cards;              // in reading order; in a column they stack in it
 };
 
-// The pop-ups' items are asked for once. A page that fills them itself, or has none, gives nothing.
+// The pop-ups' items are asked for once. A page that fills them itself, or has none, gives nothing; changeRow then refuses
+// every preset, so such a page switches with PresetEditor::choose, or puts the names into the row's choices.
 PrefsPage mainPrefsPage(const std::vector<std::string> &presetNames = {}, const std::vector<std::string> &playlistNames = {});
 PrefsPage behaviorPrefsPage();
 // Without the rows and cards of these ids: what a platform lacks. A part or a card that loses all its rows goes too.
 void leaveOut(PrefsPage &page, std::span<const std::string_view> ids);
 
 const PrefsRow *findRow(const PrefsPage &page, std::string_view id);
-// All in one list, each card behind a Heading of its own, for a page that draws a plain one.
+// All in one list, each card behind a Heading of its own, for a page that draws a plain one. Not the rows of the group
+// presets: a plain reset would switch the preset and untick its group pattern. They are for a part of the page of its own,
+// from the PrefsPage's rows and PresetEditor.
 std::vector<SettingRow> settingRows(const PrefsPage &page);
 
 // Stores a value as the row's control gives it. Whether the row's Tell has to hear of it: not if it was refused, nor for
 // the rows that leave a setting alone which has the value already.
 bool changeRow(const PrefsRow &row, SettingsStore &store, double value);
-// The settings of the page at their defaults, but not the group presets. The keys that changed.
+// The settings of the page at their defaults, but not the group presets. The keys that were written: also the group
+// column's width if the art needed more. A width that a larger art left behind stays, as after the slider: it's a column's,
+// which the user may have dragged there.
 std::vector<std::string> resetPage(const PrefsPage &page, SettingsStore &store);
 // Who has to hear of these full keys, each once: for a page that stores them all at the end.
 std::vector<Tell> tellsFor(std::span<const std::string> keys);

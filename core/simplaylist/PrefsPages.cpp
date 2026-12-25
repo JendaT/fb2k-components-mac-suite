@@ -145,7 +145,7 @@ struct StoredPresets {
 
 StoredPresets loadPresets(SettingsStore &store) {
     presets::Store stored(configIOOver(store));
-    StoredPresets out{stored.load(), 0};
+    StoredPresets out{stored.read(), 0};
     out.active = activePreset(out.list, stored.loadActiveIndex());
     return out;
 }
@@ -434,7 +434,10 @@ std::vector<SettingRow> settingRows(const PrefsPage &page) {
         heading.label = card.title;
         heading.column = card.column[0];
         out.push_back(std::move(heading));
-        for (const PrefsRow &row : card.rows) out.push_back(row.row);
+        for (const PrefsRow &row : card.rows) {
+            const bool ofPresets = row.row.key.empty() && (row.row.read || row.readPattern);
+            if (!ofPresets) out.push_back(row.row);
+        }
     }
     return out;
 }
@@ -450,6 +453,7 @@ bool changeRow(const PrefsRow &row, SettingsStore &store, double value) {
 
 std::vector<std::string> resetPage(const PrefsPage &page, SettingsStore &store) {
     std::vector<std::string> changed;
+    const double width = readGroupColumnWidth(store);
     for (const PrefsCard &card : page.cards) {
         for (const PrefsRow &row : card.rows) {
             if (row.row.key.empty()) continue;
@@ -463,6 +467,7 @@ std::vector<std::string> resetPage(const PrefsPage &page, SettingsStore &store) 
             changed.push_back(row.row.key);
         }
     }
+    if (readGroupColumnWidth(store) != width) changed.push_back(getFullKey(kGroupColumnWidth));
     return changed;
 }
 

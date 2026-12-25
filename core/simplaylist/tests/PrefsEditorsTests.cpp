@@ -188,6 +188,65 @@ void closing() {
     CHECK_TEXT(left.stored(1).headerPattern, "last", "leaving saves with only the waiting save holding it");
 }
 
+// A page over a draft: Cancel destroys the store while a save waits.
+void drafts() {
+    for (const bool keep : {true, false}) {
+        g_context = keep ? "a draft applied" : "a draft dropped";
+        PresetPage page;
+        page.previews = 0;
+        page.editor->typed(Header, "last");
+        keep ? page.editor->flush() : page.editor->discard();
+        CHECK_EQ(page.newSaves(), keep ? 1 : 0, "saved now or not at all");
+        CHECK_TEXT(page.stored(1).headerPattern, keep ? "last" : "[%album%]", "what's stored");
+        for (const PatternField field : kPatternFields) page.editor->editingEnded(field);
+        std::weak_ptr<PresetEditor> gone = page.editor;
+        page.editor.reset();
+        CHECK(gone.expired(), "nothing keeps the editor");
+        page.executor.advance(2s);
+        CHECK(page.newSaves() == 0 && page.previews == 0, "and nothing comes after");
+    }
+    g_context = "after a discard";
+    PresetPage page;
+    page.editor->typed(Header, "x");
+    page.previews = 0;
+    page.editor->discard();
+    page.executor.advance(2s);
+    CHECK_EQ(page.previews, 0, "no preview for what was dropped");
+    page.editor->editingEnded(Header);
+    page.editor->typed(Header, "%trackno%");
+    page.editor->replaceTypo(Header);
+    page.editor->tick(false);
+    page.editor->choose(0);
+    page.editor->flush();
+    page.executor.advance(2s);
+    CHECK(page.saves == 0 && page.json() == kPresets, "no way stores");
+    page.editor->load();
+    CHECK_TEXT(page.editor->text(Header), "[%album%]", "a load brings what's stored");
+    page.editor->flush();
+    CHECK_EQ(page.newSaves(), 0, "nothing typed, nothing to save");
+    page.editor->typed(Header, "again");
+    page.executor.advance(500ms);
+    CHECK_TEXT(page.stored(1).headerPattern, "again", "and saves work again");
+
+    g_context = "only the waiting save holds it";
+    for (const bool keep : {true, false}) {
+        PresetPage left;
+        left.editor->typed(Header, "last");
+        PresetEditor *const raw = left.editor.get();
+        left.editor.reset();
+        keep ? raw->flush() : raw->discard();
+        CHECK_TEXT(left.stored(1).headerPattern, keep ? "last" : "[%album%]", "ends well");
+    }
+
+    g_context = "a damaged list";
+    const char *const damaged = R"({"presets":[{"name":"First","header":{"pattern":"a"}},{"header":{}}]})";
+    PresetPage odd(damaged);
+    CHECK_EQ(odd.settings->keys("foo_simplaylist_mac.").size(), std::size_t(1), "a look adds no copy");
+    odd.editor->typed(Header, "b");
+    odd.editor->flush();
+    CHECK_TEXT(odd.settings->getString(getFullKey("group_presets.corrupt"), ""), damaged, "the save does");
+}
+
 void failing() {
     g_context = "a store that fails";
     std::string log;
@@ -252,6 +311,40 @@ void librarySort() {
     editor.reset();
     executor.advance(500ms);
     CHECK_TEXT(done() + stored, "1 0%artist%", "a closed page still stores");
+
+    for (const bool keep : {true, false}) {
+        g_context = keep ? "the sort pattern applied" : "the sort pattern dropped";
+        stored = "%title%";
+        editor = LibrarySortEditor::make(executor, {.stored = [&] { return stored; },
+                                                    .store = [&](const std::string &text) { stored = text; stores++; },
+                                                    .sort = [&] { sorts++; },
+                                                    .showText = [] {},
+                                                    .showStates = [] {}});
+        editor->load(true);
+        CHECK(!editor->flush(), "nothing typed");
+        editor->typed("%trackno%");
+        if (keep) CHECK(editor->flush(), "stored now");
+        else editor->discard();
+        CHECK_TEXT(done() + stored, keep ? "1 0%trackno%" : "0 0%title%", "without sorting");
+        editor->editingEnded();
+        CHECK_TEXT(done(), keep ? "0 1" : "0 0", "the end of the editing sorts by a new one alone");
+        if (!keep) {
+            editor->typed("%discno%");
+            editor->replaceTypo();
+            executor.advance(2s);
+            CHECK(!editor->flush(), "no way stores");
+            CHECK_TEXT(done() + stored, "0 0%title%", "now or later");
+            editor->load(true);
+            editor->typed("%artist%");
+            CHECK(editor->flush() && stored == "%artist%", "until a load");
+            done();
+        }
+        const std::weak_ptr<LibrarySortEditor> gone = editor;
+        editor.reset();
+        CHECK(gone.expired(), "nothing keeps the editor");
+        executor.advance(2s);
+        CHECK_TEXT(done(), "0 0", "nothing comes after");
+    }
 }
 
 }  // namespace
@@ -263,6 +356,7 @@ int main() {
     ticking();
     replacing();
     closing();
+    drafts();
     failing();
     librarySort();
     TEST_MAIN_END();
