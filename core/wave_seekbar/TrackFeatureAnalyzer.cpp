@@ -3,12 +3,12 @@
 //  foo_wave_seekbar_mac
 //
 
-#include "TrackFeatureAnalyzer.h"
+#include "wave_seekbar/TrackFeatureAnalyzer.h"
 #include <Accelerate/Accelerate.h>
 #include <algorithm>
 #include <cmath>
 
-namespace waveseek::gpu {
+JL_COMPONENT_BEGIN(wave_seekbar)
 
 namespace {
 
@@ -898,4 +898,4 @@ std::optional<TrackFeatures> TrackFeatureAnalyzer::finish(std::vector<FeaturePar
     return out;
 }
 
-}  // namespace waveseek::gpu
+JL_COMPONENT_END

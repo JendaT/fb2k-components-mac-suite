@@ -12,14 +12,14 @@
 
 #pragma once
 
-#include "TrackFeatures.h"
+#include "wave_seekbar/TrackFeatures.h"
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <vector>
 
-namespace waveseek::gpu {
+JL_COMPONENT_BEGIN(wave_seekbar)
 
 // Sums over one column of the declared length, joined across segments
 struct FeatureColumn {
@@ -95,4 +95,4 @@ private:
     std::unique_ptr<Impl> _impl;
 };
 
-}  // namespace waveseek::gpu
+JL_COMPONENT_END

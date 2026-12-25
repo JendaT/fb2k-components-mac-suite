@@ -6,13 +6,10 @@
 //  segments, sample rates, channels, odd input, long tracks and the cache blob.
 //  Standalone: no SDK, no Xcode.
 //
-// TEST_DEPS: src/Core/TrackFeatureCodec.cpp
-// TEST_LIBS: -framework Accelerate -lz
-//
 
 #include "TestSupport.h"
-#include "../src/Core/TrackFeatureAnalyzer.h"
-#include "../src/Core/TrackFeatureCodec.h"
+#include "wave_seekbar/TrackFeatureAnalyzer.h"
+#include "wave_seekbar/TrackFeatureCodec.h"
 
 #include <zlib.h>
 #include <algorithm>
@@ -24,7 +21,7 @@
 #include <random>
 #include <vector>
 
-using namespace waveseek::gpu;
+using namespace jl::wave_seekbar;
 
 namespace {
 

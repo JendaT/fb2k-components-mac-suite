@@ -1,5 +1,5 @@
 //
-//  GpuLiveSpectrum.h
+//  LiveSpectrum.h
 //  foo_wave_seekbar_mac
 //
 //  The live data of the GPU designs, worked out from plain samples: 512 log
@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include "common/Base.h"
 #include <Accelerate/Accelerate.h>
 
 #include <algorithm>
@@ -18,7 +19,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace waveseek::gpu {
+JL_COMPONENT_BEGIN(wave_seekbar)
 
 class LiveSpectrum {
 public:
@@ -149,4 +150,4 @@ private:
     std::vector<float> _window, _in, _left, _right, _re, _im, _mag;
 };
 
-}  // namespace waveseek::gpu
+JL_COMPONENT_END

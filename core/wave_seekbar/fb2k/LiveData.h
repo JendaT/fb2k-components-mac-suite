@@ -1,5 +1,5 @@
 //
-//  GpuLiveData.h
+//  LiveData.h
 //  foo_wave_seekbar_mac
 //
 //  What is playing right now, from foobar2000's visualisation stream, in the
@@ -8,9 +8,10 @@
 
 #pragma once
 
+#include "common/Base.h"
 #include <memory>
 
-namespace waveseek::gpu {
+JL_COMPONENT_BEGIN(wave_seekbar)
 
 class LiveData {
 public:
@@ -34,4 +35,4 @@ private:
     std::unique_ptr<State> _state;
 };
 
-}  // namespace waveseek::gpu
+JL_COMPONENT_END

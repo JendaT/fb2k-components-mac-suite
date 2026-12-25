@@ -1,22 +1,20 @@
 //
-//  GpuLiveSpectrumTests.cpp
+//  LiveSpectrumVdspTests.mm
 //  foo_jl_wave_seekbar_mac
 //
 //  The live bands and samples must stay the same to the last bit as the plain
 //  formula they started as, which is kept here. Standalone: no SDK, no Xcode.
 //
-// TEST_LIBS: -framework Accelerate
-//
 
 #include "TestSupport.h"
-#include "../src/Integration/GpuLiveSpectrum.h"
+#include "wave_seekbar/LiveSpectrum.h"
 
 #include <cstring>
 #include <limits>
 #include <random>
 #include <vector>
 
-using waveseek::gpu::LiveSpectrum;
+using jl::wave_seekbar::LiveSpectrum;
 
 namespace {
 
@@ -143,5 +141,5 @@ void testOddInput() {
 int main() {
     testSameAsReference();
     testOddInput();
-    return testsupport::summarize("GpuLiveSpectrum");
+    return testsupport::summarize("LiveSpectrumVdsp");
 }

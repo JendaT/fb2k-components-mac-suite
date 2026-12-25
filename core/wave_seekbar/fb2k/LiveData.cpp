@@ -1,14 +1,12 @@
 //
-//  GpuLiveData.mm
+//  LiveData.cpp
 //  foo_wave_seekbar_mac
 //
 
-#include "../fb2k_sdk.h"
+#include "wave_seekbar/fb2k/LiveData.h"
+#include "wave_seekbar/LiveSpectrum.h"
 
-#include "GpuLiveData.h"
-#include "GpuLiveSpectrum.h"
-
-namespace waveseek::gpu {
+JL_COMPONENT_BEGIN(wave_seekbar)
 
 struct LiveData::State {
     service_ptr_t<visualisation_stream_v2> stream;
@@ -72,4 +70,4 @@ void LiveData::shutdown() {
     release();
 }
 
-}  // namespace waveseek::gpu
+JL_COMPONENT_END

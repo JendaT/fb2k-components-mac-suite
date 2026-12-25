@@ -3,14 +3,14 @@
 //  foo_wave_seekbar_mac
 //
 
-#include "TrackFeatureCodec.h"
-#include "TrackFeatureAnalyzer.h"
+#include "wave_seekbar/TrackFeatureCodec.h"
+#include "wave_seekbar/TrackFeatureAnalyzer.h"
 #include <zlib.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 
-namespace waveseek::gpu {
+JL_COMPONENT_BEGIN(wave_seekbar)
 
 namespace {
 
@@ -210,4 +210,4 @@ std::optional<TrackFeatures> decodeFeatures(const uint8_t* data, size_t size) {
     return f;
 }
 
-}  // namespace waveseek::gpu
+JL_COMPONENT_END

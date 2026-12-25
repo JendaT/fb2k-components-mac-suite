@@ -6,12 +6,9 @@
 //  nothing or a sound result, and reads and writes nothing out of bounds
 //  (the sanitizers watch). Standalone: no SDK, no Xcode.
 //
-// TEST_DEPS: src/Core/TrackFeatureAnalyzer.cpp
-// TEST_LIBS: -framework Accelerate -lz
-//
 
 #include "TestSupport.h"
-#include "../src/Core/TrackFeatureCodec.h"
+#include "wave_seekbar/TrackFeatureCodec.h"
 
 #include <zlib.h>
 #include <cmath>
@@ -20,7 +17,7 @@
 #include <random>
 #include <vector>
 
-using namespace waveseek::gpu;
+using namespace jl::wave_seekbar;
 
 namespace {
 

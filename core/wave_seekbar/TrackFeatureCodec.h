@@ -8,13 +8,13 @@
 
 #pragma once
 
-#include "TrackFeatures.h"
+#include "wave_seekbar/TrackFeatures.h"
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <vector>
 
-namespace waveseek::gpu {
+JL_COMPONENT_BEGIN(wave_seekbar)
 
 // Empty when the features aren't valid
 std::vector<uint8_t> encodeFeatures(const TrackFeatures& features);
@@ -22,4 +22,4 @@ std::vector<uint8_t> encodeFeatures(const TrackFeatures& features);
 // None for a blob that is damaged or of another version
 std::optional<TrackFeatures> decodeFeatures(const uint8_t* data, size_t size);
 
-}  // namespace waveseek::gpu
+JL_COMPONENT_END

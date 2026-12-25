@@ -9,11 +9,12 @@
 
 #pragma once
 
+#include "common/Base.h"
 #include <cstddef>
 #include <cstdint>
 #include <vector>
 
-namespace waveseek::gpu {
+JL_COMPONENT_BEGIN(wave_seekbar)
 
 constexpr size_t kTrackColumns = 4096;
 constexpr size_t kTrackRows = 8;          // rgba each
@@ -50,4 +51,4 @@ struct TrackFeatures {
     }
 };
 
-}  // namespace waveseek::gpu
+JL_COMPONENT_END
