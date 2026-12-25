@@ -114,7 +114,7 @@ bool parseSidecarFiles(std::string_view json, std::vector<SidecarFile> &files, s
 }
 
 bool readPlacedRootFiles(const IntakeRecord &record, SidecarFileAccess &fs, PlacedRootFiles &out, std::string &error,
-                         jl::Error *readError) {
+                         jl::Error *readError, path::Style style) {
     if (readError) *readError = {};
     error.clear();
     if (record.rootPath.empty()) {
@@ -126,10 +126,10 @@ bool readPlacedRootFiles(const IntakeRecord &record, SidecarFileAccess &fs, Plac
     bool isVirtual = false;
     jl::Error err;
     bool missing = false;
-    std::string path = joinPath(record.rootPath, namedSidecarName(record.id));
+    std::string path = pathInFolder(record.rootPath, namedSidecarName(record.id), style);
     bool read = readAndParse(fs, path, files, docId, isVirtual, err, missing);
     if (!read && missing) {
-        path = joinPath(record.rootPath, ".intake.json");
+        path = pathInFolder(record.rootPath, ".intake.json", style);
         read = readAndParse(fs, path, files, docId, isVirtual, err, missing);
     }
     if (readError) *readError = err;

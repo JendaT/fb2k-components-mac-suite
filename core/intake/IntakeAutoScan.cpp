@@ -26,18 +26,6 @@ char asciiLower(char c) {
     return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
 }
 
-// `key` equals `base` or lies under it ('/' boundary), ignoring ASCII case
-// (as IntakeWatchSet.cpp).
-bool isUnderIgnoringCase(std::string_view key, std::string_view base) {
-    if (base.empty()) return false;
-    if (base == "/") return !key.empty() && key[0] == '/';
-    if (key.size() < base.size() || (key.size() > base.size() && key[base.size()] != '/')) return false;
-    for (size_t i = 0; i < base.size(); i++) {
-        if (asciiLower(key[i]) != asciiLower(base[i])) return false;
-    }
-    return true;
-}
-
 bool startsWith(std::string_view lower, std::string_view prefix) {
     return lower.size() >= prefix.size() && lower.compare(0, prefix.size(), prefix) == 0;
 }
@@ -46,9 +34,9 @@ bool endsWith(std::string_view lower, std::string_view suffix) {
     return lower.size() >= suffix.size() && lower.compare(lower.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
-std::string keyFor(std::string_view path) {
+std::string keyFor(std::string_view path, path::Style style = path::Style::Posix) {
     std::string key;
-    if (normalizePath(path, key) != PathStatus::Ok) key.clear();
+    if (normalizePath(path, key, style) != PathStatus::Ok) key.clear();
     return key;
 }
 
@@ -58,7 +46,7 @@ std::int64_t longestIncome(std::string_view key, const std::vector<AutoScanIncom
     size_t bestLength = 0;
     for (size_t i = 0; i < incomes.size(); i++) {
         const std::string &base = incomes[i].fsKey;
-        if (!isUnderIgnoringCase(key, base)) continue;
+        if (!isKeyUnder(key, base, true)) continue;
         if (best < 0 || base.size() > bestLength) {
             best = static_cast<std::int64_t>(i);
             bestLength = base.size();
@@ -90,7 +78,7 @@ bool muted(std::string_view key, WatchEventId id, const std::vector<MuteKeys> &m
         if (id <= m.mute->startId) continue;
         if (m.mute->endId != kWatchSinceNow && id > m.mute->endId) continue;
         for (const std::string &base : m.keys) {
-            if (isUnderIgnoringCase(key, base)) return true;
+            if (isKeyUnder(key, base, true)) return true;
         }
     }
     return false;
@@ -98,11 +86,12 @@ bool muted(std::string_view key, WatchEventId id, const std::vector<MuteKeys> &m
 
 } // anonymous namespace
 
-std::vector<AutoScanIncome> autoScanIncomes(const std::vector<IncomeFolder> &folders, const WatchSet &set) {
+std::vector<AutoScanIncome> autoScanIncomes(const std::vector<IncomeFolder> &folders, const WatchSet &set,
+                                            path::Style style) {
     std::vector<AutoScanIncome> out;
     for (const IncomeFolder &f : folders) {
         if (f.name.empty()) continue;
-        const std::string clean = lexicalAbsolutePath(f.path);
+        const std::string clean = lexicalAbsolutePath(f.path, style);
         if (clean.empty()) continue;
         bool seen = false;
         for (const AutoScanIncome &i : out) seen = seen || i.name == f.name;
@@ -118,7 +107,7 @@ std::vector<AutoScanIncome> autoScanIncomes(const std::vector<IncomeFolder> &fol
                 break;
             }
         }
-        if (income.fsKey.empty()) income.fsKey = keyFor(income.fsPath);
+        if (income.fsKey.empty()) income.fsKey = keyFor(income.fsPath, style);
         if (income.fsKey.empty()) continue;
         out.push_back(std::move(income));
     }
@@ -194,7 +183,7 @@ AutoScanHits autoScanHits(const std::vector<AutoScanEvent> &events, const std::v
             }
             for (size_t i = 0; i < incomes.size(); i++) {
                 const std::string &base = incomes[i].fsKey;
-                if (base.size() > key.size() && isUnderIgnoringCase(base, key)) counted[i] = true;
+                if (base.size() > key.size() && isKeyUnder(base, key, true)) counted[i] = true;
             }
             continue;
         }
@@ -243,7 +232,7 @@ std::vector<std::string> autoScanMutePaths(const std::vector<std::string> &rootP
         if (key.empty()) continue;
         std::int64_t best = -1;
         for (size_t i = 0; i < incomes.size(); i++) {
-            if (incomes[i].fsKey.empty() || !isUnderIgnoringCase(key, pathKeys[i])) continue;
+            if (incomes[i].fsKey.empty() || !isKeyUnder(key, pathKeys[i], true)) continue;
             if (best < 0 || pathKeys[i].size() > pathKeys[static_cast<size_t>(best)].size()) {
                 best = static_cast<std::int64_t>(i);
             }

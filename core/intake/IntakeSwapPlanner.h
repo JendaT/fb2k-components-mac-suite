@@ -62,6 +62,7 @@
 #pragma once
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 #include <array>
 #include <cstddef>
@@ -96,7 +97,8 @@ bool parseSidecarFiles(std::string_view json, std::vector<SidecarFile> &files, s
 // `readError` (optional) gets the error of the last failed read (none for a
 // parse or id problem), so the caller can stop on ErrorKind::Unreachable.
 bool readPlacedRootFiles(const IntakeRecord &record, SidecarFileAccess &fs, PlacedRootFiles &out,
-                         std::string &error, jl::Error *readError = nullptr);
+                         std::string &error, jl::Error *readError = nullptr,
+                         path::Style style = path::Style::Posix);
 
 // --- planning one row ---
 

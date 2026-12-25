@@ -15,30 +15,9 @@ JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
-char asciiLower(char c) {
-    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-}
-
-// `key` equals `base` or lies under it ('/' boundary), ignoring ASCII case.
-bool isUnderIgnoringCase(std::string_view key, std::string_view base) {
-    if (base == "/") return !key.empty() && key[0] == '/';
-    if (key.size() < base.size() || (key.size() > base.size() && key[base.size()] != '/')) return false;
-    for (size_t i = 0; i < base.size(); i++) {
-        if (asciiLower(key[i]) != asciiLower(base[i])) return false;
-    }
-    return true;
-}
-
-// Same, byte-exact.
-bool isUnderExact(std::string_view key, std::string_view base) {
-    if (base == "/") return !key.empty() && key[0] == '/';
-    if (key.size() < base.size() || key.compare(0, base.size(), base) != 0) return false;
-    return key.size() == base.size() || key[base.size()] == '/';
-}
-
-std::string keyFor(const std::string &path) {
+std::string keyFor(const std::string &path, path::Style style) {
     std::string key;
-    if (normalizePath(path, key) != PathStatus::Ok) key.clear();
+    if (normalizePath(path, key, style) != PathStatus::Ok) key.clear();
     return key;
 }
 
@@ -62,16 +41,14 @@ void appendParts(std::string_view path, std::deque<std::string> &into, bool fron
     }
 }
 
-std::string joinPath(const std::string &directory, std::string_view name) {
-    std::string out = directory;
-    if (out.empty() || out.back() != '/') out += '/';
-    out.append(name.data(), name.size());
-    return out;
-}
-
 } // anonymous namespace
 
-std::string parentDirectory(std::string_view path) {
+std::string parentDirectory(std::string_view path, path::Style style) {
+    if (style == path::Style::Windows) {
+        const std::string clean = lexicalAbsolutePath(path, style);
+        const std::string parent = lexicalAbsolutePath(path::parent(clean, style), style);
+        return parent == clean ? std::string() : parent;
+    }
     if (path.size() < 2 || path[0] != '/') return std::string();
     const size_t slash = path.rfind('/');
     if (slash == 0) return "/";
@@ -100,13 +77,13 @@ const MountEntry *mountHolding(std::string_view path, const std::vector<MountEnt
     for (const MountEntry &m : mounts) {
         if (normalizePath(m.mountPoint, point) != PathStatus::Ok) continue;
         size_t length = 0;
-        if (isUnderIgnoringCase(pathKey, point)) {
+        if (isKeyUnder(pathKey, point, true)) {
             length = point.size();
-        } else if (point.size() > kDataVolume.size() + 1 && isUnderIgnoringCase(point, kDataVolume)) {
+        } else if (point.size() > kDataVolume.size() + 1 && isKeyUnder(point, kDataVolume, true)) {
             // A mount on the Data volume also holds its firmlinked spelling
             // (/System/Volumes/Data/home is /home).
             const std::string_view firmlinked = std::string_view(point).substr(kDataVolume.size());
-            if (isUnderIgnoringCase(pathKey, firmlinked)) length = firmlinked.size();
+            if (isKeyUnder(pathKey, firmlinked, true)) length = firmlinked.size();
         }
         if (length == 0) continue;
         // ">=": of two mounts on one point the later one is stacked on top
@@ -147,7 +124,7 @@ std::string resolveLocalPath(const std::string &path, const std::vector<MountEnt
             if (!parent.empty()) done = parent;
             continue;
         }
-        const std::string next = joinPath(done, name);
+        const std::string next = pathInFolder(done, name, path::Style::Posix);
         // Under a network mount, or under none known: not one lstat there.
         if (!mayResolvePath(next, mounts)) {
             todo.push_front(std::move(name));
@@ -175,7 +152,7 @@ std::string resolveLocalPath(const std::string &path, const std::vector<MountEnt
         appendParts(target, todo, true);
     }
     std::string out = done;
-    for (const std::string &name : todo) out = joinPath(out, name);
+    for (const std::string &name : todo) out = pathInFolder(out, name, path::Style::Posix);
     const std::string clean = lexicalAbsolutePath(out);
     return clean.empty() ? path : clean;
 }
@@ -213,7 +190,7 @@ ShareLinkRead readShareLink(const std::string &link, const std::vector<MountEntr
     }
 
     // 3. The link itself must lie on a local filesystem by the mount table.
-    const std::string path = joinPath(out.resolvedParent, name);
+    const std::string path = pathInFolder(out.resolvedParent, name, path::Style::Posix);
     if (!mayResolvePath(path, mounts)) {
         out.status = ShareLinkStatus::OnNetwork;
         return out;
@@ -232,7 +209,7 @@ ShareLinkRead readShareLink(const std::string &link, const std::vector<MountEntr
     // physically (the walk resolves it, so the text is not cleaned first),
     // and the walk stops where it enters a network mount. A target that
     // does not exist (an unmounted share's mount point) is still a Link.
-    const std::string target = text[0] == '/' ? text : joinPath(out.resolvedParent, text);
+    const std::string target = text[0] == '/' ? text : pathInFolder(out.resolvedParent, text, path::Style::Posix);
     ResolveEnd targetEnd = ResolveEnd::Complete;
     const std::string resolved = resolveLocalPath(target, mounts, readLink, nullptr, &targetEnd);
     if (targetEnd == ResolveEnd::Loop) {
@@ -257,34 +234,35 @@ const char *shareLinkStatusText(ShareLinkStatus status) {
 
 std::vector<std::string> watchCandidates(const std::vector<std::string> &configured,
                                          const std::vector<std::string> &income,
-                                         const std::vector<std::string> &rootPaths) {
+                                         const std::vector<std::string> &rootPaths, path::Style style) {
     std::vector<std::string> out;
     std::unordered_set<std::string> seen;
     auto add = [&](const std::string &clean) {
         if (clean.empty() || clean == "/") return;
         if (seen.insert(clean).second) out.push_back(clean);
     };
-    for (const std::string &p : configured) add(lexicalAbsolutePath(p));
-    for (const std::string &p : income) add(lexicalAbsolutePath(p));
-    for (const std::string &p : rootPaths) add(parentDirectory(lexicalAbsolutePath(p)));
+    for (const std::string &p : configured) add(lexicalAbsolutePath(p, style));
+    for (const std::string &p : income) add(lexicalAbsolutePath(p, style));
+    for (const std::string &p : rootPaths) add(parentDirectory(lexicalAbsolutePath(p, style), style));
     return out;
 }
 
 WatchSet WatchSet::build(const std::vector<std::string> &candidates, const std::vector<MountEntry> &mounts,
-                         const LinkReader &readLink) {
+                         const LinkReader &readLink, path::Style style) {
     WatchSet set;
+    set.style_ = style;
     set.entries_.reserve(candidates.size());
     for (const std::string &candidate : candidates) {
         Entry e;
-        e.original = lexicalAbsolutePath(candidate);
+        e.original = lexicalAbsolutePath(candidate, style);
         if (e.original.empty() || e.original == "/") continue;
         e.fsPath = e.original;
-        if (readLink && mayResolvePath(e.original, mounts)) {
+        if (style == path::Style::Posix && readLink && mayResolvePath(e.original, mounts)) {
             e.fsPath = resolveLocalPath(e.original, mounts, readLink, &e.resolved);
         }
         if (e.fsPath == "/") continue;
-        e.originalKey = keyFor(e.original);
-        e.fsKey = keyFor(e.fsPath);
+        e.originalKey = keyFor(e.original, style);
+        e.fsKey = keyFor(e.fsPath, style);
         if (e.originalKey.empty() || e.fsKey.empty()) continue;
         set.entries_.push_back(std::move(e));
     }
@@ -302,7 +280,7 @@ WatchSet WatchSet::build(const std::vector<std::string> &candidates, const std::
     for (const Entry *e : order) {
         bool covered = false;
         for (const Entry *k : kept) {
-            if (isUnderExact(e->fsKey, k->fsKey)) {
+            if (isKeyUnder(e->fsKey, k->fsKey, false)) {
                 covered = true;
                 break;
             }
@@ -317,18 +295,19 @@ WatchSet WatchSet::build(const std::vector<std::string> &candidates, const std::
 bool WatchSet::mapEventDirectory(std::string_view directory, const MountAliases &aliases,
                                  std::vector<std::string> &keys) const {
     std::string eventKey;
-    if (normalizePath(directory, eventKey) != PathStatus::Ok) return false;
+    if (normalizePath(directory, eventKey, style_) != PathStatus::Ok) return false;
     bool matched = false;
     std::string translated;
     std::string buffer;
     for (const Entry &e : entries_) {
-        if (!isUnderIgnoringCase(eventKey, e.fsKey)) continue;
+        if (!isKeyUnder(eventKey, e.fsKey, true)) continue;
         matched = true;
-        // Neither key is "/" (build() skips it), so the rest starts at '/'.
+        // Neither key is "/" (build() skips it), and in the Windows style they
+        // are the same key, so the rest fits.
         translated = e.originalKey;
         translated.append(eventKey, e.fsKey.size(), std::string::npos);
         std::string key;
-        if (normalizePath(translated, key) != PathStatus::Ok) continue;
+        if (normalizePath(translated, key, style_) != PathStatus::Ok) continue;
         std::string aliased(aliases.rewrite(key, buffer));
         if (std::find(keys.begin(), keys.end(), aliased) == keys.end()) keys.push_back(std::move(aliased));
     }

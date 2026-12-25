@@ -41,6 +41,7 @@
 #include <vector>
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 JL_COMPONENT_BEGIN(intake)
 
@@ -54,12 +55,13 @@ constexpr WatchEventId kWatchSinceNow = ~WatchEventId(0);
 bool isSidecarFileName(std::string_view name);
 
 // The last component of `path` ("" for a path ending in '/').
-std::string_view pathFileName(std::string_view path);
+std::string_view pathFileName(std::string_view path, path::Style style = path::Style::Posix);
 
 // When the file name of `path` is a sidecar name: true, with `directory`
 // set to the path without its last component ("/" for a file directly
 // under the root). False otherwise, `directory` cleared.
-bool sidecarEventDirectory(std::string_view path, std::string &directory);
+bool sidecarEventDirectory(std::string_view path, std::string &directory,
+                           path::Style style = path::Style::Posix);
 
 // One debounce window's worth of relevant events.
 struct WatchBatch {
@@ -78,6 +80,7 @@ struct WatchBatch {
 
 class WatchBatchBuilder {
 public:
+    explicit WatchBatchBuilder(path::Style style = path::Style::Posix) : style_(style) {}
     // One event path. True when it was a sidecar event (and recorded).
     bool addPath(std::string_view path);
     // A directory renamed, moved or removed: records `path` itself. False
@@ -90,6 +93,7 @@ public:
     WatchBatch take();
 
 private:
+    path::Style style_;
     WatchBatch batch_;
     std::unordered_set<std::string> seen_;
 };

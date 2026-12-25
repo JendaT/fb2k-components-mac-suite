@@ -121,6 +121,18 @@ std::string withStrayA9Replaced(std::string_view s);
 // keys have always been made that way.
 std::optional<std::string> composed(std::string_view s);
 
+// The key of the folder that holds `key`, or "" for a root: "/a" for "/a/b",
+// "/" for "/a", "D:/" for "D:/Music", "//nas/music/" for "//nas/music/Album".
+std::string_view parentKey(std::string_view key);
+
+// `key` is `base` or lies under it (both keys of normalizePath()), byte-exact
+// or ignoring ASCII case. Folding keeps lengths, so key.substr(base.size())
+// is then the rest of `key`.
+bool isKeyUnder(std::string_view key, std::string_view base, bool foldCase);
+
+// `name`, which may hold '/', in the folder `directory`: a path for the disk.
+std::string pathInFolder(std::string_view directory, std::string_view name, path::Style style);
+
 // "Ok", "Empty", "Relative" or "UnhandledScheme", for log lines.
 const char *pathStatusName(PathStatus status);
 

@@ -39,6 +39,7 @@
 
 #include "intake/IntakeMountAliases.h"
 #include "common/Base.h"
+#include "common/Path.h"
 #include "intake/IntakePathMap.h"
 #include "intake/IntakePlacedFiles.h"
 
@@ -50,7 +51,7 @@ public:
     // sidecar files (the caller filters by status and marks the gc_done
     // ones as tombstones).
     static std::shared_ptr<const LibraryIndex> build(const std::vector<PlacedRootFiles> &roots,
-                                                     const MountAliases &aliases);
+                                                     const MountAliases &aliases, path::Style style = path::Style::Posix);
     static std::shared_ptr<const LibraryIndex> empty();
 
     // The root id for a row's match key (normalized, then aliased, as

@@ -260,6 +260,36 @@ PathStatus normalizePath(std::string_view input, std::string &out, path::Style s
     return status;
 }
 
+std::string_view parentKey(std::string_view key) {
+    size_t root = 0;  // the length of a drive's or share's root
+    if (key.size() > 2 && key[1] == ':' && key[2] == '/') {
+        root = 3;
+    } else if (key.size() > 2 && key[0] == '/' && key[1] == '/') {
+        const size_t share = key.find('/', 2);
+        const size_t end = share == std::string_view::npos ? share : key.find('/', share + 1);
+        root = end == std::string_view::npos ? key.size() : end + 1;
+    }
+    if (key.size() <= 1 || key.size() == root) return {};
+    const size_t slash = key.rfind('/');
+    if (slash == std::string_view::npos) return {};
+    return key.substr(0, slash < root ? root : slash == 0 ? 1 : slash);
+}
+
+bool isKeyUnder(std::string_view key, std::string_view base, bool foldCase) {
+    if (base.empty() || key.size() < base.size()) return false;
+    const std::string_view head = key.substr(0, base.size());
+    if (foldCase ? !equalsIgnoringASCIICase(head, base) : head != base) return false;
+    return key.size() == base.size() || base.back() == '/' || key[base.size()] == '/';
+}
+
+std::string pathInFolder(std::string_view directory, std::string_view name, path::Style style) {
+    if (style == path::Style::Windows) return path::join(directory, name, style);
+    std::string out(directory);
+    if (out.empty() || out.back() != '/') out += '/';
+    out += name;
+    return out;
+}
+
 const char *pathStatusName(PathStatus status) {
     switch (status) {
         case PathStatus::Ok: return "Ok";

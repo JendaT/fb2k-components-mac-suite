@@ -32,6 +32,10 @@ bool isIdChar(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
 }
 
+size_t lastSeparator(std::string_view path, path::Style style) {
+    return style == path::Style::Windows ? path.find_last_of("/\\") : path.rfind('/');
+}
+
 } // anonymous namespace
 
 bool isSidecarFileName(std::string_view name) {
@@ -48,34 +52,35 @@ bool isSidecarFileName(std::string_view name) {
     return !id.empty();
 }
 
-std::string_view pathFileName(std::string_view path) {
-    const size_t slash = path.rfind('/');
+std::string_view pathFileName(std::string_view path, path::Style style) {
+    const size_t slash = lastSeparator(path, style);
     return slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
 
-bool sidecarEventDirectory(std::string_view path, std::string &directory) {
+bool sidecarEventDirectory(std::string_view path, std::string &directory, path::Style style) {
     directory.clear();
-    const size_t slash = path.rfind('/');
+    const size_t slash = lastSeparator(path, style);
     if (slash == std::string_view::npos) return false;
     if (!isSidecarFileName(path.substr(slash + 1))) return false;
-    directory.assign(slash == 0 ? std::string_view("/") : path.substr(0, slash));
+    const bool driveRoot = style == path::Style::Windows && slash == 2 && path[1] == ':';
+    directory.assign(path.substr(0, slash == 0 || driveRoot ? slash + 1 : slash));
     return true;
 }
 
 bool WatchBatchBuilder::addPath(std::string_view path) {
     std::string directory;
-    if (!sidecarEventDirectory(path, directory)) return false;
+    if (!sidecarEventDirectory(path, directory, style_)) return false;
     batch_.sidecarEvents++;
     if (seen_.insert(directory).second) batch_.directories.push_back(std::move(directory));
     return true;
 }
 
 bool WatchBatchBuilder::addDirectory(std::string_view path) {
-    if (path.empty() || path[0] != '/') return false;
+    if (!path::isAbsolute(path, style_)) return false;
     // "/a/b/" and "/a/b" are one folder.
     while (path.size() > 1 && path.back() == '/') path.remove_suffix(1);
     batch_.directoryEvents++;
-    std::string directory(path);
+    std::string directory = style_ == path::Style::Windows ? path::normalize(path, style_) : std::string(path);
     if (seen_.insert(directory).second) batch_.directories.push_back(std::move(directory));
     return true;
 }

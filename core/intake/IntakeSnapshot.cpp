@@ -13,14 +13,10 @@ JL_COMPONENT_BEGIN(intake)
 namespace {
 
 // Adds every proper ancestor of `key` (a normalized match key) to `out`,
-// "/" included. Stops at the first one already there: its own ancestors
+// the root included. Stops at the first one already there: its own ancestors
 // went in with it.
 void addAncestors(std::string_view key, PathMap<char> &out) {
-    std::string_view a = key;
-    while (a.size() > 1) {
-        const size_t slash = a.rfind('/');
-        if (slash == std::string_view::npos) return;
-        a = a.substr(0, slash == 0 ? 1 : slash);
+    for (std::string_view a = parentKey(key); !a.empty(); a = parentKey(a)) {
         if (out.find(a) != nullptr) return;
         out.insert(a, 0, [](char, char) { return false; });
     }
@@ -46,8 +42,8 @@ bool singlesRootFor(const IntakeRecord &record, const RootMembers *members) {
 
 std::shared_ptr<const IntakeSnapshot> IntakeSnapshot::build(std::vector<IntakeRecord> records,
                                                             MemberTable members,
-                                                            const IntakePalette &palette) {
-    auto snapshot = std::make_shared<IntakeSnapshot>(Token{});
+                                                            const IntakePalette &palette, path::Style style) {
+    auto snapshot = std::make_shared<IntakeSnapshot>(Token{}, style);
     IntakeSnapshot &s = *snapshot;
     s.records_ = std::move(records);
     s.members_ = std::move(members);
@@ -87,7 +83,7 @@ std::shared_ptr<const IntakeSnapshot> IntakeSnapshot::build(std::vector<IntakeRe
                 // Normalized like the member keys: a rootKey that Integration
                 // rewrote (B3 mount alias of an NFD root_path) still meets
                 // NFC queries. Idempotent on a key that is already normal.
-                if (normalizePath(r.rootKey, normalized) != PathStatus::Ok) break;
+                if (normalizePath(r.rootKey, normalized, style) != PathStatus::Ok) break;
                 s.byDirectory_.insert(normalized, i, lowerId("directory", normalized));
                 addAncestors(normalized, s.ancestors_);
                 break;
@@ -96,7 +92,7 @@ std::shared_ptr<const IntakeSnapshot> IntakeSnapshot::build(std::vector<IntakeRe
                     joined = r.rootKey;
                     if (joined.back() != '/') joined += '/';
                     joined += relative;
-                    if (normalizePath(joined, normalized) != PathStatus::Ok) continue;
+                    if (normalizePath(joined, normalized, style) != PathStatus::Ok) continue;
                     s.byMember_.insert(normalized, i, lowerId("member", normalized));
                     addAncestors(normalized, s.ancestors_);
                 }
@@ -124,7 +120,7 @@ const IntakeRecord *IntakeSnapshot::lookup(std::string_view path) const {
     if (records_.empty() || path.empty()) return nullptr;
     std::string buffer;
     std::string_view key;
-    if (normalizePath(path, buffer, key) != PathStatus::Ok) return nullptr;
+    if (normalizePath(path, buffer, key, style_) != PathStatus::Ok) return nullptr;
     return lookupKey(key);
 }
 

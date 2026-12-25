@@ -47,6 +47,7 @@
 #pragma once
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 #include <memory>
 #include <string>
@@ -77,7 +78,8 @@ public:
     static std::shared_ptr<const IntakeView> make(std::shared_ptr<const IntakeSnapshot> snapshot,
                                                   std::shared_ptr<const MountAliases> aliases,
                                                   std::string inertReason = std::string(),
-                                                  std::shared_ptr<const LibraryIndex> library = nullptr);
+                                                  std::shared_ptr<const LibraryIndex> library = nullptr,
+                                                  path::Style style = path::Style::Posix);
 
     const IntakeSnapshot &snapshot() const { return *snapshot_; }
     const std::shared_ptr<const IntakeSnapshot> &snapshotPtr() const { return snapshot_; }
@@ -90,11 +92,11 @@ public:
     // No row can be decorated: decorate() may skip the batch.
     bool rendersNothing() const { return snapshot_->isEmpty(); }
 
-    // The record owning `path` (a native POSIX path or file://), or nullptr.
+    // The record owning `path` (a native path or file://), or nullptr.
     const IntakeRecord *recordFor(std::string_view path, ViewScratch &scratch) const;
     // False only when recordFor(path) is nullptr, decided without NFC (see
-    // the top of this file); true for every ASCII path. recordFor() asks it
-    // first.
+    // the top of this file); true for every ASCII path, and for every path in
+    // the Windows style. recordFor() asks it first.
     bool mayHaveRecord(std::string_view path, ViewScratch &scratch) const;
     // Its visual, or nullptr when the row gets no decoration. The pointer
     // stays valid while the caller holds this view.
@@ -122,13 +124,14 @@ private:
 
 public:
     IntakeView(Token, std::shared_ptr<const IntakeSnapshot> snapshot, std::shared_ptr<const MountAliases> aliases,
-               std::string inertReason, std::shared_ptr<const LibraryIndex> library);
+               std::string inertReason, std::shared_ptr<const LibraryIndex> library, path::Style style);
 
 private:
     std::shared_ptr<const IntakeSnapshot> snapshot_;
     std::shared_ptr<const MountAliases> aliases_;
     std::shared_ptr<const LibraryIndex> library_;
     std::string inertReason_;
+    path::Style style_;
     IntakeRowVisual inertVisual_;
 };
 

@@ -33,6 +33,7 @@
 #pragma once
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 #include <cstddef>
 #include <optional>
@@ -75,7 +76,8 @@ bool rendersAlike(const IntakeSnapshot &a, const IntakeSnapshot &b);
 
 // rootKey = aliases.rewrite(normalize(rootPath)) for every record; a record
 // whose rootPath does not normalize gets an empty key (matches nothing).
-void applyMountAliases(std::vector<IntakeRecord> &records, const MountAliases &aliases);
+void applyMountAliases(std::vector<IntakeRecord> &records, const MountAliases &aliases,
+                       path::Style style = path::Style::Posix);
 
 // The income-folder root guard. A loose audio file directly in an income
 // folder makes `scan` write <income>/.intake.json, so the income folder
@@ -96,7 +98,8 @@ struct IgnoredIncomeRoot {
 };
 std::vector<IgnoredIncomeRoot> dropIncomeFolderRoots(std::vector<IntakeRecord> &records,
                                                      const std::vector<IncomeFolder> &income,
-                                                     const MountAliases &aliases);
+                                                     const MountAliases &aliases,
+                                                     path::Style style = path::Style::Posix);
 
 // The Info line for one ignored root: "root <id> is the income folder
 // <name> itself; ignored (loose files at its top level)".
@@ -134,7 +137,8 @@ struct UnreadableSidecars {
     std::vector<std::string> carriedIds;   // the records appended
 };
 UnreadableSidecars carryOverUnreadable(std::vector<IntakeRecord> &records, const std::vector<CliError> &errors,
-                                       const std::vector<IntakeRecord> &previous);
+                                       const std::vector<IntakeRecord> &previous,
+                                       path::Style style = path::Style::Posix);
 
 enum class LoaderState {
     NotConfigured, // no CLI to run: nothing runs, nothing renders (not an error)

@@ -5,24 +5,17 @@
 
 #include "intake/IntakePlacedFiles.h"
 
+#include "intake/IntakePath.h"
 #include "intake/IntakeSettingsParse.h"
 
 JL_COMPONENT_BEGIN(intake)
 
-namespace {
-
-std::string joinPath(const std::string &directory, const std::string &name) {
-    return directory + (directory.empty() || directory.back() != '/' ? "/" : "") + name;
-}
-
-} // anonymous namespace
-
-bool libraryPathFor(const PlacedRootFiles &root, size_t index, std::string &out) {
+bool libraryPathFor(const PlacedRootFiles &root, size_t index, std::string &out, path::Style style) {
     out.clear();
     if (index >= root.files.size()) return false;
-    const std::string target = lexicalAbsolutePath(root.targetPath);
+    const std::string target = lexicalAbsolutePath(root.targetPath, style);
     if (target.empty()) return false;
-    out = lexicalAbsolutePath(joinPath(target, root.files[index].path));
+    out = lexicalAbsolutePath(pathInFolder(target, root.files[index].path, style), style);
     return !out.empty();
 }
 
