@@ -173,11 +173,9 @@ inline void run(Rig& rig, const std::string& command, const Arguments& a) {
     else rig.note("unknown command " + command);
 }
 
-/// Without the spaces around it, and with "\\xff" as that byte: the file itself is UTF-8
+/// Without the spaces around it. "\\n" is a new line and "\\xff" that byte: the file itself is UTF-8.
 inline std::string trimmed(std::string_view s) {
-    std::string out(jl::text::trim(s));
-    for (std::size_t at; (at = out.find("\\xff")) != std::string::npos;) out.replace(at, 4, "\xff");
-    return out;
+    return jl::text::replaceAll(jl::text::replaceAll(jl::text::trim(s), "\\xff", "\xff"), "\\n", "\n");
 }
 
 template <class MakeRig> void runAll(MakeRig makeRig) {

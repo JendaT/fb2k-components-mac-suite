@@ -1283,6 +1283,120 @@ artist image -
 > artist-image číslo 5 %
 artist image -
 
+== saved artist pages
+> artist-image Artist 1
+sent GET https://www.last.fm/music/Artist%201
+> answer 1 | <div class="header-new-background-image"\n  style="color: red; background-image:\n url(https://img.example/two-lines.jpg);"\n></div>
+artist image https://img.example/two-lines.jpg
+> artist-image Artist 2
+sent GET https://www.last.fm/music/Artist%202
+> answer 2 | <DIV CLASS="HEADER-NEW-BACKGROUND-IMAGE" STYLE="BACKGROUND-IMAGE:URL(https://img.example/Capitals.jpg)">
+artist image https://img.example/Capitals.jpg
+> artist-image Artist 3
+sent GET https://www.last.fm/music/Artist%203
+> answer 3 | <div class="header-new-background-image" style="background-image: url()"><meta property="og:image" content="https://img.example/og-behind-empty.jpg">
+artist image https://img.example/og-behind-empty.jpg
+> artist-image Artist 4
+sent GET https://www.last.fm/music/Artist%204
+> answer 4 | <div class="header-new-background-image"><div style="background-image: url(https://img.example/other-tag.jpg)">
+artist image -
+> artist-image Artist 5
+sent GET https://www.last.fm/music/Artist%205
+> answer 5 | <div class="header-new-background-image" style="background-image: url(https://img.example/a.jpg); background-image: url(https://img.example/last.jpg)">
+artist image https://img.example/last.jpg
+> artist-image Artist 6
+sent GET https://www.last.fm/music/Artist%206
+> answer 6 | <div class="header-new-background-image" style="background-image: url(https://img.example/first-style.jpg)" style="color: red">
+artist image https://img.example/first-style.jpg
+> artist-image Artist 7
+sent GET https://www.last.fm/music/Artist%207
+> answer 7 | <div class="header-new-background-image" style="background-image: url(https://img.example/style-1.jpg)" style="background-image: url(https://img.example/style-2.jpg)">
+artist image https://img.example/style-2.jpg
+> artist-image Artist 8
+sent GET https://www.last.fm/music/Artist%208
+> answer 8 | <div class="header-new-background-image" style="background-image: url(https:\/\/img.example\/escaped.jpg)">
+artist image https://img.example/escaped.jpg
+> artist-image Artist 9
+sent GET https://www.last.fm/music/Artist%209
+> answer 9 | <div class="header-new-background-image" style="background-image: url('https://img.example/quoted.jpg')">
+artist image 'https://img.example/quoted.jpg'
+> artist-image Artist 10
+sent GET https://www.last.fm/music/Artist%2010
+> answer 10 | <div class="header-new-background-image" style="background-image: url(https://img.example/i/u/ar0/2a96cbd8b46e442fc41c2b86b821562f.jpg)"><meta property="og:image" content="https://img.example/og-behind-placeholder.jpg">
+artist image https://img.example/og-behind-placeholder.jpg
+> artist-image Artist 11
+sent GET https://www.last.fm/music/Artist%2011
+> answer 11 | <div class="header-new-background-image" style="background-image: url(https://img.example/2a96cbd8b46e442fc41c2b86b821562f.jpg)"></div><div class="header-new-background-image" style="background-image: url(https://img.example/second-header.jpg)">
+artist image -
+> artist-image Artist 12
+sent GET https://www.last.fm/music/Artist%2012
+> answer 12 | <div class="header-new-background-image" style="background-image: url(https://img.example/unclosed.jpg
+artist image -
+> artist-image Artist 13
+sent GET https://www.last.fm/music/Artist%2013
+> answer 13 | <div class="header-new-background-image" style="background-image: url(https://img.example/avatar170s/x.jpg)">
+artist image https://img.example/avatar300s/x.jpg
+> artist-image Artist 14
+sent GET https://www.last.fm/music/Artist%2014
+> answer 14 | <head><meta charset="utf-8"><meta property="og:title" content="Vela Norn"><meta property="og:image"\n content="https://img.example/og.jpg"/><meta property="og:image" content="https://img.example/og-2.jpg"/></head>
+artist image https://img.example/og.jpg
+> artist-image Artist 15
+sent GET https://www.last.fm/music/Artist%2015
+> answer 15 | <meta property="og:image" content=""><meta property="og:image" content="https://img.example/og-second.jpg">
+artist image https://img.example/og-second.jpg
+> artist-image Artist 16
+sent GET https://www.last.fm/music/Artist%2016
+> answer 16 | <meta property="og:image"content="https://img.example/no-space.jpg"><meta property="og:image" content="https://img.example/with-space.jpg">
+artist image https://img.example/with-space.jpg
+> artist-image Artist 17
+sent GET https://www.last.fm/music/Artist%2017
+> answer 17 | <meta property="og:image" content="https://img.example/one.jpg" content="https://img.example/two.jpg">
+artist image https://img.example/two.jpg
+> artist-image Artist 18
+sent GET https://www.last.fm/music/Artist%2018
+> answer 18 | <meta content="https://img.example/turned.jpg" property="og:image">
+artist image https://img.example/turned.jpg
+> artist-image Artist 19
+sent GET https://www.last.fm/music/Artist%2019
+> answer 19 | <meta content="Vela > Norn" property="og:title"><meta content="https://img.example/turned-2.jpg" name="x" property="og:image">
+artist image https://img.example/turned-2.jpg
+> artist-image Artist 20
+sent GET https://www.last.fm/music/Artist%2020
+> answer 20 | <meta content="https://img.example/plain.jpg" name="twitter:image"><img src="https://lastfm.freetls.fastly.net/i/u/avatar170s/abc.jpg">
+artist image https://lastfm.freetls.fastly.net/i/u/avatar300s/abc.jpg
+> artist-image Artist 21
+sent GET https://www.last.fm/music/Artist%2021
+> answer 21 | <img src="https://lastfm.freetls.fastly.net/i/u/avatar"><img src="https://lastfm.freetls.fastly.net/i/u/ar0/abc.jpg">
+artist image https://lastfm.freetls.fastly.net/i/u/ar0/abc.jpg
+> artist-image Artist 22
+sent GET https://www.last.fm/music/Artist%2022
+> answer 22 | <img src="https://lastfm.freetls.fastly.net/i/u/avatar170s/2a96cbd8b46e442fc41c2b86b821562f.jpg"><img src="https://lastfm.freetls.fastly.net/i/u/avatar170s/real.jpg"><img src="https://lastfm.freetls.fastly.net/i/u/ar0/big.jpg">
+artist image https://lastfm.freetls.fastly.net/i/u/ar0/big.jpg
+> artist-image Artist 23
+sent GET https://www.last.fm/music/Artist%2023
+> answer 23 | <img src='https://lastfm.freetls.fastly.net/i/u/ar0/abc.jpg'>
+artist image -
+> artist-image Artist 24
+sent GET https://www.last.fm/music/Artist%2024
+> answer 24 | <meta property="og:image" content="   "><img src="https://lastfm.freetls.fastly.net/i/u/ar0/behind-blank.jpg">
+artist image 
+> artist-image Artist 25
+sent GET https://www.last.fm/music/Artist%2025
+> answer 25 | <meta property="og:image" content="https://img.example/with space/ěšč.jpg?a=1&amp;b=2">
+artist image https://img.example/with%20space/%C4%9B%C5%A1%C4%8D.jpg?a=1&amp;b=2
+> artist-image Artist 26
+sent GET https://www.last.fm/music/Artist%2026
+> answer 26 | <meta property="og:image" content="http://[bad"><img src="https://lastfm.freetls.fastly.net/i/u/ar0/behind-bad.jpg">
+artist image https://lastfm.freetls.fastly.net/i/u/ar0/behind-bad.jpg
+> artist-image Artist 27
+sent GET https://www.last.fm/music/Artist%2027
+> answer 27 | <meta property="og:image" content="/relative.jpg">
+artist image /relative.jpg
+> artist-image Artist 28
+sent GET https://www.last.fm/music/Artist%2028
+> answer 28 | Bad\xff<meta property="og:image" content="https://img.example/not-utf8.jpg">
+artist image -
+
 == a streak
 > streak quietfox
 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
