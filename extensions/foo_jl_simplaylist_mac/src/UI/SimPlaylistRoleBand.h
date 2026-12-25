@@ -12,6 +12,8 @@
 //  top down, which -[SimPlaylistController layoutHeaderAndScrollView] lays out through it. With no band it lays out what
 //  that method did before the band, frame for frame.
 //
+//  Where everything goes: core/simplaylist/RoleBandPlan.h.
+//
 //  SDK-free, as the view is: Scripts/check_sdk_free.sh compiles it alone. Tested by Tests/SimPlaylistViewFrameTests.mm.
 //
 
