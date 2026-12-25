@@ -292,8 +292,8 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
     self.outlineView.headerView = nil;  // No header
     self.outlineView.floatsGroupRows = NO;
     self.outlineView.allowsMultipleSelection = YES;  // Enable shift/cmd-click selection
-    self.outlineView.indentationPerLevel = 13.0;  // Match native sidebar indentation
-    self.outlineView.rowHeight = 15.0;  // Compact row height
+    self.outlineView.indentationPerLevel = tree_view::kIndent;  // Match native sidebar indentation
+    self.outlineView.rowHeight = tree_view::kRowHeight;  // Compact row height
     self.outlineView.intercellSpacing = NSMakeSize(0, 0);  // Remove gaps between cells
 
     // Enable drag & drop (internal reordering + external track drops)
@@ -314,9 +314,7 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
     // Count column - fixed width (just enough for 4-5 digits)
     NSTableColumn *countColumn = [[NSTableColumn alloc] initWithIdentifier:@"CountColumn"];
     countColumn.resizingMask = NSTableColumnNoResizing;
-    countColumn.width = 35;
-    countColumn.minWidth = 35;
-    countColumn.maxWidth = 35;
+    countColumn.width = countColumn.minWidth = countColumn.maxWidth = tree_view::kCountWidth;
     [self.outlineView addTableColumn:countColumn];
 
     // First column expands to fill available space
@@ -875,7 +873,7 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
     if ([tableColumn.identifier isEqualToString:@"CountColumn"]) {
         NSTableCellView *cellView = [outlineView makeViewWithIdentifier:@"CountCell" owner:self];
         if (!cellView) {
-            cellView = [[NSTableCellView alloc] initWithFrame:NSMakeRect(0, 0, 35, 17)];
+            cellView = [[NSTableCellView alloc] initWithFrame:NSMakeRect(0, 0, tree_view::kCountWidth, 17)];
             cellView.identifier = @"CountCell";
 
             NSTextField *textField = [[NSTextField alloc] initWithFrame:NSZeroRect];
@@ -912,7 +910,7 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
         cellView = [[PlorgNameCellView alloc] initWithFrame:NSMakeRect(0, 0, 200, 17)];
         cellView.identifier = cellId;
 
-        CGFloat textLeading = showIcons ? 17 : 0;  // Icon 13px + 4px gap
+        CGFloat textLeading = showIcons ? tree_view::kIconSize + tree_view::kIconGap : 0;
 
         if (showIcons) {
             NSImageView *imageView = [[NSImageView alloc] initWithFrame:NSZeroRect];
@@ -921,12 +919,12 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
             [cellView addSubview:imageView];
             cellView.imageView = imageView;
 
-            // Auto Layout - center icon vertically, fixed size 13x13
+            // Auto Layout - center icon vertically, fixed size
             [NSLayoutConstraint activateConstraints:@[
                 [imageView.leadingAnchor constraintEqualToAnchor:cellView.leadingAnchor],
                 [imageView.centerYAnchor constraintEqualToAnchor:cellView.centerYAnchor],
-                [imageView.widthAnchor constraintEqualToConstant:13],
-                [imageView.heightAnchor constraintEqualToConstant:13]
+                [imageView.widthAnchor constraintEqualToConstant:tree_view::kIconSize],
+                [imageView.heightAnchor constraintEqualToConstant:tree_view::kIconSize]
             ]];
         }
 
