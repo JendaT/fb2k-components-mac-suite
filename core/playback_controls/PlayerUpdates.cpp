@@ -12,6 +12,8 @@ void PlayerUpdates::follow(PlayerListener& panel) {
 
 void PlayerUpdates::quit() {
     later_.clear();
+    info_.reset();
+    playlists_.reset();
     settle();
 }
 
@@ -65,6 +67,7 @@ void PlayerUpdates::starting() {
 
 void PlayerUpdates::trackStarted() {
     executor_->postMain(life_.guard([this] {
+        track_++;
         settle();
         tellAll(true, true);
     }));
@@ -72,6 +75,7 @@ void PlayerUpdates::trackStarted() {
 
 void PlayerUpdates::stopped(bool another) {
     executor_->postMain(life_.guard([this, another] {
+        track_++;
         if (another) {
             wait();                                            // the panels go on showing what they show
             return;
@@ -79,6 +83,35 @@ void PlayerUpdates::stopped(bool another) {
         settle();
         tellAll(true, true);
     }));
+}
+
+void PlayerUpdates::moved() {
+    executor_->postMain(life_.guard([this] {
+        info_.reset();                                         // what it was to tell is told now
+        tellAll(false, true);
+    }));
+}
+
+void PlayerUpdates::infoChanged() {
+    executor_->postMain(life_.guard([this] {
+        if (info_) return;
+        info_ = executor_->after(kInfoWaits, [this] {
+            info_.reset();
+            if (!closing_()) tellAll(false, true);
+        });
+    }));
+}
+
+void PlayerUpdates::coverChanged() {
+    executor_->postMain(life_.guard([this] { tell([](PlayerListener& panel) { panel.coverChanged(); }); }));
+}
+
+void PlayerUpdates::playlistsChanged() {
+    if (playlists_) return;
+    playlists_ = executor_->after(kPlaylistsWait, [this] {
+        playlists_.reset();
+        if (!closing_()) tellAll(false, true);
+    });
 }
 
 void PlayerUpdates::volumeChanged() {

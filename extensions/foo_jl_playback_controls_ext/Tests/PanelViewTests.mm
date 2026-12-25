@@ -6,8 +6,8 @@
 //  against Tests/fixtures/stacked-frames.txt, a change while it shows, what is
 //  read out, clicks, and what has no room.
 //
-// TEST_DEPS: src/UI/PlaybackControlsPanelView.mm src/UI/PlaybackControlsItemViews.mm src/UI/PlaybackPlayButton.mm src/UI/TrackInfoView.mm src/UI/VolumeSliderView.mm ../../shared/mac/MacBridge.mm
-// TEST_LIBS: -framework Cocoa -framework QuartzCore -DJL_OBJC_PREFIX=playback_controls_tests
+// TEST_DEPS: src/UI/PlaybackControlsPanelView.mm src/UI/PlaybackControlsItemViews.mm src/UI/PlaybackControlsSlider.mm src/UI/PlaybackPlayButton.mm src/UI/TrackInfoView.mm src/UI/VolumeSliderView.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacImages.mm
+// TEST_LIBS: -framework Cocoa -framework ImageIO -framework QuartzCore -DJL_OBJC_PREFIX=playback_controls_tests
 
 #import <Cocoa/Cocoa.h>
 #import "../src/UI/PlaybackControlsItemViews.h"
@@ -219,7 +219,7 @@ static void checkLabels() {
     items.push_back(group);
     choose(s, "main", save(s, "all", items));
     Panel panel(s, {}, NSMakeSize(1200, 60));
-    int buttons = 0, silent = 0;
+    int buttons = 0, silent = 0, seeks = 0;
     for (NSView *view in panel.view.subviews) {
         if (view.hidden) continue;
         if ([view isKindOfClass:PlaybackControlsDividerView.class] || [view isKindOfClass:PlaybackControlsGroupBackground.class]) {
@@ -232,12 +232,17 @@ static void checkLabels() {
             continue;
         }
         CHECK(view.accessibilityLabel.length > 0, view.className.UTF8String);
+        if ([view isKindOfClass:PlaybackControlsSeekItem.class]) {
+            seeks++;  // its tooltips have the time
+            continue;
+        }
         CHECK(view.toolTip.length > 0, view.className.UTF8String);
         if (![view isKindOfClass:PlaybackControlsItemButton.class]) continue;
         buttons++;
         CHECK(((NSButton *)view).image != nil, view.accessibilityLabel.UTF8String);
     }
     CHECK_EQ(silent, 2, "a divider and a group's background");
+    CHECK_EQ(seeks, 1, "a position");
     // 9 from Previous to Mute, Art, Order, Selector, Command, and Next in the group. The disc draws its own symbol.
     CHECK_EQ(buttons, 14, "buttons");
 }
@@ -271,6 +276,7 @@ static void checkLooks() {
     CHECK([stop.contentTintColor isEqual:NSColor.controlAccentColor], "and drawn so");
     s.take();
     click(stop);
+    panel.model->playbackChanged();  // foobar2000 reports it
     CHECK([stop.accessibilityValue isEqual:@NO], "off after a click");
     CHECK([stop.contentTintColor isEqual:NSColor.labelColor], "and drawn so");
     click(panel.button(@"Pause"));
@@ -500,6 +506,154 @@ static void checkEmptySpace() {
     CHECK(s.take().empty(), "nothing happens");
 }
 
+static void checkSeek() {
+    g_context = "seek";
+    ModelSetup s;
+    choose(s, "main", save(s, "mine", {Item(ItemType::Seek)}));
+    Panel panel(s, {}, NSMakeSize(400, 40));
+    PlaybackControlsSeekItem *seek = panel.all<PlaybackControlsSeekItem>(PlaybackControlsSeekItem.class).at(0);
+    const auto plays = [&](double position, double length) {
+        panel.player->stateNow = Player::State{.playing = true, .canSeek = true, .position = position, .length = length};
+        panel.model->trackChanged();
+    };
+    CHECK(!seek.enabled, "nothing plays");
+    plays(50, 200);
+    CHECK(seek.enabled, "one can seek");
+    CHECK_FLOAT_EQ(seek.doubleValue, 0.25, "where the track is");
+    CHECK([seek.accessibilityValueDescription isEqual:@"0:50 of 3:20"], "read out");
+    s.take();
+
+    // AppKit follows the real mouse, whose button isn't down, so the drag is told from inside the press.
+    void (^began)(void) = seek.dragBegan;
+    ModelSetup *setup = &s;
+    __weak PlaybackControlsSeekItem *weakSeek = seek;
+    __block std::string during;
+    __block int moves = 0;
+    seek.dragBegan = ^{
+        began();
+        for (double to : {0.5, 0.75, 0.9}) {
+            weakSeek.doubleValue = to;
+            [NSApp sendAction:weakSeek.action to:weakSeek.target from:weakSeek];
+            plays(51, 200);
+            if (weakSeek.doubleValue == to) moves++;
+        }
+        during = setup->take();
+    };
+    const NSPoint middle = [seek convertPoint:NSMakePoint(NSMidX(seek.knobRange), NSMidY(seek.bounds)) toView:nil];
+    [seek mouseDown:mouse(NSEventTypeLeftMouseDown, middle, panel.window)];
+    CHECK_EQ(moves, 3, "the player doesn't move the knob meanwhile");
+    CHECK(during.empty(), "nothing is sent before the release");
+    const std::string sent = s.take();
+    CHECK(sent.starts_with("seek ") && sent.find(';') == sent.size() - 1, "and then once");
+    CHECK(sent == "seek 100;" || sent == "seek 180;", sent.c_str());  // 180 if AppKit takes no place from the press
+    seek.dragBegan = began;
+
+    seek.doubleValue = 0.5;  // a key, or VoiceOver
+    [NSApp sendAction:seek.action to:seek.target from:seek];
+    CHECK(s.take() == "seek 100;", "at once without the mouse");
+
+    const NSRect range = seek.knobRange;
+    const auto tip = [&](double x) { return [(id<NSViewToolTipOwner>)seek view:seek stringForToolTip:0 point:NSMakePoint(x, 5) userData:nullptr]; };
+    CHECK([tip(NSMinX(range)) isEqual:@"0:00"] && [tip(NSMidX(range)) isEqual:@"1:40"] && [tip(NSMaxX(range)) isEqual:@"3:20"], "the time under the pointer");
+    plays(50, 0);
+    CHECK(!seek.enabled && seek.doubleValue == 0, "a stream");
+    [seek mouseDown:mouse(NSEventTypeLeftMouseDown, middle, panel.window)];
+    CHECK(s.take().empty(), "has no other place");
+}
+
+static NSEvent *wheel(int lines, double seconds) {
+    CGEventRef made = CGEventCreateScrollWheelEvent(nullptr, kCGScrollEventUnitLine, 1, lines);
+    CGEventSetTimestamp(made, (CGEventTimestamp)(seconds * 1e9));
+    NSEvent *event = [NSEvent eventWithCGEvent:made];
+    CFRelease(made);
+    return event;
+}
+
+static void checkWheel() {
+    g_context = "wheel";
+    ModelSetup s;
+    Panel panel(s, fakes::kBar, NSMakeSize(320, 60));
+    HostView *host = [[HostView alloc] initWithFrame:NSMakeRect(0, 0, 320, 60)];
+    [panel.window.contentView addSubview:host];
+    [host addSubview:panel.view];
+    panel.player->volumeNow = Player::Volume{.db = -30.0f};
+    panel.model->refresh();
+    PlaybackControlsVolumeItem *volume = panel.all<PlaybackControlsVolumeItem>(PlaybackControlsVolumeItem.class).at(0);
+    NSView *slider = [[volume valueForKey:@"slider"] valueForKey:@"slider"];
+    s.take();
+    const bool inverted = wheel(1, 100).isDirectionInvertedFromDevice;
+    [slider scrollWheel:wheel(inverted ? -1 : 1, 100)];
+    CHECK(s.take() == "set -29;", "away from you is louder");
+    [slider scrollWheel:wheel(inverted ? 1 : -1, 101)];
+    CHECK(s.take() == "set -31;", "and back");
+    [panel.button(@"Next") scrollWheel:wheel(1, 102)];
+    CHECK(s.take().empty(), "only over the volume");
+    panel.resize(NSMakeSize(184, 60));
+    CHECK(volume.collapsed, "a speaker button");
+    [[volume valueForKey:@"button"] scrollWheel:wheel(inverted ? -1 : 1, 103)];
+    CHECK(s.take() == "set -29;", "turns too");
+}
+
+static jl::SharedBytes png(NSColor *colour, NSInteger w, NSInteger h) {
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4
+        hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    [colour setFill];
+    NSRectFill(NSMakeRect(0, 0, w, h));
+    [NSGraphicsContext restoreGraphicsState];
+    return std::make_shared<const jl::Bytes>(jl::bytes([rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}]));
+}
+
+static void checkCover() {
+    g_context = "cover";
+    ModelSetup s;
+    choose(s, "main", "builtin.artwork");
+    Panel panel(s, {}, NSMakeSize(320, 60));
+    NSButton *art = panel.button(@"Show Playing Track");
+    CHECK(art != nil, "there is one");
+    NSImage *const note = art.image;
+    CHECK(note != nil && note.isTemplate, "a symbol without a cover");
+    // Waits for a picture of this width
+    const auto comes = [&](NSInteger pixels) {
+        for (int i = 0; i < 1000; i++) {
+            if (art.image.size.width == pixels && !art.image.isTemplate) return true;
+            [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+        }
+        return false;
+    };
+    panel.player->stateNow = Player::State{.playing = true, .inPlaylist = true};
+    panel.player->coverNow = png(NSColor.redColor, 600, 300);
+    panel.model->refresh();
+    CHECK(art.image == note, "not on the drawing path");
+    CHECK(comes((NSInteger)NSWidth(art.bounds)), "as large as it shows");
+    CHECK(art.enabled, "a click");
+    s.take();
+    click(art);
+    CHECK(s.take() == "show;", "shows the track");
+    g_scale = 2;
+    [art viewDidChangeBackingProperties];
+    CHECK(comes((NSInteger)NSWidth(art.bounds) * 2), "sharp on another screen");
+    g_scale = 1;
+
+    // Two at once: the last one stays.
+    panel.player->coverNow = png(NSColor.greenColor, 500, 500);
+    panel.model->coverChanged();
+    panel.player->coverNow = png(NSColor.blueColor, 20, 20);
+    panel.model->coverChanged();
+    CHECK(comes(20), "the newest cover");
+    panel.player->coverNow = std::make_shared<const jl::Bytes>(jl::Bytes{1, 2, 3});
+    panel.model->coverChanged();
+    for (int i = 0; i < 1000 && !art.image.isTemplate; i++) [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+    CHECK(art.image.isTemplate, "a file that is no picture");
+    panel.player->coverNow = png(NSColor.redColor, 600, 300);
+    panel.model->coverChanged();
+    panel.player->coverNow = nullptr;
+    panel.model->coverChanged();
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+    CHECK(art.image.isTemplate, "none, also if one was just being read");
+}
+
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -513,6 +667,9 @@ int main() {
         checkContextMenu();
         checkText();
         checkEmptySpace();
+        checkSeek();
+        checkWheel();
+        checkCover();
     }
     TEST_MAIN_END();
 }

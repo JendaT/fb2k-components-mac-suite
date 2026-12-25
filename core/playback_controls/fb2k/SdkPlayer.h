@@ -10,10 +10,12 @@ public:
     std::optional<State> state() override;
     std::optional<Volume> volume() override;
     std::optional<std::string> text(const std::string& format) override;
+    SharedBytes cover() override;
     bool checkFormat(const std::string& format) override;
     std::vector<std::string> orders() override;
     void setOrder(std::size_t index) override;
     void run(const Item& item) override;
+    void seek(double seconds) override;
     bool setVolume(float db) override;
     void stepVolume(int direction) override;
     void toggleDeviceMute() override;

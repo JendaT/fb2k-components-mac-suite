@@ -20,6 +20,7 @@ PanelModel::PanelModel(const HostParameters& parameters, ArrangementStore& store
         arrangement_ = std::move(now);
         takeArrangement();
         readTrack();
+        readCover(false);
         this->display("show the arrangement", [this] { display_.showArrangement(); });
     });
 }
@@ -45,11 +46,13 @@ template <class F> bool PanelModel::display(const char* what, F show) {
 void PanelModel::takeArrangement() {
     formats_.clear();
     state_.headlineItem = 0;
+    hasArt_ = false;
     const auto add = [this](const std::string& format) {
         if (std::ranges::find(formats_, format) == formats_.end()) formats_.push_back(format);
     };
     eachItem(arrangement_, [&](const Item& i) {
         if (i.type == ItemType::Time) add(timeFormat(i));
+        if (i.type == ItemType::Art) hasArt_ = true;
         if (i.type != ItemType::Text) return;
         if (state_.headlineItem == 0) state_.headlineItem = i.id;
         add(i.top);
@@ -76,6 +79,8 @@ bool PanelModel::readState() {
     state_.playing = now->playing;
     state_.paused = now->paused;
     state_.canSeek = now->canSeek;
+    state_.position = now->position;
+    state_.length = now->length;
     state_.stopAfterCurrent = now->stopAfterCurrent;
     state_.order = now->order;
     state_.inPlaylist = now->inPlaylist;
@@ -101,13 +106,32 @@ bool PanelModel::readTrack() {
     return true;
 }
 
+// The cover of the track before stays until the new one is loaded, or the new track takes its time.
+bool PanelModel::readCover(bool again) {
+    const SharedBytes before = cover_;
+    if (!hasArt_ || state_.opening || !(state_.playing || updates_.waiting())) cover_.reset();
+    else if (again || !cover_) cover_ = player_->cover();
+    return cover_ != before;
+}
+
+SeekDisplay PanelModel::position() const {
+    if (!state_.playing || state_.opening) return {.track = updates_.track()};
+    return {.enabled = state_.canSeek, .position = state_.position, .length = state_.length, .track = updates_.track()};
+}
+
 void PanelModel::playbackChanged() {
     if (!readState()) return;
     if (display("update playback state", [&] { display_.showItems(); })) volumeChanged();
 }
 
 void PanelModel::trackChanged() {
-    if (readTrack()) display("update track info", [&] { display_.showItems(); });
+    if (!readTrack()) return;
+    display("update track info", [&] { display_.showItems(); });
+    if (readCover(false)) display("show the cover", [&] { display_.showCover(); });
+}
+
+void PanelModel::coverChanged() {
+    if (readState() && readCover(true)) display("show the cover", [&] { display_.showCover(); });
 }
 
 void PanelModel::volumeChanged() {
@@ -126,13 +150,8 @@ void PanelModel::press(const Item& item) {
     switch (item.type) {
         case ItemType::Mute: toggleMute(); break;
         case ItemType::Text:
-        case ItemType::Art:
-            player_->showPlayingTrack();
-            trackChanged();                                    // no report tells that it has left its playlist
-            break;
-        default:
-            player_->run(item);
-            if (item.type == ItemType::StopAfterCurrent) trackChanged();   // no report tells of it
+        case ItemType::Art: player_->showPlayingTrack(); break;
+        default: player_->run(item);
     }
 }
 
@@ -200,10 +219,7 @@ void PanelModel::addTo(ItemsMenu& menu, const Item& item) {
 
 void PanelModel::choose(const MenuChoice& choice) {
     switch (choice.item.type) {
-        case ItemType::Order:
-            player_->setOrder(static_cast<std::size_t>(choice.value));
-            trackChanged();                                    // no report tells of it
-            break;
+        case ItemType::Order: player_->setOrder(static_cast<std::size_t>(choice.value)); break;
         case ItemType::Volume:
             if (choice.value == 0) toggleMute();
             else stepVolume(choice.value);
@@ -239,6 +255,13 @@ void PanelModel::toggleMute() {
 void PanelModel::setVolume(float db) {
     // A slider left over from before the output changed: never jump the device's volume, show its steps instead.
     if (!player_->setVolume(db)) volumeChanged();
+}
+
+void PanelModel::turnVolume(int direction) {
+    const auto now = player_->volume();
+    if (!now) return;
+    if (!now->db) return stepVolume(direction);
+    if (const float to = VolumeModel::stepped(*now->db, direction, now->step); to != *now->db) setVolume(to);
 }
 
 void PanelModel::stepVolume(int direction) {

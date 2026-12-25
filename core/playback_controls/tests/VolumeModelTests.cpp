@@ -5,12 +5,53 @@
 using namespace jl::playback_controls;
 
 TEST(sliderAndDb) {
-    struct { float db; double slider; } const rows[] = {{-120, 0}, {-100, 0}, {-75, 25}, {-0.5f, 99.5}, {0, 100}, {3, 100}};
+    struct { float db; double slider; } const rows[] = {{-120, 0}, {-100, 0}, {-75, 0}, {-60, 0}, {-45, 25}, {-30, 50}, {-15, 75}, {0, 100}, {3, 100}};
     for (const auto& r : rows) CHECK_EQ(VolumeModel::sliderFromDb(r.db), r.slider);
-    struct { double slider; float db; } const back[] = {{-1, -100}, {0, -100}, {25, -75}, {99.5, -0.5f}, {100, 0}, {101, 0}};
+    CHECK_EQ(VolumeModel::sliderFromDb(std::numeric_limits<float>::quiet_NaN()), 0.0);
+    struct { double slider; float db; } const back[] = {{-1, -100}, {0, -100}, {25, -45}, {75, -15}, {100, 0}, {101, 0}};
     for (const auto& r : back) CHECK_EQ(VolumeModel::dbFromSlider(r.slider), r.db);
-    // The player takes a float.
-    CHECK_EQ(VolumeModel::dbFromSlider(25.3), -74.7f);
+    CHECK(VolumeModel::dbFromSlider(0.001) >= VolumeModel::kLeastDb);
+}
+
+TEST(belowTheSlider) {
+    VolumeModel m;
+    m.setDb(-75);                                              // set elsewhere: it shows at the end, and stays
+    CHECK_EQ(m.slider(), 0.0);
+    CHECK_EQ(m.display().db, -75.0f);
+    CHECK(!m.muted());
+    CHECK_EQ(m.tooltip(), "-75.0 dB");
+}
+
+TEST(stepsOfTheWheel) {
+    struct { float db; int direction; float step, to; } const rows[] = {
+        {-30, 1, 1, -29}, {-30, -1, 1, -31}, {-30, 1, 2.5f, -27.5f}, {-0.5f, 1, 1, 0}, {0, 1, 1, 0},
+        {-59, -1, 1, -60}, {-60, -1, 1, -100}, {-59.5f, -1, 1, -100}, {-100, -1, 1, -100}, {-100, 1, 1, -60}, {-75, 1, 1, -60}, {-60, 1, 1, -59}};
+    for (const auto& r : rows) CHECK_EQ(VolumeModel::stepped(r.db, r.direction, r.step), r.to);
+}
+
+TEST(theWheel) {
+    WheelSteps wheel;
+    CHECK_EQ(wheel.take({.dy = 0.1}, 10), 1);
+    CHECK_EQ(wheel.take({.dy = 5}, 10.049), 0);                // too soon
+    CHECK_EQ(wheel.take({.dy = -5}, 10.051), -1);
+    CHECK_EQ(wheel.take({.dy = 5, .momentum = true}, 11), 0);
+    CHECK_EQ(wheel.take({.dx = 5, .dy = 3}, 12), 0);           // sideways
+    CHECK_EQ(wheel.take({}, 13), 0);
+
+    WheelSteps fingers;
+    const auto move = [&](double dy, double now) { return fingers.take({.dy = dy, .precise = true}, now); };
+    CHECK_EQ(move(6, 1), 0);
+    CHECK_EQ(move(6, 1.01), 1);
+    CHECK_EQ(move(9, 1.02), 0);
+    CHECK_EQ(move(-9, 1.1), 0);                                // the other way: it begins anew
+    CHECK_EQ(move(-1, 1.2), -1);
+    CHECK_EQ(move(500, 1.21), 0);                              // a fast one makes no steps for later
+    CHECK_EQ(move(1, 1.3), 1);
+    CHECK_EQ(move(1, 1.4), 0);
+    CHECK_EQ(move(9, 1.5), 1);
+    int steps = 0;
+    for (int i = 0; i < 100; i++) steps += move(50, 2 + i * 0.01);
+    CHECK(steps >= 16 && steps <= 20);
 }
 
 TEST(speaker) {
@@ -58,7 +99,7 @@ TEST(muteAndBack) {
     CHECK_EQ(p.toggleMute(), -12.5f);
     CHECK(!p.m.muted());
     CHECK_EQ(p.m.muteLabel(), std::string("Mute"));
-    CHECK_EQ(p.m.slider(), 87.5);
+    CHECK_EQ(p.m.slider(), VolumeModel::sliderFromDb(-12.5f));
 
     p.toggleMute();
     p.reported(-30);                                           // the player says otherwise: no longer muted
@@ -67,9 +108,9 @@ TEST(muteAndBack) {
     CHECK_EQ(p.toggleMute(), -30.0f);
 
     p.toggleMute();
-    CHECK_EQ(p.reported(p.m.drag(60)), -40.0f);                // so does a drag
+    CHECK_EQ(p.reported(p.m.drag(75)), -15.0f);                // so does a drag
     CHECK_EQ(p.toggleMute(), -100.0f);
-    CHECK_EQ(p.toggleMute(), -40.0f);
+    CHECK_EQ(p.toggleMute(), -15.0f);
 }
 
 TEST(unmuteReturnsToTheLastAudible) {

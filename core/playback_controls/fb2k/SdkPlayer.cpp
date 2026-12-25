@@ -1,4 +1,5 @@
 #include "playback_controls/fb2k/SdkPlayer.h"
+#include "playback_controls/fb2k/SdkArt.h"
 
 JL_COMPONENT_BEGIN(playback_controls)
 
@@ -24,6 +25,10 @@ std::optional<Player::State> SdkPlayer::state() {
         now.paused = player->is_paused();
         now.canSeek = player->playback_can_seek();
         now.stopAfterCurrent = player->get_stop_after_current();
+        if (now.playing) {
+            now.position = player->playback_get_position();
+            now.length = player->playback_get_length_ex();
+        }
         const auto manager = playlist_manager::get();
         if (const t_size order = manager->playback_order_get_active(); order < manager->playback_order_get_count()) {
             now.order = manager->playback_order_get_name(order);
@@ -41,6 +46,7 @@ std::optional<Player::Volume> SdkPlayer::volume() {
         now.custom = player->custom_volume_is_active();
         if (!now.custom) {
             now.db = player->get_volume();
+            now.step = player->get_volume_step();
             return;
         }
         now.lowest = player->custom_volume_min();
@@ -66,6 +72,12 @@ std::optional<std::string> SdkPlayer::text(const std::string& format) {
         if (player->playback_format_title(nullptr, text, script, nullptr, playback_control::display_level_all)) made = text.c_str();
     });
     return made;
+}
+
+SharedBytes SdkPlayer::cover() {
+    SharedBytes file;
+    attempt("read the cover", [&] { file = playingCover(); });
+    return file;
 }
 
 bool SdkPlayer::checkFormat(const std::string& format) {
@@ -114,6 +126,10 @@ void SdkPlayer::run(const Item& item) {
             break;
         default: break;
     }
+}
+
+void SdkPlayer::seek(double seconds) {
+    attempt("seek", [seconds] { playback_control::get()->playback_seek(seconds); });
 }
 
 bool SdkPlayer::setVolume(float db) {

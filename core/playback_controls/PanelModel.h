@@ -6,6 +6,7 @@
 #include "playback_controls/ItemLook.h"
 #include "playback_controls/Player.h"
 #include "playback_controls/PlayerUpdates.h"
+#include "playback_controls/SeekModel.h"
 #include "playback_controls/VolumeMemory.h"
 
 JL_COMPONENT_BEGIN(playback_controls)
@@ -17,6 +18,7 @@ struct PanelDisplay {
     virtual void showArrangement() = 0;                        // another one, or it was changed
     virtual void showItems() = 0;                              // their looks may have changed
     virtual void showVolume() = 0;                             // the same for the volume, and the looks that depend on it
+    virtual void showCover() = 0;                              // another one, or none
 };
 
 // An entry of a menu that the model makes. It has the item itself, as the arrangement may change while the menu is open.
@@ -45,6 +47,8 @@ public:
     const Arrangement& arrangement() const { return arrangement_; }
     ItemLook look(const Item& item) const { return lookOf(item, state_); }
     const VolumeDisplay& volume() const { return state_.volumeShown; }
+    SeekDisplay position() const;
+    const SharedBytes& cover() const { return cover_; }         // the file of the front cover. Only if an item shows it
     // For a host that asks: what today's items need in JL Shell's bar and top band. Nothing elsewhere.
     std::optional<Size> wishedSize() const;
 
@@ -55,6 +59,7 @@ public:
     void playbackChanged() override;
     void trackChanged() override;
     void volumeChanged() override;
+    void coverChanged() override;
 
     // From the view.
     void press(const Item& item);                              // a click on it, for those without a menu
@@ -66,8 +71,10 @@ public:
     std::string nameForNew() const;                            // to suggest for saveAsNew
     Status saveAsNew(const std::string& name);                 // a copy of what it shows, which the panel uses from then on
     std::string separateLine() const;                          // see ArrangementMenu.h
+    void seek(double seconds) { player_->seek(seconds); }
     void setVolume(float db);
     void stepVolume(int direction);
+    void turnVolume(int direction);                            // a step of the wheel
     void toggleDeviceMute();
 
 private:
@@ -75,6 +82,7 @@ private:
     void takeArrangement();                                    // after a change of arrangement_
     bool readState();                                          // both false if the player failed
     bool readTrack();
+    bool readCover(bool again);                                // true if it is another one
     void toggleMute();
     void addTo(ItemsMenu& menu, const Item& item);
 
@@ -88,6 +96,8 @@ private:
     Arrangement arrangement_;
     std::vector<std::string> formats_;                         // of its texts and times
     ControlsState state_;
+    bool hasArt_ = false;                                      // among its items
+    SharedBytes cover_;
     bool showsOpening_ = false;                                // in place of the texts
     VolumeModeLog volumeModeLog_;
     ObserverList<const std::string&>::Token changes_;

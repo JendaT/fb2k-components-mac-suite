@@ -10,7 +10,10 @@
 #import "TrackInfoView.h"
 #import "VolumeSliderView.h"
 #include "Bridge.h"
+#include "MacImages.h"
 #include "playback_controls/TrackInfo.h"
+#include <algorithm>
+#include <cmath>
 
 using namespace jl::playback_controls;
 
@@ -49,10 +52,7 @@ using namespace jl::playback_controls;
 - (void)showLook:(const ItemLook &)look {
     if (_symbol != look.symbol) {
         _symbol = look.symbol;
-        NSImageSymbolConfiguration *config =
-            [NSImageSymbolConfiguration configurationWithPointSize:_iconSize weight:NSFontWeightMedium];
-        self.image = [[NSImage imageWithSystemSymbolName:jl::ns(_symbol) accessibilityDescription:nil]
-                      imageWithSymbolConfiguration:config];
+        self.image = [self symbolImage];
     }
     if (_face != Face::Icon) self.title = jl::ns(look.value);
     self.enabled = look.enabled;
@@ -62,12 +62,82 @@ using namespace jl::playback_controls;
     _pressed = look.pressed;
 }
 
+- (NSImage *)symbolImage {
+    NSImageSymbolConfiguration *config =
+        [NSImageSymbolConfiguration configurationWithPointSize:_iconSize weight:NSFontWeightMedium];
+    return [[NSImage imageWithSystemSymbolName:jl::ns(_symbol) accessibilityDescription:nil] imageWithSymbolConfiguration:config];
+}
+
 - (NSAccessibilitySubrole)accessibilitySubrole {
     return _pressed ? NSAccessibilityToggleSubrole : [super accessibilitySubrole];
 }
 
 - (id)accessibilityValue {
     return _pressed ? @(*_pressed) : [super accessibilityValue];
+}
+
+@end
+
+#pragma mark - Cover
+
+@implementation PlaybackControlsArtButton {
+    jl::SharedBytes _file;
+    int _side;        // the pixels it was decoded for, 0 before
+    BOOL _decoding;
+}
+
+- (void)showCover:(const jl::SharedBytes &)file {
+    if (_file == file) return;
+    _file = file;
+    _side = 0;
+    if (file) {
+        [self decode];  // what shows now stays until then
+    } else {
+        [self showPicture:nil];
+    }
+}
+
+- (void)showPicture:(NSImage *)picture {
+    self.image = picture ?: [self symbolImage];
+    self.imageScaling = picture ? NSImageScaleProportionallyUpOrDown : NSImageScaleProportionallyDown;
+    ((NSButtonCell *)self.cell).imageDimsWhenDisabled = !picture;
+}
+
+// Only as large as it shows, on another thread, and one at a time
+- (void)decode {
+    const int side = (int)std::ceil(std::max(NSWidth(self.bounds), NSHeight(self.bounds)) * self.window.backingScaleFactor);
+    if (!_file || side <= 0 || side == _side || _decoding) return;
+    _decoding = YES;
+    _side = side;
+    const jl::SharedBytes file = _file;
+    __weak PlaybackControlsArtButton *weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        CGImageRef decoded = jl::newDecoded(*file, side);
+        NSImage *picture = decoded ? [[NSImage alloc] initWithCGImage:decoded size:NSZeroSize] : nil;
+        CGImageRelease(decoded);
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf decoded:picture of:file]; });
+    });
+}
+
+- (void)decoded:(NSImage *)picture of:(const jl::SharedBytes &)file {
+    _decoding = NO;
+    if (file == _file) [self showPicture:picture];
+    [self decode];  // another cover or another size since
+}
+
+- (void)setFrameSize:(NSSize)size {
+    [super setFrameSize:size];
+    [self decode];
+}
+
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    [self decode];
+}
+
+- (void)viewDidChangeBackingProperties {
+    [super viewDidChangeBackingProperties];
+    [self decode];
 }
 
 @end
@@ -128,6 +198,86 @@ using namespace jl::playback_controls;
     self.textColor = look.dimmed ? [NSColor secondaryLabelColor] : [NSColor labelColor];
     self.toolTip = jl::ns(look.tooltip);
     self.accessibilityLabel = jl::ns(look.label);
+}
+
+@end
+
+#pragma mark - Position
+
+@interface PlaybackControlsSeekItem () <NSViewToolTipOwner>
+@end
+
+@implementation PlaybackControlsSeekItem {
+    SeekModel _model;
+    void (^_onSeek)(double);
+    BOOL _dragging;
+}
+
+- (instancetype)initWithOnSeek:(void (^)(double))onSeek {
+    self = [super initWithFrame:NSZeroRect];
+    if (self) {
+        _onSeek = [onSeek copy];
+        self.controlSize = NSControlSizeMini;
+        self.minValue = 0;
+        self.maxValue = 1;
+        self.continuous = YES;
+        self.target = self;
+        self.action = @selector(moved:);
+        __weak PlaybackControlsSeekItem *weakSelf = self;
+        self.dragBegan = ^{ [weakSelf beginDrag]; };
+        self.dragEnded = ^{ [weakSelf endDrag]; };
+    }
+    return self;
+}
+
+- (void)beginDrag {
+    _dragging = YES;
+    _model.begin();
+}
+
+- (void)endDrag {
+    _dragging = NO;
+    const auto to = _model.release();
+    [self showKnob];
+    if (to) _onSeek(*to);
+}
+
+- (void)moved:(id)sender {
+    const BOOL byMouse = _dragging;  // or by a key or VoiceOver
+    if (!byMouse) [self beginDrag];
+    _model.drag(self.doubleValue);
+    [self showKnob];
+    if (!byMouse) [self endDrag];
+}
+
+- (void)showLook:(const ItemLook &)look {
+    self.enabled = look.enabled;
+    self.accessibilityLabel = jl::ns(look.label);
+}
+
+- (void)showPosition:(const SeekDisplay &)position {
+    _model.show(position);
+    [self showKnob];
+}
+
+- (void)showKnob {
+    self.doubleValue = _model.knob();
+    self.accessibilityValueDescription = jl::ns(_model.text());
+}
+
+// A tooltip keeps its text while the pointer is in its place, so there is one for every few points.
+- (void)setFrameSize:(NSSize)size {
+    [super setFrameSize:size];
+    [self removeAllToolTips];
+    const double step = std::max(4.0, size.width / 64);
+    for (double x = 0; x < size.width; x += step) {
+        [self addToolTipRect:NSMakeRect(x, 0, std::min(step, size.width - x), size.height) owner:self userData:nullptr];
+    }
+}
+
+- (NSString *)view:(NSView *)view stringForToolTip:(NSToolTipTag)tag point:(NSPoint)point userData:(void *)data {
+    const NSRect range = self.knobRange;
+    return jl::ns(_model.timeAt((point.x - NSMinX(range)) / std::max(1.0, NSWidth(range))));
 }
 
 @end
@@ -205,6 +355,10 @@ static const CGFloat kPopoverMargin = 12;
     if (!collapsed) [_popover close];
 }
 
+- (void)scrollWheel:(NSEvent *)event {
+    if (!_collapsed || ![_slider takeWheel:event]) [super scrollWheel:event];
+}
+
 - (void)viewWillMoveToWindow:(NSWindow *)window {
     [super viewWillMoveToWindow:window];
     if (!window) [_popover close];
@@ -259,11 +413,12 @@ static const CGFloat kPopoverMargin = 12;
 #pragma mark -
 
 NSView *PlaybackControlsMakeItemView(const Item &item, VolumeMemory &memory, id<VolumeSliderViewDelegate> volumeDelegate,
-                                     void (^onClick)(NSView *)) {
+                                     void (^onSeek)(double), void (^onClick)(NSView *)) {
     switch (item.type) {
         case ItemType::Space:
-        case ItemType::Unknown:
-        case ItemType::Seek: return nil;  // the slider for Seek is still to come
+        case ItemType::Unknown: return nil;
+        case ItemType::Seek: return [[PlaybackControlsSeekItem alloc] initWithOnSeek:onSeek];
+        case ItemType::Art: return [[PlaybackControlsArtButton alloc] initWithIconSize:iconSize(item) face:Face::Icon onClick:onClick];
         case ItemType::Group: return item.background ? [[PlaybackControlsGroupBackground alloc] initWithFrame:NSZeroRect] : nil;
         case ItemType::Divider: return [[PlaybackControlsDividerView alloc] initWithFrame:NSZeroRect];
         case ItemType::Time: return [PlaybackControlsTimeLabel label];

@@ -31,6 +31,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)showArrangement;
 - (void)showItems;
 - (void)showVolume;
+- (void)showCover;
 
 @end
 
@@ -40,6 +41,7 @@ struct PlaybackControlsPanelDisplay final : jl::playback_controls::PanelDisplay 
     void showArrangement() override { [view showArrangement]; }
     void showItems() override { [view showItems]; }
     void showVolume() override { [view showVolume]; }
+    void showCover() override { [view showCover]; }
 };
 
 NS_ASSUME_NONNULL_END

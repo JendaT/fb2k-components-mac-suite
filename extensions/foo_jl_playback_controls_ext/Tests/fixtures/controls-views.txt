@@ -5,33 +5,33 @@ player -120 dB
 player -100 dB
   -100 dB, slider 0, speaker.slash.fill, tip Muted, hidden 00111
 player -99.9899979 dB
-  -99.9899979 dB, slider 0.0100021362, speaker.fill, tip -100.0 dB, hidden 00111
+  -99.9899979 dB, slider 0, speaker.fill, tip -100.0 dB, hidden 00111
 player -75.5500031 dB
-  -75.5500031 dB, slider 24.4499969, speaker.fill, tip -75.6 dB, hidden 00111
+  -75.5500031 dB, slider 0, speaker.fill, tip -75.6 dB, hidden 00111
 player -50.0099983 dB
-  -50.0099983 dB, slider 49.9900017, speaker.fill, tip -50.0 dB, hidden 00111
+  -50.0099983 dB, slider 16.6500028, speaker.fill, tip -50.0 dB, hidden 00111
 player -50 dB
-  -50 dB, slider 50, speaker.wave.1.fill, tip -50.0 dB, hidden 00111
+  -50 dB, slider 16.6666667, speaker.wave.1.fill, tip -50.0 dB, hidden 00111
 player -49.9900017 dB
-  -49.9900017 dB, slider 50.0099983, speaker.wave.1.fill, tip -50.0 dB, hidden 00111
+  -49.9900017 dB, slider 16.6833305, speaker.wave.1.fill, tip -50.0 dB, hidden 00111
 player -20.0100002 dB
-  -20.0100002 dB, slider 79.9899998, speaker.wave.1.fill, tip -20.0 dB, hidden 00111
+  -20.0100002 dB, slider 66.6499996, speaker.wave.1.fill, tip -20.0 dB, hidden 00111
 player -20 dB
-  -20 dB, slider 80, speaker.wave.2.fill, tip -20.0 dB, hidden 00111
+  -20 dB, slider 66.6666667, speaker.wave.2.fill, tip -20.0 dB, hidden 00111
 player -19.9899998 dB
-  -19.9899998 dB, slider 80.0100002, speaker.wave.2.fill, tip -20.0 dB, hidden 00111
+  -19.9899998 dB, slider 66.6833337, speaker.wave.2.fill, tip -20.0 dB, hidden 00111
 player -5.01000023 dB
-  -5.01000023 dB, slider 94.9899998, speaker.wave.2.fill, tip -5.0 dB, hidden 00111
+  -5.01000023 dB, slider 91.6499996, speaker.wave.2.fill, tip -5.0 dB, hidden 00111
 player -5 dB
-  -5 dB, slider 95, speaker.wave.3.fill, tip -5.0 dB, hidden 00111
+  -5 dB, slider 91.6666667, speaker.wave.3.fill, tip -5.0 dB, hidden 00111
 player -4.98999977 dB
-  -4.98999977 dB, slider 95.0100002, speaker.wave.3.fill, tip -5.0 dB, hidden 00111
+  -4.98999977 dB, slider 91.6833337, speaker.wave.3.fill, tip -5.0 dB, hidden 00111
 player -0.920000017 dB
-  -0.920000017 dB, slider 99.08, speaker.wave.3.fill, tip -0.9 dB, hidden 00111
+  -0.920000017 dB, slider 98.4666666, speaker.wave.3.fill, tip -0.9 dB, hidden 00111
 player -0.0500000007 dB
-  -0.0500000007 dB, slider 99.95, speaker.wave.3.fill, tip -0.1 dB, hidden 00111
+  -0.0500000007 dB, slider 99.9166667, speaker.wave.3.fill, tip -0.1 dB, hidden 00111
 player -0.0399999991 dB
-  -0.0399999991 dB, slider 99.96, speaker.wave.3.fill, tip -0.0 dB, hidden 00111
+  -0.0399999991 dB, slider 99.9333333, speaker.wave.3.fill, tip -0.0 dB, hidden 00111
 player 0 dB
   0 dB, slider 100, speaker.wave.3.fill, tip 0.0 dB, hidden 00111
 player 3 dB
@@ -40,26 +40,26 @@ drag to 0
   sends -100 dB
   -100 dB, slider 0, speaker.slash.fill, tip Muted, hidden 00111
 drag to 0.001
-  sends -99.9990005 dB
-  -99.9990005 dB, slider 0.000999450684, speaker.fill, tip -100.0 dB, hidden 00111
+  sends -59.9994011 dB
+  -59.9994011 dB, slider 0.000998179118, speaker.fill, tip -60.0 dB, hidden 00111
 drag to 0.4
-  sends -99.5999985 dB
-  -99.5999985 dB, slider 0.400001526, speaker.fill, tip -99.6 dB, hidden 00111
+  sends -59.7599983 dB
+  -59.7599983 dB, slider 0.400002797, speaker.fill, tip -59.8 dB, hidden 00111
 drag to 25.3
-  sends -74.6999969 dB
-  -74.6999969 dB, slider 25.3000031, speaker.fill, tip -74.7 dB, hidden 00111
+  sends -44.8199997 dB
+  -44.8199997 dB, slider 25.3000005, speaker.wave.1.fill, tip -44.8 dB, hidden 00111
 drag to 50
-  sends -50 dB
-  -50 dB, slider 50, speaker.wave.1.fill, tip -50.0 dB, hidden 00111
+  sends -30 dB
+  -30 dB, slider 50, speaker.wave.1.fill, tip -30.0 dB, hidden 00111
 drag to 79.95
-  sends -20.0499992 dB
-  -20.0499992 dB, slider 79.9500008, speaker.wave.1.fill, tip -20.0 dB, hidden 00111
+  sends -12.0299997 dB
+  -12.0299997 dB, slider 79.9500004, speaker.wave.2.fill, tip -12.0 dB, hidden 00111
 drag to 95.05
-  sends -4.94999981 dB
-  -4.94999981 dB, slider 95.0500002, speaker.wave.3.fill, tip -4.9 dB, hidden 00111
+  sends -2.97000003 dB
+  -2.97000003 dB, slider 95.05, speaker.wave.3.fill, tip -3.0 dB, hidden 00111
 drag to 99.999
-  sends -0.00100000005 dB
-  -0.00100000005 dB, slider 99.999, speaker.wave.3.fill, tip -0.0 dB, hidden 00111
+  sends -0.000600000028 dB
+  -0.000600000028 dB, slider 99.999, speaker.wave.3.fill, tip -0.0 dB, hidden 00111
 drag to 100
   sends 0 dB
   0 dB, slider 100, speaker.wave.3.fill, tip 0.0 dB, hidden 00111
@@ -69,42 +69,42 @@ press muteButton
   -100 dB, slider 0, speaker.slash.fill, tip Muted, hidden 00111
 press muteButton
   sends -12.5 dB
-  -12.5 dB, slider 87.5, speaker.wave.2.fill, tip -12.5 dB, hidden 00111
+  -12.5 dB, slider 79.1666667, speaker.wave.2.fill, tip -12.5 dB, hidden 00111
 mute, then the player says otherwise
 press muteButton
   sends -100 dB
   -100 dB, slider 0, speaker.slash.fill, tip Muted, hidden 00111
-  -30 dB, slider 70, speaker.wave.1.fill, tip -30.0 dB, hidden 00111
+  -30 dB, slider 50, speaker.wave.1.fill, tip -30.0 dB, hidden 00111
 press muteButton
   sends -100 dB
   -100 dB, slider 0, speaker.slash.fill, tip Muted, hidden 00111
 press muteButton
   sends -30 dB
-  -30 dB, slider 70, speaker.wave.1.fill, tip -30.0 dB, hidden 00111
+  -30 dB, slider 50, speaker.wave.1.fill, tip -30.0 dB, hidden 00111
 mute, then drag
 press muteButton
   sends -100 dB
   -100 dB, slider 0, speaker.slash.fill, tip Muted, hidden 00111
 drag to 60
-  sends -40 dB
-  -40 dB, slider 60, speaker.wave.1.fill, tip -40.0 dB, hidden 00111
+  sends -24 dB
+  -24 dB, slider 60, speaker.wave.1.fill, tip -24.0 dB, hidden 00111
 press muteButton
   sends -100 dB
   -100 dB, slider 0, speaker.slash.fill, tip Muted, hidden 00111
 press muteButton
-  sends -40 dB
-  -40 dB, slider 60, speaker.wave.1.fill, tip -40.0 dB, hidden 00111
+  sends -24 dB
+  -24 dB, slider 60, speaker.wave.1.fill, tip -24.0 dB, hidden 00111
 dragged to the bottom, then unmuted
 drag to 0
   sends -100 dB
   -100 dB, slider 0, speaker.slash.fill, tip Muted, hidden 00111
 press muteButton
-  sends -40 dB
-  -40 dB, slider 60, speaker.wave.1.fill, tip -40.0 dB, hidden 00111
+  sends -24 dB
+  -24 dB, slider 60, speaker.wave.1.fill, tip -24.0 dB, hidden 00111
 new, silent from the start, then unmuted
 press muteButton
   sends -20 dB
-  -20 dB, slider 80, speaker.wave.2.fill, tip -20.0 dB, hidden 00111
+  -20 dB, slider 66.6666667, speaker.wave.2.fill, tip -20.0 dB, hidden 00111
 steps
   steps '40' down 1 up 1, hidden 11000
 press stepDownButton
@@ -115,7 +115,7 @@ press stepUpButton
   steps '40' down 1 up 1, hidden 11000
   steps '-80' down 0 up 1, hidden 11000
   steps '100' down 1 up 0, hidden 11000
-  -7 dB, slider 93, speaker.wave.2.fill, tip -7.0 dB, hidden 00111
+  -7 dB, slider 88.3333333, speaker.wave.2.fill, tip -7.0 dB, hidden 00111
 play button: the circle by the button's size
   32x32: 0,0 32x32
   40x32: 4,0 32x32

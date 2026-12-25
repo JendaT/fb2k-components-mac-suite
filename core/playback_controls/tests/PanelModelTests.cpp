@@ -262,11 +262,15 @@ TEST(aTrackInNoPlaylist) {
     panel->trackChanged();
     CHECK(panel->look(itemOf(*panel, ItemType::Text)).enabled);
     s.player->stateNow->paused = true;
-    s.player->stateNow->inPlaylist = false;                    // removed while paused, which nothing reports
-    s.take();
-    panel->press(itemOf(*panel, ItemType::Text));
-    CHECK_EQ(s.take(), "show;items;");
-    CHECK(!panel->look(itemOf(*panel, ItemType::Text)).enabled);
+    panel->shown();
+    for (const bool there : {false, true}) {                   // removed and put back while paused
+        s.player->stateNow->inPlaylist = there;
+        s.take();
+        for (int i = 0; i < 5000; i++) s.updates.playlistsChanged();
+        s.executor->advance(PlayerUpdates::kPlaylistsWait);
+        CHECK_EQ(s.take(), "items;");
+        CHECK_EQ(panel->look(itemOf(*panel, ItemType::Text)).enabled, there);
+    }
 }
 
 TEST(presses) {
@@ -280,10 +284,113 @@ TEST(presses) {
     CHECK_EQ(s.take(), "run Previous;run Stop;run Play;run Next;run Random Track;run Back 10 Seconds;");
     panel->press(Item(ItemType::Text));
     panel->press(Item(ItemType::Art));
-    CHECK_EQ(s.take(), "show;items;show;items;");
+    CHECK_EQ(s.take(), "show;show;");
     panel->press(Item(ItemType::StopAfterCurrent));
-    CHECK_EQ(s.take(), "run Stop After Current;items;");
+    CHECK_EQ(s.take(), "run Stop After Current;");
+    panel->seek(61.5);
+    CHECK_EQ(s.take(), "seek 61;");
+}
+
+TEST(modesWhileStopped) {
+    ModelSetup s;
+    const auto panel = s.panel(kBar);
+    panel->shown();
+    s.player->stateNow->order = "Random";
+    s.player->stateNow->stopAfterCurrent = true;
+    CHECK_EQ(panel->look(Item(ItemType::StopAfterCurrent)).pressed.value_or(true), false);
+    s.updates.modesChanged();
+    s.executor->runMain();
     CHECK_EQ(panel->look(Item(ItemType::StopAfterCurrent)).pressed.value_or(false), true);
+    CHECK_EQ(panel->look(Item(ItemType::Order)).value, "Random");
+}
+
+TEST(position) {
+    ModelSetup s;
+    const auto panel = s.panel(kBar);
+    panel->shown();
+    CHECK(!panel->position().enabled && panel->position().length == 0);
+    s.player->stateNow = Player::State{.playing = true, .canSeek = true, .position = 30, .length = 120};
+    s.updates.trackStarted();
+    s.executor->runMain();
+    const SeekDisplay first = panel->position();
+    CHECK(first.enabled && first.position == 30 && first.length == 120);
+    s.player->stateNow->position = 31;
+    s.updates.moved();
+    s.executor->runMain();
+    CHECK(panel->position().position == 31 && panel->position().track == first.track);
+    s.updates.trackStarted();
+    s.executor->runMain();
+    CHECK(panel->position().track != first.track);
+    s.updates.starting();
+    s.executor->advance(PlayerUpdates::kOpeningShows);
+    CHECK(!panel->position().enabled && panel->position().length == 0);   // the player still has the numbers of before
+}
+
+TEST(theCover) {
+    ModelSetup s;
+    const auto cover = [](std::uint8_t byte) { return std::make_shared<const Bytes>(Bytes{byte}); };
+    const SharedBytes one = cover(1), two = cover(2);
+    const auto panel = s.panel(kBar);
+    plays(s, "A");
+    s.player->coverNow = one;
+    panel->shown();
+    s.updates.coverChanged();
+    s.executor->runMain();
+    CHECK(!panel->cover() && s.player->coverReads == 0);       // no item shows it
+    CHECK(static_cast<bool>(s.store.choose(panel->key(), "builtin.artwork")));
+    CHECK(panel->cover() == one);
+    s.take();
+
+    const int before = s.player->coverReads;
+    s.updates.moved();
+    s.executor->runMain();
+    CHECK_EQ(s.take(), "items;");
+    CHECK_EQ(s.player->coverReads, before);                    // not again each second
+    s.player->coverNow = nullptr;                              // the next one is being loaded
+    s.updates.stopped(true);
+    s.updates.starting();
+    s.updates.trackStarted();
+    s.executor->runMain();
+    CHECK(panel->cover() == one);
+    s.take();
+    s.player->coverNow = two;
+    s.updates.coverChanged();
+    s.executor->runMain();
+    CHECK_EQ(s.take(), "cover;");
+    CHECK(panel->cover() == two);
+    s.updates.coverChanged();
+    s.executor->runMain();
+    CHECK_EQ(s.take(), "");
+    s.player->coverNow = nullptr;                              // the track has none
+    s.updates.coverChanged();
+    s.executor->runMain();
+    CHECK(!panel->cover());
+
+    s.player->coverNow = one;                                  // read with the next report, if there was none
+    s.updates.moved();
+    s.executor->runMain();
+    CHECK(panel->cover() == one);
+    s.take();
+    plays(s, nullptr);
+    s.updates.stopped(false);
+    s.executor->runMain();
+    CHECK(!panel->cover());
+    CHECK_EQ(s.take(), "items;volume;items;cover;");
+}
+
+TEST(theWheel) {
+    ModelSetup s;
+    const auto panel = s.panel(kBar);
+    s.player->volumeNow = Player::Volume{.db = -30.0f, .step = 2};
+    panel->turnVolume(1);
+    panel->turnVolume(-1);
+    CHECK_EQ(s.take(), "set -28;set -32;");                    // from where the player is
+    s.player->volumeNow->db = 0;
+    panel->turnVolume(1);
+    CHECK_EQ(s.take(), "");
+    s.player->volumeNow = Player::Volume{true, std::nullopt, 40, 0, 100};
+    panel->turnVolume(-1);
+    CHECK_EQ(s.take(), "step -1;volume;'Output device volume: steps, 40 (0 to 100)';");
 }
 
 TEST(mute) {
@@ -359,8 +466,7 @@ TEST(theListOfOrders) {
     const ItemsMenu menu = panel->menuOf(Item(ItemType::Order));
     CHECK_EQ(shown(menu.items), "Default*;Repeat (playlist);Shuffle (tracks);");
     panel->choose(menu.choices.at(static_cast<std::size_t>(menu.items.at(2).id) - 1));
-    CHECK_EQ(s.take(), "order 2;items;");
-    CHECK_EQ(panel->look(Item(ItemType::Order)).value, "Shuffle (tracks)");
+    CHECK_EQ(s.take(), "order 2;");
     s.player->orderNames.clear();
     CHECK(panel->menuOf(Item(ItemType::Order)).items.empty());
 }

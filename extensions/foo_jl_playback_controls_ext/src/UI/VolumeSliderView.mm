@@ -6,30 +6,18 @@
 //
 
 #import "VolumeSliderView.h"
+#import "PlaybackControlsSlider.h"
 #include "playback_controls/VolumeModel.h"
 
 using jl::playback_controls::VolumeMemory;
 using jl::playback_controls::VolumeModel;
+using jl::playback_controls::WheelSteps;
 namespace stepper = jl::playback_controls::stepper;
 namespace slider = jl::playback_controls::slider;
 
-// NSSlider follows the mouse inside mouseDown:, so its return is the end of a drag.
-@interface PlaybackControlsVolumeSlider : NSSlider
-@property (nonatomic, copy, nullable) void (^dragBegan)(void);
-@property (nonatomic, copy, nullable) void (^dragEnded)(void);
-@end
-
-@implementation PlaybackControlsVolumeSlider
-- (void)mouseDown:(NSEvent *)event {
-    if (self.dragBegan) self.dragBegan();
-    [super mouseDown:event];
-    if (self.dragEnded) self.dragEnded();
-}
-@end
-
 @interface VolumeSliderView ()
 
-@property (nonatomic, strong) PlaybackControlsVolumeSlider *slider;
+@property (nonatomic, strong) PlaybackControlsSlider *slider;
 @property (nonatomic, strong) NSButton *muteButton;
 @property (nonatomic, strong) NSButton *stepDownButton;
 @property (nonatomic, strong) NSButton *stepUpButton;
@@ -40,6 +28,7 @@ namespace slider = jl::playback_controls::slider;
 @implementation VolumeSliderView {
     VolumeModel _model;
     VolumeMemory *_memory;
+    WheelSteps _wheel;
     NSLayoutConstraint *_stepsLeading;  // horizontal only
 }
 
@@ -63,7 +52,7 @@ namespace slider = jl::playback_controls::slider;
     self.muteButton.translatesAutoresizingMaskIntoConstraints = NO;
 
     // Create slider
-    self.slider = [[PlaybackControlsVolumeSlider alloc] init];
+    self.slider = [[PlaybackControlsSlider alloc] init];
     self.slider.accessibilityLabel = @(slider::kLabel);
     VolumeMemory *memory = _memory;
     __weak VolumeSliderView *weakSelf = self;
@@ -260,6 +249,22 @@ namespace slider = jl::playback_controls::slider;
     if ([self.delegate respondsToSelector:@selector(volumeSliderView:didStepVolume:)]) {
         [self.delegate volumeSliderView:self didStepVolume:(int)sender.tag];
     }
+}
+
+- (void)scrollWheel:(NSEvent *)event {
+    if (![self takeWheel:event]) [super scrollWheel:event];
+}
+
+- (BOOL)takeWheel:(NSEvent *)event {
+    if (![self.delegate respondsToSelector:@selector(volumeSliderView:didTurnWheel:)]) return NO;
+    const CGFloat dy = event.scrollingDeltaY;
+    const int direction = _wheel.take({.dx = event.scrollingDeltaX,
+                                       .dy = event.isDirectionInvertedFromDevice ? -dy : dy,
+                                       .precise = static_cast<bool>(event.hasPreciseScrollingDeltas),
+                                       .momentum = event.momentumPhase != NSEventPhaseNone},
+                                      event.timestamp);
+    if (direction != 0) [self.delegate volumeSliderView:self didTurnWheel:direction];
+    return YES;
 }
 
 #pragma mark - External Update

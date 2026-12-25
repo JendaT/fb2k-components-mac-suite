@@ -12,6 +12,8 @@ struct FakePlayer final : Player {
     std::optional<Volume> volumeNow = Volume{.db = 0.0f};
     bool takesDb = true;
     std::map<std::string, std::string> texts;                  // by title format
+    SharedBytes coverNow;
+    int coverReads = 0;
     std::vector<std::string> orderNames{"Default", "Repeat (playlist)", "Shuffle (tracks)"};
     explicit FakePlayer(std::string& c) : calls(c) {}
 
@@ -21,6 +23,7 @@ struct FakePlayer final : Player {
         const auto found = texts.find(format);
         return found == texts.end() ? std::nullopt : std::optional(found->second);
     }
+    SharedBytes cover() override { coverReads++; return coverNow; }
     bool checkFormat(const std::string& format) override { return format != "wrong"; }
     std::vector<std::string> orders() override { return orderNames; }
     void setOrder(std::size_t index) override {
@@ -31,6 +34,7 @@ struct FakePlayer final : Player {
         calls += "run " + lookOf(item, {}).label + ";";
         if (item.type == ItemType::StopAfterCurrent) stateNow->stopAfterCurrent = !stateNow->stopAfterCurrent;
     }
+    void seek(double seconds) override { calls += "seek " + std::to_string(static_cast<int>(seconds)) + ";"; }
     bool setVolume(float db) override { calls += "set " + std::to_string(static_cast<int>(db)) + ";"; return takesDb; }
     void stepVolume(int direction) override { calls += "step " + std::to_string(direction) + ";"; }
     void toggleDeviceMute() override { calls += "mute device;"; }
@@ -49,6 +53,7 @@ struct ItemsDisplay final : PanelDisplay {
     void showArrangement() override { say("arrangement;"); }
     void showItems() override { say("items;"); }
     void showVolume() override { say("volume;"); }
+    void showCover() override { say("cover;"); }
 private:
     void say(const char* what) { if (fail) fail(); else calls += what; }
 };

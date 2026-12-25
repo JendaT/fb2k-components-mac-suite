@@ -5,14 +5,16 @@
 //  The volume control and the Play button's circle, driven as a user and the
 //  player drive them. What they show and report goes line by line against
 //  Tests/fixtures/controls-views.txt, recorded on macOS 27.3.1 before their
-//  logic moved to core/playback_controls.
+//  logic moved to core/playback_controls, and again when the slider's range
+//  became -60 to 0 dB.
 //  JL_RECORD=1 writes the file anew.
 //
-// TEST_DEPS: src/UI/PlaybackPlayButton.mm src/UI/VolumeSliderView.mm ../../shared/mac/MacBridge.mm
+// TEST_DEPS: src/UI/PlaybackPlayButton.mm src/UI/PlaybackControlsSlider.mm src/UI/VolumeSliderView.mm ../../shared/mac/MacBridge.mm
 // TEST_LIBS: -framework Cocoa -framework QuartzCore -DJL_OBJC_PREFIX=playback_controls_tests
 
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
+#import "../src/UI/PlaybackControlsSlider.h"
 #import "../src/UI/PlaybackPlayButton.h"
 #import "../src/UI/VolumeSliderView.h"
 #include "playback_controls/VolumeMemory.h"
@@ -237,6 +239,36 @@ static void checkDragToSilence() {
     g_lines.resize(before);
 }
 
+// With Option the knob goes a quarter as far as the mouse, and doesn't jump to it.
+static void checkFineDrag() {
+    VolumeSliderView *view = [[VolumeSliderView alloc] initWithOrientation:VolumeSliderOrientationHorizontal memory:g_memory];
+    VolumeListener *listener = [[VolumeListener alloc] init];
+    view.delegate = listener;
+    NSWindow *window = windowWith(view, NSMakeSize(224, 24));
+    const size_t before = g_lines.size();
+    PlaybackControlsSlider *slider = [view valueForKey:@"slider"];
+    const double travel = NSWidth(slider.knobRange);
+    CHECK(travel > 150 && travel < 200, "the knob's way");
+    playerSays(view, -30);
+    const auto press = [&](std::initializer_list<double> places) {
+        const auto event = [&](NSEventType type, double x) {
+            return [NSEvent mouseEventWithType:type location:NSMakePoint(x, 12) modifierFlags:NSEventModifierFlagOption timestamp:0
+                                  windowNumber:window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
+        };
+        for (double x : places) [window postEvent:event(NSEventTypeLeftMouseDragged, x) atStart:NO];
+        [window postEvent:event(NSEventTypeLeftMouseUp, *(places.end() - 1)) atStart:NO];
+        [slider mouseDown:event(NSEventTypeLeftMouseDown, 50)];
+    };
+    press({50});
+    CHECK_FLOAT_EQ(view.volumeDB, -30, "a press changes nothing");
+    press({70, 90});
+    CHECK_FLOAT_EQ(view.volumeDB, -30 + 60 * 40 / travel / 4, "a quarter of the way");
+    CHECK_FLOAT_EQ(g_memory.audible(), view.volumeDB, "and the drag is over");
+    press({-2000});
+    CHECK_FLOAT_EQ(view.volumeDB, -100, "the end is silence");
+    g_lines.resize(before);
+}
+
 static std::string frameText(NSRect r) {
     char text[96];
     snprintf(text, sizeof text, "%g,%g %gx%g", r.origin.x, r.origin.y, r.size.width, r.size.height);
@@ -261,6 +293,7 @@ int main() {
         recordPlayButton();
         checkMuteBesideSteps();
         checkDragToSilence();
+        checkFineDrag();
 
         std::string path = __FILE__;
         path = path.substr(0, path.rfind('/')) + "/fixtures/controls-views.txt";

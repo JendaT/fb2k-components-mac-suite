@@ -27,6 +27,8 @@ typedef NS_ENUM(NSInteger, VolumeSliderOrientation) {
 - (void)volumeSliderView:(VolumeSliderView *)view didChangeVolume:(float)volumeDB;
 // direction is +1 for "+", -1 for "-": one unit of the device's volume.
 - (void)volumeSliderView:(VolumeSliderView *)view didStepVolume:(int)direction;
+// The mouse wheel or two fingers over the control: +1 louder, -1 quieter.
+- (void)volumeSliderView:(VolumeSliderView *)view didTurnWheel:(int)direction;
 // The mute button beside the steps
 - (void)volumeSliderViewDidToggleDeviceMute:(VolumeSliderView *)view;
 @end
@@ -44,6 +46,9 @@ typedef NS_ENUM(NSInteger, VolumeSliderOrientation) {
 
 // Set volume (updates slider position) and shows the slider
 - (void)setVolumeDB:(float)volumeDB;
+
+// For a view that stands in for this one. NO: the event is for the host.
+- (BOOL)takeWheel:(NSEvent *)event;
 
 // Shows "-" value "+" in place of the slider. deviceMuted is a BOOL, or nil if the device can't tell.
 - (void)setStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp

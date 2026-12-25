@@ -64,7 +64,8 @@ struct Shown {
 - (NSView *)viewFor:(const Item &)item {
     __weak PlaybackControlsPanelView *weakSelf = self;
     const Item copy = item;
-    NSView *view = PlaybackControlsMakeItemView(item, *_memory, self, ^(NSView *clicked) { [weakSelf click:copy from:clicked]; });
+    NSView *view = PlaybackControlsMakeItemView(item, *_memory, self, ^(double seconds) { [weakSelf seek:seconds]; },
+                                                ^(NSView *clicked) { [weakSelf click:copy from:clicked]; });
     view.translatesAutoresizingMaskIntoConstraints = YES;  // -layout sets the frames
     view.hidden = YES;
     return view;
@@ -84,6 +85,7 @@ struct Shown {
     [self addSubview:_moreButton];
     [self showItems];
     [self showVolume];
+    [self showCover];
     self.needsLayout = YES;
 }
 
@@ -99,7 +101,23 @@ struct Shown {
 
 - (void)showItems {
     if (!_model) return;
-    for (Shown &shown : _shown) [self showLookOf:shown];
+    for (Shown &shown : _shown) {
+        [self showLookOf:shown];
+        [self showPositionIn:shown];
+    }
+}
+
+- (void)showPositionIn:(const Shown &)shown {
+    if (shown.item.type == ItemType::Seek) [(PlaybackControlsSeekItem *)shown.view showPosition:_model->position()];
+}
+
+- (void)showCoverIn:(const Shown &)shown {
+    if (shown.item.type == ItemType::Art) [(PlaybackControlsArtButton *)shown.view showCover:_model->cover()];
+}
+
+- (void)showCover {
+    if (!_model) return;
+    for (const Shown &shown : _shown) [self showCoverIn:shown];
 }
 
 - (void)showVolume {
@@ -141,6 +159,8 @@ struct Shown {
             shown.view = resized;
             shown.look.reset();
             [self showLookOf:shown];
+            [self showPositionIn:shown];
+            [self showCoverIn:shown];
             if (shown.item.type == ItemType::Volume) [(PlaybackControlsVolumeItem *)resized showVolume:_model->volume()];
         }
         if (shown.item.type == ItemType::Volume) ((PlaybackControlsVolumeItem *)shown.view).collapsed = placed->collapsed;
@@ -177,6 +197,10 @@ struct Shown {
     } else {
         [self open:[self menuFrom:menu] at:view];
     }
+}
+
+- (void)seek:(double)seconds {
+    if (_model) _model->seek(seconds);
 }
 
 - (NSMenu *)menuFrom:(const ItemsMenu &)menu {
@@ -223,6 +247,10 @@ struct Shown {
 
 - (void)volumeSliderView:(VolumeSliderView *)view didStepVolume:(int)direction {
     if (_model) _model->stepVolume(direction);
+}
+
+- (void)volumeSliderView:(VolumeSliderView *)view didTurnWheel:(int)direction {
+    if (_model) _model->turnVolume(direction);
 }
 
 - (void)volumeSliderViewDidToggleDeviceMute:(VolumeSliderView *)view {

@@ -10,6 +10,8 @@ ItemLook button(std::string symbol, std::string label) {
     return {.symbol = std::move(symbol), .label = label, .tooltip = label};
 }
 
+constexpr const char* kInNoPlaylist = "The playing track is in no playlist";
+
 ItemLook jump(const Item& item, const ControlsState& state, const char* symbol, const char* label) {
     constexpr int kNumbered[] = {5, 10, 15, 30, 45, 60, 75, 90};
     const std::string seconds = std::to_string(item.seconds);
@@ -113,7 +115,7 @@ ItemLook lookOf(const Item& item, const ControlsState& state) {
             look.tooltip += ": " + look.value;
             return look;
         }
-        case ItemType::Seek: return {.label = "Position", .tooltip = "Position", .enabled = state.playing && state.canSeek};
+        case ItemType::Seek: return {.label = "Position", .tooltip = "Position", .enabled = state.playing && state.canSeek && state.length > 0};
         case ItemType::Time: {
             const char* label = timeLabel(item.show);
             return {.label = label, .tooltip = label, .value = textOf(timeFormat(item)), .dimmed = true};
@@ -126,10 +128,15 @@ ItemLook lookOf(const Item& item, const ControlsState& state) {
             if (look.second && !look.second->empty()) look.tooltip += (look.tooltip.empty() ? "" : "\n") + *look.second;
             if (look.tooltip.empty()) look.tooltip = look.label;
             look.enabled = state.playing && state.inPlaylist;
-            if (state.playing && !state.opening && !state.inPlaylist) look.tooltip += "\nThe playing track is in no playlist";
+            if (state.playing && !state.opening && !state.inPlaylist) look.tooltip += std::string("\n") + kInNoPlaylist;
             return look;
         }
-        case ItemType::Art: return button("music.note", "Show Playing Track");
+        case ItemType::Art: {
+            ItemLook look = button("music.note", "Show Playing Track");
+            look.enabled = state.playing && state.inPlaylist;
+            if (state.playing && !state.opening && !state.inPlaylist) look.tooltip = kInNoPlaylist;
+            return look;
+        }
         case ItemType::Selector:
             return notAvailable(item.symbol.empty() ? "slider.horizontal.3" : item.symbol, item.name.empty() ? "Selector" : item.name,
                                 item.name.empty() ? "selector" : item.name);

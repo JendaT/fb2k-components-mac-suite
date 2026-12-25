@@ -16,6 +16,7 @@ struct ControlsState {
     std::map<std::string, std::string> texts;                  // of the track that shows, by title format
     std::uint32_t headlineItem = 0;                            // the id of that first text
     bool canSeek = false, stopAfterCurrent = false;
+    double position = 0, length = 0;                           // seconds. No length: 0
     std::string order;                                         // the playback order's name
     bool inPlaylist = false;                                   // the playing track
     VolumeDisplay volumeShown;

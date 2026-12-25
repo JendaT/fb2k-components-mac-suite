@@ -1,4 +1,5 @@
 #pragma once
+#include "common/Input.h"
 #include "playback_controls/StepVolume.h"
 #include "playback_controls/VolumeMemory.h"
 
@@ -9,15 +10,19 @@ enum class Speaker { Muted, NoWaves, OneWave, TwoWaves, ThreeWaves };
 
 const char* speakerSymbol(Speaker speaker);                     // SF Symbols
 
-// The volume control: a dB slider from 0 to 100 with a mute button, or the steps of StepVolume.h. 0 dB is the
-// loudest, -100 dB is silence, which is also how it mutes. Main thread.
+// The volume control: a slider from 0 to 100 with a mute button, or the steps of StepVolume.h. The slider goes from -60 to
+// 0 dB, the loudest, and its left end is silence, -100 dB, which is also how it mutes. What lies between -100 and -60
+// shows at the left end. Main thread.
 class VolumeModel {
 public:
     VolumeModel() = default;
     explicit VolumeModel(const VolumeDisplay& display) : display_(display) {}
 
+    static constexpr float kLeastDb = -60;
+
     static double sliderFromDb(float db);
     static float dbFromSlider(double slider);
+    static float stepped(float db, int direction, float step);  // by the wheel. Below the least one is silence
 
     // From the player. The first shows the slider, the second the steps.
     void setDb(float db);
@@ -38,6 +43,20 @@ public:
 
 private:
     VolumeDisplay display_;
+};
+
+// The steps that a mouse wheel or two fingers on a trackpad make over the volume.
+class WheelSteps {
+public:
+    static constexpr double kApart = 0.05;                     // seconds, at least
+    static constexpr double kPoints = 10;                      // of the trackpad for a step
+
+    // 1: louder, -1: quieter, 0: no step. dy is positive away from the user. now: seconds of any clock.
+    int take(const WheelInput& wheel, double now);
+
+private:
+    double points_ = 0;
+    std::optional<double> last_;
 };
 
 JL_COMPONENT_END

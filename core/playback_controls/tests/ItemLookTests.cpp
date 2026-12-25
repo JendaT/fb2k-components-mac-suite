@@ -9,6 +9,7 @@ namespace {
 ControlsState playing() {
     ControlsState s;
     s.playing = s.canSeek = s.inPlaylist = true;
+    s.length = 100;
     s.headline.clear();
     return s;
 }
@@ -60,6 +61,26 @@ TEST(jumps) {
     s.canSeek = false;
     CHECK(!lookOf(jump(ItemType::JumpBack, 10), s).enabled);
     CHECK(!lookOf(jump(ItemType::JumpForward, 10), ControlsState()).enabled);
+}
+
+TEST(position) {
+    CHECK(lookOf(Item(ItemType::Seek), playing()).enabled);
+    ControlsState s = playing();
+    s.length = 0;                                              // a stream
+    CHECK(!lookOf(Item(ItemType::Seek), s).enabled);
+    s = playing();
+    s.canSeek = false;
+    CHECK(!lookOf(Item(ItemType::Seek), s).enabled);
+    CHECK(!lookOf(Item(ItemType::Seek), ControlsState()).enabled);
+}
+
+TEST(cover) {
+    CHECK(!lookOf(Item(ItemType::Art), ControlsState()).enabled);
+    ControlsState s = playing();
+    CHECK(lookOf(Item(ItemType::Art), s).enabled);
+    s.inPlaylist = false;
+    CHECK(!lookOf(Item(ItemType::Art), s).enabled);
+    CHECK_EQ(lookOf(Item(ItemType::Art), s).tooltip, "The playing track is in no playlist");
 }
 
 TEST(modes) {

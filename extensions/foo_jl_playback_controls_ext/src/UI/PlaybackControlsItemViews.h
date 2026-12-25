@@ -9,8 +9,10 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
+#import "PlaybackControlsSlider.h"
 #include "playback_controls/ArrangementLayout.h"
 #include "playback_controls/ItemLook.h"
+#include "playback_controls/SeekModel.h"
 #include "playback_controls/StepVolume.h"
 #include "playback_controls/VolumeMemory.h"
 
@@ -27,6 +29,20 @@ NS_ASSUME_NONNULL_BEGIN
                          onClick:(void (^)(NSView *view))onClick NS_DESIGNATED_INITIALIZER;
 - (instancetype)initWithFrame:(NSRect)frame NS_UNAVAILABLE;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
+@end
+
+// The cover, as a button. Without one it is the symbol of its look.
+@interface PlaybackControlsArtButton : PlaybackControlsItemButton
+- (void)showCover:(const jl::SharedBytes &)file;
+@end
+
+// The place in the track. It tells where to go when the mouse lets go of the knob, and the tooltip has the time under the
+// pointer.
+@interface PlaybackControlsSeekItem : PlaybackControlsSlider <PlaybackControlsItemView>
+- (instancetype)initWithOnSeek:(void (^)(double seconds))onSeek NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithFrame:(NSRect)frame NS_UNAVAILABLE;
+- (nullable instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
+- (void)showPosition:(const jl::playback_controls::SeekDisplay &)position;
 @end
 
 @interface PlaybackControlsTimeLabel : NSTextField <PlaybackControlsItemView>
@@ -53,10 +69,11 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) BOOL collapsed;
 @end
 
-// The view of an item, or nil if it is only space, or none is made for it yet
+// The view of an item, or nil if it is only space
 NSView *_Nullable PlaybackControlsMakeItemView(const jl::playback_controls::Item &item,
                                                jl::playback_controls::VolumeMemory &memory,
                                                id<VolumeSliderViewDelegate> volumeDelegate,
+                                               void (^onSeek)(double seconds),
                                                void (^onClick)(NSView *view));
 
 NS_ASSUME_NONNULL_END

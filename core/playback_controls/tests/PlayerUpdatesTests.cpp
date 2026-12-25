@@ -11,6 +11,7 @@ struct Panel final : PlayerListener {
     void playbackChanged() override { heard += 'p'; }
     void trackChanged() override { heard += 't'; }
     void volumeChanged() override { heard += 'v'; }
+    void coverChanged() override { heard += 'c'; }
     std::string take() { return std::exchange(heard, {}); }
 };
 struct Setup {
@@ -27,7 +28,8 @@ TEST(oneTurnLater) {
     s.updates.follow(panel);
     const std::pair<void (PlayerUpdates::*)(), const char*> events[] = {
         {&PlayerUpdates::trackStarted, "pt"}, {&PlayerUpdates::paused, "p"},
-        {&PlayerUpdates::moved, "t"}, {&PlayerUpdates::volumeChanged, "v"}};
+        {&PlayerUpdates::moved, "t"}, {&PlayerUpdates::volumeChanged, "v"}, {&PlayerUpdates::modesChanged, "p"},
+        {&PlayerUpdates::coverChanged, "c"}};
     for (const auto& [event, expected] : events) {
         (s.updates.*event)();
         CHECK_EQ(panel.heard, "");
@@ -73,6 +75,7 @@ TEST(aPanelThatLeavesWhileItIsTold) {
         void playbackChanged() override { told++; updates.leave(*this); updates.leave(other); }
         void trackChanged() override { told++; }
         void volumeChanged() override {}
+        void coverChanged() override {}
     } panel(s.updates, other);
     Panel stays;
     s.updates.follow(panel);
@@ -95,6 +98,7 @@ TEST(aPanelThatJoinsDuringACall) {
         void playbackChanged() override {}
         void trackChanged() override { updates.follow(other); }
         void volumeChanged() override {}
+        void coverChanged() override {}
     } panel(s.updates, other);
     s.updates.follow(panel);
     s.updates.moved();
@@ -254,4 +258,63 @@ TEST(postedAndThenGone) {
     }
     executor->advance(Millis(1000));
     CHECK_EQ(panel.take(), "v");
+}
+
+TEST(manyChangesOfPlaylists) {
+    Setup s;
+    Panel panel;
+    s.updates.follow(panel);
+    for (int i = 0; i < 5000; i++) s.updates.playlistsChanged();
+    s.executor->advance(Millis(100));
+    for (int i = 0; i < 5000; i++) s.updates.playlistsChanged();   // the edit goes on, a turn later
+    s.executor->advance(Millis(149));
+    CHECK_EQ(panel.take(), "");
+    s.executor->advance(Millis(1));
+    CHECK_EQ(panel.take(), "t");
+    s.executor->advance(Millis(5000));
+    CHECK_EQ(panel.take(), "");
+    s.updates.playlistsChanged();                              // and the next one tells again
+    s.executor->advance(Millis(250));
+    CHECK_EQ(panel.take(), "t");
+    s.updates.playlistsChanged();
+    s.updates.quit();
+    s.executor->advance(Millis(5000));
+    CHECK_EQ(panel.take(), "");
+}
+
+TEST(infoOfAStream) {
+    Setup s;
+    Panel panel;
+    s.updates.follow(panel);
+    for (int i = 0; i < 25; i++) {
+        s.updates.infoChanged();
+        s.executor->advance(Millis(100));
+    }
+    CHECK_EQ(panel.take(), "tt");
+    s.executor->advance(Millis(5000));
+    CHECK_EQ(panel.take(), "t");
+    s.updates.infoChanged();
+    s.executor->advance(Millis(500));
+    s.updates.moved();                                         // told with the time
+    s.executor->advance(Millis(5000));
+    CHECK_EQ(panel.take(), "t");
+    s.updates.infoChanged();
+    s.executor->runMain();
+    s.closing = true;
+    s.executor->advance(Millis(5000));
+    CHECK_EQ(panel.take(), "");
+}
+
+TEST(aNumberForEachTrack) {
+    Setup s;
+    const auto after = [&](auto report) {
+        const unsigned before = s.updates.track();
+        report();
+        s.executor->runMain();
+        return s.updates.track() != before;
+    };
+    CHECK(after([&] { s.updates.trackStarted(); }));
+    CHECK(!after([&] { s.updates.moved(); s.updates.paused(); s.updates.modesChanged(); }));
+    CHECK(after([&] { s.updates.stopped(true); }));
+    CHECK(after([&] { s.updates.stopped(false); }));
 }
