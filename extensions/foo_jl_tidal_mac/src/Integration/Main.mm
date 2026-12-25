@@ -14,7 +14,7 @@
 #include "../Core/KeychainHelper.h"
 #include "../Core/TidalNamespace.h"
 #include "tidal/TidalQuit.h"
-#include "TidalDashCache.h"
+#include "SharedDashCache.h"
 #include "TidalLibrarySaver.h"
 #include "TidalLookupService.h"
 #include "TidalSourceProvider.h"
@@ -121,7 +121,7 @@ public:
         shutdownLookupService();
         [[JLTidalAPI shared] cancelAllRequests];
         [[JLTidalStreamResolver shared] shutdown];
-        [[JLTidalDashCache shared] shutdown];
+        sharedDashCache().shutdown();
         [[JLTidalLibrarySaver shared] shutdown];
 
         // Drop the console backend so logging from static destructors

@@ -1,6 +1,5 @@
 //
 //  TidalDashFlacFile.h
-//  foo_jl_tidal_mac
 //
 //  A foobar2000 `file` that serves a DASH FLAC track as plain FLAC while it
 //  is still downloading. Reads block until the bytes they need have arrived,
@@ -14,18 +13,17 @@
 
 #pragma once
 
-#include "../fb2k_sdk.h"
-#include "../Core/TidalNamespace.h"
+#include <SDK/foobar2000.h>
+#include "tidal/DashCache.h"
 #include "tidal/FlacFromFmp4.h"
-#import "TidalDashCache.h"
 #include <memory>
 
-namespace tidal {
+JL_COMPONENT_BEGIN(tidal)
 
 class DashFlacFile : public file {
 public:
     // `duration`/`timescale` give the remux the track length (see FlacFromFmp4).
-    void init(JLTidalDashStream *stream, uint64_t duration, uint64_t timescale);
+    void init(std::shared_ptr<const DashStream> stream, uint64_t duration, uint64_t timescale);
 
     t_size read(void *p_buffer, t_size p_bytes, abort_callback &p_abort) override;
     void write(const void *p_buffer, t_size p_bytes, abort_callback &p_abort) override;
@@ -42,11 +40,11 @@ public:
 private:
     void restart();
 
-    __strong JLTidalDashStream *m_stream = nil;
+    std::shared_ptr<const DashStream> m_stream;
     std::unique_ptr<FlacFromFmp4> m_remux;
     uint64_t m_duration = 0;
     uint64_t m_timescale = 0;
     t_filesize m_position = 0;
 };
 
-} // namespace tidal
+JL_COMPONENT_END

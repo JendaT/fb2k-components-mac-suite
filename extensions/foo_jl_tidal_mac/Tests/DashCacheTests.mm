@@ -7,8 +7,9 @@
 //  order, retries, readers during the download, and who can stop it.
 //
 
+#import <Foundation/Foundation.h>
 #import "TestHarness.h"
-#import "../src/Integration/TidalDashCache.h"
+#import "../src/Integration/SharedDashCache.h"
 #import <objc/runtime.h>
 #include "tidal/TidalLog.h"
 #include <algorithm>
@@ -187,11 +188,10 @@ static void clearLog() { const std::lock_guard lock(g_lock); g_log.clear(); }
 
 static const std::function<bool()> kNever = [] { return false; };
 
-static std::optional<std::string> text(NSData *data) {
-    if (!data) return std::nullopt;
-    return std::string((const char *)data.bytes, data.length);
+static std::optional<std::string> text(const jl::SharedBytes &bytes) {
+    if (!bytes) return std::nullopt;
+    return std::string(bytes->begin(), bytes->end());
 }
-static JLTidalQuality mac(Quality quality) { return JLTidalQualityFromCore(quality); }
 
 struct Seen {
     std::string bytes;
@@ -199,44 +199,40 @@ struct Seen {
 };
 
 struct Stream {
-    JLTidalDashStream *stream = nil;
-    explicit operator bool() const { return stream != nil; }
+    std::shared_ptr<jl::tidal::DashStream> stream;
+    explicit operator bool() const { return stream != nullptr; }
     Seen look() const {
-        __block Seen seen;
-        [stream withBytes:^(const uint8_t *bytes, NSUInteger length, BOOL complete, BOOL failed) {
-            seen = {std::string((const char *)bytes, length), (bool)complete, (bool)failed};
-        }];
+        Seen seen;
+        stream->withBytes([&](jl::ByteView bytes, bool complete, bool failed) {
+            seen = {std::string(bytes.begin(), bytes.end()), complete, failed};
+        });
         return seen;
     }
     std::optional<std::string> wait(const std::function<bool()> &cancelled = kNever) const {
-        return text([stream waitForBlobWithCancel:^BOOL{ return cancelled(); }]);
+        return text(stream->waitForBlob(cancelled));
     }
-    void close() const { [stream close]; }
+    void close() const { stream->close(); }
 };
 
 struct Track {
     std::string id;
     int segments = 1;
     Quality quality = Quality::Lossless;
-    NSString *trackID() const { return @(id.c_str()); }
-    NSString *media() const { return [NSString stringWithFormat:@"https://cdn.example/t%s/$Number$.mp4?token=secret", id.c_str()]; }
+    operator jl::tidal::DashTrack() const {
+        return {id, quality, "https://cdn.example/t" + id + "/$Number$.mp4?token=secret", segments};
+    }
 };
 
 struct Cache {
-    JLTidalDashCache *cache = [[JLTidalDashCache alloc] init];
-    std::optional<std::string> cached(const Track &t) const { return text([cache cachedBlobForTrackID:t.trackID() quality:mac(t.quality)]); }
-    void prefetch(const Track &t) const {
-        [cache prefetchTrackID:t.trackID() quality:mac(t.quality) mediaTemplate:t.media() segmentCount:t.segments];
-    }
+    std::unique_ptr<jl::tidal::DashCache> cache = std::make_unique<jl::tidal::DashCache>(tidal::dashServices());
+    std::optional<std::string> cached(const Track &t) const { return text(cache->cached(t.id, t.quality)); }
+    void prefetch(const Track &t) const { cache->prefetch(t); }
     std::optional<std::string> blob(const Track &t, const std::function<bool()> &cancelled = kNever) const {
-        return text([cache blobForTrackID:t.trackID() quality:mac(t.quality) mediaTemplate:t.media() segmentCount:t.segments
-                              isCancelled:^BOOL{ return cancelled(); }]);
+        return text(cache->blob(t, cancelled));
     }
-    Stream open(const Track &t) const {
-        return {[cache openStreamForTrackID:t.trackID() quality:mac(t.quality) mediaTemplate:t.media() segmentCount:t.segments]};
-    }
-    void abandonExcept(const Track &t) const { [cache abandonPrefetchesExceptTrackID:t.trackID() quality:mac(t.quality)]; }
-    void shutdown() const { [cache shutdown]; }
+    Stream open(const Track &t) const { return {cache->open(t)}; }
+    void abandonExcept(const Track &t) const { cache->abandonPrefetchesExcept(t.id, t.quality); }
+    void shutdown() const { cache->shutdown(); }
 };
 
 #pragma mark - Tests

@@ -124,7 +124,8 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
 echo "==> Compiling unit tests (DashCache)..."
 core_cxx "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/DashCacheTests.mm" \
-    "$PROJECT_DIR/src/Integration/TidalDashCache.mm" \
+    "$PROJECT_DIR/src/Integration/SharedDashCache.mm" \
+    "$PROJECT_DIR/src/API/TidalHttpClient.mm" "${API_CLIENT_LINK[@]}" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/dash_cache_tests"
 

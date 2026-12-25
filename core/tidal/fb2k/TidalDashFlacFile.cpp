@@ -1,19 +1,18 @@
 //
-//  TidalDashFlacFile.mm
-//  foo_jl_tidal_mac
+//  TidalDashFlacFile.cpp
 //
 
-#import "TidalDashFlacFile.h"
-#include <unistd.h>
+#include "tidal/fb2k/TidalDashFlacFile.h"
 
-namespace tidal {
+#include <algorithm>
 
-// How often a read waiting on the download re-checks it. A segment is ~4s of
-// audio, so this is far below anything audible and cheap on the lock.
-static const useconds_t kWaitSliceUs = 20 * 1000;
+JL_COMPONENT_BEGIN(tidal)
 
-void DashFlacFile::init(JLTidalDashStream *stream, uint64_t duration, uint64_t timescale) {
-    m_stream = stream;
+// How often a read waiting on the download looks whether it was aborted.
+static constexpr Millis kWaitSlice{20};
+
+void DashFlacFile::init(std::shared_ptr<const DashStream> stream, uint64_t duration, uint64_t timescale) {
+    m_stream = std::move(stream);
     m_duration = duration;
     m_timescale = timescale;
     restart();
@@ -31,16 +30,15 @@ t_size DashFlacFile::read(void *p_buffer, t_size p_bytes, abort_callback &p_abor
     t_size done = 0;
     while (done < p_bytes) {
         p_abort.check();
-        __block FlacFromFmp4::Status status = FlacFromFmp4::Status::NeedMoreInput;
-        __block size_t written = 0;
-        __block BOOL failed = NO;
-        FlacFromFmp4 *remux = m_remux.get();
-        uint8_t *out = dst + done;
-        size_t want = p_bytes - done;
-        [m_stream withBytes:^(const uint8_t *bytes, NSUInteger length, BOOL complete, BOOL streamFailed) {
+        FlacFromFmp4::Status status = FlacFromFmp4::Status::NeedMoreInput;
+        size_t written = 0;
+        size_t received = 0;
+        bool failed = false;
+        m_stream->withBytes([&](ByteView bytes, bool complete, bool streamFailed) {
             failed = streamFailed;
-            status = remux->produce(bytes, length, complete, out, want, &written);
-        }];
+            received = bytes.size();
+            status = m_remux->produce(bytes.data(), bytes.size(), complete, dst + done, p_bytes - done, &written);
+        });
         done += written;
         m_position += written;
 
@@ -56,7 +54,7 @@ t_size DashFlacFile::read(void *p_buffer, t_size p_bytes, abort_callback &p_abor
             if (failed) {
                 pfc::throw_exception_with_message<exception_io_data>("Tidal DASH download failed mid-track");
             }
-            usleep(kWaitSliceUs);
+            m_stream->waitForMore(received, kWaitSlice);
             continue;
         }
     }
@@ -86,7 +84,7 @@ void DashFlacFile::seek(t_filesize p_position, abort_callback &p_abort) {
     if (p_position < m_position) restart();
     uint8_t scratch[64 * 1024];
     while (m_position < p_position) {
-        t_size step = (t_size)std::min<t_filesize>(sizeof(scratch), p_position - m_position);
+        const t_size step = (t_size)std::min<t_filesize>(sizeof(scratch), p_position - m_position);
         if (read(scratch, step, p_abort) < step) throw exception_io_seek_out_of_range();
     }
 }
@@ -108,4 +106,4 @@ t_filetimestamp DashFlacFile::get_timestamp(abort_callback &) {
     return filetimestamp_invalid;
 }
 
-} // namespace tidal
+JL_COMPONENT_END

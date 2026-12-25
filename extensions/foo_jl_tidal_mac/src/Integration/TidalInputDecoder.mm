@@ -7,8 +7,8 @@
 
 #import "TidalInputDecoder.h"
 #include "tidal/fb2k/TidalMemoryFile.h"
-#import "TidalDashFlacFile.h"
-#import "TidalDashCache.h"
+#import "SharedDashCache.h"
+#include "tidal/fb2k/TidalDashFlacFile.h"
 #include "tidal/URLUtils.h"
 #include "../fb2k_sdk.h"
 #include "../Core/TidalNamespace.h"
@@ -107,11 +107,9 @@ static std::string decoderName(const input_entry::ptr &entry) {
 }
 
 // `data` as a file, without copying it.
-static service_ptr_t<file> fileOver(NSData *data, const char *contentType) {
-    std::shared_ptr<const void> keeper;
-    if (data) keeper = std::shared_ptr<const void>(CFBridgingRetain(data), CFRelease);
+static service_ptr_t<file> fileOver(const jl::SharedBytes &data, const char *contentType) {
     service_ptr_t<MemoryFile> memFile = fb2k::service_new<MemoryFile>();
-    memFile->initWithData(std::move(keeper), {static_cast<const uint8_t *>(data.bytes), data.length}, contentType);
+    memFile->initWithData(data, *data, contentType);
     return memFile;
 }
 
@@ -334,7 +332,7 @@ TidalInputDecoder::TidalInputDecoder()
 
 TidalInputDecoder::~TidalInputDecoder() {
     m_abortFlag = true;
-    [m_dashStream close];
+    if (m_dashStream) m_dashStream->close();
 }
 
 void TidalInputDecoder::open(const char* p_path, abort_callback& p_abort) {
@@ -498,19 +496,17 @@ void TidalInputDecoder::openStream(abort_callback& p_abort) {
     const char *streamSource = "http";
     if (hasDASH) {
         // DASH path: assemble init + N media segments into one fMP4 file in
-        // memory. Served from JLTidalDashCache — instant when a prefetch (or a
+        // memory. Served from the DASH cache — instant when a prefetch (or a
         // prior play) already assembled it, otherwise downloaded now. The blob
         // stays cached for replays and for the prefetcher's coalescing.
-        NSString *tid = [NSString stringWithUTF8String:m_trackID.c_str()];
-        abort_callback *pa = &p_abort;
-        std::atomic<bool> *af = &m_abortFlag;
+        const DashTrack dash = dashTrack(m_trackID, *resultInfo.core);
         // A miss here means the prefetch did not cover this track (first
         // track, shuffle, a failed prefetch) or is still downloading it.
-        BOOL cached = [[JLTidalDashCache shared] cachedBlobForTrackID:tid quality:resultInfo.quality] != nil;
+        const bool cached = sharedDashCache().cached(dash.id, dash.quality) != nullptr;
         streamSource = cached ? "prefetched" : "downloaded now";
         if (!cached) {
-            [[JLTidalDashCache shared] abandonPrefetchesExceptTrackID:tid quality:resultInfo.quality];
-            if (openProgressive(tid, resultInfo, p_abort)) {
+            sharedDashCache().abandonPrefetchesExcept(dash.id, dash.quality);
+            if (openProgressive(dash, resultInfo, p_abort)) {
                 const CFAbsoluteTime tDone = CFAbsoluteTimeGetCurrent();
                 logDebug([[NSString stringWithFormat:
                           @"Open timing for track %s: %ld ms total (resolve %ld, metadata %ld, first audio %ld [progressive])",
@@ -520,25 +516,20 @@ void TidalInputDecoder::openStream(abort_callback& p_abort) {
                 return;
             }
         }
-        NSData *assembled = [[JLTidalDashCache shared] blobForTrackID:tid
-                                                              quality:resultInfo.quality
-                                                        mediaTemplate:resultInfo.dashMediaTemplate
-                                                         segmentCount:resultInfo.dashSegmentCount
-                                                          isCancelled:^BOOL{
-            return pa->is_aborting() || af->load();
-        }];
+        const jl::SharedBytes assembled =
+            sharedDashCache().blob(dash, [&] { return p_abort.is_aborting() || m_abortFlag; });
         if (p_abort.is_aborting() || m_abortFlag) {
             // Cancellation — propagate as abort, NOT as a stream failure (or fb2k
             // will think the track is broken and advance to the next, cascading skips).
             throw exception_aborted();
         }
-        if (!assembled || assembled.length == 0) {
+        if (!assembled) {
             pfc::throw_exception_with_message<exception_io_data>("DASH segment download failed");
         }
         logInfo([[NSString stringWithFormat:@"DASH ready: %lu segments → %lu bytes (~%.1f MB)",
                   (unsigned long)resultInfo.dashSegmentCount,
-                  (unsigned long)assembled.length,
-                  assembled.length / (1024.0 * 1024.0)] UTF8String]);
+                  (unsigned long)assembled->size(),
+                  assembled->size() / (1024.0 * 1024.0)] UTF8String]);
 
         // Pick the right MIME so fb2k routes to the FLAC decoder for LOSSLESS instead
         // of a generic MP4 demuxer (mirrors python-tidal MimeType.from_audio_codec map,
@@ -618,16 +609,13 @@ void TidalInputDecoder::openStream(abort_callback& p_abort) {
     logDebug("Stream opened successfully");
 }
 
-bool TidalInputDecoder::openProgressive(NSString* trackID, JLTidalPlaybackInfo* info,
+bool TidalInputDecoder::openProgressive(const DashTrack& dash, JLTidalPlaybackInfo* info,
                                         abort_callback& p_abort) {
     // FLAC only: the remux unwraps FLAC frames, and FLAC is what Tidal serves
     // through DASH. Anything else waits for the whole blob as before.
     if (![info.codec isEqualToString:@"FLAC"]) return false;
 
-    JLTidalDashStream *stream = [[JLTidalDashCache shared] openStreamForTrackID:trackID
-                                                                        quality:info.quality
-                                                                  mediaTemplate:info.dashMediaTemplate
-                                                                   segmentCount:info.dashSegmentCount];
+    const std::shared_ptr<DashStream> stream = sharedDashCache().open(dash);
     if (!stream) return false;  // finished meanwhile: the cached blob is faster still
 
     // FLAC inputs only. A container demuxer probing raw FLAC can read a box
@@ -661,11 +649,11 @@ bool TidalInputDecoder::openProgressive(NSString* trackID, JLTidalPlaybackInfo* 
             m_dashStream = stream;
             return true;
         } catch (const exception_aborted &) {
-            [stream close];
+            stream->close();
             throw;
         } catch (const std::exception &e) {
             if (p_abort.is_aborting() || m_abortFlag) {
-                [stream close];
+                stream->close();
                 throw exception_aborted();
             }
             logInfo(("Decoder " + decoderName(entry) + " rejected the progressive stream: " +
@@ -674,7 +662,7 @@ bool TidalInputDecoder::openProgressive(NSString* trackID, JLTidalPlaybackInfo* 
     }
 
     m_decoder.release();
-    [stream close];
+    stream->close();
     logInfo("Progressive start unavailable; waiting for the whole track instead");
     return false;
 }
@@ -682,13 +670,10 @@ bool TidalInputDecoder::openProgressive(NSString* trackID, JLTidalPlaybackInfo* 
 void TidalInputDecoder::seekProgressive(double p_seconds, abort_callback& p_abort) {
     logInfo([[NSString stringWithFormat:@"Seek to %.1fs before the download finished: waiting for the rest of track %s",
               p_seconds, m_trackID.c_str()] UTF8String]);
-    abort_callback *pa = &p_abort;
-    std::atomic<bool> *af = &m_abortFlag;
-    NSData *blob = [m_dashStream waitForBlobWithCancel:^BOOL{
-        return pa->is_aborting() || af->load();
-    }];
+    const jl::SharedBytes blob =
+        m_dashStream->waitForBlob([&] { return p_abort.is_aborting() || m_abortFlag; });
     if (p_abort.is_aborting() || m_abortFlag) throw exception_aborted();
-    if (blob.length == 0) {
+    if (!blob) {
         pfc::throw_exception_with_message<exception_io_data>("DASH segment download failed");
     }
 
@@ -699,8 +684,8 @@ void TidalInputDecoder::seekProgressive(double p_seconds, abort_callback& p_abor
     full->seek(p_seconds, p_abort);
 
     m_decoder = full;
-    [m_dashStream close];
-    m_dashStream = nil;
+    m_dashStream->close();
+    m_dashStream = nullptr;
     m_decodedSeconds = p_seconds;
     m_samplesDelivered = 0;
 }

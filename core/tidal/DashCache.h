@@ -1,97 +1,105 @@
 //
-//  TidalDashCache.h
-//  foo_jl_tidal_mac
+//  DashCache.h
 //
 //  Coalescing in-memory cache of assembled DASH blobs, keyed by track ID
 //  AND resolved quality.
-//  Background prefetch (JLTidalPrefetch) fills it ahead of playback; the
-//  input decoder reads from it instead of downloading segments inline.
-//  Foundation + GCD only — no fb2k SDK — so a track prefetched while its
-//  predecessor plays opens instantly instead of stalling for the ~3-4s,
+//  Background prefetch fills it ahead of playback; the input decoder reads
+//  from it instead of downloading segments inline, so a track prefetched while
+//  its predecessor plays opens instantly instead of stalling for the ~3-4s,
 //  50+ MB segment download.
 //
 
 #pragma once
 
-#import <Foundation/Foundation.h>
-#import "../API/TidalConstants.h"
+#include "tidal/DashDownload.h"
+#include "tidal/Models.h"
+#include <map>
 
-NS_ASSUME_NONNULL_BEGIN
+JL_COMPONENT_BEGIN(tidal)
+
+/// Which blob, and where its segments are.
+///
+/// The quality is the RESOLVED one. A playlist entry can pin a tier ("?q=" in
+/// the URL) while the preference asks for another, and the two resolve to
+/// different segment templates and different audio. Keying on the track alone
+/// let whichever assembly ran first -- usually the prefetcher's, at the global
+/// preference -- serve the other one's bytes. The stream cache one layer up
+/// already keys this way.
+struct DashTrack {
+    std::string id;
+    Quality quality = Quality::Low;
+    std::string mediaTemplate = {};
+    std::int64_t segmentCount = 0;
+};
+DashTrack dashTrack(std::string trackId, const PlaybackInfo &info);
 
 /// A read handle on an assembly that is still downloading. Holding one keeps
-/// the download alive (it counts as a waiter); close it, or let it go, when
-/// done. Bytes only ever grow, in order, so a reader can consume them as they
-/// arrive instead of waiting for the whole track.
-@interface JLTidalDashStream : NSObject
+/// the download alive; close it, or let it go, when done. A reader can consume
+/// bytes as they arrive instead of waiting for the whole track.
+class DashStream {
+public:
+    DashStream(std::shared_ptr<const DashDownload> download, Task giveBack)
+        : download_(std::move(download)), giveBack_(std::move(giveBack)) {}
+    DashStream(const DashStream &) = delete;
+    DashStream &operator=(const DashStream &) = delete;
+    ~DashStream() { close(); }
 
-/// Calls `block` with the bytes received so far, under the assembly's lock:
-/// copy what you need and return promptly, and do not keep the pointer.
-/// `complete` means the download finished and nothing more will arrive;
-/// `failed` means it stopped short and the bytes will never be whole.
-- (void)withBytes:(void (NS_NOESCAPE ^)(const uint8_t *bytes, NSUInteger length,
-                                        BOOL complete, BOOL failed))block;
+    /// As the download's.
+    void withBytes(const std::function<void(ByteView bytes, bool complete, bool failed)> &look) const { download_->withBytes(look); }
+    void waitForMore(std::size_t seen, Millis limit) const { download_->waitForMore(seen, limit); }
+    SharedBytes waitForBlob(const std::function<bool()> &cancelled) const { return download_->waitForBlob(cancelled); }
 
-/// Blocks until the download finishes and returns the whole blob, or nil on
-/// failure or when isCancelled returns YES.
-- (nullable NSData *)waitForBlobWithCancel:(BOOL (^)(void))isCancelled;
+    /// Gives back this handle's interest in the download. Idempotent. What has
+    /// arrived stays readable.
+    void close();
 
-/// Gives back this handle's interest in the download. Idempotent.
-- (void)close;
+private:
+    const std::shared_ptr<const DashDownload> download_;
+    std::mutex mutex_;
+    Task giveBack_;
+};
 
-@end
+/// Any thread.
+class DashCache {
+public:
+    explicit DashCache(DashServices services, DashLimits limits = {});
+    DashCache(const DashCache &) = delete;
+    DashCache &operator=(const DashCache &) = delete;
+    ~DashCache() { shutdown(); }
 
-@interface JLTidalDashCache : NSObject
+    /// Returns at once: the assembled blob, or null on a miss.
+    SharedBytes cached(const std::string &trackId, Quality quality);
 
-+ (instancetype)shared;
+    /// Start assembling this track's blob in the background if it is not
+    /// already cached or in flight. Best-effort; returns immediately.
+    void prefetch(const DashTrack &track);
 
-// Every entry point takes the RESOLVED quality as well as the track ID.
-// A playlist entry can pin a tier ("?q=" in the URL) while the preference
-// asks for another, and the two resolve to different segment templates and
-// different audio. Keying on the track alone let whichever assembly ran
-// first -- usually the prefetcher's, at the global preference -- serve the
-// other one's bytes. The stream cache one layer up already keys this way.
+    /// Return the assembled blob, blocking until it is ready. A cache hit
+    /// returns instantly; an in-flight prefetch is awaited (no duplicate
+    /// download); otherwise assembly starts now. `cancelled` is polled while
+    /// waiting -- when it returns true the wait is abandoned and this returns
+    /// null (the shared assembly keeps running for other waiters/prefetch).
+    /// Null on assembly failure.
+    SharedBytes blob(const DashTrack &track, const std::function<bool()> &cancelled);
 
-/// Non-blocking cache probe. Returns the assembled blob, or nil on a miss.
-- (nullable NSData *)cachedBlobForTrackID:(NSString *)trackID
-                                  quality:(JLTidalQuality)quality;
+    /// Open a progressive read handle, starting the download if nothing is
+    /// fetching this track yet. Null when the whole blob is already cached
+    /// (use blob(), which returns it instantly).
+    std::shared_ptr<DashStream> open(const DashTrack &track);
 
-/// Start assembling this track's blob in the background if it is not
-/// already cached or in flight. Best-effort; returns immediately.
-- (void)prefetchTrackID:(NSString *)trackID
-                quality:(JLTidalQuality)quality
-          mediaTemplate:(NSString *)mediaTemplate
-           segmentCount:(NSInteger)segmentCount;
+    /// Cancel every in-flight assembly that only a prefetch wants, except the
+    /// given track's. For a decoder that missed the cache: playback went somewhere
+    /// the prefetcher did not predict, so its downloads are for a track that no
+    /// longer comes next, and they compete with this open for bandwidth.
+    void abandonPrefetchesExcept(const std::string &trackId, Quality quality);
 
-/// Return the assembled blob, blocking until it is ready. A cache hit
-/// returns instantly; an in-flight prefetch is awaited (no duplicate
-/// download); otherwise assembly starts now. isCancelled is polled while
-/// waiting — when it returns YES the wait is abandoned and this returns nil
-/// (the shared assembly keeps running for other waiters/prefetch). Returns
-/// nil on assembly failure.
-- (nullable NSData *)blobForTrackID:(NSString *)trackID
-                            quality:(JLTidalQuality)quality
-                      mediaTemplate:(NSString *)mediaTemplate
-                       segmentCount:(NSInteger)segmentCount
-                        isCancelled:(BOOL (^)(void))isCancelled;
+    /// Drop all cached blobs, stop in-flight assembly and start none any more
+    /// (called on component quit before foobar2000's services tear down).
+    void shutdown();
 
-/// Open a progressive read handle, starting the download if nothing is
-/// fetching this track yet. Returns nil when the whole blob is already cached
-/// (use blobForTrackID, which returns it instantly).
-- (nullable JLTidalDashStream *)openStreamForTrackID:(NSString *)trackID
-                                             quality:(JLTidalQuality)quality
-                                       mediaTemplate:(NSString *)mediaTemplate
-                                        segmentCount:(NSInteger)segmentCount;
+private:
+    struct State;
+    const std::shared_ptr<State> state_;
+};
 
-/// Cancel every in-flight assembly that only a prefetch wants, except the
-/// given track's. For a decoder that missed the cache: playback went somewhere
-/// the prefetcher did not predict, so its downloads are for a track that no
-/// longer comes next, and they compete with this open for bandwidth.
-- (void)abandonPrefetchesExceptTrackID:(NSString *)trackID quality:(JLTidalQuality)quality;
-
-/// Drop all cached blobs and stop in-flight assembly (called on component
-/// quit before fb2k services tear down).
-- (void)shutdown;
-
-@end
-
-NS_ASSUME_NONNULL_END
+JL_COMPONENT_END

@@ -2,7 +2,7 @@
 //  TidalPrefetch.mm
 //  foo_jl_tidal_mac
 //
-//  Warms JLTidalDashCache ahead of playback. When a track starts, resolve
+//  Warms the DASH cache ahead of playback. When a track starts, resolve
 //  and pre-assemble the track that plays after it (the queue head, else the
 //  next entry in the playing playlist) so that when fb2k opens it, its DASH
 //  blob is already in memory.
@@ -14,7 +14,7 @@
 #include "tidal/fb2k/TidalConfig.h"
 #import "../Core/TidalModels.h"
 #import "../Services/TidalStreamResolver.h"
-#import "TidalDashCache.h"
+#import "SharedDashCache.h"
 
 namespace {
 
@@ -137,10 +137,7 @@ private:
                                  trackID, JLTidalQualityToString(info.quality),
                                  JLTidalQualityToString(requested),
                                  (long)info.dashSegmentCount] UTF8String]);
-                [[JLTidalDashCache shared] prefetchTrackID:trackID
-                                                   quality:info.quality
-                                             mediaTemplate:info.dashMediaTemplate
-                                              segmentCount:info.dashSegmentCount];
+                tidal::sharedDashCache().prefetch(tidal::dashTrack(jl::str(trackID), *info.core));
             }
         }];
     }

@@ -10,7 +10,8 @@
 #include "../fb2k_sdk.h"
 #include "../Core/TidalModels.h"
 #import "../Services/TidalStreamResolver.h"
-#import "TidalDashCache.h"
+#include "../Core/TidalNamespace.h"
+#include "tidal/DashCache.h"
 #include <atomic>
 #include <optional>
 #include <string>
@@ -56,7 +57,7 @@ private:
     // Start a DASH FLAC track before its download finishes: open fb2k's FLAC
     // decoder on the remuxed stream. False when the track cannot be served
     // that way, leaving the caller to wait for the whole blob instead.
-    bool openProgressive(NSString* trackID, JLTidalPlaybackInfo* info, abort_callback& p_abort);
+    bool openProgressive(const DashTrack& dash, JLTidalPlaybackInfo* info, abort_callback& p_abort);
 
     // Seek while still progressive: wait for the whole blob, then hand over
     // to the MP4 demuxer, which can seek anywhere in it.
@@ -77,7 +78,7 @@ private:
     __strong JLTidalTrack* m_trackInfo;
     service_ptr_t<input_decoder> m_decoder;
     // Set while m_decoder reads a download still in flight (openProgressive).
-    __strong JLTidalDashStream* m_dashStream = nil;
+    std::shared_ptr<DashStream> m_dashStream;
     event_logger::ptr m_logger;
     std::atomic<bool> m_abortFlag;
     // Decoded position, so a mid-track re-resolve can seek back to where

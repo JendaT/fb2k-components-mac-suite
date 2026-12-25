@@ -18,7 +18,7 @@
 #include "tidal/LibraryLayout.h"
 #include "tidal/SaveCancelState.h"
 #import "../Services/TidalStreamResolver.h"
-#import "TidalDashCache.h"
+#import "SharedDashCache.h"
 
 using tidal::logInfo;
 using tidal::logError;
@@ -597,11 +597,9 @@ static void splitPinnedTrackKey(NSString *key, NSString **outTrackID,
 
     NSData *audio;
     if (isDASH) {
-        audio = [[JLTidalDashCache shared] blobForTrackID:trackID
-                                                  quality:info.quality
-                                            mediaTemplate:info.dashMediaTemplate
-                                             segmentCount:info.dashSegmentCount
-                                              isCancelled:^BOOL{ return [self shouldStopBatch:seq]; }];
+        const jl::SharedBytes blob = tidal::sharedDashCache().blob(tidal::dashTrack(jl::str(trackID), *info.core),
+                                                                   [&] { return bool([self shouldStopBatch:seq]); });
+        audio = blob ? jl::data(blob) : nil;
     } else if (info.streamURL) {
         audio = [self downloadURL:info.streamURL seq:seq];
     } else {
