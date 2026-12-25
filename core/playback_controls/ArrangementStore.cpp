@@ -197,7 +197,9 @@ Status ArrangementStore::remove(const std::string& id) {
     if (id.empty() || store_->presence(key) != Presence::Present) return noSuch();
     for (const std::string& panelKey : store_->keys(kPanels)) {
         if (store_->getString(panelKey, "") != id) continue;
-        if (!writeText(panelKey, defaultFor(PanelKey{panelKey.substr(kPanels.size())}.slot()).id)) return notStored();
+        if (writeText(panelKey, defaultFor(PanelKey{panelKey.substr(kPanels.size())}.slot()).id)) continue;
+        changed_.notify(id);                                   // those before it have changed
+        return notStored();
     }
     store_->erase(key);
     const bool gone = store_->presence(key) == Presence::Absent;

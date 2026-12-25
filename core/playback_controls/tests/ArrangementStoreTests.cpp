@@ -271,6 +271,18 @@ TEST(failedWrites) {
     CHECK_EQ(s.store->find(id)->spacing, 4.0);
 }
 
+TEST(aDeleteThatStopsHalfwayIsTold) {
+    Setup s;
+    const std::string id = s.store->duplicate(kCompactId, "Mine").value();
+    for (const PanelKey& panel : {kMain, kPane}) CHECK(static_cast<bool>(s.store->choose(panel, id)));
+    std::vector<std::string> heard;
+    const auto token = s.store->changed().add([&](const std::string& changed) { heard.push_back(changed + ":" + s.store->forPanel(kMain).id); });
+    s.settings->readOnly = {kNew + "panel.shell.pane"};
+    CHECK_EQ(kind(s.store->remove(id)), ErrorKind::Failed);
+    CHECK(heard == std::vector<std::string>{id + ":" + kClassicId});
+    CHECK_EQ(s.store->forPanel(kPane).id, id);
+}
+
 TEST(aChoiceEndsTheDefaultOfAFailedImport) {
     Setup s;
     s.settings->unreadable = {kOld};
