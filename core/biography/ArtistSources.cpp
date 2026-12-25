@@ -68,7 +68,7 @@ Result<Json> objectIn(const HttpResponse& response) {
 }
 }
 
-struct ArtistSources::State : std::enable_shared_from_this<State> {
+struct ArtistSources::State {
     using Reply = std::function<void(Result<Json> object, MonoTime took)>;
 
     std::shared_ptr<HttpClient> http;
@@ -77,17 +77,19 @@ struct ArtistSources::State : std::enable_shared_from_this<State> {
     ServiceKeys keys;
     std::shared_ptr<RequestQueue> lastFm, musicBrainz, wikipedia, fanartTv, audioDb;
 
-    // Without an address the request fails when its turn comes.
-    void ask(const Service& service, const std::shared_ptr<RequestQueue>& queue, std::optional<std::string> url, const CancelToken& cancel, Reply done) {
-        queue->post(cancel, [http = http, clock = clock, log = log, service, url = std::move(url), cancel, done = std::move(done)](bool itsTurn) {
-            if (!itsTurn) { done(problem(Problem::Cancelled, kCancelled), {}); return; }
+    // Without an address the request fails when its turn comes. The state is weak, so that nothing more is sent once the owner is gone.
+    static void ask(std::weak_ptr<State> weak, const Service& service, const std::shared_ptr<RequestQueue>& queue, std::optional<std::string> url,
+                    const CancelToken& cancel, Reply done) {
+        queue->post(cancel, [weak = std::move(weak), service, url = std::move(url), cancel, done = std::move(done)](bool itsTurn) {
+            const auto state = weak.lock();
+            if (!itsTurn || !state) { done(problem(Problem::Cancelled, kCancelled), {}); return; }
             if (!url) { done(problem(Problem::NoId, "Malformed MusicBrainz ID"), {}); return; }
             HttpRequest request;
             request.url = *url;
             request.idleTimeout = service.timeout;
             if (service.asksForJson) request.headers = {{"Accept", "application/json"}};
-            const MonoTime start = clock->awake();
-            http->send(std::move(request), cancel, [=](Result<HttpResponse> response) {
+            const MonoTime start = state->clock->awake();
+            state->http->send(std::move(request), cancel, [clock = state->clock, log = state->log, service, cancel, done, start](Result<HttpResponse> response) {
                 const MonoTime took = clock->awake() - start;
                 done(cancel.cancelled() ? problem(Problem::Cancelled, kCancelled) : read(service, *log, took, response), took);
             });
@@ -159,7 +161,7 @@ static Result<Biography> readLastFm(const Json& reply, std::string_view artist, 
 void ArtistSources::lastFmBiography(const std::string& artist, const CancelToken& cancel, Done<Biography> done) {
     const std::string url = queryUrl(kLastFmApiBaseUrl, {{"method", "artist.getinfo"}, {"artist", artist}, {"api_key", state_->keys.lastFm},
                                                          {"format", "json"}, {"autocorrect", "1"}, {"lang", "en"}});
-    state_->ask(kLastFm, state_->lastFm, url, cancel, [clock = state_->clock, artist, done = std::move(done)](Result<Json> reply, MonoTime) {
+    State::ask(state_, kLastFm, state_->lastFm, url, cancel, [clock = state_->clock, artist, done = std::move(done)](Result<Json> reply, MonoTime) {
         done(reply ? readLastFm(reply.value(), artist, clock->wall()) : reply.error());
     });
 }
@@ -168,7 +170,7 @@ void ArtistSources::lookUpArtistId(const std::string& artist, const CancelToken&
     if (artist.empty()) { done(problem(Problem::InvalidReply, "Artist name required")); return; }
     const std::string quoted = "artist:\"" + replaced(replaced(artist, "\\", "\\\\"), "\"", "\\\"") + "\"";
     const std::string url = queryUrl(std::string(kMusicBrainzApiBaseUrl) + "artist", {{"query", quoted}, {"fmt", "json"}, {"limit", "5"}});
-    state_->ask(kMusicBrainz, state_->musicBrainz, url, cancel, [artist, done = std::move(done)](Result<Json> reply, MonoTime) {
+    State::ask(state_, kMusicBrainz, state_->musicBrainz, url, cancel, [artist, done = std::move(done)](Result<Json> reply, MonoTime) {
         if (reply) done(bestMusicBrainzId(reply.value(), artist));
         else done(reply.error());
     });
@@ -177,7 +179,7 @@ void ArtistSources::lookUpArtistId(const std::string& artist, const CancelToken&
 void ArtistSources::lookUpWikidataId(const std::string& mbid, const CancelToken& cancel, Done<std::optional<std::string>> done) {
     if (!isMusicBrainzId(mbid)) { done(problem(Problem::InvalidReply, "Malformed MusicBrainz ID")); return; }
     const std::string base = std::string(kMusicBrainzApiBaseUrl) + "artist/" + url::encode(mbid, url::Allowed::Path);
-    state_->ask(kMusicBrainz, state_->musicBrainz, queryUrl(base, {{"inc", "url-rels"}, {"fmt", "json"}}), cancel,
+    State::ask(state_, kMusicBrainz, state_->musicBrainz, queryUrl(base, {{"inc", "url-rels"}, {"fmt", "json"}}), cancel,
                 [done = std::move(done)](Result<Json> reply, MonoTime) {
         if (reply) done(wikidataId(reply.value()));
         else done(reply.error());
@@ -188,17 +190,18 @@ void ArtistSources::wikipediaText(const std::string& wikidataId, const CancelTok
     if (wikidataId.empty()) { done(problem(Problem::InvalidReply, "Wikidata QID required")); return; }
     const std::string url = queryUrl("https://www.wikidata.org/w/api.php", {{"action", "wbgetentities"}, {"ids", wikidataId}, {"props", "sitelinks"},
                                                                             {"sitefilter", "enwiki"}, {"format", "json"}});
-    // Weak: the client mustn't end within its own callback.
-    state_->ask(kWikipedia, state_->wikipedia, url, cancel, [weak = std::weak_ptr(state_), cancel, done = std::move(done)](Result<Json> reply, MonoTime) {
+    // The state isn't locked in the callback, since the client mustn't end within it. The queue is weak because it holds this callback.
+    State::ask(state_, kWikipedia, state_->wikipedia, url, cancel, [weak = std::weak_ptr(state_), weakQueue = std::weak_ptr(state_->wikipedia), cancel,
+                                                                    done = std::move(done)](Result<Json> reply, MonoTime) {
         if (!reply) { done(reply.error()); return; }
         const auto title = englishTitle(reply.value());
         if (!title) { done(problem(Problem::NotFound, "No English Wikipedia article")); return; }
         const auto article = url::cleanLikeNSURL(std::string(kWikipediaApiBaseUrl) + "page/summary/"
                                                  + url::encode(replaced(*title, " ", "_"), url::Allowed::Path));
         if (!article) { done(problem(Problem::InvalidReply, "Invalid article title")); return; }
-        const auto state = weak.lock();
-        if (!state) { done(problem(Problem::Cancelled, kCancelled)); return; }
-        state->ask(kWikipedia, state->wikipedia, *article, cancel, [done](Result<Json> summary, MonoTime) {
+        const auto queue = weakQueue.lock();
+        if (!queue) { done(problem(Problem::Cancelled, kCancelled)); return; }
+        State::ask(weak, kWikipedia, queue, *article, cancel, [done](Result<Json> summary, MonoTime) {
             if (!summary) { done(summary.error()); return; }
             if (auto text = articleSummary(summary.value())) done(std::move(*text));
             else done(problem(Problem::NotFound, "Article has no usable summary"));
@@ -214,7 +217,7 @@ void ArtistSources::imagesFromFanartTv(const std::string& mbid, const CancelToke
     if (mbid.empty()) { done(problem(Problem::NoId, "MusicBrainz ID required")); return; }
     std::optional<std::string> url;
     if (isMusicBrainzId(mbid)) url = queryUrl(std::string(kFanartTvApiBaseUrl) + url::encode(mbid, url::Allowed::Path), {{"api_key", state_->keys.fanartTv}});
-    state_->ask(kFanartTv, state_->fanartTv, url, cancel, [log = state_->log, done = std::move(done)](Result<Json> reply, MonoTime took) {
+    State::ask(state_, kFanartTv, state_->fanartTv, url, cancel, [log = state_->log, done = std::move(done)](Result<Json> reply, MonoTime took) {
         if (!reply) { done(reply.error()); return; }
         auto images = fanartTvImages(reply.value());
         log->line(std::string(kFanartTv.log) + countOf(images) + " in " + seconds(took));
@@ -241,7 +244,7 @@ static Result<std::vector<ArtistImage>> readAudioDb(const Json& reply, const std
 void ArtistSources::imagesFromAudioDb(const std::string& artist, const CancelToken& cancel, Done<std::vector<ArtistImage>> done) {
     if (artist.empty()) { done(problem(Problem::InvalidReply, "Artist name required")); return; }
     const std::string url = std::string(kAudioDbApiBaseUrl) + state_->keys.audioDb + "/search.php?s=" + url::encode(artist, url::Allowed::Query);
-    state_->ask(kAudioDb, state_->audioDb, url, cancel, [log = state_->log, artist, done = std::move(done)](Result<Json> reply, MonoTime took) {
+    State::ask(state_, kAudioDb, state_->audioDb, url, cancel, [log = state_->log, artist, done = std::move(done)](Result<Json> reply, MonoTime took) {
         if (!reply) { done(reply.error()); return; }
         std::string note;
         auto images = readAudioDb(reply.value(), artist, note);

@@ -17,6 +17,7 @@
 #import "../src/API/SecretConfig.h"
 #import "../src/Core/BiographyCache.h"
 #import "../src/Core/BiographyData.h"
+#import "../src/Core/BiographyFetcher.h"
 #import "Bridge.h"
 #include "biography/BiographyText.h"
 
@@ -52,6 +53,7 @@ static NSString *text(const std::optional<std::string> &value) { return value ? 
 static NSMutableArray<NSDictionary *> *g_replies;    // what the server says, in order
 static NSMutableArray<NSDictionary *> *g_requests;   // what was asked
 static NSURLSessionConfiguration *g_configuration;   // of the last session made
+static NSString *g_cancelAt;                         // the fetcher's request is cancelled when an address with this is asked
 
 @interface RecordedProtocol : NSURLProtocol
 @end
@@ -61,6 +63,7 @@ static NSURLSessionConfiguration *g_configuration;   // of the last session made
 + (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request { return request; }
 - (void)startLoading {
     NSDictionary *reply = @{};
+    if (g_cancelAt && [self.request.URL.absoluteString containsString:g_cancelAt]) [[BiographyFetcher shared] cancelCurrentRequest];
     @synchronized (RecordedProtocol.class) {
         [g_requests addObject:@{@"url": self.request.URL.absoluteString, @"method": self.request.HTTPMethod,
                                 @"accept": [self.request valueForHTTPHeaderField:@"Accept"] ?: @""}];
@@ -352,6 +355,55 @@ static void testDatabase(BOOL record) {
     for (NSString *folder in @[first, g_supportFolder]) [NSFileManager.defaultManager removeItemAtPath:folder error:nil];
 }
 
+#pragma mark - Fetcher
+
+/// The biography, and the number of requests it took.
+static BiographyData *fetched(NSString *artist, NSArray<NSDictionary *> *replies, NSUInteger *requests) {
+    @synchronized (RecordedProtocol.class) {
+        g_replies = [replies mutableCopy];
+        g_requests = [NSMutableArray array];
+    }
+    __block BOOL done = NO;
+    __block BiographyData *result = nil;
+    [[BiographyFetcher shared] fetchBiographyForArtist:artist force:NO completion:^(BiographyData *data, NSError *) {
+        result = data;
+        done = YES;
+    }];
+    NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:60];
+    while (!done && limit.timeIntervalSinceNow > 0) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, true);
+    if (!done) {
+        printf("FAIL no answer from the fetcher\n");
+        exit(1);
+    }
+    @synchronized (RecordedProtocol.class) { *requests = g_requests.count; }
+    return result;
+}
+
+/// A known defect: what was found before the cancelling is stored as if it were all, so the rest isn't asked for until the row is stale.
+static void testCancelledLookupIsStored() {
+    g_supportFolder = newFolder();                                 // the shared fetcher opens its database here
+    NSString *known = @"0a1b2c3d-1111-2222-3333-444455556666";
+    NSDictionary *without = @{@"body": @R"({"artist": {"name": "Quiet Harbour"}})"};
+    NSDictionary *with = @{@"body": [NSString stringWithFormat:@R"({"artist": {"name": "Quiet Harbour", "mbid": "%@"}})", known]};
+    NSDictionary *links = @{@"body": @R"({"relations": [{"type": "wikidata", "url": {"resource": "https://www.wikidata.org/wiki/Q1"}}]})"};
+    struct { NSString *artist, *cancelAt; NSArray *replies; NSString *mbid; } cases[] = {
+        {@"Cancelled at the id", @"musicbrainz.org/ws/2/artist?", @[without], nil},
+        {@"Cancelled at the links", @"inc=url-rels", @[with], known},
+        {@"Cancelled at the text", @"wikidata.org", @[with, links], known}};
+    for (const auto &c : cases) {
+        NSUInteger requests = 0;
+        g_cancelAt = c.cancelAt;
+        BiographyData *first = fetched(c.artist, c.replies, &requests);
+        g_cancelAt = nil;
+        check(first != nil && requests == c.replies.count + 1, [c.artist stringByAppendingString:@": what there is comes without an error"]);
+        BiographyData *again = fetched(c.artist, @[], &requests);
+        check(again != nil && !again.isStale && requests == 0, [c.artist stringByAppendingString:@": the next time nothing is asked"]);
+        check(!again.hasBiography && (again.musicBrainzId == c.mbid || [again.musicBrainzId isEqual:c.mbid]),
+              [c.artist stringByAppendingString:@": and the rest is missing"]);
+    }
+    [NSFileManager.defaultManager removeItemAtPath:g_supportFolder error:nil];
+}
+
 /// Where the shared URL cache of this program would lie.
 static BOOL hasCacheFolder() {
     NSURL *caches = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
@@ -365,6 +417,7 @@ int main(int argc, const char *argv[]) {
         answerAllSessions();
         testRequests();
         testDatabase(record);
+        testCancelledLookupIsStored();
         check(g_configuration != nil && g_configuration.URLCache == nil, @"the sessions have no cache");
         check(hasCacheFolder() == hadCacheFolder, @"no folder appears in the user's caches");
         printf("%s: %d checks, %d failures\n", g_failures == 0 ? "TESTS PASSED" : "TESTS FAILED", g_checks, g_failures);

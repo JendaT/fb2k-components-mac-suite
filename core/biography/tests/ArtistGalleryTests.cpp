@@ -90,6 +90,22 @@ TEST(equal_images_keep_their_order_and_unknown_types_come_last) {
     for (std::size_t i = 0; i < images.size(); ++i) CHECK_EQ(images[i].url, expected[i]);
 }
 
+// Many, since some sorts keep the order of a few by chance.
+TEST(many_equal_images_keep_their_order) {
+    Images images;
+    std::vector<std::string> expected, second;
+    for (int i = 0; i < 60; ++i) {
+        const bool liked = i % 3 == 0;
+        images.push_back(image("http://t/" + std::to_string(i), ArtistImageType::Background, BiographySource::FanartTv, liked ? 7 : 2));
+        (liked ? expected : second).push_back(images.back().url);
+    }
+    expected.insert(expected.end(), second.begin(), second.end());
+    sortByPreference(images);
+    std::vector<std::string> order;
+    for (const ArtistImage& i : images) order.push_back(i.url);
+    CHECK(order == expected);
+}
+
 TEST(random_galleries_are_in_order) {
     const BiographySource sources[] = {BiographySource::FanartTv, BiographySource::AudioDb, BiographySource::Deezer, BiographySource::LastFm};
     for (int round = 0; round < 300; ++round) {

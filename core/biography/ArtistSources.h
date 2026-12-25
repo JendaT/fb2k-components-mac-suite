@@ -11,6 +11,7 @@ struct ServiceKeys { std::string lastFm, fanartTv, audioDb; };
 enum class Problem { Other, Network, InvalidReply, NotFound, RateLimited, Cancelled, Timeout, OtherArtist, NoId };
 
 // Asks the six services. Done is called once: at once if there is nothing to ask for, else on any thread.
+// When this is destroyed, what has been sent goes on, and what still waits ends as Cancelled when its turn comes.
 class ArtistSources {
 public:
     template <class T> using Done = std::function<void(Result<T>)>;

@@ -281,6 +281,29 @@ TEST(sources_that_are_gone_before_the_second_request) {
     CHECK_EQ(cancelled, 1);
 }
 
+TEST(sources_that_are_gone_send_nothing_more) {
+    const auto clock = std::make_shared<ManualClock>();
+    ManualExecutor executor(clock);
+    const auto http = std::make_shared<FakeHttp>();
+    int answered = 0, cancelled = 0;
+    {
+        ArtistSources sources(http, executor, clock, std::make_shared<Lines>(), {});
+        for (int i = 0; i < 9; ++i)
+            sources.imagesFromFanartTv(kId, {}, [&](const Result<std::vector<ArtistImage>>& r) {
+                ++answered;
+                cancelled += !r && r.error().kind == ErrorKind::Cancelled;
+            });
+        executor.runAll();
+        CHECK_EQ(http->requests().size(), 5);
+    }
+    for (int i = 0; i < 50; ++i) { executor.advance(Millis(100)); executor.runAll(); }
+    CHECK_EQ(http->requests().size(), 5);
+    CHECK_EQ(cancelled, 4);
+    http->deliverAll();                                            // those that were sent are answered as ever
+    CHECK_EQ(answered, 9);
+    CHECK_EQ(cancelled, 4);
+}
+
 // ---- Nothing to ask for: answered at once
 
 TEST(without_a_name) {
