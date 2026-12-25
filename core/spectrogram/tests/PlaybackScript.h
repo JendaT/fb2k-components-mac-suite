@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 // A foobar2000 that plays an invented signal, and what the tests of the window reader and of a playing panel do with it.
@@ -20,6 +21,7 @@ struct FakePlayback {
     int frameError = 0;              // frames a chunk has more or fewer than asked for
     bool floats = false;             // samples as float instead of double
     bool noStreams = false;
+    bool failNext = false;           // the next chunk asked for
     std::string trace;
 
     // Multiples of 1/1024, so that every platform computes the same mixes of them.
@@ -32,6 +34,13 @@ struct FakePlayback {
     bool now(double& into) {
         if (playing && hasTime) into = time;
         return playing && hasTime;
+    }
+    bool failsOnce(double from, double length) {
+        if (!std::exchange(failNext, false)) return false;
+        char text[80];
+        std::snprintf(text, sizeof text, "%.7g+%.7g!", from, length);
+        note(text);
+        return true;
     }
     bool chunk(double from, double length, std::vector<double>& into, std::size_t& frames) {
         char text[80];
@@ -103,6 +112,23 @@ template <class Reader> std::string readerScript(Reader& reader, FakePlayback& p
     p.playing = true;
     return out;
 }
+
+// One failed call past the first window, and what is read after it.
+template <class Reader> std::string failureScript(Reader& reader, FakePlayback& p) {
+    std::string out;
+    std::vector<float> samples;
+    p.time = 10;
+    for (const bool fails : {false, true, false, false}) {
+        p.trace.clear();
+        p.failNext = fails;
+        out += reader.read(9, 1024, 0, samples) ? "read:" : "refused:";
+        out += p.trace + "\n";
+    }
+    return out;
+}
+// Refused without another try, and the windows stay centred: 9 less half of 1024 samples at 44100 Hz.
+inline constexpr const char* kAfterFailure = "read: stream 8.98839+0.02321995\nrefused: 8.98839+0.02321995!\n"
+                                             "read: 8.98839+0.02321995\nread: 8.98839+0.02321995\n";
 
 // Panel: tick(host), leave(), enter(), hide(), freeze(), scrollSpeed(pt/s), fftSize(n), channel(n), picture(rows, columns per point),
 // and std::string took(): what the picture was told since the last call.

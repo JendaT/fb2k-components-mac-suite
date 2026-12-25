@@ -24,11 +24,11 @@ template <class Sample> void mix(const Sample* src, std::size_t channels, std::s
 }
 }
 
-bool WindowReader::fetch(double start, double length, AudioBlock& block) {
+AudioSource::Got WindowReader::fetch(double start, double length, AudioBlock& block) {
     // Stream time starts at 0 on playback start and seek; clip the part of
     // the window that reaches before it.
     if (start < 0.0) { length += start; start = 0.0; }
-    if (length <= 0.0) return false;
+    if (length <= 0.0) return AudioSource::Got::NotThere;
     return _source->read(start, length, block);
 }
 
@@ -39,17 +39,18 @@ bool WindowReader::read(double time, int count, int channel, std::vector<float>&
         _lookahead = true;
     }
 
+    using Got = AudioSource::Got;
     AudioBlock block;
     const double length = static_cast<double>(count) / _sampleRate;
-    bool ok = _lookahead && fetch(time - 0.5 * length, length, block);
-    if (!ok) {
+    Got got = _lookahead ? fetch(time - 0.5 * length, length, block) : Got::NotThere;
+    if (got == Got::NotThere) {
         // Fall back to a window ending at `time` (the display then lags
         // by half a window). Sticky once playback is past its first
         // window, so columns do not alternate between the two alignments.
-        ok = fetch(time - length, length, block);
-        if (ok && _lookahead && time > length) _lookahead = false;
+        got = fetch(time - length, length, block);
+        if (got == Got::Audio && _lookahead && time > length) _lookahead = false;
     }
-    if (!ok || block.channels == 0 || block.frames == 0 || block.rate <= 0) return false;
+    if (got != Got::Audio || block.channels == 0 || block.frames == 0 || block.rate <= 0) return false;
 
     if (block.rate != _sampleRate) {
         _sampleRate = block.rate;

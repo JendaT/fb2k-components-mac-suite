@@ -23,9 +23,10 @@ public:
         double time = 0;
         return open() && _playback.now(time) ? std::optional(time) : std::nullopt;
     }
-    bool read(double from, double length, AudioBlock& into) override {
+    Got read(double from, double length, AudioBlock& into) override {
         std::size_t frames = 0;
-        if (!open() || !_playback.chunk(from, length, _samples, frames)) return false;
+        if (_playback.failsOnce(from, length)) return Got::Failed;
+        if (!open() || !_playback.chunk(from, length, _samples, frames)) return Got::NotThere;
         into.channels = _playback.channels;
         into.frames = frames;
         into.rate = _playback.rate;
@@ -34,7 +35,7 @@ public:
             _floats.assign(_samples.begin(), _samples.end());
             into.samples = std::span<const float>(_floats);
         }
-        return true;
+        return Got::Audio;
     }
 
 private:

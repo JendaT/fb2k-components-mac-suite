@@ -30,6 +30,10 @@ public:
     service_ptr_t(T* object = nullptr) : _object(object) {}
     bool is_valid() const { return _object != nullptr; }
     T* operator->() const { return _object; }
+    void release() {
+        if constexpr (requires(T& object) { object.released(); }) if (_object) _object->released();
+        _object = nullptr;
+    }
 private:
     T* _object;
 };
@@ -63,6 +67,15 @@ public:
     virtual const char* get_name() = 0;
     virtual GUID get_guid() = 0;
     virtual GUID get_parent_guid() = 0;
+};
+
+class playback_control {
+public:
+    virtual ~playback_control() = default;
+    virtual bool is_playing() = 0;
+    virtual bool is_paused() = 0;
+    static service_ptr_t<playback_control> get() { return current; }
+    static inline playback_control* current = nullptr;   // set by a test that plays something
 };
 
 class ui_control {
