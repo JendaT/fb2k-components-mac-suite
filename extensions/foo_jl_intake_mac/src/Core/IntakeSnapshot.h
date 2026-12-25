@@ -65,7 +65,7 @@
 #include "intake/IntakeDecorationMap.h"
 #include "IntakeNames.h"
 #include "intake/IntakePathMap.h"
-#include "IntakeSidecarMembers.h"
+#include "intake/IntakeSidecarMembers.h"
 #include "intake/IntakeStatusModel.h"
 
 namespace intake JL_HIDDEN {

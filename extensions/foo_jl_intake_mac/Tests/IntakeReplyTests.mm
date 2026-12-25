@@ -11,7 +11,7 @@
 // TEST_DEPS: src/Core/IntakeActionTable.mm src/Core/IntakeMutationResult.mm
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeExecutePlan.mm src/Core/IntakeGcPlan.mm
-// TEST_DEPS: src/Core/IntakeSidecarMembers.mm src/Core/IntakeSwapPlanner.mm
+// TEST_DEPS: src/Core/IntakeSwapPlanner.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm src/Core/IntakePathChecks.mm
 //
 

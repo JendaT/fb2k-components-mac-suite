@@ -19,7 +19,6 @@
 //  volume-form rule, a skip, the link form) and the Delete census
 //  decision. Synthetic paths only.
 //
-// TEST_DEPS: src/Core/IntakeSidecarMembers.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //
@@ -28,7 +27,7 @@
 
 #include "intake/IntakeMountAliases.h"
 #include "intake/IntakePath.h"
-#include "../src/Core/IntakeSidecarMembers.h"
+#include "intake/IntakeSidecarMembers.h"
 #include "intake/IntakeStatusModel.h"
 #include "../src/Core/IntakeSwapPlanner.h"
 #include "intake/IntakeWatchSet.h"

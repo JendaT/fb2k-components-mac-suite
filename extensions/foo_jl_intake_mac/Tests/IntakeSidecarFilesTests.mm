@@ -5,7 +5,6 @@
 //  The Mac's file access for sidecars on real folders, and which errno says
 //  that a share is gone. IntakeSidecarMembersTests has the rest.
 //
-// TEST_DEPS: src/Core/IntakeSidecarMembers.mm
 //
 // Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //

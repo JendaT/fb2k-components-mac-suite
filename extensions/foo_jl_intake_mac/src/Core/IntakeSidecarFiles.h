@@ -11,7 +11,7 @@
 #pragma once
 
 #include "IntakeNames.h"
-#include "IntakeSidecarMembers.h"
+#include "intake/IntakeSidecarMembers.h"
 
 namespace intake JL_HIDDEN {
 

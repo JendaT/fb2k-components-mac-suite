@@ -1,6 +1,6 @@
 //
-//  IntakeSidecarMembersTests.mm
-//  foo_jl_intake_mac
+//  IntakeSidecarMembersTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeSidecarMembers: sidecar parsing, the CLI's safe
 //  relative path rule, round-trip economy (one listing per shared directory,
@@ -9,17 +9,12 @@
 //  (cancel, deadline, an unreachable share), and the POSIX access against a
 //  temp directory. Synthetic names only.
 //
-// TEST_DEPS: src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
-//
-
-#import <Foundation/Foundation.h>
 
 #include "intake/IntakeDecorationMap.h"
 #include "intake/IntakePath.h"
-#include "../src/Core/IntakeSidecarMembers.h"
+#include "intake/IntakeSidecarMembers.h"
 #include "intake/IntakeStatusModel.h"
-#include "TestHarness.h"
+#include "intake/tests/Suite.h"
 
 #include <atomic>
 #include <chrono>
@@ -31,7 +26,7 @@
 #include <unordered_map>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
 using jl::Error;
 using jl::ErrorKind;
 
@@ -589,15 +584,12 @@ static void testIncremental() {
     CHECK(stats.directoriesReused == 0 && stats.directoriesListed == 3, "reuse off: a full listing");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testNamesAndPaths();
-        testParse();
-        testEconomy();
-        testRetryAndPrevious();
-        testStop();
-        testSpellings();
-        testIncremental();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testNamesAndPaths();
+    testParse();
+    testEconomy();
+    testRetryAndPrevious();
+    testStop();
+    testSpellings();
+    testIncremental();
 }

@@ -1,9 +1,9 @@
 //
-//  IntakeSidecarMembers.mm
+//  IntakeSidecarMembers.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeSidecarMembers.h"
+#include "intake/IntakeSidecarMembers.h"
 
 #include "intake/IntakeJson.h"
 #include "intake/IntakeLog.h"
@@ -11,7 +11,7 @@
 
 #include <unordered_set>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -321,4 +321,4 @@ MemberTable loadMembers(const std::vector<IntakeRecord> &records,
     return table;
 }
 
-} // namespace intake
+JL_COMPONENT_END

@@ -71,7 +71,7 @@
 
 #include "intake/IntakeMountAliases.h"
 #include "IntakeNames.h"
-#include "IntakeSidecarMembers.h"
+#include "intake/IntakeSidecarMembers.h"
 #include "intake/IntakeStatusModel.h"
 #include "intake/IntakePlacedFiles.h"
 

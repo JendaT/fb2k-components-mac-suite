@@ -20,7 +20,6 @@
 //  Synthetic paths and ids only.
 //
 // TEST_DEPS: src/Core/IntakeView.mm src/Core/IntakeSnapshot.mm
-// TEST_DEPS: src/Core/IntakeSidecarMembers.mm
 // TEST_DEPS: src/Core/IntakeSwapPlanner.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm

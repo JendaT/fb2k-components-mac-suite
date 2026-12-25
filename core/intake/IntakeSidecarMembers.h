@@ -82,6 +82,8 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -91,10 +93,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include "IntakeNames.h"
 #include "intake/IntakeStatusModel.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // The file access the load needs, injectable for tests. Implementations
 // must not follow up with any other filesystem call (no stat).
@@ -206,4 +207,4 @@ MemberTable loadMembers(const std::vector<IntakeRecord> &records,
                         const MemberLoadLimits &limits = MemberLoadLimits(),
                         const MemberReuse &reuse = MemberReuse());
 
-} // namespace intake
+JL_COMPONENT_END

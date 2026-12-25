@@ -9,7 +9,6 @@
 //  lookups of the tree's real file paths. Also prints the time of 5,000
 //  lookups over 2,000 roots (printed, not asserted). Synthetic names only.
 //
-// TEST_DEPS: src/Core/IntakeSidecarMembers.mm
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
