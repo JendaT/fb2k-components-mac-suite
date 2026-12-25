@@ -22,6 +22,7 @@ static CFAbsoluteTime standingTime() { return g_now; }
 #define CFAbsoluteTimeGetCurrent standingTime
 #include "../src/UI/WaveformSeekbarView.mm"
 #undef CFAbsoluteTimeGetCurrent
+[[maybe_unused]] static const bool g_measures = (fakeservices::text = jl::makeTextMeasurer()) != nullptr;
 
 struct StandingClock final : jl::Clock {
     jl::WallTime wall() const override { return jl::fromUnixSeconds(g_now + NSTimeIntervalSince1970); }
@@ -45,10 +46,10 @@ int outputBufferMs() { return 0; }
 }
 
 @interface WaveformSeekbarView (Reference)
-- (const jl::wave_seekbar::MixerController &)mixer;
+- (jl::wave_seekbar::SeekbarScene &)scene;
 @end
 @implementation WaveformSeekbarView (Reference)
-- (const jl::wave_seekbar::MixerController &)mixer { return *_mixer; }
+- (jl::wave_seekbar::SeekbarScene &)scene { return *_scene; }
 @end
 
 // A pointer event without a window

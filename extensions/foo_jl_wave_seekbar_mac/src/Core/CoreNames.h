@@ -31,7 +31,6 @@
 
 namespace waveseek {
 using namespace jl::wave_seekbar;
-namespace fx { using namespace jl::wave_seekbar::fx; }     // CursorEffectPainter.h adds to it
 }
 using jl::wave_seekbar::LoudnessSummary;
 using jl::wave_seekbar::WaveformData;

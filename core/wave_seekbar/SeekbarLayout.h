@@ -90,7 +90,6 @@ public:
     Font bold() const { return { FontRole::Monospaced, _points, 700 }; }
     Size of(std::string_view text, const Font &font);
     Size of(std::string_view text) { return of(text, regular()); }
-    double startOf(std::string_view text, const Font &font, std::size_t offset) { return _measurer->span(text, font, 0, offset).width; }
 
 private:
     static constexpr std::size_t kMostKept = 256;       // times and values come and go

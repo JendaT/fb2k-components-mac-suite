@@ -19,7 +19,7 @@
 //  then from a commit that passed on the old one.
 //
 // TEST_SDK: yes
-// TEST_DEPS: src/Core/WaveformData.cpp src/Core/ColumnAggregator.cpp src/Core/ThemeTokens.cpp src/Core/TrackAnalyzer.cpp src/UI/CursorEffectPainter.mm ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm
+// TEST_DEPS: src/UI/SeekbarPainter.mm ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacText.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacCanvas.mm
 // TEST_LIBS: -framework Cocoa -framework QuartzCore -framework Accelerate -framework ImageIO -lz
 //
 
@@ -81,34 +81,33 @@ std::string shortKey(const char *key) {
     return full.substr(prefix.size());
 }
 
-// The view's fields a setting decides, and the mixer's two
-const char *const kState[] = {
-    "_style", "_mono", "_split", "_shadePlayedPortion", "_playedDimming", "_cursorEffect", "_bpmSync",
-    "_showCursorTime", "_gradientBands", "_tintStrength", "_showReadout", "_readoutPosition", "_summaryMode",
-    "_showClipMarkers", "_clipMarkerOpacity", "_textScale", "_showTimeRuler", "_showLevelScale", "_glassBackground",
-    "_zoomEnabled", "_phraseMarkers", "_phraseLength", "_phraseBreakColours", "_phraseFollowGrid", "_controlsMode",
-    "_followMode", "_beatSize", "_snapToBeat",
-};
-
+// What the settings decide, by the names it was recorded with
 std::vector<std::string> stateOf(ReferenceView *view) {
+    const config::SeekbarSettings &s = [view scene].options();
+    const double text = s.textSize;
+    const std::pair<const char *, double> values[] = {
+        { "style", s.style }, { "mono", s.mono }, { "split", s.split }, { "shadePlayedPortion", s.shadePlayed },
+        { "playedDimming", s.playedDimming }, { "cursorEffect", s.cursorEffect }, { "bpmSync", s.bpmSync },
+        { "showCursorTime", s.cursorTime }, { "gradientBands", s.gradientBands }, { "tintStrength", s.bodyTintStrength },
+        { "showReadout", s.hoverReadout }, { "readoutPosition", s.readoutPosition }, { "summaryMode", s.summaryMode },
+        { "showClipMarkers", s.clipMarkers }, { "clipMarkerOpacity", s.clipMarkerOpacity }, { "textScale", text / 10.0 },
+        { "showTimeRuler", s.timeRuler }, { "showLevelScale", s.levelScale }, { "glassBackground", s.glassBackground },
+        { "zoomEnabled", s.zoomEnabled }, { "phraseMarkers", s.phraseMarkers }, { "phraseLength", s.phraseLength },
+        { "phraseBreakColours", s.phraseBreakColours }, { "phraseFollowGrid", s.phraseFollowGrid },
+        { "controlsMode", s.controlsMode }, { "followMode", s.zoomFollow }, { "beatSize", [view scene].mixer().beatSize() },
+        { "snapToBeat", [view scene].mixer().snap() },
+        { "overlayFont", text }, { "overlayBoldFont", text }, { "chipFont", text },
+    };
     std::vector<std::string> out;
-    for (const char *name : kState) {
-        const double v = !std::strcmp(name, "_beatSize") ? [view mixer].beatSize()
-            : !std::strcmp(name, "_snapToBeat")          ? [view mixer].snap()
-                                                         : [[view valueForKey:@(name)] doubleValue];
-        char text[96];
-        std::snprintf(text, sizeof text, "%s=%.9g", name + 1, v);
-        out.push_back(text);
+    char line[96];
+    for (const auto &[name, value] : values) {
+        std::snprintf(line, sizeof line, "%s=%.9g", name, value);
+        out.push_back(line);
     }
-    char text[96];
-    for (const char *name : { "_overlayFont", "_overlayBoldFont", "_chipFont" }) {
-        std::snprintf(text, sizeof text, "%s=%g", name + 1, ((NSFont *)[view valueForKey:@(name)]).pointSize);
-        out.push_back(text);
-    }
-    std::snprintf(text, sizeof text, "waveform=%08X", JLARGBFromColor(view.waveformColor));
-    out.push_back(text);
-    std::snprintf(text, sizeof text, "background=%08X", JLARGBFromColor(view.backgroundColor));
-    out.push_back(text);
+    std::snprintf(line, sizeof line, "waveform=%08X", [view scene].colours().wave);
+    out.push_back(line);
+    std::snprintf(line, sizeof line, "background=%08X", [view scene].colours().background);
+    out.push_back(line);
     return out;
 }
 
@@ -116,7 +115,7 @@ ReferenceView *makeView(CGFloat width, CGFloat height, CGFloat scale, bool dark)
     ReferenceView *view = [[ReferenceView alloc] initWithFrame:NSMakeRect(0, 0, width, height)];
     view.screenScale = scale;
     view.appearance = [NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua];
-    [view updateColorsForAppearance];
+    [view scene].reloadColours();
     return view;
 }
 
@@ -547,7 +546,7 @@ void testImages(const Track &track) {
     [loop mouseMoved:eventAt(530, 14)];     // on Loop
     [loop mouseDown:eventAt(530, 14)];
     [loop mouseUp:eventAt(530, 14)];
-    CHECK([loop mixer].loop().active(), "a loop is set");
+    CHECK([loop scene].mixer().loop().active(), "a loop is set");
     [loop mouseExited:eventAt(0, 0)];
     [loop setFrameSize:NSMakeSize(150, 90)];
     compare("loop", loop);

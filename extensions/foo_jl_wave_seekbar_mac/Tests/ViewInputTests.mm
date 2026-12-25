@@ -11,7 +11,7 @@
 //  WAVESEEK_RECORD=1 build/tests/ViewInputTests records anew.
 //
 // TEST_SDK: yes
-// TEST_DEPS: src/Core/WaveformData.cpp src/Core/ColumnAggregator.cpp src/Core/ThemeTokens.cpp src/Core/TrackAnalyzer.cpp src/UI/CursorEffectPainter.mm ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm
+// TEST_DEPS: src/UI/SeekbarPainter.mm ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacText.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacCanvas.mm
 // TEST_LIBS: -framework Cocoa -framework QuartzCore -framework Accelerate -framework ImageIO -lz
 //
 
@@ -249,7 +249,7 @@ void testLoopDrag(Subject &s) {
     for (double x = 520; x < 580; x += 2) {     // Loop is left of the cog
         const size_t before = g_log.size();
         s.click(x, 14);
-        if (s.view.mixer.loop().active()) { loopButton = x; break; }
+        if (s.view.scene.mixer().loop().active()) { loopButton = x; break; }
         (void)before;
     }
     note(" loop on by the button at %g", loopButton);
@@ -257,7 +257,7 @@ void testLoopDrag(Subject &s) {
     s.press(245, 70);
     for (double x : { 260.0, 300.0, 599.0, 180.0 }) s.drag(x, 70);
     [s.view mouseUp:Subject::at(180, 70)];
-    note(" loop %.6f-%.6f", s.view.mixer.loop().start, s.view.mixer.loop().end);
+    note(" loop %.6f-%.6f", s.view.scene.mixer().loop().start, s.view.scene.mixer().loop().end);
     g_flags = 0;
     note(" with Snap, a drag");
     s.press(100, 70);

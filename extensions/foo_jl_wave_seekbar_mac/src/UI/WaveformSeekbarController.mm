@@ -575,26 +575,9 @@ static const int kAnalysisMaxRetries = 1;
                 [self.waveformView followLoopAt:position];
                 position = [self.waveformView displayedTimeFor:position];
                 if (!self.view.window || self.view.isHiddenOrHasHiddenAncestor) return;
-                if (self.waveformView.trackDuration > 0) {
-                    double newPos = position / self.waveformView.trackDuration;
-
-                    // Redraw once the cursor moves at least a quarter pixel (of
-                    // the zoomed waveform), or the time chip reaches the next second
-                    CGFloat viewWidth = self.waveformView.bounds.size.width;
-                    double threshold = waveseek::positionRedrawThreshold(viewWidth) / self.waveformView.zoomFactor;
-                    const double oldTime = self.waveformView.playbackPosition * self.waveformView.trackDuration;
-                    const bool nextSecond = self.waveformView.showCursorTime &&
-                                            std::floor(position) != std::floor(oldTime);
-
-                    // Animated cursor effects need continuous redraw to stay smooth
-                    const BOOL animatedEffect = self.waveformView.shadePlayedPortion &&
-                                                self.waveformView.playedDimming > 0 &&
-                                                waveform_config::cursorEffectAnimates((int)self.waveformView.cursorEffect);
-
-                    if (animatedEffect || nextSecond || fabs(newPos - self.waveformView.playbackPosition) > threshold) {
-                        self.waveformView.playbackPosition = newPos;
-                        [self.waveformView refreshDisplay];
-                    }
+                if ([self.waveformView changesAt:position]) {
+                    self.waveformView.playbackPosition = position / self.waveformView.trackDuration;
+                    [self.waveformView refreshDisplay];
                 }
             }
         } catch (...) {

@@ -131,7 +131,6 @@ void testSizes() {
     CHECK(measurer->measured == 3, "again in another size");
     for (int i = 0; i < 1000; ++i) (void)sizes.of(std::to_string(i));
     CHECK(sizes.of("999").w == 18, "still right after many");
-    CHECK(sizes.startOf("ab·cd", sizes.regular(), 4) == 18, "where the rest of a line starts");
 }
 
 }  // namespace

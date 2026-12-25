@@ -39,46 +39,20 @@ typedef struct WaveformDetail WaveformDetail;
 - (double)waveformSeekbarViewPlaybackTime:(WaveformSeekbarView *)view;
 @end
 
-// The values are waveform_config::CursorEffect's
-typedef NS_ENUM(NSInteger, WaveformCursorEffect) {
-    WaveformCursorEffectNone = 0,           // Sharp transition
-    WaveformCursorEffectGradient = 1,       // Fade gradient at edge
-    WaveformCursorEffectGlow = 2,           // Bloom from the cursor line, pulsing
-    WaveformCursorEffectScanline = 3,       // Multiple thin vertical lines
-    WaveformCursorEffectPulse = 4,          // Breathing played area
-    // 5 was Trail, retired: a stored 5 loads as Gradient
-    WaveformCursorEffectShimmer = 6,        // Oscillating brightness bands
-    WaveformCursorEffectParticles = 7,      // Sparks off the waveform (experimental)
-    WaveformCursorEffectFirewall = 8,       // Flames standing on the cursor (experimental)
-    WaveformCursorEffectEarthcrusher = 9    // Jagged cursor, scorched cracks behind it (experimental)
-};
-
 @interface WaveformSeekbarView : NSView
 
 // Delegate for context menu events
 @property (nonatomic, weak, nullable) id<WaveformSeekbarViewDelegate> delegate;
 
-// Display properties
-@property (nonatomic, assign) BOOL shadePlayedPortion;
-@property (nonatomic, assign) CGFloat playedDimming;     // 0.0 to 1.0 (dimming opacity for played portion)
-@property (nonatomic, assign) WaveformCursorEffect cursorEffect;
-@property (nonatomic, assign) BOOL bpmSync;              // Sync cursor animations to BPM
-@property (nonatomic, assign) double trackBpm;           // Current track's BPM (0 if unknown)
-@property (nonatomic, assign) BOOL showCursorTime;       // elapsed time chip beside the cursor
-@property (nonatomic, assign) BOOL glassBackground;      // Skip background fill so blur behind shows through (the stored setting)
-
 // Playback state
 @property (nonatomic, assign) double playbackPosition;    // 0.0 to 1.0
 @property (nonatomic, assign) double trackDuration;       // in seconds
+@property (nonatomic, assign) double trackBpm;            // of its BPM tag, 0 if unknown
 @property (nonatomic, assign, getter=isPlaying) BOOL playing;
 @property (nonatomic, assign, getter=isAnalyzing) BOOL analyzing;  // Shows "Analyzing..." message
 
 // Zoom: 1 shows the whole track; wheel, trackpad scroll and pinch change it
 @property (nonatomic, readonly) double zoomFactor;
-
-// Colors (automatically switch based on appearance)
-@property (nonatomic, strong) NSColor *waveformColor;
-@property (nonatomic, strong) NSColor *backgroundColor;
 
 // Waveform data (const pointer to C++ struct, not owned)
 @property (nonatomic, nullable, assign) const WaveformData *waveformData;
@@ -87,6 +61,9 @@ typedef NS_ENUM(NSInteger, WaveformCursorEffect) {
 @property (nonatomic, nullable, assign) const WaveformDetail *waveformDetail;
 // The track's beat grid from BPM Analyzer, for phrase markers (not owned)
 @property (nonatomic, nullable, assign) const jl::wave_seekbar::PhraseGrid *phraseGrid;
+
+// Whether a frame at this position, in seconds, would look different
+- (BOOL)changesAt:(double)seconds;
 
 // A beat loop, if one is on: called with the playback position at every
 // position check while playing; seeks back to the loop's start on time
@@ -102,7 +79,7 @@ typedef NS_ENUM(NSInteger, WaveformCursorEffect) {
 - (void)positionChecksStopped;
 
 #ifdef __cplusplus
-// How a host shows the seekbar (Core/ShellHostParams.h): transparent, the
+// How a host shows the seekbar (core's SlotPresentation.h): transparent, the
 // corner radius, and the ruler, gutter, margins and wheel over the settings.
 // Set once by the controller in a JL Shell slot, before the first draw;
 // never saved, and reloadSettings leaves it alone. Classic until set.

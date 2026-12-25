@@ -6,8 +6,8 @@
 //  hashing and noise, Glow's falloff, the level envelope Particles burst
 //  from, the sparks themselves (a pure function of the playback time),
 //  Firewall's heat field and its row of fires, Earthcrusher's colours,
-//  crack tile and jagged line. No drawing: CursorEffectPainter turns these
-//  into CoreGraphics. Header-only (with ThemeTokens.cpp), tested standalone.
+//  crack tile and jagged line. No drawing: CursorEffectModel turns these
+//  into what a painter draws. Header-only (with ThemeTokens.cpp), tested standalone.
 //
 
 #pragma once

@@ -10,7 +10,7 @@
 //  WAVESEEK_RECORD=1 build/tests/MixerReferenceTests records anew.
 //
 // TEST_SDK: yes
-// TEST_DEPS: src/Core/WaveformData.cpp src/Core/ColumnAggregator.cpp src/Core/ThemeTokens.cpp src/Core/TrackAnalyzer.cpp src/UI/CursorEffectPainter.mm ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm
+// TEST_DEPS: src/UI/SeekbarPainter.mm ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacText.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacCanvas.mm
 // TEST_LIBS: -framework Cocoa -framework QuartzCore -framework Accelerate -framework ImageIO -lz
 //
 
@@ -70,26 +70,26 @@ static NSEventModifierFlags g_flags = 0;
 - (double)waveformSeekbarViewPlaybackTime:(WaveformSeekbarView *)view { return g_bench->position(); }
 @end
 
+using jl::wave_seekbar::BarControl;
+using jl::wave_seekbar::MixerController;
+using jl::wave_seekbar::SeekbarScene;
+
 @interface WaveformSeekbarView (Bench)
-- (std::string)benchState;
-- (waveseek::ZoomRange)benchZoom;
-- (void)benchJump:(int)beats movingLoop:(bool)option;   // as many as the size menu doesn't have
+- (SeekbarScene &)scene;
 @end
 @implementation WaveformSeekbarView (Bench)
-- (std::string)benchState {
-    std::string out = "size " + std::to_string(_mixer->beatSize()) + (_mixer->snap() ? " snap" : "");
+- (SeekbarScene &)scene { return *_scene; }
+@end
+
+static std::string benchState(const MixerController &mixer) {
+    std::string out = "size " + std::to_string(mixer.beatSize()) + (mixer.snap() ? " snap" : "");
     const auto text = [](const waveseek::BeatLoop &loop) {
         return mixerbench::Bench::number(loop.start) + "-" + mixerbench::Bench::number(loop.end) + " #" + std::to_string(loop.firstBeat);
     };
-    if (_mixer->loop().active()) out += " loop " + text(_mixer->loop());
-    if (_mixer->loopDragging()) out += " drag " + text(_mixer->shownLoop());
+    if (mixer.loop().active()) out += " loop " + text(mixer.loop());
+    if (mixer.loopDragging()) out += " drag " + text(mixer.shownLoop());
     return out;
 }
-- (waveseek::ZoomRange)benchZoom { return _zoom; }
-- (void)benchJump:(int)beats movingLoop:(bool)option {
-    _mixer->jump(beats, option);
-}
-@end
 
 namespace {
 
@@ -138,7 +138,7 @@ public:
             _delegate = [MixerDelegate new];
             _view = [[WaveformSeekbarView alloc] initWithFrame:NSMakeRect(0, 0, width, 90)];
             _view.delegate = _delegate;
-            CHECK([_view waveformRect].size.width == width && [_view waveformRect].origin.x == 0, "the waveform is as wide as the view");
+            CHECK([_view scene].waveformRect().w == width && [_view scene].waveformRect().x == 0, "the waveform is as wide as the view");
         }
     }
     ~ViewSeekbar() override {
@@ -187,31 +187,29 @@ public:
         g_flags = option ? NSEventModifierFlagOption : 0;
         @autoreleasepool {
             switch (beats) {
-                case 32: press(BarControlForward32); break;
-                case 16: press(BarControlForward16); break;
-                case -32: press(BarControlBack32); break;
-                case -16: press(BarControlBack16); break;
-                default: [_view benchJump:beats movingLoop:option];
+                case 32: press(BarControl::Forward32); break;
+                case 16: press(BarControl::Forward16); break;
+                case -32: press(BarControl::Back32); break;
+                case -16: press(BarControl::Back16); break;
+                default: [_view scene].mixer().jump(beats, option);    // as many as the size menu doesn't have
             }
         }
         g_flags = 0;
     }
     void size(int beats) override {
         @autoreleasepool {
-            NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@"" action:nil keyEquivalent:@""];
-            item.tag = beats;
-            [_view sizeChosen:item];
+            [_view scene].mixer().chooseSize(beats);
             CHECK(config::settingsStore().getInt(config::kKeyBeatSize, 0) == beats, "the size is stored");
         }
     }
-    void loop() override { @autoreleasepool { press(BarControlLoop); } }
+    void loop() override { @autoreleasepool { press(BarControl::Loop); } }
     void snap() override {
         const bool on = config::settingsStore().getBool(config::kKeySnapToBeat, false);
-        @autoreleasepool { press(BarControlSnap); }
+        @autoreleasepool { press(BarControl::Snap); }
         CHECK(config::settingsStore().getBool(config::kKeySnapToBeat, on) != on, "Snap is stored");
     }
     double cursor() override { return _view.playbackPosition * mixerbench::kDuration; }
-    std::string state() override { return _state ? _state(_view) : [_view benchState]; }
+    std::string state() override { return _state ? _state(_view) : benchState([_view scene].mixer()); }
 
     WaveformSeekbarView *view() { return _view; }
     std::function<std::string(WaveformSeekbarView *)> _state;
@@ -219,9 +217,7 @@ public:
 private:
     static void store(const char *key, int64_t value) { config::settingsStore().setInt(key, value); }
     void press(BarControl control) {
-        BarSegment segment;
-        segment.control = control;
-        [_view performBarControl:segment];
+        [_view scene].perform({ .control = control });
     }
 
     WaveformSeekbarView *_view;
@@ -273,7 +269,7 @@ void testFollowing() {
             auto seekbar = std::make_unique<ViewSeekbar>(bench);
             bench.seekbar = seekbar.get();
             seekbar->_state = [](WaveformSeekbarView *view) {
-                const waveseek::ZoomRange zoom = [view benchZoom];
+                const waveseek::ZoomRange zoom = [view scene].view().range();
                 return "view " + Bench::number(zoom.start * kDuration) + " cursor across " + Bench::number(zoom.acrossOf(view.playbackPosition));
             };
             bench.note("# %s %s", mode == config::FollowCentre ? "centred" : "following", dsp ? "with the DSP" : "by seeking");
@@ -326,6 +322,7 @@ int main() {
         fakehost::start();
         fakeservices::clock = std::make_shared<mixerbench::BenchClock>();
         fakeservices::executor = std::make_shared<mixerbench::BenchExecutor>();
+        fakeservices::text = jl::makeTextMeasurer();
         Method flags = class_getClassMethod(NSEvent.class, @selector(modifierFlags));
         method_setImplementation(flags, imp_implementationWithBlock(^NSEventModifierFlags(id) { return g_flags; }));
         testBenchGrid();
