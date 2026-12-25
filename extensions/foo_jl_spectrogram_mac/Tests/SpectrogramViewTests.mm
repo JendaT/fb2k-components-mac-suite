@@ -3,7 +3,7 @@
 //  foo_jl_spectrogram_mac
 //
 //  What the panel's view lays out, draws and answers, against the recorded
-//  text (core/spectrogram/tests/fixtures/layout.txt and panel.txt; the script
+//  text (core/spectrogram/tests/fixtures: layout.txt, panel.txt, scale.txt; the script
 //  is in PanelScript.h there). It is the real view; only the size of text is a
 //  fixed rule here, so that no font of the system decides it, and the lines
 //  and texts it draws are written down on their way.
@@ -152,6 +152,10 @@ public:
         [view_ reloadSettings];
     }
     void fullScreen(bool on) { view_.fullScreen = on; }
+    void scale(double x) {
+        view_.testScale = x;
+        [view_ viewDidChangeBackingProperties];
+    }
     std::string press(jl::Point at, unsigned modifiers, int clicks) { return answer([&] { [view_ mouseDown:event(NSEventTypeLeftMouseDown, at, modifiers, clicks)]; }); }
     std::string drag(jl::Point at) { return answer([&] { [view_ mouseDragged:event(NSEventTypeLeftMouseDragged, at, 0, 1)]; }); }
     std::string release() { return answer([&] { [view_ mouseUp:event(NSEventTypeLeftMouseUp, {}, 0, 1)]; }); }
@@ -195,5 +199,11 @@ TEST(thePanelDoesWhatIsRecorded) {
     @autoreleasepool {
         prepare();
         jl::spectrogram::checkRecorded(__FILE__, "/../../../core/spectrogram/tests/fixtures/panel.txt", script::panelScript<ViewPanel>());
+    }
+}
+TEST(anotherScreenStartsThePictureAnew) {
+    @autoreleasepool {
+        prepare();
+        jl::spectrogram::checkRecorded(__FILE__, "/../../../core/spectrogram/tests/fixtures/scale.txt", script::scaleScript<ViewPanel>());
     }
 }

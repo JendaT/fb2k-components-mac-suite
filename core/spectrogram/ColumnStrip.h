@@ -41,6 +41,8 @@ public:
     void setDirection(bool horizontal, bool reverse) { _horizontal = horizontal; _reverse = reverse; }
 
     // One column, `rows` levels of 0..1, in the colours of `lut` (colormap::kLutSize entries, 0xAARRGGBB).
+    // The numbers go into the image as they are: `lut` has to be in the colour space the images are shown in, for
+    // example SpectrogramPanel::lutIn(). SpectrogramPanel::lut() alone is Display P3 for some maps.
     void append(const float* levels, int rows, const std::uint32_t* lut);
     void clear();
     // How far time has moved past the newest column, in columns (0..1).

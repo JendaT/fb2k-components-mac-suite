@@ -67,6 +67,16 @@ int SpectrogramPanel::rows(double now) {
     return _rows;
 }
 
+std::array<std::uint32_t, colormap::kLutSize> SpectrogramPanel::lutIn(ColourSpace space) const {
+    std::array<std::uint32_t, colormap::kLutSize> out;
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        if (space == _lutSpace) { out[i] = _lut[i]; continue; }
+        const Colour c = lutColour(_lut[i]);
+        out[i] = Argb::from(space == ColourSpace::Srgb ? toSrgb(c) : toDisplayP3(c)).value;
+    }
+    return out;
+}
+
 std::optional<bool> SpectrogramPanel::pinnedToDark() const {
     if (ignoresColourMode) return std::nullopt;
     if (_settings.colorMode == ColorModeLight) return false;

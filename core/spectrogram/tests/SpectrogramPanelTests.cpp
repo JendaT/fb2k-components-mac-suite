@@ -82,6 +82,11 @@ public:
         panel_.fullScreen = on;
         reload();
     }
+    void scale(double x) {
+        clear();
+        scale_ = x;
+        panel_.layout(size_, scale_, script::now);
+    }
     std::string press(Point at, unsigned modifiers, int clicks) {
         switch (panel_.press({at, modifiers, clicks, (modifiers & ModMacControl) != 0})) {
             case SpectrogramPanel::Pressed::Menu: return " menu at " + script::brief(at.x) + " " + script::brief(at.y);
@@ -143,6 +148,7 @@ struct Drawn {
 
 TEST(layoutIsTheRecordedOne) { checkRecorded(JL_FIXTURES "/layout.txt", script::layoutScript<ModelPanel>()); }
 TEST(thePanelDoesWhatIsRecorded) { checkRecorded(JL_FIXTURES "/panel.txt", script::panelScript<ModelPanel>()); }
+TEST(anotherScreenStartsThePictureAnew) { checkRecorded(JL_FIXTURES "/scale.txt", script::scaleScript<ModelPanel>()); }
 
 TEST(gridlinesAreAsStrongAsTheSettingSays) {
     // The opacity replaces the stored colour's own.
@@ -195,6 +201,23 @@ TEST(theBarHasTheMapsColours) {
             CHECK_EQ(g.stops[i].first, static_cast<double>(i) / 32);
             CHECK(g.stops[i].second == (Colour{Argb{d.panel.lut()[std::lround(static_cast<double>(i) / 32 * 255)]}.rgba(), space}));
         }
+    }
+}
+
+TEST(theMapInTheSpaceOfTheScreen) {
+    for (int map : {0, -1, 12}) {
+        const Drawn d({{"colormap", map}});
+        const SpectrogramPanel& panel = d.panel;
+        const auto srgb = panel.lutIn(ColourSpace::Srgb), p3 = panel.lutIn(ColourSpace::DisplayP3);
+        const bool isP3 = panel.lutSpace() == ColourSpace::DisplayP3;
+        const std::vector<std::uint32_t> own(panel.lut(), panel.lut() + colormap::kLutSize);
+        CHECK(std::ranges::equal(isP3 ? p3 : srgb, own));
+        CHECK(!std::ranges::equal(isP3 ? srgb : p3, own));
+        // A picture of silence has the floor's colour, and the loudest level the bar's end.
+        const Colour top = d.canvas.gradients[0].stops.back().second;
+        CHECK_EQ(srgb.front(), Argb::from(toSrgb(panel.floor())).value);
+        CHECK_EQ(srgb.back(), Argb::from(toSrgb(top)).value);
+        CHECK_EQ(p3.back(), Argb::from(toDisplayP3(top)).value);
     }
 }
 

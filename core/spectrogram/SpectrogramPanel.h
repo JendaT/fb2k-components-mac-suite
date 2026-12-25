@@ -14,6 +14,7 @@
 #include "common/Input.h"
 #include "spectrogram/ColumnStrip.h"
 #include "spectrogram/SpectrogramLayout.h"
+#include <array>
 #include <memory>
 #include <optional>
 
@@ -47,6 +48,8 @@ public:
     // The picture's colours by level, 0xFFRRGGBB in lutSpace(), and what the not-yet-filled part shows: silence.
     const std::uint32_t* lut() const { return _lut; }
     ColourSpace lutSpace() const { return _lutSpace; }
+    // The same colours as numbers of another space, clamped.
+    std::array<std::uint32_t, colormap::kLutSize> lutIn(ColourSpace space) const;
     Colour floor() const { return colourForLevel(0.0); }
 
     // The appearance that Light or Dark pins, so that system colours match the pair; nothing: foobar2000's.

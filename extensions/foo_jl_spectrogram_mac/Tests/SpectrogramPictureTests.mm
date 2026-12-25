@@ -5,7 +5,8 @@
 //  Whole panels with the system's own fonts, compared with the recorded
 //  pictures in fixtures/pictures. On the system that recorded them (named in
 //  fixtures/pictures/recorded-on.txt) every byte has to be equal. Another one
-//  may draw letters differently: there most of the picture has to be close.
+//  may draw letters differently: there the average colour of each small square
+//  has to be close, which notices a missing label, scale or box.
 //  Run with JL_RECORD=1 to write the pictures again.
 //
 
@@ -19,6 +20,7 @@
 #include "StubServices.h"
 #include <cmath>
 #include <ctime>
+#include <memory>
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wnullability-completeness"
 #include "../src/UI/SpectrogramView.mm"
@@ -73,7 +75,30 @@ void write(const Bitmap& c, const std::string& name) {
     CGImageRelease(image);
 }
 
-void compare(const Bitmap& got, const std::string& name) {
+// The difference of the average colours of squares of 8 points, largest first.
+std::vector<int> squaresApart(const Bitmap& a, const Bitmap& b, CGFloat scale) {
+    const size_t side = (size_t)(8 * scale);
+    std::vector<int> apart;
+    for (size_t top = 0; top < a.height; top += side) {
+        for (size_t left = 0; left < a.width; left += side) {
+            const size_t bottom = std::min(top + side, a.height), right = std::min(left + side, a.width);
+            long sums[4] = {};
+            for (size_t y = top; y < bottom; ++y) {
+                for (size_t i = (y * a.width + left) * 4; i < (y * a.width + right) * 4; ++i) sums[i % 4] += a.pixels[i] - b.pixels[i];
+            }
+            long most = 0;
+            for (long sum : sums) most = std::max(most, std::labs(sum));
+            apart.push_back((int)(most / (long)((bottom - top) * (right - left))));
+        }
+    }
+    std::sort(apart.rbegin(), apart.rend());
+    return apart;
+}
+// The same letters half a point away or without font smoothing stay below 29 in every square, and in all but four
+// below 25. Without the dB labels, the least of the missing parts, five are above 26.
+bool looksAlike(const std::vector<int>& apart) { return apart.at(0) <= 40 && apart.at(4) <= 25; }
+
+void compare(const Bitmap& got, const std::string& name, CGFloat scale) {
     CGImageSourceRef file = CGImageSourceCreateWithURL((__bridge CFURLRef)[NSURL fileURLWithPath:pathOf(name)], NULL);
     CGImageRef image = file ? CGImageSourceCreateImageAtIndex(file, 0, NULL) : NULL;
     CHECK(image != NULL);
@@ -83,15 +108,12 @@ void compare(const Bitmap& got, const std::string& name) {
         Bitmap want(got.width, got.height, CGColorSpaceGetName(CGImageGetColorSpace(image)));
         CGContextSetBlendMode(want.context, kCGBlendModeCopy);
         CGContextDrawImage(want.context, CGRectMake(0, 0, got.width, got.height), image);
-        size_t different = 0;
         int largest = 0;
-        for (size_t i = 0; i < got.pixels.size(); ++i) {
-            const int d = std::abs(got.pixels[i] - want.pixels[i]);
-            largest = std::max(largest, d);
-            different += d > 8;
-        }
-        const bool ok = sameSystem() ? largest == 0 : different * 20 < got.pixels.size();
-        jl::test::report(ok, __FILE__, __LINE__, name + ": bytes differ by up to " + std::to_string(largest) + ", " + std::to_string(different) + " by more than 8");
+        for (size_t i = 0; i < got.pixels.size(); ++i) largest = std::max(largest, std::abs(got.pixels[i] - want.pixels[i]));
+        const std::vector<int> squares = squaresApart(got, want, scale);
+        const bool ok = sameSystem() ? largest == 0 : looksAlike(squares);
+        jl::test::report(ok, __FILE__, __LINE__, name + ": bytes differ by up to " + std::to_string(largest)
+            + ", squares by up to " + std::to_string(squares.at(0)) + ", the fifth by " + std::to_string(squares.at(4)));
         if (!ok && getenv("JL_PICTURES")) {
             const std::string kept = std::string(getenv("JL_PICTURES")) + "/" + name;
             CGImageRef shown = CGBitmapContextCreateImage(got.context);
@@ -107,6 +129,13 @@ void compare(const Bitmap& got, const std::string& name) {
 }
 
 } // namespace
+
+@interface SpectrogramView (PictureTests)
+- (jl::spectrogram::PanelLayout)pictureLayout;
+@end
+@implementation SpectrogramView (PictureTests)
+- (jl::spectrogram::PanelLayout)pictureLayout { return _panel.layout(); }
+@end
 
 @interface PictureView : SpectrogramView
 @property (nonatomic) CGFloat testScale;
@@ -205,7 +234,55 @@ TEST(picturesAreTheRecordedOnes) {
         drawPanel(view, got.context);
         const std::string name = std::string(p.name) + ".png";
         if (recording()) write(got, name);
-        compare(got, name);
+        compare(got, name, p.scale);
+    }
+}
+
+// What another system may do to the letters passes, a missing part doesn't.
+TEST(theToleranceNoticesMissingParts) {
+    for (const PanelPicture& p : pictures()) @autoreleasepool {
+        PictureView* view = viewOf(p);
+        play(view, 500);
+        const size_t width = (size_t)std::ceil(p.size.width * p.scale), height = (size_t)std::ceil(p.size.height * p.scale);
+        const auto drawn = [&](bool smooth) {
+            auto made = std::make_unique<Bitmap>(width, height, kCGColorSpaceSRGB);
+            CGContextScaleCTM(made->context, p.scale, p.scale);
+            CGContextSetAllowsFontSmoothing(made->context, smooth);
+            drawPanel(view, made->context);
+            return made;
+        };
+        const auto whole = drawn(true);
+        const auto check = [&](bool alike, const Bitmap& other, const char* what) {
+            const std::vector<int> apart = squaresApart(*whole, other, p.scale);
+            jl::test::report(looksAlike(apart) == alike, __FILE__, __LINE__, std::string(p.name) + ", " + what + ": squares differ by up to "
+                + std::to_string(apart.at(0)) + ", the fifth by " + std::to_string(apart.at(4)));
+        };
+        check(true, *drawn(false), "without font smoothing");
+        const jl::spectrogram::PanelLayout layout = [view pictureLayout];
+        const auto without = [&](CGRect part, const char* what) {
+            const auto made = drawn(true);
+            CGContextClearRect(made->context, part);
+            if (CGColorRef background = view.layer.backgroundColor) {
+                CGContextSetFillColorWithColor(made->context, background);
+                CGContextFillRect(made->context, part);
+            }
+            check(false, *made, what);
+        };
+        const CGRect plot = jl::cg(layout.plot);
+        const bool below = plot.origin.y > 0;                      // the frequencies: else beside the plot
+        if (layout.axis) {
+            without(below ? CGRectMake(0, 0, p.size.width, plot.origin.y) : CGRectMake(CGRectGetMaxX(plot), 0, layout.axisWidth, p.size.height), "no frequencies");
+        }
+        if (layout.legend) {
+            const CGFloat labels = jl::spectrogram::kLegendGap + jl::spectrogram::kBarWidth;
+            const CGFloat left = CGRectGetMaxX(plot) + (below ? 0 : layout.axisWidth);
+            without(CGRectMake(left + labels, plot.origin.y, p.size.width - left - labels, plot.size.height), "no levels");
+        }
+        if (p.held.x >= 0) {
+            [view mouseUp:[NSEvent mouseEventWithType:NSEventTypeLeftMouseUp location:p.held modifierFlags:0 timestamp:0
+                                         windowNumber:0 context:nil eventNumber:0 clickCount:1 pressure:1]];
+            check(false, *drawn(true), "no readout");
+        }
     }
 }
 

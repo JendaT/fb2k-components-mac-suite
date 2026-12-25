@@ -13,11 +13,12 @@
 #include <vector>
 
 // What the tests do with a panel: with the model alone, and on the Mac with the real view. What it lays out, draws and
-// answers is written down line by line and compared with the recorded text (fixtures/layout.txt, fixtures/panel.txt).
+// answers is written down line by line and compared with the recorded text (fixtures/layout.txt, fixtures/panel.txt, fixtures/scale.txt).
 // A Panel is made from a PanelSetup and has:
 //   layout() draw() tiles()                       write lines
 //   colours()                                     what the panel sets outside its drawing, as text
 //   rows() append(levels, rows) flush(phase) clear() resize(size) store(key, value) fullScreen(on)
+//   scale(x)                                      the window comes to a screen with x pixels per point
 //   press(at, modifiers, clicks) drag(at) release()   what came of it, as text
 JL_COMPONENT_BEGIN(spectrogram)
 namespace script {
@@ -318,6 +319,35 @@ template <class Panel> std::string panelScript() {
     resizing<Panel>();
     changes<Panel>();
     levels<Panel>();
+    return std::exchange(notes, {});
+}
+
+template <class Panel> void screens() {
+    for (int orientation : {0, 1}) {
+        Panel panel(setup({60, 40}, 1, {{"orientation", orientation}, {"show_freq_axis", 0}, {"show_legend", 0}}));
+        for (double scale : {2.0, 2.0, 1.0}) {                     // the second one has the same density, but its own colours
+            appendColumns(panel, panel.rows(), 0, 40);
+            panel.flush(0.5);
+            panel.tiles();
+            panel.scale(scale);
+            note("  to a screen of " + brief(scale) + "x");
+            panel.layout();
+            panel.tiles();
+            note("  rows " + std::to_string(panel.rows()));
+            now += 1;
+            note("  rows a second later " + std::to_string(panel.rows()));
+        }
+        appendColumns(panel, panel.rows(), 0, 3);
+        panel.flush(0);
+        panel.tiles();
+    }
+}
+
+// fixtures/scale.txt
+template <class Panel> std::string scaleScript() {
+    notes.clear();
+    now = 1000;
+    screens<Panel>();
     return std::exchange(notes, {});
 }
 

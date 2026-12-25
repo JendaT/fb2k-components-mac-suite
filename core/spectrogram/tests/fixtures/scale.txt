@@ -1,0 +1,54 @@
+60x40 at 1x orientation=0 show_freq_axis=0 show_legend=0
+  columns 40 tiles 2
+  tile from 0 frame 0.0000 -0.5000 60.0000 32.0000 image 60x32 63a87366ab4050e9
+  tile from 32 frame 0.0000 31.5000 60.0000 8.0000 image 60x8 11472e2568fa03db
+  to a screen of 2x
+  plot 0.0000 0.0000 60.0000 40.0000 rows 120 axis 0 legend 0
+  columns 0 tiles 0
+  rows 60
+  rows a second later 120
+  columns 40 tiles 2
+  tile from 0 frame 0.0000 19.7500 60.0000 16.0000 image 120x32 b72adb1eaaaee7a8
+  tile from 32 frame 0.0000 35.7500 60.0000 4.0000 image 120x8 677dd7cf1b0725eb
+  to a screen of 2x
+  plot 0.0000 0.0000 60.0000 40.0000 rows 120 axis 0 legend 0
+  columns 0 tiles 0
+  rows 120
+  rows a second later 120
+  columns 40 tiles 2
+  tile from 0 frame 0.0000 19.7500 60.0000 16.0000 image 120x32 b72adb1eaaaee7a8
+  tile from 32 frame 0.0000 35.7500 60.0000 4.0000 image 120x8 677dd7cf1b0725eb
+  to a screen of 1x
+  plot 0.0000 0.0000 60.0000 40.0000 rows 60 axis 0 legend 0
+  columns 0 tiles 0
+  rows 120
+  rows a second later 60
+  columns 3 tiles 1
+  tile from 0 frame 0.0000 37.0000 60.0000 3.0000 image 60x3 ae27a421cc4b3e08
+60x40 at 1x orientation=1 show_freq_axis=0 show_legend=0
+  columns 40 tiles 2
+  tile from 0 frame 19.5000 0.0000 32.0000 40.0000 image 32x40 6d2efc9f8338bc15
+  tile from 32 frame 51.5000 0.0000 8.0000 40.0000 image 8x40 d214555c317717f7
+  to a screen of 2x
+  plot 0.0000 0.0000 60.0000 40.0000 rows 80 axis 0 legend 0
+  columns 0 tiles 0
+  rows 40
+  rows a second later 80
+  columns 40 tiles 2
+  tile from 0 frame 39.7500 0.0000 16.0000 40.0000 image 32x80 2a456b768eb9af83
+  tile from 32 frame 55.7500 0.0000 4.0000 40.0000 image 8x80 c17a5e5ba65e5585
+  to a screen of 2x
+  plot 0.0000 0.0000 60.0000 40.0000 rows 80 axis 0 legend 0
+  columns 0 tiles 0
+  rows 80
+  rows a second later 80
+  columns 40 tiles 2
+  tile from 0 frame 39.7500 0.0000 16.0000 40.0000 image 32x80 2a456b768eb9af83
+  tile from 32 frame 55.7500 0.0000 4.0000 40.0000 image 8x80 c17a5e5ba65e5585
+  to a screen of 1x
+  plot 0.0000 0.0000 60.0000 40.0000 rows 40 axis 0 legend 0
+  columns 0 tiles 0
+  rows 80
+  rows a second later 40
+  columns 3 tiles 1
+  tile from 0 frame 57.0000 0.0000 3.0000 40.0000 image 3x40 f11584fada9cd70f
