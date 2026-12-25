@@ -1,15 +1,13 @@
 //
-//  PanelHostParams.mm
+//  PanelHostParams.cpp
 //  foo_simplaylist_mac
 //
 
 #include "PanelHostParams.h"
-#include "simplaylist/PlaylistRef.h"
-#include "CoreNames.h"
-
+#include "PlaylistRef.h"
 #include "common/Text.h"
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 namespace {
 
@@ -23,13 +21,13 @@ std::optional<PlaylistRef> guidBindRef(const std::string &value) {
 }
 
 void applyHost(PanelHostParams &params, const std::string &value) {
-    params.shell = jl::text::equalsAsciiCase(value, "shell");
+    params.shell = text::equalsAsciiCase(value, "shell");
 }
 
 void applyChrome(PanelHostParams &params, const std::string &value) {
-    if (jl::text::equalsAsciiCase(value, "none")) {
+    if (text::equalsAsciiCase(value, "none")) {
         params.chrome = PanelChrome::None;
-    } else if (jl::text::equalsAsciiCase(value, "minimal")) {
+    } else if (text::equalsAsciiCase(value, "minimal")) {
         params.chrome = PanelChrome::Minimal;
     } else {
         params.chrome = PanelChrome::Full;
@@ -39,13 +37,13 @@ void applyChrome(PanelHostParams &params, const std::string &value) {
 void applyBind(PanelHostParams &params, const std::string &value) {
     params.bindText = value;
     params.bindRef.reset();
-    if (jl::text::equalsAsciiCase(value, "active")) {
+    if (text::equalsAsciiCase(value, "active")) {
         params.bind = PanelBindKind::Active;
-    } else if (jl::text::equalsAsciiCase(value, "role:browser")) {
+    } else if (text::equalsAsciiCase(value, "role:browser")) {
         params.bind = PanelBindKind::Browser;
-    } else if (jl::text::equalsAsciiCase(value, "role:nowplaying")) {
+    } else if (text::equalsAsciiCase(value, "role:nowplaying")) {
         params.bind = PanelBindKind::NowPlaying;
-    } else if (jl::text::startsWithAsciiCase(value, "guid:")) {
+    } else if (text::startsWithAsciiCase(value, "guid:")) {
         params.bindRef = guidBindRef(value);
         params.bind = params.bindRef ? PanelBindKind::Guid : PanelBindKind::Unknown;
     } else {
@@ -55,11 +53,11 @@ void applyBind(PanelHostParams &params, const std::string &value) {
 
 // list, rows or grid, in any ASCII case; anything else is none, and the panel goes by the stored display_style.
 void applyStyle(PanelHostParams &params, const std::string &value) {
-    if (jl::text::equalsAsciiCase(value, "list")) {
+    if (text::equalsAsciiCase(value, "list")) {
         params.style = kDisplayStyleList;
-    } else if (jl::text::equalsAsciiCase(value, "rows")) {
+    } else if (text::equalsAsciiCase(value, "rows")) {
         params.style = kDisplayStyleRows;
-    } else if (jl::text::equalsAsciiCase(value, "grid")) {
+    } else if (text::equalsAsciiCase(value, "grid")) {
         params.style = kDisplayStyleGrid;
     } else {
         params.style.reset();
@@ -127,7 +125,7 @@ std::string bindLayoutLine(const PlaylistRef &ref) {
     return "simplaylist jl_bind=guid:{" + ref.toString() + "}";
 }
 
-PanelHostParams parsePanelHostParams(const jl::HostParameters &parameters) {
+PanelHostParams parsePanelHostParams(const HostParameters &parameters) {
     PanelHostParams parsed;
     for (const auto &[key, value] : parameters) {
         if (key == "jl_host") {
@@ -145,4 +143,4 @@ PanelHostParams parsePanelHostParams(const jl::HostParameters &parameters) {
     return parsed;
 }
 
-}  // namespace simplaylist
+JL_COMPONENT_END

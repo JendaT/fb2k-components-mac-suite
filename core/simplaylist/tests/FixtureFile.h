@@ -2,7 +2,7 @@
 //  FixtureFile.h
 //  foo_simplaylist_mac
 //
-//  Reference data in core/simplaylist/tests/fixtures, as lines of tab-separated fields with C escapes (\t, \n, \\ and
+//  Reference data in fixtures, as lines of tab-separated fields with C escapes (\t, \n, \\ and
 //  \xHH for every other byte outside printable ASCII), so invalid UTF-8 and two Unicode forms of one text survive an
 //  editor. A line that starts with # is a comment.
 //
@@ -14,6 +14,8 @@
 
 #include "TestHarness.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -26,9 +28,14 @@ namespace fixture {
 
 using Fields = std::vector<std::string>;
 
+// Tests of the component have no JL_FIXTURES.
 inline std::string path(const char *name) {
+#ifdef JL_FIXTURES
+    return std::string(JL_FIXTURES) + "/" + name;
+#else
     const std::string here = __FILE__;
-    return here.substr(0, here.rfind('/')) + "/../../../core/simplaylist/tests/fixtures/" + name;
+    return here.substr(0, here.rfind('/')) + "/fixtures/" + name;
+#endif
 }
 
 inline bool recording() { return std::getenv("SPL_RECORD_FIXTURES") != nullptr; }
@@ -96,7 +103,7 @@ void checkTable(const char *name, size_t inputs, Answer answer) {
         for (std::string field; std::getline(split, field, '\t');) fields.push_back(unescaped(field));
         if (!lines[n].empty() && lines[n].back() == '\t') fields.push_back("");
         fields.resize(std::max(fields.size(), inputs));
-        const Fields given(fields.begin(), fields.begin() + (long)inputs);
+        const Fields given(fields.begin(), fields.begin() + (std::ptrdiff_t)inputs);
         const Fields got = answer(given);
         std::string line;
         for (const std::string &field : given) line += (&field == &given[0] ? "" : "\t") + escaped(field);

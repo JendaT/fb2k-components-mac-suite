@@ -15,6 +15,7 @@ namespace art {}
 namespace BrowserLinks {}
 namespace LocalGroups {}
 namespace LocalQuery {}
+namespace SearchNavigation {}
 namespace SearchRowVerbs {}
 namespace SearchSession {}
 namespace SourceRelations {}
@@ -36,6 +37,7 @@ using namespace jl::simplaylist::art;
 namespace BrowserLinks = jl::simplaylist::BrowserLinks;
 namespace LocalGroups = jl::simplaylist::LocalGroups;
 namespace LocalQuery = jl::simplaylist::LocalQuery;
+namespace SearchNavigation = jl::simplaylist::SearchNavigation;
 namespace SearchRowVerbs = jl::simplaylist::SearchRowVerbs;
 namespace SearchSession = jl::simplaylist::SearchSession;
 namespace SourceRelations = jl::simplaylist::SourceRelations;

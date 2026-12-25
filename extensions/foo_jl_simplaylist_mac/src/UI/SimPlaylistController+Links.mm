@@ -11,7 +11,7 @@
 #import "SimPlaylistMenuSearch.h"
 #import "SimPlaylistView.h"
 #include "../Core/PlaylistViewportSession.h"
-#include "../Core/SearchFold.h"
+#include "simplaylist/SearchFold.h"
 #include "simplaylist/TagValues.h"
 #include "../Core/CoreNames.h"
 #import "../Integration/PlaylistCallbacks.h"

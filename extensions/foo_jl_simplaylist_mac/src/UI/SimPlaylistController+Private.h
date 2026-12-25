@@ -28,8 +28,8 @@
 #import "SimPlaylistController.h"
 #include "simplaylist/ColumnSort.h"
 #include "simplaylist/KindStyle.h"
-#include "../Core/PanelHostParams.h"
-#include "../Core/PlaylistFind.h"
+#include "simplaylist/PanelHostParams.h"
+#include "simplaylist/PlaylistFind.h"
 #include "simplaylist/PlaylistRef.h"
 #include "simplaylist/RoleBandText.h"
 #include "simplaylist/RolePanelPlan.h"
@@ -78,7 +78,7 @@ class SdkPlaylistHost;
     NSScrollView *_scrollView;
     SimPlaylistRowProvider *_rows;
     // The band above the column header (W7, D224): made in -loadView for a panel that shows a playlist by jl_bind=guid or
-    // a role (W14), unless jl_chrome=none (Core/PanelHostParams.h, showsBand), and never changed; nil for every other
+    // a role (W14), unless jl_chrome=none (core/simplaylist/PanelHostParams.h, showsBand), and never changed; nil for every other
     // panel, whose frames are as before. _bandState is what it says (-refreshBand), which the probe's "# panel" line names:
     // none until -refreshBand first sets it (BC-F), so a band never refreshed reads band=- there, never a state.
     SimPlaylistRoleBand *_band;

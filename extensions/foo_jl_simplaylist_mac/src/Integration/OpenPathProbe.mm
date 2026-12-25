@@ -95,13 +95,13 @@
 #include "simplaylist/DisplayStyleOptions.h"
 #include "../Core/KindMarks.h"
 #include "simplaylist/KindStyle.h"
-#include "../Core/CorpusDedup.h"
+#include "simplaylist/CorpusDedup.h"
 #include "simplaylist/LocalGroups.h"
 #include "simplaylist/LocalQuery.h"
 #include "simplaylist/LocalScope.h"
 #include "../Core/OpenPathProbeCore.h"
 #include "../Core/ProbeMainTime.h"
-#include "../Core/SearchFold.h"
+#include "simplaylist/SearchFold.h"
 #include "simplaylist/SearchSession.h"
 #include "simplaylist/TagEditRules.h"
 #include "simplaylist/TagValues.h"
@@ -21107,7 +21107,7 @@ void runSearchHostTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t n
 // role:browser panel), typed into through its field editor's insertText: and Return through doCommandBySelector:
 // insertNewline:, as a key press reaches them. The steps, each a "# search_flow_<step>" line:
 //   ref      a reference index the trial builds itself over Local's corpus (the library and every playlist, as Local
-//            takes it, a file whose path comes in two Unicode forms once: Core/TrackPathKey.h), with the engine the plan pins: the own TextIndex on the trial's worker, or a core custom index on
+//            takes it, a file whose path comes in two Unicode forms once: core/simplaylist/TrackPathKey.h), with the engine the plan pins: the own TextIndex on the trial's worker, or a core custom index on
 //            main. Local's query for a text is the reference's: the core's LocalQuery::build, the own's folded words
 //   key      per pick (kFlowPicks of the search trial's), its text typed a character every kFlowKeyMs, the field cleared
 //            first; once Local's last search has ended, the strip's Local count against the reference's hits, and its
@@ -21606,7 +21606,7 @@ void flowElementPng(const FlowRun &run, const char *name) {
     const StatusDisplay display = statusDisplayOf(window);
     // Glass as the element has it at the capture (run17: the sandbox's profile has glass_background 1, so the light and
     // dark shots were Glass too and the Glass shot matched the dark one): the setting as read now, and the results view's
-    // fill and own glass (Core/PanelHostParams.h's panelBackground), Reduce Transparency, and the window's appearance.
+    // fill and own glass (core/simplaylist/PanelHostParams.h's panelBackground), Reduce Transparency, and the window's appearance.
     JLSearchResultsView *results = run.element.resultsView;
     const bool glass =
         simplaylist_config::getConfigBool(simplaylist_config::kGlassBackground, simplaylist_config::kDefaultGlassBackground);
@@ -21751,7 +21751,7 @@ FlowUnion flowRefUnion(FlowRunPtr run, const char *kind) {
         manager->playlist_get_all_items(p, items);
         ref->unionList.add_items(items);
     }
-    // Local's rule, Core/CorpusDedup.h as LocalSourceProvider.mm's finishSnapshot runs it: in this order, library first,
+    // Local's rule, core/simplaylist/CorpusDedup.h as LocalSourceProvider.mm's finishSnapshot runs it: in this order, library first,
     // each track at its first place, a non-ASCII path's second Unicode form left out. Then sorted by handle. The tracks
     // kept before the library's end are the reference's Library (core/simplaylist/LocalScope.h, U3-1 P6).
     simplaylist::CorpusDedup dedup;

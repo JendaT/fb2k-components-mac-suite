@@ -1,17 +1,19 @@
 //
-//  SearchFoldTests.mm
+//  SearchFoldTests.cpp
 //  foo_simplaylist_mac
 //
-//  src/Core/SearchFold (unified-search design S30): ASCII lowered; diacritics removed in Latin scripts; full width made
+//  core/simplaylist/SearchFold (unified-search design S30): ASCII lowered; diacritics removed in Latin scripts; full width made
 //  half width; other scripts kept; a newline kept, so TextIndex's field boundary survives; invalid UTF-8 lowered as
 //  ASCII with its other bytes kept; the empty text.
 //  And tagKey (S48), which says when two genres are the same.
 //
 
-#include "../src/Core/SearchFold.h"
+#include "simplaylist/SearchFold.h"
 #include "TestHarness.h"
 
 #include <string>
+
+using namespace jl::simplaylist;
 
 namespace {
 

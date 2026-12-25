@@ -16,13 +16,13 @@
 //    shown) searches the words again, the current kept by FindModel's rule.
 //
 //  No SDK. Not thread-safe: main only.
-//  Tested by Tests/PlaylistFindTests.mm; compiled as plain C++ by Scripts/check_sdk_free.sh.
+//  Tested by tests/PlaylistFindTests.cpp; compiled as plain C++ by Scripts/check_sdk_free.sh.
 //
 
 #pragma once
 
-#include "simplaylist/TextIndex.h"
-#include "CoreNames.h"
+#include "TextIndex.h"
+#include "common/Base.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -31,7 +31,8 @@
 #include <string_view>
 #include <vector>
 
-namespace simplaylist::find {
+JL_COMPONENT_BEGIN(simplaylist)
+namespace find {
 
 // The typed text's words before folding: LocalQuery's tokens of the normalized text, each split at its double quotes,
 // empty pieces dropped.
@@ -96,4 +97,5 @@ private:
     FindModel m_model;
 };
 
-}  // namespace simplaylist::find
+}  // namespace find
+JL_COMPONENT_END

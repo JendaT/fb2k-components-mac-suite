@@ -1,12 +1,12 @@
 //
-//  SearchHostParams.mm
+//  SearchHostParams.cpp
 //  foo_simplaylist_mac
 //
 
 #include "SearchHostParams.h"
 #include "common/Text.h"
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 namespace {
 
@@ -47,14 +47,14 @@ std::string describe(const SearchHostParams &params) {
            " style=" + (style ? style : "-");
 }
 
-SearchHostParams parseSearchHostParams(const jl::HostParameters &parameters) {
+SearchHostParams parseSearchHostParams(const HostParameters &parameters) {
     SearchHostParams parsed;
     parsed.panel = parsePanelHostParams(parameters);
     const auto browser = parameters.find("jl_browser");
-    if (browser != parameters.end() && jl::text::equalsAsciiCase(browser->second, "none")) {
+    if (browser != parameters.end() && text::equalsAsciiCase(browser->second, "none")) {
         parsed.browser = SearchBrowser::None;
     }
     return parsed;
 }
 
-}  // namespace simplaylist
+JL_COMPONENT_END

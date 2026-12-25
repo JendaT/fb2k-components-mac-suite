@@ -1,5 +1,5 @@
 //
-//  ScrollAnchorCodec.mm
+//  ScrollAnchorCodec.cpp
 //  foo_simplaylist_mac
 //
 //  See ScrollAnchorCodec.h.
@@ -13,7 +13,7 @@
 #include <cmath>
 #include <cstring>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 namespace {
 
@@ -24,7 +24,7 @@ const double kMaxIndex = 9007199254740992.0;  // 2^53
 const double kMaxOffset = 1e9;
 
 // The stored row's JSON object. Rows are written as UTF-8, but UTF-16 has always been read too.
-std::optional<jl::Json> readAnchorJson(const std::string &json) {
+std::optional<Json> readAnchorJson(const std::string &json) {
     const auto byte = [&](size_t i) { return static_cast<unsigned char>(json[i]); };
     std::string text = json;
     if (json.size() >= 2) {
@@ -36,10 +36,10 @@ std::optional<jl::Json> readAnchorJson(const std::string &json) {
             for (size_t i = littleMark || bigMark ? 2 : 0; i + 1 < json.size(); i += 2) {
                 units += static_cast<char16_t>(big ? byte(i) << 8 | byte(i + 1) : byte(i + 1) << 8 | byte(i));
             }
-            text = jl::text::fromUtf16(units);
+            text = text::fromUtf16(units);
         }
     }
-    const jl::Result<jl::Json> root = jl::parseJson(text);
+    const Result<Json> root = parseJson(text);
     if (!root) return std::nullopt;
     return root.value();
 }
@@ -55,10 +55,10 @@ std::string encodeScrollAnchor(const ScrollAnchor &anchor) {
 }
 
 std::optional<ScrollAnchor> decodeScrollAnchor(const std::string &json) {
-    const std::optional<jl::Json> root = readAnchorJson(json);
+    const std::optional<Json> root = readAnchorJson(json);
     if (!root) return std::nullopt;
 
-    const jl::Json *index = root->find("index");
+    const Json *index = root->find("index");
     const std::optional<double> indexValue = index ? index->asDouble() : std::nullopt;
     if (!indexValue || !(*indexValue >= 0 && *indexValue < kMaxIndex) || *indexValue != std::floor(*indexValue)) {
         return std::nullopt;
@@ -66,7 +66,7 @@ std::optional<ScrollAnchor> decodeScrollAnchor(const std::string &json) {
 
     ScrollAnchor anchor;
     anchor.index = (size_t)*indexValue;
-    const jl::Json *offset = root->find("offset");
+    const Json *offset = root->find("offset");
     const std::optional<double> offsetValue = offset ? offset->asDouble() : std::nullopt;
     if (offsetValue && std::fabs(*offsetValue) < kMaxOffset) anchor.offset = *offsetValue;
     return anchor;
@@ -98,4 +98,4 @@ std::string v1ScrollAnchorKey(const char *playlistName) {
     return "scroll_anchor." + v1PlaylistKeyPart(playlistName);
 }
 
-}  // namespace simplaylist
+JL_COMPONENT_END

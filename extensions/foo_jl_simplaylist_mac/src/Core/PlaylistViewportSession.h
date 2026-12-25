@@ -39,7 +39,7 @@
 #include "simplaylist/PlaylistRef.h"
 #include "simplaylist/PlaylistTarget.h"
 #include "CoreNames.h"
-#include "ScrollAnchorCodec.h"
+#include "simplaylist/ScrollAnchorCodec.h"
 
 #include <cmath>
 #include <cstddef>

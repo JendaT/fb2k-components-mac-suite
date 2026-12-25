@@ -30,7 +30,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface JLFileInfoController : NSViewController
 
-// params: the layout's, as foobar2000 hands them (Core/PanelHostParams.h: jl_host, jl_chrome).
+// params: the layout's, as foobar2000 hands them (core/simplaylist/PanelHostParams.h: jl_host, jl_chrome).
 - (instancetype)initWithParameters:(nullable NSDictionary *)params NS_DESIGNATED_INITIALIZER;
 - (instancetype)initWithNibName:(nullable NSNibName)nibNameOrNil
                          bundle:(nullable NSBundle *)nibBundleOrNil NS_UNAVAILABLE;

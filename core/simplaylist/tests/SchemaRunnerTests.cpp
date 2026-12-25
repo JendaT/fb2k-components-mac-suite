@@ -1,16 +1,15 @@
 //
-//  SchemaRunnerTests.mm
+//  SchemaRunnerTests.cpp
 //  foo_simplaylist_mac
 //
 //  The run-once steps, as tables over a fake store. A failure anywhere stops without moving the
 //  number, and the next launch ends up in the same place as a run that never failed.
 //
 
-// TEST_DEPS: src/Core/ScrollAnchorCodec.mm
 
 #include "TestHarness.h"
-#include "../src/Core/SchemaRunner.h"
-#include "../src/Core/ScrollAnchorCodec.h"
+#include "simplaylist/SchemaRunner.h"
+#include "simplaylist/ScrollAnchorCodec.h"
 
 #include <cstring>
 #include <functional>
@@ -18,8 +17,8 @@
 #include <optional>
 #include <set>
 
-using namespace simplaylist;
-using simplaylist_config::ConfigRead;
+using namespace jl::simplaylist;
+using jl::simplaylist::simplaylist_config::ConfigRead;
 
 namespace {
 

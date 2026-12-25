@@ -7,7 +7,7 @@
 //  role:nowplaying): its band's states (core/simplaylist/RolePanelPlan.h), its target's invalidation, the router's "browsing changed"
 //  event (K4), the ensure one hop after its open (K17), and its band's buttons. From W17 Now Playing's "Playing from" and
 //  the band's [Save] with its "Saved as ..." note (D224). The band itself, made in -loadView where
-//  Core/PanelHostParams.h's showsBand holds, and the state the probe reads, are SimPlaylistController+Private.h's ivars.
+//  core/simplaylist/PanelHostParams.h's showsBand holds, and the state the probe reads, are SimPlaylistController+Private.h's ivars.
 //
 //  SDK-free, as SimPlaylistController.h is: check_sdk_free compiles it alone, plain and as the probe build.
 //

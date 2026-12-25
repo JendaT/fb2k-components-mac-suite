@@ -10,10 +10,10 @@
 # search sources' contract checker, shared/jl_source_contract.h (search design U1-1), the playlist kinds contract,
 # shared/jl_playlist_kinds.h (display-profiles design A1), and search's pure parts,
 # core/simplaylist/LocalQuery.h, TextIndex.h, SearchSession.h and SearchElementPolicy.h (U1-2), Local's corpus rule,
-# src/Core/CorpusDedup.h (U3-1, with CoreFoundation), Local's album and artist groups, core/simplaylist/LocalGroups.h (U3-1),
+# core/simplaylist/CorpusDedup.h (U3-1), Local's album and artist groups, core/simplaylist/LocalGroups.h (U3-1),
 # Local's split into Library and Elsewhere, core/simplaylist/LocalScope.h (U3-1 P6),
 # the result rows' verbs, core/simplaylist/SearchRowVerbs.h (U3-1 P4), whether the Browser holds a Show, core/simplaylist/ShowHold.h (S43),
-# the tag links' rules, core/simplaylist/BrowserLinks.h, and a navigation's steps, src/Core/SearchNavigation.h (S43, K6),
+# the tag links' rules, core/simplaylist/BrowserLinks.h, and a navigation's steps, core/simplaylist/SearchNavigation.h (S43, K6),
 # the search field's walk through the sources, core/simplaylist/SourceWalk.h (S49),
 # in-place tag editing's rules, core/simplaylist/TagEditRules.h (S47),
 # how a date, a genre and a BPM are read, core/simplaylist/TagValues.h, and Local's table of them, core/simplaylist/TrackFacets.h (S48),
@@ -85,7 +85,7 @@ fi
 # The jl_search element's views (unified-search U2-1), JLSearchBar.mm and JLSearchStripView.mm, and its result sections
 # (U3-1 P3), JLSearchResultsView.mm, are checked as the view is; its controller's .mm is the SDK side, so
 # JLSearchController.h is checked alone, through SEARCH_CONTROLLER_HEADER.
-# Find in the playlist (H4): the find bar, SimPlaylistFindBar.mm, as the view is; Core/PlaylistFind.cpp, its matcher and
+# Find in the playlist (H4): the find bar, SimPlaylistFindBar.mm, as the view is; core/simplaylist/PlaylistFind.cpp, its matcher and
 # model, as plain C++ (CONTROLLER_PRIVATE_HEADER covers its header, which the controller's ivars hold, as Objective-C++).
 # The File Info element (display-profiles design B.4, B.5): its view, JLFileInfoView.mm, as the view is; its model,
 # core/simplaylist/FileInfoModel.cpp, as plain C++; its controller's .mm is the SDK side, so JLFileInfoController.h is checked alone,
@@ -185,7 +185,7 @@ CXX_FILES=(
     "$TRACK_FACETS"
     "$SEARCH_NAVIGATION"
     "$ROWS_BAND"
-    src/Core/PlaylistFind.cpp
+    ../../core/simplaylist/PlaylistFind.cpp
     ../../core/simplaylist/FileInfoModel.cpp
 )
 CXX_FLAGS=(-x c++ -std=gnu++20 -mmacosx-version-min=12.0 -fsyntax-only -Wall -I ../../core -I ../../shared/mac)
@@ -215,7 +215,7 @@ printf '#include "simplaylist/TextIndex.h"\n' > "$PROJECT_DIR/$TEXT_INDEX"
 printf '#include "simplaylist/SearchSession.h"\n' > "$PROJECT_DIR/$SEARCH_SESSION"
 printf '#include "simplaylist/SearchElementPolicy.h"\n' > "$PROJECT_DIR/$SEARCH_ELEMENT"
 printf '#include "simplaylist/SourceWalk.h"\n' > "$PROJECT_DIR/$SOURCE_WALK"
-printf '#include "../../src/Core/CorpusDedup.h"\n' > "$PROJECT_DIR/$CORPUS_DEDUP"
+printf '#include "simplaylist/CorpusDedup.h"\n' > "$PROJECT_DIR/$CORPUS_DEDUP"
 printf '#include "simplaylist/LocalGroups.h"\n' > "$PROJECT_DIR/$LOCAL_GROUPS"
 printf '#include "simplaylist/LocalScope.h"\n' > "$PROJECT_DIR/$LOCAL_SCOPE"
 printf '#include "simplaylist/SearchRowVerbs.h"\n' > "$PROJECT_DIR/$ROW_VERBS"
@@ -224,7 +224,7 @@ printf '#include "simplaylist/BrowserLinks.h"\n' > "$PROJECT_DIR/$BROWSER_LINKS"
 printf '#include "simplaylist/TagEditRules.h"\n' > "$PROJECT_DIR/$TAG_EDIT_RULES"
 printf '#include "simplaylist/TagValues.h"\n' > "$PROJECT_DIR/$TAG_VALUES"
 printf '#include "simplaylist/TrackFacets.h"\n' > "$PROJECT_DIR/$TRACK_FACETS"
-printf '#include "../../src/Core/SearchNavigation.h"\n' > "$PROJECT_DIR/$SEARCH_NAVIGATION"
+printf '#include "simplaylist/SearchNavigation.h"\n' > "$PROJECT_DIR/$SEARCH_NAVIGATION"
 printf '#include "simplaylist/RowsBand.h"\n' > "$PROJECT_DIR/$ROWS_BAND"
 printf '#include "../../../../shared/jl_pasteboard.h"\n' > "$PROJECT_DIR/$PASTEBOARD_HEADER"
 FOUNDATION_CONTROL="$TEST_BUILD_DIR/check_sdk_free_foundation_control.cpp"

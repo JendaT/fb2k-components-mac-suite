@@ -14,14 +14,14 @@
 //  fills in what's missing.
 //
 //  Pure: reads, writes and the host's answers come in as parameters, so each failure has a row in
-//  Tests/SchemaRunnerTests.mm.
+//  tests/SchemaRunnerTests.cpp.
 //
 
 #pragma once
 
-#include "simplaylist/ConfigRead.h"
-#include "simplaylist/PlaylistRef.h"
-#include "CoreNames.h"
+#include "ConfigRead.h"
+#include "PlaylistRef.h"
+#include "common/Base.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -30,7 +30,7 @@
 #include <string>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 // 1: scroll anchors copied from name keys to GUID keys.
 constexpr int64_t kCurrentSchema = 1;
@@ -114,4 +114,4 @@ struct V1CacheSweepResult {
 
 V1CacheSweepResult sweepV1GroupCaches(const V1CacheSweepIO &io);
 
-}  // namespace simplaylist
+JL_COMPONENT_END

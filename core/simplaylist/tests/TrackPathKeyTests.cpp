@@ -1,17 +1,17 @@
 //
-//  TrackPathKeyTests.mm
+//  TrackPathKeyTests.cpp
 //  foo_simplaylist_mac
 //
-//  src/Core/TrackPathKey.h: a path's composed and decomposed forms give one key; the subsong keeps two tracks of one
+//  core/simplaylist/TrackPathKey.h: a path's composed and decomposed forms give one key; the subsong keeps two tracks of one
 //  file apart; ASCII is recognised; a path that isn't UTF-8 keys as its bytes; null.
 //
 
-#include "../src/Core/TrackPathKey.h"
+#include "simplaylist/TrackPathKey.h"
 #include "TestHarness.h"
 
 #include <string>
 
-using namespace simplaylist;
+using namespace jl::simplaylist;
 
 int main() {
     // "Sufi Music of Türkie" as the Media Library has it from an SMB share (u + U+0308) and as a playlist has it (U+00FC).

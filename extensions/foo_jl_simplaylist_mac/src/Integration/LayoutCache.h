@@ -78,7 +78,7 @@ void flushLayoutCacheForQuit();
 // Once a session: 30 s from the first call, on main, deletes the anchor rows and layout files of
 // playlists that no longer exist. Not sooner, and not at all if the host lists no playlists, so a
 // playlist manager still loading can't cost everyone's positions. v1 anchor rows aren't touched.
-// Then every group cache row 1.6.x left (Core/SchemaRunner.h, sweepV1GroupCaches), in one
+// Then every group cache row 1.6.x left (core/simplaylist/SchemaRunner.h, sweepV1GroupCaches), in one
 // transaction, whatever playlists the host lists. The art store's own sweep goes along, on its lane.
 void scheduleOrphanSweep();
 

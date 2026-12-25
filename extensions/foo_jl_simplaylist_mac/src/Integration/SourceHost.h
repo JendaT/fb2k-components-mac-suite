@@ -33,7 +33,7 @@
 //    It starts no search, gives way to everything asked for, and asks the element once more right before it writes. A
 //    Return with the same key takes a running one over instead of starting again.
 //  - A navigation (S43, K6): the album or artist of a track in any playlist, shown as a container row's Show is, by
-//    Local's key for it, over all of Local whatever the split. Core/SearchNavigation.h decides its steps: one more resolve
+//    Local's key for it, over all of Local whatever the split. core/simplaylist/SearchNavigation.h decides its steps: one more resolve
 //    when the corpus was out of date and the track isn't in the result, the shell asked for the element's page when no
 //    Browser panel is on screen, no write when the Browser holds the same tracks already. It is the session's one resolve,
 //    so the next keystroke, Return or verb cancels it.

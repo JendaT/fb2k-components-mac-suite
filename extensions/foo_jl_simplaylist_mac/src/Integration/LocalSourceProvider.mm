@@ -10,7 +10,7 @@
 //    kLocalSliceTracks tracks a run-loop turn (a long one in ranges). In mode 1 the two live role playlists are left
 //    out.
 //  - On the build queue it is deduplicated in its own order (the first place a track has wins): by handle, and a path
-//    with a non-ASCII byte also by its NFC form and subsong (Core/CorpusDedup.h), so a file the library has in an SMB
+//    with a non-ASCII byte also by its NFC form and subsong (core/simplaylist/CorpusDedup.h), so a file the library has in an SMB
 //    share's decomposed form and a playlist in the composed one is found once.
 //  - The core engine: create_index over no tracks on main (it bugchecks off main on the Mac core 2.26, U1-0), then
 //    add_tracks on the build queue kAddChunk tracks at a time, the build's abort checked between chunks. Its last
@@ -57,7 +57,7 @@
 #include "../../../../shared/jl_source_api.h"
 #include "simplaylist/ConfigDefaults.h"
 #include "../Core/ConfigHelper.h"
-#include "../Core/CorpusDedup.h"
+#include "simplaylist/CorpusDedup.h"
 #include "simplaylist/LocalGroups.h"
 #include "simplaylist/LocalQuery.h"
 #include "simplaylist/LocalScope.h"
@@ -65,7 +65,7 @@
 #if SIMPLAYLIST_PROBE
 #include "../Core/ProbeMainTime.h"
 #endif
-#include "../Core/SearchFold.h"
+#include "simplaylist/SearchFold.h"
 #include "../Core/ShutdownGate.h"
 #include "simplaylist/TextIndex.h"
 #include "../Core/TitleFormatHelper.h"

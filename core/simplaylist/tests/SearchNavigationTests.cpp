@@ -1,18 +1,20 @@
 //
-//  SearchNavigationTests.mm
+//  SearchNavigationTests.cpp
 //  foo_simplaylist_mac
 //
-//  src/Core/SearchNavigation.h (unified-search design S43, K6): a navigation's next step from each fact alone and in
+//  core/simplaylist/SearchNavigation.h (unified-search design S43, K6): a navigation's next step from each fact alone and in
 //  order (dropped, one more resolve and only one, nothing found, the page asked for and not come, the same target held,
 //  the Show); where the track it came from is among the tracks, by handle and through the other Unicode form of its path;
 //  and which Shows are of the same target. A whole navigation is walked through too, as Integration/SourceHost.mm runs it.
 //  Standalone; run by Scripts/build.sh.
 //
 
-#include "../src/Core/SearchNavigation.h"
+#include "simplaylist/SearchNavigation.h"
 #include "TestHarness.h"
 
 #include <vector>
+
+using namespace jl::simplaylist;
 
 namespace {
 
@@ -147,22 +149,22 @@ void testHoldsTarget() {
     key.what = ShowKey::What::Container;
     key.kind = album;
     key.id = "Various|First Album";
-    simplaylist::TrackSet set;
+    TrackSet set;
     for (uint64_t track : {11, 22, 33}) set.add(track);
-    const std::optional<simplaylist::ShowHold> hold = simplaylist::showHoldOf(5, 3, 3, set.hash, 1);
+    const std::optional<ShowHold> hold = showHoldOf(5, 3, 3, set.hash, 1);
     CHECK(holdsTarget(key, hold, ShowKey::What::Container, album, key.id, set), "the same album, the same tracks");
     CHECK(!holdsTarget(std::nullopt, hold, ShowKey::What::Container, album, key.id, set), "no Show before");
     CHECK(!holdsTarget(key, std::nullopt, ShowKey::What::Container, album, key.id, set), "nothing left in the Browser");
     CHECK(!holdsTarget(key, hold, ShowKey::What::Container, artist, key.id, set), "another kind");
     CHECK(!holdsTarget(key, hold, ShowKey::What::Container, album, "Various|Second Album", set), "another album");
     CHECK(!holdsTarget(key, hold, ShowKey::What::Container, album, key.id, std::nullopt), "a set not hashed");
-    simplaylist::TrackSet more = set;
+    TrackSet more = set;
     more.add(44);
     CHECK(!holdsTarget(key, hold, ShowKey::What::Container, album, key.id, more), "a track more");
-    simplaylist::TrackSet other;
+    TrackSet other;
     for (uint64_t track : {11, 22, 34}) other.add(track);
     CHECK(!holdsTarget(key, hold, ShowKey::What::Container, album, key.id, other), "as many, another among them");
-    const std::optional<simplaylist::ShowHold> unhashed = simplaylist::showHoldOf(5, 3, 3, std::nullopt, 1);
+    const std::optional<ShowHold> unhashed = showHoldOf(5, 3, 3, std::nullopt, 1);
     CHECK(!holdsTarget(key, unhashed, ShowKey::What::Container, album, key.id, set), "a hold with no hash");
     for (ShowKey::What what : {ShowKey::What::Results, ShowKey::What::Rows}) {
         ShowKey notContainer = key;

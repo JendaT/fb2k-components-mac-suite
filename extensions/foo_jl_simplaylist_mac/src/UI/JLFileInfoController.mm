@@ -12,7 +12,7 @@
 #include "../Core/ConfigHelper.h"
 #include "simplaylist/FileInfoModel.h"
 #include "../Core/CoreNames.h"
-#include "../Core/PanelHostParams.h"
+#include "simplaylist/PanelHostParams.h"
 #include "../Core/VolumeLocality.h"
 #include "../Integration/DragNativePath.h"
 #include "../Integration/FileInfoReader.h"

@@ -8,10 +8,12 @@
 //
 // TEST_DEPS: src/Core/SearchFold.mm
 
-#include "../src/Core/SearchFold.h"
+#include "simplaylist/SearchFold.h"
 #include "../src/Core/SubgroupDetector.h"
-#include "../src/Core/TrackPathKey.h"
-#include "FixtureFile.h"
+#include "simplaylist/TrackPathKey.h"
+#include "../src/Core/CoreNames.h"
+#include "TestHarness.h"
+#include "simplaylist/tests/FixtureFile.h"
 
 namespace {
 

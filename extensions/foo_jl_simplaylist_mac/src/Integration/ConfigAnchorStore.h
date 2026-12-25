@@ -2,8 +2,8 @@
 //  ConfigAnchorStore.h
 //  foo_simplaylist_mac
 //
-//  Scroll anchors in fb2k::configStore, one row per playlist by GUID (Core/ScrollAnchorCodec.h),
-//  and the run-once steps that bring a profile's stored data up to date (Core/SchemaRunner.h).
+//  Scroll anchors in fb2k::configStore, one row per playlist by GUID (core/simplaylist/ScrollAnchorCodec.h),
+//  and the run-once steps that bring a profile's stored data up to date (core/simplaylist/SchemaRunner.h).
 //
 
 #pragma once

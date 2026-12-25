@@ -15,7 +15,7 @@
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
 #include "simplaylist/BrowsingPrefs.h"
-#include "../Core/PanelHostParams.h"
+#include "simplaylist/PanelHostParams.h"
 #include "simplaylist/PatternWarnings.h"
 #include "simplaylist/PrefsRules.h"
 #include "simplaylist/PrefsText.h"

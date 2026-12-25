@@ -12,7 +12,7 @@
 //  libraryKept() is then how many of the kept tracks came from the library, the first ones in kept order.
 //
 //  Users: LocalSourceProvider.mm's finishSnapshot and the probe's search_flow reference (OpenPathProbe.mm). Tested by
-//  Tests/CorpusDedupTests.mm; compiled as plain C++ by Scripts/check_sdk_free.sh.
+//  tests/CorpusDedupTests.cpp; compiled as plain C++ by Scripts/check_sdk_free.sh.
 //
 //  No SDK. One thread at a time.
 //
@@ -20,13 +20,14 @@
 #pragma once
 
 #include "TrackPathKey.h"
+#include "common/Base.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <unordered_set>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 class CorpusDedup {
 public:
@@ -67,4 +68,4 @@ private:
     bool m_libraryEnded = false;
 };
 
-}  // namespace simplaylist
+JL_COMPONENT_END

@@ -10,19 +10,19 @@
 //  never a '.', so no playlist name, however it's spelled, makes a key under scroll_anchor.g.
 //
 //  Keys are without "foo_simplaylist_mac.", as ConfigHelper.h takes them. No SDK here. Tested by
-//  Tests/ScrollAnchorCodecTests.mm.
+//  tests/ScrollAnchorCodecTests.cpp.
 //
 
 #pragma once
 
-#include "simplaylist/PlaylistRef.h"
-#include "simplaylist/ScrollAnchor.h"
-#include "CoreNames.h"
+#include "PlaylistRef.h"
+#include "ScrollAnchor.h"
+#include "common/Base.h"
 
 #include <optional>
 #include <string>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 // The offset goes to one decimal, as 1.6.x wrote it, and doesn't depend on the process's locale.
 std::string encodeScrollAnchor(const ScrollAnchor &anchor);
@@ -45,4 +45,4 @@ std::string v1PlaylistKeyPart(const char *playlistName);
 // "scroll_anchor.<sanitized name>"
 std::string v1ScrollAnchorKey(const char *playlistName);
 
-}  // namespace simplaylist
+JL_COMPONENT_END

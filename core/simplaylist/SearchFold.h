@@ -9,13 +9,19 @@
 //  tagKey (S48) says when two genres are the same: white space (TagValues::trimmed), letter case and the Unicode form don't
 //  tell them apart; diacritics do.
 //
-//  Any thread. No SDK. Tested by Tests/SearchFoldTests.mm.
+//  Any thread. No SDK. Tested by tests/SearchFoldTests.cpp.
 //
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <string>
 #include <string_view>
 
+JL_COMPONENT_BEGIN(simplaylist)
+
 std::string searchFold(std::string_view utf8);
 std::string tagKey(std::string_view utf8);
+
+JL_COMPONENT_END

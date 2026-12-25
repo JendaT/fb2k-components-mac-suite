@@ -26,7 +26,8 @@
 #import "../src/UI/JLSearchResultsView.h"
 #import "../src/UI/JLSearchStripView.h"
 
-#include "FixtureFile.h"
+#include "TestHarness.h"
+#include "simplaylist/tests/FixtureFile.h"
 
 namespace {
 

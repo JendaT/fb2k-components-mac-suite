@@ -36,7 +36,7 @@
 #include "simplaylist/KindStyle.h"
 #import "../Core/GroupLayout.h"
 #include "../Core/OpenPathTimers.h"
-#include "../Core/PanelHostParams.h"
+#include "simplaylist/PanelHostParams.h"
 #import "../Core/PlaylistCommands.h"
 #include "../Core/PlaylistChangeFlush.h"
 #include "simplaylist/PlaylistRef.h"
@@ -369,7 +369,7 @@
 }
 
 // The column header at the root's top, at its size's height, and the scroll view below it, through
-// SimPlaylistLayoutPanelStack (SimPlaylistRoleBand.h). With jl_chrome=none (Core/PanelHostParams.h, showsHeader), or in a
+// SimPlaylistLayoutPanelStack (SimPlaylistRoleBand.h). With jl_chrome=none (core/simplaylist/PanelHostParams.h, showsHeader), or in a
 // display style with no column header (Rows and Grid, DisplayStyle.h), the header is hidden and the scroll view takes the
 // root's full height. The hidden header keeps its frame, its columns and its place as the columns controller's header: it
 // only takes no clicks, so that panel has no column menu, resize or reorder. A bound panel's band (D224) sits above the

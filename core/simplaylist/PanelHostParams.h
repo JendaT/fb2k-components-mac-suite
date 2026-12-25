@@ -16,7 +16,7 @@
 //                                                                 (W8, D221)
 //
 //  Parsing:
-//  - The platform's own form becomes jl::HostParameters first (hostParameters in shared/mac/Bridge.h). What isn't a
+//  - The platform's own form becomes HostParameters first (hostParameters in shared/mac/Bridge.h). What isn't a
 //    dictionary gives none, so the defaults, and a key or value that isn't a string is skipped there.
 //  - Keys match exactly.
 //  - Keyword values compare ASCII case-insensitively.
@@ -33,22 +33,21 @@
 //  withLayoutStyle), and that panel's Display Style menu has the other two styles disabled (UI/SimPlaylistStyleMenu.h).
 //
 //  No SDK.
-//  Tested by Tests/PanelHostParamsTests.mm.
+//  Tested by tests/PanelHostParamsTests.cpp.
 //
 
 #pragma once
 
-#include "simplaylist/DisplayStyle.h"
-#include "simplaylist/PlaylistRef.h"
-#include "simplaylist/SimPlaylistSettings.h"
-#include "CoreNames.h"
+#include "DisplayStyle.h"
+#include "PlaylistRef.h"
+#include "SimPlaylistSettings.h"
 #include "common/Host.h"
 
 #include <cstdint>
 #include <optional>
 #include <string>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 enum class PanelChrome { Full, Minimal, None };
 enum class PanelBindKind { Active, Browser, NowPlaying, Guid, Unknown };
@@ -103,6 +102,6 @@ bool showsBand(const PanelHostParams &host);
 // upper case, as Preferences' Copy Line puts it on the clipboard (W7). The parse above reads it back to the same ref.
 std::string bindLayoutLine(const PlaylistRef &ref);
 
-PanelHostParams parsePanelHostParams(const jl::HostParameters &parameters);
+PanelHostParams parsePanelHostParams(const HostParameters &parameters);
 
-}  // namespace simplaylist
+JL_COMPONENT_END

@@ -7,14 +7,14 @@
 
 #include "PlaylistFind.h"
 
-#include "simplaylist/LocalQuery.h"
-#include "CoreNames.h"
+#include "LocalQuery.h"
 #include "SearchFold.h"
 
 #include <algorithm>
 #include <utility>
 
-namespace simplaylist::find {
+JL_COMPONENT_BEGIN(simplaylist)
+namespace find {
 
 namespace {
 
@@ -135,4 +135,5 @@ void PlaylistFind::search() {
     m_model.setMatches(std::vector<uint32_t>(rows.begin(), rows.end()));
 }
 
-}  // namespace simplaylist::find
+}  // namespace find
+JL_COMPONENT_END

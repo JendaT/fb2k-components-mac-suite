@@ -14,7 +14,7 @@
 //  kShownValueLimit shows its first characters and "(N more characters)", and the run carries the whole value, which the
 //  copy puts in its place. The context menu: Copy, Copy All, Copy Path, Show in Finder (enabled for a file only).
 //
-//  The backdrop is the controller's call (Core/PanelHostParams.h, panelBackground): fill draws SimPlaylist's background
+//  The backdrop is the controller's call (core/simplaylist/PanelHostParams.h, panelBackground): fill draws SimPlaylist's background
 //  colour, ownBlur puts the shared glass container behind everything, neither leaves the host's backdrop showing (JL
 //  Shell's card). The root has no intrinsic size, hugs at 1 and lays out by frames, so nothing inside sizes the element.
 //

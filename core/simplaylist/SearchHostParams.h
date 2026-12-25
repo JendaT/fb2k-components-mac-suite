@@ -17,18 +17,19 @@
 //
 //  A jl_bind on a jl_search line is ignored: the embedded Browser is always role:browser.
 //
-//  No SDK. Tested by Tests/SearchHostParamsTests.mm.
+//  No SDK. Tested by tests/SearchHostParamsTests.cpp.
 //
 
 #pragma once
 
 #include "PanelHostParams.h"
+#include "common/Host.h"
 
 #include <string>
 #include <utility>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 enum class SearchBrowser { Embedded, None };
 
@@ -48,6 +49,6 @@ std::vector<std::pair<std::string, std::string>> embeddedPanelParameters(const S
 // writes the panel's fields; style is list, rows, grid or '-'.
 std::string describe(const SearchHostParams &params);
 
-SearchHostParams parseSearchHostParams(const jl::HostParameters &parameters);
+SearchHostParams parseSearchHostParams(const HostParameters &parameters);
 
-}  // namespace simplaylist
+JL_COMPONENT_END

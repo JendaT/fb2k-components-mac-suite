@@ -17,7 +17,7 @@
 #include "../Core/ProbeMainTime.h"
 #endif
 #include "simplaylist/SearchElementPolicy.h"
-#include "../Core/SearchNavigation.h"
+#include "simplaylist/SearchNavigation.h"
 #include "simplaylist/SearchSession.h"
 #include "simplaylist/ShowHold.h"
 #include "../Core/CoreNames.h"
@@ -529,7 +529,7 @@ struct HostSession::Impl : std::enable_shared_from_this<HostSession::Impl> {
     bool settling() const { return showDone && showUse.mayWrite; }
 
     bool navigating() const { return showDone && showUse.navigation; }
-    // The navigation's next step (Core/SearchNavigation.h) with these tracks, and done: at the resolve's answer, and again
+    // The navigation's next step (core/simplaylist/SearchNavigation.h) with these tracks, and done: at the resolve's answer, and again
     // a turn after the shell was asked for the page. set: the tracks'.
     void navigationStep(metadb_handle_list_cref tracks, const std::optional<simplaylist::TrackSet> &set);
     void resolveAgain();

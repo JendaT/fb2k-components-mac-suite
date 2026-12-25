@@ -19,7 +19,7 @@
 #import "../fb2k_sdk.h"
 #import "../../../../shared/PreferencesCommon.h"
 #include "simplaylist/KindStyle.h"
-#include "../Core/PanelHostParams.h"
+#include "simplaylist/PanelHostParams.h"
 #include "simplaylist/PatternWarnings.h"
 #include "simplaylist/PlaylistRef.h"
 #include "simplaylist/PrefsRules.h"
@@ -408,7 +408,7 @@ static std::string shellDateText(int64_t seconds) {
     _layoutLineCopyButton.enabled = menu.numberOfItems > 0;
 }
 
-// The selected playlist's layout line (Core/PanelHostParams.h, bindLayoutLine) on the general pasteboard, as plain text.
+// The selected playlist's layout line (core/simplaylist/PanelHostParams.h, bindLayoutLine) on the general pasteboard, as plain text.
 - (void)copyLayoutLine:(id)sender {
     id guid = _layoutLinePlaylistPopup.selectedItem.representedObject;
     if (![guid isKindOfClass:[NSString class]]) return;

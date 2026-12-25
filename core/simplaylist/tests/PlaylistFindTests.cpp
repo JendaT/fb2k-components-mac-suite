@@ -1,8 +1,8 @@
 //
-//  PlaylistFindTests.mm
+//  PlaylistFindTests.cpp
 //  foo_simplaylist_mac
 //
-//  src/Core/PlaylistFind (H4, unified-search design S37): the words (tokens, a quoted run one word, quotes split, no
+//  core/simplaylist/PlaylistFind (H4, unified-search design S37): the words (tokens, a quoted run one word, quotes split, no
 //  syntax or prefixes, folding, words that fold to nothing dropped); FindModel's matches and current (the first at the
 //  start, the first at or after the old current on new matches, wrapping, kept across no matches, cleared), next and
 //  previous wrapping, and the empty model; the status text; PlaylistFind over an index: every word must match, folded
@@ -10,16 +10,16 @@
 //  shorter one, a new index searched again with the current kept by index, a failed build, and reset.
 //  Run by Scripts/build.sh.
 //
-// TEST_DEPS: src/Core/TextIndex.cpp src/Core/SearchFold.mm
 
-#include "../src/Core/PlaylistFind.h"
+#include "simplaylist/PlaylistFind.h"
 #include "TestHarness.h"
 
 #include <memory>
 #include <string>
 #include <vector>
 
-using namespace simplaylist::find;
+using namespace jl::simplaylist;
+using namespace jl::simplaylist::find;
 
 namespace {
 

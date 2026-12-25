@@ -10,7 +10,8 @@
 #include "../fb2k_sdk.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/OpenPathTimers.h"
-#include "../Core/SchemaRunner.h"
+#include "simplaylist/SchemaRunner.h"
+#include "../Core/CoreNames.h"
 #include "SDKGuard.h"
 
 namespace simplaylist {

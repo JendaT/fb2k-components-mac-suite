@@ -26,7 +26,7 @@
 //    (dragWriter, so the view stays SDK-free); none when that is nil (a container row, Show all). Copy only, inside the
 //    app and out of it.
 //  - Background: fill draws SimPlaylist's background, ownBlur adds the panels' glass behind the rows, both as the
-//    element's panelBackground says (Core/PanelHostParams.h); neither, under the shell or with the window's own glass.
+//    element's panelBackground says (core/simplaylist/PanelHostParams.h); neither, under the shell or with the window's own glass.
 //
 //  Frames only, no intrinsic size, so it never sizes the element (S19). SDK-free: checked by Scripts/check_sdk_free.sh.
 //  Main thread only.

@@ -9,7 +9,7 @@
 //    top (SimPlaylistFindBar.h), over the band and the column header, the field focused with its text selected. The text
 //    stays across openings. The index of the panel's playlist is built off main (Integration/PlaylistFindIndex.h).
 //  - Typing marks every match (the view's -setFindMatches:current:), not the selection, and brings the current one into
-//    view, the first at or after the last current (Core/PlaylistFind.h). Every word must match, as in the own engine.
+//    view, the first at or after the last current (core/simplaylist/PlaylistFind.h). Every word must match, as in the own engine.
 //  - Return, Cmd+G and the bar's next button go to the next match; Shift+Return, Cmd+Shift+G and its previous button to
 //    the previous one; both wrap. Cmd+G and Cmd+Shift+G work from the field and from the view.
 //  - Esc closes the bar and selects and focuses the current match, the view first responder; Done closes it alone.

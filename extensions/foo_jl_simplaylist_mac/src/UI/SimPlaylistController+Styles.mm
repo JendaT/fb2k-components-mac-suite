@@ -53,7 +53,7 @@ auto trackOffsetOf(SimPlaylistView *view) {
     return [self panelStoredSettings];
 }
 
-// jl_style's display style (Core/PanelHostParams.h), -1 for none.
+// jl_style's display style (core/simplaylist/PanelHostParams.h), -1 for none.
 - (NSInteger)styleMenuLayoutStyle {
     return _hostParams.style ? (NSInteger)*_hostParams.style : -1;
 }

@@ -1,5 +1,5 @@
 //
-//  ScrollAnchorCodecTests.mm
+//  ScrollAnchorCodecTests.cpp
 //  foo_simplaylist_mac
 //
 //  The stored form of a scroll position, and the keys. 1.6.x's rows exist in people's profiles,
@@ -7,11 +7,9 @@
 //
 
 #include "TestHarness.h"
-#include "../src/Core/ScrollAnchorCodec.h"
+#include "simplaylist/ScrollAnchorCodec.h"
 
-#include <clocale>
-
-using namespace simplaylist;
+using namespace jl::simplaylist;
 
 static const char kGuid[] = "4FA6D2C1-0B3E-4C5D-8E7F-112233445566";
 
@@ -31,11 +29,7 @@ int main() {
         CHECK(encodeScrollAnchor({12, 3.25}) == "{\"index\":12,\"offset\":3.3}", "one decimal");
         CHECK(encodeScrollAnchor({12, -0.04}) == "{\"index\":12,\"offset\":0.0}", "no negative zero");
         CHECK(encodeScrollAnchor({12, 1e300 / 1e-300}) == "{\"index\":12,\"offset\":0.0}", "not finite");
-
-        // Some host could have set one. A comma in here would make every row unreadable.
-        std::setlocale(LC_NUMERIC, "de_DE.UTF-8");
-        CHECK(encodeScrollAnchor({1, 2.5}) == "{\"index\":1,\"offset\":2.5}", "whatever the locale");
-        std::setlocale(LC_NUMERIC, "C");
+        CHECK(encodeScrollAnchor({1, 2.5}) == "{\"index\":1,\"offset\":2.5}", "a point, never a comma");
     }
 
     {

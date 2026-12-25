@@ -1,5 +1,5 @@
 //
-//  SchemaRunner.mm
+//  SchemaRunner.cpp
 //  foo_simplaylist_mac
 //
 //  See SchemaRunner.h.
@@ -11,7 +11,7 @@
 
 #include <unordered_set>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 namespace {
 
@@ -123,4 +123,4 @@ const char *describeSchemaOutcome(SchemaOutcome outcome) {
     return "unknown";
 }
 
-}  // namespace simplaylist
+JL_COMPONENT_END

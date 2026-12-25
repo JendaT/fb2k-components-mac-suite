@@ -12,7 +12,8 @@
 #import "../Core/AlbumArtCache.h"
 #include "../Core/ConfigHelper.h"
 #include "../Core/OpenPathTimers.h"
-#include "../Core/SchemaRunner.h"
+#include "simplaylist/SchemaRunner.h"
+#include "../Core/CoreNames.h"
 #include "../Core/ShutdownGate.h"
 #include "SDKGuard.h"
 
@@ -55,7 +56,7 @@ std::vector<PlaylistRef> livePlaylists() {
     return live;
 }
 
-// 1.6.x's group cache rows (Core/SchemaRunner.h, sweepV1GroupCaches; p8-design 2.3, Z8): all of them, in one configStore
+// 1.6.x's group cache rows (core/simplaylist/SchemaRunner.h, sweepV1GroupCaches; p8-design 2.3, Z8): all of them, in one configStore
 // transaction. A transaction that can't be opened (no store, a throw, or no scope given) deletes nothing, and the next
 // session tries again.
 void runV1CacheSweep() {

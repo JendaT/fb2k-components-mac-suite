@@ -8,23 +8,24 @@
 //  Local (goesOnToLocal). Integration/SourceHost.mm reads the facts and does the steps; the links and clicks that start
 //  one are core/simplaylist/BrowserLinks.h's.
 //
-//  Header-only, no SDK. Tested by Tests/SearchNavigationTests.mm; compiled as
+//  Header-only, no SDK. Tested by tests/SearchNavigationTests.cpp; compiled as
 //  plain C++ by Scripts/check_sdk_free.sh.
 //
 
 #pragma once
 
-#include "simplaylist/SearchElementPolicy.h"
-#include "simplaylist/SearchSession.h"
-#include "simplaylist/ShowHold.h"
-#include "CoreNames.h"
+#include "SearchElementPolicy.h"
+#include "SearchSession.h"
+#include "ShowHold.h"
 #include "TrackPathKey.h"
+#include "common/Base.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 
+JL_COMPONENT_BEGIN(simplaylist)
 namespace SearchNavigation {
 
 enum class Step {
@@ -95,3 +96,4 @@ inline bool holdsTarget(const std::optional<ShowKey> &shown, const std::optional
 }
 
 }  // namespace SearchNavigation
+JL_COMPONENT_END

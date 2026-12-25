@@ -1,0 +1,124 @@
+//
+//  SearchHostParamsTests.cpp
+//  foo_simplaylist_mac
+//
+//  The jl_search element's layout parameters (SearchHostParams.h, unified-search design 2.2, S18):
+//  jl_browser in any case, the panel keys read as a panel reads them, a
+//  jl_bind ignored, the strip's border by jl_chrome, the embedded Browser's parameters (role:browser, jl_chrome at most
+//  minimal, jl_style, jl_host and jl_slot passed on, none for jl_browser=none), each reading back through the panel's own
+//  parse, and the probe's describe line.
+//
+
+#include "simplaylist/SearchHostParams.h"
+#include "TestHarness.h"
+
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace jl::simplaylist;
+
+namespace {
+
+SearchHostParams parse(const jl::HostParameters &parameters) { return parseSearchHostParams(parameters); }
+
+#define CHECK_STR(actual, expected, what)                                        \
+    do {                                                                         \
+        g_checks++;                                                              \
+        const std::string chk_a = (actual), chk_e = (expected);                  \
+        if (chk_a != chk_e) {                                                    \
+            FAIL_AT(__FILE__, __LINE__, "%s: got \"%s\", expected \"%s\"", what, \
+                    chk_a.c_str(), chk_e.c_str());                               \
+        }                                                                        \
+    } while (0)
+
+std::string joined(const std::vector<std::pair<std::string, std::string>> &pairs) {
+    std::string out;
+    for (const auto &[key, value] : pairs) out += (out.empty() ? "" : " ") + key + "=" + value;
+    return out;
+}
+
+jl::HostParameters parametersOf(const std::vector<std::pair<std::string, std::string>> &pairs) {
+    return {pairs.begin(), pairs.end()};
+}
+
+bool isDefault(const SearchHostParams &params) {
+    return params.browser == SearchBrowser::Embedded && !params.panel.shell && params.panel.slot.empty() &&
+           params.panel.chrome == PanelChrome::Full && !params.panel.style;
+}
+
+}  // namespace
+
+int main() {
+    {
+        g_context = "jl_browser";
+        CHECK(isDefault(parse({})), "no parameters");
+        CHECK(parse({{"jl_browser", "none"}}).browser == SearchBrowser::None, "none");
+        CHECK(parse({{"jl_browser", "NONE"}}).browser == SearchBrowser::None, "NONE");
+        CHECK(parse({{"jl_browser", "None"}}).browser == SearchBrowser::None, "None");
+        CHECK(parse({{"jl_browser", "embedded"}}).browser == SearchBrowser::Embedded, "embedded");
+        CHECK(parse({{"jl_browser", "nonee"}}).browser == SearchBrowser::Embedded, "a longer word");
+        CHECK(parse({{"jl_browser", "non"}}).browser == SearchBrowser::Embedded, "a prefix");
+        CHECK(parse({{"jl_browser", ""}}).browser == SearchBrowser::Embedded, "empty");
+        CHECK(parse({{"JL_BROWSER", "none"}}).browser == SearchBrowser::Embedded,
+              "the key matches exactly");
+    }
+
+    {
+        g_context = "the panel keys";
+        const SearchHostParams parsed = parse(
+            {{"jl_host", "shell"}, {"jl_slot", "main"}, {"jl_chrome", "minimal"}, {"jl_style", "Rows"}});
+        CHECK(parsed.panel.shell, "jl_host=shell");
+        CHECK_STR(parsed.panel.slot, "main", "jl_slot verbatim");
+        CHECK(parsed.panel.chrome == PanelChrome::Minimal, "jl_chrome");
+        CHECK(parsed.panel.style && *parsed.panel.style == kDisplayStyleRows, "jl_style");
+        CHECK(parsed.browser == SearchBrowser::Embedded, "jl_browser defaults to embedded");
+    }
+
+    {
+        g_context = "the strip's border";
+        CHECK(showsStripBorder(parse({})), "full by default");
+        CHECK(showsStripBorder(parse({{"jl_chrome", "minimal"}})), "minimal");
+        CHECK(!showsStripBorder(parse({{"jl_chrome", "none"}})), "none");
+    }
+
+    {
+        g_context = "the embedded Browser";
+        CHECK_STR(joined(embeddedPanelParameters(parse({}))), "jl_bind=role:browser jl_chrome=full",
+                  "the defaults");
+        CHECK_STR(joined(embeddedPanelParameters(parse({{"jl_chrome", "minimal"}}))),
+                  "jl_bind=role:browser jl_chrome=minimal", "minimal stays");
+        CHECK_STR(joined(embeddedPanelParameters(parse({{"jl_chrome", "none"}}))),
+                  "jl_bind=role:browser jl_chrome=minimal", "none becomes minimal, so the band stays (S18)");
+        CHECK_STR(joined(embeddedPanelParameters(parse(
+                      {{"jl_style", "GRID"}, {"jl_host", "shell"}, {"jl_slot", "page 1"}}))),
+                  "jl_bind=role:browser jl_chrome=full jl_style=grid jl_host=shell jl_slot=page 1",
+                  "style, host and slot passed on");
+        CHECK_STR(joined(embeddedPanelParameters(parse({{"jl_style", "tiles"}}))),
+                  "jl_bind=role:browser jl_chrome=full", "a style that isn't one isn't passed");
+        CHECK_STR(joined(embeddedPanelParameters(
+                      parse({{"jl_bind", "guid:{4FA6D2C1-0B3E-4C5D-8E7F-112233445566}"}}))),
+                  "jl_bind=role:browser jl_chrome=full", "the element's jl_bind is ignored");
+        CHECK(embeddedPanelParameters(parse({{"jl_browser", "none"}, {"jl_style", "rows"}})).empty(),
+              "none for jl_browser=none");
+
+        // What the embedded panel makes of them: the Browser role, with its band.
+        const PanelHostParams panel = parsePanelHostParams(parametersOf(embeddedPanelParameters(
+            parse({{"jl_chrome", "none"}, {"jl_style", "rows"}, {"jl_host", "shell"}}))));
+        CHECK(panel.bind == PanelBindKind::Browser, "the panel reads role:browser");
+        CHECK(showsBand(panel), "with its band");
+        CHECK(showsHeader(panel), "and its header");
+        CHECK(panel.chrome == PanelChrome::Minimal, "minimal");
+        CHECK(panel.shell, "hosted as the element is");
+        CHECK(panel.style && *panel.style == kDisplayStyleRows, "in the element's style");
+    }
+
+    {
+        g_context = "describe";
+        CHECK_STR(describe(parse({})), "browser=embedded shell=0 slot=- chrome=full style=-",
+                  "the defaults");
+        CHECK_STR(describe(parse({{"jl_browser", "none"}, {"jl_host", "shell"}, {"jl_slot", "a b"}, {"jl_chrome", "none"}, {"jl_style", "list"}, {"jl_bind", "role:nowplaying"}})),
+                  "browser=none shell=1 slot=a_b chrome=none style=list", "every key, the bind left out");
+    }
+    TEST_MAIN_END();
+}

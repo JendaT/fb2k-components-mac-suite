@@ -26,7 +26,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface SimPlaylistController : NSViewController
 
 // params: the layout parameters the host wrapped for instantiate, or nil. Anything that isn't a dictionary gives the
-// defaults; inside a dictionary, any key or value that isn't a string is skipped (Core/PanelHostParams.h). -init is
+// defaults; inside a dictionary, any key or value that isn't a string is skipped (core/simplaylist/PanelHostParams.h). -init is
 // -initWithParameters:nil.
 - (instancetype)initWithParameters:(nullable NSDictionary *)params NS_DESIGNATED_INITIALIZER;
 

@@ -113,7 +113,7 @@ struct JLSearchProbeRows {
 
 @interface JLSearchController : NSViewController
 
-// params: the layout's, as foobar2000 hands them (Core/SearchHostParams.h).
+// params: the layout's, as foobar2000 hands them (core/simplaylist/SearchHostParams.h).
 - (instancetype)initWithParameters:(nullable NSDictionary *)params NS_DESIGNATED_INITIALIZER;
 - (instancetype)initWithNibName:(nullable NSNibName)nibNameOrNil
                          bundle:(nullable NSBundle *)nibBundleOrNil NS_UNAVAILABLE;

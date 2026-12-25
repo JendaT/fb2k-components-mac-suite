@@ -14,15 +14,14 @@
 
 #pragma once
 
+#include "HostText.h"
 #include "common/Text.h"
-#include "simplaylist/HostText.h"
-#include "CoreNames.h"
 
 #include <cstdint>
 #include <optional>
 #include <string>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 // True when every byte is below 0x80: such a path has no other Unicode form.
 inline bool isAsciiPath(const char *path) {
@@ -34,12 +33,12 @@ inline bool isAsciiPath(const char *path) {
 inline std::string nfcPathKey(const char *path, uint32_t subsong) {
     std::string key;
     if (path) {
-        const std::optional<std::string> text = readHostText(path);
-        key = text ? jl::text::normalize(*text, jl::text::Form::Composed) : path;
+        const std::optional<std::string> read = readHostText(path);
+        key = read ? text::normalize(*read, text::Form::Composed) : path;
     }
     key += '\n';
     key += std::to_string(subsong);
     return key;
 }
 
-}  // namespace simplaylist
+JL_COMPONENT_END

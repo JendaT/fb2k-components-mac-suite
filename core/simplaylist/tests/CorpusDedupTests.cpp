@@ -1,19 +1,19 @@
 //
-//  CorpusDedupTests.mm
+//  CorpusDedupTests.cpp
 //  foo_simplaylist_mac
 //
-//  src/Core/CorpusDedup.h: a track at its first place only. The library's decomposed path with a playlist's composed one
+//  core/simplaylist/CorpusDedup.h: a track at its first place only. The library's decomposed path with a playlist's composed one
 //  is one track, the library's; the reverse keeps the library's form too; two forms inside the library are one; ASCII
 //  paths are never merged by their key, only by handle; the same handle twice; libraryKept with and without
 //  markLibraryEnd; secondForms; a null handle.
 //
 
-#include "../src/Core/CorpusDedup.h"
+#include "simplaylist/CorpusDedup.h"
 #include "TestHarness.h"
 
 #include <string>
 
-using namespace simplaylist;
+using namespace jl::simplaylist;
 
 namespace {
 

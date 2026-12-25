@@ -26,7 +26,7 @@ NS_ASSUME_NONNULL_BEGIN
 // The text. Setting it reports nothing.
 @property (nonatomic, copy) NSString *text;
 
-// What the bar says right of the field: "3 of 12", "No matches", ... (Core/PlaylistFind.h, statusText).
+// What the bar says right of the field: "3 of 12", "No matches", ... (core/simplaylist/PlaylistFind.h, statusText).
 @property (nonatomic, copy) NSString *status;
 // Previous and next take clicks only with matches to go to.
 @property (nonatomic) BOOL canStep;

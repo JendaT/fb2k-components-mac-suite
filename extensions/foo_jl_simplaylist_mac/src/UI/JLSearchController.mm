@@ -27,10 +27,10 @@
 #include "simplaylist/LocalQuery.h"
 #include "simplaylist/LocalScope.h"
 #include "../Core/OpenPathTimers.h"
-#include "../Core/PanelHostParams.h"
+#include "simplaylist/PanelHostParams.h"
 #import "../Core/PlaylistCommands.h"
 #include "simplaylist/SearchElementPolicy.h"
-#include "../Core/SearchHostParams.h"
+#include "simplaylist/SearchHostParams.h"
 #include "simplaylist/SearchRowVerbs.h"
 #include "simplaylist/SearchSession.h"
 #include "simplaylist/SourceWalk.h"
@@ -443,7 +443,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     [self refresh];
 }
 
-// The results' background as the element's panels have theirs (Core/PanelHostParams.h's panelBackground): filled where a
+// The results' background as the element's panels have theirs (core/simplaylist/PanelHostParams.h's panelBackground): filled where a
 // panel fills, the panels' glass where a panel has its own, nothing under the shell.
 - (void)applyResultsLook {
     if (!self.isViewLoaded) return;
