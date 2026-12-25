@@ -4,6 +4,7 @@
 
 #include "tidal/fb2k/TidalSources.h"
 
+#include "tidal/TextRules.h"
 #include "tidal/TidalLog.h"
 #include "tidal/TidalQuit.h"
 #include "tidal/URLUtils.h"
@@ -17,10 +18,13 @@ void logSourceFailure(const char *what, const std::string &reason) noexcept {
     logError((std::string("TIDAL source: ") + what + " failed: " + reason).c_str());
 }
 
+std::string textFromHost(const char *utf8) {
+    return utf8 && text::isValidUtf8(utf8) ? std::string(withoutByteOrderMark(utf8)) : "";
+}
+
 ResolvePrepare TidalResolve::prepare() {
-    return [self = shared_from_this()](const ResolvedTracks &tracks, const std::function<bool()> &shouldStop) {
-        Prepared &out = self->prepared_;
-        if (!guardedSource("preparing tracks", [&] { prepareTracks(out, tracks, shouldStop); })) out.hasFailed = true;
+    return [prepared = prepared_](const ResolvedTracks &tracks, const std::function<bool()> &shouldStop) {
+        if (!guardedSource("preparing tracks", [&] { prepareTracks(*prepared, tracks, shouldStop); })) prepared->hasFailed = true;
     };
 }
 
@@ -60,15 +64,15 @@ void TidalResolve::prepareTracks(Prepared &out, const ResolvedTracks &tracks, co
 
 void TidalResolve::done(ts_status status, std::string message) {
     if (!delivery_.complete(status, message)) return;
-    if (status == ts_status_ok && prepared_.hasFailed) status = ts_status_failed;
+    if (status == ts_status_ok && prepared_->hasFailed) status = ts_status_failed;
     if (status != ts_status_ok) return deliver_(status, metadb_handle_list(), message);  // after a cancel the worker may still be busy
 
-    if (prepared_.hintCount > 0) guardedSource("storing track info", [&] { prepared_.hints->on_done(); });
-    deliver_(ts_status_ok, prepared_.handles, message);
-    if (prepared_.unread.get_count() == 0 || isQuitting()) return;
+    if (prepared_->hintCount > 0) guardedSource("storing track info", [&] { prepared_->hints->on_done(); });
+    deliver_(ts_status_ok, prepared_->handles, message);
+    if (prepared_->unread.get_count() == 0 || isQuitting()) return;
     // Tracks nothing is known about: foobar2000 reads them after the delivery,
     // so the host doesn't wait for TIDAL.
-    metadb_io_v2::get()->load_info_async(prepared_.unread, metadb_io::load_info_default, core_api::get_main_window(),
+    metadb_io_v2::get()->load_info_async(prepared_->unread, metadb_io::load_info_default, core_api::get_main_window(),
                                          metadb_io_v2::op_flag_silent | metadb_io_v2::op_flag_no_errors | metadb_io_v2::op_flag_background,
                                          nullptr);
 }

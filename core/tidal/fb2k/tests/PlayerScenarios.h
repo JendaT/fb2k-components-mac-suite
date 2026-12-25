@@ -120,6 +120,7 @@ public:
         w.infoFails = false;
         w.innerGain = replaygain_info_invalid;
         w.onOpen = nullptr;
+        w.onHints = nullptr;
         w.stored.clear();
         w.playlists.clear();
         w.queue.clear();
@@ -258,6 +259,20 @@ public:
         std::thread thread;
     };
 
+    /// Never aborts, but counts how often it is asked. Limits of time are
+    /// limits of looks; what goes before the wait and after it adds a few.
+    struct CountingAbort : abort_callback_dummy {
+        mutable std::atomic<int> looks{0};
+        bool is_aborting() const override {
+            ++looks;
+            return false;
+        }
+    };
+    void expectLimit(const CountingAbort &abort, int limit) {
+        const int looks = abort.looks;
+        if (looks <= limit || looks > limit + limit / 2) w.line("gave up after " + std::to_string(looks) + " looks, not " + std::to_string(limit));
+    }
+
     // MARK: Decoding
 
     service_ptr_t<input_entry> entry() {
@@ -288,13 +303,16 @@ public:
     }
     /// So many seconds, or to the end.
     void play(const service_ptr_t<input_decoder> &d, int seconds = 1000) {
+        abort_callback_dummy abort;
+        play(d, seconds, abort);
+    }
+    void play(const service_ptr_t<input_decoder> &d, int seconds, abort_callback &abort) {
         say(seconds == 1000 ? "play to the end" : "play " + std::to_string(seconds) + " s");
         std::string heard;
         const auto flush = [&] {
             if (!heard.empty()) w.line("heard \"" + std::exchange(heard, {}) + "\"");
         };
         attempt([&] {
-            abort_callback_dummy abort;
             audio_chunk_impl chunk;
             for (int i = 0; i < seconds; ++i) {
                 const std::size_t before = w.written.size();
@@ -671,14 +689,17 @@ inline const std::vector<Scenario> &scenarios() {
              h.track("1100", 1);
              h.direct("1100", "HI_RES_LOSSLESS", "AAC", "12345678");
              h.rig.net.hold(Host::streamPath("1100", "HI_RES_LOSSLESS"), true);
-             h.open("tidal://track/1100");
+             Host::CountingAbort forStream, forTrack;
+             h.open("tidal://track/1100", forStream);
+             h.expectLimit(forStream, 450);
              h.track("1101", 1);
              h.direct("1101", "HI_RES_LOSSLESS", "AAC", "12345678");
              h.rig.net.hold(Host::trackPath("1101"), true);
              {
                  const Host::HurryWhenAsked watcher(h.rig, Host::trackPath("1101"));
-                 h.info(h.open("tidal://track/1101"));
+                 h.info(h.open("tidal://track/1101", forTrack));
              }
+             h.expectLimit(forTrack, 80);
              h.awaitAsked(Host::streamPath("1100", "HI_RES_LOSSLESS"));
              h.awaitAsked(Host::trackPath("1101"));
          }},
@@ -756,7 +777,9 @@ inline const std::vector<Scenario> &scenarios() {
              h.start(d);
              h.rig.setTick(Millis(1));
              h.rig.net.hold(Host::streamPath("1117", "LOW"), true);
-             h.play(d);
+             Host::CountingAbort abort;
+             h.play(d, 1000, abort);
+             h.expectLimit(abort, 100);
              h.awaitAsked(Host::streamPath("1117", "LOW"), 2);
          }},
         {"a link that has run out: noticed by a seek",
@@ -1068,7 +1091,9 @@ inline const std::vector<Scenario> &scenarios() {
              h.rig.setTick(Millis(1));
              h.track("1413", 1);
              h.rig.net.hold(Host::trackPath("1413"), true);
-             h.readInfo("tidal://track/1413");
+             Host::CountingAbort counting;
+             h.readInfo("tidal://track/1413", counting);
+             h.expectLimit(counting, 50);
              h.awaitAsked(Host::trackPath("1413"));
              h.asked();
          }},
@@ -1104,7 +1129,9 @@ inline const std::vector<Scenario> &scenarios() {
                  h.readInfo("tidal://track/1430", abort);
              }
              h.rig.setTick(Millis(1));
-             h.readInfo("tidal://track/1430");
+             Host::CountingAbort counting;
+             h.readInfo("tidal://track/1430", counting);
+             h.expectLimit(counting, 50);
              h.asked();
          }},
         {"covers",

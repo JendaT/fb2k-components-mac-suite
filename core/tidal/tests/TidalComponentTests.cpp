@@ -46,7 +46,7 @@ struct Harness : ServiceHarness {
         };
     }
     void takeLines() {
-        for (std::string &line : takeLog({"Component"})) steps.push_back("log " + line);
+        for (std::string &line : takeLog({"Component", "StreamResolver shutdown"})) steps.push_back("log " + line);
     }
     std::string takeSteps() {
         takeLines();
@@ -116,7 +116,7 @@ TEST(quit) {
     h.settle();
     CHECK_EQ(h.http->waiting(), 1u);
     h.component.quit();
-    CHECK_EQ(h.takeSteps(), "log Component unloading / end of lookups, quitting / close, quitting / end of downloads, quitting");
+    CHECK_EQ(h.takeSteps(), "log Component unloading / end of lookups, quitting / close, quitting / log StreamResolver shutdown / end of downloads, quitting");
     logInfo("Component gone");
     CHECK_EQ(h.takeSteps(), "");
     h.answerAll();
@@ -134,7 +134,7 @@ TEST(quit) {
 TEST(quitWithoutASearch) {
     Harness h;
     h.component.quit();
-    CHECK_EQ(h.takeSteps(), "log Component unloading / end of lookups, quitting / close, quitting / end of downloads, quitting");
+    CHECK_EQ(h.takeSteps(), "log Component unloading / end of lookups, quitting / close, quitting / log StreamResolver shutdown / end of downloads, quitting");
 }
 
 TEST(stateOfTheSource) {
@@ -162,6 +162,9 @@ TEST(coversAreKept) {
     CHECK_EQ(h.cover("2"), "jpeg");
     CHECK_EQ(h.lastLine(), "TidalAlbumArtExtractor: raw-data cache hit for cover ab-cd");
     CHECK_EQ(h.sent(), 1u);
+    h.know("3", "abc-xyz9");  // not only hex digits
+    CHECK_EQ(h.cover("3"), "jpeg");
+    CHECK_EQ(h.http->requests().back().url, "https://resources.tidal.com/images/abc/xyz9/640x640.jpg");
 }
 
 TEST(noCover) {

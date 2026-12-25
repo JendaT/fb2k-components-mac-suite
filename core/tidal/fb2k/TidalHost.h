@@ -11,7 +11,8 @@
 
 JL_COMPONENT_BEGIN(tidal)
 
-/// Defined in the platform's code. Called once, at the first component().
+/// Defined in the platform's code. Called once, at the first component(), so on
+/// any thread: what has to be made on the main thread must be there before.
 TidalPlatform tidalPlatform();
 
 /// The one of this run. Any thread, but not while the program loads.

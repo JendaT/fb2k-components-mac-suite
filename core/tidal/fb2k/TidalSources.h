@@ -29,16 +29,21 @@ template <class Body> bool guardedSource(const char *what, Body &&body) noexcept
     return false;
 }
 
+/// Text a host hands over; empty when it isn't UTF-8.
+std::string textFromHost(const char *utf8);
+
 /// One resolve between the engine and its host. The tracks' info is stored in
 /// the metadb before they are delivered: nothing else reads it for the host,
 /// and a handle without info has no title.
-class TidalResolve : public std::enable_shared_from_this<TidalResolve> {
+class TidalResolve {
 public:
     using Deliver = std::function<void(ts_status status, metadb_handle_list_cref tracks, const std::string &message)>;
     /// `deliver` runs once at most, on the main thread.
     explicit TidalResolve(Deliver deliver) : deliver_(std::move(deliver)) {}
 
-    /// For the engine. What it returns keeps the resolve alive.
+    /// For the engine. Doesn't keep the resolve alive: after a cancel the
+    /// worker may be the last to let go of this, and what `deliver` holds is
+    /// the host's and has to go on the main thread.
     ResolvePrepare prepare();
 
     // Main thread.
@@ -57,7 +62,7 @@ private:
     static void prepareTracks(Prepared &out, const ResolvedTracks &tracks, const std::function<bool()> &shouldStop);
 
     const Deliver deliver_;
-    Prepared prepared_;
+    const std::shared_ptr<Prepared> prepared_ = std::make_shared<Prepared>();
     SourceDelivery delivery_;
 };
 

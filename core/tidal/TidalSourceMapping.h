@@ -99,7 +99,11 @@ std::string qualityBadgeNote(const OptionalText &audioQuality,
 // Square rendition of a TIDAL image id (album cover, artist picture, square
 // playlist image); empty for an id that is not hex digits and hyphens. The
 // sizes there are depend on the kind; all have 320.
-std::string artworkUrl(const OptionalText &imageId, int size = 320);
+std::string artworkUrl(const OptionalText &imageId);
+
+// The same for an album cover in one of its sizes. Takes letters and digits of
+// every script, as the browser does; empty for an id with anything else.
+std::string coverUrl(std::string_view coverId, int size);
 
 // signed_out without a session or after a rejected refresh, decided without
 // any request; else ready.

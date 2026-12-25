@@ -224,9 +224,32 @@ TEST(cResolve) {
     h.w.hintFailure = "no hints today";
     CHECK_EQ(run(false, false), "  log E TIDAL source: preparing tracks failed: no hints today\n  resolved 2 \"\"\n");
 
+    // After a cancel the worker may hold its part longer than anyone.
+    h.w.hintFailure = "";
+    h.w.written.clear();
+    auto sink = std::make_shared<int>();
+    const std::weak_ptr<int> hostsSink = sink;
+    auto cancelled = std::make_shared<TidalResolve>([say, sink = std::move(sink)](ts_status status, metadb_handle_list_cref got, const std::string &message) {
+        say(status, got, message);
+    });
+    const ResolvePrepare worker = cancelled->prepare();
+    cancelled->cancel();
+    cancelled->done(ts_status_ok, "");
+    cancelled.reset();
+    CHECK(hostsSink.expired());
+    worker(tracks, [] { return false; });
+    CHECK_EQ(h.w.written, "  resolved 1 \"\"\n");
+
     CHECK(relatedToTrack(ts_relation_radio, "tidal://track/1902"));
     CHECK(!relatedToTrack(ts_relation_radio, nullptr));
     CHECK(!relatedToTrack(ts_relation_album, "/music/a.flac"));
+}
+
+TEST(textOfTheHost) {
+    CHECK_EQ(textFromHost("\xEF\xBB\xBFlamp \xC3\xA9"), "lamp \xC3\xA9");
+    CHECK_EQ(textFromHost("\xFF\xFE"), "");
+    CHECK_EQ(textFromHost(""), "");
+    CHECK_EQ(textFromHost(nullptr), "");
 }
 
 TEST(dQuit) {

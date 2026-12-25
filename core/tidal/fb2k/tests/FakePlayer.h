@@ -56,6 +56,7 @@ struct World {
     std::vector<std::string> queue;
     std::string playlistFailure;
     std::string hintFailure;
+    std::function<void()> onHints;                     // on the thread that asks for a list of hints
 
     void line(const std::string &s) { written += "  " + s + "\n"; }
     bool onMain() const { return std::this_thread::get_id() == mainThread; }
@@ -385,6 +386,7 @@ struct Hints : metadb_hint_list {
 
 struct LibraryIo : metadb_io_v2 {
     metadb_hint_list::ptr create_hint_list() override {
+        if (const auto arrived = world().onHints) arrived();
         if (!world().hintFailure.empty()) throw std::runtime_error(world().hintFailure);
         return new service_impl_t<Hints>();
     }

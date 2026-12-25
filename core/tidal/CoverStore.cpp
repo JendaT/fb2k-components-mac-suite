@@ -43,7 +43,7 @@ CoverStore::Answer CoverStore::coverOfTrack(const std::string &trackId, const st
         logDebug("TidalAlbumArtExtractor: raw-data cache hit for cover " + coverId);
         return {.image = std::move(image)};
     }
-    const std::string url = artworkUrl(coverId, 640);
+    const std::string url = coverUrl(coverId, 640);
     if (url.empty()) {
         logDebug("Invalid cover ID rejected: " + coverId);
         return {};

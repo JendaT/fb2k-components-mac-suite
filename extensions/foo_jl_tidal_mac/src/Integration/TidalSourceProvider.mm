@@ -16,7 +16,6 @@
 #include "tidal/fb2k/TidalPrefsGuid.h"
 #include "tidal/fb2k/TidalSourceGuid.h"
 #include "tidal/fb2k/TidalSources.h"
-#include "common/Text.h"
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -60,11 +59,6 @@ bool guarded(const char *what, Body &&body) noexcept {
             throw std::runtime_error(reason);
         });
     }
-}
-
-// Empty when it isn't UTF-8.
-std::string stringFrom(const char *utf8) {
-    return utf8 && jl::text::isValidUtf8(utf8) ? utf8 : "";
 }
 
 SourceEngine &engine() { return component().sourceEngine(); }
@@ -189,7 +183,7 @@ public:
             out.done = [delivery](ts_status status, const std::string &message) {
                 guarded("on_done", [&] { delivery->done(status, message); });
             };
-            task = engine().search(stringFrom(query.text), query.kinds, query.limit, std::move(out));
+            task = engine().search(textFromHost(query.text), query.kinds, query.limit, std::move(out));
         });
         if (!started) failLater(delivery);
         return fb2k::service_new<TidalSourceTask>(task, cancelOf(delivery));
@@ -204,7 +198,7 @@ public:
         const bool started = guarded("resolve", [&] {
             // A track needs only its id, which gives back its row's location.
             std::vector<ResolveRef> wanted;
-            for (size_t i = 0; i < count; ++i) wanted.push_back({(ts_kind)refs[i].kind, stringFrom(refs[i].id)});
+            for (size_t i = 0; i < count; ++i) wanted.push_back({(ts_kind)refs[i].kind, textFromHost(refs[i].id)});
             task = engine().resolve(std::move(wanted), delivery->prepare(), [delivery](ts_status status, const std::string &message) {
                 guarded("on_resolved", [&] { delivery->done(status, message); });
             });

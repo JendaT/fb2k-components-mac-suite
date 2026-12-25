@@ -78,6 +78,8 @@ void tidal::shutdownLookupService() { world().line(isQuitting() ? "[the lookups 
 #pragma mark - The network
 
 static Net *g_net = nullptr;
+static std::mutex g_searchMutex;
+static std::string g_searchUrl;  // of the last search
 
 /// Answers what the scenario has for the address, on the thread that loads.
 @interface ScenarioProtocol : NSURLProtocol
@@ -89,6 +91,10 @@ static Net *g_net = nullptr;
 + (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request { return request; }
 - (void)startLoading {
     const std::string key = Net::keyOf(self.request.URL.absoluteString.UTF8String);
+    if (key == "/v1/search") {
+        const std::lock_guard lock(g_searchMutex);
+        g_searchUrl = self.request.URL.absoluteString.UTF8String;
+    }
     g_net->arrived(key);
     __weak ScenarioProtocol *weakSelf = self;
     _look = [NSTimer timerWithTimeInterval:0.002 repeats:YES block:^(NSTimer *) {
@@ -178,6 +184,10 @@ struct SearchSink : jl_search_sink {
 };
 
 struct ResolveNotify : jl_resolve_notify {
+    std::function<void()> onGone;
+    ~ResolveNotify() {
+        if (onGone) onGone();
+    }
     void on_resolved(jl_source_status status, metadb_handle_list_cref tracks, const char *message) override {
         std::string line = "resolved " + std::to_string(status) + " \"" + message + "\"";
         for (t_size i = 0; i < tracks.get_count(); ++i) line += std::string(" ") + tracks[i]->get_path();
@@ -217,7 +227,7 @@ struct SourceHost {
         await(before);
         h.asked();
     }
-    jl_source_task::ptr startResolve(const std::vector<std::pair<jl_entity_kind, const char *>> &wanted) {
+    jl_source_task::ptr startResolve(const std::vector<std::pair<jl_entity_kind, const char *>> &wanted, std::function<void()> onGone = nullptr) {
         std::vector<jl_entity_ref> refs;
         std::string all;
         for (const auto &[kind, id] : wanted) {
@@ -225,7 +235,9 @@ struct SourceHost {
             all += std::string(" ") + jl::jl_kind_name(kind) + " " + id;
         }
         h.say("resolve" + all);
-        const auto task = source->resolve(refs.data(), refs.size(), new service_impl_t<ResolveNotify>());
+        const service_ptr_t<service_impl_t<ResolveNotify>> notify = new service_impl_t<ResolveNotify>();
+        notify->onGone = std::move(onGone);
+        const auto task = source->resolve(refs.data(), refs.size(), notify);
         h.w.line("returned");
         return task;
     }
@@ -335,6 +347,55 @@ static const std::vector<Scenario> &sourceScenarios() {
     return all;
 }
 
+#pragma mark - Beyond the recording
+
+// What the host gave is let go on the main thread, also when the worker is
+// still busy with a resolve that was cancelled.
+static void testCancelWhilePreparing(MacRig &rig) {
+    Host h(rig);
+    SourceHost s{h};
+    struct Shared {
+        std::atomic<bool> isBusy{false}, isHeld{true}, isGone{false}, wentOnMain{false};
+    };
+    const auto shared = std::make_shared<Shared>();
+    h.w.onHints = [shared] {
+        shared->isBusy = true;
+        while (shared->isHeld) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    };
+    const int before = g_completions;
+    {
+        const auto task = s.startResolve({{jl_kind_track, "1700"}}, [shared] {
+            shared->wentOnMain = world().onMain();
+            shared->isGone = true;
+        });
+        CHECK(spinUntil(^{ return shared->isBusy.load(); }), "the worker prepares");
+        task->cancel();
+        s.await(before);
+    }
+    CHECK(spinUntil(^{ return shared->isGone.load(); }, 5), "the sink goes while the worker is busy");
+    shared->isHeld = false;
+    CHECK(spinUntil(^{ return shared->isGone.load(); }), "the sink goes");
+    CHECK(shared->wentOnMain, "on the main thread");
+    CHECK_EQ(g_completions, before + 1, "completed once");
+    CHECK(h.w.written.find("resolved 1 \"\"\n") != std::string::npos, "as cancelled: %s", h.w.written.c_str());
+}
+
+static void testSearchWithByteOrderMark(MacRig &rig) {
+    Host h(rig);
+    SourceHost s{h};
+    s.search("\xEF\xBB\xBFlamp", jl::jl_kind_bit(jl_kind_track));
+    const std::lock_guard lock(g_searchMutex);
+    CHECK(g_searchUrl.find("query=lamp") != std::string::npos, "sent without the mark: %s", g_searchUrl.c_str());
+}
+
+static void testCoverIdBeyondHex(MacRig &rig) {
+    Host h(rig);
+    h.track("1520", 1, R"("title":"T","album":{"id":71520,"title":"A","cover":"abc-xyz9"})");
+    h.answer("https://resources.tidal.com/images/abc/xyz9/640x640.jpg", "a picture");
+    h.art("tidal://track/1520");
+    CHECK(h.w.written.find("cover \"a picture\"") != std::string::npos, "%s", h.w.written.c_str());
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         replaceNetwork();
@@ -377,6 +438,11 @@ int main(int argc, const char *argv[]) {
         const auto recorded = readRecorded(JL_FIXTURES "/player_scenarios.txt");
         for (const Scenario &scenario : all) {
             @autoreleasepool {
+                if (argc == 1 && std::string_view(scenario.name) == "quit") {
+                    testCancelWhilePreparing(rig);
+                    testSearchWithByteOrderMark(rig);
+                    testCoverIdBeyondHex(rig);
+                }
                 if (argc > 1) {
                     (void)difference(rig, scenario, {});
                     record << "== " << scenario.name << "\n" << world().written << std::flush;
