@@ -44,12 +44,3 @@ TEST(days_as_nscalendar_has_them) {
         CHECK_EQ(different, 0);
     }
 }
-
-TEST(midnight_today) {
-    @autoreleasepool {
-        NSDate *before = [NSCalendar.currentCalendar startOfDayForDate:[NSDate date]];
-        NSDate *midnight = ScrobbleLocalMidnight();
-        NSDate *after = [NSCalendar.currentCalendar startOfDayForDate:[NSDate date]];
-        CHECK([midnight isEqualToDate:before] || [midnight isEqualToDate:after]);
-    }
-}

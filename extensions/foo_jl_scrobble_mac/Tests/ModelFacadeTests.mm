@@ -2,15 +2,13 @@
 //  ModelFacadeTests.mm
 //  foo_jl_scrobble_mac
 //
-//  The Foundation objects that carry values of the core to the widget and
-//  the queue. What the values mean is tested in core/scrobble/tests.
+//  The Foundation objects that carry values of the core to the views and
+//  the queue's file. What the values mean is tested in core/scrobble/tests.
 //
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/CoreBridge.h"
-#import "../src/Core/RecentTrack.h"
 #import "../src/Core/ScrobbleTrack.h"
-#import "../src/Core/TopAlbum.h"
 #import "../src/LastFm/LastFmNSError.h"
 
 #include "common/tests/Check.h"
@@ -32,68 +30,6 @@ TEST(links) {
         CHECK(ScrobbleURL("") == nil);
         CHECK(ScrobbleURL("http://[broken") == nil);
         CHECK([ScrobbleURL("https://img.example/a.png").absoluteString isEqualToString:@"https://img.example/a.png"]);
-    }
-}
-
-TEST(top_album) {
-    @autoreleasepool {
-        ChartItem item;
-        item.name = "B\u0159ehy";
-        item.artist = "Ko\u017Eich";
-        item.playcount = 137;
-        item.rank = 2;
-        item.imageUrl = "https://img.example/x.png";
-        TopAlbum *a = [TopAlbum albumWithItem:item];
-        CHECK([a.name isEqualToString:@"B\u0159ehy"]);
-        CHECK([a.artist isEqualToString:@"Ko\u017Eich"]);
-        CHECK_EQ(a.playcount, 137);
-        CHECK_EQ(a.rank, 2);
-        CHECK([a.imageURL.absoluteString isEqualToString:@"https://img.example/x.png"]);
-        CHECK(a.lastfmURL == nil && a.mbid == nil && a.albumName == nil);
-
-        item.pageUrl = "https://www.last.fm/music/x";
-        item.musicBrainzId = "0b1d-77";
-        item.albumName = "Low Water";
-        a = [TopAlbum albumWithItem:item];
-        CHECK([a.lastfmURL.absoluteString isEqualToString:@"https://www.last.fm/music/x"]);
-        CHECK([a.mbid isEqualToString:@"0b1d-77"]);
-        CHECK([a.albumName isEqualToString:@"Low Water"]);
-    }
-}
-
-TEST(recent_track) {
-    @autoreleasepool {
-        RecentPlay play;
-        play.name = "Glass Tide";
-        play.artist = "Vela Norn";
-        play.albumName = "";
-        play.imageUrl = "https://img.example/x.png";
-        play.pageUrl = "https://www.last.fm/music/x";
-        play.playedAt = jl::wallTime([NSDate dateWithTimeIntervalSinceNow:-7250]);
-        RecentTrack *t = [RecentTrack trackWithPlay:play];
-        CHECK([t.name isEqualToString:@"Glass Tide"]);
-        CHECK([t.artist isEqualToString:@"Vela Norn"]);
-        CHECK([t.albumName isEqualToString:@""]);
-        CHECK([t.imageURL.absoluteString isEqualToString:@"https://img.example/x.png"]);
-        CHECK([t.lastfmURL.absoluteString isEqualToString:@"https://www.last.fm/music/x"]);
-        CHECK(!t.isNowPlaying);
-        CHECK(relativeTimeText(t.play, *jl::wallTime([NSDate date])) == "2h ago");
-        t.isNowPlaying = YES;
-        CHECK(relativeTimeText(t.play, *jl::wallTime([NSDate date])) == "Now Playing");
-        CHECK([RecentTrack trackWithPlay:RecentPlay()].scrobbleDate == nil);
-    }
-}
-
-TEST(now_playing_line) {
-    @autoreleasepool {
-        ScrobbleTrack *track = [[ScrobbleTrack alloc] initWithArtist:@"Vela Norn" title:@"Glass Tide" duration:222];
-        track.album = @"Low Water";
-        RecentTrack *t = [RecentTrack trackFromScrobbleTrack:track];
-        CHECK([t.name isEqualToString:@"Glass Tide"]);
-        CHECK([t.artist isEqualToString:@"Vela Norn"]);
-        CHECK([t.albumName isEqualToString:@"Low Water"]);
-        CHECK(t.isNowPlaying);
-        CHECK(t.scrobbleDate == nil && t.imageURL == nil);
     }
 }
 

@@ -12,12 +12,6 @@
 #include "Bridge.h"
 #include "scrobble/WidgetColour.h"
 
-/// For the widget; nil is the system's window background
-static inline NSColor *ScrobbleWidgetBackground(int64_t stored) {
-    const auto colour = jl::scrobble::widgetBackground(stored);
-    return colour ? jl::colour({*colour}, nil) : nil;
-}
-
 /// For the colour well in the preferences
 static inline NSColor *ScrobbleColorFromARGBOrWindowBackground(uint32_t argb) {
     const auto colour = jl::scrobble::pickedBackground(argb);

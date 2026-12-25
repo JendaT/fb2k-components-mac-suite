@@ -26,10 +26,6 @@ inline bool isDynamicSourcesEnabled() { return get(Settings::kDynamicSources); }
 inline void setDynamicSourcesEnabled(bool on) { set(Settings::kDynamicSources, on); }
 
 // Widget
-inline bool isWidgetStatsEnabled() { return get(Settings::kStatsEnabled); }
-inline void setWidgetStatsEnabled(bool on) { set(Settings::kStatsEnabled, on); }
-inline int64_t getWidgetMaxAlbums() { return get(Settings::kMaxAlbums); }
-inline int64_t getWidgetRefreshInterval() { return get(Settings::kRefreshInterval); }
 inline int64_t getWidgetCacheDuration() { return get(Settings::kCacheDuration); }
 inline void setWidgetCacheDuration(int64_t seconds) { set(Settings::kCacheDuration, seconds); }
 inline std::string getWidgetDisplayStyle() { return get(Settings::kDisplayStyle); }
@@ -38,20 +34,9 @@ inline int64_t getWidgetBackgroundColor() { return get(Settings::kBackgroundColo
 inline void setWidgetBackgroundColor(int64_t argb) { set(Settings::kBackgroundColor, argb); }
 inline bool isWidgetGlassBackground() { return get(Settings::kGlassBackground); }
 inline void setWidgetGlassBackground(bool on) { set(Settings::kGlassBackground, on); }
-inline std::string getWidgetViewMode() { return get(Settings::kViewMode); }
-inline void setWidgetViewMode(const std::string& mode) { set(Settings::kViewMode, mode); }
-inline int64_t getWidgetRecentTrackCount() { return get(Settings::kRecentTrackCount); }
-inline void setWidgetRecentTrackCount(int64_t count) { set(Settings::kRecentTrackCount, count); }
-inline bool isWidgetSlideshowEnabled() { return get(Settings::kSlideshow); }
-inline void setWidgetSlideshowEnabled(bool on) { set(Settings::kSlideshow, on); }
-inline int64_t getWidgetSlideshowInterval() { return get(Settings::kSlideshowInterval); }
-inline void setWidgetSlideshowInterval(int64_t seconds) { set(Settings::kSlideshowInterval, seconds); }
-inline int64_t getWidgetSlideshowScreens() { return get(Settings::kSlideshowScreens); }
-inline void setWidgetSlideshowScreens(int64_t mask) { set(Settings::kSlideshowScreens, mask); }
 
 // Streak
 inline bool isStreakDisplayEnabled() { return get(Settings::kStreakDisplay); }
 inline void setStreakDisplayEnabled(bool on) { set(Settings::kStreakDisplay, on); }
-inline int64_t getStreakCacheDuration() { return get(Settings::kStreakCacheDuration); }
 
 } // namespace scrobble_config

@@ -179,14 +179,15 @@ Rect WidgetViewModel::pillOf(WidgetMenu menu) const {
         case WidgetMenu::Kind: return places_.kind;
         case WidgetMenu::TrackCount: return places_.trackCount;
         case WidgetMenu::Slideshow: return places_.slideshow;
+        case WidgetMenu::Context: break;                                // opens where the mouse is
     }
     return {};
 }
 
 WidgetAction WidgetViewModel::showMenu(WidgetMenu menu) const { return {WidgetAction::Do::ShowMenu, 0, menu, bottomLeft(pillOf(menu))}; }
 
-std::vector<MenuItem> WidgetViewModel::menuItems(WidgetMenu menu) const {
-    return itemsOf(menu, {mode_, period_, kind_, info.trackCount, info.slideshowInterval, info.slideshowScreens});
+WidgetChoices WidgetViewModel::choices() const {
+    return {.mode = mode_, .period = period_, .kind = kind_, .trackCount = info.trackCount, .interval = info.slideshowInterval, .screens = info.slideshowScreens};
 }
 
 std::optional<WidgetAction> WidgetViewModel::press(Point at) const {

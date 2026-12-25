@@ -505,19 +505,15 @@
         scrobble_config::setWidgetDisplayStyle("default");
     }
 
-    // Post notification so widget can update
-    [[NSNotificationCenter defaultCenter] postNotificationName:ScrobbleSettingsDidChangeNotification
-                                                        object:self
-                                                      userInfo:@{@"setting": @"displayStyle"}];
+    // The widgets show it at once
+    jl::scrobble::scrobbler().settingChanged.notify(scrobble_config::Settings::kDisplayStyle.key);
 }
 
 - (void)streakDisplayChanged:(id)sender {
     scrobble_config::setStreakDisplayEnabled(self.streakDisplayCheckbox.state == NSControlStateValueOn);
 
-    // Post notification so widget can update
-    [[NSNotificationCenter defaultCenter] postNotificationName:ScrobbleSettingsDidChangeNotification
-                                                        object:self
-                                                      userInfo:@{@"setting": @"streakDisplay"}];
+    // The widgets show it at once
+    jl::scrobble::scrobbler().settingChanged.notify(scrobble_config::Settings::kStreakDisplay.key);
 }
 
 - (void)glassBackgroundChanged:(id)sender {
@@ -527,20 +523,16 @@
     // Disable color well when glass is on
     self.backgroundColorWell.enabled = !enabled;
 
-    // Post notification so widget can update
-    [[NSNotificationCenter defaultCenter] postNotificationName:ScrobbleSettingsDidChangeNotification
-                                                        object:self
-                                                      userInfo:@{@"setting": @"glassBackground"}];
+    // The widgets show it at once
+    jl::scrobble::scrobbler().settingChanged.notify(scrobble_config::Settings::kGlassBackground.key);
 }
 
 - (void)backgroundColorChanged:(id)sender {
     uint32_t argb = [self argbFromColor:self.backgroundColorWell.color];
     scrobble_config::setWidgetBackgroundColor(argb);
 
-    // Post notification so widget can update
-    [[NSNotificationCenter defaultCenter] postNotificationName:ScrobbleSettingsDidChangeNotification
-                                                        object:self
-                                                      userInfo:@{@"setting": @"backgroundColor"}];
+    // The widgets show it at once
+    jl::scrobble::scrobbler().settingChanged.notify(scrobble_config::Settings::kBackgroundColor.key);
 }
 
 #pragma mark - Color Conversion

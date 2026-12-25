@@ -95,7 +95,7 @@ public:
     enum class Wheel { Taken, Redraw, PassOn };
     Wheel wheel(Point at, const WheelInput& by);
 
-    std::vector<MenuItem> menuItems(WidgetMenu menu) const;
+    WidgetChoices choices() const;                  // style and stats: only the settings know
 
 private:
     struct Places {                                 // of everything that can be clicked, as drawn

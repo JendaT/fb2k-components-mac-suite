@@ -6,21 +6,14 @@
 //  file through its Objective-C classes.
 //
 
-#include "FakeWorld.h"
+#include "ScenarioRig.h"
 
 using namespace fake;
 using scenarios::Play, scenarios::Tags;
 
 namespace {
 
-std::string shownUrl(const std::string& u) {
-    return url::cleanLikeNSURL(u).value_or(u);
-}
-std::string shownLink(const std::string& u) { return u.empty() ? "-" : shownUrl(u); }
-std::string shown(const std::optional<std::string>& s) { return s.value_or("-"); }
-std::string shown(const ApiError& e) { return std::to_string(e.code) + " " + e.message; }
-
-class CoreRig final : public scenarios::Rig {
+class CoreRig final : public AskingRig {
 public:
     CoreRig() {
         w.network->told = [this](const HttpRequest& r) {
@@ -88,53 +81,6 @@ public:
     }
     void cancelSignIn() override { s.auth.cancel(); settle(); }
     void signOut() override { s.auth.signOut(); settle(); }
-    void chart(const std::string& kind, const std::string& user, const std::string& period, std::int64_t limit) override {
-        const ChartKind k = kind == "albums" ? ChartKind::Albums : kind == "artists" ? ChartKind::Artists : ChartKind::Tracks;
-        s.api.fetchChart(k, user, period, limit, [this](const ApiReply<std::vector<ChartItem>>& r) {
-            if (r.error) { note("chart failed: " + shown(*r.error)); return; }
-            note("chart of " + std::to_string(r.value.size()));
-            for (const ChartItem& i : r.value)
-                note("  " + std::to_string(i.rank) + " " + i.artist + " - " + i.name + " x" + std::to_string(i.playcount) + " " + shownLink(i.imageUrl));
-        });
-        settle();
-    }
-    void recent(const std::string& user, std::int64_t limit) override {
-        s.api.fetchRecentPlays(user, limit, [this](const ApiReply<std::vector<RecentPlay>>& r) {
-            if (r.error) { note("recent failed: " + shown(*r.error)); return; }
-            note("recent " + std::to_string(r.value.size()));
-            for (const RecentPlay& p : r.value) note("  " + p.artist + " - " + p.name + (p.isNowPlaying ? " (now)" : ""));
-        });
-        settle();
-    }
-    void count(const std::string& user, std::int64_t from) override {
-        s.api.fetchRecentCount(user, static_cast<double>(from), [this](const ApiReply<std::int64_t>& r) {
-            note(r.error ? "count failed: " + shown(*r.error) : "count " + std::to_string(r.value));
-        });
-        settle();
-    }
-    void trackInfo(const std::string& artist, const std::string& title) override {
-        s.api.fetchTrackInfo(artist, title, [this](const ApiReply<LastFmReply::TrackInfo>& r) {
-            note(r.error ? "track info failed: " + shown(*r.error) : "track info " + shown(r.value.albumName) + " " + shownLink(r.value.imageUrl));
-        });
-        settle();
-    }
-    void artistImage(const std::string& artist) override {
-        s.artistImages.find(artist, [this](const ApiReply<ArtistImages::Image>& r) {
-            note(r.error ? "artist image failed: " + shown(*r.error) : "artist image " + (r.value ? shownUrl(*r.value) : "-"));
-        });
-        settle();
-    }
-    void streak(const std::string& user) override {
-        lastStreak = s.streaks.start(user, [this](std::int64_t days, bool complete, std::int64_t checked) {
-            note("streak " + std::to_string(days) + (complete ? " complete" : "") + ", " + std::to_string(checked) + " checked");
-        }, [this](const StreakDiscovery::Outcome& o) {
-            note("streak ends with " + std::to_string(o.days) + (o.scrobbledToday ? ", today too" : "") + (o.complete ? ", complete" : "") + ", at " +
-                 std::to_string(wholeSeconds(o.calculatedAt) - scenarios::kStart) + (o.error ? ", " + shown(*o.error) : ""));
-        });
-        settle();
-    }
-    void cancelStreak() override { s.streaks.cancel(lastStreak); settle(); }
-
     void newTrack(const Tags& t) override { s.playback.newTrack(tags(t)); settle(); }
     void editedTrack(const Tags& t) override { s.playback.edited(tags(t)); settle(); }
     void time(double seconds) override { s.playback.time(seconds); settle(); }
@@ -154,9 +100,9 @@ private:
     ObserverList<const LastFmReply::ScrobbleCounts&>::Token scrobbled;
     ObserverList<const ApiError&, std::size_t>::Token dropped;
     ObserverList<const Track*>::Token playing;
-    std::uint64_t lastStreak = 0;
 
-    void settle() { w.executor->runAll(); }
+    Scrobbler& asked() override { return s; }
+    void settle() override { w.executor->runAll(); }
     void finish(std::size_t index, Result<HttpResponse> result) {
         if (!w.network->finish(index, std::move(result))) note("nothing waits for that");
         settle();

@@ -73,6 +73,7 @@ struct Lines final : Log {
 
 struct World {
     std::shared_ptr<ManualClock> clock = std::make_shared<ManualClock>(fromUnixSeconds(scenarios::kStart));
+    std::shared_ptr<Calendar> calendar = std::make_shared<Calendar>();
     std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>(clock);
     std::shared_ptr<Executor> runsOn = executor;    // or one that hands its main thread to the platform's
     std::shared_ptr<Network> network = std::make_shared<Network>();
@@ -86,7 +87,7 @@ struct World {
     std::unique_ptr<Scrobbler> scrobbler() {
         Services s;
         s.clock = clock;
-        s.calendar = std::make_shared<Calendar>();
+        s.calendar = calendar;
         s.executor = runsOn;
         s.http = network;
         s.settings = settings;

@@ -100,64 +100,17 @@ struct Bench {
     WidgetViewModel model{measurer, clock, std::make_shared<ScriptCalendar>()};
     Size size{200, 300};
 
-    void setAlbums(int count) {
-        std::vector<ChartItem> items;
-        for (const widget::Album& a : widget::albums(count)) {
-            ChartItem& item = items.emplace_back();
-            item.name = a.name, item.artist = a.artist, item.imageUrl = a.imageUrl;
-            item.playcount = a.plays, item.rank = a.rank;
-        }
-        model.setChart(std::move(items));
-    }
-    void setPlays(int count, bool now) {
-        std::vector<RecentPlay> plays;
-        for (const widget::Play& p : widget::plays(count, now)) {
-            RecentPlay& play = plays.emplace_back();
-            play.name = p.name, play.artist = p.artist, play.imageUrl = p.imageUrl;
-            play.playedAt = clock->wall() - std::chrono::seconds(p.secondsAgo);
-            play.isNowPlaying = p.now;
-        }
-        model.setRecentPlays(std::move(plays));
-    }
+    void setAlbums(int count) { model.setChart(widget::chartOf(count)); }
+    void setPlays(int count, bool now) { model.setRecentPlays(widget::playsOf(count, now, clock->wall())); }
     WidgetPlan draw() { return model.draw(size, widget::pictureSize); }
 };
 
 class ModelRig final : public widget::Rig {
 public:
     void set(const std::string& what, const widget::Arguments& a) override {
-        using namespace widget;
-        WidgetInfo& info = model.info;
-        const auto on = [&](std::size_t i) { return whole(a.at(i)) != 0; };
-        if (what == "size") bench.size = {number(a.at(0)), number(a.at(1))};
-        else if (what == "state") {
-            static const std::vector<std::string> states{"loading", "signed-out", "empty", "ready", "error"};
-            info.state = static_cast<WidgetState>(std::ranges::find(states, a.at(0)) - states.begin());
-        } else if (what == "user") info.username = a.empty() ? "" : a[0];
-        else if (what == "picture") info.hasProfilePicture = on(0);
-        else if (what == "mode") model.setMode(static_cast<WidgetMode>(whole(a.at(0))));
-        else if (what == "period") model.setPeriod(static_cast<ChartPeriod>(whole(a.at(0))));
-        else if (what == "type") model.setKind(static_cast<ChartKind>(whole(a.at(0))));
-        else if (what == "style") model.setStyle(styleNamed(a.at(0)), bench.size, false);
-        else if (what == "albums") bench.setAlbums(whole(a.at(0)));
-        else if (what == "late-picture") model.setPictureUrl(static_cast<std::size_t>(whole(a.at(0))), picture(0));
-        else if (what == "plays") bench.setPlays(whole(a.at(0)), a.size() > 1);
-        else if (what == "count") info.trackCount = whole(a.at(0));
-        else if (what == "today") info.scrobbledToday = whole(a.at(0));
-        else if (what == "queued") info.queued = whole(a.at(0));
-        else if (what == "updated") info.updated = on(0) ? std::optional(bench.clock->wall()) : std::nullopt;
-        else if (what == "streak") {
-            info.streakEnabled = true;
-            info.streakDays = whole(a.at(0));
-            info.streakNeedsContinuation = on(1);
-            info.streakDiscoveryInProgress = on(2);
-        } else if (what == "message") info.message = a.empty() ? std::nullopt : std::optional(joined(a, " "));
-        else if (what == "refreshing") info.refreshing = on(0);
-        else if (what == "slideshow") {
-            info.slideshowActive = on(0);
-            info.slideshowInterval = whole(a.at(1));
-            info.slideshowScreens = whole(a.at(2));
-        } else if (what == "arrows") model.arrowOpacity = number(a.at(0));
-        else note("unknown: " + what);
+        if (what == "size") bench.size = {widget::number(a.at(0)), widget::number(a.at(1))};
+        else if (what == "picture") model.info.hasProfilePicture = widget::whole(a.at(0)) != 0;
+        else if (!widget::set(model, bench.clock->wall(), what, a)) note("unknown: " + what);
     }
     void draw() override {
         for (const Plan::Step& step : bench.draw()) std::visit(Describer{notes}, step);
@@ -178,7 +131,7 @@ public:
         else perform(actionFor(menu, chosen.id));
     }
     void animate(const std::string& style) override {
-        for (const TileMove& m : model.setStyle(styleNamed(style), bench.size, true))
+        for (const TileMove& m : model.setStyle(widget::styleNamed(style), bench.size, true))
             note(shown(m.from) + " round " + shown(m.fromRadius) + " to " + shown(m.to) + " round " + shown(m.toRadius) + (widget::pictureSize(m.url) ? " picture" : ""));
     }
     void animationEnds() override { model.styleChangeEnded(); }
@@ -189,33 +142,19 @@ private:
     WidgetMenu menu{};
     std::vector<MenuItem> items;
 
-    static DisplayStyle styleNamed(const std::string& name) { return name == "bubbles" ? DisplayStyle::Bubbles : DisplayStyle::Grid; }
     void perform(const WidgetAction& a) {
         using Do = WidgetAction::Do;
-        const std::string value = std::to_string(a.value);
-        switch (a.what) {
-            case Do::OpenProfile: note("open profile"); break;
-            case Do::Refresh: note("refresh"); break;
-            case Do::ToggleSlideshow: note("toggle slideshow"); break;
-            case Do::PreviousMode: note("previous mode"); break;
-            case Do::NextMode: note("next mode"); break;
-            case Do::OpenAlbum: note("album " + value); break;
-            case Do::OpenTrack: note("track " + value); break;
-            case Do::ShowContextMenu: note("context menu " + shown(a.at)); break;
-            case Do::SelectMode: note("mode " + value); break;
-            case Do::SelectPeriod: note("period " + value); break;
-            case Do::SelectKind: note("type " + value); break;
-            case Do::SelectTrackCount: note("count " + value); break;
-            case Do::SelectInterval: note("interval " + value); break;
-            case Do::ToggleScreen: note("screen " + value); break;
-            case Do::ShowMenu: {
-                menu = a.menu;
-                items = model.menuItems(menu);
-                std::string line = "menu " + shown(a.at) + ":";
-                for (const MenuItem& i : items)
-                    line += i.kind == MenuItem::Kind::Separator ? " ---" : std::string(" ") + (i.checked ? "*" : "") + (i.enabled ? "[" + i.title + "]" : "(" + i.title + ")");
-                note(line);
-            }
+        if (a.what == Do::ShowContextMenu) {
+            note("context menu " + shown(a.at));
+        } else if (a.what == Do::ShowMenu) {
+            menu = a.menu;
+            items = itemsOf(menu, model.choices());
+            std::string line = "menu " + shown(a.at) + ":";
+            for (const MenuItem& i : items)
+                line += i.kind == MenuItem::Kind::Separator ? " ---" : std::string(" ") + (i.checked ? "*" : "") + (i.enabled ? "[" + i.title + "]" : "(" + i.title + ")");
+            note(line);
+        } else {
+            note(widget::shown(a));
         }
     }
 };

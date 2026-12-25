@@ -17,6 +17,7 @@
 #include "Fixtures.h"
 #include "common/Geometry.h"
 #include "common/Numbers.h"
+#include "scrobble/WidgetViewModel.h"
 
 namespace widget {
 
@@ -68,6 +69,26 @@ inline std::vector<Play> plays(int count, bool now) {
     return out;
 }
 
+inline std::vector<jl::scrobble::ChartItem> chartOf(int count) {
+    std::vector<jl::scrobble::ChartItem> items;
+    for (const Album& a : albums(count)) {
+        jl::scrobble::ChartItem& item = items.emplace_back();
+        item.name = a.name, item.artist = a.artist, item.imageUrl = a.imageUrl;
+        item.playcount = a.plays, item.rank = a.rank;
+    }
+    return items;
+}
+inline std::vector<jl::scrobble::RecentPlay> playsOf(int count, bool now, jl::WallTime wall) {
+    std::vector<jl::scrobble::RecentPlay> list;
+    for (const Play& p : plays(count, now)) {
+        jl::scrobble::RecentPlay& play = list.emplace_back();
+        play.name = p.name, play.artist = p.artist, play.imageUrl = p.imageUrl;
+        play.playedAt = wall - std::chrono::seconds(p.secondsAgo);
+        play.isNowPlaying = p.now;
+    }
+    return list;
+}
+
 // How things are written into the file
 inline std::string shown(double v) {
     std::string s = jl::num::fixed(v, 2);
@@ -78,6 +99,28 @@ inline std::string shown(double v) {
 inline std::string shown(jl::Point p) { return shown(p.x) + "," + shown(p.y); }
 inline std::string shown(const jl::Rect& r) { return shown(r.x) + "," + shown(r.y) + " " + shown(r.w) + "x" + shown(r.h); }
 inline std::string grey(double white, double alpha) { return "grey " + shown(white) + "/" + shown(alpha); }
+
+/// Not for those that show a menu
+inline std::string shown(const jl::scrobble::WidgetAction& a) {
+    using Do = jl::scrobble::WidgetAction::Do;
+    const std::string value = std::to_string(a.value);
+    switch (a.what) {
+        case Do::OpenProfile: return "open profile";
+        case Do::Refresh: return "refresh";
+        case Do::ToggleSlideshow: return "toggle slideshow";
+        case Do::PreviousMode: return "previous mode";
+        case Do::NextMode: return "next mode";
+        case Do::OpenAlbum: return "album " + value;
+        case Do::OpenTrack: return "track " + value;
+        case Do::SelectMode: return "mode " + value;
+        case Do::SelectPeriod: return "period " + value;
+        case Do::SelectKind: return "type " + value;
+        case Do::SelectTrackCount: return "count " + value;
+        case Do::SelectInterval: return "interval " + value;
+        case Do::ToggleScreen: return "screen " + value;
+        default: return "another action";
+    }
+}
 
 /// For a map: one letter for what a click does
 inline char letter(const std::vector<std::string>& came) {
@@ -96,6 +139,46 @@ inline char letter(const std::vector<std::string>& came) {
     if (line.find("Albums") != line.npos) return '3';
     if (line.find("30") != line.npos) return '4';
     return '?';
+}
+
+inline jl::scrobble::DisplayStyle styleNamed(const std::string& name) {
+    return name == "bubbles" ? jl::scrobble::DisplayStyle::Bubbles : jl::scrobble::DisplayStyle::Grid;
+}
+
+/// One of the values that are only the model's. False: not one of them.
+inline bool set(jl::scrobble::WidgetViewModel& model, jl::WallTime now, const std::string& what, const Arguments& a) {
+    using namespace jl::scrobble;
+    WidgetInfo& info = model.info;
+    const auto on = [&](std::size_t i) { return whole(a.at(i)) != 0; };
+    if (what == "state") {
+        static const std::vector<std::string> states{"loading", "signed-out", "empty", "ready", "error"};
+        info.state = static_cast<WidgetState>(std::ranges::find(states, a.at(0)) - states.begin());
+    } else if (what == "user") info.username = a.empty() ? "" : a[0];
+    else if (what == "mode") model.setMode(static_cast<WidgetMode>(whole(a.at(0))));
+    else if (what == "period") model.setPeriod(static_cast<ChartPeriod>(whole(a.at(0))));
+    else if (what == "type") model.setKind(static_cast<ChartKind>(whole(a.at(0))));
+    else if (what == "style") model.setStyle(styleNamed(a.at(0)), {}, false);
+    else if (what == "albums") model.setChart(chartOf(whole(a.at(0))));
+    else if (what == "late-picture") model.setPictureUrl(static_cast<std::size_t>(whole(a.at(0))), picture(0));
+    else if (what == "plays") model.setRecentPlays(playsOf(whole(a.at(0)), a.size() > 1, now));
+    else if (what == "count") info.trackCount = whole(a.at(0));
+    else if (what == "today") info.scrobbledToday = whole(a.at(0));
+    else if (what == "queued") info.queued = whole(a.at(0));
+    else if (what == "updated") info.updated = on(0) ? std::optional(now) : std::nullopt;
+    else if (what == "streak") {                            // days, to be continued, being looked for
+        info.streakEnabled = true;
+        info.streakDays = whole(a.at(0));
+        info.streakNeedsContinuation = on(1);
+        info.streakDiscoveryInProgress = on(2);
+    } else if (what == "message") info.message = a.empty() ? std::nullopt : std::optional(joined(a, " "));
+    else if (what == "refreshing") info.refreshing = on(0);
+    else if (what == "slideshow") {                         // on, seconds, screens
+        info.slideshowActive = on(0);
+        info.slideshowInterval = whole(a.at(1));
+        info.slideshowScreens = whole(a.at(2));
+    } else if (what == "arrows") model.arrowOpacity = number(a.at(0));
+    else return false;
+    return true;
 }
 
 class Rig {

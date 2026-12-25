@@ -2,7 +2,7 @@
 //  WidgetMenus.h
 //  foo_jl_scrobble_mac
 //
-//  The menus that open from the widget's header, and what the widget asks for
+//  The menus that open from the widget, and what it asks for
 //
 
 #pragma once
@@ -12,7 +12,7 @@
 
 JL_COMPONENT_BEGIN(scrobble)
 
-enum class WidgetMenu { Mode, Period, Kind, TrackCount, Slideshow };
+enum class WidgetMenu { Mode, Period, Kind, TrackCount, Slideshow, Context };   // Context: a right-click anywhere else
 
 struct WidgetAction {
     enum class Do {
@@ -20,6 +20,7 @@ struct WidgetAction {
         OpenAlbum, OpenTrack,                                   // value: which one
         ShowMenu, ShowContextMenu,                              // at
         SelectMode, SelectPeriod, SelectKind, SelectTrackCount, SelectInterval, ToggleScreen,   // value: the enum's number, the count, seconds, the screen
+        SelectStyle, RefreshNow, ToggleStats,                   // from the context menu
     };
     Do what;
     std::int64_t value = 0;
@@ -36,6 +37,8 @@ struct WidgetChoices {
     std::int64_t trackCount = 10;
     std::int64_t interval = 30;                                 // of the slideshow, seconds
     int screens = 0xF;                                          // its screens, a bit for each
+    DisplayStyle style = DisplayStyle::Grid;
+    bool stats = true;
 };
 
 std::vector<MenuItem> itemsOf(WidgetMenu menu, const WidgetChoices& now);

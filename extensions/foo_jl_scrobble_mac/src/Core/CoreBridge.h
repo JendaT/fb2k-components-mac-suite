@@ -16,9 +16,3 @@
 static inline NSURL *_Nullable ScrobbleURL(const std::string &url) {
     return url.empty() ? nil : [NSURL URLWithString:jl::ns(url)];
 }
-
-/// When the current day began for the user
-static inline NSDate *_Nonnull ScrobbleLocalMidnight() {
-    static const std::shared_ptr<jl::LocalCalendar> calendar = jl::makeCalendar();
-    return jl::ns(calendar->startOfDay(calendar->local(*jl::wallTime([NSDate date])).date));
-}

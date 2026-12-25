@@ -21,6 +21,11 @@ inline constexpr ChartPeriod kChartPeriods[] = {ChartPeriod::Weekly, ChartPeriod
 inline constexpr ChartKind kChartKinds[] = {ChartKind::Albums, ChartKind::Artists, ChartKind::Tracks};
 inline constexpr int kRecentTrackCounts[] = {10, 30, 50};
 
+inline constexpr const char* kBubblesSetting = "playback2025";
+/// Anything else that is stored means the grid
+inline DisplayStyle styleOfSetting(std::string_view stored) { return stored == kBubblesSetting ? DisplayStyle::Bubbles : DisplayStyle::Grid; }
+inline const char* settingOf(DisplayStyle style) { return style == DisplayStyle::Bubbles ? kBubblesSetting : "default"; }
+
 /// As Last.fm's requests want it
 inline const char* apiPeriod(ChartPeriod period) {
     return period == ChartPeriod::Monthly ? "1month" : period == ChartPeriod::Overall ? "overall" : "7day";

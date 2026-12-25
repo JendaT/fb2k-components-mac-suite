@@ -30,8 +30,7 @@ mac_test() {
 }
 
 echo "==> Compiling unit tests (Models)..."
-mac_test model_facade_tests ModelFacadeTests.mm \
-    Core/RecentTrack.mm Core/TopAlbum.mm Core/ScrobbleTrack.mm
+mac_test model_facade_tests ModelFacadeTests.mm Core/ScrobbleTrack.mm
 
 echo "==> Compiling unit tests (Calendar)..."
 mac_test system_calendar_tests SystemCalendarTests.mm ../../../shared/mac/MacCalendar.mm
@@ -43,27 +42,19 @@ echo "==> Compiling unit tests (Queue and its file)..."
 mac_test scrobble_cache_tests ScrobbleCacheTests.mm \
     Services/ScrobbleQueueFile.mm Core/ScrobbleTrack.mm
 
-echo "==> Compiling unit tests (Streak cache)..."
-mac_test streak_cache_tests StreakCacheFacadeTests.mm Core/ScrobbleStreakCache.mm ../../../shared/mac/MacCalendar.mm
-
 echo "==> Compiling unit tests (Scenarios)..."
 TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test scenario_tests ScenarioTests.mm \
-    Core/{RecentTrack,TopAlbum,ScrobbleTrack,ScrobbleNotifications}.mm \
-    LastFm/{LastFmAuth,LastFmClient}.mm \
+    Core/{ScrobbleTrack,ScrobbleNotifications}.mm LastFm/LastFmAuth.mm \
     Services/{ScrobbleCache,ScrobbleQueueFile,ScrobbleService}.mm Integration/ScrobbleEvents.mm \
     ../../../core/scrobble/fb2k/PlaybackCallbacks.cpp
 
 echo "==> Compiling unit tests (Widget view)..."
 TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test widget_view_tests WidgetViewTests.mm \
-    UI/ScrobbleWidgetView.mm Core/{RecentTrack,TopAlbum,ScrobbleTrack}.mm \
-    ../../../shared/mac/{MacText.mm,MacCalendar.mm,MacClock.cpp}
+    UI/ScrobbleWidgetView.mm ../../../shared/mac/{MacText.mm,MacCalendar.mm,MacClock.cpp}
 
 echo "==> Compiling unit tests (Widget controller)..."
 TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test widget_controller_tests WidgetControllerTests.mm \
-    UI/{ScrobbleWidgetController,ScrobbleWidgetView}.mm \
-    Core/{RecentTrack,TopAlbum,ScrobbleTrack,ScrobbleNotifications,ScrobbleStreakCache}.mm \
-    LastFm/{LastFmAuth,LastFmClient}.mm Services/{ScrobbleCache,ScrobbleService}.mm Integration/ScrobbleEvents.mm \
-    ../../../shared/mac/{MacText.mm,MacCalendar.mm,MacClock.cpp}
+    UI/{ScrobbleWidgetController,ScrobbleWidgetView}.mm ../../../shared/mac/{MacText.mm,MacCalendar.mm,MacClock.cpp}
 
 echo "==> Compiling unit tests (Colours)..."
 mac_test color_utils_tests ColorUtilsTests.mm
@@ -73,7 +64,6 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/system_calendar_tests"
 "$TEST_BUILD_DIR/track_archive_tests"
 "$TEST_BUILD_DIR/scrobble_cache_tests"
-"$TEST_BUILD_DIR/streak_cache_tests"
 "$TEST_BUILD_DIR/scenario_tests"
 "$TEST_BUILD_DIR/widget_view_tests"
 "$TEST_BUILD_DIR/widget_controller_tests"

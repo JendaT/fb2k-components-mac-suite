@@ -13,7 +13,7 @@
 #pragma once
 
 #include "FakeWorld.h"
-#include "scrobble/WidgetMenus.h"
+#include "scrobble/WidgetModel.h"
 
 namespace widgetworld {
 
@@ -47,6 +47,39 @@ inline Values fresh() {
             {"slideshow", "off, 30 s, screens 15"}, {"style", "grid"}, {"glass", "off"}, {"background", "system"}};
 }
 
+/// The last two as the platform shows them
+inline Values valuesOf(const WidgetViewModel& v, const WidgetModel& model, bool glass, const std::string& background) {
+    const WidgetInfo& i = v.info;
+    std::vector<std::string> chart, plays, urls;
+    for (const ChartItem& a : model.chart())
+        chart.push_back(shownItem(a.rank, a.artist, a.name, a.playcount, a.albumName.value_or(""), a.imageUrl));
+    for (const RecentPlay& p : model.plays())
+        plays.push_back(shownPlay(p.artist, p.name, p.isNowPlaying, p.playedAt ? std::optional(unixSeconds(*p.playedAt)) : std::nullopt, p.imageUrl));
+    for (const auto& [url, picture] : model.pictures()) urls.push_back(url);
+    return {
+        {"state", kStates[static_cast<std::size_t>(i.state)]},
+        {"message", i.message.value_or("")},
+        {"refreshing", onOff(i.refreshing)},
+        {"user", i.username + (i.hasProfilePicture ? ", picture" : "")},
+        {"mode", kModes[static_cast<std::size_t>(v.mode())]},
+        {"period", kPeriods[static_cast<std::size_t>(v.period())]},
+        {"kind", kKinds[static_cast<std::size_t>(v.kind())]},
+        {"track count", std::to_string(i.trackCount)},
+        {"chart", joined(chart, "; ")},
+        {"plays", joined(plays, "; ")},
+        {"pictures", joined(urls, " ")},
+        {"today", std::to_string(i.scrobbledToday)},
+        {"queued", std::to_string(i.queued)},
+        {"updated", i.updated ? shownTime(unixSeconds(*i.updated)) : ""},
+        {"streak", onOff(i.streakEnabled) + ", " + std::to_string(i.streakDays) + (i.streakNeedsContinuation ? ", to be continued" : "") +
+                       (i.streakDiscoveryInProgress ? ", looking" : "")},
+        {"slideshow", onOff(i.slideshowActive) + ", " + std::to_string(i.slideshowInterval) + " s, screens " + std::to_string(i.slideshowScreens)},
+        {"style", kStyles[static_cast<std::size_t>(v.style())]},
+        {"glass", onOff(glass)},
+        {"background", background},
+    };
+}
+
 struct Rig {
     std::vector<std::string> notes;
     void note(std::string line) { notes.push_back(std::move(line)); }
@@ -78,7 +111,11 @@ struct Rig {
     virtual void choose(int widget, const std::string& path) = 0;   // in the context menu: "Display Style/Grid (Default)"
     virtual Values values(int widget) = 0;
     /// The preferences page has stored something
-    virtual void settingChanged(const std::string& what) = 0;
+    void settingChanged(const std::string& what) {
+        const std::map<std::string, const char*> keys = {{"displayStyle", Settings::kDisplayStyle.key}, {"streakDisplay", Settings::kStreakDisplay.key},
+                                                         {"glassBackground", Settings::kGlassBackground.key}, {"backgroundColor", Settings::kBackgroundColor.key}};
+        made->settingChanged.notify(keys.at(what));
+    }
 
     void redrawn(int widget) { drawn[widget] = values(widget); }
     /// Asked to draw, but not at once: it shows what holds then

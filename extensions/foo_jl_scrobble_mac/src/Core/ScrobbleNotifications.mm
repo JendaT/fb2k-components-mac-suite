@@ -24,9 +24,5 @@ NSNotificationName const ScrobbleCacheDidChangeNotification = @"ScrobbleCacheDid
 // Stats
 NSNotificationName const ScrobbleStatsDidUpdateNotification = @"ScrobbleStatsDidUpdate";
 
-// Settings
-NSNotificationName const ScrobbleSettingsDidChangeNotification = @"ScrobbleSettingsDidChange";
-
 // Streak (for optimistic UI updates)
 NSNotificationName const ScrobbleDidSubmitNotification = @"ScrobbleDidSubmit";
-NSNotificationName const ScrobbleDidChangeAccountNotification = @"ScrobbleDidChangeAccount";

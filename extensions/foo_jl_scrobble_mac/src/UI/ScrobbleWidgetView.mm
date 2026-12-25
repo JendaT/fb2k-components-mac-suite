@@ -6,14 +6,9 @@
 //
 
 #import "ScrobbleWidgetView.h"
-#import "../Core/TopAlbum.h"
-#import "../Core/RecentTrack.h"
 #import <QuartzCore/QuartzCore.h>
 
-#import "../Core/CoreBridge.h"
-
-#include "Services.h"
-#include "scrobble/WidgetViewModel.h"
+#include "Bridge.h"
 
 using namespace jl::scrobble;
 
@@ -171,7 +166,6 @@ struct Painter {
 
 @interface ScrobbleWidgetView ()
 @property (nonatomic, strong) NSTrackingArea *trackingArea;
-@property (nonatomic, assign) CGFloat arrowOpacity;
 // Glass effect
 @property (nonatomic, strong, nullable) NSVisualEffectView *glassEffectView;
 // Draws the widget content (see ScrobbleWidgetCanvasView)
@@ -205,15 +199,13 @@ struct Painter {
 @end
 
 @implementation ScrobbleWidgetView {
-    std::unique_ptr<WidgetViewModel> _model;
+    std::shared_ptr<WidgetViewModel> _model;
 }
 
-- (instancetype)initWithFrame:(NSRect)frame {
+- (instancetype)initWithFrame:(NSRect)frame model:(std::shared_ptr<WidgetViewModel>)model {
     self = [super initWithFrame:frame];
     if (self) {
-        static const std::shared_ptr<jl::LocalCalendar> timeOfDay =
-            jl::makeCalendar({.date = jl::DateStyle::None, .time = jl::DateStyle::Short});
-        _model = std::make_unique<WidgetViewModel>(jl::makeTextMeasurer(), jl::makeClock(), timeOfDay);
+        _model = std::move(model);
         self.wantsLayer = YES;
 
         ScrobbleWidgetCanvasView *canvas = [[ScrobbleWidgetCanvasView alloc] initWithFrame:self.bounds];
@@ -250,70 +242,6 @@ struct Painter {
         [self removeTrackingArea:_trackingArea];
     }
 }
-
-#pragma mark - What Is Shown
-
-- (ScrobbleWidgetState)state { return (ScrobbleWidgetState)_model->info.state; }
-- (void)setState:(ScrobbleWidgetState)state { _model->info.state = (WidgetState)state; }
-- (NSString *)errorMessage { return _model->info.message ? jl::ns(*_model->info.message) : nil; }
-- (void)setErrorMessage:(NSString *)message { _model->info.message = jl::optStr(message); }
-- (BOOL)isRefreshing { return _model->info.refreshing; }
-- (void)setIsRefreshing:(BOOL)refreshing { _model->info.refreshing = refreshing; }
-
-- (NSString *)username { return _model->info.username.empty() ? nil : jl::ns(_model->info.username); }
-- (void)setUsername:(NSString *)username { _model->info.username = jl::str(username); }
-- (void)setProfileImage:(NSImage *)image {
-    _profileImage = image;
-    _model->info.hasProfilePicture = image != nil;
-}
-
-- (ScrobbleWidgetViewMode)viewMode { return (ScrobbleWidgetViewMode)_model->mode(); }
-- (void)setViewMode:(ScrobbleWidgetViewMode)mode { _model->setMode((WidgetMode)mode); }
-- (ScrobbleChartPeriod)currentPeriod { return (ScrobbleChartPeriod)_model->period(); }
-- (void)setCurrentPeriod:(ScrobbleChartPeriod)period { _model->setPeriod((ChartPeriod)period); }
-- (ScrobbleChartType)currentType { return (ScrobbleChartType)_model->kind(); }
-- (void)setCurrentType:(ScrobbleChartType)type { _model->setKind((ChartKind)type); }
-- (NSInteger)recentTrackCount { return _model->info.trackCount; }
-- (void)setRecentTrackCount:(NSInteger)count { _model->info.trackCount = count; }
-
-- (void)setTopAlbums:(NSArray<TopAlbum *> *)topAlbums {
-    _topAlbums = [topAlbums copy];
-    std::vector<ChartItem> items;
-    for (TopAlbum *album in _topAlbums) items.push_back(album.item);
-    _model->setChart(std::move(items));
-}
-- (void)setRecentTracks:(NSArray<RecentTrack *> *)recentTracks {
-    _recentTracks = [recentTracks copy];
-    std::vector<RecentPlay> plays;
-    for (RecentTrack *track in _recentTracks) plays.push_back(track.play);
-    _model->setRecentPlays(std::move(plays));
-}
-
-- (NSInteger)scrobbledToday { return _model->info.scrobbledToday; }
-- (void)setScrobbledToday:(NSInteger)count { _model->info.scrobbledToday = count; }
-- (NSInteger)queueCount { return _model->info.queued; }
-- (void)setQueueCount:(NSInteger)count { _model->info.queued = count; }
-- (NSDate *)lastUpdated { return jl::nsOrNil(_model->info.updated); }
-- (void)setLastUpdated:(NSDate *)date { _model->info.updated = jl::wallTime(date); }
-
-- (BOOL)streakEnabled { return _model->info.streakEnabled; }
-- (void)setStreakEnabled:(BOOL)enabled { _model->info.streakEnabled = enabled; }
-- (NSInteger)streakDays { return _model->info.streakDays; }
-- (void)setStreakDays:(NSInteger)days { _model->info.streakDays = days; }
-- (BOOL)streakNeedsContinuation { return _model->info.streakNeedsContinuation; }
-- (void)setStreakNeedsContinuation:(BOOL)needs { _model->info.streakNeedsContinuation = needs; }
-- (BOOL)streakDiscoveryInProgress { return _model->info.streakDiscoveryInProgress; }
-- (void)setStreakDiscoveryInProgress:(BOOL)inProgress { _model->info.streakDiscoveryInProgress = inProgress; }
-
-- (BOOL)slideshowActive { return _model->info.slideshowActive; }
-- (void)setSlideshowActive:(BOOL)active { _model->info.slideshowActive = active; }
-- (NSInteger)slideshowInterval { return _model->info.slideshowInterval; }
-- (void)setSlideshowInterval:(NSInteger)seconds { _model->info.slideshowInterval = seconds; }
-- (NSInteger)slideshowScreens { return _model->info.slideshowScreens; }
-- (void)setSlideshowScreens:(NSInteger)screens { _model->info.slideshowScreens = (int)screens; }
-
-- (CGFloat)arrowOpacity { return _model->arrowOpacity; }
-- (void)setArrowOpacity:(CGFloat)opacity { _model->arrowOpacity = opacity; }
 
 #pragma mark - Background Settings
 
@@ -459,37 +387,22 @@ struct Painter {
 
 - (void)showMenu:(WidgetMenu)which at:(jl::Point)corner {
     __weak typeof(self) weakSelf = self;
-    NSMenu *menu = jl::menu(_model->menuItems(which), [weakSelf, which](int item) { [weakSelf perform:actionFor(which, item)]; });
+    NSMenu *menu = jl::menu([_delegate widgetView:self itemsOfMenu:which], [weakSelf, which](int item) { [weakSelf perform:actionFor(which, item)]; });
     [menu popUpMenuPositioningItem:nil atLocation:jl::cg(corner) inView:self];
 }
 
 - (void)perform:(const WidgetAction &)action {
-    using Do = WidgetAction::Do;
-    const id<ScrobbleWidgetViewDelegate> delegate = _delegate;
-    const NSInteger value = action.value;
     switch (action.what) {
-        case Do::OpenProfile: [delegate widgetViewOpenLastFmProfile:self]; break;
-        case Do::Refresh: [delegate widgetViewRequestsRefresh:self]; break;
-        case Do::ToggleSlideshow: [delegate widgetViewToggleSlideshow:self]; break;
-        case Do::PreviousMode: [delegate widgetViewNavigatePreviousViewMode:self]; break;
-        case Do::NextMode: [delegate widgetViewNavigateNextViewMode:self]; break;
-        case Do::OpenAlbum: [delegate widgetView:self didClickAlbumAtIndex:value]; break;
-        case Do::OpenTrack: [delegate widgetView:self didClickRecentTrackAtIndex:value]; break;
-        case Do::ShowMenu: [self showMenu:action.menu at:action.at]; break;
-        case Do::ShowContextMenu: [delegate widgetViewRequestsContextMenu:self atPoint:jl::cg(action.at)]; break;
-        case Do::SelectMode: [delegate widgetView:self didSelectViewMode:(ScrobbleWidgetViewMode)value]; break;
-        case Do::SelectPeriod: [delegate widgetView:self didSelectPeriod:(ScrobbleChartPeriod)value]; break;
-        case Do::SelectKind: [delegate widgetView:self didSelectType:(ScrobbleChartType)value]; break;
-        case Do::SelectTrackCount: [delegate widgetView:self didSelectTrackCount:value]; break;
-        case Do::SelectInterval: [delegate widgetView:self didSelectSlideshowInterval:value]; break;
-        case Do::ToggleScreen: [delegate widgetView:self didToggleSlideshowScreen:value]; break;
+        case WidgetAction::Do::ShowMenu: [self showMenu:action.menu at:action.at]; break;
+        case WidgetAction::Do::ShowContextMenu: [self showMenu:WidgetMenu::Context at:action.at]; break;
+        default: [_delegate widgetView:self performs:action]; break;
     }
 }
 
 #pragma mark - Animation
 
 - (void)animateArrowOpacity:(CGFloat)targetOpacity {
-    CGFloat startOpacity = self.arrowOpacity;
+    CGFloat startOpacity = _model->arrowOpacity;
     NSTimeInterval startTime = [NSDate timeIntervalSinceReferenceDate];
 
     __weak typeof(self) weakSelf = self;
@@ -502,7 +415,7 @@ struct Painter {
             }
 
             NSTimeInterval elapsed = [NSDate timeIntervalSinceReferenceDate] - startTime;
-            strongSelf.arrowOpacity = fadedArrows(startOpacity, targetOpacity, elapsed);
+            strongSelf->_model->arrowOpacity = fadedArrows(startOpacity, targetOpacity, elapsed);
             [strongSelf setNeedsDisplay:YES];
 
             if (elapsed >= kArrowFadeSeconds) {
@@ -531,16 +444,7 @@ struct Painter {
     [_canvasView setNeedsDisplayInRect:rect];
 }
 
-- (NSImage *)pictureAt:(const std::string &)url {
-    NSURL *key = _albumImages ? ScrobbleURL(url) : nil;
-    return key ? _albumImages[key] : nil;
-}
-
-// The controller finds the pictures of artists and tracks after it has set the
-// chart, and writes them into its items
-- (void)updatePictureURLs {
-    for (NSUInteger i = 0; i < _topAlbums.count; ++i) _model->setPictureUrl(i, jl::str(_topAlbums[i].imageURL.absoluteString));
-}
+- (NSImage *)pictureAt:(const std::string &)url { return [_delegate widgetView:self pictureAt:url]; }
 
 // Called from the canvas's drawRect:; its bounds match this view's
 - (void)drawCanvasRect:(NSRect)dirtyRect {
@@ -548,7 +452,7 @@ struct Painter {
     static BOOL firstDraw = YES;
     if (firstDraw) {
         NSLog(@"[ScrobbleWidget] FIRST drawRect - bounds: %@, state: %ld",
-              NSStringFromRect(self.bounds), (long)self.state);
+              NSStringFromRect(self.bounds), (long)_model->info.state);
         firstDraw = NO;
     }
 
@@ -559,25 +463,21 @@ struct Painter {
         NSRectFill(dirtyRect);
     }
 
-    [self updatePictureURLs];
     const WidgetPlan plan = _model->draw(jl::size(self.bounds.size), [self](const std::string &url) -> std::optional<jl::Size> {
         NSImage *image = [self pictureAt:url];
         return image ? std::optional(jl::size(image.size)) : std::nullopt;
     });
-    const Painter painter{_profileImage, ^(const std::string &url) { return [self pictureAt:url]; }};
+    NSImage *profilePicture = _model->info.hasProfilePicture ? [_delegate profilePictureOfWidgetView:self] : nil;
+    const Painter painter{profilePicture, ^(const std::string &url) { return [self pictureAt:url]; }};
     for (const Plan::Step &step : plan) std::visit(painter, step);
 }
 
 #pragma mark - Public Methods
 
-- (ScrobbleDisplayStyle)displayStyle { return (ScrobbleDisplayStyle)_model->style(); }
-- (void)setDisplayStyle:(ScrobbleDisplayStyle)style { _model->setStyle((DisplayStyle)style, {}, false); }
+- (void)changeStyleTo:(DisplayStyle)style {
+    if (_model->style() == style) return;
 
-- (void)setDisplayStyle:(ScrobbleDisplayStyle)style animated:(BOOL)animated {
-    if (self.displayStyle == style) return;
-
-    [self updatePictureURLs];
-    const std::vector<TileMove> moves = _model->setStyle((DisplayStyle)style, jl::size(self.bounds.size), animated && self.window);
+    const std::vector<TileMove> moves = _model->setStyle(style, jl::size(self.bounds.size), self.window != nil);
     [self setNeedsDisplay:YES];  // redraw chrome under the animating layers
     if (moves.empty()) return;
 

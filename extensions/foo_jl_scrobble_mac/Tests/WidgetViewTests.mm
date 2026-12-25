@@ -10,10 +10,10 @@
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 
-#import "../src/Core/CoreBridge.h"
-#import "../src/Core/RecentTrack.h"
-#import "../src/Core/TopAlbum.h"
 #import "../src/UI/ScrobbleWidgetView.h"
+
+#include "Bridge.h"
+#include "Services.h"
 
 #include "../../../core/scrobble/tests/WidgetScript.h"
 
@@ -220,28 +220,21 @@ static void watchAppKit() {
 }
 @end
 
-@interface ScrobbleWidgetView (Tested)
-@property (nonatomic, assign) CGFloat arrowOpacity;
-@end
-
 @interface DelegateNotes : NSObject <ScrobbleWidgetViewDelegate>
 @property (nonatomic) std::vector<std::string> *notes;
+@property (nonatomic) std::shared_ptr<jl::scrobble::WidgetViewModel> model;
+@property (nonatomic) jl::scrobble::WidgetMenu menu;        // asked for last
+@property (nonatomic) NSDictionary<NSString *, NSImage *> *pictures;
+@property (nonatomic) NSImage *profilePicture;
 @end
 @implementation DelegateNotes
-- (void)widgetViewRequestsRefresh:(ScrobbleWidgetView *)view { _notes->push_back("refresh"); }
-- (void)widgetViewRequestsContextMenu:(ScrobbleWidgetView *)view atPoint:(NSPoint)point { _notes->push_back("context menu " + shown(jl::point(point))); }
-- (void)widgetViewOpenLastFmProfile:(ScrobbleWidgetView *)view { _notes->push_back("open profile"); }
-- (void)widgetView:(ScrobbleWidgetView *)view didSelectPeriod:(ScrobbleChartPeriod)period { _notes->push_back("period " + std::to_string(period)); }
-- (void)widgetView:(ScrobbleWidgetView *)view didSelectType:(ScrobbleChartType)type { _notes->push_back("type " + std::to_string(type)); }
-- (void)widgetView:(ScrobbleWidgetView *)view didClickAlbumAtIndex:(NSInteger)index { _notes->push_back("album " + std::to_string(index)); }
-- (void)widgetView:(ScrobbleWidgetView *)view didSelectViewMode:(ScrobbleWidgetViewMode)mode { _notes->push_back("mode " + std::to_string(mode)); }
-- (void)widgetView:(ScrobbleWidgetView *)view didSelectTrackCount:(NSInteger)count { _notes->push_back("count " + std::to_string(count)); }
-- (void)widgetViewNavigatePreviousViewMode:(ScrobbleWidgetView *)view { _notes->push_back("previous mode"); }
-- (void)widgetViewNavigateNextViewMode:(ScrobbleWidgetView *)view { _notes->push_back("next mode"); }
-- (void)widgetView:(ScrobbleWidgetView *)view didClickRecentTrackAtIndex:(NSInteger)index { _notes->push_back("track " + std::to_string(index)); }
-- (void)widgetViewToggleSlideshow:(ScrobbleWidgetView *)view { _notes->push_back("toggle slideshow"); }
-- (void)widgetView:(ScrobbleWidgetView *)view didSelectSlideshowInterval:(NSInteger)seconds { _notes->push_back("interval " + std::to_string(seconds)); }
-- (void)widgetView:(ScrobbleWidgetView *)view didToggleSlideshowScreen:(NSInteger)screen { _notes->push_back("screen " + std::to_string(screen)); }
+- (void)widgetView:(ScrobbleWidgetView *)view performs:(const jl::scrobble::WidgetAction &)action { _notes->push_back(widget::shown(action)); }
+- (std::vector<jl::MenuItem>)widgetView:(ScrobbleWidgetView *)view itemsOfMenu:(jl::scrobble::WidgetMenu)menu {
+    _menu = menu;
+    return itemsOf(menu, _model->choices());
+}
+- (NSImage *)widgetView:(ScrobbleWidgetView *)view pictureAt:(const std::string &)url { return _pictures[jl::ns(url)]; }
+- (NSImage *)profilePictureOfWidgetView:(ScrobbleWidgetView *)view { return _profilePicture; }
 @end
 
 static NSImage *plainImage(jl::Size size) {
@@ -255,87 +248,26 @@ public:
         window.releasedWhenClosed = NO;
         around = [[WheelCatcher alloc] initWithFrame:NSMakeRect(0, 0, 900, 900)];
         window.contentView = around;
-        view = [[WatchedWidgetView alloc] initWithFrame:NSMakeRect(0, 0, 200, 300)];
+        const auto timeOfDay = jl::makeCalendar({.date = jl::DateStyle::None, .time = jl::DateStyle::Short});
+        model = std::make_shared<jl::scrobble::WidgetViewModel>(jl::makeTextMeasurer(), jl::makeClock(), timeOfDay);
+        view = [[WatchedWidgetView alloc] initWithFrame:NSMakeRect(0, 0, 200, 300) model:model];
         [around addSubview:view];
         delegate = [DelegateNotes new];
         delegate.notes = &notes;
+        delegate.model = model;
+        NSMutableDictionary *pictures = [NSMutableDictionary dictionary];
+        for (int i = 0; i < 5; ++i)
+            if (const auto size = widget::pictureSize(widget::picture(i))) pictures[jl::ns(widget::picture(i))] = plainImage(*size);
+        delegate.pictures = pictures;
         view.delegate = delegate;
     }
 
     void set(const std::string &what, const widget::Arguments &a) override {
-        using namespace widget;
-        const auto on = [&](std::size_t i) { return whole(a.at(i)) != 0; };
-        if (what == "size") {
-            view.frame = NSMakeRect(0, 0, number(a.at(0)), number(a.at(1)));
-        } else if (what == "state") {
-            static NSArray *const states = @[@"loading", @"signed-out", @"empty", @"ready", @"error"];
-            view.state = (ScrobbleWidgetState)[states indexOfObject:jl::ns(a.at(0))];
-        } else if (what == "user") {
-            view.username = a.empty() ? nil : jl::ns(a[0]);
-        } else if (what == "picture") {
-            view.profileImage = on(0) ? plainImage({64, 64}) : nil;
-        } else if (what == "mode") {
-            view.viewMode = (ScrobbleWidgetViewMode)whole(a.at(0));
-        } else if (what == "period") {
-            view.currentPeriod = (ScrobbleChartPeriod)whole(a.at(0));
-        } else if (what == "type") {
-            view.currentType = (ScrobbleChartType)whole(a.at(0));
-        } else if (what == "style") {
-            [view setDisplayStyle:styleNamed(a.at(0)) animated:NO];
-        } else if (what == "albums") {
-            NSMutableArray *albums = [NSMutableArray array];
-            for (const Album &one : widget::albums(whole(a.at(0)))) {
-                TopAlbum *album = [TopAlbum new];
-                album.name = jl::ns(one.name);
-                album.artist = jl::ns(one.artist);
-                album.playcount = one.plays;
-                album.rank = one.rank;
-                album.imageURL = ScrobbleURL(one.imageUrl);
-                [albums addObject:album];
-            }
-            view.topAlbums = albums;
-            loadPictures();
-        } else if (what == "late-picture") {            // found on the artist's page, after the chart is shown
-            view.topAlbums[(NSUInteger)whole(a.at(0))].imageURL = [NSURL URLWithString:jl::ns(widget::picture(0))];
-        } else if (what == "plays") {
-            NSMutableArray *tracks = [NSMutableArray array];
-            for (const Play &one : widget::plays(whole(a.at(0)), a.size() > 1)) {
-                RecentTrack *track = [RecentTrack new];
-                track.name = jl::ns(one.name);
-                track.artist = jl::ns(one.artist);
-                track.imageURL = ScrobbleURL(one.imageUrl);
-                track.isNowPlaying = one.now;
-                track.scrobbleDate = [NSDate dateWithTimeIntervalSinceNow:-(double)one.secondsAgo];
-                [tracks addObject:track];
-            }
-            view.recentTracks = tracks;
-            loadPictures();
-        } else if (what == "count") {
-            view.recentTrackCount = whole(a.at(0));
-        } else if (what == "today") {
-            view.scrobbledToday = whole(a.at(0));
-        } else if (what == "queued") {
-            view.queueCount = whole(a.at(0));
-        } else if (what == "updated") {
-            view.lastUpdated = on(0) ? [NSDate date] : nil;
-        } else if (what == "streak") {                  // days, to be continued, being looked for
-            view.streakEnabled = YES;
-            view.streakDays = whole(a.at(0));
-            view.streakNeedsContinuation = on(1);
-            view.streakDiscoveryInProgress = on(2);
-        } else if (what == "message") {
-            view.errorMessage = a.empty() ? nil : jl::ns(joined(a, " "));
-        } else if (what == "refreshing") {
-            view.isRefreshing = on(0);
-        } else if (what == "slideshow") {               // on, seconds, screens
-            view.slideshowActive = on(0);
-            view.slideshowInterval = whole(a.at(1));
-            view.slideshowScreens = whole(a.at(2));
-        } else if (what == "arrows") {
-            view.arrowOpacity = number(a.at(0));
-        } else {
-            note("unknown: " + what);
-        }
+        if (what == "size") view.frame = NSMakeRect(0, 0, widget::number(a.at(0)), widget::number(a.at(1)));
+        else if (what == "picture") {
+            delegate.profilePicture = widget::whole(a.at(0)) ? plainImage({64, 64}) : nil;
+            model->info.hasProfilePicture = delegate.profilePicture != nil;
+        } else if (!widget::set(*model, *jl::wallTime([NSDate date]), what, a)) note("unknown: " + what);
     }
 
     void draw() override {
@@ -385,7 +317,7 @@ public:
         [NSApp sendAction:chosen.action to:chosen.target from:chosen];
     }
     void animate(const std::string &style) override {
-        [view setDisplayStyle:styleNamed(style) animated:YES];
+        [view changeStyleTo:widget::styleNamed(style)];
         for (CALayer *layer in movingLayers()) {
             NSArray<CABasicAnimation *> *parts = (NSArray *)((CAAnimationGroup *)[layer animationForKey:@"transition"]).animations;
             const NSRect size = [parts[0].fromValue rectValue];
@@ -404,8 +336,8 @@ private:
     WheelCatcher *around;
     WatchedWidgetView *view;
     DelegateNotes *delegate;
+    std::shared_ptr<jl::scrobble::WidgetViewModel> model;
 
-    static ScrobbleDisplayStyle styleNamed(const std::string &name) { return name == "bubbles" ? ScrobbleDisplayStylePlayback2025 : ScrobbleDisplayStyleDefault; }
     FakeEvent *event(jl::Point at, NSEventType kind) {
         FakeEvent *e = [FakeEvent new];
         e.kind = kind;
@@ -417,14 +349,12 @@ private:
             return [l animationForKey:@"transition"] != nil;
         }]] ?: @[];
     }
-    void loadPictures() {
-        NSMutableDictionary<NSURL *, NSImage *> *images = [NSMutableDictionary dictionary];
-        for (int i = 0; i < 5; ++i)
-            if (const auto size = widget::pictureSize(widget::picture(i))) images[[NSURL URLWithString:jl::ns(widget::picture(i))]] = plainImage(*size);
-        view.albumImages = images;
-    }
     void noteMenu() {
         if (!shownMenu) return;
+        if (delegate.menu == jl::scrobble::WidgetMenu::Context) {
+            note("context menu " + shown(jl::point(menuCorner)));
+            return;
+        }
         std::string line = "menu " + shown(jl::point(menuCorner)) + ":";
         for (NSMenuItem *item in shownMenu.itemArray) {
             if (item.isSeparatorItem) { line += " ---"; continue; }

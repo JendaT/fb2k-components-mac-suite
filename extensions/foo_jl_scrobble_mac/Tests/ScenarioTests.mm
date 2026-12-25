@@ -11,17 +11,14 @@
 #import <AppKit/AppKit.h>
 
 #include "fb2k/SdkServices.h"
-#include "scrobble/tests/FakeWorld.h"
+#include "scrobble/tests/ScenarioRig.h"
 
 #import "../src/Core/CoreBridge.h"
-#import "../src/Core/RecentTrack.h"
 #import "../src/Core/ScrobbleConfig.h"
 #import "../src/Core/ScrobbleNotifications.h"
 #import "../src/Core/ScrobbleTrack.h"
-#import "../src/Core/TopAlbum.h"
 #import "../src/Integration/ScrobbleEvents.h"
 #import "../src/LastFm/LastFmAuth.h"
-#import "../src/LastFm/LastFmClient.h"
 #import "../src/Services/ScrobbleCache.h"
 #import "../src/Services/ScrobbleQueueFile.h"
 #import "../src/Services/ScrobbleService.h"
@@ -38,7 +35,7 @@ std::string sentUrl(const std::string& u) { return shown([NSURL URLWithString:jl
 /// The scrobbler that the classes under test find
 jl::scrobble::Scrobbler* current = nullptr;
 
-class MacRig final : public scenarios::Rig {
+class MacRig final : public fake::AskingRig {
 public:
     MacRig() {
         folder_ = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
@@ -101,70 +98,21 @@ public:
         return out + (r.body.empty() ? "" : "\n" + std::string(r.body.begin(), r.body.end()));
     }
 
-    void start() override { made_->submitter.start(); drain(); }
-    void stop() override { made_->submitter.stop(); drain(); }
-    void process() override { made_->submitter.process(); drain(); }
-    void queue(const Play& p) override { made_->submitter.submit(track(p).coreTrack); drain(); }
-    void queueForShutdown(const Play& p) override { made_->submitter.keepForNextStart(track(p).coreTrack); drain(); }
-    void nowPlaying(const Play& p) override { made_->submitter.sendNowPlaying(track(p).coreTrack); drain(); }
-    void clearNowPlaying() override { made_->submitter.clearNowPlaying(); drain(); }
+    void start() override { made_->submitter.start(); settle(); }
+    void stop() override { made_->submitter.stop(); settle(); }
+    void process() override { made_->submitter.process(); settle(); }
+    void queue(const Play& p) override { made_->submitter.submit(track(p).coreTrack); settle(); }
+    void queueForShutdown(const Play& p) override { made_->submitter.keepForNextStart(track(p).coreTrack); settle(); }
+    void nowPlaying(const Play& p) override { made_->submitter.sendNowPlaying(track(p).coreTrack); settle(); }
+    void clearNowPlaying() override { made_->submitter.clearNowPlaying(); settle(); }
     void signIn() override {
         [auth_ startAuthenticationWithCompletion:^(BOOL success, NSError* error) {
             note(success ? "sign-in succeeded" : "sign-in failed: " + shown(error));
         }];
-        drain();
+        settle();
     }
-    void cancelSignIn() override { [auth_ cancelAuthentication]; drain(); }
-    void signOut() override { [auth_ signOut]; drain(); }
-    void chart(const std::string& kind, const std::string& user, const std::string& period, std::int64_t limit) override {
-        const LastFmTopAlbumsCompletion done = ^(NSArray* items, NSError* error) {
-            if (error) { note("chart failed: " + shown(error)); return; }
-            note("chart of " + std::to_string(items.count));
-            for (TopAlbum* a in items)
-                note("  " + std::to_string(a.rank) + " " + jl::str(a.artist) + " - " + jl::str(a.name) + " x" + std::to_string(a.playcount) + " " + shown(a.imageURL));
-        };
-        if (kind == "albums") [client_ fetchTopAlbums:jl::ns(user) period:jl::ns(period) limit:limit completion:done];
-        else if (kind == "artists") [client_ fetchTopArtists:jl::ns(user) period:jl::ns(period) limit:limit completion:done];
-        else [client_ fetchTopTracks:jl::ns(user) period:jl::ns(period) limit:limit completion:done];
-        drain();
-    }
-    void recent(const std::string& user, std::int64_t limit) override {
-        [client_ fetchRecentTracks:jl::ns(user) limit:limit completion:^(NSArray<RecentTrack*>* tracks, NSError* error) {
-            if (error) { note("recent failed: " + shown(error)); return; }
-            note("recent " + std::to_string(tracks.count));
-            for (RecentTrack* t in tracks) note("  " + jl::str(t.artist) + " - " + jl::str(t.name) + (t.isNowPlaying ? " (now)" : ""));
-        }];
-        drain();
-    }
-    void count(const std::string& user, std::int64_t from) override {
-        [client_ fetchRecentTracksCount:jl::ns(user) from:static_cast<NSTimeInterval>(from) completion:^(NSInteger n, NSError* error) {
-            note(error ? "count failed: " + shown(error) : "count " + std::to_string(n));
-        }];
-        drain();
-    }
-    void trackInfo(const std::string& artist, const std::string& title) override {
-        [client_ fetchTrackInfo:jl::ns(artist) track:jl::ns(title) completion:^(NSString* album, NSURL* image, NSError* error) {
-            note(error ? "track info failed: " + shown(error) : "track info " + shown(album) + " " + shown(image));
-        }];
-        drain();
-    }
-    void artistImage(const std::string& artist) override {
-        [client_ scrapeArtistImageURL:jl::ns(artist) completion:^(NSURL* image, NSError* error) {
-            note(error ? "artist image failed: " + shown(error) : "artist image " + shown(image));
-        }];
-        drain();
-    }
-    void streak(const std::string& user) override {
-        streak_ = [client_ startStreakDiscovery:jl::ns(user) progress:^(NSInteger days, BOOL complete, NSInteger checked) {
-            note("streak " + std::to_string(days) + (complete ? " complete" : "") + ", " + std::to_string(checked) + " checked");
-        } completion:^(NSInteger days, BOOL today, BOOL complete, NSDate* at, NSError* error) {
-            note("streak ends with " + std::to_string(days) + (today ? ", today too" : "") + (complete ? ", complete" : "") + ", at " +
-                 std::to_string(std::llround(at.timeIntervalSince1970) - scenarios::kStart) + (error ? ", " + shown(error) : ""));
-        }];
-        drain();
-    }
-    void cancelStreak() override { [client_ cancelStreakDiscovery:streak_]; drain(); }
-
+    void cancelSignIn() override { [auth_ cancelAuthentication]; settle(); }
+    void signOut() override { [auth_ signOut]; settle(); }
     void newTrack(const Tags& t) override { tell(Callback::flag_on_playback_new_track, [&] { callback_->on_playback_new_track(handle(t)); }); }
     void editedTrack(const Tags& t) override { tell(Callback::flag_on_playback_edited, [&] { callback_->on_playback_edited(handle(t)); }); }
     void time(double s) override { tell(Callback::flag_on_playback_time, [&] { callback_->on_playback_time(s); }); }
@@ -180,11 +128,9 @@ private:
     std::unique_ptr<jl::scrobble::Scrobbler> made_;
     std::shared_ptr<void> events_;
     std::unique_ptr<Callback> callback_ = stub::makeCallback();
-    LastFmClient* client_ = [LastFmClient shared];
     LastFmAuth* auth_ = [LastFmAuth shared];
     ScrobbleService* service_ = [ScrobbleService shared];
     NSMutableArray* observers_ = [NSMutableArray array];
-    NSUUID* streak_ = nil;
     NSString* folder_;
 
     NSString* path() { return [folder_ stringByAppendingPathComponent:@"queue.plist"]; }
@@ -230,12 +176,13 @@ private:
     void tell(unsigned flag, const std::function<void()>& call) {
         if (callback_->get_flags() & flag) call();
         else note("not asked for");
-        drain();
+        settle();
     }
-    void drain() { w.executor->runAll(); }
+    jl::scrobble::Scrobbler& asked() override { return *made_; }
+    void settle() override { w.executor->runAll(); }
     void finish(std::size_t index, jl::Result<jl::HttpResponse> result) {
         if (!w.network->finish(index, std::move(result))) note("nothing waits for that");
-        drain();
+        settle();
     }
 };
 
