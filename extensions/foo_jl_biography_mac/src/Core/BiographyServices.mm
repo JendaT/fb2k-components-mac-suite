@@ -5,9 +5,9 @@
 
 #import "BiographyServices.h"
 #import "Bridge.h"
-#import "GalleryArchive.h"
 #import "../API/BiographySources.h"
 #include "Services.h"
+#include "biography/TextChoice.h"
 
 JL_COMPONENT_BEGIN(biography)
 namespace {
@@ -18,7 +18,11 @@ struct SystemLog final : Log {
 
 const Services& services() {
     // Never destroyed, like the others below: an answer may still come while the program ends.
-    static const auto& shared = *new Services{.clock = makeClock(), .executor = makeExecutor(), .files = makeFiles(), .log = std::make_shared<SystemLog>()};
+    static const auto& shared = *new Services([] {
+        const std::shared_ptr<Executor> executor = makeExecutor();
+        return Services{.clock = makeClock(), .calendar = makeCalendar({.time = DateStyle::None}), .executor = executor, .files = makeFiles(),
+                        .reachability = makeReachability(executor), .log = std::make_shared<SystemLog>()};
+    }());
     return shared;
 }
 
@@ -27,25 +31,25 @@ std::string cacheFolder(std::string_view name) {
     return path::join(str([caches URLByAppendingPathComponent:@"foo_jl_biography"].path), name);
 }
 
-std::shared_ptr<BiographyStore> makeBiographyStore() {
+std::shared_ptr<ArtistStore> makeArtistStore() {
     // Not the profile's folder but always this one, whatever the profile is.
     NSString *support = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
     const std::string folder = str([support stringByAppendingPathComponent:@"foobar2000-v2/biography_cache"]);
     const Services& s = services();
     if (const auto made = s.files->makeFolder(folder, true); !made) s.log->line("[Biography] Failed to create cache directory: " + made.error().message);
-    return std::make_shared<BiographyStore>(path::join(folder, "biography.db"), *s.executor, s.clock, s.log);
+    return std::make_shared<ArtistStore>(path::join(folder, "biography.db"), *s.executor, s.clock, s.log);
 }
 
-std::shared_ptr<BiographyLookup> biographyLookup() {
-    const Services& s = services();
-    static const auto& shared = *new std::shared_ptr<BiographyLookup>(std::make_shared<BiographyLookup>(artistSources(), makeBiographyStore(), s.executor, s.log));
-    return shared;
+static Rules rules() {
+    std::vector<std::string> languages;
+    for (NSString *language in NSLocale.preferredLanguages) languages.push_back(str(language));
+    return {.languages = wikipediaLanguages(languages)};
 }
 
-std::shared_ptr<GalleryCache> galleryCache() {
+std::shared_ptr<ArtistPages> artistPages() {
     const Services& s = services();
-    static const auto& shared = *new std::shared_ptr<GalleryCache>(
-        std::make_shared<GalleryCache>(cacheFolder("gallery"), galleryArchive(), s.files, s.executor, s.clock, s.log));
+    static const auto& shared = *new std::shared_ptr<ArtistPages>(
+        std::make_shared<ArtistPages>(artistSources(), makeArtistStore(), s.reachability, s.executor, s.clock, s.log, rules()));
     return shared;
 }
 JL_COMPONENT_END

@@ -78,25 +78,27 @@ TEST(emptyAndLoading) {
     }
 }
 
+TEST(messagesInANarrowPanel) {
+    CHECK_EQ(messageWidth(220), 196.0);
+    CHECK_EQ(messageWidth(10), 0.0);
+    const auto layout = pictureAndText({220, 300}, kEmptyIconSide, {messageWidth(220), 48});
+    CHECK(layout.text == Rect(12, 96, 196, 48) && layout.picture == Rect(86, 156, 48, 48));
+}
+
 TEST(error) {
-    for (const Line& l : lines("error", 10)) {
-        const bool detail = l.in[4] != 0;
-        const auto layout = errorLayout({l.in[0], l.in[1]}, {l.in[2], l.in[3]},
-                                        detail ? std::optional(Size{l.in[5], l.in[6]}) : std::nullopt, {l.in[7], l.in[8]});
-        CHECK_EQ(layout.detail.has_value(), detail);
+    for (const Line& l : lines("error", 5)) {
+        const auto layout = textAndButton({l.in[0], l.in[1]}, {l.in[2], l.in[3]}, {l.in[4], l.in[5]});
         Numbers got;
-        add(got, layout.title);
-        if (layout.detail) add(got, *layout.detail);
+        add(got, layout.text);
         add(got, layout.button);
         compare(got, l);
     }
-    CHECK_EQ(errorTextWidth(200), 170.0);
     CHECK(centredStack({100, 100}, {}, 8).empty());
 }
 
 TEST(panel) {
     for (const Line& l : lines("panel", 40)) {
-        const auto layout = panelLayout({l.in[0], l.in[1]}, l.in[2] != 0, l.in[3] != 0, l.in[4]);
+        const auto layout = panelLayout({l.in[0], l.in[1]}, l.in[2] != 0 ? std::optional(l.in[2]) : std::nullopt, l.in[3] != 0, l.in[4]);
         Numbers got;
         for (const Rect& r : {layout.bottomBar, layout.gallery, layout.text}) add(got, asFrame(r));
         compare(got, l);
@@ -107,7 +109,7 @@ TEST(panel) {
 
 // A known fault: with less height than the bar and the pictures need, the text's view covers them.
 TEST(panelTooLow) {
-    const auto layout = panelLayout({300, 100}, true, true, 120);
+    const auto layout = panelLayout({300, 100}, 14, true, 120);
     CHECK_EQ(layout.text.h, -80.0);
     CHECK(intersects(asFrame(layout.text), layout.gallery));
     CHECK(intersects(asFrame(layout.text), layout.bottomBar));
@@ -117,10 +119,31 @@ TEST(bottomBar) {
     for (const Line& l : lines("bar", 20)) {
         const auto layout = bottomBarLayout({l.in[0], l.in[1]}, l.in[2] >= 0 ? std::optional(l.in[2]) : std::nullopt, l.in[3] != 0);
         Numbers got;
-        if (layout.source) add(got, asFrame(*layout.source));
+        if (layout.credit) add(got, asFrame(*layout.credit));
         if (layout.tags) add(got, asFrame(*layout.tags));
         compare(got, l);
     }
+}
+
+TEST(creditInTwoLines) {
+    CHECK_EQ(creditWidth(220), 196.0);
+    CHECK_EQ(creditWidth(20), 60.0);
+    const auto layout = panelLayout({220, 400}, 26, true, 120);
+    CHECK(layout.bottomBar == Rect(0, 0, 220, 72) && layout.text == Rect(0, 72, 220, 208));
+    const auto bar = bottomBarLayout({220, 72}, 26, true);
+    CHECK(bar.credit == Rect(12, 38, 196, 26) && bar.tags == Rect(12, 12, 196, 22));
+    CHECK_EQ(bottomBarHeight(12, false), bottomBarHeight(14, false));   // one line, whatever the font
+}
+
+TEST(logos) {
+    CHECK(fittedImage({480, 120}, {120, 100}) == Rect(8, 45, 104, 26));
+    CHECK(fittedImage({40, 20}, {120, 100}) == Rect(40, 48, 40, 20));   // never enlarged
+}
+
+TEST(captions) {
+    CHECK(captionBand({120, 100}) == Rect(0, 0, 120, 16));
+    CHECK(captionText({120, 100}, 12) == Rect(5, 2, 110, 12));
+    CHECK(captionBand({120, 10}) == Rect(0, 0, 120, 10));
 }
 
 TEST(strip) {
@@ -151,6 +174,34 @@ TEST(thumbnailsToLoad) {
     CHECK(loadsThumbnail(items[2], {2 * 128 + 12 + 120 + 255, 0, 100, 120}));   // scrolled: also what lies behind
     CHECK(!loadsThumbnail(items[2], {2 * 128 + 12 + 120 + 256, 0, 100, 120}));
     CHECK(!loadsThumbnail(items[0], {0, 0, 100, 0}));                           // nothing is in sight in a strip without height
+}
+
+TEST(whenThumbnailsAreAskedFor) {
+    ThumbnailLoads loads;
+    const MonoTime start = std::chrono::hours(1);
+    CHECK(loads.begin("a", start) && loads.begin("b", start));
+    CHECK(!loads.begin("a", start + std::chrono::hours(1)));       // under way, or there
+    loads.failed("a", start);
+    CHECK(!loads.begin("a", start + std::chrono::seconds(9)));
+    CHECK(loads.begin("a", start + std::chrono::seconds(10)));
+    CHECK(!loads.begin("a", start + std::chrono::seconds(30)));
+    CHECK(!loads.begin("b", start + std::chrono::seconds(30)));
+    // Again and again: 20, 40, 80, 160 seconds, and never more than 300.
+    CHECK(!loads.retryAt("a") && !loads.retryAt("c"));
+    for (const int wait : {20, 40, 80, 160, 300, 300, 300}) {
+        loads.failed("a", start);
+        CHECK(loads.retryAt("a") == start + std::chrono::seconds(wait));
+        CHECK(loads.begin("a", start + std::chrono::seconds(wait)));
+        CHECK(!loads.retryAt("a"));
+    }
+    loads.clear();
+    CHECK(loads.begin("a", start));
+    loads.failed("a", start);
+    CHECK(loads.retryAt("a") == start + std::chrono::seconds(10));
+    loads.clear();
+    CHECK(loads.begin("a", start));
+    loads.failed("b", start);                                      // late, for a picture that isn't in the strip any more
+    CHECK(loads.begin("b", start));
 }
 
 TEST(crop) {
@@ -185,7 +236,7 @@ TEST(lightboxLayout) {
     }
     for (const Line& l : lines("busy", 3)) {
         Numbers got;
-        add(got, loadingTextAt({l.in[0], l.in[1]}, {l.in[2], l.in[3]}));
+        add(got, messageAt({l.in[0], l.in[1]}, {l.in[2], l.in[3]}));
         compare(got, l);
     }
     for (const Line& l : lines("counter", 3)) {
@@ -207,6 +258,22 @@ TEST(lightboxClicks) {
         const bool onArrow = action == LightboxAction::Previous || action == LightboxAction::Next;
         CHECK(layout.arrowAt(at, left, right) == (onArrow ? action : LightboxAction::None));
     }
+}
+
+TEST(lightboxCredit) {
+    const Size area{1440, 900};
+    CHECK_EQ(LightboxLayout::creditWidth(area), 1280.0);
+    CHECK_EQ(LightboxLayout::creditWidth({220, 300}), 100.0);
+    LightboxLayout layout;
+    layout.update(area, Size{640, 480}, Size{1280, 30});           // it fits without making room
+    CHECK(layout.image() == Rect(400, 229, 640, 480) && layout.credit() == Rect(80, 191, 1280, 30));
+    CHECK(layout.click({720, 200}, true, true) == LightboxAction::Credit);
+    CHECK(layout.click({720, 225}, true, true) == LightboxAction::Close);
+    layout.update(area, Size{2000, 2000}, Size{1280, 30});         // the counter and the upper margin stay free
+    CHECK(layout.credit().y == 40 && layout.image().y == 78 && layout.image().bottom() == 860);
+    layout.update(area, std::nullopt, Size{1280, 30});             // nobody's picture while the next one loads
+    CHECK(layout.credit().empty());
+    CHECK(layout.click({720, 50}, true, true) == LightboxAction::Close);
 }
 
 TEST(lightboxWhileLoading) {

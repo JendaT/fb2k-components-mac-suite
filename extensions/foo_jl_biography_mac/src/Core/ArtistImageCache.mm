@@ -11,11 +11,12 @@
 #import "MacImages.h"
 #import "../API/BiographyAPIConstants.h"
 #include "Services.h"
+#include "biography/ApiConstants.h"
 #include "biography/ImageCache.h"
 #import <CoreServices/CoreServices.h>
 #import <ImageIO/ImageIO.h>
 
-using jl::Bytes, jl::ByteView, jl::biography::ImageCache, jl::biography::PictureRef, jl::biography::PictureSize;
+using jl::Bytes, jl::ByteView, jl::biography::ImageCache, jl::biography::PictureOutcome, jl::biography::PictureRef, jl::biography::PictureSize;
 
 namespace {
 struct MacPicture final : jl::biography::Picture {
@@ -25,11 +26,10 @@ struct MacPicture final : jl::biography::Picture {
 
 PictureRef pictureOf(NSImage *image) { return image ? PictureRef(std::make_shared<MacPicture>(image)) : PictureRef(); }
 NSImage *imageOf(const PictureRef &picture) { return picture ? static_cast<const MacPicture &>(*picture).image : nil; }
-NSData *dataOf(ByteView file) { return [NSData dataWithBytes:file.data() length:file.size()]; }
 
 struct MacPictureCodec final : jl::biography::PictureCodec {
     PictureRef open(ByteView file) override {
-        @autoreleasepool { return pictureOf([[NSImage alloc] initWithData:dataOf(file)]); }
+        return decode(file, 0);                                    // NSImage would decode it on the main thread, when it is drawn first
     }
 
     PictureRef decode(ByteView file, int longestEdge) override {
@@ -58,6 +58,15 @@ struct MacPictureCodec final : jl::biography::PictureCodec {
 };
 
 PictureSize toCore(ArtistImageCacheSize size) { return size == ArtistImageCacheSizeThumbnail ? PictureSize::Thumbnail : PictureSize::Full; }
+
+ArtistImageOutcome fromCore(PictureOutcome outcome) {
+    switch (outcome) {
+        case PictureOutcome::There: return ArtistImageOutcomeThere;
+        case PictureOutcome::NoPicture: return ArtistImageOutcomeNoPicture;
+        case PictureOutcome::Failed: break;
+    }
+    return ArtistImageOutcomeFailed;
+}
 }
 
 @implementation ArtistImageCache {
@@ -73,9 +82,9 @@ PictureSize toCore(ArtistImageCacheSize size) { return size == ArtistImageCacheS
     self = [super init];
     if (self) {
         const jl::Services &s = jl::biography::services();
-        _core = std::make_unique<ImageCache>(jl::biography::cacheFolder("images"), std::make_shared<MacPictureCodec>(),
+        _core = std::make_unique<ImageCache>(jl::biography::cacheFolder("images"), jl::biography::kMaxPictureBytes, std::make_shared<MacPictureCodec>(),
                                              jl::makeHttpClient({.userAgent = jl::str(kBiographyUserAgent), .cookies = true, .diskCache = true}),
-                                             s.files, s.executor, s.log);
+                                             s.files, s.executor, s.clock, s.log);
     }
     return self;
 }
@@ -86,9 +95,11 @@ PictureSize toCore(ArtistImageCacheSize size) { return size == ArtistImageCacheS
 
 - (void)loadImageFromURL:(NSURL *)url
                     size:(ArtistImageCacheSize)size
-              completion:(void (^)(NSImage * _Nullable image))completion {
-    void (^done)(NSImage *) = [completion copy];
-    _core->load(jl::str(url.absoluteString), toCore(size), [done](const PictureRef &picture) { done(imageOf(picture)); });
+              completion:(void (^)(NSImage * _Nullable image, ArtistImageOutcome outcome))completion {
+    void (^done)(NSImage *, ArtistImageOutcome) = [completion copy];
+    _core->load(jl::str(url.absoluteString), toCore(size), [done](const PictureRef &picture, PictureOutcome outcome) {
+        done(imageOf(picture), fromCore(outcome));
+    });
 }
 
 - (void)prefetchImages:(NSArray<NSURL *> *)urls size:(ArtistImageCacheSize)size {

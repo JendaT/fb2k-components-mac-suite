@@ -2,7 +2,7 @@
 //  BiographyErrorView.mm
 //  foo_jl_biography_mac
 //
-//  Simple error/not found state view with retry option
+//  A message with a button to try again
 //
 
 #import "BiographyErrorView.h"
@@ -12,8 +12,7 @@
 
 @interface BiographyErrorView ()
 
-@property (nonatomic, strong) NSTextField *titleLabel;
-@property (nonatomic, strong) NSTextField *detailLabel;
+@property (nonatomic, strong) NSTextField *messageLabel;
 @property (nonatomic, strong) NSButton *retryButton;
 
 @end
@@ -29,69 +28,38 @@
 }
 
 - (void)setupViews {
-    // Title label
-    self.titleLabel = [[NSTextField alloc] initWithFrame:NSZeroRect];
-    self.titleLabel.stringValue = jl::ns(jl::biography::kNoBiographyTitle);
-    self.titleLabel.font = [NSFont systemFontOfSize:13];
-    self.titleLabel.textColor = [NSColor secondaryLabelColor];
-    self.titleLabel.alignment = NSTextAlignmentCenter;
-    self.titleLabel.bordered = NO;
-    self.titleLabel.editable = NO;
-    self.titleLabel.selectable = NO;
-    self.titleLabel.backgroundColor = [NSColor clearColor];
+    self.messageLabel = [[NSTextField alloc] initWithFrame:NSZeroRect];
+    self.messageLabel.font = [NSFont systemFontOfSize:13];
+    self.messageLabel.textColor = [NSColor secondaryLabelColor];
+    self.messageLabel.alignment = NSTextAlignmentCenter;
+    self.messageLabel.bordered = NO;
+    self.messageLabel.editable = NO;
+    self.messageLabel.selectable = NO;
+    self.messageLabel.backgroundColor = [NSColor clearColor];
+    self.messageLabel.lineBreakMode = NSLineBreakByWordWrapping;
 
-    // Detail label
-    self.detailLabel = [[NSTextField alloc] initWithFrame:NSZeroRect];
-    self.detailLabel.stringValue = @"";
-    self.detailLabel.font = [NSFont systemFontOfSize:11];
-    self.detailLabel.textColor = [NSColor tertiaryLabelColor];
-    self.detailLabel.alignment = NSTextAlignmentCenter;
-    self.detailLabel.bordered = NO;
-    self.detailLabel.editable = NO;
-    self.detailLabel.selectable = NO;
-    self.detailLabel.backgroundColor = [NSColor clearColor];
-    self.detailLabel.lineBreakMode = NSLineBreakByWordWrapping;
-
-    // Retry button
-    self.retryButton = [NSButton buttonWithTitle:@"Retry" target:self action:@selector(retryTapped:)];
+    self.retryButton = [NSButton buttonWithTitle:jl::ns(jl::biography::kTryAgain) target:self action:@selector(retryTapped:)];
     self.retryButton.bezelStyle = NSBezelStyleRounded;
 
-    [self addSubview:self.titleLabel];
-    [self addSubview:self.detailLabel];
+    [self addSubview:self.messageLabel];
     [self addSubview:self.retryButton];
 }
 
 - (void)layout {
     [super layout];
 
-    CGFloat maxWidth = jl::biography::errorTextWidth(self.bounds.size.width);
-
-    // Size labels
-    self.titleLabel.preferredMaxLayoutWidth = maxWidth;
-    self.detailLabel.preferredMaxLayoutWidth = maxWidth;
-    [self.titleLabel sizeToFit];
-    [self.detailLabel sizeToFit];
+    const NSRect lines = NSMakeRect(0, 0, jl::biography::messageWidth(self.bounds.size.width), CGFLOAT_MAX);
+    [self.messageLabel setFrameSize:[self.messageLabel.cell cellSizeForBounds:lines]];
     [self.retryButton sizeToFit];
 
-    BOOL hasDetail = self.detailLabel.stringValue.length > 0;
-    std::optional<jl::Size> detailSize;
-    if (hasDetail) detailSize = jl::size(self.detailLabel.frame.size);
-
-    const auto layout = jl::biography::errorLayout(jl::size(self.bounds.size), jl::size(self.titleLabel.frame.size),
-                                                   detailSize, jl::size(self.retryButton.frame.size));
-    self.titleLabel.frame = jl::cg(layout.title);
-    if (layout.detail) self.detailLabel.frame = jl::cg(*layout.detail);
-    self.detailLabel.hidden = !hasDetail;
+    const auto layout = jl::biography::textAndButton(jl::size(self.bounds.size), jl::size(self.messageLabel.frame.size),
+                                                     jl::size(self.retryButton.frame.size));
+    self.messageLabel.frame = jl::cg(layout.text);
     self.retryButton.frame = jl::cg(layout.button);
 }
 
-- (void)setErrorMessage:(NSString *)message {
-    self.titleLabel.stringValue = message ?: jl::ns(jl::biography::kNoBiographyTitle);
-    [self setNeedsLayout:YES];
-}
-
-- (void)setErrorDetail:(NSString *)detail {
-    self.detailLabel.stringValue = detail ?: @"";
+- (void)setMessage:(NSString *)message {
+    self.messageLabel.stringValue = message;
     [self setNeedsLayout:YES];
 }
 

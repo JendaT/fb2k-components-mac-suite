@@ -1,99 +1,94 @@
 #include "biography/BiographyPanel.h"
 #include "biography/BiographyText.h"
+#include "biography/Names.h"
 JL_COMPONENT_BEGIN(biography)
-namespace { constexpr Millis kSettle{300}; }                       // while the user skips through tracks
-
-BiographyPanel::BiographyPanel(PanelView& view, std::shared_ptr<BiographyLookup> lookup, std::shared_ptr<ArtistSources> sources,
-                               std::shared_ptr<GalleryCache> cache, std::shared_ptr<Executor> executor, std::shared_ptr<Clock> clock, std::shared_ptr<Log> log)
-    : view_(view), lookup_(std::move(lookup)), executor_(executor), log_(log),
-      gallery_(*this, std::move(sources), std::move(cache), std::move(executor), std::move(clock), std::move(log)) {}
-
-BiographyPanel::~BiographyPanel() { lookup_->cancel(); }
-
-void BiographyPanel::open() { show(PanelState::Empty); }
-
-void BiographyPanel::show(PanelState state) {
-    if (state_ == state) return;
-    state_ = state;
-    view_.showState(state);
+namespace {
+constexpr Millis kSettle{300};                                     // while the user skips through tracks
+constexpr Millis kNoSpinner{200};                                  // what is kept comes sooner
 }
 
-void BiographyPanel::setArtist(const std::string& artist) {
-    if (artist.empty()) { clear(); return; }
-    // Also after an error. One that waits for its turn isn't called off, so there and back at once ends there.
-    if (artist == artist_) return;
-    settle_ = executor_->after(kSettle, [this, artist] {
-        artist_ = artist;
-        lookUp(false);
+BiographyPanel::BiographyPanel(PanelView& view, std::shared_ptr<ArtistPages> pages, std::shared_ptr<Executor> executor)
+    : view_(view), pages_(std::move(pages)), executor_(std::move(executor)) {}
+
+void BiographyPanel::open() { showMessage(emptyMessage({}), false); }
+
+void BiographyPanel::setTrack(const std::optional<ArtistQuery>& track) {
+    settle_.reset();                                               // first: there and back at once ends here
+    if (track.has_value() == track_.has_value() && (!track || track->lookupKey() == track_->lookupKey())) return;   // also after an error
+    if (!track || track->artists.empty()) {
+        interest_.reset();
+        track_ = track;
+        key_.clear();
+        who_.reset();
+        showMessage(track ? std::string(kNoArtistTag) : emptyMessage({}), false);
+        return;
+    }
+    settle_ = executor_->after(kSettle, [this, track] {
+        track_ = track;
+        lookUp();
     }, WhileTracking::Wait);
 }
 
-void BiographyPanel::clear() {
-    settle_.reset();
-    lookup_->cancel();
-    request_.renew();
-    artist_.clear();
-    view_.setEmptyMessage(emptyMessage({}));
-    show(PanelState::Empty);                                       // the pictures' lookup goes on
+void BiographyPanel::lookUp() {
+    key_.clear();
+    shown_ = Shown::Before;
+    spinner_ = executor_->after(kNoSpinner, [this] { showLoading(); });
+    interest_ = pages_->show(*track_, [this](const ArtistPage& page) { told(page); });
+}
+
+void BiographyPanel::told(const ArtistPage& page) {
+    key_ = page.who.key();
+    // Each lookup starts with the name alone.
+    const bool same = who_ && (who_->mbid && page.who.mbid ? who_->key() == key_ : nameKey(who_->name) == nameKey(page.who.name));
+    if (!same) textOf_ = BiographySource::Unknown;
+    if (!same || page.who.mbid) who_ = page.who;
+    if (page.hasContent()) {
+        page_ = page;
+        showPage();
+    } else if (page.pending()) {
+        if (shown_ == Shown::Page) showLoading();                  // what was there is another artist's. A message stays while it is asked again
+    } else if (page.trouble == ArtistPage::Trouble::Offline) {
+        showMessage(offlineMessage(artist()), true);
+    } else {
+        showMessage(page.trouble == ArtistPage::Trouble::Busy ? std::string(kBusyMessage) : emptyMessage(artist()), false);
+    }
+}
+
+void BiographyPanel::showPage() {
+    spinner_.reset();
+    shown_ = Shown::Page;
+    view_.showPage(withTextOf(*page_, textOf_));
+}
+
+void BiographyPanel::showLoading() {
+    spinner_.reset();
+    shown_ = Shown::Loading;
+    page_.reset();
+    view_.showLoading(loadingMessage(artist()));
+}
+
+void BiographyPanel::showMessage(const std::string& text, bool retry) {
+    spinner_.reset();
+    shown_ = Shown::Message;
+    page_.reset();
+    view_.showMessage(text, retry);
 }
 
 void BiographyPanel::retry() {
-    if (!artist_.empty()) lookUp(true);
-}
-
-void BiographyPanel::lookUp(bool renew) {
-    lookup_->cancel();
-    request_.renew();
-    show(PanelState::Loading);
-    view_.setLoadingMessage(loadingMessage(artist_));
-    lookup_->start(artist_, renew, request_.guard([this](const Result<Biography>& answer) { found(answer); }));
-}
-
-void BiographyPanel::found(const Result<Biography>& answer) {
-    if (!answer) {
-        switch (answer.error().kind) {
-            case ErrorKind::Cancelled: return;                     // by another panel: this one goes on loading
-            case ErrorKind::NotFound: view_.setError("Artist not found", emptyMessage(artist_)); break;
-            default: view_.setError("Unable to load biography", "Check your internet connection and try again."); break;
-        }
-        show(PanelState::Error);
-        return;
-    }
-    const Biography& biography = answer.value();
-    if (!biography.hasBiography()) {
-        view_.setEmptyMessage(emptyMessage(artist_));
-        show(PanelState::Empty);
-        return;
-    }
-    view_.setBiography(biography);
-    show(biography.stale ? PanelState::Offline : PanelState::Content);
-    findGallery(biography);
-}
-
-void BiographyPanel::findGallery(const Biography& b) {
-    // As Last.fm writes the name, not as the tag does.
-    say("Fetching gallery for: " + b.artistName + " (mbid: " + b.mbid.value_or("nil") + ", fallback: " + (b.imageUrl ? "yes" : "no") + ")");
-    view_.setGalleryLoading(true);
-    gallery_.start(b.artistName, b.mbid, b.imageUrl);
+    if (key_.empty()) return;
+    pages_->refresh(key_);
+    showLoading();
 }
 
 void BiographyPanel::pickImage(std::size_t index) {
-    const auto& gallery = gallery_.gallery();
-    if (!gallery || index >= gallery->images.size()) return;
-    const std::vector<ArtistImage> images = gallery->images;       // a modal lightbox outlasts the gallery, and maybe this
+    if (!page_ || index >= page_->images.size()) return;
+    const std::vector<ArtistImage> images = page_->images;         // a modal lightbox outlasts the page, and maybe this
     view_.openLightbox(images, index);
 }
 
-void BiographyPanel::galleryStarted() { view_.setGalleryLoading(true); }
-void BiographyPanel::galleryFinished() { view_.setGalleryLoading(false); }
-void BiographyPanel::galleryChanged(const std::vector<ArtistImage>& images) {
-    say("Received " + std::to_string(images.size()) + " images from coordinator");
-    view_.setGalleryLoading(false);
-    view_.setGallery(images);
-}
-void BiographyPanel::galleryFailed(const Error& why) {
-    say("Coordinator failed with error: " + why.message);
-    view_.setGalleryLoading(false);
-    view_.setGallery({});
+void BiographyPanel::pickText(BiographySource source) {
+    if (!page_) return;
+    textOf_ = source;
+    showPage();
 }
 JL_COMPONENT_END

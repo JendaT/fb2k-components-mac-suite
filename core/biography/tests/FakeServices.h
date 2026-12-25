@@ -1,7 +1,7 @@
 #pragma once
 #include "common/tests/Fakes.h"
 #include <map>
-// The six services by name: "lastfm", "id" and "links" at MusicBrainz, "wikidata", "wikipedia", "fanarttv", "audiodb", "deezer".
+// The services by name: "lastfm", "id", "links", "release" and "album" at MusicBrainz, "wikidata", "wikipedia", "commons", "fanarttv", "audiodb", "deezer".
 struct FakeServices {
     std::map<std::string, jl::Result<jl::HttpResponse>> replies;   // without one: 404
     int answered = 0;                                              // requests that weren't cancelled before their answer
@@ -20,7 +20,7 @@ struct FakeServices {
         return out;
     }
     static std::string nameOf(const jl::HttpRequest& r) {
-        const std::pair<const char*, const char*> names[] = {{"audioscrobbler", "lastfm"}, {"url-rels", "links"}, {"musicbrainz", "id"}, {"wikidata.org", "wikidata"},
+        const std::pair<const char*, const char*> names[] = {{"audioscrobbler", "lastfm"}, {"url-rels", "links"}, {"ws/2/release/", "release"}, {"ws/2/release?", "album"}, {"musicbrainz", "id"}, {"wikidata.org", "wikidata"}, {"commons.wikimedia", "commons"},
                                                              {"wikipedia", "wikipedia"}, {"fanart.tv", "fanarttv"}, {"theaudiodb", "audiodb"}, {"deezer", "deezer"}};
         for (const auto& [part, name] : names) if (r.url.find(part) != r.url.npos) return name;
         return r.url;

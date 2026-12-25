@@ -10,6 +10,7 @@
 #import "../Core/ArtistImage.h"
 #import "../Core/ArtistImageCache.h"
 #import <QuartzCore/QuartzCore.h>
+#include "biography/CreditText.h"
 #include "biography/GalleryStrip.h"
 
 #pragma mark - Gallery Item View
@@ -17,8 +18,11 @@
 @interface ArtistGalleryItemView : NSView
 
 @property (nonatomic, strong, nullable) NSImage *image;
+@property (nonatomic, copy, nullable) NSString *caption;           // whose the image is, at its lower edge
+@property (nonatomic, assign) BOOL isLogo;                         // shown whole on a dark ground
 @property (nonatomic, assign) BOOL isLoading;
 @property (nonatomic, assign) NSUInteger index;
+@property (nonatomic, copy, nullable) NSURL *address;              // of the thumbnail; nil for a placeholder
 @property (nonatomic, copy, nullable) void (^onTap)(NSUInteger index);
 
 @end
@@ -86,6 +90,7 @@
             [[NSColor colorWithWhite:1.0 alpha:0.1] setFill];
             NSRectFillUsingOperation(bounds, NSCompositingOperationSourceOver);
         }
+        [self drawCaption];
     } else if (!self.isLoading) {
         // Empty placeholder
         [[NSColor tertiaryLabelColor] setFill];
@@ -99,9 +104,31 @@
     }
 }
 
+- (void)drawCaption {
+    if (self.caption.length == 0) return;
+    NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
+    style.lineBreakMode = NSLineBreakByTruncatingTail;
+    NSDictionary *attributes = @{NSFontAttributeName: [NSFont systemFontOfSize:9], NSForegroundColorAttributeName: NSColor.whiteColor,
+                                 NSParagraphStyleAttributeName: style};
+    const jl::Size size = jl::size(self.bounds.size);
+    [[NSColor colorWithWhite:0.0 alpha:0.6] setFill];
+    NSRectFillUsingOperation(jl::cg(jl::biography::captionBand(size)), NSCompositingOperationSourceOver);
+    [self.caption drawInRect:jl::cg(jl::biography::captionText(size, [self.caption sizeWithAttributes:attributes].height)) withAttributes:attributes];
+}
+
 - (void)drawImage:(NSImage *)image inRect:(NSRect)rect {
     NSSize imageSize = image.size;
     if (imageSize.width == 0 || imageSize.height == 0) return;
+
+    if (self.isLogo) {
+        [[NSColor colorWithWhite:0.15 alpha:1.0] setFill];
+        NSRectFill(rect);
+        [image drawInRect:jl::cg(jl::biography::fittedImage(jl::size(imageSize), jl::size(rect.size)))
+                 fromRect:NSZeroRect
+                operation:NSCompositingOperationSourceOver
+                 fraction:1.0];
+        return;
+    }
 
     NSRect sourceRect = jl::cg(jl::biography::thumbnailCrop(jl::size(imageSize), jl::size(rect.size)));
 
@@ -109,6 +136,12 @@
              fromRect:sourceRect
             operation:NSCompositingOperationSourceOver
              fraction:1.0];
+}
+
+- (BOOL)accessibilityPerformPress {
+    if (!self.onTap) return NO;
+    self.onTap(self.index);
+    return YES;
 }
 
 - (void)startShimmer {
@@ -180,17 +213,24 @@
 @property (nonatomic, strong) NSScrollView *scrollView;
 @property (nonatomic, strong) NSView *galleryContentView;
 @property (nonatomic, strong) NSMutableArray<ArtistGalleryItemView *> *itemViews;
-@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSImage *> *loadedImages;
+@property (nonatomic, strong) NSMutableDictionary<NSURL *, NSImage *> *loadedImages;    // thumbnails by address
+@property (nonatomic, strong) NSMutableSet<NSURL *> *missingImages;                     // addresses without a picture
 
 @end
 
-@implementation ArtistGalleryView
+static jl::MonoTime now() { return std::chrono::nanoseconds(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)); }
+
+@implementation ArtistGalleryView {
+    jl::biography::ThumbnailLoads _loads;
+    NSTimer *_retry;                                               // for the thumbnails in sight that failed
+}
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
     self = [super initWithFrame:frameRect];
     if (self) {
         _itemViews = [NSMutableArray array];
         _loadedImages = [NSMutableDictionary dictionary];
+        _missingImages = [NSMutableSet set];
 
         [self setupScrollView];
     }
@@ -213,18 +253,40 @@
     self.scrollView.documentView = self.galleryContentView;
 
     [self addSubview:self.scrollView];
+
+    self.scrollView.contentView.postsBoundsChangedNotifications = YES;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(didScroll:)
+                                               name:NSViewBoundsDidChangeNotification object:self.scrollView.contentView];
+}
+
+- (void)dealloc {
+    [_retry invalidate];
+}
+
+- (void)viewDidUnhide {
+    [super viewDidUnhide];
+    [self loadVisibleImages];                                      // nothing is tried again while the strip is hidden
+}
+
+- (void)didScroll:(NSNotification *)notification {
+    [self loadVisibleImages];
 }
 
 #pragma mark - Properties
 
 - (CGFloat)galleryHeight {
-    return jl::biography::stripHeight(self.isLoading, self.images.count);
+    return jl::biography::stripHeight(self.isLoading, self.itemViews.count);
 }
 
 - (void)setImages:(NSArray<ArtistImage *> *)images {
     _images = [images copy];
     _isLoading = NO;
-    [self.loadedImages removeAllObjects];
+    // What is there of the same pictures stays, what failed or was missing gets another chance.
+    NSMutableSet<NSURL *> *gone = [NSMutableSet setWithArray:self.loadedImages.allKeys];
+    for (ArtistImage *image in _images) [gone removeObject:image.bestThumbnailURL];
+    [self.loadedImages removeObjectsForKeys:gone.allObjects];
+    [self.missingImages removeAllObjects];
+    _loads.clear();
     [self rebuildItemViews];
     [self loadVisibleImages];
 }
@@ -245,6 +307,7 @@
 
     self.scrollView.frame = self.bounds;
     [self layoutItemViews];
+    [self loadVisibleImages];
 }
 
 - (void)layoutItemViews {
@@ -273,9 +336,18 @@
 
     // Create new views
     for (NSUInteger i = 0; i < self.images.count; i++) {
+        NSURL *address = self.images[i].bestThumbnailURL;
+        if ([self.missingImages containsObject:address]) continue;
         ArtistGalleryItemView *itemView = [[ArtistGalleryItemView alloc] initWithFrame:NSZeroRect];
         itemView.index = i;
+        itemView.address = address;
         itemView.isLoading = NO;
+        const jl::biography::ArtistImage &image = self.images[i].core;
+        itemView.isLogo = !jl::biography::isPhoto(image.type);
+        itemView.caption = jl::ns(jl::biography::tileCredit(image));
+        itemView.toolTip = jl::ns(jl::biography::plain(jl::biography::imageCredit(image)));
+        itemView.accessibilityElement = YES;
+        itemView.accessibilityLabel = jl::ns(jl::biography::spokenCredit(image, i, self.images.count));
 
         // Set tap handler
         itemView.onTap = ^(NSUInteger index) {
@@ -289,7 +361,7 @@
         };
 
         // Check if we have a cached image
-        NSImage *cached = self.loadedImages[@(i)];
+        NSImage *cached = self.loadedImages[address];
         if (cached) {
             itemView.image = cached;
         }
@@ -325,56 +397,67 @@
 #pragma mark - Image Loading
 
 - (void)loadVisibleImages {
-    if (!self.images || self.images.count == 0) return;
-
     // PERF-13: Only load visible images + 2 ahead
     const jl::Rect visible = jl::rect(self.scrollView.documentVisibleRect);
 
-    for (NSUInteger i = 0; i < self.images.count; i++) {
-        // Skip if already loaded
-        if (self.loadedImages[@(i)]) continue;
-
-        // Check if this item's frame intersects visible rect (plus prefetch buffer)
-        if (i < self.itemViews.count) {
-            if (!jl::biography::loadsThumbnail(jl::rect(self.itemViews[i].frame), visible)) continue;
+    __weak typeof(self) weakSelf = self;
+    std::optional<jl::MonoTime> next;
+    for (ArtistGalleryItemView *itemView in self.itemViews) {
+        NSURL *address = itemView.address;
+        if (!address || itemView.image) continue;
+        if (!jl::biography::loadsThumbnail(jl::rect(itemView.frame), visible)) continue;
+        const std::string key = jl::str(address.absoluteString);
+        if (!_loads.begin(key, now())) {
+            if (const auto at = _loads.retryAt(key)) next = std::min(next.value_or(*at), *at);
+            continue;
         }
 
-        ArtistImage *artistImage = self.images[i];
-        NSURL *url = [artistImage bestThumbnailURL];
-
-        __weak typeof(self) weakSelf = self;
-        NSUInteger index = i;
-
-        [[ArtistImageCache shared] loadImageFromURL:url
+        [[ArtistImageCache shared] loadImageFromURL:address
                                                size:ArtistImageCacheSizeThumbnail
-                                         completion:^(NSImage *image) {
-            typeof(self) strongSelf = weakSelf;
-            if (!strongSelf) return;
-
-            if (image) {
-                [strongSelf updateImageAtIndex:index withImage:image];
-            }
+                                         completion:^(NSImage *image, ArtistImageOutcome outcome) {
+            [weakSelf thumbnail:image outcome:outcome from:address];
         }];
     }
+    [_retry invalidate];
+    _retry = nil;
+    if (!next) return;
+    const NSTimeInterval wait = std::max(0.0, std::chrono::duration<double>(*next - now()).count());
+    _retry = [NSTimer scheduledTimerWithTimeInterval:wait repeats:NO block:^(NSTimer *) {
+        if (!weakSelf.hiddenOrHasHiddenAncestor) [weakSelf loadVisibleImages];
+    }];
 }
 
-- (void)updateImageAtIndex:(NSUInteger)index withImage:(NSImage *)image {
-    if (index >= self.itemViews.count) return;
-
-    self.loadedImages[@(index)] = image;
-
-    ArtistGalleryItemView *itemView = self.itemViews[index];
-    itemView.image = image;
-    itemView.isLoading = NO;
+/// The strip may show other pictures by now, or placeholders.
+- (void)thumbnail:(NSImage *)image outcome:(ArtistImageOutcome)outcome from:(NSURL *)address {
+    if (![[self.images valueForKey:@"bestThumbnailURL"] containsObject:address]) return;
+    switch (outcome) {
+        case ArtistImageOutcomeThere:
+            self.loadedImages[address] = image;
+            for (ArtistGalleryItemView *itemView in self.itemViews) {
+                if ([itemView.address isEqual:address]) itemView.image = image;
+            }
+            break;
+        case ArtistImageOutcomeNoPicture:
+            [self.missingImages addObject:address];
+            if (self.isLoading) break;
+            [self rebuildItemViews];
+            if (self.itemViews.count == 0) self.superview.needsLayout = YES;   // the strip has no height now
+            [self loadVisibleImages];                              // what has moved up
+            break;
+        case ArtistImageOutcomeFailed:
+            _loads.failed(jl::str(address.absoluteString), now());
+            [self loadVisibleImages];                              // which plans the next try
+            break;
+    }
 }
 
 #pragma mark - Scrolling
 
 - (void)scrollToIndex:(NSUInteger)index animated:(BOOL)animated {
-    if (index >= self.itemViews.count) return;
+    const NSUInteger place = [self.itemViews indexOfObjectPassingTest:^BOOL(ArtistGalleryItemView *view, NSUInteger, BOOL *) { return view.index == index; }];
+    if (place == NSNotFound) return;
 
-    ArtistGalleryItemView *itemView = self.itemViews[index];
-    NSRect visibleRect = itemView.frame;
+    NSRect visibleRect = self.itemViews[place].frame;
 
     if (animated) {
         [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
@@ -392,6 +475,10 @@
     _images = nil;
     _isLoading = NO;
     [self.loadedImages removeAllObjects];
+    [self.missingImages removeAllObjects];
+    _loads.clear();
+    [_retry invalidate];
+    _retry = nil;
 
     for (ArtistGalleryItemView *itemView in self.itemViews) {
         [itemView removeFromSuperview];

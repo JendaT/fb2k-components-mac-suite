@@ -16,6 +16,7 @@
 #import "../src/Core/ArtistImageCache.h"
 #import "../src/UI/ArtistGalleryView.h"
 #import "../src/UI/BiographyContentView.h"
+#import "../src/UI/BiographyCreditView.h"
 #import "../src/UI/BiographyEmptyView.h"
 #import "../src/UI/BiographyErrorView.h"
 #import "../src/UI/BiographyLoadingView.h"
@@ -42,7 +43,7 @@ static void check(BOOL ok, NSString *what) {
 
 static NSMutableArray<NSString *> *g_loads;
 static NSMutableArray<NSString *> *g_prefetched;
-static NSMutableArray<void (^)(NSImage *)> *g_waiting;
+static NSMutableArray<void (^)(NSImage *, ArtistImageOutcome)> *g_waiting;
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
@@ -52,7 +53,7 @@ static NSMutableArray<void (^)(NSImage *)> *g_waiting;
     return cache;
 }
 - (NSImage *)cachedImageForURL:(NSURL *)url size:(ArtistImageCacheSize)size { return nil; }
-- (void)loadImageFromURL:(NSURL *)url size:(ArtistImageCacheSize)size completion:(void (^)(NSImage *))completion {
+- (void)loadImageFromURL:(NSURL *)url size:(ArtistImageCacheSize)size completion:(void (^)(NSImage *, ArtistImageOutcome))completion {
     [g_loads addObject:url.lastPathComponent];
     [g_waiting addObject:completion];
 }
@@ -71,6 +72,19 @@ static NSArray<ArtistImage *> *imagesNamed(NSString *prefix, NSUInteger count) {
     return images;
 }
 
+#pragma mark - Time
+
+static double g_later = 0;                     // seconds that have passed besides the real ones
+static NSMutableArray<NSNumber *> *g_waits;    // of the timers
+static void (^g_timer)(NSTimer *);             // the last one's block
+
+/// In place of the system's, for the views too.
+extern "C" __uint64_t clock_gettime_nsec_np(clockid_t clock) {
+    timespec t;
+    clock_gettime(clock, &t);
+    return static_cast<__uint64_t>(t.tv_sec + g_later) * NSEC_PER_SEC + static_cast<__uint64_t>(t.tv_nsec);
+}
+
 #pragma mark - What gets drawn
 
 static NSMutableArray<NSValue *> *g_ovals;
@@ -78,6 +92,7 @@ static NSMutableArray<NSValue *> *g_points;
 static NSMutableArray<NSDictionary *> *g_texts;
 static NSMutableArray<NSNumber *> *g_whites;    // the alpha of each translucent white that was made
 static NSMutableArray<NSValue *> *g_icons;
+static NSMutableArray<NSString *> *g_captions;
 static NSRect g_imageTo, g_imageFrom;
 
 @interface NotingImage : NSImage
@@ -91,6 +106,15 @@ static NSRect g_imageTo, g_imageFrom;
 
 template <class Block> static IMP replace(Class cls, SEL selector, Block block) {
     return method_setImplementation(class_getInstanceMethod(cls, selector), imp_implementationWithBlock(block));
+}
+
+static void noteTimers() {
+    g_waits = [NSMutableArray array];
+    replace(object_getClass(NSTimer.class), @selector(scheduledTimerWithTimeInterval:repeats:block:), ^(id, NSTimeInterval wait, BOOL, void (^block)(NSTimer *)) {
+        [g_waits addObject:@(round(wait))];
+        g_timer = block;
+        return [NSTimer timerWithTimeInterval:wait repeats:NO block:block];
+    });
 }
 
 static void noteDrawing() {
@@ -122,9 +146,11 @@ static void noteDrawing() {
         return white(self, @selector(colorWithWhite:alpha:), w, alpha);
     }));
     replace(NSImage.class, @selector(drawInRect:), ^(NSImage *self, NSRect to) { [g_icons addObject:[NSValue valueWithRect:to]]; });
+    replace(NSString.class, @selector(drawInRect:withAttributes:), ^(NSString *self, NSRect, NSDictionary *) { [g_captions addObject:self]; });
     replace(NSString.class, @selector(drawAtPoint:withAttributes:), ^(NSString *self, NSPoint p, NSDictionary *attributes) {
         [g_texts addObject:@{@"text": self, @"at": [NSValue valueWithPoint:p],
-                             @"size": [NSValue valueWithSize:[self sizeWithAttributes:attributes]]}];
+                             @"size": [NSValue valueWithSize:[self sizeWithAttributes:attributes]],
+                             @"colour": attributes[NSForegroundColorAttributeName]}];
     });
 }
 
@@ -134,6 +160,7 @@ static void draw(NSView *view) {
     g_texts = [NSMutableArray array];
     g_whites = [NSMutableArray array];
     g_icons = [NSMutableArray array];
+    g_captions = [NSMutableArray array];
     g_imageTo = g_imageFrom = NSZeroRect;
     NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr pixelsWide:8 pixelsHigh:8
         bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
@@ -181,17 +208,13 @@ static NSString *workedOut(NSString *kind, const Numbers &in) {
         return line(kind, in, {(w - side) / 2, top - side, side, side, (w - tw) / 2, top - side - 12 - th, tw, th});
     }
     if ([kind isEqualToString:@"error"]) {
-        const BOOL detail = in[4] != 0;
-        const double total = in[3] + (detail ? 8 + in[6] : 0) + 8 + in[8];
-        double y = h - (h - total) / 2 - in[3];
-        Numbers out = {(w - in[2]) / 2, y, in[2], in[3]};
-        if (detail) {
-            y -= 8 + in[6];
-            out.insert(out.end(), {(w - in[5]) / 2, y, in[5], in[6]});
-        }
-        y -= 8 + in[8];
-        out.insert(out.end(), {(w - in[7]) / 2, y, in[7], in[8]});
+        const double y = h - (h - (in[3] + 8 + in[5])) / 2 - in[3];
+        const Numbers out = {(w - in[2]) / 2, y, in[2], in[3], (w - in[4]) / 2, y - 8 - in[5], in[4], in[5]};
         return line(kind, in, out);
+    }
+    if ([kind isEqualToString:@"panel"]) {
+        const double bar = 8 + (in[2] > 0 ? in[2] + 4 : 0) + (in[3] != 0 ? 26 : 0) + 8;
+        return line(kind, in, numbers(asFrame(0, 0, w, bar), asFrame(0, h - in[4], w, in[4]), asFrame(0, bar, w, h - bar - in[4])));
     }
     if ([kind isEqualToString:@"bar"]) {
         double y = h - 8;
@@ -216,7 +239,7 @@ static const std::vector<NSSize> kAreas = {{320, 400}, {333.5, 400.5}, {1200, 90
 static void observeStatusViews() {
     for (const NSSize area : kAreas) {
         const NSRect frame = {NSZeroPoint, area};
-        for (NSString *message in @[@"No biography found for Quiet Harbour", @"x"]) {
+        for (NSString *message in @[@"Nothing found for Quiet Harbour", @"x"]) {
             BiographyEmptyView *empty = [[BiographyEmptyView alloc] initWithFrame:frame];
             [empty setMessage:message];
             [empty layout];
@@ -230,26 +253,29 @@ static void observeStatusViews() {
             const NSRect label = frameOf(loading, @"messageLabel");
             note(@"loading", numbers(area, label.size), numbers(frameOf(loading, @"spinner"), label));
         }
-        for (NSString *detail in @[@"", @"Check your internet connection and try again."]) {
+        for (NSString *message in @[@"You're offline. Nothing is saved for Quiet Harbour yet.", @"x"]) {
             BiographyErrorView *error = [[BiographyErrorView alloc] initWithFrame:frame];
-            [error setErrorMessage:nil];
-            [error setErrorDetail:detail];
+            [error setMessage:message];
             [error layout];
-            const NSRect title = frameOf(error, @"titleLabel"), extra = frameOf(error, @"detailLabel"), button = frameOf(error, @"retryButton");
-            const BOOL has = detail.length > 0;
-            check([[error valueForKey:@"detailLabel"] isHidden] == !has, @"the detail is hidden when there is none");
-            for (NSString *key in @[@"titleLabel", @"detailLabel"]) {
-                check([[error valueForKey:key] preferredMaxLayoutWidth] == area.width * 0.85, @"the texts wrap at 85 percent of the width");
-            }
-            Numbers in = numbers(area, title.size);
-            in.push_back(has ? 1 : 0);
-            add(in, has ? extra.size : NSZeroSize);
-            add(in, button.size);
-            Numbers out = numbers(title);
-            if (has) add(out, extra);
-            add(out, button);
-            note(@"error", in, out);
+            const NSRect label = frameOf(error, @"messageLabel"), button = frameOf(error, @"retryButton");
+            note(@"error", numbers(area, label.size, button.size), numbers(label, button));
         }
+    }
+}
+
+/// The width of JL Shell's inspector at its narrowest.
+static void testNarrowPanel() {
+    const NSRect frame = NSMakeRect(0, 0, 220, 300);
+    BiographyEmptyView *empty = [[BiographyEmptyView alloc] initWithFrame:frame];
+    BiographyLoadingView *loading = [[BiographyLoadingView alloc] initWithFrame:frame];
+    [empty setMessage:@"Nothing found for The Quiet Harbour Orchestra of the Northern Isles"];
+    BiographyErrorView *error = [[BiographyErrorView alloc] initWithFrame:frame];
+    [error setMessage:@"You're offline. Nothing is saved for The Quiet Harbour Orchestra of the Northern Isles yet."];
+    [loading setMessage:@"Loading biography for The Quiet Harbour Orchestra of the Northern Isles..."];
+    for (NSView *view in @[empty, loading, error]) {
+        [view layout];
+        const NSRect text = frameOf(view, @"messageLabel");
+        check(NSContainsRect(view.bounds, text) && text.size.height > 30, [view.className stringByAppendingString:@": a long name wraps"]);
     }
 }
 
@@ -268,39 +294,48 @@ static void testTexts() {
     check([shown(loading, @"messageLabel") isEqual:@"Loading biography for Ørjan 🦊..."], @"loading view with a name");
     [loading setMessage:jl::ns(jl::biography::loadingMessage({}))];
     check([shown(loading, @"messageLabel") isEqual:@"Loading biography..."], @"loading view without a name");
-    check([shown(error, @"titleLabel") isEqual:@"No biography available"], @"error view at first");
-    [error setErrorMessage:@"Artist not found"];
-    check([shown(error, @"titleLabel") isEqual:@"Artist not found"], @"error view with a title");
-    [error setErrorMessage:nil];
-    check([shown(error, @"titleLabel") isEqual:@"No biography available"], @"error view without a title");
-    check([shown(error, @"detailLabel") isEqual:@""], @"error view without a detail");
+    [error setMessage:@"You're offline."];
+    check([shown(error, @"messageLabel") isEqual:@"You're offline."], @"error view with a message");
+    check([[[error valueForKey:@"retryButton"] title] isEqual:@"Try Again"], @"and its button");
 }
 
 #pragma mark - Biography
 
+struct Calendar final : jl::LocalCalendar {
+    jl::CivilTime local(jl::WallTime) const override { return {}; }
+    jl::WallTime startOfDay(jl::Date) const override { return {}; }
+    std::string displayDate(jl::WallTime) const override { return "4 Oct"; }
+};
+
+static jl::biography::ArtistPage page(NSUInteger images, std::string text = "Slow songs.", BiographySource source = BiographySource::LastFm) {
+    jl::biography::ArtistPage out{.who = {.name = "Quiet Harbour"}, .texts = {{.source = source, .text = std::move(text)}}};
+    for (ArtistImage *image in imagesNamed(@"a", images)) out.images.push_back(image.core);
+    return out;
+}
+static void show(BiographyContentView *view, const jl::biography::ArtistPage &page) { [view updateWithPage:page calendar:Calendar()]; }
+
 static void observeContent() {
     for (const NSSize area : kAreas) {
         for (int parts = 0; parts < 8; parts++) {
-            jl::biography::Biography data{.artistName = "Quiet Harbour", .biography = "Slow songs."};
-            data.source = parts & 1 ? BiographySource::LastFm : BiographySource::Unknown;
-            data.tags.emplace();
-            for (int i = 0; parts & 2 && i < 12; i++) data.tags->push_back("tag " + std::to_string(i));
+            jl::biography::ArtistPage data = page(parts & 4 ? 2 : 0, "Slow songs.", parts & 1 ? BiographySource::LastFm : BiographySource::Unknown);
+            for (int i = 0; parts & 2 && i < 12; i++) data.tags.push_back("tag " + std::to_string(i));
             BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:{NSZeroPoint, area}];
-            [view updateWithBiography:data];
-            [view updateGalleryImages:parts & 4 ? imagesNamed(@"a", 2) : @[]];
+            show(view, data);
             [view layout];
 
             const NSRect bar = frameOf(view, @"bottomBar"), gallery = view.galleryView.frame;
+            const bool credited = parts & 3;                       // the tags have one too
+            const NSRect source = frameOf(view, @"creditView"), row = frameOf(view, @"tagsScrollView");
+            check(!credited || source.size.height < 16 || area.width <= 100, @"one line if there is room");
             Numbers in = numbers(area);
-            in.insert(in.end(), {parts & 1 ? 1. : 0., parts & 2 ? 1. : 0., parts & 4 ? 120. : 0.});
+            in.insert(in.end(), {credited ? MAX(14, source.size.height) : 0., parts & 2 ? 1. : 0., parts & 4 ? 120. : 0.});
             Numbers out = numbers(bar, gallery, frameOf(view, @"scrollView"));
             note(@"panel", in, out);
 
-            const NSRect source = frameOf(view, @"sourceLabel"), row = frameOf(view, @"tagsScrollView");
             in = numbers(bar.size);
-            in.insert(in.end(), {parts & 1 ? source.size.height : -1, parts & 2 ? 1. : 0.});
+            in.insert(in.end(), {credited ? source.size.height : -1, parts & 2 ? 1. : 0.});
             out = {};
-            if (parts & 1) add(out, source);
+            if (credited) add(out, source);
             if (parts & 2) add(out, row);
             note(@"bar", in, out);
             check([[[view valueForKey:@"tagsStack"] arrangedSubviews] count] == (parts & 2 ? 10u : 0u), @"ten tags at most");
@@ -311,18 +346,16 @@ static void observeContent() {
 }
 
 static void observeArticle() {
-    struct Case { NSString *name, *biography, *summary; BiographySource source; NSString *shown; NSColor *colour; NSString *line; };
+    struct Case { NSString *name, *text; BiographySource source; NSString *shown; NSColor *colour; NSString *line; };
     const Case cases[] = {
-        {@"Ørjan 🦊", @"Slow songs.", @"Slow.", BiographySource::Wikipedia, @"Slow songs.", NSColor.secondaryLabelColor, @"Source: Wikipedia"},
-        {@"Ørjan 🦊", nil, @"Slow.", BiographySource::AudioDb, @"Slow.", NSColor.secondaryLabelColor, @"Source: TheAudioDB"},
-        {@"Ørjan 🦊", @"", @"Slow.", BiographySource::LastFm, @"No biography available.", NSColor.tertiaryLabelColor, @"Source: Last.fm"},
-        {@"Ørjan 🦊", nil, nil, BiographySource::Unknown, @"No biography available.", NSColor.tertiaryLabelColor, nil},
+        {@"Ørjan 🦊", @"Slow songs.", BiographySource::Wikipedia, @"Slow songs.", NSColor.secondaryLabelColor, @"Text: Wikipedia"},
+        {@"Ørjan 🦊", nil, BiographySource::Unknown, @"No biography available.", NSColor.tertiaryLabelColor, nil},
     };
     for (const Case &c : cases) {
-        jl::biography::Biography data{.artistName = jl::str(c.name), .biography = jl::optStr(c.biography), .summary = jl::optStr(c.summary)};
-        data.source = c.source;
+        jl::biography::ArtistPage data{.who = {.name = jl::str(c.name)}};
+        if (c.text) data.texts.push_back({.source = c.source, .text = jl::str(c.text)});
         BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 320, 400)];
-        [view updateWithBiography:data];
+        show(view, data);
         NSTextStorage *text = [[view valueForKey:@"textView"] textStorage];
         check([text.string isEqual:[NSString stringWithFormat:@"%@\n\n%@", c.name, c.shown]], @"the article's text");
         const NSUInteger gap = c.name.length, body = gap + 2;
@@ -332,9 +365,122 @@ static void observeArticle() {
         check(![[text attribute:NSFontAttributeName atIndex:gap effectiveRange:nil] isEqual:[NSFont boldSystemFontOfSize:16]], @"the gap has the text system's font");
         check([[text attribute:NSFontAttributeName atIndex:body effectiveRange:nil] isEqual:[NSFont systemFontOfSize:13]], @"the text's font");
         check([[text attribute:NSForegroundColorAttributeName atIndex:body effectiveRange:nil] isEqual:c.colour], @"the text's colour");
-        NSTextField *source = [view valueForKey:@"sourceLabel"];
-        check(source.hidden == (c.line == nil) && (!c.line || [source.stringValue isEqual:c.line]), @"the line with the source");
+        NSTextView *credit = [view valueForKey:@"creditView"];
+        check(credit.hidden == (c.line == nil) && (!c.line || [credit.string isEqual:c.line]), @"the line with the source");
     }
+}
+
+#pragma mark - Credits
+
+static NSMutableArray<NSString *> *g_opened;                       // in the browser
+static NSMenu *g_menu;                                             // the last one that popped up
+
+static void noteOpening() {
+    g_opened = [NSMutableArray array];
+    replace(NSWorkspace.class, @selector(openURL:), ^BOOL(id, NSURL *url) { [g_opened addObject:url.absoluteString]; return YES; });
+    replace(NSMenu.class, @selector(popUpMenuPositioningItem:atLocation:inView:), ^BOOL(NSMenu *menu, NSMenuItem *, NSPoint, NSView *) { g_menu = menu; return YES; });
+}
+
+static NSEvent *mouse(NSEventType type, NSPoint at);
+static NSWindow *windowWith(NSView *view);
+
+/// Where these words stand, in the window.
+static NSPoint placeOf(BiographyCreditView *credit, NSString *words) {
+    const NSRange glyphs = [credit.layoutManager glyphRangeForCharacterRange:[credit.string rangeOfString:words] actualCharacterRange:nil];
+    const NSRect place = [credit.layoutManager boundingRectForGlyphRange:NSMakeRange(glyphs.location, 1) inTextContainer:credit.textContainer];
+    return [credit convertPoint:NSMakePoint(NSMidX(place), NSMidY(place)) toView:nil];
+}
+static void click(BiographyCreditView *credit, NSString *pressed, NSString *released) {
+    [credit mouseDown:mouse(NSEventTypeLeftMouseDown, placeOf(credit, pressed))];
+    [credit mouseUp:mouse(NSEventTypeLeftMouseUp, placeOf(credit, released))];
+}
+
+@interface NotingDelegate : NSObject <BiographyContentViewDelegate>
+@property (nonatomic) int picked;
+@end
+@implementation NotingDelegate
+- (void)contentView:(BiographyContentView *)view didPickTextOf:(BiographySource)source { self.picked = static_cast<int>(source); }
+@end
+
+static NSString *const kPowered = @"powered by AudioScrobbler and Last.fm";
+
+static void testCredit() {
+    BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 220, 400)];
+    NSWindow *window = windowWith(view);
+    BiographyCreditView *credit = [view valueForKey:@"creditView"];
+    NotingDelegate *delegate = [[NotingDelegate alloc] init];
+    view.delegate = delegate;
+    jl::biography::ArtistPage data{.who = {.name = "Quiet Harbour"}, .tags = {"ambient"}, .lastFmUrl = "https://last.example/quiet"};
+    show(view, data);
+    check(!credit.hidden && [credit.string isEqual:[@"Tags " stringByAppendingString:kPowered]], @"Last.fm is named for its tags alone");
+    click(credit, @"powered", @"Last.fm");
+    check([g_opened isEqual:@[@"https://last.example/quiet"]], @"and linked");
+
+    data.texts = {{.source = BiographySource::LastFm, .text = "Slow songs.", .credit = {.pageUrl = data.lastFmUrl}}};
+    show(view, data);
+    check([credit.string isEqual:[@"Text: Last.fm \u00B7 " stringByAppendingString:kPowered]], @"and for its text");
+    data.texts.insert(data.texts.begin(), {.source = BiographySource::Wikipedia, .text = "A band.",
+                                           .credit = {.licence = "CC BY-SA 4.0", .licenceUrl = "https://licence.example/", .pageUrl = "https://wiki.example/"}});
+    show(view, data);
+    const NSRect frame = credit.frame, text = [credit.layoutManager usedRectForTextContainer:credit.textContainer];
+    check(frame.size.width == 196 && NSMaxX(text) <= 196 && frame.size.height >= text.size.height && frame.size.height > 20, @"a long one wraps");
+    check(NSContainsRect([[view valueForKey:@"bottomBar"] bounds], frame), @"and is never cut");
+    [g_opened removeAllObjects];
+    click(credit, @"CC BY", @"SA 4.0");
+    click(credit, @"Text", @"Text");
+    click(credit, @"CC BY", @"powered");
+    check([g_opened isEqual:@[@"https://licence.example/"]], @"only a click that begins and ends on the link");
+    check(!credit.acceptsFirstResponder, @"it leaves the keyboard alone");
+
+    // The source's name opens the menu.
+    g_menu = nil;
+    click(credit, @"Wikipedia", @"Wikipedia");
+    check([[g_menu.itemArray valueForKey:@"title"] isEqual:(@[@"Last.fm", @"Wikipedia", @"", @"Open Source Page"])], @"the texts there are");
+    check(g_menu.itemArray[1].state == NSControlStateValueOn, @"the one that shows");
+    [g_menu performActionForItemAtIndex:0];
+    check(delegate.picked == static_cast<int>(BiographySource::LastFm), @"another one");
+    [g_menu performActionForItemAtIndex:3];
+    check([g_opened.lastObject isEqual:@"https://wiki.example/"], @"or the page of this one");
+    (void)window;
+}
+
+static jl::biography::ArtistImage photo(std::string author) {
+    return {.url = "https://img.example/p", .source = BiographySource::WikimediaCommons,
+            .credit = {.author = std::move(author), .licence = "CC BY-SA 4.0", .licenceUrl = "https://licence.example/", .pageUrl = "https://commons.example/"}};
+}
+
+static void testTileCredits() {
+    ArtistGalleryView *strip = [[ArtistGalleryView alloc] initWithFrame:NSMakeRect(0, 0, 320, 120)];
+    strip.images = @[[[ArtistImage alloc] initWithCore:photo("Itokyl")],
+                     [[ArtistImage alloc] initWithCore:{.url = "https://img.example/f", .source = BiographySource::FanartTv}]];
+    NSArray<NSView *> *items = [strip valueForKey:@"itemViews"];
+    NSArray *captions = @[@"Itokyl \u00B7 CC BY-SA 4.0", @"Fanart.tv"];
+    for (NSUInteger i = 0; i < 2; i++) {
+        draw(items[i]);
+        check(g_captions.count == 0, @"no picture, no caption");
+        [items[i] setValue:[[NotingImage alloc] initWithSize:NSMakeSize(500, 300)] forKey:@"image"];
+        draw(items[i]);
+        check([g_captions isEqual:@[captions[i]]], @"each picture has its caption");
+    }
+    check([items[0].toolTip isEqual:@"Photo: Itokyl \u00B7 CC BY-SA 4.0 \u00B7 Wikimedia Commons"], @"all of it under the mouse");
+    check(items[0].isAccessibilityElement && [items[0].accessibilityLabel isEqual:@"Picture 1 of 2, photo by Itokyl, CC BY-SA 4.0, Wikimedia Commons"], @"and for VoiceOver");
+
+    // A logo is shown whole, a photo fills its tile.
+    strip.images = @[[[ArtistImage alloc] initWithCore:{.url = "https://img.example/l", .type = jl::biography::ArtistImageType::Logo, .source = BiographySource::FanartTv}]];
+    items = [strip valueForKey:@"itemViews"];
+    [items[0] setValue:[[NotingImage alloc] initWithSize:NSMakeSize(480, 120)] forKey:@"image"];
+    draw(items[0]);
+    check(NSEqualRects(g_imageFrom, NSZeroRect) && NSEqualRects(g_imageTo, NSMakeRect(8, 45, 104, 26)), @"a logo isn't cropped");
+    check([g_captions isEqual:@[@"Fanart.tv"]], @"and has its caption");
+
+    // The same picture whose credit was renewed.
+    BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 320, 400)];
+    jl::biography::ArtistPage data = page(0);
+    for (const char *author : {"", "Itokyl"}) {
+        data.images = {photo(author)};
+        show(view, data);
+    }
+    check([[[view.galleryView valueForKey:@"itemViews"][0] toolTip] containsString:@"Itokyl"], @"the strip follows");
 }
 
 #pragma mark - Gallery strip
@@ -415,37 +561,136 @@ static void testStripVisibility() {
         return view.galleryView.hidden == !shown && [[view.galleryView valueForKey:@"itemViews"] count] == items && view.galleryView.galleryHeight == height;
     };
     check(strip(NO, 0, 0), @"no strip at first");
-    [view setGalleryLoading:YES];
-    check(strip(YES, 3, 120), @"loading shows the strip");
-    [view setGalleryLoading:NO];
-    check(strip(YES, 0, 0), @"the end of loading doesn't hide it");
-    [view updateGalleryImages:imagesNamed(@"a", 2)];
+    jl::biography::ArtistPage loading = page(0);
+    loading.imagesPending = true;
+    show(view, loading);
+    check(strip(YES, 3, 120), @"placeholders while there are none");
+    show(view, page(2));
     check(strip(YES, 2, 120), @"the pictures");
-    [view setGalleryLoading:YES];
-    check(strip(YES, 3, 120), @"placeholders in place of the pictures");
-    [view setGalleryLoading:NO];
-    check(strip(YES, 2, 120), @"the end of loading brings the pictures back");
-    [view updateGalleryImages:@[]];
+    jl::biography::ArtistPage more = page(2);
+    more.imagesPending = true;
+    show(view, more);
+    check(strip(YES, 2, 120), @"they stay while more may come");
+    g_loads = [NSMutableArray array];
+    NSArray *items = [[view.galleryView valueForKey:@"itemViews"] copy];
+    show(view, page(2));
+    check(g_loads.count == 0 && [[view.galleryView valueForKey:@"itemViews"] isEqual:items], @"the same pictures aren't loaded anew");
+    show(view, page(0));
     check(strip(NO, 0, 0), @"no pictures hide it");
 }
 
-static void testStripFaults() {
+/// A page comes again with each answer. Who reads it mustn't lose his place.
+static void testTextKeepsItsPlace() {
+    BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 320, 400)];
+    std::string text;
+    for (int i = 0; i < 200; i++) text += "Slow songs from the north. ";
+    show(view, page(1, text));
+    NSTextView *article = [view valueForKey:@"textView"];
+    NSScrollView *scroll = [view valueForKey:@"scrollView"];
+    [article scrollPoint:NSMakePoint(0, 300)];
+    article.selectedRange = NSMakeRange(30, 5);
+    const CGFloat place = scroll.contentView.bounds.origin.y;
+    check(place > 200, @"scrolled");
+    show(view, page(1, text));
+    check(scroll.contentView.bounds.origin.y == place && NSEqualRanges(article.selectedRange, NSMakeRange(30, 5)), @"the same text stays, and what is selected");
+    jl::biography::ArtistPage noted = page(1, text);
+    noted.texts[0].nameOnly = true;
+    show(view, noted);
+    check([article.string hasPrefix:@"Quiet Harbour\nMatched by name only\n\nSlow"], @"a note comes under the name");
+    check(scroll.contentView.bounds.origin.y > 200, @"and doesn't move it to the start");
+    show(view, page(1, text + "New."));
+    check(scroll.contentView.bounds.origin.y < 1, @"another text is shown from its start");
+}
+
+static void testThumbnails() {
     g_loads = [NSMutableArray array];
     g_waiting = [NSMutableArray array];
     ArtistGalleryView *strip = [[ArtistGalleryView alloc] initWithFrame:NSMakeRect(0, 0, 320, 120)];
     [strip layout];
     strip.images = imagesNamed(@"", 12);
-    const NSUInteger first = g_loads.count;
-    [[strip valueForKey:@"galleryContentView"] scrollPoint:NSMakePoint(1000, 0)];
+    [strip layout];
+    NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(1, 1)];
+    // The indexes of the thumbnails, those with an image in brackets.
+    NSString *(^items)(void) = ^{
+        NSMutableArray<NSString *> *all = [NSMutableArray array];
+        for (NSView *item in [strip valueForKey:@"itemViews"]) {
+            [all addObject:[NSString stringWithFormat:[item valueForKey:@"image"] ? @"[%@]" : @"%@", [item valueForKey:@"index"]]];
+        }
+        return [all componentsJoinedByString:@" "];
+    };
+    check([g_loads isEqual:(@[@"0", @"1", @"2", @"3", @"4"])], @"those in sight and two more");
+    [[strip valueForKey:@"galleryContentView"] scrollPoint:NSMakePoint(400, 0)];
+    check([g_loads isEqual:(@[@"0", @"1", @"2", @"3", @"4", @"5", @"6", @"7"])], @"scrolled: those that come into sight, each once");
     [strip setFrameSize:NSMakeSize(1200, 120)];
     [strip layout];
-    check(first < 12 && g_loads.count == first, @"known fault: thumbnails out of view are never loaded, scrolled or resized");
+    check(g_loads.count == 12 && [NSSet setWithArray:g_loads].count == 12, @"wider: the rest");
 
-    void (^late)(NSImage *) = g_waiting.firstObject;
+    // Answers in any order.
+    g_waiting[3](image, ArtistImageOutcomeThere);
+    check([items() isEqual:@"0 1 2 [3] 4 5 6 7 8 9 10 11"], @"a thumbnail comes to its place");
+    g_waiting[1](nil, ArtistImageOutcomeNoPicture);
+    check([items() isEqual:@"0 2 [3] 4 5 6 7 8 9 10 11"], @"one that doesn't exist leaves the strip, the others keep their index");
+    g_waiting[2](image, ArtistImageOutcomeThere);
+    check([items() isEqual:@"0 [2] [3] 4 5 6 7 8 9 10 11"], @"and those after it find their place");
+    g_waiting[0](nil, ArtistImageOutcomeFailed);
+    [strip layout];
+    check([items() hasPrefix:@"0 "] && g_loads.count == 12, @"one that failed stays and isn't asked for again at once");
+    strip.isLoading = YES;
+    g_waiting[4](image, ArtistImageOutcomeThere);
+    check([items() isEqual:@"0 1 2"], @"placeholders take no picture");
+    strip.isLoading = NO;
+    check([items() isEqual:@"0 [2] [3] [4] 5 6 7 8 9 10 11"], @"but it is there after them");
+
+    // The same pictures and one more, then another artist's.
+    [g_loads removeAllObjects];
+    strip.images = imagesNamed(@"", 13);
+    check([items() isEqual:@"0 1 [2] [3] [4] 5 6 7 8 9 10 11 12"], @"what is there stays");
+    check([g_loads containsObject:@"0"] && [g_loads containsObject:@"1"] && ![g_loads containsObject:@"2"], @"the others get another chance");
     strip.images = imagesNamed(@"other", 2);
-    late([[NSImage alloc] initWithSize:NSMakeSize(1, 1)]);
-    check([[[strip valueForKey:@"itemViews"] firstObject] valueForKey:@"image"] != nil,
-          @"known fault: a late thumbnail lands in the next artist's strip");
+    g_waiting[5](image, ArtistImageOutcomeThere);
+    g_waiting[6](nil, ArtistImageOutcomeNoPicture);
+    check([items() isEqual:@"0 1"], @"late thumbnails don't land in the next artist's strip");
+
+    // None of them exists.
+    BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 320, 400)];
+    g_waiting = [NSMutableArray array];
+    show(view, page(2));
+    [view layout];
+    check(view.galleryView.frame.size.height == 120, @"a strip");
+    for (void (^answer)(NSImage *, ArtistImageOutcome) in [g_waiting copy]) answer(nil, ArtistImageOutcomeNoPicture);
+    [view layoutSubtreeIfNeeded];
+    check(view.galleryView.frame.size.height == 0, @"without thumbnails it takes no room");
+}
+
+/// A strip whose thumbnails all fit is never scrolled.
+static void testThumbnailsThatFail() {
+    g_loads = [NSMutableArray array];
+    g_waiting = [NSMutableArray array];
+    [g_waits removeAllObjects];
+    NSView *panel = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 320, 120)];
+    ArtistGalleryView *strip = [[ArtistGalleryView alloc] initWithFrame:panel.bounds];
+    [panel addSubview:strip];
+    strip.images = imagesNamed(@"", 2);
+    g_waiting[0](nil, ArtistImageOutcomeFailed);
+    g_waiting[1](nil, ArtistImageOutcomeFailed);
+    check(g_loads.count == 2 && [g_waits.lastObject isEqual:@10], @"asked for again in ten seconds");
+    g_later += 11;
+    g_timer(nil);
+    check([g_loads isEqual:(@[@"0", @"1", @"0", @"1"])], @"both are");
+    g_waiting[2](nil, ArtistImageOutcomeFailed);
+    check([g_waits.lastObject isEqual:@20], @"then the pause is longer");
+    NSImage *image = [[NSImage alloc] initWithSize:NSMakeSize(1, 1)];
+    g_waiting[3](image, ArtistImageOutcomeThere);
+    panel.hidden = YES;
+    g_later += 21;
+    g_timer(nil);
+    check(g_loads.count == 4, @"nothing is loaded for a hidden strip");
+    panel.hidden = NO;
+    check(g_loads.count == 5 && [g_loads.lastObject isEqual:@"0"], @"but when it is back");
+    const NSUInteger waits = g_waits.count;
+    g_waiting[4](image, ArtistImageOutcomeThere);
+    [strip layout];
+    check(g_waits.count == waits && g_loads.count == 5, @"and that is all once they are there");
 }
 
 #pragma mark - Lightbox
@@ -538,6 +783,35 @@ static void observeLightbox() {
     }
 }
 
+static void testLightboxCredit() {
+    g_waiting = [NSMutableArray array];
+    NSArray *images = @[[[ArtistImage alloc] initWithCore:photo("Itokyl")], [[ArtistImage alloc] initWithCore:photo("")]];
+    LightboxWindowController *box = [[LightboxWindowController alloc] initWithImages:images initialIndex:0];
+    NSView *view = [box valueForKey:@"lightboxView"];
+    [box.window setFrame:NSMakeRect(0, 0, 1440, 900) display:NO];
+    BiographyCreditView *credit = [view valueForKey:@"creditView"];
+    __block int closed = 0;
+    [view setValue:^{ closed++; } forKey:@"onBackgroundClick"];
+    [view layoutSubtreeIfNeeded];
+    check(credit.hidden, @"no picture yet, no credit");
+    g_waiting[0]([[NotingImage alloc] initWithSize:NSMakeSize(640, 480)], ArtistImageOutcomeThere);
+    [view layoutSubtreeIfNeeded];
+    draw(view);
+    check(!credit.hidden && [credit.string isEqual:@"Photo: Itokyl \u00B7 CC BY-SA 4.0 \u00B7 Wikimedia Commons"], @"the picture's credit");
+    check(NSMaxY(credit.frame) == NSMinY(g_imageTo) - 8 && credit.frame.size.height > 10, @"right under it");
+    check([view.accessibilityLabel hasSuffix:@"Picture 1 of 2, photo by Itokyl, CC BY-SA 4.0, Wikimedia Commons"], @"and for VoiceOver");
+    [g_opened removeAllObjects];
+    click(credit, @"Wikimedia", @"Commons");
+    [view mouseDown:mouse(NSEventTypeLeftMouseDown, [credit convertPoint:NSMakePoint(3, 3) toView:nil])];
+    check([g_opened isEqual:@[@"https://commons.example/"]] && closed == 0, @"a click on it opens the page and doesn't close the window");
+    [box showNextImage];
+    [view layoutSubtreeIfNeeded];
+    check(credit.hidden, @"the next one loads");
+    g_waiting.lastObject([[NotingImage alloc] initWithSize:NSMakeSize(640, 480)], ArtistImageOutcomeThere);
+    [view layoutSubtreeIfNeeded];
+    check(!credit.hidden && [credit.string hasPrefix:@"Photo: Unknown author"], @"and has its own");
+}
+
 static void testLightboxNavigation() {
     g_loads = [NSMutableArray array];
     g_waiting = [NSMutableArray array];
@@ -556,19 +830,33 @@ static void testLightboxNavigation() {
     [box showPreviousImage];
     check(shows(@"2 / 3", YES, YES), @"middle image");
     check([g_loads.lastObject isEqual:@"1"] && [g_prefetched isEqual:(@[@"1", @"0", @"2"])], @"neighbours: previous, then next");
-    g_waiting[0]([[NSImage alloc] initWithSize:NSMakeSize(1, 1)]);
+    g_waiting[0]([[NSImage alloc] initWithSize:NSMakeSize(1, 1)], ArtistImageOutcomeThere);
     check([view valueForKey:@"image"] == nil, @"an image that comes too late isn't shown");
-    g_waiting[1]([[NSImage alloc] initWithSize:NSMakeSize(1, 1)]);
+    g_waiting[1]([[NSImage alloc] initWithSize:NSMakeSize(1, 1)], ArtistImageOutcomeThere);
     check([view valueForKey:@"image"] != nil, @"the current one is");
+    [box showPreviousImage];
+    NSArray *(^message)(void) = ^{
+        draw(view);
+        return [g_texts valueForKey:@"text"];
+    };
+    check([message() isEqual:(@[@"Loading...", @"1 / 3"])], @"loading");
+    check([g_texts[0][@"colour"] isEqual:NSColor.whiteColor], @"white on black in any appearance");
+    g_waiting[2](nil, ArtistImageOutcomeFailed);
+    check([message() isEqual:(@[@"This picture can't be loaded.", @"1 / 3"])], @"a picture that fails says so");
+    [box showNextImage];
+    check([message() isEqual:(@[@"Loading...", @"2 / 3"])], @"but not the next one");
     [box showPreviousImage];
     [box showPreviousImage];
     check(box.currentIndex == 0 && shows(@"1 / 3", NO, YES), @"first image");
-    check(!box.window.canBecomeKeyWindow, @"known fault: the window can't become key, so the keys never arrive");
+    check(box.window.canBecomeKeyWindow, @"the window can become key, so that the keys arrive");
+    NSWindow *parent = windowWith([[NSView alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)]);   // never on the screen
+    [parent addChildWindow:box.window ordered:NSWindowAbove];
     __block int dismissed = 0;
     box.onDismiss = ^{ dismissed++; };
     [box closeLightbox];
     [box closeLightbox];
     check(dismissed == 1, @"dismissed once");
+    check(parent.childWindows.count == 0, @"its parent is rid of it");
     LightboxWindowController *one = [[LightboxWindowController alloc] initWithImages:imagesNamed(@"", 1) initialIndex:0];
     view = [one valueForKey:@"lightboxView"];
     check(shows(@"1 / 1", NO, NO), @"a single image");
@@ -578,6 +866,8 @@ int main(int argc, const char *argv[]) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         noteDrawing();
+        noteTimers();
+        noteOpening();
         g_lines = [NSMutableArray array];
         testTexts();
         observeStatusViews();
@@ -585,9 +875,15 @@ int main(int argc, const char *argv[]) {
         observeArticle();
         observeStrip();
         testStripVisibility();
-        testStripFaults();
+        testTextKeepsItsPlace();
+        testThumbnails();
+        testThumbnailsThatFail();
+        testCredit();
+        testTileCredits();
+        testNarrowPanel();
         observeLightbox();
         testLightboxNavigation();
+        testLightboxCredit();
 
         NSString *path = @JL_FIXTURES "/layouts.txt";
         if (argc > 1 && strcmp(argv[1], "--record") == 0) {

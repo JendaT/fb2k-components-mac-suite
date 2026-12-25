@@ -5,6 +5,8 @@ JL_COMPONENT_BEGIN(biography)
 namespace {
 constexpr double kStripHeight = 120, kItemWidth = 120, kItemHeight = 100, kItemGap = 8, kMargin = 12;
 constexpr double kItemsAhead = 2, kIconSide = 24, kClickDistance = 5;
+constexpr double kCaptionHeight = 16, kCaptionMargin = 5, kFitMargin = 8;
+constexpr std::chrono::seconds kAfterFailure{10}, kLongestWait{300};
 }
 
 double stripHeight(bool loading, std::size_t images) { return loading || images > 0 ? kStripHeight : 0; }
@@ -29,7 +31,35 @@ bool loadsThumbnail(const Rect& item, const Rect& visible) {
 
 Rect thumbnailCrop(Size image, Size item) { return aspectFit(item, {0, 0, image.w, image.h}); }
 
+Rect fittedImage(Size image, Size item) {
+    const Rect fitted = aspectFit(image, Rect{0, kCaptionHeight, item.w, item.h - kCaptionHeight}.inset(kFitMargin, kFitMargin));
+    if (fitted.w <= image.w) return fitted;
+    return {fitted.x + (fitted.w - image.w) / 2, fitted.y + (fitted.h - image.h) / 2, image.w, image.h};
+}
+
 Rect placeholderIcon(Size item) { return {(item.w - kIconSide) / 2, (item.h - kIconSide) / 2, kIconSide, kIconSide}; }
+
+Rect captionBand(Size item) { return {0, 0, item.w, std::min(kCaptionHeight, item.h)}; }
+
+Rect captionText(Size item, double height) { return {kCaptionMargin, (captionBand(item).h - height) / 2, std::max(0.0, item.w - 2 * kCaptionMargin), height}; }
+
+bool ThumbnailLoads::begin(const std::string& address, MonoTime now) {
+    Load& load = all_.try_emplace(address, Load{.next = now}).first->second;
+    if (now < load.next) return false;
+    load.next = MonoTime::max();
+    return true;
+}
+
+void ThumbnailLoads::failed(const std::string& address, MonoTime now) {
+    const auto it = all_.find(address);
+    if (it == all_.end()) return;
+    it->second.next = now + std::min(kAfterFailure * (1 << std::min(it->second.failures++, 5)), kLongestWait);
+}
+
+std::optional<MonoTime> ThumbnailLoads::retryAt(const std::string& address) const {
+    const auto it = all_.find(address);
+    return it == all_.end() || it->second.next == MonoTime::max() ? std::nullopt : std::optional(it->second.next);
+}
 
 bool isClick(Point pressed, Point released) {
     const double dx = released.x - pressed.x, dy = released.y - pressed.y;

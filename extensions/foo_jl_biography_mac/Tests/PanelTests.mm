@@ -11,6 +11,7 @@
 #import "../src/Core/ArtistImage.h"
 #import "../src/Core/ArtistImageCache.h"
 #import "../src/UI/ArtistGalleryView.h"
+#import "../src/UI/BiographyContentView.h"
 #import "../src/UI/LightboxWindowController.h"
 #import "FakeServer.h"
 #include "fb2k/SdkServices.h"
@@ -27,7 +28,7 @@ static void (^g_dismiss)(void);
     static ArtistImageCache *cache = [[ArtistImageCache alloc] init];
     return cache;
 }
-- (void)loadImageFromURL:(NSURL *)url size:(ArtistImageCacheSize)size completion:(void (^)(NSImage *))completion {}
+- (void)loadImageFromURL:(NSURL *)url size:(ArtistImageCacheSize)size completion:(void (^)(NSImage *, ArtistImageOutcome))completion {}
 @end
 
 @implementation LightboxWindowController
@@ -50,28 +51,26 @@ bool jl::fb2kx::guarded(const char *where, const std::function<void()> &f) noexc
 }
 
 /// A track that lives as long as the program.
-static metadb_handle *track(std::map<std::string, std::string> tags) {
+static metadb_handle *track(const std::map<std::string, std::string> &tags) {
     auto *made = new metadb_handle;
-    made->known.tags.tags = std::move(tags);
+    for (const auto &[name, value] : tags) made->known.tags.tags[name] = {value};
     return made;
 }
 static metadb_handle *by(const char *artist) { return track({{"ARTIST", artist}}); }
 
-static playlist_manager &lists() { return playlist_manager::fake(); }
 static play_callback_static *player() { return fake::services<play_callback_static>().at(0); }
-static playlist_callback_static *playlists() { return fake::services<playlist_callback_static>().at(0); }
 
-static void selectionChanged(t_size list) {
-    const pfc::bit_array_bittable none(0);
-    playlists()->on_items_selection_change(list, none, none);
+/// foobar2000 reports these selected tracks, from whichever window.
+static void select(const metadb_handle_list &tracks) {
+    ui_selection_manager_v2::fake().selection = tracks;
+    for (ui_selection_callback *callback : fake::services<ui_selection_callback>()) callback->on_selection_changed(tracks);
 }
-/// The only playlist, with this track selected, or none.
-static void select(metadb_handle *track) {
-    lists().playlists = {{}};
-    if (track) lists().playlists[0] = {{{track, true}}, 0};
-    lists().active = 0;
-    selectionChanged(0);
+static void changed(const metadb_handle_list &tracks, bool fromHook = false) {
+    metadb_handle_list sorted = tracks;
+    sorted.sort_by_pointer();
+    for (auto *callback : fake::services<metadb_io_callback_dynamic_impl_base>()) callback->on_changed_sorted(sorted, fromHook);
 }
+static void streamSays(const std::map<std::string, std::string> &tags) { player()->on_playback_dynamic_info_track(track(tags)->known.tags); }
 static void stop() { player()->on_playback_stop(play_control::stop_reason_user); }
 
 static NSViewController *newPanel() {
@@ -100,10 +99,10 @@ static NSString *shown(NSViewController *panel) {
         NSString *kind = view.className;
         if ([kind isEqual:@"BiographyEmptyView"]) [all addObject:[@"empty: " stringByAppendingString:text(view, @"messageLabel")]];
         else if ([kind isEqual:@"BiographyLoadingView"]) [all addObject:[@"loading: " stringByAppendingString:text(view, @"messageLabel")]];
-        else if ([kind isEqual:@"BiographyErrorView"]) [all addObject:[NSString stringWithFormat:@"error: %@ / %@", text(view, @"titleLabel"), text(view, @"detailLabel")]];
+        else if ([kind isEqual:@"BiographyErrorView"]) [all addObject:[@"error: " stringByAppendingString:text(view, @"messageLabel")]];
         else if ([kind isEqual:@"BiographyContentView"]) {
             NSString *article = [[[view valueForKey:@"textView"] string] stringByReplacingOccurrencesOfString:@"\n\n" withString:@" | "];
-            [all addObject:[NSString stringWithFormat:@"%@ | %@ | %@", article, text(view, @"sourceLabel"), stripOf(view)]];
+            [all addObject:[NSString stringWithFormat:@"%@ | %@ | %@", article, [[view valueForKey:@"creditView"] isHidden] ? @"" : [[view valueForKey:@"creditView"] string], stripOf(view)]];
         } else [all addObject:kind];
     }
     return [all componentsJoinedByString:@" + "];
@@ -126,10 +125,11 @@ static void staysAt(NSViewController *panel, NSString *expected, NSString *what)
 }
 
 static NSString *const kNothing = @"empty: No track playing";
+static NSString *const kNoArtist = @"empty: This track has no artist tag.";
 
 /// Everything that an artist's lookup asks for, with this text and one picture.
 static NSDictionary *services(NSString *artist, NSString *text) {
-    return @{@"lastfm": lastFm(artist, kId, text), @"fanarttv": fanart([artist stringByAppendingString:@".jpg"])};
+    return @{@"id": onlyOne(artist), @"lastfm": lastFm(artist, kId, text), @"fanarttv": fanart([artist stringByAppendingString:@".jpg"])};
 }
 
 #pragma mark - Tests
@@ -143,15 +143,18 @@ static void testServices() {
     check(element->get_name() == "Artist Biography", @"the element's name");
     const GUID id = element->get_guid(), known = {0x7A3E5B2D, 0x4C6F, 0x8E1A, {0x9B, 0xDE, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD}};
     check(memcmp(&id, &known, sizeof id) == 0, @"the element's GUID");
-    check(player()->get_flags() == (play_callback_static::flag_on_playback_new_track | play_callback_static::flag_on_playback_stop), @"what is heard of the player");
-    check(playlists()->get_flags() == (playlist_callback_static::flag_on_items_selection_change | playlist_callback_static::flag_on_playlist_activate),
-          @"what is heard of the playlists");
+    using P = play_callback_static;
+    check(player()->get_flags() == (P::flag_on_playback_new_track | P::flag_on_playback_stop | P::flag_on_playback_edited | P::flag_on_playback_dynamic_info_track),
+          @"what is heard of the player");
     check(fake::services<initquit>().size() == 1 && fake::services<play_callback_static>().size() == 1, @"each is registered once");
     fake::console.clear();
     fake::services<initquit>()[0]->on_init();
     check(fake::console == std::vector<std::string>{"info [Biography] Artist Biography component initialized"}, @"the line at the start");
     fake::services<initquit>()[0]->on_quit();
     check(fake::console.size() == 1, @"none at the end");
+    check(fake::services<ui_selection_callback>().empty() && fake::services<metadb_io_callback_dynamic_impl_base>().empty(), @"and nothing more is heard");
+    fake::services<initquit>()[0]->on_init();
+    check(fake::services<ui_selection_callback>().size() == 1 && fake::services<metadb_io_callback_dynamic_impl_base>().size() == 1, @"the selection and the tags");
     check(fake::versions.size() == 3 && fake::versions[0] == "Artist Biography", @"the component's name");
     check(fake::versions[2].starts_with("Artist biography viewer for foobar2000 macOS\n\nLayout element: biography\nPreferences: Display > Biography\n\n"),
           @"the component's text");
@@ -160,43 +163,48 @@ static void testServices() {
 /// Nothing that is thrown gets out to foobar2000.
 static void testExceptions() {
     fake::console.clear();
-    lists().active = 5;                                            // there is no such playlist
+    metadb_handle *a = by("A"), *b = by("B");
+    const metadb_handle_list unsorted = a < b ? metadb_handle_list{b, a} : metadb_handle_list{a, b};
     player()->on_playback_new_track(by("Quiet Harbour"));
-    player()->on_playback_stop({});
-    selectionChanged(5);
-    playlists()->on_playlist_activate(0, 5);
-    lists().active = pfc::infinite_size;
-    check(fake::console == std::vector<std::string>{"[Biography] Exception in on_playback_new_track", "[Biography] Exception in on_playback_stop",
-                                                    "[Biography] Exception in on_items_selection_change", "[Biography] Exception in on_playlist_activate"},
-          @"each callback stops it");
+    fake::services<metadb_io_callback_dynamic_impl_base>().at(0)->on_changed_sorted(unsorted, false);
+    check(fake::console == std::vector<std::string>{"[Biography] Exception in on_changed_sorted"}, @"a callback stops it");
+    pause_(0.05);
+    fake::console.clear();
+    ui_selection_manager_v2::fake().fails = true;
+    NSViewController *panel = newPanel();
+    staysAt(panel, kNothing, @"a selection that can't be read");
+    ui_selection_manager_v2::fake().fails = false;
+    check(fake::console == std::vector<std::string>{"[Biography] Exception while reading a track"}, @"is said once");
+    stop();
+    pause_(0.05);
 }
 
 /// From the start to the pictures, and back.
 static void testOneArtist() {
     serve(services(@"Quiet Harbour", @"Slow songs."));
     metadb_handle *playing = by("Quiet Harbour");
-    player()->on_playback_new_track(playing);
-    pause_(0.1);
     NSViewController *panel = newPanel();
-    staysAt(panel, kNothing, @"a new panel waits for the next event");
-    same(asked(), @"", @"and asks nobody");
-
     player()->on_playback_new_track(playing);
     same(shown(panel), kNothing, @"nothing changes inside the callback");
     pause_(0.05);
     same(shown(panel), kNothing, @"nor for a moment after it");
-    NSString *whole = @"Quiet Harbour | Slow songs. | Source: Last.fm | strip Quiet Harbour.jpg";
+    NSString *whole = @"Quiet Harbour | Slow songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip Quiet Harbour.jpg";
     shows(panel, whole, @"text and pictures");
-    same(asked(), @"audiodb deezer fanarttv lastfm", @"what is asked");
+    NSString *everybody = @"audiodb audiodb deezer fanarttv id lastfm links";
+    waitUntil(^BOOL { return [asked() isEqual:everybody]; }, @"what is asked");
     player()->on_playback_new_track(by("Quiet Harbour"));
     staysAt(panel, whole, @"the next track of the artist");
-    same(asked(), @"audiodb deezer fanarttv lastfm", @"asks nothing");
+    same(asked(), everybody, @"asks nothing");
 
     stop();
     shows(panel, kNothing, @"stopped");
     serve(@{});
     player()->on_playback_new_track(playing);
     shows(panel, whole, @"played again");
+    player()->on_playback_stop(play_control::stop_reason_starting_another);
+    staysAt(panel, whole, @"between two tracks");
+    player()->on_playback_stop(play_control::stop_reason_shutting_down);
+    staysAt(panel, whole, @"when the program ends");
     same(asked(), @"", @"from what is kept");
 
     // A click on a picture.
@@ -214,48 +222,67 @@ static void testOneArtist() {
     shows(panel, kNothing, @"stopped again");
 }
 
+/// Another source's text, from the menu of the credit.
+static void testTexts() {
+    NSViewController *panel = newPanel();
+    NSMutableDictionary *all = [services(@"Two Texts", @"Slow songs.") mutableCopy];
+    all[@"audiodb"] = @{@"body": @R"({"artists": [{"idArtist": "7", "strArtist": "Two Texts", "strBiographyEN": "Other words."}]})"};
+    serve(all);
+    player()->on_playback_new_track(by("Two Texts"));
+    NSString *first = @"Two Texts | Slow songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip Two Texts.jpg";
+    shows(panel, first, @"Last.fm's text");
+    BiographyContentView *content = (BiographyContentView *)viewOf(panel, @"BiographyContentView");
+    [content.delegate contentView:content didPickTextOf:jl::biography::BiographySource::AudioDb];
+    shows(panel, @"Two Texts | Other words. | Text: TheAudioDB | strip Two Texts.jpg", @"the other one");
+    [content.delegate contentView:content didPickTextOf:jl::biography::BiographySource::LastFm];
+    same(shown(panel), first, @"and back");
+    stop();
+    shows(panel, kNothing, @"stopped");
+}
+
 /// Which track counts, and what of it.
 static void testTracks() {
     NSViewController *panel = newPanel();
-    NSString *(^page)(NSString *) = ^(NSString *artist) { return [NSString stringWithFormat:@"empty: No biography found for %@", artist]; };
+    NSString *(^page)(NSString *) = ^(NSString *artist) { return [NSString stringWithFormat:@"empty: Nothing found for %@", artist]; };
     void (^expect)(NSString *, NSString *) = ^(NSString *artist, NSString *what) {
         serve(@{@"lastfm": lastFm(artist, @"", @"")});
         shows(panel, artist ? page(artist) : kNothing, what);
     };
-    serve(@{@"lastfm": lastFm(@"x", @"", @"")});
-    player()->on_playback_new_track(by("Player"));
-    expect(@"Player", @"the playing track, without a playlist");
-    select(by("Selected"));
-    expect(@"Selected", @"the selected track goes first");
+    metadb_handle *player1 = by("Player"), *selected = by("Selected");
+    player()->on_playback_new_track(player1);
+    expect(@"Player", @"the playing track");
+    select({selected});
+    expect(@"Selected", @"the selected track is newer");
     player()->on_playback_new_track(by("Next"));
-    staysAt(panel, page(@"Selected"), @"whatever is played");
-    select(nullptr);
-    expect(@"Next", @"without a selection the playing track again");
+    expect(@"Next", @"the next track is, too");
+    select({selected});
+    staysAt(panel, page(@"Next"), @"the same selection reported again is no change");
+    select({});
+    staysAt(panel, page(@"Next"), @"without a selection the playing track");
+    select({selected});
+    expect(@"Selected", @"selected again");
+    select({});
+    expect(@"Next", @"a selection that is emptied hands over");
 
-    playlist_manager::Playlist &list = lists().playlists[0];
-    list = {{{by("One"), false}, {by("Two"), true}, {by("Three"), true}}, 2};
-    selectionChanged(0);
+    metadb_handle *one = by("One"), *two = by("Two"), *three = by("Three");
+    playlist_manager::fake().focused = three;
+    select({two, three});
     expect(@"Three", @"of several the one with the focus");
-    list.focus = 0;
-    selectionChanged(0);
+    playlist_manager::fake().focused = one;
+    select({three, two});
+    staysAt(panel, page(@"Three"), @"another order is no change");
+    select({two, three, selected});
     expect(@"Two", @"else the first");
-    list.focus = pfc::infinite_size;
-    selectionChanged(0);
-    expect(@"Next", @"without a focus the selection isn't looked at");
-    list.focus = 1;
-    selectionChanged(1);
-    staysAt(panel, page(@"Next"), @"another playlist's selection doesn't count");
-    lists().playlists.push_back({{{by("Other list"), true}}, 0});
-    playlists()->on_playlist_activate(0, 0);
-    expect(@"Two", @"the list becomes active");
-    lists().active = 1;
-    playlists()->on_playlist_activate(0, 1);
-    expect(@"Other list", @"another one does");
+    playlist_manager::fake().focused = nullptr;
+    select({three, two});
+    expect(@"Three", @"also without a focus");
+    player()->on_playback_stop(play_control::stop_reason_starting_another);
+    player()->on_playback_new_track(player1);
+    expect(@"Player", @"the next track again");
     stop();
-    staysAt(panel, page(@"Other list"), @"a stop leaves the selected track");
-    lists().active = pfc::infinite_size;
-    playlists()->on_playlist_activate(1, pfc::infinite_size);
-    expect(nil, @"neither a list nor a playing track");
+    expect(@"Three", @"a stop leaves the selected track");
+    select({});
+    expect(nil, @"neither a selection nor a playing track");
 
     // The tags, in the order they are tried.
     std::map<std::string, std::string> tags{{"ARTIST", "A"}, {"ALBUM ARTIST", "B"}, {"ALBUMARTIST", "C"}, {"PERFORMER", "D"}};
@@ -271,9 +298,11 @@ static void testTracks() {
     player()->on_playback_new_track(track(tags));
     expect(@"D", @"PERFORMER");
     player()->on_playback_new_track(track({{"TITLE", "t"}}));
-    expect(nil, @"no artist is as if nothing played");
+    shows(panel, kNoArtist, @"no artist");
     player()->on_playback_new_track(by(" "));
-    expect(@" ", @"a blank is a name");
+    staysAt(panel, kNoArtist, @"a blank is no name");
+    player()->on_playback_new_track(track({{"ARTIST", "Various Artists"}, {"PERFORMER", "Somebody"}}));
+    expect(@"Somebody", @"Various Artists is nobody");
     metadb_handle *unread = by("Unread");
     unread->hasInfo = false;
     player()->on_playback_new_track(unread);
@@ -283,15 +312,64 @@ static void testTracks() {
     player()->on_playback_new_track(by("\xEF\xBB\xBFMarked"));
     expect(@"Marked", @"a byte order mark isn't part of the name");
     player()->on_playback_new_track(by("Broken \xFF"));
-    expect(nil, @"no UTF-8");
+    shows(panel, kNoArtist, @"no UTF-8");
     player()->on_playback_new_track(by("Sign \xA9"));
     expect(@"Sign \uFFFD", @"a lone copyright sign");
-    select(by("Broken \xFF"));
-    expect(nil, @"no UTF-8 in the selection");
-    select(by("\xEF\xBB\xBF"));
-    staysAt(panel, kNothing, @"nothing but a mark");
-    select(nullptr);
     stop();
+    expect(nil, @"stopped");
+
+    // A stream, whose first track has no artist.
+    player()->on_playback_new_track(track({{"TITLE", "Radio Harbour"}}));
+    shows(panel, kNoArtist, @"a station");
+    streamSays({{"TITLE", "First Singer - A Song"}});
+    expect(@"First Singer", @"what it plays");
+    select({selected});
+    expect(@"Selected", @"a selection meanwhile");
+    streamSays({{"TITLE", "First Singer - A Song"}});
+    staysAt(panel, page(@"Selected"), @"the same said again");
+    streamSays({{"TITLE", "Song"}, {"ARTIST", "Second Singer"}});
+    expect(@"Second Singer", @"its next track");
+    stop();
+    expect(@"Selected", @"the stream ends");
+    select({});
+
+    // Tags that are changed.
+    metadb_handle *wrong = by("Wrong");
+    player()->on_playback_new_track(wrong);
+    expect(@"Wrong", @"as it was");
+    wrong->known.tags.tags["ARTIST"] = {"Right"};
+    changed({one, two}, false);
+    changed({one, wrong}, true);
+    staysAt(panel, page(@"Wrong"), @"other tracks, and a change of titles only");
+    changed({one, wrong, two});
+    expect(@"Right", @"the playing track's");
+    wrong->known.tags.tags["ARTIST"] = {"Better"};
+    player()->on_playback_edited(wrong);
+    expect(@"Better", @"as the player says it");
+    select({selected});
+    expect(@"Selected", @"selected");
+    selected->known.tags.tags["ARTIST"] = {"Chosen"};
+    changed({selected});
+    expect(@"Chosen", @"the selected track's");
+
+    // A panel that is made in the middle of a track.
+    serve(@{});
+    NSViewController *late = newPanel();
+    same(shown(late), kNothing, @"nothing is looked up while it is made");
+    shows(late, page(@"Chosen"), @"but right after");
+    select({});
+    stop();
+    shows(panel, kNothing, @"the end");
+}
+
+/// The ID in the tags goes to the services.
+static void testArtistId() {
+    NSViewController *panel = newPanel();
+    serve(@{@"fanarttv": fanart(@"tagged.jpg")});
+    player()->on_playback_new_track(track({{"ARTIST", "Tagged"}, {"MusicBrainz Artist Id", kId.UTF8String}}));
+    shows(panel, @"Tagged | No biography available. |  | strip tagged.jpg", @"MusicBrainz knows nobody of that name");
+    stop();
+    shows(panel, kNothing, @"stopped");
 }
 
 static void testFailures() {
@@ -299,40 +377,56 @@ static void testFailures() {
     serve(@{@"lastfm": @{@"hold": @YES}});
     player()->on_playback_new_track(by("Loud Mountain"));
     shows(panel, @"loading: Loading biography for Loud Mountain...", @"while it loads");
-    waitUntil(^BOOL { return asked().length > 0; }, @"the request");
+    waitUntil(^BOOL { return [asked() isEqual:@"audiodb deezer id lastfm"]; }, @"the requests");
     serve(@{@"lastfm": kFailed});
+    setOnline(NO);
     answerHeld();
-    NSString *failed = @"error: Unable to load biography / Check your internet connection and try again.";
-    shows(panel, failed, @"no answer");
+    NSString *offline = @"error: You're offline. Nothing is saved for Loud Mountain yet.";
+    shows(panel, offline, @"no answer");
     player()->on_playback_new_track(by("Loud Mountain"));
-    staysAt(panel, failed, @"the same artist isn't looked up again");
+    staysAt(panel, offline, @"the same artist isn't looked up again");
     same(asked(), @"lastfm", @"asked once");
 
     serve(services(@"Loud Mountain", @"Loud songs."));
     [[viewOf(panel, @"BiographyErrorView") valueForKey:@"retryButton"] performClick:nil];
-    same(shown(panel), @"loading: Loading biography for Loud Mountain...", @"Retry loads at once");
-    NSString *whole = @"Loud Mountain | Loud songs. | Source: Last.fm | strip Loud Mountain.jpg";
-    shows(panel, whole, @"after Retry");
+    same(shown(panel), @"loading: Loading biography for Loud Mountain...", @"Try Again loads at once");
+    NSString *whole = @"Loud Mountain | Loud songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip Loud Mountain.jpg";
+    shows(panel, whole, @"after Try Again");
+    waitUntil(^BOOL { return [asked() isEqual:@"audiodb audiodb deezer fanarttv id lastfm links"]; }, @"everybody is asked again");
+    pause_(0.3);
 
-    // An old entry, which looks like a new one.
+    // What is old, without a network.
     stop();
     shows(panel, kNothing, @"stopped");
-    execute(@"UPDATE artists SET cached_at = 1600000000 WHERE artist_name = 'loud mountain'");
-    serve(@{@"lastfm": kFailed});
+    execute(@"UPDATE facts SET checked_at = checked_at - 8 * 24 * 3600");
+    serve(@{@"lastfm": kFailed, @"fanarttv": kFailed});
     player()->on_playback_new_track(by("Loud Mountain"));
-    shows(panel, whole, @"an old entry if Last.fm fails");
-    same(asked(), @"lastfm", @"the gallery of today will do");
+    waitUntil(^BOOL { return [shown(panel) hasPrefix:@"Loud Mountain\nSaved on "]; }, @"says that it is old");
+    // The pictures are looked for once it is known who the artist is.
+    waitUntil(^BOOL { return [shown(panel) hasSuffix:@" | Loud songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip Loud Mountain.jpg"]; }, @"but shows");
+
+    // It returns.
+    serve(services(@"Loud Mountain", @"New songs."));
+    setOnline(YES);
+    shows(panel, @"Loud Mountain | New songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip Loud Mountain.jpg", @"without a click");
+
+    NSDictionary *allFail = @{@"lastfm": kFailed, @"id": kFailed, @"audiodb": kFailed, @"deezer": kFailed};
+    serve(allFail);
+    player()->on_playback_new_track(by("Busy One"));
+    shows(panel, @"empty: The services are busy. Trying again soon.", @"with a network");
 
     // No pictures.
-    serve(@{@"lastfm": lastFm(@"Plain One", @"", @"Plain songs."), @"id": kFailed, @"audiodb": kFailed, @"deezer": @{@"failure": @(-1004)}});
+    NSMutableDictionary *some = [allFail mutableCopy];
+    some[@"lastfm"] = lastFm(@"Plain One", @"", @"Plain songs.");
+    serve(some);
     player()->on_playback_new_track(by("Plain One"));
-    shows(panel, @"Plain One | Plain songs. | Source: Last.fm | no strip", @"the strip goes if no source answers");
-    serve(@{@"lastfm": lastFm(@"Bare One", kId, @"Bare songs."), @"deezer": @{@"body": @R"({"data": []})"}});
+    shows(panel, @"Plain One\nMatched by name only | Plain songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | no strip", @"the strip goes if no source answers");
+    serve(@{@"lastfm": lastFm(@"Bare One", kId, @"Bare songs."), @"id": onlyOne(@"Bare One")});
     player()->on_playback_new_track(by("Bare One"));
-    shows(panel, @"Bare One | Bare songs. | Source: Last.fm | no strip", @"and if they have none");
-    serve(@{@"lastfm": lastFm(@"Slow One", kId, @"Slow songs."), @"fanarttv": @{@"hold": @YES}});
+    shows(panel, @"Bare One | Bare songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | no strip", @"and if they have none");
+    serve(@{@"lastfm": lastFm(@"Slow One", kId, @"Slow songs."), @"id": onlyOne(@"Slow One"), @"fanarttv": @{@"hold": @YES}});
     player()->on_playback_new_track(by("Slow One"));
-    shows(panel, @"Slow One | Slow songs. | Source: Last.fm | strip loads", @"while the pictures load");
+    shows(panel, @"Slow One | Slow songs. | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip loads", @"while the pictures load");
     stop();
     shows(panel, kNothing, @"stopped while they load");
 }
@@ -341,8 +435,8 @@ static void testChanges() {
     NSViewController *panel = newPanel();
     serve(@{@"lastfm": lastFm(@"Last", @"", @"")});
     for (const char *artist : {"First", "Second", "Third", "Last"}) player()->on_playback_new_track(by(artist));
-    shows(panel, @"empty: No biography found for Last", @"of quick changes only the last");
-    same(asked(), @"id lastfm", @"is looked up");
+    shows(panel, @"empty: Nothing found for Last", @"of quick changes only the last");
+    same(asked(), @"audiodb deezer id lastfm", @"is looked up");
 
     // Another artist while the first one's answer is out.
     serve(@{@"lastfm": @{@"hold": @YES}});
@@ -351,9 +445,9 @@ static void testChanges() {
     waitUntil(^BOOL { return asked().length > 0; }, @"its request");
     serve(@{@"lastfm": lastFm(@"After", @"", @"")});
     player()->on_playback_new_track(by("After"));
-    shows(panel, @"empty: No biography found for After", @"the second");
+    shows(panel, @"empty: Nothing found for After", @"the second");
     answerHeld();
-    staysAt(panel, @"empty: No biography found for After", @"the first one's answer doesn't come");
+    staysAt(panel, @"empty: Nothing found for After", @"the first one's answer doesn't come");
 
     // Stopped while waiting, and while loading.
     player()->on_playback_new_track(by("Never"));
@@ -372,50 +466,47 @@ static void testChanges() {
     staysAt(panel, kNothing, @"what comes later isn't shown");
 }
 
-static void testKnownFaults() {
+static void testTwoPanels() {
     NSViewController *panel = newPanel();
-    serve(@{@"lastfm": lastFm(@"x", @"", @"")});
+    serve(@{});
     player()->on_playback_new_track(by("Here"));
-    shows(panel, @"empty: No biography found for Here", @"an artist");
+    shows(panel, @"empty: Nothing found for Here", @"an artist");
     player()->on_playback_new_track(by("There"));
     player()->on_playback_new_track(by("Here"));
-    shows(panel, @"empty: No biography found for There", @"known fault: there and back at once ends there");
+    staysAt(panel, @"empty: Nothing found for Here", @"there and back at once");
+    same(asked(), @"audiodb deezer id lastfm", @"and nothing more is asked");
 
-    // Two panels share one lookup.
+    // They share one lookup.
     @autoreleasepool {
         NSViewController *second = newPanel();
-        serve(@{@"lastfm": lastFm(@"Both", @"", @"")});
+        serve(services(@"Both", @"x"));
         player()->on_playback_new_track(by("Both"));
-        shows(second, @"empty: No biography found for Both", @"the panel that asked last");
-        staysAt(panel, @"loading: Loading biography for Both...", @"known fault: the one before keeps loading");
-        player()->on_playback_new_track(by("Both"));
-        staysAt(panel, @"loading: Loading biography for Both...", @"known fault: choosing the artist again doesn't help");
+        NSString *both = @"Both | x | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip Both.jpg";
+        shows(second, both, @"one panel");
+        shows(panel, both, @"and the other");
+        waitUntil(^BOOL { return [asked() isEqual:@"audiodb audiodb deezer fanarttv id lastfm links"]; }, @"everybody is asked once");
         stop();
-        shows(panel, kNothing, @"a stop does");
+        shows(panel, kNothing, @"stopped");
 
         serve(@{@"lastfm": @{@"hold": @YES}});
         player()->on_playback_new_track(by("Closing"));
         shows(second, @"loading: Loading biography for Closing...", @"both load");
-        waitUntil(^BOOL { return asked().length > 0; }, @"the request");
+        waitUntil(^BOOL { return [asked() isEqual:@"audiodb deezer id lastfm"]; }, @"the requests");
         second = nil;
     }
+    serve(@{@"lastfm": lastFm(@"Closing", @"", @"y")});
     answerHeld();
-    staysAt(panel, @"loading: Loading biography for Closing...", @"a panel that is closed takes the lookup along");
+    shows(panel, @"Closing | y | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | no strip", @"one that is closed leaves the other's lookup");
     stop();
     shows(panel, kNothing, @"stopped");
 
-    // The pictures' lookup goes on after a stop, and its end reaches the strip behind the empty panel.
-    serve(@{@"lastfm": lastFm(@"Outlived", kId, @"x"), @"fanarttv": @{@"hold": @YES}});
+    // A stop ends the lookup of the pictures too.
+    serve(@{@"lastfm": lastFm(@"Outlived", kId, @"x"), @"id": onlyOne(@"Outlived"), @"fanarttv": @{@"hold": @YES}});
     player()->on_playback_new_track(by("Outlived"));
-    shows(panel, @"Outlived | x | Source: Last.fm | strip loads", @"the pictures load");
-    waitUntil(^BOOL { return [asked() isEqual:@"audiodb deezer fanarttv lastfm"]; }, @"their requests");
+    shows(panel, @"Outlived | x | Text: Last.fm \u00B7 powered by AudioScrobbler and Last.fm | strip loads", @"the pictures load");
     stop();
     shows(panel, kNothing, @"stopped");
-    serve(@{@"fanarttv": fanart(@"late.jpg")});
-    answerHeld();
-    NSView *content = viewOf(panel, @"BiographyContentView");
-    waitUntil(^BOOL { return [stripOf(content) isEqual:@"strip late.jpg"]; }, @"known fault: the pictures of an artist who is gone");
-    same(shown(panel), kNothing, @"but nobody sees it");
+    waitUntil(^BOOL { @synchronized (LocalProtocol.class) { return g_held.count == 0; } }, @"their request is stopped");
 }
 
 static void testClosedPanel() {
@@ -448,10 +539,12 @@ int main() {
         @autoreleasepool { testServices(); }
         @autoreleasepool { testExceptions(); }
         @autoreleasepool { testOneArtist(); }
+        @autoreleasepool { testTexts(); }
         @autoreleasepool { testTracks(); }
+        @autoreleasepool { testArtistId(); }
         @autoreleasepool { testFailures(); }
         @autoreleasepool { testChanges(); }
-        @autoreleasepool { testKnownFaults(); }
+        @autoreleasepool { testTwoPanels(); }
         @autoreleasepool { testClosedPanel(); }
         [NSFileManager.defaultManager removeItemAtPath:g_folder error:nil];
         printf("%s: %d checks, %d failures\n", g_failures == 0 ? "TESTS PASSED" : "TESTS FAILED", g_checks, g_failures);

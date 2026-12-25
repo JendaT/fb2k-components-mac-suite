@@ -1,18 +1,21 @@
 #include "biography/PanelLayout.h"
+#include <algorithm>
 JL_COMPONENT_BEGIN(biography)
 namespace {
-constexpr double kBarMargin = 8, kBarSide = 12, kRowGap = 4, kSourceRowHeight = 14, kTextMargin = 12;
+constexpr double kBarMargin = 8, kBarSide = 12, kRowGap = 4, kLeastCreditHeight = 14, kLeastCreditWidth = 60, kTextMargin = 12;
 }
 
-double bottomBarHeight(bool source, bool tags) {
+double creditWidth(double width) { return std::max(kLeastCreditWidth, width - 2 * kBarSide); }
+
+double bottomBarHeight(std::optional<double> credit, bool tags) {
     double h = kBarMargin;
-    if (source) h += kSourceRowHeight + kRowGap;
+    if (credit) h += std::max(kLeastCreditHeight, *credit) + kRowGap;
     if (tags) h += kTagRowHeight + kRowGap;
     return h + kBarMargin;
 }
 
-PanelLayout panelLayout(Size area, bool source, bool tags, double galleryHeight) {
-    const double bar = bottomBarHeight(source, tags);
+PanelLayout panelLayout(Size area, std::optional<double> credit, bool tags, double galleryHeight) {
+    const double bar = bottomBarHeight(credit, tags);
     return {
         .bottomBar = {0, 0, area.w, bar},
         .gallery = {0, area.h - galleryHeight, area.w, galleryHeight},
@@ -21,13 +24,13 @@ PanelLayout panelLayout(Size area, bool source, bool tags, double galleryHeight)
     };
 }
 
-BottomBarLayout bottomBarLayout(Size bar, std::optional<double> sourceHeight, bool tags) {
+BottomBarLayout bottomBarLayout(Size bar, std::optional<double> credit, bool tags) {
     BottomBarLayout out;
     const double width = bar.w - 2 * kBarSide;
     double y = bar.h - kBarMargin;
-    if (sourceHeight) {
-        y -= *sourceHeight;
-        out.source = Rect{kBarSide, y, width, *sourceHeight};
+    if (credit) {
+        y -= *credit;
+        out.credit = Rect{kBarSide, y, width, *credit};
         y -= kRowGap;
     }
     if (tags) out.tags = Rect{kBarSide, y - kTagRowHeight, width, kTagRowHeight};

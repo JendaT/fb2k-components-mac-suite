@@ -43,10 +43,6 @@ Each one is moved as it is, with a test that records it where the last column na
 | Spectrogram | `SpectrogramColormaps.h` | A stored map number of 23 or more draws Inferno but reads its sRGB numbers as Display P3 | `SpectrogramColormapsTests.cpp` |
 | Spectrogram | `SpectrogramEngine.cpp`, `configure` | A lowest frequency below 5 Hz is raised to 5 in the picture but not on the axis | `SpectrogramEngineTests.cpp` |
 | Biography | `panelLayout` | If the panel is lower than its bar and pictures together, the text covers both | `LayoutTests.cpp` |
-| Biography | `ArtistGalleryView.mm` | Thumbnails out of view never load, and a late one lands in the next artist's strip | `ViewLayoutTests.mm` |
-| Biography | `LightboxWindowController.mm` | The window can't become key, so arrow keys and Escape shouldn't reach it | `ViewLayoutTests.mm` |
-| Biography | `AudioDbClient`, `WikipediaBioClient` | `&` in an artist's name and `/` in a title aren't escaped | `requests.json` |
-| Biography | `LastFmParsing.mm` | Text that holds only markup becomes an empty biography, so the summary isn't shown | `requests.json` |
 | Cloud Streamer | `buildTracklistQuery` | `"` and `\` in user or slug aren't escaped | `MixcloudParserTests.mm` |
 | Cloud Streamer | `isValidYtDlpBinary` | The allowed folders are a text prefix: `/opt/homebrew/bin/../../../usr/bin/true` passes | `YtDlpWrapperTests.mm` |
 | Cloud Streamer | CUE sheet | A negative start time gives `0-1:0-1:0-37` | `CueSheetTests.cpp` |
@@ -96,13 +92,6 @@ Each one is moved as it is, with a test that records it where the last column na
 | Album Art | `MusicBrainz` | If the clock is set back before a lookup, it waits until the clock has caught up plus up to 1 s, at most 30 s. If it is set back during the wait, the 30 s limit moves too, and the wait grows by as much | `MusicBrainzTests`, `clockSetBack`, `clockSetBackALittle`, `clockSetBackDuringTheWait` |
 | Album Art | `MusicBrainz` | A new lookup revives a cancelled one that is still waiting; it goes out and uses a turn | `MusicBrainzTests`, `cancelAndNewLookup` |
 | Album Art | Deezer query | A `"` followed by a combining mark stays and ends the quoted value early | `sources.json`, queries |
-| Biography | `BiographyFetcher.mm` | A lookup cancelled at MusicBrainz or Wikipedia is stored as finished; ID or text stay missing for 7 days | `RecordedBehaviourTests.mm` |
-| Biography | `isMusicBrainzId` | Accepts a line break at the end | `ParserTests.cpp` |
-| Biography | `deezerImage` | An empty `picture_xl` hides the smaller pictures | `ParserTests.cpp` |
-| Biography | `BiographyStore.cpp` | Once the database is over 100 MB, 500 rows are deleted at once | `BiographyStoreTests.cpp` |
-| Biography | `BiographyLookup.cpp` | If a service fails or the lookup is cancelled after Last.fm has answered, the incomplete biography is kept as fresh for a week | `BiographyLookupTests.cpp`, `LookupTests.mm` |
-| Biography | `BiographyLookup.cpp` | Every Last.fm error, an unknown artist included, is shown as a network fault | `BiographyLookupTests.cpp` |
-| Biography | `GalleryLookup.cpp` | If all sources fail and only Last.fm's picture steps in, that gallery is kept for a day | `GalleryLookupTests.cpp` |
 | Effects DSP | IIR Filter popup | A stored filter type outside 0 to 11 shows as empty and is sent as -1 as soon as any other row changes. Both values pass audio through | `EffectSettingsTests` |
 | Effects DSP | Phaser popup | 2.5 stages shows "2" but sends 3 | `EffectSettingsTests` |
 | Effects DSP | all popups | Pressing Return in an unedited field replaces the exact value with the rounded text | `settings.txt` |

@@ -1,7 +1,6 @@
 JLSuiteLaunch
 biography_init
 biography_play_callback
-biography_playlist_callback
 biography_ui_element
 componentversion_myimpl
 jl_info_preferences_page
