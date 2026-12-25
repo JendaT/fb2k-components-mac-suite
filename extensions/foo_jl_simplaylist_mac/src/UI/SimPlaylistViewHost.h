@@ -13,8 +13,8 @@
 #import "SimPlaylistView+Links.h"
 #import "SimPlaylistView+ListParts.h"
 #import "SimPlaylistView+Styles.h"
+#import "SimPlaylistRowPainter.h"
 #import "SimPlaylistViewDrawing.h"
-#import "../Core/ColumnDefinition.h"
 #import "../Core/GroupLists.h"
 #import "../Core/PlaylistLayoutModel.h"
 #import "../Core/PlaylistSelectionModel.h"
@@ -84,16 +84,9 @@ public:
 
     // --- TagEditSession.h ---
     jl::Size documentSize() const override { return jl::size(view_.bounds.size); }
-    columns::Columns shownColumns() const override { return coreColumns(inRows() ? [view_ rows_shownColumns] : view_.columns); }
-    int64_t columnAt(jl::Point at, int64_t index) const override {
-        return inRows() ? [view_ rows_columnAtX:at.x index:(NSInteger)index] : [view_ columnAtX:at.x];
-    }
-    TextCellPlace textAt(const TextPlace &place) const override {
-        NSString *value = nil;
-        const TextCell cell = inRows() ? [view_ rows_cellForIndex:(NSInteger)place.index place:place.place text:&value]
-                                       : [view_ cellForIndex:(NSInteger)place.index column:place.place text:&value];
-        return {jl::rect(cell.cell), jl::rect(cell.text), drawing::alignOf(cell.alignment), jl::str(value)};
-    }
+    columns::Columns shownColumns() const override { return shownColumnsOf(view_); }
+    int64_t columnAt(jl::Point at, int64_t index) const override { return ViewTexts(view_).places.columnAt(at, index); }
+    TextCellPlace textAt(const TextPlace &place) const override { return ViewTexts(view_).places.textAt(place); }
     void askForTag(const std::string &columnId, const std::string &pattern, int64_t index, uint64_t serial) override {
         [view_ edit_askForColumn:jl::ns(columnId) pattern:jl::ns(pattern) index:(NSInteger)index serial:serial];
     }
@@ -120,9 +113,7 @@ public:
         }
         return out;
     }
-    jl::Rect headingBox(int64_t group) const override {
-        return jl::rect(inRows() ? [view_ rows_headingTextRectForGroup:(NSInteger)group] : [view_ headingTextRectForGroup:(NSInteger)group]);
-    }
+    jl::Rect headingBox(int64_t group) const override { return ViewTexts(view_).places.headingBox(group); }
 
     bool linksLive() override { return [view_.delegate playlistViewLinksLive:view_]; }
     std::string linkKey(BrowserLinks::LinkKind kind, int64_t index) override {

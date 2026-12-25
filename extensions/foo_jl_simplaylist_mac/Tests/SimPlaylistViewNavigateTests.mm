@@ -1063,6 +1063,12 @@ void testWhatCancels() {
              [in.view() pendingLinkSawEvent:flags(NSEventModifierFlagCommand)];
          }, true},
         {"Caps Lock", ^(const LinkHost &in) { [in.view() pendingLinkSawEvent:flags(NSEventModifierFlagCapsLock)]; }, false},
+        {"a button and a key let go", ^(const LinkHost &in) {
+             [in.view() pendingLinkSawEvent:in.mouse(NSEventTypeLeftMouseUp, NSZeroPoint, NSEventModifierFlagCommand)];
+             [in.view() pendingLinkSawEvent:[NSEvent keyEventWithType:NSEventTypeKeyUp location:NSZeroPoint modifierFlags:0
+                                                            timestamp:kUp windowNumber:0 context:nil characters:@"x"
+                                          charactersIgnoringModifiers:@"x" isARepeat:NO keyCode:7]];
+         }, false},
         {"the focus lost", ^(const LinkHost &in) { [in.view() resignFirstResponder]; }, true},
         {"the playlist changed", ^(const LinkHost &in) { [in.view() cancelPendingLink]; }, true},
         {"links off", ^(const LinkHost &in) { in.view().linksOffered = NO; }, true},

@@ -109,11 +109,6 @@ inline NSTextAlignment alignmentOf(jl::Align align) {
     return align == jl::Align::Centre ? NSTextAlignmentCenter : align == jl::Align::Right ? NSTextAlignmentRight : NSTextAlignmentLeft;
 }
 
-// Where a one-line text of that size is drawn in its cell, which cuts it: a link is this, not the cell's empty part (K6).
-inline NSRect textRectInCell(NSSize size, NSRect cell, NSTextAlignment alignment) {
-    return jl::cg(textBox(size.width, jl::rect(cell), alignOf(alignment)));
-}
-
 // These attributes, underlined: a link under the mouse.
 inline NSDictionary *underlined(NSDictionary *attrs) {
     NSMutableDictionary *with = [attrs mutableCopy];
@@ -136,8 +131,8 @@ inline NSAttributedString *underlined(NSAttributedString *text, NSRange part) {
     return with;
 }
 
-// Where parts of a one-line text are drawn in its cell (S48), a rect a range, as textRectInCell has the whole: partBoxes of
-// what CoreText measures.
+// Where parts of a one-line text are drawn in its cell (S48), a rect a range: partBoxes of what
+// CoreText measures.
 inline std::vector<NSRect> partRects(NSString *text, NSFont *font, const std::vector<NSRange> &ranges, NSRect cell,
                                      NSTextAlignment alignment) {
     std::vector<NSRect> out(ranges.size(), NSZeroRect);

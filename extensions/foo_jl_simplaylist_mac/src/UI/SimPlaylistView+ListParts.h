@@ -24,6 +24,7 @@
 JL_COMPONENT_BEGIN(simplaylist)
 struct PaintHeading;
 struct PaintRow;
+struct PaintState;
 struct PaintWash;
 JL_COMPONENT_END
 namespace simplaylist { class RowPainter; }
@@ -36,6 +37,8 @@ NS_ASSUME_NONNULL_BEGIN
 @interface SimPlaylistView (ListParts)
 
 // Drawing.
+// The view as it is now.
+- (simplaylist::PaintState)paintState;
 // A row of the plan. painter: the draw's.
 - (void)drawRow:(const simplaylist::PaintRow &)row with:(simplaylist::RowPainter &)painter;
 - (void)drawWash:(const simplaylist::PaintWash &)wash cover:(nullable NSImage *)cover inRect:(NSRect)dirtyRect;
@@ -57,7 +60,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable NSArray<NSString *> *)columnValuesForIndex:(NSInteger)playlistIndex;
 
 // A List cell and its text's place (S47), its playing mark included, and what the column holds; the same place alone; where
-// a List group's heading is, in any header style; and the column at an x, -1 for none (K6). Empty rects for no text.
+// a group's heading is, in any header style. Empty rects for no text.
 - (simplaylist::TextCell)cellForIndex:(NSInteger)playlistIndex
                               column:(NSInteger)column
                                 text:(NSString *_Nullable *_Nullable)value;
@@ -68,7 +71,8 @@ NS_ASSUME_NONNULL_BEGIN
                                       column:(NSInteger)column
                                       ranges:(const std::vector<NSRange> &)ranges;
 - (NSRect)headingTextRectForGroup:(NSInteger)groupIndex;
-- (NSInteger)columnAtX:(CGFloat)x;
+// A heading's text as drawn, on one line, or under a cover in that room.
+- (NSSize)headingSizeForGroup:(NSInteger)groupIndex inRoom:(NSSize)room;
 
 // Art.
 // Device pixels per point for a cover: the window's backing scale, 1 with no window.

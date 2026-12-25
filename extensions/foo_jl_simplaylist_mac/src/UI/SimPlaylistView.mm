@@ -882,7 +882,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
 - (void)drawPlanInRect:(NSRect)dirtyRect {
     simplaylist::ViewPaintSource source(self);
     const simplaylist::columns::Columns shown =
-        coreColumns(_displayStyle == simplaylist::kDisplayStyleRows ? [self rows_shownColumns] : _columns);
+        simplaylist::shownColumnsOf(self);
     const simplaylist::GridLayout *grid = _displayStyle == simplaylist::kDisplayStyleGrid ? [self grid_layout] : nullptr;
     const simplaylist::RowPaintPlan plan =
         simplaylist::rowPaintPlan(_layout.model, grid, _selection.model, _links, shown, [self paintState], source,
@@ -955,27 +955,20 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     return [self headerAttributedStringForGroup:groupIndex titleAttrs:attrs];
 }
 
-// Where a List group's heading is drawn, in any header style: the text alone, its lines under the cover in style 3. Empty
-// for a group with none.
 - (NSRect)headingTextRectForGroup:(NSInteger)groupIndex {
-    if (groupIndex < 0 || groupIndex >= (NSInteger)_groupHeaders.count || ![_layout isGroupDetected:groupIndex]) {
-        return NSZeroRect;
+    return jl::cg(simplaylist::ViewTexts(self).places.headingBox(groupIndex));
+}
+
+- (NSSize)headingSizeForGroup:(NSInteger)groupIndex inRoom:(NSSize)room {
+    if (groupIndex < 0 || groupIndex >= (NSInteger)_groupHeaders.count) return NSZeroSize;
+    if (room.width > 0) {
+        return [[self inlineHeadingForGroup:groupIndex]
+                   boundingRectWithSize:room
+                                options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingTruncatesLastVisibleLine
+                                context:nil].size;
     }
-    const simplaylist::ListGeometry geometry = [self listGeometry];
-    if (!geometry.headingUnderCover()) {
-        const NSInteger row = [self rowForGroupHeader:groupIndex];
-        if (![self isRowGroupHeader:row]) return NSZeroRect;
-        return jl::cg(simplaylist::headingBox(jl::size([self headingForGroup:groupIndex].size),
-                                              geometry.headingRow(geometry.rowBox(row)), geometry.headingLeft(groupIndex)));
-    }
-    const jl::Rect lines = geometry.captionBox(geometry.artPlace(groupIndex));
-    if (lines.empty()) return NSZeroRect;
-    const NSSize drawn = [[self inlineHeadingForGroup:groupIndex]
-                             boundingRectWithSize:jl::cg(lines).size
-                                          options:NSStringDrawingUsesLineFragmentOrigin |
-                                                  NSStringDrawingTruncatesLastVisibleLine
-                                          context:nil].size;
-    return jl::cg(simplaylist::captionTextBox(jl::size(drawn), lines));
+    return _displayStyle == simplaylist::kDisplayStyleRows ? [self rows_headingForGroup:groupIndex].size
+                                                           : [self headingForGroup:groupIndex].size;
 }
 
 - (NSAttributedString *)inlineHeadingForGroup:(NSInteger)groupIndex {
@@ -1092,64 +1085,10 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     return columnValues;
 }
 
-// A row's fonts, made once a row.
-struct CellFonts {
-    NSFont *faces[3];  // by CellFace
-    explicit CellFonts(NSInteger displaySize) {
-        using simplaylist::CellFace;
-        for (const CellFace face : {CellFace::Row, CellFace::Title, CellFace::Digits}) {
-            faces[(size_t)face] = jl::font(simplaylist::faceFont(face, displaySize));
-        }
-    }
-    CGFloat textHeight() const {
-        NSFont *row = faces[(size_t)simplaylist::CellFace::Row];
-        return simplaylist::cellTextHeight({.ascent = row.ascender, .descent = -row.descender});
-    }
-    NSFont *of(ColumnDefinition *column) const {
-        return faces[(size_t)simplaylist::cellFace((simplaylist::columns::Presentation)column.presentation)];
-    }
-};
-
-static NSTextAlignment textAlignmentOf(ColumnAlignment alignment) {
-    switch (alignment) {
-        case ColumnAlignmentCenter: return NSTextAlignmentCenter;
-        case ColumnAlignmentRight: return NSTextAlignmentRight;
-        default: return NSTextAlignmentLeft;
-    }
-}
-
-// The mark before the first column's text: the playing row's, or the echo's (W17), which the playing row wins over.
-- (NSString *)firstColumnMarkForIndex:(NSInteger)playlistIndex {
-    return jl::ns(simplaylist::markText(simplaylist::rowMark(playlistIndex, _playingIndex, _echoIndex)));
-}
-
-- (NSInteger)columnAtX:(CGFloat)x {
-    return (NSInteger)[self listGeometry].columnAt([self columnWidths], x);
-}
-
-// A List cell and where its text is drawn, its mark included, and *value what the column holds.
 - (simplaylist::TextCell)cellForIndex:(NSInteger)playlistIndex
                               column:(NSInteger)column
                                 text:(NSString *_Nullable *_Nullable)value {
-    simplaylist::TextCell out;
-    const NSInteger row = [self rowForPlaylistIndex:playlistIndex];
-    if (row < 0 || column < 0 || column >= (NSInteger)_columns.count) return out;
-    const simplaylist::ListGeometry geometry = [self listGeometry];
-    ColumnDefinition *definition = _columns[(NSUInteger)column];
-    const CellFonts fonts(_displaySize);
-    const double x = geometry.columnX([self columnWidths], (size_t)column);
-    out.cell = jl::cg(geometry.cellBox(jl::rect([self rectForRow:row]), x, definition.width, fonts.textHeight()));
-    out.font = fonts.of(definition);
-    out.alignment = textAlignmentOf(definition.alignment);
-    NSArray<NSString *> *values = [self columnValuesForIndex:playlistIndex];
-    if (column >= (NSInteger)values.count) return out;
-    NSString *text = values[(NSUInteger)column];
-    if (value) *value = text;
-    if (text.length == 0) return out;
-    if (column == 0) text = [[self firstColumnMarkForIndex:playlistIndex] stringByAppendingString:text];
-    const NSSize drawn = [text sizeWithAttributes:@{NSFontAttributeName: out.font}];
-    out.text = simplaylist::drawing::textRectInCell(drawn, out.cell, out.alignment);
-    return out;
+    return simplaylist::textCellOf(self, {playlistIndex, (int)column}, value);
 }
 
 - (NSRect)cellTextRectForIndex:(NSInteger)playlistIndex column:(NSInteger)column text:(NSString *_Nullable *_Nullable)value {
@@ -1159,13 +1098,7 @@ static NSTextAlignment textAlignmentOf(ColumnAlignment alignment) {
 - (std::vector<NSRect>)cellPartRectsForIndex:(NSInteger)playlistIndex
                                       column:(NSInteger)column
                                       ranges:(const std::vector<NSRange> &)ranges {
-    NSString *text = nil;
-    const simplaylist::TextCell cell = [self cellForIndex:playlistIndex column:column text:&text];
-    if (text.length == 0) return std::vector<NSRect>(ranges.size(), NSZeroRect);
-    NSString *mark = column == 0 ? [self firstColumnMarkForIndex:playlistIndex] : @"";
-    std::vector<NSRange> drawn = ranges;
-    for (NSRange &range : drawn) range.location += mark.length;
-    return simplaylist::drawing::partRects([mark stringByAppendingString:text], cell.font, drawn, cell.cell, cell.alignment);
+    return simplaylist::partRectsOf(self, {playlistIndex, (int)column}, ranges);
 }
 
 // The groups from one height to another. Out of the rows on either side means up to that end.

@@ -45,9 +45,10 @@ public:
     virtual bool isHitAt(Point inWindow) const = 0;  // no other view is over it
     virtual Point mouseNow(Point last) const = 0;    // last: if the host can't tell
 
-    // Where parts of that text's value are drawn (partBoxes in ListPaintRules.h), empty for one out of sight.
+    // Where parts of that text's value are drawn, empty for one out of sight: partBoxes (ListPaintRules.h) of what the host
+    // measures in TextPlaces.h's place, a mark before the value included.
     virtual std::vector<Rect> partsAt(const TextPlace &place, const std::string &value, const std::vector<text::Match> &parts) const = 0;
-    virtual Rect headingBox(int64_t group) const = 0;   // empty for a group without a heading
+    virtual Rect headingBox(int64_t group) const = 0;   // TextPlaces.h's; empty for a group without a heading
 
     // --- What the panel knows ---
     virtual bool linksLive() = 0;

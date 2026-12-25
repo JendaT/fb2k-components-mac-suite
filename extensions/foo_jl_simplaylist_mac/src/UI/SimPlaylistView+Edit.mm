@@ -191,10 +191,7 @@ constexpr CGFloat kFieldPadding = 2;  // over and under the text, as TagEditSess
 
 - (void)edit_open:(SimPlaylistTagEdit *)edit at:(TextPlace)place {
     [self edit_cancel];
-    const NSInteger index = (NSInteger)place.index;
-    const TextCell cell = self.displayStyle == simplaylist::kDisplayStyleRows
-                              ? [self rows_cellForIndex:index place:place.place text:nil]
-                              : [self cellForIndex:index column:place.place text:nil];
+    const TextCell cell = simplaylist::textCellOf(self, place, nil);
     if (NSIsEmptyRect(cell.cell)) return;
     SimPlaylistTagField *field = [[SimPlaylistTagField alloc] initWithFrame:NSZeroRect];
     field.font = cell.font;

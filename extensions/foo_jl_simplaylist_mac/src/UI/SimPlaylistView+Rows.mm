@@ -39,48 +39,7 @@
 namespace {
 
 namespace drawing = simplaylist::drawing;
-using simplaylist::RowsFace;
-using simplaylist::RowsTrack;
-using simplaylist::RowsTracks;
 using simplaylist::RowsViewModel;
-
-// Where the texts of a row are, for the hit tests: the same RowsTracks as the draw's.
-struct RowsText {
-    NSFont *fonts[3];  // by RowsFace
-    std::optional<RowsTracks> tracks;
-};
-
-RowsText rowsText(SimPlaylistView *view) {
-    RowsText text;
-    for (const RowsFace face : {RowsFace::Title, RowsFace::Artist, RowsFace::Digits}) {
-        text.fonts[(size_t)face] = jl::font(simplaylist::rowsFont(face, view.displaySize));
-    }
-    const auto height = [&](RowsFace face) { return simplaylist::textHeightOf(text.fonts[(size_t)face]); };
-    text.tracks.emplace([view rows_model].textLeft(), NSWidth(view.bounds), view.decorationGutterWidth > 0,
-                        coreColumns([view rows_shownColumns]), view.queueDisplayStyle,
-                        simplaylist::RowsLineHeights{height(RowsFace::Title), height(RowsFace::Artist), height(RowsFace::Digits)});
-    return text;
-}
-
-// A track's text for one shown column: empty where the data source gave none.
-NSString *rowsColumnValue(NSArray<NSString *> *values, size_t column) {
-    return 2 + column < values.count ? values[2 + column] : @"";
-}
-
-NSString *rowsArtist(NSArray<NSString *> *values) {
-    return values.count > 1 ? values[1] : @"";
-}
-
-// The width of the length's text where the band goes by it.
-CGFloat durationWidth(const RowsText &text, NSArray<NSString *> *values) {
-    if (!text.tracks->sizedToText()) return 0;
-    NSString *length = rowsColumnValue(values, 0);
-    return length.length > 0 ? [length sizeWithAttributes:@{NSFontAttributeName: text.fonts[(size_t)RowsFace::Digits]}].width : 0;
-}
-
-RowsTrack rowsTrack(const RowsText &text, NSRect rect, NSArray<NSString *> *values) {
-    return text.tracks->place(jl::rect(rect), rowsArtist(values).length > 0, durationWidth(text, values));
-}
 
 }  // namespace
 
@@ -113,53 +72,14 @@ RowsTrack rowsTrack(const RowsText &text, NSRect rect, NSArray<NSString *> *valu
     return [self headerAttributedStringForGroup:groupIndex titleAttrs:attrs];
 }
 
-- (NSRect)rows_headingLineInRect:(NSRect)rect model:(const RowsViewModel &)model {
-    return jl::cg(model.headingLine(jl::rect(rect), simplaylist::textHeightOf(drawing::albumFont(self.displaySize))));
-}
-
 - (NSRect)rows_headingTextRectForGroup:(NSInteger)groupIndex {
-    const RowsViewModel model = [self rows_model];
-    if (groupIndex >= (NSInteger)self.groupHeaders.count || !model.hasHeading(groupIndex)) return NSZeroRect;
-    const NSRect row = [self rectForRow:[self rowForGroupHeader:groupIndex]];
-    return drawing::textRectInCell([self rows_headingForGroup:groupIndex].size, [self rows_headingLineInRect:row model:model],
-                                   NSTextAlignmentLeft);
+    return [self headingTextRectForGroup:groupIndex];
 }
 
 - (simplaylist::TextCell)rows_cellForIndex:(NSInteger)playlistIndex
                                      place:(int)place
                                       text:(NSString *_Nullable *_Nullable)value {
-    simplaylist::TextCell out;
-    if (value) *value = @"";
-    const NSInteger row = [self rowForPlaylistIndex:playlistIndex];
-    NSArray<NSString *> *values = row >= 0 ? [self rows_textForIndex:playlistIndex] : nil;
-    if (!values) return out;
-    const RowsText text = rowsText(self);
-    const RowsTrack track = rowsTrack(text, [self rectForRow:row], values);
-    NSString *drawn = @"";
-    if (place >= 0) {
-        drawn = rowsColumnValue(values, (size_t)place);
-        if (value) *value = drawn;
-        for (const RowsTrack::Cell &cell : track.columns) {
-            if (cell.column != (size_t)place) continue;
-            const simplaylist::RowsColumn &column = text.tracks->columns()[cell.column];
-            out.font = text.fonts[(size_t)column.face];
-            out.cell = jl::cg(cell.line);
-            out.alignment = drawing::alignmentOf(column.align);
-        }
-    } else {
-        const bool title = place == BrowserLinks::kTitleLinePlace;
-        drawn = title ? values.firstObject ?: @"" : rowsArtist(values);
-        if (value) *value = drawn;
-        if (title && drawn.length > 0) {
-            const char *mark = simplaylist::markText(simplaylist::rowMark(playlistIndex, self.playingIndex, self.echoIndex));
-            drawn = [jl::ns(mark) stringByAppendingString:drawn];
-        }
-        out.font = text.fonts[(size_t)(title ? RowsFace::Title : RowsFace::Artist)];
-        out.cell = jl::cg(title ? track.title : track.artist);
-    }
-    if (drawn.length == 0 || NSIsEmptyRect(out.cell)) return out;
-    out.text = drawing::textRectInCell([drawn sizeWithAttributes:@{NSFontAttributeName: out.font}], out.cell, out.alignment);
-    return out;
+    return simplaylist::textCellOf(self, {playlistIndex, place}, value);
 }
 
 - (NSRect)rows_titleTextRectForIndex:(NSInteger)playlistIndex text:(NSString *_Nullable *_Nullable)title {
@@ -171,11 +91,7 @@ RowsTrack rowsTrack(const RowsText &text, NSRect rect, NSArray<NSString *> *valu
 }
 
 - (NSInteger)rows_columnAtX:(CGFloat)x index:(NSInteger)playlistIndex {
-    const NSInteger row = [self rowForPlaylistIndex:playlistIndex];
-    NSArray<NSString *> *values = row >= 0 ? [self rows_textForIndex:playlistIndex] : nil;
-    if (!values) return -1;
-    const RowsText text = rowsText(self);
-    return (NSInteger)text.tracks->columnAt(jl::rect([self rectForRow:row]), x, durationWidth(text, values));
+    return (NSInteger)simplaylist::ViewTexts(self).places.columnAt({x, 0}, playlistIndex);
 }
 
 - (NSRect)rows_columnTextRectForIndex:(NSInteger)playlistIndex
@@ -188,10 +104,7 @@ RowsTrack rowsTrack(const RowsText &text, NSRect rect, NSArray<NSString *> *valu
 - (std::vector<NSRect>)rows_columnPartRectsForIndex:(NSInteger)playlistIndex
                                              column:(NSInteger)column
                                              ranges:(const std::vector<NSRange> &)ranges {
-    if (column < 0) return std::vector<NSRect>(ranges.size(), NSZeroRect);
-    NSString *text = nil;
-    const simplaylist::TextCell cell = [self rows_cellForIndex:playlistIndex place:(int)column text:&text];
-    return drawing::partRects(text, cell.font, ranges, cell.cell, cell.alignment);
+    return simplaylist::partRectsOf(self, {playlistIndex, (int)column}, ranges);
 }
 
 - (NSArray<ColumnDefinition *> *)rows_shownColumns {
@@ -239,16 +152,23 @@ RowsTrack rowsTrack(const RowsText &text, NSRect rect, NSArray<NSString *> *valu
 }
 
 - (NSInteger)rows_probeColumnsDrawn {
-    return (NSInteger)rowsText(self).tracks->columnsShown();
+    simplaylist::ViewPaintSource source(self);
+    const simplaylist::PaintState state = [self paintState];
+    return (NSInteger)simplaylist::rowsTracks(simplaylist::rowsModel(self.layout.model, state), simplaylist::shownColumnsOf(self),
+                                              state, source).columnsShown();
 }
 
 // The slot as the plan has it.
 - (NSRect)rows_spl_probeIconSlotForRow:(NSInteger)row {
     const NSInteger index = [self playlistIndexForRow:row];
     if (index < 0) return NSZeroRect;
-    NSArray<NSString *> *values = [self.rowsTextCache objectForKey:@(index)];
-    if (!values) return NSZeroRect;
-    return jl::cg(rowsTrack(rowsText(self), [self rectForRow:row], values).icon.value_or(jl::Rect{}));
+    if (![self.rowsTextCache objectForKey:@(index)]) return NSZeroRect;
+    simplaylist::ViewPaintSource source(self);
+    source.hasTexts(index);
+    const simplaylist::PaintState state = [self paintState];
+    const simplaylist::RowsTracks tracks = simplaylist::rowsTracks(simplaylist::rowsModel(self.layout.model, state),
+                                                                   simplaylist::shownColumnsOf(self), state, source);
+    return jl::cg(simplaylist::rowsTrack(tracks, state, jl::rect([self rectForRow:row]), index, source).icon.value_or(jl::Rect{}));
 }
 #endif
 

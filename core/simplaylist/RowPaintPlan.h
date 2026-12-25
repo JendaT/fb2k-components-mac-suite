@@ -150,7 +150,8 @@ struct RowDecorationLook {
     bool struck = false;
 };
 
-// Asked while a plan is made: decorations ahead first, then row by row from above.
+// The view's texts and decorations, and their sizes. While a plan is made: decorations ahead first, then row by row from
+// above.
 class PaintSource {
 public:
     virtual ~PaintSource() = default;
@@ -159,8 +160,14 @@ public:
     virtual RowDecorationLook decoration(int64_t index) = 0;
     virtual bool hasTexts(int64_t index) = 0;             // may work them out. False: none now, asked again at the next draw
     virtual bool hasText(int64_t index, int place) = 0;   // after hasTexts, whether that one isn't empty
-    virtual double textWidth(int64_t index, int place, const Font &font) = 0;
+    // On one line. mark: markText goes before it and counts.
+    virtual double textWidth(int64_t index, int place, RowMark mark, const Font &font) = 0;
     virtual double textHeight(const Font &font) = 0;      // cellTextHeight
+
+    // Not for a plan, but for TextPlaces.h's hit tests.
+    virtual std::string text(int64_t index, int place) = 0;  // after hasTexts, without a mark
+    // A heading's with all its runs, on one line, or wrapped and cut in this much room, as under a cover.
+    virtual Size headingSize(int64_t group, const std::optional<Size> &room) = 0;
 };
 
 // grid: for that style alone. shown: the style's columns. visible: the viewport.

@@ -5,6 +5,8 @@
 
 #include "simplaylist/RowPaintPlan.h"
 
+#include "simplaylist/TextPlaces.h"
+
 #include <algorithm>
 #include <utility>
 
@@ -133,10 +135,7 @@ private:
     // MARK: Rows
 
     void rows() {
-        const RowsViewModel model(layout_, {.displaySize = s_.displaySize,
-                                            .view = s_.metrics.view,
-                                            .scale = s_.metrics.scale,
-                                            .albumColors = s_.metrics.albumColors});
+        const RowsViewModel model = rowsModel(layout_, s_);
         const ListGeometry &list = model.list();
         const RowSpan rows = list.rowsIn(dirty_.y, dirty_.bottom());
         if (s_.decorations) source_.prepareRows(list.withOverscan(rows));
@@ -151,11 +150,7 @@ private:
         for (const RowsFace face : {RowsFace::Title, RowsFace::Artist, RowsFace::Digits}) plan_.fonts.push_back(rowsFont(face, s_.displaySize));
         plan_.fonts.push_back(rowsIconFont(s_.displaySize));
         std::optional<RowsTracks> tracks;
-        if (!onlyCovers) {
-            tracks.emplace(model.textLeft(), s_.metrics.view.w, s_.metrics.gutter > 0, shown_, s_.queueStyle,
-                           RowsLineHeights{source_.textHeight(plan_.fonts[0]), source_.textHeight(plan_.fonts[1]),
-                                           source_.textHeight(plan_.fonts[2])});
-        }
+        if (!onlyCovers) tracks.emplace(rowsTracks(model, shown_, s_, source_));
         const double headingHeight = source_.textHeight(albumFont(s_.displaySize));
 
         for (int64_t row = rows.first; row <= rows.last; row++) {
@@ -192,9 +187,7 @@ private:
         const bool selected = isSelected(out.index);
         const int hovered = links_.hoveredPlace(out.index);
         const auto has = [&](int place) { return source_.hasText(out.index, place); };
-        const double length =
-            tracks.sizedToText() && has(0) ? source_.textWidth(out.index, 0, plan_.fonts[(size_t)RowsFace::Digits]) : 0;
-        const RowsTrack track = tracks.place(out.box, has(BrowserLinks::kArtistLinePlace), length);
+        const RowsTrack track = rowsTrack(tracks, s_, out.box, out.index, source_);
         if (look.icon && track.icon) out.icon = PaintIcon{*track.icon, 3, iconInk(look.iconRgba, selected), 0};
         const auto add = [&](int place, const Rect &line, RowsFace face, Align align, const Ink &ink) -> PaintText & {
             out.texts.push_back({.place = place, .line = line, .font = (size_t)face, .align = align, .ink = ink, .hovered = hovered == place});

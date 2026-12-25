@@ -38,6 +38,7 @@ struct TextCellPlace {
     std::string value;
 };
 
+// TextPlaces.h has columnAt and textAt.
 class TextHost : public ListHost {
 public:
     virtual Size documentSize() const = 0;
