@@ -201,7 +201,8 @@ static void WritePendingTracks(NSArray* toSave, NSString* path) {
 
 - (void)debouncedSave {
     dispatch_async(dispatch_get_main_queue(), ^{
-        [self.saveDebouncTimer invalidate];
+        // Not restarted: while a long queue drains, changes come every second
+        if (self.saveDebouncTimer.valid) return;
         self.saveDebouncTimer = [NSTimer scheduledTimerWithTimeInterval:2.0
                                                                 target:self
                                                               selector:@selector(saveToDisk)

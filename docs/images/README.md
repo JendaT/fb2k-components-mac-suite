@@ -48,7 +48,7 @@ Place screenshots in this directory with the following filenames:
 - `queuemanager-overview.png` - Queue with queued tracks
 
 ## Last.fm Scrobbler
-- `scrobbler-settings.png` - Preferences page with account and options
+- `scrobbler-settings.png` - Preferences page with the services list and options
 
 ## Guidelines
 - PNG format preferred

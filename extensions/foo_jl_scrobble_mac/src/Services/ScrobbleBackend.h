@@ -19,7 +19,7 @@ typedef NS_ENUM(NSInteger, ScrobbleSubmitOutcome) {
     ScrobbleSubmitOutcomeAccepted,     // The server has the whole batch
     ScrobbleSubmitOutcomeRetry,        // Transient: keep the batch, back off
     ScrobbleSubmitOutcomeSplit,        // One track spoils the batch: resend one by one
-    ScrobbleSubmitOutcomeDrop,         // Permanently rejected: discard the batch
+    ScrobbleSubmitOutcomeDrop,         // Permanently rejected: discard (a batch is split first)
     ScrobbleSubmitOutcomeNeedsSignIn,  // Credentials rejected: keep, wait for the user
     ScrobbleSubmitOutcomePause,        // Service or address unusable: keep, stop calling
 };

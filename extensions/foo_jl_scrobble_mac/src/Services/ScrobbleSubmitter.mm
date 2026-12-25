@@ -210,6 +210,11 @@ static const NSUInteger kFailuresBeforeSplit = 5;
           generation:(NSUInteger)generation {
     assert(NSThread.isMainThread);
 
+    if (result.outcome == ScrobbleSubmitOutcomeDrop && batch.count > 1) {
+        // Find the rejected play instead of discarding the others with it
+        result = [ScrobbleSubmitResult outcome:ScrobbleSubmitOutcomeSplit error:result.error];
+    }
+
     BOOL settled = result.outcome == ScrobbleSubmitOutcomeAccepted ||
                    result.outcome == ScrobbleSubmitOutcomeDrop;
     if (settled) {

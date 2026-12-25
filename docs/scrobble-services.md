@@ -21,7 +21,7 @@ A misread success resends a play forever; a misread failure loses it. So a 2xx s
 | Maloja | 1 | 409 for a known start time. Accepts an exact repeat and ignores it. |
 | Koito | 50 | Unknown paths answer 200 with the web page, so a wrong address looks like success without the JSON check. |
 
-A 401 doesn't always mean a bad token: Rocksky answers it during its own outages, ListenBrainz for a paused account. `validate-token` decides whether to sign out.
+A 401 doesn't always mean a bad token: Rocksky answers it during its own outages, ListenBrainz for a paused account. `validate-token` decides whether to sign out, and only after five minutes of rejections: Koito answers 401 there too while its database is away.
 
 Send `additional_info.duration` in seconds. Maloja ignores `duration_ms`, and ListenBrainz rejects a listen with both.
 

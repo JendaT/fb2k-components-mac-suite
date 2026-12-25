@@ -94,6 +94,9 @@ int main(void) {
         g_context = "lb-rejection";
         ScrobbleSubmitResult *r = lb(401, @"{\"error\":\"Account paused\"}");
         CHECK([ListenBrainzProtocol resultForRejection:r tokenCheck:ListenBrainzTokenInvalid].outcome == ScrobbleSubmitOutcomeNeedsSignIn, "token really bad");
+        CHECK([ListenBrainzProtocol tokenCheck:ListenBrainzTokenInvalid rejectedFor:0] == ListenBrainzTokenUnknown, "first 401: keep the token");
+        CHECK([ListenBrainzProtocol tokenCheck:ListenBrainzTokenInvalid rejectedFor:300] == ListenBrainzTokenInvalid, "still 401 after 5 min");
+        CHECK([ListenBrainzProtocol tokenCheck:ListenBrainzTokenValid rejectedFor:0] == ListenBrainzTokenValid, "valid stays valid");
         CHECK([ListenBrainzProtocol resultForRejection:r tokenCheck:ListenBrainzTokenUnknown].outcome == ScrobbleSubmitOutcomeRetry, "outage: keep the token");
         r = [ListenBrainzProtocol resultForRejection:r tokenCheck:ListenBrainzTokenValid];
         CHECK(r.outcome == ScrobbleSubmitOutcomePause && [r.error.localizedDescription isEqual:@"Account paused"], "good token: pause, with the reason");

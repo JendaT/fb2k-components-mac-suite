@@ -35,8 +35,19 @@
 @interface ScrobbleQueueRow : NSObject
 @property (nonatomic, strong) ScrobbleAccount *account;
 @property (nonatomic, strong) ScrobbleTrack *track;
+@property (nonatomic, readonly) NSString *key;  // Same scrobble after a reload
 @end
 @implementation ScrobbleQueueRow
+- (NSString *)key {
+    return [NSString stringWithFormat:@"%@ %@", _account.serviceId, _track.submissionId];
+}
+@end
+
+/// Top-aligned page inside the scroll view
+@interface ScrobblePreferencesPageView : NSView
+@end
+@implementation ScrobblePreferencesPageView
+- (BOOL)isFlipped { return YES; }
 @end
 
 @interface ScrobblePreferencesController () <NSTableViewDataSource, NSTableViewDelegate>
@@ -85,7 +96,7 @@
 }
 
 - (void)loadView {
-    NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 450, 350)];
+    NSView *container = [[ScrobblePreferencesPageView alloc] initWithFrame:NSMakeRect(0, 0, 450, 350)];
 
     CGFloat leftMargin = 20;
     __block CGFloat currentY = 20;
@@ -340,7 +351,23 @@
     footerLabel.textColor = [NSColor tertiaryLabelColor];
     addIndentedRow(footerLabel, rowHeight);
 
-    self.view = container;
+    // The page scrolls when the preferences window is shorter than it
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 450, 350)];
+    scroll.hasVerticalScroller = YES;
+    scroll.autohidesScrollers = YES;
+    scroll.borderType = NSNoBorder;
+    scroll.drawsBackground = NO;
+    scroll.documentView = container;
+    container.translatesAutoresizingMaskIntoConstraints = NO;
+    NSLayoutConstraint *width = [container.widthAnchor constraintEqualToAnchor:scroll.contentView.widthAnchor];
+    width.priority = NSLayoutPriorityRequired - 1;
+    [NSLayoutConstraint activateConstraints:@[
+        [container.topAnchor constraintEqualToAnchor:scroll.contentView.topAnchor],
+        [container.leadingAnchor constraintEqualToAnchor:scroll.contentView.leadingAnchor],
+        [container.heightAnchor constraintEqualToConstant:currentY],
+        width,
+    ]];
+    self.view = scroll;
 }
 
 - (void)viewDidLoad {
@@ -550,6 +577,7 @@
         row.button.title = account.isSigningIn ? @"Cancel"
                          : account.needsSignIn ? @"Reconnect..."
                          : account.isConnected ? @"Disconnect" : @"Connect...";
+        row.button.accessibilityLabel = [NSString stringWithFormat:@"%@ %@", row.button.title, account.name];
     }
 }
 
@@ -583,17 +611,26 @@
 }
 
 - (void)reloadCacheTable {
+    // The table keeps selected row numbers; keep the selected scrobbles instead
+    NSMutableSet<NSString *> *selected = [NSMutableSet set];
+    [self.cacheTableView.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger index, BOOL *stop) {
+        if (index < self.queueRows.count) [selected addObject:self.queueRows[index].key];
+    }];
+
+    NSMutableIndexSet *selection = [NSMutableIndexSet indexSet];
     NSMutableArray<ScrobbleQueueRow *> *rows = [NSMutableArray array];
     for (ScrobbleAccount *account in [ScrobbleService shared].accounts) {
         for (ScrobbleTrack *track in account.submitter.cache.pendingTracks) {
             ScrobbleQueueRow *row = [[ScrobbleQueueRow alloc] init];
             row.account = account;
             row.track = track;
+            if ([selected containsObject:row.key]) [selection addIndex:rows.count];
             [rows addObject:row];
         }
     }
     self.queueRows = rows;
     [self.cacheTableView reloadData];
+    [self.cacheTableView selectRowIndexes:selection byExtendingSelection:NO];
     [self updateDeleteButton];
 }
 

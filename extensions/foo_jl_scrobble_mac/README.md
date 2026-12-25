@@ -2,7 +2,7 @@
 
 > Part of [foobar2000 macOS Components Suite](../../README.md)
 
-**[Changelog](CHANGELOG.md)**
+**[Documentation](../../docs/scrobbler.md)** | **[Changelog](CHANGELOG.md)**
 
 ---
 
@@ -49,9 +49,10 @@ Get credentials at: https://www.last.fm/api/account/create
 ```
 foo_jl_scrobble_mac/
 ├── src/
-│   ├── Core/           # Scrobble logic, API client, cache
+│   ├── Core/           # Scrobble rules, queue, settings
+│   ├── Services/       # Accounts, submission, the other services
 │   ├── LastFm/         # Last.fm API, SecretConfig.h.template
-│   ├── UI/             # Preferences controller
+│   ├── UI/             # Preferences, connect dialogs, stats widget
 │   ├── Integration/    # SDK registration, playback callbacks
 │   ├── fb2k_sdk.h
 │   └── Prefix.pch
@@ -81,7 +82,8 @@ foo_jl_scrobble_mac/
 - Automatic scrobbling after 50% of the track or 4 minutes played (fixed)
 - Now Playing updates
 - Offline queue with automatic retry, and a queue viewer in the preferences
-- Stats widget (layout element `lastfm_scrobbler`): Last.fm top albums, artists and tracks, recent tracks with live Now Playing, listening streak
+- Tokens and sessions stored in the macOS Keychain
+- Stats widget (layout element `lastfm_scrobbler`): Last.fm top albums, artists and tracks, recent tracks with live Now Playing, listening streak, slideshow
 
 ## Configuration
 

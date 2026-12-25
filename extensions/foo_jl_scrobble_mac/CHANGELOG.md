@@ -2,15 +2,19 @@
 
 All notable changes to foo_jl_scrobble (Last.fm Scrobbler) will be documented in this file.
 
-## [Unreleased]
+## [1.5.0] - 2026-12-25
 
 ### Added
-- **More services**: Scrobbles to Libre.fm, ListenBrainz, Rocksky, teal.fm, Maloja, Koito, Pleroma and other GNU FM or ListenBrainz servers, any number at once, each with its own queue; connect them in the preferences.
+- **More services**: Scrobbles to Libre.fm, ListenBrainz, Rocksky, teal.fm, Maloja, Koito, Pleroma, and one other GNU FM and one other ListenBrainz server; use any number at once, each with its own queue.
+- **Not yet tested with a real account**: Libre.fm, ListenBrainz, Rocksky and Pleroma; please report problems.
 - **Slideshow**: New header button cycles through Recent Tracks, Top Albums, Top Artists and Top Tracks; right-click sets the interval (5 s to 1 hour) and which screens are included.
+- **Suite popover**: The download button beside "?" installs or updates the suite's other components.
+- **Chart Type**: New submenu in the widget's context menu, for widgets too narrow for the header button.
 - **Component details**: A "?" button next to the preferences title shows the component file, version and layout element names, ready to copy.
 
 ### Changed
 - **Preferences**: A services list with status replaces the Last.fm account section and the session counter; the queue table shows the service.
+- **Preferences scroll**: The page scrolls when the window is too short for it.
 - **Reload icon**: Now the standard macOS refresh symbol.
 - **Chart arrows**: Soft radial shade around each chevron instead of full-height bands.
 - **Empty and error screens**: The header row stays visible above the message.
@@ -21,6 +25,9 @@ All notable changes to foo_jl_scrobble (Last.fm Scrobbler) will be documented in
 
 ### Fixed
 - **Lost scrobbles**: Scrobbles made while offline, or being sent when foobar2000 quits or crashes, are kept and sent later instead of discarded.
+- **Rejected batch**: One scrobble that Last.fm rejects no longer takes the rest of its batch with it.
+- **Queue selection**: Stays on the selected scrobbles when the queue changes.
+- **Failed chart refresh**: No longer shows the previous chart under the new title.
 - **Glass background**: The widget no longer goes blank once the style-switch animation ends.
 - **Fast switching**: A late reply no longer overwrites the screen now shown.
 - **Refresh in Tracks view**: Refresh Now and Chart Period no longer load charts while Recent Tracks is shown.

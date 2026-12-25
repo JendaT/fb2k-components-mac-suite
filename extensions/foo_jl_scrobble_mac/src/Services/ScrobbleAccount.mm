@@ -249,6 +249,11 @@ static NSString *NSStringOrNil(const char *text) { return text ? @(text) : nil; 
         _connection = hasCredentials ? ScrobbleConnectionActive
                     : _submitter.cache.pendingCount > 0 ? ScrobbleConnectionNeedsSignIn : ScrobbleConnectionNone;
         if (hasCredentials) [self saveString:self.accountKey as:"queue_owner"];
+    } else if (hasCredentials && self.queuedCount > 0 && !self.ownsQueue) {
+        // foobar2000 ended while asking whose queue this is
+        self.connection = ScrobbleConnectionNeedsSignIn;
+        [self activate];
+        return;
     } else if (hasCredentials) {
         // Rejected ones are deleted, so these are good even if the Keychain
         // could not be read at the last launch

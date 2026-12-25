@@ -20,7 +20,7 @@ DISCLAIMER: All of this is a WIP, actively tested on my foobar2000 instance, but
 | [BPM Analyzer](#bpm-analyzer) | Tempo analysis and BPM tagging, with TIDAL lookup | 0.1.0 | [📖](docs/bpm.md) |
 | [Album Art (Extended)](#album-art-extended) | Multi-type album art viewer with selection support | 1.2.0 | [📖](docs/albumart.md) |
 | [Queue Manager](#queue-manager) | Visual playback queue management | 1.2.1 | [📖](docs/queuemanager.md) |
-| [Last.fm Scrobbler](#lastfm-scrobbler) | Last.fm integration and scrobbling | 1.4.1 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#scrobble) |
+| [Last.fm Scrobbler](#lastfm-scrobbler) | Scrobbles to Last.fm, ListenBrainz, Libre.fm and more, with a Last.fm stats widget | 1.4.1 | [📖](docs/scrobbler.md) |
 | [Effects DSP](#effects-dsp) | 11 audio effects (echo, reverb, pitch shift, etc.) | 1.0.0 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#effects_dsp) |
 | [Playback Controls](extensions/foo_jl_playback_controls_ext/README.md) | Transport buttons, volume and track info in one panel | 0.2.0 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#playback-controls) |
 | [JL Shell](extensions/foo_jl_shell_mac/README.md) | Experimental: one window hosting JL components in a fixed sidebar, pages and inspector layout | 0.2.1 | [Guide](https://jendat.github.io/fb2k-components-mac-suite/#shell) |
@@ -238,17 +238,19 @@ Visual playback queue manager - functionality that exists in Windows foobar2000 
 
 ### Last.fm Scrobbler
 
-Last.fm integration for scrobbling and now-playing updates. An absolute necesity for us, who celebrated 20 years of last.fm scrobbling this year.
+Scrobbles what you play to Last.fm and other services, any number at once. An absolute necessity for us, who celebrated 20 years of last.fm scrobbling this year.
 
 ![Last.fm Scrobbler Settings](docs/images/scrobbler-settings.png)
 
 **Features:**
+- Last.fm, Libre.fm, ListenBrainz, Rocksky, teal.fm, Maloja, Koito and Pleroma, plus other GNU FM and ListenBrainz servers
 - Automatic track scrobbling after 50% or 4 minutes
 - Now Playing notifications
-- Browser-based Last.fm authentication
-- Also scrobbles to Libre.fm, ListenBrainz, Rocksky, teal.fm, Maloja, Koito, Pleroma and compatible servers
-- Offline queue with automatic retry
-- Library-only and dynamic source filtering
+- A separate offline queue for each service, with automatic retry
+- Tokens and sessions stored in the macOS Keychain
+- Optional stats widget: Last.fm charts, recent tracks, listening streak and a slideshow
+
+📖 **[Full Documentation](docs/scrobbler.md)**
 
 ---
 

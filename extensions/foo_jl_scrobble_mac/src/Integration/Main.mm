@@ -11,7 +11,7 @@
 #include "../../../../shared/version.h"
 #import "../Core/ScrobbleConfig.h"
 #import "../Services/ScrobbleService.h"
-#import "../LastFm/LastFmAuth.h"
+#import "../Services/ScrobbleAccount.h"
 #import "../UI/ScrobblePreferencesController.h"
 #import "../UI/ScrobbleWidgetController.h"
 
@@ -60,12 +60,16 @@ public:
             // Start the scrobble service
             [[ScrobbleService shared] start];
 
-            // Log auth status
-            if ([[LastFmAuth shared] isAuthenticated]) {
-                FB2K_console_formatter() << "[Scrobble] Authenticated as: "
-                    << [[LastFmAuth shared] username].UTF8String;
+            // Log the connected services
+            NSMutableArray<NSString *> *connected = [NSMutableArray array];
+            for (ScrobbleAccount *account in [ScrobbleService shared].accounts) {
+                if (account.isConnected) [connected addObject:account.name];
+            }
+            if (connected.count > 0) {
+                FB2K_console_formatter() << "[Scrobble] Connected: "
+                    << [connected componentsJoinedByString:@", "].UTF8String;
             } else {
-                console::info("[Scrobble] Not authenticated - use Preferences to sign in");
+                console::info("[Scrobble] No service connected - use Preferences to connect one");
             }
 
             console::info("[Scrobble] Initialized successfully");

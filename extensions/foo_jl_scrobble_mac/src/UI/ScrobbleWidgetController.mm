@@ -127,6 +127,8 @@
 @property (nonatomic, assign) NSInteger currentRecentTrackCount;
 // API result cache keyed by "period_type" (e.g., "7day_albums")
 @property (nonatomic, strong) NSMutableDictionary<NSString*, ScrobbleWidgetCacheEntry*> *resultCache;
+// Cache key of the chart in widgetView.topAlbums
+@property (nonatomic, copy, nullable) NSString *loadedChartKey;
 // Streak discovery token for cancellation
 @property (nonatomic, strong, nullable) NSUUID *streakDiscoveryToken;
 // Debounce timer for post-scrobble recent tracks refresh
@@ -379,7 +381,10 @@
     _slideshowTimer = nil;
     if (![self slideshowShouldRun]) return;
 
-    [self advanceSlideshow];
+    // Behind other windows, minimised or with the display off: wait
+    if (self.view.window.occlusionState & NSWindowOcclusionStateVisible) {
+        [self advanceSlideshow];
+    }
     [self scheduleSlideshowTick];
 }
 
@@ -481,14 +486,19 @@
     [self switchToPeriod:page];
 }
 
+/// The user's choice, unlike a slideshow step, is what the next launch shows
+- (void)selectViewMode:(ScrobbleWidgetViewMode)mode {
+    scrobble_config::setWidgetViewMode(mode == ScrobbleWidgetViewModeTracks ? "tracks" : "charts");
+    [self switchToViewMode:mode];
+    [self restartSlideshowCountdownIfRunning];
+}
+
 - (void)switchToViewMode:(ScrobbleWidgetViewMode)mode {
     if (_currentViewMode == mode) return;
 
     _currentViewMode = mode;
     _widgetView.viewMode = mode;
     _widgetView.viewModeTitle = [ScrobbleWidgetView titleForViewMode:mode];
-
-    scrobble_config::setWidgetViewMode(mode == ScrobbleWidgetViewModeTracks ? "tracks" : "charts");
 
     _widgetView.isRefreshing = YES;
     [_widgetView refreshDisplay];
@@ -536,6 +546,10 @@
                 if (self.widgetView.recentTracks.count == 0) {
                     self.widgetView.state = ScrobbleWidgetStateError;
                     self.widgetView.errorMessage = error.localizedDescription;
+                } else {
+                    self.widgetView.state = ScrobbleWidgetStateReady;
+                    self.widgetView.errorMessage = [NSString stringWithFormat:@"Refresh failed: %@",
+                        error.localizedDescription];
                 }
                 [self.widgetView refreshDisplay];
                 return;
@@ -597,6 +611,8 @@
 
     // Check if cache is still valid
     NSTimeInterval cacheDuration = scrobble_config::getWidgetCacheDuration();
+    // The slideshow comes back to a chart every few seconds
+    if (_slideshowEnabled) cacheDuration = MAX(cacheDuration, 300);
     NSTimeInterval age = [[NSDate date] timeIntervalSinceDate:entry.timestamp];
 
     if (age > cacheDuration) {
@@ -661,7 +677,9 @@
         if (cached) {
             NSLog(@"[ScrobbleWidget] Using cached data for %@", [self cacheKeyForPeriod:_currentPeriod type:_currentType]);
             _widgetView.isRefreshing = NO;
+            _widgetView.errorMessage = nil;
             _widgetView.topAlbums = cached.albums;
+            self.loadedChartKey = [self cacheKeyForPeriod:_currentPeriod type:_currentType];
             _widgetView.scrobbledToday = cached.scrobbledToday;
             _widgetView.lastUpdated = cached.timestamp;
             _widgetView.albumImages = cached.albumImages;
@@ -710,8 +728,10 @@
         self.widgetView.isRefreshing = NO;
 
         if (error) {
-            // Only show full-screen error if we have NO data at all
-            if (self.widgetView.topAlbums.count == 0) {
+            // Only show full-screen error if we have NO data for this chart
+            NSString *key = [self cacheKeyForPeriod:fetchPeriod type:fetchType];
+            if (self.widgetView.topAlbums.count == 0 || ![key isEqualToString:self.loadedChartKey]) {
+                self.widgetView.topAlbums = nil;
                 self.widgetView.state = ScrobbleWidgetStateError;
                 self.widgetView.errorMessage = error.localizedDescription;
             } else {
@@ -727,6 +747,7 @@
         // Success - clear any previous error
         self.widgetView.errorMessage = nil;
         self.widgetView.topAlbums = albums;
+        self.loadedChartKey = [self cacheKeyForPeriod:fetchPeriod type:fetchType];
         self.widgetView.lastUpdated = [NSDate date];
 
         if (albums.count > 0) {
@@ -1028,8 +1049,7 @@
 }
 
 - (void)widgetView:(ScrobbleWidgetView *)view didSelectViewMode:(ScrobbleWidgetViewMode)mode {
-    [self switchToViewMode:mode];
-    [self restartSlideshowCountdownIfRunning];
+    [self selectViewMode:mode];
 }
 
 - (void)widgetView:(ScrobbleWidgetView *)view didSelectTrackCount:(NSInteger)count {
@@ -1041,14 +1061,12 @@
     ScrobbleWidgetViewMode prev = (_currentViewMode == 0)
         ? (ScrobbleWidgetViewMode)(ScrobbleWidgetViewModeCount - 1)
         : (ScrobbleWidgetViewMode)(_currentViewMode - 1);
-    [self switchToViewMode:prev];
-    [self restartSlideshowCountdownIfRunning];
+    [self selectViewMode:prev];
 }
 
 - (void)widgetViewNavigateNextViewMode:(ScrobbleWidgetView *)view {
     ScrobbleWidgetViewMode next = (ScrobbleWidgetViewMode)((_currentViewMode + 1) % ScrobbleWidgetViewModeCount);
-    [self switchToViewMode:next];
-    [self restartSlideshowCountdownIfRunning];
+    [self selectViewMode:next];
 }
 
 - (void)widgetView:(ScrobbleWidgetView *)view didClickRecentTrackAtIndex:(NSInteger)index {
@@ -1113,6 +1131,20 @@
 
     periodItem.submenu = periodSubmenu;
     [menu addItem:periodItem];
+
+    // Chart type submenu: narrow widgets have no room for its button
+    NSMenuItem *typeItem = [[NSMenuItem alloc] initWithTitle:@"Chart Type" action:nil keyEquivalent:@""];
+    typeItem.submenu = [[NSMenu alloc] init];
+    for (NSInteger type = 0; type < ScrobbleChartTypeCount; type++) {
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:[ScrobbleWidgetView titleForType:(ScrobbleChartType)type]
+                                                      action:@selector(menuSelectType:)
+                                               keyEquivalent:@""];
+        item.target = self;
+        item.tag = type;
+        item.state = (_currentType == type) ? NSControlStateValueOn : NSControlStateValueOff;
+        [typeItem.submenu addItem:item];
+    }
+    [menu addItem:typeItem];
 
     // Display style submenu
     NSMenuItem *styleItem = [[NSMenuItem alloc] initWithTitle:@"Display Style"
@@ -1186,6 +1218,11 @@
 
 - (void)menuSelectOverall:(id)sender {
     [self switchToPage:ScrobbleChartPageOverall];
+    [self restartSlideshowCountdownIfRunning];
+}
+
+- (void)menuSelectType:(NSMenuItem *)sender {
+    [self switchToType:(ScrobbleChartType)sender.tag];
     [self restartSlideshowCountdownIfRunning];
 }
 

@@ -119,6 +119,10 @@ static NSDictionary *JSONDictionary(NSData *data) {
     }
 }
 
++ (ListenBrainzTokenCheck)tokenCheck:(ListenBrainzTokenCheck)check rejectedFor:(NSTimeInterval)seconds {
+    return check == ListenBrainzTokenInvalid && seconds < 5 * 60 ? ListenBrainzTokenUnknown : check;
+}
+
 + (ListenBrainzTokenCheck)tokenCheckForStatus:(NSInteger)status
                                          body:(NSData *)body
                                      username:(NSString **)username {

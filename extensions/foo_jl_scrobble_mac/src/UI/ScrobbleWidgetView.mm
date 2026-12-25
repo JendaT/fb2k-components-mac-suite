@@ -449,9 +449,11 @@ static const NSTimeInterval kArrowFadeDuration = 0.15;
         return;
     }
 
-    // Slideshow button: click (ctrl-click included) toggles it
+    // Slideshow button: click toggles it, ctrl-click is a right-click
     if (!NSIsEmptyRect(_slideshowButtonRect) && NSPointInRect(location, _slideshowButtonRect)) {
-        if ([_delegate respondsToSelector:@selector(widgetViewToggleSlideshow:)]) {
+        if (event.modifierFlags & NSEventModifierFlagControl) {
+            [self showSlideshowMenu];
+        } else if ([_delegate respondsToSelector:@selector(widgetViewToggleSlideshow:)]) {
             [_delegate widgetViewToggleSlideshow:self];
         }
         return;

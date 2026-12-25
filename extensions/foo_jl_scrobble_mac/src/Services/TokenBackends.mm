@@ -43,6 +43,7 @@ static BOOL IsRedirect(NSInteger status) { return status >= 300 && status < 400;
 
 @implementation ListenBrainzBackend {
     NSString *_version;
+    NSDate *_rejectedSince;  // First 401 since the token last worked
 }
 @synthesize server = _server, username = _username, secret = _secret, accountId = _accountId, maxBatch = _maxBatch;
 
@@ -73,8 +74,16 @@ static BOOL IsRedirect(NSInteger status) { return status >= 300 && status < 400;
         if (IsRedirect(status)) return completion(NotFollowed(status, headers));
         ScrobbleSubmitResult *result = [ListenBrainzProtocol resultForStatus:status body:body
                                                                      headers:headers trackCount:count];
+        if (result.outcome == ScrobbleSubmitOutcomeAccepted) self->_rejectedSince = nil;
         if (result.outcome != ScrobbleSubmitOutcomeNeedsSignIn) return completion(result);
         [self askAboutToken:^(ListenBrainzTokenCheck check) {
+            if (check == ListenBrainzTokenValid) self->_rejectedSince = nil;
+            if (check == ListenBrainzTokenInvalid) {
+                if (!self->_rejectedSince) self->_rejectedSince = [NSDate date];
+                check = [ListenBrainzProtocol tokenCheck:check
+                                             rejectedFor:-self->_rejectedSince.timeIntervalSinceNow];
+                if (check == ListenBrainzTokenInvalid) self->_rejectedSince = nil;
+            }
             completion([ListenBrainzProtocol resultForRejection:result tokenCheck:check]);
         }];
     });

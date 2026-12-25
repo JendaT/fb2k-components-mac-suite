@@ -32,6 +32,10 @@ typedef NS_ENUM(NSInteger, ListenBrainzTokenCheck) {
 + (ScrobbleSubmitResult *)resultForRejection:(ScrobbleSubmitResult *)rejection
                                   tokenCheck:(ListenBrainzTokenCheck)check;
 
+/// A token counts as invalid only when rejected for five minutes: Koito also
+/// answers 401 while its database is away, and rejected tokens are deleted
++ (ListenBrainzTokenCheck)tokenCheck:(ListenBrainzTokenCheck)check rejectedFor:(NSTimeInterval)seconds;
+
 /// What a reply to submit-listens means. A 2xx status alone is not success:
 /// a proxy or bot check can answer 200 with a web page.
 + (ScrobbleSubmitResult *)resultForStatus:(NSInteger)status

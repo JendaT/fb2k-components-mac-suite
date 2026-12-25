@@ -172,6 +172,26 @@ int main(void) {
         CHECK(r.pending == 0 && r.dropped == 0, "nothing lost");
     }
     {
+        g_context = "rejected batch";
+        Rig *r = rigWithBatch();
+        [r.backend answerOutcome:ScrobbleSubmitOutcomeDrop];
+        CHECK(r.dropped == 0 && r.backend.sent.lastObject.count == 1, "sent one by one, nothing dropped yet");
+        [r.backend answerOutcome:ScrobbleSubmitOutcomeDrop];
+        [r.backend accept];
+        [r.backend accept];
+        CHECK(r.dropped == 1 && r.pending == 0 && r.submitter.sessionCount == 2, "only the rejected play is lost");
+    }
+    {
+        g_context = "saving";
+        Rig *r = [[Rig alloc] init];
+        r.submitter.connection = ScrobbleConnectionNeedsSignIn;
+        for (int i = 0; i < 5; i++) {  // A change every 0.5 s must not hold off the 2 s save
+            [r.submitter queueTrack:play([@(i) stringValue], 900 - i)];
+            [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.5]];
+        }
+        CHECK(r.savedCount >= 4, "saved while the queue keeps changing");
+    }
+    {
         g_context = "split";
         Rig *r = rigWithBatch();
         [r.backend answerOutcome:ScrobbleSubmitOutcomeSplit];
