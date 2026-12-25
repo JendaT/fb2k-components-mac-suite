@@ -1,6 +1,6 @@
 //
-//  VectorscopeThemes.h
-//  foo_jl_vectorscope_mac
+//  ScopeThemes.h
+//  core/vectorscope
 //
 //  Color presets matching the Spectrum Analyzer's themes (same names, colors
 //  and indices). A theme stamps the trace, background, grid, and band colors
@@ -16,16 +16,16 @@
 
 #pragma once
 
-#include "VectorscopeConfig.h"
+#include "vectorscope/ScopeSettings.h"
 
-namespace vectorscope_config {
+JL_COMPONENT_BEGIN(vectorscope)
 
 struct Theme {
     const char* name;
-    uint32_t traceLight, bgLight, gridLight;
-    uint32_t traceDark,  bgDark,  gridDark;
-    uint32_t bandLight[kBandCount];
-    uint32_t bandDark[kBandCount];
+    std::uint32_t traceLight, bgLight, gridLight;
+    std::uint32_t traceDark,  bgDark,  gridDark;
+    std::uint32_t bandLight[kBandCount];
+    std::uint32_t bandDark[kBandCount];
 };
 
 // ARGB (0xAARRGGBB). Light variants adapt each palette to a light background.
@@ -103,42 +103,4 @@ static_assert(sizeof(kThemes) / sizeof(kThemes[0]) == 15, "update kThemeMenuOrde
 // Theme menu order: Custom, the phosphors, then the rest.
 static const int kThemeMenuOrder[] = { 0, 11, 12, 13, 14, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 };
 
-// Write a preset's colors into config. No-op for index 0 (Custom) or invalid.
-inline void applyThemeToConfig(int index) {
-    if (index <= 0 || index >= kThemeCount) return;
-    const Theme& t = kThemes[index];
-    setConfigInt(kKeyTraceColorLight, t.traceLight);
-    setConfigInt(kKeyBgColorLight,    t.bgLight);
-    setConfigInt(kKeyGridColorLight,  t.gridLight);
-    setConfigInt(kKeyTraceColorDark,  t.traceDark);
-    setConfigInt(kKeyBgColorDark,     t.bgDark);
-    setConfigInt(kKeyGridColorDark,   t.gridDark);
-    for (int b = 0; b < kBandCount; ++b) {
-        setConfigInt(kKeyBandColorLight[b], t.bandLight[b]);
-        setConfigInt(kKeyBandColorDark[b],  t.bandDark[b]);
-    }
-}
-
-// The preset whose colors all match config, or 0 (Custom) if none does.
-inline int themeMatchingConfig() {
-    const auto is = [](const char* key, uint32_t def, uint32_t want) {
-        return (uint32_t)getConfigInt(key, def) == want;
-    };
-    for (int i = 1; i < kThemeCount; ++i) {
-        const Theme& t = kThemes[i];
-        bool match = is(kKeyTraceColorLight, kDefaultTraceColorLight, t.traceLight) &&
-                     is(kKeyBgColorLight,    kDefaultBgColorLight,    t.bgLight) &&
-                     is(kKeyGridColorLight,  kDefaultGridColorLight,  t.gridLight) &&
-                     is(kKeyTraceColorDark,  kDefaultTraceColorDark,  t.traceDark) &&
-                     is(kKeyBgColorDark,     kDefaultBgColorDark,     t.bgDark) &&
-                     is(kKeyGridColorDark,   kDefaultGridColorDark,   t.gridDark);
-        for (int b = 0; match && b < kBandCount; ++b) {
-            match = is(kKeyBandColorLight[b], kDefaultBandColorLight[b], t.bandLight[b]) &&
-                    is(kKeyBandColorDark[b],  kDefaultBandColorDark[b],  t.bandDark[b]);
-        }
-        if (match) return i;
-    }
-    return 0;
-}
-
-} // namespace vectorscope_config
+JL_COMPONENT_END

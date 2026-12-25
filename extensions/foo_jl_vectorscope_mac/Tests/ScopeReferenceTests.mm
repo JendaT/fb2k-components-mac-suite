@@ -24,7 +24,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #include "Reference.h"
-#include "../src/Core/VectorscopeThemes.h"
+#include "../src/Core/VectorscopeConfig.h"
 #import "../src/UI/VectorscopeController.h"
 #include "vectorscope/PhosphorBuffer.h"
 #include "vectorscope/StereoAnalysis.h"

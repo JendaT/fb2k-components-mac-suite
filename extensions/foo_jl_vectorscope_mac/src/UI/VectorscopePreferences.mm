@@ -6,7 +6,6 @@
 #import "VectorscopePreferences.h"
 #include "../fb2k_sdk.h"
 #include "../Core/VectorscopeConfig.h"
-#include "../Core/VectorscopeThemes.h"
 #import "../../../../shared/PreferencesCommon.h"
 #import "../../../../shared/ThemeColor.h"
 #include "../Integration/ComponentInfo.h"
