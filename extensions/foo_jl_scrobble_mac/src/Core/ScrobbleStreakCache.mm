@@ -6,7 +6,6 @@
 //
 
 #import "ScrobbleStreakCache.h"
-#import "ScrobbleConfig.h"
 #import "CoreBridge.h"
 #import "LocalMidnight.h"
 
@@ -72,11 +71,13 @@
 
 #pragma mark - Cache Validity
 
-- (BOOL)isValid {
-    return _cache.isValid(std::chrono::duration<double>(scrobble_config::getStreakCacheDuration()),
+- (BOOL)isValidForDuration:(NSTimeInterval)duration {
+    // As in the releases, the name of the time zone is never found changed: a
+    // new zone ends the cache only when its midnight is a different one.
+    return _cache.isValid(std::chrono::duration<double>(duration),
                           *ScrobbleWallTime([NSDate date]),
                           *ScrobbleWallTime([self currentMidnight]),
-                          jl::str([NSTimeZone localTimeZone].name));
+                          _cache.timezoneName.value_or(""));
 }
 
 - (BOOL)needsMoreDiscovery {

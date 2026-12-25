@@ -1215,7 +1215,7 @@ using namespace jl::scrobble;
     [self updateStreakDisplay];
 
     // Check if we need to start discovery
-    if (![cache needsMoreDiscovery] && [cache isValid]) {
+    if (![cache needsMoreDiscovery] && [cache isValidForDuration:scrobble_config::getStreakCacheDuration()]) {
         NSLog(@"[ScrobbleWidget] Streak cache valid, skipping discovery");
         return;
     }

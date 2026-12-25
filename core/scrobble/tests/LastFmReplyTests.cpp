@@ -101,6 +101,9 @@ TEST(actual_scrobbles) {
     CHECK(actual(R"([{"name":"X","@attr":{"nowplaying":"true"}},{"name":"Y","date":{"uts":"1751000000"}}])"));
     CHECK(!actual("[]"));
     CHECK(!actual(R"(["X",null,7])"));
+    // Without recentTracks(), which already leaves out what isn't an object
+    const Json::Array odd{Json::string("X"), Json(), Json::integer(7)};
+    CHECK(!LastFmReply::containsActualScrobbles(odd));
 }
 
 TEST(top_items) {

@@ -92,6 +92,26 @@ TEST(new_plays) {
     }
 }
 
+// Only waiting tracks are saved, as in the releases: a batch still being sent
+// at quit is missing from the file.
+TEST(batch_in_flight_is_not_saved) {
+    @autoreleasepool {
+        NSString *path = temporaryFile();
+        CHECK([NSFileManager.defaultManager copyItemAtPath:@JL_FIXTURES "/queue_1.4.1.plist" toPath:path error:nil]);
+        ScrobbleCache *cache = cacheWithFile(path);
+        [cache loadFromDisk];
+        CHECK_EQ([cache dequeueTracksWithCount:2].count, 2);
+        [cache saveToDiskNow];
+        CHECK_EQ(cache.inFlightCount, 2);
+
+        ScrobbleCache *next = cacheWithFile(path);
+        [next loadFromDisk];
+        CHECK([titles(next.pendingTracks) isEqualToString:@"e\u0301t\u00E9"]);
+        CHECK_EQ(next.inFlightCount, 0);
+        [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+    }
+}
+
 // A file that can't be read is deleted, as in the releases
 TEST(damaged_file) {
     @autoreleasepool {

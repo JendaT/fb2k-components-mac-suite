@@ -30,15 +30,15 @@ NS_ASSUME_NONNULL_BEGIN
 /// What discovery has found so far
 - (void)updateStreakDays:(NSInteger)streakDays daysChecked:(NSInteger)daysChecked;
 
-/// Discovery has ended. complete: a gap was found. The result holds for today
-/// and the current time zone.
+/// Discovery has ended. complete: a gap was found. The result holds for today.
 - (void)finishWithStreakDays:(NSInteger)streakDays
               scrobbledToday:(BOOL)scrobbledToday
                     complete:(BOOL)complete
                 calculatedAt:(NSDate * _Nullable)calculatedAt;
 
-/// Check if cache is still fresh (duration, day rollover, timezone)
-- (BOOL)isValid;
+/// Check if cache is still fresh: not older than `duration` seconds, and the
+/// same local midnight
+- (BOOL)isValidForDuration:(NSTimeInterval)duration;
 
 /// Check if streak may be longer (discovery incomplete and not in progress)
 - (BOOL)needsMoreDiscovery;

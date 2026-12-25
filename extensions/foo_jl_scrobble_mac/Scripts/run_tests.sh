@@ -43,11 +43,15 @@ echo "==> Compiling unit tests (Queue and its file)..."
 mac_test scrobble_cache_tests ScrobbleCacheTests.mm \
     Services/ScrobbleCache.mm Core/ScrobbleNotifications.mm Core/ScrobbleTrack.mm
 
+echo "==> Compiling unit tests (Streak cache)..."
+mac_test streak_cache_tests StreakCacheFacadeTests.mm Core/ScrobbleStreakCache.mm
+
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/model_facade_tests"
 "$TEST_BUILD_DIR/local_midnight_tests"
 "$TEST_BUILD_DIR/track_archive_tests"
 "$TEST_BUILD_DIR/scrobble_cache_tests"
+"$TEST_BUILD_DIR/streak_cache_tests"
 
 core_tests_build
 core_tests_run
