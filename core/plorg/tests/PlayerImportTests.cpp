@@ -143,6 +143,35 @@ TEST(unreadableNameHidesTheRest) {
     CHECK_EQ(world.log, "");
 }
 
+// The name in foobar2000 has the folder in it, but it is the bare one that is looked for.
+TEST(importedIntoAFolderIsOfferedAgain) {
+    const std::string sql = kStrawberry + "INSERT INTO playlists VALUES('A', 'Jazz', 1), ('B', '', 2);";
+    World world;
+    FakePanel panel(world);
+    StrawberryPreview first = previewOf(panel);
+    first.read(*memoryDatabase(sql));
+    panel.imports.importStrawberry(first.chosen(), nullptr);
+    CHECK_EQ(world.playlists.size(), 2u);
+    CHECK_EQ(world.playlists.at(0).name, "Jazz \xC2\xBB A");
+    StrawberryPreview second = previewOf(panel);
+    second.read(*memoryDatabase(sql));
+    CHECK_EQ(second.status(), "1 playlists, 0 tracks (1 already exist)");
+}
+
+// foobar2000's playlist gets the bare name, so the row in the folder doesn't lead to it.
+TEST(voxIntoAFolderLosesItsPlaylist) {
+    World world;
+    NativePanel panel(world);
+    const NodePtr folder = makeNode(PlaylistNode::Kind::Folder, "Jazz");
+    panel.tree.appendRoot(folder);
+    const TemporaryDatabase file("CREATE TABLE ZVXLOCALOBJECT(Z_PK, Z_ENT, ZNAME, ZURL); INSERT INTO ZVXLOCALOBJECT VALUES(1, 8, 'A', NULL);");
+    panel.files->addFile(file.path, "");
+    CHECK(panel.imports.importVox(file.path, folder.get()));
+    CHECK_EQ(world.playlists.at(0).name, "A");
+    CHECK_EQ(folder->children().size(), 1u);
+    CHECK(!panel.organizer.find(folder->children().at(0)));
+}
+
 TEST(strawberryTracksOnWindows) {
     const auto db = memoryDatabase(kStrawberry + "INSERT INTO playlists VALUES('A', '', 1);"
                                    "INSERT INTO songs VALUES('file:///C:/Music/one%20%C5%98.flac'), ('file://nas/share/two.flac'), ('D:\\Music\\three.flac'), "
