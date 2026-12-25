@@ -152,7 +152,8 @@ PathStatus normalizePath(std::string_view input, std::string &buffer, std::strin
     out = std::string_view();
     if (input.empty()) return PathStatus::Empty;
 
-    if (style == path::Style::Windows) {
+    // The keys of shares are the same in either style, and pass a second time.
+    if (style == path::Style::Windows && !input.starts_with("/smbfs:")) {
         const size_t sep = input.find("://");
         const bool hasScheme = sep != std::string_view::npos && isScheme(input.substr(0, sep)) && sep > 1;
         if (hasScheme) {

@@ -18,6 +18,7 @@
 #include "intake/IntakeLoadPolicy.h"
 #include "intake/IntakePath.h"
 #include "intake/IntakeSwapPlanner.h"
+#include "intake/IntakeTagReread.h"
 #include "intake/IntakeTagReview.h"
 #include "intake/IntakeView.h"
 #include "intake/IntakeWatchSet.h"
@@ -395,6 +396,133 @@ TEST(sharesAndDrives) {
     CHECK(isSharePath("\\\\nas\\other\\a", kWindows) && isSharePath("\\\\?\\UNC\\nas\\other\\a", kWindows) &&
               !isSharePath("\\\\?\\C:\\a", kWindows) && !isSharePath("C:\\a", kWindows) && !isSharePath("//a/b", kPosix),
           "what names a server");
+}
+
+// Records on a share are kept under the share's key, whichever way leads there.
+TEST(rowsOnAShare) {
+    g_context = "aliased records";
+    const auto aliases = MountAliases::build(kMounts, kWindows);
+    std::string again;
+    CHECK(normalizePath("/smbfs:music/Income/\xC3\xA9", again, kWindows) == PathStatus::Ok && again == "/smbfs:music/Income/\xC3\xA9",
+          "a share's key passes a second time");
+    std::vector<IntakeRecord> records = {record("a1", "Z:\\Income\\Album"), record("b2", "\\\\nas\\music\\Loose")};
+    applyMountAliases(records, *aliases, kWindows);
+    MemberTable members;
+    members["b2"].kind = MemberKind::Members;
+    members["b2"].relativePaths = {"one.flac"};
+    const auto view = IntakeView::make(IntakeSnapshot::build(records, members, IntakePalette(), kWindows), aliases, "", nullptr, kWindows);
+    ViewScratch scratch;
+    const auto idFor = [&](std::string_view path) {
+        const IntakeRecord *r = view->recordFor(path, scratch);
+        return r ? r->id : std::string("-");
+    };
+    CHECK_EQ(idFor("file://Z:\\Income\\Album\\01.flac"), "a1", "through its drive");
+    CHECK_EQ(idFor("file://\\\\nas\\music\\Income\\Album\\01.flac"), "a1", "through the share");
+    CHECK_EQ(idFor("z:\\Loose\\one.flac"), "b2", "a listed file");
+    CHECK_EQ(idFor("z:\\Loose\\two.flac"), "-", "one nobody lists");
+
+    g_context = "swap";
+    PlacedRootFiles files;
+    files.id = "a1";
+    files.rootKey = records[0].rootKey;
+    files.targetPath = "\\\\nas\\music\\Library\\Album";
+    files.files = {{"CD1/01.flac"}, {"02.flac", true}};
+    const auto plan = [&](const char *path) { return planSwap(files, aliases->rewritten(keyOf(path)), kWindows); };
+    CHECK_EQ(files.rootKey, "/smbfs:music/Income/Album", "the root's key");
+    CHECK_EQ(plan("Z:\\Income\\Album\\CD1\\01.flac").libraryPath, "\\\\nas\\music\\Library\\Album\\CD1\\01.flac", "its copy");
+    CHECK(plan("\\\\nas\\music\\Income\\Album\\02.flac").skip == SwapSkip::Shadow &&
+              plan("Z:\\Income\\Album\\03.flac").skip == SwapSkip::NotInSidecar,
+          "a shadow and a stranger");
+    files.rootKey = "D:/";
+    CHECK(planSwap(files, "D:/CD1/01.flac", kWindows).skip == SwapSkip::None, "a drive as the album");
+    files.targetPath = "Library\\Album";
+    CHECK(planSwap(files, "D:/CD1/01.flac", kWindows).skip == SwapSkip::NoTarget, "no whole path");
+}
+
+TEST(waysToALibraryFile) {
+    using Paths = std::vector<std::string>;
+    g_context = "mounts";
+    CHECK(aliasMountPaths(kMounts, "\\\\nas\\music\\100% New\\a\\x.flac", kWindows) ==
+              (Paths{"\\\\nas\\music\\100% New\\a\\x.flac", "Z:\\100% New\\a\\x.flac", "Y:\\a\\x.flac"}),
+          "every drive of the share");
+    CHECK(aliasMountPaths(kMounts, "Y:\\x.flac", kWindows) ==
+              (Paths{"Y:\\x.flac", "Z:\\100% New\\x.flac", "\\\\nas\\music\\100% New\\x.flac"}),
+          "from a drive for a folder of it");
+    CHECK(aliasMountPaths(kMounts, "Z:\\", kWindows) == (Paths{"Z:\\", "\\\\nas\\music"}), "the root of one");
+    CHECK(aliasMountPaths(kMounts, "C:\\Music\\x.flac", kWindows).size() == 1 && aliasMountPaths(kMounts, "Z:\\a", kPosix).size() == 1, "no share");
+    CHECK_EQ(owningMountPoint(kMounts, "c:\\disks\\two\\x", kWindows), "C:\\Disks\\Two", "the longest one");
+    CHECK(owningMountPoint(kMounts, "z:\\a", kWindows) == "Z:\\" && owningMountPoint(kMounts, "\\\\NAS\\music\\a", kWindows) == "\\\\nas\\music" &&
+              owningMountPoint(kMounts, "\\\\nas\\music2\\a", kWindows).empty(),
+          "a share, and one that only starts alike");
+    CHECK(pathUnderMountPoint("file://Z:\\a", "Z:\\", kWindows) && pathUnderMountPoint("C:\\Disks\\Two", "C:\\Disks\\Two", kWindows) &&
+              !pathUnderMountPoint("C:\\Disks\\Twofold", "C:\\Disks\\Two", kWindows) && !pathUnderMountPoint("Z:a", "Z:\\", kWindows),
+          "what lies under one");
+
+    g_context = "forms";
+    CHECK_EQ(canonicalVolumePrefix("file://Z:\\a\\x.flac", kWindows), "file://Z:\\", "a drive");
+    CHECK_EQ(canonicalVolumePrefix("file://\\\\nas\\music\\a\\x.flac", kWindows), "file://\\\\nas\\music\\", "a share");
+    CHECK(canonicalVolumePrefix("Z:\\a", kWindows).empty() && canonicalVolumePrefix("http://x/y", kWindows).empty() &&
+              canonicalVolumePrefix("mac-volume://U/x", kWindows).empty(),
+          "nothing else has one");
+    Paths forms;
+    for (const char *path : {"file://C:\\a.flac", "file://z:\\a.flac", "file://Z:\\b.flac"}) noteVolumeForm(forms, path, kWindows);
+    CHECK(forms.size() == 2 && hasVolumeForm(forms, "file://Z:\\c", kWindows) && !hasVolumeForm(forms, "file://\\\\nas\\music\\c", kWindows),
+          "each once");
+    const std::vector<CanonicalCandidate> both = {{"\\\\nas\\music\\x", "file://\\\\nas\\music\\", true}, {"Z:\\x", "file://Z:\\", true}};
+    CHECK(chooseCanonicalCandidate(both, forms, kWindows) == 1 && chooseCanonicalCandidate(both, {"file://C:\\"}, kWindows) == 0,
+          "the way the playlist goes, else the CLI's");
+}
+
+TEST(linksInAPlaylist) {
+    using Paths = std::vector<std::string>;
+    ShareLinkRead read;
+    read.linkPath = "C:\\Links\\nas";
+    read.rawTarget = "Z:\\";
+    read.status = ShareLinkStatus::Link;
+    const auto table = MountAliases::build(kMounts, {read}, kWindows);
+    const auto noted = [&](const char *path) {
+        PlaylistLinkForms forms;
+        std::string buffer;
+        noteLinkForm(forms, table->links(), path, buffer, kWindows);
+        return forms;
+    };
+    g_context = "noted";
+    CHECK(noted("file://C:\\Links\\nas\\A\\1.flac").links == Paths{"C:/Links/nas"}, "an item under the link");
+    CHECK(noted("file://C:\\links\\NAS\\A\\1.flac").otherCase == Paths{"C:/Links/nas"}, "in another letter case");
+    CHECK(noted("file://Z:\\A\\1.flac").empty() && noted("C:\\Links\\nas\\1.flac").empty() && noted("file://C:\\Links\\nas2\\1.flac").empty(),
+          "none of these");
+    g_context = "used";
+    const Paths candidates = {"\\\\nas\\music\\Library\\\xC3\xA9.flac", "Z:\\Library\\\xC3\xA9.flac"};
+    const PlaylistLinkForms forms = noted("file://C:\\Links\\nas\\A\\1.flac");
+    LinkForm form = linkFormFor(candidates, table->links(), forms.links, kWindows);
+    CHECK(form.path == "file://C:\\Links\\nas\\Library\\\xC3\xA9.flac" && form.candidateIndex == 1, "through the drive's root");
+    CHECK_EQ(linkFormFor({"C:\\Links\\nas\\x.flac"}, table->links(), forms.links, kWindows).path, "file://C:\\Links\\nas\\x.flac", "one already spelled so");
+    CHECK(decideLinkForm({candidates[0]}, table->links(), forms, kWindows).skip == SwapSkip::LinkOffShare, "a link that leads elsewhere");
+    const PlaylistLinkForms spelled = noted("file://C:\\Links\\nas\\Library\\e\xCC\x81.flac");
+    CHECK_EQ(decideLinkForm(candidates, table->links(), spelled, kWindows).path, "file://C:\\Links\\nas\\Library\\e\xCC\x81.flac", "an item's own spelling");
+
+    g_context = "written files";
+    CHECK(tagLinkPaths("\\\\nas\\music\\A\\x.flac", kMounts, table->links(), kWindows) == Paths{"file://C:\\Links\\nas\\A\\x.flac"}, "through the link");
+    const TagKeyFunction key = [&](std::string_view path, std::string &out) {
+        std::string own;
+        if (normalizePath(path, own, kWindows) != PathStatus::Ok) return false;
+        out = table->rewritten(own);
+        return true;
+    };
+    const auto matches = [&](const TagRereadTarget &target, const char *path) {
+        std::string k;
+        return key(path, k) && tagRereadMatches(target, k);
+    };
+    const TagRereadTarget some = tagRereadTarget("z:/A/", {"CD1/1.flac", "..\\2.flac", "C:3.flac"}, false, key, kWindows);
+    CHECK(some.usable() && some.dir == "Z:\\A" && some.files == Paths{"Z:\\A\\CD1\\1.flac"} && some.dropped == 2, "the folder and its files");
+    CHECK(matches(some, "file://\\\\nas\\music\\A\\CD1\\1.flac") && matches(some, "file://C:\\Links\\nas\\A\\CD1\\1.flac") && !matches(some, "Z:\\A\\2.flac"),
+          "however an entry spells them");
+    const TagRereadTarget drive = tagRereadTarget("D:\\", {}, true, key, kWindows);
+    CHECK(matches(drive, "D:\\1") && matches(drive, "D:\\a\\1.flac") && !matches(drive, "D:\\") && !matches(drive, "E:\\1.flac"), "a whole drive");
+    const TagRereadTarget share = tagRereadTarget("\\\\other\\hq", {}, true, key, kWindows);
+    CHECK(matches(share, "\\\\other\\hq\\a\\1.flac") && !matches(share, "\\\\other\\hq2\\1.flac"), "a whole share");
+    CHECK(!tagRereadTarget("/A", {"1.flac"}, false, key, kWindows).usable() && !tagRereadTarget("Z:\\A", {"1.flac"}, false, key, kPosix).usable(),
+          "a path of the other system");
 }
 
 TEST(links) {

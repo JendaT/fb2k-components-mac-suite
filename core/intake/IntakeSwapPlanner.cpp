@@ -27,13 +27,6 @@ std::string_view trimmedJson(std::string_view s) {
     return s.substr(begin, end - begin);
 }
 
-std::string joinPath(std::string_view directory, std::string_view name) {
-    std::string out(directory);
-    if (out.empty() || out.back() != '/') out += '/';
-    out.append(name.data(), name.size());
-    return out;
-}
-
 char asciiLower(char c) {
     return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
 }
@@ -47,12 +40,34 @@ bool equalsIgnoringAsciiCase(std::string_view a, std::string_view b) {
 }
 
 // `path` is `mount` or lies under it, the mount point compared ignoring
-// ASCII case (IntakeMountAliases' rule). Both lexically clean.
-bool underMount(std::string_view path, std::string_view mount) {
-    if (mount == "/") return !path.empty() && path[0] == '/';
-    if (path.size() < mount.size()) return false;
-    if (path.size() > mount.size() && path[mount.size()] != '/') return false;
+// ASCII case (IntakeMountAliases' rule). Both lexically clean, so only a
+// root ("/", "Z:\\") ends in a separator.
+bool underMount(std::string_view path, std::string_view mount, char separator) {
+    if (mount.empty() || path.size() < mount.size()) return false;
+    if (path.size() > mount.size() && mount.back() != separator && path[mount.size()] != separator) return false;
     return equalsIgnoringAsciiCase(path.substr(0, mount.size()), mount);
+}
+
+char separatorOf(path::Style style) {
+    return style == path::Style::Windows ? '\\' : '/';
+}
+
+// `mount` without the separator a root ends in, so that what follows it in a
+// path under it starts with one.
+std::string_view withoutEnd(std::string_view mount, char separator) {
+    if (!mount.empty() && mount.back() == separator) mount.remove_suffix(1);
+    return mount;
+}
+
+// A whole disk or share: "/", "Z:\\", "\\\\nas\\music".
+bool isWholeVolume(const std::string &clean, path::Style style) {
+    if (style == path::Style::Posix) return clean == "/";
+    return withoutEnd(path::root(clean, style), '\\') == withoutEnd(clean, '\\');
+}
+
+bool startsWithFileScheme(std::string_view path) {
+    static constexpr std::string_view kFile = "file://";
+    return path.size() >= kFile.size() && equalsIgnoringAsciiCase(path.substr(0, kFile.size()), kFile);
 }
 
 // `key` is `share` or lies under it: the share name (up to the first '/')
@@ -179,27 +194,27 @@ const char *swapSkipText(SwapSkip skip) {
     return "unknown";
 }
 
-std::int64_t matchSidecarFile(const PlacedRootFiles &root, std::string_view itemKey) {
+std::int64_t matchSidecarFile(const PlacedRootFiles &root, std::string_view itemKey, path::Style style) {
     if (root.rootKey.empty() || itemKey.empty()) return -1;
     std::string normalizedItem;
-    if (normalizePath(itemKey, normalizedItem, path::Style::Posix) != PathStatus::Ok) return -1;
+    if (normalizePath(itemKey, normalizedItem, style) != PathStatus::Ok) return -1;
     std::string joined;
     std::string normalized;
     for (size_t i = 0; i < root.files.size(); i++) {
-        joined = joinPath(root.rootKey, root.files[i].path);
-        if (normalizePath(joined, normalized, path::Style::Posix) != PathStatus::Ok) continue;
+        joined = pathInFolder(root.rootKey, root.files[i].path, path::Style::Posix);  // a key: with '/' in either style
+        if (normalizePath(joined, normalized, style) != PathStatus::Ok) continue;
         if (normalized == normalizedItem) return static_cast<std::int64_t>(i);
     }
     return -1;
 }
 
-SwapPlan planSwap(const PlacedRootFiles &root, std::string_view itemKey) {
+SwapPlan planSwap(const PlacedRootFiles &root, std::string_view itemKey, path::Style style) {
     SwapPlan plan;
-    if (lexicalAbsolutePath(root.targetPath).empty()) {
+    if (lexicalAbsolutePath(root.targetPath, style).empty()) {
         plan.skip = SwapSkip::NoTarget;
         return plan;
     }
-    const std::int64_t index = matchSidecarFile(root, itemKey);
+    const std::int64_t index = matchSidecarFile(root, itemKey, style);
     if (index < 0) {
         plan.skip = SwapSkip::NotInSidecar;
         return plan;
@@ -210,14 +225,16 @@ SwapPlan planSwap(const PlacedRootFiles &root, std::string_view itemKey) {
         plan.skip = SwapSkip::Shadow;
         return plan;
     }
-    if (!libraryPathFor(root, static_cast<size_t>(index), plan.libraryPath)) plan.skip = SwapSkip::NoTarget;
+    if (!libraryPathFor(root, static_cast<size_t>(index), plan.libraryPath, style)) plan.skip = SwapSkip::NoTarget;
     return plan;
 }
 
-std::vector<std::string> aliasMountPaths(const std::vector<MountEntry> &mounts, std::string_view path) {
+std::vector<std::string> aliasMountPaths(const std::vector<MountEntry> &mounts, std::string_view path,
+                                         path::Style style) {
+    const char separator = separatorOf(style);
     std::vector<std::string> out;
     out.emplace_back(path);
-    const std::string clean = lexicalAbsolutePath(path);
+    const std::string clean = lexicalAbsolutePath(path, style);
     if (clean.empty()) return out;
 
     // The mount that owns `path`: the longest mount point containing it
@@ -225,8 +242,8 @@ std::vector<std::string> aliasMountPaths(const std::vector<MountEntry> &mounts, 
     const MountEntry *owner = nullptr;
     std::string ownerPoint;
     for (const MountEntry &m : mounts) {
-        const std::string point = lexicalAbsolutePath(m.mountPoint);
-        if (point.empty() || !underMount(clean, point)) continue;
+        const std::string point = lexicalAbsolutePath(m.mountPoint, style);
+        if (point.empty() || !underMount(clean, point, separator)) continue;
         if (owner == nullptr || point.size() >= ownerPoint.size()) {
             owner = &m;
             ownerPoint = point;
@@ -235,18 +252,20 @@ std::vector<std::string> aliasMountPaths(const std::vector<MountEntry> &mounts, 
     if (owner == nullptr || owner->fsType != "smbfs") return out;
     const std::string share = smbShareKey(owner->source);
     if (share.empty()) return out;
-    std::string_view rest = std::string_view(clean).substr(ownerPoint == "/" ? 0 : ownerPoint.size());
-    const std::string key = share + std::string(rest);  // "<share>[/sub]/<rest>"
+    std::string rest = clean.substr(withoutEnd(ownerPoint, separator).size());
+    if (style == path::Style::Windows && rest.size() == 1) rest.clear();  // a drive's root
+    std::replace(rest.begin(), rest.end(), separator, '/');
+    const std::string key = share + rest;  // "<share>[/sub]/<rest>"
 
     for (const MountEntry &m : mounts) {
         if (&m == owner || m.fsType != "smbfs") continue;
         const std::string otherShare = smbShareKey(m.source);
         if (otherShare.empty() || !underShare(key, otherShare)) continue;
-        const std::string point = lexicalAbsolutePath(m.mountPoint);
+        const std::string point = lexicalAbsolutePath(m.mountPoint, style);
         if (point.empty()) continue;
-        std::string candidate = point == "/" ? std::string() : point;
-        candidate += key.substr(otherShare.size());
-        if (candidate.empty()) candidate = "/";
+        std::string below = key.substr(otherShare.size());
+        std::replace(below.begin(), below.end(), '/', separator);
+        std::string candidate = below.empty() ? point : std::string(withoutEnd(point, separator)) + below;
         bool seen = false;
         for (const std::string &have : out) seen = seen || have == candidate;
         if (!seen) out.push_back(std::move(candidate));
@@ -265,17 +284,20 @@ std::string otherNormalizationForm(std::string_view path) {
     return nfd == path ? std::string() : nfd;
 }
 
-std::string canonicalVolumePrefix(std::string_view path) {
+std::string canonicalVolumePrefix(std::string_view path, path::Style style) {
     static constexpr std::string_view kFile = "file://";
+    if (style == path::Style::Windows) {
+        if (!startsWithFileScheme(path)) return std::string();
+        const std::string root = path::root(path.substr(kFile.size()), style);
+        return root.empty() ? std::string() : std::string(kFile) + root;
+    }
     static constexpr std::string_view kMacVolume = "mac-volume://";
     if (path.size() >= kMacVolume.size() && equalsIgnoringAsciiCase(path.substr(0, kMacVolume.size()), kMacVolume)) {
         const size_t slash = path.find('/', kMacVolume.size());
         if (slash == std::string_view::npos || slash == kMacVolume.size()) return std::string();
         return std::string(path.substr(0, slash + 1));
     }
-    if (path.size() >= kFile.size() && equalsIgnoringAsciiCase(path.substr(0, kFile.size()), kFile)) {
-        return std::string(kFile);
-    }
+    if (startsWithFileScheme(path)) return std::string(kFile);
     return std::string();
 }
 
@@ -283,14 +305,14 @@ bool sameVolumePrefix(std::string_view a, std::string_view b) {
     return !a.empty() && equalsIgnoringAsciiCase(a, b);
 }
 
-std::string owningMountPoint(const std::vector<MountEntry> &mounts, std::string_view path) {
-    const std::string clean = lexicalAbsolutePath(path);
+std::string owningMountPoint(const std::vector<MountEntry> &mounts, std::string_view path, path::Style style) {
+    const std::string clean = lexicalAbsolutePath(path, style);
     if (clean.empty()) return std::string();
     std::string owner;
     bool found = false;
     for (const MountEntry &m : mounts) {
-        const std::string point = lexicalAbsolutePath(m.mountPoint);
-        if (point.empty() || !underMount(clean, point)) continue;
+        const std::string point = lexicalAbsolutePath(m.mountPoint, style);
+        if (point.empty() || !underMount(clean, point, separatorOf(style))) continue;
         if (!found || point.size() >= owner.size()) {
             owner = point;
             found = true;
@@ -299,18 +321,15 @@ std::string owningMountPoint(const std::vector<MountEntry> &mounts, std::string_
     return owner;
 }
 
-bool pathUnderMountPoint(std::string_view path, std::string_view mountPoint) {
-    static constexpr std::string_view kFile = "file://";
-    if (path.size() >= kFile.size() && equalsIgnoringAsciiCase(path.substr(0, kFile.size()), kFile)) {
-        path.remove_prefix(kFile.size());
-    }
-    const std::string clean = lexicalAbsolutePath(path);
-    const std::string point = lexicalAbsolutePath(mountPoint);
-    return !clean.empty() && !point.empty() && underMount(clean, point);
+bool pathUnderMountPoint(std::string_view path, std::string_view mountPoint, path::Style style) {
+    if (startsWithFileScheme(path)) path.remove_prefix(std::string_view("file://").size());
+    const std::string clean = lexicalAbsolutePath(path, style);
+    const std::string point = lexicalAbsolutePath(mountPoint, style);
+    return !clean.empty() && !point.empty() && underMount(clean, point, separatorOf(style));
 }
 
-void noteVolumeForm(std::vector<std::string> &forms, std::string_view path) {
-    std::string form = canonicalVolumePrefix(path);
+void noteVolumeForm(std::vector<std::string> &forms, std::string_view path, path::Style style) {
+    std::string form = canonicalVolumePrefix(path, style);
     if (form.empty()) return;
     for (const std::string &have : forms) {
         if (sameVolumePrefix(have, form)) return;
@@ -318,8 +337,8 @@ void noteVolumeForm(std::vector<std::string> &forms, std::string_view path) {
     forms.push_back(std::move(form));
 }
 
-bool hasVolumeForm(const std::vector<std::string> &forms, std::string_view path) {
-    const std::string form = canonicalVolumePrefix(path);
+bool hasVolumeForm(const std::vector<std::string> &forms, std::string_view path, path::Style style) {
+    const std::string form = canonicalVolumePrefix(path, style);
     if (form.empty()) return false;
     for (const std::string &have : forms) {
         if (sameVolumePrefix(have, form)) return true;
@@ -328,12 +347,12 @@ bool hasVolumeForm(const std::vector<std::string> &forms, std::string_view path)
 }
 
 std::int64_t chooseCanonicalCandidate(const std::vector<CanonicalCandidate> &candidates,
-                                      const std::vector<std::string> &playlistForms) {
+                                      const std::vector<std::string> &playlistForms, path::Style style) {
     for (size_t i = 0; i < candidates.size(); i++) {
-        if (hasVolumeForm(playlistForms, candidates[i].form)) return static_cast<std::int64_t>(i);
+        if (hasVolumeForm(playlistForms, candidates[i].form, style)) return static_cast<std::int64_t>(i);
     }
     for (size_t i = 0; i < candidates.size(); i++) {
-        if (candidates[i].roundTrips && !canonicalVolumePrefix(candidates[i].form).empty()) {
+        if (candidates[i].roundTrips && !canonicalVolumePrefix(candidates[i].form, style).empty()) {
             return static_cast<std::int64_t>(i);
         }
     }
@@ -341,19 +360,15 @@ std::int64_t chooseCanonicalCandidate(const std::vector<CanonicalCandidate> &can
 }
 
 void noteLinkForm(PlaylistLinkForms &forms, const std::vector<MountAliases::LinkEntry> &links,
-                  std::string_view path, std::string &buffer) {
-    static constexpr std::string_view kFile = "file://";
-    if (links.empty() || path.size() <= kFile.size() ||
-        !equalsIgnoringAsciiCase(path.substr(0, kFile.size()), kFile)) {
-        return;
-    }
+                  std::string_view path, std::string &buffer, path::Style style) {
+    if (links.empty() || !startsWithFileScheme(path)) return;
     std::string_view key;
-    if (normalizePath(path, buffer, key, path::Style::Posix) != PathStatus::Ok) return;
+    if (normalizePath(path, buffer, key, style) != PathStatus::Ok) return;
     const MountAliases::LinkEntry *holder = nullptr;     // byte-exact, as rewrite() matches
     const MountAliases::LinkEntry *caseHolder = nullptr; // only ignoring ASCII case
     for (const MountAliases::LinkEntry &link : links) {
         const std::string &l = link.linkKey;
-        if (l.empty() || l == "/" || !underMount(key, l)) continue;
+        if (parentKey(l).empty() || !isKeyUnder(key, l, true)) continue;  // a root is never a link
         const MountAliases::LinkEntry *&slot = key.compare(0, l.size(), l) == 0 ? holder : caseHolder;
         if (slot == nullptr || l.size() > slot->linkKey.size()) slot = &link;
     }
@@ -371,7 +386,8 @@ void noteLinkForm(PlaylistLinkForms &forms, const std::vector<MountAliases::Link
 }
 
 LinkForm linkFormFor(const std::vector<std::string> &candidates, const std::vector<MountAliases::LinkEntry> &links,
-                     const std::vector<std::string> &linkForms) {
+                     const std::vector<std::string> &linkForms, path::Style style) {
+    const char separator = separatorOf(style);
     LinkForm out;
     std::vector<const MountAliases::LinkEntry *> noted;
     for (const std::string &linkKey : linkForms) {
@@ -385,18 +401,18 @@ LinkForm linkFormFor(const std::vector<std::string> &candidates, const std::vect
     if (noted.empty()) return out;
     for (size_t i = 0; i < candidates.size(); i++) {
         const std::string &candidate = candidates[i];
-        if (candidate.empty() || candidate[0] != '/') continue;
+        if (!path::isAbsolute(candidate, style)) continue;
         for (const MountAliases::LinkEntry *link : noted) {
-            const std::string rawLink = lexicalAbsolutePath(link->rawLink);
-            const std::string target = lexicalAbsolutePath(link->rawTarget);
-            if (rawLink.empty() || rawLink == "/") continue;  // MountAliases never maps "/"
-            // The bytes past the target ("/" holds the whole path), or past
+            const std::string rawLink = lexicalAbsolutePath(link->rawLink, style);
+            const std::string target = lexicalAbsolutePath(link->rawTarget, style);
+            if (rawLink.empty() || isWholeVolume(rawLink, style)) continue;  // MountAliases never maps one
+            // The bytes past the target (a root holds the whole path), or past
             // the link when the candidate is already spelled through it.
             std::string_view rest;
-            if (!target.empty() && underMount(candidate, target)) {
-                rest = std::string_view(candidate).substr(target == "/" ? 0 : target.size());
+            if (underMount(candidate, target, separator)) {
+                rest = std::string_view(candidate).substr(withoutEnd(target, separator).size());
             } else if (candidate.size() >= rawLink.size() && candidate.compare(0, rawLink.size(), rawLink) == 0 &&
-                       (candidate.size() == rawLink.size() || candidate[rawLink.size()] == '/')) {
+                       (candidate.size() == rawLink.size() || candidate[rawLink.size()] == separator)) {
                 rest = std::string_view(candidate).substr(rawLink.size());
             } else {
                 continue;
@@ -410,24 +426,25 @@ LinkForm linkFormFor(const std::vector<std::string> &candidates, const std::vect
     return out;
 }
 
-std::string linkSpellingFor(const PlaylistLinkForms &forms, const std::string &path) {
+std::string linkSpellingFor(const PlaylistLinkForms &forms, const std::string &path, path::Style style) {
     if (forms.items.empty()) return path;
     std::string key;
-    if (normalizePath(path, key, path::Style::Posix) != PathStatus::Ok) return path;
+    if (normalizePath(path, key, style) != PathStatus::Ok) return path;
     auto found = forms.items.find(key);
     return found == forms.items.end() ? path : found->second;
 }
 
 LinkDecision decideLinkForm(const std::vector<std::string> &candidates,
-                            const std::vector<MountAliases::LinkEntry> &links, const PlaylistLinkForms &forms) {
+                            const std::vector<MountAliases::LinkEntry> &links, const PlaylistLinkForms &forms,
+                            path::Style style) {
     LinkDecision out;
     if (forms.empty()) return out;  // rule 3: the volume-form rule
-    const LinkForm form = linkFormFor(candidates, links, forms.links);
+    const LinkForm form = linkFormFor(candidates, links, forms.links, style);
     if (form.candidateIndex < 0) {
         out.skip = SwapSkip::LinkOffShare;  // rule 2: the volume form would be a second spelling
         return out;
     }
-    out.path = linkSpellingFor(forms, form.path);  // rules 1 and 4
+    out.path = linkSpellingFor(forms, form.path, style);  // rules 1 and 4
     return out;
 }
 

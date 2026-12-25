@@ -15,8 +15,8 @@
 //   - every file of the release (allFiles) after an exit 2 from a library
 //     form, a library write that ended without a reply, or a recovery
 //     (Finish, or one a write ran first: it may rename files).
-//  The release dir is a Mac path, as every path the CLI reports (it runs on
-//  this Mac); each file is `dir + "/" + path`. A relative path that is
+//  The CLI runs on this computer, so the release dir is a path here; each
+//  file is `path` in it. A relative path that is
 //  absolute, empty, or has a "." or ".." segment is dropped (counted in
 //  `dropped`): the CLI gives paths relative to the release.
 //
@@ -28,7 +28,7 @@
 //  converted, a link) whose key matches is one of the written files. With
 //  allFiles, an entry matches when its key lies under the folder's key.
 //
-//  `macFiles` keeps each file as the release dir spells it (before the alias
+//  `files` keeps each file as the release dir spells it (before the alias
 //  table), for the forms the flow adds beside the playlist entries, so a
 //  file in no playlist is read too: the canonical form
 //  (g_get_canonical_path) when the playlists use its volume form, and each
@@ -59,8 +59,8 @@ using TagKeyFunction = std::function<bool(std::string_view path, std::string &ke
 
 struct TagRereadTarget {
     bool allFiles = false;
-    std::string macDir;                 // the release folder, lexically clean
-    std::vector<std::string> macFiles;  // each file in it, each once
+    std::string dir;                 // the release folder, lexically clean
+    std::vector<std::string> files;  // each file in it, each once
     std::string dirKey;                 // the folder's key
     std::unordered_set<std::string> fileKeys;
     size_t dropped = 0;                 // relative paths left out
@@ -71,7 +71,7 @@ struct TagRereadTarget {
 
 // See the top of this file.
 TagRereadTarget tagRereadTarget(std::string_view releaseDir, const std::vector<std::string> &relativePaths,
-                                bool allFiles, const TagKeyFunction &key);
+                                bool allFiles, const TagKeyFunction &key, path::Style style);
 
 // `entryKey` (a playlist entry's key, built with the same function) is one
 // of the written files.
@@ -79,15 +79,15 @@ bool tagRereadMatches(const TagRereadTarget &target, std::string_view entryKey);
 
 // The release folder, lexically clean and NFC; "" when `releaseDir` is not
 // an absolute path.
-std::string tagMacReleaseDir(std::string_view releaseDir);
+std::string tagCleanReleaseDir(std::string_view releaseDir, path::Style style);
 
-// `macFile` as each share link spells it ("file://<link>/..."), each once,
+// `file` as each share link spells it ("file://<link>/..."), each once,
 // in both Unicode forms. A link leads to the file when its target is above it,
 // under any mount of the file's share (aliasMountPaths, linkFormFor). The
 // caller checks which of them foobar2000 knows: the others would be new
 // metadb entries.
-std::vector<std::string> tagLinkPaths(std::string_view macFile, const std::vector<MountEntry> &mounts,
-                                      const std::vector<MountAliases::LinkEntry> &links);
+std::vector<std::string> tagLinkPaths(std::string_view file, const std::vector<MountEntry> &mounts,
+                                      const std::vector<MountAliases::LinkEntry> &links, path::Style style);
 
 // `path` is a usable path relative to the release: not empty, not
 // absolute, no "." or ".." segment, no empty segment. On Windows '\'

@@ -2425,7 +2425,7 @@ GcIncomeRows countIncomeRows(const IntakeView &view, const std::unordered_set<st
             auto f = files->find(c.rows[i].rootId);
             if (f == files->end()) continue;
             SwapSkip skip = SwapSkip::NotInSidecar;
-            if (view.matchKey(c.rows[i].native, scratch, key)) skip = planSwap(f->second, key).skip;
+            if (view.matchKey(c.rows[i].native, scratch, key)) skip = planSwap(f->second, key, jl::path::kNative).skip;
             if (skip == SwapSkip::Shadow || skip == SwapSkip::NotInSidecar || skip == SwapSkip::NoTarget) {
                 out.noLibraryCopy += c.entries[i];
             }

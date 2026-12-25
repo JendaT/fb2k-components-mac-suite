@@ -108,7 +108,7 @@ void planOnQueue(SwapJob &job) {
         PlacedRootFiles placed;
         std::string error;
         jl::Error err;
-        if (readPlacedRootFiles(entry.second, posixSidecarFileAccess(), placed, error, &err)) {
+        if (readPlacedRootFiles(entry.second, posixSidecarFileAccess(), placed, error, &err, jl::path::kNative)) {
             files.emplace(entry.first, std::move(placed));
         } else {
             unreadable[entry.first] = error;
@@ -136,7 +136,7 @@ void planOnQueue(SwapJob &job) {
             p.skip = SwapSkip::NotInSidecar;
             continue;
         }
-        const SwapPlan plan = planSwap(f->second, key);
+        const SwapPlan plan = planSwap(f->second, key, jl::path::kNative);
         if (plan.skip != SwapSkip::None) {
             p.skip = plan.skip;
             continue;
@@ -148,7 +148,7 @@ void planOnQueue(SwapJob &job) {
         // The planned spelling, then the other Unicode form, under each
         // mount of the share; the first regular file wins.
         std::string found;
-        for (const std::string &candidate : aliasMountPaths(mounts, plan.libraryPath)) {
+        for (const std::string &candidate : aliasMountPaths(mounts, plan.libraryPath, jl::path::kNative)) {
             for (int form = 0; form < 2 && found.empty() && !libraryGone; form++) {
                 const std::string path = form == 0 ? candidate : otherNormalizationForm(candidate);
                 if (path.empty()) continue;
@@ -169,8 +169,8 @@ void planOnQueue(SwapJob &job) {
         p.libraryPath = found;
         // That spelling under every other mount of the share: only the
         // mounts where it exists stay candidates.
-        for (const std::string &path : aliasMountPaths(mounts, found)) {
-            const std::string mount = owningMountPoint(mounts, path);
+        for (const std::string &path : aliasMountPaths(mounts, found, jl::path::kNative)) {
+            const std::string mount = owningMountPoint(mounts, path, jl::path::kNative);
             if (path != found) {
                 if (deadMounts.count(mount)) continue;
                 struct stat st;
@@ -190,7 +190,7 @@ void planOnQueue(SwapJob &job) {
             std::vector<std::string> paths;
             paths.reserve(p.candidates.size());
             for (const MountedPath &m : p.candidates) paths.push_back(m.path);
-            const LinkDecision decision = decideLinkForm(paths, job.view->aliases().links(), job.linkForms);
+            const LinkDecision decision = decideLinkForm(paths, job.view->aliases().links(), job.linkForms, jl::path::kNative);
             if (decision.skip != SwapSkip::None) {
                 p.skip = decision.skip;
                 std::string targets;
@@ -235,7 +235,7 @@ public:
             c.roundTrips = f.roundTrips;
             candidates.push_back(std::move(c));
         }
-        const std::int64_t pick = chooseCanonicalCandidate(candidates, playlistForms_);
+        const std::int64_t pick = chooseCanonicalCandidate(candidates, playlistForms_, jl::path::kNative);
         if (pick < 0) {
             skip = spent() ? SwapSkip::SlowConversion : SwapSkip::NoMatchingMount;
             if (skip == SwapSkip::NoMatchingMount) {
@@ -261,12 +261,12 @@ public:
         } else {
             out = convert(chosen.path);
         }
-        if (!sameVolumePrefix(canonicalVolumePrefix(out), chosen.form)) {
+        if (!sameVolumePrefix(canonicalVolumePrefix(out, jl::path::kNative), chosen.form)) {
             skip = spent() ? SwapSkip::SlowConversion : SwapSkip::NoMatchingMount;
             logDebug("swap: " + chosen.path + " converted to \"" + out + "\", not on " + chosen.form);
             return std::string();
         }
-        if (!hasVolumeForm(playlistForms_, chosen.form)) {
+        if (!hasVolumeForm(playlistForms_, chosen.form, jl::path::kNative)) {
             logDebug("swap: no playlist item is on " + chosen.form + "; " + chosen.path +
                      " uses it, the form foobar2000 resolves to its mount");
         }
@@ -303,7 +303,7 @@ private:
         try {
             pfc::string8 native;
             under = filesystem::g_get_native_path(canonical.c_str(), native) &&
-                    pathUnderMountPoint(native.c_str(), mount);
+                    pathUnderMountPoint(native.c_str(), mount, jl::path::kNative);
         } catch (...) {
             under = false;
         }
@@ -325,7 +325,7 @@ private:
         if (!spent()) {
             const std::string canonical = convert(m.path);
             canonical_[m.path] = canonical;
-            f.form = canonicalVolumePrefix(canonical);
+            f.form = canonicalVolumePrefix(canonical, jl::path::kNative);
             if (!f.form.empty() && !spent()) f.roundTrips = nativeUnder(canonical, m.mount);
         }
         return forms_.emplace(m.mount, std::move(f)).first->second;
@@ -689,8 +689,8 @@ bool swapStart(t_size playlist, std::vector<SwapRow> rows, std::shared_ptr<const
         for (t_size i = 0; i < items.get_count(); i++) {
             if (!items[i].is_valid()) continue;
             const char *path = items[i]->get_path();
-            noteVolumeForm(job->playlistForms, path);
-            if (!links.empty()) noteLinkForm(job->linkForms, links, path, buffer);
+            noteVolumeForm(job->playlistForms, path, jl::path::kNative);
+            if (!links.empty()) noteLinkForm(job->linkForms, links, path, buffer, jl::path::kNative);
         }
         if (!job->linkForms.links.empty()) {
             std::string used;
@@ -752,7 +752,7 @@ void swapReadPlacedFiles(std::vector<IntakeRecord> records,
                 reply.error = "the share stopped answering";
             } else {
                 jl::Error err;
-                reply.ok = readPlacedRootFiles(record, posixSidecarFileAccess(), reply.files, reply.error, &err);
+                reply.ok = readPlacedRootFiles(record, posixSidecarFileAccess(), reply.files, reply.error, &err, jl::path::kNative);
                 if (!reply.ok && err.kind == jl::ErrorKind::Unreachable) shareGone = true;
             }
             replies->push_back(std::move(reply));

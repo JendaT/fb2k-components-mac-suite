@@ -132,7 +132,7 @@ void rereadWritten(const TagWriteEnd &end, const std::string &writeDir, const st
     const std::string releaseDir = end.releaseDir.empty() ? writeDir : end.releaseDir;
     const bool all = end.reread == TagReread::AllFiles;
     const std::vector<std::string> &paths = all ? trackPaths : end.rereadPaths;
-    const TagRereadTarget target = tagRereadTarget(releaseDir, paths, all, viewKey(view));
+    const TagRereadTarget target = tagRereadTarget(releaseDir, paths, all, viewKey(view), jl::path::kNative);
     if (!target.usable()) {
         logDebug("tag-apply: no files to re-read in foobar2000" + (target.why.empty() ? "" : ": " + target.why));
         return;
@@ -154,7 +154,7 @@ void rereadWritten(const TagWriteEnd &end, const std::string &writeDir, const st
         for (t_size i = 0; i < items.get_count(); i++) {
             if (!items[i].is_valid()) continue;
             const char *path = items[i]->get_path();
-            noteVolumeForm(forms, path);
+            noteVolumeForm(forms, path, jl::path::kNative);
             bool refused = false;
             const char *native = intakeNativePath(path, scratch, &budget, &refused);
             if (native == nullptr) {
@@ -171,8 +171,8 @@ void rereadWritten(const TagWriteEnd &end, const std::string &writeDir, const st
     // Library): its link form, only when foobar2000 already has its tags.
     // Any other would be a new, duplicate metadb entry.
     const CliPathMapping mapping = currentMapping(view.get());
-    for (const std::string &mac : target.macFiles) {
-        for (const std::string &link : tagLinkPaths(mac, mapping.mounts, mapping.links)) {
+    for (const std::string &mac : target.files) {
+        for (const std::string &link : tagLinkPaths(mac, mapping.mounts, mapping.links, jl::path::kNative)) {
             const metadb_handle_ptr handle = db->handle_create(link.c_str(), 0);
             metadb_info_container::ptr info;
             if (!handle.is_valid() || !handle->get_async_info_ref(info)) continue;
@@ -183,7 +183,7 @@ void rereadWritten(const TagWriteEnd &end, const std::string &writeDir, const st
     // playlists already use (Swap's rule: never the plain file:// form,
     // which would add duplicate metadb entries).
     const auto convertStart = std::chrono::steady_clock::now();
-    for (const std::string &mac : target.macFiles) {
+    for (const std::string &mac : target.files) {
         if (std::chrono::steady_clock::now() - convertStart > kConvertBudget) {
             logInfo("tag-apply: the re-read's path conversions took too long; files in no playlist may show old tags "
                     "until Reload info");
@@ -195,7 +195,7 @@ void rereadWritten(const TagWriteEnd &end, const std::string &writeDir, const st
         } catch (...) {
             continue;
         }
-        if (canonical.is_empty() || !hasVolumeForm(forms, canonical.c_str())) continue;
+        if (canonical.is_empty() || !hasVolumeForm(forms, canonical.c_str(), jl::path::kNative)) continue;
         const metadb_handle_ptr handle = db->handle_create(canonical.c_str(), 0);
         if (handle.is_valid() && seen.insert(handle.get_ptr()).second) handles.add_item(handle);
     }
@@ -408,7 +408,7 @@ bool playingInWriteSet(const TagWriteJob &job) {
     const std::shared_ptr<const IntakeView> view = providerCurrentView();
     if (!view) return false;
     const TagRereadTarget target =
-        tagRereadTarget(job.releaseDir, job.writePaths, job.writePaths.empty(), viewKey(view));
+        tagRereadTarget(job.releaseDir, job.writePaths, job.writePaths.empty(), viewKey(view), jl::path::kNative);
     if (!target.usable()) return false;
     pfc::string8 scratch;
     const char *native = intakeNativePath(playing->get_path(), scratch);

@@ -99,11 +99,11 @@ static void testParseWatchFolders() {
 
 static void testLexical() {
     g_context = "lexical";
-    CHECK(lexicalAbsolutePath("/a//b/./c/") == "/a/b/c", "// . and a trailing slash");
-    CHECK(lexicalAbsolutePath("/a/b/../c") == "/a/c" && lexicalAbsolutePath("/../a") == "/a", "..");
-    CHECK(lexicalAbsolutePath("/") == "/" && lexicalAbsolutePath("//") == "/", "the root");
-    CHECK(lexicalAbsolutePath("a/b").empty() && lexicalAbsolutePath("").empty(), "relative and empty");
-    CHECK(lexicalAbsolutePath("/Fixtu\xCC\x81re") == "/Fixtu\xCC\x81re", "bytes kept (no NFC)");
+    CHECK(lexicalAbsolutePath("/a//b/./c/", kPosix) == "/a/b/c", "// . and a trailing slash");
+    CHECK(lexicalAbsolutePath("/a/b/../c", kPosix) == "/a/c" && lexicalAbsolutePath("/../a", kPosix) == "/a", "..");
+    CHECK(lexicalAbsolutePath("/", kPosix) == "/" && lexicalAbsolutePath("//", kPosix) == "/", "the root");
+    CHECK(lexicalAbsolutePath("a/b", kPosix).empty() && lexicalAbsolutePath("", kPosix).empty(), "relative and empty");
+    CHECK(lexicalAbsolutePath("/Fixtu\xCC\x81re", kPosix) == "/Fixtu\xCC\x81re", "bytes kept (no NFC)");
     CHECK(parentDirectory("/a/b") == "/a" && parentDirectory("/a") == "/" && parentDirectory("/").empty() &&
               parentDirectory("a/b").empty(),
           "parentDirectory");

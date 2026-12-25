@@ -68,9 +68,9 @@ static void testTarget() {
     const TagKeyFunction key = keyWith(aliases);
     const std::string dir = "/Volumes/music/music.hq/Fixture Artist/" + kNfc + " Album";
     TagRereadTarget t =
-        tagRereadTarget(dir, {"01 One.wav", "02 Two.wav", "01 One.wav", "../escape.wav"}, false, key);
-    CHECK(t.usable() && t.macDir == dir, "the CLI's folder as given");
-    CHECK(t.macFiles.size() == 2 && t.macFiles[0] == t.macDir + "/01 One.wav" && t.dropped == 1,
+        tagRereadTarget(dir, {"01 One.wav", "02 Two.wav", "01 One.wav", "../escape.wav"}, false, key, kPosix);
+    CHECK(t.usable() && t.dir == dir, "the CLI's folder as given");
+    CHECK(t.files.size() == 2 && t.files[0] == t.dir + "/01 One.wav" && t.dropped == 1,
           "each file once, the escaping path dropped");
     CHECK_EQ(t.fileKeys.size(), 2, "two keys");
 
@@ -87,12 +87,12 @@ static void testTarget() {
     CHECK(!matches("/Volumes/music/music.hq/Other/01 One.wav"), "another album");
     CHECK(!matches("/Volumes/music/music.hq/Fixture Artist/" + kNfc + " Album"), "the folder itself is no file");
 
-    TagRereadTarget all = tagRereadTarget(dir, {"01 One.wav"}, true, key);
+    TagRereadTarget all = tagRereadTarget(dir, {"01 One.wav"}, true, key, kPosix);
     auto matchesAll = [&](const std::string &path) {
         std::string k;
         return key(path, k) && tagRereadMatches(all, k);
     };
-    CHECK(all.usable() && all.macFiles.size() == 1, "every file: the known files kept for the canonical forms");
+    CHECK(all.usable() && all.files.size() == 1, "every file: the known files kept for the canonical forms");
     CHECK(matchesAll("/Volumes/music-1/music.hq/Fixture Artist/" + kNfd + " Album/CD2/09 Nine.flac"),
           "every file of the release, any mount, either form");
     CHECK(!matchesAll("/Volumes/music/music.hq/Fixture Artist/" + kNfc + " Album 2/01 One.wav"),
@@ -106,26 +106,26 @@ static void testTarget() {
     link.status = ShareLinkStatus::Link;
     auto linked = MountAliases::build(mounts(), {link}, kPosix);
     const TagKeyFunction linkKey = keyWith(linked);
-    TagRereadTarget viaLink = tagRereadTarget(dir, {"01 One.wav"}, false, linkKey);
+    TagRereadTarget viaLink = tagRereadTarget(dir, {"01 One.wav"}, false, linkKey, kPosix);
     std::string k;
     CHECK(linkKey("/Users/x/Music/nas/music.hq/Fixture Artist/" + kNfc + " Album/01 One.wav", k) &&
               tagRereadMatches(viaLink, k),
           "an entry spelled through the share link");
 
-    TagRereadTarget plain = tagRereadTarget("/Volumes/music//B/../A/", {"x.wav"}, false, key);
-    CHECK(plain.usable() && plain.macDir == "/Volumes/music/A" &&
-              plain.macFiles == std::vector<std::string>({"/Volumes/music/A/x.wav"}),
+    TagRereadTarget plain = tagRereadTarget("/Volumes/music//B/../A/", {"x.wav"}, false, key, kPosix);
+    CHECK(plain.usable() && plain.dir == "/Volumes/music/A" &&
+              plain.files == std::vector<std::string>({"/Volumes/music/A/x.wav"}),
           "lexically cleaned");
-    TagRereadTarget nfd = tagRereadTarget("/Volumes/music/" + kNfd, {"x.wav"}, false, key);
-    CHECK(nfd.macDir == "/Volumes/music/" + kNfc, "and in NFC");
-    TagRereadTarget onMac = tagRereadTarget("/Users/x/Music/library/A", {"x.wav"}, false, key);
-    CHECK(onMac.usable() && onMac.macDir == "/Users/x/Music/library/A", "a library on this Mac");
+    TagRereadTarget nfd = tagRereadTarget("/Volumes/music/" + kNfd, {"x.wav"}, false, key, kPosix);
+    CHECK(nfd.dir == "/Volumes/music/" + kNfc, "and in NFC");
+    TagRereadTarget onMac = tagRereadTarget("/Users/x/Music/library/A", {"x.wav"}, false, key, kPosix);
+    CHECK(onMac.usable() && onMac.dir == "/Users/x/Music/library/A", "a library on this Mac");
 
-    TagRereadTarget none = tagRereadTarget("", {"x.wav"}, false, key);
+    TagRereadTarget none = tagRereadTarget("", {"x.wav"}, false, key, kPosix);
     CHECK(!none.usable() && none.why == "intake named no release folder", "no release folder");
-    TagRereadTarget relative = tagRereadTarget("music/A", {"x.wav"}, true, key);
+    TagRereadTarget relative = tagRereadTarget("music/A", {"x.wav"}, true, key, kPosix);
     CHECK(!relative.usable() && !relative.why.empty(), "a relative folder");
-    TagRereadTarget empty = tagRereadTarget(dir, {}, false, key);
+    TagRereadTarget empty = tagRereadTarget(dir, {}, false, key, kPosix);
     CHECK(!empty.usable(), "no applied file: nothing to re-read");
     CHECK(!tagRereadMatches(t, ""), "an empty key never matches");
 }
@@ -146,23 +146,23 @@ static void testLinkPaths() {
         return MountAliases::build(mounts(), reads, kPosix)->links();
     };
     const std::string viaLink = "file:///Users/x/Music/nas" + rest;
-    std::vector<std::string> p = tagLinkPaths(file, mounts(), linksOf({{"/Users/x/Music/nas", "/Volumes/music"}}));
+    std::vector<std::string> p = tagLinkPaths(file, mounts(), linksOf({{"/Users/x/Music/nas", "/Volumes/music"}}), kPosix);
     CHECK(p.size() == 2 && p[0] == viaLink, "the file through the link");
     CHECK(p.size() == 2 &&
               p[1] == "file:///Users/x/Music/nas/music.hq/Fixture Artist/" + kNfd + " Album/01 One.wav",
           "and in the other Unicode form");
-    p = tagLinkPaths(file, mounts(), linksOf({{"/Users/x/Music/nas", "/Volumes/music-1"}}));
+    p = tagLinkPaths(file, mounts(), linksOf({{"/Users/x/Music/nas", "/Volumes/music-1"}}), kPosix);
     CHECK(!p.empty() && p[0] == viaLink, "a link to the share's other mount");
-    p = tagLinkPaths(file, mounts(), linksOf({{"/Users/x/Music/hq", "/Volumes/music/music.hq"}}));
+    p = tagLinkPaths(file, mounts(), linksOf({{"/Users/x/Music/hq", "/Volumes/music/music.hq"}}), kPosix);
     CHECK(!p.empty() && p[0] == "file:///Users/x/Music/hq/Fixture Artist/" + kNfc + " Album/01 One.wav",
           "a link into a folder of the share");
     p = tagLinkPaths("/Volumes/music/A/x.wav", mounts(),
-                     linksOf({{"/Users/x/Music/nas", "/Volumes/music"}, {"/Users/x/Music/two", "/Volumes/music"}}));
+                     linksOf({{"/Users/x/Music/nas", "/Volumes/music"}, {"/Users/x/Music/two", "/Volumes/music"}}), kPosix);
     CHECK(p == std::vector<std::string>({"file:///Users/x/Music/nas/A/x.wav", "file:///Users/x/Music/two/A/x.wav"}),
           "two links, each once; an ASCII path has one form");
-    CHECK(tagLinkPaths(file, mounts(), linksOf({{"/Users/x/Music/other", "/Users/x/Mirror"}})).empty(),
+    CHECK(tagLinkPaths(file, mounts(), linksOf({{"/Users/x/Music/other", "/Users/x/Mirror"}}), kPosix).empty(),
           "a link that leads elsewhere: none");
-    CHECK(tagLinkPaths(file, mounts(), {}).empty(), "no links: none");
+    CHECK(tagLinkPaths(file, mounts(), {}, kPosix).empty(), "no links: none");
 }
 
 TEST(suite) {
