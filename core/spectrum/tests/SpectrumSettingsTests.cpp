@@ -124,32 +124,32 @@ TEST(curveDetailIsForTheFftCurveOnly) {
 }
 
 TEST(themesStoreTheirColours) {
-    for (int i = 1; i < kThemeCount; ++i) {
+    for (int i = 1; i < kVisualThemeCount; ++i) {
         const auto store = makeMemorySettings();
         applyTheme(*store, i);
         const ViewSettings v = getViewSettings(*store);
-        const Theme& t = kThemes[i];
-        CHECK(v.barColorLight == t.barLight && v.bgColorLight == t.bgLight && v.gridColorLight == t.gridLight);
-        CHECK(v.barColorDark == t.barDark && v.bgColorDark == t.bgDark && v.gridColorDark == t.gridDark);
-        CHECK_EQ(store->getInt(kKeyBarColorLight, 0), std::int64_t{t.barLight});   // positive, above 2^31
+        const auto& t = kThemes[i];
+        CHECK(v.barColorLight == t.light[0] && v.bgColorLight == t.light[1] && v.gridColorLight == t.light[2]);
+        CHECK(v.barColorDark == t.dark[0] && v.bgColorDark == t.dark[1] && v.gridColorDark == t.dark[2]);
+        CHECK_EQ(store->getInt(kKeyBarColorLight, 0), std::int64_t{t.light[0]});   // positive, above 2^31
     }
-    for (const int none : {-1, 0, kThemeCount}) {
+    for (const int none : {-1, 0, kVisualThemeCount}) {
         const auto store = makeMemorySettings();
         applyTheme(*store, none);
         CHECK(store->keys("foo_jl_spectrum.").empty());
     }
     // A new panel looks like its theme.
-    const Theme& t = kThemes[kDefaultTheme];
-    CHECK_EQ(kDefaultBarColorLight, t.barLight);
-    CHECK_EQ(kDefaultBgColorLight, t.bgLight);
-    CHECK_EQ(kDefaultGridColorLight, t.gridLight);
-    CHECK_EQ(kDefaultBarColorDark, t.barDark);
-    CHECK_EQ(kDefaultBgColorDark, t.bgDark);
-    CHECK_EQ(kDefaultGridColorDark, t.gridDark);
+    const auto& t = kThemes[kDefaultTheme];
+    CHECK_EQ(kDefaultBarColorLight, t.light[0]);
+    CHECK_EQ(kDefaultBgColorLight, t.light[1]);
+    CHECK_EQ(kDefaultGridColorLight, t.light[2]);
+    CHECK_EQ(kDefaultBarColorDark, t.dark[0]);
+    CHECK_EQ(kDefaultBgColorDark, t.dark[1]);
+    CHECK_EQ(kDefaultGridColorDark, t.dark[2]);
 }
 
 TEST(themeMenuNamesEachThemeOnce) {
-    std::vector<int> seen(kThemeCount);
-    for (const int i : kThemeMenuOrder) ++seen.at(static_cast<std::size_t>(i));
+    std::vector<int> seen(kVisualThemeCount);
+    for (const int i : kVisualThemeMenuOrder) ++seen.at(static_cast<std::size_t>(i));
     for (const int n : seen) CHECK_EQ(n, 1);
 }
