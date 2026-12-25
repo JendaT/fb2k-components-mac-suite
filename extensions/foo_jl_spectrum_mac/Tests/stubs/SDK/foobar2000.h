@@ -96,7 +96,7 @@ public:
 
 class FB2K_console_formatter {
 public:
-    ~FB2K_console_formatter() { stub::log += _text.str(); }
+    ~FB2K_console_formatter() { stub::log += _text.str() + "\n"; }
     template <class T> FB2K_console_formatter& operator<<(const T& v) { _text << v; return *this; }
 private:
     std::ostringstream _text;

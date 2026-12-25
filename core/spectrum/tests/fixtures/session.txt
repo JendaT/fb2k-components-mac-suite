@@ -19,7 +19,7 @@ until live 16:
 until live 17:
 until live 18:
 until live 19:
-until live 20: rate 48000 ready:333 levels 40 0.791 0.791 0.791 -
+until live 20: rate 48000 ready:333 live-after 349 levels 40 0.791 0.791 0.791 -
 until live 21: rate 48000 levels 40 0.823 0.823 0.823 -
 until live 22: rate 48000 levels 40 0.841 0.841 0.841 -
 until live 23: rate 48000 levels 40 0.853 0.853 0.853 -

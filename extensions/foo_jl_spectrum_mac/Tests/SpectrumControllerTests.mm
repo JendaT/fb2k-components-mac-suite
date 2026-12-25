@@ -50,11 +50,13 @@ public:
 
 // The console's lines, in the words of the script.
 void tellConsole() {
-    const std::string line = std::exchange(stub::log, {});
-    int ms = 0;
-    if (std::sscanf(line.c_str(), "[Spectrum] stream ready after %d ms", &ms) == 1) g_playback->ready(ms);
-    else if (std::sscanf(line.c_str(), "[Spectrum] first live frame %d ms after shown", &ms) == 1) g_playback->firstLive(ms);
-    else CHECK_EQ(line, "");
+    std::istringstream console(std::exchange(stub::log, {}));
+    for (std::string line; std::getline(console, line);) {
+        int ms = 0;
+        if (std::sscanf(line.c_str(), "[Spectrum] stream ready after %d ms", &ms) == 1) g_playback->ready(ms);
+        else if (std::sscanf(line.c_str(), "[Spectrum] first live frame %d ms after shown", &ms) == 1) g_playback->firstLive(ms);
+        else CHECK_EQ(line, "");
+    }
 }
 }
 
