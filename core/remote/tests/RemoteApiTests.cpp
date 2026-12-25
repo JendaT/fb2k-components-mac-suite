@@ -9,6 +9,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <initializer_list>
+#include <string_view>
 
 using namespace jl::remote;
 
@@ -23,6 +25,12 @@ static Request makeRequest(const std::string& method, const std::string& path,
     r.headers["host"] = "192.168.1.5:8890";
     if (!token.empty()) r.headers[kClientHeader] = token;
     return r;
+}
+
+static uint64_t fnv1a64(std::initializer_list<std::string_view> parts) {
+    jl::Fnv1a64 hash;
+    for (std::string_view part : parts) hash.add(jl::ByteView(reinterpret_cast<const std::uint8_t*>(part.data()), part.size()));
+    return hash.state;
 }
 
 static Decision decide(const Request& request, const std::string& clientIp) {
@@ -124,15 +132,15 @@ TEST(constantTimeEquals) {
 
 TEST(tokenFormat) {
     const unsigned char f[] = { 'f', 'o', 'o' };
-    CHECK(encodeBase64Url(f, 0) == "");  // empty
-    CHECK(encodeBase64Url(f, 1) == "Zg");  // one byte, no padding
-    CHECK(encodeBase64Url(f, 2) == "Zm8");  // two bytes, no padding
-    CHECK(encodeBase64Url(f, 3) == "Zm9v");  // three bytes
+    CHECK(jl::base64Url({f, 0}) == "");  // empty
+    CHECK(jl::base64Url({f, 1}) == "Zg");  // one byte, no padding
+    CHECK(jl::base64Url({f, 2}) == "Zm8");  // two bytes, no padding
+    CHECK(jl::base64Url({f, 3}) == "Zm9v");  // three bytes
     const unsigned char urlChars[] = { 0xfb, 0xff, 0xfe };
-    CHECK(encodeBase64Url(urlChars, 3) == "-__-");  // - and _ instead of + and /
+    CHECK(jl::base64Url({urlChars, 3}) == "-__-");  // - and _ instead of + and /
     unsigned char seq[16];
     for (int i = 0; i < 16; ++i) seq[i] = (unsigned char)i;
-    CHECK(encodeBase64Url(seq, 16) == kToken);  // 16 bytes
+    CHECK(jl::base64Url({seq, 16}) == kToken);  // 16 bytes
 
     // generateToken
     const auto counting = [](std::span<std::uint8_t> out) {
@@ -316,10 +324,10 @@ TEST(itemRef) {
 
 TEST(itemKey) {
     // Reference vectors from the FNV specification.
-    CHECK(fnv1a64("", 0) == 0xcbf29ce484222325ULL);  // empty input is the offset basis
-    CHECK(fnv1a64("a", 1) == 0xaf63dc4c8601ec8cULL);  // a
-    CHECK(fnv1a64("foobar", 6) == 0x85944171f73967e8ULL);  // foobar
-    CHECK(fnv1a64("bar", 3, fnv1a64("foo", 3)) == fnv1a64("foobar", 6));  // continues from a hash
+    CHECK(fnv1a64({""}) == 0xcbf29ce484222325ULL);  // empty input is the offset basis
+    CHECK(fnv1a64({"a"}) == 0xaf63dc4c8601ec8cULL);  // a
+    CHECK(fnv1a64({"foobar"}) == 0x85944171f73967e8ULL);  // foobar
+    CHECK(fnv1a64({"foo", "bar"}) == fnv1a64({"foobar"}));  // continues from a hash
 
     // itemKey
     // FNV-1a over "a", 0x00, then subsong 0 as 4 little-endian bytes.

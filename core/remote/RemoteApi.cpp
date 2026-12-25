@@ -4,6 +4,7 @@
 
 #include "remote/RemoteApi.h"
 #include "remote/NetworkPolicy.h"
+#include "common/Codec.h"
 #include "common/Numbers.h"
 
 #include <cmath>
@@ -73,28 +74,10 @@ Decision decide(const Request& request, const std::string& clientIp,
     return fail(pathKnown ? 405 : 404);
 }
 
-std::string encodeBase64Url(const unsigned char* data, size_t size) {
-    static const char kAlphabet[] =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    std::string out;
-    out.reserve((size * 4 + 2) / 3);
-    for (size_t i = 0; i < size; i += 3) {
-        const size_t n = size - i < 3 ? size - i : 3;
-        uint32_t v = (uint32_t)data[i] << 16;
-        if (n > 1) v |= (uint32_t)data[i + 1] << 8;
-        if (n > 2) v |= (uint32_t)data[i + 2];
-        out += kAlphabet[(v >> 18) & 63];
-        out += kAlphabet[(v >> 12) & 63];
-        if (n > 1) out += kAlphabet[(v >> 6) & 63];
-        if (n > 2) out += kAlphabet[v & 63];
-    }
-    return out;
-}
-
 std::string generateToken(const RandomFill& random) {
-    unsigned char bytes[kTokenBytes];
+    std::uint8_t bytes[kTokenBytes];
     random(bytes);
-    return encodeBase64Url(bytes, sizeof(bytes));
+    return base64Url(bytes);
 }
 
 bool isWellFormedToken(const std::string& token) {
@@ -219,33 +202,15 @@ ItemRef parseItemRef(const std::map<std::string, std::string>& query) {
     return ref;
 }
 
-uint64_t fnv1a64(const void* data, size_t size, uint64_t hash) {
-    const unsigned char* bytes = (const unsigned char*)data;
-    for (size_t i = 0; i < size; ++i) {
-        hash ^= bytes[i];
-        hash *= kFnv1a64Prime;
-    }
-    return hash;
-}
-
 uint64_t itemKey(const std::string& path, uint32_t subsong) {
-    const unsigned char tail[5] = {
-        0,
-        (unsigned char)(subsong & 0xff), (unsigned char)((subsong >> 8) & 0xff),
-        (unsigned char)((subsong >> 16) & 0xff), (unsigned char)((subsong >> 24) & 0xff),
-    };
-    return fnv1a64(tail, sizeof(tail), fnv1a64(path.data(), path.size()));
+    Fnv1a64 hash;
+    hash.add(ByteView(reinterpret_cast<const std::uint8_t*>(path.data()), path.size()));
+    hash.add(std::uint8_t{0});
+    hash.add(std::uint32_t{subsong});
+    return hash.state;
 }
 
-std::string formatItemKey(uint64_t key) {
-    static const char kHex[] = "0123456789abcdef";
-    std::string out(16, '0');
-    for (int i = 15; i >= 0; --i) {
-        out[(size_t)i] = kHex[key & 0xf];
-        key >>= 4;
-    }
-    return out;
-}
+std::string formatItemKey(uint64_t key) { return num::hex(key, 16); }
 
 bool parseItemKey(const std::string& text, uint64_t& out) {
     if (text.size() != 16) return false;

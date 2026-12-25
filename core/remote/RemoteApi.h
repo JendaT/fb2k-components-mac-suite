@@ -85,9 +85,6 @@ Decision decide(const Request& request, const std::string& clientIp,
 constexpr size_t kTokenBytes = 16;          // 128 random bits
 constexpr size_t kMaxTokenLength = 64;
 
-// Base64url (RFC 4648 section 5) without padding.
-std::string encodeBase64Url(const unsigned char* data, size_t size);
-
 // kTokenBytes from random as base64url: 22 characters. The token is a secret, so random has to be the system's
 // secure source (randomBytes) everywhere but in tests.
 using RandomFill = std::function<void(std::span<std::uint8_t>)>;
@@ -156,12 +153,6 @@ struct ItemRef {
 ItemRef parseItemRef(const std::map<std::string, std::string>& query);
 
 // --- Item keys ---
-constexpr uint64_t kFnv1a64OffsetBasis = 0xcbf29ce484222325ULL;
-constexpr uint64_t kFnv1a64Prime = 0x100000001b3ULL;
-
-// 64-bit FNV-1a over size bytes, continuing from hash.
-uint64_t fnv1a64(const void* data, size_t size, uint64_t hash = kFnv1a64OffsetBasis);
-
 // Names the track at a playlist position: FNV-1a over the path bytes, one 0
 // separator byte, then the subsong index as 4 bytes, little-endian.
 uint64_t itemKey(const std::string& path, uint32_t subsong);
