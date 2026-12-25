@@ -42,8 +42,14 @@ SettingRow keyed(Kind kind, const char* key, std::int64_t fallback, const char* 
     r.help = help;
     return r;
 }
+// Its value is read as the panel reads it, as an int.
+SettingRow numbered(Kind kind, const char* key, int fallback, const char* label, const char* help) {
+    SettingRow r = keyed(kind, key, fallback, label, help);
+    r.read = [key, fallback](SettingsStore& store) { return static_cast<double>(getNumber(store, key, fallback)); };
+    return r;
+}
 SettingRow choice(const char* key, int fallback, const char* label, Choices choices, const char* help = "") {
-    SettingRow r = keyed(Kind::Choice, key, fallback, label, help);
+    SettingRow r = numbered(Kind::Choice, key, fallback, label, help);
     r.choices = std::move(choices);
     return r;
 }
@@ -51,7 +57,7 @@ SettingRow toggle(const char* key, bool fallback, const char* label, const char*
     return keyed(Kind::Toggle, key, fallback ? 1 : 0, label, help);
 }
 SettingRow slider(const char* key, int fallback, const char* label, int low, int high, const char* unit, const char* help = "") {
-    SettingRow r = keyed(Kind::Slider, key, fallback, label, help);
+    SettingRow r = numbered(Kind::Slider, key, fallback, label, help);
     r.low = low;
     r.high = high;
     r.step = 1;
@@ -60,7 +66,7 @@ SettingRow slider(const char* key, int fallback, const char* label, int low, int
 }
 // An emptied field counts as 0, which the limits of the drawn range then catch.
 SettingRow frequency(const char* key, int fallback, const char* label, int low, int high, const char* help = "") {
-    SettingRow r = keyed(Kind::Integer, key, fallback, label, help);
+    SettingRow r = numbered(Kind::Integer, key, fallback, label, help);
     r.low = low;
     r.high = high;
     r.unit = "Hz";

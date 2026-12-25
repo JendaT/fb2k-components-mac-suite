@@ -127,3 +127,12 @@ TEST(presetsLeaveTheWindowSettingsAlone) {
     CHECK_EQ(store->getInt(kKeyColorMode, 0), std::int64_t{ColorModeDark});
     CHECK(!changeSetting(row, *store, static_cast<double>(row.choices.size())));
 }
+
+TEST(numbersAreIntsAsInThePanel) {
+    const auto rows = settingsRows();
+    const auto store = record::stored({{kKeyGapPercent, 0x80102030}, {kKeyMinHz, 0x80102030}});
+    CHECK_EQ(rowText(rowOf(rows, kKeyGapPercent), *store), "-2146426832%");
+    CHECK_EQ(settingValue(rowOf(rows, kKeyGapPercent), *store), 0.0);
+    CHECK_EQ(fieldValue(rowOf(rows, kKeyMinHz), *store), -2146426832.0);
+    CHECK_EQ(getViewSettings(*store).gapPercent, -2146426832);
+}
