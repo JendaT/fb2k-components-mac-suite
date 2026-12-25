@@ -3,7 +3,7 @@
 //  foo_jl_album_art_mac
 //
 //  A jl::album_art::RemoteArtwork for the Objective-C code, with its links as
-//  NSURLs. Immutable data object returned from ArtworkSourceProvider
+//  NSURLs. Immutable data object of an online search
 //
 
 #pragma once

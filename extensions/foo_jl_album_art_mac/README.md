@@ -198,6 +198,7 @@ foo_jl_album_art_mac/
 │   │   └── AlbumArtController.h/mm # View controller, context menu
 │   ├── Integration/
 │   │   ├── HostExecutor.mm         # Main thread and workers for core/album_art/fb2k
+│   │   ├── OnlineSearch.h/mm       # Network, credentials and region for the online sources
 │   │   └── Main.mm                 # About text, layout element
 │   ├── fb2k_sdk.h                  # SDK configuration
 │   └── Prefix.pch                  # Precompiled header
@@ -211,7 +212,7 @@ foo_jl_album_art_mac/
 └── README.md
 ```
 
-The artwork types, track info, embed rules and settings, and the Hero's layout, image set, slideshow gate and backdrop are plain C++ in `core/album_art`, with their tests. The part that uses the SDK (fetching, callbacks, tags, embedding) is in `core/album_art/fb2k`; the palette and the shutdown gate are in `core/common`.
+The artwork types, track info, embed rules and settings, the online sources and the search over them, and the Hero's layout, image set, slideshow gate and backdrop are plain C++ in `core/album_art`, with their tests. The part that uses the SDK (fetching, callbacks, tags, embedding) is in `core/album_art/fb2k`; the palette and the shutdown gate are in `core/common`.
 
 ## Technical Details
 

@@ -33,6 +33,7 @@
 #include "../Core/ArtPaletteImage.h"
 #include "../Core/HeroBackdropImage.h"
 #include "../Core/HeroImage.h"
+#import "../Integration/OnlineSearch.h"
 #include "album_art/HeroSettings.h"
 #include "album_art/HostGate.h"
 #include "album_art/fb2k/ArtFetch.h"
@@ -276,7 +277,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
                                                    object:nil];
 
         // Initialize search controller
-        _searchController = [[RemoteArtworkSearchController alloc] init];
+        _searchController = AlbumArtNewOnlineSearch();
         _searchController.delegate = self;
         _thumbnailCache = [NSMutableDictionary dictionary];
         _thumbnailTasks = [NSMutableArray array];

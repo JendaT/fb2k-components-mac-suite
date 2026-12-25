@@ -2,8 +2,7 @@
 //  RemoteArtworkSearchController.h
 //  foo_jl_album_art_mac
 //
-//  Orchestrates artwork search across multiple sources
-//  Aggregates results, handles deduplication, and manages cancellation
+//  jl::album_art::ArtworkSearch for the Objective-C code
 //
 
 #pragma once
@@ -11,44 +10,29 @@
 #import <Foundation/Foundation.h>
 #import "TrackMetadata.h"
 #import "ArtworkResult.h"
-#import "ArtworkSourceProvider.h"
+#include "album_art/ArtworkSearch.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
 @protocol RemoteArtworkSearchDelegate;
 
-/// Search controller that orchestrates artwork fetching from multiple sources
-/// Handles parallel searches, result aggregation, and deduplication
+/// Asks several sources for the pictures of an album. Main thread only
 @interface RemoteArtworkSearchController : NSObject
 
-/// Delegate for search progress callbacks
+/// Told on the main thread, never from inside a call
 @property (weak, nullable) id<RemoteArtworkSearchDelegate> delegate;
 
-/// Whether a search is currently in progress
-@property (readonly, getter=isSearching) BOOL searching;
+- (instancetype)initWithSources:(jl::album_art::ArtworkSources)sources
+                       executor:(std::shared_ptr<jl::Executor>)executor
+                         online:(std::function<bool()>)online
+                            log:(std::shared_ptr<jl::Log>)log NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
++ (instancetype)new NS_UNAVAILABLE;
 
-/// Current search metadata (nil if not searching)
-@property (readonly, nullable) TrackMetadata *currentMetadata;
-
-/// The providers queried by this controller, in priority order
-@property (readonly, copy) NSArray<id<ArtworkSourceProvider>> *providers;
-
-/// Create a controller with the default provider set
-/// (Cover Art Archive, iTunes, Deezer, and Tidal when configured)
-- (instancetype)init;
-
-/// Create a controller with an explicit provider set (used by tests)
-- (instancetype)initWithProviders:(NSArray<id<ArtworkSourceProvider>> *)providers NS_DESIGNATED_INITIALIZER;
-
-/// Start searching for artwork with the given metadata
-/// Cancels any existing search first
-/// @param metadata Track metadata to search for
+/// Ends an existing search first
 - (void)searchForArtworkWithMetadata:(TrackMetadata *)metadata;
 
-/// Cancel any in-progress search
-/// After a caller-initiated cancel, the delegate receives no further callbacks.
-/// (The internal global-timeout path also calls this, but then delivers a
-/// final searchDidFailWithError:/searchDidComplete pair to report the timeout.)
+/// The delegate gets no further callbacks
 - (void)cancel;
 
 @end
@@ -57,22 +41,19 @@ NS_ASSUME_NONNULL_BEGIN
 
 @protocol RemoteArtworkSearchDelegate <NSObject>
 
-/// Called when search begins
 - (void)searchDidStart;
 
-/// Called with progress updates during search
-/// @param message Human-readable progress message (e.g., "Searching iTunes...")
+/// @param message Human-readable progress message (e.g., "Searching iTunes, Deezer")
 - (void)searchDidUpdateProgress:(NSString *)message;
 
 /// Called when results are found (may be called multiple times as sources respond)
-/// @param results Array of ArtworkResult objects (deduplicated)
+/// @param results All so far, without duplicates
 - (void)searchDidFindResults:(NSArray<ArtworkResult *> *)results;
 
-/// Called when search fails with an error
-/// @param error Error describing the failure
+/// @param error In ArtworkFetchErrorDomain
 - (void)searchDidFailWithError:(NSError *)error;
 
-/// Called when search completes (after all sources have responded or been cancelled)
+/// Called when all sources have responded or the time has run out
 - (void)searchDidComplete;
 
 @end
