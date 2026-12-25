@@ -28,6 +28,13 @@ TEST(reachable) {
     CHECK(!searchReachable({.inVisibleWindow = true, .hidden = true, .pageUnanswered = true}, false));
     CHECK(searchReachable({.inVisibleWindow = true, .hidden = true, .pageUnanswered = true}, true));
     CHECK(!searchReachable({.hidden = true}, false));
+    for (int i = 0; i < 8; ++i) {                                  // the page's answer changes nothing where it isn't asked for
+        SearchPlace place{.inVisibleWindow = (i & 1) != 0, .hidden = (i & 2) != 0};
+        const bool browser = (i & 4) != 0, without = searchReachable(place, browser);
+        place.pageUnanswered = true;
+        CHECK_EQ(asksForPageAnswer(place, browser), i == 3);
+        CHECK_EQ(searchReachable(place, browser) != without, i == 3);
+    }
 }
 
 TEST(theKeys) {

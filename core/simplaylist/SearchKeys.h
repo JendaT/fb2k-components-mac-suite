@@ -28,8 +28,10 @@ constexpr BackStep backStep(bool hasOwner, bool ownerShows, bool pageRequested) 
 // Whether a navigation may go through a search (S43, K6): the user can see a Browser, or the search is on a hidden page,
 // which the shell can bring up. One whose page was asked for in vain counts again once the user has seen it.
 struct SearchPlace { bool inVisibleWindow = false, hidden = false, pageUnanswered = false; };
+// Whether pageUnanswered counts at all. Ask the search for it only then: one the user sees forgets it as it answers.
+constexpr bool asksForPageAnswer(const SearchPlace& place, bool browserVisible) { return place.inVisibleWindow && !browserVisible && place.hidden; }
 constexpr bool searchReachable(const SearchPlace& place, bool browserVisible) {
-    return place.inVisibleWindow && (browserVisible || (place.hidden && !place.pageUnanswered));
+    return asksForPageAnswer(place, browserVisible) ? !place.pageUnanswered : place.inVisibleWindow && browserVisible;
 }
 
 // ---- The keys, all as they are without their modifiers

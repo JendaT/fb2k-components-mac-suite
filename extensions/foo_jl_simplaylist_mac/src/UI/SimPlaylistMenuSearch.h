@@ -134,15 +134,16 @@ inline id<SimPlaylistSearchFieldOwner> _Nullable backOwner(NSWindow *_Nullable w
     return nil;
 }
 
-// Whether a navigation may go through that element (S43, K6).
+// Whether a navigation may go through that element (S43, K6). pageUnanswered is asked only where it counts: a jl_search
+// on screen forgets as it answers.
 inline bool searchReachable(id<SimPlaylistSearchFieldOwner> _Nullable owner, bool browserVisible) {
     if (![owner respondsToSelector:@selector(navigateTo:)]) return false;
     NSView *view = [owner searchFieldOwnerView];
-    return jl::simplaylist::searchReachable(
-        {.inVisibleWindow = view.window.isVisible == YES,
-         .hidden = view.isHiddenOrHasHiddenAncestor == YES,
-         .pageUnanswered = [owner respondsToSelector:@selector(pageUnanswered)] && [owner pageUnanswered]},
-        browserVisible);
+    jl::simplaylist::SearchPlace place{.inVisibleWindow = view.window.isVisible == YES, .hidden = view.isHiddenOrHasHiddenAncestor == YES};
+    if (jl::simplaylist::asksForPageAnswer(place, browserVisible)) {
+        place.pageUnanswered = [owner respondsToSelector:@selector(pageUnanswered)] && [owner pageUnanswered];
+    }
+    return jl::simplaylist::searchReachable(place, browserVisible);
 }
 
 inline bool anySearchReachable(bool browserVisible) {
