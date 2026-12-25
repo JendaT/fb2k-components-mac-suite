@@ -6,6 +6,7 @@
 //  record that the component's Tests/StoredGroupsTests.mm holds its own layouts to.
 //
 
+#define _CRT_SECURE_NO_WARNINGS  // getenv
 #include "../LayoutFile.h"
 #include "FixtureFile.h"
 #include "common/Json.h"

@@ -6,6 +6,7 @@
 //  Tests/GroupPresetStoreTests.mm plays too. A saved list is shown with its keys sorted.
 //
 
+#define _CRT_SECURE_NO_WARNINGS  // getenv
 #include "../GroupPresets.h"
 #include "ScriptedConfig.h"
 

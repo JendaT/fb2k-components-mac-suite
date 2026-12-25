@@ -13,7 +13,7 @@
 //  Timers run on a clock of the test's own, so a busy machine changes nothing. Not covered: the event monitors' own
 //  delivery, a row's drag and [Copy Browser Panel Line], which writes the pasteboard.
 //
-// TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdk -Wno-nullability-completeness
+// TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdk -I@PROJECT@/Tests/FakeSdk/foobar2000 -Wno-nullability-completeness
 // TEST_DEPS: src/UI/JLSearchBar.mm src/UI/JLSearchStripView.mm src/UI/JLSearchResultsView.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm src/Core/SimPlaylistNotifications.mm
 // TEST_DEPS: ../../shared/mac/MacBridge.mm

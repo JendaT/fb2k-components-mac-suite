@@ -6,6 +6,7 @@
 //  Tests/StoredGroupsTests.mm holds its own presets to.
 //
 
+#define _CRT_SECURE_NO_WARNINGS  // getenv
 #include "../ConfigDefaults.h"
 #include "../GroupPresets.h"
 #include "../PrefsText.h"
