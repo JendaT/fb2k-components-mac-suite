@@ -58,7 +58,7 @@ inline std::string record(const Open& open) {
     constexpr float nan = std::numeric_limits<float>::quiet_NaN(), infinity = std::numeric_limits<float>::infinity();
     const char* const texts[] = {"", " ", "abc", "12 ms", " 7", "7 ", "+5", "-3", "--3", "0.125", "0.375", "2.5", "3.5", ".5", "5.",
         "1,5", "1.5.2", "1e1", "1e", "1e999", "-1e999", "1e-999", "0x10", "inf", "nan", "- 1", "1 000", "\xD9\xA3", "0.29999999", "-0",
-        "\n4", "\t4", "\xEF\xBB\xBF" "4", "99999999999999999999"};
+        "\n4", "\t4", "\xEF\xBB\xBF\x34", "99999999999999999999"};
     std::string out;
     for (const Fields& f : kEffects) {
         const std::string effect = f.effect;
