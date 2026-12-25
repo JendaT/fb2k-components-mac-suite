@@ -190,9 +190,13 @@ void reset() {
 }
 
 void settle(NSWindow* window, double seconds) {
-    NSDate* end = [NSDate dateWithTimeIntervalSinceNow:seconds];
+    // A timer like the shell's own, so that on a busy machine none that was
+    // due before it is still waiting.
+    bool passed = seconds <= 0;
+    TimerToken timer;
+    if (!passed) timer = platform().executor->after(Millis(static_cast<int>(seconds * 1000)), [&passed] { passed = true; }, WhileTracking::Wait);
     // A turn may queue work for the next; the last ones find nothing more.
-    for (int turns = 0; turns < 6 || end.timeIntervalSinceNow > 0; ++turns) {
+    for (int turns = 0; turns < 6 || !passed; ++turns) {
         @autoreleasepool {
             [window layoutIfNeeded];
             __block BOOL reached = NO;
