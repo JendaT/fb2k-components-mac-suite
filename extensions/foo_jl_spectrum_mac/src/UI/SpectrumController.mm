@@ -194,11 +194,8 @@ namespace {
     using namespace jl::spectrum;
     NSAppearanceName name = nil;
     // In a JL Shell slot the panel follows the shell's appearance.
-    switch (_presentation.honourColourPin ? getColorMode(*spectrumServices().settings) : (int)ColorModeSystem) {
-        case ColorModeLight: name = NSAppearanceNameAqua; break;
-        case ColorModeDark:  name = NSAppearanceNameDarkAqua; break;
-        default: break;
-    }
+    if (const auto dark = pinnedDark(getColorMode(*spectrumServices().settings), _presentation.honourColourPin))
+        name = *dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua;
     if ([self.view.appearance.name isEqualToString:name] || (!name && !self.view.appearance)) return;
     self.view.appearance = name ? [NSAppearance appearanceNamed:name] : nil;
 }

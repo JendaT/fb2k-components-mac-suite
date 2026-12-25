@@ -61,6 +61,11 @@ int getColorMode(SettingsStore& store) {
     return mode >= ColorModeSystem && mode <= ColorModeDark ? static_cast<int>(mode) : kDefaultColorMode;
 }
 
+std::optional<bool> pinnedDark(int colorMode, bool honoured) {
+    if (!honoured || colorMode == ColorModeSystem) return std::nullopt;
+    return colorMode == ColorModeDark;
+}
+
 int getCurveOctaveFraction(SettingsStore& store) {
     return oneOf(kCurveOctaveFractions, store.getInt(kKeyCurveOctaveFraction, kDefaultCurveOctaveFraction), kDefaultCurveOctaveFraction);
 }

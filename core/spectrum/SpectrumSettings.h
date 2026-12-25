@@ -9,6 +9,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 #include "common/Settings.h"
@@ -235,6 +236,11 @@ int getRangeDb(SettingsStore& store);
 // These give a known value whatever is stored.
 int getWindowType(SettingsStore& store);
 int getColorMode(SettingsStore& store);
+// Whether the panel is always light (false) or dark (true), whatever
+// foobar2000's appearance is; nothing: as foobar2000. `honoured` is
+// SlotPresentation::honourColourPin. The appearance around the picture has to
+// follow, so that system colours and glass match the colour pair drawn.
+std::optional<bool> pinnedDark(int colorMode, bool honoured);
 int getCurveOctaveFraction(SettingsStore& store);   // 0 = full detail
 int getAnalysis(SettingsStore& store);
 int getFilterBankFraction(SettingsStore& store);

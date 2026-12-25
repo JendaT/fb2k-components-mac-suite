@@ -98,7 +98,7 @@ std::optional<int> SpectrumPicture::fittingBars(Size panel) const {
 
 SpectrumPicture::Colours SpectrumPicture::coloursFor(bool hostIsDark) const {
     Colours c;
-    c.dark = _followsHost || _settings.colorMode == ColorModeSystem ? hostIsDark : _settings.colorMode == ColorModeDark;
+    c.dark = pinnedDark(_settings.colorMode, !_followsHost).value_or(hostIsDark);
     c.base = Argb{c.dark ? _settings.barColorDark : _settings.barColorLight}.rgba();
     c.background = Argb{c.dark ? _settings.bgColorDark : _settings.bgColorLight}.rgba();
     // White on a dark background, black on a light one.
