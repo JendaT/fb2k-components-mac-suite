@@ -48,16 +48,16 @@ kernel void smooth(constant U& u [[buffer(0)]], device float4* rope [[buffer(8)]
     for (int i = 0; i < NS; ++i) { float4 o = rope[j * CS + i]; o.w = a[i] / ws; rope[j * CS + i] = o; }
 }
 
-kernel void prep(constant U& u [[buffer(0)]], const device float* liveSpec [[buffer(1)]], const device float4* fineFeat [[buffer(4)]],
+kernel void prep(constant U& u [[buffer(0)]], const device float* liveSpec [[buffer(1)]],
                  const device float4* segs [[buffer(5)]], device float4* rope [[buffer(8)]],
-                 texture2d<float> track [[texture(0)]], texture2d<float> chroma [[texture(3)]], uint2 gid [[thread_position_in_grid]]) {
-    // ---------------- every frame: play ease, beads, wave table
+                 texture2d<float> track [[texture(0)]]) {
+    // ---------------- every frame: play ease, beads
     float4 hd = rope[HDR];
     float pe = hd.z + (u.playing - hd.z) * (1 - exp(-u.dt / 0.3));
     float acc[NS], cnt[NS];
     for (int i = 0; i < NS; ++i) { acc[i] = 0; cnt[i] = 0; }
     for (int b = 62; b < 350; ++b) {
-        float st = 12 * log2(30.0 * pow(533.333, float(b) / 511.0) / 440.0), r = floor(st + 0.5);
+        float st = 12 * (-3.874469 + float(b) * (9.058893 / 511.0)), r = floor(st + 0.5);   // the band's note, from log2(30/440) and log2(533.333)
         float wgt = saturate(1 - 2.4 * abs(st - r)); int pc = int(r) % 12; pc = pc < 0 ? pc + 12 : pc;
         float v = liveSpec[b]; acc[pc] += v * v * wgt; cnt[pc] += wgt;
     }
@@ -66,28 +66,6 @@ kernel void prep(constant U& u [[buffer(0)]], const device float* liveSpec [[buf
     for (int i = 0; i < NS; ++i) {
         float v = pow(saturate((acc[i] - mean) / (mx - mean + 1e-3)), 1.6) * saturate(mx * 5) * pe;
         int q = BEAD + i / 4; float4 o = rope[q]; o[i % 4] = v; rope[q] = o;
-    }
-    for (int k = 0; k < NWAVE; k += 4) {
-        float4 o;
-        for (int c = 0; c < 4; ++c) {
-            float tau = float(k + c) / float(NWAVE - 1) * WAVESPAN, f = (u.t - tau) * u.fineRate;
-            o[c] = (onsetAt(fineFeat, f, u.fineCount) - onsetAt(fineFeat, f - 0.075 * u.fineRate, u.fineCount)) * pe;
-        }
-        rope[WAVE + k / 4] = o;
-    }
-    // kicks: amplitude, and the pitch class that stands out over its usual share at that moment
-    for (int k = 0; k < NKICK; k += 2) {
-        float4 o;
-        for (int c = 0; c < 2; ++c) {
-            float tau = float(k + c) / float(NKICK - 1) * WAVESPAN, tt = u.t - tau, f = tt * u.fineRate;
-            float on = onsetAt(fineFeat, f, u.fineCount), bs = fineFeat[int(clamp(f, 0.0, u.fineCount - 1))].x;
-            float x = saturate(tt / max(u.dur, 1.0)); int cxi = min(int(x * 4096.0), 4095), jb = min(int(x * float(NC)), NC - 1);
-            float v[NS], sum = 1e-6; for (int i = 0; i < NS; ++i) { float q = chroma.read(uint2(cxi, i)).r; v[i] = q * q; sum += v[i]; }
-            int best = 0; float bsc = -9;
-            for (int i = 0; i < NS; ++i) { float sc = v[i] / sum - 1.2 * rope[jb * CS + i].y; if (sc > bsc) { bsc = sc; best = i; } }
-            o[c * 2] = (tt > 0 ? (1 - exp(-3.2 * max(on - 0.05, 0.0))) * smoothstep(0.12, 0.45, bs) : 0.0) * pe; o[c * 2 + 1] = float(best);
-        }
-        rope[KICK + k / 2] = o;
     }
     // ---------------- once per track: the rope
     float sig = bakeSig(u, track);
@@ -183,6 +161,34 @@ kernel void prep(constant U& u [[buffer(0)]], const device float* liveSpec [[buf
     rope[HDR] = float4(sig, float(tonic), pe, 0);
 }
 
+// The wave and the kick table, every frame: one thread per entry, four and two moments each
+kernel void tables(constant U& u [[buffer(0)]], const device float4* fineFeat [[buffer(4)]], device float4* rope [[buffer(8)]],
+                   texture2d<float> chroma [[texture(3)]], uint i [[thread_position_in_grid]]) {
+    float pe = rope[HDR].z;
+    {
+        float4 o; int k = int(i) * 4;
+        for (int c = 0; c < 4; ++c) {
+            float tau = float(k + c) / float(NWAVE - 1) * WAVESPAN, f = (u.t - tau) * u.fineRate;
+            o[c] = (onsetAt(fineFeat, f, u.fineCount) - onsetAt(fineFeat, f - 0.075 * u.fineRate, u.fineCount)) * pe;
+        }
+        rope[WAVE + k / 4] = o;
+    }
+    // kicks: amplitude, and the pitch class that stands out over its usual share at that moment
+    {
+        float4 o; int k = int(i) * 2;
+        for (int c = 0; c < 2; ++c) {
+            float tau = float(k + c) / float(NKICK - 1) * WAVESPAN, tt = u.t - tau, f = tt * u.fineRate;
+            float on = onsetAt(fineFeat, f, u.fineCount), bs = fineFeat[int(clamp(f, 0.0, u.fineCount - 1))].x;
+            float x = saturate(tt / max(u.dur, 1.0)); int cxi = min(int(x * 4096.0), 4095), jb = min(int(x * float(NC)), NC - 1);
+            float v[NS], sum = 1e-6; for (int n = 0; n < NS; ++n) { float q = chroma.read(uint2(cxi, n)).r; v[n] = q * q; sum += v[n]; }
+            int best = 0; float bsc = -9;
+            for (int n = 0; n < NS; ++n) { float sc = v[n] / sum - 1.2 * rope[jb * CS + n].y; if (sc > bsc) { bsc = sc; best = n; } }
+            o[c * 2] = (tt > 0 ? (1 - exp(-3.2 * max(on - 0.05, 0.0))) * smoothstep(0.12, 0.45, bs) : 0.0) * pe; o[c * 2 + 1] = float(best);
+        }
+        rope[KICK + k / 2] = o;
+    }
+}
+
 // ------------------------------------------------------------------------------------------------ image
 static float3 dye(int i, float sat) {
     const float3 t[12] = { float3(0.66, 0.20, 0.20), float3(0.84, 0.42, 0.33), float3(0.88, 0.62, 0.17), float3(0.83, 0.77, 0.32),
@@ -199,41 +205,64 @@ static float ropeWave(const device float4* rope, float tau) {
     return mix(rope[WAVE + k / 4][k % 4], rope[WAVE + (k + 1) / 4][(k + 1) % 4], t);
 }
 
-fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const device float4* rope [[buffer(8)]]) {
-    float S = u.scale; float2 px = in.position.xy;
-    float4 hd = rope[HDR]; int tonic = int(hd.y); float pe = hd.z;
-    float cx = u.pos * u.w, mid = 0.5 * u.h;
+// What a pixel column shares: the ring, the rope's half height, the bed of the strands, the kicks
+struct Column { float cx, sl, dxr, tight, colpx, fc, fr, bdpx, small, Hpx, dxc, tau, wv, kampA, kampB, fan, spread, gap; int j0, kpcA, kpcB; float4 iA, iB; };
+static Column columnAt(constant U& u, const device float4* rope, float x) {
+    Column c; float S = u.scale, mid = 0.5 * u.h; c.cx = u.pos * u.w;
     // the ring slides after a seek; what it has passed is tight
-    float sl = saturate(u.sinceSeek / 0.35), sle = 1 - pow(1 - sl, 3.0);
-    float ringX = mix(u.seekFrom * u.w, cx, sle);
-    float dxr = px.x - ringX;
-    float tight = 1 - smoothstep(0.0, 46 * S, dxr);
-    float colpx = u.w / float(NC);
-    float fc = clamp(px.x / colpx - 0.5, 0.0, float(NC) - 1.001); int j0 = int(fc); float fr = fc - float(j0);
-    float4 iA = mix(rope[j0 * CS + 12], rope[(j0 + 1) * CS + 12], fr), iB = mix(rope[j0 * CS + 13], rope[(j0 + 1) * CS + 13], fr);
-    float bdpx = rope[min(int(fc + 0.5), NC - 1) * CS + 13].x * u.w - px.x;
-    float pinch = 1 - 0.10 * exp(-bdpx * bdpx / (60 * S * S));
-    float small = saturate((u.h / S - 60) / 60);                       // 0 at 60 pt, 1 at 120 pt
-    float Hpx = 0.5 * iA.x * ROPEH * u.p2 * u.h * pinch;
-    Hpx = clamp(Hpx, 1.5 * S, mid - 1.5 * S);
-    // ---- the rope is a string: travelling plucks, sag, sway, twang
-    float dxc = (px.x - cx) / u.w, slackSide = step(0.0, dxc);
-    float tau = abs(dxc) / mix(1.0, 0.7, slackSide);
-    float wv = ropeWave(rope, tau) * smoothstep(0.0, 24 * S, abs(px.x - cx)) * exp(-1.6 * abs(dxc)) * (tau < WAVESPAN ? 1.0 : 0.0);
-    float amp = u.p5 * S * mix(0.4, 1.0, slackSide) * mix(0.55, 1.0, small);
+    c.sl = saturate(u.sinceSeek / 0.35); float sle = 1 - pow(1 - c.sl, 3.0);
+    c.dxr = x - mix(u.seekFrom * u.w, c.cx, sle);
+    c.tight = 1 - smoothstep(0.0, 46 * S, c.dxr);
+    c.colpx = u.w / float(NC);
+    c.fc = clamp(x / c.colpx - 0.5, 0.0, float(NC) - 1.001); int j0 = int(c.fc); c.j0 = j0; c.fr = c.fc - float(j0);
+    c.iA = mix(rope[j0 * CS + 12], rope[(j0 + 1) * CS + 12], c.fr); c.iB = mix(rope[j0 * CS + 13], rope[(j0 + 1) * CS + 13], c.fr);
+    c.bdpx = rope[min(int(c.fc + 0.5), NC - 1) * CS + 13].x * u.w - x;
+    float pinch = 1 - 0.10 * exp(-c.bdpx * c.bdpx / (60 * S * S));
+    c.small = saturate((u.h / S - 60) / 60);                       // 0 at 60 pt, 1 at 120 pt
+    float Hpx = 0.5 * c.iA.x * ROPEH * u.p2 * u.h * pinch;
+    c.Hpx = clamp(Hpx, 1.5 * S, mid - 1.5 * S);
+    c.dxc = (x - c.cx) / u.w; c.tau = abs(c.dxc) / mix(1.0, 0.7, step(0.0, c.dxc));
+    c.wv = ropeWave(rope, c.tau) * smoothstep(0.0, 24 * S, abs(x - c.cx)) * exp(-1.6 * abs(c.dxc)) * (c.tau < WAVESPAN ? 1.0 : 0.0);
     // a kick travels along the strand of the pitch class that stood out when it hit
-    float kamp = 0, kampA = 0, kampB = 0; int kpcA = -1, kpcB = -1;
-    if (tau < WAVESPAN) {
-        float f = tau / WAVESPAN * float(NKICK - 1); int k = min(int(f), NKICK - 2); float t = f - float(k);
+    c.kampA = c.kampB = 0; c.kpcA = c.kpcB = -1;
+    if (c.tau < WAVESPAN) {
+        float f = c.tau / WAVESPAN * float(NKICK - 1); int k = min(int(f), NKICK - 2); float t = f - float(k);
         float2 ka = k % 2 == 0 ? rope[KICK + k / 2].xy : rope[KICK + k / 2].zw, kb = (k + 1) % 2 == 0 ? rope[KICK + (k + 1) / 2].xy : rope[KICK + (k + 1) / 2].zw;
-        float kg = smoothstep(6 * S, 30 * S, abs(px.x - cx)) * exp(-2.2 * abs(dxc)) * min(u.p5 * 0.25, 1.5);
-        kampA = ka.x * (1 - t) * kg; kampB = kb.x * t * kg; kamp = kampA + kampB;
-        kpcA = int(ka.y + 0.5); kpcB = int(kb.y + 0.5);
+        float kg = smoothstep(6 * S, 30 * S, abs(x - c.cx)) * exp(-2.2 * abs(c.dxc)) * min(u.p5 * 0.25, 1.5);
+        c.kampA = ka.x * (1 - t) * kg; c.kampB = kb.x * t * kg;
+        c.kpcA = int(ka.y + 0.5); c.kpcB = int(kb.y + 0.5);
     }
     // just ahead of the ring the strands fan apart and weave on the beat: the ring is where the braid is made
-    float fanx = max(dxr, 0.0) / (15 * S), fan = fanx * exp(1 - fanx);
-    float spread = 1 + fan * clamp(min((mid - 3 * S) / Hpx - 1, 9 * S / Hpx), 0.0, 0.45);
-    float wph = u.beat * 3.14159;
+    float fanx = max(c.dxr, 0.0) / (15 * S); c.fan = fanx * exp(1 - fanx);
+    c.spread = 1 + c.fan * clamp(min((mid - 3 * S) / c.Hpx - 1, 9 * S / c.Hpx), 0.0, 0.45);
+    c.gap = u.p6 * (1 - c.tight) * (1.7 + 2.5 * abs(c.wv)) * S * mix(0.5, 1.0, c.small) * mix(0.55, 1.0, u.dark);
+    return c;
+}
+inline float kickOf(Column c, int i) { return (i == c.kpcA ? c.kampA : 0.0) + (i == c.kpcB ? c.kampB : 0.0); }
+// The twelve strands of every pixel column, once a frame: centre y, half width, depth, cosine of the slope. Without the weave ahead of the
+// ring: strands of one width lie equally deep there, and the last bit of its cosine says which one is in front, so the picture adds it itself.
+kernel void strands(constant U& u [[buffer(0)]], const device float4* rope [[buffer(8)]], texture2d<float, access::write> lay [[texture(8)]],
+                    uint2 gid [[thread_position_in_grid]]) {
+    if (gid.y >= NS) return;
+    float S = u.scale, x = float(gid.x) + 0.5; int i = int(gid.y); Column c = columnAt(u, rope, x);
+    float4 d0 = rope[c.j0 * CS + i], d1 = rope[(c.j0 + 1) * CS + i], d = mix(d0, d1, c.fr);
+    float wob = (1 - c.tight) * 1.3 * S * c.small * sin(x / (53.0 * S) + float(i) * 2.4 + 0.6 * sin(x / (131.0 * S) + float(i)));
+    float hw0 = d.y * 2 * c.Hpx, kk = kickOf(c, i);
+    float yc = d.x * 2 * c.Hpx * c.spread + wob;
+    float hw = max(hw0 * (1 - 0.42 * c.fan) * (1 + 0.14 * max(d.w, 0.0)) - c.gap * 0.5, min(hw0, 0.55 * S));
+    yc += d.x / (abs(d.x) + 0.06) * kk * 5.5 * S * mix(0.6, 1.0, c.small); hw *= 1 + 0.35 * kk;
+    float slope = (d1.x - d0.x) * 2 * c.Hpx / c.colpx;
+    lay.write(float4(yc, hw, d.z, 1 / sqrt(1 + slope * slope)), gid);
+}
+
+fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const device float4* rope [[buffer(8)]], texture2d<float> lay [[texture(8)]]) {
+    float S = u.scale; float2 px = in.position.xy;
+    float4 hd = rope[HDR]; int tonic = int(hd.y); float pe = hd.z;
+    Column c0 = columnAt(u, rope, px.x);
+    float cx = c0.cx, mid = 0.5 * u.h, sl = c0.sl, dxr = c0.dxr, tight = c0.tight, colpx = c0.colpx, fr = c0.fr, bdpx = c0.bdpx, small = c0.small, Hpx = c0.Hpx;
+    float wv = c0.wv, fan = c0.fan, spread = c0.spread, kamp = c0.kampA + c0.kampB, wph = u.beat * 3.14159; int j0 = c0.j0; float4 iA = c0.iA, iB = c0.iB;
+    // ---- the rope is a string: travelling plucks, sag, sway, twang
+    float amp = u.p5 * S * mix(0.4, 1.0, step(0.0, c0.dxc)) * mix(0.55, 1.0, small);
     float room = max(mid - Hpx - 5 * S, 0.0);
     float dy = -wv * amp * 1.7;
     float sag = iA.w * (1 - tight) * min(0.075 * u.h, room * 0.8);
@@ -246,7 +275,6 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const d
     }
     dy = clamp(dy, -room - 2 * S, room + 2 * S);
     float yr = px.y - mid - dy, qg = yr / Hpx;
-    float gap = u.p6 * (1 - tight) * (1.7 + 2.5 * abs(wv)) * S * mix(0.5, 1.0, small) * mix(0.55, 1.0, u.dark);
     float fray = saturate(iA.y * u.p3);
 
     float3 bg = bgCol(u), col = bg;
@@ -262,20 +290,15 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const d
         Hit h1, h2; h1.z = -1e9; h1.cov = 0; h2.z = -1e9; h2.cov = 0;
         float sdv[NS], zv[NS];
         for (int i = 0; i < NS; ++i) {
-            float4 d0 = rope[j0 * CS + i], d1 = rope[(j0 + 1) * CS + i], d = mix(d0, d1, fr);
-            float wob = (1 - tight) * 1.3 * S * small * sin(px.x / (53.0 * S) + float(i) * 2.4 + 0.6 * sin(px.x / (131.0 * S) + float(i)));
-            float hw0 = d.y * 2 * Hpx, wang = wph + float(i) * 3.14159 - dxr / (11 * S);
-            float yc = d.x * 2 * Hpx * spread + wob + fan * (1.2 * S + 0.45 * hw0) * sin(wang) * mix(0.6, 1.0, small);
-            float hw = max(hw0 * (1 - 0.42 * fan) * (1 + 0.14 * max(d.w, 0.0)) - gap * 0.5, min(hw0, 0.55 * S));
-            float kk_ = (i == kpcA ? kampA : 0.0) + (i == kpcB ? kampB : 0.0);
-            yc += d.x / (abs(d.x) + 0.06) * kk_ * 5.5 * S * mix(0.6, 1.0, small); hw *= 1 + 0.35 * kk_;
-            d.z += 0.3 * fan * cos(wang) + kk_;
-            float slope = (d1.x - d0.x) * 2 * Hpx / colpx, cs = 1 / sqrt(1 + slope * slope);
-            float dist = (yr - yc) * cs, sd = abs(dist) - hw;
+            float4 d = lay.read(uint2(uint(px.x), i));
+            float hw0 = mix(rope[j0 * CS + i].y, rope[(j0 + 1) * CS + i].y, fr) * 2 * Hpx, wang = wph + float(i) * 3.14159 - dxr / (11 * S);
+            d.x += fan * (1.2 * S + 0.45 * hw0) * sin(wang) * mix(0.6, 1.0, small); d.z += 0.3 * fan * cos(wang) + kickOf(c0, i);
+            float hw = d.y;
+            float dist = (yr - d.x) * d.w, sd = abs(dist) - hw;
             sdv[i] = sd; zv[i] = d.z;
             float cov = saturate(0.5 - sd) * saturate(hw * 2 + 0.15);
             if (cov <= 0) continue;
-            Hit h; h.z = d.z; h.cov = cov; h.s = clamp(dist / max(hw, 0.5), -1.0, 1.0); h.sl = slope; h.hw = hw; h.ph = hash1(uint(i) * 77u + 5u); h.id = i; h.zb = d.w; h.kick = kk_;
+            Hit h; h.z = d.z; h.cov = cov; h.s = clamp(dist / max(hw, 0.5), -1.0, 1.0); h.sl = 0; h.zb = 0; h.kick = 0; h.hw = hw; h.ph = hash1(uint(i) * 77u + 5u); h.id = i;
             if (h.z > h1.z) { h2 = h1; h1 = h; } else if (h.z > h2.z) h2 = h;
         }
         float hb = 0.45 * sin(iB.y * 1.0 + 0.6);          // the rope's own highlight band turns with the key
@@ -283,6 +306,7 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const d
         for (int pass = 0; pass < 2; ++pass) {
             Hit h = pass == 0 ? h1 : h2;
             if (h.cov <= 0 || ra > 0.995) continue;
+            { float4 d0 = rope[j0 * CS + h.id], d1 = rope[(j0 + 1) * CS + h.id]; h.sl = (d1.x - d0.x) * 2 * Hpx / colpx; h.zb = mix(d0.w, d1.w, fr); h.kick = kickOf(c0, h.id); }
             float3 base = dye(h.id, u.p7);
             float r = max(h.hw, 0.5), s = h.s, nz = sqrt(max(1 - s * s, 0.0)), phi = asin(s);
             float cs = 1 / sqrt(1 + h.sl * h.sl);

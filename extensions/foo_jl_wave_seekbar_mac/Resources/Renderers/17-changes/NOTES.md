@@ -41,8 +41,10 @@ Stateless except one eased play/pause value, so paused waves fade in 0.3 s.
 **Seek.** The ring slides to the new place in 0.35 s as a stretched ghost; the rope tightens (or slackens) behind it;
 the first three string modes ring between the old and new positions for about 0.6 s. Closed form from `sinceSeek`, `seekFrom`.
 
-**Technique.** One compute pass (per frame: bead levels, 256-entry wave table, play ease; once per track: the bake, about
-50 ms) and one fragment pass. Per pixel: 12 strands x 2 buffer reads, distance to each centre line corrected by slope,
+**Technique.** Per frame: `prep` (one thread: bead levels, play ease; once per track the bake, about 50 ms), `tables` (64
+threads: the wave and kick tables), `strands` (every strand's centre, half width, depth and slope for each pixel column,
+`lay`), then one fragment pass. The weave ahead of the ring is added in the fragment: strands of one width lie equally
+deep, and only the last bit of its cosine says which is in front. Per pixel: 12 strands x 2 buffer reads, distance to each centre line corrected by slope,
 the two front-most kept and composited. Over/under: the strand in front at a crossing is 14% wider and 30% brighter, the one behind 45% darker, under a wider contact shadow; a soft shoulder above 0.72 keeps highlights from clipping. Shading: cylinder normal, two-ply twist as a normal pattern at a fixed lay angle,
 Kajiya-Kay style anisotropic highlight along the fibre direction, fibre noise, contact shadow from any strand in front,
 rope-wide body shading, drop shadow on the background. GPU median 0.50 ms at 4000x260 (0.2-0.4 ms at 1800x120),
