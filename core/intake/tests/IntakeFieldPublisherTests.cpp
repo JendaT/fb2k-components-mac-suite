@@ -132,6 +132,33 @@ TEST(notUsed) {
     CHECK_EQ(rig.value(0, "/income/One/01.flac"), "placed", "the new value");
 }
 
+TEST(askedBeforeThePublisher) {
+    g_context = "asked early";
+    Rig rig;
+    rig.rows = {"/income/One/01.flac"};
+    rig.fields.noteUsed();
+    rig.start();
+    rig.publish(viewOf({{"itk_00000001", "/income/One", IntakeStatus::New}}));
+    rig.wait(300);
+    CHECK_EQ(rig.reads, 1, "the first view reaches the rows without a value");
+}
+
+// Only the time protects a value() that still reads the old state.
+TEST(replacedStates) {
+    g_context = "replaced";
+    Rig rig;
+    rig.start();
+    auto first = viewOf({{"itk_00000001", "/income/One", IntakeStatus::New}});
+    const std::weak_ptr<const IntakeView> old = first;
+    rig.publish(std::move(first));
+    rig.wait(10);
+    rig.publish(viewOf({{"itk_00000001", "/income/One", IntakeStatus::Placed}}));
+    rig.wait(9000);
+    CHECK(!old.expired(), "kept for ten seconds");
+    rig.wait(2000);
+    CHECK(old.expired(), "and no longer");
+}
+
 TEST(windows) {
     g_context = "windows";
     Rig rig;

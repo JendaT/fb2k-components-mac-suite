@@ -23,7 +23,10 @@ JL_COMPONENT_BEGIN(intake)
 // Any thread, and on every row of a share: cheap.
 std::chrono::steady_clock::time_point steadyNow();
 
-// The session's, the same ones on every call.
+// The session's, the same ones on every call. The executor on the main thread
+// the first time, never while the component loads: where it is made may be
+// what it takes for the main thread. The fields are asked for on any thread
+// before on_init, so what answers them must not make it.
 std::shared_ptr<Executor> intakeExecutor();
 std::shared_ptr<Clock> intakeClock();
 

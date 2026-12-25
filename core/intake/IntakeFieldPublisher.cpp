@@ -294,6 +294,10 @@ void FieldPublisher::learnVolume(std::string_view itemPath, std::string_view uui
 
 // --- entry points ---
 
+void FieldPublisher::noteUsed() {
+    used_.store(true, std::memory_order_seq_cst);
+}
+
 void FieldPublisher::start() {
     if (started_ || quitting_.load()) return;
     started_ = true;

@@ -24,7 +24,8 @@
 
 JL_COMPONENT_BEGIN(intake)
 
-// Main thread, on_init.
+// Main thread, on_init. Until then the fields have no value, and the functions
+// below do nothing.
 void fieldsStart();
 
 // Any thread (the loader's lane).

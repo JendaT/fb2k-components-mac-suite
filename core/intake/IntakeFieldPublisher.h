@@ -17,7 +17,7 @@
 //  deleted on the main thread 10 s later, so no value() still running can hold
 //  it; after shutdown() nothing is deleted any more.
 //
-//  "Used": an atomic flag set by the first value(). Until then
+//  "Used": an atomic flag set by the first value() or noteUsed(). Until then
 //  no host holds a value, so nothing is diffed and nothing is refreshed:
 //  users who never use the fields pay for one FieldState per publish, the
 //  volume seed, and the learn check on decorated mac-volume rows (below)
@@ -115,6 +115,10 @@ public:
     // `readPath` runs only when a value may come of it.
     bool value(uint32_t index, const std::function<const char *()> &readPath, std::string_view &out);
 
+    // Main thread, before the first publication: a field was asked for before
+    // there was a publisher, so a host holds rows without a value.
+    void noteUsed();
+
     // Main thread, on_init: starts the first volume seed.
     void start();
 
@@ -165,7 +169,7 @@ private:
 
     // Read by value() on any thread; written on the main thread.
     std::atomic<const FieldState *> state_{nullptr};
-    std::atomic<bool> used_{false};      // set by the first value(); never cleared
+    std::atomic<bool> used_{false};      // set by the first value() or noteUsed(); never cleared
     std::atomic<bool> quitting_{false};  // shutdown()
 
     // Main thread only.

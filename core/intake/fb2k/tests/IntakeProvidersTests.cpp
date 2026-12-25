@@ -16,6 +16,8 @@
 
 #include "../../../../shared/jl_status_api.h"
 
+#include <thread>
+
 using namespace jl::intake;
 
 namespace {
@@ -175,8 +177,18 @@ TEST(fields) {
     manager.all.push_back({"One", {kRows[0], kRows[2]}});
     manager.all.push_back({"Two", {kRows[0], kRows[3]}});
     mounts = {{"D:\\", "D:\\", "NTFS", true}};
+    // A title formatted on a worker before on_init: the executor takes the
+    // thread that makes it for the main one.
+    const int askedBefore = executorAsked;
+    std::string early;
+    std::thread([&early] {
+        fieldsNoteNativePath("mac-volume://AAAA/One/01.flac", "/Volumes/a/One/01.flac");
+        early = field("intake_status", kRows[0]);
+    }).join();
+    fieldsPublishView(view(IntakeStatus::New));
+    fieldsReseedVolumes("too early");
+    CHECK(early == "-" && executorAsked == askedBefore, "before on_init: no value, and no executor");
     fieldsStart();
-    CHECK_EQ(field("intake_status", kRows[0]), "-", "before the first view");
     fieldsPublishView(view(IntakeStatus::Proposed));
     executor().runAll();
     CHECK_EQ(field("intake_status", kRows[0]) + " " + field("intake_collection", kRows[0]) + " " + field("intake_status", kRows[2]),
@@ -185,7 +197,7 @@ TEST(fields) {
         executor().advance(jl::Millis(250));
         executor().runAll();
     }
-    CHECK_EQ(reader.refreshed.size(), 1u, "the first view changes what was shown before it");
+    CHECK_EQ(reader.refreshed.size(), 1u, "the first view changes what was shown before on_init");
     reader.refreshed.clear();
     fieldsPublishView(view(IntakeStatus::Placed));
     executor().runAll();

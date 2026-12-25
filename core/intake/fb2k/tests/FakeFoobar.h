@@ -12,6 +12,7 @@
 #include "intake/fb2k/IntakePlatform.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <map>
 #include <memory>
@@ -286,12 +287,16 @@ jl::ManualExecutor &executor() {
 }
 std::vector<jl::intake::MountEntry> mounts;
 std::string actions;  // what the menu was asked for
+std::atomic<int> executorAsked{0};
 
 } // namespace
 
 JL_COMPONENT_BEGIN(intake)
 std::chrono::steady_clock::time_point steadyNow() { return {}; }
-std::shared_ptr<Executor> intakeExecutor() { return {std::shared_ptr<Executor>(), &executor()}; }
+std::shared_ptr<Executor> intakeExecutor() {
+    executorAsked++;
+    return {std::shared_ptr<Executor>(), &executor()};
+}
 std::shared_ptr<Clock> intakeClock() { return {std::shared_ptr<Clock>(), &executor().clock()}; }
 std::vector<MountEntry> mountTable() { return mounts; }
 void buildContextActions(metadb_handle_list_cref sel, pfc::list_t<jl_context_action> &out) {

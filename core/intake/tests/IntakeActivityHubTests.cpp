@@ -86,6 +86,15 @@ TEST(aSession) {
     }
 }
 
+TEST(adoptedRun) {
+    g_context = "adopted";
+    Rig rig;
+    rig.published(viewOf({{"itk_00000001", "/income/One", IntakeStatus::Placed}, {"itk_00000002", "/income/Two", IntakeStatus::Approved}}));
+    rig.beginRun("r1", CliCommand::Execute, {"itk_00000001", "itk_00000002"});
+    const auto line = rig.model().line(rig.nowMs());
+    CHECK(line && line->done == 1 && line->total == 2, "half done before the next view");
+}
+
 TEST(sleep) {
     g_context = "sleep";
     Rig rig;

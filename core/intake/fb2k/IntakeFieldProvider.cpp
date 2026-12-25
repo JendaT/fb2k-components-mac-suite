@@ -11,8 +11,11 @@
 #include "intake/IntakeFields.h"
 #include "intake/fb2k/IntakePlatform.h"
 
+#include <atomic>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 
 JL_COMPONENT_BEGIN(intake)
 
@@ -53,35 +56,45 @@ std::string converted(F &&call) {
     return out;
 }
 
-// Leaked on purpose, like the decorator provider's state: process_field
-// and the decorate path may still run while static destructors do.
-FieldPublisher &fields() {
-    static FieldPublisher *publisher = [] {
-        FieldPublisher::Host host;
-        host.executor = intakeExecutor();
-        host.clock = intakeClock();
-        host.readRows = [] { return std::make_shared<PlaylistRows>(); };
-        host.readMounts = [] { return mountTable(); };
-        host.canonicalPath = [](const std::string &native) {
-            return converted([&native](pfc::string8 &out) {
-                filesystem::g_get_canonical_path(native.c_str(), out);
-                return true;
-            });
-        };
-        host.nativePath = [](const std::string &canonical) {
-            return converted([&canonical](pfc::string8 &out) {
-                return filesystem::g_get_native_path(canonical.c_str(), out);
-            });
-        };
-        return new FieldPublisher(std::move(host));
-    }();
-    return *publisher;
+// Made by fieldsStart and never destroyed, like the decorator provider's state:
+// process_field and the decorate path may still run while static destructors do.
+std::atomic<FieldPublisher *> g_fields{nullptr};
+std::atomic<bool> g_askedEarly{false};  // for a field, with no publisher yet
+
+FieldPublisher::Host sessionHost() {
+    FieldPublisher::Host host;
+    host.executor = intakeExecutor();
+    host.clock = intakeClock();
+    host.readRows = [] { return std::make_shared<PlaylistRows>(); };
+    host.readMounts = [] { return mountTable(); };
+    host.canonicalPath = [](const std::string &native) {
+        return converted([&native](pfc::string8 &out) {
+            filesystem::g_get_canonical_path(native.c_str(), out);
+            return true;
+        });
+    };
+    host.nativePath = [](const std::string &canonical) {
+        return converted([&canonical](pfc::string8 &out) {
+            return filesystem::g_get_native_path(canonical.c_str(), out);
+        });
+    };
+    return host;
+}
+
+// Any thread. Null before fieldsStart. The flag goes first, both sequentially
+// consistent: either this finds the publisher, or fieldsStart finds the flag.
+FieldPublisher *fieldsForValue() {
+    if (FieldPublisher *fields = g_fields.load()) return fields;
+    g_askedEarly.store(true);
+    return g_fields.load();
 }
 
 bool evaluateField(t_uint32 index, metadb_handle *handle, titleformat_text_out *out) {
     if (handle == nullptr || out == nullptr) return false;
+    FieldPublisher *fields = fieldsForValue();
+    if (fields == nullptr) return false;
     std::string_view value;
-    if (!fields().value(index, [handle] { return handle->get_path(); }, value)) return false;
+    if (!fields->value(index, [handle] { return handle->get_path(); }, value)) return false;
     out->write(titleformat_inputtypes::meta, value.data(), value.size());
     return true;
 }
@@ -110,14 +123,30 @@ FB2K_SERVICE_FACTORY(intake_field_provider);
 
 } // anonymous namespace
 
-void fieldsStart() { fields().start(); }
+void fieldsStart() {
+    FieldPublisher *fields = g_fields.load();
+    if (fields == nullptr) {
+        fields = new FieldPublisher(sessionHost());
+        g_fields.store(fields);
+        if (g_askedEarly.load()) fields->noteUsed();
+    }
+    fields->start();
+}
 
-void fieldsPublishView(std::shared_ptr<const IntakeView> view) { fields().publishView(std::move(view)); }
+void fieldsPublishView(std::shared_ptr<const IntakeView> view) {
+    if (FieldPublisher *fields = g_fields.load()) fields->publishView(std::move(view));
+}
 
-void fieldsReseedVolumes(const char *why) { fields().reseedVolumes(why); }
+void fieldsReseedVolumes(const char *why) {
+    if (FieldPublisher *fields = g_fields.load()) fields->reseedVolumes(why);
+}
 
-void fieldsNoteNativePath(const char *itemPath, const char *native) { fields().noteNativePath(itemPath, native); }
+void fieldsNoteNativePath(const char *itemPath, const char *native) {
+    if (FieldPublisher *fields = g_fields.load()) fields->noteNativePath(itemPath, native);
+}
 
-void fieldsShutdown() { fields().shutdown(); }
+void fieldsShutdown() {
+    if (FieldPublisher *fields = g_fields.load()) fields->shutdown();
+}
 
 JL_COMPONENT_END

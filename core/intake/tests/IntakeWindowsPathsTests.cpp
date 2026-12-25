@@ -442,10 +442,11 @@ TEST(links) {
 TEST(incomeFolders) {
     g_context = "presence";
     Links disk;
-    disk.targets = {{"C:\\Income", "Z:\\Income"}};
+    disk.targets = {{"C:\\Income", "Z:\\Income"}, {"C:\\Drive", "Z:\\"}, {"C:\\Share", "\\\\nas\\music"}};
     const auto check = [&](const char *path) { return classifyIncome(path, kMounts, disk.reader(), kWindows).presence; };
     CHECK(check("C:\\Music\\Income") == IncomePresence::Local && check("C:\\gone") == IncomePresence::Missing, "on a disk");
     CHECK(check("C:\\Income\\a") == IncomePresence::Network && check("Z:\\Income") == IncomePresence::Network, "on a share");
+    CHECK(check("C:\\Drive") == IncomePresence::Network && check("C:\\Share") == IncomePresence::Network, "a link to the root of one");
     CHECK(check("\\\\other\\share\\Income") == IncomePresence::Network, "a share that no drive stands for");
     CHECK(check("D:\\Income") == IncomePresence::Missing && check("Income") == IncomePresence::Missing, "nowhere");
 

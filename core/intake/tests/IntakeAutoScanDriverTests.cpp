@@ -11,6 +11,9 @@
 #include "intake/IntakeAutoScanDriver.h"
 #include "intake/tests/Scenarios.h"
 
+#include <functional>
+#include <utility>
+
 using namespace scenario;
 using std::chrono::seconds;
 
@@ -21,6 +24,7 @@ struct Rig final : ScanRig {
     std::vector<MountEntry> mounts = scanMounts();
     std::vector<std::string> folders = {"/usr"};
     std::vector<std::string> looked;  // at links and folders
+    std::function<void()> whileLooking;  // on the main thread, before the answer gets there
     WatchEventId eventId = 50;
     std::unique_ptr<AutoScanDriver> driver;
 
@@ -40,6 +44,7 @@ struct Rig final : ScanRig {
         };
         host.isFolder = [this](const std::string &path) {
             looked.push_back(path);
+            if (whileLooking) executor->postMain(std::exchange(whileLooking, nullptr));
             return std::find(folders.begin(), folders.end(), path) != folders.end();
         };
         host.currentEventId = [this] { return eventId; };
@@ -132,6 +137,30 @@ TEST(sleepCounts) {
     CHECK(finish().back() == "102 scan local", "due while asleep: on waking");
 }
 
+TEST(offWhileItLooks) {
+    g_context = "off";
+    Rig rig;
+    rig.setEnabled(true);
+    rig.afterLoad(scanStatus(LoaderState::Ready, true));
+    rig.wait(1);
+    rig.done(AutoScanExit::Finished, {});
+    rig.token = 0;
+    scenario::begin();
+    bool turnedOff = false;
+    rig.whileLooking = [&] {
+        turnedOff = true;
+        rig.setEnabled(false);
+    };
+    rig.sink(newFile("/usr/Album/01.flac"));
+    rig.wait(61);
+    CHECK(turnedOff && rig.token == 0, "no scan starts");
+    rig.setEnabled(true);
+    rig.sink(newFile("/usr/Album/02.flac"));
+    rig.wait(61);
+    CHECK(rig.token != 0, "until it is on again");
+    finish();
+}
+
 TEST(muteLingers) {
     g_context = "mute";
     Rig rig;
@@ -159,8 +188,10 @@ TEST(muteLingers) {
     rig.wait(9 * 60);
     CHECK(starts(59), "after ten minutes nothing is held back");
     const uint64_t second = rig.mute({"/usr/Placed"});
+    rig.eventId = 65;
     rig.unmute(second);
-    CHECK(starts(61) && starts(59), "nor after a later event");
+    CHECK(!starts(62), "held back again");
+    CHECK(starts(66) && starts(62), "nor after a later event");
     finish();
 }
 
