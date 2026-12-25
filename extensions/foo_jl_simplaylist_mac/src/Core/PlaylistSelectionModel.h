@@ -2,19 +2,14 @@
 //  PlaylistSelectionModel.h
 //  foo_simplaylist_mac
 //
-//  Pure selection/focus/anchor state machine for the playlist view.
+//  core/simplaylist/SelectionModel.h with Foundation's types: the selection,
+//  the focus and the anchor of the playlist view over playlist indices, and the
+//  press the mouse holds.
 //
-//  Contains NO foobar2000 SDK dependency and NO AppKit: only the multi-select
-//  math (single/extend/toggle, group clicks, keyboard focus navigation) over
-//  playlist indices. Extracted from SimPlaylistView so this logic can be
-//  unit-tested without an NSView or a running host.
-//
-//  Row navigation (skipping header/subgroup/padding rows) is computed against
-//  the PlaylistLayoutModel supplied at init. Methods mutate state only; the
-//  owning view is responsible for delegate notifications, scrolling, and
-//  redraw. `selectedIndices` is a single stable instance for the model's
-//  lifetime, which the view (and, through it, the controller) alias and only
-//  read: every write is one of the methods here.
+//  Methods mutate state only; the owning view is responsible for delegate
+//  notifications, scrolling, and redraw. `selectedIndices` is a single stable
+//  instance for the model's lifetime, which the view (and, through it, the
+//  controller) alias and only read: every write is one of the methods here.
 //
 
 #pragma once

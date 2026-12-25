@@ -5,7 +5,7 @@
 //  A window shown with estimated groups around it. P4 of the speed design, over real detection and
 //  the real model, seeded so a failure comes back the same. Then what the art plan is given and a
 //  duration's number. What goes by those rows, a keyboard move and a drop, needs the selection and is in
-//  the component's EstimatedRowUsersTests.mm.
+//  EstimatedRowUsersTests.cpp.
 //
 //  The view's own guards (a header's draw, the art loop, a click) need the host, so they aren't here.
 //  What they ask of the model is: which group is detected, and that a row of an estimated group that

@@ -2099,7 +2099,7 @@ static const CGFloat kAlbumGlowScale = 4.5;
 
 #pragma mark - Selection Management (state math in PlaylistSelectionModel)
 
-// The selection/anchor/focus math lives in Core/PlaylistSelectionModel so it
+// The selection/anchor/focus math lives in core/simplaylist/SelectionModel so it
 // can be unit-tested without an NSView/host. The view converts rows to
 // playlist indices, delegates the state change, then handles notification,
 // scrolling and redraw.

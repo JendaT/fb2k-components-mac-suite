@@ -44,6 +44,8 @@ using simplaylist::textList;
     [self takeLists];
 }
 
+- (const simplaylist::LayoutModel &)model { return _model; }
+
 #pragma mark - Inputs
 
 - (NSArray<NSNumber *> *)groupStarts { return _groupStarts; }

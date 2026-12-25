@@ -32,6 +32,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // All of the above but headerDisplayStyle, from a layout. The caches are the caller's to rebuild.
 - (void)setDisplayLayout:(const simplaylist::DisplayLayout &)layout;
+// What does the arithmetic, for core code that asks it. Lives as long as this object.
+- (const simplaylist::LayoutModel &)model;
 
 // --- Pixel metrics (for offset/height queries) ---
 @property (nonatomic, assign) CGFloat rowHeight;
