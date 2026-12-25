@@ -29,7 +29,7 @@
 #include "intake/IntakeErrorMap.h"
 #include "../Core/IntakeLoader.h"
 #include "intake/IntakeLog.h"
-#include "../Core/IntakeSetupModel.h"
+#include "intake/IntakeSetupModel.h"
 #include "intake/IntakeTint.h"
 #include "intake/IntakeVersionGate.h"
 #include "../Core/IntakeWatcher.h"

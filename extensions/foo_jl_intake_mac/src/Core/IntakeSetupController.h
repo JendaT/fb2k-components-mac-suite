@@ -56,7 +56,7 @@
 #include "IntakeCliRunner.h"
 #include "intake/IntakeMountAliases.h"
 #include "IntakeNames.h"
-#include "IntakeSetupModel.h"
+#include "intake/IntakeSetupModel.h"
 
 namespace intake JL_HIDDEN {
 

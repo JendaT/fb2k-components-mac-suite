@@ -12,7 +12,6 @@
 // TEST_DEPS: src/Core/IntakeCliRunner.mm
 // TEST_DEPS: src/Core/IntakeExecuteTracker.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
-// TEST_DEPS: src/Core/IntakeSetupModel.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 //

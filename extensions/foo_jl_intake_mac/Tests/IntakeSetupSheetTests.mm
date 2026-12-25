@@ -15,7 +15,7 @@
 //
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
-// TEST_DEPS: src/UI/IntakeSetupSheet.mm src/Core/IntakeSetupModel.mm
+// TEST_DEPS: src/UI/IntakeSetupSheet.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm
 // TEST_FRAMEWORKS: AppKit
@@ -24,6 +24,7 @@
 #import <AppKit/AppKit.h>
 
 #import "../src/UI/IntakeSetupSheet.h"
+#include "../src/Core/IntakeNames.h"
 #include "TestHarness.h"
 
 #include <string>

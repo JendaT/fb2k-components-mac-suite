@@ -23,7 +23,7 @@
 
 #pragma once
 
-#import <Foundation/Foundation.h>
+#include "common/Base.h"
 
 #include <cstdint>
 #include <optional>
@@ -34,11 +34,10 @@
 #include "intake/IntakeDoctor.h"
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeMutationLane.h"
-#include "IntakeNames.h"
 #include "common/Json.h"
 #include "intake/IntakeSetupSpec.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 enum class SetupMode {
     Full,
@@ -57,7 +56,7 @@ enum class SetupPage {
     Done,
 };
 
-const char *_Nonnull setupPageName(SetupPage page);
+const char *setupPageName(SetupPage page);
 
 // --- the command data ---
 
@@ -136,7 +135,7 @@ struct BuildResultText {
 
 struct BuildState {
     BuildPhase phase = BuildPhase::Idle;
-    double startedAt = 0;       // CFAbsoluteTime
+    double startedAt = 0;       // seconds, on the clock of buildRunningText's now
     std::string blocker;        // actionsWhyNoBootstrap(), "" when Build may start
     BuildResultText result;     // Finished
     // The layout block: one topLevelLine per tree; empty while reading.
@@ -224,27 +223,27 @@ std::string buildOut(const SetupModel &model);
 
 // --- texts ---
 
-inline constexpr const char *_Nonnull kSetupCheckingText = "Checking the command-line tool…";
-inline constexpr const char *_Nonnull kSetupInitNotListedText =
+inline constexpr const char *kSetupCheckingText = "Checking the command-line tool…";
+inline constexpr const char *kSetupInitNotListedText =
     "This CLI cannot set up rules: it needs CLI 0.6.0 or later. With your own CLI: clear \"CLI path\" to use the "
     "bundled one.";
-inline constexpr const char *_Nonnull kSetupBootstrapNotListedText =
+inline constexpr const char *kSetupBootstrapNotListedText =
     "This CLI cannot build collection maps: it needs CLI 0.6.0 or later.";
-inline constexpr const char *_Nonnull kSetupBundledMissingText =
+inline constexpr const char *kSetupBundledMissingText =
     "The bundled CLI is missing from this copy of Intake: reinstall it.";
-inline constexpr const char *_Nonnull kDryRunRunningText = "Checking…";
-inline constexpr const char *_Nonnull kDryRunSlowText = "Still checking…";
-inline constexpr const char *_Nonnull kCreateRunningText = "Creating the rules…";
-inline constexpr const char *_Nonnull kInitSlowText =
+inline constexpr const char *kDryRunRunningText = "Checking…";
+inline constexpr const char *kDryRunSlowText = "Still checking…";
+inline constexpr const char *kCreateRunningText = "Creating the rules…";
+inline constexpr const char *kInitSlowText =
     "The CLI has not finished after 10 s. Intake does not stop it. If it finishes and Intake's settings are "
     "unchanged, Intake uses the new rules.";
-inline constexpr const char *_Nonnull kMapsIntroText =
+inline constexpr const char *kMapsIntroText =
     "Build collection maps from your library now? This reads every library folder and can take several minutes on "
     "a network share. Intake's other commands wait until it ends.";
-inline constexpr const char *_Nonnull kMapsLaterText =
+inline constexpr const char *kMapsLaterText =
     "Build them now if you can. Once Intake has assigned or placed a release, it keeps its own genre map, and Build "
     "Maps is no longer offered; the maps can then only be rebuilt from Terminal.";
-inline constexpr const char *_Nonnull kBuildBusyText = "Building collection maps…";
+inline constexpr const char *kBuildBusyText = "Building collection maps…";
 
 // What failed on Checking (`why` from serviceSetupConfig, a failed version
 // call, a failed gate, a missing command); "" when the CLI will do.
@@ -349,4 +348,4 @@ std::string laneHolderText(LaneHolder holder);
 // "<root>: No folders found.", "<root>: Could not be read: <reason>".
 std::string topLevelLine(const std::string &root, const TopLevelListing &listing);
 
-} // namespace intake
+JL_COMPONENT_END

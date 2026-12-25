@@ -68,7 +68,8 @@
 
 #include <string>
 
-#include "../Core/IntakeSetupModel.h"
+#include "intake/IntakeSetupModel.h"
+#include "../Core/IntakeNames.h"
 
 NS_ASSUME_NONNULL_BEGIN
 

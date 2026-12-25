@@ -1,11 +1,11 @@
 //
-//  IntakeSetupModel.mm
+//  IntakeSetupModel.cpp
 //  foo_jl_intake
 //
 //  See IntakeSetupModel.h.
 //
 
-#include "IntakeSetupModel.h"
+#include "intake/IntakeSetupModel.h"
 
 #include "common/Numbers.h"
 #include "intake/IntakeErrorMap.h"
@@ -15,7 +15,7 @@
 #include <cstddef>
 #include <string_view>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -415,7 +415,7 @@ std::string setupWritingText(const std::string &folder) {
 }
 
 std::string buildRunningText(double startedAt, double now) {
-    const std::int64_t minutes = jl::num::toInt64(std::max(0.0, now - startedAt) / 60.0);
+    const std::int64_t minutes = num::toInt64(std::max(0.0, now - startedAt) / 60.0);
     return std::string(kBuildBusyText) + " Started " + std::to_string(minutes) + " min ago.";
 }
 
@@ -564,4 +564,4 @@ std::string topLevelLine(const std::string &root, const TopLevelListing &listing
     return line;
 }
 
-} // namespace intake
+JL_COMPONENT_END

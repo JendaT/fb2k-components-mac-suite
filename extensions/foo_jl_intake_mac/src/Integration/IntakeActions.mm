@@ -41,7 +41,7 @@
 #include "intake/IntakeMutationResult.h"
 #include "intake/IntakeProposeChain.h"
 #include "intake/IntakeRejectReason.h"
-#include "../Core/IntakeSetupModel.h"
+#include "intake/IntakeSetupModel.h"
 #include "intake/IntakeSlowVolumeGuard.h"
 #include "intake/IntakeTagAddress.h"
 #include "intake/IntakeView.h"

@@ -140,7 +140,7 @@
 #include "intake/IntakeLog.h"
 #include "../Core/IntakePathChecks.h"
 #include "intake/IntakeSettingsParse.h"
-#include "../Core/IntakeSetupModel.h"
+#include "intake/IntakeSetupModel.h"
 #include "intake/IntakeSetupState.h"
 #include "intake/IntakeTint.h"
 #include "intake/IntakeWatchSet.h"

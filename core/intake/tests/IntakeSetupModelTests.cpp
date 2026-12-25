@@ -1,6 +1,6 @@
 //
-//  IntakeSetupModelTests.mm
-//  foo_jl_intake_mac
+//  IntakeSetupModelTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeSetupModel (doc 04 "Setup"): page order in both
 //  modes with and without doctor and bootstrap-safe, the step count and its
@@ -8,19 +8,13 @@
 //  bootstrapResultText, setupPrefsAfterInit, lateInitApplies,
 //  buildStopFor, bootstrapBlocker and the other texts.
 //
-//  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
-//
-// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
-//
 
-#import <Foundation/Foundation.h>
+#include "intake/IntakeSetupModel.h"
+#include "intake/tests/EditableJson.h"
+#include "intake/tests/Suite.h"
 
-#include "../src/Core/IntakeSetupModel.h"
-#include "JsonTestSupport.h"
-#include "TestHarness.h"
-
-using namespace intake;
+using namespace jl::intake;
+using jl::Json;
 
 namespace {
 
@@ -76,27 +70,23 @@ EnvelopeResult failed(std::vector<CliError> errors) {
     return r;
 }
 
-EnvelopeResult okWith(id data) {
+EnvelopeResult okWith(const Json &data) {
     EnvelopeResult r;
     r.outcome = CliOutcome::Ok;
-    r.data = jsonOf(data);
+    r.data = data;
     return r;
 }
 
-NSDictionary *bootstrapData(int unparsed, int readErrors, id report) {
-    return @{
-        @"out" : @"/Users/x/.config/intake/rules",
-        @"dry_run" : @NO,
-        @"trees" : @[ @{@"path" : @"/Volumes/music/fixture-library/music.hq", @"weight" : @1} ],
-        @"collections" : @23,
-        @"artists" : @410,
-        @"labels" : @95,
-        @"releases" : @1200,
-        @"unparsed" : @(unparsed),
-        @"read_errors" : @(readErrors),
-        @"read_error_paths" : readErrors ? @[ @"/Volumes/music/fixture-library/music.hq/[Ambient]/Broken" ] : @[],
-        @"report" : report,
-    };
+Editable bootstrapData(int unparsed, int readErrors, const Editable &report) {
+    Editable data = jsonText(R"({"out": "/Users/x/.config/intake/rules", "dry_run": false,
+        "trees": [{"path": "/Volumes/music/fixture-library/music.hq", "weight": 1}],
+        "collections": 23, "artists": 410, "labels": 95, "releases": 1200})");
+    data["unparsed"] = unparsed;
+    data["read_errors"] = readErrors;
+    data["read_error_paths"] =
+        jsonText(readErrors ? R"(["/Volumes/music/fixture-library/music.hq/[Ambient]/Broken"])" : "[]");
+    data["report"] = report;
+    return data;
 }
 
 } // anonymous namespace
@@ -318,7 +308,7 @@ static void testInitTexts() {
     CHECK(initErrorTexts(timeout, dir) ==
               std::vector<std::string>({"The CLI did not answer within 15 minutes. Click Check Again."}),
           "the cap");
-    CHECK(initErrorTexts(okWith(@{}), dir).empty(), "Ok: no lines");
+    CHECK(initErrorTexts(okWith(jsonText("{}")), dir).empty(), "Ok: no lines");
 
     InitData data;
     data.files = {dir + "/structure.yaml", dir + "/styles.yaml", dir + "/income.yaml"};
@@ -331,28 +321,27 @@ static void testInitTexts() {
 
     InitData parsed;
     std::string why;
-    CHECK(parseInitData(jsonOf(@{@"rules_dir" : @"/r", @"dry_run" : @YES, @"files" : @[ @"/r/structure.yaml" ],
-                          @"found" : @[]}),
+    CHECK(parseInitData(jsonText(R"({"rules_dir": "/r", "dry_run": true, "files": ["/r/structure.yaml"], "found": []})"),
                         parsed, why) &&
               parsed.dryRun && parsed.files.size() == 1 && parsed.rulesDir == "/r",
           "init data parsed");
-    CHECK(!parseInitData(jsonOf(@{@"rules_dir" : @"/r", @"dry_run" : @1, @"files" : @[], @"found" : @[]}), parsed, why) &&
+    CHECK(!parseInitData(jsonText(R"({"rules_dir": "/r", "dry_run": 1, "files": [], "found": []})"), parsed, why) &&
               why == "init data: dry_run is not a boolean",
           "dry_run must be a boolean");
-    CHECK(!parseInitData(jsonOf(@{@"rules_dir" : @"/r", @"dry_run" : @NO, @"files" : @[ @1 ], @"found" : @[]}), parsed, why),
+    CHECK(!parseInitData(jsonText(R"({"rules_dir": "/r", "dry_run": false, "files": [1], "found": []})"), parsed, why),
           "files must be strings");
-    CHECK(!parseInitData(jsonOf(@[]), parsed, why), "not an object");
+    CHECK(!parseInitData(jsonText("[]"), parsed, why), "not an object");
 }
 
 static void testBootstrapTexts() {
     g_context = "bootstrap-ok";
     const std::string out = "/Users/x/.config/intake/rules";
-    BuildResultText r = bootstrapResultText(okWith(bootstrapData(0, 0, [NSNull null])), out, BuildStop::None,
+    BuildResultText r = bootstrapResultText(okWith(bootstrapData(0, 0, nullptr)), out, BuildStop::None,
                                             MapsAfterStop::None);
     CHECK(r.ok && r.buttons == MapsButtons::Done && r.refresh && r.reportPath.empty() &&
               r.text == "Maps built: 23 collections, 410 artists, 95 labels, from 1200 releases.",
           "Ok");
-    r = bootstrapResultText(okWith(bootstrapData(4, 2, @"/Users/x/.config/intake/rules/bootstrap-report.txt")), out,
+    r = bootstrapResultText(okWith(bootstrapData(4, 2, "/Users/x/.config/intake/rules/bootstrap-report.txt")), out,
                             BuildStop::None, MapsAfterStop::None);
     CHECK(r.text == "Maps built: 23 collections, 410 artists, 95 labels, from 1200 releases. 4 folder names could not "
                     "be parsed. 2 folders could not be read and were skipped, such as "
@@ -360,7 +349,7 @@ static void testBootstrapTexts() {
                     "/Users/x/.config/intake/rules/bootstrap-report.txt",
           "Ok with every part");
     CHECK(r.reportPath == "/Users/x/.config/intake/rules/bootstrap-report.txt", "Show in Finder on the report");
-    r = bootstrapResultText(okWith(@{@"out" : @"/x"}), out, BuildStop::None, MapsAfterStop::None);
+    r = bootstrapResultText(okWith(jsonText(R"({"out": "/x"})")), out, BuildStop::None, MapsAfterStop::None);
     CHECK(r.ok && r.buttons == MapsButtons::Done &&
               r.text.find("The maps were built, but the CLI's answer could not be read") == 0,
           "Ok with data it cannot read");
@@ -428,12 +417,12 @@ static void testBootstrapTexts() {
         CHECK(r.text == "Stopped: the rules folder changed. " + c.sentence && r.buttons == MapsButtons::Done,
               ("rules changed: " + c.sentence).c_str());
     }
-    r = bootstrapResultText(okWith(bootstrapData(0, 0, [NSNull null])), out, BuildStop::TurnedOff, MapsAfterStop::Both);
+    r = bootstrapResultText(okWith(bootstrapData(0, 0, nullptr)), out, BuildStop::TurnedOff, MapsAfterStop::Both);
     CHECK(r.text == "Stopped: Intake was turned off. Both maps were written to " + out + ".",
           "a stop in the write phase that still answers Ok");
 
     g_context = "bootstrap-log";
-    CHECK(bootstrapLogLine(okWith(bootstrapData(0, 0, [NSNull null])), out, BuildStop::None) ==
+    CHECK(bootstrapLogLine(okWith(bootstrapData(0, 0, nullptr)), out, BuildStop::None) ==
               "setup: collection maps built in " + out + ": 23 collections, 410 artists, 95 labels, from 1200 releases",
           "the Ok log line");
     CHECK(bootstrapLogLine(failed({err("E_INTERNAL", "boom")}), out, BuildStop::None).find("failed") !=
@@ -445,12 +434,20 @@ static void testBootstrapTexts() {
 
     BootstrapData d;
     std::string why;
-    CHECK(!parseBootstrapData(jsonOf(@{@"out" : @"/x", @"collections" : @1.5}), d, why) &&
+    CHECK(!parseBootstrapData(jsonText(R"({"out": "/x", "collections": 1.5})"), d, why) &&
               why == "bootstrap data: collections is not an integer",
           "a float count");
-    NSMutableDictionary *boolCount = [bootstrapData(0, 0, [NSNull null]) mutableCopy];
-    boolCount[@"artists"] = @YES;
-    CHECK(!parseBootstrapData(jsonOf(boolCount), d, why), "a boolean count");
+    Editable boolCount = bootstrapData(0, 0, nullptr);
+    boolCount["artists"] = true;
+    CHECK(!parseBootstrapData(boolCount, d, why), "a boolean count");
+    Editable large = bootstrapData(0, 0, nullptr);
+    large["artists"] = jsonText("9223372036854775808");
+    CHECK(parseBootstrapData(large, d, why) && d.artists == INT64_MIN, "a count beyond 64 bits wraps");
+    large["artists"] = jsonText("1e3");
+    CHECK(!parseBootstrapData(large, d, why), "a count with an exponent is no integer");
+    large["artists"] = 1;
+    large["out"] = std::string("/a\0b", 4);
+    CHECK(parseBootstrapData(large, d, why) && d.out == "/a", "a text ends at its first NUL");
 }
 
 static void testDecisions() {
@@ -548,15 +545,12 @@ static void testTexts() {
     CHECK(topLevelLine("/l", listing) == "/l: Could not be read: Permission denied", "unreadable");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testPageOrder();
-        testCanContinue();
-        testDryRunFreshness();
-        testInitTexts();
-        testBootstrapTexts();
-        testDecisions();
-        testTexts();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testPageOrder();
+    testCanContinue();
+    testDryRunFreshness();
+    testInitTexts();
+    testBootstrapTexts();
+    testDecisions();
+    testTexts();
 }
