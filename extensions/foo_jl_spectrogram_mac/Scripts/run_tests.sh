@@ -14,7 +14,7 @@
 # core/common and core/<component> run too (shared/scripts/core_tests.sh).
 # Extra sources are declared in the test file itself with a comment line:
 #   // TEST_DEPS: src/Core/SpectrogramVdsp.cpp
-# .mm tests compile as Objective-C++ with Foundation; .cpp tests as plain C++
+# .mm tests compile as Objective-C++ for the oldest macOS, with Foundation; .cpp tests as plain C++
 # linked against Accelerate (the engine's loops). Tests/stubs has the few SDK
 # types that the view and the themes need.
 #
@@ -101,7 +101,7 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp;
     out="$TEST_BUILD_DIR/$name"
     echo "==> Compiling unit tests ($module)..."
     if [[ "$test_file" == *.mm ]]; then
-        core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
+        core_cxx -x objective-c++ "$CORE_TARGET" -std=gnu++20 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
             -I "$PROJECT_DIR/Tests/stubs" \
             "${sources[@]}" \
             -framework Foundation \

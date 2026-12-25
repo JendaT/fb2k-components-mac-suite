@@ -1,0 +1,216 @@
+page 660 x 1069
+  NSBox 338 735 302 211 
+  NSBox 338 436 302 283 
+  NSBox 338 52 302 368 
+  NSBox 20 610 302 439 
+  NSBox 20 52 302 542 
+  text 20 20 400 20 "Spectrogram" size 15
+  NSButtonoff  tip "Component details"
+  text 34 66 56 14 "ANALYSIS" size 13
+  text 34 90 274 17 "Resolution" size 13
+  NSPopUpButton 32 111 278 26 "Reassigned" [Reassigned] [Multi-resolution] [Standard]
+  text 34 141 274 56 "Reassigned: thin tonal lines and short kicks together. Multi-resolution: a 4x window for bass, sharper lines but smeared kicks. Standard: one window everywhere." size 11 second
+  text 34 209 274 17 "FFT size" size 13
+  NSPopUpButton 32 230 278 26 "4096" [1024] [2048] [4096] [8192] [16384]
+  text 34 260 274 28 "At 44.1/48 kHz, scaled up at higher rates. Larger: finer pitch, blurrier timing." size 11 second
+  text 34 300 274 17 "Window" size 13
+  NSPopUpButton 32 321 278 26 "Hann" [Hann] [Blackman-Harris]
+  text 34 351 274 28 "Blackman-Harris keeps loud tones from smearing over quiet detail at wide dB ranges." size 11 second
+  text 34 391 274 17 "Channel" size 13
+  NSPopUpButton 32 412 278 26 "Mid (L + R)" [Mid (L + R)] [Left] [Right] [Side (L − R)]
+  text 34 454 274 17 "Frequency scale" size 13
+  NSPopUpButton 32 475 278 26 "Logarithmic" [Logarithmic] [Mel] [Linear]
+  text 34 517 274 17 "Frequency range" size 13
+  text 34 538 70 22 "20" size 13 number 10 to 2000
+  text 112 542 18 15 "to" size 11
+  text 132 538 70 22 "20000" size 13 number 1000 to 96000
+  text 208 542 24 15 "Hz" size 11
+  text 34 566 274 14 "Changing the scale or range clears the picture." size 11 second
+  text 34 624 49 14 "COLOURS" size 13
+  text 34 648 274 17 "Colormap" size 13
+  NSPopUpButton 32 669 278 26 "Inferno" [Custom] | [Inferno] [Magma] [Classic] [Ice] [Heat] [Plasma] [Viridis] [Turbo] [Grayscale] | [Default (Blue)] [Classic (Green)] [Nord] [Dracula] [Gruvbox] [Solarized] [Tokyo Night] [Catppuccin] [Monokai] [Sunset] [P31 green] [P3 amber] [P4 white] [P7 blue]
+  NSColorWell 34 699 36 22 FF000004 tip "Floor colour of the ramp"
+  text 34 723 50 14 "Floor" size 11 second
+  NSColorWell 90 699 36 22 FF752668 tip "Low colour of the ramp"
+  text 90 723 50 14 "Low" size 11 second
+  NSColorWell 146 699 36 22 FFE27F38 tip "Mid colour of the ramp"
+  text 146 723 50 14 "Mid" size 11 second
+  NSColorWell 202 699 36 22 FFFDFFAF tip "Peak colour of the ramp"
+  text 202 723 50 14 "Peak" size 11 second
+  text 34 745 274 42 "A preset fills in these colours; editing one switches to Custom. Theme ramps also set the panel colours below." size 11 second
+  text 34 799 274 17 "Panel" size 13
+  text 34 824 70 15 "Light mode" size 11
+  NSColorWell 106 820 36 22 FFF2F2F2
+  text 146 824 70 15 "Background" size 11
+  NSColorWell 218 820 36 22 FF808080
+  text 258 824 70 15 "Grid" size 11
+  text 34 852 70 15 "Dark mode" size 11
+  NSColorWell 106 848 36 22 FF161616
+  text 146 852 70 15 "Background" size 11
+  NSColorWell 218 848 36 22 FF909090
+  text 258 852 70 15 "Grid" size 11
+  text 34 881 70 15 "Use" size 11
+  NSPopUpButton 104 876 206 26 "System" [System] [Light mode] [Dark mode]
+  text 34 906 274 42 "Margins around the plot; labels take their colour from the background. System follows foobar2000's light or dark appearance." size 11 second
+  text 34 960 274 17 "Grid opacity" size 13
+  text 238 960 70 17 "15%" size 13 second right
+  NSSlider 34 981 274 22 15 of 0 to 100
+  text 34 1007 274 28 "Lines across the plot at the labelled frequencies; 0% hides them." size 11 second
+  text 352 66 49 14 "DISPLAY" size 13
+  text 352 90 274 17 "Top level" size 13
+  text 556 90 70 17 "0 dB" size 13 second right
+  NSSlider 352 111 274 22 0 of -40 to 0
+  text 352 137 274 28 "Level shown in the brightest colour. Lower it for quiet material." size 11 second
+  text 352 177 274 17 "Range" size 13
+  text 556 177 70 17 "60 dB" size 13 second right
+  NSSlider 352 198 274 22 60 of 40 to 140
+  text 352 224 274 28 "dB span below the top level. Smaller: more contrast, less quiet detail." size 11 second
+  text 352 264 274 17 "Slope" size 13
+  NSPopUpButton 350 285 278 26 "Off" [Off] [1.5 dB/octave] [3 dB/octave] [4.5 dB/octave] [6 dB/octave]
+  text 352 315 274 28 "Tilt around 1 kHz that brightens treble; the dB scale is then exact only at 1 kHz." size 11 second
+  text 352 355 274 17 "Scroll speed" size 13
+  NSPopUpButton 350 376 278 26 "120 pt/s" [30 pt/s] [60 pt/s] [120 pt/s] [240 pt/s]
+  text 352 450 42 14 "LAYOUT" size 13
+  text 352 474 274 17 "Orientation" size 13
+  NSPopUpButton 350 495 278 26 "Vertical — frequency along Y" [Horizontal — frequency along X] [Vertical — frequency along Y]
+  text 352 525 274 28 "As in the Spectrum Analyzer: the same setting lines up their frequency axes." size 11 second
+  NSButton 352 565 274 18 off Reverse scroll direction
+  text 372 586 254 28 "New audio enters at the bottom (horizontal) or the left (vertical)." size 11 second
+  text 352 626 274 17 "Full screen" size 13
+  NSPopUpButton 350 647 278 26 "Same as panel" [Same as panel] [Horizontal] [Vertical]
+  text 352 677 274 28 "Orientation of the full-screen view (double-click the spectrogram)." size 11 second
+  text 352 749 42 14 "LABELS" size 13
+  NSButton 352 773 274 18 on Frequency axis
+  text 372 794 254 28 "Right of the plot (vertical) or below it (horizontal)." size 11 second
+  NSButton 352 834 274 18 on dB colour scale
+  text 372 855 254 14 "Colour bar with its dB levels on the right." size 11 second
+  text 352 881 131 17 "Frequency text" size 13
+  text 495 881 131 17 "dB text" size 13
+  NSPopUpButton 350 902 135 26 "11 pt" [8 pt] [9 pt] [10 pt] [11 pt] [12 pt] [13 pt] [14 pt] [15 pt] [16 pt]
+  NSPopUpButton 493 902 135 26 "11 pt" [8 pt] [9 pt] [10 pt] [11 pt] [12 pt] [13 pt] [14 pt] [15 pt] [16 pt]
+state 0: off "Reassigned" "4096" "Hann" "Mid (L + R)" "Logarithmic" "20" "20000" "Inferno" FF000004 FF752668 FFE27F38 FFFDFFAF FFF2F2F2 FF808080 FF161616 FF909090 "System" "15%" 15 "0 dB" 0 "60 dB" 60 "Off" "120 pt/s" "Vertical — frequency along Y" off "Same as panel" on on "11 pt" "11 pt"
+state 1: off "Standard" "16384" "Blackman-Harris" "Side (L − R)" "Linear" "55" "12345" "Dracula" FF000004 FF752668 FF123456 FFFDFFAF 80FEDCBA FF808080 FF161616 FF00FF00 "Dark mode" "73%" 73 "-11 dB" -11 "95 dB" 95 "4.5 dB/octave" "30 pt/s" "Horizontal — frequency along X" on "Vertical" off off "8 pt" "16 pt"
+state 2: off "Reassigned" "1024" "Hann" "Mid (L + R)" "Logarithmic" "5" "200000" "Inferno" FF000004 FF752668 FFE27F38 FFFDFFAF FFF2F2F2 FF808080 FF161616 FF909090 "System" "150%" 100 "-60 dB" -40 "20 dB" 40 "Off" "120 pt/s" "Vertical — frequency along Y" on "Same as panel" on on "11 pt" "11 pt"
+state 3: off "Multi-resolution" "2048" "Hann" "Mid (L + R)" "Logarithmic" "20" "20000" "Custom" FF000004 FF752668 FFE27F38 FFFDFFAF FFF2F2F2 FF808080 FF161616 FF909090 "System" "-4%" 0 "6 dB" 0 "200 dB" 140 "Off" "120 pt/s" "Vertical — frequency along Y" off "Same as panel" on on "11 pt" "11 pt"
+changes
+  menu 0 item 2: analysis_mode=0 shown told 1
+  menu 0 item 1: analysis_mode=1 shown told 1
+  menu 0 item 0: analysis_mode=2 shown told 1
+  menu 1 item 4: fft_size=16384 shown told 1
+  menu 1 item 3: fft_size=8192 shown told 1
+  menu 1 item 2: fft_size=4096 shown told 1
+  menu 1 item 1: fft_size=2048 shown told 1
+  menu 1 item 0: fft_size=1024 shown told 1
+  menu 2 item 1: window=1 shown told 1
+  menu 2 item 0: window=0 shown told 1
+  menu 3 item 3: channel=3 shown told 1
+  menu 3 item 2: channel=2 shown told 1
+  menu 3 item 1: channel=1 shown told 1
+  menu 3 item 0: channel=0 shown told 1
+  menu 4 item 2: freq_scale=2 shown told 1
+  menu 4 item 1: freq_scale=1 shown told 1
+  menu 4 item 0: freq_scale=0 shown told 1
+  menu 5 item 25: bg_color_dark=4278849045 bg_color_light=4293981433 colormap=22 custom_color_floor=4278849045 custom_color_low=4281290092 custom_color_mid=4284522204 custom_color_peak=4292603391 grid_color_dark=4291090156 grid_color_light=4284773514 shown #30 FF0A0E15 #32 FF2F4D6C #34 FF609EDC #36 FFDBEDFF #41 FFF0F4F9 #43 FF64748A #46 FF0A0E15 #48 FFC4D6EC told 1
+  menu 5 item 24: bg_color_dark=4279177491 bg_color_light=4294243830 colormap=21 custom_color_floor=4279177491 custom_color_low=4284441446 custom_color_mid=4291218640 custom_color_peak=4294572796 grid_color_dark=4292205794 grid_color_light=4285429374 shown #30 FF0F1113 #32 FF5F6366 #34 FFC6CCD0 #36 FFF9FAFC #41 FFF4F5F6 #43 FF6E767E #46 FF0F1113 #48 FFD5DCE2 told 1
+  menu 5 item 23: bg_color_dark=4279439111 bg_color_light=4294439914 colormap=20 custom_color_floor=4279439111 custom_color_low=4285221636 custom_color_mid=4292646913 custom_color_peak=4294962111 grid_color_dark=4293448878 grid_color_light=4286410325 shown #30 FF130F07 #32 FF6B4B04 #34 FFDC9801 #36 FFFFEBBF #41 FFF7F3EA #43 FF7D6E55 #46 FF130F07 #48 FFE8D4AE told 1
+  menu 5 item 22: bg_color_dark=4278981134 bg_color_light=4294047218 colormap=19 custom_color_floor=4278981134 custom_color_low=4280576567 custom_color_mid=4282571884 custom_color_peak=4292018142 grid_color_dark=4290307780 grid_color_light=4284447334 shown #30 FF0C120E #32 FF246A37 #34 FF42DC6C #36 FFD2FFDE #41 FFF1F5F2 #43 FF5F7A66 #46 FF0C120E #48 FFB8E6C4 told 1
+  menu 5 item 21: bg_color_dark=4279897866 bg_color_light=4294964204 colormap=18 custom_color_floor=4279897866 custom_color_low=4285477402 custom_color_mid=4292697646 custom_color_peak=4294957772 grid_color_dark=4283249446 grid_color_light=4292393120 shown #30 FF1A0F0A #32 FF6F321A #34 FFDD5E2E #36 FFFFDACC #41 FFFFF3EC #43 FFD8B8A0 #46 FF1A0F0A #48 FF4D3326 told 1
+  menu 5 item 20: bg_color_dark=4280756258 bg_color_light=4294506738 colormap=17 custom_color_floor=4280756258 custom_color_low=4283854119 custom_color_mid=4287874605 custom_color_peak=4293523659 grid_color_dark=4282992702 grid_color_light=4291348664 shown #30 FF272822 #32 FF566D27 #34 FF93C62D #36 FFE9F8CB #41 FFF8F8F2 #43 FFC8C8B8 #46 FF272822 #48 FF49483E told 1
+  menu 5 item 19: bg_color_dark=4280163886 bg_color_light=4293915125 colormap=16 custom_color_floor=4280163886 custom_color_low=4284371320 custom_color_mid=4289827545 custom_color_peak=4294109693 grid_color_dark=4282730330 grid_color_light=4290560204 shown #30 FF1E1E2E #32 FF5E5178 #34 FFB192D9 #36 FFF2E9FD #41 FFEFF1F5 #43 FFBCC0CC #46 FF1E1E2E #48 FF45475A told 1
+  menu 5 item 18: bg_color_dark=4279900966 bg_color_light=4292204251 colormap=15 custom_color_floor=4279900966 custom_color_low=4282273396 custom_color_mid=4285304536 custom_color_peak=4292798717 grid_color_dark=4282468456 grid_color_light=4289244875 shown #30 FF1A1B26 #32 FF3E4E74 #34 FF6C8ED8 #36 FFDEE8FD #41 FFD5D6DB #43 FFA8AECB #46 FF1A1B26 #48 FF414868 told 1
+  menu 5 item 17: bg_color_dark=4278201142 bg_color_light=4294833891 colormap=14 custom_color_floor=4278201142 custom_color_low=4279127920 custom_color_mid=4280319419 custom_color_peak=4291420916 grid_color_dark=4283985525 grid_color_light=4287865249 shown #30 FF002B36 #32 FF0E4F70 #34 FF207DBB #36 FFC9E2F4 #41 FFFDF6E3 #43 FF93A1A1 #46 FF002B36 #48 FF586E75 told 1
+  menu 5 item 16: bg_color_dark=4280821800 bg_color_light=4294701511 colormap=13 custom_color_floor=4280821800 custom_color_low=4286007331 custom_color_mid=4292768539 custom_color_peak=4294959046 grid_color_dark=4283451717 grid_color_light=4290622624 shown #30 FF282828 #32 FF774823 #34 FFDE731B #36 FFFFDFC6 #41 FFFBF1C7 #43 FFBDB4A0 #46 FF282828 #48 FF504945 told 1
+  menu 5 item 15: bg_color_dark=4280822326 bg_color_light=4294506738 colormap=12 custom_color_floor=4280822326 custom_color_low=4284502398 custom_color_mid=4289168348 custom_color_peak=4293846270 grid_color_dark=4282664794 grid_color_light=4291809238 shown #30 FF282A36 #32 FF60517E #34 FFA783DC #36 FFEEE4FE #41 FFF8F8F2 #43 FFCFCFD6 #46 FF282A36 #48 FF44475A told 1
+  menu 5 item 14: bg_color_dark=4281218112 bg_color_light=4293718004 colormap=11 custom_color_floor=4281218112 custom_color_low=4283394165 custom_color_mid=4286294970 custom_color_peak=4292997107 grid_color_dark=4283192938 grid_color_light=4289771200 shown #30 FF2E3440 #32 FF4F6875 #34 FF7BABBA #36 FFE1EFF3 #41 FFECEFF4 #43 FFB0B6C0 #46 FF2E3440 #48 FF4C566A told 1
+  menu 5 item 13: bg_color_dark=4278848010 bg_color_light=4294243572 colormap=10 custom_color_floor=4278848010 custom_color_low=4279854381 custom_color_mid=4281195097 custom_color_peak=4291624921 grid_color_dark=4283256141 grid_color_light=4288323744 shown #30 FF0A0A0A #32 FF19652D #34 FF2DDA59 #36 FFCCFFD9 #41 FFF4F4F4 #43 FF9AA0A0 #46 FF0A0A0A #48 FF4D4D4D told 1
+  menu 5 item 12: bg_color_dark=4279637526 bg_color_light=4294111986 colormap=9 custom_color_floor=4279637526 custom_color_low=4280961639 custom_color_mid=4282748623 custom_color_peak=4292012283 grid_color_dark=4287664272 grid_color_light=4286611584 shown #30 FF161616 #32 FF2A4A67 #34 FF458ECF #36 FFD2E8FB #41 FFF2F2F2 #43 FF808080 #46 FF161616 #48 FF909090 told 1
+  menu 5 item 10: colormap=8 custom_color_floor=4278190080 custom_color_low=4284045657 custom_color_mid=4289967027 custom_color_peak=4294967295 shown #30 FF000000 #32 FF595959 #34 FFB3B3B3 #36 FFFFFFFF told 1
+  menu 5 item 9: colormap=7 custom_color_floor=4281078841 custom_color_low=4285523373 custom_color_mid=4293764938 custom_color_peak=4285469966 shown #30 FF2C1439 #32 FF6FE5AD #34 FFEDA74A #36 FF6F150E told 1
+  menu 5 item 8: colormap=6 custom_color_floor=4282255185 custom_color_low=4282346379 custom_color_mid=4285119351 custom_color_peak=4294568021 shown #30 FF3E0751 #32 FF3F6B8B #34 FF69BB77 #36 FFF9E855 told 1
+  menu 5 item 7: colormap=5 custom_color_floor=4278978689 custom_color_low=4287900309 custom_color_mid=4293102168 custom_color_peak=4294113624 shown #30 FF0C0881 #32 FF942A95 #34 FFE38A58 #36 FFF2F958 told 1
+  menu 5 item 6: colormap=4 custom_color_floor=4278190080 custom_color_low=4285469451 custom_color_mid=4293228590 custom_color_peak=4294967295 shown #30 FF000000 #32 FF6F130B #34 FFE5782E #36 FFFFFFFF told 1
+  menu 5 item 5: colormap=3 custom_color_low=4279379806 custom_color_mid=4283998680 shown #32 FF12275E #34 FF58A1D8 told 1
+  menu 5 item 4: colormap=2 custom_color_low=4279571889 custom_color_mid=4290981721 shown #32 FF1515B1 #34 FFC32F59 told 1
+  menu 5 item 3: colormap=1 custom_color_floor=4278190084 custom_color_low=4285474941 custom_color_mid=4293228646 custom_color_peak=4294770118 shown #30 FF000004 #32 FF6F287D #34 FFE57866 #36 FFFCFDC6 told 1
+  menu 5 item 2: colormap=0 custom_color_low=4285867624 custom_color_mid=4293033784 custom_color_peak=4294836143 shown #32 FF752668 #34 FFE27F38 #36 FFFDFFAF told 1
+  menu 5 item 0: colormap=-1 shown told 1
+  menu 6 item 2: color_mode=2 shown told 1
+  menu 6 item 1: color_mode=1 shown told 1
+  menu 6 item 0: color_mode=0 shown told 1
+  menu 7 item 4: slope_tenths=60 shown told 1
+  menu 7 item 3: slope_tenths=45 shown told 1
+  menu 7 item 2: slope_tenths=30 shown told 1
+  menu 7 item 1: slope_tenths=15 shown told 1
+  menu 7 item 0: slope_tenths=0 shown told 1
+  menu 8 item 3: scroll_speed=240 shown told 1
+  menu 8 item 2: scroll_speed=120 shown told 1
+  menu 8 item 1: scroll_speed=60 shown told 1
+  menu 8 item 0: scroll_speed=30 shown told 1
+  menu 9 item 1: orientation=1 shown told 1
+  menu 9 item 0: orientation=0 shown told 1
+  menu 10 item 2: full_screen_orientation=1 shown told 1
+  menu 10 item 1: full_screen_orientation=0 shown told 1
+  menu 10 item 0: full_screen_orientation=-1 shown told 1
+  menu 11 item 8: freq_font_size=16 shown told 1
+  menu 11 item 7: freq_font_size=15 shown told 1
+  menu 11 item 6: freq_font_size=14 shown told 1
+  menu 11 item 5: freq_font_size=13 shown told 1
+  menu 11 item 4: freq_font_size=12 shown told 1
+  menu 11 item 3: freq_font_size=11 shown told 1
+  menu 11 item 2: freq_font_size=10 shown told 1
+  menu 11 item 1: freq_font_size=9 shown told 1
+  menu 11 item 0: freq_font_size=8 shown told 1
+  menu 12 item 8: db_font_size=16 shown told 1
+  menu 12 item 7: db_font_size=15 shown told 1
+  menu 12 item 6: db_font_size=14 shown told 1
+  menu 12 item 5: db_font_size=13 shown told 1
+  menu 12 item 4: db_font_size=12 shown told 1
+  menu 12 item 3: db_font_size=11 shown told 1
+  menu 12 item 2: db_font_size=10 shown told 1
+  menu 12 item 1: db_font_size=9 shown told 1
+  menu 12 item 0: db_font_size=8 shown told 1
+  slider 0 0: grid_opacity=0 shown #54 "0%" told 1
+  slider 0 100: grid_opacity=100 shown #54 "100%" told 1
+  slider 0 7.4: grid_opacity=7 shown #54 "7%" told 1
+  slider 0 8.6: grid_opacity=8 shown #54 "8%" told 1
+  slider 0 99.5: grid_opacity=99 shown #54 "99%" told 1
+  slider 1 -40: top_db=-40 shown #59 "-40 dB" told 1
+  slider 1 0: top_db=0 shown #59 "0 dB" told 1
+  slider 1 -32.6: top_db=-32 shown #59 "-32 dB" told 1
+  slider 1 -31.4: top_db=-31 shown #59 "-31 dB" told 1
+  slider 1 -0.5: top_db=0 shown #59 "0 dB" told 1
+  slider 2 40: range_db=40 shown #63 "40 dB" told 1
+  slider 2 140: range_db=140 shown #63 "140 dB" told 1
+  slider 2 47.4: range_db=47 shown #63 "47 dB" told 1
+  slider 2 48.6: range_db=48 shown #63 "48 dB" told 1
+  slider 2 139.5: range_db=139 shown #63 "139 dB" told 1
+  box 0: reverse_scroll=1 shown told 1
+  box 0: reverse_scroll=0 shown told 1
+  box 1: show_freq_axis=0 shown told 1
+  box 1: show_freq_axis=1 shown told 1
+  box 2: show_legend=0 shown told 1
+  box 2: show_legend=1 shown told 1
+  a preset: colormap=1 custom_color_low=4285474941 custom_color_mid=4293228646 custom_color_peak=4294770118 shown #32 FF6F287D #34 FFE57866 #36 FFFCFDC6 told 1
+  colour 0: colormap=-1 custom_color_floor=3222282288 shown #29 "Custom" told 1
+  a preset: colormap=1 custom_color_floor=4278190084 shown #30 FF000004 told 1
+  colour 1: colormap=-1 custom_color_low=3222282289 shown #29 "Custom" told 1
+  colour 1, sRGB: custom_color_low=4293887539 shown told 1
+  a preset: colormap=9 custom_color_floor=4279637526 custom_color_low=4280961639 custom_color_mid=4282748623 custom_color_peak=4292012283 shown #30 FF161616 #32 FF2A4A67 #34 FF458ECF #36 FFD2E8FB told 1
+  colour 2: colormap=-1 custom_color_mid=3222282290 shown #29 "Custom" told 1
+  a preset: colormap=9 custom_color_mid=4282748623 shown #34 FF458ECF told 1
+  colour 3: colormap=-1 custom_color_peak=3222282291 shown #29 "Custom" told 1
+  a preset: colormap=9 custom_color_peak=4292012283 shown #36 FFD2E8FB told 1
+  colour 4: bg_color_light=3222282292 shown told 1
+  a preset: bg_color_light=4294111986 shown #41 FFF2F2F2 told 1
+  colour 5: grid_color_light=3222282293 shown told 1
+  a preset: grid_color_light=4286611584 shown #43 FF808080 told 1
+  colour 6: bg_color_dark=3222282294 shown told 1
+  a preset: bg_color_dark=4279637526 shown #46 FF161616 told 1
+  colour 7: grid_color_dark=3222282295 shown told 1
+  range "30" "18000" by 0: max_hz=18000 min_hz=30 shown told 1
+  range "40" "17000" by 1: max_hz=17000 min_hz=40 shown told 1
+  range "2000" "1000" by 0: max_hz=2100 min_hz=2000 shown #24 "2100" told 1
+  range "1000" "1100" by 1: max_hz=1100 min_hz=1000 shown told 1
+  range "1000" "1101" by 1: max_hz=1101 shown told 1
+  range "" "5000" by 0: max_hz=5000 min_hz=0 shown told 1
+  range "50" "" by 1: max_hz=150 min_hz=50 shown #24 "150" told 1
