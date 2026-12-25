@@ -104,7 +104,26 @@ TEST(barsOnDevicePixels) {
     CHECK_EQ(barSpans(2, 20, 0, 1)[1].offset, 10.0);
     CHECK_EQ(barSpans(2, 20, 0, 1)[0].thickness, 10.0);
     for (const BarSpan& s : barSpans(100, 50, 50, 1)) CHECK_EQ(s.thickness, 1.0);   // two on one pixel, no gap
+    for (const BarSpan& s : barSpans(10, 20, 80, 2)) CHECK_EQ(s.thickness, 1.0);    // a gap leaves a point of the bar
     CHECK_EQ(barSpans(2, 20, 0, 0)[0].thickness, 10.0);   // no scale known
+}
+
+// Levels need a panel longer than a limit, frequencies one that reaches
+// further across.
+TEST(scalesNeedRoom) {
+    jl::FixedTextMeasurer text(6, 12);
+    ViewSettings lying, upright;
+    upright.vertical = true;
+    const auto room = [&](const ViewSettings& v, double w, double h) {
+        const AxisRoom r = axisRoom(v, {w, h}, text);
+        return std::string(r.db ? "levels " : "") + (r.frequency ? "frequencies " : "") + (r.length < (v.vertical ? h : w) ? "shorter" : "whole");
+    };
+    CHECK_EQ(room(lying, 81, 51), "levels frequencies shorter");
+    CHECK_EQ(room(lying, 80, 51), "frequencies whole");
+    CHECK_EQ(room(lying, 81, 50), "levels shorter");
+    CHECK_EQ(room(upright, 81, 51), "levels frequencies shorter");
+    CHECK_EQ(room(upright, 81, 50), "frequencies whole");
+    CHECK_EQ(room(upright, 80, 51), "levels shorter");
 }
 
 TEST(barLabelsShareLanes) {
@@ -119,6 +138,10 @@ TEST(barLabelsShareLanes) {
     CHECK_EQ(barLabelLanes(labels, 300, 60, false).lanes, 1);   // too low for two
     CHECK_EQ(barLabelLanes(labels, 300, 60, false).stride, 2u);
     CHECK_EQ(barLabelLanes(labels, 100, 200, false).stride, 3u);
+    CHECK_EQ(barLabelLanes(labels, 300, 90, false).lanes, 2);
+    CHECK_EQ(barLabelLanes(labels, 300, 89, false).lanes, 1);
+    CHECK_EQ(barLabelLanes(labels, 200, 160, true).lanes, 2);
+    CHECK_EQ(barLabelLanes(labels, 200, 159, true).lanes, 1);
     const auto placed = placeBarLabels(labels, {2, 1, 12}, 300, false);
     CHECK(placed.size() >= 18);
     CHECK_EQ(placed[0].start, 0.0);
@@ -148,6 +171,7 @@ TEST(curveStaysBetweenItsPoints) {
 TEST(curveLeavesTheFloorOut) {
     const Plot plot{.length = 100, .height = 50};
     CHECK(curveLine(plot, {0, 0, 0}).empty());
+    CHECK(curveLine(plot, {0.0009f, 0.0009f, 0.0009f}).empty());
     CHECK_EQ(cubicsIn(curveArea(plot, {0, 0, 0})), 4);
     // Silence, a peak, silence, a peak: two parts.
     const jl::Path path = curveLine(plot, {0, 0, 1, 0, 0, 0, 1, 0});

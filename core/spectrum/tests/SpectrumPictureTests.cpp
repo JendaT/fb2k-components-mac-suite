@@ -7,6 +7,7 @@
 //
 
 #include "spectrum/SpectrumPicture.h"
+#include <sstream>
 #include "spectrum/tests/Recorded.h"
 #include "spectrum/tests/Scenes.h"
 #include "spectrum/tests/TextCanvas.h"
@@ -43,6 +44,15 @@ struct Panel {
 };
 
 bool has(const std::string& text, std::string_view part) { return text.find(part) != std::string::npos; }
+
+// Where the box of the readout is.
+jl::Rect readoutBox(const std::string& drawing) {
+    jl::Rect box;
+    const std::size_t at = drawing.find(" rounded ");
+    CHECK(at != std::string::npos);
+    if (at != std::string::npos) std::istringstream(drawing.substr(at + 9)) >> box.x >> box.y >> box.w >> box.h;
+    return box;
+}
 }
 
 TEST(drawingAsRecorded) {
@@ -120,4 +130,63 @@ TEST(silenceIsBelowTheScale) {
     Panel p({.name = "", .size = {360, 180}, .mouse = jl::Point{100, 100}});
     p.picture.clearLevels();
     CHECK(has(p.drawing(), "\"< -90 dB\""));
+}
+
+// The same anywhere over a bar: it shows the bar's level at its centre.
+TEST(readoutOfTheBarUnderTheMouse) {
+    Panel p({.name = "", .size = {360, 180}, .settings = {{"draw_mode", DrawModeBars}, {"show_db_guides", 0}}, .count = 8});
+    const auto over = [&](double x) { p.scene.mouse = jl::Point{x, 100}; return p.drawing(); };
+    const std::string third = over(2 * 45 + 1);
+    CHECK_EQ(over(2 * 45 + 0.75 * 45), third);
+    CHECK_EQ(over(3 * 45 - 1), third);
+    CHECK(over(3 * 45 + 1) != third);
+    CHECK(over(2 * 45 - 1) != third);
+}
+
+TEST(readoutBoxStaysInALowPlot) {
+    Panel p({.name = "", .size = {360, 40}, .settings = {{"draw_mode", DrawModeBars}}, .count = 1, .mouse = jl::Point{100, 20}});
+    const std::vector<float> half = {0.5f};
+    p.picture.setLevels(half, half, half, {});
+    const jl::Rect box = readoutBox(p.drawing());
+    CHECK_EQ(box.h, 26.0);
+    CHECK_EQ(box.y, 0.0);         // room for it neither above nor below the level
+}
+
+TEST(gridOpacityZeroHidesTheLabelsOfBars) {
+    Panel p({.name = "", .size = {360, 180}, .settings = {{"draw_mode", DrawModeBars}}, .count = 8});
+    CHECK(has(p.drawing(), "text"));
+    p.set("grid_opacity", 0);
+    CHECK(!has(p.drawing(), "text"));
+}
+
+// White has no hue of its own to turn, so the side channel gets some colour.
+TEST(sideLineDiffersFromAWhiteTheme) {
+    Panel p({.name = "", .size = {360, 180}, .settings = {{"color_mode", ColorModeDark}, {"bar_color_dark", 0xFFFFFFFF}}, .side = true});
+    CHECK(has(p.drawing(), "stroke 1 1 1 1 width 1.75"));
+    CHECK(has(p.drawing(), "stroke 0.45 1 1 1 width 1.5"));
+}
+
+TEST(barsLowerThanAPointAreLeftOut) {
+    for (const int style : {BarStyleSolid, BarStyleGradient, BarStyleSpectrum}) {
+        Panel p({.name = "", .size = {360, 100}, .settings = {{"draw_mode", DrawModeBars}, {"bar_style", style}, {"show_db_guides", 0}, {"show_freq_axis", 0}}});
+        const auto with = [&](float level, float peak) {
+            const std::vector<float> bars = {level, level}, none = {0, 0}, peaks = {peak, peak};
+            p.picture.setLevels(bars, none, peaks, {});
+            return p.drawing();
+        };
+        const std::string silent = with(0, 0);
+        CHECK_EQ(with(0.0099f, 0), silent);
+        CHECK(with(0.0101f, 0) != silent);
+        CHECK_EQ(with(0, 0.0009f), silent);
+        CHECK(with(0, 0.0011f) != silent);
+    }
+}
+
+TEST(legendNeedsRoom) {
+    const auto shown = [](double w, double h) {
+        return has(Panel({.name = "", .size = {w, h}, .settings = {{"show_legend", 1}, {"show_db_guides", 0}, {"show_freq_axis", 0}}}).drawing(), "\"Live\"");
+    };
+    CHECK(shown(280, 120));
+    CHECK(!shown(279, 120));
+    CHECK(!shown(280, 119));
 }
