@@ -197,8 +197,9 @@ std::string loggedHost(std::string_view url) {
 }
 
 std::string loggedFileName(std::string_view url) {
-    const auto names = urlPathParts(url);
-    return names && !names->empty() && !names->back().empty() ? names->back() : "?";
+    auto names = urlPathParts(url).value_or(std::vector<std::string>());
+    std::erase(names, "");
+    return names.empty() ? "?" : names.back();
 }
 
 JL_COMPONENT_END

@@ -263,6 +263,28 @@ TEST(signedManifestInTheLog) {
     for (const std::string &line : broken) CHECK(line.find("secret") == std::string::npos);
 }
 
+// A query ends where its text or attribute does, whatever characters it holds.
+TEST(untidyQueriesInTheLog) {
+    struct { std::string manifest, shown; } cases[] = {
+        {"<MPD><BaseURL>https://h/a?x=\"&token=secret</BaseURL></MPD>", "<MPD><BaseURL>https://h/a?...</BaseURL></MPD>"},
+        {"<MPD><BaseURL>https://h/a?>secret</BaseURL></MPD>", "<MPD><BaseURL>https://h/a?...</BaseURL></MPD>"},
+        {"<S a='h?x=\"secret' b=\"h?y='secret\" c=\"1\"/>", "<S a='h?...' b=\"h?...\" c=\"1\"/>"},
+        {"<S a=\"h?x=<secret\" c=\"1\"/><T/>", "<S a=\"h?...<T/>"},
+        {"<S a=h?secret c=\"1\"/><T/>", "<S a=h?...<T/>"},
+        {"<!-- don't? --><BaseURL>https://h/a?x='secret</BaseURL>", "<!-- don't?...</BaseURL>"},
+        {"<S a=\"h?secret", "<S a=\"h?..."},
+    };
+    Harness h({});
+    for (const auto &c : cases) {
+        h.answerWith({{"LOSSLESS", json(withManifest("LOSSLESS", "application/dash+xml", c.manifest))}});
+        h.resolver.forgetStreams("100");
+        h.resolve("100", Quality::Lossless);
+        const Lines lines = h.said();
+        CHECK(std::ranges::count(lines, "DASH MPD raw (len=" + std::to_string(c.manifest.size()) + "):\n" + c.shown) == 1);
+        for (const std::string &line : lines) CHECK(line.find("secret") == std::string::npos);
+    }
+}
+
 TEST(segmentsTurnedOff) {
     Harness h({{"LOSSLESS", json(withManifest("LOSSLESS", "application/dash+xml", mpd("")))}, {"HIGH", json(direct("HIGH"))}});
     // Read before the request.
