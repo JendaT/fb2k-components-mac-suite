@@ -1461,15 +1461,6 @@ static NSTextAlignment textAlignmentOf(ColumnAlignment alignment) {
     return [self listGeometry].artPixels();
 }
 
-// Where a cover goes: on whole device pixels, and a whole number of them on a side, which is what makes a
-// cover decoded to -artPixels a 1:1 draw into the layer. An odd gap in the group column centres it on half
-// a point, and at 1x that resamples every pixel of it. Done in the view's own coordinates, as the layer's
-// raster is the view's own and a scroll only moves it, so the rect stays where it is at any scroll. What the
-// compositor makes of a layer that's been scrolled to no whole pixel is another matter, and not ours.
-- (NSRect)artRectAtX:(CGFloat)x y:(CGFloat)y points:(CGFloat)points {
-    return jl::cg(simplaylist::artBox(x, y, points, [self artScale]));
-}
-
 // On another display a cover may want another size. The next draw asks for it, before it looks any up.
 - (void)viewDidChangeBackingProperties {
     [super viewDidChangeBackingProperties];

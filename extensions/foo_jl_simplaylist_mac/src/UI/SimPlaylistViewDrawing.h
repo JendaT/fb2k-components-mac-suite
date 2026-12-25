@@ -206,10 +206,6 @@ inline void drawSelection(NSRect rect, NSColor *fill, bool first, bool last, boo
     [NSGraphicsContext restoreGraphicsState];
 }
 
-inline CGFloat coverRadius(CGFloat side) {
-    return jl::simplaylist::coverRadius(side);
-}
-
 // Every pixel stays inside the cover's own rect, which is all its arrival redraws. The gradient is immutable and shared.
 inline void drawCover(NSImage *image, NSRect rect, CGFloat scale, bool sheen) {
     if (NSIsEmptyRect(rect)) return;

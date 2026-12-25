@@ -142,7 +142,6 @@ void testTheStyleCategoriesLink() {
         {@selector(headerAttributedStringForGroup:titleAttrs:), "headerAttributedStringForGroup:titleAttrs:"},
         {@selector(attributedString:font:textColor:dimmedColor:paragraphStyle:),
          "attributedString:font:textColor:dimmedColor:paragraphStyle:"},
-        {@selector(artRectAtX:y:points:), "artRectAtX:y:points:"},
         {@selector(artScale), "artScale"},
         {@selector(markOutsideView:), "markOutsideView:"},
         {@selector(notifySelectionChanged), "notifySelectionChanged"},

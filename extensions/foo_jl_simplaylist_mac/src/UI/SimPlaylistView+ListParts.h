@@ -59,8 +59,6 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSInteger)columnAtX:(CGFloat)x;
 
 // Art.
-// Where a cover of that side goes at that point: on whole device pixels, a whole number of them on a side.
-- (NSRect)artRectAtX:(CGFloat)x y:(CGFloat)y points:(CGFloat)points;
 // Device pixels per point for a cover: the window's backing scale, 1 with no window.
 - (CGFloat)artScale;
 // What is outside the view and covers may be drawn in: marked, so that it draws when it comes back.
