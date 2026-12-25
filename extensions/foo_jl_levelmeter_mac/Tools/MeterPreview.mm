@@ -17,8 +17,8 @@
 //
 
 #import <Cocoa/Cocoa.h>
-#include "../src/Core/LevelMeterThemes.h"
 #include "../src/UI/MeterRenderer.h"
+#include "levelmeter/LevelMeterThemes.h"
 #include <chrono>
 #include <cmath>
 #include <cstring>

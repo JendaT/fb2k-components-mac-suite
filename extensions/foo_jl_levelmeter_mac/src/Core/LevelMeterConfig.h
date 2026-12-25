@@ -12,7 +12,7 @@
 
 #include "../fb2k_sdk.h"
 #include "CoreNames.h"
-#include "LevelMeterThemes.h"
+#include "levelmeter/LevelMeterThemes.h"
 
 namespace levelmeter_config {
 

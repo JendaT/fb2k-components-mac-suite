@@ -1,6 +1,6 @@
 //
 //  LevelMeterThemes.h
-//  foo_jl_levelmeter_mac
+//  core/levelmeter
 //
 //  Colour presets with the same names and order as the other visualisers'
 //  themes. Each sets the six meter colours for light and dark appearance.
@@ -12,9 +12,10 @@
 
 #pragma once
 
-#include "CoreNames.h"
+#include "common/Base.h"
+#include <cstdint>
 
-namespace meter {
+JL_COMPONENT_BEGIN(levelmeter)
 
 struct MeterTheme {
     const char *name;
@@ -95,4 +96,4 @@ static const int kMeterThemeMenuOrder[] = { 0, 11, 12, 13, 14, 1, 2, 3, 4, 5, 6,
 
 constexpr int kDefaultMeterTheme = 2;   // Classic (Green)
 
-} // namespace meter
+JL_COMPONENT_END
