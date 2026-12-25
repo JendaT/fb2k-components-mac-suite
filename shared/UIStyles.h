@@ -12,66 +12,20 @@
 
 #import <Cocoa/Cocoa.h>
 
+#include "common/UiMetrics.h"
+
 namespace fb2k_ui {
 
-// Size variants for display density
-enum class SizeVariant : int {
-    Compact = 0,
-    Normal = 1,
-    Large = 2
-};
+// Sizes and strengths: core/common/UiMetrics.h
+using jl::ui::SizeVariant;     // display density
+using jl::ui::AccentMode;      // the column header bar
+using jl::ui::rowHeight, jl::ui::rowFontSize, jl::ui::headerHeight, jl::ui::headerFontSize;
+using jl::ui::kHeaderTextPadding, jl::ui::kCellTextPadding, jl::ui::kResizeHandleWidth, jl::ui::kStatusBarFontSize;
 
-// Accent color modes for column header bar
-enum class AccentMode : int {
-    None = 0,
-    Tinted = 1
-};
-
-// Row dimensions based on size variant
-inline CGFloat rowHeight(SizeVariant size) {
-    switch (size) {
-        case SizeVariant::Compact: return 19.0;
-        case SizeVariant::Large:   return 26.0;
-        default:                   return 22.0;
-    }
-}
-
-inline CGFloat rowFontSize(SizeVariant size) {
-    switch (size) {
-        case SizeVariant::Compact: return 12.0;
-        case SizeVariant::Large:   return 14.0;
-        default:                   return 13.0;
-    }
-}
-
-// Column header dimensions based on size variant
-inline CGFloat headerHeight(SizeVariant size) {
-    switch (size) {
-        case SizeVariant::Compact: return 22.0;
-        case SizeVariant::Large:   return 34.0;
-        default:                   return 28.0;
-    }
-}
-
-inline CGFloat headerFontSize(SizeVariant size) {
-    switch (size) {
-        case SizeVariant::Compact: return 11.0;
-        case SizeVariant::Large:   return 13.0;
-        default:                   return 12.0;
-    }
-}
-
-// Layout constants
 static const CGFloat kDefaultRowHeight = 22.0;
 static const CGFloat kDefaultHeaderHeight = 22.0;
-static const CGFloat kHeaderTextPadding = 6.0;
-static const CGFloat kCellTextPadding = 4.0;
-static const CGFloat kResizeHandleWidth = 6.0;
-
-// Font sizes
 static const CGFloat kHeaderFontSize = 11.0;
 static const CGFloat kRowFontSize = 12.0;
-static const CGFloat kStatusBarFontSize = 11.0;
 
 // Appearance detection
 inline BOOL isDarkMode() {
@@ -101,7 +55,7 @@ inline NSColor* backgroundColor() {
 }
 
 inline NSColor* alternateRowColor() {
-    return [[NSColor controlBackgroundColor] blendedColorWithFraction:0.03
+    return [[NSColor controlBackgroundColor] blendedColorWithFraction:jl::ui::kAlternateRowTint
                                                               ofColor:[NSColor labelColor]];
 }
 
@@ -109,28 +63,24 @@ inline NSColor* alternateRowColor() {
 inline NSColor* headerBackgroundColor(AccentMode accent = AccentMode::None) {
     NSColor *base = backgroundColor();
     if (accent == AccentMode::Tinted) {
-        return blendColors(base, [NSColor controlAccentColor], 0.2);
+        return blendColors(base, [NSColor controlAccentColor], jl::ui::kHeaderAccentTint);
     }
     return base;
 }
 
 inline NSColor* headerBackgroundColorForGlass(AccentMode accent = AccentMode::None) {
     if (shouldReduceTransparency()) {
-        return [headerBackgroundColor(accent) colorWithAlphaComponent:0.8];
+        return [headerBackgroundColor(accent) colorWithAlphaComponent:jl::ui::kGlassHeaderOpaqueAlpha];
     }
     if (accent == AccentMode::Tinted) {
-        return [[NSColor controlAccentColor] colorWithAlphaComponent:0.15];
+        return [[NSColor controlAccentColor] colorWithAlphaComponent:jl::ui::kGlassHeaderAccentAlpha];
     }
     return nil;
 }
 
 inline NSColor* headerTopHighlightColor(AccentMode accent = AccentMode::None) {
     if (accent != AccentMode::None) return nil;
-    if (isDarkMode()) {
-        return [[NSColor whiteColor] colorWithAlphaComponent:0.08];
-    } else {
-        return [[NSColor whiteColor] colorWithAlphaComponent:0.5];
-    }
+    return [[NSColor whiteColor] colorWithAlphaComponent:jl::ui::headerHighlightAlpha(isDarkMode())];
 }
 
 inline NSColor* headerTopHighlightColorForGlass(AccentMode accent = AccentMode::None) {
@@ -156,7 +106,7 @@ inline NSColor* selectedBackgroundColor() {
 
 // Now playing row fill. A new colour on each call, so it resolves with the appearance current where it is called.
 inline NSColor* nowPlayingBackgroundColor() {
-    return [[NSColor systemYellowColor] colorWithAlphaComponent:0.15];
+    return [[NSColor systemYellowColor] colorWithAlphaComponent:jl::ui::kNowPlayingAlpha];
 }
 
 // System accent color, for accented text such as a queue position

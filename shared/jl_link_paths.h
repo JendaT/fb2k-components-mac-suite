@@ -42,12 +42,9 @@
 #include <foobar2000/SDK/foobar2000.h>
 
 #include <cstdint>
-#include <map>
 #include <memory>
-#include <mutex>
-#include <set>
+#include <optional>
 #include <string>
-#include <vector>
 
 #include "jl_link_paths_core.h"
 
@@ -173,60 +170,33 @@ inline Link activeLink(const char *prefix) {
 class Resolver {
 public:
     Resolver()
-        : state_(std::make_shared<State>()),
+        : roots_(std::make_shared<VolumeRoots>()),
           queue_(dispatch_queue_create("jl_link_paths.resolver", DISPATCH_QUEUE_SERIAL)) {}
 
     // Requests still queued are dropped; one already in g_get_native_path finishes and its result is dropped.
-    ~Resolver() {
-        std::lock_guard<std::mutex> lock(state_->mutex);
-        state_->closed = true;
-    }
+    ~Resolver() { roots_->close(); }
 
     Resolver(const Resolver &) = delete;
     Resolver &operator=(const Resolver &) = delete;
 
     // location through the link (see the file's header), or location unchanged. Never waits.
     std::string translate(const std::string &location, const Link &link) {
-        if (!link.usable()) return location;
-        std::string id, rest;
-        if (!splitMacVolume(location, id, rest)) return translateLocation(location, "", link.folder, link.roots);
-        std::string root;
-        bool unknown = false;
-        {
-            std::lock_guard<std::mutex> lock(state_->mutex);
-            if (state_->closed) return location;
-            auto found = state_->roots.find(id);
-            if (found != state_->roots.end()) {
-                root = found->second;
-            } else {
-                unknown = !state_->failed.count(id) && !state_->pending.count(id);
-            }
-        }
-        if (unknown) request(id);
-        if (root.empty()) return location;
-        return translateNativeRoot(location, root, link.folder, link.roots);
+        std::string wanted;
+        const std::string translated = roots_->translate(location, link, detail::kNameRules, wanted);
+        if (!wanted.empty()) request(wanted);
+        return translated;
     }
 
     // Resolves a mac-volume id (the part between "mac-volume://" and the next "/") in the background, unless it is
     // resolved, failed or queued already.
     void request(const std::string &id) {
-        if (id.empty() || id.find('/') != std::string::npos) return;
-        uint64_t generation = 0;
-        {
-            std::lock_guard<std::mutex> lock(state_->mutex);
-            if (state_->closed || state_->roots.count(id) || state_->failed.count(id) || state_->pending.count(id)) {
-                return;
-            }
-            state_->pending.insert(id);
-            generation = state_->generation;
-        }
-        std::shared_ptr<State> state = state_;
+        const std::optional<VolumeRoots::Generation> begun = roots_->begin(id);
+        if (!begun) return;
+        const VolumeRoots::Generation generation = *begun;
+        std::shared_ptr<VolumeRoots> roots = roots_;
         const std::string volumeId = id;
         dispatch_async(queue_, ^{
-            {
-                std::lock_guard<std::mutex> lock(state->mutex);
-                if (state->closed || state->generation != generation) return;
-            }
+            if (!roots->isCurrent(generation)) return;
             const std::string volumeRoot = "mac-volume://" + volumeId + "/";
             pfc::string8 native;
             bool ok = false;
@@ -235,48 +205,18 @@ public:
             } catch (...) {
                 ok = false;
             }
-            const std::string path = native.c_str();
-            const bool resolved = ok && !path.empty() && path[0] == '/' && path.find("://") == std::string::npos;
-            std::lock_guard<std::mutex> lock(state->mutex);
-            if (state->closed || state->generation != generation) return;
-            state->pending.erase(volumeId);
-            if (resolved) {
-                state->roots[volumeId] = path;
-            } else {
-                state->failed.insert(volumeId);
-            }
+            roots->finish(volumeId, generation, ok ? std::optional<std::string>(native.c_str()) : std::nullopt);
         });
     }
 
     // Forgets every result and failure, drops answers still on their way, and requests every id seen so far again.
     // Call on every mount change and when the link folder changes.
     void reset() {
-        std::vector<std::string> known;
-        {
-            std::lock_guard<std::mutex> lock(state_->mutex);
-            for (const auto &entry : state_->roots) known.push_back(entry.first);
-            known.insert(known.end(), state_->failed.begin(), state_->failed.end());
-            known.insert(known.end(), state_->pending.begin(), state_->pending.end());
-            state_->roots.clear();
-            state_->failed.clear();
-            state_->pending.clear();
-            state_->generation++;
-        }
-        for (const std::string &id : known) request(id);
+        for (const std::string &id : roots_->reset()) request(id);
     }
 
 private:
-    // Shared with the queued blocks, so a Resolver can go while one is queued.
-    struct State {
-        std::mutex mutex;
-        bool closed = false;
-        uint64_t generation = 0;                   // bumped by reset; older answers are dropped
-        std::map<std::string, std::string> roots;  // id -> native root, as g_get_native_path gave it
-        std::set<std::string> failed;              // ids that didn't resolve since the last reset
-        std::set<std::string> pending;             // ids queued
-    };
-
-    std::shared_ptr<State> state_;
+    std::shared_ptr<VolumeRoots> roots_;  // shared with the queued blocks, so a Resolver can go while one is queued
     dispatch_queue_t queue_;
 };
 
