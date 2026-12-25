@@ -25,7 +25,7 @@ PreferencesPage preferencesPage(std::function<void(bool on)> setStopAfterQueue) 
         {heading("Behavior"), {20, 122, 200, 17}, {}},
         {toggle(kKeyPersistQueue, kDefaultPersistQueue, "Restore queue after restart", "Queued tracks are saved on quit and re-added on launch"),
          {36, 144, 350, 20}, {56, 168, 350, 14}},
-        {std::move(stop), {36, 192, 350, 20}, {56, 216, 350, 14}},
+        {std::move(stop), {36, 192, 350, 20}, {56, 216, 350, 14}, true},
         {std::move(once), {56, 236, 330, 20}, {}},
     };
     return page;

@@ -99,8 +99,9 @@ using namespace jl::queue_manager;
 }
 
 - (void)switchChanged:(NSButton *)sender {
-    jl::changeSetting(_page.rows[(size_t)sender.tag].row, settings().store(), sender.state == NSControlStateValueOn ? 1 : 0);
-    [self updateEnabled];
+    const PlacedRow &changed = _page.rows[(size_t)sender.tag];
+    jl::changeSetting(changed.row, settings().store(), sender.state == NSControlStateValueOn ? 1 : 0);
+    if (changed.decidesEnabled) [self updateEnabled];
 }
 
 - (void)showComponentInfo:(NSButton *)sender {

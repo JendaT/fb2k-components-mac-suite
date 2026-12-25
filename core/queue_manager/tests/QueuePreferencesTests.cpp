@@ -67,6 +67,13 @@ TEST(switchesStoreIntegers) {
     CHECK_EQ(f.store->keys("foo_jl_queue_manager.").size(), 3);
 }
 
+// Stop After Queue turned on in a menu while the page is open: another switch must not enable "Once" below a switch that
+// still shows off.
+TEST(onlyStopAfterQueueDecidesWhatIsEnabled) {
+    Fixture f;
+    for (std::size_t i = 0; i < f.page.rows.size(); ++i) CHECK_EQ(f.page.rows[i].decidesEnabled, i == Stop);
+}
+
 TEST(stopAfterQueueGoesThroughItsOwner) {
     Fixture f;
     CHECK(changeSetting(f.row(Stop), *f.store, 1));
