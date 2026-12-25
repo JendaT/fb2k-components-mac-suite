@@ -11,6 +11,7 @@ public:
     // The most one frame moves on. Real time drives the afterglow and the bars, so a late frame doesn't slow the fade;
     // the limit keeps the first one after a pause from wiping everything at once.
     static constexpr double kMaxStep = 0.1;
+    static constexpr double kFramesPerSecond = 60;
     static constexpr double kWorthTelling = 0.25;
 
     void start(double now) { stop(); last_ = now; startedAt_ = now; }   // the timer; it counts as shown from here if the first frame is

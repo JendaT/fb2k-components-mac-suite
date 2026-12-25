@@ -29,6 +29,7 @@ enum MeterPosition {
 };
 
 constexpr int    kMaxBars = 3;
+constexpr double kMinPanelSide = 60.0;    // the panel asks its host for this width and height at least
 constexpr double kPad = 6.0;              // around the scope square
 constexpr double kLabelInset = 14.0;      // room for L / R / M / S outside the diamond
 constexpr double kMinLabelSide = 120.0;

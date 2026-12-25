@@ -62,8 +62,8 @@ using namespace jl::vectorscope;
 
     self.view.translatesAutoresizingMaskIntoConstraints = NO;
     [NSLayoutConstraint activateConstraints:@[
-        [self.view.widthAnchor constraintGreaterThanOrEqualToConstant:60],
-        [self.view.heightAnchor constraintGreaterThanOrEqualToConstant:60]
+        [self.view.widthAnchor constraintGreaterThanOrEqualToConstant:scope_layout::kMinPanelSide],
+        [self.view.heightAnchor constraintGreaterThanOrEqualToConstant:scope_layout::kMinPanelSide]
     ]];
 
     _panel->open();
@@ -137,7 +137,7 @@ using namespace jl::vectorscope;
     [self stopTimer];
     if (!_panel->start(CACurrentMediaTime())) return;
     __weak typeof(self) weakSelf = self;
-    _timer = [NSTimer scheduledTimerWithTimeInterval:1.0 / 60.0
+    _timer = [NSTimer scheduledTimerWithTimeInterval:1.0 / FrameTiming::kFramesPerSecond
                                              repeats:YES
                                                block:^(NSTimer *t) {
         __strong typeof(weakSelf) self = weakSelf;

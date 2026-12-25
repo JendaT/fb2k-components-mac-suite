@@ -153,6 +153,9 @@ struct ScopeSettings {
     // Whether the dark pair is drawn, and the pair itself. hostDark: foobar2000's appearance, not the panel's own.
     bool usesDark(bool hostDark) const { return colours == ColorModeDark || (colours != ColorModeLight && hostDark); }
     const ColourSet& drawn(bool hostDark) const { return usesDark(hostDark) ? dark : light; }
+    // The appearance of the panel itself, for the system's own colours (the meter's red) and the glass. For a number above 2
+    // it isn't always that of the drawn pair.
+    bool appearsDark(bool hostDark) const { return appearance == ColorModeDark || (appearance != ColorModeLight && hostDark); }
 
     bool operator==(const ScopeSettings&) const = default;
 };

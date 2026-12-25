@@ -13,7 +13,7 @@ public:
     explicit ScopePicture(std::shared_ptr<TextMeasurer> text) : text_(std::move(text)) {}
 
     // Of the scope and the meter only what `dirty` touches is drawn, the background always as a whole. hostDark:
-    // foobar2000's appearance.
+    // foobar2000's appearance. The canvas has to resolve Role::Red for settings().appearsDark(hostDark), which can differ.
     void draw(Canvas& canvas, const ScopeEngine& engine, bool hostDark, const Rect& dirty);
 
 private:

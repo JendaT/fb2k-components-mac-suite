@@ -716,6 +716,14 @@ void testSystemAppearance() {
         store({ { "color_mode", dark ? 2 : 1 } });
         Panel pinned(200, 200, 1);
         CHECK(followed.rgbx == drawn(pinned.controller.scopeView, 1).rgbx, "System equals the pinned mode");
+        // The appearance that the system's colours follow.
+        for (const int mode : { 0, 1, 2, 3 }) {
+            store({ { "color_mode", mode } });
+            Panel panel(100, 100, 1);
+            NSAppearance *own = panel.controller.scopeView.effectiveAppearance;
+            const bool ownDark = [own bestMatchFromAppearancesWithNames:@[NSAppearanceNameDarkAqua, NSAppearanceNameAqua]] == NSAppearanceNameDarkAqua;
+            CHECK_EQ(ownDark, engineOf(panel.controller).settings().appearsDark(dark), "the panel's own appearance");
+        }
     }
     NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
 }
@@ -734,7 +742,8 @@ void testStream() {
     store({});
     CHECK_EQ(fake::openStreams, 0, "no stream without a panel");
     fake::backlogs.clear();
-    Panel panel(200, 200, 1);
+    // Without a window the density is 2 as well, so leaving it doesn't empty the trace by a new resolution.
+    Panel panel(200, 200, 2);
     CHECK_EQ(fake::openStreams, 1, "a stream as soon as the panel is in a window");
     CHECK(fake::backlogs == std::vector<double>{ 0.25 }, "the backlog it asks for");
     fake::console.clear();
