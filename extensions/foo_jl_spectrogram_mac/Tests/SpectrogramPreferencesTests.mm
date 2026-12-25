@@ -9,7 +9,7 @@
 //  Run with JL_RECORD=1 to write the file again.
 //
 
-// TEST_DEPS: src/UI/SpectrogramPreferences.mm
+// TEST_DEPS: src/UI/SpectrogramPreferences.mm ../../shared/mac/MacBridge.mm
 
 #import <Cocoa/Cocoa.h>
 #import <objc/runtime.h>

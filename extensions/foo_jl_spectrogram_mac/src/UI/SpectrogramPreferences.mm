@@ -7,13 +7,15 @@
 
 #import "SpectrogramPreferences.h"
 #include "../fb2k_sdk.h"
-#include "../Core/SpectrogramCore.h"
 #import "../../../../shared/PreferencesCommon.h"
 #import "../../../../shared/ThemeColor.h"
 #include "../Integration/ComponentInfo.h"
 #include "../Integration/SpectrogramServices.h"
+#include "spectrogram/SpectrogramSettingsPage.h"
 #include "spectrogram/fb2k/SpectrogramIds.h"
+#import "Bridge.h"
 #include <algorithm>
+#include <span>
 
 // Uniquely-named flipped view (avoids ObjC runtime clashes across components)
 @interface SpectrogramFlippedView : NSView
@@ -22,9 +24,10 @@
 - (BOOL)isFlipped { return YES; }
 @end
 
+using jl::SettingRow;
+using Kind = jl::SettingRow::Kind;
+
 namespace {
-// Two columns of cards: Analysis and Colours on the left, Display, Layout and
-// Labels on the right
 const CGFloat kPageWidth = 660.0;
 const CGFloat kMargin = 20.0;
 const CGFloat kColumnGap = 16.0;
@@ -37,45 +40,9 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
 
 @interface SpectrogramPreferences () {
     SpectrogramFlippedView *_page;
-
-    // Analysis
-    NSPopUpButton *_resolutionPopup;
-    NSPopUpButton *_fftSizePopup;
-    NSPopUpButton *_windowPopup;
-    NSPopUpButton *_channelPopup;
-    NSPopUpButton *_freqScalePopup;
-    NSTextField   *_minHzField;
-    NSTextField   *_maxHzField;
-
-    // Colours
-    NSPopUpButton *_colormapPopup;
-    NSColorWell   *_customWells[spectrogram_colormap::kCustomColorCount];
-    NSColorWell   *_bgColorLightWell;
-    NSColorWell   *_bgColorDarkWell;
-    NSColorWell   *_gridColorLightWell;
-    NSColorWell   *_gridColorDarkWell;
-    NSPopUpButton *_colorModePopup;
-    NSSlider      *_gridOpacitySlider;
-    NSTextField   *_gridOpacityLabel;
-
-    // Display
-    NSSlider      *_topDbSlider;
-    NSTextField   *_topDbLabel;
-    NSSlider      *_rangeDbSlider;
-    NSTextField   *_rangeDbLabel;
-    NSPopUpButton *_slopePopup;
-    NSPopUpButton *_scrollSpeedPopup;
-
-    // Layout
-    NSPopUpButton *_orientationPopup;
-    NSButton      *_reverseCheckbox;
-    NSPopUpButton *_fullScreenOrientationPopup;
-
-    // Labels
-    NSButton      *_freqAxisCheckbox;
-    NSButton      *_legendCheckbox;
-    NSPopUpButton *_freqFontPopup;
-    NSPopUpButton *_dbFontPopup;
+    std::vector<SettingRow> _rows;                          // a control's tag is its row's index
+    NSMutableDictionary<NSString *, NSControl *> *_controls; // by the row's id
+    NSMutableDictionary<NSString *, NSTextField *> *_values; // beside a slider's heading
 }
 @end
 
@@ -102,8 +69,11 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
     self.view = scrollView;
 
     [NSColor setIgnoresAlpha:NO];
+    _rows = jl::spectrogram::settingsPage();
+    _controls = [NSMutableDictionary dictionary];
+    _values = [NSMutableDictionary dictionary];
     [self buildUI];
-    [self loadSettings];
+    for (const SettingRow &row : _rows) [self showRow:row];
 }
 
 #pragma mark - Layout helpers
@@ -154,85 +124,69 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
     return value;
 }
 
-// One-line description, wrapped to the width; `lines` reserves height for
-// text that changes
-- (NSTextField *)addHint:(NSString *)text x:(CGFloat)x y:(CGFloat *)y width:(CGFloat)width lines:(int)lines {
-    NSTextField *hint = [NSTextField wrappingLabelWithString:text];
+// A description, wrapped to the width
+- (CGFloat)addHint:(const std::string &)text x:(CGFloat)x y:(CGFloat)y width:(CGFloat)width {
+    if (text.empty()) return y;
+    NSTextField *hint = [NSTextField wrappingLabelWithString:jl::ns(text)];
     hint.font = [NSFont systemFontOfSize:11];
     hint.textColor = [NSColor secondaryLabelColor];
     hint.preferredMaxLayoutWidth = width;
-    CGFloat height = [hint.cell cellSizeForBounds:NSMakeRect(0, 0, width, 1000)].height;
-    height = std::max(height, (CGFloat)lines * 14.0);
-    hint.frame = NSMakeRect(x, *y, width, height);
+    const CGFloat height = [hint.cell cellSizeForBounds:NSMakeRect(0, 0, width, 1000)].height;
+    hint.frame = NSMakeRect(x, y, width, height);
     [_page addSubview:hint];
-    *y += height;
-    return hint;
+    return y + height;
 }
 
-- (NSPopUpButton *)addPopup:(NSArray<NSString *> *)titles action:(SEL)action x:(CGFloat)x y:(CGFloat *)y width:(CGFloat)width {
-    NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(x - 2, *y, width + 4, 26) pullsDown:NO];
-    [popup addItemsWithTitles:titles];
-    popup.target = self;
-    popup.action = action;
-    [_page addSubview:popup];
-    *y += 30;
-    return popup;
-}
-
-// Popup whose item tags hold the stored values
-- (NSPopUpButton *)addTaggedPopup:(const std::vector<std::pair<NSString *, NSInteger>> &)items action:(SEL)action
-                                x:(CGFloat)x y:(CGFloat *)y width:(CGFloat)width {
-    NSPopUpButton *popup = [self addPopup:@[] action:action x:x y:y width:width];
-    for (const auto &item : items) {
-        [popup addItemWithTitle:item.first];
-        popup.lastItem.tag = item.second;
-    }
-    return popup;
-}
-
-- (NSButton *)addCheckbox:(NSString *)title hint:(NSString *)hint x:(CGFloat)x y:(CGFloat *)y width:(CGFloat)width {
-    NSButton *box = [NSButton checkboxWithTitle:title target:self action:@selector(checkboxChanged:)];
-    box.font = [NSFont systemFontOfSize:13];
-    box.frame = NSMakeRect(x, *y, width, 18);
-    [_page addSubview:box];
-    *y += 21;
-    [self addHint:hint x:x + kHintIndent y:y width:width - kHintIndent lines:1];
-    *y += kRowGap;
-    return box;
-}
-
-- (NSSlider *)addSliderMin:(double)lo max:(double)hi action:(SEL)action x:(CGFloat)x y:(CGFloat *)y width:(CGFloat)width {
-    NSSlider *slider = [NSSlider sliderWithValue:lo minValue:lo maxValue:hi target:self action:action];
-    slider.continuous = YES;
-    slider.frame = NSMakeRect(x, *y, width, 22);
-    [_page addSubview:slider];
-    *y += 26;
-    return slider;
-}
-
-- (NSTextField *)addSmallLabel:(NSString *)text frame:(NSRect)frame {
-    NSTextField *label = [NSTextField labelWithString:text];
+- (NSTextField *)addSmallLabel:(const std::string &)text frame:(NSRect)frame {
+    NSTextField *label = [NSTextField labelWithString:jl::ns(text)];
     label.font = [NSFont systemFontOfSize:11];
     label.frame = frame;
     [_page addSubview:label];
     return label;
 }
 
-- (NSColorWell *)createColorWellAt:(NSPoint)point {
-    NSColorWell *well = [[NSColorWell alloc] initWithFrame:NSMakeRect(point.x, point.y, 36, 22)];
-    well.target = self;
-    well.action = @selector(colorChanged:);
-    if (@available(macOS 13.0, *)) { well.colorWellStyle = NSColorWellStyleMinimal; }
-    [_page addSubview:well];
-    return well;
+- (void)addControl:(NSControl *)control forRow:(const SettingRow &)row action:(SEL)action {
+    control.target = self;
+    control.action = action;
+    control.tag = &row - _rows.data();
+    _controls[jl::ns(row.id)] = control;
+    [_page addSubview:control];
 }
 
-- (NSNumberFormatter *)intFormatterMin:(int)lo max:(int)hi {
+// The items' tags hold the stored values.
+- (void)addPopup:(const SettingRow &)row x:(CGFloat)x y:(CGFloat)y width:(CGFloat)width {
+    NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(x - 2, y, width + 4, 26) pullsDown:NO];
+    for (const auto &[number, name] : row.choices) {
+        if (jl::spectrogram::startsGroup(row, number)) {
+            // A tag that no choice has: the default 0 is one's, and
+            // selectItemWithTag: would pick the separator.
+            NSMenuItem *separator = [NSMenuItem separatorItem];
+            separator.tag = NSIntegerMin;
+            [popup.menu addItem:separator];
+        }
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:jl::ns(name) action:nil keyEquivalent:@""];
+        item.tag = (NSInteger)number;
+        [popup.menu addItem:item];
+    }
+    [self addControl:popup forRow:row action:@selector(controlChanged:)];
+}
+
+- (void)addColorWell:(const SettingRow &)row x:(CGFloat)x y:(CGFloat)y {
+    NSColorWell *well = [[NSColorWell alloc] initWithFrame:NSMakeRect(x, y, 36, 22)];
+    if (!row.help.empty()) well.toolTip = jl::ns(row.help);
+    if (@available(macOS 13.0, *)) { well.colorWellStyle = NSColorWellStyleMinimal; }
+    [self addControl:well forRow:row action:@selector(controlChanged:)];
+}
+
+- (void)addNumberField:(const SettingRow &)row x:(CGFloat)x y:(CGFloat)y {
+    NSTextField *field = [[NSTextField alloc] initWithFrame:NSMakeRect(x, y, 70, 22)];
     NSNumberFormatter *f = [[NSNumberFormatter alloc] init];
     f.numberStyle = NSNumberFormatterNoStyle;
-    f.minimum = @(lo); f.maximum = @(hi);
+    f.minimum = @((int)row.low);
+    f.maximum = @((int)row.high);
     f.allowsFloats = NO;
-    return f;
+    field.formatter = f;
+    [self addControl:field forRow:row action:@selector(rangeChanged:)];
 }
 
 #pragma mark - Cards
@@ -245,412 +199,155 @@ const CGFloat kHintIndent = 20.0;   // under a checkbox's title
     JLAddPreferencesInfoButton(_page, title, self, @selector(showComponentInfo:));
     y += 32;
 
-    const CGFloat rightX = kMargin + kColumnWidth + kColumnGap;
-    CGFloat left = [self buildAnalysisAtX:kMargin y:y];
-    left = [self buildColoursAtX:kMargin y:left + kCardGap];
-    CGFloat right = [self buildDisplayAtX:rightX y:y];
-    right = [self buildLayoutAtX:rightX y:right + kCardGap];
-    right = [self buildLabelsAtX:rightX y:right + kCardGap];
-    y = std::max(left, right);
-
-    _page.frame = NSMakeRect(0, 0, kPageWidth, y + kMargin);
+    CGFloat bottom[2] = {y, y};
+    for (size_t i = 0; i < _rows.size();) {
+        size_t end = i + 1;
+        while (end < _rows.size() && _rows[end].kind != Kind::Heading) ++end;
+        const int column = _rows[i].column;
+        bottom[column] = kCardGap + [self buildCard:std::span(_rows).subspan(i, end - i)
+                                                atX:kMargin + column * (kColumnWidth + kColumnGap) y:bottom[column]];
+        i = end;
+    }
+    _page.frame = NSMakeRect(0, 0, kPageWidth, std::max(bottom[0], bottom[1]) - kCardGap + kMargin);
 }
 
-- (CGFloat)buildAnalysisAtX:(CGFloat)cardX y:(CGFloat)top {
+- (CGFloat)buildCard:(std::span<const SettingRow>)rows atX:(CGFloat)cardX y:(CGFloat)top {
     const CGFloat x = cardX + kCardPad, w = kColumnWidth - 2 * kCardPad;
-    CGFloat y = [self addCardTitle:@"Analysis" x:x y:top + kCardPad];
-
-    y = [self addHeading:@"Resolution" x:x y:y width:w];
-    _resolutionPopup = [self addTaggedPopup:{ { @"Reassigned", SpectrogramEngine::ModeReassigned },
-                                              { @"Multi-resolution", SpectrogramEngine::ModeMultiRes },
-                                              { @"Standard", SpectrogramEngine::ModeStandard } }
-                                     action:@selector(popupChanged:) x:x y:&y width:w];
-    [self addHint:@"Reassigned: thin tonal lines and short kicks together. Multi-resolution: a 4x window "
-                   "for bass, sharper lines but smeared kicks. Standard: one window everywhere."
-                x:x y:&y width:w lines:3];
-    y += kRowGap;
-
-    y = [self addHeading:@"FFT size" x:x y:y width:w];
-    _fftSizePopup = [self addPopup:@[ @"1024", @"2048", @"4096", @"8192", @"16384" ]
-                            action:@selector(fftSizeChanged:) x:x y:&y width:w];
-    [self addHint:@"At 44.1/48 kHz, scaled up at higher rates. Larger: finer pitch, blurrier timing."
-                x:x y:&y width:w lines:2];
-    y += kRowGap;
-
-    y = [self addHeading:@"Window" x:x y:y width:w];
-    _windowPopup = [self addPopup:@[ @"Hann", @"Blackman-Harris" ] action:@selector(popupChanged:) x:x y:&y width:w];
-    [self addHint:@"Blackman-Harris keeps loud tones from smearing over quiet detail at wide dB ranges."
-                x:x y:&y width:w lines:2];
-    y += kRowGap;
-
-    y = [self addHeading:@"Channel" x:x y:y width:w];
-    // In spectrogram_config::Channel order
-    _channelPopup = [self addPopup:@[ @"Mid (L + R)", @"Left", @"Right", @"Side (L − R)" ]
-                            action:@selector(popupChanged:) x:x y:&y width:w];
-    y += kRowGap;
-
-    y = [self addHeading:@"Frequency scale" x:x y:y width:w];
-    // In SpectrogramEngine::Scale order
-    _freqScalePopup = [self addPopup:@[ @"Logarithmic", @"Mel", @"Linear" ] action:@selector(popupChanged:) x:x y:&y width:w];
-    y += kRowGap;
-
-    y = [self addHeading:@"Frequency range" x:x y:y width:w];
-    _minHzField = [[NSTextField alloc] initWithFrame:NSMakeRect(x, y, 70, 22)];
-    _minHzField.formatter = [self intFormatterMin:10 max:2000];
-    _minHzField.target = self; _minHzField.action = @selector(rangeChanged:);
-    [_page addSubview:_minHzField];
-    [self addSmallLabel:@"to" frame:NSMakeRect(x + 78, y + 4, 18, 15)];
-    _maxHzField = [[NSTextField alloc] initWithFrame:NSMakeRect(x + 98, y, 70, 22)];
-    _maxHzField.formatter = [self intFormatterMin:1000 max:96000];
-    _maxHzField.target = self; _maxHzField.action = @selector(rangeChanged:);
-    [_page addSubview:_maxHzField];
-    [self addSmallLabel:@"Hz" frame:NSMakeRect(x + 174, y + 4, 24, 15)];
-    y += 28;
-    [self addHint:@"Changing the scale or range clears the picture." x:x y:&y width:w lines:1];
-    y += kRowGap;
+    CGFloat y = [self addCardTitle:jl::ns(rows[0].label) x:x y:top + kCardPad];
+    for (size_t i = 1; i < rows.size();) {
+        size_t end = i + 1;
+        while (end < rows.size() && rows[end].sameLine) ++end;
+        y = [self buildLine:rows.subspan(i, end - i) x:x y:y width:w];
+        // The wells of the custom ramp stand close to their colormap's popup.
+        if (end < rows.size() && rows[end].kind == Kind::Colour) y -= kRowGap;
+        i = end;
+    }
     return [self closeCardAtX:cardX top:top bottom:y - kRowGap width:kColumnWidth];
 }
 
-- (CGFloat)buildColoursAtX:(CGFloat)cardX y:(CGFloat)top {
-    using namespace spectrogram_colormap;
-    const CGFloat x = cardX + kCardPad, w = kColumnWidth - 2 * kCardPad;
-    CGFloat y = [self addCardTitle:@"Colours" x:x y:top + kCardPad];
-
-    y = [self addHeading:@"Colormap" x:x y:y width:w];
-    // Item tags hold the stored value (the map index, or kCustomMap); a
-    // separator sets the Spectrum Analyzer theme ramps apart.
-    _colormapPopup = [self addPopup:@[] action:@selector(colormapChanged:) x:x y:&y width:w];
-    // Separators get a tag no map has: their default 0 is Inferno's index, and
-    // selectItemWithTag: would pick the separator.
-    auto addSeparator = [&] {
-        NSMenuItem *separator = [NSMenuItem separatorItem];
-        separator.tag = NSIntegerMin;
-        [_colormapPopup.menu addItem:separator];
-    };
-    NSMenuItem *custom = [[NSMenuItem alloc] initWithTitle:@"Custom" action:nil keyEquivalent:@""];
-    custom.tag = kCustomMap;
-    [_colormapPopup.menu addItem:custom];
-    addSeparator();
-    for (int i = 0; i < kMapCount; ++i) {
-        if (i == kFirstThemeMap) addSeparator();
-        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:[NSString stringWithUTF8String:kMaps[i].name]
-                                                      action:nil
-                                               keyEquivalent:@""];
-        item.tag = i;
-        [_colormapPopup.menu addItem:item];
-    }
-
-    // Custom ramp: floor (silence) up to peak (top level)
-    static NSString *const kCustomNames[] = {@"Floor", @"Low", @"Mid", @"Peak"};
-    for (int i = 0; i < kCustomColorCount; ++i) {
-        const CGFloat wx = x + i * 56;
-        _customWells[i] = [self createColorWellAt:NSMakePoint(wx, y)];
-        _customWells[i].toolTip = [NSString stringWithFormat:@"%@ colour of the ramp", kCustomNames[i]];
-        NSTextField *caption = [self addSmallLabel:kCustomNames[i] frame:NSMakeRect(wx, y + 24, 50, 14)];
-        caption.textColor = [NSColor secondaryLabelColor];
-    }
-    y += 46;
-    [self addHint:@"A preset fills in these colours; editing one switches to Custom. Theme ramps also "
-                   "set the panel colours below."
-                x:x y:&y width:w lines:2];
-    y += kRowGap;
-
-    // Panel colours: margins and gridlines, per appearance
-    y = [self addHeading:@"Panel" x:x y:y width:w];
-    NSColorWell *__strong *wells[2][2] = { { &_bgColorLightWell, &_gridColorLightWell },
-                                            { &_bgColorDarkWell, &_gridColorDarkWell } };
-    NSString *modes[2] = { @"Light mode", @"Dark mode" };
-    for (int m = 0; m < 2; ++m) {
-        [self addSmallLabel:modes[m] frame:NSMakeRect(x, y + 4, 70, 15)];
-        CGFloat wx = x + 72;
-        NSString *captions[2] = { @"Background", @"Grid" };
-        for (int c = 0; c < 2; ++c) {
-            *wells[m][c] = [self createColorWellAt:NSMakePoint(wx, y)];
-            [self addSmallLabel:captions[c] frame:NSMakeRect(wx + 40, y + 4, 70, 15)];
-            wx += 112;
+// Rows on one line, and the hint below it
+- (CGFloat)buildLine:(std::span<const SettingRow>)line x:(CGFloat)x y:(CGFloat)y width:(CGFloat)w {
+    const SettingRow &row = line.front();
+    const std::string &help = line.back().help;
+    switch (row.kind) {
+        case Kind::Note:
+            if (line.size() > 1) return [self buildCaptioned:line x:x y:y width:w];
+            if (!row.label.empty()) return [self addHeading:jl::ns(row.label) x:x y:y width:w];
+            break;
+        case Kind::Colour:   // wells with their names below
+            for (const SettingRow &well : line) {
+                [self addColorWell:well x:x y:y];
+                [self addSmallLabel:well.label frame:NSMakeRect(x, y + 24, 50, 14)].textColor = [NSColor secondaryLabelColor];
+                x += 56;
+            }
+            return y + 46;
+        case Kind::Toggle: {
+            NSButton *box = [NSButton checkboxWithTitle:jl::ns(row.label) target:nil action:nil];
+            box.font = [NSFont systemFontOfSize:13];
+            box.frame = NSMakeRect(x, y, w, 18);
+            [self addControl:box forRow:row action:@selector(controlChanged:)];
+            return [self addHint:help x:x + kHintIndent y:y + 21 width:w - kHintIndent] + kRowGap;
         }
-        y += 28;
+        case Kind::Slider: {
+            _values[jl::ns(row.id)] = [self addHeading:jl::ns(row.label) valueX:x y:&y width:w];
+            NSSlider *slider = [NSSlider sliderWithValue:row.low minValue:row.low maxValue:row.high target:nil action:nil];
+            slider.continuous = YES;
+            slider.frame = NSMakeRect(x, y, w, 22);
+            [self addControl:slider forRow:row action:@selector(controlChanged:)];
+            y += 26;
+            break;
+        }
+        case Kind::Integer:  // from, to and the unit
+            y = [self addHeading:jl::ns(row.label) x:x y:y width:w];
+            [self addNumberField:row x:x y:y];
+            [self addSmallLabel:line.back().label frame:NSMakeRect(x + 78, y + 4, 18, 15)];
+            [self addNumberField:line.back() x:x + 98 y:y];
+            [self addSmallLabel:line.back().unit frame:NSMakeRect(x + 174, y + 4, 24, 15)];
+            y += 28;
+            break;
+        case Kind::Choice: { // popups side by side
+            const CGFloat width = (w - 12 * (line.size() - 1)) / line.size();
+            for (size_t i = 0; i < line.size(); ++i) [self addHeading:jl::ns(line[i].label) x:x + i * (width + 12) y:y width:width];
+            y += 21;
+            for (size_t i = 0; i < line.size(); ++i) [self addPopup:line[i] x:x + i * (width + 12) y:y width:width];
+            y += 30;
+            break;
+        }
+        default:
+            break;
     }
-    // Which pair is drawn: in ColorMode order
-    [self addSmallLabel:@"Use" frame:NSMakeRect(x, y + 5, 70, 15)];
-    _colorModePopup = [self addPopup:@[ @"System", @"Light mode", @"Dark mode" ]
-                              action:@selector(popupChanged:) x:x + 72 y:&y width:w - 72];
-    [self addHint:@"Margins around the plot; labels take their colour from the background. System "
-                   "follows foobar2000's light or dark appearance." x:x y:&y width:w lines:2];
-    y += kRowGap;
-
-    _gridOpacityLabel = [self addHeading:@"Grid opacity" valueX:x y:&y width:w];
-    _gridOpacitySlider = [self addSliderMin:0 max:100 action:@selector(gridOpacityChanged:) x:x y:&y width:w];
-    [self addHint:@"Lines across the plot at the labelled frequencies; 0% hides them." x:x y:&y width:w lines:1];
-    y += kRowGap;
-    return [self closeCardAtX:cardX top:top bottom:y - kRowGap width:kColumnWidth];
+    return [self addHint:help x:x y:y width:w] + kRowGap;
 }
 
-- (CGFloat)buildDisplayAtX:(CGFloat)cardX y:(CGFloat)top {
-    const CGFloat x = cardX + kCardPad, w = kColumnWidth - 2 * kCardPad;
-    CGFloat y = [self addCardTitle:@"Display" x:x y:top + kCardPad];
-
-    _topDbLabel = [self addHeading:@"Top level" valueX:x y:&y width:w];
-    _topDbSlider = [self addSliderMin:-40 max:0 action:@selector(topDbChanged:) x:x y:&y width:w];
-    [self addHint:@"Level shown in the brightest colour. Lower it for quiet material." x:x y:&y width:w lines:1];
-    y += kRowGap;
-
-    _rangeDbLabel = [self addHeading:@"Range" valueX:x y:&y width:w];
-    _rangeDbSlider = [self addSliderMin:40 max:140 action:@selector(rangeDbChanged:) x:x y:&y width:w];
-    [self addHint:@"dB span below the top level. Smaller: more contrast, less quiet detail." x:x y:&y width:w lines:1];
-    y += kRowGap;
-
-    y = [self addHeading:@"Slope" x:x y:y width:w];
-    std::vector<std::pair<NSString *, NSInteger>> slopes;   // tags: tenths of dB per octave
-    for (int tenths : {0, 15, 30, 45, 60}) {
-        slopes.emplace_back(tenths == 0 ? @"Off" : [NSString stringWithFormat:@"%g dB/octave", tenths / 10.0], tenths);
+// A name at the left, and a popup or color wells with their names beside it
+- (CGFloat)buildCaptioned:(std::span<const SettingRow>)line x:(CGFloat)x y:(CGFloat)y width:(CGFloat)w {
+    const bool popup = line[1].kind == Kind::Choice;
+    [self addSmallLabel:line[0].label frame:NSMakeRect(x, y + (popup ? 5 : 4), 70, 15)];
+    if (popup) {
+        [self addPopup:line[1] x:x + 72 y:y width:w - 72];
+        return [self addHint:line[1].help x:x y:y + 30 width:w] + kRowGap;
     }
-    _slopePopup = [self addTaggedPopup:slopes action:@selector(popupChanged:) x:x y:&y width:w];
-    [self addHint:@"Tilt around 1 kHz that brightens treble; the dB scale is then exact only at 1 kHz."
-                x:x y:&y width:w lines:2];
-    y += kRowGap;
-
-    y = [self addHeading:@"Scroll speed" x:x y:y width:w];
-    std::vector<std::pair<NSString *, NSInteger>> speeds;   // tags: points per second
-    for (int speed : {30, 60, 120, 240}) {
-        speeds.emplace_back([NSString stringWithFormat:@"%d pt/s", speed], speed);
+    CGFloat wx = x + 72;
+    for (const SettingRow &well : line.subspan(1)) {
+        [self addColorWell:well x:wx y:y];
+        [self addSmallLabel:well.label frame:NSMakeRect(wx + 40, y + 4, 70, 15)];
+        wx += 112;
     }
-    _scrollSpeedPopup = [self addTaggedPopup:speeds action:@selector(popupChanged:) x:x y:&y width:w];
-    y += kRowGap;
-    return [self closeCardAtX:cardX top:top bottom:y - kRowGap width:kColumnWidth];
-}
-
-- (CGFloat)buildLayoutAtX:(CGFloat)cardX y:(CGFloat)top {
-    using namespace spectrogram_config;
-    const CGFloat x = cardX + kCardPad, w = kColumnWidth - 2 * kCardPad;
-    CGFloat y = [self addCardTitle:@"Layout" x:x y:top + kCardPad];
-
-    y = [self addHeading:@"Orientation" x:x y:y width:w];
-    _orientationPopup = [self addTaggedPopup:{ { @"Horizontal — frequency along X", OrientationHorizontal },
-                                               { @"Vertical — frequency along Y", OrientationVertical } }
-                                      action:@selector(popupChanged:) x:x y:&y width:w];
-    [self addHint:@"As in the Spectrum Analyzer: the same setting lines up their frequency axes."
-                x:x y:&y width:w lines:2];
-    y += kRowGap;
-
-    _reverseCheckbox = [self addCheckbox:@"Reverse scroll direction"
-                                    hint:@"New audio enters at the bottom (horizontal) or the left (vertical)."
-                                       x:x y:&y width:w];
-
-    y = [self addHeading:@"Full screen" x:x y:y width:w];
-    _fullScreenOrientationPopup = [self addTaggedPopup:{ { @"Same as panel", kFullScreenSameAsPanel },
-                                                         { @"Horizontal", OrientationHorizontal },
-                                                         { @"Vertical", OrientationVertical } }
-                                                action:@selector(popupChanged:) x:x y:&y width:w];
-    [self addHint:@"Orientation of the full-screen view (double-click the spectrogram)."
-                x:x y:&y width:w lines:1];
-    y += kRowGap;
-    return [self closeCardAtX:cardX top:top bottom:y - kRowGap width:kColumnWidth];
-}
-
-- (CGFloat)buildLabelsAtX:(CGFloat)cardX y:(CGFloat)top {
-    using namespace spectrogram_config;
-    const CGFloat x = cardX + kCardPad, w = kColumnWidth - 2 * kCardPad;
-    CGFloat y = [self addCardTitle:@"Labels" x:x y:top + kCardPad];
-
-    _freqAxisCheckbox = [self addCheckbox:@"Frequency axis"
-                                     hint:@"Right of the plot (vertical) or below it (horizontal)."
-                                        x:x y:&y width:w];
-    _legendCheckbox = [self addCheckbox:@"dB colour scale"
-                                   hint:@"Colour bar with its dB levels on the right."
-                                      x:x y:&y width:w];
-
-    // Two size popups side by side
-    const CGFloat half = (w - 12) / 2;
-    std::vector<std::pair<NSString *, NSInteger>> sizes;   // tags: points
-    for (int size = kMinFontSize; size <= kMaxFontSize; ++size) {
-        sizes.emplace_back([NSString stringWithFormat:@"%d pt", size], size);
-    }
-    [self addHeading:@"Frequency text" x:x y:y width:half];
-    y = [self addHeading:@"dB text" x:x + half + 12 y:y width:half];
-    CGFloat y2 = y;
-    _freqFontPopup = [self addTaggedPopup:sizes action:@selector(popupChanged:) x:x y:&y width:half];
-    _dbFontPopup = [self addTaggedPopup:sizes action:@selector(popupChanged:) x:x + half + 12 y:&y2 width:half];
-    y += kRowGap;
-    return [self closeCardAtX:cardX top:top bottom:y - kRowGap width:kColumnWidth];
+    return y + 28;
 }
 
 - (void)showComponentInfo:(NSButton *)sender {
     JLShowComponentInfo(sender, JLComponentInfoRows());
 }
 
-#pragma mark - Load / persist
+#pragma mark - Values
 
-- (void)loadSettings {
-    using namespace spectrogram_config;
-
-    [self selectPopup:_fftSizePopup value:(int)spectrogramSettings().getInt(kKeyFftSize, kDefaultFftSize)];
-    [self selectIndexPopup:_windowPopup index:spectrogramSettings().getInt(kKeyWindow, kDefaultWindow)];
-    [self selectIndexPopup:_channelPopup index:spectrogramSettings().getInt(kKeyChannel, kDefaultChannel)];
-    [self selectIndexPopup:_freqScalePopup index:spectrogramSettings().getInt(kKeyFreqScale, kDefaultFreqScale)];
-    [self selectIndexPopup:_colorModePopup index:spectrogramSettings().getInt(kKeyColorMode, kDefaultColorMode)];
-    if (![_colormapPopup selectItemWithTag:spectrogramSettings().getInt(kKeyColormap, kDefaultColormap)])
-        [_colormapPopup selectItemWithTag:kDefaultColormap];
-    if (![_freqFontPopup selectItemWithTag:spectrogramSettings().getInt(kKeyFreqFontSize, kDefaultFreqFontSize)])
-        [_freqFontPopup selectItemWithTag:kDefaultFreqFontSize];
-    if (![_dbFontPopup selectItemWithTag:spectrogramSettings().getInt(kKeyDbFontSize, kDefaultDbFontSize)])
-        [_dbFontPopup selectItemWithTag:kDefaultDbFontSize];
-    [self reloadColorWells];
-    if (![_slopePopup selectItemWithTag:spectrogramSettings().getInt(kKeySlopeTenths, kDefaultSlopeTenths)])
-        [_slopePopup selectItemWithTag:kDefaultSlopeTenths];
-    if (![_scrollSpeedPopup selectItemWithTag:spectrogramSettings().getInt(kKeyScrollSpeed, kDefaultScrollSpeed)])
-        [_scrollSpeedPopup selectItemWithTag:kDefaultScrollSpeed];
-    if (![_orientationPopup selectItemWithTag:spectrogramSettings().getInt(kKeyOrientation, kDefaultOrientation)])
-        [_orientationPopup selectItemWithTag:kDefaultOrientation];
-    _reverseCheckbox.state = spectrogramSettings().getBool(kKeyReverseScroll, kDefaultReverseScroll) ? NSControlStateValueOn : NSControlStateValueOff;
-    if (![_fullScreenOrientationPopup selectItemWithTag:spectrogramSettings().getInt(kKeyFullScreenOrientation, kDefaultFullScreenOrientation)])
-        [_fullScreenOrientationPopup selectItemWithTag:kDefaultFullScreenOrientation];
-
-    _minHzField.integerValue = spectrogramSettings().getInt(kKeyMinHz, kDefaultMinHz);
-    _maxHzField.integerValue = spectrogramSettings().getInt(kKeyMaxHz, kDefaultMaxHz);
-
-    int topDb = (int)spectrogramSettings().getInt(kKeyTopDb, kDefaultTopDb);
-    _topDbSlider.integerValue = topDb;
-    _topDbLabel.stringValue = [NSString stringWithFormat:@"%d dB", topDb];
-
-    int rangeDb = (int)spectrogramSettings().getInt(kKeyRangeDb, kDefaultRangeDb);
-    _rangeDbSlider.integerValue = rangeDb;
-    _rangeDbLabel.stringValue = [NSString stringWithFormat:@"%d dB", rangeDb];
-
-    int gridOpacity = (int)spectrogramSettings().getInt(kKeyGridOpacity, kDefaultGridOpacity);
-    _gridOpacitySlider.integerValue = gridOpacity;
-    _gridOpacityLabel.stringValue = [NSString stringWithFormat:@"%d%%", gridOpacity];
-
-    if (![_resolutionPopup selectItemWithTag:spectrogramSettings().getInt(kKeyAnalysisMode, kDefaultAnalysisMode)])
-        [_resolutionPopup selectItemWithTag:kDefaultAnalysisMode];
-    _freqAxisCheckbox.state = spectrogramSettings().getBool(kKeyShowFreqAxis, kDefaultShowFreqAxis) ? NSControlStateValueOn : NSControlStateValueOff;
-    _legendCheckbox.state = spectrogramSettings().getBool(kKeyShowLegend, kDefaultShowLegend) ? NSControlStateValueOn : NSControlStateValueOff;
-}
-
-- (void)reloadColorWells {
-    using namespace spectrogram_config;
-    for (int i = 0; i < spectrogram_colormap::kCustomColorCount; ++i) {
-        _customWells[i].color = [self colorFromARGB:customColor(spectrogramSettings(), i)];
+- (void)showRow:(const SettingRow &)row {
+    NSControl *control = _controls[jl::ns(row.id)];
+    if (!control) return;
+    jl::SettingsStore &store = spectrogramSettings();
+    const double value = jl::spectrogram::shownNumber(row, store);
+    switch (row.kind) {
+        case Kind::Choice: [(NSPopUpButton *)control selectItemWithTag:(NSInteger)value]; break;
+        case Kind::Toggle: ((NSButton *)control).state = value != 0 ? NSControlStateValueOn : NSControlStateValueOff; break;
+        // Stored colours are Display P3, matching how the view draws them.
+        case Kind::Colour: ((NSColorWell *)control).color = JLColorFromARGB((uint32_t)value); break;
+        case Kind::Slider:
+            control.integerValue = (NSInteger)value;
+            _values[jl::ns(row.id)].stringValue = jl::ns(jl::spectrogram::shownText(row, store));
+            break;
+        default: control.integerValue = (NSInteger)value; break;
     }
-    _bgColorLightWell.color   = [self colorFromARGB:(uint32_t)spectrogramSettings().getInt(kKeyBgColorLight, kDefaultBgColorLight)];
-    _bgColorDarkWell.color    = [self colorFromARGB:(uint32_t)spectrogramSettings().getInt(kKeyBgColorDark, kDefaultBgColorDark)];
-    _gridColorLightWell.color = [self colorFromARGB:(uint32_t)spectrogramSettings().getInt(kKeyGridColorLight, kDefaultGridColorLight)];
-    _gridColorDarkWell.color  = [self colorFromARGB:(uint32_t)spectrogramSettings().getInt(kKeyGridColorDark, kDefaultGridColorDark)];
-}
-
-// Stored colours are Display P3, matching how the view draws them.
-- (NSColor *)colorFromARGB:(uint32_t)argb {
-    return JLColorFromARGB(argb);
-}
-
-- (uint32_t)argbFromColor:(NSColor *)color {
-    return JLARGBFromColor(color);
-}
-
-- (void)selectPopup:(NSPopUpButton *)popup value:(int)value {
-    NSInteger idx = [popup indexOfItemWithTitle:[@(value) stringValue]];
-    if (idx >= 0) [popup selectItemAtIndex:idx];
-}
-
-// Config values index these popups directly; an out-of-range value from a
-// corrupted config store would raise NSRangeException, so clamp first.
-- (void)selectIndexPopup:(NSPopUpButton *)popup index:(NSInteger)idx {
-    if (idx < 0 || idx >= popup.numberOfItems) idx = 0;
-    [popup selectItemAtIndex:idx];
 }
 
 - (void)notifyChanged {
     spectrogramSettingsChanged().notify({.sender = (__bridge const void *)self});
 }
 
-#pragma mark - Actions
-
-- (void)fftSizeChanged:(id)sender {
-    spectrogramSettings().setInt(spectrogram_config::kKeyFftSize, _fftSizePopup.titleOfSelectedItem.intValue);
-    [self notifyChanged];
-}
-
-- (void)popupChanged:(id)sender {
-    using namespace spectrogram_config;
-    if (sender == _resolutionPopup)       spectrogramSettings().setInt(kKeyAnalysisMode, _resolutionPopup.selectedItem.tag);
-    else if (sender == _windowPopup)      spectrogramSettings().setInt(kKeyWindow, _windowPopup.indexOfSelectedItem);
-    else if (sender == _channelPopup)     spectrogramSettings().setInt(kKeyChannel, _channelPopup.indexOfSelectedItem);
-    else if (sender == _freqScalePopup)   spectrogramSettings().setInt(kKeyFreqScale, _freqScalePopup.indexOfSelectedItem);
-    else if (sender == _freqFontPopup)    spectrogramSettings().setInt(kKeyFreqFontSize, _freqFontPopup.selectedItem.tag);
-    else if (sender == _dbFontPopup)      spectrogramSettings().setInt(kKeyDbFontSize, _dbFontPopup.selectedItem.tag);
-    else if (sender == _slopePopup)       spectrogramSettings().setInt(kKeySlopeTenths, _slopePopup.selectedItem.tag);
-    else if (sender == _scrollSpeedPopup) spectrogramSettings().setInt(kKeyScrollSpeed, _scrollSpeedPopup.selectedItem.tag);
-    else if (sender == _orientationPopup) spectrogramSettings().setInt(kKeyOrientation, _orientationPopup.selectedItem.tag);
-    else if (sender == _fullScreenOrientationPopup) spectrogramSettings().setInt(kKeyFullScreenOrientation, _fullScreenOrientationPopup.selectedItem.tag);
-    else if (sender == _colorModePopup)   spectrogramSettings().setInt(kKeyColorMode, _colorModePopup.indexOfSelectedItem);
-    [self notifyChanged];
-}
-
-- (void)colormapChanged:(id)sender {
-    using namespace spectrogram_config;
-    const int index = (int)_colormapPopup.selectedItem.tag;
-    spectrogramSettings().setInt(kKeyColormap, index);
-    applyColormap(spectrogramSettings(), index);  // no-op for Custom
-    [self reloadColorWells];
-    [self notifyChanged];
-}
-
-- (void)colorChanged:(id)sender {
-    using namespace spectrogram_config;
-    for (int i = 0; i < spectrogram_colormap::kCustomColorCount; ++i) {
-        if (sender != _customWells[i]) continue;
-        spectrogramSettings().setInt(kKeyCustomColors[i], [self argbFromColor:_customWells[i].color]);
-        // An edited ramp no longer matches a preset.
-        spectrogramSettings().setInt(kKeyColormap, spectrogram_colormap::kCustomMap);
-        [_colormapPopup selectItemWithTag:spectrogram_colormap::kCustomMap];
+- (void)controlChanged:(NSControl *)sender {
+    const SettingRow &row = _rows[(size_t)sender.tag];
+    double value = 0;
+    switch (row.kind) {
+        case Kind::Choice: value = (double)((NSPopUpButton *)sender).selectedItem.tag; break;
+        case Kind::Toggle: value = ((NSButton *)sender).state == NSControlStateValueOn; break;
+        case Kind::Colour: value = JLARGBFromColor(((NSColorWell *)sender).color); break;
+        default: value = sender.doubleValue; break;
     }
-    if (sender == _bgColorLightWell)        spectrogramSettings().setInt(kKeyBgColorLight, [self argbFromColor:_bgColorLightWell.color]);
-    else if (sender == _bgColorDarkWell)    spectrogramSettings().setInt(kKeyBgColorDark, [self argbFromColor:_bgColorDarkWell.color]);
-    else if (sender == _gridColorLightWell) spectrogramSettings().setInt(kKeyGridColorLight, [self argbFromColor:_gridColorLightWell.color]);
-    else if (sender == _gridColorDarkWell)  spectrogramSettings().setInt(kKeyGridColorDark, [self argbFromColor:_gridColorDarkWell.color]);
+    jl::SettingsStore &store = spectrogramSettings();
+    jl::changeSetting(row, store, value);
+    // A slider being dragged stays where the mouse holds it.
+    if (row.kind == Kind::Slider) _values[jl::ns(row.id)].stringValue = jl::ns(jl::spectrogram::shownText(row, store));
+    const std::vector<std::string> also = jl::spectrogram::alsoChanged(row);
+    for (const SettingRow &other : _rows)
+        if (std::find(also.begin(), also.end(), other.id) != also.end()) [self showRow:other];
     [self notifyChanged];
 }
 
+// Both fields count, whichever sent it: the other may hold a new number too.
 - (void)rangeChanged:(id)sender {
-    using namespace spectrogram_config;
-    int lo = _minHzField.intValue;
-    int hi = _maxHzField.intValue;
-    if (hi <= lo + 100) { hi = lo + 100; _maxHzField.integerValue = hi; }
-    spectrogramSettings().setInt(kKeyMinHz, lo);
-    spectrogramSettings().setInt(kKeyMaxHz, hi);
-    [self notifyChanged];
-}
-
-- (void)topDbChanged:(id)sender {
-    int v = (int)_topDbSlider.integerValue;
-    spectrogramSettings().setInt(spectrogram_config::kKeyTopDb, v);
-    _topDbLabel.stringValue = [NSString stringWithFormat:@"%d dB", v];
-    [self notifyChanged];
-}
-
-- (void)rangeDbChanged:(id)sender {
-    int v = (int)_rangeDbSlider.integerValue;
-    spectrogramSettings().setInt(spectrogram_config::kKeyRangeDb, v);
-    _rangeDbLabel.stringValue = [NSString stringWithFormat:@"%d dB", v];
-    [self notifyChanged];
-}
-
-- (void)gridOpacityChanged:(id)sender {
-    int v = (int)_gridOpacitySlider.integerValue;
-    spectrogramSettings().setInt(spectrogram_config::kKeyGridOpacity, v);
-    _gridOpacityLabel.stringValue = [NSString stringWithFormat:@"%d%%", v];
-    [self notifyChanged];
-}
-
-- (void)checkboxChanged:(id)sender {
-    using namespace spectrogram_config;
-    if (sender == _freqAxisCheckbox) {
-        spectrogramSettings().setBool(kKeyShowFreqAxis, _freqAxisCheckbox.state == NSControlStateValueOn);
-    } else if (sender == _reverseCheckbox) {
-        spectrogramSettings().setBool(kKeyReverseScroll, _reverseCheckbox.state == NSControlStateValueOn);
-    } else if (sender == _legendCheckbox) {
-        spectrogramSettings().setBool(kKeyShowLegend, _legendCheckbox.state == NSControlStateValueOn);
-    }
+    NSControl *low = _controls[@"min_hz"], *high = _controls[@"max_hz"];
+    const int stored = jl::spectrogram::setFrequencyRange(spectrogramSettings(), low.intValue, high.intValue);
+    if (stored != high.intValue) high.integerValue = stored;
     [self notifyChanged];
 }
 
