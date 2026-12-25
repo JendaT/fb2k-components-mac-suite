@@ -7,13 +7,34 @@
 
 #pragma once
 
-#include <chrono>
+#include <SDK/foobar2000.h>
 
+#include <chrono>
+#include <memory>
+#include <vector>
+
+#include "../../../shared/jl_decorator_api.h"
 #include "common/Base.h"
+#include "common/Executor.h"
+#include "intake/IntakeMountAliases.h"
 
 JL_COMPONENT_BEGIN(intake)
 
 // Any thread, and on every row of a share: cheap.
 std::chrono::steady_clock::time_point steadyNow();
+
+// The session's, the same ones on every call.
+std::shared_ptr<Executor> intakeExecutor();
+std::shared_ptr<Clock> intakeClock();
+
+// Any thread but the main one: every mounted filesystem, in mount order;
+// empty when the table cannot be read. Must not wait for a share.
+std::vector<MountEntry> mountTable();
+
+// Main thread: the menu a host shows for `sel`, and the action it chose. The
+// table built with the menu holds everything the action needs; one that works
+// on rows copies them at once: the host releases `sel` when this returns.
+void buildContextActions(metadb_handle_list_cref sel, pfc::list_t<jl_context_action> &out);
+void executeContextAction(uint32_t id, metadb_handle_list_cref sel);
 
 JL_COMPONENT_END

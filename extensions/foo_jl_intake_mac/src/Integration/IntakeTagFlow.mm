@@ -8,8 +8,8 @@
 #import "IntakeTagFlow.h"
 
 #include "IntakeActions.h"
-#include "IntakeActivityHub.h"
-#include "IntakeDecoratorProvider.h"
+#include "intake/fb2k/IntakeStatusProvider.h"
+#include "intake/fb2k/IntakeDecoratorProvider.h"
 #include "IntakeMounts.h"
 #include "intake/fb2k/IntakeNativePath.h"
 #include "IntakeService.h"
@@ -240,7 +240,7 @@ void writeEnded(std::unique_ptr<RunningWrite> w, const TagWriteOutcome &outcome)
     const TagWriteEnd &end = outcome.end;
     const std::string key = activityRunKey(w->stem);
     if (outcome.notStarted.empty()) {
-        activityEnd(key, end.activity, end.count);
+        activityHub().end(key, end.activity, end.count);
         if (!end.consoleLine.empty()) {
             if (end.consoleError) {
                 logError(end.consoleLine);
@@ -267,7 +267,7 @@ void writeEnded(std::unique_ptr<RunningWrite> w, const TagWriteOutcome &outcome)
         failed.succeeded = false;
         failed.reason = "not started";
         failed.detail = outcome.notStarted;
-        activityEnd(key, failed, size_t(0));
+        activityHub().end(key, failed, size_t(0));
         logError("tag-apply: not started: " + outcome.notStarted);
     }
     if (w->watch) w->watch->cancel();
@@ -309,8 +309,8 @@ void armStuckTimer(uint64_t serial) {
 void beginEntry(const RunningWrite &w) {
     // The run's stem keys the entry: an adopted write may hold no lane token.
     const std::string key = activityRunKey(w.stem);
-    activityBegin(key, tagActivityKind(w.form), 1, w.label);
-    activityDeadline(key, kTagWriteDeadlineMs, tagWriteDeadlineResult());
+    activityHub().begin(key, tagActivityKind(w.form), 1, w.label);
+    activityHub().deadline(key, kTagWriteDeadlineMs, tagWriteDeadlineResult());
 }
 
 // --- the host ---
@@ -497,7 +497,7 @@ std::string tagFlowOpen(const ActionEntry &entry) {
         if (entry.roots.size() != 1) return "not run: one album at a time";
         const ActionRoot &root = entry.roots.front();
         target.id = root.id;
-        target.label = activityLabelFor(root.id, root.rootPath);
+        target.label = activityHub().labelFor(root.id, root.rootPath);
         target.status = intakeStatusName(root.status);
         target.library = entry.action == IntakeAction::EditLibraryTags;
     } else {

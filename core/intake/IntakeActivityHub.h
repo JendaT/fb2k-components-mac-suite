@@ -5,10 +5,10 @@
 //  The session's activity model (IntakeActivity) for the status bar of
 //  ongoing operations (PLAN-B14 section 2): the one place the hooks in
 //  IntakeActions and IntakeSwap write to, and the one the status provider
-//  reads from.
+//  reads from. The session has one (fb2k/IntakeStatusProvider activityHub).
 //
-//  Hooks (main thread). activityBegin() when an operation has taken what it
-//  needs (the lane token, the run stem, the swap); activityEnd() wherever it
+//  Hooks (main thread). begin() when an operation has taken what it
+//  needs (the lane token, the run stem, the swap); end() wherever it
 //  lets go of it, on every path: result, refusal, timeout. The pairs, by key
 //  (IntakeActivity.h):
 //   - lane token: runMutation begins (propose, assign, approve, reject, gc;
@@ -35,100 +35,132 @@
 //     10 s reports do not end it.
 //   - chain serial, B12's chunked propose (IntakeProposeChain): the chain's
 //     start begins it ("Proposing 49 albums…"); roots that join rename it
-//     with the new total; each chunk's end reports activityProgress (done of
+//     with the new total; each chunk's end reports progress() (done of
 //     total) and the next chunk's start the album it begins with
 //     ("Proposing 10/49: Artist – Album"); the chain's end (its aggregate
 //     result, counting the roots proposed or failed, renamed first to the
 //     first of them as its label) or stop (failed with the stop's reason)
 //     ends it. The chunks' own lane tokens have no entries.
 //   - run stem: startDetachedRun and onRunScan's adopted runs begin
-//     (activityBeginRun); finishRun (at tracker.remove) and onRunRefused end.
+//     (beginRun); finishRun (at tracker.remove) and onRunRefused end.
 //   - swap serial: swapStart begins, its finish ends.
 //   - census serial: actionsDeleteLocal's sidecar reads begin (kind
 //     DeleteCheck when a gc dry run goes with them, CLI 0.5.0);
 //     openDeleteSheet (activityReadsResult: failed when an album has no
 //     list, neither gc's nor its record's) or the 10 s timeout of the
 //     reads end. A dry run that outlives its sheet has no entry.
-//   - quit: actionsShutdown calls activityClear(), which drops everything
+//   - quit: actionsShutdown calls clear(), which drops everything
 //     and fires the change handler once; later hooks do nothing.
 //  Loads and Refresh are not entries.
 //
-//  Execute n/m (IntakeRunProgress): activityBeginRun seeds the run's root
+//  Execute n/m (IntakeRunProgress): beginRun seeds the run's root
 //  statuses from the current view; every published view (IntakeService's
-//  publish handler, loader queue) is handed to activityViewPublished, which
+//  publish handler, loader queue) is handed to viewPublished, which
 //  does nothing unless a run is tracked, and otherwise steps each run's
 //  progress on the main thread and reports done/total and the album placing
 //  now.
 //
-//  The provider's side (main thread): activityModel() to read the line and
-//  the items at activityNowMs(); activitySetChangeHandler() for one handler
+//  The provider's side (main thread): model() to read the line and
+//  the items at nowMs(); setChangeHandler() for one handler
 //  that is called after every change that may alter the line or the list,
 //  and again when a result's 10 s run out or a deadline falls (the hub
-//  keeps one dispatch_after at the model's nextExpiry, on the wall clock
-//  like activityNowMs, so it also fires on time after the Mac slept). The
+//  keeps one timer at the model's nextExpiry, on the wall clock
+//  like nowMs, so it also fires on time after the computer slept). The
 //  handler runs on the main thread. The status provider
-//  (IntakeStatusProvider.mm) installs it from on_init.
+//  (fb2k/IntakeStatusProvider) installs it from on_init.
 //
-//  The state is leaked on purpose (like the actions' state): hooks may run
-//  after on_quit.
+//  Hooks may run after on_quit, and the loader's lane may still hold a view
+//  for it: whoever makes the session's hub never destroys it.
 //
 
 #pragma once
 
-#include "intake/IntakeActivity.h"
-#include "../Core/IntakeNames.h"
-#include "intake/IntakeView.h"
+#include "common/Base.h"
+#include "common/Executor.h"
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
-namespace intake JL_HIDDEN {
+#include "intake/IntakeActivity.h"
+#include "intake/IntakeRunProgress.h"
+#include "intake/IntakeView.h"
 
-// --- the provider's side (main thread) ---
+JL_COMPONENT_BEGIN(intake)
 
-const ActivityModel &activityModel();
-// Unix epoch milliseconds: the `now` of every hook and query.
-int64_t activityNowMs();
-// Replaces the change handler (empty: none).
-void activitySetChangeHandler(std::function<void()> handler);
+class ActivityHub {
+public:
+    struct Services {
+        std::shared_ptr<Executor> executor;
+        std::shared_ptr<Clock> clock;
+        // The view the rows show now (null before the first).
+        std::function<std::shared_ptr<const IntakeView>()> currentView;
+    };
+    explicit ActivityHub(Services services);
+    ActivityHub(const ActivityHub &) = delete;
+    ActivityHub &operator=(const ActivityHub &) = delete;
 
-// --- hooks (main thread) ---
+    // --- the provider's side (main thread) ---
 
-void activityBegin(const std::string &key, ActivityKind kind, size_t count, const std::string &firstLabel);
+    const ActivityModel &model() const { return model_; }
+    // Unix epoch milliseconds: the `now` of every hook and query.
+    int64_t nowMs() const;
+    // Replaces the change handler (empty: none).
+    void setChangeHandler(std::function<void()> handler);
 
-// An execute or resume run under activityRunKey(stem), with its progress
-// seeded from the current view.
-void activityBeginRun(const std::string &stem, CliCommand command, const std::vector<std::string> &ids,
-                      const std::string &firstLabel);
+    // --- hooks (main thread) ---
 
-// The running entry under `key` ends with `result` `afterMs` from now
-// unless something ends it before (the execute dry run's 15 minutes).
-void activityDeadline(const std::string &key, int64_t afterMs, const ActivityResult &result);
+    void begin(const std::string &key, ActivityKind kind, size_t count, const std::string &firstLabel);
 
-void activityRename(const std::string &key, ActivityKind kind, size_t count, const std::string &firstLabel);
+    // An execute or resume run under activityRunKey(stem), with its progress
+    // seeded from the current view.
+    void beginRun(const std::string &stem, CliCommand command, const std::vector<std::string> &ids,
+                  const std::string &firstLabel);
 
-// The running entry's progress (ActivityModel::progress): `done` of
-// `total`, `currentLabel` the album worked on now (may be empty). Fires the
-// change handler when it changed. B12's chunked propose.
-void activityProgress(const std::string &key, uint32_t done, uint32_t total, const std::string &currentLabel);
+    // The running entry under `key` ends with `result` `afterMs` from now
+    // unless something ends it before (the execute dry run's 15 minutes).
+    void deadline(const std::string &key, int64_t afterMs, const ActivityResult &result);
 
-// The one end helper: every path that lets go of what a begin took calls
-// it. An unknown or already ended key does nothing.
-void activityEnd(const std::string &key, const ActivityResult &result, std::optional<size_t> count = std::nullopt);
+    void rename(const std::string &key, ActivityKind kind, size_t count, const std::string &firstLabel);
 
-// Quit: drops every entry, fires the change handler once; hooks do nothing
-// afterwards.
-void activityClear();
+    // The running entry's progress (ActivityModel::progress): `done` of
+    // `total`, `currentLabel` the album worked on now (may be empty). Fires the
+    // change handler when it changed. B12's chunked propose.
+    void progress(const std::string &key, uint32_t done, uint32_t total, const std::string &currentLabel);
 
-// Any thread: a view was published (IntakeService). Cheap when no run is
-// tracked.
-void activityViewPublished(const std::shared_ptr<const IntakeView> &view);
+    // The one end helper: every path that lets go of what a begin took calls
+    // it. An unknown or already ended key does nothing.
+    void end(const std::string &key, const ActivityResult &result, std::optional<size_t> count = std::nullopt);
 
-// "Artist – Album" of root `id` in the current view, else the folder of
-// `rootPath`, else the id.
-std::string activityLabelFor(const std::string &id, const std::string &rootPath = std::string());
+    // Quit: drops every entry, fires the change handler once; hooks do nothing
+    // afterwards.
+    void clear();
 
-} // namespace intake
+    // Any thread: a view was published (IntakeService). Cheap when no run is
+    // tracked.
+    void viewPublished(const std::shared_ptr<const IntakeView> &view);
+
+    // "Artist – Album" of root `id` in the current view, else the folder of
+    // `rootPath`, else the id.
+    std::string labelFor(const std::string &id, const std::string &rootPath = std::string()) const;
+
+private:
+    void scheduleExpiry();
+    void notifyChanged();
+    void stepRuns(const std::shared_ptr<const IntakeView> &view);
+    std::string labelIn(const IntakeView *view, const std::string &id) const;
+
+    const Services services_;
+    ActivityModel model_;
+    std::function<void()> onChange_;
+    bool stopped_ = false;  // after clear() (quit)
+    TimerToken expiry_;
+    std::unordered_map<std::string, RunProgress> runs_;  // by activity key
+    std::atomic<bool> runsTracked_{false};               // main writes, the loader's lane reads
+};
+
+JL_COMPONENT_END

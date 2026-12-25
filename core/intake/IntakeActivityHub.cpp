@@ -1,86 +1,18 @@
 //
-//  IntakeActivityHub.mm
+//  IntakeActivityHub.cpp
 //  foo_jl_intake
 //
-//  See IntakeActivityHub.h. Everything in HubState is main-thread only,
-//  except runsTracked, which the loader queue reads.
-//
 
-#import <Foundation/Foundation.h>
-
-#include "IntakeActivityHub.h"
-
-#include "IntakeDecoratorProvider.h"
+#include "intake/IntakeActivityHub.h"
 
 #include "intake/IntakeActionTable.h"
-#include "intake/IntakeRunProgress.h"
-#include "intake/IntakeView.h"
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
-#include <unordered_map>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
-
-struct HubState {
-    // main
-    ActivityModel model;
-    std::function<void()> onChange;
-    bool stopped = false;              // after activityClear (quit)
-    uint64_t expiryGeneration = 0;     // the expiry timer that may still act
-    std::unordered_map<std::string, RunProgress> runs;  // by activity key
-    // main writes, the loader queue reads
-    std::atomic<bool> runsTracked{false};
-};
-
-// Leaked on purpose: hooks may run after on_quit.
-HubState &hub() {
-    static HubState *state = new HubState();
-    return *state;
-}
-
-void notifyChanged();
-
-// One dispatch_after at the model's next expiry (a result's 10 s or a
-// running entry's deadline); an older one finds its generation stale and
-// does nothing. On the wall clock (dispatch_walltime), the clock of
-// activityNowMs: dispatch_time counts mach_absolute_time, which stops while
-// the Mac sleeps, so a lid closed 2 s into a result's 10 s would keep the
-// line for another 8 s after waking. A walltime timer fires on waking when
-// its time passed during sleep. The price: a wall clock set back delays it
-// by as much (rare; the next change re-arms it).
-void scheduleExpiry() {
-    HubState &h = hub();
-    const uint64_t generation = ++h.expiryGeneration;
-    if (h.stopped) return;
-    const int64_t now = activityNowMs();
-    const std::optional<int64_t> next = h.model.nextExpiry(now);
-    if (!next) return;
-    // A deadline already past: at once (1 ms).
-    const int64_t delayMs = std::max<int64_t>(*next - now, 0) + 1;
-    dispatch_after(dispatch_walltime(nullptr, delayMs * static_cast<int64_t>(NSEC_PER_MSEC)),
-                   dispatch_get_main_queue(), ^{
-                       HubState &later = hub();
-                       if (later.expiryGeneration != generation || later.stopped) return;
-                       later.model.prune(activityNowMs());
-                       notifyChanged();
-                   });
-}
-
-void notifyChanged() {
-    HubState &h = hub();
-    scheduleExpiry();
-    if (h.onChange) h.onChange();
-}
-
-void forgetRun(const std::string &key) {
-    HubState &h = hub();
-    h.runs.erase(key);
-    h.runsTracked.store(!h.runs.empty(), std::memory_order_relaxed);
-}
 
 RunStatusLookup lookupIn(const IntakeView *view) {
     return [view](const std::string &id, IntakeStatus &status) {
@@ -91,117 +23,127 @@ RunStatusLookup lookupIn(const IntakeView *view) {
     };
 }
 
+} // anonymous namespace
+
+ActivityHub::ActivityHub(Services services) : services_(std::move(services)) {}
+
+// One timer at the model's next expiry (a result's 10 s or a running entry's
+// deadline). On the wall clock, the clock of nowMs: one that stops while the
+// computer sleeps would keep the line of a result for another 8 s after a lid
+// closed 2 s into its 10 s. Such a timer fires on waking when its time passed
+// during sleep. The price: a wall clock set back delays it by as much (rare;
+// the next change re-arms it).
+void ActivityHub::scheduleExpiry() {
+    expiry_.reset();
+    if (stopped_) return;
+    const int64_t now = nowMs();
+    const std::optional<int64_t> next = model_.nextExpiry(now);
+    if (!next) return;
+    // A deadline already past: at once (1 ms).
+    const Millis delay(std::max<int64_t>(*next - now, 0) + 1);
+    expiry_ = services_.executor->atWall(services_.clock->wall() + delay, [this] {
+        if (stopped_) return;
+        model_.prune(nowMs());
+        notifyChanged();
+    });
+}
+
+void ActivityHub::notifyChanged() {
+    scheduleExpiry();
+    if (onChange_) onChange_();
+}
+
 // The label of `id` in `view`, else in the current view (or its id).
-std::string labelIn(const IntakeView *view, const std::string &id) {
+std::string ActivityHub::labelIn(const IntakeView *view, const std::string &id) const {
     if (id.empty()) return std::string();
     if (const IntakeRecord *record = view != nullptr ? view->snapshot().recordForId(id) : nullptr) {
         return albumLabel(actionRootFor(*record));
     }
-    return activityLabelFor(id);
+    return labelFor(id);
 }
 
-// Main: one view against every tracked run.
-void stepRuns(const std::shared_ptr<const IntakeView> &view) {
-    HubState &h = hub();
-    if (h.stopped || h.runs.empty() || !view) return;
+// One view against every tracked run.
+void ActivityHub::stepRuns(const std::shared_ptr<const IntakeView> &view) {
+    if (stopped_ || runs_.empty() || !view) return;
     const RunStatusLookup lookup = lookupIn(view.get());
     bool changed = false;
-    for (auto &entry : h.runs) {
-        RunProgress &run = entry.second;
+    for (auto &[key, run] : runs_) {
         if (!run.update(lookup)) continue;
-        if (h.model.progress(entry.first, run.done(), run.total(), labelIn(view.get(), run.current()))) changed = true;
+        if (model_.progress(key, run.done(), run.total(), labelIn(view.get(), run.current()))) changed = true;
     }
     if (changed) notifyChanged();
 }
 
-} // anonymous namespace
-
-const ActivityModel &activityModel() {
-    return hub().model;
+int64_t ActivityHub::nowMs() const {
+    return std::chrono::duration_cast<Millis>(services_.clock->wall().time_since_epoch()).count();
 }
 
-int64_t activityNowMs() {
-    return std::chrono::duration_cast<std::chrono::milliseconds>(
-               std::chrono::system_clock::now().time_since_epoch())
-        .count();
+void ActivityHub::setChangeHandler(std::function<void()> handler) {
+    onChange_ = std::move(handler);
 }
 
-void activitySetChangeHandler(std::function<void()> handler) {
-    hub().onChange = std::move(handler);
-}
-
-void activityBegin(const std::string &key, ActivityKind kind, size_t count, const std::string &firstLabel) {
-    HubState &h = hub();
-    if (h.stopped) return;
-    h.model.begin(key, kind, count, firstLabel, activityNowMs());
+void ActivityHub::begin(const std::string &key, ActivityKind kind, size_t count, const std::string &firstLabel) {
+    if (stopped_) return;
+    model_.begin(key, kind, count, firstLabel, nowMs());
     notifyChanged();
 }
 
-void activityBeginRun(const std::string &stem, CliCommand command, const std::vector<std::string> &ids,
-                      const std::string &firstLabel) {
-    HubState &h = hub();
-    if (h.stopped) return;
+void ActivityHub::beginRun(const std::string &stem, CliCommand command, const std::vector<std::string> &ids,
+                           const std::string &firstLabel) {
+    if (stopped_) return;
     const std::string key = activityRunKey(stem);
     const bool resume = command == CliCommand::Resume;
-    h.model.begin(key, resume ? ActivityKind::Resume : ActivityKind::Execute, ids.size(), firstLabel,
-                  activityNowMs());
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
+    model_.begin(key, resume ? ActivityKind::Resume : ActivityKind::Execute, ids.size(), firstLabel, nowMs());
+    const std::shared_ptr<const IntakeView> view = services_.currentView();
     RunProgress run;
     run.start(ids, resume, lookupIn(view.get()));
     // An adopted run may be half done already.
-    h.model.progress(key, run.done(), run.total(), labelIn(view.get(), run.current()));
-    h.runs[key] = std::move(run);
-    h.runsTracked.store(true, std::memory_order_relaxed);
+    model_.progress(key, run.done(), run.total(), labelIn(view.get(), run.current()));
+    runs_[key] = std::move(run);
+    runsTracked_.store(true, std::memory_order_relaxed);
     notifyChanged();
 }
 
-void activityDeadline(const std::string &key, int64_t afterMs, const ActivityResult &result) {
-    HubState &h = hub();
-    if (h.stopped) return;
+void ActivityHub::deadline(const std::string &key, int64_t afterMs, const ActivityResult &result) {
+    if (stopped_) return;
     // The line does not change now: only the timer is re-armed.
-    if (h.model.deadline(key, activityNowMs() + afterMs, result)) scheduleExpiry();
+    if (model_.deadline(key, nowMs() + afterMs, result)) scheduleExpiry();
 }
 
-void activityRename(const std::string &key, ActivityKind kind, size_t count, const std::string &firstLabel) {
-    HubState &h = hub();
-    if (h.stopped) return;
-    if (h.model.rename(key, kind, count, firstLabel)) notifyChanged();
+void ActivityHub::rename(const std::string &key, ActivityKind kind, size_t count, const std::string &firstLabel) {
+    if (stopped_) return;
+    if (model_.rename(key, kind, count, firstLabel)) notifyChanged();
 }
 
-void activityProgress(const std::string &key, uint32_t done, uint32_t total, const std::string &currentLabel) {
-    HubState &h = hub();
-    if (h.stopped) return;
-    if (h.model.progress(key, done, total, currentLabel)) notifyChanged();
+void ActivityHub::progress(const std::string &key, uint32_t done, uint32_t total, const std::string &currentLabel) {
+    if (stopped_) return;
+    if (model_.progress(key, done, total, currentLabel)) notifyChanged();
 }
 
-void activityEnd(const std::string &key, const ActivityResult &result, std::optional<size_t> count) {
-    HubState &h = hub();
-    if (h.stopped) return;
-    forgetRun(key);
-    if (h.model.end(key, result, activityNowMs(), count)) notifyChanged();
+void ActivityHub::end(const std::string &key, const ActivityResult &result, std::optional<size_t> count) {
+    if (stopped_) return;
+    runs_.erase(key);
+    runsTracked_.store(!runs_.empty(), std::memory_order_relaxed);
+    if (model_.end(key, result, nowMs(), count)) notifyChanged();
 }
 
-void activityClear() {
-    HubState &h = hub();
-    if (h.stopped) return;
-    h.model.clear();
-    h.runs.clear();
-    h.runsTracked.store(false, std::memory_order_relaxed);
-    h.stopped = true;
-    h.expiryGeneration++;  // a pending expiry does nothing
-    if (h.onChange) h.onChange();
+void ActivityHub::clear() {
+    if (stopped_) return;
+    model_.clear();
+    runs_.clear();
+    runsTracked_.store(false, std::memory_order_relaxed);
+    stopped_ = true;
+    expiry_.reset();
+    if (onChange_) onChange_();
 }
 
-void activityViewPublished(const std::shared_ptr<const IntakeView> &view) {
-    if (!view || !hub().runsTracked.load(std::memory_order_relaxed)) return;
-    std::shared_ptr<const IntakeView> published = view;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        stepRuns(published);
-    });
+void ActivityHub::viewPublished(const std::shared_ptr<const IntakeView> &view) {
+    if (!view || !runsTracked_.load(std::memory_order_relaxed)) return;
+    services_.executor->postMain([this, view] { stepRuns(view); });
 }
 
-std::string activityLabelFor(const std::string &id, const std::string &rootPath) {
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
+std::string ActivityHub::labelFor(const std::string &id, const std::string &rootPath) const {
+    const std::shared_ptr<const IntakeView> view = services_.currentView();
     if (const IntakeRecord *record = view ? view->snapshot().recordForId(id) : nullptr) {
         return albumLabel(actionRootFor(*record));
     }
@@ -211,4 +153,4 @@ std::string activityLabelFor(const std::string &id, const std::string &rootPath)
     return albumLabel(root);
 }
 
-} // namespace intake
+JL_COMPONENT_END

@@ -14,10 +14,10 @@
 
 #include "IntakeActions.h"
 
-#include "IntakeActivityHub.h"
-#include "IntakeAutoScanDriver.h"
+#include "intake/fb2k/IntakeStatusProvider.h"
+#include "IntakeAutoScanHost.h"
 #include "intake/fb2k/IntakeConfig.h"
-#include "IntakeDecoratorProvider.h"
+#include "intake/fb2k/IntakeDecoratorProvider.h"
 #include "intake/fb2k/IntakeNativePath.h"
 #include "IntakeService.h"
 #include "IntakeSetupFlow.h"
@@ -479,7 +479,7 @@ struct ActionsState {
     // autoScanToken; that propose's end folds it in (activityAfterScan), so
     // a scan with errors never ends with the check icon.
     ActivityResult autoScanResult;
-    // B12: the auto-scan mute (IntakeAutoScanDriver autoScanMuteGc) of the
+    // B12: the auto-scan mute (IntakeAutoScanDriver muteGc) of the
     // gc holding the lane on gcMuteToken (0: none); gc's exit or refusal
     // ends it (endGcMute).
     uint64_t gcMuteToken = 0;
@@ -694,7 +694,7 @@ void proposeAfterAssignOrEnd(uint64_t token, const std::vector<MutationRoot> &as
     if (!next.skippedLine.empty()) logDebug(next.skippedLine);
     auto endRun = [&st, token](const ActivityResult &activity) {
         st.lane.finish(token);
-        activityEnd(activityLaneKey(token), activity);
+        activityHub().end(activityLaneKey(token), activity);
         serviceRefreshAfterCommand();
     };
     if (next.propose.empty()) {
@@ -707,7 +707,7 @@ void proposeAfterAssignOrEnd(uint64_t token, const std::vector<MutationRoot> &as
         // runs: the assign held the lane) shows what the assign changed, and
         // its end starts the first chunk.
         st.lane.finish(token);
-        activityEnd(activityLaneKey(token), assignResult);
+        activityHub().end(activityLaneKey(token), assignResult);
         chainJoin(next.roots, " after assign");
         return;
     }
@@ -727,9 +727,9 @@ void proposeAfterAssignOrEnd(uint64_t token, const std::vector<MutationRoot> &as
     request.command = CliCommand::Propose;
     request.ids = next.propose;
     logInfo("propose: starting after assign for " + rootCountText(request.ids.size()) + ": " + idList(request.ids));
-    activityRename(activityLaneKey(token), ActivityKind::AssignThenPropose, request.ids.size(),
-                   next.roots.empty() ? activityLabelFor(request.ids.front())
-                                      : activityLabelFor(next.roots.front().id, next.roots.front().rootPath));
+    activityHub().rename(activityLaneKey(token), ActivityKind::AssignThenPropose, request.ids.size(),
+                         next.roots.empty() ? activityHub().labelFor(request.ids.front())
+                                            : activityHub().labelFor(next.roots.front().id, next.roots.front().rootPath));
     auto sharedConfig = std::make_shared<const CliConfig>(std::move(config));
     auto sharedRequest = std::make_shared<const CliRequest>(std::move(request));
     auto sharedRoots = std::make_shared<const std::vector<MutationRoot>>(next.roots);
@@ -746,7 +746,7 @@ void endGcMute(uint64_t token) {
     const uint64_t mute = st.gcMute;
     st.gcMuteToken = 0;
     st.gcMute = 0;
-    autoScanUnmuteGc(mute);
+    autoScanDriver().unmuteGc(mute);
 }
 
 void onBudget(uint64_t token, CliCommand command, const std::vector<MutationRoot> &roots, CliBudgetEvent event,
@@ -823,7 +823,7 @@ void onFinished(uint64_t token, CliCommand command, const std::vector<MutationRo
                                     : run == LaneRun::ProposeAfterScan ? afterScanResult(token, own)
                                                                        : own;
     if (!proposeNext && !st.lane.finish(token)) {
-        activityEnd(activityLaneKey(token), activity);
+        activityHub().end(activityLaneKey(token), activity);
         logInfo(name + ": a late dry-run result was ignored");
         return;
     }
@@ -866,7 +866,7 @@ void onFinished(uint64_t token, CliCommand command, const std::vector<MutationRo
         endAutoScanRun(token, activity, std::nullopt, AutoScanExit::Finished, true);
         return;
     }
-    activityEnd(activityLaneKey(token), activity);
+    activityHub().end(activityLaneKey(token), activity);
     serviceRefreshAfterCommand();
     followUpGcEnded(token);
 }
@@ -891,8 +891,8 @@ void onRefused(uint64_t token, CliCommand command, const std::string &refusal, L
     endGcMute(token);
     st.lane.finish(token);
     const ActivityResult notStarted = activityNotStarted(refusal);
-    activityEnd(activityLaneKey(token),
-                run == LaneRun::ProposeAfterAssign ? afterAssignResult(token, notStarted) : notStarted);
+    activityHub().end(activityLaneKey(token),
+                      run == LaneRun::ProposeAfterAssign ? afterAssignResult(token, notStarted) : notStarted);
     if (st.stopped) return;
     // The only console line for it (IntakeCliRunner logs it at Debug);
     // a caller bug, not a root's error, so no tooltip.
@@ -987,8 +987,8 @@ void chainShowProgress() {
     ActionsState &st = actionsState();
     const ProposeChainProgress p = st.chain.progress();
     const std::string label =
-        p.current.id.empty() ? std::string() : activityLabelFor(p.current.id, p.current.rootPath);
-    activityProgress(activityChainKey(st.chainSerial), p.done, p.total, label);
+        p.current.id.empty() ? std::string() : activityHub().labelFor(p.current.id, p.current.rootPath);
+    activityHub().progress(activityChainKey(st.chainSerial), p.done, p.total, label);
 }
 
 void clearChain() {
@@ -1018,7 +1018,7 @@ void stopChain(const std::string &reason, const std::string &shortReason = std::
     stopped.succeeded = false;
     stopped.reason = shortReason.empty() ? reason : shortReason;
     stopped.detail = line;
-    activityEnd(activityChainKey(st.chainSerial), stopped);
+    activityHub().end(activityChainKey(st.chainSerial), stopped);
     clearChain();
 }
 
@@ -1030,9 +1030,10 @@ void finishChain() {
     logInfo(st.chain.summaryLine());
     const std::string key = activityChainKey(st.chainSerial);
     if (const MutationRoot *named = st.chain.firstNamed()) {
-        activityRename(key, ActivityKind::Propose, st.chain.named(), activityLabelFor(named->id, named->rootPath));
+        activityHub().rename(key, ActivityKind::Propose, st.chain.named(),
+                             activityHub().labelFor(named->id, named->rootPath));
     }
-    activityEnd(key, st.chain.result(), st.chain.named());
+    activityHub().end(key, st.chain.result(), st.chain.named());
     clearChain();
 }
 
@@ -1173,8 +1174,8 @@ std::string chainJoin(const std::vector<MutationRoot> &roots, const std::string 
         logInfo("propose: starting" + origin + " for " + rootCountText(added) + chunks + ": " +
                 idList(st.chain.pendingIds()));
         const MutationRoot *first = st.chain.firstRoot();
-        activityBegin(activityChainKey(st.chainSerial), ActivityKind::Propose, st.chain.total(),
-                      activityLabelFor(first->id, first->rootPath));
+        activityHub().begin(activityChainKey(st.chainSerial), ActivityKind::Propose, st.chain.total(),
+                            activityHub().labelFor(first->id, first->rootPath));
         chainRefreshThenNext();
         return "propose: " + rootCountText(added) + chunks;
     }
@@ -1207,8 +1208,8 @@ std::string chainJoin(const std::vector<MutationRoot> &roots, const std::string 
         }
         logInfo(line);
         const MutationRoot *first = st.chain.firstRoot();
-        activityRename(activityChainKey(st.chainSerial), ActivityKind::Propose, st.chain.total(),
-                       activityLabelFor(first->id, first->rootPath));
+        activityHub().rename(activityChainKey(st.chainSerial), ActivityKind::Propose, st.chain.total(),
+                             activityHub().labelFor(first->id, first->rootPath));
         chainShowProgress();
     }
     // No chunk runs: refresh first (the scan's or the assign's writes), then
@@ -1303,7 +1304,7 @@ void endAutoScanRun(uint64_t token, const ActivityResult &activity, std::optiona
     st.autoScanView.reset();
     st.autoScanDeferred.clear();
     st.autoScanResult = ActivityResult();
-    activityEnd(activityLaneKey(token), activity, count);
+    activityHub().end(activityLaneKey(token), activity, count);
     if (st.stopped) return;
     if (refresh) serviceRefreshAfterCommand();
     if (done) done(how, deferred);
@@ -1370,7 +1371,7 @@ void proposeAfterScanOrEnd(uint64_t token, const AutoScanOutcome &outcome, CliOu
     request.command = CliCommand::Propose;
     request.ids = next.propose;
     logInfo(autoScanProposeStartLine(st.autoScanIncome, request.ids));
-    activityRename(activityLaneKey(token), ActivityKind::ScanThenPropose, request.ids.size(), st.autoScanIncome);
+    activityHub().rename(activityLaneKey(token), ActivityKind::ScanThenPropose, request.ids.size(), st.autoScanIncome);
     auto sharedConfig = std::make_shared<const CliConfig>(std::move(config));
     auto sharedRequest = std::make_shared<const CliRequest>(std::move(request));
     auto sharedRoots = std::make_shared<const std::vector<MutationRoot>>(next.roots);
@@ -1400,7 +1401,7 @@ void onAutoScanFinished(uint64_t token, const CliResult &result) {
     const CliVersionInfo cli = serviceActionInfo().cli;
     context.defersScans = cliDefersScans(cli);
     context.deferredBefore = st.autoScanDeferredBefore;
-    context.rescans = autoScanWanted(st.autoScanJob);
+    context.rescans = autoScanDriver().wanted(st.autoScanJob);
     if (cliRebuildsGrownRoots(cli) && st.autoScanView) {
         context.knownRoot = [view = st.autoScanView](const std::string &id) {
             return view->snapshot().recordForId(id) != nullptr;
@@ -1528,7 +1529,7 @@ std::string runMutation(const ActionEntry &entry, const std::string &reason, uin
     // path that releases it (onFinished, onRefused, proposeAfterAssignOrEnd).
     ActivityKind kind = ActivityKind::Propose;
     if (activityKindFor(request.command, request.dryRun, kind)) {
-        activityBegin(activityLaneKey(token), kind, request.ids.size(), firstLabel);
+        activityHub().begin(activityLaneKey(token), kind, request.ids.size(), firstLabel);
     }
     if (gc) {
         // B12: gc's renames in income folders are no arrivals for the
@@ -1537,7 +1538,7 @@ std::string runMutation(const ActionEntry &entry, const std::string &reason, uin
         // (heldToken) comes through here too.
         std::vector<std::string> rootPaths;
         for (const MutationRoot &r : *roots) rootPaths.push_back(r.rootPath);
-        const uint64_t mute = autoScanMuteGc(rootPaths);
+        const uint64_t mute = autoScanDriver().muteGc(rootPaths);
         if (mute != 0) {
             st.gcMuteToken = token;
             st.gcMute = mute;
@@ -2048,7 +2049,7 @@ void finishRun(const std::string &stem, const EnvelopeResult &envelope, bool ado
     const RunSummary summary = applyRunResult(run.command, roots, envelope,
                                               followUpsAfterReload(stem, run.command, run.ids, run.followUps, adopted));
     st.tracker.remove(stem);
-    activityEnd(activityRunKey(stem), activityResultFor(summary.outcome, roots.size(), cliCommandName(run.command)));
+    activityHub().end(activityRunKey(stem), activityResultFor(summary.outcome, roots.size(), cliCommandName(run.command)));
     releaseRunLaneIfIdle();
     deleteRunFilesLater(stem);
 }
@@ -2087,7 +2088,7 @@ void onRunRefused(const std::string &stem, const std::string &refusal) {
     const TrackedRun *run = st.tracker.find(stem);
     const std::string name = run != nullptr ? cliCommandName(run->command) : "execute";
     st.tracker.remove(stem);
-    activityEnd(activityRunKey(stem), activityNotStarted(refusal));
+    activityHub().end(activityRunKey(stem), activityNotStarted(refusal));
     releaseRunLaneIfIdle();
     if (st.stopped) return;
     // A caller bug, not a root's error: no tooltip (as onRefused).
@@ -2193,7 +2194,7 @@ std::string startDetachedRun(CliCommand command, const std::vector<ActionRoot> &
     st.tracker.begin(stem, command, request->ids, *rootPaths, followUps);
     // B14: the status bar's entry for this run, until finishRun or
     // onRunRefused; its n/m follows the published views.
-    activityBeginRun(stem, command, request->ids, albumLabel(roots.front()));
+    activityHub().beginRun(stem, command, request->ids, albumLabel(roots.front()));
     logInfo(std::string(cliCommandName(command)) + ": starting for " + rootCountText(request->ids.size()) + ": " +
             idList(request->ids) +
             (hasFollowUps(followUps) ? (followUps.deleteLocal ? " (then swap and delete)" : " (then swap)") : ""));
@@ -2298,9 +2299,9 @@ void onExecuteDryRun(uint64_t serial, uint64_t token, const std::vector<Mutation
     logCliResult(result);
     // B14: the dry run's entry ends with its answer, a late one included
     // (Q2: it shows until then, even after the 10 s report freed the lane).
-    activityEnd(activityLaneKey(token),
-                activityResultFor(summarizeMutation(CliCommand::Execute, roots, result.envelope, kExecuteDryRunName),
-                                  roots.size(), kExecuteDryRunName));
+    activityHub().end(activityLaneKey(token),
+                      activityResultFor(summarizeMutation(CliCommand::Execute, roots, result.envelope, kExecuteDryRunName),
+                                        roots.size(), kExecuteDryRunName));
     if (!st.lane.finish(token)) {
         logInfo("execute: a late dry-run result was ignored");
         return;
@@ -2652,8 +2653,8 @@ void showDeleteSheet(const std::shared_ptr<DeleteFlow> &flow) {
 // failed when an album has no list (activityReadsResult).
 void openDeleteSheet(const std::shared_ptr<DeleteFlow> &flow) {
     flow->sheetOpened = true;
-    activityEnd(activityCensusKey(flow->serial),
-                activityReadsResult(flow->entry.roots.size(), gcUnreadErrors(flow->confirm)));
+    activityHub().end(activityCensusKey(flow->serial),
+                      activityReadsResult(flow->entry.roots.size(), gcUnreadErrors(flow->confirm)));
     const std::shared_ptr<const IntakeView> view = providerCurrentView();
     flow->income = view ? countIncomeRows(*view, rootIdSet(flow->entry.roots), flow->playlist, &flow->files)
                         : GcIncomeRows();
@@ -2820,7 +2821,7 @@ void onDeleteFilesRead(uint64_t serial, std::vector<PlacedFilesReply> &replies) 
         for (const PlacedFilesReply &r : replies) {
             if (!r.ok) unread.push_back(r.error);
         }
-        activityEnd(activityCensusKey(serial), activityReadsResult(replies.size(), unread));
+        activityHub().end(activityCensusKey(serial), activityReadsResult(replies.size(), unread));
         return;
     }
     std::shared_ptr<DeleteFlow> flow = st.deleteFlow;
@@ -3066,9 +3067,9 @@ void onRunScan(const std::shared_ptr<RunScanResult> &result) {
                 runFileText(run.stem) + "); intake commands wait until it ends");
         // B14: an entry like an own run's, ended by finishRun.
         if (!run.file.ids.empty()) {
-            activityBeginRun(run.stem, run.file.command, run.file.ids,
-                             activityLabelFor(run.file.ids.front(),
-                                              run.file.rootPaths.empty() ? std::string() : run.file.rootPaths.front()));
+            activityHub().beginRun(run.stem, run.file.command, run.file.ids,
+                                   activityHub().labelFor(run.file.ids.front(),
+                                                          run.file.rootPaths.empty() ? std::string() : run.file.rootPaths.front()));
         }
         watchAdoptedRun(*st.tracker.find(run.stem));
     }
@@ -3160,8 +3161,8 @@ std::string actionsExecutePlacement(const ActionEntry &entry) {
     // a dry run (ReportOnly), so an answer may never come (a hung share):
     // at the mutating calls' hard cap the entry ends failed, and an answer
     // after that is ignored like any double end.
-    activityBegin(activityLaneKey(token), ActivityKind::ExecuteDryRun, request.ids.size(),
-                  albumLabel(entry.roots.front()));  // request.ids follow entry.roots
+    activityHub().begin(activityLaneKey(token), ActivityKind::ExecuteDryRun, request.ids.size(),
+                        albumLabel(entry.roots.front()));  // request.ids follow entry.roots
     {
         const double capSeconds = ProcessLimits().hardCapSeconds;
         const std::string minutes = std::to_string(static_cast<long>(capSeconds / 60.0));
@@ -3170,7 +3171,7 @@ std::string actionsExecutePlacement(const ActionEntry &entry) {
         noAnswer.reason = "no answer within " + minutes + " min";
         noAnswer.detail = std::string(kExecuteDryRunName) + ": no answer after " + minutes +
                           " minutes (it may still be running); a later answer is ignored";
-        activityDeadline(activityLaneKey(token), static_cast<int64_t>(capSeconds * 1000.0), noAnswer);
+        activityHub().deadline(activityLaneKey(token), static_cast<int64_t>(capSeconds * 1000.0), noAnswer);
     }
     auto roots = std::make_shared<std::vector<MutationRoot>>();
     for (const ActionRoot &r : entry.roots) roots->push_back({r.id, r.rootPath, r.status, r.targetPath});
@@ -3264,8 +3265,8 @@ std::string actionsDeleteLocal(const ActionEntry &entry) {
     if (cliListsGcPaths(serviceActionInfo().cli)) startGcDryRun(flow);
     const bool dryRun = flow->dryRun != 0;
     // B14: the census entry, until the sheet opens or the 10 s below.
-    activityBegin(activityCensusKey(serial), dryRun ? ActivityKind::DeleteCheck : ActivityKind::DeleteCensus,
-                  eligible.roots.size(), albumLabel(eligible.roots.front()));
+    activityHub().begin(activityCensusKey(serial), dryRun ? ActivityKind::DeleteCheck : ActivityKind::DeleteCensus,
+                        eligible.roots.size(), albumLabel(eligible.roots.front()));
     swapReadPlacedFiles(std::move(records), [serial](std::vector<PlacedFilesReply> replies) {
         onDeleteFilesRead(serial, replies);
     });
@@ -3292,7 +3293,7 @@ std::string actionsDeleteLocal(const ActionEntry &entry) {
                        timedOut.succeeded = false;
                        timedOut.reason = "no answer within 10 s";
                        timedOut.detail = why;
-                       activityEnd(activityCensusKey(serial), timedOut);
+                       activityHub().end(activityCensusKey(serial), timedOut);
                        endDeleteFlow(late);
                    });
     return "reading the file lists of " + rootCountText(eligible.roots.size()) + (dryRun ? ", with a gc dry run" : "");
@@ -3497,7 +3498,7 @@ AutoScanStart actionsStartAutoScan(const AutoScanJob &job, AutoScanDone done) {
     logInfo(autoScanStartLine(name, job.startup, job.rescan));
     // B14: from here to every path that releases the lane (endAutoScanRun).
     // The count stays 0: the result's count is the roots the scan wrote.
-    activityBegin(activityLaneKey(token), ActivityKind::Scan, 0, name);
+    activityHub().begin(activityLaneKey(token), ActivityKind::Scan, 0, name);
     auto sharedConfig = std::make_shared<const CliConfig>(std::move(config));
     auto sharedRequest = std::make_shared<const CliRequest>(std::move(request));
     dispatch_async(st.queue, ^{
@@ -3620,7 +3621,7 @@ void actionsShutdown() {
     setupFlowShutdown();
     // B14: the status bar empties at once (one change notification); no
     // hook adds to it afterwards.
-    activityClear();
+    activityHub().clear();
     st.menuTable = ActionTable();
     // A running `collections` is killed; one not yet spawned never starts.
     st.pickerRunner.closeReadLane();

@@ -370,7 +370,7 @@
 
 #include "../../../../shared/jl_decorator_api.h"
 
-#include "intake/IntakeAutoScan.h"
+#include "intake/IntakeAutoScanDriver.h"
 #include "intake/IntakeMutationLane.h"
 #include "../Core/IntakeNames.h"
 #include "../Core/IntakeProcess.h"
@@ -412,14 +412,6 @@ bool actionsLaneBusy();
 // would hold up the rest of them, and during a question refuse the answer.
 bool actionsLaneFree();
 
-// B12: how actionsStartAutoScan went.
-enum class AutoScanStart {
-    Started,   // the scan is on its way; `done` runs once, later
-    LaneTaken, // the lane is not free (see actionsLaneFree): nothing started
-    Refused,   // no CLI configuration (intake not running, no CLI path) or intake is inert: nothing started,
-               // one Info line
-};
-
 // Main thread (B12, IntakeAutoScanDriver): `scan <income> --json` for
 // `job` on the mutation lane (see "Auto-scan" at the top of this file).
 // `done` runs once on the main thread with the exit, after the lane is
@@ -428,7 +420,6 @@ enum class AutoScanStart {
 // on_quit; it never runs when this returns anything but Started. Its
 // `deferred`: the archives the scan left for the next one (CLI 0.5.0). With
 // some, the run ends only with the chunked propose after the scan, if any.
-using AutoScanDone = std::function<void(AutoScanExit how, const std::vector<std::string> &deferred)>;
 AutoScanStart actionsStartAutoScan(const AutoScanJob &job, AutoScanDone done);
 
 // Main thread (on_quit): later results are dropped; nothing is killed

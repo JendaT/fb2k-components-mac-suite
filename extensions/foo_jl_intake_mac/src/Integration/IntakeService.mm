@@ -11,15 +11,13 @@
 #include "IntakeService.h"
 
 #include "IntakeActions.h"
-#include "IntakeActivityHub.h"
-#include "IntakeAutoScanDriver.h"
+#include "intake/fb2k/IntakeStatusProvider.h"
+#include "IntakeAutoScanHost.h"
 #include "intake/fb2k/IntakeConfig.h"
-#include "IntakeDecoratorProvider.h"
-#include "IntakeFieldProvider.h"
+#include "intake/fb2k/IntakeDecoratorProvider.h"
+#include "intake/fb2k/IntakeFieldProvider.h"
 #include "IntakeMounts.h"
 #include "intake/fb2k/IntakeNativePath.h"
-#include "intake/fb2k/IntakePlatform.h"
-#include "IntakeStatusProvider.h"
 #include "IntakeTagFlow.h"
 
 #include "../Core/IntakeCliMac.h"
@@ -159,7 +157,7 @@ public:
                     loader->reloadForChanges(std::move(batch.directories), batch.rescan);
                 }
             },
-            WatcherOptions(), [](const std::vector<AutoScanEvent> &events) { autoScanSink(events); });
+            WatcherOptions(), [](const std::vector<AutoScanEvent> &events) { autoScanDriver().sink(events); });
 
         cli_ = chosenCli(settings_);
         LoaderSettings ls = loaderSettingsOnMac();
@@ -168,7 +166,7 @@ public:
         ls.publish = [](std::shared_ptr<const IntakeView> view, bool invalidateAll, PublishReason reason) {
             // B14: the n/m of running execute and resume runs, from the
             // statuses this view shows (nothing unless a run is tracked).
-            activityViewPublished(view);
+            activityHub().viewPublished(view);
             // B13: the title-formatting fields read every view too (swapped
             // in on the main thread, refreshed there when they changed).
             fieldsPublishView(view);
@@ -196,7 +194,7 @@ public:
         ls.onLoadFinished = [](const LoaderStatus &st) {
             LoaderStatus copy = st;
             dispatch_async(dispatch_get_main_queue(), ^{
-                autoScanAfterLoad(copy);
+                autoScanDriver().afterLoad(copy);
             });
         };
         // Runs on the loader queue; a weak reference, so a watch set handed
@@ -355,7 +353,7 @@ public:
             // starts nothing until the next new file.
             logInfo(settings_.autoScan ? "auto-scan on: new files in an income folder are scanned"
                                        : "auto-scan off: income folders are no longer scanned automatically");
-            autoScanSetEnabled(settings_.autoScan);
+            autoScanDriver().setEnabled(settings_.autoScan);
         }
         if (cliChanged) loader_->reconfigure(cliConfig());
     }
@@ -611,7 +609,7 @@ public:
         // it is usually ready before the first load is.
         fieldsStart();
         // B12: before the first load, which may start the startup scans.
-        autoScanSetEnabled(settings.autoScan);
+        autoScanDriver().setEnabled(settings.autoScan);
         if (!settings.autoScan) logDebug("auto-scan: off (foo_jl_intake.auto_scan is 0)");
         g_service = new Service(settings);
         g_service->start();
@@ -622,7 +620,7 @@ public:
 
     void on_quit() override {
         actionsShutdown();  // results of running mutating calls are dropped from here on
-        autoScanShutdown(); // no auto-scan is scheduled or started from here on
+        autoScanDriver().shutdown(); // no auto-scan is scheduled or started from here on
         fieldsShutdown();   // no field refresh or seed from here on; the fields keep answering
         if (g_service != nullptr) {
             g_service->stop();
@@ -715,11 +713,3 @@ void serviceTestCli(std::function<void(bool ok, const std::string &text)> comple
 }
 
 } // namespace intake
-
-JL_COMPONENT_BEGIN(intake)
-
-std::chrono::steady_clock::time_point steadyNow() {
-    return std::chrono::steady_clock::now();
-}
-
-JL_COMPONENT_END

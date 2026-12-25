@@ -3,7 +3,7 @@
 //  foo_jl_intake
 //
 //  The entry point IntakeService uses to start the status provider
-//  (IntakeStatusProvider.mm, B14): the suite's jl_status_provider that tells
+//  (IntakeStatusProvider.cpp, B14): the suite's jl_status_provider that tells
 //  a host such as SimPlaylist what intake is doing (shared/jl_status_api.h).
 //  The provider reads the session's activity model (IntakeActivityHub) and
 //  is its one change handler; the hooks in IntakeActions and IntakeSwap
@@ -14,9 +14,14 @@
 
 #pragma once
 
-#include "../Core/IntakeNames.h"
+#include "common/Base.h"
+#include "intake/IntakeActivityHub.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
+
+// The session's activity model and its hooks, on the view the rows show
+// (providerCurrentView). Leaked, like the provider's state.
+ActivityHub &activityHub();
 
 // Main thread (on_init, before anything can begin an activity): the
 // provider becomes the hub's change handler and takes the line it shows
@@ -24,4 +29,4 @@ namespace intake JL_HIDDEN {
 // calls do nothing.
 void statusProviderStart();
 
-} // namespace intake
+JL_COMPONENT_END

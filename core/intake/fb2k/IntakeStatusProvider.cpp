@@ -1,5 +1,5 @@
 //
-//  IntakeStatusProvider.mm
+//  IntakeStatusProvider.cpp
 //  foo_jl_intake
 //
 //  The intake system's jl_status_provider (B14; PLAN-B14 section 2,
@@ -35,10 +35,10 @@
 //
 //  Time. The host has no timer: a result line that expires after 10 s, or
 //  a dry run that reaches its 15-minute deadline, must be announced. The
-//  hub keeps one dispatch_after on the main queue at the model's nextExpiry
+//  hub keeps one timer on the main thread at the model's nextExpiry
 //  (re-armed on every change, none while no result is shown and no
 //  deadline is pending, none after quit), on the wall clock, so it fires on
-//  time after the Mac slept; when it fires, the hub prunes the model and
+//  time after the computer slept; when it fires, the hub prunes the model and
 //  calls the handler, which takes the new line and fires the callbacks.
 //
 //  Cost with no host: the handler still takes the line on each change (one
@@ -52,14 +52,15 @@
 //  may still unregister, or read, after on_quit and during process exit.
 //
 
-#import "../fb2k_sdk.h"
+#include "intake/fb2k/IntakeStatusProvider.h"
 
-#include "IntakeActivityHub.h"
-#include "IntakeStatusProvider.h"
+#include <SDK/foobar2000.h>
 
+#include "../../../shared/jl_status_api.h"
 #include "intake/IntakeActivityStatus.h"
 #include "intake/IntakeCallbackList.h"
-#include "../../../../shared/jl_status_api.h"
+#include "intake/fb2k/IntakeDecoratorProvider.h"
+#include "intake/fb2k/IntakePlatform.h"
 
 #include <optional>
 #include <type_traits>
@@ -67,13 +68,13 @@
 
 // The Core mirrors carry the header's values (append-only ABI).
 static_assert(std::is_same_v<std::underlying_type_t<jl_status_state>, uint32_t>, "jl_status_state is a uint32_t");
-static_assert(static_cast<uint32_t>(intake::StatusFieldState::Queued) == jl_status_queued, "state Queued");
-static_assert(static_cast<uint32_t>(intake::StatusFieldState::Running) == jl_status_running, "state Running");
-static_assert(static_cast<uint32_t>(intake::StatusFieldState::Succeeded) == jl_status_succeeded, "state Succeeded");
-static_assert(static_cast<uint32_t>(intake::StatusFieldState::Failed) == jl_status_failed, "state Failed");
-static_assert(static_cast<uint32_t>(intake::IntakeIcon::None) == jl_icon_none, "icon None");
-static_assert(static_cast<uint32_t>(intake::IntakeIcon::Check) == jl_icon_check, "icon Check");
-static_assert(static_cast<uint32_t>(intake::IntakeIcon::Cross) == jl_icon_cross, "icon Cross");
+static_assert(static_cast<uint32_t>(jl::intake::StatusFieldState::Queued) == jl_status_queued, "state Queued");
+static_assert(static_cast<uint32_t>(jl::intake::StatusFieldState::Running) == jl_status_running, "state Running");
+static_assert(static_cast<uint32_t>(jl::intake::StatusFieldState::Succeeded) == jl_status_succeeded, "state Succeeded");
+static_assert(static_cast<uint32_t>(jl::intake::StatusFieldState::Failed) == jl_status_failed, "state Failed");
+static_assert(static_cast<uint32_t>(jl::intake::IntakeIcon::None) == jl_icon_none, "icon None");
+static_assert(static_cast<uint32_t>(jl::intake::IntakeIcon::Check) == jl_icon_check, "icon Check");
+static_assert(static_cast<uint32_t>(jl::intake::IntakeIcon::Cross) == jl_icon_cross, "icon Cross");
 // The numbers copied below go into fields of the same types.
 static_assert(std::is_same_v<decltype(jl_status_line::done), uint32_t> &&
                   std::is_same_v<decltype(jl_status_line::total), uint32_t>,
@@ -85,7 +86,7 @@ static_assert(std::is_same_v<decltype(jl_status_item::id), uint64_t> &&
                   std::is_same_v<decltype(jl_status_item::ended_ms), int64_t>,
               "jl_status_item's numbers");
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -108,7 +109,7 @@ StatusState &statusState() {
 
 // Main: the line the model shows now, kept for status_line.
 void takeLine(StatusState &state) {
-    const std::optional<ActivityLine> line = activityModel().line(activityNowMs());
+    const std::optional<ActivityLine> line = activityHub().model().line(activityHub().nowMs());
     if (!line) {
         state.lineShown = false;
         state.line.text.reset();
@@ -152,7 +153,7 @@ public:
         statusProviderStart();
         // Contract: replaces the contents (the host may reuse the list).
         out.remove_all();
-        const std::vector<ActivityItem> items = activityModel().items(activityNowMs());
+        const std::vector<ActivityItem> items = activityHub().model().items(activityHub().nowMs());
         out.set_count(items.size());
         for (size_t i = 0; i < items.size(); i++) {
             const StatusItemFields fields = statusItemFieldsFor(items[i]);
@@ -188,12 +189,17 @@ FB2K_SERVICE_FACTORY(intake_status_provider);
 
 } // anonymous namespace
 
+ActivityHub &activityHub() {
+    static ActivityHub *hub = new ActivityHub({intakeExecutor(), intakeClock(), [] { return providerCurrentView(); }});
+    return *hub;
+}
+
 void statusProviderStart() {
     StatusState &state = statusState();
     if (state.started) return;
     state.started = true;
-    activitySetChangeHandler([] { activityChanged(); });
+    activityHub().setChangeHandler([] { activityChanged(); });
     takeLine(state);
 }
 
-} // namespace intake
+JL_COMPONENT_END

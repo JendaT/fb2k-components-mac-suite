@@ -11,7 +11,7 @@
 
 #include "IntakeSwap.h"
 
-#include "IntakeActivityHub.h"
+#include "intake/fb2k/IntakeStatusProvider.h"
 #include "IntakeMounts.h"
 #include "intake/fb2k/IntakeNativePath.h"
 
@@ -357,8 +357,8 @@ void finish(SwapJob &job, SwapResult &result) {
         activity.reason = std::to_string(skipped) + (skipped == 1 ? " row skipped" : " rows skipped");
         activity.detail = result.line;
     }
-    activityEnd(activitySwapKey(job.serial), activity,
-                failed ? std::nullopt : std::optional<size_t>(result.tally.swapped));
+    activityHub().end(activitySwapKey(job.serial), activity,
+                      failed ? std::nullopt : std::optional<size_t>(result.tally.swapped));
     if (job.done) job.done(result);
 }
 
@@ -722,7 +722,7 @@ bool swapStart(t_size playlist, std::vector<SwapRow> rows, std::shared_ptr<const
     logInfo("swap: starting for " + std::to_string(job->rows.size()) + " row(s) of " +
             std::to_string(job->records.size()) + " root(s)");
     // B14: until finish() (or quit, which clears the status bar).
-    activityBegin(activitySwapKey(job->serial), ActivityKind::Swap, job->rows.size(), std::string());
+    activityHub().begin(activitySwapKey(job->serial), ActivityKind::Swap, job->rows.size(), std::string());
     dispatch_async(st.queue, ^{
         planOnQueue(*job);
         dispatch_async(dispatch_get_main_queue(), ^{

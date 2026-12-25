@@ -3,7 +3,7 @@
 //  foo_jl_intake
 //
 //  The entry points IntakeService uses to drive the provider
-//  (IntakeDecoratorProvider.mm). The provider's state lives in one leaked
+//  (IntakeDecoratorProvider.cpp). The provider's state lives in one leaked
 //  heap object, so it needs no SDK work at static-init time and still
 //  accepts callback registration (and the host's unregister) after on_quit.
 //
@@ -12,10 +12,10 @@
 
 #include <memory>
 
-#include "../Core/IntakeNames.h"
+#include "common/Base.h"
 #include "intake/IntakeView.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // Any thread (the loader queue). Swaps the view decorate() reads under a
 // short lock; with `invalidateAll`, then fires every registered host
@@ -37,4 +37,4 @@ void providerSetStatsEnabled(bool enabled);
 // publish). B6: the context menu maps its selection through it.
 std::shared_ptr<const IntakeView> providerCurrentView();
 
-} // namespace intake
+JL_COMPONENT_END

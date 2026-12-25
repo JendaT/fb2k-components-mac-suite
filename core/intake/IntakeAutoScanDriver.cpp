@@ -1,137 +1,77 @@
 //
-//  IntakeAutoScanDriver.mm
+//  IntakeAutoScanDriver.cpp
 //  foo_jl_intake
 //
-//  See IntakeAutoScanDriver.h. Everything in DriverState is main-thread
-//  only, except the snapshot (main writes, the watcher's queue reads, under
-//  snapshotMutex) and presenceQueue (set once).
-//
 
-#import <Foundation/Foundation.h>
-
-#include <CoreServices/CoreServices.h>  // FSEventsGetCurrentEventId
-
-#include "IntakeAutoScanDriver.h"
-
-#include "IntakeActions.h"
-#include "IntakeMounts.h"
+#include "intake/IntakeAutoScanDriver.h"
 
 #include "intake/IntakeAutoScanResult.h"  // the no-progress line
 #include "intake/IntakeCapabilities.h"
-#include "../Core/IntakeLinkReader.h"
 #include "intake/IntakeLog.h"
-
-#include <sys/stat.h>
 
 #include <algorithm>
 #include <chrono>
-#include <memory>
-#include <mutex>
-#include <optional>
-#include <string>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
-using Clock = AutoScanScheduler::Clock;
-using TimePoint = AutoScanScheduler::TimePoint;
-
 // How long an ended gc mute stays when no later event passes it.
-constexpr double kMuteLingerSeconds = 10 * 60;
+constexpr std::chrono::minutes kMuteLinger{10};
 
-// What the sink matches one callback against. Immutable once published: a
-// sink call keeps the one it took, and its post hands that same one to
-// noteHits (hits name incomes by index into it).
-struct AutoScanSnapshot {
-    std::vector<AutoScanIncome> incomes;  // empty while auto-scan is off, the CLI has no scan, or after quit
-    std::vector<AutoScanMute> mutes;      // gc's (PLAN-B12 step 6)
-};
+} // anonymous namespace
 
-// Leaked on purpose: sink posts, presence results and wakeups may arrive
-// after on_quit.
-struct DriverState {
-    DriverState() {
-        dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_autorelease_frequency(
-            DISPATCH_QUEUE_SERIAL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM);
-        attr = dispatch_queue_attr_make_with_qos_class(attr, QOS_CLASS_UTILITY, 0);
-        presenceQueue = dispatch_queue_create("com.foobar2000.intake.autoscan", attr);
+AutoScanDriver::AutoScanDriver(Host host)
+    : host_(std::move(host)),
+      presence_(host_.executor->makeLane("com.foobar2000.intake.autoscan", Priority::Utility)),
+      scheduler_(host_.style) {}
+
+// Counts the time the computer slept, like the wakeups.
+AutoScanDriver::TimePoint AutoScanDriver::now() const {
+    return TimePoint(std::chrono::duration_cast<TimePoint::duration>(host_.clock->continuous()));
+}
+
+std::shared_ptr<const AutoScanDriver::Snapshot> AutoScanDriver::currentSnapshot() const {
+    std::lock_guard<std::mutex> lock(snapshotMutex_);
+    return snapshot_;
+}
+
+// What the sink matches from now on.
+void AutoScanDriver::publishSnapshot() {
+    auto next = std::make_shared<Snapshot>();
+    if (!stopped_) {
+        if (scheduler_.enabled()) next->incomes = incomes_;
+        next->mutes = mutes_;
     }
-
-    // main
-    AutoScanScheduler scheduler;
-    std::vector<AutoScanIncome> incomes;  // the scheduler's: the last load's, none while the CLI has no scan
-    std::vector<AutoScanMute> mutes;      // in force (PLAN-B12 step 6)
-    bool stopped = false;                 // after autoScanShutdown (on_quit)
-    bool statusSeen = false;              // a load attempt has ended
-    bool scanOffered = false;             // its CLI lists `scan`
-    std::string cliVersion;               // its `cli`, for the Info line below
-    bool notOfferedLogged = false;        // that Info line, once per session
-    bool startupConsidered = false;       // the session's first Ready load has come
-    uint64_t wakeGeneration = 0;          // the armed wakeup; older ones do nothing
-    std::optional<TimePoint> armedFor;    // when it fires; none: nothing armed
-    uint64_t nextMuteId = 1;              // the next gc mute's handle
-
-    // Set once above, then used from main.
-    dispatch_queue_t presenceQueue = nil;
-
-    // main writes, the watcher's queue reads
-    std::mutex snapshotMutex;
-    std::shared_ptr<const AutoScanSnapshot> snapshot = std::make_shared<const AutoScanSnapshot>();
-};
-
-DriverState &driver() {
-    static DriverState *state = new DriverState();
-    return *state;
+    std::lock_guard<std::mutex> lock(snapshotMutex_);
+    snapshot_ = std::move(next);
 }
 
-std::shared_ptr<const AutoScanSnapshot> currentSnapshot() {
-    DriverState &d = driver();
-    std::lock_guard<std::mutex> lock(d.snapshotMutex);
-    return d.snapshot;
-}
-
-// Main: what the sink matches from now on.
-void publishSnapshot(DriverState &d) {
-    auto next = std::make_shared<AutoScanSnapshot>();
-    if (!d.stopped) {
-        if (d.scheduler.enabled()) next->incomes = d.incomes;
-        next->mutes = d.mutes;
-    }
-    std::lock_guard<std::mutex> lock(d.snapshotMutex);
-    d.snapshot = std::move(next);
-}
-
-// Main: the CLI has no `scan` (one Info line per session, only while
-// auto_scan is on: off, nothing would be scanned anyway).
-void logNotOffered(DriverState &d) {
-    if (d.notOfferedLogged || !d.statusSeen || d.scanOffered || !d.scheduler.enabled()) return;
-    d.notOfferedLogged = true;
-    logInfo("auto-scan: the CLI" + (d.cliVersion.empty() ? std::string() : " " + d.cliVersion) +
+// The CLI has no `scan` (one Info line per session, only while auto_scan is
+// on: off, nothing would be scanned anyway).
+void AutoScanDriver::logNotOffered() {
+    if (notOfferedLogged_ || !statusSeen_ || scanOffered_ || !scheduler_.enabled()) return;
+    notOfferedLogged_ = true;
+    logInfo("auto-scan: the CLI" + (cliVersion_.empty() ? std::string() : " " + cliVersion_) +
             " does not offer scan; income folders are not scanned automatically");
 }
 
-// Utility queue only (presenceQueue): never the main thread or the watcher's
-// queue. The mount table decides first; nothing at or under a network mount
-// is examined (classifyIncome); a local folder gets one lstat.
-IncomeCheck checkPresence(const AutoScanIncome &income, const std::vector<MountEntry> &mounts) {
-    static const LinkReader reader = &posixLinkReader;
-    IncomeCheck check = classifyIncome(income.path, mounts, reader);
-    if (check.presence != IncomePresence::Local) return check;
-    struct stat st;
-    if (::lstat(check.resolved.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) check.presence = IncomePresence::Missing;
-    return check;
+// The presence lane only: never the main thread or the watcher's lane. The
+// mount table decides first; nothing at or under a network mount is examined
+// (classifyIncome).
+IncomePresence AutoScanDriver::presenceOf(const AutoScanIncome &income, const std::vector<MountEntry> &mounts) const {
+    const IncomeCheck check = classifyIncome(income.path, mounts, host_.readLink, host_.style);
+    if (check.presence != IncomePresence::Local) return check.presence;
+    return host_.isFolder(check.resolved) ? IncomePresence::Local : IncomePresence::Missing;
 }
 
-void scheduleWakeup(DriverState &d);
-
-// Main: the job on `token` has ended (`how`; `deferred`: the archives its
-// scan left for the next one); the next wakeup follows.
-void endJob(DriverState &d, uint64_t token, const std::string &name, AutoScanExit how,
-            const std::vector<std::string> &deferred = {}) {
-    const AutoScanResult result = d.scheduler.exited(token, how, Clock::now(), deferred);
+// The job on `token` has ended (`how`; `deferred`: the archives its scan left
+// for the next one); the next wakeup follows.
+void AutoScanDriver::endJob(uint64_t token, const std::string &name, AutoScanExit how,
+                            const std::vector<std::string> &deferred) {
+    const AutoScanResult result = scheduler_.exited(token, how, now(), deferred);
     if (result == AutoScanResult::NoProgress) {
-        logInfo(autoScanNoProgressLine(name, autoScanDeferredKeys(deferred).size()));
+        logInfo(autoScanNoProgressLine(name, autoScanDeferredKeys(deferred, host_.style).size()));
     } else if (result == AutoScanResult::Disabled) {
         logInfo("auto-scan: income " + name +
                 " is not scanned automatically again this session (its scan was stopped at the 15-minute cap)");
@@ -139,199 +79,158 @@ void endJob(DriverState &d, uint64_t token, const std::string &name, AutoScanExi
         logDebug("auto-scan: new files in income " + name + " during its scan; scanning it again once they "
                  "stopped for 60 s");
     }
-    scheduleWakeup(d);
+    scheduleWakeup();
 }
 
-// Main, from IntakeActions: the scan on `token` ended (its lane is free,
-// its line logged, its refresh asked for). Never after on_quit.
-void onScanExit(uint64_t token, const std::string &name, AutoScanExit how, const std::vector<std::string> &deferred) {
-    DriverState &d = driver();
-    if (d.stopped) return;
-    endJob(d, token, name, how, deferred);
-}
-
-// Main: the presence check of `job` is back.
-void afterPresence(const AutoScanJob &job, IncomePresence presence) {
-    DriverState &d = driver();
-    if (d.stopped) return;
+void AutoScanDriver::afterPresence(const AutoScanJob &job, IncomePresence presence) {
+    if (stopped_) return;
     const uint64_t token = job.token;
     const std::string name = job.income.name;
-    if (!d.scheduler.wanted(token)) {
-        // Turned off, or the income removed, during the check: exit()
+    if (!scheduler_.wanted(token)) {
+        // Turned off, or the income removed, during the check: exited()
         // forgets it (whatever the exit), and nothing starts.
-        endJob(d, token, name, AutoScanExit::Missing);
+        endJob(token, name, AutoScanExit::Missing);
         return;
     }
     if (presence == IncomePresence::Missing) {
         logDebug("auto-scan: income " + name + " is missing or not mounted; not scanned");
-        endJob(d, token, name, AutoScanExit::Missing);
+        endJob(token, name, AutoScanExit::Missing);
         return;
     }
-    const AutoScanDone done = [token, name](AutoScanExit how, const std::vector<std::string> &deferred) {
-        onScanExit(token, name, how, deferred);
+    const AutoScanDone done = [this, token, name](AutoScanExit how, const std::vector<std::string> &deferred) {
+        if (!stopped_) endJob(token, name, how, deferred);
     };
-    switch (actionsStartAutoScan(job, done)) {
+    switch (host_.startScan(job, done)) {
         case AutoScanStart::Started:
-            // Same main-queue turn as wanted() above, so this holds; the
-            // exit comes later, through onScanExit, which reschedules.
-            d.scheduler.started(token);
+            // Same turn of the main thread as wanted() above, so this holds;
+            // the exit comes later, through `done`, which reschedules.
+            scheduler_.started(token);
             return;
         case AutoScanStart::LaneTaken:
-            endJob(d, token, name, AutoScanExit::LaneTaken);  // retried 5 s after the lane is seen busy
+            endJob(token, name, AutoScanExit::LaneTaken);  // retried 5 s after the lane is seen busy
             return;
         case AutoScanStart::Refused:
-            endJob(d, token, name, AutoScanExit::Refused);
+            endJob(token, name, AutoScanExit::Refused);
             return;
     }
 }
 
-// Main thread, from a wakeup that found an income due with the lane free
-// (stopped already checked; the wakeup arms nothing after calling this).
-// The presence check runs on presenceQueue with a fresh mount table; its
-// result comes back to afterPresence, which starts the scan or ends the job.
-// Every path ends with the scheduler's exit and scheduleWakeup (endJob).
-void autoScanStartDue() {
-    DriverState &d = driver();
-    std::optional<AutoScanJob> next = d.scheduler.next(Clock::now(), actionsLaneFree());
+// From a wakeup that found an income due with the lane free (the wakeup arms
+// nothing after calling this). The presence check runs with a fresh mount
+// table; its result comes back to afterPresence, which starts the scan or ends
+// the job. Every path ends with the scheduler's exit and scheduleWakeup
+// (endJob).
+void AutoScanDriver::startDue() {
+    std::optional<AutoScanJob> next = scheduler_.next(now(), host_.laneFree());
     if (!next) {
-        scheduleWakeup(d);  // not due after all: the next change, or the retry, arms one
+        scheduleWakeup();  // not due after all: the next change, or the retry, arms one
         return;
     }
-    auto job = std::make_shared<const AutoScanJob>(std::move(*next));
-    dispatch_async(d.presenceQueue, ^{
-        const std::vector<MountEntry> mounts = readMountTable();
-        const IncomePresence presence = checkPresence(job->income, mounts).presence;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            afterPresence(*job, presence);
-        });
+    presence_->post([this, job = std::make_shared<const AutoScanJob>(std::move(*next))] {
+        const IncomePresence presence = presenceOf(job->income, host_.readMounts());
+        host_.executor->postMain([this, job, presence] { afterPresence(*job, presence); });
     });
 }
 
-void onWakeup(uint64_t generation) {
-    DriverState &d = driver();
-    if (d.stopped || generation != d.wakeGeneration) return;
-    d.armedFor.reset();
-    const TimePoint now = Clock::now();
-    const std::optional<TimePoint> at = d.scheduler.nextWakeup(now, actionsLaneFree());
-    if (!at) return;  // nothing pending any more, or a job in flight (its exit reschedules)
-    if (*at > now) {
+void AutoScanDriver::onWakeup() {
+    if (stopped_) return;
+    armedFor_.reset();
+    const TimePoint at = now();
+    const std::optional<TimePoint> next = scheduler_.nextWakeup(at, host_.laneFree());
+    if (!next) return;  // nothing pending any more, or a job in flight (its exit reschedules)
+    if (*next > at) {
         // Not due yet (later events postponed it), or due with the lane
         // busy (the 5 s retry).
-        scheduleWakeup(d);
+        scheduleWakeup();
         return;
     }
-    autoScanStartDue();
+    startDue();
 }
 
-// Main: arms the wakeup at the scheduler's nextWakeup, unless one is armed
-// for that time or earlier (it re-checks when it fires).
-void scheduleWakeup(DriverState &d) {
-    if (d.stopped) return;
-    const TimePoint now = Clock::now();
-    const std::optional<TimePoint> at = d.scheduler.nextWakeup(now, actionsLaneFree());
+// Arms the wakeup at the scheduler's nextWakeup, unless one is armed for that
+// time or earlier (it re-checks when it fires).
+void AutoScanDriver::scheduleWakeup() {
+    if (stopped_) return;
+    const TimePoint from = now();
+    const std::optional<TimePoint> at = scheduler_.nextWakeup(from, host_.laneFree());
     if (!at) return;
-    if (d.armedFor && *d.armedFor <= *at) return;
-    const uint64_t generation = ++d.wakeGeneration;
-    d.armedFor = *at;
-    int64_t nanos = std::chrono::duration_cast<std::chrono::nanoseconds>(*at - now).count();
-    if (nanos < 0) nanos = 0;
-    // The wall clock: a timer on the uptime clock would not count the time
-    // the Mac slept, while the scheduler's steady_clock does.
-    dispatch_after(dispatch_walltime(nullptr, nanos), dispatch_get_main_queue(), ^{
-        onWakeup(generation);
-    });
+    if (armedFor_ && *armedFor_ <= *at) return;
+    armedFor_ = *at;
+    const auto delay = std::max(std::chrono::ceil<WallTime::duration>(*at - from), WallTime::duration::zero());
+    // The wall clock: a timer that stops in sleep would come late by the time
+    // slept, which the scheduler's clock counts.
+    wakeup_ = host_.executor->atWall(host_.clock->wall() + delay, [this] { onWakeup(); });
 }
 
-// Main: one sink post. `snapshot` is the one the hits were found in.
-void noteHits(const AutoScanHits &hits, const AutoScanSnapshot &snapshot) {
-    DriverState &d = driver();
-    if (d.stopped) return;
-    // A mute an event of this callback is past: FSEvents delivers in id
+// One sink post. `snapshot` is the one the hits were found in.
+void AutoScanDriver::noteHits(const AutoScanHits &hits, const Snapshot &snapshot) {
+    if (stopped_) return;
+    // A mute an event of this callback is past: events are delivered in id
     // order, so nothing it mutes can follow.
-    if (!hits.passedMutes.empty()) {
-        const size_t before = d.mutes.size();
-        d.mutes.erase(std::remove_if(d.mutes.begin(), d.mutes.end(),
-                                     [&hits](const AutoScanMute &m) {
-                                         return std::find(hits.passedMutes.begin(), hits.passedMutes.end(),
-                                                          m.id) != hits.passedMutes.end();
-                                     }),
-                      d.mutes.end());
-        if (d.mutes.size() != before) publishSnapshot(d);
-    }
+    if (!hits.passedMutes.empty()) dropMutes(hits.passedMutes);
     if (hits.incomes.empty() && hits.paths.empty()) return;
     std::vector<std::string> fresh;  // incomes that were idle until now
     if (isLogEnabled(LogLevel::Debug)) {
         for (size_t index : hits.incomes) {
             if (index < snapshot.incomes.size() &&
-                d.scheduler.state(snapshot.incomes[index].name) == AutoScanScheduler::State::Idle) {
+                scheduler_.state(snapshot.incomes[index].name) == AutoScanScheduler::State::Idle) {
                 fresh.push_back(snapshot.incomes[index].name);
             }
         }
     }
-    d.scheduler.noteHits(hits, snapshot.incomes, Clock::now());
+    scheduler_.noteHits(hits, snapshot.incomes, now());
     for (const std::string &name : fresh) {
-        if (d.scheduler.state(name) != AutoScanScheduler::State::Pending) continue;  // disabled, or off
+        if (scheduler_.state(name) != AutoScanScheduler::State::Pending) continue;  // disabled, or off
         logDebug("auto-scan: new files in income " + name + "; scanning it once they stopped for 60 s");
     }
-    scheduleWakeup(d);
+    scheduleWakeup();
 }
 
-// Main, once per session (after the first Ready load and the leftover-run
-// scan): every local income folder is due for one scan at once.
-void startupCheck() {
-    DriverState &d = driver();
-    if (d.stopped || !d.scheduler.enabled() || d.incomes.empty()) return;
-    auto incomes = std::make_shared<const std::vector<AutoScanIncome>>(d.incomes);
-    dispatch_async(d.presenceQueue, ^{
-        const std::vector<MountEntry> mounts = readMountTable();
-        auto local = std::make_shared<std::vector<std::string>>();
+// Once per session (after the first Ready load and the leftover-run scan):
+// every local income folder is due for one scan at once.
+void AutoScanDriver::startupCheck() {
+    if (stopped_ || !scheduler_.enabled() || incomes_.empty()) return;
+    presence_->post([this, incomes = std::make_shared<const std::vector<AutoScanIncome>>(incomes_)] {
+        const std::vector<MountEntry> mounts = host_.readMounts();
+        std::vector<std::string> local;
         for (const AutoScanIncome &income : *incomes) {
-            const IncomeCheck check = checkPresence(income, mounts);
-            if (check.presence == IncomePresence::Local) local->push_back(income.name);
-            logDebug("auto-scan: startup: income " + income.name + " is " + incomePresenceText(check.presence) +
-                     (check.presence == IncomePresence::Local     ? std::string(": scanning it once")
-                      : check.presence == IncomePresence::Network ? std::string(": scanned on new files only")
-                                                                  : std::string(": not scanned")));
+            const IncomePresence presence = presenceOf(income, mounts);
+            if (presence == IncomePresence::Local) local.push_back(income.name);
+            logDebug("auto-scan: startup: income " + income.name + " is " + incomePresenceText(presence) +
+                     (presence == IncomePresence::Local     ? ": scanning it once"
+                      : presence == IncomePresence::Network ? ": scanned on new files only"
+                                                            : ": not scanned"));
         }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            DriverState &main = driver();
-            if (main.stopped || !main.scheduler.enabled() || local->empty()) return;
-            main.scheduler.noteStartup(*local, Clock::now());
-            scheduleWakeup(main);
+        host_.executor->postMain([this, local = std::move(local)] {
+            if (stopped_ || !scheduler_.enabled() || local.empty()) return;
+            scheduler_.noteStartup(local, now());
+            scheduleWakeup();
         });
     });
 }
 
-// Main: the gc mute `id` goes (passed by a later event, or 10 min after
-// gc exited).
-void removeMute(uint64_t id) {
-    DriverState &d = driver();
-    if (d.stopped) return;
-    const size_t before = d.mutes.size();
-    d.mutes.erase(std::remove_if(d.mutes.begin(), d.mutes.end(), [id](const AutoScanMute &m) { return m.id == id; }),
-                  d.mutes.end());
-    if (d.mutes.size() != before) publishSnapshot(d);
+void AutoScanDriver::dropMutes(const std::vector<uint64_t> &ids) {
+    const auto isOne = [&ids](uint64_t id) { return std::find(ids.begin(), ids.end(), id) != ids.end(); };
+    const bool any = std::erase_if(mutes_, [&](const AutoScanMute &m) { return isOne(m.id); }) != 0;
+    std::erase_if(lingers_, [&](const auto &linger) { return isOne(linger.first); });
+    if (any) publishSnapshot();
 }
 
-} // anonymous namespace
-
-void autoScanSink(const std::vector<AutoScanEvent> &events) {
-    std::shared_ptr<const AutoScanSnapshot> snapshot = currentSnapshot();
+void AutoScanDriver::sink(const std::vector<AutoScanEvent> &events) {
+    std::shared_ptr<const Snapshot> snapshot = currentSnapshot();
     if (snapshot->incomes.empty() && snapshot->mutes.empty()) return;
-    auto hits = std::make_shared<const AutoScanHits>(autoScanHits(events, snapshot->incomes, snapshot->mutes));
-    if (hits->empty()) return;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        noteHits(*hits, *snapshot);
-    });
+    AutoScanHits hits = autoScanHits(events, snapshot->incomes, snapshot->mutes, host_.style);
+    if (hits.empty()) return;
+    host_.executor->postMain(
+        [this, hits = std::move(hits), snapshot = std::move(snapshot)] { noteHits(hits, *snapshot); });
 }
 
-void autoScanAfterLoad(const LoaderStatus &status) {
-    DriverState &d = driver();
-    if (d.stopped) return;
-    d.statusSeen = true;
-    d.scanOffered = cliSupportsCommand(status.cliInfo, CliCommand::Scan);
-    d.cliVersion = status.cliInfo.cli;
-    if (status.state == LoaderState::Ready) logNotOffered(d);
+void AutoScanDriver::afterLoad(const LoaderStatus &status) {
+    if (stopped_) return;
+    statusSeen_ = true;
+    scanOffered_ = cliSupportsCommand(status.cliInfo, CliCommand::Scan);
+    cliVersion_ = status.cliInfo.cli;
+    if (status.state == LoaderState::Ready) logNotOffered();
     // Without `scan`, or while the provider is inert (doc 03 "Inert state":
     // nothing mutating goes to that CLI; after a failed version gate the
     // status still holds the last passing version's commands and income
@@ -339,76 +238,71 @@ void autoScanAfterLoad(const LoaderStatus &status) {
     // counted, scheduled or scanned. The next load that is not inert brings
     // them back.
     const bool inert = status.state == LoaderState::Inert;
-    d.incomes = d.scanOffered && !inert ? status.autoScanIncomes : std::vector<AutoScanIncome>();
-    d.scheduler.setIncomes(d.incomes);
-    publishSnapshot(d);
-    if (status.state == LoaderState::Ready && !d.startupConsidered) {
-        d.startupConsidered = true;
+    incomes_ = scanOffered_ && !inert ? status.autoScanIncomes : std::vector<AutoScanIncome>();
+    scheduler_.setIncomes(incomes_);
+    publishSnapshot();
+    if (status.state == LoaderState::Ready && !startupConsidered_) {
+        startupConsidered_ = true;
         // After the leftover-run scan: a live execute run found there holds
         // the lane first, and the scans wait for it.
-        if (d.scheduler.enabled() && !d.incomes.empty()) actionsAfterRunScan([] { startupCheck(); });
+        if (scheduler_.enabled() && !incomes_.empty()) host_.afterRunScan([this] { startupCheck(); });
     }
-    scheduleWakeup(d);
+    scheduleWakeup();
 }
 
-void autoScanSetEnabled(bool enabled) {
-    DriverState &d = driver();
-    if (d.stopped || d.scheduler.enabled() == enabled) return;
-    d.scheduler.setEnabled(enabled);
-    publishSnapshot(d);
+void AutoScanDriver::setEnabled(bool enabled) {
+    if (stopped_ || scheduler_.enabled() == enabled) return;
+    scheduler_.setEnabled(enabled);
+    publishSnapshot();
     if (enabled) {
-        logNotOffered(d);
-        scheduleWakeup(d);
+        logNotOffered();
+        scheduleWakeup();
     }
 }
 
-bool autoScanWanted(uint64_t token) {
-    const DriverState &d = driver();
-    return !d.stopped && d.scheduler.wanted(token);
+bool AutoScanDriver::wanted(uint64_t token) const {
+    return !stopped_ && scheduler_.wanted(token);
 }
 
-uint64_t autoScanMuteGc(const std::vector<std::string> &rootPaths) {
-    DriverState &d = driver();
-    if (d.stopped) return 0;
+uint64_t AutoScanDriver::muteGc(const std::vector<std::string> &rootPaths) {
+    if (stopped_) return 0;
     AutoScanMute mute;
-    mute.paths = autoScanMutePaths(rootPaths, d.incomes);
+    mute.paths = autoScanMutePaths(rootPaths, incomes_, host_.style);
     if (mute.paths.empty()) return 0;
-    mute.id = d.nextMuteId++;
+    mute.id = nextMuteId_++;
     // Before gc is dispatched: every event of its renames has a later id.
-    mute.startId = FSEventsGetCurrentEventId();
-    d.mutes.push_back(mute);
-    publishSnapshot(d);
+    mute.startId = host_.currentEventId();
+    mutes_.push_back(mute);
+    publishSnapshot();
     logDebug("auto-scan: gc on " + std::to_string(mute.paths.size()) +
              " folder(s) in income folders: their events are no arrivals from event id " +
              std::to_string(mute.startId) + " until gc exits");
     return mute.id;
 }
 
-void autoScanUnmuteGc(uint64_t muteId) {
-    DriverState &d = driver();
-    if (d.stopped || muteId == 0) return;
-    auto it = std::find_if(d.mutes.begin(), d.mutes.end(), [muteId](const AutoScanMute &m) { return m.id == muteId; });
-    if (it == d.mutes.end() || it->endId != kWatchSinceNow) return;
+void AutoScanDriver::unmuteGc(uint64_t muteId) {
+    if (stopped_ || muteId == 0) return;
+    auto it = std::find_if(mutes_.begin(), mutes_.end(), [muteId](const AutoScanMute &m) { return m.id == muteId; });
+    if (it == mutes_.end() || it->endId != kWatchSinceNow) return;
     // gc has exited: its events all have this id or an earlier one.
-    it->endId = FSEventsGetCurrentEventId();
-    publishSnapshot(d);
+    it->endId = host_.currentEventId();
+    publishSnapshot();
     // The first later event removes it (noteHits); with none, this does.
-    dispatch_after(dispatch_walltime(nullptr, static_cast<int64_t>(kMuteLingerSeconds * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-                       removeMute(muteId);
-                   });
+    lingers_[muteId] = host_.executor->atWall(host_.clock->wall() + kMuteLinger, [this, muteId] {
+        if (!stopped_) dropMutes({muteId});
+    });
 }
 
-void autoScanShutdown() {
-    DriverState &d = driver();
-    if (d.stopped) return;
-    d.scheduler.setEnabled(false);  // Pending dropped, a job in flight dropped at its exit
-    d.stopped = true;
-    d.wakeGeneration++;  // an armed wakeup does nothing
-    d.armedFor.reset();
-    d.incomes.clear();
-    d.mutes.clear();
-    publishSnapshot(d);  // empty: the sink matches nothing
+void AutoScanDriver::shutdown() {
+    if (stopped_) return;
+    scheduler_.setEnabled(false);  // Pending dropped, a job in flight dropped at its exit
+    stopped_ = true;
+    wakeup_.reset();
+    armedFor_.reset();
+    lingers_.clear();
+    incomes_.clear();
+    mutes_.clear();
+    publishSnapshot();  // empty: the sink matches nothing
 }
 
-} // namespace intake
+JL_COMPONENT_END

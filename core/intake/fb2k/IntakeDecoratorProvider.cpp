@@ -1,5 +1,5 @@
 //
-//  IntakeDecoratorProvider.mm
+//  IntakeDecoratorProvider.cpp
 //  foo_jl_intake
 //
 //  The intake system's jl_row_decorator_provider (intake doc 04, Part B).
@@ -34,26 +34,27 @@
 //  that is not proposed or approved. No I/O, like decorate().
 //
 //  context_actions / execute_context_action (main thread) go to
-//  IntakeActions, which keeps the table the menu was built from.
+//  IntakePlatform's hooks, which keep the table the menu was built from.
 //
 //  decor_stats (hidden, docs/hidden-options.md): with it off, a batch pays
 //  one relaxed atomic load; with it on, each batch is timed and one
 //  cumulative line is logged whatever log_level is (IntakeDecorStats).
 //
 
-#import "../fb2k_sdk.h"
+#include "intake/fb2k/IntakeDecoratorProvider.h"
 
-#include "IntakeActions.h"
-#include "IntakeDecoratorProvider.h"
-#include "IntakeFieldProvider.h"
+#include <SDK/foobar2000.h>
+
+#include "../../../shared/jl_decorator_api.h"
+#include "intake/fb2k/IntakeFieldProvider.h"
 #include "intake/fb2k/IntakeNativePath.h"
+#include "intake/fb2k/IntakePlatform.h"
 
 #include "intake/IntakeDecorStats.h"
 #include "intake/IntakeDecorationMap.h"
 #include "intake/IntakeGroupBadge.h"
 #include "intake/IntakeLog.h"
 #include "intake/IntakeView.h"
-#include "../../../../shared/jl_decorator_api.h"
 
 #include <algorithm>
 #include <atomic>
@@ -63,21 +64,21 @@
 
 // IntakeIcon mirrors jl_icon_id value for value (append-only ABI), and a
 // visual's colours are jl_rgba_t, so the copy below is a plain cast.
-static_assert(sizeof(intake::IntakeRgba) == sizeof(jl_rgba_t), "IntakeRgba is jl_rgba_t");
-static_assert(sizeof(intake::IntakeIcon) == sizeof(jl_icon_id), "IntakeIcon has jl_icon_id's size");
-static_assert(static_cast<uint32_t>(intake::IntakeIcon::None) == jl_icon_none, "icon None");
-static_assert(static_cast<uint32_t>(intake::IntakeIcon::CircleOpen) == jl_icon_circle_open, "icon CircleOpen");
-static_assert(static_cast<uint32_t>(intake::IntakeIcon::CircleLeftHalf) == jl_icon_circle_left_half,
+static_assert(sizeof(jl::intake::IntakeRgba) == sizeof(jl_rgba_t), "IntakeRgba is jl_rgba_t");
+static_assert(sizeof(jl::intake::IntakeIcon) == sizeof(jl_icon_id), "IntakeIcon has jl_icon_id's size");
+static_assert(static_cast<uint32_t>(jl::intake::IntakeIcon::None) == jl_icon_none, "icon None");
+static_assert(static_cast<uint32_t>(jl::intake::IntakeIcon::CircleOpen) == jl_icon_circle_open, "icon CircleOpen");
+static_assert(static_cast<uint32_t>(jl::intake::IntakeIcon::CircleLeftHalf) == jl_icon_circle_left_half,
               "icon CircleLeftHalf");
-static_assert(static_cast<uint32_t>(intake::IntakeIcon::CircleRightHalf) == jl_icon_circle_right_half,
+static_assert(static_cast<uint32_t>(jl::intake::IntakeIcon::CircleRightHalf) == jl_icon_circle_right_half,
               "icon CircleRightHalf");
-static_assert(static_cast<uint32_t>(intake::IntakeIcon::CircleFilled) == jl_icon_circle_filled, "icon CircleFilled");
-static_assert(static_cast<uint32_t>(intake::IntakeIcon::Warning) == jl_icon_warning, "icon Warning");
-static_assert(static_cast<uint32_t>(intake::IntakeIcon::Cross) == jl_icon_cross, "icon Cross");
-static_assert(static_cast<uint32_t>(intake::IntakeIcon::Check) == jl_icon_check, "icon Check");
-static_assert(static_cast<uint32_t>(intake::IntakeIcon::ArrowRight) == jl_icon_arrow_right, "icon ArrowRight");
+static_assert(static_cast<uint32_t>(jl::intake::IntakeIcon::CircleFilled) == jl_icon_circle_filled, "icon CircleFilled");
+static_assert(static_cast<uint32_t>(jl::intake::IntakeIcon::Warning) == jl_icon_warning, "icon Warning");
+static_assert(static_cast<uint32_t>(jl::intake::IntakeIcon::Cross) == jl_icon_cross, "icon Cross");
+static_assert(static_cast<uint32_t>(jl::intake::IntakeIcon::Check) == jl_icon_check, "icon Check");
+static_assert(static_cast<uint32_t>(jl::intake::IntakeIcon::ArrowRight) == jl_icon_arrow_right, "icon ArrowRight");
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -142,32 +143,30 @@ public:
 
         ProviderState &state = providerState();
         const bool stats = state.statsEnabled.load(std::memory_order_relaxed);
-        const auto start = stats ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
+        const auto start = stats ? intakeClock()->continuous() : MonoTime();
 
         const std::shared_ptr<const IntakeView> view = currentView(state);
         if (view && !view->rendersNothing()) {
             pfc::string8 native;
             ViewScratch scratch;
-            for (t_size i = 0; i < count; i++) {
-                @autoreleasepool {
-                    const metadb_handle_ptr handle = items[i];
-                    if (!handle.is_valid()) continue;
-                    const char *raw = handle->get_path();
-                    const char *path = intakeNativePath(raw, native);
-                    if (path == nullptr) continue;
-                    // A converted mac-volume row: the fields' volume table
-                    // may learn its volume (B13; an id lookup in a short
-                    // table for a known one).
-                    if (path != raw) fieldsNoteNativePath(raw, path);
-                    if (const IntakeRowVisual *visual = view->visualFor(path, scratch)) copyVisual(*visual, out[i]);
-                }
-            }
+            const auto row = [&](t_size i) {
+                const metadb_handle_ptr handle = items[i];
+                if (!handle.is_valid()) return;
+                const char *raw = handle->get_path();
+                const char *path = intakeNativePath(raw, native);
+                if (path == nullptr) return;
+                // A converted mac-volume row: the fields' volume table
+                // may learn its volume (B13; an id lookup in a short
+                // table for a known one).
+                if (path != raw) fieldsNoteNativePath(raw, path);
+                if (const IntakeRowVisual *visual = view->visualFor(path, scratch)) copyVisual(*visual, out[i]);
+            };
+            for (t_size i = 0; i < count; i++) pfc::inAutoReleasePool([&row, i] { row(i); });
         }
 
         if (stats) {
-            const auto micros = std::chrono::duration_cast<std::chrono::microseconds>(
-                                    std::chrono::steady_clock::now() - start)
-                                    .count();
+            const auto micros =
+                std::chrono::duration_cast<std::chrono::microseconds>(intakeClock()->continuous() - start).count();
             state.stats.noteBatch(count, static_cast<uint64_t>(micros));
             // Unfiltered: the option is an explicit opt-in, so log_level 0
             // must not swallow the measurement (docs/hidden-options.md).
@@ -185,19 +184,20 @@ public:
         records.reserve(count);
         pfc::string8 native;
         ViewScratch scratch;
-        for (t_size i = 0; i < count; i++) {
-            @autoreleasepool {
-                const metadb_handle_ptr handle = members[i];
-                if (!handle.is_valid()) continue;
-                const char *path = intakeNativePath(handle->get_path(), native);
-                if (path == nullptr) continue;
-                const IntakeRecord *record = view->recordFor(path, scratch);
-                if (record == nullptr) continue;
-                // Two roots in one group: no badge, no need to look further.
-                if (!records.empty() && records.front()->id != record->id) return false;
-                records.push_back(record);
-            }
-        }
+        bool mixed = false;
+        const auto row = [&](t_size i) {
+            const metadb_handle_ptr handle = members[i];
+            if (!handle.is_valid()) return;
+            const char *path = intakeNativePath(handle->get_path(), native);
+            if (path == nullptr) return;
+            const IntakeRecord *record = view->recordFor(path, scratch);
+            if (record == nullptr) return;
+            mixed = !records.empty() && records.front()->id != record->id;
+            if (!mixed) records.push_back(record);
+        };
+        // Two roots in one group: no badge, no need to look further.
+        for (t_size i = 0; i < count && !mixed; i++) pfc::inAutoReleasePool([&row, i] { row(i); });
+        if (mixed) return false;
         const IntakeBadge *badge = groupBadge(records);
         if (badge == nullptr) return false;
         out.badge_text.set_string(badge->text.data(), badge->text.size());
@@ -207,14 +207,11 @@ public:
     }
 
     void context_actions(metadb_handle_list_cref sel, pfc::list_t<jl_context_action> &out) override {
-        actionsBuildMenu(sel, out);
+        buildContextActions(sel, out);
     }
 
     void execute_context_action(uint32_t action_id, metadb_handle_list_cref sel) override {
-        // The table built with the menu holds everything the action needs;
-        // Swap also copies the selected rows (handles) it works on, at once:
-        // the host releases `sel` as soon as this returns.
-        actionsExecute(action_id, sel);
+        executeContextAction(action_id, sel);
     }
 
     void register_invalidate_callback(jl_decoration_invalidate_callback *cb) override {
@@ -235,7 +232,7 @@ public:
         // that order: send this one callback an invalidate-all, off the
         // registering call, if it is still registered by then.
         if (added && currentView(state) != nullptr) {
-            dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            intakeExecutor()->post(Priority::Utility, [cb] {
                 ProviderState &s = providerState();
                 {
                     std::lock_guard<std::mutex> lock(s.callbackMutex);
@@ -285,4 +282,4 @@ std::shared_ptr<const IntakeView> providerCurrentView() {
     return currentView(providerState());
 }
 
-} // namespace intake
+JL_COMPONENT_END
