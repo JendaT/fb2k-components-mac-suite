@@ -310,36 +310,38 @@ void panels() {
     addPlaylists();
     const auto provider = addProvider("Busy");
     FakePanel *a = addPanel(@"A", 1), *b = addPanel(@"B", 0, false);
-    firstDraw(a);
-    expect({"A shows Busy|3/12|8|1"}, "the only panel drawn");
-    b->facts.drawOrder = ++g_lastDrawn;
-    const int before = provider->lineReads;
-    firstDraw(b);
-    expect({"A hidden", "B shows Busy|3/12|8|1"}, "the one that shows the active playlist, at once with the last line");
-    CHECK(waitFor([&] { return provider->lineReads == before + 1; }), "and the line is read again");
-    expect({}, "which changes nothing");
-    firstDraw([FakePanel alloc]);
-    expect({}, "a panel the registry doesn't have changes nothing");
+    @autoreleasepool {  // as each of main's turns has
+        firstDraw(a);
+        expect({"A shows Busy|3/12|8|1"}, "the only panel drawn");
+        b->facts.drawOrder = ++g_lastDrawn;
+        const int before = provider->lineReads;
+        firstDraw(b);
+        expect({"A hidden", "B shows Busy|3/12|8|1"}, "the one that shows the active playlist, at once with the last line");
+        CHECK(waitFor([&] { return provider->lineReads == before + 1; }), "and the line is read again");
+        expect({}, "which changes nothing");
+        firstDraw([FakePanel alloc]);
+        expect({}, "a panel the registry doesn't have changes nothing");
 
-    fake_host::state().active = 1;
-    simplaylistStatusQueuePanelsChanged();
-    expect({}, "a queued change waits a hop");
-    settle();
-    expect({"B hidden", "A shows Busy|3/12|8|1"}, "it follows the active playlist");
-    a->facts.chromeNone = true;
-    [NSNotificationCenter.defaultCenter postNotificationName:SimPlaylistViewRevealedNotification object:nil];
-    settle();
-    expect({"A hidden", "B shows Busy|3/12|8|1"}, "a view shown again asks for the rule too");
+        fake_host::state().active = 1;
+        simplaylistStatusQueuePanelsChanged();
+        expect({}, "a queued change waits a hop");
+        settle();
+        expect({"B hidden", "A shows Busy|3/12|8|1"}, "it follows the active playlist");
+        a->facts.chromeNone = true;
+        [NSNotificationCenter.defaultCenter postNotificationName:SimPlaylistViewRevealedNotification object:nil];
+        settle();
+        expect({"A hidden", "B shows Busy|3/12|8|1"}, "a view shown again asks for the rule too");
 
-    // The pill's panel leaves its window: the pill hides now, the rule applies a hop later.
-    b->facts.visible = false;
-    a->facts.chromeNone = false;
-    simplaylistStatusPillPanelGone(a);
-    expect({}, "another panel's going changes nothing");
-    simplaylistStatusPillPanelGone(b);
-    expect({"B hidden"}, "it hides in the call");
-    settle();
-    expect({"A shows Busy|3/12|8|1"}, "and comes up on the panel that is left");
+        // The pill's panel leaves its window: the pill hides now, the rule applies a hop later.
+        b->facts.visible = false;
+        a->facts.chromeNone = false;
+        simplaylistStatusPillPanelGone(a);
+        expect({}, "another panel's going changes nothing");
+        simplaylistStatusPillPanelGone(b);
+        expect({"B hidden"}, "it hides in the call");
+        settle();
+        expect({"A shows Busy|3/12|8|1"}, "and comes up on the panel that is left");
+    }
 
     // A panel let go of, with its pill.
     __weak FakePanel *gone = a;
