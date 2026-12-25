@@ -4,7 +4,7 @@
 //
 //  The "Set Up Intake…" sheet (doc 04 "Setup"): a window shown as a sheet on
 //  the Preferences window, one page at a time. It renders a SetupModel
-//  (Core/IntakeSetupModel.h) and reports edits and clicks to its delegate,
+//  (intake/IntakeSetupModel.h) and reports edits and clicks to its delegate,
 //  which passes them to the SetupController (Integration/IntakeSetupFlow
 //  setupFlowOpen). It makes no CLI calls and writes no settings; every text
 //  about an outcome comes from Core.

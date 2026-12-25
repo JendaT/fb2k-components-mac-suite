@@ -9,7 +9,7 @@
 //  SDK, so the unit tests build it offscreen (Tests/IntakeTagReviewWindowTests.mm).
 //
 //  What it does and doesn't do:
-//   - it shows the model (Core/IntakeTagReview.h) it owns and changes the
+//   - it shows the model (intake/IntakeTagReview.h) it owns and changes the
 //     picks in it: a click on a candidate cell picks it, a click on Current
 //     clears the pick, a double-click or Return on New value types one, a
 //     right-click offers the column ("Use Discogs for TITLE on all tracks",
