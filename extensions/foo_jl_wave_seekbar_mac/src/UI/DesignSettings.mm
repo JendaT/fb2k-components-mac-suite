@@ -16,7 +16,7 @@ namespace waveseek::gpu {
 
 using namespace waveform_config;
 
-const char* const kCategories[] = { "Classic", "Light", "Signal", "Matter", "Structure", "Arcade", "Craft" };
+const char* const kCategories[] = { "Classic", "Light", "Signal", "Matter", "Structure", "Arcade", "Craft", "Cosmos" };
 const int kCategoryCount = static_cast<int>(std::size(kCategories));
 
 namespace {

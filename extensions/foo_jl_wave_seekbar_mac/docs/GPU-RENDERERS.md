@@ -29,7 +29,7 @@ Classic is drawn instead when a track can't be analysed (live streams), when the
 
 `Resources/Renderers/NN-slug/`: `approach.json`, `shader.metal`, `NOTES.md`. `common.metal` is put before each shader. Metal language 2.4 (macOS 12). `NN` is stored in the settings: never renumber.
 
-`approach.json`: `title`, `tagline`, `category` (Light, Signal, Matter, Structure, Arcade, Craft), `params` (at most 8: `name`, `label`, `min`, `max`, `default`; read as `u.p0`..`u.p7`; `name` is stored in the settings), `textures`, `buffers`, `passes`. Optional: `"nativeResolution": true` for a design laid out in device pixels (06, 08, 16) or whose fine lines are lost below that (18), which keeps all pixels at reduced quality.
+`approach.json`: `title`, `tagline`, `category` (Light, Signal, Matter, Structure, Arcade, Craft, Cosmos), `params` (at most 8: `name`, `label`, `min`, `max`, `default`; read as `u.p0`..`u.p7`; `name` is stored in the settings), `textures`, `buffers`, `passes`. Optional: `"nativeResolution": true` for a design laid out in device pixels (06, 08, 16) or whose fine lines are lost below that (18), which keeps all pixels at reduced quality.
 
 - **Texture**: `name`, `scale` (of the target) or `size`, `format` (rgba16f rgba32f r16f r32f rg16f rg32f rgba8 r32u), `pingpong`, `mip`. Starts at zero, keeps its contents between frames, cleared when the size or track changes.
 - **Buffer**: `name`, `count`, `stride`. Starts at zero.
