@@ -76,6 +76,7 @@ void PlaybackCallbackManager::onPlaybackNewTrack(metadb_handle_ptr track) {
 void PlaybackCallbackManager::onPlaybackStop(play_control::t_stop_reason reason) {
     // Cancel any pending scan
     getWaveformService().cancelAllRequests();
+    const BOOL startingAnother = reason == play_control::stop_reason_starting_another;
 
     dispatch_async(dispatch_get_main_queue(), ^{
         std::lock_guard<std::mutex> lock(g_controllersMutex);
@@ -83,7 +84,7 @@ void PlaybackCallbackManager::onPlaybackStop(play_control::t_stop_reason reason)
         for (__weak WaveformSeekbarController* weak : g_controllers) {
             WaveformSeekbarController* controller = weak;
             if (controller) {
-                [controller handlePlaybackStop];
+                [controller handlePlaybackStop:startingAnother];
             }
         }
     });

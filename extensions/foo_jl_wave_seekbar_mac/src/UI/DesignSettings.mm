@@ -102,4 +102,16 @@ bool readsBackground(const Design& design) {
     return shaderHas(design, { "bgCol(u)", "u.bgR", "u.bgG", "u.bgB" });
 }
 
+bool readsLiveData(const Design& design) {
+    return shaderHas(design, { "buffer(1)", "buffer(2)" });
+}
+
+bool storedReducedQuality() {
+    return getConfigInt("render_quality", 0) == 1;
+}
+
+void storeReducedQuality(bool reduced) {
+    setConfigInt("render_quality", reduced ? 1 : 0);
+}
+
 }  // namespace waveseek::gpu

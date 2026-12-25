@@ -35,5 +35,11 @@ void resetParams(const Design& design);
 // Whether the design's shader reads the colours set for the seekbar
 bool readsWaveColour(const Design& design);
 bool readsBackground(const Design& design);
+// Whether it reads the spectrum or samples being played
+bool readsLiveData(const Design& design);
+
+// Normal quality, for all designs together; false (the default) is High
+bool storedReducedQuality();
+void storeReducedQuality(bool reduced);
 
 }  // namespace waveseek::gpu
