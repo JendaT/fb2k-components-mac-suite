@@ -8,6 +8,7 @@
 //     -I ../../core/effects_dsp/third_party ../../core/effects_dsp/tools/record_reference.mm
 //     <all .cpp in src and core/effects_dsp but tests> ../../core/common/Codec.cpp
 //     $S/foobar2000/SDK/build/Release/libfoobar2000_SDK.a
+//     $S/foobar2000/foobar2000_component_client/build/Release/libfoobar2000_component_client.a
 //     $S/foobar2000/shared/build/Release/libshared.a $S/pfc/build/Release/libpfc.a
 //     -framework Cocoa -framework Security -o <program>
 //   <program> ../../core/effects_dsp/tests/fixtures

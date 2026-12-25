@@ -135,7 +135,7 @@ inline std::vector<Case> all() {
         c.push_back({e, "end-of-playback", preset(middle),
             {run(44100, 2, 10000), endOfPlayback(), run(44100, 2, 10000), endOfPlayback(), flush(), run(44100, 2, 9000)}, {}});
         // Nothing is cleared: what is left of one format comes out in the next. Only towards fewer channels, since the
-        // other way the library reads past its buffer (SoundTouchTests), with a different result each time.
+        // other way the library reads past its buffer (StretchProcessorTests), with a different result each time.
         c.push_back({e, "formats", preset(middle),
             {run(44100, 6, 9000), run(96000, 6, 16000), run(96000, 2, 16000), run(48000, 1, 9000)}, {}});
         c.push_back({e, "192-khz", preset(middle), {run(192000, 2, 50000, {4096})}, {}});

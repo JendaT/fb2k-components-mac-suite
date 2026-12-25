@@ -186,13 +186,20 @@ Changes both speed and pitch proportionally (like changing vinyl RPM).
 ### 3.1 Directory Structure
 
 ```
+core/effects_dsp/               # Signal code, no SDK and no Cocoa; tests beside it
+  [effect]Processor.h/cpp       # One per effect; StretchProcessor serves Pitch, Tempo and Rate Shift
+  LFO.h                         # Shared oscillator for modulation effects
+  BiquadFilter.h/cpp            # IIR biquad implementation (Audio EQ Cookbook)
+  EffectParams.h                # Settings and defaults of each effect
+  EffectInfo.h                  # GUID and name of each effect
+  PresetCodec.h                 # Bytes of the stored presets
+  fb2k/                         # SDK layer: DSP class templates, presets, tag reading
+  third_party/
+    SoundTouch/                 # MIT license, compiled in-tree
+    Freeverb/                   # Public domain, ~200 lines
+
 foo_jl_effects_dsp_mac/
   src/
-    Core/
-      EffectBase.h/cpp          # dsp_impl_base wrapper with buffer management
-      LFO.h/cpp                 # Shared oscillator for modulation effects
-      BiquadFilter.h/cpp        # IIR biquad implementation (Audio EQ Cookbook)
-      MetadataReader.h/cpp      # pitch_amt/tempo_amt/pbrate_amt tag reading
     Effects/
       Echo.h/cpp
       Tremolo.h/cpp
@@ -209,9 +216,6 @@ foo_jl_effects_dsp_mac/
       EffectConfigBase.h/mm     # Base NSViewController for config popups
       ParameterSlider.h/mm      # Reusable slider+label+value row
       [11 effect config views]  # One per effect (XIB + .mm)
-    ThirdParty/
-      SoundTouch/               # MIT license, compiled in-tree
-      Freeverb/                 # Public domain, ~200 lines
     Integration/
       Main.mm                   # Component registration, 11 factory instances
     fb2k_sdk.h
@@ -437,7 +441,7 @@ Per `knowledge_base/06_AUDIO_PROCESSING.md`, the `on_chunk()` method runs on the
 ### SoundTouch (MIT License)
 
 - **Version**: Latest stable (4.x)
-- **Integration**: Source compiled in-tree. Copy `source/SoundTouch/` into `src/ThirdParty/SoundTouch/`
+- **Integration**: Source compiled in-tree. It lies in `core/effects_dsp/third_party/SoundTouch/`
 - **Files needed**: `AAFilter.cpp`, `FIFOSampleBuffer.cpp`, `FIRFilter.cpp`, `RateTransposer.cpp`, `SoundTouch.cpp`, `TDStretch.cpp`, `InterpolateLinear.cpp`, `InterpolateCubic.cpp`, `InterpolateShannon.cpp`, `cpu_detect_x86.cpp` + headers
 - **Build**: Added to Xcode project via `generate_xcode_project.rb` as additional source files
 - **Configuration**: Define `SOUNDTOUCH_INTEGER_SAMPLES=0` (use float processing). On Apple Silicon, ARM NEON optimizations are enabled automatically via `STTypes.h`
@@ -446,19 +450,19 @@ Per `knowledge_base/06_AUDIO_PROCESSING.md`, the `on_chunk()` method runs on the
 
 - **Source**: Jezar's Freeverb, public domain
 - **Files**: `revmodel.cpp`, `revmodel.h`, `comb.h`, `allpass.h`, `tuning.h` (~200 lines total)
-- **Integration**: Copy into `src/ThirdParty/Freeverb/`, compile as part of the project
+- **Integration**: It lies in `core/effects_dsp/third_party/Freeverb/` and is compiled as part of the project
 - **Modifications**: None expected; the original C++ code compiles cleanly on modern compilers
 
 ### BiquadFilter (Custom)
 
 - **Source**: Implemented from Robert Bristow-Johnson's "Audio EQ Cookbook" formulas
-- **Location**: `src/Core/BiquadFilter.h/cpp`
+- **Location**: `core/effects_dsp/BiquadFilter.h/cpp`
 - **Used by**: IIR Filter, Phaser, WahWah
 
 ### LFO (Custom)
 
 - **Source**: Simple sine/triangle oscillator with phase accumulator
-- **Location**: `src/Core/LFO.h/cpp`
+- **Location**: `core/effects_dsp/LFO.h`
 - **Used by**: Chorus, Vibrato, Phaser, WahWah, Tremolo (Tremolo may use its own inline oscillator given its simplicity)
 
 ---
