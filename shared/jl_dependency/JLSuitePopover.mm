@@ -2,7 +2,7 @@
 // JLSuitePopover.mm
 //
 // JLSuiteFlow keeps the list and the installs and outlives the popover;
-// JLSuiteViewController draws it. The network is used only once the popover
+// JLSuiteViewController draws it, and JLSuiteGuide one component's page. The network is used only once the popover
 // is opened. No alerts: they would take the focus and close the popover, so
 // errors are shown in the rows and the restart in the footer.
 //
@@ -22,6 +22,7 @@
 #include <ctime>
 #include <set>
 
+#import "JLSuiteGuide.h"
 #include "jl_dependency_restart.h"
 #include "jl_suite_core.h"
 
@@ -30,9 +31,11 @@ using namespace jl_dep;
 namespace {
 
 NSString *const kSuiteRepository = @"JendaT/fb2k-components-mac-suite";
+NSString *const kSuiteWebsite = @"https://jendat.github.io/fb2k-components-mac-suite/";
 constexpr NSTimeInterval kListKept = 10 * 60;      // GitHub allows 60 requests an hour without a login
 
 const CGFloat kSuiteWidth = 380;
+const CGFloat kSuiteGuideWidth = 500;
 const CGFloat kSuiteMargin = 14;
 const CGFloat kSuiteRowHeight = 36;
 const CGFloat kSuiteListMax = 12.5 * kSuiteRowHeight;   // the half row shows that the list goes on
@@ -169,6 +172,10 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
 - (void)refresh;
 - (void)reload;
 - (void)installSelected;
+- (void)installOne:(JLSuiteRow *)row;
+- (JLSuiteRow *)rowFor:(const std::string &)component;
+- (std::vector<SuiteNotes>)notesFor:(JLSuiteRow *)row;
+- (JLComponentInstaller *)reader;
 - (void)cancel;
 - (BOOL)restartPending;
 - (void)restart;
@@ -180,6 +187,7 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
     JLComponentInstaller *_current;
     NSMutableArray<JLSuiteRow *> *_queue;
     NSDate *_listedAt;
+    std::vector<Release> _releases;
 }
 
 + (instancetype)shared {
@@ -257,6 +265,7 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
         [rows addObject:row];
     }
     _rows = rows;
+    _releases = releases;
     _incomplete = !complete;
     _listedAt = [NSDate date];
     [self readStates];
@@ -296,7 +305,32 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
     [self post];
 }
 
+- (JLSuiteRow *)rowFor:(const std::string &)component {
+    for (JLSuiteRow *row in _rows) {
+        if (row->item.component == component) return row;
+    }
+    return nil;
+}
+
+- (std::vector<SuiteNotes>)notesFor:(JLSuiteRow *)row {
+    return suiteNotes(_releases, row->item.component, parseVersion(suiteUtf8(row.diskVersion)));
+}
+
+- (JLComponentInstaller *)reader {
+    return [self installerFor:SuiteItem{}];
+}
+
 - (void)installSelected {
+    [self install:[_rows filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(JLSuiteRow *row, id) {
+        return row.selected;
+    }]]];
+}
+
+- (void)installOne:(JLSuiteRow *)row {
+    if (row) [self install:@[ row ]];
+}
+
+- (void)install:(NSArray<JLSuiteRow *> *)rows {
     if (_working || _listing) return;
     [self readStates];
     if (_lockHolder) {
@@ -304,8 +338,8 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
         return;
     }
     [_queue removeAllObjects];
-    for (JLSuiteRow *row in _rows) {
-        if (!row.selected || !suiteOffers(row->state)) continue;
+    for (JLSuiteRow *row in rows) {
+        if (!suiteOffers(row->state)) continue;
         row.failure = nil;
         row.queued = YES;
         [_queue addObject:row];
@@ -385,6 +419,15 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
 - (BOOL)isFlipped { return YES; }
 @end
 
+// Shows that a row can be clicked
+@interface JLSuiteRowButton : NSButton
+@end
+@implementation JLSuiteRowButton
+- (void)resetCursorRects {
+    [self addCursorRect:self.bounds cursor:[NSCursor pointingHandCursor]];
+}
+@end
+
 @interface JLSuiteViewController : NSViewController <NSPopoverDelegate>
 @property (nonatomic, weak) NSPopover *popover;
 @end
@@ -396,6 +439,10 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
     NSButton *_install;
     NSButton *_restart;
     NSButton *_link;
+    NSButton *_back;
+    NSTextField *_title;
+    JLSuiteGuide *_guide;
+    std::string _shown;             // the component whose page is open; empty: the list
     NSProgressIndicator *_spinner;
     NSTimer *_poll;
 }
@@ -404,17 +451,19 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
     JLSuiteListView *view = [[JLSuiteListView alloc] initWithFrame:NSMakeRect(0, 0, kSuiteWidth, kSuiteHeader + 80 + kSuiteFooter)];
     self.view = view;
 
-    NSTextField *title = [NSTextField labelWithString:@"Components in this suite"];
-    title.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
-    title.frame = NSMakeRect(kSuiteMargin, 13, 240, 18);
-    [view addSubview:title];
-    _link = [NSButton buttonWithTitle:@"GitHub" target:self action:@selector(openReleases:)];
+    _title = [NSTextField labelWithString:@""];
+    _title.font = [NSFont systemFontOfSize:13 weight:NSFontWeightMedium];
+    [view addSubview:_title];
+    _back = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"chevron.left" accessibilityDescription:@"Back to the list"]
+                               target:self action:@selector(backClicked:)];
+    _back.bordered = NO;
+    _back.toolTip = @"Back to the list";
+    _back.keyEquivalent = @"[";     // Command-[, as in Safari and Finder
+    _back.keyEquivalentModifierMask = NSEventModifierFlagCommand;
+    _back.frame = NSMakeRect(kSuiteMargin - 6, 10, 24, 24);
+    [view addSubview:_back];
+    _link = [NSButton buttonWithTitle:@"" target:self action:@selector(linkClicked:)];
     _link.bordered = NO;
-    _link.toolTip = @"Open the suite's releases on GitHub";
-    _link.attributedTitle = [[NSAttributedString alloc] initWithString:@"GitHub" attributes:@{
-        NSForegroundColorAttributeName: [NSColor linkColor], NSFontAttributeName: [NSFont systemFontOfSize:11] }];
-    [_link sizeToFit];
-    _link.frameOrigin = NSMakePoint(kSuiteWidth - kSuiteMargin - _link.frame.size.width, 13);
     [view addSubview:_link];
 
     _list = [[JLSuiteListView alloc] initWithFrame:NSMakeRect(0, 0, kSuiteWidth, 10)];
@@ -451,6 +500,7 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
 }
 
 - (void)popoverDidClose:(NSNotification *)note {
+    [_guide stop];
     [_poll invalidate];
     _poll = nil;
     [JLSuiteFlow shared].changed = nil;
@@ -468,26 +518,40 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
 - (void)fillList:(JLSuiteFlow *)flow {
     for (NSView *v in _list.subviews.copy) [v removeFromSuperview];
     const CGFloat statusWidth = 140;
+    const CGFloat right = kSuiteWidth - kSuiteMargin - 12;     // the chevrons come after it
     CGFloat y = 0;
     NSInteger index = 0;
     for (JLSuiteRow *row in flow.rows) {
         const BOOL offered = suiteOffers(row->state) && !flow.lockHolder;
         NSString *name = suiteString(row->item.displayName);
-        NSButton *box = [NSButton checkboxWithTitle:name target:self action:@selector(boxClicked:)];
-        box.tag = index++;
+        NSButton *box = [NSButton checkboxWithTitle:@"" target:self action:@selector(boxClicked:)];
+        box.accessibilityLabel = name;
+        box.tag = index;
         // What is installed shows as ticked and fixed
         const BOOL settled = row->state == SuiteState::Installed || row->state == SuiteState::RestartPending;
         box.state = settled || row.selected ? NSControlStateValueOn : NSControlStateValueOff;
         box.enabled = offered && !flow.working;
-        box.frame = NSMakeRect(kSuiteMargin, y + 2, kSuiteWidth - 2 * kSuiteMargin - statusWidth - 6, 18);
+        box.frame = NSMakeRect(kSuiteMargin, y + 2, 18, 18);
         box.toolTip = [row explanation];
         [_list addSubview:box];
+        // The rest of the row opens the component's page
+        JLSuiteRowButton *open = [[JLSuiteRowButton alloc] initWithFrame:NSMakeRect(kSuiteMargin + 20, y, kSuiteWidth - kSuiteMargin - 20, kSuiteRowHeight)];
+        open.title = @"";
+        open.bordered = NO;
+        open.target = self;
+        open.action = @selector(rowClicked:);
+        open.tag = index++;
+        open.toolTip = [row explanation];
+        open.accessibilityLabel = [NSString stringWithFormat:@"About %@", name];
+        NSTextField *label = [self label:name size:13 color:[NSColor labelColor]
+                                   frame:NSMakeRect(kSuiteMargin + 20, y + 2, right - statusWidth - kSuiteMargin - 24, 17)];
+        [_list addSubview:label];
         NSTextField *summary = [self label:suiteString(row->item.summary) size:10 color:[NSColor secondaryLabelColor]
-                                     frame:NSMakeRect(kSuiteMargin + 20, y + 19, kSuiteWidth - 2 * kSuiteMargin - 20, 14)];
+                                     frame:NSMakeRect(kSuiteMargin + 20, y + 19, right - kSuiteMargin - 20, 14)];
         [_list addSubview:summary];
         NSColor *color = row.failure ? [NSColor systemRedColor] : [NSColor secondaryLabelColor];
         NSTextField *status = [self label:[row status] size:11 color:color
-                                    frame:NSMakeRect(kSuiteWidth - kSuiteMargin - statusWidth, y + 4, statusWidth, 15)];
+                                    frame:NSMakeRect(right - statusWidth, y + 4, statusWidth, 15)];
         status.alignment = NSTextAlignmentRight;
         status.toolTip = [row explanation];
         if (row.failure) {
@@ -498,6 +562,12 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
             summary.toolTip = row.failure;
         }
         [_list addSubview:status];
+        NSImageView *chevron = [NSImageView imageViewWithImage:[NSImage imageWithSystemSymbolName:@"chevron.right" accessibilityDescription:nil]];
+        chevron.symbolConfiguration = [NSImageSymbolConfiguration configurationWithPointSize:9 weight:NSFontWeightSemibold];
+        chevron.contentTintColor = [NSColor tertiaryLabelColor];
+        chevron.frame = NSMakeRect(kSuiteWidth - kSuiteMargin - 8, y + 5, 10, 13);
+        [_list addSubview:chevron];
+        [_list addSubview:open];        // on top, so that the whole row is clickable
         y += kSuiteRowHeight;
     }
     [_list setFrameSize:NSMakeSize(kSuiteWidth, std::max<CGFloat>(y, 1))];
@@ -508,9 +578,15 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
     const NSPoint scrolled = _scroll.contentView.bounds.origin;
     [self fillList:flow];
 
+    // A reload may have dropped the component whose page is open
+    JLSuiteRow *shown = _shown.empty() ? nil : [flow rowFor:_shown];
+    if (!shown) _shown.clear();
+    const CGFloat width = shown ? kSuiteGuideWidth : kSuiteWidth;
+    [self updateHeader:shown width:width];
+
     NSUInteger installs = 0, updates = 0;
-    for (JLSuiteRow *row in flow.rows) {
-        if (!row.selected) continue;
+    for (JLSuiteRow *row in shown ? @[ shown ] : flow.rows) {
+        if (!shown && !row.selected) continue;
         if (row->state == SuiteState::Missing) installs++;
         if (row->state == SuiteState::UpdateAvailable) updates++;
     }
@@ -519,10 +595,16 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
     else if (flow.problem) message = flow.problem;
     else if (flow.lockHolder) message = [NSString stringWithFormat:@"%@ is installing a component", flow.lockHolder];
     else if (!flow.working && flow.restartPending) message = @"Restart to load what was installed.";
+    else if (shown && !flow.working) message = [shown status];
     else if (flow.incomplete) message = @"The list may be incomplete; see GitHub.";
 
-    const CGFloat listHeight = flow.rows.count ? std::min(kSuiteListMax, _list.frame.size.height) : 0;
-    const NSSize size = NSMakeSize(kSuiteWidth, kSuiteHeader + listHeight + kSuiteFooter);
+    if (shown && flow.working) message = [shown status];
+    const CGFloat listHeight = shown ? kSuiteListMax
+                               : flow.rows.count ? std::min(kSuiteListMax, _list.frame.size.height) : 0;
+    const NSSize size = NSMakeSize(width, kSuiteHeader + listHeight + kSuiteFooter);
+    _scroll.hidden = shown != nil;
+    _guide.view.hidden = !shown;
+    _guide.view.frame = NSMakeRect(0, kSuiteHeader, width, listHeight);
     _scroll.frame = NSMakeRect(0, kSuiteHeader, kSuiteWidth, listHeight);
     [_scroll.contentView scrollToPoint:scrolled];
     [_scroll reflectScrolledClipView:_scroll.contentView];
@@ -534,10 +616,10 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
     else _install.title = updates ? @"Update" : @"Install";
     _install.enabled = flow.working || (flow.problem && !flow.rows.count) ||
                        (!flow.listing && !flow.lockHolder && installs + updates > 0);
-    _install.hidden = !flow.working && !flow.rows.count && !flow.problem;
+    _install.hidden = (!flow.working && !flow.rows.count && !flow.problem) || (shown && !flow.working && !suiteOffers(shown->state));
     _restart.hidden = !flow.restartPending;
     _restart.enabled = !flow.working && !flow.lockHolder;
-    CGFloat right = kSuiteWidth - kSuiteMargin;        // of the bezels, which may sit inside their frames
+    CGFloat right = width - kSuiteMargin;              // of the bezels, which may sit inside their frames
     const CGFloat top = kSuiteHeader + listHeight + 9;
     for (NSButton *button in @[ _install, _restart ]) {
         if (button.hidden) continue;
@@ -547,7 +629,7 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
         button.frameOrigin = NSMakePoint(x, top);
         right = x + inset.left - 8;
     }
-    const BOOL busy = flow.listing || flow.working;
+    const BOOL busy = flow.listing || flow.working || (shown && _guide.loading);
     if (busy) [_spinner startAnimation:nil];
     else [_spinner stopAnimation:nil];
     _spinner.frameOrigin = NSMakePoint(kSuiteMargin, top + 7);
@@ -584,6 +666,7 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
     JLSuiteFlow *flow = [JLSuiteFlow shared];
     if (flow.working) [flow cancel];
     else if (flow.problem && !flow.rows.count) [flow reload];
+    else if (!_shown.empty()) [flow installOne:[flow rowFor:_shown]];
     else [flow installSelected];
 }
 
@@ -591,8 +674,52 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
     [[JLSuiteFlow shared] restart];
 }
 
-- (void)openReleases:(id)sender {
-    NSString *url = [NSString stringWithFormat:@"https://github.com/%@/releases", kSuiteRepository];
+- (void)updateHeader:(JLSuiteRow *)shown width:(CGFloat)width {
+    NSString *title = @"Components in this suite", *link = @"GitHub", *tip = @"Open the suite's releases on GitHub";
+    if (shown) {
+        const KnownComponent *known = knownComponent(shown->item.component);
+        title = suiteString(shown->item.displayName);
+        link = known && *known->page ? @"Website" : nil;
+        tip = @"Open its page on the suite's website";
+    }
+    _back.hidden = !shown;
+    _title.stringValue = title;
+    _title.frame = NSMakeRect(shown ? kSuiteMargin + 20 : kSuiteMargin, 13, width - 2 * kSuiteMargin - 90, 18);
+    _link.hidden = !link;
+    _link.toolTip = tip;
+    _link.attributedTitle = [[NSAttributedString alloc] initWithString:link ?: @"" attributes:@{
+        NSForegroundColorAttributeName: [NSColor linkColor], NSFontAttributeName: [NSFont systemFontOfSize:11] }];
+    [_link sizeToFit];
+    _link.frameOrigin = NSMakePoint(width - kSuiteMargin - _link.frame.size.width, 13);
+}
+
+- (void)rowClicked:(NSButton *)sender {
+    JLSuiteFlow *flow = [JLSuiteFlow shared];
+    if (sender.tag < 0 || static_cast<NSUInteger>(sender.tag) >= flow.rows.count) return;
+    JLSuiteRow *row = flow.rows[sender.tag];
+    if (!_guide) {
+        _guide = [[JLSuiteGuide alloc] initWithWidth:kSuiteGuideWidth];
+        __weak JLSuiteViewController *weakSelf = self;
+        _guide.changed = ^{ [weakSelf update]; };
+        [self.view addSubview:_guide.view];
+    }
+    _shown = row->item.component;
+    [_guide show:row->item notes:[flow notesFor:row] update:row->state == SuiteState::UpdateAvailable
+          reader:[flow reader] repository:kSuiteRepository];
+    // After the click is done: update replaces the button being clicked
+    dispatch_async(dispatch_get_main_queue(), ^{ [self update]; });
+}
+
+- (void)backClicked:(id)sender {
+    [_guide stop];
+    _shown.clear();
+    [self update];
+}
+
+- (void)linkClicked:(id)sender {
+    const KnownComponent *known = _shown.empty() ? nullptr : knownComponent(_shown);
+    NSString *url = known ? [NSString stringWithFormat:@"%@#%s", kSuiteWebsite, known->page]
+                          : [NSString stringWithFormat:@"https://github.com/%@/releases", kSuiteRepository];
     [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:url]];
 }
 

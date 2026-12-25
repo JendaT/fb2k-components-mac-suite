@@ -84,6 +84,7 @@ struct Asset {
 struct Release {
     std::string tag;
     std::string title;              // "BPM Analyzer v0.1.0"
+    std::string notes;              // Markdown
     bool draft = false;
     bool prerelease = false;
     std::vector<Asset> assets;

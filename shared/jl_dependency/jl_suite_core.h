@@ -38,30 +38,50 @@ struct KnownComponent {
     const char *component;
     const char *displayName;
     const char *summary;
+    const char *guide;              // its guide in docs/, also when it is still to be written
+    const char *page;               // its page on the suite's website; "" when it has none
 };
 
-// Names and descriptions only: whether a component is offered is up to the
+// Names, descriptions and guides only: whether a component is offered is up to the
 // release list. A component missing here shows its release's title.
 inline const std::vector<KnownComponent> &knownComponents() {
     static const std::vector<KnownComponent> known = {
-        { "foo_jl_album_art", "Album Art", "Artwork panel with every cover type" },
-        { "foo_jl_biography", "Biography", "Artist biography panel" },
-        { "foo_jl_bpm", "BPM Analyzer", "Tempo and beat grid analysis, BPM tagging" },
-        { "foo_jl_cloud_streamer", "Cloud Streamer", "Plays Mixcloud and SoundCloud links" },
-        { "foo_jl_effects_dsp", "Effects DSP", "Echo, reverb and other DSP effects" },
-        { "foo_jl_intake", "Intake", "Files new music into the library" },
-        { "foo_jl_levelmeter", "Level Meter", "Peak, RMS, loudness and VU meters" },
-        { "foo_jl_playback_controls", "Playback Controls", "Transport, volume and track info" },
-        { "foo_jl_plorg", "Playlist Organizer", "Playlists in a tree of folders" },
-        { "foo_jl_queue_manager", "Queue Manager", "The playback queue as a panel" },
-        { "foo_jl_scrobble", "Last.fm Scrobbler", "Scrobbles to Last.fm" },
-        { "foo_jl_shell", "JL Shell", "Alternative main window (experimental)" },
-        { "foo_jl_simplaylist", "SimPlaylist", "Playlist view with album grouping" },
-        { "foo_jl_spectrogram", "Spectrogram", "Scrolling spectrogram" },
-        { "foo_jl_spectrum", "Spectrum Analyzer", "Real-time spectrum" },
-        { "foo_jl_tidal", "Tidal Integration", "Plays TIDAL tracks" },
-        { "foo_jl_vectorscope", "Vectorscope", "Stereo image and correlation" },
-        { "foo_jl_wave_seekbar", "Waveform Seekbar", "Seek in the track's waveform" },
+        { "foo_jl_album_art", "Album Art", "Artwork panel with every cover type",
+          "albumart.md", "albumart" },
+        { "foo_jl_biography", "Biography", "Artist biography panel",
+          "biography.md", "biography" },
+        { "foo_jl_bpm", "BPM Analyzer", "Tempo and beat grid analysis, BPM tagging",
+          "bpm.md", "bpm" },
+        { "foo_jl_cloud_streamer", "Cloud Streamer", "Plays Mixcloud and SoundCloud links",
+          "cloud_streamer.md", "" },
+        { "foo_jl_effects_dsp", "Effects DSP", "Echo, reverb and other DSP effects",
+          "effects_dsp.md", "effects_dsp" },
+        { "foo_jl_intake", "Intake", "Files new music into the library",
+          "intake.md", "" },
+        { "foo_jl_levelmeter", "Level Meter", "Peak, RMS, loudness and VU meters",
+          "levelmeter.md", "levelmeter" },
+        { "foo_jl_playback_controls", "Playback Controls", "Transport, volume and track info",
+          "playback_controls.md", "playback-controls" },
+        { "foo_jl_plorg", "Playlist Organizer", "Playlists in a tree of folders",
+          "plorg.md", "plorg" },
+        { "foo_jl_queue_manager", "Queue Manager", "The playback queue as a panel",
+          "queuemanager.md", "queuemanager" },
+        { "foo_jl_scrobble", "Last.fm Scrobbler", "Scrobbles to Last.fm",
+          "scrobbler.md", "scrobble" },
+        { "foo_jl_shell", "JL Shell", "Alternative main window (experimental)",
+          "shell.md", "shell" },
+        { "foo_jl_simplaylist", "SimPlaylist", "Playlist view with album grouping",
+          "simplaylist.md", "simplaylist" },
+        { "foo_jl_spectrogram", "Spectrogram", "Scrolling spectrogram",
+          "spectrogram.md", "spectrogram" },
+        { "foo_jl_spectrum", "Spectrum Analyzer", "Real-time spectrum",
+          "spectrum.md", "spectrum" },
+        { "foo_jl_tidal", "Tidal Integration", "Plays TIDAL tracks",
+          "tidal.md", "tidal" },
+        { "foo_jl_vectorscope", "Vectorscope", "Stereo image and correlation",
+          "vectorscope.md", "vectorscope" },
+        { "foo_jl_wave_seekbar", "Waveform Seekbar", "Seek in the track's waveform",
+          "waveform.md", "waveform" },
     };
     return known;
 }
@@ -146,6 +166,50 @@ inline std::vector<SuiteItem> suiteItems(const std::vector<Release> &releases, c
         return lower(a.displayName) < lower(b.displayName);
     });
     return items;
+}
+
+inline const KnownComponent *knownComponent(const std::string &id) {
+    for (const KnownComponent &k : knownComponents()) {
+        if (id == k.component) return &k;
+    }
+    return nullptr;
+}
+
+// The guide's file in docs/; by the component's own name when this build
+// does not know it
+inline std::string guideFile(const std::string &id) {
+    if (const KnownComponent *k = knownComponent(id)) return k->guide;
+    const std::string head = "foo_jl_";
+    return componentFromAsset(id + ".fb2k-component").empty() ? "" : id.substr(head.size()) + ".md";
+}
+
+struct SuiteNotes {
+    Version version;
+    std::string markdown;
+};
+
+// What a component's releases say, newest first: those after `installed`,
+// or the newest alone when nothing is installed or nothing is newer
+inline std::vector<SuiteNotes> suiteNotes(const std::vector<Release> &releases, const std::string &component,
+                                          const Version &installed) {
+    std::vector<SuiteNotes> all;
+    for (const Release &r : releases) {
+        if (r.draft || r.prerelease) continue;
+        const Version v = versionFromTag(r.tag);
+        if (!v.valid) continue;
+        for (const Asset &a : r.assets) {
+            if (componentFromAsset(a.name) != component) continue;
+            all.push_back({ v, r.notes });
+            break;
+        }
+    }
+    std::stable_sort(all.begin(), all.end(), [](const SuiteNotes &a, const SuiteNotes &b) {
+        return compare(a.version, b.version) > 0;
+    });
+    size_t count = 0;
+    while (installed.valid && count < all.size() && compare(all[count].version, installed) > 0) count++;
+    all.resize(std::min(all.size(), std::max<size_t>(count, 1)));
+    return all;
 }
 
 // ---------------------------------------------------------------------------
