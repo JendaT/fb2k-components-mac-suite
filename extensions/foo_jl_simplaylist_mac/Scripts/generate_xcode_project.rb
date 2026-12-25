@@ -16,6 +16,10 @@ PROJECT_NAME = "foo_jl_simplaylist"
 BUNDLE_ID = "com.foobar2000.foo-jl-simplaylist"
 SDK_PATH = Fb2kSdk.path
 
+# Core's names are hidden, but not this component's own functions that take core's types. Only what mentions jl:: is left
+# out: the SDK's type info has to stay visible, as exceptions cross bundles.
+UNEXPORTED_CORE = "-Wl,-unexported_symbol,__Z*N2jl*"
+
 # Compiled only by Scripts/build_probe.sh, whose xcconfig clears this setting.
 # An #if around the whole file isn't enough to keep a normal build unchanged: the
 # prefix header alone gives a translation unit a static initializer from the SDK.
@@ -548,6 +552,7 @@ pbxproj_content += <<~PBXPROJ
 					"$(PROJECT_DIR)/#{SDK_PATH}/foobar2000/shared/build/Release",
 					"$(PROJECT_DIR)/#{SDK_PATH}/pfc/build/Release",
 				);
+				OTHER_LDFLAGS = "#{UNEXPORTED_CORE}";
 			};
 			name = Debug;
 		};
@@ -582,6 +587,7 @@ pbxproj_content += <<~PBXPROJ
 					"$(PROJECT_DIR)/#{SDK_PATH}/foobar2000/shared/build/Release",
 					"$(PROJECT_DIR)/#{SDK_PATH}/pfc/build/Release",
 				);
+				OTHER_LDFLAGS = "#{UNEXPORTED_CORE}";
 			};
 			name = Release;
 		};
