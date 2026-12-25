@@ -51,4 +51,4 @@ heading	Album	off	Ambient	99	00000001	12		Album  Ambient	5 semibold 12 text|9 re
 heading		75		0	0	13		  \xE2\x80\xA2  1:15	9 digits 12 metadata	
 heading	Album	75	x	7	0	9		Album  \xE2\x80\xA2  1:15  \xE2\x9C\x93 x	5 semibold 9 text|9 digits 10 metadata|5 regular 9 secondary	
 heading	Album	75		0	0	11		Album  \xE2\x80\xA2  1:15	5 semibold 11 text|9 digits 10 metadata	
-heading	\xEF\xBB\xBFMarked	75	\xEF\xBB\xBFx	1	0	13		\xEF\xBB\xBFMarked  \xE2\x80\xA2  1:15  \xE2\x97\x8B x	7 semibold 13 text|9 digits 12 metadata|5 regular 13 secondary	
+heading	\xEF\xBB\xBFMarked	75	x	1	0	13		\xEF\xBB\xBFMarked  \xE2\x80\xA2  1:15  \xE2\x97\x8B x	7 semibold 13 text|9 digits 12 metadata|5 regular 13 secondary	
