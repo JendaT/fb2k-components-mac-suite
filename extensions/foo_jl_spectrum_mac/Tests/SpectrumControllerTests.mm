@@ -7,7 +7,7 @@
 //  the recorded text (core/spectrum/tests/fixtures/session.txt), its menu, its
 //  frame, and what it does at quit.
 //
-// TEST_DEPS: ../../core/spectrum/fb2k/SpectrumSource.cpp ../../shared/mac/MacBridge.mm
+// TEST_DEPS: ../../core/spectrum/fb2k/SpectrumSource.cpp ../../core/spectrum/fb2k/SpectrumHost.cpp ../../shared/mac/MacBridge.mm
 // TEST_LIBS: -framework Cocoa -framework QuartzCore
 
 #import <Cocoa/Cocoa.h>

@@ -8,35 +8,23 @@
 #include "Bridge.h"
 #include "../Integration/SpectrumServices.h"
 #include "spectrum/HostPresentation.h"
-#include "spectrum/SpectrumEngine.h"
-#include "spectrum/fb2k/SpectrumIds.h"
+#include "spectrum/PanelMenu.h"
+#include "spectrum/SpectrumSession.h"
+#include "spectrum/fb2k/SpectrumHost.h"
 #include "spectrum/fb2k/SpectrumSource.h"
-#include <memory>
-#include <vector>
-#include <mutex>
-#include <atomic>
-#include <algorithm>
 #include <Carbon/Carbon.h>  // kVK_Escape
 #import <QuartzCore/QuartzCore.h>
 
 @interface SpectrumController () {
-    std::unique_ptr<jl::spectrum::SpectrumEngine> _engine;
-    jl::spectrum::EngineSettings _settings;  // last applied, for view-sized bar count updates
-    bool _autoBars;             // bar count follows the view size ("Auto" bars, or Curve mode)
+    std::unique_ptr<jl::spectrum::SpectrumSession> _session;
     jl::SettingsChanged::Token _settingsChanged;
+    jl::spectrum::QuitHook _quitHook;
     id _displayLink;            // CADisplayLink (macOS 14+); otherwise _timer drives ticks
     NSTimer *_timer;
-    CFTimeInterval _lastTick;   // time of the previous tick, 0 before the first
     NSVisualEffectView *_glassEffectView;
     // From the host's parameters at init; never saved, never changed by a
     // settings reload. Classic unless JL Shell hosts the panel.
     jl::spectrum::SlotPresentation _presentation;
-    // The "first live frame" console line: when the panel was last shown and
-    // whether playback was running then.
-    CFTimeInterval _timerStartedAt;  // startTimer's time, until the first tick
-    CFTimeInterval _shownAt;         // 0 once a live frame came, or not shown
-    BOOL _shownPlaying;
-    BOOL _visibleTicking;            // the previous tick drew (shown, uncovered)
 }
 @property (nonatomic, readwrite) SpectrumView *spectrumView;
 - (void)shutdownForQuit;
@@ -56,50 +44,6 @@ API_AVAILABLE(macos(14.0))
     [self.controller displayLinkFired:link];
 }
 @end
-
-// Registry of live controllers so we can release visualisation streams before
-// the core tears down the vis backend at quit. Holding an open stream during
-// component shutdown triggers exception_service_not_found.
-namespace {
-    std::mutex g_controllersMutex;
-    std::vector<__weak SpectrumController*> g_controllers;
-    std::atomic<bool> g_shutdown{false};
-
-    void registerController(SpectrumController* c) {
-        std::lock_guard<std::mutex> lock(g_controllersMutex);
-        g_controllers.push_back(c);
-    }
-    void unregisterController(SpectrumController* c) {
-        std::lock_guard<std::mutex> lock(g_controllersMutex);
-        g_controllers.erase(std::remove_if(g_controllers.begin(), g_controllers.end(),
-            [c](__weak SpectrumController* w){ return w == nil || w == c; }),
-            g_controllers.end());
-    }
-}
-
-// Whether a track is playing and not paused, for the "first live frame" line.
-static bool isPlaybackRunning() {
-    try {
-        auto pc = playback_control::get();
-        return pc.is_valid() && pc->is_playing() && !pc->is_paused();
-    } catch (...) {
-        return false;
-    }
-}
-
-// Release streams and stop timers before the service system shuts down.
-class spectrum_initquit : public initquit {
-public:
-    void on_quit() override {
-        g_shutdown.store(true);
-        std::lock_guard<std::mutex> lock(g_controllersMutex);
-        for (__weak SpectrumController* w : g_controllers) {
-            SpectrumController* c = w;
-            if (c) [c shutdownForQuit];
-        }
-    }
-};
-FB2K_SERVICE_FACTORY(spectrum_initquit);
 
 #pragma mark - Full-screen window
 
@@ -146,7 +90,7 @@ namespace {
 - (instancetype)initWithParameters:(NSDictionary *)parameters {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _engine = std::make_unique<jl::spectrum::SpectrumEngine>(std::make_unique<jl::spectrum::SpectrumSource>(), spectrumServices().clock);
+        _session = std::make_unique<jl::spectrum::SpectrumSession>(std::make_unique<jl::spectrum::SpectrumSource>(), spectrumServices().clock);
         _presentation = jl::spectrum::presentationFor(jl::hostSlot(jl::hostParameters(parameters)));
     }
     return self;
@@ -202,7 +146,7 @@ namespace {
         [weakSelf applySettings];
     });
 
-    registerController(self);
+    _quitHook = jl::spectrum::QuitHook([weakSelf] { [weakSelf shutdownForQuit]; });
 
     // Start now as well: appearance callbacks are not guaranteed for a view
     // hosted inside the foobar2000 layout. Ticks guard on window visibility.
@@ -215,36 +159,30 @@ namespace {
 }
 
 // Hidden (a page or tab switch, a folded pane) or the window ordered out:
-// stop drawing and clear what is shown, but keep the stream. A new stream has
-// no audio for the first seconds of playback (core/spectrum/SpectrumEngine.h), which was
-// the delay before the bars moved each time the panel was shown again.
+// stop drawing and clear what is shown, but keep the stream.
 - (void)viewDidDisappear {
     [super viewDidDisappear];
     [self stopTimer];
-    _engine->reset();
+    _session->clear();
     [self.spectrumView clearBars];
 }
 
 - (void)shutdownForQuit {
     [self stopTimer];
-    if (_engine) _engine->suspend();
+    _session->close();
 }
 
 - (void)dealloc {
     [self stopTimer];
-    unregisterController(self);
 }
 
 #pragma mark - Settings
 
 - (void)applySettings {
-    jl::SettingsStore &store = *spectrumServices().settings;
     // The view caches orientation and margins that the "Auto" bar count
     // depends on, so it reloads first.
     [self.spectrumView reloadSettings];
-    _autoBars = jl::spectrum::getDisplaySettings(store).autoBars;
-    _settings = jl::spectrum::getEngineSettings(store, (int)[self.spectrumView autoBarCount]);
-    _engine->configure(_settings);
+    _session->apply(*spectrumServices().settings, (int)[self.spectrumView autoBarCount]);
 
     [self updateColorMode];
     [self updateGlassBackground];
@@ -286,15 +224,10 @@ namespace {
 
 #pragma mark - Timer
 
-// Shortest time between ticks. On fast displays this takes every second (or
-// third) refresh, an even cadence of 60-90 fps instead of drawing at up to 240 Hz.
-static const CFTimeInterval kMinTickInterval = 0.0105;
-
 - (void)startTimer {
     [self stopTimer];
-    if (g_shutdown.load()) return;
-    _lastTick = 0;
-    _timerStartedAt = CACurrentMediaTime();
+    if (jl::spectrum::quitting()) return;
+    _session->start(CACurrentMediaTime());
 
     // A display link fires in step with the screen's refresh, so each displayed
     // frame carries exactly one update. A free-running timer drifts against the
@@ -329,107 +262,64 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
     _displayLink = nil;
     [_timer invalidate];
     _timer = nil;
-    _visibleTicking = NO;
-    _timerStartedAt = 0;
-    _shownAt = 0;
+    _session->stop();
 }
 
 - (void)displayLinkFired:(CADisplayLink *)link {
-    const CFTimeInterval now = link.timestamp;
-    if (_lastTick > 0 && now - _lastTick < kMinTickInterval) return;
-    [self tickAt:now];
+    if (_session->isDue(link.timestamp)) [self tickAt:link.timestamp];
 }
 
 - (void)tickAt:(CFTimeInterval)now {
     @autoreleasepool {
-        if (g_shutdown.load()) { [self stopTimer]; return; }
-        const double dt = _lastTick > 0 ? now - _lastTick : 1.0 / 60.0;
-        _lastTick = now;
+        if (jl::spectrum::quitting()) { [self stopTimer]; return; }
         JLPixelSnapContent(self.view, self.spectrumView);
 
-        NSWindow *window = self.view.window;
         // Skip fully covered windows, e.g. the panel while full screen is up.
-        if (!window || self.view.isHiddenOrHasHiddenAncestor ||
-            !(window.occlusionState & NSWindowOcclusionStateVisible)) {
-            _visibleTicking = NO;
-            _timerStartedAt = 0;
-            _shownAt = 0;
-            return;
-        }
-        if (!_visibleTicking) {
-            _visibleTicking = YES;
-            _shownAt = _timerStartedAt > 0 ? _timerStartedAt : now;
-            _timerStartedAt = 0;
-            _shownPlaying = isPlaybackRunning();
-        }
-
-        bool live = _engine->tick(dt);
-        if (live && _shownAt > 0) {
-            // The panel keeps its stream through a hide, so it starts at once
-            // and should not log this. The full-screen window's controller
-            // creates its own stream when its view enters that window, and a
-            // new stream waits about one output buffer for audio, so a
-            // full-screen open during playback is expected to log it.
-            const double ms = (now - _shownAt) * 1000.0;
-            if (_shownPlaying && ms > 250.0) {
-                FB2K_console_formatter() << "[Spectrum] first live frame " << (int)ms << " ms after shown";
-            }
-            _shownAt = 0;
-        }
-        self.spectrumView.playing = live;
-        if (live) [self.spectrumView setSampleRate:_engine->sampleRate()];
-
-        // Redraw while there is live audio or bars/peaks are still settling.
-        if (live || _engine->isActive()) {
-            const auto &bars = _engine->bars();
-            const auto &shadow = _engine->shadow();
-            const auto &peaks = _engine->peaks();
-            const auto &side = _engine->side();
-            [self.spectrumView setBarsData:bars.data()
-                                    shadow:shadow.data()
-                                     peaks:peaks.data()
-                                      side:(side.size() == bars.size() ? side.data() : nullptr)
-                                     count:(NSInteger)bars.size()];
-        }
+        NSWindow *window = self.view.window;
+        const bool visible = window && !self.view.isHiddenOrHasHiddenAncestor && (window.occlusionState & NSWindowOcclusionStateVisible);
+        const auto frame = _session->frame(now, visible, jl::spectrum::isPlaying);
+        if (frame.lateBy) jl::spectrum::noteLateStart(*frame.lateBy);
+        if (frame.live) [self.spectrumView setSampleRate:_session->sampleRate()];
+        if (!frame.changed) return;
+        const auto &side = _session->side();
+        [self.spectrumView setBarsData:_session->bars().data()
+                                shadow:_session->shadow().data()
+                                 peaks:_session->peaks().data()
+                                  side:side.empty() ? nullptr : side.data()
+                                 count:(NSInteger)_session->bars().size()];
     }
 }
 
 #pragma mark - SpectrumViewDelegate
 
 - (void)spectrumView:(SpectrumView *)view autoBarCountChanged:(NSInteger)count {
-    if (!_autoBars || count == _settings.barCount) return;
-    _settings.barCount = (int)count;
-    _engine->configure(_settings);
+    _session->setFittingBars((int)count);
 }
 
 - (void)spectrumViewRequestsContextMenu:(SpectrumView *)view atPoint:(NSPoint)point {
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Spectrum Analyzer"];
-    NSMenuItem *fullScreen = [[NSMenuItem alloc] initWithTitle:g_fullScreenWindow ? @"Exit Full Screen" : @"Full Screen"
-                                                        action:@selector(menuToggleFullScreen:)
-                                                 keyEquivalent:@""];
-    fullScreen.target = self;
-    [menu addItem:fullScreen];
-    [menu addItem:[NSMenuItem separatorItem]];
-    NSMenuItem *prefs = [[NSMenuItem alloc] initWithTitle:@"Preferences..."
-                                                   action:@selector(menuShowPreferences:)
-                                            keyEquivalent:@""];
-    prefs.target = self;
-    [menu addItem:prefs];
+    __weak typeof(self) weakSelf = self;
+    NSMenu *menu = jl::menu(jl::spectrum::panelMenu(g_fullScreenWindow != nil), [weakSelf](int command) { [weakSelf runCommand:command]; });
+    menu.title = @"Spectrum Analyzer";
     [menu popUpMenuPositioningItem:nil atLocation:point inView:view];
+}
+
+- (void)runCommand:(int)command {
+    switch (command) {
+        case jl::spectrum::CommandFullScreen:  [self toggleFullScreen]; break;
+        case jl::spectrum::CommandPreferences: jl::spectrum::showPreferencesPage(); break;
+    }
 }
 
 - (void)spectrumViewDidMoveToWindow:(SpectrumView *)view {
     // At quit on_quit has released the streams; creating one now would throw
     // exception_service_not_found when the core tears down.
-    if (g_shutdown.load()) { [self stopTimer]; return; }
+    if (jl::spectrum::quitting()) { [self stopTimer]; return; }
     if (view.window) {
-        // Hidden or not: by the time a hidden page or folded pane is shown,
-        // the stream has its audio.
-        _engine->ensureStream();
+        _session->open();
         if (!view.isHiddenOrHasHiddenAncestor) [self startTimer];
     } else {
         [self stopTimer];
-        _engine->suspend();
+        _session->close();
         [view clearBars];
     }
 }
@@ -437,7 +327,7 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
 // viewDidAppear starts the timer too; this covers a panel that was hidden
 // when it entered the window, should the host not send appearance callbacks.
 - (void)spectrumViewDidUnhide:(SpectrumView *)view {
-    if (g_shutdown.load() || _displayLink || _timer) return;
+    if (jl::spectrum::quitting() || _displayLink || _timer) return;
     if (!view.window || view.isHiddenOrHasHiddenAncestor) return;
     [self startTimer];
 }
@@ -446,15 +336,11 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
     [self toggleFullScreen];
 }
 
-- (void)menuToggleFullScreen:(NSMenuItem *)sender {
-    [self toggleFullScreen];
-}
-
 // From the panel this opens the full-screen window; from inside it (or while
 // one is already open) it exits.
 - (void)toggleFullScreen {
     if (g_fullScreenWindow) { [g_fullScreenWindow exitFullScreen]; return; }
-    if (g_shutdown.load()) return;
+    if (jl::spectrum::quitting()) return;
 
     NSScreen *screen = self.view.window.screen ?: NSScreen.mainScreen;
     const NSRect frame = screen.visibleFrame;
@@ -491,17 +377,6 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
     g_fullScreenWindow = w;
     [w makeKeyAndOrderFront:nil];
     [w toggleFullScreen:nil];
-}
-
-- (void)menuShowPreferences:(NSMenuItem *)sender {
-    @try {
-        auto uiControl = ui_control::get();
-        if (uiControl.is_valid()) {
-            uiControl->show_preferences(jl::spectrum::guid_preferences_page);
-        }
-    } @catch (...) {
-        console::error("[Spectrum] Failed to open preferences");
-    }
 }
 
 @end
