@@ -11,6 +11,8 @@
 #import "TestHarness.h"
 #import "../src/Core/TrackMetadata.h"
 
+#include <initializer_list>
+
 static TrackMetadata *MakeMetadata(NSString *artist, NSString *albumArtist,
                                    NSString *album, NSString *path) {
     return [[TrackMetadata alloc] initWithArtist:artist
@@ -64,6 +66,44 @@ static void testFolderURL(void) {
     CHECK_NIL(stream.folderURL, "stream has no folderURL");
 }
 
+// What the panel, the save dialog and the embedding get of a location: the
+// file's path, its extension and its folder. NSURL gives a path decomposed.
+static void testLocations(void) {
+    TEST_CONTEXT("locations");
+
+    struct Case { const char *location, *file, *extension, *folder; };
+    const Case cases[] = {
+        {"file:///Music/a b/x.wav", "/Music/a b/x.wav", "wav", "/Music/a b"},
+        {"FILE:///Music/x.WaV", "/Music/x.WaV", "WaV", "/Music"},
+        {"/Music/x.mp3", "/Music/x.mp3", "mp3", "/Music"},
+        {"/x.mp3", "/x.mp3", "mp3", "/"},
+        {"file:///Music/noext", "/Music/noext", "", "/Music"},
+        {"file:///Music/.wav", "/Music/.wav", "", "/Music"},
+        {"file:///Music/x.", "/Music/x.", "", "/Music"},
+        {"file:///Music/a.b/x", "/Music/a.b/x", "", "/Music/a.b"},
+        {"file:///Music/x.tar.wav", "/Music/x.tar.wav", "wav", "/Music"},
+        {"file:///Music/x.w av", "/Music/x.w av", "", "/Music"},
+        {"file:///Music/a#b?c.wav", "/Music/a#b?c.wav", "wav", "/Music"},
+        {"file:///Music/100%25/x.wav", "/Music/100%25/x.wav", "wav", "/Music/100%25"},
+        {"file:///Music/../a/x.wav", "/Music/../a/x.wav", "wav", "/Music/../a"},
+        {"file:///Music/\xC3\xA9/x.mp3", "/Music/e\xCC\x81/x.mp3", "mp3", "/Music/e\xCC\x81"},
+    };
+    for (const Case &c : cases) {
+        TrackMetadata *meta = MakeMetadata(@"Artist", @"", @"Album", @(c.location));
+        CHECK_STR_EQ(meta.fileURL.path, @(c.file), c.location);
+        CHECK_STR_EQ(meta.fileURL.pathExtension, @(c.extension), c.location);
+        CHECK_STR_EQ(meta.folderURL.path, @(c.folder), c.location);
+    }
+
+    // mac-volume:// is how foobar2000 stores files on external and network
+    // volumes: they count as streams here, so nothing can be saved beside them.
+    for (const char *location : {"mac-volume://ABC/x.mp3", "file-relative://x.mp3", "file:/Music/x.mp3", "://x",
+                                 "/Music/a://b.mp3", "unpack://zip|5|file:///a.zip|x.mp3", " file:///Music/x.mp3",
+                                 "file://relative.mp3"}) {
+        CHECK_NIL([TrackMetadata fileURLFromFB2KPath:@(location)], location);
+    }
+}
+
 static void testSearchability(void) {
     TEST_CONTEXT("searchability");
 
@@ -100,6 +140,7 @@ int main(void) {
     @autoreleasepool {
         testFileURLParsing();
         testFolderURL();
+        testLocations();
         testSearchability();
         testAlbumArtistFallback();
         testMusicBrainzIDs();

@@ -85,12 +85,47 @@ static void testHashCopy(void) {
     CHECK_EQ(hashed.artworkType, original.artworkType, "type preserved");
 }
 
+static void testResolutions(void) {
+    TEST_CONTEXT("resolutions");
+
+    struct Case { double width, height; NSString *expected; };
+    const Case cases[] = {{0, 5, @"0x5"},         {0.5, 1.5, @"0x2"},   {2.5, 3.5, @"2x4"},
+                          {1e7, 1, @"10000000x1"}, {-0.0, 0, @"Unknown"}, {600.4, 600.6, @"600x601"}};
+    for (const Case &c : cases) {
+        ArtworkResult *result = [[ArtworkResult alloc] initWithSourceIdentifier:@"test"
+                                                                     sourceName:@"Test"
+                                                                   thumbnailURL:[NSURL URLWithString:@"https://x/t.jpg"]
+                                                              fullResolutionURL:[NSURL URLWithString:@"https://x/f.jpg"]
+                                                                     resolution:CGSizeMake(c.width, c.height)
+                                                                    artworkType:RemoteArtworkTypeOther];
+        CHECK_STR_EQ(result.resolutionDescription, c.expected, "rounded to whole numbers");
+    }
+}
+
+// A server's link that is no URL gives nil, and such a result equals no other,
+// not even itself; an empty link is a URL.
+static void testMissingURL(void) {
+    TEST_CONTEXT("missing URL");
+    NSString *noLink = @" https://a/full.jpg";
+    CHECK_NIL([NSURL URLWithString:noLink], "no URL");
+    ArtworkResult *a = MakeResult(noLink, nil);
+    CHECK_NIL(a.fullResolutionURL, "kept as nil");
+    CHECK_FALSE([a isEqual:a], "equals nothing");
+    CHECK_FALSE([a isEqual:MakeResult(noLink, nil)], "not another one either");
+    CHECK_TRUE([MakeResult(noLink, @"00") isEqual:MakeResult(@"https://a/f.jpg", @"00")], "unless the hashes say so");
+    CHECK_TRUE([MakeResult(@"", nil) isEqual:MakeResult(@"", nil)], "an empty one is a URL");
+    CHECK_STR_EQ(MakeResult(@"https://a/\u00E9 [1].jpg", nil).fullResolutionURL.absoluteString,
+                 @"https://a/%C3%A9%20%5B1%5D.jpg", "encoded");
+}
+
 int main(void) {
     @autoreleasepool {
         testImageHash();
         testEquality();
         testDescriptions();
         testHashCopy();
+        testResolutions();
+        testMissingURL();
     }
     return test_summary("ArtworkResultTests");
 }
