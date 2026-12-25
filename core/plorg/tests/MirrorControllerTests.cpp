@@ -13,6 +13,7 @@
 
 using namespace jl::plorg;
 using namespace std::chrono_literals;
+using jl::path::Style;
 
 namespace {
 
@@ -78,6 +79,32 @@ TEST(scansEveryQuarterOfAnHourWhileConnected) {
     CHECK(s.state() == MirrorState::NotConnected && !s.snapshots->current()->index);
     s.executor->advance(60min);
     CHECK_EQ(s.walks, 2);
+}
+
+// The system may put the scans together with other work, to save power.
+TEST(scanMayBeAMinuteLate) {
+    struct Timers final : jl::Executor {
+        std::shared_ptr<jl::ManualExecutor> base;
+        jl::Millis interval{}, tolerance{};
+        bool onMain() const override { return base->onMain(); }
+        void postMain(jl::Task t) override { base->postMain(std::move(t)); }
+        void post(jl::Priority p, jl::Task t) override { base->post(p, std::move(t)); }
+        std::shared_ptr<jl::Lane> makeLane(std::string name, jl::Priority p, int width) override { return base->makeLane(std::move(name), p, width); }
+        jl::TimerToken after(jl::Millis delay, jl::Task t, jl::WhileTracking w) override { return base->after(delay, std::move(t), w); }
+        jl::TimerToken every(jl::Millis i, jl::Millis late, jl::Task t, jl::WhileTracking w) override {
+            interval = i;
+            tolerance = late;
+            return base->every(i, late, std::move(t), w);
+        }
+        jl::TimerToken atWall(jl::WallTime when, jl::Task t) override { return base->atWall(when, std::move(t)); }
+        void parallelFor(std::size_t n, const std::function<void(std::size_t)> &body) override { base->parallelFor(n, body); }
+    };
+    Setup s;
+    const auto timers = std::make_shared<Timers>();
+    timers->base = s.executor;
+    MirrorController mirror({s.host, s.snapshots, s.settings, s.log, timers, s.clock, "/Users/u", Style::Posix});
+    mirror.start();
+    CHECK(timers->interval == 15min && timers->tolerance == 1min);
 }
 
 TEST(requestsDuringAScanBecomeOne) {
@@ -181,7 +208,50 @@ TEST(controllerMayGoDuringAScan) {
 }
 
 TEST(shareFolderSetting) {
-    CHECK(isValidShareFolder("", "/Users/u") && isValidShareFolder(" \n", "/Users/u"));
-    CHECK(isValidShareFolder(" ~/Share ", "/Users/u") && isValidShareFolder("/a", ""));
-    CHECK(!isValidShareFolder("relative", "/Users/u") && !isValidShareFolder("/", "/Users/u"));
+    CHECK(isValidShareFolder("", "/Users/u", Style::Posix) && isValidShareFolder(" \n", "/Users/u", Style::Posix));
+    CHECK(isValidShareFolder(" ~/Share ", "/Users/u", Style::Posix) && isValidShareFolder("/a", "", Style::Posix));
+    CHECK(!isValidShareFolder("relative", "/Users/u", Style::Posix) && !isValidShareFolder("/", "/Users/u", Style::Posix));
+}
+
+// The walk refuses any other disk, so it has to be told the right one.
+TEST(walkIsToldTheDiskToAccept) {
+    Setup s;
+    s.mirror->start();
+    s.finishScan();
+    CHECK_EQ(s.host->walkedMount, "/Volumes/SSD");
+    CHECK_EQ(s.host->walkedDisk, kDisk);
+    const std::string other = "BBBBBBBB-0000-0000-0000-000000000002";
+    s.host->disks = [&] { return std::vector<MirrorVolume>{kVolume, {other, "Other", "/Volumes/Other", "disk5s1"}}; };
+    s.settings->setString(settings::kMirrorVolumeUUID, "bbbbbbbb-0000-0000-0000-000000000002");
+    s.settings->setString(settings::kMirrorSubfolder, "music");
+    s.mirror->settingsChanged();
+    s.finishScan();
+    CHECK_EQ(s.host->walkedMount, "/Volumes/Other");
+    CHECK_EQ(s.host->walkedDisk, other);
+    CHECK_EQ(s.folder, "/Volumes/Other/music");
+}
+
+TEST(windowsPaths) {
+    fake_mirror::Setup s("C:\\Users\\u", Style::Windows);
+    std::string folder;
+    s.host->disks = [] { return std::vector<MirrorVolume>{{kDisk, "SSD", "E:\\", "1"}}; };
+    s.host->target = [](const std::string &) { return std::string("\\\\nas\\music"); };
+    s.host->walked = [&](const std::string &f, bool) {
+        folder = f;
+        return WalkResult{.ok = true, .keys = {keyForRelativePath("a\\b.flac", 8)}, .fileCount = 1};
+    };
+    s.settings->setString(settings::kMirrorVolumeUUID, kDisk);
+    s.settings->setString(settings::kMirrorShareFolder, "~/Share");
+    s.settings->setString(settings::kMirrorSubfolder, "music/hq");
+    s.mirror->start();
+    s.finishScan();
+    CHECK_EQ(folder, "E:\\music\\hq");
+    CHECK_EQ(s.host->walkedMount, "E:\\");
+    const auto snapshot = s.snapshots->current();
+    for (const std::string track : {"file://C:\\Users\\u\\Share\\a\\b.flac", "file://\\\\NAS\\music\\A\\b.flac"})
+        CHECK(mirrorValueForPath(snapshot.get(), track.data(), track.size()) == MirrorValue::OnSSD);
+    s.settings->setString(settings::kMirrorSubfolder, "..\\other");
+    s.mirror->settingsChanged();
+    CHECK_EQ(s.mirror->statusText(), "Folder on the SSD is not a relative path");
+    CHECK(isValidShareFolder("\\\\nas\\music", "", Style::Windows) && !isValidShareFolder("\\music", "", Style::Windows));
 }

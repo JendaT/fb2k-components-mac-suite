@@ -33,12 +33,16 @@ struct Host final : jl::plorg::MirrorHost {
     std::function<void(const jl::plorg::WalkResult &, bool discarded)> told = [](const jl::plorg::WalkResult &, bool) {};
     std::function<std::string(jl::WallTime)> time = [](jl::WallTime) { return std::string("12:00"); };
     bool watching = false;
+    std::string walkedMount, walkedDisk;  // what the last walk had to find
 
     void startWatching() override { watching = true; }
     void stopWatching() override { watching = false; }
     std::vector<jl::plorg::MirrorVolume> volumes() override { return disks(); }
     std::string linkTarget(const std::string &folder) override { return target(folder); }
-    jl::plorg::WalkResult walk(const std::string &folder, const std::string &, const std::string &, const jl::CancelToken &cancel) override {
+    jl::plorg::WalkResult walk(const std::string &folder, const std::string &mountPath, const std::string &uuid,
+                               const jl::CancelToken &cancel) override {
+        walkedMount = mountPath;
+        walkedDisk = uuid;
         return walked(folder, cancel.cancelled());
     }
     std::string number(size_t n) override { return '#' + std::to_string(n); }
@@ -47,14 +51,17 @@ struct Host final : jl::plorg::MirrorHost {
 };
 
 struct Setup {
+    explicit Setup(std::string home = "/Users/u", jl::path::Style style = jl::path::Style::Posix)
+        : mirror(std::make_unique<jl::plorg::MirrorController>(jl::plorg::MirrorController::Services{
+              host, snapshots, settings, log, executor, clock, std::move(home), style})) {}
+
     std::shared_ptr<Host> host = std::make_shared<Host>();
     std::shared_ptr<jl::plorg::MirrorSnapshotHolder> snapshots = std::make_shared<jl::plorg::MirrorSnapshotHolder>();
     std::shared_ptr<jl::SettingsStore> settings = jl::makeMemorySettings();
     std::shared_ptr<Log> log = std::make_shared<Log>();
     std::shared_ptr<jl::ManualClock> clock = std::make_shared<jl::ManualClock>();
     std::shared_ptr<jl::ManualExecutor> executor = std::make_shared<jl::ManualExecutor>(clock);
-    std::unique_ptr<jl::plorg::MirrorController> mirror = std::make_unique<jl::plorg::MirrorController>(
-        jl::plorg::MirrorController::Services{host, snapshots, settings, log, executor, clock, "/Users/u"});
+    std::unique_ptr<jl::plorg::MirrorController> mirror;
 
     void runLane() { executor->runLane("com.foobar2000.plorg.mirror-scan"); }
     void finishScan() {

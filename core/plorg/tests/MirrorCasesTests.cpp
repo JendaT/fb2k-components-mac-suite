@@ -34,7 +34,7 @@ public:
         };
         s_.host->target = [&w](const std::string &folder) {
             const auto link = w.links.find(folder);
-            return link == w.links.end() ? "" : resolveLinkTarget(folder, link->second);
+            return link == w.links.end() ? "" : resolveLinkTarget(folder, link->second, jl::path::Style::Posix);
         };
         s_.host->walked = [&w](const std::string &folder, bool cancelled) {
             w.note("walk " + folder + (cancelled ? " cancelled" : ""));

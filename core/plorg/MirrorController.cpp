@@ -34,9 +34,9 @@ void MirrorSnapshotHolder::set(std::shared_ptr<const MirrorSnapshot> snapshot) {
     current_.swap(snapshot);  // the old one goes after the lock: parameters outlive locals
 }
 
-bool isValidShareFolder(std::string_view setting, const std::string &home) {
+bool isValidShareFolder(std::string_view setting, const std::string &home, path::Style style) {
     const std::string folder(text::trim(setting));
-    return folder.empty() || !normalizeFolderSetting(folder, home).empty();
+    return folder.empty() || !normalizeFolderSetting(folder, home, style).empty();
 }
 
 MirrorController::MirrorController(Services services)
@@ -76,19 +76,19 @@ void MirrorController::loadSettings() {
     uuid_ = mirrorEnabled(store) ? text::upper(textSetting(store, settings::kMirrorVolumeUUID)) : "";
     name_ = textSetting(store, settings::kMirrorVolumeName);
     subfolder_.clear();
-    subfolderValid_ = normalizeSubfolder(textSetting(store, settings::kMirrorSubfolder), subfolder_);
+    subfolderValid_ = normalizeSubfolder(textSetting(store, settings::kMirrorSubfolder), subfolder_, services_.style);
     if (!subfolderValid_) subfolder_.clear();
-    shareFolder_ = normalizeFolderSetting(textSetting(store, settings::kMirrorShareFolder), services_.home);
+    shareFolder_ = normalizeFolderSetting(textSetting(store, settings::kMirrorShareFolder), services_.home, services_.style);
 }
 
 // The share folder, and where it leads if it is a link. True when they changed.
 bool MirrorController::rebuildPrefixes() {
     std::vector<MirrorPrefix> prefixes;
     MirrorPrefix share, alias;
-    if (!shareFolder_.empty() && makePrefix(shareFolder_, share)) {
+    if (!shareFolder_.empty() && makePrefix(shareFolder_, share, services_.style)) {
         prefixes.push_back(share);
         const std::string target = services_.host->linkTarget(shareFolder_);
-        if (!target.empty() && makePrefix(target, alias) && alias.raw != share.raw) prefixes.push_back(alias);
+        if (!target.empty() && makePrefix(target, alias, services_.style) && alias.raw != share.raw) prefixes.push_back(alias);
     }
     if (samePrefixes(prefixes, prefixes_)) return false;
     prefixes_ = std::move(prefixes);
@@ -212,7 +212,7 @@ void MirrorController::startScan() {
         return;
     }
 
-    const std::string folder = subfolder_.empty() ? mountPath_ : mountPath_ + '/' + subfolder_;
+    const std::string folder = subfolder_.empty() ? mountPath_ : path::join(mountPath_, subfolder_, services_.style);
     const std::string mountPath = mountPath_, uuid = uuid_;
     auto finished = life_.guard([this, generation = generation_](WalkResult &result, double seconds) {
         scanFinished(std::move(result), seconds, generation);

@@ -9,7 +9,7 @@
 
 #pragma once
 
-#include "common/Base.h"
+#include "common/Path.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -28,30 +28,38 @@ struct MirrorPrefix {
     std::string nfc;         // NFC form of raw (equals raw when ascii)
     bool ascii = true;       // raw has no byte >= 0x80
     size_t byteHeadLen = 0;  // leading bytes of raw that a path must share byte for byte
+    std::string folded;      // raw folded; with Windows rules only, where case doesn't count.
+                             // The three above don't matter then.
 };
 
 // "~" or "~/..." expanded with home; trailing slashes stripped; "." and ".."
 // resolved lexically. Returns "" unless the result is absolute and not "/".
-std::string normalizeFolderSetting(const std::string &setting, const std::string &home);
+// With Windows rules a drive ("Z:\") and a share ("\\nas\music\") may be the
+// folder, a server alone and a path in "\\?\" or "\\.\" may not.
+std::string normalizeFolderSetting(const std::string &setting, const std::string &home,
+                                   path::Style style = path::kNative);
 
 // Prefix for an absolute folder path (see normalizeFolderSetting). False when
 // the folder is not usable.
-bool makePrefix(const std::string &absoluteFolder, MirrorPrefix &out);
+bool makePrefix(const std::string &absoluteFolder, MirrorPrefix &out, path::Style style = path::kNative);
 
 // Absolute target of a symlink at linkPath whose readlink() text is target
 // (relative targets resolve against the link's folder). "" when unusable.
-std::string resolveLinkTarget(const std::string &linkPath, const std::string &target);
+std::string resolveLinkTarget(const std::string &linkPath, const std::string &target,
+                              path::Style style = path::kNative);
 
 // True when path equals mountPath or lies below it (component boundary).
-bool pathIsAtOrBelow(const std::string &path, const std::string &mountPath);
+bool pathIsAtOrBelow(const std::string &path, const std::string &mountPath, path::Style style = path::kNative);
 
 // "Folder on the SSD" setting: relative, empty = disk root. Refuses a leading
-// "/" and any ".." component; strips "." components and extra slashes.
-bool normalizeSubfolder(const std::string &setting, std::string &out);
+// "/" and any ".." component; strips "." components and extra slashes. With
+// Windows rules it refuses drives too, and writes "\".
+bool normalizeSubfolder(const std::string &setting, std::string &out, path::Style style = path::kNative);
 
 // Key of a path relative to the share folder / SSD folder: the UTF-8 bytes
 // case folded and NFC normalized (so NFD and NFC names, and names differing in
-// case, get one key, like exFAT treats them), hashed with 64-bit FNV-1a.
+// case, get one key, like exFAT treats them), hashed with 64-bit FNV-1a. The
+// separators are those of foobar2000's paths: "\" on Windows.
 uint64_t keyForRelativePath(const char *rel, size_t len);
 
 // Key for a foobar2000 track path when it lies under one of prefixes (first

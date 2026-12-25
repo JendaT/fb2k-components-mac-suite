@@ -40,6 +40,8 @@ static std::string g_context;
         }                                                                        \
     } while (0)
 
+using jl::path::Style;
+static const Style kPosix = Style::Posix, kWindows = Style::Windows;
 static const std::string kHome = "/Users/test";
 static const std::string kShare = "/Users/test/Music/NAS/music";
 
@@ -51,9 +53,9 @@ static bool trackKey(const std::string &path, const std::vector<MirrorPrefix> &p
     return keyForTrackPath(path.data(), path.size(), prefixes, key);
 }
 
-static MirrorPrefix prefixFor(const std::string &folder) {
+static MirrorPrefix prefixFor(const std::string &folder, Style style = kPosix) {
     MirrorPrefix p;
-    bool ok = makePrefix(folder, p);
+    bool ok = makePrefix(folder, p, style);
     CHECK(ok, ("makePrefix accepts " + folder).c_str());
     return p;
 }
@@ -74,15 +76,15 @@ int main(void) {
     // --- Folder settings ---
     {
         g_context = "folder setting";
-        CHECK_STR(normalizeFolderSetting("~/Music/NAS/music", kHome), kShare, "tilde expanded");
-        CHECK_STR(normalizeFolderSetting("~", kHome), kHome, "bare tilde is home");
-        CHECK_STR(normalizeFolderSetting("~other/x", kHome), "", "~user refused");
-        CHECK_STR(normalizeFolderSetting("/Volumes/music/", kHome), "/Volumes/music", "trailing slash stripped");
-        CHECK_STR(normalizeFolderSetting("/a//b/./c/../d", kHome), "/a/b/d", "lexical . and ..");
-        CHECK_STR(normalizeFolderSetting("  /x/y \n", kHome), "/x/y", "surrounding whitespace trimmed");
-        CHECK_STR(normalizeFolderSetting("relative/path", kHome), "", "relative refused");
-        CHECK_STR(normalizeFolderSetting("/", kHome), "", "root refused");
-        CHECK_STR(normalizeFolderSetting("", kHome), "", "empty is not set");
+        CHECK_STR(normalizeFolderSetting("~/Music/NAS/music", kHome, kPosix), kShare, "tilde expanded");
+        CHECK_STR(normalizeFolderSetting("~", kHome, kPosix), kHome, "bare tilde is home");
+        CHECK_STR(normalizeFolderSetting("~other/x", kHome, kPosix), "", "~user refused");
+        CHECK_STR(normalizeFolderSetting("/Volumes/music/", kHome, kPosix), "/Volumes/music", "trailing slash stripped");
+        CHECK_STR(normalizeFolderSetting("/a//b/./c/../d", kHome, kPosix), "/a/b/d", "lexical . and ..");
+        CHECK_STR(normalizeFolderSetting("  /x/y \n", kHome, kPosix), "/x/y", "surrounding whitespace trimmed");
+        CHECK_STR(normalizeFolderSetting("relative/path", kHome, kPosix), "", "relative refused");
+        CHECK_STR(normalizeFolderSetting("/", kHome, kPosix), "", "root refused");
+        CHECK_STR(normalizeFolderSetting("", kHome, kPosix), "", "empty is not set");
     }
 
     // --- Prefix form ---
@@ -94,8 +96,8 @@ int main(void) {
         CHECK_STR(b.raw, a.raw, "with and without trailing slash agree");
         CHECK(a.ascii, "ASCII prefix flagged");
         MirrorPrefix bad;
-        CHECK(!makePrefix("relative", bad), "relative folder refused");
-        CHECK(!makePrefix("/", bad), "root folder refused");
+        CHECK(!makePrefix("relative", bad, kPosix), "relative folder refused");
+        CHECK(!makePrefix("/", bad, kPosix), "root folder refused");
     }
 
     // --- Keys: basic, NFD/NFC, case ---
@@ -131,10 +133,10 @@ int main(void) {
     // --- Link target alias ---
     {
         g_context = "link alias";
-        CHECK_STR(resolveLinkTarget(kShare, "/Volumes/music"), "/Volumes/music", "absolute target");
-        CHECK_STR(resolveLinkTarget(kShare, "/Volumes/music/"), "/Volumes/music", "trailing slash");
-        CHECK_STR(resolveLinkTarget(kShare, "../../../../Volumes/music"), "/Volumes/music", "relative target");
-        CHECK_STR(resolveLinkTarget(kShare, ""), "", "empty target");
+        CHECK_STR(resolveLinkTarget(kShare, "/Volumes/music", kPosix), "/Volumes/music", "absolute target");
+        CHECK_STR(resolveLinkTarget(kShare, "/Volumes/music/", kPosix), "/Volumes/music", "trailing slash");
+        CHECK_STR(resolveLinkTarget(kShare, "../../../../Volumes/music", kPosix), "/Volumes/music", "relative target");
+        CHECK_STR(resolveLinkTarget(kShare, "", kPosix), "", "empty target");
 
         std::vector<MirrorPrefix> prefixes = {prefixFor(kShare), prefixFor("/Volumes/music")};
         uint64_t viaLink = 0, viaVolume = 0;
@@ -185,23 +187,90 @@ int main(void) {
     {
         g_context = "subfolder";
         std::string out = "unchanged";
-        CHECK(normalizeSubfolder("", out) && out.empty(), "empty is disk root");
-        CHECK(normalizeSubfolder("music.hq", out) && out == "music.hq", "plain name");
-        CHECK(normalizeSubfolder("music.hq/", out) && out == "music.hq", "trailing slash stripped");
-        CHECK(normalizeSubfolder("./a//b/", out) && out == "a/b", "dot and empty components dropped");
-        CHECK(!normalizeSubfolder("/music", out), "leading slash refused");
-        CHECK(!normalizeSubfolder("..", out), ".. refused");
-        CHECK(!normalizeSubfolder("../x", out), "leading .. refused");
-        CHECK(!normalizeSubfolder("a/../b", out), "inner .. refused");
+        CHECK(normalizeSubfolder("", out, kPosix) && out.empty(), "empty is disk root");
+        CHECK(normalizeSubfolder("music.hq", out, kPosix) && out == "music.hq", "plain name");
+        CHECK(normalizeSubfolder("music.hq/", out, kPosix) && out == "music.hq", "trailing slash stripped");
+        CHECK(normalizeSubfolder("./a//b/", out, kPosix) && out == "a/b", "dot and empty components dropped");
+        CHECK(!normalizeSubfolder("/music", out, kPosix), "leading slash refused");
+        CHECK(!normalizeSubfolder("..", out, kPosix), ".. refused");
+        CHECK(!normalizeSubfolder("../x", out, kPosix), "leading .. refused");
+        CHECK(!normalizeSubfolder("a/../b", out, kPosix), "inner .. refused");
+    }
+
+    // --- Windows rules ---
+    {
+        g_context = "Windows folder setting";
+        const std::string home = "C:\\Users\\u";
+        const auto folder = [&](const char *setting) { return normalizeFolderSetting(setting, home, kWindows); };
+        CHECK_STR(folder("Z:\\Music"), "Z:\\Music", "drive");
+        CHECK_STR(folder(" Z:/Music/./x/../hq/ \n"), "Z:\\Music\\hq", "slashes and dots");
+        CHECK_STR(folder("Z:\\"), "Z:\\", "a mapped drive is a share");
+        CHECK_STR(folder("\\\\nas\\music"), "\\\\nas\\music\\", "share");
+        CHECK_STR(folder("\\\\nas\\music\\..\\..\\hq"), "\\\\nas\\music\\hq", "nothing leaves the share");
+        CHECK_STR(folder("~/Music"), home + "\\Music", "tilde and slash");
+        CHECK_STR(folder("~\\Music"), home + "\\Music", "tilde and backslash");
+        CHECK_STR(folder("~"), home, "bare tilde");
+        for (const char *refused : {"", "~other\\x", "Music", "..\\Music", "\\Music", "/Music", "Z:", "Z:Music",
+                                    "\\\\nas", "\\\\nas\\", "\\\\?\\Z:\\Music", "\\\\.\\Z:\\Music"}) {
+            CHECK_STR(folder(refused), "", refused);
+        }
+        CHECK_STR(normalizeFolderSetting("~\\x", "", kWindows), "", "no home");
+        CHECK_STR(normalizeFolderSetting("Z:\\Music", kHome, kPosix), "", "no folder on the Mac");
+    }
+    {
+        g_context = "Windows prefix";
+        uint64_t k = 0;
+        CHECK_STR(prefixFor("Z:\\Music", kWindows).raw, "file://Z:\\Music\\", "drive");
+        CHECK_STR(prefixFor("Z:\\", kWindows).raw, "file://Z:\\", "one separator after a drive");
+        CHECK_STR(prefixFor("\\\\nas\\music", kWindows).raw, "file://\\\\nas\\music\\", "share");
+        MirrorPrefix bad;
+        CHECK(!makePrefix("Music", bad, kWindows) && !makePrefix("\\Music", bad, kWindows), "not absolute");
+
+        const std::vector<MirrorPrefix> prefixes = {prefixFor("Z:\\Björk", kWindows), prefixFor("\\\\nas\\music", kWindows)};
+        const uint64_t want = relKey("hq\\a.flac");
+        CHECK(trackKey("file://Z:\\Björk\\hq\\a.flac", prefixes, k) && k == want, "below the drive's folder");
+        CHECK(trackKey("file://z:\\BJO\u0308RK\\HQ\\A.flac", prefixes, k) && k == want, "case and form of accents don't count");
+        CHECK(trackKey("file://\\\\NAS\\Music\\hq\\a.flac", prefixes, k) && k == want, "below the share");
+        CHECK(want == relKey("HQ\\A.FLAC") && want != relKey("hqa.flac"), "key of a relative path");
+        CHECK(!trackKey("file://Z:\\Björk2\\a.flac", prefixes, k), "sibling with common prefix");
+        CHECK(!trackKey("file://Z:\\Björk", prefixes, k) && !trackKey("file://Z:\\Björk\\", prefixes, k), "the folder itself");
+        CHECK(!trackKey("file://Y:\\Björk\\a.flac", prefixes, k) && !trackKey("http://nas/music/a.flac", prefixes, k), "elsewhere");
+    }
+    {
+        g_context = "Windows link target";
+        const auto target = [](const char *text) { return resolveLinkTarget("C:\\Users\\u\\Share", text, kWindows); };
+        CHECK_STR(target("Z:\\Music\\"), "Z:\\Music", "drive");
+        CHECK_STR(target("\\\\nas\\music"), "\\\\nas\\music\\", "share");
+        CHECK_STR(target("..\\v/Music"), "C:\\Users\\v\\Music", "relative");
+        CHECK_STR(target("\\Music") + target("Z:Music") + target(""), "", "unusable");
+    }
+    {
+        g_context = "Windows subfolder";
+        std::string out = "unchanged";
+        CHECK(normalizeSubfolder("", out, kWindows) && out.empty(), "empty is disk root");
+        CHECK(normalizeSubfolder(".\\music//hq\\", out, kWindows) && out == "music\\hq", "both separators");
+        CHECK(normalizeSubfolder("...And Justice\\.hidden", out, kWindows) && out == "...And Justice\\.hidden", "dots in names");
+        for (const char *refused : {"..\\other", "a\\..\\b", "a/../b", "..", "\\x", "/x", "\\\\nas\\music", "C:\\x", "C:x",
+                                    ".\\C:\\x", "a\\.. \\b", "a\\...", "a:b"}) {
+            CHECK(!normalizeSubfolder(refused, out, kWindows), refused);
+        }
+        CHECK(out == "...And Justice\\.hidden", "a refused one changes nothing");
+    }
+    {
+        g_context = "Windows containment";
+        CHECK(pathIsAtOrBelow("e:\\Music", "E:\\", kWindows) && pathIsAtOrBelow("E:\\", "E:\\", kWindows), "drive");
+        CHECK(pathIsAtOrBelow("C:\\mnt\\SSD\\x", "C:\\Mnt\\ssd\\", kWindows), "case doesn't count");
+        CHECK(!pathIsAtOrBelow("C:\\mnt\\ssd2", "C:\\mnt\\ssd", kWindows), "sibling with common prefix");
+        CHECK(!pathIsAtOrBelow("E:\\..\\x", "E:\\y", kWindows) && !pathIsAtOrBelow("F:\\x", "E:\\", kWindows), "elsewhere");
     }
 
     // --- Mount containment, exclusions ---
     {
         g_context = "helpers";
-        CHECK(pathIsAtOrBelow("/Volumes/music/x", "/Volumes/music"), "below");
-        CHECK(pathIsAtOrBelow("/Volumes/music", "/Volumes/music/"), "at");
-        CHECK(!pathIsAtOrBelow("/Volumes/music-1/x", "/Volumes/music"), "sibling with common prefix");
-        CHECK(pathIsAtOrBelow("/a", "/"), "root contains everything");
+        CHECK(pathIsAtOrBelow("/Volumes/music/x", "/Volumes/music", kPosix), "below");
+        CHECK(pathIsAtOrBelow("/Volumes/music", "/Volumes/music/", kPosix), "at");
+        CHECK(!pathIsAtOrBelow("/Volumes/music-1/x", "/Volumes/music", kPosix), "sibling with common prefix");
+        CHECK(pathIsAtOrBelow("/a", "/", kPosix), "root contains everything");
 
         CHECK(isExcludedDirName("@eaDir") && isExcludedDirName("#recycle") &&
               isExcludedDirName(".Spotlight-V100") && isExcludedDirName(".fseventsd") &&

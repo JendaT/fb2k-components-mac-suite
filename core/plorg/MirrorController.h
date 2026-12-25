@@ -71,7 +71,7 @@ private:
 };
 
 // The share folder setting, spaces around it aside; an empty one is valid.
-bool isValidShareFolder(std::string_view setting, const std::string &home);
+bool isValidShareFolder(std::string_view setting, const std::string &home, path::Style style = path::kNative);
 
 // Main thread only.
 class MirrorController {
@@ -84,6 +84,7 @@ public:
         std::shared_ptr<Executor> executor;
         std::shared_ptr<Clock> clock;
         std::string home;
+        path::Style style = path::kNative;
     };
     explicit MirrorController(Services services);
 

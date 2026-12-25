@@ -31,12 +31,16 @@ std::string trimmed(const std::string &s) {
     return s.substr(b, e - b);
 }
 
-// Splits on '/', dropping empty components.
-std::vector<std::string> components(const std::string &path) {
+const char *separators(path::Style style) {
+    return style == path::Style::Windows ? "\\/" : "/";
+}
+
+// Splits on separators, dropping empty components.
+std::vector<std::string> components(const std::string &path, path::Style style = path::Style::Posix) {
     std::vector<std::string> out;
     size_t i = 0;
     while (i <= path.size()) {
-        size_t j = path.find('/', i);
+        size_t j = path.find_first_of(separators(style), i);
         if (j == std::string::npos) j = path.size();
         if (j > i) out.push_back(path.substr(i, j - i));
         i = j + 1;
@@ -66,24 +70,56 @@ std::string lexicalAbsolute(const std::string &path) {
     return out;
 }
 
+// The folder without "." and "..", "" if no files can map onto the SSD from it.
+std::string usableFolder(const std::string &folder, path::Style style) {
+    if (style == path::Style::Posix) return lexicalAbsolute(folder);
+    const std::string root = path::root(folder, style);
+    if (root.empty()) return "";
+    if (root.starts_with("\\\\")) {
+        if (root[2] == '?' || root[2] == '.') return "";              // foobar2000 has no such locations
+        if (std::count(root.begin(), root.end(), '\\') < 4) return "";  // a server without a share
+    }
+    return path::normalize(folder, style);
+}
+
+// Windows takes "..." and ".. " for dots as well, and ':' starts a drive or a stream.
+bool leavesFolderOnWindows(const std::string &name) {
+    return name.find_first_not_of(". ") == std::string::npos || name.find(':') != std::string::npos;
+}
+
+// Bytes up to and with the separator number `count`, 0 if there are fewer.
+size_t headLength(std::string_view path, std::ptrdiff_t count) {
+    for (size_t i = 0; i < path.size(); i++) {
+        if (path[i] == '\\' && --count == 0) return i + 1;
+    }
+    return 0;
+}
+
 } // namespace
 
-std::string normalizeFolderSetting(const std::string &setting, const std::string &home) {
+std::string normalizeFolderSetting(const std::string &setting, const std::string &home, path::Style style) {
     std::string s = trimmed(setting);
     if (s.empty()) return "";
     if (s[0] == '~') {
-        if (s.size() > 1 && s[1] != '/') return "";  // ~user is not supported
-        if (home.empty() || home[0] != '/') return "";
-        s = home + s.substr(1);
+        if (s.size() > 1 && !strchr(separators(style), s[1])) return "";  // ~user is not supported
+        if (!path::isAbsolute(home, style)) return "";
+        s = style == path::Style::Posix ? home + s.substr(1) : path::join(home, s.substr(1), style);
     }
-    return lexicalAbsolute(s);
+    return usableFolder(s, style);
 }
 
-bool makePrefix(const std::string &absoluteFolder, MirrorPrefix &out) {
-    std::string folder = lexicalAbsolute(absoluteFolder);
+bool makePrefix(const std::string &absoluteFolder, MirrorPrefix &out, path::Style style) {
+    std::string folder = usableFolder(absoluteFolder, style);
     if (folder.empty()) return false;
 
     MirrorPrefix p;
+    if (style == path::Style::Windows) {
+        p.raw = kFileScheme + folder;
+        if (p.raw.back() != '\\') p.raw += '\\';  // a drive or share has it already
+        p.folded = foldPath(p.raw);
+        out = std::move(p);
+        return true;
+    }
     p.raw = std::string(kFileScheme) + folder + "/";
     p.ascii = isASCII(p.raw);
     if (p.ascii) {
@@ -103,15 +139,22 @@ bool makePrefix(const std::string &absoluteFolder, MirrorPrefix &out) {
     return true;
 }
 
-std::string resolveLinkTarget(const std::string &linkPath, const std::string &target) {
+std::string resolveLinkTarget(const std::string &linkPath, const std::string &target, path::Style style) {
     if (target.empty()) return "";
+    if (style == path::Style::Windows) {
+        if (path::isAbsolute(target, style)) return usableFolder(target, style);
+        // "\x" and "C:x" depend on the current drive or folder.
+        if (strchr(separators(style), target[0]) || target.find(':') != std::string::npos) return "";
+        return usableFolder(path::join(path::parent(linkPath, style), target, style), style);
+    }
     if (target[0] == '/') return lexicalAbsolute(target);
     size_t slash = linkPath.rfind('/');
     if (slash == std::string::npos) return "";
     return lexicalAbsolute(linkPath.substr(0, slash + 1) + target);
 }
 
-bool pathIsAtOrBelow(const std::string &path, const std::string &mountPath) {
+bool pathIsAtOrBelow(const std::string &path, const std::string &mountPath, path::Style style) {
+    if (style == path::Style::Windows) return path::isWithin(foldPath(path), foldPath(mountPath), style);
     std::string mount = mountPath;
     while (!mount.empty() && mount.back() == '/') mount.pop_back();
     if (mount.empty()) return !path.empty() && path[0] == '/';  // "/" contains everything
@@ -120,14 +163,15 @@ bool pathIsAtOrBelow(const std::string &path, const std::string &mountPath) {
     return path.size() == mount.size() || path[mount.size()] == '/';
 }
 
-bool normalizeSubfolder(const std::string &setting, std::string &out) {
+bool normalizeSubfolder(const std::string &setting, std::string &out, path::Style style) {
+    const bool windows = style == path::Style::Windows;
     std::string s = trimmed(setting);
-    if (!s.empty() && s[0] == '/') return false;
+    if (!s.empty() && strchr(separators(style), s[0])) return false;
     std::string result;
-    for (const std::string &c : components(s)) {
+    for (const std::string &c : components(s, style)) {
         if (c == ".") continue;
-        if (c == "..") return false;
-        if (!result.empty()) result += '/';
+        if (c == ".." || (windows && leavesFolderOnWindows(c))) return false;
+        if (!result.empty()) result += windows ? '\\' : '/';
         result += c;
     }
     out = result;
@@ -147,6 +191,15 @@ bool keyForTrackPath(const char *path, size_t len,
         return false;
     }
     for (const MirrorPrefix &p : prefixes) {
+        if (!p.folded.empty()) {
+            // Folding can change lengths, but never a separator.
+            const size_t head = headLength({path, len}, std::count(p.raw.begin(), p.raw.end(), '\\'));
+            if (head > 0 && len > head && foldPath({path, head}) == p.folded) {
+                outKey = keyForRelativePath(path + head, len - head);
+                return true;
+            }
+            continue;
+        }
         if (p.ascii) {
             size_t n = p.raw.size();
             if (len > n && memcmp(path, p.raw.data(), n) == 0) {
