@@ -1085,7 +1085,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
     auto manager = playlist_manager::get();
     if (place >= manager->playlist_get_item_count(*browser)) return;
     // From outside for every panel, the clicked one too, whose press may have pushed the same index in the list before.
-    if (const std::optional<simplaylist::PlaylistRef> ref = simplaylist::SdkPlaylistHost().refAt(*browser)) {
+    if (const std::optional<simplaylist::PlaylistRef> ref = simplaylist::playlistRefAt(*browser)) {
         [PlaylistCommands forgetPushedFocusIn:ref];
     }
     manager->playlist_set_selection(*browser, pfc::bit_array_true(), pfc::bit_array_one(place));

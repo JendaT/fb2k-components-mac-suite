@@ -11,13 +11,13 @@
 //  time: this binary again, with the case's name.
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
-// TEST_DEPS: src/Core/GroupCacheStore.mm src/Integration/BackgroundLayoutBuilder.mm src/Integration/GroupDetectionService.mm src/Integration/LayoutCache.mm src/Integration/PlaylistImport.mm src/Integration/SdkPlaylistHost.mm ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp
+// TEST_DEPS: src/Integration/BackgroundLayoutBuilder.mm src/Integration/GroupDetectionService.mm src/Integration/HostServices.mm src/Integration/LayoutCache.mm src/Integration/SdkPlaylistHost.mm
+// TEST_DEPS: ../../core/simplaylist/fb2k/BackgroundBuildHost.cpp ../../core/simplaylist/fb2k/LayoutDetection.cpp ../../core/simplaylist/fb2k/ProfileLayouts.cpp ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp ../../core/simplaylist/fb2k/TrackImport.cpp
 // TEST_FRAMEWORKS: AppKit
 
 #import "../src/Core/AlbumArtCache.h"
 #import "../src/Core/ImportURLString.h"
 #import "../src/Integration/PlaylistCallbacks.h"
-#import "../src/Integration/PlaylistImport.h"
 #import "../src/UI/SimPlaylistController.h"
 #include "../src/Core/BackgroundBuildClock.h"
 #include "../src/Core/ShutdownGate.h"
@@ -89,6 +89,8 @@ struct Console final : jl::Log {
 JL_BEGIN
 namespace fb2kx {
 std::shared_ptr<Log> makeConsoleLog(const char *) { return std::make_shared<Console>(); }
+std::shared_ptr<SettingsStore> makeSettingsStore() { return nullptr; }
+void setForeignCatch(ForeignCatch) {}
 bool guarded(const char *where, const std::function<void()> &f) noexcept {
     try {
         f();
@@ -647,7 +649,7 @@ void layoutCache() {
     CHECK(store.lookup(a, albums().key(), 100, 2)->freshness != LayoutFreshness::Clean, "which isn't clean any more");
     markPlaylistItems(1);
     CHECK(playlistSetMark(b) != 0 && store.markSequence() == 2, "an add marks both");
-    layoutCacheStore().waitForQueueForTesting();
+    layoutCacheStore().waitForLane();
     CHECK([[NSFileManager defaultManager] fileExistsAtPath:@((folder).c_str())], "on the disk");
     CHECK(layoutCacheStore().hasFile(a) && !layoutCacheStore().hasFile(b), "a file of its own");
 }
@@ -665,7 +667,7 @@ void sweep() {
     CacheLayoutStore store;
     store.put(a, layoutOf(0), 1, 0);
     store.put(gone, layoutOf(1), 1, 0);
-    layoutCacheStore().waitForQueueForTesting();
+    layoutCacheStore().waitForLane();
     fake_host::state().playlists.pop_back();
     hostLog().clear();
     const auto began = std::chrono::steady_clock::now();
@@ -673,7 +675,7 @@ void sweep() {
     scheduleOrphanSweep();
     CHECK(waitFor([] { return g_artSweeps > 0; }, std::chrono::seconds(60)), "it runs");
     CHECK(std::chrono::steady_clock::now() - began >= std::chrono::seconds(30), "30 s later");
-    layoutCacheStore().waitForQueueForTesting();
+    layoutCacheStore().waitForLane();
     const std::vector<std::string> want{"erase " + anchorKey(gone), "transaction", "erase foo_simplaylist_mac.group_cache.B",
                                         "erase foo_simplaylist_mac.group_cache.C", "transaction ends"};
     CHECK(hostLog() == want, "the gone playlist's position, then the old version's rows in one transaction");
@@ -690,7 +692,7 @@ void quitWithUnsaved() {
     const PlaylistRef a = refOf(0), b = refOf(1);
     CacheLayoutStore store;
     store.put(a, layoutOf(0), 1, 0);
-    layoutCacheStore().waitForQueueForTesting();
+    layoutCacheStore().waitForLane();
     auto changed = std::make_shared<GroupLayout>(*layoutOf(0));
     changed->fingerprint = 4711;
     store.put(a, changed, 1, 0);
@@ -850,6 +852,19 @@ void importLocations() {
         const char *name = importURLFromString(in[0]).lastPathComponent.UTF8String;
         return {given.empty() ? "(none)" : given[0], name ? name : "(none)"};
     });
+
+    // A file reference URL is its file's path now; with the file gone there is nothing to read.
+    NSString *file = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSUUID UUID].UUIDString];
+    [NSData.data writeToFile:file atomically:NO];
+    NSURL *reference = [NSURL fileURLWithPath:file].fileReferenceURL;
+    const std::string asked = importURLString(reference), resolved = reference.path.UTF8String;
+    CHECK(asked.starts_with("file:///.file/id="), "a file reference URL");
+    host.importURLs(refOf(0), std::nullopt, {asked}, true);
+    CHECK(fake_host::state().imported == std::vector<std::string>{resolved}, "its file's path");
+    [NSFileManager.defaultManager removeItemAtPath:file error:nil];
+    fake_host::state().imported.clear();
+    host.importURLs(refOf(0), std::nullopt, {asked}, true);
+    CHECK(fake_host::state().imported.empty(), "none for one that's gone");
 }
 
 const std::vector<std::pair<std::string, void (*)()>> kCases{

@@ -21,7 +21,7 @@
 #include "simplaylist/SimPlaylistSettings.h"
 #include "../Core/CoreNames.h"
 #include "../Integration/BackgroundLayoutBuilder.h"
-#include "../Integration/ConfigAnchorStore.h"
+#include "simplaylist/fb2k/ConfigAnchorStore.h"
 #include "../Integration/LayoutCache.h"
 #import "../Integration/PlaylistCallbacks.h"
 #include "../Integration/PlayRouterService.h"

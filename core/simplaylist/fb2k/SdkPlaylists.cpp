@@ -1,38 +1,29 @@
 //
-//  SdkPlaylistHost.mm
+//  SdkPlaylists.cpp
 //  foo_simplaylist_mac
 //
-//  See SdkPlaylistHost.h.
+//  See SdkPlaylists.h.
 //
 
-#include "SdkPlaylistHost.h"
+#include "SdkPlaylists.h"
 
-#import "PlaylistCallbacks.h"
-#import "PlaylistImport.h"
-#include "PlayRouterService.h"
-#include "SDKGuard.h"
-#import "../Core/ImportURLString.h"
-#include "../Core/OpenPathTimers.h"
+#include "TitleFormatHelper.h"
+#include "TrackImport.h"
+#include "simplaylist/IndexRuns.h"
+#include "simplaylist/OpenPathMarks.h"
 #include "simplaylist/PlaylistActionPlan.h"
-#include "../Core/CoreNames.h"
 #include "simplaylist/PlaylistDelta.h"
-#include "../Core/ShutdownGate.h"
-#include "simplaylist/fb2k/TitleFormatHelper.h"
-#if SIMPLAYLIST_PROBE
-#import "OpenPathProbe.h"
-#endif
 
 #include <algorithm>
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <numeric>
-#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 // A lock mask goes to lockAllows as playlist_lock_get_filter_mask gives it.
 static_assert((uint32_t)LockFilter::Add == (uint32_t)playlist_lock::filter_add, "LockFilter::Add is filter_add");
@@ -46,7 +37,7 @@ namespace {
 
 class SdkTrackList final : public TrackList {
 public:
-    // notesPending: taken while something noted waited for its flush (SimPlaylistCallbackManager::changesPending).
+    // notesPending: taken while something noted waited for its flush (SdkPlaylists::Services).
     // hashes: what locationHash has worked out, one a track and 0 where it hasn't, which the list takes and frees;
     // null for none yet.
     SdkTrackList(metadb_handle_list &&handles, bool notesPending, uint64_t *hashes = nullptr)
@@ -64,12 +55,12 @@ public:
     uint64_t locationHash(size_t i) const override {
         uint64_t *hashes = hashSlots();
         if (hashes) {
-            const uint64_t known = __atomic_load_n(&hashes[i], __ATOMIC_RELAXED);
+            const uint64_t known = std::atomic_ref(hashes[i]).load(std::memory_order_relaxed);
             if (known != 0) return known;
         }
         const playable_location &location = m_handles[i]->get_location();
         const uint64_t hash = hashTrackLocation(location.get_path(), location.get_subsong());
-        if (hashes) __atomic_store_n(&hashes[i], hash, __ATOMIC_RELAXED);
+        if (hashes) std::atomic_ref(hashes[i]).store(hash, std::memory_order_relaxed);
         return hash;
     }
 
@@ -107,34 +98,16 @@ private:
 // one by its ranges rather than a get per track, as the host may walk the mask with find.
 class TakenPlaces final : public pfc::bit_array {
 public:
-    explicit TakenPlaces(std::vector<IndexRange> ranges) : m_ranges(std::move(ranges)) {}
+    explicit TakenPlaces(std::vector<IndexRange> ranges) : m_runs(std::move(ranges)) {}
 
-    bool get(t_size n) const override {
-        const auto range = firstEndingAfter(n);
-        return range != m_ranges.end() && range->begin <= n;
-    }
-
+    bool get(t_size n) const override { return m_runs.contains(n); }
     t_size find(bool val, t_size start, t_ssize count) const override {
         if (count < 0) return pfc::bit_array::find(val, start, count);
-        const t_size end = start + (t_size)count;
-        const auto range = firstEndingAfter(start);
-        t_size at = start;
-        if (val) {
-            if (range == m_ranges.end()) return end;
-            at = std::max(start, range->begin);
-        } else if (range != m_ranges.end() && range->begin <= start) {
-            at = range->end;  // ranges are apart, so the one after it starts past its end
-        }
-        return std::min(at, end);
+        return m_runs.find(val, start, start + (t_size)count);
     }
 
 private:
-    std::vector<IndexRange>::const_iterator firstEndingAfter(t_size n) const {
-        return std::upper_bound(m_ranges.begin(), m_ranges.end(), n,
-                                [](t_size value, const IndexRange &range) { return value < range.end; });
-    }
-
-    const std::vector<IndexRange> m_ranges;
+    const IndexRuns m_runs;
 };
 
 // Where any of changed is in tracks. Indexing the list through metadb_handle_list itself gives a reference, and get_ptr()
@@ -145,12 +118,7 @@ std::vector<IndexRange> positionsOf(const std::unordered_set<const metadb_handle
     const metadb_handle_list &list = handlesOf(tracks);
     const t_size count = list.get_count();
     for (t_size i = 0; i < count; i++) {
-        if (!changed.count(list[i].get_ptr())) continue;
-        if (!positions.empty() && positions.back().end == i) {
-            positions.back().end = i + 1;
-        } else {
-            positions.push_back({i, i + 1});
-        }
+        if (changed.count(list[i].get_ptr())) appendToRuns(positions, i);
     }
     return positions;
 }
@@ -240,120 +208,49 @@ void markRuns(pfc::bit_array_bittable &mask, const std::vector<IndexRange> &runs
     }
 }
 
-// order[i] names each of count tracks once.
-bool isPermutation(const std::vector<size_t> &order, t_size count) {
-    if (order.size() != count) return false;
-    std::vector<bool> seen(count, false);
-    for (size_t from : order) {
-        if (from >= count || seen[from]) return false;
-        seen[from] = true;
-    }
-    return true;
-}
-
-// A string that isn't UTF-8 is nil.
-NSString *stringFrom(const std::string &text) {
-    return [[NSString alloc] initWithBytes:text.data() length:text.size() encoding:NSUTF8StringEncoding];
-}
-
-// --- A column header's sort order, off main (p9-design P9-D11, N3) ---
-
 // How the order's work ended, sort_order_e's b: spl_probe::SortOrderOutcome's values (OpenPathTimers.h), here as well for
 // the normal build, which has no spl_probe.
-enum SortOutcome : int32_t { kSortDone = 1, kSortAborted = 2, kSortFailed = 3, kSortSkipped = 4 };
+enum SortOutcome : int32_t { kSortDone = 1, kSortAborted = 2, kSortFailed = 3 };
 #if SIMPLAYLIST_PROBE
 static_assert((int)kSortDone == (int)spl_probe::sort_order_done && (int)kSortAborted == (int)spl_probe::sort_order_aborted &&
-                  (int)kSortFailed == (int)spl_probe::sort_order_failed &&
-                  (int)kSortSkipped == (int)spl_probe::sort_order_skipped,
+                  (int)kSortFailed == (int)spl_probe::sort_order_failed,
               "sort_order_e's b is SortOrderOutcome");
 #endif
 
-// What a header sort's work holds for its length, in its place in the shutdown gate: the tracks, the compiled script and an
-// abort of its own, which a cancel and the quit send. The worker's block owns it, so a worker inside the host's format
-// still has the abort it reads, and the handles and the script go before the place does.
-struct SortWork {
-    TrackListPtr tracks;
-    titleformat_object::ptr script;
-    int direction;
-    abort_callback_impl abort;
-
-    SortWork(TrackListPtr list, titleformat_object::ptr compiled, int sortDirection)
-        : tracks(std::move(list)), script(std::move(compiled)), direction(sortDirection) {}
-};
-using SortTicket = GateHeld<SortWork>;
-
-// A sort whose order is out, as main knows it: its done, which never leaves main, and its work weakly, for an abort. Only
-// the worker's block owns the ticket, and its hop back to main holds none.
-struct RunningSort {
-    std::weak_ptr<SortTicket> ticket;
-    std::function<void(std::optional<std::vector<size_t>>)> done;
-    bool cancelled = false;
-};
-
-// Main thread. Made once and never destroyed, so nothing at exit tears it down under a late hop.
-std::unordered_map<uint64_t, RunningSort> &runningSorts() {
-    static auto *sorts = new std::unordered_map<uint64_t, RunningSort>();
-    return *sorts;
-}
-
-uint64_t g_lastSortId = 0;  // main thread
-
-// One queue for every panel's sorts: the host's format pass and sort are parallel inside, so two at once would only share
-// the cores.
-dispatch_queue_t headerSortQueue() {
-    static dispatch_queue_t queue = dispatch_queue_create(
-        "foo_simplaylist.header_sort",
-        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
-    return queue;
-}
-
-// abort() runs the on_abort notifications of whoever registered, synchronously and under the object's mutex, so it goes
-// off main, as AlbumArtCache's sendAborts does: on main one that blocked would hold the panel up, and at quit hang it ahead
-// of the timed wait.
-void sendSortAborts(std::vector<std::shared_ptr<SortTicket>> tickets) {
-    if (tickets.empty()) return;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        for (const std::shared_ptr<SortTicket> &ticket : tickets) {
-            // A libdispatch block is not exception-transparent.
-            try {
-                ticket->value().abort.abort();
-            } catch (...) {
-            }
-        }
-    });
-}
-
-// Back on main: the job's done, once, with its order, or with nullopt when it was cancelled, aborted or failed.
-void headerSortCameBack(uint64_t id, std::shared_ptr<std::vector<size_t>> order) {
-    auto &sorts = runningSorts();
-    const auto found = sorts.find(id);
-    if (found == sorts.end()) return;
-    RunningSort running = std::move(found->second);
-    sorts.erase(found);
-    std::optional<std::vector<size_t>> answer;
-    if (!running.cancelled && order) answer = std::move(*order);
-    runGuarded("Header sort", ^{
-        running.done(answer);
-    });
-}
-
-class SdkSortJob final : public SortJob {
+// A column header's sort (p9-design P9-D11, N3).
+class FormatSort final : public SortWork {
 public:
-    explicit SdkSortJob(uint64_t id) : m_id(id) {}
+    FormatSort(TrackListPtr tracks, titleformat_object::ptr script, int direction)
+        : m_tracks(std::move(tracks)), m_script(std::move(script)), m_direction(direction) {}
 
-    // Main thread. Its done comes from the worker's hop, with nullopt now, never from here.
-    void cancel() override {
-        auto &sorts = runningSorts();
-        const auto found = sorts.find(m_id);
-        if (found == sorts.end() || found->second.cancelled) return;
-        found->second.cancelled = true;
-        std::vector<std::shared_ptr<SortTicket>> tickets;
-        if (std::shared_ptr<SortTicket> ticket = found->second.ticket.lock()) tickets.push_back(std::move(ticket));
-        sendSortAborts(std::move(tickets));
+    Order order() override {
+        const size_t count = m_tracks->count();
+        Order order;
+        [[maybe_unused]] int32_t outcome = kSortFailed;
+        SPL_BEGIN(sort_order);
+        try {
+            auto made = std::make_shared<std::vector<size_t>>(count);
+            // A valid permutation going in (metadb_handle_list.cpp asserts one); the v2 sort fills it again itself.
+            std::iota(made->begin(), made->end(), (size_t)0);
+            metadb_handle_list_helper::sort_by_format_get_order_v2(handlesOf(*m_tracks), made->data(), m_script, nullptr,
+                                                                   m_direction, m_abort);
+            order = std::move(made);
+            outcome = kSortDone;
+        } catch (const foobar2000_io::exception_aborted &) {
+            outcome = kSortAborted;
+        } catch (...) {
+        }
+        SPL_END(sort_order, (int32_t)count, outcome);
+        return order;
     }
+    void abort() override { m_abort.abort(); }
+    bool isAborted() const override { return m_abort.is_aborting(); }
 
 private:
-    const uint64_t m_id;
+    const TrackListPtr m_tracks;
+    const titleformat_object::ptr m_script;
+    const int m_direction;
+    abort_callback_impl m_abort;
 };
 
 }  // namespace
@@ -390,43 +287,56 @@ uint32_t lockMaskAt(t_size index) {
     return pm->playlist_lock_is_present(index) ? pm->playlist_lock_get_filter_mask(index) : 0;
 }
 
-void stopHeaderSortsForQuit() {
-    std::vector<std::shared_ptr<SortTicket>> tickets;
-    for (auto &entry : runningSorts()) {
-        entry.second.cancelled = true;
-        if (std::shared_ptr<SortTicket> ticket = entry.second.ticket.lock()) tickets.push_back(std::move(ticket));
-    }
-    // Their hops find the gate closed and run nothing, so what the panels' commands gave goes now, on main.
-    runningSorts().clear();
-    sendSortAborts(std::move(tickets));
+t_size playlistIndexOf(const PlaylistRef &ref) {
+    playlist_manager_v5::ptr manager;
+    if (!playlist_manager_v5::tryGet(manager)) return SIZE_MAX;
+    const size_t index = manager->find_playlist_by_guid(ref.toGuid<GUID>());
+    return index < manager->get_playlist_count() ? index : SIZE_MAX;
 }
 
-std::optional<PlaylistRef> SdkPlaylistHost::activePlaylist() {
+std::optional<PlaylistRef> playlistRefAt(t_size index) {
+    playlist_manager_v5::ptr manager;
+    if (!playlist_manager_v5::tryGet(manager)) return std::nullopt;
+    if (index >= manager->get_playlist_count()) return std::nullopt;
+    return PlaylistRef::fromGuid(manager->playlist_get_guid(index));
+}
+
+std::vector<PlaylistRef> playlistRefs() {
+    std::vector<PlaylistRef> refs;
+    playlist_manager_v5::ptr manager;
+    if (!playlist_manager_v5::tryGet(manager)) return refs;
+    const t_size count = manager->get_playlist_count();
+    refs.reserve(count);
+    for (t_size i = 0; i < count; i++) refs.push_back(PlaylistRef::fromGuid(manager->playlist_get_guid(i)));
+    return refs;
+}
+
+std::optional<PlaylistRef> SdkPlaylists::activePlaylist() {
     return refAt(playlist_manager::get()->get_active_playlist());
 }
 
-bool SdkPlaylistHost::exists(const PlaylistRef &ref) {
+bool SdkPlaylists::exists(const PlaylistRef &ref) {
     return indexOf(ref) != SIZE_MAX;
 }
 
-size_t SdkPlaylistHost::itemCount(const PlaylistRef &ref) {
+size_t SdkPlaylists::itemCount(const PlaylistRef &ref) {
     const t_size index = indexOf(ref);
     return index == SIZE_MAX ? 0 : playlist_manager::get()->playlist_get_item_count(index);
 }
 
-TrackListPtr SdkPlaylistHost::snapshot(const PlaylistRef &ref) {
+TrackListPtr SdkPlaylists::snapshot(const PlaylistRef &ref) {
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return nullptr;
     return snapshotAt(index);
 }
 
-TrackListPtr SdkPlaylistHost::snapshotAt(t_size index) {
+TrackListPtr SdkPlaylists::snapshotAt(t_size index) {
     metadb_handle_list handles;
     playlist_manager::get()->playlist_get_all_items(index, handles);
-    return std::make_shared<SdkTrackList>(std::move(handles), SimPlaylistCallbackManager::instance().changesPending());
+    return std::make_shared<SdkTrackList>(std::move(handles), m_services.changesPending());
 }
 
-TrackListPtr SdkPlaylistHost::snapshotPatched(const PlaylistRef &ref, TrackListPtr previous, const TrackPatch &patch,
+TrackListPtr SdkPlaylists::snapshotPatched(const PlaylistRef &ref, TrackListPtr previous, const TrackPatch &patch,
                                               PatchOutcome *outcome) {
     *outcome = PatchOutcome::Copied;
     const t_size index = indexOf(ref);
@@ -438,7 +348,7 @@ TrackListPtr SdkPlaylistHost::snapshotPatched(const PlaylistRef &ref, TrackListP
     const bool canBuildOn = before && previous.use_count() == 1 && !before->notesPending() &&
                             before->count() == patch.oldCount &&
                             manager->playlist_get_item_count(index) == patch.newCount &&
-                            !SimPlaylistCallbackManager::instance().changesPending();
+                            !m_services.changesPending();
     if (!canBuildOn) return snapshotAt(index);
 
     metadb_handle_list &old = const_cast<SdkTrackList *>(before)->handlesToMoveFrom();
@@ -506,7 +416,7 @@ TrackListPtr SdkPlaylistHost::snapshotPatched(const PlaylistRef &ref, TrackListP
     return std::make_shared<SdkTrackList>(std::move(handles), false, hashes);
 }
 
-std::optional<size_t> SdkPlaylistHost::focusItem(const PlaylistRef &ref) {
+std::optional<size_t> SdkPlaylists::focusItem(const PlaylistRef &ref) {
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return std::nullopt;
     const t_size focus = playlist_manager::get()->playlist_get_focus_item(index);
@@ -516,13 +426,13 @@ std::optional<size_t> SdkPlaylistHost::focusItem(const PlaylistRef &ref) {
 
 // --- PlaylistEditHost ---
 
-uint32_t SdkPlaylistHost::lockMask(const PlaylistRef &ref) {
+uint32_t SdkPlaylists::lockMask(const PlaylistRef &ref) {
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return 0;
     return lockMaskAt(index);
 }
 
-std::vector<IndexRange> SdkPlaylistHost::selection(const PlaylistRef &ref) {
+std::vector<IndexRange> SdkPlaylists::selection(const PlaylistRef &ref) {
     std::vector<IndexRange> runs;
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return runs;
@@ -540,7 +450,7 @@ std::vector<IndexRange> SdkPlaylistHost::selection(const PlaylistRef &ref) {
     return runs;
 }
 
-std::optional<size_t> SdkPlaylistHost::playingItem(const PlaylistRef &ref) {
+std::optional<size_t> SdkPlaylists::playingItem(const PlaylistRef &ref) {
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return std::nullopt;
     t_size playingPlaylist, playingIndex;
@@ -551,7 +461,7 @@ std::optional<size_t> SdkPlaylistHost::playingItem(const PlaylistRef &ref) {
     return (size_t)playingIndex;
 }
 
-TrackListPtr SdkPlaylistHost::tracksAt(const PlaylistRef &ref, const std::vector<size_t> &positions) {
+TrackListPtr SdkPlaylists::tracksAt(const PlaylistRef &ref, const std::vector<size_t> &positions) {
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return nullptr;
     auto pm = playlist_manager::get();
@@ -563,25 +473,25 @@ TrackListPtr SdkPlaylistHost::tracksAt(const PlaylistRef &ref, const std::vector
         if (position >= count || !pm->playlist_get_item_handle(handle, index, position)) return nullptr;
         handles.add_item(handle);
     }
-    return std::make_shared<SdkTrackList>(std::move(handles), SimPlaylistCallbackManager::instance().changesPending());
+    return std::make_shared<SdkTrackList>(std::move(handles), m_services.changesPending());
 }
 
-void SdkPlaylistHost::undoBackup(const PlaylistRef &ref) {
+void SdkPlaylists::undoBackup(const PlaylistRef &ref) {
     const t_size index = indexOf(ref);
     if (index != SIZE_MAX) playlist_manager::get()->playlist_undo_backup(index);
 }
 
-bool SdkPlaylistHost::undoRestore(const PlaylistRef &ref) {
+bool SdkPlaylists::undoRestore(const PlaylistRef &ref) {
     const t_size index = indexOf(ref);
     return index != SIZE_MAX && playlist_manager::get()->playlist_undo_restore(index);
 }
 
-bool SdkPlaylistHost::redoRestore(const PlaylistRef &ref) {
+bool SdkPlaylists::redoRestore(const PlaylistRef &ref) {
     const t_size index = indexOf(ref);
     return index != SIZE_MAX && playlist_manager::get()->playlist_redo_restore(index);
 }
 
-void SdkPlaylistHost::setSelection(const PlaylistRef &ref, const std::vector<IndexRange> &runs) {
+void SdkPlaylists::setSelection(const PlaylistRef &ref, const std::vector<IndexRange> &runs) {
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return;
     auto pm = playlist_manager::get();
@@ -591,12 +501,12 @@ void SdkPlaylistHost::setSelection(const PlaylistRef &ref, const std::vector<Ind
     pm->playlist_set_selection(index, pfc::bit_array_true(), mask);
 }
 
-void SdkPlaylistHost::setFocusItem(const PlaylistRef &ref, size_t item) {
+void SdkPlaylists::setFocusItem(const PlaylistRef &ref, size_t item) {
     const t_size index = indexOf(ref);
     if (index != SIZE_MAX) playlist_manager::get()->playlist_set_focus_item(index, item);
 }
 
-bool SdkPlaylistHost::removeItems(const PlaylistRef &ref, const std::vector<IndexRange> &runs) {
+bool SdkPlaylists::removeItems(const PlaylistRef &ref, const std::vector<IndexRange> &runs) {
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return false;
     auto pm = playlist_manager::get();
@@ -606,7 +516,7 @@ bool SdkPlaylistHost::removeItems(const PlaylistRef &ref, const std::vector<Inde
     return pm->playlist_remove_items(index, mask);
 }
 
-bool SdkPlaylistHost::reorderItems(const PlaylistRef &ref, const std::vector<size_t> &order) {
+bool SdkPlaylists::reorderItems(const PlaylistRef &ref, const std::vector<size_t> &order) {
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return false;
     auto pm = playlist_manager::get();
@@ -614,7 +524,7 @@ bool SdkPlaylistHost::reorderItems(const PlaylistRef &ref, const std::vector<siz
     return pm->playlist_reorder_items(index, order.data(), order.size());
 }
 
-std::optional<size_t> SdkPlaylistHost::insertTracks(const PlaylistRef &ref, std::optional<size_t> at,
+std::optional<size_t> SdkPlaylists::insertTracks(const PlaylistRef &ref, std::optional<size_t> at,
                                                     const TrackList &tracks, bool select) {
     const metadb_handle_list &handles = handlesOf(tracks);
     const t_size index = indexOf(ref);
@@ -626,55 +536,21 @@ std::optional<size_t> SdkPlaylistHost::insertTracks(const PlaylistRef &ref, std:
     return (size_t)first;
 }
 
-SortJobPtr SdkPlaylistHost::startSortOrder(TrackListPtr tracks, const std::string &pattern, bool descending,
-                                           std::function<void(std::optional<std::vector<size_t>>)> done) {
-    if (!tracks || hostIsShuttingDown()) return nullptr;
+SortJobPtr SdkPlaylists::startSortOrder(TrackListPtr tracks, const std::string &pattern, bool descending,
+                                        std::function<void(std::optional<std::vector<size_t>>)> done) {
+    if (!tracks || m_services.gate.isShuttingDown()) return nullptr;
     titleformat_object::ptr script = TitleFormatHelper::compileWithFallback(pattern.c_str(), nullptr);
     if (script.is_empty()) return nullptr;
-    auto ticket = std::make_shared<SortTicket>(hostShutdownGate(), std::move(tracks), std::move(script), descending ? -1 : 1);
-    if (!*ticket) return nullptr;
-    const uint64_t id = ++g_lastSortId;
-    RunningSort running;
-    running.ticket = ticket;
-    running.done = std::move(done);
-    runningSorts()[id] = std::move(running);
-    dispatch_async(headerSortQueue(), ^{
-        SortWork &work = ticket->value();
-        const size_t count = work.tracks->count();
-        std::shared_ptr<std::vector<size_t>> order;
-        [[maybe_unused]] int32_t outcome = kSortSkipped;
-        if (!hostIsShuttingDown() && !work.abort.is_aborting()) {
-            SPL_BEGIN(sort_order);
-            try {
-                auto made = std::make_shared<std::vector<size_t>>(count);
-                // A valid permutation going in (metadb_handle_list.cpp asserts one); the v2 sort fills it again itself.
-                std::iota(made->begin(), made->end(), (size_t)0);
-                metadb_handle_list_helper::sort_by_format_get_order_v2(handlesOf(*work.tracks), made->data(), work.script,
-                                                                       nullptr, work.direction, work.abort);
-                order = std::move(made);
-                outcome = kSortDone;
-            } catch (const foobar2000_io::exception_aborted &) {
-                outcome = kSortAborted;
-            } catch (...) {
-                outcome = kSortFailed;
-            }
-            SPL_END(sort_order, (int32_t)count, outcome);
-        }
-        // No ticket on the way to main: see ShutdownGate.h. The place goes with this block, after the order is handed on.
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (hostIsShuttingDown()) return;
-            headerSortCameBack(id, order);
-        });
-    });
-    return std::make_shared<SdkSortJob>(id);
+    return m_services.sorts.start(std::make_unique<FormatSort>(std::move(tracks), std::move(script), descending ? -1 : 1),
+                                  std::move(done));
 }
 
-bool SdkPlaylistHost::sortByFormat(const PlaylistRef &ref, const char *patternOrNull, bool selectionOnly) {
+bool SdkPlaylists::sortByFormat(const PlaylistRef &ref, const char *patternOrNull, bool selectionOnly) {
     const t_size index = indexOf(ref);
     return index != SIZE_MAX && playlist_manager::get()->playlist_sort_by_format(index, patternOrNull, selectionOnly);
 }
 
-TrackListPtr SdkPlaylistHost::tracksFromLocations(const std::vector<std::string> &paths,
+TrackListPtr SdkPlaylists::tracksFromLocations(const std::vector<std::string> &paths,
                                                   const std::vector<uint32_t> &subsongs) {
     if (paths.size() != subsongs.size()) return nullptr;
     // Direct handles keep the order given and exact subsongs; process_locations would expand cue sheets.
@@ -686,76 +562,56 @@ TrackListPtr SdkPlaylistHost::tracksFromLocations(const std::vector<std::string>
     return std::make_shared<SdkTrackList>(std::move(handles), false);
 }
 
-void SdkPlaylistHost::importURLs(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> urls,
+void SdkPlaylists::importURLs(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> urls,
                                  bool keepOrder) {
-    NSMutableArray<NSURL *> *list = [NSMutableArray arrayWithCapacity:urls.size()];
+    std::vector<ImportSource> sources;
+    sources.reserve(urls.size());
     for (const std::string &url : urls) {
-        if (NSURL *parsed = importURLFromString(url)) [list addObject:parsed];
+        if (std::optional<ImportSource> source = m_services.importSource(url)) sources.push_back(std::move(*source));
     }
-    importURLsAsync(ref, at, list, keepOrder);
+    startTrackImport(ref, at, std::move(sources), keepOrder, m_services.nameOrder);
 }
 
-void SdkPlaylistHost::importPaths(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> paths) {
-    NSMutableArray<NSString *> *list = [NSMutableArray arrayWithCapacity:paths.size()];
-    for (const std::string &path : paths) {
-        if (NSString *text = stringFrom(path)) [list addObject:text];
+void SdkPlaylists::importPaths(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> paths) {
+    std::vector<ImportSource> sources;
+    sources.reserve(paths.size());
+    for (std::string &path : paths) {
+        if (std::optional<ImportSource> source = importSourceOfPath(std::move(path))) sources.push_back(std::move(*source));
     }
-    importFb2kPathsAsync(ref, at, list);
+    startTrackImport(ref, at, std::move(sources), false, m_services.nameOrder);
 }
 
-#if SIMPLAYLIST_PROBE
-// K2: what an armed probe build writes down instead of starting playback. The playlist by the router's role only, never
-// a name.
-static const char *probeRoleWord(t_size index) {
-    switch (roleOfIndex(index)) {
-        case jl_router::Role::Browser: return "browser";
-        case jl_router::Role::NowPlaying: return "nowplaying";
-        case jl_router::Role::None: break;
-    }
-    return "other";
-}
-#endif
-
-void SdkPlaylistHost::executeDefaultAction(const PlaylistRef &ref, size_t item) {
+void SdkPlaylists::executeDefaultAction(const PlaylistRef &ref, size_t item) {
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return;
     auto pm = playlist_manager::get();
     if (item >= pm->playlist_get_item_count(index)) return;
-#if SIMPLAYLIST_PROBE
-    // K2: the sandbox never starts playback, so in an armed probe build the default action is recorded, not made.
-    if (SPL_PROBE_ARMED()) {
-        spl_probe::noteRecorded("default_action", std::string("playlist=") + probeRoleWord(index) + " item=" + std::to_string(item));
-        return;
-    }
-#endif
-    pm->playlist_execute_default_action(index, item);
+    playDefault(index, item);
 }
 
-size_t SdkPlaylistHost::queueCount() {
+void SdkPlaylists::playDefault(t_size index, size_t item) {
+    playlist_manager::get()->playlist_execute_default_action(index, item);
+}
+
+size_t SdkPlaylists::queueCount() {
     return playlist_manager::get()->queue_get_count();
 }
 
-QueueSnapshotPtr SdkPlaylistHost::saveQueue() {
+QueueSnapshotPtr SdkPlaylists::saveQueue() {
     return std::make_shared<const SdkQueueSnapshot>();
 }
 
-void SdkPlaylistHost::queueItem(const PlaylistRef &ref, size_t item) {
+void SdkPlaylists::queueItem(const PlaylistRef &ref, size_t item) {
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return;
     auto pm = playlist_manager::get();
     if (item < pm->playlist_get_item_count(index)) pm->queue_add_item_playlist(index, item);
 }
 
-void SdkPlaylistHost::togglePlayPause() {
+void SdkPlaylists::togglePlayPause() { playOrPause(); }
+
+void SdkPlaylists::playOrPause() {
     auto pc = playback_control::get();
-#if SIMPLAYLIST_PROBE
-    // K2: recorded, never made, in an armed probe build.
-    if (SPL_PROBE_ARMED()) {
-        spl_probe::noteRecorded("play_pause", std::string("playing=") + (pc->is_playing() ? "1" : "0") +
-                                                  " paused=" + (pc->is_paused() ? "1" : "0"));
-        return;
-    }
-#endif
     if (pc->is_playing() || pc->is_paused()) {
         pc->toggle_pause();
     } else {
@@ -763,52 +619,34 @@ void SdkPlaylistHost::togglePlayPause() {
     }
 }
 
-bool SdkPlaylistHost::isPlaying() {
+bool SdkPlaylists::isPlaying() {
     return playback_control::get()->is_playing();
 }
 
-bool SdkPlaylistHost::browsingOn() {
-    return simplaylist::browsingOn();
-}
-
-PlaylistRole SdkPlaylistHost::roleOf(const PlaylistRef &ref) {
-    if (!simplaylist::browsingOn()) return PlaylistRole::None;
+PlaylistRole SdkPlaylists::roleOf(const PlaylistRef &ref) {
+    if (!browsingOn()) return PlaylistRole::None;
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return PlaylistRole::None;
-    return playlistRoleOfIndex(index);
+    return roleAt(index);
 }
 
-bool SdkPlaylistHost::playFromBrowser(const PlaylistRef &ref, size_t item) {
+bool SdkPlaylists::playFromBrowser(const PlaylistRef &ref, size_t item) {
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return false;
     return playFromBrowserAt(index, item);
 }
 
-void SdkPlaylistHost::queueTracks(const PlaylistRef &ref, const std::vector<size_t> &positions) {
+void SdkPlaylists::queueTracks(const PlaylistRef &ref, const std::vector<size_t> &positions) {
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return;
     queueTracksAt(index, positions);
 }
 
-bool SdkPlaylistHost::show(const PlaylistRef &ref, const std::vector<size_t> &positions) {
-    if (!simplaylist::browsingOn()) return false;
+bool SdkPlaylists::show(const PlaylistRef &ref, const std::vector<size_t> &positions) {
+    if (!browsingOn()) return false;
     const t_size index = indexOf(ref);
     if (index == SIZE_MAX) return false;
-    return showTracksAt(index, positions);
+    return showAt(index, positions);
 }
 
-t_size SdkPlaylistHost::indexOf(const PlaylistRef &ref) {
-    playlist_manager_v5::ptr manager;
-    if (!playlist_manager_v5::tryGet(manager)) return SIZE_MAX;
-    const size_t index = manager->find_playlist_by_guid(ref.toGuid<GUID>());
-    return index < manager->get_playlist_count() ? index : SIZE_MAX;
-}
-
-std::optional<PlaylistRef> SdkPlaylistHost::refAt(t_size index) {
-    playlist_manager_v5::ptr manager;
-    if (!playlist_manager_v5::tryGet(manager)) return std::nullopt;
-    if (index >= manager->get_playlist_count()) return std::nullopt;
-    return PlaylistRef::fromGuid(manager->playlist_get_guid(index));
-}
-
-}  // namespace simplaylist
+JL_COMPONENT_END

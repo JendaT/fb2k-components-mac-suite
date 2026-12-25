@@ -2,16 +2,15 @@
 //  ConfigAnchorStore.h
 //  foo_simplaylist_mac
 //
-//  Scroll anchors in fb2k::configStore, one row per playlist by GUID (core/simplaylist/ScrollAnchorCodec.h),
-//  and the run-once steps that bring a profile's stored data up to date (core/simplaylist/SchemaRunner.h).
+//  Scroll anchors in fb2k::configStore, one row per playlist by GUID (ScrollAnchorCodec.h),
+//  and the run-once steps that bring a profile's stored data up to date (SchemaRunner.h).
 //
 
 #pragma once
 
 #include "simplaylist/PlaylistViewportSession.h"
-#include "../Core/CoreNames.h"
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 class ConfigAnchorStore final : public AnchorStore {
 public:
@@ -23,4 +22,4 @@ public:
 // playlists yet, it costs a flag test for the rest of the launch.
 void ensureSchemaCurrent();
 
-}  // namespace simplaylist
+JL_COMPONENT_END

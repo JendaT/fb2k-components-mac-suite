@@ -2,17 +2,16 @@
 //  GroupCacheStore.h
 //  foo_simplaylist_mac
 //
-//  The store of cached layouts, core/simplaylist/CachedLayouts.h, over the Mac's files and queues and with the probe's
-//  marks: see there for its rules.
-//
-//  The API is main thread only, but for layoutBytes. Tested by Tests/GroupCacheStoreTests.mm with a temporary directory.
+//  The store of cached layouts, core/simplaylist/CachedLayouts.h, over the Mac's files and queues, for
+//  GroupCacheStoreTests.mm.
 //
 
 #pragma once
 
-#include "ShutdownGate.h"
+#include "../src/Core/ShutdownGate.h"
+#include "Services.h"
 #include "simplaylist/CachedLayouts.h"
-#include "CoreNames.h"
+#include "../src/Core/CoreNames.h"
 
 #include <ctime>
 
@@ -28,7 +27,8 @@ public:
     using BuiltWrite = CachedLayouts::BuiltWrite;
     using Counts = CachedLayouts::Counts;
 
-    GroupCacheStore(std::string directory, Limits limits, ShutdownGate &gate, std::function<void(const std::string &)> log);
+    GroupCacheStore(std::string directory, Limits limits, ShutdownGate &gate, std::function<void(const std::string &)> log)
+        : m_layouts(std::move(directory), limits, host(gate, std::move(log)), watch()) {}
 
     std::optional<Hit> lookup(const PlaylistRef &ref, const std::string &specKey, size_t itemCount, uint64_t epoch) {
         return m_layouts.lookup(ref, specKey, itemCount, epoch);
@@ -46,7 +46,7 @@ public:
 
     bool holds(const PlaylistRef &ref) const { return m_layouts.holds(ref); }
     bool hasFile(const PlaylistRef &ref) const { return m_layouts.hasFile(ref); }
-    static size_t layoutBytes(const std::string &directory);
+    static size_t layoutBytes(const std::string &directory) { return CachedLayouts::layoutBytes(files(), directory); }
     const std::string &directory() const { return m_layouts.directory(); }
     bool diskRefused() const { return m_layouts.diskRefused(); }
     static bool builtBudgetReached(size_t folderBytes, size_t directoryBudget) {
@@ -64,7 +64,26 @@ public:
     void setAfterBuiltRenameForTesting(std::function<void(const std::string &)> hook) { m_afterBuiltRename = std::move(hook); }
 
 private:
-    CachedLayouts::Watch watch();
+    // Never destroyed, as a write may outlast the waits at quit.
+    static jl::Files &files() {
+        static auto *const made = new std::shared_ptr<jl::Files>(jl::makeFiles());
+        return **made;
+    }
+    static CachedLayouts::Host host(ShutdownGate &gate, std::function<void(const std::string &)> log) {
+        CachedLayouts::Host host;
+        host.files = std::shared_ptr<jl::Files>(std::shared_ptr<void>(), &files());
+        host.executor = jl::makeExecutor();
+        host.clock = jl::makeClock();
+        host.enter = CachedLayouts::entering(gate);
+        host.log = std::move(log);
+        return host;
+    }
+    CachedLayouts::Watch watch() {
+        CachedLayouts::Watch watch;
+        watch.beforeWrite = [this] { if (m_beforeWrite) m_beforeWrite(); };
+        watch.afterBuiltRename = [this](const std::string &path) { if (m_afterBuiltRename) m_afterBuiltRename(path); };
+        return watch;
+    }
 
     std::function<void()> m_beforeWrite;
     std::function<void(const std::string &)> m_afterBuiltRename;

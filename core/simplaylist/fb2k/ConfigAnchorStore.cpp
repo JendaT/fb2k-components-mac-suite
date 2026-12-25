@@ -1,5 +1,5 @@
 //
-//  ConfigAnchorStore.mm
+//  ConfigAnchorStore.cpp
 //  foo_simplaylist_mac
 //
 //  See ConfigAnchorStore.h.
@@ -7,14 +7,12 @@
 
 #include "ConfigAnchorStore.h"
 
-#include "../fb2k_sdk.h"
-#include "../Core/ConfigHelper.h"
-#include "../Core/OpenPathTimers.h"
-#include "simplaylist/SchemaRunner.h"
-#include "../Core/CoreNames.h"
+#include "ConfigStore.h"
 #include "SDKGuard.h"
+#include "simplaylist/OpenPathMarks.h"
+#include "simplaylist/SchemaRunner.h"
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 namespace {
 
@@ -64,7 +62,7 @@ void ConfigAnchorStore::save(const PlaylistRef &ref, const ScrollAnchor &anchor)
 void ensureSchemaCurrent() {
     static bool settled = false;
     if (settled) return;
-    runGuarded("Stored data update", ^{
+    runGuarded("Stored data update", [] {
         const SchemaOutcome outcome = runSchemaSteps(liveSchemaIO());
         SPL_MARK(schema_run, (int32_t)outcome);
         if (outcome == SchemaOutcome::NoPlaylists) return;  // again at the next open
@@ -75,4 +73,4 @@ void ensureSchemaCurrent() {
     });
 }
 
-}  // namespace simplaylist
+JL_COMPONENT_END

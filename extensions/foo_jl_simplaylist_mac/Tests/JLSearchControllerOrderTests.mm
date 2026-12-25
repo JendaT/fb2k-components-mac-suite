@@ -370,9 +370,9 @@ bool storeBrowsingMode(int64_t mode) {
 BrowserContent browserContent() { return {}; }
 std::optional<size_t> findRole(PanelRole) { return 3; }
 void installSearchPageShortcut() {}
-std::optional<PlaylistRef> SdkPlaylistHost::refAt(t_size) { return PlaylistRef(); }
 
 }  // namespace simplaylist
+std::optional<PlaylistRef> jl::simplaylist::playlistRefAt(t_size) { return PlaylistRef(); }
 
 void SimPlaylistShowBehaviorPage(void) { note("open Preferences"); }
 BOOL SimPlaylistVisibleBrowserPanelExists(void) { return g_world.browserVisible; }

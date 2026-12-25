@@ -1,5 +1,5 @@
 //
-//  GroupDetectionService.h
+//  LayoutDetection.h
 //  foo_simplaylist_mac
 //
 //  LayoutDetector on metadb_v2: a track's tags, its length and its formatted header come out of one
@@ -9,22 +9,30 @@
 
 #pragma once
 
-#include "../fb2k_sdk.h"
 #include "simplaylist/DetectionCore.h"
-#include "../Core/CoreNames.h"
-#include "../Core/ShutdownGate.h"
+#include "simplaylist/LayoutJobs.h"
+
+#include <SDK/foobar2000.h>
 
 #include <cstddef>
 #include <memory>
 #include <vector>
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
 // One per panel. Its jobs hold what they need in the shutdown gate, not this object, so a panel can
 // go while one is still stopping.
-class GroupDetectionService final : public LayoutDetector {
+class LayoutDetection : public LayoutDetector {
 public:
-    GroupDetectionService();
+    struct Host {
+        Executor &executor;
+        QuitGate &gate;
+        BuildActivity &activity;
+        std::function<double()> now;
+        std::function<void()> flushPending;
+        std::function<void(const Cancelled &cancelled)> beforeRead;  // may be empty
+    };
+    explicit LayoutDetection(Host host);
 
     GroupLayoutPtr detectWindowNow(const TrackListPtr &tracks, const GroupSpec &spec, size_t target, size_t before,
                                    size_t after) override;
@@ -34,9 +42,7 @@ public:
     void findTracksAsync(TrackListPtr tracks, ChangedTracksPtr changed, Found found, Failed failed) override;
 
 private:
-    DetectionTokens m_tokens{hostIsShuttingDown};
-    dispatch_queue_t m_queue;
-    dispatch_queue_t m_findQueue;  // its own, so a lookup never waits behind a detection
+    LayoutJobs m_jobs;
 };
 
 // N1's background builder: one list read whole on the calling thread with queryMulti, chunkTracks at a time, with
@@ -83,4 +89,4 @@ DetectionShadow runDetectionShadow(const metadb_handle_list &tracks, const Group
 
 #endif
 
-}  // namespace simplaylist
+JL_COMPONENT_END

@@ -46,7 +46,7 @@
 #include "simplaylist/StylePreview.h"
 #include "../Core/CoreNames.h"
 #include "../Integration/BackgroundLayoutBuilder.h"
-#include "../Integration/ConfigAnchorStore.h"
+#include "simplaylist/fb2k/ConfigAnchorStore.h"
 #import "../Integration/DragSourceBuilder.h"
 #include "../Integration/GroupDetectionService.h"
 #include "../Integration/LayoutCache.h"

@@ -1,35 +1,23 @@
 //
-//  PlaylistImport.h
+//  TrackImport.h
 //  foo_simplaylist_mac
 //
-//  Async import of files, folders and URLs into a playlist.
+//  Files, folders and URLs into a playlist, through the host's process_locations_async, which reads them off main and
+//  answers on it.
 //
 
 #pragma once
 
-#import <Foundation/Foundation.h>
-#include "../fb2k_sdk.h"
+#include "simplaylist/ImportPaths.h"
 #include "simplaylist/PlaylistActionPlan.h"
 #include "simplaylist/PlaylistRef.h"
-#include "../Core/CoreNames.h"
 
-namespace simplaylist {
+JL_COMPONENT_BEGIN(simplaylist)
 
-// Both go by ref: an import can take a long time, and by the end the playlist's number may name
-// another one. If the playlist has been removed by then, the tracks are dropped.
-//
-// Where they go is decided when the read is done, by planImportInsert on the playlist's lock and
-// count as they are then: nothing goes in if its lock refuses adds by then (the console says so);
-// otherwise they go in before insertAt, or at the end if insertAt is nullopt or past the end by
-// then, with an undo point, the selection cleared, the new tracks selected and the first of them
-// focused. insertAt isn't moved for edits above it while the read runs.
+// Nothing for a gone playlist. The sources go to the host by name, or as given with keepOrder, and their tracks into the
+// playlist at insertAt, or at its end with none, once they're read: where is decided then (planImportInsert). The tracks go
+// in by planImportOrder (ImportSorter.h) unless keepOrder. Main thread.
+void startTrackImport(const PlaylistRef &playlist, InsertionPoint insertAt, std::vector<ImportSource> sources, bool keepOrder,
+                      const NameOrder &nameOrder);
 
-// keepOrder: the URLs arrive in an order the source chose (a TIDAL browser
-// drag: albums in list order, a playlist in playlist order) and are inserted
-// as given instead of sorted.
-void importURLsAsync(const PlaylistRef &playlist, InsertionPoint insertAt, NSArray<NSURL*>* urls, bool keepOrder);
-
-// Import files using foobar2000 native paths (supports file://, mac-volume://, etc.)
-void importFb2kPathsAsync(const PlaylistRef &playlist, InsertionPoint insertAt, NSArray<NSString*>* fb2kPaths);
-
-}  // namespace simplaylist
+JL_COMPONENT_END

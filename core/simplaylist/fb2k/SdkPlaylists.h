@@ -1,27 +1,29 @@
 //
-//  SdkPlaylistHost.h
+//  SdkPlaylists.h
 //  foo_simplaylist_mac
 //
 //  PlaylistHost and PlaylistEditHost on playlist_manager (and playback_control for play/pause).
 //  The GUID calls are playlist_manager_v5 (since 2.0). Without it no playlist has a ref, so
-//  nothing exists and nothing is active.
+//  nothing exists and nothing is active. What the play router answers and what a play does are left to who derives from it.
 //
 
 #pragma once
 
-#include "../fb2k_sdk.h"
 #include "simplaylist/DetectionCore.h"
+#include "simplaylist/ImportPaths.h"
 #include "simplaylist/PlaylistEditHost.h"
 #include "simplaylist/PlaylistHost.h"
-#include "../Core/CoreNames.h"
+#include "simplaylist/SortJobs.h"
 
-namespace simplaylist {
+#include <SDK/foobar2000.h>
 
-// The handles behind a list from SdkPlaylistHost, for as long as that list lasts. Any thread. A list
+JL_COMPONENT_BEGIN(simplaylist)
+
+// The handles behind a list from SdkPlaylists, for as long as that list lasts. Any thread. A list
 // from anywhere else throws std::bad_cast.
 const metadb_handle_list &handlesOf(const TrackList &tracks);
 
-// on_changed_sorted's tracks, found in one of SdkPlaylistHost's lists by identity: no metadb read and
+// on_changed_sorted's tracks, found in one of SdkPlaylists's lists by identity: no metadb read and
 // no reference counted, so on any thread. Holds them until the last owner lets go, which on a worker
 // needs its place in the shutdown gate first.
 ChangedTracksPtr makeChangedTracks(std::shared_ptr<const metadb_handle_list> changed);
@@ -31,19 +33,29 @@ ChangedTracksPtr makeChangedTracks(std::shared_ptr<const metadb_handle_list> cha
 // by what later adds (PlaylistHost::mergeChangedTracks). Main thread, as it counts references.
 ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const ChangedTracksPtr &later);
 
-// on_quit, right after the shutdown gate closes (p9-design N3): every header sort whose order is out is aborted, as
-// AlbumArtCache's stopLoadsForHostShutdown aborts its loads, its abort sent off main. Each job's work holds a place in the
-// gate (GateHeld) and owns its abort_callback_impl, so the quit's wait covers it and its abort ends it within a track's
-// formatting, not at the wait's timeout. No answer reaches a panel from then on. Main thread.
-void stopHeaderSortsForQuit();
-
 // The lock filter mask of the playlist at this number, for lockAllows (PlaylistActionPlan.h):
 // playlist_lock_get_filter_mask while playlist_lock_is_present, else 0, the two calls the lock
-// checks make. SdkPlaylistHost::lockMask is this by ref. Main thread.
+// checks make. SdkPlaylists::lockMask is this by ref. Main thread.
 uint32_t lockMaskAt(t_size index);
 
-class SdkPlaylistHost final : public PlaylistHost, public PlaylistEditHost {
+// A playlist by the host's number and back. A number is only good until the set of playlists next changes, so look it up
+// where it's used. Main thread.
+t_size playlistIndexOf(const PlaylistRef &ref);              // SIZE_MAX when the playlist is gone
+std::optional<PlaylistRef> playlistRefAt(t_size index);      // none if there's no playlist at that number, SIZE_MAX included
+std::vector<PlaylistRef> playlistRefs();                     // every one, in the host's order
+
+class SdkPlaylists : public PlaylistHost, public PlaylistEditHost {
 public:
+    // Outlives every object with it.
+    struct Services {
+        QuitGate &gate;
+        SortJobs &sorts;
+        std::function<bool()> changesPending;   // something the callbacks noted waits for its flush
+        NameOrder nameOrder;                    // an import's files, as the system lists them
+        std::function<std::optional<ImportSource>(const std::string &url)> importSource;   // importSourceOfUrl, or the system's own
+    };
+    explicit SdkPlaylists(const Services &services) : m_services(services) {}
+
     // Both bases': one override each.
     std::optional<PlaylistRef> activePlaylist() override;
     size_t itemCount(const PlaylistRef &ref) override;
@@ -53,7 +65,7 @@ public:
 
     bool exists(const PlaylistRef &ref) override;
     // Keeps its handles until the last owner lets go. A worker that owns one needs its place in
-    // the shutdown gate first (GateHeld, ShutdownGate.h).
+    // the shutdown gate first (GateHeld).
     TrackListPtr snapshot(const PlaylistRef &ref) override;
     // Moves what patch keeps from previous, which nothing else may hold, and reads only what it takes, with one
     // enumeration of the playlist over those places. A list taken while a note waited for its flush may hold an edit
@@ -64,7 +76,7 @@ public:
                                  PatchOutcome *outcome) override;
     // The free function above. Main thread, as it counts references.
     ChangedTracksPtr mergeChangedTracks(const ChangedTracksPtr &earlier, const ChangedTracksPtr &later) override {
-        return simplaylist::mergeChangedTracks(earlier, later);
+        return jl::simplaylist::mergeChangedTracks(earlier, later);
     }
 
     // --- PlaylistEditHost: each call looks the playlist up by ref, then makes the SDK call the controller makes
@@ -84,9 +96,8 @@ public:
     // and so is the job). Then on one serial queue, off main, metadb_handle_list_helper::sort_by_format_get_order_v2
     // (metadb_handle.h:225) over tracks's handles with no hook, direction 1 or -1, and the job's own abort_callback_impl
     // (abort_callback_impl.h:7): its parallel format and sort check the abort and throw exception_aborted
-    // (abort_callback.h:16), caught there. The work holds the tracks, the script and the abort in a place in the shutdown
-    // gate (GateHeld); main holds the job only weakly, and done stays on main, never in the work. Back on main, done(order),
-    // or done(nullopt) for a cancel, an abort or a throw; at quit, nothing. No playlist_manager call off main (playlist.h:79).
+    // (abort_callback.h:16), caught there. SortJobs.h has the rest: done(order), or done(nullopt) for a cancel, an abort or
+    // a throw; at quit, nothing. No playlist_manager call off main (playlist.h:79).
     SortJobPtr startSortOrder(TrackListPtr tracks, const std::string &pattern, bool descending,
                               std::function<void(std::optional<std::vector<size_t>>)> done) override;
 
@@ -109,9 +120,8 @@ public:
     // metadb handle_create for each, as the locations drop always has.
     TrackListPtr tracksFromLocations(const std::vector<std::string> &paths,
                                      const std::vector<uint32_t> &subsongs) override;
-    // importURLsAsync and importFb2kPathsAsync (PlaylistImport.h), which decide where the tracks go when the read is
-    // done (planImportInsert). Each of urls is a URL as importURLString writes it, made an NSURL again with
-    // importURLFromString (ImportURLString.h); one that isn't a URL, and a string that isn't UTF-8, is left out.
+    // startTrackImport (TrackImport.h), which decides where the tracks go when the read is done (planImportInsert). One of
+    // urls that isn't a URL, and a path that isn't UTF-8, is left out.
     void importURLs(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> urls,
                     bool keepOrder) override;
     void importPaths(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> paths) override;
@@ -129,28 +139,35 @@ public:
     // playback_control::is_playing. Never from a callback (playback_control.h).
     bool isPlaying() override;
 
-    // --- Browsing: SimPlaylist's play router (Integration/PlayRouterService.h). Main thread. ---
+    // --- Browsing: the play router, through the calls by number below. Main thread. ---
 
-    // The router's cached mode.
-    bool browsingOn() override;
-    // roleOfIndex, by ref: None in mode 0 before anything is looked up.
+    // None in mode 0 before anything is looked up.
     PlaylistRole roleOf(const PlaylistRef &ref) override;
-    // playFromBrowserAt, by ref: false for a gone playlist.
+    // false for a gone playlist.
     bool playFromBrowser(const PlaylistRef &ref, size_t item) override;
-    // queueTracksAt, by ref.
     void queueTracks(const PlaylistRef &ref, const std::vector<size_t> &positions) override;
-    // showTracksAt, by ref: false in mode 0 before anything is looked up, and for a gone playlist.
+    // false in mode 0 before anything is looked up, and for a gone playlist.
     bool show(const PlaylistRef &ref, const std::vector<size_t> &positions) override;
 
     // The same by a number just looked up. Never null: a number past the end is an empty list.
     TrackListPtr snapshotAt(t_size index);
 
-    // For the calls that still go by number, until phase 4 moves them behind this class. A number
-    // is only good until the set of playlists next changes, so look it up where it's used.
-    // SIZE_MAX when the playlist is gone.
-    t_size indexOf(const PlaylistRef &ref);
-    // Null when there's no playlist at that number, SIZE_MAX included.
-    std::optional<PlaylistRef> refAt(t_size index);
+    t_size indexOf(const PlaylistRef &ref) { return playlistIndexOf(ref); }
+    std::optional<PlaylistRef> refAt(t_size index) { return playlistRefAt(index); }
+
+protected:
+    // The router's, by a number just looked up.
+    virtual PlaylistRole roleAt(t_size index) = 0;
+    virtual bool playFromBrowserAt(t_size index, size_t item) = 0;
+    virtual void queueTracksAt(t_size index, const std::vector<size_t> &positions) = 0;
+    virtual bool showAt(t_size index, const std::vector<size_t> &positions) = 0;
+
+    // The two that start or stop playback.
+    virtual void playDefault(t_size index, size_t item);
+    virtual void playOrPause();
+
+private:
+    const Services &m_services;
 };
 
-}  // namespace simplaylist
+JL_COMPONENT_END
