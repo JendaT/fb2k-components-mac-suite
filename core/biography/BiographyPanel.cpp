@@ -277,10 +277,12 @@ void BiographyPanel::choose(std::size_t row, bool onlyAlbum) {
     const std::string name = nameKey(chooser_->query.artists.front().name), album = nameKey(chooser_->query.album);
     chooser_.reset();
     ArtistChoices& choices = pages_->choices();
-    if (onlyAlbum && !album.empty()) {
+    const bool hasForAlbum = choices.hasForAlbum(name, album);
+    // Taken back is the choice that counts, also if that is the general one.
+    if (onlyAlbum && !album.empty() && (hasForAlbum || choice.kind != ArtistChoices::Choice::Kind::NotMade)) {
         (void)choices.choose(name, album, choice);
     } else {
-        if (choices.hasForAlbum(name, album)) (void)choices.choose(name, album, {});   // it would go before the general one
+        if (hasForAlbum) (void)choices.choose(name, album, {});   // it would go before the general one
         (void)choices.choose(name, std::nullopt, choice);
     }
     pages_->choicesChanged();

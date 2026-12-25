@@ -460,6 +460,15 @@ TEST(choosing_for_an_album) {
     CHECK(w.view.take().ends_with(kNone + "*" + kAuto + album + "*"));
     w.panel->choose(0, false);                                     // for all albums: this one's doesn't stay before it
     CHECK(w.choices->chosen("quietharbour", "floods").artist.mbid == kId && !w.choices->hasForAlbum("quietharbour", "floods"));
+
+    // Only the general one is there to be taken back.
+    w.pass(9000);
+    w.view.take();
+    w.panel->openChooser();
+    w.pass(9000);
+    CHECK(w.view.take().ends_with(kNone + kAuto + album));
+    w.panel->choose(3, true);
+    CHECK_EQ(w.settings->getString("foo_jl_biography.choices", ""), "");
 }
 
 TEST(choosing_where_nobody_is_known_yet) {
