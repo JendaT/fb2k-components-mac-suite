@@ -38,7 +38,7 @@ struct World {
         services.says("deezer", R"({"data": [{"name": "Quiet Harbour", "picture_xl": "http://d"}]})");
     }
     std::unique_ptr<GalleryLookup> open() { return std::make_unique<GalleryLookup>(listener, sources, cache, executor, clock, log); }
-    void settle() { for (int i = 0; i < 3; ++i) { executor->runAll(); services.http->deliverAll(); } executor->runAll(); }
+    void settle() { for (int i = 0; i < 60; ++i) { executor->runAll(); services.http->deliverAll(); executor->runAll(); if (lookup && lookup->loading()) executor->advance(Millis(100)); } }
     // The answer of one source. The others keep quiet.
     void deliver(const std::string& name) {
         executor->runAll();

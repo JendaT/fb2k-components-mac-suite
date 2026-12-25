@@ -70,9 +70,9 @@ struct World {
         services.says("lastfm", R"({"artist": {"name": ")" + name + R"(", "mbid": ")" + kId + R"(", "bio": {"content": ")" + text + R"("}}})");
         services.says("fanarttv", R"({"artistbackground": [{"id": "1", "url": "http://f", "likes": "3"}, {"id": "2", "url": "http://g", "likes": "1"}]})");
     }
-    // Without the passing of time, but for the services that allow one request a second.
+    // Time passes, since some services allow one request a second, and a lost connection is asked again.
     void settle() {
-        for (int i = 0; i < 30; ++i) { executor->runAll(); services.http->deliverAll(); executor->advance(Millis(100)); }
+        for (int i = 0; i < 110; ++i) { executor->runAll(); services.http->deliverAll(); executor->advance(Millis(100)); }
         executor->runAll();
     }
     std::string after(const std::string& artist) {
@@ -94,7 +94,7 @@ TEST(from_the_start_to_the_pictures) {
     CHECK_EQ(view.take(), "");
     CHECK_EQ(w.services.asked(), "");
     CHECK_EQ(w.after("Quiet Harbour"), kWhole);
-    CHECK_EQ(w.services.asked(), "lastfm deezer fanarttv audiodb");
+    CHECK_EQ(w.services.asked(), "lastfm fanarttv audiodb deezer");
     CHECK(w.log->all.size() > 1 && w.log->all[0] == "[Gallery] Fetching gallery for: Quiet Harbour (mbid: " + kId + ", fallback: no)");
     CHECK_EQ(w.after("Quiet Harbour"), "");                        // the next track
     CHECK_EQ(w.after(""), "No track playing; EMPTY");
@@ -207,7 +207,7 @@ TEST(what_the_pictures_are_asked_with) {
     w.services.says("audiodb", R"({"artists": null})");
     w.services.says("deezer", R"({"data": [{"name": "Quiet Harbour", "picture_xl": "http://d"}]})");
     CHECK(w.after("QUIET harbour").ends_with("strip http://d"));
-    CHECK_EQ(w.services.asked(), "lastfm id deezer audiodb");      // without an id Fanart.tv isn't asked
+    CHECK_EQ(w.services.asked(), "lastfm id audiodb deezer");      // without an id Fanart.tv isn't asked
     for (const HttpRequest& r : w.services.http->requests())
         if (const std::string name = FakeServices::nameOf(r); name == "deezer" || name == "audiodb") CHECK(r.url.find("Quiet%20Harbour") != r.url.npos);
     CHECK(std::ranges::find(w.log->all, "[Gallery] Fetching gallery for: Quiet Harbour (mbid: nil, fallback: yes)") != w.log->all.end());

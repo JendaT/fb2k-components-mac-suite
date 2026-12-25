@@ -44,21 +44,23 @@ Json described(const std::vector<ArtistImage>& images) {
 Json described(const std::string& s) { return Json::string(s); }
 Json described(const std::optional<std::string>& s) { return textOrNull(s); }
 
-// The record has the numbers and the domain that each service had of its own.
+// The record has the numbers and the domain that each service has of its own.
 Json described(const Error& e, const std::string& source) {
     using enum Problem;
     static const std::map<std::string, std::vector<Problem>> numbers{
-        {"lastfm", {Other, Network, InvalidReply, NotFound, RateLimited, Cancelled}},
-        {"musicbrainz", {Other, Network, InvalidReply, NotFound, RateLimited, Cancelled}},
+        {"lastfm", {Other, Network, InvalidReply, NotFound, Busy, Cancelled}},
+        {"musicbrainz", {Other, Network, InvalidReply, NotFound, Busy, Cancelled}},
         {"wikipedia", {Other, Network, InvalidReply, NotFound, Cancelled}},
-        {"fanarttv", {Other, Network, InvalidReply, NotFound, RateLimited, Timeout, Cancelled, NoId}},
-        {"audiodb", {Other, Network, InvalidReply, NotFound, OtherArtist, RateLimited, Timeout, Cancelled}}};
+        {"fanarttv", {Other, Network, InvalidReply, NotFound, Busy, Timeout, Cancelled, NoId}},
+        {"audiodb", {Other, Network, InvalidReply, NotFound, OtherArtist, Busy, Timeout, Cancelled}},
+        {"deezer", {Other, Network, InvalidReply, NotFound, Busy, Cancelled}}};
     Json out = Json::object();
     out.set("message", Json::string(e.message));
     const auto known = numbers.find(source);
-    std::ptrdiff_t code = e.code;
-    if (known != numbers.end()) code = std::ranges::find(known->second, static_cast<Problem>(e.code)) - known->second.begin();
-    out.set("error", Json::string(known == numbers.end() ? "NSURLErrorDomain" : "com.foobar2000.biography." + source));
+    CHECK(known != numbers.end());
+    if (known == numbers.end()) return out;
+    const std::ptrdiff_t code = std::ranges::find(known->second, static_cast<Problem>(e.code)) - known->second.begin();
+    out.set("error", Json::string("com.foobar2000.biography." + source));
     out.set("code", Json::integer(code));
     return out;
 }
@@ -83,7 +85,7 @@ TEST(recorded_requests) {
         World w;
         std::size_t next = 0;
         const Json::Array& replies = *in.find("replies")->asArray();
-        w.http->setAnswer([&](const HttpRequest& r) { return answer(r, next < replies.size() ? replies[next++] : Json::object()); });
+        w.http->setAnswer([&](const HttpRequest& r) { return answer(r, replies.empty() ? Json::object() : replies[std::min(next++, replies.size() - 1)]); });
         CancelToken cancel;
         if (const Json* cancelled = in.find("cancelled"); cancelled && cancelled->asBool().value()) cancel.cancel();
 
@@ -101,6 +103,7 @@ TEST(recorded_requests) {
         else if (source == "audiodb") w.sources.imagesFromAudioDb(name, cancel, done);
         else if (source == "deezer") w.sources.imagesFromDeezer(name, cancel, done);
         w.settle();
+        for (int i = 0; i < 100 && answers == 0; ++i) { w.executor.advance(Millis(100)); w.settle(); }   // until it is asked again
 
         const std::string what = source + " " + writeJson(in);
         CHECK_EQ(answers, 1);
@@ -184,21 +187,112 @@ TEST(services_do_not_wait_for_each_other) {
     CHECK_EQ(w.http->requests().size(), 7 + 1 + 2);
 }
 
-// TheAudioDB gives one more in 2 seconds, but a wall clock that was set back gives none.
-TEST(after_five_seconds_a_request_goes_anyway) {
+// ---- Asked again
+
+namespace {
+// Answers one status after the other, then 200 for good, and notes what became of a request.
+struct Busy : World {
+    std::vector<HttpResponse> answers;
+    std::string end;
+    Busy(std::vector<HttpResponse> all) : answers(std::move(all)) {
+        http->setAnswer([this](const HttpRequest&) {
+            if (answers.empty()) return FakeHttp::text(200, R"({"artistbackground": [{"url": "https://img.example/1.jpg"}], "artist": {"name": "Quiet Harbour"}})");
+            const HttpResponse next = answers.front();
+            answers.erase(answers.begin());
+            return next;
+        });
+    }
+    auto done() {
+        return [this](const auto& r) { CHECK(end.empty()); end = r ? "found" : std::to_string(r.error().code) + " " + r.error().message; };
+    }
+    std::size_t after(int ms) { for (int i = 0; i < ms; i += 10) { executor.runAll(); http->deliverAll(); executor.advance(Millis(10)); } executor.runAll(); return http->requests().size(); }
+};
+const std::string kBusy = std::to_string(static_cast<int>(Problem::Busy)) + " The service is busy";
+}
+
+TEST(a_busy_service_is_asked_again) {
+    Busy w({FakeHttp::text(503, "")});
+    w.sources.imagesFromFanartTv(kId, {}, w.done());
+    CHECK_EQ(w.after(1400), 1);
+    CHECK_EQ(w.end, "");
+    w.after(300);
+    w.http->deliverAll();
+    CHECK_EQ(w.http->requests().size(), 2);
+    CHECK_EQ(w.end, "found");
+    CHECK_EQ(w.log->all.at(0), "[Gallery/FanartTV] Busy, asking again in 1.50s");
+}
+
+TEST(a_service_says_when) {
+    HttpResponse later = FakeHttp::text(429, "");
+    later.headers = {{"Retry-After", "4"}};
+    Busy w({later});
+    w.sources.lookUpWikidataId(kId, {}, w.done());
+    CHECK_EQ(w.after(500), 1);
+    std::string other;
+    w.sources.lookUpArtistId("Quiet Harbour", {}, [&](const auto&) { other = "answered"; });   // the same service: waits too
+    CHECK_EQ(w.after(3300), 1);
+    CHECK_EQ(w.after(400), 2);
+    w.after(1500);
+    CHECK_EQ(w.http->requests().size(), 3);
+    CHECK_EQ(other, "answered");
+    CHECK_EQ(w.end, "found");
+}
+
+TEST(a_service_that_stays_busy) {
+    Busy w(std::vector<HttpResponse>(3, FakeHttp::text(503, "")));
+    w.sources.lastFmBiography("Quiet Harbour", {}, w.done());
+    CHECK_EQ(w.after(4400), 2);
+    CHECK_EQ(w.end, "");
+    CHECK_EQ(w.after(300), 3);
+    CHECK_EQ(w.end, kBusy);
+    CHECK_EQ(w.after(20000), 3);
+}
+
+TEST(wikimedia_wants_more_time) {
+    Busy w({FakeHttp::text(429, "")});
+    w.sources.wikipediaText("Q1", {}, w.done());
+    CHECK_EQ(w.after(4900), 1);
+    CHECK_EQ(w.after(300), 2);
+}
+
+TEST(cancelled_before_it_is_asked_again) {
+    Busy w({FakeHttp::text(503, "")});
+    const CancelToken cancel;
+    w.sources.imagesFromDeezer("Quiet Harbour", cancel, w.done());
+    CHECK_EQ(w.after(500), 1);
+    cancel.cancel();
+    CHECK_EQ(w.after(200), 1);
+    CHECK_EQ(w.end, std::to_string(static_cast<int>(Problem::Cancelled)) + " Request cancelled");
+    CHECK_EQ(w.after(5000), 1);
+}
+
+TEST(a_lost_connection) {
     World w;
-    for (int i = 0; i < 7; ++i) w.sources.imagesFromAudioDb("Quiet Harbour", {}, [](const auto&) {});
-    w.executor.runAll();
-    CHECK_EQ(w.http->requests().size(), 5);
-    w.clock->setWall(w.clock->wall() - std::chrono::hours(1));
-    w.pass(4900);
-    CHECK_EQ(w.http->requests().size(), 5);
-    w.pass(200);
-    CHECK_EQ(w.http->requests().size(), 6);
-    w.pass(4700);
-    CHECK_EQ(w.http->requests().size(), 6);
-    w.pass(300);
-    CHECK_EQ(w.http->requests().size(), 7);
+    int asked = 0;
+    w.http->setAnswer([&](const HttpRequest& r) -> Result<HttpResponse> {
+        if (++asked < 3) return Error{ErrorKind::Unreachable, 0, r.url};
+        return FakeHttp::text(200, R"({"data": []})");
+    });
+    bool found = false;
+    w.sources.imagesFromDeezer("Quiet Harbour", {}, [&](const auto& r) { found = static_cast<bool>(r); });
+    for (int i = 0; i < 50; ++i) { w.executor.runAll(); w.http->deliverAll(); w.pass(100); }
+    CHECK_EQ(asked, 3);
+    CHECK(found);
+}
+
+TEST(sources_that_are_gone_before_another_try) {
+    ManualExecutor executor;
+    const auto http = std::make_shared<FakeHttp>([](const HttpRequest&) { return FakeHttp::text(503, ""); });
+    int ends = 0;
+    {
+        ArtistSources sources(http, executor, std::make_shared<ManualClock>(), std::make_shared<Lines>(), {});
+        sources.imagesFromDeezer("Quiet Harbour", {}, [&](const auto& r) { ends += !r; });
+        executor.runAll();
+    }
+    http->deliverAll();
+    for (int i = 0; i < 50; ++i) { executor.advance(Millis(100)); executor.runAll(); }
+    CHECK_EQ(ends, 1);
+    CHECK_EQ(http->requests().size(), 1);
 }
 
 TEST(cancelled_while_it_waits) {
@@ -313,8 +407,9 @@ TEST(no_key_in_a_message_or_the_log) {
     for (const auto& [said, shown] : cases) {
         auto http = std::make_shared<FakeHttp>();
         const auto log = std::make_shared<Lines>();
-        ManualExecutor executor;
-        ArtistSources sources(http, executor, std::make_shared<ManualClock>(), log, {"SECRET", "SECRET", "SECRET"});
+        const auto clock = std::make_shared<ManualClock>();
+        ManualExecutor executor(clock);
+        ArtistSources sources(http, executor, clock, log, {"SECRET", "SECRET", "SECRET"});
         http->setAnswer([&](const HttpRequest& r) -> Result<HttpResponse> {
             return Error{ErrorKind::Unreachable, -1009, said.starts_with("URL") ? r.url + said.substr(3) : said};
         });
@@ -324,8 +419,7 @@ TEST(no_key_in_a_message_or_the_log) {
         sources.imagesFromFanartTv(kId, {}, end);
         sources.imagesFromAudioDb("Quiet Harbour", {}, end);
         sources.imagesFromDeezer("Quiet Harbour", {}, end);
-        executor.runAll();
-        http->deliverAll();
+        for (int i = 0; i < 50; ++i) { executor.runAll(); http->deliverAll(); executor.advance(Millis(100)); }
         CHECK(messages == std::vector<std::string>(4, shown));
         CHECK(!log->all.empty());
         for (const std::string& line : log->all) CHECK(line.find("SECRET") == line.npos);

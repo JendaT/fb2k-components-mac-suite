@@ -32,7 +32,8 @@ struct TextCodec final : PictureCodec {
 };
 
 struct World {
-    std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>();
+    std::shared_ptr<ManualClock> clock = std::make_shared<ManualClock>();
+    std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>(clock);
     std::shared_ptr<MemoryFiles> files = std::make_shared<MemoryFiles>();
     std::shared_ptr<TextCodec> codec = std::make_shared<TextCodec>();
     std::shared_ptr<FakeHttp> http = std::make_shared<FakeHttp>([](const HttpRequest&) { return FakeHttp::text(200, "p3000x750"); });
@@ -41,7 +42,7 @@ struct World {
     std::vector<double> widths;                                    // of what came; 0: none
     std::vector<PictureOutcome> outcomes;
 
-    std::unique_ptr<ImageCache> open() { return std::make_unique<ImageCache>("/caches/images", codec, http, files, executor, log, path::Style::Posix); }
+    std::unique_ptr<ImageCache> open() { return std::make_unique<ImageCache>("/caches/images", codec, http, files, executor, clock, log, path::Style::Posix); }
     void load(const std::string& url, PictureSize size = PictureSize::Full) {
         cache->load(url, size, [this](const PictureRef& p, PictureOutcome outcome) {
             CHECK(executor->onMain());
@@ -151,9 +152,11 @@ TEST(a_hundred_megabytes_in_memory) {
     World w;
     w.http->setAnswer([](const HttpRequest&) { return FakeHttp::text(200, "p2048x2048"); });   // 16 MB: 6 fit
     const auto url = [](int i) { return "https://img.example/" + std::to_string(i); };
-    for (int i = 0; i < 7; ++i) w.load(url(i));
-    w.http->deliverAll();
-    w.executor->runAll();
+    for (int i = 0; i < 7; ++i) {
+        w.load(url(i));
+        w.http->deliverAll();
+        w.executor->runAll();
+    }
     for (int i = 1; i < 7; ++i) CHECK(w.cache->find(url(i), PictureSize::Full));
     CHECK_EQ(w.codec->opened, 0);
     CHECK(w.cache->find(url(0), PictureSize::Full));               // from the disk
@@ -237,4 +240,90 @@ TEST(one_is_decoded_at_a_time) {
     w.executor->runAll();
     CHECK_EQ(most, 1);
     CHECK_EQ(w.widths.size(), 3);
+}
+
+// ---- How many at a time
+
+TEST(three_at_a_time_from_one_host) {
+    World w;
+    for (const char* name : {"1", "2", "3", "4", "5"}) w.load(std::string("https://img.example/") + name);
+    w.load("https://other.example/1");
+    CHECK_EQ(w.http->requests().size(), 4);
+    CHECK_EQ(w.http->requests()[3].url, "https://other.example/1");
+    w.load("https://img.example/5");                               // waits with the one before
+    w.http->deliver(1);
+    w.executor->runAll();
+    CHECK_EQ(w.http->requests().size(), 5);
+    CHECK_EQ(w.http->requests()[4].url, "https://img.example/4");
+    w.http->deliverAll();
+    w.executor->runAll();
+    w.http->deliverAll();
+    w.executor->runAll();
+    CHECK_EQ(w.http->requests().size(), 6);
+    CHECK_EQ(w.widths.size(), 7);
+}
+
+TEST(a_busy_host_is_left_alone) {
+    World w;
+    HttpResponse busy = FakeHttp::text(429, "p30x20");
+    busy.headers = {{"Retry-After", "7"}};
+    w.http->setAnswer([&](const HttpRequest&) { return busy; });
+    for (const char* name : {"1", "2", "3", "4"}) w.load(std::string("https://img.example/") + name);
+    w.http->deliver();
+    w.executor->runAll();
+    w.http->setAnswer([](const HttpRequest&) { return FakeHttp::text(200, "p30x20"); });
+    w.http->deliverAll();                                          // 2 and 3, which make room
+    w.executor->runAll();
+    w.executor->advance(Millis(6900));
+    w.load("https://other.example/1");
+    w.executor->runAll();
+    CHECK_EQ(w.widths.size(), 2);
+    CHECK_EQ(w.http->requests().size(), 3 + 1);
+    w.http->deliverAll();
+    w.executor->advance(Millis(200));
+    w.executor->runAll();
+    CHECK_EQ(w.http->requests().size(), 4 + 2);
+    CHECK_EQ(w.http->requests()[4].url, "https://img.example/1");  // in its old place
+    w.http->deliverAll();
+    w.executor->runAll();
+    CHECK(w.outcomes == std::vector<PictureOutcome>(5, PictureOutcome::There));
+}
+
+TEST(a_host_that_stays_busy) {
+    World w;
+    w.http->setAnswer([](const HttpRequest&) { return FakeHttp::text(503, ""); });
+    const auto pass = [&](int ms) { w.http->deliverAll(); w.executor->runAll(); w.executor->advance(Millis(ms)); w.executor->runAll(); };
+    w.load(kUrl);
+    pass(1400);
+    CHECK_EQ(w.http->requests().size(), 1);
+    pass(100);
+    CHECK_EQ(w.http->requests().size(), 2);
+    pass(3000);
+    CHECK_EQ(w.http->requests().size(), 3);
+    CHECK(w.outcomes.empty());
+    pass(0);
+    CHECK(w.outcomes == std::vector<PictureOutcome>{PictureOutcome::Failed});
+    w.load(kUrl);                                                  // waits for its turn
+    CHECK_EQ(w.http->requests().size(), 3);
+    pass(6000);
+    CHECK_EQ(w.http->requests().size(), 4);
+
+    // Wikimedia wants more time.
+    World other;
+    other.http->setAnswer([](const HttpRequest&) { return FakeHttp::text(429, ""); });
+    other.load("https://upload.wikimedia.org/a.jpg");
+    other.http->deliverAll();
+    other.executor->runAll();
+    other.executor->advance(Millis(4900));
+    other.executor->runAll();
+    CHECK_EQ(other.http->requests().size(), 1);
+    other.executor->advance(Millis(100));
+    other.executor->runAll();
+    CHECK_EQ(other.http->requests().size(), 2);
+    other.http->deliverAll();
+    other.executor->runAll();
+    other.cache.reset();                                           // while it waits
+    other.executor->advance(Millis(20000));
+    other.executor->runAll();
+    CHECK_EQ(other.http->requests().size(), 2);
 }

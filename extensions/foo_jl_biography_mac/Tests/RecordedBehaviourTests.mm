@@ -50,6 +50,7 @@ static NSString *text(const std::optional<std::string> &value) { return value ? 
 
 static NSMutableArray<NSDictionary *> *g_replies;    // what the server says, in order
 static NSMutableArray<NSDictionary *> *g_requests;   // what was asked
+static BOOL g_lastReplyStays;                        // for one that is asked again
 static NSString *g_cancelAt;                         // the lookup is cancelled when an address with this is asked
 
 static NSDictionary *replyTo(NSURLRequest *request) {
@@ -57,9 +58,8 @@ static NSDictionary *replyTo(NSURLRequest *request) {
     @synchronized (LocalProtocol.class) {
         [g_requests addObject:@{@"url": request.URL.absoluteString, @"method": request.HTTPMethod,
                                 @"accept": [request valueForHTTPHeaderField:@"Accept"] ?: @""}];
-        if (g_replies.count == 0) return @{};
-        NSDictionary *reply = g_replies.firstObject;
-        [g_replies removeObjectAtIndex:0];
+        NSDictionary *reply = g_replies.firstObject ?: @{};
+        if (g_replies.count > 1 || !g_lastReplyStays) [g_replies removeObjectsInRange:NSMakeRange(0, MIN(g_replies.count, 1))];
         return reply;
     }
 }
@@ -208,10 +208,12 @@ static void testRequests() {
         if ([expected[@"result"] isKindOfClass:NSDictionary.class] && expected[@"result"][@"error"]) {
             expected[@"result"] = @{@"message": expected[@"result"][@"message"]};
         }
-        // Without a request its header can't be seen. A cancelled one to Deezer may or may not get as far as the network.
+        // A request that is repeated takes seconds here: for one service only. Core's test has them all.
+        NSArray *requests = expected[@"requests"];
+        if (requests.count == 3 && [NSSet setWithArray:requests].count == 1 && ![c[@"in"][@"source"] isEqual:@"deezer"]) continue;
+        // Without a request its header can't be seen.
         if ([expected[@"requests"] count] == 0) [expected[@"headers"] removeObjectForKey:@"Accept"];
-        NSMutableDictionary *got = [asked(c[@"in"]) mutableCopy];
-        if ([c[@"in"][@"cancelled"] boolValue] && [c[@"in"][@"source"] isEqual:@"deezer"]) got[@"requests"] = expected[@"requests"];
+        NSDictionary *got = asked(c[@"in"]);
         // Through JSON, so that both sides have the same kinds of number.
         id out = [NSJSONSerialization JSONObjectWithData:json(got) options:0 error:nil];
         check([out isEqual:expected], [NSString stringWithFormat:@"%@\n  got %@\n  expected %@", shown(c[@"in"]), shown(out), shown(expected)]);
@@ -375,7 +377,9 @@ int main(int argc, const char *argv[]) {
         const BOOL hadCacheFolder = hasCacheFolder();
         answerAllSessions();
         g_answer = ^(NSURLRequest *request) { return replyTo(request); };
+        g_lastReplyStays = YES;
         testRequests();
+        g_lastReplyStays = NO;
         testDatabase(record);
         testCancelledLookupIsStored();
         check(g_configuration != nil && g_configuration.URLCache == nil, @"the sessions have no cache");

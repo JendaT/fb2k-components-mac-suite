@@ -2131,6 +2131,8 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en",
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en",
         "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
       ],
       "result" : {
@@ -2185,12 +2187,14 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en",
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en",
         "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
       ],
       "result" : {
-        "code" : 1,
+        "code" : 4,
         "error" : "com.foobar2000.biography.lastfm",
-        "message" : "HTTP 429"
+        "message" : "The service is busy"
       },
       "timeout" : 30
     },
@@ -2212,12 +2216,14 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en",
+        "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en",
         "GET https://ws.audioscrobbler.com/2.0/?method=artist.getinfo&artist=Quiet%20Harbour&api_key=KEY&format=json&autocorrect=1&lang=en"
       ],
       "result" : {
-        "code" : 1,
+        "code" : 4,
         "error" : "com.foobar2000.biography.lastfm",
-        "message" : "HTTP 503"
+        "message" : "The service is busy"
       },
       "timeout" : 30
     },
@@ -2537,6 +2543,8 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5",
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5",
         "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
       ],
       "result" : {
@@ -2593,12 +2601,14 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5",
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5",
         "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
       ],
       "result" : {
         "code" : 4,
         "error" : "com.foobar2000.biography.musicbrainz",
-        "message" : "Rate limited"
+        "message" : "The service is busy"
       },
       "timeout" : 10
     },
@@ -2621,12 +2631,14 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5",
+        "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5",
         "GET https://musicbrainz.org/ws/2/artist?query=artist:%22Quiet%20Harbour%22&fmt=json&limit=5"
       ],
       "result" : {
         "code" : 4,
         "error" : "com.foobar2000.biography.musicbrainz",
-        "message" : "Rate limited"
+        "message" : "The service is busy"
       },
       "timeout" : 10
     },
@@ -2952,6 +2964,8 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json",
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json",
         "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
       ],
       "result" : {
@@ -3008,12 +3022,14 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json",
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json",
         "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
       ],
       "result" : {
         "code" : 4,
         "error" : "com.foobar2000.biography.musicbrainz",
-        "message" : "Rate limited"
+        "message" : "The service is busy"
       },
       "timeout" : 10
     },
@@ -3036,12 +3052,14 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json",
+        "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json",
         "GET https://musicbrainz.org/ws/2/artist/0a1b2c3d-1111-2222-3333-444455556666?inc=url-rels&fmt=json"
       ],
       "result" : {
         "code" : 4,
         "error" : "com.foobar2000.biography.musicbrainz",
-        "message" : "Rate limited"
+        "message" : "The service is busy"
       },
       "timeout" : 10
     },
@@ -3367,6 +3385,8 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json",
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json",
         "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json"
       ],
       "result" : {
@@ -3423,12 +3443,14 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json",
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json",
         "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json"
       ],
       "result" : {
-        "code" : 1,
+        "code" : 5,
         "error" : "com.foobar2000.biography.wikipedia",
-        "message" : "HTTP 429"
+        "message" : "The service is busy"
       },
       "timeout" : 10
     },
@@ -3451,12 +3473,14 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json",
+        "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json",
         "GET https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q900100&props=sitelinks&sitefilter=enwiki&format=json"
       ],
       "result" : {
-        "code" : 1,
+        "code" : 5,
         "error" : "com.foobar2000.biography.wikipedia",
-        "message" : "HTTP 503"
+        "message" : "The service is busy"
       },
       "timeout" : 10
     },
@@ -3784,6 +3808,8 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY",
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY",
         "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
       ],
       "result" : {
@@ -3838,12 +3864,14 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY",
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY",
         "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
       ],
       "result" : {
         "code" : 4,
         "error" : "com.foobar2000.biography.fanarttv",
-        "message" : "Rate limited"
+        "message" : "The service is busy"
       },
       "timeout" : 10
     },
@@ -3865,12 +3893,14 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY",
+        "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY",
         "GET https://webservice.fanart.tv/v3/music/0a1b2c3d-1111-2222-3333-444455556666?api_key=KEY"
       ],
       "result" : {
-        "code" : 1,
+        "code" : 4,
         "error" : "com.foobar2000.biography.fanarttv",
-        "message" : "HTTP 503"
+        "message" : "The service is busy"
       },
       "timeout" : 10
     },
@@ -4186,6 +4216,8 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour",
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour",
         "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour"
       ],
       "result" : {
@@ -4240,12 +4272,14 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour",
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour",
         "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour"
       ],
       "result" : {
         "code" : 5,
         "error" : "com.foobar2000.biography.audiodb",
-        "message" : "Rate limited"
+        "message" : "The service is busy"
       },
       "timeout" : 10
     },
@@ -4267,12 +4301,14 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour",
+        "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour",
         "GET https://www.theaudiodb.com/api/v1/json/KEY/search.php?s=Quiet%20Harbour"
       ],
       "result" : {
-        "code" : 1,
+        "code" : 5,
         "error" : "com.foobar2000.biography.audiodb",
-        "message" : "HTTP 503"
+        "message" : "The service is busy"
       },
       "timeout" : 10
     },
@@ -4567,8 +4603,8 @@
         "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
       ],
       "result" : {
-        "code" : -1001,
-        "error" : "NSURLErrorDomain",
+        "code" : 1,
+        "error" : "com.foobar2000.biography.deezer",
         "message" : "no luck"
       },
       "timeout" : 10
@@ -4590,11 +4626,13 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5",
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5",
         "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
       ],
       "result" : {
-        "code" : -1009,
-        "error" : "NSURLErrorDomain",
+        "code" : 1,
+        "error" : "com.foobar2000.biography.deezer",
         "message" : "no luck"
       },
       "timeout" : 10
@@ -4619,9 +4657,11 @@
       "requests" : [
         "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
       ],
-      "result" : [
-
-      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.deezer",
+        "message" : "HTTP 404"
+      },
       "timeout" : 10
     },
     "what" : "ask"
@@ -4642,11 +4682,15 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5",
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5",
         "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
       ],
-      "result" : [
-
-      ],
+      "result" : {
+        "code" : 4,
+        "error" : "com.foobar2000.biography.deezer",
+        "message" : "The service is busy"
+      },
       "timeout" : 10
     },
     "what" : "ask"
@@ -4667,11 +4711,15 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5",
+        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5",
         "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
       ],
-      "result" : [
-
-      ],
+      "result" : {
+        "code" : 4,
+        "error" : "com.foobar2000.biography.deezer",
+        "message" : "The service is busy"
+      },
       "timeout" : 10
     },
     "what" : "ask"
@@ -4694,9 +4742,11 @@
       "requests" : [
         "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
       ],
-      "result" : [
-
-      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.deezer",
+        "message" : "HTTP 500"
+      },
       "timeout" : 10
     },
     "what" : "ask"
@@ -4719,9 +4769,11 @@
       "requests" : [
         "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
       ],
-      "result" : [
-
-      ],
+      "result" : {
+        "code" : 1,
+        "error" : "com.foobar2000.biography.deezer",
+        "message" : "HTTP 204"
+      },
       "timeout" : 10
     },
     "what" : "ask"
@@ -4744,9 +4796,11 @@
       "requests" : [
         "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
       ],
-      "result" : [
-
-      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.deezer",
+        "message" : "Invalid JSON response"
+      },
       "timeout" : 10
     },
     "what" : "ask"
@@ -4769,9 +4823,11 @@
       "requests" : [
         "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
       ],
-      "result" : [
-
-      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.deezer",
+        "message" : "Invalid JSON response"
+      },
       "timeout" : 10
     },
     "what" : "ask"
@@ -4794,9 +4850,11 @@
       "requests" : [
         "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
       ],
-      "result" : [
-
-      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.deezer",
+        "message" : "Invalid JSON response"
+      },
       "timeout" : 10
     },
     "what" : "ask"
@@ -4844,9 +4902,11 @@
       "requests" : [
         "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
       ],
-      "result" : [
-
-      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.deezer",
+        "message" : "Invalid JSON response"
+      },
       "timeout" : 10
     },
     "what" : "ask"
@@ -4869,9 +4929,11 @@
       "requests" : [
         "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
       ],
-      "result" : [
-
-      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.deezer",
+        "message" : "Invalid JSON response"
+      },
       "timeout" : 10
     },
     "what" : "ask"
@@ -4894,9 +4956,11 @@
       "requests" : [
         "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
       ],
-      "result" : [
-
-      ],
+      "result" : {
+        "code" : 2,
+        "error" : "com.foobar2000.biography.deezer",
+        "message" : "Invalid JSON response"
+      },
       "timeout" : 10
     },
     "what" : "ask"
@@ -4918,11 +4982,13 @@
         "User-Agent" : "foo_jl_biography/1.1.0 (foobar2000 macOS component; https://github.com/JendaT/fb2k-components-mac-suite)"
       },
       "requests" : [
-        "GET https://api.deezer.com/search/artist?q=Quiet%20Harbour&limit=5"
-      ],
-      "result" : [
 
       ],
+      "result" : {
+        "code" : 5,
+        "error" : "com.foobar2000.biography.deezer",
+        "message" : "Request cancelled"
+      },
       "timeout" : 10
     },
     "what" : "ask"

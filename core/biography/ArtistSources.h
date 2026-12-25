@@ -6,11 +6,12 @@
 JL_COMPONENT_BEGIN(biography)
 struct ServiceKeys { std::string lastFm, fanartTv, audioDb; };
 
-// Error.code of what a service couldn't answer, except for Deezer, which passes on the connection's error. The message may
-// be shown and never holds an address, since there are keys in some.
-enum class Problem { Other, Network, InvalidReply, NotFound, RateLimited, Cancelled, Timeout, OtherArtist, NoId };
+// Error.code of what a service couldn't answer. The message may be shown and never holds an address, since there are keys in
+// some. Busy: too many requests, or out of service for the moment.
+enum class Problem { Other, Network, InvalidReply, NotFound, Busy, Cancelled, Timeout, OtherArtist, NoId };
 
-// Asks the six services. Done is called once: at once if there is nothing to ask for, else on any thread.
+// Asks the six services. Done is called once: at once if there is nothing to ask for, else on any thread. A busy service and a
+// lost connection are asked again before that, see RetryRule.
 // When this is destroyed, what has been sent goes on, and what still waits ends as Cancelled when its turn comes.
 class ArtistSources {
 public:

@@ -13,6 +13,9 @@ inline constexpr RateLimit kMusicBrainzRate{1, 1};                 // the servic
 inline constexpr RateLimit kAudioDbRate{0.5, 5};                   // 30 a minute
 inline constexpr RateLimit kWikipediaRate{2, 10};
 inline constexpr RateLimit kFanartTvRate{2, 5};                    // no documented limit
+inline constexpr RateLimit kDeezerRate{5, 5};
+
+inline constexpr std::chrono::seconds kWikimediaBusy{5};           // Wikimedia asks for at least this after a 429 without a Retry-After
 
 inline constexpr std::chrono::seconds kDefaultRequestTimeout{30};
 inline constexpr std::chrono::seconds kImageDownloadTimeout{60};

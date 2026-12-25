@@ -55,7 +55,7 @@ struct World {
         CHECK(false);
     }
     void settle() {
-        for (int i = 0; i < 40; ++i) { executor->runAll(); services.http->deliverAll(); executor->advance(Millis(100)); }
+        for (int i = 0; i < 80; ++i) { executor->runAll(); services.http->deliverAll(); executor->advance(Millis(100)); }
         executor->runAll();
     }
     std::string kept(const std::string& name = "Quiet Harbour") { const auto b = store->find(name); return b ? shown(*b) : "nothing"; }
@@ -104,7 +104,7 @@ TEST(half_of_it_is_kept) {
         w.services.fails(failing);
         w.start();
         w.settle();
-        CHECK_EQ(w.services.asked(), asked);
+        CHECK_EQ(w.services.asked(), asked + " " + failing + " " + failing);   // three tries
         CHECK(w.answers == std::vector<std::string>({found}));
         CHECK_EQ(w.kept(), found + " kept");
     }
@@ -160,7 +160,7 @@ TEST(what_is_kept_steps_in_if_lastfm_fails) {
     w.start();
     w.settle();
     CHECK_EQ(w.answers.back(), "unreachable: The artist you supplied could not be found");   // a known defect: not a matter of the network
-    CHECK_EQ(w.services.asked(), "lastfm lastfm");                 // nor is Wikipedia asked
+    CHECK_EQ(w.services.asked(), "lastfm lastfm lastfm lastfm");   // three tries, then one. Nor is Wikipedia asked
 
     Biography old{.artistName = "Quiet Harbour"};
     old.biography = "Old.";
@@ -174,7 +174,7 @@ TEST(what_is_kept_steps_in_if_lastfm_fails) {
     w.start();
     w.settle();
     CHECK_EQ(w.answers.back(), "- | Old. | 0 kept stale");
-    CHECK_EQ(w.services.http->requests().size(), 4);
+    CHECK_EQ(w.services.http->requests().size(), 6);
     CHECK_EQ(w.log->all.front(), "[Biography] Have stale cache for Quiet Harbour, will fetch fresh");
     CHECK_EQ(w.log->all.back(), "[Biography] API error, returning stale cache for Quiet Harbour");
 }

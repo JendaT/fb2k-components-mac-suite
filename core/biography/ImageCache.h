@@ -24,13 +24,14 @@ struct PictureCodec {                                              // any thread
 enum class PictureSize { Thumbnail, Full };                        // for the strip and for the lightbox
 enum class PictureOutcome { There, NoPicture, Failed };            // NoPicture: there is none at this address. Failed: another time there may be
 
-// The artists' pictures: in memory, on the disk, or from the network. The files' names and contents are those of version 1.1.0.
+// The artists' pictures: in memory, on the disk, or from the network, where each host sends 3 at a time and is left alone for a
+// while when it is busy. The files' names and contents are those of version 1.1.0.
 class ImageCache {
 public:
     using Done = std::function<void(PictureRef, PictureOutcome)>;  // null unless it is There
 
     ImageCache(std::string folder, std::shared_ptr<PictureCodec> codec, std::shared_ptr<HttpClient> http, std::shared_ptr<Files> files,
-               std::shared_ptr<Executor> executor, std::shared_ptr<Log> log, path::Style style = path::kNative);
+               std::shared_ptr<Executor> executor, std::shared_ptr<Clock> clock, std::shared_ptr<Log> log, path::Style style = path::kNative);
     ~ImageCache();                                                 // on the main thread. Stops the downloads: those who wait never hear of it
     ImageCache(const ImageCache&) = delete;
     ImageCache& operator=(const ImageCache&) = delete;

@@ -84,7 +84,7 @@ ArtistImageOutcome fromCore(PictureOutcome outcome) {
         const jl::Services &s = jl::biography::services();
         _core = std::make_unique<ImageCache>(jl::biography::cacheFolder("images"), std::make_shared<MacPictureCodec>(),
                                              jl::makeHttpClient({.userAgent = jl::str(kBiographyUserAgent), .cookies = true, .diskCache = true}),
-                                             s.files, s.executor, s.log);
+                                             s.files, s.executor, s.clock, s.log);
     }
     return self;
 }
