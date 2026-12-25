@@ -20,6 +20,11 @@ TEST(tokens) {
         return token ? Json::object({{"token", Json::string(token->text)}, {"expiresIn", Json::number(token->expiresIn)}}) : Json();
     });
 }
+TEST(longestToken) {
+    const auto accepted = [](std::size_t length) { return tidalToken(R"({"access_token":")" + std::string(length, 'a') + R"("})").has_value(); };
+    CHECK(accepted(8192));
+    CHECK(!accepted(8193));
+}
 TEST(albumIds) {
     checkParsed("tidal ids", 11, [](std::string_view reply) {
         Json out = Json::array();
@@ -76,7 +81,8 @@ TEST(tokenRunsOut) {
 TEST(cancelInEachStep) {
     for (int step = 0; step < 3; ++step) {
         Bench b;
-        b.http->setAnswer([](const HttpRequest&) { return FakeHttp::text(200, R"({"access_token":"t","included":[{"id":"1","type":"albums"}]})"); });
+        int answered = 0;                                          // a request that was cancelled isn't
+        b.http->setAnswer([&answered](const HttpRequest&) { ++answered; return FakeHttp::text(200, R"({"access_token":"t","included":[{"id":"1","type":"albums"}]})"); });
         const auto source = make(b);
         const auto outcome = std::make_shared<Outcome>();
         source->search(track(), into(outcome));
@@ -87,7 +93,25 @@ TEST(cancelInEachStep) {
         b.run();
         CHECK_EQ(outcome->calls, 0);
         CHECK_EQ(b.http->requests().size(), static_cast<std::size_t>(step + 1));
+        CHECK_EQ(answered, step);
     }
+}
+
+// A token that is still good comes later too, and a cancel before that counts.
+TEST(cancelBeforeTheKeptToken) {
+    Bench b;
+    b.http->setAnswer([](const HttpRequest&) { return FakeHttp::text(200, R"({"access_token":"t"})"); });
+    const auto source = make(b);
+    const auto outcome = std::make_shared<Outcome>();
+    source->search(track(), into(outcome));
+    b.run();
+    CHECK_EQ(outcome->calls, 1);
+    CHECK_EQ(b.http->requests().size(), 2u);
+    source->search(track(), into(outcome));
+    source->cancel();
+    b.run();
+    CHECK_EQ(outcome->calls, 1);
+    CHECK_EQ(b.http->requests().size(), 2u);
 }
 
 }  // namespace

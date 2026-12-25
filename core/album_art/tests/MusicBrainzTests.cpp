@@ -89,6 +89,32 @@ TEST(clockSetBack) {
     CHECK_EQ(b->calls, 1);
 }
 
+TEST(clockSetBackALittle) {
+    Setup s;
+    s.lookup("a");
+    s.run();
+    s.clock->setWall(s.clock->wall() - std::chrono::seconds(10));
+    s.lookup("b");
+    for (int i = 0; i < 10; ++i) s.run(Millis(1000));
+    CHECK_EQ(s.asked(), 1u);
+    s.run(Millis(1000));
+    CHECK_EQ(s.asked(), 2u);
+}
+
+// The longest wait goes by the clock as well, so it moves along.
+TEST(clockSetBackDuringTheWait) {
+    Setup s;
+    s.lookup("a");
+    s.run();
+    s.lookup("b");
+    s.run();
+    s.clock->setWall(s.clock->wall() - std::chrono::minutes(1));
+    for (int i = 0; i < 60; ++i) s.run(Millis(1000));
+    CHECK_EQ(s.asked(), 1u);
+    s.run(Millis(1000));
+    CHECK_EQ(s.asked(), 2u);
+}
+
 // A cancelled lookup that hasn't gone out isn't sent, but uses up its turn.
 TEST(cancelWhileWaiting) {
     Setup s;

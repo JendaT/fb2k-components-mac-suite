@@ -10,6 +10,8 @@ SourceReply sourceReply(Result<HttpResponse> response, std::string_view url) {
     const Error& e = response.error();
     if (e.kind == ErrorKind::Timeout) return {.error = SourceError{ArtworkError::Timeout, "Request timed out"}, .body = {}};
     if (e.kind == ErrorKind::Unreachable) return {.error = SourceError{ArtworkError::NetworkUnavailable, "Network unavailable"}, .body = {}};
+    // Another panel's cancel; the client gives no reason with it.
+    if (e.kind == ErrorKind::Cancelled) return {.error = SourceError{ArtworkError::ApiError, "cancelled"}, .body = {}};
     // The message goes to the log, where the address doesn't belong: it has the names of what the user listens to.
     std::string_view message = e.message;
     if (message.starts_with(url)) message.remove_prefix(url.size());

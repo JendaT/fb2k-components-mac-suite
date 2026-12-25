@@ -35,4 +35,22 @@ TEST(cancelDuringTheLookup) {
     CHECK_EQ(b.http->requests().size(), 1u);
 }
 
+// A cancel reaches the lookup too, also one that waits for its turn.
+TEST(cancelWhileTheLookupWaits) {
+    Bench b;
+    const auto source = make(b);
+    TrackInfo track;
+    track.artist = track.albumArtist = track.album = "x";
+    const auto outcome = std::make_shared<Outcome>();
+    source->search(track, into(outcome));
+    b.run();
+    CHECK_EQ(outcome->calls, 1);
+    source->search(track, into(outcome));
+    b.run();
+    source->cancel();
+    b.run(Millis(1000));
+    CHECK_EQ(outcome->calls, 1);
+    CHECK_EQ(b.http->requests().size(), 1u);
+}
+
 }  // namespace

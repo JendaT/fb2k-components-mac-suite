@@ -119,6 +119,19 @@ TEST(order) {
     CHECK_EQ(t.look(), "found a3 a1 a4 b2 a2 b1|6 images found|complete");
 }
 
+// So many, of three sizes in turn, that an unstable sort would mix up the equal ones.
+TEST(equalOnesStayInTheirOrder) {
+    Two t;
+    t.search->search(track());
+    std::vector<RemoteArtwork> all;
+    for (int i = 0; i < 300; ++i) all.push_back(picture("alpha", std::to_string(i), RemoteType::Front, 3 - i % 3));
+    t.a->end(all);
+    t.b->end({});
+    t.look();
+    CHECK_EQ(t.found.size(), 300u);
+    for (std::size_t i = 0; i < t.found.size(); ++i) CHECK_EQ(t.found[i].fullUrl.value_or(""), std::to_string(i % 100 * 3 + i / 100));
+}
+
 TEST(errors) {
     Two t;
     t.search->search(track());
@@ -265,6 +278,15 @@ TEST(twoPanelsShareTheSources) {
     CHECK_EQ(one.look(), "");
     executor->advance(Millis(45000));
     CHECK_EQ(two.look(), "failed 1002 Search timed out|complete");
+
+    // If the first searches again at once, the other hears that its request was cancelled.
+    one.search->search(track("One"));
+    two.search->search(track("Two"));
+    one.search->search(track("One again"));
+    http->deliverAll();
+    CHECK_EQ(two.look(), "start|Searching Deezer|0 images found|failed 1005 No artwork found|complete");
+    CHECK_EQ(two.log->lines.back(), "Deezer search failed: cancelled");
+    CHECK_EQ(one.look(), "start|Searching Deezer|found https://img.example/a.jpg|1 images found|complete");
 
     // Without it both are answered.
     one.search->search(track("One"));
