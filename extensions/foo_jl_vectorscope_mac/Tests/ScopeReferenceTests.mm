@@ -18,7 +18,7 @@
 //  after a system update that is the last commit before the change in question.
 //  Then look at the pictures.
 //
-// TEST_DEPS: src/UI/VectorscopeView.mm src/UI/VectorscopeController.mm src/Integration/ScopeSource.cpp
+// TEST_DEPS: src/UI/VectorscopeView.mm src/UI/VectorscopeController.mm ../../core/vectorscope/fb2k/ScopeSource.cpp ../../shared/mac/MacClock.cpp
 // TEST_DEPS: ../../core/vectorscope/fb2k/ScopeHost.cpp ../../core/fb2k/SdkServices.cpp
 //
 

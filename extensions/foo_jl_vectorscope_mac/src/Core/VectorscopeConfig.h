@@ -2,7 +2,7 @@
 //  VectorscopeConfig.h
 //  foo_jl_vectorscope_mac
 //
-//  Preferences page GUID and shorthands for the stored settings.
+//  Shorthands for the stored settings.
 //
 
 #pragma once
@@ -14,12 +14,6 @@
 
 namespace vectorscope_config {
 using namespace jl::vectorscope;
-
-// Preferences page GUID (shared by page registration and "open preferences" actions)
-static const GUID guid_preferences_page = {
-    0x24282F1C, 0xE338, 0x43FA,
-    {0xBC, 0xAA, 0x31, 0x0D, 0xCB, 0xC5, 0xDD, 0xA4}
-};
 
 inline int64_t getConfigInt(const char* key, int64_t defaultVal) { return ScopeHost::shared().settings().getInt(key, defaultVal); }
 inline void setConfigInt(const char* key, int64_t value) { ScopeHost::shared().settings().setInt(key, value); }

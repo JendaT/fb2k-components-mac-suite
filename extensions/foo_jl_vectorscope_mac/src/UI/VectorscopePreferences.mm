@@ -662,7 +662,7 @@ namespace {
             return fb2k::wrapNSObject([[VectorscopePreferences alloc] init]);
         }
         const char* get_name() override { return "Vectorscope"; }
-        GUID get_guid() override { return vectorscope_config::guid_preferences_page; }
+        GUID get_guid() override { return jl::vectorscope::kPreferencesGuid; }
         GUID get_parent_guid() override { return preferences_page::guid_display; }
     };
     FB2K_SERVICE_FACTORY(vectorscope_preferences_page);

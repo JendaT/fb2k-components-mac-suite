@@ -7,12 +7,10 @@
 #include "../../../../shared/PixelSnap.h"
 #include "vectorscope/StereoAnalysis.h"
 #include "vectorscope/fb2k/ScopeHost.h"
-#include "../Core/VectorscopeConfig.h"
-#include "../Integration/ScopeSource.h"
+#include "vectorscope/fb2k/ScopeSource.h"
+#include "Services.h"
 #include <memory>
 #include <vector>
-#include <mutex>
-#include <atomic>
 #include <algorithm>
 #include <cmath>
 
@@ -23,6 +21,7 @@ using namespace jl::vectorscope;
     std::unique_ptr<stereo::StereoAnalyzer> _analyzer;
     ScopeSettings _settings;
     jl::SettingsChanged::Token _settingsToken;
+    jl::ObserverList<>::Token _quitToken;
     std::vector<float> _lr;   // interleaved L/R pulled this frame
     std::vector<float> _xy;   // its goniometer points
     CFTimeInterval _lastTick;
@@ -39,56 +38,12 @@ using namespace jl::vectorscope;
 - (void)shutdownForQuit;
 @end
 
-// Registry of live controllers so we can release visualisation streams before
-// the core tears down the vis backend at quit. Holding an open stream during
-// component shutdown triggers exception_service_not_found.
-namespace {
-    std::mutex g_controllersMutex;
-    std::vector<__weak VectorscopeController*> g_controllers;
-    std::atomic<bool> g_shutdown{false};
-
-    void registerController(VectorscopeController* c) {
-        std::lock_guard<std::mutex> lock(g_controllersMutex);
-        g_controllers.push_back(c);
-    }
-    void unregisterController(VectorscopeController* c) {
-        std::lock_guard<std::mutex> lock(g_controllersMutex);
-        g_controllers.erase(std::remove_if(g_controllers.begin(), g_controllers.end(),
-            [c](__weak VectorscopeController* w){ return w == nil || w == c; }),
-            g_controllers.end());
-    }
-}
-
-// Whether a track is playing and not paused, for the "first live frame" line.
-static bool isPlaybackRunning() {
-    try {
-        auto pc = playback_control::get();
-        return pc.is_valid() && pc->is_playing() && !pc->is_paused();
-    } catch (...) {
-        return false;
-    }
-}
-
-// Release streams and stop timers before the service system shuts down.
-class vectorscope_initquit : public initquit {
-public:
-    void on_quit() override {
-        g_shutdown.store(true);
-        std::lock_guard<std::mutex> lock(g_controllersMutex);
-        for (__weak VectorscopeController* w : g_controllers) {
-            VectorscopeController* c = w;
-            if (c) [c shutdownForQuit];
-        }
-    }
-};
-FB2K_SERVICE_FACTORY(vectorscope_initquit);
-
 @implementation VectorscopeController
 
 - (instancetype)init {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _source = std::make_unique<ScopeSource>();
+        _source = std::make_unique<ScopeSource>(jl::makeClock(), ScopeHost::shared().log());
         _analyzer = std::make_unique<stereo::StereoAnalyzer>();
     }
     return self;
@@ -131,7 +86,7 @@ FB2K_SERVICE_FACTORY(vectorscope_initquit);
     __weak typeof(self) weakSelf = self;
     _settingsToken = ScopeHost::shared().settingsChanged().add([weakSelf](const jl::SettingsChange &) { [weakSelf applySettings]; });
 
-    registerController(self);
+    _quitToken = ScopeHost::shared().quit().add([weakSelf] { [weakSelf shutdownForQuit]; });
 
     // Start now as well: appearance callbacks are not guaranteed for a view
     // hosted inside the foobar2000 layout. tick guards on window visibility.
@@ -150,18 +105,17 @@ FB2K_SERVICE_FACTORY(vectorscope_initquit);
 - (void)viewDidDisappear {
     [super viewDidDisappear];
     [self stopTimer];
-    _source->reset();
+    _source->restart();
     [self.scopeView clearTrace];
 }
 
 - (void)shutdownForQuit {
     [self stopTimer];
-    if (_source) _source->suspend();
+    if (_source) _source->release();
 }
 
 - (void)dealloc {
     [self stopTimer];
-    unregisterController(self);
 }
 
 #pragma mark - Settings
@@ -209,7 +163,7 @@ FB2K_SERVICE_FACTORY(vectorscope_initquit);
 
 - (void)startTimer {
     [self stopTimer];
-    if (g_shutdown.load()) return;
+    if (ScopeHost::shared().quitting()) return;
     _lastTick = CACurrentMediaTime();
     _timerStartedAt = _lastTick;
     __weak typeof(self) weakSelf = self;
@@ -233,7 +187,7 @@ FB2K_SERVICE_FACTORY(vectorscope_initquit);
 
 - (void)tick {
     @autoreleasepool {
-        if (g_shutdown.load()) { [self stopTimer]; return; }
+        if (ScopeHost::shared().quitting()) { [self stopTimer]; return; }
         if (!self.view.window || self.view.isHiddenOrHasHiddenAncestor) {
             _visibleTicking = NO;
             _timerStartedAt = 0;
@@ -253,7 +207,7 @@ FB2K_SERVICE_FACTORY(vectorscope_initquit);
             _visibleTicking = YES;
             _shownAt = _timerStartedAt > 0 ? _timerStartedAt : now;
             _timerStartedAt = 0;
-            _shownPlaying = isPlaybackRunning();
+            _shownPlaying = ScopeHost::shared().playbackRunning();
         }
 
         double sampleRate = 0;
@@ -304,7 +258,7 @@ FB2K_SERVICE_FACTORY(vectorscope_initquit);
 - (void)vectorscopeViewDidMoveToWindow:(VectorscopeView *)view {
     // At quit on_quit has released the streams; creating one now would throw
     // exception_service_not_found when the core tears down.
-    if (g_shutdown.load()) { [self stopTimer]; return; }
+    if (ScopeHost::shared().quitting()) { [self stopTimer]; return; }
     if (view.window) {
         // Hidden or not: by the time a hidden page or folded pane is shown,
         // the stream has its audio.
@@ -312,7 +266,7 @@ FB2K_SERVICE_FACTORY(vectorscope_initquit);
         if (!view.isHiddenOrHasHiddenAncestor) [self startTimer];
     } else {
         [self stopTimer];
-        _source->suspend();
+        _source->release();
         [view clearTrace];
     }
 }
@@ -320,7 +274,7 @@ FB2K_SERVICE_FACTORY(vectorscope_initquit);
 // viewDidAppear starts the timer too; this covers a panel that was hidden
 // when it entered the window, should the host not send appearance callbacks.
 - (void)vectorscopeViewDidUnhide:(VectorscopeView *)view {
-    if (g_shutdown.load() || _timer) return;
+    if (ScopeHost::shared().quitting() || _timer) return;
     if (!view.window || view.isHiddenOrHasHiddenAncestor) return;
     [self startTimer];
 }
@@ -336,14 +290,7 @@ FB2K_SERVICE_FACTORY(vectorscope_initquit);
 }
 
 - (void)menuShowPreferences:(NSMenuItem *)sender {
-    @try {
-        auto uiControl = ui_control::get();
-        if (uiControl.is_valid()) {
-            uiControl->show_preferences(vectorscope_config::guid_preferences_page);
-        }
-    } @catch (...) {
-        console::error("[Vectorscope] Failed to open preferences");
-    }
+    ScopeHost::shared().showPreferences();
 }
 
 @end

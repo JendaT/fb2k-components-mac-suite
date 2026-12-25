@@ -10,6 +10,7 @@
 #include "ComponentInfo.h"
 #include "../../../../shared/version.h"
 
+#include "vectorscope/fb2k/ScopeHost.h"
 #import "../UI/VectorscopeController.h"
 
 JL_COMPONENT_ABOUT_BY(
@@ -35,11 +36,6 @@ VALIDATE_COMPONENT_FILENAME("foo_jl_vectorscope.component");
 
 // UI Element service registration (embeddable view)
 namespace {
-    static const GUID g_guid_vectorscope_ui_element = {
-        0xD468544C, 0xF42E, 0x4413,
-        {0x82, 0xBA, 0xA3, 0x88, 0x19, 0xBD, 0xD8, 0xAB}
-    };
-
     class vectorscope_ui_element : public ui_element_mac {
     public:
         service_ptr instantiate(service_ptr arg) override {
@@ -58,7 +54,7 @@ namespace {
         }
 
         GUID get_guid() override {
-            return g_guid_vectorscope_ui_element;
+            return jl::vectorscope::kElementGuid;
         }
     };
 
