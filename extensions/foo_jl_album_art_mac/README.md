@@ -140,14 +140,21 @@ Sources (no configuration needed): **Cover Art Archive** (all artwork types,
 via MusicBrainz lookup), **iTunes**, and **Deezer** (front covers).
 
 Save options:
-- **Save to album folder** - writes `front.jpg`, `back.jpg`, `disc.jpg`, ...
-  next to the audio files (a save panel opens if the folder is not writable)
-- **Embed in audio file** - writes the image into the file's tags (MP3, FLAC,
-  M4A, ...; not available for WAV/AIFF)
+- **Save to album folder** - writes `cover.jpg`, `back.jpg`, `disc.jpg`, ...
+  next to the audio files (a save panel opens if the folder can't be written)
+- **Embed in audio file** - writes the image into the file's tags, for every
+  format that foobar2000 can write pictures to; not for booklets and other
+  pictures, which have no place there
+- **Remember my choice** - doesn't ask again, except before a picture is replaced
 
 Pictures are saved as the service sent them, without recompression; a PNG is
-saved as `front.png`. Other formats are converted to JPEG. A `front.jpg` that is
-already there stays; the question before saving says so.
+saved as `cover.png`. Other formats are converted to JPEG.
+
+If the folder already has a picture of that type, the question names it. For a
+front cover that is any `cover`, `front` or `folder` picture (jpg, jpeg, png,
+webp, gif, bmp, tif). With **Replace** the new one is written completely first;
+then the old ones go to the Trash. A drive without a Trash, such as most network
+shares, keeps them in the folder as `old-cover.jpg`, `old-cover-2.jpg`, ...
 
 #### TIDAL (optional)
 
@@ -198,8 +205,10 @@ foo_jl_album_art_mac/
 │   ├── UI/
 │   │   ├── AlbumArtView.h/mm       # NSView with navigation arrows (Classic), footer
 │   │   ├── AlbumArtHeroView.h/mm   # The Hero view
-│   │   └── AlbumArtController.h/mm # View controller, search, lightbox, save
+│   │   ├── AlbumArtController.h/mm # View controller, search, lightbox
+│   │   └── SaveDialogs.h/mm        # The questions of a save, and what it needs of the Mac
 │   ├── Integration/
+│   │   ├── FileTrash.h/mm          # Moving a file to the Trash
 │   │   ├── HostExecutor.mm         # Main thread and workers for core/album_art/fb2k
 │   │   ├── OnlineSearch.h/mm       # Network, credentials and region for the online sources
 │   │   └── Main.mm                 # About text, layout element
@@ -215,7 +224,7 @@ foo_jl_album_art_mac/
 └── README.md
 ```
 
-The artwork types, track info, embed rules and settings, the online sources and the search over them, a panel's views, fetches, steps, menu and thumbnails (`PanelModel`), and the Hero's layout, image set, slideshow gate and backdrop are plain C++ in `core/album_art`, with their tests. The part that uses the SDK (fetching, callbacks, text, tags, embedding) is in `core/album_art/fb2k`; the palette and the shutdown gate are in `core/common`.
+The artwork types, track info, embed rules and settings, the online sources and the search over them, a panel's views, fetches, steps, menu and thumbnails (`PanelModel`), saving (`PanelSave`, `CoverWriter`, `WriteGate`), and the Hero's layout, image set, slideshow gate and backdrop are plain C++ in `core/album_art`, with their tests. The part that uses the SDK (fetching, callbacks, text, tags, embedding) is in `core/album_art/fb2k`; the palette and the shutdown gate are in `core/common`.
 
 ## Technical Details
 
@@ -246,6 +255,8 @@ Everything is in `fb2k::configStore` under the prefix `foo_jl_album_art.`:
 | `view.shell.<slot>` | `hero`, `classic` | The same per JL Shell slot kind (`page`, `sidebar`, `inspector`, `drawer`, ...) |
 | `hero.slideshow` | 0 off, otherwise on | Slideshow; absent is on |
 | `hero.slideshow_seconds` | 5, 10, 20, 30 | Slideshow interval; absent is 10 |
+| `save.manual` | 0 to 3 | Save without asking: 0 asks, 1 folder, 2 tags, 3 both. Versions up to 1.2 kept it in the Mac's defaults; it is taken over once |
+| `save.name` | 0, 1, 2 | Name of a saved front cover: `cover` (also if absent), `front`, `folder` |
 
 Classic's artwork type picked from the menu lasts for the panel's session and is not stored: after a restart or layout reload the panel starts from its `type=` parameter again. Earlier builds wrote an `instance.<GUID>.type` entry for each pick, under an id made fresh for every panel, and never read it back; those entries are harmless and can be left.
 
@@ -255,6 +266,10 @@ Art fetches run on a background queue. Each one holds a place in a shutdown
 gate, so none reaches foobar2000 once it starts quitting: fetches still out are
 aborted, and the quit waits up to a second for them. This fixes a crash when
 foobar2000 quit right after a track change.
+
+Saving and embedding have a queue and a gate of their own (`WriteGate`). What
+has begun to write is finished before foobar2000 quits, however long it takes;
+what hasn't is dropped.
 
 ## Troubleshooting
 

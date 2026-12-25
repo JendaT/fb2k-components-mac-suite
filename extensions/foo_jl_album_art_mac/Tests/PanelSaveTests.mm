@@ -7,8 +7,7 @@
 //  after it. Controller, lightbox and save are the real ones, and so are the
 //  files. The whole must be Reference/save.txt, which was recorded from the
 //  classes as they were before their logic moved to core. What has been fixed
-//  since was changed in it by hand; it is never recorded again. Some of it
-//  isn't as it should be; the comments say where.
+//  since was changed in it by hand; it is never recorded again.
 //
 
 #pragma clang diagnostic ignored "-Wnullability-completeness"
@@ -35,6 +34,8 @@ namespace {
 
 NSString *homePath;
 std::deque<EmbedReport> embedAnswers;                              // none left: it works
+const char *const kManual = "foo_jl_album_art.save.manual";
+bool trash = true;
 jl::Bytes embedded;                                                // the last one
 
 // What a service sends. It is told by its width.
@@ -210,6 +211,7 @@ public:
 void reset(const char *name) {
     section(name);
     [dialogs::defaults.kept removeAllObjects];
+    fakes::settings->erase(kManual);
     if (!answers.empty() || !places.empty() || !embedAnswers.empty()) printf("FAIL an answer that nobody wanted before [%s]\n", name), exit(1);
     [NSFileManager.defaultManager removeItemAtPath:homePath error:nil];
     makeFolder(@"Album");
@@ -217,12 +219,8 @@ void reset(const char *name) {
     makeFolder(@"Other album");
     for (NSString *file in @[ @"Album/song.mp3", @"Album/song.wav", @"Other album/song.mp3" ]) makeFile(file);
 }
-void writeChoice() {
-    NSDictionary *kept = dialogs::defaults.kept;
-    std::string line = "kept:";
-    for (NSString *key in [kept.allKeys sortedArrayUsingSelector:@selector(compare:)]) line += " " + jl::str(key) + "=" + jl::str([kept[key] description]);
-    note(line);
-}
+void remember(int where) { fakes::settings->setInt(kManual, where); }
+void writeChoice() { note("kept: " + std::to_string(fakes::settings->getInt(kManual, -1))); }
 
 #pragma mark - The lightbox
 
@@ -493,13 +491,14 @@ void testRemembered() {
     saveOne(p, "icon", 62);
     setWritable(@"Album", true);
     act("both");
-    dialogs::defaults.kept[@"ArtworkDefaultSaveOptions"] = @3;
+    remember(3);
     saveOne(p, "icon", 62);
     act("something else");
-    dialogs::defaults.kept[@"ArtworkDefaultSaveOptions"] = @8;
+    remember(8);
+    answers.push_back({.button = 1});
     saveOne(p, "icon", 62);
     act("reset");
-    AlbumArtSaveChoice()->reset();
+    AlbumArtResetSaveChoice();
     writeChoice();
 
     // Not to ask is remembered only with something to do instead.
@@ -532,6 +531,7 @@ void testFailures() {
     saveOne(p);
     answers.push_back({});
     places.push_back(at(@"Album/mine.jpg"));
+    answers.push_back({});                                         // it is told
     saveOne(p);
     act("with the tags");
     answers.push_back({.clicks = {"Embed in audio file"}});
@@ -545,6 +545,7 @@ void testFailures() {
     for (const EmbedReport &report : {EmbedReport{EmbedOutcome::FileNotWritable, "Reason 1"}, {EmbedOutcome::FormatNotSupported, "Reason 2"}, {EmbedOutcome::SdkError, "Reason 4"}}) {
         embedAnswers.push_back(report);
         answers.push_back({.clicks = {"Embed in audio file"}});
+        answers.push_back({});
         saveOne(p, "back", 64);
     }
 }
@@ -641,7 +642,8 @@ void testSeveral() {
         tickAll(p, {"front", "back"}, 82);
         answers.push_back({});
         places.push_back(place);
-        if (place) answers.push_back({});                          // it is told, or in the album asked once more
+        if (place) answers.push_back({});                          // it is told
+        if ([place hasSuffix:@"Album"]) answers.push_back({});     // and there asked once more
         p.save();
     }
     setWritable(@"Album", true);
@@ -654,7 +656,6 @@ void testSeveral() {
         answers.push_back({});
         places.push_back(place);
         answers.push_back({});
-        if ([place hasSuffix:@"Elsewhere"]) answers.push_back({});
         p.save();
     }
 
@@ -695,18 +696,17 @@ void testSeveral() {
 void testSeveralInTags() {
     reset("several, in the tags too");
     Panel p;
-    dialogs::defaults.kept[@"ArtworkShowSaveConfirmation"] = @NO;
-    dialogs::defaults.kept[@"ArtworkDefaultSaveOptions"] = @3;
+    remember(3);
     tickAll(p, {"front", "back"});
     embedAnswers.push_back({EmbedOutcome::SdkError, "Reason"});
     answers.push_back({});
     p.save();
     act("only there");
-    dialogs::defaults.kept[@"ArtworkDefaultSaveOptions"] = @2;
+    remember(2);
     tickAll(p, {"front", "back"}, 82);
     answers.push_back({});
     p.save();
-    // Not as it should be: both go in as the front cover.
+    // The tags have no place for the second.
     tickAll(p, {"front", "booklet"}, 84);
     answers.push_back({});
     p.save();
@@ -714,9 +714,9 @@ void testSeveralInTags() {
     embedAnswers.push_back({EmbedOutcome::SdkError, "Reason"});
     answers.push_back({});
     p.save();
-    // Not as it should be: the error is hidden at once.
     tickAll(p, {"front", "back"}, 88);
     embedAnswers.assign(2, {EmbedOutcome::SdkError, "Reason"});
+    answers.push_back({});
     p.save();
 }
 
@@ -751,6 +751,41 @@ void testOnAVolume() {
     CHECK_EQ(std::ranges::count(fakes::story, "  into the tags of mac-volume://ABC/song.mp3: Back 60"), 1, "by foobar2000's name");
 }
 
+// The choice that versions up to 1.2 kept in the Mac's own store
+void testOldChoice() {
+    reset("the old choice");
+    dialogs::defaults.kept[@"ArtworkShowSaveConfirmation"] = @NO;
+    dialogs::defaults.kept[@"ArtworkDefaultSaveOptions"] = @2;
+    CHECK_FALSE(AlbumArtSaveAsks(), "taken over");
+    CHECK_EQ(fakes::settings->getInt(kManual, -1), 2, "into the tags");
+    AlbumArtResetSaveChoice();
+    CHECK_TRUE(AlbumArtSaveAsks(), "only once");
+    CHECK_EQ(dialogs::defaults.kept.count, 2u, "and it stays there");
+}
+
+// The old one goes to the Trash, or stays under another name.
+void testReplace() {
+    reset("replace");
+    Panel p;
+    NSData *old = [@"old" dataUsingEncoding:NSUTF8StringEncoding];
+    for (const bool on : {true, false}) {
+        trash = on;
+        [old writeToFile:at(@"Album/Folder.png") atomically:NO];
+        answers.push_back({});
+        if (!on) answers.push_back({});                            // it is told
+        p.find({"front"});
+        p.open(0);
+        downloads::answer(picture(60));
+        p.save();
+        CHECK_FALSE([NSFileManager.defaultManager fileExistsAtPath:at(@"Album/Folder.png")], "gone from its place");
+        CHECK_EQ([NSFileManager.defaultManager fileExistsAtPath:at(@"Album/old-cover.png")], !on, "kept only without a Trash");
+        CHECK_TRUE([NSFileManager.defaultManager fileExistsAtPath:at(@"Album/cover.png")], "the new one");
+        [NSFileManager.defaultManager removeItemAtPath:at(@"Album/cover.png") error:nil];
+    }
+    trash = true;
+    CHECK_TRUE([[NSData dataWithContentsOfFile:at(@"Album/old-cover.png")] isEqual:old], "whole");
+}
+
 // A PNG stays one, in the folder and in the tags.
 void testPng() {
     reset("a PNG");
@@ -776,8 +811,23 @@ void testPng() {
 
 }  // namespace
 
+// The real one would fill the user's Trash.
+bool AlbumArtHasTrash(const std::string &) { return trash; }
+jl::Result<std::string> AlbumArtMoveToTrash(const std::string &file) {
+    if (!trash) return jl::Error{jl::ErrorKind::Failed, 3328, ""};
+    note("to the Trash: " + dialogs::told(jl::ns(file)));
+    [NSFileManager.defaultManager removeItemAtPath:jl::ns(file) error:nil];
+    return std::string("/Trash");
+}
+
 JL_COMPONENT_BEGIN(album_art)
-EmbedReport embedArtwork(const std::string &location, RemoteType type, ByteView picture) {
+WriteGate &artWrites() {
+    static auto *const gate = new WriteGate(hostExecutor().makeLane("albumart.files", Priority::UserInitiated));
+    return *gate;
+}
+bool tagsTakePictures(const std::string &location) { return !location.ends_with(".wav"); }
+EmbedReport embedArtwork(const std::string &location, RemoteType type, ByteView picture, WriteGate::Turn &turn) {
+    CHECK_TRUE(turn.begin(), "no quit");
     embedded.assign(picture.begin(), picture.end());
     NSData *data = [NSData dataWithBytes:picture.data() length:picture.size()];
     note("into the tags of " + dialogs::told(jl::ns(location)) + ": " + remoteTypeName(type) + " " + written(data));
@@ -802,6 +852,8 @@ int main(void) {
         @autoreleasepool { testDigitsWithOption(); }
         @autoreleasepool { testOnAVolume(); }
         @autoreleasepool { testPng(); }
+        @autoreleasepool { testOldChoice(); }
+        @autoreleasepool { testReplace(); }
         [NSFileManager.defaultManager removeItemAtPath:homePath error:nil];
         ::story::lines = recorded;
         ::story::compare(__FILE__, @"save.txt");

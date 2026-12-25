@@ -53,7 +53,7 @@ inline NSModalResponse show(NSAlert *alert, const char *where) {
     write();
     const Answer answer = next(answers);
     for (NSButton *tick in alert.accessoryView.subviews) {
-        if (std::ranges::count(answer.clicks, jl::str(tick.title))) tick.state = tick.state == NSControlStateValueOn ? NSControlStateValueOff : NSControlStateValueOn;
+        if (tick.enabled && std::ranges::count(answer.clicks, jl::str(tick.title))) tick.state = tick.state == NSControlStateValueOn ? NSControlStateValueOff : NSControlStateValueOn;
     }
     if (answer.meanwhile) answer.meanwhile();
     note("answered: " + told(alert.buttons[(NSUInteger)answer.button].title));
@@ -126,7 +126,10 @@ inline void install() {
 
     replace(NSAlert.class, @selector(runModal), ^NSModalResponse(NSAlert *alert) { return show(alert, "by itself"); });
     replace(NSAlert.class, @selector(beginSheetModalForWindow:completionHandler:), ^(NSAlert *alert, NSWindow *, void (^ended)(NSModalResponse)) {
-        dispatch_async(dispatch_get_main_queue(), ^{ ended(show(alert, "on the window")); });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            const NSModalResponse response = show(alert, "on the window");
+            if (ended) ended(response);
+        });
     });
     replace(object_getClass(NSSavePanel.class), @selector(savePanel), ^id(id) { return [[FakeFilePanel alloc] init]; });
     replace(object_getClass(NSOpenPanel.class), @selector(openPanel), ^id(id) {

@@ -35,12 +35,11 @@ struct Panel {
         return "?";
     }
     void fails(const char *text) const { search.failed({jl::album_art::ArtworkError::Timeout, text}); }
-    // As if one was chosen in the lightbox. The tags refuse it, or the user wants it nowhere.
-    void saves(bool intoTags) const {
+    // As if one was chosen in the lightbox.
+    void saves() const {
         finds(1);
         answerAll();
         [(id<AlbumArtViewDelegate>)controller albumArtView:view didSelectThumbnailAtIndex:0];
-        fakes::SaveHost::options = intoTags ? jl::album_art::kSaveToTags : 0;
         fakes::lightbox.chosen({{.artwork = {}, .picture = {.bytes = fakes::rubbish()}, .shown = std::make_shared<int>(1)}});
     }
     void finds(int count) const {
@@ -95,7 +94,7 @@ void testErrors() {
     fakes::playing = fakes::track("A");
     fakes::playing->path = "file:///Album/a.mp3";
     fakes::searchable = false;
-    const Panel noTags, stale, fresh, twice, timedOut, foundAndTimedOut, refused;
+    const Panel noTags, stale, fresh, twice, timedOut, foundAndTimedOut;
 
     [noTags.controller fetchMissingArtwork];
     check(noTags, "error: Insufficient metadata for search", "without tags");
@@ -121,12 +120,6 @@ void testErrors() {
     foundAndTimedOut.search.completed();
     check(foundAndTimedOut, "error: Search timed out", "found and timed out");
 
-    fakes::searchable = true;
-    [refused.controller fetchMissingArtwork];
-    fakes::searchable = false;
-    refused.saves(true);
-    check(refused, "error: No", "not saved");
-
     turnFor(0.5);
     [stale.controller fetchMissingArtwork];                        // an error that stays, over one that goes
     fresh.search.started();                                 // a new search, and only then such an error
@@ -134,7 +127,7 @@ void testErrors() {
     const CFAbsoluteTime second = CFAbsoluteTimeGetCurrent();
     twice.fails("Two");
 
-    waitFor("the errors to go", [&] { return stale.footer() == "gone" && timedOut.footer() == "gone" && foundAndTimedOut.footer() == "gone" && refused.footer() == "gone"; });
+    waitFor("the errors to go", [&] { return stale.footer() == "gone" && timedOut.footer() == "gone" && foundAndTimedOut.footer() == "gone"; });
     CHECK_TRUE(CFAbsoluteTimeGetCurrent() - start > 2.95, "after three seconds");
     waitFor("the second error to go", [&] { return twice.footer() == "gone"; });
     CHECK_TRUE(CFAbsoluteTimeGetCurrent() - second > 2.95, "three seconds after the second");
@@ -155,7 +148,7 @@ void testSaveDuringASearch() {
     p.finds(1);
     answerAll();
     fakes::story.clear();
-    p.saves(false);
+    p.saves();
     check(p, "gone", "saved");
     CHECK_EQ(std::ranges::count(fakes::story, "  search: cancelled"), 1, "it ends the search");
     fakes::playing.release();

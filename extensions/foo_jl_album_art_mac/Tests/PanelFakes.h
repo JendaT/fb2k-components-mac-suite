@@ -402,25 +402,6 @@ namespace fakes {
 
 inline AlbumArtLightboxEnd lightbox;                               // the last one's
 
-// Asks nothing, and answers at once: into the tags, or for 0 nowhere.
-struct SaveHost final : jl::album_art::SaveHost {
-    void ask(jl::album_art::SaveQuestion, std::function<void(std::optional<std::uint64_t>)> answered) override { answered(options); }
-    void askFile(jl::album_art::SavePlace, bool, std::function<void(std::optional<std::string>)> answered) override { answered(std::nullopt); }
-    std::optional<std::string> askFolder(jl::album_art::SavePlace) override { return std::nullopt; }
-    int askAndWait(const jl::Prompt &) override { return 0; }
-    bool exists(const std::string &) override { return false; }
-    bool writable(const std::string &) override { return true; }
-    std::optional<std::string> write(const std::string &, jl::ByteView) override { return "No"; }
-    jl::album_art::EmbedReport embed(const std::string &, jl::album_art::RemoteType, jl::ByteView) override { return {jl::album_art::EmbedOutcome::SdkError, "No"}; }
-    static inline std::uint64_t options = 0;
-};
-struct SaveChoice final : jl::album_art::SaveChoice {
-    bool asks() override { return confirmation; }
-    std::uint64_t options() override { return 0; }
-    void remember(std::uint64_t) override {}
-    void reset() override { note("save: asks again"); }
-};
-
 }  // namespace fakes
 
 @implementation ArtworkLightboxController
@@ -434,6 +415,12 @@ struct SaveChoice final : jl::album_art::SaveChoice {
 - (void)presentAsModalWindow { fakes::note("lightbox: as a window"); }
 @end
 
-std::shared_ptr<jl::album_art::SaveHost> AlbumArtSaveHost(NSWindow *window) { return std::make_shared<fakes::SaveHost>(); }
-std::shared_ptr<jl::album_art::SaveChoice> AlbumArtSaveChoice(void) { return std::make_shared<fakes::SaveChoice>(); }
+// What core does with the panel when nothing is to be saved after all.
+void AlbumArtSave(std::vector<jl::album_art::ChosenPicture>, const jl::album_art::TrackInfo &, std::shared_ptr<jl::album_art::SavePanel> panel, NSWindow *) {
+    panel->stopSearch();
+    panel->hideFooter();
+    panel->forgetResults();
+}
+bool AlbumArtSaveAsks(void) { return fakes::confirmation; }
+void AlbumArtResetSaveChoice(void) { fakes::note("save: asks again"); }
 #endif

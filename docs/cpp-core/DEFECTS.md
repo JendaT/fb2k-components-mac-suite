@@ -91,7 +91,6 @@ Each one is moved as it is, with a test that records it where the last column na
 
 | Component | Where | What happens | Recorded by |
 |---|---|---|---|
-| Album Art | `embeddedAs` | Booklet and Other are embedded as the front cover and overwrite it | `EmbedRulesTests` |
 | Album Art | reading tags | A field with unreadable text hides the next name of the same field (`ALBUM ARTIST` before `ALBUMARTIST`) | `TrackInfoTests` |
 | Album Art | `RemoteArtwork` equality | A result with neither a hash nor a full link isn't equal to itself | `RemoteArtworkTests` |
 | Album Art | online sources, shared by all panels (map defect 4) | Cancelling a search in one panel stops the other's request; that search then runs into the 45 s limit. If the first panel searches again at once, the other's source counts as failed ("cancelled" in the log) and its pictures are missing | `ArtworkSearchTests`, `twoPanelsShareTheSources` |

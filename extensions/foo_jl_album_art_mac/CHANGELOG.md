@@ -9,8 +9,11 @@ All notable changes to Album Art (Extended) will be documented in this file.
 - **Save, right picture**: "Save Selected" saves the picture on screen or ticked by hand, never the one shown before it.
 - **Network and external drives**: covers are saved to the album folder and embedded there too; untested in the app.
 - **Tracks without a folder**: the question says so and offers Save As.
-- **Replacing a file**: always asks, also with "Remember my choice" and in a folder chosen for the rest.
-- **Same name, another kind**: with `front.jpg` in the folder and a PNG to save, the question says that the old one stays; always asked.
+- **Replacing pictures**: always asks, also with "Remember my choice", and names every cover, front and folder picture that goes, whatever its kind.
+- **Old picture**: goes to the Trash; on a drive without one it stays as `old-cover.jpg`, and the question says so.
+- **Interrupted saves**: a full disk or a lost share no longer leaves a broken cover or takes the old one; untested in the app.
+- **Saving and embedding**: no longer block the window, wait for foobar2000 to release the file, and are finished before it quits; untested in the app.
+- **Booklet and other pictures**: no longer embedded, as they went over the front cover.
 - **Remember my choice**: with nothing ticked, nothing is remembered.
 - **Viewer**: closing it by its window button ends it like Cancel, and ends its download.
 - **Search**: a save ends it; results already shown stay while it goes on. The footer doesn't reopen after several pictures are saved.
@@ -20,6 +23,9 @@ All notable changes to Album Art (Extended) will be documented in this file.
 - **Ticked picture**: stays the full-size one when you come back to it, also if only the thumbnail loads by then.
 
 ### Changed
+- **Cover name**: a new front cover is saved as `cover.jpg` instead of `front.jpg`.
+- **Embedding**: offered for every format that foobar2000 can write pictures to, WAV included.
+- **After saving**: folder and tags are reported separately, with the reason for what failed; one picture saved as asked says nothing.
 - **Larger covers**: up to 3000 px from iTunes and 1400 px from Deezer, where they have them.
 - **Viewer**: shows the picture's true size, and says so when only a small preview could be loaded.
 

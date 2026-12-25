@@ -1,4 +1,5 @@
 #include "album_art/PanelSave.h"
+#include "common/Numbers.h"
 #include "common/Text.h"
 
 #include <algorithm>
@@ -7,235 +8,320 @@ JL_COMPONENT_BEGIN(album_art)
 
 namespace {
 
-std::string fileNameOf(const ChosenPicture& c) { return std::string(remoteTypeFileName(c.artwork.type)) + "." + pictureExtension(c.picture.format); }
+constexpr std::size_t kPictureHead = 1024 * 1024;                  // has the size of nearly every picture in it
 
-class Saver {
+std::string listed(const std::vector<std::string>& names) {
+    if (names.size() < 2) return names.empty() ? "" : names.front();
+    return text::join(std::span(names).first(names.size() - 1), ", ") + " and " + names.back();
+}
+std::string inQuotes(const std::string& name) { return "\"" + name + "\""; }
+
+// Lives in the answers it waits for, and works in turns: the lane and the main thread never have it both at once.
+class Saver final : public std::enable_shared_from_this<Saver> {
 public:
-    Saver(SaveParts parts, TrackInfo track, path::Style style) : p_(std::move(parts)), track_(std::move(track)), style_(style) {}
+    Saver(std::vector<ChosenPicture> chosen, TrackInfo track, SaveParts parts, path::Style style)
+        : p_(std::move(parts)), track_(std::move(track)), style_(style), name_(storedCoverName(*p_.settings)), folder_(track_.folder) {
+        for (ChosenPicture& c : chosen) items_.push_back({.chosen = std::move(c)});
+        for (std::size_t i = 0; i < items_.size(); ++i) pending_.push_back(i);
+    }
 
-protected:
-    std::optional<std::string> target(const ChosenPicture& c) const {
-        return track_.folder ? std::optional(path::join(*track_.folder, fileNameOf(c), style_)) : std::nullopt;
-    }
-    bool replaces(const std::optional<std::string>& file) const { return file && p_.host->exists(*file); }
-    // The names of those that differ only in their kind. They stay, and foobar2000 may go on showing one of them.
-    std::vector<std::string> beside(const std::optional<std::string>& folder, const ChosenPicture& c) const {
-        std::vector<std::string> names;
-        if (!folder) return names;
-        for (const char* extension : {"jpg", "jpeg", "png", "webp", "gif", "bmp", "tif"}) {
-            std::string name = std::string(remoteTypeFileName(c.artwork.type)) + "." + extension;
-            if (name != fileNameOf(c) && p_.host->exists(path::join(*folder, name, style_))) names.push_back(std::move(name));
+    void run() {
+        remembered_ = static_cast<std::uint64_t>(storedSaveManual(*p_.settings));
+        if (folder_) onLane(&Saver::look, &Saver::looked);
+        else if (remembered_ & kSaveToFolder) begin(kSaveToFolder, false);
+        else {
+            p_.host->ask({.prompt = {.title = title(), .message = std::string("This track isn't in a folder on a disk, so its ") + (one() ? "cover" : "pictures") + " can only be saved elsewhere.",
+                                     .buttons = {"Save As...", "Cancel"}, .cancel = 1, .warning = true}, .ticks = {}},
+                         [self = shared_from_this()](std::optional<std::uint64_t> options) { if (options) self->begin(kSaveToFolder, true); });
         }
-        return names;
     }
+
+private:
+    struct Old { FolderPicture picture; std::optional<Size> pixels; };
+    struct Item {
+        ChosenPicture chosen;
+        std::vector<Old> old = {};                                 // in the folder, at the last look
+        std::vector<std::string> replace = {};                     // of them, those that the user has given up
+        std::optional<SaveReport> report = {};
+        bool dropped = false;                                      // the user would rather keep the old one
+        std::optional<EmbedReport> tags = {};
+    };
+
+    bool one() const { return items_.size() == 1; }
     std::string nameOf(const std::string& file) const { return std::string(path::fileName(file, style_)); }
-
-    // The log is the system's, so it gets names and no paths.
-    bool write(const Picture& picture, const std::string& file) const {
-        const std::optional<std::string> failure = p_.host->write(file, *picture.bytes);
-        p_.log->line(failure ? "Failed to save artwork to " + nameOf(file) + ": " + *failure : "Saved artwork to " + nameOf(file));
-        return !failure;
+    std::string fileNameOf(const Item& item) const { return std::string(coverFileName(item.chosen.artwork.type, name_)) + "." + pictureExtension(item.chosen.picture.format); }
+    std::string title() const {
+        if (!one()) return "Save " + std::to_string(items_.size()) + " pictures";
+        return items_.front().chosen.artwork.type == RemoteType::Front ? "Save cover" : "Save picture";
     }
-    EmbedReport embed(const ChosenPicture& chosen) const {
-        if (auto refusal = embedRefusal(track_.file, style_)) return *refusal;
-        const EmbedReport report = p_.host->embed(track_.location, chosen.artwork.type, *chosen.picture.bytes);
-        if (report.outcome == EmbedOutcome::Embedded) {
-            p_.log->line(std::string("Embedded ") + remoteTypeDisplayName(chosen.artwork.type) + " artwork in " + nameOf(*track_.file));
+
+    // One turn on the lane, and then one on the main thread. Its end, with the window and the pictures, is always there.
+    void onLane(void (Saver::*work)(WriteGate::Turn&), void (Saver::*then)()) {
+        p_.gate.post([self = shared_from_this(), work, then](WriteGate::Turn& turn) mutable {
+            ((*self).*work)(turn);
+            const std::shared_ptr<Executor> executor = self->p_.executor;
+            executor->postMain([self = std::move(self), then] { ((*self).*then)(); });
+        });
+    }
+
+    // What is in the folder
+
+    void look(WriteGate::Turn&) {
+        bool any = false;
+        for (const std::size_t i : pending_) {
+            Item& item = items_[i];
+            item.old.clear();
+            const auto there = picturesOf(*p_.files, *folder_, item.chosen.artwork.type, style_);
+            if (!there) continue;                                  // the write will say why
+            for (const FolderPicture& p : there.value()) {
+                any = true;
+                item.old.push_back({p, std::nullopt});
+                const auto head = p.damaged ? Result<Bytes>(Error{}) : p_.files->readRange(p.path, 0, kPictureHead);
+                if (!head) continue;
+                if (const auto pixels = p_.codec->readSize(head.value())) item.old.back().pixels = pixels.value();
+            }
         }
-        return report;
+        trash_ = any && p_.writer->hasTrash(*folder_);
+        if (!options_ && track_.file) {
+            tagsTake_ = p_.writer->tagsTakePictures(track_.location);
+            songWritable_ = tagsTake_ && p_.writer->writable(*track_.file);
+        }
+    }
+
+    void looked() {
+        const bool taken = std::ranges::any_of(pending_, [&](std::size_t i) { return !items_[i].old.empty(); });
+        if (options_ && !taken) onLane(&Saver::write, &Saver::written);
+        else if (!options_ && remembered_ != 0 && !(taken && (remembered_ & kSaveToFolder))) begin(remembered_, false);
+        else ask();
+    }
+
+    // The question
+
+    void ask() {
+        p_.host->ask(question(), [self = shared_from_this()](std::optional<std::uint64_t> options) {
+            if (options) for (const std::size_t i : self->pending_) for (const Old& old : self->items_[i].old) self->items_[i].replace.push_back(old.picture.path);
+            if (!self->options_) {
+                if (options) self->begin(*options, true);          // else the results stay in the footer
+            } else if (options) {
+                self->onLane(&Saver::write, &Saver::written);
+            } else {
+                for (const std::size_t i : self->pending_) self->items_[i].dropped = true;
+                self->cancelled_ = true;
+                self->afterWriting();
+            }
+        });
+    }
+
+    SaveQuestion question() const {
+        std::vector<std::string> names, there, asides;
+        std::size_t empty = 0;
+        for (const std::size_t i : pending_) {
+            names.push_back(inQuotes(fileNameOf(items_[i])));
+            for (const auto& [picture, pixels] : items_[i].old) {
+                if (picture.damaged) ++empty;
+                else asides.push_back(picture.aside);
+                there.push_back(nameOf(picture.path) + (picture.damaged ? " (empty)" : pixels ? " (" + num::fixed(pixels->w, 0) + " x " + num::fixed(pixels->h, 0) + ")" : ""));
+            }
+        }
+        SaveQuestion q;
+        q.prompt = {.title = title(), .message = "As " + listed(names) + " in " + inQuotes(nameOf(*folder_)), .buttons = {there.empty() ? "Save" : "Replace", "Cancel"}, .cancel = 1, .warning = true};
+        if (!there.empty()) {
+            const char* const replace = there.size() == 1 ? " Replace it?" : there.size() == 2 ? " Replace both?" : " Replace all?";
+            if (there.size() == 1 && empty == 1) q.prompt.message += "\n\n" + nameOf(oldOnes().front()) + " is empty." + replace;
+            else q.prompt.message += "\n\nThis folder already has " + listed(there) + "." + replace;
+        }
+        if (!asides.empty()) {
+            const bool several = asides.size() > 1;
+            if (trash_) q.prompt.message += several ? "\n\nThe old pictures go to the Trash." : "\n\nThe old picture goes to the Trash.";
+            else q.prompt.message += std::string("\n\nThis drive has no Trash: the old picture") + (several ? "s stay" : " stays") + " in the folder as " + listed(asides) + ".";
+        }
+        if (options_) return q;                                    // where to is known by now
+
+        const bool place = std::ranges::any_of(items_, [](const Item& item) { return embeddedAs(item.chosen.artwork.type).has_value(); });
+        const bool canEmbed = tagsTake_ && songWritable_ && place;
+        const char* const why = canEmbed ? "" : !tagsTake_ ? " (format not supported)" : !songWritable_ ? " (file not writable)" : " (no place in tags)";
+        q.ticks = {{"Save to album folder", kSaveToFolder, remembered_ == 0 || (remembered_ & kSaveToFolder) != 0, true, {0, 5, 280, 20}},
+                   {std::string("Embed in audio file") + why, kSaveToTags, canEmbed && (remembered_ & kSaveToTags) != 0, canEmbed, {0, 25, 280, 20}},
+                   {"Remember my choice", kSaveRemember, false, true, {0, 50, 280, 20}}};
+        return q;
+    }
+    std::vector<std::string> oldOnes() const {
+        std::vector<std::string> paths;
+        for (const std::size_t i : pending_) for (const Old& old : items_[i].old) paths.push_back(old.picture.path);
+        return paths;
+    }
+
+    // Writing
+
+    void begin(std::uint64_t options, bool onWindow) {
+        p_.panel->stopSearch();
+        options_ = options & (kSaveToFolder | kSaveToTags);
+        onWindow_ = onWindow;
+        if (*options_ == 0) end();                                 // no choice to remember either
+        else {
+            if (options & kSaveRemember) storeSaveManual(*p_.settings, static_cast<SaveManual>(*options_));
+            if (!(*options_ & kSaveToFolder)) embedNext();
+            else if (folder_) onLane(&Saver::write, &Saver::written);
+            else askPlace();
+        }
+    }
+
+    void write(WriteGate::Turn& turn) {
+        if (!turn.begin()) return;
+        removeLeftovers(*p_.files, *folder_, p_.clock->wall(), style_);
+        const auto moveToTrash = [this](const std::string& file) { return p_.writer->moveToTrash(file); };
+        for (const std::size_t i : pending_) {
+            Item& item = items_[i];
+            item.report = saveCover(*p_.files, moveToTrash, {*folder_, item.chosen.artwork.type, item.chosen.picture, name_, std::move(item.replace)}, style_);
+            item.replace.clear();
+        }
+    }
+    void writeFile(WriteGate::Turn& turn) {
+        if (turn.begin()) items_.front().report = savedAs(p_.files->write(file_, *items_.front().chosen.picture.bytes, {.flush = true}), file_);
+    }
+
+    void written() {
+        std::vector<std::size_t> again;
+        for (const std::size_t i : pending_) {
+            const auto& report = items_[i].report;
+            if (!report) continue;
+            // The log is the system's, so it gets names and no paths.
+            p_.log->line(report->end == SaveEnd::Saved ? "Saved artwork to " + nameOf(report->path) : "Failed to save artwork to " + nameOf(report->path) + ": " + report->message);
+            if (report->end == SaveEnd::Exists) again.push_back(i);
+        }
+        if (again.empty()) return afterWriting();
+        pending_ = std::move(again);                               // others have come since the question
+        onLane(&Saver::look, &Saver::looked);
+    }
+
+    void afterWriting() {
+        pending_.clear();
+        for (std::size_t i = 0; i < items_.size(); ++i) {
+            const Item& item = items_[i];
+            if (item.report && item.report->end != SaveEnd::Saved && item.report->moved.empty() && !item.dropped) pending_.push_back(i);
+        }
+        if (pending_.empty() || elsewhere_) embedNext();
+        else askPlace();
+    }
+
+    // Another place for the pending ones, once
+    void askPlace() {
+        elsewhere_ = true;
+        if (one()) {
+            const std::string name = track_.folder ? fileNameOf(items_.front()) : std::string("cover.") + pictureExtension(items_.front().chosen.picture.format);
+            p_.host->askFile({.title = "Save Artwork", .name = name, .folder = track_.folder}, onWindow_, [self = shared_from_this()](std::optional<std::string> file) {
+                if (file) {
+                    self->file_ = std::move(*file);
+                    self->onLane(&Saver::writeFile, &Saver::written);
+                } else {
+                    self->cancelled_ = true;
+                    self->embedNext();
+                }
+            });
+            return;
+        }
+        folder_ = p_.host->askFolder({.title = "Choose folder for " + std::to_string(pending_.size()) + " remaining images", .name = {}, .folder = track_.folder});
+        cancelled_ = !folder_;
+        if (folder_) onLane(&Saver::look, &Saver::looked);
+        else embedNext();
+    }
+
+    bool anySaved() const { return std::ranges::any_of(items_, [](const Item& item) { return item.report && item.report->end == SaveEnd::Saved; }); }
+
+    // The tags
+
+    void embedNext() {
+        if (!(*options_ & kSaveToTags) || (cancelled_ && !anySaved())) return finish();
+        while (at_ < items_.size() && !embeddedAs(items_[at_].chosen.artwork.type)) items_[at_++].tags = EmbedReport{EmbedOutcome::FormatNotSupported, "tags have no place for it"};
+        if (at_ < items_.size()) onLane(&Saver::embed, &Saver::embedded);
+        else finish();
+    }
+    void embed(WriteGate::Turn& turn) { items_[at_].tags = p_.writer->embed(track_.location, items_[at_].chosen.artwork.type, *items_[at_].chosen.picture.bytes, turn); }
+    void embedded() {
+        const Item& item = items_[at_++];
+        const char* const name = remoteTypeDisplayName(item.chosen.artwork.type);
+        p_.log->line(item.tags->outcome == EmbedOutcome::Embedded ? std::string("Embedded ") + name + " artwork in " + nameOf(*track_.file)
+                                                                 : std::string("Embedding ") + name + " artwork failed: " + item.tags->message);
+        embedNext();
+    }
+
+    // The end
+
+    void end() {
+        p_.panel->hideFooter();
+        if (one()) p_.panel->forgetResults();                      // of several, the rest may be wanted next
+    }
+
+    void finish() {
+        end();
+        const bool changed = anySaved() || std::ranges::any_of(items_, [](const Item& item) { return item.tags && item.tags->outcome == EmbedOutcome::Embedded; });
+        if (changed) {
+            if (const auto now = p_.panel->track(); one() && now && now->location == track_.location) p_.panel->showSaved(items_.front().chosen.shown);
+            p_.panel->refresh();
+        }
+        if (changed || !cancelled_) tell(changed);
+    }
+
+    // What has really happened
+    void tell(bool changed) const {
+        std::vector<std::string> saved, elsewhere, kept, notSaved, embedded, notEmbedded, whyNot;
+        std::string otherFolder;
+        for (const Item& item : items_) {
+            const std::string type = remoteTypeName(item.chosen.artwork.type);
+            if (item.report) {
+                const SaveReport& r = *item.report;
+                const std::string folder = path::parent(r.path, style_);
+                if (r.end != SaveEnd::Saved) notSaved.push_back(nameOf(r.path) + " (" + r.message + ")");
+                else if (track_.folder && folder != *track_.folder) {
+                    elsewhere.push_back(nameOf(r.path));
+                    otherFolder = nameOf(folder);
+                } else saved.push_back(nameOf(r.path));
+                if (r.end == SaveEnd::Saved) for (const Moved& m : r.moved) if (!m.trash) kept.push_back(nameOf(m.to));
+            }
+            if (!item.tags) continue;
+            if (item.tags->outcome == EmbedOutcome::Embedded) embedded.push_back(type);
+            else {
+                std::string why = item.tags->message;
+                if (why.ends_with('.')) why.pop_back();
+                notEmbedded.push_back(type + " (" + why + ")");
+                whyNot.push_back(std::move(why));
+            }
+        }
+        if (one() && kept.empty() && notSaved.empty() && notEmbedded.empty()) return;
+
+        std::vector<std::string> all;
+        if (!saved.empty()) all.push_back("Saved " + listed(saved) + ".");
+        if (!elsewhere.empty()) all.push_back("Saved " + listed(elsewhere) + " in " + inQuotes(otherFolder) + ".");
+        if (!kept.empty()) all.push_back((kept.size() == 1 ? "The old picture was kept as " : "The old pictures were kept as ") + listed(kept) + ".");
+        if (!notSaved.empty()) all.push_back("Not saved: " + listed(notSaved) + ".");
+        if (!embedded.empty()) all.push_back("Embedded" + (notEmbedded.empty() ? "" : " " + listed(embedded)) + " in " + inQuotes(nameOf(*track_.file)) + ".");
+        const bool sameReason = embedded.empty() && std::ranges::count(whyNot, whyNot.empty() ? "" : whyNot.front()) == std::ssize(whyNot);
+        if (!notEmbedded.empty()) all.push_back("Not embedded: " + (sameReason ? whyNot.front() : listed(notEmbedded)) + ".");
+        if (all.empty()) return;
+        const bool whole = notSaved.empty() && notEmbedded.empty();
+        p_.host->tell({.title = whole ? "Artwork Saved" : changed ? "Artwork Partially Saved" : "Artwork Not Saved", .message = text::join(all, " "), .buttons = {"OK"}, .warning = !whole});
     }
 
     const SaveParts p_;
     const TrackInfo track_;
     const path::Style style_;
-};
-
-// Waits for its dialogs without holding anything up: their answers keep it alive.
-class OneSaver final : public Saver, public std::enable_shared_from_this<OneSaver> {
-public:
-    OneSaver(SaveParts parts, TrackInfo track, path::Style style, ChosenPicture chosen)
-        : Saver(std::move(parts), std::move(track), style), chosen_(std::move(chosen)), target_(target(chosen_)) {}
-
-    void run() {
-        const std::uint64_t remembered = p_.choice->asks() ? 0 : p_.choice->options();
-        if (remembered != 0 && !((remembered & kSaveToFolder) && (replaces(target_) || !beside(track_.folder, chosen_).empty()))) {
-            save(remembered, false);
-            return;
-        }
-        p_.host->ask(question(remembered), [self = shared_from_this()](std::optional<std::uint64_t> options) {
-            if (options) self->save(self->target_ ? *options : std::uint64_t{kSaveToFolder}, true);   // else the results stay in the footer
-        });
-    }
-
-private:
-    // remembered: 0 if nothing is
-    SaveQuestion question(std::uint64_t remembered) const {
-        if (!target_) {
-            return {.prompt = {.title = "Save Artwork", .message = "This track isn't in a folder on a disk, so its cover can only be saved elsewhere.",
-                               .buttons = {"Save As...", "Cancel"}, .cancel = 1, .warning = true}, .ticks = {}};
-        }
-        SaveQuestion q;
-        q.prompt = {.title = "Save Artwork", .message = std::string("Save ") + remoteTypeName(chosen_.artwork.type) + " artwork as \"" + nameOf(*target_) + "\"?",
-                    .buttons = {"Save", "Cancel"}, .cancel = 1, .warning = true};
-        if (replaces(target_)) q.prompt.message += "\n\nA file with this name already exists and will be replaced.";
-        if (const std::vector<std::string> others = beside(track_.folder, chosen_); !others.empty()) {
-            q.prompt.message += "\n\nThe folder already has " + text::join(others, ", ") + ", which will stay. foobar2000 may keep showing it.";
-        }
-
-        const bool takes = formatTakesArtwork(track_.file, style_), canEmbed = takes && p_.host->writable(*track_.file);
-        const char* const why = canEmbed ? "" : takes ? " (file not writable)" : " (format not supported)";
-        q.ticks = {{"Save to album folder", kSaveToFolder, remembered == 0 || (remembered & kSaveToFolder) != 0, true, {0, 5, 280, 20}},
-                   {std::string("Embed in audio file") + why, kSaveToTags, canEmbed && (remembered & kSaveToTags) != 0, canEmbed, {0, 25, 280, 20}},
-                   {"Remember my choice", kSaveRemember, false, true, {0, 50, 280, 20}}};
-        return q;
-    }
-
-    void save(std::uint64_t options, bool onWindow) {
-        p_.panel->stopSearch();
-        if ((options & (kSaveToFolder | kSaveToTags)) == 0) {      // no choice to remember either
-            end();
-            return;
-        }
-        if (options & kSaveRemember) p_.choice->remember(options & ~std::uint64_t{kSaveRemember});
-        const bool intoTags = (options & kSaveToTags) != 0;
-        // Whether the folder can be written isn't looked at first: the write tells
-        if ((options & kSaveToFolder) && !(target_ && write(chosen_.picture, *target_))) {
-            p_.log->line("Direct save not possible, using save panel");
-            p_.host->askFile({.title = "Save Artwork", .name = target_ ? nameOf(*target_) : std::string("cover.") + pictureExtension(chosen_.picture.format), .folder = track_.folder}, onWindow,
-                             [self = shared_from_this(), intoTags](std::optional<std::string> file) {
-                                 if (!file) self->end();
-                                 else if (!self->write(self->chosen_.picture, *file)) self->fail("Failed to write image file");
-                                 else self->saved(intoTags, *file);
-                             });
-            return;
-        }
-        saved(intoTags, {});
-    }
-
-    // What there was to write is written. file: the one that the user chose, if so
-    void saved(bool intoTags, const std::string& file) {
-        if (intoTags) {
-            const EmbedReport report = embed(chosen_);
-            if (report.outcome != EmbedOutcome::Embedded) {
-                fail(report.message);
-                return;
-            }
-        }
-        end();
-        if (const auto now = p_.panel->track(); now && now->location == track_.location) p_.panel->showSaved(chosen_.shown);
-        p_.log->line("Saved artwork to: " + nameOf(target_.value_or(file)));
-        p_.panel->refresh();
-    }
-    void fail(const std::string& message) {
-        end();
-        p_.panel->showPassingError(message);
-    }
-    void end() {
-        p_.panel->hideFooter();
-        p_.panel->forgetResults();
-    }
-
-    const ChosenPicture chosen_;
-    const std::optional<std::string> target_;
-};
-
-// All its dialogs wait.
-class ManySaver final : public Saver {
-public:
-    using Saver::Saver;
-
-    void run(const std::vector<ChosenPicture>& chosen) {
-        const std::optional<std::uint64_t> options = askFirst(chosen);
-        if (!options) return;
-        p_.panel->stopSearch();
-        std::size_t embedded = 0, notEmbedded = 0;
-        std::vector<ChosenPicture> left;
-        for (const ChosenPicture& c : chosen) {
-            if (*options & kSaveToTags) {
-                const EmbedReport report = embed(c);
-                ++(report.outcome == EmbedOutcome::Embedded ? embedded : notEmbedded);
-                if (report.outcome != EmbedOutcome::Embedded) p_.log->line(std::string("Embed failed for ") + remoteTypeName(c.artwork.type) + ": " + report.message);
-            }
-            if (!(*options & kSaveToFolder)) continue;
-            const std::optional<std::string> file = target(c);
-            if (file && write(c.picture, *file)) saved_.push_back(nameOf(*file));
-            else left.push_back(c);
-        }
-        if (!(*options & kSaveToFolder)) {
-            tellEmbedded(embedded, notEmbedded);
-            refreshIf(embedded > 0);
-        } else {
-            if (left.empty()) tellSaved(0);
-            else saveLeft(left);
-            refreshIf(!saved_.empty());
-        }
-        p_.panel->hideFooter();                                    // an error it has just shown goes with it. The results stay
-    }
-
-private:
-    std::optional<std::uint64_t> askFirst(const std::vector<ChosenPicture>& chosen) const {
-        const std::uint64_t remembered = p_.choice->asks() ? 0 : p_.choice->options() & (kSaveToFolder | kSaveToTags);
-        const std::uint64_t options = remembered != 0 ? remembered : std::uint64_t{kSaveToFolder};
-        const std::optional<std::string> folder = options & kSaveToFolder ? track_.folder : std::nullopt;
-        if (remembered != 0 && !mustAsk(chosen, folder)) return options;
-        return ask(chosen, folder) ? std::optional(options) : std::nullopt;
-    }
-    std::string fileIn(const std::string& folder, const ChosenPicture& c) const { return path::join(folder, fileNameOf(c), style_); }
-    bool mustAsk(const std::vector<ChosenPicture>& chosen, const std::optional<std::string>& folder) const {
-        return folder && std::ranges::any_of(chosen, [&](const ChosenPicture& c) { return replaces(fileIn(*folder, c)) || !beside(folder, c).empty(); });
-    }
-    bool ask(const std::vector<ChosenPicture>& chosen, const std::optional<std::string>& folder) const {
-        std::vector<std::string> names;
-        for (const ChosenPicture& c : chosen) {
-            std::vector<std::string> notes;
-            if (folder && replaces(fileIn(*folder, c))) notes.push_back("replaces the existing file");
-            for (const std::string& other : beside(folder, c)) notes.push_back(other + " will stay");
-            names.push_back(fileNameOf(c) + (notes.empty() ? "" : " (" + text::join(notes, ", ") + ")"));
-        }
-        return p_.host->askAndWait({.title = "Save " + std::to_string(chosen.size()) + " images?", .message = text::join(names, ", "),
-                                    .buttons = {"Save", "Cancel"}, .cancel = 1, .warning = true}) == 0;
-    }
-
-    // Into another folder.
-    void saveLeft(const std::vector<ChosenPicture>& left) {
-        std::optional<std::string> folder = p_.host->askFolder({.title = "Choose folder for " + std::to_string(left.size()) + " remaining images", .name = {}, .folder = track_.folder});
-        if (mustAsk(left, folder) && !ask(left, folder)) folder.reset();
-        std::size_t failed = folder ? 0 : left.size();
-        if (folder) {
-            for (const ChosenPicture& c : left) {
-                if (write(c.picture, fileIn(*folder, c))) saved_.push_back(fileNameOf(c));
-                else ++failed;
-            }
-        }
-        tellSaved(failed);
-    }
-
-    void tellSaved(std::size_t failed) const {
-        const std::string count = "Saved " + std::to_string(saved_.size()) + " images", names = text::join(saved_, ", ");
-        if (saved_.empty()) p_.panel->showError("Failed to save images");
-        else if (failed == 0) tell(true, count + ": " + names);
-        else tell(false, count + ", " + std::to_string(failed) + " failed.\nSaved: " + names);
-    }
-    void tellEmbedded(std::size_t embedded, std::size_t failed) const {
-        const std::string count = "Embedded " + std::to_string(embedded) + " images";
-        if (embedded == 0) p_.panel->showError("Failed to embed images");
-        else if (failed == 0) tell(true, count + " in \"" + (track_.title.empty() ? nameOf(*track_.file) : track_.title) + "\".");
-        else tell(false, count + ", " + std::to_string(failed) + " failed.");
-    }
-    void tell(bool all, std::string message) const {
-        p_.host->askAndWait({.title = all ? "Artwork Saved" : "Artwork Partially Saved", .message = std::move(message), .buttons = {"OK"}, .warning = !all});
-    }
-    void refreshIf(bool changed) const { if (changed && p_.panel->track()) p_.panel->refresh(); }
-
-    std::vector<std::string> saved_;                               // names
+    const CoverName name_;
+    std::vector<Item> items_;
+    std::vector<std::size_t> pending_;                             // those that are to be written next
+    std::optional<std::string> folder_;                            // where they go
+    std::string file_;                                             // that the user chose
+    std::uint64_t remembered_ = 0;                                 // 0: asks
+    std::optional<std::uint64_t> options_;                         // none until it is known
+    bool onWindow_ = true;                                         // there was a question on it
+    bool trash_ = false, tagsTake_ = false, songWritable_ = false;
+    bool elsewhere_ = false, cancelled_ = false;
+    std::size_t at_ = 0;                                           // the picture for the tags
 };
 
 }  // namespace
 
 void savePictures(std::vector<ChosenPicture> chosen, TrackInfo track, SaveParts parts, path::Style style) {
-    if (chosen.empty()) return;
-    if (chosen.size() == 1) std::make_shared<OneSaver>(std::move(parts), std::move(track), style, std::move(chosen.front()))->run();
-    else ManySaver(std::move(parts), std::move(track), style).run(chosen);
+    if (!chosen.empty()) std::make_shared<Saver>(std::move(chosen), std::move(track), std::move(parts), style)->run();
 }
 
 JL_COMPONENT_END
