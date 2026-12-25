@@ -2,6 +2,16 @@
 
 All notable changes to Waveform Seekbar will be documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Render categories**: Settings start with a category: Classic (everything so far, the default) or Light, Signal, Matter, Structure, Arcade and Craft, with 20 animated GPU designs that draw waveform and cursor as one.
+- **Design settings**: Each design has its own sliders and Reset to Defaults; overlays, markers and seeking work on all of them, zoom, glass and the level scale only in Classic.
+
+### Technical
+- **Track features**: Spectrogram, similarity, sections and onsets per track for the designs, analysed only while one is chosen and cached beside the waveform (about 1-2 MB a track).
+- **GPU engine**: Shaders are embedded as source and checked by `Scripts/render_designs.sh`; see `docs/GPU-RENDERERS.md`.
+
 ## [2.1.1] - 2026-12-04
 
 ### Added

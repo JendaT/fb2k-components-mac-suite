@@ -430,6 +430,12 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 
 ## Waveform Seekbar
 
+### [Unreleased]
+
+#### Added
+- **Render categories**: Classic (the default) or Light, Signal, Matter, Structure, Arcade and Craft, with 20 animated GPU designs that draw waveform and cursor as one.
+- **Design settings**: Own sliders per design; overlays and seeking work on all, zoom, glass and the level scale only in Classic.
+
 ### [2.1.1] - 2026-12-04
 
 #### Added
