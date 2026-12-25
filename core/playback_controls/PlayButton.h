@@ -8,7 +8,8 @@ namespace play_button {
 Rect circle(const Rect& bounds, double diameter);              // centred, no larger than the bounds
 Rect icon(const Rect& circle, Size icon, bool pause);          // on whole points
 double alpha(bool enabled, bool pressed);
-constexpr double kIconSize = 13;                               // of the symbol, bold
+constexpr double kIconSize = 13;                               // of the symbol, bold, in a circle of 32
+constexpr double iconSize(double diameter) { return kIconSize * diameter / 32; }
 constexpr const char* label(bool pause) { return pause ? "Pause" : "Play"; }   // read out
 
 }

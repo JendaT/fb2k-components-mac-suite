@@ -3,7 +3,8 @@
 JL_COMPONENT_BEGIN(playback_controls)
 
 void ControlsState::clearTrack() {
-    topRow = kNotPlaying;
+    topRow = headline = kNotPlaying;
+    texts.clear();
     bottomRow.clear();
     time = 0;
     length = 0;
@@ -11,7 +12,7 @@ void ControlsState::clearTrack() {
 
 void ControlsState::showOpening() {
     clearTrack();
-    topRow = kOpening;
+    topRow = headline = kOpening;
 }
 
 std::optional<std::string> VolumeModeLog::line(const VolumeDisplay& shown, int lowest, int highest) {

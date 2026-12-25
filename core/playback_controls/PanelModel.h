@@ -1,0 +1,90 @@
+#pragma once
+#include "common/Input.h"
+#include "common/Log.h"
+#include "playback_controls/ArrangementStore.h"
+#include "playback_controls/ItemLook.h"
+#include "playback_controls/Player.h"
+#include "playback_controls/PlayerUpdates.h"
+#include "playback_controls/VolumeMemory.h"
+
+JL_COMPONENT_BEGIN(playback_controls)
+
+// The view of a panel, which reads from the model what it shows. An exception, also one of Objective-C, becomes an error
+// on the console.
+struct PanelDisplay {
+    virtual ~PanelDisplay() = default;
+    virtual void showArrangement() = 0;                        // another one, or it was changed
+    virtual void showItems() = 0;                              // their looks may have changed
+    virtual void showVolume() = 0;                             // the same for the volume, and the looks that depend on it
+};
+
+// An entry of a menu that the model makes. It has the item itself, as the arrangement may change while the menu is open.
+struct MenuChoice {
+    Item item;
+    int value = 0;                                             // Order: the index. Volume: a step up (1) or down (-1), or mute (0)
+};
+struct ItemsMenu {
+    std::vector<MenuItem> items;                               // the id of a command is its index in choices, plus 1
+    std::vector<MenuChoice> choices;
+};
+
+// One panel: which arrangement it has, what the items show and what they do. Main thread.
+class PanelModel final : public PlayerListener {
+public:
+    // The parameters are those of the layout or of JL Shell: instance_id, jl_host, jl_slot. The store, the updates, the
+    // memory, the display and what they use have to outlive the panel. A panel seen for the first time gets its
+    // arrangement here, from the settings of the old versions.
+    PanelModel(const HostParameters& parameters, ArrangementStore& store, std::shared_ptr<Log> log, std::unique_ptr<Player> player,
+               PlayerUpdates& updates, VolumeMemory& memory, PanelDisplay& display);
+    ~PanelModel() override;
+    PanelModel(const PanelModel&) = delete;
+    PanelModel& operator=(const PanelModel&) = delete;
+
+    const PanelKey& key() const { return key_; }
+    const Arrangement& arrangement() const { return arrangement_; }
+    ItemLook look(const Item& item) const { return lookOf(item, state_); }
+    const VolumeDisplay& volume() const { return state_.volumeShown; }
+    // For a host that asks: what today's items need in JL Shell's bar and top band. Nothing elsewhere.
+    std::optional<Size> wishedSize() const;
+
+    void refresh();                                            // reads the player once
+    void shown();                                              // the same, and follows the player from now on
+    void hidden();
+
+    void playbackChanged() override;
+    void trackChanged() override;
+    void volumeChanged() override;
+
+    // From the view.
+    void press(const Item& item);                              // a click on it, for those without a menu
+    ItemsMenu menuOf(const Item& item);                        // what a click opens; empty for most
+    ItemsMenu overflowMenu(const std::vector<ItemId>& overflow);   // of the "..." button
+    void choose(const MenuChoice& choice);
+    void setVolume(float db);
+    void stepVolume(int direction);
+    void toggleDeviceMute();
+
+private:
+    template <class F> bool display(const char* what, F show);   // false: it threw
+    void takeArrangement();                                    // after a change of arrangement_
+    bool readState();                                          // both false if the player failed
+    bool readTrack();
+    void toggleMute();
+    void addTo(ItemsMenu& menu, const Item& item);
+
+    PanelKey key_;
+    ArrangementStore& store_;
+    std::shared_ptr<Log> log_;
+    std::unique_ptr<Player> player_;
+    PlayerUpdates& updates_;
+    VolumeMemory& memory_;
+    PanelDisplay& display_;
+    Arrangement arrangement_;
+    std::vector<std::string> formats_;                         // of its texts and times
+    ControlsState state_;
+    bool showsOpening_ = false;                                // in place of the texts
+    VolumeModeLog volumeModeLog_;
+    ObserverList<const std::string&>::Token changes_;
+};
+
+JL_COMPONENT_END

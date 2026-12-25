@@ -1,5 +1,6 @@
 #pragma once
 #include "playback_controls/StepVolume.h"
+#include <map>
 
 JL_COMPONENT_BEGIN(playback_controls)
 
@@ -13,6 +14,14 @@ struct ControlsState {
     float volume = 0;
     std::string topRow = kNotPlaying, bottomRow;
     double time = 0, length = 0;                               // seconds
+
+    // For the items of an arrangement, in place of the two rows.
+    std::string headline = kNotPlaying;                        // in the first text, in place of all of them; empty while a track shows
+    std::map<std::string, std::string> texts;                  // of the track that shows, by title format
+    std::uint32_t headlineItem = 0;                            // the id of that first text
+    bool canSeek = false, stopAfterCurrent = false;
+    std::string order;                                         // the playback order's name
+    VolumeDisplay volumeShown;
 
     bool showsPause() const { return opening || (playing && !paused); }   // the symbol on the button; paused shows play
     bool dimsTrack() const { return !playing && !opening; }    // the stacked view's track name in the secondary colour

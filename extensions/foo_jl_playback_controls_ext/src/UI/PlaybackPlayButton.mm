@@ -24,7 +24,7 @@ namespace play_button = jl::playback_controls::play_button;
         _showsPause = NO;
 
         NSImageSymbolConfiguration *config =
-            [NSImageSymbolConfiguration configurationWithPointSize:play_button::kIconSize weight:NSFontWeightBold];
+            [NSImageSymbolConfiguration configurationWithPointSize:play_button::iconSize(diameter) weight:NSFontWeightBold];
         _playImage = [[NSImage imageWithSystemSymbolName:@"play.fill" accessibilityDescription:nil]
                       imageWithSymbolConfiguration:config];
         _pauseImage = [[NSImage imageWithSystemSymbolName:@"pause.fill" accessibilityDescription:nil]

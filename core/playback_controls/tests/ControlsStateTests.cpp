@@ -25,8 +25,12 @@ TEST(opening) {
     s.topRow = "Artist - Title";
     s.bottomRow = "0:10 / 3:20";
     s.time = 10;
+    s.headline.clear();
+    s.texts["%title%"] = "Title";
     s.showOpening();
     CHECK_EQ(s.topRow, "Opening...");
+    CHECK_EQ(s.headline, "Opening...");
+    CHECK(s.texts.empty());
     CHECK_EQ(s.bottomRow, "");
     CHECK_EQ(s.time, 0.0);
 }

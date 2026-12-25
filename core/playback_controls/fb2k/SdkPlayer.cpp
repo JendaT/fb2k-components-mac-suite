@@ -38,6 +38,12 @@ std::optional<Player::State> SdkPlayer::state() {
         const auto player = playback_control::get();
         now.playing = player->is_playing();
         now.paused = player->is_paused();
+        now.canSeek = player->playback_can_seek();
+        now.stopAfterCurrent = player->get_stop_after_current();
+        const auto manager = playlist_manager::get();
+        if (const t_size order = manager->playback_order_get_active(); order < manager->playback_order_get_count()) {
+            now.order = manager->playback_order_get_name(order);
+        }
     });
     return known ? std::optional(now) : std::nullopt;
 }
@@ -75,6 +81,67 @@ std::optional<Player::Volume> SdkPlayer::volume() {
         if (device.is_valid() && device->getStyle() == volume_control::styleArbitrary) now.muted = device->arbitraryGetMute();
     });
     return known ? std::optional(now) : std::nullopt;
+}
+
+std::optional<std::string> SdkPlayer::text(const std::string& format) {
+    std::optional<std::string> made;
+    attempt("make a text", [&] {
+        const auto player = playback_control::get();
+        if (!player->is_playing()) return;
+        if (compiled_.size() >= 64 && !compiled_.contains(format)) compiled_.clear();   // left from arrangements since changed
+        titleformat_object::ptr& script = compiled_[format];
+        if (script.is_empty()) titleformat_compiler::get()->compile_safe(script, format.c_str());
+        made = playback_controls::format(*player, script);
+    });
+    return made;
+}
+
+bool SdkPlayer::checkFormat(const std::string& format) {
+    bool good = false;
+    attempt("check a title format", [&] {
+        titleformat_object::ptr script;
+        good = titleformat_compiler::get()->compile(script, format.c_str());
+    });
+    return good;
+}
+
+std::vector<std::string> SdkPlayer::orders() {
+    std::vector<std::string> names;
+    attempt("list the playback orders", [&] {
+        const auto manager = playlist_manager::get();
+        const t_size count = manager->playback_order_get_count();
+        for (t_size i = 0; i < count; i++) names.emplace_back(manager->playback_order_get_name(i));
+    });
+    return names;
+}
+
+void SdkPlayer::setOrder(std::size_t index) {
+    attempt("set the playback order", [&] {
+        const auto manager = playlist_manager::get();
+        if (index < manager->playback_order_get_count()) manager->playback_order_set_active(index);
+    });
+}
+
+void SdkPlayer::run(const Item& item) {
+    switch (item.type) {
+        case ItemType::PlayPause: playOrPause(); break;
+        case ItemType::Stop: stop(); break;
+        case ItemType::Previous: previous(); break;
+        case ItemType::Next: next(); break;
+        case ItemType::Random:
+            attempt("play a random track", [] { playback_control::get()->start(playback_control::track_command_rand); });
+            break;
+        case ItemType::JumpBack:
+        case ItemType::JumpForward:
+            attempt("jump", [&] {
+                playback_control::get()->playback_seek_delta(item.type == ItemType::JumpBack ? -item.seconds : item.seconds);
+            });
+            break;
+        case ItemType::StopAfterCurrent:
+            attempt("change stop after current", [] { playback_control::get()->toggle_stop_after_current(); });
+            break;
+        default: break;
+    }
 }
 
 void SdkPlayer::playOrPause() { attempt("play/pause", [] { playback_control::get()->play_or_pause(); }); }

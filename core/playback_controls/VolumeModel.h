@@ -7,10 +7,15 @@ JL_COMPONENT_BEGIN(playback_controls)
 // How many waves the speaker on the mute button has.
 enum class Speaker { Muted, NoWaves, OneWave, TwoWaves, ThreeWaves };
 
+const char* speakerSymbol(Speaker speaker);                     // SF Symbols
+
 // The volume control: a dB slider from 0 to 100 with a mute button, or the steps of StepVolume.h. 0 dB is the
 // loudest, -100 dB is silence, which is also how it mutes. Main thread.
 class VolumeModel {
 public:
+    VolumeModel() = default;
+    explicit VolumeModel(const VolumeDisplay& display) : display_(display) {}
+
     static double sliderFromDb(float db);
     static float dbFromSlider(double slider);
 

@@ -8,7 +8,6 @@
 #import "VolumeSliderView.h"
 #include "playback_controls/VolumeModel.h"
 
-using jl::playback_controls::Speaker;
 using jl::playback_controls::VolumeMemory;
 using jl::playback_controls::VolumeModel;
 namespace stepper = jl::playback_controls::stepper;
@@ -218,15 +217,7 @@ namespace slider = jl::playback_controls::slider;
 }
 
 - (NSImage *)speakerIcon {
-    NSString *symbolName = nil;
-    switch (_model.speaker()) {
-        case Speaker::Muted: symbolName = @"speaker.slash.fill"; break;
-        case Speaker::NoWaves: symbolName = @"speaker.fill"; break;
-        case Speaker::OneWave: symbolName = @"speaker.wave.1.fill"; break;
-        case Speaker::TwoWaves: symbolName = @"speaker.wave.2.fill"; break;
-        case Speaker::ThreeWaves: symbolName = @"speaker.wave.3.fill"; break;
-    }
-    return [NSImage imageWithSystemSymbolName:symbolName accessibilityDescription:nil];
+    return [NSImage imageWithSystemSymbolName:@(speakerSymbol(_model.speaker())) accessibilityDescription:nil];
 }
 
 - (void)updateMuteButton {

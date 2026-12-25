@@ -3,6 +3,17 @@
 
 JL_COMPONENT_BEGIN(playback_controls)
 
+const char* speakerSymbol(Speaker speaker) {
+    switch (speaker) {
+        case Speaker::Muted: return "speaker.slash.fill";
+        case Speaker::NoWaves: return "speaker.fill";
+        case Speaker::OneWave: return "speaker.wave.1.fill";
+        case Speaker::TwoWaves: return "speaker.wave.2.fill";
+        case Speaker::ThreeWaves: break;
+    }
+    return "speaker.wave.3.fill";
+}
+
 double VolumeModel::sliderFromDb(float db) {
     if (db <= -100.0f) return 0;
     if (db >= 0.0f) return 100;

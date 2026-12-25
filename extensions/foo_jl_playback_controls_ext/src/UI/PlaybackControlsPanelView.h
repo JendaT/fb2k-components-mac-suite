@@ -1,0 +1,41 @@
+//
+//  PlaybackControlsPanelView.h
+//  foo_jl_playback_controls_ext
+//
+//  A panel with the items of an arrangement, in every slot. It draws no
+//  background, and a click between the items goes on up to the host. What it
+//  shows and does is in core/playback_controls/PanelModel.h, where the items go
+//  in ArrangementLayout.h.
+//
+
+#pragma once
+
+#import <Cocoa/Cocoa.h>
+#include "playback_controls/PanelModel.h"
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface PlaybackControlsPanelView : NSView
+
+// The model and the memory have to outlive the view, or clearModel is called before they go
+- (instancetype)initWithModel:(jl::playback_controls::PanelModel &)model
+                       memory:(jl::playback_controls::VolumeMemory &)memory NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithFrame:(NSRect)frame NS_UNAVAILABLE;
+- (nullable instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
+- (void)clearModel;
+
+- (void)showArrangement;
+- (void)showItems;
+- (void)showVolume;
+
+@end
+
+// Passes on what the model says to the view, once there is one
+struct PlaybackControlsPanelDisplay final : jl::playback_controls::PanelDisplay {
+    __weak PlaybackControlsPanelView *_Nullable view = nil;
+    void showArrangement() override { [view showArrangement]; }
+    void showItems() override { [view showItems]; }
+    void showVolume() override { [view showVolume]; }
+};
+
+NS_ASSUME_NONNULL_END

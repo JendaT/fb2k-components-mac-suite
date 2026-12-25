@@ -1,0 +1,227 @@
+#include "playback_controls/PanelModel.h"
+#include "playback_controls/VolumeModel.h"
+#include <algorithm>
+
+JL_COMPONENT_BEGIN(playback_controls)
+
+PanelModel::PanelModel(const HostParameters& parameters, ArrangementStore& store, std::shared_ptr<Log> log,
+                       std::unique_ptr<Player> player, PlayerUpdates& updates, VolumeMemory& memory, PanelDisplay& display)
+    : key_(PanelKey::of(parameters)), store_(store), log_(std::move(log)), player_(std::move(player)), updates_(updates),
+      memory_(memory), display_(display), arrangement_(store.forPanel(key_)) {
+    takeArrangement();
+    // Any change may be of this panel's choice, whatever its id.
+    changes_ = store_.changed().add([this](const std::string&) {
+        Arrangement now = store_.forPanel(key_);
+        if (now.id == arrangement_.id && sameContent(now, arrangement_)) return;
+        arrangement_ = std::move(now);
+        takeArrangement();
+        readTrack();
+        this->display("show the arrangement", [this] { display_.showArrangement(); });
+    });
+}
+
+PanelModel::~PanelModel() { updates_.leave(*this); }
+
+std::optional<Size> PanelModel::wishedSize() const {
+    const HostSlot slot = key_.slot();
+    if (slot == HostSlot::Bar || slot == HostSlot::Top) return Size{238, 52};
+    return std::nullopt;
+}
+
+template <class F> bool PanelModel::display(const char* what, F show) {
+    try {
+        show();
+        return true;
+    } catch (...) {
+        player_->failed(what);
+        return false;
+    }
+}
+
+void PanelModel::takeArrangement() {
+    formats_.clear();
+    state_.headlineItem = 0;
+    const auto add = [this](const std::string& format) {
+        if (std::ranges::find(formats_, format) == formats_.end()) formats_.push_back(format);
+    };
+    eachItem(arrangement_, [&](const Item& i) {
+        if (i.type == ItemType::Time) add(timeFormat(i));
+        if (i.type != ItemType::Text) return;
+        if (state_.headlineItem == 0) state_.headlineItem = i.id;
+        add(i.top);
+        if (i.bottom) add(*i.bottom);
+    });
+    std::erase_if(state_.texts, [this](const auto& text) { return std::ranges::find(formats_, text.first) == formats_.end(); });
+}
+
+void PanelModel::refresh() {
+    playbackChanged();
+    trackChanged();
+}
+
+void PanelModel::shown() {
+    updates_.follow(*this);
+    refresh();
+}
+
+void PanelModel::hidden() { updates_.leave(*this); }
+
+bool PanelModel::readState() {
+    const auto now = player_->state();
+    if (!now) return false;
+    state_.playing = now->playing;
+    state_.paused = now->paused;
+    state_.canSeek = now->canSeek;
+    state_.stopAfterCurrent = now->stopAfterCurrent;
+    state_.order = now->order;
+    state_.opening = updates_.opening();
+    return true;
+}
+
+bool PanelModel::readTrack() {
+    if (!readState()) return false;
+    if (state_.opening) {
+        state_.showOpening();
+        showsOpening_ = true;
+        return true;
+    }
+    if (std::exchange(showsOpening_, false) || (!state_.playing && !updates_.waiting())) state_.clearTrack();
+    if (!state_.playing) return true;
+    for (const std::string& format : formats_) {
+        auto text = player_->text(format);
+        if (!text) continue;                                   // the last one stays
+        state_.texts[format] = std::move(*text);
+        state_.headline.clear();
+    }
+    return true;
+}
+
+void PanelModel::playbackChanged() {
+    if (!readState()) return;
+    if (display("update playback state", [&] { display_.showItems(); })) volumeChanged();
+}
+
+void PanelModel::trackChanged() {
+    if (readTrack()) display("update track info", [&] { display_.showItems(); });
+}
+
+void PanelModel::volumeChanged() {
+    const auto now = player_->volume();
+    if (!now) return;
+    if (now->db) {
+        state_.volume = *now->db;
+        memory_.heard(*now->db);
+    }
+    state_.volumeShown = displayFor(now->custom, state_.volume, now->value, now->lowest, now->highest, now->muted);
+    if (!display("read the volume", [&] { display_.showVolume(); })) return;
+    if (const auto line = volumeModeLog_.line(state_.volumeShown, now->lowest, now->highest)) log_->line(*line);
+}
+
+void PanelModel::press(const Item& item) {
+    switch (item.type) {
+        case ItemType::Mute: toggleMute(); break;
+        case ItemType::Text:
+        case ItemType::Art: player_->showPlayingTrack(); break;
+        default:
+            player_->run(item);
+            if (item.type == ItemType::StopAfterCurrent) trackChanged();   // no report tells of it
+    }
+}
+
+ItemsMenu PanelModel::menuOf(const Item& item) {
+    ItemsMenu menu;
+    if (item.type != ItemType::Order) return menu;
+    addTo(menu, item);
+    std::vector<MenuItem> orders = std::move(menu.items.front().children);   // out of its parent first, which goes
+    menu.items = std::move(orders);
+    return menu;
+}
+
+ItemsMenu PanelModel::overflowMenu(const std::vector<ItemId>& overflow) {
+    ItemsMenu menu;
+    bool separate = false;                                     // before the next one
+    const auto add = [&](const Item& i) {
+        if (std::ranges::find(overflow, i.id) == overflow.end()) return;
+        if (std::exchange(separate, false) && !menu.items.empty()) menu.items.push_back({.kind = MenuItem::Kind::Separator});
+        addTo(menu, i);
+    };
+    const auto addAll = [&](const std::vector<Item>& items) {
+        for (const Item& i : items) {
+            if (i.type != ItemType::Group) {
+                add(i);
+                continue;
+            }
+            separate = true;
+            for (const Item& child : i.children) add(child);
+            separate = true;
+        }
+    };
+    addAll(arrangement_.lead);
+    for (const Row& row : arrangement_.rows) {
+        for (const auto& zone : row.zones) addAll(zone);
+    }
+    addAll(arrangement_.trail);
+    return menu;
+}
+
+void PanelModel::addTo(ItemsMenu& menu, const Item& item) {
+    const auto command = [&](std::string title, int value, bool enabled = true, bool checked = false) {
+        menu.choices.push_back({item, value});
+        return MenuItem{.id = static_cast<int>(menu.choices.size()), .title = std::move(title), .enabled = enabled, .checked = checked};
+    };
+    const ItemLook look = this->look(item);
+    const bool muted = VolumeModel(state_.volumeShown).muted();
+    switch (item.type) {
+        case ItemType::Order: {
+            MenuItem orders{.kind = MenuItem::Kind::Submenu, .title = look.label};
+            for (const std::string& name : player_->orders()) {
+                orders.children.push_back(command(name, static_cast<int>(orders.children.size()), true, name == state_.order));
+            }
+            menu.items.push_back(std::move(orders));
+            break;
+        }
+        case ItemType::Volume:
+            menu.items.push_back(command(stepper::kUpLabel, 1, !state_.volumeShown.stepped || state_.volumeShown.canStepUp));
+            menu.items.push_back(command(stepper::kDownLabel, -1, !state_.volumeShown.stepped || state_.volumeShown.canStepDown));
+            menu.items.push_back(command("Mute", 0, true, muted));
+            break;
+        case ItemType::Mute: menu.items.push_back(command("Mute", 0, true, muted)); break;
+        default: menu.items.push_back(command(look.label, 0, look.enabled, look.pressed.value_or(false)));
+    }
+}
+
+void PanelModel::choose(const MenuChoice& choice) {
+    switch (choice.item.type) {
+        case ItemType::Order:
+            player_->setOrder(static_cast<std::size_t>(choice.value));
+            trackChanged();                                    // no report tells of it
+            break;
+        case ItemType::Volume:
+            if (choice.value == 0) toggleMute();
+            else stepVolume(choice.value);
+            break;
+        default: press(choice.item);
+    }
+}
+
+void PanelModel::toggleMute() {
+    if (state_.volumeShown.stepped) return toggleDeviceMute();
+    setVolume(VolumeModel(state_.volumeShown).toggleMute(memory_));
+}
+
+void PanelModel::setVolume(float db) {
+    // A slider left over from before the output changed: never jump the device's volume, show its steps instead.
+    if (!player_->setVolume(db)) volumeChanged();
+}
+
+void PanelModel::stepVolume(int direction) {
+    player_->stepVolume(direction);
+    volumeChanged();                                           // foobar2000 reports it too; this shows it even if not
+}
+
+void PanelModel::toggleDeviceMute() {
+    player_->toggleDeviceMute();
+    volumeChanged();
+}
+
+JL_COMPONENT_END

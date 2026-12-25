@@ -64,6 +64,21 @@ struct Arrangement {
     Json rest;
 };
 
+// Each item, a group before those in it: the block on the left, the rows, the block on the right.
+template <class F> void eachItem(const std::vector<Item>& items, F& f) {
+    for (const Item& i : items) {
+        f(i);
+        eachItem(i.children, f);
+    }
+}
+template <class F> void eachItem(const Arrangement& a, F f) {
+    eachItem(a.lead, f);
+    for (const Row& row : a.rows) {
+        for (const auto& zone : row.zones) eachItem(zone, f);
+    }
+    eachItem(a.trail, f);
+}
+
 constexpr std::size_t kMaxRows = 3, kMaxItems = 64, kMaxTextBytes = 64 * 1024;
 
 // The items get ids from 1 on, in the order of blocks and rows. Numbers out of range are limited. An error if it is no
