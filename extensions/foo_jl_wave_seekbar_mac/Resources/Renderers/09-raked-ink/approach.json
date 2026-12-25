@@ -23,8 +23,8 @@
   ],
   "passes": [
     {"type": "compute", "fn": "findTines", "threads": [1, 1], "buf": ["st", "tines", "tstart", "drops"]},
-    {"type": "compute", "fn": "poolBands", "threads": "tex:raw", "tex": ["raw"], "buf": ["st"]},
-    {"type": "compute", "fn": "stackBands", "threads": "tex:bands", "tex": ["raw", "bands"], "buf": ["st"]},
+    {"type": "compute", "fn": "poolBands", "threads": "tex:raw", "tex": ["raw"], "buf": ["st"], "settles": 1},
+    {"type": "compute", "fn": "stackBands", "threads": "tex:bands", "tex": ["raw", "bands"], "buf": ["st"], "settles": 1},
     {"type": "compute", "fn": "seal", "threads": [1, 1], "buf": ["st"]},
     {"type": "compute", "fn": "displace", "threads": "tex:disp", "tex": ["disp"], "buf": ["st", "tines", "tstart"]},
     {"type": "fragment", "fn": "marble", "target": "screen", "tex": ["bands", "disp"], "buf": ["st", "drops"]}

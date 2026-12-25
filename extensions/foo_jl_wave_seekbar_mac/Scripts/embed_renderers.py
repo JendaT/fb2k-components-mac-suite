@@ -18,6 +18,7 @@ PROJECT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RENDERERS = os.path.join(PROJECT_DIR, "Resources", "Renderers")
 OUTPUT = os.path.join(PROJECT_DIR, "src", "UI", "GpuRendererSources.cpp")
 DELIMITER = "JLGPU"
+MAX_SETTLES = 600   # kMaxSettles in GpuEngine.mm
 
 
 def fail(message):
@@ -38,6 +39,23 @@ def literal(text, path):
     return 'R"%s(%s)%s"' % (DELIMITER, text, DELIMITER)
 
 
+def check(design, path):
+    """The keys the engine must not guess at; it checks them again, and the rest, when it compiles."""
+    if not isinstance(design, dict) or not isinstance(design.get("passes"), list):
+        fail("%s: no passes" % path)
+    if not isinstance(design.get("nativeResolution", False), bool):
+        fail("%s: nativeResolution is not true or false" % path)
+    for index, entry in enumerate(design["passes"]):
+        if not isinstance(entry, dict):
+            fail("%s: pass %d is not an object" % (path, index))
+        if "settles" not in entry:
+            continue
+        if type(entry["settles"]) is not int or not 1 <= entry["settles"] <= MAX_SETTLES:
+            fail("%s: pass %d: settles is not a whole number from 1 to %d" % (path, index, MAX_SETTLES))
+        if entry.get("target") == "screen":
+            fail("%s: pass %d: a pass to the screen cannot settle" % (path, index))
+
+
 def main():
     output = sys.argv[1] if len(sys.argv) > 1 else OUTPUT
     if not os.path.isdir(RENDERERS):
@@ -55,9 +73,11 @@ def main():
         json_path = os.path.join(RENDERERS, folder, "approach.json")
         shader_path = os.path.join(RENDERERS, folder, "shader.metal")
         try:
-            text = json.dumps(json.loads(read(json_path)), ensure_ascii=False, separators=(",", ":"))
+            design = json.loads(read(json_path))
         except ValueError as e:
             fail("%s: %s" % (json_path, e))
+        check(design, json_path)
+        text = json.dumps(design, ensure_ascii=False, separators=(",", ":"))
         rows.append('    {%d, "%s",\n%s,\n%s},\n'
                     % (number, slug, literal(text, json_path), literal(read(shader_path), shader_path)))
     if not rows:

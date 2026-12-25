@@ -1,4 +1,4 @@
-{ "title": "Bar Loom", "category": "Craft",
+{ "title": "Bar Loom", "category": "Craft", "nativeResolution": true,
   "tagline": "The track folded at its own bar length and woven: across is the whole track, down is one bar, so a steady kick is four bands of thread, a fill is a flaw in the cloth, and a tempo change is a slanted weave.",
   "params": [
     {"name": "bars", "label": "Bars per stripe", "min": 1, "max": 4, "default": 1},
@@ -18,8 +18,8 @@
   ],
   "passes": [
     {"type": "compute", "fn": "ctl", "threads": [1, 1], "buf": ["st", "prof"]},
-    {"type": "compute", "fn": "accum", "threads": [1024, 1], "buf": ["st", "prof"]},
-    {"type": "compute", "fn": "windows", "threads": [64, 1], "buf": ["st", "win"]},
-    {"type": "compute", "fn": "fold", "threads": "tex:folded", "tex": ["folded"], "buf": ["st", "win"]},
+    {"type": "compute", "fn": "accum", "threads": [1024, 1], "buf": ["st", "prof"], "settles": 14},
+    {"type": "compute", "fn": "windows", "threads": [64, 1], "buf": ["st", "win"], "settles": 14},
+    {"type": "compute", "fn": "fold", "threads": "tex:folded", "tex": ["folded"], "buf": ["st", "win"], "settles": 14},
     {"type": "fragment", "fn": "image", "target": "screen", "tex": ["folded"], "buf": ["st"]}
   ] }

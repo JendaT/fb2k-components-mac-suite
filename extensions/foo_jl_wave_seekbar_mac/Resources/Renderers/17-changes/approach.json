@@ -13,7 +13,7 @@
   "textures": [],
   "buffers": [ {"name": "rope", "count": 14600, "stride": 16} ],
   "passes": [
-    {"type": "compute", "fn": "smooth", "threads": [1024, 1], "buf": ["rope"]},
+    {"type": "compute", "fn": "smooth", "threads": [1024, 1], "buf": ["rope"], "settles": 1},
     {"type": "compute", "fn": "prep", "threads": [1, 1], "buf": ["rope"]},
     {"type": "fragment", "fn": "image", "target": "screen", "buf": ["rope"]}
   ] }

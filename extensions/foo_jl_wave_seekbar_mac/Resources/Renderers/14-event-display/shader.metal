@@ -83,7 +83,7 @@ kernel void findHits(constant U& u [[buffer(0)]], const device float4* ff [[buff
     }
     cells[i] = c;
 }
-kernel void shapeTracks(constant U& u [[buffer(0)]], const device float* fs [[buffer(3)]], const device float4* ff [[buffer(4)]], constant float4* segs [[buffer(5)]],
+kernel void shapeTracks(constant U& u [[buffer(0)]], const device uchar* fs [[buffer(3)]], const device float4* ff [[buffer(4)]], constant float4* segs [[buffer(5)]],
                         const device Cell* cells [[buffer(8)]], const device float* st [[buffer(9)]], device Trk* out [[buffer(10)]],
                         texture2d<float> track [[texture(0)]], uint i [[thread_position_in_grid]]) {
     Trk t = {}; float H = u.h * 0.5, reach = 0;
@@ -94,7 +94,7 @@ kernel void shapeTracks(constant U& u [[buffer(0)]], const device float* fs [[bu
             float me = c.strength * (0.3 + c.reach) + 0.02 * hash1(uint(ci)); int over3 = 0, over1 = 0, over2 = 0, span = tiny(u) > 0.5 ? 4 : 7;                    // about 50 pt either way
             for (int k = -span; k <= span; ++k) { int j = ci + k; if (k == 0 || j < 0 || j > 511) continue; float o = cells[j].strength * (0.3 + cells[j].reach) + 0.02 * hash1(uint(j)); if (o > me) { ++over3; if (abs(k) < 2) ++over1; if (abs(k) < 4) ++over2; } }
             float rank = over3 == 0 ? 1.0 : over2 == 0 ? 0.5 : 0.0; bool drop = rank == 0 && (over1 > 0 || b % 2 == 0);
-            float e = 0; int f = min(int(c.frame) + 1, int(u.fineCount) - 1); for (int k = 0; k < 9; ++k) e = max(e, fs[f * 64 + b * 9 + k]);
+            float e = 0; int f = min(int(c.frame) + 1, int(u.fineCount) - 1); for (int k = 0; k < 9; ++k) e = max(e, float(fs[f * 64 + b * 9 + k]) * (1.0 / 255.0));
             float3 h = hash3(i * 31u + 7u); float h4 = hash1(i * 77u + 5u), g = b / float(BANDS - 1);
             float size = mix(1.0, 0.24, pow(g, 0.7)) * mix(mix(0.25, 0.75, h.x), 1.1, rank) * (0.55 + 0.6 * e);
             reach = drop ? 0.0 : pow(c.reach, 1.3) * min(size * (1 + 0.45 * tiny(u)), 1.0) * H * 1.18 * u.p4;

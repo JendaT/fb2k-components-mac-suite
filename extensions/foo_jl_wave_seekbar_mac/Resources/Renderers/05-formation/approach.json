@@ -16,7 +16,7 @@
   "passes": [
     {"type": "compute", "fn": "stepVolleys", "threads": "buffer:volleys", "buf": ["volleys"]},
     {"type": "compute", "fn": "stepState", "threads": "buffer:state", "buf": ["state", "volleys"]},
-    {"type": "compute", "fn": "stepTrack", "threads": "buffer:tint", "buf": ["tint", "hull"]},
+    {"type": "compute", "fn": "stepTrack", "threads": "buffer:tint", "buf": ["tint", "hull"], "settles": 1},
     {"type": "compute", "fn": "clearHeat", "threads": "buffer:heat", "buf": ["heat"]},
     {"type": "compute", "fn": "stepHeat", "threads": [5376, 1], "buf": ["heat", "volleys", "hull"]},
     {"type": "draw", "vs": "flightBackV", "fs": "flightF", "prim": "triangleStrip", "count": 4, "instances": 5796, "target": "fleet", "blend": "premul", "clear": true, "buf": ["state", "tint", "hull", "volleys"]},

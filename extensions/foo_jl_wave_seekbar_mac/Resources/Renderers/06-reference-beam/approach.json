@@ -1,6 +1,7 @@
 {
  "title": "Reference Beam",
  "category": "Light",
+ "nativeResolution": true,
  "tagline": "The track is a luminous slit lit by a laser through prisms, one per section; the strip shows the real diffracted field, sharp where played, lamp-lit where not, and the cursor is the point source whose ripples read it.",
  "params": [
   {
@@ -119,7 +120,8 @@
    "target": "aper",
    "buf": [
     "state"
-   ]
+   ],
+   "settles": 1
   },
   {
    "type": "fragment",
@@ -127,7 +129,8 @@
    "target": "tilt",
    "buf": [
     "state"
-   ]
+   ],
+   "settles": 1
   },
   {
    "type": "compute",
@@ -141,7 +144,8 @@
    ],
    "buf": [
     "state"
-   ]
+   ],
+   "settles": 140
   },
   {
    "type": "fragment",

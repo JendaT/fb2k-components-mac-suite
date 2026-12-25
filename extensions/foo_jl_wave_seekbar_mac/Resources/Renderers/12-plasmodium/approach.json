@@ -18,8 +18,8 @@
   ],
   "buffers": [{"name": "agents", "count": 200000, "stride": 16}],
   "passes": [
-    {"type": "fragment", "fn": "bakeEnv", "target": "envt"},
-    {"type": "fragment", "fn": "bakeFood", "target": "food", "tex": ["envt"]},
+    {"type": "fragment", "fn": "bakeEnv", "target": "envt", "settles": 1},
+    {"type": "fragment", "fn": "bakeFood", "target": "food", "tex": ["envt"], "settles": 1},
     {"type": "compute", "fn": "move", "threads": "buffer:agents", "tex": ["trail", "food", "envt"], "buf": ["agents"]},
     {"type": "draw", "vs": "depositV", "fs": "depositF", "prim": "point", "count": 200000, "target": "trail", "blend": "add", "buf": ["agents"]},
     {"type": "fragment", "fn": "diffuse", "target": "trail.next", "tex": ["trail", "envt"]},

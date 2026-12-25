@@ -27,6 +27,7 @@ NSArray* asArray(id value) { return [value isKindOfClass:[NSArray class]] ? valu
 NSString* asString(id value) { return [value isKindOfClass:[NSString class]] ? value : nil; }
 NSNumber* asNumber(id value) { return [value isKindOfClass:[NSNumber class]] ? value : nil; }
 std::string text(NSString* s) { return s.UTF8String ? s.UTF8String : ""; }
+bool isBoolean(id value) { return value && CFGetTypeID((__bridge CFTypeRef)value) == CFBooleanGetTypeID(); }
 bool flag(NSDictionary* d, NSString* key) { return asNumber(d[key]).boolValue; }
 float number(NSDictionary* d, NSString* key, float fallback) {
     NSNumber* n = asNumber(d[key]);
@@ -75,6 +76,7 @@ struct Pass {
     id<MTLComputePipelineState> compute = nil;
     id<MTLRenderPipelineState> render = nil;
     int repeat = 1;
+    int settles = 0;                // runs this many frames after a change, then its result stands; 0: always
     std::vector<TextureRef> textures;
     std::vector<int> buffers;
     std::vector<int> swaps;         // ping-pong pairs written by the pass
@@ -92,6 +94,7 @@ const NSUInteger kFirstOwnSlot = 8;     // of textures and buffers; the lower on
 const NSUInteger kMaxOwnSlots = 16;
 const NSUInteger kMaxTextureSide = 16384;
 const NSUInteger kMaxBufferBytes = 64u << 20;
+const int kMaxSettles = 600;
 
 struct FormatName { const char* name; MTLPixelFormat format; };
 const FormatName kFormats[] = {
@@ -127,7 +130,7 @@ public:
     std::vector<TextureDef> textures;
     std::vector<BufferDef> buffers;
     std::vector<Pass> passes;
-    bool usesFineSpec = false;
+    bool usesLiveSpec = false, usesLiveWave = false, usesFineSpec = false;
 
     bool build(id<MTLDevice> device, const RendererSource& source, std::string& error);
 
@@ -168,6 +171,7 @@ const std::vector<Design>& designs() {
                 if (d.title.empty()) d.title = d.slug;
                 d.tagline = text(asString(json[@"tagline"]));
                 d.category = text(asString(json[@"category"]));
+                d.nativeResolution = flag(json, @"nativeResolution");
                 for (id entry in asArray(json[@"params"])) {
                     NSDictionary* p = asDictionary(entry);
                     if (!p || d.params.size() == kMaxParams) break;
@@ -264,6 +268,11 @@ bool Program::readDefinitions(NSDictionary* json, std::string& error) {
 
 bool Program::readPass(NSDictionary* json, id<MTLDevice> device, id<MTLLibrary> library, Pass& pass, std::string& error) {
     const std::string type = text(asString(json[@"type"]));
+    if (id settles = json[@"settles"]) {
+        const double n = isBoolean(settles) ? 0 : asNumber(settles).doubleValue;
+        if (!(n >= 1 && n <= kMaxSettles && n == std::floor(n))) { error = "bad settles"; return false; }
+        pass.settles = (int)n;
+    }
     if (type == "mipmaps") {
         pass.kind = PassKind::Mipmaps;
         TextureRef ref;
@@ -321,6 +330,7 @@ bool Program::readPass(NSDictionary* json, id<MTLDevice> device, id<MTLLibrary> 
         if (!descriptor.fragmentFunction) return false;
         const std::string target = text(asString(json[@"target"]));
         if (target != "screen" && !resolve(target, pass.target)) { error = "unknown target " + target; return false; }
+        if (pass.settles && pass.target.index < 0) { error = "a pass to the screen cannot settle"; return false; }
         MTLRenderPipelineColorAttachmentDescriptor* color = descriptor.colorAttachments[0];
         color.pixelFormat = pass.target.index < 0 ? kScreenFormat : textures[(size_t)pass.target.index].format;
         const std::string blend = asString(json[@"blend"]) ? text(json[@"blend"]) : "none";
@@ -364,9 +374,12 @@ bool Program::readPass(NSDictionary* json, id<MTLDevice> device, id<MTLLibrary> 
 bool Program::build(id<MTLDevice> device, const RendererSource& source, std::string& error) {
     NSDictionary* json = parseJson(source.json);
     if (!json) { error = "approach.json is not an object"; return false; }
+    if (json[@"nativeResolution"] && !isBoolean(json[@"nativeResolution"])) { error = "bad nativeResolution"; return false; }
     if (!readDefinitions(json, error)) return false;
 
     const std::string shader = source.shader;
+    usesLiveSpec = shader.find("[[buffer(1)]]") != std::string::npos;
+    usesLiveWave = shader.find("[[buffer(2)]]") != std::string::npos;
     usesFineSpec = shader.find("[[buffer(3)]]") != std::string::npos;
     NSString* code = [NSString stringWithUTF8String:(std::string(kCommonShaderSource) + "\n#line 1 \"shader.metal\"\n" + shader).c_str()];
     if (!code) { error = "the shader is not UTF-8"; return false; }
@@ -490,17 +503,10 @@ struct TrackData {
         return textures[0] && textures[1] && textures[2] && textures[3] && fineFeat && segments;
     }
 
-    // Up to 28 MB as floats, so only for a design that reads it
+    // Up to 7 MB, so only for a design that reads it
     bool loadFineSpec(id<MTLDevice> device) {
-        if (fineSpec) return true;
-        const std::vector<uint8_t>& bytes = features->fineSpec;
-        fineSpec = [device newBufferWithLength:bytes.size() * sizeof(float) options:MTLResourceStorageModeShared];
-        if (!fineSpec) return false;
-        float* out = (float*)fineSpec.contents;
-        const float unit = 1.0f / 255.0f;
-        vDSP_vfltu8(bytes.data(), 1, out, 1, bytes.size());
-        vDSP_vsmul(out, 1, &unit, out, 1, bytes.size());
-        return true;
+        if (!fineSpec) fineSpec = [device newBufferWithBytes:features->fineSpec.data() length:features->fineSpec.size() options:MTLResourceStorageModeShared];
+        return fineSpec != nil;
     }
 };
 
@@ -517,6 +523,34 @@ float columnValue(const TrackFeatures& f, double pos, size_t row, size_t k) {
 }
 double finite(double v, double fallback) { return std::isfinite(v) ? v : fallback; }
 
+// What a pass that settles may depend on: all but the values of the moment
+Uniforms settledPart(Uniforms u) {
+    u.time = u.dt = u.frame = u.t = u.pos = u.playing = u.beat = 0;
+    u.mouseX = u.mouseY = u.hover = u.sinceSeek = u.seekFrom = 0;
+    u.bass = u.mid = u.high = u.onset = u.loud = u.centroid = u.correlation = 0;
+    return u;
+}
+
+// The encoder left open for the next pass. However encoding ends, it is closed:
+// Metal aborts the process over one that is not.
+struct OpenEncoder {
+    id<MTLComputeCommandEncoder> compute = nil;
+    id<MTLRenderCommandEncoder> render = nil;
+    id<MTLTexture> target = nil;    // of render
+
+    OpenEncoder() = default;
+    OpenEncoder(const OpenEncoder&) = delete;
+    OpenEncoder& operator=(const OpenEncoder&) = delete;
+    ~OpenEncoder() { end(); }
+    void end() {
+        [compute endEncoding];
+        [render endEncoding];
+        compute = nil;
+        render = nil;
+        target = nil;
+    }
+};
+
 }  // namespace
 
 struct Renderer::Impl {
@@ -532,6 +566,10 @@ struct Renderer::Impl {
     double time = 0;
     uint64_t frame = 0;
     bool dirty = true;          // state must be cleared before it is used
+    uint64_t encoded = 0;       // frames ever; picks the wave, also across a reset
+    Uniforms settledFor = {};   // what the settled passes were made for
+    int settledFrames = 0;      // since then
+    bool ignoreSettles = false;
 
     bool allocate(size_t w, size_t h, std::string& error);
     bool clear(id<MTLCommandBuffer> commands);
@@ -632,14 +670,24 @@ Uniforms Renderer::Impl::uniforms(const FrameInput& in) const {
 }
 
 bool Renderer::Impl::encodePasses(id<MTLCommandBuffer> commands, id<MTLTexture> target, const Uniforms& u, const FrameInput& in) {
-    id<MTLBuffer> wave = waves[frame % kMaxFramesInFlight];
-    if (in.playing) memcpy(wave.contents, in.liveWave.data(), sizeof(in.liveWave));
-    else memset(wave.contents, 0, sizeof(in.liveWave));
+    id<MTLBuffer> wave = waves[encoded % kMaxFramesInFlight];
+    if (program->usesLiveWave) {
+        if (in.playing) memcpy(wave.contents, in.liveWave.data(), sizeof(in.liveWave));
+        else memset(wave.contents, 0, sizeof(in.liveWave));
+    }
+    const Uniforms now = settledPart(u);
+    if (frame == 1 || memcmp(&now, &settledFor, sizeof(now)) != 0) { settledFor = now; settledFrames = 0; }
+    settledFrames = std::min(settledFrames + 1, kMaxSettles + 1);
 
+    // Compute passes in a row share an encoder, as do draws into one texture:
+    // Metal keeps their order, and nothing is stored and loaded again between them
+    OpenEncoder open;
     for (const Pass& pass : program->passes) {
+        if (pass.settles && settledFrames > pass.settles && !ignoreSettles) continue;
         if (pass.kind == PassKind::Mipmaps) {
             id<MTLTexture> t = texture(pass.textures[0]);
             if (t.mipmapLevelCount < 2) continue;
+            open.end();
             id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
             if (!blit) return false;
             [blit generateMipmapsForTexture:t];
@@ -649,18 +697,23 @@ bool Renderer::Impl::encodePasses(id<MTLCommandBuffer> commands, id<MTLTexture> 
         for (int round = 0; round < pass.repeat; ++round) {
             const uint32_t iteration = (uint32_t)round;
             if (pass.kind == PassKind::Compute) {
-                id<MTLComputeCommandEncoder> e = [commands computeCommandEncoder];
-                if (!e) return false;
+                if (!open.compute) {
+                    open.end();
+                    open.compute = [commands computeCommandEncoder];
+                    if (!open.compute) return false;
+                    id<MTLComputeCommandEncoder> e = open.compute;
+                    [e setBytes:&u length:sizeof(u) atIndex:0];
+                    if (program->usesLiveSpec) [e setBytes:in.liveSpec.data() length:sizeof(in.liveSpec) atIndex:1];
+                    if (program->usesLiveWave) [e setBuffer:wave offset:0 atIndex:2];
+                    if (track->fineSpec) [e setBuffer:track->fineSpec offset:0 atIndex:3];
+                    [e setBuffer:track->fineFeat offset:0 atIndex:4];
+                    [e setBuffer:track->segments offset:0 atIndex:5];
+                    for (NSUInteger k = 0; k < 4; ++k) [e setTexture:track->textures[k] atIndex:k];
+                }
+                id<MTLComputeCommandEncoder> e = open.compute;
                 [e setComputePipelineState:pass.compute];
-                [e setBytes:&u length:sizeof(u) atIndex:0];
-                [e setBytes:in.liveSpec.data() length:sizeof(in.liveSpec) atIndex:1];
-                [e setBuffer:wave offset:0 atIndex:2];
-                if (track->fineSpec) [e setBuffer:track->fineSpec offset:0 atIndex:3];
-                [e setBuffer:track->fineFeat offset:0 atIndex:4];
-                [e setBuffer:track->segments offset:0 atIndex:5];
                 [e setBytes:&iteration length:sizeof(iteration) atIndex:7];
                 for (size_t k = 0; k < pass.buffers.size(); ++k) [e setBuffer:buffers[(size_t)pass.buffers[k]] offset:0 atIndex:kFirstOwnSlot + k];
-                for (NSUInteger k = 0; k < 4; ++k) [e setTexture:track->textures[k] atIndex:k];
                 for (size_t k = 0; k < pass.textures.size(); ++k) [e setTexture:texture(pass.textures[k]) atIndex:kFirstOwnSlot + k];
                 MTLSize grid = pass.threads;
                 if (pass.grid == Grid::Target) grid = MTLSizeMake(target.width, target.height, 1);
@@ -669,16 +722,22 @@ bool Renderer::Impl::encodePasses(id<MTLCommandBuffer> commands, id<MTLTexture> 
                 const NSUInteger wide = pass.compute.threadExecutionWidth, most = pass.compute.maxTotalThreadsPerThreadgroup;
                 [e dispatchThreads:grid threadsPerThreadgroup:grid.height > 1 ? MTLSizeMake(wide, std::max<NSUInteger>(1, most / wide), 1)
                                                                               : MTLSizeMake(std::min<NSUInteger>(most, 256), 1, 1)];
-                [e endEncoding];
             } else {
-                MTLRenderPassDescriptor* d = [MTLRenderPassDescriptor renderPassDescriptor];
-                d.colorAttachments[0].texture = pass.target.index < 0 ? target : texture(pass.target);
-                d.colorAttachments[0].loadAction = pass.clear ? MTLLoadActionClear : pass.kind == PassKind::Draw ? MTLLoadActionLoad : MTLLoadActionDontCare;
-                d.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
-                d.colorAttachments[0].storeAction = MTLStoreActionStore;
-                id<MTLRenderCommandEncoder> e = [commands renderCommandEncoderWithDescriptor:d];
-                if (!e) return false;
-                [e setRenderPipelineState:pass.render];
+                id<MTLTexture> to = pass.target.index < 0 ? target : texture(pass.target);
+                const bool goesOn = open.render && open.target == to && pass.kind == PassKind::Draw && !pass.clear &&
+                    std::none_of(pass.textures.begin(), pass.textures.end(), [&](const TextureRef& ref) { return texture(ref) == to; });
+                if (!goesOn) {
+                    open.end();
+                    MTLRenderPassDescriptor* d = [MTLRenderPassDescriptor renderPassDescriptor];
+                    d.colorAttachments[0].texture = to;
+                    d.colorAttachments[0].loadAction = pass.clear ? MTLLoadActionClear : pass.kind == PassKind::Draw ? MTLLoadActionLoad : MTLLoadActionDontCare;
+                    d.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0);
+                    d.colorAttachments[0].storeAction = MTLStoreActionStore;
+                    open.render = [commands renderCommandEncoderWithDescriptor:d];
+                    if (!open.render) return false;
+                    open.target = to;
+                }
+                id<MTLRenderCommandEncoder> e = open.render;
                 const auto buffer = [&](id<MTLBuffer> b, NSUInteger slot) {
                     [e setVertexBuffer:b offset:0 atIndex:slot];
                     [e setFragmentBuffer:b offset:0 atIndex:slot];
@@ -691,18 +750,20 @@ bool Renderer::Impl::encodePasses(id<MTLCommandBuffer> commands, id<MTLTexture> 
                     [e setVertexTexture:t atIndex:slot];
                     [e setFragmentTexture:t atIndex:slot];
                 };
-                bytes(&u, sizeof(u), 0);
-                bytes(in.liveSpec.data(), sizeof(in.liveSpec), 1);
-                buffer(wave, 2);
-                if (track->fineSpec) buffer(track->fineSpec, 3);
-                buffer(track->fineFeat, 4);
-                buffer(track->segments, 5);
+                if (!goesOn) {
+                    bytes(&u, sizeof(u), 0);
+                    if (program->usesLiveSpec) bytes(in.liveSpec.data(), sizeof(in.liveSpec), 1);
+                    if (program->usesLiveWave) buffer(wave, 2);
+                    if (track->fineSpec) buffer(track->fineSpec, 3);
+                    buffer(track->fineFeat, 4);
+                    buffer(track->segments, 5);
+                    for (NSUInteger k = 0; k < 4; ++k) bind(track->textures[k], k);
+                }
+                [e setRenderPipelineState:pass.render];
                 bytes(&iteration, sizeof(iteration), 7);
                 for (size_t k = 0; k < pass.buffers.size(); ++k) buffer(buffers[(size_t)pass.buffers[k]], kFirstOwnSlot + k);
-                for (NSUInteger k = 0; k < 4; ++k) bind(track->textures[k], k);
                 for (size_t k = 0; k < pass.textures.size(); ++k) bind(texture(pass.textures[k]), kFirstOwnSlot + k);
                 [e drawPrimitives:pass.primitive vertexStart:0 vertexCount:pass.vertices instanceCount:pass.instances];
-                [e endEncoding];
             }
             for (int index : pass.swaps) std::swap(textures[(size_t)index].current, textures[(size_t)index].next);
         }
@@ -713,6 +774,7 @@ bool Renderer::Impl::encodePasses(id<MTLCommandBuffer> commands, id<MTLTexture> 
 Renderer::Renderer(id<MTLDevice> device) : _impl(new Impl()) { _impl->device = device; }
 Renderer::~Renderer() = default;
 void Renderer::reset() { _impl->dirty = true; }
+void Renderer::ignoreSettles(bool ignore) { _impl->ignoreSettles = ignore; }
 
 bool Renderer::encode(id<MTLCommandBuffer> commands, id<MTLTexture> target, const ProgramPtr& program,
                       const std::shared_ptr<const TrackFeatures>& features, const FrameInput& input, std::string& error) {
@@ -722,9 +784,9 @@ bool Renderer::encode(id<MTLCommandBuffer> commands, id<MTLTexture> target, cons
     // The shaders read a few frames around a time without looking at the ends
     if (!features || !features->isValid() || features->fineCount < 16) { error = "the track has no usable analysis"; return false; }
     try {
-        for (id<MTLBuffer> __strong& wave : s.waves) {
-            if (!wave) wave = [s.device newBufferWithLength:kLiveSamples * 2 * sizeof(float) options:MTLResourceStorageModeShared];
-            if (!wave) { error = "not enough graphics memory"; return false; }
+        for (size_t i = 0; program->usesLiveWave && i < (size_t)kMaxFramesInFlight; ++i) {
+            if (!s.waves[i]) s.waves[i] = [s.device newBufferWithLength:kLiveSamples * 2 * sizeof(float) options:MTLResourceStorageModeShared];
+            if (!s.waves[i]) { error = "not enough graphics memory"; return false; }
         }
         if (!s.track || s.track->features != features) {
             s.dirty = true;
@@ -752,6 +814,7 @@ bool Renderer::encode(id<MTLCommandBuffer> commands, id<MTLTexture> target, cons
         s.frame += 1;
         s.dirty = !s.encodePasses(commands, target, s.uniforms(input), input);
         if (s.dirty) error = "Metal gave no encoder";
+        else ++s.encoded;
         return !s.dirty;
     } catch (const std::exception& e) {
         s.dirty = true;

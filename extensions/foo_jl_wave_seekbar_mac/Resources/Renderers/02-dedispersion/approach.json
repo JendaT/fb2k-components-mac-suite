@@ -97,7 +97,8 @@
    "tex": [
     "flag",
     "spx"
-   ]
+   ],
+   "settles": 2
   },
   {
    "type": "compute",
@@ -107,15 +108,18 @@
     "flag",
     "spx",
     "col"
-   ]
+   ],
+   "settles": 2
   },
   {
    "type": "mipmaps",
-   "tex": "spx"
+   "tex": "spx",
+   "settles": 2
   },
   {
    "type": "mipmaps",
-   "tex": "col"
+   "tex": "col",
+   "settles": 2
   },
   {
    "type": "fragment",
@@ -124,7 +128,8 @@
    "tex": [
     "flag",
     "col"
-   ]
+   ],
+   "settles": 2
   },
   {
    "type": "fragment",

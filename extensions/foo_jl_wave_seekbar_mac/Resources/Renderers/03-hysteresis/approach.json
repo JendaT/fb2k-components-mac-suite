@@ -19,7 +19,7 @@
   "buffers": [ {"name": "st", "count": 64, "stride": 4} ],
   "passes": [
     {"type": "compute", "fn": "bake", "threads": [1, 1], "buf": ["st"]},
-    {"type": "fragment", "fn": "envPass", "target": "envT", "buf": ["st"]},
+    {"type": "fragment", "fn": "envPass", "target": "envT", "buf": ["st"], "settles": 1},
     {"type": "compute", "fn": "sitePass", "threads": "tex:site", "tex": ["site", "site.next", "geom", "envT"], "buf": ["st"]},
     {"type": "fragment", "fn": "heightPass", "target": "hgt", "tex": ["envT", "geom"], "buf": ["st"]},
     {"type": "mipmaps", "tex": "hgt"},

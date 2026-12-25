@@ -1,4 +1,4 @@
-{ "title": "Assay", "category": "Arcade",
+{ "title": "Assay", "category": "Arcade", "nativeResolution": true,
   "tagline": "The unplayed track is raw ore with bass, mids and highs mixed in the rock; the cursor cuts it into grains that fall, sort by density and settle into the refined song.",
   "params": [
     {"name": "grain", "label": "Grain size (px)", "min": 2, "max": 4, "default": 2},

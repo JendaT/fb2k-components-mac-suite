@@ -131,7 +131,8 @@
    "target": "profH",
    "buf": [
     "state"
-   ]
+   ],
+   "settles": 1
   },
   {
    "type": "fragment",
@@ -139,15 +140,18 @@
    "target": "profS",
    "buf": [
     "state"
-   ]
+   ],
+   "settles": 1
   },
   {
    "type": "mipmaps",
-   "tex": "profH"
+   "tex": "profH",
+   "settles": 1
   },
   {
    "type": "mipmaps",
-   "tex": "profS"
+   "tex": "profS",
+   "settles": 1
   },
   {
    "type": "compute",

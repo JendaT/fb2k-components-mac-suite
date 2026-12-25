@@ -25,11 +25,11 @@
   ],
   "passes": [
     {"type": "compute", "fn": "stepState", "threads": [1, 1], "buf": ["st"]},
-    {"type": "compute", "fn": "buildKernel", "threads": "tex:krem", "tex": ["krem"], "buf": ["st"]},
-    {"type": "compute", "fn": "buildLut", "threads": "tex:lut", "tex": ["lut"], "buf": ["st"]},
-    {"type": "compute", "fn": "buildRaw", "threads": "buffer:raw", "buf": ["st", "raw"]},
-    {"type": "compute", "fn": "buildLoads", "threads": "buffer:loads", "tex": ["edge"], "buf": ["st", "raw", "load0"]},
-    {"type": "compute", "fn": "balance", "threads": "buffer:loads", "tex": ["edge", "soft"], "buf": ["st", "load0", "loads"]},
-    {"type": "compute", "fn": "flamant", "threads": [128, 128], "tex": ["krem", "stress"], "buf": ["st", "loads"]},
+    {"type": "compute", "fn": "buildKernel", "threads": "tex:krem", "tex": ["krem"], "buf": ["st"], "settles": 2},
+    {"type": "compute", "fn": "buildLut", "threads": "tex:lut", "tex": ["lut"], "buf": ["st"], "settles": 2},
+    {"type": "compute", "fn": "buildRaw", "threads": "buffer:raw", "buf": ["st", "raw"], "settles": 2},
+    {"type": "compute", "fn": "buildLoads", "threads": "buffer:loads", "tex": ["edge"], "buf": ["st", "raw", "load0"], "settles": 2},
+    {"type": "compute", "fn": "balance", "threads": "buffer:loads", "tex": ["edge", "soft"], "buf": ["st", "load0", "loads"], "settles": 2},
+    {"type": "compute", "fn": "flamant", "threads": [128, 128], "tex": ["krem", "stress"], "buf": ["st", "loads"], "settles": 20},
     {"type": "fragment", "fn": "image", "target": "screen", "tex": ["krem", "lut", "edge", "stress", "soft"], "buf": ["st"]}
   ] }

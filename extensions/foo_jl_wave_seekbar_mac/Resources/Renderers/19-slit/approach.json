@@ -18,7 +18,7 @@
   ],
   "passes": [
     {"type": "compute", "fn": "stepState", "threads": [1, 1], "buf": ["st", "glow"]},
-    {"type": "compute", "fn": "bakeRaw", "threads": [1, 1], "buf": ["st", "raw"]},
-    {"type": "compute", "fn": "bakePath", "threads": "buffer:path", "buf": ["st", "raw", "path"]},
+    {"type": "compute", "fn": "bakeRaw", "threads": [1, 1], "buf": ["st", "raw"], "settles": 1},
+    {"type": "compute", "fn": "bakePath", "threads": "buffer:path", "buf": ["st", "raw", "path"], "settles": 1},
     {"type": "fragment", "fn": "image", "target": "screen", "buf": ["st", "path", "glow"]}
   ] }

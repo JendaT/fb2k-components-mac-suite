@@ -20,9 +20,9 @@
   ],
   "passes": [
     {"type": "compute", "fn": "control", "threads": [1, 1], "buf": ["state"]},
-    {"type": "compute", "fn": "sumRows", "threads": [5, 1], "buf": ["state", "prefix"]},
-    {"type": "compute", "fn": "measure", "threads": [1, 1], "buf": ["state", "prefix"]},
-    {"type": "compute", "fn": "paintScape", "threads": "tex:paint", "tex": ["paint"], "buf": ["state", "prefix"]},
-    {"type": "compute", "fn": "formScape", "threads": "tex:form", "tex": ["paint", "form"], "buf": ["state", "prefix"]},
+    {"type": "compute", "fn": "sumRows", "threads": [5, 1], "buf": ["state", "prefix"], "settles": 90},
+    {"type": "compute", "fn": "measure", "threads": [1, 1], "buf": ["state", "prefix"], "settles": 90},
+    {"type": "compute", "fn": "paintScape", "threads": "tex:paint", "tex": ["paint"], "buf": ["state", "prefix"], "settles": 90},
+    {"type": "compute", "fn": "formScape", "threads": "tex:form", "tex": ["paint", "form"], "buf": ["state", "prefix"], "settles": 90},
     {"type": "fragment", "fn": "image", "target": "screen", "tex": ["paint", "form"], "buf": ["state", "prefix"]}
   ] }

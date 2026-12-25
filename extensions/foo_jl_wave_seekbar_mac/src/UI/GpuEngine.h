@@ -44,6 +44,7 @@ struct Design {
     int number = 0;
     std::string title, tagline, category;
     std::vector<DesignParam> params;     // up to kMaxParams
+    bool nativeResolution = false;       // laid out in device pixels: never drawn at a lower resolution
 };
 
 // All designs by number. Needs no GPU; safe on any thread.
@@ -107,6 +108,8 @@ public:
                 std::string& error);
     // Start from zero at the next frame.
     void reset();
+    // For the checks: run the passes that settle on every frame. The picture must be the same.
+    void ignoreSettles(bool ignore);
 
 private:
     struct Impl;
