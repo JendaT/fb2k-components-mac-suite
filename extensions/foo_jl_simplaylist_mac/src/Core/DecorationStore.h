@@ -2,16 +2,8 @@
 //  DecorationStore.h
 //  foo_simplaylist_mac
 //
-//  Pure cache/index model for row decorator providers (intake doc 04 Part A).
-//
-//  Contains NO foobar2000 SDK dependency and NO drawing code, following the
-//  PlaylistLayoutModel pattern so it can be unit-tested and benchmarked
-//  standalone. Handles are opaque uintptr_t keys (the SDK layer passes
-//  metadb_handle pointers); playlist indices are bound to handle keys by the
-//  SDK layer during the prepare pass.
-//
-//  Threading: main thread only. The coordinator queries providers on a
-//  background queue but commits results to the store on the main thread.
+//  Row and group decorations as objects, for the views, and the store that keeps them: core/simplaylist/DecorationCache.h
+//  with an Objective-C face. Main thread only.
 //
 
 #pragma once

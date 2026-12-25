@@ -6,60 +6,30 @@
 //
 
 #include "SearchFold.h"
+#include "common/Text.h"
+#include "simplaylist/HostText.h"
 #include "simplaylist/TagValues.h"
 #include "CoreNames.h"
 
-#include <CoreFoundation/CoreFoundation.h>
+#include <optional>
 
 namespace {
 
-std::string asciiLower(std::string_view text) {
-    std::string out(text);
-    for (char &c : out) {
-        if (c >= 'A' && c <= 'Z') c = (char)(c + ('a' - 'A'));
-    }
-    return out;
-}
-
-bool isAscii(std::string_view text) {
-    for (unsigned char c : text) {
-        if (c >= 0x80) return false;
-    }
-    return true;
-}
-
-std::string utf8Of(CFStringRef text) {
-    const CFRange all = CFRangeMake(0, CFStringGetLength(text));
-    CFIndex bytes = 0;
-    CFStringGetBytes(text, all, kCFStringEncodingUTF8, 0, false, nullptr, 0, &bytes);
-    std::string out((size_t)bytes, '\0');
-    CFStringGetBytes(text, all, kCFStringEncodingUTF8, 0, false, (UInt8 *)out.data(), bytes, nullptr);
-    return out;
-}
-
 // The text folded by these flags, in NFC when asked.
-std::string folded(std::string_view utf8, CFStringCompareFlags flags, bool composed) {
-    if (isAscii(utf8)) return asciiLower(utf8);  // most tags: no CoreFoundation round trip
-    CFStringRef source = CFStringCreateWithBytes(kCFAllocatorDefault, (const UInt8 *)utf8.data(), (CFIndex)utf8.size(),
-                                                 kCFStringEncodingUTF8, false);
-    if (!source) return asciiLower(utf8);
-    CFMutableStringRef text = CFStringCreateMutableCopy(kCFAllocatorDefault, 0, source);
-    CFRelease(source);
-    if (!text) return asciiLower(utf8);
-    CFStringFold(text, flags, nullptr);
-    if (composed) CFStringNormalize(text, kCFStringNormalizationFormC);
-    const std::string out = utf8Of(text);
-    CFRelease(text);
-    return out;
+std::string folded(std::string_view utf8, unsigned flags, bool composed) {
+    if (isAsciiText(utf8)) return jl::text::lowerAscii(utf8);  // most tags
+    const std::optional<std::string> text = readHostText(utf8);
+    if (!text) return jl::text::lowerAscii(utf8);
+    const std::string out = jl::text::fold(*text, flags);
+    return composed ? jl::text::normalize(out, jl::text::Form::Composed) : out;
 }
 
 }  // namespace
 
 std::string searchFold(std::string_view utf8) {
-    return folded(utf8, kCFCompareCaseInsensitive | kCFCompareDiacriticInsensitive | kCFCompareWidthInsensitive, false);
+    return folded(utf8, jl::text::FoldCase | jl::text::FoldDiacritics | jl::text::FoldWidth, false);
 }
 
 std::string tagKey(std::string_view utf8) {
-    return folded(TagValues::trimmed(utf8), kCFCompareCaseInsensitive, true);
+    return folded(TagValues::trimmed(utf8), jl::text::FoldCase, true);
 }
-

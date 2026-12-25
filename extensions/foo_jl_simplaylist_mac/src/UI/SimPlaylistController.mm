@@ -60,6 +60,7 @@
 #include "../Integration/SearchPageShortcut.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 #import "../Integration/StatusHost.h"
+#include "Bridge.h"
 #if SIMPLAYLIST_PROBE
 #import "../Integration/OpenPathProbe.h"
 #endif
@@ -132,7 +133,7 @@
 - (instancetype)initWithParameters:(NSDictionary *)params {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _hostParams = simplaylist::parsePanelHostParams(params);
+        _hostParams = simplaylist::parsePanelHostParams(jl::hostParameters(params));
         // Parsed first, so the columns' first load and fit already fill the width in the shell (forceFill).
         _columnsController = [[SimPlaylistColumnsController alloc] initWithHost:self forceFill:_hostParams.shell];
         _host = std::make_shared<simplaylist::SdkPlaylistHost>();

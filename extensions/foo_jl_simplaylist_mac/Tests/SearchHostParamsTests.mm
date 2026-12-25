@@ -9,10 +9,13 @@
 //  parse, and the probe's describe line.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
-// TEST_DEPS: src/Core/PanelHostParams.mm src/Core/SimPlaylistSettings.cpp
+// TEST_DEPS: src/Core/PanelHostParams.mm src/Core/SimPlaylistSettings.cpp ../../shared/mac/MacBridge.mm
+// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
+// TEST_FRAMEWORKS: AppKit
 
 #import <Foundation/Foundation.h>
 #include "../src/Core/SearchHostParams.h"
+#include "Bridge.h"
 #import "TestHarness.h"
 
 #include <string>
@@ -22,6 +25,8 @@
 using namespace simplaylist;
 
 namespace {
+
+SearchHostParams parse(id params) { return parseSearchHostParams(jl::hostParameters(params)); }
 
 #define CHECK_STR(actual, expected, what)                                        \
     do {                                                                         \
@@ -56,30 +61,30 @@ int main() {
     @autoreleasepool {
         {
             g_context = "not a dictionary";
-            CHECK(isDefault(parseSearchHostParams(nil)), "nil");
-            CHECK(isDefault(parseSearchHostParams(@{})), "empty");
-            CHECK(isDefault(parseSearchHostParams(@[ @"jl_browser", @"none" ])), "an NSArray");
-            CHECK(isDefault(parseSearchHostParams(@"jl_browser=none")), "an NSString");
-            CHECK(isDefault(parseSearchHostParams([NSNull null])), "NSNull");
+            CHECK(isDefault(parse(nil)), "nil");
+            CHECK(isDefault(parse(@{})), "empty");
+            CHECK(isDefault(parse(@[ @"jl_browser", @"none" ])), "an NSArray");
+            CHECK(isDefault(parse(@"jl_browser=none")), "an NSString");
+            CHECK(isDefault(parse([NSNull null])), "NSNull");
         }
 
         {
             g_context = "jl_browser";
-            CHECK(parseSearchHostParams(@{@"jl_browser" : @"none"}).browser == SearchBrowser::None, "none");
-            CHECK(parseSearchHostParams(@{@"jl_browser" : @"NONE"}).browser == SearchBrowser::None, "NONE");
-            CHECK(parseSearchHostParams(@{@"jl_browser" : @"None"}).browser == SearchBrowser::None, "None");
-            CHECK(parseSearchHostParams(@{@"jl_browser" : @"embedded"}).browser == SearchBrowser::Embedded, "embedded");
-            CHECK(parseSearchHostParams(@{@"jl_browser" : @"nonee"}).browser == SearchBrowser::Embedded, "a longer word");
-            CHECK(parseSearchHostParams(@{@"jl_browser" : @"non"}).browser == SearchBrowser::Embedded, "a prefix");
-            CHECK(parseSearchHostParams(@{@"jl_browser" : @""}).browser == SearchBrowser::Embedded, "empty");
-            CHECK(parseSearchHostParams(@{@"jl_browser" : @1}).browser == SearchBrowser::Embedded, "a number");
-            CHECK(parseSearchHostParams(@{@"JL_BROWSER" : @"none"}).browser == SearchBrowser::Embedded,
+            CHECK(parse(@{@"jl_browser" : @"none"}).browser == SearchBrowser::None, "none");
+            CHECK(parse(@{@"jl_browser" : @"NONE"}).browser == SearchBrowser::None, "NONE");
+            CHECK(parse(@{@"jl_browser" : @"None"}).browser == SearchBrowser::None, "None");
+            CHECK(parse(@{@"jl_browser" : @"embedded"}).browser == SearchBrowser::Embedded, "embedded");
+            CHECK(parse(@{@"jl_browser" : @"nonee"}).browser == SearchBrowser::Embedded, "a longer word");
+            CHECK(parse(@{@"jl_browser" : @"non"}).browser == SearchBrowser::Embedded, "a prefix");
+            CHECK(parse(@{@"jl_browser" : @""}).browser == SearchBrowser::Embedded, "empty");
+            CHECK(parse(@{@"jl_browser" : @1}).browser == SearchBrowser::Embedded, "a number");
+            CHECK(parse(@{@"JL_BROWSER" : @"none"}).browser == SearchBrowser::Embedded,
                   "the key matches exactly");
         }
 
         {
             g_context = "the panel keys";
-            const SearchHostParams parsed = parseSearchHostParams(
+            const SearchHostParams parsed = parse(
                 @{@"jl_host" : @"shell", @"jl_slot" : @"main", @"jl_chrome" : @"minimal", @"jl_style" : @"Rows"});
             CHECK(parsed.panel.shell, "jl_host=shell");
             CHECK_STR(parsed.panel.slot, "main", "jl_slot verbatim");
@@ -90,34 +95,34 @@ int main() {
 
         {
             g_context = "the strip's border";
-            CHECK(showsStripBorder(parseSearchHostParams(nil)), "full by default");
-            CHECK(showsStripBorder(parseSearchHostParams(@{@"jl_chrome" : @"minimal"})), "minimal");
-            CHECK(!showsStripBorder(parseSearchHostParams(@{@"jl_chrome" : @"none"})), "none");
+            CHECK(showsStripBorder(parse(nil)), "full by default");
+            CHECK(showsStripBorder(parse(@{@"jl_chrome" : @"minimal"})), "minimal");
+            CHECK(!showsStripBorder(parse(@{@"jl_chrome" : @"none"})), "none");
         }
 
         {
             g_context = "the embedded Browser";
-            CHECK_STR(joined(embeddedPanelParameters(parseSearchHostParams(nil))), "jl_bind=role:browser jl_chrome=full",
+            CHECK_STR(joined(embeddedPanelParameters(parse(nil))), "jl_bind=role:browser jl_chrome=full",
                       "the defaults");
-            CHECK_STR(joined(embeddedPanelParameters(parseSearchHostParams(@{@"jl_chrome" : @"minimal"}))),
+            CHECK_STR(joined(embeddedPanelParameters(parse(@{@"jl_chrome" : @"minimal"}))),
                       "jl_bind=role:browser jl_chrome=minimal", "minimal stays");
-            CHECK_STR(joined(embeddedPanelParameters(parseSearchHostParams(@{@"jl_chrome" : @"none"}))),
+            CHECK_STR(joined(embeddedPanelParameters(parse(@{@"jl_chrome" : @"none"}))),
                       "jl_bind=role:browser jl_chrome=minimal", "none becomes minimal, so the band stays (S18)");
-            CHECK_STR(joined(embeddedPanelParameters(parseSearchHostParams(
+            CHECK_STR(joined(embeddedPanelParameters(parse(
                           @{@"jl_style" : @"GRID", @"jl_host" : @"shell", @"jl_slot" : @"page 1"}))),
                       "jl_bind=role:browser jl_chrome=full jl_style=grid jl_host=shell jl_slot=page 1",
                       "style, host and slot passed on");
-            CHECK_STR(joined(embeddedPanelParameters(parseSearchHostParams(@{@"jl_style" : @"tiles"}))),
+            CHECK_STR(joined(embeddedPanelParameters(parse(@{@"jl_style" : @"tiles"}))),
                       "jl_bind=role:browser jl_chrome=full", "a style that isn't one isn't passed");
             CHECK_STR(joined(embeddedPanelParameters(
-                          parseSearchHostParams(@{@"jl_bind" : @"guid:{4FA6D2C1-0B3E-4C5D-8E7F-112233445566}"}))),
+                          parse(@{@"jl_bind" : @"guid:{4FA6D2C1-0B3E-4C5D-8E7F-112233445566}"}))),
                       "jl_bind=role:browser jl_chrome=full", "the element's jl_bind is ignored");
-            CHECK(embeddedPanelParameters(parseSearchHostParams(@{@"jl_browser" : @"none", @"jl_style" : @"rows"})).empty(),
+            CHECK(embeddedPanelParameters(parse(@{@"jl_browser" : @"none", @"jl_style" : @"rows"})).empty(),
                   "none for jl_browser=none");
 
             // What the embedded panel makes of them: the Browser role, with its band.
-            const PanelHostParams panel = parsePanelHostParams(dictionaryOf(embeddedPanelParameters(
-                parseSearchHostParams(@{@"jl_chrome" : @"none", @"jl_style" : @"rows", @"jl_host" : @"shell"}))));
+            const PanelHostParams panel = parsePanelHostParams(jl::hostParameters(dictionaryOf(embeddedPanelParameters(
+                parse(@{@"jl_chrome" : @"none", @"jl_style" : @"rows", @"jl_host" : @"shell"})))));
             CHECK(panel.bind == PanelBindKind::Browser, "the panel reads role:browser");
             CHECK(showsBand(panel), "with its band");
             CHECK(showsHeader(panel), "and its header");
@@ -128,9 +133,9 @@ int main() {
 
         {
             g_context = "describe";
-            CHECK_STR(describe(parseSearchHostParams(nil)), "browser=embedded shell=0 slot=- chrome=full style=-",
+            CHECK_STR(describe(parse(nil)), "browser=embedded shell=0 slot=- chrome=full style=-",
                       "the defaults");
-            CHECK_STR(describe(parseSearchHostParams(@{@"jl_browser" : @"none",
+            CHECK_STR(describe(parse(@{@"jl_browser" : @"none",
                                                        @"jl_host" : @"shell",
                                                        @"jl_slot" : @"a b",
                                                        @"jl_chrome" : @"none",

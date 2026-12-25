@@ -17,6 +17,7 @@
 #include "../Integration/DragNativePath.h"
 #include "../Integration/FileInfoReader.h"
 #include "../Integration/SDKGuard.h"
+#include "Bridge.h"
 
 #include <algorithm>
 #include <memory>
@@ -76,7 +77,7 @@ const char *sourceName(fi::ShownSource source) {
 - (instancetype)initWithParameters:(NSDictionary *)params {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _host = simplaylist::parsePanelHostParams(params);
+        _host = simplaylist::parsePanelHostParams(jl::hostParameters(params));
         _dateFormatter = [[NSDateFormatter alloc] init];
         _dateFormatter.dateStyle = NSDateFormatterMediumStyle;
         _dateFormatter.timeStyle = NSDateFormatterMediumStyle;

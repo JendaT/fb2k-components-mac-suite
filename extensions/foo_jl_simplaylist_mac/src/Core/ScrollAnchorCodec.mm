@@ -7,10 +7,10 @@
 
 #include "ScrollAnchorCodec.h"
 
-#import <Foundation/Foundation.h>
+#include "common/Json.h"
+#include "common/Text.h"
 
 #include <cmath>
-#include <cstdio>
 #include <cstring>
 
 namespace simplaylist {
@@ -23,8 +23,25 @@ const char kNewPrefix[] = "scroll_anchor.g.";
 const double kMaxIndex = 9007199254740992.0;  // 2^53
 const double kMaxOffset = 1e9;
 
-bool isBool(NSNumber *number) {
-    return CFGetTypeID((__bridge CFTypeRef)number) == CFBooleanGetTypeID();
+// The stored row's JSON object. Rows are written as UTF-8, but UTF-16 has always been read too.
+std::optional<jl::Json> readAnchorJson(const std::string &json) {
+    const auto byte = [&](size_t i) { return static_cast<unsigned char>(json[i]); };
+    std::string text = json;
+    if (json.size() >= 2) {
+        const bool littleMark = byte(0) == 0xFF && byte(1) == 0xFE;
+        const bool bigMark = byte(0) == 0xFE && byte(1) == 0xFF;
+        if (littleMark || bigMark || byte(0) == 0 || byte(1) == 0) {
+            const bool big = bigMark || (!littleMark && byte(0) == 0);
+            std::u16string units;
+            for (size_t i = littleMark || bigMark ? 2 : 0; i + 1 < json.size(); i += 2) {
+                units += static_cast<char16_t>(big ? byte(i) << 8 | byte(i + 1) : byte(i + 1) << 8 | byte(i));
+            }
+            text = jl::text::fromUtf16(units);
+        }
+    }
+    const jl::Result<jl::Json> root = jl::parseJson(text);
+    if (!root) return std::nullopt;
+    return root.value();
 }
 
 }  // namespace
@@ -32,31 +49,27 @@ bool isBool(NSNumber *number) {
 std::string encodeScrollAnchor(const ScrollAnchor &anchor) {
     const double offset = std::isfinite(anchor.offset) ? anchor.offset : 0;
     const long long tenths = std::llround(std::fabs(offset) * 10);
-    char text[96];
-    std::snprintf(text, sizeof(text), "{\"index\":%zu,\"offset\":%s%lld.%lld}", anchor.index,
-                  (offset < 0 && tenths != 0) ? "-" : "", tenths / 10, tenths % 10);
-    return text;
+    std::string text = "{\"index\":" + std::to_string(anchor.index) + ",\"offset\":";
+    if (offset < 0 && tenths != 0) text += '-';
+    return text + std::to_string(tenths / 10) + '.' + std::to_string(tenths % 10) + '}';
 }
 
 std::optional<ScrollAnchor> decodeScrollAnchor(const std::string &json) {
-    @autoreleasepool {
-        NSData *data = [NSData dataWithBytes:json.data() length:json.size()];
-        id root = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        if (![root isKindOfClass:[NSDictionary class]]) return std::nullopt;
+    const std::optional<jl::Json> root = readAnchorJson(json);
+    if (!root) return std::nullopt;
 
-        NSNumber *index = ((NSDictionary *)root)[@"index"];
-        if (![index isKindOfClass:[NSNumber class]] || isBool(index)) return std::nullopt;
-        const double indexValue = index.doubleValue;
-        if (!(indexValue >= 0 && indexValue < kMaxIndex) || indexValue != std::floor(indexValue)) return std::nullopt;
-
-        ScrollAnchor anchor;
-        anchor.index = (size_t)indexValue;
-        NSNumber *offset = ((NSDictionary *)root)[@"offset"];
-        if ([offset isKindOfClass:[NSNumber class]] && !isBool(offset) && std::fabs(offset.doubleValue) < kMaxOffset) {
-            anchor.offset = offset.doubleValue;
-        }
-        return anchor;
+    const jl::Json *index = root->find("index");
+    const std::optional<double> indexValue = index ? index->asDouble() : std::nullopt;
+    if (!indexValue || !(*indexValue >= 0 && *indexValue < kMaxIndex) || *indexValue != std::floor(*indexValue)) {
+        return std::nullopt;
     }
+
+    ScrollAnchor anchor;
+    anchor.index = (size_t)*indexValue;
+    const jl::Json *offset = root->find("offset");
+    const std::optional<double> offsetValue = offset ? offset->asDouble() : std::nullopt;
+    if (offsetValue && std::fabs(*offsetValue) < kMaxOffset) anchor.offset = *offsetValue;
+    return anchor;
 }
 
 std::string scrollAnchorKey(const PlaylistRef &ref) {

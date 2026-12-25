@@ -59,7 +59,7 @@ void FindModel::setMatches(std::vector<uint32_t> matches) {
         const auto at = std::lower_bound(m_matches.begin(), m_matches.end(), (uint32_t)m_anchor);
         if (at != m_matches.end()) m_at = (size_t)(at - m_matches.begin());
     }
-    m_anchor = (long)m_matches[m_at];
+    m_anchor = (int64_t)m_matches[m_at];
 }
 
 void FindModel::clear() {
@@ -71,14 +71,14 @@ void FindModel::clear() {
 bool FindModel::next() {
     if (m_matches.empty()) return false;
     m_at = (m_at + 1) % m_matches.size();
-    m_anchor = (long)m_matches[m_at];
+    m_anchor = (int64_t)m_matches[m_at];
     return true;
 }
 
 bool FindModel::previous() {
     if (m_matches.empty()) return false;
     m_at = (m_at + m_matches.size() - 1) % m_matches.size();
-    m_anchor = (long)m_matches[m_at];
+    m_anchor = (int64_t)m_matches[m_at];
     return true;
 }
 

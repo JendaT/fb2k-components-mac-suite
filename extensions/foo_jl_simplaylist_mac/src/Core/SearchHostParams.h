@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  The jl_search element's layout parameters (unified-search design 2.2, U2-1), parsed with PanelHostParams' rules:
-//  exact keys, keyword values ASCII case-insensitive, unknown keys ignored, anything that isn't an NSDictionary the
+//  exact keys, keyword values ASCII case-insensitive, unknown keys ignored, no parameters the
 //  defaults. The panel keys are PanelHostParams' own parse; jl_search adds one.
 //
 //    jl_browser  embedded, none    embedded: below the field and strip, a SimPlaylist panel bound to role:browser. none:
@@ -17,7 +17,7 @@
 //
 //  A jl_bind on a jl_search line is ignored: the embedded Browser is always role:browser.
 //
-//  No SDK: the parse is under __OBJC__ and needs only Foundation. Tested by Tests/SearchHostParamsTests.mm.
+//  No SDK. Tested by Tests/SearchHostParamsTests.mm.
 //
 
 #pragma once
@@ -48,8 +48,6 @@ std::vector<std::pair<std::string, std::string>> embeddedPanelParameters(const S
 // writes the panel's fields; style is list, rows, grid or '-'.
 std::string describe(const SearchHostParams &params);
 
-#ifdef __OBJC__
-SearchHostParams parseSearchHostParams(id _Nullable params);
-#endif
+SearchHostParams parseSearchHostParams(const jl::HostParameters &parameters);
 
 }  // namespace simplaylist

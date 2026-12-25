@@ -14,7 +14,7 @@
 //  Users: LocalSourceProvider.mm's finishSnapshot and the probe's search_flow reference (OpenPathProbe.mm). Tested by
 //  Tests/CorpusDedupTests.mm; compiled as plain C++ by Scripts/check_sdk_free.sh.
 //
-//  CoreFoundation and the standard library, no SDK. One thread at a time.
+//  No SDK. One thread at a time.
 //
 
 #pragma once

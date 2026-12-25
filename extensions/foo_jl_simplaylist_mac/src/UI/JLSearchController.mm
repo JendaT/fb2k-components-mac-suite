@@ -43,6 +43,7 @@
 #include "../Integration/SearchPageShortcut.h"
 #include "../Integration/SimPlaylistSettingsLoader.h"
 #include "../Integration/SourceHost.h"
+#include "Bridge.h"
 #include "../../../../shared/jl_search_page.h"
 
 #include <memory>
@@ -272,7 +273,7 @@ bool sameItem(const SearchSession::LayoutItem &a, const SearchSession::LayoutIte
 - (instancetype)initWithParameters:(NSDictionary *)params {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _params = simplaylist::parseSearchHostParams(params);
+        _params = simplaylist::parseSearchHostParams(jl::hostParameters(params));
         // The play router's event (K4): a [Turn On Browsing] shows its text once Browsing is on.
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(browsingModeApplied:)

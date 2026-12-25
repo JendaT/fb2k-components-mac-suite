@@ -16,7 +16,8 @@
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdk -Wno-nullability-completeness
 // TEST_DEPS: src/UI/JLSearchBar.mm src/UI/JLSearchStripView.mm src/UI/JLSearchResultsView.mm
 // TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm src/Core/SimPlaylistNotifications.mm
-// TEST_DEPS: src/Core/SearchHostParams.mm src/Core/PanelHostParams.mm
+// TEST_DEPS: src/Core/SearchHostParams.mm src/Core/PanelHostParams.mm ../../shared/mac/MacBridge.mm
+// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 // TEST_FRAMEWORKS: AppKit UniformTypeIdentifiers
 
 #import <AppKit/AppKit.h>

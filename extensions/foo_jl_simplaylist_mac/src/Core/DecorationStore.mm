@@ -2,17 +2,18 @@
 //  DecorationStore.mm
 //  foo_simplaylist_mac
 //
-//  Pure cache/index model for row decorator providers — see DecorationStore.h.
+//  core/simplaylist/DecorationCache.h, holding the objects the views draw. See DecorationStore.h.
 //
 
 #import "DecorationStore.h"
 
-#include <unordered_map>
+#include "simplaylist/DecorationCache.h"
+#include "CoreNames.h"
 
 @implementation RowDecoration
 
 - (BOOL)isEmpty {
-    return _tintRGBA == 0 && _iconId == 0 && !_strikethrough && _tooltip.length == 0;
+    return RowDecorationData::isEmpty(_tintRGBA, _iconId, _strikethrough, _tooltip.length > 0);
 }
 
 @end
@@ -20,92 +21,81 @@
 @implementation GroupDecoration
 @end
 
+namespace {
+
+struct IsEmptyObject {
+    bool operator()(RowDecoration *row) const { return !row || row.isEmpty; }
+};
+
+}  // namespace
+
 @implementation DecorationStore {
-    std::unordered_map<uintptr_t, RowDecoration *> _byHandle;
-    std::unordered_map<NSInteger, uintptr_t> _indexToHandle;
-    std::unordered_map<NSInteger, GroupDecoration *> _byGroup;  // nil-valued = resolved empty
+    DecorationCache<RowDecoration *, GroupDecoration *, IsEmptyObject> _cache;
 }
 
-#pragma mark - Per-handle cache
-
 - (void)setDecoration:(RowDecoration *)decoration forHandleKey:(uintptr_t)key {
-    _byHandle[key] = decoration;
+    _cache.set(key, decoration);
 }
 
 - (BOOL)hasEntryForHandleKey:(uintptr_t)key {
-    return _byHandle.find(key) != _byHandle.end();
+    return _cache.hasEntry(key);
 }
 
-#pragma mark - Index bindings
-
 - (void)bindIndex:(NSInteger)index toHandleKey:(uintptr_t)key {
-    _indexToHandle[index] = key;
+    _cache.bind(index, key);
 }
 
 - (BOOL)isIndexBound:(NSInteger)index {
-    return _indexToHandle.find(index) != _indexToHandle.end();
+    return _cache.isBound(index);
 }
 
 - (BOOL)getHandleKey:(uintptr_t *)outKey forIndex:(NSInteger)index {
-    auto it = _indexToHandle.find(index);
-    if (it == _indexToHandle.end()) return NO;
-    *outKey = it->second;
+    const std::optional<uintptr_t> key = _cache.handle(index);
+    if (!key) return NO;
+    *outKey = *key;
     return YES;
 }
 
 - (RowDecoration *)decorationForIndex:(NSInteger)index {
-    auto bound = _indexToHandle.find(index);
-    if (bound == _indexToHandle.end()) return nil;
-    auto entry = _byHandle.find(bound->second);
-    if (entry == _byHandle.end()) return nil;
-    RowDecoration *dec = entry->second;
-    return dec.isEmpty ? nil : dec;
+    RowDecoration *const *row = _cache.row(index);
+    return row ? *row : nil;
 }
 
-#pragma mark - Group cache
-
 - (void)setGroupDecoration:(GroupDecoration *)decoration forGroupIndex:(NSInteger)groupIndex {
-    _byGroup[groupIndex] = decoration;
+    _cache.setGroup(groupIndex, decoration ? std::optional<GroupDecoration *>(decoration) : std::nullopt);
 }
 
 - (BOOL)isGroupResolved:(NSInteger)groupIndex {
-    return _byGroup.find(groupIndex) != _byGroup.end();
+    return _cache.isGroupResolved(groupIndex);
 }
 
 - (GroupDecoration *)groupDecorationForGroupIndex:(NSInteger)groupIndex {
-    auto it = _byGroup.find(groupIndex);
-    return (it == _byGroup.end()) ? nil : it->second;
+    GroupDecoration *const *group = _cache.group(groupIndex);
+    return group ? *group : nil;
 }
 
-#pragma mark - Invalidation
-
 - (void)clearIndexBindings {
-    _indexToHandle.clear();
-    _byGroup.clear();
+    _cache.clearBindings();
 }
 
 - (void)invalidateHandleKeys:(const uintptr_t *)keys count:(NSUInteger)count {
-    for (NSUInteger i = 0; i < count; i++) {
-        _byHandle.erase(keys[i]);
-    }
+    _cache.invalidate(keys, count);
 }
 
 - (void)invalidateAllHandles {
-    _byHandle.clear();
+    _cache.invalidateAll();
 }
 
 - (void)clearGroupDecorations {
-    _byGroup.clear();
+    _cache.clearGroups();
 }
 
-#pragma mark - Introspection
-
 - (NSUInteger)handleEntryCount {
-    return _byHandle.size();
+    return _cache.entryCount();
 }
 
 - (NSUInteger)bindingCount {
-    return _indexToHandle.size();
+    return _cache.bindingCount();
 }
 
 @end

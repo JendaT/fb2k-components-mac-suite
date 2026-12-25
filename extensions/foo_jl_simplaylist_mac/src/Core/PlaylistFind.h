@@ -15,7 +15,7 @@
 //    last search's (LocalQuery::narrows) searches the last hits alone. A new index (the playlist edited, another one
 //    shown) searches the words again, the current kept by FindModel's rule.
 //
-//  No SDK and no Foundation (folding goes through SearchFold.h, CoreFoundation in its .mm). Not thread-safe: main only.
+//  No SDK. Not thread-safe: main only.
 //  Tested by Tests/PlaylistFindTests.mm; compiled as plain C++ by Scripts/check_sdk_free.sh.
 //
 
@@ -51,7 +51,7 @@ public:
     bool next();
     bool previous();
 
-    long current() const { return m_matches.empty() ? -1 : (long)m_matches[m_at]; }
+    int64_t current() const { return m_matches.empty() ? -1 : (int64_t)m_matches[m_at]; }
     size_t position() const { return m_matches.empty() ? 0 : m_at + 1; }  // 1-based, 0 for none
     size_t count() const { return m_matches.size(); }
     const std::vector<uint32_t> &matches() const { return m_matches; }
@@ -59,7 +59,7 @@ public:
 private:
     std::vector<uint32_t> m_matches;
     size_t m_at = 0;
-    long m_anchor = -1;  // the current's playlist index, which the next matches start from; -1 for the first
+    int64_t m_anchor = -1;  // the current's playlist index, which the next matches start from; -1 for the first
 };
 
 // What the find bar says: "" with no words, "Searching…" until the index is in, "Couldn't search" when it failed,

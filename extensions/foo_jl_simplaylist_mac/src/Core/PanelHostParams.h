@@ -3,8 +3,8 @@
 //  foo_simplaylist_mac
 //
 //  The layout parameters a host hands the panel at instantiate: the words after the element's name on a layout line
-//  (`simplaylist jl_host=shell jl_slot=main`), or what the shell passes. foobar2000 wraps them as an NSDictionary of
-//  strings; Main.mm unwraps it and SimPlaylistController's -initWithParameters: parses it here, once.
+//  (`simplaylist jl_host=shell jl_slot=main`), or what the shell passes. foobar2000 on the Mac wraps
+//  them as an NSDictionary; Main.mm unwraps it and SimPlaylistController's -initWithParameters: parses it here, once.
 //
 //  The keys (knowledge_base/15_SHELL_READINESS.md):
 //    jl_host   shell                                              hosted by the shell; absent is the layout editor
@@ -16,8 +16,9 @@
 //                                                                 (W8, D221)
 //
 //  Parsing:
-//  - Anything that isn't an NSDictionary gives the defaults.
-//  - Keys match exactly. A key or value that isn't an NSString is skipped, checked before any UTF8String is sent.
+//  - The platform's own form becomes jl::HostParameters first (hostParameters in shared/mac/Bridge.h). What isn't a
+//    dictionary gives none, so the defaults, and a key or value that isn't a string is skipped there.
+//  - Keys match exactly.
 //  - Keyword values compare ASCII case-insensitively.
 //  - guid: has to be guid:{8-4-4-4-12 hex}, braces included, or the bind is Unknown. The host keeps the braces in a layout
 //    line's value (p7-design K1 outcomes), so a bare guid:8-4-4-4-12 stays Unknown.
@@ -31,7 +32,7 @@
 //  style (jl_style) fixes the panel's display style: the controller folds it into every load (core/simplaylist/DisplayStyle.h,
 //  withLayoutStyle), and that panel's Display Style menu has the other two styles disabled (UI/SimPlaylistStyleMenu.h).
 //
-//  No SDK here: the parse is under __OBJC__ and needs only Foundation, and SimPlaylistSettings.h is SDK-free too.
+//  No SDK.
 //  Tested by Tests/PanelHostParamsTests.mm.
 //
 
@@ -41,7 +42,9 @@
 #include "simplaylist/PlaylistRef.h"
 #include "simplaylist/SimPlaylistSettings.h"
 #include "CoreNames.h"
+#include "common/Host.h"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -83,7 +86,7 @@ PanelBackground panelBackground(bool glassPreference, const PanelHostParams &hos
 //   none     no     0 (none)
 bool showsHeader(const PanelHostParams &host);
 // The header's accent mode (SimPlaylistSettings::accentMode, 0 is none), from the stored setting and jl_chrome.
-long headerAccent(long accentSetting, const PanelHostParams &host);
+int64_t headerAccent(int64_t accentSetting, const PanelHostParams &host);
 
 // The band (p7-design D224, UI/SimPlaylistRoleBand.h): one line above the column header, naming the playlist a guid bind
 // shows, or saying what a role panel shows (W14). Hidden under jl_chrome=none, as the header is, and on every panel that
@@ -100,8 +103,6 @@ bool showsBand(const PanelHostParams &host);
 // upper case, as Preferences' Copy Line puts it on the clipboard (W7). The parse above reads it back to the same ref.
 std::string bindLayoutLine(const PlaylistRef &ref);
 
-#ifdef __OBJC__
-PanelHostParams parsePanelHostParams(id _Nullable params);
-#endif
+PanelHostParams parsePanelHostParams(const jl::HostParameters &parameters);
 
 }  // namespace simplaylist

@@ -13,12 +13,15 @@
 //  list, rows and grid in any case give the panel's style; anything else gives none, and describe's line stays as it was.
 //  Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
-// TEST_DEPS: src/Core/SimPlaylistSettings.cpp
+// TEST_DEPS: src/Core/SimPlaylistSettings.cpp ../../shared/mac/MacBridge.mm
+// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
+// TEST_FRAMEWORKS: AppKit
 
 #import <Foundation/Foundation.h>
 #include "simplaylist/BrowsingPrefs.h"
 #include "../src/Core/CoreNames.h"
 #include "../src/Core/PanelHostParams.h"
+#include "Bridge.h"
 #import "TestHarness.h"
 
 #include <string>
@@ -26,6 +29,8 @@
 using namespace simplaylist;
 
 namespace {
+
+PanelHostParams parse(id params) { return parsePanelHostParams(jl::hostParameters(params)); }
 
 #define CHECK_STR(actual, expected, what)                                        \
     do {                                                                         \
@@ -51,7 +56,7 @@ std::string refText(const std::optional<PlaylistRef> &ref) {
 }
 
 PanelHostParams parseOne(NSString *key, NSString *value) {
-    return parsePanelHostParams(@{key : value});
+    return parse(@{key : value});
 }
 
 }  // namespace
@@ -60,25 +65,25 @@ int main() {
     @autoreleasepool {
         {
             g_context = "not a dictionary";
-            CHECK(isDefault(parsePanelHostParams(nil)), "nil");
-            CHECK(isDefault(parsePanelHostParams(@{})), "empty");
-            CHECK(isDefault(parsePanelHostParams(@[ @"jl_host", @"shell" ])), "an NSArray as the whole input");
-            CHECK(isDefault(parsePanelHostParams(@"jl_host=shell")), "an NSString as the whole input");
-            CHECK(isDefault(parsePanelHostParams(@1)), "an NSNumber as the whole input");
-            CHECK(isDefault(parsePanelHostParams([NSNull null])), "NSNull as the whole input");
+            CHECK(isDefault(parse(nil)), "nil");
+            CHECK(isDefault(parse(@{})), "empty");
+            CHECK(isDefault(parse(@[ @"jl_host", @"shell" ])), "an NSArray as the whole input");
+            CHECK(isDefault(parse(@"jl_host=shell")), "an NSString as the whole input");
+            CHECK(isDefault(parse(@1)), "an NSNumber as the whole input");
+            CHECK(isDefault(parse([NSNull null])), "NSNull as the whole input");
         }
 
         {
             g_context = "keys and values that aren't strings";
-            CHECK(isDefault(parsePanelHostParams(@{@"jl_host" : @1})), "an NSNumber value");
-            CHECK(isDefault(parsePanelHostParams(@{@"jl_host" : [NSNull null]})), "an NSNull value");
-            CHECK(isDefault(parsePanelHostParams(@{@"jl_slot" : @42})), "an NSNumber slot");
-            CHECK(isDefault(parsePanelHostParams(@{@"jl_bind" : @[ @"active" ]})), "an NSArray bind");
-            CHECK(isDefault(parsePanelHostParams(@{@"jl_chrome" : @{@"none" : @"none"}})), "a dictionary chrome");
-            CHECK(isDefault(parsePanelHostParams(@{@1 : @"shell"})), "an NSNumber key");
-            CHECK(isDefault(parsePanelHostParams(@{[NSNull null] : @"shell"})), "an NSNull key");
+            CHECK(isDefault(parse(@{@"jl_host" : @1})), "an NSNumber value");
+            CHECK(isDefault(parse(@{@"jl_host" : [NSNull null]})), "an NSNull value");
+            CHECK(isDefault(parse(@{@"jl_slot" : @42})), "an NSNumber slot");
+            CHECK(isDefault(parse(@{@"jl_bind" : @[ @"active" ]})), "an NSArray bind");
+            CHECK(isDefault(parse(@{@"jl_chrome" : @{@"none" : @"none"}})), "a dictionary chrome");
+            CHECK(isDefault(parse(@{@1 : @"shell"})), "an NSNumber key");
+            CHECK(isDefault(parse(@{[NSNull null] : @"shell"})), "an NSNull key");
 
-            const PanelHostParams mixed = parsePanelHostParams(@{
+            const PanelHostParams mixed = parse(@{
                 @1 : @"shell",
                 [NSNull null] : @"none",
                 @"jl_chrome" : @2,
@@ -92,14 +97,14 @@ int main() {
 
         {
             g_context = "unknown keys";
-            CHECK(isDefault(parsePanelHostParams(@{@"mode" : @"tabs", @"pages" : @"simplaylist,albumlist"})),
+            CHECK(isDefault(parse(@{@"mode" : @"tabs", @"pages" : @"simplaylist,albumlist"})),
                   "other words");
             CHECK(isDefault(parseOne(@"JL_HOST", @"shell")), "keys match exactly: case");
             CHECK(isDefault(parseOne(@"jl_Host", @"shell")), "keys match exactly: one letter");
             CHECK(isDefault(parseOne(@" jl_host", @"shell")), "keys match exactly: a space before");
             CHECK(isDefault(parseOne(@"jl_host ", @"shell")), "keys match exactly: a space after");
             CHECK(isDefault(parseOne(@"jl_theme", @"dark")), "a jl_ key nothing reads");
-            const PanelHostParams beside = parsePanelHostParams(@{@"mode" : @"tabs", @"jl_host" : @"shell"});
+            const PanelHostParams beside = parse(@{@"mode" : @"tabs", @"jl_host" : @"shell"});
             CHECK(beside.shell, "a known key beside an unknown one");
         }
 
@@ -188,8 +193,8 @@ int main() {
             }
 
             // No jl_bind, or one that isn't a string: no bindRef.
-            CHECK(!parsePanelHostParams(@{@"jl_host" : @"shell"}).bindRef, "no jl_bind");
-            CHECK(!parsePanelHostParams(@{@"jl_bind" : @7}).bindRef, "a number");
+            CHECK(!parse(@{@"jl_host" : @"shell"}).bindRef, "no jl_bind");
+            CHECK(!parse(@{@"jl_bind" : @7}).bindRef, "a number");
         }
 
         {
@@ -215,13 +220,13 @@ int main() {
                                       @"ıist" ]) {
                 CHECK(isDefault(parseOne(@"jl_style", value)), value.UTF8String);
             }
-            CHECK(isDefault(parsePanelHostParams(@{@"jl_style" : @2})), "a number");
+            CHECK(isDefault(parse(@{@"jl_style" : @2})), "a number");
             CHECK(isDefault(parseOne(@"JL_STYLE", @"grid")), "the key matches exactly");
-            CHECK(!parsePanelHostParams(@{@"jl_host" : @"shell"}).style, "no jl_style");
+            CHECK(!parse(@{@"jl_host" : @"shell"}).style, "no jl_style");
 
             // Beside the other keys, which it doesn't move, and they don't move it.
             NSString *guidBind = [@"guid:" stringByAppendingString:@(kGuidUpper)];
-            const PanelHostParams all = parsePanelHostParams(@{
+            const PanelHostParams all = parse(@{
                 @"jl_host" : @"shell",
                 @"jl_chrome" : @"none",
                 @"jl_bind" : guidBind,
@@ -251,7 +256,7 @@ int main() {
         {
             g_context = "all four";
             NSString *guidBind = [@"guid:" stringByAppendingString:@(kGuidUpper)];
-            const PanelHostParams all = parsePanelHostParams(@{
+            const PanelHostParams all = parse(@{
                 @"jl_host" : @"shell",
                 @"jl_slot" : @"main",
                 @"jl_chrome" : @"minimal",
@@ -266,13 +271,13 @@ int main() {
 
             NSMutableDictionary *mutableParams = [NSMutableDictionary dictionary];
             mutableParams[@"jl_host"] = [NSMutableString stringWithString:@"shell"];
-            CHECK(parsePanelHostParams(mutableParams).shell, "a mutable dictionary of mutable strings");
+            CHECK(parse(mutableParams).shell, "a mutable dictionary of mutable strings");
         }
 
         {
             g_context = "describe";
             CHECK_STR(describe(PanelHostParams()), "shell=0 slot=- chrome=full bind=active", "the defaults");
-            CHECK_STR(describe(parsePanelHostParams(@{@"jl_host" : @"shell", @"jl_slot" : @"main"})),
+            CHECK_STR(describe(parse(@{@"jl_host" : @"shell", @"jl_slot" : @"main"})),
                       "shell=1 slot=main chrome=full bind=active", "the shell set's params");
             CHECK_STR(describe(parseOne(@"jl_chrome", @"none")), "shell=0 slot=- chrome=none bind=active", "none");
             CHECK_STR(describe(parseOne(@"jl_chrome", @"MINIMAL")), "shell=0 slot=- chrome=minimal bind=active",
@@ -393,10 +398,10 @@ int main() {
                 NSMutableDictionary *params = [NSMutableDictionary dictionary];
                 if (row.bind) params[@"jl_bind"] = row.bind;
                 if (row.chrome) params[@"jl_chrome"] = row.chrome;
-                CHECK(showsBand(parsePanelHostParams(params)) == row.shows, row.what);
+                CHECK(showsBand(parse(params)) == row.shows, row.what);
             }
             // jl_host doesn't decide it.
-            CHECK(showsBand(parsePanelHostParams(@{@"jl_bind" : guidBind, @"jl_host" : @"shell"})), "shell: a band too");
+            CHECK(showsBand(parse(@{@"jl_bind" : guidBind, @"jl_host" : @"shell"})), "shell: a band too");
             const PanelHostParams defaults;
             CHECK(!showsBand(defaults), "the defaults: none");
         }
