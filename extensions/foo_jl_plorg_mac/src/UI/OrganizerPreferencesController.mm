@@ -17,7 +17,7 @@
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Integration/ComponentInfo.h"
 #import "../Integration/LinkService.h"
-#include "../Integration/MirrorStatusField.h"
+#include "plorg/fb2k/MirrorField.h"
 #import "../Integration/PlorgLinkPaths.h"
 #include "../../../../shared/jl_link_paths.h"
 
@@ -846,7 +846,7 @@ NSArray<NSString *> *pathParts(NSString *path) {
 - (void)updateMirrorStatus {
     if (![self mirrorShown]) return;  // hidden: skip counting every playlist track
     self.mirrorStatusLabel.stringValue = [PlorgMirrorStatusService shared].statusText;
-    NSString *count = [NSNumberFormatter localizedStringFromNumber:@(PlorgMirrorCountPlaylistTracksUnderShare())
+    NSString *count = [NSNumberFormatter localizedStringFromNumber:@(jl::plorg::playlistTracksUnderShare())
                                                        numberStyle:NSNumberFormatterDecimalStyle];
     self.mirrorCountLabel.stringValue = [NSString stringWithFormat:@"%@ playlist tracks under the share folder", count];
     [self relayout];  // the status line can wrap to more lines

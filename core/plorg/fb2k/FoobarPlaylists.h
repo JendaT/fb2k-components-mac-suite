@@ -8,6 +8,7 @@
 #pragma once
 
 #include "plorg/Organizer.h"
+#include "plorg/PlaylistWatch.h"
 
 #include <functional>
 #include <memory>
@@ -24,5 +25,7 @@ struct FoobarPlaylistsOptions {
     std::function<void(const std::string &name)> dropArrived = nullptr;
 };
 std::shared_ptr<OrganizerHost> makeFoobarPlaylists(FoobarPlaylistsOptions options = {});
+std::shared_ptr<PlaylistIds> makePlaylistIds();
+std::shared_ptr<PlaylistPlayer> makePlaylistPlayer();
 
 JL_COMPONENT_END

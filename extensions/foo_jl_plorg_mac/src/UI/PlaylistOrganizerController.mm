@@ -17,8 +17,8 @@
 #import "../Core/PlorgPathCodec.h"
 #import "../Core/ConfigHelper.h"
 #import "../Integration/LinkService.h"
+#import "../Integration/PlaylistCallbacks.h"
 #import "../Integration/PlorgLinkPaths.h"
-#import "../Integration/PlorgPlaylistRoles.h"
 #import <objc/runtime.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <sqlite3.h>
@@ -170,15 +170,6 @@ std::map<std::string, LinkedPlaylist> currentLinks() {
     return out;
 }
 
-std::map<std::string, PlaylistRole> currentRoles() {
-    static_assert(static_cast<int>(PlaylistRole::Browser) == PlorgPlaylistRoleBrowser);
-    static_assert(static_cast<int>(PlaylistRole::NowPlaying) == PlorgPlaylistRoleNowPlaying);
-    std::map<std::string, PlaylistRole> out;
-    NSDictionary<NSString *, NSNumber *> *roles = PlorgPlaylistRolesByName();
-    for (NSString *name in roles) out.emplace(jl::str(name), static_cast<PlaylistRole>(roles[name].integerValue));
-    return out;
-}
-
 template <typename Value>
 std::optional<Value> valueOf(const std::map<std::string, Value> &values, const std::string &key) {
     const auto found = values.find(key);
@@ -248,6 +239,10 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
     // Read again at most once per main-queue turn: names change in many places.
     std::map<std::string, PlaylistRole> _roles;
     BOOL _rolesFresh;
+
+    decltype(PlaylistWatch::playingChanged)::Token _playingWatch;
+    decltype(PlaylistWatch::activeChanged)::Token _activeWatch;
+    decltype(PlaylistRoles::changed)::Token _rolesWatch;
 
     // The row the context menu is for (nil = empty area)
     __weak TreeNode *_menuNode;
@@ -363,7 +358,7 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
     __weak typeof(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [weakSelf.treeModel syncWithFoobarPlaylists];
-        PlorgPlaceRolePlaylists();
+        sharedPlaylistRoles().place();
     });
 
     // Register for tree changes
@@ -378,17 +373,9 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
                                                  name:@"PlorgSettingsChanged"
                                                object:nil];
 
-    // Register for playing playlist changes
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(playingPlaylistDidChange:)
-                                                 name:@"PlorgPlayingPlaylistChanged"
-                                               object:nil];
-
-    // Follow foobar2000's active playlist, whoever activated it
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(activePlaylistDidChange:)
-                                                 name:@"PlorgActivePlaylistChanged"
-                                               object:nil];
+    // Mark the playlist that is played, and follow foobar2000's active one, whoever activated it
+    _playingWatch = sharedPlaylistWatch().playingChanged.add([weakSelf](const auto &name) { [weakSelf playingPlaylistDidChange:name]; });
+    _activeWatch = sharedPlaylistWatch().activeChanged.add([weakSelf](size_t) { [weakSelf activePlaylistDidChange]; });
 
     // Register for corruption check requests from preferences
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -410,10 +397,7 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
                                                object:nil];
 
     // Badges of SimPlaylist's Browser and Now Playing
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(rolesDidChange:)
-                                                 name:PlorgPlaylistRolesChangedNotification
-                                               object:nil];
+    _rolesWatch = sharedPlaylistRoles().changed.add([weakSelf] { [weakSelf rolesDidChange]; });
 
     // Check for corrupted playlists on startup if enabled
     if (plorg_config::getConfigBool(plorg_config::kCheckCorruptedOnStartup,
@@ -440,7 +424,7 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
     });
 }
 
-- (void)activePlaylistDidChange:(NSNotification *)notification {
+- (void)activePlaylistDidChange {
     [self refreshActivePlaylist];
     [self selectActivePlaylist];
 }
@@ -488,8 +472,7 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
     _playing = [self nameOfPlaylist:&OrganizerHost::playing];
 }
 
-- (void)playingPlaylistDidChange:(NSNotification *)notification {
-    const auto playing = jl::optStr(notification.userInfo[@"foobarName"]);
+- (void)playingPlaylistDidChange:(const std::optional<std::string> &)playing {
     const Nodes changed = rowsOfPlaying(self.panel.organizer.tree, _playing, playing);
     _playing = playing;
     for (const NodePtr &node : changed) [self reloadRowOf:treeNodeOf(node.get())];
@@ -515,7 +498,7 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
 
 - (const std::map<std::string, PlaylistRole> &)playlistRoles {
     if (!_rolesFresh) {
-        _roles = currentRoles();
+        _roles = sharedPlaylistRoles().byName();
         _rolesFresh = YES;
         __weak PlaylistOrganizerController *weakSelf = self;
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -526,7 +509,7 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
     return _roles;
 }
 
-- (void)rolesDidChange:(NSNotification *)notification {
+- (void)rolesDidChange {
     const auto before = _roles;
     _rolesFresh = NO;
     if ([self playlistRoles] != before && !self.isImporting) [self updateBadges];

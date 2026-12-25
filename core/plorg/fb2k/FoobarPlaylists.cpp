@@ -5,6 +5,8 @@
 
 #include "plorg/fb2k/FoobarPlaylists.h"
 
+#include "fb2k/SdkServices.h"
+
 #include <SDK/foobar2000.h>
 
 #include <cstring>
@@ -143,10 +145,41 @@ private:
     const FoobarPlaylistsOptions options_;
 };
 
+class FoobarIds final : public PlaylistIds {
+public:
+    bool available() override { return playlist_manager_v5::tryGet().is_valid(); }
+
+    std::optional<Uuid> at(size_t index) override {
+        const auto playlists = playlist_manager_v5::tryGet();
+        if (playlists.is_empty() || index >= playlists->get_playlist_count()) return std::nullopt;
+        const GUID id = playlists->playlist_get_guid(index);
+        return id == pfc::guid_null ? std::nullopt : std::optional(fb2kx::fromGuid(id));
+    }
+
+    std::optional<size_t> find(const Uuid &id) override {
+        const auto playlists = playlist_manager_v5::tryGet();
+        return playlists.is_empty() ? std::nullopt : known(playlists->find_playlist_by_guid(fb2kx::toGuid(id)));
+    }
+};
+
+class FoobarPlayer final : public PlaylistPlayer {
+public:
+    bool isPlaying() override { return playback_control::get()->is_playing(); }
+    std::optional<size_t> playlist() override { return known(playlist_manager::get()->get_playing_playlist()); }
+};
+
 } // namespace
 
 std::shared_ptr<OrganizerHost> makeFoobarPlaylists(FoobarPlaylistsOptions options) {
     return std::make_shared<FoobarPlaylists>(std::move(options));
+}
+
+std::shared_ptr<PlaylistIds> makePlaylistIds() {
+    return std::make_shared<FoobarIds>();
+}
+
+std::shared_ptr<PlaylistPlayer> makePlaylistPlayer() {
+    return std::make_shared<FoobarPlayer>();
 }
 
 JL_COMPONENT_END

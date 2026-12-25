@@ -2,12 +2,15 @@
 //  PlaylistCallbacks.h
 //  foo_plorg_mac
 //
-//  Playlist callback for syncing tree with playlist changes
+//  The one PlaylistRoles and PlaylistWatch of the component, over the tree
+//  that all panels share. foobar2000's callbacks reach them by themselves.
 //
 
 #pragma once
 
 #include "../fb2k_sdk.h"
+#include "plorg/fb2k/PlaylistCallbacks.h"
 
-// Forward declaration - implementation registers itself via FB2K_SERVICE_FACTORY
-// No additional header declarations needed
+// Main thread only.
+JL_HIDDEN jl::plorg::PlaylistRoles &sharedPlaylistRoles();
+JL_HIDDEN jl::plorg::PlaylistWatch &sharedPlaylistWatch();
