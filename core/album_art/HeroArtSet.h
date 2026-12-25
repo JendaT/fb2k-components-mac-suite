@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -156,6 +157,9 @@ void heroFetchInOrder(int typeCount, int layoutType, int keepType, bool includeO
         emit(available, type, bytes, false, B{});
     }
 }
+
+// emit for the panel: available, type, bytes, first, paletteBytes.
+using OnHeroImage = std::function<void(const std::vector<int>& available, int type, SharedBytes bytes, bool first, SharedBytes paletteBytes)>;
 
 // What a Hero fetch emits, on its way to the panel. A fetch that an error ends still answers for every type: a step that
 // waits for one would wait for ever. After an abort nothing more is told: the panel has moved on.

@@ -3,6 +3,7 @@
 #include <SDK/foobar2000.h>
 #include "album_art/ArtworkType.h"
 #include "album_art/FetchTickets.h"
+#include "album_art/HeroArtSet.h"
 
 JL_COMPONENT_BEGIN(album_art)
 
@@ -31,7 +32,6 @@ SharedBytes fetchArtwork(const metadb_handle_ptr& track, ArtworkType type, abort
 // The Hero view's fetch: one extractor for all the types, in the order of HeroArtSet.h's heroFetchInOrder, which says what
 // onImage gets. Each type is on its own: a check or a query that fails counts as missing and the rest go on. onImage runs on
 // the calling thread; after an abort it isn't called any more.
-using OnHeroImage = std::function<void(const std::vector<int>& available, int type, SharedBytes bytes, bool first, SharedBytes paletteBytes)>;
 void fetchHeroArt(const metadb_handle_ptr& track, ArtworkType layoutType, int keepType, bool includeOthers, abort_callback& abort,
                   const OnHeroImage& onImage);
 
