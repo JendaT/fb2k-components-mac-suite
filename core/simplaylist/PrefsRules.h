@@ -24,7 +24,7 @@
 
 JL_COMPONENT_BEGIN(simplaylist)
 
-// header_display_style's Inline value (ConfigHelper.h: 0 above tracks, 1 album art aligned, 2 inline, 3 under album art).
+// header_display_style's Inline value (ConfigKeys.h: 0 above tracks, 1 album art aligned, 2 inline, 3 under album art).
 inline constexpr int64_t kHeaderDisplayInline = 2;
 
 inline bool groupHeaderSpacingEnabled(int64_t headerDisplayStyle) {

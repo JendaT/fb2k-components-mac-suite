@@ -2,7 +2,7 @@
 //  AlbumArtistPresetTests.mm
 //  foo_simplaylist_mac
 //
-//  The built-in preset "Album artist - album / cover" (D356, P11-2; Core/GroupPreset.h, ConfigHelper.h's default
+//  The built-in preset "Album artist - album / cover" (D356, P11-2; core's GroupPresets.h, ConfigDefaults.h's default
 //  presets). As defined: header [%album artist% - ][%album%], the group pattern
 //  [%album%]|$if2($meta(album artist),$directory_path(%path%)) (D359, D368) on and in effect, sorting, group column and
 //  disc subgroup as "Artist - album / cover". Neither pattern holds a field core/simplaylist/PatternWarnings.h notes or a typo it
@@ -23,13 +23,7 @@
 //  fallback, so $meta(album artist) reads ALBUM ARTIST only), and %album artist% falling back to the artist, as the
 //  title formatting reference describes; the app runs foobar2000's own, so the real grouping is a check in the app.
 //
-//  Adding it once (addGroupPresetOnce, with the store's reads and writes faked): the flag set reads and writes nothing
-//  else, also after the user removed the preset; no stored list sets the flag only (the defaults hold it); a failed
-//  read, a list that can't be read in full and a failed save write nothing more and leave the flag unset; a stored list
-//  without it gets it at the end, the active index as it was, saved before the flag; one with a preset of that name is
-//  left as it is; an active index out of range is stored as 0, the one the readers took; fields of the stored list this
-//  build doesn't know stay; a flag write that fails after the save leaves the next launch to find the name, with no
-//  second copy. Run by Scripts/build.sh.
+//  Adding it to a stored list once is in core/simplaylist/tests/GroupPresetsTests.cpp. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/GroupPreset.mm src/Core/GroupCacheCodec.mm
 // TEST_DEPS: src/Core/GroupLists.mm ../../shared/mac/MacBridge.mm
@@ -40,6 +34,7 @@
 #include "simplaylist/DetectionCore.h"
 #import "../src/Core/GroupPreset.h"
 #import "TestHarness.h"
+#include "simplaylist/ConfigDefaults.h"
 #include "simplaylist/PatternWarnings.h"
 #include "../src/Core/CoreNames.h"
 #include "simplaylist/tests/FakeTrackSource.h"
@@ -51,24 +46,7 @@
 
 namespace {
 
-// getDefaultGroupPresetsJSON's text, read from ConfigHelper.h beside this file, as Tests/GroupPresetTests.mm reads it:
-// that header includes the SDK, so it can't be compiled here. Nil if it can't be found.
-NSString *defaultPresetsJSONText() {
-    NSString *here = [NSString stringWithUTF8String:__FILE__];
-    NSString *path = [[[here stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"../src/Core/ConfigHelper.h"]
-        stringByStandardizingPath];
-    NSString *header = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
-    NSRange function = [header rangeOfString:@"getDefaultGroupPresetsJSON()"];
-    if (function.location == NSNotFound) return nil;
-    NSRange rest = NSMakeRange(NSMaxRange(function), header.length - NSMaxRange(function));
-    NSRange open = [header rangeOfString:@"R\"JSON(" options:0 range:rest];
-    if (open.location == NSNotFound) return nil;
-    NSRange close = [header rangeOfString:@")JSON\""
-                                  options:0
-                                    range:NSMakeRange(NSMaxRange(open), header.length - NSMaxRange(open))];
-    if (close.location == NSNotFound) return nil;
-    return [header substringWithRange:NSMakeRange(NSMaxRange(open), close.location - NSMaxRange(open))];
-}
+NSString *defaultPresetsJSONText() { return @(simplaylist_config::getDefaultGroupPresetsJSON()); }
 
 GroupPreset *presetNamed(NSArray<GroupPreset *> *presets, NSString *name) {
     for (GroupPreset *preset in presets) {
@@ -239,79 +217,12 @@ GroupPreset *headerOnly(NSString *header) {
 
 using Groups = std::vector<std::string>;
 
-// ---------------------------------------------------------------- the store, faked
-
-struct FakeStore {
-    bool flag = false;
-    bool markWorks = true;
-    bool saveWorks = true;
-    simplaylist_config::ConfigRead read = simplaylist_config::ConfigRead::Missing;
-    std::string stored;
-    std::vector<std::string> calls;
-    NSArray<GroupPreset *> *saved = nil;
-    NSInteger savedIndex = -1;
-
-    GroupPresetAdditionIO io() {
-        GroupPresetAdditionIO io;
-        io.added = [this] {
-            calls.push_back("added");
-            return flag;
-        };
-        io.readStored = [this](std::string &json) {
-            calls.push_back("read");
-            json = read == simplaylist_config::ConfigRead::Value ? stored : std::string();
-            return read;
-        };
-        io.save = [this](NSArray<GroupPreset *> *presets, NSInteger index) {
-            calls.push_back("save");
-            if (!saveWorks) return false;
-            NSString *over = read == simplaylist_config::ConfigRead::Value ? @(stored.c_str()) : nil;
-            NSString *json = [GroupPreset presetsToJSON:presets activeIndex:index overJSON:over];
-            if (!json) return false;
-            saved = presets;
-            savedIndex = index;
-            stored = json.UTF8String;
-            read = simplaylist_config::ConfigRead::Value;
-            return true;
-        };
-        io.markAdded = [this] {
-            calls.push_back("mark");
-            if (markWorks) flag = true;
-            return markWorks;
-        };
-        return io;
-    }
-};
-
-std::string calls(const FakeStore &store) {
-    std::string out;
-    for (const std::string &call : store.calls) out += (out.empty() ? "" : " ") + call;
-    return out;
-}
-
-NSString *storedList(NSString *activeIndexJSON, NSArray<NSString *> *names) {
-    NSMutableArray *presets = [NSMutableArray array];
-    for (NSString *name in names) {
-        [presets addObject:[NSString stringWithFormat:@"{\"name\": \"%@\", \"header\": {\"pattern\": \"[%%album%%]\", "
-                                                      @"\"display\": \"text\"}, \"subgroups\": []}",
-                                                      name]];
-    }
-    return [NSString stringWithFormat:@"{\"presets\": [%@], \"active_index\": %@, \"later_field\": \"kept\"}",
-                                      [presets componentsJoinedByString:@", "], activeIndexJSON];
-}
-
-NSDictionary *rootOf(const std::string &json) {
-    NSData *data = [@(json.c_str()) dataUsingEncoding:NSUTF8StringEncoding];
-    id root = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-    return [root isKindOfClass:[NSDictionary class]] ? root : nil;
-}
-
 }  // namespace
 
 int main() {
     @autoreleasepool {
         NSString *defaults = defaultPresetsJSONText();
-        CHECK(defaults != nil, "the default presets found in ConfigHelper.h");
+        CHECK(defaults != nil, "the default presets found in ConfigDefaults.h");
         NSArray<GroupPreset *> *presets = defaults ? [GroupPreset presetsFromJSON:defaults] : @[];
         GroupPreset *preset = presetNamed(presets, GroupPresetAlbumArtistName);
         GroupPreset *artistAlbum = presetNamed(presets, @"Artist - album / cover");
@@ -477,122 +388,6 @@ int main() {
             };
             CHECK(groupsOf(preset, taggedSameTitle) == Groups({"A - Live"}),
                   "one album artist, two albums of one title side by side: they merge, the accepted trade-off");
-        }
-
-        g_context = "adding it once: the flag set";
-        {
-            FakeStore store;
-            store.flag = true;
-            store.read = simplaylist_config::ConfigRead::Value;
-            store.stored = storedList(@"0", @[@"Mine"]).UTF8String;
-            const std::string before = store.stored;
-            CHECK_EQ(addGroupPresetOnce(preset, store.io()), GroupPresetAdditionAlreadyAdded, "already added");
-            CHECK(calls(store) == "added" && store.stored == before, "nothing else read, nothing written");
-        }
-
-        g_context = "adding it once: no stored list";
-        {
-            FakeStore store;
-            CHECK_EQ(addGroupPresetOnce(preset, store.io()), GroupPresetAdditionInDefaults, "the defaults hold it");
-            CHECK(calls(store) == "added read mark" && store.flag && store.stored.empty(), "the flag only");
-            store.calls.clear();
-            CHECK_EQ(addGroupPresetOnce(preset, store.io()), GroupPresetAdditionAlreadyAdded, "and once");
-
-            FakeStore failing;
-            failing.markWorks = false;
-            CHECK_EQ(addGroupPresetOnce(preset, failing.io()), GroupPresetAdditionStopped, "a flag that doesn't take");
-            CHECK(!failing.flag, "stays unset, so the next launch goes again");
-        }
-
-        g_context = "adding it once: nothing decided on a failed or partial read";
-        {
-            FakeStore unreadable;
-            unreadable.read = simplaylist_config::ConfigRead::Unreadable;
-            CHECK_EQ(addGroupPresetOnce(preset, unreadable.io()), GroupPresetAdditionStopped, "a store that can't answer");
-            CHECK(calls(unreadable) == "added read" && !unreadable.flag, "nothing written, the flag unset");
-            for (const char *damaged : {"not json", "[1, 2]", "{\"presets\": []}", "{\"presets\": [{\"header\": {}}]}",
-                                        "{\"presets\": [{\"name\": \"A\"}, 7]}"}) {
-                FakeStore store;
-                store.read = simplaylist_config::ConfigRead::Value;
-                store.stored = damaged;
-                CHECK_EQ(addGroupPresetOnce(preset, store.io()), GroupPresetAdditionStopped, damaged);
-                CHECK(calls(store) == "added read" && store.stored == damaged && !store.flag, "left alone");
-            }
-        }
-
-        g_context = "adding it once: appended";
-        {
-            FakeStore store;
-            store.read = simplaylist_config::ConfigRead::Value;
-            store.stored = storedList(@"1", @[@"Artist - album / cover", @"Mine"]).UTF8String;
-            CHECK_EQ(addGroupPresetOnce(preset, store.io()), GroupPresetAdditionAppended, "appended");
-            CHECK(calls(store) == "added read save mark", "saved before the flag is set");
-            CHECK(store.saved.count == 3 && [store.saved[0].name isEqualToString:@"Artist - album / cover"] &&
-                      [store.saved[1].name isEqualToString:@"Mine"] && store.saved[2] == preset,
-                  "the stored presets in order, the new one last");
-            CHECK_EQ(store.savedIndex, 1, "the active index as it was: the active preset doesn't change");
-            NSDictionary *root = rootOf(store.stored);
-            CHECK([root[@"later_field"] isEqual:@"kept"], "a field this build doesn't know stays");
-            CHECK([root[@"active_index"] isEqual:@1] && [root[@"presets"] count] == 3, "as stored");
-            NSArray<GroupPreset *> *reloaded = [GroupPreset presetsFromJSON:@(store.stored.c_str())];
-            GroupPreset *added = presetNamed(reloaded, GroupPresetAlbumArtistName);
-            CHECK(added && [added.effectiveGroupingPattern isEqualToString:GroupPresetAlbumFolderGroupingPattern] &&
-                      [added.headerPattern isEqualToString:preset.headerPattern],
-                  "and reads back with its group pattern in effect");
-
-            // The user removes it: it never comes back.
-            NSMutableArray<GroupPreset *> *kept = [reloaded mutableCopy];
-            [kept removeObject:added];
-            store.stored = [GroupPreset presetsToJSON:kept activeIndex:1 overJSON:@(store.stored.c_str())].UTF8String;
-            const std::string removed = store.stored;
-            store.calls.clear();
-            CHECK_EQ(addGroupPresetOnce(preset, store.io()), GroupPresetAdditionAlreadyAdded, "removed, not added again");
-            CHECK(store.stored == removed && calls(store) == "added", "nothing written");
-        }
-
-        g_context = "adding it once: the name taken";
-        {
-            FakeStore store;
-            store.read = simplaylist_config::ConfigRead::Value;
-            store.stored = storedList(@"0", @[@"Mine", GroupPresetAlbumArtistName]).UTF8String;
-            const std::string before = store.stored;
-            CHECK_EQ(addGroupPresetOnce(preset, store.io()), GroupPresetAdditionNameTaken, "a preset of that name");
-            CHECK(calls(store) == "added read mark" && store.stored == before && store.flag,
-                  "left as it is, its own patterns kept; the flag set");
-        }
-
-        g_context = "adding it once: an active index out of range";
-        {
-            for (NSString *index in @[@"5", @"-1", @"\"x\""]) {
-                FakeStore store;
-                store.read = simplaylist_config::ConfigRead::Value;
-                store.stored = storedList(index, @[@"A", @"B"]).UTF8String;
-                CHECK_EQ(addGroupPresetOnce(preset, store.io()), GroupPresetAdditionAppended, index.UTF8String);
-                CHECK_EQ(store.savedIndex, 0, "stored as 0, the one the readers took, not the added one");
-            }
-        }
-
-        g_context = "adding it once: a failed save, a failed flag";
-        {
-            FakeStore store;
-            store.read = simplaylist_config::ConfigRead::Value;
-            store.stored = storedList(@"0", @[@"A"]).UTF8String;
-            store.saveWorks = false;
-            const std::string before = store.stored;
-            CHECK_EQ(addGroupPresetOnce(preset, store.io()), GroupPresetAdditionStopped, "the save didn't take");
-            CHECK(calls(store) == "added read save" && store.stored == before && !store.flag, "no flag without it");
-
-            FakeStore flagless;
-            flagless.read = simplaylist_config::ConfigRead::Value;
-            flagless.stored = storedList(@"0", @[@"A"]).UTF8String;
-            flagless.markWorks = false;
-            CHECK_EQ(addGroupPresetOnce(preset, flagless.io()), GroupPresetAdditionStopped, "saved, the flag didn't take");
-            CHECK([rootOf(flagless.stored)[@"presets"] count] == 2, "the list holds it");
-            flagless.markWorks = true;
-            flagless.calls.clear();
-            CHECK_EQ(addGroupPresetOnce(preset, flagless.io()), GroupPresetAdditionNameTaken,
-                     "the next launch finds the name");
-            CHECK([rootOf(flagless.stored)[@"presets"] count] == 2 && flagless.flag, "no second copy; the flag set");
         }
     }
     TEST_MAIN_END();

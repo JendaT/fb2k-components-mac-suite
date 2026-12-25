@@ -24,7 +24,7 @@ int main() {
     for (int64_t style : {int64_t(-1), int64_t(4), INT64_MAX, INT64_MIN}) {
         CHECK(!groupHeaderSpacingEnabled(style), "a value out of range");
     }
-    CHECK_EQ(kHeaderDisplayInline, 2, "Inline is 2 (ConfigHelper.h)");
+    CHECK_EQ(kHeaderDisplayInline, 2, "Inline is 2 (ConfigKeys.h)");
 
     g_context = "the group pattern";
     CHECK(!groupPatternCheckboxEnabled(false), "no header pattern: the box can't be ticked");

@@ -13,6 +13,7 @@
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/GroupPreset.h"
+#include "simplaylist/ConfigDefaults.h"
 #include "simplaylist/PrefsText.h"
 #include "../src/Core/CoreNames.h"
 #import "TestHarness.h"
@@ -26,21 +27,7 @@ static NSDictionary *rootOf(NSString *json) {
     return [root isKindOfClass:[NSDictionary class]] ? root : nil;
 }
 
-// getDefaultGroupPresetsJSON's text, read from ConfigHelper.h beside this file: that header includes the
-// SDK, so it can't be compiled here. Nil if it can't be found.
-static NSString *defaultPresetsJSONText(void) {
-    NSString *here = [NSString stringWithUTF8String:__FILE__];
-    NSString *path = [[[here stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"../src/Core/ConfigHelper.h"]
-        stringByStandardizingPath];
-    NSString *header = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
-    NSRange function = [header rangeOfString:@"getDefaultGroupPresetsJSON()"];
-    if (function.location == NSNotFound) return nil;
-    NSRange open = [header rangeOfString:@"R\"JSON(" options:0 range:NSMakeRange(NSMaxRange(function), header.length - NSMaxRange(function))];
-    if (open.location == NSNotFound) return nil;
-    NSRange close = [header rangeOfString:@")JSON\"" options:0 range:NSMakeRange(NSMaxRange(open), header.length - NSMaxRange(open))];
-    if (close.location == NSNotFound) return nil;
-    return [header substringWithRange:NSMakeRange(NSMaxRange(open), close.location - NSMaxRange(open))];
-}
+static NSString *defaultPresetsJSONText(void) { return @(simplaylist_config::getDefaultGroupPresetsJSON()); }
 
 static uint64_t fnv1a(NSString *text) {
     uint64_t hash = 0xcbf29ce484222325ULL;
@@ -612,7 +599,7 @@ int main(void) {
     {
         g_context = "the default presets: P8's two unchanged (P9-D9), then the album artist preset (D356)";
         NSString *defaults = defaultPresetsJSONText();
-        CHECK(defaults != nil, "found in ConfigHelper.h");
+        CHECK(defaults != nil, "found in ConfigDefaults.h");
         if (defaults) {
             // The literal's bytes, so any edit to it is seen here: before P11-2 they hashed to 0xa219e68b8fa42706,
             // before D359's group pattern to 0x709853fbc947ed3c, and before D368's to 0x0ef7b5184893e1e8.

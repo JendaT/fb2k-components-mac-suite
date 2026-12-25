@@ -2,8 +2,7 @@
 //  ConfigDefaults.h
 //  foo_simplaylist_mac
 //
-//  Default values of the config keys. Apart from ConfigHelper.h, which needs the SDK, so
-//  that code with no SDK can start from the same values (Core/SimPlaylistSettings.h).
+//  Default values of the config keys. SimPlaylistSettings.h starts from the same ones.
 //
 
 #pragma once
@@ -54,6 +53,86 @@ static const int64_t kDefaultSearchDisplayStyle = -1;  // the search view: -1, "
 static const int64_t kDefaultRadioDisplayStyle = 1;    // a source's radios: Rows
 static const int64_t kDefaultFinderOpenBehavior = 0;  // 0=replace (default fb2k), 1=append, 2=named
 static const char* const kDefaultFinderOpenTargetPlaylist = "Inbox";
+
+// Default group presets JSON. The first two are P8's, unchanged (P9-D9); the third shows the album artist and groups by
+// album and its album artist tag, or its folder without one (D356, P11-2, D359, D368; GroupPresets.h's
+// kAlbumArtistName), and goes into stored lists once.
+inline const char* getDefaultGroupPresetsJSON() {
+    return R"JSON({
+  "presets": [
+    {
+      "name": "Artist - album / cover",
+      "sorting_pattern": "%path_sort%",
+      "header": {
+        "pattern": "[$if2(%album artist%,%artist%) - ]['['%date%']' ][%album%]",
+        "display": "text"
+      },
+      "group_column": {
+        "pattern": "[%album%]",
+        "display": "front"
+      },
+      "subgroups": [
+        {
+          "pattern": "[Disc %discnumber%]",
+          "display": "text"
+        }
+      ]
+    },
+    {
+      "name": "Album",
+      "sorting_pattern": "%path_sort%",
+      "header": {
+        "pattern": "[%album%]",
+        "display": "text"
+      },
+      "group_column": {
+        "pattern": "[%album%]",
+        "display": "front"
+      },
+      "subgroups": [
+        {
+          "pattern": "[Disc %discnumber%]",
+          "display": "text"
+        }
+      ]
+    },
+    {
+      "name": "Album artist - album / cover",
+      "sorting_pattern": "%path_sort%",
+      "header": {
+        "pattern": "[%album artist% - ][%album%]",
+        "display": "text"
+      },
+      "grouping_pattern": "[%album%]|$if2($meta(album artist),$directory_path(%path%))",
+      "grouping_pattern_enabled": true,
+      "group_column": {
+        "pattern": "[%album%]",
+        "display": "front"
+      },
+      "subgroups": [
+        {
+          "pattern": "[Disc %discnumber%]",
+          "display": "text"
+        }
+      ]
+    }
+  ],
+  "active_index": 0
+})JSON";
+}
+
+// Default columns JSON
+inline const char* getDefaultColumnsJSON() {
+    return R"JSON({
+  "columns": [
+    {"id": "builtin.playing", "name": "Playing", "pattern": "", "width": 24, "alignment": "center"},
+    {"id": "builtin.tracknumber", "name": "#", "pattern": "%tracknumber%", "width": 32, "alignment": "right"},
+    {"id": "builtin.title", "name": "Title", "pattern": "%title%", "width": 250, "alignment": "left", "auto_resize": true},
+    {"id": "builtin.artist", "name": "Artist", "pattern": "%artist%", "width": 150, "alignment": "left", "auto_resize": true},
+    {"id": "builtin.duration", "name": "Duration", "pattern": "%length%", "width": 50, "alignment": "right"}
+  ]
+})JSON";
+}
 
 }  // namespace simplaylist_config
 JL_COMPONENT_END

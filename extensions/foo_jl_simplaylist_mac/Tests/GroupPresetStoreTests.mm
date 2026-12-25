@@ -6,8 +6,8 @@
 //  core/simplaylist/tests/fixtures/preset-store.txt, played over the stand-ins of Tests/FakeStoreSdk. A saved list is
 //  shown with its keys sorted, as their stored order says nothing.
 //
-// TEST_CFLAGS: -I@PROJECT@/Tests/FakeStoreSdk
-// TEST_DEPS: src/Core/GroupPreset.mm
+// TEST_CFLAGS: -I@PROJECT@/Tests/FakeStoreSdk -I@PROJECT@/Tests/FakeStoreSdk/foobar2000
+// TEST_DEPS: src/Core/GroupPreset.mm ../../core/simplaylist/fb2k/ConfigStore.cpp
 
 #import "../src/Core/GroupPresetStore.h"
 #include "StoreScriptRunner.h"
@@ -42,7 +42,7 @@ void perform(const Words &words) {
         host().note("saved " + yes([GroupPreset savePresets:g_presets activeIndex:std::stoi(words[1])]));
     } else if (what == "add-once") {
         static const char *const outcomes[] = {"already added", "in the defaults", "name taken", "appended", "stopped"};
-        host().note(outcomes[[GroupPreset addAlbumArtistPresetOnce]]);
+        host().note(outcomes[(int)[GroupPreset addAlbumArtistPresetOnce]]);
     } else {
         CHECK(false, what.c_str());
     }

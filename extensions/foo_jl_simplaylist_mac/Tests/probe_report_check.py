@@ -3580,17 +3580,17 @@ check("so the sweep's removal reads untouched under it", census_case(V1CACHE_SWE
 check("and a display_style write beside it still changed", census_case(lambda folder: (V1CACHE_SWEPT(folder), STYLE_ADDED(folder)),
                                                                        spl=REPO_SPL_ALLOW),
       "changed: spl:display_style (added) (SimPlaylist's own writes allowed: spl:v1cache (count 4 before, 0 after))")
-# The census's fixed names (probe_sandbox.sh's SPL_CENSUS_KEYS) are every key ConfigHelper.h names, and the few others it
+# The census's fixed names (probe_sandbox.sh's SPL_CENSUS_KEYS) are every key ConfigKeys.h names, and the few others it
 # says, so a key added there and not here reads as the "other" family, never unseen: this check fails first.
 with open(os.path.join(HERE, "..", "Scripts", "probe_sandbox.sh"), encoding="utf-8") as f:
     CENSUS_KEYS = re.search(r'readonly SPL_CENSUS_KEYS="([^"]*)"', f.read()).group(1).split()
-with open(os.path.join(HERE, "..", "src", "Core", "ConfigHelper.h"), encoding="utf-8") as f:
+with open(os.path.join(HERE, "..", "..", "..", "core", "simplaylist", "ConfigKeys.h"), encoding="utf-8") as f:
     HELPER_KEYS = [value for name, value in re.findall(r'static const char\* const (k\w+) = "([^"]+)";', f.read())
                    if name != "kPrefix"]
-# welcome_seen is ConfigHelper.h's since Z5; the census lists it after schema, where Z1 put it, so its lines keep their order.
+# welcome_seen is ConfigKeys.h's since Z5; the census lists it after schema, where Z1 put it, so its lines keep their order.
 CENSUS_EXTRAS = {"schema", "subgroup_height", "active_preset_index"}
-check_true("ConfigHelper.h names keys", len(HELPER_KEYS) >= 30)
-check("every key ConfigHelper.h names is a fixed name of the census", [k for k in HELPER_KEYS if k not in CENSUS_KEYS], [])
+check_true("ConfigKeys.h names keys", len(HELPER_KEYS) >= 30)
+check("every key ConfigKeys.h names is a fixed name of the census", [k for k in HELPER_KEYS if k not in CENSUS_KEYS], [])
 check("and the census names no other but its extras", [k for k in CENSUS_KEYS if k not in HELPER_KEYS and k not in CENSUS_EXTRAS], [])
 check("each once", len(CENSUS_KEYS), len(set(CENSUS_KEYS)))
 check_true("no fixed name falls in a family", not any(k.startswith(("scroll_anchor.", "group_cache.")) for k in CENSUS_KEYS))

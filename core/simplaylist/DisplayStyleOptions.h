@@ -123,8 +123,7 @@ constexpr RightClickMenu rightClickMenu(int64_t displayStyle, bool playlistIsAct
     return displayStyle == kDisplayStyleList ? RightClickMenu::None : RightClickMenu::DisplayStyle;
 }
 
-// The key of a write, which the loader maps to its config key (storeDisplayStyleKeyWrite; Core/ConfigHelper.h needs the
-// SDK).
+// The key of a write, which SettingsReader.h's configKeyOf maps to its config key.
 enum class DisplayStyleKey {
     DisplayStyle,      // display_style
     HeaderStyle,       // header_display_style, the key Preferences' Header Display writes

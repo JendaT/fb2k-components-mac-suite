@@ -52,7 +52,7 @@ CGFloat sumOf(NSArray<ColumnDefinition *> *columns) {
     return sum;
 }
 
-// The default layout, as getDefaultColumnsJSON() in Core/ConfigHelper.h has it: that header includes the SDK.
+// The default layout, as getDefaultColumnsJSON() in ConfigDefaults.h has it.
 NSArray<ColumnDefinition *> *defaultLayout() {
     NSString *json = @"{\"columns\": ["
                       "{\"id\": \"builtin.playing\", \"name\": \"Playing\", \"pattern\": \"\", \"width\": 24, \"alignment\": \"center\"},"

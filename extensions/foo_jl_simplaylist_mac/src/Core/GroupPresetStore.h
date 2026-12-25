@@ -2,19 +2,8 @@
 //  GroupPresetStore.h
 //  foo_simplaylist_mac
 //
-//  The config-backed half of GroupPreset.
-//
-//  GroupPreset itself is a pure model + JSON codec with no dependency on the
-//  foobar2000 SDK, which is what lets Tests/GroupPresetTests.mm compile and run
-//  it standalone under clang. Everything that reads or writes the config store
-//  lives here instead, so that dependency stays out of the pure file.
-//
-//  The separation has to be at file scope. simplaylist_config's accessors are
-//  `inline` in ConfigHelper.h, so the SDK dependency is compile-time, not
-//  link-time: a link-time stub cannot replace them, and a fake SDK header on
-//  -I cannot shadow the real one either, because the include is a quoted
-//  relative path resolved against the including file. Moving the callers out is
-//  the only route.
+//  The config-backed half of GroupPreset, over core's presets::Store (core/simplaylist/GroupPresets.h). Apart from it, so
+//  that Tests/GroupPresetTests.mm links GroupPreset.mm with no foobar2000 SDK.
 //
 
 #pragma once
@@ -25,8 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface GroupPreset (Store)
 
-// Preset list, from persisted config with a fallback chain: stored JSON, then
-// the compiled-in default JSON, then a single hardcoded Album preset.
+// Preset list, from persisted config, or the compiled-in default JSON.
 + (NSArray<GroupPreset *> *)defaultPresets;
 
 // Active preset index, read from the same persisted JSON as +defaultPresets.
@@ -47,9 +35,9 @@ NS_ASSUME_NONNULL_BEGIN
 + (BOOL)savePresets:(NSArray<GroupPreset *> *)presets activeIndex:(NSInteger)index;
 
 // Adds the default presets' "Album artist - album / cover" (GroupPresetAlbumArtistName) to the stored list once, by the
-// flag kAlbumArtistPresetAdded (addGroupPresetOnce in GroupPreset.h says when). At on_init, before a panel or the
+// flag kAlbumArtistPresetAdded (presets::addOnce says when, and what each outcome is). At on_init, before a panel or the
 // preferences page reads the list: opening the page still writes nothing (P9-D8). The console says when it appends.
-+ (GroupPresetAddition)addAlbumArtistPresetOnce;
++ (presets::Addition)addAlbumArtistPresetOnce;
 
 @end
 

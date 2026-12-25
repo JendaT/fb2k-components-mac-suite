@@ -6,7 +6,7 @@
 //  console: core/simplaylist/tests/fixtures/column-store.txt, played over the stand-ins of Tests/FakeStoreSdk. The rules
 //  themselves are ColumnMigrationTests.mm's.
 //
-// TEST_CFLAGS: -I@PROJECT@/Tests/FakeStoreSdk
+// TEST_CFLAGS: -I@PROJECT@/Tests/FakeStoreSdk -I@PROJECT@/Tests/FakeStoreSdk/foobar2000
 // TEST_DEPS: src/Core/ColumnDefinition.mm src/Core/ColumnMigration.mm
 
 #import "../src/Core/ColumnDefinitionStore.h"
