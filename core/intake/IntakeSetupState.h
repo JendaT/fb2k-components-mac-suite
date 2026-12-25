@@ -19,6 +19,7 @@
 #pragma once
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 #include <optional>
 #include <string>
@@ -62,6 +63,7 @@ struct RulesCardInput {
     FileProbe rulesFound = FileProbe::Unknown;  // <rules_dir>/income.yaml, while no CLI is chosen
     MapsPresence maps;
     std::string home;                     // for the default rules folder
+    path::Style style = path::kNative;    // how `home` is written
 };
 
 enum class RulesCardKind {
@@ -104,7 +106,7 @@ RulesCardState rulesCardState(const RulesCardInput &input);
 // `noRulesPath` (the E_NO_RULES path of rows 9, 10 and 13, from the CLI's
 // own config; pass "" otherwise), else <home>/.config/intake/rules.
 std::string setupRulesFolderDefault(const std::string &savedRulesDir, const std::string &noRulesPath,
-                                    const std::string &home);
+                                    const std::string &home, path::Style style = path::kNative);
 
 // Accessibility labels of the card's buttons.
 inline constexpr const char *kSetUpButtonLabel = "Intake Set Up";

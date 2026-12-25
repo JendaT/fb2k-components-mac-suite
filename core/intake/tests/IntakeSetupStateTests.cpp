@@ -45,6 +45,7 @@ RulesCardInput base() {
     in.savedRulesDir = kRules;
     in.maps = {true, true, true};
     in.home = kHome;
+    in.style = kPosix;
     return in;
 }
 
@@ -297,10 +298,12 @@ static void testLoadedRows() {
 
 static void testDefaultFolder() {
     g_context = "default-folder";
-    CHECK(setupRulesFolderDefault(kRules, "/a", kHome) == kRules, "the saved folder first");
-    CHECK(setupRulesFolderDefault("", "/a", kHome) == "/a", "then the CLI's");
-    CHECK(setupRulesFolderDefault("", "", kHome) == kDefault, "then ~/.config/intake/rules");
-    CHECK(setupRulesFolderDefault("", "", "").empty(), "no home: nothing");
+    CHECK(setupRulesFolderDefault(kRules, "/a", kHome, kPosix) == kRules, "the saved folder first");
+    CHECK(setupRulesFolderDefault("", "/a", kHome, kPosix) == "/a", "then the CLI's");
+    CHECK(setupRulesFolderDefault("", "", kHome, kPosix) == kDefault, "then ~/.config/intake/rules");
+    CHECK(setupRulesFolderDefault("", "", "", kPosix).empty(), "no home: nothing");
+    CHECK(setupRulesFolderDefault("", "", "C:\\Users\\x", kWindows) == "C:\\Users\\x\\.config\\intake\\rules",
+          "in Windows' spelling");
     CHECK(std::string(kSetUpButtonLabel) == "Intake Set Up" && std::string(kBuildMapsButtonLabel) == "Intake Build Maps" &&
               std::string(kShowRulesButtonLabel) == "Intake Show rules in Finder",
           "the accessibility labels");
