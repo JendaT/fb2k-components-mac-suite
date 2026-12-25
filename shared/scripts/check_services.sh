@@ -54,11 +54,69 @@ if [ -z "$FOUND" ]; then
     exit 1
 fi
 
+# The lines of demangled symbols that name the core. A component's own function may take the core's types: its name is the
+# component's, so its parameter list doesn't count. Core types in template arguments do, function types among them: the
+# loader would merge such a symbol with another component's. So a "(...)" is left out only outside "<...>", and not after a
+# space: there it holds the name of a function that returns a function pointer, "void (*name(int))(char)". A line whose
+# brackets don't pair up, as with a comparison in a template argument, counts with all it has.
+core_names() {
+    awk '
+        function is_core(text) { return text ~ /(^|[^A-Za-z0-9_:])jl::/ }
+        !is_core($0) { next }
+        {
+            name = ""; angles = 0; parens = 0; groups = 0; paired = 1
+            for (i = 1; i <= length($0); i++) {
+                c = substr($0, i, 1)
+                if (c == "o" && substr($0, i - 1, 1) !~ /[A-Za-z0-9_]/ &&
+                    match(substr($0, i), /^operator(<=>|<<=|>>=|->\*|<<|>>|<=|>=|->|<|>)/)) {
+                    if (!parens) name = name "operator"
+                    i += RLENGTH - 1
+                    continue
+                }
+                if (!angles && c == "(") {
+                    if (!parens && substr($0, i - 1, 1) == " ") groups++
+                    else parens++
+                } else if (!angles && c == ")") {
+                    if (parens) { parens--; continue }
+                    if (--groups < 0) { paired = 0; break }
+                }
+                if (parens) continue
+                if (c == "<") angles++
+                if (c == ">" && --angles < 0) { paired = 0; break }
+                name = name c
+            }
+            if (!paired || angles || parens || groups || is_core(name)) print
+        }'
+}
+
+# Controls: the names the check has to tell apart.
+REFUSED='T jl::text::lower(char)
+T vtable for jl::Lane
+T guard variable for jl::router::names()::all
+T Callbacks<void (jl::Event const&)>::n() const
+T bool operator< <jl::Event>(Box<jl::Event> const&, int)
+T Queue<jl::Event>::operator->() const
+T std::enable_if<(1) > (0), jl::Event>::type made<int>(int)
+T jl::Event made<int>(int)
+T void (*jl::handler(int))(char)
+T void (*&List<void (*)(jl::Event const&)>::add(int))(char)
+T int (Row::*Box<jl::Event>::member(int))(char)'
+ALLOWED='T open(jl::Event const&)
+T (anonymous namespace)::Panel::open(std::vector<jl::Event> const&, void (*)(jl::Event)) const
+T operator<(Row const&, jl::Event const&)
+T Row::operator->*(jl::Event const&)
+T Box<int>::add(Callbacks<void (jl::Event)> const&)
+T open(jl::Event const&)::count
+T void (*handler(jl::Event const&))(jl::Event const&)
+T my_jl::open(int)
+T Panel::jl::open(int)'
+if [ "$(echo "$REFUSED" | core_names)" != "$REFUSED" ] || [ -n "$(echo "$ALLOWED" | core_names)" ]; then
+    echo "ERROR: check_services.sh doesn't tell the core's names from a component's" >&2
+    exit 2
+fi
+
 FAILED=0
-# A component's own function may take the core's types: its name is the component's, so parameter lists don't count. Core
-# types in template arguments do: the loader would merge such a symbol with another component's.
-EXPORTED="$(nm -gU "$BINARY" | c++filt | awk '{ name = $0; while (gsub(/\([^()]*\)/, "", name)) {} }
-    name ~ /(^|[^A-Za-z0-9_:])jl::/')"
+EXPORTED="$(nm -gU "$BINARY" | c++filt | core_names)"
 if [ -n "$EXPORTED" ]; then
     echo "FAIL $COMPONENT exports names of the shared core:"
     echo "$EXPORTED" | head -20
