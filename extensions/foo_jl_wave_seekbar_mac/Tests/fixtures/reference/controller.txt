@@ -1,0 +1,392 @@
+== tracks and waveforms
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 6, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+appeared, nothing plays: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+before the main thread's turn: no checks
+  service: waveform of One.flac
+new track: 60.00 s at 0.00000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+another track's waveform: 60.00 s at 0.00000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+no track's waveform: 60.00 s at 0.00000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+its waveform: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+seek to 15 s: 60.00 s at 0.25000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+time 30 s: 60.00 s at 0.50000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: waveform of Two.flac
+the next track: 90.50 s at 0.00000, tag 0.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+the scan failed: 90.50 s at 0.00000, tag 0.00, playing, waveform 0.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+came after all: 90.50 s at 0.00000, tag 0.00, playing, waveform 90.5, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+an empty one: 90.50 s at 0.00000, tag 0.00, playing, waveform 0.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+no track: 0.00 s at 0.00000, tag 0.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog off, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+seek without a length: 0.00 s at 0.00000, tag 0.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: waveform of One.flac
+a track without info: 0.00 s at 0.00000, tag 0.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: all cancelled
+stop: 0.00 s at 0.00000, tag 0.00, analyzing, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+late, after the stop: 0.00 s at 0.00000, tag 0.00, analyzing, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: waveform of One.flac
+a cached one: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog on, redraws 3, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: all cancelled
+stop: 0.00 s at 0.00000, tag 128.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+== fine detail
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 6, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: waveform of One.flac
+  service: waveform of One.flac
+new track: 60.00 s at 0.00000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 3, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+another track's detail: 60.00 s at 0.00000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+none: 60.00 s at 0.00000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: detail of One.flac
+its waveform: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+its detail: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail yes, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+the waveform again: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail yes, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+switched off: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 3, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+comes when it is off: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+  service: detail of One.flac
+on again: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+without zoom: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: waveform of Two.flac
+the next track: 90.50 s at 0.00000, tag 0.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+settings without a waveform: 90.50 s at 0.00000, tag 0.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+the detail first: 90.50 s at 0.00000, tag 0.00, playing, waveform 90.5, detail yes, grid 0.00, checks on, watchdog off, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: all cancelled
+stop: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 3, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+== beat grids
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 6, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: waveform of One.flac
+  service: waveform of One.flac
+a waveform, no grid wanted: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 4, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+  grids: asked for One.flac, urgent
+  console: [WaveSeek] Beat grid: asked BPM Analyzer for this track
+wanted: not analysed: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+queued: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+analysing: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+another track's is ready: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+no track's: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  console: [WaveSeek] Beat grid: 128.00 BPM, 3 bars, 1 grid(s)
+ready: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 128.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  console: [WaveSeek] Beat grid: 128.00 BPM, 3 bars, 1 grid(s)
+analysed again: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 128.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  console: [WaveSeek] Beat grid: 128.01 BPM, 3 bars, 1 grid(s)
+analysed again: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 128.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  console: [WaveSeek] Beat grid: 100.00 BPM, 3 bars, 1 grid(s)
+analysed again: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 100.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  console: [WaveSeek] Beat grid: 174.13 BPM, 3 bars, 1 grid(s)
+analysed again: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 174.12, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  console: [WaveSeek] Beat grid: 0.50 BPM, 3 bars, 1 grid(s)
+analysed again: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.50, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  console: [WaveSeek] Beat grid: 1234.57 BPM, 3 bars, 1 grid(s)
+analysed again: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 1234.57, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  console: [WaveSeek] Beat grid: 1234.57 BPM, 3 bars, 2 grid(s)
+with sections: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 1234.57, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+settings change with a grid: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 1234.57, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+not wanted any more: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+ready, not wanted: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP in the chain
+  output buffer: mixer on, 150 ms
+  console: [WaveSeek] Beat grid: 1234.57 BPM, 3 bars, 2 grid(s)
+the mixer wants it: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 1234.57, checks on, watchdog off, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 150 ms
+so does a synced effect: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 1234.57, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: waveform of Two.flac
+the next track: 90.50 s at 0.00000, tag 0.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+its grid before its waveform: 90.50 s at 0.00000, tag 0.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  console: [WaveSeek] Beat grid: none for this track (no steady beat, or analysis failed)
+none there: 90.50 s at 0.00000, tag 0.00, playing, waveform 90.5, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+ready, but not given: 90.50 s at 0.00000, tag 0.00, playing, waveform 90.5, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  console: [WaveSeek] Beat grid: 1234.57 BPM, 3 bars, 2 grid(s)
+given: 90.50 s at 0.00000, tag 0.00, playing, waveform 90.5, detail no, grid 1234.57, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: all cancelled
+stop: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+ready after the stop: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+grid listeners left: 0
+== without BPM Analyzer
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 6, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: waveform of One.flac
+wanted, but not installed: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 3, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+== position checks
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+  service: waveform of One.flac
+loaded: 60.00 s at 0.20000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 9, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: waveform of One.flac
+appeared while playing: 60.00 s at 0.20000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+its waveform: 60.00 s at 0.20000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+a check, too little moved: 60.00 s at 0.20000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+a check: 60.00 s at 0.21667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+the next second: 60.00 s at 0.23333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 3, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+hidden: the checks stop: 60.00 s at 0.23333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+hidden: 60.00 s at 0.23333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+its parent hidden: 60.00 s at 0.23333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+shown again: 60.00 s at 0.26667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+the picture at 0.200 0.300 400.000 80.000
+after layout at 0 0 300 60
+taken out of the window: 60.00 s at 0.26667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks off, watchdog off, redraws 4, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+without a window: 60.00 s at 0.26667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+paused, not said yet: 60.00 s at 0.26667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+paused: 60.00 s at 0.26667, tag 128.00, waveform 60.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+goes on: 60.00 s at 0.26667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+a check: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+the player fails: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+the player fails: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+not playing: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+disappears: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+once more: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+and is back: no checks: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+paused: 60.00 s at 0.28333, tag 128.00, waveform 60.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+goes on: checks: 60.00 s at 0.28333, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: all cancelled
+stop: 0.00 s at 0.00000, tag 128.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+nothing to check: 0.00 s at 0.00000, tag 128.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+== joining
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+  service: waveform of One.flac
+loaded: 60.00 s at 0.10000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 9, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+paused when it came: the checks run idle: 60.00 s at 0.10000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+goes on: 60.00 s at 0.10000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 6, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+the player fails at first: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: waveform of One.flac
+appears again: 60.00 s at 0.11667, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 3, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: waveform of One.flac
+and again, still without a waveform: 60.00 s at 0.11667, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+with one: 60.00 s at 0.11667, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+  service: waveform of Two.flac
+loaded: 0.00 s at 0.00000, tag 0.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 10, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 6, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+== the watchdog
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 6, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: waveform of One.flac
+new track: 60.00 s at 0.00000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+the watchdog waits 30 s
+time is up, the scan runs: 60.00 s at 0.00000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+time is up, the scan runs: 60.00 s at 0.00000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+time is up, the scan runs: 60.00 s at 0.00000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: waveform of One.flac
+  console: [WaveSeek] Analysis timed out, re-requesting waveform
+time is up: asks again: 60.00 s at 0.00000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  console: [WaveSeek] Analysis timed out, giving up on this track
+time is up: gives up: 60.00 s at 0.00000, tag 128.00, playing, waveform 0.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+late: 60.00 s at 0.00000, tag 128.00, playing, waveform 60.0, detail no, grid 0.00, checks on, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: waveform of Two.flac
+the next track: 90.50 s at 0.00000, tag 0.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: waveform of Two.flac
+  console: [WaveSeek] Analysis timed out, re-requesting waveform
+has its own retry: 90.50 s at 0.00000, tag 0.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: all cancelled
+stop: 0.00 s at 0.00000, tag 0.00, analyzing, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+no track has none: 0.00 s at 0.00000, tag 0.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog off, redraws 2, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: waveform of One.flac
+  service: all cancelled
+appears after a stop: 0.00 s at 0.00000, tag 128.00, analyzing, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 4, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+== the settings
+  loop DSP in the chain
+  output buffer: mixer on, 100 ms
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 6, look NSAppearanceNameDarkAqua, glass below1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP in the chain
+  output buffer: mixer on, 100 ms
+colour mode 1: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 3, look NSAppearanceNameAqua, glass below1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP in the chain
+  output buffer: mixer on, 100 ms
+colour mode 0: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 1, look foobar2000's, glass below1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP in the chain
+  output buffer: mixer on, 100 ms
+colour mode 2: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 3, look NSAppearanceNameDarkAqua, glass below1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP in the chain
+  output buffer: mixer on, 100 ms
+colour mode 7: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 1, look foobar2000's, glass below1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP in the chain
+  output buffer: mixer on, 100 ms
+colour mode 1: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 3, look NSAppearanceNameAqua, glass below1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP in the chain
+  output buffer: mixer on, 100 ms
+colour mode -1: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 1, look foobar2000's, glass below1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP in the chain
+  output buffer: mixer on, 100 ms
+nothing new: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 1, look foobar2000's, glass below1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP in the chain
+  output buffer: mixer on, 100 ms
+no glass: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP in the chain
+  output buffer: mixer on, 100 ms
+glass, a buffer beyond 32 bits: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 1, look foobar2000's, glass below1, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+== locked sizes
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 6, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  menu at 20 30: [Lock Width] [Lock Height] | [Preferences...]
+  console: [WaveSeek] Context menu requested
+menu, item 0: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 1, look foobar2000's, glass none, h>=40@1000 w=500@1000 w>=100@1000, locks 1/500/312500 -1/-1/-1
+  menu at 20 30: [x Lock Width] [Lock Height] | [Preferences...]
+  console: [WaveSeek] Context menu requested
+menu, item 1: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h=40@1000 h>=40@1000 w=500@1000 w>=100@1000, locks 1/500/312500 1/40/40000
+  menu at 20 30: [x Lock Width] [x Lock Height] | [Preferences...]
+  console: [WaveSeek] Context menu requested
+menu, item -1: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h=40@1000 h>=40@1000 w=500@1000 w>=100@1000, locks 1/500/312500 1/40/40000
+another resolution: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 1, look foobar2000's, glass none, h=80@1000 h>=40@1000 w=250@1000 w>=100@1000, locks 1/500/312500 1/40/40000
+another display: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 1, look foobar2000's, glass none, h=40@1000 h>=40@1000 w=1000@1000 w>=100@1000, locks 1/500/312500 1/40/40000
+in another window: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 1, look foobar2000's, glass none, h=40@1000 h>=40@1000 w=500@1000 w>=100@1000, locks 1/500/312500 1/40/40000
+the old window's display: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h=40@1000 h>=40@1000 w=500@1000 w>=100@1000, locks 1/500/312500 1/40/40000
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+no longer following: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 2, look foobar2000's, glass none, h=40@1000 h>=40@1000 w=500@1000 w>=100@1000, locks 1/500/312500 1/40/40000
+  menu at 20 30: [x Lock Width] [x Lock Height] | [Preferences...]
+  console: [WaveSeek] Context menu requested
+menu, item 0: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 1, look foobar2000's, glass none, h=40@1000 h>=40@1000 w>=100@1000, locks 0/500/312500 1/40/40000
+  menu at 20 30: [Lock Width] [x Lock Height] | [Preferences...]
+  console: [WaveSeek] Context menu requested
+menu, item 0: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 1, look foobar2000's, glass none, h=40@1000 h>=40@1000 w=333.7@1000 w>=100@1000, locks 1/333/333700 1/40/40000
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+following again: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 3, look foobar2000's, glass none, h=40@1000 h>=40@1000 w=334@1000 w>=100@1000, locks 1/333/333700 1/40/40000
+  menu at 20 30: [x Lock Width] [x Lock Height] | [Preferences...]
+  console: [WaveSeek] Context menu requested
+menu, item 1: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w=334@1000 w>=100@1000, locks 1/333/333700 0/40/40000
+  menu at 20 30: [x Lock Width] [Lock Height] | [Preferences...]
+  console: [WaveSeek] Context menu requested
+menu, item 1: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h=40@1000 h>=40@1000 w=334@1000 w>=100@1000, locks 1/333/333700 1/40/0
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+without a screen: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 3, look foobar2000's, glass none, h=40@1000 h>=40@1000 w=333@1000 w>=100@1000, locks 1/333/333700 1/40/0
+== locks stored before
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 6, look foobar2000's, glass none, h>=40@1000 w=640@1000 w>=100@1000, locks 1/640/400000 1/39/-1
+  menu at 20 30: [x Lock Width] [Lock Height] | [Preferences...]
+  console: [WaveSeek] Context menu requested
+menu, item -1: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h>=40@1000 w=640@1000 w>=100@1000, locks 1/640/400000 1/39/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 6, look foobar2000's, glass none, h=40@1000 h>=40@1000 w=640@1000 w>=100@1000, locks 1/640/400000 1/60/100
+  menu at 20 30: [x Lock Width] [x Lock Height] | [Preferences...]
+  console: [WaveSeek] Context menu requested
+menu, item -1: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none, h=40@1000 h>=40@1000 w=640@1000 w>=100@1000, locks 1/640/400000 1/60/100
+in the shell: bar
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+  console: [WaveSeek] JL Shell slot: bar (compact)
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 7, look foobar2000's, glass none,, locks 1/640/400000 1/60/100
+corner 0, clips 0
+  menu at 20 30: [Preferences...]
+  console: [WaveSeek] Context menu requested
+menu, item -1: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none,, locks 1/640/400000 1/60/100
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+settings changed: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 2, look foobar2000's, glass none,, locks 1/640/400000 1/60/100
+appeared: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none,, locks 1/640/400000 1/60/100
+in the shell: top
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+  console: [WaveSeek] JL Shell slot: top (large)
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 9, look foobar2000's, glass none,, locks 1/640/400000 1/60/100
+corner 0, clips 0
+  menu at 20 30: [Preferences...]
+  console: [WaveSeek] Context menu requested
+menu, item -1: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none,, locks 1/640/400000 1/60/100
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+settings changed: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 2, look foobar2000's, glass none,, locks 1/640/400000 1/60/100
+appeared: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none,, locks 1/640/400000 1/60/100
+in the shell: pane
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+  console: [WaveSeek] JL Shell slot: other
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 9, look foobar2000's, glass none,, locks 1/640/400000 1/60/100
+corner 0, clips 0
+  menu at 20 30: [Preferences...]
+  console: [WaveSeek] Context menu requested
+menu, item -1: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none,, locks 1/640/400000 1/60/100
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+settings changed: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 2, look foobar2000's, glass none,, locks 1/640/400000 1/60/100
+appeared: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none,, locks 1/640/400000 1/60/100
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 8, look NSAppearanceNameDarkAqua, glass below1, h=40@1000 h>=40@1000 w=640@1000 w>=100@1000, locks 1/640/400000 1/60/100
+corner 6, clips 1
+== what is asked of foobar2000
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+  service: waveform of One.flac
+loaded: 60.00 s at 0.10000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 9, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  player: seek 11.000
+a step forward: 60.00 s at 0.10000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  console: Error: [WaveSeek] Seek error: no output
+the player fails: 60.00 s at 0.10000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  console: Error: [WaveSeek] Unknown seek error
+the player fails: 60.00 s at 0.10000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+position asked: nan
+position asked: 6
+position asked: nan
+  menu at 20 30: [Lock Width] [Lock Height] | [Preferences...]
+  preferences: ABCD1234-5678-9ABC-DEF0-123456789ABC
+  to the front: foobar2000 preferences
+  foobar2000 comes forward
+  console: [WaveSeek] Context menu requested
+menu, item 3: 60.00 s at 0.10000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  menu at 20 30: [Lock Width] [Lock Height] | [Preferences...]
+  to the front: foobar2000 preferences
+  foobar2000 comes forward
+  console: [WaveSeek] Context menu requested
+  console: Error: [WaveSeek] Failed to open preferences
+menu, item 3: 60.00 s at 0.10000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+  console: [WaveSeek] JL Shell slot: other
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 7, look foobar2000's, glass none,, locks -1/-1/-1 -1/-1/-1
+  menu at 20 30: [Preferences...]
+  foobar2000 comes forward
+  console: [WaveSeek] Context menu requested
+  console: Error: [WaveSeek] Failed to open preferences
+menu, item 0: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 0, look foobar2000's, glass none,, locks -1/-1/-1 -1/-1/-1
+== the end
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 6, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  loop DSP out of the chain
+  output buffer: mixer off, 100 ms
+loaded: 0.00 s at 0.00000, tag 0.00, waveform 0.0, detail no, grid 0.00, checks off, watchdog off, redraws 6, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+  service: waveform of One.flac
+  service: waveform of One.flac
+first: 60.00 s at 0.00000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 4, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+second: 60.00 s at 0.00000, tag 128.00, playing, analyzing, waveform 0.0, detail no, grid 0.00, checks on, watchdog on, redraws 0, look foobar2000's, glass none, h>=40@1000 w>=100@1000, locks -1/-1/-1 -1/-1/-1
+listeners: 2 waveform, 2 detail, 2 grid
+  loop DSP: let go
+  loop DSP: let go
+  loop DSP: let go
+  loop DSP: let go
+gone; listeners: 0 waveform, 0 detail, 0 grid; checks off, watchdog off

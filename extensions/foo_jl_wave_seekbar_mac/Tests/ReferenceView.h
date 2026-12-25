@@ -31,6 +31,7 @@ struct StandingClock final : jl::Clock {
 };
 
 // The loop DSP isn't in the playback chain
+[[maybe_unused]] static void (*g_deckLetGo)() = nullptr;     // told when a seekbar no longer asks for a reserve
 namespace jl::wave_seekbar::beatloop {
 bool running() { return false; }
 uint64_t armSeek(double, const LoopAction *, double) { return 0; }
@@ -41,7 +42,7 @@ double playedSinceSeek() { return NAN; }
 void releaseClock() {}
 void setLowLatency(const void *, bool) {}
 void setReserve(const void *, double, double) {}
-void clearReserve(const void *) {}
+void clearReserve(const void *) { if (g_deckLetGo) g_deckLetGo(); }
 int outputBufferMs() { return 0; }
 }
 
