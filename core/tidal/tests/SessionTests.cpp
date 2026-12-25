@@ -38,6 +38,16 @@ TEST(limits) {
     CHECK(!session(kTokenRefreshBuffer + 0.001).needsRefresh(now));
 }
 
+// WallTime ends after some 292,000 years; a longer lifetime must not wrap into the past.
+TEST(absurdLifetime) {
+    for (const double seconds : {1e13, 1e17, 1e30}) {
+        CHECK(session(seconds).isValid(now));
+        CHECK(!session(seconds).needsRefresh(now));
+    }
+    CHECK(session(1e17).expiry == session(1e30).expiry);
+    CHECK(session(-1e30).isExpired(now));
+}
+
 TEST(emptyToken) {
     Session s = session(3600);
     s.accessToken.clear();

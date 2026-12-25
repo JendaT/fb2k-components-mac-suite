@@ -134,6 +134,12 @@ static bool isScheme(std::string_view s) {
     });
 }
 
+// NSURLComponents escapes each "%" of a part again if anything else in that part needs escaping. NSURL doesn't, and
+// `cleaned` comes from its rules.
+static std::string escapedLikeComponents(std::string_view raw, const std::string &cleaned) {
+    return raw == cleaned ? cleaned : url::encode(raw, url::Allowed::Fragment);
+}
+
 PastedCode parsePastedCode(std::string_view text, const PkceState *pending, WallTime now) {
     std::string s(trimPasted(text));
     if (s.empty()) return {PastedCodeStatus::Empty, {}};
@@ -155,7 +161,7 @@ PastedCode parsePastedCode(std::string_view text, const PkceState *pending, Wall
     if (!containsText(s, "://") && !headIsAddress) {
         query = s.substr(std::min(s.find_first_not_of("?&"), s.size()));
     } else {
-        const std::string address = containsText(s, "://") ? s : "https://" + s;
+        std::string address = containsText(s, "://") ? s : "https://" + s;
         // NSURLComponents reads an address whose first name ends in one of these as a path, and one with a scheme of other
         // characters not at all.
         const std::size_t end = address.find_first_of(":/?#[]@");
@@ -165,11 +171,15 @@ PastedCode parsePastedCode(std::string_view text, const PkceState *pending, Wall
         if (address[end] == ':' && !isScheme(std::string_view(address).substr(0, end))) return {PastedCodeStatus::MissingCode, {}};
         auto parts = url::splitLikeNSURL(address);
         // Spaces or other stray characters: escape them and retry once.
-        if (!parts) parts = url::splitLikeNSURL(url::encode(address, url::Allowed::Fragment));
+        if (!parts) {
+            address = url::encode(address, url::Allowed::Fragment);
+            parts = url::splitLikeNSURL(address);
+        }
         if (!parts) return {PastedCodeStatus::MissingCode, {}};
         if (!isTidalHost(parts->host)) return {PastedCodeStatus::WrongHost, {}};
-        query = parts->query;
-        fragment = parts->fragment;
+        const std::string_view whole = address, beforeFragment = whole.substr(0, whole.find('#'));
+        if (parts->hasFragment) fragment = escapedLikeComponents(whole.substr(beforeFragment.size() + 1), parts->fragment);
+        if (parts->hasQuery) query = escapedLikeComponents(beforeFragment.substr(beforeFragment.find('?') + 1), parts->query);
     }
 
     std::string code = codeFromQuery(query);

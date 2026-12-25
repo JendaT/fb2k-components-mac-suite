@@ -55,6 +55,13 @@ TEST(roundTrip) {
     u.id = "99";
     CHECK(externalUrl(u) == "https://tidal.com/browse/album/99");  // toExternalURL album
 
+    u.type = ContentType::Playlist;
+    u.id = "0a1b-2c3d";
+    CHECK(externalUrl(u) == "https://tidal.com/browse/playlist/0a1b-2c3d");
+    u.type = ContentType::Artist;
+    u.id = "42";
+    CHECK(externalUrl(u) == "https://tidal.com/browse/artist/42");
+
     TidalUrl unknown;
     unknown.type = ContentType::Unknown;
     unknown.originalUrl = "whatever";

@@ -36,6 +36,11 @@ TEST(sanitize) {
     std::string longName;
     for (int i = 0; i < 40; i++) longName += "abcdefghij";
     CHECK(sanitizeName(longName).size() <= 180);  // long names capped
+
+    // The cap counts UTF-16 units and can fall inside an emoji, of which U+FFFD is left.
+    const std::string note = "\xF0\x9F\x8E\xB5";
+    CHECK_EQ(sanitizeName(std::string(179, 'a') + note), std::string(179, 'a') + "\xEF\xBF\xBD");
+    CHECK_EQ(sanitizeName(std::string(178, 'a') + note), std::string(178, 'a') + note);
 }
 
 TEST(yearAndVA) {

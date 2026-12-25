@@ -40,6 +40,24 @@ TEST(fields) {
     CHECK(!albumReleaseDate("2024-1-15"));
 }
 
+// NSISO8601DateFormatter carries a day the month doesn't have over into the next one; the plain date's formatter doesn't.
+TEST(updatedOnMissingDay) {
+    const auto updated = [](std::string_view text) {
+        const auto date = updatedDate(text);
+        return date ? iso8601(*date) : "none";
+    };
+    CHECK_EQ(updated("1995-02-28T10:11:12Z"), "1995-02-28T10:11:12Z");
+    CHECK_EQ(updated("1995-02-29T10:11:12Z"), "1995-03-01T10:11:12Z");
+    CHECK_EQ(updated("1996-02-30T00:30:00+0200"), "1996-02-29T22:30:00Z");
+    CHECK_EQ(updated("1995-04-31T10:11:12Z"), "1995-05-01T10:11:12Z");
+    CHECK_EQ(updated("1995-02-32T10:11:12Z"), "none");
+    CHECK_EQ(updated("1995-13-01T10:11:12Z"), "none");
+    CHECK_EQ(updated("1995-02-29"), "none");
+    CHECK(updatedDate("1500-02-30T10:11:12Z") == fromUnixSeconds(-14825771328));
+    CHECK(updatedDate("0000-01-01T10:11:12Z") == fromUnixSeconds(-62167355328));
+    CHECK_EQ(updated("0000-01-01"), "none");
+}
+
 TEST(years) {
     CHECK_EQ(calendarYear(*parseReleaseDate("2024-12-31")), 2024);
     CHECK_EQ(calendarYear(*parseReleaseDate("1582-10-15")), 1582);

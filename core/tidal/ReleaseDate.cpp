@@ -77,7 +77,8 @@ private:
 
 }
 
-std::optional<WallTime> parseReleaseDate(std::string_view text) {
+// Days up to 31 in every month.
+static std::optional<Date> readDate(std::string_view text, int firstYear) {
     Reader reader(text);
     std::optional<std::int64_t> year = reader.number();
     if (!year || !reader.separator()) return std::nullopt;
@@ -88,11 +89,21 @@ std::optional<WallTime> parseReleaseDate(std::string_view text) {
 
     // As Foundation reads a year with a digit too many in front.
     if (*year >= 12000 && *year < 12100) *year -= *year < 12050 ? 10000 : 10100;
-    if (*year < 1 || *year > 144683 || *month < 1 || *month > 12 || *day < 1 || *day > 31) return std::nullopt;
-    const Date date{static_cast<int>(*year), static_cast<int>(*month), static_cast<int>(*day)};
-    const bool isJulian = date < kFirstGregorianDay;
-    if (date.day > daysInMonth(date.year, date.month, isJulian)) return std::nullopt;
-    return WallTime(std::chrono::days(isJulian ? dayOfJulianDate(date) : dayNumber(date)));
+    if (*year < firstYear || *year > 144683 || *month < 1 || *month > 12 || *day < 1 || *day > 31) return std::nullopt;
+    return Date{static_cast<int>(*year), static_cast<int>(*month), static_cast<int>(*day)};
+}
+
+static bool isJulian(Date date) { return date < kFirstGregorianDay; }
+
+// A day the month doesn't have carries over into the next one.
+static WallTime startOfDay(Date date) {
+    return WallTime(std::chrono::days(isJulian(date) ? dayOfJulianDate(date) : dayNumber(date)));
+}
+
+std::optional<WallTime> parseReleaseDate(std::string_view text) {
+    const auto date = readDate(text, 1);
+    if (!date || date->day > daysInMonth(date->year, date->month, isJulian(*date))) return std::nullopt;
+    return startOfDay(*date);
 }
 
 std::optional<WallTime> trackReleaseDate(std::string_view text) {
@@ -108,11 +119,12 @@ std::optional<WallTime> albumReleaseDate(std::string_view text) {
 std::optional<WallTime> updatedDate(std::string_view text) {
     constexpr std::size_t dateLength = 10;
     if (text.size() > dateLength && text[dateLength] == 'T' && text.find('.') == std::string_view::npos) {
-        // The day by the calendar above, the time as on any other day.
-        const auto day = parseReleaseDate(text.substr(0, dateLength));
+        // The day by the calendar above, the time as on any other day. NSISO8601DateFormatter, unlike the plain date's
+        // formatter, carries 30 February over into March and knows a year 0.
+        const auto day = readDate(text.substr(0, dateLength), 0);
         const std::string_view epoch = "1970-01-01";
         const auto time = parseIso8601(std::string(epoch) + std::string(text.substr(dateLength)));
-        if (day && time) return *day + time->time_since_epoch();
+        if (day && time) return startOfDay(*day) + time->time_since_epoch();
     }
     return albumReleaseDate(text);
 }

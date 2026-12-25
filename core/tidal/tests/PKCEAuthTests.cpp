@@ -165,9 +165,28 @@ TEST(pastedText) {
     CHECK_EQ(parsed("code=abc", 601), "expired");  // over 10 minutes old
     CHECK_EQ(parsed("code=abc", 599), "code abc");  // just under 10 minutes is fine
 
-    for (const auto status : {PastedCodeStatus::Empty, PastedCodeStatus::NoPendingSignIn, PastedCodeStatus::Expired,
-                              PastedCodeStatus::WrongHost, PastedCodeStatus::MissingCode}) {
-        CHECK(!pastedCodeMessage(status).empty());
-    }
-    CHECK(pastedCodeMessage(PastedCodeStatus::Ok).empty());
+}
+
+// NSURLComponents escapes a "%" again if its part has another character to escape, so the code stays as it was pasted.
+TEST(pastedTextWithStrayCharacters) {
+    CHECK_EQ(parsed("https://tidal.com/a#code=a%20b#x=1"), "code a%20b#x=1");
+    CHECK_EQ(parsed("https://tidal.com/a#c%6fde=1#x=1"), "no code");
+    CHECK_EQ(parsed("https://tidal.com/a#c%6fde=1&x=1"), "code 1");
+    CHECK_EQ(parsed("https://tidal.com/a?code=a%2Bb&state=x y"), "code a%2Bb");
+    CHECK_EQ(parsed("https://tidal.com/a?code=a%2Bb&state=x"), "code a+b");
+    CHECK_EQ(parsed("https://tidal.com/a?code=a%2Bb#x y"), "code a+b");  // each part for itself
+    CHECK_EQ(parsed("https://tidal.com/a b?code=a%2Bb"), "code a+b");
+}
+
+TEST(pastedCodeMessages) {
+    CHECK_EQ(pastedCodeMessage(PastedCodeStatus::Ok), "");
+    CHECK_EQ(pastedCodeMessage(PastedCodeStatus::Empty), "Paste the address of the page TIDAL opened after you signed in.");
+    CHECK_EQ(pastedCodeMessage(PastedCodeStatus::NoPendingSignIn),
+             "No browser sign-in is waiting. Start again with the browser sign-in button.");
+    CHECK_EQ(pastedCodeMessage(PastedCodeStatus::Expired),
+             "This sign-in was started more than 10 minutes ago. Start again with the browser sign-in button.");
+    CHECK_EQ(pastedCodeMessage(PastedCodeStatus::WrongHost),
+             "That address is not on tidal.com. Copy the address of the page TIDAL opened after you signed in.");
+    CHECK_EQ(pastedCodeMessage(PastedCodeStatus::MissingCode),
+             "That address has no sign-in code. Copy the whole address of the page TIDAL opened after you signed in.");
 }
