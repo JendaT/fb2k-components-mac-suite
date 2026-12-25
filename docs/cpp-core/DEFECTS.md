@@ -78,6 +78,8 @@ Each one is moved as it is, with a test that records it where the last column na
 | Scrobble | `ScrobbleCache.mm` `saveToDiskNow` | A batch being sent when the app quits is lost if it doesn't arrive. Saving it could send it twice | `batch_in_flight_is_not_saved` |
 | Waveform Seekbar | playback listener list | Stays locked while the seekbars are told; a controller that dies inside its own event would deadlock | reading; `PlaybackCallbackTests` in part |
 | Intake | `findOutputWriter` | Asks the system with no time limit: one process stuck in the kernel blocks it, and the scan for leftover runs with it | - |
+| Intake | `IntakeLoader` `applyReconfigure` / `armParseRetry` | New settings within the second before an E_PARSE retry leave `parseRetryArmed` set: the next unreadable sidecar logs "retrying in 1 s", but no retry comes | core `IntakeLoaderTests`, `theRetryLostToNewSettings` |
+| Intake | `IntakeWatcher::stop` | Called from inside the handler, it destroys that handler while it runs, captures included | core `IntakeWatcherTests`, `stopping` |
 
 ## Everything else
 
