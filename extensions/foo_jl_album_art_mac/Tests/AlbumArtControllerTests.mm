@@ -26,56 +26,12 @@ namespace {
 
 enum { kFront = 0, kBack = 1, kDisc = 2, kIcon = 3, kArtist = 4 };
 
-// Until no worker, decode or block for main is under way, but for the fetches
-// that wait for their answer. A block may start another, so a few times over.
-void settle() {
-    for (int round = 0; round < 4; round++) {
-        const auto start = std::chrono::steady_clock::now();
-        for (;;) {
-            size_t waiting;
-            {
-                std::lock_guard lock(fetchMutex);
-                waiting = inside.size();
-            }
-            if (executor().posted == 0 && hostShutdownGate().waitForDrain(jl::Millis(0)) == waiting) break;
-            if (std::chrono::steady_clock::now() - start > std::chrono::seconds(60)) {
-                printf("FAIL a fetch neither waits nor ends\n");
-                exit(1);
-            }
-            usleep(200);
-        }
-        waitForDecodes();
-        __block BOOL reached = NO;
-        dispatch_async(dispatch_get_main_queue(), ^{ reached = YES; });
-        while (!reached) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1, true);
-    }
-    std::lock_guard lock(fetchMutex);
-    for (const std::string &what : std::exchange(arrived, {})) note(what);
-}
-
-std::shared_ptr<Fetch> fetchAt(size_t n) {
-    std::lock_guard lock(fetchMutex);
-    if (n >= inside.size()) {
-        printf("FAIL [%s] there is no fetch %zu\n", story.back().c_str(), n);
-        exit(1);
-    }
-    return inside[n];
-}
 std::string aborted(size_t n = 0) { return fetchAt(n)->abort->is_aborting() ? "aborted" : "goes on"; }
 
 // The nth of the waiting fetches: a Hero fetch gives a picture to the panel.
 void give(std::vector<int> available, int type, jl::SharedBytes bytes, bool first = false, jl::SharedBytes palette = nullptr, size_t n = 0) {
     const auto fetch = fetchAt(n);
     fetch->run([&] { (*fetch->onImage)(available, type, bytes, first, palette); });
-    settle();
-}
-void end(size_t n = 0) {
-    const auto fetch = fetchAt(n);
-    {
-        std::lock_guard lock(fetchMutex);
-        inside.erase(inside.begin() + (long)n);
-    }
-    fetch->finish();
     settle();
 }
 void answer(std::vector<int> types, jl::SharedBytes bytes, size_t n = 0) {
@@ -710,17 +666,6 @@ void testThumbnails() {
     changed();
     end();
     while (cancelledRequests() > 0) deliver(picture(83));
-    [panel.view() albumArtView:(id)[NSNull null] didSelectThumbnailAtIndex:0];
-
-    act("a save");
-    [*panel fetchMissingArtwork];
-    [search searchDidFindResults:@[ one ]];
-    writeRequests();
-    deliver(picture(71));
-    [(id<ArtworkLightboxDelegate>)*panel lightbox:nil didSelectResult:one withImage:[[NSImage alloc] initWithData:jl::data(picture(90))]];
-    [(id<ArtworkSaveDelegate>)*panel saveController:nil didCompleteWithResult:ArtworkSaveResultSuccess message:nil];
-    settle();
-    end();
     [panel.view() albumArtView:(id)[NSNull null] didSelectThumbnailAtIndex:0];
 }
 

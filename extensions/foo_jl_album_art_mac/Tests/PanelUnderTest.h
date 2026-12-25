@@ -62,3 +62,52 @@ inline void answerRequest(const jl::SharedBytes &bytes) {
     if (!http->fake.deliver()) printf("FAIL no thumbnail was asked for\n"), exit(1);
     http->waiting.pop_front();
 }
+
+namespace fakes {
+
+// Until no worker, decode or block for main is under way, but for the fetches
+// that wait for their answer. A block may start another, so a few times over.
+inline void settle() {
+    for (int round = 0; round < 4; round++) {
+        const auto start = std::chrono::steady_clock::now();
+        for (;;) {
+            size_t waiting;
+            {
+                std::lock_guard lock(fetchMutex);
+                waiting = inside.size();
+            }
+            if (executor().posted == 0 && jl::album_art::hostShutdownGate().waitForDrain(jl::Millis(0)) == waiting) break;
+            if (std::chrono::steady_clock::now() - start > std::chrono::seconds(60)) {
+                printf("FAIL a fetch neither waits nor ends\n");
+                exit(1);
+            }
+            usleep(200);
+        }
+        waitForDecodes();
+        __block BOOL reached = NO;
+        dispatch_async(dispatch_get_main_queue(), ^{ reached = YES; });
+        while (!reached) CFRunLoopRunInMode(kCFRunLoopDefaultMode, 1, true);
+    }
+    std::lock_guard lock(fetchMutex);
+    for (const std::string &what : std::exchange(arrived, {})) note(what);
+}
+
+inline std::shared_ptr<Fetch> fetchAt(size_t n) {
+    std::lock_guard lock(fetchMutex);
+    if (n >= inside.size()) {
+        printf("FAIL [%s] there is no fetch %zu\n", story.back().c_str(), n);
+        exit(1);
+    }
+    return inside[n];
+}
+inline void end(size_t n = 0) {
+    const auto fetch = fetchAt(n);
+    {
+        std::lock_guard lock(fetchMutex);
+        inside.erase(inside.begin() + (long)n);
+    }
+    fetch->finish();
+    settle();
+}
+
+}  // namespace fakes

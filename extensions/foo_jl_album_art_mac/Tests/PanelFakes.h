@@ -231,7 +231,7 @@ JL_END
     info.artist = track->artist;
     info.album = fakes::searchable ? track->album : "";
     info.title = track->title;
-    return [[TrackMetadata alloc] initWithInfo:info];
+    return [[TrackMetadata alloc] initWithInfo:jl::album_art::completed(std::move(info), track->path)];
 }
 @end
 
@@ -373,6 +373,7 @@ RemoteArtworkSearchController *AlbumArtNewOnlineSearch(void) {
     return search;
 }
 
+#ifndef PANEL_WITH_ITS_SAVE                                       // PanelSaveTests takes the real ones
 @implementation ArtworkLightboxController
 - (instancetype)initWithResults:(NSArray<ArtworkResult *> *)results metadata:(TrackMetadata *)metadata initialIndex:(NSInteger)index {
     self = [super initWithNibName:nil bundle:nil];
@@ -402,3 +403,4 @@ RemoteArtworkSearchController *AlbumArtNewOnlineSearch(void) {
 @implementation ArtworkEmbedController
 + (ArtworkEmbedResult)embedImage:(NSImage *)image artworkType:(RemoteArtworkType)type metadata:(TrackMetadata *)metadata error:(NSError **)error { return ArtworkEmbedResultSDKError; }
 @end
+#endif

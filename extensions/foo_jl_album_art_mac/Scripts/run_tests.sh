@@ -25,7 +25,7 @@ source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 core_begin -O1
 
 CXXFLAGS="-x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall -DJL_OBJC_PREFIX=foo_jl_album_art"
-FRAMEWORKS="-framework Foundation -framework AppKit -framework QuartzCore -framework CoreGraphics -framework ImageIO"
+FRAMEWORKS="-framework Foundation -framework AppKit -framework UniformTypeIdentifiers -framework QuartzCore -framework CoreGraphics -framework ImageIO"
 
 # Compiled once for all. To the linker by name: -x objective-c++ would take them for sources.
 MAC_OBJECTS=()

@@ -156,12 +156,77 @@ void testSaveDuringASearch() {
     check(none, "error: No artwork found", "the end of the search");
 }
 
+// What ends or empties a search, and what comes after it all the same.
+void testClearing() {
+    TEST_CONTEXT("clearing");
+    const auto plays = [](const metadb_handle_ptr &track) {
+        fakes::playing = track;
+        for (const auto &weak : std::vector(fakes::panels)) if (const auto panel = weak.lock()) panel->trackSourceChanged();
+    };
+    const auto lightboxes = [] { return std::ranges::count_if(fakes::story, [](const std::string &line) { return line.starts_with("  lightbox: as"); }); };
+    const auto click = [](const Panel &p) { [(id<AlbumArtViewDelegate>)p.controller albumArtView:p.view didSelectThumbnailAtIndex:0]; };
+    fakes::story.clear();
+    fakes::playing = fakes::track("A");
+    const Panel p;
+
+    [p.search searchDidStart];
+    p.finds(2);
+    plays(fakes::track("B"));
+    check(p, "gone", "another track");
+    answerAll();
+    check(p, "gone", "the small pictures come too late");
+    click(p);
+    CHECK_EQ(lightboxes(), 0, "nothing to open");
+
+    p.finds(2);
+    answerAll();
+    check(p, "2 thumbnails", "found");
+    click(p);
+    CHECK_EQ(lightboxes(), 1, "opens");
+    fakes::searchable = false;
+    [p.controller fetchMissingArtwork];
+    check(p, "error: Insufficient metadata for search", "a new search that can't be");
+    click(p);
+    CHECK_EQ(lightboxes(), 2, "the results are still there");
+    fakes::searchable = true;
+    plays(nullptr);
+    check(p, "gone", "no track");
+    click(p);
+    CHECK_EQ(lightboxes(), 2, "and gone");
+    [p.controller fetchMissingArtwork];
+    check(p, "gone", "no search without a track");
+
+    plays(fakes::track("C"));
+    p.finds(1);
+    answerAll();
+    [p.controller fetchMissingArtwork];
+    check(p, "1 thumbnails", "a new search leaves the footer until it starts");
+    click(p);
+    CHECK_EQ(lightboxes(), 2, "but forgets the results");
+
+    // The user's cancel keeps the results, so the downloads it ends come back as failed ones
+    [p.search searchDidStart];
+    http->waiting.clear();
+    p.finds(2);
+    [(id<AlbumArtViewDelegate>)p.controller albumArtViewDidRequestCancelSearch:p.view];
+    check(p, "gone", "cancelled");
+    CHECK_EQ(cancelledRequests(), 2, "with its downloads");
+    answerAll();
+    check(p, "2 thumbnails", "back again");
+    click(p);
+    CHECK_EQ(lightboxes(), 3, "and they open");
+    p.fails(@"One");
+    plays(fakes::track("D"));
+    check(p, "gone", "an error too");
+    fakes::playing.release();
+}
+
 }  // namespace
 
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
-        void (*const tests[])() = {testSearch, testErrors, testSaveDuringASearch};
+        void (*const tests[])() = {testSearch, testErrors, testSaveDuringASearch, testClearing};
         for (const auto test : tests) @autoreleasepool { test(); }
         for (;;) {                                                 // the panels' own fetches
             std::vector<std::shared_ptr<fakes::Fetch>> waiting;

@@ -1155,15 +1155,6 @@
 - a thumbnail comes
 - a thumbnail comes
 - a thumbnail comes
-- a save
-  search: B artist, B album
-  asks 'https://a.example/small/1'
-- a thumbnail comes
-  footer: thumbnails 71 of one
-  save: one 90 for B
-  save: options 1
-  footer: hidden
-  hero fetch of B, start Front Cover, keep -1
 - the panel goes
   hero: slideshow stopped
   0 panels left
