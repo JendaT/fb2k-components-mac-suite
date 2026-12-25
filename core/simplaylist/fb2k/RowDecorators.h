@@ -43,6 +43,7 @@ public:
     virtual void invalidateAll() = 0;
 };
 
+// An item of the context menu. The platform puts a separator before the first; a disabled one is shown too.
 struct DecoratorAction {
     std::string title;
     size_t provider = 0;
@@ -66,7 +67,8 @@ public:
     RowDecorators(const RowDecorators &) = delete;
     RowDecorators &operator=(const RowDecorators &) = delete;
 
-    // The providers' callbacks go, and nobody is asked from here on.
+    // The providers' callbacks go, and nobody is asked from here on. The answers stay, for a window that is still
+    // drawn, also where a provider said just before or says later that they changed.
     void shutdown();
 
     // Rows that come into view, at these places of the playlist. Those asked about already cost nothing.

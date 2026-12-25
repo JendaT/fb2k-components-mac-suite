@@ -21,6 +21,9 @@ RowDecorationData dataOf(const jl_row_decoration &row) {
     return {row.bg_tint, row.icon, row.icon_color, row.tooltip.c_str(), row.strikethrough};
 }
 
+// With nothing to read. A byte order mark is as good as nothing: a menu would show an item without a name.
+bool isBlank(const std::string &title) { return title.empty() || title == "\xEF\xBB\xBF"; }
+
 uintptr_t keyOf(const metadb_handle_ptr &track) { return reinterpret_cast<uintptr_t>(track.get_ptr()); }
 
 // call, with what it throws said. False if it threw.
@@ -258,7 +261,7 @@ std::vector<DecoratorAction> RowDecorators::actions(metadb_handle_list_cref trac
         if (!asked(std::to_string(p) + " ", "context_actions", [&] { m_providers[p]->context_actions(tracks, offered); })) continue;
         for (size_t i = 0; i < offered.get_count(); i++) {
             const std::string title = offered[i].title.c_str();
-            if (title.empty() || !text::isValidUtf8(title)) continue;
+            if (isBlank(title) || !text::isValidUtf8(title)) continue;
             all.push_back({title, p, offered[i].action_id, offered[i].enabled});
         }
     }
