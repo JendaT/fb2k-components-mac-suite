@@ -4,23 +4,16 @@
 //
 //  The bundled Beat This! network (Resources/BeatThisSmall0.mlpackage,
 //  compiled by Xcode into the component's Resources) on Core ML, CPU and
-//  GPU. Loaded once on first use; predictions are serialised. If the model
-//  cannot be loaded the beat grid falls back to the classic tracker.
+//  GPU.
 //
 
 #pragma once
 
-#include <cstdint>
+#include "bpm/BeatNetwork.h"
 
-namespace bpm {
+JL_COMPONENT_BEGIN(bpm)
 
-// Loads the model on first call (seconds on the first run: Core ML compiles
-// it for the GPU). Any thread; false when it is unavailable.
-bool beatThisAvailable();
+// The process's one network, made on first use, never while the component loads
+BeatNetwork &beatNetwork();
 
-// One chunk: `rows` (<= kNetworkChunk) frames of kMelBands log-mel values,
-// zero-padded to the model's kNetworkChunk; `rows` beat and downbeat logits
-// out. Any thread. False on failure (logged once).
-bool runBeatThis(const float *input, std::int64_t rows, float *beat, float *downbeat);
-
-} // namespace bpm
+JL_COMPONENT_END
