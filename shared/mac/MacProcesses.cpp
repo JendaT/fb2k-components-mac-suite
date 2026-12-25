@@ -1,6 +1,7 @@
 #include "Services.h"
 #include "common/Text.h"
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <crt_externs.h>
 #include <csignal>
@@ -19,10 +20,12 @@
 JL_BEGIN
 namespace {
 constexpr std::int64_t kNever = INT64_MAX, kMs = 1'000'000;
+constexpr std::int64_t kLongest = 100LL * 365 * 86400 * 1000;      // of a limit, in ms: longer ones would overflow
 constexpr std::size_t kMaxLine = 16 << 20;
 constexpr std::int64_t kLeftoverWait = 2000 * kMs;                 // for output that a child of the ended program still holds open
 
 std::int64_t awakeNow() { return static_cast<std::int64_t>(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)); }   // stands still in sleep
+std::int64_t after(Millis time) { return awakeNow() + std::min<std::int64_t>(time.count(), kLongest) * kMs; }
 
 Error failure(const std::string& what, int code) {
     ErrorKind kind = ErrorKind::Failed;
@@ -86,29 +89,38 @@ class Run final : public RunningProcess {
 public:
     Run(ProcessId id, Descriptor queue) : id_(id), queue_(std::move(queue)) {}
     ProcessId id() const override { return id_; }
-    // The process's thread sends the signals: it alone knows that the number still belongs to our process.
     void terminateTree() override {
         struct ::kevent wake{};
         EV_SET(&wake, 0, EVFILT_USER, 0, NOTE_TRIGGER, 0, nullptr);
         ::kevent(queue_.get(), &wake, 1, nullptr, 0, nullptr);
+    }
+    // Not left to the process's thread, which may never run again if foobar2000 is quitting.
+    void killNow() {
+        {
+            const std::lock_guard l(mutex_);
+            if (reaped_) return;
+            abandoned_ = true;
+            killpg(static_cast<pid_t>(id_.pid), SIGKILL);
+        }
+        terminateTree();
     }
 
     void follow(ProcessSpec spec, bool hasEnded, Descriptor output, Descriptor errors, const std::function<void(ProcessResult)>& done) {
         const pid_t pid = static_cast<pid_t>(id_.pid);
         ProcessResult result;
         LineReader lines(spec.onLine, kMaxLine);
-        std::int64_t limitAt = spec.timeLimit.count() > 0 ? awakeNow() + spec.timeLimit.count() * kMs : kNever, killAt = kNever, giveUpAt = kNever;
+        std::int64_t limitAt = spec.timeLimit.count() > 0 ? after(spec.timeLimit) : kNever, killAt = kNever, giveUpAt = kNever;
         bool ended = false, killed = false;
         const auto killNow = [&] { killpg(pid, SIGKILL); killed = true; killAt = kNever; giveUpAt = awakeNow() + kLeftoverWait; };
         const auto stop = [&](bool& why) {
             if (ended || result.timedOut || result.cancelled) { if (ended && !killed) killNow(); return; }
             why = true;
             limitAt = kNever;
-            if (spec.killAfter.count() <= 0) { killNow(); return; }
+            if (spec.killAfter.count() <= 0 || abandoned_) { killNow(); return; }
             killpg(pid, SIGTERM);
-            killAt = awakeNow() + spec.killAfter.count() * kMs;
+            killAt = after(spec.killAfter);
         };
-        const auto exited = [&] { if (ended) return; ended = true; limitAt = kNever; if (!killed) killAt = awakeNow() + kLeftoverWait; };
+        const auto exited = [&] { if (ended) return; ended = true; if (abandoned_ && !result.timedOut) result.cancelled = true; limitAt = kNever; if (!killed) killAt = awakeNow() + kLeftoverWait; };
         const auto read = [&](Descriptor& from, std::string& into, bool isOutput) {
             char buffer[65536];
             const ssize_t n = ::read(from.get(), buffer, sizeof buffer);
@@ -132,7 +144,7 @@ public:
             std::int64_t next = std::min(limitAt, killAt);
             if (ended) next = std::min(next, giveUpAt);
             timespec wait{};
-            if (next != kNever) { const std::int64_t left = std::max<std::int64_t>(next - awakeNow(), 0); wait = {static_cast<time_t>(left / 1'000'000'000), static_cast<long>(left % 1'000'000'000)}; }
+            if (next != kNever) { const std::int64_t left = std::clamp<std::int64_t>(next - awakeNow(), 0, 3'600'000 * kMs); wait = {static_cast<time_t>(left / 1'000'000'000), static_cast<long>(left % 1'000'000'000)}; }
             struct ::kevent events[4];
             const int n = ::kevent(queue_.get(), nullptr, 0, events, 4, next == kNever ? nullptr : &wait);
             for (int i = 0; i < n; ++i) {
@@ -145,11 +157,15 @@ public:
         }
         if (output) while (read(output, result.output, true)) {}
         if (errors) while (read(errors, result.errors, false)) {}
-        // Until waitpid the number can't go to another process, nor can the group's.
-        killpg(pid, SIGKILL);
         int status = 0;
         pid_t got;
-        do got = ::waitpid(pid, &status, 0); while (got < 0 && errno == EINTR);
+        {
+            // Until waitpid the number can't go to another process, nor can the group's. It has ended, so this doesn't wait.
+            const std::lock_guard l(mutex_);
+            killpg(pid, SIGKILL);
+            do got = ::waitpid(pid, &status, 0); while (got < 0 && errno == EINTR);
+            reaped_ = true;
+        }
         if (got == pid) {
             result.signalled = WIFSIGNALED(status);
             result.exitCode = result.signalled ? WTERMSIG(status) : WEXITSTATUS(status);
@@ -163,13 +179,16 @@ public:
 private:
     const ProcessId id_;
     const Descriptor queue_;
+    std::mutex mutex_;
+    bool reaped_ = false;                                          // under the mutex: from here on the number may be somebody else's
+    std::atomic<bool> abandoned_ = false;
 };
 
 class MacProcesses final : public Processes {
 public:
     ~MacProcesses() override {
         for (const std::weak_ptr<Run>& r : runs_)
-            if (const auto run = r.lock()) run->terminateTree();
+            if (const auto run = r.lock()) run->killNow();
     }
 
     Result<std::shared_ptr<RunningProcess>> start(ProcessSpec spec, std::function<void(ProcessResult)> done) override {

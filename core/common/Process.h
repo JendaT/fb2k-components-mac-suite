@@ -4,8 +4,8 @@
 JL_BEGIN
 struct ProcessId { std::uint64_t pid = 0, startTime = 0; bool operator==(const ProcessId&) const = default; };   // a pid alone is reused
 // No shell takes part, and the program gets no open file but its three standard ones; there is nothing to read on its input.
-struct ProcessSpec {                                               // ends with foobar2000; not for commands that write the user's files
-    std::string program; std::vector<std::string> arguments;       // program: an absolute path, on Windows no .bat or .cmd. The Windows adapter quotes the arguments
+struct ProcessSpec {                                               // ends when the Processes goes, on Windows also if foobar2000 crashes; not for commands that write the user's files
+    std::string program; std::vector<std::string> arguments;       // program: an absolute path, on Windows no .bat or .cmd in any spelling. The Windows adapter quotes the arguments
     std::vector<std::pair<std::string, std::string>> environment;  // added to the inherited one, or in place of a variable there
     std::string workingFolder;                                     // empty: foobar2000's own
     std::size_t maxOutput = SIZE_MAX;                              // of output and errors each; the rest is read and dropped
@@ -20,8 +20,9 @@ struct RunningProcess {                                            // dropping i
     virtual void terminateTree() = 0;                              // any thread; asks or kills, and returns at once. Nothing if it has ended
 };
 struct Processes {
-    virtual ~Processes() = default;                                // ends what still runs, as cancelled, without waiting for it
-    // done: exactly once and never inside start, on the process's own thread. What the program started and left behind is killed before it.
+    virtual ~Processes() = default;                                // all that still runs is killed, as cancelled, before this returns: without the grace of killAfter, for foobar2000 may be gone at once
+    // done: exactly once and never inside start, on the process's own thread. What the program started and left behind is killed before it,
+    // but on the Mac not what has left its process group (setsid).
     virtual Result<std::shared_ptr<RunningProcess>> start(ProcessSpec spec, std::function<void(ProcessResult)> done) = 0;
     virtual bool isAlive(ProcessId id) = 0;
     virtual std::optional<std::string> findProgram(std::string_view name) = 0;   // on PATH and where package managers put programs, never in the current folder

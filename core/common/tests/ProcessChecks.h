@@ -53,6 +53,21 @@ struct Child {
             std::fflush(stdout);
             if (what == "parent") std::this_thread::sleep_for(120s);
         }
+        else if (what == "quitter") {                              // as foobar2000 quits: right after the services have gone
+            auto p = newProcesses();
+            std::mutex mutex;
+            std::condition_variable changed;
+            bool isReady = false;
+            ProcessSpec spec{.program = ownProgram(), .arguments = {"--child", "stubborn"}, .killAfter = 100s};
+            spec.onLine = [&](std::string_view) { const std::lock_guard l(mutex); isReady = true; changed.notify_all(); };
+            const auto inner = p->start(std::move(spec), {});
+            if (!inner) endChild(1);
+            { std::unique_lock l(mutex); changed.wait_for(l, 30s, [&] { return isReady; }); }
+            std::printf("%llu\n", static_cast<unsigned long long>(inner.value()->id().pid));
+            std::fflush(stdout);
+            p = nullptr;
+            endChild(code);
+        }
         std::fflush(stdout);
         std::fflush(stderr);
         endChild(code);
@@ -199,6 +214,22 @@ TEST(timeLimit) {
     CHECK(r.timedOut && !r.cancelled);
     const auto fast = start(*p, {"exit", "3"}, {.timeLimit = 100s})->wait();
     CHECK(!fast.timedOut && fast.exitCode == 3);
+    for (const jl::Millis longest : {jl::Millis::max(), jl::Millis(std::chrono::hours(24 * 365 * 300))}) {
+        const auto endless = start(*p, {"exit", "3"}, {.timeLimit = longest})->wait();
+        CHECK(!endless.timedOut && endless.exitCode == 3);
+    }
+}
+
+TEST(theLongestGrace) {
+    if (!canRefuse) { std::printf("programs can't refuse here: not checked\n"); return; }
+    auto p = newProcesses();
+    const auto r = start(*p, {"stubborn"}, {.killAfter = jl::Millis::max()}, true);
+    r->firstLine();
+    r->process->terminateTree();
+    std::this_thread::sleep_for(200ms);
+    CHECK(runs(r->process->id().pid));
+    p = nullptr;
+    CHECK(r->wait().cancelled);
 }
 
 TEST(theWholeTreeEnds) {
@@ -227,6 +258,27 @@ TEST(destroyingEndsAll) {
     b->firstLine();
     p = nullptr;
     CHECK(a->wait().cancelled && b->wait().cancelled);
+}
+
+TEST(destroyingDoesNotWaitForTheGrace) {
+    auto p = newProcesses();
+    const auto r = start(*p, {"stubborn"}, {.killAfter = 100s}, true);
+    r->firstLine();
+    p = nullptr;
+    const auto result = r->wait();
+    CHECK(result.cancelled && result.signalled);
+}
+
+TEST(nothingOutlivesUs) {
+    const auto p = newProcesses();
+    for (int i = 0; i < 20; ++i) {
+        const auto quitter = start(*p, {"quitter"}, {}, true);
+        const std::uint64_t inner = jl::num::parseUInt(quitter->firstLine()).value_or(0);
+        CHECK_EQ(quitter->wait().exitCode, 0);
+        const bool ended = inner != 0 && gone(inner);
+        CHECK(ended);
+        if (!ended) return;
+    }
 }
 
 TEST(droppingTheHandleDoesNot) {

@@ -3,6 +3,7 @@
 #include "common/Codec.h"
 #include "common/Text.h"
 #include <algorithm>
+#include <atomic>
 #include <cwchar>
 #include <map>
 #include <mutex>
@@ -13,9 +14,11 @@ namespace {
 using win::Handle;
 constexpr std::uint64_t kNever = UINT64_MAX, kMs = 10'000;          // in the 100 ns of the clock below
 constexpr std::uint64_t kLeftoverWait = 2000 * kMs;                // for output that a child of the ended program still holds open
+constexpr std::uint64_t kLongest = 100ULL * 365 * 86400 * 1000;     // of a limit, in ms: longer ones would overflow
 constexpr std::size_t kMaxLine = 16 << 20;
 
 std::uint64_t awakeNow() { ULONGLONG t = 0; QueryUnbiasedInterruptTime(&t); return t; }   // stands still in sleep
+std::uint64_t after(Millis time) { return awakeNow() + std::min(static_cast<std::uint64_t>(time.count()), kLongest) * kMs; }
 
 std::uint64_t startTime(HANDLE process) {
     FILETIME created{}, exited{}, kernel{}, user{};
@@ -112,11 +115,16 @@ public:
     Run(ProcessId id, Handle process, Handle job) : id_(id), process_(std::move(process)), job_(std::move(job)), stop_(CreateEventW(nullptr, FALSE, FALSE, nullptr)) {}
     ProcessId id() const override { return id_; }
     void terminateTree() override { SetEvent(stop_.get()); }
+    void killNow() {
+        abandoned_ = true;
+        SetEvent(stop_.get());                                     // first, so that the end that follows is known as ours
+        TerminateJobObject(job_.get(), 1);
+    }
 
     void follow(const ProcessSpec& spec, Pipe& output, Pipe& errors, const std::function<void(ProcessResult)>& done) {
         ProcessResult result;
         LineReader lines(spec.onLine, kMaxLine);
-        std::uint64_t limitAt = spec.timeLimit.count() > 0 ? awakeNow() + static_cast<std::uint64_t>(spec.timeLimit.count()) * kMs : kNever, killAt = kNever, giveUpAt = kNever;
+        std::uint64_t limitAt = spec.timeLimit.count() > 0 ? after(spec.timeLimit) : kNever, killAt = kNever, giveUpAt = kNever;
         bool ended = false, killed = false;
         const auto killNow = [&] {
             result.signalled = !ended;
@@ -129,8 +137,8 @@ public:
             if (ended || result.timedOut || result.cancelled) { if (ended && !killed) killNow(); return; }
             why = true;
             limitAt = kNever;
-            if (spec.killAfter.count() <= 0 || !askToEnd(static_cast<DWORD>(id_.pid))) killNow();
-            else killAt = awakeNow() + static_cast<std::uint64_t>(spec.killAfter.count()) * kMs;
+            if (spec.killAfter.count() <= 0 || abandoned_ || !askToEnd(static_cast<DWORD>(id_.pid))) killNow();
+            else killAt = after(spec.killAfter);
         };
         const auto take = [&](Pipe& from, std::string& into, bool isOutput) {
             const std::string_view piece = from.take();
@@ -155,8 +163,8 @@ public:
             if (!ended) waits[count++] = process_.get();
             if (output.isOpen()) waits[count++] = output.ready();
             if (errors.isOpen()) waits[count++] = errors.ready();
-            const std::uint64_t after = awakeNow();
-            const DWORD wait = next == kNever ? INFINITE : static_cast<DWORD>(std::min<std::uint64_t>((next - std::min(next, after)) / kMs + 1, 1'000'000));
+            const std::uint64_t then = awakeNow();
+            const DWORD wait = next == kNever ? INFINITE : static_cast<DWORD>(std::min<std::uint64_t>((next - std::min(next, then)) / kMs + 1, 1'000'000));
             const DWORD i = WaitForMultipleObjects(count, waits, FALSE, wait) - WAIT_OBJECT_0;
             if (i >= count) continue;
             if (waits[i] == stop_.get()) stop(result.cancelled);
@@ -177,20 +185,22 @@ public:
 private:
     const ProcessId id_;
     const Handle process_, job_, stop_;                            // the job's handle closes with foobar2000 at the latest, and all in it ends
+    std::atomic<bool> abandoned_ = false;
 };
 
 class WinProcesses final : public Processes {
 public:
     ~WinProcesses() override {
         for (const std::weak_ptr<Run>& r : runs_)
-            if (const auto run = r.lock()) run->terminateTree();
+            if (const auto run = r.lock()) run->killNow();
     }
 
     Result<std::shared_ptr<RunningProcess>> start(ProcessSpec spec, std::function<void(ProcessResult)> done) override {
-        if (const auto bad = checkProcess(spec)) return *bad;
+        // The very path that is started is checked: another spelling may hide what it names.
         const auto program = win::longPath(spec.program);
         if (!program) return program.error();
-        const std::string plain = win::plainPath(program.value());
+        const std::string plain = spec.program = win::plainPath(program.value());
+        if (const auto bad = checkProcess(spec)) return *bad;
         std::wstring line = win::wide(windowsCommandLine(plain, spec.arguments)).value_or(L"");
         if (line.size() >= 32767) return Error{ErrorKind::TooLarge, 0, "too many arguments"};
         const std::wstring environment = environmentWith(spec.environment);

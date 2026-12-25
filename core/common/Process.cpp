@@ -8,7 +8,7 @@ Error malformed(std::string what) { return {ErrorKind::Malformed, 0, std::move(w
 
 // cmd.exe runs these, and its own rules for special characters undo our quoting.
 bool isBatchFile(std::string_view program) {
-    while (program.ends_with('.') || program.ends_with(' ')) program.remove_suffix(1);   // Windows drops them from a name
+    while (!program.empty() && std::string_view(". \\/").find(program.back()) != std::string_view::npos) program.remove_suffix(1);   // Windows drops them from a path
     const std::size_t dot = program.rfind('.');
     if (dot == std::string_view::npos) return false;
     const std::string_view extension = program.substr(dot);
@@ -23,7 +23,10 @@ std::optional<Error> checkProcess(const ProcessSpec& spec, path::Style style) {
     for (const auto& [name, value] : spec.environment)
         if (name.empty() || name.find('=') != std::string::npos || hasNul(name) || hasNul(value)) return malformed("not an environment variable: " + name);
     if (style == path::Style::Windows) {
-        if (isBatchFile(spec.program)) return Error{ErrorKind::Denied, 0, "batch files aren't started: " + spec.program};
+        const std::string program = path::normalize(spec.program, style);
+        if (isBatchFile(program)) return Error{ErrorKind::Denied, 0, "batch files aren't started: " + spec.program};
+        // Windows would take these off once more, and what is left may name another file.
+        if (program.ends_with('.') || program.ends_with(' ')) return malformed("a program's name can't end like this: " + spec.program);
         if (spec.program.find('"') != std::string::npos) return malformed("a quotation mark in the program's path");
         bool valid = text::isValidUtf8(spec.program) && text::isValidUtf8(spec.workingFolder);
         for (const std::string& a : spec.arguments) valid = valid && text::isValidUtf8(a);

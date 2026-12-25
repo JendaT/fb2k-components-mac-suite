@@ -80,7 +80,11 @@ TEST(whatStartRefuses) {
     CHECK_EQ(kind({.program = "C:\\x\\yt-dlp.exe"}, Style::Windows), ErrorKind::None);
     CHECK_EQ(kind({.program = "yt-dlp.exe"}, Style::Windows), ErrorKind::Malformed);
     CHECK_EQ(kind({.program = "\\yt-dlp.exe"}, Style::Windows), ErrorKind::Malformed);
-    for (const char* batch : {"C:\\x\\a.bat", "C:\\x\\a.CMD", "C:\\x\\a.bat. .", "C:\\x\\a.cmd  "}) CHECK_EQ(kind({.program = batch}, Style::Windows), ErrorKind::Denied);
+    for (const char* batch : {"C:\\x\\a.bat", "C:\\x\\a.CMD", "C:\\x\\a.bat. .", "C:\\x\\a.cmd  ", "C:\\x\\a.bat\\", "C:/x/a.bat/", "C:\\x\\a.bat\\.", "C:\\x\\a.bat\\b\\..", "C:\\x\\a.bat\\ ",
+                              "C:\\x\\a.bat\\.. .", "\\\\?\\C:\\x\\a.bat\\.", "\\\\server\\share\\a.bat\\"}) CHECK_EQ(kind({.program = batch}, Style::Windows), ErrorKind::Denied);
+    // Windows would take the end off, and what is left may be another name.
+    for (const char* vague : {"C:\\x\\a.exe.", "C:\\x\\a.exe ", "C:\\x\\a.bat\\b\\.. "}) CHECK_EQ(kind({.program = vague}, Style::Windows), ErrorKind::Malformed);
+    CHECK_EQ(kind({.program = "C:\\x.bat\\a.exe"}, Style::Windows), ErrorKind::None);
     CHECK_EQ(kind({.program = "C:\\x\\a\".exe"}, Style::Windows), ErrorKind::Malformed);
     CHECK_EQ(kind({.program = "C:\\x\\a.exe", .arguments = {"\xFF"}}, Style::Windows), ErrorKind::Malformed);
 }

@@ -67,7 +67,18 @@ TEST(variablesDifferByMoreThanCase) {
 
 TEST(batchFilesAreRefused) {
     const auto p = newProcesses();
-    CHECK_EQ(start(*p, {"a\"&calc"}, {.program = "C:\\windows\\x.bat"})->error, ErrorKind::Denied);
+    const std::string folder = fullName().substr(0, fullName().rfind('\\')) + "\\jl-batch", batch = folder + "\\t.bat";
+    const auto files = jl::makeFiles();
+    CHECK(files->makeFolder(folder, true));
+    const std::string text = "@echo ran\r\n";
+    CHECK(files->write(batch, {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}));
+    for (const std::string& end : {"", "\\", "/", "\\.", "\\b\\..", "\\ ", ".", " ", "\\b\\.. "})
+        for (const std::string& start_ : {"", "\\\\?\\"}) {
+            const auto r = start(*p, {"a\"&echo INJECTED&rem "}, {.program = start_ + batch + end});
+            CHECK(r->error == ErrorKind::Denied || r->error == ErrorKind::Malformed);
+            if (r->process) { std::printf("started: %s\n", (start_ + batch + end).c_str()); r->wait(); }
+        }
+    CHECK(files->removeTree(folder));
 }
 
 TEST(tooMuchToSay) {
