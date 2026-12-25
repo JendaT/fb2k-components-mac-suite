@@ -68,6 +68,16 @@ bool isNear(const std::string& a, const std::string& b) {
     return !(right >> y);
 }
 
+// A hash line without its first hash, the one over the levels: what was asked of
+// the reader, and how often it was opened and noted ready, is the same everywhere.
+std::string withoutLevels(const std::string& hashLine) {
+    std::istringstream words(hashLine);
+    std::string name, levels, rest;
+    words >> name >> levels;
+    std::getline(words, rest);
+    return rest;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -91,8 +101,9 @@ int main(int argc, char** argv) {
         ++line;
         if (got[i].rfind("scenario ", 0) == 0) g_context = got[i].substr(9);
         const bool isHash = got[i].rfind("hash ", 0) == 0;
-        if (isHash && !kExact) continue;
-        const bool same = kExact ? got[i] == expected[i] : isNear(got[i], expected[i]);
+        const bool same = kExact ? got[i] == expected[i]
+                        : isHash ? withoutLevels(got[i]) == withoutLevels(expected[i])
+                                 : isNear(got[i], expected[i]);
         CHECK(same, ("line " + std::to_string(line) + " as recorded").c_str());
         if (!same && g_failures <= 5) printf("  got      %s\n  recorded %s\n", got[i].c_str(), expected[i].c_str());
     }
