@@ -356,7 +356,8 @@ bool PlaylistTree::parse(std::string_view text) {
 }
 
 void PlaylistTree::load() {
-    const std::optional<std::string> text = services_.file->load();
+    std::optional<std::string> text = services_.file->load();
+    if (text) text = decodedText(*text);
     if (text && parse(*text)) {
         log("Loaded tree from " + services_.file->path());
         relocateEncodedNodes();

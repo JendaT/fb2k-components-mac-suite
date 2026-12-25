@@ -77,10 +77,9 @@ inline NSString* getConfigFilePath() {
     return [configDir stringByAppendingPathComponent:@(kTreeFileName)];
 }
 
-inline NSString* loadTreeFromFile() {
-    return [NSString stringWithContentsOfFile:getConfigFilePath()
-                                     encoding:NSUTF8StringEncoding
-                                        error:NULL];
+// The bytes, which the tree decodes; nil if the file can't be read.
+inline NSData* loadTreeFromFile() {
+    return [NSData dataWithContentsOfFile:getConfigFilePath()];
 }
 
 inline BOOL saveTreeToFile(NSString* yaml) {

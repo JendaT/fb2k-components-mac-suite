@@ -33,6 +33,8 @@ struct PlaylistHost {
 struct TreeFile {
     virtual ~TreeFile() = default;
     virtual std::string path() = 0;  // for the log
+    // The bytes as they are, nothing if the file can't be read. The tree decodes
+    // them: a byte order mark is dropped, a file that isn't UTF-8 is unusable.
     virtual std::optional<std::string> load() = 0;
     virtual void save(const std::string &text) = 0;  // logs a failure itself
 };

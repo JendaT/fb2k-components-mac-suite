@@ -25,7 +25,11 @@ namespace {
 
 struct ConfigTreeFile final : TreeFile {
     std::string path() override { return jl::str(plorg_config::getConfigFilePath()); }
-    std::optional<std::string> load() override { return jl::optStr(plorg_config::loadTreeFromFile()); }
+    std::optional<std::string> load() override {
+        NSData *data = plorg_config::loadTreeFromFile();
+        if (!data) return std::nullopt;
+        return std::string(static_cast<const char *>(data.bytes), data.length);
+    }
     void save(const std::string &text) override { plorg_config::saveTreeToFile(PlorgNameText(text)); }
 };
 

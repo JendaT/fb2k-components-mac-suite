@@ -141,6 +141,26 @@ TEST(unusableFileIsReplaced) {
     CHECK_EQ(*s.file->text, "# Playlist Organizer Configuration\nnode_format: \"%node_name%\"\n\ntree:\n - playlist: \"A\"\n");
 }
 
+// Written by hand in an editor that puts a byte order mark at the start.
+TEST(markBeforeTheTreeIsDropped) {
+    Setup s;
+    const std::string text = "\xEF\xBB\xBFtree:\n  - playlist: \"P\"\n";
+    s.file->text = text;
+    s.tree->load();
+    CHECK(s.tree->roots().size() == 1 && s.tree->roots()[0]->name == "P");
+    CHECK(s.file->saves == 0 && *s.file->text == text);
+}
+
+// It counts as unreadable; none of its names come in with wrong letters.
+TEST(fileThatIsNotUtf8) {
+    Setup s;
+    s.file->text = "tree:\n  - playlist: \"Bj\xF6rk\"\n";
+    s.playlists->names = {"A"};
+    s.tree->load();
+    CHECK(s.tree->roots().size() == 1 && s.tree->roots()[0]->name == "A");
+    CHECK_EQ(s.file->saves, 1);
+}
+
 TEST(namesFollowTheSetting) {
     Setup s;
     const NodePtr f = folder("F \u00BB", {"P"});
