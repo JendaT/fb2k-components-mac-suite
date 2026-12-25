@@ -83,6 +83,7 @@ public:
     const char *get_ptr() const { return m_text.c_str(); }
     const char *c_str() const { return m_text.c_str(); }
     size_t length() const { return m_text.size(); }
+    bool is_empty() const { return m_text.empty(); }
     void prealloc(size_t size) { m_text.reserve(size); }
     void set_string(const std::string &text) { m_text = text; }
 
@@ -208,6 +209,26 @@ struct FB2K_console_formatter {
         return *this;
     }
 };
+
+namespace console {
+inline void error(const char *line) { fake_host::console(line); }
+}  // namespace console
+
+// --- Services others register ---
+
+#define NOVTABLE
+struct service_base {
+    virtual ~service_base() = default;
+};
+namespace fake_host {
+template <class T>
+inline std::vector<FakeServicePtr<T>> services;
+}  // namespace fake_host
+#define FB2K_MAKE_SERVICE_INTERFACE_ENTRYPOINT(T)                                     \
+public:                                                                               \
+    using ptr = FakeServicePtr<T>;                                                    \
+    static const GUID class_guid;                                                     \
+    static std::vector<ptr> enumerate() { return fake_host::services<T>; }
 
 // --- Files ---
 
