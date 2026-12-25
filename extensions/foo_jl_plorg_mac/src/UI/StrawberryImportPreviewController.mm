@@ -5,89 +5,28 @@
 
 #import "StrawberryImportPreviewController.h"
 #import "../Core/TreeNode.h"
-#import <sqlite3.h>
 
-#include "../fb2k_sdk.h"
+#include "Bridge.h"
 
-#pragma mark - StrawberryPlaylistItem
+#include <optional>
+#include <unordered_map>
 
-@implementation StrawberryPlaylistItem
+using namespace jl::plorg;
+namespace sheet = jl::plorg::strawberry_sheet;
 
-- (instancetype)init {
-    self = [super init];
-    if (self) {
-        _isSelected = YES;  // Selected by default
-        _trackPaths = [NSMutableArray array];
-    }
-    return self;
+// The outline view compares its items as objects, so there is one for each of the preview's.
+@interface PlorgStrawberryItem : NSObject {
+@public
+    StrawberryItem *_item;
 }
-
 @end
 
-#pragma mark - StrawberryPreviewFolder
-
-@implementation StrawberryPreviewFolder
-
-- (instancetype)init {
-    self = [super init];
-    if (self) {
-        _children = [NSMutableArray array];
-        _isExpanded = YES;
-    }
-    return self;
-}
-
-- (BOOL)isFolder {
-    return YES;
-}
-
-- (NSInteger)totalTrackCount {
-    NSInteger count = 0;
-    for (id child in self.children) {
-        if ([child isKindOfClass:[StrawberryPreviewFolder class]]) {
-            count += [(StrawberryPreviewFolder *)child totalTrackCount];
-        } else {
-            count += [(StrawberryPlaylistItem *)child trackCount];
-        }
-    }
-    return count;
-}
-
-- (BOOL)hasSelectedItems {
-    for (id child in self.children) {
-        if ([child isKindOfClass:[StrawberryPreviewFolder class]]) {
-            if ([(StrawberryPreviewFolder *)child hasSelectedItems]) return YES;
-        } else {
-            if ([(StrawberryPlaylistItem *)child isSelected]) return YES;
-        }
-    }
-    return NO;
-}
-
-- (BOOL)allItemsSelected {
-    for (id child in self.children) {
-        if ([child isKindOfClass:[StrawberryPreviewFolder class]]) {
-            if (![(StrawberryPreviewFolder *)child allItemsSelected]) return NO;
-        } else {
-            if (![(StrawberryPlaylistItem *)child isSelected]) return NO;
-        }
-    }
-    return self.children.count > 0;
-}
-
-- (void)setAllSelected:(BOOL)selected {
-    for (id child in self.children) {
-        if ([child isKindOfClass:[StrawberryPreviewFolder class]]) {
-            [(StrawberryPreviewFolder *)child setAllSelected:selected];
-        } else {
-            [(StrawberryPlaylistItem *)child setIsSelected:selected];
-        }
-    }
-}
-
+@implementation PlorgStrawberryItem
 @end
 
-#pragma mark - StrawberryImportPreviewController
+static StrawberryItem &itemOf(id object) {
+    return *((PlorgStrawberryItem *)object)->_item;
+}
 
 @interface StrawberryImportPreviewController ()
 @property (nonatomic, strong) NSOutlineView *outlineView;
@@ -95,24 +34,24 @@
 @property (nonatomic, strong) NSTextField *statusLabel;
 @property (nonatomic, strong) NSButton *importButton;
 @property (nonatomic, strong) NSButton *selectAllButton;
-@property (nonatomic, strong) NSMutableArray *rootItems;  // StrawberryPreviewFolder or StrawberryPlaylistItem
-@property (nonatomic, strong) NSMutableArray<StrawberryPlaylistItem *> *allPlaylists;
 @end
 
-@implementation StrawberryImportPreviewController
+@implementation StrawberryImportPreviewController {
+    std::optional<StrawberryPreview> _preview;
+    std::unordered_map<StrawberryItem *, PlorgStrawberryItem *> _items;
+}
 
-- (instancetype)init {
-    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 500, 450)
+- (instancetype)initWithServices:(StrawberryPreview::Services)services {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, sheet::kSize.w, sheet::kSize.h)
                                                    styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable
                                                      backing:NSBackingStoreBuffered
                                                        defer:NO];
-    window.title = @"Import from Strawberry";
-    window.minSize = NSMakeSize(400, 350);
+    window.title = @(sheet::kTitle);
+    window.minSize = NSMakeSize(sheet::kMinSize.w, sheet::kMinSize.h);
 
     self = [super initWithWindow:window];
     if (self) {
-        _rootItems = [NSMutableArray array];
-        _allPlaylists = [NSMutableArray array];
+        _preview.emplace(std::move(services));
         [self setupUI];
     }
     return self;
@@ -136,15 +75,13 @@
     self.outlineView.headerView = nil;
     self.outlineView.floatsGroupRows = NO;
     self.outlineView.allowsMultipleSelection = NO;
-    self.outlineView.indentationPerLevel = 16.0;
-    self.outlineView.rowHeight = 20.0;
+    self.outlineView.indentationPerLevel = sheet::kIndent;
+    self.outlineView.rowHeight = sheet::kRowHeight;
     self.outlineView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
 
     // Checkbox column
     NSTableColumn *checkColumn = [[NSTableColumn alloc] initWithIdentifier:@"CheckColumn"];
-    checkColumn.width = 24;
-    checkColumn.minWidth = 24;
-    checkColumn.maxWidth = 24;
+    checkColumn.width = checkColumn.minWidth = checkColumn.maxWidth = sheet::kTickWidth;
     checkColumn.resizingMask = NSTableColumnNoResizing;
     [self.outlineView addTableColumn:checkColumn];
 
@@ -156,9 +93,8 @@
 
     // Count column
     NSTableColumn *countColumn = [[NSTableColumn alloc] initWithIdentifier:@"CountColumn"];
-    countColumn.width = 50;
-    countColumn.minWidth = 50;
-    countColumn.maxWidth = 80;
+    countColumn.width = countColumn.minWidth = sheet::kCountWidth;
+    countColumn.maxWidth = sheet::kCountMaxWidth;
     countColumn.resizingMask = NSTableColumnNoResizing;
     [self.outlineView addTableColumn:countColumn];
 
@@ -168,7 +104,6 @@
 
     // Status label
     self.statusLabel = [[NSTextField alloc] initWithFrame:NSMakeRect(20, 30, 300, 20)];
-    self.statusLabel.stringValue = @"Loading...";
     self.statusLabel.bordered = NO;
     self.statusLabel.drawsBackground = NO;
     self.statusLabel.editable = NO;
@@ -180,7 +115,6 @@
 
     // Select All / Deselect All button
     self.selectAllButton = [[NSButton alloc] initWithFrame:NSMakeRect(20, 410, 100, 24)];
-    self.selectAllButton.title = @"Select All";
     self.selectAllButton.bezelStyle = NSBezelStyleRounded;
     self.selectAllButton.target = self;
     self.selectAllButton.action = @selector(toggleSelectAll:);
@@ -189,7 +123,7 @@
 
     // Cancel button
     NSButton *cancelButton = [[NSButton alloc] initWithFrame:NSMakeRect(310, 15, 90, 32)];
-    cancelButton.title = @"Cancel";
+    cancelButton.title = @(sheet::kCancel);
     cancelButton.bezelStyle = NSBezelStyleRounded;
     cancelButton.target = self;
     cancelButton.action = @selector(cancelImport:);
@@ -198,7 +132,7 @@
 
     // Import button
     self.importButton = [[NSButton alloc] initWithFrame:NSMakeRect(405, 15, 90, 32)];
-    self.importButton.title = @"Import";
+    self.importButton.title = @(sheet::kImport);
     self.importButton.bezelStyle = NSBezelStyleRounded;
     self.importButton.keyEquivalent = @"\r";  // Default button
     self.importButton.target = self;
@@ -206,236 +140,36 @@
     self.importButton.autoresizingMask = NSViewMinXMargin | NSViewMaxYMargin;
     [contentView addSubview:self.importButton];
 
+    [self showState];
     [self.window center];
 }
 
-- (void)loadFromStrawberryDatabase {
+- (void)showState {
+    self.statusLabel.stringValue = jl::ns(_preview->status());
+    self.selectAllButton.title = @(_preview->toggleTitle());
+    self.importButton.enabled = _preview->canImport();
+}
+
+- (void)loadDatabase:(const std::string &)path {
     if (!self.window.sheetParent && !self.window.isVisible) {
         return;
     }
-
-    [self.rootItems removeAllObjects];
-    [self.allPlaylists removeAllObjects];
-
-    NSString *dbPath = [@"~/Library/Application Support/Strawberry/Strawberry/strawberry.db" stringByExpandingTildeInPath];
-
-    if (![[NSFileManager defaultManager] fileExistsAtPath:dbPath]) {
-        self.statusLabel.stringValue = @"Strawberry database not found";
-        self.importButton.enabled = NO;
-        return;
-    }
-
-    sqlite3 *db;
-    // Read-only: this is another application's live database, and this handle only runs SELECTs
-    if (sqlite3_open_v2([dbPath fileSystemRepresentation], &db,
-                        SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, NULL) != SQLITE_OK) {
-        self.statusLabel.stringValue = @"Failed to open database";
-        self.importButton.enabled = NO;
-        return;
-    }
-
-    // Get existing foobar2000 playlists to skip
-    NSMutableSet<NSString *> *existingPlaylists = [NSMutableSet set];
-    @try {
-        auto pm = playlist_manager::get();
-        t_size count = pm->get_playlist_count();
-        for (t_size i = 0; i < count; i++) {
-            pfc::string8 name;
-            pm->playlist_get_name(i, name);
-            [existingPlaylists addObject:[NSString stringWithUTF8String:name.c_str()]];
-        }
-    } @catch (...) {}
-
-    // Build folder structure from ui_path
-    NSMutableDictionary<NSString *, StrawberryPreviewFolder *> *folders = [NSMutableDictionary dictionary];
-    NSInteger totalTracks = 0;
-    NSInteger skipped = 0;
-
-    // Get playlists with their rowid
-    const char *sql = "SELECT rowid, name, ui_path FROM playlists WHERE name != '' ORDER BY ui_order";
-    sqlite3_stmt *stmt;
-
-    if (sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) == SQLITE_OK) {
-        while (sqlite3_step(stmt) == SQLITE_ROW) {
-            int64_t playlistId = sqlite3_column_int64(stmt, 0);
-            const char *namePtr = (const char *)sqlite3_column_text(stmt, 1);
-            if (!namePtr) {
-                FB2K_console_formatter() << "[Plorg] Strawberry import: skipping playlist rowid " << playlistId << " (missing name)";
-                continue;
-            }
-
-            NSString *name = [NSString stringWithUTF8String:namePtr];
-            if (!name || name.length == 0) {
-                FB2K_console_formatter() << "[Plorg] Strawberry import: skipping playlist rowid " << playlistId << " (name failed to decode as UTF-8)";
-                continue;
-            }
-
-            // Skip if playlist already exists in foobar2000
-            if ([existingPlaylists containsObject:name]) {
-                skipped++;
-                continue;
-            }
-
-            const char *pathPtr = (const char *)sqlite3_column_text(stmt, 2);
-            NSString *path = pathPtr ? [NSString stringWithUTF8String:pathPtr] : @"";
-
-            // Get track count and paths for this playlist
-            StrawberryPlaylistItem *item = [[StrawberryPlaylistItem alloc] init];
-            item.name = name;
-            item.uiPath = path;
-            item.playlistId = playlistId;
-
-            sqlite3_stmt *trackStmt;
-            const char *trackSql = "SELECT s.url FROM playlist_items pi "
-                                   "JOIN songs s ON s.rowid = pi.collection_id "
-                                   "WHERE pi.playlist = ? ORDER BY pi.rowid";
-
-            if (sqlite3_prepare_v2(db, trackSql, -1, &trackStmt, NULL) == SQLITE_OK) {
-                sqlite3_bind_int64(trackStmt, 1, playlistId);
-                while (sqlite3_step(trackStmt) == SQLITE_ROW) {
-                    const char *urlStr = (const char *)sqlite3_column_text(trackStmt, 0);
-                    if (urlStr) {
-                        NSString *url = [NSString stringWithUTF8String:urlStr];
-                        if ([url hasPrefix:@"file://"]) {
-                            NSString *encodedPath = [url substringFromIndex:7];
-                            NSString *trackPath = [encodedPath stringByRemovingPercentEncoding];
-                            if (trackPath && trackPath.length > 0) {
-                                [item.trackPaths addObject:trackPath];
-                            }
-                        } else if ([url hasPrefix:@"/"]) {
-                            [item.trackPaths addObject:url];
-                        }
-                    }
-                }
-                sqlite3_finalize(trackStmt);
-            } else {
-                FB2K_console_formatter() << "[Plorg] Strawberry import: failed to read tracks for playlist \""
-                                         << [name UTF8String] << "\": " << sqlite3_errmsg(db);
-            }
-
-            item.trackCount = item.trackPaths.count;
-            totalTracks += item.trackCount;
-
-            [self.allPlaylists addObject:item];
-
-            // Add to tree structure
-            StrawberryPreviewFolder *parentFolder = path.length > 0 ?
-                [self getOrCreateFolderPath:path folders:folders] : nil;
-            if (parentFolder) {
-                [parentFolder.children addObject:item];
-            } else {
-                [self.rootItems addObject:item];
-            }
-        }
-        sqlite3_finalize(stmt);
-    } else {
-        FB2K_console_formatter() << "[Plorg] Strawberry import: failed to query playlists: " << sqlite3_errmsg(db);
-        sqlite3_close(db);
-        [self.outlineView reloadData];
-        self.statusLabel.stringValue = @"Failed to read Strawberry database";
-        self.importButton.enabled = NO;
-        return;
-    }
-
-    sqlite3_close(db);
-
-    // Update UI
+    _preview->load(path);
     [self.outlineView reloadData];
     [self.outlineView expandItem:nil expandChildren:YES];
-
-    NSMutableString *status = [NSMutableString stringWithFormat:@"%ld playlists, %ld tracks",
-                               (long)self.allPlaylists.count, (long)totalTracks];
-    if (skipped > 0) {
-        [status appendFormat:@" (%ld already exist)", (long)skipped];
-    }
-    self.statusLabel.stringValue = status;
-
-    self.importButton.enabled = self.allPlaylists.count > 0;
-    [self updateSelectAllButtonTitle];
+    [self showState];
 }
 
-- (StrawberryPreviewFolder *)getOrCreateFolderPath:(NSString *)path
-                                           folders:(NSMutableDictionary<NSString *, StrawberryPreviewFolder *> *)folders {
-    if (folders[path]) {
-        return folders[path];
-    }
-
-    NSArray *components = [path componentsSeparatedByString:@"/"];
-    StrawberryPreviewFolder *current = nil;
-    NSString *currentPath = @"";
-
-    for (NSString *component in components) {
-        if (component.length == 0) continue;
-
-        currentPath = currentPath.length > 0 ?
-            [currentPath stringByAppendingFormat:@"/%@", component] : component;
-
-        if (folders[currentPath]) {
-            current = folders[currentPath];
-        } else {
-            StrawberryPreviewFolder *folder = [[StrawberryPreviewFolder alloc] init];
-            folder.name = component;
-            folders[currentPath] = folder;
-
-            if (current) {
-                [current.children addObject:folder];
-            } else {
-                [self.rootItems addObject:folder];
-            }
-            current = folder;
-        }
-    }
-
-    return current;
-}
-
-- (void)updateStatusLabel {
-    NSInteger selectedCount = 0;
-    NSInteger selectedTracks = 0;
-
-    for (StrawberryPlaylistItem *item in self.allPlaylists) {
-        if (item.isSelected) {
-            selectedCount++;
-            selectedTracks += item.trackCount;
-        }
-    }
-
-    self.statusLabel.stringValue = [NSString stringWithFormat:@"%ld of %ld playlists selected (%ld tracks)",
-                                    (long)selectedCount, (long)self.allPlaylists.count, (long)selectedTracks];
-    self.importButton.enabled = selectedCount > 0;
-}
-
-- (void)updateSelectAllButtonTitle {
-    BOOL allSelected = YES;
-    for (StrawberryPlaylistItem *item in self.allPlaylists) {
-        if (!item.isSelected) {
-            allSelected = NO;
-            break;
-        }
-    }
-    self.selectAllButton.title = allSelected ? @"Deselect All" : @"Select All";
+- (void)ticksChanged {
+    [self.outlineView reloadData];
+    [self showState];
 }
 
 #pragma mark - Actions
 
 - (void)toggleSelectAll:(id)sender {
-    BOOL allSelected = YES;
-    for (StrawberryPlaylistItem *item in self.allPlaylists) {
-        if (!item.isSelected) {
-            allSelected = NO;
-            break;
-        }
-    }
-
-    // Toggle all
-    BOOL newState = !allSelected;
-    for (StrawberryPlaylistItem *item in self.allPlaylists) {
-        item.isSelected = newState;
-    }
-
-    [self.outlineView reloadData];
-    [self updateStatusLabel];
-    [self updateSelectAllButtonTitle];
+    _preview->toggleAll();
+    [self ticksChanged];
 }
 
 - (void)cancelImport:(id)sender {
@@ -444,68 +178,46 @@
 }
 
 - (void)performImport:(id)sender {
-    NSMutableArray<StrawberryPlaylistItem *> *selected = [NSMutableArray array];
-    for (StrawberryPlaylistItem *item in self.allPlaylists) {
-        if (item.isSelected) {
-            [selected addObject:item];
-        }
-    }
-
+    const std::vector<FoundPlaylist> chosen = _preview->chosen();
     [self.window.sheetParent endSheet:self.window returnCode:NSModalResponseOK];
-    [self.delegate strawberryImportDidComplete:selected targetFolder:self.targetFolder];
+    [self.delegate strawberryImportDidComplete:chosen targetFolder:self.targetFolder];
 }
 
 - (void)checkboxClicked:(NSButton *)checkbox {
     NSInteger row = [self.outlineView rowForView:checkbox];
     if (row < 0) return;
-
-    id item = [self.outlineView itemAtRow:row];
-
-    if ([item isKindOfClass:[StrawberryPreviewFolder class]]) {
-        StrawberryPreviewFolder *folder = item;
-        BOOL newState = ![folder allItemsSelected];
-        [folder setAllSelected:newState];
-        checkbox.state = newState ? NSControlStateValueOn : NSControlStateValueOff;
-    } else if ([item isKindOfClass:[StrawberryPlaylistItem class]]) {
-        StrawberryPlaylistItem *playlist = item;
-        playlist.isSelected = checkbox.state == NSControlStateValueOn;
-    }
-
-    [self.outlineView reloadData];
-    [self updateStatusLabel];
-    [self updateSelectAllButtonTitle];
+    _preview->click(itemOf([self.outlineView itemAtRow:row]));
+    [self ticksChanged];
 }
 
 #pragma mark - NSOutlineViewDataSource
 
+- (const std::vector<std::unique_ptr<StrawberryItem>> &)childrenOf:(id)item {
+    return item ? itemOf(item).children : _preview->top();
+}
+
 - (NSInteger)outlineView:(NSOutlineView *)outlineView numberOfChildrenOfItem:(id)item {
-    if (!item) {
-        return self.rootItems.count;
-    }
-    if ([item isKindOfClass:[StrawberryPreviewFolder class]]) {
-        return [(StrawberryPreviewFolder *)item children].count;
-    }
-    return 0;
+    return (NSInteger)[self childrenOf:item].size();
 }
 
 - (id)outlineView:(NSOutlineView *)outlineView child:(NSInteger)index ofItem:(id)item {
-    if (!item) {
-        return self.rootItems[index];
+    StrawberryItem *child = [self childrenOf:item].at((size_t)index).get();
+    PlorgStrawberryItem *__strong &object = _items[child];
+    if (!object) {
+        object = [[PlorgStrawberryItem alloc] init];
+        object->_item = child;
     }
-    if ([item isKindOfClass:[StrawberryPreviewFolder class]]) {
-        return [(StrawberryPreviewFolder *)item children][index];
-    }
-    return nil;
+    return object;
 }
 
 - (BOOL)outlineView:(NSOutlineView *)outlineView isItemExpandable:(id)item {
-    return [item isKindOfClass:[StrawberryPreviewFolder class]];
+    return itemOf(item).isFolder;
 }
 
 #pragma mark - NSOutlineViewDelegate
 
 - (NSView *)outlineView:(NSOutlineView *)outlineView viewForTableColumn:(NSTableColumn *)tableColumn item:(id)item {
-    BOOL isFolder = [item isKindOfClass:[StrawberryPreviewFolder class]];
+    const StrawberryItem &shown = itemOf(item);
 
     // Checkbox column
     if ([tableColumn.identifier isEqualToString:@"CheckColumn"]) {
@@ -519,22 +231,10 @@
             checkbox.action = @selector(checkboxClicked:);
         }
 
-        if (isFolder) {
-            StrawberryPreviewFolder *folder = item;
-            if ([folder allItemsSelected]) {
-                checkbox.allowsMixedState = NO;
-                checkbox.state = NSControlStateValueOn;
-            } else if ([folder hasSelectedItems]) {
-                checkbox.allowsMixedState = YES;
-                checkbox.state = NSControlStateValueMixed;
-            } else {
-                checkbox.allowsMixedState = NO;
-                checkbox.state = NSControlStateValueOff;
-            }
-        } else {
-            checkbox.allowsMixedState = NO;
-            checkbox.state = [(StrawberryPlaylistItem *)item isSelected] ? NSControlStateValueOn : NSControlStateValueOff;
-        }
+        const auto tick = shown.tick();
+        checkbox.allowsMixedState = tick == StrawberryItem::Tick::Some;
+        checkbox.state = tick == StrawberryItem::Tick::On ? NSControlStateValueOn
+                         : tick == StrawberryItem::Tick::Some ? NSControlStateValueMixed : NSControlStateValueOff;
 
         return checkbox;
     }
@@ -574,15 +274,9 @@
             ]];
         }
 
-        if (isFolder) {
-            StrawberryPreviewFolder *folder = item;
-            cellView.textField.stringValue = folder.name;
-            cellView.imageView.image = [NSImage imageWithSystemSymbolName:@"folder" accessibilityDescription:@"Folder"];
-        } else {
-            StrawberryPlaylistItem *playlist = item;
-            cellView.textField.stringValue = playlist.name;
-            cellView.imageView.image = [NSImage imageWithSystemSymbolName:@"music.note.list" accessibilityDescription:@"Playlist"];
-        }
+        cellView.textField.stringValue = jl::ns(shown.name);
+        cellView.imageView.image = [NSImage imageWithSystemSymbolName:shown.isFolder ? @"folder" : @"music.note.list"
+                                             accessibilityDescription:@(shown.isFolder ? sheet::kFolder : sheet::kPlaylist)];
 
         return cellView;
     }
@@ -602,14 +296,7 @@
             textField.alignment = NSTextAlignmentRight;
         }
 
-        NSInteger count = 0;
-        if (isFolder) {
-            count = [(StrawberryPreviewFolder *)item totalTrackCount];
-        } else {
-            count = [(StrawberryPlaylistItem *)item trackCount];
-        }
-
-        textField.stringValue = count > 0 ? [NSString stringWithFormat:@"%ld", (long)count] : @"";
+        textField.stringValue = jl::ns(shown.count());
         return textField;
     }
 

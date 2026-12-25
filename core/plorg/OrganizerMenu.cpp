@@ -73,6 +73,11 @@ std::vector<MenuItem> organizerMenu(const OrganizerMenuState &state) {
     return out;
 }
 
+std::string file_panels::oldOrganizerMessage(const PlaylistNode *into) {
+    if (!into) return "Select a Columns UI theme file (theme.fth) containing foo_plorg data";
+    return "Select a theme.fth file. Contents will be imported into \"" + into->name + "\".";
+}
+
 Prompt unlinkQuestion(const PlaylistNode &playlist) {
     return {"Unlink \u201C" + leafName(playlist) + "\u201D from Traktor?", "Neither playlist is changed.", {"Unlink", "Cancel"}, 1, true};
 }

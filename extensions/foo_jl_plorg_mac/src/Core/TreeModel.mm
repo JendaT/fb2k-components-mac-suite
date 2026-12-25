@@ -191,8 +191,4 @@ PlaylistTree &treeOf(TreeModel *model) {
     _tree->save();
 }
 
-- (NSString *)toYaml {
-    return PlorgNameText(_tree->text());
-}
-
 @end

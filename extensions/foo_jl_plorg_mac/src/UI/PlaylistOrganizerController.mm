@@ -21,7 +21,6 @@
 #import "../Integration/PlorgLinkPaths.h"
 #import <objc/runtime.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
-#import <sqlite3.h>
 
 // For the drop log
 #include "../fb2k_sdk.h"
@@ -1210,18 +1209,14 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
     self.isImporting = NO;
 }
 
-- (void)tell:(NSString *)title message:(NSString *)message {
-    self.panel.organizer.prompts->ask({jl::str(title), jl::str(message), {"OK"}, 0, true}, nullptr);
-}
-
 - (void)importFromYAML {
     // Capture selected item before opening panel
     TreeNode *selectedNode = [self chosenNode];
 
     NSOpenPanel *openPanel = [NSOpenPanel openPanel];
     openPanel.allowedContentTypes = @[[UTType typeWithFilenameExtension:@"yaml"], [UTType typeWithFilenameExtension:@"yml"]];
-    openPanel.title = @"Import Playlist Tree from YAML";
-    openPanel.message = @"Select a YAML file exported from foo_plorg";
+    openPanel.title = @(file_panels::kImportTree);
+    openPanel.message = @(file_panels::kImportTreeMessage);
 
     __weak typeof(self) weakSelf = self;
     [openPanel beginSheetModalForWindow:self.view.window completionHandler:^(NSModalResponse result) {
@@ -1236,14 +1231,12 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
     TreeNode *selectedNode = [self chosenNode];
     TreeNode *targetFolder = selectedNode.isFolder ? selectedNode : nil;
 
-    NSString *dbPath = [@"~/Library/Application Support/Strawberry/Strawberry/strawberry.db" stringByExpandingTildeInPath];
-    if (![[NSFileManager defaultManager] fileExistsAtPath:dbPath]) {
-        [self tell:@"Strawberry Not Found" message:@"Could not find Strawberry database at the expected location."];
-        return;
-    }
+    const std::string database = jl::str([@"~/Library/Application Support/Strawberry/Strawberry/strawberry.db" stringByExpandingTildeInPath]);
+    if (!self.panel.imports.hasStrawberry(database)) return;
 
     // Show preview dialog
-    self.strawberryPreviewController = [[StrawberryImportPreviewController alloc] init];
+    self.strawberryPreviewController = [[StrawberryImportPreviewController alloc]
+        initWithServices:{self.panel.organizer.playlists, self.panel.organizer.files, self.panel.organizer.log}];
     self.strawberryPreviewController.delegate = self;
     self.strawberryPreviewController.targetFolder = targetFolder;
 
@@ -1254,20 +1247,16 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
 
     // Load data after sheet is shown
     dispatch_async(dispatch_get_main_queue(), ^{
-        [weakSelf.strawberryPreviewController loadFromStrawberryDatabase];
+        [weakSelf.strawberryPreviewController loadDatabase:database];
     });
 }
 
 #pragma mark - StrawberryImportPreviewDelegate
 
-- (void)strawberryImportDidComplete:(NSArray<StrawberryPlaylistItem *> *)selectedPlaylists
+- (void)strawberryImportDidComplete:(const std::vector<FoundPlaylist> &)selectedPlaylists
                        targetFolder:(TreeNode *)targetFolder {
-    if (selectedPlaylists.count == 0) return;
-    std::vector<FoundPlaylist> found;
-    for (StrawberryPlaylistItem *item in selectedPlaylists) {
-        found.push_back({jl::str(item.name), jl::str(item.uiPath), jl::strs(item.trackPaths)});
-    }
-    [self whileImporting:^{ self.panel.imports.importStrawberry(found, nodeOf(targetFolder).get()); }];
+    if (selectedPlaylists.empty()) return;
+    [self whileImporting:^{ self.panel.imports.importStrawberry(selectedPlaylists, nodeOf(targetFolder).get()); }];
     [self reloadTree];
 }
 
@@ -1281,71 +1270,10 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
                                           PlaylistImports::folderFor(nodeOf([self chosenNode])))) [self reloadTree];
 }
 
-#pragma mark - Vox Import
-
 - (void)importFromVox {
-    PlaylistNode *folder = PlaylistImports::folderFor(nodeOf([self chosenNode]));
-
-    NSString *voxDbPath = [@"~/Library/Containers/com.coppertino.Vox/Data/Library/Application Support/Vox/voxdb.storedata" stringByExpandingTildeInPath];
-
-    if (![[NSFileManager defaultManager] fileExistsAtPath:voxDbPath]) {
-        [self tell:@"Vox Not Found" message:@"Could not find Vox database at ~/Library/Containers/com.coppertino.Vox"];
-        return;
-    }
-
-    sqlite3 *db;
-    if (sqlite3_open_v2([voxDbPath fileSystemRepresentation], &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, NULL) != SQLITE_OK) {
-        FB2K_console_formatter() << "[Plorg] Failed to open Vox database";
-        return;
-    }
-
-    // Get playlists (Z_ENT=8, but skip generic "Playlist" names)
-    sqlite3_stmt *stmt;
-    const char *playlistQuery = "SELECT Z_PK, ZNAME FROM ZVXLOCALOBJECT WHERE Z_ENT = 8 AND ZNAME != 'Playlist'";
-
-    if (sqlite3_prepare_v2(db, playlistQuery, -1, &stmt, NULL) != SQLITE_OK) {
-        FB2K_console_formatter() << "[Plorg] Failed to query Vox playlists";
-        sqlite3_close(db);
-        return;
-    }
-
-    PlaylistImports::Count imported;
-    while (sqlite3_step(stmt) == SQLITE_ROW) {
-        int playlistId = sqlite3_column_int(stmt, 0);
-        const char *namePtr = (const char *)sqlite3_column_text(stmt, 1);
-        if (!namePtr) continue;
-
-        NSString *playlistName = [NSString stringWithUTF8String:namePtr];
-        if (!playlistName || playlistName.length == 0) {
-            FB2K_console_formatter() << "[Plorg] Vox import: skipping playlist " << playlistId << " (name failed to decode as UTF-8)";
-            continue;
-        }
-        self.panel.imports.addPlain(jl::str(playlistName), [&] { return [self voxTracksOf:playlistId in:db]; }, folder, imported);
-    }
-
-    sqlite3_finalize(stmt);
-    sqlite3_close(db);
-
-    [self reloadTree];
-    [self.treeModel saveToConfig];
-
-    FB2K_console_formatter() << "[Plorg] Imported " << imported.playlists << " playlists with " << imported.tracks << " tracks from Vox (loading async)";
-}
-
-- (std::vector<std::string>)voxTracksOf:(int)playlistId in:(sqlite3 *)db {
-    std::vector<std::string> paths;
-    sqlite3_stmt *stmt;
-    const char *query = "SELECT T.ZURL FROM ZVXLOCALOBJECT T JOIN Z_7TRACKS R ON T.Z_PK = R.Z_10TRACKS WHERE R.Z_7PLAYLISTS = ?";
-    if (sqlite3_prepare_v2(db, query, -1, &stmt, NULL) != SQLITE_OK) return paths;
-    sqlite3_bind_int(stmt, 1, playlistId);
-    while (sqlite3_step(stmt) == SQLITE_ROW) {
-        const char *text = (const char *)sqlite3_column_text(stmt, 0);
-        NSString *url = text ? [NSString stringWithUTF8String:text] : nil;
-        NSString *path = [url hasPrefix:@"file://"] ? [NSURL URLWithString:url].path : nil;
-        if (path) paths.push_back(jl::str(path));
-    }
-    sqlite3_finalize(stmt);
-    return paths;
+    NSString *database = @"~/Library/Containers/com.coppertino.Vox/Data/Library/Application Support/Vox/voxdb.storedata";
+    if (self.panel.imports.importVox(jl::str([database stringByExpandingTildeInPath]),
+                                     PlaylistImports::folderFor(nodeOf([self chosenNode])))) [self reloadTree];
 }
 
 - (void)importFromOldPlorg {
@@ -1355,12 +1283,8 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
 
     NSOpenPanel *openPanel = [NSOpenPanel openPanel];
     openPanel.allowedContentTypes = @[[UTType typeWithFilenameExtension:@"fth"]];
-    openPanel.title = @"Import from Old foo_plorg";
-    if (targetFolder) {
-        openPanel.message = [NSString stringWithFormat:@"Select a theme.fth file. Contents will be imported into \"%@\".", targetFolder.name];
-    } else {
-        openPanel.message = @"Select a Columns UI theme file (theme.fth) containing foo_plorg data";
-    }
+    openPanel.title = @(file_panels::kOldOrganizer);
+    openPanel.message = jl::ns(file_panels::oldOrganizerMessage(nodeOf(targetFolder).get()));
 
     // Try to find Wine foobar location as default
     NSString *winePath = [@"~/Applications/Wine10-slim/drive_c/Programs/foobar2000" stringByExpandingTildeInPath];
@@ -1423,28 +1347,15 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
 - (void)exportTree {
     NSSavePanel *savePanel = [NSSavePanel savePanel];
     savePanel.allowedContentTypes = @[[UTType typeWithFilenameExtension:@"yaml"]];
-    savePanel.nameFieldStringValue = @"playlist_tree.yaml";
-    savePanel.title = @"Export Playlist Tree";
+    savePanel.nameFieldStringValue = @(file_panels::kExportName);
+    savePanel.title = @(file_panels::kExportTree);
 
     __weak typeof(self) weakSelf = self;
     [savePanel beginSheetModalForWindow:self.view.window completionHandler:^(NSModalResponse result) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
         if (!strongSelf || result != NSModalResponseOK) return;
 
-        @try {
-            NSString *yaml = [strongSelf.treeModel toYaml];
-            NSError *error = nil;
-            [yaml writeToURL:savePanel.URL atomically:YES encoding:NSUTF8StringEncoding error:&error];
-
-            if (error) {
-                FB2K_console_formatter() << "[Plorg] Failed to export tree: " << [[error localizedDescription] UTF8String];
-                return;
-            }
-
-            FB2K_console_formatter() << "[Plorg] Tree exported successfully";
-        } @catch (...) {
-            FB2K_console_formatter() << "[Plorg] Failed to export tree";
-        }
+        [strongSelf panel].commands.exportTree(jl::str(savePanel.URL.path));
     }];
 }
 

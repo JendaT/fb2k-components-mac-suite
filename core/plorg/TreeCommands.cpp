@@ -221,4 +221,9 @@ std::optional<std::string> TreeCommands::rename(const NodePtr &node, std::string
     return std::nullopt;
 }
 
+void TreeCommands::exportTree(const std::string &file) const {
+    const Status saved = o_.save(file, o_.tree.text());
+    o_.note(saved ? "Tree exported successfully" : "Failed to export tree: " + saved.error().message);
+}
+
 JL_COMPONENT_END

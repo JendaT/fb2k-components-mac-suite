@@ -39,6 +39,14 @@ std::vector<MenuItem> organizerMenu(const OrganizerMenuState &state);
 // Why a command for links can't be used, for its tool tip. Nothing: it can.
 std::optional<std::string> whyNot(OrganizerCommand command, const OrganizerMenuState &state);
 
+// The system's panels for a file.
+namespace file_panels {
+inline constexpr const char *kImportTree = "Import Playlist Tree from YAML", *kImportTreeMessage = "Select a YAML file exported from foo_plorg";
+inline constexpr const char *kExportTree = "Export Playlist Tree", *kExportName = "playlist_tree.yaml";
+inline constexpr const char *kOldOrganizer = "Import from Old foo_plorg";
+std::string oldOrganizerMessage(const PlaylistNode *into);  // null: the top of the tree
+} // namespace file_panels
+
 // Before a link goes. The first button unlinks.
 Prompt unlinkQuestion(const PlaylistNode &playlist);
 
