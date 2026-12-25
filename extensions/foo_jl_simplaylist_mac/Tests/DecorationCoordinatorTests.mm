@@ -6,7 +6,7 @@
 //  which answers are too late, and a quit in the middle of one.
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
-// TEST_DEPS: src/Integration/DecorationCoordinator.mm src/Core/DecorationStore.mm ../../core/simplaylist/fb2k/SDKGuard.cpp
+// TEST_DEPS: src/Integration/DecorationCoordinator.mm src/Core/DecorationStore.mm src/Integration/HostServices.mm ../../core/simplaylist/fb2k/RowDecorators.cpp ../../core/simplaylist/fb2k/SDKGuard.cpp
 // TEST_FRAMEWORKS: AppKit
 //
 
@@ -37,6 +37,8 @@ void fake_host::called(const char *) {}
 void fake_host::console(const std::string &line) { say(line); }
 JL_BEGIN
 namespace fb2kx {
+std::shared_ptr<SettingsStore> makeSettingsStore() { return nullptr; }
+void setForeignCatch(ForeignCatch) {}
 bool guarded(const char *where, const std::function<void()> &f) noexcept {
     try {
         f();
