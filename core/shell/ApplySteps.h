@@ -24,7 +24,7 @@ struct ApplyStep {
         Look,
         ControlsLeave,     // ControlsColumn::leave
         ShowSide,          // `side` is shown or hidden
-        ReplaceSide,       // a new `side` for its new element, or none
+        ReplaceSide,       // a new `side` for its new element, or none; SideWidthState::replacementWidth
         DrawerTabs,        // of `side`; a replaced one has them already
         Pages,
         ControlsMinimums,  // again: a replaced side starts with its usual one

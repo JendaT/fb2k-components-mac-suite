@@ -56,7 +56,10 @@ public:
     /// The side went, with its footer if it had one.
     void sideRemoved(Side side);
 
-    /// Each side's minimum under `plan`.
+    /// Each side's minimum under `plan`. The view calls it after
+    /// SideWidthState::windowReady(), or a side that holds the controls from
+    /// the start keeps its usual minimum, and in an apply once the sides have
+    /// changed (ApplyStep::Kind::ControlsMinimums).
     void applyMinimums(const ShellPlan& plan);
     /// The columns have new widths, not from a divider drag: one turn later
     /// the side holding the controls gets the minimum there is room for now.

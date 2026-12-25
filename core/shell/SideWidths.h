@@ -61,6 +61,11 @@ public:
     /// maximum) while it holds the controls.
     double wanted(Side side) const { return remembered(side, holding_ == columnOf(side)); }
     double remembered(Side side, bool holdingControls) const;
+    /// For the new view of a side that is replaced: the width of the one that
+    /// shows, which may be neither remembered nor its initial one, or else
+    /// wanted(). Ask before the old view goes; set it one turn later, once
+    /// the columns have been laid out with the new one.
+    double replacementWidth(Side side) const { return columns_.shownWidth(side).value_or(wanted(side)); }
 
     /// The column that holds the controls' footer: from before the sides
     /// change to a plan, that plan's, so a side shown or rebuilt for the
@@ -70,7 +75,8 @@ public:
 
     /// The shell has been in its window for a run loop turn: the sides get
     /// their widths, now or once the split is wide enough for all minimums,
-    /// unless the user drags a divider first.
+    /// unless the user drags a divider first. ControlsColumn::applyMinimums
+    /// has to follow: before, the split had no width to raise a minimum by.
     void windowReady();
     bool ready() const { return ready_; }
 

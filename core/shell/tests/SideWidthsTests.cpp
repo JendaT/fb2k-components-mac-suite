@@ -63,6 +63,19 @@ TEST(theWidthASideGets) {
     CHECK_EQ(f.state->wanted(Side::Inspector), 280.0);
 }
 
+TEST(aReplacedSideKeepsItsWidth) {
+    Fixture f;
+    f.store(260, 300);
+    f.sidebar.width = 211.5;  // fitted into a narrow window, or dragged and not saved yet
+    CHECK_EQ(f.state->replacementWidth(Side::Sidebar), 211.5);
+    f.sidebar.shown = false;
+    CHECK_EQ(f.state->replacementWidth(Side::Sidebar), 260.0);
+    f.inspector.there = false;
+    CHECK_EQ(f.state->replacementWidth(Side::Inspector), 300.0);
+    f.state->setHolding(Column::Inspector);
+    CHECK_EQ(f.state->replacementWidth(Side::Inspector), 320.0);
+}
+
 TEST(theFirstWidths) {
     Fixture f;
     f.store(260, 300);

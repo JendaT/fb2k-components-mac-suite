@@ -1089,9 +1089,8 @@ static NSSize JLShellNotchSize(const jl::shell::Notch& notch) {
     const std::vector<jl::shell::Region> regions = inspector ? target.inspector : JLShellRegionList(target.sidebar);
     const BOOL shown = inspector ? target.inspectorShown : target.sidebarShown;
     NSSplitViewItem* item = [self itemOfSide:which];
-    CGFloat width = _widths->wanted(which);
+    const CGFloat width = _widths->replacementWidth(which);
     if (item) {
-        if (!item.collapsed && item.viewController.viewLoaded) width = NSWidth(item.viewController.view.frame);
         JLShellSideViewController* side = [self sideOfItem:item];
         if (!item.viewController.viewLoaded) {
             // Never shown, so nothing was created. removeSplitViewItem: would
