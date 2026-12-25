@@ -138,6 +138,7 @@ Image drawn(CGImageRef image) {
     if (!image || CGImageGetWidth(image) > INT_MAX || CGImageGetHeight(image) > INT_MAX) return {};
     return draw(image, static_cast<int>(CGImageGetWidth(image)), static_cast<int>(CGImageGetHeight(image)), kCGInterpolationNone, srgb());
 }
+palette::Palette paletteFromImage(CGImageRef image) { return palette::paletteOf(drawn(image, palette::kSampleSide, palette::kSampleSide)); }
 static bool everyAlpha(const Image& image, std::uint8_t is) {
     if (!image.rgba) return false;
     for (std::size_t i = 3; i < image.rgba->size(); i += 4) if ((*image.rgba)[i] != is) return false;

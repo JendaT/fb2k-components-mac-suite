@@ -1,6 +1,6 @@
 #pragma once
 #include <CoreGraphics/CoreGraphics.h>
-#include "common/Drawing.h"
+#include "common/ArtPalette.h"
 // What ImageCodec leaves out, for native views and stores: an Image has only sRGB's colours, these pictures keep their own.
 JL_BEGIN
 CGImageRef newCGImage(const Image& image) CF_RETURNS_RETAINED;     // sRGB, shares the pixels. nullptr if the sizes don't fit together
@@ -15,6 +15,7 @@ CGImageRef newDrawn(CGImageRef image, int w, int h, CGColorSpaceRef space) CF_RE
 // The same in sRGB. Not for one of 0 pixels: that gives an empty Image.
 Image drawn(CGImageRef image, int w, int h);
 Image drawn(CGImageRef image);                                     // in its own size, pixel by pixel
+palette::Palette paletteFromImage(CGImageRef image);                // of a cover, drawn at 32 x 32. nullptr gives the invalid one
 bool isClear(const Image& image);                                  // every pixel wholly transparent, as when a file was cut off before its picture
 bool isOpaque(const Image& image);
 JL_END

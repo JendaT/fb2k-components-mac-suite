@@ -375,3 +375,51 @@ TEST(drawnToAnExactSize) {
         CHECK(!isClear({}) && !isOpaque({}));
     }
 }
+
+namespace {
+// As Album Art and SimPlaylist each had it.
+palette::Palette paletteToday(CGImageRef image) {
+    std::vector<std::uint8_t> pixels(32 * 32 * 4, 0);
+    const CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    const CGContextRef c = CGBitmapContextCreate(pixels.data(), 32, 32, 8, 32 * 4, srgb, static_cast<std::uint32_t>(kCGImageAlphaPremultipliedLast));
+    CGColorSpaceRelease(srgb);
+    CGContextSetInterpolationQuality(c, kCGInterpolationHigh);
+    CGContextSetBlendMode(c, kCGBlendModeCopy);
+    CGContextDrawImage(c, CGRectMake(0, 0, 32, 32), image);
+    CGContextRelease(c);
+    return palette::paletteFromPixels(pixels.data(), 32, 32, 32 * 4, true);
+}
+bool same(Rgba a, Rgba b) { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; }
+bool same(const palette::Scheme& a, const palette::Scheme& b) {
+    return same(a.base, b.base) && same(a.text, b.text) && same(a.secondaryText, b.secondaryText) && same(a.wash, b.wash) && a.bandLMin == b.bandLMin && a.bandLMax == b.bandLMax
+        && a.bandChromaMax == b.bandChromaMax && a.washTopAlpha == b.washTopAlpha && a.washFloorAlpha == b.washFloorAlpha;
+}
+}
+
+TEST(palettesOfCovers) {
+    std::uint32_t x = 7;
+    const auto next = [&] { x = x * 1664525 + 1013904223; return x >> 24; };
+    int valid = 0;
+    for (int i = 0; i < 60; ++i) {
+        const int w = 1 + static_cast<int>(next()), h = 1 + static_cast<int>(next());
+        const std::uint32_t red = next(), least = i % 3 == 0 ? 255 : next();   // every third is opaque
+        auto p = std::make_shared<Bytes>(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
+        for (std::size_t at = 0; at < p->size(); at += 4) {
+            const std::uint32_t alpha = std::max(least, next());
+            for (std::size_t k = 0; k < 3; ++k) (*p)[at + k] = static_cast<std::uint8_t>((k == 0 ? red : next() / 2) * alpha / 255);
+            (*p)[at + 3] = static_cast<std::uint8_t>(alpha);
+        }
+        const CGImageRef image = newCGImage({w, h, true, p});
+        const palette::Palette ours = paletteFromImage(image), today = paletteToday(image);
+        CGImageRelease(image);
+        valid += ours.valid;
+        CHECK(ours.valid == today.valid && ours.vivid == today.vivid && same(ours.dominant, today.dominant) && same(ours.dark, today.dark) && same(ours.light, today.light));
+    }
+    CHECK(valid > 30);
+    for (const CFStringRef space : {kCGColorSpaceDisplayP3, kCGColorSpaceAdobeRGB1998, kCGColorSpaceSRGB}) {
+        const CGImageRef image = filled(space, 0.9, 0.2, 0.1);
+        CHECK(paletteFromImage(image).valid && same(paletteFromImage(image).dominant, paletteToday(image).dominant));
+        CGImageRelease(image);
+    }
+    CHECK(!paletteFromImage(nullptr).valid);
+}
