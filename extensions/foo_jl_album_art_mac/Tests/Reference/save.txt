@@ -608,6 +608,42 @@
       [ ] Remember my choice at 0 0, 280x20
   answered: Cancel
   hero: slideshow stopped
+== a folder with an accent
+  view: type Front Cover
+  hero: made
+  hero: outside the shell
+  hero: slideshow on
+  hero: every 10.0 s
+  hero: footer idle
+  view: hero mode
+  view: takes the hero
+  view: image none
+  search: cancelled
+  footer: hidden
+  hero: text A / A artist / A album
+  hero: no art, at once
+  hero fetch of A, start Front Cover, keep -1
+- found: back
+  footer: thumbnails 10 of back
+- a click on small picture 0
+  sheet: Select Artwork, 700x600
+  asks for https://a.example/full/back
+  lightbox: picture none, loading, '1 of 1 - Back from Service A', no arrows, [x] (off), [Save Selected] (off)
+- picture 60 arrives
+  lightbox: picture 60, '1 of 1 - Back from Service A', no arrows, [x], [Save Selected (1)]
+- a click: confirmButton
+  the sheet ends
+  question on the window: Save Artwork / Save Back artwork as "back.jpg"? / [Save] [Cancel]
+      [x] Save to album folder at 0 45, 280x20
+      [ ] Embed in audio file at 0 25, 280x20
+      [ ] Remember my choice at 0 0, 280x20
+  answered: Save
+  into the tags of ~/Café 100% #1/song.mp3: Back 60
+  footer: hidden
+  hero fetch of A, start Front Cover, keep -1
+  file Café 100% #1/back.jpg: 60
+  it is there
+  hero: slideshow stopped
 == no file
   view: type Front Cover
   hero: made

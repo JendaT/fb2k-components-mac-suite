@@ -438,6 +438,16 @@ void testOne() {
         answers.push_back({.button = 1});
         saveOne(p);
     }
+    // The tags' editor gets the path decomposed, as NSURL has it, whatever foobar2000 says.
+    reset("a folder with an accent");
+    {
+        makeFolder(@"Caf\u00E9 100% #1");
+        makeFile(@"Caf\u00E9 100% #1/song.mp3");
+        Panel p(@"Caf\u00E9 100% #1/song.mp3");
+        answers.push_back({.clicks = {"Embed in audio file"}});
+        saveOne(p);
+        note([[NSFileManager defaultManager] fileExistsAtPath:at(@"Caf\u00E9 100% #1/back.jpg")] ? "it is there" : "it isn't there");
+    }
     // Not as it should be: so it is for all files on external and network volumes.
     reset("no file");
     {
