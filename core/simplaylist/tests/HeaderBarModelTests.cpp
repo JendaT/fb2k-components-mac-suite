@@ -55,6 +55,33 @@ TEST(whereThingsAre) {
     CHECK_EQ(b.model.handleAt(0), -1);
 }
 
+// Each handle is 6 wide around its edge. The locked column keeps its own, which moves the next one; as the last it has none.
+TEST(theHandles) {
+    struct Row { double x; int handle; };
+    struct Case { const char* what; double groupWidth, gutter, scroll; int locked; std::vector<Row> rows; };
+    const Case cases[] = {
+        {"plain", 80, 0, 0, -1, {{0, -1}, {76.9, -1}, {77, -2}, {80, -2}, {83, -2}, {83.1, -1}, {120, -1}, {176.9, -1}, {177, 0}, {180, 0}, {183, 0}, {183.1, -1},
+                                 {326.9, -1}, {327, 1}, {330, 1}, {333, 1}, {333.1, -1}, {407, 2}, {410, 2}, {413, 2}, {413.1, -1}, {499, -1}}},
+        {"scrolled", 80, 0, 20, -1, {{56.9, -1}, {57, -2}, {63, -2}, {63.1, -1}, {157, 0}, {163, 0}, {307, 1}, {393, 2}, {393.1, -1}}},
+        {"gutter", 80, 10, 0, -1, {{80, -2}, {86, -1}, {187, 0}, {190, 0}, {193, 0}, {183, -1}, {340, 1}, {420, 2}, {423.1, -1}}},
+        {"no group column", 0, 0, 0, -1, {{0, -1}, {3, -1}, {97, 0}, {103, 0}, {247, 1}, {327, 2}, {333.1, -1}}},
+        {"locked 1", 80, 0, 0, 1, {{326.9, -1}, {327, 1}, {330, 1}, {333, 1}, {333.1, -1}, {176.9, -1}, {177, 0}, {180, 0}, {183, 0}, {183.1, -1}, {406.9, -1},
+                                   {407, 2}, {410, 2}, {413, 2}, {413.1, -1}, {76.9, -1}, {77, -2}, {80, -2}, {83, -2}, {83.1, -1}}},
+        {"locked 0", 80, 0, 0, 0, {{177, 0}, {180, 0}, {183, 0}, {77, -2}, {83, -2}, {327, 1}, {333, 1}, {407, 2}, {413, 2}}},
+        {"locked 2, the last", 80, 0, 0, 2, {{407, -1}, {410, -1}, {413, -1}, {80, -2}, {180, 0}, {327, 1}, {330, 1}, {333, 1}}},
+        {"locked 1, scrolled", 80, 0, 20, 1, {{306.9, -1}, {307, 1}, {310, 1}, {313, 1}, {57, -2}, {63, -2}, {157, 0}, {163, 0}, {387, 2}, {393, 2}}},
+    };
+    for (const Case& c : cases) {
+        HeaderState s = three();
+        s.groupWidth = c.groupWidth;
+        s.gutter = c.gutter;
+        s.scroll = c.scroll;
+        s.locked = c.locked;
+        const Bar b(s);
+        for (const Row& r : c.rows) CHECK_EQ(std::string(c.what) + ' ' + std::to_string(b.model.handleAt(r.x)), std::string(c.what) + ' ' + std::to_string(r.handle));
+    }
+}
+
 TEST(resizing) {
     Bar b;
     b.press(180);

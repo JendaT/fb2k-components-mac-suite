@@ -9,8 +9,7 @@
 //  and a hovered cell. Written before F2a and F2b move SimPlaylist's colours onto shared/UIStyles.h roles, so every
 //  colour the bar draws has to come out as it did. NSRectFill copies, so a fill holds its colour alone, premultiplied,
 //  with nothing of what was under it. Not checked: the top highlight's value, which reads NSApp's appearance through
-//  isDarkMode() and not the appearance drawn with. Then a table of what -resizeHandleAtX: finds, through a test-only
-//  category, with and without a locked column.
+//  isDarkMode() and not the appearance drawn with. Where the resize handles are: core/simplaylist/tests/HeaderBarModelTests.cpp.
 //
 //  The header sort (p9-design P9-7, N14), with no pixel golden: a render with no indicator is the render after an indicator
 //  is set and cleared, byte for byte; the indicator changes pixels only inside its own cell, in light and dark, whichever
@@ -47,11 +46,6 @@
 #include <vector>
 
 using namespace fixtures;
-
-// The bar's hit test, private to it: kGroupColumn (-2) for the group column's handle, -1 for none, else the column.
-@interface SimPlaylistHeaderBar (TestAccess)
-- (NSInteger)resizeHandleAtX:(CGFloat)x;
-@end
 
 // What the bar tells its delegate: each click's column, and each menu's.
 @interface HeaderBarRecorder : NSObject <SimPlaylistHeaderBarDelegate>
@@ -267,77 +261,6 @@ void testHoveredCell() {
     }
 }
 
-struct HandleRow {
-    CGFloat x;
-    NSInteger handle;
-};
-
-void checkHandles(SimPlaylistHeaderBar *bar, std::initializer_list<HandleRow> rows) {
-    for (const HandleRow &row : rows) {
-        const std::string what = "resizeHandleAtX: " + std::to_string(row.x);
-        CHECK_EQ([bar resizeHandleAtX:row.x], row.handle, what.c_str());
-    }
-}
-
-// Each handle is 6 points wide, centred on its edge: the group column's first, then each column's.
-void testResizeHandles() {
-    SimPlaylistHeaderBar *bar = makeBar(false);
-
-    g_context = "handles";
-    checkHandles(bar, {{0, -1},     {76.9, -1}, {77, -2},  {80, -2},  {83, -2},   {83.1, -1}, {120, -1},
-                       {176.9, -1}, {177, 0},   {180, 0},  {183, 0},  {183.1, -1}, {326.9, -1}, {327, 1},
-                       {333, 1},    {333.1, -1}, {407, 2}, {410, 2},  {413, 2},   {413.1, -1}, {499, -1}});
-
-    g_context = "handles, scrolled 20 points";
-    [bar setScrollOffset:20];
-    checkHandles(bar, {{56.9, -1}, {57, -2}, {63, -2}, {63.1, -1}, {157, 0}, {163, 0}, {307, 1}, {393, 2},
-                       {393.1, -1}});
-    [bar setScrollOffset:0];
-
-    g_context = "handles, a 10-point decoration gutter";
-    bar.decorationGutterWidth = 10;
-    checkHandles(bar, {{80, -2}, {86, -1}, {187, 0}, {190, 0}, {193, 0}, {183, -1}, {340, 1}, {420, 2}, {423.1, -1}});
-    bar.decorationGutterWidth = 0;
-
-    g_context = "handles, no group column";
-    bar.groupColumnWidth = 0;
-    checkHandles(bar, {{0, -1}, {3, -1}, {97, 0}, {103, 0}, {247, 1}, {327, 2}, {333.1, -1}});
-}
-
-// A locked column (ColumnFitter's fill column) keeps its handle, which drags the next column (mouseDown:); as the last
-// column it has none. Its neighbours' and the group column's are where they were.
-void testLockedColumn() {
-    SimPlaylistHeaderBar *bar = makeBar(false);
-
-    g_context = "locked column, none";
-    CHECK_EQ(bar.lockedColumnIndex, -1, "no column is locked by default");
-
-    g_context = "locked column 1";
-    bar.lockedColumnIndex = 1;
-    checkHandles(bar, {{326.9, -1}, {327, 1}, {330, 1}, {333, 1}, {333.1, -1}, {176.9, -1}, {177, 0}, {180, 0}, {183, 0}, {183.1, -1},
-                       {406.9, -1}, {407, 2}, {410, 2}, {413, 2}, {413.1, -1}, {76.9, -1}, {77, -2}, {80, -2},
-                       {83, -2}, {83.1, -1}});
-
-    g_context = "locked column 0";
-    bar.lockedColumnIndex = 0;
-    checkHandles(bar, {{177, 0}, {180, 0}, {183, 0}, {77, -2}, {83, -2}, {327, 1}, {333, 1}, {407, 2}, {413, 2}});
-
-    g_context = "locked column 2, the last";
-    bar.lockedColumnIndex = 2;
-    checkHandles(bar, {{407, -1}, {410, -1}, {413, -1}, {80, -2}, {180, 0}, {327, 1}, {330, 1}, {333, 1}});
-
-    g_context = "locked column 1, scrolled 20 points";
-    bar.lockedColumnIndex = 1;
-    [bar setScrollOffset:20];
-    checkHandles(bar, {{306.9, -1}, {307, 1}, {310, 1}, {313, 1}, {57, -2}, {63, -2}, {157, 0}, {163, 0}, {387, 2},
-                       {393, 2}});
-    [bar setScrollOffset:0];
-
-    g_context = "unlocked again";
-    bar.lockedColumnIndex = -1;
-    checkHandles(bar, {{177, 0}, {330, 1}, {410, 2}, {80, -2}});
-}
-
 // makeBar's columns with ids, as a panel's have them.
 SimPlaylistHeaderBar *makeSortBar(bool glass) {
     SimPlaylistHeaderBar *bar = makeBar(glass);
@@ -380,6 +303,7 @@ void testSortIndicator() {
             g_context = "indicator, " + label;
             SimPlaylistHeaderBar *bar = makeSortBar(glass);
             CHECK(bar.sortIndicatorIdentifier == nil, "none by default");
+            CHECK_EQ(bar.lockedColumnIndex, -1, "no column is locked by default");
             const Bitmap plain = drawSlice(bar, kSlice, appearance);
 
             bar.sortIndicatorIdentifier = @"builtin.title";
@@ -631,8 +555,6 @@ int main() {
             CHECK(glass.at(40, 2).a > glass.at(40, 24).a, "highlight fades downward");
         }
         testHoveredCell();
-        testResizeHandles();
-        testLockedColumn();
         testSortIndicator();
         testClicks();
         testResizeDrags();

@@ -185,12 +185,6 @@ struct BarEvents final : HeaderEvents {
     return cg(_model->rectOf(static_cast<int>(columnIndex)));
 }
 
-// For the tests: HeaderBarModel::kGroupColumn for the group column's handle, kNoColumn for none, else the column.
-- (NSInteger)resizeHandleAtX:(CGFloat)x {
-    [self updateModel];
-    return _model->handleAt(x);
-}
-
 #pragma mark - Drawing
 
 - (void)drawRect:(NSRect)dirtyRect {
