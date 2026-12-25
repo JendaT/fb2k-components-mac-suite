@@ -380,7 +380,9 @@ using FakeTicket = std::shared_ptr<jl::GateHeld<FakeFetch>>;
 // A host call that honours its abort, as the art manager's do between reads.
 void fakeHostCall(QueueState *state, FakeFetch &fetch) {
     state->hostCalls.fetch_add(1);
-    while (!fetch.aborting.load() && !state->unstick.load()) std::this_thread::yield();
+    // Asleep, as in a real read: the global queue runs only as many busy blocks as there are cores, and with it full of them
+    // the block that aborts would never start.
+    while (!fetch.aborting.load() && !state->unstick.load()) std::this_thread::sleep_for(milliseconds(1));
 }
 
 // The quit as Main.mm runs it, with the fetches on the global queue as the
@@ -467,7 +469,7 @@ void testNewerFetchRunsBesideAStuckOne() {
             if (fetch.aborting.load()) return;
             state->hostCalls.fetch_add(1);
             // A blocking read: it doesn't see the abort until it returns.
-            while (!state->unstick.load()) std::this_thread::yield();
+            while (!state->unstick.load()) std::this_thread::sleep_for(milliseconds(1));
             finishedPtr->fetch_add(1);
         });
     }
