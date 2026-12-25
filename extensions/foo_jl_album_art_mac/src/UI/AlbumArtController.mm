@@ -171,6 +171,8 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
 
 // Lightbox
 @property (nonatomic, strong) ArtworkLightboxController *lightboxController;
+// The track searchResults were found for
+@property (nonatomic, strong, nullable) TrackMetadata *searchedMetadata;
 
 // Save
 @property (nonatomic, strong) ArtworkSaveController *saveController;
@@ -1232,6 +1234,7 @@ static void HeroFormatText(const metadb_handle_ptr &track, NSString **title, NSS
     self.searchResults = nil;
     self.displayedResults = nil;
     [self.thumbnailCache removeAllObjects];
+    self.searchedMetadata = metadata;
 
     // Start search
     [self.searchController searchForArtworkWithMetadata:metadata];
@@ -1451,15 +1454,9 @@ static const NSTimeInterval kThumbnailTimeout = 15.0;
         return;
     }
 
-    // Create metadata snapshot
-    TrackMetadata *metadata = nil;
-    if (self.currentTrack.is_valid()) {
-        metadata = [TrackMetadata metadataFromTrack:self.currentTrack];
-    }
-
     // Create lightbox controller
     self.lightboxController = [[ArtworkLightboxController alloc] initWithResults:self.searchResults
-                                                                         metadata:metadata
+                                                                         metadata:self.searchedMetadata
                                                                     initialIndex:index];
     self.lightboxController.delegate = self;
 
@@ -1481,11 +1478,8 @@ static const NSTimeInterval kThumbnailTimeout = 15.0;
     // Clear lightbox reference
     self.lightboxController = nil;
 
-    // Create metadata for save
-    TrackMetadata *metadata = nil;
-    if (self.currentTrack.is_valid()) {
-        metadata = [TrackMetadata metadataFromTrack:self.currentTrack];
-    }
+    // The album that was searched for: the panel may show another track by now
+    TrackMetadata *metadata = controller.metadata;
 
     if (!metadata) {
         [self.artView showError:@"Cannot save: no track metadata"];
@@ -1510,11 +1504,8 @@ static const NSTimeInterval kThumbnailTimeout = 15.0;
     // Clear lightbox reference
     self.lightboxController = nil;
 
-    // Create metadata for save
-    TrackMetadata *metadata = nil;
-    if (self.currentTrack.is_valid()) {
-        metadata = [TrackMetadata metadataFromTrack:self.currentTrack];
-    }
+    // The album that was searched for: the panel may show another track by now
+    TrackMetadata *metadata = controller.metadata;
 
     if (!metadata) {
         [self.artView showError:@"Cannot save: no track metadata"];
@@ -1548,14 +1539,33 @@ static const NSTimeInterval kThumbnailTimeout = 15.0;
     // save to folder
     ArtworkSaveOptions options = ArtworkSaveOptionSaveToFolder;
 
-    // 4B: Show confirmation dialog (unless "Remember my choice" was set)
-    if ([ArtworkSaveController shouldShowConfirmation]) {
+    ArtworkSaveOptions remembered = [ArtworkSaveController shouldShowConfirmation]
+        ? ArtworkSaveOptionNone : [ArtworkSaveController defaultSaveOptions];
+    if (remembered & (ArtworkSaveOptionSaveToFolder | ArtworkSaveOptionEmbedInFile)) {
+        options = remembered;
+    }
+
+    // Files that saving would replace
+    NSMutableDictionary<NSNumber *, NSNumber *> *replaced = [NSMutableDictionary dictionary];
+    if (options & ArtworkSaveOptionSaveToFolder) {
+        for (NSNumber *typeKey in resultsByType) {
+            ArtworkSaveController *saver = [[ArtworkSaveController alloc] initWithResult:resultsByType[typeKey]
+                                                                                   image:imagesByType[typeKey]
+                                                                                metadata:metadata];
+            if ([saver fileExistsAtTarget]) replaced[typeKey] = @YES;
+        }
+    }
+
+    // 4B: Show confirmation dialog, unless a choice is remembered; replacing
+    // a file always asks
+    if (remembered == ArtworkSaveOptionNone || replaced.count > 0) {
         NSMutableArray<NSString *> *fileNames = [NSMutableArray array];
         for (NSNumber *typeKey in resultsByType) {
             ArtworkResult *result = resultsByType[typeKey];
             NSString *filename = [NSString stringWithFormat:@"%@.jpg",
                                   RemoteArtworkTypeFilename(result.artworkType)];
-            [fileNames addObject:filename];
+            [fileNames addObject:replaced[typeKey] ? [filename stringByAppendingString:@" (replaces the existing file)"]
+                                                   : filename];
         }
 
         NSAlert *confirm = [[NSAlert alloc] init];
@@ -1568,11 +1578,6 @@ static const NSTimeInterval kThumbnailTimeout = 15.0;
         NSModalResponse response = [confirm runModal];
         if (response != NSAlertFirstButtonReturn) {
             return;
-        }
-    } else {
-        ArtworkSaveOptions remembered = [ArtworkSaveController defaultSaveOptions];
-        if (remembered & (ArtworkSaveOptionSaveToFolder | ArtworkSaveOptionEmbedInFile)) {
-            options = remembered;
         }
     }
 
@@ -1631,8 +1636,8 @@ static const NSTimeInterval kThumbnailTimeout = 15.0;
     // Embed-only flow: report and finish without the folder-save fallbacks
     if (!(options & ArtworkSaveOptionSaveToFolder)) {
         if (embedFailedCount == 0 && embeddedCount > 0) {
-            [self showSuccessAlert:[NSString stringWithFormat:@"Embedded %lu images in the current track.",
-                                    (unsigned long)embeddedCount]];
+            [self showSuccessAlert:[NSString stringWithFormat:@"Embedded %lu images in \"%@\".",
+                                    (unsigned long)embeddedCount, metadata.title]];
         } else if (embeddedCount > 0) {
             [self showPartialSuccessAlert:[NSString stringWithFormat:@"Embedded %lu images, %lu failed.",
                                            (unsigned long)embeddedCount, (unsigned long)embedFailedCount]];
@@ -1649,7 +1654,7 @@ static const NSTimeInterval kThumbnailTimeout = 15.0;
 
     // 4A: NSSavePanel fallback for failed saves
     if (failedResults.count > 0) {
-        [self saveFailedResults:failedResults images:failedImages savedFiles:savedFiles];
+        [self saveFailedResults:failedResults images:failedImages savedFiles:savedFiles metadata:metadata];
     } else {
         [self showMultiSaveResult:savedFiles failedCount:0];
     }
@@ -1664,27 +1669,8 @@ static const NSTimeInterval kThumbnailTimeout = 15.0;
 
 - (void)saveFailedResults:(NSDictionary<NSNumber *, ArtworkResult *> *)failedResults
                    images:(NSDictionary<NSNumber *, NSImage *> *)failedImages
-               savedFiles:(NSMutableArray<NSString *> *)savedFiles {
-
-    // The metadata is needed for every write below, so resolve it before
-    // asking for a folder - otherwise the user picks a directory and then
-    // every image is skipped with no explanation
-    TrackMetadata *meta = nil;
-    if (self.currentTrack.is_valid()) {
-        meta = [TrackMetadata metadataFromTrack:self.currentTrack];
-    }
-
-    if (!meta) {
-        if (savedFiles.count > 0) {
-            [self showPartialSuccessAlert:
-                [NSString stringWithFormat:
-                    @"Saved %lu images. The track is no longer available, so %lu could not be saved.",
-                    (unsigned long)savedFiles.count, (unsigned long)failedResults.count]];
-        } else {
-            [self.artView showError:@"Track is no longer available"];
-        }
-        return;
-    }
+               savedFiles:(NSMutableArray<NSString *> *)savedFiles
+                 metadata:(TrackMetadata *)meta {
 
     // Use NSOpenPanel to let user pick a writable directory
     NSOpenPanel *panel = [NSOpenPanel openPanel];
@@ -1791,7 +1777,9 @@ static const NSTimeInterval kThumbnailTimeout = 15.0;
         case ArtworkSaveResultSuccess: {
             // Update display with saved artwork (Classic; the Hero shows it
             // once the refetch below lands)
-            if (!_heroView) self.artView.image = controller.image;
+            if (!_heroView && [controller.metadata.fileURL isEqual:[TrackMetadata metadataFromTrack:self.currentTrack].fileURL]) {
+                self.artView.image = controller.image;
+            }
 
             // Log success
             // Filename only: full paths end up in the unified system log

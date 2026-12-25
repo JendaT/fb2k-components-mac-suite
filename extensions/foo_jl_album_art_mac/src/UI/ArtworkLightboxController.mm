@@ -6,6 +6,7 @@
 //
 
 #import "ArtworkLightboxController.h"
+#import "../Core/ArtworkSelection.h"
 #import "../Core/RemoteArtworkTypes.h"
 
 static const CGFloat kWindowWidth = 700.0;
@@ -70,15 +71,11 @@ static NSUInteger ArtworkImageCacheCost(NSImage *image) {
 @property (nonatomic, strong) NSCache<NSURL *, NSImage *> *imageCache;
 @property (nonatomic, strong, nullable) NSURLSessionDataTask *currentDownloadTask;
 
-// Multi-select state: selected result and image per artwork type
-@property (nonatomic, strong) NSMutableDictionary<NSNumber *, ArtworkResult *> *selectedResultsByType;
-@property (nonatomic, strong) NSMutableDictionary<NSNumber *, NSImage *> *selectedImagesByType;
+// What "Save Selected" saves: at most one picture per artwork type
+@property (nonatomic, strong) ArtworkSelection *selection;
 
 // Selection checkbox
 @property (nonatomic, strong) NSButton *selectCheckbox;
-
-// Track which types have been auto-selected (so we don't override user changes)
-@property (nonatomic, strong) NSMutableSet<NSNumber *> *autoSelectedTypes;
 
 // Ensures the delegate hears about dismissal exactly once (closing the
 // window via the close button also fires windowWillClose)
@@ -104,9 +101,7 @@ static NSUInteger ArtworkImageCacheCost(NSImage *image) {
         // the allocation has already happened.
         _imageCache.totalCostLimit = kImageCacheCostLimit;
         _imageCache.countLimit = 10;
-        _selectedResultsByType = [NSMutableDictionary dictionary];
-        _selectedImagesByType = [NSMutableDictionary dictionary];
-        _autoSelectedTypes = [NSMutableSet set];
+        _selection = [[ArtworkSelection alloc] init];
     }
     return self;
 }
@@ -124,24 +119,8 @@ static NSUInteger ArtworkImageCacheCost(NSImage *image) {
     self.view = container;
 
     [self buildUI];
-    [self autoSelectFirstOfEachType];
     [self updateTypeFilterButtons];
     [self updateDisplay];
-}
-
-- (void)autoSelectFirstOfEachType {
-    // Pre-select only the initially displayed result. Other types must be
-    // viewed (or checked) explicitly - auto-selecting every type would let
-    // "Save Selected" claim images whose data never loaded, silently saving
-    // fewer images than the button promised.
-    if (self.currentIndex < 0 || self.currentIndex >= (NSInteger)self.filteredResults.count) {
-        return;
-    }
-
-    ArtworkResult *initial = self.filteredResults[self.currentIndex];
-    NSNumber *typeKey = @(initial.artworkType);
-    self.selectedResultsByType[typeKey] = initial;
-    [self.autoSelectedTypes addObject:typeKey];
 }
 
 - (void)buildUI {
@@ -397,27 +376,13 @@ static NSUInteger ArtworkImageCacheCost(NSImage *image) {
 #pragma mark - Selection
 
 - (void)toggleSelection:(NSButton *)sender {
-    if (!self.selectedResult || !self.selectedImage) {
-        return;
-    }
-
-    NSNumber *typeKey = @(self.selectedResult.artworkType);
-
-    if (sender.state == NSControlStateValueOn) {
-        // Add to selection
-        self.selectedResultsByType[typeKey] = self.selectedResult;
-        self.selectedImagesByType[typeKey] = self.selectedImage;
-    } else {
-        // Remove from selection
-        [self.selectedResultsByType removeObjectForKey:typeKey];
-        [self.selectedImagesByType removeObjectForKey:typeKey];
-    }
-
+    [self.selection tickShown:sender.state == NSControlStateValueOn];
+    [self updateCheckboxState];
     [self updateConfirmButton];
 }
 
 - (void)updateConfirmButton {
-    NSUInteger count = self.selectedResultsByType.count;
+    NSUInteger count = self.selection.chosenResults.count;
     if (count == 0) {
         self.confirmButton.title = @"Save Selected";
         self.confirmButton.enabled = NO;
@@ -434,16 +399,8 @@ static NSUInteger ArtworkImageCacheCost(NSImage *image) {
         return;
     }
 
-    NSNumber *typeKey = @(self.selectedResult.artworkType);
-    ArtworkResult *selectedForType = self.selectedResultsByType[typeKey];
-
     self.selectCheckbox.enabled = (self.selectedImage != nil);
-
-    if (selectedForType && [selectedForType isEqual:self.selectedResult]) {
-        self.selectCheckbox.state = NSControlStateValueOn;
-    } else {
-        self.selectCheckbox.state = NSControlStateValueOff;
-    }
+    self.selectCheckbox.state = self.selection.shownIsTicked ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
 #pragma mark - Navigation
@@ -476,6 +433,7 @@ static NSUInteger ArtworkImageCacheCost(NSImage *image) {
     if (self.filteredResults.count == 0) {
         self.selectedResult = nil;
         self.selectedImage = nil;
+        [self.selection showResult:nil];
         self.imageView.image = nil;
         self.infoLabel.stringValue = @"No images available";
         self.prevButton.enabled = NO;
@@ -491,7 +449,10 @@ static NSUInteger ArtworkImageCacheCost(NSImage *image) {
         self.currentIndex = self.filteredResults.count - 1;
     }
 
+    // The picture on screen until now belongs to another result
     self.selectedResult = self.filteredResults[self.currentIndex];
+    self.selectedImage = nil;
+    [self.selection showResult:self.selectedResult];
 
     // Update navigation buttons
     BOOL canNavigate = self.filteredResults.count > 1;
@@ -554,6 +515,10 @@ static NSUInteger ArtworkImageCacheCost(NSImage *image) {
         return;
     }
 
+    // A download still running belongs to another picture
+    [self.currentDownloadTask cancel];
+    self.currentDownloadTask = nil;
+
     // Check cache
     NSImage *cached = [self.imageCache objectForKey:url];
     if (cached) {
@@ -561,16 +526,13 @@ static NSUInteger ArtworkImageCacheCost(NSImage *image) {
         return;
     }
 
-    // Cancel previous download
-    [self.currentDownloadTask cancel];
-
     // Show loading state, hide error state
     self.imageView.image = nil;
     self.loadingSpinner.hidden = NO;
     [self.loadingSpinner startAnimation:nil];
     self.errorLabel.hidden = YES;
     self.retryButton.hidden = YES;
-    self.confirmButton.enabled = NO;
+    [self updateConfirmButton];
 
     ArtworkResult *loadingResult = self.selectedResult;
 
@@ -578,6 +540,10 @@ static NSUInteger ArtworkImageCacheCost(NSImage *image) {
     NSURLSession *session = [NSURLSession sharedSession];
     self.currentDownloadTask = [session dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
+            // Cancelled for a newer load, which owns the spinner now. Going on
+            // would replace that load with the thumbnail.
+            if ([error.domain isEqualToString:NSURLErrorDomain] && error.code == NSURLErrorCancelled) return;
+
             self.loadingSpinner.hidden = YES;
             [self.loadingSpinner stopAnimation:nil];
 
@@ -615,16 +581,12 @@ static NSUInteger ArtworkImageCacheCost(NSImage *image) {
 
 - (void)handleLoadedImage:(NSImage *)image forURL:(NSURL *)url {
     self.selectedImage = image;
+    [self.selection setShownImage:image];
     self.imageView.image = image;
+    self.loadingSpinner.hidden = YES;
+    [self.loadingSpinner stopAnimation:nil];
     self.errorLabel.hidden = YES;
     self.retryButton.hidden = YES;
-
-    // If this result was auto-selected, store its image now
-    NSNumber *typeKey = @(self.selectedResult.artworkType);
-    if ([self.autoSelectedTypes containsObject:typeKey] &&
-        [self.selectedResultsByType[typeKey] isEqual:self.selectedResult]) {
-        self.selectedImagesByType[typeKey] = image;
-    }
 
     // Update checkbox and button state now that image is available
     [self updateCheckboxState];
@@ -641,6 +603,7 @@ static NSUInteger ArtworkImageCacheCost(NSImage *image) {
     self.errorLabel.hidden = NO;
     self.retryButton.hidden = NO;
     self.selectedImage = nil;
+    [self.selection setShownImage:nil];
     [self updateCheckboxState];
     [self updateConfirmButton];
 }
@@ -708,15 +671,10 @@ static NSUInteger ArtworkImageCacheCost(NSImage *image) {
 }
 
 - (void)confirmSelection {
-    // Only types whose image data actually loaded can be saved; prune any
-    // selection whose download never finished
-    for (NSNumber *typeKey in [self.selectedResultsByType.allKeys copy]) {
-        if (!self.selectedImagesByType[typeKey]) {
-            [self.selectedResultsByType removeObjectForKey:typeKey];
-        }
-    }
-
-    if (self.selectedResultsByType.count == 0) {
+    // Only pictures that have loaded are in here
+    NSDictionary<NSNumber *, ArtworkResult *> *results = self.selection.chosenResults;
+    NSDictionary<NSNumber *, NSImage *> *images = self.selection.chosenImages;
+    if (results.count == 0) {
         [self updateConfirmButton];
         return;
     }
@@ -734,15 +692,15 @@ static NSUInteger ArtworkImageCacheCost(NSImage *image) {
     // Prefer multi-select delegate if available
     if ([self.delegate respondsToSelector:@selector(lightbox:didSelectResults:withImages:)]) {
         [self.delegate lightbox:self
-              didSelectResults:[self.selectedResultsByType copy]
-                    withImages:[self.selectedImagesByType copy]];
-    } else if (self.selectedResultsByType.count == 1 &&
+              didSelectResults:results
+                    withImages:images];
+    } else if (results.count == 1 &&
                [self.delegate respondsToSelector:@selector(lightbox:didSelectResult:withImage:)]) {
         // Fallback to single-select delegate
-        NSNumber *typeKey = self.selectedResultsByType.allKeys.firstObject;
+        NSNumber *typeKey = results.allKeys.firstObject;
         [self.delegate lightbox:self
-              didSelectResult:self.selectedResultsByType[typeKey]
-                    withImage:self.selectedImagesByType[typeKey]];
+              didSelectResult:results[typeKey]
+                    withImage:images[typeKey]];
     }
 
     self.lightboxWindow = nil;

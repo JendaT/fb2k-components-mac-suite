@@ -687,6 +687,14 @@ Redesign and Display P3 colours contributed by @Scannou (#49, #55).
 
 ## Album Art
 
+### [Unreleased]
+
+#### Fixed
+- **Save, right album**: covers go to the album that was searched for, also when the track changes while the viewer is open.
+- **Save, right picture**: "Save Selected" saves the picture on screen or ticked by hand, never the one shown before it.
+- **Network and external drives**: covers are saved to the album folder and embedded there too; untested in the app.
+- **Replacing a file**: always asks, also with "Remember my choice".
+
 ### [1.2.0] - 2026-12-05
 
 Also contains 1.1.0 and 1.0.2, which were not released on their own.

@@ -99,15 +99,17 @@ static inline albumart_config::ArtworkType RemoteToLocalArtworkType(RemoteArtwor
     GUID artGUID = albumart_config::artworkTypeToGUID(localType);
 
     // Use SDK to embed artwork
-    const char *filePath = [metadata.fileURL.path UTF8String];
-
     try {
+        // The host's own form of the path: mac-volume:// on network and external volumes
+        pfc::string8 filePath;
+        filesystem::g_get_canonical_path([metadata.fileURL.path UTF8String], filePath);
+
         // Create album art data from JPEG bytes
         album_art_data_ptr artData = album_art_data_impl::g_create(jpegData.bytes, jpegData.length);
 
         // Open album art editor for the file
         abort_callback_dummy abort;
-        auto editor = album_art_editor::g_open(nullptr, filePath, abort);
+        auto editor = album_art_editor::g_open(nullptr, filePath.c_str(), abort);
 
         // Set the artwork
         editor->set(artGUID, artData, abort);

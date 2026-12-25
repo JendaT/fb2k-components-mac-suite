@@ -32,8 +32,11 @@ static NSString *_Nullable OptionalField(const file_info &info, NSArray<NSString
         return nil;
     }
 
-    const char *path = track->get_path();
-    NSString *trackPath = (path && path[0] != '\0') ? [NSString stringWithUTF8String:path] : nil;
+    // Network and external volumes come as mac-volume://<id>/..., which only the
+    // host can turn into a path; streams and archives have none and stay as they are.
+    pfc::string8 path;
+    filesystem::g_get_native_path(track->get_path(), path);
+    NSString *trackPath = path.length() > 0 ? [NSString stringWithUTF8String:path.c_str()] : nil;
 
     metadb_info_container::ptr infoPtr;
     if (!track->get_info_ref(infoPtr) || !infoPtr.is_valid()) {

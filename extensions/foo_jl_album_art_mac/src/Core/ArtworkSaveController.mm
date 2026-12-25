@@ -79,7 +79,9 @@ static const CGFloat kJPEGSaveQuality = 0.9;
     // If "remember choice" is set and we have defaults, use them directly
     if (![ArtworkSaveController shouldShowConfirmation]) {
         ArtworkSaveOptions defaults = [ArtworkSaveController defaultSaveOptions];
-        if (defaults != ArtworkSaveOptionNone) {
+        // Replacing a file always asks
+        const BOOL replaces = (defaults & ArtworkSaveOptionSaveToFolder) && [self fileExistsAtTarget];
+        if (defaults != ArtworkSaveOptionNone && !replaces) {
             [self saveDirectlyWithOptions:defaults];
             return;
         }
@@ -98,7 +100,9 @@ static const CGFloat kJPEGSaveQuality = 0.9;
     NSString *typeName = RemoteArtworkTypeName(self.artworkResult.artworkType);
     NSString *filename = [self.targetFileURL lastPathComponent];
 
-    if ([self fileExistsAtTarget]) {
+    if (!self.targetFileURL) {
+        alert.informativeText = @"This track isn't in a folder on a disk, so you choose where to save.";
+    } else if ([self fileExistsAtTarget]) {
         alert.informativeText = [NSString stringWithFormat:
             @"Save %@ artwork as \"%@\"?\n\nA file with this name already exists and will be replaced.",
             typeName, filename];
@@ -210,8 +214,9 @@ static const CGFloat kJPEGSaveQuality = 0.9;
 }
 
 - (void)saveDirectlyWithOptions:(ArtworkSaveOptions)options parentWindow:(nullable NSWindow *)window {
-    // Handle "remember choice"
-    if (options & ArtworkSaveOptionRememberChoice) {
+    // Handle "remember choice"; a choice of nothing isn't one
+    if ((options & ArtworkSaveOptionRememberChoice) &&
+        (options & (ArtworkSaveOptionSaveToFolder | ArtworkSaveOptionEmbedInFile))) {
         [ArtworkSaveController setDefaultSaveOptions:options & ~ArtworkSaveOptionRememberChoice];
     }
 
