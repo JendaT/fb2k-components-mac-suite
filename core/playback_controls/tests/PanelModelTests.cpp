@@ -185,6 +185,7 @@ TEST(aChangeShowsAtOnce) {
     CHECK_EQ(s.take(), "arrangement;arrangement;");
     CHECK(static_cast<bool>(s.store.rename(id, "Other name")));
     CHECK_EQ(s.take(), "");
+    CHECK_EQ(one->nameForNew(), "Other name 2");
     CHECK(static_cast<bool>(s.store.remove(id)));
     CHECK_EQ(s.take(), "arrangement;arrangement;");
     CHECK_EQ(one->arrangement().id, kClassicId);

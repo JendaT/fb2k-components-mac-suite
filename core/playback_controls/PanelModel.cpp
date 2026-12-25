@@ -13,7 +13,10 @@ PanelModel::PanelModel(const HostParameters& parameters, ArrangementStore& store
     // Any change may be of this panel's choice, whatever its id.
     changes_ = store_.changed().add([this](const std::string&) {
         Arrangement now = store_.forPanel(key_);
-        if (now.id == arrangement_.id && sameContent(now, arrangement_)) return;
+        if (now.id == arrangement_.id && sameContent(now, arrangement_)) {
+            arrangement_.name = std::move(now.name);           // no item shows it
+            return;
+        }
         arrangement_ = std::move(now);
         takeArrangement();
         readTrack();
