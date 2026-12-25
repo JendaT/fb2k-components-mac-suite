@@ -1,0 +1,1136 @@
+# See Scenarios.h. The numbers of requests count from the start of the scenario. Names, addresses and tokens are invented.
+
+== ListenBrainz
+> press 0
+> start
+> connect listenbrainz |  |  |
+connecting listenbrainz: Enter the user token.
+> connect listenbrainz |  |  | tok-one
+listenbrainz: idle, Connecting...
+sent GET https://api.listenbrainz.org/1/validate-token
+> service listenbrainz
+Connecting...; idle; pending 0, in flight 0, sent 0; stored connection=0
+> raw 1
+GET https://api.listenbrainz.org/1/validate-token
+Accept: application/json
+Authorization: Token tok-one
+User-Agent: foo_jl_scrobble/1.0
+> answer 1 | {"code":200,"valid":true,"user_name":"QuietFox"}
+connecting listenbrainz: ok
+listenbrainz: idle, Connected as QuietFox
+> service listenbrainz
+Connected as QuietFox; idle; pending 0, in flight 0, sent 0; stored connection=2 server=https://api.listenbrainz.org username=QuietFox queue_owner=quietfox@https://api.listenbrainz.org queue_secret=74d78edfd99a
+> who
+user -, error -, link -, not signed in, stored listenbrainz_token=tok-one
+> now-playing Vela Norn | Slow Tide | 200 | 0
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"playing_now","payload":[{"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Slow Tide"}}]}
+> raw 2
+POST https://api.listenbrainz.org/1/submit-listens
+Accept: application/json
+Authorization: Token tok-one
+Content-Type: application/json
+User-Agent: foo_jl_scrobble/1.0
+{"listen_type":"playing_now","payload":[{"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Slow Tide"}}]}
+> answer 2 | {"status":"ok"}
+> queue Vela Norn | Slow Tide | 200 | 300
+listenbrainz: processing, Connected as QuietFox, 1 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"single","payload":[{"listened_at":1803902100,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Slow Tide"}}]}
+listenbrainz queue changed
+> raw 3
+POST https://api.listenbrainz.org/1/submit-listens
+Accept: application/json
+Authorization: Token tok-one
+Content-Type: application/json
+User-Agent: foo_jl_scrobble/1.0
+{"listen_type":"single","payload":[{"listened_at":1803902100,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Slow Tide"}}]}
+> answer 3 | {"status":"ok"}
+log [Scrobble] ListenBrainz: 1 accepted, 0 ignored
+listenbrainz: processing, Connected as QuietFox, 1 sent
+listenbrainz: idle, Connected as QuietFox, 1 sent
+listenbrainz queue changed
+> service listenbrainz
+Connected as QuietFox, 1 sent; idle; pending 0, in flight 0, sent 1; stored connection=2 server=https://api.listenbrainz.org username=QuietFox queue_owner=quietfox@https://api.listenbrainz.org queue_secret=74d78edfd99a
+> enable listenbrainz | 0
+listenbrainz: idle, Off
+> queue Vela Norn | Off | 200 | 100
+> service listenbrainz
+Off; idle; pending 0, in flight 0, sent 1; stored connection=2 enabled=0 server=https://api.listenbrainz.org username=QuietFox queue_owner=quietfox@https://api.listenbrainz.org queue_secret=74d78edfd99a
+> enable listenbrainz | 1
+listenbrainz: idle, Connected as QuietFox, 1 sent
+> enable listenbrainz | 1
+> disconnect listenbrainz | 0
+listenbrainz: idle, Not connected
+> service listenbrainz
+Not connected; idle; pending 0, in flight 0, sent 1; stored connection=0 enabled=1 server=https://api.listenbrainz.org username=QuietFox queue_owner=quietfox@https://api.listenbrainz.org queue_secret=74d78edfd99a
+> who
+user -, error -, link -, not signed in, stored
+
+== a token that is refused, one that isn't answered, and a cancelled check
+> start
+> connect listenbrainz |  |  | bad
+listenbrainz: idle, Connecting...
+sent GET https://api.listenbrainz.org/1/validate-token
+> answer 1 | {"code":200,"valid":false,"message":"Token invalid."}
+listenbrainz: idle, Not connected
+connecting listenbrainz: The server rejected this token.
+> connect listenbrainz |  |  | bad
+listenbrainz: idle, Connecting...
+sent GET https://api.listenbrainz.org/1/validate-token
+> reply 2 | 401 |  |  | {"code":401,"error":"Invalid authorization token."}
+listenbrainz: idle, Not connected
+connecting listenbrainz: The server rejected this token.
+> connect listenbrainz |  |  | bad
+listenbrainz: idle, Connecting...
+sent GET https://api.listenbrainz.org/1/validate-token
+> fail 3 | -1009 | The Internet connection appears to be offline.
+listenbrainz: idle, Not connected
+connecting listenbrainz: The Internet connection appears to be offline.
+> connect listenbrainz |  |  | bad
+listenbrainz: idle, Connecting...
+sent GET https://api.listenbrainz.org/1/validate-token
+> reply 4 | 503 |  |  | <html>
+listenbrainz: idle, Not connected
+connecting listenbrainz: No ListenBrainz service at this address (HTTP 503).
+> connect listenbrainz |  |  | bad
+listenbrainz: idle, Connecting...
+sent GET https://api.listenbrainz.org/1/validate-token
+> cancel-connecting listenbrainz
+listenbrainz: idle, Not connected
+> answer 5 | {"code":200,"valid":true,"user_name":"QuietFox"}
+> service listenbrainz
+Not connected; idle; pending 0, in flight 0, sent 0; stored connection=0
+> connect listenbrainz |  |  | one
+listenbrainz: idle, Connecting...
+sent GET https://api.listenbrainz.org/1/validate-token
+> connect listenbrainz |  |  | two
+sent GET https://api.listenbrainz.org/1/validate-token
+> answer 6 | {"code":200,"valid":true,"user_name":"One"}
+> answer 7 | {"code":200,"valid":true,"user_name":"Two"}
+connecting listenbrainz: ok
+listenbrainz: idle, Connected as Two
+> service listenbrainz
+Connected as Two; idle; pending 0, in flight 0, sent 0; stored connection=2 server=https://api.listenbrainz.org username=Two queue_owner=two@https://api.listenbrainz.org queue_secret=3fc4ccfe7458
+> who
+user -, error -, link -, not signed in, stored listenbrainz_token=two
+
+== what a ListenBrainz server answers to a batch
+> press 0
+> set service_listenbrainz_connection | 2
+> set-text service_listenbrainz_username | quietfox
+> secret listenbrainz_token | tok
+> saved-for listenbrainz | 3
+> start
+listenbrainz: idle, Connected as quietfox, 3 queued
+listenbrainz: processing, Connected as quietfox, 3 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"import","payload":[{"listened_at":1803802700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song1"}},{"listened_at":1803803000,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song2"}},{"listened_at":1803803300,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song3"}}]}
+> reply 1 | 503 |  |  | <html>busy</html>
+log [Scrobble] ListenBrainz: will try again: HTTP 503
+listenbrainz: sleeping, HTTP 503, 3 queued
+listenbrainz queue changed
+> service listenbrainz
+HTTP 503, 3 queued; sleeping; pending 3, in flight 0, sent 0; stored connection=2 username=quietfox
+> advance 5
+listenbrainz: idle, Connected as quietfox, 3 queued
+listenbrainz: processing, Connected as quietfox, 3 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"import","payload":[{"listened_at":1803802700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song1"}},{"listened_at":1803803000,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song2"}},{"listened_at":1803803300,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song3"}}]}
+> reply 2 | 429 | X-RateLimit-Reset-In | 47 | {"code":429,"error":"Too many requests"}
+log [Scrobble] ListenBrainz: will try again: Too many requests
+listenbrainz: sleeping, Too many requests, 3 queued
+listenbrainz queue changed
+> advance 46
+> advance 1
+listenbrainz: idle, Connected as quietfox, 3 queued
+listenbrainz: processing, Connected as quietfox, 3 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"import","payload":[{"listened_at":1803802700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song1"}},{"listened_at":1803803000,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song2"}},{"listened_at":1803803300,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song3"}}]}
+> fail 3 | -1001 | The request timed out.
+log [Scrobble] ListenBrainz: will try again: The request timed out.
+listenbrainz: sleeping, The request timed out., 3 queued
+listenbrainz queue changed
+> advance 20
+listenbrainz: idle, Connected as quietfox, 3 queued
+listenbrainz: processing, Connected as quietfox, 3 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"import","payload":[{"listened_at":1803802700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song1"}},{"listened_at":1803803000,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song2"}},{"listened_at":1803803300,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song3"}}]}
+> reply 4 | 400 |  |  | {"code":400,"error":"JSON document is invalid"}
+listenbrainz: idle, Connected as quietfox, 3 queued
+listenbrainz: processing, Connected as quietfox, 3 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"single","payload":[{"listened_at":1803802700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song1"}}]}
+listenbrainz queue changed
+> answer 5 | {"status":"ok"}
+log [Scrobble] ListenBrainz: 1 accepted, 0 ignored
+listenbrainz: processing, Connected as quietfox, 1 sent, 2 queued
+listenbrainz: idle, Connected as quietfox, 1 sent, 2 queued
+listenbrainz: processing, Connected as quietfox, 1 sent, 2 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"single","payload":[{"listened_at":1803803000,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song2"}}]}
+listenbrainz queue changed
+> reply 6 | 400 |  |  | {"code":400,"error":"JSON document is invalid"}
+log [Scrobble] ListenBrainz: 1 dropped: JSON document is invalid
+listenbrainz: idle, Connected as quietfox, 1 sent, 1 queued
+listenbrainz: processing, Connected as quietfox, 1 sent, 1 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"single","payload":[{"listened_at":1803803300,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song3"}}]}
+listenbrainz queue changed
+> answer 7 | {"status":"ok"}
+log [Scrobble] ListenBrainz: 1 accepted, 0 ignored
+listenbrainz: processing, Connected as quietfox, 2 sent
+listenbrainz: idle, Connected as quietfox, 2 sent
+listenbrainz queue changed
+> service listenbrainz
+Connected as quietfox, 2 sent; idle; pending 0, in flight 0, sent 2; stored connection=2 username=quietfox
+> queue Vela Norn | One | 200 | 300
+listenbrainz: processing, Connected as quietfox, 2 sent, 1 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"single","payload":[{"listened_at":1803902172,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"One"}}]}
+listenbrainz queue changed
+> reply 8 | 404 |  |  | <html>
+log [Scrobble] ListenBrainz: will try again: HTTP 404
+listenbrainz: paused, HTTP 404, 1 queued
+listenbrainz queue changed
+> service listenbrainz
+HTTP 404, 1 queued; paused; pending 1, in flight 0, sent 2; stored connection=2 username=quietfox
+> advance 1800
+listenbrainz: idle, Connected as quietfox, 2 sent, 1 queued
+listenbrainz: processing, Connected as quietfox, 2 sent, 1 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"single","payload":[{"listened_at":1803902172,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"One"}}]}
+> reply 9 | 401 |  |  | {"code":401,"error":"Invalid authorization token."}
+sent GET https://api.listenbrainz.org/1/validate-token
+> service listenbrainz
+Connected as quietfox, 2 sent, 1 queued; processing; pending 0, in flight 1, sent 2; stored connection=2 username=quietfox
+> who
+user -, error -, link -, not signed in, stored listenbrainz_token=tok
+> advance 2
+> file-of listenbrainz
+file One
+
+== a stored token at the start
+> set service_listenbrainz_connection | 2
+> set-text service_listenbrainz_username | quietfox
+> set-text service_listenbrainz_queue_owner | quietfox@https://api.listenbrainz.org
+> secret listenbrainz_token | tok
+> saved-for listenbrainz | 60
+> start
+listenbrainz: idle, Connected as quietfox, 60 queued
+listenbrainz: processing, Connected as quietfox, 60 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"import","payload":[{"listened_at":1803802700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song1"}},{"listened_at":1803803000,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song2"}},{"listened_at":1803803300,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song3"}},{"listened_at":1803803600,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song4"}},{"listened_at":1803803900,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song5"}},{"listened_at":1803804200,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song6"}},{"listened_at":1803804500,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song7"}},{"listened_at":1803804800,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song8"}},{"listened_at":1803805100,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song9"}},{"listened_at":1803805400,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song10"}},{"listened_at":1803805700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song11"}},{"listened_at":1803806000,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song12"}},{"listened_at":1803806300,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song13"}},{"listened_at":1803806600,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song14"}},{"listened_at":1803806900,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song15"}},{"listened_at":1803807200,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song16"}},{"listened_at":1803807500,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song17"}},{"listened_at":1803807800,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song18"}},{"listened_at":1803808100,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song19"}},{"listened_at":1803808400,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song20"}},{"listened_at":1803808700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song21"}},{"listened_at":1803809000,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song22"}},{"listened_at":1803809300,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song23"}},{"listened_at":1803809600,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song24"}},{"listened_at":1803809900,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song25"}},{"listened_at":1803810200,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song26"}},{"listened_at":1803810500,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song27"}},{"listened_at":1803810800,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song28"}},{"listened_at":1803811100,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song29"}},{"listened_at":1803811400,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song30"}},{"listened_at":1803811700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song31"}},{"listened_at":1803812000,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song32"}},{"listened_at":1803812300,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song33"}},{"listened_at":1803812600,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song34"}},{"listened_at":1803812900,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song35"}},{"listened_at":1803813200,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song36"}},{"listened_at":1803813500,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song37"}},{"listened_at":1803813800,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song38"}},{"listened_at":1803814100,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song39"}},{"listened_at":1803814400,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song40"}},{"listened_at":1803814700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song41"}},{"listened_at":1803815000,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song42"}},{"listened_at":1803815300,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song43"}},{"listened_at":1803815600,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song44"}},{"listened_at":1803815900,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song45"}},{"listened_at":1803816200,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song46"}},{"listened_at":1803816500,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song47"}},{"listened_at":1803816800,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song48"}},{"listened_at":1803817100,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song49"}},{"listened_at":1803817400,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song50"}}]}
+> service listenbrainz
+Connected as quietfox, 60 queued; processing; pending 10, in flight 50, sent 0; stored connection=2 username=quietfox queue_owner=quietfox@https://api.listenbrainz.org
+> answer 1 | {"status":"ok"}
+log [Scrobble] ListenBrainz: 50 accepted, 0 ignored
+listenbrainz: processing, Connected as quietfox, 50 sent, 10 queued
+listenbrainz: idle, Connected as quietfox, 50 sent, 10 queued
+listenbrainz: processing, Connected as quietfox, 50 sent, 10 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"import","payload":[{"listened_at":1803817700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song51"}},{"listened_at":1803818000,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song52"}},{"listened_at":1803818300,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song53"}},{"listened_at":1803818600,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song54"}},{"listened_at":1803818900,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song55"}},{"listened_at":1803819200,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song56"}},{"listened_at":1803819500,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song57"}},{"listened_at":1803819800,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song58"}},{"listened_at":1803820100,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song59"}},{"listened_at":1803820400,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song60"}}]}
+listenbrainz queue changed
+> answer 2 | {"status":"ok"}
+log [Scrobble] ListenBrainz: 10 accepted, 0 ignored
+listenbrainz: processing, Connected as quietfox, 60 sent
+listenbrainz: idle, Connected as quietfox, 60 sent
+listenbrainz queue changed
+> service listenbrainz
+Connected as quietfox, 60 sent; idle; pending 0, in flight 0, sent 60; stored connection=2 username=quietfox queue_owner=quietfox@https://api.listenbrainz.org
+
+== a stored token that is gone
+> set service_listenbrainz_connection | 2
+> set-text service_listenbrainz_username | quietfox
+> saved-for listenbrainz | 2
+> start
+listenbrainz: idle, Sign-in needed, 2 queued
+> service listenbrainz
+Sign-in needed, 2 queued; idle; pending 2, in flight 0, sent 0; stored connection=1 username=quietfox
+> queue Vela Norn | One | 200 | 300
+listenbrainz queue changed
+> service listenbrainz
+Sign-in needed, 3 queued; idle; pending 3, in flight 0, sent 0; stored connection=1 username=quietfox
+> connect listenbrainz |  |  | tok
+listenbrainz: idle, Connecting...
+sent GET https://api.listenbrainz.org/1/validate-token
+> answer 1 | {"code":200,"valid":true,"user_name":"quietfox"}
+connecting listenbrainz: ok
+listenbrainz: idle, Connected as quietfox, 3 queued
+listenbrainz: processing, Connected as quietfox, 3 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"import","payload":[{"listened_at":1803802700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song1"}},{"listened_at":1803803000,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song2"}},{"listened_at":1803902100,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"One"}}]}
+> service listenbrainz
+Connected as quietfox, 3 queued; processing; pending 0, in flight 3, sent 0; stored connection=2 server=https://api.listenbrainz.org username=quietfox queue_owner=quietfox@https://api.listenbrainz.org queue_secret=1a7674eb4ee7
+
+== a queue of another account, sent
+> press 0
+> set service_koito_connection | 1
+> set-text service_koito_queue_owner | other@https://koito.example/apis/listenbrainz
+> saved-for koito | 2
+> start
+koito: idle, Sign-in needed, 2 queued
+> connect koito | koito.example |  | key
+connecting koito: Enter the full address, starting with https:// or http://.
+> connect koito | http://koito.example |  | key
+connecting koito: macOS allows unencrypted http:// only on the local network. Use https:// for this address.
+> connect koito | https://koito.example/ |  | key
+koito: idle, Connecting...
+sent GET https://koito.example/apis/listenbrainz/1/validate-token
+> answer 1 | {"code":200,"valid":true,"user_name":"quietfox"}
+connecting koito: ok
+asks: 2 queued scrobbles may belong to another Koito account. / Send them to quietfox, or discard them? / [Send] [Discard]
+koito: idle, Connected as quietfox, 2 queued
+koito: processing, Connected as quietfox, 2 queued
+sent POST https://koito.example/apis/listenbrainz/1/submit-listens {"listen_type":"import","payload":[{"listened_at":1803802700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song1"}},{"listened_at":1803803000,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song2"}}]}
+> service koito
+Connected as quietfox, 2 queued; processing; pending 0, in flight 2, sent 0; stored connection=2 server=https://koito.example/apis/listenbrainz username=quietfox queue_owner=quietfox@https://koito.example/apis/listenbrainz queue_secret=2c70e12b7a06
+> raw 2
+POST https://koito.example/apis/listenbrainz/1/submit-listens
+Accept: application/json
+Authorization: Token key
+Content-Type: application/json
+User-Agent: foo_jl_scrobble/1.0
+{"listen_type":"import","payload":[{"listened_at":1803802700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song1"}},{"listened_at":1803803000,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song2"}}]}
+
+== a queue of another account, discarded
+> press 1
+> set service_koito_connection | 1
+> set-text service_koito_queue_owner | other@https://koito.example/apis/listenbrainz
+> saved-for koito | 2
+> start
+koito: idle, Sign-in needed, 2 queued
+> connect koito | http://192.168.1.20:4110 |  | key
+koito: idle, Connecting...
+sent GET http://192.168.1.20:4110/apis/listenbrainz/1/validate-token
+> answer 1 | {"code":200,"valid":true,"user_name":"quietfox"}
+connecting koito: ok
+asks: 2 queued scrobbles may belong to another Koito account. / Send them to quietfox, or discard them? / [Send] [Discard]
+koito: idle, Connected as quietfox
+koito queue changed
+> service koito
+Connected as quietfox; idle; pending 0, in flight 0, sent 0; stored connection=2 server=http://192.168.1.20:4110/apis/listenbrainz username=quietfox queue_owner=quietfox@http://192.168.1.20:4110/apis/listenbrainz queue_secret=2c70e12b7a06
+> advance 2
+> file-of koito
+no file
+
+== foobar2000 ended while it asked whose queue it is
+> press 0
+> set service_koito_connection | 2
+> set-text service_koito_server | https://koito.example/apis/listenbrainz
+> set-text service_koito_username | quietfox
+> set-text service_koito_queue_owner | other@https://koito.example/apis/listenbrainz
+> secret koito_token | key
+> saved-for koito | 2
+> start
+koito: idle, Sign-in needed, 2 queued
+asks: 2 queued scrobbles may belong to another Koito account. / Send them to quietfox, or discard them? / [Send] [Discard]
+koito: idle, Connected as quietfox, 2 queued
+koito: processing, Connected as quietfox, 2 queued
+sent POST https://koito.example/apis/listenbrainz/1/submit-listens {"listen_type":"import","payload":[{"listened_at":1803802700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song1"}},{"listened_at":1803803000,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song2"}}]}
+> service koito
+Connected as quietfox, 2 queued; processing; pending 0, in flight 2, sent 0; stored connection=2 server=https://koito.example/apis/listenbrainz username=quietfox queue_owner=quietfox@https://koito.example/apis/listenbrainz queue_secret=2c70e12b7a06
+
+== Maloja: one play at a time, and a server that redirects
+> start
+> connect maloja | https://maloja.example |  | key
+maloja: idle, Connecting...
+sent GET https://maloja.example/apis/listenbrainz/1/validate-token
+> reply 1 | 301 | Location | https://www.maloja.example/x | <html>
+maloja: idle, Not connected
+connecting maloja: The server redirects to https://www.maloja.example/x. Reconnect with that address.
+> connect maloja | https://maloja.example/apis/listenbrainz/1 |  | key
+maloja: idle, Connecting...
+sent GET https://maloja.example/apis/listenbrainz/1/validate-token
+> reply 2 | 404 |  |  | <html>
+maloja: idle, Not connected
+connecting maloja: No ListenBrainz service at this address (HTTP 404).
+> connect maloja | https://maloja.example |  | key
+maloja: idle, Connecting...
+sent GET https://maloja.example/apis/listenbrainz/1/validate-token
+> answer 3 | {"code":200,"valid":true,"user_name":"n"}
+connecting maloja: ok
+maloja: idle, Connected as n
+> service maloja
+Connected as n; idle; pending 0, in flight 0, sent 0; stored connection=2 server=https://maloja.example/apis/listenbrainz username=n queue_owner=n@https://maloja.example/apis/listenbrainz queue_secret=2c70e12b7a06
+> queue Vela Norn | One | 200 | 900
+maloja: processing, Connected as n, 1 queued
+sent POST https://maloja.example/apis/listenbrainz/1/submit-listens {"listen_type":"single","payload":[{"listened_at":1803901500,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"One"}}]}
+maloja queue changed
+> queue Vela Norn | Two | 200 | 600
+maloja queue changed
+> queue Vela Norn | Three | 200 | 300
+maloja queue changed
+> answer 4 | {"status":"ok"}
+log [Scrobble] Maloja: 1 accepted, 0 ignored
+maloja: processing, Connected as n, 1 sent, 2 queued
+maloja: idle, Connected as n, 1 sent, 2 queued
+maloja: processing, Connected as n, 1 sent, 2 queued
+sent POST https://maloja.example/apis/listenbrainz/1/submit-listens {"listen_type":"single","payload":[{"listened_at":1803901800,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Two"}}]}
+maloja queue changed
+> answer 5 | {"status":"ok"}
+log [Scrobble] Maloja: 1 accepted, 0 ignored
+maloja: processing, Connected as n, 2 sent, 1 queued
+maloja: idle, Connected as n, 2 sent, 1 queued
+maloja: processing, Connected as n, 2 sent, 1 queued
+sent POST https://maloja.example/apis/listenbrainz/1/submit-listens {"listen_type":"single","payload":[{"listened_at":1803902100,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Three"}}]}
+maloja queue changed
+> reply 6 | 200 |  |  | <!DOCTYPE html><html></html>
+log [Scrobble] Maloja: will try again: Unexpected reply from the server
+maloja: sleeping, Unexpected reply from the server, 1 queued
+maloja queue changed
+> service maloja
+Unexpected reply from the server, 1 queued; sleeping; pending 1, in flight 0, sent 2; stored connection=2 server=https://maloja.example/apis/listenbrainz username=n queue_owner=n@https://maloja.example/apis/listenbrainz queue_secret=2c70e12b7a06
+> advance 5
+maloja: idle, Connected as n, 2 sent, 1 queued
+maloja: processing, Connected as n, 2 sent, 1 queued
+sent POST https://maloja.example/apis/listenbrainz/1/submit-listens {"listen_type":"single","payload":[{"listened_at":1803902100,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Three"}}]}
+> reply 7 | 500 |  |  | {"status":"failure","error":{"desc":"broken"}}
+log [Scrobble] Maloja: will try again: HTTP 500
+maloja: sleeping, HTTP 500, 1 queued
+maloja queue changed
+> service maloja
+HTTP 500, 1 queued; sleeping; pending 1, in flight 0, sent 2; stored connection=2 server=https://maloja.example/apis/listenbrainz username=n queue_owner=n@https://maloja.example/apis/listenbrainz queue_secret=2c70e12b7a06
+
+== Rocksky: the wait between plays
+> start
+> connect rocksky |  |  | key
+rocksky: idle, Connecting...
+sent GET https://audioscrobbler.rocksky.app/1/validate-token
+> answer 1 | {"code":200,"valid":true,"user_name":"quietfox"}
+connecting rocksky: ok
+rocksky: idle, Connected as quietfox
+> queue Vela Norn | One | 200 | 900
+rocksky: processing, Connected as quietfox, 1 queued
+sent POST https://audioscrobbler.rocksky.app/1/submit-listens {"listen_type":"single","payload":[{"listened_at":1803901500,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"One"}}]}
+rocksky queue changed
+> answer 2 | {"status":"ok"}
+log [Scrobble] Rocksky: 1 accepted, 0 ignored
+rocksky: processing, Connected as quietfox, 1 sent
+rocksky: idle, Connected as quietfox, 1 sent
+rocksky queue changed
+> queue Vela Norn | Two | 200 | 600
+rocksky: sleeping, Connected as quietfox, 1 sent, 1 queued
+rocksky queue changed
+> service rocksky
+Connected as quietfox, 1 sent, 1 queued; sleeping; pending 1, in flight 0, sent 1; stored connection=2 server=https://audioscrobbler.rocksky.app username=quietfox queue_owner=quietfox@https://audioscrobbler.rocksky.app queue_secret=2c70e12b7a06
+> advance 29
+> advance 3
+rocksky: idle, Connected as quietfox, 1 sent, 1 queued
+rocksky: processing, Connected as quietfox, 1 sent, 1 queued
+sent POST https://audioscrobbler.rocksky.app/1/submit-listens {"listen_type":"single","payload":[{"listened_at":1803901800,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Two"}}]}
+> service rocksky
+Connected as quietfox, 1 sent, 1 queued; processing; pending 0, in flight 1, sent 1; stored connection=2 server=https://audioscrobbler.rocksky.app username=quietfox queue_owner=quietfox@https://audioscrobbler.rocksky.app queue_secret=2c70e12b7a06
+
+== another ListenBrainz server
+> start
+> connect customlb | https://lb.example/api |  | tok
+customlb: idle, Connecting...
+sent GET https://lb.example/api/1/validate-token
+> raw 1
+GET https://lb.example/api/1/validate-token
+Accept: application/json
+Authorization: Token tok
+User-Agent: foo_jl_scrobble/1.0
+> answer 1 | {"code":200,"valid":true}
+connecting customlb: ok
+customlb: idle, Connected
+> service customlb
+Connected; idle; pending 0, in flight 0, sent 0; stored connection=2 server=https://lb.example/api queue_owner=@https://lb.example/api queue_secret=1a7674eb4ee7
+> queue Vela Norn | One | 200 | 900
+customlb: processing, Connected, 1 queued
+sent POST https://lb.example/api/1/submit-listens {"listen_type":"single","payload":[{"listened_at":1803901500,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"One"}}]}
+customlb queue changed
+> answer 2 | {"status":"ok"}
+log [Scrobble] Other ListenBrainz server: 1 accepted, 0 ignored
+customlb: processing, Connected, 1 sent
+customlb: idle, Connected, 1 sent
+customlb queue changed
+> service customlb
+Connected, 1 sent; idle; pending 0, in flight 0, sent 1; stored connection=2 server=https://lb.example/api queue_owner=@https://lb.example/api queue_secret=1a7674eb4ee7
+
+== teal.fm
+> start
+> connect tealfm |  | not a handle | pass
+tealfm: idle, Connecting...
+tealfm: idle, Not connected
+connecting tealfm: Enter the full handle, such as name.bsky.social.
+> connect tealfm |  | @QuietFox.example | pass
+tealfm: idle, Connecting...
+sent GET https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=quietfox.example
+> raw 1
+GET https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=quietfox.example
+Accept: application/json
+User-Agent: foo_jl_scrobble/1.0
+> answer 1 | {"did":"did:plc:abcdefghijklmnopqrstuvwx"}
+sent GET https://plc.directory/did:plc:abcdefghijklmnopqrstuvwx
+> raw 2
+GET https://plc.directory/did:plc:abcdefghijklmnopqrstuvwx
+Accept: application/json
+User-Agent: foo_jl_scrobble/1.0
+> answer 2 | {"id":"did:plc:abcdefghijklmnopqrstuvwx","alsoKnownAs":["at://quietfox.example"],"service":[{"id":"#atproto_pds","type":"AtprotoPersonalDataServer","serviceEndpoint":"https://pds.example"}]}
+sent POST https://pds.example/xrpc/com.atproto.server.createSession {"identifier":"did:plc:abcdefghijklmnopqrstuvwx","password":"pass"}
+> raw 3
+POST https://pds.example/xrpc/com.atproto.server.createSession
+Accept: application/json
+Content-Type: application/json
+User-Agent: foo_jl_scrobble/1.0
+{"identifier":"did:plc:abcdefghijklmnopqrstuvwx","password":"pass"}
+> answer 3 | {"did":"did:plc:abcdefghijklmnopqrstuvwx","handle":"quietfox.example","accessJwt":"acc1","refreshJwt":"ref1"}
+connecting tealfm: ok
+tealfm: idle, Connected as quietfox.example
+> service tealfm
+Connected as quietfox.example; idle; pending 0, in flight 0, sent 0; stored connection=2 server=https://pds.example username=quietfox.example account_id=did:plc:abcdefghijklmnopqrstuvwx queue_owner=quietfox.example@https://pds.example queue_secret=d74ff0ee8da3
+> who
+user -, error -, link -, not signed in, stored tealfm_token=pass
+> queue Vela Norn | Slow Tide | 200 | 300
+tealfm: processing, Connected as quietfox.example, 1 queued
+sent POST https://pds.example/xrpc/com.atproto.server.createSession {"identifier":"did:plc:abcdefghijklmnopqrstuvwx","password":"pass"}
+tealfm queue changed
+> answer 4 | {"did":"did:plc:abcdefghijklmnopqrstuvwx","handle":"quietfox.example","accessJwt":"acc1","refreshJwt":"ref1"}
+sent POST https://pds.example/xrpc/com.atproto.repo.putRecord {"collection":"fm.teal.feed.play","record":{"$type":"fm.teal.feed.play","artists":[{"artistName":"Vela Norn"}],"duration":200,"playedTime":"2027-03-01T11:55:00Z","submissionClientAgent":"foo_jl_scrobble\/1.5.0 (macOS)","trackName":"Slow Tide"},"repo":"did:plc:abcdefghijklmnopqrstuvwx","rkey":"3ncoiry4nc2xt"}
+> raw 5
+POST https://pds.example/xrpc/com.atproto.repo.putRecord
+Accept: application/json
+Authorization: Bearer acc1
+Content-Type: application/json
+User-Agent: foo_jl_scrobble/1.0
+{"collection":"fm.teal.feed.play","record":{"$type":"fm.teal.feed.play","artists":[{"artistName":"Vela Norn"}],"duration":200,"playedTime":"2027-03-01T11:55:00Z","submissionClientAgent":"foo_jl_scrobble\/1.5.0 (macOS)","trackName":"Slow Tide"},"repo":"did:plc:abcdefghijklmnopqrstuvwx","rkey":"3ncoiry4nc2xt"}
+> answer 5 | {"uri":"at://did:plc:abcdefghijklmnopqrstuvwx/fm.teal.feed.play/1"}
+log [Scrobble] teal.fm: 1 accepted, 0 ignored
+tealfm: processing, Connected as quietfox.example, 1 sent
+tealfm: idle, Connected as quietfox.example, 1 sent
+tealfm queue changed
+> service tealfm
+Connected as quietfox.example, 1 sent; idle; pending 0, in flight 0, sent 1; stored connection=2 server=https://pds.example username=quietfox.example account_id=did:plc:abcdefghijklmnopqrstuvwx queue_owner=quietfox.example@https://pds.example queue_secret=d74ff0ee8da3
+> queue Vela Norn | Two | 200 | 100
+tealfm: processing, Connected as quietfox.example, 1 sent, 1 queued
+sent POST https://pds.example/xrpc/com.atproto.repo.putRecord {"collection":"fm.teal.feed.play","record":{"$type":"fm.teal.feed.play","artists":[{"artistName":"Vela Norn"}],"duration":200,"playedTime":"2027-03-01T11:58:20Z","submissionClientAgent":"foo_jl_scrobble\/1.5.0 (macOS)","trackName":"Two"},"repo":"did:plc:abcdefghijklmnopqrstuvwx","rkey":"3ncoixwu5s2cf"}
+tealfm queue changed
+> reply 6 | 400 |  |  | {"error":"ExpiredToken","message":"Token has expired"}
+sent POST https://pds.example/xrpc/com.atproto.server.createSession {"identifier":"did:plc:abcdefghijklmnopqrstuvwx","password":"pass"}
+> answer 7 | {"did":"did:plc:abcdefghijklmnopqrstuvwx","handle":"quietfox.example","accessJwt":"acc2","refreshJwt":"ref2"}
+sent POST https://pds.example/xrpc/com.atproto.repo.putRecord {"collection":"fm.teal.feed.play","record":{"$type":"fm.teal.feed.play","artists":[{"artistName":"Vela Norn"}],"duration":200,"playedTime":"2027-03-01T11:58:20Z","submissionClientAgent":"foo_jl_scrobble\/1.5.0 (macOS)","trackName":"Two"},"repo":"did:plc:abcdefghijklmnopqrstuvwx","rkey":"3ncoixwu5s2cf"}
+> raw 8
+POST https://pds.example/xrpc/com.atproto.repo.putRecord
+Accept: application/json
+Authorization: Bearer acc2
+Content-Type: application/json
+User-Agent: foo_jl_scrobble/1.0
+{"collection":"fm.teal.feed.play","record":{"$type":"fm.teal.feed.play","artists":[{"artistName":"Vela Norn"}],"duration":200,"playedTime":"2027-03-01T11:58:20Z","submissionClientAgent":"foo_jl_scrobble\/1.5.0 (macOS)","trackName":"Two"},"repo":"did:plc:abcdefghijklmnopqrstuvwx","rkey":"3ncoixwu5s2cf"}
+> answer 8 | {"uri":"at://did:plc:abcdefghijklmnopqrstuvwx/fm.teal.feed.play/2"}
+log [Scrobble] teal.fm: 1 accepted, 0 ignored
+tealfm: processing, Connected as quietfox.example, 2 sent
+tealfm: idle, Connected as quietfox.example, 2 sent
+tealfm queue changed
+> queue Vela Norn | Three | 200 | 90
+tealfm: processing, Connected as quietfox.example, 2 sent, 1 queued
+sent POST https://pds.example/xrpc/com.atproto.repo.putRecord {"collection":"fm.teal.feed.play","record":{"$type":"fm.teal.feed.play","artists":[{"artistName":"Vela Norn"}],"duration":200,"playedTime":"2027-03-01T11:58:30Z","submissionClientAgent":"foo_jl_scrobble\/1.5.0 (macOS)","trackName":"Three"},"repo":"did:plc:abcdefghijklmnopqrstuvwx","rkey":"3ncoiyafdg2bz"}
+tealfm queue changed
+> reply 9 | 429 | RateLimit-Reset | 1803902700 | {"error":"RateLimitExceeded","message":"Rate Limit Exceeded"}
+log [Scrobble] teal.fm: will try again: Rate Limit Exceeded
+tealfm: sleeping, Rate Limit Exceeded, 1 queued
+tealfm queue changed
+> service tealfm
+Rate Limit Exceeded, 1 queued; sleeping; pending 1, in flight 0, sent 2; stored connection=2 server=https://pds.example username=quietfox.example account_id=did:plc:abcdefghijklmnopqrstuvwx queue_owner=quietfox.example@https://pds.example queue_secret=d74ff0ee8da3
+> advance 299
+> advance 1
+tealfm: idle, Connected as quietfox.example, 2 sent, 1 queued
+tealfm: processing, Connected as quietfox.example, 2 sent, 1 queued
+sent POST https://pds.example/xrpc/com.atproto.repo.putRecord {"collection":"fm.teal.feed.play","record":{"$type":"fm.teal.feed.play","artists":[{"artistName":"Vela Norn"}],"duration":200,"playedTime":"2027-03-01T11:58:30Z","submissionClientAgent":"foo_jl_scrobble\/1.5.0 (macOS)","trackName":"Three"},"repo":"did:plc:abcdefghijklmnopqrstuvwx","rkey":"3ncoiyafdg2bz"}
+> reply 10 | 400 |  |  | {"error":"InvalidRequest","message":"Invalid record"}
+log [Scrobble] teal.fm: 1 dropped: Invalid record
+tealfm: idle, Connected as quietfox.example, 2 sent
+tealfm queue changed
+> now-playing Vela Norn | Four | 200 | 0
+> service tealfm
+Connected as quietfox.example, 2 sent; idle; pending 0, in flight 0, sent 2; stored connection=2 server=https://pds.example username=quietfox.example account_id=did:plc:abcdefghijklmnopqrstuvwx queue_owner=quietfox.example@https://pds.example queue_secret=d74ff0ee8da3
+> queue Vela Norn | Four | 200 | 40
+tealfm: processing, Connected as quietfox.example, 2 sent, 1 queued
+sent POST https://pds.example/xrpc/com.atproto.repo.putRecord {"collection":"fm.teal.feed.play","record":{"$type":"fm.teal.feed.play","artists":[{"artistName":"Vela Norn"}],"duration":200,"playedTime":"2027-03-01T12:04:20Z","submissionClientAgent":"foo_jl_scrobble\/1.5.0 (macOS)","trackName":"Four"},"repo":"did:plc:abcdefghijklmnopqrstuvwx","rkey":"3ncojco6ic2lt"}
+tealfm queue changed
+> reply 11 | 404 |  |  | <html>
+log [Scrobble] teal.fm: will try again: HTTP 404
+tealfm: paused, HTTP 404, 1 queued
+tealfm queue changed
+> stop
+lastfm: stopped, Not connected
+librefm: stopped, Not connected
+listenbrainz: stopped, Not connected
+rocksky: stopped, Not connected
+tealfm: stopped, Connected as quietfox.example, 2 sent, 1 queued
+maloja: stopped, Not connected
+koito: stopped, Not connected
+pleroma: stopped, Not connected
+customlb: stopped, Not connected
+customgnufm: stopped, Not connected
+> file-of tealfm
+file Four
+
+== teal.fm refuses the password
+> start
+> connect tealfm |  | quietfox.example | pass
+tealfm: idle, Connecting...
+sent GET https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=quietfox.example
+> reply 1 | 400 |  |  | {"error":"HandleNotFound","message":"handle not found"}
+tealfm: idle, Not connected
+connecting tealfm: No account with this handle was found.
+> connect tealfm |  | quietfox.example | pass
+tealfm: idle, Connecting...
+sent GET https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=quietfox.example
+> answer 2 | {"did":"did:plc:abcdefghijklmnopqrstuvwx"}
+sent GET https://plc.directory/did:plc:abcdefghijklmnopqrstuvwx
+> answer 3 | {"id":"did:plc:other"}
+tealfm: idle, Not connected
+connecting tealfm: The account's server could not be found.
+> connect tealfm |  | quietfox.example | pass
+tealfm: idle, Connecting...
+sent GET https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=quietfox.example
+> answer 4 | {"did":"did:web:fox.example"}
+sent GET https://fox.example/.well-known/did.json
+> answer 5 | {"id":"did:web:fox.example","alsoKnownAs":["at://quietfox.example"],"service":[{"id":"#atproto_pds","type":"AtprotoPersonalDataServer","serviceEndpoint":"https://pds.example"}]}
+sent POST https://pds.example/xrpc/com.atproto.server.createSession {"identifier":"did:web:fox.example","password":"pass"}
+> reply 6 | 401 |  |  | {"error":"AuthenticationRequired","message":"Invalid identifier or password"}
+tealfm: idle, Not connected
+connecting tealfm: The handle or app password is wrong.
+> service tealfm
+Not connected; idle; pending 0, in flight 0, sent 0; stored connection=0
+> connect tealfm |  | quietfox.example | pass
+tealfm: idle, Connecting...
+sent GET https://public.api.bsky.app/xrpc/com.atproto.identity.resolveHandle?handle=quietfox.example
+> fail 7 | -1009 | The Internet connection appears to be offline.
+tealfm: idle, Not connected
+connecting tealfm: The Internet connection appears to be offline.
+> service tealfm
+Not connected; idle; pending 0, in flight 0, sent 0; stored connection=0
+
+== teal.fm after a restart
+> set service_tealfm_connection | 2
+> set-text service_tealfm_server | https://pds.example
+> set-text service_tealfm_username | quietfox.example
+> set-text service_tealfm_account_id | did:plc:abcdefghijklmnopqrstuvwx
+> set-text service_tealfm_queue_owner | quietfox.example@https://pds.example
+> secret tealfm_token | pass
+> saved-for tealfm | 2
+> start
+tealfm: idle, Connected as quietfox.example, 2 queued
+tealfm: processing, Connected as quietfox.example, 2 queued
+sent POST https://pds.example/xrpc/com.atproto.server.createSession {"identifier":"did:plc:abcdefghijklmnopqrstuvwx","password":"pass"}
+> answer 1 | {"did":"did:plc:abcdefghijklmnopqrstuvwx","handle":"quietfox.example","accessJwt":"acc1","refreshJwt":"ref1"}
+sent POST https://pds.example/xrpc/com.atproto.repo.putRecord {"collection":"fm.teal.feed.play","record":{"$type":"fm.teal.feed.play","artists":[{"artistName":"Vela Norn"}],"duration":200,"playedTime":"2027-02-28T08:18:20Z","submissionClientAgent":"foo_jl_scrobble\/1.5.0 (macOS)","trackName":"Song1"},"repo":"did:plc:abcdefghijklmnopqrstuvwx","rkey":"3nclm7mves2ph"}
+> answer 2 | {"uri":"x"}
+log [Scrobble] teal.fm: 1 accepted, 0 ignored
+tealfm: processing, Connected as quietfox.example, 1 sent, 1 queued
+tealfm: idle, Connected as quietfox.example, 1 sent, 1 queued
+tealfm: processing, Connected as quietfox.example, 1 sent, 1 queued
+sent POST https://pds.example/xrpc/com.atproto.repo.putRecord {"collection":"fm.teal.feed.play","record":{"$type":"fm.teal.feed.play","artists":[{"artistName":"Vela Norn"}],"duration":200,"playedTime":"2027-02-28T08:23:20Z","submissionClientAgent":"foo_jl_scrobble\/1.5.0 (macOS)","trackName":"Song2"},"repo":"did:plc:abcdefghijklmnopqrstuvwx","rkey":"3nclmikynk2jd"}
+tealfm queue changed
+> reply 3 | 401 |  |  | {"error":"AuthMissing","message":"Authentication Required"}
+sent POST https://pds.example/xrpc/com.atproto.server.createSession {"identifier":"did:plc:abcdefghijklmnopqrstuvwx","password":"pass"}
+> reply 4 | 401 |  |  | {"error":"AuthenticationRequired","message":"Invalid identifier or password"}
+tealfm: idle, Connected as quietfox.example, 1 sent, 1 queued
+tealfm: idle, Sign-in needed, 1 queued: Invalid identifier or password
+tealfm queue changed
+> service tealfm
+Sign-in needed, 1 queued: Invalid identifier or password; idle; pending 1, in flight 0, sent 1; stored connection=1 server=https://pds.example username=quietfox.example account_id=did:plc:abcdefghijklmnopqrstuvwx queue_owner=quietfox.example@https://pds.example
+> who
+user -, error -, link -, not signed in, stored
+
+== Pleroma
+> start
+> connect pleroma | https://social.example |  | tok
+pleroma: idle, Connecting...
+sent GET https://social.example/api/v1/accounts/verify_credentials
+> raw 1
+GET https://social.example/api/v1/accounts/verify_credentials
+Accept: application/json
+Authorization: Bearer tok
+User-Agent: foo_jl_scrobble/1.0
+> answer 1 | {"username":"quietfox"}
+pleroma: idle, Not connected
+connecting pleroma: No Pleroma server at this address (HTTP 200).
+> connect pleroma | https://social.example |  | tok
+pleroma: idle, Connecting...
+sent GET https://social.example/api/v1/accounts/verify_credentials
+> reply 2 | 403 |  |  | {"error":"Invalid credentials."}
+pleroma: idle, Not connected
+connecting pleroma: The server rejected this token.
+> connect pleroma | https://social.example |  | tok
+pleroma: idle, Connecting...
+sent GET https://social.example/api/v1/accounts/verify_credentials
+> answer 3 | {"username":"quietfox","acct":"quietfox"}
+connecting pleroma: ok
+pleroma: idle, Connected as quietfox
+> service pleroma
+Connected as quietfox; idle; pending 0, in flight 0, sent 0; stored connection=2 server=https://social.example username=quietfox queue_owner=quietfox@https://social.example queue_secret=1a7674eb4ee7
+> now-playing Vela Norn | Slow Tide | 200 | 0
+> queue Vela Norn | Slow Tide | 200 | 300
+pleroma: processing, Connected as quietfox, 1 queued
+sent POST https://social.example/api/v1/pleroma/scrobble {"artist":"Vela Norn","length":200000,"title":"Slow Tide"}
+pleroma queue changed
+> raw 4
+POST https://social.example/api/v1/pleroma/scrobble
+Accept: application/json
+Authorization: Bearer tok
+Content-Type: application/json
+User-Agent: foo_jl_scrobble/1.0
+{"artist":"Vela Norn","length":200000,"title":"Slow Tide"}
+> fail 4 | -1009 | The Internet connection appears to be offline.
+log [Scrobble] Pleroma: will try again: The Internet connection appears to be offline.
+pleroma: sleeping, The Internet connection appears to be offline., 1 queued
+pleroma queue changed
+> advance 5
+pleroma: idle, Connected as quietfox, 1 queued
+pleroma: processing, Connected as quietfox, 1 queued
+sent POST https://social.example/api/v1/pleroma/scrobble {"artist":"Vela Norn","length":200000,"title":"Slow Tide"}
+> fail 5 | -1005 | The network connection was lost.
+log [Scrobble] Pleroma: 1 dropped: The network connection was lost.
+pleroma: idle, Connected as quietfox
+pleroma queue changed
+> service pleroma
+Connected as quietfox; idle; pending 0, in flight 0, sent 0; stored connection=2 server=https://social.example username=quietfox queue_owner=quietfox@https://social.example queue_secret=1a7674eb4ee7
+> queue Vela Norn | Two | 200 | 100
+pleroma: processing, Connected as quietfox, 1 queued
+sent POST https://social.example/api/v1/pleroma/scrobble {"artist":"Vela Norn","length":200000,"title":"Two"}
+pleroma queue changed
+> fail 6 | -1001 | The request timed out.
+log [Scrobble] Pleroma: 1 dropped: The request timed out.
+pleroma: idle, Connected as quietfox
+pleroma queue changed
+> queue Vela Norn | Three | 200 | 90
+pleroma: processing, Connected as quietfox, 1 queued
+sent POST https://social.example/api/v1/pleroma/scrobble {"artist":"Vela Norn","length":200000,"title":"Three"}
+pleroma queue changed
+> reply 7 | 502 |  |  | {"error":"busy"}
+log [Scrobble] Pleroma: will try again: busy
+pleroma: sleeping, busy, 1 queued
+pleroma queue changed
+> service pleroma
+busy, 1 queued; sleeping; pending 1, in flight 0, sent 0; stored connection=2 server=https://social.example username=quietfox queue_owner=quietfox@https://social.example queue_secret=1a7674eb4ee7
+> queue Vela Norn | Four | 200 | 80
+pleroma queue changed
+> advance 5
+pleroma: idle, Connected as quietfox, 2 queued
+pleroma: processing, Connected as quietfox, 2 queued
+sent POST https://social.example/api/v1/pleroma/scrobble {"artist":"Vela Norn","length":200000,"title":"Three"}
+> answer 8 | {"id":"1","title":"Four"}
+log [Scrobble] Pleroma: 1 accepted, 0 ignored
+pleroma: processing, Connected as quietfox, 1 sent, 1 queued
+pleroma: idle, Connected as quietfox, 1 sent, 1 queued
+pleroma: processing, Connected as quietfox, 1 sent, 1 queued
+sent POST https://social.example/api/v1/pleroma/scrobble {"artist":"Vela Norn","length":200000,"title":"Four"}
+pleroma queue changed
+> reply 9 | 502 |  |  |  
+log [Scrobble] Pleroma: will try again: HTTP 502
+pleroma: sleeping, HTTP 502, 1 queued
+pleroma queue changed
+> advance 4
+> service pleroma
+HTTP 502, 1 queued; sleeping; pending 1, in flight 0, sent 1; stored connection=2 server=https://social.example username=quietfox queue_owner=quietfox@https://social.example queue_secret=1a7674eb4ee7
+> queue Vela Norn | Five | 200 | 70
+pleroma queue changed
+> advance 1
+pleroma: idle, Connected as quietfox, 1 sent, 2 queued
+pleroma: processing, Connected as quietfox, 1 sent, 2 queued
+sent POST https://social.example/api/v1/pleroma/scrobble {"artist":"Vela Norn","length":200000,"title":"Four"}
+> reply 10 | 403 |  |  | {"error":"Invalid credentials."}
+pleroma: idle, Connected as quietfox, 1 sent, 2 queued
+pleroma: idle, Sign-in needed, 2 queued: Invalid credentials.
+pleroma queue changed
+> service pleroma
+Sign-in needed, 2 queued: Invalid credentials.; idle; pending 2, in flight 0, sent 1; stored connection=1 server=https://social.example username=quietfox queue_owner=quietfox@https://social.example queue_secret=1a7674eb4ee7
+> who
+user -, error -, link -, not signed in, stored
+
+== Pleroma: plays that are too old
+> set service_pleroma_connection | 2
+> set-text service_pleroma_server | https://social.example
+> secret pleroma_token | tok
+> saved-for pleroma | 2
+> start
+pleroma: idle, Connected, 2 queued
+log [Scrobble] Pleroma: 1 dropped: too old
+log [Scrobble] Pleroma: 1 dropped: too old
+pleroma queue changed
+pleroma queue changed
+> service pleroma
+Connected; idle; pending 0, in flight 0, sent 0; stored connection=2 server=https://social.example
+> queue Vela Norn | One | 200 | 300
+pleroma: processing, Connected, 1 queued
+sent POST https://social.example/api/v1/pleroma/scrobble {"artist":"Vela Norn","length":200000,"title":"One"}
+pleroma queue changed
+> reply 1 | 404 |  |  | <html>
+log [Scrobble] Pleroma: will try again: HTTP 404
+pleroma: paused, HTTP 404, 1 queued
+pleroma queue changed
+> advance 1799
+> advance 1
+pleroma: idle, Connected, 1 queued
+log [Scrobble] Pleroma: 1 dropped: too old
+pleroma queue changed
+> service pleroma
+Connected; idle; pending 0, in flight 0, sent 0; stored connection=2 server=https://social.example
+
+== Libre.fm
+> press 0
+> start
+> connect librefm |  |  |
+librefm: idle, Connecting...
+sent POST https://libre.fm/2.0/ api_key=foo0jl0scrobble0foobar20000mac00&api_sig=5b4143c43a18e121274bf6dd63bc445e&format=json&method=auth.getToken
+connecting librefm: ok
+> raw 1
+POST https://libre.fm/2.0/
+Content-Type: application/x-www-form-urlencoded
+User-Agent: foo_scrobble_mac/1.0
+api_key=foo0jl0scrobble0foobar20000mac00&api_sig=5b4143c43a18e121274bf6dd63bc445e&format=json&method=auth.getToken
+> answer 1 | {"token":"tok1"}
+librefm: idle, Approve in the browser
+browser https://libre.fm/api/auth/?api_key=foo0jl0scrobble0foobar20000mac00&token=tok1
+> service librefm
+Approve in the browser; idle; pending 0, in flight 0, sent 0; stored connection=0
+> advance 9
+> advance 1
+sent POST https://libre.fm/2.0/ api_key=foo0jl0scrobble0foobar20000mac00&api_sig=bc91a68714b0f94ce3dbc2f4c84627cb&format=json&method=auth.getSession&token=tok1
+> refuse 2 | 14 | Unauthorized Token
+> advance 10
+sent POST https://libre.fm/2.0/ api_key=foo0jl0scrobble0foobar20000mac00&api_sig=bc91a68714b0f94ce3dbc2f4c84627cb&format=json&method=auth.getSession&token=tok1
+> answer 3 | {"session":{"name":"QuietFox","key":"lk","subscriber":0}}
+librefm: idle, Connected as QuietFox
+> service librefm
+Connected as QuietFox; idle; pending 0, in flight 0, sent 0; stored connection=2 username=QuietFox queue_owner=quietfox@https://libre.fm
+> who
+user -, error -, link -, not signed in, stored librefm_session=lk librefm_username=QuietFox
+> queue Vela Norn | One | 200 | 900
+librefm: processing, Connected as QuietFox, 1 queued
+sent POST https://libre.fm/2.0/ api_key=foo0jl0scrobble0foobar20000mac00&api_sig=fb868feea21c08cceff0f5eb4cca9b0e&artist%5B0%5D=Vela%20Norn&duration%5B0%5D=200&format=json&method=track.scrobble&sk=lk&timestamp%5B0%5D=1803901520&track%5B0%5D=One
+librefm queue changed
+> raw 4
+POST https://libre.fm/2.0/
+Content-Type: application/x-www-form-urlencoded
+User-Agent: foo_scrobble_mac/1.0
+api_key=foo0jl0scrobble0foobar20000mac00&api_sig=fb868feea21c08cceff0f5eb4cca9b0e&artist%5B0%5D=Vela%20Norn&duration%5B0%5D=200&format=json&method=track.scrobble&sk=lk&timestamp%5B0%5D=1803901520&track%5B0%5D=One
+> accept 4 | 1 | 0
+log [Scrobble] Libre.fm: 1 accepted, 0 ignored
+librefm: processing, Connected as QuietFox, 1 sent
+librefm: idle, Connected as QuietFox, 1 sent
+librefm queue changed
+> queue Vela Norn | Two | 200 | 600
+librefm: processing, Connected as QuietFox, 1 sent, 1 queued
+sent POST https://libre.fm/2.0/ api_key=foo0jl0scrobble0foobar20000mac00&api_sig=4b9d4fc6de491fa2d73d6b733dc6d7d7&artist%5B0%5D=Vela%20Norn&duration%5B0%5D=200&format=json&method=track.scrobble&sk=lk&timestamp%5B0%5D=1803901820&track%5B0%5D=Two
+librefm queue changed
+> reply 5 | 502 |  |  | <html>
+log [Scrobble] Libre.fm: will try again: HTTP 502
+librefm: sleeping, HTTP 502, 1 queued
+librefm queue changed
+> service librefm
+HTTP 502, 1 queued; sleeping; pending 1, in flight 0, sent 1; stored connection=2 username=QuietFox queue_owner=quietfox@https://libre.fm
+> advance 5
+librefm: idle, Connected as QuietFox, 1 sent, 1 queued
+librefm: processing, Connected as QuietFox, 1 sent, 1 queued
+sent POST https://libre.fm/2.0/ api_key=foo0jl0scrobble0foobar20000mac00&api_sig=4b9d4fc6de491fa2d73d6b733dc6d7d7&artist%5B0%5D=Vela%20Norn&duration%5B0%5D=200&format=json&method=track.scrobble&sk=lk&timestamp%5B0%5D=1803901820&track%5B0%5D=Two
+> refuse 6 | 9 | Invalid session key
+librefm: idle, Connected as QuietFox, 1 sent, 1 queued
+librefm: idle, Sign-in needed, 1 queued: Invalid session key
+librefm queue changed
+> service librefm
+Sign-in needed, 1 queued: Invalid session key; idle; pending 1, in flight 0, sent 1; stored connection=1 username=QuietFox queue_owner=quietfox@https://libre.fm
+> who
+user -, error -, link -, not signed in, stored
+> connect librefm |  |  |
+librefm: idle, Connecting...
+sent POST https://libre.fm/2.0/ api_key=foo0jl0scrobble0foobar20000mac00&api_sig=5b4143c43a18e121274bf6dd63bc445e&format=json&method=auth.getToken
+connecting librefm: ok
+> answer 7 | {"token":"tok2"}
+librefm: idle, Approve in the browser
+browser https://libre.fm/api/auth/?api_key=foo0jl0scrobble0foobar20000mac00&token=tok2
+> cancel-connecting librefm
+librefm: idle, Sign-in needed, 1 queued: Invalid session key
+> service librefm
+Sign-in needed, 1 queued: Invalid session key; idle; pending 1, in flight 0, sent 1; stored connection=1 username=QuietFox queue_owner=quietfox@https://libre.fm
+
+== another GNU FM server, twice
+> start
+> connect customgnufm | fm.example |  |
+connecting customgnufm: Enter the full address, starting with https:// or http://.
+> connect customgnufm | https://fm.example/ |  |
+customgnufm: idle, Connecting...
+sent POST https://fm.example/2.0/ api_key=foo0jl0scrobble0foobar20000mac00&api_sig=5b4143c43a18e121274bf6dd63bc445e&format=json&method=auth.getToken
+connecting customgnufm: ok
+> answer 1 | {"token":"tok1"}
+customgnufm: idle, Approve in the browser
+browser https://fm.example/api/auth/?api_key=foo0jl0scrobble0foobar20000mac00&token=tok1
+> advance 10
+sent POST https://fm.example/2.0/ api_key=foo0jl0scrobble0foobar20000mac00&api_sig=bc91a68714b0f94ce3dbc2f4c84627cb&format=json&method=auth.getSession&token=tok1
+> answer 2 | {"session":{"name":"QuietFox","key":"ck","subscriber":0}}
+customgnufm: idle, Connected as QuietFox
+> queue Vela Norn | One | 200 | 900
+customgnufm: processing, Connected as QuietFox, 1 queued
+sent POST https://fm.example/2.0/ api_key=foo0jl0scrobble0foobar20000mac00&api_sig=772fe67c8ed34c3b9e3715f2afeb407d&artist%5B0%5D=Vela%20Norn&duration%5B0%5D=200&format=json&method=track.scrobble&sk=ck&timestamp%5B0%5D=1803901510&track%5B0%5D=One
+customgnufm queue changed
+> service customgnufm
+Connected as QuietFox, 1 queued; processing; pending 0, in flight 1, sent 0; stored connection=2 server=https://fm.example username=QuietFox queue_owner=quietfox@https://fm.example
+> connect customgnufm | https://other.example |  |
+customgnufm: idle, Sign-in needed, 1 queued
+customgnufm: idle, Connecting...
+sent POST https://other.example/2.0/ api_key=foo0jl0scrobble0foobar20000mac00&api_sig=5b4143c43a18e121274bf6dd63bc445e&format=json&method=auth.getToken
+connecting customgnufm: ok
+> service customgnufm
+Connecting...; idle; pending 0, in flight 1, sent 0; stored connection=1 server=https://fm.example username=QuietFox queue_owner=quietfox@https://fm.example
+> accept 3 | 1 | 0
+log [Scrobble] Other GNU FM server: 1 accepted, 0 ignored
+customgnufm queue changed
+> answer 4 | {"token":"tok2"}
+customgnufm: idle, Approve in the browser
+browser https://other.example/api/auth/?api_key=foo0jl0scrobble0foobar20000mac00&token=tok2
+> service customgnufm
+Approve in the browser; idle; pending 0, in flight 0, sent 1; stored connection=1 server=https://fm.example username=QuietFox queue_owner=quietfox@https://fm.example
+> advance 10
+sent POST https://other.example/2.0/ api_key=foo0jl0scrobble0foobar20000mac00&api_sig=dcc7fa7a914fa8b640a9ad7055e4281b&format=json&method=auth.getSession&token=tok2
+> answer 5 | {"session":{"name":"Other","key":"ok","subscriber":0}}
+customgnufm: idle, Connected as Other, 1 sent
+> service customgnufm
+Connected as Other, 1 sent; idle; pending 0, in flight 0, sent 1; stored connection=2 server=https://other.example username=Other queue_owner=other@https://other.example
+> who
+user -, error -, link -, not signed in, stored customgnufm_session=ok customgnufm_username=Other
+> disconnect customgnufm | 0
+customgnufm: idle, Not connected
+> service customgnufm
+Not connected; idle; pending 0, in flight 0, sent 1; stored connection=0 server=https://other.example username=Other queue_owner=other@https://other.example
+> who
+user -, error -, link -, not signed in, stored
+
+== Libre.fm after a restart
+> set service_librefm_connection | 2
+> secret librefm_session | lk
+> secret librefm_username | quietfox
+> set-text service_librefm_queue_owner | quietfox@https://libre.fm
+> saved-for librefm | 2
+> start
+librefm: idle, Connected as quietfox, 2 queued
+librefm: processing, Connected as quietfox, 2 queued
+sent POST https://libre.fm/2.0/ api_key=foo0jl0scrobble0foobar20000mac00&api_sig=a40384085dcb82e76ce9b0a6bfc6caad&artist%5B0%5D=Vela%20Norn&artist%5B1%5D=Vela%20Norn&duration%5B0%5D=200&duration%5B1%5D=200&format=json&method=track.scrobble&sk=lk&timestamp%5B0%5D=1803802700&timestamp%5B1%5D=1803803000&track%5B0%5D=Song1&track%5B1%5D=Song2
+librefm: idle, Connected as quietfox, 2 queued
+> reply 1 | 301 | Location | https://www.libre.fm/2.0/ | <html>
+librefm: processing, Connected as quietfox, 2 queued
+sent POST https://libre.fm/2.0/ api_key=foo0jl0scrobble0foobar20000mac00&api_sig=a40384085dcb82e76ce9b0a6bfc6caad&artist%5B0%5D=Vela%20Norn&artist%5B1%5D=Vela%20Norn&duration%5B0%5D=200&duration%5B1%5D=200&format=json&method=track.scrobble&sk=lk&timestamp%5B0%5D=1803802700&timestamp%5B1%5D=1803803000&track%5B0%5D=Song1&track%5B1%5D=Song2
+librefm queue changed
+> reply 2 | 301 | Location | https://www.libre.fm/2.0/ | <html>
+log [Scrobble] Libre.fm: will try again: The server redirects to https://www.libre.fm/2.0/. Reconnect with that address.
+librefm: sleeping, The server redirects to https://www.libre.fm/2.0/. Reconnect with that address., 2 queued
+librefm queue changed
+> service librefm
+The server redirects to https://www.libre.fm/2.0/. Reconnect with that address., 2 queued; sleeping; pending 2, in flight 0, sent 0; stored connection=2 username=quietfox queue_owner=quietfox@https://libre.fm
+> advance 5
+librefm: idle, Connected as quietfox, 2 queued
+librefm: processing, Connected as quietfox, 2 queued
+sent POST https://libre.fm/2.0/ api_key=foo0jl0scrobble0foobar20000mac00&api_sig=a40384085dcb82e76ce9b0a6bfc6caad&artist%5B0%5D=Vela%20Norn&artist%5B1%5D=Vela%20Norn&duration%5B0%5D=200&duration%5B1%5D=200&format=json&method=track.scrobble&sk=lk&timestamp%5B0%5D=1803802700&timestamp%5B1%5D=1803803000&track%5B0%5D=Song1&track%5B1%5D=Song2
+> answer 3 | {}
+log [Scrobble] Libre.fm: will try again: Unexpected scrobble response
+librefm: sleeping, Unexpected scrobble response, 2 queued
+librefm queue changed
+> service librefm
+Unexpected scrobble response, 2 queued; sleeping; pending 2, in flight 0, sent 0; stored connection=2 username=quietfox queue_owner=quietfox@https://libre.fm
+> stop
+lastfm: stopped, Not connected
+librefm: stopped, Connected as quietfox, 2 queued
+listenbrainz: stopped, Not connected
+rocksky: stopped, Not connected
+tealfm: stopped, Not connected
+maloja: stopped, Not connected
+koito: stopped, Not connected
+pleroma: stopped, Not connected
+customlb: stopped, Not connected
+customgnufm: stopped, Not connected
+> file-of librefm
+file Song1, Song2
+
+== disconnecting with a queue
+> set service_listenbrainz_connection | 2
+> set-text service_listenbrainz_username | quietfox
+> secret listenbrainz_token | tok
+> saved-for listenbrainz | 3
+> start
+listenbrainz: idle, Connected as quietfox, 3 queued
+listenbrainz: processing, Connected as quietfox, 3 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"import","payload":[{"listened_at":1803802700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song1"}},{"listened_at":1803803000,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song2"}},{"listened_at":1803803300,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song3"}}]}
+> disconnect listenbrainz | 0
+listenbrainz: idle, Not connected
+> service listenbrainz
+Not connected; idle; pending 0, in flight 3, sent 0; stored connection=0 username=quietfox
+> reply 1 | 503 |  |  | <html>
+listenbrainz queue changed
+> service listenbrainz
+Not connected; idle; pending 3, in flight 0, sent 0; stored connection=0 username=quietfox
+> advance 2
+> file-of listenbrainz
+file Song1, Song2, Song3
+> disconnect listenbrainz | 1
+listenbrainz queue changed
+> service listenbrainz
+Not connected; idle; pending 0, in flight 0, sent 0; stored connection=0 username=quietfox
+> advance 2
+> file-of listenbrainz
+no file
+
+== a play for all of them
+> account k1 | quietfox
+> set service_listenbrainz_connection | 2
+> set-text service_listenbrainz_username | quietfox
+> secret listenbrainz_token | tok
+> set service_librefm_connection | 1
+> start
+account signed in
+sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
+sent POST method=user.getInfo&sk=k1
+librefm: idle, Sign-in needed
+listenbrainz: idle, Connected as quietfox
+> now-playing Vela Norn | Slow Tide | 200 | 0
+now playing Vela Norn - Slow Tide
+sent POST artist=Vela%20Norn&duration=200&method=track.updateNowPlaying&sk=k1&track=Slow%20Tide
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"playing_now","payload":[{"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Slow Tide"}}]}
+> queue Vela Norn | Slow Tide | 200 | 300
+lastfm: processing, Connected as quietfox, 1 queued
+sent scrobbles Slow%20Tide
+listenbrainz: processing, Connected as quietfox, 1 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"single","payload":[{"listened_at":1803902100,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Slow Tide"}}]}
+lastfm queue changed
+librefm queue changed
+listenbrainz queue changed
+> accept 5 | 1 | 0
+log [Scrobble] Last.fm: 1 accepted, 0 ignored
+scrobbled 1, ignored 0
+lastfm: processing, Connected as quietfox, 1 sent
+lastfm: idle, Connected as quietfox, 1 sent
+lastfm queue changed
+> answer 6 | {"status":"ok"}
+log [Scrobble] ListenBrainz: 1 accepted, 0 ignored
+listenbrainz: processing, Connected as quietfox, 1 sent
+listenbrainz: idle, Connected as quietfox, 1 sent
+listenbrainz queue changed
+> service listenbrainz
+Connected as quietfox, 1 sent; idle; pending 0, in flight 0, sent 1; stored connection=2 username=quietfox
+> service librefm
+Sign-in needed, 1 queued; idle; pending 1, in flight 0, sent 0; stored connection=1
+> queue-for-shutdown Vela Norn | Two | 200 | 100
+lastfm queue changed
+librefm queue changed
+listenbrainz queue changed
+> stop
+lastfm: stopped, Connected as quietfox, 1 sent, 1 queued
+librefm: stopped, Sign-in needed, 2 queued
+listenbrainz: stopped, Connected as quietfox, 1 sent, 1 queued
+rocksky: stopped, Not connected
+tealfm: stopped, Not connected
+maloja: stopped, Not connected
+koito: stopped, Not connected
+pleroma: stopped, Not connected
+customlb: stopped, Not connected
+customgnufm: stopped, Not connected
+> file
+file Two
+> file-of listenbrainz
+file Two
+> file-of librefm
+file Slow Tide, Two
+
+== switched off at the start
+> set service_listenbrainz_connection | 2
+> set service_listenbrainz_enabled | 0
+> set-text service_listenbrainz_username | quietfox
+> secret listenbrainz_token | tok
+> saved-for listenbrainz | 1
+> start
+listenbrainz: idle, Off, 1 queued
+> service listenbrainz
+Off, 1 queued; idle; pending 1, in flight 0, sent 0; stored connection=2 enabled=0 username=quietfox
+> queue Vela Norn | One | 200 | 900
+> service listenbrainz
+Off, 1 queued; idle; pending 1, in flight 0, sent 0; stored connection=2 enabled=0 username=quietfox
+> enable listenbrainz | 1
+listenbrainz: idle, Connected as quietfox, 1 queued
+listenbrainz: processing, Connected as quietfox, 1 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"single","payload":[{"listened_at":1803802700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song1"}}]}
+> service listenbrainz
+Connected as quietfox, 1 queued; processing; pending 0, in flight 1, sent 0; stored connection=2 enabled=1 username=quietfox
+
+== a scrobbler from before the services, without a session
+> saved 2
+> start
+lastfm: idle, Sign-in needed, 2 queued
+> service lastfm
+Sign-in needed, 2 queued; idle; pending 2, in flight 0, sent 0; stored connection=1
+> queue Vela Norn | One | 200 | 900
+lastfm queue changed
+> service lastfm
+Sign-in needed, 3 queued; idle; pending 3, in flight 0, sent 0; stored connection=1
+
+== one service fails, the others deliver
+> account k1 | quietfox
+> set service_listenbrainz_connection | 2
+> set-text service_listenbrainz_username | quietfox
+> secret listenbrainz_token | tok
+> start
+account signed in
+sent POST method=user.getInfo&sk=k1
+lastfm: idle, Connected as quietfox
+sent POST method=user.getInfo&sk=k1
+listenbrainz: idle, Connected as quietfox
+> queue Vela Norn | Slow Tide | 200 | 300
+lastfm: processing, Connected as quietfox, 1 queued
+sent scrobbles Slow%20Tide
+listenbrainz: processing, Connected as quietfox, 1 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"single","payload":[{"listened_at":1803902100,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Slow Tide"}}]}
+lastfm queue changed
+listenbrainz queue changed
+> fail 4 | -1009 | The Internet connection appears to be offline.
+log [Scrobble] ListenBrainz: will try again: The Internet connection appears to be offline.
+listenbrainz: sleeping, The Internet connection appears to be offline., 1 queued
+listenbrainz queue changed
+> accept 3 | 1 | 0
+log [Scrobble] Last.fm: 1 accepted, 0 ignored
+scrobbled 1, ignored 0
+lastfm: processing, Connected as quietfox, 1 sent
+lastfm: idle, Connected as quietfox, 1 sent
+lastfm queue changed
+> service lastfm
+Connected as quietfox, 1 sent; idle; pending 0, in flight 0, sent 1; stored connection=2 username=quietfox queue_owner=quietfox@https://www.last.fm
+> service listenbrainz
+The Internet connection appears to be offline., 1 queued; sleeping; pending 1, in flight 0, sent 0; stored connection=2 username=quietfox
+> file
+no file
+> file-of listenbrainz
+no file
+> queue Vela Norn | Two | 200 | 100
+lastfm: processing, Connected as quietfox, 1 sent, 1 queued
+sent scrobbles Two
+lastfm queue changed
+listenbrainz queue changed
+> accept 5 | 1 | 0
+log [Scrobble] Last.fm: 1 accepted, 0 ignored
+scrobbled 1, ignored 0
+lastfm: processing, Connected as quietfox, 2 sent
+lastfm: idle, Connected as quietfox, 2 sent
+lastfm queue changed
+> advance 5
+listenbrainz: idle, Connected as quietfox, 2 queued
+listenbrainz: processing, Connected as quietfox, 2 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"import","payload":[{"listened_at":1803902100,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Slow Tide"}},{"listened_at":1803902300,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Two"}}]}
+> answer 6 | {"status":"ok"}
+log [Scrobble] ListenBrainz: 2 accepted, 0 ignored
+listenbrainz: processing, Connected as quietfox, 2 sent
+listenbrainz: idle, Connected as quietfox, 2 sent
+listenbrainz queue changed
+> service lastfm
+Connected as quietfox, 2 sent; idle; pending 0, in flight 0, sent 2; stored connection=2 username=quietfox queue_owner=quietfox@https://www.last.fm
+> service listenbrainz
+Connected as quietfox, 2 sent; idle; pending 0, in flight 0, sent 2; stored connection=2 username=quietfox
+> file-of listenbrainz
+file Slow Tide, Two
+
+== ended while asking whose queue it is, after signing in as another
+> set service_listenbrainz_connection | 1
+> set-text service_listenbrainz_username | before
+> set-text service_listenbrainz_queue_owner | before@https://api.listenbrainz.org
+> set-text service_listenbrainz_queue_secret | 0123456789ab
+> secret listenbrainz_token | of-another
+> saved-for listenbrainz | 2
+> start
+listenbrainz: idle, Connected as before, 2 queued
+listenbrainz: processing, Connected as before, 2 queued
+sent POST https://api.listenbrainz.org/1/submit-listens {"listen_type":"import","payload":[{"listened_at":1803802700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song1"}},{"listened_at":1803803000,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song2"}}]}
+> service listenbrainz
+Connected as before, 2 queued; processing; pending 0, in flight 2, sent 0; stored connection=2 username=before queue_owner=before@https://api.listenbrainz.org queue_secret=0123456789ab
+> raw 1
+POST https://api.listenbrainz.org/1/submit-listens
+Accept: application/json
+Authorization: Token of-another
+Content-Type: application/json
+User-Agent: foo_jl_scrobble/1.0
+{"listen_type":"import","payload":[{"listened_at":1803802700,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song1"}},{"listened_at":1803803000,"track_metadata":{"additional_info":{"duration":200,"media_player":"foobar2000","submission_client":"foo_jl_scrobble (foobar2000 for Mac)","submission_client_version":"1.5.0"},"artist_name":"Vela Norn","track_name":"Song2"}}]}

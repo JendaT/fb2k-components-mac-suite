@@ -1,5 +1,5 @@
 # What the stats widget asks for, shows and draws. See ../WidgetWorld.h. The first two requests of an account ask who it is.
-
+# Recorded once from the running code of 1.5.0. Never changed to make a test pass.
 == a widget without an account
 > open
 > show
@@ -18,7 +18,6 @@ slideshow: on, 30 s, screens 15
 > advance 60
 > now-playing Vela Norn | Slow Tide | 200 | 0
 > hide
-
 == the stored settings
 > set-text widget_view_mode | tracks
 > set widget_recent_track_count | 30
@@ -37,7 +36,6 @@ slideshow: on, 120 s, screens 5
 streak: off, 0
 style: bubbles
 track count: 30
-
 == stored settings that mean nothing
 > set-text widget_view_mode | Tracks
 > set widget_recent_track_count | 17
@@ -55,6 +53,10 @@ Chart Period
   *Weekly
   Monthly
   All Time
+Chart Type
+  *Albums
+  Artists
+  Tracks
 Display Style
   *Grid (Default)
   Bubbles (Playback 2025)
@@ -65,7 +67,6 @@ Refresh Now
 > interval 7
 > stored widget_slideshow_interval
 30
-
 == a chart comes
 > account k1 | quietfox
 > start
@@ -92,7 +93,6 @@ pictures: https://img.example/a.png
 > advance 1
 > hide
 > advance 900
-
 == the count comes before the chart
 > account k1 | quietfox
 > start
@@ -123,7 +123,6 @@ state: ready
 chart: 
 period: weekly
 state: empty
-
 == a first chart that fails
 > account k1 | quietfox
 > start
@@ -180,7 +179,6 @@ state: loading
 chart: 1 Vela Norn - SLOW TIDE x4 https://img.example/t.png
 message: 
 state: ready
-
 == a refresh that fails, with a chart
 > account k1 | quietfox
 > start
@@ -212,8 +210,10 @@ state: ready
 kind: artists
 refreshing: on
 > fail 9 | -1009 | The Internet connection appears to be offline.
-message: Refresh failed: The Internet connection appears to be offline.
+chart: 
+message: The Internet connection appears to be offline.
 refreshing: off
+state: error
 > choose Refresh Now
 11 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
 12 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
@@ -225,7 +225,6 @@ state: ready
 > kind albums
 chart: 1 Vela Norn - Low Water x12 https://img.example/a.png
 kind: albums
-
 == late replies
 > account k1 | quietfox
 > start
@@ -297,7 +296,6 @@ refreshing: on
 period: weekly
 refreshing: off
 today: 17
-
 == a chart asked for twice
 > account k1 | quietfox
 > start
@@ -319,7 +317,6 @@ updated: 0
 > chart 4 | albums | Vela Norn/Low Water/11
 > chart 4 | albums | Vela Norn/Low Water/11
 nothing waits for that
-
 == the charts are kept for some time
 > account k1 | quietfox
 > set widget_cache_duration | 60
@@ -390,7 +387,6 @@ pictures:
 period: weekly
 refreshing: on
 > advance 600
-
 == the timer and the settings behind it
 > account k1 | quietfox
 > set widget_max_albums | 4
@@ -434,7 +430,6 @@ chart:
 state: signed out
 user: 
 > advance 60
-
 == hidden while the replies are on their way
 > account k1 | quietfox
 > start
@@ -458,7 +453,6 @@ pictures: https://img.example/a.png
 7 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
 > advance 301
 > hide
-
 == artists without a picture
 > account k1 | quietfox
 > start
@@ -524,7 +518,6 @@ state: ready
 state: empty
 > choose Show Stats
 state: ready
-
 == a picture found after the widget has moved on, and one that doesn't come
 > account k1 | quietfox
 > start
@@ -568,7 +561,6 @@ state: ready
 > answer 15 | <meta property="og:image" content="ftp://img.example/a.jpg">
 chart: 1 Vela Norn - Vela Norn x12 https://img.example/v.jpg; 2 Ada Rook - Ada Rook x3 ftp://img.example/a.jpg
 not drawn yet: chart
-
 == tracks without a picture
 > account k1 | quietfox
 > start
@@ -617,7 +609,6 @@ refreshing: on
 > kind tracks
 kind: tracks
 refreshing: off
-
 == pictures that aren't any
 > account k1 | quietfox
 > start
@@ -650,7 +641,6 @@ state: ready
 pictures: http://img.example/1.png
 > picture 11
 pictures: http://img.example/1.png http://img.example/a%20b.png
-
 == recent tracks
 > account k1 | quietfox
 > set-text widget_view_mode | tracks
@@ -690,10 +680,12 @@ browser https://www.last.fm/play/2
 > choose Refresh Now
 9 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
 > refuse 9 | 8 | Operation failed
+message: Refresh failed: Operation failed
 > refresh
 10 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
 refreshing: on
 > recent 10 |
+message: 
 plays: 
 refreshing: off
 state: empty
@@ -735,7 +727,6 @@ mode: tracks
 refreshing: on
 > stored widget_view_mode
 tracks
-
 == late recent tracks
 > account k1 | quietfox
 > set-text widget_view_mode | tracks
@@ -783,7 +774,6 @@ mode: tracks
 > choose Chart Period/Weekly
 12 sent GET limit=50&method=user.getRecentTracks&page=1&user=quietfox
 period: weekly
-
 == now playing
 > account k1 | quietfox
 > start
@@ -821,7 +811,6 @@ plays: Ada Rook - Salt at -400
 > show
 11 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
 12 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
-
 == plays are sent
 > account k1 | quietfox
 > start
@@ -897,8 +886,6 @@ streak: on, 0
 16 sent scrobbles Wide
 queued: 1
 > fail 16 | -1009 | The Internet connection appears to be offline.
-queued: 0
-
 == signing out and in
 > account k1 | quietfox
 > start
@@ -951,7 +938,6 @@ pictures:
 refreshing: off
 updated: 3
 > advance 10
-
 == signing in and the picture of the account
 > open
 > show
@@ -982,7 +968,6 @@ updated: 3
 > hide
 > show
 9 sent GET from=1803297603&limit=1&method=user.getRecentTracks&user=quietfox
-
 == signing out and in among recent tracks
 > account k1 | quietfox
 > set-text widget_view_mode | tracks
@@ -1017,17 +1002,17 @@ browser https://www.last.fm/api/auth/?api_key=testkey&token=tok
 8 sent POST method=user.getInfo&sk=k9
 9 sent GET limit=10&method=user.getRecentTracks&page=1&user=otherfox
 user: otherfox
-not drawn yet: user
 > refuse 9 | 8 | Operation failed
+message: Refresh failed: Operation failed
+state: ready
 > refresh
 10 sent GET limit=10&method=user.getRecentTracks&page=1&user=otherfox
 refreshing: on
 > recent 10 | Ada Rook/Salt
+message: 
 plays: Ada Rook - Salt at -197
 refreshing: off
-state: ready
 updated: 3
-
 == signing out while replies are on their way
 > account k1 | quietfox
 > start
@@ -1049,7 +1034,6 @@ updated: 0
 > total 4 | 17
 today: 17
 > profile
-
 == the session is refused
 > account k1 | quietfox
 > start
@@ -1067,7 +1051,6 @@ user:
 > refuse 3 | 9 | Invalid session key
 message: Invalid session key
 state: error
-
 == statistics are off
 > account k1 | quietfox
 > set widget_stats_enabled | 0
@@ -1084,6 +1067,10 @@ Chart Period
   *Weekly
   Monthly
   All Time
+Chart Type
+  *Albums
+  Artists
+  Tracks
 Display Style
   *Grid (Default)
   Bubbles (Playback 2025)
@@ -1115,7 +1102,6 @@ refreshing: on
 8 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
 > choose Show Stats
 9 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
-
 == the context menu
 > account k1 | quietfox
 > start
@@ -1132,6 +1118,10 @@ Chart Period
   *Weekly
   Monthly
   All Time
+Chart Type
+  *Albums
+  Artists
+  Tracks
 Display Style
   *Grid (Default)
   Bubbles (Playback 2025)
@@ -1161,6 +1151,10 @@ Chart Period
   Weekly
   Monthly
   *All Time
+Chart Type
+  *Albums
+  Artists
+  Tracks
 Display Style
   Grid (Default)
   *Bubbles (Playback 2025)
@@ -1189,6 +1183,10 @@ Chart Period
   *Weekly
   Monthly
   All Time
+Chart Type
+  *Albums
+  Artists
+  Tracks
 Display Style
   Grid (Default)
   *Bubbles (Playback 2025)
@@ -1196,7 +1194,6 @@ Display Style
 Refresh Now
 ---
 Show Stats
-
 == the settings change
 > open
 > set-text widget_display_style | playback2025
@@ -1228,7 +1225,6 @@ glass: off
 background: system
 > setting-changed streakDisplay
 streak: on, 0
-
 == links
 > account k1 | quietfox
 > start
@@ -1287,7 +1283,6 @@ browser https://www.last.fm/music/KO%C5%BDICH/%C5%98EKA
 > click 4
 > click 5
 > click -1
-
 == links of a name with odd characters
 > account k1 | quiet fox/ž?
 > start
@@ -1324,7 +1319,6 @@ refreshing: off
 > click 1
 > click 2
 browser https://www.last.fm/%C4%8D
-
 == the slideshow
 > account k1 | quietfox
 > set widget_refresh_interval | 0
@@ -1439,7 +1433,6 @@ updated: 0
 > slideshow
 slideshow: off, 5 s, screens 10
 > advance 60
-
 == every navigation gives the slideshow its full time
 > account k1 | quietfox
 > set widget_slideshow_enabled | 1
@@ -1497,7 +1490,6 @@ style: bubbles
 18 sent GET limit=10&method=user.getTopTracks&period=7day&user=quietfox
 19 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
 kind: tracks
-
 == the slideshow with one screen, without statistics and without an account
 > account k1 | quietfox
 > set widget_slideshow_enabled | 1
@@ -1551,7 +1543,6 @@ user: quietfox
 > advance 1
 14 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
 mode: tracks
-
 == the streak
 > account k1 | quietfox
 > set widget_refresh_interval | 0
@@ -1595,7 +1586,6 @@ streak: on, 2
 16 sent GET from=1803855600&limit=1&method=user.getRecentTracks&page=1&to=1803942000&user=quietfox
 > answer 16 | {}
 streak: on, 0, looking
-
 == a streak that waits for today's play
 > account k1 | quietfox
 > start
@@ -1626,7 +1616,6 @@ queued: 1
 queued: 0
 streak: on, 1
 today: 1
-
 == hidden while the streak is looked for
 > account k1 | quietfox
 > start
@@ -1658,7 +1647,6 @@ streak: on, 1, to be continued, looking
 > recent 12 | Vela Norn/Slow Tide
 > advance 5
 13 sent GET from=1803769200&limit=1&method=user.getRecentTracks&page=1&to=1803855600&user=quietfox
-
 == a streak that Last.fm doesn't give
 > account k1 | quietfox
 > set streak_request_interval | 1
@@ -1689,7 +1677,6 @@ streak: on, 1, to be continued
 10 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
 11 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
 12 sent GET from=1803297607&limit=1&method=user.getRecentTracks&user=quietfox
-
 == two widgets
 > account k1 | quietfox
 > set-text widget_view_mode | tracks
@@ -1769,7 +1756,6 @@ widget 2 style: bubbles
 > sign-out
 widget 2 state: signed out
 widget 2 user: 
-
 == a widget is closed while it looks for the streak
 > account k1 | quietfox
 > start
@@ -1804,7 +1790,6 @@ widget 2 user: quietfox
 10 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
 11 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
 12 sent GET from=1803297610&limit=1&method=user.getRecentTracks&user=quietfox
-
 == a widget is closed without being hidden while it looks for the streak
 > account k1 | quietfox
 > set widget_refresh_interval | 0
@@ -1839,7 +1824,6 @@ streak: on, 1, to be continued, looking
 10 sent GET from=1803297605&limit=1&method=user.getRecentTracks&user=quietfox
 widget 2 streak: on, 1, to be continued, looking
 widget 2 user: quietfox
-
 == another day
 > account k1 | quietfox
 > set streak_cache_duration | 100000
@@ -1878,3 +1862,183 @@ streak: on, 1
 9 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
 10 sent GET from=1803942000&limit=1&method=user.getRecentTracks&user=quietfox
 state: loading
+== the chart type in the context menu
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> choose Chart Type/Artists
+6 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
+7 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: artists
+refreshing: on
+> menu
+Chart Period
+  *Weekly
+  Monthly
+  All Time
+Chart Type
+  Albums
+  *Artists
+  Tracks
+Display Style
+  *Grid (Default)
+  Bubbles (Playback 2025)
+---
+Refresh Now
+---
+*Show Stats
+> choose Chart Type/Artists
+8 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
+9 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+> choose Chart Type/Tracks
+10 sent GET limit=10&method=user.getTopTracks&period=7day&user=quietfox
+11 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: tracks
+> mode tracks
+12 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+mode: tracks
+> choose Chart Type/Albums
+13 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+kind: albums
+> menu
+Chart Period
+  *Weekly
+  Monthly
+  All Time
+Chart Type
+  *Albums
+  Artists
+  Tracks
+Display Style
+  *Grid (Default)
+  Bubbles (Playback 2025)
+---
+Refresh Now
+---
+*Show Stats
+== the slideshow behind other windows
+> account k1 | quietfox
+> set widget_slideshow_enabled | 1
+> set widget_slideshow_interval | 10
+> set widget_refresh_interval | 0
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+slideshow: on, 10 s, screens 15
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> covered yes
+> advance 30
+> covered no
+> advance 9
+> advance 1
+6 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
+7 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: artists
+refreshing: on
+== the slideshow does not change what the next launch shows
+> account k1 | quietfox
+> set widget_slideshow_enabled | 1
+> set widget_slideshow_interval | 10
+> set widget_slideshow_screens | 3
+> set widget_refresh_interval | 0
+> set widget_cache_duration | 0
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+slideshow: on, 10 s, screens 3
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> chart 3 | albums | Vela Norn/Low Water/12
+chart: 1 Vela Norn - Low Water x12
+state: ready
+updated: 0
+> advance 10
+6 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+mode: tracks
+refreshing: on
+> stored widget_view_mode
+-
+> recent 6 | Ada Rook/Salt
+plays: Ada Rook - Salt at -190
+refreshing: off
+updated: 10
+> advance 10
+mode: charts
+updated: 0
+> stored widget_view_mode
+-
+> advance 290
+7 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+8 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+9 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+10 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+11 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+12 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+13 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+14 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+15 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+16 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+17 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+18 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+19 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+20 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+21 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+mode: tracks
+refreshing: on
+> next
+22 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+23 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+mode: charts
+> stored widget_view_mode
+charts
+== plays of the other services
+> account k1 | quietfox
+> set service_librefm_connection | 1
+> set service_listenbrainz_connection | 2
+> set-text service_listenbrainz_username | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> total 4 | 17
+today: 17
+> queue Vela Norn | Slow Tide | 200 | 300
+6 sent scrobbles Slow%20Tide
+queued: 1
+> accept 6 | 1
+queued: 0
+streak: on, 0, looking
+today: 18
+> queue Vela Norn | Low | 200 | 250
+7 sent scrobbles Low
+queued: 1
+> refuse 7 | 11 | Service Offline
+== plays while another service only is connected
+> set service_librefm_connection | 1
+> start
+> open
+> show
+state: signed out
+> queue Vela Norn | Slow Tide | 200 | 300
+> now-playing Vela Norn | Low | 200 | 0

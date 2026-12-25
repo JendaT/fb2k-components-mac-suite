@@ -20,47 +20,42 @@ struct Dates final : LocalCalendar {
     std::string displayDate(WallTime t) const override { return shownDate(unixSeconds(t)); }
 };
 
-/// Not at once, as the platform's
-struct Questions final : Prompts {
-    std::function<bool(const Prompt&)> answer;
-    std::shared_ptr<Executor> executor;
-    void ask(Prompt p, std::function<void(int)> onMain) override {
-        executor->postMain([this, p = std::move(p), onMain = std::move(onMain)] { onMain(answer(p) ? 0 : p.cancel); });
-    }
-};
-
 class CoreRig final : public Rig {
 public:
     CoreRig() {
         begin();
-        questions->executor = w.executor;
-        questions->answer = [this](const Prompt& p) {
+        w.questions->answer = [this](const Prompt& p) {
             CHECK_EQ(p.buttons.at(static_cast<std::size_t>(p.cancel)), "Cancel");
-            return asked(p.title, p.message, p.buttons, p.warning);
+            return static_cast<int>(asked({p.title, p.message, p.buttons, p.warning, {}, ""}).button);
         };
     }
     ~CoreRig() override { model.reset(); told.reset(); }
 
-    std::shared_ptr<Questions> questions = std::make_shared<Questions>();
     std::unique_ptr<PreferencesModel> model;
     std::vector<std::size_t> selected;
     // As a page has them that draws only what it is told of
-    PreferencesModel::Account account;
-    SharedBytes picture;
-    std::string queueLine, sessionLine;
-    std::vector<Track> plays;
+    std::vector<PreferencesModel::Service> services;
+    std::vector<std::vector<std::string>> cells;
 
-    void settle() override { w.executor->runAll(); }
+    void settle() override { w.executor->advance(Millis(0)); w.executor->runAll(); }
     void open() override {
         PreferencesModel::Host host;
-        host.accountChanged = [this] { account = model->account(), picture = model->picture(); };
-        host.linesChanged = [this] { queueLine = model->queueLine(), sessionLine = model->sessionLine(); };
-        host.queueChanged = [this] { plays = model->plays(), selected.clear(); };
-        model = std::make_unique<PreferencesModel>(*made, std::make_shared<Dates>(), questions, host);
+        host.servicesChanged = [this] {
+            services.clear();
+            for (std::size_t i = 0; i < std::size(kServices); ++i) services.push_back(model->service(i));
+        };
+        host.queueChanged = [this] {
+            selected = model->reloadPlays(selected);
+            showQueue();
+        };
+        host.askConnect = [this](const ConnectForm& form, std::function<void(const ConnectAnswer&)> answered) {
+            w.executor->postMain([this, form, answered = std::move(answered)] { answer(form, answered); });
+        };
+        model = std::make_unique<PreferencesModel>(*made, std::make_shared<Dates>(), w.questions, host);
         changedColour = false;
-        host.accountChanged();
-        host.linesChanged();
-        host.queueChanged();
+        selected.clear();
+        host.servicesChanged();
+        showQueue();
     }
     void close() override { model.reset(); }
     bool isOpen() const override { return model != nullptr; }
@@ -69,22 +64,24 @@ public:
         const PreferencesPage& page = model->page();
         const auto whole = [](double v) { return std::to_string(std::llround(v)); };
         const auto at = [&](Point p) { return whole(p.x) + "," + whole(p.y) + " "; };
-        std::vector<std::string> out{"page " + whole(page.size.w) + "x" + whole(page.size.h), at(page.titleAt) + "title " + page.title};
+        std::vector<std::string> out{"page " + whole(page.size.w) + "x" + whole(page.size.h) + ", all of it " + whole(page.height), at(page.titleAt) + "title " + page.title};
         for (const auto& [row, corner] : page.rows) {
             std::string line = row.label;
             using Kind = SettingRow::Kind;
             if (row.kind == Kind::Heading) line = "heading " + line;
             else if (row.kind == Kind::Toggle) line = "switch " + line;
-            else if (row.kind == Kind::Button) line = "button " + (row.id == kAccountButtonRow ? account.button : line);
+            else if (row.kind == Kind::Button) line = "button " + line;
             else if (row.kind == Kind::Colour) line += " [colour] " + row.help;
             else if (row.kind == Kind::Choice) {
                 std::vector<std::string> titles;
                 for (const auto& [number, title] : row.choices) titles.push_back(title);
                 line += " [" + joined(titles, ", ") + "]";
             }
-            else if (row.id == kAccountRow) line = "account";
-            else if (row.id == kQueueLineRow) line = "line " + queueLine;
-            else if (row.id == kSessionLineRow) line = "line " + sessionLine;
+            else if (row.id.starts_with(kServiceRow)) {
+                const double button = page.checkboxWidth + page.serviceSpacing;
+                line = "service " + line + ", parts 0+" + whole(page.checkboxWidth) + " " + whole(button) + "+" + whole(page.buttonWidth) + " " +
+                       whole(button + page.buttonWidth + page.serviceSpacing);
+            }
             else if (row.id == kFooterRow) line = "hint " + line;
             else if (row.id == kQueueListRow) {
                 line = whole(page.size.w - corner.x - page.right) + "x" + whole(page.queueHeight) + " table";
@@ -108,20 +105,14 @@ public:
             else shown = shownColour(changedColour || pickedBackground(static_cast<std::uint32_t>(v)) ? std::optional(static_cast<std::uint32_t>(v)) : std::nullopt);
             shown += unlessEnabled(model->isEnabled(row.key));
         }
-        now["account"] = account.name;
-        now["account status"] = account.status;
-        now["account button"] = account.button + unlessEnabled(account.buttonEnabled);
-        now["spinner"] = onOff(account.busy);
-        now["picture"] = onOff(picture != nullptr);
-        now["queue line"] = queueLine;
-        now["session line"] = sessionLine;
+        for (std::size_t i = 0; i < services.size(); ++i) {
+            const PreferencesModel::Service& one = services[i];
+            now[kServices[i].name] = shownService(one.checked, one.canCheck, one.button, one.status, one.picture != nullptr);
+            CHECK_EQ(one.spokenButton, one.button + " " + kServices[i].name);
+        }
         now["delete button"] = onOff(!selected.empty());
         std::vector<std::string> rows, chosen;
-        for (std::size_t row = 0; row < plays.size(); ++row) {
-            std::vector<std::string> cells;
-            for (const QueueColumn& c : model->page().columns) cells.push_back(model->cell(row, c.what));
-            rows.push_back(joined(cells, " / "));
-        }
+        for (const auto& row : cells) rows.push_back(joined(row, " / "));
         for (const std::size_t row : selected) chosen.push_back(std::to_string(row));
         now["tracks"] = joined(rows, "; ");
         now["selected"] = joined(chosen, " ");
@@ -140,11 +131,29 @@ public:
         changedColour = true;
         model->change(Settings::kBackgroundColor.key, argb);
     }
-    void pressAccountButton() override { model->pressAccountButton(); }
+    void pressService(std::size_t number) override { model->pressServiceButton(number); }
+    void switchService(std::size_t number) override { model->switchService(number, !services[number].checked); }
     void select(const std::vector<std::size_t>& rows) override { selected = rows; }
     void pressDelete() override { model->deletePlays(selected); }
 
 private:
+    void showQueue() {
+        cells.clear();
+        for (std::size_t row = 0; row < model->plays().size(); ++row) {
+            cells.emplace_back();
+            for (const QueueColumn& c : model->page().columns) cells.back().push_back(model->cell(row, c.what));
+        }
+    }
+    void answer(const ConnectForm& form, const std::function<void(const ConnectAnswer&)>& answered) {
+        CHECK_EQ(form.helpTitle.empty(), form.helpUrl.empty());
+        if (!form.helpUrl.empty()) w.opened(form.helpUrl);
+        Dialog shown{form.title, form.message, form.buttons, true, {}, form.helpTitle};      // the Mac makes no difference between the first try and an error
+        for (const ConnectForm::Field& f : form.fields) shown.fields.push_back({f.label, f.placeholder, f.value, f.hidden});
+        const Reply reply = asked(shown);
+        ConnectAnswer given{static_cast<int>(reply.button), {}};
+        for (std::size_t i = 0; i < form.fields.size(); ++i) given.values.push_back(i < reply.values.size() ? reply.values[i] : form.fields[i].value);
+        answered(given);
+    }
     bool changedColour = false;                     // the control keeps what was picked, seen or not
     const SettingRow& labelled(const std::string& label) const {
         return std::ranges::find(model->page().rows, label, [](const PlacedRow& p) { return p.row.label; })->row;
@@ -203,19 +212,37 @@ TEST(settings_stored_by_another_page) {
                                                  "widgets told of foo_scrobble.widget_glass_bg", "widgets told of foo_scrobble.widget_bg_color"}));
 }
 
-// The page is closed while it asks
+// The page is closed while it asks. The plays go all the same.
 TEST(an_answer_that_comes_too_late) {
     CoreRig rig;
-    rig.made->submitter.start();
-    rig.made->submitter.submit(fake::track({"Vela Norn", "One", 200, 100}, rig.w.clock->wall()));
+    rig.w.settings->setInt("foo_scrobble.service_lastfm_connection", 1);
+    rig.made->accounts.start();
+    rig.made->accounts.submit(fake::track({"Vela Norn", "One", 200, 100}, rig.w.clock->wall()));
     rig.settle();
     rig.open();
-    rig.questions->answer = [&](const Prompt&) { rig.close(); return true; };
+    CHECK_EQ(rig.model->plays().size(), 1);
+    rig.w.questions->answer = [&](const Prompt&) { rig.close(); return 0; };
     rig.select({0});
     rig.pressDelete();
     rig.settle();
     CHECK(!rig.isOpen());
-    CHECK_EQ(rig.made->queue.pendingCount(), 1);
+    CHECK_EQ(rig.made->accounts.lastFm().queue.pendingCount(), 0);
+}
+
+// A dialog that is answered after the page has gone still connects
+TEST(connected_after_the_page_has_gone) {
+    CoreRig rig;
+    rig.made->accounts.start();
+    rig.settle();
+    rig.open();
+    rig.replies.push_back({"Connect", "tok"});
+    rig.pressService(numberOf("listenbrainz"));
+    rig.close();
+    rig.settle();
+    CHECK_EQ(rig.w.network->sent.size(), 1);
+    CHECK(rig.w.network->finish(0, FakeHttp::text(200, R"({"code":200,"valid":true,"user_name":"quietfox"})")));
+    rig.settle();
+    CHECK(fake::named(*rig.made, "listenbrainz").isConnected());
 }
 
 TEST(rows_that_are_not_there) {

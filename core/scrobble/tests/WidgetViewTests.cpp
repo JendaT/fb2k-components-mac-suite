@@ -419,6 +419,30 @@ TEST(button_over_a_pill) {
         if (f.shape.kind == Shape::Kind::Rounded) CHECK_EQ(shownPaint(f.paint), widget::grey(0.5, 0.12));
 }
 
+// With the key that makes a click a right-click, the slideshow's button opens its menu; the other parts take it for a click
+TEST(control_click) {
+    using Do = WidgetAction::Do;
+    Bench bench;
+    bench.size = {420, 360};
+    bench.model.info.state = WidgetState::Ready;
+    const std::vector<Plan::Symbol> symbols = all<Plan::Symbol>(bench.draw());
+    int menus = 0, others = 0;
+    for (const Plan::Symbol& one : symbols) {
+        const Point at = one.box.centre();
+        const auto plain = bench.model.press(at), held = bench.model.press(at, true);
+        if (plain && plain->what == Do::ToggleSlideshow) {
+            CHECK(held && held->what == Do::ShowMenu && held->menu == WidgetMenu::Slideshow);
+            CHECK(*held == bench.model.secondaryPress(at));
+            ++menus;
+        } else {
+            CHECK(plain == held);
+            others += plain.has_value();
+        }
+    }
+    CHECK_EQ(menus, 1);
+    CHECK(others > 0);
+}
+
 // Something else to show starts at the top
 TEST(back_to_the_top) {
     const auto toTheTop = [](WidgetMode mode, void (*change)(Bench&)) {

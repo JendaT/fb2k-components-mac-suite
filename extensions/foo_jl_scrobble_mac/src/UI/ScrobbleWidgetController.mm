@@ -75,6 +75,7 @@ std::shared_ptr<WidgetPictures> makePictures(std::shared_ptr<jl::Executor> execu
     host.openUrl = [](const std::string &url) {
         if (NSURL *page = [NSURL URLWithString:jl::ns(url)]) [[NSWorkspace sharedWorkspace] openURL:page];
     };
+    host.isSeen = [view] { return (view.window.occlusionState & NSWindowOcclusionStateVisible) != 0; };
     _model = std::make_unique<WidgetModel>(s, shown, std::move(host));
     [self updateBackground];
 

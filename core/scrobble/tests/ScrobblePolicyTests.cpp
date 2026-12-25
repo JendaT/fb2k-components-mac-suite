@@ -48,9 +48,17 @@ TEST(policy_backoff) {
     CHECK_EQ(ScrobbleNextBackoff(300.0), 300.0);  // stays at cap
 }
 
-// Codes that aren't Last.fm's, such as those of a lost connection (-1009) or a reply that isn't JSON (3840), drop the
-// tracks like a permanent rejection.
+// Only Last.fm's own rejections may drop a scrobble: offline, a timeout or a reply that isn't JSON says nothing about it
 TEST(policy_foreign_codes) {
-    for (const int code : {-1001, -1005, -1009, 3840, 0, 1, 9999})
-        CHECK_EQ(ScrobbleActionForErrorCode(static_cast<LastFmErrorCode>(code)), ScrobbleErrorActionDrop);
+    using Source = ApiError::Source;
+    CHECK_EQ(ScrobbleActionForError({Source::Network, -1009, ""}), ScrobbleErrorActionRetry);
+    CHECK_EQ(ScrobbleActionForError({Source::Network, 0, ""}), ScrobbleErrorActionRetry);
+    CHECK_EQ(ScrobbleActionForError({Source::Reply, 3840, ""}), ScrobbleErrorActionRetry);
+    // Numbers that Last.fm uses too
+    for (const int code : {4, 6, 9, 10}) {
+        CHECK_EQ(ScrobbleActionForError({Source::Network, code, ""}), ScrobbleErrorActionRetry);
+        CHECK_EQ(ScrobbleActionForError({Source::Reply, code, ""}), ScrobbleErrorActionRetry);
+    }
+    CHECK_EQ(ScrobbleActionForError(lastFmError(LastFmErrorInvalidParameters, "")), ScrobbleErrorActionDrop);
+    CHECK_EQ(ScrobbleActionForError(lastFmError(LastFmErrorInvalidSessionKey, "")), ScrobbleErrorActionReauth);
 }

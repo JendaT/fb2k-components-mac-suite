@@ -8,7 +8,7 @@
 #pragma once
 
 #include "scrobble/PlaybackTracker.h"
-#include "scrobble/Submitter.h"
+#include "scrobble/Accounts.h"
 
 JL_COMPONENT_BEGIN(scrobble)
 
@@ -23,7 +23,7 @@ std::optional<Track> trackFrom(const TrackTags& tags, WallTime now);
 
 class PlaybackWatcher {
 public:
-    PlaybackWatcher(Submitter& submitter, std::shared_ptr<Clock> clock, std::shared_ptr<Executor> executor, std::shared_ptr<Log> log);
+    PlaybackWatcher(Accounts& accounts, std::shared_ptr<Clock> clock, std::shared_ptr<Executor> executor, std::shared_ptr<Log> log);
 
     enum class Stop { Ended, StartingAnother, ShuttingDown };
 
@@ -39,7 +39,7 @@ private:
     void submit(Track& track, std::int64_t startedAt);
     void later(std::function<void()> f) { executor_->postMain(life_.guard(std::move(f))); }
 
-    Submitter& submitter_;
+    Accounts& accounts_;
     std::shared_ptr<Clock> clock_;
     std::shared_ptr<Executor> executor_;
     std::shared_ptr<Log> log_;

@@ -38,8 +38,8 @@ Track trackFrom(const Fields& f, std::size_t at) {
 TEST(replies) {
     const std::vector<Fields> replies = fixtureLines("lastfm_replies.txt");
     const std::vector<Fields> expected = fixtureLines("lastfm_parsed.txt");
-    CHECK_EQ(replies.size(), 78);
-    CHECK_EQ(expected.size(), 824);
+    CHECK_EQ(replies.size(), 89);
+    CHECK_EQ(expected.size(), 945);
     std::size_t next = 0;
     for (const Fields& reply : replies) {
         Lines out;

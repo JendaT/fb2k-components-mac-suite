@@ -47,6 +47,7 @@
     result.mbTrackId = track.musicBrainzId ? jl::ns(*track.musicBrainzId) : nil;
     result.duration = track.duration;
     result.timestamp = track.timestamp;
+    result.queuedTime = track.queuedTime;
     result.submissionId = jl::ns(track.submissionId);
     result.status = static_cast<ScrobbleTrackStatus>(track.status);
     result.retryCount = track.retryCount;
@@ -64,6 +65,7 @@
     track.musicBrainzId = jl::optStr(_mbTrackId);
     track.duration = _duration;
     track.timestamp = _timestamp;
+    track.queuedTime = _queuedTime;
     track.submissionId = jl::str(_submissionId);
     track.status = static_cast<jl::scrobble::Track::Status>(_status);
     track.retryCount = _retryCount;
@@ -98,6 +100,7 @@
     [coder encodeObject:_mbTrackId forKey:@"mbTrackId"];
     [coder encodeInteger:_duration forKey:@"duration"];
     [coder encodeInt64:_timestamp forKey:@"timestamp"];
+    [coder encodeInt64:_queuedTime forKey:@"queuedTime"];
     [coder encodeObject:_submissionId forKey:@"submissionId"];
     [coder encodeInteger:_status forKey:@"status"];
     [coder encodeInteger:_retryCount forKey:@"retryCount"];
@@ -115,6 +118,7 @@
         _mbTrackId = [coder decodeObjectOfClass:[NSString class] forKey:@"mbTrackId"];
         _duration = [coder decodeIntegerForKey:@"duration"];
         _timestamp = [coder decodeInt64ForKey:@"timestamp"];
+        _queuedTime = [coder decodeInt64ForKey:@"queuedTime"];
         _submissionId = [coder decodeObjectOfClass:[NSString class] forKey:@"submissionId"];
         _status = (ScrobbleTrackStatus)[coder decodeIntegerForKey:@"status"];
         _retryCount = [coder decodeIntegerForKey:@"retryCount"];
@@ -139,6 +143,7 @@
     copy.mbTrackId = _mbTrackId;
     copy.duration = _duration;
     copy.timestamp = _timestamp;
+    copy.queuedTime = _queuedTime;
     copy.submissionId = _submissionId;
     copy.status = _status;
     copy.retryCount = _retryCount;

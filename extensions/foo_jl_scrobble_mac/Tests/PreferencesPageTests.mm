@@ -27,6 +27,8 @@ template <class T> T* as(NSView* v) { return [v isKindOfClass:[T class]] ? (T*)v
 
 NSString* text(NSView* v) { return as<NSTextField>(v).stringValue; }
 
+using prefsworld::Dialog, prefsworld::Reply;
+
 class MacRig final : public prefsworld::Rig {
 public:
     MacRig() {
@@ -48,6 +50,7 @@ public:
     void settle() override {
         for (int round = 0; round < 4; ++round) {
             @autoreleasepool {
+                w.executor->advance(jl::Millis(0));
                 w.executor->runAll();
                 __block bool reached = false;
                 CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopDefaultMode, ^{ dispatch_async(dispatch_get_main_queue(), ^{ reached = true; }); });
@@ -60,6 +63,7 @@ public:
         @autoreleasepool {
             page_ = [[ScrobblePreferencesController alloc] init];
             NSView* v = page_.view;
+            container_ = as<NSScrollView>(v).documentView;
             size_ = v.frame.size;
             columns_ = "table";                                     // before the layout fits them in
             for (NSTableColumn* c in table().tableColumns) columns_ += ", " + jl::str(c.title) + " " + whole(c.width) + " or " + whole(c.minWidth);
@@ -68,50 +72,72 @@ public:
             [v layoutSubtreeIfNeeded];
         }
     }
-    void close() override { @autoreleasepool { page_ = nil; } }
+    void close() override { @autoreleasepool { page_ = nil; container_ = nil; } }
     bool isOpen() const override { return page_ != nil; }
 
     std::vector<std::string> layout() override {
         std::vector<std::pair<double, std::string>> lines;
-        NSView* v = page_.view;
-        [v layoutSubtreeIfNeeded];
-        for (NSView* one in v.subviews) {
+        [page_.view layoutSubtreeIfNeeded];
+        for (NSView* one in container_.subviews) {
             const std::string what = describe(one);
             if (what.empty()) continue;
             const NSRect r = [one alignmentRectForFrame:one.frame];
-            const double top = v.flipped ? NSMinY(r) : NSHeight(v.bounds) - NSMaxY(r);
-            lines.push_back({top, whole(NSMinX(r)) + "," + whole(top) + (as<NSScrollView>(one) ? " " + whole(NSWidth(r)) + "x" + whole(NSHeight(r)) : "") + " " + what});
+            lines.push_back({NSMinY(r), whole(NSMinX(r)) + "," + whole(NSMinY(r)) + (as<NSScrollView>(one) ? " " + whole(NSWidth(r)) + "x" + whole(NSHeight(r)) : "") + " " + what});
         }
         std::ranges::stable_sort(lines, {}, &std::pair<double, std::string>::first);
-        std::vector<std::string> out{"page " + whole(size_.width) + "x" + whole(size_.height)};
+        std::vector<std::string> out{"page " + whole(size_.width) + "x" + whole(size_.height) + ", all of it " + whole(NSHeight(container_.frame))};
         for (auto& [top, line] : lines) out.push_back(std::move(line));
         return out;
     }
-
+    std::string describe(NSView* v) {
+        if (auto* t = as<NSTextField>(v)) {
+            const bool medium = [t.font isEqual:[NSFont systemFontOfSize:11 weight:NSFontWeightMedium]];
+            const char* kind = t.font.pointSize > 14 ? "title " : medium ? "heading " : [t.textColor isEqual:NSColor.tertiaryLabelColor] ? "hint " : "line ";
+            return kind + jl::str(t.stringValue);
+        }
+        if (as<NSScrollView>(v)) return columns_;
+        if (auto* s = as<NSStackView>(v)) {
+            if (isSwitch(s.arrangedSubviews.firstObject)) {
+                std::string line = "service " + jl::str(((NSButton*)s.arrangedSubviews.firstObject).title) + ", parts";
+                for (NSView* part in s.arrangedSubviews) {
+                    if (part.hidden) continue;
+                    const NSRect r = [part alignmentRectForFrame:part.frame];
+                    line += " " + whole(NSMinX(r)) + (as<NSTextField>(part) ? "" : "+" + whole(NSWidth(r)));
+                }
+                return line;
+            }
+            std::string line;
+            for (NSView* part in s.arrangedSubviews) {
+                if (auto* p = as<NSPopUpButton>(part)) line += " [" + joined(jl::strs(p.itemTitles), ", ") + "]";
+                else if (as<NSColorWell>(part)) line += " [colour]";
+                else line += (line.empty() ? "" : " ") + jl::str(text(part));
+            }
+            return line;
+        }
+        if (isSwitch(v)) return "switch " + jl::str(((NSButton*)v).title);
+        if (auto* b = as<NSButton>(v); b && b.bezelStyle != NSBezelStyleHelpButton) return "button " + jl::str(b.title);
+        return "";
+    }
     prefsworld::Values values() override {
         using namespace prefsworld;
         Values now;
-        for (NSView* one in all(page_.view)) {
+        for (NSView* one in all(container_)) {
             if (auto* p = as<NSPopUpButton>(one)) now[labelOf(p)] = jl::str(p.titleOfSelectedItem);
             else if (auto* c = as<NSColorWell>(one)) {
                 const bool system = [c.color isEqual:NSColor.windowBackgroundColor];
                 now[labelOf(c)] = shownColour(system ? std::nullopt : std::optional(ScrobbleARGBFromColor(c.color))) + unlessEnabled(c.enabled);
             }
-            else if (isSwitch(one)) now[jl::str(((NSButton*)one).title)] = onOff(((NSButton*)one).state == NSControlStateValueOn);
-            else if (auto* s = as<NSProgressIndicator>(one)) now["spinner"] = onOff(!s.hidden);
-            else if (auto* i = as<NSImageView>(one); i && as<NSStackView>(i.superview)) now["picture"] = onOff(i.contentTintColor == nil);
+            else if (isSwitch(one) && one.superview == container_) now[jl::str(((NSButton*)one).title)] = onOff(((NSButton*)one).state == NSControlStateValueOn);
         }
-        NSArray<NSView*>* info = accountTexts();
-        now["account"] = jl::str(text(info[0]));
-        now["account status"] = jl::str(text(info[1]));
-        NSButton* button = accountButton();
-        now["account button"] = jl::str(button.title) + unlessEnabled(button.enabled);
+        for (NSStackView* s in services()) {
+            NSArray<NSView*>* parts = s.arrangedSubviews;
+            NSButton *box = (NSButton*)parts[0], *button = (NSButton*)parts[1];
+            NSImageView* picture = (NSImageView*)parts[2];
+            now[jl::str(box.title)] = shownService(box.state == NSControlStateValueOn, box.enabled, jl::str(button.title), jl::str(text(parts[3])), !picture.hidden);
+            if (![parts[3].toolTip isEqual:text(parts[3])]) note("another tooltip");
+            if (![button.accessibilityLabel isEqual:[NSString stringWithFormat:@"%@ %@", button.title, box.title]]) note("spoken as " + jl::str(button.accessibilityLabel));
+        }
         now["delete button"] = onOff(deleteButton().enabled);
-        for (NSView* one in page_.view.subviews) {
-            if ([text(one) hasPrefix:@"Queue:"]) now["queue line"] = jl::str(text(one));
-            if ([text(one) hasPrefix:@"Session:"]) now["session line"] = jl::str(text(one));
-        }
-
         NSTableView* t = table();
         std::vector<std::string> rows, chosen;
         for (NSInteger row = 0; row < [t.dataSource numberOfRowsInTableView:t]; ++row) {
@@ -124,17 +150,12 @@ public:
         now["selected"] = joined(chosen, " ");
         return now;
     }
-
     void toggle(const std::string& label) override {
-        for (NSView* one in all(page_.view)) {
-            if (!isSwitch(one) || jl::str(((NSButton*)one).title) != label) continue;
-            [(NSButton*)one performClick:nil];
-            return;
-        }
+        for (NSView* one in container_.subviews) if (isSwitch(one) && jl::str(((NSButton*)one).title) == label) { [(NSButton*)one performClick:nil]; return; }
         note("no such switch");
     }
     void pick(const std::string& label, const std::string& title) override {
-        for (NSView* one in all(page_.view)) {
+        for (NSView* one in all(container_)) {
             auto* p = as<NSPopUpButton>(one);
             if (!p || labelOf(p) != label) continue;
             [p selectItemWithTitle:jl::ns(title)];
@@ -144,92 +165,63 @@ public:
         note("no such menu");
     }
     void pickColour(std::uint32_t argb) override {
-        for (NSView* one in all(page_.view)) {
-            auto* c = as<NSColorWell>(one);
-            if (!c) continue;
-            c.color = jl::colour({jl::scrobble::colourOfSetting(argb)}, nil);
+        for (NSView* one in all(container_)) if (auto* c = as<NSColorWell>(one)) {
+            c.color = [NSColor colorWithSRGBRed:(argb >> 16 & 0xFF) / 255.0 green:(argb >> 8 & 0xFF) / 255.0 blue:(argb & 0xFF) / 255.0 alpha:(argb >> 24) / 255.0];
             [NSApp sendAction:c.action to:c.target from:c];
         }
     }
-    void pressAccountButton() override { NSButton* b = accountButton(); [NSApp sendAction:b.action to:b.target from:b]; }
+    void pressService(std::size_t n) override { NSButton* b = (NSButton*)services()[n].arrangedSubviews[1]; [NSApp sendAction:b.action to:b.target from:b]; }
+    void switchService(std::size_t n) override { [(NSButton*)services()[n].arrangedSubviews[0] performClick:nil]; }
     void pressDelete() override { NSButton* b = deleteButton(); [NSApp sendAction:b.action to:b.target from:b]; }
     void select(const std::vector<std::size_t>& rows) override {
         NSMutableIndexSet* set = [NSMutableIndexSet indexSet];
         for (const std::size_t r : rows) [set addIndex:r];
         [table() selectRowIndexes:set byExtendingSelection:NO];
     }
-    NSImageView* accountPicture() const {
-        for (NSView* one in all(page_.view)) if (auto* i = as<NSImageView>(one)) return i;
-        return nil;
-    }
     NSModalResponse ask(NSAlert* a) {
-        std::vector<std::string> buttons;
-        for (NSButton* b in a.buttons) buttons.push_back(jl::str(b.title));
-        const bool yes = asked(jl::str(a.messageText), jl::str(a.informativeText), buttons, a.alertStyle == NSAlertStyleWarning);
-        return yes ? NSAlertFirstButtonReturn : NSAlertSecondButtonReturn;
+        Dialog d{jl::str(a.messageText), jl::str(a.informativeText), {}, false, {}, ""};
+        // An NSAlert is a warning by default: only one that says so
+        d.warning = a.alertStyle == NSAlertStyleWarning;
+        for (NSButton* b in a.buttons) d.buttons.push_back(jl::str(b.title));
+        std::vector<NSTextField*> fields;
+        NSButton* help = nil;
+        NSString* label = nil;
+        for (NSView* v in ((NSStackView*)a.accessoryView.subviews.firstObject).arrangedSubviews) {
+            if (auto* f = as<NSTextField>(v); f && f.editable) { fields.push_back(f); d.fields.push_back({jl::str(label), jl::str(f.placeholderString ?: @""), jl::str(f.stringValue), as<NSSecureTextField>(f) != nil}); }
+            else if (f) label = f.stringValue;
+            else help = as<NSButton>(v);
+        }
+        if (help) d.help = jl::str(help.title);
+        if (!fields.empty() && a.window.initialFirstResponder != fields[0]) note("another field has the focus");
+        if (help) { [NSApp sendAction:help.action to:help.target from:help];}
+        const Reply r = asked(d);
+        for (std::size_t i = 0; i < fields.size() && i < r.values.size(); ++i) fields[i].stringValue = jl::ns(r.values[i]);
+        return NSAlertFirstButtonReturn + static_cast<NSInteger>(r.button);
+    }
+
+    NSArray<NSStackView*>* services() const {
+        NSMutableArray* list = [NSMutableArray array];
+        for (NSView* one in container_.subviews) if (auto* s = as<NSStackView>(one); s && isSwitch(s.arrangedSubviews.firstObject)) [list addObject:s];
+        return list;
     }
 
 private:
     ScrobblePreferencesController* page_ = nil;
+    NSView* container_ = nil;
     NSSize size_{};
     std::string columns_;
 
     static std::string whole(double v) { return std::to_string(std::llround(v)); }
     static NSArray<NSView*>* all(NSView* v) {
         NSMutableArray<NSView*>* list = [NSMutableArray array];
-        for (NSView* one in v.subviews) {
-            [list addObject:one];
-            if (as<NSStackView>(one)) [list addObjectsFromArray:all(one)];
-        }
+        for (NSView* one in v.subviews) { [list addObject:one]; if (as<NSStackView>(one)) [list addObjectsFromArray:all(one)]; }
         return list;
     }
     static bool isSwitch(NSView* v) { return as<NSButton>(v) && !as<NSPopUpButton>(v) && ((NSButtonCell*)((NSButton*)v).cell).showsStateBy != NSNoCellMask; }
     static std::string labelOf(NSView* control) { return jl::str(text(control.superview.subviews.firstObject)); }
+    NSTableView* table() const { for (NSView* one in container_.subviews) if (auto* s = as<NSScrollView>(one)) return (NSTableView*)s.documentView; return nil; }
+    NSButton* deleteButton() const { for (NSView* one in container_.subviews) if (as<NSButton>(one) && !isSwitch(one) && ((NSButton*)one).bezelStyle != NSBezelStyleHelpButton) return (NSButton*)one; return nil; }
 
-    NSTableView* table() const {
-        for (NSView* one in page_.view.subviews) if (auto* s = as<NSScrollView>(one)) return (NSTableView*)s.documentView;
-        return nil;
-    }
-    /// The one above the switches, whatever it says
-    NSButton* accountButton() const { return pushButton(0); }
-    NSButton* deleteButton() const { return pushButton(1); }
-    NSButton* pushButton(int n) const {
-        for (NSView* one in page_.view.subviews)
-            if (as<NSButton>(one) && !isSwitch(one) && ((NSButton*)one).bezelStyle != NSBezelStyleHelpButton && n-- == 0) return (NSButton*)one;
-        return nil;
-    }
-    NSArray<NSView*>* accountTexts() const {
-        for (NSView* one in all(page_.view))
-            if (auto* s = as<NSStackView>(one); s && s.orientation == NSUserInterfaceLayoutOrientationVertical) return s.arrangedSubviews;
-        return nil;
-    }
-
-    std::string describe(NSView* v) {
-        if (auto* t = as<NSTextField>(v)) {
-            const bool medium = [t.font isEqual:[NSFont systemFontOfSize:11 weight:NSFontWeightMedium]];
-            const char* kind = t.font.pointSize > 14 ? "title " : medium ? "heading " : [t.textColor isEqual:NSColor.tertiaryLabelColor] ? "hint " : "line ";
-            return kind + jl::str(t.stringValue);
-        }
-        if (as<NSScrollView>(v)) return columns_;
-        if (auto* s = as<NSStackView>(v)) {
-            std::string line;
-            for (NSView* part in s.arrangedSubviews) {
-                if (auto* p = as<NSPopUpButton>(part)) {
-                    line += " [" + joined(jl::strs(p.itemTitles), ", ") + "]";
-                } else if (as<NSColorWell>(part)) {
-                    line += " [colour]";
-                } else if (as<NSTextField>(part)) {
-                    line += (line.empty() ? "" : " ") + jl::str(text(part));
-                } else {
-                    return "account";
-                }
-            }
-            return line;
-        }
-        if (isSwitch(v)) return "switch " + jl::str(((NSButton*)v).title);
-        if (auto* b = as<NSButton>(v); b && b.bezelStyle != NSBezelStyleHelpButton) return "button " + jl::str(b.title);
-        return "";
-    }
 };
 
 template <class Block> void replace(Class c, SEL s, Block mine) {
@@ -243,6 +235,7 @@ jl::scrobble::Scrobbler& jl::scrobble::scrobbler() { return *theScrobbler; }
 TEST(scenarios) {
     @autoreleasepool {
         [NSApplication sharedApplication];
+        replace(NSWorkspace.class, @selector(openURL:), ^BOOL(id, NSURL* url) { rig->note("browser " + jl::str(url.absoluteString)); return YES; });
         replace(NSAlert.class, @selector(runModal), ^NSModalResponse(NSAlert* a) { return rig->ask(a); });
         replace(NSDateFormatter.class, @selector(stringFromDate:), ^NSString*(NSDateFormatter* f, NSDate* d) {
             CHECK(f.dateStyle == NSDateFormatterShortStyle && f.timeStyle == NSDateFormatterShortStyle);
@@ -256,10 +249,29 @@ TEST(scenarios) {
 TEST(account_picture) {
     @autoreleasepool {
         MacRig on;
+        on.w.secrets->held = {{"lastfm_session", "k1"}, {"lastfm_username", "quietfox"}};
         on.open();
-        NSImageView* picture = on.accountPicture();
-        CHECK(NSEqualSizes([picture alignmentRectForFrame:picture.frame].size, NSMakeSize(48, 48)));
-        CHECK_EQ(picture.layer.cornerRadius, 24.0);
-        CHECK([picture.image.accessibilityDescription isEqualToString:@"Profile"]);
+        prefsworld::run(on, "start", {""});
+        prefsworld::run(on, "answer", {"1", R"({"user":{"name":"quietfox","image":[{"size":"large","#text":"https://img.example/me.png"}]}})"});
+        prefsworld::run(on, "picture", {"3"});
+        NSImageView* picture = (NSImageView*)on.services()[0].arrangedSubviews[2];
+        CHECK(!picture.hidden);
+        [picture.superview layoutSubtreeIfNeeded];
+        CHECK(NSEqualSizes([picture alignmentRectForFrame:picture.frame].size, NSMakeSize(18, 18)));
+        CHECK_EQ(picture.layer.cornerRadius, 9.0);
+        CHECK(on.services()[0].spacing == 8);
+    }
+}
+
+// The text can be longer than the page is wide
+TEST(long_status) {
+    @autoreleasepool {
+        MacRig on;
+        on.open();
+        NSTextField* status = (NSTextField*)on.services()[0].arrangedSubviews[3];
+        status.stringValue = [@"" stringByPaddingToLength:400 withString:@"long " startingAtIndex:0];
+        [on.services()[0].superview layoutSubtreeIfNeeded];
+        CHECK(NSWidth(on.services()[0].frame) <= 450 - 36 - 20);
+        CHECK(status.lineBreakMode == NSLineBreakByTruncatingTail);
     }
 }

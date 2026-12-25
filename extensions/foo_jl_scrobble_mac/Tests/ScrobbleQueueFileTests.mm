@@ -96,9 +96,8 @@ TEST(new_plays) {
     }
 }
 
-// Only waiting tracks are saved, as in the releases: a batch still being sent
-// at quit is missing from the file.
-TEST(batch_in_flight_is_not_saved) {
+// Without the tracks being sent, quitting in the middle of a batch would lose them
+TEST(batch_in_flight_is_saved) {
     @autoreleasepool {
         NSString *path = temporaryFile();
         CHECK([NSFileManager.defaultManager copyItemAtPath:@JL_FIXTURES "/queue_1.4.1.plist" toPath:path error:nil]);
@@ -110,7 +109,7 @@ TEST(batch_in_flight_is_not_saved) {
 
         const auto next = queueIn(path);
         next->load();
-        CHECK_EQ(titles(next->pending()), std::string("e\u0301t\u00E9"));
+        CHECK_EQ(titles(next->pending()), std::string(kSaved));
         CHECK_EQ(next->inFlightCount(), 0);
         [NSFileManager.defaultManager removeItemAtPath:path error:nil];
     }

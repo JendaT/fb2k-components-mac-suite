@@ -5,14 +5,17 @@
 //  Runs fixtures/preferences_page.txt: how the preferences page is laid out, what
 //  it shows, what its controls store and what it asks. The format is that of
 //  scenarios.txt. Of the page's values only those that changed are written, and
-//  of the stored settings, too.
+//  of the stored settings, too. A dialog's help button is pressed each time.
 //  The file was recorded once from the running code. It is never changed to
 //  make a test pass.
 //
 
 #pragma once
 
+#include <deque>
+
 #include "WorldCommands.h"
+#include "scrobble/ServiceInfo.h"
 
 namespace prefsworld {
 
@@ -31,6 +34,28 @@ inline std::string shownColour(std::optional<std::uint32_t> argb) {      // none
 }
 inline std::string shownDate(double unixTime) { return "short date, short time " + std::to_string(std::llround(unixTime) - scenarios::kStart); }
 
+/// A service's line. Its button is spoken with the service's name, and the status is the tooltip, too.
+inline std::string shownService(bool checked, bool canCheck, const std::string& button, const std::string& status, bool picture) {
+    return onOff(checked) + unlessEnabled(canCheck) + " [" + button + "] " + status + (picture ? ", picture" : "");
+}
+inline std::size_t numberOf(const std::string& service) {
+    return static_cast<std::size_t>(std::ranges::find(kServices, service, [](const ServiceInfo& i) { return std::string(i.id); }) - std::begin(kServices));
+}
+
+/// One dialog, a question or one with fields
+struct Dialog {
+    struct Field { std::string label, placeholder, value; bool hidden = false; };
+    std::string title, message;
+    std::vector<std::string> buttons;
+    bool warning = false;
+    std::vector<Field> fields;
+    std::string help;                               // the title of that button
+};
+struct Reply {
+    std::size_t button = 0;
+    std::vector<std::string> values;                // of the fields: as many as were given
+};
+
 struct Rig {
     std::vector<std::string> notes;
     void note(std::string line) { notes.push_back(std::move(line)); }
@@ -40,9 +65,18 @@ struct Rig {
     ObserverList<std::string_view>::Token told;
     Values shown, stored;
     std::optional<Arguments> meanwhile;             // a command for while the page asks
-    bool answersYes = false;
+    std::deque<Arguments> replies;                  // to the next dialogs: the button's title, then values
 
     virtual ~Rig() = default;
+    /// False: it is none of those of WorldCommands.h
+    virtual bool world(const std::string& command, const Arguments& a) {
+        return fake::run(w, *made, [this](std::string line) { note(std::move(line)); }, [this] { settle(); }, command, a);
+    }
+    virtual void saved(const std::string& service, const Track& play) {         // of the last run
+        auto& held = w.files.at(kServices[numberOf(service)].queueName())->held;
+        if (!held) held.emplace();
+        held->push_back(play);
+    }
     void begin() {
         w.network->told = [this](const HttpRequest& r) {
             const std::string line = scenarios::shortRequest(r.method, url::cleanLikeNSURL(r.url).value_or(r.url), std::string(r.body.begin(), r.body.end()));
@@ -63,14 +97,15 @@ struct Rig {
     virtual void toggle(const std::string& label) = 0;
     virtual void pick(const std::string& label, const std::string& title) = 0;
     virtual void pickColour(std::uint32_t argb) = 0;
-    virtual void pressAccountButton() = 0;                          // even if it is disabled
+    virtual void pressService(std::size_t number) = 0;
+    virtual void switchService(std::size_t number) = 0;
     virtual void select(const std::vector<std::size_t>& rows) = 0;
     virtual void pressDelete() = 0;
 
-    /// The page asks. True: the first button.
-    bool asked(const std::string& title, const std::string& message, const std::vector<std::string>& buttons, bool warning);
+    /// The page asks. Without a reply it is cancelled.
+    Reply asked(const Dialog& dialog);
 
-    Values settingsNow() {
+    virtual Values settingsNow() {
         Values all;
         for (const std::string& key : w.settings->keys("foo_scrobble.")) {
             const std::string words = w.settings->getString(key, "-");
@@ -90,14 +125,13 @@ struct Rig {
 };
 
 inline void run(Rig& rig, const std::string& command, const Arguments& a) {
-    if (fake::run(rig.w, *rig.made, [&](std::string line) { rig.note(std::move(line)); }, [&] { rig.settle(); }, command, a)) {}
-    else if (command == "saved") {                                  // a play of the last run
+    if (rig.world(command, a)) {}
+    else if (command == "saved") {
         Track t = fake::track({a.at(0), a.at(1), 200, 0}, rig.w.clock->wall());
         if (a.at(2) != "-") t.album = a.at(2);
         t.timestamp = num::parseInt(a.at(3)).value();
         t.submissionId = a.at(0) + a.at(1);
-        if (!rig.w.file->held) rig.w.file->held.emplace();
-        rig.w.file->held->push_back(t);
+        rig.saved(a.size() > 4 ? a[4] : "lastfm", t);
     }
     else if (command == "open") rig.open();
     else if (command == "close") rig.close();
@@ -105,23 +139,38 @@ inline void run(Rig& rig, const std::string& command, const Arguments& a) {
     else if (command == "switch") rig.toggle(a.at(0));
     else if (command == "pick") rig.pick(a.at(0), a.at(1));
     else if (command == "colour") rig.pickColour(static_cast<std::uint32_t>(std::stoul(a.at(0), nullptr, 16)));
-    else if (command == "account-button") rig.pressAccountButton();
+    else if (command == "service-button") rig.pressService(numberOf(a.at(0)));
+    else if (command == "service-switch") rig.switchService(numberOf(a.at(0)));
+    else if (command == "reply") rig.replies.push_back(a);
     else if (command == "select") {
         std::vector<std::size_t> rows;
         for (const std::string_view one : text::split(a.at(0), " ")) if (!one.empty()) rows.push_back(static_cast<std::size_t>(num::parseInt(one).value()));
         rig.select(rows);
     }
     else if (command == "meanwhile") rig.meanwhile = a;
-    else if (command == "delete") { rig.answersYes = a.at(0) == "yes"; rig.pressDelete(); }
+    else if (command == "delete") {
+        if (a.at(0) == "yes") rig.replies.push_back({"Delete"});
+        rig.pressDelete();
+    }
     else rig.note("unknown command " + command);
     rig.settle();
     rig.look();
 }
 
-inline bool Rig::asked(const std::string& title, const std::string& message, const std::vector<std::string>& buttons, bool warning) {
-    note(std::string(warning ? "warns: " : "asks: ") + title + " / " + message + " [" + joined(buttons, "] [") + "]");
+inline Reply Rig::asked(const Dialog& d) {
+    note(std::string(d.warning ? "warns: " : "asks: ") + d.title + " / " + d.message + " [" + joined(d.buttons, "] [") + "]");
+    for (const Dialog::Field& f : d.fields) note("  " + f.label + (f.hidden ? " (hidden)" : "") + ": " + f.value + (f.placeholder.empty() ? "" : " (" + f.placeholder + ")"));
+    if (!d.help.empty()) note("  help " + d.help);
     if (const auto command = std::exchange(meanwhile, std::nullopt)) run(*this, command->at(0), Arguments(command->begin() + 1, command->end()));
-    return answersYes;
+
+    Arguments given{"Cancel"};
+    if (!replies.empty()) {
+        given = replies.front();
+        replies.pop_front();
+    }
+    const auto button = std::ranges::find(d.buttons, given.front());
+    if (button == d.buttons.end()) note("no button " + given.front());
+    return {static_cast<std::size_t>(button - d.buttons.begin()), Arguments(given.begin() + 1, given.end())};
 }
 
 template <class MakeRig, class Run> void runAll(MakeRig makeRig, Run run) { scenarios::runFile("preferences_page.txt", makeRig, run); }

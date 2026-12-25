@@ -18,6 +18,7 @@ struct Fixture {
     World w;
     std::unique_ptr<Scrobbler> s;
 
+    Submitter& submitter() { return s->accounts.lastFm().submitter; }
     std::size_t sent() const { return w.network->sent.size(); }
     void answer(std::size_t index, const std::string& body) { finish(index, FakeHttp::text(200, body)); }
     /// No reply. The number is one that Last.fm uses too.
@@ -27,7 +28,7 @@ struct Fixture {
         w.executor->runAll();
     }
     void play(const char* title) {
-        s->submitter.submit(track({"Vela Norn", title, 200, 900}, w.clock->wall()));
+        submitter().submit(track({"Vela Norn", title, 200, 900}, w.clock->wall()));
         w.executor->runAll();
     }
 };
@@ -37,7 +38,7 @@ struct SignedIn : Fixture {
     SignedIn() {
         w.secrets->held = {{"lastfm_session", "k1"}, {"lastfm_username", "quietfox"}};
         s = w.scrobbler();
-        s->submitter.start();
+        s->accounts.start();
         w.executor->runAll();
         CHECK_EQ(sent(), std::size_t{2});
     }
@@ -72,16 +73,13 @@ TEST(the_client_it_wants) {
     CHECK_EQ(options.connectionsPerHost, 0);
 }
 
-TEST(no_retry_while_a_menu_is_open) {
+TEST(retries_while_a_menu_is_open) {
     SignedIn f;
     f.play("One");
     f.answer(2, R"({"error":11,"message":"Service Offline"})");
-    CHECK(f.s->submitter.state() == SubmitterState::Sleeping);
+    CHECK(f.submitter().state() == SubmitterState::Sleeping);
     f.w.executor->setTracking(true);
     f.w.advance(20);
-    CHECK_EQ(f.sent(), std::size_t{3});
-    f.w.executor->setTracking(false);
-    f.w.advance(0);
     CHECK_EQ(f.sent(), std::size_t{4});
 }
 
@@ -98,19 +96,16 @@ TEST(sign_in_waits_while_a_menu_is_open) {
 }
 
 TEST(numbers_of_the_system_are_not_last_fms) {
-    // Last.fm's 11 is worth another try, its 9 ends the session, its 10 stops everything
+    // Last.fm's 9 ends the session, and its 10 stops everything for half an hour
     for (const int code : {9, 10, 11}) {
         SignedIn f;
-        std::size_t dropped = 0;
-        const auto token = f.s->submitter.dropped.add([&](const ApiError&, std::size_t n) { dropped += n; });
         f.play("One");
         f.fail(2, code);
-        CHECK_EQ(dropped, std::size_t{1});
-        CHECK(f.s->submitter.state() == SubmitterState::Idle);
+        CHECK(f.submitter().state() == SubmitterState::Sleeping);
         CHECK(f.s->auth.isAuthenticated());
-        CHECK_EQ(f.s->queue.pendingCount(), 0);
+        CHECK_EQ(f.s->accounts.lastFm().queue.pendingCount(), 1);
 
-        f.s->submitter.sendNowPlaying(track({"Vela Norn", "Two", 200, 0}, f.w.clock->wall()));
+        f.submitter().sendNowPlaying(track({"Vela Norn", "Two", 200, 0}, f.w.clock->wall()));
         f.fail(3, code);
         CHECK(f.s->auth.isAuthenticated());
     }
@@ -118,7 +113,9 @@ TEST(numbers_of_the_system_are_not_last_fms) {
     SigningIn f;
     f.w.advance(3);
     f.fail(1, 14);
-    CHECK(f.s->auth.state() == AuthState::Error);
+    CHECK(f.s->auth.state() == AuthState::WaitingForApproval);
+    f.w.advance(3);
+    CHECK_EQ(f.sent(), std::size_t{3});             // asks again
 }
 
 TEST(signing_out_takes_the_picture_away) {

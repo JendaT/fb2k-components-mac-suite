@@ -9,6 +9,7 @@
 #import <AppKit/AppKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
+#include <set>
 
 #import "../src/UI/ScrobbleWidgetView.h"
 
@@ -189,13 +190,14 @@ static void watchAppKit() {
 @interface FakeEvent : NSEvent
 @property (nonatomic) NSPoint at;
 @property (nonatomic) NSEventType kind;
+@property (nonatomic) NSEventModifierFlags held;
 @property (nonatomic) CGFloat dy;
 @property (nonatomic) BOOL precise;
 @end
 @implementation FakeEvent
 - (NSPoint)locationInWindow { return _at; }
 - (NSEventType)type { return _kind; }
-- (NSEventModifierFlags)modifierFlags { return 0; }
+- (NSEventModifierFlags)modifierFlags { return _held; }
 - (NSInteger)clickCount { return 1; }
 - (CGFloat)scrollingDeltaX { return 0; }
 - (CGFloat)scrollingDeltaY { return _dy; }
@@ -292,9 +294,12 @@ public:
         [view mouseMoved:event(at, NSEventTypeMouseMoved)];
         if (view.asked) note("redraw");
     }
-    void press(jl::Point at) override {
+    void press(jl::Point at) override { press(at, 0); }
+    void press(jl::Point at, NSEventModifierFlags held) {
         shownMenu = nil;
-        [view mouseDown:event(at, NSEventTypeLeftMouseDown)];
+        FakeEvent *e = event(at, NSEventTypeLeftMouseDown);
+        e.held = held;
+        [view mouseDown:e];
         noteMenu();
     }
     void rightPress(jl::Point at) override {
@@ -370,5 +375,31 @@ TEST(widget_view) {
         [NSApplication sharedApplication];
         watchAppKit();
         widget::runAll([] { return std::make_unique<ViewRig>(); });
+    }
+}
+
+// The button that toggles the slideshow opens its menu instead
+TEST(control_click) {
+    @autoreleasepool {
+        watchAppKit();
+        ViewRig rig;
+        rig.set("size", {"420", "360"});
+        rig.set("state", {"ready"});
+        rig.draw();
+        std::set<std::string> plain, held, right;
+        for (double x = 1; x < 420; x += 6) {
+            rig.notes.clear();
+            rig.press({x, 20});
+            const std::vector<std::string> notes = std::exchange(rig.notes, {});
+            if (notes != std::vector<std::string>{"toggle slideshow"}) continue;
+            plain.insert(notes.front());
+            rig.press({x, 20}, NSEventModifierFlagControl);
+            held.insert(joined(std::exchange(rig.notes, {}), "/"));
+            rig.rightPress({x, 20});
+            right.insert(joined(std::exchange(rig.notes, {}), "/"));
+        }
+        CHECK_EQ(plain.size(), 1);
+        CHECK(held == right);
+        CHECK(!held.empty() && held.begin()->starts_with("menu "));
     }
 }

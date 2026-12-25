@@ -89,8 +89,14 @@ struct Rig {
     std::map<int, Values> shown, drawn;             // of each widget: as last written here, as last drawn
     std::set<int> asked;
     int current = 1;
+    bool seen = true;                               // false: all widgets are behind other windows
 
     virtual ~Rig() = default;
+    /// False: it is none of those of WorldCommands.h
+    virtual bool world(const std::string& command, const Arguments& a) {
+        return fake::run(w, *made, [this](std::string line) { note(std::move(line)); }, [this] { settle(); }, command, a);
+    }
+    virtual WallTime now() { return w.clock->wall(); }
     void begin() {
         w.network->told = [this](const HttpRequest& r) {
             const std::string line = scenarios::shortRequest(r.method, url::cleanLikeNSURL(r.url).value_or(r.url), std::string(r.body.begin(), r.body.end()));
@@ -111,7 +117,7 @@ struct Rig {
     virtual void choose(int widget, const std::string& path) = 0;   // in the context menu: "Display Style/Grid (Default)"
     virtual Values values(int widget) = 0;
     /// The preferences page has stored something
-    void settingChanged(const std::string& what) {
+    virtual void settingChanged(const std::string& what) {
         const std::map<std::string, const char*> keys = {{"displayStyle", Settings::kDisplayStyle.key}, {"streakDisplay", Settings::kStreakDisplay.key},
                                                          {"glassBackground", Settings::kGlassBackground.key}, {"backgroundColor", Settings::kBackgroundColor.key}};
         made->settingChanged.notify(keys.at(what));
@@ -223,16 +229,15 @@ inline std::string recentReply(const std::string& list, WallTime now) {
 }
 
 inline void run(Rig& rig, const std::string& command, const Arguments& a) {
-    fake::World& w = rig.w;
     const int n = rig.current;
     const auto whole = [&](std::size_t i) { return num::parseInt(a.at(i)).value(); };
-    const auto answer = [&](const std::string& body) { if (!w.network->finish(static_cast<std::size_t>(whole(0) - 1), FakeHttp::text(200, body))) rig.note("nothing waits for that"); };
+    const auto answer = [&](const std::string& body) { rig.world("answer", {a.at(0), body}); };
     const auto among = [&](const auto& names, const std::string& name) { return std::ranges::find(names, name) - std::begin(names); };
     using Do = WidgetAction::Do;
 
-    if (fake::run(rig.w, *rig.made, [&](std::string line) { rig.note(std::move(line)); }, [&] { rig.settle(); }, command, a)) {}
+    if (rig.world(command, a)) {}
     else if (command == "chart") answer(chartReply(a.at(1), a.at(2)));
-    else if (command == "recent") answer(recentReply(a.at(1), w.clock->wall()));
+    else if (command == "recent") answer(recentReply(a.at(1), rig.now()));
     else if (command == "total") answer(R"({"recenttracks":{"track":[],"@attr":{"total":")" + a.at(1) + "\"}}}");
     // The widgets
     else if (command == "widget") rig.current = static_cast<int>(whole(0));
@@ -247,6 +252,7 @@ inline void run(Rig& rig, const std::string& command, const Arguments& a) {
     }
     else if (command == "show") rig.show(n);
     else if (command == "hide") rig.hide(n);
+    else if (command == "covered") rig.seen = a.at(0) != "yes";
     else if (command == "setting-changed") rig.settingChanged(a.at(0));
     else if (command == "refresh") rig.perform(n, {Do::Refresh});
     else if (command == "profile") rig.perform(n, {Do::OpenProfile});

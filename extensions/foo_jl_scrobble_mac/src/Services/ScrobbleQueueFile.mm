@@ -10,14 +10,14 @@
 
 using jl::scrobble::Track;
 
-NSString *ScrobbleQueueFile::defaultPath() {
+NSString *ScrobbleQueueFile::pathOf(NSString *name) {
     NSString *library = NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES).firstObject;
     NSString *folder = [library stringByAppendingPathComponent:@"foobar2000-v2"];
     [[NSFileManager defaultManager] createDirectoryAtPath:folder
                               withIntermediateDirectories:YES
                                                attributes:nil
                                                     error:nil];
-    return [folder stringByAppendingPathComponent:@"scrobble_cache.plist"];
+    return [folder stringByAppendingPathComponent:[name stringByAppendingPathExtension:@"plist"]];
 }
 
 std::optional<std::vector<Track>> ScrobbleQueueFile::load() {

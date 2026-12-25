@@ -38,6 +38,48 @@ TEST(timeouts) {
     CHECK_EQ(w.network->sent.at(1).request.totalTimeout.count(), 60000);
 }
 
+TEST(redirects_and_timeouts_of_each_kind_of_server) {
+    World w;
+    const auto s = w.scrobbler();
+    const auto follows = [&](const HttpRequest& r) {
+        Redirect next{"https://elsewhere.example/", r.headers};
+        if (r.onRedirect) r.onRedirect(next);
+        return next.follow;
+    };
+    s->api.requestToken([](const auto&) {});
+    CHECK(follows(w.network->sent.back().request));
+    // Neither a token nor another server's session key may go on to a different address
+    const std::size_t first = w.network->sent.size();
+    named(*s, "customgnufm").connect("https://fm.example", "", "", [](const auto&) {});
+    named(*s, "listenbrainz").connect("", "", "token", [](const auto&) {});
+    named(*s, "pleroma").connect("https://social.example", "", "token", [](const auto&) {});
+    s->serviceHttp.send("https://x.example/", "Bearer token", Json::object(), [](const auto&) {});
+    CHECK_EQ(w.network->sent.size(), first + 4);
+    for (std::size_t i = first; i < w.network->sent.size(); ++i) {
+        const HttpRequest& r = w.network->sent[i].request;
+        test::report(!follows(r), __FILE__, __LINE__, r.url);
+        CHECK_EQ(r.idleTimeout.count(), 30000);
+        CHECK_EQ(r.totalTimeout.count(), 60000);
+    }
+}
+
+// A play that may have arrived isn't sent again to a server that can't recognise it
+TEST(connections_that_broke) {
+    struct Case { Error error; bool mayHaveArrived; };
+    for (const Case& c : {Case{{ErrorKind::Timeout, 0, "a"}, true},
+                          Case{{ErrorKind::Unreachable, -1005, "a: The network connection was lost."}, true},
+                          Case{{ErrorKind::Unreachable, 12030, "a: WinHTTP error 12030"}, true},
+                          Case{{ErrorKind::Unreachable, 12152, "a: WinHTTP error 12152"}, true},
+                          Case{{ErrorKind::Unreachable, 0, "a: the connection broke"}, true},
+                          Case{{ErrorKind::Unreachable, -1009, "a: offline"}, false},
+                          Case{{ErrorKind::Unreachable, -1004, "a: refused"}, false},
+                          Case{{ErrorKind::Unreachable, 12007, "a: no such name"}, false},
+                          Case{{ErrorKind::Unreachable, 12029, "a: refused"}, false},
+                          Case{{ErrorKind::Failed, 0, "a"}, false},
+                          Case{{ErrorKind::Malformed, 0, "a"}, false}})
+        test::report(mayHaveArrived(c.error) == c.mayHaveArrived, __FILE__, __LINE__, std::to_string(c.error.code) + " " + c.error.message);
+}
+
 // As in the releases: "+" is not escaped in a GET, and Last.fm reads it as a space
 TEST(plus_in_a_name) {
     World w;

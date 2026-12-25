@@ -43,6 +43,9 @@ echo "==> Compiling unit tests (Scenarios)..."
 TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test scenario_tests ScenarioTests.mm \
     Core/ScrobbleTrack.mm Services/ScrobbleQueueFile.mm ../../../core/scrobble/fb2k/PlaybackCallbacks.cpp
 
+echo "==> Compiling unit tests (Broken connections)..."
+mac_test broken_connection_tests BrokenConnectionTests.mm ../../../shared/mac/MacHttp.mm
+
 echo "==> Compiling unit tests (Widget view)..."
 TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test widget_view_tests WidgetViewTests.mm \
     UI/ScrobbleWidgetView.mm ../../../shared/mac/{MacText.mm,MacCalendar.mm,MacClock.cpp}
@@ -53,7 +56,7 @@ TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test widget_controller_tests Widget
 
 echo "==> Compiling unit tests (Preferences page)..."
 TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test preferences_page_tests PreferencesPageTests.mm \
-    UI/ScrobblePreferencesController.mm ../../../shared/mac/{MacPrompts,MacCalendar}.mm
+    UI/{ScrobblePreferencesController,ScrobbleConnectPrompt}.mm ../../../shared/mac/{MacPrompts,MacCalendar}.mm
 
 echo "==> Compiling unit tests (Colours)..."
 mac_test color_utils_tests ColorUtilsTests.mm
@@ -63,6 +66,7 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/track_archive_tests"
 "$TEST_BUILD_DIR/queue_file_tests"
 "$TEST_BUILD_DIR/scenario_tests"
+"$TEST_BUILD_DIR/broken_connection_tests"
 "$TEST_BUILD_DIR/widget_view_tests"
 "$TEST_BUILD_DIR/widget_controller_tests"
 "$TEST_BUILD_DIR/preferences_page_tests"
