@@ -180,7 +180,7 @@ size_t fakeBrowserItemCount() { return g_world.browserItems; }
 size_t fakeBrowserFocusItem() { return g_world.browserFocus; }
 void fakeSetBrowserFocusItem(size_t item) { g_world.browserFocus = item; }
 
-namespace simplaylist::search {
+namespace jl::simplaylist::search {
 
 struct HostSession::Impl {
     int number = 0;
@@ -205,13 +205,13 @@ std::weak_ptr<HostSession::Impl> g_session;  // the last one opened
 HostSession::HostSession(std::shared_ptr<Impl> impl) : m_impl(std::move(impl)) {}
 HostSession::~HostSession() { note(m_impl->name() + "close"); }
 
-std::shared_ptr<HostSession> HostSession::open(std::function<void()> changed) {
-    auto impl = std::make_shared<Impl>();
+std::shared_ptr<HostSession> openStandIn(std::function<void()> changed) {
+    auto impl = std::make_shared<HostSession::Impl>();
     impl->number = ++g_world.sessions;
     impl->changed = std::move(changed);
     g_session = impl;
     note(impl->name() + "open");
-    return std::shared_ptr<HostSession>(new HostSession(impl));
+    return std::make_shared<HostSession>(impl);
 }
 
 void HostSession::setText(const std::string &typed) {
@@ -344,9 +344,13 @@ bool HostSession::stillUsable(const LayoutItem &) const { return g_world.deliver
 size_t HostSession::heldRows(size_t, SearchSession::EntityKind) const { return 2; }
 std::optional<HostDragTrack> HostSession::dragTrack(const LayoutItem &) const { return std::nullopt; }
 
-}  // namespace simplaylist::search
+}  // namespace jl::simplaylist::search
 
 namespace simplaylist {
+
+std::shared_ptr<search::HostSession> search::openSearchSession(std::function<void()> changed) {
+    return jl::simplaylist::search::openStandIn(std::move(changed));
+}
 
 SearchMode loadSearchMode() { return g_world.mode; }
 void storeSearchMode(SearchMode mode) {

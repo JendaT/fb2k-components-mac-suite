@@ -25,6 +25,8 @@
 
 namespace simplaylist::search {
 
+using jl::simplaylist::search::TrackSource;  // DetectionCore.h has another
+
 // SearchHost's own, of the process's one.
 JL_HIDDEN std::shared_ptr<HostSession> openSearchSession(std::function<void()> changed);
 JL_HIDDEN std::optional<TrackSource> sourceOfTrack(const std::string &location, uint32_t subsong,

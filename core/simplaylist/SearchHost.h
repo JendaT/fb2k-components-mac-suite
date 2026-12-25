@@ -250,6 +250,8 @@ struct TrackSource {
 };
 class HostSession {
 public:
+    struct Impl;
+    explicit HostSession(std::shared_ptr<Impl> impl);   // SearchHost::open's
     ~HostSession();
     HostSession(const HostSession &) = delete;
     HostSession &operator=(const HostSession &) = delete;
@@ -334,11 +336,7 @@ public:
     // Which of the host's providers (SearchHost::providers) a source of this session is; SIZE_MAX for no such source.
     size_t providerOf(size_t source) const;
 
-    struct Impl;
-
 private:
-    friend class SearchHost;
-    explicit HostSession(std::shared_ptr<Impl> impl);
     std::shared_ptr<Impl> m_impl;
 };
 
