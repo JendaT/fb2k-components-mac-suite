@@ -1,0 +1,174 @@
+# following with the DSP
+  low latency on
+  reserve 20.000000
+  sync 29.980000
+  console: [WaveSeek] Mixer timing: blocks of 50 ms, playback 0 ms behind the DSP, output buffer 100 ms, 0.09 s decoded ahead, short steps, a seek is heard after 0 ms
+0.500 heard 30.439 cursor 30.424000 ahead 2.86 cap 34.788000 view 0.000000 cursor across 0.253533
+1.000 heard 30.939 cursor 30.924000 ahead 6.56 cap 34.538000 view 0.000000 cursor across 0.257700
+1.000 zoom
+1.000 heard 30.939 cursor 30.924000 ahead 6.56 cap 34.538000 view 15.024958 cursor across 0.265426
+1.500 heard 31.439 cursor 31.424000 ahead 10.21 cap 34.288000 view 15.524126 cursor across 0.265440
+2.000 heard 31.939 cursor 31.924000 ahead 13.86 cap 34.038000 view 16.023295 cursor across 0.265453
+2.500 heard 32.439 cursor 32.424000 ahead 17.56 cap 33.788000 view 16.522463 cursor across 0.265467
+2.500 click
+  request 1 jump to 36.250000 beat 0.500000@0.250000>0.500000@0.250000
+2.500 heard 32.439 cursor 32.424000 ahead 17.56 cap 33.788000 view 16.522463 cursor across 0.265467
+  console: [WaveSeek] Mixer: request taken by the DSP after 5 ms; playback runs 0 ms behind the DSP
+3.000 heard 36.439 cursor 36.424000 ahead 17.71 cap 31.788000 view 16.447587 cursor across 0.333495
+3.500 heard 36.939 cursor 36.924000 ahead 21.36 cap 31.538000 view 16.946755 cursor across 0.333509
+3.500 jump 16
+  request 2 jump to 44.940000 by 8.000000
+3.500 heard 36.939 cursor 36.924000 ahead 21.36 cap 31.538000 view 16.946755 cursor across 0.333509
+  console: [WaveSeek] Mixer: request taken by the DSP after 1 ms; playback runs 0 ms behind the DSP
+4.000 heard 45.439 cursor 45.424000 ahead 17.06 cap 27.288000 view 25.457571 cursor across 0.333328
+4.500 heard 45.939 cursor 45.924000 ahead 20.71 cap 27.038000 view 25.956739 cursor across 0.333342
+4.500 loop
+  request 3 loop 45.750000-49.750000 to nan in phase
+4.500 heard 45.939 cursor 45.924000 ahead 20.71 cap 27.038000 view 25.956739 cursor across 0.333342
+  console: [WaveSeek] Mixer: request taken by the DSP after 3 ms; playback runs 0 ms behind the DSP
+5.000 heard 46.439 cursor 46.424000 ahead 24.36 cap 26.788000 view 26.455907 cursor across 0.333356
+5.000 move 8
+  request 4 move 49.750000-53.750000 to nan
+5.000 heard 46.439 cursor 46.424000 ahead 24.36 cap 26.788000 view 26.455907 cursor across 0.333356
+  console: [WaveSeek] Mixer: request taken by the DSP after 1 ms; playback runs 0 ms behind the DSP
+5.500 heard 50.939 cursor 50.924000 ahead 24.06 cap 24.538000 view 30.948419 cursor across 0.333481
+5.500 click
+  console: [WaveSeek] Mixer: jump target 85.75 s not in the DSP's audio (it holds 29.98-74.93 s); seeking, which does not keep the beat
+  arm 5 at 68.940000 from 85.940000
+  seek 68.940000
+5.500 heard 50.939 cursor 85.940000 ahead 24.06 cap 24.538000 view 31.023295 cursor across 0.916804
+6.000 heard 86.199 cursor 86.204000 ahead 2.64 cap 6.898000 view 31.297837 cursor across 0.916628
+6.500 heard 86.699 cursor 86.704000 ahead 6.34 cap 6.648000 view 31.797005 cursor across 0.916642
+6.500 zoom
+6.500 heard 86.699 cursor 86.704000 ahead 6.34 cap 6.648000 view 0.000000 cursor across 0.877938
+6.500 seek from elsewhere
+  seek 90.000000
+  sync 89.980000
+7.000 heard 90.429 cursor 90.414000 ahead 2.82 cap 4.793000 view 3.703450 cursor across 0.878004
+7.500 heard 90.929 cursor 90.914000 ahead 4.51 cap 4.543000 view 4.197244 cursor across 0.878067
+# following by seeking
+  reserve 0.000000
+0.500 heard 30.439 cursor 30.424000 ahead 0.00 cap 34.788000 view 0.000000 cursor across 0.253533
+1.000 heard 30.939 cursor 30.924000 ahead 0.00 cap 34.538000 view 0.000000 cursor across 0.257700
+1.000 zoom
+1.000 heard 30.939 cursor 30.924000 ahead 0.00 cap 34.538000 view 15.024958 cursor across 0.265426
+1.500 heard 31.439 cursor 31.424000 ahead 0.00 cap 34.288000 view 15.524126 cursor across 0.265440
+2.000 heard 31.939 cursor 31.924000 ahead 0.00 cap 34.038000 view 16.023295 cursor across 0.265453
+2.500 heard 32.439 cursor 32.424000 ahead 0.00 cap 33.788000 view 16.522463 cursor across 0.265467
+2.500 click
+  seek 36.250000
+2.500 heard 32.439 cursor 32.424000 ahead 0.00 cap 33.788000 view 16.522463 cursor across 0.265467
+3.000 heard 36.679 cursor 36.664000 ahead 0.00 cap 31.668000 view 16.697171 cursor across 0.333335
+3.500 heard 37.179 cursor 37.164000 ahead 0.00 cap 31.418000 view 17.196339 cursor across 0.333349
+3.500 jump 16
+  seek 45.180000
+3.500 heard 37.179 cursor 45.180000 ahead 0.00 cap 31.418000 view 25.207987 cursor across 0.333422
+4.000 heard 45.609 cursor 45.594000 ahead 0.00 cap 27.203000 view 25.632280 cursor across 0.333250
+4.500 heard 46.109 cursor 46.094000 ahead 0.00 cap 26.953000 view 26.131448 cursor across 0.333264
+4.500 loop
+  seek 45.750000
+4.500 heard 46.109 cursor 45.750000 ahead 0.00 cap 26.953000 view 25.782030 cursor across 0.333354
+5.000 heard 46.179 cursor 46.164000 ahead 0.00 cap 26.918000 view 26.206323 cursor across 0.333182
+5.000 move 8
+  seek 50.180000
+5.000 heard 46.179 cursor 50.180000 ahead 0.00 cap 26.918000 view 30.224626 cursor across 0.333144
+5.500 heard 50.609 cursor 50.594000 ahead 0.00 cap 24.703000 view 30.623960 cursor across 0.333389
+5.500 click
+  seek 85.750000
+5.500 heard 50.609 cursor 50.594000 ahead 0.00 cap 24.703000 view 30.623960 cursor across 0.333389
+6.000 heard 86.179 cursor 86.164000 ahead 0.00 cap 6.918000 view 0.000000 cursor across 1.438460
+6.500 heard 86.679 cursor 86.664000 ahead 0.00 cap 6.668000 view 0.000000 cursor across 1.446807
+6.500 zoom
+6.500 heard 86.679 cursor 86.664000 ahead 0.00 cap 6.668000 view 0.000000 cursor across 0.877533
+6.500 seek from elsewhere
+  seek 90.000000
+7.000 heard 90.429 cursor 90.414000 ahead 0.00 cap 4.793000 view 3.744600 cursor across 0.877588
+7.500 heard 90.929 cursor 90.914000 ahead 0.00 cap 4.543000 view 4.238393 cursor across 0.877651
+# centred with the DSP
+  low latency on
+  reserve 20.000000
+  sync 29.980000
+  console: [WaveSeek] Mixer timing: blocks of 50 ms, playback 0 ms behind the DSP, output buffer 100 ms, 0.09 s decoded ahead, short steps, a seek is heard after 0 ms
+0.500 heard 30.439 cursor 30.424000 ahead 2.86 cap 34.788000 view 0.000000 cursor across 0.253533
+1.000 heard 30.939 cursor 30.924000 ahead 6.56 cap 34.538000 view 0.000000 cursor across 0.257700
+1.000 zoom
+1.000 heard 30.939 cursor 30.924000 ahead 6.56 cap 34.538000 view 0.973378 cursor across 0.500009
+1.500 heard 31.439 cursor 31.424000 ahead 10.21 cap 34.288000 view 1.472546 cursor across 0.500023
+2.000 heard 31.939 cursor 31.924000 ahead 13.86 cap 34.038000 view 1.971714 cursor across 0.500037
+2.500 heard 32.439 cursor 32.424000 ahead 17.56 cap 33.788000 view 2.470882 cursor across 0.500051
+2.500 click
+  console: [WaveSeek] Mixer: jump target 22.25 s not in the DSP's audio (it holds 29.98-49.93 s); seeking, which does not keep the beat
+  arm 1 at 5.440000 from 22.440000
+  seek 5.440000
+2.500 heard 32.439 cursor 22.440000 ahead 17.56 cap 33.788000 view -7.512479 cursor across 0.500040
+3.000 heard 22.699 cursor 22.704000 ahead 2.64 cap 38.648000 view -7.237937 cursor across 0.499864
+3.500 heard 23.199 cursor 23.204000 ahead 6.34 cap 38.398000 view -6.738769 cursor across 0.499878
+3.500 jump 16
+  console: [WaveSeek] Mixer: jump target 31.44 s not in the DSP's audio (it holds 5.44-29.49 s); seeking, which does not keep the beat
+  arm 2 at 14.660000 from 31.660000
+  seek 14.660000
+3.500 heard 23.199 cursor 31.660000 ahead 6.34 cap 38.398000 view 1.722130 cursor across 0.499796
+4.000 heard 31.919 cursor 31.924000 ahead 2.64 cap 34.038000 view 1.971714 cursor across 0.500037
+4.500 heard 32.419 cursor 32.424000 ahead 6.34 cap 33.788000 view 2.470882 cursor across 0.500051
+4.500 loop
+  request 3 loop 32.250000-36.250000 to nan in phase
+4.500 heard 32.419 cursor 32.424000 ahead 6.34 cap 33.788000 view 2.470882 cursor across 0.500051
+  console: [WaveSeek] Mixer: request taken by the DSP after 5 ms; playback runs 0 ms behind the DSP
+5.000 heard 32.919 cursor 32.924000 ahead 9.99 cap 33.538000 view 2.970050 cursor across 0.500065
+5.000 move 8
+  request 4 move 36.250000-40.250000 to nan
+5.000 heard 32.919 cursor 32.924000 ahead 9.99 cap 33.538000 view 2.970050 cursor across 0.500065
+  console: [WaveSeek] Mixer: request taken by the DSP after 3 ms; playback runs 0 ms behind the DSP
+5.500 heard 37.419 cursor 37.424000 ahead 9.64 cap 31.288000 view 7.462562 cursor across 0.500190
+5.500 click
+  console: [WaveSeek] Mixer: jump target 62.25 s not in the DSP's audio (it holds 14.66-47.06 s); seeking, which does not keep the beat
+  arm 5 at 45.160000 from 62.160000
+  seek 45.160000
+5.500 heard 37.419 cursor 62.160000 ahead 9.64 cap 31.288000 view 32.221298 cursor across 0.499810
+6.000 heard 62.419 cursor 62.424000 ahead 2.64 cap 18.788000 view 32.470882 cursor across 0.500051
+6.500 heard 62.919 cursor 62.924000 ahead 6.34 cap 18.538000 view 32.970050 cursor across 0.500065
+6.500 zoom
+6.500 heard 62.919 cursor 62.924000 ahead 6.34 cap 18.538000 view 13.538169 cursor across 0.500066
+6.500 seek from elsewhere
+  seek 90.000000
+  sync 89.980000
+7.000 heard 90.429 cursor 90.414000 ahead 2.82 cap 4.793000 view 41.026001 cursor across 0.500088
+7.500 heard 90.929 cursor 90.914000 ahead 4.51 cap 4.543000 view 41.519794 cursor across 0.500151
+# centred by seeking
+  reserve 0.000000
+0.500 heard 30.439 cursor 30.424000 ahead 0.00 cap 34.788000 view 0.000000 cursor across 0.253533
+1.000 heard 30.939 cursor 30.924000 ahead 0.00 cap 34.538000 view 0.000000 cursor across 0.257700
+1.000 zoom
+1.000 heard 30.939 cursor 30.924000 ahead 0.00 cap 34.538000 view 0.973378 cursor across 0.500009
+1.500 heard 31.439 cursor 31.424000 ahead 0.00 cap 34.288000 view 1.472546 cursor across 0.500023
+2.000 heard 31.939 cursor 31.924000 ahead 0.00 cap 34.038000 view 1.971714 cursor across 0.500037
+2.500 heard 32.439 cursor 32.424000 ahead 0.00 cap 33.788000 view 2.470882 cursor across 0.500051
+2.500 click
+  seek 22.250000
+2.500 heard 32.439 cursor 32.424000 ahead 0.00 cap 33.788000 view 2.470882 cursor across 0.500051
+3.000 heard 22.679 cursor 22.664000 ahead 0.00 cap 38.668000 view -7.287854 cursor across 0.500030
+3.500 heard 23.179 cursor 23.164000 ahead 0.00 cap 38.418000 view -6.788686 cursor across 0.500043
+3.500 jump 16
+  seek 31.180000
+3.500 heard 23.179 cursor 31.180000 ahead 0.00 cap 38.418000 view 1.222962 cursor across 0.500116
+4.000 heard 31.609 cursor 31.594000 ahead 0.00 cap 34.203000 view 1.647255 cursor across 0.499944
+4.500 heard 32.109 cursor 32.094000 ahead 0.00 cap 33.953000 view 2.146423 cursor across 0.499958
+4.500 loop
+  seek 32.250000
+4.500 heard 32.109 cursor 32.250000 ahead 0.00 cap 33.953000 view 2.296173 cursor across 0.500062
+5.000 heard 32.679 cursor 32.664000 ahead 0.00 cap 33.668000 view 2.720466 cursor across 0.499891
+5.000 move 8
+  seek 36.680000
+5.000 heard 32.679 cursor 36.680000 ahead 0.00 cap 33.668000 view 6.738769 cursor across 0.499852
+5.500 heard 37.109 cursor 37.094000 ahead 0.00 cap 31.453000 view 7.138103 cursor across 0.500097
+5.500 click
+  seek 62.250000
+5.500 heard 37.109 cursor 37.094000 ahead 0.00 cap 31.453000 view 7.138103 cursor across 0.500097
+6.000 heard 62.679 cursor 62.664000 ahead 0.00 cap 18.668000 view 32.720466 cursor across 0.499891
+6.500 heard 63.179 cursor 63.164000 ahead 0.00 cap 18.418000 view 33.219634 cursor across 0.499905
+6.500 zoom
+6.500 heard 63.179 cursor 63.164000 ahead 0.00 cap 18.418000 view 13.785066 cursor across 0.499996
+6.500 seek from elsewhere
+  seek 90.000000
+7.000 heard 90.429 cursor 90.414000 ahead 0.00 cap 4.793000 view 41.026001 cursor across 0.500088
+7.500 heard 90.929 cursor 90.914000 ahead 0.00 cap 4.543000 view 41.519794 cursor across 0.500151
