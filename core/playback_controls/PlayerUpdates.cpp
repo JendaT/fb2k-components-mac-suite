@@ -1,14 +1,81 @@
 #include "playback_controls/PlayerUpdates.h"
+#include <algorithm>
 
 JL_COMPONENT_BEGIN(playback_controls)
 
 PlayerUpdates::PlayerUpdates(std::shared_ptr<Executor> executor, std::function<bool()> closing)
     : executor_(std::move(executor)), closing_(std::move(closing)) {}
 
+void PlayerUpdates::follow(PlayerListener& panel) {
+    if (std::ranges::find(panels_, &panel) == panels_.end()) panels_.push_back(&panel);
+}
+
+void PlayerUpdates::quit() {
+    later_.clear();
+    settle();
+}
+
+template <class F> void PlayerUpdates::tell(F f) {
+    const auto now = panels_;                                  // one that joins during the call has read the state itself
+    for (PlayerListener* panel : now) {
+        if (std::ranges::find(panels_, panel) != panels_.end()) f(*panel);
+    }
+}
+
+void PlayerUpdates::tellAll(bool playback, bool track) {
+    if (playback) tell([](PlayerListener& panel) { panel.playbackChanged(); });
+    if (track) tell([](PlayerListener& panel) { panel.trackChanged(); });
+}
+
+void PlayerUpdates::tellVolume() {
+    tell([](PlayerListener& panel) { panel.volumeChanged(); });
+}
+
 void PlayerUpdates::post(bool playback, bool track) {
-    executor_->postMain(life_.guard([this, playback, track] {
-        if (playback && panel_) panel_->playbackChanged();
-        if (track && panel_) panel_->trackChanged();
+    executor_->postMain(life_.guard([this, playback, track] { tellAll(playback, track); }));
+}
+
+void PlayerUpdates::settle() {
+    opening_ = false;
+    soon_.reset();
+    limit_.reset();
+}
+
+void PlayerUpdates::wait() {
+    limit_ = executor_->after(kOpeningLimit, [this] {
+        settle();
+        if (!closing_()) tellAll(true, true);
+    });
+}
+
+void PlayerUpdates::starting() {
+    executor_->postMain(life_.guard([this] {
+        wait();
+        if (opening_) return;                                  // the track before it was still being opened
+        soon_ = executor_->after(kOpeningShows, [this] {
+            soon_.reset();
+            if (closing_()) return;
+            opening_ = true;
+            tellAll(true, true);
+        });
+    }));
+}
+
+void PlayerUpdates::trackStarted() {
+    executor_->postMain(life_.guard([this] {
+        settle();
+        tellAll(true, true);
+    }));
+}
+
+void PlayerUpdates::stopped(bool another) {
+    executor_->postMain(life_.guard([this, another] {
+        if (another) {
+            wait();                                            // the panels go on showing what they show
+            return;
+        }
+        settle();
+        tellAll(true, true);
     }));
 }
 

@@ -34,7 +34,7 @@ struct ViewDisplay final : controls::ControlsDisplay {
     __weak PlaybackControlsView *classic;
 
     void showPlayback(const controls::ControlsState &state) override {
-        [view updatePlayPauseState:state.playing isPaused:state.paused];
+        [view updatePlayPauseState:!state.dimsTrack() isPaused:!state.showsPause()];
     }
     void showTrack(const controls::ControlsState &state) override {
         [view updateTrackInfoWithTopRow:jl::ns(state.topRow) bottomRow:jl::ns(state.bottomRow)];
@@ -93,7 +93,7 @@ struct ViewDisplay final : controls::ControlsDisplay {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    _panel->shown();
+    _panel->refresh();
 }
 
 - (void)viewWillAppear {

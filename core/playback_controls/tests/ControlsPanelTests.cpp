@@ -77,6 +77,84 @@ TEST(whatPlays) {
     CHECK_EQ(s.take(), "track Not Playing|;");
 }
 
+TEST(twoPanelsShowTheSame) {
+    Setup s;
+    const auto first = s.panel(kBar);
+    FakePlayer* const firstPlayer = s.player;
+    const auto second = s.panel();
+    second->open();
+    first->shown();
+    second->shown();
+    s.take();
+    firstPlayer->trackNow = s.player->trackNow = Player::Track{true, "A", "0:01", 1, 180};
+    s.updates.moved();
+    s.executor->runMain();
+    CHECK_EQ(s.take(), "track A|0:01;track A|0:01;");
+}
+
+TEST(refreshDoesNotFollow) {
+    Setup s;
+    const auto panel = s.panel(kBar);
+    s.take();
+    panel->refresh();
+    CHECK_EQ(s.take(), "pause 0 dim;db 0;track Not Playing|;");
+    s.updates.moved();
+    s.executor->runMain();
+    CHECK_EQ(s.take(), "");
+}
+
+TEST(theNextTrackOpens) {
+    Setup s;
+    const auto panel = s.panel(kBar);
+    const auto plays = [&](const char* title) {
+        s.player->stateNow = Player::State{title != nullptr, false};
+        s.player->trackNow = title ? Player::Track{true, title, "0:00", 0, 180} : Player::Track{};
+    };
+    plays("A");
+    panel->shown();
+    s.take();
+
+    plays(nullptr);
+    s.updates.stopped(true);
+    s.updates.starting();
+    s.executor->runMain();
+    CHECK_EQ(s.take(), "");
+    s.updates.moved();                                         // whatever reports: the old text stays
+    s.executor->runMain();
+    CHECK_EQ(s.take(), "track A|0:00;");
+    plays("B");
+    s.updates.trackStarted();
+    s.executor->runMain();
+    CHECK_EQ(s.take(), "pause 1;db 0;track B|0:00;");
+
+    plays(nullptr);
+    s.updates.stopped(true);
+    s.updates.starting();
+    s.executor->advance(Millis(400));
+    CHECK_EQ(s.take(), "pause 1;db 0;track Opening...|;");
+    const auto late = s.panel(kBar);                           // one shown meanwhile says so too
+    s.take();
+    late->shown();
+    CHECK_EQ(s.take(), "pause 1;db 0;track Opening...|;");
+    late->hidden();
+    s.executor->advance(PlayerUpdates::kOpeningLimit);
+    CHECK_EQ(s.take(), "pause 0 dim;db 0;track Not Playing|;");
+}
+
+// The limit passed, and foobar2000 says that it plays but has no text.
+TEST(openingWithoutText) {
+    Setup s;
+    const auto panel = s.panel(kBar);
+    panel->shown();
+    s.player->stateNow = Player::State{true, false};
+    s.player->trackNow = Player::Track{.playing = true};
+    s.updates.starting();
+    s.executor->advance(Millis(400));
+    s.take();
+    s.executor->advance(PlayerUpdates::kOpeningLimit);
+    CHECK_EQ(s.take(), "pause 1;db 0;track Not Playing|;");
+}
+
 TEST(aPlayerThatFails) {
     Setup s;
     const auto panel = s.panel(kBar);

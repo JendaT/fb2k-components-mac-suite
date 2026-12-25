@@ -3,9 +3,9 @@
 JL_COMPONENT_BEGIN(playback_controls)
 
 namespace {
-std::string format(playback_control& player, const titleformat_object::ptr& script) {
+std::optional<std::string> format(playback_control& player, const titleformat_object::ptr& script) {
     pfc::string8 text;
-    player.playback_format_title(nullptr, text, script, nullptr, playback_control::display_level_all);
+    if (!player.playback_format_title(nullptr, text, script, nullptr, playback_control::display_level_all)) return std::nullopt;
     return text.c_str();
 }
 }

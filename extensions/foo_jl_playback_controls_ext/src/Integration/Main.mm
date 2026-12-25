@@ -34,7 +34,13 @@ JL_COMPONENT_ABOUT(
 VALIDATE_COMPONENT_FILENAME("foo_jl_playback_controls.component");
 
 const jl::Services& jl::playback_controls::services() {
-    static const std::shared_ptr<Services> made = makeServices({.logPrefix = "[PlaybackControls]"});
+    static const std::shared_ptr<Services> made = [] {
+        const std::shared_ptr<Services> services = makeServices({.logPrefix = "[PlaybackControls]"});
+        services->settings->onFailedWrite([log = services->log](const std::string& key, std::string_view) {
+            log->line("Setting not saved: " + key);
+        });
+        return services;
+    }();
     return *made;
 }
 

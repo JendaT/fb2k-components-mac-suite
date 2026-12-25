@@ -15,19 +15,27 @@ struct PlayerListener {
 // Passes on what foobar2000 reports, one turn of the main thread later: during its callbacks the player may still
 // answer with the state before.
 //
-// Only one panel listens, the one that was shown last. When it goes, nobody does until a panel is shown again.
+// It also knows what the player can't tell: that a track is being opened, from the start or the change of tracks until
+// the new one plays. foobar2000 doesn't promise a report if the file can't be opened, so after kOpeningLimit that is over.
 class PlayerUpdates {
 public:
+    static constexpr Millis kOpeningShows{400};                // a file that opens faster never shows as opening
+    static constexpr Millis kOpeningLimit{30000};
+
     PlayerUpdates(std::shared_ptr<Executor> executor, std::function<bool()> closing);
 
-    // Main thread.
-    void follow(PlayerListener& panel) { panel_ = &panel; }
-    void leave(PlayerListener& panel) { if (panel_ == &panel) panel_ = nullptr; }
-    void quit() { later_.clear(); }
+    // Main thread. A panel may follow or leave while it is told; one that follows twice is told once.
+    void follow(PlayerListener& panel);
+    void leave(PlayerListener& panel) { std::erase(panels_, &panel); }
+    void quit();
+    // A new track is on its way, and if nothing plays, the text of the old one stays.
+    bool waiting() const { return static_cast<bool>(limit_); }
+    bool opening() const { return opening_; }                  // it takes long enough to say so
 
     // From any thread.
-    void trackStarted() { post(true, true); }
-    void stopped() { post(true, true); }
+    void starting();
+    void trackStarted();
+    void stopped(bool another);                                // another: to start another track
     void paused() { post(true, false); }
     void moved() { post(false, true); }                        // the time, or the track's tags or title
     // What the callback says means nothing with a custom volume, and the output may have changed between dB and steps:
@@ -38,11 +46,17 @@ public:
 
 private:
     void post(bool playback, bool track);
-    void tellVolume() { if (panel_) panel_->volumeChanged(); }
+    template <class F> void tell(F f);                         // each panel that follows, unless it left meanwhile
+    void tellAll(bool playback, bool track);
+    void tellVolume();
+    void wait();
+    void settle();                                             // no track is on its way
 
     std::shared_ptr<Executor> executor_;
     std::function<bool()> closing_;
-    PlayerListener* panel_ = nullptr;
+    std::vector<PlayerListener*> panels_;
+    bool opening_ = false;
+    TimerToken soon_, limit_;
     std::list<TimerToken> later_;
     LifeToken life_;
 };

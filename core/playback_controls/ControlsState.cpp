@@ -9,6 +9,11 @@ void ControlsState::clearTrack() {
     length = 0;
 }
 
+void ControlsState::showOpening() {
+    clearTrack();
+    topRow = kOpening;
+}
+
 std::optional<std::string> VolumeModeLog::line(const VolumeDisplay& shown, int lowest, int highest) {
     if (stepped_ == shown.stepped) return std::nullopt;
     const bool first = !stepped_;

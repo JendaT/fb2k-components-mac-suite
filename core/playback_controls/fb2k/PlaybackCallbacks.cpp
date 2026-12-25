@@ -27,7 +27,8 @@ void hearVolume() {
 class PlaybackControlsCallback : public play_callback_static {
 public:
     unsigned get_flags() override {
-        return flag_on_playback_new_track |
+        return flag_on_playback_starting |
+               flag_on_playback_new_track |
                flag_on_playback_stop |
                flag_on_playback_pause |
                flag_on_playback_seek |
@@ -37,8 +38,11 @@ public:
                flag_on_playback_dynamic_info_track;
     }
 
+    void on_playback_starting(play_control::t_track_command, bool) override { playerUpdates().starting(); }
     void on_playback_new_track(metadb_handle_ptr) override { playerUpdates().trackStarted(); }
-    void on_playback_stop(play_control::t_stop_reason) override { playerUpdates().stopped(); }
+    void on_playback_stop(play_control::t_stop_reason reason) override {
+        playerUpdates().stopped(reason == play_control::stop_reason_starting_another);
+    }
     void on_playback_pause(bool) override { playerUpdates().paused(); }
     void on_playback_seek(double) override { playerUpdates().moved(); }
     void on_playback_time(double) override { playerUpdates().moved(); }   // every second
@@ -49,8 +53,7 @@ public:
     void on_playback_edited(metadb_handle_ptr) override { playerUpdates().moved(); }
     void on_playback_dynamic_info_track(const file_info&) override { playerUpdates().moved(); }
 
-    // Required but unused callbacks
-    void on_playback_starting(play_control::t_track_command, bool) override {}
+    // Required but unused callback
     void on_playback_dynamic_info(const file_info&) override {}
 };
 

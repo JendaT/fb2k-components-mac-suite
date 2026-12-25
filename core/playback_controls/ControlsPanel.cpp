@@ -29,10 +29,14 @@ void ControlsPanel::open() {
     order_->read(settings_.buttonOrder());
 }
 
-void ControlsPanel::shown() {
-    updates_.follow(*this);
+void ControlsPanel::refresh() {
     playbackChanged();
     trackChanged();
+}
+
+void ControlsPanel::shown() {
+    updates_.follow(*this);
+    refresh();
 }
 
 void ControlsPanel::hidden() { updates_.leave(*this); }
@@ -52,19 +56,24 @@ void ControlsPanel::playbackChanged() {
     if (!now) return;
     state_.playing = now->playing;
     state_.paused = now->paused;
+    state_.opening = updates_.opening();
     if (display("update playback state", [&] { display_.showPlayback(state_); })) volumeChanged();
 }
 
 void ControlsPanel::trackChanged() {
-    const auto now = player_->track();
-    if (!now) return;
-    if (!now->playing) {
-        state_.clearTrack();
+    if (updates_.opening()) {
+        state_.showOpening();
+        showsOpening_ = true;
     } else {
-        if (now->topRow) state_.topRow = *now->topRow;
-        if (now->bottomRow) state_.bottomRow = *now->bottomRow;
-        state_.time = now->time;
-        if (now->length) state_.length = *now->length;
+        const auto now = player_->track();
+        if (!now) return;
+        if (std::exchange(showsOpening_, false) || (!now->playing && !updates_.waiting())) state_.clearTrack();
+        if (now->playing) {
+            if (now->topRow) state_.topRow = *now->topRow;
+            if (now->bottomRow) state_.bottomRow = *now->bottomRow;
+            state_.time = now->time;
+            if (now->length) state_.length = *now->length;
+        }
     }
     display("update track info", [&] { display_.showTrack(state_); });
 }

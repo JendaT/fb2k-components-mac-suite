@@ -37,7 +37,8 @@ public:
     // one has neither.
     void open();
     const std::shared_ptr<ButtonOrder>& order() const { return order_; }
-    void shown();                                              // follows the player from now on
+    void refresh();                                            // reads the player once
+    void shown();                                              // the same, and follows the player from now on
     void hidden();
 
     void playbackChanged() override;
@@ -66,6 +67,7 @@ private:
     ControlsDisplay& display_;
     std::shared_ptr<ButtonOrder> order_;                       // shared with the view, which moves its items
     ControlsState state_;
+    bool showsOpening_ = false;                                // in place of the texts
     VolumeModeLog volumeModeLog_;
     bool editing_ = false;
 };

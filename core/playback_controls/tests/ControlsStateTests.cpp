@@ -18,6 +18,19 @@ TEST(playAndPause) {
     }
 }
 
+TEST(opening) {
+    ControlsState s;
+    s.opening = true;
+    CHECK(s.showsPause() && !s.dimsTrack());
+    s.topRow = "Artist - Title";
+    s.bottomRow = "0:10 / 3:20";
+    s.time = 10;
+    s.showOpening();
+    CHECK_EQ(s.topRow, "Opening...");
+    CHECK_EQ(s.bottomRow, "");
+    CHECK_EQ(s.time, 0.0);
+}
+
 TEST(rows) {
     ControlsState s;
     CHECK_EQ(s.topRow, "Not Playing");

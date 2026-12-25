@@ -9,7 +9,7 @@ struct Player {
     struct State { bool playing = false, paused = false; };
     struct Track {
         bool playing = false;                                  // if not, there is nothing else
-        std::optional<std::string> topRow, bottomRow;          // nothing if its format couldn't be compiled
+        std::optional<std::string> topRow, bottomRow;          // nothing if its format couldn't be compiled, or no text could be made
         double time = 0;
         std::optional<double> length;
     };

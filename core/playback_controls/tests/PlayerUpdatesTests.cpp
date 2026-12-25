@@ -25,7 +25,7 @@ TEST(oneTurnLater) {
     Panel panel;
     s.updates.follow(panel);
     const std::pair<void (PlayerUpdates::*)(), const char*> events[] = {
-        {&PlayerUpdates::trackStarted, "pt"}, {&PlayerUpdates::stopped, "pt"}, {&PlayerUpdates::paused, "p"},
+        {&PlayerUpdates::trackStarted, "pt"}, {&PlayerUpdates::paused, "p"},
         {&PlayerUpdates::moved, "t"}, {&PlayerUpdates::volumeChanged, "v"}};
     for (const auto& [event, expected] : events) {
         (s.updates.*event)();
@@ -34,51 +34,163 @@ TEST(oneTurnLater) {
         CHECK_EQ(panel.take(), expected);
     }
     s.updates.volumeChanged();
-    s.updates.stopped();
+    s.updates.stopped(false);
+    CHECK_EQ(panel.heard, "");
     s.executor->runMain();
     CHECK_EQ(panel.take(), "vpt");
 }
 
-// Of several panels only the last one shown follows the player, and none after it has gone.
-TEST(onlyTheLastPanelShown) {
+TEST(everyShownPanelFollows) {
     Setup s;
     Panel first, second;
-    s.updates.moved();
-    s.executor->runMain();                                     // nobody there yet
-
+    const auto told = [&] {
+        s.updates.moved();
+        s.executor->runMain();
+        return first.take() + "|" + second.take();
+    };
+    CHECK_EQ(told(), "|");                                     // nobody there yet
     s.updates.follow(first);
-    s.updates.moved();
-    s.updates.follow(second);                                  // before its turn: the later one hears it
-    s.executor->runMain();
-    CHECK_EQ(first.take(), "");
-    CHECK_EQ(second.take(), "t");
-
-    s.updates.leave(first);
-    s.updates.moved();
-    s.executor->runMain();
-    CHECK_EQ(second.take(), "t");
-
+    s.updates.follow(second);
+    CHECK_EQ(told(), "t|t");
+    s.updates.follow(first);                                   // shown again: still told once
+    CHECK_EQ(told(), "t|t");
+    s.updates.leave(second);                                   // the last one shown goes, the other goes on
+    CHECK_EQ(told(), "t|");
     s.updates.leave(second);
-    s.updates.moved();
-    s.executor->runMain();
-    CHECK_EQ(first.take(), "");
-    CHECK_EQ(second.take(), "");
+    s.updates.leave(first);
+    CHECK_EQ(told(), "|");
 }
 
 TEST(aPanelThatLeavesWhileItIsTold) {
     Setup s;
+    Panel other;
     struct Leaving final : PlayerListener {
         PlayerUpdates& updates;
+        PlayerListener& other;
         int told = 0;
-        explicit Leaving(PlayerUpdates& u) : updates(u) {}
-        void playbackChanged() override { told++; updates.leave(*this); }
+        Leaving(PlayerUpdates& u, PlayerListener& o) : updates(u), other(o) {}
+        void playbackChanged() override { told++; updates.leave(*this); updates.leave(other); }
         void trackChanged() override { told++; }
         void volumeChanged() override {}
-    } panel(s.updates);
+    } panel(s.updates, other);
+    Panel stays;
     s.updates.follow(panel);
-    s.updates.stopped();
+    s.updates.follow(other);
+    s.updates.follow(stays);
+    s.updates.stopped(false);
     s.executor->runMain();
     CHECK_EQ(panel.told, 1);
+    CHECK_EQ(other.take(), "");
+    CHECK_EQ(stays.take(), "pt");
+}
+
+TEST(aPanelThatJoinsDuringACall) {
+    Setup s;
+    Panel other;
+    struct Joining final : PlayerListener {
+        PlayerUpdates& updates;
+        PlayerListener& other;
+        Joining(PlayerUpdates& u, PlayerListener& o) : updates(u), other(o) {}
+        void playbackChanged() override {}
+        void trackChanged() override { updates.follow(other); }
+        void volumeChanged() override {}
+    } panel(s.updates, other);
+    s.updates.follow(panel);
+    s.updates.moved();
+    s.executor->runMain();
+    CHECK_EQ(other.take(), "");
+    s.updates.moved();
+    s.executor->runMain();
+    CHECK_EQ(other.take(), "t");
+}
+
+TEST(aTrackThatOpensFast) {
+    Setup s;
+    Panel panel;
+    s.updates.follow(panel);
+    s.updates.starting();
+    s.executor->advance(Millis(399));
+    CHECK(s.updates.waiting() && !s.updates.opening());
+    CHECK_EQ(panel.take(), "");
+    s.updates.trackStarted();
+    s.executor->runMain();
+    CHECK_EQ(panel.take(), "pt");
+    CHECK(!s.updates.waiting());
+    s.executor->advance(Millis(60000));
+    CHECK_EQ(panel.take(), "");
+}
+
+TEST(aTrackThatOpensSlowly) {
+    Setup s;
+    Panel panel;
+    s.updates.follow(panel);
+    s.updates.starting();
+    s.executor->advance(Millis(400));
+    CHECK(s.updates.opening());
+    CHECK_EQ(panel.take(), "pt");
+
+    s.updates.stopped(true);                                   // the user goes on to another one, slow too
+    s.updates.starting();
+    s.executor->advance(Millis(5000));
+    CHECK(s.updates.opening());
+    CHECK_EQ(panel.take(), "");
+    s.updates.trackStarted();
+    s.executor->runMain();
+    CHECK(!s.updates.opening() && !s.updates.waiting());
+    CHECK_EQ(panel.take(), "pt");
+}
+
+// A missing file or a dead stream: no new track, with a report of the stop or without.
+TEST(aTrackThatNeverOpens) {
+    Setup s;
+    Panel panel;
+    s.updates.follow(panel);
+    s.updates.starting();
+    s.executor->advance(Millis(1000));
+    panel.take();
+    s.updates.stopped(false);
+    s.executor->runMain();
+    CHECK(!s.updates.opening() && !s.updates.waiting());
+    CHECK_EQ(panel.take(), "pt");
+
+    s.updates.starting();
+    s.executor->advance(Millis(29999));
+    CHECK(s.updates.opening());
+    CHECK_EQ(panel.take(), "pt");
+    s.executor->advance(Millis(1));
+    CHECK(!s.updates.opening() && !s.updates.waiting());
+    CHECK_EQ(panel.take(), "pt");
+}
+
+TEST(stoppedForAnother) {
+    Setup s;
+    Panel panel;
+    s.updates.follow(panel);
+    s.updates.stopped(true);
+    s.executor->advance(Millis(29999));
+    CHECK(s.updates.waiting() && !s.updates.opening());        // nothing started yet
+    CHECK_EQ(panel.take(), "");
+    s.executor->advance(Millis(1));
+    CHECK(!s.updates.waiting());
+    CHECK_EQ(panel.take(), "pt");
+}
+
+TEST(openingWhileClosing) {
+    Setup s;
+    Panel panel;
+    s.updates.follow(panel);
+    s.updates.starting();
+    s.executor->runMain();
+    s.closing = true;
+    s.executor->advance(Millis(60000));
+    CHECK_EQ(panel.take(), "");
+
+    s.closing = false;
+    s.updates.starting();
+    s.executor->runMain();
+    s.updates.quit();
+    s.executor->advance(Millis(60000));
+    CHECK_EQ(panel.take(), "");
 }
 
 TEST(anotherOutput) {
