@@ -24,6 +24,8 @@
 #include "intake/IntakeTagFlowRules.h"
 #include "intake/IntakeTagReread.h"
 #include "../Core/IntakeCliMac.h"
+#include "../Core/IntakeRunFiles.h"
+#include "../Core/IntakeRunProcesses.h"
 #include "intake/IntakeTagWriteRun.h"
 #include "intake/IntakeView.h"
 #include "../UI/IntakeTagSession.h"

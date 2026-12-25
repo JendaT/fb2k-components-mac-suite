@@ -41,6 +41,8 @@
 #include "intake/IntakeMutationResult.h"
 #include "intake/IntakeProposeChain.h"
 #include "intake/IntakeRejectReason.h"
+#include "../Core/IntakeRunFiles.h"
+#include "../Core/IntakeRunProcesses.h"
 #include "intake/IntakeSetupModel.h"
 #include "intake/IntakeSlowVolumeGuard.h"
 #include "intake/IntakeTagAddress.h"
@@ -3009,7 +3011,8 @@ void watchAdoptedRun(const TrackedRun &run) {
     ActionsState &st = actionsState();
     const std::string stem = run.stem;
     const std::string dir = st.outputDirectory;
-    st.exitWatches[stem] = std::make_shared<ProcessExitWatch>(run.pid, run.start, st.queue, [stem, dir]() {
+    const auto pid = static_cast<pid_t>(run.pid);
+    st.exitWatches[stem] = std::make_shared<ProcessExitWatch>(pid, run.start, st.queue, [stem, dir]() {
         // st.queue: the output is complete now.
         std::string text, error;
         if (!readRunOutput(dir, runOutputName(stem), text, error)) text.clear();

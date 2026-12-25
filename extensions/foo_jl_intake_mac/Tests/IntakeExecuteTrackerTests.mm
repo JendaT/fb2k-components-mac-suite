@@ -2,7 +2,7 @@
 //  IntakeExecuteTrackerTests.mm
 //  foo_jl_intake_mac
 //
-//  findOutputWriter (IntakeExecuteTracker): the process that still writes the
+//  findOutputWriter (IntakeRunProcesses): the process that still writes the
 //  output of a run whose pid was never recorded, and the leftover scan with
 //  it. By itself, because the system's search can hang in the kernel
 //  (IntakeRunFilesTests has the rest).
@@ -11,6 +11,7 @@
 //  leftovers swept.
 //
 // TEST_DEPS: src/Core/IntakeProcess.mm
+// TEST_DEPS: src/Core/IntakeRunFiles.mm src/Core/IntakeRunProcesses.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: ../../shared/mac/MacCalendar.mm ../../shared/mac/MacBridge.mm
 // TEST_FRAMEWORKS: Cocoa
@@ -18,7 +19,7 @@
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeExecuteTracker.h"
+#include "../src/Core/IntakeRunFiles.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 
@@ -61,7 +62,7 @@ static void testOutputWriter() {
     provisional.ids = {"itk_00000010"};
     provisional.output = runOutputName("execute-real");
     mock::writeFile(real + "/" + runFileName("execute-real"), formatRunFile(provisional));
-    pid_t found = 0;
+    std::int64_t found = 0;
     ProcessStartTime foundStart;
     int mine = ::open(out.c_str(), O_RDONLY);
     CHECK(mine >= 0 && !findOutputWriter(out, found, foundStart), "this process is never its own run's writer");

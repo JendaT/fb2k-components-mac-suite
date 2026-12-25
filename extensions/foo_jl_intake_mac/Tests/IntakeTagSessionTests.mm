@@ -40,6 +40,7 @@
 // TEST_DEPS: src/Core/IntakeTagChoicesFiles.mm
 // TEST_DEPS: src/Core/IntakeCliMac.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
+// TEST_DEPS: src/Core/IntakeRunFiles.mm src/Core/IntakeRunProcesses.mm
 // TEST_DEPS: src/Core/IntakeExecuteTracker.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: ../../shared/mac/MacCalendar.mm ../../shared/mac/MacBridge.mm
@@ -50,7 +51,7 @@
 
 #include "intake/IntakeTagAddress.h"
 #include "../src/Core/IntakeCliMac.h"
-#include "../src/Core/IntakeExecuteTracker.h"
+#include "../src/Core/IntakeRunFiles.h"
 #include "intake/IntakeTagWriteRun.h"
 #include "../src/UI/IntakeTagSession.h"
 #include "MockCliSupport.h"

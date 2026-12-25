@@ -16,6 +16,7 @@
 //
 // TEST_DEPS: src/Core/IntakeExecuteTracker.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
+// TEST_DEPS: src/Core/IntakeRunProcesses.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_DEPS: ../../shared/mac/MacCalendar.mm ../../shared/mac/MacBridge.mm
 // TEST_FRAMEWORKS: Cocoa
@@ -23,7 +24,8 @@
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeExecuteTracker.h"
+#include "../src/Core/IntakeRunFiles.h"
+#include "Services.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 
@@ -77,6 +79,11 @@ RunFile sampleRun(pid_t pid, ProcessStartTime start, const std::string &stem) {
     return f;
 }
 
+// The stem of a run started at `now`, in the system's local time.
+std::string stemAt(std::chrono::system_clock::time_point now, const char *prefix = kRunFilePrefix) {
+    return newRunStem(now, *jl::makeCalendar(), prefix);
+}
+
 bool contains(const std::vector<std::string> &list, const std::string &item) {
     return std::find(list.begin(), list.end(), item) != list.end();
 }
@@ -87,14 +94,14 @@ bool contains(const std::vector<std::string> &list, const std::string &item) {
 
 static void testNames() {
     g_context = "names";
-    const std::string fresh = newRunStem(std::chrono::system_clock::now());
+    const std::string fresh = stemAt(std::chrono::system_clock::now());
     CHECK(isRunStem(fresh) && fresh.size() == std::string("execute-YYYYMMDD-HHMMSS-mmm").size(),
           "newRunStem: execute-YYYYMMDD-HHMMSS-mmm");
 
     std::string dir = mock::newDir("stems");
     auto now = std::chrono::system_clock::now();
     const std::string first = uniqueRunStem(dir, now);
-    CHECK(first == newRunStem(now), "a free stem is used as it is");
+    CHECK(first == stemAt(now), "a free stem is used as it is");
     mock::writeFile(dir + "/" + runOutputName(first), "");
     const std::string second = uniqueRunStem(dir, now);
     CHECK(second == first + "-2" && isRunStem(second), "a taken stem gets -2");
@@ -119,7 +126,7 @@ static void testRunFileFollowUps() {
     mock::writeFile(dir + "/execute-fd.run", formatRunFile(dead));
     mock::writeFile(dir + "/execute-fd.json", "{\"ok\":true,\"data\":[],\"errors\":[]}\n");
     LeftoverScan scan =
-        scanLeftoverRuns(dir, [](pid_t pid, const ProcessStartTime &) { return pid == 4242; });
+        scanLeftoverRuns(dir, [](std::int64_t pid, const ProcessStartTime &) { return pid == 4242; });
     CHECK(scan.adopt.size() == 1 && scan.adopt[0].file.followUps.recorded && scan.adopt[0].file.followUps.swap &&
               !scan.adopt[0].file.followUps.deleteLocal,
           "an adopted run keeps its choice");
@@ -183,11 +190,11 @@ static void testProvisional() {
     put("execute-ended.run", provisionalFor("execute-ended"));
     put("execute-ended.json", "{\"ok\":true,\"data\":[{\"id\":\"itk_00000010\"}],\"errors\":[]}\n");
     auto livenessAsked = std::make_shared<int>(0);
-    LivenessCheck live = [livenessAsked](pid_t, const ProcessStartTime &) {
+    LivenessCheck live = [livenessAsked](std::int64_t, const ProcessStartTime &) {
         (*livenessAsked)++;
         return true;
     };
-    OutputWriterLookup writer = [](const std::string &path, pid_t &pid, ProcessStartTime &start) {
+    OutputWriterLookup writer = [](const std::string &path, std::int64_t &pid, ProcessStartTime &start) {
         if (path.size() < 18 || path.compare(path.size() - 18, 18, "/execute-held.json") != 0) return false;
         pid = 4242;
         start = ProcessStartTime{7, 8};
@@ -235,7 +242,7 @@ static void testScan() {
     g_context = "scan";
     std::string dir = mock::newDir("scan");
     const pid_t livePid = 4242, deadPidValue = 4343;
-    LivenessCheck live = [](pid_t pid, const ProcessStartTime &) { return pid == 4242; };
+    LivenessCheck live = [](std::int64_t pid, const ProcessStartTime &) { return pid == 4242; };
     ProcessStartTime start{1794791491, 1};
 
     auto put = [&dir](const std::string &name, const std::string &content) { mock::writeFile(dir + "/" + name, content); };
@@ -617,7 +624,7 @@ static void testAdoptedMockRun() {
 static void testTagWriteRuns() {
     g_context = "tagwrite-runs";
     const auto now = std::chrono::system_clock::now();
-    const std::string fresh = newRunStem(now, kTagWriteRunPrefix);
+    const std::string fresh = stemAt(now, kTagWriteRunPrefix);
     CHECK(isTagWriteStem(fresh) && fresh.size() == std::string("tagwrite-YYYYMMDD-HHMMSS-mmm").size(),
           "newRunStem with the tag prefix");
     std::string dir = mock::newDir("tagstems");
@@ -634,7 +641,7 @@ static void testTagWriteRuns() {
     // The scan handles both stems; a tag run is adopted or finished as an
     // execute run is, and keeps its fields.
     std::string scanDir = mock::newDir("tagscan");
-    LivenessCheck live = [](pid_t pid, const ProcessStartTime &) { return pid == 4242; };
+    LivenessCheck live = [](std::int64_t pid, const ProcessStartTime &) { return pid == 4242; };
     RunFile liveTag = f;
     liveTag.output = runOutputName("tagwrite-live");
     mock::writeFile(scanDir + "/tagwrite-live.run", formatRunFile(liveTag));
@@ -672,7 +679,7 @@ static void testStemTime() {
         strftime(day, sizeof day, "%Y%m%d-%H%M%S", &local);
         char want[64];
         snprintf(want, sizeof want, "execute-%s-%03d", day, (int)(ms % 1000));
-        CHECK(newRunStem(std::chrono::system_clock::time_point(milliseconds(ms))) == want, want);
+        CHECK(stemAt(std::chrono::system_clock::time_point(milliseconds(ms))) == want, want);
     }
 }
 
@@ -680,7 +687,7 @@ static void testStemsTaken() {
     g_context = "stems-taken";
     const std::string dir = mock::newDir("stems-taken");
     const auto now = std::chrono::system_clock::time_point(std::chrono::milliseconds(1767323045006LL));
-    const std::string first = newRunStem(now);
+    const std::string first = stemAt(now);
     CHECK(symlink("nowhere", (dir + "/" + runFileName(first)).c_str()) == 0 && uniqueRunStem(dir, now) == first + "-2",
           "a dangling link takes its stem");
     mkdir((dir + "/" + runOutputName(first + "-2")).c_str(), 0700);
@@ -697,7 +704,7 @@ static void testScanTexts() {
     const std::string dir = mock::newDir("scan-texts");
     auto put = [&dir](const std::string &name, const std::string &content) { mock::writeFile(dir + "/" + name, content); };
     const ProcessStartTime start{1794791491, 1};
-    LivenessCheck dead = [](pid_t, const ProcessStartTime &) { return false; };
+    LivenessCheck dead = [](std::int64_t, const ProcessStartTime &) { return false; };
     put("execute-a.json", "{}");
     put("execute-a.tmp", "{}");
     put("execute-b.run", "{\"format\":2}");

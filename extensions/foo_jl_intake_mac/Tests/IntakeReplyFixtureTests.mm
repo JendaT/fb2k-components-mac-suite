@@ -6,12 +6,7 @@
 //  (core/intake/tests/fixtures/replies); IntakeReplyTests has the other
 //  parsers.
 //
-// TEST_DEPS: src/Core/IntakeCliMac.mm
 // TEST_DEPS: src/Core/IntakeExecuteTracker.mm
-// TEST_DEPS: src/Core/IntakeProcess.mm
-// TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: ../../shared/mac/MacCalendar.mm ../../shared/mac/MacBridge.mm
-// TEST_FRAMEWORKS: Cocoa
 //
 
 #import <Foundation/Foundation.h>

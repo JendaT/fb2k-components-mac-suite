@@ -30,23 +30,21 @@
 //  regular file (directories, symlinks) are left alone.
 //
 //  Liveness (PLAN.md 3.7 step 6): a run is live when its pid exists AND its
-//  start time (proc_pidinfo, sec + usec) equals the run file's. Image names
-//  are never used: the CLI may be bun, a wrapper script or a compiled
-//  binary. A reused pid has another start time; a zombie, a missing pid or
-//  one this user may not inspect is not live.
+//  start time equals the run file's (LivenessCheck; the Mac's is
+//  processIsLive, IntakeRunProcesses.h). Image names are never used: the CLI
+//  may be bun, a wrapper script or a compiled binary. A reused pid has
+//  another start time; an ended process, a missing pid or one this user may
+//  not inspect is not live.
 //
 //  Leftovers at init (scanLeftoverRuns, once per session, before this
 //  process starts any run in the directory), per stem:
 //   - a run file that parses, live: Adopt (Integration holds the lane,
-//     marks the roots running and watches the pid with ProcessExitWatch);
+//     marks the roots running and watches the pid);
 //   - a run file that parses, dead: Finish (its output is read here; the
 //     caller applies it, then deleteRunFiles);
 //   - a provisional run file: its liveness is whether a process of this
-//     user still has the output open (OutputWriterLookup; production:
-//     findOutputWriter, proc_listpidspath). One does: Adopt, with that
-//     process's pid and start time in the file (the CLI writes it as its
-//     stdout and leads its own process group, so such a process is
-//     preferred).
+//     user still has the output open (OutputWriterLookup). One does: Adopt,
+//     with that process's pid and start time in the file;
 //     None: Finish when the output exists; with no output the CLI never
 //     started (the runner creates the output before the spawn): Sweep;
 //   - a run file that does not parse, or names another output: Sweep (the
@@ -76,18 +74,13 @@
 //  disabled on them).
 //
 //  Thread-safety: the tracker is not thread-safe (main thread only). The
-//  file functions and parsers are reentrant. ProcessExitWatch may be used
-//  from any thread.
+//  file functions and parsers are reentrant.
 //
 
 #pragma once
 
-#include <dispatch/dispatch.h>
-#include <sys/types.h>
-
-#include <chrono>
+#include <cstdint>
 #include <functional>
-#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -96,45 +89,71 @@
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeMutationResult.h"
 #include "intake/IntakeRunFile.h"
-#include "intake/IntakeTagWriteForm.h"
 #include "intake/IntakeTagWriteRun.h"  // RunFileStore
 #include "IntakeNames.h"
-#include "IntakeProcess.h"
 
 namespace intake JL_HIDDEN {
 
-// --- names (IntakeRunFile.h has the rest) ---
+// --- the files ---
 
-// IntakeRunFile's, in the system's local time.
-std::string newRunStem(std::chrono::system_clock::time_point now, const char *prefix = kRunFilePrefix);
-// newRunStem(now), with "-2", "-3"... appended while a file of that stem
-// exists in `dir` (at most 99 tries; the last one is returned anyway: the
-// runner's O_EXCL then refuses it).
-std::string uniqueRunStem(const std::string &dir, std::chrono::system_clock::time_point now,
-                          const char *prefix = kRunFilePrefix);
+// What this module needs of the disk. Paths are those it was given, joined
+// with a file's name. Stateless: any thread may use it.
+class RunFileAccess {
+public:
+    virtual ~RunFileAccess() = default;
+    // The names in `dir`. A missing folder has none and is no error; false,
+    // with the reason, when it can't be listed.
+    virtual bool list(const std::string &dir, std::vector<std::string> &names, std::string &error) = 0;
+    // Something has this name, a link that leads nowhere too.
+    virtual bool exists(const std::string &path) = 0;
+    // A file: no folder and no link.
+    virtual bool isFile(const std::string &path) = 0;
+    // A file (no link) of at most `cap` bytes. False, with the reason and
+    // `text` empty, when it can't be read whole.
+    virtual bool read(const std::string &path, size_t cap, std::string &text, std::string &error) = 0;
+    // Writes `path` for this user alone through `temp`, both in `dir`: on the
+    // disk before the rename, so readers see the old file or the new one,
+    // whole. Creates `dir` when it is missing and replaces a file left at
+    // `temp`; writes through no link. False, with the reason, when it can't;
+    // then no `temp` is left.
+    virtual bool replace(const std::string &dir, const std::string &path, const std::string &temp, const std::string &text,
+                         std::string &error) = 0;
+    // Deletes a file (no folder, no link). True when it is gone by this call.
+    virtual bool remove(const std::string &path) = 0;
+};
 
-// --- the run file ---
+// newRunStem (IntakeRunFile.h), with "-2", "-3"... appended while a file of
+// that stem exists in `dir` (at most 99 tries; the last one is returned
+// anyway: the runner creates the output new and then refuses it).
+std::string uniqueRunStem(RunFileAccess &files, const std::string &dir, jl::WallTime now,
+                          const jl::LocalCalendar &calendar, const char *prefix = kRunFilePrefix,
+                          jl::path::Style style = jl::path::kNative);
 
-// Atomically writes <dir>/<stem>.run (through <stem>.tmp, fsync, rename),
-// replacing one that is there; creates `dir` (0700) when it is missing.
+// Writes <dir>/<stem>.run through <stem>.tmp, replacing one that is there.
 // False, with `error`, when it could not.
-bool writeRunFile(const std::string &dir, const std::string &stem, const RunFile &file, std::string &error);
+bool writeRunFile(RunFileAccess &files, const std::string &dir, const std::string &stem, const RunFile &file,
+                  std::string &error, jl::path::Style style = jl::path::kNative);
 
-// --- liveness ---
+// Reads <dir>/<name> (at most 32 MB). False, with `error`.
+bool readRunOutput(RunFileAccess &files, const std::string &dir, const std::string &name, std::string &text,
+                   std::string &error, jl::path::Style style = jl::path::kNative);
 
-using LivenessCheck = std::function<bool(pid_t pid, const ProcessStartTime &start)>;
-// readProcessStartTime(pid) succeeds and equals `start`.
-bool processIsLive(pid_t pid, const ProcessStartTime &start);
+// Deletes <stem>.run, <stem>.json and <stem>.tmp in `dir`. Returns how many
+// were deleted.
+size_t deleteRunFiles(RunFileAccess &files, const std::string &dir, const std::string &stem,
+                      jl::path::Style style = jl::path::kNative);
 
-// A live process that has `path` open (a provisional run's output): its pid
-// and start time. False when there is none.
-using OutputWriterLookup = std::function<bool(const std::string &path, pid_t &pid, ProcessStartTime &start)>;
-// proc_listpidspath over this user's processes (not this one) whose start
-// time can be read; ranked: stdout is the file, then a process group
-// leader, then the lowest pid.
-bool findOutputWriter(const std::string &path, pid_t &pid, ProcessStartTime &start);
+// writeRunFile and deleteRunFiles, for startTagWriteRun. `files` has to
+// outlive it.
+RunFileStore runFileStore(RunFileAccess &files, jl::path::Style style = jl::path::kNative);
 
 // --- leftovers ---
+
+// The process `pid` exists and started at `start`.
+using LivenessCheck = std::function<bool(std::int64_t pid, const ProcessStartTime &start)>;
+// A live process that has `path` open (a provisional run's output): its pid
+// and start time. False when there is none.
+using OutputWriterLookup = std::function<bool(const std::string &path, std::int64_t &pid, ProcessStartTime &start)>;
 
 struct LeftoverRun {
     std::string stem;
@@ -147,25 +166,16 @@ struct LeftoverRun {
 
 struct LeftoverScan {
     std::vector<LeftoverRun> adopt;   // live
-    std::vector<LeftoverRun> finish;  // dead; files still in place
+    std::vector<LeftoverRun> finish;  // ended; files still in place
     std::vector<std::string> swept;   // names deleted
     std::vector<std::string> notes;   // one per deleted name: "<name>: <why>"
     std::string error;                // the directory could not be listed (a missing one is not an error)
 };
 
-// See the top of this file. Stems are visited in name order.
-LeftoverScan scanLeftoverRuns(const std::string &dir, const LivenessCheck &live,
-                              const OutputWriterLookup &writer = findOutputWriter);
-
-// Reads <dir>/<name> (a regular file, at most 32 MB). False, with `error`.
-bool readRunOutput(const std::string &dir, const std::string &name, std::string &text, std::string &error);
-
-// Deletes <stem>.run, <stem>.json and <stem>.tmp in `dir` (regular files
-// only). Returns how many were deleted.
-size_t deleteRunFiles(const std::string &dir, const std::string &stem);
-
-// writeRunFile and deleteRunFiles, for startTagWriteRun.
-RunFileStore runFilesOnDisk();
+// See the top of this file. Stems are visited in name order. Without `live`
+// or `writer` every run that would ask it counts as ended.
+LeftoverScan scanLeftoverRuns(RunFileAccess &files, const std::string &dir, const LivenessCheck &live,
+                              const OutputWriterLookup &writer, jl::path::Style style = jl::path::kNative);
 
 // --- results ---
 
@@ -196,7 +206,7 @@ struct TrackedRun {
     std::string stem;
     CliCommand command = CliCommand::Execute;
     RunState state = RunState::Starting;
-    pid_t pid = 0;
+    std::int64_t pid = 0;
     ProcessStartTime start;
     std::vector<std::string> ids;
     std::vector<std::string> rootPaths;
@@ -210,7 +220,7 @@ public:
     bool begin(const std::string &stem, CliCommand command, std::vector<std::string> ids,
                std::vector<std::string> rootPaths = {}, RunFollowUps followUps = {});
     // Starting -> Running.
-    bool spawned(const std::string &stem, pid_t pid, const ProcessStartTime &start);
+    bool spawned(const std::string &stem, std::int64_t pid, const ProcessStartTime &start);
     // A leftover live run (Adopted), with the run file's follow-ups. False
     // when `stem` is already tracked.
     bool adopt(const std::string &stem, const RunFile &file);
@@ -228,34 +238,6 @@ public:
 private:
     TrackedRun *findMutable(const std::string &stem);
     std::vector<TrackedRun> runs_;
-};
-
-// --- watching a process that is not (necessarily) our child ---
-
-// Calls `onExit` once on `queue` when the process `pid` with start time
-// `start` ends: a DISPATCH_SOURCE_TYPE_PROC NOTE_EXIT source, which works
-// for any pid, plus one liveness check right after it is armed (a process
-// that ended, or whose pid was reused, before that is reported at once).
-// Then waitpid(pid) (WNOHANG unless the source saw the exit): it reaps the
-// pid only when it is this process's child (tests); for an adopted run it
-// fails with ECHILD, which is fine. Never signals anything. Destroying the watch, or cancel(),
-// guarantees `onExit` does not run afterwards (unless it is running).
-class ProcessExitWatch {
-public:
-    ProcessExitWatch(pid_t pid, const ProcessStartTime &start, dispatch_queue_t queue, std::function<void()> onExit,
-                     LivenessCheck live = processIsLive);
-    ~ProcessExitWatch();
-    ProcessExitWatch(const ProcessExitWatch &) = delete;
-    ProcessExitWatch &operator=(const ProcessExitWatch &) = delete;
-
-    void cancel();
-    pid_t pid() const { return pid_; }
-
-    struct State;
-
-private:
-    pid_t pid_;
-    std::shared_ptr<State> state_;
 };
 
 } // namespace intake
