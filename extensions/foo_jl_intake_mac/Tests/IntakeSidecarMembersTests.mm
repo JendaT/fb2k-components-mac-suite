@@ -22,11 +22,9 @@
 #include "intake/IntakePath.h"
 #include "../src/Core/IntakeSidecarMembers.h"
 #include "../src/Core/IntakeStatusModel.h"
-#include "MockCliSupport.h"
 #include "TestHarness.h"
 
 #include <atomic>
-#include <cerrno>
 #include <chrono>
 #include <deque>
 #include <functional>
@@ -595,7 +593,6 @@ static void testIncremental() {
 }
 
 int main(void) {
-    atexit(mock::removeTempRoot);
     @autoreleasepool {
         testNamesAndPaths();
         testParse();
@@ -605,6 +602,5 @@ int main(void) {
         testSpellings();
         testIncremental();
     }
-    mock::removeTempRoot();
     TEST_MAIN_END();
 }

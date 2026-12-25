@@ -92,10 +92,9 @@
 #include <vector>
 
 #include "IntakeNames.h"
+#include "IntakeStatusModel.h"
 
 namespace intake JL_HIDDEN {
-
-struct IntakeRecord;
 
 // The file access the load needs, injectable for tests. Implementations
 // must not follow up with any other filesystem call (no stat).

@@ -24,6 +24,7 @@
 
 #include "../src/Core/IntakeActivity.h"
 #include "TestHarness.h"
+#include "common/Text.h"
 
 #include <string>
 
@@ -35,11 +36,6 @@ static const std::string kDash = "\xE2\x80\x93";   // U+2013 (albumLabel's)
 static std::string lineText(const ActivityModel &m, int64_t now) {
     std::optional<ActivityLine> line = m.line(now);
     return line ? line->text : std::string("(none)");
-}
-
-static bool validUtf8(const std::string &s) {
-    NSString *ns = [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding];
-    return ns != nil;
 }
 
 static ActivityResult failed(const std::string &reason, const std::string &detail = std::string()) {
@@ -260,7 +256,7 @@ static void testUtf8() {
     for (int i = 0; i < 40; i++) many += "\xC3\xA9\xE2\x80\x93\xF0\x9F\x8E\xB5" "e\xCC\x81";
     for (size_t limit = 3; limit < 80; limit++) {
         const std::string cut = activityShorten(many, limit);
-        if (cut.size() > limit || !validUtf8(cut)) {
+        if (cut.size() > limit || !jl::text::isValidUtf8(cut)) {
             CHECK(false, ("cut to " + std::to_string(limit) + " bytes stays within it and valid").c_str());
         }
     }
@@ -311,7 +307,7 @@ static void testUtf8() {
     const std::string text = runningText(ActivityKind::Propose, 1, longLabel);
     CHECK(text.size() <= std::string("Proposing ").size() + kActivityLabelMaxBytes + kDots.size(),
           "the label is cut in the line");
-    CHECK(validUtf8(text), "and stays valid UTF-8");
+    CHECK(jl::text::isValidUtf8(text), "and stays valid UTF-8");
     // A long reason is cut to kActivityReasonMaxBytes.
     const std::string reason = resultText(ActivityKind::Execute, 2, "", failed(std::string(300, 'r')));
     CHECK(reason.size() == std::string("Execute failed: ").size() + kActivityReasonMaxBytes, "the reason is cut");

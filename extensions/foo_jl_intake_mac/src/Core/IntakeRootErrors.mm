@@ -9,27 +9,29 @@
 
 namespace intake JL_HIDDEN {
 
-void RootErrorStore::set(const std::string &id, std::string text, IntakeStatus baseline, Clock::time_point at) {
+void RootErrorStore::set(const std::string &id, std::string text, IntakeStatus baseline,
+                         std::optional<Clock::time_point> at) {
     put(id, std::move(text), baseline, at, false);
 }
 
 void RootErrorStore::setTimeout(const std::string &id, std::string text, IntakeStatus baseline,
-                                Clock::time_point at) {
+                                std::optional<Clock::time_point> at) {
     put(id, std::move(text), baseline, at, true);
 }
 
-void RootErrorStore::put(const std::string &id, std::string text, IntakeStatus baseline, Clock::time_point at,
-                         bool timeout) {
+void RootErrorStore::put(const std::string &id, std::string text, IntakeStatus baseline,
+                         std::optional<Clock::time_point> at, bool timeout) {
     if (text.empty()) {
         clear(id);
         return;
     }
+    const Clock::time_point setAt = at ? *at : now_();
     std::lock_guard<std::mutex> lock(mutex_);
     Entry &e = entries_[id];
     e.text = std::move(text);
     e.hasBaseline = baseline != IntakeStatus::Unknown;
     e.baseline = baseline;
-    e.setAt = at;
+    e.setAt = setAt;
     e.timeout = timeout;
 }
 

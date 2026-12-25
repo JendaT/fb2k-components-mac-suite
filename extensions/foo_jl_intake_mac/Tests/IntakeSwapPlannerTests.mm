@@ -35,7 +35,6 @@
 #include "intake/IntakeWatchSet.h"
 #include "TestHarness.h"
 
-#include <cerrno>
 #include <map>
 #include <string>
 #include <vector>

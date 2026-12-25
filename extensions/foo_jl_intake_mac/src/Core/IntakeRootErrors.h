@@ -50,9 +50,12 @@
 
 #include <chrono>
 #include <cstddef>
+#include <functional>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "IntakeNames.h"
@@ -63,18 +66,22 @@ namespace intake JL_HIDDEN {
 class RootErrorStore {
 public:
     using Clock = std::chrono::steady_clock;
+    using Now = std::function<Clock::time_point()>;
+
+    // `now` is asked when set and setTimeout get no time; on any thread.
+    explicit RootErrorStore(Now now) : now_(std::move(now)) {}
 
     // A new error for `id` (an empty text clears instead), kept while the
     // root stays in `baseline` (see above; Unknown: the first load's). `at`
-    // is when it was set (tests pass their own). It replaces the root's
-    // error, a timeout one included.
+    // is when it was set, now by default. It replaces the root's error, a
+    // timeout one included.
     void set(const std::string &id, std::string text, IntakeStatus baseline = IntakeStatus::Unknown,
-             Clock::time_point at = Clock::now());
+             std::optional<Clock::time_point> at = std::nullopt);
     // As set, for an error that came from E_CLI_TIMEOUT (see above):
     // clearTimeouts drops it too. It replaces the root's error, an
     // ordinary one included.
     void setTimeout(const std::string &id, std::string text, IntakeStatus baseline = IntakeStatus::Unknown,
-                    Clock::time_point at = Clock::now());
+                    std::optional<Clock::time_point> at = std::nullopt);
     void clear(const std::string &id);
     void clearAll();
     // Drops the timeout errors only (set with setTimeout and not replaced
@@ -101,7 +108,9 @@ private:
         Clock::time_point setAt;
         bool timeout = false;  // from E_CLI_TIMEOUT (setTimeout)
     };
-    void put(const std::string &id, std::string text, IntakeStatus baseline, Clock::time_point at, bool timeout);
+    void put(const std::string &id, std::string text, IntakeStatus baseline, std::optional<Clock::time_point> at,
+             bool timeout);
+    const Now now_;
     mutable std::mutex mutex_;
     std::unordered_map<std::string, Entry> entries_;
 };

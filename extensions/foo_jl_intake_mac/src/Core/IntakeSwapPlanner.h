@@ -71,12 +71,11 @@
 
 #include "intake/IntakeMountAliases.h"
 #include "IntakeNames.h"
+#include "IntakeSidecarMembers.h"
+#include "IntakeStatusModel.h"
 #include "intake/IntakePlacedFiles.h"
 
 namespace intake JL_HIDDEN {
-
-class SidecarFileAccess;
-struct IntakeRecord;
 
 // Parses a sidecar document: `files` must be an array of objects with a
 // safe relative `path` (the CLI's isSafeRelPath, IntakeSidecarMembers), as

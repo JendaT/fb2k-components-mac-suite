@@ -23,7 +23,6 @@
 //  tooltips and console line keep the full E_CLI_TIMEOUT text.
 //
 // TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeErrorMap.mm
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeRootErrors.mm src/Core/IntakeStatusModel.mm
 // TEST_DEPS: src/Core/IntakeActivity.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
@@ -32,7 +31,6 @@
 #import <Foundation/Foundation.h>
 
 #include "../src/Core/IntakeActivity.h"
-#include "../src/Core/IntakeCommandArgs.h"
 #include "../src/Core/IntakeErrorMap.h"
 #include "../src/Core/IntakeMutationResult.h"
 #include "../src/Core/IntakeRootErrors.h"
@@ -361,7 +359,7 @@ static void testHardCapReason() {
 
 static void testErrorStore() {
     g_context = "error-store";
-    RootErrorStore store;
+    RootErrorStore store(RootErrorStore::Clock::now);
     store.set("itk_0000000b", "propose: No target collection");
     CHECK(store.size() == 1 && store.errorFor("itk_0000000b") == "propose: No target collection", "set");
 
@@ -425,7 +423,7 @@ static void testErrorStoreInFlight() {
 
     // Execute failed (no baseline): the in-flight load read placing, the
     // CLI then wrote approved. The next load shows approved.
-    RootErrorStore store;
+    RootErrorStore store(RootErrorStore::Clock::now);
     store.set("itk_00000010", "execute: Verification failed: verify failed: hash", IntakeStatus::Unknown, t1);
     std::vector<IntakeRecord> inFlight = {record("itk_00000010", IntakeStatus::Placing)};
     store.apply(inFlight, t0);
@@ -444,7 +442,7 @@ static void testErrorStoreInFlight() {
 
     // A reverted resume (baseline approved): the in-flight load still saw
     // placing and must not drop it.
-    RootErrorStore reverted;
+    RootErrorStore reverted(RootErrorStore::Clock::now);
     reverted.set("itk_00000011", "resume: reverted to approved", IntakeStatus::Approved, t1);
     std::vector<IntakeRecord> stale = {record("itk_00000011", IntakeStatus::Placing)};
     reverted.apply(stale, t0);
@@ -454,7 +452,7 @@ static void testErrorStoreInFlight() {
     CHECK(!fresh[0].lastError.empty(), "the next load (approved) keeps it");
 
     // Missing from an in-flight load: kept too.
-    RootErrorStore missing;
+    RootErrorStore missing(RootErrorStore::Clock::now);
     missing.set("itk_00000012", "execute: x", IntakeStatus::Unknown, t1);
     std::vector<IntakeRecord> none = {record("itk_0000000b", IntakeStatus::Resolved)};
     missing.apply(none, t0);
@@ -463,7 +461,7 @@ static void testErrorStoreInFlight() {
     CHECK(missing.size() == 0, "a newer read drops it");
 
     // The same instant counts as possibly older.
-    RootErrorStore same;
+    RootErrorStore same(RootErrorStore::Clock::now);
     same.set("itk_00000013", "execute: y", IntakeStatus::Approved, t1);
     std::vector<IntakeRecord> other = {record("itk_00000013", IntakeStatus::Placing)};
     same.apply(other, t1);
@@ -478,7 +476,7 @@ static void testErrorStoreTimeouts() {
     // onBudget's text: the command's name first, never the code.
     const std::string tenSeconds = "propose: Intake CLI timed out: still running after 10 s; it is not stopped, "
                                    "and intake refreshes when it exits";
-    RootErrorStore store;
+    RootErrorStore store(RootErrorStore::Clock::now);
     store.set("itk_00000020", "propose: No target collection", IntakeStatus::Resolved);
     store.setTimeout("itk_00000021", tenSeconds, IntakeStatus::Resolved);
     store.setTimeout("itk_00000022", tenSeconds, IntakeStatus::Resolved);
@@ -503,7 +501,7 @@ static void testErrorStoreTimeouts() {
 
     g_context = "error-store-timeouts/replace";
     // An ordinary error replaces a timeout one, mark included...
-    RootErrorStore replace;
+    RootErrorStore replace(RootErrorStore::Clock::now);
     replace.setTimeout("itk_00000023", tenSeconds, IntakeStatus::Resolved);
     replace.set("itk_00000023", "propose: No target collection", IntakeStatus::Resolved);
     CHECK(!replace.isTimeout("itk_00000023") && replace.errorFor("itk_00000023") == "propose: No target collection",
@@ -529,7 +527,7 @@ static void testErrorStoreTimeouts() {
     g_context = "error-store-timeouts/apply";
     // apply() keeps its rules for a timeout error: dropped when the status
     // changes from the baseline, kept while it stays.
-    RootErrorStore lifecycle;
+    RootErrorStore lifecycle(RootErrorStore::Clock::now);
     lifecycle.setTimeout("itk_00000027", tenSeconds, IntakeStatus::Resolved);
     lifecycle.setTimeout("itk_00000028", tenSeconds);  // no baseline: the first load's
     std::vector<IntakeRecord> same = {record("itk_00000027", IntakeStatus::Resolved),
@@ -567,7 +565,7 @@ static void testErrorStoreTimeouts() {
     bool allTimeout = true;
     for (const auto &e : o.rootErrors) allTimeout = allTimeout && contains(e.second, "timed out");
     CHECK(allTimeout, "each with the host's timeout error");
-    RootErrorStore hardCap;
+    RootErrorStore hardCap(RootErrorStore::Clock::now);
     for (const auto &e : o.rootErrors) {
         if (capped.outcome == CliOutcome::Timeout) {
             hardCap.setTimeout(e.first, e.second, IntakeStatus::Resolved);
@@ -704,7 +702,7 @@ static void testBaseline() {
     MutationOutcome o =
         summarizeMutation(CliCommand::Propose, five, env(CliOutcome::Failed, Json(), {err("E_INTERNAL", "boom")}));
     CHECK(o.rootErrors.size() == 5, "a whole-call failure names every root");
-    RootErrorStore store;
+    RootErrorStore store(RootErrorStore::Clock::now);
     for (const auto &e : o.rootErrors) store.set(e.first, e.second, IntakeStatus::Resolved);
     std::vector<IntakeRecord> load = {
         record("itk_0000000a", IntakeStatus::Proposed), record("itk_0000000b", IntakeStatus::Proposed),
@@ -719,7 +717,7 @@ static void testBaseline() {
 
     // A second click from a stale menu: X was resolved in the menu, the
     // first Propose had already made it proposed, the CLI said E_BAD_STATUS.
-    RootErrorStore stale;
+    RootErrorStore stale(RootErrorStore::Clock::now);
     stale.set("itk_0000000f", "propose: Not allowed in the current state: cannot propose from status proposed",
               IntakeStatus::Resolved);
     std::vector<IntakeRecord> after = {record("itk_0000000f", IntakeStatus::Proposed)};
@@ -727,7 +725,7 @@ static void testBaseline() {
     CHECK(after[0].lastError.empty() && stale.size() == 0,
           "a stale-menu error does not stay on the root's new status");
 
-    RootErrorStore kept;
+    RootErrorStore kept(RootErrorStore::Clock::now);
     kept.set("itk_0000000f", "approve: Not allowed in the current state: target unknown", IntakeStatus::Proposed);
     std::vector<IntakeRecord> same = {record("itk_0000000f", IntakeStatus::Proposed)};
     kept.apply(same);

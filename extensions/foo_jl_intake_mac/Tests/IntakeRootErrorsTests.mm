@@ -32,7 +32,7 @@ static std::vector<IntakeRecord> records(IntakeStatus a, IntakeStatus b) {
 
 static void testSetAndClear() {
     g_context = "set";
-    RootErrorStore store;
+    RootErrorStore store(RootErrorStore::Clock::now);
     store.set("a", "one");
     store.setTimeout("b", "late");
     CHECK(store.size() == 2 && store.errorFor("a") == "one" && store.errorFor("b") == "late", "both kept");
@@ -58,7 +58,7 @@ static void testSetAndClear() {
 
 static void testApply() {
     g_context = "apply";
-    RootErrorStore store;
+    RootErrorStore store(RootErrorStore::Clock::now);
     std::vector<IntakeRecord> r = records(IntakeStatus::Approved, IntakeStatus::Placed);
     store.apply(r);
     CHECK(r[0].lastError.empty() && r[1].lastError.empty(), "no errors: an old text goes");
@@ -87,7 +87,7 @@ static void testApply() {
 
 static void testLoadFromBefore() {
     g_context = "load from before";
-    RootErrorStore store;
+    RootErrorStore store(RootErrorStore::Clock::now);
     // The status call began before the error, or at the same moment.
     for (const auto started : {kStart - std::chrono::seconds(1), kStart}) {
         store.set("a", "one", IntakeStatus::Proposed, kStart);

@@ -3439,7 +3439,7 @@ void actionsAfterRunScan(std::function<void()> fn) {
 }
 
 RootErrorStore &actionsErrorStore() {
-    static RootErrorStore *store = new RootErrorStore();  // leaked: read by the loader queue
+    static RootErrorStore *store = new RootErrorStore(RootErrorStore::Clock::now);  // leaked: read by the loader queue
     return *store;
 }
 
