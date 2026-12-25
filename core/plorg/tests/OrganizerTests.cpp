@@ -282,15 +282,17 @@ TEST(oldPathsStayOnWindows) {
     FakePanel panel(world, kWindows, kWindowsProfile);
     panel.files->addFile("C:\\Music\\one.flac", "music");
     const Strings tracks = imported(panel, "file://C:\\Music\\one.flac\nfile://\\\\nas\\music\\two.flac\nC:/x.flac\nD:\\y.flac\n/unix.flac\nhttp://radio.example/\n..\\z.flac\n", {});
-    CHECK(tracks == (Strings{"C:\\Music\\one.flac", "\\\\nas\\music\\two.flac", "C:\\x.flac", "D:\\y.flac", "/unix.flac", "http://radio.example/"}));
+    CHECK(tracks == (Strings{"file://C:\\Music\\one.flac", "file://\\\\nas\\music\\two.flac", "file://C:\\x.flac", "file://D:\\y.flac", "/unix.flac",
+                             "http://radio.example/"}));
     CHECK(world.log.find("1 found, 5 missing") != std::string::npos);
 }
 
 TEST(oldPathsMappedOnWindows) {
     const std::string fplite = "file://C:\\Music\\one.flac\nc:\\two.flac\nD:\\three.flac\n\\\\NAS\\music\\a\\four.flac\n\\\\nas\\music2\\five.flac\n"
                                "..\\Downloads\\six.flac\nE:\\seven.flac\n";
-    const Strings expected = {"F:\\New\\Music\\one.flac", "F:\\New\\two.flac", "D:\\three.flac", "\\\\new\\share\\a\\four.flac",
-                              "\\\\nas\\music2\\five.flac", "G:\\Rest\\six.flac", "E:\\seven.flac"};
+    const Strings expected = {"file://F:\\New\\Music\\one.flac", "file://F:\\New\\two.flac", "file://D:\\three.flac",
+                              "file://\\\\new\\share\\a\\four.flac", "file://\\\\nas\\music2\\five.flac", "file://G:\\Rest\\six.flac",
+                              "file://E:\\seven.flac"};
     for (const char *mapped : {"F:\\New", "F:/New/"}) {
         World world;
         FakePanel panel(world, kWindows, kWindowsProfile);

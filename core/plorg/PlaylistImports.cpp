@@ -311,7 +311,9 @@ int64_t PlaylistImports::addOldTracks(const std::string &file, size_t index, con
     std::vector<TrackPlace> tracks;
     int64_t found = 0;
     for (size_t i = 0; i < paths.size(); i++) {
-        tracks.push_back({stored[i] == paths[i] ? paths[i] : "file://" + stored[i]});
+        // foobar2000's form on Windows. On the Mac a path stays as it was in the file.
+        const bool local = o_.style == path::Style::Windows && path::isAbsolute(stored[i], o_.style);
+        tracks.push_back({stored[i] == paths[i] && !local ? paths[i] : path::toFb2k(stored[i])});
         found += path::isAbsolute(stored[i], o_.style) && o_.exists(stored[i]) ? 1 : 0;
     }
     const auto count = static_cast<int64_t>(paths.size()), missing = count - found;
