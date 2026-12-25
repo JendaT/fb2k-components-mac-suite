@@ -32,6 +32,9 @@ NS_ASSUME_NONNULL_BEGIN
 // NO: a click goes on up to the host, as if it were beside the text
 @property (nonatomic, assign) BOOL enabled;
 
+// As NSControl has it: the keyboard doesn't reach it
+@property (nonatomic, assign) BOOL refusesFirstResponder;
+
 // Display text
 @property (nonatomic, copy) NSString *topRowText;
 @property (nonatomic, copy) NSString *bottomRowText;

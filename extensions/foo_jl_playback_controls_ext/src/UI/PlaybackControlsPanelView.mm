@@ -6,7 +6,9 @@
 //
 
 #import "PlaybackControlsPanelView.h"
+#import "PlaybackControlsEditOverlay.h"
 #import "PlaybackControlsItemViews.h"
+#import "TrackInfoView.h"
 #import "VolumeSliderView.h"
 #include "Bridge.h"
 #include <algorithm>
@@ -19,6 +21,13 @@ struct Shown {
     NSView *view;              // nil for spaces and the like
     std::optional<ItemLook> look;
 };
+
+// So that no key presses one while it is edited
+void keepKeysFrom(NSView *view) {
+    if ([view isKindOfClass:NSControl.class]) ((NSControl *)view).refusesFirstResponder = YES;
+    if ([view isKindOfClass:TrackInfoView.class]) ((TrackInfoView *)view).refusesFirstResponder = YES;
+    for (NSView *part in view.subviews) keepKeysFrom(part);
+}
 }  // namespace
 
 @interface PlaybackControlsPanelView () <VolumeSliderViewDelegate>
@@ -30,6 +39,7 @@ struct Shown {
     std::vector<Shown> _shown;  // in the arrangement's order, a group before its items
     PlaybackControlsItemButton *_moreButton;
     std::vector<ItemId> _overflow;
+    PlaybackControlsEditOverlay *_overlay;  // on top of all, while the arrangement is edited
 }
 
 - (instancetype)initWithModel:(PanelModel &)model memory:(VolumeMemory &)memory {
@@ -56,6 +66,7 @@ struct Shown {
 }
 
 - (void)clearModel {
+    [self endEditing];
     _model = nullptr;
 }
 
@@ -68,21 +79,31 @@ struct Shown {
                                                 ^(NSView *clicked) { [weakSelf click:copy from:clicked]; });
     view.translatesAutoresizingMaskIntoConstraints = YES;  // -layout sets the frames
     view.hidden = YES;
+    if (_overlay) keepKeysFrom(view);
     return view;
+}
+
+- (void)addItem:(NSView *)view {
+    [self addSubview:view positioned:_overlay ? NSWindowBelow : NSWindowAbove relativeTo:_overlay];
 }
 
 - (void)showArrangement {
     if (!_model) return;
+    if (_overlay && _overlay.editor.id() != _model->arrangement().id) {
+        [self endEditing];
+        return;
+    }
     for (const Shown &shown : _shown) [shown.view removeFromSuperview];
     [_moreButton removeFromSuperview];
     _shown.clear();
     eachItem(_model->arrangement(), [&](const Item &item) {
         NSView *view = [self viewFor:item];
-        if (view) [self addSubview:view];
+        if (view) [self addItem:view];
         _shown.push_back({.item = item, .view = view});
     });
     _moreButton.hidden = YES;
-    [self addSubview:_moreButton];
+    _moreButton.refusesFirstResponder = _overlay != nil;
+    [self addItem:_moreButton];
     [self showItems];
     [self showVolume];
     [self showCover];
@@ -169,6 +190,7 @@ struct Shown {
     }
     _moreButton.hidden = !solved.overflowButton;
     if (solved.overflowButton) _moreButton.frame = [_moreButton frameForAlignmentRect:jl::cg(*solved.overflowButton)];
+    [_overlay showPlaces:solved];
     _overflow = std::move(solved.overflow);
 }
 
@@ -185,6 +207,36 @@ struct Shown {
 - (void)viewDidChangeBackingProperties {
     [super viewDidChangeBackingProperties];
     self.needsLayout = YES;
+}
+
+#pragma mark - Editing
+
+- (void)beginEditing:(std::shared_ptr<ArrangementEditor>)editor {
+    [self endEditing];
+    if (!_model) return;
+    __weak PlaybackControlsPanelView *weakSelf = self;
+    _overlay = [[PlaybackControlsEditOverlay alloc] initWithEditor:std::move(editor) onEnd:^{ [weakSelf endEditing]; }];
+    _overlay.frame = self.bounds;
+    _overlay.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [self addSubview:_overlay];
+    [self showArrangement];  // with views that take no keys
+    [self.window makeFirstResponder:_overlay];
+}
+
+- (void)endEditing {
+    if (!_overlay) return;
+    [_overlay removeFromSuperview];
+    _overlay = nil;
+    [self showArrangement];
+    if (self.onEditingEnded) self.onEditingEnded();
+}
+
+- (NSArray *)accessibilityChildren {
+    return _overlay ? @[ _overlay ] : [super accessibilityChildren];
+}
+
+- (id)accessibilityHitTest:(NSPoint)point {
+    return _overlay ? [_overlay accessibilityHitTest:point] : [super accessibilityHitTest:point];
 }
 
 #pragma mark - Actions

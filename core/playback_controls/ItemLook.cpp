@@ -57,6 +57,19 @@ ItemLook notAvailable(const std::string& symbol, const std::string& label, const
 }
 }
 
+std::string titleOf(const Item& item) {
+    switch (item.type) {
+        case ItemType::PlayPause: return "Play/Pause";
+        case ItemType::Text: return "Text";
+        case ItemType::Art: return "Cover";
+        case ItemType::Space: return item.flexible ? "Flexible Space" : "Space";
+        case ItemType::Divider: return "Divider";
+        case ItemType::Group: return "Group";
+        case ItemType::Unknown: return "Not available";
+        default: return lookOf(item, {}).label;
+    }
+}
+
 std::string timeFormat(const Item& item) {
     switch (item.show) {
         case TimeShown::Elapsed: return "%playback_time%";

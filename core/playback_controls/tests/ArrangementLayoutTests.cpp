@@ -558,6 +558,24 @@ TEST(dropsInGroupsBlocksAndEmptyRows) {
     CHECK_EQ(dropAt(nothing, none, {150, 10})->zone, Zone::Centre);
 }
 
+TEST(dropsOnItems) {
+    // 1 art; 2 group of 3 stop and 4 next, 5 play, 6 space, 7 text
+    const Arrangement a = Build{.lead = {Item(Art)}, .rows = {{{{group({Item(Stop), Item(Next)}), Item(PlayPause), wide(Space, 40), Item(Text)}, {}, {}}}}}.make();
+    const Solved s = solved(a, {400, 28});
+    const auto on = [&](ItemId id, double fromMiddle) { const Point c = at(s, id).centre(); return groupAt(a, s, {c.x + fromMiddle, c.y}); };
+    CHECK(on(5, 0) == ItemId{5} && on(5, 6.9) == ItemId{5} && on(5, -6.9) == ItemId{5});
+    CHECK(!on(5, 7) && !on(5, -7));
+    CHECK(on(1, 0) == ItemId{1});
+    CHECK(on(7, 11) == ItemId{7} && !on(7, 13));                   // a wide one
+    CHECK(!on(3, 0) && !on(6, 0));
+    CHECK(!groupAt(a, s, {at(s, 5).centre().x, 40}));
+
+    const auto beside = [&](double x) { return dropAt(a, s, {x, 14}, false); };
+    CHECK(beside(at(s, 3).centre().x) && !beside(at(s, 3).centre().x)->group);
+    CHECK_EQ(beside(at(s, 3).centre().x)->index, 0u);
+    CHECK_EQ(beside(at(s, 4).centre().x)->index, 1u);
+}
+
 TEST(measures) {
     CHECK_EQ(measureOf(Item(Time), {20, 14}).minimum, 20.0);
     CHECK_EQ(measureOf(Item(Time), {90, 14}).minimum, 30.0);

@@ -19,6 +19,7 @@ constexpr double kOverflowSize = 28;                           // of the "..." b
 constexpr double kGroupPaddingX = 4, kGroupPaddingY = 2;       // with a background
 constexpr double kLeastTargetWidth = 24, kBlockTargetWidth = 8;   // of an empty zone and an empty block, for a drop
 constexpr double kDropLineWidth = 3;
+constexpr double kMostGroupTarget = 24;                       // of an item's middle, which is half of it or this
 
 struct Measure {
     double minimum = 0, natural = 0, height = 0;               // widths. Only times and volumes shrink from natural to minimum
@@ -48,7 +49,11 @@ Solved solve(const Arrangement& a, const std::function<Measure(const Item&)>& me
 
 // Before which item of a zone, or of a group in it, and where to draw the line. The row means nothing for Lead and Trail.
 struct DropPlace { std::size_t row = 0; Zone zone = Zone::Left; std::size_t index = 0; std::optional<ItemId> group; Rect line; };
-// The nearest place, also for a point outside the panel. Nothing if no row is shown.
-std::optional<DropPlace> dropAt(const Arrangement& a, const Solved& solved, Point p);
+// The nearest place, also for a point outside the panel. Nothing if no row is shown. For a group say no to intoGroups: they
+// don't nest, and it goes beside the group that is there.
+std::optional<DropPlace> dropAt(const Arrangement& a, const Solved& solved, Point p, bool intoGroups = true);
+// The item whose middle the point is in, for a drop that makes a group of both. Not one that is in a group, which has places
+// of its own, and no group, space or divider.
+std::optional<ItemId> groupAt(const Arrangement& a, const Solved& solved, Point p);
 
 JL_COMPONENT_END

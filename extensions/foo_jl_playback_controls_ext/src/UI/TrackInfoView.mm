@@ -231,7 +231,7 @@ namespace track_info = jl::playback_controls::track_info;
 #pragma mark - Keyboard and accessibility, as a button has them
 
 - (BOOL)acceptsFirstResponder {
-    return self.enabled && NSApp.fullKeyboardAccessEnabled;
+    return self.enabled && !self.refusesFirstResponder && NSApp.fullKeyboardAccessEnabled;
 }
 
 - (void)keyDown:(NSEvent *)event {

@@ -229,6 +229,18 @@ TEST(menuCommands) {
     CHECK_EQ(look({.available = true}).tooltip, "Console");
 }
 
+TEST(titles) {
+    for (int t = 0; t <= static_cast<int>(ItemType::Unknown); t++) CHECK(!titleOf(Item(static_cast<ItemType>(t))).empty());
+    CHECK_EQ(titleOf(Item(ItemType::PlayPause)), "Play/Pause");
+    CHECK_EQ(titleOf(Item(ItemType::Next)), "Next");
+    CHECK_EQ(titleOf(Item(ItemType::Unknown)), "Not available");
+    Item space(ItemType::Space), command(ItemType::Command);
+    space.flexible = true;
+    CHECK_EQ(titleOf(space), "Flexible Space");
+    command.path = "View/Console";
+    CHECK_EQ(titleOf(command), "Console");
+}
+
 TEST(iconSizes) {
     const auto of = [](ItemType type, ItemSize size) { Item i(type); i.size = size; return iconSize(i); };
     CHECK_EQ(of(ItemType::Next, ItemSize::Medium), 14.0);

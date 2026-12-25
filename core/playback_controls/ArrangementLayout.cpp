@@ -573,7 +573,7 @@ Solved solve(const Arrangement& a, const std::function<Measure(const Item&)>& me
     return Solver(a, measure, view, scale).solve();
 }
 
-std::optional<DropPlace> dropAt(const Arrangement& a, const Solved& solved, Point p) {
+std::optional<DropPlace> dropAt(const Arrangement& a, const Solved& solved, Point p, bool intoGroups) {
     const std::size_t rows = std::min(a.rows.size(), solved.zones.size());
     const auto rowRect = [&](std::size_t r) { return solved.zones[r][0]; };
     std::optional<std::size_t> row;
@@ -617,7 +617,7 @@ std::optional<DropPlace> dropAt(const Arrangement& a, const Solved& solved, Poin
     const double emptyX = place.zone == Zone::Left || place.zone == Zone::Lead ? target.x
         : place.zone == Zone::Centre ? target.centre().x - kDropLineWidth / 2 : target.right() - kDropLineWidth;
     for (const Item& i : *items) {
-        const Rect* frame = i.type == ItemType::Group ? frameOf(solved, i.id) : nullptr;
+        const Rect* frame = intoGroups && i.type == ItemType::Group ? frameOf(solved, i.id) : nullptr;
         const double edge = frame ? std::min(6.0, frame->w / 4) : 0;   // outside it a drop goes beside the group
         if (!frame || p.x < frame->x + edge || p.x >= frame->right() - edge) continue;
         place.group = i.id;
@@ -626,6 +626,22 @@ std::optional<DropPlace> dropAt(const Arrangement& a, const Solved& solved, Poin
     }
     dropIn(*items, solved, p.x, target, emptyX, place);
     return place;
+}
+
+std::optional<ItemId> groupAt(const Arrangement& a, const Solved& solved, Point p) {
+    std::optional<ItemId> found;
+    const auto look = [&](const Items& items) {
+        for (const Item& i : items) {
+            if (i.type == ItemType::Group || i.type == ItemType::Space || i.type == ItemType::Divider) continue;
+            const Rect* frame = frameOf(solved, i.id);
+            if (!frame || distance(p.y, frame->y, frame->bottom()) > 0) continue;
+            if (std::abs(p.x - frame->centre().x) < std::min(frame->w / 2, kMostGroupTarget) / 2) found = i.id;
+        }
+    };
+    look(a.lead);
+    for (const Row& row : a.rows) for (const Items& zone : row.zones) look(zone);
+    look(a.trail);
+    return found;
 }
 
 JL_COMPONENT_END

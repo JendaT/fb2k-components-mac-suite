@@ -12,6 +12,7 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
+#include "playback_controls/ArrangementEditor.h"
 #include "playback_controls/PanelModel.h"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -27,6 +28,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 // What the view can't do itself: MenuSaveAsNew, MenuSeparate and MenuSettings of core's ArrangementMenu.h
 @property (nonatomic, copy, nullable) void (^onMenuCommand)(int command);
+
+// The items can be picked and moved and don't work until that ends: by Return or Escape, endEditing, clearModel, or because
+// the panel has another arrangement. The editor is for the arrangement that the panel shows, and for its key.
+- (void)beginEditing:(std::shared_ptr<jl::playback_controls::ArrangementEditor>)editor;
+- (void)endEditing;
+@property (nonatomic, copy, nullable) void (^onEditingEnded)(void);
 
 - (void)showArrangement;
 - (void)showItems;

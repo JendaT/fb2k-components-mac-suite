@@ -18,6 +18,7 @@ struct ItemLook {
 };
 ItemLook lookOf(const Item& item, const ControlsState& state);
 
+std::string titleOf(const Item& item);                         // of any item, whatever the player does, for the editor
 std::string timeFormat(const Item& item);                      // the title format that a Time shows
 double iconSize(const Item& item);                             // of the symbol, in points. Not for a disc
 
