@@ -8,6 +8,7 @@
 #include "plorg/TraktorSync.h"
 
 #include "common/Json.h"
+#include "common/Text.h"
 #include "plorg/Folding.h"
 
 #include <algorithm>
@@ -64,7 +65,7 @@ bool isWritable(const std::string &s) {
         if ((unsigned char)c < 0x20) return false;
     }
     if (s.find("\xEF\xBF\xBE") != std::string::npos || s.find("\xEF\xBF\xBF") != std::string::npos) return false;
-    return decodedText(s).has_value();
+    return text::decodeLikeNSString(s).has_value();
 }
 
 // A tag as Traktor can store it.
@@ -484,20 +485,20 @@ bool readString(const Json &object, const char *key, std::string &out) {
     if (!value) return true;
     const std::string *s = value->asString();
     if (!s) return false;
-    out = decodedText(*s).value_or(*s);
+    out = text::decodeLikeNSString(*s).value_or(*s);
     out.resize(std::min(out.size(), out.find('\0')));
     return true;
 }
 
 Json jsonString(const std::string &s) {
-    return Json::string(decodedText(s).value_or(std::string()));
+    return Json::string(text::decodeLikeNSString(s).value_or(std::string()));
 }
 
 } // namespace
 
 bool rulesFromJSON(const std::string &json, std::vector<FolderRule> &rules) {
     rules.clear();
-    const Result<Json> parsed = parseJson(decodedText(json).value_or(json));
+    const Result<Json> parsed = parseJson(text::decodeLikeNSString(json).value_or(json));
     const Json::Array *list = parsed ? parsed.value().asArray() : nullptr;
     if (!list) return false;
     std::vector<FolderRule> out;

@@ -5,13 +5,13 @@
 
 #include "plorg/PlorgSettings.h"
 
-#include "plorg/Folding.h"
+#include "common/Text.h"
 
 JL_COMPONENT_BEGIN(plorg)
 
 std::string textSetting(SettingsStore &store, const std::string &key, const std::string &fallback) {
     std::string stored = store.getString(key, "");
-    return stored.empty() || !decodedText(stored) ? fallback : stored;
+    return stored.empty() || !text::decodeLikeNSString(stored) ? fallback : stored;
 }
 
 bool mirrorEnabled(SettingsStore &store) {

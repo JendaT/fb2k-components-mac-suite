@@ -6,7 +6,7 @@
 #include "plorg/PlaylistTree.h"
 
 #include "common/Json.h"
-#include "plorg/Folding.h"
+#include "common/Text.h"
 #include "plorg/PathCodec.h"
 #include "plorg/PlainSearch.h"
 #include "plorg/PlorgSettings.h"
@@ -258,7 +258,7 @@ int64_t PlaylistTree::repair(Nodes nodes) {
 // --- foobar2000's playlists
 
 std::optional<std::string> PlaylistTree::playlistName(size_t index) const {
-    std::optional<std::string> name = decodedText(services_.playlists->name(index));
+    std::optional<std::string> name = text::decodeLikeNSString(services_.playlists->name(index));
     return name && !name->empty() ? name : std::nullopt;
 }
 
@@ -357,7 +357,7 @@ bool PlaylistTree::parse(std::string_view text) {
 
 void PlaylistTree::load() {
     std::optional<std::string> text = services_.file->load();
-    if (text) text = decodedText(*text);
+    if (text) text = text::decodeLikeNSString(*text);
     if (text && parse(*text)) {
         log("Loaded tree from " + services_.file->path());
         relocateEncodedNodes();
