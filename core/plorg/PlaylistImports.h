@@ -1,0 +1,77 @@
+//
+//  PlaylistImports.h
+//  foo_plorg
+//
+//  Playlists from elsewhere, put into the tree and made in foobar2000: an
+//  exported tree, other players, the old foo_plorg, and foobar2000's own ones
+//  that the tree lacks. While one runs the view must not read the tree, and it
+//  shows it again afterwards. Each saves the tree.
+//
+
+#pragma once
+
+#include "plorg/OldOrganizer.h"
+#include "plorg/Organizer.h"
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+JL_COMPONENT_BEGIN(plorg)
+
+struct FoundPlaylist {
+    std::string name;
+    std::string folder;  // "Folder/Subfolder", empty: none
+    std::vector<std::string> tracks;
+};
+
+class PlaylistImports {
+public:
+    explicit PlaylistImports(Organizer &o) : o_(o) {}
+
+    // A folder takes them itself; a playlist hands them to the folder it is in.
+    static PlaylistNode *folderFor(const NodePtr &selected);
+
+    // Into the selected folder, behind the selected playlist, or at the end. The
+    // tracks aren't in the file. False: nothing changed.
+    bool importTree(const std::string &file, const NodePtr &selected);
+
+    // foobar2000's playlists that the tree lacks, at its end.
+    void addMissing();
+
+    void importStrawberry(const std::vector<FoundPlaylist> &found, PlaylistNode *folder);
+
+    // folder: DeaDBeeF's. False: it isn't there, and the user is told.
+    bool importDeadbeef(const std::string &folder, PlaylistNode *into);
+
+    // One of a player that has no folders. Left out if foobar2000 has one of the
+    // name. The tracks are only asked for when they are needed.
+    struct Count {
+        int64_t playlists = 0, tracks = 0;
+    };
+    void addPlain(const std::string &name, const std::function<std::vector<std::string>()> &tracks, PlaylistNode *folder, Count &count);
+
+    // theme: the file. playlists: the playlists-v2.0 folder beside it. The user is
+    // told at the end how many tracks were missing.
+    void importOldOrganizer(const std::string &theme, const std::string &playlists, const FolderMapping &mapping, PlaylistNode *folder);
+
+private:
+    struct Summary {
+        int64_t playlists = 0, added = 0, found = 0, missing = 0;
+        std::map<std::string, int64_t> missingIn;
+        std::string text() const;
+    };
+    void add(const NodePtr &node, PlaylistNode *folder);
+    PlaylistNode *folderAt(std::string_view path, PlaylistNode *base);
+    std::string uniqueName(const std::string &name) const;
+    std::map<std::string, std::string> idsByName(const std::string &playlists) const;
+    int64_t importOldTree(ByteView theme, const std::string &playlists, const FolderMapping &mapping, PlaylistNode *folder, Summary &summary);
+    int64_t addOldTracks(const std::string &file, size_t index, const std::string &name, const FolderMapping &mapping, Summary &summary);
+    void tell(const Summary &summary) const;
+
+    Organizer &o_;
+};
+
+JL_COMPONENT_END

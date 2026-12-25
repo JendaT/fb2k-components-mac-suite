@@ -21,27 +21,6 @@ using Kind = PlaylistNode::Kind;
 
 constexpr std::string_view kFolder = "- folder:", kPlaylist = "- playlist:", kFormat = "node_format:";
 
-// Foundation's line ends, each one by itself: "\r\n" makes an empty line, which
-// is skipped.
-std::vector<std::string_view> lines(std::string_view s) {
-    std::vector<std::string_view> out;
-    size_t start = 0;
-    for (size_t i = 0; i < s.size();) {
-        const std::string_view rest = s.substr(i);
-        size_t length = 0;
-        if (rest[0] >= '\n' && rest[0] <= '\r') length = 1;
-        else if (rest.starts_with("\u0085")) length = 2;
-        else if (rest.starts_with("\u2028") || rest.starts_with("\u2029")) length = 3;
-        if (length > 0) {
-            out.push_back(s.substr(start, i - start));
-            start = i + length;
-        }
-        i += length > 0 ? length : 1;
-    }
-    out.push_back(s.substr(start));
-    return out;
-}
-
 std::string_view trimmed(std::string_view s) {
     return text::trim(s, text::TrimSet::Whitespace);
 }
@@ -119,7 +98,7 @@ TreeFileContent parseTreeFile(std::string_view text, const MakeNode &make) {
     TreeFileContent out;
     OpenFolders open;
     bool inTree = false;
-    for (const std::string_view raw : lines(text)) {
+    for (const std::string_view raw : splitLines(text)) {
         const auto line = parsedLine(raw);
         if (!line) continue;
         if (line->text.starts_with(kFormat)) {
@@ -142,7 +121,7 @@ Nodes parseNodeList(std::string_view text, const MakeNode &make) {
     Nodes roots;
     OpenFolders open;
     bool inTree = false;
-    for (const std::string_view raw : lines(text)) {
+    for (const std::string_view raw : splitLines(text)) {
         const auto line = parsedLine(raw);
         if (!line) continue;
         if (line->text.starts_with("tree:")) {
