@@ -9,7 +9,9 @@
 #pragma once
 
 #include "scrobble/LastFmConstants.h"
+#ifndef LASTFM_API_KEY   // tests bring their own
 #include "SecretConfig.h"
+#endif
 
 JL_COMPONENT_BEGIN(scrobble)
 namespace LastFm {

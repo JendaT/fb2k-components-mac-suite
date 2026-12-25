@@ -23,7 +23,8 @@ mac_test() {
     local program="$1" test_file="$2"
     shift 2
     core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
-        -DJL_OBJC_PREFIX=foo_jl_scrobble "-DJL_FIXTURES=\"$PROJECT_DIR/Tests/fixtures\"" \
+        -DJL_OBJC_PREFIX=foo_jl_scrobble "-DJL_FIXTURES=\"${TEST_FIXTURES:-$PROJECT_DIR/Tests/fixtures}\"" \
+        ${SCENARIO_FLAGS[@]+"${SCENARIO_FLAGS[@]}"} \
         "$PROJECT_DIR/Tests/$test_file" "${@/#/$PROJECT_DIR/src/}" "$CORE_ROOT/shared/mac/MacBridge.mm" \
         -framework AppKit \
         -o "$TEST_BUILD_DIR/$program"
@@ -46,12 +47,21 @@ mac_test scrobble_cache_tests ScrobbleCacheTests.mm \
 echo "==> Compiling unit tests (Streak cache)..."
 mac_test streak_cache_tests StreakCacheFacadeTests.mm Core/ScrobbleStreakCache.mm
 
+echo "==> Compiling unit tests (Scenarios)..."
+SCENARIO_FLAGS=(-I "$PROJECT_DIR/Tests/stub" -Ddispatch_after=scenario_dispatch_after -Ddispatch_time=scenario_dispatch_time \
+    -DLASTFM_API_KEY='"testkey"' -DLASTFM_API_SECRET='"testsecret"')
+TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test scenario_tests ScenarioTests.mm \
+    Core/{RecentTrack,TopAlbum,ScrobbleTrack,ScrobbleNotifications}.mm \
+    LastFm/{LastFmAuth,LastFmClient,LastFmSession}.mm \
+    Services/{ScrobbleCache,ScrobbleService}.mm Integration/PlaybackCallbacks.mm
+
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/model_facade_tests"
 "$TEST_BUILD_DIR/local_midnight_tests"
 "$TEST_BUILD_DIR/track_archive_tests"
 "$TEST_BUILD_DIR/scrobble_cache_tests"
 "$TEST_BUILD_DIR/streak_cache_tests"
+"$TEST_BUILD_DIR/scenario_tests"
 
 core_tests_build
 core_tests_run
