@@ -710,13 +710,18 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
     [_guide show:row->item notes:[flow notesFor:row] update:row->state == SuiteState::UpdateAvailable
           reader:[flow reader] repository:kSuiteRepository];
     // After the click is done: update replaces the button being clicked
-    dispatch_async(dispatch_get_main_queue(), ^{ [self update]; });
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self update];
+        // Else the focus lands on the link, with a ring; here the arrow keys scroll
+        [self.view.window makeFirstResponder:self->_guide.text];
+    });
 }
 
 - (void)backClicked:(id)sender {
     [_guide stop];
     _shown.clear();
     [self update];
+    [self.view.window makeFirstResponder:nil];
 }
 
 - (void)linkClicked:(id)sender {

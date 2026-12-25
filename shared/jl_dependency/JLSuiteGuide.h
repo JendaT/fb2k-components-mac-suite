@@ -157,12 +157,15 @@ void guideDraw(NSMutableAttributedString *out, const std::vector<jl_dep::MdBlock
                 NSMutableParagraphStyle *style = guideStyle(0, 0);
                 NSTextBlock *box = [[NSTextBlock alloc] init];
                 box.backgroundColor = [NSColor quaternaryLabelColor];
+                // Without a width of its own the box can be laid out one letter wide
+                [box setContentWidth:width - 14 type:NSTextBlockAbsoluteValueType];
                 [box setWidth:7 type:NSTextBlockAbsoluteValueType forLayer:NSTextBlockPadding];
                 [box setWidth:8 type:NSTextBlockAbsoluteValueType forLayer:NSTextBlockMargin edge:NSRectEdgeMaxY];
                 style.textBlocks = @[ box ];
                 jl_dep::MdRun code;
                 code.code = true;
                 code.text = b.code;
+                while (!code.text.empty() && code.text.back() == '\n') code.text.pop_back();
                 guideAppend(out, { code }, kGuideFont, false, style);
                 guideEnd(out, style);
                 break;
@@ -233,6 +236,7 @@ NSImage *guideImage(NSData *data, CGFloat width) {
 @interface JLSuiteGuide : NSObject <NSTextViewDelegate>
 @property (nonatomic, readonly) NSScrollView *view;
 @property (nonatomic, readonly) BOOL loading;
+@property (nonatomic, readonly) NSTextView *text;
 @property (nonatomic, copy) void (^changed)(void);
 - (instancetype)initWithWidth:(CGFloat)width;
 // `reader` is used for this page alone, and cancelled with it
