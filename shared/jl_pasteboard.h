@@ -40,7 +40,8 @@
 //    inline functions into one, which would mix versions. SimPlaylist's run_tests.sh suite shared_versions
 //    (Scripts/check_shared_versions.sh) loads two builds of this header with different versions into one process and
 //    checks each keeps its own (p7-design K16).
-//    The core's part is in the namespace jl, which is hidden too.
+//    The core's part is in the namespace jl, which is hidden too: shared/mac/tests/SharedVersionsTests.cpp does the same
+//    for it.
 //  - No mutable inline variable, no static member and no Objective-C class.
 //  - A change that alters behaviour, here or in core/common/DragEntities.h, bumps kPasteboardVersion; one that changes
 //    a layout or a signature also bumps the inline namespace (v1 -> v2). A change to what a key means takes a new type

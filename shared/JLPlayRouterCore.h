@@ -7,7 +7,9 @@
 //
 //  The version is here, not there: SimPlaylist's Scripts/check_shared_versions.sh builds two copies of this file that
 //  differ in it, and loads both into one process. That needs its line as it is, one inline function that uses it, and
-//  the two visibility pragmas (D218). A change in core/common/PlayRouterCore.h that alters behaviour bumps it.
+//  the two visibility pragmas (D218). It sees this file only. That two components' copies of core/common keep to their
+//  own code as well is checked by shared/mac/tests/SharedVersionsTests.cpp, and on a built component by
+//  shared/scripts/check_services.sh. A change in core/common/PlayRouterCore.h that alters behaviour bumps the version.
 //
 
 #pragma once
