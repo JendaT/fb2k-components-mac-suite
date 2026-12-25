@@ -6,6 +6,8 @@
 //
 
 #import "../src/Core/ArtistGalleryData.h"
+#import "../src/Core/GalleryArchive.h"
+#import "Bridge.h"
 
 using jl::biography::ArtistGallery, jl::biography::ArtistImageType, jl::biography::BiographySource;
 
@@ -33,23 +35,16 @@ static ArtistGallery expected() {
     return g;
 }
 
-/// As ArtistImageCache reads its files.
-static ArtistGalleryData *decoded(NSData *data) {
-    NSKeyedUnarchiver *unarchiver = [[NSKeyedUnarchiver alloc] initForReadingFromData:data error:nil];
-    unarchiver.requiresSecureCoding = YES;
-    return [unarchiver decodeObjectOfClass:[ArtistGalleryData class] forKey:NSKeyedArchiveRootObjectKey];
+static std::optional<ArtistGallery> decoded(NSData *data) { return jl::biography::galleryArchive().read(jl::bytes(data)); }
+static NSData *encoded(const ArtistGallery &gallery) {
+    const jl::Bytes file = jl::biography::galleryArchive().write(gallery);
+    return [NSData dataWithBytes:file.data() length:file.size()];
 }
 
-static NSData *encoded(ArtistGalleryData *gallery) {
-    NSKeyedArchiver *archiver = [[NSKeyedArchiver alloc] initRequiringSecureCoding:YES];
-    [archiver encodeObject:gallery forKey:NSKeyedArchiveRootObjectKey];
-    return archiver.encodedData;
-}
-
-static void compare(ArtistGalleryData *data, NSString *what) {
-    check(data != nil, what);
-    if (!data) return;
-    const ArtistGallery &got = data.core, want = expected();
+static void compare(const std::optional<ArtistGallery> &found, NSString *what) {
+    check(found.has_value(), what);
+    if (!found) return;
+    const ArtistGallery &got = *found, want = expected();
     check(got.artistName == want.artistName, [what stringByAppendingString:@": name"]);
     check(got.mbid == want.mbid, [what stringByAppendingString:@": id"]);
     check(got.images.size() == want.images.size(), [what stringByAppendingString:@": number of images"]);
@@ -69,8 +64,8 @@ int main() {
         NSData *old = [NSData dataWithContentsOfFile:@JL_FIXTURES "/gallery.plist"];
         ArtistGalleryData *mine = [[ArtistGalleryData alloc] initWithCore:expected()];
         compare(decoded(old), @"a file of 1.1.0");
-        compare(decoded(encoded(mine)), @"a file of today");
-        check(old && [contents(encoded(mine)) isEqual:contents(old)], @"both are written alike");
+        compare(decoded(encoded(expected())), @"a file of today");
+        check(old && [contents(encoded(expected())) isEqual:contents(old)], @"both are written alike");
 
         check(mine.imageCount == 3 && !mine.isEmpty && [mine.artistName isEqual:@"Ørjan Sånn"], @"properties");
         check([mine.images[0].url.absoluteString isEqual:@"https://img.example/%C3%BC%201.jpg"], @"address of an image");
@@ -80,7 +75,12 @@ int main() {
 
         ArtistGallery twice = expected();
         twice.images.push_back(twice.images[0]);
-        check(decoded(encoded([[ArtistGalleryData alloc] initWithCore:twice])).imageCount == 3, @"an image that a file has twice is read once");
+        check(decoded(encoded(twice))->images.size() == 3, @"an image that a file has twice is read once");
+
+        check(!decoded([NSData data]) && !decoded([@"damaged" dataUsingEncoding:NSUTF8StringEncoding]), @"no archive");
+        check(!decoded([old subdataWithRange:NSMakeRange(0, old.length / 2)]), @"half an archive");
+        NSData *other = [NSKeyedArchiver archivedDataWithRootObject:@"text" requiringSecureCoding:YES error:nil];
+        check(other && !decoded(other), @"an archive of something else");
 
         printf("%s: %d checks, %d failures\n", g_failures == 0 ? "TESTS PASSED" : "TESTS FAILED", g_checks, g_failures);
         return g_failures == 0 ? 0 : 1;

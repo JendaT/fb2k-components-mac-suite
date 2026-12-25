@@ -8,7 +8,7 @@
 #import "ArtistGalleryCoordinator.h"
 #import "ArtistImage.h"
 #import "ArtistGalleryData.h"
-#import "ArtistImageCache.h"
+#import "BiographyServices.h"
 #import "BiographyRequest.h"
 #import "../API/BiographySources.h"
 #import "Bridge.h"
@@ -66,8 +66,9 @@ using jl::biography::artistSources, jl::biography::GalleryFetch;
     GALLERY_LOG(@"Fetching for %@ (mbid: %@, fallback: %@)", artistName, mbid ?: @"nil", fallbackImageURL ? @"yes" : @"no");
 
     // Check cache first
-    ArtistGalleryData *cached = [[ArtistImageCache shared] cachedGalleryDataForArtist:artistName];
-    if (cached && !cached.isEmpty) {
+    const auto kept = jl::biography::galleryCache()->find(jl::str(artistName));
+    if (kept && !kept->images.empty()) {
+        ArtistGalleryData *cached = [[ArtistGalleryData alloc] initWithCore:*kept];
         GALLERY_LOG(@"Using cached gallery data (%lu images)", (unsigned long)cached.imageCount);
         self.galleryData = cached;
         [self notifyDelegateWithImages:cached.images];
@@ -162,11 +163,6 @@ using jl::biography::artistSources, jl::biography::GalleryFetch;
     }
 }
 
-- (void)clearAllCaches {
-    [[ArtistImageCache shared] clearAllCaches];
-    self.galleryData = nil;
-}
-
 #pragma mark - Private
 
 - (void)finishFetchWithState:(const GalleryFetch &)state {
@@ -187,7 +183,7 @@ using jl::biography::artistSources, jl::biography::GalleryFetch;
 
     // Cache if we got any images
     if (!data.isEmpty) {
-        [[ArtistImageCache shared] cacheGalleryData:data];
+        jl::biography::galleryCache()->keep(data.core);
     }
 
     // Notify delegate

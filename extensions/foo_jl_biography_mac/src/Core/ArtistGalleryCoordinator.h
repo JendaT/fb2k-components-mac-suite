@@ -72,9 +72,6 @@ NS_ASSUME_NONNULL_BEGIN
 /// Clear cache for current artist
 - (void)clearCache;
 
-/// Clear all cached gallery data
-- (void)clearAllCaches;
-
 @end
 
 NS_ASSUME_NONNULL_END

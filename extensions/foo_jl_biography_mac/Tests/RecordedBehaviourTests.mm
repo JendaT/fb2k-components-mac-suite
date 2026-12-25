@@ -14,9 +14,9 @@
 #import <sqlite3.h>
 #import "../src/API/BiographySources.h"
 #import "../src/API/SecretConfig.h"
-#import "../src/Core/BiographyCache.h"
 #import "../src/Core/BiographyData.h"
 #import "../src/Core/BiographyFetcher.h"
+#import "../src/Core/BiographyServices.h"
 #import "Bridge.h"
 #import "LocalNetwork.h"
 #include "biography/BiographyText.h"
@@ -119,7 +119,7 @@ static NSDictionary *described(const jl::biography::Biography &b) {
 
 static std::optional<std::string> url(NSString *text) { return jl::optStr(text ? [NSURL URLWithString:text].absoluteString : nil); }
 
-static BiographyData *dataFrom(NSDictionary *in) {
+static jl::biography::Biography biographyFrom(NSDictionary *in) {
     jl::biography::Biography b{.artistName = jl::str(in[@"name"])};
     b.mbid = jl::optStr(in[@"mbid"]);
     b.biography = jl::optStr(in[@"biography"]);
@@ -138,7 +138,7 @@ static BiographyData *dataFrom(NSDictionary *in) {
         b.similar.emplace();
         for (NSDictionary *s in in[@"similar"]) b.similar->push_back({jl::str(s[@"name"]), url(s[@"thumbnail"]), jl::optStr(s[@"mbid"])});
     }
-    return [[BiographyData alloc] initWithCore:std::move(b)];
+    return b;
 }
 
 #pragma mark - Requests
@@ -257,9 +257,8 @@ static NSArray<NSString *> *rows(NSString *path, const char *sql) {
 }
 
 static void writeRows(NSArray<NSDictionary *> *stored) {
-    BiographyCache *cache = [[BiographyCache alloc] init];
-    for (NSDictionary *s in stored) [cache cacheBiography:dataFrom(s[@"in"]) forArtist:s[@"artist"]];
-    [cache fetchCachedBiographyForArtist:@"waits for the queue"];
+    const auto store = jl::biography::makeBiographyStore();        // writes all before it is gone
+    for (NSDictionary *s in stored) store->keep(biographyFrom(s[@"in"]), jl::str(s[@"artist"]));
 }
 
 static void testDatabase(BOOL record) {
@@ -296,19 +295,19 @@ static void testDatabase(BOOL record) {
     [NSFileManager.defaultManager createDirectoryAtPath:copy.stringByDeletingLastPathComponent
                             withIntermediateDirectories:YES attributes:nil error:nil];
     [NSFileManager.defaultManager copyItemAtPath:fixture(@"biography.db") toPath:copy error:nil];
-    BiographyCache *cache = [[BiographyCache alloc] init];
+    const auto store = jl::biography::makeBiographyStore();
     for (NSMutableDictionary *s in stored) {
-        BiographyData *data = [cache fetchCachedBiographyForArtist:s[@"ask"] ?: s[@"artist"]];
-        NSMutableDictionary *out = data ? [described(data.core) mutableCopy] : [NSMutableDictionary dictionary];
-        out[@"stale"] = @(data.isStale);
-        out[@"fromCache"] = data ? @(data.core.fromCache) : nil;
-        out[@"fetchedAt"] = data ? @(jl::unixSeconds(data.core.fetchedAt)) : nil;
+        const auto found = store->find(jl::str(s[@"ask"] ?: s[@"artist"]));
+        NSMutableDictionary *out = found ? [described(*found) mutableCopy] : [NSMutableDictionary dictionary];
+        out[@"stale"] = @(found && found->stale);
+        out[@"fromCache"] = found ? @(found->fromCache) : nil;
+        out[@"fetchedAt"] = found ? @(jl::unixSeconds(found->fetchedAt)) : nil;
         id plain = [NSJSONSerialization JSONObjectWithData:json(out) options:0 error:nil];
         if (record) s[@"out"] = plain;
         else check([plain isEqual:s[@"out"]], [NSString stringWithFormat:@"stored %@\n  got %@\n  expected %@", s[@"artist"],
                                                shown(plain), shown(orNull(s[@"out"]))]);
     }
-    check([cache fetchCachedBiographyForArtist:@"never stored"] == nil, @"an unknown artist has no row");
+    check(!store->find("never stored"), @"an unknown artist has no row");
     // A read more than an hour after the last one is noted, a later stamp stays.
     check(rows(copy, "SELECT 1 FROM artists WHERE last_accessed > 1700000000 AND last_accessed < 4102444800").count
               == stored.count - rows(copy, "SELECT 1 FROM artists WHERE cached_at = 4102444800").count,

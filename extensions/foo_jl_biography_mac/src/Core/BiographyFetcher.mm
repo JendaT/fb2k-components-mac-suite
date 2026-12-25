@@ -8,7 +8,7 @@
 #import "BiographyFetcher.h"
 #import "BiographyData.h"
 #import "BiographyRequest.h"
-#import "BiographyCache.h"
+#import "BiographyServices.h"
 #import "../API/BiographySources.h"
 #import "Bridge.h"
 
@@ -20,11 +20,12 @@ NSString * const BiographyFetcherErrorDomain = @"com.foobar2000.biography.fetche
 
 @property (nonatomic, strong, readwrite) dispatch_queue_t fetchQueue;
 @property (atomic, strong, readwrite, nullable) BiographyRequest *currentRequest;
-@property (nonatomic, strong) BiographyCache *cache;
 
 @end
 
-@implementation BiographyFetcher
+@implementation BiographyFetcher {
+    std::shared_ptr<jl::biography::BiographyStore> _store;
+}
 
 + (instancetype)shared {
     static BiographyFetcher *instance = nil;
@@ -42,7 +43,7 @@ NSString * const BiographyFetcherErrorDomain = @"com.foobar2000.biography.fetche
         dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(
             DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0);
         _fetchQueue = dispatch_queue_create("com.foobar2000.biography.fetcher", attr);
-        _cache = [[BiographyCache alloc] init];
+        _store = jl::biography::makeBiographyStore();
     }
     return self;
 }
@@ -79,7 +80,7 @@ NSString * const BiographyFetcherErrorDomain = @"com.foobar2000.biography.fetche
 
         // Check cache first (unless force refresh)
         if (!ignoreCache) {
-            BiographyData *cached = [self.cache fetchCachedBiographyForArtist:artistName];
+            BiographyData *cached = [self keptBiographyForArtist:artistName];
             if (cached && !cached.isStale) {
                 [self completeWithData:cached completion:completion];
                 return;
@@ -104,7 +105,7 @@ NSString * const BiographyFetcherErrorDomain = @"com.foobar2000.biography.fetche
 
             if (!found) {
                 // Try to return stale cache if available
-                BiographyData *stale = [self.cache fetchCachedBiographyForArtist:artistName];
+                BiographyData *stale = [self keptBiographyForArtist:artistName];
                 if (stale) {
                     NSLog(@"[Biography] API error, returning stale cache for %@", artistName);
                     [self completeWithData:stale completion:completion];
@@ -121,7 +122,7 @@ NSString * const BiographyFetcherErrorDomain = @"com.foobar2000.biography.fetche
             // and fall back to Wikipedia when Last.fm has no biography text
             [self enrichBiographyData:data request:request completion:^(BiographyData *enriched) {
                 // Cache the result
-                [self.cache cacheBiography:enriched forArtist:artistName];
+                self->_store->keep(enriched.core, jl::str(artistName));
 
                 // Clear current request before completing
                 if (self.currentRequest == request) {
@@ -212,7 +213,7 @@ NSString * const BiographyFetcherErrorDomain = @"com.foobar2000.biography.fetche
     if (self.isFetching) return;
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        BiographyData *cached = [self.cache fetchCachedBiographyForArtist:artistName];
+        BiographyData *cached = [self keptBiographyForArtist:artistName];
         if (cached && !cached.isStale) {
             return;
         }
@@ -221,6 +222,11 @@ NSString * const BiographyFetcherErrorDomain = @"com.foobar2000.biography.fetche
             // Silent - just populates cache
         }];
     });
+}
+
+- (BiographyData *)keptBiographyForArtist:(NSString *)artistName {
+    auto kept = _store->find(jl::str(artistName));
+    return kept ? [[BiographyData alloc] initWithCore:std::move(*kept)] : nil;
 }
 
 #pragma mark - Completion Helpers
