@@ -2,8 +2,8 @@
 //  SyncRunnerTests.cpp
 //
 //  What fb2k/tests/SyncScenarios.h, which runs on the SDK, doesn't have: a
-//  start without a session, a host that imports during the call, and a playlist
-//  that the user puts in the place of a synced one.
+//  start without a session, a host that imports during the call, and playlists
+//  of the user's that have the name of a synced one.
 //
 
 #include "ClientHarness.h"
@@ -20,6 +20,7 @@ struct FakePlaylists final : PlaylistHost {
     struct List { std::string name; std::vector<std::string> ids; bool isLocked = false; std::optional<std::string> guid = {}; };
     std::vector<List> lists;
     int removals = 0;
+    bool createsNothing = false;
 
     std::vector<LocalPlaylist> playlists() override {
         std::vector<LocalPlaylist> out;
@@ -46,7 +47,11 @@ struct FakePlaylists final : PlaylistHost {
         }
         return std::nullopt;
     }
-    std::optional<std::size_t> create(const std::string &name) override { lists.push_back({name, {}}); return lists.size() - 1; }
+    std::optional<std::size_t> create(const std::string &name) override {
+        if (createsNothing) return std::nullopt;
+        lists.push_back({name, {}});
+        return lists.size() - 1;
+    }
     bool remove(std::size_t index) override { ++removals; lists.erase(lists.begin() + static_cast<std::ptrdiff_t>(index)); return true; }
     bool rename(std::size_t index, const std::string &name) override { lists.at(index).name = name; return true; }
     void lock(std::size_t index) override { lists.at(index).isLocked = true; }
@@ -136,4 +141,30 @@ TEST(anotherPlaylistWithTheNameStays) {
     CHECK(!s.said.empty() && s.said.front().find("Remove: TIDAL » Gone") != std::string::npos);
     CHECK_EQ(s.host->removals, 0);
     CHECK(s.host->findGuid(kOther).has_value());
+}
+
+TEST(anAlbumWithoutItsPlaylistLeavesTheUsersAlone) {
+    const std::string kUsers = "33333333-3333-3333-3333-333333333333", kName = "TIDAL » Favorite Albums » Doors";
+    Setup s;
+    s.host->createsNothing = true;
+    int asked = 0;
+    s.h.http->setAnswer([&asked](const HttpRequest &request) {
+        const auto has = [&](std::string_view part) { return request.url.find(part) != std::string::npos; };
+        if (has("/albums/73/tracks")) {
+            ++asked;
+            return FakeHttp::text(200, R"({"totalNumberOfItems":1,"items":[{"id":5,"title":"E"}]})");
+        }
+        if (has("/favorites/albums")) return FakeHttp::text(200, R"({"totalNumberOfItems":1,"items":[{"item":{"id":73,"title":"Doors","numberOfTracks":1}}]})");
+        return FakeHttp::text(200, R"({"totalNumberOfItems":0,"items":[]})");
+    });
+    // The user makes an empty playlist with the album's name during the preview.
+    s.whileAsked = [&] { s.host->lists = {{kName, {}, false, kUsers}}; };
+    CHECK(!s.runner.start(SyncDirection::Pull, nullptr));
+    s.h.answerAll();
+    CHECK(!s.runner.isRunning());
+    CHECK_EQ(asked, 1);
+    CHECK_EQ(s.host->lists.size(), 1u);
+    CHECK_EQ(s.host->rowCount(0), 0u);
+    CHECK_EQ(s.said.size(), 2u);
+    CHECK_EQ(s.said.back(), "Sync error: 1 playlist import(s) or move(s) failed");
 }
