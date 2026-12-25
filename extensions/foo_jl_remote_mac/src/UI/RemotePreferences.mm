@@ -7,10 +7,21 @@
 #include "../fb2k_sdk.h"
 #include "../Integration/ComponentInfo.h"
 #include "Bridge.h"
+#include "remote/RemotePage.h"
 #include "remote/fb2k/RemoteService.h"
 #import "../../../../shared/PreferencesCommon.h"
 
 #import <CoreImage/CoreImage.h>
+
+#include <algorithm>
+
+namespace {
+
+jl::remote::RemotePage page() {
+    return {jl::remote::remoteSettings(), jl::remote::remoteServer()};
+}
+
+} // namespace
 
 // Uniquely-named flipped view (avoids ObjC runtime clashes across components)
 @interface RemoteFlippedView : NSView
@@ -59,45 +70,50 @@
 }
 
 - (void)buildUI {
+    const std::vector<jl::SettingRow> rows = jl::remote::remotePageRows("this Mac");
+    const auto row = [&rows](std::string_view id) -> const jl::SettingRow& {
+        return *std::find_if(rows.begin(), rows.end(), [id](const jl::SettingRow& r) { return r.id == id; });
+    };
     CGFloat y = 20;  // title as far from the top as foobar2000's own pages
     const CGFloat labelX = JLPrefsLeftMargin;
     const CGFloat controlX = 150;
 
-    NSTextField *title = JLCreatePreferencesTitle(@"LAN Remote");
+    NSTextField *title = JLCreatePreferencesTitle(@(jl::remote::kPreferencesPageName));
     title.frame = NSMakeRect(labelX, y, 400, 20);
     [self.view addSubview:title];
     JLAddPreferencesInfoButton(self.view, title, self, @selector(showComponentInfo:));
     y += 30;
 
     // --- Server ---
-    NSTextField *serverHeader = JLCreateSectionHeader(@"Server");
+    NSTextField *serverHeader = JLCreateSectionHeader(jl::ns(row(jl::remote::kServerHeading).label));
     serverHeader.frame = NSMakeRect(labelX, y, 200, 17);
     [self.view addSubview:serverHeader];
     y += 22;
 
-    _enabledCheckbox = [NSButton checkboxWithTitle:@"Enable remote control" target:self action:@selector(enabledChanged:)];
+    _enabledCheckbox = [NSButton checkboxWithTitle:jl::ns(row(jl::remote::kEnabledRow).label) target:self action:@selector(enabledChanged:)];
     _enabledCheckbox.frame = NSMakeRect(labelX + 10, y, 300, 20);
     [self.view addSubview:_enabledCheckbox];
     y += 28;
 
-    NSTextField *portLabel = JLCreateLabel(@"Port:");
+    const jl::SettingRow& port = row(jl::remote::kPortRow);
+    NSTextField *portLabel = JLCreateLabel(jl::ns(port.label));
     portLabel.frame = NSMakeRect(labelX + 10, y + 3, 120, 17);
     [self.view addSubview:portLabel];
     _portField = [[NSTextField alloc] initWithFrame:NSMakeRect(controlX, y, 70, 22)];
     NSNumberFormatter *formatter = [[NSNumberFormatter alloc] init];
     formatter.allowsFloats = NO;
     formatter.usesGroupingSeparator = NO;
-    formatter.minimum = @(jl::remote::kMinPort);
-    formatter.maximum = @(jl::remote::kMaxPort);
+    formatter.minimum = @((int)port.low);
+    formatter.maximum = @((int)port.high);
     _portField.formatter = formatter;
     _portField.delegate = self;
     _portField.target = self;
     _portField.action = @selector(portChanged:);
-    _portField.toolTip = @"TCP port the remote listens on (1024-65535)";
+    _portField.toolTip = jl::ns(port.help);
     [self.view addSubview:_portField];
     y += 30;
 
-    NSTextField *statusCaption = JLCreateLabel(@"Status:");
+    NSTextField *statusCaption = JLCreateLabel(jl::ns(row(jl::remote::kStatusRow).label));
     statusCaption.frame = NSMakeRect(labelX + 10, y, 120, 17);
     [self.view addSubview:statusCaption];
     _statusLabel = JLCreateLabel(@"");
@@ -107,7 +123,7 @@
     y += 34;
 
     // --- Phone ---
-    NSTextField *phoneHeader = JLCreateSectionHeader(@"Open on your phone");
+    NSTextField *phoneHeader = JLCreateSectionHeader(jl::ns(row(jl::remote::kPhoneHeading).label));
     phoneHeader.frame = NSMakeRect(labelX, y, 300, 17);
     [self.view addSubview:phoneHeader];
     y += 22;
@@ -121,47 +137,33 @@
 
     _qrView = [[NSImageView alloc] initWithFrame:NSMakeRect(labelX + 10, y, 180, 180)];
     _qrView.imageScaling = NSImageScaleProportionallyUpOrDown;
-    _qrView.toolTip = @"Scan with the phone's camera";
+    _qrView.toolTip = jl::ns(row(jl::remote::kLinksRow).help);
     [self.view addSubview:_qrView];
     y += 190;
 
-    _newCodeButton = [NSButton buttonWithTitle:@"New pairing code" target:self action:@selector(newPairingCode:)];
+    const jl::SettingRow& newCode = row(jl::remote::kNewCodeRow);
+    _newCodeButton = [NSButton buttonWithTitle:jl::ns(newCode.label) target:self action:@selector(newPairingCode:)];
     _newCodeButton.frame = NSMakeRect(labelX + 4, y, 150, 28);
     [self.view addSubview:_newCodeButton];
-    NSTextField *newCodeNote = JLCreateHelperText(@"Signs out every paired phone.");
+    NSTextField *newCodeNote = JLCreateHelperText(jl::ns(newCode.help));
     newCodeNote.frame = NSMakeRect(labelX + 162, y + 8, 270, 14);
     [self.view addSubview:newCodeNote];
     y += 36;
 
-    NSTextField *helper = JLCreateHelperText(
-        @"The phone must be on the same Wi-Fi as this Mac. Only devices on the local\n"
-        @"network can connect. In Chrome, use ⋮ > Add to Home screen for an app icon.\n"
-        @"Volume range and step size are set in the remote's own settings.");
+    NSTextField *helper = JLCreateHelperText(jl::ns(row(jl::remote::kNoteRow).label));
     helper.frame = NSMakeRect(labelX + 10, y, 420, 42);
     [self.view addSubview:helper];
 }
 
 - (void)refresh {
-    jl::remote::HttpServer& server = jl::remote::remoteServer();
-    const bool enabled = jl::remote::remoteSettings().enabled();
-
-    _enabledCheckbox.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
-    if (_portField.currentEditor == nil) _portField.integerValue = jl::remote::remoteSettings().port();
-    _portField.enabled = enabled;
-    _newCodeButton.enabled = enabled;
-    _statusLabel.stringValue = jl::ns(server.status().text);
-
-    NSArray<NSString *> *urls = server.status().listening ? jl::ns(server.links()) : @[];
-    if (urls.count > 0) {
-        _urlsLabel.stringValue = [urls componentsJoinedByString:@"\n"];
-        _qrView.image = [self qrImageForString:urls.firstObject];
-    } else if (!enabled) {
-        _urlsLabel.stringValue = @"Turn on remote control to get the link and QR code";
-        _qrView.image = nil;
-    } else {
-        _urlsLabel.stringValue = server.status().listening ? @"No local network connection found" : @"—";
-        _qrView.image = nil;
-    }
+    const jl::remote::RemotePage::State state = page().state();
+    _enabledCheckbox.state = state.enabled ? NSControlStateValueOn : NSControlStateValueOff;
+    if (_portField.currentEditor == nil) _portField.integerValue = state.port;
+    _portField.enabled = state.portEnabled;
+    _newCodeButton.enabled = state.newCodeEnabled;
+    _statusLabel.stringValue = jl::ns(state.status);
+    _urlsLabel.stringValue = jl::ns(state.links);
+    _qrView.image = state.qrCode ? [self qrImageForString:jl::ns(*state.qrCode)] : nil;
 }
 
 - (nullable NSImage *)qrImageForString:(NSString *)string {
@@ -182,26 +184,26 @@
 }
 
 - (void)enabledChanged:(id)sender {
-    jl::remote::remoteSettings().setEnabled(_enabledCheckbox.state == NSControlStateValueOn);
-    jl::remote::remoteServer().apply();
+    page().setEnabled(_enabledCheckbox.state == NSControlStateValueOn);
     [self refresh];
 }
 
 - (void)newPairingCode:(id)sender {
-    jl::remote::remoteServer().resetPairingToken();
+    page().newPairingCode();
     [self refresh];
 }
 
 - (void)portChanged:(id)sender {
-    const NSInteger port = _portField.integerValue;
-    if (port < jl::remote::kMinPort || port > jl::remote::kMaxPort) {
-        _portField.integerValue = jl::remote::remoteSettings().port();
-        return;
+    switch (page().enterPort(_portField.integerValue)) {
+        case jl::remote::RemotePage::PortEntry::Refused:
+            _portField.integerValue = jl::remote::remoteSettings().port();
+            break;
+        case jl::remote::RemotePage::PortEntry::Unchanged:
+            break;
+        case jl::remote::RemotePage::PortEntry::Stored:
+            [self refresh];
+            break;
     }
-    if (port == jl::remote::remoteSettings().port()) return;
-    jl::remote::remoteSettings().setPort((int)port);
-    jl::remote::remoteServer().apply();
-    [self refresh];
 }
 
 // Commit the port when focus leaves the field, not only on Return.

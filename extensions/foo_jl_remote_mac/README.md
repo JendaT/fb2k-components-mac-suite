@@ -84,6 +84,7 @@ core/remote/                         # Pure C++, with its tests in tests/
 ├── PlayerApi.h/cpp                  # Player routes and their JSON replies
 ├── Player.h                         # What the routes need of the player
 ├── RemoteLinks.h/cpp                # Links for the phone
+├── RemotePage.h/cpp                 # Preferences page: rows, what they show and do
 ├── RemoteSettings.h/cpp             # Config keys, defaults, port range, pairing code rule
 ├── ServerStatus.h/cpp               # Status texts
 └── fb2k/                            # The parts on the foobar2000 SDK
