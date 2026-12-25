@@ -1,13 +1,13 @@
 //
-//  IntakeAssignPropose.mm
+//  IntakeAssignPropose.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeAssignPropose.h"
+#include "intake/IntakeAssignPropose.h"
 
 #include <unordered_set>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 AssignFollowUp proposeAfterAssign(const std::vector<MutationRoot> &assigned, CliOutcome assignOutcome,
                                   const MutationOutcome &outcome, const std::vector<CliError> &errors) {
@@ -44,4 +44,4 @@ AssignFollowUp proposeAfterAssign(const std::vector<MutationRoot> &assigned, Cli
     return out;
 }
 
-} // namespace intake
+JL_COMPONENT_END

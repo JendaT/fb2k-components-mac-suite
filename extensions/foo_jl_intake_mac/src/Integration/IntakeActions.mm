@@ -26,7 +26,7 @@
 
 #include "intake/IntakeActionTable.h"
 #include "intake/IntakeActivity.h"
-#include "../Core/IntakeAssignPropose.h"
+#include "intake/IntakeAssignPropose.h"
 #include "../Core/IntakeAutoScanResult.h"
 #include "../Core/IntakeCliRunner.h"
 #include "intake/IntakeCollectionSearch.h"

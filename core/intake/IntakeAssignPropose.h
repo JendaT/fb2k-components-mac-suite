@@ -32,14 +32,15 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <string>
 #include <vector>
 
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeMutationResult.h"
-#include "IntakeNames.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 struct AssignFollowUp {
     std::vector<std::string> propose;  // ids for `propose`, naming order
@@ -53,4 +54,4 @@ struct AssignFollowUp {
 AssignFollowUp proposeAfterAssign(const std::vector<MutationRoot> &assigned, CliOutcome assignOutcome,
                                   const MutationOutcome &outcome, const std::vector<CliError> &errors);
 
-} // namespace intake
+JL_COMPONENT_END

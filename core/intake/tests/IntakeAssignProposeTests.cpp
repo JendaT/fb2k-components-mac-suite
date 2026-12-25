@@ -1,6 +1,6 @@
 //
-//  IntakeAssignProposeTests.mm
-//  foo_jl_intake_mac
+//  IntakeAssignProposeTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeAssignPropose (B13-lite): which roots a successful
 //  assign proposes next. Per status, per outcome (ok, partial, failed,
@@ -8,20 +8,16 @@
 //  through summarizeMutation on synthetic envelopes, as Integration calls
 //  it. Synthetic ids and paths only.
 //
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeAssignPropose.h"
-#include "TestHarness.h"
+#include "intake/IntakeAssignPropose.h"
+#include "intake/tests/Suite.h"
 
 #include <initializer_list>
 #include <string>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
+using jl::Json;
 
 namespace {
 
@@ -198,13 +194,10 @@ static void testThroughSummary() {
     CHECK(c.propose.empty() && c.skipped.empty(), "exit 2: nothing");
 }
 
-int main(void) {
-    @autoreleasepool {
-        testStatuses();
-        testOutcomes();
-        testErrors();
-        testOrderAndRepeats();
-        testThroughSummary();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testStatuses();
+    testOutcomes();
+    testErrors();
+    testOrderAndRepeats();
+    testThroughSummary();
 }
