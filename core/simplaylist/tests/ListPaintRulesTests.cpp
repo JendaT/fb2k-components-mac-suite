@@ -30,6 +30,9 @@ void testCells() {
     CHECK(cellTone(Presentation::Credit, false, false, false) == CellTone::Supporting, "a credit");
     CHECK(cellTone(Presentation::Duration, true, false, false) == CellTone::Supporting, "a duration");
     CHECK(cellTone(Presentation::MusicalKey, false, false, false) == CellTone::Metadata, "a key");
+    CHECK(cellTone(Presentation::Metadata, false, false, false) == CellTone::Metadata &&
+              cellTone(Presentation::Number, false, false, false) == CellTone::Metadata &&
+              cellTone(Presentation::SampleRate, false, false, false) == CellTone::Metadata, "other details");
     CHECK(cellTone(Presentation::Title, false, false, false) == CellTone::Text, "a title");
     CHECK(cellTone(Presentation::Number, false, true, true) == CellTone::Text, "the playing mark's cell, whatever it holds");
     CHECK(cellTone(Presentation::Default, false, false, true) == CellTone::Accent, "the queue's position");
@@ -38,6 +41,10 @@ void testCells() {
           "a selected row has one text colour");
     CHECK(dimmedInk(true).alpha == 0.78 && dimmedInk(false) == (Ink{Role::SecondaryText, {}, 0}), "brackets");
     CHECK(iconInk(0x11223344, true).rgba == 0x11223344, "a provider's colour");
+    CHECK(iconInk(0, true) == (Ink{Role::HighlightText, {}, 0}) && iconInk(0, false) == (Ink{Role::SecondaryText, {}, 0}), "an icon with none");
+    CHECK(cellInk(CellTone::Text, false) == Ink{} && cellInk(CellTone::Supporting, false) == (Ink{Role::Text, 0.76, 0}) &&
+              cellInk(CellTone::Metadata, false) == (Ink{Role::Text, 0.65, 0}) && cellInk(CellTone::Accent, false) == (Ink{Role::Accent, {}, 0}),
+          "the tones");
     CHECK(iconPoint(9.3, 15.6, {80, 100, 16, 22}) == (jl::Point{83, 103}), "centred in the gutter, on whole points from its corner");
     CHECK(queueAccent(columns::Kind::QueuePosition, 1, true) && !queueAccent(columns::Kind::QueuePosition, 0, true) &&
               !queueAccent(columns::Kind::QueuePosition, 1, false) && !queueAccent(columns::Kind::TitleFormat, 1, true),
@@ -45,12 +52,16 @@ void testCells() {
     CHECK(faceFont(cellFace(Presentation::Title), 1) == textFont(13, 500), "a title's font");
     CHECK(faceFont(cellFace(Presentation::SampleRate), 2) == digitFont(14), "a number's");
     CHECK(faceFont(cellFace(Presentation::Credit), 0) == textFont(12), "the rest's");
+    CHECK(albumFont(0) == textFont(12, 600) && albumFont(1) == textFont(13, 600), "a heading's");
+    CHECK_DOUBLE_EQ(cellTextHeight({.height = 16, .ascent = 12.5, .descent = 3.25, .lineHeight = 17}), 15.75, "a line is as high as its letters may be");
     CHECK(smallFont(2, 500).size == 12 && smallFont(0, 600).size == 11, "a disc's and a caption's");
 }
 
 void testText() {
     g_context = "text";
     const Rect cell{100, 10, 80, 16};
+    CHECK(cellAlign(columns::Alignment::Left) == Align::Left && cellAlign(columns::Alignment::Center) == Align::Centre &&
+              cellAlign(columns::Alignment::Right) == Align::Right, "a column's alignment");
     CHECK(is(textBox(30.2, cell, Align::Left), 100, 10, 31, 16), "whole points wide");
     CHECK(is(textBox(30.2, cell, Align::Centre), 124.5, 10, 31, 16), "centred");
     CHECK(is(textBox(30.2, cell, Align::Right), 149, 10, 31, 16), "right");
@@ -97,6 +108,16 @@ void testMarks() {
     CHECK(is(focusRing(row, true).line, 82, 45, 416, 20) && focusRing(row, true).width == 1 && focusRing(row, false).width == 2, "the focus");
     CHECK(focusInk(true).alpha == 0.55 && focusInk(false).role == Role::Highlight, "its colour");
 
+    const SelectionLook active = selectionLook(true), inactive = selectionLook(false);
+    CHECK(active.fill == Role::Highlight && active.black == 0.13 && !active.plainText, "a selection in the key window");
+    CHECK(inactive.fill == Role::InactiveHighlight && inactive.black == 0 && inactive.plainText, "in another");
+    CHECK(playingFill(false, false) == (MarkFill{MarkColour::Playing, 0.15, true}), "the playing row replaces what is below");
+    CHECK(playingFill(false, true) == (MarkFill{MarkColour::Playing, 0.15, false}), "but not album colours");
+    CHECK(playingFill(true, false) == (MarkFill{MarkColour::Playing, 0.075, true}) && !playingFill(true, true).replaces, "its echo");
+    CHECK(findFill(false) == (MarkFill{MarkColour::Find, 0.28, false}) && findFill(true) == (MarkFill{MarkColour::Find, 0.55, false}), "find's");
+    CHECK(dropFill() == (MarkFill{MarkColour::Drop, 1, true}), "the drop mark");
+    CHECK_DOUBLE_EQ(kShineAlpha, 0.22, "the line of light on a selection");
+
     // Two groups of two tracks, a header row each: rows 0 to 5.
     LayoutModel layout;
     layout.itemCount = 4;
@@ -107,6 +128,7 @@ void testMarks() {
     CHECK(!selectionJoins(layout, 1, 0, 1, false, false), "not selected");
     CHECK(!selectionJoins(layout, 2, 1, 1, true, false), "a header is between");
     CHECK(!selectionJoins(layout, 1, 0, -1, true, false), "nothing before the first track");
+    CHECK(selectionJoins(layout, 1, 0, 1, true, true) && !selectionJoins(layout, 2, 1, 2, true, true), "in an open album, only its own rows");
     CHECK(unmappedRowText(layout, 4) == "BLANK r4 g1 rIG1 gS2-4 sg0 pad0 tot6", "a diagnostic");
     CHECK(missingValuesText(12) == "NIL VALUES idx12", "another");
 }
@@ -117,6 +139,7 @@ void testCovers() {
     const CoverFinish sheen = coverFinish({10, 20, 100, 100}, 2, true), fine = coverFinish({10, 20, 100, 100}, 0, false);
     CHECK(sheen.edgeWidth == 1 && sheen.edgeAlpha == 0.27 && sheen.edgeWhite == 1 && sheen.sheenEnd->x == 46 && sheen.sheenEnd->y == 46, "glass");
     CHECK(fine.edgeWidth == 2 && fine.edgeAlpha == 0.22 && fine.edgeWhite == 0.5 && !fine.sheenEnd, "the edge alone");
+    CHECK_DOUBLE_EQ(kSheenAlpha, 0.19, "the sheen");
     CHECK(coverHasSheen(true, 90) && !coverHasSheen(true, 89) && !coverHasSheen(false, 200), "not on small ones");
     CHECK(is(glowSquare({6, 100, 64, 64}), -106, -12, 288, 288), "the glow");
     CHECK(washFade(500) == 160 && washFade(40) == 40, "the fade");
@@ -126,6 +149,7 @@ void testCovers() {
     CHECK_EQ(mask[32 * 64 + 32], 255, "white in the middle");
     CHECK_EQ(mask[32 * 64 + 48], 121, "half way out");
     CHECK_EQ(std::accumulate(mask.begin(), mask.end(), 0), 246036, "all of it, as recorded");
+    CHECK(std::string(kEmptyListText) == "Playlist is empty" && emptyListFont() == textFont(14), "the empty list");
     CHECK(is({centredText({100, 20}, {0, 50, 300, 200}).x, centredText({100, 20}, {0, 50, 300, 200}).y, 1, 1}, 100, 140, 1, 1), "the empty list's text");
 }
 

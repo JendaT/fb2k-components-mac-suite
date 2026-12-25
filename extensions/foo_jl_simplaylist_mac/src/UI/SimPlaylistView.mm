@@ -1031,9 +1031,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
         };
         drawSelection(rect, selectionFill(self.window), !joins(-1), !joins(1), _glassFinish);
     } else {
-        [(echo ? echoBackgroundColor() : fb2k_ui::nowPlayingBackgroundColor()) setFill];
-        if (_albumColors) NSRectFillUsingOperation(rect, NSCompositingOperationSourceOver);
-        else NSRectFill(rect);
+        fillMark(rect, simplaylist::playingFill(echo, _albumColors));
     }
 }
 
@@ -1242,7 +1240,10 @@ struct CellFonts {
             faces[(size_t)face] = jl::font(simplaylist::faceFont(face, displaySize));
         }
     }
-    CGFloat textHeight() const { return faces[0].ascender - faces[0].descender; }
+    CGFloat textHeight() const {
+        NSFont *row = faces[(size_t)simplaylist::CellFace::Row];
+        return simplaylist::cellTextHeight({.ascent = row.ascender, .descent = -row.descender});
+    }
     NSFont *of(ColumnDefinition *column) const {
         return faces[(size_t)simplaylist::cellFace((simplaylist::columns::Presentation)column.presentation)];
     }
@@ -1662,8 +1663,7 @@ static CGImageRef albumGlowMask() {
 }
 
 - (void)drawDropIndicatorAtRow:(NSInteger)row {
-    [fb2k_ui::dropIndicatorColor() setFill];
-    NSRectFill(jl::cg([self listGeometry].dropMark(row)));
+    simplaylist::drawing::fillMark(jl::cg([self listGeometry].dropMark(row)), simplaylist::dropFill());
 }
 
 - (void)drawEmptyStateInRect:(NSRect)rect {

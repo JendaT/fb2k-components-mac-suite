@@ -24,7 +24,7 @@
 JL_COMPONENT_BEGIN(simplaylist)
 
 // A text's or a line's colour. An alpha takes the place of the role's own, where a Paint's multiplies it: the system's text
-// colours are translucent already. HighlightText is the text on a selected row, whichever fill that has.
+// colours are translucent already. HighlightText is the text on a selected row: selectionLook says when it isn't the role's own.
 struct Ink {
     Role role = Role::Text;
     std::optional<double> alpha;
@@ -50,6 +50,9 @@ enum class CellFace { Row, Title, Digits };
 CellFace cellFace(columns::Presentation presentation);
 Font faceFont(CellFace face, int64_t displaySize);
 
+// The height of a row's line, for cellBox and iconPoint: the Row face's, for a cell in another face too. Not the font's line height.
+inline double cellTextHeight(const TextMetrics &rowFace) { return rowFace.ascent + rowFace.descent; }
+
 enum class CellTone { Text, Supporting, Metadata, Accent };
 // marked: the first cell of the playing row, or of its echo. accent: queueAccent's answer.
 CellTone cellTone(columns::Presentation presentation, bool selected, bool marked, bool accent);
@@ -58,7 +61,8 @@ Ink cellInk(CellTone tone, bool selected);
 Ink dimmedInk(bool selected);
 // A decoration's icon in the gutter.
 Ink iconInk(uint32_t rgba, bool selected);
-Point iconPoint(double glyphWidth, double textHeight, const Rect &slot);  // its top left, on the row's line of text
+// Its top left, on the row's line of text. textHeight: cellTextHeight.
+Point iconPoint(double glyphWidth, double textHeight, const Rect &slot);
 // The queue's position in the accent colour: queue style 1, a cell with a text.
 bool queueAccent(columns::Kind kind, int64_t queueStyle, bool hasText);
 
@@ -104,10 +108,35 @@ Rect captionTextBox(Size text, const Rect &lines);
 
 // The system's highlight with a little graphite in it, which subdues a saturated accent.
 inline constexpr double kSelectionBlack = 0.13;
+// A selected row, in every display style. active: the view's window is the key one, or there is none.
+struct SelectionLook {
+    Role fill = Role::Highlight;
+    double black = kSelectionBlack;  // mixed into the fill, in sRGB
+    bool plainText = false;          // HighlightText is the system's text on an inactive selection, not on an active one
+};
+constexpr SelectionLook selectionLook(bool active) {
+    return active ? SelectionLook{} : SelectionLook{Role::InactiveHighlight, 0, true};
+}
+
+// Colours of the system that have no Role: its yellow, its colour for a match of find, its blue.
+enum class MarkColour { Playing, Find, Drop };
+struct MarkFill {
+    MarkColour colour = MarkColour::Playing;
+    double alpha = 1;       // in place of the colour's own
+    bool replaces = false;  // what is below goes, the view's background too, and what is behind the view shows through
+
+    bool operator==(const MarkFill &) const = default;
+};
 // The echo is the playing row's fill at this much of its alpha.
 inline constexpr double kEchoStrength = 0.5;
-// Find's fills, in the system's find colour. A current match has an outline too.
+// Under both of these are a decoration's tint and then find's fill. A selected row has its selection instead.
+constexpr MarkFill playingFill(bool echo, bool albumColors) {
+    return {MarkColour::Playing, echo ? ui::kNowPlayingAlpha * kEchoStrength : ui::kNowPlayingAlpha, !albumColors};
+}
+// A match's row. A current match has an outline too, in the same colour.
 constexpr double findAlpha(bool current) { return current ? 0.55 : 0.28; }
+constexpr MarkFill findFill(bool current) { return {MarkColour::Find, findAlpha(current), false}; }
+constexpr MarkFill dropFill() { return {MarkColour::Drop, 1, true}; }
 
 // Whether a selected track's fill goes on into the row delta away, which has square corners between them. selected: that
 // neighbour's track is. withinGroup: only inside a group, as in Grid's open album.
@@ -127,8 +156,8 @@ struct Outline {
     Rect line;
     double radius = 0, width = 1;
 };
-Outline findOutline(const Rect &row);                 // opaque
-Outline findRing(const Rect &cover, bool current);    // opaque for the current one, else findAlpha(true)
+Outline findOutline(const Rect &row);                 // MarkColour::Find, opaque
+Outline findRing(const Rect &cover, bool current);    // the same colour, opaque for the current one, else findAlpha(true)
 Outline focusRing(const Rect &row, bool selected);
 Ink focusInk(bool selected);
 

@@ -142,7 +142,12 @@ void testDraw() {
     CHECK_TEXT(all(aligned.geometry().groupColumnFills(aligned.geometry().rowsIn(0, height + 40), visible, {0, 0, 520, height + 40})),
                "(0 28 80 " + list_cases::text(height - 28) + ")(0 " + list_cases::text(height + 28) + " 80 12)", "without the headings in it");
     CHECK(g.detectedGroupsOf(g.rowsIn(0, height + 1)) == (IndexRange{0, 2}), "the groups of these rows");
-    CoreAnswers narrow = plain(0);
+    const double end = a.layout.totalContentHeight();
+    CHECK(g.groupsBetween(-100, 10) == (IndexRange{0, 1}) && g.groupsBetween(end + 1, end + 100) == (IndexRange{6, 7}), "past an end, that end's group");
+    CoreAnswers narrow = plain(3);
+    CHECK(!narrow.geometry().captionBox(narrow.geometry().artPlace(4)).empty(), "a caption under the cover of a long group");
+    narrow.m.groupWidth = 8;
+    CHECK(narrow.geometry().captionBox(narrow.geometry().artPlace(4)) == Rect{}, "none in a column as narrow as its margins");
     narrow.m.groupWidth = 0;
     CHECK(narrow.geometry().detectedGroupsOf({0, 10}) == IndexRange{}, "none with no group column");
 }

@@ -742,8 +742,7 @@ constexpr unichar kEscapeCharacter = 0x1B;
 // The caret where -grid_dropRowForInfo: last put it, in List's drop indicator's colour, while a drag is over the view.
 - (void)grid_drawDropCaret {
     if (self.dropTargetRow < 0 || NSIsEmptyRect(_grid.dropCaret)) return;
-    [fb2k_ui::dropIndicatorColor() setFill];
-    NSRectFill(_grid.dropCaret);
+    simplaylist::drawing::fillMark(_grid.dropCaret, simplaylist::dropFill());
 }
 
 #pragma mark - The open group (Y11)

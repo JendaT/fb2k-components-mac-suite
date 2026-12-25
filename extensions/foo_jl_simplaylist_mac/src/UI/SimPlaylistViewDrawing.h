@@ -20,23 +20,31 @@
 
 namespace simplaylist::drawing {
 
-// The echo's fill (p7-design D225, W17): the playing row's, fb2k_ui::nowPlayingBackgroundColor(), at half its alpha. Local
-// to SimPlaylist, as D225 has it: a colour in UIStyles.h would make every component a build target.
-inline NSColor *echoBackgroundColor() {
-    NSColor *playing = fb2k_ui::nowPlayingBackgroundColor();
-    return [playing colorWithAlphaComponent:playing.alphaComponent * kEchoStrength];
+inline NSColor *markColor(MarkColour colour) {
+    switch (colour) {
+        case MarkColour::Playing: return NSColor.systemYellowColor;
+        case MarkColour::Find: return NSColor.findHighlightColor;
+        case MarkColour::Drop: return fb2k_ui::dropIndicatorColor();
+    }
+    return nil;
+}
+
+// The playing row's and its echo's (p7-design D225, W17), find's and the drop mark's.
+inline void fillMark(NSRect rect, const MarkFill &fill) {
+    NSColor *color = markColor(fill.colour);
+    [(fill.alpha < 1 ? [color colorWithAlphaComponent:fill.alpha] : color) setFill];
+    NSRectFillUsingOperation(rect, fill.replaces ? NSCompositingOperationCopy : NSCompositingOperationSourceOver);
 }
 
 // Find's marks (H4, unified-search design S37), in the system's find highlight colour. A match's row: a light fill under
 // the selection's and the playing row's, the current's stronger. The current's row also gets an outline over everything,
 // so it shows on a selected row too. Grid: a ring inside a tile's cover edge, the current's wider.
 inline NSColor *findMatchColor(bool current) {
-    return [NSColor.findHighlightColor colorWithAlphaComponent:findAlpha(current)];
+    return [markColor(MarkColour::Find) colorWithAlphaComponent:findAlpha(current)];
 }
 
 inline void fillFindMatch(NSRect rect, bool current) {
-    [findMatchColor(current) setFill];
-    NSRectFillUsingOperation(rect, NSCompositingOperationSourceOver);
+    fillMark(rect, findFill(current));
 }
 
 inline NSBezierPath *pathOf(const Outline &outline) {
@@ -48,7 +56,7 @@ inline NSBezierPath *pathOf(const Outline &outline) {
 }
 
 inline void outlineFindCurrent(NSRect rect) {
-    [NSColor.findHighlightColor setStroke];
+    [markColor(MarkColour::Find) setStroke];
     [pathOf(findOutline(jl::rect(rect))) stroke];
 }
 
@@ -56,7 +64,7 @@ inline void ringFindMatch(NSRect cover, bool current) {
     const Outline ring = findRing(jl::rect(cover), current);
     NSBezierPath *path = [NSBezierPath bezierPathWithRect:jl::cg(ring.line)];
     path.lineWidth = ring.width;
-    [(current ? NSColor.findHighlightColor : findMatchColor(true)) setStroke];
+    [(current ? markColor(MarkColour::Find) : findMatchColor(true)) setStroke];
     [path stroke];
 }
 
@@ -92,12 +100,13 @@ inline bool inactive(NSWindow *window) {
 }
 
 inline NSColor *selectionText(NSWindow *window) {
-    return inactive(window) ? NSColor.unemphasizedSelectedTextColor : fb2k_ui::selectedTextColor();
+    return selectionLook(!inactive(window)).plainText ? NSColor.unemphasizedSelectedTextColor : fb2k_ui::selectedTextColor();
 }
 
 inline NSColor *selectionFill(NSWindow *window) {
-    if (inactive(window)) return NSColor.unemphasizedSelectedContentBackgroundColor;
-    return fb2k_ui::blendColors(fb2k_ui::selectedBackgroundColor(), NSColor.blackColor, kSelectionBlack);
+    const SelectionLook look = selectionLook(!inactive(window));
+    NSColor *fill = jl::colour({look.fill}, nil);
+    return look.black > 0 ? fb2k_ui::blendColors(fill, NSColor.blackColor, look.black) : fill;
 }
 
 // The system's colours take the drawing's appearance as they are painted, even if a panel moves between windows. The window

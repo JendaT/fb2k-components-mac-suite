@@ -83,7 +83,7 @@ public:
     double columnsLeft() const { return m_.groupWidth + m_.gutter; }
     double columnX(std::span<const double> widths, size_t column) const;
     int64_t columnAt(std::span<const double> widths, double x) const;  // -1 for none; the right edge is the next one's
-    // A cell's line of text, centred in the row.
+    // A cell's line of text, centred in the row. textHeight: cellTextHeight, whatever the cell's own font.
     static Rect cellBox(const Rect &row, double columnX, double columnWidth, double textHeight);
 
     // --- What a draw covers ---

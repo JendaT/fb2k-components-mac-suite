@@ -138,7 +138,7 @@ std::string fontName(NSFont *font) {
 
 std::string inkName(NSColor *color) {
     if ([color isEqual:fb2k_ui::textColor()]) return "text";
-    if ([color isEqual:simplaylist::drawing::metadataText()]) return "metadata";
+    if ([color isEqual:[NSColor.labelColor colorWithAlphaComponent:0.65]]) return "metadata";
     if ([color isEqual:fb2k_ui::secondaryTextColor()]) return "secondary";
     char hex[16];
     const auto byte = [](CGFloat v) { return (unsigned)std::lround(v * 255); };

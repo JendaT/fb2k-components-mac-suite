@@ -257,7 +257,7 @@ struct GoldenRow {
 
 }  // namespace
 
-// What the header shows for a total: SimPlaylistView's formatGroupDuration, as whole seconds.
+// What the header shows for a total: durationText's rounding, as whole seconds.
 static int shownSeconds(double seconds) {
     return (int)(seconds + 0.5);
 }
