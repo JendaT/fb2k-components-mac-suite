@@ -157,7 +157,7 @@ foo_jl_wave_seekbar_mac/
 │   │   ├── SeekbarPainter.h/mm      # Its drawing in Core Graphics
 │   │   ├── WaveformSeekbarController.h/mm # The panel: size, timer, glass, menu
 │   │   ├── GpuEngine, GpuWaveView   # The GPU designs in Metal
-│   │   ├── DesignSettings.h/mm      # The designs, their categories and stored parameters
+│   │   ├── DesignList.h/mm          # The designs, as core's stored choice knows them
 │   │   ├── DesignPanelMac.h/mm      # The design's view, live data and checks for core's SeekbarSession
 │   │   └── WaveformPreferences.h/mm # Core's settings page as controls
 │   ├── Integration/                 # SDK registration
@@ -184,6 +184,7 @@ foo_jl_wave_seekbar_mac/
 The settings, themes, analysis, its cache (`WaveformDatabase`), geometry,
 colours, effects, what a frame shows and what the mouse does (`SeekbarScene`),
 the track, position checks and locked size (`SeekbarSession`), the preferences as data (`SeekbarSettingsPage`),
+what is stored of the GPU designs (`DesignChoice`),
 the mixer (`MixerController`) and the loop engine are in `core/wave_seekbar/` at
 the repository's root, with their tests. Its `fb2k/` folder is the code on the foobar2000 SDK: the scanner,
 the service, the cache's place in the profile, the "Beat loop" DSP, the playback events

@@ -10,7 +10,7 @@ Every category but Classic draws the whole track, its cursor and its background 
 | `UI/GpuEngine` | Compiles a design (off the main thread) and draws frames. The shaders are embedded as source by `Scripts/embed_renderers.py`, run by `build.sh` |
 | `UI/GpuWaveView` | Metal layer below the seekbar's own view; draws while playing, stops when settled, paused or hidden |
 | `Integration/GpuLiveData` | Spectrum and samples being played, for designs that use them |
-| `UI/DesignSettings` | Categories, the chosen design per category, and its settings |
+| `UI/DesignList`, core's `DesignChoice` | The designs with what their shaders read; categories, the chosen design per category, and its settings |
 | `WaveformSeekbarController`, section "GPU Design" | Picks the design, asks for features, passes on position, seeks and mouse |
 
 The seekbar's own view stays on top: overlays, markers, clicks and seeking are the same for all categories. A design shows the whole track only, is opaque (no glass), and the played part, level scale and zoom settings are Classic's.

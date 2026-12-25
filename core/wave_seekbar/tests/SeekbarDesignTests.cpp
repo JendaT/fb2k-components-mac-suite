@@ -67,6 +67,9 @@ void testShown() {
     s.session->waveform(&s.data);
     CHECK(s.said().empty(), "nothing more to ask for");
 
+    s.session->settingsChanged();
+    CHECK(s.told() == Said{ "design moon" }, "again at every change: its quality may be another");
+    s.said();
     s.choose("sun");
     CHECK(s.told() == Said{ "design sun" }, "another one in the same view");
     s.session->designParamsChanged();
@@ -106,6 +109,7 @@ void testFailures() {
     Designed s;
     s.playWhole();
     s.designs.failed("no luck");
+    CHECK(s.told() == Said{ "close" } && !s.designs.there, "its view is gone when failed returns");
     CHECK(s.lines() == Said{ "The moon can't be drawn, drawing Classic: no luck" } && !s.scene->designActive(), "Classic");
     CHECK(s.source.wanted, "other seekbars may still draw it");
     s.session->settingsChanged();

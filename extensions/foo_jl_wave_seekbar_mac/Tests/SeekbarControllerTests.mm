@@ -13,7 +13,7 @@
 //  WAVESEEK_RECORD=1 build/tests/SeekbarControllerTests records anew.
 //
 // TEST_SDK: yes
-// TEST_DEPS: src/UI/SeekbarPainter.mm src/UI/DesignSettings.mm src/UI/DesignPanelMac.mm ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacText.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacCanvas.mm
+// TEST_DEPS: src/UI/SeekbarPainter.mm src/UI/DesignList.mm src/UI/DesignPanelMac.mm ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacText.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacCanvas.mm
 // TEST_LIBS: -framework Cocoa -framework QuartzCore -framework Accelerate -framework ImageIO -lz
 //
 

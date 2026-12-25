@@ -7,6 +7,10 @@
 //  leaves the waveform, the played part and the cursor's line to it. Main
 //  thread only.
 //
+//  The setters are called again with what is set already, setDesign at every
+//  change of a setting and place and setPosition at the position checks:
+//  a repeat must cost nothing and restart nothing.
+//
 
 #pragma once
 
@@ -30,7 +34,7 @@ using FeaturesPtr = std::shared_ptr<const waveseek::gpu::TrackFeatures>;
 struct DesignPanel {
     virtual ~DesignPanel() = default;
 
-    // The stored choice, by its slug; empty for Classic, the scene's own drawing
+    // The stored choice (storedDesign in DesignChoice.h), by its slug; empty for Classic, the scene's own drawing
     virtual std::string chosen() = 0;
     virtual std::string title(const std::string &design) = 0;
     // Whether this computer can draw any; `reason` when not
@@ -63,7 +67,9 @@ struct DesignPanel {
     virtual void releaseAudio() = 0;    // until it is read again
     virtual void shutdown() = 0;        // foobar2000 quits: nothing uses the GPU or the audio any more
 
-    // Set by the session: the design can't be drawn
+    // Set by the session: the design can't be drawn. The session usually calls
+    // close() on this panel before it returns, so nothing of the view may be
+    // used after it.
     std::function<void(const std::string &message)> failed;
 };
 

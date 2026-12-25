@@ -13,6 +13,7 @@
 
 #include "common/Input.h"
 #include "common/Settings.h"
+#include "wave_seekbar/DesignChoice.h"
 
 JL_COMPONENT_BEGIN(wave_seekbar)
 
@@ -30,27 +31,6 @@ inline constexpr const char *kClearCache = "clear_cache";
 inline constexpr const char *kClearMissing = "clear_missing";
 inline constexpr const char *kCacheStatus = "cache_status";
 }
-
-// The GPU designs, from the platform that has them
-struct DesignParamInfo {
-    std::string name, label;
-    float low = 0, high = 1, fallback = 0;
-};
-struct DesignInfo {
-    std::string slug;
-    int number = 0;
-    std::string title, tagline;
-    std::vector<DesignParamInfo> params;
-    bool readsWaveColour = false, readsBackground = false;
-};
-struct DesignChoice {
-    std::vector<std::string> categories;        // by their stored number; the first is Classic, the seekbar's own drawing
-    int category = 0;                           // the chosen one
-    std::vector<DesignInfo> designs;            // of that category
-    std::size_t design = 0;                     // the chosen one of these
-    bool classic() const { return category == 0; }
-    const DesignInfo *chosen() const { return category > 0 && design < designs.size() ? &designs[design] : nullptr; }
-};
 
 // Without beat grids (BPM Analyzer) their group can't be changed. A design in
 // place of Classic has its own params, and no use for the played part and the

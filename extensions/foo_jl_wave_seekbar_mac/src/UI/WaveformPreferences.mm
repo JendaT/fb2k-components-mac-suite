@@ -14,7 +14,7 @@
 #import "../../../../shared/ThemeColor.h"
 #include "../Integration/ComponentInfo.h"
 #include "Bridge.h"
-#include "DesignSettings.h"
+#include "DesignList.h"
 #include "MacPrompts.h"
 #include "wave_seekbar/SeekbarSettingsPage.h"
 #include "wave_seekbar/fb2k/MissingFiles.h"
@@ -50,23 +50,6 @@ const CGFloat kCardGap = 16.0;
 const CGFloat kCardPad = 14.0;
 const CGFloat kRowGap = 12.0;
 const CGFloat kHintIndent = 20.0;   // under a checkbox's title
-
-// The categories, and the designs of the chosen one
-jl::wave_seekbar::DesignChoice storedDesigns() {
-    using namespace waveseek::gpu;
-    jl::wave_seekbar::DesignChoice choice;
-    choice.categories.assign(kCategories, kCategories + kCategoryCount);
-    choice.category = storedCategory();
-    const Design *chosen = storedDesign(choice.category);
-    for (const Design *d : designsIn(choice.category)) {
-        if (d == chosen) choice.design = choice.designs.size();
-        jl::wave_seekbar::DesignInfo info{ .slug = d->slug, .number = d->number, .title = d->title, .tagline = d->tagline,
-                                           .readsWaveColour = readsWaveColour(*d), .readsBackground = readsBackground(*d) };
-        for (const DesignParam &p : d->params) info.params.push_back({ p.name, p.label, p.minValue, p.maxValue, p.defaultValue });
-        choice.designs.push_back(std::move(info));
-    }
-    return choice;
-}
 }
 
 @interface WaveformPreferences () {
@@ -232,7 +215,8 @@ jl::wave_seekbar::DesignChoice storedDesigns() {
 - (void)buildUIColumns:(int)columns {
     _columns = columns;
     jl_beatgrid::ptr grids;
-    const jl::wave_seekbar::DesignChoice designs = storedDesigns();
+    const jl::wave_seekbar::DesignChoice designs =
+        jl::wave_seekbar::storedChoice(jl::wave_seekbar::settingsStore(), jl::wave_seekbar::designInfos());
     _rows = jl::wave_seekbar::settingsPage(fb2k::std_api_try_get(grids), designs);
     _controls = [NSMutableDictionary dictionary];
     _texts = [NSMutableDictionary dictionary];

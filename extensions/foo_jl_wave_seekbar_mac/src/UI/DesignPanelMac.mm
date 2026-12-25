@@ -5,8 +5,10 @@
 
 #import "DesignPanelMac.h"
 #include "Bridge.h"
-#include "DesignSettings.h"
+#include "DesignList.h"
+#include "GpuEngine.h"
 #import "../../../../shared/ThemeColor.h"
+#include "wave_seekbar/fb2k/SeekbarServices.h"
 
 JL_COMPONENT_BEGIN(wave_seekbar)
 
@@ -16,12 +18,12 @@ MacDesignPanel::MacDesignPanel(NSView *container, NSView *seekbar) : _container(
 MacDesignPanel::~MacDesignPanel() { close(); }
 
 std::string MacDesignPanel::chosen() {
-    const Design *design = storedDesign(storedCategory());
+    const DesignInfo *design = storedDesign(settingsStore(), designInfos());
     return design ? design->slug : std::string();
 }
 
 std::string MacDesignPanel::title(const std::string &design) {
-    const Design *d = findDesign(design);
+    const DesignInfo *d = designInfo(design);
     return d ? d->title : design;
 }
 
@@ -61,9 +63,9 @@ void MacDesignPanel::place(const Rect &rect) {
 }
 
 void MacDesignPanel::setDesign(const std::string &design) {
-    const Design *d = findDesign(design);
+    const DesignInfo *d = designInfo(design);
     if (!d || !_view) return;
-    if (!readsLiveData(*d)) {
+    if (!d->readsLiveData) {
         _view.liveData = nil;
         _audio.reset();
     } else if (!_audio) {
@@ -74,12 +76,12 @@ void MacDesignPanel::setDesign(const std::string &design) {
             return live && live->read(bands, stereo);
         };
     }
-    _view.reducedQuality = storedReducedQuality();
-    [_view setDesign:d->slug params:storedParams(*d)];
+    _view.reducedQuality = storedReducedQuality(settingsStore());
+    [_view setDesign:d->slug params:storedParams(settingsStore(), *d)];
 }
 
 void MacDesignPanel::setParams(const std::string &design) {
-    if (const Design *d = findDesign(design)) [_view setParams:storedParams(*d)];
+    if (const DesignInfo *d = designInfo(design)) [_view setParams:storedParams(settingsStore(), *d)];
 }
 
 void MacDesignPanel::setColours(const settings::ColourPair &colours) {

@@ -121,7 +121,8 @@ struct Bench {
     std::shared_ptr<ManualClock> clock = std::make_shared<ManualClock>(WallTime(std::chrono::seconds(kStart)));
     std::shared_ptr<Log> errors = std::make_shared<Silent>();
     std::atomic<int> pauses{ 0 };
-    WaveformDatabase cache{ clock, std::make_shared<MemoryFiles>(), errors, [this] {
+    std::shared_ptr<MemoryFiles> files = std::make_shared<MemoryFiles>();
+    WaveformDatabase cache{ clock, files, errors, [this] {
         ++pauses;
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     } };
@@ -426,7 +427,10 @@ TEST(severalThreads) {
         CHECK(direct.run("UPDATE waveform_detail SET data = randomblob(20000)"));
     }
     CHECK(b.open() && b.cache.storeWaveform(song("a"), waveform()));
+    b.files->addFolder("/m");       // without any of its files
+    CHECK(b.cache.storeWaveform(song("d5"), waveform()));
     std::atomic<bool> stop{ false };
+    std::atomic<size_t> missing{ 0 };
     std::vector<std::thread> threads;
     threads.emplace_back([&] {
         b.cache.upgradeIndexes();
@@ -446,6 +450,10 @@ TEST(severalThreads) {
     threads.emplace_back([&] {
         while (!stop) {
             b.cache.removeWaveform(song("d3"));
+            missing += b.cache.removeMissingFiles([](const std::string& p) -> std::optional<std::string> {
+                if (p != "file:///m/d5" && p != "file:///m/d7") return std::nullopt;
+                return p.substr(7);
+            }, path::Style::Posix).entriesRemoved;
             b.cache.getStats();
         }
     });
@@ -456,6 +464,7 @@ TEST(severalThreads) {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     CHECK_EQ(missed, 0);
+    CHECK(missing > 0);
     b.cache.close();     // with everything still running, as at quit
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     stop = true;

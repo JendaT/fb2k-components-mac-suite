@@ -17,15 +17,19 @@ namespace {
 using namespace waveseek::gpu;
 
 struct Segment final : FeatureSegment {
-    Segment(uint32_t sampleRate, uint64_t expectedFrames) : analyzer(sampleRate, expectedFrames) {}
-    void setRange(uint64_t start, uint64_t end) override { analyzer.setRange(start, end); }
-    void setPosition(uint64_t frame) override { analyzer.setPosition(frame); }
+    Segment(uint32_t sampleRate, uint64_t expectedFrames) { analyzer.emplace(sampleRate, expectedFrames); }
+    void setRange(uint64_t start, uint64_t end) override { analyzer->setRange(start, end); }
+    void setPosition(uint64_t frame) override { analyzer->setPosition(frame); }
     void process(const audio_sample* samples, size_t frames, uint32_t channels, uint32_t config) override {
-        analyzer.process(samples, frames, channels, config);
+        analyzer->process(samples, frames, channels, config);
     }
-    void finish() override { part = analyzer.takePart(); }
+    // Its tables go now: the segments wait for each other until join
+    void finish() override {
+        part = analyzer->takePart();
+        analyzer.reset();
+    }
 
-    TrackFeatureAnalyzer analyzer;
+    std::optional<TrackFeatureAnalyzer> analyzer;
     FeaturePart part;
 };
 

@@ -13,7 +13,7 @@
 //  WAVESEEK_RECORD=1 build/tests/WaveformPreferencesTests records anew.
 //
 // TEST_SDK: yes
-// TEST_DEPS: src/UI/DesignSettings.mm ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacPrompts.mm
+// TEST_DEPS: src/UI/DesignList.mm ../../core/fb2k/SdkServices.cpp ../../shared/mac/MacClock.cpp ../../shared/mac/MacExecutor.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacPrompts.mm
 // TEST_LIBS: -framework Cocoa
 //
 

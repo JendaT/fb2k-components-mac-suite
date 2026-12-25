@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
-#include <limits>
 
 JL_COMPONENT_BEGIN(wave_seekbar)
 
@@ -129,12 +128,8 @@ auto whileStyle(int style) {
 }
 int effectOf(SettingsStore &store) { return cursorEffectFromStored(store.getInt(kKeyCursorEffect, kDefaultCursorEffect)); }
 
-// A design's params are stored in millionths
-constexpr double kParamUnit = 1e6;
-constexpr const char *kParamPrefix = "foo_wave_seekbar.render_param.";
-
 SettingRow paramRow(const DesignInfo &design, const DesignParamInfo &param) {
-    const std::string key = kParamPrefix + design.slug + "." + param.name;
+    const std::string key = paramKey(design, param);
     SettingRow row = stored(Kind::Slider, key.c_str(), param.fallback, param.label.c_str(), "");
     row.low = param.low;
     row.high = param.high;
@@ -142,11 +137,7 @@ SettingRow paramRow(const DesignInfo &design, const DesignParamInfo &param) {
     const double span = row.high - row.low;
     row.decimals = span >= 50 ? 0 : span >= 5 ? 1 : span >= 0.2 ? 2 : 4;
     row.format = [decimals = row.decimals](double v) { return num::fixed(v, decimals); };
-    row.read = [key, fallback = row.fallback](SettingsStore &store) {
-        constexpr std::int64_t kNone = std::numeric_limits<std::int64_t>::min();
-        const std::int64_t v = store.getInt(key, kNone);
-        return v == kNone ? fallback : static_cast<double>(static_cast<float>(static_cast<double>(v) / kParamUnit));
-    };
+    row.read = [key, fallback = param.fallback](SettingsStore &store) { return static_cast<double>(storedParam(store, key, fallback)); };
     row.write = [key](SettingsStore &store, double v) { store.setInt(key, std::llround(v * kParamUnit)); };
     return row;
 }
@@ -154,11 +145,11 @@ SettingRow paramRow(const DesignInfo &design, const DesignParamInfo &param) {
 void addDesign(std::vector<SettingRow> &rows, const DesignChoice &all, const DesignInfo &design) {
     Choices titles;
     for (const DesignInfo &d : all.designs) titles.emplace_back(d.number, d.title);
-    const std::string key = "foo_wave_seekbar.render_design_" + all.categories[static_cast<std::size_t>(all.category)];
+    const std::string key = designKey(all.categories[static_cast<std::size_t>(all.category)]);
     SettingRow row = choice(key.c_str(), 0, "Design", std::move(titles), design.tagline.c_str());
     row.id = rowid::kDesign;
     rows.push_back(row);
-    rows.push_back(choice("foo_wave_seekbar.render_quality", 0, "Quality", { { 0, "High" }, { 1, "Normal" } },
+    rows.push_back(choice(kKeyRenderQuality, 0, "Quality", { { 0, "High" }, { 1, "Normal" } },
         "Normal draws fewer frames at a slightly lower resolution, to save energy."));
     for (const DesignParamInfo &param : design.params) rows.push_back(paramRow(design, param));
     SettingRow reset = button(rowid::kResetDesign, "Reset to Defaults");
@@ -205,7 +196,7 @@ void addAppearance(std::vector<SettingRow> &rows, const DesignChoice &designs) {
     if (!designs.categories.empty()) {
         Choices names;
         for (const std::string &name : designs.categories) names.emplace_back(static_cast<std::int64_t>(names.size()), name);
-        rows.push_back(choice("foo_wave_seekbar.render_category", 0, "Category", std::move(names),
+        rows.push_back(choice(kKeyRenderCategory, 0, "Category", std::move(names),
             !designs.classic() ? "Animated designs drawn by the GPU. They show the whole track; zoom is Classic's."
                                : "The seekbar's own styles. The other categories are animated designs drawn by the GPU."));
     }
@@ -393,7 +384,7 @@ std::vector<std::vector<std::string>> cardColumns(int columns, bool classic) {
 
 bool rebuildsPage(const SettingRow &row) { return row.id == rowid::kCategory || row.id == rowid::kDesign; }
 
-bool isDesignParam(const SettingRow &row) { return row.key.starts_with(kParamPrefix); }
+bool isDesignParam(const SettingRow &row) { return row.key.starts_with(kKeyRenderParams); }
 
 void resetDesign(const std::vector<SettingRow> &rows, SettingsStore &store) {
     for (const SettingRow &row : rows) {

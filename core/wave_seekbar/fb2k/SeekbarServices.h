@@ -9,7 +9,9 @@
 
 JL_COMPONENT_BEGIN(wave_seekbar)
 
-// The platform's clock, threads, files, settings and console, made on the first call. The platform defines it.
+// The platform's clock, threads, files, settings and console, made on the first call. The platform
+// defines it, and never destroys it: background work may still use it while
+// foobar2000 exits.
 const Services& services();
 inline SettingsStore& settingsStore() { return *services().settings; }
 
