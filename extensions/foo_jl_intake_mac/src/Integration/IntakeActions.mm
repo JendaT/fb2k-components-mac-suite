@@ -2131,11 +2131,11 @@ void startRunOnQueue(std::string stem, std::shared_ptr<const CliConfig> config,
         if (info.startTimeKnown) {
             RunFile file = provisional;
             file.provisional = false;
-            file.pid = info.pid;
+            file.pid = static_cast<pid_t>(info.pid);
             file.start = info.startTime;
             written = writeRunFile(dir, stem, file, error);
         }
-        const pid_t pid = info.pid;
+        const auto pid = static_cast<pid_t>(info.pid);
         const bool startKnown = info.startTimeKnown;
         const ProcessStartTime start = info.startTime;
         dispatch_async(dispatch_get_main_queue(), ^{

@@ -47,12 +47,6 @@ static std::vector<MountEntry> withSystem(std::vector<MountEntry> extra) {
     return all;
 }
 
-static std::string key(const std::string &path) {
-    std::string out;
-    normalizePath(path, out);
-    return out;
-}
-
 // What readShareLink would report for `link` (synthetic: nothing is read).
 static ShareLinkRead linkRead(const std::string &link, const std::string &target,
                               ShareLinkStatus status = ShareLinkStatus::Link) {

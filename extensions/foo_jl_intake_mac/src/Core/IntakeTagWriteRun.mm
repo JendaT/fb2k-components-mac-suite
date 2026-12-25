@@ -43,13 +43,13 @@ bool startTagWriteRun(ProcessRunner &runner, const CliConfig &config, const CliR
         if (info.startTimeKnown) {
             RunFile file = provisional;
             file.provisional = false;
-            file.pid = info.pid;
+            file.pid = static_cast<pid_t>(info.pid);
             file.start = info.startTime;
             written = writeRunFile(dir, stem, file, why);
         } else {
             why = "it had already exited";
         }
-        if (*spawned) (*spawned)(info.pid, written, why);
+        if (*spawned) (*spawned)(static_cast<pid_t>(info.pid), written, why);
     };
     auto report = std::make_shared<std::function<void()>>(handlers.report);
     auto done = std::make_shared<std::function<void(CliResult &&)>>(handlers.done);

@@ -28,7 +28,7 @@ NS_ASSUME_NONNULL_BEGIN
 /// parsed status JSON): the normalised match key, or nil unless the status is
 /// Ok. A lookup key only: never use it for filesystem access (see the top of
 /// IntakePath.h). `status` (optional) receives the status either way.
-NSString *_Nullable IntakeNormalizedPath(NSString *_Nullable path,
+JL_HIDDEN NSString *_Nullable IntakeNormalizedPath(NSString *_Nullable path,
                                          intake::PathStatus *_Nullable status);
 
 NS_ASSUME_NONNULL_END
