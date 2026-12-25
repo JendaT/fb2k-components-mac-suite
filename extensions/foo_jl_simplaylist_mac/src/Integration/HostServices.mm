@@ -63,11 +63,27 @@ public:
     jl::Bytes getBlob(const std::string &key) override { return _store->getBlob(key); }
     void setFloat(const std::string &key, double value) override { _store->setFloat(key, value); }
     void setBlob(const std::string &key, jl::ByteView value) override { _store->setBlob(key, value); }
-    void erase(const std::string &key) override { _store->erase(key); }
     std::vector<std::string> keys(const std::string &prefix) override { return _store->keys(prefix); }
     void transaction(const std::function<void()> &body) override { _store->transaction(body); }
     void flush() override { _store->flush(); }
-    Presence presence(const std::string &key) override { return _store->presence(key); }
+
+    void erase(const std::string &key) override {
+#if SIMPLAYLIST_PROBE
+        // An empty text is the overlay's "no value".
+        if (spl_probe::configOverlayWriteString(overlayKey(key), "")) return;
+#endif
+        _store->erase(key);
+    }
+    Presence presence(const std::string &key) override {
+#if SIMPLAYLIST_PROBE
+        std::string text;
+        const bool hasText = spl_probe::configOverlayReadString(overlayKey(key), &text);
+        int64_t number;
+        if (!text.empty() || spl_probe::configOverlayReadInt(overlayKey(key), &number)) return Presence::Present;
+        if (hasText) return Presence::Absent;
+#endif
+        return _store->presence(key);
+    }
 
 private:
     // The key as ConfigHelper.h takes it, or null for one the whole suite shares.
@@ -75,6 +91,12 @@ private:
         const size_t length = std::strlen(simplaylist_config::kPrefix);
         return key.compare(0, length, simplaylist_config::kPrefix) == 0 ? key.c_str() + length : nullptr;
     }
+#if SIMPLAYLIST_PROBE
+    static const char *overlayKey(const std::string &key) {
+        const char *own = ownKey(key);
+        return own ? own : key.c_str();
+    }
+#endif
 
     const std::shared_ptr<jl::SettingsStore> _store = jl::fb2kx::makeSettingsStore();
 };
