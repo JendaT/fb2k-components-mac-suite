@@ -9,17 +9,12 @@
 
 #import <Cocoa/Cocoa.h>
 
-@class QueueItemWrapper;
-
 @interface QueueManagerController : NSViewController <NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate>
 
 // Main views
 @property (nonatomic, strong) NSScrollView* scrollView;
 @property (nonatomic, strong) NSTableView* tableView;
 @property (nonatomic, strong) NSTextField* statusBar;
-
-// Data
-@property (nonatomic, strong) NSMutableArray<QueueItemWrapper*>* queueItems;
 
 // State
 @property (nonatomic) BOOL transparentBackground;

@@ -6,76 +6,39 @@
 //
 
 #import "QueueManagerController.h"
-#import "QueueItemWrapper.h"
 #import "QueueRowView.h"
-#import "queue_manager/fb2k/QueueCallback.h"
-#import "queue_manager/PanelReload.h"
-#import "Services.h"
-#import "queue_manager/fb2k/StopAfterQueue.h"
-#import "queue_manager/fb2k/QueueOperations.h"
-#import "../Core/CoreNames.h"
-#import "queue_manager/QueueConfig.h"
 #import "../Core/QueueDropParser.h"
+#import "Bridge.h"
+#import "Services.h"
+#import "queue_manager/PanelReload.h"
 #import "queue_manager/QueueFormatting.h"
-#import "queue_manager/QueueReorderPlanner.h"
+#import "queue_manager/fb2k/QueueActions.h"
+#import "queue_manager/fb2k/QueueCallback.h"
+#import "queue_manager/fb2k/QueueOperations.h"
 #import "queue_manager/fb2k/StoredSettings.h"
 #import "../../../../shared/UIStyles.h"
 
-#include <algorithm>
+using namespace jl::queue_manager;
 
-// Pasteboard type for internal drag & drop
-static NSPasteboardType const QueueItemPasteboardType = @"com.foobar2000.queue-manager.queue-item";
+static NSPasteboardType ownRowsType() { return @(kOwnRowsFormat); }
+static NSPasteboardType playlistRowsType() { return @(kPlaylistRowsFormat); }
 
-// External pasteboard types we accept
-static NSPasteboardType const SimPlaylistPasteboardType = @"com.foobar2000.simplaylist.rows";
-
-// Notify class for async track URL import (adds to playlist + queues)
-class QueueDropNotify : public process_locations_notify {
-public:
-    t_size m_playlistIndex;
-    t_size m_insertAt;
-    pfc::string_list_impl m_paths;
-
-    QueueDropNotify(t_size playlistIndex, t_size insertAt)
-        : m_playlistIndex(playlistIndex), m_insertAt(insertAt) {}
-
-    void on_completion(metadb_handle_list_cref items) override {
-        if (items.get_count() > 0) {
-            auto pm = playlist_manager::get();
-            if (m_playlistIndex < pm->get_playlist_count()) {
-                pm->playlist_undo_backup(m_playlistIndex);
-                pm->playlist_insert_items(m_playlistIndex, m_insertAt, items, pfc::bit_array_val(true));
-
-                // Queue each inserted item
-                for (t_size i = 0; i < items.get_count(); i++) {
-                    pm->queue_add_item_playlist(m_playlistIndex, m_insertAt + i);
-                }
-            }
-        }
+static NSTextAlignment alignmentOf(const ColumnInfo& column) {
+    switch (column.align) {
+        case jl::Align::Left: return NSTextAlignmentLeft;
+        case jl::Align::Centre: return NSTextAlignmentCenter;
+        case jl::Align::Right: return NSTextAlignmentRight;
     }
+    return NSTextAlignmentLeft;
+}
 
-    void on_aborted() override {}
-
-    void startImport() {
-        if (m_paths.get_count() == 0) return;
-
-        pfc::list_t<const char*> pathPtrs;
-        for (t_size i = 0; i < m_paths.get_count(); i++) {
-            pathPtrs.add_item(m_paths[i]);
-        }
-
-        playlist_incoming_item_filter_v2::get()->process_locations_async(
-            pathPtrs,
-            playlist_incoming_item_filter_v2::op_flag_no_filter |
-            playlist_incoming_item_filter_v2::op_flag_delay_ui,
-            nullptr, nullptr, nullptr,
-            this
-        );
-    }
-};
+static NSColor* textColourOf(const ColumnInfo& column, BOOL selected) {
+    return jl::colour({textRole(column, selected)}, nil);
+}
 
 @implementation QueueManagerController {
-    std::unique_ptr<jl::queue_manager::PanelReload> _reload;
+    std::unique_ptr<PanelReload> _reload;
+    std::vector<QueueEntry> _entries;                              // as shown
     jl::ObserverList<>::Token _queueChanged;
 }
 
@@ -84,8 +47,7 @@ public:
 - (instancetype)init {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _queueItems = [NSMutableArray array];
-        _transparentBackground = queue_config::settings().transparentBackground();
+        _transparentBackground = settings().transparentBackground();
     }
     return self;
 }
@@ -170,8 +132,8 @@ public:
     [super viewDidLoad];
 
     __weak QueueManagerController* weakSelf = self;
-    _reload = std::make_unique<jl::queue_manager::PanelReload>(jl::makeExecutor(), [weakSelf] { [weakSelf reloadQueueContents]; });
-    _queueChanged = jl::queue_manager::queueChanges().add([weakSelf] {
+    _reload = std::make_unique<PanelReload>(jl::makeExecutor(), [weakSelf] { [weakSelf reloadQueueContents]; });
+    _queueChanged = queueChanges().add([weakSelf] {
         if (QueueManagerController* controller = weakSelf) controller->_reload->queueChanged();
     });
 
@@ -182,16 +144,8 @@ public:
 #pragma mark - Setup
 
 - (void)setupColumns {
-    // Phase 1: fixed default column set; all layout metadata comes from
-    // the shared column table in QueueConfig.h
-    static const char* const kVisibleColumns[] = {
-        queue_config::kColumnQueueIndex,
-        queue_config::kColumnArtistTitle,
-        queue_config::kColumnDuration,
-    };
-
-    for (const char* identifier : kVisibleColumns) {
-        const queue_config::ColumnInfo* info = queue_config::findColumn(identifier);
+    for (const char* identifier : kShownColumns) {
+        const ColumnInfo* info = findColumn(identifier);
         if (!info) continue;
 
         NSString* title = @(info->displayName);
@@ -238,8 +192,8 @@ public:
 - (void)setupDragAndDrop {
     // Register for drag types
     [_tableView registerForDraggedTypes:@[
-        QueueItemPasteboardType,      // Internal reorder
-        SimPlaylistPasteboardType,    // From SimPlaylist component
+        ownRowsType(),                // Internal reorder
+        playlistRowsType(),           // From SimPlaylist component
         NSPasteboardTypeFileURL,      // From Finder
         NSPasteboardTypeString        // Track URLs from Tidal browser etc.
     ]];
@@ -251,68 +205,30 @@ public:
 #pragma mark - Data Loading
 
 - (void)reloadQueueContents {
-    // Fetch current queue from SDK
-    auto contents = queue_ops::getContentsVector();
-
-    // Clear and rebuild wrappers
-    [_queueItems removeAllObjects];
-
-    for (size_t i = 0; i < contents.size(); i++) {
-        QueueItemWrapper* wrapper = [[QueueItemWrapper alloc]
-                                     initWithQueueItem:contents[i]
-                                     queueIndex:i];
-        [_queueItems addObject:wrapper];
-    }
-
-    // Reload table
+    _entries = readQueue();
     [_tableView reloadData];
-
-    // Update status bar
     [self updateStatusBar];
 }
 
 - (void)updateStatusBar {
-    std::string text = queue_format::statusTextForCount(_queueItems.count);
-    _statusBar.stringValue = [NSString stringWithUTF8String:text.c_str()] ?: @"";
+    _statusBar.stringValue = jl::ns(statusTextForCount(_entries.size()));
 }
 
 #pragma mark - Actions
 
 - (void)removeSelectedItems {
-    NSIndexSet* selection = _tableView.selectedRowIndexes;
-    if (selection.count == 0) return;
-
-    // Build list of indices to remove (in ascending order)
     __block std::vector<size_t> indices;
-    [selection enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL* stop) {
+    [_tableView.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL* stop) {
         indices.push_back(idx);
     }];
 
-    // Remove from queue via SDK
-    queue_ops::removeItems(indices);
-
     // Table will be reloaded by callback
+    queue_ops::removeItems(indices);
 }
 
 - (void)playSelectedItem {
     NSInteger row = _tableView.selectedRow;
-    if (row < 0 || row >= (NSInteger)_queueItems.count) return;
-
-    // fb2k flushes the whole queue when a track is started directly, so
-    // move the item to the front and let playback take it from the queue.
-    // The rest of the queue stays, and Stop After Queue sees a normal advance.
-    auto contents = queue_ops::getContentsVector();
-    if ((size_t)row >= contents.size() ||
-        contents[row].m_handle != [_queueItems[row] handle]) {
-        return;  // View is stale; the pending callback will reload it
-    }
-
-    auto newOrder = queue_reorder::planMove(contents.size(), {(size_t)row}, 0);
-    if (!newOrder.empty()) {  // Empty when the item is already first
-        [self rebuildQueue:contents inOrder:newOrder];
-    }
-
-    queue_ops::playQueueFront();
+    if (row >= 0) playEntry(_entries, (size_t)row, *_reload);
 }
 
 - (void)tableViewDoubleClick:(id)sender {
@@ -322,7 +238,7 @@ public:
 #pragma mark - NSTableViewDataSource
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView*)tableView {
-    return _queueItems.count;
+    return (NSInteger)_entries.size();
 }
 
 #pragma mark - Drag & Drop (NSTableViewDataSource)
@@ -331,9 +247,23 @@ public:
 - (id<NSPasteboardWriting>)tableView:(NSTableView*)tableView
               pasteboardWriterForRow:(NSInteger)row {
     NSPasteboardItem* item = [[NSPasteboardItem alloc] init];
-    [item setString:[NSString stringWithFormat:@"%ld", (long)row]
-            forType:QueueItemPasteboardType];
+    [item setString:jl::ns(draggedRowText((size_t)row)) forType:ownRowsType()];
     return item;
+}
+
+static DropKind dropKindOf(NSPasteboard* pasteboard) {
+    NSArray<NSPasteboardType>* types = pasteboard.types;
+    return dropKind({
+        .ownRows = (bool)[types containsObject:ownRowsType()],
+        .playlistRows = (bool)[types containsObject:playlistRowsType()],
+        .files = (bool)[types containsObject:NSPasteboardTypeFileURL],
+        .text = (bool)[types containsObject:NSPasteboardTypeString],
+    });
+}
+
+// Only for a drop of text: another program may have to make it first
+static std::string droppedText(DropKind kind, NSPasteboard* pasteboard) {
+    return kind == DropKind::Text ? jl::str([pasteboard stringForType:NSPasteboardTypeString]) : std::string();
 }
 
 // Validate drop operation
@@ -346,31 +276,13 @@ public:
         [tableView setDropRow:row dropOperation:NSTableViewDropAbove];
     }
 
-    NSPasteboard* pb = info.draggingPasteboard;
-
-    // Internal reordering
-    if ([pb.types containsObject:QueueItemPasteboardType]) {
-        return NSDragOperationMove;
+    NSPasteboard* pasteboard = info.draggingPasteboard;
+    const DropKind kind = dropKindOf(pasteboard);
+    switch (hoverEffect(kind, droppedText(kind, pasteboard))) {
+        case DropEffect::Move: return NSDragOperationMove;
+        case DropEffect::Copy: return NSDragOperationCopy;
+        case DropEffect::None: return NSDragOperationNone;
     }
-
-    // From SimPlaylist
-    if ([pb.types containsObject:SimPlaylistPasteboardType]) {
-        return NSDragOperationCopy;
-    }
-
-    // From Finder (file URLs)
-    if ([pb.types containsObject:NSPasteboardTypeFileURL]) {
-        return NSDragOperationCopy;
-    }
-
-    // Track URLs as plain text (e.g., tidal:// from Tidal browser)
-    if ([pb.types containsObject:NSPasteboardTypeString]) {
-        NSString *text = [pb stringForType:NSPasteboardTypeString];
-        if (text && [text containsString:@"tidal://track/"]) {
-            return NSDragOperationCopy;
-        }
-    }
-
     return NSDragOperationNone;
 }
 
@@ -381,168 +293,37 @@ public:
     dropOperation:(NSTableViewDropOperation)dropOperation {
 
     NSPasteboard* pasteboard = info.draggingPasteboard;
-
-    // Handle internal reordering
-    if ([pasteboard.types containsObject:QueueItemPasteboardType]) {
-        return [self handleInternalDropAtRow:row fromPasteboard:pasteboard];
+    const DropKind kind = dropKindOf(pasteboard);
+    const size_t before = rowToInsertBefore(row);
+    switch (kind) {
+        case DropKind::OwnRows: return moveRows([self rowsFromPasteboard:pasteboard], before, *_reload);
+        case DropKind::PlaylistRows: {
+            const auto dragged = playlistRowsFromDrag([pasteboard dataForType:playlistRowsType()]);
+            if (!dragged) {
+                console::error("[Queue Manager] Failed to decode SimPlaylist drag data");
+                return NO;
+            }
+            return insertRows(*dragged, before, *_reload);
+        }
+        case DropKind::Files: {
+            NSArray<NSURL*>* urls = [pasteboard readObjectsForClasses:@[[NSURL class]]
+                                                              options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
+            if (urls.count > 0) refuseFiles();
+            return NO;
+        }
+        case DropKind::Text: return queueLinks(droppedText(kind, pasteboard));
+        case DropKind::None: return NO;
     }
-
-    // Handle drop from SimPlaylist
-    if ([pasteboard.types containsObject:SimPlaylistPasteboardType]) {
-        return [self handleSimPlaylistDropAtRow:row fromPasteboard:pasteboard];
-    }
-
-    // Handle file URL drop from Finder
-    if ([pasteboard.types containsObject:NSPasteboardTypeFileURL]) {
-        return [self handleFileURLDropFromPasteboard:pasteboard];
-    }
-
-    // Handle track URL drop (e.g., tidal:// from Tidal browser)
-    if ([pasteboard.types containsObject:NSPasteboardTypeString]) {
-        return [self handleTrackURLDropFromPasteboard:pasteboard];
-    }
-
     return NO;
 }
 
-// Handle internal queue reordering (single- or multi-row drag)
-- (BOOL)handleInternalDropAtRow:(NSInteger)targetRow fromPasteboard:(NSPasteboard*)pasteboard {
-    // One pasteboard item per dragged row (see pasteboardWriterForRow:)
-    std::vector<size_t> sourceRows;
-    for (NSPasteboardItem* pbItem in pasteboard.pasteboardItems) {
-        NSString* rowString = [pbItem stringForType:QueueItemPasteboardType];
-        if (!rowString) continue;
-        NSInteger row = [rowString integerValue];
-        if (row >= 0) {
-            sourceRows.push_back((size_t)row);
-        }
+// One pasteboard item per dragged row (see pasteboardWriterForRow:)
+- (std::vector<size_t>)rowsFromPasteboard:(NSPasteboard*)pasteboard {
+    std::vector<std::string> texts;
+    for (NSPasteboardItem* item in pasteboard.pasteboardItems) {
+        if (NSString* text = [item stringForType:ownRowsType()]) texts.push_back(jl::str(text));
     }
-    if (sourceRows.empty()) return NO;
-    std::sort(sourceRows.begin(), sourceRows.end());
-    sourceRows.erase(std::unique(sourceRows.begin(), sourceRows.end()), sourceRows.end());
-
-    if (targetRow < 0) targetRow = 0;
-
-    auto contents = queue_ops::getContentsVector();
-    auto newOrder = queue_reorder::planMove(contents.size(), sourceRows, (size_t)targetRow);
-    if (newOrder.empty()) {
-        // No-op drop (same position) or stale source rows
-        return NO;
-    }
-
-    [self rebuildQueue:contents inOrder:newOrder];
-    return YES;
-}
-
-// Rebuild the queue in a planned order (flush-and-readd; the SDK has no
-// reorder primitive for the playback queue)
-- (void)rebuildQueue:(const std::vector<t_playback_queue_item>&)contents
-             inOrder:(const std::vector<size_t>&)order {
-    _reload->rebuild([&] { queue_ops::rebuildInOrder(contents, order); },
-                     [] { console::error("[Queue Manager] Queue rebuild failed mid-reorder"); });
-}
-
-// Handle drop from SimPlaylist component, inserting before targetRow
-- (BOOL)handleSimPlaylistDropAtRow:(NSInteger)targetRow fromPasteboard:(NSPasteboard*)pasteboard {
-    NSData* data = [pasteboard dataForType:SimPlaylistPasteboardType];
-
-    QueueDropRequest* request = [QueueDropRequest requestFromDragData:data];
-    if (!request) {
-        console::error("[Queue Manager] Failed to decode SimPlaylist drag data");
-        return NO;
-    }
-
-    // Use the source playlist from the drag data, not the active playlist
-    // This ensures correct behavior even if active playlist changes during drag
-    size_t sourcePlaylist;
-    if (request.hasSourcePlaylist) {
-        sourcePlaylist = request.sourcePlaylist;
-        // The payload is untrusted (any process can write this pasteboard
-        // type) and the playlist may have been deleted mid-drag
-        if (sourcePlaylist >= queue_ops::playlistCount()) {
-            console::error("[Queue Manager] Drop references nonexistent playlist");
-            return NO;
-        }
-    } else {
-        // Fallback to active playlist if not specified
-        sourcePlaylist = queue_ops::activePlaylist();
-        if (sourcePlaylist == SIZE_MAX) {
-            return NO;
-        }
-    }
-
-    size_t playlistItemCount = queue_ops::playlistItemCount(sourcePlaylist);
-
-    // Skip stale rows past the playlist end
-    std::vector<size_t> playlistItems;
-    for (NSNumber* rowNum in [request indicesBelowItemCount:playlistItemCount]) {
-        playlistItems.push_back([rowNum unsignedLongValue]);
-    }
-    if (playlistItems.empty()) return NO;
-
-    if (targetRow < 0) targetRow = 0;
-
-    // A mid-queue insert is a flush-and-readd too
-    _reload->rebuild([&] {
-        queue_ops::insertFromPlaylist(queue_ops::getContentsVector(), (size_t)targetRow,
-                                      sourcePlaylist, playlistItems);
-    }, [] { console::error("[Queue Manager] Queue rebuild failed mid-insert"); });
-
-    return YES;
-}
-
-// Handle file URL drop from Finder
-- (BOOL)handleFileURLDropFromPasteboard:(NSPasteboard*)pasteboard {
-    NSArray* urls = [pasteboard readObjectsForClasses:@[[NSURL class]]
-                                              options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}];
-    if (!urls || urls.count == 0) {
-        return NO;
-    }
-
-    // For file drops, we need to get metadb handles for the files
-    // This is complex - we'd need to use metadb_io to look up or add files
-    // For now, log that this is not yet implemented
-    console::info("[Queue Manager] File drop not yet implemented - use 'Add to Playback Queue' from context menu");
-
-    return NO;
-}
-
-// Handle track URL drop (e.g., tidal:// URLs from Tidal browser)
-- (BOOL)handleTrackURLDropFromPasteboard:(NSPasteboard*)pasteboard {
-    NSString* text = [pasteboard stringForType:NSPasteboardTypeString];
-    if (!text || text.length == 0) return NO;
-
-    // Parse newline-separated URLs, filter for tidal:// tracks
-    NSArray<NSString*>* lines = [text componentsSeparatedByString:@"\n"];
-    NSMutableArray<NSString*>* trackURLs = [NSMutableArray array];
-    for (NSString* line in lines) {
-        NSString* trimmed = [line stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-        if ([trimmed hasPrefix:@"tidal://track/"]) {
-            [trackURLs addObject:trimmed];
-        }
-    }
-
-    if (trackURLs.count == 0) return NO;
-
-    // Add to active playlist and queue
-    auto pm = playlist_manager::get();
-    t_size activePlaylist = pm->get_active_playlist();
-
-    if (activePlaylist == SIZE_MAX) {
-        activePlaylist = pm->create_playlist("Tidal", SIZE_MAX, SIZE_MAX);
-        pm->set_active_playlist(activePlaylist);
-    }
-
-    t_size insertAt = pm->playlist_get_item_count(activePlaylist);
-    auto notify = new service_impl_t<QueueDropNotify>(activePlaylist, insertAt);
-
-    for (NSString* url in trackURLs) {
-        notify->m_paths.add_item([url UTF8String]);
-    }
-    notify->startImport();
-
-    console::printf("[Queue Manager] Queuing %lu track(s) from Tidal", (unsigned long)trackURLs.count);
-    return YES;
+    return draggedRows(texts);
 }
 
 #pragma mark - NSTableViewDelegate
@@ -561,11 +342,10 @@ public:
   viewForTableColumn:(NSTableColumn*)tableColumn
                  row:(NSInteger)row {
 
-    if (row < 0 || row >= (NSInteger)_queueItems.count) {
+    if (row < 0 || row >= (NSInteger)_entries.size()) {
         return nil;
     }
 
-    QueueItemWrapper* item = _queueItems[row];
     NSString* identifier = tableColumn.identifier;
 
     // Get or create cell view - use NSTableCellView for proper centering
@@ -596,22 +376,11 @@ public:
 
     NSTextField* cell = cellView.textField;
 
-    // Set cell content based on column
-    if ([identifier isEqualToString:@(queue_config::kColumnQueueIndex)]) {
-        cell.stringValue = [NSString stringWithFormat:@"%lu", (unsigned long)(row + 1)];
-        cell.alignment = NSTextAlignmentRight;
-        cell.font = fb2k_ui::monospacedDigitFont();
-        cell.textColor = fb2k_ui::secondaryTextColor();
-    } else if ([identifier isEqualToString:@(queue_config::kColumnArtistTitle)]) {
-        cell.stringValue = item.cachedArtistTitle ?: @"";
-        cell.alignment = NSTextAlignmentLeft;
-        cell.font = fb2k_ui::rowFont();
-        cell.textColor = fb2k_ui::textColor();
-    } else if ([identifier isEqualToString:@(queue_config::kColumnDuration)]) {
-        cell.stringValue = item.cachedDuration ?: @"";
-        cell.alignment = NSTextAlignmentRight;
-        cell.font = fb2k_ui::monospacedDigitFont();
-        cell.textColor = fb2k_ui::textColor();
+    if (const ColumnInfo* column = findColumn(identifier.UTF8String)) {
+        cell.stringValue = jl::nsOrNil(cellText(*column, _entries[(size_t)row].row, (size_t)row)) ?: @(column->unreadable);
+        cell.alignment = alignmentOf(*column);
+        cell.font = jl::font({.fixedDigits = column->fixedDigits});
+        cell.textColor = textColourOf(*column, NO);
     }
 
     return cellView;
@@ -621,20 +390,11 @@ public:
     // Update text colors based on selection state. Only instantiated row
     // views need recoloring; enumerateAvailableRowViews skips the rest.
     [_tableView enumerateAvailableRowViewsUsingBlock:^(NSTableRowView* rowView, NSInteger row) {
-        BOOL isSelected = rowView.selected;
-        NSColor* textColor = isSelected ? fb2k_ui::selectedTextColor() : fb2k_ui::textColor();
-        NSColor* secondaryColor = isSelected ? fb2k_ui::selectedTextColor() : fb2k_ui::secondaryTextColor();
-
-        // Update each column's text color
         for (NSInteger col = 0; col < (NSInteger)self->_tableView.numberOfColumns; col++) {
             NSTableCellView* cellView = [self->_tableView viewAtColumn:col row:row makeIfNecessary:NO];
-            if (cellView && cellView.textField) {
-                NSTableColumn* column = self->_tableView.tableColumns[col];
-                if ([column.identifier isEqualToString:@(queue_config::kColumnQueueIndex)]) {
-                    cellView.textField.textColor = secondaryColor;
-                } else {
-                    cellView.textField.textColor = textColor;
-                }
+            const ColumnInfo* column = findColumn(self->_tableView.tableColumns[col].identifier.UTF8String);
+            if (cellView.textField && column) {
+                cellView.textField.textColor = textColourOf(*column, rowView.selected);
             }
         }
     }];
@@ -647,18 +407,15 @@ public:
     menu.delegate = self;
     menu.autoenablesItems = NO;
 
-    NSMenuItem* stopItem = [[NSMenuItem alloc] initWithTitle:@"Stop After Queue"
-                                                      action:@selector(toggleStopAfterQueue:)
+    for (const PanelMenuItem& entry : [self contextMenuEntries]) {
+        NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:jl::ns(entry.item.title)
+                                                      action:@selector(menuItemChosen:)
                                                keyEquivalent:@""];
-    stopItem.target = self;
-    [menu addItem:stopItem];
-
-    NSMenuItem* onceItem = [[NSMenuItem alloc] initWithTitle:@"Turn Off After Stopping Once"
-                                                      action:@selector(toggleStopAfterQueueOnce:)
-                                               keyEquivalent:@""];
-    onceItem.target = self;
-    onceItem.indentationLevel = 1;
-    [menu addItem:onceItem];
+        item.target = self;
+        item.tag = entry.item.id;
+        item.indentationLevel = entry.indent;
+        [menu addItem:item];
+    }
 
     // Table covers the rows and the empty area below them; the root view
     // covers the status bar
@@ -666,43 +423,31 @@ public:
     self.view.menu = menu;
 }
 
+- (std::vector<PanelMenuItem>)contextMenuEntries {
+    return contextMenu(settings().stopAfterQueue(), settings().stopAfterQueueOnce());
+}
+
 - (void)menuNeedsUpdate:(NSMenu*)menu {
     // Settings can also change from the Playback menu or preferences
-    BOOL enabled = stop_after_queue::isEnabled();
-    for (NSMenuItem* item in menu.itemArray) {
-        if (item.action == @selector(toggleStopAfterQueue:)) {
-            item.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
-        } else if (item.action == @selector(toggleStopAfterQueueOnce:)) {
-            item.state = stop_after_queue::isOnlyOnce() ? NSControlStateValueOn : NSControlStateValueOff;
-            item.enabled = enabled;
-        }
+    for (const PanelMenuItem& entry : [self contextMenuEntries]) {
+        NSMenuItem* item = [menu itemWithTag:entry.item.id];
+        item.state = entry.item.checked ? NSControlStateValueOn : NSControlStateValueOff;
+        item.enabled = entry.item.enabled;
     }
 }
 
-- (void)toggleStopAfterQueue:(id)sender {
-    stop_after_queue::setEnabled(!stop_after_queue::isEnabled());
-}
-
-- (void)toggleStopAfterQueueOnce:(id)sender {
-    stop_after_queue::setOnlyOnce(!stop_after_queue::isOnlyOnce());
+- (void)menuItemChosen:(NSMenuItem*)sender {
+    runMenuCommand((int)sender.tag);
 }
 
 #pragma mark - Keyboard Handling
 
 - (void)keyDown:(NSEvent*)event {
-    NSString *chars = [event charactersIgnoringModifiers];
-    if (chars.length == 0) {
-        [super keyDown:event];
-        return;
-    }
-    unichar key = [chars characterAtIndex:0];
-
-    if (key == NSDeleteCharacter || key == NSBackspaceCharacter) {
-        [self removeSelectedItems];
-    } else if (key == NSCarriageReturnCharacter || key == NSEnterCharacter) {
-        [self playSelectedItem];
-    } else {
-        [super keyDown:event];
+    const std::optional<jl::KeyInput> key = jl::key(event);
+    switch (key ? actionFor(*key) : PanelAction::None) {
+        case PanelAction::RemoveSelected: [self removeSelectedItems]; break;
+        case PanelAction::PlaySelected: [self playSelectedItem]; break;
+        case PanelAction::None: [super keyDown:event]; break;
     }
 }
 
@@ -717,8 +462,7 @@ public:
 }
 
 - (NSString*)accessibilityLabel {
-    return [NSString stringWithFormat:@"Playback queue with %lu items",
-            (unsigned long)_queueItems.count];
+    return jl::ns(accessibilityText(_entries.size()));
 }
 
 @end

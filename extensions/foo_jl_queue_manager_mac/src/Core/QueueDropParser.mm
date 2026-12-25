@@ -2,16 +2,13 @@
 //  QueueDropParser.mm
 //  foo_jl_queue_manager
 //
-//  SimPlaylist drag payload decoding — see QueueDropParser.h.
-//  Behavior moved from QueueManagerController; unchanged.
-//
 
 #import "QueueDropParser.h"
 
-@implementation QueueDropRequest
+JL_COMPONENT_BEGIN(queue_manager)
 
-+ (nullable instancetype)requestFromDragData:(nullable NSData*)data {
-    if (!data) return nil;
+std::optional<PlaylistRows> playlistRowsFromDrag(NSData* data) {
+    if (!data) return std::nullopt;
 
     NSSet* classes = [NSSet setWithObjects:[NSDictionary class], [NSArray class],
                       [NSNumber class], [NSString class], nil];
@@ -19,41 +16,23 @@
     id decoded = [NSKeyedUnarchiver unarchivedObjectOfClasses:classes
                                                      fromData:data
                                                         error:&error];
-    if (!decoded || ![decoded isKindOfClass:[NSDictionary class]]) {
-        return nil;
-    }
+    if (![decoded isKindOfClass:[NSDictionary class]]) return std::nullopt;
     NSDictionary* dragData = decoded;
 
     id indices = dragData[@"indices"];
-    if (![indices isKindOfClass:[NSArray class]] || [indices count] == 0) {
-        return nil;
-    }
-    for (id entry in (NSArray*)indices) {
-        if (![entry isKindOfClass:[NSNumber class]]) {
-            return nil;
-        }
-    }
+    if (![indices isKindOfClass:[NSArray class]] || [indices count] == 0) return std::nullopt;
 
-    QueueDropRequest* request = [[QueueDropRequest alloc] init];
-    request->_indices = [indices copy];
+    PlaylistRows dragged;
+    for (id entry in (NSArray*)indices) {
+        if (![entry isKindOfClass:[NSNumber class]]) return std::nullopt;
+        dragged.rows.push_back([entry unsignedLongValue]);
+    }
 
     id sourcePlaylist = dragData[@"sourcePlaylist"];
     if ([sourcePlaylist isKindOfClass:[NSNumber class]]) {
-        request->_hasSourcePlaylist = YES;
-        request->_sourcePlaylist = [sourcePlaylist unsignedLongValue];
+        dragged.playlist = [sourcePlaylist unsignedLongValue];
     }
-
-    return request;
+    return dragged;
 }
 
-- (NSArray<NSNumber*>*)indicesBelowItemCount:(NSUInteger)itemCount {
-    NSMutableArray<NSNumber*>* valid = [NSMutableArray arrayWithCapacity:_indices.count];
-    for (NSNumber* rowNum in _indices) {
-        if ([rowNum unsignedLongValue] < itemCount) {
-            [valid addObject:rowNum];
-        }
-    }
-    return valid;
-}
-
-@end
+JL_COMPONENT_END
