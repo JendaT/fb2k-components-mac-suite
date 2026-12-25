@@ -126,6 +126,8 @@ Each one is moved as it is, with a test that records it where the last column na
 | SimPlaylist | `GroupCacheCodec` (existing) | A group header that still starts with a byte order mark is written to the cache file with it but read back without it, because `NSJSONSerialization` drops it. The cached layout then differs from a fresh detection. Recorded in `GroupCacheCodecTests` | - |
 | SimPlaylist | `ScrollAnchorCodec`, `parseJson` in core/common (new, small) | An anchor row whose offset is below double range (`-1E400`) is refused; Foundation read it as minus infinity | - |
 | SimPlaylist | `ScrollAnchorCodec` (new, small) | Anchor rows in UTF-32 are no longer accepted | - |
+| SimPlaylist | `SimPlaylistView.mm` `drawDiagnostic:color:inRow:` | With debug rendering on, AppKit now and then gives nil for the monospaced font and the draw throws | no test (intermittent) |
+| SimPlaylist | `SimPlaylistView.mm` `performKeyEquivalent:` | With Caps Lock on, the list doesn't take Cmd+Z, Cmd+Shift+Z, Cmd+F or Cmd+G | `SimPlaylistViewInputTests` |
 | Spectrum | - | Emptying Lowest frequency and pressing Return stores `min_hz=0`: the field shows 0, the panel draws from 10 Hz. Emptying Highest frequency stores lowest + 100 Hz. | `SettingsPageTests`: `anEmptiedFrequencyIsZero`, `changesAsRecorded` |
 | Tidal | `ManifestParser` | The sum of SegmentTimeline durations overflows and wraps (`d=INT64_MAX r=1` gives -2) | recorded |
 | Tidal | `ManifestParser` | The signed BaseURL is written to the debug log | kept, no test |
