@@ -23,7 +23,6 @@
 //  suite follows the constant (any K of 3 or more). Synthetic ids, paths
 //  and labels only.
 //
-// TEST_DEPS: src/Core/IntakeMutationResult.mm
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeActivity.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm

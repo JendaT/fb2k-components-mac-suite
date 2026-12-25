@@ -59,16 +59,17 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "IntakeCommandArgs.h"
+#include "intake/IntakeCliRequest.h"
 #include "intake/IntakeEnvelope.h"
-#include "IntakeNames.h"
 #include "intake/IntakeStatusModel.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // A root as it was named in the call (captured at menu time).
 struct MutationRoot {
@@ -95,4 +96,4 @@ struct MutationOutcome {
 MutationOutcome summarizeMutation(CliCommand command, const std::vector<MutationRoot> &roots,
                                   const EnvelopeResult &envelope, const std::string &displayName = std::string());
 
-} // namespace intake
+JL_COMPONENT_END

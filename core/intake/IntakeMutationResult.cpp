@@ -1,9 +1,9 @@
 //
-//  IntakeMutationResult.mm
+//  IntakeMutationResult.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeMutationResult.h"
+#include "intake/IntakeMutationResult.h"
 
 #include "intake/IntakeErrorMap.h"
 #include "intake/IntakePath.h"
@@ -11,7 +11,7 @@
 #include <algorithm>
 #include <unordered_set>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
@@ -247,4 +247,4 @@ MutationOutcome summarizeMutation(CliCommand command, const std::vector<Mutation
     return out;
 }
 
-} // namespace intake
+JL_COMPONENT_END

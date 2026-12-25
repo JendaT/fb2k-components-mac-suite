@@ -187,7 +187,7 @@
 #include <vector>
 
 #include "IntakeCommandArgs.h"
-#include "IntakeMutationResult.h"
+#include "intake/IntakeMutationResult.h"
 #include "IntakeNames.h"
 
 namespace intake JL_HIDDEN {

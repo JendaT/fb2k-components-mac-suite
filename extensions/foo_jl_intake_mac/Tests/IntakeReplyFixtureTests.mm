@@ -13,7 +13,6 @@
 // TEST_DEPS: src/Core/IntakeCliRunner.mm src/Core/IntakeCommandArgs.mm
 // TEST_DEPS: src/Core/IntakeExecutePlan.mm src/Core/IntakeExecuteTracker.mm
 // TEST_DEPS: src/Core/IntakeGcPlan.mm
-// TEST_DEPS: src/Core/IntakeMutationResult.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeSetupModel.mm src/Core/IntakeSetupSpec.mm
 // TEST_DEPS: src/Core/IntakeTagReview.mm

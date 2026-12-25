@@ -38,7 +38,7 @@
 #include "../Core/IntakeGcPlan.h"
 #include "intake/IntakeLog.h"
 #include "intake/IntakeMutationLane.h"
-#include "../Core/IntakeMutationResult.h"
+#include "intake/IntakeMutationResult.h"
 #include "../Core/IntakeProposeChain.h"
 #include "intake/IntakeRejectReason.h"
 #include "../Core/IntakeSetupModel.h"

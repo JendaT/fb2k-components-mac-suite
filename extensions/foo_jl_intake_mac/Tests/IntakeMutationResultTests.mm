@@ -30,7 +30,7 @@
 
 #include "../src/Core/IntakeActivity.h"
 #include "intake/IntakeErrorMap.h"
-#include "../src/Core/IntakeMutationResult.h"
+#include "intake/IntakeMutationResult.h"
 #include "intake/IntakeRootErrors.h"
 #include "intake/IntakeStatusModel.h"
 #include "TestHarness.h"

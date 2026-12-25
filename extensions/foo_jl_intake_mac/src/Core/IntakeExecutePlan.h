@@ -66,7 +66,7 @@
 
 #include "IntakeActionTable.h"
 #include "intake/IntakeEnvelope.h"
-#include "IntakeMutationResult.h"
+#include "intake/IntakeMutationResult.h"
 #include "IntakeNames.h"
 #include "common/Json.h"
 
