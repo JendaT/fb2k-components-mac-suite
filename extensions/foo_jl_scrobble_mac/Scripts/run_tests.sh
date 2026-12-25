@@ -45,6 +45,15 @@ core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/lastfm_protocol_tests"
 
+echo "==> Compiling unit tests (Protocol, old and new)..."
+core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
+    "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+    "$PROJECT_DIR/Tests/ProtocolSideBySideTests.mm" \
+    "$PROJECT_DIR"/src/LastFm/{LastFmRequestBuilder,LastFmResponseParser,LastFmSession}.mm \
+    "$PROJECT_DIR"/src/Core/{RecentTrack,TopAlbum,ScrobbleTrack}.mm \
+    -framework Foundation \
+    -o "$TEST_BUILD_DIR/protocol_side_by_side_tests"
+
 echo "==> Compiling unit tests (Track archive)..."
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "-DJL_FIXTURES=\"$PROJECT_DIR/Tests/fixtures\"" \
@@ -63,6 +72,7 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/model_parsing_tests"
 "$TEST_BUILD_DIR/queue_streak_tests"
 "$TEST_BUILD_DIR/lastfm_protocol_tests"
+"$TEST_BUILD_DIR/protocol_side_by_side_tests" 2>/dev/null
 "$TEST_BUILD_DIR/track_archive_tests"
 "$TEST_BUILD_DIR/core_bridge_tests"
 
