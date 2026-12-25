@@ -14,12 +14,18 @@
     {"name": "trail", "scale": [1, 1], "format": "r16f", "pingpong": true},
     {"name": "body", "scale": [1, 1], "format": "r16f", "pingpong": true, "mip": true},
     {"name": "food", "scale": [0.5, 0.5], "format": "rg16f"},
-    {"name": "envt", "size": [4096, 1], "format": "rgba16f"}
+    {"name": "envt", "size": [4096, 1], "format": "rgba16f"},
+    {"name": "cells", "size": [2048, 32], "format": "rgba32f"},
+    {"name": "bands", "size": [4097, 1], "format": "rgba32f"},
+    {"name": "grain", "scale": [1, 1], "format": "rg16f"}
   ],
   "buffers": [{"name": "agents", "count": 200000, "stride": 16}],
   "passes": [
     {"type": "fragment", "fn": "bakeEnv", "target": "envt", "settles": 1},
-    {"type": "fragment", "fn": "bakeFood", "target": "food", "tex": ["envt"], "settles": 1},
+    {"type": "compute", "fn": "bakeCells", "threads": "tex:cells", "tex": ["cells"], "settles": 1},
+    {"type": "fragment", "fn": "bakeFood", "target": "food", "tex": ["envt", "cells"], "settles": 1},
+    {"type": "fragment", "fn": "bakeBands", "target": "bands", "settles": 1},
+    {"type": "fragment", "fn": "bakeGrain", "target": "grain", "settles": 1},
     {"type": "compute", "fn": "move", "threads": "buffer:agents", "tex": ["trail", "food", "envt"], "buf": ["agents"]},
     {"type": "draw", "vs": "depositV", "fs": "depositF", "prim": "point", "count": 200000, "target": "trail", "blend": "add", "buf": ["agents"]},
     {"type": "fragment", "fn": "diffuse", "target": "trail.next", "tex": ["trail", "envt"]},
@@ -28,5 +34,5 @@
     {"type": "fragment", "fn": "diffuse", "target": "trail.next", "tex": ["trail", "envt"]},
     {"type": "fragment", "fn": "settle", "target": "body.next", "tex": ["trail", "body"]},
     {"type": "mipmaps", "tex": "body"},
-    {"type": "fragment", "fn": "compose", "target": "screen", "tex": ["body", "envt"]}
+    {"type": "fragment", "fn": "compose", "target": "screen", "tex": ["body", "envt", "cells", "bands", "grain"]}
   ] }

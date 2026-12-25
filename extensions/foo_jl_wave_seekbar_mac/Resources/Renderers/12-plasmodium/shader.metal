@@ -11,7 +11,7 @@ static inline float2 envLR1(texture2d<float> track, float x) { return envShape(e
 static inline float2 envLR(texture2d<float> track, float x) {       // half-height 0..1: x top (left ch), y bottom (right ch)
     return envShape((envRaw(track, x - 0.001) + envRaw(track, x - 0.0005) + envRaw(track, x) + envRaw(track, x + 0.0005) + envRaw(track, x + 0.001)) / 5.0);
 }
-// The envelope is baked once a frame into a 4096x1 texture: xy = film/confinement edge (L up, R down), zw = the smoother edge the veins follow
+// The envelope is baked once into a 4096x1 texture: xy = film/confinement edge (L up, R down), zw = the smoother edge the veins follow
 fragment float4 bakeEnv(VOut in [[stage_in]], texture2d<float> track [[texture(0)]]) {
     float2 env = envLR(track, in.uv.x), ew = env;
     for (int k = 1; k <= 3; ++k) ew += envLR1(track, in.uv.x - 0.0011 * float(k)) + envLR1(track, in.uv.x + 0.0011 * float(k));
@@ -34,37 +34,54 @@ static inline float ageN(constant U& u, float x01) {                // 0 fresh .
 static inline float edgeKeep(float envSide, float an) { return smoothstep(0.30, 0.55, envSide) * smoothstep(0.08, 0.40, an); }
 static inline float simRate(constant U& u) { return clamp(u.dt * 60.0, 0.25, 2.0) * mix(0.2, 1.0, u.playing); }
 
-struct Fleck { float d, r, on; float2 c; float rnd, yn; };
-static Fleck fleckAt(float2 p, constant U& u, texture2d<float> track, texture2d<float> spec) {
-    Fleck f; f.on = 0; f.d = 1e3; f.r = 1; f.rnd = 0; f.yn = 0; f.c = p;
-    float g = max(4.6 * u.scale, u.h / 26.0);
-    float2 base = floor(p / g - 0.5);
+// Flecks: at most one in each cell of a jittered grid. They never move, so each cell is worked out once: centre, radius (0: no fleck), a random number
+static inline float fleckGrid(constant U& u) { return max(4.6 * u.scale, u.h / 26.0); }
+kernel void bakeCells(constant U& u [[buffer(0)]], texture2d<float> track [[texture(0)]], texture2d<float> spec [[texture(1)]],
+                      texture2d<float, access::write> cells [[texture(8)]], uint2 gid [[thread_position_in_grid]]) {
+    float g = fleckGrid(u); float2 cell = float2(gid) - 1.0;                // the grid starts one cell outside the strip
+    uint id = hashu(uint(cell.x + 8.0) * 7919u + uint(cell.y + 8.0) * 104729u + 13u);
+    float3 rn = hash3(id);
+    float2 c = (cell + 0.5 + (rn.xy - 0.5) * 0.85) * g;
+    float x01 = c.x / u.w;
+    float2 env = envLR1(track, x01);
+    float dy = c.y - u.h * 0.5;
+    float yn = abs(dy) / (max(dy < 0 ? env.x : env.y, 1e-3) * u.h * 0.45);
+    float sp = spec.sample(smp, float2(x01, 0.07 + 0.88 * yn), level(0)).r * (1.0 + 6.0 * yn * yn + 2.0 * yn);
+    float loud = trackRow(track, x01, 2).w;
+    bool none = yn > 1.0 || sp * (0.5 + 1.5 * loud) < 0.10 + 0.8 * rn.z;
+    float rnd = hash1(id ^ 0x5bd1e995u);
+    cells.write(float4(c, none ? 0.0 : g * mix(0.30, 0.13, yn) * (0.75 + 0.5 * rnd), rnd), gid);
+}
+struct Fleck { float d, r, on; float2 c; float rnd; };
+static Fleck fleckAt(float2 p, constant U& u, texture2d<float> cells) {
+    Fleck f; f.on = 0; f.d = 1e3; f.r = 1; f.rnd = 0; f.c = p;
+    int2 base = int2(floor(p / fleckGrid(u) - 0.5)) + 1, most = int2(cells.get_width(), cells.get_height()) - 1;
     float best = 1e3;
     for (int k = 0; k < 4; ++k) {
-        float2 cell = base + float2(k & 1, k >> 1);
-        uint id = hashu(uint(cell.x + 8.0) * 7919u + uint(cell.y + 8.0) * 104729u + 13u);
-        float3 rn = hash3(id);
-        float2 c = (cell + 0.5 + (rn.xy - 0.5) * 0.85) * g;
-        float x01 = c.x / u.w;
-        float2 env = envLR1(track, x01);
-        float dy = c.y - u.h * 0.5;
-        float yn = abs(dy) / (max(dy < 0 ? env.x : env.y, 1e-3) * u.h * 0.45);
-        if (yn > 1.0) continue;
-        float sp = spec.sample(smp, float2(x01, 0.07 + 0.88 * yn)).r * (1.0 + 6.0 * yn * yn + 2.0 * yn);
-        float loud = trackRow(track, x01, 2).w;
-        if (sp * (0.5 + 1.5 * loud) < 0.10 + 0.8 * rn.z) continue;
-        float rnd = hash1(id ^ 0x5bd1e995u);
-        float r = g * mix(0.30, 0.13, yn) * (0.75 + 0.5 * rnd);
-        float d = length(p - c);
-        if (d - r < best) { best = d - r; f.on = 1; f.c = c; f.rnd = rnd; f.yn = yn; f.r = r; f.d = d; }
+        float4 c = cells.read(uint2(clamp(base + int2(k & 1, k >> 1), int2(0), most)));
+        if (c.z <= 0.0) continue;
+        float d = length(p - c.xy);
+        if (d - c.z < best) { best = d - c.z; f.on = 1; f.c = c.xy; f.rnd = c.w; f.r = c.z; f.d = d; }
     }
     return f;
 }
+// What else of the picture never changes. bands: bass, highs and all of the 12 columns around x. The sum of samples bends where x passes
+// from one column to the next, so there is a texel for each such border. grain, per pixel: the agar's and the film's mottling
+#define BORDERS 4097.0
+fragment float4 bakeBands(VOut in [[stage_in]], texture2d<float> track [[texture(0)]]) {
+    float x = floor(in.position.x) / (BORDERS - 1.0);
+    float4 b = float4(0); for (int k = -6; k < 6; ++k) b += trackRow(track, x + (float(k) + 0.5) * 0.000244, 2);
+    return float4(b.x, b.z, b.x + b.y + b.z + 1e-4, 0);
+}
+fragment float4 bakeGrain(VOut in [[stage_in]], constant U& u [[buffer(0)]]) {
+    float2 p = in.uv * float2(u.w, u.h);
+    return float4(fbm(p / (u.scale * 38.0), 4), fbm(p / (u.scale * 7.0), 3), 0, 0);
+}
 
 // ---- food: what the agents smell (flecks + onset cross-stripes), half resolution
-fragment float4 bakeFood(VOut in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> track [[texture(0)]], texture2d<float> spec [[texture(1)]], texture2d<float> envt [[texture(8)]]) {
+fragment float4 bakeFood(VOut in [[stage_in]], constant U& u [[buffer(0)]], texture2d<float> envt [[texture(8)]], texture2d<float> cells [[texture(9)]]) {
     float2 p = in.uv * float2(u.w, u.h);
-    Fleck f = fleckAt(p, u, track, spec);
+    Fleck f = fleckAt(p, u, cells);
     float fl = f.on * smoothstep(f.r * 1.6, f.r * 0.3, f.d);
     float2 env = envT(envt, in.uv.x).xy;
     float dy = (in.uv.y - 0.5) * 2.0;
@@ -206,22 +223,26 @@ static inline float trailAt(texture2d<float> t, float2 uv, float2 size, float an
 }
 
 fragment float4 compose(VOut in [[stage_in]], constant U& u [[buffer(0)]], const device float4* fine [[buffer(4)]],
-                        texture2d<float> track [[texture(0)]], texture2d<float> spec [[texture(1)]], texture2d<float> body [[texture(8)]], texture2d<float> envt [[texture(9)]]) {
+                        texture2d<float> body [[texture(8)]], texture2d<float> envt [[texture(9)]], texture2d<float> cells [[texture(10)]], texture2d<float> bands [[texture(11)]], texture2d<float> grain [[texture(12)]]) {
     float2 p = in.uv * float2(u.w, u.h), uv = in.uv;
     float2 tsz = float2(body.get_width(), body.get_height()), cpx = 1.0 / tsz;
     float posPx = u.pos * u.w, dPx = posPx - p.x, lim = limitX(u);
     float played = smoothstep(-1.0, 1.0, lim * u.w - p.x);
     float an = ageN(u, uv.x);
     float hs = u.h / 260.0, ls = log2(hs);
-    float bl = bulge(u, fine, (max(dPx, 0.0) + 1.3 * abs(p.y - u.h * 0.5)) / u.scale);   // reaches the trunk first, the edges later
-    float pump = 1.0 + u.p3 * 1.2 * clamp(bl, -0.35, 1.6);
     float film = body.sample(smpMip, uv, level(max(4.5 + an + ls, 1.0))).r;
-    float th = max(mix(0.04, 0.10, an), film * mix(1.05, 0.85, an)) / pump;
-    float e = max(1.1, 0.8 * exp2(veinLv(an, ls)));
-    float T  = trailAt(body, uv, tsz, an, ls);
-    float hC = tubeH(T, th, an);
-    float hR = tubeH(trailAt(body, uv + float2(e, 0) * cpx, tsz, an, ls), th, an), hD = tubeH(trailAt(body, uv + float2(0, e) * cpx, tsz, an, ls), th, an);
-    float3 n = normalize(float3((hC - hR) * 3.2, (hC - hD) * 3.2, 1.0));
+    // Where nothing has grown, ahead of the front and outside the envelope, the veins need not be rebuilt: their threshold is far above
+    float bl = 0, T = 0, th = 1, hC = 0; float3 n = float3(0, 0, 1);
+    if (film > 1e-4) {
+        bl = bulge(u, fine, (max(dPx, 0.0) + 1.3 * abs(p.y - u.h * 0.5)) / u.scale);   // reaches the trunk first, the edges later
+        float pump = 1.0 + u.p3 * 1.2 * clamp(bl, -0.35, 1.6);
+        th = max(mix(0.04, 0.10, an), film * mix(1.05, 0.85, an)) / pump;
+        float e = max(1.1, 0.8 * exp2(veinLv(an, ls)));
+        T = trailAt(body, uv, tsz, an, ls);
+        hC = tubeH(T, th, an);
+        float hR = tubeH(trailAt(body, uv + float2(e, 0) * cpx, tsz, an, ls), th, an), hD = tubeH(trailAt(body, uv + float2(0, e) * cpx, tsz, an, ls), th, an);
+        n = normalize(float3((hC - hR) * 3.2, (hC - hD) * 3.2, 1.0));
+    }
     float shadow = body.sample(smpMip, uv - float2(5.0, 7.0) * hs * cpx, level(max(3.0 + ls, 1.0))).r;
 
     // envelope: the same one that confines flecks and agents
@@ -236,15 +257,16 @@ fragment float4 compose(VOut in [[stage_in]], constant U& u [[buffer(0)]], const
     float dark = u.dark;
     float3 agarD = mix(float3(0.030, 0.019, 0.010), bgCol(u), 0.25), agarL = mix(float3(0.80, 0.74, 0.60), bgCol(u), 0.3);
     float3 agar = mix(agarL, agarD, dark);
-    float gr = fbm(p / (u.scale * 38.0), 4) - 0.5;
+    float2 still = grain.read(uint2(in.position.xy)).rg;
+    float gr = still.x - 0.5;
     agar *= 1.0 + gr * mix(0.10, 0.5, dark);
     float vig = smoothstep(0.5, 0.05, abs(uv.y - 0.5)) ;
     agar *= mix(0.78, 1.0, vig);
     float3 col = agar;
 
     // food
-    Fleck f = fleckAt(p, u, track, spec);
-    float bassShare, highShare; { float4 b = float4(0); for (int k = -6; k < 6; ++k) b += trackRow(track, uv.x + (float(k) + 0.5) * 0.000244, 2); float s = b.x + b.y + b.z + 1e-4; bassShare = b.x / s; highShare = b.z / s; }
+    Fleck f = fleckAt(p, u, cells);
+    float3 share = bands.sample(smp, float2((uv.x * (BORDERS - 1.0) + 0.5) / BORDERS, 0.5)).rgb; float bassShare = share.x / share.z, highShare = share.y / share.z;
     if (f.on > 0.5) {
         float aa = 0.8;
         float disc = smoothstep(f.r + aa, f.r - aa, f.d);
@@ -258,7 +280,7 @@ fragment float4 compose(VOut in [[stage_in]], constant U& u [[buffer(0)]], const
     }
 
     // membrane: the pale film the organism leaves on everything it has covered, cut at the exact envelope
-    float mott = fbm(p / (u.scale * 7.0), 3);
+    float mott = still.y;
     float memb = smoothstep(-0.7, 0.7, dE) * played;
     float rw = 0.6 * u.scale, rimd = (dE - rw) / rw;
     float rim = exp(-rimd * rimd) * played;
