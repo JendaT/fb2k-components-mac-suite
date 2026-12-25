@@ -13,19 +13,22 @@
   "textures": [
     {"name": "raw", "size": [4096, 4], "format": "rgba16f"},
     {"name": "bands", "size": [4096, 4], "format": "rgba16f"},
-    {"name": "disp", "scale": [1, 0.045], "min": [1, 3], "format": "rgba16f"}
+    {"name": "disp", "scale": [1, 0.0001], "min": [1, 3], "format": "rgba16f"}
   ],
   "buffers": [
-    {"name": "st", "count": 4, "stride": 16},
+    {"name": "st", "count": 5, "stride": 16},
     {"name": "tines", "count": 1024, "stride": 32},
     {"name": "tstart", "count": 8192, "stride": 4},
-    {"name": "drops", "count": 512, "stride": 32}
+    {"name": "drops", "count": 512, "stride": 32},
+    {"name": "hits", "count": 108032, "stride": 8}
   ],
   "passes": [
-    {"type": "compute", "fn": "findTines", "threads": [1, 1], "buf": ["st", "tines", "tstart", "drops"]},
+    {"type": "compute", "fn": "findHits", "threads": [422, 1], "buf": ["st", "hits"], "settles": 1},
+    {"type": "compute", "fn": "findTines", "threads": [1, 1], "buf": ["st", "tines", "tstart", "drops", "hits"]},
     {"type": "compute", "fn": "poolBands", "threads": "tex:raw", "tex": ["raw"], "buf": ["st"], "settles": 1},
     {"type": "compute", "fn": "stackBands", "threads": "tex:bands", "tex": ["raw", "bands"], "buf": ["st"], "settles": 1},
     {"type": "compute", "fn": "seal", "threads": [1, 1], "buf": ["st"]},
+    {"type": "compute", "fn": "growDrops", "threads": "buffer:drops", "buf": ["st", "drops"]},
     {"type": "compute", "fn": "displace", "threads": "tex:disp", "tex": ["disp"], "buf": ["st", "tines", "tstart"]},
     {"type": "fragment", "fn": "marble", "target": "screen", "tex": ["bands", "disp"], "buf": ["st", "drops"]}
   ] }

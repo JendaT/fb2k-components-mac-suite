@@ -1,18 +1,23 @@
 // Raked Ink: closed-form marbling. Everything visible is a pure function of the track and the clock;
 // the only state is a bake signature and the eased pause clock.
 struct Tine { float x, z, up, down; float time, strength, soft, len; };   // z: comb pull; up, down: plume
-struct Drop { float x, y, r, time; float colour, seed, rings, spare; };
+struct Drop { float x, y, r, time; float colour, seed, rings, now; };   // now: the radius it has grown to
 
 inline float bakeSig(constant U& u) { return u.w + u.h * 0.37 + u.p0 * 91.7 + u.p1 * 53.1 + u.p2 * 37.3 + u.p3 * 17.9 + u.p5 * 29.3 + u.scale * 5.7 + u.fineCount * 0.001 + 1; }
 inline float lens(float level) { return 0.05 + 0.87 * pow(saturate(level), 0.8); }   // loudness to half-height
 
-kernel void seal(constant U& u [[buffer(0)]], device float4* st [[buffer(8)]]) {
+kernel void seal(constant U& u [[buffer(0)]], const device float* live [[buffer(1)]], device float4* st [[buffer(8)]]) {
     // the needle rides on the low end: kicks push it up, it falls back through the slow mean
     float e = u.bass * 0.8 + u.onset * 0.6;
     st[2].z = mix(st[2].z, e, 1 - exp(-u.dt * 1.5));
     float m = clamp((st[2].z - e) * 2.4, -1.0, 1.0) * u.playing;
     st[2].x = mix(st[2].x, m, 1 - exp(-u.dt * 26)); st[2].y = mix(st[2].y, st[2].x, 1 - exp(-u.dt * 6));
     st[0].x = bakeSig(u);
+    // how strongly each ribbon's own frequency band sounds right now
+    for (int b = 0; b < 8; ++b) {
+        float level = 0; for (int k = 0; k < 6; ++k) level += live[b * 58 + 26 + k * 10] / 6;
+        st[3 + b / 4][b % 4] = smoothstep(0.2, 0.85, level);
+    }
 }
 
 // 1. Spectrum pooled into 8 ink groups per column
@@ -63,9 +68,29 @@ inline float punchAt(constant U& u, const device float4* feat, int i, int N) {
     return saturate((after - before) / K * 1.6);
 }
 
-// 3. One serial scan over the fine onsets: which hits become tines, which tonal ones become drops
+// The hits, collected by one thread per block of fine frames, each block's in order from its own place on.
+// at: the fine frame, negative when a stronger hit is near, 0 behind the last hit of a block
+struct Hit { float punch; int at; };
+constant int BLOCK = 256;
+kernel void findHits(constant U& u [[buffer(0)]], const device float4* feat [[buffer(4)]], const device float4* st [[buffer(8)]], device Hit* hits [[buffer(9)]],
+                     uint id [[thread_position_in_grid]]) {
+    int N = int(u.fineCount), first = int(id) * BLOCK, n = first;
+    if (st[0].x == bakeSig(u) || first >= N) return;
+    float px = u.scale * 0.5, thr = u.p2 * 0.5;
+    int R = max(fineFrames(u, 6), int(6.5 * px / u.w * N));
+    for (int i = max(first, 1); i < min(first + BLOCK, N - 1); ++i) {
+        float o = feat[i].w;
+        if (o < thr || o < feat[i - 1].w || o <= feat[i + 1].w) continue;     // at most every second frame passes
+        bool top = true;
+        for (int k = max(0, i - R); k <= min(N - 1, i + R) && top; ++k) top = feat[k].w < o || k == i || (feat[k].w == o && k > i);
+        hits[n].punch = punchAt(u, feat, i, N); hits[n++].at = top ? i : -i;
+    }
+    hits[n].at = 0;
+}
+
+// 3. One serial scan over the hits: which become tines, which tonal moments become drops
 kernel void findTines(constant U& u [[buffer(0)]], const device float4* feat [[buffer(4)]], device float4* st [[buffer(8)]],
-                      device Tine* tn [[buffer(9)]], device uint* start [[buffer(10)]], device Drop* dr [[buffer(11)]],
+                      device Tine* tn [[buffer(9)]], device uint* start [[buffer(10)]], device Drop* dr [[buffer(11)]], const device Hit* hits [[buffer(12)]],
                       texture2d<float> track [[texture(0)]]) {
     // pause clock: settles the ink while the song time stands still
     st[1].x = u.playing > 0.5 ? st[1].x * exp(-u.dt * 4) : min(st[1].x + u.dt, 4.0);
@@ -76,22 +101,17 @@ kernel void findTines(constant U& u [[buffer(0)]], const device float4* feat [[b
     st[0].z = top99;
     int N = int(u.fineCount), n = 0;
     float px = u.scale * 0.5;                                  // design unit: one pixel at 2x
-    int R = max(fineFrames(u, 6), int(6.5 * px / u.w * N));
     float thr = u.p2 * 0.5;
     // Onsets are normalised per track, so ambient music has as many as techno. What differs is whether the level jumps with them.
-    float drive = 0, hits = 0;
-    for (int i = 1; i < N - 1; ++i) if (feat[i].w >= thr && feat[i].w >= feat[i - 1].w && feat[i].w > feat[i + 1].w) { drive += punchAt(u, feat, i, N); ++hits; }
-    drive = smoothstep(0.28, 0.58, drive / max(hits, 1.0)); st[0].w = drive;
-    for (int i = 1; i < N - 1 && n < 1023; ++i) {
-        float o = feat[i].w;
-        if (o < thr || o < feat[i - 1].w || o <= feat[i + 1].w) continue;
-        bool top = true;
-        for (int k = max(0, i - R); k <= min(N - 1, i + R) && top; ++k) top = feat[k].w < o || k == i || (feat[k].w == o && k > i);
-        if (!top) continue;
-        float fx = float(i) / N;
-        float4 f = feat[i];
+    float drive = 0, all = 0;
+    for (int b = 0; b < N; b += BLOCK) for (int k = b; k < b + BLOCK && hits[k].at != 0; ++k) { drive += hits[k].punch; ++all; }
+    drive = smoothstep(0.28, 0.58, drive / max(all, 1.0)); st[0].w = drive;
+    for (int b = 0; b < N; b += BLOCK) for (int k = b; k < b + BLOCK && hits[k].at != 0 && n < 1023; ++k) {
+        int i = hits[k].at;
+        if (i < 0) continue;
+        float o = feat[i].w, fx = float(i) / N;
         float lvl = 0; for (int k = -3; k <= 3; ++k) lvl += trackRow(track, fx + k * 4.0 * px / u.w, 0).z / 7;
-        float punch = punchAt(u, feat, i, N);
+        float punch = hits[k].punch;
         float s = s0(o, thr), bite = smoothstep(0.05, 0.7, punch) * (0.4 + 0.6 * s);
         if (bite < 0.03 || (n > 0 && fx * u.w - tn[n - 1].x < px * mix(mix(52, 30, drive), mix(26, 11, drive), saturate(bite * 2)))) continue;   // soft hits need room
         int rule = int(round(trackRow(track, fx, 4).w * 64)) % 3;
@@ -117,7 +137,7 @@ kernel void findTines(constant U& u [[buffer(0)]], const device float4* feat [[b
     // drops: at most one per 64 px tile, on the most tonal, strongest moment in it
     float tile = 64 * px;
     for (int c = 0; c < 512; ++c) {
-        Drop d; d.x = 0; d.y = 0; d.r = 0; d.time = 0; d.colour = 0; d.seed = 0; d.rings = 0; d.spare = 0;
+        Drop d; d.x = 0; d.y = 0; d.r = 0; d.time = 0; d.colour = 0; d.seed = 0; d.rings = 0; d.now = 0;
         if (c * tile < u.w) {
             float best = 0; float bx = 0;
             for (int k = 0; k < 16; ++k) {
@@ -156,10 +176,15 @@ inline float developed(float time, constant U& u, float extra, bool bounce) {
     return back ? 1 - s : s;
 }
 
-// 4. Sum of all tines per pixel column
+// 4. How far each stone has spread
+kernel void growDrops(constant U& u [[buffer(0)]], const device float4* st [[buffer(8)]], device Drop* dr [[buffer(9)]], uint i [[thread_position_in_grid]]) {
+    float grow = dr[i].r > 0 ? developed(dr[i].time, u, st[1].x, true) : 0;
+    dr[i].now = grow > 0 ? dr[i].r * sqrt(grow) : 0;
+}
+
+// 5. Sum of all tines per pixel column
 kernel void displace(constant U& u [[buffer(0)]], const device float4* feat [[buffer(4)]], const device float4* st [[buffer(8)]], const device Tine* tn [[buffer(9)]],
                      const device uint* start [[buffer(10)]], texture2d<float> track [[texture(0)]], texture2d<float, access::write> outT [[texture(8)]], uint2 g [[thread_position_in_grid]]) {
-    if (g.y > 2) return;
     float px = u.scale * 0.5, x = float(g.x) + 0.5, cur = u.pos * u.w;
     if (g.y == 0) {
         float3 D = 0; float near = 0;
@@ -223,7 +248,7 @@ struct Src { float2 p; float4 drop; };   // drop: colour id, ring coordinate, de
 // one pass of a horizontal comb with rounded pins: alternating pull, spacing breathing along the sheet
 inline float combWave(float y, float period) { return sin(y * 6.2831853 / period + 0.9 * sin(y * 1.7 / period)); }
 
-fragment float4 marble(VOut in [[stage_in]], constant U& u [[buffer(0)]], const device float* live [[buffer(1)]], const device float4* st [[buffer(8)]], const device Drop* dr [[buffer(9)]],
+fragment float4 marble(VOut in [[stage_in]], constant U& u [[buffer(0)]], const device float4* st [[buffer(8)]], const device Drop* dr [[buffer(9)]],
                        texture2d<float> track [[texture(0)]], texture2d<float> bands [[texture(8)]], texture2d<float> disp [[texture(9)]]) {
     float px = u.scale * 0.5, H = u.h * 0.5, cur = u.pos * u.w;
     float2 P = in.position.xy;
@@ -255,10 +280,8 @@ fragment float4 marble(VOut in [[stage_in]], constant U& u [[buffer(0)]], const 
         int c0 = int(floor(q.x / tile));
         for (int c = min(c0 + 1, 511); c >= max(c0 - 1, 0); --c) {
             Drop d = dr[c];
-            if (d.r <= 0) continue;
-            float grow = developed(d.time, u, st[1].x, true);
-            if (grow <= 0) continue;
-            float r = d.r * sqrt(grow);
+            float r = d.now;
+            if (r <= 0) continue;
             float2 v = q - float2(d.x, d.y); float L = length(v);
             if (L < r) { s[i].drop = float4(d.colour, L / r * d.rings, (r - L), 1 + d.rings); break; }
             float fall = saturate(1 - L / tile); float r2 = r * r * fall * fall * (3 - 2 * fall);
@@ -305,8 +328,7 @@ fragment float4 marble(VOut in [[stage_in]], constant U& u [[buffer(0)]], const 
     // every ribbon is a frequency band, so it lights up with that band's sound right now
     float glow[8];
     for (int b = 0; b < 8; ++b) {
-        float e = 0; for (int k = 0; k < 6; ++k) e += live[b * 58 + 26 + k * 10] / 6;
-        float a = smoothstep(0.2, 0.85, e) * st[1].y * exp(-abs(P.x - cur) / (2200 * px));
+        float a = st[3 + b / 4][b % 4] * st[1].y * exp(-abs(P.x - cur) / (2200 * px));
         glow[b] = mix(1.0, dark ? 0.72 + 1.0 * a : 0.9 + 0.5 * a, st[1].y);
     }
     float gEdge[13]; gEdge[0] = edge[8];

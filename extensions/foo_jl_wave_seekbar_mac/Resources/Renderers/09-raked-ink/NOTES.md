@@ -30,8 +30,9 @@ out again and the ribbons are clean. A ring from the touch-down point lenses the
 ink towards the mouse, with a dashed preview line.
 
 **Technique.**
-- Passes: serial onset scan and stone placement, spectrum pooling, stacking (baked once per size and parameter set, guarded
-  by a signature), per-column sums (tines, wave, section weights), one full-screen pass.
+- Passes: hits collected in parallel, 256 fine frames a thread, serial choice of tines and stones among them, spectrum
+  pooling, stacking (all baked once per size and parameter set, guarded by a signature), how far each stone has spread,
+  per-column sums (tines, wave, section weights), one full-screen pass.
 - Inverse order per sample: wave, touch-down ring, stones, horizontal comb, hover, tines and plumes, band lookup.
 - The limits of comb and plume together keep the vertical map monotonic (no folds).
 - Antialiasing: 4 rotated-grid samples through the full map; the map's gradient comes from the same 4 samples, and
