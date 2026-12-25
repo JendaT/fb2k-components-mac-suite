@@ -382,6 +382,15 @@ static void testSortsAndStretch() {
     CHECK_EQ([p.controller sortMenuItemsForColumn:3].count, 0, "none past the columns");
     for (NSMenuItem *item in sorts) [NSApp sendAction:item.action to:item.target from:item];
     CHECK((g_sorts == Lines{"Artist next", "Title up", "Title down", "undo"}), "each asks the host for its sort");
+    CHECK([sorts[2].keyEquivalent isEqualToString:@"z"] && sorts[2].keyEquivalentModifierMask == NSEventModifierFlagCommand, "Undo Sort shows Cmd+Z");
+    CHECK([p.controller sortMenuItemsForColumn:0][0] != sorts[0], "new items each time");
+    [p.controller headerBar:p.bar didReorderColumnFrom:0 to:3];
+    [NSApp sendAction:sorts[0].action to:sorts[0].target from:sorts[0]];
+    CHECK_EQ(g_sorts.size(), 5, "an item stays with its column where that has moved");
+    CHECK_STR(g_sorts.back(), "Title up", "by that column");
+    [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistColumnsChangedNotification object:nil];
+    [NSApp sendAction:sorts[0].action to:sorts[0].target from:sorts[0]];
+    CHECK_EQ(g_sorts.size(), 5, "and does nothing once the columns were read again");
 
     [p.controller setSortIndicatorColumnIdentifier:@"builtin.artist" descending:YES];
     CHECK([p.bar.sortIndicatorIdentifier isEqualToString:@"builtin.artist"] && p.bar.sortIndicatorDescending, "the chevron");
@@ -517,6 +526,25 @@ static void testGroupColumn() {
     [p.controller headerBar:p.bar didFinishResizingGroupColumn:170];
     settle(0.4);
     EXPECT("an end after the quit saves nothing", {});
+}
+
+static void testClosedInAGesture() {
+    begin();
+    Panel other;
+    @autoreleasepool {
+        Panel p;
+        g_log.clear();
+        [p.controller viewDidChangeGroupColumnWidth:130];
+    }
+    CHECK(waitFor([] { return state().numbers[kPrefix + "group_column_width"] == 130; }), "a scroll's width is stored though its panel closed");
+    settle(0.05);
+    CHECK_DOUBLE_EQ(other.view.groupColumnWidth, 130.0, "and the other panel follows");
+    @autoreleasepool {
+        Panel p;
+        [p.controller headerBar:p.bar didResizeGroupColumnToWidth:140];
+    }
+    settle(0.5);
+    CHECK_EQ(state().numbers[kPrefix + "group_column_width"], 130, "a drag whose end never came isn't");
 }
 
 // --- Fits and a preview's hold ---
@@ -707,6 +735,7 @@ int main(int argc, char **argv) {
                      {"sorts", testSortsAndStretch},
                      {"menu", testMenu},
                      {"group column", testGroupColumn},
+                     {"closed in a gesture", testClosedInAGesture},
                      {"fit", testFit},
                      {"horizontal hold", testHorizontalHold},
                      {"told of changes", testToldOfChanges},
