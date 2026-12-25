@@ -116,6 +116,10 @@ Each one is moved as it is, with a test that records it where the last column na
 | Plorg | - | The model doesn't stop a folder from being moved into itself; only the drop code checks | none |
 | Plorg | - | Turning path encoding off can rename a node (`P (2)`) without saving the tree or telling the panels | `migrationThereAndBack`, the rename only |
 | Plorg | - | Two lookups for a foobar2000 name (`TreeOps`, `PlaylistTree`) follow different rules | recorded cases |
+| Plorg | Strawberry import | With path-encoded names on, a playlist imported into a folder is offered again next time, because the check uses the bare name | `importedIntoAFolderIsOfferedAgain` |
+| Plorg | Vox and DeaDBeeF import | Into a folder with path-encoded names on, the playlist gets its bare name, so its row in the tree doesn't find it | `voxIntoAFolderLosesItsPlaylist` (Vox; DeaDBeeF uses the same code) |
+| Plorg | Strawberry import | After a foobar2000 playlist whose name can't be read, all later ones count as missing and are offered again | `unreadableNameHidesTheRest` |
+| Plorg | Strawberry import | `file://server/share/x` becomes the relative path `server/share/x` on the Mac | `strawberry.txt` |
 | Queue Manager | `QueuePanel::accessibilityText` | Says "1 items" | `QueuePanelTests` |
 | Queue Manager | `QueuePanel::actionFor` | The forward delete key does nothing; only Backspace removes | `QueuePanelTests` |
 | Queue Manager | `QueueDrop::hoverEffect` | Text with a TIDAL link in mid-line, and files, are accepted while hovering and refused on drop | `QueueDropTests` |
