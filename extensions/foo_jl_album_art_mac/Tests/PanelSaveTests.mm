@@ -713,6 +713,25 @@ void testSeveralInTags() {
     p.save();
 }
 
+// After the story, which was recorded without it: Option and a digit, which types a sign or, as a dead key, nothing.
+void testDigitsWithOption() {
+    reset("digits with Option");
+    Panel p;
+    p.find({"front", "back", "disc"});
+    p.open(0);
+    for (const auto &[digit, typed] : {std::pair(@"3", @"\u00A3"), std::pair(@"2", @""), std::pair(@"1", @"\u00A1")}) {
+        StoryEvent *event = [[StoryEvent alloc] init];
+        event.storyType = NSEventTypeKeyDown;
+        event.storyModifiers = NSEventModifierFlagOption;
+        event.storyCharacters = digit;
+        event.storyTyped = typed;
+        [p.lightbox() keyDown:event];
+        CHECK_TRUE(p.filters()[(NSUInteger)digit.integerValue - 1].state == NSControlStateValueOn, digit.UTF8String);
+        downloads::write();
+    }
+    p.click(@"cancelButton");
+}
+
 }  // namespace
 
 JL_COMPONENT_BEGIN(album_art)
@@ -736,8 +755,10 @@ int main(void) {
         dialogs::install();
         void (*const tests[])() = {testBrowsing, testTicks, testNoFullLink, testLoading, testClosing, testOne, testRemembered, testFailures, testTracks, testSeveral, testSeveralInTags};
         for (const auto test : tests) @autoreleasepool { test(); }
+        const std::vector<std::string> recorded(fakes::story.begin(), fakes::story.end());
+        @autoreleasepool { testDigitsWithOption(); }
         [NSFileManager.defaultManager removeItemAtPath:homePath error:nil];
-        ::story::lines = fakes::story;
+        ::story::lines = recorded;
         ::story::compare(__FILE__, @"save.txt");
     }
     return test_summary("PanelSaveTests");

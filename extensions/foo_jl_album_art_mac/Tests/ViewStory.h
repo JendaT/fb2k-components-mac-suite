@@ -88,6 +88,7 @@ inline void compare(const char *testFile, NSString *reference) {
 @property (nonatomic) NSPoint storyLocation;
 @property (nonatomic) NSEventModifierFlags storyModifiers;
 @property (nonatomic, copy) NSString *storyCharacters;
+@property (nonatomic, copy) NSString *storyTyped;                  // with the modifiers, if that is something else
 @property (nonatomic, strong) NSTrackingArea *storyArea;
 @property (nonatomic) CGFloat storyX, storyY;                      // of a scroll or a swipe
 @property (nonatomic) BOOL storyPrecise;
@@ -98,7 +99,7 @@ inline void compare(const char *testFile, NSString *reference) {
 - (NSEventType)type { return self.storyType; }
 - (NSPoint)locationInWindow { return self.storyLocation; }
 - (NSEventModifierFlags)modifierFlags { return self.storyModifiers; }
-- (NSString *)characters { return self.storyCharacters; }
+- (NSString *)characters { return self.storyTyped ?: self.storyCharacters; }
 - (NSString *)charactersIgnoringModifiers { return self.storyCharacters; }
 - (BOOL)isARepeat { return NO; }
 - (NSTrackingArea *)trackingArea { return self.storyArea; }

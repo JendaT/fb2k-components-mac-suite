@@ -305,7 +305,11 @@ struct LightboxClient final : LightboxModel::Client {
 - (void)confirmSelection { _model->confirm(); }
 
 - (void)keyDown:(NSEvent *)event {
-    const auto key = jl::key(event);
+    auto key = jl::key(event);
+    // A digit is one with Option held too, which types another sign or none.
+    NSString *plain = event.charactersIgnoringModifiers;
+    const unichar c = plain.length > 0 ? [plain characterAtIndex:0] : 0;
+    if (c >= '0' && c <= '9') key = jl::KeyInput{.key = jl::Key::Character, .text = std::string(1, (char)c)};
     if (!key || !_model->key(*key)) [super keyDown:event];
 }
 
