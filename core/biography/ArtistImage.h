@@ -6,6 +6,8 @@ JL_COMPONENT_BEGIN(biography)
 // The numbers are in the saved galleries.
 enum class ArtistImageType : std::int32_t { Background = 0, Thumbnail = 1, Logo = 2, Banner = 3 };
 
+inline bool isPhoto(ArtistImageType type) { return type == ArtistImageType::Background || type == ArtistImageType::Thumbnail; }   // else a logo or a banner
+
 struct ArtistImage {
     std::string url;                                               // as NSURL's absoluteString; an image is the same if this is
     std::optional<std::string> thumbnailUrl;

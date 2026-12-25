@@ -545,7 +545,10 @@ struct ArtistPages::State : std::enable_shared_from_this<State> {
         const bool holds = byName == Names::Wait || (byName != Names::LastResort && e.patient && lastFm.waits() && !lastFm.fact);
         const auto add = [&](Part p) {
             const Entry::Answer& a = e.answers[p];
-            if (a.has()) addImages(page.images, readImages(a.fact->value, a.key.source));
+            if (!a.has()) return;
+            std::vector<ArtistImage> images = readImages(a.fact->value, a.key.source);
+            if (!rules.logos) std::erase_if(images, [](const ArtistImage& i) { return !isPhoto(i.type); });
+            addImages(page.images, images);
         };
         // Deezer's by ID are no surer: a link may lead to a namesake's. But they tell which of several of that name it is.
         const Part deezer = e.who.mbid && !isNearMiss && !linksOf(e).deezer.empty() ? DeezerPart : DeezerNamePart;

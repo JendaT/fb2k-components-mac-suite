@@ -25,11 +25,10 @@ struct MacPicture final : jl::biography::Picture {
 
 PictureRef pictureOf(NSImage *image) { return image ? PictureRef(std::make_shared<MacPicture>(image)) : PictureRef(); }
 NSImage *imageOf(const PictureRef &picture) { return picture ? static_cast<const MacPicture &>(*picture).image : nil; }
-NSData *dataOf(ByteView file) { return [NSData dataWithBytes:file.data() length:file.size()]; }
 
 struct MacPictureCodec final : jl::biography::PictureCodec {
     PictureRef open(ByteView file) override {
-        @autoreleasepool { return pictureOf([[NSImage alloc] initWithData:dataOf(file)]); }
+        return decode(file, 0);                                    // NSImage would decode it on the main thread, when it is drawn first
     }
 
     PictureRef decode(ByteView file, int longestEdge) override {

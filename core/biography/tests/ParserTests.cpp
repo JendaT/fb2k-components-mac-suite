@@ -56,7 +56,7 @@ TEST(recorded_cleaning) {
 TEST(file_names) {
     const std::string thumb = imageFileName("https://example.com/image.jpg", true), full = imageFileName("https://example.com/image.jpg", false);
     CHECK_EQ(full, "e5db82b5bf63d49d80c5533616892d3386f43955369520986d67653c700fc53c_full");
-    CHECK_EQ(thumb, "e5db82b5bf63d49d80c5533616892d3386f43955369520986d67653c700fc53c_thumb");
+    CHECK_EQ(thumb, "e5db82b5bf63d49d80c5533616892d3386f43955369520986d67653c700fc53c_thumb2");
     CHECK(imageFileName("https://example.com/other.jpg", false) != full);
 }
 

@@ -19,6 +19,7 @@
 
 @property (nonatomic, strong, nullable) NSImage *image;
 @property (nonatomic, copy, nullable) NSString *caption;           // whose the image is, at its lower edge
+@property (nonatomic, assign) BOOL isLogo;                         // shown whole on a dark ground
 @property (nonatomic, assign) BOOL isLoading;
 @property (nonatomic, assign) NSUInteger index;
 @property (nonatomic, copy, nullable) NSURL *address;              // of the thumbnail; nil for a placeholder
@@ -118,6 +119,16 @@
 - (void)drawImage:(NSImage *)image inRect:(NSRect)rect {
     NSSize imageSize = image.size;
     if (imageSize.width == 0 || imageSize.height == 0) return;
+
+    if (self.isLogo) {
+        [[NSColor colorWithWhite:0.15 alpha:1.0] setFill];
+        NSRectFill(rect);
+        [image drawInRect:jl::cg(jl::biography::fittedImage(jl::size(imageSize), jl::size(rect.size)))
+                 fromRect:NSZeroRect
+                operation:NSCompositingOperationSourceOver
+                 fraction:1.0];
+        return;
+    }
 
     NSRect sourceRect = jl::cg(jl::biography::thumbnailCrop(jl::size(imageSize), jl::size(rect.size)));
 
@@ -332,6 +343,7 @@ static jl::MonoTime now() { return std::chrono::nanoseconds(clock_gettime_nsec_n
         itemView.address = address;
         itemView.isLoading = NO;
         const jl::biography::ArtistImage &image = self.images[i].core;
+        itemView.isLogo = !jl::biography::isPhoto(image.type);
         itemView.caption = jl::ns(jl::biography::tileCredit(image));
         itemView.toolTip = jl::ns(jl::biography::plain(jl::biography::imageCredit(image)));
         itemView.accessibilityElement = YES;

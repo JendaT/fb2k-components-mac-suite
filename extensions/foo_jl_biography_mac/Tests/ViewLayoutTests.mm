@@ -465,6 +465,14 @@ static void testTileCredits() {
     check([items[0].toolTip isEqual:@"Photo: Itokyl \u00B7 CC BY-SA 4.0 \u00B7 Wikimedia Commons"], @"all of it under the mouse");
     check(items[0].isAccessibilityElement && [items[0].accessibilityLabel isEqual:@"Picture 1 of 2, photo by Itokyl, CC BY-SA 4.0, Wikimedia Commons"], @"and for VoiceOver");
 
+    // A logo is shown whole, a photo fills its tile.
+    strip.images = @[[[ArtistImage alloc] initWithCore:{.url = "https://img.example/l", .type = jl::biography::ArtistImageType::Logo, .source = BiographySource::FanartTv}]];
+    items = [strip valueForKey:@"itemViews"];
+    [items[0] setValue:[[NotingImage alloc] initWithSize:NSMakeSize(480, 120)] forKey:@"image"];
+    draw(items[0]);
+    check(NSEqualRects(g_imageFrom, NSZeroRect) && NSEqualRects(g_imageTo, NSMakeRect(8, 45, 104, 26)), @"a logo isn't cropped");
+    check([g_captions isEqual:@[@"Fanart.tv"]], @"and has its caption");
+
     // The same picture whose credit was renewed.
     BiographyContentView *view = [[BiographyContentView alloc] initWithFrame:NSMakeRect(0, 0, 320, 400)];
     jl::biography::ArtistPage data = page(0);

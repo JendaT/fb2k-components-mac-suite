@@ -12,6 +12,7 @@ std::vector<Rect> stripItems(double height, std::size_t count);
 Size stripContentSize(Size strip, std::size_t count);              // at least the strip itself
 bool loadsThumbnail(const Rect& item, const Rect& visible);        // in sight, or up to two thumbnails away
 Rect thumbnailCrop(Size image, Size item);                         // the part of the image that fills the item
+Rect fittedImage(Size image, Size item);                           // of a logo, which is shown whole, above the caption
 Rect placeholderIcon(Size item);
 Rect captionBand(Size item);                                       // dark, at the lower edge
 Rect captionText(Size item, double height);                        // one line of this height in it

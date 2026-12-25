@@ -55,12 +55,12 @@ static void testPictures() {
             @"text.png": @{@"body": @"<html>"}, @"broken.png": @{@"failure": @(-1004)}});
 
     same(shown([cache cachedImageForURL:wide size:ArtistImageCacheSizeThumbnail]), @"none", @"not there yet");
-    same(loaded(cache, @[wide, wide, small, wide], ArtistImageCacheSizeThumbnail), (@[@"{200, 50}", @"{200, 50}", @"{200, 50}", @"{60, 40}"]), @"thumbnails");
+    same(loaded(cache, @[wide, wide, small, wide], ArtistImageCacheSizeThumbnail), (@[@"{480, 120}", @"{480, 120}", @"{480, 120}", @"{60, 40}"]), @"thumbnails");
     same(asked(), @"small one.png wide.png", @"one request for those who wait for the same");
-    same(shown([cache cachedImageForURL:wide size:ArtistImageCacheSizeThumbnail]), @"{200, 50}", @"it is there now");
+    same(shown([cache cachedImageForURL:wide size:ArtistImageCacheSizeThumbnail]), @"{480, 120}", @"it is there now");
     same(shown([cache cachedImageForURL:wide size:ArtistImageCacheSizeFull]), @"none", @"but not in full size");
     same(loaded(cache, @[wide], ArtistImageCacheSizeFull), @[@"{2048, 512}"], @"full size");
-    same(loaded(cache, @[wide], ArtistImageCacheSizeThumbnail), @[@"{200, 50}"], @"from memory");
+    same(loaded(cache, @[wide], ArtistImageCacheSizeThumbnail), @[@"{480, 120}"], @"from memory");
     same(asked(), @"small one.png wide.png wide.png", @"nothing is asked for twice");
 
     NSString *thumbnail = kept(@"images", jl::biography::imageFileName("https://img.example/wide.png", true));
@@ -71,13 +71,14 @@ static void testPictures() {
     NSData *file = [NSData dataWithContentsOfFile:thumbnail];
     check(file.length > 8 && memcmp(file.bytes, "\x89PNG", 4) == 0, @"files are PNG");
     NSBitmapImageRep *rep = [NSBitmapImageRep imageRepWithData:file];
-    check(rep.pixelsWide == 200 && rep.pixelsHigh == 50, @"in the size of their kind");
+    check(rep.pixelsWide == 480 && rep.pixelsHigh == 120, @"in the size of their kind");
 
     // The next start of foobar2000.
     ArtistImageCache *next = [[ArtistImageCache alloc] init];
     serve(@{});
-    same(shown([next cachedImageForURL:wide size:ArtistImageCacheSizeFull]), @"{2048, 512}", @"read from the disk");
-    same(loaded(next, @[wide, small], ArtistImageCacheSizeThumbnail), (@[@"{200, 50}", @"{60, 40}"]), @"the same for those that are loaded");
+    same(shown([next cachedImageForURL:wide size:ArtistImageCacheSizeFull]), @"none", @"the disk isn't read at once");
+    same(loaded(next, @[wide], ArtistImageCacheSizeFull), @[@"{2048, 512}"], @"but in the background");
+    same(loaded(next, @[wide, small], ArtistImageCacheSizeThumbnail), (@[@"{480, 120}", @"{60, 40}"]), @"the same for those that are loaded");
     same(asked(), @"", @"without a request");
     [NSFileManager.defaultManager removeItemAtPath:full error:nil];
     same(shown([next cachedImageForURL:wide size:ArtistImageCacheSizeFull]), @"{2048, 512}", @"then it is in memory");

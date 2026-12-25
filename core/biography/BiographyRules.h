@@ -8,6 +8,7 @@ struct Rules {
     std::vector<std::string> languages = {"en"};                   // of texts, as Wikipedia names them, the best first. English is the last resort
     bool pictures = true;                                          // off: none at all
     bool picturesFromFanartTv = true, picturesFromAudioDb = true, picturesFromCommons = true, picturesFromDeezer = true;
+    bool logos = false;                                            // and banners, after the photos
     bool tags = true, similar = true;
     std::chrono::hours keepFor{7 * 24};                            // then a source is asked again; what it said still shows meanwhile
 };

@@ -26,10 +26,10 @@ typedef NS_ENUM(NSInteger, ArtistImageOutcome) {
 
 + (instancetype)shared;
 
-/// In memory, or from the disk now.
+/// In memory only.
 - (nullable NSImage *)cachedImageForURL:(NSURL *)url size:(ArtistImageCacheSize)size;
 
-/// The same, or from the network. completion is called on the main thread, after this returns, with nil unless it is There.
+/// From memory, the disk or the network. completion is called on the main thread, after this returns, with nil unless it is There.
 - (void)loadImageFromURL:(NSURL *)url
                     size:(ArtistImageCacheSize)size
               completion:(void (^)(NSImage * _Nullable image, ArtistImageOutcome outcome))completion;

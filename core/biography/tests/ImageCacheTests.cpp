@@ -1,3 +1,4 @@
+#include "biography/ApiConstants.h"
 #include "biography/ImageCache.h"
 #include "biography/CacheKeys.h"
 #include "common/tests/Fakes.h"
@@ -31,10 +32,12 @@ struct TextCodec final : PictureCodec {
     }
 };
 
+const std::string kLane = "com.foobar2000.biography.imagecache";
+
 struct World {
     std::shared_ptr<ManualClock> clock = std::make_shared<ManualClock>();
     std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>(clock);
-    std::shared_ptr<MemoryFiles> files = std::make_shared<MemoryFiles>();
+    std::shared_ptr<MemoryFiles> files = std::make_shared<MemoryFiles>(clock, path::Style::Posix);
     std::shared_ptr<TextCodec> codec = std::make_shared<TextCodec>();
     std::shared_ptr<FakeHttp> http = std::make_shared<FakeHttp>([](const HttpRequest&) { return FakeHttp::text(200, "p3000x750"); });
     std::shared_ptr<Lines> log = std::make_shared<Lines>();
@@ -42,6 +45,7 @@ struct World {
     std::vector<double> widths;                                    // of what came; 0: none
     std::vector<PictureOutcome> outcomes;
 
+    World() { executor->runAll(); }                                // it looks at its folder first
     std::unique_ptr<ImageCache> open() { return std::make_unique<ImageCache>("/caches/images", codec, http, files, executor, clock, log, path::Style::Posix); }
     void load(const std::string& url, PictureSize size = PictureSize::Full) {
         cache->load(url, size, [this](const PictureRef& p, PictureOutcome outcome) {
@@ -50,10 +54,16 @@ struct World {
             widths.push_back(p ? p->size.w : 0);
             outcomes.push_back(outcome);
         });
+        executor->runLane(kLane);                                  // which looks at the disk
+    }
+    void download(const std::string& url) { load(url); http->deliverAll(); executor->runAll(); }
+    std::vector<std::string> names() const {                       // of the files, without their folder
+        std::vector<std::string> out;
+        for (const std::string& p : files->paths()) if (p.starts_with("/caches/images/")) out.push_back(p.substr(15));
+        return out;
     }
     std::string file(const std::string& url, bool thumbnail = false) { return "/caches/images/" + imageFileName(url, thumbnail); }
 };
-const std::string kLane = "com.foobar2000.biography.imagecache";
 const std::string kUrl = "https://img.example/a%20b.png";
 }
 
@@ -70,11 +80,11 @@ TEST(downloaded_once_for_all_who_wait) {
     w.executor->runLane(kLane);
     CHECK(w.widths.empty());
     w.executor->runMain();
-    CHECK(w.widths == std::vector<double>({200, 200, 2048}));
-    CHECK(w.codec->edges == std::vector<int>({200, 2048}));
+    CHECK(w.widths == std::vector<double>({480, 480, 2048}));
+    CHECK(w.codec->edges == std::vector<int>({480, 2048}));
     CHECK(!w.files->exists(w.file(kUrl)));
     w.executor->runAll();
-    CHECK(w.files->textAt(w.file(kUrl)) == "p2048x512" && w.files->textAt(w.file(kUrl, true)) == "p200x50");
+    CHECK(w.files->textAt(w.file(kUrl)) == "p2048x512" && w.files->textAt(w.file(kUrl, true)) == "p480x120");
 
     w.load(kUrl);                                                  // from memory, and still not inside the call
     CHECK_EQ(w.widths.size(), 3);
@@ -90,10 +100,20 @@ TEST(downloaded_once_for_all_who_wait) {
 TEST(from_the_disk) {
     World w;
     w.files->addFile(w.file(kUrl), std::string_view("p640x480"));
-    CHECK(!w.cache->find(kUrl, PictureSize::Thumbnail));
+    const int before = w.files->calls();
+    CHECK(!w.cache->find(kUrl, PictureSize::Full));                // it is the main thread that asks
+    w.cache->load(kUrl, PictureSize::Full, [](const PictureRef&, PictureOutcome) {});
+    CHECK_EQ(w.files->calls(), before);
+    w.executor->runLane(kLane);
+    CHECK(w.files->calls() > before);
     CHECK(w.cache->find(kUrl, PictureSize::Full)->size.w == 640);
-    CHECK(w.cache->find(kUrl, PictureSize::Full));
+    CHECK(!w.cache->find(kUrl, PictureSize::Thumbnail));
+    w.load(kUrl);
+    w.executor->runAll();
+    CHECK(w.widths == std::vector<double>({640}));
     CHECK_EQ(w.codec->opened, 1);                                  // in memory from then on
+    CHECK_EQ(w.http->requests().size(), 0);
+    w.widths.clear();
     w.files->addFile(w.file("https://img.example/bad.png"), std::string_view("half a file"));
     w.load("https://img.example/bad.png");
     w.http->deliverAll();
@@ -139,28 +159,102 @@ TEST(only_the_web_is_asked) {
 TEST(fifty_pictures_in_memory) {
     World w;
     const auto url = [](int i) { return "https://img.example/" + std::to_string(i); };
-    for (int i = 0; i < 51; ++i) w.files->addFile(w.file(url(i)), std::string_view("p5000x5000"));   // from the disk they count as nothing
-    for (int i = 0; i < 51; ++i) CHECK(w.cache->find(url(i), PictureSize::Full));
+    for (int i = 0; i < 51; ++i) w.files->addFile(w.file(url(i)), std::string_view("p50x50"));
+    for (int i = 0; i < 51; ++i) w.load(url(i));
     CHECK_EQ(w.codec->opened, 51);
     CHECK(w.cache->find(url(1), PictureSize::Full));
-    CHECK_EQ(w.codec->opened, 51);
-    CHECK(w.cache->find(url(0), PictureSize::Full));
-    CHECK_EQ(w.codec->opened, 52);
+    CHECK(!w.cache->find(url(0), PictureSize::Full));
 }
 
 TEST(a_hundred_megabytes_in_memory) {
     World w;
     w.http->setAnswer([](const HttpRequest&) { return FakeHttp::text(200, "p2048x2048"); });   // 16 MB: 6 fit
     const auto url = [](int i) { return "https://img.example/" + std::to_string(i); };
-    for (int i = 0; i < 7; ++i) {
-        w.load(url(i));
-        w.http->deliverAll();
-        w.executor->runAll();
-    }
+    for (int i = 0; i < 7; ++i) w.download(url(i));
     for (int i = 1; i < 7; ++i) CHECK(w.cache->find(url(i), PictureSize::Full));
-    CHECK_EQ(w.codec->opened, 0);
-    CHECK(w.cache->find(url(0), PictureSize::Full));               // from the disk
-    CHECK_EQ(w.codec->opened, 1);
+    CHECK(!w.cache->find(url(0), PictureSize::Full));
+    w.load(url(0));                                                // from the disk, where it counts as much
+    CHECK(w.cache->find(url(0), PictureSize::Full) && !w.cache->find(url(1), PictureSize::Full));
+}
+
+// ---- The folder
+
+TEST(the_least_recently_used_go) {
+    World w;
+    const auto url = [](int i) { return "https://img.example/" + std::to_string(i); };
+    const auto name = [&](int i) { return imageFileName(url(i), false); };
+    const auto are = [&](std::vector<std::string> names) { std::ranges::sort(names); return w.names() == names; };
+    for (int i = 0; i < 4; ++i) { w.download(url(i)); w.executor->advance(std::chrono::hours(1)); }   // 9 bytes each
+    CHECK_EQ(w.cache->bytesOnDisk(), 36);
+    w.cache->setLimit(36);
+    w.executor->runAll();
+    CHECK(are({name(0), name(1), name(2), name(3)}));
+
+    // Reading a file counts as using it, but it is noted once a day.
+    w.cache = w.open();
+    w.load(url(1));
+    w.executor->runAll();
+    const auto noted = [&](int i) { return w.files->stat(w.file(url(i))).value().modified; };
+    const WallTime first = noted(1);
+    CHECK(first < w.clock->wall());
+    w.executor->advance(std::chrono::hours(24));
+    w.cache = w.open();
+    w.load(url(1));
+    CHECK(noted(1) == w.clock->wall());
+    w.cache->setLimit(20);
+    w.executor->runAll();
+    CHECK(are({name(1), name(3)}));
+    CHECK_EQ(w.log->all.back(), "[Gallery/Cache] Removed 2 pictures that weren't used for long");
+    CHECK_EQ(w.cache->bytesOnDisk(), 18);
+}
+
+TEST(when_the_folder_is_looked_at) {
+    World w;
+    w.cache->setLimit(90);                                         // ten files
+    w.executor->runAll();
+    for (int i = 0; i < 49; ++i) w.download("https://img.example/" + std::to_string(i));
+    CHECK_EQ(w.names().size(), 49);
+    w.download("https://img.example/49");
+    CHECK_EQ(w.names().size(), 10);
+    w.download("https://img.example/50");
+    CHECK_EQ(w.names().size(), 11);
+
+    // At the start.
+    World full;
+    full.files->addFile("/caches/images/a_full", Bytes(kMaxPictureBytes / 2 + 1));
+    full.files->addFile("/caches/images/b_full", Bytes(kMaxPictureBytes / 2));
+    full.cache = full.open();
+    CHECK_EQ(full.names().size(), 2);
+    full.executor->runAll();
+    CHECK_EQ(full.names().size(), 1);
+}
+
+TEST(what_only_older_versions_read) {
+    World w;
+    w.files->addFile("/caches/images/a_thumb", std::string_view("old"));
+    w.files->addFile("/caches/images/a_thumb2", std::string_view("p1x1"));
+    w.files->addFile("/caches/images/a_full", std::string_view("p1x1"));
+    w.files->addFile("/caches/gallery/b", std::string_view("old"));
+    w.files->addFile("/caches/other", std::string_view("x"));
+    w.cache = w.open();
+    w.executor->runAll();
+    CHECK(w.names() == std::vector<std::string>({"a_full", "a_thumb2"}));
+    CHECK(!w.files->exists("/caches/gallery") && w.files->exists("/caches/other"));
+}
+
+TEST(cleared) {
+    World w;
+    w.download(kUrl);
+    w.load(kUrl, PictureSize::Thumbnail);
+    w.http->deliverAll();
+    w.executor->runLane(kLane);                                    // its file isn't written yet
+    w.cache->clear();
+    CHECK(!w.cache->find(kUrl, PictureSize::Full));
+    w.executor->runAll();
+    CHECK(w.names().empty() && w.cache->bytesOnDisk() == 0);
+    w.download(kUrl);
+    CHECK_EQ(w.widths.back(), 2048.0);
+    CHECK_EQ(w.http->requests().size(), 3);
 }
 
 TEST(a_disk_that_fails) {
@@ -178,6 +272,7 @@ TEST(ahead) {
     w.files->addFile(w.file(kUrl), std::string_view("p640x480"));
     const std::vector<std::string> urls{kUrl, "https://img.example/next.png"};
     w.cache->loadAhead(urls, PictureSize::Full);
+    w.executor->runLane(kLane);
     CHECK_EQ(w.http->requests().size(), 1);
     w.http->deliverAll();
     w.executor->runAll();

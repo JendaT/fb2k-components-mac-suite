@@ -16,7 +16,7 @@ using PictureRef = std::shared_ptr<const Picture>;
 
 struct PictureCodec {                                              // any thread
     virtual ~PictureCodec() = default;
-    virtual PictureRef open(ByteView file) = 0;                    // one of our own files; null if it is damaged
+    virtual PictureRef open(ByteView file) = 0;                    // one of our own files, ready to be drawn; null if it is damaged
     virtual PictureRef decode(ByteView file, int longestEdge) = 0;   // a download, turned as it says and made smaller, never larger; null if it is no picture
     virtual Bytes png(const Picture& picture) = 0;                 // empty if it fails
 };
@@ -25,7 +25,8 @@ enum class PictureSize { Thumbnail, Full };                        // for the st
 enum class PictureOutcome { There, NoPicture, Failed };            // NoPicture: there is none at this address. Failed: another time there may be
 
 // The artists' pictures: in memory, on the disk, or from the network, where each host sends 3 at a time and is left alone for a
-// while when it is busy. The files' names and contents are those of version 1.1.0.
+// while when it is busy. The large ones' files are those of version 1.1.0. At the start and now and then the least recently used
+// files go until the folder is within its limit, and at the start those that only older versions read.
 class ImageCache {
 public:
     using Done = std::function<void(PictureRef, PictureOutcome)>;  // null unless it is There
@@ -36,9 +37,13 @@ public:
     ImageCache(const ImageCache&) = delete;
     ImageCache& operator=(const ImageCache&) = delete;
 
-    PictureRef find(const std::string& url, PictureSize size);     // in memory, or from the disk now
+    PictureRef find(const std::string& url, PictureSize size);     // in memory only
     void load(const std::string& url, PictureSize size, Done onMain);   // never inside the call. Those who wait for the same share one download
     void loadAhead(std::span<const std::string> urls, PictureSize size);
+
+    void setLimit(std::uint64_t bytes);                            // of the folder; kMaxPictureBytes at first
+    void clear();                                                  // in memory at once, on the disk soon
+    std::uint64_t bytesOnDisk();                                   // waits for the disk: not on the main thread
 
 private:
     struct State;

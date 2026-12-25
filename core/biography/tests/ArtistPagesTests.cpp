@@ -580,6 +580,20 @@ TEST(a_link_that_is_gone) {
     CHECK_EQ(titles(p.page), "MusicBrainz");
 }
 
+TEST(logos) {
+    const auto shown = [](Rules rules) {
+        PagesWorld w;
+        w.namesakes("Quiet Harbour", {kA});
+        w.services.says("fanarttv", R"({"hdmusiclogo": [{"url": "http://logo"}], "musicbanner": [{"url": "http://banner"}], "artistthumb": [{"url": "http://photo"}]})");
+        const auto pages = w.makePages(rules);
+        Panel p(pages, {.artists = {{.name = "Quiet Harbour"}}});
+        w.pass(9000);
+        return p.line();
+    };
+    CHECK_EQ(shown({}), " | http://photo");
+    CHECK_EQ(shown({.logos = true}), " | http://photo http://logo http://banner");
+}
+
 TEST(rules) {
     PagesWorld w;
     w.namesakes("Echo", {kA});

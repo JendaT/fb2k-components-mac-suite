@@ -135,6 +135,11 @@ TEST(creditInTwoLines) {
     CHECK_EQ(bottomBarHeight(12, false), bottomBarHeight(14, false));   // one line, whatever the font
 }
 
+TEST(logos) {
+    CHECK(fittedImage({480, 120}, {120, 100}) == Rect(8, 45, 104, 26));
+    CHECK(fittedImage({40, 20}, {120, 100}) == Rect(40, 48, 40, 20));   // never enlarged
+}
+
 TEST(captions) {
     CHECK(captionBand({120, 100}) == Rect(0, 0, 120, 16));
     CHECK(captionText({120, 100}, 12) == Rect(5, 2, 110, 12));
