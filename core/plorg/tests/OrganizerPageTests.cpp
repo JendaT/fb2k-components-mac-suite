@@ -65,8 +65,10 @@ struct Prompts final : jl::Prompts {
     explicit Prompts(World &w) : world(w) {}
     void ask(jl::Prompt p, std::function<void(int)> onMain) override {
         world.asked(p.title, p.message, p.buttons);
+        if (late) return late->push_back(std::move(onMain));
         onMain(world.answer);
     }
+    std::optional<std::vector<std::function<void(int)>>> late;  // set: answered by the test
     World &world;
 };
 
@@ -79,7 +81,7 @@ size_t indexOf(const std::string &id) {
 }
 
 struct Subject final : PageSubject {
-    explicit Subject(World &w) : world(w) {}
+    explicit Subject(World &w, jl::path::Style s = jl::path::Style::Posix) : world(w), style(s) {}
 
     void open() override {
         for (const auto &[key, value] : world.numbers) settings->setInt(key, value);
@@ -166,15 +168,17 @@ struct Subject final : PageSubject {
     }
 
     World &world;
+    jl::path::Style style;
     std::shared_ptr<jl::SettingsStore> settings = jl::makeMemorySettings();
     std::shared_ptr<jl::MemoryFiles> files = std::make_shared<jl::MemoryFiles>();
     std::shared_ptr<File> file = std::make_shared<File>();
     std::shared_ptr<Log> log = std::make_shared<Log>(world);
+    std::shared_ptr<Prompts> prompts = std::make_shared<Prompts>(world);
     PlaylistTree tree{{std::make_shared<Host>(world), file, settings, log, std::make_shared<jl::ManualExecutor>()}};
     OrganizerPage organizer{{.settings = settings,
                              .tree = tree,
                              .files = files,
-                             .prompts = std::make_shared<Prompts>(world),
+                             .prompts = prompts,
                              .log = log,
                              .disks =
                                  [this] {
@@ -183,7 +187,7 @@ struct Subject final : PageSubject {
                                      return out;
                                  },
                              .home = kHome,
-                             .style = jl::path::Style::Posix},
+                             .style = style},
                             {.refresh = [] {},
                              .settingsChanged = [this] { world.note("settings"); },
                              .mirrorChanged = [this] { world.note("mirror"); },
@@ -289,6 +293,44 @@ TEST(namesChangedByLeavingAreSaved) {
     subject.organizer.setTicked(page::kEncodedNames, false);
     CHECK((world.playlists == Strings{"Mix", "Mix (2)"}));
     CHECK(subject.file->text.find("Mix (2)") != std::string::npos);
+}
+
+// The question comes later than the click, so the switch can be clicked again before it.
+TEST(clickedAgainBeforeTheQuestion) {
+    World world;
+    world.numbers[keys::kPathEncodedNames] = 1;
+    world.tree = {{true, false, "A", {{false, false, "Mix", {}}}}, {true, false, "B", {{false, false, "Mix", {}}}}};
+    world.playlists = {"A \u00BB Mix", "B \u00BB Mix"};
+    Subject subject(world);
+    subject.open();
+    subject.prompts->late.emplace();
+    for (const bool on : {false, true, false, true}) subject.organizer.setTicked(page::kEncodedNames, on);
+    CHECK_EQ(subject.prompts->late->size(), 2u);
+    subject.prompts->late->at(0)(0);
+    CHECK(!subject.organizer.ticked(page::kEncodedNames));
+    CHECK(!subject.settings->getBool(keys::kPathEncodedNames, true));
+    const Strings names = world.playlists;
+    CHECK((names == Strings{"Mix", "Mix (2)"}));
+    world.log.clear();
+    subject.prompts->late->at(1)(0);
+    CHECK(world.playlists == names);
+    CHECK(world.log.empty());
+}
+
+TEST(textsOnWindows) {
+    using jl::path::Style;
+    const auto help = [](Style style) {
+        const auto all = organizerPageRows(style);
+        return std::ranges::find(all, page::kMirrorShareFolder, [](const PageRow &row) { return row.row.id; })->row.help;
+    };
+    CHECK_EQ(help(Style::Posix), "The folder foobar2000's track paths start with, usually the share's link (the link folder under Adding files).");
+    CHECK_EQ(help(Style::Windows), "The folder foobar2000's track paths start with, such as Z:\\Music or \\\\server\\share.");
+    World world;
+    Subject subject(world, Style::Windows);
+    for (const char *typed : {"D:\\Music", "C:/x", "..\\x", "\\x"}) {
+        CHECK_EQ(subject.organizer.enterSubfolder(typed).refusal.value_or(""), "Refused: enter a folder on the SSD, without the drive, \"..\" or a leading \"\\\".");
+    }
+    CHECK(!subject.organizer.enterSubfolder("Music\\House").refusal);
 }
 
 TEST(linkFolder) {

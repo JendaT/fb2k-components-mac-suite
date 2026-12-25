@@ -110,7 +110,7 @@ void addLinkPaths(Rows &rows) {
     rows.toggle(page::kLinkPathsSync, std::string(texts::kSyncTitle), std::string(texts::kSyncHint));
 }
 
-void addMirror(Rows &rows) {
+void addMirror(Rows &rows, bool mac) {
     static constexpr const char *kSubfolderHelp = "The folder on the SSD that holds the same files as the share folder. Empty = the SSD's top level.";
     rows.card("Mirror SSD", 1);
     rows.toggle(page::kMirrorEnabled, "Show which tracks are on a mirror SSD",
@@ -120,7 +120,8 @@ void addMirror(Rows &rows) {
     rows.field(page::kMirrorSubfolder, "Folder on the SSD", "The SSD's top level", kSubfolderHelp);
     rows.chooser(page::kMirrorChoose, "Choose folder on the SSD", kSubfolderHelp);
     rows.field(page::kMirrorShareFolder, "Share folder", "Not set",
-               "The folder foobar2000's track paths start with, usually the share's link (the link folder under Adding files).");
+               mac ? "The folder foobar2000's track paths start with, usually the share's link (the link folder under Adding files)."
+                   : "The folder foobar2000's track paths start with, such as Z:\\Music or \\\\server\\share.");
     rows.add(Kind::Note, page::kMirrorStatus, "");
     rows.add(Kind::Button, page::kMirrorRescan, "Rescan now");
     rows.add(Kind::Note, "mirrorField", "Title formatting field: %plorg_mirror_status%");
@@ -174,7 +175,7 @@ std::vector<PageRow> organizerPageRows(path::Style platform) {
     rows.toggle("checkOnStartup", "Check for corrupted playlists on startup");
     rows.add(Kind::Button, page::kCheckNow, "Check Now...");
     if (mac) addLinkPaths(rows);
-    addMirror(rows);
+    addMirror(rows, mac);
     return std::move(rows.out);
 }
 
@@ -333,9 +334,10 @@ void OrganizerPage::setEncodedNames(bool on) {
                             .cancel = 1,
                             .warning = true},
                            life_.guard([this](int button) {
-                               if (button == 0) return leaveEncodedNames();
-                               ticks_[page::kEncodedNames] = true;
-                               view_.refresh();
+                               // The switch may have been clicked again before the question was there.
+                               const bool stay = button != 0;
+                               if (!stay && services_.settings->getBool(settings::kPathEncodedNames, settings::kDefaultPathEncodedNames)) leaveEncodedNames();
+                               if (std::exchange(ticks_[page::kEncodedNames], stay) != stay) view_.refresh();
                            }));
 }
 
@@ -363,7 +365,9 @@ OrganizerPage::Entry OrganizerPage::storeSubfolder(const std::string &value) {
 OrganizerPage::Entry OrganizerPage::enterSubfolder(const std::string &typed) {
     std::string value;
     if (normalizeSubfolder(typed, value, services_.style)) return storeSubfolder(value);
-    return {.text = text(page::kMirrorSubfolder), .refusal = "Refused: the folder on the SSD takes no \"..\" and no leading \"/\".", .stored = false};
+    const char *refusal = services_.style == path::Style::Windows ? "Refused: enter a folder on the SSD, without the drive, \"..\" or a leading \"\\\"."
+                                                                  : "Refused: the folder on the SSD takes no \"..\" and no leading \"/\".";
+    return {.text = text(page::kMirrorSubfolder), .refusal = refusal, .stored = false};
 }
 
 OrganizerPage::Entry OrganizerPage::enterPath(const std::string &id, const std::string &typed, const char *refusal, const std::function<void()> &changed) {
