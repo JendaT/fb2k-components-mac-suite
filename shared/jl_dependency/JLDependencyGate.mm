@@ -28,6 +28,10 @@ std::string utf8(NSString *s) {
     return s ? std::string(s.UTF8String ?: "") : std::string();
 }
 
+NSString *ns(const std::string &s) {
+    return [NSString stringWithUTF8String:s.c_str()] ?: @"";
+}
+
 NSString *megabytes(uint64_t bytes) {
     return [NSString stringWithFormat:@"%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0)];
 }
@@ -107,27 +111,20 @@ NSString *userComponentsFolder() {
     NSString *holder = _working ? nil : [[self installer] lockHolder];
     _state = gateState(available, parseVersion(utf8(onDisk)), parseVersion(utf8(d.minVersion)), _working,
                        _failedMessage != nil, holder != nil);
-    // Subject-free: the gate sits under the settings that need the component
     switch (_state) {
         case GateState::Available:
             _message = _installedNote ?: @"";
-            break;
-        case GateState::Missing:
-            _message = [NSString stringWithFormat:@"Needs %@, a free component from the same suite.", d.displayName];
-            break;
-        case GateState::TooOld:
-            _message = [NSString stringWithFormat:@"%@ %@ is installed; this needs %@ or later.", d.displayName, onDisk, d.minVersion];
-            break;
-        case GateState::RestartPending:
-            _message = [NSString stringWithFormat:@"%@ %@ is installed. Restart foobar2000 to load it.", d.displayName, onDisk];
             break;
         case GateState::Working:
             break;   // the step, set as it goes
         case GateState::Failed:
             _message = _failedMessage;
             break;
+        case GateState::Missing:
+        case GateState::TooOld:
+        case GateState::RestartPending:
         case GateState::BusyElsewhere:
-            _message = [NSString stringWithFormat:@"%@ is being installed from %@...", d.displayName, holder];
+            _message = ns(gateMessage(_state, { utf8(d.displayName), utf8(d.minVersion), utf8(onDisk), utf8(holder) }));
             break;
     }
     [self post];
@@ -270,14 +267,12 @@ NSString *userComponentsFolder() {
     auto store = fb2k::configStore::get();
     const std::string text = store->getConfigString(kResumeKey)->c_str();
     ResumeNote note;
-    // Only the dependent that installed it resumes: its page, its feature
-    if (text.empty() || !decodeResume(text, note) || note.component != utf8(_descriptor.component) ||
-        note.dependent != utf8(_descriptor.dependentName)) {
-        return;
-    }
+    const Resume resume = resumeFor(text, utf8(_descriptor.component), utf8(_descriptor.dependentName),
+                                    static_cast<int64_t>(std::time(nullptr)), note);
+    if (resume == Resume::Leave) return;
     store->deleteConfigString(kResumeKey);
-    if (!resumeIsFresh(note, static_cast<int64_t>(std::time(nullptr)))) return;
-    NSString *version = [NSString stringWithUTF8String:note.version.c_str()] ?: @"";
+    if (resume == Resume::Drop) return;
+    NSString *version = ns(note.version);
     const GUID page = pfc::GUID_from_text(note.pageGuid.c_str());
     // Once the main window is up
     __weak JLDependencyManager *weakSelf = self;
@@ -400,41 +395,26 @@ NSString *userComponentsFolder() {
     _secondary.hidden = YES;
     _bar.hidden = YES;
     CGFloat x = -6;   // push buttons' bezels sit inside their frames
-    JLDependencyDescriptor *d = _manager.descriptor;
-    switch (state) {
-        case GateState::Missing:
-            [self placeButton:_primary title:[NSString stringWithFormat:@"Install %@...", d.displayName] x:&x];
-            break;
-        case GateState::TooOld:
-            [self placeButton:_primary title:[NSString stringWithFormat:@"Update %@...", d.displayName] x:&x];
-            break;
-        case GateState::RestartPending:
-            [self placeButton:_primary title:@"Restart foobar2000" x:&x];
-            break;
-        case GateState::Failed:
-            [self placeButton:_primary title:@"Try Again" x:&x];
-            [self placeButton:_secondary title:@"Open Releases Page" x:&x];
-            break;
-        case GateState::Working: {
-            _secondary.title = @"Cancel";
-            [_secondary sizeToFit];
-            const CGFloat cancelWidth = _secondary.frame.size.width;
-            _secondary.frameOrigin = NSMakePoint(width - cancelWidth + 6, 30);
-            _secondary.hidden = NO;
-            _bar.frame = NSMakeRect(0, 37, std::max<CGFloat>(40, width - cancelWidth - 8), 12);
-            _bar.hidden = NO;
-            const double p = _manager.progress;
-            _bar.indeterminate = p < 0;
-            if (p < 0) [_bar startAnimation:nil];
-            else {
-                [_bar stopAnimation:nil];
-                _bar.doubleValue = p;
-            }
-            break;
+    const GateButtons buttons = gateButtons(state, utf8(_manager.descriptor.displayName));
+    if (buttons.progress) {
+        // One button at the right end, the bar in the space left of it
+        _secondary.title = ns(buttons.secondary.title);
+        [_secondary sizeToFit];
+        const CGFloat cancelWidth = _secondary.frame.size.width;
+        _secondary.frameOrigin = NSMakePoint(width - cancelWidth + 6, 30);
+        _secondary.hidden = NO;
+        _bar.frame = NSMakeRect(0, 37, std::max<CGFloat>(40, width - cancelWidth - 8), 12);
+        _bar.hidden = NO;
+        const double p = _manager.progress;
+        _bar.indeterminate = p < 0;
+        if (p < 0) [_bar startAnimation:nil];
+        else {
+            [_bar stopAnimation:nil];
+            _bar.doubleValue = p;
         }
-        case GateState::BusyElsewhere:
-        case GateState::Available:
-            break;
+    } else {
+        if (buttons.primary.action != GateAction::None) [self placeButton:_primary title:ns(buttons.primary.title) x:&x];
+        if (buttons.secondary.action != GateAction::None) [self placeButton:_secondary title:ns(buttons.secondary.title) x:&x];
     }
     // Another dependent's install ends without telling this one: look again
     if (state == GateState::BusyElsewhere && !_poll && self.window) {
@@ -446,16 +426,22 @@ NSString *userComponentsFolder() {
     }
 }
 
-- (void)primaryClicked:(id)sender {
-    switch (_manager.state) {
-        case GateState::RestartPending: [_manager restartFoobar]; break;
-        default: [_manager startInstallFromWindow:self.window]; break;
+- (void)perform:(GateAction)action {
+    switch (action) {
+        case GateAction::Install: [_manager startInstallFromWindow:self.window]; break;
+        case GateAction::Restart: [_manager restartFoobar]; break;
+        case GateAction::Cancel: [_manager cancel]; break;
+        case GateAction::OpenReleasesPage: [_manager openReleasesPage]; break;
+        case GateAction::None: break;
     }
 }
 
+- (void)primaryClicked:(id)sender {
+    [self perform:gateButtons(_manager.state, "").primary.action];
+}
+
 - (void)secondaryClicked:(id)sender {
-    if (_manager.state == GateState::Working) [_manager cancel];
-    else [_manager openReleasesPage];
+    [self perform:gateButtons(_manager.state, "").secondary.action];
 }
 
 @end

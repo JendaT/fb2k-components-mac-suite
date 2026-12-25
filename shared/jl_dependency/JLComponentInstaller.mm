@@ -609,7 +609,7 @@ int runTool(NSString *path, NSArray<NSString *> *arguments, NSString **output) {
                    enumeratorAtURL:[NSURL fileURLWithPath:root]
         includingPropertiesForKeys:@[ NSURLIsSymbolicLinkKey, NSURLIsRegularFileKey, NSURLIsDirectoryKey ]
                            options:0
-                      errorHandler:^BOOL(NSURL *url, NSError *error) {
+                      errorHandler:^BOOL(NSURL *, NSError *) {
                           unreadable = YES;
                           return NO;
                       }];
