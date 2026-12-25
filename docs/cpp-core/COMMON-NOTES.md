@@ -317,3 +317,17 @@ The build folders and generated Xcode projects are deleted, and no job of mine i
 - **Paths:** a function that takes a file path needs `path::Style`, with tests for drive and share paths.
 - **Windows `ctest`:** add `--timeout 300`; one run under Wine hung.
 
+## Shared rules and the Mac adapters (step 12)
+
+- **Moved:** `PlayRouterCore.h`, `SourceTypes.h`, `DragEntities.h`, `LinkPaths.h`, `DependencyGate.h`, `UiMetrics.h`, `VisualTheme.h`, `PlainText.h`. The headers in `shared/` forward to them. What `shared/` uses is inline.
+- **Versions stay in `shared/`:** a change in how the router, drags or link paths behave bumps `kRouterVersion`, `kPasteboardVersion` or `kLinkPathsVersion` there. `SharedVersionsTests` replaces four literal texts in these headers; whoever rewords one updates it.
+- **Names:** `jl::router::Result` hides `jl::Result`. Link paths take a `NameRules` argument.
+- **`check_services.sh`** allows `jl::` types as plain parameters and refuses them in template arguments.
+- **`text::find`** passes over the whole text on each call when it isn't ASCII. Not in a loop over a long text.
+- **Pictures in Mac views** come from `newDecoded` in `shared/mac/MacImages.h`: `ImageCodec::decode` clips to sRGB and is for core code. SimPlaylist's cover store uses `newPixels`, `newDrawn` in Generic RGB and `NSBitmapImageRep`; `encodeJpeg` would change the stored colours.
+- **ImageIO:** never read properties and make a thumbnail from the same `CGImageSource`.
+- **`TextMeasurer::truncated`** returns one line.
+- **`MountInfo::hidden`:** skip volumes that are `network` or `hidden`.
+- **Processes:** `Processes` ends all children when it goes. What must outlive the player, such as Intake's runs, isn't for it.
+- **Workers:** end a process only by the PID of one you started, never with `pkill` or `killall`.
+- **`lsof` can hang for good**, also on a local file, when a network share has stopped answering. Plorg's test section 26 runs the real one.
