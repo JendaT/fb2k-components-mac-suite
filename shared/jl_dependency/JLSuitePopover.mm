@@ -42,6 +42,7 @@ const CGFloat kSuiteListMax = 12.5 * kSuiteRowHeight;   // the half row shows th
 const CGFloat kSuiteHeader = 40;
 const CGFloat kSuiteFooter = 46;
 
+char kSuitePopoverKey, kSuiteButtonKey, kSuiteInfoKey;   // download button -> popover; "?" -> download button; guide button -> "?"
 time_t g_suiteLaunch = 0;                          // when foobar2000 had loaded its components
 
 std::string suiteUtf8(NSString *s) {
@@ -83,9 +84,13 @@ std::set<std::string> suiteLoadedComponents() {
     return out;
 }
 
+std::string suiteOwnComponent() {
+    return suiteFileStem(core_api::get_my_file_name());
+}
+
 // This component's name, for the others while it installs
 NSString *suiteOwnName() {
-    const std::string mine = suiteFileStem(core_api::get_my_file_name());
+    const std::string mine = suiteOwnComponent();
     for (const KnownComponent &k : knownComponents()) {
         if (mine == k.component) return @(k.displayName);
     }
@@ -431,6 +436,7 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
 
 @interface JLSuiteViewController : NSViewController <NSPopoverDelegate>
 @property (nonatomic, weak) NSPopover *popover;
+- (void)openGuideOf:(const std::string &)component;     // as soon as the list has it
 @end
 
 @implementation JLSuiteViewController {
@@ -444,6 +450,7 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
     NSTextField *_title;
     JLSuiteGuide *_guide;
     std::string _shown;             // the component whose page is open; empty: the list
+    std::string _wanted;            // the one to open once the list is there
     NSProgressIndicator *_spinner;
     NSTimer *_poll;
 }
@@ -581,6 +588,13 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
     const NSPoint scrolled = _scroll.contentView.bounds.origin;
     [self fillList:flow];
 
+    // A component that isn't released leaves the list
+    if (!_wanted.empty()) {
+        JLSuiteRow *wanted = [flow rowFor:_wanted];
+        if (wanted || !flow.listing) _wanted.clear();
+        if (wanted) [self showPage:wanted];
+    }
+
     // A reload may have dropped the component whose page is open
     JLSuiteRow *shown = _shown.empty() ? nil : [flow rowFor:_shown];
     if (!shown) _shown.clear();
@@ -699,7 +713,16 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
 - (void)rowClicked:(NSButton *)sender {
     JLSuiteFlow *flow = [JLSuiteFlow shared];
     if (sender.tag < 0 || static_cast<NSUInteger>(sender.tag) >= flow.rows.count) return;
-    JLSuiteRow *row = flow.rows[sender.tag];
+    // After the click is done: update replaces the button being clicked. Before the focus of showPage.
+    dispatch_async(dispatch_get_main_queue(), ^{ [self update]; });
+    [self showPage:flow.rows[sender.tag]];
+}
+
+- (void)openGuideOf:(const std::string &)component {
+    _wanted = component;
+}
+
+- (void)showPage:(JLSuiteRow *)row {
     if (!_guide) {
         _guide = [[JLSuiteGuide alloc] initWithWidth:kSuiteGuideWidth];
         __weak JLSuiteViewController *weakSelf = self;
@@ -707,14 +730,10 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
         [self.view addSubview:_guide.view];
     }
     _shown = row->item.component;
-    [_guide show:row->item notes:[flow notesFor:row] update:row->state == SuiteState::UpdateAvailable
-          reader:[flow reader] repository:kSuiteRepository];
-    // After the click is done: update replaces the button being clicked
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self update];
-        // Else the focus lands on the link, with a ring; here the arrow keys scroll
-        [self.view.window makeFirstResponder:self->_guide.text];
-    });
+    [_guide show:row->item notes:[[JLSuiteFlow shared] notesFor:row] update:row->state == SuiteState::UpdateAvailable
+          reader:[[JLSuiteFlow shared] reader] repository:kSuiteRepository];
+    // Else the focus lands on the link, with a ring; here the arrow keys scroll
+    dispatch_async(dispatch_get_main_queue(), ^{ [self.view.window makeFirstResponder:self->_guide.text]; });
 }
 
 - (void)backClicked:(id)sender {
@@ -733,20 +752,29 @@ FB2K_SERVICE_FACTORY(JLSuiteLaunch);
 
 // The page's button: a second click closes the popover
 + (void)toggle:(NSButton *)sender {
-    static char popoverKey;
-    NSPopover *shown = objc_getAssociatedObject(sender, &popoverKey);
-    if (shown.shown) {
-        [shown performClose:nil];
-        return;
-    }
+    NSPopover *shown = objc_getAssociatedObject(sender, &kSuitePopoverKey);
+    if (shown.shown) [shown performClose:nil];
+    else [self openFrom:sender guideOf:""];
+}
+
++ (void)openFrom:(NSButton *)button guideOf:(const std::string &)component {
     JLSuiteViewController *controller = [[JLSuiteViewController alloc] init];
+    [controller openGuideOf:component];
     NSPopover *popover = [[NSPopover alloc] init];
     popover.behavior = NSPopoverBehaviorTransient;
     popover.contentViewController = controller;
     popover.delegate = controller;
     controller.popover = popover;
-    objc_setAssociatedObject(sender, &popoverKey, popover, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    [popover showRelativeToRect:sender.bounds ofView:sender preferredEdge:NSRectEdgeMaxY];
+    objc_setAssociatedObject(button, &kSuitePopoverKey, popover, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [popover showRelativeToRect:button.bounds ofView:button preferredEdge:NSRectEdgeMaxY];
+}
+
+// In the "?" popover
++ (void)guideClicked:(NSButton *)sender {
+    NSButton *info = objc_getAssociatedObject(sender, &kSuiteInfoKey);
+    [info performClick:nil];        // a second click closes it
+    NSButton *button = objc_getAssociatedObject(info, &kSuiteButtonKey);
+    if (button.window) [self openFrom:button guideOf:suiteOwnComponent()];
 }
 
 @end
@@ -768,4 +796,13 @@ void JLSuiteAddButton(NSView *container, NSButton *infoButton) {
         [button.trailingAnchor constraintEqualToAnchor:infoButton.leadingAnchor constant:-6],
         [button.centerYAnchor constraintEqualToAnchor:infoButton.centerYAnchor],
     ]];
+    objc_setAssociatedObject(infoButton, &kSuiteButtonKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+NSButton *JLSuiteGuideButton(NSButton *infoButton) {
+    NSButton *button = [NSButton buttonWithTitle:@"Open Guide" target:[JLSuiteViewController class] action:@selector(guideClicked:)];
+    button.controlSize = NSControlSizeSmall;
+    button.font = [NSFont systemFontOfSize:[NSFont systemFontSizeForControlSize:NSControlSizeSmall]];
+    objc_setAssociatedObject(button, &kSuiteInfoKey, infoButton, OBJC_ASSOCIATION_ASSIGN);      // the popover hangs on it
+    return button;
 }

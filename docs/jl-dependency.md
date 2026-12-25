@@ -31,7 +31,8 @@ pages or `Main.mm` (without them it does not link):
 
 A component whose settings live elsewhere gets its page from
 `JLInfoPreferencesPage.h` (see Biography's `InfoPreferencesPage.mm`). A test
-that lays out a page without the SDK defines an empty `JLSuiteAddButton`.
+that lays out a page without the SDK defines an empty `JLSuiteAddButton`, and
+`JLSuiteGuideButton` if it opens the "?" popover.
 
 What it lists comes from the repository's release list, read when the popover
 opens and kept ten minutes: the newest published release of each
@@ -46,7 +47,9 @@ opens its resources late reads the new bundle's (BPM Analyzer's model).
 
 ### A component's page
 
-A click on a row opens the component's page: what is new, and its guide.
+A click on a row opens the component's page: what is new, and its guide. "Open
+Guide" in the "?" popover (`JLSuiteGuideButton`) opens the component's own page.
+A component without a release isn't in the list, so the button shows the list.
 
 - **Guide:** `docs/<file>` from the repository's main branch, read when the page
   opens and kept for 10 minutes, so a correction on main shows without a release.

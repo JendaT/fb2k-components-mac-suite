@@ -16,3 +16,6 @@
 
 // The button, left of `infoButton`, in the same container
 extern "C" __attribute__((visibility("hidden"))) void JLSuiteAddButton(NSView *container, NSButton *infoButton);
+
+// For the "?" popover: closes it and opens this component's own page
+extern "C" __attribute__((visibility("hidden"))) NSButton *JLSuiteGuideButton(NSButton *infoButton);

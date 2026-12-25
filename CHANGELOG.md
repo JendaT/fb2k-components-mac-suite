@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Shared preferences UI utilities for consistent styling
 - Distribution packaging scripts
 - **Suite popover**: The download button beside "?" on every component's preferences page lists the suite's released components, installs or updates the ticked ones from GitHub and restarts foobar2000.
-- **Suite popover, component pages**: A click on a component opens its guide with pictures and what is new since the installed version, before installing or updating it.
+- **Suite popover, component pages**: A click on a component opens its guide with pictures and what is new since the installed version, before installing or updating it. "Open Guide" under "?" goes to the component's own page.
 - **Preferences pages**: Album Art, Biography, BPM Analyzer, Effects DSP and Playback Controls have one, saying where their settings are.
 
 ### Changed
