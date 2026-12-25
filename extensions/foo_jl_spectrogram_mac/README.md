@@ -70,10 +70,9 @@ See [docs/spectrogram.md](../../docs/spectrogram.md) for the full settings refer
 foo_jl_spectrogram_mac/
 ├── src/
 │   ├── Core/
-│   │   ├── SpectrogramCore.h           # The panel's names for the code in core/spectrogram
 │   │   └── SpectrogramVdsp.h/cpp       # Accelerate's level conversion for the engine
 │   ├── UI/
-│   │   ├── SpectrogramView.h/mm        # Tile layers, frequency axis, dB scale, probe
+│   │   ├── SpectrogramView.h/mm        # Tile layers, mouse events, drawing through MacCanvas
 │   │   ├── SpectrogramController.h/mm  # View controller, display link, full screen
 │   │   └── SpectrogramPreferences.h/mm # Preferences page, built from its rows in core
 │   ├── Integration/
@@ -94,6 +93,9 @@ core/spectrogram/                       # At the repository's root: plain C++
 ├── SpectrogramClock.h                  # Columns due per frame from the stream time
 ├── WindowReader.h/cpp                  # Mono windows of the playing audio at any stream time
 ├── SpectrogramSession.h/cpp            # A playing panel: new columns per frame
+├── SpectrogramPanel.h/cpp              # The panel without its window: colours, axis, dB scale, readout
+├── SpectrogramLayout.h/cpp             # Places around the plot, which labels there are, their texts
+├── ColumnStrip.h/cpp                   # The scrolling picture: tiles of pixels and where they go
 ├── SpectrogramSettings.h/cpp           # Keys, enums, defaults, and what is read from them
 ├── SpectrogramThemes.h/cpp             # Applies a colormap preset to the stored colors
 ├── SpectrogramSettingsPage.h/cpp       # The preferences page as data

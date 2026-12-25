@@ -18,6 +18,7 @@
 #include "common/tests/Check.h"
 #include "StubServices.h"
 #include <cmath>
+#include <ctime>
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wnullability-completeness"
 #include "../src/UI/SpectrogramView.mm"
@@ -233,19 +234,20 @@ TEST(readoutsAreTheRecordedOnes) {
     if (sameSystem()) CHECK_EQ(text, std::string(recorded.UTF8String ?: ""));
 }
 
-// JL_BENCH=<file>: how long the panel takes, for comparing two versions of it.
+// JL_BENCH=1: how long the panel takes, for comparing two versions of it. Of this thread only, so that other programs
+// count less.
 TEST(drawingTime) {
     if (!getenv("JL_BENCH")) return;
     Bitmap canvas(1600, 800, kCGColorSpaceDisplayP3);
     CGContextScaleCTM(canvas.context, 2, 2);
     const auto time = [](const char* what, int times, void (^body)(int)) {
-        double best = 1e9;
+        double best = 1e18;
         for (int run = 0; run < 7; ++run) @autoreleasepool {
-            const CFTimeInterval from = CACurrentMediaTime();
+            const uint64_t from = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
             for (int i = 0; i < times; ++i) @autoreleasepool { body(i); }
-            best = std::min(best, (CACurrentMediaTime() - from) / times);
+            best = std::min(best, (double)(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - from) / times);
         }
-        std::printf("%s %.2f us\n", what, best * 1e6);
+        std::printf("%s %.2f us\n", what, best / 1e3);
     };
     for (int orientation : {0, 1}) {
         PictureView* view = viewOf({"", {800, 400}, 2, {{"orientation", orientation}}, {200, 200}});

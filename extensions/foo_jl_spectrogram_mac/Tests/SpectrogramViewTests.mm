@@ -10,6 +10,8 @@
 //  Run with JL_RECORD=1 to write the files again.
 //
 
+// TEST_DEPS: ../../shared/mac/MacBridge.mm ../../shared/mac/MacCanvas.mm ../../shared/mac/MacText.mm
+
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
@@ -30,16 +32,6 @@ jl::Colour colourOf(NSColor* color) {
 }
 jl::Rect rectOf(NSRect r) { return {r.origin.x, r.origin.y, r.size.width, r.size.height}; }
 
-CGPoint g_from;
-void noteMove(CGContextRef ctx, CGFloat x, CGFloat y) {
-    g_from = CGPointMake(x, y);
-    CGContextMoveToPoint(ctx, x, y);
-}
-void noteLine(CGContextRef ctx, CGFloat x, CGFloat y) {
-    script::noteLine({g_from.x, g_from.y}, {x, y});
-    CGContextAddLineToPoint(ctx, x, y);
-}
-
 CGFloat fontSize(NSDictionary* attributes) { return [(NSFont*)attributes[NSFontAttributeName] pointSize]; }
 NSSize fixedSize(NSUInteger length, CGFloat size) {
     const jl::Size s = script::textSize(length, size);
@@ -48,51 +40,30 @@ NSSize fixedSize(NSUInteger length, CGFloat size) {
 
 } // namespace
 
-#define CGContextMoveToPoint noteMove
-#define CGContextAddLineToPoint noteLine
+// What the view draws is written down on its way to the screen.
+#include "MacCanvas.h"
+#include "spectrogram/tests/NotingCanvas.h"
+struct NotingMacCanvas : jl::spectrogram::script::NotingCanvas {
+    NotingMacCanvas(CGContextRef context, jl::MacCanvas::Y y) : NotingCanvas(&real_), real_(context, y) {}
+    using Y = jl::MacCanvas::Y;
+private:
+    jl::MacCanvas real_;
+};
+namespace jl { using ::NotingMacCanvas; }
+
 #define CACurrentMediaTime() (script::now)
+#define MacCanvas NotingMacCanvas
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wnullability-completeness"
 #include "../src/UI/SpectrogramView.mm"
 #pragma clang diagnostic pop
-#undef CGContextMoveToPoint
-#undef CGContextAddLineToPoint
+#undef MacCanvas
 #undef CACurrentMediaTime
 
 @interface NSString (SpectrogramViewTests)
 @end
 @implementation NSString (SpectrogramViewTests)
 - (NSSize)jlt_sizeWithAttributes:(NSDictionary*)attributes { return fixedSize(self.length, fontSize(attributes)); }
-- (void)jlt_drawAtPoint:(NSPoint)p withAttributes:(NSDictionary*)attributes {
-    script::noteText(self.UTF8String, {p.x, p.y}, fontSize(attributes), colourOf(attributes[NSForegroundColorAttributeName]));
-}
-@end
-
-@interface NSAttributedString (SpectrogramViewTests)
-@end
-@implementation NSAttributedString (SpectrogramViewTests)
-- (NSSize)jlt_size { return fixedSize(self.length, fontSize([self attributesAtIndex:0 effectiveRange:NULL])); }
-- (void)jlt_drawAtPoint:(NSPoint)p { script::noteReadout(self.string.UTF8String, {p.x, p.y}); }
-@end
-
-@interface NSBezierPath (SpectrogramViewTests)
-@end
-@implementation NSBezierPath (SpectrogramViewTests)
-+ (NSBezierPath*)jlt_bezierPathWithRoundedRect:(NSRect)r xRadius:(CGFloat)x yRadius:(CGFloat)y {
-    script::noteBox(rectOf(r), x);
-    return [self jlt_bezierPathWithRoundedRect:r xRadius:x yRadius:y];
-}
-@end
-
-@interface NSGradient (SpectrogramViewTests)
-@end
-@implementation NSGradient (SpectrogramViewTests)
-- (void)jlt_drawInRect:(NSRect)r angle:(CGFloat)angle {
-    NSColor *low = nil, *high = nil;
-    [self getColor:&low location:NULL atIndex:0];
-    [self getColor:&high location:NULL atIndex:self.numberOfColorStops - 1];
-    script::noteBar(rectOf(r), angle, (size_t)self.numberOfColorStops, colourOf(low), colourOf(high));
-}
 @end
 
 // The view with a screen scale of its own.
@@ -104,13 +75,17 @@ NSSize fixedSize(NSUInteger length, CGFloat size) {
 @end
 
 @implementation SpectrogramView (Tests)
-- (void)jlt_noteLayout { script::noteLayout(rectOf(_plotRect), _wantedRows, _drawAxis, _drawLegend); }
+- (void)jlt_noteLayout { script::noteLayout(_panel.layout().plot, _panel.wantedRows(), _panel.layout().axis, _panel.layout().legend); }
 - (void)jlt_noteTiles {
-    script::noteTiles(_columns, _tiles.size());
-    for (const Tile& tile : _tiles) {
-        CGImageRef image = (__bridge CGImageRef)tile.layer.contents;
+    const auto& tiles = _panel.strip().tiles();
+    script::noteTiles(_panel.strip().columns(), tiles.size());
+    CHECK_EQ(_layers.size(), tiles.size());
+    CHECK_EQ(_plotView.layer.sublayers.count, tiles.size());
+    for (size_t i = 0; i < std::min(_layers.size(), tiles.size()); ++i) {
+        CHECK_EQ(_layers[i].id, tiles[i].id);
+        CGImageRef image = (__bridge CGImageRef)_layers[i].layer.contents;
         NSData* pixels = CFBridgingRelease(CGDataProviderCopyData(CGImageGetDataProvider(image)));
-        script::noteTile(tile.start, rectOf(tile.layer.frame), (int)CGImageGetWidth(image), (int)CGImageGetHeight(image),
+        script::noteTile(tiles[i].start, rectOf(_layers[i].layer.frame), (int)CGImageGetWidth(image), (int)CGImageGetHeight(image),
                          {(const uint8_t*)pixels.bytes, pixels.length});
     }
 }
@@ -203,12 +178,6 @@ void prepare() {
     static const bool once = [] {
         swap(NSView.class, @selector(setNeedsDisplay:), @selector(jlt_setNeedsDisplay:));
         swap(NSString.class, @selector(sizeWithAttributes:), @selector(jlt_sizeWithAttributes:));
-        swap(NSString.class, @selector(drawAtPoint:withAttributes:), @selector(jlt_drawAtPoint:withAttributes:));
-        swap(NSAttributedString.class, @selector(size), @selector(jlt_size));
-        swap(NSAttributedString.class, @selector(drawAtPoint:), @selector(jlt_drawAtPoint:));
-        swap(NSGradient.class, @selector(drawInRect:angle:), @selector(jlt_drawInRect:angle:));
-        swap(object_getClass(NSBezierPath.class), @selector(bezierPathWithRoundedRect:xRadius:yRadius:),
-             @selector(jlt_bezierPathWithRoundedRect:xRadius:yRadius:));
         return true;
     }();
     (void)once;
