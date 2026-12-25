@@ -66,7 +66,7 @@ inline const std::vector<KnownComponent> &knownComponents() {
           "plorg.md", "plorg" },
         { "foo_jl_queue_manager", "Queue Manager", "The playback queue as a panel",
           "queuemanager.md", "queuemanager" },
-        { "foo_jl_scrobble", "Last.fm Scrobbler", "Scrobbles to Last.fm",
+        { "foo_jl_scrobble", "Last.fm Scrobbler", "Scrobbles to Last.fm, ListenBrainz and others",
           "scrobbler.md", "scrobble" },
         { "foo_jl_shell", "JL Shell", "Alternative main window (experimental)",
           "shell.md", "shell" },

@@ -60,19 +60,21 @@ inline std::string trim(const std::string &s) {
     return s.substr(a, b - a);
 }
 
-// A picture the popover loads: docs/images/<name>, a PNG or JPEG. The name
-// goes into a URL, hence the plain characters.
+// A picture the popover loads: docs/images/<name> or docs/images/<folder>/<name>,
+// a PNG, JPEG or WebP. The name goes into a URL, hence the plain characters.
 inline std::string imageFile(const std::string &target) {
     const std::string head = "images/";
     if (target.compare(0, head.size(), head) != 0) return "";
     const std::string name = target.substr(head.size());
-    if (name.empty() || name.size() > 100 || name[0] == '.') return "";
+    const size_t slash = name.find('/');
+    if (name.empty() || name.size() > 100 || name[0] == '.' || slash == 0) return "";
+    if (slash != std::string::npos && (slash + 1 == name.size() || name[slash + 1] == '.' || name.find('/', slash + 1) != std::string::npos)) return "";
     for (char c : name) {
-        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_' && c != '.') return "";
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_' && c != '.' && c != '/') return "";
     }
     const size_t dot = name.rfind('.');
     const std::string type = dot == std::string::npos ? "" : name.substr(dot);
-    return type == ".png" || type == ".jpg" || type == ".jpeg" ? name : "";
+    return type == ".png" || type == ".jpg" || type == ".jpeg" || type == ".webp" ? name : "";
 }
 
 // Where a link in docs/ leads: https links as they are, others to the file

@@ -71,8 +71,10 @@ void testLinks() {
           md::linkURL("file:///etc/passwd", kRepo).empty() && md::linkURL("javascript:x", kRepo).empty() &&
           md::linkURL("/etc/passwd", kRepo).empty() && md::linkURL("", kRepo).empty(), "nothing but https");
     CHECK(md::imageFile("images/a-b_1.png") == "a-b_1.png", "a picture");
+    CHECK(md::imageFile("images/a/b.webp") == "a/b.webp", "a picture in a folder");
     CHECK(md::imageFile("images/../../x.png").empty() && md::imageFile("https://a.b/x.png").empty() &&
-          md::imageFile("images/a/b.png").empty() && md::imageFile("images/.png").empty() &&
+          md::imageFile("images/a/b/c.png").empty() && md::imageFile("images/a/../x.png").empty() &&
+          md::imageFile("images//x.png").empty() && md::imageFile("images/a/").empty() && md::imageFile("images/a/.png").empty() && md::imageFile("images/.png").empty() &&
           md::imageFile("images/a.svg").empty() && md::imageFile("images/a.png?x=.png").empty(), "only from docs/images");
 }
 
