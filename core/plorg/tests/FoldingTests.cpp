@@ -90,7 +90,7 @@ TEST(asRecorded) {
             groups++;
         }
     }
-    CHECK_EQ(texts, 42);
+    CHECK_EQ(texts, 54);
     CHECK_EQ(blocks, fold_cases::blocks().size());
     CHECK_EQ(groups, fold_cases::kGroups);
 }
@@ -100,5 +100,7 @@ TEST(composedPaths) {
     CHECK_EQ(composedPath("Dise\xCC\x81"), "Dis\xC3\xA9");
     CHECK_EQ(composedPath("DISE\xCC\x81"), "DIS\xC3\x89");
     CHECK_EQ(composedPath("e\xCC\x81\xFF"), "e\xCC\x81\xFF");
+    CHECK_EQ(composedPath("\xA9 Dise\xCC\x81"), "\xEF\xBF\xBD Dis\xC3\xA9");
+    CHECK_EQ(composedPath("\xA9 Dise\xCC\x81\xFF"), "\xA9 Dise\xCC\x81\xFF");
     CHECK_EQ(composedPath(""), "");
 }
