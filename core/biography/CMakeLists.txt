@@ -1,1 +1,1 @@
-jl_component(biography)
+jl_component(biography LIBS jl_sqlite)

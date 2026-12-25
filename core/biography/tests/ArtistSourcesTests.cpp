@@ -1,5 +1,4 @@
 #include "biography/ArtistSources.h"
-#include "biography/BiographyText.h"
 #include "biography/LastFmReply.h"
 #include "common/tests/Fakes.h"
 #include "Recorded.h"
@@ -9,11 +8,6 @@ using namespace jl;
 using namespace jl::biography;
 
 namespace {
-struct Lines final : Log {
-    std::vector<std::string> all;
-    void line(std::string_view s) override { all.emplace_back(s); }
-};
-
 struct World {
     std::shared_ptr<ManualClock> clock = std::make_shared<ManualClock>();
     ManualExecutor executor{clock};
@@ -47,37 +41,6 @@ Json described(const std::vector<ArtistImage>& images) {
     return out;
 }
 
-Json described(const Biography& b) {
-    Json out = Json::object();
-    const auto text = [&](const char* key, const std::optional<std::string>& s) { if (s) out.set(key, Json::string(*s)); };
-    text("name", b.artistName); text("mbid", b.mbid); text("biography", b.biography); text("summary", b.summary); text("language", b.language);
-    text("image", b.imageUrl); text("genre", b.genre); text("country", b.country); text("sourceName", std::string(sourceName(b.source)));
-    out.set("source", Json::integer(static_cast<int>(b.source)));
-    out.set("imageSource", Json::integer(static_cast<int>(b.imageSource)));
-    out.set("imageType", Json::integer(static_cast<int>(b.imageType)));
-    // The record has them without a sign.
-    const auto count = [](std::int64_t n) { return parseJson(std::to_string(static_cast<std::uint64_t>(n)), {.allowFragment = true}).value(); };
-    out.set("listeners", count(b.listeners));
-    out.set("playcount", count(b.playcount));
-    out.set("hasBiography", Json::boolean(b.hasBiography()));
-    if (b.tags) {
-        Json tags = Json::array();
-        for (const std::string& t : *b.tags) tags.push(Json::string(t));
-        out.set("tags", std::move(tags));
-    }
-    if (b.similar) {
-        Json all = Json::array();
-        for (const SimilarArtist& s : *b.similar) {
-            Json one = Json::object();
-            one.set("name", Json::string(s.name));
-            one.set("thumbnail", textOrNull(s.thumbnailUrl));
-            one.set("mbid", textOrNull(s.mbid));
-            all.push(std::move(one));
-        }
-        out.set("similar", std::move(all));
-    }
-    return out;
-}
 Json described(const std::string& s) { return Json::string(s); }
 Json described(const std::optional<std::string>& s) { return textOrNull(s); }
 
