@@ -184,6 +184,29 @@ TEST(closing) {
     s.listener->stop();
 }
 
+TEST(callsAfterTheEnd) {
+    Served s;
+    s.ready();
+    for (int i = 0; i < 20; ++i) {
+        Socket client(s.port);
+        auto connection = s.accepted->take().value_or(nullptr);
+        CHECK(connection);
+        if (!connection) return;
+        // The last reference goes inside the callback, as soon as the calls below are over.
+        const auto held = std::make_shared<Mailbox<std::shared_ptr<Connection>>>();
+        const auto closed = std::make_shared<Mailbox<int>>();
+        connection->start([held, closed] { held->take(); closed->put(1); });
+        connection->close();
+        const auto late = std::make_shared<Mailbox<bool>>();
+        connection->send("late");
+        connection->receive(65536, [late](const Connection::Read& r) { late->put(r.bytes.empty() && (r.ended || r.failed)); });
+        held->put(std::move(connection));
+        CHECK_EQ(client.rest(), "");
+        CHECK(closed->take());
+        CHECK(late->take(0.05).value_or(true));   // It may stay unanswered
+    }
+}
+
 TEST(aPortInUse) {
     Occupied other;
     Served s;

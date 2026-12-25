@@ -13,23 +13,28 @@ struct FakeConnection final : Connection {
     std::string address() const override { return ip_; }
     void start(std::function<void()> closed) override { started = true; closed_ = std::move(closed); }
     void receive(std::size_t most, std::function<void(const Read&)> done) override {
+        if (closed) { ++late; return; }
         CHECK(started && !reading());
         CHECK_EQ(most, 65536);
         done_ = std::move(done);
     }
     void send(std::string bytes) override {
-        if (!closed) sent += bytes;
+        if (closed) { ++late; return; }
+        sent += bytes;
         close();
     }
     void close() override {
         closed = true;
-        if (auto told = std::exchange(closed_, nullptr)) told();
+        if (!slow) tellClosed();
     }
+    void tellClosed() { if (auto told = std::exchange(closed_, nullptr)) told(); }
 
     bool reading() const { return static_cast<bool>(done_); }
     void deliver(const Read& read) { if (auto done = std::exchange(done_, nullptr)) done(read); }
 
     bool started = false, closed = false;
+    bool slow = false;                         // closed is reported by tellClosed() alone, as a network thread does it later
+    int late = 0;                              // Reads and answers asked of it after close()
     std::string sent;
 
 private:

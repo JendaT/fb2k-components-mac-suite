@@ -12,9 +12,15 @@ JL_COMPONENT_BEGIN(remote)
 
 struct HttpServer::Client {
     Client(std::shared_ptr<Connection> c) : connection(std::move(c)), session(connection->address()) {}
+    void close() {
+        closed = true;
+        connection->close();
+    }
     std::shared_ptr<Connection> connection;
     ConnectionSession session;
     TimerToken deadline;
+    bool closed = false;                       // By the server. The connection reports its end later, and until then
+                                               // a read or an answer can still arrive: both are dropped
 };
 
 // Outlives the server while callbacks are on their way.
@@ -98,7 +104,7 @@ void HttpServer::halt() {
     }
     shared_->lane->post([shared = shared_] {
         shared->current = 0;
-        for (const auto& client : shared->clients) client->connection->close();
+        for (const auto& client : shared->clients) client->close();
     });
 }
 
@@ -147,7 +153,7 @@ void HttpServer::accept(const std::shared_ptr<Shared>& shared, std::shared_ptr<C
         });
     });
     client->deadline = shared->lane->after(std::chrono::seconds(kConnectionTimeoutSeconds), [weak] {
-        if (const auto late = weak.lock()) late->connection->close();
+        if (const auto late = weak.lock()) late->close();
     });
     receive(shared, client);
 }
@@ -157,8 +163,8 @@ void HttpServer::receive(const std::shared_ptr<Shared>& shared, const std::share
     client->connection->receive(kMaxReceiveChunk, [shared, weak](const Connection::Read& read) {
         shared->lane->post([shared, weak, bytes = std::string(read.bytes), ended = read.ended, failed = read.failed] {
             const auto client = weak.lock();
-            if (!client) return;
-            if (failed) client->connection->close();
+            if (!client || client->closed) return;
+            if (failed) client->close();
             else answer(shared, client, bytes, ended);
         });
     });
@@ -182,12 +188,13 @@ void HttpServer::answer(const std::shared_ptr<Shared>& shared, const std::shared
                                         request = std::move(step.request)] {
                 const Response response = shared->closing ? errorResponse(503) : shared->run(route, request);
                 shared->lane->post([weak, bytes = serialize(response)] {
-                    if (const auto waiting = weak.lock()) waiting->connection->send(bytes);
+                    const auto waiting = weak.lock();
+                    if (waiting && !waiting->closed) waiting->connection->send(bytes);
                 });
             });
             break;
         case ConnectionSession::Action::Close:
-            client->connection->close();
+            client->close();
             break;
     }
 }

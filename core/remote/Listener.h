@@ -22,7 +22,10 @@ JL_COMPONENT_BEGIN(remote)
 
 // Callbacks of all three may come on any thread, one at a time in the order things happened.
 
-// One accepted TCP connection.
+// One accepted TCP connection. It can end at any moment, so receive() and send() may still come after close() or after
+// closed was called: send() then does nothing, and receive() nothing or done with failed. They must not reach a socket
+// that is closed already. The last reference may go on another thread while a callback runs, or inside the callback: what
+// the callbacks need has to outlive the object, and its destructor must not wait for them.
 struct Connection {
     struct Read {
         std::string_view bytes;                // Valid during the callback only

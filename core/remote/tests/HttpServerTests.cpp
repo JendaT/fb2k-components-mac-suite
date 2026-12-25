@@ -242,6 +242,47 @@ TEST(stoppingClosesConnections) {
     CHECK(b.connect()->reading());
 }
 
+TEST(aReadThatComesAfterTheCloseIsDropped) {
+    // Each way the server closes a connection, before the network has reported it closed.
+    using Close = void (*)(Bench&);
+    const Close ways[] = {
+        [](Bench& b) { b.server->stop(); },
+        [](Bench& b) { b.settings->setPort(9000); b.server->apply(); },
+        [](Bench& b) { b.executor->advance(std::chrono::seconds(15)); },
+    };
+    for (const Close close : ways) {
+        for (const bool whole : {true, false}) {
+            Bench b;
+            b.listen();
+            const auto connection = b.connect();
+            connection->slow = true;
+            const std::string bytes = b.request("POST /api/next");
+            close(b);
+            connection->deliver({whole ? bytes : bytes.substr(0, 10)});
+            b.executor->runAll();
+            CHECK(connection->closed && connection->sent.empty());
+            CHECK(b.ran.empty());
+            CHECK_EQ(connection->late, 0);
+            connection->tellClosed();
+            b.executor->runAll();
+        }
+    }
+}
+
+TEST(anAnswerThatComesAfterTheCloseIsDropped) {
+    Bench b;
+    b.listen();
+    const auto connection = b.connect();
+    connection->slow = true;
+    connection->deliver({b.request("POST /api/next")});
+    b.executor->runLane("foo_jl_remote.server");
+    b.server->stop();
+    b.executor->runAll();
+    CHECK_EQ(b.ran.size(), 1);                 // It was already waiting for the main thread
+    CHECK(connection->closed && connection->sent.empty());
+    CHECK_EQ(connection->late, 0);
+}
+
 TEST(quittingDuringARequest) {
     Bench b;
     b.listen();
