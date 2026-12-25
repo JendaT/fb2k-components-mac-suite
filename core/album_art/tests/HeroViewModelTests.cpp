@@ -125,6 +125,23 @@ TEST(theSlideshowSteps) {
     CHECK_EQ(v.after(1), 1);
 }
 
+TEST(aDragDoesNotHoldIt) {
+    View v;
+    show(v.model, 2);
+    v.model.setSlideshowOn(true);
+    v.executor->setTracking(true);                                 // of a control, or a menu that isn't the view's
+    CHECK_EQ(v.after(10000), 1);
+}
+
+TEST(pagesWithoutArtDoNotStep) {
+    View v;
+    v.model.showArt(false, 2.0);
+    v.model.setPages({"A", "B"}, 0);
+    v.model.setSlideshowOn(true);
+    CHECK(!v.model.slideshowMayRun());
+    CHECK_EQ(v.after(30000), 0);
+}
+
 TEST(whatStartsTheIntervalAgain) {
     View v;
     show(v.model, 2);

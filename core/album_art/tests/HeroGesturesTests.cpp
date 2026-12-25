@@ -19,6 +19,7 @@ HeroScroll wheel(double dx, double dy, double seconds) { return {.dx = dx, .dy =
 HeroScroll began(double dx, double dy) { return {.dx = dx, .dy = dy, .precise = true, .begins = true}; }
 HeroScroll moved(double dx, double dy) { return {.dx = dx, .dy = dy, .precise = true}; }
 HeroScroll ended(double dx = 0, double dy = 0) { return {.dx = dx, .dy = dy, .precise = true, .ends = true}; }
+HeroScroll unphased(double dx, double dy, double seconds) { return {.dx = dx, .dy = dy, .precise = true, .phased = false, .seconds = seconds}; }
 HeroScroll rolls(double dx, double dy) { return {.dx = dx, .dy = dy, .precise = true, .momentum = true}; }
 
 TEST(keys) {
@@ -45,6 +46,13 @@ TEST(aWheelStepsWithPauses) {
     CHECK(s.scroll(wheel(1, 1, 102)) == kPassedOn);                // not sideways enough
     CHECK(s.scroll(wheel(0, -3, 103)) == kPassedOn);
     CHECK(s.scroll(wheel(0, 0, 104)) == kPassedOn);
+}
+
+TEST(theFirstWheelStepNeedsNoPause) {
+    HeroScrolling s;
+    CHECK(s.scroll(wheel(1, 0, 0)) == kBack);                      // the clock may start at 0
+    CHECK(s.scroll(wheel(1, 0, 0.25)) == kNothing);
+    CHECK(s.scroll(wheel(1, 0, 0.5)) == kBack);
 }
 
 TEST(aTrackpadStepsOnceAGesture) {
@@ -81,6 +89,33 @@ TEST(aCutGestureLeavesNothing) {
     CHECK(s.scroll(ended()) == kNothing);
     CHECK(s.scroll(moved(30, 0)) == kNothing);                     // a new one, though its start was not announced
     CHECK(s.scroll(moved(10, 0)) == kBack);
+}
+
+TEST(aPausePartsGesturesThatAreNotTold) {
+    HeroScrolling s;
+    double now = 0;
+    for (int swipe = 0; swipe < 5; ++swipe) {
+        int steps = 0;
+        for (int i = 0; i < 100; ++i, now += 0.015625) steps += s.scroll(unphased(-10, 0, now)).step;   // longer than a pause, with what rolls on
+        CHECK_EQ(steps, 1);
+        now += 0.25;
+    }
+    // Not joined to the one before, nor to one that went up
+    CHECK(s.scroll(unphased(30, 0, now += 1)) == kNothing);
+    CHECK(s.scroll(unphased(30, 0, now += 1)) == kNothing);
+    CHECK(s.scroll(unphased(10, 0, now += 0.125)) == kBack);
+    CHECK(s.scroll(unphased(0, 10, now += 1)) == kPassedOn);
+    CHECK(s.scroll(unphased(300, 0, now += 0.125)) == kPassedOn);
+    CHECK(s.scroll(unphased(300, 0, now += 0.25)) == kBack);
+}
+
+// As it is, not as it should be: a precise device that says nothing of its gestures, and nobody notices
+TEST(untoldGesturesStepOnce) {
+    HeroScrolling s;
+    HeroScroll swipe = moved(-50, 0);
+    CHECK(s.scroll(swipe) == kOn);
+    swipe.seconds = 100;
+    CHECK(s.scroll(swipe) == kNothing);
 }
 
 }  // namespace

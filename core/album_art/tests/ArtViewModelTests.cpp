@@ -61,6 +61,10 @@ TEST(picture) {
     p.model.footer().showError("No");
     CHECK(same(p.model.artPlace(), 0, 0, 300, 120));
     CHECK(same(p.model.pictureRect({20, 20}), 90, 0, 120, 120));
+    p.model.footer().hide();
+    p.view = {200, 300};
+    CHECK(same(p.model.pictureRect({20, 20}), 0, 50, 200, 200));   // in the middle of a tall one too
+    p.model.footer().showError("No");
     p.view = {300, 60};
     CHECK(same(p.model.artPlace(), 0, 0, 300, 0));
     CHECK(p.model.pictureRect({20, 20}).empty());
@@ -101,6 +105,10 @@ TEST(arrows) {
     CHECK_EQ(p.move(261, 50), "part 0,0,40,200 part 260,0,40,200 ");
     p.model.pointerLeft();
     CHECK(p.model.arrows().empty());
+    p.move(5, 50);
+    p.model.pointerLeft();
+    p.model.pointerEntered();
+    CHECK_NEAR(p.model.arrows()[0].shade, 0.28, 1e-12);            // not lit until the pointer moves
 }
 
 TEST(clicks) {
@@ -147,7 +155,29 @@ TEST(underTheHeroView) {
     CHECK_EQ(p.press(150, 150), "thumbnail 0 ");
 }
 
+TEST(noArrowIsLitBackInClassic) {
+    for (const double x : {5.0, 295.0}) {
+        Ready p;
+        p.move(x, 50);
+        p.model.setHero(true);
+        p.model.setHero(false);
+        p.model.setCanStep(-1, true);
+        p.model.setCanStep(1, true);
+        p.model.pointerEntered();
+        for (const auto& arrow : p.model.arrows()) CHECK_NEAR(arrow.shade, 0.28, 1e-12);
+    }
+}
+
 // As it is, not as it should be
+TEST(enteredUnderTheHeroView) {
+    Panel p;
+    p.model.setHero(true);
+    p.model.pointerEntered();
+    p.model.setHero(false);
+    p.model.setCanStep(-1, true);
+    CHECK(p.model.arrows().empty());
+    CHECK_EQ(p.press(5, 50), "back ");
+}
 TEST(backInClassic) {
     Ready p;
     p.model.setHero(true);

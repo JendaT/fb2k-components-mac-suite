@@ -22,7 +22,7 @@ struct FooterThumbnail {
     std::optional<std::string> label;                              // what it shows
 };
 
-// One line of text, centred in its box.
+// One line of text, centred across its box and from its top down. A label's box is lower than some fonts' lines are high.
 struct FooterText {
     std::string text;
     Rect box;

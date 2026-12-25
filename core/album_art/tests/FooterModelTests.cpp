@@ -79,6 +79,17 @@ TEST(dots) {
     }
 }
 
+TEST(dotsWaitForAMenu) {
+    Footer f;
+    f.model.searching("Go");
+    f.look();
+    f.executor->setTracking(true);
+    CHECK_EQ(f.after(2000), "");
+    CHECK_EQ(f.says(), "Go");
+    f.executor->setTracking(false);
+    CHECK(f.after(400) != "");
+}
+
 TEST(whatStopsTheDots) {
     Footer f;
     f.model.searching("Go");
@@ -235,6 +246,7 @@ TEST(layoutOfThumbnails) {
     CHECK(same(p.thumbnails[0].fitted, 70, 154, 48, 24));
     CHECK(same(p.thumbnails[0].label->box, 66, 192, 56, 12));
     CHECK_EQ(p.thumbnails[0].label->size, 8.0);
+    CHECK_EQ(p.thumbnails[0].label->opacity, 0.5);
     CHECK(same(p.thumbnails[1].box, 126, 142, 48, 48));
     CHECK(p.thumbnails[1].fitted.empty());
     CHECK(!p.thumbnails[2].label);

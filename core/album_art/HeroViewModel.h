@@ -47,7 +47,9 @@ public:
     const HeroLayout& layOut(double width, double height, TextMeasurer& measurer);
     const HeroLayout& layout() const { return layout_; }
 
-    bool setPointerOverCover(bool over);                           // false: nothing new. Of the cover as laid out last
+    // Of the cover as laid out last: the view looks again after each layOut(), since a cover that moves under a resting pointer
+    // tells nothing. No cover, or another application in front: not over it. false: nothing new.
+    bool setPointerOverCover(bool over);
     bool arrowsShown() const { return hasArt_ && layout_.showArrows && pointerOverCover_; }
 
     // The slideshow (SlideshowGate.h). It runs while the gate is open, and starts with the full interval each time it opens.

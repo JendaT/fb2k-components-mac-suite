@@ -19,13 +19,18 @@ HeroInput heroSwipe(double dx) {
 HeroInput HeroScrolling::scroll(const HeroScroll& s) {
     if (!s.precise) {
         if (!(std::fabs(s.dx) > std::fabs(s.dy))) return {.passOn = true};
-        if (!(s.seconds - lastWheelStep_ >= kWheelPause)) return {};
+        if (lastWheelStep_ && !(s.seconds - *lastWheelStep_ >= kWheelPause)) return {};
         lastWheelStep_ = s.seconds;
         return {.step = s.dx < 0 ? 1 : -1};
     }
     if (s.momentum) return {.passOn = vertical_};
 
-    if (s.begins) {
+    bool begins = s.begins;
+    if (!s.phased) {
+        begins = !lastMove_ || s.seconds - *lastMove_ >= kGesturePause;
+        lastMove_ = s.seconds;
+    }
+    if (begins) {
         x_ = y_ = 0;
         stepped_ = vertical_ = false;
     }

@@ -24,7 +24,7 @@ struct HeroFade {
     bool everything = false;                                       // the background too, so that nothing snaps under the cover; else the cover and its shadow
 };
 HeroFade heroFade(HeroTransition transition, bool reduceMotion);
-inline constexpr double kHeroArrowFade = 0.15;                     // none with reduced motion
+inline constexpr double kHeroArrowFade = 0.15;                     // when the pointer comes or goes. With reduced motion, or if they change for another reason, they switch at once
 
 // The arrows: white chevrons on black discs. The dots: circles of kHeroDotSize in the text's colour.
 inline constexpr double kHeroChevronSize = 13;                     // semibold
@@ -37,7 +37,8 @@ inline constexpr const char* kHeroPreviousName = "Previous Image";
 inline constexpr const char* kHeroNextName = "Next Image";
 inline constexpr const char* kHeroDotShownValue = "Shown";
 
-HeroRect heroSymbolRect(const HeroRect& cover);                    // the placeholder's symbol, from the cover's corner
+// The placeholder's symbol, from the cover's corner: a music note, as large as fits, in the system's tertiary text colour.
+HeroRect heroSymbolRect(const HeroRect& cover);
 
 struct HeroRing { HeroRect rect; double radius = 0; };
 HeroRing heroFocusRing(const HeroLayout& layout, double width, double height);   // around the cover, or in a view without room for one around everything
