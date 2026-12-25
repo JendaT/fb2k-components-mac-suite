@@ -23,75 +23,7 @@
 // TEST_LIBS: -framework Cocoa -framework QuartzCore -framework Accelerate -framework ImageIO -lz
 //
 
-#include "FakeHost.h"
-#include "FakeServices.h"
-#include "TestSupport.h"
-
-#import <Cocoa/Cocoa.h>
-#import <ImageIO/ImageIO.h>
-
-static CFAbsoluteTime g_now = 1000.0;
-static CFAbsoluteTime standingTime() { return g_now; }
-#define CFAbsoluteTimeGetCurrent standingTime
-#include "../src/UI/WaveformSeekbarView.mm"
-#undef CFAbsoluteTimeGetCurrent
-
-// The loop DSP isn't in the playback chain
-namespace jl::wave_seekbar::beatloop {
-bool running() { return false; }
-uint64_t armSeek(double, const LoopAction *, double) { return 0; }
-uint64_t act(LoopAction) { return 0; }
-void sync(uint64_t, double) {}
-Status status() { return {}; }
-double playedSinceSeek() { return NAN; }
-void releaseClock() {}
-void setLowLatency(const void *, bool) {}
-void setReserve(const void *, double, double) {}
-void clearReserve(const void *) {}
-int outputBufferMs() { return 0; }
-}
-
-@interface WaveformSeekbarView (Reference)
-- (const jl::wave_seekbar::MixerController &)mixer;
-@end
-@implementation WaveformSeekbarView (Reference)
-- (const jl::wave_seekbar::MixerController &)mixer { return *_mixer; }
-@end
-
-// A pointer event without a window
-@interface FakeEvent : NSObject
-@property NSPoint locationInWindow;
-@property CGFloat magnification;
-@property NSEventModifierFlags modifierFlags;
-@property CGFloat scrollingDeltaX, scrollingDeltaY;
-@property BOOL hasPreciseScrollingDeltas, isDirectionInvertedFromDevice;
-@property NSEventPhase momentumPhase;
-@end
-@implementation FakeEvent
-@end
-
-static NSEvent *eventAt(CGFloat x, CGFloat y) {
-    FakeEvent *e = [FakeEvent new];
-    e.locationInWindow = NSMakePoint(x, y);
-    return (NSEvent *)e;
-}
-
-// The view on a screen of a given scale, without a window
-@interface ReferenceView : WaveformSeekbarView
-@property (nonatomic) CGFloat screenScale;
-@end
-@implementation ReferenceView
-- (CGFloat)backingScale { return _screenScale; }
-- (NSSize)convertSizeToBacking:(NSSize)size {
-    return NSMakeSize(size.width * _screenScale, size.height * _screenScale);
-}
-- (NSRect)backingAlignedRect:(NSRect)r options:(NSAlignmentOptions)options {
-    (void)options;
-    auto snap = [&](CGFloat v) { return std::round(v * _screenScale) / _screenScale; };
-    const CGFloat x = snap(NSMinX(r)), y = snap(NSMinY(r));
-    return NSMakeRect(x, y, snap(NSMaxX(r)) - x, snap(NSMaxY(r)) - y);
-}
-@end
+#include "ReferenceView.h"
 
 namespace {
 
@@ -420,7 +352,7 @@ void testReferencesDiffer() {
             CHECK(!passes(d, false), (nameA + " and " + nameB + " differ by only " + std::to_string(d.tile)).c_str());
         }
     }
-    CHECK(pairs == 554, ("every pair of one size compared: " + std::to_string(pairs)).c_str());
+    CHECK(pairs == 572, ("every pair of one size compared: " + std::to_string(pairs)).c_str());
 }
 
 // Two minutes of beats in one: 120 a minute, a phrase of each state
@@ -601,6 +533,104 @@ void testImages(const Track &track) {
         compare(std::string("retina-") + styles[style], playing(track, 120, 60, 2));
     }
 
+    // The loop and the line Snap jumps to. The loop is set in a wide view; in a
+    // narrow one the bar is the cog alone, without the user's accent colour
+    resetStore();
+    store(config::kKeyControlsMode, config::ControlsMixer);
+    store(config::kKeySnapToBeat, 1);
+    store(config::kKeyBeatSize, 16);
+    store(config::kKeyLevelScale, 0);
+    ReferenceView *loop = playing(track, 600, 90);
+    waveseek::PhraseGrid steady = testGrid();
+    steady.bars.assign(29, jl_bar_stat{ 0, 4, 64, 0 });
+    loop.phraseGrid = &steady;
+    [loop mouseMoved:eventAt(530, 14)];     // on Loop
+    [loop mouseDown:eventAt(530, 14)];
+    [loop mouseUp:eventAt(530, 14)];
+    CHECK([loop mixer].loop().active(), "a loop is set");
+    [loop mouseExited:eventAt(0, 0)];
+    [loop setFrameSize:NSMakeSize(150, 90)];
+    compare("loop", loop);
+    [loop mouseEntered:eventAt(40, 70)];
+    compare("loop-snap-line", loop);
+    loop.phraseGrid = nullptr;
+    store(config::kKeySnapToBeat, 0);
+    for (const auto &[width, name] : { std::pair{ 380.0, "mixer-bar-380" }, { 280.0, "mixer-bar-280" }, { 210.0, "mixer-bar-210" } }) {
+        ReferenceView *view = playing(track, width, 64);
+        view.phraseGrid = &track.grid;
+        [view mouseEntered:eventAt(20, 50)];
+        compare(name, view);
+    }
+
+    // The time chip has no room on its usual side
+    resetStore();
+    store(config::kKeyCursorTime, 1);
+    ReferenceView *late = playing(track, 300, 70);
+    late.playbackPosition = 0.97;
+    compare("chip-late", late);
+
+    // Zoomed: ruler, scales, the way back and its hover, phrases in the readout
+    resetStore();
+    store(config::kKeyControlsMode, config::ControlsAnalytics);
+    store(config::kKeySummaryMode, config::SummaryOff);
+    store(config::kKeyTimeRuler, 1);
+    store(config::kKeyPhraseMarkers, 1);
+    store(config::kKeyDisplayMode, config::ChannelsSplit);
+    store(config::kKeyWaveformStyle, config::StyleLayered);
+    ReferenceView *zoomed = playing(track, 420, 140);
+    zoomed.phraseGrid = &track.grid;
+    FakeEvent *closer = (FakeEvent *)eventAt(170, 70);
+    closer.magnification = 1.4;
+    [zoomed magnifyWithEvent:(NSEvent *)closer];
+    g_now += 1.0;
+    [zoomed mouseEntered:eventAt(120, 80)];
+    compare("zoom-readout", zoomed);
+    [zoomed mouseMoved:eventAt(372, 28)];
+    compare("zoom-reset", zoomed);
+
+    // Too low for the readout's usual place
+    resetStore();
+    store(config::kKeyControlsMode, config::ControlsAnalytics);
+    store(config::kKeySummaryMode, config::SummaryAlways);
+    for (CGFloat height : { 30.0, 46.0, 84.0 }) {
+        ReferenceView *low = playing(track, 380, height);
+        [low mouseEntered:eventAt(90, height / 2)];
+        compare("readout-low-" + std::to_string((int)height), low);
+    }
+
+    // While the view is being resized the drawn waveform is stretched
+    resetStore();
+    store(config::kKeyLevelScale, 0);
+    ReferenceView *sized = playing(track, 200, 64);
+    CGImageRelease(newImageOf(sized, 1));
+    sized.resizing = YES;
+    [sized setFrameSize:NSMakeSize(310, 78)];
+    compare("resizing", sized);
+    sized.resizing = NO;
+    [sized viewDidEndLiveResize];
+    compare("resized", sized);
+
+    // Effects on a light background and in part of the track
+    for (int e : { config::CursorEffectGradient, config::CursorEffectScanline, config::CursorEffectShimmer,
+                   config::CursorEffectParticles, config::CursorEffectFirewall, config::CursorEffectEarthcrusher }) {
+        resetStore();
+        store(config::kKeyLevelScale, 0);
+        store(config::kKeyCursorEffect, e);
+        ReferenceView *view = playing(track, 190, 58, 1, false);
+        FakeEvent *in = (FakeEvent *)eventAt(76, 30);
+        in.magnification = 1.0;
+        [view magnifyWithEvent:(NSEvent *)in];
+        compare(std::string("effect-") + effects[e] + "-light-zoom", view, 12);
+    }
+
+    // Translucent colours on glass
+    resetStore();
+    store(config::kKeyGlassBackground, 1);
+    store(config::kKeyBgColorDark, 0x60204060);
+    store(config::kKeyWaveColorDark, 0xA0FFC040);
+    store(config::kKeyWaveformStyle, config::StyleSolid);
+    compare("glass-translucent", playing(track, 170, 66));
+
     // Hosts and empty views
     resetStore();
     ReferenceView *bar = playing(track, 320, 44);
@@ -646,6 +676,7 @@ Track loadTrack() {
 int main() {
     @autoreleasepool {
         fakehost::start();
+        fakeservices::clock = std::make_shared<StandingClock>();
         g_record = getenv("WAVESEEK_RECORD") != nullptr;
         const NSOperatingSystemVersion os = NSProcessInfo.processInfo.operatingSystemVersion;
 #if defined(__arm64__)
@@ -668,7 +699,7 @@ int main() {
         }
         testReferencesDiffer();
         TEST_CASE("coverage");
-        CHECK(g_images == 70, ("every image compared: " + std::to_string(g_images)).c_str());
+        CHECK(g_images == 90, ("every image compared: " + std::to_string(g_images)).c_str());
     }
     return testsupport::summarize("ViewReferenceTests");
 }
