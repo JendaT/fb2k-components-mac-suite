@@ -30,7 +30,7 @@ public:
 
     ImageCache(std::string folder, std::shared_ptr<PictureCodec> codec, std::shared_ptr<HttpClient> http, std::shared_ptr<Files> files,
                std::shared_ptr<Executor> executor, std::shared_ptr<Log> log, path::Style style = path::kNative);
-    ~ImageCache();                                                 // stops the downloads: those who wait for one never hear of it
+    ~ImageCache();                                                 // on the main thread. Stops the downloads: those who wait never hear of it
     ImageCache(const ImageCache&) = delete;
     ImageCache& operator=(const ImageCache&) = delete;
 
@@ -42,6 +42,5 @@ private:
     struct State;
     const std::shared_ptr<State> state_;
     const std::shared_ptr<HttpClient> http_;
-    const CancelToken closed_;
 };
 JL_COMPONENT_END

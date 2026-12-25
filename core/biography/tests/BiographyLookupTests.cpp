@@ -196,8 +196,10 @@ TEST(gone_while_it_asks) {
         w.start();
         w.until(at);
         const std::size_t asked = w.services.http->requests().size();
+        const int answered = w.services.answered;
         w.lookup.reset();
         w.settle();
+        CHECK_EQ(w.services.answered, answered);                   // the request on its way is stopped
         CHECK(w.answers.empty());
         CHECK_EQ(w.services.http->requests().size(), asked);
         CHECK_EQ(w.kept(), "nothing");
@@ -207,4 +209,31 @@ TEST(gone_while_it_asks) {
     w.lookup.reset();
     w.settle();
     CHECK(w.answers.empty() && w.services.asked().empty());
+}
+
+// The answer is posted, but the main thread hasn't seen it yet.
+TEST(gone_at_the_last_moment) {
+    World nameless;
+    nameless.start("");
+    nameless.lookup.reset();
+    nameless.executor->runAll();
+    CHECK(nameless.answers.empty());
+
+    World kept;
+    kept.store->keep({.artistName = "Quiet Harbour"}, "Quiet Harbour");
+    kept.start();
+    kept.executor->runLane("com.foobar2000.biography.fetcher");
+    kept.lookup.reset();
+    kept.executor->runAll();
+    CHECK(kept.answers.empty() && kept.services.asked().empty());
+
+    World found;
+    found.start();
+    found.until("wikipedia");
+    found.services.http->deliverAll();
+    found.executor->runLane("com.foobar2000.biography.fetcher");
+    found.lookup.reset();
+    found.settle();
+    CHECK(found.answers.empty());
+    CHECK_EQ(found.kept(), kWhole + " kept");
 }

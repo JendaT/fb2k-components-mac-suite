@@ -10,9 +10,14 @@ namespace {
 struct Drawn final : Picture { explicit Drawn(Size s) { size = s; } };
 struct TextCodec final : PictureCodec {
     int opened = 0;
+    std::function<void()> meanwhile;                               // while one is decoded
     std::vector<int> edges;
     PictureRef open(ByteView file) override { ++opened; return read(file, 1e9); }
-    PictureRef decode(ByteView file, int longestEdge) override { edges.push_back(longestEdge); return read(file, longestEdge); }
+    PictureRef decode(ByteView file, int longestEdge) override {
+        edges.push_back(longestEdge);
+        if (meanwhile) meanwhile();
+        return read(file, longestEdge);
+    }
     Bytes png(const Picture& p) override {
         const std::string text = "p" + std::to_string(static_cast<int>(p.size.w)) + "x" + std::to_string(static_cast<int>(p.size.h));
         return Bytes(text.begin(), text.end());
@@ -41,6 +46,7 @@ struct World {
     }
     std::string file(const std::string& url, bool thumbnail = false) { return "/caches/images/" + imageFileName(url, thumbnail); }
 };
+const std::string kLane = "com.foobar2000.biography.imagecache";
 const std::string kUrl = "https://img.example/a%20b.png";
 }
 
@@ -53,6 +59,8 @@ TEST(downloaded_once_for_all_who_wait) {
     CHECK_EQ(w.http->requests()[0].url, kUrl);
     CHECK_EQ(w.http->requests()[0].idleTimeout.count(), 60000);
     w.http->deliverAll();
+    CHECK(w.widths.empty());
+    w.executor->runLane(kLane);
     CHECK(w.widths.empty());
     w.executor->runMain();
     CHECK(w.widths == std::vector<double>({200, 200, 2048}));
@@ -169,4 +177,52 @@ TEST(gone_while_it_loads) {
     w.executor->runAll();
     CHECK(w.widths.empty());
     CHECK(!w.files->exists(w.file(kUrl)));
+}
+
+TEST(the_downloads_stop) {
+    World w;
+    int answered = 0;
+    w.http->setAnswer([&](const HttpRequest&) { ++answered; return FakeHttp::text(200, "p30x20"); });
+    w.load(kUrl);
+    w.cache.reset();
+    w.http->deliverAll();
+    CHECK_EQ(answered, 0);
+}
+
+// The answer is posted, but the main thread hasn't seen it yet.
+TEST(gone_at_the_last_moment) {
+    World downloaded, kept, refused, during;
+    downloaded.load(kUrl);
+    downloaded.http->deliverAll();
+    downloaded.executor->runLane(kLane);
+    kept.files->addFile(kept.file(kUrl), std::string_view("p640x480"));
+    kept.load(kUrl);
+    refused.load("file:///etc/hosts");
+    for (World* w : {&downloaded, &kept, &refused}) {
+        w->cache.reset();
+        w->executor->runAll();
+        CHECK(w->widths.empty());
+    }
+
+    during.cache->load(kUrl, PictureSize::Full, [&](const PictureRef&) { during.cache.reset(); });
+    during.load(kUrl);
+    during.http->deliverAll();
+    during.executor->runAll();
+    CHECK(!during.cache && during.widths.empty());
+}
+
+TEST(one_is_decoded_at_a_time) {
+    World w;
+    int now = 0, most = 0;
+    w.codec->meanwhile = [&] {
+        most = std::max(most, ++now);
+        w.executor->runLane(kLane);                                // whatever else may start does
+        --now;
+    };
+    for (const char* name : {"1", "2", "3"}) w.load(std::string("https://img.example/") + name);
+    w.http->deliverAll();
+    CHECK(w.codec->edges.empty());                                 // not on the network's thread
+    w.executor->runAll();
+    CHECK_EQ(most, 1);
+    CHECK_EQ(w.widths.size(), 3);
 }

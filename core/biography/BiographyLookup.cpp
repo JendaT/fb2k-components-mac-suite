@@ -21,6 +21,7 @@ struct BiographyLookup::State : std::enable_shared_from_this<State> {
     const std::shared_ptr<Executor> executor;
     const std::shared_ptr<Log> log;
     const std::shared_ptr<Lane> lane;
+    const CancelToken closed;                                      // apart from the requests' own: a cancelled one is still answered
 
     State(std::shared_ptr<ArtistSources> s, std::shared_ptr<BiographyStore> k, std::shared_ptr<Executor> e, std::shared_ptr<Log> l)
         : sources(std::move(s)), store(std::move(k)), executor(std::move(e)), log(std::move(l)),
@@ -28,7 +29,7 @@ struct BiographyLookup::State : std::enable_shared_from_this<State> {
 
     void say(const std::string& what) const { log->line("[Biography] " + what); }
     void finish(const Ref& r, Result<Biography> result) const {
-        executor->postMain([r, result = std::move(result)] { r->done(result); });
+        executor->postMain([r, closed = closed, result = std::move(result)] { if (!closed.cancelled()) r->done(result); });
     }
     // For the sources' answers. The state isn't locked in their callbacks, where the network's client mustn't end.
     template <class T, class Next> std::function<void(Result<T>)> then(Next next) {
@@ -104,7 +105,10 @@ BiographyLookup::BiographyLookup(std::shared_ptr<ArtistSources> sources, std::sh
                                  std::shared_ptr<Log> log)
     : state_(std::make_shared<State>(std::move(sources), std::move(store), std::move(executor), std::move(log))) {}
 
-BiographyLookup::~BiographyLookup() { cancel(); }
+BiographyLookup::~BiographyLookup() {
+    state_->closed.cancel();
+    cancel();
+}
 
 void BiographyLookup::start(const std::string& artist, bool renew, Done onMain) {
     auto request = std::make_shared<Request>(Request{artist, renew, {}, std::move(onMain)});

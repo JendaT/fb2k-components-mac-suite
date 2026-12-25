@@ -11,7 +11,7 @@ public:
     using Done = std::function<void(Result<Biography>)>;
 
     BiographyLookup(std::shared_ptr<ArtistSources> sources, std::shared_ptr<BiographyStore> store, std::shared_ptr<Executor> executor, std::shared_ptr<Log> log);
-    ~BiographyLookup();                                            // cancels; what has no answer yet gets none
+    ~BiographyLookup();                                            // on the main thread. Cancels; what has no answer yet gets none, even if it is on its way
     BiographyLookup(const BiographyLookup&) = delete;
     BiographyLookup& operator=(const BiographyLookup&) = delete;
 

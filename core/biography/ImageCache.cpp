@@ -24,6 +24,9 @@ struct ImageCache::State {
     const std::shared_ptr<Executor> executor;
     const std::shared_ptr<Log> log;
     const path::Style style;
+    // One picture is decoded at a time, since a large one needs much memory meanwhile.
+    const std::shared_ptr<Lane> decoding = executor->makeLane("com.foobar2000.biography.imagecache", Priority::Default);
+    const CancelToken closed;
 
     std::mutex mutex;                                              // for the next two
     BoundedCache<std::string, PictureRef> memory{kMostInMemory, kMostBytesInMemory};
@@ -33,7 +36,7 @@ struct ImageCache::State {
     void say(const std::string& what) const { log->line("[Gallery/Cache] " + what); }
     void remember(const std::string& key, const PictureRef& picture, std::size_t cost) { const std::lock_guard l(mutex); memory.put(key, picture, cost); }
 
-    // On any thread.
+    // On the lane.
     void downloaded(const std::string& key, const std::string& name, PictureSize size, const Result<HttpResponse>& response) {
         PictureRef picture;
         if (response) {
@@ -47,7 +50,9 @@ struct ImageCache::State {
 
         std::vector<Done> all;
         { const std::lock_guard l(mutex); if (auto waited = waiting.extract(key)) all = std::move(waited.mapped()); }
-        executor->postMain([all = std::move(all), picture] { for (const Done& done : all) done(picture); });
+        executor->postMain([all = std::move(all), picture, closed = closed] {
+            for (const Done& done : all) if (!closed.cancelled()) done(picture);   // one of them may end the cache
+        });
     }
     void keep(const std::string& key, const PictureRef& picture) {
         remember(key, picture, static_cast<std::size_t>(picture->size.w * picture->size.h * 4));
@@ -64,7 +69,7 @@ ImageCache::ImageCache(std::string folder, std::shared_ptr<PictureCodec> codec, 
     (void)state_->files->makeFolder(state_->folder, true);
 }
 
-ImageCache::~ImageCache() { closed_.cancel(); }
+ImageCache::~ImageCache() { state_->closed.cancel(); }
 
 PictureRef ImageCache::find(const std::string& url, PictureSize size) {
     State& s = *state_;
@@ -88,7 +93,7 @@ void ImageCache::load(const std::string& url, PictureSize size, Done onMain) {
     const bool web = parts && (parts->scheme == "https" || parts->scheme == "http");
     if (there || !web) {
         if (!there) s.say("Rejecting non-HTTP URL: " + url);
-        s.executor->postMain([there, onMain = std::move(onMain)] { onMain(there); });
+        s.executor->postMain([there, onMain = std::move(onMain), closed = s.closed] { if (!closed.cancelled()) onMain(there); });
         return;
     }
     const std::string key = keyOf(url, size);
@@ -103,8 +108,10 @@ void ImageCache::load(const std::string& url, PictureSize size, Done onMain) {
     HttpRequest request;
     request.url = url;
     request.idleTimeout = kImageDownloadTimeout;
-    http_->send(std::move(request), closed_, [weak = std::weak_ptr(state_), key, name, size](Result<HttpResponse> response) {
-        if (const auto state = weak.lock()) state->downloaded(key, name, size, response);
+    http_->send(std::move(request), s.closed, [weak = std::weak_ptr(state_), lane = s.decoding, key, name, size](Result<HttpResponse> response) {
+        lane->post([weak, key, name, size, response = std::move(response)] {
+            if (const auto state = weak.lock()) state->downloaded(key, name, size, response);
+        });
     });
 }
 

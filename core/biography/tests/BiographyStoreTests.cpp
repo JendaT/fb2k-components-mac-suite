@@ -178,9 +178,11 @@ TEST(five_hundred_rows_go_when_it_is_too_large) {
         const auto store = w.open(file.path);
         for (int i = 0; i < 600; ++i) {
             store->keep(named("artist " + std::to_string(i), std::string(100, 'x')), "artist " + std::to_string(i));
+            w.executor.runAll();                                   // written now
             w.clock->advance(std::chrono::seconds(1));
         }
-        CHECK(store->find("artist 0"));
+        w.clock->advance(std::chrono::hours(1));
+        CHECK(store->find("artist 0"));                            // the oldest, but read last
         CHECK_EQ(count(file.path), 600);
     }
     const std::int64_t bytes = std::stoll(rows(file.path, "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size", 1).at(0));
@@ -193,8 +195,8 @@ TEST(five_hundred_rows_go_when_it_is_too_large) {
     {
         const auto store = w.open(file.path, bytes - 1);
         store->keep(named("artist 599", std::string(100, 'x')), "artist 599");
-        CHECK(!store->find("artist 499"));                         // the ones that weren't read for longest
-        CHECK(store->find("artist 500"));
+        CHECK(!store->find("artist 1") && !store->find("artist 500"));   // the ones that weren't read for longest
+        CHECK(store->find("artist 0") && store->find("artist 501"));
         CHECK(store->find("artist 599"));
     }
     CHECK_EQ(count(file.path), 100);

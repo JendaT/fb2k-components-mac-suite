@@ -210,3 +210,29 @@ TEST(gone_while_it_loads) {
     CHECK(w.listener.heard == Heard({"started"}));
     CHECK(!w.cache->find("Quiet Harbour"));
 }
+
+// What is said to the listener is posted, but the main thread hasn't seen it yet.
+TEST(gone_at_the_last_moment) {
+    World w;
+    w.lookup->start("Quiet Harbour", kId, {});
+    w.lookup->cancel();
+    w.lookup.reset();
+    w.executor->runAll();
+    CHECK(w.listener.heard.empty());
+}
+
+TEST(the_requests_stop) {
+    World cancelled, gone, next;
+    for (World* w : {&cancelled, &gone, &next}) {
+        w->lookup->start("Quiet Harbour", kId, {});
+        w->executor->runAll();
+        CHECK_EQ(w->services.http->waiting(), 3);
+    }
+    cancelled.lookup->cancel();
+    gone.lookup.reset();
+    next.lookup->start("Slow River", kId, {});
+    for (World* w : {&cancelled, &gone, &next}) {
+        for (int i = 0; i < 3; ++i) w->services.http->deliver();
+        CHECK_EQ(w->services.answered, 0);
+    }
+}

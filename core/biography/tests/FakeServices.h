@@ -4,7 +4,9 @@
 // The six services by name: "lastfm", "id" and "links" at MusicBrainz, "wikidata", "wikipedia", "fanarttv", "audiodb", "deezer".
 struct FakeServices {
     std::map<std::string, jl::Result<jl::HttpResponse>> replies;   // without one: 404
+    int answered = 0;                                              // requests that weren't cancelled before their answer
     std::shared_ptr<jl::FakeHttp> http = std::make_shared<jl::FakeHttp>([this](const jl::HttpRequest& r) {
+        ++answered;
         const auto found = replies.find(nameOf(r));
         return found == replies.end() ? jl::Result<jl::HttpResponse>(jl::HttpResponse{.status = 404}) : found->second;
     });
