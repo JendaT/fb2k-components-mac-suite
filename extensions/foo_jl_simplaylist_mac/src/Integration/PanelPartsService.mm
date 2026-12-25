@@ -1,0 +1,60 @@
+//
+//  PanelPartsService.mm
+//  foo_simplaylist_mac
+//
+
+#include "PanelPartsService.h"
+
+#import "../Core/AlbumArtCache.h"
+#import "../Core/SimPlaylistNotifications.h"
+#include "HostServices.h"
+#include "LayoutCache.h"
+#import "PlaylistCallbacks.h"
+#include "PlaylistKindsService.h"
+#include "PlayRouterService.h"
+#include "SdkPlaylistHost.h"
+#include "Services.h"
+#include "fb2k/SdkServices.h"
+
+namespace simplaylist {
+
+namespace {
+
+// One that is never destroyed, shared by those who hold it.
+template <class T>
+std::shared_ptr<T> held(T &lasting) {
+    return std::shared_ptr<T>(std::shared_ptr<void>(), &lasting);
+}
+
+jl::Services services() {
+    jl::Services made;
+    made.clock = jl::makeClock();
+    made.executor = held(hostExecutor());
+    made.files = jl::makeFiles();
+    made.settings = held(hostSettings());
+    made.text = jl::makeTextMeasurer();
+    made.prompts = jl::makePrompts();
+    made.log = jl::fb2kx::makeConsoleLog("[SimPlaylist]");
+    return made;
+}
+
+}  // namespace
+
+std::shared_ptr<const jl::simplaylist::PanelParts> panelParts() {
+    // Never destroyed: a panel let go of at exit still has it.
+    static const auto *const parts = [] {
+        auto made = std::make_shared<jl::simplaylist::PanelParts>();
+        made->services = services();
+        made->notices = &simplaylistNotices();
+        made->covers = &artCacheEngine();
+        made->callbacks = &panelCallbacks();
+        made->browsing = &browsingVerbs();
+        made->kinds = &playlistKindsReader();
+        made->layouts = &profileLayouts();
+        made->host = [] { return std::make_shared<SdkPlaylistHost>(); };
+        return new std::shared_ptr<const jl::simplaylist::PanelParts>(std::move(made));
+    }();
+    return *parts;
+}
+
+}  // namespace simplaylist

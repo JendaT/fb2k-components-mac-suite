@@ -323,3 +323,5 @@ static AlbumArtCache *g_sharedCache = nil;
 
 @end
 #endif  // SIMPLAYLIST_PROBE
+
+simplaylist::art::ArtCacheEngine &simplaylist::artCacheEngine() { return [AlbumArtCache sharedCache].mainEngine; }

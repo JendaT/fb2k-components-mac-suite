@@ -33,6 +33,7 @@
 
 #include "simplaylist/KindMarks.h"
 #include "simplaylist/KindStyle.h"
+#include "simplaylist/PlaylistKindsReader.h"
 #include "../Core/CoreNames.h"
 
 #include <cstdint>
@@ -40,6 +41,9 @@
 #include <string_view>
 
 namespace simplaylist {
+
+// What the functions here go through.
+JL_HIDDEN PlaylistKindsReader &playlistKindsReader();
 
 // From SimPlaylistCallbackManager::initCallbacks: the notify and the first read one main-queue hop later (D230).
 void startPlaylistKinds();

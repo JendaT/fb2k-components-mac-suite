@@ -10,6 +10,7 @@
 #import <Cocoa/Cocoa.h>
 #include "../fb2k_sdk.h"
 #include "simplaylist/PlaylistRef.h"
+#include "simplaylist/fb2k/PanelCallbacks.h"
 #include "../Core/CoreNames.h"
 
 #include <optional>
@@ -57,6 +58,11 @@ private:
 // Convenience functions
 void SimPlaylistCallbackManager_registerController(SimPlaylistController* controller);
 void SimPlaylistCallbackManager_unregisterController(SimPlaylistController* controller);
+
+namespace simplaylist {
+// What the manager above goes through.
+JL_HIDDEN jl::simplaylist::PanelCallbacks &panelCallbacks();
+}
 
 // The panels that exist now, as strong references, taken under the registry's lock. Main thread.
 NSArray<SimPlaylistController *> *SimPlaylistCallbackManager_controllers();

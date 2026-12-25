@@ -146,3 +146,11 @@ NS_ASSUME_NONNULL_BEGIN
 #endif
 
 NS_ASSUME_NONNULL_END
+
+namespace jl::simplaylist::art {
+class ArtCacheEngine;
+}
+namespace simplaylist {
+// The shared cache's, made with it.
+JL_HIDDEN jl::simplaylist::art::ArtCacheEngine &artCacheEngine();
+}

@@ -169,6 +169,8 @@ PanelCallbacks &callbacks() {
 
 }  // namespace
 
+simplaylist::PanelCallbacks &simplaylist::panelCallbacks() { return callbacks(); }
+
 SimPlaylistCallbackManager& SimPlaylistCallbackManager::instance() {
     static SimPlaylistCallbackManager manager;
     return manager;
