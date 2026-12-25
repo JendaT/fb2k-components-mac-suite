@@ -1,16 +1,16 @@
 //
-//  IntakeGcPlan.mm
+//  IntakeGcPlan.cpp
 //  foo_jl_intake
 //
 
-#include "IntakeGcPlan.h"
+#include "intake/IntakeGcPlan.h"
 
 #include "intake/IntakeJson.h"
 
 #include <algorithm>
 #include <unordered_map>
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 const char *const kGcDryRunName = "gc dry run";
 
@@ -307,4 +307,4 @@ GcRecheck recheckGcRoots(const std::vector<ActionRoot> &roots,
     return out;
 }
 
-} // namespace intake
+JL_COMPONENT_END

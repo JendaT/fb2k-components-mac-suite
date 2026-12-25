@@ -1,6 +1,6 @@
 //
-//  IntakeGcPlanTests.mm
-//  foo_jl_intake_mac
+//  IntakeGcPlanTests.cpp
+//  foo_jl_intake
 //
 //  Unit tests for IntakeGcPlan (B9, Delete local copy…): the local paths
 //  (root_path + files[].path, shadows included), the confirmation's title
@@ -11,21 +11,15 @@
 //  (placed with placed.verified kept; gone, gc_done, rejected and
 //  unverified roots dropped with a reason). Synthetic paths only.
 //
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
-// TEST_DEPS: src/Core/IntakeJsonNS.mm
-//
 
-#import <Foundation/Foundation.h>
-
-#include "../src/Core/IntakeGcPlan.h"
-#include "TestHarness.h"
+#include "intake/IntakeGcPlan.h"
+#include "intake/tests/Suite.h"
 
 #include <map>
 #include <string>
 #include <vector>
 
-using namespace intake;
+using namespace jl::intake;
 
 namespace {
 
@@ -417,14 +411,11 @@ static void testRecheck() {
           "nothing captured, or no lookup: nothing kept");
 }
 
-int main() {
-    @autoreleasepool {
-        testPaths();
-        testText();
-        testSummary();
-        testDryRunList();
-        testDryRunUse();
-        testRecheck();
-    }
-    TEST_MAIN_END();
+TEST(suite) {
+    testPaths();
+    testText();
+    testSummary();
+    testDryRunList();
+    testDryRunUse();
+    testRecheck();
 }

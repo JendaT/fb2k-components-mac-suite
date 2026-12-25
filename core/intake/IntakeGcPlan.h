@@ -54,6 +54,8 @@
 
 #pragma once
 
+#include "common/Base.h"
+
 #include <cstddef>
 #include <functional>
 #include <string>
@@ -63,11 +65,10 @@
 #include "intake/IntakeActionTable.h"
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeMutationResult.h"
-#include "IntakeNames.h"
 #include "common/Json.h"
 #include "intake/IntakeSwapPlanner.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 // The playlist rows that still point at the income paths of the roots,
 // across every playlist (IntakeActions counts them).
@@ -181,4 +182,4 @@ struct GcRecheck {
 GcRecheck recheckGcRoots(const std::vector<ActionRoot> &roots,
                          const std::function<const IntakeRecord *(const std::string &id)> &lookup);
 
-} // namespace intake
+JL_COMPONENT_END

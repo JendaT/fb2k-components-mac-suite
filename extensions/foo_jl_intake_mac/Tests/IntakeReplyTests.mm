@@ -9,7 +9,6 @@
 //  exit code.
 //
 // TEST_DEPS: src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeGcPlan.mm
 // TEST_DEPS: src/Core/IntakeJsonNS.mm src/Core/IntakePathChecks.mm
 //
 

@@ -35,7 +35,7 @@
 #include "../Core/IntakeExecuteFollowUp.h"
 #include "intake/IntakeExecutePlan.h"
 #include "../Core/IntakeExecuteTracker.h"
-#include "../Core/IntakeGcPlan.h"
+#include "intake/IntakeGcPlan.h"
 #include "intake/IntakeLog.h"
 #include "intake/IntakeMutationLane.h"
 #include "intake/IntakeMutationResult.h"

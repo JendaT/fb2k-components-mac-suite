@@ -5,7 +5,7 @@
 
 #include "IntakeExecuteFollowUp.h"
 
-#include "IntakeGcPlan.h"
+#include "intake/IntakeGcPlan.h"
 
 #include <unordered_set>
 

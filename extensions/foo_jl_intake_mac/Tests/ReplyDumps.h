@@ -17,11 +17,12 @@
 #include <vector>
 
 #include "intake/IntakeCapabilities.h"
+#include "../src/Core/IntakeNames.h"
 #include "intake/IntakeCollections.h"
 #include "intake/IntakeDoctor.h"
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeExecutePlan.h"
-#include "../src/Core/IntakeGcPlan.h"
+#include "intake/IntakeGcPlan.h"
 #include "intake/IntakeIncome.h"
 #include "intake/IntakeJson.h"
 #include "intake/IntakePath.h"
