@@ -2,7 +2,7 @@
 //  SpectrumView.h
 //  foo_jl_spectrum_mac
 //
-//  Core Graphics view that renders frequency bars with falling peak caps.
+//  Shows the picture of core/spectrum/SpectrumPicture.h.
 //
 
 #pragma once
@@ -30,9 +30,6 @@ NS_ASSUME_NONNULL_BEGIN
 @interface SpectrumView : NSView
 
 @property (nonatomic, weak, nullable) id<SpectrumViewDelegate> delegate;
-
-// Whether audio is currently being displayed (affects the idle placeholder).
-@property (nonatomic) BOOL playing;
 
 // Set by the controller for a JL Shell slot before the first draw; a settings
 // reload never changes them. hostTransparent: no background fill whatever

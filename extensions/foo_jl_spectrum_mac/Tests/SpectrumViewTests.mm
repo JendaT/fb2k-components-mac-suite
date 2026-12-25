@@ -9,7 +9,7 @@
 //  show. JL_PICTURES=<folder> writes them there as PNG files, to look at.
 //  JL_TIME=1 times the drawing.
 //
-// TEST_DEPS: src/UI/SpectrumView.mm
+// TEST_DEPS: src/UI/SpectrumView.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacCanvas.mm ../../shared/mac/MacText.mm
 // TEST_LIBS: -framework Cocoa
 
 #include <algorithm>
