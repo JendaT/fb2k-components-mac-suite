@@ -68,6 +68,8 @@ template <class T>
 struct FakeServicePtr : std::shared_ptr<T> {
     using std::shared_ptr<T>::shared_ptr;
     FakeServicePtr(std::shared_ptr<T> p) : std::shared_ptr<T>(std::move(p)) {}
+    // A bare pointer to what another pointer owns already shares it, as the SDK's counts do.
+    FakeServicePtr(T *p) : std::shared_ptr<T>(ownerOf(p)) {}
     bool is_valid() const { return this->get() != nullptr; }
     bool is_empty() const { return !is_valid(); }
     T *get_ptr() const { return this->get(); }
@@ -79,6 +81,16 @@ struct FakeServicePtr : std::shared_ptr<T> {
     bool operator&=(const FakeServicePtr<U> &other) {
         static_cast<std::shared_ptr<T> &>(*this) = std::dynamic_pointer_cast<T>(other);
         return is_valid();
+    }
+
+private:
+    static std::shared_ptr<T> ownerOf(T *p) {
+        if constexpr (requires { p->weak_from_this(); }) {
+            if (p) {
+                if (auto owner = p->weak_from_this().lock()) return std::static_pointer_cast<T>(std::move(owner));
+            }
+        }
+        return std::shared_ptr<T>(p);
     }
 };
 template <class T>
@@ -253,8 +265,14 @@ inline void error(const char *line) { fake_host::console(line); }
 // --- Services others register ---
 
 #define NOVTABLE
-struct service_base {
+struct service_base : std::enable_shared_from_this<service_base> {
     virtual ~service_base() = default;
+    template <class T>
+    bool service_query_t(FakeServicePtr<T> &out) {
+        fake_host::called("service_query_t");
+        out = FakeServicePtr<T>(std::dynamic_pointer_cast<T>(weak_from_this().lock()));
+        return out.is_valid();
+    }
 };
 namespace fake_host {
 template <class T>
@@ -265,6 +283,11 @@ public:                                                                         
     using ptr = FakeServicePtr<T>;                                                    \
     static const GUID class_guid;                                                     \
     static std::vector<ptr> enumerate() { return fake_host::services<T>; }
+
+#define FB2K_MAKE_SERVICE_INTERFACE(T, Parent) \
+public:                                        \
+    using ptr = FakeServicePtr<T>;             \
+    static const GUID class_guid;
 
 // --- Files ---
 
@@ -338,7 +361,8 @@ struct metadb_info_container {
 struct metadb_v2_rec_t {
     metadb_info_container::ptr info;
 };
-struct metadb_handle {
+class metadb_handle : public std::enable_shared_from_this<metadb_handle> {
+public:
     const fake_host::Track track;
     const playable_location location{track};
 
@@ -370,12 +394,19 @@ using metadb_handle_ptr = FakeServicePtr<metadb_handle>;
 using metadb_handle_list = pfc::list_t<metadb_handle_ptr>;
 using metadb_handle_list_cref = const metadb_handle_list &;
 
+struct FakeLocation {
+    std::string path;
+    uint32_t subsong;
+};
+inline FakeLocation make_playable_location(const char *path, uint32_t subsong) { return {path, subsong}; }
+
 struct metadb {
     static FakeServicePtr<metadb> get() { return std::make_shared<metadb>(); }
     metadb_handle_ptr handle_create(const char *path, uint32_t subsong) {
         fake_host::called("handle_create");
         return std::make_shared<metadb_handle>(fake_host::Track{path, subsong, 0, {}});
     }
+    metadb_handle_ptr handle_create(const FakeLocation &location) { return handle_create(location.path.c_str(), location.subsong); }
 };
 // Both kinds of query run on the calling thread and answer track by track, each after a call of its own.
 struct metadb_v2 {
@@ -525,6 +556,14 @@ struct playlist_manager {
         in("playlist_get_item_handle");
         if (item >= at(i).items.size()) return false;
         out = at(i).items[item];
+        return true;
+    }
+    bool playlist_find_item(t_size i, const metadb_handle_ptr &track, t_size &out) {
+        in("playlist_find_item");
+        const auto &items = at(i).items;
+        const auto found = std::find(items.begin(), items.end(), track);
+        if (found == items.end()) return false;
+        out = (t_size)(found - items.begin());
         return true;
     }
     void playlist_enum_items(t_size i, std::function<bool(t_size, const metadb_handle_ptr &, bool)> item, const bit_array &mask) {
