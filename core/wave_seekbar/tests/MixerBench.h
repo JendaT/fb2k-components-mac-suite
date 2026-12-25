@@ -746,6 +746,65 @@ inline std::vector<Scenario> scenarios() {
         click(b, s, 60.0);
         b.run(4.0);
     } });
+    // From here on: what the log above left open, recorded from the same view
+    const auto look = [](Bench &b, int times, double every) {
+        for (int i = 0; i < times; ++i) {
+            b.run(every);
+            b.sample();
+        }
+    };
+    add("how soon the track time is measured", true, plain, false, 30.0, [=](Bench &b, Seekbar &) {
+        look(b, 14, 0.015);
+        b.seekElsewhere(50.0);
+        look(b, 14, 0.015);
+    });
+    add("a request overtaken by a seek from elsewhere", true, plain, false, 60.0, [=](Bench &b, Seekbar &s) {
+        b.run(2.0);
+        for (double to : { 90.0, 30.0 }) {
+            b.seekElsewhere(to);
+            b.user("jump 2", [&] { s.jump(2, false); });    // turned down once the DSP is elsewhere
+            b.refuse = true;
+            look(b, 10, 0.05);
+            b.run(1.0);
+        }
+    });
+    add("a waiting loop the DSP turns down twice", true, plain, false, 32.0, [=](Bench &b, Seekbar &s) {
+        b.run(2.6);
+        b.user("loop", [&] { s.loop(); });
+        b.run(1.0);
+        b.seekElsewhere(20.0);
+        b.refuse = true;
+        b.run(0.9);
+        b.refuse = true;
+        b.user("move 8", [&] { s.jump(8, true); });
+        look(b, 16, 0.05);
+    });
+    // A defect: a seek from inside the loop to just past its end counts as
+    // playback that ran over it, and goes back into it
+    for (const bool dsp : { true, false }) {
+        add(dsp ? "seeks from elsewhere past a loop's end" : "seeks from elsewhere past a loop's end, by seeking", dsp, plain, false,
+            32.0, [=](Bench &b, Seekbar &s) {
+            b.run(2.6);
+            b.user("loop", [&] { s.loop(); });              // 34.25 to 38.25
+            for (double past : { 0.2, 0.4, 0.6 }) {
+                b.run(1.0);
+                b.seekElsewhere(38.25 + past);
+                b.run(1.0);
+            }
+        });
+    }
+    // A defect: with the bar hidden the drag is the first to make the beats
+    // anew, which ends the loop, and what is dragged is no loop
+    add("an Option-drag just after the grid's setting changed", true, noFollow, true, 58.0, [=](Bench &b, Seekbar &s) {
+        b.run(2.0);
+        b.user("loop", [&] { s.loop(); });
+        b.run(1.0);
+        s.settings(Settings{});
+        b.user("press", [&] { s.press(590.0, true); });
+        b.user("drag", [&] { s.drag(640.0); });
+        b.user("release", [&] { s.release(); });
+        b.run(0.5);
+    });
     return all;
 }
 
