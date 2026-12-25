@@ -43,8 +43,10 @@ static std::string byWidth(double value, double width) {
 
 static NSWindow *g_window = nil;
 
+static jl::playback_controls::VolumeMemory g_memory{jl::makeMemorySettings()};
+
 static PlaybackControlsStackedView *viewShowing(NSString *time) {
-    PlaybackControlsStackedView *view = [[PlaybackControlsStackedView alloc] init];
+    PlaybackControlsStackedView *view = [[PlaybackControlsStackedView alloc] initWithMemory:g_memory];
     [g_window.contentView addSubview:view];
     [view updateTrackInfoWithTopRow:@"Artist - Title" bottomRow:time];
     return view;

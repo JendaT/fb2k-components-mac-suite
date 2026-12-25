@@ -62,12 +62,17 @@ std::optional<Player::Volume> SdkPlayer::volume() {
     const bool known = attempt("read the volume", [&] {
         const auto player = playback_control_v3::get();
         now.custom = player->custom_volume_is_active();
-        if (now.custom) {
-            now.lowest = player->custom_volume_min();
-            now.highest = player->custom_volume_max();
+        if (!now.custom) {
+            now.db = player->get_volume();
+            return;
         }
-        now.db = player->get_volume();
-        if (now.custom) now.value = player->custom_volume_get();
+        now.lowest = player->custom_volume_min();
+        now.highest = player->custom_volume_max();
+        now.value = player->custom_volume_get();
+        playback_control_v4::ptr newer;
+        if (!playback_control_v4::tryGet(newer)) return;
+        const auto device = newer->get_volume_interface();     // not kept: it goes with the output
+        if (device.is_valid() && device->getStyle() == volume_control::styleArbitrary) now.muted = device->arbitraryGetMute();
     });
     return known ? std::optional(now) : std::nullopt;
 }
@@ -94,6 +99,8 @@ void SdkPlayer::stepVolume(int direction) {
         else if (direction < 0) player->volume_down();
     });
 }
+
+void SdkPlayer::toggleDeviceMute() { attempt("mute the device", [] { playback_control::get()->volume_mute_toggle(); }); }
 
 void SdkPlayer::showPlayingTrack() {
     attempt("navigate to playing track", [] {

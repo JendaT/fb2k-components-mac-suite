@@ -10,7 +10,7 @@ struct FakePlayer final : Player {
     std::string& calls;
     std::optional<State> stateNow = State{};
     std::optional<Track> trackNow = Track{};
-    std::optional<Volume> volumeNow = Volume{};
+    std::optional<Volume> volumeNow = Volume{.db = 0.0f};
     bool takesDb = true;
     explicit FakePlayer(std::string& c) : calls(c) {}
 
@@ -24,6 +24,7 @@ struct FakePlayer final : Player {
     void next() override { calls += "next;"; }
     bool setVolume(float db) override { calls += "set " + std::to_string(static_cast<int>(db)) + ";"; return takesDb; }
     void stepVolume(int direction) override { calls += "step " + std::to_string(direction) + ";"; }
+    void toggleDeviceMute() override { calls += "mute device;"; }
     void showPlayingTrack() override { calls += "show;"; }
     void failed(const char* what) override { calls += std::string("failed to ") + what + ";"; }
 };
@@ -41,7 +42,7 @@ struct Display final : ControlsDisplay {
     }
     void showVolume(const VolumeDisplay& v) override {
         if (fail) return fail();
-        calls += v.stepped ? "steps " + std::to_string(v.value) + (v.canStepDown ? "-" : "") + (v.canStepUp ? "+" : "") + ";"
+        calls += v.stepped ? "steps " + std::to_string(v.value) + (v.canStepDown ? "-" : "") + (v.canStepUp ? "+" : "") + (v.deviceMuted.value_or(false) ? " muted;" : ";")
                            : "db " + std::to_string(static_cast<int>(v.db)) + ";";
     }
     void showEditing(bool on) override { calls += on ? "edit;" : "done;"; }
@@ -56,13 +57,14 @@ struct Setup {
     std::shared_ptr<SettingsStore> store = makeMemorySettings();
     std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>();
     PlayerUpdates updates{executor, [] { return false; }};
+    VolumeMemory memory{store};
     Display display{calls};
     FakePlayer* player = nullptr;
 
     std::unique_ptr<ControlsPanel> panel(const HostParameters& parameters = {}) {
         auto made = std::make_unique<FakePlayer>(calls);
         player = made.get();
-        return std::make_unique<ControlsPanel>(parameters, store, std::make_shared<Lines>(calls), std::move(made), updates, display);
+        return std::make_unique<ControlsPanel>(parameters, store, std::make_shared<Lines>(calls), std::move(made), updates, memory, display);
     }
     std::string take() { return std::exchange(calls, {}); }
 };

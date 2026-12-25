@@ -15,6 +15,7 @@
 
 using jl::playback_controls::Button;
 using jl::playback_controls::ButtonOrder;
+using jl::playback_controls::VolumeMemory;
 namespace classic = jl::playback_controls::classic;
 
 static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.playbackcontrols.button";
@@ -46,9 +47,10 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 
 @implementation PlaybackControlsView {
     std::shared_ptr<ButtonOrder> _order;
+    VolumeMemory *_memory;
 }
 
-- (instancetype)initWithOrder:(std::shared_ptr<ButtonOrder>)order {
+- (instancetype)initWithOrder:(std::shared_ptr<ButtonOrder>)order memory:(VolumeMemory &)memory {
     const jl::Size size = classic::initialSize(order->compact());
     self = [super initWithFrame:NSMakeRect(0, 0, size.w, size.h)];
     if (self) {
@@ -56,6 +58,7 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
         _dropTargetIndex = -1;
         _buttonViews = [NSMutableArray array];
         _order = std::move(order);
+        _memory = &memory;
 
         [self setupViews];
         [self setupGestureRecognizers];
@@ -148,7 +151,8 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 }
 
 - (void)createVolumeSlider {
-    self.volumeSlider = [[VolumeSliderView alloc] initWithOrientation:VolumeSliderOrientationHorizontal];
+    self.volumeSlider = [[VolumeSliderView alloc] initWithOrientation:VolumeSliderOrientationHorizontal
+                                                                    memory:*_memory];
     self.volumeSlider.delegate = self;
     self.volumeSlider.translatesAutoresizingMaskIntoConstraints = NO;
 
@@ -243,8 +247,9 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
     [self.volumeSlider setVolumeDB:volumeDB];
 }
 
-- (void)updateStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp {
-    [self.volumeSlider setStepVolume:value canStepDown:canStepDown canStepUp:canStepUp];
+- (void)updateStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp
+             deviceMuted:(nullable NSNumber *)deviceMuted {
+    [self.volumeSlider setStepVolume:value canStepDown:canStepDown canStepUp:canStepUp deviceMuted:deviceMuted];
 }
 
 - (void)updateTrackInfoWithTopRow:(NSString *)topRow bottomRow:(NSString *)bottomRow {
@@ -457,6 +462,12 @@ static NSPasteboardType const PlaybackButtonPasteboardType = @"com.foobar2000.pl
 - (void)volumeSliderView:(VolumeSliderView *)view didStepVolume:(int)direction {
     if ([self.delegate respondsToSelector:@selector(controlsView:didStepVolume:)]) {
         [self.delegate controlsView:self didStepVolume:direction];
+    }
+}
+
+- (void)volumeSliderViewDidToggleDeviceMute:(VolumeSliderView *)view {
+    if ([self.delegate respondsToSelector:@selector(controlsViewDidToggleDeviceMute:)]) {
+        [self.delegate controlsViewDidToggleDeviceMute:self];
     }
 }
 

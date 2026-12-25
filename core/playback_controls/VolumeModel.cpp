@@ -20,11 +20,12 @@ void VolumeModel::setDb(float db) {
     display_.stepped = false;
 }
 
-void VolumeModel::setSteps(int value, bool canStepDown, bool canStepUp) {
+void VolumeModel::setSteps(int value, bool canStepDown, bool canStepUp, std::optional<bool> deviceMuted) {
     display_.stepped = true;
     display_.value = value;
     display_.canStepDown = canStepDown;
     display_.canStepUp = canStepUp;
+    display_.deviceMuted = deviceMuted;
 }
 
 float VolumeModel::drag(double slider) {
@@ -32,18 +33,19 @@ float VolumeModel::drag(double slider) {
     return display_.db;
 }
 
-float VolumeModel::toggleMute() {
+float VolumeModel::toggleMute(VolumeMemory& memory) {
     if (muted()) {
-        setDb(beforeMute_);
+        setDb(memory.audible());
     } else {
-        beforeMute_ = display_.db;
-        setDb(-100.0f);
+        memory.save();
+        setDb(kSilentDb);
     }
     return display_.db;
 }
 
 Speaker VolumeModel::speaker() const {
     if (muted()) return Speaker::Muted;
+    if (display_.stepped) return Speaker::TwoWaves;            // the units say nothing about how loud it is
     if (display_.db < -50.0f) return Speaker::NoWaves;
     if (display_.db < -20.0f) return Speaker::OneWave;
     if (display_.db < -5.0f) return Speaker::TwoWaves;

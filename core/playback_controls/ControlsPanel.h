@@ -6,6 +6,7 @@
 #include "playback_controls/Player.h"
 #include "playback_controls/PlayerUpdates.h"
 #include "playback_controls/StackedLayout.h"
+#include "playback_controls/VolumeMemory.h"
 
 JL_COMPONENT_BEGIN(playback_controls)
 
@@ -22,10 +23,11 @@ struct ControlsDisplay {
 // One panel: what it shows and what its buttons and its menu do. Main thread.
 class ControlsPanel final : public PlayerListener {
 public:
-    // The parameters are those of the layout or of JL Shell: instance_id, jl_host, jl_slot. The display, the updates
-    // and what they use have to outlive the panel.
+    // The parameters are those of the layout or of JL Shell: instance_id, jl_host, jl_slot. The display, the updates,
+    // the memory and what they use have to outlive the panel.
     ControlsPanel(const HostParameters& parameters, std::shared_ptr<SettingsStore> store, std::shared_ptr<Log> log,
-                  std::unique_ptr<Player> player, PlayerUpdates& updates, ControlsDisplay& display);
+                  std::unique_ptr<Player> player, PlayerUpdates& updates, VolumeMemory& memory,
+                  ControlsDisplay& display);
     ~ControlsPanel() override;
     ControlsPanel(const ControlsPanel&) = delete;
     ControlsPanel& operator=(const ControlsPanel&) = delete;
@@ -46,6 +48,7 @@ public:
     Player& player() { return *player_; }                      // for the commands that change nothing here
     void setVolume(float db);
     void stepVolume(int direction);
+    void toggleDeviceMute();
     void toggleEditing();                                      // its end saves the order
     void saveOrder();                                          // after a drop
     std::vector<MenuItem> menu() const;
@@ -59,6 +62,7 @@ private:
     std::shared_ptr<Log> log_;
     std::unique_ptr<Player> player_;
     PlayerUpdates& updates_;
+    VolumeMemory& memory_;
     ControlsDisplay& display_;
     std::shared_ptr<ButtonOrder> order_;                       // shared with the view, which moves its items
     ControlsState state_;

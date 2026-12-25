@@ -1,5 +1,6 @@
 #pragma once
 #include "playback_controls/StepVolume.h"
+#include "playback_controls/VolumeMemory.h"
 
 JL_COMPONENT_BEGIN(playback_controls)
 
@@ -15,23 +16,23 @@ public:
 
     // From the player. The first shows the slider, the second the steps.
     void setDb(float db);
-    void setSteps(int value, bool canStepDown, bool canStepUp);
+    void setSteps(int value, bool canStepDown, bool canStepUp, std::optional<bool> deviceMuted = std::nullopt);
 
-    // From the user. Both return the dB to send to the player.
+    // From the user, for the slider only. Both return the dB to send to the player.
     float drag(double slider);
-    // Unmuting goes back to the volume of the last mute with this button, whatever silenced the player since. Without
-    // one that is 0 dB, the full volume.
-    float toggleMute();
+    float toggleMute(VolumeMemory& memory);                    // unmuting goes back to the last volume that could be heard
+    // The mouse let go of the slider. If the steps have taken its place by then, its volume counts for nothing.
+    void endDrag(VolumeMemory& memory) const { memory.dragEnded(display_.stepped ? kSilentDb : display_.db); }
 
     const VolumeDisplay& display() const { return display_; }   // db stays as it was while it shows steps
-    bool muted() const { return display_.db <= -100.0f; }
+    bool muted() const { return display_.stepped ? display_.deviceMuted.value_or(false) : display_.db <= kSilentDb; }
     double slider() const { return sliderFromDb(display_.db); }
     Speaker speaker() const;
-    std::string tooltip() const;                                // "-12.5 dB" or "Muted"
+    std::string tooltip() const;                                // of the slider: "-12.5 dB" or "Muted"
+    const char* muteLabel() const { return muted() ? "Unmute" : "Mute"; }
 
 private:
     VolumeDisplay display_;
-    float beforeMute_ = 0;
 };
 
 JL_COMPONENT_END

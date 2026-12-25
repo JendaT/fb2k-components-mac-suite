@@ -16,6 +16,7 @@
 
 #import <Cocoa/Cocoa.h>
 #import "PlaybackControlsDisplay.h"
+#include "playback_controls/VolumeMemory.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -23,9 +24,13 @@ NS_ASSUME_NONNULL_BEGIN
 
 @property (nonatomic, weak, nullable) id<PlaybackControlsViewDelegate> delegate;
 
+// The memory has to outlive the view
+- (instancetype)initWithMemory:(jl::playback_controls::VolumeMemory &)memory;
+
 - (void)updatePlayPauseState:(BOOL)isPlaying isPaused:(BOOL)isPaused;
 - (void)updateVolume:(float)volumeDB;
-- (void)updateStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp;
+- (void)updateStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp
+             deviceMuted:(nullable NSNumber *)deviceMuted;
 - (void)updateTrackInfoWithTopRow:(NSString *)topRow bottomRow:(NSString *)bottomRow;
 
 @end

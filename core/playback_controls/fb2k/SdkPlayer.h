@@ -16,6 +16,7 @@ public:
     void next() override;
     bool setVolume(float db) override;
     void stepVolume(int direction) override;
+    void toggleDeviceMute() override;
     void showPlayingTrack() override;
     void failed(const char* what) override { report(what); }
 

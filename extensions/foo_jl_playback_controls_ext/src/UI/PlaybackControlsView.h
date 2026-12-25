@@ -9,6 +9,7 @@
 
 #import <Cocoa/Cocoa.h>
 #include "playback_controls/ButtonOrder.h"
+#include "playback_controls/VolumeMemory.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -24,6 +25,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)controlsView:(NSView *)view didChangeVolume:(float)volume;
 // direction is +1 for "+", -1 for "-" (custom volume)
 - (void)controlsView:(NSView *)view didStepVolume:(int)direction;
+- (void)controlsViewDidToggleDeviceMute:(NSView *)view;
 - (void)controlsViewDidTapTrackInfo:(NSView *)view;
 - (void)controlsViewDidRequestEditMode:(NSView *)view;
 - (void)controlsViewDidChangeButtonOrder:(NSView *)view;
@@ -37,13 +39,15 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign, readonly) BOOL isEditingMode;
 
 // The order says whether the view is compact, too. A drop in edit mode changes it, then
-// controlsViewDidChangeButtonOrder: follows.
-- (instancetype)initWithOrder:(std::shared_ptr<jl::playback_controls::ButtonOrder>)order;
+// controlsViewDidChangeButtonOrder: follows. The memory has to outlive the view.
+- (instancetype)initWithOrder:(std::shared_ptr<jl::playback_controls::ButtonOrder>)order
+                       memory:(jl::playback_controls::VolumeMemory &)memory;
 
 // Update display state
 - (void)updatePlayPauseState:(BOOL)isPlaying isPaused:(BOOL)isPaused;
 - (void)updateVolume:(float)volumeDB;
-- (void)updateStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp;
+- (void)updateStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp
+             deviceMuted:(nullable NSNumber *)deviceMuted;
 - (void)updateTrackInfoWithTopRow:(NSString *)topRow bottomRow:(NSString *)bottomRow;
 
 // Editing mode

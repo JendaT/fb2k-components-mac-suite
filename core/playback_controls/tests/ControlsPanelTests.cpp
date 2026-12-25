@@ -99,7 +99,7 @@ TEST(aViewThatFails) {
     s.display.fail = [] { throw 5; };
     panel->shown();
     CHECK_EQ(s.take(), "failed to update playback state;failed to update track info;");   // the volume isn't shown then
-    s.player->volumeNow = Player::Volume{true, 0, 40, 0, 100};
+    s.player->volumeNow = Player::Volume{true, std::nullopt, 40, 0, 100};
     panel->volumeChanged();
     CHECK_EQ(s.take(), "failed to read the volume;");
     s.display.fail = nullptr;
@@ -121,7 +121,7 @@ TEST(volume) {
 
     // The output has a volume of its own now, but the slider still showed.
     s.player->takesDb = false;
-    s.player->volumeNow = Player::Volume{true, 0, 40, 0, 100};
+    s.player->volumeNow = Player::Volume{true, std::nullopt, 40, 0, 100};
     panel->setVolume(-10);
     CHECK_EQ(s.take(), "set -10;steps 40-+;'Output device volume: steps, 40 (0 to 100)';");
     s.player->volumeNow->value = 100;
@@ -130,9 +130,30 @@ TEST(volume) {
     s.player->volumeNow.reset();
     panel->stepVolume(-1);
     CHECK_EQ(s.take(), "step -1;");
-    s.player->volumeNow = Player::Volume{};
+    s.player->volumeNow = Player::Volume{.db = 0.0f};
     panel->volumeChanged();
     CHECK_EQ(s.take(), "db 0;'Volume: dB slider';");
+}
+
+TEST(whatTheMemoryHears) {
+    Setup s;
+    const auto panel = s.panel(kBar);
+    const auto told = [&](Player::Volume v) { s.player->volumeNow = v; panel->volumeChanged(); return s.memory.audible(); };
+    CHECK_EQ(told({.db = -30.0f}), -30.0f);
+    CHECK_EQ(told({true, std::nullopt, 40, 0, 100}), -30.0f);  // steps of a device
+    CHECK_EQ(told({.db = -25.0f}), -25.0f);
+    CHECK_EQ(told({.db = -100.0f}), -25.0f);
+}
+
+TEST(muteOfTheDevice) {
+    Setup s;
+    const auto panel = s.panel(kBar);
+    s.player->volumeNow = Player::Volume{true, std::nullopt, 40, 0, 100, false};
+    panel->volumeChanged();
+    s.take();
+    s.player->volumeNow->muted = true;
+    panel->toggleDeviceMute();
+    CHECK_EQ(s.take(), "mute device;steps 40-+ muted;");
 }
 
 TEST(editing) {

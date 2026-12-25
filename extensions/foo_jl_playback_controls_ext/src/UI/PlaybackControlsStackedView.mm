@@ -14,6 +14,7 @@
 #include "playback_controls/ControlsState.h"
 #include "playback_controls/StackedLayout.h"
 
+using jl::playback_controls::VolumeMemory;
 namespace stacked = jl::playback_controls::stacked;
 
 @interface PlaybackControlsStackedView () <TrackInfoViewDelegate, VolumeSliderViewDelegate>
@@ -29,16 +30,12 @@ namespace stacked = jl::playback_controls::stacked;
     VolumeSliderView *_volumeSlider;
 }
 
-- (instancetype)initWithFrame:(NSRect)frameRect {
-    self = [super initWithFrame:frameRect];
+- (instancetype)initWithMemory:(VolumeMemory &)memory {
+    self = [super initWithFrame:NSMakeRect(0, 0, 320, 60)];
     if (self) {
-        [self setupViews];
+        [self setupViewsWithMemory:memory];
     }
     return self;
-}
-
-- (instancetype)init {
-    return [self initWithFrame:NSMakeRect(0, 0, 320, 60)];
 }
 
 #pragma mark - Layout
@@ -57,7 +54,7 @@ namespace stacked = jl::playback_controls::stacked;
     return button;
 }
 
-- (void)setupViews {
+- (void)setupViewsWithMemory:(VolumeMemory &)memory {
     // Row 1: the track name
     _trackInfoView = [[TrackInfoView alloc] initSingleRow];
     _trackInfoView.delegate = self;
@@ -78,7 +75,7 @@ namespace stacked = jl::playback_controls::stacked;
     _timeLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     _timeLabel.usesSingleLineMode = YES;
 
-    _volumeSlider = [[VolumeSliderView alloc] initWithOrientation:VolumeSliderOrientationHorizontal];
+    _volumeSlider = [[VolumeSliderView alloc] initWithOrientation:VolumeSliderOrientationHorizontal memory:memory];
     _volumeSlider.delegate = self;
 
     for (NSView *view in @[ _trackInfoView, _previousButton, _stopButton, _playPauseButton, _nextButton,
@@ -137,8 +134,9 @@ namespace stacked = jl::playback_controls::stacked;
     [_volumeSlider setVolumeDB:volumeDB];
 }
 
-- (void)updateStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp {
-    [_volumeSlider setStepVolume:value canStepDown:canStepDown canStepUp:canStepUp];
+- (void)updateStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp
+             deviceMuted:(nullable NSNumber *)deviceMuted {
+    [_volumeSlider setStepVolume:value canStepDown:canStepDown canStepUp:canStepUp deviceMuted:deviceMuted];
 }
 
 - (void)updateTrackInfoWithTopRow:(NSString *)topRow bottomRow:(NSString *)bottomRow {
@@ -192,6 +190,12 @@ namespace stacked = jl::playback_controls::stacked;
 - (void)volumeSliderView:(VolumeSliderView *)view didStepVolume:(int)direction {
     if ([self.delegate respondsToSelector:@selector(controlsView:didStepVolume:)]) {
         [self.delegate controlsView:self didStepVolume:direction];
+    }
+}
+
+- (void)volumeSliderViewDidToggleDeviceMute:(VolumeSliderView *)view {
+    if ([self.delegate respondsToSelector:@selector(controlsViewDidToggleDeviceMute:)]) {
+        [self.delegate controlsViewDidToggleDeviceMute:self];
     }
 }
 

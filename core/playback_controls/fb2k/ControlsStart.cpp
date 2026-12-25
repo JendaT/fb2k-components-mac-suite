@@ -15,7 +15,10 @@ public:
         log.line("Bottom format: " + settings.bottomRowFormat());
         log.line("Initialized successfully");
     }
-    void on_quit() override { services().log->line("Shutting down..."); }
+    void on_quit() override {
+        services().log->line("Shutting down...");
+        volumeMemory().save();
+    }
 };
 
 FB2K_SERVICE_FACTORY(PlaybackControlsInitQuit);

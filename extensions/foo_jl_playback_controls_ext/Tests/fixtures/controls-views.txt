@@ -103,8 +103,8 @@ press muteButton
   -40 dB, slider 60, speaker.wave.1.fill, tip -40.0 dB, hidden 00111
 new, silent from the start, then unmuted
 press muteButton
-  sends 0 dB
-  0 dB, slider 100, speaker.wave.3.fill, tip 0.0 dB, hidden 00111
+  sends -20 dB
+  -20 dB, slider 80, speaker.wave.2.fill, tip -20.0 dB, hidden 00111
 steps
   steps '40' down 1 up 1, hidden 11000
 press stepDownButton

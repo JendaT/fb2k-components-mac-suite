@@ -41,7 +41,8 @@ struct ViewDisplay final : controls::ControlsDisplay {
     }
     void showVolume(const controls::VolumeDisplay &volume) override {
         if (volume.stepped) {
-            [view updateStepVolume:volume.value canStepDown:volume.canStepDown canStepUp:volume.canStepUp];
+            [view updateStepVolume:volume.value canStepDown:volume.canStepDown canStepUp:volume.canStepUp
+                 deviceMuted:volume.deviceMuted ? @(*volume.deviceMuted) : nil];
         } else {
             [view updateVolume:volume.db];
         }
@@ -70,7 +71,7 @@ struct ViewDisplay final : controls::ControlsDisplay {
     if (self) {
         _panel = std::make_unique<controls::ControlsPanel>(jl::hostParameters(params), controls::services().settings,
                                                            controls::services().log, std::make_unique<controls::SdkPlayer>(),
-                                                           controls::playerUpdates(), _display);
+                                                           controls::playerUpdates(), controls::volumeMemory(), _display);
     }
     return self;
 }
@@ -79,9 +80,9 @@ struct ViewDisplay final : controls::ControlsDisplay {
     _panel->open();
     NSView<PlaybackControlsDisplay> *view = nil;
     if (_panel->layout() == controls::Layout::Stacked) {
-        view = [[PlaybackControlsStackedView alloc] init];
+        view = [[PlaybackControlsStackedView alloc] initWithMemory:controls::volumeMemory()];
     } else {
-        PlaybackControlsView *classic = [[PlaybackControlsView alloc] initWithOrder:_panel->order()];
+        PlaybackControlsView *classic = [[PlaybackControlsView alloc] initWithOrder:_panel->order() memory:controls::volumeMemory()];
         _display.classic = classic;
         view = classic;
     }
@@ -129,6 +130,10 @@ struct ViewDisplay final : controls::ControlsDisplay {
 
 - (void)controlsView:(NSView *)view didStepVolume:(int)direction {
     _panel->stepVolume(direction);
+}
+
+- (void)controlsViewDidToggleDeviceMute:(NSView *)view {
+    _panel->toggleDeviceMute();
 }
 
 - (void)controlsViewDidTapTrackInfo:(NSView *)view {

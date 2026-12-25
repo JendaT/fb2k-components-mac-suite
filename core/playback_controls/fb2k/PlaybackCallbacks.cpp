@@ -1,5 +1,6 @@
 #include <SDK/foobar2000.h>
 #include "playback_controls/fb2k/ControlsHost.h"
+#include "playback_controls/fb2k/SdkPlayer.h"
 
 JL_COMPONENT_BEGIN(playback_controls)
 
@@ -8,7 +9,20 @@ PlayerUpdates& playerUpdates() {
     return updates;
 }
 
+VolumeMemory& volumeMemory() {
+    static VolumeMemory memory(services().settings);
+    return memory;
+}
+
 namespace {
+
+// The memory follows the player also while no panel is shown. One turn later, as PlayerUpdates does.
+void hearVolume() {
+    services().executor->postMain([] {
+        if (core_api::is_shutting_down()) return;
+        if (const auto now = SdkPlayer().volume(); now && now->db) volumeMemory().heard(*now->db);
+    });
+}
 
 class PlaybackControlsCallback : public play_callback_static {
 public:
@@ -28,7 +42,10 @@ public:
     void on_playback_pause(bool) override { playerUpdates().paused(); }
     void on_playback_seek(double) override { playerUpdates().moved(); }
     void on_playback_time(double) override { playerUpdates().moved(); }   // every second
-    void on_volume_change(float) override { playerUpdates().volumeChanged(); }
+    void on_volume_change(float) override {
+        playerUpdates().volumeChanged();
+        hearVolume();
+    }
     void on_playback_edited(metadb_handle_ptr) override { playerUpdates().moved(); }
     void on_playback_dynamic_info_track(const file_info&) override { playerUpdates().moved(); }
 
@@ -49,6 +66,7 @@ public:
         if (output_manager_v2::tryGet(manager)) {
             m_callback = manager->addCallback([] { playerUpdates().outputChanged(); });
         }
+        hearVolume();
     }
 
     void on_quit() override {

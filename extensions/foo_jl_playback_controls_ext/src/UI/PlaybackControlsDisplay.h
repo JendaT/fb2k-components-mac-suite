@@ -23,7 +23,8 @@ NS_ASSUME_NONNULL_BEGIN
 // The dB slider
 - (void)updateVolume:(float)volumeDB;
 // "-" value "+" in place of the slider, for an output with custom volume
-- (void)updateStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp;
+- (void)updateStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp
+             deviceMuted:(nullable NSNumber *)deviceMuted;
 - (void)updateTrackInfoWithTopRow:(NSString *)topRow bottomRow:(NSString *)bottomRow;
 
 @end

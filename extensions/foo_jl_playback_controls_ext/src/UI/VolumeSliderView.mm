@@ -9,13 +9,28 @@
 #include "playback_controls/VolumeModel.h"
 
 using jl::playback_controls::Speaker;
+using jl::playback_controls::VolumeMemory;
 using jl::playback_controls::VolumeModel;
 namespace stepper = jl::playback_controls::stepper;
 namespace slider = jl::playback_controls::slider;
 
+// NSSlider follows the mouse inside mouseDown:, so its return is the end of a drag.
+@interface PlaybackControlsVolumeSlider : NSSlider
+@property (nonatomic, copy, nullable) void (^dragBegan)(void);
+@property (nonatomic, copy, nullable) void (^dragEnded)(void);
+@end
+
+@implementation PlaybackControlsVolumeSlider
+- (void)mouseDown:(NSEvent *)event {
+    if (self.dragBegan) self.dragBegan();
+    [super mouseDown:event];
+    if (self.dragEnded) self.dragEnded();
+}
+@end
+
 @interface VolumeSliderView ()
 
-@property (nonatomic, strong) NSSlider *slider;
+@property (nonatomic, strong) PlaybackControlsVolumeSlider *slider;
 @property (nonatomic, strong) NSButton *muteButton;
 @property (nonatomic, strong) NSButton *stepDownButton;
 @property (nonatomic, strong) NSButton *stepUpButton;
@@ -25,19 +40,18 @@ namespace slider = jl::playback_controls::slider;
 
 @implementation VolumeSliderView {
     VolumeModel _model;
+    VolumeMemory *_memory;
+    NSLayoutConstraint *_stepsLeading;  // horizontal only
 }
 
-- (instancetype)initWithOrientation:(VolumeSliderOrientation)orientation {
+- (instancetype)initWithOrientation:(VolumeSliderOrientation)orientation memory:(VolumeMemory &)memory {
     self = [super initWithFrame:NSZeroRect];
     if (self) {
+        _memory = &memory;
         _orientation = orientation;
         [self setupViews];
     }
     return self;
-}
-
-- (instancetype)initWithFrame:(NSRect)frameRect {
-    return [self initWithOrientation:VolumeSliderOrientationHorizontal];
 }
 
 - (void)setupViews {
@@ -50,7 +64,19 @@ namespace slider = jl::playback_controls::slider;
     self.muteButton.translatesAutoresizingMaskIntoConstraints = NO;
 
     // Create slider
-    self.slider = [[NSSlider alloc] init];
+    self.slider = [[PlaybackControlsVolumeSlider alloc] init];
+    self.slider.accessibilityLabel = @(slider::kLabel);
+    VolumeMemory *memory = _memory;
+    __weak VolumeSliderView *weakSelf = self;
+    self.slider.dragBegan = ^{ memory->dragBegan(); };
+    self.slider.dragEnded = ^{
+        // The view may have gone during the drag. The memory has to hear again all the same.
+        if (VolumeSliderView *view = weakSelf) {
+            view->_model.endDrag(*memory);
+        } else {
+            memory->dragEnded(jl::playback_controls::kSilentDb);
+        }
+    };
     self.slider.minValue = 0;
     self.slider.maxValue = 100;
     self.slider.doubleValue = _model.slider();
@@ -94,7 +120,7 @@ namespace slider = jl::playback_controls::slider;
     }
 
     [self setupConstraints];
-    [self updateVisibility];
+    [self updateSlider];
 }
 
 - (NSButton *)stepButtonWithSymbol:(NSString *)symbol label:(NSString *)label direction:(NSInteger)direction {
@@ -115,14 +141,24 @@ namespace slider = jl::playback_controls::slider;
 - (void)updateVisibility {
     const BOOL stepped = self.stepped;
     self.slider.hidden = stepped;
-    self.muteButton.hidden = stepped;
+    const BOOL mutes = !stepped || (self.orientation == VolumeSliderOrientationHorizontal &&
+                                    stepper::showsMute(_model.display(), NSWidth(self.bounds)));
+    self.muteButton.hidden = !mutes;
+    _stepsLeading.constant = mutes ? stepper::kMuteWidth : 0;
     self.stepDownButton.hidden = !stepped;
     self.stepValueLabel.hidden = !stepped;
     self.stepUpButton.hidden = !stepped;
 }
 
+- (void)setFrameSize:(NSSize)size {
+    [super setFrameSize:size];
+    [self updateVisibility];
+}
+
 - (void)setupConstraints {
+    _stepsLeading = nil;
     if (self.orientation == VolumeSliderOrientationHorizontal) {
+        _stepsLeading = [self.stepDownButton.leadingAnchor constraintEqualToAnchor:self.leadingAnchor];
         [NSLayoutConstraint activateConstraints:@[
             // Mute button on the left
             [self.muteButton.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
@@ -135,8 +171,8 @@ namespace slider = jl::playback_controls::slider;
             [self.slider.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
             [self.slider.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
 
-            // Stepper: "-" at the leading edge, "+" at the trailing, the value between
-            [self.stepDownButton.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
+            // Stepper: "-" at the leading edge or after the mute button, "+" at the trailing, the value between
+            _stepsLeading,
             [self.stepDownButton.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
             [self.stepUpButton.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
             [self.stepUpButton.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
@@ -193,10 +229,19 @@ namespace slider = jl::playback_controls::slider;
     return [NSImage imageWithSystemSymbolName:symbolName accessibilityDescription:nil];
 }
 
+- (void)updateMuteButton {
+    self.muteButton.image = [self speakerIcon];
+    self.muteButton.toolTip = @(_model.muteLabel());
+    self.muteButton.accessibilityLabel = @(_model.muteLabel());
+    [self updateVisibility];
+}
+
 - (void)updateSlider {
     self.slider.doubleValue = _model.slider();
-    self.muteButton.image = [self speakerIcon];
-    [self updateVisibility];
+    NSString *volume = @(_model.tooltip().c_str());
+    self.slider.toolTip = volume;
+    self.slider.accessibilityValueDescription = volume;
+    [self updateMuteButton];
 }
 
 #pragma mark - Actions
@@ -209,7 +254,13 @@ namespace slider = jl::playback_controls::slider;
 }
 
 - (void)muteButtonClicked:(id)sender {
-    const float db = _model.toggleMute();
+    if (self.stepped) {
+        if ([self.delegate respondsToSelector:@selector(volumeSliderViewDidToggleDeviceMute:)]) {
+            [self.delegate volumeSliderViewDidToggleDeviceMute:self];
+        }
+        return;
+    }
+    const float db = _model.toggleMute(*_memory);
     [self updateSlider];
     [self.delegate volumeSliderView:self didChangeVolume:db];
 }
@@ -227,12 +278,13 @@ namespace slider = jl::playback_controls::slider;
     [self updateSlider];
 }
 
-- (void)setStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp {
-    _model.setSteps(value, canStepDown, canStepUp);
+- (void)setStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp
+          deviceMuted:(nullable NSNumber *)deviceMuted {
+    _model.setSteps(value, canStepDown, canStepUp, deviceMuted ? std::optional<bool>(deviceMuted.boolValue) : std::nullopt);
     self.stepValueLabel.stringValue = [NSString stringWithFormat:@"%d", value];
     self.stepDownButton.enabled = canStepDown;
     self.stepUpButton.enabled = canStepUp;
-    [self updateVisibility];
+    [self updateMuteButton];
 }
 
 - (void)setOrientation:(VolumeSliderOrientation)orientation {
@@ -246,23 +298,8 @@ namespace slider = jl::playback_controls::slider;
 
         self.slider.vertical = (orientation == VolumeSliderOrientationVertical);
         [self setupConstraints];
+        [self updateVisibility];
         [self setNeedsLayout:YES];
-    }
-}
-
-#pragma mark - Tooltip
-
-- (NSString *)view:(NSView *)view stringForToolTip:(NSToolTipTag)tag
-             point:(NSPoint)point userData:(void *)userData {
-    return @(_model.tooltip().c_str());
-}
-
-- (void)viewDidMoveToWindow {
-    [super viewDidMoveToWindow];
-
-    // Add tooltip to slider
-    if (self.window) {
-        [self.slider setToolTip:[NSString stringWithFormat:@"%.1f dB", self.volumeDB]];
     }
 }
 

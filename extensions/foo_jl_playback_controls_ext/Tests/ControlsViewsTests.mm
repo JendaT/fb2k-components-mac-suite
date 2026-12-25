@@ -17,6 +17,7 @@
 #import "../src/UI/PlaybackControlsView.h"
 #import "../src/UI/PlaybackPlayButton.h"
 #import "../src/UI/VolumeSliderView.h"
+#include "playback_controls/VolumeMemory.h"
 #include "TestHarness.h"
 
 #include <cmath>
@@ -26,6 +27,7 @@
 #include <vector>
 
 static std::vector<std::string> g_lines;
+static jl::playback_controls::VolumeMemory g_memory{jl::makeMemorySettings()};
 
 __attribute__((format(printf, 1, 2))) static void say(const char *format, ...) {
     char line[512];
@@ -57,13 +59,21 @@ static std::string listOf(NSArray<NSNumber *> *numbers) {
 #pragma mark - Listeners
 
 @interface VolumeListener : NSObject <VolumeSliderViewDelegate>
+@property (nonatomic, copy) void (^onChange)(void);  // once, at the next one
 @end
 @implementation VolumeListener
 - (void)volumeSliderView:(VolumeSliderView *)view didChangeVolume:(float)volumeDB {
     say("  sends %.9g dB", volumeDB);
+    g_memory.heard(volumeDB);  // the player reports it
+    void (^onChange)(void) = self.onChange;
+    self.onChange = nil;
+    if (onChange) onChange();
 }
 - (void)volumeSliderView:(VolumeSliderView *)view didStepVolume:(int)direction {
     say("  sends step %d", direction);
+}
+- (void)volumeSliderViewDidToggleDeviceMute:(VolumeSliderView *)view {
+    say("  sends device mute");
 }
 @end
 
@@ -112,7 +122,10 @@ static void sayVolume(VolumeSliderView *view) {
     NSButton *mute = [view valueForKey:@"muteButton"];
     NSTextField *value = [view valueForKey:@"stepValueLabel"];
     NSButton *down = [view valueForKey:@"stepDownButton"], *up = [view valueForKey:@"stepUpButton"];
-    NSString *tip = [(id)view view:view stringForToolTip:0 point:NSZeroPoint userData:nullptr];
+    NSString *tip = slider.toolTip;
+    CHECK([slider.accessibilityValueDescription isEqual:tip], "the volume is read out");
+    CHECK([mute.toolTip isEqual:view.volumeDB <= -100 && !view.stepped ? @"Unmute" : @"Mute"], "the mute button's tooltip");
+    CHECK([mute.accessibilityLabel isEqual:mute.toolTip], "the mute button is read out");
     if (view.stepped) {
         say("  steps '%s' down %d up %d, hidden %d%d%d%d%d", value.stringValue.UTF8String, down.enabled, up.enabled,
             slider.hidden, mute.hidden, value.hidden, down.hidden, up.hidden);
@@ -137,27 +150,32 @@ static void drag(VolumeSliderView *view, double to) {
     sayVolume(view);
 }
 
+static void playerSays(VolumeSliderView *view, float db) {
+    g_memory.heard(db);
+    [view setVolumeDB:db];
+}
+
 static void recordVolume() {
     VolumeListener *listener = [[VolumeListener alloc] init];
-    VolumeSliderView *view = [[VolumeSliderView alloc] initWithOrientation:VolumeSliderOrientationHorizontal];
+    VolumeSliderView *view = [[VolumeSliderView alloc] initWithOrientation:VolumeSliderOrientationHorizontal memory:g_memory];
     view.delegate = listener;
     say("volume: new");
     sayVolume(view);
     for (float db : {-120.f, -100.f, -99.99f, -75.55f, -50.01f, -50.f, -49.99f, -20.01f, -20.f, -19.99f, -5.01f, -5.f,
                      -4.99f, -0.92f, -0.05f, -0.04f, 0.f, 3.f}) {
         say("player %.9g dB", db);
-        [view setVolumeDB:db];
+        playerSays(view, db);
         sayVolume(view);
     }
     for (double to : {0., 0.001, 0.4, 25.3, 50., 79.95, 95.05, 99.999, 100.}) drag(view, to);
 
     say("mute and back");
-    [view setVolumeDB:-12.5f];
+    playerSays(view, -12.5f);
     press(view, @"muteButton");
     press(view, @"muteButton");
     say("mute, then the player says otherwise");
     press(view, @"muteButton");
-    [view setVolumeDB:-30.f];
+    playerSays(view, -30.f);
     sayVolume(view);
     press(view, @"muteButton");
     press(view, @"muteButton");
@@ -170,26 +188,53 @@ static void recordVolume() {
     drag(view, 0);
     press(view, @"muteButton");
 
-    view = [[VolumeSliderView alloc] initWithOrientation:VolumeSliderOrientationHorizontal];
+    view = [[VolumeSliderView alloc] initWithOrientation:VolumeSliderOrientationHorizontal memory:g_memory];
     view.delegate = listener;
     say("new, silent from the start, then unmuted");
-    [view setVolumeDB:-100.f];
+    g_memory = jl::playback_controls::VolumeMemory{jl::makeMemorySettings()};
+    playerSays(view, -100.f);
     press(view, @"muteButton");
 
     say("steps");
-    [view setStepVolume:40 canStepDown:YES canStepUp:YES];
+    [view setStepVolume:40 canStepDown:YES canStepUp:YES deviceMuted:nil];
     sayVolume(view);
     press(view, @"stepDownButton");
     press(view, @"stepUpButton");
-    [view setStepVolume:-80 canStepDown:NO canStepUp:YES];
+    [view setStepVolume:-80 canStepDown:NO canStepUp:YES deviceMuted:nil];
     sayVolume(view);
-    [view setStepVolume:100 canStepDown:YES canStepUp:NO];
+    [view setStepVolume:100 canStepDown:YES canStepUp:NO deviceMuted:nil];
     sayVolume(view);
     [view setVolumeDB:-7.f];
     sayVolume(view);
 }
 
-#pragma mark - Classic view
+// Where the parts of the steps stand, by the width.
+static void checkMuteBesideSteps() {
+    VolumeSliderView *view = [[VolumeSliderView alloc] initWithOrientation:VolumeSliderOrientationHorizontal memory:g_memory];
+    VolumeListener *listener = [[VolumeListener alloc] init];
+    view.delegate = listener;
+    NSButton *mute = [view valueForKey:@"muteButton"], *down = [view valueForKey:@"stepDownButton"];
+    const auto at = [&](double width) {
+        [view setFrameSize:NSMakeSize(width, 24)];
+        [view layoutSubtreeIfNeeded];
+        return NSMinX([down alignmentRectForFrame:down.frame]);
+    };
+    [view setStepVolume:40 canStepDown:YES canStepUp:YES deviceMuted:@NO];
+    CHECK_FLOAT_EQ(at(84), 24, "the steps after the mute button");
+    CHECK(!mute.hidden && [mute.toolTip isEqual:@"Mute"], "mute at 84");
+    CHECK_FLOAT_EQ(at(83), 0, "the steps alone");
+    CHECK(mute.hidden, "no mute at 83");
+    CHECK_FLOAT_EQ(at(100), 24, "the steps after the mute button again");
+    [view setStepVolume:40 canStepDown:YES canStepUp:YES deviceMuted:@YES];
+    CHECK(!strcmp(symbolOf(mute.image), "speaker.slash.fill") && [mute.toolTip isEqual:@"Unmute"], "a muted device");
+    const size_t before = g_lines.size();
+    [NSApp sendAction:mute.action to:mute.target from:mute];
+    CHECK(g_lines.size() == before + 1 && g_lines.back() == "  sends device mute", "only the device is muted");
+    g_lines.resize(before);
+    [view setStepVolume:40 canStepDown:YES canStepUp:YES deviceMuted:nil];
+    CHECK_FLOAT_EQ(at(100), 0, "a device that can't tell has the steps alone");
+    CHECK(mute.hidden, "and no mute button");
+}
 
 static NSWindow *windowWith(NSView *view, NSSize size) {
     NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, size.width, size.height)
@@ -202,6 +247,43 @@ static NSWindow *windowWith(NSView *view, NSSize size) {
     [window.contentView layoutSubtreeIfNeeded];
     return window;
 }
+
+static NSEvent *mouse(NSEventType type, NSPoint at, NSWindow *window) {
+    return [NSEvent mouseEventWithType:type location:at modifierFlags:0 timestamp:0 windowNumber:window.windowNumber
+                               context:nil eventNumber:0 clickCount:1 pressure:1];
+}
+
+// The player reports the way down, and yet unmuting goes back to the volume before the drag. AppKit follows the real
+// mouse, whose button isn't down, so the way down is told from inside the press.
+static void checkDragToSilence() {
+    VolumeSliderView *view = [[VolumeSliderView alloc] initWithOrientation:VolumeSliderOrientationHorizontal memory:g_memory];
+    VolumeListener *listener = [[VolumeListener alloc] init];
+    view.delegate = listener;
+    NSWindow *window = windowWith(view, NSMakeSize(124, 24));
+    const size_t before = g_lines.size();
+    NSSlider *slider = [view valueForKey:@"slider"];
+    playerSays(view, -40);
+    __block BOOL moved = NO;
+    listener.onChange = ^{
+        moved = YES;
+        for (double to : {30., 5., 0.}) {
+            slider.doubleValue = to;
+            [NSApp sendAction:slider.action to:slider.target from:slider];
+        }
+    };
+    const NSPoint knob = [slider convertPoint:NSMakePoint(NSWidth(slider.bounds) * 0.6, NSMidY(slider.bounds)) toView:nil];
+    [slider mouseDown:mouse(NSEventTypeLeftMouseDown, knob, window)];
+    CHECK(moved, "the press is a change");
+    CHECK_FLOAT_EQ(view.volumeDB, -100, "dragged to silence");
+    NSButton *mute = [view valueForKey:@"muteButton"];
+    [NSApp sendAction:mute.action to:mute.target from:mute];
+    CHECK_FLOAT_EQ(view.volumeDB, -40, "unmuted to the volume before the drag");
+    playerSays(view, -30);
+    CHECK_FLOAT_EQ(g_memory.audible(), -30, "the memory hears again");
+    g_lines.resize(before);
+}
+
+#pragma mark - Classic view
 
 static NSArray<NSView *> *arranged(PlaybackControlsView *view) {
     return ((NSStackView *)[view valueForKey:@"stackView"]).arrangedSubviews;
@@ -237,16 +319,11 @@ static NSArray *kept(const std::shared_ptr<ButtonOrder> &order) {
 }
 
 static TestControlsView *classic(const std::shared_ptr<ButtonOrder> &order, ControlsListener *listener, NSWindow **window) {
-    TestControlsView *view = [[TestControlsView alloc] initWithOrder:order];
+    TestControlsView *view = [[TestControlsView alloc] initWithOrder:order memory:g_memory];
     view.delegate = listener;
     const BOOL compact = order->compact();
     *window = windowWith(view, compact ? NSMakeSize(172, 32) : NSMakeSize(400, 50));
     return view;
-}
-
-static NSEvent *mouse(NSEventType type, NSPoint at, NSWindow *window) {
-    return [NSEvent mouseEventWithType:type location:at modifierFlags:0 timestamp:0 windowNumber:window.windowNumber
-                               context:nil eventNumber:0 clickCount:1 pressure:1];
 }
 
 static void endDrag(PlaybackControlsView *view) {
@@ -320,7 +397,7 @@ static void recordClassic() {
     for (BOOL compact : {NO, YES}) {
         TestControlsView *view = classic(orderOf(compact, nil), listener, &window);
         say("%s: size when new, then where the row puts its items", compact ? "compact" : "full");
-        TestControlsView *fresh = [[TestControlsView alloc] initWithOrder:orderOf(compact, nil)];
+        TestControlsView *fresh = [[TestControlsView alloc] initWithOrder:orderOf(compact, nil) memory:g_memory];
         say("  %s", frameText(fresh.frame).c_str());
         for (NSView *item in arranged(view)) say("  %s", frameText([item alignmentRectForFrame:item.frame]).c_str());
         placePlainly(view);
@@ -427,7 +504,7 @@ static void recordClassic() {
             symbolOf([(NSButton *)[view valueForKey:@"playPauseButton"] image]));
     }
     drag([view valueForKey:@"volumeSlider"], 42);
-    [view updateStepVolume:12 canStepDown:YES canStepUp:NO];
+    [view updateStepVolume:12 canStepDown:YES canStepUp:NO deviceMuted:nil];
     press([view valueForKey:@"volumeSlider"], @"stepDownButton");
 }
 
@@ -461,7 +538,7 @@ static void checkEditModeNumbers() {
 
 static void recordStacked() {
     say("stacked");
-    PlaybackControlsStackedView *view = [[PlaybackControlsStackedView alloc] init];
+    PlaybackControlsStackedView *view = [[PlaybackControlsStackedView alloc] initWithMemory:g_memory];
     PlaybackPlayButton *play = [view valueForKey:@"playPauseButton"];
     NSView *info = [view valueForKey:@"trackInfoView"];
     for (int state = 0; state < 4; state++) {
@@ -484,6 +561,8 @@ int main() {
         recordClassic();
         recordStacked();
         checkEditModeNumbers();
+        checkMuteBesideSteps();
+        checkDragToSilence();
 
         std::string path = __FILE__;
         path = path.substr(0, path.rfind('/')) + "/fixtures/controls-views.txt";

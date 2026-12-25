@@ -37,45 +37,80 @@ TEST(tooltip) {
     }
 }
 
-TEST(muteAndBack) {
+namespace {
+// A model whose player reports each volume, also those that the model sends.
+struct Playing {
+    std::shared_ptr<jl::SettingsStore> store = jl::makeMemorySettings();
+    VolumeMemory memory{store};
     VolumeModel m;
-    m.setDb(-12.5f);
-    CHECK_EQ(m.toggleMute(), -100.0f);
-    CHECK(m.muted());
-    CHECK_EQ(m.slider(), 0.0);
-    CHECK_EQ(m.toggleMute(), -12.5f);
-    CHECK(!m.muted());
-    CHECK_EQ(m.slider(), 87.5);
-
-    m.toggleMute();
-    m.setDb(-30);                                              // the player says otherwise: no longer muted
-    CHECK(!m.muted());
-    CHECK_EQ(m.toggleMute(), -100.0f);
-    CHECK_EQ(m.toggleMute(), -30.0f);
-
-    m.toggleMute();
-    CHECK_EQ(m.drag(60), -40.0f);                              // so does a drag
-    CHECK_EQ(m.toggleMute(), -100.0f);
+    float reported(float db) { m.setDb(db); memory.heard(db); return db; }
+    float toggleMute() { return reported(m.toggleMute(memory)); }
+};
 }
 
-// Defect 1: only this button remembers a volume, so unmuting what was silenced another way can be far too loud.
-TEST(unmuteJumpsToFullVolume) {
-    VolumeModel silentAtStart;
-    silentAtStart.setDb(-100);
-    CHECK_EQ(silentAtStart.toggleMute(), 0.0f);
+TEST(muteAndBack) {
+    Playing p;
+    p.reported(-12.5f);
+    CHECK_EQ(p.toggleMute(), -100.0f);
+    CHECK(p.m.muted());
+    CHECK_EQ(p.m.muteLabel(), std::string("Unmute"));
+    CHECK_EQ(p.m.slider(), 0.0);
+    CHECK_EQ(p.toggleMute(), -12.5f);
+    CHECK(!p.m.muted());
+    CHECK_EQ(p.m.muteLabel(), std::string("Mute"));
+    CHECK_EQ(p.m.slider(), 87.5);
 
-    VolumeModel dragged;
-    dragged.setDb(-40);
-    CHECK_EQ(dragged.drag(0), -100.0f);
-    CHECK_EQ(dragged.toggleMute(), 0.0f);
+    p.toggleMute();
+    p.reported(-30);                                           // the player says otherwise: no longer muted
+    CHECK(!p.m.muted());
+    CHECK_EQ(p.toggleMute(), -100.0f);
+    CHECK_EQ(p.toggleMute(), -30.0f);
 
-    VolumeModel older;
-    older.setDb(-10);
+    p.toggleMute();
+    CHECK_EQ(p.reported(p.m.drag(60)), -40.0f);                // so does a drag
+    CHECK_EQ(p.toggleMute(), -100.0f);
+    CHECK_EQ(p.toggleMute(), -40.0f);
+}
+
+TEST(unmuteReturnsToTheLastAudible) {
+    Playing silentAtStart;
+    silentAtStart.reported(-100);
+    CHECK_EQ(silentAtStart.toggleMute(), VolumeMemory::kQuietDb);
+
+    Playing dragged;
+    dragged.reported(-40);
+    dragged.memory.dragBegan();
+    for (const double slider : {40.0, 12.0, 0.0}) dragged.reported(dragged.m.drag(slider));
+    dragged.m.endDrag(dragged.memory);
+    CHECK_EQ(dragged.toggleMute(), -40.0f);
+
+    Playing older;
+    older.reported(-10);
     older.toggleMute();
     older.toggleMute();
-    older.setDb(-60);
-    older.setDb(-100);                                         // muted elsewhere
-    CHECK_EQ(older.toggleMute(), -10.0f);                      // not -60
+    older.reported(-60);
+    older.reported(-100);                                      // muted elsewhere
+    CHECK_EQ(older.toggleMute(), -60.0f);
+
+    Playing before;
+    before.reported(-35);
+    before.toggleMute();                                       // saves it
+    VolumeMemory next(before.store);
+    VolumeModel m;
+    m.setDb(-100);
+    CHECK_EQ(m.toggleMute(next), -35.0f);
+}
+
+TEST(aDragThatEndsInSteps) {
+    Playing p;
+    p.reported(-40);
+    p.memory.dragBegan();
+    p.m.drag(90);
+    p.m.setSteps(40, true, true);
+    p.m.endDrag(p.memory);
+    CHECK_EQ(p.memory.audible(), -40.0f);
+    p.memory.heard(-30);                                       // and it hears again
+    CHECK_EQ(p.memory.audible(), -30.0f);
 }
 
 TEST(steps) {
@@ -89,4 +124,17 @@ TEST(steps) {
     CHECK_EQ(m.display().db, -7.0f);
     m.setDb(-8);
     CHECK(!m.display().stepped);
+}
+
+TEST(speakerOfADevice) {
+    VolumeModel m;
+    m.setDb(-100);
+    m.setSteps(40, true, true);
+    CHECK_EQ(m.speaker(), Speaker::TwoWaves);                  // the old dB don't count
+    m.setSteps(40, true, true, true);
+    CHECK_EQ(m.speaker(), Speaker::Muted);
+    CHECK_EQ(m.muteLabel(), std::string("Unmute"));
+    m.setSteps(40, true, true, false);
+    CHECK_EQ(m.speaker(), Speaker::TwoWaves);
+    CHECK_EQ(m.muteLabel(), std::string("Mute"));
 }

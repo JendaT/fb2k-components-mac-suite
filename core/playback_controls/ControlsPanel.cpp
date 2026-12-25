@@ -11,9 +11,10 @@ std::optional<std::string> instanceOf(const HostParameters& parameters) {
 }
 
 ControlsPanel::ControlsPanel(const HostParameters& parameters, std::shared_ptr<SettingsStore> store, std::shared_ptr<Log> log,
-                             std::unique_ptr<Player> player, PlayerUpdates& updates, ControlsDisplay& display)
+                             std::unique_ptr<Player> player, PlayerUpdates& updates, VolumeMemory& memory,
+                             ControlsDisplay& display)
     : layout_(layoutFor(hostSlot(parameters))), settings_(std::move(store), instanceOf(parameters)), log_(std::move(log)),
-      player_(std::move(player)), updates_(updates), display_(display) {
+      player_(std::move(player)), updates_(updates), memory_(memory), display_(display) {
     player_->setFormats(settings_.topRowFormat(), settings_.bottomRowFormat());
 }
 
@@ -71,8 +72,11 @@ void ControlsPanel::trackChanged() {
 void ControlsPanel::volumeChanged() {
     const auto now = player_->volume();
     if (!now) return;
-    state_.volume = now->db;
-    const VolumeDisplay shown = displayFor(now->custom, now->db, now->value, now->lowest, now->highest);
+    if (now->db) {
+        state_.volume = *now->db;
+        memory_.heard(*now->db);
+    }
+    const VolumeDisplay shown = displayFor(now->custom, state_.volume, now->value, now->lowest, now->highest, now->muted);
     if (!display("read the volume", [&] { display_.showVolume(shown); })) return;
     if (const auto line = volumeModeLog_.line(shown, now->lowest, now->highest)) log_->line(*line);
 }
@@ -85,6 +89,11 @@ void ControlsPanel::setVolume(float db) {
 void ControlsPanel::stepVolume(int direction) {
     player_->stepVolume(direction);
     volumeChanged();                                           // foobar2000 reports it too; this shows it even if not
+}
+
+void ControlsPanel::toggleDeviceMute() {
+    player_->toggleDeviceMute();
+    volumeChanged();
 }
 
 void ControlsPanel::toggleEditing() {

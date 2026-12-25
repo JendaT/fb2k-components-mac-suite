@@ -56,3 +56,12 @@ TEST(stepperWidth) {
     CHECK(stepper::kMinWidth <= classic::volumeWidth(false));
     CHECK(stepper::kMinWidth <= classic::volumeWidth(true));
 }
+
+TEST(muteBesideTheSteps) {
+    const VolumeDisplay on = displayFor(true, 0.0f, 40, 0, 100, false), muted = displayFor(true, 0.0f, 40, 0, 100, true);
+    CHECK(on.deviceMuted == std::optional(false) && muted.deviceMuted == std::optional(true));
+    CHECK(stepper::showsMute(on, 84) && stepper::showsMute(muted, 84));
+    CHECK(!stepper::showsMute(on, 83) && !stepper::showsMute(muted, 83));
+    CHECK(!stepper::showsMute(displayFor(true, 0.0f, 40, 0, 100), 200));   // the device can't tell
+    CHECK(!displayFor(false, 0.0f, 40, 0, 100, true).deviceMuted);
+}

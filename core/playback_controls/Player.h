@@ -15,8 +15,9 @@ struct Player {
     };
     struct Volume {
         bool custom = false;                                   // steps of the device instead of dB, see StepVolume.h
-        float db = 0;
+        std::optional<float> db;                               // nothing with a custom volume
         int value = 0, lowest = 0, highest = 0;                // of the device
+        std::optional<bool> muted;                             // the device; nothing if it can't tell
     };
 
     virtual ~Player() = default;
@@ -31,6 +32,7 @@ struct Player {
     virtual void next() = 0;
     virtual bool setVolume(float db) = 0;                      // false: the output has a custom volume now, and nothing was set
     virtual void stepVolume(int direction) = 0;                // one unit up (1) or down (-1)
+    virtual void toggleDeviceMute() = 0;                       // with a custom volume
     virtual void showPlayingTrack() = 0;                       // in its playlist, which becomes the active one
 
     virtual void failed(const char* what) = 0;                 // an error on the console: "Failed to " and this
