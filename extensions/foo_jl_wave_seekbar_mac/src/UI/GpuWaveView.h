@@ -49,6 +49,10 @@ typedef BOOL (^GpuLiveDataBlock)(float *bands, float *stereo);
 // features' own (a file's stated length can differ from its audio).
 @property (nonatomic) double trackDuration;
 
+// Normal quality: half the frame rate, and at most 1.5 pixels a point for the
+// designs that allow it. NO (the default) is High, the full picture.
+@property (nonatomic) BOOL reducedQuality;
+
 // The playback position as read now, as often as the owner likes; the view
 // runs its own clock in between. A difference it cannot smooth out is taken
 // over at once, without the seek moment.
