@@ -47,7 +47,8 @@ std::string shortened(const std::string& s, std::size_t most) {
     if (s.size() <= most) return s;
     std::size_t cut = most - 3;
     while (cut > 0 && (s[cut] & 0xC0) == 0x80) --cut;
-    if (cut > 0) cut = sequenceStart(s, cut);
+    // An ASCII character was always taken for the start of one.
+    if (cut > 0 && (s[cut] & 0x80) != 0) cut = sequenceStart(s, cut);
     while (cut > 0 && s[cut - 1] == ' ') --cut;
     return s.substr(0, cut) + "\xE2\x80\xA6";
 }

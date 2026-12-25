@@ -31,8 +31,7 @@
 //  text (listedCollectionFor: case sensitive, no trimming; typed text
 //  matches a name that differs only in Unicode normalisation).
 //
-//  Thread-safety: parseCollections and listedCollectionFor are reentrant
-//  and add their own autorelease pool; the rest are pure functions.
+//  Thread-safety: pure functions.
 //
 
 #pragma once

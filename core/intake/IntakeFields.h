@@ -12,7 +12,7 @@
 //  The values are worked out once per record, when IntakeSnapshot::build
 //  makes the snapshot (IntakeRecord::fields), never per call: a host may
 //  evaluate a field for every row of every playlist, on any thread, and
-//  displayTargetPath goes through CoreFoundation for non-ASCII text.
+//  displayTargetPath normalizes non-ASCII text.
 //   - intake_status: the doc 03 status id (new, resolved, proposed,
 //     approved, placing, placed, rejected, gc_done). A status this build
 //     does not know: the CLI's own text (IntakeRecord::statusText), so a

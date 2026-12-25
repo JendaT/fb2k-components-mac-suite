@@ -19,7 +19,7 @@
 //  one is no value). No lock, no shared_ptr copy, no allocation for an
 //  already-normal ASCII path once the caller's scratch buffers have grown;
 //  O(path length) plus the snapshot's ancestor walk. A path with a
-//  non-ASCII byte goes through CoreFoundation for NFC only when its ASCII
+//  non-ASCII byte is normalized to NFC only when its ASCII
 //  folder lies near a root (IntakeView::mayHaveRecord): rows elsewhere on an
 //  SMB share with decomposed names cost about what ASCII rows do. The
 //  scratch remembers the last row it mapped, by state and path bytes, so the

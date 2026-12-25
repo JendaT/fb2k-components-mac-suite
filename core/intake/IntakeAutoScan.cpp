@@ -27,7 +27,7 @@ char asciiLower(char c) {
 }
 
 // `key` equals `base` or lies under it ('/' boundary), ignoring ASCII case
-// (as IntakeWatchSet.mm).
+// (as IntakeWatchSet.cpp).
 bool isUnderIgnoringCase(std::string_view key, std::string_view base) {
     if (base.empty()) return false;
     if (base == "/") return !key.empty() && key[0] == '/';

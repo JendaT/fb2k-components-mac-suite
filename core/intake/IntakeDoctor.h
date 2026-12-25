@@ -26,7 +26,7 @@
 //  Intake cannot identify albums with beets. brew install beets"). The
 //  token itself is never in the data and never shown.
 //
-//  Thread-safety: pure; adds its own autorelease pool.
+//  Thread-safety: pure.
 //
 
 #pragma once

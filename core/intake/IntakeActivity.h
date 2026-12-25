@@ -124,8 +124,8 @@
 //                 maps were built from), "Map build failed: …".
 //  Labels are cut to kActivityLabelMaxBytes and reasons to
 //  kActivityReasonMaxBytes with "…", never inside a character and never
-//  inside a composed character sequence (CoreFoundation's
-//  CFStringGetRangeOfComposedCharactersAtIndex): a letter keeps every
+//  inside a composed character sequence (as
+//  CFStringGetRangeOfComposedCharactersAtIndex has them): a letter keeps every
 //  combining mark that follows it (U+0300–U+036F, the kana voicing marks
 //  U+3099/U+309A, U+1DC0–U+1DFF, U+20D0–U+20FF, U+FE20–U+FE2F, ...), and
 //  decomposed Hangul keeps its jamo together, as in the NFD folder names

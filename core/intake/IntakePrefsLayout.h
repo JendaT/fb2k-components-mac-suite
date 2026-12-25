@@ -4,7 +4,7 @@
 //
 //  Where the Tools > Intake preferences page puts its cards (the card design
 //  of SimPlaylist and Waveform Seekbar): plain C++, no AppKit, no SDK, so it
-//  is unit-tested without a window (Tests/IntakePrefsLayoutTests.mm). The
+//  is unit-tested without a window (tests/IntakePrefsLayoutTests.cpp). The
 //  page measures each card (UI/IntakePrefsCards.h) and places it at the frame
 //  given here; switching the column count moves whole cards and never builds
 //  them again.

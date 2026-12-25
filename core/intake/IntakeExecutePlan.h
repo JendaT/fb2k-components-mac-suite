@@ -51,7 +51,7 @@
 //  is left out with why; a root the lookup does not find is kept (the CLI
 //  checks it again).
 //
-//  Thread-safety: pure functions (Foundation objects are only read).
+//  Thread-safety: pure functions.
 //
 
 #pragma once

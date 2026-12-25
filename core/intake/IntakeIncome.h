@@ -15,7 +15,7 @@
 //  true when absent or not a boolean. Unknown fields are ignored (doc 03).
 //  A folder that does not exist is still watched: it may appear later.
 //
-//  Thread-safety: pure; adds its own autorelease pool.
+//  Thread-safety: pure.
 //
 
 #pragma once
