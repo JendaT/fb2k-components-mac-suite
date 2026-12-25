@@ -145,17 +145,19 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const d
         RR += rho * float2(cos(arg.x), sin(arg.x)); RG += rho * float2(cos(arg.y), sin(arg.y)); RB += rho * float2(cos(arg.z), sin(arg.z));
     }
 
-    // the field: one sample when coherent, five source angles when lamp-lit; onsets push the caustics outwards
+    // the field: one sample when coherent, nine source angles when lamp-lit; onsets push the caustics outwards
     float sway = play * (0.05 * push + 0.012 * sin(u.time * 0.9 - p.x * 0.006 / s));
     float spread = (1 - coh) * 0.11;
     const float off[9] = { 0, -0.25, 0.25, -0.5, 0.5, -0.75, 0.75, -1, 1 }; const float wt[9] = { 0.17, 0.155, 0.155, 0.12, 0.12, 0.085, 0.085, 0.055, 0.055 };
+    const int angles = coh < 1 ? 9 : 1;
     float3 I = 0; float inc = 0, baked = 0;
-    for (int i = 0; i < 9; ++i) {
+    for (int i = 0; i < angles; ++i) {
+        float w = angles > 1 ? wt[i] : 1;
         float2 uv = float2((p.x - zv * (sway + spread * off[i])) / u.w, in.uv.y);
         float4 a = fRG.sample(smp, uv), b = fB.sample(smp, uv);
         float2 UR = a.xy + RR, UG = a.zw + RG, UB = b.xy + RB;
-        I += wt[i] * float3(dot(UR, UR), dot(UG, UG), dot(UB, UB));
-        inc += wt[i] * b.z; baked += wt[i] * b.w;
+        I += w * float3(dot(UR, UR), dot(UG, UG), dot(UB, UB));
+        inc += w * b.z; baked += w * b.w;
     }
     // loudness limits how far the light reaches (display-side): the light is a silhouette of the track
     float xs = in.uv.x;
@@ -203,7 +205,7 @@ fragment float4 image(VOut in [[stage_in]], constant U& u [[buffer(0)]], const d
             c = mix(c, mix(float3(0.36, 0.36, 0.46), float3(0.13, 0.045, 0.02), coh), aR);
         }
         float notch = 0;
-        for (int i = 1; i < int(u.segCount); ++i) notch = max(notch, smoothstep(s, 0.0, abs(p.x - segs[i].x * u.w)));
+        if (ady < hp * 0.28) for (int i = 1; i < int(u.segCount); ++i) notch = max(notch, smoothstep(s, 0.0, abs(p.x - segs[i].x * u.w)));
         c = mix(c, dark ? float3(0.9, 0.85, 1.0) : float3(0.1), 0.6 * notch * smoothstep(hp * 0.28, hp * 0.2, ady));
     }
     // cursor: bright line, glow, node on the slit

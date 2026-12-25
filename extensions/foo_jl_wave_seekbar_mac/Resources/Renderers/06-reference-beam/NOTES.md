@@ -26,7 +26,7 @@
 
 ## Technique
 
-Passes: `ctl` (1 thread: signature, 64-bin histograms for the three 95th percentiles, block order nearest-cursor-first, pause easing, ring phase) -> `aperF` (complex aperture, w x 1) -> `tiltF` (prism carrier cos/sin and angle, w x 1) -> `bake` (compute, 128 columns per frame, symmetric tap pairs, up to 230 pairs) -> `image` (9 bilinear reads of each of the two field textures).
+Passes: `ctl` (1 thread: signature, 64-bin histograms for the three 95th percentiles, block order nearest-cursor-first, pause easing, ring phase) -> `aperF` (complex aperture, w x 1) -> `tiltF` (prism carrier cos/sin and angle, w x 1) -> `bake` (compute, 128 columns per frame, symmetric tap pairs, up to 230 pairs) -> `image` (9 bilinear reads of each of the two field textures under the lamp, one where the light is coherent).
 Textures: fieldRG rgba16f (re, im of red and green), fieldB rgba16f (re, im of blue, incoherent intensity, baked flag), aper, tilt.
 
 GPU at 4000x260: settled median 0.24-0.58 ms in stills depending on what else was rendering (lowest seen 0.22); 0.93 ms median in the video run, which includes the seek. 1800x120: 0.10-0.18 ms. Bake frames spike to 5-10 ms for the first 32 frames (about 0.5 s) after a track, size or bake-param change; not measured on an idle GPU.
