@@ -160,7 +160,8 @@ FILES=(
     "$FILEINFO_CONTROLLER_HEADER"
 )
 
-FLAGS=(-x objective-c++ -std=gnu++20 -mmacosx-version-min=12.0 -fobjc-arc -fsyntax-only -Wall -I ../../core -I ../../shared/mac)
+# JL_OBJC_PREFIX as shared/core_sources.rb sets it for the build.
+FLAGS=(-x objective-c++ -std=gnu++20 -mmacosx-version-min=12.0 -fobjc-arc -fsyntax-only -Wall -DJL_OBJC_PREFIX=foo_jl_simplaylist -I ../../core -I ../../shared/mac)
 
 # Plain C++, project-relative, the same way.
 CXX_FILES=(
