@@ -2,8 +2,8 @@
 //  LinkTypes.h
 //  foo_plorg_mac
 //
-//  What playlist links are made of: the objects LinkService shows the UI, and
-//  the protocol between LinkService and the programs it links to.
+//  The protocol between LinkService and the programs it links to. What it shows
+//  the UI is in plorg/LinkModel.h.
 //
 //  A link ties a foobar2000 playlist (the hub) to a playlist of another
 //  program (the remote). See FOUNDATION.md, "Playlist links".
@@ -15,7 +15,7 @@
 #import <Foundation/Foundation.h>
 
 #include "../Core/PlorgCore.h"
-#include "plorg/LinkPolicy.h"
+#include "plorg/LinkModel.h"
 
 #include <cstdint>
 #include <map>
@@ -23,110 +23,6 @@
 #include <set>
 #include <string>
 #include <vector>
-
-NS_ASSUME_NONNULL_BEGIN
-
-#pragma mark - For the UI
-
-typedef NS_ENUM(NSInteger, PlorgLinkState) {
-    PlorgLinkStateNotChecked,  // not read yet
-    PlorgLinkStateInSync,
-    PlorgLinkStateSuggested,   // there is a review for it
-    PlorgLinkStateWaiting,     // changes wait for something, see sentence
-    PlorgLinkStateBroken,      // one of the playlists is gone: relink or unlink
-};
-
-// One link, as it was when it was asked for.
-@interface PlorgLinkInfo : NSObject
-@property (nonatomic, readonly, copy) NSString *linkId;
-@property (nonatomic, readonly, copy) NSString *remoteName;     // "Traktor"
-@property (nonatomic, readonly, copy) NSString *playlistGUID;   // foobar2000's, as text
-@property (nonatomic, readonly, copy) NSString *playlistName;   // foobar2000's (path-encoded)
-@property (nonatomic, readonly, copy) NSString *remoteId;       // PlorgRemoteNode's remoteId
-@property (nonatomic, readonly, copy) NSString *remotePath;     // "Folder / Playlist"
-@property (nonatomic, readonly) PlorgLinkState state;
-@property (nonatomic, readonly, copy) NSString *sentence;       // the state in plain words
-@end
-
-// A folder or playlist of the remote.
-@interface PlorgRemoteNode : NSObject
-@property (nonatomic, readonly, copy) NSString *name;
-@property (nonatomic, readonly) BOOL isFolder;
-@property (nonatomic, readonly, copy) NSArray<PlorgRemoteNode *> *children;
-@property (nonatomic, readonly, copy) NSArray<NSString *> *path;  // the folders it is in, outermost first
-@property (nonatomic, readonly, copy) NSString *remoteId;         // playlists
-@property (nonatomic, readonly) NSUInteger trackCount;            // playlists
-@property (nonatomic, readonly, copy, nullable) NSString *problem;  // why it can't be linked; nil = it can
-
-+ (instancetype)folderNamed:(NSString *)name path:(NSArray<NSString *> *)path
-                   children:(NSArray<PlorgRemoteNode *> *)children;
-+ (instancetype)playlistNamed:(NSString *)name path:(NSArray<NSString *> *)path remoteId:(NSString *)remoteId
-                   trackCount:(NSUInteger)count problem:(nullable NSString *)problem;
-@end
-
-// What a new link starts with.
-typedef NS_ENUM(NSInteger, PlorgLinkStart) {
-    PlorgLinkStartBoth,       // both sides' tracks
-    PlorgLinkStartRemote,     // the remote's tracks
-    PlorgLinkStartFoobar,     // foobar2000's tracks
-};
-
-// One line of a review.
-@interface PlorgLinkRow : NSObject
-@property (nonatomic, readonly) plorg_link::LinkRow::Kind kind;  // added, removed, moved, waiting
-@property (nonatomic, readonly) BOOL inFoobar;                   // the side it happens on, or waits to be added to
-@property (nonatomic, readonly, copy) NSString *text;            // "Artist - Title"
-@property (nonatomic, readonly, copy) NSString *reason;          // waiting: why; else ""
-@end
-
-// What an update would do, with one choice of mode and order.
-@interface PlorgLinkPreview : NSObject
-@property (nonatomic, readonly, copy) NSArray<PlorgLinkRow *> *rows;
-@property (nonatomic, readonly, copy) NSString *summary;          // "Traktor +3 -1, foobar2000 +2"
-@property (nonatomic, readonly) BOOL orderConflict;               // ask for an order
-@property (nonatomic, readonly, copy, nullable) NSString *removalWarning;  // when much would be removed
-@end
-
-// A link the user has to decide about. It keeps what was read, so it can show
-// any choice without reading again.
-@interface PlorgLinkReview : NSObject
-@property (nonatomic, readonly, copy) NSString *linkId;
-@property (nonatomic, readonly, copy) NSString *remoteName;    // "Traktor"
-@property (nonatomic, readonly, copy) NSString *playlistName;  // foobar2000's (path-encoded)
-@property (nonatomic, readonly, copy) NSString *remotePath;
-@property (nonatomic, readonly, copy) NSArray<NSString *> *notes;  // sentences, e.g. "This is the first sync."
-@property (nonatomic, readonly) plorg_link::LinkMode suggestedMode;
-
-// LinkOrder::Auto is right until the preview has an order conflict.
-- (PlorgLinkPreview *)previewForMode:(plorg_link::LinkMode)mode order:(plorg_link::LinkOrder)order;
-@end
-
-// The user's decision. review: the one that was shown; if the playlists have
-// changed since, nothing is applied.
-@interface PlorgLinkChoice : NSObject
-+ (instancetype)choiceWithReview:(PlorgLinkReview *)review mode:(plorg_link::LinkMode)mode
-                           order:(plorg_link::LinkOrder)order;
-@property (nonatomic, readonly) PlorgLinkReview *review;
-@property (nonatomic, readonly) plorg_link::LinkMode mode;
-@property (nonatomic, readonly) plorg_link::LinkOrder order;
-@end
-
-typedef NS_ENUM(NSInteger, PlorgLinkOutcome) {
-    PlorgLinkOutcomeDone,     // both sides
-    PlorgLinkOutcomeLater,    // foobar2000's side; the other waits, see message
-    PlorgLinkOutcomeChanged,  // not applied: the playlists changed since they were shown; there is a new review
-    PlorgLinkOutcomeFailed,   // not applied, or not all of it, see message
-};
-
-@interface PlorgLinkResult : NSObject
-@property (nonatomic, readonly, copy) NSString *linkId;
-@property (nonatomic, readonly) PlorgLinkOutcome outcome;
-@property (nonatomic, readonly, copy) NSString *message;  // a sentence; "" with Done
-@end
-
-NS_ASSUME_NONNULL_END
-
-#pragma mark - Between LinkService and a remote
 
 // What a remote reads for one link.
 struct LinkReadRequest {
@@ -228,8 +124,8 @@ typedef std::shared_ptr<LinkWriteResult> LinkWriteResultPtr;
 // A sentence or two on its state, for the preferences.
 - (NSString *)statusText;
 
-// The folder that holds everything, or an error.
-- (void)loadTree:(void (^)(PlorgRemoteNode *_Nullable root, NSString *_Nullable error))completion;
+// The folder that holds everything, or null and an error.
+- (void)loadTree:(void (^)(std::shared_ptr<const plorg_link::RemoteNode> root, NSString *_Nullable error))completion;
 
 // For a playlist that is still to be made.
 - (std::string)newRemoteId;

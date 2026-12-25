@@ -155,20 +155,8 @@ PlaylistTree &treeOf(TreeModel *model) {
     return treeNodeOf(_tree->findPlaylistForFoobarName(jl::str(foobarName)).get());
 }
 
-- (void)migrateToPathEncodedNames {
-    _tree->migrateToEncodedNames();
-}
-
-- (void)migrateFromPathEncodedNames {
-    _tree->migrateFromEncodedNames();
-}
-
 - (void)repairCorruptedFoobarNames {
     _tree->repairCorruptedNames();
-}
-
-- (NSInteger)countPathEncodingCollisions {
-    return _tree->countCollisions();
 }
 
 - (BOOL)renameFoobarPlaylistAtIndex:(NSUInteger)index toName:(NSString *)name {

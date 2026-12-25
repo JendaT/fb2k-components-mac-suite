@@ -32,10 +32,6 @@ inline int64_t getConfigInt(const char* key, int64_t defaultVal) {
     return settingsStore().getInt(key, defaultVal);
 }
 
-inline void setConfigInt(const char* key, int64_t value) {
-    settingsStore().setInt(key, value);
-}
-
 // Boolean config
 inline bool getConfigBool(const char* key, bool defaultVal) {
     return settingsStore().getBool(key, defaultVal);

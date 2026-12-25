@@ -31,11 +31,6 @@
 using namespace plorg_mirror;
 
 NSNotificationName const PlorgMirrorStatusChangedNotification = @"PlorgMirrorStatusChanged";
-NSString * const PlorgMirrorVolumeUUIDKey = @"uuid";
-NSString * const PlorgMirrorVolumeNameKey = @"name";
-NSString * const PlorgMirrorVolumeMountPathKey = @"mountPath";
-
-namespace {
 
 std::string homeDirectory() {
     // The real home even if the host were sandboxed: foobar2000 stores the
@@ -46,6 +41,8 @@ std::string homeDirectory() {
     const char *home = NSHomeDirectory().UTF8String;
     return home ? home : "";
 }
+
+namespace {
 
 std::string utf8(NSString *s) {
     const char *c = s.UTF8String;
@@ -100,6 +97,8 @@ NSDictionary *descriptionForMount(DASessionRef session, const struct statfs &st)
     return desc;
 }
 
+} // namespace
+
 // Mounted local disks with a volume UUID.
 std::vector<MirrorVolume> localVolumes() {
     std::vector<MirrorVolume> result;
@@ -131,6 +130,8 @@ std::vector<MirrorVolume> localVolumes() {
     free(mounts);
     return result;
 }
+
+namespace {
 
 // Volume UUID of the file system an open walk root lives on. Background-safe:
 // a private, unscheduled session used for synchronous queries only.
@@ -340,27 +341,6 @@ std::shared_ptr<const MirrorSnapshot> PlorgMirrorCurrentSnapshot() {
 
 - (NSString *)statusText {
     return jl::ns(_controller->statusText());
-}
-
-+ (BOOL)isValidShareFolderSetting:(NSString *)setting {
-    return isValidShareFolder(utf8(setting), homeDirectory());
-}
-
-+ (NSString *)normalizedSubfolderSetting:(NSString *)setting {
-    std::string out;
-    return normalizeSubfolder(utf8(setting), out) ? jl::ns(out) : nil;
-}
-
-+ (NSArray<NSDictionary<NSString *, NSString *> *> *)connectedLocalVolumes {
-    NSMutableArray *result = [NSMutableArray array];
-    for (const MirrorVolume &volume : localVolumes()) {
-        [result addObject:@{
-            PlorgMirrorVolumeUUIDKey: jl::ns(volume.uuid),
-            PlorgMirrorVolumeNameKey: jl::ns(volume.name),
-            PlorgMirrorVolumeMountPathKey: jl::ns(volume.mountPath),
-        }];
-    }
-    return result;
 }
 
 @end

@@ -18,6 +18,7 @@
 #import "../Core/PlorgPathCodec.h"
 #import "../Core/TreeModel.h"
 #include "../Core/MacDisk.h"
+#include "Bridge.h"
 #include "plorg/LinkStore.h"
 #include "plorg/TraktorSync.h"
 #include "../../../../shared/jl_playlist_kinds.h"
@@ -69,12 +70,6 @@ void writeLinkedKinds(const std::vector<jl_kinds::Mark> &marks) {
     } catch (...) {
         FB2K_console_formatter() << "[Plorg] Can't write the linked playlist marks";
     }
-}
-
-StringList stringList(NSArray<NSString *> *list) {
-    StringList out;
-    for (NSString *s in list) out.push_back(utf8(s));
-    return out;
 }
 
 int64_t secondsNow() {
@@ -142,13 +137,18 @@ bool libraryIsReady() {
 
 // --- What the service knows about a link besides what it stores --------------------------
 
+const LinkLines &noLines() {
+    static const LinkLines none = std::make_shared<const std::vector<LinkLine>>();
+    return none;
+}
+
 struct LinkStatus {
-    PlorgLinkState state = PlorgLinkStateNotChecked;
+    LinkState state = LinkState::NotChecked;
     NSString *sentence = @"Not checked yet.";
     bool forRemote = false;  // Waiting: until the remote can be written
     bool retry = false;      // something may turn up that it waits for
     bool edited = false;     // since it was last compared
-    NSArray<PlorgLinkRow *> *waitingRows = nil;
+    LinkLines waitingLines = noLines();
 };
 
 // A link whose remote is being written.
@@ -159,7 +159,8 @@ struct InFlight {
 
 enum class Suggest { No, IfWanted, Yes };
 
-typedef void (^Finish)(NSArray<PlorgLinkResult *> *results);
+typedef std::vector<LinkResult> LinkResults;
+typedef void (^Finish)(const LinkResults &results);
 
 NSString *const kLibraryLoading = @"The Media Library is still loading.";
 NSString *const kMovedSentence =
@@ -174,185 +175,6 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
         });
     });
 }
-
-#pragma mark - Objects for the UI
-
-@interface PlorgLinkInfo ()
-- (instancetype)initWithLink:(const LinkRecord &)link status:(const LinkStatus &)status sentence:(NSString *)sentence;
-@end
-
-@implementation PlorgLinkInfo
-- (instancetype)initWithLink:(const LinkRecord &)link status:(const LinkStatus &)status sentence:(NSString *)sentence {
-    if ((self = [super init])) {
-        _linkId = nsString(link.linkId);
-        _remoteName = @"Traktor";
-        _playlistGUID = nsString(link.hubGuid);
-        _playlistName = nsString(link.hubName);
-        _remoteId = nsString(link.remoteId);
-        _remotePath = nsString(link.remotePath);
-        _state = status.state;
-        _sentence = sentence;
-    }
-    return self;
-}
-@end
-
-@implementation PlorgRemoteNode
-+ (instancetype)folderNamed:(NSString *)name path:(NSArray<NSString *> *)path
-                   children:(NSArray<PlorgRemoteNode *> *)children {
-    PlorgRemoteNode *node = [[self alloc] init];
-    node->_name = [name copy];
-    node->_path = [path copy];
-    node->_isFolder = YES;
-    node->_children = [children copy];
-    node->_remoteId = @"";
-    return node;
-}
-+ (instancetype)playlistNamed:(NSString *)name path:(NSArray<NSString *> *)path remoteId:(NSString *)remoteId
-                   trackCount:(NSUInteger)count problem:(NSString *)problem {
-    PlorgRemoteNode *node = [[self alloc] init];
-    node->_name = [name copy];
-    node->_path = [path copy];
-    node->_children = @[];
-    node->_remoteId = [remoteId copy];
-    node->_trackCount = count;
-    node->_problem = [problem copy];
-    return node;
-}
-@end
-
-@implementation PlorgLinkRow
-- (instancetype)initWithRow:(const LinkRow &)row text:(NSString *)text reason:(NSString *)reason {
-    if ((self = [super init])) {
-        _kind = row.kind;
-        _inFoobar = row.onHub;
-        _text = [text copy];
-        _reason = [reason copy];
-    }
-    return self;
-}
-@end
-
-@interface PlorgLinkPreview ()
-- (instancetype)initWithPlan:(const LinkPlan &)plan rows:(NSArray<PlorgLinkRow *> *)rows
-                  remoteName:(NSString *)remoteName hubCount:(size_t)hubCount remoteCount:(size_t)remoteCount;
-@end
-
-@implementation PlorgLinkPreview
-- (instancetype)initWithPlan:(const LinkPlan &)plan rows:(NSArray<PlorgLinkRow *> *)rows
-                  remoteName:(NSString *)remoteName hubCount:(size_t)hubCount remoteCount:(size_t)remoteCount {
-    if ((self = [super init])) {
-        _rows = rows;
-        _orderConflict = plan.orderConflict;
-        NSMutableArray<NSString *> *parts = [NSMutableArray array];
-        auto side = [&](NSString *name, size_t added, size_t removed, bool reordered) {
-            NSMutableString *text = [NSMutableString string];
-            if (added > 0) [text appendFormat:@" +%zu", added];
-            if (removed > 0) [text appendFormat:@" -%zu", removed];
-            if (text.length == 0 && reordered) [text appendString:@": new order"];
-            if (text.length > 0) [parts addObject:[name stringByAppendingString:text]];
-        };
-        side(remoteName, plan.addRemote.size(), plan.removeRemote.size(), plan.remoteReordered);
-        side(@"foobar2000", plan.addHub.size(), plan.removeHub.size(), plan.hubReordered);
-        _summary = parts.count > 0 ? [parts componentsJoinedByString:@", "] : @"No changes";
-
-        NSMutableArray<NSString *> *warnings = [NSMutableArray array];
-        if (plan.bigRemovalRemote) {
-            [warnings addObject:[NSString stringWithFormat:@"This removes %zu of %zu tracks from the %@ playlist.",
-                                 plan.removeRemote.size(), remoteCount, remoteName]];
-        }
-        if (plan.bigRemovalHub) {
-            [warnings addObject:[NSString stringWithFormat:@"This removes %zu of %zu tracks from the foobar2000 playlist.",
-                                 plan.removeHub.size(), hubCount]];
-        }
-        if (warnings.count > 0) _removalWarning = [warnings componentsJoinedByString:@" "];
-    }
-    return self;
-}
-@end
-
-@interface PlorgLinkReview () {
-@public
-    LinkPlanInput _input;
-    std::map<std::string, std::string> _labels, _notInRemote, _notInHub;
-    std::string _fingerprint;
-    bool _remoteIsNew;
-}
-- (instancetype)initWithLink:(const LinkRecord &)link remoteName:(NSString *)remoteName notes:(NSArray<NSString *> *)notes;
-- (LinkPlan)planForMode:(LinkMode)mode order:(LinkOrder)order;
-- (NSArray<PlorgLinkRow *> *)rowsForPlan:(const LinkPlan &)plan;
-@end
-
-@implementation PlorgLinkReview
-
-- (instancetype)initWithLink:(const LinkRecord &)link remoteName:(NSString *)remoteName notes:(NSArray<NSString *> *)notes {
-    if ((self = [super init])) {
-        _linkId = nsString(link.linkId);
-        _remoteName = [remoteName copy];
-        _playlistName = nsString(link.hubName);
-        _remotePath = nsString(link.remotePath);
-        _notes = [notes copy];
-        _suggestedMode = link.firstSync == "remote" ? LinkMode::TakeRemote
-                         : link.firstSync == "hub"  ? LinkMode::TakeHub
-                                                    : LinkMode::Merge;
-    }
-    return self;
-}
-
-- (LinkPlan)planForMode:(LinkMode)mode order:(LinkOrder)order {
-    LinkPlanInput input = _input;
-    // A playlist that does not exist yet has no version to take.
-    input.mode = _remoteIsNew && mode == LinkMode::TakeRemote ? LinkMode::Merge : mode;
-    input.order = order;
-    return planLink(input);
-}
-
-- (NSArray<PlorgLinkRow *> *)rowsForPlan:(const LinkPlan &)plan {
-    NSMutableArray<PlorgLinkRow *> *rows = [NSMutableArray array];
-    for (const LinkRow &row : reviewRows(plan)) {
-        NSString *text = @"The order of the tracks", *reason = @"";
-        if (row.kind != LinkRow::Kind::Moved) {
-            auto label = _labels.find(row.id);
-            text = label != _labels.end() ? nsString(label->second) : nsString(row.id).lastPathComponent;
-        }
-        if (row.kind == LinkRow::Kind::Waiting) {
-            const auto &reasons = row.onHub ? _notInHub : _notInRemote;
-            auto found = reasons.find(row.id);
-            if (found != reasons.end()) reason = nsString(found->second);
-        }
-        [rows addObject:[[PlorgLinkRow alloc] initWithRow:row text:text reason:reason]];
-    }
-    return rows;
-}
-
-- (PlorgLinkPreview *)previewForMode:(LinkMode)mode order:(LinkOrder)order {
-    const LinkPlan plan = [self planForMode:mode order:order];
-    return [[PlorgLinkPreview alloc] initWithPlan:plan rows:[self rowsForPlan:plan] remoteName:_remoteName
-                                         hubCount:_input.hub.size() remoteCount:_input.remote.size()];
-}
-
-@end
-
-@implementation PlorgLinkChoice
-+ (instancetype)choiceWithReview:(PlorgLinkReview *)review mode:(LinkMode)mode order:(LinkOrder)order {
-    PlorgLinkChoice *choice = [[self alloc] init];
-    choice->_review = review;
-    choice->_mode = mode;
-    choice->_order = order;
-    return choice;
-}
-@end
-
-@implementation PlorgLinkResult
-- (instancetype)initWithLink:(const std::string &)linkId outcome:(PlorgLinkOutcome)outcome message:(NSString *)message {
-    if ((self = [super init])) {
-        _linkId = nsString(linkId);
-        _outcome = outcome;
-        _message = [message copy];
-    }
-    return self;
-}
-@end
 
 #pragma mark - The service
 
@@ -377,7 +199,7 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
 
     std::map<std::string, LinkStatus> _status;  // by link ID
     std::set<std::string> _untrusted;           // link IDs: foobar2000 was not quit properly
-    NSMutableDictionary<NSString *, PlorgLinkReview *> *_reviews;
+    std::map<std::string, LinkReviewPtr> _reviews;  // by link ID
 
     NSMutableArray<void (^)(void)> *_jobs;
     BOOL _busy;
@@ -403,7 +225,6 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
     if ((self = [super init])) {
         _storeQueue = dispatch_queue_create("com.foobar2000.plorg.links", DISPATCH_QUEUE_SERIAL);
         _stored = std::make_shared<std::atomic<bool>>(true);
-        _reviews = [NSMutableDictionary dictionary];
         _jobs = [NSMutableArray array];
     }
     return self;
@@ -505,7 +326,7 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
     _status.clear();
     _untrusted.clear();
     _inFlight.clear();
-    [_reviews removeAllObjects];
+    _reviews.clear();
     [_jobs removeAllObjects];
     _busy = NO;
     _runQueued = NO;
@@ -610,7 +431,7 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
         self->_runQueued = NO;
         self->_runForced = NO;
         self->_runSuggest = Suggest::No;
-        [self run:@[] force:forced suggest:how finish:^(NSArray<PlorgLinkResult *> *results) {
+        [self run:{} force:forced suggest:how finish:^(const LinkResults &results) {
             (void)results;
         }];
     }];
@@ -633,7 +454,7 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
         any = true;
         LinkStatus &status = _status[link.linkId];
         status.edited = true;
-        if (status.state != PlorgLinkStateInSync) continue;
+        if (status.state != LinkState::InSync) continue;
         [self wait:status forRemote:YES sentence:nil];
         news = true;
     }
@@ -735,37 +556,38 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
 #pragma mark State of a link
 
 - (void)wait:(LinkStatus &)status forRemote:(BOOL)forRemote sentence:(NSString *)sentence {
-    status.state = PlorgLinkStateWaiting;
+    status.state = LinkState::Waiting;
     status.forRemote = forRemote;
     status.sentence = sentence ?: @"";
 }
 
-- (void)setLink:(const LinkRecord &)link state:(PlorgLinkState)state sentence:(NSString *)sentence {
+- (void)setLink:(const LinkRecord &)link state:(LinkState)state sentence:(NSString *)sentence {
     LinkStatus &status = _status[link.linkId];
     status.state = state;
     status.sentence = sentence;
     status.forRemote = false;
-    if (state != PlorgLinkStateSuggested) [_reviews removeObjectForKey:nsString(link.linkId)];
+    if (state != LinkState::Suggested) _reviews.erase(link.linkId);
 }
 
 - (void)markPlaylistGone:(const LinkRecord &)link {
-    [self setLink:link state:PlorgLinkStateBroken sentence:@"The foobar2000 playlist is gone."];
+    [self setLink:link state:LinkState::Broken sentence:@"The foobar2000 playlist is gone."];
 }
 
 // Both sides are as they should be.
-- (void)markInSync:(const LinkRecord &)link rows:(NSArray<PlorgLinkRow *> *)waitingRows {
+- (void)markInSync:(const LinkRecord &)link lines:(const LinkLines &)waitingLines {
     LinkStatus &status = _status[link.linkId];
-    status.waitingRows = waitingRows;
-    status.retry = waitingRows.count > 0;
+    const size_t waiting = waitingLines->size();
+    status.waitingLines = waitingLines;
+    status.retry = waiting > 0;
     if (status.edited) {  // again already
-        [_reviews removeObjectForKey:nsString(link.linkId)];
+        _reviews.erase(link.linkId);
         [self wait:status forRemote:YES sentence:nil];
         return;
     }
     NSString *sentence = @"In sync.";
-    if (waitingRows.count == 1) sentence = @"In sync, except for 1 track.";
-    if (waitingRows.count > 1) sentence = [NSString stringWithFormat:@"In sync, except for %zu tracks.", (size_t)waitingRows.count];
-    [self setLink:link state:PlorgLinkStateInSync sentence:sentence];
+    if (waiting == 1) sentence = @"In sync, except for 1 track.";
+    if (waiting > 1) sentence = [NSString stringWithFormat:@"In sync, except for %zu tracks.", waiting];
+    [self setLink:link state:LinkState::InSync sentence:sentence];
 }
 
 - (NSString *)sentenceFor:(const LinkStatus &)status {
@@ -778,38 +600,37 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
 
 // Compares all links and does what can be done. choices: what the user decided
 // in the review; the results are only about those.
-- (void)run:(NSArray<PlorgLinkChoice *> *)choices force:(BOOL)force suggest:(Suggest)suggest finish:(Finish)finish {
-    NSMutableArray<PlorgLinkResult *> *results = [NSMutableArray array];
+- (void)run:(std::vector<LinkChoice>)choices force:(BOOL)force suggest:(Suggest)suggest finish:(Finish)finish {
+    auto results = std::make_shared<LinkResults>();
     if (!libraryIsReady()) {
-        for (PlorgLinkChoice *choice in choices) {
-            [self result:results link:utf8(choice.review.linkId) outcome:PlorgLinkOutcomeFailed
-                 message:kLibraryLoading];
+        for (const LinkChoice &choice : choices) {
+            results->push_back({choice.review->linkId, LinkOutcome::Failed, utf8(kLibraryLoading)});
         }
-        finish(results);
+        finish(*results);
         [self jobDone];
         return;
     }
 
     std::set<std::string> chosen;
-    for (PlorgLinkChoice *choice in choices) {
-        const std::string linkId = utf8(choice.review.linkId);
+    for (const LinkChoice &choice : choices) {
+        const std::string &linkId = choice.review->linkId;
         chosen.insert(linkId);
         if (![self link:linkId]) {
-            [self result:results link:linkId outcome:PlorgLinkOutcomeFailed message:@"The link is gone."];
+            results->push_back({linkId, LinkOutcome::Failed, "The link is gone."});
         }
     }
 
     LinkReadJobPtr job = [self newReadJob];
-    job->force = force || choices.count > 0;
+    job->force = force || !choices.empty();
     for (const LinkRecord &link : _store.links) {
         if (link.kind != utf8(_traktor.kind)) continue;
         const t_size index = playlistOfGUID(link.hubGuid);
         NSString *why = index == pfc::infinite_size ? @"The foobar2000 playlist is gone." : whyNotUsable(index);
         if (why) {
-            [self setLink:link state:index == pfc::infinite_size ? PlorgLinkStateBroken : PlorgLinkStateWaiting
+            [self setLink:link state:index == pfc::infinite_size ? LinkState::Broken : LinkState::Waiting
                  sentence:why];
             if (chosen.count(link.linkId)) {
-                [self result:results link:link.linkId outcome:PlorgLinkOutcomeFailed message:why];
+                results->push_back({link.linkId, LinkOutcome::Failed, utf8(why)});
             }
             continue;
         }
@@ -822,7 +643,7 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
     }
     if (job->requests.empty()) {
         [self changed];
-        finish(results);
+        finish(*results);
         [self jobDone];
         return;
     }
@@ -834,47 +655,43 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
     }];
 }
 
-- (void)result:(NSMutableArray<PlorgLinkResult *> *)results link:(const std::string &)linkId
-       outcome:(PlorgLinkOutcome)outcome message:(NSString *)message {
-    [results addObject:[[PlorgLinkResult alloc] initWithLink:linkId outcome:outcome message:message]];
-}
-
-- (void)finishRun:(LinkReadJobPtr)job read:(LinkReadResultPtr)read choices:(NSArray<PlorgLinkChoice *> *)choices
-          suggest:(Suggest)suggest results:(NSMutableArray<PlorgLinkResult *> *)results finish:(Finish)finish {
-    NSMutableDictionary<NSString *, PlorgLinkChoice *> *choiceOf = [NSMutableDictionary dictionary];
-    for (PlorgLinkChoice *choice in choices) choiceOf[choice.review.linkId] = choice;
-    NSSet<NSString *> *reviewedBefore = [NSSet setWithArray:_reviews.allKeys];
+- (void)finishRun:(LinkReadJobPtr)job read:(LinkReadResultPtr)read choices:(const std::vector<LinkChoice> &)choices
+          suggest:(Suggest)suggest results:(std::shared_ptr<LinkResults>)results finish:(Finish)finish {
+    std::map<std::string, const LinkChoice *> choiceOf;
+    for (const LinkChoice &choice : choices) choiceOf[choice.review->linkId] = &choice;
+    std::set<std::string> reviewedBefore;
+    for (const auto &review : _reviews) reviewedBefore.insert(review.first);
 
     std::vector<LinkWrite> writes;
     std::vector<std::string> chosenWrites;
     for (const LinkReadRequest &request : job->requests) {
         LinkRecord *link = [self link:request.link.linkId];
-        NSString *linkId = nsString(request.link.linkId);
-        PlorgLinkChoice *choice = choiceOf[linkId];
+        const auto chosen = choiceOf.find(request.link.linkId);
+        const LinkChoice *choice = chosen == choiceOf.end() ? nullptr : chosen->second;
         if (!link) {
-            if (choice) [self result:results link:request.link.linkId outcome:PlorgLinkOutcomeFailed message:@"The link is gone."];
+            if (choice) results->push_back({request.link.linkId, LinkOutcome::Failed, "The link is gone."});
             continue;
         }
         NSString *message = @"";
         const size_t before = writes.size();
-        const PlorgLinkOutcome outcome = [self handle:*link request:request read:read->links[link->linkId] choice:choice
+        const LinkOutcome outcome = [self handle:*link request:request read:read->links[link->linkId] choice:choice
                                                writes:writes message:&message];
         if (!choice) continue;
         if (writes.size() > before) chosenWrites.push_back(link->linkId);
-        else [self result:results link:link->linkId outcome:outcome message:message];
+        else results->push_back({link->linkId, outcome, utf8(message)});
     }
 
     void (^end)(void) = ^{
         [self save];
         [self changed];
         bool news = false;
-        for (NSString *linkId in self->_reviews) {
-            if (![reviewedBefore containsObject:linkId]) news = true;
+        for (const auto &review : self->_reviews) {
+            if (!reviewedBefore.count(review.first)) news = true;
         }
         const bool wanted = suggest == Suggest::Yes ||
             (suggest == Suggest::IfWanted && plorg_config::getConfigBool(plorg_config::kTraktorSuggest,
                                                                          plorg_config::kDefaultTraktorSuggest));
-        finish(results);
+        finish(*results);
         [self jobDone];
         if (news && wanted) {
             [[NSNotificationCenter defaultCenter] postNotificationName:PlorgLinkReviewSuggestedNotification object:self];
@@ -907,8 +724,7 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
         [self finishWrite:*written read:*read];
         for (const std::string &linkId : chosenWrites) {
             const std::string &problem = written->links[linkId].problem;
-            [self result:results link:linkId outcome:problem.empty() ? PlorgLinkOutcomeDone : PlorgLinkOutcomeLater
-                 message:nsString(problem)];
+            results->push_back({linkId, problem.empty() ? LinkOutcome::Done : LinkOutcome::Later, problem});
         }
         end();
     }];
@@ -927,24 +743,31 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
     return input;
 }
 
+static LinkLines waitingLines(const LinkReview &review, const LinkPlan &plan) {
+    LinkPlan waiting;
+    waiting.waitingHub = plan.waitingHub;
+    waiting.waitingRemote = plan.waitingRemote;
+    return review.lines(waiting);
+}
+
 // Decides about one link, and changes its foobar2000 playlist if that was
 // chosen. What its remote playlist shall hold goes into writes.
-- (PlorgLinkOutcome)handle:(LinkRecord &)link request:(const LinkReadRequest &)request read:(const LinkRead &)read
-                    choice:(PlorgLinkChoice *)choice writes:(std::vector<LinkWrite> &)writes message:(NSString **)message {
+- (LinkOutcome)handle:(LinkRecord &)link request:(const LinkReadRequest &)request read:(const LinkRead &)read
+                    choice:(const LinkChoice *)choice writes:(std::vector<LinkWrite> &)writes message:(NSString **)message {
     LinkStatus &status = _status[link.linkId];
     switch (read.state) {
         case LinkRead::State::Unchanged:
-            [self markInSync:link rows:@[]];
-            return PlorgLinkOutcomeDone;
+            [self markInSync:link lines:noLines()];
+            return LinkOutcome::Done;
         case LinkRead::State::Failed:
             *message = nsString(read.problem);
-            [self setLink:link state:PlorgLinkStateWaiting sentence:*message];
+            [self setLink:link state:LinkState::Waiting sentence:*message];
             status.retry = true;
-            return PlorgLinkOutcomeFailed;
+            return LinkOutcome::Failed;
         case LinkRead::State::Gone:
             *message = [NSString stringWithFormat:@"The %@ playlist is gone.", _traktor.displayName];
-            [self setLink:link state:PlorgLinkStateBroken sentence:*message];
-            return PlorgLinkOutcomeFailed;
+            [self setLink:link state:LinkState::Broken sentence:*message];
+            return LinkOutcome::Failed;
         case LinkRead::State::New:
         case LinkRead::State::Read:
             break;
@@ -955,13 +778,13 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
     if (index == pfc::infinite_size) {
         [self markPlaylistGone:link];
         *message = status.sentence;
-        return PlorgLinkOutcomeFailed;
+        return LinkOutcome::Failed;
     }
     if (nativesOf(tracksOf(index)) != request.hub) {
         status.edited = true;
         [self runAfterEdits];
         *message = @"The playlist has changed meanwhile.";
-        return PlorgLinkOutcomeChanged;
+        return LinkOutcome::Changed;
     }
 
     const bool isNew = read.state == LinkRead::State::New;
@@ -983,23 +806,25 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
     LinkItems hub = linkItems(read.hubIds, request.hub);
     const LinkItems remote = linkItems(read.remoteIds, read.remoteNatives);
     LinkPlanInput input = [self inputFor:link read:read];
-    PlorgLinkReview *review = [[PlorgLinkReview alloc] initWithLink:link remoteName:_traktor.displayName
-                                                              notes:[self notesFor:link read:read]];
-    review->_input = input;
-    review->_labels = read.labels;
-    review->_notInRemote = read.notInRemote;
-    review->_notInHub = read.notInHub;
-    review->_fingerprint = listsFingerprint(request.hub, read.remoteNatives);
-    review->_remoteIsNew = isNew;
+    const auto review = std::make_shared<LinkReview>();
+    review->linkId = link.linkId;
+    review->remoteName = utf8(_traktor.displayName);
+    review->notes = [self notesFor:link read:read];
+    review->suggestedMode = suggestedMode(link);
+    review->input = input;
+    review->labels = read.labels;
+    review->notInRemote = read.notInRemote;
+    review->notInHub = read.notInHub;
+    review->fingerprint = listsFingerprint(request.hub, read.remoteNatives);
+    review->remoteIsNew = isNew;
 
     const bool firstSync = input.firstSync;
-    LinkPlan plan = choice ? [review planForMode:choice.mode order:choice.order]
-                           : [review planForMode:review.suggestedMode order:LinkOrder::Auto];
+    LinkPlan plan = choice ? review->plan(choice->mode, choice->order) : review->plan(review->suggestedMode, LinkOrder::Auto);
     if (plan.paused || looksMoved(hub, link.baseHub, read.remoteIds) || looksMoved(remote, link.baseRemote, read.hubIds)) {
         *message = kMovedSentence;
-        [self setLink:link state:PlorgLinkStateWaiting sentence:*message];
+        [self setLink:link state:LinkState::Waiting sentence:*message];
         status.retry = true;
-        return PlorgLinkOutcomeFailed;
+        return LinkOutcome::Failed;
     }
 
     LinkFacts facts;
@@ -1012,37 +837,37 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
     facts.approvedRemovals = link.approvedRemovals;
     const LinkAction action = decideLink(plan, facts);
 
-    if (choice && !sameOutcome(plan, [choice.review planForMode:choice.mode order:choice.order])) {
+    if (choice && !sameOutcome(plan, choice->review->plan(choice->mode, choice->order))) {
         *message = @"The playlists have changed. Look at the changes again.";
         if (action == LinkAction::Review) [self suggest:review forLink:link];
         else [self requestRun:YES suggest:Suggest::No];
-        return PlorgLinkOutcomeChanged;
+        return LinkOutcome::Changed;
     }
     if (!choice && action == LinkAction::Review) {
-        if (link.skipped == review->_fingerprint) {
-            [self setLink:link state:PlorgLinkStateWaiting sentence:@"Skipped until one of the playlists changes."];
-            return PlorgLinkOutcomeDone;
+        if (link.skipped == review->fingerprint) {
+            [self setLink:link state:LinkState::Waiting sentence:@"Skipped until one of the playlists changes."];
+            return LinkOutcome::Done;
         }
         link.skipped.clear();
         [self suggest:review forLink:link];
-        return PlorgLinkOutcomeDone;
+        return LinkOutcome::Done;
     }
 
     // From here on something is done. Settle, Write, or what the user chose.
     const bool writeRemote = plan.remoteChanged || isNew;
     NSString *whyNotWritable = writeRemote ? [_traktor whyNotWritable] : nil;
     if (!choice && whyNotWritable) {
-        [self setLink:link state:PlorgLinkStateWaiting sentence:@""];
+        [self setLink:link state:LinkState::Waiting sentence:@""];
         status.forRemote = true;
-        return PlorgLinkOutcomeLater;
+        return LinkOutcome::Later;
     }
     if (plan.hubChanged) {
         NSString *problem = [self changePlaylist:index tracks:request.tracks items:hub plan:plan read:read link:link];
         if (problem) {
             *message = problem;
-            [self setLink:link state:PlorgLinkStateWaiting sentence:problem];
+            [self setLink:link state:LinkState::Waiting sentence:problem];
             status.retry = true;
-            return PlorgLinkOutcomeFailed;
+            return LinkOutcome::Failed;
         }
     }
     const LinkBases bases = basesAfter(plan, hub, remote, link.baseHub);
@@ -1056,21 +881,21 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
         _untrusted.erase(link.linkId);
     }
     if (choice) link.approvedRemovals = plan.removeRemote;
-    status.waitingRows = [self waitingRows:review plan:plan];
-    status.retry = status.waitingRows.count > 0;
+    status.waitingLines = waitingLines(*review, plan);
+    status.retry = !status.waitingLines->empty();
 
     if (!writeRemote) {
         link.approvedRemovals.clear();
         link.remoteStamp = read.stamp;
         link.lastSync = secondsNow();
-        [self markInSync:link rows:status.waitingRows];
-        return PlorgLinkOutcomeDone;
+        [self markInSync:link lines:status.waitingLines];
+        return LinkOutcome::Done;
     }
-    [self setLink:link state:PlorgLinkStateWaiting sentence:@""];
+    [self setLink:link state:LinkState::Waiting sentence:@""];
     status.forRemote = true;
     if (whyNotWritable) {
         *message = whyNotWritable;
-        return PlorgLinkOutcomeLater;
+        return LinkOutcome::Later;
     }
     LinkWrite write;
     write.linkId = link.linkId;
@@ -1079,31 +904,24 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
     write.name = link.remoteName;
     writes.push_back(std::move(write));
     _inFlight[link.linkId] = {std::move(plan), std::move(hub)};
-    return PlorgLinkOutcomeLater;
+    return LinkOutcome::Later;
 }
 
-- (NSArray<PlorgLinkRow *> *)waitingRows:(PlorgLinkReview *)review plan:(const LinkPlan &)plan {
-    LinkPlan waiting;
-    waiting.waitingHub = plan.waitingHub;
-    waiting.waitingRemote = plan.waitingRemote;
-    return [review rowsForPlan:waiting];
-}
-
-- (void)suggest:(PlorgLinkReview *)review forLink:(const LinkRecord &)link {
-    _reviews[nsString(link.linkId)] = review;
-    [self setLink:link state:PlorgLinkStateSuggested sentence:@"There are changes to look at."];
+- (void)suggest:(const LinkReviewPtr &)review forLink:(const LinkRecord &)link {
+    _reviews[link.linkId] = review;
+    [self setLink:link state:LinkState::Suggested sentence:@"There are changes to look at."];
     LinkStatus &status = _status[link.linkId];
-    status.waitingRows = [self waitingRows:review plan:[review planForMode:review.suggestedMode order:LinkOrder::Auto]];
-    status.retry = status.waitingRows.count > 0;
+    status.waitingLines = waitingLines(*review, review->plan(review->suggestedMode, LinkOrder::Auto));
+    status.retry = !status.waitingLines->empty();
 }
 
-- (NSArray<NSString *> *)notesFor:(const LinkRecord &)link read:(const LinkRead &)read {
-    NSMutableArray<NSString *> *notes = [NSMutableArray array];
-    if (!link.firstSync.empty()) [notes addObject:@"This is the first sync."];
-    if (read.state == LinkRead::State::New) [notes addObject:@"The playlist will be made in Traktor."];
-    if (link.lostWrite) [notes addObject:@"Traktor saved over plorg's last change."];
-    if (_untrusted.count(link.linkId)) [notes addObject:@"foobar2000 didn't quit properly last time, so this playlist may be an older one."];
-    if (!read.unconfirmed.empty()) [notes addObject:@"Some TIDAL tracks were matched by artist and title. Check that they are right."];
+- (StringList)notesFor:(const LinkRecord &)link read:(const LinkRead &)read {
+    StringList notes;
+    if (!link.firstSync.empty()) notes.push_back("This is the first sync.");
+    if (read.state == LinkRead::State::New) notes.push_back("The playlist will be made in Traktor.");
+    if (link.lostWrite) notes.push_back("Traktor saved over plorg's last change.");
+    if (_untrusted.count(link.linkId)) notes.push_back("foobar2000 didn't quit properly last time, so this playlist may be an older one.");
+    if (!read.unconfirmed.empty()) notes.push_back("Some TIDAL tracks were matched by artist and title. Check that they are right.");
     return notes;
 }
 
@@ -1132,7 +950,7 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
         if (!link || writing == _inFlight.end()) continue;
         const LinkWritten &written = item.second;
         if (!written.problem.empty()) {
-            [self setLink:*link state:PlorgLinkStateWaiting sentence:nsString(written.problem)];
+            [self setLink:*link state:LinkState::Waiting sentence:nsString(written.problem)];
             _status[link->linkId].retry = true;
             continue;
         }
@@ -1145,7 +963,7 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
         link->preWriteTime = now;
         link->lastSync = now;
         if (!written.name.empty()) [self setLink:*link remoteName:written.name folder:written.folderPath];
-        [self markInSync:*link rows:_status[link->linkId].waitingRows ?: @[]];
+        [self markInSync:*link lines:_status[link->linkId].waitingLines];
     }
     _inFlight.clear();
 }
@@ -1235,29 +1053,38 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
 
 #pragma mark For the UI: links
 
-- (NSArray<PlorgLinkInfo *> *)links {
-    NSMutableArray<PlorgLinkInfo *> *out = [NSMutableArray array];
-    for (const LinkRecord &link : _store.links) {
-        const LinkStatus &status = _status[link.linkId];
-        [out addObject:[[PlorgLinkInfo alloc] initWithLink:link status:status sentence:[self sentenceFor:status]]];
-    }
+- (LinkInfo)infoOf:(const LinkRecord &)link {
+    const LinkStatus &status = _status[link.linkId];
+    LinkInfo out;
+    out.state = status.state;
+    out.remoteName = "Traktor";
+    out.remotePath = link.remotePath;
+    out.sentence = utf8([self sentenceFor:status]);
+    out.id = link.linkId;
+    out.playlistId = link.hubGuid;
+    out.playlistName = link.hubName;
+    out.remoteId = link.remoteId;
     return out;
 }
 
-- (PlorgLinkInfo *)linkForPlaylist:(NSString *)playlistName {
-    if (_store.links.empty()) return nil;
-    const std::string name = utf8(playlistName);
-    for (const LinkRecord &link : _store.links) {
-        if (link.hubName != name) continue;
-        const LinkStatus &status = _status[link.linkId];
-        return [[PlorgLinkInfo alloc] initWithLink:link status:status sentence:[self sentenceFor:status]];
-    }
-    return nil;
+- (std::vector<LinkInfo>)links {
+    std::vector<LinkInfo> out;
+    for (const LinkRecord &link : _store.links) out.push_back([self infoOf:link]);
+    return out;
 }
 
-- (NSArray<PlorgLinkRow *> *)waitingRowsForLink:(NSString *)linkId {
-    auto status = _status.find(utf8(linkId));
-    return status == _status.end() || !status->second.waitingRows ? @[] : status->second.waitingRows;
+- (std::optional<LinkInfo>)linkForPlaylist:(NSString *)playlistName {
+    if (_store.links.empty()) return std::nullopt;
+    const std::string name = utf8(playlistName);
+    for (const LinkRecord &link : _store.links) {
+        if (link.hubName == name) return [self infoOf:link];
+    }
+    return std::nullopt;
+}
+
+- (LinkLines)waitingLinesForLink:(const std::string &)linkId {
+    auto status = _status.find(linkId);
+    return status == _status.end() ? noLines() : status->second.waitingLines;
 }
 
 - (NSString *)whyOff {
@@ -1283,24 +1110,24 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
     return nil;
 }
 
-- (NSString *)whyNotLinkableRemote:(PlorgRemoteNode *)playlist {
-    if (playlist.isFolder || playlist.remoteId.length == 0) return @"Pick a playlist.";
-    if (playlist.problem) return [NSString stringWithFormat:@"This Traktor playlist can't be linked: %@.", playlist.problem];
+- (NSString *)whyNotLinkableRemote:(const RemoteNode &)playlist {
+    if (playlist.isFolder || playlist.remoteId.empty()) return @"Pick a playlist.";
+    if (playlist.problem) return [NSString stringWithFormat:@"This Traktor playlist can't be linked: %@.", nsString(*playlist.problem)];
     for (const LinkRecord &link : _store.links) {
-        if (link.remoteId == utf8(playlist.remoteId) && link.kind == utf8(_traktor.kind)) {
+        if (link.remoteId == playlist.remoteId && link.kind == utf8(_traktor.kind)) {
             return @"This Traktor playlist is linked already.";
         }
     }
     return nil;
 }
 
-- (void)loadTraktorTree:(void (^)(PlorgRemoteNode *, NSString *))completion {
+- (void)loadTraktorTree:(void (^)(std::shared_ptr<const RemoteNode>, NSString *))completion {
     if (NSString *why = [self whyOff]) {
-        completion(nil, why);
+        completion(nullptr, why);
         return;
     }
     [self enqueue:^{
-        [self->_traktor loadTree:^(PlorgRemoteNode *root, NSString *error) {
+        [self->_traktor loadTree:^(std::shared_ptr<const RemoteNode> root, NSString *error) {
             completion(root, error);
             [self jobDone];
         }];
@@ -1311,11 +1138,11 @@ LinkReadJobPtr PlorgNewLinkReadJob() {
     return [_traktor problemWithName:name];
 }
 
-static std::string firstSyncFor(PlorgLinkStart start) {
+static std::string firstSyncFor(LinkStart start) {
     switch (start) {
-        case PlorgLinkStartRemote: return "remote";
-        case PlorgLinkStartFoobar: return "hub";
-        case PlorgLinkStartBoth: break;
+        case LinkStart::Remote: return "remote";
+        case LinkStart::Foobar: return "hub";
+        case LinkStart::Both: break;
     }
     return "merge";
 }
@@ -1325,10 +1152,10 @@ static std::string firstSyncFor(PlorgLinkStart start) {
     link.hubName = playlistName(index);
 }
 
-- (void)setLink:(LinkRecord &)link remote:(PlorgRemoteNode *)playlist {
+- (void)setLink:(LinkRecord &)link remote:(const RemoteNode &)playlist {
     link.state = kStateOK;
-    link.remoteId = utf8(playlist.remoteId);
-    [self setLink:link remoteName:utf8(playlist.name) folder:stringList(playlist.path)];
+    link.remoteId = playlist.remoteId;
+    [self setLink:link remoteName:playlist.name folder:playlist.path];
 }
 
 - (LinkRecord)newLink {
@@ -1345,7 +1172,7 @@ static std::string firstSyncFor(PlorgLinkStart start) {
     [self linksChanged];
 }
 
-- (NSString *)linkPlaylist:(NSString *)playlistName toPlaylist:(PlorgRemoteNode *)playlist start:(PlorgLinkStart)start {
+- (NSString *)linkPlaylist:(NSString *)playlistName toPlaylist:(const RemoteNode &)playlist start:(LinkStart)start {
     if (NSString *why = [self whyNotLinkable:playlistName]) return why;
     if (NSString *why = [self whyNotLinkableRemote:playlist]) return why;
     LinkRecord link = [self newLink];
@@ -1357,61 +1184,47 @@ static std::string firstSyncFor(PlorgLinkStart start) {
     return nil;
 }
 
-- (NSString *)linkPlaylist:(NSString *)playlistName toNewPlaylist:(NSString *)name inFolder:(NSArray<NSString *> *)folder {
+- (NSString *)linkPlaylist:(NSString *)playlistName toNewPlaylist:(const std::string &)name inFolder:(const StringList &)folder {
     if (NSString *why = [self whyNotLinkable:playlistName]) return why;
-    for (NSString *part in [folder arrayByAddingObject:name]) {
-        if (NSString *why = [_traktor problemWithName:part]) return why;
+    for (const std::string &part : folder) {
+        if (NSString *why = [_traktor problemWithName:nsString(part)]) return why;
     }
+    if (NSString *why = [_traktor problemWithName:nsString(name)]) return why;
     LinkRecord link = [self newLink];
     [self setLink:link playlist:playlist_manager::get()->find_playlist(playlistName.UTF8String, pfc_infinite)];
     link.state = kStateCreate;
     link.remoteId = [_traktor newRemoteId];
-    [self setLink:link remoteName:utf8(name) folder:stringList(folder)];
-    link.firstSync = firstSyncFor(PlorgLinkStartBoth);
+    [self setLink:link remoteName:name folder:folder];
+    link.firstSync = firstSyncFor(LinkStart::Both);
     [self addLink:std::move(link)];
     [self requestRun:NO suggest:Suggest::Yes];
     return nil;
 }
 
-- (void)unlink:(NSString *)linkId {
-    const std::string gone = utf8(linkId);
+- (void)unlink:(std::string)gone {  // a copy: it may be the ID in the link
     auto &links = _store.links;
     links.erase(std::remove_if(links.begin(), links.end(), [&](const LinkRecord &link) { return link.linkId == gone; }),
                 links.end());
     _status.erase(gone);
     _untrusted.erase(gone);
     _inFlight.erase(gone);
-    [_reviews removeObjectForKey:linkId];
+    _reviews.erase(gone);
     if (!_active) return;
     [self save];
     [self linksChanged];
 }
 
-- (NSString *)relink:(NSString *)linkId foobarPlaylist:(NSString *)playlistName
-     traktorPlaylist:(PlorgRemoteNode *)playlist start:(PlorgLinkStart)start {
+- (NSString *)relink:(const std::string &)linkId playlist:(const RemoteNode &)playlist start:(LinkStart)start {
     if (NSString *why = [self whyOff]) return why;
-    LinkRecord *link = [self link:utf8(linkId)];
+    const LinkRecord *link = [self link:linkId];
     if (!link) return @"The link is gone.";
-    if (playlistName) {
-        if (NSString *why = [self whyNotLinkable:playlistName]) return why;
-    }
-    if (playlist) {
-        if (NSString *why = [self whyNotLinkableRemote:playlist]) return why;
-    }
+    if (NSString *why = [self whyNotLinkableRemote:playlist]) return why;
     // Nothing of the old playlists must be left in it. A run under way forgets
     // about it too, as its ID changes.
     LinkRecord fresh = [self newLink];
     fresh.hubGuid = link->hubGuid;
     fresh.hubName = link->hubName;
-    fresh.remoteId = link->remoteId;
-    fresh.remoteName = link->remoteName;
-    fresh.remotePath = link->remotePath;
-    fresh.state = link->state;
-    fresh.createFolderPath = link->createFolderPath;
-    if (playlistName) {
-        [self setLink:fresh playlist:playlist_manager::get()->find_playlist(playlistName.UTF8String, pfc_infinite)];
-    }
-    if (playlist) [self setLink:fresh remote:playlist];
+    [self setLink:fresh remote:playlist];
     fresh.firstSync = firstSyncFor(start);
     [self unlink:linkId];
     [self addLink:std::move(fresh)];
@@ -1421,7 +1234,7 @@ static std::string firstSyncFor(PlorgLinkStart start) {
 
 #pragma mark For the UI: import
 
-- (void)importTraktorPlaylist:(PlorgRemoteNode *)playlist toFolder:(NSArray<NSString *> *)folder linked:(BOOL)linked
+- (void)importTraktorPlaylist:(RemoteNode)playlist toFolder:(StringList)folder linked:(BOOL)linked
                    completion:(void (^)(NSString *, NSString *))completion {
     NSString *why = [self whyNotReady];
     if (!why && linked) why = [self whyNotLinkableRemote:playlist];
@@ -1442,7 +1255,7 @@ static std::string firstSyncFor(PlorgLinkStart start) {
             if (self->_activation != activation) return;
             read->session = nil;
             NSString *name = nil;
-            NSString *message = [self import:link read:read->links[link.linkId] named:playlist.name toFolder:folder
+            NSString *message = [self import:link read:read->links[link.linkId] named:nsString(playlist.name) toFolder:folder
                                       linked:linked newName:&name];
             completion(name, message);
             [self jobDone];
@@ -1451,7 +1264,7 @@ static std::string firstSyncFor(PlorgLinkStart start) {
 }
 
 - (NSString *)import:(LinkRecord)link read:(const LinkRead &)read named:(NSString *)leafName
-            toFolder:(NSArray<NSString *> *)folder linked:(BOOL)linked newName:(NSString **)newName {
+            toFolder:(const StringList &)folder linked:(BOOL)linked newName:(NSString **)newName {
     if (read.state == LinkRead::State::Failed) return nsString(read.problem);
     if (read.state != LinkRead::State::Read) return @"The Traktor playlist is gone.";
     LinkPlanInput input = [self inputFor:link read:read];
@@ -1494,20 +1307,20 @@ static std::string firstSyncFor(PlorgLinkStart start) {
     link.baseRemote = bases.remote;
     link.remoteStamp = read.stamp;
     link.lastSync = secondsNow();
-    PlorgLinkReview *review = [[PlorgLinkReview alloc] initWithLink:link remoteName:_traktor.displayName notes:@[]];
-    review->_labels = read.labels;
-    review->_notInHub = read.notInHub;
-    [self markInSync:link rows:[self waitingRows:review plan:plan]];
+    LinkReview review;
+    review.labels = read.labels;
+    review.notInHub = read.notInHub;
+    [self markInSync:link lines:waitingLines(review, plan)];
     [self addLink:std::move(link)];
     return message;
 }
 
 // A new, empty playlist in a folder of the tree; its foobar2000 name, or nil.
-- (NSString *)newPlaylistNamed:(NSString *)leafName inFolder:(NSArray<NSString *> *)path {
+- (NSString *)newPlaylistNamed:(NSString *)leafName inFolder:(const StringList &)path {
     TreeModel *tree = [TreeModel shared];
     TreeNode *folder = nil;
-    if (path.count > 0) {
-        folder = [tree findFolderForComponents:path];
+    if (!path.empty()) {
+        folder = [tree findFolderForComponents:jl::ns(path)];
         if (!folder) return nil;
     }
     auto pm = playlist_manager::get();
@@ -1534,21 +1347,19 @@ static std::string firstSyncFor(PlorgLinkStart start) {
 
 #pragma mark For the UI: review
 
-- (NSArray<PlorgLinkReview *> *)reviews {
-    NSMutableArray<PlorgLinkReview *> *out = [NSMutableArray array];
+- (std::vector<LinkReviewPtr>)reviews {
+    std::vector<LinkReviewPtr> out;
     for (const LinkRecord &link : _store.links) {
-        PlorgLinkReview *review = _reviews[nsString(link.linkId)];
-        if (review) [out addObject:review];
+        const auto review = _reviews.find(link.linkId);
+        if (review != _reviews.end()) out.push_back(review->second);
     }
     return out;
 }
 
-- (void)apply:(NSArray<PlorgLinkChoice *> *)choices completion:(void (^)(NSArray<PlorgLinkResult *> *))completion {
+- (void)apply:(std::vector<LinkChoice>)choices completion:(Finish)completion {
     if (NSString *why = [self whyOff]) {
-        NSMutableArray<PlorgLinkResult *> *results = [NSMutableArray array];
-        for (PlorgLinkChoice *choice in choices) {
-            [self result:results link:utf8(choice.review.linkId) outcome:PlorgLinkOutcomeFailed message:why];
-        }
+        LinkResults results;
+        for (const LinkChoice &choice : choices) results.push_back({choice.review->linkId, LinkOutcome::Failed, utf8(why)});
         completion(results);
         return;
     }
@@ -1557,13 +1368,12 @@ static std::string firstSyncFor(PlorgLinkStart start) {
     }];
 }
 
-- (void)skip:(NSArray<NSString *> *)linkIds {
-    for (NSString *linkId in linkIds) {
-        PlorgLinkReview *review = _reviews[linkId];
-        LinkRecord *link = [self link:utf8(linkId)];
-        if (!review || !link) continue;
-        link->skipped = review->_fingerprint;
-        [self setLink:*link state:PlorgLinkStateWaiting sentence:@"Skipped until one of the playlists changes."];
+- (void)skip:(const std::string &)linkId {
+    const auto review = _reviews.find(linkId);
+    LinkRecord *link = [self link:linkId];
+    if (review != _reviews.end() && link) {
+        link->skipped = review->second->fingerprint;
+        [self setLink:*link state:LinkState::Waiting sentence:@"Skipped until one of the playlists changes."];
     }
     if (!_active) return;
     [self save];
@@ -1613,6 +1423,63 @@ static std::string firstSyncFor(PlorgLinkStart start) {
 }
 
 @end
+
+#pragma mark - For the dialogs
+
+namespace {
+
+struct ServiceLinks final : PlaylistLinks {
+    static PlorgLinkService *service() { return [PlorgLinkService shared]; }
+
+    bool active() override { return service().active; }
+    WhyNot problem() override { return jl::optStr(service().problem); }
+    std::vector<LinkInfo> links() override { return [service() links]; }
+    LinkLines waitingLines(const std::string &linkId) override { return [service() waitingLinesForLink:linkId]; }
+
+    std::vector<LinkReviewPtr> reviews() override { return [service() reviews]; }
+    void apply(std::vector<LinkChoice> choices, std::function<void(const std::vector<LinkResult> &)> done) override {
+        [service() apply:std::move(choices) completion:^(const LinkResults &results) { done(results); }];
+    }
+    void skip(const std::string &linkId) override { [service() skip:linkId]; }
+    void checkNow() override { [service() checkNow]; }
+
+    void loadRemote(std::function<void(std::shared_ptr<const RemoteNode>, const std::optional<std::string> &)> done) override {
+        [service() loadTraktorTree:^(std::shared_ptr<const RemoteNode> root, NSString *problem) { done(std::move(root), jl::optStr(problem)); }];
+    }
+    WhyNot whyNotName(const std::string &name) override { return jl::optStr([service() problemWithTraktorName:nsString(name)]); }
+    WhyNot link(const std::string &playlistName, const RemoteNode &playlist, LinkStart start) override {
+        return jl::optStr([service() linkPlaylist:nsString(playlistName) toPlaylist:playlist start:start]);
+    }
+    WhyNot linkToNew(const std::string &playlistName, const std::string &name, const StringList &folder) override {
+        return jl::optStr([service() linkPlaylist:nsString(playlistName) toNewPlaylist:name inFolder:folder]);
+    }
+    WhyNot relink(const std::string &linkId, const RemoteNode &playlist, LinkStart start) override {
+        return jl::optStr([service() relink:linkId playlist:playlist start:start]);
+    }
+    void unlink(const std::string &linkId) override { [service() unlink:linkId]; }
+    void import(const RemoteNode &playlist, const StringList &folder, bool linked,
+                std::function<void(const std::optional<std::string> &, const std::string &)> done) override {
+        [service() importTraktorPlaylist:playlist toFolder:folder linked:linked completion:^(NSString *newName, NSString *message) {
+            done(jl::optStr(newName), jl::str(message));
+        }];
+    }
+
+    std::optional<std::vector<FolderRule>> savedRules() override {
+        std::vector<FolderRule> rules;
+        return [service() getSavedFolderRules:rules] ? std::optional(std::move(rules)) : std::nullopt;
+    }
+    void saveRules(const std::vector<FolderRule> &rules) override { [service() saveFolderRules:rules]; }
+    void suggestRules(std::function<void(const std::vector<FolderRule> &, const std::optional<std::string> &)> done) override {
+        [service() suggestFolderRules:^(std::vector<FolderRule> rules, NSString *problem) { done(rules, jl::optStr(problem)); }];
+    }
+};
+
+} // namespace
+
+PlaylistLinks &playlistLinks() {
+    static ServiceLinks links;
+    return links;
+}
 
 #pragma mark - foobar2000's callbacks
 

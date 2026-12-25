@@ -9,14 +9,15 @@
 
 #import <Cocoa/Cocoa.h>
 
+#include "plorg/OldOrganizer.h"
+
 NS_ASSUME_NONNULL_BEGIN
 
 @class PathMappingWindowController;
 
 @protocol PathMappingWindowDelegate <NSObject>
 - (void)pathMappingDidComplete:(PathMappingWindowController *)controller
-                      mappings:(NSDictionary<NSString *, NSString *> *)mappings
-                 defaultMapping:(NSString *)defaultMapping;
+                       mapping:(const jl::plorg::FolderMapping &)mapping;
 - (void)pathMappingDidCancel:(PathMappingWindowController *)controller;
 @end
 
@@ -25,8 +26,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, weak, nullable) id<PathMappingWindowDelegate> delegate;
 
 // Start scanning and show window
-- (void)beginScanningWithPlaylistsDir:(NSString *)playlistsDir
-                        themeFilePath:(NSString *)themeFilePath;
+- (void)beginScanningWithPlaylistsDir:(NSString *)playlistsDir;
 
 @end
 

@@ -23,7 +23,6 @@
 #include <atomic>
 #include <cerrno>
 #include <dirent.h>
-#include <pwd.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -48,13 +47,6 @@ std::string utf8(NSString *s) {
 
 std::string setting(const char *key) {
     return utf8(plorg_config::getConfigString(key, ""));
-}
-
-std::string homeDirectory() {
-    if (const struct passwd *pw = getpwuid(getuid())) {
-        if (pw->pw_dir && pw->pw_dir[0] == '/') return pw->pw_dir;
-    }
-    return utf8(NSHomeDirectory());
 }
 
 // What the work on the background queue needs of the settings.
@@ -174,12 +166,10 @@ struct Volumes {
         NSString *name = nil;
         [[NSURL fileURLWithPath:@"/"] getResourceValue:&name forKey:NSURLVolumeNameKey error:nil];
         boot = utf8(name);
-        for (NSDictionary<NSString *, NSString *> *volume in [PlorgMirrorStatusService connectedLocalVolumes]) {
-            const std::string uuid = utf8(volume[PlorgMirrorVolumeUUIDKey]);
-            const std::string path = utf8(volume[PlorgMirrorVolumeMountPathKey]);
-            if (uuid.empty() || path.empty()) continue;
-            names[uuid] = utf8(volume[PlorgMirrorVolumeNameKey]);
-            paths[uuid] = path;
+        for (const MirrorVolume &volume : localVolumes()) {
+            if (volume.uuid.empty() || volume.mountPath.empty()) continue;
+            names[volume.uuid] = volume.name;
+            paths[volume.uuid] = volume.mountPath;
         }
     }
 };
@@ -475,36 +465,41 @@ struct TraktorSessionData {
 
 #pragma mark - The tree
 
-static PlorgRemoteNode *treeNode(const NmlDocument &doc, int index, NSArray<NSString *> *path) {
+static RemoteNode treeNode(const NmlDocument &doc, int index, const std::vector<std::string> &path) {
     const NmlNode &node = doc.nodes()[(size_t)index];
-    NSString *name = nsString(node.name);
+    RemoteNode out;
+    out.name = node.name;
+    out.path = path;
     if (!node.folder) {
         std::string why;
-        NSString *problem = doc.playlistEditable(index, why) ? nil : nsString(why);
-        return [PlorgRemoteNode playlistNamed:name path:path remoteId:nsString(node.uuid) trackCount:node.entryCount
-                                      problem:problem];
+        out.remoteId = node.uuid;
+        out.trackCount = node.entryCount;
+        if (!doc.playlistEditable(index, why)) out.problem = why;
+        return out;
     }
-    const BOOL root = index == 0;
-    NSArray<NSString *> *inside = root ? @[] : [path arrayByAddingObject:name];
-    NSMutableArray<PlorgRemoteNode *> *children = [NSMutableArray array];
+    const bool root = index == 0;
+    std::vector<std::string> inside = path;
+    if (root) out.name = "Traktor";
+    else inside.push_back(node.name);
+    out.isFolder = true;
     for (int child : node.children) {
         // Traktor's own lists, which it does not show among the playlists.
         const std::string &childName = doc.nodes()[(size_t)child].name;
         if (root && (childName == "_LOOPS" || childName == "_RECORDINGS")) continue;
-        [children addObject:treeNode(doc, child, inside)];
+        out.children.push_back(treeNode(doc, child, inside));
     }
-    return [PlorgRemoteNode folderNamed:root ? @"Traktor" : name path:path children:children];
+    return out;
 }
 
-- (void)loadTree:(void (^)(PlorgRemoteNode *, NSString *))completion {
+- (void)loadTree:(void (^)(std::shared_ptr<const RemoteNode>, NSString *))completion {
     const Settings settings = currentSettings();
     dispatch_async(_queue, ^{
-        PlorgRemoteNode *root = nil;
+        std::shared_ptr<const RemoteNode> root;
         NSString *problem = nil;
         @autoreleasepool {
             std::string stamp, err;
             std::unique_ptr<NmlDocument> doc = [self readCollection:collectionPath(settings) stamp:stamp error:err];
-            if (doc) root = treeNode(*doc, 0, @[]);
+            if (doc) root = std::make_shared<const RemoteNode>(treeNode(*doc, 0, {}));
             else problem = nsString(err);
         }
         dispatch_async(dispatch_get_main_queue(), ^{

@@ -158,15 +158,9 @@ struct Panel {
     TreeDrag drag;
 };
 
-LinkedPlaylist linkedPlaylist(PlorgLinkInfo *link) {
-    static_assert(static_cast<int>(LinkState::Suggested) == PlorgLinkStateSuggested);
-    static_assert(static_cast<int>(LinkState::Broken) == PlorgLinkStateBroken);
-    return {static_cast<LinkState>(link.state), jl::str(link.remoteName), jl::str(link.remotePath), jl::str(link.sentence)};
-}
-
 std::map<std::string, LinkedPlaylist> currentLinks() {
     std::map<std::string, LinkedPlaylist> out;
-    for (PlorgLinkInfo *link in [PlorgLinkService shared].links) out.insert_or_assign(jl::str(link.playlistName), linkedPlaylist(link));
+    for (const LinkInfo &link : [[PlorgLinkService shared] links]) out.insert_or_assign(link.playlistName, link);
     return out;
 }
 
@@ -586,7 +580,7 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
         state.linksWork = service.active;
         state.problem = jl::optStr(service.problem);
         if (state.clicked == Clicked::Playlist) {
-            if (PlorgLinkInfo *link = [self menuLink]) state.link = linkedPlaylist(link);
+            if (const auto link = [self menuLink]) state.link = *link;
             if (state.linksWork) state.whyNotLinkable = jl::optStr([service whyNotLinkable:[self.treeModel foobarNameForNode:node] ?: @""]);
         }
     }
@@ -616,7 +610,10 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
         case OrganizerCommand::Rename: return [self startEditingNode:[self clickedNode]];
         case OrganizerCommand::Delete: return [self deleteSelection];
         case OrganizerCommand::LinkToTraktor: return [self linkToTraktor];
-        case OrganizerCommand::ReviewLink: return [PlorgLinkReviewController showForLink:[self menuLink].linkId];
+        case OrganizerCommand::ReviewLink: {
+            const auto link = [self menuLink];
+            return [PlorgLinkReviewController showForLink:link ? jl::ns(link->id) : nil];
+        }
         case OrganizerCommand::Unlink: return [self unlinkFromTraktor];
         case OrganizerCommand::SortAscending: return [self sortAscending:YES];
         case OrganizerCommand::SortDescending: return [self sortAscending:NO];
@@ -636,9 +633,9 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
 #pragma mark - Playlist Links
 
 // The link of the playlist the context menu is for
-- (PlorgLinkInfo *)menuLink {
+- (std::optional<LinkInfo>)menuLink {
     TreeNode *node = _menuNode;
-    if (!node || node.isFolder) return nil;
+    if (!node || node.isFolder) return std::nullopt;
     return [[PlorgLinkService shared] linkForPlaylist:[self.treeModel foobarNameForNode:node] ?: @""];
 }
 
@@ -647,17 +644,18 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
     if (!node || node.isFolder || !self.view.window) return;
     NSString *name = [self.treeModel foobarNameForNode:node];
     if (!name) return;
-    [PlorgLinkPickerController linkPlaylist:name title:PlorgNameText(leafName(*nodeOf(node))) relinking:[self menuLink].linkId
+    const auto link = [self menuLink];
+    [PlorgLinkPickerController linkPlaylist:name title:PlorgNameText(leafName(*nodeOf(node))) relinking:link ? jl::ns(link->id) : nil
                                    inWindow:self.view.window];
 }
 
 - (void)unlinkFromTraktor {
-    PlorgLinkInfo *link = [self menuLink];
+    const auto link = [self menuLink];
     TreeNode *node = _menuNode;
     if (!link || !node || !self.view.window) return;
-    NSString *linkId = link.linkId;
+    const std::string linkId = link->id;
     [jl::alertFor(unlinkQuestion(*nodeOf(node))) beginSheetModalForWindow:self.view.window completionHandler:^(NSModalResponse response) {
-        if (response == NSAlertFirstButtonReturn) [[PlorgLinkService shared] unlink:linkId];
+        if (response == NSAlertFirstButtonReturn) playlistLinks().unlink(linkId);
     }];
 }
 
@@ -1389,18 +1387,14 @@ TreeDrag::Payload payloadOf(NSPasteboard *pasteboard) {
         // Show path mapping window
         strongSelf.pathMappingController = [[PathMappingWindowController alloc] init];
         strongSelf.pathMappingController.delegate = strongSelf;
-        [strongSelf.pathMappingController beginScanningWithPlaylistsDir:playlistsDir
-                                                          themeFilePath:[openPanel.URL path]];
+        [strongSelf.pathMappingController beginScanningWithPlaylistsDir:playlistsDir];
     }];
 }
 
 #pragma mark - PathMappingWindowDelegate
 
 - (void)pathMappingDidComplete:(PathMappingWindowController *)controller
-                      mappings:(NSDictionary<NSString *, NSString *> *)mappings
-                 defaultMapping:(NSString *)defaultMapping {
-    FolderMapping mapping{{}, jl::str(defaultMapping)};
-    for (NSString *share in mappings) mapping.folders.emplace(jl::str(share), jl::str(mappings[share]));
+                       mapping:(const FolderMapping &)mapping {
     [self whileImporting:^{
         self.panel.imports.importOldOrganizer(jl::str(self.pendingThemePath), jl::str(self.pendingPlaylistsDir), mapping,
                                               nodeOf(self.pendingTargetFolder).get());

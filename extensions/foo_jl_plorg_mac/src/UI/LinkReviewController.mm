@@ -7,24 +7,20 @@
 
 #import "LinkReviewController.h"
 
-#import "../Core/PlorgPathCodec.h"
 #import "../Integration/LinkService.h"
 
-using plorg_link::LinkMode;
-using plorg_link::LinkOrder;
-typedef plorg_link::LinkRow::Kind RowKind;
+#include "Bridge.h"
+#include "plorg/LinkReviewModel.h"
+
+#include <algorithm>
+#include <optional>
+
+using namespace jl::plorg;
+using RowKind = LinkRow::Kind;
 
 namespace {
 
 const CGFloat kMargin = 14;
-
-NSString *shortName(NSString *playlistName) {
-    return [PlorgPathCodec splitEncodedName:playlistName].lastObject ?: playlistName;
-}
-
-NSString *longName(NSString *playlistName) {
-    return [[PlorgPathCodec splitEncodedName:playlistName] componentsJoinedByString:@" / "];
-}
 
 NSTextField *smallText(NSTextField *field) {
     field.font = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
@@ -62,89 +58,6 @@ NSStackView *horizontal(NSArray<NSView *> *views) {
 }
 
 } // namespace
-
-#pragma mark - One link in the window
-
-@interface PlorgReviewItem : NSObject
-@property (nonatomic, copy) NSString *linkId;
-@property (nonatomic, strong) PlorgLinkInfo *link;
-@property (nonatomic, strong, readonly) PlorgLinkReview *review;  // nil = nothing to decide
-// The user's
-@property (nonatomic, assign) BOOL ticked;
-@property (nonatomic, assign) LinkMode mode;
-@property (nonatomic, assign) LinkOrder order;  // with an order conflict
-// Of the last update
-@property (nonatomic, assign) BOOL updating;
-@property (nonatomic, strong) PlorgLinkResult *result;
-
-- (void)takeReview:(PlorgLinkReview *)review;
-- (PlorgLinkPreview *)preview;
-- (PlorgLinkChoice *)choice;
-// What there is to say besides the changes; nil = nothing.
-- (nullable NSString *)message;
-@end
-
-@implementation PlorgReviewItem {
-    PlorgLinkPreview *_preview;
-}
-
-- (void)setMode:(LinkMode)mode {
-    _mode = mode;
-    [self decisionChanged];
-}
-
-- (void)setOrder:(LinkOrder)order {
-    _order = order;
-    [self decisionChanged];
-}
-
-// Much to be removed is something the user has to agree to.
-- (void)decisionChanged {
-    NSString *warning = _preview.removalWarning;
-    _preview = nil;
-    NSString *now = self.preview.removalWarning;
-    if (now && ![now isEqualToString:warning]) _ticked = NO;
-}
-
-- (void)takeReview:(PlorgLinkReview *)review {
-    if (review == _review) return;
-    const BOOL first = _review == nil;
-    _review = review;
-    if (!review) {
-        _preview = nil;
-        return;
-    }
-    if (_result.outcome == PlorgLinkOutcomeDone || _result.outcome == PlorgLinkOutcomeLater) _result = nil;
-    if (!first) {
-        [self decisionChanged];
-        return;
-    }
-    _mode = review.suggestedMode;
-    _order = LinkOrder::Remote;
-    _preview = nil;
-    _ticked = self.preview.removalWarning == nil;
-}
-
-- (PlorgLinkPreview *)preview {
-    if (_preview || !_review) return _preview;
-    _preview = [_review previewForMode:_mode order:LinkOrder::Auto];
-    if (_preview.orderConflict) _preview = [_review previewForMode:_mode order:_order];
-    return _preview;
-}
-
-- (PlorgLinkChoice *)choice {
-    return [PlorgLinkChoice choiceWithReview:_review mode:_mode
-                                       order:self.preview.orderConflict ? _order : LinkOrder::Auto];
-}
-
-- (NSString *)message {
-    if (_updating) return @"Updating...";
-    if (!_result) return _review ? nil : _link.sentence;
-    if (_result.message.length > 0) return _result.message;
-    return _result.outcome == PlorgLinkOutcomeDone ? @"Updated." : _link.sentence;
-}
-
-@end
 
 #pragma mark - The list of links
 
@@ -219,11 +132,10 @@ NSStackView *horizontal(NSArray<NSView *> *views) {
 @end
 
 @implementation PlorgLinkReviewController {
-    NSMutableArray<PlorgReviewItem *> *_items;
-    NSString *_wantedLink;           // shown although there may be nothing to decide
-    NSString *_shownLink;            // on the right
-    NSArray<PlorgLinkRow *> *_rows;  // there
-    BOOL _busy, _reloading;
+    std::optional<LinkReviewModel> _model;
+    LinkLines _lines;  // on the right
+    std::string _remoteName;
+    BOOL _reloading;
 
     NSSplitView *_split;
     PlorgReviewListView *_list;
@@ -275,8 +187,9 @@ NSStackView *horizontal(NSArray<NSView *> *views) {
     window.contentMinSize = NSMakeSize(640, 340);
     window.releasedWhenClosed = NO;
     if ((self = [super initWithWindow:window])) {
-        _items = [NSMutableArray array];
-        _rows = @[];
+        __weak PlorgLinkReviewController *weakSelf = self;
+        _model.emplace(playlistLinks(), [weakSelf] { [weakSelf show]; });
+        _lines = std::make_shared<const std::vector<LinkLine>>();
         window.delegate = self;
         [self buildWindow];
         [window center];
@@ -288,20 +201,12 @@ NSStackView *horizontal(NSArray<NSView *> *views) {
 }
 
 - (void)prepare:(NSString *)linkId {
-    if (linkId) _wantedLink = [linkId copy];
-    const BOOL wasOpen = self.window.visible;
-    [self takeReviews];
-    if (linkId) [self selectLink:linkId];
-    if (linkId || !wasOpen) [[PlorgLinkService shared] checkNow];
+    _model->open(jl::optStr(linkId), self.window.visible);
 }
 
 - (void)windowWillClose:(NSNotification *)notification {
     (void)notification;
-    _wantedLink = nil;
-    [_items removeObjectsAtIndexes:[_items indexesOfObjectsPassingTest:^BOOL(PlorgReviewItem *item, NSUInteger, BOOL *) {
-        return !item.updating;
-    }]];
-    [self show];
+    _model->closed();
 }
 
 #pragma mark Building
@@ -485,167 +390,82 @@ NSStackView *horizontal(NSArray<NSView *> *views) {
 
 - (void)linksChanged:(NSNotification *)notification {
     (void)notification;
-    if (self.window.visible || self.window.miniaturized || _busy) [self takeReviews];
-}
-
-// The links' present reviews, without losing what the user chose.
-- (void)takeReviews {
-    PlorgLinkService *service = [PlorgLinkService shared];
-    if (!service.active) {  // what was asked of it gets no answer any more
-        _busy = NO;
-        [_items removeAllObjects];
-        [self show];
-        return;
-    }
-    NSMutableDictionary<NSString *, PlorgLinkReview *> *reviews = [NSMutableDictionary dictionary];
-    for (PlorgLinkReview *review in service.reviews) reviews[review.linkId] = review;
-    NSMutableDictionary<NSString *, PlorgReviewItem *> *known = [NSMutableDictionary dictionary];
-    for (PlorgReviewItem *item in _items) known[item.linkId] = item;
-    NSMutableDictionary<NSString *, PlorgLinkInfo *> *links = [NSMutableDictionary dictionary];
-
-    for (PlorgLinkInfo *link in service.links) {
-        links[link.linkId] = link;
-        PlorgReviewItem *item = known[link.linkId];
-        PlorgLinkReview *review = reviews[link.linkId];
-        if (!item && (review || [link.linkId isEqualToString:_wantedLink])) {
-            item = [[PlorgReviewItem alloc] init];
-            item.linkId = link.linkId;
-            [_items addObject:item];
-        }
-        item.link = link;
-        // What is being updated keeps showing what that is.
-        if (review || !item.updating) [item takeReview:review];
-    }
-    NSString *wanted = _wantedLink;
-    [_items removeObjectsAtIndexes:[_items indexesOfObjectsPassingTest:^BOOL(PlorgReviewItem *item, NSUInteger, BOOL *) {
-        if (!links[item.linkId]) return YES;
-        return !item.review && !item.updating && !item.result && ![item.linkId isEqualToString:wanted];
-    }]];
-    [self show];
-}
-
-- (PlorgReviewItem *)selected {
-    const NSInteger row = _list.selectedRow;
-    return row >= 0 && row < (NSInteger)_items.count ? _items[(NSUInteger)row] : nil;
-}
-
-- (void)selectLink:(NSString *)linkId {
-    for (NSUInteger row = 0; row < _items.count; row++) {
-        if (![_items[row].linkId isEqualToString:linkId]) continue;
-        [_list selectRowIndexes:[NSIndexSet indexSetWithIndex:row] byExtendingSelection:NO];
-        [_list scrollRowToVisible:(NSInteger)row];
-    }
-}
-
-- (NSString *)whyNothing {
-    PlorgLinkService *service = [PlorgLinkService shared];
-    if (service.problem) return service.problem;
-    if (!service.active) return @"Linking with Traktor is off in the preferences.";
-    if (service.links.count == 0) return @"No playlist is linked.";
-    for (PlorgLinkInfo *link in service.links) {
-        if (link.state == PlorgLinkStateNotChecked) return @"The playlists are being compared...";
-    }
-    return @"There is nothing to update.";
+    _model->linksChanged(self.window.visible || self.window.miniaturized);
 }
 
 - (void)show {
-    NSString *selected = _shownLink;
+    const auto selected = _model->selected();
     _reloading = YES;
     [_list reloadData];
-    if (selected) [self selectLink:selected];
-    if (_list.selectedRow < 0 && _items.count > 0) {
-        [_list selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+    if (selected) {
+        [_list selectRowIndexes:[NSIndexSet indexSetWithIndex:*selected] byExtendingSelection:NO];
+        [_list scrollRowToVisible:(NSInteger)*selected];
     }
     _reloading = NO;
 
-    _split.hidden = _items.count == 0;
-    _nothing.hidden = _items.count > 0;
-    if (_items.count == 0) _nothing.stringValue = [self whyNothing];
-    if (_busy) [_spinner startAnimation:nil];
+    const BOOL nothing = _model->count() == 0;
+    _split.hidden = nothing;
+    _nothing.hidden = !nothing;
+    if (nothing) _nothing.stringValue = jl::ns(_model->whyNothing());
+    if (_model->busy()) [_spinner startAnimation:nil];
     else [_spinner stopAnimation:nil];
     [self showDetails];
     [self showButtons];
 }
 
 - (void)showButtons {
-    BOOL open = NO, ticked = NO;
-    for (PlorgReviewItem *item in _items) {
-        if (!item.review || item.updating) continue;
-        open = YES;
-        if (item.ticked) ticked = YES;
-    }
-    PlorgReviewItem *selected = [self selected];
-    _skip.enabled = selected.review && !selected.updating;
-    _update.enabled = ticked && !_busy;
-    _later.title = open ? @"Later" : @"Close";
+    const LinkReviewModel::Buttons buttons = _model->buttons();
+    _skip.enabled = buttons.skip;
+    _update.enabled = buttons.update;
+    _later.title = jl::ns(buttons.later);
 }
 
-- (void)fill:(NSPopUpButton *)popup titles:(NSArray<NSString *> *)titles tags:(NSArray<NSNumber *> *)tags selected:(NSInteger)tag {
+template <typename Value>
+static void fill(NSPopUpButton *popup, const std::vector<std::pair<Value, std::string>> &choices, Value selected) {
+    NSMutableArray<NSString *> *titles = [NSMutableArray array];
+    for (const auto &choice : choices) [titles addObject:jl::ns(choice.second)];
     if (![popup.itemTitles isEqualToArray:titles]) {
         [popup removeAllItems];
         [popup addItemsWithTitles:titles];
-        for (NSUInteger i = 0; i < titles.count; i++) popup.itemArray[i].tag = tags[i].integerValue;
+        for (size_t i = 0; i < choices.size(); i++) popup.itemArray[i].tag = (NSInteger)choices[i].first;
     }
-    [popup selectItemWithTag:tag];
+    [popup selectItemWithTag:(NSInteger)selected];
 }
 
 - (void)showDetails {
-    PlorgReviewItem *item = [self selected];
-    _shownLink = item.linkId;
-    PlorgLinkReview *review = item.review;
-    PlorgLinkPreview *preview = [item preview];
-    NSString *remote = item.link.remoteName ?: @"";
+    const LinkReviewModel::Details details = _model->details();
+    _name.stringValue = jl::ns(details.name);
+    _path.stringValue = jl::ns(details.path);
+    _remoteName = details.remoteName;
+    _notes.stringValue = jl::ns(details.notes);
+    _notes.hidden = details.notes.empty();
+    _warningText.stringValue = jl::ns(details.warning.value_or(""));
+    _warning.hidden = !details.warning;
 
-    _name.stringValue = longName(item.link.playlistName ?: @"");
-    _path.stringValue = [NSString stringWithFormat:@"%@: %@", remote, item.link.remotePath ?: @""];
-    NSMutableArray<NSString *> *notes = [NSMutableArray array];
-    if (item.message) [notes addObject:item.message];
-    if (!item.updating) [notes addObjectsFromArray:review.notes ?: @[]];
-    _notes.stringValue = [notes componentsJoinedByString:@" "];
-    _notes.hidden = notes.count == 0;
-    _warningText.stringValue = preview.removalWarning ?: @"";
-    _warning.hidden = preview.removalWarning == nil;
+    _decision.hidden = !details.undecided;
+    fill(_mode, details.modes, details.mode);
+    fill(_order, details.orders, details.order);
+    _mode.enabled = _order.enabled = details.canDecide;
+    _orderChoice.hidden = !details.askOrder;
 
-    _decision.hidden = review == nil;
-    [self fill:_mode
-        titles:@[@"Merge", [NSString stringWithFormat:@"Take %@'s", remote], @"Take foobar2000's"]
-          tags:@[@((NSInteger)LinkMode::Merge), @((NSInteger)LinkMode::TakeRemote), @((NSInteger)LinkMode::TakeHub)]
-      selected:(NSInteger)item.mode];
-    [self fill:_order
-        titles:@[[remote stringByAppendingString:@"'s"], @"foobar2000's"]
-          tags:@[@((NSInteger)LinkOrder::Remote), @((NSInteger)LinkOrder::Hub)]
-      selected:(NSInteger)item.order];
-    _mode.enabled = _order.enabled = !item.updating;
-    _orderChoice.hidden = !preview.orderConflict;
-
-    NSArray<PlorgLinkRow *> *rows = @[];
-    if (preview) rows = preview.rows;
-    else if (item) rows = [[PlorgLinkService shared] waitingRowsForLink:item.linkId];
-    _noRows.hidden = rows.count > 0 || !preview;
-    _table.usesAlternatingRowBackgroundColors = rows.count > 0;
-    if (rows == _rows) return;
-    _rows = rows;
-    BOOL reasons = NO;
-    for (PlorgLinkRow *row in rows) {
-        if (row.reason.length == 0) continue;
-        reasons = YES;
-        break;
-    }
+    _noRows.hidden = !details.noChanges;
+    _table.usesAlternatingRowBackgroundColors = !details.lines->empty();
+    if (details.lines == _lines) return;
+    _lines = details.lines;
     NSTableColumn *reason = [_table tableColumnWithIdentifier:@"reason"];
-    if (reason.hidden == reasons) {
-        reason.hidden = !reasons;
+    if (reason.hidden == details.reasons) {
+        reason.hidden = !details.reasons;
         [_table sizeToFit];
     }
     [_table reloadData];
-    if (rows.count > 0) [_table scrollRowToVisible:0];
+    if (!_lines->empty()) [_table scrollRowToVisible:0];
 }
 
 #pragma mark Deciding
 
-- (void)showItem:(PlorgReviewItem *)item {
-    const NSUInteger row = [_items indexOfObjectIdenticalTo:item];
-    if (row != NSNotFound) {
-        [_list reloadDataForRowIndexes:[NSIndexSet indexSetWithIndex:row] columnIndexes:[NSIndexSet indexSetWithIndex:0]];
+- (void)showSelected {
+    if (const auto row = _model->selected()) {
+        [_list reloadDataForRowIndexes:[NSIndexSet indexSetWithIndex:*row] columnIndexes:[NSIndexSet indexSetWithIndex:0]];
     }
     [self showDetails];
     [self showButtons];
@@ -653,39 +473,30 @@ NSStackView *horizontal(NSArray<NSView *> *views) {
 
 - (void)ticked:(NSButton *)tick {
     const NSInteger row = [_list rowForView:tick];
-    if (row < 0 || row >= (NSInteger)_items.count) return;
-    _items[(NSUInteger)row].ticked = tick.state == NSControlStateValueOn;
+    if (row < 0) return;
+    _model->setTicked((size_t)row, tick.state == NSControlStateValueOn);
     [self showButtons];
 }
 
 - (void)tickSelected {
-    PlorgReviewItem *item = [self selected];
-    if (!item.review || item.updating) return;
-    item.ticked = !item.ticked;
-    [self showItem:item];
+    if (_model->toggleSelected()) [self showSelected];
 }
 
 - (void)modeChanged:(id)sender {
     (void)sender;
-    PlorgReviewItem *item = [self selected];
-    item.mode = (LinkMode)_mode.selectedTag;
-    [self showItem:item];
+    _model->setMode((LinkMode)_mode.selectedTag);
+    [self showSelected];
 }
 
 - (void)orderChanged:(id)sender {
     (void)sender;
-    PlorgReviewItem *item = [self selected];
-    item.order = (LinkOrder)_order.selectedTag;
-    [self showItem:item];
+    _model->setOrder((LinkOrder)_order.selectedTag);
+    [self showSelected];
 }
 
 - (void)skip:(id)sender {
     (void)sender;
-    PlorgReviewItem *item = [self selected];
-    if (!item.review || item.updating) return;
-    item.result = nil;
-    if ([item.linkId isEqualToString:_wantedLink]) _wantedLink = nil;
-    [[PlorgLinkService shared] skip:@[item.linkId]];
+    _model->skip();
 }
 
 - (void)later:(id)sender {
@@ -695,55 +506,28 @@ NSStackView *horizontal(NSArray<NSView *> *views) {
 
 - (void)update:(id)sender {
     (void)sender;
-    if (_busy) return;
-    NSMutableArray<PlorgLinkChoice *> *choices = [NSMutableArray array];
-    for (PlorgReviewItem *item in _items) {
-        if (!item.review || !item.ticked) continue;
-        [choices addObject:item.choice];
-        item.updating = YES;
-        item.result = nil;
-    }
-    if (choices.count == 0) return;
-    _busy = YES;
-    [self show];
-    __weak PlorgLinkReviewController *weakSelf = self;
-    [[PlorgLinkService shared] apply:choices completion:^(NSArray<PlorgLinkResult *> *results) {
-        [weakSelf updated:results];
-    }];
-}
-
-- (void)updated:(NSArray<PlorgLinkResult *> *)results {
-    _busy = NO;
-    for (PlorgReviewItem *item in _items) {
-        item.updating = NO;
-        for (PlorgLinkResult *result in results) {
-            if (![result.linkId isEqualToString:item.linkId]) continue;
-            item.result = result;
-            // What the user agreed to is not what there is now.
-            if (result.outcome == PlorgLinkOutcomeChanged) item.ticked = NO;
-        }
-    }
-    [self takeReviews];
+    _model->update();
 }
 
 #pragma mark Tables
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)table {
-    return (NSInteger)(table == _list ? _items.count : _rows.count);
+    return (NSInteger)(table == _list ? _model->count() : _lines->size());
 }
 
 - (void)tableViewSelectionDidChange:(NSNotification *)notification {
-    if (notification.object != _list || _reloading) return;
+    if (notification.object != _list || _reloading || _list.selectedRow < 0) return;
+    _model->select((size_t)_list.selectedRow);
     [self showDetails];
     [self showButtons];
 }
 
 - (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
-    return table == _list ? [self cellForItem:_items[(NSUInteger)row]]
-                          : [self cellForRow:_rows[(NSUInteger)row] column:column.identifier];
+    return table == _list ? [self cellForItem:_model->row((size_t)row)]
+                          : [self cellForLine:(*_lines)[(size_t)row] column:column.identifier];
 }
 
-- (NSView *)cellForItem:(PlorgReviewItem *)item {
+- (NSView *)cellForItem:(const LinkReviewModel::Row &)row {
     PlorgReviewListCell *cell = [_list makeViewWithIdentifier:@"link" owner:nil];
     if (!cell) {
         cell = [[PlorgReviewListCell alloc] initWithFrame:NSZeroRect];
@@ -751,33 +535,28 @@ NSStackView *horizontal(NSArray<NSView *> *views) {
         cell.tick.target = self;
         cell.tick.action = @selector(ticked:);
     }
-    NSString *name = shortName(item.link.playlistName);
-    NSString *message = item.message;
-    cell.textField.stringValue = name;
-    cell.detail.stringValue = message ?: item.preview.summary ?: @"";
-    cell.toolTip = [NSString stringWithFormat:@"%@\n%@", longName(item.link.playlistName), cell.detail.stringValue];
-    cell.tick.hidden = !item.review || item.updating;
-    cell.tick.state = item.ticked ? NSControlStateValueOn : NSControlStateValueOff;
-    cell.tick.accessibilityLabel = [@"Update " stringByAppendingString:name];
+    cell.textField.stringValue = jl::ns(row.name);
+    cell.detail.stringValue = jl::ns(row.detail);
+    cell.toolTip = jl::ns(row.toolTip);
+    cell.tick.hidden = !row.canTick;
+    cell.tick.state = row.ticked ? NSControlStateValueOn : NSControlStateValueOff;
+    cell.tick.accessibilityLabel = jl::ns(row.tickLabel);
 
     NSString *symbol = nil;
     NSColor *color = [NSColor secondaryLabelColor];
-    if (item.review || item.updating || !item.result) {
-        if (!item.review && !item.updating) symbol = @"link";
-    } else {
-        switch (item.result.outcome) {
-            case PlorgLinkOutcomeDone: symbol = @"checkmark.circle.fill"; color = [NSColor systemGreenColor]; break;
-            case PlorgLinkOutcomeLater: symbol = @"clock"; break;
-            case PlorgLinkOutcomeChanged:
-            case PlorgLinkOutcomeFailed: symbol = @"exclamationmark.triangle.fill"; color = [NSColor systemOrangeColor]; break;
-        }
+    switch (row.icon) {
+        case LinkReviewModel::Icon::None: break;
+        case LinkReviewModel::Icon::Link: symbol = @"link"; break;
+        case LinkReviewModel::Icon::Done: symbol = @"checkmark.circle.fill"; color = [NSColor systemGreenColor]; break;
+        case LinkReviewModel::Icon::Clock: symbol = @"clock"; break;
+        case LinkReviewModel::Icon::Warning: symbol = @"exclamationmark.triangle.fill"; color = [NSColor systemOrangeColor]; break;
     }
     cell.imageView.image = symbol ? [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:@""] : nil;
     cell.iconColor = color;
     return cell;
 }
 
-- (NSView *)cellForRow:(PlorgLinkRow *)row column:(NSString *)column {
+- (NSView *)cellForLine:(const LinkLine &)line column:(NSString *)column {
     const BOOL isKind = [column isEqualToString:@"kind"];
     NSTableCellView *cell = [_table makeViewWithIdentifier:isKind ? @"kind" : @"text" owner:nil];
     if (!cell) {
@@ -805,25 +584,26 @@ NSStackView *horizontal(NSArray<NSView *> *views) {
             [text.centerYAnchor constraintEqualToAnchor:cell.centerYAnchor],
         ]];
     }
-    NSColor *color = row.kind == RowKind::Waiting ? [NSColor secondaryLabelColor] : [NSColor labelColor];
-    NSString *text;
+    NSColor *color = line.kind == RowKind::Waiting ? [NSColor secondaryLabelColor] : [NSColor labelColor];
+    std::string_view text;
     if (isKind) {
         NSString *symbol;
         NSColor *tint;
-        switch (row.kind) {
-            case RowKind::Added: text = @"Added"; symbol = @"plus.circle.fill"; tint = [NSColor systemGreenColor]; break;
-            case RowKind::Removed: text = @"Removed"; symbol = @"minus.circle.fill"; tint = [NSColor systemRedColor]; break;
-            case RowKind::Moved: text = @"New order"; symbol = @"arrow.up.arrow.down.circle.fill"; tint = [NSColor systemBlueColor]; break;
-            case RowKind::Waiting: text = @"Waiting"; symbol = @"clock"; tint = [NSColor secondaryLabelColor]; break;
+        switch (line.kind) {
+            case RowKind::Added: symbol = @"plus.circle.fill"; tint = [NSColor systemGreenColor]; break;
+            case RowKind::Removed: symbol = @"minus.circle.fill"; tint = [NSColor systemRedColor]; break;
+            case RowKind::Moved: symbol = @"arrow.up.arrow.down.circle.fill"; tint = [NSColor systemBlueColor]; break;
+            case RowKind::Waiting: symbol = @"clock"; tint = [NSColor secondaryLabelColor]; break;
         }
+        text = kindText(line.kind);
         cell.imageView.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:@""];
         cell.imageView.contentTintColor = tint;
     } else if ([column isEqualToString:@"side"]) {
-        text = row.inFoobar ? @"foobar2000" : [self selected].link.remoteName;
+        text = line.inFoobar ? std::string_view("foobar2000") : std::string_view(_remoteName);
     } else {
-        text = [column isEqualToString:@"track"] ? row.text : row.reason;
+        text = [column isEqualToString:@"track"] ? line.text : line.reason;
     }
-    cell.textField.stringValue = text ?: @"";
+    cell.textField.stringValue = jl::ns(text);
     cell.textField.textColor = color;
     return cell;
 }

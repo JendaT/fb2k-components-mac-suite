@@ -14,19 +14,18 @@
 #import <Foundation/Foundation.h>
 
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "PlorgCore.h"
+#include "common/Base.h"
+#include "plorg/MirrorController.h"
 #include "plorg/MirrorIndex.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
 // Posted on the main thread whenever statusText may have changed.
 extern NSNotificationName const PlorgMirrorStatusChangedNotification;
-
-// Keys of the +connectedLocalVolumes dictionaries.
-extern NSString * const PlorgMirrorVolumeUUIDKey;       // uppercase
-extern NSString * const PlorgMirrorVolumeNameKey;
-extern NSString * const PlorgMirrorVolumeMountPathKey;
 
 // Main thread only. The snapshot itself is read through
 // PlorgMirrorCurrentSnapshot() from any thread.
@@ -50,17 +49,15 @@ extern NSString * const PlorgMirrorVolumeMountPathKey;
 // Called on the main thread after every published snapshot.
 @property (nonatomic, copy, nullable) void (^snapshotPublishedHandler)(void);
 
-// Mounted local disks with a volume UUID, from the mount table (MNT_NOWAIT);
-// network mounts are skipped before anything queries them.
-+ (NSArray<NSDictionary<NSString *, NSString *> *> *)connectedLocalVolumes;
-
-// Settings validation shared with the preferences page.
-+ (BOOL)isValidShareFolderSetting:(NSString *)setting;          // "" counts as valid (not set)
-+ (nullable NSString *)normalizedSubfolderSetting:(NSString *)setting;  // nil when refused
-
 @end
 
 NS_ASSUME_NONNULL_END
 
 // Current snapshot, any thread, never blocks on I/O. Null before start.
 std::shared_ptr<const plorg_mirror::MirrorSnapshot> PlorgMirrorCurrentSnapshot();
+
+// Mounted local disks with a volume UUID, from the mount table (MNT_NOWAIT);
+// network mounts are skipped before anything queries them.
+JL_HIDDEN std::vector<jl::plorg::MirrorVolume> localVolumes();
+
+JL_HIDDEN std::string homeDirectory();
