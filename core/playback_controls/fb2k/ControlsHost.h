@@ -1,5 +1,6 @@
 #pragma once
 #include "common/Services.h"
+#include "playback_controls/ArrangementStore.h"
 #include "playback_controls/PlayerUpdates.h"
 #include "playback_controls/VolumeMemory.h"
 
@@ -12,5 +13,6 @@ const Services& services();
 // What foobar2000's callbacks tell and the panels follow.
 PlayerUpdates& playerUpdates();
 VolumeMemory& volumeMemory();
+ArrangementStore& arrangements();                              // which all panels share
 
 JL_COMPONENT_END

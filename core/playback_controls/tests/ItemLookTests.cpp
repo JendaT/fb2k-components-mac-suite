@@ -8,7 +8,7 @@ using namespace jl::playback_controls;
 namespace {
 ControlsState playing() {
     ControlsState s;
-    s.playing = s.canSeek = true;
+    s.playing = s.canSeek = s.inPlaylist = true;
     s.headline.clear();
     return s;
 }
@@ -118,6 +118,19 @@ TEST(texts) {
     look = lookOf(text("%title%"), s);
     CHECK(!look.second);
     CHECK_EQ(look.tooltip, "Title");
+}
+
+TEST(aClickOnTheText) {
+    CHECK(!lookOf(text("%title%"), ControlsState()).enabled);  // nothing to go to
+    ControlsState s = playing();
+    s.texts = {{"%title%", "Title"}};
+    CHECK(lookOf(text("%title%"), s).enabled);
+    s.inPlaylist = false;
+    const ItemLook look = lookOf(text("%title%"), s);
+    CHECK(!look.enabled && !look.dimmed);
+    CHECK_EQ(look.tooltip, "Title\nThe playing track is in no playlist");
+    s.opening = true;                                          // it isn't known yet
+    CHECK_EQ(lookOf(text("%title%"), s).tooltip, "Title");
 }
 
 TEST(times) {

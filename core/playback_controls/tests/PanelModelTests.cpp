@@ -156,6 +156,60 @@ TEST(aChangeShowsAtOnce) {
     CHECK_EQ(one->arrangement().id, kClassicId);
 }
 
+TEST(anArrangementFromTheMenuShowsAtOnce) {
+    ModelSetup s;
+    const auto one = s.panel(), two = s.panel(), named = s.panel({{"instance_id", "controls-2"}}), bar = s.panel(kBar);
+    const auto choose = [&](const char* title) {
+        const ArrangementMenu menu = one->contextMenu();
+        for (const MenuItem& i : menu.items.at(0).children) {
+            if (i.title == title) one->useArrangement(menu.arrangements.at(static_cast<std::size_t>(i.id - MenuFirstArrangement)));
+        }
+    };
+    const auto checked = [&] {
+        std::string titles;
+        const ArrangementMenu menu = one->contextMenu();
+        for (const MenuItem& i : menu.items.at(0).children) if (i.checked) titles += i.title + ";";
+        return titles;
+    };
+    CHECK_EQ(checked(), "Classic;");
+    choose("Compact");
+    CHECK_EQ(s.take(), "arrangement;arrangement;");
+    CHECK_EQ(one->arrangement().id, kCompactId);
+    CHECK_EQ(two->arrangement().id, kCompactId);
+    CHECK_EQ(named->arrangement().id, kClassicId);
+    CHECK_EQ(checked(), "Compact;");
+    CHECK_EQ(s.panel()->arrangement().id, kCompactId);         // kept
+    one->useArrangement("gone");
+    CHECK_EQ(s.take(), "'The arrangement wasn't changed: no such arrangement';");
+    CHECK(bar->contextMenu().items.empty());
+    CHECK_EQ(one->separateLine(), "playback_controls instance_id=controls-3");
+}
+
+TEST(saveAsNew) {
+    ModelSetup s;
+    const auto panel = s.panel(), other = s.panel({{"instance_id", "a"}});
+    CHECK_EQ(panel->nameForNew(), "Classic 2");
+    CHECK(static_cast<bool>(panel->saveAsNew("  Mine ")));
+    CHECK_EQ(s.take(), "arrangement;");
+    CHECK_EQ(panel->arrangement().name, "Mine");
+    CHECK(sameContent(panel->arrangement(), *builtIn(kClassicId)));
+    CHECK_EQ(other->arrangement().id, kClassicId);
+    CHECK_EQ(panel->nameForNew(), "Mine 2");
+    CHECK(static_cast<bool>(panel->saveAsNew(" ")));
+    CHECK_EQ(panel->arrangement().name, "Mine 2");
+}
+
+TEST(aTrackInNoPlaylist) {
+    ModelSetup s;
+    const auto panel = s.panel(kBar);
+    plays(s, "A");
+    panel->refresh();
+    CHECK(!panel->look(itemOf(*panel, ItemType::Text)).enabled);
+    s.player->stateNow->inPlaylist = true;
+    panel->trackChanged();
+    CHECK(panel->look(itemOf(*panel, ItemType::Text)).enabled);
+}
+
 TEST(presses) {
     ModelSetup s;
     const auto panel = s.panel(kBar);

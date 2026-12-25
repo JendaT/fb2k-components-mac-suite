@@ -21,6 +21,7 @@ struct ControlsState {
     std::uint32_t headlineItem = 0;                            // the id of that first text
     bool canSeek = false, stopAfterCurrent = false;
     std::string order;                                         // the playback order's name
+    bool inPlaylist = false;                                   // the playing track
     VolumeDisplay volumeShown;
 
     bool showsPause() const { return opening || (playing && !paused); }   // the symbol on the button; paused shows play

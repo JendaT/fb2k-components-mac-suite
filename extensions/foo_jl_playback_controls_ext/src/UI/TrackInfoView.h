@@ -2,7 +2,8 @@
 //  TrackInfoView.h
 //  foo_jl_playback_controls_ext
 //
-//  Two-row track info display with click-to-navigate
+//  Two-row track info display with click-to-navigate. To the keyboard and to
+//  VoiceOver it is a button.
 //
 
 #pragma once
@@ -23,11 +24,14 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, weak, nullable) id<TrackInfoViewDelegate> delegate;
 
 // One row instead of two, for the stacked layout in JL Shell's bar: the top
-// row only, 13 pt semibold, truncated at the tail with the full text as its
-// tooltip, no minimum width, a lighter hover fill. The bottom row isn't shown.
+// row only, 13 pt semibold, truncated at the tail, a lighter hover fill. The
+// bottom row isn't shown.
 // -init and -initWithFrame: give the classic two rows.
 - (instancetype)initSingleRow;
 @property (nonatomic, assign, readonly) BOOL singleRow;
+
+// NO: a click goes on up to the host, as if it were beside the text
+@property (nonatomic, assign) BOOL enabled;
 
 // Display text
 @property (nonatomic, copy) NSString *topRowText;

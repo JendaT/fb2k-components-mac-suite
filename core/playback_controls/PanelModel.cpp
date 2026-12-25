@@ -1,4 +1,5 @@
 #include "playback_controls/PanelModel.h"
+#include "common/Text.h"
 #include "playback_controls/VolumeModel.h"
 #include <algorithm>
 
@@ -74,6 +75,7 @@ bool PanelModel::readState() {
     state_.canSeek = now->canSeek;
     state_.stopAfterCurrent = now->stopAfterCurrent;
     state_.order = now->order;
+    state_.inPlaylist = now->inPlaylist;
     state_.opening = updates_.opening();
     return true;
 }
@@ -203,6 +205,22 @@ void PanelModel::choose(const MenuChoice& choice) {
         default: press(choice.item);
     }
 }
+
+ArrangementMenu PanelModel::contextMenu() const { return arrangementMenu(key_, store_.list(), arrangement_.id); }
+
+void PanelModel::useArrangement(const std::string& id) {
+    if (const Status done = store_.choose(key_, id); !done) log_->line("The arrangement wasn't changed: " + done.error().message);
+}
+
+std::string PanelModel::nameForNew() const { return store_.freeName(arrangement_.name.empty() ? "My Controls" : arrangement_.name); }
+
+Status PanelModel::saveAsNew(const std::string& name) {
+    const std::string trimmed(text::trim(name));
+    const Result<std::string> copy = store_.duplicate(arrangement_.id, trimmed.empty() ? nameForNew() : trimmed);
+    return copy ? store_.choose(key_, copy.value()) : Status(copy.error());
+}
+
+std::string PanelModel::separateLine() const { return playback_controls::separateLine(store_.panels()); }
 
 void PanelModel::toggleMute() {
     if (state_.volumeShown.stepped) return toggleDeviceMute();

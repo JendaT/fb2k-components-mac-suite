@@ -1,6 +1,7 @@
 #pragma once
 #include "common/Input.h"
 #include "common/Log.h"
+#include "playback_controls/ArrangementMenu.h"
 #include "playback_controls/ArrangementStore.h"
 #include "playback_controls/ItemLook.h"
 #include "playback_controls/Player.h"
@@ -60,6 +61,11 @@ public:
     ItemsMenu menuOf(const Item& item);                        // what a click opens; empty for most
     ItemsMenu overflowMenu(const std::vector<ItemId>& overflow);   // of the "..." button
     void choose(const MenuChoice& choice);
+    ArrangementMenu contextMenu() const;
+    void useArrangement(const std::string& id);
+    std::string nameForNew() const;                            // to suggest for saveAsNew
+    Status saveAsNew(const std::string& name);                 // a copy of what it shows, which the panel uses from then on
+    std::string separateLine() const;                          // see ArrangementMenu.h
     void setVolume(float db);
     void stepVolume(int direction);
     void toggleDeviceMute();

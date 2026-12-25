@@ -336,6 +336,150 @@ static void checkNoRoom() {
     CHECK_FLOAT_EQ(frameOf(panel.button(@"Play")).w, 32, "as before");
 }
 
+static NSMenuItem *entry(NSMenu *menu, NSString *title) {
+    const NSInteger at = [menu indexOfItemWithTitle:title];
+    CHECK(at >= 0, title.UTF8String);
+    return at < 0 ? nil : menu.itemArray[(NSUInteger)at];
+}
+
+static void choose(NSMenuItem *item) {
+    if (item) [item.menu performActionForItemAtIndex:[item.menu indexOfItem:item]];
+}
+
+static NSEvent *mouse(NSEventType type, NSPoint at, NSWindow *window) {
+    return [NSEvent mouseEventWithType:type location:at modifierFlags:0 timestamp:0 windowNumber:window.windowNumber
+                               context:nil eventNumber:0 clickCount:1 pressure:1];
+}
+
+// What the host around the panel gets
+@interface HostView : NSView
+@property (nonatomic) int presses, rightPresses;
+@end
+@implementation HostView
+- (void)mouseDown:(NSEvent *)event { self.presses++; }
+- (void)rightMouseDown:(NSEvent *)event { self.rightPresses++; }
+@end
+
+static void checkContextMenu() {
+    g_context = "context menu";
+    ModelSetup s;
+    Panel one(s, {}, NSMakeSize(400, 50)), two(s, {}, NSMakeSize(400, 50)), bar(s, fakes::kBar, NSMakeSize(320, 60));
+    const auto menuOf = [](Panel &panel) {
+        return [panel.view menuForEvent:mouse(NSEventTypeRightMouseDown, NSMakePoint(390, 5), panel.window)];
+    };
+    __block int command = 0;
+    one.view.onMenuCommand = ^(int c) { command = c; };
+    NSMenu *menu = menuOf(one);
+    choose(entry(entry(menu, @"Arrangement").submenu, @"Compact"));
+    for (Panel *panel : {&one, &two}) {
+        panel->layOut();
+        CHECK(!panel->button(@"Stop") && panel->button(@"Next"), "it shows at once, in both panels");
+    }
+    CHECK_EQ(command, 0, "nothing for the controller");
+    CHECK(entry(entry(menuOf(two), @"Arrangement").submenu, @"Compact").state == NSControlStateValueOn, "with a check mark");
+    choose(entry(entry(menu, @"Arrangement").submenu, @"Save as New..."));
+    CHECK_EQ(command, MenuSaveAsNew, "save");
+    choose(entry(menu, @"Use a Separate Arrangement for This Panel..."));
+    CHECK_EQ(command, MenuSeparate, "separate");
+    choose(entry(menu, @"Playback Controls Settings..."));
+    CHECK_EQ(command, MenuSettings, "settings");
+
+    // JL Shell shows its own menu there, and moves the window from empty space.
+    HostView *host = [[HostView alloc] initWithFrame:NSMakeRect(0, 0, 320, 60)];
+    [bar.window.contentView addSubview:host];
+    [host addSubview:bar.view];
+    bar.layOut();
+    CHECK(menuOf(bar) == nil, "no menu in the bar");
+    NSView *const places[] = {bar.view, bar.button(@"Next"), bar.button(@"Play"), bar.all<NSView>(TrackInfoView.class).at(0),
+                              bar.all<NSView>(PlaybackControlsVolumeItem.class).at(0)};
+    for (NSView *place : places) {
+        const int before = host.rightPresses;
+        [place rightMouseDown:mouse(NSEventTypeRightMouseDown, NSMakePoint(5, 5), bar.window)];
+        CHECK_EQ(host.rightPresses, before + 1, place.className.UTF8String);
+    }
+    [bar.view mouseDown:mouse(NSEventTypeLeftMouseDown, NSMakePoint(200, 5), bar.window)];
+    CHECK_EQ(host.presses, 1, "a press on empty space");
+
+    menu = menuOf(one);
+    [one.view clearModel];
+    choose(entry(entry(menu, @"Arrangement").submenu, @"Classic"));
+    CHECK(two.model->arrangement().id == kCompactId, "a menu left over does nothing");
+    CHECK(menuOf(one) == nil, "and there is no new one");
+}
+
+@interface CursorText : TrackInfoView
+@property (nonatomic) int hands;
+@end
+@implementation CursorText
+- (void)addCursorRect:(NSRect)rect cursor:(NSCursor *)cursor {
+    if (cursor == NSCursor.pointingHandCursor && NSEqualRects(rect, self.bounds)) self.hands++;
+}
+@end
+
+static NSEvent *spaceKey(BOOL repeat) {
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil
+                          characters:@" " charactersIgnoringModifiers:@" " isARepeat:repeat keyCode:49];
+}
+
+static void checkText() {
+    g_context = "text";
+    ModelSetup s;
+    Panel panel(s, {}, NSMakeSize(290, 50));
+    HostView *host = [[HostView alloc] initWithFrame:NSMakeRect(0, 0, 400, 60)];
+    [panel.window.contentView addSubview:host];
+    [host addSubview:panel.view];
+    TrackInfoView *info = panel.all<TrackInfoView>(TrackInfoView.class).at(0);
+    for (NSLayoutConstraint *c in info.constraints) {
+        CHECK(c.firstItem != info || c.firstAttribute != NSLayoutAttributeWidth, "it takes what there is");
+    }
+    CHECK_FLOAT_EQ(NSWidth(info.frame), 42, "also less than 100");
+    const NSPoint inside = [info convertPoint:NSMakePoint(5, 5) toView:nil], outside = NSMakePoint(5, 5);
+    const auto press = [&](NSPoint up) {
+        [info mouseDown:mouse(NSEventTypeLeftMouseDown, inside, panel.window)];
+        const double alpha = info.alphaValue;
+        [info mouseUp:mouse(NSEventTypeLeftMouseUp, up, panel.window)];
+        CHECK_FLOAT_EQ(info.alphaValue, 1, "as before after the press");
+        return alpha;
+    };
+    const auto set = [&](bool inPlaylist) {
+        panel.player->stateNow = Player::State{.playing = true, .inPlaylist = inPlaylist};
+        panel.player->texts = {{"%artist% - %title%", "Artist - Title"}, {"%playback_time% / %length%", "0:01"}};
+        panel.model->refresh();
+        s.take();
+    };
+
+    set(true);
+    CHECK_FLOAT_EQ(press(inside), 0.7, "a press shows");
+    CHECK(s.take() == "show;", "a click shows the track");
+    press(outside);
+    CHECK(s.take().empty(), "let go outside");
+    [info keyDown:spaceKey(NO)];
+    CHECK(s.take() == "show;", "the space bar does the same");
+    [info keyDown:spaceKey(YES)];
+    CHECK(s.take().empty(), "but not again while it is held");
+    CHECK([info accessibilityPerformPress] && s.take() == "show;", "and VoiceOver");
+    CHECK([info isAccessibilityElement] && [info.accessibilityRole isEqual:NSAccessibilityButtonRole], "a button");
+    CHECK([info.accessibilityLabel isEqual:@"Playing Track"] && [info.accessibilityValue isEqual:@"Artist - Title, 0:01"], "read out");
+    [info mouseEntered:[NSEvent new]];
+    CHECK([[[info valueForKey:@"topRowLabel"] textColor] isEqual:NSColor.controlAccentColor], "the colour under the mouse");
+
+    set(false);
+    CHECK([[[info valueForKey:@"topRowLabel"] textColor] isEqual:NSColor.labelColor], "none if a click does nothing");
+    CHECK([info.toolTip hasSuffix:@"The playing track is in no playlist"], "and why");
+    CHECK_FLOAT_EQ(press(inside), 1, "no press");
+    CHECK_EQ(host.presses, 1, "it is the host's");
+    [info keyDown:spaceKey(NO)];
+    CHECK(![info accessibilityPerformPress] && ![info isAccessibilityEnabled] && s.take().empty(), "nothing at all");
+
+    CursorText *text = [[CursorText alloc] initSingleRow];
+    text.frame = NSMakeRect(0, 0, 80, 16);
+    [text resetCursorRects];
+    CHECK_EQ(text.hands, 1, "a hand over it");
+    text.enabled = NO;
+    [text resetCursorRects];
+    CHECK_EQ(text.hands, 1, "only if a click does something");
+}
+
 static void checkEmptySpace() {
     g_context = "empty space";
     ModelSetup s;
@@ -366,6 +510,8 @@ int main() {
         checkLooks();
         checkGrowingTime();
         checkNoRoom();
+        checkContextMenu();
+        checkText();
         checkEmptySpace();
     }
     TEST_MAIN_END();

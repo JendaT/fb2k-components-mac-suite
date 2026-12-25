@@ -44,6 +44,8 @@ std::optional<Player::State> SdkPlayer::state() {
         if (const t_size order = manager->playback_order_get_active(); order < manager->playback_order_get_count()) {
             now.order = manager->playback_order_get_name(order);
         }
+        t_size playlist = 0, item = 0;
+        now.inPlaylist = now.playing && manager->get_playing_item_location(&playlist, &item);
     });
     return known ? std::optional(now) : std::nullopt;
 }

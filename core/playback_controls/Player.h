@@ -10,6 +10,7 @@ struct Player {
         bool playing = false, paused = false;
         bool canSeek = false, stopAfterCurrent = false;
         std::string order;                                     // the playback order's name
+        bool inPlaylist = false;                               // the playing track, so that it can be shown there
     };
     struct Track {
         bool playing = false;                                  // if not, there is nothing else

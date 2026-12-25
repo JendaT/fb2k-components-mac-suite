@@ -3,7 +3,8 @@
 //  foo_jl_playback_controls_ext
 //
 //  A panel with the items of an arrangement, in every slot. It draws no
-//  background, and a click between the items goes on up to the host. What it
+//  background, and a click between the items goes on up to the host; so does a
+//  right-click in JL Shell's bar and top band, elsewhere it opens the panel's menu. What it
 //  shows and does is in core/playback_controls/PanelModel.h, where the items go
 //  in ArrangementLayout.h.
 //
@@ -23,6 +24,9 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithFrame:(NSRect)frame NS_UNAVAILABLE;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
 - (void)clearModel;
+
+// What the view can't do itself: MenuSaveAsNew, MenuSeparate and MenuSettings of core's ArrangementMenu.h
+@property (nonatomic, copy, nullable) void (^onMenuCommand)(int command);
 
 - (void)showArrangement;
 - (void)showItems;

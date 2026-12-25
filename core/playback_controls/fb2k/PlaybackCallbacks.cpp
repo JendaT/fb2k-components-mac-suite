@@ -14,6 +14,11 @@ VolumeMemory& volumeMemory() {
     return memory;
 }
 
+ArrangementStore& arrangements() {
+    static ArrangementStore store(services().settings, [] { return Uuid::random().text(false); });
+    return store;
+}
+
 namespace {
 
 // The memory follows the player also while no panel is shown. One turn later, as PlayerUpdates does.

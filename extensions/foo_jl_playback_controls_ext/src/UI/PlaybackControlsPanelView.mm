@@ -195,6 +195,22 @@ struct Shown {
     if (_model) [self open:[self moreMenu] at:_moreButton];
 }
 
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    if (!_model) return nil;
+    const ArrangementMenu menu = _model->contextMenu();
+    if (menu.items.empty()) return nil;
+    __weak PlaybackControlsPanelView *weakSelf = self;
+    return jl::menu(menu.items, [weakSelf, arrangements = menu.arrangements](int command) {
+        PlaybackControlsPanelView *view = weakSelf;
+        if (!view || !view->_model) return;
+        if (command >= MenuFirstArrangement) {
+            view->_model->useArrangement(arrangements.at(command - MenuFirstArrangement));
+        } else if (view.onMenuCommand) {
+            view.onMenuCommand(command);
+        }
+    });
+}
+
 - (void)open:(NSMenu *)menu at:(NSView *)view {
     [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, view.flipped ? NSMaxY(view.bounds) : 0) inView:view];
 }

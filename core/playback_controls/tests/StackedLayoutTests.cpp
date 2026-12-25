@@ -117,7 +117,6 @@ TEST(looks) {
     CHECK(track_info::bottomFont() == (Font{FontRole::Body, 10, 400}));
     CHECK_EQ(track_info::kInset, 4.0);
     CHECK_EQ(track_info::kSingleInset, 2.0);
-    CHECK_EQ(track_info::kMinWidth, 100.0);
     CHECK_EQ(track_info::kHoverRadius, 4.0);
     CHECK_EQ(track_info::kHoverGrey, 0.5);
     CHECK_EQ(track_info::hoverAlpha(false), 0.1);

@@ -105,6 +105,7 @@ using namespace jl::playback_controls;
     self.topRowText = jl::ns(look.value);
     if (look.second) self.bottomRowText = jl::ns(*look.second);
     self.topRowColor = look.dimmed ? [NSColor secondaryLabelColor] : [NSColor labelColor];
+    self.enabled = look.enabled;
     self.toolTip = jl::ns(look.tooltip);
     self.accessibilityLabel = jl::ns(look.label);
 }

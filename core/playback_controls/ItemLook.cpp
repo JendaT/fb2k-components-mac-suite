@@ -125,6 +125,8 @@ ItemLook lookOf(const Item& item, const ControlsState& state) {
             look.tooltip = look.value;
             if (look.second && !look.second->empty()) look.tooltip += (look.tooltip.empty() ? "" : "\n") + *look.second;
             if (look.tooltip.empty()) look.tooltip = look.label;
+            look.enabled = state.playing && state.inPlaylist;
+            if (state.playing && !state.opening && !state.inPlaylist) look.tooltip += "\nThe playing track is in no playlist";
             return look;
         }
         case ItemType::Art: return button("music.note", "Show Playing Track");

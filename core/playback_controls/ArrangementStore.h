@@ -38,13 +38,13 @@ public:
     Result<std::string> duplicate(const std::string& id, const std::string& name);   // the new id. "Name 2" if taken
     Status rename(const std::string& id, const std::string& name);   // Exists if another one has the name
     Status remove(const std::string& id);                      // its panels go back to their defaults, for good
+    std::string freeName(const std::string& name) const;       // with a number if it is taken
     std::vector<PanelKey> panels() const;                      // with a stored choice, or shown since the start
     // Told the id that was changed, removed or chosen. A panel asks forPanel() again at each: the choice may be its own.
     ObserverList<const std::string&>& changed() { return changed_; }
 
 private:
     std::string import(const PanelKey& panel);
-    std::string freeName(const std::string& name) const;
     std::string unusedId() const;                              // empty: none
     Status write(const Arrangement& a);
     bool writeText(const std::string& key, const std::string& text);   // true if it is stored then
