@@ -222,11 +222,31 @@ int main(void) {
         CHECK(bare.duration == 0.0 && bareSection.startSeconds == 0.0, "defaults");
     }
 
+    // --- Values that are not quite as expected ---
+    {
+        g_context = "odd-values";
+        CHECK(!MixcloudParser::parseSearchResponse(toData(R"({"errors": null, "data": {}})")).has_value(), "errors: null is an error");
+        CHECK(!MixcloudParser::parseSearchResponse(toData(R"({"no": 1})")).has_value(), "no data");
+        CHECK(!MixcloudParser::parseSearchResponse([NSData dataWithBytes:"{\"a\": \"\xff\"}" length:10]).has_value(), "not UTF-8");
+        CHECK_EQ(MixcloudParser::parseTracklistResponse(NSData.data).errorMessage, "Failed to parse JSON response", "an empty answer");
+        CHECK_EQ(MixcloudParser::parseTracklistResponse(toData(R"({"no": 1})")).errorMessage, "Cloudcast not found", "no data");
+        auto list = MixcloudParser::parseTracklistResponse(toData(R"({"data": {"cloudcastLookup": {"name": "\uFEFFA\u0000B",
+            "sections": [{"songName": "\u0000", "startSeconds": true}, {"songName": 5}, 7]}}})"));
+        CHECK_EQ(list.cloudcastName, "A", "name");
+        CHECK(list.sections.size() == 1 && list.sections[0].songName.empty() && list.sections[0].startSeconds == 1.0, "a NUL is a text");
+        CHECK(contains(MixcloudParser::buildTracklistQuery("\xff", "s"), "username:\\\"(null)\\\""), "a user that isn't UTF-8");
+        CHECK(contains(decodedOnce(MixcloudParser::buildSearchQuery(std::string("\xEF\xBB\xBF" "a\0b", 6), 1)), "(term:\"a\")"), "mark and NUL");
+        CHECK(contains(decodedOnce(MixcloudParser::buildSearchQuery("a\"\u0301", 1)), "(term:\"a\"\u0301\")"),
+              "a quote with an accent on it isn't escaped");
+    }
+
     // --- Defects, kept as they are ---
     {
         g_context = "defects";
         CHECK(raises([] { MixcloudParser::parseSearchResponse(toData(R"({"data": null})")); }), "null data raises");
         CHECK(raises([] { MixcloudParser::parseTracklistResponse(toData(R"({"data": null})")); }), "null data raises");
+        CHECK(raises([] { MixcloudParser::parseSearchResponse(toData(R"({"data": [1]})")); }), "so does an array");
+        CHECK(raises([] { MixcloudParser::parseTracklistResponse(toData(R"({"data": 5})")); }), "and a number");
         std::string body = MixcloudParser::buildTracklistQuery("dj\"1", "a\\b");
         CHECK(contains(body, "username:\\\"dj\"1\\\""), "a quote in the name isn't escaped");
         CHECK(contains(body, "slug:\\\"a\\b\\\""), "nor a backslash");

@@ -305,12 +305,44 @@ int main(void) {
               JLCloudError::YtDlpFailed, "an id holding the words");
     }
 
+    // --- Values that are not quite as expected ---
+    {
+        g_context = "odd-values";
+        const std::string address = "soundcloud://u/t";
+        auto info = YtDlpParser::parseMetadataJSON(
+            R"({"title": "A\u0000B", "artist": "\uFEFFC", "album": 5, "duration": true, "duration": 7, "tags": ["x", 1, null, "y"]})", address);
+        CHECK_EQ(info->title, "A", "a text ends at a NUL");
+        CHECK_EQ(info->artist, "C", "a byte order mark in front is no part of it");
+        CHECK(info->album.empty(), "a number is no text");
+        CHECK(info->duration == 1.0, "true is 1, and of two equal keys the first counts");
+        CHECK(info->tags.size() == 2 && info->tags[1] == "y", "tags that are text");
+        CHECK(YtDlpParser::parseMetadataJSON("\xEF\xBB\xBF{\"title\": \"T\",}", address)->title == "T", "a mark, and a comma at the end");
+        CHECK(YtDlpParser::parseMetadataJSON(std::string("{\"title\": \"T\"}\0more", 19), address)->title == "T", "the output ends at a NUL");
+        CHECK(!YtDlpParser::parseMetadataJSON("{\"title\": \"\xff\"}", address).has_value(), "not UTF-8");
+        CHECK(YtDlpParser::parseSearchJSON("{\"entries\": [{\"title\": \"\xff\", \"url\": \"u\"}]}").empty(), "not UTF-8");
+        info = YtDlpParser::parseMetadataJSON(
+            R"({"formats": [{"format_id": "http", "url": ""}, {"format_id": "http", "url": "\u0000x"}, {"format_id": "a", "url": "second"}],
+                "url": "top"})", address);
+        CHECK_EQ(info->streamURL, "top", "an empty address is passed over, but one that begins with a NUL is taken and lost");
+        CHECK_EQ(YtDlpParser::parseMetadataJSON(R"({"release_year": 1e12})", "youtube://lYBUbBu4W08")->uploadDate, "2147483647", "a huge year");
+        CHECK(YtDlpParser::parseMetadataJSON(R"({"release_year": -3, "upload_date": "d"})", "youtube://lYBUbBu4W08")->uploadDate == "d", "none");
+    }
+
     // --- Defect, kept as it is ---
     {
         g_context = "defects";
         CHECK(raises([] {
             YtDlpParser::parseMetadataJSON(R"({"title": "T", "formats": [{"format_id": 1}]})", "soundcloud://u/t");
         }), "a format_id that is a number raises");
+        CHECK(raises([] {
+            YtDlpParser::parseMetadataJSON(R"({"formats": [{"format_id": null, "url": "u"}]})", "soundcloud://u/t");
+        }), "and so does null");
+        CHECK(!raises([] {
+            YtDlpParser::parseMetadataJSON(R"({"formats": [{"format_id": "http", "url": "u"}, {"format_id": 1}]})", "soundcloud://u/t");
+        }), "but not after the one that is taken");
+        CHECK(!raises([] {
+            YtDlpParser::parseMetadataJSON(R"({"formats": [{"format_id": 1}]})", "youtube://lYBUbBu4W08");
+        }), "nor for YouTube");
     }
 
     printf("\n%s: %d checks, %d failures\n",

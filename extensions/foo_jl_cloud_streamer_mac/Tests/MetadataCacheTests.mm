@@ -27,6 +27,20 @@ static MetadataCache& opened() {
     return *cache;
 }
 
+// First: the other tests leave caches behind that save later.
+TEST(readingSavesAfterFiveSeconds) {
+    useFixture();
+    NSString* before = [NSString stringWithContentsOfFile:cacheFile() encoding:NSUTF8StringEncoding error:nil];
+    MetadataCache& cache = opened();
+    CHECK_EQ(cache.diskUsage(), [before lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
+    CHECK(cache.get(kVideo).has_value());
+    const auto isSame = [&] { return [[NSString stringWithContentsOfFile:cacheFile() encoding:NSUTF8StringEncoding error:nil] isEqual:before]; };
+    spinUntil([] { return false; }, 2);
+    CHECK(isSame());
+    CHECK(spinUntil([&] { return !isSame(); }, 10));
+    CHECK(savedFile()[@"entries"][@"youtube://-bC_dE3fGh4"][@"lastAccess"] != nil);
+}
+
 TEST(readsAFile) {
     useFixture();
     MetadataCache& cache = opened();
@@ -189,6 +203,24 @@ TEST(notReady) {
     cache->shutdown();
     CHECK(!cache->get(kMix).has_value());
     CHECK_EQ(cache->size(), 0);
+}
+
+TEST(oddTexts) {
+    writeFile(@"{\"version\": \"1\", \"entries\": {\"youtube://-bC_dE3fGh4\": {\"title\": \"A\\u0000B\", \"artist\": \"\\uFEFFC\", "
+              @"\"duration\": true, \"service\": 3.9}}}");
+    MetadataCache& cache = opened();
+    CHECK(!cache.m_dirty);                                         // a version as text counts
+    const auto read = cache.get(kVideo);
+    CHECK_EQ(read->title, "A");
+    CHECK_EQ(read->artist, "C");
+    CHECK_EQ(read->duration, 1.0);
+    CHECK_EQ(read->service, CloudService::YouTube);
+    TrackInfo info;
+    info.title = std::string("A\0B", 3);
+    info.artist = "\xEF\xBB\xBF" "C";
+    info.tags = {"", "\xEF\xBB\xBF" "D"};
+    NSDictionary* dict = cache.trackInfoToDict(info);
+    CHECK([dict[@"title"] isEqual:@"A"] && [dict[@"artist"] isEqual:@"C"] && [dict[@"tags"] isEqual:(@[@"", @"D"])]);
 }
 
 // Defects, kept as they are.
