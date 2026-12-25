@@ -78,26 +78,34 @@ void LightboxModel::load(bool thumbnail) {
         return;
     }
 
-    download_.cancel();
-    download_ = CancelToken();
+    stopDownload();
+    download_ = std::make_shared<Download>(Download{.result = shown_[at_], .url = *url, .thumbnail = thumbnail});
     view_.picture = nullptr;
     view_.loading = true;
     view_.error.reset();
     view_.canConfirm = false;
     HttpRequest request;
     request.url = *url;
-    http_->send(std::move(request), download_, [self = shared_from_this(), result = shown_[at_], url = *url, thumbnail](jl::Result<HttpResponse> r) mutable {
+    http_->send(std::move(request), download_->token, [self = shared_from_this(), download = download_](jl::Result<HttpResponse> r) mutable {
         SharedBytes bytes = r ? std::make_shared<const Bytes>(std::move(r.value().body)) : nullptr;   // whatever the status is
         const auto executor = self->executor_;                     // self goes along, to end on the main thread
-        executor->postMain([self = std::move(self), result, url, thumbnail, bytes = std::move(bytes)] { self->landed(result, url, thumbnail, bytes); });
+        executor->postMain([self = std::move(self), download, bytes = std::move(bytes)] { self->landed(*download, bytes); });
     });
     client_->changed();
 }
 
-// A cancelled download lands too, and counts as failed.
-void LightboxModel::landed(std::size_t result, const std::string& url, bool thumbnail, SharedBytes bytes) {
+// A cancelled download lands too, and counts as failed. It does so at once: a client may tell of it so late that the same
+// picture is shown and loading again, and the failure would be taken for the new download's.
+void LightboxModel::stopDownload() {
+    if (!download_) return;
+    download_->token.cancel();
+    executor_->postMain([self = shared_from_this(), download = download_] { self->landed(*download, nullptr); });
+}
+
+void LightboxModel::landed(Download& download, SharedBytes bytes) {
+    if (std::exchange(download.ended, true)) return;
     view_.loading = false;
-    if (shown_[at_] != result) {
+    if (shown_[at_] != download.result) {
         client_->changed();
         return;
     }
@@ -105,13 +113,13 @@ void LightboxModel::landed(std::size_t result, const std::string& url, bool thum
     if (bytes) {
         const Decoded decoded = client_->decode(std::move(bytes));
         if (decoded.picture) {
-            cache_.put(url, decoded.picture, decoded.bytes);
+            cache_.put(download.url, decoded.picture, decoded.bytes);
             take(decoded.picture);
             return;
         }
         failure = "Invalid image data";
     }
-    if (!thumbnail && shown().thumbnailUrl) load(true);
+    if (!download.thumbnail && shown().thumbnailUrl) load(true);
     else fail(failure);
 }
 
@@ -180,7 +188,7 @@ bool LightboxModel::key(const KeyInput& key) {
 
 void LightboxModel::cancel() {
     const auto self = shared_from_this();                          // the client may let go of it
-    download_.cancel();
+    stopDownload();
     const bool tell = !std::exchange(told_, true);
     client_->close();
     if (tell) client_->cancelled();
@@ -195,7 +203,7 @@ void LightboxModel::confirm() {
     }
     const auto self = shared_from_this();
     told_ = true;
-    download_.cancel();
+    stopDownload();
     client_->close();
     std::vector<ChosenPicture> chosen;
     for (const auto& [type, result] : ticked_) chosen.push_back({results_[result], pictures_.at(type)});

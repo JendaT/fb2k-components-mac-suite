@@ -182,6 +182,15 @@ TEST(aTickWhileItLoads) {
     CHECK_EQ(b.says(), "none loading [x] Save Selected (2)");
     b.model->confirm();
     CHECK_EQ(b.window->look(), "filters close full/a=A full/b=A ");
+
+    Box waits({artwork("a"), artwork("b", RemoteType::Back)});
+    waits.arrives("A");
+    waits.model->step(1);
+    waits.model->setTicked(true);
+    waits.arrives("B");                                            // and keeps it
+    CHECK_EQ(waits.says(), "B [x] Save Selected (2)");
+    waits.model->confirm();
+    CHECK_EQ(waits.window->look(), "filters close full/a=A full/b=A ");
 }
 
 // Not as it should be: the button counts one that never came, and it is left out without a word.
@@ -264,19 +273,50 @@ TEST(quickSteps) {
     CHECK_EQ(b.asked(), 4u);                                       // what came for a picture that isn't shown isn't kept
 }
 
-// Not as it should be: back at a picture whose download was cancelled, its end counts as the new one's failure.
+// Not as it should be: back at a picture before the main thread had a turn, the cancelled download counts as the new one's failure.
 TEST(backBeforeItEnded) {
     Box b({artwork("a"), artwork("b")});
     b.model->step(1);
     b.model->step(1);
     CHECK_EQ(b.asked(), 3u);
-    b.http->deliver();                                             // the first
-    b.executor->runMain();
+    b.executor->runMain();                                         // the first ends the second, and that the small one's
     CHECK_EQ(b.last(), "small/a");
-    b.arrives("a");                                                // which ends the second, and that the small one's
     CHECK_EQ(b.says(), "none 'Failed to load image' [x]off Save Selected (1)");
     b.arrives("a");
     CHECK_EQ(b.says(), "a [x] Save Selected (1)");
+}
+
+// A client may take its time to tell that a download was cancelled. By then the picture may be shown again.
+TEST(cancelledOnesEndLate) {
+    Box b({artwork("a"), artwork("b", RemoteType::Back)});
+    b.model->step(1);
+    b.executor->runMain();
+    CHECK_EQ(b.says(), "none [ ]off Save Selected off");           // not as it should be: the second one's spinner has gone
+    b.model->step(1);
+    b.executor->runMain();
+    CHECK_EQ(b.asked(), 3u);
+    for (int i = 0; i < 2; ++i) {
+        b.http->deliver();
+        b.executor->runMain();
+        CHECK_EQ(b.says(), "none [x]off Save Selected off");       // the spinner once more
+        CHECK_EQ(b.last(), "full/a");
+    }
+    b.arrives("A");
+    CHECK_EQ(b.says(), "A [x] Save Selected (1)");
+    b.model->confirm();
+    CHECK_EQ(b.window->look(), "filters close full/a=A ");
+}
+
+// It had come, and only waited for the main thread: it counts for what it is, once.
+TEST(cancelledAfterItCame) {
+    Box b({artwork("a"), artwork("b")});
+    b.http->setAnswer([](const HttpRequest&) -> Result<HttpResponse> { return FakeHttp::text(200, "A"); });
+    b.http->deliver();
+    b.model->step(1);
+    b.model->step(1);
+    b.executor->runMain();
+    CHECK_EQ(b.says(), "A [x] Save Selected (1)");
+    CHECK_EQ(b.last(), "full/a");
 }
 
 TEST(whatIsKept) {

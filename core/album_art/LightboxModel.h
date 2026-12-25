@@ -27,13 +27,14 @@ public:
     static constexpr double kTickBottom = 8;
     static constexpr double kBarHeight = 50, kBarSide = 20;
     static constexpr const char *kTitle = "Select Artwork", *kTick = "Include this image", *kCancel = "Cancel", *kRetry = "Retry", *kConfirm = "Save Selected";
+    // Escape is Cancel, and Return is Save Selected, while it is on. The platform's buttons see to both, key() doesn't know them.
 
     static constexpr std::size_t kMostPictures = 10, kMostBytes = 96 * 1024 * 1024;   // kept, so that going back doesn't load them again
 
     struct Decoded { AnyPicture picture; std::size_t bytes = 0; };   // null if it is broken
     struct Client {                                                // the last three: at most one of cancelled and chosen, once
         virtual ~Client() = default;
-        virtual Decoded decode(SharedBytes bytes) = 0;
+        virtual Decoded decode(SharedBytes bytes) = 0;             // of the kind of PanelPictures::whole: Classic shows it after a save
         virtual void changed() = 0;                                // view()
         virtual void filtersChanged() = 0;                         // filters()
         virtual void close() = 0;
@@ -70,13 +71,21 @@ public:
     void windowClosed();                                           // by its title bar, or because of close()
 
 private:
+    struct Download {
+        std::size_t result = 0;                                    // in results_
+        std::string url;
+        bool thumbnail = false, ended = false;
+        CancelToken token;
+    };
+
     LightboxModel(std::vector<RemoteArtwork> results, std::size_t first, std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor,
                   std::shared_ptr<Client> client);
 
     const RemoteArtwork& shown() const { return results_[shown_[at_]]; }
     void show();
     void load(bool thumbnail);
-    void landed(std::size_t result, const std::string& url, bool thumbnail, SharedBytes bytes);
+    void stopDownload();
+    void landed(Download& download, SharedBytes bytes);
     void take(const AnyPicture& picture);
     void fail(const char* message);
     void updateTick();
@@ -95,7 +104,7 @@ private:
     std::map<RemoteType, AnyPicture> pictures_;                    // of the ticked
     std::optional<RemoteType> preticked_;
     BoundedCache<std::string, AnyPicture> cache_{kMostPictures, kMostBytes};
-    CancelToken download_;
+    std::shared_ptr<Download> download_;                           // the last one
     View view_;
     bool told_ = false;                                            // the client knows how it ended
 };

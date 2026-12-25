@@ -25,7 +25,7 @@ inline void deliver(size_t n, const jl::SharedBytes &bytes, int status = 200) {
     fakes::settle();
 }
 
-// What has happened since. A download that is cancelled ends by itself, as in the system's client.
+// What has happened since. A download that is cancelled ends by itself.
 inline void write() {
     fakes::settle();
     std::vector<std::string> asked = take();
