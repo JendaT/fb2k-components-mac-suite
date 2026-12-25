@@ -44,6 +44,7 @@ struct FakeView : grid_cases::View, GridHost {
     Point pressedAt;
     std::vector<Rect> marks;
     int told = 0, taken = 0, redrawn = 0;
+    mutable int asked = 0;  // for tracks
 
     explicit FakeView(const grid_cases::Case &c) : clipWidth(c.width), scale(c.scale) {
         settings(c.settings);
@@ -60,6 +61,7 @@ struct FakeView : grid_cases::View, GridHost {
     }
     std::optional<Viewport> viewport() const override { return inViewport ? std::optional(Viewport{top, height}) : std::nullopt; }
     PressedTrackPtr trackAt(int64_t index) const override {
+        asked++;
         return unknown.contains(index) ? nullptr : std::make_shared<Track>(index + shift);
     }
     const SelectionModel &selection() const override { return selected; }
@@ -396,6 +398,23 @@ void testClicks() {
     }
     {
         Albums v;
+        v.selected.replace({});
+        v.selected.add({5, 10});
+        v.selected.focus = 7;
+        v.press(v.on(1), 0, 1);
+        CHECK(v.told == 1 && v.selected.focus == 5, "an album that is all of the selection is selected by the press");
+    }
+    {
+        Albums v;
+        v.click(0);
+        v.press({40, v.grid().openTracksTop() + 30 - v.top}, 0, 1);
+        CHECK(!v.model.focusOnTile(v.grid(), 0), "the focus is on a row");
+        v.selected.selectAll();
+        v.click(1);
+        CHECK(v.model.openStart() == 5 && v.model.focusOnTile(v.grid(), 5), "a click in a larger selection takes it to the tile");
+    }
+    {
+        Albums v;
         const Point p = v.on(1);
         v.press(p, 0, 1);
         v.model.otherPlaylist();
@@ -648,6 +667,30 @@ void testRowsChange() {
     CHECK(start > 0 && w.model.openStart() == -1, "isn't open");
 }
 
+// What was let go of isn't asked for again.
+void testTracksAsked() {
+    g_context = "tracks asked for";
+    Albums v;
+    v.model.toggle(v, 1);
+    v.asked = 0;
+    v.model.rowsChanged(v);
+    CHECK(v.asked == 1 && v.model.openStart() == 5, "one, to know the open album by");
+    v.model.letGoOfTracks();
+    v.asked = 0;
+    v.model.rowsChanged(v);
+    CHECK(v.asked == 0 && v.model.openStart() == -1, "none after quit, and the album closes");
+
+    v.scrollToItem(37, 30);
+    v.asked = 0;
+    v.model.tracksMayHaveChanged(v);
+    CHECK_EQ(v.asked, 1, "one for the anchor");
+    v.unknown = {37};
+    v.scrollToItem(37, 30);
+    v.asked = 0;
+    v.model.tracksMayHaveChanged(v);
+    CHECK_EQ(v.asked, 0, "none for an anchor whose track no one knew");
+}
+
 void testAnchor() {
     g_context = "anchor";
     Albums v;
@@ -669,6 +712,15 @@ void testAnchor() {
     CHECK(anchor() == "37 30", "an album that opens below changes nothing");
     v.model.toggle(v, 0);
     CHECK(anchor() != "37 30", "one above does");
+    v.model.otherPlaylist();
+    v.resizeDocument();
+    v.scrollToItem(37, 30);
+    v.model.toggle(v, 9);
+    // Without the width calls: the anchor is one of another width while album 10 opens.
+    v.clipWidth = 610;
+    v.model.toggle(v, 10);
+    v.clipWidth = 600;
+    CHECK(anchor() == "45 -188", "one that didn't hold isn't taken up again");
     v.height = 300;
     v.model.otherPlaylist();
     v.resizeDocument();
@@ -729,6 +781,16 @@ void testWidth() {
     unbuilt.generationNumber++;
     unbuilt.resize(420);
     CHECK_DOUBLE_EQ(unbuilt.top, 450, "with other rows by then there is nothing to go by");
+
+    // GridViewModel.h: nothing may ask for the layout between the new width and widthWillChange.
+    Albums asked;
+    asked.scroll(450);
+    asked.clipWidth = 420;
+    asked.grid();
+    asked.model.widthWillChange(asked);
+    asked.resizeDocument();
+    asked.model.widthChanged(asked);
+    CHECK_DOUBLE_EQ(asked.top, 450, "asked for too early, the place is lost");
 
     // A scroll bar that comes changes the width inside the change.
     Albums nested;
@@ -800,6 +862,7 @@ int main() {
     testEstimated();
     testFocus();
     testRowsChange();
+    testTracksAsked();
     testAnchor();
     testWidth();
     testDrag();

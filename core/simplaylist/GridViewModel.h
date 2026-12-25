@@ -70,6 +70,8 @@ public:
     // The view has scrolled there, or as near as it goes.
     void anchorApplied(const GridHost &host, int64_t index, double offset);
     // Around a change of the viewport's width and the document's size after it. They nest: a scroll bar may come or go inside.
+    // width() may give the new width already, but nothing may have asked for layout() since it does, a draw or a hit test
+    // included: the place to come back to is read from the layout of the width before.
     void widthWillChange(const GridHost &host);
     void widthChanged(GridHost &host);
     bool widthChanging() const { return m_widthDepth > 0; }
@@ -90,16 +92,16 @@ public:
     // Whether the focus is on the album's tile, not on its first track's row below.
     bool focusOnTile(const GridLayout &grid, int64_t focus) const;
 
-    // --- Input. False, or nothing: List's to handle ---
+    // --- Input. False, or nothing: List's to handle. Points are the document's: the viewport's top is added already ---
     bool press(GridHost &host, const PointerInput &input);
-    // moved: from the press, in the window. dragging: a drag of tracks is on.
+    // moved: how far from the press, in the window, so that a scroll in between doesn't count. dragging: a drag of tracks is on.
     void release(GridHost &host, int clicks, Point moved, bool dragging);
     // The track a menu opens on, for the selection as it is then.
     std::optional<int64_t> menuPress(GridHost &host, Point at);
     bool key(GridHost &host, const KeyInput &input);
 
     // --- A drag over the view ---
-    // The row to insert before, the row count for the end. shown: a caret is on screen, and moves.
+    // The row to insert before, the row count for the end. at: in the document. shown: a caret is on screen, and moves.
     int64_t drag(GridHost &host, Point at, double scale, bool shown);
     const Rect &caret() const { return m_caret; }  // to fill with dropFill, over everything. Empty before any drag
     Rect caretArea() const;                        // to redraw for it

@@ -32,7 +32,12 @@ Rect tileItem(const GridLayout &grid, int64_t group) {
     return {tile.x, grid.rowTop(group / grid.columns()), tile.width, grid.tileRowHeight()};
 }
 
-bool sameTrack(const PressedTrackPtr &before, const PressedTrackPtr &now) { return before && now && before->same(*now); }
+// Asks for the track only to compare it with one: at quit the owner has let go of its own, and mustn't take one again.
+bool stillAt(const GridHost &host, int64_t index, const PressedTrackPtr &before) {
+    if (!before) return false;
+    const PressedTrackPtr now = host.trackAt(index);
+    return now && before->same(*now);
+}
 
 // An estimated album's tile, which hitTest doesn't know.
 bool onEstimatedTile(const GridLayout &grid, Point at) {
@@ -172,7 +177,7 @@ void GridViewModel::rowsChanged(const GridHost &host) {
     if (m_openStart < 0) return;
     const int64_t group = groupStartingAt(host, m_openStart);
     // Another track at that number: the album has moved or gone, and the one there now mustn't open in its place.
-    if (group >= 0 && host.rows().isGroupDetected(group) && sameTrack(m_openTrack, host.trackAt(m_openStart))) return;
+    if (group >= 0 && host.rows().isGroupDetected(group) && stillAt(host, m_openStart, m_openTrack)) return;
     m_openStart = -1;
     m_openTrack.reset();
 }
@@ -180,7 +185,7 @@ void GridViewModel::rowsChanged(const GridHost &host) {
 void GridViewModel::tracksMayHaveChanged(const GridHost &host) {
     if (host.selection().pressed() < 0) m_pressedTile = -1;
     m_toggledTile = -1;
-    if (m_hint && !sameTrack(m_hint->track, host.trackAt(m_hint->anchor.index))) m_hint.reset();
+    if (m_hint && !stillAt(host, m_hint->anchor.index, m_hint->track)) m_hint.reset();
 }
 
 void GridViewModel::otherPlaylist() {
