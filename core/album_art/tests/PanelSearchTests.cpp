@@ -120,6 +120,11 @@ TEST(clearForgetsThem) {
     p.deliverAll();
     CHECK_EQ(p.look(), "");
     CHECK(!p.search->resultAt(0));
+
+    p.events.found({artwork("one")});
+    p.search->clear();
+    p.events.found({artwork("one")});                              // the same album again
+    CHECK_EQ(p.http->requests().size(), 3u);                       // the ended download doesn't count
 }
 
 TEST(forgottenWhileItSearches) {

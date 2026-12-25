@@ -264,6 +264,21 @@ TEST(quickSteps) {
     CHECK_EQ(b.asked(), 4u);                                       // what came for a picture that isn't shown isn't kept
 }
 
+// Not as it should be: back at a picture whose download was cancelled, its end counts as the new one's failure.
+TEST(backBeforeItEnded) {
+    Box b({artwork("a"), artwork("b")});
+    b.model->step(1);
+    b.model->step(1);
+    CHECK_EQ(b.asked(), 3u);
+    b.http->deliver();                                             // the first
+    b.executor->runMain();
+    CHECK_EQ(b.last(), "small/a");
+    b.arrives("a");                                                // which ends the second, and that the small one's
+    CHECK_EQ(b.says(), "none 'Failed to load image' [x]off Save Selected (1)");
+    b.arrives("a");
+    CHECK_EQ(b.says(), "a [x] Save Selected (1)");
+}
+
 TEST(whatIsKept) {
     std::vector<RemoteArtwork> many;
     for (int i = 0; i < 12; ++i) many.push_back(artwork(std::to_string(i)));

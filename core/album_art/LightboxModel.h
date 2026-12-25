@@ -92,7 +92,7 @@ private:
     std::size_t at_;                                               // in shown_
     AnyPicture picture_;                                           // the last one that came. It stays while the next one loads, and a tick takes it
     std::map<RemoteType, std::size_t> ticked_;
-    std::map<RemoteType, AnyPicture> pictures_;                    // of the ticked, and of some that were
+    std::map<RemoteType, AnyPicture> pictures_;                    // of the ticked
     std::optional<RemoteType> preticked_;
     BoundedCache<std::string, AnyPicture> cache_{kMostPictures, kMostBytes};
     CancelToken download_;

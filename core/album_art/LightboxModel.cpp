@@ -167,9 +167,7 @@ bool LightboxModel::key(const KeyInput& key) {
     switch (key.key) {
         case Key::Left:  step(-1); return true;
         case Key::Right: step(1); return true;
-        case Key::Space:
-            if (view_.canTick) setTicked(!view_.ticked);
-            return true;
+        case Key::Space: setTicked(!view_.ticked); return true;
         case Key::Character:
             if (key.text.size() != 1 || key.text[0] < '1' || key.text[0] > '9') return false;
             showFilter(static_cast<std::size_t>(key.text[0] - '1'));
