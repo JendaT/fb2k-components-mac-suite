@@ -40,6 +40,9 @@ typedef void (^JLTidalBrowserSignInCompletion)(BOOL success, NSString * _Nullabl
 /// Shared authentication service
 + (instancetype)shared;
 
+/// What this wraps.
+@property (nonatomic, readonly) std::shared_ptr<jl::tidal::AuthFlow> flow;
+
 /// Current authentication state
 @property (nonatomic, readonly) JLTidalAuthState state;
 

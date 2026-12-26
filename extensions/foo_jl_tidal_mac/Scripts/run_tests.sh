@@ -25,7 +25,7 @@ OBJCXX_FLAGS=(-x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall
               -fsanitize=address,undefined -fno-omit-frame-pointer -DJL_OBJC_PREFIX=foo_jl_tidal)
 
 echo "==> Compiling shared/mac..."
-for name in MacBridge.mm MacExecutor.mm MacClock.cpp; do
+for name in MacBridge.mm MacExecutor.mm MacClock.cpp MacFiles.cpp MacProcesses.cpp; do
     clang++ "$CORE_TARGET" "${CORE_INCLUDES[@]}" "${OBJCXX_FLAGS[@]}" -c "$CORE_ROOT/shared/mac/$name" \
         -o "$TEST_BUILD_DIR/${name%.*}.o"
 done
@@ -110,13 +110,13 @@ echo "==> Compiling unit tests (Player)..."
 core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/PlayerTests.mm" \
     "$PROJECT_DIR/src/Integration/Main.mm" \
-    "$PROJECT_DIR/src/Integration/SharedDashCache.mm" \
-    "$PROJECT_DIR/src/Integration/SyncMapArchive.mm" \
+    "$PROJECT_DIR"/src/Integration/{LookupCacheArchive,SharedDashCache,SyncMapArchive}.mm \
     "$PROJECT_DIR/src/Integration/TidalSourceProvider.mm" \
     "$PROJECT_DIR/src/Services/TidalSharedServices.mm" \
     "$CORE_DIR"/fb2k/{TidalAlbumArtExtractor,TidalConfig,TidalDashFlacFile,TidalHost,TidalInputDecoder}.cpp \
     "$CORE_DIR"/fb2k/{TidalMemoryFile,TidalPrefetch,TidalSources,TidalTrackInfo}.cpp \
     "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
+    -Xlinker "$TEST_BUILD_DIR/MacFiles.o" -Xlinker "$TEST_BUILD_DIR/MacProcesses.o" \
     "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/player_tests"
 
@@ -129,19 +129,13 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/sync_tests"
 
-# What saving tracks leaves on the disk, on one thread that the test drives. Its queue, downloads and ffmpeg are the test's.
+# What saving tracks leaves on the disk, on one thread that the test drives. The network and ffmpeg are the test's.
 echo "==> Compiling unit tests (Saver)..."
-clang++ "$CORE_TARGET" "${CORE_INCLUDES[@]}" "${OBJCXX_FLAGS[@]}" -DFOOBAR2000_HAVE_CFG_VAR_LEGACY=1 \
-    -isystem "$SDK_DIR" -isystem "$SDK_DIR/foobar2000" -isystem "$SDK_DIR/pfc" -include "$PROJECT_DIR/Tests/SaverGcd.h" \
-    -c "$PROJECT_DIR/src/Integration/TidalLibrarySaver.mm" -o "$TEST_BUILD_DIR/TidalLibrarySaver.o"
 core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/SaverTests.mm" \
-    "$PROJECT_DIR/src/Integration/TidalSaveMenu.mm" \
-    "$PROJECT_DIR/src/Services/TidalStreamResolver.mm" \
-    "$PROJECT_DIR"/src/API/{TidalAPI,TidalRequestHandle,TidalSession}.mm \
-    "$PROJECT_DIR"/src/Core/{TidalSearchResults,TidalModels,TidalErrors}.mm \
-    "$CORE_DIR/fb2k/TidalConfig.cpp" "$CORE_ROOT/shared/mac/MacFiles.cpp" \
-    -Xlinker "$TEST_BUILD_DIR/TidalLibrarySaver.o" \
+    "$PROJECT_DIR/src/Integration/TidalMenuActions.mm" \
+    "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalSavedFiles,TidalSaveMenu,TidalSaver}.cpp \
+    -Xlinker "$TEST_BUILD_DIR/MacFiles.o" \
     "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/saver_tests"
 
@@ -155,8 +149,8 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
 echo "==> Compiling unit tests (Lookup)..."
 core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/LookupTests.mm" \
-    "$PROJECT_DIR"/src/API/{TidalAPI,TidalRequestHandle,TidalSession}.mm \
-    "$PROJECT_DIR"/src/Core/{TidalSearchResults,TidalModels,TidalErrors}.mm \
+    "$PROJECT_DIR/src/Integration/LookupCacheArchive.mm" \
+    "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalLookupService}.cpp \
     "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/lookup_tests"
 
@@ -166,7 +160,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/PrefsTests.mm" \
     "$PROJECT_DIR/src/UI/TidalPreferencesController.mm" \
     "$PROJECT_DIR/src/Services/TidalAuthService.mm" \
-    "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalTrackInfo}.cpp \
+    "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalPreferences,TidalTrackInfo}.cpp \
     "${API_CLIENT_SOURCES[@]}" -Xlinker "$TEST_BUILD_DIR/MacExecutor.o" -Xlinker "$TEST_BUILD_DIR/MacSecrets.o" \
     "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/prefs_tests"

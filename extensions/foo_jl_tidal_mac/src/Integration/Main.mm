@@ -10,12 +10,14 @@
 #include "ComponentInfo.h"
 #include "../../../../shared/version.h"
 #include "tidal/fb2k/TidalHost.h"
+#include "tidal/fb2k/TidalLookupService.h"
 #include "tidal/fb2k/TidalPrefsGuid.h"
+#include "tidal/fb2k/TidalSaver.h"
+#include "../Core/TidalConvert.h"
 #include "../Core/TidalNamespace.h"
+#include "LookupCacheArchive.h"
 #include "SharedDashCache.h"
 #include "SyncMapArchive.h"
-#include "TidalLibrarySaver.h"
-#include "TidalLookupService.h"
 #include "../API/SharedRateLimiter.h"
 #include "../API/TidalAPI.h"
 #include "../API/TidalHttpClient.h"
@@ -74,6 +76,14 @@ static std::shared_ptr<jl::HttpClient> coverHttp() {
     return std::make_shared<SessionHttpClient>(configuration);
 }
 
+// For the audio and covers of saved tracks.
+static std::shared_ptr<jl::HttpClient> downloadHttp() {
+    NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration defaultSessionConfiguration];
+    configuration.timeoutIntervalForRequest = 60;
+    configuration.timeoutIntervalForResource = 240;
+    return std::make_shared<SessionHttpClient>(configuration);
+}
+
 static RefreshOutcome lastRefresh() {
     JLTidalAuthService *auth = [JLTidalAuthService shared];
     RefreshOutcome out;
@@ -95,15 +105,21 @@ TidalPlatform tidalPlatform() {
             .executor = jl::makeExecutor(),
             .clock = jl::makeClock(),
             .syncMapFile = ::tidal::syncMapFile(),
+            .lookupCacheFile = ::tidal::lookupCacheFile(),
+            .downloadHttp = downloadHttp(),
+            .files = jl::makeFiles(),
+            .processes = jl::makeProcesses(),
+            .temporaryFolder = jl::str(NSTemporaryDirectory()),
+            .comesBefore = ::tidal::comesBefore,
             .hasSession = [] { return static_cast<bool>([JLTidalAuthService shared].hasSession); },
             .isAuthenticated = [] { return static_cast<bool>([JLTidalAuthService shared].isAuthenticated); },
             .lastRefresh = lastRefresh,
             .rateLimitDelay = rateLimitDelay,
             .loadStoredSession = [] { [[JLTidalAuthService shared] loadStoredSession]; },
             .openDownloads = [] { [JLTidalDownloadPanel install]; },
-            .endLookups = shutdownLookupService,
+            .endLookups = [] { lookupEngine().shutdown(); },
             .closeClient = [] { [[JLTidalAPI shared] cancelAllRequests]; },
-            .endDownloads = [] { [[JLTidalLibrarySaver shared] shutdown]; }};
+            .endDownloads = [] { librarySaver().shutdown(); }};
 }
 
 JL_COMPONENT_END

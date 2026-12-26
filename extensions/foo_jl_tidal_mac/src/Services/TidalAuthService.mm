@@ -89,6 +89,10 @@ std::function<void(bool)> refreshed(void (^completion)(BOOL)) {
     return self;
 }
 
+- (std::shared_ptr<tidal::AuthFlow>)flow {
+    return _flow;
+}
+
 #pragma mark - State
 
 - (JLTidalAuthState)state {

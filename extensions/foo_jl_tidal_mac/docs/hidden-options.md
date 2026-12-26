@@ -24,7 +24,7 @@ off:
 - the Preferences > Tidal > **Library** section (library root and intake
   folder) is not built at all
 - the three **Save to ...** playlist context-menu commands stay hidden
-- `JLTidalLibrarySaver` refuses to run even if invoked some other way
+- The saver (`core/tidal/LibrarySaver.cpp`) refuses to run even if invoked some other way
 
 The configured folders (`tidal.library_root`, `tidal.income_folder`) are left
 untouched while the gate is off, so turning it back on restores them.

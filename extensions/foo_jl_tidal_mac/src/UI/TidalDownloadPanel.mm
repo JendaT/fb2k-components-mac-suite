@@ -4,9 +4,12 @@
 //
 
 #import "TidalDownloadPanel.h"
+#import "../../../../shared/mac/Bridge.h"
+#include "tidal/fb2k/TidalSaver.h"
 
-static const CGFloat kPanelInset = 14;
-static const CGFloat kContentWidth = 400;
+using jl::ns;
+
+static constexpr auto kMetrics = jl::tidal::kDownloadWindow;
 
 @implementation JLTidalDownloadPanel {
     NSPanel *_panel;
@@ -23,32 +26,15 @@ static const CGFloat kContentWidth = 400;
     NSStackView *_endButtons;
     NSButton *_finderButton;
 
-    // The session: every batch queued since the window last showed its end
-    // state. Main thread only.
-    NSUInteger _pendingBatches;
-    NSUInteger _total, _done, _saved, _skipped, _failed, _cancelled;
-    NSMutableArray<NSString *> *_problems;
-    NSString *_destination;
-    BOOL _cancelling;
-    BOOL _closedByUser;
-}
-
-+ (instancetype)shared {
-    static JLTidalDownloadPanel *instance;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ instance = [[JLTidalDownloadPanel alloc] init]; });
-    return instance;
+    jl::tidal::DownloadSession _session;
+    jl::ObserverList<const jl::tidal::SaveEvent &>::Token _events;
 }
 
 + (void)install {
-    [[JLTidalLibrarySaver shared] addObserver:[self shared]];
-}
-
-- (instancetype)init {
-    if ((self = [super init])) {
-        _problems = [NSMutableArray array];
-    }
-    return self;
+    // As long as the program.
+    static JLTidalDownloadPanel *const panel = [[JLTidalDownloadPanel alloc] init];
+    panel.cancelAll = ^{ jl::tidal::librarySaver().cancelAll(); };
+    panel->_events = jl::tidal::librarySaver().events.add([](const jl::tidal::SaveEvent &event) { [panel follow:event]; });
 }
 
 #pragma mark - Window
@@ -61,56 +47,56 @@ static NSTextField *makeLabel(CGFloat size, NSColor *color) {
     label.translatesAutoresizingMaskIntoConstraints = NO;
     [label setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
                                     forOrientation:NSLayoutConstraintOrientationHorizontal];
-    [label.widthAnchor constraintEqualToConstant:kContentWidth].active = YES;
+    [label.widthAnchor constraintEqualToConstant:kMetrics.contentWidth].active = YES;
     return label;
 }
 
 - (void)buildPanel {
     if (_panel) return;
 
-    _panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, kContentWidth + 2 * kPanelInset, 140)
+    _panel = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, kMetrics.contentWidth + 2 * kMetrics.inset, 140)
                                         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
                                                   NSWindowStyleMaskUtilityWindow |
                                                   NSWindowStyleMaskNonactivatingPanel
                                           backing:NSBackingStoreBuffered
                                             defer:YES];
-    _panel.title = @"TIDAL Downloads";
+    _panel.title = @(jl::tidal::kDownloadWindowTitle);
     _panel.floatingPanel = YES;
     _panel.hidesOnDeactivate = NO;
     _panel.becomesKeyOnlyIfNeeded = YES;
     _panel.releasedWhenClosed = NO;
     _panel.delegate = self;
 
-    _destinationLabel = makeLabel(11, [NSColor secondaryLabelColor]);
-    _countLabel = makeLabel(13, [NSColor labelColor]);
-    _currentLabel = makeLabel(11, [NSColor labelColor]);
-    _summaryLabel = makeLabel(13, [NSColor labelColor]);
+    _destinationLabel = makeLabel(kMetrics.smallText, [NSColor secondaryLabelColor]);
+    _countLabel = makeLabel(kMetrics.text, [NSColor labelColor]);
+    _currentLabel = makeLabel(kMetrics.smallText, [NSColor labelColor]);
+    _summaryLabel = makeLabel(kMetrics.text, [NSColor labelColor]);
 
     _bar = [[NSProgressIndicator alloc] init];
     _bar.style = NSProgressIndicatorStyleBar;
     _bar.indeterminate = NO;
     _bar.minValue = 0;
     _bar.translatesAutoresizingMaskIntoConstraints = NO;
-    [_bar.widthAnchor constraintEqualToConstant:kContentWidth].active = YES;
+    [_bar.widthAnchor constraintEqualToConstant:kMetrics.contentWidth].active = YES;
 
     _cancelButton = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancelClicked:)];
     _progressButtons = [[NSStackView alloc] init];
     _progressButtons.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     _progressButtons.translatesAutoresizingMaskIntoConstraints = NO;
     [_progressButtons addView:_cancelButton inGravity:NSStackViewGravityTrailing];
-    [_progressButtons.widthAnchor constraintEqualToConstant:kContentWidth].active = YES;
+    [_progressButtons.widthAnchor constraintEqualToConstant:kMetrics.contentWidth].active = YES;
 
-    _listScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, kContentWidth, 130)];
+    _listScroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, kMetrics.contentWidth, kMetrics.listHeight)];
     _listScroll.hasVerticalScroller = YES;
     _listScroll.borderType = NSBezelBorder;
     _listScroll.translatesAutoresizingMaskIntoConstraints = NO;
-    [_listScroll.widthAnchor constraintEqualToConstant:kContentWidth].active = YES;
-    [_listScroll.heightAnchor constraintEqualToConstant:130].active = YES;
+    [_listScroll.widthAnchor constraintEqualToConstant:kMetrics.contentWidth].active = YES;
+    [_listScroll.heightAnchor constraintEqualToConstant:kMetrics.listHeight].active = YES;
     NSSize listSize = _listScroll.contentSize;
     _listView = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, listSize.width, listSize.height)];
     _listView.editable = NO;
     _listView.selectable = YES;
-    _listView.font = [NSFont systemFontOfSize:11];
+    _listView.font = [NSFont systemFontOfSize:kMetrics.smallText];
     _listView.textContainerInset = NSMakeSize(4, 4);
     _listView.minSize = NSMakeSize(0, listSize.height);
     _listView.maxSize = NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX);
@@ -127,14 +113,14 @@ static NSTextField *makeLabel(CGFloat size, NSColor *color) {
     _endButtons.translatesAutoresizingMaskIntoConstraints = NO;
     [_endButtons addView:_finderButton inGravity:NSStackViewGravityTrailing];
     [_endButtons addView:closeButton inGravity:NSStackViewGravityTrailing];
-    [_endButtons.widthAnchor constraintEqualToConstant:kContentWidth].active = YES;
+    [_endButtons.widthAnchor constraintEqualToConstant:kMetrics.contentWidth].active = YES;
 
     _stack = [NSStackView stackViewWithViews:@[_destinationLabel, _countLabel, _currentLabel, _bar,
                                                _progressButtons, _summaryLabel, _listScroll, _endButtons]];
     _stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     _stack.alignment = NSLayoutAttributeLeading;
-    _stack.spacing = 8;
-    _stack.edgeInsets = NSEdgeInsetsMake(kPanelInset, kPanelInset, kPanelInset, kPanelInset);
+    _stack.spacing = kMetrics.spacing;
+    _stack.edgeInsets = NSEdgeInsetsMake(kMetrics.inset, kMetrics.inset, kMetrics.inset, kMetrics.inset);
     _stack.detachesHiddenViews = YES;
     _stack.translatesAutoresizingMaskIntoConstraints = NO;
 
@@ -168,65 +154,49 @@ static NSTextField *makeLabel(CGFloat size, NSColor *color) {
     [_panel setFrame:fitted display:YES];
 }
 
-- (void)setRunning:(BOOL)running {
-    _countLabel.hidden = !running;
-    _currentLabel.hidden = !running;
-    _bar.hidden = !running;
-    _progressButtons.hidden = !running;
+- (void)showView {
+    const jl::tidal::DownloadView &view = _session.view();
+    const BOOL running = view.isRunning;
+    _destinationLabel.stringValue = ns(view.destination);
+    _countLabel.stringValue = ns(view.count);
+    _currentLabel.stringValue = ns(view.current);
+    _bar.maxValue = static_cast<double>(view.total);
+    _bar.doubleValue = static_cast<double>(view.done);
+    _cancelButton.enabled = view.canCancel;
+    if (!running) {
+        _summaryLabel.stringValue = ns(view.summary);
+        _listView.string = [ns(view.problems) componentsJoinedByString:@"\n"];
+        _finderButton.enabled = view.canShowFolder;
+    }
+
+    // Only when the parts change: the window keeps its size between tracks.
+    const BOOL hidesList = running || view.problems.empty();
+    if (_countLabel.hidden == !running && _summaryLabel.hidden == running && _listScroll.hidden == hidesList) return;
+    for (NSView *part in @[_countLabel, _currentLabel, _bar, _progressButtons]) part.hidden = !running;
     _summaryLabel.hidden = running;
-    _listScroll.hidden = running || _problems.count == 0;
+    _listScroll.hidden = hidesList;
     _endButtons.hidden = running;
     [self fitPanelKeepingTop];
 }
 
-- (void)refreshProgress {
-    _destinationLabel.stringValue = _destination.length > 0
-        ? [NSString stringWithFormat:@"To: %@", _destination]
-        : @"Waiting to start";
-    NSUInteger current = MIN(_done + 1, MAX(_total, (NSUInteger)1));
-    _countLabel.stringValue = _cancelling
-        ? @"Cancelling..."
-        : [NSString stringWithFormat:@"Track %lu of %lu", (unsigned long)current, (unsigned long)_total];
-    _bar.maxValue = MAX((double)_total, 1.0);
-    _bar.doubleValue = (double)_done;
-}
-
-- (void)showEndState {
-    NSMutableArray<NSString *> *parts = [NSMutableArray array];
-    [parts addObject:[NSString stringWithFormat:@"%lu saved", (unsigned long)_saved]];
-    [parts addObject:[NSString stringWithFormat:@"%lu skipped", (unsigned long)_skipped]];
-    [parts addObject:[NSString stringWithFormat:@"%lu failed", (unsigned long)_failed]];
-    if (_cancelled > 0) [parts addObject:[NSString stringWithFormat:@"%lu cancelled", (unsigned long)_cancelled]];
-    _summaryLabel.stringValue = [NSString stringWithFormat:@"Done: %@", [parts componentsJoinedByString:@", "]];
-    _destinationLabel.stringValue = _destination.length > 0
-        ? [NSString stringWithFormat:@"To: %@", _destination]
-        : @"Nothing was saved";
-    _listView.string = [_problems componentsJoinedByString:@"\n"];
-    _finderButton.enabled = _destination.length > 0;
-    [self setRunning:NO];
-}
-
-- (void)resetSession {
-    _total = _done = _saved = _skipped = _failed = _cancelled = 0;
-    [_problems removeAllObjects];
-    _destination = nil;
-    _cancelling = NO;
-    _closedByUser = NO;
-    _cancelButton.enabled = YES;
+- (void)follow:(const jl::tidal::SaveEvent &)event {
+    [self buildPanel];
+    const bool isWanted = _session.follow(event);
+    [self showView];
+    if (isWanted) [self showPanel];
 }
 
 #pragma mark - Actions
 
 - (void)cancelClicked:(id)sender {
-    _cancelling = YES;
-    _cancelButton.enabled = NO;
-    [[JLTidalLibrarySaver shared] cancelAll];
-    [self refreshProgress];
+    if (self.cancelAll) self.cancelAll();
+    _session.cancel();
+    [self showView];
 }
 
 - (void)showInFinder:(id)sender {
-    if (_destination.length == 0) return;
-    [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:_destination isDirectory:YES]];
+    if (_session.folder().empty()) return;
+    [[NSWorkspace sharedWorkspace] openURL:[NSURL fileURLWithPath:ns(_session.folder()) isDirectory:YES]];
 }
 
 - (void)closeClicked:(id)sender {
@@ -234,84 +204,9 @@ static NSTextField *makeLabel(CGFloat size, NSColor *color) {
 }
 
 - (BOOL)windowShouldClose:(NSWindow *)sender {
-    if (_pendingBatches > 0) _closedByUser = YES;
+    _session.closeWindow();
     [_panel orderOut:nil];
     return NO;
-}
-
-#pragma mark - JLTidalSaverObserver
-
-- (void)saverDidQueueBatch:(NSUInteger)batchID trackCount:(NSUInteger)count {
-    [self buildPanel];
-    // The end state of an earlier session is replaced by the new one.
-    if (_pendingBatches == 0) [self resetSession];
-    // A batch queued after a Cancel runs normally (the Cancel covered only
-    // the batches before it), so Cancel is live again.
-    _cancelling = NO;
-    _cancelButton.enabled = YES;
-    _pendingBatches++;
-    _total += count;
-    _closedByUser = NO;
-    [self refreshProgress];
-    [self setRunning:YES];
-    [self showPanel];
-}
-
-- (void)saverDidStartBatch:(NSUInteger)batchID destination:(NSString *)destination {
-    _destination = [destination copy];
-    [self refreshProgress];
-}
-
-- (void)saverBatch:(NSUInteger)batchID didStartTrack:(NSUInteger)index name:(NSString *)name {
-    _currentLabel.stringValue = name;
-}
-
-- (void)saverBatch:(NSUInteger)batchID
-       didEndTrack:(NSUInteger)index
-              name:(NSString *)name
-           outcome:(JLTidalSaveOutcome)outcome
-            reason:(NSString *)reason {
-    _done++;
-    switch (outcome) {
-        case JLTidalSaveOutcomeSaved:
-            _saved++;
-            break;
-        case JLTidalSaveOutcomeSkipped:
-            _skipped++;
-            [_problems addObject:[NSString stringWithFormat:@"Skipped: %@ (%@)", name, reason ?: @"skipped"]];
-            break;
-        case JLTidalSaveOutcomeFailed:
-            _failed++;
-            [_problems addObject:[NSString stringWithFormat:@"Failed: %@ (%@)", name, reason ?: @"failed"]];
-            break;
-        case JLTidalSaveOutcomeCancelled:
-            _cancelled++;
-            break;
-    }
-    [self refreshProgress];
-}
-
-- (void)saverDidEndBatch:(NSUInteger)batchID
-             unprocessed:(NSUInteger)unprocessed
-                 outcome:(JLTidalSaveOutcome)outcome
-                  reason:(NSString *)reason {
-    _done += unprocessed;
-    if (unprocessed > 0) {
-        if (outcome == JLTidalSaveOutcomeFailed) {
-            _failed += unprocessed;
-            [_problems addObject:[NSString stringWithFormat:@"Failed: %lu track(s) (%@)",
-                                  (unsigned long)unprocessed, reason ?: @"failed"]];
-        } else {
-            _cancelled += unprocessed;
-        }
-    }
-    if (_pendingBatches > 0) _pendingBatches--;
-    if (_pendingBatches > 0) {
-        [self refreshProgress];
-        return;
-    }
-    [self showEndState];
-    if (!_closedByUser) [self showPanel];
 }
 
 @end

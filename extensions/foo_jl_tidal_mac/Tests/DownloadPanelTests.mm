@@ -3,13 +3,13 @@
 //  foo_jl_tidal_mac
 //
 //  The scenarios of core/tidal/tests/DownloadScenarios.h on the window of
-//  downloads. No window opens. With a path the program writes the recorded text
-//  there instead of comparing with it.
+//  downloads. No window opens.
 //
 
 #import "../src/UI/TidalDownloadPanel.h"
 #include "../../../core/tidal/tests/DownloadScenarios.h"
 #include "../../../shared/mac/Bridge.h"
+#include "tidal/fb2k/TidalSaver.h"
 #include "TestHarness.h"
 #include <fstream>
 #include <map>
@@ -22,37 +22,27 @@ using jl::str;
 static bool g_isThere = false;
 static int g_cancelled = 0;
 
-@implementation JLTidalLibrarySaver
-+ (instancetype)shared {
-    static JLTidalLibrarySaver *const saver = [[JLTidalLibrarySaver alloc] init];
-    return saver;
-}
-- (void)cancelAll { ++g_cancelled; }
-- (void)addObserver:(id<JLTidalSaverObserver>)observer {}
-- (void)removeObserver:(id<JLTidalSaverObserver>)observer {}
-- (void)saveTrackIDs:(NSArray<NSString *> *)trackIDs toFolder:(NSString *)folder options:(JLTidalSaveOptions *)options {}
-- (void)saveTrackIDs:(NSArray<NSString *> *)trackIDs {}
-- (void)saveTrackIDs:(NSArray<NSString *> *)trackIDs toFolder:(NSString *)folder {}
-- (void)shutdown {}
-@end
+// Only the component's own window follows the saver.
+jl::tidal::LibrarySaver &jl::tidal::librarySaver() { std::abort(); }
 
 struct MacRig final : Rig {
     JLTidalDownloadPanel *panel;
-    NSUInteger batch = 0;
+    using Kind = jl::tidal::SaveEvent::Kind;
 
     void restart() override {
         panel = [[JLTidalDownloadPanel alloc] init];
+        panel.cancelAll = ^{ ++g_cancelled; };
         g_isThere = false;
         g_cancelled = 0;
     }
-    void queued(std::size_t tracks) override { [panel saverDidQueueBatch:++batch trackCount:tracks]; }
-    void started(const std::string &destination) override { [panel saverDidStartBatch:batch destination:ns(destination)]; }
-    void track(const std::string &name) override { [panel saverBatch:batch didStartTrack:0 name:ns(name)]; }
+    void queued(std::size_t tracks) override { [panel follow:{.kind = Kind::Queued, .count = tracks}]; }
+    void started(const std::string &destination) override { [panel follow:{.kind = Kind::BatchStarted, .name = destination}]; }
+    void track(const std::string &name) override { [panel follow:{.kind = Kind::TrackStarted, .name = name}]; }
     void trackEnded(const std::string &name, Outcome outcome, const std::optional<std::string> &reason) override {
-        [panel saverBatch:batch didEndTrack:0 name:ns(name) outcome:(JLTidalSaveOutcome)outcome reason:reason ? ns(*reason) : nil];
+        [panel follow:{.kind = Kind::TrackEnded, .name = name, .outcome = static_cast<jl::tidal::SaveOutcome>(outcome), .reason = reason}];
     }
     void ended(std::size_t unprocessed, Outcome outcome, const std::optional<std::string> &reason) override {
-        [panel saverDidEndBatch:batch unprocessed:unprocessed outcome:(JLTidalSaveOutcome)outcome reason:reason ? ns(*reason) : nil];
+        [panel follow:{.kind = Kind::BatchEnded, .count = unprocessed, .outcome = static_cast<jl::tidal::SaveOutcome>(outcome), .reason = reason}];
     }
     void press(const char *name) {
         NSButton *const button = name ? [panel valueForKey:@(name)] : [[[panel valueForKey:@"endButtons"] views] lastObject];
@@ -100,31 +90,22 @@ static std::map<std::string, std::string> readRecorded(const char *path) {
     return out;
 }
 
-int main(int argc, const char *argv[]) {
+int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
         class_replaceMethod(NSPanel.class, @selector(orderFront:), imp_implementationWithBlock(^(id, id) { g_isThere = true; }), "v@:@");
         class_replaceMethod(NSPanel.class, @selector(orderOut:), imp_implementationWithBlock(^(id, id) { g_isThere = false; }), "v@:@");
         class_replaceMethod(NSPanel.class, @selector(isVisible), imp_implementationWithBlock(^BOOL(id) { return g_isThere; }), "B@:");
-        std::ofstream record;
-        if (argc > 1) {
-            record.open(argv[1], std::ios::binary);
-            record << "# What the window of downloads shows, scenario by scenario. See ../DownloadScenarios.h. Recorded, never edited.\n";
-        }
         const auto recorded = readRecorded(JL_FIXTURES "/download_scenarios.txt");
         for (const Scenario &scenario : scenarios()) {
             MacRig rig;
             rig.restart();
             scenario.run(rig);
-            if (argc > 1) {
-                record << "== " << scenario.name << "\n" << rig.written;
-                continue;
-            }
             const auto found = recorded.find(scenario.name);
             CHECK(found != recorded.end() && found->second == rig.written, "%s:\n%s\nnot\n%s", scenario.name, rig.written.c_str(),
                   found == recorded.end() ? "" : found->second.c_str());
         }
-        if (argc == 1) CHECK_EQ(recorded.size(), scenarios().size(), "every scenario recorded");
+        CHECK_EQ(recorded.size(), scenarios().size(), "every scenario recorded");
     }
     return testHarnessFinish("DownloadPanel");
 }

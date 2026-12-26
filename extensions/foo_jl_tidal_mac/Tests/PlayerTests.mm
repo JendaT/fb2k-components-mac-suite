@@ -15,8 +15,6 @@
 #import "../src/API/TidalAPIPrivate.h"
 #import "../src/API/TidalAPITesting.h"
 #import "../src/Integration/SharedDashCache.h"
-#import "../src/Integration/TidalLibrarySaver.h"
-#import "../src/Integration/TidalLookupService.h"
 #import "../src/Services/TidalAuthService.h"
 #import "../src/Services/TidalSharedServices.h"
 #import "../src/UI/TidalBrowserController.h"
@@ -25,6 +23,9 @@
 #include "../../../shared/jl_source_api_v2.h"
 #include "tidal/Arrival.h"
 #include "tidal/TidalQuit.h"
+#include "tidal/fb2k/TidalHost.h"
+#include "tidal/fb2k/TidalLookupService.h"
+#include "tidal/fb2k/TidalSaver.h"
 #include "tidal/fb2k/TidalTrackInfo.h"
 #include "TestHarness.h"
 #include <objc/runtime.h>
@@ -59,21 +60,25 @@ static std::atomic<bool> g_signedIn{true};
 + (void)install { world().line("[the downloads window follows]"); }
 @end
 
-@implementation JLTidalLibrarySaver
-+ (instancetype)shared {
-    static JLTidalLibrarySaver *const saver = [[JLTidalLibrarySaver alloc] init];
-    return saver;
-}
-- (void)shutdown { world().line("[the downloads end]"); }
-@end
-
 @implementation JLTidalPreferencesController
 @end
 @implementation JLTidalBrowserController
 @end
 #pragma clang diagnostic pop
 
-void tidal::shutdownLookupService() { world().line(isQuitting() ? "[the lookups end, quitting]" : "[the lookups end]"); }
+// The component asks for them here only to end them.
+jl::tidal::LookupEngine &jl::tidal::lookupEngine() {
+    world().line(isQuitting() ? "[the lookups end, quitting]" : "[the lookups end]");
+    const TidalPlatform &platform = component().platform;
+    static auto &engine = *new LookupEngine({.api = platform.api, .executor = platform.executor, .clock = platform.clock, .file = platform.lookupCacheFile});
+    return engine;
+}
+jl::tidal::LibrarySaver &jl::tidal::librarySaver() {
+    world().line("[the downloads end]");
+    const TidalPlatform &platform = component().platform;
+    static auto &saver = *new LibrarySaver({.api = platform.api, .streams = platform.services.streams, .dash = platform.dash, .executor = platform.executor});
+    return saver;
+}
 
 #pragma mark - The network
 

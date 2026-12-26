@@ -13,6 +13,14 @@ TidalComponent &component() {
     return *made;
 }
 
+Result<std::string> pathInProfile(const char *fileName) {
+    try {
+        return std::string(filesystem::g_get_native_path(core_api::pathInProfile(fileName)).c_str());
+    } catch (const std::exception &e) {
+        return Error{ErrorKind::Failed, 0, e.what()};
+    }
+}
+
 namespace {
 
 class TidalInit : public initquit {

@@ -5,21 +5,18 @@
 //  when it waits, and how a read ends that can't go on.
 //
 
+#include "NoMenuActions.h"
 #include "fb2k/tests/FakeHost.h"
 #include "common/tests/Check.h"
 #include "common/tests/Fakes.h"
 #include "tidal/fb2k/TidalDashFlacFile.h"
 #include "tidal/fb2k/TidalHost.h"
-#include "tidal/fb2k/TidalMenuActions.h"
 #include "tidal/tests/Fmp4Flac.h"
 #include <stdexcept>
 #include <thread>
 
 // The whole component is linked into this program, and nothing here uses the rest of it.
 JL_COMPONENT_BEGIN(tidal)
-void copyTextToClipboard(const std::string &) {}
-void showMessage(std::string_view, const std::string &) {}
-bool confirmSync(std::string_view, const std::string &) { return false; }
 TidalPlatform tidalPlatform() { throw std::logic_error("not here"); }
 JL_COMPONENT_END
 

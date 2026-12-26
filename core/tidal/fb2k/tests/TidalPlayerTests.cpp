@@ -7,31 +7,16 @@
 //
 
 #include "PlayerScenarios.h"
+#include "NoMenuActions.h"
+#include "WindowsImports.h"
 #include "common/tests/Check.h"
 #include "common/tests/Fakes.h"
 #include "tidal/Arrival.h"
 #include "tidal/TidalQuit.h"
 #include "tidal/fb2k/TidalHost.h"
-#include "tidal/fb2k/TidalMenuActions.h"
 #include "tidal/fb2k/TidalSources.h"
 #include "tidal/fb2k/TidalTrackInfo.h"
 #include "tidal/tests/ThreadExecutor.h"
-
-// What the SDK calls of foobar2000's shared.dll here; the linker takes these in place of the DLL's.
-static HANDLE __stdcall infiniteWait() {
-    static const HANDLE never = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    return never;
-}
-static void *beginCall(void *tracker, const char *) { return tracker; }
-static void endCall(void *) {}
-static int __stdcall compareNames(const char *a, t_size lengthA, const char *b, t_size lengthB) {
-    return pfc::stricmp_ascii_ex(a, lengthA, b, lengthB);
-}
-extern "C" void *const __imp_GetInfiniteWaitEvent = reinterpret_cast<void *>(infiniteWait);
-extern "C" void *const __imp_stricmp_utf8_ex = reinterpret_cast<void *>(compareNames);
-extern "C" void *const beginCallImport __asm__("__imp_??0uCallStackTracker@@QEAA@PEBD@Z") = reinterpret_cast<void *>(beginCall);
-extern "C" void *const endCallImport __asm__("__imp_??1uCallStackTracker@@QEAA@XZ") = reinterpret_cast<void *>(endCall);
-extern "C" foobar2000_client *_cdecl foobar2000_get_interface(foobar2000_api *, HINSTANCE);
 
 using namespace jl;
 using namespace jl::tidal;
@@ -129,10 +114,6 @@ initquit::ptr startAndQuit() { return registered<initquit>(rig().component()).at
 }
 
 JL_COMPONENT_BEGIN(tidal)
-void copyTextToClipboard(const std::string &) {}
-void showMessage(std::string_view, const std::string &) {}
-bool confirmSync(std::string_view, const std::string &) { return false; }
-
 TidalPlatform tidalPlatform() {
     const auto clock = std::make_shared<RealClock>();
     const auto http = std::make_shared<NetHttp>();
@@ -151,6 +132,12 @@ TidalPlatform tidalPlatform() {
             .executor = executor(),
             .clock = clock,
             .syncMapFile = {},
+            .lookupCacheFile = {},
+            .downloadHttp = {},
+            .files = {},
+            .processes = {},
+            .temporaryFolder = {},
+            .comesBefore = {},
             .hasSession = [] { return isSignedIn; },
             .isAuthenticated = [] { return isSignedIn; },
             .lastRefresh = [] { return RefreshOutcome{}; },

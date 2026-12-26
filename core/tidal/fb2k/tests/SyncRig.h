@@ -7,6 +7,8 @@
 //
 
 #include "SyncScenarios.h"
+#define JL_TEST_SYNC_ACTIONS  // below
+#include "NoMenuActions.h"
 #include "tidal/fb2k/TidalHost.h"
 #include "tidal/fb2k/TidalMenuActions.h"
 #include "tidal/fb2k/TidalSync.h"

@@ -7,9 +7,12 @@
 
 #pragma once
 
+#include "common/Process.h"
 #include "tidal/AuthFlow.h"
 #include "tidal/CoverStore.h"
 #include "tidal/DashCache.h"
+#include "tidal/LibraryLayout.h"
+#include "tidal/LookupCache.h"
 #include "tidal/SourceEngine.h"
 #include "tidal/SyncMapStore.h"
 #include "tidal/TidalServices.h"
@@ -26,6 +29,12 @@ struct TidalPlatform {
     std::shared_ptr<Executor> executor;
     std::shared_ptr<Clock> clock;
     SyncMapFile syncMapFile;
+    LookupCacheFile lookupCacheFile;
+    std::shared_ptr<HttpClient> downloadHttp;  // for tracks that are saved, and their covers
+    std::shared_ptr<Files> files;
+    std::shared_ptr<Processes> processes;
+    std::string temporaryFolder;
+    NameOrder comesBefore;  // names in the user's language
 
     // Any thread.
     SessionCheck hasSession;

@@ -18,6 +18,9 @@ TidalPlatform tidalPlatform();
 /// The one of this run. Any thread, but not while the program loads.
 TidalComponent &component();
 
+/// Where a file in foobar2000's profile is, as the system writes paths.
+Result<std::string> pathInProfile(const char *fileName);
+
 /// TidalInputEntry's. The cover extractor has to have the same: foobar2000
 /// matches extractors to inputs by it. Never change it.
 /// {B2C3D4E5-F6A7-8B9C-0D1E-2F3A4B5C6D7E}

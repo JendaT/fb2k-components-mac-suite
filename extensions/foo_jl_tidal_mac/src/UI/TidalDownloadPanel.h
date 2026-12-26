@@ -7,25 +7,26 @@
 //  Cancel. At the end: saved / skipped / failed (/ cancelled) counts, the
 //  skipped and failed tracks with their reasons, Show in Finder and Close.
 //
-//  Fed by JLTidalLibrarySaver's observer events, main thread only. A batch
-//  queued while another runs extends the totals; the window shows the
-//  running batch's destination. Closing the window while downloads run
-//  keeps it hidden until the next batch is queued.
+//  What it says and when it opens is tidal/DownloadSession.h. Main thread only.
 //
 
 #pragma once
 
 #import <Cocoa/Cocoa.h>
-#import "../Integration/TidalLibrarySaver.h"
+#include "tidal/DownloadSession.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface JLTidalDownloadPanel : NSObject <JLTidalSaverObserver, NSWindowDelegate>
+@interface JLTidalDownloadPanel : NSObject <NSWindowDelegate>
 
-+ (instancetype)shared;
-
-/// Main thread, once at startup: registers the window with the saver.
+/// Once at startup: a window that follows the saver.
 + (void)install;
+
+/// What the saver tells its observers.
+- (void)follow:(const jl::tidal::SaveEvent &)event;
+
+/// Called by Cancel.
+@property (nonatomic, copy, nullable) void (^cancelAll)(void);
 
 @end
 
