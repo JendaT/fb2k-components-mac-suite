@@ -113,6 +113,14 @@ void testStates() {
           "never a second copy");
 }
 
+void testRestartNote() {
+    TEST_CASE("what a restart is for");
+    CHECK(suiteRestartNote({}).empty() && suiteRestartReason({}).empty(), "nothing changed");
+    CHECK(suiteRestartNote({ "SimPlaylist" }) == "Restart to load the new SimPlaylist", "one, by name");
+    CHECK(suiteRestartNote({ "Tidal", "Plorg" }) == "Restart to load 2 new components", "more, by number");
+    CHECK(suiteRestartReason({ "Tidal", "Plorg" }) == "Installed since foobar2000 started: Tidal, Plorg", "all names");
+}
+
 void testCleanUp() {
     TEST_CASE("set-aside bundles of every component");
     const std::string uuid = "01234567-89AB-CDEF-0123-456789ABCDEF";
@@ -146,6 +154,7 @@ int main() {
         testRecordedList();
         testRefused();
         testStates();
+        testRestartNote();
         testCleanUp();
     }
     return testsupport::summarize("SuiteCatalogueTests");

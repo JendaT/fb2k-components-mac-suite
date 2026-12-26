@@ -238,6 +238,13 @@ TEST(guidesAndNotes) {
     CHECK_EQ(notes("foo_jl_c", ""), "");
 }
 
+TEST(whatARestartIsFor) {
+    CHECK(suiteRestartNote({}).empty() && suiteRestartReason({}).empty());
+    CHECK_EQ(suiteRestartNote({"SimPlaylist"}), "Restart to load the new SimPlaylist");
+    CHECK_EQ(suiteRestartNote({"Tidal", "Plorg"}), "Restart to load 2 new components");
+    CHECK_EQ(suiteRestartReason({"Tidal", "Plorg"}), "Installed since foobar2000 started: Tidal, Plorg");
+}
+
 TEST(suiteRows) {
     const Version one = parseVersion("1.0.0"), two = parseVersion("2.0.0");
     const auto state = [](bool loaded, bool onDisk, Version disk, bool changed, bool flat, Version released) {
