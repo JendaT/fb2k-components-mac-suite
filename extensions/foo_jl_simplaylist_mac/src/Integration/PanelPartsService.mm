@@ -25,6 +25,7 @@
 #include "SourceHost.h"
 #import "StatusHost.h"
 #include "SimPlaylistSettingsLoader.h"
+#import "../UI/SimPlaylistNoteDialogs.h"
 #include "simplaylist/ComponentNames.h"
 #include "simplaylist/SettingsReader.h"
 #include "fb2k/SdkServices.h"
@@ -80,6 +81,7 @@ std::shared_ptr<const jl::simplaylist::PanelParts> panelParts() {
         made->search = search::searchHost();
         made->browsing = &browsingVerbs();
         made->kinds = &playlistKindsReader();
+        made->noteDialogs = &noteDialogs();
         made->layouts = &profileLayouts();
         made->host = [] { return std::make_shared<SdkPlaylistHost>(); };
         made->activity = &backgroundBuildActivity();

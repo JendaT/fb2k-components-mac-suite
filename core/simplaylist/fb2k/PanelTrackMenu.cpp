@@ -21,7 +21,8 @@ JL_COMPONENT_BEGIN(simplaylist)
 using BrowserLinks::LinkKind;
 using SourceRelations::Relation;
 
-std::vector<MenuItem> PanelTrackMenu::open(metadb_handle_list_cref tracks, const metadb_handle_ptr &clicked) {
+std::vector<MenuItem> PanelTrackMenu::open(metadb_handle_list_cref tracks, const metadb_handle_ptr &clicked,
+                                           std::optional<std::vector<MenuItem>> notes) {
     m_tracks = tracks;
     m_clicked = clicked;
     m_sources.clear();
@@ -46,6 +47,7 @@ std::vector<MenuItem> PanelTrackMenu::open(metadb_handle_list_cref tracks, const
     facts.reloads = m_reloads.titles();
     facts.sort = m_host.commands.sortMenu();
     facts.styles = m_host.panel.styles();
+    facts.notes = std::move(notes);
     return trackMenu(facts);
 }
 
@@ -99,7 +101,11 @@ bool PanelTrackMenu::choose(int id) {
         case TrackCommand::GoToMenu:
         case TrackCommand::SortMenu:
         case TrackCommand::StyleMenu:
-        case TrackCommand::HostCommands: break;
+        case TrackCommand::HostCommands:
+        case TrackCommand::NoteMenu:
+        case TrackCommand::NoteAboveTrack:
+        case TrackCommand::NoteAboveAlbum:
+        case TrackCommand::NoteAtEnd: break;
     }
     return false;
 }

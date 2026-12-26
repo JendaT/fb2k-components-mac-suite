@@ -321,6 +321,17 @@ void testFirstCovers() {
     CHECK(covers(m, {0, 0, 0, 0}).empty() && covers(Album(true, flatLayout(9)).model(), {0, 0, 400, 90}).empty(), "none");
     const Album window(true, list_cases::groups(300, 100, 160), 8);
     CHECK(covers(window.model(), {0, 0, 400, 300}).empty(), "nor of estimated ones");
+
+    // Notes have no covers. The second album's tracks are at 104, 152 and 200, its notes are 28 high.
+    Album noted(true);
+    noted.layout.setNotes({{2, false, 28}, {2, false, 28}});    // at 152 and 180, the tracks below them at 208 and 256
+    const RowsViewModel n = noted.model();
+    CHECK(covers(n, {0, 160, 400, 60}) == "1(6 212 40 40)", "a note at the top: the next track's");
+    CHECK(covers(n, {0, 150, 400, 60}) == "1(6 212 40 40)", "past notes under a cover that has gone");
+    CHECK(covers(n, {0, 145, 400, 60}) == "1(6 108 40 40)", "not while some of it is there");
+    noted.layout.setNotes({{44, false, 28}});
+    const Rect note = noted.model().list().rowBox(noted.layout.rowForNote(0));
+    CHECK(covers(noted.model(), {0, note.y + 1, 400, 10}).empty(), "a note at the end, alone in view");
 }
 
 }  // namespace

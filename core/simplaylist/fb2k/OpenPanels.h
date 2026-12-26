@@ -1,8 +1,9 @@
 //
 //  OpenPanels.h
 //
-//  The panels that are open, for those who look at all of them: the callbacks, the status line, the background builder and
-//  a command that needs a Browser on the screen. A panel adds itself when it opens and leaves when it closes. Main thread.
+//  The panels that are open, for those who look at all of them: the callbacks, the status line, the background builder,
+//  a command that needs a Browser on the screen and a changed note. A panel adds itself when it opens and leaves when it
+//  closes. Main thread.
 //
 
 #pragma once
@@ -30,6 +31,8 @@ public:
     virtual GroupSpec buildSpec() const = 0;
     virtual bool idleForBuild() const = 0;
     virtual bool showsBrowserOnScreen() const = 0;
+
+    virtual void notesChanged(const PlaylistRef &playlist) = 0;   // by the user, in any panel
 
     // The welcome sheet's look, shown over the stored settings while the sheet is up, and its end: kept once it is stored.
     virtual void previewLook(const PreviewLook &look) = 0;

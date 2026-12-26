@@ -12,9 +12,11 @@
 #include "PanelRig.h"
 
 #include "simplaylist/ColumnMenu.h"
+#include "simplaylist/NoteMenu.h"
 #include "simplaylist/StyleMenu.h"
 #include "simplaylist/TrackMenu.h"
 #include "simplaylist/fb2k/OwnDrag.h"
+#include "simplaylist/fb2k/PanelAccess.h"
 
 namespace world {
 namespace {
@@ -3345,6 +3347,676 @@ TEST(the_pill_has_its_whole_line_as_its_tip) {
     window.input->configure({{"jl_style", "rows"}});
     static_cast<PanelController &>(*window.input).showLine(lineOf("Copying"), false);
     CHECK_EQ(window.pillTip.text, std::string("Copying"));    // made anew, it is told again
+}
+
+// --- The notes of every playlist (PlaylistNotesService.h) ---
+
+// The property, whose name and bytes are what every version finds its notes by.
+std::string storedNotes(size_t list) {
+    const auto &all = playlists().at(list).properties;
+    if (all.empty()) return "none";
+    CHECK_EQ(all.size(), 1u);
+    CHECK_EQ(all.begin()->first, "79535678-C91C-4BCA-ACB1-2C029BAA3AC2");
+    return all.begin()->second;
+}
+std::string noteBytes(size_t count, size_t at, const std::string &next, const std::string &previous) {
+    return "{\"count\":" + std::to_string(count) + ",\"notes\":[{\"at\":" + std::to_string(at) + ",\"next\":{\"p\":\"file:///m/A/" + next +
+           ".flac\",\"s\":0},\"prev\":{\"p\":\"file:///m/A/" + previous + ".flac\",\"s\":0},\"style\":\"plain\",\"text\":\"n\"}],\"v\":1}";
+}
+PlaylistRef refOf(size_t list) { return PlaylistRef::fromGuid(playlists().at(list).guid); }
+size_t placeOfNote(Rig &rig, size_t list) {
+    const std::vector<Note> notes = rig.notes.store().notesOf(refOf(list));
+    return notes.size() == 1 ? notes[0].at : SIZE_MAX;
+}
+
+TEST(a_playlists_notes_follow_it_and_are_saved_in_it) {
+    reset();
+    addAlbums("A", 6);
+    addAlbums("B", 3);
+    for (const size_t shown : {size_t{0}, size_t{1}}) {      // the same for a playlist no panel shows
+        active() = shown;
+        Rig rig;
+        auto &tracks = playlists()[0].items;
+        const std::vector<metadb_handle_ptr> all = tracks;
+        PlaylistNotesStore &store = rig.notes.store();
+        const auto turn = [&](size_t selected) { playlists()[0].selected.assign(selected, false), rig.tell(); };
+
+        turn(6);
+        CHECK_EQ(storedNotes(0), "none");
+        const uint64_t draft = store.beginDraft(refOf(0), 2);
+        CHECK(store.edit(refOf(0), draft, "n", "plain") == NoteSave::Saved);
+        CHECK_EQ(storedNotes(0), noteBytes(6, 2, "2", "1"));
+
+        tracks.erase(tracks.begin());
+        turn(5);
+        CHECK_EQ(placeOfNote(rig, 0), 1u);
+        CHECK_EQ(storedNotes(0), noteBytes(6, 2, "2", "1")); // not in the callback, nor in its turn
+        rig.wait(1100);
+        CHECK_EQ(storedNotes(0), noteBytes(5, 1, "2", "1"));
+
+        std::reverse(tracks.begin(), tracks.end());          // 5 4 3 2 1
+        turn(5);
+        CHECK_EQ(placeOfNote(rig, 0), 3u);
+        tracks.insert(tracks.begin(), all[0]);
+        turn(6);
+        CHECK_EQ(placeOfNote(rig, 0), 4u);
+        tracks[4] = playlists()[1].items[0];                 // other tracks in the same places
+        pfc::bit_array_bittable which(6);
+        which.set(4, true);
+        eachPlaylist(playlist_callback::flag_on_items_replaced, [&](playlist_callback &c) {
+            c.on_items_replaced(0, which, pfc::list_t<playlist_callback::t_on_items_replaced_entry>());
+        });
+        rig.remember();
+        rig.wait(1100);
+        CHECK_EQ(storedNotes(0), noteBytes(5, 1, "2", "1")); // of several changes, a second after the last
+        rig.wait(1100);
+        CHECK(storedNotes(0).find("file:///m/B/0.flac") != std::string::npos);
+
+        // As an undo does it.
+        tracks.clear();
+        turn(0);
+        tracks = all;
+        turn(6);
+        CHECK_EQ(placeOfNote(rig, 0), 2u);
+
+        // What the last second changed is saved at the quit, and nothing after it.
+        tracks.erase(tracks.begin());
+        turn(5);
+        rig.callbacks->quit();
+        CHECK_EQ(storedNotes(0), noteBytes(5, 1, "2", "1"));
+        rig.wait(1100);
+        CHECK_EQ(storedNotes(0), noteBytes(5, 1, "2", "1"));
+        CHECK_EQ(storedNotes(1), "none");
+        tracks = all;
+        playlists()[0].selected.assign(6, false);
+        playlists()[0].properties.clear();
+    }
+}
+
+TEST(the_browser_takes_no_note_and_a_closed_playlist_keeps_none) {
+    reset();
+    addAlbums("A", 3);
+    addAlbums("B", 3);
+    Rig rig;
+    PlaylistNotesStore &store = rig.notes.store();
+    rig.router.browser = 1;
+    CHECK(store.allowed(refOf(1)) == NotesAllowed::Yes);     // Browsing is off
+    rig.browse(true);
+    CHECK(store.allowed(refOf(1)) == NotesAllowed::NotHere);
+    CHECK_EQ(store.beginDraft(refOf(1), 0), 0u);
+
+    const PlaylistRef a = refOf(0);
+    const uint64_t draft = store.beginDraft(a, 1);
+    CHECK(store.edit(a, draft, "n", "plain") == NoteSave::Saved);
+    Playlist again = playlists()[0];
+    again.properties.clear();
+    playlists().erase(playlists().begin());
+    active() = 0;
+    rig.router.browser = 0;
+    const pfc::bit_array_one first(0);
+    eachPlaylist(playlist_callback::flag_on_playlists_removed, [&](playlist_callback &c) { c.on_playlists_removed(first, 2, 1); });
+    CHECK(store.edit(a, draft, "m", "plain") == NoteSave::Gone);
+    playlists().push_back(again);                            // another with its identity and no notes
+    CHECK(store.notesOf(a).empty());
+}
+
+// --- The notes in the panel ---
+
+uint64_t addNote(Rig &rig, size_t list, size_t at, const std::string &words, bool underHeader = false, const std::string &style = "plain") {
+    PlaylistNotesStore &store = rig.notes.store();
+    const uint64_t id = store.beginDraft(refOf(list), at, underHeader);
+    CHECK(store.edit(refOf(list), id, words, style) == NoteSave::Saved);
+    return id;
+}
+// What stands in the rows from the top: "=" a heading, a track's number, and a note's words.
+std::string rowsOf(FakeWindow &window) {
+    std::string all;
+    for (const PaintRow &row : window.paint().rows) {
+        const std::string one = row.note ? row.note->words : row.index >= 0 ? std::to_string(row.index) : row.heading ? "=" : "";
+        if (!one.empty()) all += (all.empty() ? "" : " ") + one;
+    }
+    return all;
+}
+// In the middle of a note, as the pointer has it, or x points from the list's left edge.
+Point onNote(FakeWindow &window, const std::string &words, double x = 300) {
+    for (const PaintRow &row : window.paint().rows) {
+        if (row.note && row.note->words == words) return {x, row.box.y + row.box.h / 2 - window.offset.y};
+    }
+    CHECK(!"the note is in view");
+    return {-1000, -1000};
+}
+std::string wordsIn(Rig &rig, size_t list) {
+    std::string all;
+    for (const Note &note : rig.notes.store().notesOf(refOf(list))) {
+        all += (all.empty() ? "" : " ") + std::to_string(note.at) + (note.underHeader ? "u:" : ":") + note.words + "/" + note.style;
+    }
+    return all;
+}
+void chooseIn(Rig &rig, FakeWindow &window, Point where, int id) {
+    window.pick = id;
+    menuAt(rig, window, PanelPart::List, where);
+    window.pick = 0;
+}
+TEST(each_panel_shows_its_playlists_notes) {
+    reset();
+    addAlbums("A", 6);
+    addAlbums("B", 3);
+    Rig rig;
+    addNote(rig, 0, 0, "first");
+    addNote(rig, 0, 3, "second", true);
+    addNote(rig, 0, 6, "end");
+    addNote(rig, 1, 1, "other");
+    FakeWindow &window = rig.open();
+    const std::string guid = pfc::print_guid(playlists()[1].guid).get_ptr();
+    FakeWindow &bound = rig.open({{"jl_bind", "guid:{" + guid + "}"}});
+    CHECK_EQ(rowsOf(window), "first = 0 1 2 = second 3 4 5 end");
+    CHECK_EQ(rowsOf(bound), "= 0 other 1 2");
+
+    // A reorder that keeps every album pushes no rows.
+    auto &tracks = playlists()[0].items;
+    std::swap(tracks[4], tracks[5]);
+    rig.tell();
+    CHECK_EQ(rowsOf(window), "first = 0 1 2 = second 3 4 5 end");
+    std::rotate(tracks.begin(), tracks.begin() + 3, tracks.end());
+    rig.tell();
+    CHECK_EQ(rowsOf(window), "= second 0 1 2 first = 3 4 5 end");
+    tracks.erase(tracks.begin());
+    playlists()[0].selected.pop_back();
+    rig.tell();
+    CHECK_EQ(rowsOf(window), "second = 0 1 first = 2 3 4 end");   // its track went, so that header is another's
+
+    active() = 1;
+    rig.tell();
+    CHECK_EQ(rowsOf(window), "= 0 other 1 2");
+    active() = SIZE_MAX;
+    rig.tell();
+    CHECK_EQ(rowsOf(window), "");
+    active() = 0;
+    rig.tell();
+    CHECK_EQ(rowsOf(window), "second = 0 1 first = 2 3 4 end");
+    CHECK_EQ(rowsOf(bound), "= 0 other 1 2");
+    tracks.clear();
+    playlists()[0].selected.clear();
+    rig.tell();
+    CHECK_EQ(rowsOf(window), "second first end");            // what's left of an emptied list
+    FakeDrop drop;
+    CHECK(window.input->dragOver(drop, {200, 200}, false) == DropEffect::Copy);  // and it takes any drag
+}
+
+TEST(the_browser_shows_no_note) {
+    reset();
+    browserLists();
+    Rig rig;
+    addNote(rig, 1, 0, "before Browsing");
+    withBrowser(rig);
+    active() = 1;
+    FakeWindow &window = rig.open();
+    CHECK(rowsOf(window).find("before") == std::string::npos);
+    menuAt(rig, window, PanelPart::List, at(window, 1));
+    CHECK(itemOf(window.menuItems, (int)TrackCommand::NoteMenu) == nullptr);
+}
+
+TEST(grid_keeps_the_notes_and_shows_none) {
+    reset();
+    addAlbums("A", 6);
+    Rig rig;
+    addNote(rig, 0, 0, "first");
+    FakeWindow &window = rig.open();
+    const auto style = [&](DisplayStyle to) { rig.set(simplaylist_config::kDisplayStyle, to), rig.settingsWritten(); };
+    const PanelAccess panel(*window.input);
+    style(kDisplayStyleGrid);
+    CHECK_EQ(panel.rows().rowCount(), 6);
+    CHECK_EQ(panel.notes().size(), size_t(1));
+    CHECK(rowsOf(window).find("first") == std::string::npos);
+    chooseIn(rig, window, {30, 30}, 0);
+    CHECK(itemOf(window.menuItems, (int)TrackCommand::NoteMenu) == nullptr);
+    style(kDisplayStyleRows);
+    CHECK_EQ(rowsOf(window), "first = 0 1 2 = 3 4 5");
+    CHECK_EQ(window.paint().rows[0].box.h, rowsHeaderHeight(1));
+    style(kDisplayStyleList);
+    CHECK_EQ(rowsOf(window), "first = 0 1 2 = 3 4 5");
+    CHECK_EQ(window.paint().rows[0].box.h, 22.0);
+    rig.set(simplaylist_config::kDisplaySize, 2);
+    rig.settingsWritten();
+    CHECK_EQ(window.paint().rows[0].box.h, panel.rows().rowHeight);
+    // Before any rows come: a row in Grid is a track.
+    SimPlaylistSettings grid = panel.settings();
+    grid.displayStyle = kDisplayStyleGrid;
+    panel.takeSettings(grid);
+    CHECK(panel.rows().noteIndexForRow(0) == -1 && panel.rows().playlistIndexForRow(0) == 0);
+}
+
+TEST(a_note_that_comes_leaves_the_rows_where_they_are) {
+    for (const DisplayStyle style : {kDisplayStyleList, kDisplayStyleRows}) {
+        reset();
+        addAlbums("A", 90);
+        Rig rig;
+        rig.set(simplaylist_config::kDisplayStyle, style);
+        FakeWindow &window = rig.open();
+        const PanelAccess panel(*window.input);
+        const auto told = [&] { rig.panels.alive()[0]->notesChanged(refOf(0)), rig.settle(); };
+        const uint64_t top = addNote(rig, 0, 0, "top");
+        told();
+        CHECK_EQ(window.offset.y, 0.0);                      // a list at its top shows it
+        CHECK_EQ(rowsOf(window).substr(0, 5), "top =");
+
+        panel.scrollTo(panel.rows().yOffsetForRow(panel.rows().rowForPlaylistIndex(40)) + 5);
+        const auto before = panel.anchor();
+        const uint64_t above = addNote(rig, 0, 20, "above", false, "sticky"), below = addNote(rig, 0, 90, "below");
+        told();
+        const auto after = panel.anchor();
+        CHECK(before && after && before->index == 40 && after->index == 40 && before->offset == 5 && after->offset == 5);
+        const uint64_t generation = panel.generation();
+        const double y = window.offset.y;
+        told();
+        CHECK_EQ(panel.generation(), generation);            // the same notes
+        auto &controller = static_cast<PanelController &>(*window.input);
+        controller.revealNote(below, refOf(0));
+        CHECK(window.offset.y > y);
+        CHECK_EQ(window.offset.y + panel.paintState().metrics.view.h - window.document.h, window.offset.y);
+        CHECK(rowsOf(window).ends_with("below"));
+        controller.revealNote(above, refOf(0));
+        CHECK(rowsOf(window).starts_with("above"));
+        const double here = window.offset.y;
+        controller.revealNote(top + 1000, refOf(0));         // none of these
+        CHECK_EQ(window.offset.y, here);
+
+        FakeDrop drop;
+        drop.tracksIn = true;
+        window.input->dragOver(drop, {300, 100}, false);
+        CHECK(panel.dropRow() >= 0);
+        addNote(rig, 0, 1, "one more");
+        told();
+        CHECK_EQ(panel.dropRow(), -1);                       // that row has another number now
+    }
+}
+
+TEST(a_drop_above_a_track_lands_there_and_shows_above_its_notes) {
+    reset();
+    addAlbums("A", 6);
+    Rig rig;
+    addNote(rig, 0, 2, "a");
+    addNote(rig, 0, 2, "b");
+    FakeWindow &window = rig.open();
+    const PanelAccess panel(*window.input);
+    const int64_t row = panel.rows().rowForPlaylistIndex(2);
+    const int64_t drop = panel.dropRowAt({300, panel.rowBox(row).y + 2});
+    CHECK_EQ(drop, row - 2);
+    CHECK_EQ(panel.rows().insertionPlaylistIndexForDropRow(drop), 2);
+}
+
+TEST(a_press_on_a_note_is_no_tracks) {
+    for (const DisplayStyle style : {kDisplayStyleList, kDisplayStyleRows}) {
+        reset();
+        addAlbums("A", 9);
+        Rig rig;
+        rig.set(simplaylist_config::kDisplayStyle, style);
+        rig.set(simplaylist_config::kAlbumArtSize, 32);
+        addNote(rig, 0, 0, "before");                        // neither the first note nor the last is the one pressed
+        const uint64_t id = addNote(rig, 0, 2, "inside");
+        addNote(rig, 0, 9, "after");
+        FakeWindow &window = rig.open();
+        run(rig, window, PanelCommand::SelectAll);
+        said();
+        const Point note = onNote(window, "inside");
+        for (const unsigned held : {0u, (unsigned)ModPrimary, (unsigned)ModShift}) click(rig, window, note, held);
+        CHECK_EQ(selected(0), "111111111");
+        window.input->pressed(PanelPart::List, pointer(note));
+        window.input->dragged(PanelPart::List, pointer({note.x, note.y + 60}));
+        window.input->released(PanelPart::List, pointer({note.x, note.y + 60}));
+        CHECK_EQ(window.count("drag"), 0);
+        CHECK(rig.noteWindows.forms.empty());                // one click opens nothing
+
+        click(rig, window, note, 0, 1);
+        click(rig, window, note, 0, 2);
+        CHECK_EQ(rig.noteWindows.forms.size(), size_t(1));
+        CHECK(rig.noteWindows.forms[0].title == "Edit Note" && rig.noteWindows.forms[0].words == "inside" && rig.noteWindows.forms[0].style == "plain");
+        CHECK(said().empty());                               // and nothing plays
+        rig.noteWindows.cancel();
+        CHECK_EQ(wordsIn(rig, 0), "0:before/plain 2:inside/plain 9:after/plain");
+        window.input->pressed(PanelPart::List, pointer(note, 0, 2));
+        window.input->pressCancelled(PanelPart::List);
+        window.input->released(PanelPart::List, pointer(note, 0, 2));
+        CHECK_EQ(rig.noteWindows.forms.size(), size_t(1));
+
+        menuAt(rig, window, PanelPart::List, note);
+        CHECK(!window.menu.host && itemOf(window.menuItems, (int)NoteCommand::Delete));
+        CHECK_EQ(selected(0), "111111111");
+        click(rig, window, at(window, 3));                   // a track after it is a track as ever
+        CHECK_EQ(selected(0), "000100000");
+        CHECK(rig.notes.store().notesOf(refOf(0))[1].id == id);
+        chooseIn(rig, window, onNote(window, "inside"), kNoteStyleId + 2);
+        CHECK_EQ(wordsIn(rig, 0), "0:before/plain 2:inside/heading 9:after/plain");
+    }
+}
+
+TEST(beside_a_note_the_covers_are_the_albums) {
+    reset();
+    addAlbums("A", 6);
+    Rig rig;
+    rig.set(simplaylist_config::kAlbumArtSize, 32);
+    addNote(rig, 0, 2, "inside");
+    addNote(rig, 0, 3, "between");
+    addNote(rig, 0, 6, "end");
+    FakeWindow &window = rig.open();
+    click(rig, window, onNote(window, "inside", 10));
+    CHECK_EQ(selected(0), "111000");
+    menuAt(rig, window, PanelPart::List, onNote(window, "inside", 10));
+    CHECK(window.menu.host.has_value());
+    said();
+    const int menus = window.count("menu 0");
+    for (const char *name : {"between", "end"}) {
+        const Point beside = onNote(window, name, 10);
+        click(rig, window, beside);
+        click(rig, window, beside, 0, 2);
+        menuAt(rig, window, PanelPart::List, beside);
+    }
+    CHECK_EQ(selected(0), "111000");
+    CHECK_EQ(window.count("menu 0"), menus);
+    CHECK(rig.noteWindows.forms.empty() && said().empty());
+}
+
+TEST(the_whole_note_is_its_tool_tip) {
+    reset();
+    addAlbums("A", 6);
+    Rig rig;
+    addNote(rig, 0, 2, "First line\nand second", false, "quiet");
+    FakeWindow &window = rig.open();
+    const ToolTip tip = window.input->listToolTip(onNote(window, "First line and second"));
+    CHECK_EQ(tip.text, "First line\nand second");
+    const PanelAccess panel(*window.input);
+    CHECK(tip.over == panel.rowBox(panel.rowOfNote(panel.notes()[0].id)));
+    CHECK(window.input->listToolTip(at(window, 2)).text.empty());
+}
+
+TEST(a_note_is_added_where_the_menu_says) {
+    const auto id = [](TrackCommand command) { return (int)command; };
+    for (const TrackCommand where : {TrackCommand::NoteAboveTrack, TrackCommand::NoteAboveAlbum, TrackCommand::NoteAtEnd}) {
+        reset();
+        addAlbums("A", 6);
+        Rig rig;
+        FakeWindow &window = rig.open(), &other = rig.open();
+        chooseIn(rig, window, at(window, 4), id(where));
+        const MenuItem *add = itemOf(window.menuItems, id(TrackCommand::NoteMenu));
+        CHECK(add && add->title == "Add Note" && add->children.size() == 3);
+        if (add) for (const MenuItem &item : add->children) CHECK(item.enabled);
+        CHECK_EQ(rig.noteWindows.forms.size(), size_t(1));
+        CHECK(rig.noteWindows.forms[0].title == "Add Note" && rig.noteWindows.forms[0].style == "plain" && rig.noteWindows.forms[0].words.empty());
+        CHECK_EQ(rowsOf(window), "= 0 1 2 = 3 4 5");         // not there while it is written
+        rig.noteWindows.save("new", "heading");
+        const std::string rows = where == TrackCommand::NoteAboveTrack   ? "= 0 1 2 = 3 new 4 5"
+                                 : where == TrackCommand::NoteAboveAlbum ? "= 0 1 2 new = 3 4 5"
+                                                                         : "= 0 1 2 = 3 4 5 new";
+        CHECK_EQ(rowsOf(window), rows);
+        CHECK_EQ(rowsOf(other), rows);
+        CHECK(rig.notes.store().notesOf(refOf(0))[0].style == "heading");
+    }
+    // Under the album's header when it is the first track's.
+    reset();
+    addAlbums("A", 6);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    chooseIn(rig, window, at(window, 3), id(TrackCommand::NoteAboveTrack));
+    rig.noteWindows.save("under");
+    chooseIn(rig, window, at(window, 3), id(TrackCommand::NoteAboveAlbum));
+    rig.noteWindows.save("above");
+    CHECK_EQ(rowsOf(window), "= 0 1 2 above = under 3 4 5");
+    chooseIn(rig, window, at(window, 3), id(TrackCommand::NoteAtEnd));
+    rig.noteWindows.cancel();
+    CHECK_EQ(rig.notes.store().notesOf(refOf(0)).size(), size_t(2));
+    CHECK(rig.noteWindows.prompts.empty());
+}
+
+TEST(a_new_note_scrolls_into_view_in_the_panel_that_asked) {
+    reset();
+    addAlbums("A", 90);
+    Rig rig;
+    FakeWindow &window = rig.open(), &other = rig.open();
+    chooseIn(rig, window, at(window, 1), (int)TrackCommand::NoteAtEnd);
+    rig.noteWindows.save("far below");
+    CHECK(rowsOf(window).ends_with("far below"));
+    CHECK_EQ(other.offset.y, 0.0);
+}
+
+TEST(add_note_says_why_it_cant) {
+    reset();
+    addAlbums("A", 0);
+    playlists()[0].properties["79535678-C91C-4BCA-ACB1-2C029BAA3AC2"] = "{\"v\":99}";
+    addAlbums("B", 2);
+    Rig rig;
+    for (size_t i = 0; i < kMaxNotes; i++) addNote(rig, 1, 2, "n");
+    active() = 1;
+    FakeWindow &window = rig.open();
+    const auto items = [&] {
+        const MenuItem *add = itemOf(window.menuItems, (int)TrackCommand::NoteMenu);
+        CHECK(add && add->children.size() == 1 && !add->children[0].enabled);
+        return add ? add->children[0].title : "";
+    };
+    menuAt(rig, window, PanelPart::List, at(window, 0));
+    CHECK_EQ(items(), "This Playlist Has as Many Notes as It Can");
+    playlists()[1].properties["79535678-C91C-4BCA-ACB1-2C029BAA3AC2"] = "{\"v\":99}";
+    Rig later;                                               // as after the next launch
+    FakeWindow &again = later.open();
+    menuAt(later, again, PanelPart::List, at(again, 0));
+    const MenuItem *add = itemOf(again.menuItems, (int)TrackCommand::NoteMenu);
+    CHECK(add && add->children.size() == 1 && !add->children[0].enabled &&
+          add->children[0].title == "This Playlist's Notes Can't Be Read by This Version");
+}
+
+TEST(a_note_being_written_moves_with_its_playlist) {
+    reset();
+    addAlbums("A", 6);
+    addAlbums("B", 3);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    chooseIn(rig, window, at(window, 4), (int)TrackCommand::NoteAboveTrack);
+    playlists()[0].items.erase(playlists()[0].items.begin());
+    playlists()[0].selected.pop_back();
+    active() = 1;
+    rig.tell();
+    rig.noteWindows.save("kept");
+    CHECK_EQ(wordsIn(rig, 0), "3u:kept/plain");
+    CHECK_EQ(rowsOf(window), "= 0 1 2");                     // another playlist is shown
+    active() = 0;
+    rig.tell();
+    CHECK_EQ(rowsOf(window), "= 0 1 = 2 kept 3 4");
+}
+
+TEST(a_menu_kept_open_over_a_change_adds_no_note) {
+    for (const bool closed : {false, true}) {
+        reset();
+        addAlbums("A", 6);
+        Rig rig;
+        FakeWindow &window = rig.open();
+        window.whileMenu = [&] {
+            auto &tracks = playlists()[0].items;
+            tracks.erase(tracks.begin());
+            playlists()[0].selected.pop_back();
+            rig.tell();
+            window.whileMenu = nullptr;
+        };
+        chooseIn(rig, window, at(window, closed ? 5 : 2), (int)TrackCommand::NoteAboveTrack);
+        CHECK(rig.noteWindows.forms.empty());
+        CHECK(rig.noteWindows.prompts.size() == 1 && rig.noteWindows.prompts[0].title == "No note was added");
+        CHECK_EQ(wordsIn(rig, 0), "");
+    }
+}
+
+TEST(a_note_that_wasnt_saved_is_written_again) {
+    reset();
+    addAlbums("A", 6);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    NoteWindows &dialogs = rig.noteWindows;
+    chooseIn(rig, window, at(window, 1), (int)TrackCommand::NoteAboveTrack);
+    dialogs.save(" \n", "quiet");
+    CHECK_EQ(dialogs.forms.size(), size_t(2));
+    CHECK(dialogs.forms[1].problem == noteProblem(NoteSave::Refused) && dialogs.forms[1].title == "Add Note" && dialogs.forms[1].words == " \n" &&
+          dialogs.forms[1].style == "quiet");
+    refusesProperties() = true;
+    dialogs.save("words", "quiet");
+    CHECK_EQ(dialogs.forms.size(), size_t(3));
+    CHECK(dialogs.forms[2].problem == noteProblem(NoteSave::Failed) && dialogs.forms[2].words == "words" && dialogs.forms[2].style == "quiet");
+    CHECK_EQ(rowsOf(window), "= 0 1 2 = 3 4 5");
+    refusesProperties() = false;
+    dialogs.save("words", "quiet");
+    CHECK_EQ(rowsOf(window), "= 0 words 1 2 = 3 4 5");
+    CHECK(dialogs.prompts.empty());
+}
+
+TEST(a_note_whose_place_is_gone_can_be_copied) {
+    for (const int button : {0, 1}) {
+        reset();
+        addAlbums("A", 6);
+        Rig rig;
+        const uint64_t id = addNote(rig, 0, 1, "old");
+        FakeWindow &window = rig.open();
+        click(rig, window, onNote(window, "old"), 0, 2);
+        CHECK(rig.notes.store().remove(refOf(0), id) == NoteSave::Saved);
+        rig.noteWindows.save("long work");
+        CHECK_EQ(rig.noteWindows.forms.size(), size_t(1));
+        CHECK(rig.noteWindows.prompts.size() == 1 && rig.noteWindows.prompts[0].message == "long work");
+        rig.noteWindows.answered(button);
+        CHECK(rig.noteWindows.copied == (button == 0 ? Lines{"long work"} : Lines{}));
+    }
+}
+
+TEST(the_editor_outlives_its_panel) {
+    for (const bool atOnce : {false, true}) {                // atOnce: the answer comes inside the menu's choice, as on the Mac
+        reset();
+        addAlbums("A", 6);
+        Rig rig;
+        FakeWindow &window = rig.open(), &other = rig.open();
+        const auto ends = [&] {
+            window.end();
+            window.input.reset();
+            if (atOnce) rig.noteWindows.save("still saved");
+        };
+        const Point where = at(window, 1);
+        if (atOnce) rig.noteWindows.whileOpen = ends;
+        window.pick = (int)TrackCommand::NoteAboveTrack;
+        const std::shared_ptr<PanelInput> held = atOnce ? nullptr : window.input;
+        window.input->menuWanted(PanelPart::List, where);
+        rig.settle();
+        if (!atOnce) {
+            ends();
+            rig.noteWindows.save("still saved");
+        }
+        rig.settle();
+        CHECK_EQ(wordsIn(rig, 0), "1u:still saved/plain");
+        CHECK_EQ(rowsOf(other), "= 0 still saved 1 2 = 3 4 5");
+    }
+}
+
+TEST(a_notes_menu_styles_moves_and_deletes_it) {
+    reset();
+    addAlbums("A", 6);
+    Rig rig;
+    addNote(rig, 0, 3, "n");
+    FakeWindow &window = rig.open(), &other = rig.open();
+    const auto choose = [&](int id) { chooseIn(rig, window, onNote(window, "n"), id); };
+    const auto item = [&](NoteCommand command) { return itemOf(window.menuItems, (int)command); };
+    choose(kNoteStyleId + 2);
+    CHECK(itemOf(window.menuItems, kNoteStyleId)->checked);
+    CHECK_EQ(wordsIn(rig, 0), "3:n/heading");
+    CHECK(window.paint().rows.size() == other.paint().rows.size());
+    choose(0);
+    CHECK(itemOf(window.menuItems, kNoteStyleId + 2)->checked && !itemOf(window.menuItems, kNoteStyleId)->checked);
+    CHECK_EQ(wordsIn(rig, 0), "3:n/heading");
+
+    CHECK_EQ(rowsOf(window), "= 0 1 2 n = 3 4 5");
+    for (const char *rows : {"= 0 1 2 = n 3 4 5", "= 0 1 2 = 3 n 4 5", "= 0 1 2 = 3 4 n 5", "= 0 1 2 = 3 4 5 n"}) {
+        choose((int)NoteCommand::MoveDown);                  // past the album's header first
+        CHECK_EQ(rowsOf(window), rows);
+        CHECK_EQ(rowsOf(other), rows);
+    }
+    choose((int)NoteCommand::MoveUp);
+    CHECK(!item(NoteCommand::MoveDown)->enabled && item(NoteCommand::MoveUp)->enabled);
+    CHECK_EQ(rowsOf(window), "= 0 1 2 = 3 4 n 5");
+
+    choose((int)NoteCommand::Edit);
+    CHECK(rig.noteWindows.forms.back().title == "Edit Note" && rig.noteWindows.forms.back().style == "heading");
+    rig.noteWindows.save("n", "plain");
+    CHECK(rig.noteWindows.prompts.empty());
+
+    choose((int)NoteCommand::Delete);
+    CHECK(rig.noteWindows.prompts.size() == 1 && rig.noteWindows.prompts[0].title == "Delete this note?" && rig.noteWindows.destroying[0]);
+    rig.noteWindows.answered(1);
+    CHECK_EQ(rowsOf(other), "= 0 1 2 = 3 4 n 5");
+    choose((int)NoteCommand::Delete);
+    rig.noteWindows.answered(0);
+    CHECK_EQ(rowsOf(window), "= 0 1 2 = 3 4 5");
+    CHECK_EQ(rowsOf(other), "= 0 1 2 = 3 4 5");
+    CHECK_EQ(storedNotes(0), "none");
+}
+
+TEST(a_note_that_moves_out_of_view_is_followed) {
+    reset();
+    addAlbums("A", 90);
+    Rig rig;
+    addNote(rig, 0, 1, "n");
+    FakeWindow &window = rig.open();
+    const PanelAccess panel(*window.input);
+    window.menuLater = true;
+    chooseIn(rig, window, onNote(window, "n"), 0);
+    window.scroll(600);
+    window.pick = (int)NoteCommand::MoveDown;
+    window.chooseLater();
+    CHECK(rowsOf(window).starts_with("n 2"));
+}
+
+TEST(a_refused_change_from_a_notes_menu_says_so) {
+    reset();
+    addAlbums("A", 6);
+    Rig rig;
+    const uint64_t id = addNote(rig, 0, 0, "n");
+    FakeWindow &window = rig.open();
+    const auto &prompts = rig.noteWindows.prompts;
+    refusesProperties() = true;
+    chooseIn(rig, window, onNote(window, "n"), kNoteStyleId + 1);
+    CHECK(prompts.size() == 1 && prompts[0].message == noteUnchanged(NoteSave::Failed)->message);
+    CHECK_EQ(wordsIn(rig, 0), "0:n/plain");
+    refusesProperties() = false;
+    chooseIn(rig, window, onNote(window, "n"), (int)NoteCommand::MoveUp);   // off, yet asked for
+    CHECK(prompts.size() == 2 && prompts[1].message == noteUnchanged(NoteSave::Refused)->message);
+    for (const int choice : {kNoteStyleId + 1, (int)NoteCommand::MoveDown}) {
+        const uint64_t gone = rig.notes.store().notesOf(refOf(0)).empty() ? addNote(rig, 0, 0, "n") : id;
+        rig.panels.alive()[0]->notesChanged(refOf(0));
+        const size_t before = prompts.size();
+        window.whileMenu = [&] { rig.notes.store().remove(refOf(0), gone); };
+        chooseIn(rig, window, onNote(window, "n"), choice);
+        window.whileMenu = nullptr;
+        CHECK(prompts.size() == before + 1 && prompts.back().message == noteUnchanged(NoteSave::Gone)->message);
+        CHECK_EQ(rowsOf(window), "= 0 1 2 = 3 4 5");
+    }
+}
+
+TEST(a_notes_menu_is_about_the_playlist_it_was_opened_on) {
+    reset();
+    addAlbums("A", 6);
+    addAlbums("B", 3);
+    Rig rig;
+    addNote(rig, 0, 3, "n");
+    FakeWindow &window = rig.open();
+    window.menuLater = true;
+    chooseIn(rig, window, onNote(window, "n"), 0);
+    active() = 1;
+    rig.tell();
+    window.pick = (int)NoteCommand::MoveDown;
+    window.chooseLater();
+    CHECK_EQ(wordsIn(rig, 0), "4:n/plain");                  // no header is known of a list that isn't shown
+    CHECK(rig.noteWindows.prompts.empty());
+}
+
+TEST(a_panel_made_anew_shows_its_notes) {
+    reset();
+    addAlbums("A", 6);
+    Rig rig;
+    addNote(rig, 0, 1, "n");
+    FakeWindow &window = rig.open();
+    window.input->configure({{"jl_style", "rows"}});
+    rig.settle();
+    CHECK_EQ(rowsOf(window), "= 0 n 1 2 = 3 4 5");
 }
 
 }  // namespace world

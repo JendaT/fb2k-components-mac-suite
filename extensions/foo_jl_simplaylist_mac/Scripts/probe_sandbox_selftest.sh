@@ -1491,6 +1491,25 @@ def tag_links_trial(index, trial):
     spec.loader.exec_module(module)
     lines.extend(module.run(trial, index, now, mode == "links_differ"))
 
+# The notes trial: every step the report asks for, passed. app_mode notes_lost: launch 2 finds a note elsewhere.
+notes_plan = any(t.get("kind") == "notes" for t in plan["trials"])
+def notes_trial(index, trial):
+    global now
+    now += 1000000
+    sys.dont_write_bytecode = True  # the module is in the worktree
+    with open(os.path.join(fake, "notes_module")) as f:
+        spec = importlib.util.spec_from_file_location("probe_report", f.read().strip())
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    part = str(trial["part"])
+    lines.append("# trial_begin\t%d\tindex=%d kind=notes part=%s props=%d" % (now, index, part, int(part) - 1))
+    for name in module.NOTES_STEPS[part]:
+        lost = mode == "notes_lost" and name == "found"
+        lines.append("# notes_check\t%d\tindex=%d name=%s ok=%d why=%s ms=9.00 at=0,10,40"
+                     % (now, index, name, 0 if lost else 1, "misplaced" if lost else "-"))
+    lines.append("# trial_end\t%d\tindex=%d kind=notes part=%s status=ok checks=1 failed=0 props=%d elapsed_ms=9 guard_stops=0"
+                 % (now, index, part, 2 - int(part)))
+
 def fields_trial(index, trial):
     global now
     provider = os.environ.get("SPL_PROBE_FIELDS") == "1"
@@ -1813,6 +1832,9 @@ for index, trial in enumerate(plan["trials"]):
         continue
     if kind == "tag_links":
         tag_links_trial(index, trial)
+        continue
+    if kind == "notes":
+        notes_trial(index, trial)
         continue
     if kind == "search":
         search_trial(index, trial)
@@ -2651,7 +2673,7 @@ if status_plan:
                  % (now, 1 if status_state["provider"] else 0,
                     status_state["unregistered"] + status_state["after"] * real_stop, status_state["calls"],
                     status_state["after"], 1 if status_state["provider"] else 0, status_state["stops"] + real_stop))
-if decorated_plan or fields_plan or tag_edit_plan or tag_links_plan or search_plan or search_offmain_plan or search_host_plan or search_flow_plan:
+if decorated_plan or fields_plan or tag_edit_plan or tag_links_plan or notes_plan or search_plan or search_offmain_plan or search_host_plan or search_flow_plan:
     # The quit, which quit-check reads.
     lines.append("# trial\tquit\tloadavg=0 0 0")
     ev("quit_wait_b")
@@ -2751,7 +2773,7 @@ if [ -f "$SPL_FAKE/app_drop_mount" ]; then
     mv "$SPL_FAKE/mount_smb.next" "$SPL_FAKE/mount_smb"
 fi
 [ "$mode" != stop_mount ] || echo 30 > "$SPL_FAKE/mount_hang"
-if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort|shell_trial|status|decorated|fields|tag_edit|tag_links|search|search_offmain|search_host|search_flow)"|"matrix": "(welcome|search)"' "$SPL_PROBE_PLAN"; then
+if grep -Eq '"kind": "(cold|switch|fixtures|shots|shadow|inflight|estimated|knob|listops|builder|panels|styles|edits|router|roles|welcome|browsing_hidden|prefs|sort|shell_trial|status|decorated|fields|tag_edit|tag_links|notes|search|search_offmain|search_host|search_flow)"|"matrix": "(welcome|search)"' "$SPL_PROBE_PLAN"; then
     python3 -I "$SPL_FAKE/fake_trials.py" "$SPL_PROBE_PLAN" "$events" "$mode" "$HOME"
     # U1-0's off-main launch crashing in its first add_tracks, as add_tracks off main would on a bugcheck: the events cut
     # after that step's begin line, no plan_done, and a crash report of this pid.
@@ -4664,7 +4686,7 @@ same "its SQL only reads (D46)" "$(grep 'sqlite3' <<< "$MEASURE_BODY" | grep -vc
 same "it starts nothing itself" "$(grep -cE '(^|[^-])open -|Contents/MacOS' <<< "$MEASURE_BODY")" "0"
 
 # How the refusal of --reuse-run after a trial's launch ends, whichever trials it names before: a new one is added here.
-REUSE_TAIL="--search-host, --search-flow, --search-stream, --kinds, --fileinfo, --tag-edit or --tag-links): no timing runs on its layout or with its keys"
+REUSE_TAIL="--search-host, --search-flow, --search-stream, --kinds, --fileinfo, --tag-edit, --tag-links or --notes): no timing runs on its layout or with its keys"
 
 # Runs the measure driver. Like drive.
 measure() {
@@ -6537,6 +6559,27 @@ output_has "says which check" "Tag links: fail: Each link and typed text finds t
 /bin/rm -f "${FAKE:?}/app_mode"
 /bin/rm -rf "${ROOT:?}/run"
 printf '%s\nmusic_mount=%s\n' "$GOOD_CONF" "$FAKE" > "$ROOT/local.conf"
+
+section "measure_open_path.sh: notes"
+printf '%s\n' "$(dirname "$DRIVER")/probe_report.py" > "$FAKE/notes_module"
+expect_measure "it needs a label" 1 -- --notes
+expect_measure "not with the sort" 1 -- --notes --sort --label nt0
+output_has "says so" "--notes takes a label, --component, --dry-run and --no-daily-ok, and nothing else"
+expect_measure "a dry run" 0 -- --notes --label ntdry --dry-run
+output_has "launch 2" "ntdry.notes.r2.app.a1: notes part 2: what the quit saved"
+same "it writes nothing" "$(launch_folders ntdry)" "0"
+expect_measure "the pair" 0 -- --notes --label nt1
+output_has "its verdict" "Notes: pass"
+same "both quits checked" "$(cat "$ROOT"/out/nt1.notes.r?.app.a1/measure.done | grep -c '^quit=clean$')" "2"
+expect_measure "a rerun has nothing to do" 0 -- --notes --label nt1
+output_has "says so" "notes: nothing to run."
+expect_measure "no timing on that copy" 1 -- --matrix hit --label nt1x --reuse-run
+output_has "says so" "$REUSE_TAIL"
+echo notes_lost > "$FAKE/app_mode"
+expect_measure "a note the second launch finds elsewhere fails it" 2 -- --notes --label nt2
+output_has "says which check" "Notes: fail: found: why=misplaced at=0,10,40"
+/bin/rm -f "${FAKE:?}/app_mode"
+/bin/rm -rf "${ROOT:?}/run"
 
 section "measure_open_path.sh: group pattern (P9-5)"
 expect_measure "it needs a label" 1 -- --group-pattern

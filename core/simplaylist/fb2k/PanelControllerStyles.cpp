@@ -125,6 +125,7 @@ void PanelController::takeSettings(const SimPlaylistSettings &next) {
     if (was != now || before.displaySize != m_styled.displaySize || before.rowHeight != m_styled.rowHeight) {
         endLinks();
         endTagEdit(false);
+        placeNotes();
     }
     if (was != now) {
         forgetTexts();

@@ -14,6 +14,7 @@
 #include "simplaylist/GridPaintRules.h"
 #include "simplaylist/HeadingText.h"
 #include "simplaylist/ListPaintRules.h"
+#include "simplaylist/NoteLook.h"
 #include "../Core/CoreNames.h"
 
 #include <CoreText/CoreText.h>
@@ -228,6 +229,65 @@ inline void drawHeading(NSAttributedString *text, NSRect rect, CGFloat left, boo
     if (place->rule) fillLine(*place->rule);
 }
 
+template <size_t N>
+NSBezierPath *polygon(const std::array<jl::Point, N> &points) {
+    NSBezierPath *path = [NSBezierPath bezierPath];
+    [path moveToPoint:jl::cg(points[0])];
+    for (size_t i = 1; i < N; i++) [path lineToPoint:jl::cg(points[i])];
+    [path closePath];
+    return path;
+}
+
+inline void drawStickyNote(const PaintNote &note) {
+    const StickyPaper &paper = *note.sticky;
+    [NSGraphicsContext saveGraphicsState];
+    [[NSBezierPath bezierPathWithRect:jl::cg(paper.clip)] addClip];
+    NSShadow *shadow = [[NSShadow alloc] init];
+    shadow.shadowColor = jl::colour({kStickyShadow.colour}, nil);
+    shadow.shadowOffset = NSMakeSize(kStickyShadow.dx, kStickyShadow.dy);
+    shadow.shadowBlurRadius = kStickyShadow.blur;
+    [shadow set];
+    [jl::colour({kStickyPaper}, nil) setFill];
+    [polygon(paper.sheet) fill];
+    [NSGraphicsContext restoreGraphicsState];
+    [jl::colour({kStickyFold}, nil) setFill];
+    [polygon(paper.fold) fill];
+
+    NSMutableParagraphStyle *wrapped = [[NSMutableParagraphStyle alloc] init];
+    wrapped.lineBreakMode = NSLineBreakByWordWrapping;
+    NSAttributedString *words = [[NSAttributedString alloc] initWithString:jl::ns(note.mark + note.words) attributes:@{
+        NSFontAttributeName: jl::font(note.font),
+        NSForegroundColorAttributeName: jl::colour({kStickyInk}, nil),
+        NSParagraphStyleAttributeName: wrapped,
+    }];
+    [words drawWithRect:jl::cg(paper.lines) options:NSStringDrawingUsesLineFragmentOrigin |
+                                                    NSStringDrawingTruncatesLastVisibleLine context:nil];
+}
+
+inline void drawNote(const PaintNote &note, CGFloat scale, NSWindow *_Nullable window) {
+    if (note.sticky) {
+        drawStickyNote(note);
+        return;
+    }
+    for (const NoteFill &fill : note.fills) {
+        NSColor *color = fill.mark ? [markColor(fill.mark->colour) colorWithAlphaComponent:fill.mark->alpha] : inkColor(fill.ink, window);
+        [color setFill];
+        if (fill.radius > 0) {
+            [[NSBezierPath bezierPathWithRoundedRect:jl::cg(fill.box) xRadius:fill.radius yRadius:fill.radius] fill];
+        } else {
+            NSRectFillUsingOperation(jl::cg(fill.box), NSCompositingOperationSourceOver);
+        }
+    }
+    NSFont *font = jl::font(note.font);
+    NSMutableAttributedString *line = [[NSMutableAttributedString alloc]
+        initWithString:jl::ns(note.mark)
+            attributes:@{NSFontAttributeName: font, NSForegroundColorAttributeName: inkColor(note.markInk, window)}];
+    [line appendAttributedString:[[NSAttributedString alloc]
+                                     initWithString:jl::ns(note.words)
+                                         attributes:@{NSFontAttributeName: font, NSForegroundColorAttributeName: inkColor(note.ink, window)}]];
+    drawHeading(line, jl::cg(note.row), note.left, note.rule, scale);
+}
+
 // Text with what is in () and [] in the dimmed colour.
 inline NSMutableAttributedString *dimmedBrackets(NSString *text, NSFont *font, NSColor *textColor, NSColor *dimmedColor,
                                                  NSParagraphStyle *style) {
@@ -360,20 +420,11 @@ inline NSParagraphStyle *captionParagraphStyle() {
     return style;
 }
 
-inline NSBezierPath *trianglePath(const std::array<jl::Point, 3> &points) {
-    NSBezierPath *path = [NSBezierPath bezierPath];
-    [path moveToPoint:jl::cg(points[0])];
-    [path lineToPoint:jl::cg(points[1])];
-    [path lineToPoint:jl::cg(points[2])];
-    [path closePath];
-    return path;
-}
-
 inline void drawPlayBadge(const GridBadge &badge) {
     [fb2k_ui::accentColor() setFill];
     [[NSBezierPath bezierPathWithOvalInRect:jl::cg(badge.disc)] fill];
     [[NSColor whiteColor] setFill];
-    [trianglePath(badge.triangle) fill];
+    [polygon(badge.triangle) fill];
 }
 
 // The echo's (W17, D225), in outline, over a dark wash so it reads on any cover.
@@ -385,7 +436,7 @@ inline void drawEchoBadge(const GridBadge &badge) {
     [fb2k_ui::accentColor() setStroke];
     circle.lineWidth = ring;
     [circle stroke];
-    NSBezierPath *triangle = trianglePath(badge.triangle);
+    NSBezierPath *triangle = polygon(badge.triangle);
     triangle.lineWidth = kEchoTriangleWidth;
     triangle.lineJoinStyle = NSLineJoinStyleRound;
     [[NSColor whiteColor] setStroke];

@@ -21,12 +21,14 @@
 #include "simplaylist/LinkSession.h"
 #include "simplaylist/ListGeometry.h"
 #include "simplaylist/ListPaintRules.h"
+#include "simplaylist/NoteLook.h"
 #include "simplaylist/RowsViewModel.h"
 #include "simplaylist/SelectionModel.h"
 
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -71,7 +73,7 @@ struct PaintText {
 };
 
 struct PaintRow {
-    int64_t row = -1, index = -1;     // index: the track, -1 for a heading
+    int64_t row = -1, index = -1;     // index: the track, -1 for a heading or a note
     Rect box;                         // across the view
     Rect content;                     // without the group column, for what follows
 
@@ -81,6 +83,7 @@ struct PaintRow {
     std::optional<SelectionShape> selection;  // selectionLook
     std::optional<MarkFill> playing;
     std::optional<PaintHeading> heading;
+    std::optional<PaintNote> note;    // alone in its row
     std::optional<PaintIcon> icon;
     std::vector<PaintText> texts;
     bool struck = false;              // through every one of them, marks included
@@ -144,6 +147,7 @@ struct PaintState {
     int64_t dropRow = -1;
     Rect caret;                   // Grid's, in place of the mark at dropRow
     bool focusOnTile = false;     // GridViewModel's answer
+    std::span<const ShownNote> notes;  // by the layout's numbers of them
 };
 
 // Of a decoration, what the plan needs.

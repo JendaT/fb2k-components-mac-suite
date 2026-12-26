@@ -279,7 +279,8 @@ static void testMenus() {
     EXPECT("the track menu",
            {"Reload Info", "Remove", "-", "Sort Selection", "  Sort by disc and track number", "  Sort by...",
             "  Randomize", "  Reverse", "  Sort by album", "  Sort by artist", "  Sort by file path", "  Sort by title",
-            "  Sort by track number", "Display Style", "-", "-", "Focus Playing Now (off)"});
+            "  Sort by track number", "Display Style", "Add Note", "  Above This Track...", "  Above This Album...",
+            "  At End of Playlist...", "-", "-", "Focus Playing Now (off)"});
     EXPECT_HOST("made for the selection", {"track menu for /music/A/1 /music/A/2"});
     state().playingPlaylist = 0;
     state().playingItem = 4;
@@ -422,13 +423,13 @@ static void testMenuDecorators() {
     NSMenu *menu = p.trackMenu(NSMakeRange(1, 2));
     EXPECT("asked with the menu's tracks", {"commands for /music/A/1 /music/A/2"});
     g_log = lastOf(menu, 5);
-    EXPECT("none offers any: no separator of theirs", {"Display Style", "-", "Properties", "-", "Focus Playing Now (off)"});
+    EXPECT("none offers any: no separator of theirs", {"  At End of Playlist...", "-", "Properties", "-", "Focus Playing Now (off)"});
     provider->offer("Correct", 4000000000u, true);
     provider->offer("Skip", 6, false);
     menu = p.trackMenu(NSMakeRange(1, 2));
     g_log = lastOf(menu, 8);
     EXPECT("after the host's commands and a separator",
-           {"Display Style", "-", "Properties", "-", "Correct", "Skip (off)", "-", "Focus Playing Now (off)"});
+           {"  At End of Playlist...", "-", "Properties", "-", "Correct", "Skip (off)", "-", "Focus Playing Now (off)"});
     chooseFor(p, NSMakeRange(1, 2), @[@"Correct"]);
     g_log.erase(g_log.begin());   // asked for its commands
     EXPECT("run by its provider on the menu's tracks", {"command 4000000000 on /music/A/1 /music/A/2"});
@@ -499,7 +500,7 @@ static void testMenuActions() {
     g_log = linesOf(menu);
     g_log.erase(g_log.begin(), g_log.end() - std::min<ptrdiff_t>((ptrdiff_t)g_log.size(), 8));
     EXPECT("the host's own commands",
-           {"Display Style", "-", "Properties", "-", "More", "  Deeper", "-", "Focus Playing Now (off)"});
+           {"  At End of Playlist...", "-", "Properties", "-", "More", "  Deeper", "-", "Focus Playing Now (off)"});
     state().log.clear();
     chooseFor(p, NSMakeRange(3, 1), @[@"Properties"]);
     state().log.erase(state().log.begin());

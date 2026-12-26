@@ -168,7 +168,7 @@ double PanelController::rowHeight() {
 
 // MARK: - What the playlist's side sets
 
-void PanelController::setLayout(const DisplayLayout &layout) {
+void PanelController::setLayout(const DisplayLayout &layout, std::vector<ShownNote> notes) {
     m_rows.setLayout(layout);
     m_headings.assign(layout.groupHeaders.begin(), layout.groupHeaders.end());
     m_generation++;
@@ -176,6 +176,8 @@ void PanelController::setLayout(const DisplayLayout &layout) {
     SPL_BEGIN(apply_cache);
     m_rows.rebuildPaddingCache();
     m_rows.rebuildSubgroupRowCache();
+    m_notes = std::move(notes);
+    placeNotes();
     SPL_END(apply_cache);
     m_dropRow = -1;
     SPL_BEGIN(frame);
@@ -423,6 +425,7 @@ PaintState PanelController::paintState() const {
     state.focused = !m_focusRingHidden && m_view->listFocused();
     state.dragging = m_dragging;
     state.dropRow = m_dropRow;
+    state.notes = m_notes;
     if (const GridLayout *tiles = grid()) {
         state.caret = m_grid.caret();
         state.focusOnTile = tiles->groupCount() > 0 && m_grid.focusOnTile(*tiles, m_selection.focus);
@@ -459,6 +462,8 @@ ToolTip PanelController::listToolTip(Point at) const {
     if (style() == kDisplayStyleList && m_rows.headerDisplayStyle() == 3 && point.x < m_groupWidth) {
         text = artCaption(row);
         over.w = m_groupWidth;
+    } else if (const int64_t note = m_rows.noteIndexForRow(row); note >= 0 && (size_t)note < m_notes.size()) {
+        text = noteToolTip(m_notes[(size_t)note]);
     } else if (const int64_t index = m_rows.playlistIndexForRow(row); m_decorations && index >= 0) {
         if (const RowDecorationData *known = m_decorationCache.row(index)) text = known->tooltip;
     }
@@ -583,6 +588,7 @@ void PanelController::pressed(PanelPart part, const PanelPointer &p) {
         return;
     }
     if (part != PanelPart::List) return;
+    m_notePress.reset();
     leaveForInput();
     m_links.sawEvent(*m_list, m_edit, BrowserLinks::InputEvent::Press, p.modifiers);
     m_links.dropPressed(m_edit);
@@ -590,6 +596,13 @@ void PanelController::pressed(PanelPart part, const PanelPointer &p) {
     input.at = m_list->toDocument(p.at);
     m_pressed = p.at;
     if (style() == kDisplayStyleGrid && m_grid.press(*m_gridHost, input)) return;
+    m_notePress = noteAt(input.at);
+    if (m_notePress) {
+        m_edit.dropPressed();
+        m_selection.dropPress();
+        m_pressed.reset();   // the selected tracks aren't under the mouse
+        return;
+    }
     m_edit.press(*m_list, input.at, p.modifiers, p.focuses);
     if (m_linksOffered) m_links.press(*m_list, p.at);
     m_dragging = false;
@@ -609,6 +622,11 @@ void PanelController::dragged(PanelPart part, const PanelPointer &p) {
 void PanelController::released(PanelPart part, const PanelPointer &p) {
     if (!open()) return;
     if (part == PanelPart::Header) m_header->release(p);
+    if (part == PanelPart::List && m_notePress) {
+        const uint64_t note = *std::exchange(m_notePress, std::nullopt);   // before the editor, which may run the event loop
+        if (p.clicks == 2 && note != kNoNote) editNote(note);
+        return;
+    }
     if (part != PanelPart::List || !m_pressed) return;
     const Point from = *std::exchange(m_pressed, std::nullopt);
     if (style() == kDisplayStyleGrid) m_grid.release(*m_gridHost, p.clicks, {p.at.x - from.x, p.at.y - from.y}, m_dragging);
@@ -624,6 +642,7 @@ void PanelController::pressCancelled(PanelPart part) {
     if (part == PanelPart::Header) m_header->cancel();
     if (part != PanelPart::List) return;
     m_pressed.reset();
+    m_notePress.reset();
     m_selection.dropPress();
     m_links.dropPressed(m_edit);
 }

@@ -36,6 +36,7 @@ struct Playlist {
     std::vector<bool> selected;
     size_t focus = SIZE_MAX;
     uint32_t lock = 0;
+    std::map<std::string, std::string> properties;           // by print_guid's text
 };
 struct State {
     std::vector<Playlist> playlists;
@@ -120,6 +121,7 @@ struct Playlists : FakePlaylists {
         if (const auto changed = state().changed) changed();
     }
     static Playlist &at(size_t list) { return state().playlists.at(list); }
+    Properties &propertiesOf(size_t list) override { return at(list).properties; }
     t_size get_playlist_count() override { return state().playlists.size(); }
     t_size get_active_playlist() override { return state().active; }
     void set_active_playlist(t_size list) override { state().active = list, did("activate " + std::to_string(list)); }
@@ -298,8 +300,10 @@ struct Tags : FakeMetadbIo {
 };
 
 // Nothing is there: no playlist, no setting.
+inline bool &refusesProperties() { return Playlists::refusesProperties; }
 inline void reset() {
     host();
+    Playlists::refusesProperties = false;
     static const bool added = [] {
         const auto add = [](const GUID &guid, service_base *service) { host().services.emplace_back(guid, service); };
         add(playlist_manager::class_guid, new service_impl_t<Playlists>());

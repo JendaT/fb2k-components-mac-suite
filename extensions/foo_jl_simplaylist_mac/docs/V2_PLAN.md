@@ -123,7 +123,7 @@ Verified on foobar2000 2.26 preview (build 66) by the TIDAL worker's probe, and 
 - **`PlaylistRef` is the core playlist GUID** (`playlist_manager_v5::playlist_get_guid`). It is unique, never null, and survives restart, rename and reorder. `find_playlist_by_guid` returns the current index, or `SIZE_MAX` when the playlist is gone. Main thread only.
 - **Recycler restore and duplicates get new GUIDs.** SimPlaylist's per-playlist state is a cache, so a restored playlist simply starts cold. Entries whose GUID no longer resolves are deleted at startup (review L11).
 - **Where identity must survive a restore** (the master design's role playlists), a playlist property re-links it: properties survive restart, rename and recycler restore. A duplicate made with side info copies the properties, so two live playlists with the same tag are two playlists, and the owner record decides which one keeps the tag.
-- **Properties only on playlists SimPlaylist owns** (roles), never on the user's playlists (principle 5).
+- **Properties only on playlists SimPlaylist owns** (roles), never on the user's playlists (principle 5). One exception: a playlist the user has put a note in keeps its notes in a property (`docs/NOTES.md`); one that never had a note gets none.
 - **Untested:** autoplaylists and TIDAL-sync playlists (none on the test profile). Re-check when one exists.
 
 ## 4. Phases

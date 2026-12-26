@@ -236,6 +236,7 @@ private:
     void paint(const PaintRow &row) {
         if (row.trouble != PaintRow::Trouble::Unmapped) rows_.fills(row);
         if (row.heading) paint(*row.heading);
+        if (row.note) drawing::drawNote(*row.note, scale_, window_);
         if (row.trouble != PaintRow::Trouble::None) rows_.trouble(row);
         rows_.texts(row);
     }
@@ -300,7 +301,7 @@ private:
         if (plan_.blockWash) wash(*plan_.blockWash, dirty);
         if (plan_.block->pointer) {
             [fb2k_ui::accentColor() setFill];
-            [drawing::trianglePath(*plan_.block->pointer) fill];
+            [drawing::polygon(*plan_.block->pointer) fill];
         }
         if (plan_.blockHeading) paint(*plan_.blockHeading);
     }

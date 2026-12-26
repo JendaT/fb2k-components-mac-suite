@@ -52,6 +52,9 @@ Unified search, first cut; untested in the app.
 - **Track radio**: "TIDAL Track Radio" in a TIDAL track's menu shows similar tracks in the Browser.
 - **Radio style**: Radios get their own display style, Rows by default, also once saved as a playlist.
 - **Album and artist links of TIDAL tracks**: Go to TIDAL while signed in; the track menu has the library's too.
+- **Back in the Browser**: A button in its title bar, or Cmd+[, brings back what the Browser showed before, up to 20 steps.
+- **Note rows**: Your own notes between the tracks in List and Rows, in six styles, a sticky note among them; right-click a track, then Add Note, above the track or its album.
+- **Suite popover**: The download button beside "?" installs or updates the suite's other components.
 
 #### Changed
 - **Browsing**: Can be turned on again, from Preferences, a role panel or the search field's prompt.
@@ -86,6 +89,14 @@ Unified search, first cut; untested in the app.
 - **Signing in while searching**: When a search finds its source signed out, signing in runs it again without typing.
 - **Sign In and Set Up buttons**: Not shown for a search source that has no settings to open.
 - **Column resizing**: In JL Shell, the divider right of the width-filling column (usually Title) can be dragged.
+- **Drag and drop**: Dropping tracks where they already are no longer adds an undo step or clears redo.
+- **Delete held down**: Tracks just moved up by a removal are no longer at risk of being removed with it.
+- **Cover files**: Something other than a regular file named like a cover is skipped.
+- **Find in Rows**: The current match's outline stays whole when a cover loads.
+- **Emptied tag field**: Leaving it keeps the tag; only Return removes it.
+- **Shift-click after an edit**: Starts at the focused track when removing, sorting or moving tracks put another one where you last clicked.
+- **Layout Lines**: The playlist menu is read again each time it opens.
+- **Huge covers**: An image over 100 megapixels is skipped, with a line in the console.
 
 ### [2.0.1] - 2026-12-16
 

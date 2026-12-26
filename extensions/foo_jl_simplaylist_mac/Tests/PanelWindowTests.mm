@@ -579,7 +579,12 @@ static void testMenus() {
     g_onMenu = [&](NSMenu *menu) { shown = linesOf(menu); };
     const NSPoint row = *after.track(5);
     [after.on().list() rightMouseDown:after.mouse(NSEventTypeRightMouseDown, row)];
-    CHECK_STR(shown, recorded("track menu"), "the same track menu");
+    std::string before = recorded("track menu");
+    const size_t styles = before.find("\nDisplay Style\n");
+    CHECK(styles != std::string::npos, "with its styles");
+    // Add Note came after what was recorded.
+    before.insert(before.find("\n-\n", styles) + 1, "Add Note\n  Above This Track...\n  Above This Album...\n  At End of Playlist...\n");
+    CHECK_STR(shown, before, "the same track menu");
     CHECK_STR(chosen(0).substr(0, 9), "000011000", "for the same tracks");
 
     SimPlaylistPanelPart *bar = after.on().part(PanelPart::Header);

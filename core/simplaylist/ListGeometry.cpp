@@ -247,7 +247,13 @@ Rect ListGeometry::dropMarkArea(int64_t row) const {
 
 std::optional<ScrollAnchor> ListGeometry::anchorAt(double top) const {
     const int64_t count = layout_.rowCount(), first = std::max<int64_t>(layout_.rowAtY(top), 0);
-    for (int64_t row = first; row < count && row < first + kAnchorScanRows; row++) {
+    int64_t end = first + kAnchorScanRows;
+    for (int64_t row = first; row < count && row < end; row++) {
+        // Any number of notes can be there.
+        if (layout_.noteIndexForRow(row) >= 0) {
+            end++;
+            continue;
+        }
         const int64_t index = layout_.playlistIndexForRow(row);
         if (index >= 0) return ScrollAnchor{(size_t)index, top - layout_.yOffsetForRow(row)};
     }

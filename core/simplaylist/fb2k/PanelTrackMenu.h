@@ -57,11 +57,12 @@ public:
     PanelTrackMenu &operator=(const PanelTrackMenu &) = delete;
 
     // The items for these tracks, kept for what is chosen until the next menu. clicked: the one under the pointer, which
-    // the Go to items are for; none on empty space. The host's commands go where TrackCommand::HostCommands is.
-    std::vector<MenuItem> open(metadb_handle_list_cref tracks, const metadb_handle_ptr &clicked);
+    // the Go to items are for; none on empty space. notes: the Add Note submenu's, whose ids are the panel's to run.
+    // The host's commands go where TrackCommand::HostCommands is.
+    std::vector<MenuItem> open(metadb_handle_list_cref tracks, const metadb_handle_ptr &clicked, std::optional<std::vector<MenuItem>> notes = {});
     // Once the host's commands are made: the decorators' actions behind theirs, and whether Focus Playing Now is enabled.
     void hostCommandsMade(std::vector<MenuItem> &items);
-    // An item of the last menu. False: it isn't one of these, but a style's.
+    // An item of the last menu. False: it isn't one of these, but a style's or a new note's.
     bool choose(int id);
 
 private:

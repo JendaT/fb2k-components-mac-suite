@@ -43,6 +43,8 @@ public:
     virtual void closeTagEdit() = 0;             // unsaved
     // The playlist that a selection's anchor belongs to.
     virtual void setPlaylist(const std::optional<PlaylistRef> &ref) = 0;
+    // The notes of the session's playlist, if they are others than those the rows went up with.
+    virtual void refreshNotes() = 0;
 
     // --- What's drawn with the rows: covers, decorations, texts ---
     virtual void rowsGroupsChanged() = 0;        // other groups are about to land, not the same ones under new settings

@@ -18,6 +18,11 @@ using jl::ModShift;
 
 namespace {
 
+void reads(const std::string &got, const std::string &want, const char *what) {
+    if (got != want) printf("    got  %s\n", got.c_str());
+    CHECK(got == want, what);
+}
+
 jl::KeyInput letter(const char *text, unsigned modifiers = 0, bool repeat = false) {
     return {.key = Key::Character, .text = text, .modifiers = modifiers, .repeat = repeat};
 }
@@ -317,6 +322,45 @@ void testWheel() {
     CHECK(!wheel(WheelPhase::Changed, -1, true, ModMacControl), "a scroll stays one");
 }
 
+void testNotes() {
+    g_context = "notes";
+    View view;
+    view.groupWidth = 50;
+    // Above track 1, above the second album, above its track 4, and at the end.
+    view.layout.setNotes({{1, false, 10}, {3, false, 10}, {4, true, 10}, {10, false, 10}});
+    const auto beside = [&](int64_t note, double x) { return Point{x, view.rowBox(view.layout.rowForNote(note)).y + 5}; };
+    for (int64_t note = 0; note < 4; note++) CHECK(notePressed(view, beside(note, 50)) == note, "a note's own press");
+    CHECK(!notePressed(view, beside(0, 49)) && !notePressed(view, beside(2, 49)), "beside one inside an album: the album's");
+    CHECK(notePressed(view, beside(1, 49)) == kBetweenAlbums && notePressed(view, beside(3, 49)) == kBetweenAlbums, "between albums: nobody's");
+    CHECK(!notePressed(view, view.inRow(4, 200)) && !notePressed(view, view.inHeading(1, 200)) && !notePressed(view, {200, 5000}), "none elsewhere");
+    ListInput::press(view, {.at = beside(0, 20), .clicks = 1});
+    HEARD(view, "select@0:012");
+    CHECK_EQ(clickedIndex(view, beside(0, 20)), 0, "and its menu is on its first track");
+
+    // Keys step over them, both ways.
+    view.selected.select(0, false);
+    for (int64_t want = 1; want < 10; want++) {
+        moveFocus(view, 1, false);
+        CHECK_EQ(view.selected.focus, want, "down");
+    }
+    moveFocus(view, 1, false);
+    CHECK_EQ(view.selected.focus, 9, "and not past the last track to the note there");
+    for (int64_t want = 8; want >= 0; want--) {
+        moveFocus(view, -1, false);
+        CHECK_EQ(view.selected.focus, want, "up");
+    }
+    view.take();
+    moveFocus(view, 1, true);
+    reads(view.selection_(), "1:01", "Shift takes the tracks on both sides");
+    view.selected.select(2, false);
+    view.selected.select(4, true);
+    reads(view.selection_(), "4:234", "and so does a Shift+click");
+    selectAll(view);
+    CHECK_EQ(view.selected.selected().count(), 10, "Select All: the tracks");
+    view.groupWidth = 0;
+    CHECK(notePressed(view, beside(1, 5)) == 1, "with no group column all of the row is the note's");
+}
+
 }  // namespace
 
 int main() {
@@ -329,5 +373,6 @@ int main() {
     testOtherSystemsKeys();
     testCommands();
     testWheel();
+    testNotes();
     TEST_MAIN_END();
 }

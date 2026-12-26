@@ -174,15 +174,22 @@ std::vector<RowsViewModel::Cover> RowsViewModel::firstCovers(const Rect &visible
     std::vector<Cover> out;
     if (!grouped() || layout_.rowCount() == 0 || visible.empty()) return out;
     const auto cover = [&](int64_t row) { return coverBox(list_.rowBox(row)); };
-    const int64_t top = std::max<int64_t>(layout_.rowAtY(visible.y), 0), next = top + 1;
-    const double topCoverEnd = cover(top).bottom();
+    const auto isNote = [&](int64_t row) { return layout_.noteIndexForRow(row) >= 0; };
+    const int64_t top = std::max<int64_t>(layout_.rowAtY(visible.y), 0);
+    // Under a note at the top is the same as under a cover.
+    const double topCoverEnd = isNote(top) ? visible.y : cover(top).bottom();
+    int64_t next = top + 1;
+    while (isNote(next)) next++;
     const int64_t nextGroup =
         next < layout_.rowCount() && layout_.playlistIndexForRow(next) >= 0 ? layout_.groupIndexForRow(next) : -1;
     const IndexRange groups = layout_.detectedPartOf(list_.groupsBetween(visible.y, visible.bottom()));
     for (size_t g = groups.begin; g < groups.end && g < layout_.groupStarts().size(); g++) {
         const int64_t start = layout_.rowForPlaylistIndex(layout_.groupStarts()[g]);
         if (start < 0) continue;
-        out.push_back({(int64_t)g, cover(rowsFirstCellRowInView(start, top, topCoverEnd, visible.y, nextGroup == (int64_t)g))});
+        const int64_t first = rowsFirstCellRowInView(start, top, topCoverEnd, visible.y, nextGroup == (int64_t)g);
+        const int64_t row = first == top + 1 && start <= top ? next : first;
+        if (isNote(row)) continue;  // a note alone of this group is in view
+        out.push_back({(int64_t)g, cover(row)});
     }
     return out;
 }

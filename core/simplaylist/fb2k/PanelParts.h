@@ -11,6 +11,7 @@
 #include "simplaylist/ColumnStore.h"
 #include "simplaylist/BackgroundBuilder.h"
 #include "simplaylist/ListInput.h"
+#include "simplaylist/NoteMenu.h"
 #include "simplaylist/Notices.h"
 #include "simplaylist/PanelCovers.h"
 #include "simplaylist/PlaylistKindsReader.h"
@@ -43,6 +44,7 @@ struct PanelParts {
     PanelCallbacks *callbacks = nullptr;
     BrowsingVerbs *browsing = nullptr;
     PlaylistKindsReader *kinds = nullptr;
+    NoteDialogs *noteDialogs = nullptr;  // and with no callbacks no note is shown either
     ProfileLayouts *layouts = nullptr;   // always
     std::function<std::shared_ptr<SdkPlaylists>()> host;   // always. One for each panel
 

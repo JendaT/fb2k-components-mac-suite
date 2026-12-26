@@ -96,6 +96,7 @@ PanelCallbacks &callbacks() {
         *new Parts(),
         *new Trace(),
         simplaylist::profileLayouts(),
+        simplaylist::playlistNotes(),
     });
     return *held;
 }
@@ -103,6 +104,12 @@ PanelCallbacks &callbacks() {
 }  // namespace
 
 simplaylist::PanelCallbacks &simplaylist::panelCallbacks() { return callbacks(); }
+
+simplaylist::PlaylistNotesService &simplaylist::playlistNotes() {
+    static auto *const notes = new PlaylistNotesService(   // never destroyed
+        hostExecutor(), [](const PlaylistRef &ref) { return SdkPlaylistHost().roleOf(ref); });
+    return *notes;
+}
 
 simplaylist::OpenPanels &simplaylist::openPanels() {
     static OpenPanels *const panels = new OpenPanels([] { return SdkPlaylistHost().activePlaylist(); });   // never destroyed

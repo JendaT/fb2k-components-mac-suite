@@ -5948,6 +5948,34 @@ written that shouldn't be, except `list_key_mp3`, which added the key under a se
 be clicked. The custom and provider cases never showed their column, as the trial didn't pin the catalogue. The key, Rows'
 blank slots and the trial have changed since, and the genre case is new (70 cases), with no run yet.
 
+## Notes
+
+Note rows (`docs/NOTES.md`) on what only the host can show: its edits, undo and redo, the recycler, a lock, and the save at quit.
+
+`measure_open_path.sh --notes --label <name>` runs two launches on one fresh run copy owned by the label, row `notes`, the
+default layout, Browsing off, each with a quit-check. A label, `--component`, `--dry-run` and `--no-daily-ok`, nothing else. About
+4 min, not measured yet. The trial edits only playlists it makes, of the 10k fixture's tracks. It adds a note as the
+dialog's OK does, without the dialog, which is modal. Where a note has to be is worked out from the list as it was made.
+
+| Steps | What is checked |
+|---|---|
+| open, add, rows, grid, list | notes above the first and a middle track and at the end: a row each, its text, its track below it, in List and Rows; none in Grid; Add Note not in Grid's menu; nothing selected |
+| shown_*, hidden_*, repeat_* | the track below a note removed, the last track removed, a sort, tracks added, a drag; after each its undo, redo and undo again: the list and each note's place. On the playlist on screen (a real drop) and on one no panel shows (a host reorder). On one track six times over, both ways, without the sort and the drag |
+| click_note, right_click_note, double_click | the selection stays, the note's own menu is asked for, a double-click on the row after a note activates that track. The menu is kept instead of opened, and the host's default action is recorded instead of made, so nothing plays |
+| delete, delete_undo | five tracks selected across a note: exactly those go, the note stays between their neighbors |
+| recycle, restore | a deleted playlist back from the recycler, with its notes |
+| lock | a note added under a lock on the tracks. `save=` says whether the host took it; either passes if the property agrees |
+| no_property, cleanup | no notes property on a playlist that went through the same edits without a note, nor on any other after the trial |
+| quit | a note written and a track above it removed in the trial's last turn, before the places are saved |
+| found, found_shown, found_cleanup | the second launch: that note and those places, before the playlist is shown and on screen |
+
+Not covered: the pixels of a note (`Tests/SimPlaylistViewNotesTests.mm` has them), the dialog, and times on a large playlist. On a repeated track a reorder
+leaves the same list, so its undo can't be told from it. The kept playlist is new in launch 1 and gone in launch 2, so both
+censuses say `changed`. `# census_pl` has `notes=1` for a playlist with the property.
+
+`probe_report.py --notes-verdict <launch 1's folder> <launch 2's folder>` prints pass, or fail and which steps with their values,
+and exits 2 on a fail; the label's report lists every step under "Notes".
+
 ## Tag links
 
 S48: the links of a year, a genre and a BPM (`docs/design/2026-11-17-unified-search.md`), typed `genre:` and `bpm:`, and Local's

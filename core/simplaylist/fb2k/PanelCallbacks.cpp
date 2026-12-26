@@ -128,6 +128,8 @@ private:
 // from before the change. on_items_removing is left out, as on_items_removed follows it, and
 // on_items_modified_fromplayback too: it's a stream's dynamic info, which detection doesn't read. Added, removed and
 // replaced items move the playlist's set mark too.
+//
+// Every playlist's notes follow its items from here too.
 class PanelCallbacks::Every final : public playlist_callback_impl_base {
 public:
     explicit Every(PanelCallbacks &owner)
@@ -136,15 +138,23 @@ public:
                                       flag_on_items_modified | flag_on_items_replaced),
           m_owner(owner) {}
 
-    void on_items_added(t_size playlist, t_size, metadb_handle_list_cref, const bit_array &) override { itemsChanged(playlist); }
-    void on_items_removed(t_size playlist, const bit_array &, t_size, t_size) override { itemsChanged(playlist); }
-    void on_items_replaced(t_size playlist, const bit_array &,
+    void on_items_added(t_size playlist, t_size start, metadb_handle_list_cref data, const bit_array &) override {
+        itemsChanged(playlist);
+        m_owner.m_host.notes.itemsAdded(playlist, start, data.get_count());
+    }
+    void on_items_removed(t_size playlist, const bit_array &mask, t_size before, t_size) override {
+        itemsChanged(playlist);
+        m_owner.m_host.notes.itemsRemoved(playlist, mask, before);
+    }
+    void on_items_replaced(t_size playlist, const bit_array &mask,
                            const pfc::list_base_const_t<t_on_items_replaced_entry> &) override {
         itemsChanged(playlist);
+        m_owner.m_host.notes.itemsReplaced(playlist, mask);
     }
-    void on_items_reordered(t_size playlist, const t_size *, t_size) override {
+    void on_items_reordered(t_size playlist, const t_size *order, t_size count) override {
         m_owner.m_host.layouts.markDirty(playlist);
         m_owner.m_host.parts.browserMayHaveChanged();
+        m_owner.m_host.notes.itemsReordered(playlist, order, count);
     }
     void on_items_modified(t_size playlist, const bit_array &) override { m_owner.m_host.layouts.markDirty(playlist); }
 
@@ -156,6 +166,7 @@ public:
     void on_playlists_removed(const bit_array &, t_size, t_size) override {
         m_owner.m_events.setChanged();
         m_owner.m_host.parts.browserMayHaveChanged();
+        m_owner.m_host.notes.playlistsRemoved();
     }
 
 private:
@@ -287,6 +298,7 @@ void PanelCallbacks::quit() {
     m_events.quitPanels();
     ownDrag() = {};   // also of a panel that has closed since
     parts.flushLayouts();
+    m_host.notes.flushForQuit();
     parts.stopPlayingGuard();
     m_every.reset();
     parts.stopLibrarySort();

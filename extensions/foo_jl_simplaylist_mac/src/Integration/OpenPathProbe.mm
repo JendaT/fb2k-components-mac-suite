@@ -62,6 +62,8 @@
 #import "../UI/JLSearchStripView.h"
 #import "../UI/PreferencesMenu.h"
 #import "../UI/SimPlaylistMenuSearch.h"
+#import "../UI/SimPlaylistPanelMenu.h"
+#import "../UI/SimPlaylistPanelWindow.h"
 #import "../UI/SimPlaylistPreferences.h"
 #import "../UI/SimPlaylistPrefsCards.h"
 #import "../UI/SimPlaylistPrefsPage.h"
@@ -97,6 +99,7 @@
 #include "simplaylist/TextIndex.h"
 #include "simplaylist/TrackFacets.h"
 #include <foobar2000/SDK/metadb_info_container_impl.h>
+#include "simplaylist/NoteMenu.h"
 #include "simplaylist/PlaylistRef.h"
 #include "simplaylist/RoleBandText.h"
 #include "simplaylist/fb2k/TitleFormatHelper.h"
@@ -10124,6 +10127,14 @@ void runRolesTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) 
 // census, which its verdict says (incomplete); the census after still holds its files. The real store, not the config
 // overlay, so a pin (D183, D230) never shows here. A playlist is named by its GUID's hash as probe_sandbox.sh census names
 // it, a lock by its name's hash. The files are the out-of-process census's, read with the process down.
+// The notes' property (core/simplaylist/fb2k/PlaylistNotesService.cpp): its bytes as the host has them, empty for none.
+std::string probeNotesProperty(t_size playlist) {
+    constexpr GUID property = {0x79535678, 0xC91C, 0x4BCA, {0xAC, 0xB1, 0x2C, 0x02, 0x9B, 0xAA, 0x3A, 0xC2}};
+    pfc::array_t<uint8_t> bytes;
+    if (!playlist_manager_v2::get()->playlist_get_property(playlist, property, bytes)) return {};
+    return std::string((const char *)bytes.get_ptr(), bytes.get_size());
+}
+
 void noteCensus() {
     const uint64_t startNs = nowNs();
     size_t playlists = 0;
@@ -10149,8 +10160,10 @@ void noteCensus() {
             // W12: whether it carries the play router's role and origin properties (shared/JLPlayRouter.h): two reads.
             const bool role = manager2->playlist_have_property(i, jl_router::kRoleProperty);
             const bool origin = manager2->playlist_have_property(i, jl_router::kOriginProperty);
-            note("census_pl", "i=%zu gh=%s lock=%d mask=0x%x lockname_hash=%s role=%d origin=%d", i, gh.c_str(), locked ? 1 : 0,
-                 mask, nameHash.c_str(), role ? 1 : 0, origin ? 1 : 0);
+            // And its note rows' (docs/NOTES.md).
+            const bool notes = !probeNotesProperty(i).empty();
+            note("census_pl", "i=%zu gh=%s lock=%d mask=0x%x lockname_hash=%s role=%d origin=%d notes=%d", i, gh.c_str(), locked ? 1 : 0,
+                 mask, nameHash.c_str(), role ? 1 : 0, origin ? 1 : 0, notes ? 1 : 0);
         }
     } catch (const std::exception &) {
         note("census_error", "reason=playlists_threw");
@@ -30771,6 +30784,621 @@ void runTagLinksTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t nex
     });
 }
 
+// --- Trial kind "notes": note rows (docs/NOTES.md) on the host's real edits, undo, recycler, locks and quit. ---
+//
+// docs/OPEN_PATH_PROBE.md, "Notes". measure_open_path.sh --notes runs part 1 on a fresh run copy and part 2 on what its quit
+// left. Every playlist it edits is its own, made of the 10k fixture's tracks. Where a note has to be is worked out from the
+// list as it was made, never from the store. A note is added as the dialog's OK adds one, without the dialog, which is modal.
+//
+//   # trial_begin   index= kind=notes part=1|2 props=<playlists with the property>
+//   # notes_check   index= name= ok=0|1 why= ms=<the step, settled> at=<where each note is>, and what the step says
+//   # trial_end     index= kind=notes part= status=ok|error checks= failed= props= elapsed_ms= guard_stops=
+//
+// No title and no path. A failed check doesn't stop the trial.
+
+const char *const kNotesNames[] = {"spl notes shown", "spl notes hidden", "spl notes repeat", "spl notes recycle",
+                                   "spl notes none",  "spl notes locked", "spl notes keep"};
+enum NotesSlot { notesShown, notesHidden, notesRepeat, notesRecycle, notesNone, notesLocked, notesKeep, notesSlots };
+constexpr size_t kNotesTracks = 40;
+constexpr size_t kNotesAdded = 3;  // the tracks an edit adds, which no list holds before
+
+using jl::simplaylist::Note;
+using jl::simplaylist::NoteSave;
+using NotesPlaces = std::vector<size_t>;  // by the note's number, the one in its text
+
+struct NotesRun;
+using NotesAct = std::function<std::string(NotesRun &, SimPlaylistPanelList *)>;
+struct NotesStep {
+    std::string name;
+    NotesAct act;    // empty once done, or why it couldn't
+    NotesAct check;  // once settled: empty, or what is wrong
+};
+
+struct NotesRun {
+    NSUInteger index = 0;
+    dispatch_block_t next = nil;
+    uint64_t startNs = 0;
+    NSInteger part = 1;
+    size_t props = 0;
+    GUID start = {};
+    GUID lists[notesSlots] = {};
+    bool made[notesSlots] = {};
+    metadb_handle_list tracks;  // distinct: kNotesTracks, then kNotesAdded
+    ListopsRun ui;              // the event numbers of listopsClick
+    service_ptr_t<playlist_lock> lock;
+    std::vector<uint32_t> recycled;
+    std::string saved;  // a property's bytes, to compare
+    std::vector<NotesStep> steps;
+    size_t step = 0;
+    std::string why;
+    std::string got;
+    uint64_t stepNs = 0;
+    ListopsSettle settle;
+    unsigned failed = 0;
+};
+using NotesRunPtr = std::shared_ptr<NotesRun>;
+
+// Refuses every change of the tracks.
+class NotesProbeLock : public SortProbeLock {
+public:
+    bool query_items_add(t_size, const pfc::list_base_const_t<metadb_handle_ptr> &, const bit_array &) override { return false; }
+    bool query_items_remove(const bit_array &, bool) override { return false; }
+    void get_lock_name(pfc::string_base &out) override { out = "SimPlaylist probe notes lock"; }
+    t_uint32 get_filter_mask() override {
+        return filter_add | filter_remove | filter_reorder;
+    }
+};
+
+size_t notesIndexOf(const NotesRun &run, int slot) { return run.made[slot] ? sortIndexOf(run.lists[slot]) : SIZE_MAX; }
+
+jl::simplaylist::PlaylistRef notesRef(const NotesRun &run, int slot) {
+    const auto ref = simplaylist::SdkPlaylistHost().refAt(notesIndexOf(run, slot));
+    if (!ref) throw std::runtime_error("no playlist");
+    return *ref;
+}
+
+bool notesOnScreen(const NotesRun &run, int slot) {
+    return (size_t)[g_controller probeShownPlaylistIndex] == notesIndexOf(run, slot);
+}
+
+size_t notesProps() {
+    size_t n = 0;
+    for (size_t i = 0; i < playlist_manager::get()->get_playlist_count(); i++) n += !probeNotesProperty(i).empty();
+    return n;
+}
+
+metadb_handle_list notesItems(const NotesRun &run, int slot) {
+    metadb_handle_list items;
+    playlist_manager::get()->playlist_get_all_items(notesIndexOf(run, slot), items);
+    return items;
+}
+
+// The list as the trial made it.
+metadb_handle_list notesOriginal(const NotesRun &run, int slot) {
+    const size_t count = slot == notesRepeat ? 6 : slot == notesRecycle ? 12 : slot == notesKeep ? 20 : kNotesTracks;
+    metadb_handle_list items;
+    for (size_t i = 0; i < count; i++) items.add_item(run.tracks[slot == notesRepeat ? 0 : i]);
+    return items;
+}
+
+bool notesSameItems(const metadb_handle_list &a, const metadb_handle_list &b) {
+    if (a.get_count() != b.get_count()) return false;
+    for (size_t i = 0; i < a.get_count(); i++) {
+        if (a[i] != b[i]) return false;
+    }
+    return true;
+}
+
+std::string notesMake(NotesRun &run, int slot, const metadb_handle_list &items) {
+    auto manager = playlist_manager::get();
+    const size_t made = manager->create_playlist(kNotesNames[slot], pfc_infinite, pfc_infinite);
+    if (made == SIZE_MAX) return "create_failed";
+    run.lists[slot] = playlist_manager_v5::get()->playlist_get_guid(made);
+    run.made[slot] = true;
+    manager->playlist_add_items(made, items, pfc::bit_array_false());
+    return "";
+}
+
+std::string notesText(size_t number) { return "Probe note " + std::to_string(number); }
+
+NoteSave notesAdd(const NotesRun &run, int slot, size_t number, size_t at) {
+    const jl::simplaylist::PlaylistRef ref = notesRef(run, slot);
+    const uint64_t draft = simplaylist::playlistNotes().store().beginDraft(ref, at);
+    if (draft == 0) return NoteSave::Gone;
+    const NoteSave result = simplaylist::playlistNotes().store().edit(ref, draft, notesText(number), "plain");
+    if (result != NoteSave::Saved) simplaylist::playlistNotes().store().dropDraft(ref, draft);
+    for (const auto &panel : simplaylist::openPanels().alive()) panel->notesChanged(ref);
+    return result;
+}
+
+std::string notesAddAll(const NotesRun &run, int slot, const NotesPlaces &places) {
+    // The last first, so the order they are added in isn't the one they stand in.
+    for (size_t i = places.size(); i-- > 0;) {
+        if (notesAdd(run, slot, i, places[i]) != NoteSave::Saved) return "not_saved";
+    }
+    return "";
+}
+
+uint64_t notesId(const NotesRun &run, int slot, size_t number) {
+    for (const Note &note : simplaylist::playlistNotes().store().notesOf(notesRef(run, slot))) {
+        if (note.words == notesText(number)) return note.id;
+    }
+    return 0;
+}
+
+// The view's side of it: in List and Rows each note on a row of its own, with its text, directly above its track, or with no
+// track after it at the end. In Grid no row.
+std::string notesRowsProblem(SimPlaylistPanelList *view, const std::vector<Note> &notes) {
+    const bool grid = [view probeDisplayStyle] == simplaylist::kDisplayStyleGrid;
+    const auto panel = [g_controller access];
+    if (!panel) return "no_panel";
+    const auto &shown = panel->notes();
+    if (shown.size() != notes.size()) return formatted("the_view_has_%zu", shown.size());
+    for (size_t i = 0; i < notes.size(); i++) {
+        const NSInteger row = panel->rowOfNote(notes[i].id);
+        if (grid) {
+            if (row >= 0) return "a_row_in_grid";
+            continue;
+        }
+        if (row < 0) return "no_row";
+        if (shown[i].words != notes[i].words) return "other_text";
+        if ([view playlistIndexForRow:row] != -1) return "a_track_row";
+        NSInteger below = row + 1;
+        while (below < [view rowCount] && [view playlistIndexForRow:below] < 0) below++;
+        const NSInteger track = below < [view rowCount] ? [view playlistIndexForRow:below] : view.itemCount;
+        if (track != (NSInteger)notes[i].at) return formatted("row_above_%ld", (long)track);
+    }
+    return "";
+}
+
+// Every note of the playlist where it has to be, in the store and, on the shown playlist, in the view.
+std::string notesProblem(NotesRun &run, int slot, const NotesPlaces &want) {
+    const std::vector<Note> notes = simplaylist::playlistNotes().store().notesOf(notesRef(run, slot));
+    std::string at;
+    bool same = notes.size() == want.size();
+    for (size_t number = 0; number < want.size(); number++) {
+        const auto note = std::find_if(notes.begin(), notes.end(), [&](const auto &n) { return n.words == notesText(number); });
+        const bool there = note != notes.end();
+        same = same && there && note->at == want[number] && !note->lost;
+        at += (at.empty() ? "" : ",") + (there ? std::to_string(note->at) + (note->lost ? "!" : "") : std::string("none"));
+    }
+    run.got += " at=" + (at.empty() ? "-" : at);
+    if (!same) {
+        run.got += " want=";
+        for (size_t i = 0; i < want.size(); i++) run.got += (i ? "," : "") + std::to_string(want[i]);
+        return "misplaced";
+    }
+    return notesOnScreen(run, slot) ? notesRowsProblem(g_controller.playlistView, notes) : "";
+}
+
+std::string notesSelectionProblem(const NotesRun &run, SimPlaylistPanelList *view, NSIndexSet *want) {
+    const size_t playlist = notesIndexOf(run, notesShown);
+    const size_t count = playlist_manager::get()->playlist_get_item_count(playlist);
+    pfc::bit_array_bittable mask(count);
+    playlist_manager::get()->playlist_get_selection_mask(playlist, mask);
+    for (size_t i = 0; i < count; i++) {
+        if (mask.get(i) != (bool)[want containsIndex:i]) return "the_hosts_selection";
+    }
+    return [view.selectedIndices isEqualToIndexSet:want] ? "" : "the_views_selection";
+}
+
+// The menu a press opened, kept instead of shown.
+struct NotesPress {
+    SimPlaylistPanelMenu *menu = nil;
+    NSInteger menus = 0;
+};
+
+// A press on a point of the view. A play is recorded in place of the host's (SdkPlaylistHost.h).
+NotesPress notesPress(NotesRun &run, SimPlaylistPanelList *view, NSPoint inWindow, bool right, NSInteger clicks) {
+    NotesPress press;
+    auto &around = [g_controller window].around;
+    const auto before = std::exchange(around.showMenu, [&press](SimPlaylistPanelMenu *menu, NSPoint) {
+        press.menu = menu;
+        press.menus++;
+    });
+    for (NSInteger click = 1; click <= clicks; click++) {
+        const auto event = [&](NSEventType type) {
+            return [NSEvent mouseEventWithType:type
+                                      location:inWindow
+                                 modifierFlags:0
+                                     timestamp:NSProcessInfo.processInfo.systemUptime
+                                  windowNumber:view.window.windowNumber
+                                       context:nil
+                                   eventNumber:++run.ui.eventNumber
+                                    clickCount:click
+                                      pressure:1.0];
+        };
+        if (right) {
+            [view rightMouseDown:event(NSEventTypeRightMouseDown)];
+        } else {
+            [view mouseDown:event(NSEventTypeLeftMouseDown)];
+            [view mouseUp:event(NSEventTypeLeftMouseUp)];
+        }
+    }
+    around.showMenu = before;
+    return press;
+}
+
+// The menu of the note in the middle of kNotesPlaces: the first can't move up, nor the last down.
+bool notesIsMiddleNotesMenu(SimPlaylistPanelMenu *menu) {
+    using jl::simplaylist::NoteCommand;
+    return [menu.menu itemWithTag:(NSInteger)NoteCommand::MoveUp].enabled && [menu.menu itemWithTag:(NSInteger)NoteCommand::MoveDown].enabled;
+}
+
+NSPoint notesPointOn(const NotesRun &run, SimPlaylistPanelList *view, size_t number) {
+    const auto panel = [g_controller access];
+    const NSRect rect = [view rectForRow:panel ? panel->rowOfNote(notesId(run, notesShown, number)) : -1];
+    return [view convertPoint:NSMakePoint(view.groupColumnWidth + kEstimatedTrackX, NSMidY(rect)) toView:nil];
+}
+
+// One edit of the edit steps, and where the notes above the first and a middle track and at the end go with it.
+struct NotesEdit {
+    const char *name;
+    std::function<std::string(NotesRun &, int slot, size_t playlist)> run;
+    // On the repeated track. Empty: not run there, as the list it leaves is the same one and its undo can't be told from it.
+    NotesPlaces repeat;
+};
+
+// On distinct tracks a note goes with its track, or the one after it if that was removed; the third stays at the end.
+NotesPlaces notesWant(const NotesRun &run, int slot, bool removedBelow) {
+    const metadb_handle_list items = notesItems(run, slot);
+    return {items.find_item(run.tracks[0]), items.find_item(run.tracks[removedBelow ? 11 : 10]), items.get_count()};
+}
+
+std::vector<NotesEdit> notesEdits() {
+    const auto removeAt = [](size_t playlist, size_t at) -> std::string {
+        playlist_manager::get()->playlist_undo_backup(playlist);
+        return playlist_manager::get()->playlist_remove_items(playlist, pfc::bit_array_one(at)) ? "" : "refused";
+    };
+    return {
+        {"below", [=](NotesRun &, int slot, size_t playlist) { return removeAt(playlist, slot == notesRepeat ? 3 : 10); }, {0, 3, 5}},
+        {"last", [=](NotesRun &, int, size_t playlist) {
+             return removeAt(playlist, playlist_manager::get()->playlist_get_item_count(playlist) - 1);
+         }, {0, 3, 5}},
+        {"sort", [](NotesRun &, int, size_t playlist) -> std::string {
+             playlist_manager::get()->playlist_undo_backup(playlist);
+             return playlist_manager::get()->playlist_sort_by_format(playlist, "%title%", false) ? "" : "refused";
+         }, {}},
+        {"add", [](NotesRun &run, int slot, size_t playlist) -> std::string {
+             metadb_handle_list added;
+             for (size_t i = 0; i < kNotesAdded; i++) added.add_item(run.tracks[slot == notesRepeat ? 0 : kNotesTracks + i]);
+             playlist_manager::get()->playlist_undo_backup(playlist);
+             const size_t at = playlist_manager::get()->playlist_insert_items(playlist, 1, added, pfc::bit_array_false());
+             return at == 1 ? "" : "refused";
+         }, {0, 6, 9}},
+        {"drag", [](NotesRun &run, int slot, size_t playlist) -> std::string {
+             // A real drop on the panel's view, where there is one: the view's own undo point and reorder.
+             if (notesOnScreen(run, slot)) {
+                 const char *op = "-";
+                 SimPlaylistPanelList *view = g_controller.playlistView;
+                 return dropAcross(view, [NSIndexSet indexSetWithIndex:20], view, 4, &op);
+             }
+             std::vector<t_size> order(kNotesTracks);
+             std::iota(order.begin(), order.end(), 0);
+             std::rotate(order.begin() + 4, order.begin() + 20, order.begin() + 21);
+             playlist_manager::get()->playlist_undo_backup(playlist);
+             return playlist_manager::get()->playlist_reorder_items(playlist, order.data(), order.size()) ? "" : "refused";
+         }, {}},
+    };
+}
+
+// Each edit, its undo, its redo and the undo again, each a step, with every note checked after each.
+void notesAddEditSteps(std::vector<NotesStep> &steps, const std::string &prefix, int slot) {
+    const NotesPlaces before = slot == notesRepeat ? NotesPlaces{0, 3, 6} : NotesPlaces{0, 10, kNotesTracks};
+    for (const NotesEdit &edit : notesEdits()) {
+        if (slot == notesRepeat && edit.repeat.empty()) continue;
+        const bool below = strcmp(edit.name, "below") == 0;
+        const auto edited = [=](NotesRun &run, SimPlaylistPanelList *) -> std::string {
+            if (notesSameItems(notesItems(run, slot), notesOriginal(run, slot))) return "the_list_is_as_it_was";
+            return notesProblem(run, slot, slot == notesRepeat ? edit.repeat : notesWant(run, slot, below));
+        };
+        const auto undone = [=](NotesRun &run, SimPlaylistPanelList *) -> std::string {
+            if (!notesSameItems(notesItems(run, slot), notesOriginal(run, slot))) return "the_list_isnt_back";
+            return notesProblem(run, slot, before);
+        };
+        const auto undo = [=](NotesRun &run, SimPlaylistPanelList *) -> std::string {
+            return playlist_manager::get()->playlist_undo_restore(notesIndexOf(run, slot)) ? "" : "no_undo";
+        };
+        const std::string name = prefix + "_" + edit.name;
+        steps.push_back({name, [=](NotesRun &run, SimPlaylistPanelList *) { return edit.run(run, slot, notesIndexOf(run, slot)); }, edited});
+        steps.push_back({name + "_undo", undo, undone});
+        steps.push_back({name + "_redo", [=](NotesRun &run, SimPlaylistPanelList *) -> std::string {
+                             return playlist_manager::get()->playlist_redo_restore(notesIndexOf(run, slot)) ? "" : "no_redo";
+                         }, edited});
+        steps.push_back({name + "_back", undo, undone});
+    }
+}
+
+std::string notesCleanup(NotesRun &run, bool keep) {
+    auto manager = playlist_manager::get();
+    const size_t locked = notesIndexOf(run, notesLocked);
+    if (run.lock.is_valid() && locked != SIZE_MAX) manager->playlist_lock_uninstall(locked, run.lock);
+    run.lock.release();
+    const size_t start = sortIndexOf(run.start);
+    if (start != SIZE_MAX) manager->set_active_playlist(start);
+    pfc::bit_array_bittable mask(manager->get_playlist_count());
+    for (int slot = 0; slot < notesSlots; slot++) {
+        const size_t at = notesIndexOf(run, slot);
+        if (at != SIZE_MAX && !(keep && slot == notesKeep)) mask.set(at, true);
+    }
+    configOverlay().remove(simplaylist_config::kDisplayStyle);
+    return manager->remove_playlists(mask) ? "" : "not_removed";
+}
+
+const NotesPlaces kNotesPlaces = {0, 10, kNotesTracks};
+const NotesPlaces kNotesKept = {0, 9, 19, 5};  // the kept playlist's, as the quit leaves them
+
+std::vector<NotesStep> notesSteps(NSInteger part) {
+    using R = NotesRun;
+    using V = SimPlaylistPanelList;
+    std::vector<NotesStep> steps;
+    const auto step = [&](std::string name, auto act, auto check) { steps.push_back({std::move(name), act, check}); };
+    const auto open = [&](const char *name, int slot, NotesPlaces want) {
+        step(name, [=](R &run, V *) { playlist_manager::get()->set_active_playlist(notesIndexOf(run, slot)); return ""; },
+             [=](R &run, V *) { return notesOnScreen(run, slot) ? notesProblem(run, slot, want) : "not_on_screen"; });
+    };
+    if (part == 2) {
+        step("found", [](R &run, V *) {
+            const size_t at = playlist_manager::get()->find_playlist(kNotesNames[notesKeep]);
+            if (at == SIZE_MAX) return "no_playlist";
+            run.lists[notesKeep] = playlist_manager_v5::get()->playlist_get_guid(at);
+            run.made[notesKeep] = true;
+            return "";
+        }, [](R &run, V *) { return notesProblem(run, notesKeep, kNotesKept); });
+        open("found_shown", notesKeep, kNotesKept);
+        step("found_cleanup", [](R &run, V *) { return notesCleanup(run, false); },
+             [](R &run, V *) { return notesProps() + 1 == run.props ? "" : "other_playlists_have_the_property"; });
+        return steps;
+    }
+    // a. Added, a row each in List and Rows, none in Grid, and nothing selected.
+    open("open", notesShown, {});
+    step("add", [](R &run, V *) { return notesAddAll(run, notesShown, kNotesPlaces); }, [](R &run, V *view) {
+        const std::string why = notesProblem(run, notesShown, kNotesPlaces);
+        return why.empty() ? notesSelectionProblem(run, view, [NSIndexSet indexSet]) : why;
+    });
+    for (const auto &[name, style] : {std::pair("rows", (int)simplaylist::kDisplayStyleRows),
+                                      std::pair("grid", (int)simplaylist::kDisplayStyleGrid),
+                                      std::pair("list", (int)simplaylist::kDisplayStyleList)}) {
+        step(name, [style = style](R &, V *) {
+            configOverlay().setOn(true);
+            configOverlay().writeInt(simplaylist_config::kDisplayStyle, style);
+            [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
+            return "";
+        }, [style = style](R &run, V *view) -> std::string {
+            if ([view probeDisplayStyle] != style) return "other_style";
+            const bool offered = [[g_controller probeTrackMenuAt:10] itemWithTitle:@"Add Note"] != nil;
+            if (offered != (style != simplaylist::kDisplayStyleGrid)) return "add_note_in_the_menu";
+            return notesProblem(run, notesShown, kNotesPlaces);
+        });
+    }
+    // b. The host's edits, undo and redo: shown, not shown, and a list of one repeated track both ways.
+    notesAddEditSteps(steps, "shown", notesShown);
+    step("add_unshown", [](R &run, V *) {
+        std::string why = notesAddAll(run, notesHidden, kNotesPlaces);
+        if (why.empty()) why = notesAddAll(run, notesRepeat, {0, 3, 6});
+        if (why.empty()) why = notesAddAll(run, notesRecycle, {0, 5, 12});
+        return why.empty() ? notesAddAll(run, notesKeep, {0, 10, 20}) : why;
+    }, [](R &run, V *) { return notesProblem(run, notesHidden, kNotesPlaces); });
+    notesAddEditSteps(steps, "hidden", notesHidden);
+    notesAddEditSteps(steps, "repeat_hidden", notesRepeat);
+    open("open_repeat", notesRepeat, {0, 3, 6});
+    notesAddEditSteps(steps, "repeat_shown", notesRepeat);
+    // c. The mouse beside a note, and Delete with one between the tracks.
+    open("open_again", notesShown, kNotesPlaces);
+    const auto selected12 = [](R &run, V *view) { return notesSelectionProblem(run, view, [NSIndexSet indexSetWithIndex:12]); };
+    step("click_note", [](R &run, V *view) {
+        const std::string why = listopsClick(run.ui, view, 12, 0);
+        if (why.empty()) notesPress(run, view, notesPointOn(run, view, 1), false, 1);
+        return why;
+    }, selected12);
+    step("right_click_note", [](R &run, V *view) {
+        const NotesPress press = notesPress(run, view, notesPointOn(run, view, 1), true, 1);
+        return press.menus == 1 && notesIsMiddleNotesMenu(press.menu) ? "" : "not_its_menu";
+    }, selected12);
+    step("double_click", [](R &run, V *view) -> std::string {
+        NSPoint point = NSZeroPoint;
+        const std::string why = listopsTrackPoint(view, 10, false, &point);
+        if (!why.empty()) return why;
+        const unsigned plays = g_defaultActionsRecorded;
+        const NotesPress press = notesPress(run, view, point, false, 2);
+        return g_defaultActionsRecorded == plays + 1 && g_lastDefaultAction.ends_with(" item=10") && press.menus == 0 ? "" : "another_track";
+    }, [](R &, V *) { return playback_control::get()->is_playing() ? "playing" : ""; });
+    step("delete", [](R &run, V *view) -> std::string {
+        const std::string why = listopsSelectRange(run.ui, view, 8, 12);
+        if (!why.empty()) return why;
+        if (![view.selectedIndices isEqualToIndexSet:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(8, 5)]]) return "other_selection";
+        return listopsKey(view, [NSString stringWithFormat:@"%C", (unichar)NSDeleteCharacter], 51);
+    }, [](R &run, V *) -> std::string {
+        metadb_handle_list left = notesOriginal(run, notesShown);
+        left.remove_from_idx(8, 5);
+        return notesSameItems(notesItems(run, notesShown), left) ? notesProblem(run, notesShown, {0, 8, kNotesTracks - 5}) : "other_tracks";
+    });
+    step("delete_undo", [](R &run, V *) {
+        return playlist_manager::get()->playlist_undo_restore(notesIndexOf(run, notesShown)) ? "" : "no_undo";
+    }, [](R &run, V *) { return notesProblem(run, notesShown, kNotesPlaces); });
+    // d. The recycler, which gives the playlist another GUID.
+    step("recycle", [](R &run, V *) {
+        run.recycled = rolesRecyclerIds();
+        return playlist_manager::get()->remove_playlist(notesIndexOf(run, notesRecycle)) ? "" : "not_removed";
+    }, [](R &run, V *) { return notesIndexOf(run, notesRecycle) == SIZE_MAX ? "" : "still_there"; });
+    step("restore", [](R &run, V *) {
+        for (uint32_t id : rolesRecyclerIds()) {
+            if (std::find(run.recycled.begin(), run.recycled.end(), id) != run.recycled.end()) continue;
+            playlist_manager_v3::get()->recycler_restore_by_id(id);
+            break;
+        }
+        const size_t at = playlist_manager::get()->find_playlist(kNotesNames[notesRecycle]);
+        if (at == SIZE_MAX) return "not_restored";
+        run.lists[notesRecycle] = playlist_manager_v5::get()->playlist_get_guid(at);
+        return "";
+    }, [](R &run, V *) { return notesProblem(run, notesRecycle, {0, 5, 12}); });
+    // f. A lock on the tracks: a note saved or refused, either passes if the property agrees. Which is what is asked.
+    step("lock", [](R &run, V *) {
+        if (notesAdd(run, notesLocked, 0, 0) != NoteSave::Saved) return "not_saved_unlocked";
+        const size_t at = notesIndexOf(run, notesLocked);
+        run.saved = probeNotesProperty(at);
+        run.lock = fb2k::service_new<NotesProbeLock>();
+        if (!playlist_manager::get()->playlist_lock_install(at, run.lock)) return "lock_refused";
+        const NoteSave result = notesAdd(run, notesLocked, 1, 5);
+        const bool wrote = probeNotesProperty(at) != run.saved;
+        run.got += result == NoteSave::Saved ? " save=saved" : result == NoteSave::Failed ? " save=failed" : " save=other";
+        return result == (wrote ? NoteSave::Saved : NoteSave::Failed) ? "" : "the_store_says_otherwise";
+    }, [](R &run, V *) {
+        const bool wrote = probeNotesProperty(notesIndexOf(run, notesLocked)) != run.saved;
+        return notesProblem(run, notesLocked, wrote ? NotesPlaces{0, 5} : NotesPlaces{0});
+    });
+    // g. No property without a note, after the same edits. The kept playlist alone has it once the others are gone.
+    step("no_property", [](R &run, V *) -> std::string {
+        for (const NotesEdit &edit : notesEdits()) {
+            const std::string why = edit.run(run, notesNone, notesIndexOf(run, notesNone));
+            if (!why.empty()) return why;
+            if (!playlist_manager::get()->playlist_undo_restore(notesIndexOf(run, notesNone))) return "no_undo";
+        }
+        return "";
+    }, [](R &run, V *) { return probeNotesProperty(notesIndexOf(run, notesNone)).empty() ? "" : "has_it"; });
+    step("cleanup", [](R &run, V *) { return notesCleanup(run, true); },
+         [](R &run, V *) { return notesProps() == run.props + 1 ? "" : "other_playlists_have_the_property"; });
+    // e. A note written and places changed in the trial's last turn: the plan's quit is the next one.
+    step("quit", [](R &run, V *) {
+        const size_t at = notesIndexOf(run, notesKeep);
+        if (notesAdd(run, notesKeep, 3, 6) != NoteSave::Saved) return "not_saved";
+        run.saved = probeNotesProperty(at);
+        return playlist_manager::get()->playlist_remove_items(at, pfc::bit_array_one(2)) ? "" : "refused";
+    }, [](R &run, V *) -> std::string {
+        const bool unsaved = probeNotesProperty(notesIndexOf(run, notesKeep)) == run.saved;
+        return unsaved ? notesProblem(run, notesKeep, kNotesKept) : "places_saved_before_the_quit";
+    });
+    return steps;
+}
+
+void notesEnd(NotesRunPtr run, const char *error) {
+    if (error) {
+        note("trial_error", "index=%lu reason=%s step=%zu", (unsigned long)run->index, error, run->step);
+        try {
+            notesCleanup(*run, false);
+        } catch (const std::exception &) {
+            note("trial_error", "index=%lu reason=cleanup_failed", (unsigned long)run->index);
+        }
+    }
+    note("trial_end", "index=%lu kind=notes part=%ld status=%s checks=%zu failed=%u props=%zu elapsed_ms=%llu guard_stops=%u",
+         (unsigned long)run->index, (long)run->part, error ? "error" : "ok", run->step, run->failed, notesProps(),
+         (nowNs() - run->startNs) / NSEC_PER_MSEC, g_guardStops);
+    if (run->part == 1 && !error) {
+        run->next();
+        return;
+    }
+    waitForLoadsBack(nowNs(), ^{
+        waitForRechecksBack(nowNs(), run->next);
+    });
+}
+
+std::string notesTry(NotesRun &run, const NotesAct &act) {
+    try {
+        return act(run, g_controller.playlistView);
+    } catch (const std::exception &) {
+        return "exception";
+    }
+}
+
+void notesRunStep(NotesRunPtr run);
+
+// The step's check, once what it did has settled; the last step's at once, so that the quit comes before anything is saved.
+void notesWait(NotesRunPtr run) {
+    const NotesStep &step = run->steps[run->step];
+    const bool last = step.name == "quit";
+    if (!g_controller || nowNs() - run->stepNs >= kTrialTimeoutNs) {
+        notesEnd(run, g_controller ? "not_settled" : "no_panel");
+        return;
+    }
+    if (!last && !run->settle.look(SimPlaylistCallbackManager::instance().changesPending(), [g_controller probeEditWorkPending])) {
+        const dispatch_block_t again = ^{
+            notesWait(run);
+        };
+        if (run->settle.quietInARow > 0) dispatch_async(dispatch_get_main_queue(), again);
+        else afterMs(kListopsPollMs, again);
+        return;
+    }
+    const double ms = (double)(nowNs() - run->stepNs) / NSEC_PER_MSEC;
+    if (run->why.empty()) run->why = notesTry(*run, step.check);
+    if (!run->why.empty()) run->failed++;
+    note("notes_check", "index=%lu name=%s ok=%d why=%s ms=%.2f%s", (unsigned long)run->index, step.name.c_str(), run->why.empty() ? 1 : 0,
+         run->why.empty() ? "-" : run->why.c_str(), ms, run->got.c_str());
+    if (++run->step == run->steps.size()) {
+        notesEnd(run, nullptr);
+        return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        notesRunStep(run);
+    });
+}
+
+void notesRunStep(NotesRunPtr run) {
+    const bool last = run->steps[run->step].name == "quit";
+    const dispatch_block_t act = ^{
+        run->stepNs = nowNs();
+        run->settle = ListopsSettle();
+        run->got.clear();
+        run->why = notesTry(*run, run->steps[run->step].act);
+        if (last) notesWait(run);
+        else dispatch_async(dispatch_get_main_queue(), ^{ notesWait(run); });
+    };
+    if (!last) {
+        act();
+        return;
+    }
+    // What would still be out at the quit goes first, as at the end of other plans.
+    waitForLoadsBack(nowNs(), ^{
+        waitForRechecksBack(nowNs(), act);
+    });
+}
+
+std::string notesMakeAll(NotesRun &run, size_t source) {
+    auto manager = playlist_manager::get();
+    if (source == SIZE_MAX) return "no_fixture";
+    for (size_t i = 0; i < manager->playlist_get_item_count(source) && run.tracks.get_count() < kNotesTracks + kNotesAdded; i++) {
+        const metadb_handle_ptr track = manager->playlist_get_item_handle(source, i);
+        if (run.tracks.find_item(track) == SIZE_MAX) run.tracks.add_item(track);
+    }
+    if (run.tracks.get_count() < kNotesTracks + kNotesAdded) return "fixture_too_short";
+    for (int slot = 0; slot < notesSlots; slot++) {
+        const std::string why = notesMake(run, slot, notesOriginal(run, slot));
+        if (!why.empty()) return why;
+    }
+    return "";
+}
+
+void startNotes(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    auto run = std::make_shared<NotesRun>();
+    run->index = index;
+    run->next = next;
+    run->startNs = nowNs();
+    integerField(spec, @"part", &run->part);
+    try {
+        auto manager = playlist_manager::get();
+        run->props = notesProps();
+        note("trial_begin", "index=%lu kind=notes part=%ld props=%zu", (unsigned long)index, (long)run->part, run->props);
+        const size_t active = manager->get_active_playlist();
+        if (active != SIZE_MAX) run->start = playlist_manager_v5::get()->playlist_get_guid(active);
+        std::string by;
+        const std::string why = run->part == 2 ? "" : notesMakeAll(*run, resolvePlaylist(spec[@"f10k"], &by));
+        if (!why.empty()) {
+            notesEnd(run, why.c_str());
+            return;
+        }
+        run->steps = notesSteps(run->part);
+    } catch (const std::exception &) {
+        notesEnd(run, "exception");
+        return;
+    }
+    notesRunStep(run);
+}
+
+void runNotesTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
+    waitForFirstDraw(^{
+        startNotes(index, spec, next);
+    });
+}
+
 void finishPlan() {
     dispatch_block_t end = ^{
         waitForSampleBack(nowNs(), ^{
@@ -30885,6 +31513,8 @@ void runNextTrial() {
         runTagEditTrial(index, trial, next);
     } else if ([name isEqualToString:@"tag_links"]) {
         runTagLinksTrial(index, trial, next);
+    } else if ([name isEqualToString:@"notes"]) {
+        runNotesTrial(index, trial, next);
     } else {
         note("trial_error", "index=%lu unknown_kind=%s", (unsigned long)index, name.UTF8String);
         next();

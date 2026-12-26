@@ -92,7 +92,8 @@ std::vector<MenuItem> trackMenu(const TrackMenuFacts& facts) {
     const bool selectionOnly = facts.tracks > 1, sorts = facts.sort != SortMenuState::Hidden;
     if (sorts) menu.push_back(submenu(SortMenu, selectionOnly ? "Sort Selection" : "Sort", sortItems(selectionOnly, facts.sort == SortMenuState::Enabled)));
     if (facts.styles) menu.push_back(submenu(StyleMenu, kStyleMenuTitle, *facts.styles));
-    if (sorts || facts.styles) menu.push_back(separator());
+    if (facts.notes) menu.push_back(submenu(NoteMenu, "Add Note", *facts.notes));
+    if (sorts || facts.styles || facts.notes) menu.push_back(separator());
 
     menu.push_back(command(HostCommands, {}));
     menu.push_back(separator());

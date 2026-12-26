@@ -219,6 +219,24 @@ void testStyles() {
     CHECK(revealingTop({0, 0, 10, 4}, {0, 50, 10, 10}) == -3, "an item above the view goes to its middle, before the clamp");
 }
 
+void testNotes() {
+    g_context = "a long run of notes at the top";
+    LayoutModel m;
+    m.itemCount = 20;
+    std::vector<LayoutNote> notes(200, LayoutNote{3, false, 22});
+    m.setNotes(notes);
+    m.rebuildPaddingCache();
+    m.rebuildSubgroupRowCache();
+    const ListGeometry g(m, {});
+    const double track = m.yOffsetForRow(m.rowForPlaylistIndex(3));
+    for (const double above : {200.0, 4400.0}) {
+        const std::optional<ScrollAnchor> anchor = g.anchorAt(track - above);
+        CHECK(anchor && anchor->index == 3 && anchor->offset == -above, "the track below them");
+    }
+    m.setNotes({{20, false, 22}});
+    CHECK(!ListGeometry(m, {}).anchorAt(m.totalContentHeight() - 5), "none below a note at the end");
+}
+
 }  // namespace
 
 int main() {
@@ -230,5 +248,6 @@ int main() {
     testHeadings();
     testMarks();
     testStyles();
+    testNotes();
     TEST_MAIN_END();
 }

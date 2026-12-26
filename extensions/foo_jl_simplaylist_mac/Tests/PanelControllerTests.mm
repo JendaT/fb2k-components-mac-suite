@@ -9,9 +9,10 @@
 // TEST_DEPS: ../../core/simplaylist/fb2k/BrowserPlaylist.cpp ../../core/simplaylist/fb2k/BrowsingVerbs.cpp ../../core/simplaylist/fb2k/ColumnProviders.cpp ../../core/simplaylist/fb2k/ColumnTexts.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/ConfigAnchorStore.cpp ../../core/simplaylist/fb2k/ConfigStore.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/FindIndex.cpp ../../core/simplaylist/fb2k/LayoutDetection.cpp ../../core/simplaylist/fb2k/OpenPanels.cpp
-// TEST_DEPS: ../../core/simplaylist/fb2k/PanelCallbacks.cpp ../../core/simplaylist/fb2k/PanelSelection.cpp ../../core/simplaylist/fb2k/PanelTrackMenu.cpp
+// TEST_DEPS: ../../core/simplaylist/fb2k/PanelCallbacks.cpp ../../core/simplaylist/fb2k/PlaylistNotesService.cpp ../../core/simplaylist/fb2k/PanelSelection.cpp ../../core/simplaylist/fb2k/PanelTrackMenu.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/PanelController.cpp ../../core/simplaylist/fb2k/PanelControllerBand.cpp ../../core/simplaylist/fb2k/PanelControllerFind.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/PanelControllerLinks.cpp ../../core/simplaylist/fb2k/PanelControllerList.cpp ../../core/simplaylist/fb2k/PanelControllerMenus.cpp
+// TEST_DEPS: ../../core/simplaylist/fb2k/PanelControllerNotes.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/PanelControllerStatus.cpp ../../core/simplaylist/fb2k/PanelControllerStyles.cpp ../../core/simplaylist/fb2k/PanelControllerTagEdit.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/ProfileLayouts.cpp ../../core/simplaylist/fb2k/RowDecorators.cpp ../../core/simplaylist/fb2k/RowSources.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/TagRead.cpp
@@ -70,6 +71,7 @@ inline void setPlaying(size_t playlist, size_t item) {
     fake_host::state().playing = playlist != SIZE_MAX;
 }
 inline std::vector<t_playback_queue_item> &queue() { return fake_host::state().queue; }
+inline bool &refusesProperties() { return fake_host::state().refusesProperties; }
 inline uint32_t &subsongs() { return fake_host::state().subsongs; }
 inline size_t writes() { return fake_host::tagWrites.size(); }
 inline std::vector<std::string> written(const std::string &field) {
