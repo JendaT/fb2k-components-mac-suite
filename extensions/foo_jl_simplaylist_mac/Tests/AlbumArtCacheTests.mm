@@ -715,7 +715,7 @@ void testClear() {
     CHECK(announced(coverOf(out)) == 0 && !row(coverOf(out)), "and delivers and writes nothing");
     wish({want(held1, 64)});
     CHECK(waitFor([&] { return [cache() cachedImageForKey:keyOf(held1, 64)] != nil; }), "the store still has the rest");
-    CHECK_EQ(asked(held1), 1, "with no fetch");
+    CHECK(waitFor([&] { return asked(held1) == 2; }), "and what it has is checked again");
 
     __block bool done = false;
     [cache() clearArtStoreWithCompletion:^{ done = NSThread.isMainThread; }];
@@ -727,7 +727,7 @@ void testClear() {
     CHECK(waitFor(^{ return (bool)(bytes == 0); }), "and take up nothing");
     wish({want(held1, 64)});
     CHECK(waitFor([&] { return [cache() cachedImageForKey:keyOf(held1, 64)] != nil; }), "it comes again");
-    CHECK_EQ(asked(held1), 2, "from the host");
+    CHECK_EQ(asked(held1), 3, "from the host");
     quiet();
 }
 
@@ -793,7 +793,7 @@ void testAlbumColors() {
     wish({want(path, 64)});
     CHECK(waitFor([&] { return [cache() cachedImageForKey:keyOf(path, 64)] != nil; }), "it comes back");
     CHECK(washOf([cache() cachedImageForKey:keyOf(path, 64)], nullptr), "with its colours");
-    CHECK_EQ(asked(path), 1, "from the store");
+    CHECK(waitFor([&] { return asked(path) == 2; }), "from the store, and checked again");
     g_albumColors = false;
     [[NSNotificationCenter defaultCenter] postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
     CHECK_EQ([cache() generation], on, "off clears nothing");
