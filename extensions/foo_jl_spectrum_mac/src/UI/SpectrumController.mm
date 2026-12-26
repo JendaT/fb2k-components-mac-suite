@@ -415,6 +415,8 @@ static const CFTimeInterval kMinTickInterval = 0.0105;
             }
             _shownAt = 0;
         }
+        // The hover readout may still be falling after the bars have settled.
+        if ([self.spectrumView isReadoutSettling]) [self.spectrumView setNeedsDisplay:YES];
         self.spectrumView.playing = live;
         if (live) [self.spectrumView setSampleRate:_analyzer->sampleRate()];
 

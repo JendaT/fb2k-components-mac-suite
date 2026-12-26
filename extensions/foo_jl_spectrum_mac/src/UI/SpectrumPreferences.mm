@@ -504,7 +504,7 @@ const Preset kPresets[] = {
         auto [g, s] = intKey(kKeySlopeTenths, kDefaultSlopeTenths);
         [self addRow:[self slider:@"Slope" min:0 max:kMaxSlopeTenths get:g set:s
                            format:[](int v) { return [NSString stringWithFormat:@"%.1f dB/oct", v / 10.0]; }
-                          tooltip:@"Tilts the spectrum around 1 kHz so high frequencies read higher"]];
+                          tooltip:@"Tilts the drawing around 1 kHz so high frequencies sit higher; the hover readout shows the true level"]];
     }
 
     // --- Motion ---
