@@ -28,12 +28,6 @@ struct preferences_page_v2 : preferences_page {
     virtual double get_sort_priority() = 0;
     virtual service_ptr instantiate() = 0;
 };
-struct ui_control {
-    static FakeServicePtr<ui_control> get() { return std::make_shared<ui_control>(); }
-    void show_preferences(const GUID &page) {
-        fake_host::state().log.push_back(std::string("preferences ") + pfc::print_guid(page).c_str());
-    }
-};
 namespace fake_host {
 struct Wrapped : service_base {
     id object;
