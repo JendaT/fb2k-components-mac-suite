@@ -466,6 +466,14 @@ void PanelWindow::setCursor(PanelPart, jl::Cursor c) {
     NSCursor *cursor = NSCursor.arrowCursor;
     if (c == jl::Cursor::ResizeColumn) cursor = NSCursor.resizeLeftRightCursor;
     if (c == jl::Cursor::Hand) cursor = NSCursor.pointingHandCursor;
+    if (c == jl::Cursor::ResizeBottomLeft || c == jl::Cursor::ResizeBottomRight) {
+        cursor = NSCursor.resizeLeftRightCursor;
+        if (@available(macOS 15.0, *)) {
+            cursor = [NSCursor frameResizeCursorFromPosition:c == jl::Cursor::ResizeBottomLeft ? NSCursorFrameResizePositionBottomLeft
+                                                                                              : NSCursorFrameResizePositionBottomRight
+                                                inDirections:NSCursorFrameResizeDirectionsAll];
+        }
+    }
     [cursor set];
 }
 

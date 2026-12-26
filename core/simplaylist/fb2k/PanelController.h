@@ -20,6 +20,7 @@
 #include "simplaylist/LinkSession.h"
 #include "simplaylist/ListInput.h"
 #include "simplaylist/NoteLook.h"
+#include "simplaylist/NotePapers.h"
 #include "simplaylist/PanelColumns.h"
 #include "simplaylist/PanelCommands.h"
 #include "simplaylist/PanelCovers.h"
@@ -387,6 +388,15 @@ private:
     void placeNotes();
     int64_t rowOfNote(uint64_t id) const;    // -1: it isn't shown
     std::optional<uint64_t> noteAt(Point inDocument) const;   // whose press it is: kNoNote for nobody's, none for a track's or an album's
+    NotePapers papers() const;                // only while showsNotes
+    const ShownNote *noteOverTrackAt(Point inDocument) const;
+    void showLook(uint64_t id, const NoteLook &look);
+    void dragCorner(Point at);
+    void releaseNote(const PanelPointer &p);
+    void changeLook(uint64_t id, const NoteLook &look);
+    std::optional<Cursor> cornerCursor(Point at) const;
+    bool showCornerCursor(std::optional<Point> at);   // true: the pointer is on a corner
+    void recheckCornerCursor();
     void editNote(uint64_t id);
     void showNoteMenu(uint64_t id, Point at);
     std::shared_ptr<NotePlace> notePlace(int64_t index, std::optional<std::vector<MenuItem>> &items);   // for Add Note on this track
@@ -460,6 +470,7 @@ private:
     bool m_anySelected = false;   // as the window was told last
     std::vector<std::string> m_headings;
     std::vector<ShownNote> m_notes;       // Grid's too, which doesn't show them
+    std::vector<ShownNote> m_rowNotes, m_overNotes;   // those shown: with a row, as m_rows numbers them, and over a track
     std::optional<SharedList<double>> m_durations;
     uint64_t m_generation = 0;
     int64_t m_playing = -1, m_echo = -1;
@@ -472,6 +483,9 @@ private:
     std::optional<bool> m_takesCopies;   // of the drag that is over it
     std::optional<Point> m_pressed;      // in the view: a correction or the wheel moves the rows under a mouse that hasn't moved
     std::optional<uint64_t> m_notePress;  // as noteAt says; it selects, drags and plays nothing
+    NotePress m_noteHold;                 // what it does to a sticky note
+    std::optional<Point> m_pointer;       // over the list, as heard last; kept only for the corners' cursor
+    bool m_cornerCursor = false;          // it's the one shown
     bool m_focusRingHidden = false;
 
     // Each with the panel, from opened() on

@@ -331,6 +331,8 @@ void PanelController::end() {
     m_pressed.reset();
     m_notePress.reset();
     m_notes.clear();
+    m_rowNotes.clear();
+    m_overNotes.clear();
     m_rows.setNotes({});
     m_dragging = false;
     m_dropRow = -1;
@@ -417,6 +419,7 @@ void PanelController::takeListSize() {
     m_laid = size;
     m_columns->refitIfWidthChanged();
     document();
+    if (!m_overNotes.empty()) redraw();   // they keep to the right edge
     if (m_grid.widthChanging()) {
         if (style() != kDisplayStyleGrid) m_grid.dropWidthAnchor();
         m_grid.widthChanged(*m_gridHost);

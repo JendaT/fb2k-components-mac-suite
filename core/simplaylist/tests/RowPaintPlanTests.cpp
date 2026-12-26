@@ -406,6 +406,22 @@ void testNotes() {
     CHECK(!noteRow(scene.plan({0, 0, 40, 400}), "one"), "a draw of the covers alone has none");
 
     scene.state.style = scene.view.displayStyle = kDisplayStyleList;
+    const std::vector<ShownNote> over = {{.id = 4, .words = "over", .style = "sticky", .at = 4, .over = true},
+                                         {.id = 5, .words = "far", .style = "sticky", .at = 9, .over = true}};
+    scene.state.notesOver = over;
+    scene.state.visibleWidth = 300;
+    scene.state.metrics.view.h = 1000;
+    for (const DisplayStyle style : {kDisplayStyleList, kDisplayStyleRows}) {
+        scene.state.style = scene.view.displayStyle = style;
+        const Rect track = scene.view.rowBox(scene.view.layout.rowForPlaylistIndex(4));
+        plan = scene.plan({0, track.y, 400, 5});
+        CHECK(plan.notesOver.size() == 1 && plan.notesOver[0].words == "over", "those that the draw meets");
+        CHECK(!plan.notesOver.empty() && plan.notesOver[0].sticky->sheet[1] == (jl::Point{248, track.y + 2}), "from its track down, at the right of what is seen");
+        CHECK(!noteRow(plan, "over") && rowOf(plan, 4), "with no row, over one");
+    }
+    scene.state.style = scene.view.displayStyle = kDisplayStyleList;
+    scene.state.notesOver = {};
+
     scene.view.flat(0);
     CHECK(noteRow(scene.plan(), "one") && !scene.plan().noTracks, "an emptied list shows its notes");
     scene.view.layout.setNotes({});

@@ -205,6 +205,7 @@ public:
             [drawing::inkColor(plan_.focusInk, window_) setStroke];
             [drawing::pathOf(*plan_.focus) stroke];
         }
+        for (const PaintNote &note : plan_.notesOver) drawing::drawNote(note, scale_, window_);
         if (plan_.dropMark) drawing::fillMark(jl::cg(*plan_.dropMark), dropFill());
     }
 

@@ -29,7 +29,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Switch sources by keyboard**: With several sources, Right and Left at the end of the search text choose the one Return shows, in the results jump between them, and in the Browser (List and Rows) show the other one's results.
 - **SimPlaylist Preferences in the search view**: Right-click the search field's bar, the source lines or the Browser's title bar.
 - **Back in the Browser**: A button in its title bar, or Cmd+[, brings back what the Browser showed before, up to 20 steps.
-- **Note rows**: Your own notes between the tracks in List and Rows, in six styles, a sticky note among them; right-click a track, then Add Note, above the track or its album.
+- **Note rows**: Your own notes between the tracks in List and Rows, in six styles; a sticky note can be resized, collapsed and laid over a track; right-click a track, then Add Note.
 - **Suite popover**: The download button beside "?" installs or updates the suite's other components.
 
 ### Changed

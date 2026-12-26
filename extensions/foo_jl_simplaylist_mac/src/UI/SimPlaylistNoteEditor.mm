@@ -24,7 +24,7 @@
     if (self) {
         _alert = [[NSAlert alloc] init];
         _alert.messageText = title;
-        _alert.informativeText = problem ?: @"Shown on one line between the tracks, or on up to three as a sticky note. Option+Return starts a new line.";
+        _alert.informativeText = problem ?: @"Shown on one line between the tracks. A sticky note shows more, and its folded corner resizes it. Option+Return starts a new line.";
         [_alert addButtonWithTitle:@"Save"];
         [_alert addButtonWithTitle:@"Cancel"];
 

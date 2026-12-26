@@ -33,8 +33,8 @@ std::optional<std::vector<MenuItem>> addNoteItems(NotesAllowed allowed, bool onT
         case NotesAllowed::Unreadable: return {{item(None, "This Playlist's Notes Can't Be Read by This Version", false)}};
         case NotesAllowed::Full: return {{item(None, "This Playlist Has as Many Notes as It Can", false)}};
         case NotesAllowed::Yes:
-            return {{item(NoteAboveTrack, "Above This Track...", onTrack), item(NoteAboveAlbum, "Above This Album...", onAlbum),
-                     item(NoteAtEnd, "At End of Playlist...")}};
+            return {{item(NoteAboveTrack, "Above This Track...", onTrack), item(NoteOverTrack, "Over This Track...", onTrack),
+                     item(NoteAboveAlbum, "Above This Album...", onAlbum), item(NoteAtEnd, "At End of Playlist...")}};
     }
     return std::nullopt;
 }
@@ -44,28 +44,35 @@ const NoteStyle *noteStyleChoice(int id) {
     return id >= kNoteStyleId && static_cast<size_t>(id - kNoteStyleId) < styles.size() ? &styles[static_cast<size_t>(id - kNoteStyleId)] : nullptr;
 }
 
-std::vector<MenuItem> noteMenu(std::string_view style, bool canMoveUp, bool canMoveDown) {
+std::vector<MenuItem> noteMenu(const Note &note, bool canMoveUp, bool canMoveDown) {
     MenuItem styles = item(NoteCommand::StyleMenu, "Style");
     styles.kind = Kind::Submenu;
     for (const NoteStyle &one : noteStyles()) {
         styles.children.push_back(item(kNoteStyleId + static_cast<int>(styles.children.size()), one.title));
-        styles.children.back().checked = style == one.name;
+        styles.children.back().checked = note.style == one.name;
     }
-    return {item(NoteCommand::Edit, "Edit Note..."),
-            std::move(styles),
-            {.kind = Kind::Separator},
-            item(NoteCommand::MoveUp, "Move Up", canMoveUp),
-            item(NoteCommand::MoveDown, "Move Down", canMoveDown),
-            {.kind = Kind::Separator},
-            item(NoteCommand::Delete, "Delete Note...")};
+    std::vector<MenuItem> menu = {item(NoteCommand::Edit, "Edit Note..."), std::move(styles)};
+    if (note.style == kStickyStyle) {
+        const NoteLook usual;
+        menu.push_back(item(NoteCommand::Over, "Over the Track", note.next.has_value() || note.over));
+        menu.back().checked = note.over;
+        menu.push_back(item(NoteCommand::Collapse, note.look.collapsed ? "Expand" : "Collapse"));
+        menu.push_back(item(NoteCommand::UsualSize, "Default Size", note.look.lines != usual.lines || note.look.width != usual.width));
+    }
+    menu.push_back({.kind = Kind::Separator});
+    menu.push_back(item(NoteCommand::MoveUp, "Move Up", canMoveUp));
+    menu.push_back(item(NoteCommand::MoveDown, "Move Down", canMoveDown));
+    menu.push_back({.kind = Kind::Separator});
+    menu.push_back(item(NoteCommand::Delete, "Delete Note..."));
+    return menu;
 }
 
 NoteForm noteForm(std::string words, std::string style) {
     return {.title = "Edit Note", .problem = {}, .words = std::move(words), .style = std::move(style)};
 }
 
-NoteForm newNoteForm() {
-    NoteForm form = noteForm({}, noteStyles().front().name);
+NoteForm newNoteForm(bool over) {
+    NoteForm form = noteForm({}, over ? std::string(kStickyStyle) : noteStyles().front().name);
     form.title = "Add Note";
     return form;
 }
@@ -91,7 +98,7 @@ std::optional<Prompt> noteUnchanged(NoteSave result) {
     switch (result) {
         case NoteSave::Failed: return said(kTitle, "foobar2000 did not save the change. Try again.");
         case NoteSave::Gone: return said(kTitle, "It is no longer there.");
-        case NoteSave::Refused: return said(kTitle, "It can't go further that way, or its text is longer than a note may be.");
+        case NoteSave::Refused: return said(kTitle, "It can't go there, or its text is longer than a note may be.");
         case NoteSave::Saved: break;
     }
     return std::nullopt;

@@ -5,6 +5,7 @@
 
 #include "simplaylist/RowPaintPlan.h"
 
+#include "simplaylist/NotePapers.h"
 #include "simplaylist/TextPlaces.h"
 
 #include <algorithm>
@@ -64,6 +65,7 @@ private:
             if (list_.drawsRow(row, dirty_)) listRow(row, list_.rowBox(row));
         }
         focusOnRow(rows, [&](int64_t row) { return list_.rowBox(row); });
+        notesOver();
         if (s_.dropRow >= 0) plan_.dropMark = list_.dropMark(s_.dropRow);
     }
 
@@ -92,7 +94,7 @@ private:
         } else {
             out.index = layout_.playlistIndexForRow(row);
             if (out.index < 0 && layout_.noteIndexForRow(row) >= 0) {
-                if (!(out.note = note(row, box, list_.columnsLeft() + 4))) return;
+                if (!(out.note = note(row, box))) return;
             } else if (out.index < 0) {
                 if (!s_.diagnostics) return;
                 trouble(out, PaintRow::Trouble::Unmapped, unmappedRowText(layout_, row));
@@ -170,7 +172,7 @@ private:
             out.index = layout_.playlistIndexForRow(row);
             // Rows has no disc headings and no empty rows, so this is a note, right of the covers.
             if (out.index < 0) {
-                if (!onlyCovers && (out.note = note(row, out.box, model.textLeft()))) plan_.rows.push_back(std::move(out));
+                if (!onlyCovers && (out.note = note(row, out.box))) plan_.rows.push_back(std::move(out));
                 continue;
             }
             const RowDecorationLook look = fills(out);
@@ -184,6 +186,7 @@ private:
             plan_.rows.push_back(std::move(out));
         }
         focusOnRow(rows, [&](int64_t row) { return list.rowBox(row); });
+        notesOver();
         if (s_.dropRow >= 0) plan_.dropMark = list_.dropMark(s_.dropRow);
     }
 
@@ -274,10 +277,24 @@ private:
         return links_.hover.place == BrowserLinks::kHeaderPlace && links_.hover.index == startOf(group);
     }
 
-    std::optional<PaintNote> note(int64_t row, const Rect &box, double left) const {
+    std::optional<PaintNote> note(int64_t row, const Rect &box) const {
         const int64_t number = layout_.noteIndexForRow(row);
         if (number < 0 || number >= (int64_t)s_.notes.size()) return {};
-        return notePaint(s_.notes[(size_t)number], box, left, s_.displaySize);
+        const ShownNote &note = s_.notes[(size_t)number];
+        return notePaint(note, box, noteLeft(layout_, s_), s_.displaySize, note.isSticky() ? stickyLine() : 0);
+    }
+
+    double stickyLine() const { return source_.textHeight(stickyNoteFont(s_.displaySize)); }
+
+    void notesOver() {
+        if (s_.notesOver.empty()) return;
+        const double line = stickyLine();
+        const NotePapers papers(layout_, s_, line);
+        for (size_t i = 0; i < s_.notesOver.size(); i++) {
+            const Rect paper = papers.over(i);
+            if (paper.empty() || !intersects(paper.inset(-5, -5), dirty_)) continue;   // its shadow too
+            if (auto note = stickyPaint(s_.notesOver[i], paper, true, s_.displaySize, line)) plan_.notesOver.push_back(std::move(*note));
+        }
     }
 
     void trouble(PaintRow &row, PaintRow::Trouble what, std::string text) const {

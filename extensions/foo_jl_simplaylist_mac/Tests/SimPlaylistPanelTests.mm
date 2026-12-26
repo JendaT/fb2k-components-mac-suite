@@ -279,7 +279,7 @@ static void testMenus() {
     EXPECT("the track menu",
            {"Reload Info", "Remove", "-", "Sort Selection", "  Sort by disc and track number", "  Sort by...",
             "  Randomize", "  Reverse", "  Sort by album", "  Sort by artist", "  Sort by file path", "  Sort by title",
-            "  Sort by track number", "Display Style", "Add Note", "  Above This Track...", "  Above This Album...",
+            "  Sort by track number", "Display Style", "Add Note", "  Above This Track...", "  Over This Track...", "  Above This Album...",
             "  At End of Playlist...", "-", "-", "Focus Playing Now (off)"});
     EXPECT_HOST("made for the selection", {"track menu for /music/A/1 /music/A/2"});
     state().playingPlaylist = 0;

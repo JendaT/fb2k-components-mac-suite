@@ -83,6 +83,36 @@ void testRoundTrip() {
     CHECK(!encodeNotes(list), "a note's own text is never dropped silently");
 }
 
+void testSticky() {
+    g_context = "a sticky note";
+    NoteList list;
+    list.count = 5;
+    Note note;
+    note.words = "n";
+    note.style = "sticky";
+    note.at = 4;
+    note.over = true;
+    note.look = {5, 320, true};
+    list.notes = {note};
+    const std::string bytes = encodeNotes(list).value_or("");
+    CHECK(bytes == "{\"count\":5,\"notes\":[{\"at\":4,\"collapsed\":true,\"lines\":5,\"over\":true,\"style\":\"sticky\",\"text\":\"n\",\"width\":320}],\"v\":1}",
+          "its bytes");
+    std::optional<NoteList> back = decodeNotes(bytes);
+    CHECK(back && back->notes[0].over && back->notes[0].look == note.look, "its place and look are read back");
+    list.notes[0].look = {};
+    CHECK(encodeNotes(list).value_or("").find("width") == std::string::npos, "the usual size isn't written");
+    back = decodeNotes(R"({"count":5,"notes":[{"at":4,"lines":0,"width":99999,"style":"sticky","text":"n"}],"v":1})");
+    CHECK(back && back->notes[0].look == (NoteLook{1, 1000, false}), "a size past the limits is brought within them");
+    back = decodeNotes(R"({"count":5,"notes":[{"at":4,"over":true,"style":"plain","text":"n"}],"v":1})");
+    CHECK(back && !back->notes[0].over, "only a sticky note lies over a track");
+    back = decodeNotes(R"({"count":5,"notes":[{"at":4,"over":true,"style":"sticky","text":"o"},{"at":4,"style":"plain","text":"n","under":true}],"v":1})");
+    CHECK(back && back->notes[1].words == "o", "after those above it");
+    for (const char *damaged : {"\"lines\":\"two\"", "\"width\":2.5", "\"width\":2147483647", "\"lines\":-1", "\"over\":\"yes\"", "\"collapsed\":\"no\""}) {
+        const std::string text = std::string("{\"count\":5,\"notes\":[{\"at\":4,") + damaged + ",\"style\":\"sticky\",\"text\":\"n\"}],\"v\":1}";
+        CHECK(!decodeNotes(text), "damage");
+    }
+}
+
 void testEmptiedList() {
     g_context = "emptied list";
     NoteList list;
@@ -198,6 +228,7 @@ void testReadAsBefore() {
 int main() {
     testExactForm();
     testRoundTrip();
+    testSticky();
     testEmptiedList();
     testUnreadable();
     testWrittenAsBefore();

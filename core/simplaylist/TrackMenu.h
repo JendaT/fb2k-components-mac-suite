@@ -29,7 +29,7 @@ enum class TrackCommand : int {
     None, GoToAlbum, GoToArtist, GoToMenu, ShowInBrowser, ReloadInfo, Remove, SortMenu, StyleMenu,
     HostCommands,                                                  // not an item: where the host's commands and the decorators' actions go
     FocusPlayingNow,                                               // whether it's enabled is asked once the host's commands are in
-    NoteMenu, NoteAboveTrack, NoteAboveAlbum, NoteAtEnd,
+    NoteMenu, NoteAboveTrack, NoteAboveAlbum, NoteAtEnd, NoteOverTrack,
 };
 // The ids of the other items. The Display Style submenu's own (StyleMenu.h) start above them, and a host's commands have
 // to start at kTrackMenuIdEnd.
