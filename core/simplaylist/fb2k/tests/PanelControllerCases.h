@@ -1544,6 +1544,122 @@ TEST(the_band_offers_what_is_missing) {
     CHECK(window.input->playlist() == size_t(1));
 }
 
+// Back in the Browser (S52).
+TEST(the_bands_back_brings_the_screen_before) {
+    reset();
+    browserLists();
+    Rig rig;
+    rig.router.writes = true;
+    withBrowser(rig);
+    FakeWindow &window = rig.open({{"jl_bind", "role:browser"}});
+    FakeWindow &plain = rig.open();
+    const auto back = [&] { return window.input->bandBack(); };
+    const auto box = [&] { return window.input->bandPlan({600, window.frames.band.h}, std::nullopt).textBox; };
+    CHECK(back().shown && !back().enabled);
+    CHECK(!plain.input->bandBack().shown);
+    CHECK_EQ(box().x, 30.0);
+    CHECK_EQ(window.input->bandPlan({30, 28}, std::nullopt).textBox.x, 8.0);   // no room for Back, so none for its place
+    window.input->bandBackPressed();
+    CHECK_EQ(window.count("beep"), 1);
+
+    playlists()[1].focus = 4;
+    CHECK(rig.browsing.showTracks(0, {1, 2}));
+    rig.settle();
+    CHECK(back().enabled);
+    CHECK_EQ(titleOf(window, 1), std::string("A track 2"));
+    window.input->bandPressed();                                               // [Save], and its note
+    CHECK(back().shown && back().enabled);
+    window.did.clear();
+    rig.router.asked.clear();
+    window.input->bandBackPressed();
+    rig.settle();
+    CHECK((rig.router.asked == Lines{"restore 9"}));
+    CHECK_EQ(playlists()[1].items.size(), size_t(9));
+    CHECK_EQ(playlists()[1].focus, size_t(4));
+    CHECK_EQ(selected(1), std::string("000010000"));
+    CHECK_EQ(titleOf(window, 4), std::string("Browser track 4"));
+    CHECK(back().shown && !back().enabled);
+    CHECK_EQ(window.count("beep"), 0);
+
+    CHECK(rig.browsing.showTracks(0, {3}));
+    rig.settle();
+    rig.router.locked = true;
+    window.input->bandBackPressed();
+    CHECK_EQ(window.count("beep"), 1);
+    CHECK(back().enabled);
+    CHECK_EQ(playlists()[1].items.size(), size_t(1));
+    rig.browse(false);
+    rig.settle();
+    CHECK(!back().shown && !back().enabled);
+}
+
+TEST(the_back_key_works_in_any_panel_that_shows_the_browser) {
+    reset();
+    browserLists();
+    Rig rig;
+    rig.router.writes = true;
+    withBrowser(rig);
+    FakeWindow &window = rig.open({{"jl_bind", "role:browser"}});
+    KeyInput back;
+    back.key = Key::Character;
+    back.text = "[";
+    back.modifiers = ModPrimary;
+    KeyInput held = back;
+    held.repeat = true;
+    CHECK(!window.input->shortcut(back));                     // nothing to go back to: the menu bar's
+    CHECK(window.input->shortcut(held));
+    CHECK(rig.browsing.showTracks(0, {1}));
+    CHECK(rig.browsing.showTracks(0, {2, 3}));
+    rig.settle();
+    FakeWindow &plain = rig.open();                           // on A
+    rig.router.asked.clear();
+    CHECK(!plain.input->shortcut(back));
+    CHECK(plain.input->shortcut(held));
+    CHECK(window.input->shortcut(held));
+    CHECK(rig.router.asked.empty());
+    CHECK(window.input->shortcut(back));
+    CHECK((rig.router.asked == Lines{"restore 1"}));
+    active() = 1;
+    rig.tell();
+    CHECK(plain.input->shortcut(back));                       // which shows the Browser now, with no band
+    CHECK((rig.router.asked == Lines{"restore 1", "restore 9"}));
+    CHECK(!plain.input->shortcut(back));
+    CHECK_EQ(window.count("beep") + plain.count("beep"), 0);
+
+    CHECK(rig.browsing.showTracks(0, {1}));
+    rig.settle();
+    rig.router.locked = true;
+    CHECK(window.input->shortcut(back));                      // taken, and refused aloud
+    CHECK_EQ(window.count("beep"), 1);
+}
+
+// The history has the tracks' handles, which must be gone before foobar2000 is.
+TEST(the_browsers_history_goes_at_quit) {
+    reset();
+    browserLists();
+    Rig rig;
+    rig.router.writes = true;
+    withBrowser(rig);
+    const metadb_handle_ptr track = playlists()[0].items[1];
+    const auto holders = [](const auto &of) -> int64_t {          // the Mac's stand-in counts otherwise
+        if constexpr (requires { of.use_count(); }) {
+            return of.use_count();
+        } else {
+            return of->service_add_ref(), of->service_release();
+        }
+    };
+    const auto held = [&] { return holders(track); };
+    const int64_t before = held();
+    CHECK(rig.browsing.showTracks(0, {1}));
+    CHECK(rig.browsing.showTracks(0, {2}));
+    rig.settle();
+    CHECK_EQ(held(), before + 1);
+    CHECK(rig.browsing.canGoBack() && rig.browsing.browserHold());
+    rig.browsing.stop();
+    CHECK_EQ(held(), before);
+    CHECK(!rig.browsing.canGoBack() && !rig.browsing.goBack() && !rig.browsing.browserHold());
+}
+
 TEST(the_band_saves_and_says_so_for_a_while) {
     reset();
     browserLists();

@@ -9,6 +9,7 @@ JL_COMPONENT_BEGIN(simplaylist)
 // header's.
 struct RoleBandPlan {
     static constexpr double kInset = 8;                            // the text's from the left, the button's from the right, and the gap between them
+    static constexpr double kBackSide = 18;                        // Back's (S52), within the smallest band's height
     Rect bottomLine;
     std::string text; Rect textBox; Font font;                     // no text if there is no room. One that doesn't fit is truncated by the view
 };
@@ -16,15 +17,26 @@ struct RoleBandPlan {
 // Where the button goes: at the right end, centred in the height.
 inline Rect roleBandButton(Size band, Size button) { return {band.w - RoleBandPlan::kInset - button.w, std::floor((band.h - button.h) / 2), button.w, button.h}; }
 
-inline RoleBandPlan roleBandPlan(Size band, ui::SizeVariant size, std::string_view text, std::optional<Rect> button, TextMeasurer& measurer) {
+// Where the text ends, and Back has to: before the button, or at the right inset.
+inline double roleBandEnd(Size band, std::optional<Rect> button) { return (button ? button->x : band.w) - RoleBandPlan::kInset; }
+
+// Where the Browser's Back goes (S52): at the left end, centred in the height. None if there is no room for both buttons.
+inline std::optional<Rect> roleBandBack(Size band, std::optional<Rect> button) {
+    const Rect back{RoleBandPlan::kInset, std::floor((band.h - RoleBandPlan::kBackSide) / 2), RoleBandPlan::kBackSide, RoleBandPlan::kBackSide};
+    return back.right() > roleBandEnd(band, button) ? std::nullopt : std::optional(back);
+}
+
+// back: where Back is, none while it isn't shown.
+inline RoleBandPlan roleBandPlan(Size band, ui::SizeVariant size, std::string_view text, std::optional<Rect> button, std::optional<Rect> back, TextMeasurer& measurer) {
     RoleBandPlan plan;
     plan.bottomLine = {0, band.h - 1, band.w, 1};
     plan.font = {.role = FontRole::Header, .size = ui::headerFontSize(size), .weight = 600};
-    const double right = (button ? button->x : band.w) - RoleBandPlan::kInset;
-    if (text.empty() || right <= RoleBandPlan::kInset) return plan;
+    const double left = back ? back->right() + RoleBandPlan::kInset / 2 : RoleBandPlan::kInset;
+    const double right = roleBandEnd(band, button);
+    if (text.empty() || right <= left) return plan;
     const double height = measurer.measure(text, plan.font).height;
     plan.text = text;
-    plan.textBox = {RoleBandPlan::kInset, std::floor((band.h - height) / 2), right - RoleBandPlan::kInset, height};
+    plan.textBox = {left, std::floor((band.h - height) / 2), right - left, height};
     return plan;
 }
 

@@ -2,10 +2,11 @@
 //  PanelControllerBand.cpp
 //
 //  The band over a panel that a layout has bound to one playlist, or to the Browser or Now Playing: its name, what is
-//  missing, and the button for it.
+//  missing, and the button for it; and the Browser's Back (S52).
 //
 
 #include "PanelControllerSides.h"
+#include "SDKGuard.h"
 
 #include "simplaylist/BrowsingOffered.h"
 #include "simplaylist/OpenPathMarks.h"
@@ -27,6 +28,7 @@ size_t PanelController::bandPlaylist() const {
 
 void PanelController::refreshBand() {
     if (!open() || !hasBand()) return;
+    m_bandBack = {};
     if (m_target.role) {
         SPL_SCOPE(band);
         refreshRoleBand();
@@ -60,6 +62,9 @@ RolePanelPlan PanelController::rolePlan() {
 
 void PanelController::refreshRoleBand() {
     const RolePanelPlan plan = rolePlan();
+    // By the plan, so it stays under the note. A Show and a Back change the Browser's tracks, which refreshes this.
+    const bool browser = plan.band == RoleBandState::Browser;
+    m_bandBack = {browser, browser && m_parts->browsing->canGoBack()};
     if (!roleBandSaves(plan.band)) {
         m_bandNote.clear();
         showBand(plan.band, {}, plan.save);
@@ -84,7 +89,8 @@ void PanelController::showBand(RoleBandState state, std::string_view label, bool
 
 RoleBandPlan PanelController::bandPlan(Size size, std::optional<Rect> button) const {
     if (!open()) return {};
-    return roleBandPlan(size, headerSize(), m_bandText, button, m_view->measurer());
+    const std::optional<Rect> back = m_bandBack.shown ? roleBandBack(size, button) : std::nullopt;
+    return roleBandPlan(size, headerSize(), m_bandText, button, back, m_view->measurer());
 }
 
 void PanelController::bandPressed() {
@@ -118,6 +124,14 @@ void PanelController::createRolePlaylist() {
     if (closing()) return;
     m_parts->browsing->ensure(m_target.panelRole, RoleEnsure::UserAsked);
     roleTargetChanged();
+}
+
+// The band's button's and the key's: the screen the Browser showed before. A beep when it can't be written, a locked Browser's.
+void PanelController::goBackInBrowser() {
+    if (!open() || closing()) return;
+    runGuarded("Back in the Browser", [&] {
+        if (!m_parts->browsing || !m_parts->browsing->goBack()) m_view->beep();
+    });
 }
 
 void PanelController::roleTargetChanged() {

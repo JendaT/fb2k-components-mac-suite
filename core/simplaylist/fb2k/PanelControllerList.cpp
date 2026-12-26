@@ -677,6 +677,8 @@ bool PanelController::shortcut(const KeyInput &k) {
             case ListCommand::Find: openFind(); return true;
             case ListCommand::FindNext: return stepFind(false);
             case ListCommand::FindPrevious: return stepFind(true);
+            // A repeat is taken and does nothing, so a held key doesn't run through the screens.
+            case ListCommand::Back: return k.repeat || backInBrowser();
         }
     }
     const bool removes = k.key == Key::Delete || k.key == Key::Backspace;
@@ -724,6 +726,16 @@ bool PanelController::takesDelete(const KeyInput &k) {
         if (browser && isBackToResultsKey(k)) m_view->toSearch(SearchMove::Back);
     });
     return browser;
+}
+
+// In any panel that shows the Browser, a band or not. False anywhere else and with nothing to go back to: the menu bar's turn.
+bool PanelController::backInBrowser() {
+    bool taken = false;
+    runGuarded("Back in the Browser", [&] {
+        taken = m_parts->browsing && m_parts->browsing->canGoBack() && m_commands->showsBrowser();
+    });
+    if (taken) goBackInBrowser();
+    return taken;
 }
 
 bool PanelController::showInBrowser() {

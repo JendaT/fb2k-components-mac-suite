@@ -98,7 +98,10 @@ struct Heard final : PanelInput {
     art::ArtPicturePtr cover(int64_t) const override { return nullptr; }
     bool coverComes(int64_t) const override { return false; }
     HeaderPlan headerPlan(jl::Size, const jl::Rect &) const override { return {}; }
-    BandButton bandButton() const override { return {}; }
+    BandButton band;
+    BandBack back;
+    BandButton bandButton() const override { return band; }
+    BandBack bandBack() const override { return back; }
     RoleBandPlan bandPlan(jl::Size, std::optional<jl::Rect>) const override { return {}; }
     status::PillPlan pillPlan(jl::Size size) const override { return status::pillPlan(size, line, stale, *jl::makeTextMeasurer()); }
     FindBarState findBar() const override { return {}; }
@@ -122,7 +125,8 @@ struct Heard final : PanelInput {
     bool key(const jl::KeyInput &k) override { say("key " + keyOf(k)); return takesKey; }
     void sawInput(InputSeen, unsigned) override {}
     void menuWanted(PanelPart part, std::optional<jl::Point> p) override { say("menu " + partOf(part) + (p ? at(*p) : "")); }
-    void bandPressed() override {}
+    void bandPressed() override { say("band"); }
+    void bandBackPressed() override { say("back"); }
     bool pillPressed() override { say("pill"); return opensList; }
     bool can(PanelCommand) const override { return false; }
     void run(PanelCommand) override {}
@@ -329,6 +333,45 @@ void testShortcuts() {
     [inside removeFromSuperview];
 }
 
+// Command alone with [, by the character or, where that key types no ASCII one, by its place (S52).
+void testBackKey() {
+    const unsigned short kBracket = 33;
+    const auto press = [](NSString *characters, NSEventModifierFlags flags, unsigned short code, bool repeat = false) {
+        return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags timestamp:0 windowNumber:0 context:nil
+                              characters:characters charactersIgnoringModifiers:characters isARepeat:repeat keyCode:code];
+    };
+    struct Case {
+        const char *name;
+        NSEvent *event;
+        const char *heard;
+    };
+    const Case cases[] = {
+        {"Cmd+[", press(@"[", kCmd, kBracket), "shortcut '[' cmd"},
+        {"Cmd+[, held", press(@"[", kCmd, kBracket, true), "shortcut '[' cmd held"},
+        {"by the character, wherever its key is", press(@"[", kCmd, 30), "shortcut '[' cmd"},
+        {"by the place, where it types a letter", press(@"\u00FA", kCmd, kBracket), "shortcut '[' cmd"},
+        {"or nothing, a dead key", press(@"", kCmd, kBracket), "shortcut '[' cmd"},
+        {"another ASCII character at that place", press(@"/", kCmd, kBracket), "shortcut '/' cmd"},
+        {"a letter elsewhere", press(@"\u00FA", kCmd, 30), "shortcut '\u00FA' cmd"},
+        {"with Shift", press(@"[", kCmd | kShift, kBracket), "shortcut '[' shift cmd"},
+        {"with Caps Lock", press(@"[", kCmd | kCaps, kBracket), ""},
+        {"with no Command", press(@"[", 0, kBracket), "shortcut '['"},
+        {"the place with no Command", press(@"\u00FA", 0, kBracket), "shortcut '\u00FA'"},
+    };
+    const In in;
+    CHECK(![in.list() performKeyEquivalent:cases[0].event], "the focus elsewhere: not the view's");
+    CHECK_STR(in.heard->take(), "", "unasked");
+    in.focus();
+    for (const Case &c : cases) {
+        g_context = c.name;
+        for (const bool taken : {true, false}) {
+            in.heard->takesShortcut = taken;
+            CHECK_EQ([in.list() performKeyEquivalent:c.event], taken && *c.heard, "taken or not");
+            CHECK_STR(in.heard->take(), c.heard, "asked once");
+        }
+    }
+}
+
 void testFocus() {
     g_context = "the focus";
     const In in;
@@ -414,6 +457,56 @@ void testBandMouse() {
     CHECK_STR(in.heard->take(), "menu band 150,10", "as the other button does");
     [band mouseDown:in.mouse(NSEventTypeLeftMouseDown, where)];
     CHECK_STR(in.heard->take(), "", "a click is the layout's");
+}
+
+// The Browser's Back button (S52), left of the text; the other button as without it.
+void testBandBack() {
+    for (fb2k_ui::SizeVariant size : {fb2k_ui::SizeVariant::Compact, fb2k_ui::SizeVariant::Normal, fb2k_ui::SizeVariant::Large}) {
+        g_context = "the band's Back";
+        const CGFloat height = fb2k_ui::headerHeight(size);
+        const In in;
+        in.panel->place({.list = {0, height, 400, 300 - height}, .header = {0, height, 400, 0}, .band = {0, 0, 400, height}});
+        SimPlaylistPanelPart *const band = in.panel->part(PanelPart::Band);
+        NSButton *const back = band.backButton;
+        CHECK(back.hidden, "none to start with");
+        in.heard->band.title = "Save as Playlist";
+        [band renew];
+        const NSRect right = band.button.frame;
+        CHECK(back.hidden, "none where the controller has none");
+        in.heard->take();
+
+        in.heard->back = {.shown = true, .enabled = false};
+        [band renew];
+        CHECK(!back.hidden && !back.enabled, "shown, grey");
+        [back performClick:nil];
+        CHECK_STR(in.heard->take(), "", "a grey one does nothing");
+        const NSRect frame = back.frame;
+        CHECK_DOUBLE_EQ(NSMinX(frame), 8, "at the left end, 8 points in");
+        CHECK(NSMinY(frame) >= 0 && NSMaxY(frame) <= height, "inside the band's height");
+        CHECK_DOUBLE_EQ(NSMinY(frame), floor((height - NSHeight(frame)) / 2), "centred");
+        CHECK(NSEqualRects(band.button.frame, right), "the other button where it was");
+
+        in.heard->back.enabled = true;
+        [band renew];
+        CHECK(back.enabled, "enabled");
+        [back performClick:nil];
+        CHECK_STR(in.heard->take(), "back", "a click is told once");
+
+        [band setFrameSize:NSMakeSize(NSWidth(right) + 30, height)];
+        CHECK(back.hidden, "no room for both: it gives way");
+        CHECK_DOUBLE_EQ(NSMaxX(band.button.frame), NSWidth(right) + 30 - 8, "the other one stays");
+        [band setFrameSize:NSMakeSize(400, height)];
+        CHECK(!back.hidden, "and is back with the room");
+
+        in.heard->back = {};
+        [band renew];
+        CHECK(back.hidden, "hidden");
+        CHECK([back.accessibilityLabel isEqualToString:@"Back"], "its label");
+        CHECK([back.toolTip isEqualToString:@"Back (\u2318[)"], "its tooltip, with the shortcut");
+        CHECK(back.refusesFirstResponder, "a click leaves the focus");
+    }
+    const In in;
+    CHECK(in.panel->part(PanelPart::Header).backButton == nil, "the band's alone");
 }
 
 NSEvent *wheel(int amount, bool precise, CGEventFlags flags) {
@@ -835,10 +928,12 @@ int main() {
         startAppKitWithNoWindow();
         testKeys();
         testShortcuts();
+        testBackKey();
         testFocus();
         testMouse();
         testHeaderMouse();
         testBandMouse();
+        testBandBack();
         testWheel();
         testDrops();
         testScene();
