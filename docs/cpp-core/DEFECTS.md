@@ -154,3 +154,5 @@ Each one is moved as it is, with a test that records it where the last column na
 | Tidal | `BrowserModel::type` | A search typed just before the panel closes is still sent | `browser_scenarios.txt`, "closed while it loads" |
 | Tidal | `BrowserModel::changeFavorites` | "Added ... to favorites" shows before TIDAL answers; a refusal is only logged | text recorded, refusal not |
 | Tidal | `BrowserModel::addAll`, `import` | "Adding 1 tracks from ...", "with 1 tracks" | `browser_scenarios.txt` |
+| SimPlaylist | `SimPlaylistPreferences.mm`, `loadSettings` | Two presets with the same name share one item in the Preset pop-up, so picking an item after them selects another preset | `PreferencesPagesTests.mm`, "odd presets" |
+| SimPlaylist | `ColumnsPage::changedElsewhere` | After a refused save, a change made elsewhere while a field is being edited is read, but the table stays disabled until the next change or until the page is opened again | `ColumnsPageTests`, `SimPlaylistColumnsPageTests.mm` |
