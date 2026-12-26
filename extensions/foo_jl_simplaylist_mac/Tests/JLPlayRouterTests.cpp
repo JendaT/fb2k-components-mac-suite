@@ -12,6 +12,8 @@
 //  - play copies always and never falls back to a user or the active playlist; Single plays one track;
 //  - show makes one undo point (K18): [undoBackup, clear, add, setProperty(origin)] with a fresh generation and its
 //    list recorded, and after the Browser's undo the origin no longer holds;
+//  - restore (S52) writes as show does, with the generation the origin has; it makes no Browser, starts nothing and
+//    leaves the queue and Now Playing alone, and the echo and a Play without a copy come back with the list;
 //  - a fork from a Browser that no longer holds its origin's list (after its undo, an edit, or with no list recorded)
 //    gives Now Playing via and the generation but no label (K18, D238);
 //  - the queue verbs go by handle; Play Next puts the new tracks first and the old back;
@@ -412,6 +414,77 @@ void testShow() {
     checkCalls(rig.host.calls, {}, "nothing written");
     rig.host.lists[rig.browser].lockMask = kFilterDefaultAction;
     CHECK(router.show(first, shown) == Result::Done, "the router's own lock (the default action only) is no bar");
+}
+
+void testRestore() {
+    g_context = "restore: as show, with its own generation (S52)";
+    Rig rig;
+    rig.host.randoms = {4242, 7777, 9999};
+    Router<FakeRouterHost> router(rig.host);
+    const std::string b = n(rig.browser), np = n(rig.nowPlaying);
+    const Calls writes = {"undoBackup(" + b + ")", "clear(" + b + ")", "add(" + b + ",3)", "setProperty(" + b + ",origin)"};
+    const Items first = {1, 2, 3}, second = {7, 8};
+    Origin shown;
+    shown.source = "test";
+    shown.label = "First";
+    shown.entity = "{guid}/album/1";
+    router.show(first, shown);
+    const Origin firstOrigin = originOf(rig.host, rig.browser);
+    CHECK(router.forkFromBrowser(first, 1, firstOrigin) == Result::Done, "played from the first");
+    shown.label = "Second";
+    router.show(second, shown);
+    const Items playing = rig.host.lists[rig.nowPlaying].items;
+    const std::vector<QueueEntry> queue = {QueueEntry{true, SIZE_MAX, SIZE_MAX, 30}};
+    rig.host.queue = queue;
+    rig.host.forgetLogs();
+
+    CHECK(router.restore(first, firstOrigin) == Result::Done, "done");
+    checkCalls(rig.host.calls, writes, "[undoBackup, clear, add, setProperty(origin)], and nothing started or queued");
+    CHECK(rig.host.configWrites.empty(), "no config write");
+    CHECK(originOf(rig.host, rig.browser) == firstOrigin, "the origin as it was, its generation included");
+    CHECK(rig.host.lists[rig.browser].items == first, "the list");
+    CHECK(rig.host.lists[rig.browser].undo.back() == second, "the undo point holds the list Back left");
+    CHECK(rig.host.lists[rig.nowPlaying].items == playing && rig.host.queue == queue, "Now Playing and the queue untouched");
+
+    g_context = "restore: the echo and the Play";
+    const Origin nowPlaying = originOf(rig.host, rig.nowPlaying), browser = originOf(rig.host, rig.browser);
+    CHECK(echoIndex(&nowPlaying, &browser, 1, first.size(), true) == std::optional<size_t>(1), "the playing row again");
+    rig.host.forgetLogs();
+    router.forkFromBrowser(first, 2, browser);
+    checkCalls(rig.host.calls, {"setFocus(" + np + ",2)", "start(" + np + ",2)"}, "another track of it: no copy");
+
+    g_context = "restore: a sorted list";
+    const Items sorted = {3, 2, 1};
+    CHECK(router.restore(sorted, firstOrigin) == Result::Done, "done");
+    const Origin written = originOf(rig.host, rig.browser);
+    CHECK(written.gen == firstOrigin.gen && written.label == "First", "generation and label");
+    CHECK(holdsList(written, sorted.size(), orderOf(sorted)), "recorded anew, so the label holds");
+
+    g_context = "restore: no generation";
+    router.restore(first, Origin{});
+    CHECK(originOf(rig.host, rig.browser).gen == 9999, "a fresh one");
+
+    g_context = "restore: refused, locked and with no Browser";
+    rig.host.forgetLogs();
+    CHECK(router.restore({}, firstOrigin) == Result::Refused, "an empty list");
+    rig.host.lists[rig.browser].lockMask = kFilterAdd;
+    CHECK(router.restore(first, firstOrigin) == Result::Locked, "a lock against adds");
+    checkCalls(rig.host.calls, {}, "nothing written");
+    {
+        Rig off(false);
+        Router<FakeRouterHost> offRouter(off.host);
+        off.host.forgetLogs();
+        CHECK(offRouter.restore(first, firstOrigin) == Result::Refused, "Browsing off");
+        checkCalls(off.host.calls, {}, "nothing written");
+    }
+    {
+        FakeRouterHost host;
+        host.setMode(1);
+        host.addList("User", {1});
+        Router<FakeRouterHost> none(host);
+        CHECK(none.restore(first, firstOrigin) == Result::NoRole, "no Browser");
+        checkCalls(host.calls, {}, "and none made");
+    }
 }
 
 void testForkFromStaleBrowser() {
@@ -880,6 +953,7 @@ int main() {
     testFork();
     testPlay();
     testShow();
+    testRestore();
     testForkFromStaleBrowser();
     testWriteOriginFallback();
     testQueue();

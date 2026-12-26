@@ -41,9 +41,20 @@ public:
     explicit SelectionModel(const LayoutModel &layout) : m_layout(layout) {}
 
     int64_t focus = -1;   // playlist index, -1 = none
-    int64_t anchor = -1;  // shift-selection anchor, -1 = none
 
     const IndexSet &selected() const { return m_selected; }  // playlist indices
+
+    // The shift-selection anchor, -1 = none. Set to -1 it is just none: the next extend selects one track.
+    int64_t anchor() const { return m_anchor; }
+    void setAnchor(int64_t index);
+    // The anchor is an index, and an edit of the playlist can leave another track there. After a change of the selection
+    // the owner names the anchor's track, known as a press's is; when the tracks may have changed, the anchor stays only if
+    // trackAt gives its index the same one. One dropped here is the focused track at the next extend, asked for then, as
+    // the focus follows an edit later.
+    void noteAnchorTrack(PressedTrackPtr track);
+    void keepAnchorIfTrackIsAt(const std::function<PressedTrackPtr(int64_t index)> &trackAt);
+    // The anchor an extend starts from now, or -1.
+    int64_t anchorForExtend();
 
     // Single click / shift-click on a track. With extend and a valid anchor,
     // replaces the selection with the anchor..index range; otherwise selects just
@@ -107,6 +118,9 @@ private:
 
     const LayoutModel &m_layout;
     IndexSet m_selected;
+    int64_t m_anchor = -1;
+    PressedTrackPtr m_anchorTrack;
+    bool m_anchorLost = false;  // an edit took it: the focus stands in
     int64_t m_pressed = -1;
     PressedTrackPtr m_pressedTrack;
     bool m_clickHeld = false;  // the press is a click waiting for the mouse to come up

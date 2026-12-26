@@ -22,9 +22,34 @@ void SelectionModel::selectOnly(int64_t first, int64_t last) {
     m_selected.add({std::min(first, last), std::max(first, last) + 1});
 }
 
+void SelectionModel::setAnchor(int64_t index) {
+    m_anchor = index;
+    m_anchorTrack.reset();
+    m_anchorLost = false;
+}
+
+void SelectionModel::noteAnchorTrack(PressedTrackPtr track) {
+    m_anchorTrack = m_anchor >= 0 ? std::move(track) : nullptr;
+}
+
+void SelectionModel::keepAnchorIfTrackIsAt(const std::function<PressedTrackPtr(int64_t)> &trackAt) {
+    if (m_anchor < 0) return;
+    if (m_anchorTrack) {
+        const PressedTrackPtr now = trackAt(m_anchor);
+        if (now && m_anchorTrack->same(*now)) return;
+    }
+    setAnchor(-1);
+    m_anchorLost = true;
+}
+
+int64_t SelectionModel::anchorForExtend() {
+    if (m_anchor < 0 && m_anchorLost && focus >= 0 && focus < m_layout.itemCount) setAnchor(focus);
+    return m_anchor;
+}
+
 void SelectionModel::select(int64_t index, bool extend) {
-    if (!extend || anchor < 0) anchor = index;
-    selectOnly(anchor, index);
+    if (!extend || anchorForExtend() < 0) setAnchor(index);
+    selectOnly(m_anchor, index);
     focus = index;
 }
 
@@ -55,13 +80,13 @@ void SelectionModel::clickGroup(IndexRange range, bool command, bool shift) {
         } else {
             m_selected.add(group);
         }
-    } else if (shift && anchor >= 0) {
+    } else if (shift && anchorForExtend() >= 0) {
         // Shift+click: extend selection to include entire group
-        selectOnly(std::min(anchor, group.begin), std::max(anchor, group.end - 1));
+        selectOnly(std::min(m_anchor, group.begin), std::max(m_anchor, group.end - 1));
     } else {
         // Regular click: select all items in group
         selectOnly(group.begin, group.end - 1);
-        anchor = group.begin;
+        setAnchor(group.begin);
     }
     focus = group.begin;
 }
@@ -123,11 +148,11 @@ int64_t SelectionModel::moveFocusBy(int64_t delta, bool extend) {
     if (index < 0) return -1;  // Couldn't find a valid track in either direction
 
     if (!extend) {
-        anchor = index;
-    } else if (anchor < 0) {
-        anchor = focus >= 0 ? focus : index;
+        setAnchor(index);
+    } else if (m_anchor < 0) {
+        setAnchor(focus >= 0 ? focus : index);
     }
-    selectOnly(anchor, index);
+    selectOnly(m_anchor, index);
     focus = index;
     return newRow;
 }

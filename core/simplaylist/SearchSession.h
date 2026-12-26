@@ -308,6 +308,9 @@ public:
         m_runs[source].stale = {};
     }
 
+    // Whether hide() was called for the source; true for one out of range.
+    bool hidden(size_t source) const { return source >= m_runs.size() || m_runs[source].hidden; }
+
     // The field's text changed (normalized). syntax: LocalQuery::localOnly, no source without takesSyntax searches it;
     // onCore: LocalQuery::needsCore, the least debounce holds. Returns the sources whose running search the host cancels
     // now. The same text again changes nothing.

@@ -83,6 +83,7 @@ public:
     bool coverComes(std::int64_t track) const override;
     HeaderPlan headerPlan(Size size, const Rect &dirty) const override;
     BandButton bandButton() const override { return m_bandButton; }
+    BandBack bandBack() const override { return m_bandBack; }
     RoleBandPlan bandPlan(Size size, std::optional<Rect> button) const override;
     status::PillPlan pillPlan(Size size) const override;
     FindBarState findBar() const override;
@@ -106,6 +107,7 @@ public:
 
     void menuWanted(PanelPart part, std::optional<Point> at) override;
     void bandPressed() override;
+    void bandBackPressed() override { goBackInBrowser(); }
     bool pillPressed() override;
     bool can(PanelCommand c) const override;
     void run(PanelCommand c) override;
@@ -399,6 +401,8 @@ private:
     void showBand(RoleBandState state, std::string_view label, bool canSave);
     size_t bandPlaylist() const;
     void createRolePlaylist();
+    void goBackInBrowser();
+    bool backInBrowser();
     RolePanelPlan rolePlan();
     void saveRolePlaylist();
     void scheduleRoleEnsure();
@@ -528,6 +532,7 @@ private:
     RoleBandState m_band = RoleBandState::Waiting;
     std::string m_bandText, m_bandNote;
     BandButton m_bandButton;
+    BandBack m_bandBack;
     TimerToken m_bandNoteEnd;
 
     // Status

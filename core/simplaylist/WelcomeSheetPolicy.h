@@ -59,7 +59,7 @@ constexpr bool welcomeAnswered(int64_t welcomeSeen) {
 
 // The texts (4.2). The size pop-up's label and titles come from welcomeSizeControl, the Style pop-up's from
 // prefsItemTitle(DisplayStylePrefsControl::Style, item), as Preferences' Display Style box has them.
-inline constexpr const char *kWelcomeTitle = "SimPlaylist 2.0";
+inline constexpr const char *kWelcomeTitle = "SimPlaylist 2";
 inline constexpr const char *kWelcomeIntro = "Choose how your playlists look. They show each choice as you pick it; Skip puts them back.";
 inline constexpr const char *kWelcomeLookHeading = "Look";
 inline constexpr const char *kWelcomeStyleLabel = "Style:";

@@ -724,6 +724,53 @@ TEST(delete_removes_what_is_selected_and_its_undo_is_the_hosts) {
     CHECK(std::count(did.begin(), did.end(), std::string("undo point")) == 1);
 }
 
+TEST(delete_takes_an_edit_that_still_waits_first) {
+    for (const PanelCommand how : {PanelCommand::Remove, PanelCommand::Cut}) {
+        reset();
+        addAlbums("A", 9);
+        Rig rig;
+        FakeWindow &window = rig.open();
+        click(rig, window, at(window, 5));
+        Playlist &list = playlists()[0];
+        const metadb_handle_ptr cut = list.items[5];
+        list.items.erase(list.items.begin(), list.items.begin() + 2);
+        list.selected.erase(list.selected.begin(), list.selected.begin() + 2);
+        list.focus = 3;
+        rig.announce();                                       // told, and the panel's rows are from before
+        window.input->run(how);
+        rig.tell();
+        CHECK_EQ(order(0), std::string("2 3 4 6 7 8"));
+        if (how != PanelCommand::Cut) continue;
+        CHECK(window.clip.has_value());
+        if (window.clip) CHECK(window.clip->tracks.get_count() == 1 && window.clip->tracks[0] == cut);
+    }
+}
+
+TEST(a_shift_click_after_an_edit_starts_at_the_focused_track) {
+    for (const bool moved : {false, true}) {
+        reset();
+        addAlbums("A", 9);
+        Rig rig;
+        FakeWindow &window = rig.open();
+        click(rig, window, at(window, 6));
+        Playlist &list = playlists()[0];
+        if (moved) {                                          // the two tracks at the top go
+            list.items.erase(list.items.begin(), list.items.begin() + 2);
+            list.selected.erase(list.selected.begin(), list.selected.begin() + 2);
+        } else {
+            list.items.pop_back();
+            list.selected.pop_back();
+        }
+        list.focus = 3;
+        rig.tell();
+        click(rig, window, at(window, 5), ModShift);
+        const Playlist &now = playlists()[0];
+        std::string selected;
+        for (size_t i = 0; i < now.selected.size(); i++) selected += now.selected[i] ? '1' : '0';
+        CHECK_EQ(selected, std::string(moved ? "0001110" : "00000110"));
+    }
+}
+
 TEST(a_locked_playlist_gives_up_no_track) {
     reset();
     addAlbums("A", 9);
@@ -1497,6 +1544,122 @@ TEST(the_band_offers_what_is_missing) {
     CHECK(window.input->playlist() == size_t(1));
 }
 
+// Back in the Browser (S52).
+TEST(the_bands_back_brings_the_screen_before) {
+    reset();
+    browserLists();
+    Rig rig;
+    rig.router.writes = true;
+    withBrowser(rig);
+    FakeWindow &window = rig.open({{"jl_bind", "role:browser"}});
+    FakeWindow &plain = rig.open();
+    const auto back = [&] { return window.input->bandBack(); };
+    const auto box = [&] { return window.input->bandPlan({600, window.frames.band.h}, std::nullopt).textBox; };
+    CHECK(back().shown && !back().enabled);
+    CHECK(!plain.input->bandBack().shown);
+    CHECK_EQ(box().x, 30.0);
+    CHECK_EQ(window.input->bandPlan({30, 28}, std::nullopt).textBox.x, 8.0);   // no room for Back, so none for its place
+    window.input->bandBackPressed();
+    CHECK_EQ(window.count("beep"), 1);
+
+    playlists()[1].focus = 4;
+    CHECK(rig.browsing.showTracks(0, {1, 2}));
+    rig.settle();
+    CHECK(back().enabled);
+    CHECK_EQ(titleOf(window, 1), std::string("A track 2"));
+    window.input->bandPressed();                                               // [Save], and its note
+    CHECK(back().shown && back().enabled);
+    window.did.clear();
+    rig.router.asked.clear();
+    window.input->bandBackPressed();
+    rig.settle();
+    CHECK((rig.router.asked == Lines{"restore 9"}));
+    CHECK_EQ(playlists()[1].items.size(), size_t(9));
+    CHECK_EQ(playlists()[1].focus, size_t(4));
+    CHECK_EQ(selected(1), std::string("000010000"));
+    CHECK_EQ(titleOf(window, 4), std::string("Browser track 4"));
+    CHECK(back().shown && !back().enabled);
+    CHECK_EQ(window.count("beep"), 0);
+
+    CHECK(rig.browsing.showTracks(0, {3}));
+    rig.settle();
+    rig.router.locked = true;
+    window.input->bandBackPressed();
+    CHECK_EQ(window.count("beep"), 1);
+    CHECK(back().enabled);
+    CHECK_EQ(playlists()[1].items.size(), size_t(1));
+    rig.browse(false);
+    rig.settle();
+    CHECK(!back().shown && !back().enabled);
+}
+
+TEST(the_back_key_works_in_any_panel_that_shows_the_browser) {
+    reset();
+    browserLists();
+    Rig rig;
+    rig.router.writes = true;
+    withBrowser(rig);
+    FakeWindow &window = rig.open({{"jl_bind", "role:browser"}});
+    KeyInput back;
+    back.key = Key::Character;
+    back.text = "[";
+    back.modifiers = ModPrimary;
+    KeyInput held = back;
+    held.repeat = true;
+    CHECK(!window.input->shortcut(back));                     // nothing to go back to: the menu bar's
+    CHECK(window.input->shortcut(held));
+    CHECK(rig.browsing.showTracks(0, {1}));
+    CHECK(rig.browsing.showTracks(0, {2, 3}));
+    rig.settle();
+    FakeWindow &plain = rig.open();                           // on A
+    rig.router.asked.clear();
+    CHECK(!plain.input->shortcut(back));
+    CHECK(plain.input->shortcut(held));
+    CHECK(window.input->shortcut(held));
+    CHECK(rig.router.asked.empty());
+    CHECK(window.input->shortcut(back));
+    CHECK((rig.router.asked == Lines{"restore 1"}));
+    active() = 1;
+    rig.tell();
+    CHECK(plain.input->shortcut(back));                       // which shows the Browser now, with no band
+    CHECK((rig.router.asked == Lines{"restore 1", "restore 9"}));
+    CHECK(!plain.input->shortcut(back));
+    CHECK_EQ(window.count("beep") + plain.count("beep"), 0);
+
+    CHECK(rig.browsing.showTracks(0, {1}));
+    rig.settle();
+    rig.router.locked = true;
+    CHECK(window.input->shortcut(back));                      // taken, and refused aloud
+    CHECK_EQ(window.count("beep"), 1);
+}
+
+// The history has the tracks' handles, which must be gone before foobar2000 is.
+TEST(the_browsers_history_goes_at_quit) {
+    reset();
+    browserLists();
+    Rig rig;
+    rig.router.writes = true;
+    withBrowser(rig);
+    const metadb_handle_ptr track = playlists()[0].items[1];
+    const auto holders = [](const auto &of) -> int64_t {          // the Mac's stand-in counts otherwise
+        if constexpr (requires { of.use_count(); }) {
+            return of.use_count();
+        } else {
+            return of->service_add_ref(), of->service_release();
+        }
+    };
+    const auto held = [&] { return holders(track); };
+    const int64_t before = held();
+    CHECK(rig.browsing.showTracks(0, {1}));
+    CHECK(rig.browsing.showTracks(0, {2}));
+    rig.settle();
+    CHECK_EQ(held(), before + 1);
+    CHECK(rig.browsing.canGoBack() && rig.browsing.browserHold());
+    rig.browsing.stop();
+    CHECK_EQ(held(), before);
+    CHECK(!rig.browsing.canGoBack() && !rig.browsing.goBack() && !rig.browsing.browserHold());
+}
+
 TEST(the_band_saves_and_says_so_for_a_while) {
     reset();
     browserLists();
@@ -1753,6 +1916,27 @@ TEST(escape_saves_nothing_and_leaving_saves_a_turn_later) {
     rig.settle();
     CHECK_EQ(writes(), size_t(1));
     CHECK_EQ(window.count("field closes at once"), 1);        // Escape's
+}
+
+TEST(leaving_an_emptied_field_keeps_the_tag_and_return_removes_it) {
+    reset();
+    addAlbums("A", 9);
+    Editing rig;
+    FakeWindow &window = rig.opened();
+    for (const char *nothing : {"", "  ", " ; "}) {
+        window.typed = nothing;
+        window.endField(TagFieldEnd::Left);
+        CHECK(!window.field.has_value());
+        rig.settle();
+        CHECK_EQ(writes(), size_t(0));
+        rig.ask(1);
+        CHECK(window.field.has_value());
+        said();
+    }
+    window.typed = "";
+    window.endField(TagFieldEnd::Return);
+    CHECK_EQ(writes(), size_t(1));
+    CHECK(written("TITLE").empty());
 }
 
 TEST(a_menu_a_press_and_a_drop_end_the_field) {
@@ -3033,10 +3217,11 @@ struct OneSource final : search::SearchSurroundings, search::SearchRouter {
     void releaseLocal() override {}
     void stopLocal() override {}
     bool browsingOn() override { return true; }
-    bool show(const search::SearchTracks &, const FoundShow &, const TrackSet *, std::optional<ShowHold> &) override { return false; }
+    bool show(const search::SearchTracks &, const FoundShow &, const TrackSet *, ShowBy, std::optional<ShowHold> &) override { return false; }
     bool play(const search::SearchTracks &, size_t, const FoundShow &, bool) override { return false; }
     bool queue(const search::SearchTracks &) override { return false; }
     bool holds(ShowHold &) override { return false; }
+    std::optional<ShowHold> browserHold() override { return std::nullopt; }
     std::optional<size_t> placeInBrowser(const search::SearchTracks &, size_t) override { return std::nullopt; }
 };
 

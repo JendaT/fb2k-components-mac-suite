@@ -23,6 +23,12 @@ bool ArtFetcher::isFirstMention(const FileInfo &file) {
     return m_mentioned.insert({file.volume, file.id}).second;
 }
 
+// The same for a cover the host gave, by its bytes' hash.
+bool ArtFetcher::isFirstMention(uint64_t hash) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_mentionedHashes.insert(hash).second;
+}
+
 // The first cover file beside the track that renders. An image file is read lazily, and one cut short passes that, so each
 // name is rendered here, as otherwise it would end the search with no image, ahead of the next name and the manager. Bytes
 // that are what skipIfHash says rendered when they were stored, and a recheck has no use for the pixels.
@@ -45,9 +51,9 @@ ArtFetcher::Found ArtFetcher::firstCoverFile(ArtTrack &track, const std::string 
         if (m_gate.isShuttingDown() || track.isAborting()) break;
         const std::optional<ArtFolders::File> file = m_platform.folders->file(*folder, name);
         if (!file) continue;
-        // A subfolder named like one isn't a cover at all, damaged or not.
+        // A subfolder, FIFO or device named like one isn't a cover at all, damaged or not.
         const Result<FileInfo> info = files.stat(file->path);
-        if (!info || info.value().type == FileInfo::Type::Folder) continue;
+        if (!info || info.value().type != FileInfo::Type::File) continue;
         if (info.value().size > kMaxCoverFileBytes) {
             found.answer = ArtAnswer::Failed;
             if (isFirstMention(info.value()) && !m_gate.isShuttingDown()) {
@@ -62,7 +68,14 @@ ArtFetcher::Found ArtFetcher::firstCoverFile(ArtTrack &track, const std::string 
         }
         const auto bytes = std::make_shared<const Bytes>(std::move(read.value()));
         if (skipIfHash && *skipIfHash == artSourceHash(bytes->data(), bytes->size())) return Found{ArtAnswer::Image, bytes, nullptr};
-        const ArtPicturePtr source = m_platform.pictures->open(bytes);
+        bool tooLarge = false;
+        const ArtPicturePtr source = m_platform.pictures->open(bytes, tooLarge);
+        if (tooLarge) {
+            found.answer = ArtAnswer::Failed;
+            if (isFirstMention(info.value()) && !m_gate.isShuttingDown()) {
+                m_platform.log->line("Cover over 100 megapixels, not shown: " + file->shown);
+            }
+        }
         if (!source) continue;
         if (ArtPicturePtr sized = m_platform.pictures->forStore(*source)) return Found{ArtAnswer::Image, bytes, std::move(sized)};
         found.answer = ArtAnswer::Failed;
@@ -107,7 +120,11 @@ ArtAsked ArtFetcher::ask(ArtTrack &track, std::optional<uint64_t> skipIfHash) {
     if (found.bytes) {
         asked.hash = artSourceHash(found.bytes->data(), found.bytes->size());
         if (!skipIfHash || *skipIfHash != asked.hash) {
-            const ArtPicturePtr source = found.sized ? nullptr : m_platform.pictures->open(found.bytes);
+            bool tooLarge = false;
+            const ArtPicturePtr source = found.sized ? nullptr : m_platform.pictures->open(found.bytes, tooLarge);
+            if (tooLarge && isFirstMention(asked.hash) && !m_gate.isShuttingDown()) {
+                m_platform.log->line("Cover over 100 megapixels, not shown: " + track.path().value_or(""));
+            }
             const ArtPicturePtr sized = found.sized ? found.sized : (source ? m_platform.pictures->forStore(*source) : nullptr);
             if (sized) {
                 if (std::optional<ArtPictures::Encoded> encoded = m_platform.pictures->encode(*sized)) {
@@ -117,7 +134,7 @@ ArtAsked ArtFetcher::ask(ArtTrack &track, std::optional<uint64_t> skipIfHash) {
                     asked.answer = ArtAnswer::Failed;
                 }
             } else {
-                asked.answer = source ? ArtAnswer::Failed : found.ifNotAnImage;
+                asked.answer = source || tooLarge ? ArtAnswer::Failed : found.ifNotAnImage;
             }
         }
     }

@@ -6289,8 +6289,9 @@ and neither the keys nor VoiceOver were tried in foobar2000.
 ## 2026-12-24: Track radio, and a source's own album and artist links (S50, S51)
 
 Design S50 and S51. Rules in `Core/SourceRelations.h`, `Core/KindStyle.h`, `Core/RoleReads.h` and `Core/BrowserLinks.h`. In the
-sandbox the search_stream trial's `source_radio`, `source_menu`, `source_failed` and `source_save` passed on 01272f48; its other
-source steps and the kinds trial's `k12` haven't run since they were written or fixed.
+sandbox the search_stream trial's steps all passed on 5aa31395. The kinds trial's `k12` failed there by the step's own fault: its
+Browser carries no role tag, so the Finder-open override took the hand-made Show for a Finder open, undid it and appended the
+tracks. The step now pins the override off and passes on 9a9f7b9d.
 
 - **A radio is told by its origin, not by a flag.** The origin's entity says radio and its hash says the playlist still holds that
   list, so undo, redo and another component's Show each give the right style with nothing to keep in step.

@@ -14,6 +14,8 @@
 //                      that is known has been forgotten.
 //    Browsing          Browsing was applied, at the start and at each change.
 //    BrowserKind       the Browser came to hold a radio, or holds none any more.
+//    BrowserBack       Back put an earlier screen into the Browser (BrowserHistory.h), after the write and the selection. A
+//                      search element drops its running Show and takes the screen's own up again.
 //
 //  Main thread. Told before post returns, in the order they came to listen; who comes while one is told hears the next.
 //  Who posts gives itself as from, and lets what comes from itself pass.
@@ -38,7 +40,7 @@
 JL_COMPONENT_BEGIN(simplaylist)
 
 struct Notice {
-    enum class Kind { Settings, Redraw, Columns, Art, Browsing, BrowserKind };
+    enum class Kind { Settings, Redraw, Columns, Art, Browsing, BrowserKind, BrowserBack };
     enum class Columns { Both, List, Rows };
 
     Kind kind = Kind::Settings;
@@ -69,7 +71,7 @@ public:
     void setRelay(std::function<void(const Notice &)> relay) { m_relay = std::move(relay); }
 
 private:
-    std::array<Heard, (size_t)Notice::Kind::BrowserKind + 1> m_heard;
+    std::array<Heard, (size_t)Notice::Kind::BrowserBack + 1> m_heard;
     std::function<void(const Notice &)> m_relay;
 };
 

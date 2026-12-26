@@ -18,6 +18,11 @@ void LocalCorpusFlow::changed() {
     m_changes++;
 }
 
+void LocalCorpusFlow::noteBrowsing() {
+    const LocalBuild *newest = m_taking ? m_taking.get() : m_next ? m_next.get() : m_current.get();
+    if (newest && newest->rolesLeftOut != m_work.browsingOn()) changed();
+}
+
 bool LocalCorpusFlow::stale() const {
     const LocalBuild *answers = m_current ? m_current.get() : m_taking.get();
     return answers && answers->changes < m_changes;
@@ -52,6 +57,7 @@ void LocalCorpusFlow::startSnapshot(bool core, bool own) {
     m_wanted[1] = own;
     m_dirty = false;
     m_taking->changes = m_changes;
+    m_taking->rolesLeftOut = m_work.browsingOn();
     m_lastBuild = m_clock.awake();
     m_builds++;
     m_work.takeSnapshot(m_taking);
@@ -140,6 +146,7 @@ void LocalCorpusFlow::rebuild() {
 
 void LocalCorpusFlow::place(const std::shared_ptr<LocalJob> &job) {
     if (m_quitting) return;
+    noteBrowsing();
     if (m_current && m_dirty && m_clock.awake() - m_lastBuild >= kRebuildGap) startRebuild(job->engine);
     if (m_current && !serves(*job)) {
         startRebuild(job->engine);  // without the gap: the job asks for the changes there are now

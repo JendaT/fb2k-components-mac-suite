@@ -287,6 +287,7 @@ void PanelController::stopState() {
     m_session->releaseForQuit();
     m_knob->stop();
     m_selection.dropPress();
+    m_selection.setAnchor(-1);   // it holds its track too
     m_grid.letGoOfTracks();
     endLinks();
     endTagEdit(false);
@@ -332,6 +333,7 @@ void PanelController::end() {
     m_commands->cancelColumnSort();
     m_session->cancelDetection();
     m_selection.dropPress();
+    m_selection.setAnchor(-1);   // it holds its track too
     m_grid.letGoOfTracks();
     m_preview.end();
     m_switchPin.drop();

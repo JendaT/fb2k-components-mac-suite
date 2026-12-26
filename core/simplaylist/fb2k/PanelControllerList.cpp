@@ -223,7 +223,9 @@ void PanelController::setEcho(int64_t track) {
 }
 
 void PanelController::tracksMayHaveChanged() {
-    m_selection.keepPressIfTrackIsAt([this](int64_t index) -> PressedTrackPtr { return m_commands->pressedTrackAt(index); });
+    const auto trackAt = [this](int64_t index) -> PressedTrackPtr { return m_commands->pressedTrackAt(index); };
+    m_selection.keepPressIfTrackIsAt(trackAt);
+    m_selection.keepAnchorIfTrackIsAt(trackAt);
     m_links.dropPressed(m_edit);
     m_links.tracksMayHaveChanged(*m_list, m_edit);
     if (m_edit.open() && (!m_tag || !tagIsAt(m_edit.place.index))) endTagEdit(false);
@@ -232,7 +234,7 @@ void PanelController::tracksMayHaveChanged() {
 
 void PanelController::setPlaylist(const std::optional<PlaylistRef> &ref) {
     if (std::exchange(m_shownRef, ref) == ref) return;
-    m_selection.anchor = -1;
+    m_selection.setAnchor(-1);
     m_grid.otherPlaylist();
     m_takesCopies.reset();   // a drag over it is over another playlist now
     m_view->commandsChanged();
@@ -554,6 +556,7 @@ std::vector<Rect> PanelController::ListSide::partsAt(const TextPlace &place, con
 
 void PanelController::pushSelection() {
     selectionMayServe();
+    m_selection.noteAnchorTrack(m_commands->pressedTrackAt(m_selection.anchor()));
     m_commands->pushSelection(m_selection.selected(), [panel = weak_from_this()] {
         const auto self = panel.lock();
         return self ? self->m_selection.focus : -1;
@@ -674,6 +677,8 @@ bool PanelController::shortcut(const KeyInput &k) {
             case ListCommand::Find: openFind(); return true;
             case ListCommand::FindNext: return stepFind(false);
             case ListCommand::FindPrevious: return stepFind(true);
+            // A repeat is taken and does nothing, so a held key doesn't run through the screens.
+            case ListCommand::Back: return k.repeat || backInBrowser();
         }
     }
     const bool removes = k.key == Key::Delete || k.key == Key::Backspace;
@@ -721,6 +726,16 @@ bool PanelController::takesDelete(const KeyInput &k) {
         if (browser && isBackToResultsKey(k)) m_view->toSearch(SearchMove::Back);
     });
     return browser;
+}
+
+// In any panel that shows the Browser, a band or not. False anywhere else and with nothing to go back to: the menu bar's turn.
+bool PanelController::backInBrowser() {
+    bool taken = false;
+    runGuarded("Back in the Browser", [&] {
+        taken = m_parts->browsing && m_parts->browsing->canGoBack() && m_commands->showsBrowser();
+    });
+    if (taken) goBackInBrowser();
+    return taken;
 }
 
 bool PanelController::showInBrowser() {

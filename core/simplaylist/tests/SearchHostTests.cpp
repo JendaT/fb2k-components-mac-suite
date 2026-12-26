@@ -34,6 +34,13 @@ struct Paths final : SearchTracks {
     uint32_t subsong(size_t) const override { return 0; }
     bool is(size_t, const TrackHandle &) const override { return false; }
     std::shared_ptr<const SearchTracks> kept() const override { return std::make_shared<Paths>(all); }
+    // An empty path is no track.
+    std::shared_ptr<const SearchTracks> withoutGaps(size_t &place) const override {
+        auto there = std::make_shared<Paths>(all);
+        if (std::erase(there->all, "") == 0) return nullptr;
+        place -= static_cast<size_t>(std::count(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(std::min(place, all.size())), ""));
+        return there;
+    }
 };
 
 struct Task final : SearchTask {
@@ -45,12 +52,13 @@ struct Task final : SearchTask {
 struct Source final : SearchProvider {
     Facts facts;
     jl_source_state now = jl_state_ready;
+    std::string reason;
     int states = 0;
     std::vector<std::shared_ptr<SearchSink>> sinks;
     std::vector<std::shared_ptr<ResolveSink>> resolves;
 
     void read(Facts &out) override { out = facts; }
-    jl_source_state state(std::string &) override { return states++, now; }
+    jl_source_state state(std::string &out) override { return states++, out = reason, now; }
     uint32_t debounceMs() override { return 0; }
     jl_context naturalContext(jl_entity_kind) override { return jl_context_single; }
     void openSettings() override {}
@@ -74,7 +82,10 @@ struct Source final : SearchProvider {
 struct Around final : SearchSurroundings, SearchRouter {
     std::vector<std::shared_ptr<Source>> sources;
     bool throwsAfter = false, stale = false;
+    TrackHandle track;   // that every path has
     int turns = 0;
+    uint64_t shows = 0;                  // the generation of the last one
+    std::optional<ShowHold> inBrowser;
 
     void providers(const std::function<void(std::shared_ptr<SearchProvider>)> &each) override {
         for (const auto &source : sources) each(source);
@@ -82,7 +93,7 @@ struct Around final : SearchSurroundings, SearchRouter {
     }
     void say(const std::string &line) override { g_log.push_back("console: " + line); }
     TrackHandle keep(metadb_handle *track) override { return track ? TrackHandle(track, [](metadb_handle *) {}) : nullptr; }
-    TrackHandle trackAt(const std::string &, uint32_t) override { return nullptr; }
+    TrackHandle trackAt(const std::string &, uint32_t) override { return track; }
     std::shared_ptr<const SearchTracks> tracksOf(const std::vector<TrackHandle> &tracks) override { return std::make_shared<Paths>(Lines(tracks.size(), "/row")); }
     HostFileStats fileStats(const TrackHandle &) override { return {}; }
     std::string localGuid() override { return "{local}"; }
@@ -94,9 +105,11 @@ struct Around final : SearchSurroundings, SearchRouter {
     void turn(const std::function<void()> &body) override { turns++, body(); }
 
     bool browsingOn() override { return true; }
-    bool show(const SearchTracks &tracks, const FoundShow &show, const TrackSet *, std::optional<ShowHold> &hold) override {
-        g_log.push_back("show " + std::to_string(tracks.count()) + " " + show.label);
-        hold = ShowHold{1, tracks.count(), std::nullopt, 0, std::nullopt};
+    bool show(const SearchTracks &tracks, const FoundShow &show, const TrackSet *set, ShowBy by,
+              std::optional<ShowHold> &hold) override {
+        g_log.push_back("show " + std::to_string(tracks.count()) + " " + show.label + (set ? " hashed" : "") +
+                        (by == ShowBy::Typing ? " as typed" : ""));
+        hold = inBrowser = ShowHold{++shows, tracks.count(), std::nullopt, 0, std::nullopt};
         return true;
     }
     bool play(const SearchTracks &, size_t, const FoundShow &, bool) override {
@@ -104,7 +117,8 @@ struct Around final : SearchSurroundings, SearchRouter {
         return true;
     }
     bool queue(const SearchTracks &) override { return true; }
-    bool holds(ShowHold &) override { return true; }
+    bool holds(ShowHold &hold) override { return inBrowser && hold.generation == inBrowser->generation; }
+    std::optional<ShowHold> browserHold() override { return inBrowser; }
     std::optional<size_t> placeInBrowser(const SearchTracks &, size_t) override { return std::nullopt; }
 };
 
@@ -190,13 +204,16 @@ void testPolling() {
     CHECK_EQ(source->states, 2, "after it");
     rig.wait(3000);
     CHECK_EQ(source->states, 5, "and each after");
+    expect({}, "a state that stays as it was is told to nobody");
+    source->reason = "No network";
+    rig.wait(1000);
+    expect({"changed"}, "another reason is");
     source->now = jl_state_ready;
-    g_log.clear();
     rig.wait(1000);
     expect({"A search x for 0", "changed"}, "until it is ready");
     source->sinks.back()->done(jl_source_ok, "");
     rig.wait(5000);
-    CHECK_EQ(source->states, 6, "then no more");
+    CHECK_EQ(source->states, 7, "then no more");
     source->now = jl_state_offline;
     session->setText("y");
     session->setText("");
@@ -219,7 +236,7 @@ void testResolveDeadline() {
     session->returnPressed(outcome());
     rig.wait(30000);
     session->returnPressed(outcome());
-    expect({"A resolve xy", "changed", "A resolve cancelled", "A resolve xy"}, "again, halfway; the ended search had a timer");
+    expect({"A resolve xy", "A resolve cancelled", "A resolve xy"}, "again, halfway; the ended search's timer has nothing to tell");
     rig.wait(59999);
     expect({}, "the second has a minute of its own");
     rig.wait(1);
@@ -295,7 +312,87 @@ void testSettleCeiling() {
     expect({"Local resolve x", "outcome 5 "}, "more than was counted: nothing is written");
     session->settle(may, outcome());
     local->resolved(Lines(kInstantMaxHits, "/a"));
-    expect({"Local resolve x", "show 15000 x", "outcome 0 "}, "as many as the ceiling are");
+    expect({"Local resolve x", "show 15000 x as typed", "outcome 0 "}, "as many as the ceiling are");
+    rig.settings->setInt("foo_simplaylist_mac.search_engine", 0);  // else the Browser holds it
+    session->settle(may, outcome());
+    session->returnPressed(outcome());
+    local->resolved({"/a"});
+    expect({"Local resolve x", "show 1 x", "outcome 0 "}, "one that a Return took over was asked for");
+}
+
+// Back in the Browser (S52): what would write the Browser is dropped, a Play isn't; and a Show of the session's that is back.
+void testBrowserWentBack() {
+    Rig rig;
+    const auto source = rig.add("A", "{a}");
+    const auto session = rig.open();
+    session->setText("x");
+    CHECK(session->heldGeneration() == 0 && session->browserGeneration() == 0, "nothing shown");
+    session->returnPressed(outcome());
+    source->resolved({"/a"});
+    const std::optional<ShowHold> first = rig.around.inBrowser;
+    CHECK(session->heldGeneration() == 1 && session->browserGeneration() == 1, "a Show");
+    rig.settings->setInt("foo_simplaylist_mac.search_engine", 0);
+    session->returnPressed(outcome());
+    source->resolved({"/b"});
+    CHECK(session->heldGeneration() == 2, "another");
+    rig.settings->setInt("foo_simplaylist_mac.search_engine", 1);
+    session->returnPressed(outcome());
+    g_log.clear();
+    session->dropShow();
+    expect({"A resolve cancelled"}, "a running Return");
+    CHECK(!session->showing(), "is over");
+    source->resolved({"/late"});
+    rig.wait(0);
+    expect({}, "and never heard of");
+    session->dropShow();
+    expect({}, "nothing runs");
+    rig.around.inBrowser = first;
+    CHECK(!session->browserHoldsShow() && session->browserGeneration() == 1, "the first is back, but not held");
+    session->takeBrowserHold();
+    CHECK(session->browserHoldsShow() && session->heldGeneration() == 1, "until its hold is taken");
+    session->returnPressed(outcome());
+    source->resolved({"/a"});
+    expect({"A resolve x", "show 1 x", "outcome 0 "}, "asked for again it is written");
+
+    jl_entity_view row{};
+    row.kind = jl_kind_track;
+    row.id = row.location = "/row";
+    row.title = "Row";
+    row.subtitle = row.badge = "";
+    source->sinks.back()->page(jl_kind_track, &row, 1, 1);
+    source->sinks.back()->done(jl_source_ok, "");
+    std::optional<SearchSession::LayoutItem> item;
+    for (const SearchSession::LayoutItem &each : session->layout()) {
+        if (!item && each.type == SearchSession::ItemType::Row && SearchSession::usable(each)) item = each;
+    }
+    CHECK(item.has_value(), "the row");
+    if (!item) return;
+    session->rowVerb(*item, SearchRowVerbs::Verb::Queue, outcome());
+    session->dropShow();
+    CHECK(session->showing(), "a Queue goes on");
+    g_log.clear();
+    session->rowVerb(*item, SearchRowVerbs::Verb::Show, outcome());
+    session->dropShow();
+    CHECK(!session->showing(), "the row's Show doesn't");
+}
+
+// A source's empty handles are skipped, and its set goes with them.
+void testGaps() {
+    Rig rig;
+    const auto local = rig.add("Local", "{local}");
+    const auto session = rig.open();
+    session->setText("x");
+    local->sinks.back()->page(jl_kind_track, nullptr, 0, 3);
+    local->sinks.back()->done(jl_source_ok, "");
+    g_log.clear();
+    const TrackSet set;
+    session->returnPressed(outcome());
+    local->resolves.back()->resolved(jl_source_ok, Paths({"/a", "", "/b"}), nullptr, {&set, 1});
+    expect({"Local resolve x", "show 2 x", "outcome 0 "}, "the ones there are");
+    rig.settings->setInt("foo_simplaylist_mac.search_engine", 0);  // else the Browser holds it
+    session->returnPressed(outcome());
+    local->resolves.back()->resolved(jl_source_ok, Paths({"/a", "/b"}), nullptr, {&set, 1});
+    expect({"Local resolve x", "show 2 x hashed", "outcome 0 "}, "a list with none missing keeps its set");
 }
 
 HostNavigation album(bool &visible) {
@@ -324,18 +421,26 @@ void testNavigation() {
     expect({"Local resolve cancelled", "outcome 3 "}, "within the first one's deadline");
 
     rig.around.stale = false;
+    local->reason = "Slow";
     session->navigate(album(visible), landed);
+    expect({"changed", "Local resolve k"}, "a state read anew is told");
     rig.wait(999);
     local->resolved({"/a"});
-    expect({"Local resolve k", "page"}, "the page is asked for");
+    expect({"page"}, "the page is asked for");
     visible = true;
     rig.wait(1);
     expect({"show 1 Album", "outcome 0 "}, "and waited for, the deadline or not");
 
     visible = false;
+    int made = 0;  // the host never looks into a track
+    rig.around.track = TrackHandle(reinterpret_cast<metadb_handle *>(&made), [](metadb_handle *) {});
+    const std::weak_ptr<metadb_handle> track = rig.around.track;
     session->navigate(album(visible), landed);
+    rig.around.track.reset();
+    CHECK(!track.expired(), "a navigation holds the track it comes from");
     local->resolved({"/a"});
     rig.host.stopForQuit();
+    CHECK(track.expired(), "till the quit, though its session goes on");
     expect({"Local resolve k", "page", "stopped"}, "the quit comes first");
     rig.wait(2000);
     expect({}, "and nothing is shown");
@@ -376,6 +481,8 @@ int main() {
     testResolveDeadline();
     testOneShow();
     testSettleCeiling();
+    testBrowserWentBack();
+    testGaps();
     testNavigation();
     testSettings();
     TEST_MAIN_END();

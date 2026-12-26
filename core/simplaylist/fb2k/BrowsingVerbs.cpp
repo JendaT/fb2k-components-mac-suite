@@ -5,6 +5,7 @@
 
 #include "BrowsingVerbs.h"
 
+#include "BrowserPlaylist.h"
 #include "ConfigStore.h"
 #include "SdkPlaylists.h"
 #include "simplaylist/RoleReads.h"
@@ -37,6 +38,12 @@ metadb_handle_list allTracks(size_t playlist) {
     metadb_handle_list tracks;
     playlist_manager::get()->playlist_get_all_items(playlist, tracks);
     return tracks;
+}
+
+// The tracks' set hash, unless there are too many for main.
+std::optional<uint64_t> inlineSetHash(metadb_handle_list_cref tracks) {
+    if (tracks.get_count() > kInlineSetTracks) return std::nullopt;
+    return trackSetOf(tracks).hash;
 }
 
 }  // namespace
@@ -125,14 +132,92 @@ struct BrowsingVerbs::HoldReads {
     }
 };
 
+// The Browser's screen as it is, for the history (keepsCurrent's reads, and the entry). Each read is made once, and only when
+// asked for. No list longer than kInlineSetTracks is hashed.
+class BrowsingVerbs::Screen {
+public:
+    explicit Screen(BrowsingVerbs &verbs) : m_verbs(verbs), m_reads{verbs} {}
+
+    bool intact() {
+        if (!m_intact) m_intact = m_reads.browser && readIntact(*m_reads.browser);
+        return *m_intact;
+    }
+    size_t count() { return m_reads.browser ? (size_t)m_reads.count() : 0; }
+    std::string entity() { return origin() ? origin()->entity : std::string(); }
+    std::optional<TrackSet> set() {
+        if (!m_setRead) {
+            m_setRead = true;
+            // An intact Browser holds its Show's set, which was hashed when it was shown.
+            const std::optional<ShowHold> &last = m_verbs.m_browserHold;
+            const bool known = intact() && ofLastShow() && last->setHash;
+            const std::optional<uint64_t> hash = known ? last->setHash : inlineSetHash(tracks());
+            if (hash) m_set = TrackSet{count(), *hash};
+        }
+        return m_set;
+    }
+    BrowserScreen<metadb_handle_list> entry() {
+        BrowserScreen<metadb_handle_list> screen;
+        screen.intact = intact();
+        screen.set = set();
+        if (origin()) screen.origin = screen.intact ? *origin() : router::detail::withoutText(*origin());
+        const size_t focus = playlist_manager::get()->playlist_get_focus_item(*m_reads.browser);
+        if (focus < count()) screen.focus = focus;
+        screen.tracks = tracks();
+        return screen;
+    }
+
+private:
+    BrowsingVerbs &m_verbs;
+    HoldReads m_reads;
+    std::optional<std::optional<router::Origin>> m_origin;
+    std::optional<bool> m_intact;
+    bool m_setRead = false;
+    std::optional<TrackSet> m_set;
+    std::optional<metadb_handle_list> m_tracks;
+
+    const std::optional<router::Origin> &origin() {
+        if (!m_origin) m_origin = m_reads.browser ? m_verbs.m_host.router.origin(*m_reads.browser) : std::nullopt;
+        return *m_origin;
+    }
+    const metadb_handle_list &tracks() {
+        if (!m_tracks) m_tracks = m_reads.browser ? allTracks(*m_reads.browser) : metadb_handle_list();
+        return *m_tracks;
+    }
+    bool ofLastShow() {
+        return m_verbs.m_browserHold && origin() && m_verbs.m_browserHold->generation == origin()->gen;
+    }
+    // The last Show's hold; with none, after a restart, whether the Browser holds the list its origin records. A list too
+    // long to hash is intact only where that is known without.
+    bool readIntact(size_t browser) {
+        if (!origin()) return false;
+        const bool hashes = count() <= kInlineSetTracks;
+        if (ofLastShow()) {
+            if (!hashes && m_reads.setMark() != m_verbs.m_browserHold->setMark) return false;
+            return holdsShow(*m_verbs.m_browserHold, m_reads);
+        }
+        RoleReads reads{m_verbs};
+        if (hashes) return holdsOrigin(reads, browser, *origin()) || !heldRadio(reads, browser).empty();
+        return origin()->hasList && origin()->count == count() &&
+               (reads.knownHeld(browser, *origin()) ||
+                (SourceRelations::isRadioEntity(origin()->entity) && reads.knownRadio(browser, *origin())));
+    }
+};
+
 void BrowsingVerbs::stop() {
     m_host.router.stop();
     m_on.store(false, std::memory_order_relaxed);
+    clearHistory();  // nothing adds to it from here on: every Show reads the mode first
+}
+
+void BrowsingVerbs::clearHistory() {
+    m_history.clear();
+    m_browserHold.reset();
 }
 
 void BrowsingVerbs::applied(bool on) {
     m_on.store(on, std::memory_order_relaxed);
     m_applied.store(true, std::memory_order_relaxed);
+    if (!on) clearHistory();
 }
 
 void BrowsingVerbs::originWritten(size_t playlist) {
@@ -218,6 +303,30 @@ bool BrowsingVerbs::queueTracks(size_t playlist, const std::vector<size_t> &posi
     return m_host.router.addToQueue(tracksAt(playlist, positions)) == router::Result::Done;
 }
 
+router::Result BrowsingVerbs::writeShow(const metadb_handle_list &tracks, const router::Origin &origin,
+                                        std::optional<uint64_t> setHash, ShowBy by) {
+    const size_t count = tracks.get_count();
+    std::optional<BrowserScreen<metadb_handle_list>> left;
+    {
+        Screen current(*this);
+        const std::optional<TrackSet> set = setHash ? std::optional<TrackSet>(TrackSet{count, *setHash}) : std::nullopt;
+        if (m_history.keepsCurrent(by, set, origin.entity, nowMs(), current)) left = current.entry();
+    }
+    const router::Result result = m_host.router.show(tracks, origin);
+    if (result != router::Result::Done) return result;
+    if (left) m_history.push(std::move(*left));
+    m_history.shown(by, nowMs());
+    noteHold(count, setHash);
+    return result;
+}
+
+// Right after the write of so many tracks.
+void BrowsingVerbs::noteHold(uint64_t given, std::optional<uint64_t> setHash) {
+    HoldReads reads{*this};
+    const std::optional<uint64_t> generation = reads.generation();
+    m_browserHold = generation ? showHoldOf(*generation, reads.count(), given, setHash, reads.setMark()) : std::nullopt;
+}
+
 bool BrowsingVerbs::showTracks(size_t playlist, const std::vector<size_t> &positions) {
     if (!browsingOn()) return false;
     auto manager = playlist_manager::get();
@@ -232,7 +341,7 @@ bool BrowsingVerbs::showTracks(size_t playlist, const std::vector<size_t> &posit
     origin.kind = "playlist";
     origin.label = name.c_str();
     m_host.trace.showBegins(false);
-    const router::Result result = m_host.router.show(tracks, origin);
+    const router::Result result = writeShow(tracks, origin, inlineSetHash(tracks), ShowBy::Asked);
     m_host.trace.showEnded(result, false);
     return result == router::Result::Done;
 }
@@ -253,23 +362,41 @@ BrowserContent BrowsingVerbs::browserContent() {
     return reads.browser ? BrowserContent{reads.generation(), reads.setMark()} : BrowserContent{};
 }
 
-bool BrowsingVerbs::showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set,
+bool BrowsingVerbs::goBack() {
+    if (!canGoBack()) return false;
+    const BrowserScreen<metadb_handle_list> *entry = nullptr;
+    {
+        Screen current(*this);
+        const bool intact = current.intact();
+        entry = m_history.target(intact ? std::nullopt : current.set(), intact);
+    }
+    if (m_host.router.restore(entry->tracks, entry->origin) != router::Result::Done) return false;
+    // Copied, as wentTo drops the entry; and that before the focus, whose event has the panels read their bands.
+    const std::optional<size_t> focus = entry->focus;
+    const std::optional<TrackSet> set = entry->set;
+    const bool intact = entry->intact;
+    const size_t count = entry->tracks.get_count();
+    m_history.wentTo(entry);
+    if (intact) {
+        noteHold(count, set ? std::optional<uint64_t>(set->hash) : std::nullopt);
+    } else {
+        m_browserHold.reset();
+    }
+    if (focus) BrowserPlaylist([this] { return find(PanelRole::Browser); }).select(*focus);
+    m_host.wentBack();
+    return true;
+}
+
+bool BrowsingVerbs::showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set, ShowBy by,
                               std::optional<ShowHold> &hold) {
     if (!browsingOn() || tracks.get_count() == 0) return false;
     const metadb_handle_list items(tracks);
+    const std::optional<uint64_t> setHash = set ? std::optional<uint64_t>(set->hash) : inlineSetHash(tracks);
     m_host.trace.showBegins(true);
-    const router::Result result = m_host.router.show(items, foundOrigin(show));
+    const router::Result result = writeShow(items, foundOrigin(show), setHash, by);
     m_host.trace.showEnded(result, true);
     if (result != router::Result::Done) return false;
-    std::optional<uint64_t> setHash;
-    if (set) {
-        setHash = set->hash;
-    } else if (tracks.get_count() <= kInlineSetTracks) {
-        setHash = trackSetOf(tracks).hash;
-    }
-    HoldReads reads{*this};
-    const std::optional<uint64_t> generation = reads.generation();
-    hold = generation ? showHoldOf(*generation, reads.count(), tracks.get_count(), setHash, reads.setMark()) : std::nullopt;
+    hold = m_browserHold;
     return true;
 }
 

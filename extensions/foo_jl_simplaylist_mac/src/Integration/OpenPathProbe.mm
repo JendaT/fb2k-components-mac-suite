@@ -12914,9 +12914,9 @@ void runBrowsingHiddenTrial(NSUInteger index, NSDictionary *spec, dispatch_block
 //      the trial's start and again at the count: the gate's refresh on open only reads.
 //   1c. Then, in one turn and inside the count too, the columns (P10-2): the header pattern field made first responder,
 //      and SimPlaylist's window widened past 3 and 4 columns' thresholds
-//      (paneWidthForPageWidth of pageWidth(n) + kColumnHysteresis), narrowed a point short of 4 and back to 660, at its
-//      height as it was. After each, the page's layout report (page=cols_<at>), the same views, the field's editor kept
-//      with no end of editing, a page shorter than the window shown from its top; renders prefs-cols3-light.png and
+//      (paneWidthForPageWidth of pageWidth(n) + kColumnHysteresis), narrowed a point short of 4 and back to 660: at 3 and 4
+//      columns twice as high as the page at 2, so the page is shorter whatever its cards, at 2 as high. After each, the
+//      page's layout report (page=cols_<at>), the same views, the field's editor kept with no end of editing, a page shorter than the window shown from its top; renders prefs-cols3-light.png and
 //      prefs-cols4-light.png (they show the clone's playlist names: they stay in the out folder); back at 2 every view
 //      where it was. The field's text is never changed, so letting it go saves nothing.
 //   2. With "drive": true and the overlay on (nothing reaches config.sqlite), a new SimPlaylist page and a new Behavior
@@ -13296,9 +13296,10 @@ CGFloat prefsColumnsWindowWidth(const PrefsColumnsStep &step) {
 }
 
 // 1c, in one turn and inside the open's count: the header pattern field made first responder (enabled for it, as UI state
-// only, and set back after), then the window widened to 3 and 4 columns, narrowed to 3 and back to 2 at its height as it
-// was; after each, the page's layout report, whether the page still holds the same views, whether the field still has its
-// editor with no end of editing, and whether a page shorter than the window shows from its top; at 3 and 4 a light render;
+// only, and set back after), then the window widened to 3 and 4 columns, narrowed to 3 and back to 2. At 3 and 4 it's
+// twice as high as the page at 2 columns: one tall card can keep the page that high at every count, and the shorter page's
+// place needs a window above it. At 2 it's as high as the page. After each, the page's layout report,
+// whether the page still holds the same views, whether the field still has its editor with no end of editing, and whether a page shorter than the window shows from its top; at 3 and 4 a light render;
 // back at 2, whether every view is where it was. The field's text is never changed, so letting it go saves
 // nothing (P9-D8). Then the rest of 1.
 void prefsColumns(PrefsRunPtr run) {
@@ -13338,7 +13339,7 @@ void prefsColumns(PrefsRunPtr run) {
 
         for (const PrefsColumnsStep &step : kPrefsColumnsSteps) {
             const CGFloat width = prefsColumnsWindowWidth(step);
-            [run->window setContentSize:NSMakeSize(width, height)];
+            [run->window setContentSize:NSMakeSize(width, step.want == 2 ? height : 2 * height)];
             [run->window layoutIfNeeded];
             const std::string name = std::string("cols_") + step.at;
             notePrefsLayout(*run, name.c_str(), [controls layoutReport]);

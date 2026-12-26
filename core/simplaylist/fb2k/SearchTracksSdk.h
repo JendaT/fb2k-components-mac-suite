@@ -26,6 +26,7 @@ public:
     uint32_t subsong(size_t i) const override { return m_tracks[i]->get_subsong_index(); }
     bool is(size_t i, const TrackHandle &track) const override { return m_tracks[i].get_ptr() == track.get(); }
     std::shared_ptr<const SearchTracks> kept() const override;
+    std::shared_ptr<const SearchTracks> withoutGaps(size_t &place) const override;
 
     metadb_handle_list_cref list() const { return m_tracks; }
 

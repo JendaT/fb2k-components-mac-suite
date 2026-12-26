@@ -39,7 +39,7 @@ In narrow columns, built-in headings shorten to fit. Hover over a heading to see
 
 ### Welcome Sheet
 
-The first time foobar2000 starts with SimPlaylist 2.0 and a SimPlaylist panel showing, a sheet over that window offers the look: **Style** (List, Rows or Grid) and **Row size** (Compact, Normal, Large), or **Tile size** with Grid. Your playlists show each choice as you pick it.
+The first time foobar2000 starts with SimPlaylist 2 and a SimPlaylist panel showing, a sheet over that window offers the look: **Style** (List, Rows or Grid) and **Row size** (Compact, Normal, Large), or **Tile size** with Grid. Your playlists show each choice as you pick it.
 
 - **Done** (Return) keeps the choice; **Skip** (Escape) puts everything back as it was.
 - The sheet never changes a playlist. A panel whose layout line sets `jl_style` keeps its own style.
@@ -117,7 +117,7 @@ Check a column to show it and drag a shown one to move it. List keeps at least o
 In List and Rows, click the text of a track that is already the only one selected. A moment later, once a second click can no longer make it a double-click, a field opens over that text with the tag as the file has it. A double-click still plays. Grid has no editing.
 
 - **Return** saves, and so does leaving the field: a click elsewhere or another panel taking the focus. **Esc** closes it without saving.
-- An unchanged text isn't written. An emptied field removes the tag. A tag with several values shows them with `; ` between them, and they are split there again. In Genre a `;` always separates two genres, so a second one is added by typing it after a `;`.
+- An unchanged text isn't written. **Return** on an emptied field removes the tag; leaving an emptied field keeps it. A tag with several values shows them with `; ` between them, and they are split there again. In Genre a `;` always separates two genres, so a second one is added by typing it after a `;`.
 - A grey text in an empty field is what the list shows without a tag, such as the file's name for a missing title. It isn't saved.
 - **Editable** - Artist, Album, Title, Date, Genre, Track number, BPM and Key, and custom columns that show one tag and nothing else, such as `%composer%`. In Rows also the title and the artist under it. A missing tag can be added where the cell shows `?` or `–`, in a custom column only for Genre, Comment, Composer, Publisher, Label, Remixer and Mood, as any other name could be a component's field; Rows leaves missing values blank, and a click in the column's empty place opens the field.
 - **Key** - Shown and changed under the name the file has: `INITIAL KEY` (MP3, AIFF and WAV) or `INITIALKEY` (FLAC and M4A). A file with both shows `INITIAL KEY`.
@@ -318,6 +318,12 @@ In the Browser, after a result was shown there:
 - Showing the same result again only moves the focus to the Browser: it isn't rewritten, and Undo gets no extra step
 - With Browsing on, no tracks leave the Browser by these keys, the track menu or a drag: a drag between the Browser and another playlist copies
 
+**Back.** The arrow at the left end of the Browser's title bar brings back what the Browser showed before, up to 20 steps: the same tracks in the order you left them, with their title, and the track you were on selected. A list you had added tracks to or removed some from comes back that way, without its title. Nothing is searched again, and playback doesn't change. In short: Backspace goes to the search results, Back goes to the Browser's previous list.
+- **Cmd+[** - The same, in any panel that shows the Browser. A panel that follows the active playlist has no title bar, so there it is the only way. On keyboards with no [ key, press Cmd and the key in its place, right of P
+- While you fill the Browser as you type, only a list that stayed for 3 seconds, or that you changed, becomes a step
+- Opening files from Finder into the Browser, while it is the active playlist, isn't a step
+- The steps are forgotten when foobar2000 quits or Browsing is turned off
+
 **Which source Return shows.** With more than one source, ↵ and stronger text mark it. Every new search starts at the first source; one you choose stays while you type on or delete from the end.
 - **In the field** - Right, with the cursor at the end of the text, marks the next source; Left goes back. Down and Up do the same wherever the cursor is
 - **In the results** - Right and Left jump to the next or previous source's first row; the mark follows the row you are on
@@ -337,7 +343,7 @@ Hover a line to see what it searches. TIDAL and Cloud Streamer aren't searched y
 - **Track menu** - **Go to Album** and **Go to Artist** come first, for the track you right-clicked, then **Go to** with its year, BPM and genres
 - **TIDAL tracks** - The album and artist links go to TIDAL while you are signed in there, and to your library and playlists otherwise. The track menu keeps both: **Go to Album "X" on TIDAL** comes under **Go to Album "X"**. Dates, genres and BPM always go to your library and playlists
 
-A click still selects the row. The Browser changes a moment later, once a second click can no longer make it a double-click; a double-click plays, as anywhere on the row. Another click, a key or scrolling in that moment cancels it, and a click with Cmd, Shift or Ctrl held doesn't open anything. Option-click edits the tag instead, when the track is the only one selected; a setting swaps the two (see Edit Tags in the List). A heading always opens, and not with Option. The Browser's Undo goes back one step, and **Delete (Backspace)** there goes to the search field's results. From JL Shell's Playlist page the Browser page comes up. If no tracks are found, you hear a beep and nothing changes.
+A click still selects the row. The Browser changes a moment later, once a second click can no longer make it a double-click; a double-click plays, as anywhere on the row. Another click, a key or scrolling in that moment cancels it, and a click with Cmd, Shift or Ctrl held doesn't open anything. Option-click edits the tag instead, when the track is the only one selected; a setting swaps the two (see Edit Tags in the List). A heading always opens, and not with Option. The Browser's Undo goes back one step, **Back** goes through the lists before it, and **Delete (Backspace)** there goes to the search field's results. From JL Shell's Playlist page the Browser page comes up. If no tracks are found, you hear a beep and nothing changes.
 
 **Track radio.** Right-click a single TIDAL track and choose **TIDAL Track Radio** for similar tracks in the Browser, named "Radio:" and the track's title. The item is grey while TIDAL is signed out. If a track has no radio, the line under the search field says so and the Browser stays as it was. Radios show in Rows unless you choose another style with the icons by the search field, the Display Style menu or **Radios** in Preferences' Display Style card. **Save as Playlist** in the Browser's title bar keeps the radio as a playlist, in the same style. Sorting a radio in the Browser keeps it a radio until foobar2000 restarts; once you add or remove tracks, it counts as an ordinary search view again.
 

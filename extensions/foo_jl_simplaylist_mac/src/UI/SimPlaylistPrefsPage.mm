@@ -503,6 +503,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSArray<NSButton *> *helpButtons;
 @property (nonatomic, readwrite) NSTextField *titleLabel;
 @property (nonatomic, readwrite) NSButton *infoButton;
+@property (nonatomic, readwrite, nullable) NSView *suiteButton;
 @property (nonatomic, readwrite) NSPopUpButton *presetPopup;
 @property (nonatomic, readwrite) NSTextField *headerPatternField;
 @property (nonatomic, readwrite) NSTextField *headerPatternLine;
@@ -891,6 +892,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 - (SimPlaylistPrefsLayoutReport)layoutReport {
     NSMutableArray<NSView *> *header = [NSMutableArray arrayWithObject:_titleLabel];
     if (_infoButton) [header addObject:_infoButton];
+    if (_suiteButton) [header addObject:_suiteButton];
     // Each card's views, in the cards' order: the column cards', then Try JL Shell's if the page has it.
     NSMutableArray<NSArray<NSView *> *> *groups = [_cardViews mutableCopy] ?: [NSMutableArray array];
     if (_shellCard) [groups addObject:[_shellViews copy] ?: @[]];
@@ -913,6 +915,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 @property (nonatomic, readwrite) NSArray<NSBox *> *cards;
 @property (nonatomic, readwrite) NSTextField *titleLabel;
 @property (nonatomic, readwrite) NSButton *infoButton;
+@property (nonatomic, readwrite, nullable) NSView *suiteButton;
 @property (nonatomic, readwrite) NSScrollView *tableScrollView;
 @property (nonatomic, readwrite) NSTextField *hintLabel;
 @property (nonatomic, readwrite) NSTableView *tableView;
@@ -926,6 +929,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
 - (SimPlaylistPrefsLayoutReport)layoutReport {
     NSMutableArray<NSView *> *header = [NSMutableArray arrayWithObject:_titleLabel];
     if (_infoButton) [header addObject:_infoButton];
+    if (_suiteButton) [header addObject:_suiteButton];
     return layoutReportOf(_page, _pageHeight, _cards, header, @[], nil, kMinColumns);
 }
 
@@ -946,6 +950,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     NSMutableArray<NSButton *> *_help;
     SimPlaylistPrefsControls *_c;
     NSTextField *_lastHint;  // the hint of the checkbox laid out last, nil for none
+    NSView *_suiteButton;    // the title row's, from addTitle:
 }
 
 - (instancetype)initWithPage:(NSView *)page target:(id)target {
@@ -960,12 +965,15 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     return self;
 }
 
-// The page's title at the top left, and the component info button at the right end of its row.
+// The page's title at the top left, and at the right end of its row the component info button and the suite popover's,
+// which comes with it.
 - (NSTextField *)addTitle:(const char *)text info:(NSButton *__strong *)info {
     NSTextField *title = JLCreatePreferencesTitle(ns(text));
     title.frame = NSMakeRect(kMargin, kTitleY, 400, 20);
     [_page addSubview:title];
     *info = JLAddPreferencesInfoButton(_page, title, _target, @selector(showComponentInfo:));
+    NSView *last = _page.subviews.lastObject;
+    _suiteButton = last == *info ? nil : last;
     return title;
 }
 
@@ -1062,6 +1070,7 @@ NSTextField *shellLineLabel(const simplaylist::ShellCardLine &line, CGFloat widt
     NSButton *info = nil;
     _c.titleLabel = [self addTitle:layout.title.c_str() info:&info];
     _c.infoButton = info;
+    _c.suiteButton = _suiteButton;
     NSMutableArray<NSArray<NSView *> *> *cardViews = [NSMutableArray array];
     NSMutableArray<SimPlaylistPatternNoteRow *> *noteRows = [NSMutableArray array];
     for (const jl::simplaylist::PrefsCard &card : layout.cards) {
@@ -1360,6 +1369,7 @@ static NSTableColumn *addTableColumn(NSTableView *table, const columns_page::Tab
     NSButton *info = nil;
     c.titleLabel = [self addTitle:pageTitle info:&info];
     c.infoButton = info;
+    c.suiteButton = _suiteButton;
 
     const CGFloat cardX = kMargin;
     const CGFloat cardWidth = pageWidth(2) - 2 * kMargin;

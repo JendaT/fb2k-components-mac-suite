@@ -17,6 +17,7 @@
 #include "ComponentInfo.h"
 #include "LayoutCache.h"
 #include "PlaylistKindsService.h"
+#include "Services.h"
 #if SIMPLAYLIST_PROBE
 #import "OpenPathProbe.h"
 #endif
@@ -167,6 +168,9 @@ public:
     jl_router::Result show(const metadb_handle_list &tracks, const jl_router::Origin &origin) override {
         return router().show(tracks, origin);
     }
+    jl_router::Result restore(const metadb_handle_list &tracks, const jl_router::Origin &origin) override {
+        return router().restore(tracks, origin);
+    }
     jl_router::Result play(const metadb_handle_list &tracks, size_t start, const jl_router::Origin &origin,
                            jl_router::Context context) override {
         return router().play(tracks, start, origin, context);
@@ -234,6 +238,8 @@ BrowsingVerbs &verbs() {
         [] { return simplaylist::browsingModeRead(); },
         [](const PlaylistRef &saved, std::string_view kind) { simplaylist::markSavedRadio(saved, kind); },
         *new ServiceTrace(),
+        jl::makeClock(),
+        [] { simplaylistNotices().post({.kind = Notice::Kind::BrowserBack}); },
     });
     return *held;
 }
@@ -283,8 +289,12 @@ bool showTracksAt(size_t playlist, const std::vector<size_t> &positions) { retur
 
 bool browserHoldsShow(ShowHold &hold) { return verbs().holds(hold); }
 BrowserContent browserContent() { return verbs().browserContent(); }
-bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set, std::optional<ShowHold> &hold) {
-    return verbs().showFound(tracks, show, set, hold);
+bool canBrowserBack() { return verbs().canGoBack(); }
+bool browserBack() { return verbs().goBack(); }
+std::optional<ShowHold> browserHold() { return verbs().browserHold(); }
+bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set, ShowBy by,
+               std::optional<ShowHold> &hold) {
+    return verbs().showFound(tracks, show, set, by, hold);
 }
 bool playFound(metadb_handle_list_cref tracks, size_t start, const FoundShow &show, bool single) {
     return verbs().playFound(tracks, start, show, single);

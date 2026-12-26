@@ -591,8 +591,9 @@ public:
     }
     // Recorded in defaultActions. The queue is flushed one hop later, posted: the controller's double click
     // replays a saved queue after the hop because the host's flush comes after the call (its comment; not measured).
-    void executeDefaultAction(const PlaylistRef &ref, size_t item) override {
-        if (find(ref) && item < itemCount(ref)) {
+    bool executeDefaultAction(const PlaylistRef &ref, size_t item) override {
+        const bool there = find(ref) && item < itemCount(ref);
+        if (there) {
             defaultActions.emplace_back(ref, item);
             post([this] {
                 if (m_queue.empty()) return;
@@ -601,6 +602,7 @@ public:
             });
         }
         logCall("executeDefaultAction", ref, std::to_string(item));
+        return there;
     }
     // A read, but logged: where it comes among the writes is what a replay gets back.
     QueueSnapshotPtr saveQueue() override {

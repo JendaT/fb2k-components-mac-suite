@@ -359,6 +359,11 @@ uint64_t g_probeRefreshNs = 0;
                                                  selector:@selector(settingsChanged:)
                                                      name:SimPlaylistSettingsChangedNotification
                                                    object:nil];
+        // Back in the Browser (S52), from any panel.
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(browserWentBack:)
+                                                     name:SimPlaylistBrowserWentBackNotification
+                                                   object:nil];
         // And what the Browser holds: a radio's style is its own (S50).
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(browserKindChanged:)
@@ -543,6 +548,10 @@ uint64_t g_probeRefreshNs = 0;
 
 - (void)browserKindChanged:(NSNotification *)notification {
     _model->browserKindChanged();
+}
+
+- (void)browserWentBack:(NSNotification *)notification {
+    _model->browserWentBack();
 }
 
 - (void)settingsChanged:(NSNotification *)notification {

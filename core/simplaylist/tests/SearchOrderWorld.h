@@ -58,6 +58,7 @@ struct World {
     bool delivered = false;  // results have come for the text
     bool failed = false;     // and there is nothing to show
     bool holdsShow = false;
+    uint64_t shows = 0, inBrowser = 0;  // the last Show's generation, and the one the Browser holds
     SearchRowVerbs::Action verbAction = SearchRowVerbs::Action::PlayList;
     int sessions = 0;
     bool elementVisible = true;
@@ -89,12 +90,14 @@ struct HostSession::Impl {
     std::string text;
     SearchSession::Mark mark;
     bool holds = false;
+    uint64_t held = 0;  // the Show's generation
     bool split = g_world.split;
     // The one Show, verb, settle or navigation that runs.
     std::function<void(ShowOutcome, std::string)> done;
     std::function<void(ShowOutcome, std::optional<size_t>, std::string)> navigated;
     std::function<bool()> mayWrite;
     bool settling = false;
+    bool writes = false;  // a Show, a settle or a navigation, not a Play or a Queue
     HostNavigation asked;  // the last navigation, whole: the record has only its label
 
     std::string name() const { return "session " + std::to_string(number) + ": "; }
@@ -115,6 +118,7 @@ void HostSession::setText(const std::string &typed) {
 }
 void HostSession::returnPressed(std::function<void(ShowOutcome, std::string)> done) {
     note(m_impl->name() + "return, source " + std::to_string(m_impl->mark.source));
+    m_impl->writes = true;
     m_impl->done = std::move(done);
     m_impl->navigated = nullptr;
     m_impl->settling = false;
@@ -124,7 +128,7 @@ void HostSession::settle(std::function<bool()> mayWrite, std::function<void(Show
     note(m_impl->name() + "settle, source " + std::to_string(m_impl->mark.source));
     m_impl->mayWrite = std::move(mayWrite);
     m_impl->done = std::move(done);
-    m_impl->settling = true;
+    m_impl->settling = m_impl->writes = true;
 }
 void HostSession::cancelSettle() {
     note(m_impl->name() + "cancel settle");
@@ -148,6 +152,7 @@ SearchRowVerbs::Plan HostSession::verbPlan(const LayoutItem &item, SearchRowVerb
 void HostSession::rowVerb(const LayoutItem &item, SearchRowVerbs::Verb verb,
                           std::function<void(ShowOutcome, std::string)> done) {
     note(m_impl->name() + "row verb " + std::to_string((int)verb) + ", slot " + std::to_string(item.slot));
+    m_impl->writes = SearchRowVerbs::shows(g_world.verbAction);
     m_impl->done = std::move(done);
     m_impl->navigated = nullptr;
     m_impl->settling = false;
@@ -158,6 +163,7 @@ void HostSession::navigate(HostNavigation navigation,
     m_impl->navigated = std::move(done);
     m_impl->mayWrite = navigation.wanted;
     m_impl->asked = std::move(navigation);
+    m_impl->writes = true;
     m_impl->done = nullptr;
     m_impl->settling = false;
 }
@@ -165,10 +171,25 @@ void HostSession::cancelNavigation() {
     note(m_impl->name() + "cancel navigation");
     m_impl->navigated = nullptr;
 }
-bool HostSession::browserHoldsShow() { return m_impl->holds && g_world.holdsShow; }
+bool HostSession::browserHoldsShow() { return m_impl->holds && g_world.holdsShow && m_impl->held == g_world.inBrowser; }
+uint64_t HostSession::heldGeneration() const { return m_impl->holds ? m_impl->held : 0; }
+uint64_t HostSession::browserGeneration() const { return g_world.holdsShow ? g_world.inBrowser : 0; }
+void HostSession::takeBrowserHold() {
+    note(m_impl->name() + "take the Browser's hold");
+    m_impl->holds = g_world.holdsShow;
+    m_impl->held = g_world.inBrowser;
+}
+void HostSession::dropShow() {
+    note(m_impl->name() + "drop a Show");
+    if (!m_impl->writes) return;
+    m_impl->done = nullptr;
+    m_impl->navigated = nullptr;
+    m_impl->settling = false;
+}
 void HostSession::takeHold(HostSession &from) {
     note(m_impl->name() + "take the hold of session " + std::to_string(from.m_impl->number));
     m_impl->holds = from.m_impl->holds;
+    m_impl->held = from.m_impl->held;
     from.m_impl->holds = false;
 }
 bool HostSession::moveMark(int delta) {
@@ -269,6 +290,17 @@ inline const char *outcomeName(ShowOutcome outcome) {
     return names[(int)outcome];
 }
 
+inline void shown(HostSession::Impl &by) {
+    by.holds = g_world.holdsShow = true;
+    by.held = g_world.inBrowser = ++g_world.shows;
+}
+
+// Back brings the Show of this generation back; 0 for a screen that no search showed.
+inline void bringBack(uint64_t generation) {
+    g_world.holdsShow = generation != 0;
+    g_world.inBrowser = generation;
+}
+
 // What runs ends so: a Show, a verb or a settle, which writes only if it still may.
 inline void endShow(ShowOutcome outcome, const char *message) {
     const std::shared_ptr<HostSession::Impl> now = session();
@@ -277,7 +309,7 @@ inline void endShow(ShowOutcome outcome, const char *message) {
     if (std::exchange(now->settling, false) && outcome == ShowOutcome::Shown && !now->mayWrite()) {
         outcome = ShowOutcome::Nothing;
     }
-    if (outcome == ShowOutcome::Shown) now->holds = g_world.holdsShow = true;
+    if (outcome == ShowOutcome::Shown) shown(*now);
     act(std::string("ends: ") + outcomeName(outcome));
     done(outcome, message);
 }
@@ -286,7 +318,7 @@ inline void endNavigation(ShowOutcome outcome, std::optional<size_t> place, cons
     const std::shared_ptr<HostSession::Impl> now = session();
     const auto done = std::exchange(now->navigated, nullptr);
     if (!done) return act("no navigation runs");
-    if (outcome == ShowOutcome::Shown) now->holds = g_world.holdsShow = true;
+    if (outcome == ShowOutcome::Shown) shown(*now);
     act(std::string("navigation ends: ") + outcomeName(outcome) + (now->mayWrite() ? "" : ", not wanted any more"));
     done(outcome, place, message);
 }

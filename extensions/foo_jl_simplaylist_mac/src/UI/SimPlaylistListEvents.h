@@ -49,6 +49,22 @@ inline std::optional<jl::KeyInput> listKey(NSEvent *event) {
                         .repeat = static_cast<bool>(event.isARepeat)};
 }
 
+// Command alone with [ (S52): the character, or where that key types something else, a Czech or German one's letter, the key
+// at its place on a US keyboard. Never a key at that place that types another ASCII character, whose own shortcut it is.
+inline bool isBrowserBackKey(NSEvent *event) {
+    constexpr unsigned short kLeftBracket = 33;
+    if ((event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask) != NSEventModifierFlagCommand) return false;
+    NSString *plain = event.charactersIgnoringModifiers;
+    if (plain.length > 0 && [plain characterAtIndex:0] < 0x80) return [plain characterAtIndex:0] == '[';
+    return event.keyCode == kLeftBracket;
+}
+
+// As listKey, for a key before the menu bar gets it: Back's has its character (ListKeys), whatever it types.
+inline std::optional<jl::KeyInput> shortcutKey(NSEvent *event) {
+    if (!isBrowserBackKey(event)) return listKey(event);
+    return jl::KeyInput{.key = jl::Key::Character, .text = "[", .modifiers = jl::ModPrimary, .repeat = static_cast<bool>(event.isARepeat)};
+}
+
 // Whether a mouse-down at this point would hit one of this app's windows, out of every app's, which the
 // window server answers. So no volume comes into it, and the drag image doesn't count, as it lets the mouse through.
 inline BOOL isOverThisAppsWindow(NSPoint screenPoint) {

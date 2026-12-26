@@ -60,6 +60,10 @@ TEST(anItemOfTheLayout) {
     SearchResultItem i = searchResultItem(at, row);
     CHECK(i.type == ItemType::Row && i.source == 2 && i.section == "Albums" && i.usable == SearchSession::usable(at));
     CHECK(i.title == "T" && i.subtitle.empty() && i.detail == "1999" && i.duration == 61 && i.badge == "HQ" && i.badgeNote == "Lossless");
+    row.title = "A\r\nB\tC";
+    row.subtitle = row.detail = row.badge = row.badgeNote = "D\nE";
+    i = searchResultItem(at, row);
+    CHECK(i.title == "A  B C" && i.subtitle == "D E" && i.detail == "D E" && i.badge == "D E" && i.badgeNote == "D\nE");
     CHECK(searchResultItem(at, {}).title.empty());
     at.type = ItemType::SourceHeader;
     at.text = "Local";

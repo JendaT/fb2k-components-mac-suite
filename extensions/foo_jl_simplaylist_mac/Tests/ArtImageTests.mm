@@ -478,8 +478,29 @@ void testAlbumColorsFollow() {
     setWashWanted(false);
 }
 
+// A whole PNG of one black bit a pixel: some 55 KB on disk at 100 megapixels, and 400 MB once it is drawn.
+NSData *vastFile(int width, int height) {
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:width pixelsHigh:height
+                                                                 bitsPerSample:1 samplesPerPixel:1 hasAlpha:NO isPlanar:NO
+                                                                colorSpaceName:NSDeviceWhiteColorSpace bytesPerRow:0
+                                                                  bitsPerPixel:0];
+    return [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+}
+
+void testTooLarge() {
+    g_context = "a cover of too many pixels";
+    bool tooLarge = true;
+    CHECK(artFromBytes(vastFile(10000, 10000), &tooLarge) != nil && !tooLarge, "100 megapixels is still a cover");
+    NSData *vast = vastFile(10001, 10000);
+    CHECK(vast.length > 0 && vast.length < 1000000, "a small file");
+    CHECK(artFromBytes(vast, &tooLarge) == nil && tooLarge, "with more isn't, and says why");
+    CHECK(artDecode(vast, 128) == nil, "nor to a decode");
+    CHECK(artFromBytes([NSData data], &tooLarge) == nil && !tooLarge, "nothing isn't too large");
+}
+
 int main() {
     @autoreleasepool {
+        testTooLarge();
         testSizes();
         testFormats();
         testHitEqualsMiss();

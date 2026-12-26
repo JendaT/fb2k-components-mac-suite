@@ -52,7 +52,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic) std::shared_ptr<jl::simplaylist::PanelInput> input;
 // The band's, hidden without a title.
 @property (nonatomic, readonly, nullable) NSButton *button;
-// Asks the controller for the band's button again and draws.
+// The Browser's Back at the band's left end (S52): grey with nothing to go back to, hidden elsewhere and in a band too narrow
+// for both. A click moves no focus.
+@property (nonatomic, readonly, nullable) NSButton *backButton;
+// Asks the controller for the band's buttons again and draws.
 - (void)renew;
 #if SIMPLAYLIST_PROBE
 @property (nonatomic, readonly) NSUInteger probeDraws;

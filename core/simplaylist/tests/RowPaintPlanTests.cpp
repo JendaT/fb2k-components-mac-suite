@@ -192,8 +192,9 @@ void testRows() {
     scene.state.anyMatch = [](IndexRange) { return true; };
     scene.state.currentMatch = 4;
     plan = scene.plan({0, 0, 20, all.h});
-    CHECK(scene.asked.empty() && plan.covers.size() == 8 && rowOf(plan, 4)->texts.empty() && rowOf(plan, 4)->match && !rowOf(plan, 4)->current,
+    CHECK(scene.asked.empty() && plan.covers.size() == 8 && rowOf(plan, 4)->texts.empty() && rowOf(plan, 4)->match,
           "a draw of the covers has the fills under them and no texts");
+    CHECK(rowOf(plan, 4)->current && !rowOf(plan, 5)->current, "and the current match's outline, which starts left of them");
 }
 
 void testGrid() {

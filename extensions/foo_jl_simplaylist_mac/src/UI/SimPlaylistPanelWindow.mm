@@ -505,6 +505,10 @@ void PanelWindow::closeTagField(bool focusAtOnce) {
     SimPlaylistTagField *field = std::exchange(m_tag, nil);
     if (!field) return;
     field.delegate = nil;
+    // Kept a turn: this can come from within its own editor's key handling, which still uses it.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        (void)field;
+    });
     if (m_tagEnding) {   // its editor's own end is on the stack
         dispatch_async(dispatch_get_main_queue(), ^{
             [field removeFromSuperview];

@@ -82,6 +82,7 @@ struct LocalSearchStats {
 class LocalSurroundings {
 public:
     virtual ~LocalSurroundings() = default;
+    virtual bool browsingOn() = 0;
     virtual std::optional<size_t> rolePlaylist(PanelRole role) = 0;   // may throw
     virtual bool isRolePlaylist(size_t playlist) = 0;                 // may throw, and may write its owner record
     virtual TrackSet setOf(const metadb_handle_list &tracks) = 0;     // any thread
@@ -107,7 +108,10 @@ public:
     void openSettings();
 
     uint64_t corpusId() const { return m_flow.current() ? m_flow.current()->id : 0; }   // that a resolve now would read; 0 before the first
-    bool stale() const { return m_flow.stale(); }
+    bool stale() {
+        m_flow.noteBrowsing();
+        return m_flow.stale();
+    }
     void release() { m_flow.release(); }   // the host's last session closed
     void stopForQuit();                    // right after the shutdown gate closes
 
@@ -124,6 +128,7 @@ private:
     struct DeliverTimer;
 
     void listen(bool on) override;
+    bool browsingOn() override { return m_around.browsingOn(); }
     std::shared_ptr<LocalBuild> makeBuild() override;
     void takeSnapshot(std::shared_ptr<LocalBuild> build) override;
     std::optional<std::string> buildIndex(std::shared_ptr<LocalBuild> build, LocalEngine engine) override;

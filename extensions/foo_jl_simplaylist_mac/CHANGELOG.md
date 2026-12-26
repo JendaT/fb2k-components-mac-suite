@@ -4,8 +4,6 @@ All notable changes to SimPlaylist will be documented in this file.
 
 ## [Unreleased]
 
-Unified search, first cut. Untested in the app: these entries wait for a hands-on check.
-
 ### Added
 - **Search element (`jl_search`)**: A search field over an embedded Browser; typing shows match counts per source, Return shows the results in the Browser.
 - **Browsing and Search card**: Preferences > Behavior turns Browsing on or off, picks the search engine (SimPlaylist's own faster index by default, or foobar2000's) and copies the Search, Browser and Now Playing panel lines.
@@ -30,6 +28,8 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 - **Source list by keyboard**: Down and Up in the search field go through the sources and on to the tracks, Tab goes straight to them, and Up on the Browser's first track returns to the field.
 - **Switch sources by keyboard**: With several sources, Right and Left at the end of the search text choose the one Return shows, in the results jump between them, and in the Browser (List and Rows) show the other one's results.
 - **SimPlaylist Preferences in the search view**: Right-click the search field's bar, the source lines or the Browser's title bar.
+- **Back in the Browser**: A button in its title bar, or Cmd+[, brings back what the Browser showed before, up to 20 steps.
+- **Suite popover**: The download button beside "?" installs or updates the suite's other components.
 
 ### Changed
 - **Search source**: A new search starts at the first source again; the chosen source is drawn stronger, and a click on its line shows its results.
@@ -61,6 +61,14 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 - **Signing in while searching**: When a search finds its source signed out, signing in runs it again without typing.
 - **Sign In and Set Up buttons**: Not shown for a search source that has no settings to open.
 - **Column resizing**: In JL Shell, the divider right of the column that fills the width (usually Title) can be dragged; it resizes the next column.
+- **Drag and drop**: Dropping tracks where they already are no longer adds an undo step or clears redo.
+- **Delete held down**: Tracks just moved up by a removal are no longer at risk of being removed with it.
+- **Cover files**: Something other than a regular file named like a cover is skipped.
+- **Find in Rows**: The current match's outline stays whole when a cover loads.
+- **Emptied tag field**: Leaving it keeps the tag; only Return removes it.
+- **Shift-click after an edit**: Starts at the focused track when removing, sorting or moving tracks put another one where you last clicked.
+- **Layout Lines**: The playlist menu is read again each time it opens.
+- **Huge covers**: An image over 100 megapixels is skipped, with a line in the console.
 
 ## [2.0.1] - 2026-12-16
 

@@ -12,7 +12,9 @@
 #pragma once
 
 #include "ProfileLayouts.h"
+#include "common/DateTime.h"
 #include "common/PlayRouterCore.h"
+#include "simplaylist/BrowserHistory.h"
 #include "simplaylist/FoundShow.h"
 #include "simplaylist/PlaylistEditHost.h"
 #include "simplaylist/RoleListMemo.h"
@@ -22,6 +24,7 @@
 #include <SDK/foobar2000.h>
 
 #include <atomic>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -46,6 +49,7 @@ public:
     virtual router::Role roleOf(size_t playlist) = 0;
     virtual std::optional<router::Origin> origin(size_t playlist) = 0;
     virtual router::Result show(const metadb_handle_list &tracks, const router::Origin &origin) = 0;
+    virtual router::Result restore(const metadb_handle_list &tracks, const router::Origin &origin) = 0;
     virtual router::Result play(const metadb_handle_list &tracks, size_t start, const router::Origin &origin,
                                 router::Context context) = 0;
     virtual router::Result forkFromBrowser(const metadb_handle_list &tracks, size_t item, const router::Origin &origin) = 0;
@@ -71,7 +75,7 @@ public:
 
 // The tracks' count and order-free hash (ShowHold.h), by the router's trackKey. Any thread.
 TrackSet trackSetOf(metadb_handle_list_cref tracks);
-// What a Show hashes on main at most: 10,000 tracks take about 1.4 ms (estimated from the order hash's time).
+// What a Show and Back's history hash on main at most: 10,000 tracks take about 1.4 ms (estimated from the order hash's time).
 inline constexpr size_t kInlineSetTracks = 10000;
 
 // Tells whether anything was shown, added or removed in the Browser between two reads: its origin's generation and its set
@@ -99,13 +103,15 @@ public:
         std::function<int64_t()> readMode;
         std::function<void(const PlaylistRef &saved, std::string_view kind)> markSavedRadio;
         BrowsingTrace &trace;
+        std::shared_ptr<const Clock> clock;
+        std::function<void()> wentBack;                    // posts Notice::Kind::BrowserBack
     };
     explicit BrowsingVerbs(Host host) : m_host(std::move(host)) {}
     BrowsingVerbs(const BrowsingVerbs &) = delete;
     BrowsingVerbs &operator=(const BrowsingVerbs &) = delete;
 
     void start() { m_host.router.start(); }
-    // First in on_quit. Every verb refuses from here on.
+    // First in on_quit. Every verb refuses from here on, and the history lets go of its tracks.
     void stop();
 
     // From the router: the mode it has just applied.
@@ -157,8 +163,10 @@ public:
 
     // set: the tracks' set, hashed off main by whoever resolved them; null, they are hashed here, unless there are too many
     // for main, and the hold then ends at the first set change. hold gets what the Show left in the Browser, none when its
-    // count isn't the tracks'. Left as it was when nothing was shown.
-    bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set, std::optional<ShowHold> &hold);
+    // count isn't the tracks'. Left as it was when nothing was shown. by: Typing for Instant's settle, which the history may
+    // pass over.
+    bool showFound(metadb_handle_list_cref tracks, const FoundShow &show, const TrackSet *set, ShowBy by,
+                   std::optional<ShowHold> &hold);
     // Whether the Browser still holds that Show; the hold takes the mark it was answered for.
     bool holds(ShowHold &hold);
     // Whatever the mode.
@@ -170,6 +178,22 @@ public:
     // A role playlist's tracks in a new playlist at the end, with no role and not made active. One that holds a source's
     // radio is marked as such. None for a playlist without a role, an empty name, or when the host makes none.
     std::optional<size_t> save(size_t playlist, const std::string &name);
+
+    // --- Back in the Browser (S52, simplaylist/BrowserHistory.h) ---
+
+    // Every Show above keeps the screen it replaces, the tracks' handles with their origin and focused place, in the
+    // process's one history: until foobar2000 quits or Browsing is turned off, up to kBrowserHistoryMax screens.
+
+    // Whether there is a screen to go back to. No playlist is read.
+    bool canGoBack() const { return browsingOn() && !m_history.empty(); }
+    // The screen before, written into the Browser by the router's restore (one undo point), its track selected and focused,
+    // then Host::wentBack. Nothing is asked of a source, played or queued. False, with nothing changed, with Browsing off,
+    // with no entry, with no Browser playlist or with one locked against adds or removes. Never from inside a playlist
+    // callback.
+    bool goBack();
+    // What the Browser holds of the Show that last filled it, or of the one goBack brought back; none when that one had
+    // been edited before it was left. A copy: its holder checks it with holds.
+    std::optional<ShowHold> browserHold() const { return m_browserHold; }
 
     // --- What a panel reads of them (RoleReads.h) ---
 
@@ -185,9 +209,17 @@ private:
     struct RoleReads;
     struct RadioReads;
     struct HoldReads;
+    class Screen;
 
     router::Origin foundOrigin(const FoundShow &show) const;
     metadb_handle_list tracksAt(size_t playlist, const std::vector<size_t> &positions);
+    // Every Show: the tracks into the Browser through the router, the screen they replace into the history and the Show's
+    // hold into m_browserHold. setHash: the tracks', none when there are too many. When the router refuses, both stay.
+    router::Result writeShow(const metadb_handle_list &tracks, const router::Origin &origin, std::optional<uint64_t> setHash,
+                             ShowBy by);
+    void noteHold(uint64_t given, std::optional<uint64_t> setHash);
+    uint64_t nowMs() const { return (uint64_t)std::chrono::duration_cast<Millis>(m_host.clock->awake()).count(); }
+    void clearHistory();
 
     const Host m_host;
     std::atomic<bool> m_on{false};
@@ -196,6 +228,8 @@ private:
     // set mark, which a sort leaves as it is, so a radio that was only sorted is still known.
     RoleListMemo m_heldLists;
     RoleListMemo m_radios;
+    BrowserHistory<metadb_handle_list> m_history;
+    std::optional<ShowHold> m_browserHold;   // what the Browser holds of its last Show, whoever asked for it
 };
 
 JL_COMPONENT_END

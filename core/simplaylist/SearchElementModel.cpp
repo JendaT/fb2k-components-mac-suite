@@ -148,6 +148,10 @@ void SearchElementModel::reopenSession() {
     if (m_session) next->takeHold(*m_session);
     m_shownFrom.row.reset();
     m_shownFrom.source.reset();  // the new session's sources are others (S46)
+    for (PastShow &past : m_pastShows) {
+        past.from.row.reset();
+        past.from.source.reset();
+    }
     m_session = std::move(next);
     setNotice("");
     m_pending.reset();
@@ -377,7 +381,7 @@ void SearchElementModel::settleEnded(ShowOutcome outcome, uint64_t token) {
     if (!toBrowser) return;
     m_view.moment(Moment::SettleLands);
     noteSettled();
-    if (browserHasIt(outcome)) m_shownFrom = {m_edits, m_session ? m_session->markedSource() : std::nullopt, std::nullopt, ""};
+    if (browserHasIt(outcome)) noteShownFrom({m_edits, m_session ? m_session->markedSource() : std::nullopt, std::nullopt, ""});
     if (*toBrowser && m_view.fieldFocused()) focusBrowser(outcome == ShowOutcome::Shown || !m_host.browserHasFocusItem());
     refresh();
 }
@@ -769,7 +773,7 @@ void SearchElementModel::showEnded(ShowOutcome outcome, const std::string &messa
         if (m_edits == m_editsAtReturn) noteSettled();
     }
     if (browserHasIt(outcome)) {
-        m_shownFrom = m_askedFrom;
+        noteShownFrom(m_askedFrom);
         if (embedsBrowser()) {
             // A key typed after the Return (a trailing space keeps the Show) stays in the field: in the Browser, Space
             // would play and Q queue. A Show the Browser held already leaves its focus where it is (S43).
@@ -930,7 +934,7 @@ void SearchElementModel::navigationEnded(ShowOutcome outcome, std::optional<size
     m_spinnerDue = false;
     forgetNavigation();
     if (browserHasIt(outcome)) {
-        m_shownFrom = {m_edits, std::nullopt, std::nullopt, ""};
+        noteShownFrom({m_edits, std::nullopt, std::nullopt, ""});
         m_host.selectInBrowser(place.value_or(0));
         if (!fromBrowser && embedsBrowser()) m_view.focusBrowser();
     } else if (outcome != ShowOutcome::Nothing) {
@@ -943,6 +947,42 @@ void SearchElementModel::navigationEnded(ShowOutcome outcome, std::optional<size
         if (outcome == ShowOutcome::Failed && !m_view.seen()) m_view.askForPage();
     }
     refresh();
+}
+
+// --- Back in the Browser (S52) ---
+
+// The Browser holds a Show of this element's, just written or held already: where it came from.
+void SearchElementModel::noteShownFrom(ShowOrigin from) {
+    m_shownFrom = std::move(from);
+    const uint64_t generation = m_session ? m_session->heldGeneration() : 0;
+    if (generation == 0) return;
+    std::erase_if(m_pastShows, [&](const PastShow &past) { return past.generation == generation; });
+    if (m_pastShows.size() == kBrowserHistoryMax) m_pastShows.erase(m_pastShows.begin());
+    m_pastShows.push_back({generation, m_shownFrom});
+}
+
+// Clicked or pressed in any panel. It is input in the Browser, as a navigation is, so nothing that runs writes over the
+// screen that is back. The session holds an earlier Show of this element's again.
+void SearchElementModel::browserWentBack() {
+    m_browserInput++;
+    cancelSettle();
+    noteSettled();
+    m_markFromBrowser = false;
+    if (m_session) m_session->dropShow();
+    if (!(m_session && m_session->showing())) {
+        m_showToken++;
+        m_spinnerDue = false;
+        forgetNavigation();
+    }
+    if (const uint64_t generation = m_session ? m_session->browserGeneration() : 0; generation != 0) {
+        for (const PastShow &past : m_pastShows) {
+            if (past.generation != generation) continue;
+            m_session->takeBrowserHold();
+            m_shownFrom = past.from;
+            break;
+        }
+    }
+    refreshStrip();
 }
 
 // --- Back to the results (S43) ---

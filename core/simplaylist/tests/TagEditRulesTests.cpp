@@ -212,6 +212,12 @@ void testStartText() {
     }
 }
 
+void testLeavingSaves() {
+    g_context = "leavingSaves";
+    for (const char *nothing : {"", "  ", " ; ", ";", "\n", "\xC2\x85"}) CHECK(!leavingSaves(nothing), "no value in it");
+    for (const char *some : {"A", " A ", "; A", "A; B", "0"}) CHECK(leavingSaves(some), "a value");
+}
+
 void testChangeOf() {
     const Field title{"TITLE", "title", true};
     const Field number{"TRACKNUMBER", "track number", true};
@@ -305,6 +311,7 @@ int main() {
     testClickAction();
     testStartsWait();
     testStartText();
+    testLeavingSaves();
     testChangeOf();
     testFilterStep();
     testChangedElsewhereText();

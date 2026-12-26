@@ -507,6 +507,9 @@ void ArtCacheEngine::clear() {
     m_sizes.clear();
 
     dropQueued();
+    // A cover is in m_checked from when its recheck is queued, and those were just dropped: without this they wouldn't be
+    // queued again. After the epoch moved, so behind any lane task that still ran with the old one.
+    m_lane->post([this] { m_checked.clear(); });
     sendAborts(takeRunning());
     m_queue.clear();
     m_negatives.clear();

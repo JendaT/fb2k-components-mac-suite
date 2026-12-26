@@ -200,10 +200,11 @@ struct SearchWorld final : s::SearchSurroundings, s::SearchRouter {
     void releaseLocal() override {}
     void stopLocal() override {}
     bool browsingOn() override { return simplaylist::browsingOn(); }
-    bool show(const s::SearchTracks &, const FoundShow &, const TrackSet *, std::optional<ShowHold> &) override { return false; }
+    bool show(const s::SearchTracks &, const FoundShow &, const TrackSet *, ShowBy, std::optional<ShowHold> &) override { return false; }
     bool play(const s::SearchTracks &, size_t, const FoundShow &, bool) override { return false; }
     bool queue(const s::SearchTracks &) override { return false; }
     bool holds(ShowHold &) override { return false; }
+    std::optional<ShowHold> browserHold() override { return std::nullopt; }
     std::optional<size_t> placeInBrowser(const s::SearchTracks &, size_t) override { return std::nullopt; }
 };
 }  // namespace panel_fixture

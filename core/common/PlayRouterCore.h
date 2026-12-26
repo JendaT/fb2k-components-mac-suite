@@ -868,17 +868,18 @@ public:
     Result show(const Items &items, Origin origin) {
         if (!on()) return Result::Refused;
         if (m_host.size(items) == 0) return Result::Refused;
-        const std::optional<size_t> browser = ensure(Role::Browser, CreateWhy::Verb);
-        if (!browser) return Result::NoRole;
-        if (m_host.lockMask(*browser) & (kFilterAdd | kFilterRemove)) return Result::Locked;
-        origin.via.clear();
-        origin.gen = freshGeneration();
-        recordList(origin, items);
-        m_host.undoBackup(*browser);
-        m_host.clear(*browser);
-        m_host.add(*browser, items);
-        writeOrigin(*browser, origin);
-        return Result::Done;
+        origin.gen = 0;
+        return fillBrowser(ensure(Role::Browser, CreateWhy::Verb), items, std::move(origin));
+    }
+
+    // A list an earlier Show left, back in the Browser with the origin it had: written as show writes it, undo point
+    // included, but with the origin's own generation, so a Now Playing filled from that Show has its echo again and a Play
+    // needs no copy (echoIndex and forkPlan compare the tracks too). A fresh one when the origin has none. The list is
+    // recorded anew, as it may have been sorted since. The Browser is never created: NoRole without one.
+    Result restore(const Items &items, Origin origin) {
+        if (!on()) return Result::Refused;
+        if (m_host.size(items) == 0) return Result::Refused;
+        return fillBrowser(find(Role::Browser), items, std::move(origin));
     }
 
     // Each track to the end of the queue by handle (master design 4.2: the role playlists change under positions).
@@ -992,6 +993,21 @@ private:
             if (const uint64_t gen = m_host.random64()) return gen;
         }
         return 1;  // a source that gives only 0 can't make generations distinct
+    }
+
+    // What show and restore write, in this order: undo point, clear, add, origin with the list recorded; a generation of 0
+    // becomes a fresh one. Nothing without a Browser or with one locked against adds or removes.
+    Result fillBrowser(std::optional<size_t> browser, const Items &items, Origin origin) {
+        if (!browser) return Result::NoRole;
+        if (m_host.lockMask(*browser) & (kFilterAdd | kFilterRemove)) return Result::Locked;
+        origin.via.clear();
+        if (origin.gen == 0) origin.gen = freshGeneration();
+        recordList(origin, items);
+        m_host.undoBackup(*browser);
+        m_host.clear(*browser);
+        m_host.add(*browser, items);
+        writeOrigin(*browser, origin);
+        return Result::Done;
     }
 
     void recordList(Origin &origin, const Items &items) {

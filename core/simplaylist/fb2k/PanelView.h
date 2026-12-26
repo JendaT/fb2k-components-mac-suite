@@ -56,6 +56,7 @@ struct PanelPointer : PointerInput {
 };
 struct ToolTip { std::string text; Rect over; };                   // empty text: none
 struct BandButton { std::string title, toolTip; };                 // empty title: no button
+struct BandBack { bool shown = false, enabled = false; };          // the Browser's Back at the band's left end (S52), a chevron that takes no focus
 struct TagFieldSpec { Rect frame; std::string text; Font font; Align align = Align::Left; std::string placeholder, spoken; };   // spoken: what a screen reader calls it
 enum class TagFieldEnd { Return, Escape, Left };                   // Left: the focus went elsewhere
 struct FindBarState { std::string text, status; bool canStep = false; };   // text: only what the field starts with; status: "3 of 12"
@@ -219,7 +220,8 @@ struct PanelInput {
     virtual bool coverComes(std::int64_t track) const = 0;   // with no cover yet: one is on its way. The Mac draws its placeholder as it draws a cover, sheen and all
     virtual HeaderPlan headerPlan(Size size, const Rect& dirty) const = 0;
     virtual BandButton bandButton() const = 0;
-    virtual RoleBandPlan bandPlan(Size size, std::optional<Rect> button) const = 0;   // button: where the window has put it (roleBandButton)
+    virtual BandBack bandBack() const = 0;
+    virtual RoleBandPlan bandPlan(Size size, std::optional<Rect> button) const = 0;   // button: where the window has put it (roleBandButton). Back is where roleBandBack has it
     virtual status::PillPlan pillPlan(Size size) const = 0;
     virtual FindBarState findBar() const = 0;
     virtual ToolTip listToolTip(Point at) const = 0;               // at: from the visible part's corner. As one is about to show, or at each hover
@@ -250,6 +252,7 @@ struct PanelInput {
     // field stays, as it does for a press there that doesn't sort. The pill has no menu.
     virtual void menuWanted(PanelPart part, std::optional<Point> at) = 0;
     virtual void bandPressed() = 0;                                // its button
+    virtual void bandBackPressed() = 0;
     virtual bool pillPressed() = 0;                                // by a screen reader. Whether the list is open now
     virtual bool can(PanelCommand c) const = 0; virtual void run(PanelCommand c) = 0;
     virtual std::optional<std::size_t> playlist() const = 0;       // the host's number of the shown playlist, for the edit context; none: nothing shown

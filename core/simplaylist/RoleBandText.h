@@ -90,6 +90,10 @@ inline constexpr const char *kBandCreateTitle = "Create";
 inline constexpr const char *kBandSaveTitle = "Save as Playlist";
 inline constexpr const char *kBandSaveToolTip = "Keeps these tracks in a new playlist, before the next search or play replaces them.";
 
+// The name of the Browser's button at the left end (S52), which has a picture: its tooltip, with the window's key, and what a
+// screen reader says.
+inline constexpr const char *kBandBackTitle = "Back";
+
 // The states [Save] goes with: the role playlists' own, which hold a list a user may keep (D224).
 inline bool roleBandSaves(RoleBandState state) {
     return state == RoleBandState::Browser || state == RoleBandState::NowPlaying || state == RoleBandState::PlayingFrom;

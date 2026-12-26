@@ -62,6 +62,11 @@ void testCoverFiles() {
     CHECK_EQ(box.host.asked.size(), 1, "and the host isn't asked");
     box.files->addFolder("/m/a/Tide.jpg");
     CHECK(textOf(box.ask(track).payload) == "img:album", "a folder in a cover's name is passed over");
+    Box pipes;
+    pipes.host.none(track);
+    pipes.files->addFile("/m/a/cover.jpg", "img:pipe");
+    pipes.files->setInfo("/m/a/cover.jpg", [](jl::FileInfo &info) { info.type = jl::FileInfo::Type::Other; });
+    CHECK(pipes.ask(track).answer == ArtAnswer::NotFound, "and so is a FIFO or device");
 
     box.pictures->opened = 0;
     asked = box.ask(track, hashOf("img:album"));
@@ -123,6 +128,18 @@ void testUnusable() {
     large.files->setInfo("/m/a/cover.jpg", [](jl::FileInfo &info) { info.size = kMaxCoverFileBytes + 1; });
     large.files->setInfo("/m/a/cover.png", [](jl::FileInfo &info) { info.size = kMaxCoverFileBytes + 1; });
     CHECK(large.ask(track).answer == ArtAnswer::Failed && large.log->lines.size() == 2, "another file is said too");
+
+    Box vast;
+    vast.host.none(track);
+    vast.files->addFile("/m/a/cover.jpg", "vast:x");
+    CHECK(vast.ask(track).answer == ArtAnswer::Failed && vast.ask(track).answer == ArtAnswer::Failed, "one of too many pixels");
+    CHECK(vast.log->lines == std::vector<std::string>{"Cover over 100 megapixels, not shown: <cover.jpg>"}, "said once");
+    vast.files->addFile("/m/a/folder.jpg", "img:folder");
+    CHECK(textOf(vast.ask(track).payload) == "img:folder", "the next name has its turn then too");
+    const std::string other = "mac-volume://A1/m/b/1.flac";
+    vast.host.image(other, "vast:host");
+    CHECK(vast.ask(other).answer == ArtAnswer::Failed && vast.ask(other).answer == ArtAnswer::Failed, "the host's");
+    CHECK(vast.log->lines.size() == 2 && vast.log->lines.back() == "Cover over 100 megapixels, not shown: " + other, "said once by its track");
 
     Box unread;
     unread.host.none(track);

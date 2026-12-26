@@ -284,14 +284,16 @@ public:
 class Router final : public SearchRouter {
 public:
     bool browsingOn() override { return simplaylist::browsingOn(); }
-    bool show(const SearchTracks &tracks, const FoundShow &show, const TrackSet *set, std::optional<ShowHold> &hold) override {
-        return showFound(foundHandles(tracks), show, set, hold);
+    bool show(const SearchTracks &tracks, const FoundShow &show, const TrackSet *set, ShowBy by,
+              std::optional<ShowHold> &hold) override {
+        return showFound(foundHandles(tracks), show, set, by, hold);
     }
     bool play(const SearchTracks &tracks, size_t start, const FoundShow &show, bool single) override {
         return playFound(foundHandles(tracks), start, show, single);
     }
     bool queue(const SearchTracks &tracks) override { return queueFound(foundHandles(tracks)); }
     bool holds(ShowHold &hold) override { return browserHoldsShow(hold); }
+    std::optional<ShowHold> browserHold() override { return simplaylist::browserHold(); }
     std::optional<size_t> placeInBrowser(const SearchTracks &tracks, size_t i) override {
         const std::optional<size_t> browser = findRole(PanelRole::Browser);
         size_t at = 0;

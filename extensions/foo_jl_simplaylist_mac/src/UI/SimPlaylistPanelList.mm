@@ -23,6 +23,7 @@
 #include "../../../../shared/mac/Bridge.h"
 #include "../../../../shared/jl_pasteboard.h"
 #include "simplaylist/HeaderBarModel.h"
+#include "simplaylist/RoleBandText.h"
 #include "simplaylist/StatusViews.h"
 
 using namespace jl::simplaylist;
@@ -341,7 +342,7 @@ PanelPointer pointerOf(NSEvent *event, NSView *view, jl::Point at) {
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
     // Key equivalents walk the whole view tree, focused or not.
     const std::shared_ptr<PanelInput> input = _input;
-    const std::optional<jl::KeyInput> key = input && self.window.firstResponder == self ? simplaylist::listKey(event) : std::nullopt;
+    const std::optional<jl::KeyInput> key = input && self.window.firstResponder == self ? simplaylist::shortcutKey(event) : std::nullopt;
     if (!key) return [super performKeyEquivalent:event];
     const NSEventModifierFlags others = NSEventModifierFlagDeviceIndependentFlagsMask &
         ~(NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption | NSEventModifierFlagControl);
@@ -455,6 +456,7 @@ PanelPointer pointerOf(NSEvent *event, NSView *view, jl::Point at) {
 
 @implementation SimPlaylistPanelPart {
     PanelPart _part;
+    BandBack _back;
     __weak SimPlaylistPanelList *_list;
     NSTrackingArea *_area;
 }
@@ -471,6 +473,16 @@ PanelPointer pointerOf(NSEvent *event, NSView *view, jl::Point at) {
         _button.font = [NSFont systemFontOfSize:[NSFont systemFontSizeForControlSize:NSControlSizeSmall]];
         _button.hidden = YES;
         [self addSubview:_button];
+        _backButton = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"chevron.left" accessibilityDescription:nil]
+                                         target:self
+                                         action:@selector(backClicked:)];
+        _backButton.bordered = NO;
+        _backButton.refusesFirstResponder = YES;
+        _backButton.accessibilityLabel = jl::ns(kBandBackTitle);
+        _backButton.toolTip = [NSString stringWithFormat:@"%@ (\u2318[)", _backButton.accessibilityLabel];
+        _backButton.accessibilityHelp = _backButton.toolTip;
+        _backButton.hidden = YES;
+        [self addSubview:_backButton];
     }
     if (part == PanelPart::StatusPill) {
         self.hidden = YES;
@@ -493,7 +505,9 @@ PanelPointer pointerOf(NSEvent *event, NSView *view, jl::Point at) {
         _button.title = jl::ns(next.title);
         _button.toolTip = next.toolTip.empty() ? nil : jl::ns(next.toolTip);
         _button.hidden = next.title.empty();
-        [self placeButton];
+        _back = _input->bandBack();
+        _backButton.enabled = _back.enabled;
+        [self placeButtons];
     }
     if (_part == PanelPart::StatusPill && _input) {
         const std::string line = _input->spoken(_part);
@@ -502,21 +516,35 @@ PanelPointer pointerOf(NSEvent *event, NSView *view, jl::Point at) {
     [self setNeedsDisplayInRect:self.bounds];
 }
 
-- (void)placeButton {
-    if (!_button || _button.hidden) return;
-    [_button sizeToFit];
-    _button.frame = jl::cg(roleBandButton(jl::size(self.bounds.size), jl::size(_button.frame.size)));
+- (std::optional<jl::Rect>)buttonBox {
+    return _button.hidden ? std::nullopt : std::optional(jl::rect(_button.frame));
+}
+
+- (void)placeButtons {
+    if (_part != PanelPart::Band) return;
+    const jl::Size size = jl::size(self.bounds.size);
+    if (!_button.hidden) {
+        [_button sizeToFit];
+        _button.frame = jl::cg(roleBandButton(size, jl::size(_button.frame.size)));
+    }
+    const std::optional<jl::Rect> back = roleBandBack(size, [self buttonBox]);
+    if (back) _backButton.frame = jl::cg(*back);
+    _backButton.hidden = !_back.shown || !back;
 }
 
 - (void)setFrameSize:(NSSize)size {
     const BOOL changed = !NSEqualSizes(size, self.frame.size);
     [super setFrameSize:size];
-    [self placeButton];
+    [self placeButtons];
     if (changed) [self setNeedsDisplay:YES];
 }
 
 - (void)buttonClicked:(id)sender {
     if (const std::shared_ptr<PanelInput> input = _input) input->bandPressed();
+}
+
+- (void)backClicked:(id)sender {
+    if (const std::shared_ptr<PanelInput> input = _input) input->bandBackPressed();
 }
 
 - (void)viewDidChangeEffectiveAppearance {
@@ -538,8 +566,7 @@ PanelPointer pointerOf(NSEvent *event, NSView *view, jl::Point at) {
         SimPlaylistDrawHeader(input->headerPlan(size, jl::rect(dirtyRect)), bounds, look.headerSize, look.accent, !look.background.fill,
                               look.background.glassFinish);
     } else if (_part == PanelPart::Band) {
-        SimPlaylistDrawBand(input->bandPlan(size, _button.hidden ? std::nullopt : std::optional(jl::rect(_button.frame))), bounds,
-                            look.accent, !look.background.fill);
+        SimPlaylistDrawBand(input->bandPlan(size, [self buttonBox]), bounds, look.accent, !look.background.fill);
     } else {
         SimPlaylistStatusDrawPill(input->pillPlan(size), bounds);
     }

@@ -143,9 +143,14 @@ NSData *artEncode(NSImage *resized, ArtKind *kindOut) {
     }
 }
 
-NSImage *artFromBytes(NSData *bytes) {
+NSImage *artFromBytes(NSData *bytes, bool *tooLarge) {
+    if (tooLarge) *tooLarge = false;
     @try {
-        return bytes.length > 0 ? [[NSImage alloc] initWithData:bytes] : nil;
+        NSImage *image = bytes.length > 0 ? [[NSImage alloc] initWithData:bytes] : nil;
+        const NSSize size = LargestPixelSize(image);
+        if (size.width * size.height <= kArtMaxSourcePixels) return image;
+        if (tooLarge) *tooLarge = true;
+        return nil;
     } @catch (NSException *) {
         return nil;
     }

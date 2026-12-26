@@ -46,8 +46,18 @@ using simplaylist_config::ConfigRead;
 namespace prefs_text = simplaylist::prefs_text;
 
 // The "?" brings the suite popover's button along (PreferencesCommon.h); the popover needs the
-// foobar2000 SDK, so these pages are laid out without it.
-extern "C" __attribute__((visibility("hidden"))) void JLSuiteAddButton(NSView *, NSButton *) {}
+// foobar2000 SDK, so a button of its size stands in.
+extern "C" __attribute__((visibility("hidden"))) void JLSuiteAddButton(NSView *container, NSButton *infoButton) {
+    NSButton *button = [NSButton buttonWithTitle:@"" target:nil action:nil];
+    button.bordered = NO;
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    [container addSubview:button];
+    [NSLayoutConstraint activateConstraints:@[
+        [button.widthAnchor constraintEqualToConstant:19], [button.heightAnchor constraintEqualToConstant:19],
+        [button.trailingAnchor constraintEqualToAnchor:infoButton.leadingAnchor constant:-6],
+        [button.centerYAnchor constraintEqualToAnchor:infoButton.centerYAnchor],
+    ]];
+}
 extern "C" __attribute__((visibility("hidden"))) NSButton *JLSuiteGuideButton(NSButton *) { return [[NSButton alloc] init]; }
 
 using Slot = ColumnMigrationSlot;

@@ -222,7 +222,7 @@ struct FakeView : grid_cases::View, GridHost {
         s.height = document;
         s.open = grid().openGroup();
         s.focus = selected.focus;
-        s.anchor = selected.anchor;
+        s.anchor = selected.anchor();
         s.selected.assign(selected.selected().ranges().begin(), selected.selected().ranges().end());
         if (const auto anchor = model.anchor(*this)) {
             s.anchored = true;
@@ -562,20 +562,42 @@ void testKeys() {
     key(Key::Left);
     CHECK(v.chosen() == "15-20", "left");
     key(Key::Right, jl::ModShift);
-    CHECK(v.chosen() == "15-25" && v.selected.anchor == 15, "with shift by albums");
+    CHECK(v.chosen() == "15-25" && v.selected.anchor() == 15, "with shift by albums");
     key(Key::Up, jl::ModShift);
     CHECK(v.chosen() == "5-20" && v.selected.focus == 5, "the other way too");
-    v.selected.anchor = -1;
+    v.selected.setAnchor(-1);
     key(Key::Right, jl::ModShift);
     CHECK(v.chosen() == "10-15", "one album with nothing to start from");
     key(Key::End);
     CHECK_EQ(v.selected.focus, 155, "the last");
     key(Key::Home);
     CHECK_EQ(v.selected.focus, 0, "the first");
-    v.selected.anchor = 160;
+    v.selected.setAnchor(160);
     key(Key::Right, jl::ModShift);
     CHECK(v.chosen() == "5-10", "an anchor past the end");
+    v.selected.setAnchor(150);
+    v.selected.keepAnchorIfTrackIsAt([](int64_t) { return PressedTrackPtr(); });
+    v.selected.focus = 5;
+    key(Key::Right, jl::ModShift);
+    CHECK(v.chosen() == "5-15", "from the focus once an edit took the anchor");
+    // Opening and closing with Shift extend nothing: the anchor an edit took is still to be found at the focus they leave.
+    const auto extendedAfter = [&](Key k, unsigned modifiers, bool open) {
+        v.model.otherPlaylist();
+        v.resizeDocument();
+        if (open) v.model.toggle(v, 1);
+        v.selected.setAnchor(150);
+        v.selected.keepAnchorIfTrackIsAt([](int64_t) { return PressedTrackPtr(); });
+        v.selected.focus = 8;
+        CHECK(key(k, modifiers | jl::ModShift) && v.selected.focus == 5, "goes to the album's first track");
+        CHECK_EQ(v.model.openStart(), open ? -1 : 5, "closed or opened");
+        v.selected.select(30, true);
+        return v.chosen();
+    };
+    CHECK(extendedAfter(Key::Escape, 0, true) == "5-31", "Shift+Escape leaves the anchor to the next extend");
+    CHECK(extendedAfter(Key::Up, jl::ModPrimary, true) == "5-31", "the closing key too");
+    CHECK(extendedAfter(Key::Down, jl::ModPrimary, false) == "5-31", "and the opening one");
     v.selected.clickGroup({0, 5}, false, false);
+    key(Key::Home);
     const int told = v.told;
     CHECK(key(Key::Left) && v.told == told, "nowhere to go");
     FakeView flat(caseOf(2));
@@ -597,12 +619,12 @@ void testEstimated() {
     const int64_t focus = v.selected.focus;
     CHECK(v.model.key(v, {.key = Key::Left}) && v.selected.focus < focus && v.chosen() == "40-41", "a key moves the focus alone");
     CHECK(v.model.key(v, {.key = Key::Left, .modifiers = jl::ModShift}) && v.chosen() == "40-41", "with shift too");
-    v.selected.anchor = 0;
+    v.selected.setAnchor(0);
     v.selected.focus = v.grid().groupStart(detected);
     v.model.key(v, {.key = Key::Right, .modifiers = jl::ModShift});
     CHECK(v.chosen() == "40-" + std::to_string(v.grid().groupEnd(detected + 1)), "from an estimated one: from the nearest that isn't");
     const int64_t last = v.grid().detectedEnd() - 1;
-    v.selected.anchor = 159;
+    v.selected.setAnchor(159);
     v.selected.focus = v.grid().groupStart(last);
     v.model.key(v, {.key = Key::Left, .modifiers = jl::ModShift});
     CHECK(last < v.grid().groupCount() - 1 &&

@@ -4,11 +4,12 @@
 //
 //  The play router and the reader of the playlists' kinds as SimPlaylist runs them, against a foobar2000 of the test's own
 //  (Tests/FakeSdkHost): what they do with Browsing off, what each verb leaves in the Browser and in Now Playing, what a band
-//  says of them and when it has to look at every track for that, and who is told of a change, and how often.
+//  says of them and when it has to look at every track for that, who is told of a change, and how often, and what Back in the
+//  Browser (S52) brings back.
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
 // TEST_DEPS: src/Integration/PlayRouterService.mm src/Integration/PlaylistKindsService.mm src/Integration/HostServices.mm src/Integration/SdkPlaylistHost.mm src/Core/SimPlaylistNotifications.mm
-// TEST_DEPS: ../../core/simplaylist/fb2k/BrowsingVerbs.cpp ../../core/simplaylist/fb2k/ProfileLayouts.cpp ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkKindsHost.cpp ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp ../../core/simplaylist/fb2k/TrackImport.cpp
+// TEST_DEPS: ../../core/simplaylist/fb2k/BrowserPlaylist.cpp ../../core/simplaylist/fb2k/BrowsingVerbs.cpp ../../core/simplaylist/fb2k/ProfileLayouts.cpp ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkKindsHost.cpp ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp ../../core/simplaylist/fb2k/TrackImport.cpp
 // TEST_FRAMEWORKS: AppKit
 
 #include "../src/Integration/PlayRouterService.h"
@@ -167,7 +168,7 @@ void testBrowsingOff(size_t a) {
     CHECK(roleOfIndex(a) == jl_router::Role::None && !originOfIndex(a) && playlistRoleOfIndex(a) == PlaylistRole::None, "no roles");
     CHECK(!playFromBrowserAt(a, 0) && !queueTracksAt(a, {0}) && !showTracksAt(a, {0}), "no verb");
     std::optional<ShowHold> hold;
-    CHECK(!showFound(tracksOf(a), {}, nullptr, hold) && !hold && !playFound(tracksOf(a), 0, {}, false) && !queueFound(tracksOf(a)),
+    CHECK(!showFound(tracksOf(a), {}, nullptr, ShowBy::Asked, hold) && !hold && !playFound(tracksOf(a), 0, {}, false) && !queueFound(tracksOf(a)),
           "nor a result's");
     ShowHold held;
     CHECK(!browserHoldsShow(held) && heldOriginLabel(a).empty() && !browserEchoAt(a), "nothing held");
@@ -265,8 +266,8 @@ void testFound(size_t a, size_t b) {
     const size_t browser = *findRole(PanelRole::Browser);
     const FoundShow words{"some words", "some words", "{G}", "", ""};
     std::optional<ShowHold> hold;
-    CHECK(!showFound(metadb_handle_list(), words, nullptr, hold) && !hold, "no tracks");
-    CHECK(showFound(tracksOf(a), words, nullptr, hold) && hold, "shown");
+    CHECK(!showFound(metadb_handle_list(), words, nullptr, ShowBy::Asked, hold) && !hold, "no tracks");
+    CHECK(showFound(tracksOf(a), words, nullptr, ShowBy::Asked, hold) && hold, "shown");
     const std::optional<jl_router::Origin> origin = originOfIndex(browser);
     CHECK(origin && origin->kind == "search" && origin->label == "some words" && origin->query == "some words" && origin->entity == "{G}",
           "its origin");
@@ -283,8 +284,8 @@ void testFound(size_t a, size_t b) {
     CHECK(!browserHoldsShow(*hold), "not with one gone");
     CHECK(!(browserContent() == before), "which its content says");
     TrackSet given{7, 9};
-    CHECK(showFound(tracksOf(a), words, &given, hold) && hold->setHash == 9u, "a set hashed elsewhere is taken as it is");
-    CHECK(showFound(tracksOf(a), {"x", "", "{G}", "album", "x|y"}, nullptr, hold) && originOfIndex(browser)->entity == "{G}/album/x|y",
+    CHECK(showFound(tracksOf(a), words, &given, ShowBy::Asked, hold) && hold->setHash == 9u, "a set hashed elsewhere is taken as it is");
+    CHECK(showFound(tracksOf(a), {"x", "", "{G}", "album", "x|y"}, nullptr, ShowBy::Asked, hold) && originOfIndex(browser)->entity == "{G}/album/x|y",
           "a container's");
 
     g_context = "a set too big for main";
@@ -294,19 +295,19 @@ void testFound(size_t a, size_t b) {
         for (size_t i = 0; i < count; i++) tracks.add_item(track);
         return tracks;
     };
-    CHECK(showFound(many(10000), words, nullptr, hold) && hold->setHash == trackSetOf(many(10000)).hash, "as many as are hashed there");
-    CHECK(showFound(many(10001), words, nullptr, hold) && hold && !hold->setHash, "one more isn't");
+    CHECK(showFound(many(10000), words, nullptr, ShowBy::Asked, hold) && hold->setHash == trackSetOf(many(10000)).hash, "as many as are hashed there");
+    CHECK(showFound(many(10001), words, nullptr, ShowBy::Asked, hold) && hold && !hold->setHash, "one more isn't");
     CHECK(browserHoldsShow(*hold), "held all the same");
     tellItemEvents();
     profileLayouts().markItems(browser);
     CHECK(!browserHoldsShow(*hold), "until the next change of the set");
-    CHECK(showFound(tracksOf(a), {"x", "", "{G}", "album", "x|y"}, nullptr, hold), "an album again");
+    CHECK(showFound(tracksOf(a), {"x", "", "{G}", "album", "x|y"}, nullptr, ShowBy::Asked, hold), "an album again");
 
     g_context = "a radio";
     CHECK(!browserHoldsRadio(), "not an album");
     settle();
     g_log.clear();
-    CHECK(showFound(tracksOf(b), {"Radio: b", "", kTidal, "radio", "tidal://track/1"}, nullptr, hold), "a radio shown");
+    CHECK(showFound(tracksOf(b), {"Radio: b", "", kTidal, "radio", "tidal://track/1"}, nullptr, ShowBy::Asked, hold), "a radio shown");
     CHECK(browserHoldsRadio() && browserKind() == PlaylistKind::Radio, "held");
     settle();
     EXPECT("the strip hears it once", {"browser kind changed"});
@@ -324,7 +325,7 @@ void testFound(size_t a, size_t b) {
     settle();
     EXPECT("nothing else to hear", {});
 
-    CHECK(showFound(tracksOf(b), {"Radio: b", "", kTidal, "radio", "tidal://track/1"}, nullptr, hold), "shown again");
+    CHECK(showFound(tracksOf(b), {"Radio: b", "", kTidal, "radio", "tidal://track/1"}, nullptr, ShowBy::Asked, hold), "shown again");
     std::swap(items[0], items[1]);
     g_seen[browser] = items;
     profileLayouts().markDirty(browser);
@@ -345,7 +346,7 @@ void testFound(size_t a, size_t b) {
     settle();
     EXPECT("the panels hear of the mark once", {"settings changed"});
     CHECK(resolvePanelKindPin(KindRoleBind::None, refAt(*saved), std::nullopt).kind == PlaylistKind::Radio, "its kind");
-    CHECK(showFound(tracksOf(a), words, nullptr, hold), "a search again");
+    CHECK(showFound(tracksOf(a), words, nullptr, ShowBy::Asked, hold), "a search again");
     settle();
     EXPECT("no radio now", {"browser kind changed"});
     const std::string marks = fake_host::state().config["jl.playlist.kinds"];
@@ -444,9 +445,86 @@ void testKinds(size_t a, size_t b) {
     EXPECT("but a hop later", {"settings changed"});
 }
 
+void testBack(size_t a, size_t b) {
+    g_context = "back";
+    const size_t browser = *findRole(PanelRole::Browser);
+    auto &list = fake_host::state().playlists[browser];
+    std::optional<ShowHold> hold;
+    CHECK(canBrowserBack() && browserHold(), "the Shows so far");
+    CHECK(storeBrowsingMode(0), "off");
+    settle();
+    CHECK(!canBrowserBack() && !browserBack() && !browserHold(), "forgets them");
+    CHECK(storeBrowsingMode(1), "on");
+    settle();
+    CHECK(browsingOn() && !canBrowserBack() && !browserHold(), "and they stay forgotten");
+    fake_host::state().log.clear();
+    g_log.clear();
+    CHECK(!browserBack(), "nothing to go back to");
+    EXPECT_HOST("nothing written", {});
+
+    const std::string left = tracksIn(browser);
+    const FoundShow words{"words", "words", "{G}", "", ""};
+    CHECK(showFound(tracksOf(b), words, nullptr, ShowBy::Asked, hold), "a search");
+    CHECK(canBrowserBack() && browserHold() && browserHold()->generation == hold->generation, "keeps what was there");
+    CHECK(showFound(tracksOf(b), words, nullptr, ShowBy::Asked, hold), "the same again");
+    const uint64_t words1 = originOfIndex(browser)->gen;
+    list.focus = 1;
+    fake_host::state().log.clear();
+    CHECK(showTracksAt(a, {1, 2}) && tracksIn(browser) == "A1 A2", "a drill");
+    CHECK(browserHold() && browserHold()->generation == originOfIndex(browser)->gen, "has its hold too");
+    fake_host::state().log.clear();
+    settle();
+    g_log.clear();
+    g_calls.clear();
+    CHECK(browserBack(), "back to the search");
+    EXPECT("said after the write", {"went back"});
+    EXPECT_HOST("one undo point, and its focused track", {"undo point", "clear 2", "insert 3 at 0", "select 010", "focus 1"});
+    CHECK(tracksIn(browser) == "B0 B1 B2" && heldOriginLabel(browser) == "words", "its tracks and label");
+    CHECK(originOfIndex(browser)->gen == words1 && browserHold()->generation == words1 && browserHoldsShow(*hold), "under its own generation");
+    CHECK(browserBack() && tracksIn(browser) == left, "and to what was there before both: the Show made twice is one entry");
+    CHECK(!canBrowserBack() && !browserBack(), "no further");
+
+    g_context = "back: as it was left";
+    CHECK(showFound(tracksOf(a), words, nullptr, ShowBy::Asked, hold), "a list");
+    std::swap(list.items[0], list.items[3]);
+    tellItemEvents();
+    CHECK(showTracksAt(b, {0}), "left sorted");
+    CHECK(browserBack() && tracksIn(browser) == "A3 A1 A2 A0" && heldOriginLabel(browser) == "words" && browserHold(), "comes back so, intact");
+    list.items.pop_back();
+    tellItemEvents();
+    CHECK(showTracksAt(b, {0}), "left with a track removed");
+    CHECK(browserBack() && tracksIn(browser) == "A3 A1 A2" && heldOriginLabel(browser).empty() && !browserHold(), "comes back edited, with no label");
+
+    g_context = "back: typed";
+    CHECK(showFound(tracksOf(b), words, nullptr, ShowBy::Typing, hold) && showFound(tracksOf(a), words, nullptr, ShowBy::Typing, hold),
+          "typed, and typed on at once");
+    CHECK(browserBack() && tracksIn(browser) == "A3 A1 A2", "the fill between is passed over");
+
+    g_context = "back: refused";
+    CHECK(showTracksAt(a, {1}), "a drill");
+    settle();
+    fake_host::state().log.clear();
+    g_log.clear();
+    const uint64_t before = browserHold()->generation;
+    const auto lock = std::exchange(list.installed, {});
+    list.lock = playlist_lock::filter_remove;
+    CHECK(!browserBack() && canBrowserBack() && browserHold()->generation == before, "by another's lock: the entry stays");
+    CHECK(!showTracksAt(b, {0}) && browserHold()->generation == before, "nor does a Show");
+    EXPECT_HOST("nothing written", {});
+    EXPECT("nor said", {});
+    list.lock = 0;
+    list.installed = lock;
+    CHECK(browserBack() && tracksIn(browser) == "A3 A1 A2", "the same entry later");
+    CHECK(showTracksAt(a, {1}) && showTracksAt(b, {0}), "two to go back to at the stop");
+    settle();
+    g_log.clear();
+}
+
 void testStop(size_t a) {
     g_context = "stop";
+    const long held = fake_host::state().playlists[a].items[1].use_count() - 2;  // A1 is in both screens kept
     const size_t browser = *findRole(PanelRole::Browser);
+    CHECK(canBrowserBack() && browserHold(), "a screen to go back to");
     fake_host::state().log.clear();
     fake_host::notify(kMode);
     fake_host::notify("jl.playlist.kinds");
@@ -458,6 +536,8 @@ void testStop(size_t a) {
     EXPECT_HOST("the lock comes off", {"unlock " + std::to_string(browser)});
     CHECK(fake_host::Notify::all.empty() && fake_host::callbacks<playlist_callback>.empty(), "nothing is registered");
     CHECK(!browsingOn() && routerApplied() && playlistRoleOfIndex(browser) == PlaylistRole::None && !showTracksAt(a, {0}), "no verb");
+    CHECK(!canBrowserBack() && !browserBack() && !browserHold(), "and the history is gone");
+    CHECK_EQ(fake_host::state().playlists[a].items[1].use_count(), held, "with its tracks");
     markSavedRadio(refAt(a), "radio:tidal");
     playlistKindsChanged();
     refreshPlaylistKinds();
@@ -474,7 +554,8 @@ int main() {
         for (auto [name, said] : std::initializer_list<std::pair<NSNotificationName, const char *>>{
                  {SimPlaylistBrowsingChangedNotification, "browsing changed"},
                  {SimPlaylistSettingsChangedNotification, "settings changed"},
-                 {SimPlaylistBrowserKindChangedNotification, "browser kind changed"}}) {
+                 {SimPlaylistBrowserKindChangedNotification, "browser kind changed"},
+                 {SimPlaylistBrowserWentBackNotification, "went back"}}) {
             const char *line = said;
             [center addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *) { note(line); }];
         }
@@ -487,6 +568,7 @@ int main() {
         testFound(a, b);
         testPlay(a);
         testKinds(a, b);
+        testBack(a, b);
         testStop(a);
     }
     TEST_MAIN_END();

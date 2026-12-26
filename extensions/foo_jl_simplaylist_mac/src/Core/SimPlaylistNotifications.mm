@@ -17,6 +17,7 @@ NSString *const SimPlaylistArtChangedNotification = @"SimPlaylistArtChanged";
 NSString *const SimPlaylistArtChangedKey = @"key";
 NSString *const SimPlaylistBrowsingChangedNotification = @"SimPlaylistBrowsingChanged";
 NSString *const SimPlaylistBrowserKindChangedNotification = @"SimPlaylistBrowserKindChanged";
+NSString *const SimPlaylistBrowserWentBackNotification = @"SimPlaylistBrowserWentBack";
 NSString *const SimPlaylistViewRevealedNotification = @"SimPlaylistViewRevealed";
 NSString *const SimPlaylistShellSwitchedNotification = @"SimPlaylistShellSwitched";
 NSString *const SimPlaylistShellSwitchRestartFailedKey = @"restartFailed";
@@ -38,6 +39,7 @@ const Name kNames[] = {
     {Notice::Kind::Art, SimPlaylistArtChangedNotification},
     {Notice::Kind::Browsing, SimPlaylistBrowsingChangedNotification},
     {Notice::Kind::BrowserKind, SimPlaylistBrowserKindChangedNotification},
+    {Notice::Kind::BrowserBack, SimPlaylistBrowserWentBackNotification},
 };
 
 Notice::Columns columnsOf(NSNotification *notification) {

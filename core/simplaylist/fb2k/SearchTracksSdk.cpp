@@ -13,6 +13,24 @@ std::shared_ptr<const SearchTracks> HandleTracks::kept() const {
     return std::make_shared<HandleTracks>(std::make_shared<const metadb_handle_list>(m_tracks));
 }
 
+std::shared_ptr<const SearchTracks> HandleTracks::withoutGaps(size_t &place) const {
+    const size_t count = m_tracks.get_count();
+    size_t first = 0;
+    while (first < count && m_tracks[first].is_valid()) first++;
+    if (first == count) return nullptr;
+    auto there = std::make_shared<metadb_handle_list>();
+    size_t goneBefore = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (m_tracks[i].is_valid()) {
+            there->add_item(m_tracks[i]);
+        } else if (i < place) {
+            goneBefore++;
+        }
+    }
+    place -= goneBefore;
+    return std::make_shared<HandleTracks>(std::shared_ptr<const metadb_handle_list>(std::move(there)));
+}
+
 metadb_handle_list_cref foundHandles(const SearchTracks &tracks) { return dynamic_cast<const HandleTracks &>(tracks).list(); }
 
 TrackHandle heldTrack(metadb_handle *track) {

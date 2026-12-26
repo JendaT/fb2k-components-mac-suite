@@ -72,6 +72,7 @@ void PanelController::run(PanelCommand c) {
         case PanelCommand::Undo: undo(); break;
         case PanelCommand::Redo: runGuarded("Undo/redo", [&] { m_commands->redoPanelPlaylist(); }); break;
         case PanelCommand::Cut:
+            flush();   // before the copy, so that it has the tracks that go
             if (!can(PanelCommand::Cut)) break;
             [[fallthrough]];
         case PanelCommand::Copy:
@@ -123,6 +124,8 @@ metadb_handle_list PanelController::selectedTracks() const { return open() ? tra
 GUID PanelController::selectionType() const { return contextmenu_item::caller_active_playlist_selection; }
 
 void PanelController::removeSelection() {
+    // An edit still waiting for its flush has moved the tracks: the flush brings the selection in line first.
+    flush();
     m_commands->remove([panel = weak_from_this()] {
         const auto self = panel.lock();
         return self && self->open() ? self->m_selection.selected() : IndexSet();

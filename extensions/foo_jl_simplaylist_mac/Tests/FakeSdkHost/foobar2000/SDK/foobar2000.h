@@ -143,6 +143,10 @@ public:
     T &operator[](size_t i) { return m_items[i]; }
     T get_item(size_t i) const { return m_items[i]; }
     void remove_all() { m_items.clear(); }
+    void sort_by_pointer_remove_duplicates() {   // metadb_handle_list's
+        std::sort(m_items.begin(), m_items.end(), [](const T &a, const T &b) { return std::less<>()(a.get_ptr(), b.get_ptr()); });
+        m_items.erase(std::unique(m_items.begin(), m_items.end(), [](const T &a, const T &b) { return a.get_ptr() == b.get_ptr(); }), m_items.end());
+    }
 
 private:
     std::vector<T> m_items;

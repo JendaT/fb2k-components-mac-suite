@@ -31,7 +31,7 @@
 // UI/SimPlaylistPrefsPage lays the page out, SDK-free, from core's rows; the core says what each stores and whom it tells
 // (core/simplaylist/PrefsPages.h) and edits the patterns (PrefsEditors.h). This controller connects them. Opening the page
 // writes nothing (P9-D8).
-@interface SimPlaylistPreferencesController () <NSTextFieldDelegate, SimPlaylistPrefsPageActions>
+@interface SimPlaylistPreferencesController () <NSTextFieldDelegate, NSMenuDelegate, SimPlaylistPrefsPageActions>
 @property (nonatomic, strong) SimPlaylistPrefsControls *controls;
 @end
 
@@ -107,6 +107,7 @@ static std::string shellDateText(int64_t seconds) {
     c.headerPatternField.delegate = self;
     c.subgroupPatternField.delegate = self;
     c.groupPatternField.delegate = self;
+    c.layoutLinePlaylistPopup.menu.delegate = self;  // -menuNeedsUpdate:
     __weak SimPlaylistPreferencesController *weakSelf = self;
     _editor = PresetEditor::make(presetStore(), simplaylist::hostExecutor(), {
         .preview = [](std::string_view pattern) { return patternPreview(pattern); },
@@ -180,6 +181,19 @@ static std::string shellDateText(int64_t seconds) {
     }
     if (found.active) [popup selectItemAtIndex:(NSInteger)*found.active];
     _controls.layoutLineCopyButton.enabled = !_linePlaylists.empty();
+}
+
+// Playlists come, go and are renamed while the page is open: read again as the pop-up opens, the chosen one kept while it is
+// there.
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+    NSPopUpButton *popup = _controls.layoutLinePlaylistPopup;
+    if (menu != popup.menu) return;
+    const NSInteger item = popup.indexOfSelectedItem;
+    const std::string chosen = item >= 0 && item < (NSInteger)_linePlaylists.size() ? _linePlaylists[(std::size_t)item].line : "";
+    [self reloadLayoutLinePlaylists];
+    for (std::size_t i = 0; i < _linePlaylists.size(); i++) {
+        if (_linePlaylists[i].line == chosen) [popup selectItemAtIndex:(NSInteger)i];   // the line has the playlist's GUID
+    }
 }
 
 // The selected playlist's layout line on the general pasteboard, as plain text.

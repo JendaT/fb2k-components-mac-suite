@@ -585,12 +585,13 @@ void SdkPlaylists::importPaths(const PlaylistRef &ref, std::optional<size_t> at,
     startTrackImport(ref, at, std::move(sources), false, m_services.nameOrder);
 }
 
-void SdkPlaylists::executeDefaultAction(const PlaylistRef &ref, size_t item) {
+bool SdkPlaylists::executeDefaultAction(const PlaylistRef &ref, size_t item) {
     const t_size index = indexOf(ref);
-    if (index == SIZE_MAX) return;
+    if (index == SIZE_MAX) return false;
     auto pm = playlist_manager::get();
-    if (item >= pm->playlist_get_item_count(index)) return;
+    if (item >= pm->playlist_get_item_count(index)) return false;
     playDefault(index, item);
+    return true;
 }
 
 void SdkPlaylists::playDefault(t_size index, size_t item) {

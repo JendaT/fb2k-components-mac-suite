@@ -56,6 +56,10 @@
 //                       change, and once after a launch's first one. The search strip
 //                       lights the icon of the kind's style; the Browser's panels go by
 //                       their own flush.
+//    BrowserWentBack  — Back put an earlier screen into the Browser playlist (S52).
+//                       Posted on main by core's BrowsingVerbs, after the write and
+//                       the selection. A jl_search element drops its running Show
+//                       and takes the screen's own up again.
 //    ViewRevealed     — a panel's view can be seen where it couldn't: a hidden
 //                       ancestor shown again (a shell page selected, which only
 //                       toggles hidden) or the view put back into a window (a tab
@@ -90,6 +94,7 @@ extern NSString *const SimPlaylistArtChangedNotification;
 extern NSString *const SimPlaylistArtChangedKey;
 extern NSString *const SimPlaylistBrowsingChangedNotification;
 extern NSString *const SimPlaylistBrowserKindChangedNotification;
+extern NSString *const SimPlaylistBrowserWentBackNotification;
 extern NSString *const SimPlaylistViewRevealedNotification;
 extern NSString *const SimPlaylistShellSwitchedNotification;
 extern NSString *const SimPlaylistShellSwitchRestartFailedKey;

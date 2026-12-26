@@ -50,7 +50,7 @@ public:
     virtual void resizeGroupColumn(double width) = 0;
 };
 
-enum class ListCommand { Undo, Redo, Find, FindNext, FindPrevious };
+enum class ListCommand { Undo, Redo, Find, FindNext, FindPrevious, Back };   // Back: in the Browser (S52)
 
 // What differs from one system to the other. The Mac's.
 struct ListKeys {
@@ -65,7 +65,7 @@ struct ListKeys {
     unsigned resizeColumn = ModMacControl;   // with the wheel
     std::vector<Command> commands = {{ListCommand::Undo, 'z', ModPrimary},     {ListCommand::Redo, 'z', ModPrimary | ModShift},
                                      {ListCommand::Find, 'f', ModPrimary},     {ListCommand::FindNext, 'g', ModPrimary},
-                                     {ListCommand::FindPrevious, 'g', ModPrimary | ModShift}};
+                                     {ListCommand::FindPrevious, 'g', ModPrimary | ModShift}, {ListCommand::Back, '[', ModPrimary}};
 };
 
 // moved: from the press, in the window, so that a scroll in between doesn't count. Less is a click with an unsteady hand.

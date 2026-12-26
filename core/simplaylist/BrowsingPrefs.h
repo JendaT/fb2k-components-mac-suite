@@ -38,8 +38,8 @@ inline constexpr const char *kBrowsingCheckboxTitle =
     "Play from the Browser in a Now Playing playlist (your playlists stay untouched)";
 inline constexpr const char *kBrowsingNote =
     "Adds two playlists, Browser and Now Playing, the first time they're needed. ⌘Z in Now Playing brings back what "
-    "a Play replaced. Turning this off leaves them as ordinary playlists. Other JL components follow this setting once "
-    "they support it.";
+    "a Play replaced. Turning this off leaves them as ordinary playlists; turning it on again uses the same two and "
+    "replaces what is in them. Other JL components follow this setting once they support it.";
 inline constexpr const char *kCopyBrowserLineTitle = "Copy Browser Panel Line";
 inline constexpr const char *kCopyNowPlayingLineTitle = "Copy Now Playing Panel Line";
 inline constexpr const char *kCopySearchLineTitle = "Copy Search Panel Line";

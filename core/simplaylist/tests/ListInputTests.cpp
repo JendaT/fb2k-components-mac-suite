@@ -273,6 +273,8 @@ void testCommands() {
     CHECK(!input.command(letter("F", ModPrimary | ModShift)), "no other find");
     CHECK(input.command(letter("g", ModPrimary)) == ListCommand::FindNext, "next");
     CHECK(input.command(letter("G", ModPrimary | ModShift)) == ListCommand::FindPrevious, "previous");
+    CHECK(input.command(letter("[", ModPrimary)) == ListCommand::Back, "back");
+    CHECK(!input.command(letter("[")) && !input.command(letter("[", ModPrimary | ModShift)), "no other back");
     CHECK(!input.command(letter("z")) && !input.command(letter("z", ModPrimary | ModAlt)) && !input.command(letter("x", ModPrimary)), "none");
     CHECK(!input.command({.key = Key::Return, .modifiers = ModPrimary}) && !input.command({.key = Key::Tab, .text = "z", .modifiers = ModPrimary}),
           "no letter");

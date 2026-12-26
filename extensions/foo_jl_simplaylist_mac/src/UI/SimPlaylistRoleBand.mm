@@ -12,7 +12,7 @@
 
 using jl::cg;
 
-// The column header's background, its top highlight and its bottom line, then the text from the left, up to the button.
+// The column header's background, its top highlight and its bottom line, then the text, between the buttons.
 void SimPlaylistDrawBand(const jl::simplaylist::RoleBandPlan &plan, NSRect bounds, fb2k_ui::AccentMode accent, BOOL glass) {
     NSColor *background = glass ? fb2k_ui::headerBackgroundColorForGlass(accent) : fb2k_ui::headerBackgroundColor(accent);
     if (background) {

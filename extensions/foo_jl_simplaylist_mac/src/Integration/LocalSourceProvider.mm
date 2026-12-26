@@ -45,6 +45,7 @@ public:
 
 class Surroundings final : public LocalSurroundings {
 public:
+    bool browsingOn() override { return simplaylist::browsingOn(); }
     std::optional<size_t> rolePlaylist(simplaylist::PanelRole role) override { return simplaylist::findRole(role); }
     bool isRolePlaylist(size_t playlist) override {
         return simplaylist::playlistRoleOfIndex(playlist) != simplaylist::PlaylistRole::None;

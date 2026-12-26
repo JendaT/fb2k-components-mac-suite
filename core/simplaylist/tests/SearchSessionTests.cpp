@@ -419,7 +419,10 @@ void testEnterTarget() {
     s.moveMark(+1);
     CHECK(s.marked() == kTidal, "down to TIDAL");
     CHECK(s.line(kTidal, 0).marked && !s.line(kLocal, 0).marked, "only TIDAL's line is marked");
+    CHECK(!s.hidden(kTidal), "not hidden before hide()");
     s.hide(kTidal);
+    CHECK(s.hidden(kTidal) && !s.hidden(kLocal), "hidden says which source hide() took");
+    CHECK(s.hidden(s.sourceCount()), "a source out of range reads hidden");
     CHECK(s.marked() == kLocal, "a hidden mark falls to the first visible source");
     CHECK(!s.line(kTidal, 0).visible, "a hidden line");
     s.moveMark(+1);
