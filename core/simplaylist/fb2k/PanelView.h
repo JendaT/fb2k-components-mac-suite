@@ -210,6 +210,7 @@ struct PanelInput {
     virtual std::string_view rowGlyph(std::int64_t track) const = 0;   // a decoration's
     virtual std::vector<HeadingRun> heading(std::int64_t group, std::int64_t subgroup, bool caption) const = 0;   // subgroup -1: the album's. caption: the one under a cover; Grid's is in the album's face, with its duration on a line of its own
     virtual art::ArtPicturePtr cover(std::int64_t track) const = 0;   // by the first track of its group; null: the placeholder. The platform's own (ArtPictures), album colours in it. One that arrives redraws the list
+    virtual bool coverComes(std::int64_t track) const = 0;   // with no cover yet: one is on its way. The Mac draws its placeholder as it draws a cover, sheen and all
     virtual HeaderPlan headerPlan(Size size, const Rect& dirty) const = 0;
     virtual BandButton bandButton() const = 0;
     virtual RoleBandPlan bandPlan(Size size, std::optional<Rect> button) const = 0;   // button: where the window has put it (roleBandButton)

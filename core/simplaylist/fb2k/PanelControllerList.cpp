@@ -431,6 +431,7 @@ std::string_view PanelController::rowText(std::int64_t track, int place) const {
 std::string_view PanelController::rowGlyph(std::int64_t track) const { return m_source ? m_source->glyph(track) : std::string_view(); }
 
 art::ArtPicturePtr PanelController::cover(std::int64_t track) const { return m_covers ? m_covers->shown(track).picture : nullptr; }
+bool PanelController::coverComes(std::int64_t track) const { return m_covers && m_covers->shown(track).placeholder; }
 
 PanelLook PanelController::look() const {
     return {panelBackground(m_settings.glass, m_params, open() && m_view->reducesTransparency()),

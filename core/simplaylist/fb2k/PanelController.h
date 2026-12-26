@@ -80,6 +80,7 @@ public:
     std::string_view rowGlyph(std::int64_t track) const override;
     std::vector<HeadingRun> heading(std::int64_t group, std::int64_t subgroup, bool caption) const override;
     art::ArtPicturePtr cover(std::int64_t track) const override;
+    bool coverComes(std::int64_t track) const override;
     HeaderPlan headerPlan(Size size, const Rect &dirty) const override;
     BandButton bandButton() const override { return m_bandButton; }
     RoleBandPlan bandPlan(Size size, std::optional<Rect> button) const override;

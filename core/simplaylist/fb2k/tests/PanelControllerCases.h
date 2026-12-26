@@ -448,7 +448,7 @@ TEST(headings_covers_and_texts_are_what_the_plan_names) {
         for (const HeadingRun &run : window.input->heading(row.heading->group, row.heading->subgroup, false)) said += run.text + "|";
     }
     CHECK_EQ(said, std::string("A 0|A 1|A 2|"));
-    CHECK(window.input->cover(0) == nullptr);
+    CHECK(window.input->cover(0) == nullptr && window.input->coverComes(0));
     CHECK_EQ(rig.covers.wanted.size(), size_t(3));
     rig.covers.in[rig.covers.wanted[0]] = std::make_shared<Covers::Picture>();
     window.areas.clear();
@@ -458,7 +458,7 @@ TEST(headings_covers_and_texts_are_what_the_plan_names) {
     rig.wait(500);
     CHECK(!window.areas.empty());                             // one that arrives redraws the list
     window.paint();
-    CHECK(window.input->cover(0) != nullptr);
+    CHECK(window.input->cover(0) != nullptr && !window.input->coverComes(0));
     CHECK(window.input->cover(3) == nullptr);
 }
 
@@ -744,6 +744,9 @@ TEST(the_track_menu_has_the_hosts_commands_and_does_what_is_chosen) {
     menuAt(rig, window, PanelPart::List, at(window, 1));
     CHECK(itemOf(window.menuItems, 0x7100) != nullptr);
     CHECK(itemOf(window.menuItems, kStyleChoiceId) != nullptr);
+    CHECK_EQ(window.menu.keys.size(), size_t(1));
+    CHECK_EQ(window.menu.keys[0].id, (int)TrackCommand::ShowInBrowser);
+    CHECK(window.menu.keys[0].key.key == Key::Return && window.menu.keys[0].key.modifiers == ModAlt);
     rig.settle();
     CHECK_EQ(order(0), std::string("0 2 3 4 5 6 7 8"));
 }
@@ -1176,6 +1179,12 @@ TEST(the_style_menu_previews_and_takes_it_back) {
         CHECK(window.count("draw now") >= 1);
         CHECK(other.paint().style == kDisplayStyleList);
         CHECK_EQ(rig.get(simplaylist_config::kDisplayStyle), int64_t(-1));
+        window.menu.highlighted(0);
+        rig.wait(200);
+        CHECK(window.paint().style == kDisplayStyleList);     // a title under the pointer
+        window.menu.highlighted(choiceOf(kDisplayStyleRows));
+        rig.wait(200);
+        CHECK(window.paint().style == kDisplayStyleRows);
         window.menu.submenu(kStyleSubmenuId, false);
     };
     menuAt(rig, window, PanelPart::Header, Point{200, 5});
@@ -1423,7 +1432,8 @@ TEST(a_bound_panel_names_its_playlist) {
     menuAt(rig, window, PanelPart::Band, Point{20, 5});
     CHECK(window.menu.layoutItems);
     CHECK_EQ(window.count("menu 2"), 1);
-    CHECK(!window.menu.items.empty());
+    CHECK_EQ(window.menu.items.size(), size_t(1));
+    CHECK_EQ(window.menu.items[0].title, std::string("SimPlaylist Preferences\xe2\x80\xa6"));
 
     FakeWindow &gone = rig.open({{"jl_bind", "guid:{00000000-0000-0000-0000-0000000000AB}"}});
     CHECK_EQ(gone.input->bandPlan({600, 28}, std::nullopt).text, std::string("Playlist not found"));

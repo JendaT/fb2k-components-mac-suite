@@ -14,6 +14,7 @@
 #include "simplaylist/DragPlan.h"
 #include "simplaylist/DropPlan.h"
 #include "simplaylist/ListPaintRules.h"
+#include "simplaylist/PreferencesMenu.h"
 #include "simplaylist/TrackMenu.h"
 #include "simplaylist/fb2k/ColumnProviders.h"
 
@@ -152,9 +153,8 @@ void PanelController::leaveForInput(bool focusesList) {
 }
 
 void PanelController::withStyleMenu(PanelMenu &menu, int submenu, std::function<void(int id)> chosen) {
-    menu.highlighted = m_alive.guard([this](int id) {
-        if (const std::optional<std::int64_t> choice = styleChoiceOf(id)) m_styleMenu->highlighted(*choice);
-    });
+    // Anything else under the pointer shows the panel as it is.
+    menu.highlighted = m_alive.guard([this](int id) { m_styleMenu->highlighted(styleChoiceOf(id).value_or(-1)); });
     menu.submenu = m_alive.guard([this, submenu](int id, bool opened) {
         if (id != submenu) return;
         if (opened) {
@@ -199,7 +199,7 @@ void PanelController::menuWanted(PanelPart part, std::optional<Point> at) {
     }
     if (part == PanelPart::Band) {
         PanelMenu menu;
-        menu.items = {{.id = kBandPreferencesId, .title = "Preferences"}};
+        menu.items = {{.id = kBandPreferencesId, .title = kPreferencesMenuText}};
         menu.layoutItems = true;
         menu.chosen = m_alive.guard([this](int id) {
             if (id == kBandPreferencesId) ui_control::get()->show_preferences(m_target.role ? m_parts->behaviorPage : m_parts->mainPage);
@@ -246,6 +246,7 @@ void PanelController::menuWanted(PanelPart part, std::optional<Point> at) {
     if (menu.items.empty()) return;
     menu.host = HostMenu{tracks, selectionType(), (int)TrackCommand::HostCommands,
                          m_alive.guard([this](std::vector<MenuItem> &items) { m_trackMenu->hostCommandsMade(items); })};
+    menu.keys = {{(int)TrackCommand::ShowInBrowser, {.key = Key::Return, .modifiers = ModAlt}}};
     withStyleMenu(menu, (int)TrackCommand::StyleMenu, [this](int id) {
         if (!m_trackMenu->choose(id)) styleChosen(id);
     });
