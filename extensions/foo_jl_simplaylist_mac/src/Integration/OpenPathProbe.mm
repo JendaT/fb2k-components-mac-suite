@@ -9771,10 +9771,12 @@ void rolesStepRestore(RolesRunPtr run) {
     const bool newGuid = restored && run->removedBrowser && *restored != *run->removedBrowser;
     const bool tagKept = restored && routerTag(after - 1) == jl_router::Role::Browser;
     const size_t count = restored ? routerList(after - 1).count : 0;
-    // The router's refresh, a hop after the creation, re-links it and puts the lock on it in one go.
+    // Whoever looks for the Browser first re-links it, as the notes do inside the creation. The lock comes with the router's
+    // refresh, a hop after it.
     rolesWait(run, nowNs(), kRolesHopWaitNs, ^bool {
-        return restored && rolesOwner(jl_router::kOwnerBrowserKey) == restored;
-    }, ^(bool ownerUpdated) {
+        return restored && rolesOwner(jl_router::kOwnerBrowserKey) == restored && rolesOurLockOn(rolesIndex(restored));
+    }, ^(bool) {
+        const bool ownerUpdated = restored && rolesOwner(jl_router::kOwnerBrowserKey) == restored;
         const std::optional<size_t> found = simplaylist::routerProbeInstance().router().find(jl_router::Role::Browser);
         const bool relinked = found && restored && rolesGuidAt(*found) == restored;
         if (relinked) run->browser = restored;
