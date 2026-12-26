@@ -239,7 +239,9 @@ void PanelController::begin() {
     takeSettings(m_settings);
     observe();
     if (m_parts->panels) m_parts->panels->add(shared_from_this());
-    m_shown = m_view->scene().shown();
+    const PanelScene scene = m_view->scene();
+    m_inPlace = scene.inPlace();
+    m_windowActive = scene.windowActive;
 
     m_session->open();
     if (m_target.role) scheduleRoleEnsure();
@@ -412,9 +414,9 @@ void PanelController::takeListSize() {
 
 void PanelController::sceneChanged() {
     if (!open()) return;
-    const bool shown = m_view->scene().shown();
-    if (std::exchange(m_shown, shown) != shown) {
-        if (shown) {
+    const PanelScene scene = m_view->scene();
+    if (std::exchange(m_inPlace, scene.inPlace()) != scene.inPlace()) {
+        if (m_inPlace) {
             m_pill.panelBack();
         } else {
             m_away++;
@@ -423,6 +425,8 @@ void PanelController::sceneChanged() {
             panelWentAway();
         }
     }
+    // What is selected has other colours in the active window.
+    if (std::exchange(m_windowActive, scene.windowActive) != scene.windowActive && !m_selection.selected().empty()) redraw();
     prepareCoversIfOpen();
     updateHeader();
     statusPanelsChanged();

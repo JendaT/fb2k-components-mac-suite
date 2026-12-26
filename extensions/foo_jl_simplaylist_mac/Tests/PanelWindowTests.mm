@@ -53,9 +53,11 @@
 #import "../src/UI/SimPlaylistPanelMenu.h"
 #import "../src/UI/SimPlaylistPanelWindow.h"
 #import "../src/UI/SimPlaylistRoleBand.h"
+#import "../src/UI/SimPlaylistStatusPopover.h"
 #import "../src/UI/SimPlaylistTagField.h"
 #import "../src/UI/SimPlaylistView+Styles.h"
 #include "simplaylist/RowPaintPlan.h"
+#include "simplaylist/fb2k/OwnDrag.h"
 #include "simplaylist/fb2k/PanelController.h"
 #include "simplaylist/fb2k/PanelParts.h"
 
@@ -247,6 +249,26 @@ static void testSizes() {
         before.controller.view.frame = NSMakeRect(0, 0, size.width, size.height);
         after.on().root().frame = NSMakeRect(0, 0, size.width, size.height);
         alike(before, after, "another size");
+    }
+}
+
+static NSView *blurOf(NSView *root) {
+    for (NSView *view in root.subviews) if ([view isKindOfClass:NSVisualEffectView.class]) return view;
+    return nil;
+}
+
+// The blur a panel draws itself lies behind all of it, whatever its size.
+static void testGlass() {
+    addPlaylist("A", 30);
+    storeNumber("glass_background", 1);
+    Panel before;
+    NewPanel after;
+    for (const NSSize size : {NSMakeSize(600, 400), NSMakeSize(900, 700), NSMakeSize(300, 200), NSMakeSize(0, 0), NSMakeSize(600, 400)}) {
+        before.controller.view.frame = after.on().root().frame = NSMakeRect(0, 0, size.width, size.height);
+        NSView *was = blurOf(before.controller.view), *is = blurOf(after.on().root());
+        CHECK(was && is, "each has its blur");
+        CHECK(NSEqualSizes(is.frame.size, size) && NSEqualPoints(is.frame.origin, NSZeroPoint), "as large as the panel");
+        if (size.width > 0) CHECK_STR(jl::str(NSStringFromRect(is.frame)), jl::str(NSStringFromRect(was.frame)), "as before");
     }
 }
 
@@ -589,6 +611,37 @@ static void testDrops() {
     [g_dragBoard releaseGlobally];
 }
 
+// A drag goes on when its panel closes. Its end lets go of the tracks, which must not wait for exit().
+static void testDragOfClosed() {
+    addPlaylist("A", 90);
+    const Method begin = class_getInstanceMethod(NSView.class, @selector(beginDraggingSessionWithItems:event:source:));
+    const Method current = class_getInstanceMethod(NSApplication.class, @selector(currentEvent));
+    const IMP systemBegin = method_setImplementation(begin, imp_implementationWithBlock(^NSDraggingSession *(NSView *, NSArray *, NSEvent *, id) { return nil; }));
+    const IMP systemEvent = method_setImplementation(current, imp_implementationWithBlock(^NSEvent *(NSApplication *) { return g_event; }));
+    SimPlaylistPanelList *list = nil;
+    std::weak_ptr<PanelInput> input;
+    @autoreleasepool {
+        NewPanel panel;
+        list = panel.on().list();
+        input = panel.input;
+        const NSPoint at = *panel.track(2);
+        [list mouseDown:g_event = panel.mouse(NSEventTypeLeftMouseDown, at)];
+        [list mouseDragged:g_event = panel.mouse(NSEventTypeLeftMouseDragged, NSMakePoint(at.x + 20, at.y - 20))];
+        CHECK(list.dragging && jl::simplaylist::ownDrag().capture, "a drag is on");
+    }
+    settle(0.05);
+    CHECK(jl::simplaylist::ownDrag().capture, "it outlives its panel, for another to take");
+    @autoreleasepool {
+        [(id<NSDraggingSource>)list draggingSession:(NSDraggingSession *)(id)NSNull.null endedAtPoint:NSZeroPoint operation:NSDragOperationNone];
+    }
+    settle(0.05);
+    CHECK(!list.dragging && !jl::simplaylist::ownDrag().capture, "and lets go of its tracks as it ends");
+    CHECK(input.expired(), "with the panel");
+    method_setImplementation(begin, systemBegin);
+    method_setImplementation(current, systemEvent);
+    g_event = nil;
+}
+
 // --- The header and the columns ---
 
 static void drag(const NewPanel &p, NSView *view, NSPoint from, NSPoint to) {
@@ -734,6 +787,97 @@ static void testTagField() {
 
 // --- Around the panel ---
 
+static void tellWindow(NSWindow *window, NSNotificationName name) {
+    [NSNotificationCenter.defaultCenter postNotificationName:name object:window];
+    settle(0.05);
+}
+
+// What is selected has other colours in the key window.
+static void testKeyWindow() {
+    addPlaylist("A", 30);
+    static int drawn;
+    const IMP system = class_getMethodImplementation(NSView.class, @selector(setNeedsDisplay:));
+    class_replaceMethod(SimPlaylistPanelList.class, @selector(setNeedsDisplay:), imp_implementationWithBlock(^(NSView *view, BOOL on) {
+        drawn += on;
+        ((void (*)(id, SEL, BOOL))system)(view, @selector(setNeedsDisplay:), on);
+    }), "v@:B");
+    for (const bool selected : {false, true}) {
+        state().playlists[0].selected[2] = selected;
+        Panel before;
+        NewPanel after;
+        for (const bool key : {true, false}) {
+            g_keyWindow = key;
+            g_redraws.clear();
+            drawn = 0;
+            for (NSWindow *window in @[before.window, after.window]) tellWindow(window, key ? NSWindowDidBecomeKeyNotification : NSWindowDidResignKeyNotification);
+            CHECK_EQ(g_redraws.size(), selected ? 1 : 0, "the panel of before draws its selection anew");
+            CHECK_EQ(drawn, (int)g_redraws.size(), "and so does this one");
+            alike(before, after, key ? "in the key window" : "in another window");
+        }
+    }
+}
+
+// A second click on the title of a track in a real file opens its tag. Minimising the window ends nothing.
+static void testMinimised() {
+    addPlaylist("A", 9);
+    const std::string path = state().profile + "/one";
+    fclose(fopen(path.c_str() + strlen("file://"), "w"));
+    fake_host::Track track = state().playlists[0].items[1]->track;
+    track.path = path;
+    fake_host::tags[path] = {{"title", {track.texts.at("%title%")}}};
+    state().playlists[0].items[1] = std::make_shared<metadb_handle>(track);
+    g_keyWindow = true;
+    const auto fieldOf = [](NSView *list) -> SimPlaylistTagField * {
+        for (NSView *view in list.subviews) if ([view isKindOfClass:SimPlaylistTagField.class]) return (SimPlaylistTagField *)view;
+        return nil;
+    };
+    const auto minimise = [](NSWindow *window, bool on) {
+        g_minimised = on;
+        g_keyWindow = !on;
+        tellWindow(window, on ? NSWindowDidResignKeyNotification : NSWindowDidBecomeKeyNotification);
+        tellWindow(window, on ? NSWindowDidMiniaturizeNotification : NSWindowDidDeminiaturizeNotification);
+    };
+    for (const bool now : {false, true}) {
+        printf("  %s\n", now ? "this panel" : "the panel of before");
+        std::unique_ptr<Panel> before;
+        const NewPanel after;   // it says where the title is
+        if (!now) before = std::make_unique<Panel>();
+        NSView *list = now ? (NSView *)after.on().list() : before->view();
+        NSPoint at = NSZeroPoint;
+        for (const auto &row : after.plan().rows) {
+            if (row.index != 1) continue;
+            for (const auto &text : row.texts) {
+                if (text.place == 2) at = [after.on().list() convertPoint:NSMakePoint(text.line.x + 3, text.line.y + text.line.h / 2) toView:nil];
+            }
+        }
+        g_mouse = at;
+        [list.window makeFirstResponder:list];
+        for (int i = 0; i < 2; i++) {
+            [list mouseDown:[NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:at modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+                                           windowNumber:list.window.windowNumber context:nil eventNumber:100 + i clickCount:1 pressure:1]];
+            [list mouseUp:[NSEvent mouseEventWithType:NSEventTypeLeftMouseUp location:at modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime
+                                         windowNumber:list.window.windowNumber context:nil eventNumber:100 + i clickCount:1 pressure:1]];
+            settle(NSEvent.doubleClickInterval + 0.1);
+        }
+        CHECK(waitFor([&] { return fieldOf(list) != nil; }), "the field opens");
+        SimPlaylistTagField *field = fieldOf(list);
+        if (!field) continue;
+        field.currentEditor.string = @"Typed";
+        state().log.clear();
+        minimise(list.window, true);
+        CHECK(fieldOf(list) == field, "it stays in a minimised window");
+        minimise(list.window, false);
+        CHECK(fieldOf(list) == field && [field.currentEditor.string isEqualToString:@"Typed"], "with what is typed");
+        CHECK_EQ(std::ranges::count_if(state().log, [](const std::string &line) { return line.starts_with("write tags"); }), 0, "and nothing is written");
+        NSView *root = now ? after.on().root() : before->controller.view;
+        root.hidden = YES;
+        CHECK(!fieldOf(list), "hidden, the panel gives it up");
+        root.hidden = NO;
+    }
+    g_mouse = NSMakePoint(-1000, -1000);
+    g_keyWindow = false;
+}
+
 static void testBrowser() {
     addPlaylist("A", 60);
     state().numbers["jl.browsing.enabled"] = 1;
@@ -790,11 +934,26 @@ static void testWelcome() {
     alike(before, after, "Skip");
 }
 
+// The list of operations, never on the screen.
+@interface QuietStatusList : SimPlaylistStatusPopover
+@end
+@implementation QuietStatusList {
+    BOOL _up;
+}
+- (BOOL)showRelativeToView:(NSView *)view { return _up = YES; }
+- (BOOL)shown { return _up; }
+- (void)close {
+    if (!std::exchange(_up, NO)) return;
+    [self.delegate statusPopoverDidClose:self];
+}
+@end
+
 struct Providers final : jl::simplaylist::StatusProviders {
+    std::vector<jl::simplaylist::status::Item> all = {{.id = 1, .title = "One"}, {.id = 2, .title = "Two"}};
     std::function<void()> changed;
     size_t find(std::function<void()> tell) override { return changed = std::move(tell), 1; }
     bool line(size_t, jl::simplaylist::status::Line &out) override { return out = {.text = "Copying", .done = 2, .total = 8}, true; }
-    std::vector<jl::simplaylist::status::Item> items(size_t) override { return {{.id = 1, .title = "One"}, {.id = 2, .title = "Two"}}; }
+    std::vector<jl::simplaylist::status::Item> items(size_t) override { return all; }
     void takeBack() override {}
     void forget() override {}
     bool guarded(const char *, const std::function<void()> &body) override { return body(), true; }
@@ -816,6 +975,21 @@ static void testStatus() {
     p.controller.view.frame = NSMakeRect(0, 0, 800, 500);
     settle(0.02);
     CHECK(NSMaxX(pill.frame) > 600, "it follows the corner");
+
+    constexpr int64_t kDay = 24 * 3600 * 1000;
+    const int64_t today = (int64_t)(NSDate.date.timeIntervalSince1970 * 1000);
+    providers->all = {{.id = 1, .title = "Today", .startedMs = today}, {.id = 2, .title = "Before", .startedMs = today - 3 * kDay},
+                      {.id = 3, .title = "Last year", .startedMs = today - 365 * kDay}};
+    QuietStatusList *shown = [[QuietStatusList alloc] init];
+    p.on().setStatusList(shown);
+    CHECK(p.input->pillPressed(), "the pill opens the list");
+    SimPlaylistStatusPopover *before = [[SimPlaylistStatusPopover alloc] init];
+    [before setItems:providers->all];
+    CHECK_EQ(shown.rows.count, before.rows.count, "a row for each");
+    for (NSUInteger i = 0; i < MIN(shown.rows.count, before.rows.count); i++) {
+        CHECK_STR(jl::str(shown.rows[i].time), jl::str(before.rows[i].time), "with the time as before");
+    }
+    CHECK(!p.input->pillPressed(), "and closes it");
     g_status->stopForQuit();
 }
 
@@ -849,8 +1023,8 @@ int main(int argc, char **argv) {
     begin();
     g_art.placeholder = AlbumArtPlaceholder.placeholderImage;
     return runCases(argc, argv,
-                    {{"looks", testLooks}, {"settings", testSettings}, {"sizes", testSizes}, {"bare", testBare}, {"band", testBand},
-                     {"playlists", testPlaylists}, {"closed", testClosed}, {"quit", testQuit}, {"selection", testSelection}, {"hands", testHands}, {"drops", testDrops},
-                     {"columns", testColumns}, {"menus", testMenus}, {"find", testFind}, {"tag field", testTagField}, {"browser", testBrowser}, {"welcome", testWelcome}, {"status", testStatus},
+                    {{"looks", testLooks}, {"settings", testSettings}, {"sizes", testSizes}, {"glass", testGlass}, {"bare", testBare}, {"band", testBand},
+                     {"playlists", testPlaylists}, {"closed", testClosed}, {"quit", testQuit}, {"selection", testSelection}, {"hands", testHands}, {"drops", testDrops}, {"drag of a closed panel", testDragOfClosed},
+                     {"columns", testColumns}, {"menus", testMenus}, {"find", testFind}, {"tag field", testTagField}, {"key window", testKeyWindow}, {"minimised", testMinimised}, {"browser", testBrowser}, {"welcome", testWelcome}, {"status", testStatus},
                      {"scrolling", testScrolling}});
 }

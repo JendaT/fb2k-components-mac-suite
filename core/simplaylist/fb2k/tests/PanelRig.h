@@ -201,6 +201,20 @@ struct Settings final : SettingsStore {
     Presence presence(const std::string &key) override { return held->presence(key); }
 };
 
+// As one with a clock of twelve hours has them, which only the system can know.
+struct ShortTimes final : LocalCalendar {
+    explicit ShortTimes(bool date) : dated(date) {}
+    const bool dated;
+    FixedCalendar at;
+    CivilTime local(WallTime t) const override { return at.local(t); }
+    WallTime startOfDay(Date d) const override { return at.startOfDay(d); }
+    std::string displayDate(WallTime t) const override {
+        const CivilTime time = local(t);
+        const std::string clock = std::to_string(time.hour % 12) + "." + std::to_string(time.minute) + (time.hour < 12 ? " am" : " pm");
+        return dated ? at.displayDate(t) + ", " + clock : clock;
+    }
+};
+
 struct LogLines final : Log {
     Lines lines;
     void line(std::string_view text) override { lines.emplace_back(text); }
@@ -261,6 +275,8 @@ struct Rig {
     Rig() {
         parts->services.clock = clock;
         parts->services.calendar = std::make_shared<FixedCalendar>();
+        parts->times = std::make_shared<ShortTimes>(false);
+        parts->datedTimes = std::make_shared<ShortTimes>(true);
         parts->services.executor = executor;
         parts->services.settings = settings;
         parts->services.log = lines;

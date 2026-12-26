@@ -7,6 +7,7 @@
 #include "PanelControllerSides.h"
 
 #include "DragTracks.h"
+#include "OwnDrag.h"
 #include "SDKGuard.h"
 #include "TrackImport.h"
 #include "common/DragEntities.h"
@@ -24,16 +25,6 @@ namespace {
 
 constexpr int kBandPreferencesId = 1;
 constexpr int kEntitiesVersion = 1;
-
-// The drag that is going on from one of this process's panels, for whichever of them it is dropped on.
-struct OwnDrag {
-    std::optional<DragCapture> capture;
-    bool fromBrowser = false;   // which gives up no track to a move
-};
-OwnDrag &ownDrag() {
-    static OwnDrag &drag = *new OwnDrag();   // never destroyed: tracks must not be let go of at exit
-    return drag;
-}
 
 std::string newDragId() {
     const GUID id = pfc::createGUID();

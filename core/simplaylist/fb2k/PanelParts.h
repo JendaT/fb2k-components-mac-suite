@@ -31,7 +31,9 @@ JL_COMPONENT_BEGIN(simplaylist)
 
 // Null, or an empty function, is a part that this foobar2000 or this test does without, but for those marked "always".
 struct PanelParts {
-    Services services;               // always: clock, calendar, executor and settings. Of the rest: log
+    Services services;               // always: clock, calendar, executor and settings. Of the rest: log. The calendar's displayDate isn't asked
+    // always: for the status list. Their displayDate is the user's short time, and the short date with it.
+    std::shared_ptr<const LocalCalendar> times, datedTimes;
     ListKeys keys;
     unsigned copiesDrop = ModAlt;    // held while tracks are dropped: they are copied, not moved
     QuitGate *closing = nullptr;     // always. The process's

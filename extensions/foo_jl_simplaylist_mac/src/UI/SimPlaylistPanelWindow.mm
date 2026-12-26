@@ -201,6 +201,7 @@ SimPlaylistPanelPart *PanelWindow::part(PanelPart part) const {
 // MARK: - The system's side
 
 void PanelWindow::sizesMayHaveChanged() {
+    if (m_blur && !NSEqualRects(m_blur.frame, m_root.bounds)) m_blur.frame = m_root.bounds;
     if (!m_open || m_placing) return;
     const Sizes now = sizes();
     if (std::exchange(m_told, now) != now) m_input->resized();
@@ -429,7 +430,6 @@ void PanelWindow::lookChanged() {
         [m_blur removeFromSuperview];
         m_blur = nil;
     }
-    if (m_blur) m_blur.frame = m_root.bounds;
     for (const PanelPart part : {PanelPart::List, PanelPart::Header, PanelPart::Band, PanelPart::StatusPill}) redraw(part);
 }
 

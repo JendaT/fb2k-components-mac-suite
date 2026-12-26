@@ -300,11 +300,18 @@ inline size_t addPlaylist(const std::string &name, size_t tracks, size_t album =
 
 }  // namespace panel_fixture
 
+namespace panel_fixture {
+inline bool g_minimised = false, g_keyWindow = false;   // of every window
+inline NSPoint g_mouse = NSMakePoint(-1000, -1000);     // in every window
+}
 // Never ordered in, and says it is shown.
 @interface QuietWindow : NSWindow
 @end
 @implementation QuietWindow
-- (BOOL)isVisible { return YES; }
+- (BOOL)isVisible { return !panel_fixture::g_minimised; }
+- (BOOL)isMiniaturized { return panel_fixture::g_minimised; }
+- (BOOL)isKeyWindow { return panel_fixture::g_keyWindow; }
+- (NSPoint)mouseLocationOutsideOfEventStream { return panel_fixture::g_mouse; }
 - (BOOL)canBecomeKeyWindow { return YES; }
 @end
 // The component's objects call this one: a beep is counted, and none sounds.

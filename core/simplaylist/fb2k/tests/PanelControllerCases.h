@@ -14,6 +14,7 @@
 #include "simplaylist/ColumnMenu.h"
 #include "simplaylist/StyleMenu.h"
 #include "simplaylist/TrackMenu.h"
+#include "simplaylist/fb2k/OwnDrag.h"
 
 namespace world {
 namespace {
@@ -412,6 +413,27 @@ TEST(the_first_paint_gives_the_panel_its_place_among_the_others) {
     window.input->firstDrawn();
     rig.settle();
     CHECK(rig.flow.counts().looked);
+}
+
+TEST(what_is_selected_is_drawn_anew_as_the_window_becomes_active_or_not) {
+    reset();
+    addAlbums("A", 9);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    const auto drawn = [&](bool active) {
+        window.areas.clear();
+        window.seen.windowActive = active;
+        window.input->sceneChanged();
+        return window.areas.size();
+    };
+    CHECK_EQ(drawn(false), size_t(0));                        // nothing is selected
+    CHECK_EQ(drawn(true), size_t(0));
+    click(rig, window, at(window, 2));
+    CHECK_EQ(drawn(true), size_t(0));
+    CHECK_EQ(drawn(false), size_t(1));
+    if (!window.areas.empty()) CHECK(window.areas[0].w == 0 && window.areas[0].h == 0);   // all of it
+    CHECK_EQ(drawn(false), size_t(0));
+    CHECK_EQ(drawn(true), size_t(1));
 }
 
 TEST(a_theme_measures_everything_anew) {
@@ -1783,6 +1805,48 @@ TEST(a_field_left_as_the_panel_hides_saves_nothing) {
     CHECK_EQ(writes(), size_t(0));
 }
 
+TEST(a_minimised_window_keeps_the_field_and_what_is_typed) {
+    for (const bool wholeApp : {false, true}) {               // or every window of the program is hidden
+        reset();
+        addAlbums("A", 9);
+        Editing rig;
+        FakeWindow &window = rig.opened();
+        window.typed = "Better";
+        const PanelScene shown = window.seen;
+        window.seen.windowActive = false;
+        window.seen.windowMinimised = !wholeApp;
+        window.seen.windowShown = !wholeApp;
+        window.input->sceneChanged();
+        rig.settle();
+        CHECK(window.field.has_value());
+        window.seen = shown;
+        window.input->sceneChanged();
+        rig.settle();
+        CHECK(window.field.has_value());
+        CHECK_EQ(writes(), size_t(0));
+        if (!window.field) continue;
+        window.endField(TagFieldEnd::Return);
+        CHECK_EQ(writes(), size_t(1));
+        if (writes() == 1) CHECK(written("TITLE") == std::vector<std::string>{"Better"});
+    }
+}
+
+TEST(a_field_in_a_panel_that_hides_or_leaves_its_window_goes) {
+    for (const bool hides : {false, true}) {
+        reset();
+        addAlbums("A", 9);
+        Editing rig;
+        FakeWindow &window = rig.opened();
+        window.typed = "Better";
+        if (hides) window.seen.hidden = true;
+        else window.seen = {};
+        window.input->sceneChanged();
+        CHECK(!window.field.has_value());
+        rig.settle();
+        CHECK_EQ(writes(), size_t(0));
+    }
+}
+
 TEST(a_tag_read_too_late_opens_no_field) {
     for (const int change : {0, 1, 2}) {                      // none, one before the read's answer, one that the answer finds waiting
         reset();
@@ -1936,7 +2000,19 @@ TEST(the_list_says_there_is_nothing_and_shows_times) {
     rig.drawn(window);
     window.input->pillPressed();
     CHECK_EQ(window.rows.size(), size_t(1));
-    if (!window.rows.empty()) CHECK_EQ(window.rows[0].time, std::string("Done 03:00"));
+    if (!window.rows.empty()) CHECK_EQ(window.rows[0].time, std::string("Done 3.0 am"));
+    constexpr int64_t kDay = 24 * 3600 * 1000;
+    const std::string today = rig.parts->services.calendar->displayDate(rig.clock->wall());
+    for (const int64_t days : {-3, 1}) {                      // each beside one of today, which has no date
+        rig.statuses.all[0].endedMs += days * kDay;
+        window.input->pillPressed();
+        window.input->pillPressed();
+        if (window.rows.empty()) continue;
+        const std::string &time = window.rows[0].time;
+        CHECK(time.starts_with("Done ") && time.ends_with(", 3.0 am") && time.find(today) == std::string::npos);
+        CHECK_EQ(time.size(), std::string("Done 2001-01-01, 3.0 am").size());
+        rig.statuses.all[0].endedMs -= days * kDay;
+    }
     window.input->pillPressed();
     rig.statuses.all.clear();
     window.input->pillPressed();
@@ -2155,6 +2231,35 @@ TEST(what_a_move_does_is_asked_anew_for_another_playlist_and_drag) {
     rig.router.browser = 0;                                   // and is another playlist as it comes back
     CHECK(window.input->dragOver(drop, to, false) == DropEffect::Move);
     source.input->dragEnded(DropEffect::None);
+}
+
+TEST(a_panel_that_closes_during_its_drag_still_gives_the_tracks) {
+    for (const bool quits : {false, true}) {                  // before the drag has ended
+        reset();
+        browserLists();
+        Rig rig;
+        withBrowser(rig);
+        FakeWindow &window = rig.open(), &source = rig.open({{"jl_bind", "role:nowplaying"}});
+        const Point from = at(source, 1), to = at(window, 7);
+        source.input->pressed(PanelPart::List, pointer(from));
+        source.input->dragged(PanelPart::List, pointer({from.x + 20, from.y + 20}));
+        CHECK(source.dragged.has_value());
+        source.dragged.reset();
+        source.end();
+        FakeDrop drop;
+        drop.own = drop.entitiesIn = true;
+        CHECK(window.input->dragOver(drop, to, false) == DropEffect::Move);
+        window.input->dragLeft();
+        if (quits) {
+            window.end();
+            CHECK(ownDrag().capture.has_value());
+            rig.callbacks->quit();
+        } else {
+            source.input->dragEnded(DropEffect::None);
+            CHECK(window.input->dragOver(drop, to, false) == DropEffect::Copy);   // as any other of its kind
+        }
+        CHECK(!ownDrag().capture.has_value());
+    }
 }
 
 TEST(a_copy_is_not_a_drag_that_is_on) {

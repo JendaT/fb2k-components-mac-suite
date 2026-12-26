@@ -39,6 +39,9 @@ struct PanelScene {
     bool hasArea = false;                                          // not wholly cut off by what it lies in
     bool shown() const { return inWindow && windowShown && !windowMinimised && !hidden; }   // Windows calls a minimised window visible, the Mac doesn't
     bool onScreen() const { return shown() && hasArea; }
+    // Its place in the layout can be seen. What the user has begun there, a tag field or an open list, ends when this does,
+    // and not with a window that is only minimised or hidden with its program.
+    bool inPlace() const { return inWindow && !hidden; }
 };
 // How the panel is dressed, for the window to paint by.
 struct PanelLook { PanelBackground background; ui::AccentMode accent = ui::AccentMode::None; ui::SizeVariant headerSize = ui::SizeVariant::Normal; };
@@ -187,7 +190,7 @@ struct PanelInput {
     // panelSize(), listSize() or overlayBars() isn't what it was at the last call, or at opened(). Only then: the controller
     // places things in here, which may bring one more call inside.
     virtual void resized() = 0;
-    virtual void sceneChanged() = 0;                               // or that of the window it is in
+    virtual void sceneChanged() = 0;                               // or that of the window it is in: also as that becomes the active one or no longer is
     virtual void focusChanged(bool focused) = 0;                   // the list's: takes and gives back the host's selection holder
     virtual void themeChanged() = 0;                               // fonts too: every measured thing is stale. Also reducesTransparency()
     // Saves, then lets go of tracks, lists and streams, also if saving throws: EventPanel's saveForQuit and stopForQuit
@@ -252,7 +255,7 @@ struct PanelInput {
     virtual DropEffect dragOver(PanelDrop& drop, Point at, bool copy) = 0;   // sets the drop mark
     virtual void dragLeft() = 0;
     virtual bool dropped(PanelDrop& drop, Point at, bool copy) = 0;   // returns quickly; the source is blocked. False: not taken
-    virtual void dragEnded(DropEffect effect) = 0;                 // of our own drag; Move is never reported by another program
+    virtual void dragEnded(DropEffect effect) = 0;                 // of our own drag, also after closed() if the panel went meanwhile; Move is never reported by another program
 
     // Fields and the status list
     virtual void tagFieldEnded(TagFieldEnd how) = 0;               // the field stays until closeTagField(): after Return a tag that can't be saved leaves it open

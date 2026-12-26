@@ -6,15 +6,7 @@
 
 #include "PanelControllerSides.h"
 
-#include "common/Numbers.h"
-
 JL_COMPONENT_BEGIN(simplaylist)
-
-namespace {
-
-std::string twoDigits(int value) { return (value < 10 ? "0" : "") + std::to_string(value); }
-
-}  // namespace
 
 status::PanelFacts PanelController::statusFacts(const std::optional<PlaylistRef> &active) const {
     status::PanelFacts facts;
@@ -65,7 +57,7 @@ status::PillPlan PanelController::pillPlan(Size size) const {
 }
 
 void PanelController::openStatusList() {
-    if (m_listOpen || m_pill.hidden() || !m_shown || !m_parts->status) return;
+    if (m_listOpen || m_pill.hidden() || !m_inPlace || !m_parts->status) return;
     m_listOpen = true;
     m_statusItems.clear();
     m_parts->status->pillWillOpen(m_drawOrder);   // brings setStatusItems()
@@ -89,9 +81,8 @@ void PanelController::setStatusItems(const std::vector<status::Item> &items) {
     const WallTime today = m_parts->services.clock->wall();
     m_view->showStatusList(status::listRows(items, [&](std::int64_t ms) {
         const WallTime at{std::chrono::duration_cast<WallTime::duration>(Millis(ms))};
-        const CivilTime time = calendar.local(at);
-        const std::string clock = twoDigits(time.hour) + ":" + twoDigits(time.minute);
-        return time.date == calendar.local(today).date ? clock : calendar.displayDate(at) + " " + clock;
+        const bool isToday = calendar.local(at).date == calendar.local(today).date;
+        return (isToday ? m_parts->times : m_parts->datedTimes)->displayDate(at);
     }));
 }
 

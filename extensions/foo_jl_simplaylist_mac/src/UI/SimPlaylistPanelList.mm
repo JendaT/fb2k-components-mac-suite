@@ -105,6 +105,7 @@ PanelPointer pointerOf(NSEvent *event, NSView *view, jl::Point at) {
     NSInteger _focusingPress;   // the press that gave it the focus, -1 for none
     NSTrackingArea *_area;
     SimPlaylistDragReads *_promises;   // of the drag, if it promised files
+    std::shared_ptr<PanelInput> _dragInput;   // whom the drag's end is told, also once the panel has gone
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -364,6 +365,7 @@ PanelPointer pointerOf(NSEvent *event, NSView *view, jl::Point at) {
     };
     _promises = source.promised ? source.reads : nil;
     _dragging = YES;
+    _dragInput = _input;
     NSDraggingSession *session = [self beginDraggingSessionWithItems:@[item] event:event source:self];
     // Finder takes the files from here when there are several.
     if (source.fileWriters.count > 1) [session.draggingPasteboard writeObjects:source.fileWriters];
@@ -382,7 +384,7 @@ PanelPointer pointerOf(NSEvent *event, NSView *view, jl::Point at) {
         _promises = nil;
         simplaylist::retractDragPromises(session, point, operation, reads);
     }
-    if (const std::shared_ptr<PanelInput> input = _input) input->dragEnded(effectOf(operation));
+    if (const std::shared_ptr<PanelInput> input = std::exchange(_dragInput, nullptr)) input->dragEnded(effectOf(operation));
 }
 
 #pragma mark Drops

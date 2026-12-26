@@ -528,7 +528,8 @@ private:
     status::PillModel m_pill;
     std::optional<Rect> m_pillFrame;
     std::vector<status::Item> m_statusItems;
-    bool m_listOpen = false, m_shown = false;
+    bool m_listOpen = false;
+    bool m_inPlace = false, m_windowActive = false;   // the scene's, as it was last
     status::PanelId m_drawOrder = status::kNoPanel;
 
     TimerToken m_focusRing;

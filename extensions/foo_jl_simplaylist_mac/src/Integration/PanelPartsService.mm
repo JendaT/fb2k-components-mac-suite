@@ -63,6 +63,8 @@ std::shared_ptr<const jl::simplaylist::PanelParts> panelParts() {
     static const auto *const parts = [] {
         auto made = std::make_shared<jl::simplaylist::PanelParts>();
         made->services = services();
+        made->times = jl::makeCalendar({jl::DateStyle::None, jl::DateStyle::Short});
+        made->datedTimes = jl::makeCalendar({jl::DateStyle::Short, jl::DateStyle::Short});
         made->closing = &hostQuitGate();
         made->notices = &simplaylistNotices();
         made->columns = &columnStore();
