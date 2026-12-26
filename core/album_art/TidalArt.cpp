@@ -133,31 +133,17 @@ bool TidalArt::configured() const {
     return !c.clientId.empty() && !c.clientSecret.empty();
 }
 
-void TidalArt::search(const TrackInfo& track, Done done) {
-    renew();
+void TidalArt::begin(const TrackInfo& track) {
     if (!configured()) {
-        done({}, SourceError{ArtworkError::ApiError, "TIDAL credentials not configured"});
+        end(SourceError{ArtworkError::ApiError, "TIDAL credentials not configured"});
         return;
     }
     if (!track.searchable()) {
-        done({}, missingNames());
+        end(missingNames());
         return;
     }
-    obtainToken([this, self = shared_from_this(), track, done = std::move(done)](const std::string& token, const std::optional<SourceError>& error) {
-        if (cancelled()) return;
-        if (token.empty()) done({}, error);
-        else searchAlbums(track, token, done);
-    });
-}
-
-void TidalArt::cancel() {
-    HttpSource::cancel();
-    tokenRequest_.cancel();
-}
-
-void TidalArt::obtainToken(TokenDone done) {
-    if (!token_.empty() && expiresAt_ - unixSeconds(clock_->wall()) > kExpiryMargin) {
-        executor_->postMain([this, self = shared_from_this(), done = std::move(done)] { done(std::string(token_), std::nullopt); });
+    if (!token_->text.empty() && token_->expiresAt - unixSeconds(clock_->wall()) > kExpiryMargin) {
+        searchAlbums(track, token_->text);
         return;
     }
     const TidalCredentials c = credentials_();
@@ -169,52 +155,45 @@ void TidalArt::obtainToken(TokenDone done) {
     request.headers = {{"Content-Type", "application/x-www-form-urlencoded"},
                        {"Authorization", "Basic " + base64({reinterpret_cast<const std::uint8_t*>(pair.data()), pair.size()})}};
     request.body.assign(body.begin(), body.end());
-    send(std::move(request), tokenRequest_, [this, done = std::move(done)](const SourceReply& reply) {
-        if (reply.error) {
-            done({}, reply.error);
-            return;
-        }
-        if (reply.status != 200) {
-            done({}, SourceError{ArtworkError::ApiError, "TIDAL auth error: " + std::to_string(reply.status)});
+    ask(std::move(request), [this, track](const SourceReply& reply) {
+        if (auto error = failureOf(reply, "TIDAL auth")) {
+            end(std::move(error));
             return;
         }
         const auto token = tidalToken(reply.text());
         if (!token) {
-            done({}, SourceError{ArtworkError::ApiError, "TIDAL auth: invalid token response"});
+            end(SourceError{ArtworkError::ApiError, "TIDAL auth: invalid token response"});
             return;
         }
-        token_ = token->text;
-        expiresAt_ = unixSeconds(clock_->wall()) + token->expiresIn;
-        done(token->text, std::nullopt);
+        *token_ = {token->text, unixSeconds(clock_->wall()) + token->expiresIn};
+        searchAlbums(track, token->text);
     });
 }
 
-void TidalArt::searchAlbums(const TrackInfo& track, const std::string& token, Done done) {
-    send(apiRequest(tidalSearchUrl(track, country()), token), [this, token, done = std::move(done)](const SourceReply& reply) {
-        if (const auto error = failure(reply)) {
-            done({}, error);
-            return;
-        }
+void TidalArt::searchAlbums(const TrackInfo& track, const std::string& token) {
+    ask(apiRequest(tidalSearchUrl(track, country()), token), [this, token](const SourceReply& reply) {
+        if (failed(reply)) return;
         const std::vector<std::string> ids = tidalAlbumIds(reply.text());
-        if (ids.empty()) done({}, std::nullopt);
-        else fetchCovers(ids, token, done);
+        if (ids.empty()) end();
+        else fetchCovers(ids, token);
     });
 }
 
-void TidalArt::fetchCovers(std::span<const std::string> albumIds, const std::string& token, Done done) {
-    send(apiRequest(tidalAlbumsUrl(albumIds, country()), token), [this, done = std::move(done)](const SourceReply& reply) {
-        if (const auto error = failure(reply)) done({}, error);
-        else done(tidalArtwork(reply.text()), std::nullopt);
+void TidalArt::fetchCovers(std::span<const std::string> albumIds, const std::string& token) {
+    ask(apiRequest(tidalAlbumsUrl(albumIds, country()), token), [this](const SourceReply& reply) {
+        if (failed(reply)) return;
+        found_ = tidalArtwork(reply.text());
+        end();
     });
 }
 
 // After a 401 the next search asks for a new token; this one isn't tried again.
-std::optional<SourceError> TidalArt::failure(const SourceReply& reply) {
-    if (reply.error) return reply.error;
-    if (reply.status == 200) return std::nullopt;
-    if (reply.status == 401) token_.clear();
-    if (reply.status == 429) return SourceError{ArtworkError::RateLimited, "Rate limited by TIDAL"};
-    return SourceError{ArtworkError::ApiError, "TIDAL error: " + std::to_string(reply.status)};
+bool TidalArt::failed(const SourceReply& reply) {
+    std::optional<SourceError> error = failureOf(reply, "TIDAL");
+    if (!error) return false;
+    if (!reply.error && reply.status == 401) token_->text.clear();
+    end(std::move(error));
+    return true;
 }
 
 std::string TidalArt::country() const {

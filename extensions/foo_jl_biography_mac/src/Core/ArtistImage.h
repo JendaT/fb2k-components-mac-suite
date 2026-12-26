@@ -2,17 +2,17 @@
 //  ArtistImage.h
 //  foo_jl_biography_mac
 //
-//  core's image of an artist as an object, for arrays and for the archives of saved galleries, which name this class
+//  core's image of an artist as an object, for arrays
 //
 
 #pragma once
 
-#import <Foundation/Foundation.h>
+#import <Cocoa/Cocoa.h>
 #include "biography/ArtistImage.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface ArtistImage : NSObject <NSSecureCoding>
+@interface ArtistImage : NSObject
 
 /// Full-size image URL
 @property (nonatomic, readonly) NSURL *url;
@@ -25,5 +25,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSURL *)bestThumbnailURL;
 
 @end
+
+/// Whether this logo is lost on a dark ground.
+BOOL BiographyNeedsLightGround(NSImage *logo);
 
 NS_ASSUME_NONNULL_END

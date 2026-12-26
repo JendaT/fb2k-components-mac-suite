@@ -1,6 +1,8 @@
 #include "album_art/ArtworkType.h"
 #include "common/Text.h"
 
+#include <algorithm>
+
 JL_COMPONENT_BEGIN(album_art)
 
 const char* artworkTypeName(ArtworkType type) {
@@ -26,6 +28,13 @@ ArtworkType parseArtworkType(std::string_view s) {
         if (text::equalsAsciiCase(s, name)) return type;
     }
     return ArtworkType::Front;
+}
+
+std::optional<int> typeBeside(const std::vector<int>& available, int current, int by) {
+    if (available.empty()) return std::nullopt;
+    const auto at = std::ranges::find(available, current);
+    if (by < 0) return at == available.begin() || at == available.end() ? available.back() : *(at - 1);
+    return at == available.end() || at + 1 == available.end() ? available.front() : *(at + 1);
 }
 
 JL_COMPONENT_END

@@ -18,8 +18,9 @@
 //  after a system update that is the last commit before the change in question.
 //  Then look at the pictures.
 //
-// TEST_DEPS: src/UI/VectorscopeView.mm src/UI/VectorscopeController.mm ../../core/vectorscope/fb2k/ScopeSource.cpp ../../shared/mac/MacClock.cpp
-// TEST_DEPS: ../../core/vectorscope/fb2k/ScopeHost.cpp ../../core/fb2k/SdkServices.cpp
+// TEST_DEPS: src/UI/VectorscopeView.mm src/UI/VectorscopeController.mm ../../core/fb2k/SdkServices.cpp
+// TEST_DEPS: ../../core/vectorscope/fb2k/ScopePanel.cpp ../../core/vectorscope/fb2k/ScopeSource.cpp ../../core/vectorscope/fb2k/ScopeHost.cpp
+// TEST_DEPS: ../../shared/mac/MacBridge.mm ../../shared/mac/MacCanvas.mm ../../shared/mac/MacText.mm ../../shared/mac/MacClock.cpp
 //
 
 #import <Cocoa/Cocoa.h>
@@ -27,7 +28,7 @@
 #import <objc/runtime.h>
 #include "Reference.h"
 #import "../src/UI/VectorscopeController.h"
-#include "vectorscope/PhosphorBuffer.h"
+#include "vectorscope/ScopeEngine.h"
 #include "vectorscope/ScopeThemes.h"
 #include "vectorscope/StereoAnalysis.h"
 #include "vectorscope/fb2k/ScopeHost.h"
@@ -38,8 +39,6 @@ using jl::SettingsStore;
 
 @interface VectorscopeController (Test)
 - (void)tick;
-- (void)applySettings;
-- (void)menuShowPreferences:(NSMenuItem *)sender;
 @end
 
 // The controller and the view read the time from here instead of QuartzCore.
@@ -64,6 +63,27 @@ extern "C" CFTimeInterval CACurrentMediaTime(void) { return g_now; }
 }
 @end
 
+// The menu the panel would open; nothing appears on the screen.
+static NSMenu *g_menu = nil;
+@implementation NSMenu (Test)
+- (BOOL)testPopUpPositioningItem:(NSMenuItem *)item atLocation:(NSPoint)location inView:(NSView *)view {
+    g_menu = self;
+    return NO;
+}
+@end
+
+// Which redraws the view asks for.
+static std::vector<std::string> g_redraws;
+static NSString *rectText(NSRect r) { return [NSString stringWithFormat:@"%g,%g,%g,%g", r.origin.x, r.origin.y, r.size.width, r.size.height]; }
+@implementation VectorscopeView (Test)
+- (void)setNeedsDisplayInRect:(NSRect)rect {
+    // setNeedsDisplay:YES comes here too, once or more, with a rectangle without limits.
+    const std::string what = rect.size.width > 1e6 ? "all" : rectText(rect).UTF8String;
+    if (!NSIsEmptyRect(rect) && (g_redraws.empty() || g_redraws.back() != what)) g_redraws.push_back(what);
+    [super setNeedsDisplayInRect:rect];
+}
+@end
+
 namespace {
 
 constexpr double kStep = 1.0 / 64.0;   // a tick; 750 samples, exact in binary
@@ -85,11 +105,14 @@ template <class T> T& ivar(id object, const char* name) {
 
 id objectIvar(id object, const char* name) { return object_getIvar(object, ivarNamed(object, name)); }
 
-using Settings = stereo::StereoAnalyzer::Settings;
-using SettingsMember = Settings stereo::StereoAnalyzer::*;
-struct SettingsTag { friend SettingsMember member(SettingsTag); };
-template <class Tag, SettingsMember M> struct Expose { friend SettingsMember member(Tag) { return M; } };
+// What the analyzer was set to is nobody's business but its own, and this test's.
+template <class Tag, typename Tag::Member M> struct Expose { friend typename Tag::Member member(Tag) { return M; } };
+struct AnalyzerTag { using Member = stereo::StereoAnalyzer ScopeEngine::*; friend Member member(AnalyzerTag); };
+struct SettingsTag { using Member = stereo::StereoAnalyzer::Settings stereo::StereoAnalyzer::*; friend Member member(SettingsTag); };
+template struct Expose<AnalyzerTag, &ScopeEngine::analyzer_>;
 template struct Expose<SettingsTag, &stereo::StereoAnalyzer::_settings>;
+
+const ScopeEngine& engineOf(VectorscopeController *c) { return *ivar<std::shared_ptr<ScopeEngine>>(c.scopeView, "_engine"); }
 
 struct Difference { int largest = 0; size_t clear = 0; };
 
@@ -144,18 +167,19 @@ CGContextRef newContext(Bitmap& b, size_t width, size_t height) {
     return ctx;
 }
 
-Bitmap drawn(VectorscopeView *view, CGFloat scale) {
+Bitmap drawn(VectorscopeView *view, CGFloat scale, NSRect dirty) {
     Bitmap b;
     CGContextRef ctx = newContext(b, (size_t)(view.bounds.size.width * scale), (size_t)(view.bounds.size.height * scale));
     CGContextScaleCTM(ctx, scale, scale);
     [NSGraphicsContext saveGraphicsState];
     NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithCGContext:ctx flipped:NO];
-    [view.effectiveAppearance performAsCurrentDrawingAppearance:^{ [view drawRect:view.bounds]; }];
+    [view.effectiveAppearance performAsCurrentDrawingAppearance:^{ [view drawRect:dirty]; }];
     [NSGraphicsContext restoreGraphicsState];
     CGContextRelease(ctx);
     for (size_t i = 3; i < b.rgbx.size(); i += 4) b.rgbx[i] = 0xFF;
     return b;
 }
+Bitmap drawn(VectorscopeView *view, CGFloat scale) { return drawn(view, scale, view.bounds); }
 
 void writePicture(Bitmap& b, const std::string& name) {
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceDisplayP3);
@@ -221,13 +245,7 @@ public:
         fake::paused = false;
         fake::rightInverted = false;
         fake::sound = true;
-        _window = [[ReferenceWindow alloc] initWithContentRect:NSMakeRect(0, 0, width, height)
-                                                     styleMask:NSWindowStyleMaskBorderless
-                                                       backing:NSBackingStoreBuffered
-                                                         defer:YES];
-        _window.releasedWhenClosed = NO;
-        _window.fixedScale = scale;
-        _window.fixedSpace = sRGB ? NSColorSpace.sRGBColorSpace : NSColorSpace.displayP3ColorSpace;
+        _window = newWindow(width, height, scale, sRGB);
         controller = [[VectorscopeController alloc] init];
         controller.view.frame = NSMakeRect(0, 0, width, height);
         [_window.contentView addSubview:controller.view];
@@ -236,6 +254,16 @@ public:
     ~Panel() { leave(); }
     void enter() { [_window.contentView addSubview:controller.view]; }
     void leave() { [controller.view removeFromSuperview]; }
+    // Straight into another window, as to another screen.
+    void moveTo(CGFloat scale, bool sRGB) {
+        const NSSize size = _window.contentView.bounds.size;
+        _window = newWindow(size.width, size.height, scale, sRGB);
+        enter();
+    }
+    void resize(CGFloat width, CGFloat height) {
+        controller.view.frame = NSMakeRect(0, 0, width, height);
+        controller.scopeView.frame = controller.view.bounds;
+    }
 
     // `clockRuns` off: paused, the stream keeps reporting the same time.
     void tick(double step = kStep, bool clockRuns = true) {
@@ -250,20 +278,28 @@ public:
         ScopeHost::shared().settingsChanged().notify({});
     }
 
-    int side() { return ivar<PhosphorBuffer>(controller.scopeView, "_phosphor").side(); }
+    int side() { return engineOf(controller).side(); }
 
     // The bars as they stand: reading or "--", then the ends of the recent range.
     std::string readings() {
-        const float* shown = &ivar<float>(controller.scopeView, "_shown");
-        const bool* silent = &ivar<bool>(controller.scopeView, "_shownSilent");
-        const stereo::HeldRange* range = &ivar<stereo::HeldRange>(controller.scopeView, "_range");
         std::string line;
         for (int i = 0; i < 3; ++i) {
+            const ScopeEngine::Bar bar = engineOf(controller).bar(i);
             char text[120];
-            snprintf(text, sizeof text, " | %s%.9g %.9g %.9g", silent[i] ? "-- " : "", shown[i], range[i].low(), range[i].high());
+            snprintf(text, sizeof text, " | %s%.9g %.9g %.9g", bar.silent ? "-- " : "", bar.value, bar.low, bar.high);
             line += text;
         }
         return line;
+    }
+
+    // Where the trace lies, and what image it shows.
+    std::string placement() {
+        CALayer *layer = objectIvar(controller.scopeView, "_traceLayer");
+        std::string line = std::string(rectText(layer.frame).UTF8String) + (layer.hidden ? " hidden" : " visible");
+        if (!layer.contents) return line + " empty";
+        CGImageRef image = (__bridge CGImageRef)layer.contents;
+        NSString *space = CFBridgingRelease(CGColorSpaceCopyName(CGImageGetColorSpace(image)));
+        return line + " " + std::to_string(CGImageGetWidth(image)) + "x" + std::to_string(CGImageGetHeight(image)) + " " + space.UTF8String;
     }
 
     NSData *trace() {
@@ -276,6 +312,17 @@ public:
     VectorscopeController *controller;
 
 private:
+    static ReferenceWindow *newWindow(CGFloat width, CGFloat height, CGFloat scale, bool sRGB) {
+        ReferenceWindow *w = [[ReferenceWindow alloc] initWithContentRect:NSMakeRect(0, 0, width, height)
+                                                                styleMask:NSWindowStyleMaskBorderless
+                                                                  backing:NSBackingStoreBuffered
+                                                                    defer:YES];
+        w.releasedWhenClosed = NO;
+        w.fixedScale = scale;
+        w.fixedSpace = sRGB ? NSColorSpace.sRGBColorSpace : NSColorSpace.displayP3ColorSpace;
+        return w;
+    }
+
     ReferenceWindow *_window;
 };
 
@@ -293,7 +340,7 @@ std::vector<std::pair<std::string, std::string>> effective(VectorscopeController
         snprintf(text, sizeof text, "%08X", v);
         out.emplace_back(name, text);
     };
-    const ScopeSettings& s = ivar<ScopeSettings>(c.scopeView, "_settings");
+    const ScopeSettings& s = engineOf(c).settings();
     number("lissajous", s.lissajous);
     number("connect", s.connect);
     number("bandTrace", s.bandTrace);
@@ -320,7 +367,7 @@ std::vector<std::pair<std::string, std::string>> effective(VectorscopeController
         colour("bandLight" + std::to_string(b), s.light.bands[b]);
         colour("bandDark" + std::to_string(b), s.dark.bands[b]);
     }
-    const Settings& a = ivar<std::unique_ptr<stereo::StereoAnalyzer>>(c, "_analyzer").get()->*member(SettingsTag{});
+    const stereo::StereoAnalyzer::Settings& a = (engineOf(c).*member(AnalyzerTag{})).*member(SettingsTag{});
     number("analyzer.integration", a.integrationSeconds);
     number("analyzer.multiband", a.multiband);
     number("analyzer.bandTrace", a.bandTrace);
@@ -538,6 +585,17 @@ const PictureCase kPictureCases[] = {
     { "unknown-position-silent", 200, 240, 1, 0, 0, { { "color_mode", 2 }, { "correlation_position", 9 } } },
     { "opacity-zero", 200, 200, 1, 40, 0, { { "color_mode", 2 }, { "grid_opacity", 0 } } },
     { "scope-only", 70, 70, 2, 40, 0, { { "color_mode", 2 } } },
+    // The background and the bars keep the colours' own transparency; the grid, its text and the recent range have theirs.
+    { "translucent-bands-swing", 240, 200, 1, 40, 12,
+      { { "color_mode", 2 }, { "trace_color_dark", 0x80E6EDF2 }, { "bg_color_dark", 0xA0102040 }, { "grid_color_dark", 0x40D5DCE2 },
+        { "band_low_color_dark", 0x60FFB000 }, { "band_mid_color_dark", 0x20E6EDF2 }, { "band_high_color_dark", 0xC06FB7FF } } },
+    { "translucent-single-light", 200, 220, 1, 40, 0,
+      { { "color_mode", 1 }, { "correlation_position", 1 }, { "correlation_mode", 0 }, { "trace_color_light", 0x603C434B },
+        { "bg_color_light", 0x40F4F5F6 }, { "grid_color_light", 0x206E767E } } },
+    { "single-trace-bands-swing", 240, 200, 1, 40, 12, { { "color_mode", 2 }, { "trace_color_mode", 0 }, { "correlation_range_hold_ms", 1000 } } },
+    { "large-lissajous-no-meter", 240, 220, 1, 40, 0,
+      { { "color_mode", 1 }, { "scope_style", 1 }, { "show_correlation", 0 }, { "grid_opacity", 60 } } },
+    { "left-no-labels", 220, 180, 1, 40, 0, { { "color_mode", 2 }, { "correlation_position", 3 }, { "show_labels", 0 } } },
 };
 
 void testPictures() {
@@ -553,6 +611,100 @@ void testPictures() {
     }
 }
 
+// A redraw of a part leaves the other part out, but not the background.
+void testPartialRedraws() {
+    g_context = "partial";
+    store({ { "color_mode", 2 } });
+    Panel panel(240, 200, 1);
+    for (int i = 0; i < 40; ++i) panel.tick();
+    VectorscopeView *view = panel.controller.scopeView;
+    const Bitmap whole = drawn(view, 1);
+    // The meter is the strip on the right, the scope and its letters are left of it.
+    comparePicture(drawn(view, 1, NSMakeRect(200, 90, 10, 10)), "panel-partial-meter.png");
+    comparePicture(drawn(view, 1, NSMakeRect(80, 90, 10, 10)), "panel-partial-scope.png");
+    comparePicture(drawn(view, 1, NSMakeRect(0, 0, 3, 3)), "panel-partial-corner.png");
+    CHECK(drawn(view, 1, NSMakeRect(60, 60, 150, 20)).rgbx == whole.rgbx, "a part across both draws both");
+}
+
+// Where the trace goes when the panel is resized or moves to another screen, and which redraws are asked for.
+void testPlacement() {
+    g_context = "placement";
+    store({ { "color_mode", 2 } });
+    Panel panel(200, 180, 1);
+    std::string text;
+    const auto note = [&](const char* what) {
+        text += std::string(what) + " " + panel.placement() + " side " + std::to_string(panel.side()) + " redraws";
+        for (const std::string& r : g_redraws) text += " " + r;
+        text += "\n";
+        g_redraws.clear();
+    };
+    g_redraws.clear();
+    note("start");
+    for (int i = 0; i < 3; ++i) { panel.tick(); note("tick"); }
+    panel.resize(202, 182);
+    note("a little larger");
+    panel.tick();
+    note("tick");
+    panel.resize(260, 240);
+    note("larger");
+    panel.tick();
+    note("tick");
+    panel.moveTo(2, false);
+    note("dense screen");
+    panel.tick();
+    note("tick");
+    panel.moveTo(2, true);
+    note("sRGB screen");
+    panel.tick();
+    note("tick");
+    panel.resize(20, 20);
+    note("too small");
+    panel.tick();
+    note("tick");
+    panel.change("trace_color_mode", 0);
+    note("one colour");
+    panel.resize(200, 180);
+    note("large again");
+    panel.tick();
+    note("tick");
+    panel.change("show_correlation", 0);
+    note("no meter");
+    panel.tick();
+    note("tick");
+    [panel.controller viewDidDisappear];
+    note("hidden");
+    panel.change("show_correlation", 1);
+    g_redraws.clear();
+    [panel.controller viewDidDisappear];
+    note("hidden with meter");
+    compareText(text, "placement.txt");
+}
+
+// The trace's colours follow foobar2000's appearance and the screen while the panel runs.
+void testTraceFollows() {
+    g_context = "trace follows";
+    for (const int trace : { 0, 1 }) {
+        const std::string name = trace ? "trace-follows-bands-" : "trace-follows-single-";
+        store({ { "trace_color_mode", trace }, { "trace_color_light", 0xC0E83010 }, { "trace_color_dark", 0xFF33FF66 }, { "auto_gain", 0 }, { "gain_db", 6 } });
+        Panel panel(60, 60, 1);
+        for (int i = 0; i < 6; ++i) panel.tick();
+        compareTrace(panel.trace(), name + "light.rgba");
+        NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+        [panel.controller.scopeView viewDidChangeEffectiveAppearance];
+        panel.tick();
+        compareTrace(panel.trace(), name + "dark.rgba");
+        NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
+        [panel.controller.scopeView viewDidChangeEffectiveAppearance];
+        panel.moveTo(1, true);
+        panel.tick();
+        compareTrace(panel.trace(), name + "srgb.rgba");
+        // Another screen alone, with nothing else that renews the colours.
+        panel.moveTo(1, false);
+        panel.tick();
+        compareTrace(panel.trace(), name + "p3-again.rgba");
+    }
+}
+
 // System takes the pair for foobar2000's appearance.
 void testSystemAppearance() {
     g_context = "system appearance";
@@ -564,6 +716,14 @@ void testSystemAppearance() {
         store({ { "color_mode", dark ? 2 : 1 } });
         Panel pinned(200, 200, 1);
         CHECK(followed.rgbx == drawn(pinned.controller.scopeView, 1).rgbx, "System equals the pinned mode");
+        // The appearance that the system's colours follow.
+        for (const int mode : { 0, 1, 2, 3 }) {
+            store({ { "color_mode", mode } });
+            Panel panel(100, 100, 1);
+            NSAppearance *own = panel.controller.scopeView.effectiveAppearance;
+            const bool ownDark = [own bestMatchFromAppearancesWithNames:@[NSAppearanceNameDarkAqua, NSAppearanceNameAqua]] == NSAppearanceNameDarkAqua;
+            CHECK_EQ(ownDark, engineOf(panel.controller).settings().appearsDark(dark), "the panel's own appearance");
+        }
     }
     NSApp.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
 }
@@ -582,7 +742,8 @@ void testStream() {
     store({});
     CHECK_EQ(fake::openStreams, 0, "no stream without a panel");
     fake::backlogs.clear();
-    Panel panel(200, 200, 1);
+    // Without a window the density is 2 as well, so leaving it doesn't empty the trace by a new resolution.
+    Panel panel(200, 200, 2);
     CHECK_EQ(fake::openStreams, 1, "a stream as soon as the panel is in a window");
     CHECK(fake::backlogs == std::vector<double>{ 0.25 }, "the backlog it asks for");
     fake::console.clear();
@@ -611,6 +772,8 @@ void testStream() {
 
     panel.leave();
     CHECK_EQ(fake::openStreams, 0, "out of the window, no stream");
+    CHECK_EQ(panel.trace().length, 0, "nor a trace");
+    CHECK(panel.readings() == " | -- 0 0 0 | -- 0 0 0 | -- 0 0 0", "and the bars at rest");
     panel.controller.view.hidden = YES;
     panel.enter();
     CHECK_EQ(fake::openStreams, 1, "a panel that enters hidden has one");
@@ -641,6 +804,37 @@ void testStream() {
     panel.tick();
     CHECK_EQ(fake::console.size(), 1, "only the stream's line after a pause");
     CHECK(isReadyLine(fake::console.at(0)), "which is the stream's");
+
+    // Out of sight without a word from the host: the time counts from when it is seen again.
+    panel.leave();
+    fake::console.clear();
+    fake::sound = false;
+    panel.enter();
+    for (int i = 0; i < 10; ++i) panel.tick();
+    panel.controller.view.hidden = YES;
+    for (int i = 0; i < 10; ++i) panel.tick();
+    panel.controller.view.hidden = NO;
+    for (int i = 0; i < 20; ++i) panel.tick();
+    fake::sound = true;
+    panel.tick();
+    CHECK_EQ(fake::console.size(), 2, "the stream's line and the panel's");
+    CHECK(fake::console.at(1) == "[Vectorscope] first live frame 312 ms after shown", "without the time out of sight");
+}
+
+// What the panel asks of its host and of the run loop.
+void testSizeAndRate() {
+    g_context = "size and rate";
+    store({});
+    Panel panel(200, 200, 1);
+    int found = 0;
+    for (NSLayoutConstraint *c in panel.controller.view.constraints) {
+        if (c.firstItem != panel.controller.view || c.secondItem || c.relation != NSLayoutRelationGreaterThanOrEqual) continue;
+        CHECK_EQ(c.constant, 60, "the smallest side");
+        ++found;
+    }
+    CHECK_EQ(found, 2, "a smallest width and height");
+    NSTimer *timer = objectIvar(panel.controller, "_timer");
+    CHECK_FLOAT_EQ(1.0 / timer.timeInterval, 60.0, "frames in a second");
 }
 
 // Saved layouts and foobar2000's settings refer to these.
@@ -650,8 +844,19 @@ void testIds() {
     store({});
     Panel panel(100, 100, 1);
     fake::openedPreferences.clear();
-    [panel.controller menuShowPreferences:nil];
+    const Method shown = class_getInstanceMethod(NSMenu.class, @selector(popUpMenuPositioningItem:atLocation:inView:));
+    const Method caught = class_getInstanceMethod(NSMenu.class, @selector(testPopUpPositioningItem:atLocation:inView:));
+    method_exchangeImplementations(shown, caught);
+    NSEvent *click = [NSEvent mouseEventWithType:NSEventTypeRightMouseDown location:NSMakePoint(20, 30) modifierFlags:0 timestamp:0
+                                    windowNumber:0 context:nil eventNumber:0 clickCount:1 pressure:1];
+    [panel.controller.scopeView rightMouseDown:click];
+    method_exchangeImplementations(shown, caught);
+    CHECK_EQ(g_menu.numberOfItems, 1, "the menu has one command");
+    CHECK([g_menu.itemArray.firstObject.title isEqualToString:@"Preferences..."], "its title");
+    CHECK([g_menu.title isEqualToString:@"Vectorscope"], "the menu's own");
+    [g_menu performActionForItemAtIndex:0];
     CHECK_EQ(fake::openedPreferences.size(), 1, "the menu opens the preferences");
+    g_menu = nil;
     CHECK(guidText(fake::openedPreferences.at(0)) == "{24282F1C-E338-43FA-BCAA-310DCBC5DDA4}", "at the component's page");
 }
 
@@ -704,9 +909,13 @@ int main() {
         testInterruptions();
         testSizes();
         testPictures();
+        testPartialRedraws();
+        testPlacement();
+        testTraceFollows();
         testSystemAppearance();
         CHECK_EQ(fake::openStreams, 0, "a panel that left its window keeps no stream");
         testStream();
+        testSizeAndRate();
         testIds();
         testQuit();
     }

@@ -1,5 +1,8 @@
 #include "Bridge.h"
 #include <algorithm>
+#include <mutex>
+#include <utility>
+#include <vector>
 
 @interface JL_OBJC_NAME(MenuTarget) : NSObject {
 @public
@@ -118,7 +121,7 @@ NSColor* colour(const Paint& p, NSAppearance* a) {
     }];
     return out;
 }
-NSFont* font(const Font& f) {
+static NSFont* makeFont(const Font& f, bool& replaced) {
     double size = 13;
     int weight = 400;
     switch (f.role) {
@@ -133,10 +136,28 @@ NSFont* font(const Font& f) {
     if (f.weight != 0) weight = f.weight;
     const NSFontWeight w = weight >= 700 ? NSFontWeightBold : weight >= 600 ? NSFontWeightSemibold : weight >= 500 ? NSFontWeightMedium : NSFontWeightRegular;
     const double made = f.shrunkFrom > 0 ? f.shrunkFrom : size;
-    NSFont* out = f.role == FontRole::Monospaced ? [NSFont monospacedSystemFontOfSize:made weight:w] : f.fixedDigits ? [NSFont monospacedDigitSystemFontOfSize:made weight:w] : [NSFont systemFontOfSize:made weight:w];
+    const auto ask = [&] { return f.role == FontRole::Monospaced ? [NSFont monospacedSystemFontOfSize:made weight:w] : f.fixedDigits ? [NSFont monospacedDigitSystemFontOfSize:made weight:w] : [NSFont systemFontOfSize:made weight:w]; };
+    // AppKit (seen on macOS 27.3.1) now and then gives nil and has the font when asked again. An attribute of nil throws.
+    NSFont* out = ask();
+    for (int more = 0; !out && more < 3; ++more) out = ask();
+    if ((replaced = !out)) out = [NSFont systemFontOfSize:made weight:w];
     if (f.italic) out = [NSFont fontWithDescriptor:[out.fontDescriptor fontDescriptorWithSymbolicTraits:out.fontDescriptor.symbolicTraits | NSFontDescriptorTraitItalic] size:made] ?: out;
     if (made != size) out = [NSFont fontWithDescriptor:out.fontDescriptor size:size] ?: out;
     return out;
+}
+// Kept, because a canvas asks for every text it draws and AppKit takes microseconds each time.
+NSFont* font(const Font& f) {
+    static std::mutex mutex;
+    static std::vector<std::pair<Font, NSFont*>> kept;
+    constexpr std::size_t kMost = 32;                              // text that is fitted to its box asks for ever new sizes
+    std::lock_guard lock(mutex);
+    for (const auto& [of, made] : kept) if (of == f) return made;
+    bool replaced = false;
+    NSFont* made = makeFont(f, replaced);
+    if (replaced) return made;                                     // the right one may come next time
+    if (kept.size() >= kMost) kept.clear();
+    kept.emplace_back(f, made);
+    return made;
 }
 
 unsigned modifiers(NSEventModifierFlags f) {

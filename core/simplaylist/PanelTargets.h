@@ -8,19 +8,23 @@
 //  (Unknown) has no target and shows the active playlist, which is today's code path.
 //
 //  No SDK: GuidTarget asks the panel's PlaylistHost, so tests/PlaylistViewportSessionTests.cpp drives it on the fake host;
-//  RoleTarget asks a function the controller gives it, the router's find (the component's Tests/RolePanelPlanTests.cpp gives a fake).
+//  RoleTarget asks a function the controller gives it, the router's find (tests/RolePanelPlanTests.cpp gives a fake).
 //  Main thread only, as the session that asks them is.
 //
 
 #pragma once
 
+#include "PanelHostParams.h"
 #include "PlaylistHost.h"
 #include "PlaylistRef.h"
 #include "PlaylistTarget.h"
+#include "RolePanelPlan.h"
 #include "common/Base.h"
 
 #include <functional>
+#include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 
 JL_COMPONENT_BEGIN(simplaylist)
@@ -74,5 +78,16 @@ private:
     bool m_known = false;
     std::optional<PlaylistRef> m_ref;
 };
+
+// What a panel's jl_bind gives it. A bound panel registers as one with the callbacks.
+struct PanelTarget {
+    std::unique_ptr<PlaylistTarget> target;  // null: the active playlist
+    RoleTarget *role = nullptr;              // target, for a role panel
+    PanelRole panelRole = PanelRole::Browser;
+    std::string note;  // for the console: a jl_bind that doesn't parse, cut short, as a layout line is the user's own text
+};
+// host outlives the target. find: the role's playlist now, RoleTarget::Find's.
+PanelTarget panelTarget(const PanelHostParams &params, PlaylistHost &host,
+                        std::function<std::optional<PlaylistRef>(PanelRole)> find);
 
 JL_COMPONENT_END

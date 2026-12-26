@@ -70,8 +70,8 @@ See [docs/vectorscope.md](../../docs/vectorscope.md) for the full settings refer
 foo_jl_vectorscope_mac/
 ├── src/
 │   ├── UI/
-│   │   ├── VectorscopeView.h/mm        # Grid, correlation bars, trace layer
-│   │   ├── VectorscopeController.h/mm  # View controller, 60 fps timer, glass background
+│   │   ├── VectorscopeView.h/mm        # Draws a ScopePicture; trace layer, mouse
+│   │   ├── VectorscopeController.h/mm  # Holds a ScopePanel; 60 fps timer, glass background
 │   │   └── VectorscopePreferences.h/mm # Preferences page: controls for the rows in core
 │   ├── Integration/
 │   │   ├── ComponentInfo.h            # Names for the About text, the layout and the info popover
@@ -97,9 +97,13 @@ core/vectorscope/                      # From the repository's root
 ├── ScopeLayout.h                      # Scope and correlation meter geometry
 ├── ScopeSettings.h/cpp                # Stored keys, ranges, defaults, and the settings the panel works with
 ├── ScopeThemes.h/cpp                  # Color theme presets
+├── ScopeEngine.h/cpp                 # From sound to trace pixels, bar readings and layout
+├── ScopePicture.h/cpp                # Grid, letters and correlation bars, drawn through a Canvas
+├── FrameTiming.h                     # Time per frame, and how long the first live frame took
 ├── ScopePage.h/cpp                    # The preferences page's rows: labels, ranges, rules
 ├── StreamReady.h                      # How long a new stream took to have audio
 ├── fb2k/
+│   ├── ScopePanel.h/cpp               # One panel without its window: engine, stream, settings, quitting
 │   ├── ScopeSource.h/cpp              # Stereo sample pull from the visualisation stream
 │   └── ScopeHost.h/cpp                # Settings store, change and quit notices, GUIDs
 └── tests/

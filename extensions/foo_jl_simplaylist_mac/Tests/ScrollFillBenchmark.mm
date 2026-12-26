@@ -6,10 +6,10 @@
 //  acceptance gate: rendering benchmarks unchanged with zero decorator
 //  providers registered).
 //
-//  Simulates the per-frame query sequence drawSparseModelInRect performs
+//  Simulates the per-frame query sequence a draw performs
 //  against PlaylistLayoutModel while scrolling a 5,000-track grouped playlist
 //  end to end: visible-range lookup (rowAtPoint) followed by the per-row
-//  queries drawSparseRow issues (rect, header/subgroup/padding classification,
+//  queries of each row (rect, header/subgroup/padding classification,
 //  playlist-index mapping). Drawing itself (AppKit fills/text) is excluded --
 //  it cannot run headless -- so this measures the model-side cost per frame,
 //  which is the code path the decorator integration hooks into.
@@ -80,7 +80,7 @@ static PlaylistLayoutModel *makeFixture(void) {
 }
 
 // ---------------------------------------------------------------------------
-// Simulated frame: the query sequence of drawSparseModelInRect + drawSparseRow
+// Simulated frame: the query sequence of a draw and its rows
 // for one dirty rect. Returns a checksum so the work cannot be optimized away.
 //
 // simulateFrame is the zero-provider baseline case captured in DEVLOG before
@@ -109,7 +109,7 @@ static NSInteger simulateFrame(PlaylistLayoutModel *m, CGFloat scrollY, CGFloat 
         CGFloat h = [m heightForRow:row];
         checksum += (NSInteger)y + (NSInteger)h;
 
-        // drawSparseRow classification sequence
+        // a row's classification
         BOOL isHeader = [m isRowGroupHeader:row];
         BOOL isSubgroup = [m isRowSubgroupHeader:row];
         BOOL isPadding = [m isRowPaddingRow:row];

@@ -254,7 +254,7 @@
       "requested" : "quiet harbour",
       "returned" : "Quiet Harbour"
     },
-    "out" : true,
+    "out" : "Folded",
     "what" : "match"
   },
   {
@@ -262,7 +262,7 @@
       "requested" : "Quiet Harbour",
       "returned" : "The Quiet Harbour"
     },
-    "out" : true,
+    "out" : "WithoutArticle",
     "what" : "match"
   },
   {
@@ -270,7 +270,7 @@
       "requested" : "Quiet Harbour",
       "returned" : "Quiet Harbour Quartet"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -278,7 +278,7 @@
       "requested" : "Quiet Harbour",
       "returned" : "Quiet"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -286,7 +286,7 @@
       "requested" : "Fog Machine",
       "returned" : "Fog"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -294,7 +294,7 @@
       "requested" : "Fog",
       "returned" : "Fogs"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -302,7 +302,7 @@
       "requested" : "Fog",
       "returned" : "The Fog"
     },
-    "out" : true,
+    "out" : "WithoutArticle",
     "what" : "match"
   },
   {
@@ -310,7 +310,7 @@
       "requested" : "An Fog",
       "returned" : "A Fog"
     },
-    "out" : true,
+    "out" : "WithoutArticle",
     "what" : "match"
   },
   {
@@ -318,7 +318,7 @@
       "requested" : "Fog",
       "returned" : "The A Fog"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -326,7 +326,7 @@
       "requested" : "Fog",
       "returned" : "A The Fog"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -334,7 +334,7 @@
       "requested" : "atre",
       "returned" : "Theatre"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -342,7 +342,7 @@
       "requested" : "Café Noir",
       "returned" : "Café Noir"
     },
-    "out" : true,
+    "out" : "Exact",
     "what" : "match"
   },
   {
@@ -350,7 +350,7 @@
       "requested" : "Café",
       "returned" : "Café Noir"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -358,7 +358,7 @@
       "requested" : "cafe",
       "returned" : "Café Noir"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -366,7 +366,7 @@
       "requested" : "cafe",
       "returned" : "Café Noir"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -374,7 +374,7 @@
       "requested" : "Café Noir",
       "returned" : "cafe"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -382,7 +382,7 @@
       "requested" : "Café Noir",
       "returned" : "Café Noir Trio"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -390,7 +390,7 @@
       "requested" : "Café Noir",
       "returned" : "the Café Noir"
     },
-    "out" : true,
+    "out" : "WithoutArticle",
     "what" : "match"
   },
   {
@@ -398,7 +398,7 @@
       "requested" : "🦊🦊",
       "returned" : "🦊🦊 x"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -406,7 +406,7 @@
       "requested" : "🦊🐻",
       "returned" : "🦊🐻🦊"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -414,7 +414,7 @@
       "requested" : "👩 choir",
       "returned" : "👩‍🎤 Choir"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -422,7 +422,7 @@
       "requested" : "",
       "returned" : ""
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -430,7 +430,7 @@
       "requested" : "x",
       "returned" : ""
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -438,7 +438,7 @@
       "requested" : "the",
       "returned" : "The "
     },
-    "out" : false,
+    "out" : "Folded",
     "what" : "match"
   },
   {
@@ -446,7 +446,7 @@
       "requested" : "οδος",
       "returned" : "ΟΔΟΣ Α"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -454,7 +454,7 @@
       "requested" : "οδος",
       "returned" : "ΟΔΟΣ"
     },
-    "out" : true,
+    "out" : "Folded",
     "what" : "match"
   },
   {
@@ -462,7 +462,7 @@
       "requested" : "i̇zmir",
       "returned" : "İzmir Trio"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -470,7 +470,7 @@
       "requested" : "izmir",
       "returned" : "İzmir Trio"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -478,7 +478,7 @@
       "requested" : "strasse",
       "returned" : "Straße Band"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -486,7 +486,7 @@
       "requested" : "fine",
       "returned" : "ﬁne band"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -494,7 +494,7 @@
       "requested" : "full",
       "returned" : "ｆｕｌｌ wide"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -502,7 +502,7 @@
       "requested" : "quiet harbour",
       "returned" : "Quiet Harbour"
     },
-    "out" : false,
+    "out" : "Folded",
     "what" : "match"
   },
   {
@@ -510,7 +510,7 @@
       "requested" : "한국 밴",
       "returned" : "한국 밴드 음"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -518,7 +518,7 @@
       "requested" : "กำแพง",
       "returned" : "กำแพง x"
     },
-    "out" : true,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -526,7 +526,7 @@
       "requested" : "harbour q",
       "returned" : "Quiet Harbour"
     },
-    "out" : false,
+    "out" : "None",
     "what" : "match"
   },
   {
@@ -548,7 +548,7 @@
       ],
       "requested" : "quiet"
     },
-    "out" : 0,
+    "out" : null,
     "what" : "best"
   },
   {
@@ -579,7 +579,7 @@
       ],
       "requested" : "quiet harbour"
     },
-    "out" : 0,
+    "out" : null,
     "what" : "best"
   },
   {
@@ -642,7 +642,7 @@
       ],
       "requested" : "Café Noir"
     },
-    "out" : null,
+    "out" : 1,
     "what" : "best"
   },
   {
@@ -652,7 +652,7 @@
       ],
       "requested" : "Café Noir"
     },
-    "out" : 0,
+    "out" : null,
     "what" : "best"
   },
   {
@@ -672,7 +672,7 @@
       ],
       "requested" : "🦊🐻"
     },
-    "out" : 0,
+    "out" : null,
     "what" : "best"
   },
   {
@@ -681,7 +681,7 @@
     },
     "out" : {
       "full" : "0d52505084684b7e7fd0e91848f6abb31af39e7c849ef121ae78f56df8b8f103_full",
-      "thumb" : "0d52505084684b7e7fd0e91848f6abb31af39e7c849ef121ae78f56df8b8f103_thumb",
+      "thumb" : "0d52505084684b7e7fd0e91848f6abb31af39e7c849ef121ae78f56df8b8f103_thumb2",
       "url" : "https://img.example/a.jpg"
     },
     "what" : "imageKey"
@@ -692,7 +692,7 @@
     },
     "out" : {
       "full" : "cdb8c3d7ec354f86c948d5a5bf905019003071e5018f7049e71c1024d2a5b5eb_full",
-      "thumb" : "cdb8c3d7ec354f86c948d5a5bf905019003071e5018f7049e71c1024d2a5b5eb_thumb",
+      "thumb" : "cdb8c3d7ec354f86c948d5a5bf905019003071e5018f7049e71c1024d2a5b5eb_thumb2",
       "url" : "https://img.example/a%20b.jpg"
     },
     "what" : "imageKey"
@@ -703,7 +703,7 @@
     },
     "out" : {
       "full" : "469ea821c018b26e643b8d90e3d03be9582bef50c81035721d34e77a5ca84be1_full",
-      "thumb" : "469ea821c018b26e643b8d90e3d03be9582bef50c81035721d34e77a5ca84be1_thumb",
+      "thumb" : "469ea821c018b26e643b8d90e3d03be9582bef50c81035721d34e77a5ca84be1_thumb2",
       "url" : "https://img.example/%C3%BC.jpg"
     },
     "what" : "imageKey"
@@ -714,7 +714,7 @@
     },
     "out" : {
       "full" : "4df84f1df02efb988d2c5bf8bdb64ce3172e0855ae695f5b0c9456a71058855f_full",
-      "thumb" : "4df84f1df02efb988d2c5bf8bdb64ce3172e0855ae695f5b0c9456a71058855f_thumb",
+      "thumb" : "4df84f1df02efb988d2c5bf8bdb64ce3172e0855ae695f5b0c9456a71058855f_thumb2",
       "url" : "https://img.example/u%CC%88.jpg"
     },
     "what" : "imageKey"
@@ -725,7 +725,7 @@
     },
     "out" : {
       "full" : "a09e1b77b17131b75580ea3a6ff7403cc8c1b9e7a2974599d22fea371cb2b943_full",
-      "thumb" : "a09e1b77b17131b75580ea3a6ff7403cc8c1b9e7a2974599d22fea371cb2b943_thumb",
+      "thumb" : "a09e1b77b17131b75580ea3a6ff7403cc8c1b9e7a2974599d22fea371cb2b943_thumb2",
       "url" : "https://img.example/50%25.jpg"
     },
     "what" : "imageKey"
@@ -736,7 +736,7 @@
     },
     "out" : {
       "full" : "a09e1b77b17131b75580ea3a6ff7403cc8c1b9e7a2974599d22fea371cb2b943_full",
-      "thumb" : "a09e1b77b17131b75580ea3a6ff7403cc8c1b9e7a2974599d22fea371cb2b943_thumb",
+      "thumb" : "a09e1b77b17131b75580ea3a6ff7403cc8c1b9e7a2974599d22fea371cb2b943_thumb2",
       "url" : "https://img.example/50%25.jpg"
     },
     "what" : "imageKey"
@@ -747,7 +747,7 @@
     },
     "out" : {
       "full" : "416624682f2693f6d2e403e9a5d6833c87d4dd8796cc92fcf74bf3a9e7f3ce63_full",
-      "thumb" : "416624682f2693f6d2e403e9a5d6833c87d4dd8796cc92fcf74bf3a9e7f3ce63_thumb",
+      "thumb" : "416624682f2693f6d2e403e9a5d6833c87d4dd8796cc92fcf74bf3a9e7f3ce63_thumb2",
       "url" : "https://img.example/%5B1%5D.jpg"
     },
     "what" : "imageKey"
@@ -758,7 +758,7 @@
     },
     "out" : {
       "full" : "646b0f0c93d75d265ca85b13e2477c56dc40149e914656e41608c6daed04c6e4_full",
-      "thumb" : "646b0f0c93d75d265ca85b13e2477c56dc40149e914656e41608c6daed04c6e4_thumb",
+      "thumb" : "646b0f0c93d75d265ca85b13e2477c56dc40149e914656e41608c6daed04c6e4_thumb2",
       "url" : "HTTPS://IMG.example/A.jpg"
     },
     "what" : "imageKey"
@@ -769,7 +769,7 @@
     },
     "out" : {
       "full" : "85aca79bfaa8c0c263ca456cceb1f192d64e27efa8bdcbc73a129d1548eb0b89_full",
-      "thumb" : "85aca79bfaa8c0c263ca456cceb1f192d64e27efa8bdcbc73a129d1548eb0b89_thumb",
+      "thumb" : "85aca79bfaa8c0c263ca456cceb1f192d64e27efa8bdcbc73a129d1548eb0b89_thumb2",
       "url" : "https://img.example/a?b=c%20d&e=%C3%BC#f%20g"
     },
     "what" : "imageKey"
@@ -780,7 +780,7 @@
     },
     "out" : {
       "full" : "4c94765a14db5881972c56e039403d78feda17fb75d0b6e5f3179e52e9bdb139_full",
-      "thumb" : "4c94765a14db5881972c56e039403d78feda17fb75d0b6e5f3179e52e9bdb139_thumb",
+      "thumb" : "4c94765a14db5881972c56e039403d78feda17fb75d0b6e5f3179e52e9bdb139_thumb2",
       "url" : "//img.example/a"
     },
     "what" : "imageKey"
@@ -791,7 +791,7 @@
     },
     "out" : {
       "full" : "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855_full",
-      "thumb" : "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855_thumb",
+      "thumb" : "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855_thumb2",
       "url" : ""
     },
     "what" : "imageKey"
@@ -802,7 +802,7 @@
     },
     "out" : {
       "full" : "fad044465d78751a99f4f1bfbd58c36f3077227b59e7ea713b92a80549b66175_full",
-      "thumb" : "fad044465d78751a99f4f1bfbd58c36f3077227b59e7ea713b92a80549b66175_thumb",
+      "thumb" : "fad044465d78751a99f4f1bfbd58c36f3077227b59e7ea713b92a80549b66175_thumb2",
       "url" : "https://img.example/a%22%3C%3E%5E%60%7B%7C%7D.jpg"
     },
     "what" : "imageKey"
@@ -820,7 +820,7 @@
     },
     "out" : {
       "full" : "53bd4246a2ec1111170e6f5f4e1354de985c79ee65235bae5511364a0871ab1d_full",
-      "thumb" : "53bd4246a2ec1111170e6f5f4e1354de985c79ee65235bae5511364a0871ab1d_thumb",
+      "thumb" : "53bd4246a2ec1111170e6f5f4e1354de985c79ee65235bae5511364a0871ab1d_thumb2",
       "url" : "https://img.example:99/x/../y"
     },
     "what" : "imageKey"

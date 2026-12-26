@@ -16,7 +16,8 @@ JL_COMPONENT_BEGIN(scrobble)
 namespace LastFmReply {
 
 /// What came back, whatever the HTTP status was: Last.fm sends its error
-/// codes with 4xx ones.
+/// codes with 4xx ones, as {"error": 9, "message": ...}. GNU FM sometimes
+/// sends {"error": {"code": "16", "#text": ...}}.
 struct Reply {
     enum class Kind {
         Answer,
@@ -34,8 +35,9 @@ struct ScrobbleCounts {
     std::int64_t accepted = 0;
     std::int64_t ignored = 0;
 };
-/// track.scrobble: counts from scrobbles.@attr (0 when the shape is unexpected)
-ScrobbleCounts scrobbleCounts(const Json& reply);
+/// track.scrobble: counts from scrobbles.@attr. Nothing without them: the
+/// reply does not confirm that anything was scrobbled.
+std::optional<ScrobbleCounts> scrobbleCounts(const Json& reply);
 
 /// track.updateNowPlaying: whether the API confirmed the update
 bool confirmsNowPlaying(const Json& reply);

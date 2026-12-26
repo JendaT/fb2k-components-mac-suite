@@ -12,9 +12,9 @@
 
 #include "IntakeDecoratorProvider.h"
 
-#include "../Core/IntakeActionTable.h"
-#include "../Core/IntakeRunProgress.h"
-#include "../Core/IntakeView.h"
+#include "intake/IntakeActionTable.h"
+#include "intake/IntakeRunProgress.h"
+#include "intake/IntakeView.h"
 
 #include <algorithm>
 #include <atomic>

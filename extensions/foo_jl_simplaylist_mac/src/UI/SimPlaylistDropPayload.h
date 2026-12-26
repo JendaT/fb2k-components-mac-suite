@@ -5,7 +5,7 @@
 //  What a drop on a playlist view brings, read from its pasteboard and the parts of the source view a drag in this
 //  process has, and the payload a drag from a playlist view carries for other readers. The view passes the source
 //  view's parts and the Option state, so neither a view nor a keyboard is needed to read one. Moved from
-//  SimPlaylistView.mm (B7).
+//  SimPlaylistView.mm (B7). Which of it is taken, and what is printed: core/simplaylist/DropPlan.h.
 //
 //  AppKit only, no foobar2000 SDK. Unit tested in Tests/SimPlaylistDropPayloadTests.mm.
 //

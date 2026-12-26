@@ -1,0 +1,46 @@
+{ "title": "Basilica", "category": "Cosmos",
+  "tagline": "One long temple in open space, grown from Mandelbulbs: its domes stand on the loudest passages, and lamps on slender spires mark the exact peaks. Moonlit stone waits ahead; behind the cursor, a star inside a living bulb, warm light burns in every window.",
+  "params": [
+    {"name": "relief", "label": "Depth of carving", "min": 0, "max": 1, "default": 0.5},
+    {"name": "domes", "label": "Dome size", "min": 0.6, "max": 1.6, "default": 1},
+    {"name": "windows", "label": "Window light", "min": 0, "max": 2, "default": 1},
+    {"name": "moon", "label": "Moonlight", "min": 0.3, "max": 2, "default": 1},
+    {"name": "heart", "label": "Living bulb", "min": 0, "max": 2, "default": 1},
+    {"name": "glow", "label": "Glow", "min": 0, "max": 2, "default": 1},
+    {"name": "pulse", "label": "Beat strength", "min": 0, "max": 2, "default": 1}
+  ],
+  "textures": [
+    {"name": "geo", "scale": [1, 1], "format": "rgba16f"},
+    {"name": "shade", "scale": [1, 1], "format": "rgba8"},
+    {"name": "mat", "scale": [1, 1], "format": "rgba8"},
+    {"name": "geo0", "size": [1024, 128], "format": "rgba16f"},
+    {"name": "shade0", "size": [1024, 128], "format": "rgba8"},
+    {"name": "mat0", "size": [1024, 128], "format": "rgba8"},
+    {"name": "heart", "size": [256, 256], "format": "rgba16f", "mip": true},
+    {"name": "lum", "scale": [0.5, 0.5], "format": "rgba16f", "mip": true}
+  ],
+  "buffers": [
+    {"name": "st", "count": 1, "stride": 32},
+    {"name": "raw", "count": 4096, "stride": 16},
+    {"name": "prof", "count": 4096, "stride": 16},
+    {"name": "pins", "count": 2048, "stride": 16},
+    {"name": "mood", "count": 4096, "stride": 16},
+    {"name": "cells", "count": 2048, "stride": 48},
+    {"name": "cidx", "count": 4096, "stride": 4},
+    {"name": "live", "count": 1, "stride": 32}
+  ],
+  "passes": [
+    {"type": "compute", "fn": "control", "threads": [1, 1], "buf": ["st"], "settles": 160},
+    {"type": "compute", "fn": "rawPass", "threads": "buffer:raw", "buf": ["st", "raw"], "settles": 2},
+    {"type": "compute", "fn": "smoothPass", "threads": "buffer:prof", "buf": ["st", "raw", "prof", "mood"], "settles": 2},
+    {"type": "compute", "fn": "survey", "threads": [1, 1], "buf": ["st", "prof", "cells", "cidx"], "settles": 2},
+    {"type": "compute", "fn": "pinsPass", "threads": "buffer:pins", "buf": ["st", "raw", "prof", "pins"], "settles": 2},
+    {"type": "compute", "fn": "wipe", "threads": "tex:geo", "tex": ["geo"], "buf": ["st"], "settles": 2},
+    {"type": "compute", "fn": "bake", "threads": [512, 256], "tex": ["geo", "shade", "mat", "geo0", "shade0", "mat0"], "buf": ["st", "prof", "cells", "cidx", "pins"], "settles": 160},
+    {"type": "compute", "fn": "pulsePass", "threads": [1, 1], "buf": ["live", "prof", "mood"]},
+    {"type": "fragment", "fn": "heartF", "target": "heart", "buf": ["live"]},
+    {"type": "mipmaps", "tex": "heart"},
+    {"type": "fragment", "fn": "lumF", "target": "lum", "tex": ["geo", "shade", "mat", "geo0", "shade0", "mat0", "heart"], "buf": ["live", "prof", "mood"]},
+    {"type": "mipmaps", "tex": "lum"},
+    {"type": "fragment", "fn": "compose", "target": "screen", "tex": ["geo", "shade", "mat", "geo0", "shade0", "mat0", "heart", "lum"], "buf": ["live", "prof", "mood"]}
+  ] }

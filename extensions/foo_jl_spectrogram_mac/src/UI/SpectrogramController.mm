@@ -5,7 +5,6 @@
 
 #import "SpectrogramController.h"
 #include "../../../../shared/PixelSnap.h"
-#include "../Core/SpectrogramCore.h"
 #include "../Core/SpectrogramVdsp.h"
 #include "../Integration/SpectrogramServices.h"
 #include "spectrogram/PanelMenu.h"
@@ -183,7 +182,7 @@ namespace {
 
 - (void)applySettings {
     [self.spectrogramView reloadSettings];
-    _session->apply(spectrogram_config::readAnalysis(spectrogramSettings()));
+    _session->apply(jl::spectrogram::config::readAnalysis(spectrogramSettings()));
 }
 
 #pragma mark - Timer

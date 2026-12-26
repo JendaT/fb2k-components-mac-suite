@@ -1,0 +1,503 @@
+# root path <>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[""],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[""],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <>
+{"command":"execute","format":1,"ids":[""],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"output":"tagwrite-1.json","release_dir":"/library/"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"output":"tagwrite-1.json","release_dir":"/library/"}\x0A"
+# folder <>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"output":"tagwrite-1.json"}\x0A
+error="ids is not an array of one id (or none, with release_dir)"
+# root path < >
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[" "],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[" "],"start_sec":1700000000,"start_usec":5}\x0A"
+# id < >
+{"command":"execute","format":1,"ids":[" "],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write < >
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":" ","output":"tagwrite-1.json","release_dir":"/library/ ","undo_id":" "}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":" ","output":"tagwrite-1.json","release_dir":"/library/ ","undo_id":" "}\x0A"
+# folder < >
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":" ","output":"tagwrite-1.json","release_dir":" ","undo_id":" "}\x0A
+error="release_dir is not an absolute path"
+# root path <plain>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["plain"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["plain"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <plain>
+{"command":"execute","format":1,"ids":["plain"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <plain>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"plain","output":"tagwrite-1.json","release_dir":"/library/plain","undo_id":"plain"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"plain","output":"tagwrite-1.json","release_dir":"/library/plain","undo_id":"plain"}\x0A"
+# folder <plain>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"plain","output":"tagwrite-1.json","release_dir":"plain","undo_id":"plain"}\x0A
+error="release_dir is not an absolute path"
+# root path <a/b>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["a/b"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["a/b"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <a/b>
+{"command":"execute","format":1,"ids":["a/b"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <a/b>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"a/b","output":"tagwrite-1.json","release_dir":"/library/a/b","undo_id":"a/b"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"a/b","output":"tagwrite-1.json","release_dir":"/library/a/b","undo_id":"a/b"}\x0A"
+# folder <a/b>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"a/b","output":"tagwrite-1.json","release_dir":"a/b","undo_id":"a/b"}\x0A
+error="release_dir is not an absolute path"
+# root path <"q" \x5C \x08\x0C\x0A\x0D\x09 \x01\x1F\x7F>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <"q" \x5C \x08\x0C\x0A\x0D\x09 \x01\x1F\x7F>
+{"command":"execute","format":1,"ids":["\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <"q" \x5C \x08\x0C\x0A\x0D\x09 \x01\x1F\x7F>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F","output":"tagwrite-1.json","release_dir":"/library/\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F","undo_id":"\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F","output":"tagwrite-1.json","release_dir":"/library/\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F","undo_id":"\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F"}\x0A"
+# folder <"q" \x5C \x08\x0C\x0A\x0D\x09 \x01\x1F\x7F>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F","output":"tagwrite-1.json","release_dir":"\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F","undo_id":"\x5C"q\x5C" \x5C\x5C \x5Cb\x5Cf\x5Cn\x5Cr\x5Ct \x5Cu0001\x5Cu001f\x7F"}\x0A
+error="release_dir is not an absolute path"
+# root path <a\x00b>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["a\x5Cu0000b"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["a"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <a\x00b>
+{"command":"execute","format":1,"ids":["a\x5Cu0000b"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <a\x00b>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"a\x5Cu0000b","output":"tagwrite-1.json","release_dir":"/library/a\x5Cu0000b","undo_id":"a\x5Cu0000b"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"a","output":"tagwrite-1.json","release_dir":"/library/a","undo_id":"a"}\x0A"
+# folder <a\x00b>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"a\x5Cu0000b","output":"tagwrite-1.json","release_dir":"a\x5Cu0000b","undo_id":"a\x5Cu0000b"}\x0A
+error="release_dir is not an absolute path"
+# root path <\x00>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\x5Cu0000"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[""],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\x00>
+{"command":"execute","format":1,"ids":["\x5Cu0000"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\x00>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\x5Cu0000","output":"tagwrite-1.json","release_dir":"/library/\x5Cu0000","undo_id":"\x5Cu0000"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"output":"tagwrite-1.json","release_dir":"/library/"}\x0A"
+# folder <\x00>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\x5Cu0000","output":"tagwrite-1.json","release_dir":"\x5Cu0000","undo_id":"\x5Cu0000"}\x0A
+error="ids is not an array of one id (or none, with release_dir)"
+# root path <\xEF\xBB\xBF>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[""],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[""],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xEF\xBB\xBF>
+{"command":"execute","format":1,"ids":[""],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xEF\xBB\xBF>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"","output":"tagwrite-1.json","release_dir":"/library/\xEF\xBB\xBF","undo_id":""}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"output":"tagwrite-1.json","release_dir":"/library/\xEF\xBB\xBF"}\x0A"
+# folder <\xEF\xBB\xBF>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"","output":"tagwrite-1.json","release_dir":"","undo_id":""}\x0A
+error="ids is not an array of one id (or none, with release_dir)"
+# root path <\xEF\xBB\xBFx>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["x"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["x"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xEF\xBB\xBFx>
+{"command":"execute","format":1,"ids":["x"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xEF\xBB\xBFx>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"x","output":"tagwrite-1.json","release_dir":"/library/\xEF\xBB\xBFx","undo_id":"x"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"x","output":"tagwrite-1.json","release_dir":"/library/\xEF\xBB\xBFx","undo_id":"x"}\x0A"
+# folder <\xEF\xBB\xBFx>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"x","output":"tagwrite-1.json","release_dir":"x","undo_id":"x"}\x0A
+error="release_dir is not an absolute path"
+# root path <\xEF\xBB\xBF\xEF\xBB\xBFx>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xEF\xBB\xBFx"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["x"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xEF\xBB\xBF\xEF\xBB\xBFx>
+{"command":"execute","format":1,"ids":["\xEF\xBB\xBFx"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xEF\xBB\xBF\xEF\xBB\xBFx>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xEF\xBB\xBFx","output":"tagwrite-1.json","release_dir":"/library/\xEF\xBB\xBF\xEF\xBB\xBFx","undo_id":"\xEF\xBB\xBFx"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"x","output":"tagwrite-1.json","release_dir":"/library/\xEF\xBB\xBF\xEF\xBB\xBFx","undo_id":"x"}\x0A"
+# folder <\xEF\xBB\xBF\xEF\xBB\xBFx>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xEF\xBB\xBFx","output":"tagwrite-1.json","release_dir":"\xEF\xBB\xBFx","undo_id":"\xEF\xBB\xBFx"}\x0A
+error="release_dir is not an absolute path"
+# root path <x\xEF\xBB\xBF>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["x\xEF\xBB\xBF"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["x\xEF\xBB\xBF"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <x\xEF\xBB\xBF>
+{"command":"execute","format":1,"ids":["x\xEF\xBB\xBF"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <x\xEF\xBB\xBF>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"x\xEF\xBB\xBF","output":"tagwrite-1.json","release_dir":"/library/x\xEF\xBB\xBF","undo_id":"x\xEF\xBB\xBF"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"x\xEF\xBB\xBF","output":"tagwrite-1.json","release_dir":"/library/x\xEF\xBB\xBF","undo_id":"x\xEF\xBB\xBF"}\x0A"
+# folder <x\xEF\xBB\xBF>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"x\xEF\xBB\xBF","output":"tagwrite-1.json","release_dir":"x\xEF\xBB\xBF","undo_id":"x\xEF\xBB\xBF"}\x0A
+error="release_dir is not an absolute path"
+# root path <\xA9>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xEF\xBF\xBD"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xEF\xBF\xBD"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xA9>
+{"command":"execute","format":1,"ids":["\xEF\xBF\xBD"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xA9>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xEF\xBF\xBD","output":"tagwrite-1.json","release_dir":"/library/\xEF\xBF\xBD","undo_id":"\xEF\xBF\xBD"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xEF\xBF\xBD","output":"tagwrite-1.json","release_dir":"/library/\xEF\xBF\xBD","undo_id":"\xEF\xBF\xBD"}\x0A"
+# folder <\xA9>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xEF\xBF\xBD","output":"tagwrite-1.json","release_dir":"\xEF\xBF\xBD","undo_id":"\xEF\xBF\xBD"}\x0A
+error="release_dir is not an absolute path"
+# root path <\xA9 2026>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xEF\xBF\xBD 2026"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xEF\xBF\xBD 2026"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xA9 2026>
+{"command":"execute","format":1,"ids":["\xEF\xBF\xBD 2026"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xA9 2026>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xEF\xBF\xBD 2026","output":"tagwrite-1.json","release_dir":"/library/\xEF\xBF\xBD 2026","undo_id":"\xEF\xBF\xBD 2026"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xEF\xBF\xBD 2026","output":"tagwrite-1.json","release_dir":"/library/\xEF\xBF\xBD 2026","undo_id":"\xEF\xBF\xBD 2026"}\x0A"
+# folder <\xA9 2026>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xEF\xBF\xBD 2026","output":"tagwrite-1.json","release_dir":"\xEF\xBF\xBD 2026","undo_id":"\xEF\xBF\xBD 2026"}\x0A
+error="release_dir is not an absolute path"
+# root path <a\xA9\xA9>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["a\xEF\xBF\xBD\xEF\xBF\xBD"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["a\xEF\xBF\xBD\xEF\xBF\xBD"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <a\xA9\xA9>
+{"command":"execute","format":1,"ids":["a\xEF\xBF\xBD\xEF\xBF\xBD"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <a\xA9\xA9>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"a\xEF\xBF\xBD\xEF\xBF\xBD","output":"tagwrite-1.json","release_dir":"/library/a\xEF\xBF\xBD\xEF\xBF\xBD","undo_id":"a\xEF\xBF\xBD\xEF\xBF\xBD"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"a\xEF\xBF\xBD\xEF\xBF\xBD","output":"tagwrite-1.json","release_dir":"/library/a\xEF\xBF\xBD\xEF\xBF\xBD","undo_id":"a\xEF\xBF\xBD\xEF\xBF\xBD"}\x0A"
+# folder <a\xA9\xA9>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"a\xEF\xBF\xBD\xEF\xBF\xBD","output":"tagwrite-1.json","release_dir":"a\xEF\xBF\xBD\xEF\xBF\xBD","undo_id":"a\xEF\xBF\xBD\xEF\xBF\xBD"}\x0A
+error="release_dir is not an absolute path"
+# root path <\xC3\xA9 \xA9>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xC3\xA9 \xEF\xBF\xBD"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xC3\xA9 \xEF\xBF\xBD"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xC3\xA9 \xA9>
+{"command":"execute","format":1,"ids":["\xC3\xA9 \xEF\xBF\xBD"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xC3\xA9 \xA9>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xC3\xA9 \xEF\xBF\xBD","output":"tagwrite-1.json","release_dir":"/library/\xC3\xA9 \xEF\xBF\xBD","undo_id":"\xC3\xA9 \xEF\xBF\xBD"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xC3\xA9 \xEF\xBF\xBD","output":"tagwrite-1.json","release_dir":"/library/\xC3\xA9 \xEF\xBF\xBD","undo_id":"\xC3\xA9 \xEF\xBF\xBD"}\x0A"
+# folder <\xC3\xA9 \xA9>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xC3\xA9 \xEF\xBF\xBD","output":"tagwrite-1.json","release_dir":"\xC3\xA9 \xEF\xBF\xBD","undo_id":"\xC3\xA9 \xEF\xBF\xBD"}\x0A
+error="release_dir is not an absolute path"
+# root path <\xEF\xBB\xBF\xA9>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xEF\xBF\xBD"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xEF\xBF\xBD"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xEF\xBB\xBF\xA9>
+{"command":"execute","format":1,"ids":["\xEF\xBF\xBD"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xEF\xBB\xBF\xA9>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xEF\xBF\xBD","output":"tagwrite-1.json","release_dir":"/library/\xEF\xBB\xBF\xEF\xBF\xBD","undo_id":"\xEF\xBF\xBD"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xEF\xBF\xBD","output":"tagwrite-1.json","release_dir":"/library/\xEF\xBB\xBF\xEF\xBF\xBD","undo_id":"\xEF\xBF\xBD"}\x0A"
+# folder <\xEF\xBB\xBF\xA9>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xEF\xBF\xBD","output":"tagwrite-1.json","release_dir":"\xEF\xBF\xBD","undo_id":"\xEF\xBF\xBD"}\x0A
+error="release_dir is not an absolute path"
+# root path <\xFF>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[""],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[""],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xFF>
+{"command":"execute","format":1,"ids":[""],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xFF>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"","output":"tagwrite-1.json","release_dir":"","undo_id":""}\x0A
+error="ids is not an array of one id (or none, with release_dir)"
+# folder <\xFF>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"","output":"tagwrite-1.json","release_dir":"","undo_id":""}\x0A
+error="ids is not an array of one id (or none, with release_dir)"
+# root path <a\xC3>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[""],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[""],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <a\xC3>
+{"command":"execute","format":1,"ids":[""],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <a\xC3>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"","output":"tagwrite-1.json","release_dir":"","undo_id":""}\x0A
+error="ids is not an array of one id (or none, with release_dir)"
+# folder <a\xC3>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"","output":"tagwrite-1.json","release_dir":"","undo_id":""}\x0A
+error="ids is not an array of one id (or none, with release_dir)"
+# root path <\xA9\xFF>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[""],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[""],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xA9\xFF>
+{"command":"execute","format":1,"ids":[""],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xA9\xFF>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"","output":"tagwrite-1.json","release_dir":"","undo_id":""}\x0A
+error="ids is not an array of one id (or none, with release_dir)"
+# folder <\xA9\xFF>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"","output":"tagwrite-1.json","release_dir":"","undo_id":""}\x0A
+error="ids is not an array of one id (or none, with release_dir)"
+# root path <\xED\xA0\xBD>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[""],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[""],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xED\xA0\xBD>
+{"command":"execute","format":1,"ids":[""],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xED\xA0\xBD>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"","output":"tagwrite-1.json","release_dir":"","undo_id":""}\x0A
+error="ids is not an array of one id (or none, with release_dir)"
+# folder <\xED\xA0\xBD>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"","output":"tagwrite-1.json","release_dir":"","undo_id":""}\x0A
+error="ids is not an array of one id (or none, with release_dir)"
+# root path <\xF4\x90\x80\x80>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[""],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[""],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xF4\x90\x80\x80>
+{"command":"execute","format":1,"ids":[""],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xF4\x90\x80\x80>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"","output":"tagwrite-1.json","release_dir":"","undo_id":""}\x0A
+error="ids is not an array of one id (or none, with release_dir)"
+# folder <\xF4\x90\x80\x80>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"","output":"tagwrite-1.json","release_dir":"","undo_id":""}\x0A
+error="ids is not an array of one id (or none, with release_dir)"
+# root path <\xC0\x80>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[""],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":[""],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xC0\x80>
+{"command":"execute","format":1,"ids":[""],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xC0\x80>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"","output":"tagwrite-1.json","release_dir":"","undo_id":""}\x0A
+error="ids is not an array of one id (or none, with release_dir)"
+# folder <\xC0\x80>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"","output":"tagwrite-1.json","release_dir":"","undo_id":""}\x0A
+error="ids is not an array of one id (or none, with release_dir)"
+# root path <Caf\xC3\xA9>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["Caf\xC3\xA9"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["Caf\xC3\xA9"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <Caf\xC3\xA9>
+{"command":"execute","format":1,"ids":["Caf\xC3\xA9"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <Caf\xC3\xA9>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"Caf\xC3\xA9","output":"tagwrite-1.json","release_dir":"/library/Caf\xC3\xA9","undo_id":"Caf\xC3\xA9"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"Caf\xC3\xA9","output":"tagwrite-1.json","release_dir":"/library/Caf\xC3\xA9","undo_id":"Caf\xC3\xA9"}\x0A"
+# folder <Caf\xC3\xA9>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"Caf\xC3\xA9","output":"tagwrite-1.json","release_dir":"Caf\xC3\xA9","undo_id":"Caf\xC3\xA9"}\x0A
+error="release_dir is not an absolute path"
+# root path <Cafe\xCC\x81>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["Cafe\xCC\x81"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["Cafe\xCC\x81"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <Cafe\xCC\x81>
+{"command":"execute","format":1,"ids":["Cafe\xCC\x81"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <Cafe\xCC\x81>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"Cafe\xCC\x81","output":"tagwrite-1.json","release_dir":"/library/Cafe\xCC\x81","undo_id":"Cafe\xCC\x81"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"Cafe\xCC\x81","output":"tagwrite-1.json","release_dir":"/library/Cafe\xCC\x81","undo_id":"Cafe\xCC\x81"}\x0A"
+# folder <Cafe\xCC\x81>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"Cafe\xCC\x81","output":"tagwrite-1.json","release_dir":"Cafe\xCC\x81","undo_id":"Cafe\xCC\x81"}\x0A
+error="release_dir is not an absolute path"
+# root path <\xF0\x9F\x98\x80>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xF0\x9F\x98\x80"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xF0\x9F\x98\x80"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xF0\x9F\x98\x80>
+{"command":"execute","format":1,"ids":["\xF0\x9F\x98\x80"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xF0\x9F\x98\x80>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xF0\x9F\x98\x80","output":"tagwrite-1.json","release_dir":"/library/\xF0\x9F\x98\x80","undo_id":"\xF0\x9F\x98\x80"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xF0\x9F\x98\x80","output":"tagwrite-1.json","release_dir":"/library/\xF0\x9F\x98\x80","undo_id":"\xF0\x9F\x98\x80"}\x0A"
+# folder <\xF0\x9F\x98\x80>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xF0\x9F\x98\x80","output":"tagwrite-1.json","release_dir":"\xF0\x9F\x98\x80","undo_id":"\xF0\x9F\x98\x80"}\x0A
+error="release_dir is not an absolute path"
+# root path <\xE2\x80\xA8\xE2\x80\xA9>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xE2\x80\xA8\xE2\x80\xA9"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xE2\x80\xA8\xE2\x80\xA9"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xE2\x80\xA8\xE2\x80\xA9>
+{"command":"execute","format":1,"ids":["\xE2\x80\xA8\xE2\x80\xA9"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xE2\x80\xA8\xE2\x80\xA9>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xE2\x80\xA8\xE2\x80\xA9","output":"tagwrite-1.json","release_dir":"/library/\xE2\x80\xA8\xE2\x80\xA9","undo_id":"\xE2\x80\xA8\xE2\x80\xA9"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xE2\x80\xA8\xE2\x80\xA9","output":"tagwrite-1.json","release_dir":"/library/\xE2\x80\xA8\xE2\x80\xA9","undo_id":"\xE2\x80\xA8\xE2\x80\xA9"}\x0A"
+# folder <\xE2\x80\xA8\xE2\x80\xA9>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xE2\x80\xA8\xE2\x80\xA9","output":"tagwrite-1.json","release_dir":"\xE2\x80\xA8\xE2\x80\xA9","undo_id":"\xE2\x80\xA8\xE2\x80\xA9"}\x0A
+error="release_dir is not an absolute path"
+# root path <\xC2\x85>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xC2\x85"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xC2\x85"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xC2\x85>
+{"command":"execute","format":1,"ids":["\xC2\x85"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xC2\x85>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xC2\x85","output":"tagwrite-1.json","release_dir":"/library/\xC2\x85","undo_id":"\xC2\x85"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xC2\x85","output":"tagwrite-1.json","release_dir":"/library/\xC2\x85","undo_id":"\xC2\x85"}\x0A"
+# folder <\xC2\x85>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xC2\x85","output":"tagwrite-1.json","release_dir":"\xC2\x85","undo_id":"\xC2\x85"}\x0A
+error="release_dir is not an absolute path"
+# root path <\xEF\xBF\xBE>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xEF\xBF\xBE"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xEF\xBF\xBE"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xEF\xBF\xBE>
+{"command":"execute","format":1,"ids":["\xEF\xBF\xBE"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xEF\xBF\xBE>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xEF\xBF\xBE","output":"tagwrite-1.json","release_dir":"/library/\xEF\xBF\xBE","undo_id":"\xEF\xBF\xBE"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xEF\xBF\xBE","output":"tagwrite-1.json","release_dir":"/library/\xEF\xBF\xBE","undo_id":"\xEF\xBF\xBE"}\x0A"
+# folder <\xEF\xBF\xBE>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xEF\xBF\xBE","output":"tagwrite-1.json","release_dir":"\xEF\xBF\xBE","undo_id":"\xEF\xBF\xBE"}\x0A
+error="release_dir is not an absolute path"
+# root path <\xEF\xBF\xBD>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xEF\xBF\xBD"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xEF\xBF\xBD"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xEF\xBF\xBD>
+{"command":"execute","format":1,"ids":["\xEF\xBF\xBD"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xEF\xBF\xBD>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xEF\xBF\xBD","output":"tagwrite-1.json","release_dir":"/library/\xEF\xBF\xBD","undo_id":"\xEF\xBF\xBD"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xEF\xBF\xBD","output":"tagwrite-1.json","release_dir":"/library/\xEF\xBF\xBD","undo_id":"\xEF\xBF\xBD"}\x0A"
+# folder <\xEF\xBF\xBD>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xEF\xBF\xBD","output":"tagwrite-1.json","release_dir":"\xEF\xBF\xBD","undo_id":"\xEF\xBF\xBD"}\x0A
+error="release_dir is not an absolute path"
+# root path <\xE1\x84\x80\xE1\x85\xA1>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xE1\x84\x80\xE1\x85\xA1"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xE1\x84\x80\xE1\x85\xA1"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xE1\x84\x80\xE1\x85\xA1>
+{"command":"execute","format":1,"ids":["\xE1\x84\x80\xE1\x85\xA1"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xE1\x84\x80\xE1\x85\xA1>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xE1\x84\x80\xE1\x85\xA1","output":"tagwrite-1.json","release_dir":"/library/\xE1\x84\x80\xE1\x85\xA1","undo_id":"\xE1\x84\x80\xE1\x85\xA1"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xE1\x84\x80\xE1\x85\xA1","output":"tagwrite-1.json","release_dir":"/library/\xE1\x84\x80\xE1\x85\xA1","undo_id":"\xE1\x84\x80\xE1\x85\xA1"}\x0A"
+# folder <\xE1\x84\x80\xE1\x85\xA1>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xE1\x84\x80\xE1\x85\xA1","output":"tagwrite-1.json","release_dir":"\xE1\x84\x80\xE1\x85\xA1","undo_id":"\xE1\x84\x80\xE1\x85\xA1"}\x0A
+error="release_dir is not an absolute path"
+# root path <\xE1\x85\x9F\xE1\x85\xA0>
+{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xE1\x85\x9F\xE1\x85\xA0"],"start_sec":1700000000,"start_usec":5}\x0A
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["\xE1\x85\x9F\xE1\x85\xA0"],"start_sec":1700000000,"start_usec":5}\x0A"
+# id <\xE1\x85\x9F\xE1\x85\xA0>
+{"command":"execute","format":1,"ids":["\xE1\x85\x9F\xE1\x85\xA0"],"output":"execute-1.json","pid":4321,"start_sec":1700000000,"start_usec":5}\x0A
+error="ids holds something that is not a sidecar id"
+# tag write <\xE1\x85\x9F\xE1\x85\xA0>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xE1\x85\x9F\xE1\x85\xA0","output":"tagwrite-1.json","release_dir":"/library/\xE1\x85\x9F\xE1\x85\xA0","undo_id":"\xE1\x85\x9F\xE1\x85\xA0"}\x0A
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xE1\x85\x9F\xE1\x85\xA0","output":"tagwrite-1.json","release_dir":"/library/\xE1\x85\x9F\xE1\x85\xA0","undo_id":"\xE1\x85\x9F\xE1\x85\xA0"}\x0A"
+# folder <\xE1\x85\x9F\xE1\x85\xA0>
+{"command":"tag-apply","form":"undo","format":1,"ids":[],"label":"\xE1\x85\x9F\xE1\x85\xA0","output":"tagwrite-1.json","release_dir":"\xE1\x85\x9F\xE1\x85\xA0","undo_id":"\xE1\x85\x9F\xE1\x85\xA0"}\x0A
+error="release_dir is not an absolute path"
+# read <\u0000>
+{"format":1,"command":"execute","pid":4321,"start_sec":1700000000,"start_usec":5,"ids":["itk_00000001\x5Cu0000"],"root_paths":["/a\x5Cu0000"],"output":"execute-1.json\x5Cu0000"}
+error=""
+written="{"command":"execute","format":1,"ids":["itk_00000001"],"output":"execute-1.json","pid":4321,"root_paths":["/a"],"start_sec":1700000000,"start_usec":5}\x0A"
+# read, tag write <\u0000>
+{"format":1,"command":"tag-apply","pid":4321,"start_sec":1700000000,"start_usec":5,"form":"undo\x5Cu0000","ids":[],"release_dir":"/a\x5Cu0000","undo_id":"u\x5Cu0000","label":"\x5Cu0000","output":"tagwrite-1.json"}
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"output":"tagwrite-1.json","pid":4321,"release_dir":"/a","start_sec":1700000000,"start_usec":5,"undo_id":"u"}\x0A"
+# read, command <\u0000>
+{"format":1,"command":"execute\x5Cu0000","pid":4321,"start_sec":1700000000,"start_usec":5,"ids":["itk_00000001"],"output":"execute-1.json"}
+error="command is not execute, resume or tag-apply"
+# read, folder <\u0000>
+{"format":1,"command":"tag-apply","pid":4321,"start_sec":1700000000,"start_usec":5,"form":"undo","ids":[],"release_dir":"\x5Cu0000/a","output":"tagwrite-1.json"}
+error="ids is not an array of one id (or none, with release_dir)"
+# read <a\u0000b>
+{"format":1,"command":"execute","pid":4321,"start_sec":1700000000,"start_usec":5,"ids":["itk_00000001a\x5Cu0000b"],"root_paths":["/aa\x5Cu0000b"],"output":"execute-1.jsona\x5Cu0000b"}
+error="ids holds something that is not a sidecar id"
+# read, tag write <a\u0000b>
+{"format":1,"command":"tag-apply","pid":4321,"start_sec":1700000000,"start_usec":5,"form":"undoa\x5Cu0000b","ids":[],"release_dir":"/aa\x5Cu0000b","undo_id":"ua\x5Cu0000b","label":"a\x5Cu0000b","output":"tagwrite-1.json"}
+error="form is not store, write, undo, clear or recover"
+# read, command <a\u0000b>
+{"format":1,"command":"executea\x5Cu0000b","pid":4321,"start_sec":1700000000,"start_usec":5,"ids":["itk_00000001"],"output":"execute-1.json"}
+error="command is not execute, resume or tag-apply"
+# read, folder <a\u0000b>
+{"format":1,"command":"tag-apply","pid":4321,"start_sec":1700000000,"start_usec":5,"form":"undo","ids":[],"release_dir":"a\x5Cu0000b/a","output":"tagwrite-1.json"}
+error="release_dir is not an absolute path"
+# read <\ufeff>
+{"format":1,"command":"execute","pid":4321,"start_sec":1700000000,"start_usec":5,"ids":["itk_00000001\x5Cufeff"],"root_paths":["/a\x5Cufeff"],"output":"execute-1.json\x5Cufeff"}
+error="ids holds something that is not a sidecar id"
+# read, tag write <\ufeff>
+{"format":1,"command":"tag-apply","pid":4321,"start_sec":1700000000,"start_usec":5,"form":"undo\x5Cufeff","ids":[],"release_dir":"/a\x5Cufeff","undo_id":"u\x5Cufeff","label":"\x5Cufeff","output":"tagwrite-1.json"}
+error="form is not store, write, undo, clear or recover"
+# read, command <\ufeff>
+{"format":1,"command":"execute\x5Cufeff","pid":4321,"start_sec":1700000000,"start_usec":5,"ids":["itk_00000001"],"output":"execute-1.json"}
+error="command is not execute, resume or tag-apply"
+# read, folder <\ufeff>
+{"format":1,"command":"tag-apply","pid":4321,"start_sec":1700000000,"start_usec":5,"form":"undo","ids":[],"release_dir":"\x5Cufeff/a","output":"tagwrite-1.json"}
+error=""
+written="{"command":"tag-apply","form":"undo","format":1,"ids":[],"output":"tagwrite-1.json","pid":4321,"release_dir":"/a","start_sec":1700000000,"start_usec":5}\x0A"
+# read <\ufeffx>
+{"format":1,"command":"execute","pid":4321,"start_sec":1700000000,"start_usec":5,"ids":["itk_00000001\x5Cufeffx"],"root_paths":["/a\x5Cufeffx"],"output":"execute-1.json\x5Cufeffx"}
+error="ids holds something that is not a sidecar id"
+# read, tag write <\ufeffx>
+{"format":1,"command":"tag-apply","pid":4321,"start_sec":1700000000,"start_usec":5,"form":"undo\x5Cufeffx","ids":[],"release_dir":"/a\x5Cufeffx","undo_id":"u\x5Cufeffx","label":"\x5Cufeffx","output":"tagwrite-1.json"}
+error="form is not store, write, undo, clear or recover"
+# read, command <\ufeffx>
+{"format":1,"command":"execute\x5Cufeffx","pid":4321,"start_sec":1700000000,"start_usec":5,"ids":["itk_00000001"],"output":"execute-1.json"}
+error="command is not execute, resume or tag-apply"
+# read, folder <\ufeffx>
+{"format":1,"command":"tag-apply","pid":4321,"start_sec":1700000000,"start_usec":5,"form":"undo","ids":[],"release_dir":"\x5Cufeffx/a","output":"tagwrite-1.json"}
+error="release_dir is not an absolute path"
+# read <\ud83d>
+{"format":1,"command":"execute","pid":4321,"start_sec":1700000000,"start_usec":5,"ids":["itk_00000001\x5Cud83d"],"root_paths":["/a\x5Cud83d"],"output":"execute-1.json\x5Cud83d"}
+error="ids holds something that is not a sidecar id"
+# read, tag write <\ud83d>
+{"format":1,"command":"tag-apply","pid":4321,"start_sec":1700000000,"start_usec":5,"form":"undo\x5Cud83d","ids":[],"release_dir":"/a\x5Cud83d","undo_id":"u\x5Cud83d","label":"\x5Cud83d","output":"tagwrite-1.json"}
+error="form is not store, write, undo, clear or recover"
+# read, command <\ud83d>
+{"format":1,"command":"execute\x5Cud83d","pid":4321,"start_sec":1700000000,"start_usec":5,"ids":["itk_00000001"],"output":"execute-1.json"}
+error="command is not execute, resume or tag-apply"
+# read, folder <\ud83d>
+{"format":1,"command":"tag-apply","pid":4321,"start_sec":1700000000,"start_usec":5,"form":"undo","ids":[],"release_dir":"\x5Cud83d/a","output":"tagwrite-1.json"}
+error="release_dir is not an absolute path"
+# read <e\u0301>
+{"format":1,"command":"execute","pid":4321,"start_sec":1700000000,"start_usec":5,"ids":["itk_00000001e\x5Cu0301"],"root_paths":["/ae\x5Cu0301"],"output":"execute-1.jsone\x5Cu0301"}
+error="ids holds something that is not a sidecar id"
+# read, tag write <e\u0301>
+{"format":1,"command":"tag-apply","pid":4321,"start_sec":1700000000,"start_usec":5,"form":"undoe\x5Cu0301","ids":[],"release_dir":"/ae\x5Cu0301","undo_id":"ue\x5Cu0301","label":"e\x5Cu0301","output":"tagwrite-1.json"}
+error="form is not store, write, undo, clear or recover"
+# read, command <e\u0301>
+{"format":1,"command":"executee\x5Cu0301","pid":4321,"start_sec":1700000000,"start_usec":5,"ids":["itk_00000001"],"output":"execute-1.json"}
+error="command is not execute, resume or tag-apply"
+# read, folder <e\u0301>
+{"format":1,"command":"tag-apply","pid":4321,"start_sec":1700000000,"start_usec":5,"form":"undo","ids":[],"release_dir":"e\x5Cu0301/a","output":"tagwrite-1.json"}
+error="release_dir is not an absolute path"

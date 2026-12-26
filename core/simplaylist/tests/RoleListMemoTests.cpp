@@ -4,7 +4,7 @@
 //
 //  core/simplaylist/RoleListMemo.h (W18b): an entry says a role playlist holds its origin's list only for that playlist, that list
 //  (generation, count and order hash) and no mark since; past two playlists the oldest goes. markedSince here is
-//  GroupCacheStore's rule: a mark counts when its sequence is greater than the entry's. Pure C++, compiled standalone; run
+//  CachedLayouts's rule: a mark counts when its sequence is greater than the entry's. Pure C++, compiled standalone; run
 //  by Scripts/build.sh.
 //
 
@@ -27,7 +27,7 @@ PlaylistRef refOf(uint8_t n) {
     return ref;
 }
 
-// The store's marks: each playlist's last mark sequence, as GroupCacheStore keeps them, and the sequences it was asked
+// The store's marks: each playlist's last mark sequence, as CachedLayouts keeps them, and the sequences it was asked
 // about.
 struct Marks {
     std::map<uint8_t, uint64_t> last;

@@ -2,7 +2,7 @@
 //  ArtPaletteTests.mm
 //  foo_jl_album_art_mac
 //
-//  The palette (common/ArtPalette.h, and Core/ArtPaletteImage.h for a CGImage)
+//  The palette (common/ArtPalette.h, and MacImages.h for a CGImage)
 //  on synthetic images, drawn in code: solid colours, two-colour splits, greys,
 //  near-black and near-white, small colour areas, borders, transparency,
 //  straight against premultiplied input, a 1x1, wide and large images that are
@@ -23,7 +23,7 @@
 //
 
 #import "TestHarness.h"
-#include "../src/Core/ArtPaletteImage.h"
+#include "MacImages.h"
 
 #include <chrono>
 #include <cmath>
@@ -32,7 +32,7 @@
 #include <vector>
 
 using namespace jl::palette;
-using albumart::paletteFromImage;
+using jl::paletteFromImage;
 using RGB = jl::Rgba;
 
 namespace {

@@ -7,7 +7,7 @@
 //  playlist doesn't come back: a recycler restore or a duplicate gets a new GUID, so whatever
 //  is kept by ref is a cache, not a record.
 //
-//  No SDK here. Integration/SdkPlaylistHost.h makes these from a GUID. Tested by
+//  No SDK here. fb2k/SdkPlaylists.h makes these from a GUID. Tested by
 //  tests/PlaylistRefTests.cpp.
 //
 

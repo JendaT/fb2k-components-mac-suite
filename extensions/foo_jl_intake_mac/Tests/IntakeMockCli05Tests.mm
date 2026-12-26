@@ -22,19 +22,17 @@
 //  Every directory is a fresh temp state (MockCliSupport), nothing real is
 //  touched.
 //
-// TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeAutoScan.mm src/Core/IntakeAutoScanResult.mm
-// TEST_DEPS: src/Core/IntakeActivity.mm src/Core/IntakeEnvelope.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_FRAMEWORKS: CoreServices
 //
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeAutoScan.h"
-#include "../src/Core/IntakeAutoScanResult.h"
-#include "../src/Core/IntakeCapabilities.h"
+#include "intake/IntakeAutoScan.h"
+#include "intake/IntakeAutoScanResult.h"
+#include "intake/IntakeCapabilities.h"
 #include "MockCliSupport.h"
+#include "JsonTestSupport.h"
 #include "TestHarness.h"
 
 #include <chrono>
@@ -113,7 +111,7 @@ static void testVersion() {
     CHECK(!state.empty(), "cli-0.5 set up");
     std::string out;
     CHECK_EQ(runMock(state, {"version", "--json"}, out), 0, "version: exit 0");
-    const intake::CliVersionInfo v = intake::parseCliVersionInfo(parse(out)[@"data"]);
+    const intake::CliVersionInfo v = intake::parseCliVersionInfo(jsonOf(parse(out)[@"data"]));
     CHECK(v.cli == "0.5.0" && v.hasCommands, "0.5.0, with commands");
     CHECK(intake::cliListsGcPaths(v) && intake::cliReportsBlockers(v) && intake::cliDefersScans(v) &&
               intake::cliRebuildsGrownRoots(v),
@@ -122,7 +120,7 @@ static void testVersion() {
           "scan and the tag commands are listed");
     const std::string old = mock::setupState("tags");
     CHECK_EQ(runMock(old, {"version", "--json"}, out), 0, "tags: version: exit 0");
-    const intake::CliVersionInfo v04 = intake::parseCliVersionInfo(parse(out)[@"data"]);
+    const intake::CliVersionInfo v04 = intake::parseCliVersionInfo(jsonOf(parse(out)[@"data"]));
     CHECK(v04.commands == v.commands && !intake::cliListsGcPaths(v04), "the same commands as 0.4.0, whose checks are off");
 }
 
@@ -308,7 +306,7 @@ static void testScanGrownAndReject() {
 static intake::AutoScanContext contextBefore(const std::string &state) {
     std::string out;
     runMock(state, {"version", "--json"}, out);
-    const intake::CliVersionInfo cli = intake::parseCliVersionInfo(parse(out)[@"data"]);
+    const intake::CliVersionInfo cli = intake::parseCliVersionInfo(jsonOf(parse(out)[@"data"]));
     intake::AutoScanContext context;
     context.defersScans = intake::cliDefersScans(cli);
     if (intake::cliRebuildsGrownRoots(cli)) {
@@ -359,7 +357,7 @@ static void testComponentReadsScans() {
     intake::AutoScanOutcome o = intake::autoScanOutcome("uat", scan, context);
     CHECK(o.line == "auto-scan: uat done in 1.0 s: 1 new root, 22 kept, 2 deferred; scanning again", o.line.c_str());
     CHECK(proposedIds(state, scan, o) == std::vector<std::string>({"itk_000a0030"}), "the new root is proposed");
-    CHECK(scheduler.exit(job->token, o.exit, at(20), o.deferred) == AutoScanResult::Rescan, "scanned again");
+    CHECK(scheduler.exited(job->token, o.exit, at(20), o.deferred) == AutoScanResult::Rescan, "scanned again");
     job = scheduler.next(at(25), true);
     CHECK(job && job->rescan && scheduler.started(job->token), "5 s after the run");
     context = contextBefore(state);
@@ -367,7 +365,7 @@ static void testComponentReadsScans() {
     scan = scanResult(state);
     o = intake::autoScanOutcome("uat", scan, context);
     CHECK(o.line == "auto-scan: uat done in 1.0 s: 1 new root, 23 kept" && o.deferred.empty(), o.line.c_str());
-    CHECK(scheduler.exit(job->token, o.exit, at(40), o.deferred) == AutoScanResult::Idle, "then no more");
+    CHECK(scheduler.exited(job->token, o.exit, at(40), o.deferred) == AutoScanResult::Idle, "then no more");
 
     // The same two archives twice.
     g_context = "component-no-progress";
@@ -377,14 +375,14 @@ static void testComponentReadsScans() {
     scheduler.started(job->token);
     o = intake::autoScanOutcome("uat", scanResult(state), contextBefore(state));
     CHECK(o.activity.succeeded && o.activity.archivesLeft == 2, "the first time: two archives left");
-    CHECK(scheduler.exit(job->token, o.exit, at(110), o.deferred) == AutoScanResult::Rescan, "scanned again");
+    CHECK(scheduler.exited(job->token, o.exit, at(110), o.deferred) == AutoScanResult::Rescan, "scanned again");
     job = scheduler.next(at(115), true);
     scheduler.started(job->token);
     context = contextBefore(state);
     context.deferredBefore = job->deferredBefore;
     o = intake::autoScanOutcome("uat", scanResult(state), context);
     CHECK(!o.activity.succeeded && o.activity.reason == "2 archives left, no progress", "the second time: no progress");
-    CHECK(scheduler.exit(job->token, o.exit, at(120), o.deferred) == AutoScanResult::NoProgress, "and the scans stop");
+    CHECK(scheduler.exited(job->token, o.exit, at(120), o.deferred) == AutoScanResult::NoProgress, "and the scans stop");
     CHECK(!scheduler.nextWakeup(at(120), true), "for good");
 
     // A rebuilt root and a new one.

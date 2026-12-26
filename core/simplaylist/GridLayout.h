@@ -67,6 +67,8 @@ struct GridMetrics {
     double rowHeight = 0;         // the open group's tracks, and every track with no groups
     double openHeaderHeight = 0;
     double openPad = 0;
+
+    bool operator==(const GridMetrics &) const = default;
 };
 
 struct GridInputs {

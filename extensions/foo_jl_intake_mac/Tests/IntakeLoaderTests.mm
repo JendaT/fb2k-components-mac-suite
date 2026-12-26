@@ -49,31 +49,24 @@
 //  Hermetic: every state directory is a fresh temp directory; the mount
 //  tables are synthetic.
 //
-// TEST_DEPS: src/Core/IntakeCliRunner.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeEnvelope.mm
-// TEST_DEPS: src/Core/IntakeCliChoice.mm
+// TEST_DEPS: src/Core/IntakeLoaderServices.mm src/Core/IntakeCliMac.mm
+// TEST_DEPS: ../../shared/mac/MacExecutor.mm ../../shared/mac/MacClock.cpp
 // TEST_DEPS: src/Core/IntakeProcess.mm
-// TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeErrorMap.mm src/Core/IntakeVersionGate.mm
-// TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeSidecarMembers.mm src/Core/IntakeSnapshot.mm
-// TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm
-// TEST_DEPS: src/Core/IntakeLoadPolicy.mm src/Core/IntakeView.mm
-// TEST_DEPS: src/Core/IntakeIncome.mm
-// TEST_DEPS: src/Core/IntakeAutoScan.mm
-// TEST_DEPS: src/Core/IntakeGroupBadge.mm src/Core/IntakeRootErrors.mm
-// TEST_DEPS: src/Core/IntakeSwapPlanner.mm
-// TEST_DEPS: src/Core/IntakeFields.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
+// TEST_DEPS: src/Core/IntakeSidecarFiles.mm
 //
 
 #import <Foundation/Foundation.h>
 
 #include "../src/Core/IntakeLinkReader.h"
-#include "../src/Core/IntakeCliChoice.h"
-#include "../src/Core/IntakeLoader.h"
+#include "../src/Core/IntakeCliMac.h"
+#include "../src/Core/IntakeLoaderServices.h"
 #include "intake/IntakeLog.h"
-#include "../src/Core/IntakeRootErrors.h"
+#include "intake/IntakeRootErrors.h"
 #include "intake/IntakeWatchSet.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
+#include "../src/Core/IntakeSidecarFiles.h"
 
 #include <algorithm>
 #include <climits>
@@ -162,7 +155,7 @@ struct Harness {
 };
 
 LoaderSettings settingsFor(const std::string &state, const std::shared_ptr<Harness> &h, double budget = 10) {
-    LoaderSettings s;
+    LoaderSettings s = loaderSettingsOnMac();
     s.cli.cliPath = mock::mockPath();
     s.cli.bunSearchDirs = {g_noBunDir};
     s.cli.baseEnvironment = mock::mockEnv(state);
@@ -251,14 +244,14 @@ bool replaceInFile(const std::string &path, const std::string &from, const std::
 // Counts listDirectory per directory; answers through the POSIX access.
 class CountingAccess : public SidecarFileAccess {
 public:
-    bool listDirectory(const std::string &directory, std::vector<std::string> &names, int &error) override {
+    bool listDirectory(const std::string &directory, std::vector<std::string> &names, jl::Error &error) override {
         {
             std::lock_guard<std::mutex> lock(m);
             lists[directory]++;
         }
         return posixSidecarFileAccess().listDirectory(directory, names, error);
     }
-    bool readFile(const std::string &path, std::string &contents, int &error) override {
+    bool readFile(const std::string &path, std::string &contents, jl::Error &error) override {
         return posixSidecarFileAccess().readFile(path, contents, error);
     }
     int listsOf(const std::string &directory) {
@@ -305,7 +298,7 @@ const MountEntry kLocalRoot{"/", "/dev/disk-fixture", "apfs", true};
 LoaderSettings watchSettingsFor(const std::string &state, const std::shared_ptr<Harness> &h,
                                 const std::shared_ptr<WatchHarness> &w, CountingAccess *files = nullptr) {
     LoaderSettings s = settingsFor(state, h);
-    s.files = files;
+    if (files) s.files = files;
     s.readLink = [w](const std::string &path, std::string &target) {
         {
             std::lock_guard<std::mutex> lock(w->m);
@@ -1603,7 +1596,7 @@ static void testAnnotateAndBadges() {
     const std::string closeRow = root + "/income/dump/Fixture Artist - Close Call/01 - Track.wav";
     const std::string userRow = root + "/income/dump/Fixture Artist - Overridden Album/01 - Track.wav";
     auto h = std::make_shared<Harness>();
-    auto store = std::make_shared<RootErrorStore>();
+    auto store = std::make_shared<RootErrorStore>(RootErrorStore::Clock::now);
     LoaderSettings settings = settingsFor(state, h);
     settings.annotateRecords = [store](std::vector<IntakeRecord> &records,
                                        std::chrono::steady_clock::time_point started) { store->apply(records, started); };
@@ -1656,10 +1649,10 @@ static void testAnnotateAndBadges() {
 // B9: counts readFile per path; answers through the POSIX access.
 class ReadCountingAccess : public SidecarFileAccess {
 public:
-    bool listDirectory(const std::string &directory, std::vector<std::string> &names, int &error) override {
+    bool listDirectory(const std::string &directory, std::vector<std::string> &names, jl::Error &error) override {
         return posixSidecarFileAccess().listDirectory(directory, names, error);
     }
-    bool readFile(const std::string &path, std::string &contents, int &error) override {
+    bool readFile(const std::string &path, std::string &contents, jl::Error &error) override {
         {
             std::lock_guard<std::mutex> lock(m);
             reads[path]++;

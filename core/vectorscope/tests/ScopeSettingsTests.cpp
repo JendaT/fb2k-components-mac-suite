@@ -95,6 +95,16 @@ TEST(colourModeIsReadInTwoWays) {
     changes("foo_jl_vectorscope.color_mode", {3, kHuge}, [](auto& s, auto) { s.colours = ColorModeDark; });
 }
 
+TEST(thePanelsAppearance) {
+    for (const bool hostDark : {false, true}) {
+        CHECK_EQ(with(kKeyColorMode, 0).appearsDark(hostDark), hostDark);
+        CHECK(!with(kKeyColorMode, 1).appearsDark(hostDark));
+        CHECK(with(kKeyColorMode, 2).appearsDark(hostDark));
+        CHECK_EQ(with(kKeyColorMode, 3).appearsDark(hostDark), hostDark);   // while the dark pair is drawn
+        CHECK(with(kKeyColorMode, 3).usesDark(hostDark));
+    }
+}
+
 TEST(coloursAreCutTo32Bits) {
     const std::initializer_list<std::int64_t> values{-1, 0, 0x80112233, kHuge};
     for (const bool dark : {false, true}) {

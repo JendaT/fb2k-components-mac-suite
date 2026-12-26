@@ -44,6 +44,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 JL_COMPONENT_BEGIN(simplaylist)
@@ -367,6 +368,70 @@ public:
 private:
     bool m_active = false;
     PreviewLook m_look;
+};
+
+// --- The sheet's own state ---
+
+// The Style pop-up's item for a style, none for one it doesn't offer.
+constexpr std::optional<std::size_t> welcomeStyleItem(int64_t style) {
+    for (std::size_t item = 0; item < kDisplayStylePrefsStyleCount; item++) {
+        if (kDisplayStylePrefsStyles[item] == style) return item;
+    }
+    return std::nullopt;
+}
+
+// How the sheet's answer came.
+enum class WelcomeVia {
+    Key,     // Return, Escape, Command-period
+    Button,  // a click on Done or Skip
+    Quit,    // Closed: the app quit with the sheet up
+    Window,  // Closed: its window closed with the sheet up (L8)
+};
+
+struct WelcomeAnswer {
+    WelcomeOutcome outcome;
+    WelcomeValues values;  // what the controls held then; for Closed they count for nothing
+    WelcomeVia via;
+};
+
+// What the controls hold, and the sheet's one beginning and one end.
+class WelcomeSheetState {
+public:
+    explicit WelcomeSheetState(const WelcomeValues &values)
+        : m_values(welcomePreselection({values.style, values.rowSize, values.tileSize})) {}
+
+    const WelcomeValues &values() const { return m_values; }
+    bool ended() const { return m_answer.has_value(); }
+
+    // A pop-up's item chosen: whether it is one the pop-up has. The size goes to the key the pop-up shows for the style.
+    bool chooseStyle(int64_t item) {
+        if (item < 0 || item >= (int64_t)kDisplayStylePrefsStyleCount) return false;
+        m_values.style = kDisplayStylePrefsStyles[item];
+        return true;
+    }
+    bool chooseSize(int64_t item) {
+        if (item < 0 || item > 2) return false;
+        (welcomeSizeControl(m_values.style).key == WelcomeKey::GridTileSize ? m_values.tileSize : m_values.rowSize) = item;
+        return true;
+    }
+
+    // Each is true once: a second beginning, one after the end and a second end do nothing.
+    bool begin() { return !ended() && !std::exchange(m_begun, true); }
+    bool end(WelcomeOutcome outcome, WelcomeVia via) {
+        if (ended()) return false;
+        m_answer = WelcomeAnswer{outcome, m_values, via};
+        return true;
+    }
+    // The answer to hand on, once, whichever comes first: the end itself or the word that the window is gone.
+    std::optional<WelcomeAnswer> takeAnswer() {
+        if (!ended() || std::exchange(m_delivered, true)) return std::nullopt;
+        return m_answer;
+    }
+
+private:
+    WelcomeValues m_values;
+    std::optional<WelcomeAnswer> m_answer;
+    bool m_begun = false, m_delivered = false;
 };
 
 // --- What Done says (4.3, Z5) ---

@@ -15,8 +15,8 @@ std::string shown(const SettingRow& row, SettingsStore& store) {
     if (row.visible && !row.visible(store)) return "hidden";
     std::string out = !row.enabled || row.enabled(store) ? "on|" : "off|";
     if (row.kind == Kind::Heading || row.kind == Kind::Note) return out + "|";
-    out += num::fixed(row.kind == Kind::Integer ? fieldValue(row, store) : settingValue(row, store), 0) + "|";
-    return row.kind == Kind::Slider ? out + rowText(row, store) : out;
+    out += num::fixed(row.kind == Kind::Integer ? storedSetting(row, store) : settingValue(row, store), 0) + "|";
+    return row.kind == Kind::Slider ? out + storedSettingText(row, store) : out;
 }
 record::Values contents(SettingsStore& store) {
     record::Values out;
@@ -58,7 +58,7 @@ TEST(rowsAsRecorded) {
 TEST(presetsAsRecorded) {
     const auto recorded = record::load().presets;
     const SettingRow row = presetRow();
-    CHECK_EQ(std::string(kPresetPrompt), recorded.at(1));
+    CHECK_EQ(presetRow().prompt, recorded.at(1));
     CHECK_EQ(row.help, recorded.at(2));
     CHECK_EQ(offered(row), recorded.at(3));
 }
@@ -115,7 +115,7 @@ TEST(anEmptiedFrequencyIsZero) {
     const auto store = makeMemorySettings();
     CHECK(changeSetting(rowOf(rows, kKeyMinHz), *store, 0));
     CHECK_EQ(store->getInt(kKeyMinHz, -1), 0);
-    CHECK_EQ(fieldValue(rowOf(rows, kKeyMinHz), *store), 0.0);
+    CHECK_EQ(storedSetting(rowOf(rows, kKeyMinHz), *store), 0.0);
     CHECK_EQ(getDisplaySettings(*store).minHz, 10);
 }
 
@@ -131,8 +131,8 @@ TEST(presetsLeaveTheWindowSettingsAlone) {
 TEST(numbersAreIntsAsInThePanel) {
     const auto rows = settingsRows();
     const auto store = record::stored({{kKeyGapPercent, 0x80102030}, {kKeyMinHz, 0x80102030}});
-    CHECK_EQ(rowText(rowOf(rows, kKeyGapPercent), *store), "-2146426832%");
+    CHECK_EQ(storedSettingText(rowOf(rows, kKeyGapPercent), *store), "-2146426832%");
     CHECK_EQ(settingValue(rowOf(rows, kKeyGapPercent), *store), 0.0);
-    CHECK_EQ(fieldValue(rowOf(rows, kKeyMinHz), *store), -2146426832.0);
+    CHECK_EQ(storedSetting(rowOf(rows, kKeyMinHz), *store), -2146426832.0);
     CHECK_EQ(getViewSettings(*store).gapPercent, -2146426832);
 }

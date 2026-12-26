@@ -48,6 +48,7 @@ std::vector<Release> releasesFromJson(std::string_view json) {
         Release release;
         release.tag = *tag;
         if (const std::string *title = textIn(r, "name")) release.title = *title;
+        if (const std::string *notes = textIn(r, "body")) release.notes = *notes;
         release.draft = flagIn(r, "draft");
         release.prerelease = flagIn(r, "prerelease");
         for (const Json &a : *assets->asArray()) {

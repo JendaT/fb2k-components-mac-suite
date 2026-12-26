@@ -23,6 +23,13 @@
 //  converts them to native paths first (IntakeNativePath, PLAN.md B3), which
 //  keeps this module free of the foobar2000 SDK.
 //
+//  With path::Style::Windows, steps 2 and 3 are the same for drive and share
+//  paths ("D:\Music", "\\nas\music", with "file://" before them or not).
+//  The key is written with '/' and an upper-case drive letter: "D:/Music",
+//  "//nas/music/Album". So whoever takes a key apart cuts it at '/' in either
+//  style; only the root of a drive or a share ends in one ("D:/",
+//  "//nas/music/"). A path without a drive or share is Relative.
+//
 //  Matching after normalisation stays byte-exact and case-sensitive.
 //
 //  The result is a match key, never a path for filesystem access. NFC
@@ -53,6 +60,7 @@
 #include <string_view>
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 JL_COMPONENT_BEGIN(intake)
 
@@ -73,11 +81,19 @@ enum class PathStatus {
 // Invalid UTF-8 cannot be normalised to NFC; such input is still lexically
 // normalised and returned as Ok with its bytes otherwise unchanged, so an
 // exact byte match remains possible. For the byte A9 see composed().
-PathStatus normalizePath(std::string_view input, std::string &buffer, std::string_view &out);
+//
+// There is no default style: a path of the other one is Relative, which most
+// callers pass over without a word.
+PathStatus normalizePath(std::string_view input, std::string &buffer, std::string_view &out,
+                         path::Style style);
 
 // Convenience overload that always copies the result into `out` (cleared on
 // any status other than Ok).
-PathStatus normalizePath(std::string_view input, std::string &out);
+PathStatus normalizePath(std::string_view input, std::string &out, path::Style style);
+
+// A key of normalizePath() written as the style writes paths: with "\" on
+// Windows, unchanged otherwise.
+std::string pathOfKey(std::string_view key, path::Style style);
 
 // The ASCII folder of a path that normalizePath() would send through NFC,
 // so a lookup can rule the path out before paying for normalization
@@ -93,12 +109,29 @@ PathStatus normalizePath(std::string_view input, std::string &out);
 // (no folder before it), or a ".." segment after the head.
 bool asciiFolderOf(std::string_view input, std::string_view &head);
 
+// `s` with each byte A9 where a character should begin as U+FFFD: that byte
+// alone has always been read so. Anything else that is not UTF-8 stays, and
+// stays invalid.
+std::string withStrayA9Replaced(std::string_view s);
+
 // `s` in NFC, or nothing when it has to stay as it is: when it is not valid
 // UTF-8, and when it holds old Hangul letters that text::normalize would turn
 // into U+FFFD (a key made of those would match other names too). A byte A9
 // where a character should begin counts as U+FFFD, not as invalid, because
 // keys have always been made that way.
 std::optional<std::string> composed(std::string_view s);
+
+// The key of the folder that holds `key`, or "" for a root: "/a" for "/a/b",
+// "/" for "/a", "D:/" for "D:/Music", "//nas/music/" for "//nas/music/Album".
+std::string_view parentKey(std::string_view key);
+
+// `key` is `base` or lies under it (both keys of normalizePath()), byte-exact
+// or ignoring ASCII case. Folding keeps lengths, so key.substr(base.size())
+// is then the rest of `key`.
+bool isKeyUnder(std::string_view key, std::string_view base, bool foldCase);
+
+// `name`, which may hold '/', in the folder `directory`: a path for the disk.
+std::string pathInFolder(std::string_view directory, std::string_view name, path::Style style);
 
 // "Ok", "Empty", "Relative" or "UnhandledScheme", for log lines.
 const char *pathStatusName(PathStatus status);

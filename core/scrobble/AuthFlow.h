@@ -58,12 +58,16 @@ private:
     void fail(const ApiError& error);
     void stopTimers();
     void fetchPicture();
+    void clearStoredSession();
+    /// Replies still on their way will be ignored
+    void abandonAttempt();
 
     LastFmApi& api_;
     std::shared_ptr<HttpClient> http_;
     std::shared_ptr<Executor> executor_;
     std::shared_ptr<SecretStore> secrets_;
     Host host_;
+    const std::string sessionSecret_, usernameSecret_;
 
     AuthState state_ = AuthState::NotAuthenticated;
     std::optional<Session> session_;
@@ -73,11 +77,10 @@ private:
 
     std::optional<std::string> token_;                             // waits for approval
     bool exchanging_ = false;
+    std::uint64_t attempt_ = 0;                                    // tells apart sign-ins started one after another
     Done done_;
     TimerToken pollTimer_;
     TimerToken timeoutTimer_;
-    // Those of an attempt that another one overtook. They go on, and nothing stops them.
-    std::vector<TimerToken> forgottenTimers_;
     LifeToken life_;
 };
 

@@ -10,6 +10,7 @@
 
 #include "common/ShutdownGate.h"
 
+#include <chrono>
 #include <memory>
 #include <utility>
 
@@ -34,6 +35,8 @@ public:
     [[nodiscard]] virtual Entry enter() = 0;
     virtual bool isShuttingDown() const = 0;
     virtual bool hasTimedOut() const = 0;
+    // A worker's pause between host calls. True: the gate is closed, and the pause ended with that.
+    virtual bool pauseUnlessClosing(std::chrono::duration<double> time) = 0;
 };
 
 template <typename Gate>
@@ -48,6 +51,7 @@ public:
     }
     bool isShuttingDown() const override { return m_gate.isShuttingDown(); }
     bool hasTimedOut() const override { return m_gate.hasTimedOut(); }
+    bool pauseUnlessClosing(std::chrono::duration<double> time) override { return m_gate.pauseUnlessClosing(time); }
 
 private:
     struct Held final : Place {

@@ -127,21 +127,22 @@
 #import "IntakePrefsPage.h"
 #import "IntakePrefsSetup.h"
 
-#include "../Integration/IntakeConfig.h"
+#include "intake/fb2k/IntakeConfig.h"
 #include "../Integration/IntakeMounts.h"
 #include "../Integration/IntakeService.h"
 #include "../Integration/IntakeSetupFlow.h"
 
-#include "../Core/IntakeCommandArgs.h"
+#include "intake/IntakeCommandArgs.h"
+#include "../Core/IntakeEnvironment.h"
 #include "../Core/IntakeLinkReader.h"
-#include "../Core/IntakeLoadPolicy.h"
+#include "intake/IntakeLoadPolicy.h"
 #include "intake/IntakeMountAliases.h"
 #include "intake/IntakeLog.h"
 #include "../Core/IntakePathChecks.h"
 #include "intake/IntakeSettingsParse.h"
-#include "../Core/IntakeSetupModel.h"
-#include "../Core/IntakeSetupState.h"
-#include "../Core/IntakeTint.h"
+#include "intake/IntakeSetupModel.h"
+#include "intake/IntakeSetupState.h"
+#include "intake/IntakeTint.h"
 #include "intake/IntakeWatchSet.h"
 
 #import "../../../../shared/PreferencesCommon.h"
@@ -245,7 +246,7 @@ PathHints ComputePathHints(const std::string &cli, const std::string &bun, const
     h.script = isScriptCliPath(cli);
     h.cli = cli.empty() ? PathCheck::Empty : checkCliPath(cli);
     h.bun = bun.empty() ? PathCheck::Empty : checkExecutable(bun);
-    h.autoBun = findBun(defaultBunSearchDirs(environment));
+    h.autoBun = findBun(defaultBunSearchDirs(environment), cliFilesOnDisk());
     h.rules = rules.empty() ? PathCheck::Empty : checkDirectory(rules);
     return h;
 }

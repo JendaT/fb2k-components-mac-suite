@@ -1,0 +1,2044 @@
+# What the stats widget asks for, shows and draws. See ../WidgetWorld.h. The first two requests of an account ask who it is.
+# Recorded once from the running code of 1.5.0. Never changed to make a test pass.
+== a widget without an account
+> open
+> show
+state: signed out
+> advance 700
+> refresh
+> profile
+> click 0
+> next
+mode: tracks
+not drawn yet: refreshing
+> next
+mode: charts
+> slideshow
+slideshow: on, 30 s, screens 15
+> advance 60
+> now-playing Vela Norn | Slow Tide | 200 | 0
+> hide
+== the stored settings
+> set-text widget_view_mode | tracks
+> set widget_recent_track_count | 30
+> set widget_slideshow_enabled | 1
+> set widget_slideshow_interval | 120
+> set widget_slideshow_screens | 5
+> set-text widget_display_style | playback2025
+> set widget_glass_bg | 1
+> set widget_bg_color | 2164260609
+> set streak_display_enabled | 0
+> open
+background: 2164260609
+glass: on
+mode: tracks
+slideshow: on, 120 s, screens 5
+streak: off, 0
+style: bubbles
+track count: 30
+== stored settings that mean nothing
+> set-text widget_view_mode | Tracks
+> set widget_recent_track_count | 17
+> set widget_slideshow_interval | 7
+> set widget_slideshow_screens | 16
+> set-text widget_display_style | bubbles
+> open
+track count: 17
+> stored widget_slideshow_interval
+7
+> stored widget_slideshow_screens
+16
+> menu
+Chart Period
+  *Weekly
+  Monthly
+  All Time
+Chart Type
+  *Albums
+  Artists
+  Tracks
+Display Style
+  *Grid (Default)
+  Bubbles (Playback 2025)
+---
+Refresh Now
+---
+*Show Stats
+> interval 7
+> stored widget_slideshow_interval
+30
+== a chart comes
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> chart 3 | albums | Vela Norn/Low Water/12/https://img.example/a.png, Ada Rook/Salt/3/https://img.example/b.png, Kožich/ŘEKA/1
+6 sent GET https://img.example/a.png
+7 sent GET https://img.example/b.png
+chart: 1 Vela Norn - Low Water x12 https://img.example/a.png; 2 Ada Rook - Salt x3 https://img.example/b.png; 3 Kožich - ŘEKA x1
+state: ready
+updated: 0
+> total 4 | 17
+today: 17
+> picture 6
+pictures: https://img.example/a.png
+> fail 7 | -1001 | The request timed out.
+> advance 299
+> advance 1
+> hide
+> advance 900
+== the count comes before the chart
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> total 4 | 17
+today: 17
+> chart 3 | albums |
+state: empty
+updated: 0
+> period monthly
+6 sent GET limit=10&method=user.getTopAlbums&period=1month&user=quietfox
+7 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: monthly
+refreshing: on
+> refuse 7 | 8 | Operation failed
+> chart 6 | albums | Vela Norn/Low Water/12
+chart: 1 Vela Norn - Low Water x12
+refreshing: off
+state: ready
+> period weekly
+chart: 
+period: weekly
+state: empty
+== a first chart that fails
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> refuse 3 | 6 | User not found
+message: User not found
+state: error
+> kind artists
+6 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
+7 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: artists
+refreshing: on
+> fail 6 | -1009 | The Internet connection appears to be offline.
+message: The Internet connection appears to be offline.
+refreshing: off
+> kind tracks
+8 sent GET limit=10&method=user.getTopTracks&period=7day&user=quietfox
+9 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: tracks
+refreshing: on
+> answer 8 | <html>
+message: The data couldn’t be read because it isn’t in the correct format.
+refreshing: off
+> period overall
+10 sent GET limit=10&method=user.getTopTracks&period=overall&user=quietfox
+11 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: overall
+refreshing: on
+> chart 10 | tracks |
+message: 
+refreshing: off
+state: empty
+updated: 0
+> refresh
+12 sent GET limit=10&method=user.getTopTracks&period=overall&user=quietfox
+13 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+state: loading
+> refuse 12 | 29 | Rate limit exceeded
+message: Rate limit exceeded
+state: error
+> refresh
+14 sent GET limit=10&method=user.getTopTracks&period=overall&user=quietfox
+15 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+state: loading
+> chart 14 | tracks | Vela Norn/SLOW TIDE/4/https://img.example/t.png
+16 sent GET https://img.example/t.png
+chart: 1 Vela Norn - SLOW TIDE x4 https://img.example/t.png
+message: 
+state: ready
+== a refresh that fails, with a chart
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> chart 3 | albums | Vela Norn/Low Water/12/https://img.example/a.png
+6 sent GET https://img.example/a.png
+chart: 1 Vela Norn - Low Water x12 https://img.example/a.png
+state: ready
+updated: 0
+> picture 6
+pictures: https://img.example/a.png
+> refresh
+7 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+8 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+state: loading
+> refuse 7 | 29 | Rate limit exceeded
+message: Refresh failed: Rate limit exceeded
+state: ready
+> kind artists
+9 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
+10 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: artists
+refreshing: on
+> fail 9 | -1009 | The Internet connection appears to be offline.
+chart: 
+message: The Internet connection appears to be offline.
+refreshing: off
+state: error
+> choose Refresh Now
+11 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
+12 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+state: loading
+> chart 11 | artists | Vela Norn//12/https://img.example/a.png
+chart: 1 Vela Norn - Vela Norn x12 https://img.example/a.png
+message: 
+state: ready
+> kind albums
+chart: 1 Vela Norn - Low Water x12 https://img.example/a.png
+kind: albums
+== late replies
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> kind artists
+6 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
+7 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: artists
+refreshing: on
+> period overall
+8 sent GET limit=10&method=user.getTopArtists&period=overall&user=quietfox
+9 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: overall
+> chart 3 | albums | Vela Norn/Low Water/12/https://img.example/a.png, Ada Rook/Salt/3
+10 sent GET https://img.example/a.png
+> refuse 6 | 8 | Operation failed
+> picture 10
+> total 4 | 17
+today: 17
+> total 7 | 18
+today: 18
+> period weekly
+11 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
+12 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: weekly
+> chart 8 | artists | Ada Rook//40/https://img.example/r.png
+13 sent GET https://img.example/r.png
+> chart 11 | artists | Vela Norn//12/https://img.example/v.png
+14 sent GET https://img.example/v.png
+chart: 1 Vela Norn - Vela Norn x12 https://img.example/v.png
+refreshing: off
+state: ready
+updated: 0
+> picture 13
+> period overall
+chart: 1 Ada Rook - Ada Rook x40 https://img.example/r.png
+period: overall
+pictures: https://img.example/r.png
+> kind albums
+15 sent GET limit=10&method=user.getTopAlbums&period=overall&user=quietfox
+16 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: albums
+refreshing: on
+> period weekly
+chart: 1 Vela Norn - Low Water x12 https://img.example/a.png; 2 Ada Rook - Salt x3
+period: weekly
+pictures: https://img.example/a.png
+refreshing: off
+today: 17
+> total 9 | 19
+today: 19
+> total 12 | 20
+today: 20
+> total 16 | 21
+today: 21
+> period overall
+17 sent GET limit=10&method=user.getTopAlbums&period=overall&user=quietfox
+18 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: overall
+refreshing: on
+> period weekly
+period: weekly
+refreshing: off
+today: 17
+== a chart asked for twice
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> refresh
+6 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+7 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+> chart 6 | albums | Vela Norn/Low Water/12
+chart: 1 Vela Norn - Low Water x12
+state: ready
+updated: 0
+> chart 4 | albums | Vela Norn/Low Water/11
+> chart 4 | albums | Vela Norn/Low Water/11
+nothing waits for that
+== the charts are kept for some time
+> account k1 | quietfox
+> set widget_cache_duration | 60
+> set widget_refresh_interval | 0
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> chart 3 | albums | Vela Norn/Low Water/12/https://img.example/a.png
+6 sent GET https://img.example/a.png
+chart: 1 Vela Norn - Low Water x12 https://img.example/a.png
+state: ready
+updated: 0
+> period monthly
+7 sent GET limit=10&method=user.getTopAlbums&period=1month&user=quietfox
+8 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: monthly
+refreshing: on
+> chart 7 | albums | Ada Rook/Salt/3
+chart: 1 Ada Rook - Salt x3
+refreshing: off
+> advance 60
+> period weekly
+chart: 1 Vela Norn - Low Water x12 https://img.example/a.png
+period: weekly
+> period monthly
+chart: 1 Ada Rook - Salt x3
+period: monthly
+> advance 1
+> period weekly
+9 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+10 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: weekly
+refreshing: on
+> picture 6
+pictures: https://img.example/a.png
+> chart 9 | albums | Vela Norn/Low Water/13/https://img.example/a.png
+chart: 1 Vela Norn - Low Water x13 https://img.example/a.png
+refreshing: off
+updated: 61
+> set widget_cache_duration | 0
+> period monthly
+11 sent GET limit=10&method=user.getTopAlbums&period=1month&user=quietfox
+12 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: monthly
+refreshing: on
+> chart 11 | albums | Ada Rook/Salt/4
+chart: 1 Ada Rook - Salt x4
+pictures: 
+refreshing: off
+> period weekly
+chart: 1 Vela Norn - Low Water x13 https://img.example/a.png
+period: weekly
+pictures: https://img.example/a.png
+> period monthly
+chart: 1 Ada Rook - Salt x4
+period: monthly
+pictures: 
+> advance 1
+> period weekly
+13 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+14 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: weekly
+refreshing: on
+> advance 600
+== the timer and the settings behind it
+> account k1 | quietfox
+> set widget_max_albums | 4
+> set widget_refresh_interval | 60
+> set widget_cache_duration | 10
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=4&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> chart 3 | albums | Vela Norn/Low Water/12
+chart: 1 Vela Norn - Low Water x12
+state: ready
+updated: 0
+> advance 60
+6 sent GET limit=4&method=user.getTopAlbums&period=7day&user=quietfox
+7 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+state: loading
+> chart 6 | albums | Vela Norn/Low Water/13
+chart: 1 Vela Norn - Low Water x13
+state: ready
+updated: 60
+> mode tracks
+8 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+mode: tracks
+refreshing: on
+> recent 8 | Vela Norn/Slow Tide
+plays: Vela Norn - Slow Tide at -140
+refreshing: off
+> advance 60
+9 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+> recent 9 | Vela Norn/Slow Tide, Ada Rook/Salt
+plays: Vela Norn - Slow Tide at -80; Ada Rook - Salt at -280
+updated: 120
+> sign-out
+chart: 
+state: signed out
+user: 
+> advance 60
+== hidden while the replies are on their way
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> hide
+> chart 3 | albums | Vela Norn/Low Water/12/https://img.example/a.png
+6 sent GET https://img.example/a.png
+chart: 1 Vela Norn - Low Water x12 https://img.example/a.png
+state: ready
+updated: 0
+> picture 6
+pictures: https://img.example/a.png
+> show
+7 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+> advance 301
+> hide
+== artists without a picture
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> kind artists
+6 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
+7 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: artists
+refreshing: on
+> chart 6 | artists | Vela Norn//12, Ada Rook//3, Kožich//1/https://img.example/k.png
+8 sent GET https://www.last.fm/music/Vela%20Norn
+9 sent GET https://www.last.fm/music/Ada%20Rook
+10 sent GET https://img.example/k.png
+chart: 1 Vela Norn - Vela Norn x12; 2 Ada Rook - Ada Rook x3; 3 Kožich - Kožich x1 https://img.example/k.png
+refreshing: off
+state: ready
+updated: 0
+> answer 8 | <div class="header-new-background-image" style="background-image: url(https://img.example/v.jpg)">
+11 sent GET https://img.example/v.jpg
+chart: 1 Vela Norn - Vela Norn x12 https://img.example/v.jpg; 2 Ada Rook - Ada Rook x3; 3 Kožich - Kožich x1 https://img.example/k.png
+not drawn yet: chart
+> picture 11
+pictures: https://img.example/v.jpg
+> answer 9 | <html></html>
+> picture 10
+pictures: https://img.example/k.png https://img.example/v.jpg
+> period monthly
+12 sent GET limit=10&method=user.getTopArtists&period=1month&user=quietfox
+13 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: monthly
+refreshing: on
+> chart 12 | artists | Vela Norn//50, Sleet//9
+14 sent GET https://www.last.fm/music/Sleet
+chart: 1 Vela Norn - Vela Norn x50 https://img.example/v.jpg; 2 Sleet - Sleet x9
+pictures: https://img.example/v.jpg
+refreshing: off
+> period weekly
+chart: 1 Vela Norn - Vela Norn x12 https://img.example/v.jpg; 2 Ada Rook - Ada Rook x3; 3 Kožich - Kožich x1 https://img.example/k.png
+period: weekly
+pictures: https://img.example/k.png https://img.example/v.jpg
+> answer 14 | <div class="header-new-background-image" style="background-image: url(https://img.example/s.jpg)">
+15 sent GET https://img.example/s.jpg
+> picture 15
+> period monthly
+chart: 1 Vela Norn - Vela Norn x50 https://img.example/v.jpg; 2 Sleet - Sleet x9 https://img.example/s.jpg
+period: monthly
+pictures: https://img.example/s.jpg https://img.example/v.jpg
+> refresh
+16 sent GET limit=10&method=user.getTopArtists&period=1month&user=quietfox
+17 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+state: loading
+> chart 16 | artists | Vela Norn//51, Sleet//9
+chart: 1 Vela Norn - Vela Norn x51 https://img.example/v.jpg; 2 Sleet - Sleet x9 https://img.example/s.jpg
+state: ready
+> choose Show Stats
+state: empty
+> choose Show Stats
+state: ready
+== a picture found after the widget has moved on, and one that doesn't come
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> kind artists
+6 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
+7 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: artists
+refreshing: on
+> chart 6 | artists | Vela Norn//12, Ada Rook//3
+8 sent GET https://www.last.fm/music/Vela%20Norn
+9 sent GET https://www.last.fm/music/Ada%20Rook
+chart: 1 Vela Norn - Vela Norn x12; 2 Ada Rook - Ada Rook x3
+refreshing: off
+state: ready
+updated: 0
+> answer 8 | <div class="header-new-background-image" style="background-image: url(https://img.example/v.jpg)">
+10 sent GET https://img.example/v.jpg
+chart: 1 Vela Norn - Vela Norn x12 https://img.example/v.jpg; 2 Ada Rook - Ada Rook x3
+not drawn yet: chart
+> hide
+> show
+11 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+> fail 10 | -1001 | The request timed out.
+> fail 9 | -1001 | The request timed out.
+> refresh
+12 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
+13 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+state: loading
+> chart 12 | artists | Vela Norn//12, Ada Rook//3
+14 sent GET https://img.example/v.jpg
+15 sent GET https://www.last.fm/music/Ada%20Rook
+state: ready
+> answer 15 | <meta property="og:image" content="ftp://img.example/a.jpg">
+chart: 1 Vela Norn - Vela Norn x12 https://img.example/v.jpg; 2 Ada Rook - Ada Rook x3 ftp://img.example/a.jpg
+not drawn yet: chart
+== tracks without a picture
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> kind tracks
+6 sent GET limit=10&method=user.getTopTracks&period=7day&user=quietfox
+7 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: tracks
+refreshing: on
+> chart 6 | tracks | Vela Norn/Slow Tide/12, Ada Rook/Salt/3, Kožich/Řeka/2, /Lost/1, Vela Norn/Low/1/https://img.example/l.png, Sleet/Rime/1
+8 sent GET artist=Vela%20Norn&method=track.getInfo&track=Slow%20Tide
+9 sent GET artist=Ada%20Rook&method=track.getInfo&track=Salt
+10 sent GET artist=Ko%C5%BEich&method=track.getInfo&track=%C5%98eka
+11 sent GET https://img.example/l.png
+12 sent GET artist=Sleet&method=track.getInfo&track=Rime
+chart: 1 Vela Norn - Slow Tide x12; 2 Ada Rook - Salt x3; 3 Kožich - Řeka x2; 4  - Lost x1; 5 Vela Norn - Low x1 https://img.example/l.png; 6 Sleet - Rime x1
+refreshing: off
+state: ready
+updated: 0
+> answer 8 | {"track":{"name":"Slow Tide","album":{"title":"Low Water","image":[{"size":"extralarge","#text":"https://img.example/a.png"}]}}}
+13 sent GET https://img.example/a.png
+chart: 1 Vela Norn - Slow Tide x12 on Low Water https://img.example/a.png; 2 Ada Rook - Salt x3; 3 Kožich - Řeka x2; 4  - Lost x1; 5 Vela Norn - Low x1 https://img.example/l.png; 6 Sleet - Rime x1
+not drawn yet: chart
+> answer 9 | {"track":{"name":"Salt","album":{"title":"Brine"}}}
+not drawn yet: chart
+> refuse 10 | 6 | Track not found
+not drawn yet: chart
+> picture 13
+pictures: https://img.example/a.png
+> picture 11
+pictures: https://img.example/a.png https://img.example/l.png
+> answer 12 | {"track":{"name":"Rime","album":{"image":[{"size":"large","#text":"https://img.example/a.png"}]}}}
+chart: 1 Vela Norn - Slow Tide x12 on Low Water https://img.example/a.png; 2 Ada Rook - Salt x3; 3 Kožich - Řeka x2; 4  - Lost x1; 5 Vela Norn - Low x1 https://img.example/l.png; 6 Sleet - Rime x1 https://img.example/a.png
+> kind albums
+14 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+15 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: albums
+refreshing: on
+> kind tracks
+kind: tracks
+refreshing: off
+== pictures that aren't any
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> chart 3 | albums | A/One/3/http://img.example/1.png, B/Two/2/HTTPS://img.example/2.png, C/Three/1/ftp://img.example/3.png
+6 sent GET http://img.example/1.png
+7 sent GET HTTPS://img.example/2.png
+chart: 1 A - One x3 http://img.example/1.png; 2 B - Two x2 HTTPS://img.example/2.png; 3 C - Three x1 ftp://img.example/3.png
+state: ready
+updated: 0
+> answer 6 | <html>
+> refuse 7 | 1 | no
+> refresh
+8 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+9 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+state: loading
+> chart 8 | albums | A/One/3/http://img.example/1.png, D/Four/2/http://img.example/a b.png, E/Five/1/http://[broken
+10 sent GET http://img.example/1.png
+11 sent GET http://img.example/a%20b.png
+chart: 1 A - One x3 http://img.example/1.png; 2 D - Four x2 http://img.example/a%20b.png; 3 E - Five x1
+state: ready
+> picture 10
+pictures: http://img.example/1.png
+> picture 11
+pictures: http://img.example/1.png http://img.example/a%20b.png
+== recent tracks
+> account k1 | quietfox
+> set-text widget_view_mode | tracks
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+mode: tracks
+> show
+3 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+4 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> recent 3 | Vela Norn/Slow Tide/now/https://img.example/a.png, Ada Rook/Salt//https://img.example/b.png, Kožich/Řeka
+5 sent GET https://img.example/a.png
+6 sent GET https://img.example/b.png
+plays: Vela Norn - Slow Tide now https://img.example/a.png; Ada Rook - Salt at -400 https://img.example/b.png; Kožich - Řeka at -600
+state: ready
+updated: 0
+> picture 5
+pictures: https://img.example/a.png
+> refresh
+7 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+refreshing: on
+> recent 7 | Ada Rook/Salt//https://img.example/b.png, Vela Norn/Slow Tide//https://img.example/a.png
+8 sent GET https://img.example/b.png
+plays: Ada Rook - Salt at -200 https://img.example/b.png; Vela Norn - Slow Tide at -400 https://img.example/a.png
+refreshing: off
+> picture 6
+pictures: https://img.example/a.png https://img.example/b.png
+> picture 8
+> click 0
+browser https://www.last.fm/play/1
+> click 1
+browser https://www.last.fm/play/2
+> click 2
+> click -1
+> choose Refresh Now
+9 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+> refuse 9 | 8 | Operation failed
+message: Refresh failed: Operation failed
+> refresh
+10 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+refreshing: on
+> recent 10 |
+message: 
+plays: 
+refreshing: off
+state: empty
+> refresh
+11 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+refreshing: on
+> fail 11 | -1009 | The Internet connection appears to be offline.
+message: The Internet connection appears to be offline.
+refreshing: off
+state: error
+> track-count 30
+12 sent GET limit=30&method=user.getRecentTracks&page=1&user=quietfox
+refreshing: on
+track count: 30
+> track-count 30
+> stored widget_recent_track_count
+30
+> recent 12 | Sleet/Rime//https://img.example/c.png
+13 sent GET https://img.example/c.png
+message: 
+plays: Sleet - Rime at -200 https://img.example/c.png
+refreshing: off
+state: ready
+> next
+14 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+15 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+mode: charts
+refreshing: on
+> stored widget_view_mode
+charts
+> picture 13
+> chart 14 | albums | Vela Norn/Low Water/12/https://img.example/c.png
+chart: 1 Vela Norn - Low Water x12 https://img.example/c.png
+pictures: https://img.example/c.png
+refreshing: off
+> previous
+16 sent GET limit=30&method=user.getRecentTracks&page=1&user=quietfox
+mode: tracks
+refreshing: on
+> stored widget_view_mode
+tracks
+== late recent tracks
+> account k1 | quietfox
+> set-text widget_view_mode | tracks
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+mode: tracks
+> show
+3 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+4 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> track-count 50
+5 sent GET limit=50&method=user.getRecentTracks&page=1&user=quietfox
+refreshing: on
+track count: 50
+> recent 3 | Vela Norn/Slow Tide
+> mode charts
+6 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+7 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+mode: charts
+> recent 5 | Vela Norn/Slow Tide
+> mode tracks
+8 sent GET limit=50&method=user.getRecentTracks&page=1&user=quietfox
+mode: tracks
+> chart 6 | albums | Vela Norn/Low Water/12
+> total 7 | 17
+today: 17
+> recent 8 | Ada Rook/Salt
+plays: Ada Rook - Salt at -200
+refreshing: off
+state: ready
+updated: 0
+> mode charts
+chart: 1 Vela Norn - Low Water x12
+mode: charts
+> choose Chart Period/Monthly
+9 sent GET limit=10&method=user.getTopAlbums&period=1month&user=quietfox
+10 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: monthly
+refreshing: on
+> mode tracks
+11 sent GET limit=50&method=user.getRecentTracks&page=1&user=quietfox
+mode: tracks
+> choose Chart Period/Weekly
+12 sent GET limit=50&method=user.getRecentTracks&page=1&user=quietfox
+period: weekly
+== now playing
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> now-playing Vela Norn | Slow Tide | 200 | 0
+6 sent POST artist=Vela%20Norn&duration=200&method=track.updateNowPlaying&sk=k1&track=Slow%20Tide
+> mode tracks
+7 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+mode: tracks
+refreshing: on
+> now-playing Vela Norn | Slow Tide | 200 | 0
+8 sent POST artist=Vela%20Norn&duration=200&method=track.updateNowPlaying&sk=k1&track=Slow%20Tide
+plays: Vela Norn - Slow Tide now
+> recent 7 | Vela Norn/Slow Tide/now, Ada Rook/Salt
+plays: Vela Norn - Slow Tide now; Ada Rook - Salt at -400
+refreshing: off
+state: ready
+updated: 0
+> now-playing Kožich | Řeka | 200 | 0
+9 sent POST artist=Ko%C5%BEich&duration=200&method=track.updateNowPlaying&sk=k1&track=%C5%98eka
+plays: Kožich - Řeka now; Ada Rook - Salt at -400
+> clear-now-playing
+plays: Ada Rook - Salt at -400
+> clear-now-playing
+> hide
+> now-playing Sleet | Rime | 200 | 0
+10 sent POST artist=Sleet&duration=200&method=track.updateNowPlaying&sk=k1&track=Rime
+> show
+11 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+12 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+== plays are sent
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> total 4 | 17
+today: 17
+> queue Vela Norn | Slow Tide | 200 | 300
+6 sent scrobbles Slow%20Tide
+queued: 1
+> accept 6 | 1
+queued: 0
+streak: on, 0, looking
+today: 18
+> mode tracks
+7 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+mode: tracks
+refreshing: on
+> recent 7 | Ada Rook/Salt
+plays: Ada Rook - Salt at -200
+refreshing: off
+state: ready
+updated: 0
+> queue Vela Norn | Low | 200 | 250
+8 sent scrobbles Low
+queued: 1
+> accept 8 | 1
+queued: 0
+today: 19
+> advance 10
+> queue Vela Norn | High | 200 | 220
+9 sent scrobbles High
+queued: 1
+> accept 9 | 0
+queued: 0
+> advance 14
+> advance 1
+10 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+> recent 10 | Vela Norn/High, Ada Rook/Salt
+plays: Vela Norn - High at -175; Ada Rook - Salt at -375
+updated: 25
+> queue Vela Norn | Mid | 200 | 210
+11 sent scrobbles Mid
+queued: 1
+> accept 11 | 1
+queued: 0
+today: 20
+> mode charts
+12 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+13 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+mode: charts
+refreshing: on
+> advance 15
+> mode tracks
+14 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+mode: tracks
+> queue Vela Norn | Deep | 200 | 205
+15 sent scrobbles Deep
+queued: 1
+> accept 15 | 1
+queued: 0
+today: 21
+> hide
+streak: on, 0
+> advance 15
+> queue Vela Norn | Wide | 200 | 202
+16 sent scrobbles Wide
+queued: 1
+> fail 16 | -1009 | The Internet connection appears to be offline.
+== signing out and in
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> chart 3 | albums | Vela Norn/Low Water/12/https://img.example/a.png
+6 sent GET https://img.example/a.png
+chart: 1 Vela Norn - Low Water x12 https://img.example/a.png
+state: ready
+updated: 0
+> picture 6
+pictures: https://img.example/a.png
+> total 4 | 17
+today: 17
+> sign-out
+chart: 
+state: signed out
+user: 
+> refresh
+> period monthly
+period: monthly
+> period weekly
+period: weekly
+> sign-in
+7 sent POST method=auth.getToken
+> answer 7 | {"token":"tok"}
+browser https://www.last.fm/api/auth/?api_key=testkey&token=tok
+> advance 3
+8 sent POST method=auth.getSession&token=tok
+> answer 8 | {"session":{"name":"otherfox","key":"k9","subscriber":1}}
+9 sent POST method=user.getInfo&sk=k9
+chart: 1 Vela Norn - Low Water x12 https://img.example/a.png
+state: ready
+user: otherfox
+> kind artists
+10 sent GET limit=10&method=user.getTopArtists&period=7day&user=otherfox
+11 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=otherfox
+kind: artists
+refreshing: on
+> chart 10 | artists | Ada Rook//4/https://img.example/r.png
+12 sent GET https://img.example/r.png
+chart: 1 Ada Rook - Ada Rook x4 https://img.example/r.png
+pictures: 
+refreshing: off
+updated: 3
+> advance 10
+== signing in and the picture of the account
+> open
+> show
+state: signed out
+> sign-in
+1 sent POST method=auth.getToken
+> answer 1 | {"token":"tok"}
+browser https://www.last.fm/api/auth/?api_key=testkey&token=tok
+> advance 3
+2 sent POST method=auth.getSession&token=tok
+> answer 2 | {"session":{"name":"quietfox","key":"k9","subscriber":1}}
+3 sent POST method=user.getInfo&sk=k9
+4 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+5 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+state: loading
+user: quietfox
+> answer 3 | {"user":{"name":"quietfox","image":[{"size":"extralarge","#text":"https://img.example/xl.png"}]}}
+6 sent GET https://img.example/xl.png
+> picture 6
+7 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+8 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox, picture
+> chart 4 | albums | Vela Norn/Low Water/12
+chart: 1 Vela Norn - Low Water x12
+state: ready
+updated: 3
+> chart 8 | albums | Vela Norn/Low Water/12
+> hide
+> show
+9 sent GET from=1803297603&limit=1&method=user.getRecentTracks&user=quietfox
+== signing out and in among recent tracks
+> account k1 | quietfox
+> set-text widget_view_mode | tracks
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+mode: tracks
+> show
+3 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+4 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> recent 3 | Vela Norn/Slow Tide//https://img.example/a.png
+5 sent GET https://img.example/a.png
+plays: Vela Norn - Slow Tide at -200 https://img.example/a.png
+state: ready
+updated: 0
+> picture 5
+pictures: https://img.example/a.png
+> sign-out
+state: signed out
+user: 
+> refresh
+not drawn yet: refreshing
+> sign-in
+6 sent POST method=auth.getToken
+> answer 6 | {"token":"tok"}
+browser https://www.last.fm/api/auth/?api_key=testkey&token=tok
+> advance 3
+7 sent POST method=auth.getSession&token=tok
+> answer 7 | {"session":{"name":"otherfox","key":"k9","subscriber":1}}
+8 sent POST method=user.getInfo&sk=k9
+9 sent GET limit=10&method=user.getRecentTracks&page=1&user=otherfox
+user: otherfox
+> refuse 9 | 8 | Operation failed
+message: Refresh failed: Operation failed
+state: ready
+> refresh
+10 sent GET limit=10&method=user.getRecentTracks&page=1&user=otherfox
+refreshing: on
+> recent 10 | Ada Rook/Salt
+message: 
+plays: Ada Rook - Salt at -197
+refreshing: off
+updated: 3
+== signing out while replies are on their way
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> sign-out
+state: signed out
+user: 
+> chart 3 | albums | Vela Norn/Low Water/12
+chart: 1 Vela Norn - Low Water x12
+state: ready
+updated: 0
+> total 4 | 17
+today: 17
+> profile
+== the session is refused
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> refuse 2 | 9 | Invalid session key
+state: signed out
+user: 
+> refuse 3 | 9 | Invalid session key
+message: Invalid session key
+state: error
+== statistics are off
+> account k1 | quietfox
+> set widget_stats_enabled | 0
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+state: empty
+user: quietfox
+> menu
+Chart Period
+  *Weekly
+  Monthly
+  All Time
+Chart Type
+  *Albums
+  Artists
+  Tracks
+Display Style
+  *Grid (Default)
+  Bubbles (Playback 2025)
+---
+Refresh Now
+---
+Show Stats
+> refresh
+> kind artists
+kind: artists
+> choose Show Stats
+4 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
+5 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+state: loading
+> stored widget_stats_enabled
+1
+> chart 4 | artists | Ada Rook//4/https://img.example/r.png
+6 sent GET https://img.example/r.png
+chart: 1 Ada Rook - Ada Rook x4 https://img.example/r.png
+state: ready
+updated: 0
+> choose Show Stats
+state: empty
+> mode tracks
+7 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+mode: tracks
+refreshing: on
+> choose Show Stats
+8 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+> choose Show Stats
+9 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+== the context menu
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> menu
+Chart Period
+  *Weekly
+  Monthly
+  All Time
+Chart Type
+  *Albums
+  Artists
+  Tracks
+Display Style
+  *Grid (Default)
+  Bubbles (Playback 2025)
+---
+Refresh Now
+---
+*Show Stats
+> choose Chart Period/Monthly
+6 sent GET limit=10&method=user.getTopAlbums&period=1month&user=quietfox
+7 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: monthly
+refreshing: on
+> choose Chart Period/All Time
+8 sent GET limit=10&method=user.getTopAlbums&period=overall&user=quietfox
+9 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: overall
+> choose Chart Period/All Time
+10 sent GET limit=10&method=user.getTopAlbums&period=overall&user=quietfox
+11 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+> choose Display Style/Bubbles (Playback 2025)
+animated to bubbles
+style: bubbles
+> stored widget_display_style
+playback2025
+> menu
+Chart Period
+  Weekly
+  Monthly
+  *All Time
+Chart Type
+  *Albums
+  Artists
+  Tracks
+Display Style
+  Grid (Default)
+  *Bubbles (Playback 2025)
+---
+Refresh Now
+---
+*Show Stats
+> choose Display Style/Bubbles (Playback 2025)
+animated to bubbles
+> choose Display Style/Grid (Default)
+animated to grid
+style: grid
+> stored widget_display_style
+default
+> choose Chart Period/Weekly
+12 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+13 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: weekly
+> choose Refresh Now
+14 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+15 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+> set-text widget_display_style | playback2025
+> set widget_stats_enabled | 0
+> menu
+Chart Period
+  *Weekly
+  Monthly
+  All Time
+Chart Type
+  *Albums
+  Artists
+  Tracks
+Display Style
+  Grid (Default)
+  *Bubbles (Playback 2025)
+---
+Refresh Now
+---
+Show Stats
+== the settings change
+> open
+> set-text widget_display_style | playback2025
+> set widget_glass_bg | 1
+> set widget_bg_color | 4278255615
+> set streak_display_enabled | 0
+> set widget_recent_track_count | 50
+> setting-changed displayStyle
+animated to bubbles
+style: bubbles
+> setting-changed displayStyle
+animated to bubbles
+> setting-changed glassBackground
+glass: on
+> setting-changed backgroundColor
+background: 4278255615
+> setting-changed streakDisplay
+streak: off, 0
+> set-text widget_display_style | default
+> set widget_glass_bg | 0
+> set widget_bg_color | 0
+> set streak_display_enabled | 1
+> setting-changed displayStyle
+animated to grid
+style: grid
+> setting-changed glassBackground
+glass: off
+> setting-changed backgroundColor
+background: system
+> setting-changed streakDisplay
+streak: on, 0
+== links
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> profile
+browser https://www.last.fm/user/quietfox/library/albums?date_preset=LAST_7_DAYS
+> period monthly
+6 sent GET limit=10&method=user.getTopAlbums&period=1month&user=quietfox
+7 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: monthly
+refreshing: on
+> kind artists
+8 sent GET limit=10&method=user.getTopArtists&period=1month&user=quietfox
+9 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: artists
+> profile
+browser https://www.last.fm/user/quietfox/library/artists?date_preset=LAST_30_DAYS
+> period overall
+10 sent GET limit=10&method=user.getTopArtists&period=overall&user=quietfox
+11 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: overall
+> kind tracks
+12 sent GET limit=10&method=user.getTopTracks&period=overall&user=quietfox
+13 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: tracks
+> profile
+browser https://www.last.fm/user/quietfox/library/tracks?date_preset=ALL
+> kind albums
+14 sent GET limit=10&method=user.getTopAlbums&period=overall&user=quietfox
+15 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: albums
+> period weekly
+16 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+17 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: weekly
+> chart 3 | albums | Vela Norn/Low Water/12, AC/DC/9, Vela Norn/HOW? 100% & #1;/8, KOŽICH/ŘEKA/7, /NOBODY/6
+chart: 1 Vela Norn - Low Water x12; 2 AC - DC x9; 3 Vela Norn - HOW? 100% & #1; x8; 4 KOŽICH - ŘEKA x7; 5  - NOBODY x6
+refreshing: off
+state: ready
+updated: 0
+> click 0
+browser https://www.last.fm/albums/1
+> click 1
+browser https://www.last.fm/music/AC/DC
+> click 2
+browser https://www.last.fm/music/Vela%20Norn/HOW%3F%20100%25%20&%20%231;
+> click 3
+browser https://www.last.fm/music/KO%C5%BDICH/%C5%98EKA
+> click 4
+> click 5
+> click -1
+== links of a name with odd characters
+> account k1 | quiet fox/ž?
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quiet%20fox/%C5%BE?
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quiet%20fox/%C5%BE?
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quiet%20fox/%C5%BE?
+user: quiet fox/ž?
+> profile
+browser https://www.last.fm/user/quiet%20fox/%C5%BE%3F/library/albums?date_preset=LAST_7_DAYS
+> answer 3 | {"topalbums":{"album":[{"name":"ONE","artist":{"name":"AC/DC"},"url":"ftp://www.last.fm/x"},{"name":"A:B","artist":{"name":"C:D"},"url":"HTTP://www.last.fm/a b"},{"name":"TWO","artist":{"name":"E"},"url":"http://[broken"},{"name":"THREE","artist":{"name":".."}}]}}
+chart: 0 AC/DC - ONE x0; 0 C:D - A:B x0; 0 E - TWO x0; 0 .. - THREE x0
+state: ready
+updated: 0
+> click 0
+browser https://www.last.fm/music/AC/DC/ONE
+> click 1
+browser HTTP://www.last.fm/a%20b
+> click 2
+browser https://www.last.fm/music/E/TWO
+> click 3
+browser https://www.last.fm/music/../THREE
+> mode tracks
+6 sent GET limit=10&method=user.getRecentTracks&page=1&user=quiet%20fox/%C5%BE?
+mode: tracks
+refreshing: on
+> answer 6 | {"recenttracks":{"track":[{"name":"One","artist":{"#text":"A"},"url":"ftp://www.last.fm/x"},{"name":"Two","artist":{"#text":"B"}},{"name":"Three","artist":{"#text":"B"},"url":"https://www.last.fm/č"}]}}
+plays: A - One; B - Two; B - Three
+refreshing: off
+> click 0
+> click 1
+> click 2
+browser https://www.last.fm/%C4%8D
+== the slideshow
+> account k1 | quietfox
+> set widget_refresh_interval | 0
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> chart 3 | albums | Vela Norn/Low Water/12
+chart: 1 Vela Norn - Low Water x12
+state: ready
+updated: 0
+> advance 60
+> interval 10
+slideshow: off, 10 s, screens 15
+not drawn yet: slideshow
+> stored widget_slideshow_interval
+10
+not drawn yet: slideshow
+> slideshow
+slideshow: on, 10 s, screens 15
+> stored widget_slideshow_enabled
+1
+> advance 9
+> advance 1
+6 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
+7 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: artists
+refreshing: on
+> chart 6 | artists | Vela Norn//12/https://img.example/v.png
+8 sent GET https://img.example/v.png
+chart: 1 Vela Norn - Vela Norn x12 https://img.example/v.png
+refreshing: off
+updated: 70
+> advance 10
+9 sent GET limit=10&method=user.getTopTracks&period=7day&user=quietfox
+10 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: tracks
+refreshing: on
+> chart 9 | tracks | Vela Norn/Slow Tide/12/https://img.example/v.png
+11 sent GET https://img.example/v.png
+chart: 1 Vela Norn - Slow Tide x12 https://img.example/v.png
+refreshing: off
+updated: 80
+> advance 10
+12 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+mode: tracks
+refreshing: on
+> recent 12 | Ada Rook/Salt
+plays: Ada Rook - Salt at -110
+refreshing: off
+updated: 90
+> advance 5
+> refresh
+13 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+refreshing: on
+> advance 5
+chart: 1 Vela Norn - Low Water x12
+kind: albums
+mode: charts
+refreshing: off
+updated: 0
+> advance 8
+> kind albums
+> advance 9
+> advance 1
+chart: 1 Vela Norn - Vela Norn x12 https://img.example/v.png
+kind: artists
+updated: 70
+> screen 0
+slideshow: on, 10 s, screens 14
+not drawn yet: slideshow
+> screen 2
+slideshow: on, 10 s, screens 10
+not drawn yet: slideshow
+> stored widget_slideshow_screens
+10
+not drawn yet: slideshow
+> advance 10
+chart: 1 Vela Norn - Slow Tide x12 https://img.example/v.png
+kind: tracks
+updated: 80
+> advance 10
+chart: 1 Vela Norn - Low Water x12
+kind: albums
+updated: 0
+> advance 5
+> interval 5
+slideshow: on, 5 s, screens 10
+not drawn yet: slideshow
+> advance 4
+not drawn yet: slideshow
+> advance 1
+chart: 1 Vela Norn - Slow Tide x12 https://img.example/v.png
+kind: tracks
+updated: 80
+> hide
+> advance 20
+> show
+14 sent GET from=1803297768&limit=1&method=user.getRecentTracks&user=quietfox
+> advance 3
+> show
+streak: on, 0, looking
+> advance 2
+chart: 1 Vela Norn - Low Water x12
+kind: albums
+updated: 0
+> slideshow
+slideshow: off, 5 s, screens 10
+> advance 60
+== every navigation gives the slideshow its full time
+> account k1 | quietfox
+> set widget_slideshow_enabled | 1
+> set widget_slideshow_interval | 10
+> set widget_refresh_interval | 0
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+slideshow: on, 10 s, screens 15
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> advance 8
+> period monthly
+6 sent GET limit=10&method=user.getTopAlbums&period=1month&user=quietfox
+7 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: monthly
+refreshing: on
+> advance 8
+> kind artists
+8 sent GET limit=10&method=user.getTopArtists&period=1month&user=quietfox
+9 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: artists
+> advance 8
+> next
+10 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+mode: tracks
+> advance 8
+> track-count 30
+11 sent GET limit=30&method=user.getRecentTracks&page=1&user=quietfox
+track count: 30
+> advance 8
+> previous
+12 sent GET limit=10&method=user.getTopArtists&period=1month&user=quietfox
+13 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+mode: charts
+> advance 8
+> mode charts
+> advance 8
+> choose Chart Period/Weekly
+14 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
+15 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+period: weekly
+> advance 8
+> choose Refresh Now
+16 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
+17 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+> choose Display Style/Bubbles (Playback 2025)
+animated to bubbles
+style: bubbles
+> advance 2
+18 sent GET limit=10&method=user.getTopTracks&period=7day&user=quietfox
+19 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: tracks
+== the slideshow with one screen, without statistics and without an account
+> account k1 | quietfox
+> set widget_slideshow_enabled | 1
+> set widget_slideshow_interval | 10
+> set widget_slideshow_screens | 2
+> set widget_refresh_interval | 0
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+slideshow: on, 10 s, screens 2
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> screen 1
+> advance 20
+> screen 0
+slideshow: on, 10 s, screens 3
+not drawn yet: slideshow
+> set widget_stats_enabled | 0
+not drawn yet: slideshow
+> advance 10
+6 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+mode: tracks
+refreshing: on
+> advance 10
+> set widget_stats_enabled | 1
+> advance 10
+7 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+8 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+mode: charts
+> sign-out
+state: signed out
+user: 
+> advance 20
+> sign-in
+9 sent POST method=auth.getToken
+> answer 9 | {"token":"tok"}
+browser https://www.last.fm/api/auth/?api_key=testkey&token=tok
+> advance 3
+10 sent POST method=auth.getSession&token=tok
+> answer 10 | {"session":{"name":"quietfox","key":"k9","subscriber":1}}
+11 sent POST method=user.getInfo&sk=k9
+12 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+13 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+state: loading
+user: quietfox
+> advance 9
+> advance 1
+14 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+mode: tracks
+== the streak
+> account k1 | quietfox
+> set widget_refresh_interval | 0
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> answer 5 | {}
+6 sent GET from=1803855600&limit=1&method=user.getRecentTracks&page=1&to=1803942000&user=quietfox
+> recent 6 | Vela Norn/Slow Tide
+streak: on, 1, to be continued, looking
+> advance 5
+7 sent GET from=1803769200&limit=1&method=user.getRecentTracks&page=1&to=1803855600&user=quietfox
+> recent 7 | Vela Norn/Slow Tide
+streak: on, 2, to be continued, looking
+> advance 5
+8 sent GET from=1803682800&limit=1&method=user.getRecentTracks&page=1&to=1803769200&user=quietfox
+> answer 8 | {}
+streak: on, 2
+> hide
+> show
+9 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+10 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+> hide
+> advance 3500
+> show
+11 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+12 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+> hide
+> advance 101
+> show
+13 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+14 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+15 sent GET from=1803301211&limit=1&method=user.getRecentTracks&user=quietfox
+> answer 15 | {}
+16 sent GET from=1803855600&limit=1&method=user.getRecentTracks&page=1&to=1803942000&user=quietfox
+> answer 16 | {}
+streak: on, 0, looking
+== a streak that waits for today's play
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> answer 5 | {}
+6 sent GET from=1803855600&limit=1&method=user.getRecentTracks&page=1&to=1803942000&user=quietfox
+> answer 6 | {}
+streak: on, 0, looking
+> advance 5
+7 sent GET from=1803769200&limit=1&method=user.getRecentTracks&page=1&to=1803855600&user=quietfox
+> recent 7 | Vela Norn/Slow Tide
+streak: on, 1, to be continued, looking
+> advance 5
+8 sent GET from=1803682800&limit=1&method=user.getRecentTracks&page=1&to=1803769200&user=quietfox
+> answer 8 | {}
+streak: on, 1, to be continued
+> queue Vela Norn | Slow Tide | 200 | 300
+9 sent scrobbles Slow%20Tide
+queued: 1
+> accept 9 | 1
+queued: 0
+streak: on, 1
+today: 1
+== hidden while the streak is looked for
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> answer 5 | {}
+6 sent GET from=1803855600&limit=1&method=user.getRecentTracks&page=1&to=1803942000&user=quietfox
+> recent 6 | Vela Norn/Slow Tide
+streak: on, 1, to be continued, looking
+> hide
+streak: on, 1, to be continued
+> advance 10
+> show
+7 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+8 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+9 sent GET from=1803297610&limit=1&method=user.getRecentTracks&user=quietfox
+> show
+10 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+11 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+streak: on, 1, to be continued, looking
+> answer 9 | {}
+12 sent GET from=1803855600&limit=1&method=user.getRecentTracks&page=1&to=1803942000&user=quietfox
+> recent 12 | Vela Norn/Slow Tide
+> advance 5
+13 sent GET from=1803769200&limit=1&method=user.getRecentTracks&page=1&to=1803855600&user=quietfox
+== a streak that Last.fm doesn't give
+> account k1 | quietfox
+> set streak_request_interval | 1
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> answer 5 | {}
+6 sent GET from=1803855600&limit=1&method=user.getRecentTracks&page=1&to=1803942000&user=quietfox
+> recent 6 | Vela Norn/Slow Tide
+streak: on, 1, to be continued, looking
+> advance 1
+7 sent GET from=1803769200&limit=1&method=user.getRecentTracks&page=1&to=1803855600&user=quietfox
+> refuse 7 | 8 | Operation failed
+> advance 2
+8 sent GET from=1803769200&limit=1&method=user.getRecentTracks&page=1&to=1803855600&user=quietfox
+> refuse 8 | 8 | Operation failed
+> advance 4
+9 sent GET from=1803769200&limit=1&method=user.getRecentTracks&page=1&to=1803855600&user=quietfox
+> refuse 9 | 8 | Operation failed
+streak: on, 1, to be continued
+> show
+10 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+11 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+12 sent GET from=1803297607&limit=1&method=user.getRecentTracks&user=quietfox
+== two widgets
+> account k1 | quietfox
+> set-text widget_view_mode | tracks
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+mode: tracks
+> show
+3 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+4 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> widget 2
+> open
+widget 2 mode: tracks
+> show
+5 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+6 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+widget 2 streak: on, 0, looking
+widget 2 user: quietfox
+> answer 4 | {}
+7 sent GET from=1803855600&limit=1&method=user.getRecentTracks&page=1&to=1803942000&user=quietfox
+> recent 7 | Vela Norn/Slow Tide
+streak: on, 1, to be continued, looking
+> recent 3 | Vela Norn/Slow Tide//https://img.example/a.png
+8 sent GET https://img.example/a.png
+plays: Vela Norn - Slow Tide at -200 https://img.example/a.png
+state: ready
+updated: 0
+> recent 5 | Ada Rook/Salt//https://img.example/a.png
+9 sent GET https://img.example/a.png
+widget 2 plays: Ada Rook - Salt at -200 https://img.example/a.png
+widget 2 state: ready
+widget 2 updated: 0
+> picture 8
+pictures: https://img.example/a.png
+> refresh
+10 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+widget 2 refreshing: on
+> recent 10 | Vela Norn/Slow Tide//https://img.example/a.png
+widget 2 pictures: https://img.example/a.png
+widget 2 plays: Vela Norn - Slow Tide at -200 https://img.example/a.png
+widget 2 refreshing: off
+> advance 5
+11 sent GET from=1803769200&limit=1&method=user.getRecentTracks&page=1&to=1803855600&user=quietfox
+> answer 11 | {}
+streak: on, 1
+> queue Vela Norn | Slow Tide | 200 | 300
+12 sent scrobbles Slow%20Tide
+queued: 1
+widget 2 queued: 1
+> accept 12 | 1
+queued: 0
+today: 1
+widget 2 queued: 0
+widget 2 streak: on, 1
+widget 2 today: 1
+> mode charts
+13 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+14 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+widget 2 mode: charts
+widget 2 refreshing: on
+> widget 1
+> now-playing Sleet | Rime | 200 | 0
+15 sent POST artist=Sleet&duration=200&method=track.updateNowPlaying&sk=k1&track=Rime
+plays: Sleet - Rime now; Vela Norn - Slow Tide at -200 https://img.example/a.png
+> slideshow
+slideshow: on, 30 s, screens 15
+> set-text widget_display_style | playback2025
+> setting-changed displayStyle
+animated to bubbles
+animated to bubbles
+style: bubbles
+widget 2 style: bubbles
+> hide
+> close
+> sign-out
+widget 2 state: signed out
+widget 2 user: 
+== a widget is closed while it looks for the streak
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> widget 2
+> open
+> widget 1
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> answer 5 | {}
+6 sent GET from=1803855600&limit=1&method=user.getRecentTracks&page=1&to=1803942000&user=quietfox
+> recent 6 | Vela Norn/Slow Tide
+streak: on, 1, to be continued, looking
+> hide
+streak: on, 1, to be continued
+> close
+> advance 10
+> widget 2
+> show
+7 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+8 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+9 sent GET from=1803297610&limit=1&method=user.getRecentTracks&user=quietfox
+widget 2 streak: on, 1, to be continued
+widget 2 user: quietfox
+> hide
+> show
+10 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+11 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+12 sent GET from=1803297610&limit=1&method=user.getRecentTracks&user=quietfox
+== a widget is closed without being hidden while it looks for the streak
+> account k1 | quietfox
+> set widget_refresh_interval | 0
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> chart 3 | albums | Vela Norn/Low Water/12
+chart: 1 Vela Norn - Low Water x12
+state: ready
+updated: 0
+> total 4 | 17
+today: 17
+> answer 5 | {}
+6 sent GET from=1803855600&limit=1&method=user.getRecentTracks&page=1&to=1803942000&user=quietfox
+> recent 6 | Vela Norn/Slow Tide
+streak: on, 1, to be continued, looking
+> close
+> advance 5
+7 sent GET from=1803769200&limit=1&method=user.getRecentTracks&page=1&to=1803855600&user=quietfox
+> answer 7 | {}
+> widget 2
+> open
+> show
+8 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+9 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+10 sent GET from=1803297605&limit=1&method=user.getRecentTracks&user=quietfox
+widget 2 streak: on, 1, to be continued, looking
+widget 2 user: quietfox
+== another day
+> account k1 | quietfox
+> set streak_cache_duration | 100000
+> set widget_cache_duration | 100000
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> total 4 | 17
+today: 17
+> chart 3 | albums | Vela Norn/Low Water/12
+chart: 1 Vela Norn - Low Water x12
+state: ready
+updated: 0
+> answer 5 | {}
+6 sent GET from=1803855600&limit=1&method=user.getRecentTracks&page=1&to=1803942000&user=quietfox
+> recent 6 | Vela Norn/Slow Tide
+streak: on, 1, to be continued, looking
+> advance 5
+7 sent GET from=1803769200&limit=1&method=user.getRecentTracks&page=1&to=1803855600&user=quietfox
+> answer 7 | {}
+streak: on, 1
+> hide
+> asleep 39590
+> show
+> hide
+> asleep 10
+> show
+8 sent GET from=1803337205&limit=1&method=user.getRecentTracks&user=quietfox
+> refresh
+9 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+10 sent GET from=1803942000&limit=1&method=user.getRecentTracks&user=quietfox
+state: loading
+== the chart type in the context menu
+> account k1 | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> choose Chart Type/Artists
+6 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
+7 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: artists
+refreshing: on
+> menu
+Chart Period
+  *Weekly
+  Monthly
+  All Time
+Chart Type
+  Albums
+  *Artists
+  Tracks
+Display Style
+  *Grid (Default)
+  Bubbles (Playback 2025)
+---
+Refresh Now
+---
+*Show Stats
+> choose Chart Type/Artists
+8 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
+9 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+> choose Chart Type/Tracks
+10 sent GET limit=10&method=user.getTopTracks&period=7day&user=quietfox
+11 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: tracks
+> mode tracks
+12 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+mode: tracks
+> choose Chart Type/Albums
+13 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+kind: albums
+> menu
+Chart Period
+  *Weekly
+  Monthly
+  All Time
+Chart Type
+  *Albums
+  Artists
+  Tracks
+Display Style
+  *Grid (Default)
+  Bubbles (Playback 2025)
+---
+Refresh Now
+---
+*Show Stats
+== the slideshow behind other windows
+> account k1 | quietfox
+> set widget_slideshow_enabled | 1
+> set widget_slideshow_interval | 10
+> set widget_refresh_interval | 0
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+slideshow: on, 10 s, screens 15
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> covered yes
+> advance 30
+> covered no
+> advance 9
+> advance 1
+6 sent GET limit=10&method=user.getTopArtists&period=7day&user=quietfox
+7 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+kind: artists
+refreshing: on
+== the slideshow does not change what the next launch shows
+> account k1 | quietfox
+> set widget_slideshow_enabled | 1
+> set widget_slideshow_interval | 10
+> set widget_slideshow_screens | 3
+> set widget_refresh_interval | 0
+> set widget_cache_duration | 0
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+slideshow: on, 10 s, screens 3
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> chart 3 | albums | Vela Norn/Low Water/12
+chart: 1 Vela Norn - Low Water x12
+state: ready
+updated: 0
+> advance 10
+6 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+mode: tracks
+refreshing: on
+> stored widget_view_mode
+-
+> recent 6 | Ada Rook/Salt
+plays: Ada Rook - Salt at -190
+refreshing: off
+updated: 10
+> advance 10
+mode: charts
+updated: 0
+> stored widget_view_mode
+-
+> advance 290
+7 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+8 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+9 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+10 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+11 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+12 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+13 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+14 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+15 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+16 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+17 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+18 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+19 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+20 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+21 sent GET limit=10&method=user.getRecentTracks&page=1&user=quietfox
+mode: tracks
+refreshing: on
+> next
+22 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+23 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+mode: charts
+> stored widget_view_mode
+charts
+== plays of the other services
+> account k1 | quietfox
+> set service_librefm_connection | 1
+> set service_listenbrainz_connection | 2
+> set-text service_listenbrainz_username | quietfox
+> start
+1 sent POST method=user.getInfo&sk=k1
+2 sent POST method=user.getInfo&sk=k1
+> open
+> show
+3 sent GET limit=10&method=user.getTopAlbums&period=7day&user=quietfox
+4 sent GET from=1803855600&limit=1&method=user.getRecentTracks&user=quietfox
+5 sent GET from=1803297600&limit=1&method=user.getRecentTracks&user=quietfox
+user: quietfox
+> total 4 | 17
+today: 17
+> queue Vela Norn | Slow Tide | 200 | 300
+6 sent scrobbles Slow%20Tide
+queued: 1
+> accept 6 | 1
+queued: 0
+streak: on, 0, looking
+today: 18
+> queue Vela Norn | Low | 200 | 250
+7 sent scrobbles Low
+queued: 1
+> refuse 7 | 11 | Service Offline
+== plays while another service only is connected
+> set service_librefm_connection | 1
+> start
+> open
+> show
+state: signed out
+> queue Vela Norn | Slow Tide | 200 | 300
+> now-playing Vela Norn | Low | 200 | 0

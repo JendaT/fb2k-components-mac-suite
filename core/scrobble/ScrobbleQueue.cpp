@@ -24,12 +24,16 @@ std::vector<Track> ScrobbleQueue::dequeue(std::size_t count) {
     return batch;
 }
 
-void ScrobbleQueue::leaveFlight(const std::vector<Track>& tracks) {
+std::vector<Track> ScrobbleQueue::leaveFlight(const std::vector<Track>& tracks) {
+    std::vector<Track> left;
     for (const Track& track : tracks) {
         const auto it = std::find_if(inFlight_.begin(), inFlight_.end(),
                                      [&](const Track& t) { return t.submissionId == track.submissionId; });
-        if (it != inFlight_.end()) inFlight_.erase(it);
+        if (it == inFlight_.end()) continue;
+        left.push_back(std::move(*it));
+        inFlight_.erase(it);
     }
+    return left;
 }
 
 void ScrobbleQueue::markSubmitted(const std::vector<Track>& tracks, WallTime now) {
@@ -39,12 +43,30 @@ void ScrobbleQueue::markSubmitted(const std::vector<Track>& tracks, WallTime now
 }
 
 void ScrobbleQueue::requeue(const std::vector<Track>& tracks) {
-    leaveFlight(tracks);
-    pending_.insert(pending_.begin(), tracks.begin(), tracks.end());
+    const std::vector<Track> returning = leaveFlight(tracks);
+    pending_.insert(pending_.begin(), returning.begin(), returning.end());
+}
+
+void ScrobbleQueue::requeueLast(const std::vector<Track>& tracks) {
+    const std::vector<Track> returning = leaveFlight(tracks);
+    pending_.insert(pending_.end(), returning.begin(), returning.end());
 }
 
 void ScrobbleQueue::remove(const std::set<std::string>& submissionIds) {
-    std::erase_if(pending_, [&](const Track& t) { return submissionIds.contains(t.submissionId); });
+    const auto chosen = [&](const Track& t) { return submissionIds.contains(t.submissionId); };
+    std::erase_if(pending_, chosen);
+    std::erase_if(inFlight_, chosen);
+}
+
+void ScrobbleQueue::discardAll() {
+    pending_.clear();
+    inFlight_.clear();
+}
+
+std::vector<Track> ScrobbleQueue::toPersist() const {
+    std::vector<Track> tracks = inFlight_;
+    tracks.insert(tracks.end(), pending_.begin(), pending_.end());
+    return tracks;
 }
 
 void ScrobbleQueue::prune(WallTime now) {

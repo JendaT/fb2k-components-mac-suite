@@ -56,7 +56,7 @@
 //  skipped when hidden; the settings watch re-reads for the flow's
 //  notification object only, at once while shown, once when shown again.
 //
-// TEST_DEPS: src/UI/IntakePrefsPage.mm src/UI/IntakePrefsCards.mm src/UI/IntakePrefsSetup.mm src/Core/IntakeSetupState.mm src/Core/IntakeDoctor.mm src/Core/IntakeCapabilities.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeErrorMap.mm src/Core/IntakeEnvelope.mm src/Core/IntakeSetupSpec.mm
+// TEST_DEPS: src/UI/IntakePrefsPage.mm src/UI/IntakePrefsCards.mm src/UI/IntakePrefsSetup.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_FRAMEWORKS: AppKit
 
@@ -75,6 +75,7 @@
 // The "?" brings the suite popover's button along (PreferencesCommon.h); the popover needs the
 // foobar2000 SDK, so this page is laid out without it.
 extern "C" __attribute__((visibility("hidden"))) void JLSuiteAddButton(NSView *, NSButton *) {}
+extern "C" __attribute__((visibility("hidden"))) NSButton *JLSuiteGuideButton(NSButton *) { return [[NSButton alloc] init]; }
 
 using namespace intake::prefs_layout;
 

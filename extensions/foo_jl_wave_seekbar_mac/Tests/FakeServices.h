@@ -19,6 +19,7 @@ inline std::shared_ptr<jl::Clock> clock;
 inline std::shared_ptr<jl::Executor> executor;
 // The same: none unless the test sets it
 inline std::shared_ptr<jl::Files> files;
+inline std::shared_ptr<jl::TextMeasurer> text;
 }
 
 const jl::Services& jl::wave_seekbar::services() {
@@ -27,6 +28,7 @@ const jl::Services& jl::wave_seekbar::services() {
         s.clock = fakeservices::clock ? fakeservices::clock : makeClock();
         s.executor = fakeservices::executor ? fakeservices::executor : makeExecutor();
         s.files = fakeservices::files;
+        s.text = fakeservices::text;
         s.settings = fb2kx::makeSettingsStore();
         s.log = fb2kx::makeConsoleLog("[WaveSeek]");
         return s;

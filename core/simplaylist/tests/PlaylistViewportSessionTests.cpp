@@ -26,7 +26,7 @@
 //  fan-out flushes first. A flush goes to each panel's session, which looks for the metadb's tracks off
 //  main, a lookup the detector holds until a test completes it, as it does jobs.
 //
-//  Shared also stands in for the layout cache's part in S21 (speed design 8.5): GroupCacheStore's marks and
+//  Shared also stands in for the layout cache's part in S21 (speed design 8.5): CachedLayouts's marks and
 //  stamps beside what layouts holds, simplaylist_playlist_set_callback marking every playlist on its item
 //  events, and LayoutCache's metadb epoch, which every on_changed_sorted moves. A switch back to an entry
 //  that's clean takes no snapshot and starts no validation. Marks are in order, and a put clears only those
@@ -134,7 +134,7 @@ struct Shared {
     FakePlaylistHost host;
     FakeAnchorStore store;
     std::unordered_map<PlaylistRef, GroupLayout, PlaylistRefHash> layouts;  // what the layout cache holds
-    // GroupCacheStore's part in S21: the epoch an entry in layouts was put at, and the mark sequence when the
+    // CachedLayouts's part in S21: the epoch an entry in layouts was put at, and the mark sequence when the
     // tracks that put went by were read. An entry with no stamp is one read from its file this session,
     // cacheLayout's, never clean.
     struct Stamp {
@@ -142,7 +142,7 @@ struct Shared {
         uint64_t readMarks = 0;
     };
     std::unordered_map<PlaylistRef, Stamp, PlaylistRefHash> stamps;
-    uint64_t markSequence = 0;  // GroupCacheStore::markSequence
+    uint64_t markSequence = 0;  // CachedLayouts::markSequence
     std::unordered_map<PlaylistRef, uint64_t, PlaylistRefHash> lastMarks;  // each playlist's, held or not
     uint64_t metadbEpoch = 1;  // LayoutCache.mm's, which starts at 1, so kNoMetadbEpoch is never current
     std::vector<Rig *> panels;
@@ -221,13 +221,13 @@ struct Shared {
         return stamp != stamps.end() && mark != lastMarks.end() && mark->second > stamp->second.readMarks;
     }
 
-    // GroupCacheStore::lookup's freshness, for what layouts holds for this list.
+    // CachedLayouts::lookup's freshness, for what layouts holds for this list.
     bool clean(const PlaylistRef &ref) const {
         const auto stamp = stamps.find(ref);
         return stamp != stamps.end() && !marked(ref) && stamp->second.epoch == metadbEpoch;
     }
 
-    // GroupCacheStore::put: the layout, stamped at this epoch, with the marks from before readMarks cleared.
+    // CachedLayouts::put: the layout, stamped at this epoch, with the marks from before readMarks cleared.
     void put(const PlaylistRef &ref, const GroupLayout &layout, uint64_t epoch, uint64_t readMarks) {
         layouts[ref] = layout;
         stamps[ref] = Stamp{epoch, readMarks};
@@ -384,7 +384,7 @@ private:
     std::unordered_map<uint64_t, Failed> m_failed;
 };
 
-// The layout cache on what Shared holds: GroupCacheStore::lookup's freshness from its marks and stamps, and a put
+// The layout cache on what Shared holds: CachedLayouts::lookup's freshness from its marks and stamps, and a put
 // that ignores anything but a full layout. The stale average is this panel's to set, none by default.
 class RigLayouts final : public LayoutStore {
 public:

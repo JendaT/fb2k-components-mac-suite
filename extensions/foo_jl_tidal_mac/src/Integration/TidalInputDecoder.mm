@@ -6,16 +6,16 @@
 //
 
 #import "TidalInputDecoder.h"
-#import "TidalMemoryFile.h"
-#import "TidalDashFlacFile.h"
-#import "TidalDashCache.h"
-#import "../Core/URLUtils.h"
+#include "tidal/fb2k/TidalMemoryFile.h"
+#import "SharedDashCache.h"
+#include "tidal/fb2k/TidalDashFlacFile.h"
+#include "tidal/URLUtils.h"
 #include "../fb2k_sdk.h"
 #include "../Core/TidalNamespace.h"
 #include "tidal/fb2k/TidalConfig.h"
+#import "../Core/TidalConvert.h"
 #import "../Core/TidalErrors.h"
-#import "../Core/StreamCache.h"
-#import "../Services/TidalAlbumArtistStore.h"
+#import "../Services/TidalSharedServices.h"
 #import "../Services/TidalStreamResolver.h"
 #import "../API/TidalConstants.h"
 #import <dispatch/dispatch.h>
@@ -107,6 +107,13 @@ static std::string decoderName(const input_entry::ptr &entry) {
     return std::string("unnamed input");
 }
 
+// `data` as a file, without copying it.
+static service_ptr_t<file> fileOver(const jl::SharedBytes &data, const char *contentType) {
+    service_ptr_t<MemoryFile> memFile = fb2k::service_new<MemoryFile>();
+    memFile->initWithData(data, *data, contentType);
+    return memFile;
+}
+
 // Open the stream with the first candidate that actually accepts it.
 //
 // Several inputs claim the same extension — foobar2000 registers both an "MP4
@@ -184,10 +191,10 @@ static void applyTrackMeta(file_info& p_info, JLTidalTrack* track, bool logField
         p_info.meta_set("ALBUM", [track.album UTF8String]);
     }
     // A track's own record names no album artist; the album's does, once TIDAL
-    // has sent it (TidalAlbumArtistStore.h).
+    // has sent it (tidal/AlbumArtistStore.h).
     NSString *albumArtist = track.albumArtist.length > 0
         ? track.albumArtist
-        : [[JLTidalAlbumArtistStore shared] cachedArtistForAlbumID:track.albumID];
+        : nsOrNil(sharedServices().albumArtists.cachedArtist(jl::str(track.albumID)));
     if (albumArtist.length > 0) {
         p_info.meta_set("ALBUM ARTIST", [albumArtist UTF8String]);
     }
@@ -259,10 +266,8 @@ static void keepStoredAlbumArtist(file_info& p_info, const metadb_info_container
 static void waitForAlbumArtist(JLTidalTrack* track, abort_callback& p_abort) {
     if (track.albumArtist.length > 0 || track.albumID.length == 0) return;
     dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
-    [[JLTidalAlbumArtistStore shared] lookUpArtistForAlbumID:track.albumID
-                                                  completion:^(NSString *artist) {
-        dispatch_semaphore_signal(semaphore);
-    }];
+    sharedServices().albumArtists.lookUpArtist(jl::str(track.albumID),
+                                               [semaphore](const OptionalText &) { dispatch_semaphore_signal(semaphore); });
     int attempts = 0;
     while (dispatch_semaphore_wait(semaphore, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC)) != 0) {
         if (p_abort.is_aborting()) {
@@ -282,7 +287,7 @@ size_t stripStoredTidalReplayGain() {
         metadb_handle_list items;
         pm->playlist_get_all_items(p, items);
         for (t_size i = 0; i < items.get_count(); i++) {
-            if (isPlayableTidalTrackURL(items[i]->get_path())) handles.add_item(items[i]);
+            if (isPlayableTrackUrl(items[i]->get_path())) handles.add_item(items[i]);
         }
     }
     handles.sort_by_pointer_remove_duplicates();
@@ -326,7 +331,7 @@ TidalInputDecoder::TidalInputDecoder()
 
 TidalInputDecoder::~TidalInputDecoder() {
     m_abortFlag = true;
-    [m_dashStream close];
+    if (m_dashStream) m_dashStream->close();
 }
 
 void TidalInputDecoder::open(const char* p_path, abort_callback& p_abort) {
@@ -338,20 +343,20 @@ void TidalInputDecoder::open(const char* p_path, abort_callback& p_abort) {
     logDebug(("open() called with: " + path).c_str());
 
     // Parse the URL to get track ID
-    auto parsed = parseURL(path);
+    auto parsed = parseUrl(path);
     if (!parsed.has_value()) {
         logError(("URL parsing returned nullopt for: " + path).c_str());
         pfc::throw_exception_with_message<exception_io_data>("Unsupported Tidal URL format");
     }
-    if (parsed->type != TidalContentType::Track) {
+    if (parsed->type != ContentType::Track) {
         logError(("Not a track URL, got type: " + std::to_string(static_cast<int>(parsed->type)) + " id: " + parsed->id).c_str());
         pfc::throw_exception_with_message<exception_io_data>("Unsupported Tidal URL format");
     }
 
     m_trackID = parsed->id;
-    m_pinnedQuality = parsed->quality;
+    m_pinnedQuality = parsed->quality ? std::optional(JLTidalQualityFromCore(*parsed->quality)) : std::nullopt;
     logDebug(("Track ID: " + m_trackID +
-              (m_pinnedQuality ? " (pinned " + std::string(JLTidalQualityToString(*m_pinnedQuality).UTF8String) + ")"
+              (m_pinnedQuality ? " (pinned " + std::string(qualityName(*parsed->quality)) + ")"
                                : "")).c_str());
 
     // Resolve stream URL
@@ -490,19 +495,17 @@ void TidalInputDecoder::openStream(abort_callback& p_abort) {
     const char *streamSource = "http";
     if (hasDASH) {
         // DASH path: assemble init + N media segments into one fMP4 file in
-        // memory. Served from JLTidalDashCache — instant when a prefetch (or a
+        // memory. Served from the DASH cache — instant when a prefetch (or a
         // prior play) already assembled it, otherwise downloaded now. The blob
         // stays cached for replays and for the prefetcher's coalescing.
-        NSString *tid = [NSString stringWithUTF8String:m_trackID.c_str()];
-        abort_callback *pa = &p_abort;
-        std::atomic<bool> *af = &m_abortFlag;
+        const DashTrack dash = dashTrack(m_trackID, *resultInfo.core);
         // A miss here means the prefetch did not cover this track (first
         // track, shuffle, a failed prefetch) or is still downloading it.
-        BOOL cached = [[JLTidalDashCache shared] cachedBlobForTrackID:tid quality:resultInfo.quality] != nil;
+        const bool cached = sharedDashCache().cached(dash.id, dash.quality) != nullptr;
         streamSource = cached ? "prefetched" : "downloaded now";
         if (!cached) {
-            [[JLTidalDashCache shared] abandonPrefetchesExceptTrackID:tid quality:resultInfo.quality];
-            if (openProgressive(tid, resultInfo, p_abort)) {
+            sharedDashCache().abandonPrefetchesExcept(dash.id, dash.quality);
+            if (openProgressive(dash, resultInfo, p_abort)) {
                 const CFAbsoluteTime tDone = CFAbsoluteTimeGetCurrent();
                 logDebug([[NSString stringWithFormat:
                           @"Open timing for track %s: %ld ms total (resolve %ld, metadata %ld, first audio %ld [progressive])",
@@ -512,25 +515,20 @@ void TidalInputDecoder::openStream(abort_callback& p_abort) {
                 return;
             }
         }
-        NSData *assembled = [[JLTidalDashCache shared] blobForTrackID:tid
-                                                              quality:resultInfo.quality
-                                                        mediaTemplate:resultInfo.dashMediaTemplate
-                                                         segmentCount:resultInfo.dashSegmentCount
-                                                          isCancelled:^BOOL{
-            return pa->is_aborting() || af->load();
-        }];
+        const jl::SharedBytes assembled =
+            sharedDashCache().blob(dash, [&] { return p_abort.is_aborting() || m_abortFlag; });
         if (p_abort.is_aborting() || m_abortFlag) {
             // Cancellation — propagate as abort, NOT as a stream failure (or fb2k
             // will think the track is broken and advance to the next, cascading skips).
             throw exception_aborted();
         }
-        if (!assembled || assembled.length == 0) {
+        if (!assembled) {
             pfc::throw_exception_with_message<exception_io_data>("DASH segment download failed");
         }
         logInfo([[NSString stringWithFormat:@"DASH ready: %lu segments → %lu bytes (~%.1f MB)",
                   (unsigned long)resultInfo.dashSegmentCount,
-                  (unsigned long)assembled.length,
-                  assembled.length / (1024.0 * 1024.0)] UTF8String]);
+                  (unsigned long)assembled->size(),
+                  assembled->size() / (1024.0 * 1024.0)] UTF8String]);
 
         // Pick the right MIME so fb2k routes to the FLAC decoder for LOSSLESS instead
         // of a generic MP4 demuxer (mirrors python-tidal MimeType.from_audio_codec map,
@@ -542,9 +540,7 @@ void TidalInputDecoder::openStream(abort_callback& p_abort) {
             contentType = "audio/eac3";
         }
 
-        service_ptr_t<tidal::MemoryFile> memFile = fb2k::service_new<tidal::MemoryFile>();
-        memFile->initWithData(assembled, contentType);
-        streamFile = memFile;
+        streamFile = fileOver(assembled, contentType);
     } else {
         try {
             filesystem::g_open(streamFile, m_streamURL.c_str(), filesystem::open_mode_read, p_abort);
@@ -612,16 +608,13 @@ void TidalInputDecoder::openStream(abort_callback& p_abort) {
     logDebug("Stream opened successfully");
 }
 
-bool TidalInputDecoder::openProgressive(NSString* trackID, JLTidalPlaybackInfo* info,
+bool TidalInputDecoder::openProgressive(const DashTrack& dash, JLTidalPlaybackInfo* info,
                                         abort_callback& p_abort) {
     // FLAC only: the remux unwraps FLAC frames, and FLAC is what Tidal serves
     // through DASH. Anything else waits for the whole blob as before.
     if (![info.codec isEqualToString:@"FLAC"]) return false;
 
-    JLTidalDashStream *stream = [[JLTidalDashCache shared] openStreamForTrackID:trackID
-                                                                        quality:info.quality
-                                                                  mediaTemplate:info.dashMediaTemplate
-                                                                   segmentCount:info.dashSegmentCount];
+    const std::shared_ptr<DashStream> stream = sharedDashCache().open(dash);
     if (!stream) return false;  // finished meanwhile: the cached blob is faster still
 
     // FLAC inputs only. A container demuxer probing raw FLAC can read a box
@@ -655,11 +648,11 @@ bool TidalInputDecoder::openProgressive(NSString* trackID, JLTidalPlaybackInfo* 
             m_dashStream = stream;
             return true;
         } catch (const exception_aborted &) {
-            [stream close];
+            stream->close();
             throw;
         } catch (const std::exception &e) {
             if (p_abort.is_aborting() || m_abortFlag) {
-                [stream close];
+                stream->close();
                 throw exception_aborted();
             }
             logInfo(("Decoder " + decoderName(entry) + " rejected the progressive stream: " +
@@ -668,7 +661,7 @@ bool TidalInputDecoder::openProgressive(NSString* trackID, JLTidalPlaybackInfo* 
     }
 
     m_decoder.release();
-    [stream close];
+    stream->close();
     logInfo("Progressive start unavailable; waiting for the whole track instead");
     return false;
 }
@@ -676,26 +669,22 @@ bool TidalInputDecoder::openProgressive(NSString* trackID, JLTidalPlaybackInfo* 
 void TidalInputDecoder::seekProgressive(double p_seconds, abort_callback& p_abort) {
     logInfo([[NSString stringWithFormat:@"Seek to %.1fs before the download finished: waiting for the rest of track %s",
               p_seconds, m_trackID.c_str()] UTF8String]);
-    abort_callback *pa = &p_abort;
-    std::atomic<bool> *af = &m_abortFlag;
-    NSData *blob = [m_dashStream waitForBlobWithCancel:^BOOL{
-        return pa->is_aborting() || af->load();
-    }];
+    const jl::SharedBytes blob =
+        m_dashStream->waitForBlob([&] { return p_abort.is_aborting() || m_abortFlag; });
     if (p_abort.is_aborting() || m_abortFlag) throw exception_aborted();
-    if (blob.length == 0) {
+    if (!blob) {
         pfc::throw_exception_with_message<exception_io_data>("DASH segment download failed");
     }
 
-    service_ptr_t<tidal::MemoryFile> memFile = fb2k::service_new<tidal::MemoryFile>();
-    memFile->initWithData(blob, "audio/x-flac");
+    service_ptr_t<file> memFile = fileOver(blob, "audio/x-flac");
     service_ptr_t<input_decoder> full;
     tidal::openDecoderForStream(full, m_streamURL, m_playbackInfo.codec, memFile, p_abort);
     full->initialize(m_subsong, m_flags, p_abort);
     full->seek(p_seconds, p_abort);
 
     m_decoder = full;
-    [m_dashStream close];
-    m_dashStream = nil;
+    m_dashStream->close();
+    m_dashStream = nullptr;
     m_decodedSeconds = p_seconds;
     m_samplesDelivered = 0;
 }
@@ -1009,8 +998,8 @@ void TidalInfoReader::open(const char* p_path, abort_callback& p_abort) {
     // writes. Returning on abort/timeout/error meant "Reload info" while
     // offline or rate-limited replaced good tags with "Tidal Track <id>".
     // Only a genuinely unparsable URL keeps the placeholder path.
-    auto parsed = parseURL(pathStr);
-    if (!parsed.has_value() || parsed->type != TidalContentType::Track) {
+    auto parsed = parseUrl(pathStr);
+    if (!parsed.has_value() || parsed->type != ContentType::Track) {
         logDebug("TidalInfoReader: URL parsing failed or not a track");
         return;
     }
@@ -1112,7 +1101,7 @@ bool TidalInputEntry::is_our_path(const char* p_full_path, const char* p_extensi
     // entries fb2k could never decode: they sat in the playlist looking normal
     // and failed the moment they were played. Those forms are expanded by the
     // browser instead.
-    return isPlayableTidalTrackURL(p_full_path);
+    return isPlayableTrackUrl(p_full_path);
 }
 
 void TidalInputEntry::open_for_decoding(service_ptr_t<input_decoder>& p_instance,
@@ -1187,16 +1176,16 @@ public:
         if (!p_path || !*p_path) return false;
         // Only the web forms need rewriting; tidal:// is already canonical.
         if (strncmp(p_path, "tidal://", 8) == 0) return false;
-        return tidal::isPlayableTidalTrackURL(p_path);
+        return tidal::isPlayableTrackUrl(p_path);
     }
 
     void resolve(service_ptr_t<file> p_filehint, const char* p_path,
                  pfc::string_base& p_out, abort_callback& p_abort) override {
-        auto parsed = tidal::parseURL(std::string(p_path ? p_path : ""));
-        if (!parsed.has_value() || parsed->type != tidal::TidalContentType::Track) {
+        auto parsed = tidal::parseUrl(p_path ? p_path : "");
+        if (!parsed.has_value() || parsed->type != tidal::ContentType::Track) {
             pfc::throw_exception_with_message<exception_io_data>("Not a Tidal track link");
         }
-        p_out = tidal::makeTrackURL(parsed->id).c_str();
+        p_out = tidal::trackUrl(parsed->id).c_str();
     }
 };
 

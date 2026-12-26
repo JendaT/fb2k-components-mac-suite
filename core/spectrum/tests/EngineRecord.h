@@ -1,10 +1,7 @@
 #pragma once
-#include <cstdlib>
-#include <fstream>
-#include <sstream>
-#include "common/tests/Check.h"
 #include "common/tests/Fakes.h"
 #include "spectrum/tests/EngineScenarios.h"
+#include "spectrum/tests/Recorded.h"
 // SpectrumEngine against fixtures/engine.txt: the levels, shadow, peaks and side line that commit 17ab4b12 showed for
 // the made-up streams of EngineScenarios.h.
 namespace record {
@@ -28,27 +25,6 @@ private:
     scenarios::FakeStream& _stream;
     bool _open = false;
 };
-
-inline std::vector<std::string> linesOf(std::istream& in) {
-    std::vector<std::string> lines;
-    for (std::string line; std::getline(in, line);) lines.push_back(line);
-    return lines;
-}
-
-// Word by word, numbers within the tolerance.
-inline bool isNear(const std::string& a, const std::string& b) {
-    constexpr double kTolerance = 0.002;
-    std::istringstream left(a), right(b);
-    std::string x, y;
-    while (left >> x) {
-        if (!(right >> y)) return false;
-        if (x == y) continue;
-        char *endX, *endY;
-        const double dx = std::strtod(x.c_str(), &endX), dy = std::strtod(y.c_str(), &endY);
-        if (*endX || *endY || !(std::fabs(dx - dy) <= kTolerance)) return false;
-    }
-    return !(right >> y);
-}
 
 // A hash line without its first hash, the one over the levels: what was asked of
 // the reader, and how often it was opened and noted ready, is the same everywhere.

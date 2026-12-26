@@ -73,10 +73,10 @@
 #include <string>
 #include <vector>
 
-#include "../Core/IntakeCliRunner.h"
+#include "../Core/IntakeCliMac.h"
 #include "../Core/IntakeNames.h"
-#include "../Core/IntakeTagFlowRules.h"
-#include "../Core/IntakeTagReview.h"
+#include "intake/IntakeTagFlowRules.h"
+#include "intake/IntakeTagReview.h"
 #include "IntakeTagReviewWindow.h"
 
 NS_ASSUME_NONNULL_BEGIN

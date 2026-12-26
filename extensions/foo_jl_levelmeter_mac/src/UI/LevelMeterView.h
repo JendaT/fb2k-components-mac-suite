@@ -2,7 +2,7 @@
 //  LevelMeterView.h
 //  foo_jl_levelmeter_mac
 //
-//  Flipped view that draws the latest snapshot through MeterRenderer and
+//  Flipped view that draws the latest snapshot through MeterPicture and
 //  reports clicks (reset) and context-menu requests to its delegate.
 //
 

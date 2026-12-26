@@ -14,21 +14,21 @@
 //
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm src/Core/IntakeEnvelope.mm src/Core/IntakeErrorMap.mm
 // TEST_DEPS: src/Core/IntakeProcess.mm
-// TEST_DEPS: src/Core/IntakeCapabilities.mm
-// TEST_DEPS: src/Core/IntakeCliChoice.mm
+// TEST_DEPS: src/Core/IntakeCliMac.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm
 //
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeCapabilities.h"
-#include "../src/Core/IntakeCliChoice.h"
-#include "../src/Core/IntakeCliRunner.h"
-#include "../src/Core/IntakeErrorMap.h"
+#include "intake/IntakeCapabilities.h"
+#include "../src/Core/IntakeCliMac.h"
+#include "intake/IntakeErrorMap.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
+#include "intake/IntakeJson.h"
+
+using jl::Json;
 
 #include <atomic>
 #include <cstring>
@@ -151,9 +151,9 @@ void testVersionAndStatus(intake::ProcessRunner &runner) {
     CHECK(run->started, "version started");
     CHECK(run->result.envelope.outcome == CliOutcome::Ok, "version: Ok");
     CHECK(run->result.commandClass == CommandClass::ReadOnly, "version: read-only class");
-    NSDictionary *data = run->result.envelope.data;
-    CHECK([data isKindOfClass:[NSDictionary class]] && [data[@"cli"] isEqual:@"0.3.0"] &&
-              [data[@"schema"] isEqual:@1] && [data[@"commands"] isKindOfClass:[NSArray class]],
+    const Json &data = run->result.envelope.data;
+    const Json *commands = data.find("commands");
+    CHECK(data.stringOr("cli") == "0.3.0" && data.intOr("schema", 0) == 1 && commands && commands->asArray(),
           "version data: cli 0.3.0, schema 1, a commands array");
 
     run = runCli(runner, mockConfig(state), request(CliCommand::Status), testOptions());
@@ -251,8 +251,7 @@ void testStatusModes(intake::ProcessRunner &runner) {
     state = mock::setupState();
     mock::setMode(state, "status", "fds");
     run = runCli(runner, mockConfig(state), request(CliCommand::Status), testOptions());
-    NSDictionary *fds = run->result.envelope.data;
-    CHECK([fds isKindOfClass:[NSDictionary class]] && [fds[@"fds"] isEqual:(@[@0, @1, @2])],
+    CHECK(jl::writeJson(run->result.envelope.data) == "{\"fds\":[0,1,2]}",
           "fds: only 0, 1, 2 in the child");
 }
 
@@ -307,9 +306,8 @@ void testMutatingCalls(intake::ProcessRunner &runner) {
     CHECK(mock::lastLine(mock::callsLog(state)) ==
               "assign\titk_0000000e\t--collection\t[A & B]\t--by\tuser\t--json",
           "assign argv reached the mock literally");
-    NSArray *rows = run->result.envelope.data;
-    CHECK([rows isKindOfClass:[NSArray class]] && rows.count == 1 &&
-              [rows[0][@"target_collection"] isEqual:@"[A & B]"],
+    const Json::Array *rows = run->result.envelope.data.asArray();
+    CHECK(rows && rows->size() == 1 && rows->front().stringOr("target_collection") == "[A & B]",
           "the CLI saw the collection name unchanged");
 
     CliRequest reject = request(CliCommand::Reject, {"itk_0000000a"});
@@ -458,11 +456,10 @@ void testDryRunsNotKilledAtBudget(intake::ProcessRunner &runner) {
     got = ids(e);
     CHECK(e.envelope.outcome == CliOutcome::Ok && got.size() == 1 && got[0] == "itk_00000010",
           "execute --dry-run: the real result arrived");
-    NSArray *rows = e.envelope.data;
-    NSDictionary *row = [rows isKindOfClass:[NSArray class]] && rows.count == 1 ? rows[0] : nil;
-    CHECK([row isKindOfClass:[NSDictionary class]] && [row[@"dry_run"] isEqual:@YES] &&
-              [row[@"files"] isEqual:@2] && [row[@"artifacts"] isEqual:@0] && [row[@"skipped_shadows"] isEqual:@0] &&
-              [row[@"target_path"] isKindOfClass:[NSString class]],
+    const Json::Array *rows = e.envelope.data.asArray();
+    const Json row = rows && rows->size() == 1 ? rows->front() : Json();
+    CHECK(intake::isTrue(row.find("dry_run")) && row.intOr("files", -1) == 2 && row.intOr("artifacts", -1) == 0 &&
+              row.intOr("skipped_shadows", -1) == 0 && intake::stringOf(row.find("target_path")),
           "execute --dry-run row: {id, root_path, target_path, dry_run, files, artifacts, skipped_shadows}");
     CHECK(under(e.process.stdoutPath, options.outputDirectory), "execute --dry-run output went to a file");
     mock::killLeftovers();
@@ -635,17 +632,17 @@ void testIncome(intake::ProcessRunner &runner) {
     CHECK(mock::lastLine(mock::callsLog(state)) == "income\t--json", "income argv");
     CHECK(r.commandClass == CommandClass::ReadOnly && r.process.stdoutPath.empty(),
           "income: read-only, through pipes");
-    NSArray *rows = r.envelope.data;
-    bool shaped = r.envelope.outcome == CliOutcome::Ok && [rows isKindOfClass:[NSArray class]] && rows.count == 3;
+    const Json::Array *rows = r.envelope.data.asArray();
+    bool shaped = r.envelope.outcome == CliOutcome::Ok && rows && rows->size() == 3;
     CHECK(shaped, "income: Ok, one row per configured folder");
     if (shaped) {
-        CHECK([rows[0][@"name"] isEqual:@"dump"] &&
-                  [rows[0][@"path"] isEqual:@((state + "/root/income/dump").c_str())] &&
-                  [rows[0][@"exists"] isEqual:@YES],
+        CHECK((*rows)[0].stringOr("name") == "dump" &&
+                  (*rows)[0].stringOr("path") == state + "/root/income/dump" &&
+                  intake::isTrue((*rows)[0].find("exists")),
               "income row: {name, path, exists}, absolute path");
-        CHECK([rows[1][@"name"] isEqual:@"shop"] && [rows[2][@"name"] isEqual:@"offline"],
+        CHECK((*rows)[1].stringOr("name") == "shop" && (*rows)[2].stringOr("name") == "offline",
               "income rows in file order");
-        CHECK([rows[2][@"exists"] isEqual:@NO], "a configured folder that is missing: exists false");
+        CHECK((*rows)[2].find("exists") && (*rows)[2].find("exists")->asBool() == false, "a configured folder that is missing: exists false");
     }
 
     state = mock::setupState("cli-0.2.1");
@@ -691,7 +688,7 @@ void testLegalSourceStatuses(intake::ProcessRunner &runner) {
     assignPlaced.collection = "Test Collection B";
     auto run = runCli(runner, mockConfig(state), assignPlaced, testOptions());
     CHECK(run->result.envelope.outcome == CliOutcome::Failed && hasCode(run->result, "E_BAD_STATUS") &&
-              run->result.envelope.data == nil,
+              run->result.envelope.data.isNull(),
           "assign on a placed root: E_BAD_STATUS, exit 2");
     CHECK(intake::resultScope(CliCommand::Assign, run->result.envelope) == ErrorScope::PerCommand,
           "E_BAD_STATUS is per command");
@@ -714,9 +711,8 @@ void testLegalSourceStatuses(intake::ProcessRunner &runner) {
     CHECK(run->result.envelope.outcome == CliOutcome::Ok && ids(run->result).size() == 1,
           "CLI 0.2.1: assign on a placed root is accepted");
     run = runCli(runner, legacy, request(CliCommand::Gc, {"itk_0000000d"}), testOptions());
-    NSArray *empty = run->result.envelope.data;
-    CHECK(run->result.envelope.outcome == CliOutcome::Ok && [empty isKindOfClass:[NSArray class]] &&
-              empty.count == 0,
+    const Json::Array *empty = run->result.envelope.data.asArray();
+    CHECK(run->result.envelope.outcome == CliOutcome::Ok && empty && empty->empty(),
           "CLI 0.2.1: gc skips a root that is not placed, without an error");
 }
 

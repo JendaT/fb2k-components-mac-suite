@@ -13,9 +13,12 @@
 
 #pragma once
 
+#include <map>
+
 #include "common/tests/Check.h"
 #include "Fixtures.h"
 #include "common/Codec.h"
+#include "common/Json.h"
 #include "common/Numbers.h"
 
 namespace scenarios {
@@ -41,7 +44,7 @@ inline constexpr const char* kSecret = "testsecret";
 inline constexpr const char* kPicture = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
 /// In the order of the states' numbers
-inline constexpr const char* kServiceStates[] = {"unauthenticated", "idle", "processing", "sleeping", "suspended", "shutting down", "shut down"};
+inline constexpr const char* kSubmitterStates[] = {"idle", "processing", "sleeping", "paused", "stopped"};
 inline constexpr const char* kAccountStates[] = {"signed out", "requesting token", "waiting for approval", "exchanging token", "signed in", "error"};
 
 class Rig {
@@ -53,15 +56,25 @@ public:
     // The world
     virtual void set(const std::string& key, std::int64_t value) = 0;
     virtual void account(const std::string& key, const std::string& name) = 0;
-    virtual void saved(const std::vector<Play>& plays) = 0;
+    virtual void setText(const std::string& key, const std::string& value) = 0;
+    virtual void secret(const std::string& name, const std::string& value) = 0;
+    virtual void saved(const std::string& service, const std::vector<Play>& plays) = 0;
     virtual void advance(double seconds) = 0;
-    virtual void answer(std::size_t index, const std::string& body) = 0;
+    /// `headers`: names and values
+    virtual void answer(std::size_t index, int status, const std::map<std::string, std::string>& headers, const std::string& body) = 0;
     virtual void fail(std::size_t index, std::int64_t code, const std::string& text) = 0;
     // Looking
-    virtual std::string file() = 0;
+    virtual std::string file(const std::string& service) = 0;
     virtual std::string counts() = 0;
+    virtual std::string service(const std::string& id) = 0;
     virtual std::string who() = 0;
     virtual std::string raw(std::size_t index) = 0;
+    // The services
+    int pressed = 0;                                            // the button that answers every question
+    virtual void connect(const std::string& id, const std::string& server, const std::string& username, const std::string& secret) = 0;
+    virtual void cancelConnecting(const std::string& id) = 0;
+    virtual void disconnect(const std::string& id, bool discard) = 0;
+    virtual void enable(const std::string& id, bool on) = 0;
     // The scrobbler
     virtual void start() = 0;
     virtual void stop() = 0;
@@ -89,8 +102,31 @@ public:
     virtual void stopped(int reason) = 0;                       // the SDK's: 0 user, 1 end of file, 2 starting another, 3 shutting down
 };
 
+/// With sorted keys: nothing depends on their order, and the releases sent them in any
+inline std::string sortedJson(const jl::Json& json) {
+    const auto text = [](const std::string& s) { return jl::writeJson(jl::Json::string(s)); };
+    std::vector<std::string> parts;
+    if (const auto* const object = json.asObject()) {
+        std::map<std::string, std::string> members;
+        for (const auto& [key, value] : *object) members[key] = sortedJson(value);
+        for (const auto& [key, value] : members) parts.push_back(text(key) + ":" + value);
+        return "{" + joined(parts, ",") + "}";
+    }
+    if (const auto* const array = json.asArray()) {
+        for (const jl::Json& value : *array) parts.push_back(sortedJson(value));
+        return "[" + joined(parts, ",") + "]";
+    }
+    return json.asString() ? text(*json.asString()) : jl::writeJson(json);
+}
+inline std::string shownBody(const std::string& body) {
+    const jl::Result<jl::Json> json = jl::parseJson(body);
+    return json ? sortedJson(json.value()) : body;
+}
+
 /// One line for a request, without what every one has
 inline std::string shortRequest(const std::string& method, const std::string& url, const std::string& body) {
+    if (!url.starts_with("https://ws.audioscrobbler.com/") && !(method == "GET" && url.find('?') == std::string::npos))
+        return "sent " + method + " " + url + (body.empty() ? "" : " " + shownBody(body));
     const std::size_t mark = url.find('?');
     const std::string all = method == "POST" ? body : mark == std::string::npos ? "" : url.substr(mark + 1);
     if (all.empty()) return "sent " + method + " " + url;
@@ -124,17 +160,32 @@ inline void run(Rig& rig, const std::string& command, const Arguments& a) {
     };
     if (command == "set") rig.set(a.at(0), whole(1));
     else if (command == "account") rig.account(a.at(0), a.at(1));
-    else if (command == "saved") rig.saved(numbered(whole(0)));
+    else if (command == "set-text") rig.setText(a.at(0), a.at(1));
+    else if (command == "secret") rig.secret(a.at(0), a.at(1));
+    else if (command == "saved") rig.saved("lastfm", numbered(whole(0)));
+    else if (command == "saved-for") rig.saved(a.at(0), numbered(whole(1)));
+    else if (command == "press") rig.pressed = static_cast<int>(whole(0));
+    else if (command == "connect") rig.connect(a.at(0), a.at(1), a.at(2), a.at(3));
+    else if (command == "cancel-connecting") rig.cancelConnecting(a.at(0));
+    else if (command == "disconnect") rig.disconnect(a.at(0), whole(1) != 0);
+    else if (command == "enable") rig.enable(a.at(0), whole(1) != 0);
+    else if (command == "service") rig.note(rig.service(a.at(0)));
     else if (command == "advance") rig.advance(number(0));
-    else if (command == "answer") rig.answer(index(), a.at(1));
+    else if (command == "answer") rig.answer(index(), 200, {}, a.at(1));
+    else if (command == "reply") {                              // status | header | its value | body
+        std::map<std::string, std::string> headers;
+        if (!a.at(2).empty()) headers[a.at(2)] = a.at(3);
+        rig.answer(index(), static_cast<int>(whole(1)), headers, a.at(4));
+    }
     else if (command == "answer-picture") {
         const jl::Bytes picture = jl::decodeBase64(kPicture).value();
-        rig.answer(index(), std::string(picture.begin(), picture.end()));
+        rig.answer(index(), 200, {}, std::string(picture.begin(), picture.end()));
     }
-    else if (command == "accept") rig.answer(index(), R"({"scrobbles":{"@attr":{"accepted":)" + a.at(1) + R"(,"ignored":)" + a.at(2) + "}}}");
-    else if (command == "refuse") rig.answer(index(), R"({"error":)" + a.at(1) + R"(,"message":")" + a.at(2) + "\"}");
+    else if (command == "accept") rig.answer(index(), 200, {}, R"({"scrobbles":{"@attr":{"accepted":)" + a.at(1) + R"(,"ignored":)" + a.at(2) + "}}}");
+    else if (command == "refuse") rig.answer(index(), 200, {}, R"({"error":)" + a.at(1) + R"(,"message":")" + a.at(2) + "\"}");
     else if (command == "fail") rig.fail(index(), whole(1), a.at(2));
-    else if (command == "file") rig.note(rig.file());
+    else if (command == "file") rig.note(rig.file("lastfm"));
+    else if (command == "file-of") rig.note(rig.file(a.at(0)));
     else if (command == "counts") rig.note(rig.counts());
     else if (command == "who") rig.note(rig.who());
     else if (command == "raw") {
@@ -180,13 +231,14 @@ inline std::string trimmed(std::string_view s) {
     return jl::text::replaceAll(jl::text::replaceAll(jl::text::trim(s), "\\xff", "\xff"), "\\n", "\n");
 }
 
-template <class MakeRig> void runAll(MakeRig makeRig) {
-    std::ifstream file(std::string(JL_FIXTURES) + "/scenarios.txt", std::ios::binary);
+/// `run` does a command on what `makeRig` made and leaves in its notes what came of it
+template <class MakeRig, class Run> void runFile(const char* name, MakeRig makeRig, Run run) {
+    std::ifstream file(std::string(JL_FIXTURES) + "/" + name, std::ios::binary);
     std::vector<std::string> lines;
     for (std::string line; std::getline(file, line);) lines.push_back(line);
     CHECK(lines.size() > 100);
 
-    std::unique_ptr<Rig> rig;
+    decltype(makeRig()) rig;
     std::string scenario, last;
     std::vector<std::string> wanted;
     const auto compare = [&] {
@@ -220,5 +272,7 @@ template <class MakeRig> void runAll(MakeRig makeRig) {
     compare();
     rig.reset();
 }
+
+template <class MakeRig> void runAll(MakeRig makeRig) { runFile("scenarios.txt", makeRig, run); }
 
 }  // namespace scenarios

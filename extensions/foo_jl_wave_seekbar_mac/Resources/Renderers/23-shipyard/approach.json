@@ -1,0 +1,37 @@
+{ "title": "Shipyard", "category": "Cosmos",
+  "tagline": "The track is a ship as long as the song, still in its dock. Ahead of the cursor it is bare truss; at the cursor two welders throw sparks on every hit, and behind them the hull is plated, powered and lit, its windows showing the spectrum.",
+  "params": [
+    {"name": "module", "label": "Module size", "min": 0.6, "max": 1.8, "default": 1},
+    {"name": "openings", "label": "Openings", "min": 0.6, "max": 1.25, "default": 1},
+    {"name": "ports", "label": "Lit ports", "min": 0, "max": 2, "default": 1},
+    {"name": "weld", "label": "Welding light", "min": 0, "max": 2, "default": 1},
+    {"name": "sparks", "label": "Sparks", "min": 0, "max": 2, "default": 1},
+    {"name": "truss", "label": "Unplayed truss", "min": 0.3, "max": 2, "default": 1},
+    {"name": "livery", "label": "Livery colours", "min": 0, "max": 1.5, "default": 1},
+    {"name": "dock", "label": "Dock behind", "min": 0, "max": 1.5, "default": 1}
+  ],
+  "textures": [
+    {"name": "hullA", "scale": [1, 1], "format": "rgba8"},
+    {"name": "hullB", "scale": [1, 1], "format": "rgba8"},
+    {"name": "truss", "scale": [1, 1], "format": "rgba8"},
+    {"name": "coarseA", "scale": [0.25, 0.25], "format": "rgba8"},
+    {"name": "coarseB", "scale": [0.25, 0.25], "format": "rgba8"},
+    {"name": "coarseT", "scale": [0.25, 0.25], "format": "rgba8"},
+    {"name": "glow", "scale": [0.25, 0.25], "format": "rgba16f", "mip": true}
+  ],
+  "buffers": [
+    {"name": "state", "count": 1, "stride": 96},
+    {"name": "env", "count": 4096, "stride": 16},
+    {"name": "blocks", "count": 12288, "stride": 48}
+  ],
+  "passes": [
+    {"type": "compute", "fn": "control", "threads": [1, 1], "buf": ["state"]},
+    {"type": "compute", "fn": "envelope", "threads": "buffer:env", "buf": ["state", "env"], "settles": 2},
+    {"type": "compute", "fn": "layout", "threads": [1, 1], "buf": ["state", "env", "blocks"], "settles": 2},
+    {"type": "compute", "fn": "rough", "threads": "tex:coarseA", "tex": ["coarseA", "coarseB", "coarseT"], "buf": ["state", "blocks"], "settles": 2},
+    {"type": "compute", "fn": "bake", "threads": [512, 256], "tex": ["hullA", "hullB", "truss"], "buf": ["state", "blocks"], "settles": 200},
+    {"type": "fragment", "fn": "glowF", "target": "glow", "tex": ["hullB", "coarseB"], "buf": ["state", "blocks"]},
+    {"type": "mipmaps", "tex": "glow"},
+    {"type": "fragment", "fn": "compose", "target": "screen", "tex": ["hullA", "hullB", "truss", "coarseA", "coarseB", "coarseT", "glow"], "buf": ["state", "blocks", "env"]},
+    {"type": "draw", "vs": "sparkV", "fs": "sparkF", "prim": "triangleStrip", "count": 4, "instances": 1000, "target": "screen", "blend": "premul", "buf": ["state", "blocks"]}
+  ] }

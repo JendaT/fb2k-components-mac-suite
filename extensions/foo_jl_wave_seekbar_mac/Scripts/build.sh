@@ -33,6 +33,15 @@ if ! parse_build_args "$@"; then
     show_help
 fi
 
+# The GPU designs are compiled in as text: generate their source first. A project
+# file from before they existed lists neither that file nor Metal, so make a new one.
+python3 "$SCRIPT_DIR/embed_renderers.py"
+PBXPROJ="$PROJECT_DIR/$PROJECT_NAME.xcodeproj/project.pbxproj"
+if [ -f "$PBXPROJ" ] &&
+   ! { grep -q "GpuRendererSources.cpp" "$PBXPROJ" && grep -q "Metal.framework" "$PBXPROJ"; }; then
+    REGENERATE=true
+fi
+
 # Build options
 BUILD_OPTS=""
 [ "$CLEAN_FIRST" = true ] && BUILD_OPTS="$BUILD_OPTS --clean"

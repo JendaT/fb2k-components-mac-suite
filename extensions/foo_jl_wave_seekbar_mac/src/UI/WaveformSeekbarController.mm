@@ -6,57 +6,69 @@
 //
 
 #import "WaveformSeekbarController.h"
+#include "../fb2k_sdk.h"
 #include "../../../../shared/PixelSnap.h"
 #include "Bridge.h"
-#import "WaveformSeekbarView.h"
-#import "../Integration/PlaybackCallback.h"
-#import "../Core/WaveformConfig.h"
-#include "../Core/SdkNames.h"
-#include "../Core/PhraseMarkers.h"
-#include "../../../../shared/jl_beatgrid_api.h"
-#include <cmath>
-#include <memory>
+#include "DesignPanelMac.h"
+#include "wave_seekbar/fb2k/SeekbarHost.h"
 
-@class WaveformSeekbarController;
+using jl::wave_seekbar::settings::Side;
 
-// BPM Analyzer stored a grid: forwarded to the controller on the main thread
-class SeekbarGridNotify : public jl_beatgrid_notify {
-public:
-    __weak WaveformSeekbarController *owner = nil;
-    void on_ready(const metadb_handle_ptr &item) override;
-};
-
-@interface WaveformSeekbarController () {
-    metadb_handle_ptr _currentTrack;
-    NSTimer *_positionTimer;
-    BOOL _isPaused;
-    std::unique_ptr<WaveformData> _storedWaveform;  // We own this copy
-    std::shared_ptr<const WaveformDetail> _detail;  // Its fine detail for deep zoom, when there is one
-    ListenerId _detailListenerId;
-    jl_beatgrid::ptr _grids;                        // BPM Analyzer's beat grids; null when not installed
-    service_ptr_t<SeekbarGridNotify> _gridNotify;
-    std::shared_ptr<waveseek::PhraseGrid> _phraseGrid;   // the current track's, for phrase markers
-    NSLayoutConstraint *_widthConstraint;           // Current width constraint
-    NSLayoutConstraint *_heightConstraint;          // Current height constraint
-    BOOL _widthLocked;                              // Track if width is locked
-    BOOL _heightLocked;                             // Track if height is locked
-    ListenerId _waveformListenerId;                 // For safe listener removal
-    NSVisualEffectView *_glassEffectView;           // Blur background when glass mode is on
-    __weak NSWindow *_observedWindow;               // whose screen changes resize a locked width or height
-    NSTimer *_analysisWatchdog;                     // Breaks a stuck "Analyzing..." state
-    int _analysisRetries;                           // Re-requests already spent on this track
-    // Where the host shows the seekbar and how, from init (before loadView);
-    // a settings reload never writes them
-    jl::HostSlot _hostSlot;
-    waveseek::SlotPresentation _host;
-}
-
+@interface WaveformSeekbarController ()
 @property (nonatomic, readwrite) WaveformSeekbarView *waveformView;
-- (void)beatgridReady:(const metadb_handle_ptr &)item;
-
+- (CGFloat)screenLength:(Side)side;
+- (void)holdLength:(Side)side points:(CGFloat)points;
+- (void)freeLength:(Side)side;
+- (void)pinAppearance:(NSAppearanceName)name;
+- (void)showBlur:(BOOL)on;
+- (BOOL)isInSight;
+- (void)startPositionTimerSlow:(BOOL)slow;
+- (void)stopPositionTimer;
+- (void)raisePreferences;
 @end
 
-@implementation WaveformSeekbarController
+namespace {
+
+// The session's panel: the controller, which owns both
+struct ControllerWindow final : jl::wave_seekbar::SessionWindow {
+    explicit ControllerWindow(WaveformSeekbarController *owner) : controller(owner) {}
+
+    void redraw() override { [controller.waveformView refreshDisplay]; }
+    double length(Side side) override {
+        const NSSize size = controller.view.frame.size;
+        return side == Side::Width ? size.width : size.height;
+    }
+    double screenLength(Side side) override { return [controller screenLength:side]; }
+    void holdLength(Side side, double points) override { [controller holdLength:side points:points]; }
+    void freeLength(Side side) override { [controller freeLength:side]; }
+    void pinAppearance(jl::wave_seekbar::settings::ColorMode mode) override {
+        using namespace jl::wave_seekbar::settings;
+        [controller pinAppearance:mode == ColorModeLight ? NSAppearanceNameAqua : mode == ColorModeDark ? NSAppearanceNameDarkAqua : nil];
+    }
+    void showBlur(bool on) override { [controller showBlur:on]; }
+    bool inSight() override { return [controller isInSight]; }
+    void keepOnPixels() override { JLPixelSnapContent(controller.view, controller.waveformView); }
+    void startChecks(bool slow) override { [controller startPositionTimerSlow:slow]; }
+    void stopChecks() override { [controller stopPositionTimer]; }
+    void raisePreferences() override { [controller raisePreferences]; }
+
+    __unsafe_unretained WaveformSeekbarController *controller;
+};
+
+}  // namespace
+
+@implementation WaveformSeekbarController {
+    // Where the host shows the seekbar, from init (before loadView)
+    jl::HostSlot _slot;
+    std::unique_ptr<ControllerWindow> _window;
+    std::unique_ptr<jl::wave_seekbar::MacDesignPanel> _designs;
+    std::unique_ptr<jl::wave_seekbar::SeekbarHost> _host;
+    NSTimer *_positionTimer;
+    NSLayoutConstraint *_heldWidth, *_heldHeight;   // while the size is locked
+    NSVisualEffectView *_glassEffectView;           // Blur background when glass mode is on
+    // Whose screen changes resize a locked width or height; covered by others it needs no drawing
+    __weak NSWindow *_observedWindow;
+}
 
 - (instancetype)init {
     return [self initWithParameters:nil];
@@ -64,64 +76,117 @@ public:
 
 - (instancetype)initWithParameters:(NSDictionary *)parameters {
     self = [super initWithNibName:nil bundle:nil];
-    if (self) {
-        _isPaused = NO;
-        _hostSlot = jl::hostSlot(jl::hostParameters(parameters));
-        _host = waveseek::presentationFor(_hostSlot);
-        if (jl::inShell(_hostSlot)) {
-            FB2K_console_formatter() << "[WaveSeek] JL Shell slot: " << waveseek::slotName(_hostSlot);
-        }
-    }
+    if (self) _slot = jl::hostSlot(jl::hostParameters(parameters));
     return self;
 }
 
 - (void)loadView {
-    // Container hosts an optional blur view behind the waveform (glass mode).
-    // In a JL Shell slot it clips nothing: the shell's panel has the corners.
+    // Container hosts an optional blur view behind the waveform (glass mode)
     NSView *container = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 80)];
-    container.wantsLayer = YES;
-    container.layer.cornerRadius = _host.containerRadius;
-    container.layer.masksToBounds = _host.containerRadius > 0.0;
 
-    // Create the waveform view programmatically
     WaveformSeekbarView *view = [[WaveformSeekbarView alloc] initWithFrame:container.bounds];
     view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    view.delegate = self;  // Set delegate for context menu events
-    if (jl::inShell(_hostSlot)) [view setHostPresentation:_host];
+    view.delegate = self;
     self.waveformView = view;
+    _window = std::make_unique<ControllerWindow>(self);
+    _designs = std::make_unique<jl::wave_seekbar::MacDesignPanel>(container, view);
+    _host = std::make_unique<jl::wave_seekbar::SeekbarHost>(view.scene, *_window, _slot, _designs.get());
+
+    // In a JL Shell slot it clips nothing: the shell's panel has the corners
+    const jl::wave_seekbar::SlotPresentation &presentation = _host->session().presentation();
+    container.wantsLayer = YES;
+    container.layer.cornerRadius = presentation.containerRadius;
+    container.layer.masksToBounds = presentation.containerRadius > 0.0;
+    if (jl::inShell(_slot)) [view setHostPresentation:presentation];
 
     [container addSubview:view];
     self.view = container;
-
-    [self updateColorMode];
-    [self updateGlassBackground];
+    _host->session().applyLook();
 }
 
-// Light or Dark pins the panel's appearance, so the colours, the overlays'
-// text and the glass all follow it; System leaves foobar2000's. In a JL Shell
-// slot the stored choice is ignored (kept for classic layouts): the seekbar
-// follows the shell's window, so it never draws dark colours on a light bar.
-- (void)updateColorMode {
-    using namespace waveform_config;
-    NSAppearanceName name = nil;
-    const int64_t mode = _host.colourPin == waveseek::ColourPin::Honour
-                             ? settingsStore().getInt(kKeyColorMode, kDefaultColorMode) : ColorModeSystem;
-    switch (mode) {
-        case ColorModeLight: name = NSAppearanceNameAqua; break;
-        case ColorModeDark: name = NSAppearanceNameDarkAqua; break;
-        default: break;
+- (void)viewDidLoad {
+    [super viewDidLoad];
+
+    // Minimum size for the UI element; a JL Shell slot sizes it instead
+    self.view.translatesAutoresizingMaskIntoConstraints = NO;
+    if (_host->session().presentation().requiredMinSize) {
+        [NSLayoutConstraint activateConstraints:@[
+            [self.view.widthAnchor constraintGreaterThanOrEqualToConstant:jl::wave_seekbar::settings::kMinLockedWidth],
+            [self.view.heightAnchor constraintGreaterThanOrEqualToConstant:jl::wave_seekbar::settings::kMinLockedHeight]
+        ]];
     }
+
+    // Another display, or its resolution changed
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(screenChanged:)
+                                                 name:NSApplicationDidChangeScreenParametersNotification object:nil];
+    _host->begin();
+}
+
+// The host may place the panel between pixels; keep the drawing on whole ones.
+- (void)viewDidLayout {
+    [super viewDidLayout];
+    JLPixelSnapContent(self.view, self.waveformView);
+    if (_host) _host->session().laidOut();
+}
+
+- (void)viewDidAppear {
+    [super viewDidAppear];
+    // The window's screen sizes a locked width or height
+    if (self.view.window != _observedWindow) {
+        if (_observedWindow) {
+            [[NSNotificationCenter defaultCenter] removeObserver:self name:NSWindowDidChangeScreenNotification
+                                                          object:_observedWindow];
+            [[NSNotificationCenter defaultCenter] removeObserver:self name:NSWindowDidChangeOcclusionStateNotification
+                                                          object:_observedWindow];
+        }
+        _observedWindow = self.view.window;
+        if (_observedWindow) {
+            [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(screenChanged:)
+                                                         name:NSWindowDidChangeScreenNotification object:_observedWindow];
+            [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(occlusionChanged:)
+                                                         name:NSWindowDidChangeOcclusionStateNotification
+                                                       object:_observedWindow];
+        }
+    }
+    _host->session().appeared();
+}
+
+- (void)viewWillDisappear {
+    [super viewWillDisappear];
+    if (_host) _host->session().disappeared();
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    _host.reset();          // before the view and the window it uses
+    [_positionTimer invalidate];
+}
+
+- (void)screenChanged:(NSNotification *)notification {
+    _host->session().screenChanged();
+}
+
+- (void)occlusionChanged:(NSNotification *)notification {
+    _host->session().uncovered();
+}
+
+// Someone can see it: not hidden, and its window not covered by others
+- (BOOL)isInSight {
+    NSWindow *window = self.view.window;
+    return window && !self.view.isHiddenOrHasHiddenAncestor && (window.occlusionState & NSWindowOcclusionStateVisible) != 0;
+}
+
+#pragma mark - The Session's Panel
+
+- (void)pinAppearance:(NSAppearanceName)name {
     if ([self.view.appearance.name isEqualToString:name] || (!name && !self.view.appearance)) return;
     self.view.appearance = name ? [NSAppearance appearanceNamed:name] : nil;
 }
 
-// In a JL Shell slot there is no blur of its own: the shell's surface shows through
-- (void)updateGlassBackground {
-    using namespace waveform_config;
-    BOOL glass = _host.ownBlur && settingsStore().getBool(kKeyGlassBackground, kDefaultGlassBackground);
-    if (glass == (_glassEffectView != nil)) return;
+- (void)showBlur:(BOOL)on {
+    if (on == (_glassEffectView != nil)) return;
 
-    if (glass) {
+    if (on) {
         _glassEffectView = [[NSVisualEffectView alloc] initWithFrame:self.view.bounds];
         _glassEffectView.material = NSVisualEffectMaterialSidebar;
         _glassEffectView.blendingMode = NSVisualEffectBlendingModeBehindWindow;
@@ -134,412 +199,35 @@ public:
     }
 }
 
-- (void)handleSettingsChanged:(NSNotification *)notification {
-    [self updateColorMode];
-    [self updateGlassBackground];
-    [self applyLockedSize];   // following the screen switched on or off
-    // The mixer's gapless loop needs its DSP in the playback chain, and a
-    // short output buffer for changes to be heard at once
-    [self applyMixerAudio];
-    // Phrase markers or beat-synced animation switched on or off
-    if (![self wantsBeatGrid]) [self dropPhraseGrid];
-    else if (!_phraseGrid) [self fetchPhraseGrid];
-    // The fine detail switched on or off
-    if (!WaveformService::detailEnabled()) {
-        [self dropDetail];
-    } else if (!_detail && _storedWaveform && _currentTrack.is_valid()) {
-        getWaveformService().requestDetail(_currentTrack);
+- (CGFloat)screenLength:(Side)side {
+    NSScreen *screen = self.view.window.screen ?: NSScreen.mainScreen;
+    if (!screen) return 0;
+    return side == Side::Width ? screen.frame.size.width : screen.frame.size.height;
+}
+
+- (void)holdLength:(Side)side points:(CGFloat)points {
+    NSLayoutConstraint *__strong &held = side == Side::Width ? _heldWidth : _heldHeight;
+    if (!held) {
+        held = [side == Side::Width ? self.view.widthAnchor : self.view.heightAnchor constraintEqualToConstant:points];
+        held.priority = NSLayoutPriorityRequired;
+        held.active = YES;
     }
+    held.constant = points;
 }
 
-#pragma mark - Beat Grid
-
-// The grid is wanted for phrase markers, beat jumps and loops, and for
-// animated cursor effects synced to the beat
-- (BOOL)wantsBeatGrid {
-    return waveform_config::wantsBeatGrid(waveform_config::settingsStore());
+- (void)freeLength:(Side)side {
+    NSLayoutConstraint *__strong &held = side == Side::Width ? _heldWidth : _heldHeight;
+    held.active = NO;
+    held = nil;
 }
 
-// The current track's grid from BPM Analyzer when it is wanted:
-// fetched when stored, else asked for (urgent: it is playing). Called once
-// the seekbar's own scan of the track is done, so the decodes don't compete.
-- (void)fetchPhraseGrid {
-    if (!_grids.is_valid() || !_currentTrack.is_valid() || !_storedWaveform || ![self wantsBeatGrid]) return;
-    switch (_grids->get_status(_currentTrack)) {
-        case jl_beatgrid::ready: {
-            auto grid = std::make_shared<waveseek::PhraseGrid>();
-            pfc::array_t<jl_beat_region> regions;
-            pfc::array_t<jl_bar_stat> bars;
-            if (!_grids->get(_currentTrack, grid->summary, regions, bars)) return;
-            grid->regions.assign(regions.get_ptr(), regions.get_ptr() + regions.get_size());
-            grid->bars.assign(bars.get_ptr(), bars.get_ptr() + bars.get_size());
-            // Section by section, for markers that follow a new grid
-            pfc::array_t<jl_grid_section> sections;
-            pfc::array_t<jl_bar_stat> sectionBars;
-            if (_grids->get_sections(_currentTrack, sections, sectionBars)) {
-                grid->sections.assign(sections.get_ptr(), sections.get_ptr() + sections.get_size());
-                grid->sectionBars.assign(sectionBars.get_ptr(), sectionBars.get_ptr() + sectionBars.get_size());
-            }
-            // The view takes the new grid before the old one is released
-            self.waveformView.phraseGrid = grid.get();
-            _phraseGrid = grid;
-            FB2K_console_formatter() << "[WaveSeek] Beat grid: " << pfc::format_float(grid->summary.bpm, 0, 2) << " BPM, "
-                                     << grid->bars.size() << " bars, "
-                                     << (grid->sections.empty() ? 1 : grid->sections.size()) << " grid(s)";
-            break;
-        }
-        case jl_beatgrid::not_analysed:
-            _grids->request(_currentTrack, true);
-            FB2K_console_formatter() << "[WaveSeek] Beat grid: asked BPM Analyzer for this track";
-            break;
-        case jl_beatgrid::unavailable:
-            FB2K_console_formatter() << "[WaveSeek] Beat grid: none for this track (no steady beat, or analysis failed)";
-            break;
-        default:   // queued or analysing: on_ready follows
-            break;
-    }
-}
+// Slow: a design runs its own clock and only needs correcting
+- (void)startPositionTimerSlow:(BOOL)slow {
+    [_positionTimer invalidate];
 
-- (void)beatgridReady:(const metadb_handle_ptr &)item {
-    if (_currentTrack.is_valid() && item.is_valid() && _currentTrack->get_location() == item->get_location()) {
-        [self fetchPhraseGrid];
-    }
-}
-
-- (void)dropPhraseGrid {
-    self.waveformView.phraseGrid = nullptr;
-    _phraseGrid.reset();
-}
-
-// The view stops pointing at the detail before it is released
-- (void)dropDetail {
-    if (!_detail) return;
-    self.waveformView.waveformDetail = nullptr;
-    _detail.reset();
-    [self.waveformView refreshDisplay];
-}
-
-// The host may place the panel between pixels; keep the drawing on whole ones.
-- (void)viewDidLayout {
-    [super viewDidLayout];
-    JLPixelSnapContent(self.view, self.waveformView);
-}
-
-- (void)viewDidLoad {
-    [super viewDidLoad];
-
-    // Minimum size for the UI element; a JL Shell slot sizes it instead
-    self.view.translatesAutoresizingMaskIntoConstraints = NO;
-    if (_host.requiredMinSize) {
-        [NSLayoutConstraint activateConstraints:@[
-            [self.view.widthAnchor constraintGreaterThanOrEqualToConstant:100],
-            [self.view.heightAnchor constraintGreaterThanOrEqualToConstant:40]
-        ]];
-    }
-
-    // Restore a locked width and height (sized for the screen once the view
-    // is in a window). A JL Shell slot ignores the stored locks.
-    using namespace waveform_config;
-    if (_host.honourLocks && isLocked(settingsStore(), Side::Width)) {
-        _widthLocked = YES;
-        _widthConstraint = [self.view.widthAnchor constraintEqualToConstant:[self lockedLength:YES]];
-        _widthConstraint.priority = NSLayoutPriorityRequired;
-        _widthConstraint.active = YES;
-    }
-    if (_host.honourLocks && isLocked(settingsStore(), Side::Height)) {
-        _heightLocked = YES;
-        _heightConstraint = [self.view.heightAnchor constraintEqualToConstant:[self lockedLength:NO]];
-        _heightConstraint.priority = NSLayoutPriorityRequired;
-        _heightConstraint.active = YES;
-    }
-    // Another display, or its resolution changed
-    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(screenChanged:)
-                                                 name:NSApplicationDidChangeScreenParametersNotification object:nil];
-
-    [self applyMixerAudio];
-
-    // Register for playback callbacks
-    registerForPlayback(self);
-
-    // Observe settings changes for glass background toggle without restart
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(handleSettingsChanged:)
-                                                 name:@"WaveformSeekbarSettingsChanged"
-                                               object:nil];
-
-    // Register for waveform ready notifications (store ID for safe removal)
-    __weak typeof(self) weakSelf = self;
-    _waveformListenerId = getWaveformService().addListener([weakSelf](const metadb_handle_ptr& track, const WaveformData* waveform) {
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) return;
-
-        // Check if this is the current track
-        if (strongSelf->_currentTrack.is_valid() && track.is_valid() &&
-            strongSelf->_currentTrack->get_location() == track->get_location()) {
-            [strongSelf updateWaveformData:waveform];
-        }
-    });
-
-    // BPM Analyzer's beat grids, when it is installed
-    if (fb2k::std_api_try_get(_grids)) {
-        _gridNotify = fb2k::service_new<SeekbarGridNotify>();
-        _gridNotify->owner = self;
-        _grids->add_notify(_gridNotify);
-    }
-
-    // Fine detail for deep zoom, which may come before or after the waveform
-    _detailListenerId = getWaveformService().addDetailListener(
-        [weakSelf](const metadb_handle_ptr& track, std::shared_ptr<const WaveformDetail> detail) {
-            __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf || !detail || !WaveformService::detailEnabled()) return;
-            if (strongSelf->_currentTrack.is_valid() && track.is_valid() &&
-                strongSelf->_currentTrack->get_location() == track->get_location()) {
-                // The view takes the new detail before the old one is released
-                strongSelf.waveformView.waveformDetail = detail.get();
-                strongSelf->_detail = detail;
-                [strongSelf.waveformView refreshDisplay];
-            }
-        });
-
-    // Check if something is already playing
-    [self syncWithCurrentPlayback];
-}
-
-- (void)viewDidAppear {
-    [super viewDidAppear];
-    // The window's screen sizes a locked width or height
-    if (self.view.window != _observedWindow) {
-        if (_observedWindow) {
-            [[NSNotificationCenter defaultCenter] removeObserver:self name:NSWindowDidChangeScreenNotification
-                                                          object:_observedWindow];
-        }
-        _observedWindow = self.view.window;
-        if (_observedWindow) {
-            [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(screenChanged:)
-                                                         name:NSWindowDidChangeScreenNotification object:_observedWindow];
-        }
-    }
-    [self applyLockedSize];
-
-    // A layout change tears this element down and builds a fresh one. If the
-    // scan for the current track was already in flight, its result went to the
-    // controller that requested it, so this instance would sit on "Analyzing..."
-    // until the next track. Re-request whenever we appear without a waveform.
-    if (!_storedWaveform && !_currentTrack.is_valid()) {
-        [self syncWithCurrentPlayback];
-    } else if (!_storedWaveform && _currentTrack.is_valid()) {
-        getWaveformService().requestWaveform(_currentTrack, nullptr);
-        [self startAnalysisWatchdog];
-    }
-}
-
-- (void)viewWillDisappear {
-    [super viewWillDisappear];
-    [self stopPositionTimer];
-}
-
-- (void)dealloc {
-    [self stopPositionTimer];
-    [self stopAnalysisWatchdog];
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
-    unregisterFromPlayback(self);
-    // Remove only our listeners from the waveform service
-    getWaveformService().removeListener(_waveformListenerId);
-    getWaveformService().removeDetailListener(_detailListenerId);
-    if (_grids.is_valid() && _gridNotify.is_valid()) _grids->remove_notify(_gridNotify);
-}
-
-#pragma mark - Playback State Sync
-
-- (void)syncWithCurrentPlayback {
-    try {
-        auto pc = playback_control::get();
-        if (!pc.is_valid()) return;
-
-        if (pc->is_playing()) {
-            metadb_handle_ptr track;
-            if (pc->get_now_playing(track) && track.is_valid()) {
-                file_info_impl info;
-                double duration = 0;
-                double bpm = 0;
-                if (track->get_info_async(info)) {
-                    duration = info.get_length();
-                    bpm = extractBpmFromInfo(info);
-                }
-                [self handleNewTrack:track duration:duration bpm:bpm];
-
-                // Sync position
-                double position = pc->playback_get_position();
-                [self handlePlaybackTime:position];
-
-                // Check if paused
-                _isPaused = pc->is_paused();
-                if (!_isPaused) {
-                    [self startPositionTimer];
-                }
-            }
-        }
-    } catch (...) {
-        // Ignore errors during sync
-    }
-}
-
-#pragma mark - Playback Event Handlers
-
-- (void)handleNewTrack:(metadb_handle_ptr)track duration:(double)duration bpm:(double)bpm {
-    [self dropDetail];
-    [self dropPhraseGrid];
-    _currentTrack = track;
-    _isPaused = NO;
-    _storedWaveform.reset();  // Clear previous waveform
-
-    self.waveformView.trackDuration = duration;
-    self.waveformView.trackBpm = bpm;  // Set BPM for animation sync
-    self.waveformView.playbackPosition = 0.0;
-    self.waveformView.playing = YES;
-    self.waveformView.waveformData = nil;
-    self.waveformView.analyzing = YES;  // Show "Analyzing..." message
-
-    [self.waveformView refreshDisplay];
-
-    // Request waveform
-    if (track.is_valid()) {
-        _analysisRetries = 0;
-        getWaveformService().requestWaveform(track, nullptr);
-        [self startAnalysisWatchdog];
-    }
-
-    // Start timer for smooth position updates
-    [self startPositionTimer];
-}
-
-- (void)handlePlaybackStop {
-    [self dropDetail];
-    [self dropPhraseGrid];
-    _currentTrack.release();
-    _isPaused = NO;
-    _storedWaveform.reset();  // Release stored waveform
-
-    [self stopPositionTimer];
-    [self stopAnalysisWatchdog];
-
-    self.waveformView.trackDuration = 0.0;
-    self.waveformView.playbackPosition = 0.0;
-    self.waveformView.playing = NO;
-    self.waveformView.waveformData = nil;
-
-    [self.waveformView refreshDisplay];
-}
-
-- (void)handleSeekToTime:(double)time {
-    // The seekbar's own seek: the cursor shows where it plays from, not an
-    // earlier start (a pre-roll)
-    if ([self.waveformView ownSeekPendingFor:time]) return;
-    if (self.waveformView.trackDuration > 0) {
-        self.waveformView.playbackPosition = time / self.waveformView.trackDuration;
-        [self.waveformView refreshDisplay];
-    }
-}
-
-- (void)handlePlaybackTime:(double)time {
-    time = [self.waveformView displayedTimeFor:time];
-    if (self.waveformView.trackDuration > 0) {
-        self.waveformView.playbackPosition = time / self.waveformView.trackDuration;
-        [self.waveformView refreshDisplay];
-    }
-}
-
-- (void)handlePlaybackPause:(BOOL)paused {
-    _isPaused = paused;
-    self.waveformView.playing = !paused;
-
-    if (paused) {
-        [self stopPositionTimer];
-    } else {
-        [self startPositionTimer];
-    }
-}
-
-#pragma mark - Waveform Data
-
-- (void)updateWaveformData:(const WaveformData *)waveform {
-    self.waveformView.analyzing = NO;  // Analysis complete
-    [self stopAnalysisWatchdog];
-
-    if (!waveform || !waveform->isValid()) {
-        _storedWaveform.reset();
-        self.waveformView.waveformData = nil;
-    } else {
-        // Make a copy of the waveform data so it persists (we own this copy)
-        _storedWaveform = std::make_unique<WaveformData>(*waveform);
-        // Point view to our owned copy
-        self.waveformView.waveformData = _storedWaveform.get();
-        if (!_detail && _currentTrack.is_valid() && WaveformService::detailEnabled()) {
-            getWaveformService().requestDetail(_currentTrack);
-        }
-        if (!_phraseGrid) [self fetchPhraseGrid];
-    }
-
-    [self.waveformView refreshDisplay];
-}
-
-#pragma mark - Analysis Watchdog
-
-// How long to wait for a result before checking whether it was lost (no scan
-// running for the track). A scan still running is waited for: a long stream
-// downloads as it decodes and can take minutes.
-static const NSTimeInterval kAnalysisTimeout = 30.0;
-static const int kAnalysisMaxRetries = 1;
-
-- (void)startAnalysisWatchdog {
-    [self stopAnalysisWatchdog];
-
-    __weak typeof(self) weakSelf = self;
-    _analysisWatchdog = [NSTimer scheduledTimerWithTimeInterval:kAnalysisTimeout
-                                                        repeats:NO
-                                                          block:^(NSTimer * _Nonnull timer) {
-        [weakSelf handleAnalysisTimeout];
-    }];
-}
-
-- (void)stopAnalysisWatchdog {
-    [_analysisWatchdog invalidate];
-    _analysisWatchdog = nil;
-}
-
-- (void)handleAnalysisTimeout {
-    _analysisWatchdog = nil;
-
-    if (!self.waveformView.analyzing) return;
-
-    if (_currentTrack.is_valid() && getWaveformService().isScanning(_currentTrack)) {
-        [self startAnalysisWatchdog];
-        return;
-    }
-
-    if (_currentTrack.is_valid() && _analysisRetries < kAnalysisMaxRetries) {
-        _analysisRetries++;
-        FB2K_console_formatter() << "[WaveSeek] Analysis timed out, re-requesting waveform";
-        getWaveformService().requestWaveform(_currentTrack, nullptr);
-        [self startAnalysisWatchdog];
-        return;
-    }
-
-    // Give up rather than latch on "Analyzing..." indefinitely
-    FB2K_console_formatter() << "[WaveSeek] Analysis timed out, giving up on this track";
-    [self updateWaveformData:nullptr];
-}
-
-#pragma mark - Position Timer
-
-- (void)startPositionTimer {
-    [_positionTimer invalidate];    // restarted: the view's decode-ahead goes on
-    _positionTimer = nil;
-
-    // 60 FPS for smooth animation
     // Use block-based timer with weak self to avoid retain cycle
     __weak typeof(self) weakSelf = self;
-    _positionTimer = [NSTimer scheduledTimerWithTimeInterval:1.0/60.0
+    _positionTimer = [NSTimer scheduledTimerWithTimeInterval:slow ? 0.1 : 1.0/60.0
                                                      repeats:YES
                                                        block:^(NSTimer * _Nonnull timer) {
         __strong typeof(weakSelf) strongSelf = weakSelf;
@@ -547,139 +235,24 @@ static const int kAnalysisMaxRetries = 1;
             [timer invalidate];
             return;
         }
-        [strongSelf updatePosition:timer];
+        @autoreleasepool {
+            strongSelf->_host->session().checkPosition();
+        }
     }];
+
+    if (slow) _positionTimer.tolerance = 0.02;
 
     // Add to common run loop modes for smooth updates during UI interaction
     [[NSRunLoop currentRunLoop] addTimer:_positionTimer forMode:NSRunLoopCommonModes];
 }
 
 - (void)stopPositionTimer {
-    if (_positionTimer) [self.waveformView positionChecksStopped];
     [_positionTimer invalidate];
     _positionTimer = nil;
 }
 
-- (void)updatePosition:(NSTimer *)timer {
-    @autoreleasepool {
-        if (_isPaused) return;
-        // On whole device pixels while in sight (a beat loop below runs either way)
-        if (self.view.window && !self.view.isHiddenOrHasHiddenAncestor) {
-            JLPixelSnapContent(self.view, self.waveformView);
-        }
-
-        try {
-            auto pc = playback_control::get();
-            if (pc.is_valid() && pc->is_playing() && !pc->is_paused()) {
-                double position = pc->playback_get_position();
-                // A beat loop keeps going while the view is out of sight
-                [self.waveformView followLoopAt:position];
-                position = [self.waveformView displayedTimeFor:position];
-                if (!self.view.window || self.view.isHiddenOrHasHiddenAncestor) return;
-                if (self.waveformView.trackDuration > 0) {
-                    double newPos = position / self.waveformView.trackDuration;
-
-                    // Redraw once the cursor moves at least a quarter pixel (of
-                    // the zoomed waveform), or the time chip reaches the next second
-                    CGFloat viewWidth = self.waveformView.bounds.size.width;
-                    double threshold = waveseek::positionRedrawThreshold(viewWidth) / self.waveformView.zoomFactor;
-                    const double oldTime = self.waveformView.playbackPosition * self.waveformView.trackDuration;
-                    const bool nextSecond = self.waveformView.showCursorTime &&
-                                            std::floor(position) != std::floor(oldTime);
-
-                    // Animated cursor effects need continuous redraw to stay smooth
-                    const BOOL animatedEffect = self.waveformView.shadePlayedPortion &&
-                                                self.waveformView.playedDimming > 0 &&
-                                                waveform_config::cursorEffectAnimates((int)self.waveformView.cursorEffect);
-
-                    if (animatedEffect || nextSecond || fabs(newPos - self.waveformView.playbackPosition) > threshold) {
-                        self.waveformView.playbackPosition = newPos;
-                        [self.waveformView refreshDisplay];
-                    }
-                }
-            }
-        } catch (...) {
-            // Ignore errors during timer update
-        }
-    }
-}
-
-#pragma mark - WaveformSeekbarViewDelegate
-
-- (void)waveformSeekbarView:(WaveformSeekbarView *)view requestsSeekToTime:(double)time {
-    try {
-        auto pc = playback_control::get();
-        if (pc.is_valid()) {
-            pc->playback_seek(time);
-        }
-    } catch (const std::exception& e) {
-        pfc::string_formatter msg;
-        msg << "[WaveSeek] Seek error: " << e.what();
-        console::error(msg.c_str());
-    } catch (...) {
-        console::error("[WaveSeek] Unknown seek error");
-    }
-}
-
-- (double)waveformSeekbarViewPlaybackTime:(WaveformSeekbarView *)view {
-    try {
-        auto pc = playback_control::get();
-        if (pc.is_valid() && pc->is_playing()) return pc->playback_get_position();
-    } catch (...) {
-    }
-    return NAN;
-}
-
-- (void)waveformSeekbarViewRequestsContextMenu:(WaveformSeekbarView *)view atPoint:(NSPoint)point {
-    FB2K_console_formatter() << "[WaveSeek] Context menu requested";
-
-    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Waveform Seekbar"];
-
-    // The locks write global settings: not offered in a JL Shell slot, which sizes the seekbar
-    if (_host.showLockItems) {
-        // Lock Width menu item
-        NSMenuItem *lockWidthItem = [[NSMenuItem alloc]
-            initWithTitle:@"Lock Width"
-            action:@selector(menuToggleLockWidth:)
-            keyEquivalent:@""];
-        lockWidthItem.target = self;
-        lockWidthItem.state = _widthLocked ? NSControlStateValueOn : NSControlStateValueOff;
-        [menu addItem:lockWidthItem];
-
-        // Lock Height menu item
-        NSMenuItem *lockHeightItem = [[NSMenuItem alloc]
-            initWithTitle:@"Lock Height"
-            action:@selector(menuToggleLockHeight:)
-            keyEquivalent:@""];
-        lockHeightItem.target = self;
-        lockHeightItem.state = _heightLocked ? NSControlStateValueOn : NSControlStateValueOff;
-        [menu addItem:lockHeightItem];
-
-        [menu addItem:[NSMenuItem separatorItem]];
-    }
-
-    // Preferences menu item
-    NSMenuItem *preferencesItem = [[NSMenuItem alloc]
-        initWithTitle:@"Preferences..."
-        action:@selector(menuShowPreferences:)
-        keyEquivalent:@""];
-    preferencesItem.target = self;
-    [menu addItem:preferencesItem];
-
-    [menu popUpMenuPositioningItem:nil atLocation:point inView:view];
-}
-
-- (void)menuShowPreferences:(NSMenuItem *)sender {
-    @try {
-        auto uiControl = ui_control::get();
-        if (uiControl.is_valid()) {
-            uiControl->show_preferences(waveform_config::guid_preferences_page);
-        }
-    } @catch (...) {
-        console::error("[WaveSeek] Failed to open preferences");
-    }
-    // Already open behind other windows: show_preferences switches the page
-    // but leaves it there, so bring it forward
+// show_preferences switches the page of an open window but leaves it behind others
+- (void)raisePreferences {
     dispatch_async(dispatch_get_main_queue(), ^{
         for (NSWindow *window in NSApp.windows) {
             if (window.isVisible && [window.title rangeOfString:@"Preferences" options:NSCaseInsensitiveSearch].location != NSNotFound) {
@@ -691,75 +264,36 @@ static const int kAnalysisMaxRetries = 1;
     });
 }
 
-#pragma mark - Mixer Audio
+#pragma mark - WaveformSeekbarViewDelegate
 
-- (void)applyMixerAudio {
-    using namespace waveform_config;
-    const bool mixer = mixerOn(settingsStore());
-    beatloop::setInChain(mixer);
-    beatloop::applyMixerBuffer(mixer, static_cast<int>(settingsStore().getInt(kKeyMixerOutputBufferMs, kDefaultMixerOutputBufferMs)));
+- (void)waveformSeekbarView:(WaveformSeekbarView *)view requestsSeekToTime:(double)time {
+    _host->seek(time);
 }
 
-#pragma mark - Locked Size
-
-// The side of the window's screen, 0 without one
-- (CGFloat)screenLength:(BOOL)width {
-    NSScreen *screen = self.view.window.screen ?: NSScreen.mainScreen;
-    if (!screen) return 0;
-    return width ? screen.frame.size.width : screen.frame.size.height;
+- (double)waveformSeekbarViewPlaybackTime:(WaveformSeekbarView *)view {
+    return _host->playbackTime();
 }
 
-// A locked width or height: the points stored when it was locked, or while
-// it follows the screen, the same share of the window's screen as then
-- (CGFloat)lockedLength:(BOOL)width {
-    using namespace waveform_config;
-    return waveform_config::lockedLength(settingsStore(), width ? Side::Width : Side::Height, [self screenLength:width]);
+// The view may still say something while the host is made or gone
+- (void)waveformSeekbarView:(WaveformSeekbarView *)view willSeekToTime:(double)time {
+    if (_host) _host->session().willSeek(time);
 }
 
-- (void)applyLockedSize {
-    if (_widthLocked && _widthConstraint) _widthConstraint.constant = [self lockedLength:YES];
-    if (_heightLocked && _heightConstraint) _heightConstraint.constant = [self lockedLength:NO];
+- (void)waveformSeekbarView:(WaveformSeekbarView *)view mouseAt:(NSPoint)point inside:(BOOL)inside {
+    if (_host) _host->session().mouseAt(inside ? std::optional(jl::point(point)) : std::nullopt);
 }
 
-- (void)screenChanged:(NSNotification *)notification {
-    [self applyLockedSize];
+- (void)waveformSeekbarViewColorsChanged:(WaveformSeekbarView *)view {
+    if (_host) _host->session().coloursChanged();
 }
 
-// Locks to the current length, kept in points and as a share of the screen
-- (void)lockLength:(BOOL)width {
-    using namespace waveform_config;
-    const CGFloat length = width ? self.view.frame.size.width : self.view.frame.size.height;
-    NSLayoutConstraint *__strong &constraint = width ? _widthConstraint : _heightConstraint;
-    if (constraint) constraint.active = NO;
-    constraint = [width ? self.view.widthAnchor : self.view.heightAnchor constraintEqualToConstant:length];
-    constraint.priority = NSLayoutPriorityRequired;
-    constraint.active = YES;
-    waveform_config::lockLength(settingsStore(), width ? Side::Width : Side::Height, length, [self screenLength:width]);
-}
-
-- (void)unlockLength:(BOOL)width {
-    using namespace waveform_config;
-    NSLayoutConstraint *__strong &constraint = width ? _widthConstraint : _heightConstraint;
-    if (constraint) constraint.active = NO;
-    constraint = nil;
-    waveform_config::unlockLength(settingsStore(), width ? Side::Width : Side::Height);
-}
-
-- (void)menuToggleLockWidth:(NSMenuItem *)sender {
-    _widthLocked = !_widthLocked;
-    if (_widthLocked) [self lockLength:YES];
-    else [self unlockLength:YES];
-}
-
-- (void)menuToggleLockHeight:(NSMenuItem *)sender {
-    _heightLocked = !_heightLocked;
-    if (_heightLocked) [self lockLength:NO];
-    else [self unlockLength:NO];
+- (void)waveformSeekbarViewRequestsContextMenu:(WaveformSeekbarView *)view atPoint:(NSPoint)point {
+    __weak typeof(self) weakSelf = self;
+    NSMenu *menu = jl::menu(_host->session().contextMenu(), [weakSelf](int item) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (strongSelf) strongSelf->_host->session().chosen(item);
+    });
+    [menu popUpMenuPositioningItem:nil atLocation:point inView:view];
 }
 
 @end
-
-void SeekbarGridNotify::on_ready(const metadb_handle_ptr &item) {
-    WaveformSeekbarController *controller = owner;
-    [controller beatgridReady:item];
-}

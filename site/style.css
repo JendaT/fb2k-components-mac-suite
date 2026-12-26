@@ -239,6 +239,14 @@ dialog::backdrop {background:#050508eb}
 dialog img {max-height:94dvh;max-width:96vw}
 dialog>button {position:fixed;z-index:2;right:20px;top:20px;width:42px;height:42px;border-radius:50%;background:#272832;display:grid;place-items:center}
 body:has(dialog[open]) {overflow:hidden}
+.designs .lead {max-width:62ch;margin:14px 0 28px}
+.designs .choices span {opacity:.6}
+#designs>p,.designs .note {color:var(--sub)}
+#designs article {margin-top:34px}
+#designs video {display:block;width:100%;height:auto;aspect-ratio:100/11;object-fit:cover;background:#07070a;border:1px solid var(--line);border-radius:12px}
+#designs h3 {margin-top:14px;font-size:20px;letter-spacing:-.02em}
+#designs article p {color:var(--sub);max-width:75ch;margin-top:4px}
+.designs .note {font-size:14px;margin-top:34px}
 .features {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:38px;margin-top:40px}
 .features dt {font-size:20px;font-weight:600;letter-spacing:-.02em}
 .features dd {color:var(--sub);margin-top:6px}

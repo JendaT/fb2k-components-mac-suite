@@ -88,8 +88,8 @@
 
 #pragma once
 
-#include "../Core/IntakeAutoScan.h"
-#include "../Core/IntakeLoadPolicy.h"
+#include "intake/IntakeAutoScan.h"
+#include "intake/IntakeLoadPolicy.h"
 #include "../Core/IntakeNames.h"
 
 #include <cstdint>

@@ -2,6 +2,7 @@
 #include "common/sqlite/Database.h"
 #include "common/tests/Check.h"
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <fstream>
 #include <limits>
@@ -337,6 +338,25 @@ TEST(statementOutlivesItsDatabase) {
     CHECK_EQ(select->integer(0), 7);
     select.reset();
     CHECK_EQ(std::remove(file.path.c_str()), 0);                   // Windows refuses while the file is open
+}
+
+TEST(interrupted) {
+    const auto db = opened(":memory:");
+    CHECK(db->execute("CREATE TABLE t(a); WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000) INSERT INTO t SELECT i FROM n"));
+    std::atomic<bool> stop{false};
+    db->interruptWhile(&stop);
+    CHECK(db->execute("CREATE INDEX first ON t(a)"));
+    stop = true;
+    const Status refused = db->execute("BEGIN; DROP INDEX first; CREATE INDEX second ON t(a); COMMIT");
+    CHECK(!refused);
+    CHECK(refused.error().kind == ErrorKind::Cancelled);
+    db->execute("ROLLBACK");
+    stop = false;
+    CHECK_EQ(scalar(*db, "SELECT count(*) FROM sqlite_master WHERE name = 'first'"), 1);
+    CHECK_EQ(scalar(*db, "SELECT count(*) FROM sqlite_master WHERE name = 'second'"), 0);
+    stop = true;
+    db->interruptWhile(nullptr);
+    CHECK_EQ(scalar(*db, "SELECT count(*) FROM t"), 10000);
 }
 
 // The file was written by the Mac's library. Its name was given by git, so finding it shows that the path arrives.

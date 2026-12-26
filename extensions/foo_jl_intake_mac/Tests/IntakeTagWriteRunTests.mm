@@ -2,26 +2,26 @@
 //  IntakeTagWriteRunTests.mm
 //  foo_jl_intake_mac
 //
-//  startTagWriteRun (Core/IntakeTagWriteRun.h) against the mock CLI
+//  startTagWriteRun (core/intake/IntakeTagWriteRun.h) against the mock CLI
 //  (scenario `tags`): the provisional run file before the spawn, the full
 //  one with the pid after it, stdout in <stem>.json, the 10 s report as a
 //  report (never a kill), the result; a refused request leaves no file; a
 //  dry run is not a tag write; scanLeftoverRuns finds a running write and
 //  a finished one, and parseDetachedOutput reads its output.
 //
-// TEST_DEPS: src/Core/IntakeCliRunner.mm src/Core/IntakeCommandArgs.mm src/Core/IntakeEnvelope.mm
-// TEST_DEPS: src/Core/IntakeCliChoice.mm
-// TEST_DEPS: src/Core/IntakeProcess.mm src/Core/IntakeErrorMap.mm
-// TEST_DEPS: src/Core/IntakeExecuteTracker.mm
-// TEST_DEPS: src/Core/IntakeMutationResult.mm src/Core/IntakeTagAddress.mm
-// TEST_DEPS: src/Core/IntakeSwapPlanner.mm src/Core/IntakeSidecarMembers.mm
-// TEST_DEPS: src/Core/IntakeTagReview.mm
+// TEST_DEPS: src/Core/IntakeCliMac.mm
+// TEST_DEPS: src/Core/IntakeProcess.mm
+// TEST_DEPS: src/Core/IntakeRunFiles.mm src/Core/IntakeRunProcesses.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
+// TEST_DEPS: ../../shared/mac/MacCalendar.mm ../../shared/mac/MacBridge.mm
+// TEST_FRAMEWORKS: Cocoa
 //
 
-#include "../src/Core/IntakeTagAddress.h"
-#include "../src/Core/IntakeTagReview.h"
-#include "../src/Core/IntakeTagWriteRun.h"
+#include "intake/IntakeTagAddress.h"
+#include "intake/IntakeTagReview.h"
+#include "intake/IntakeTagWriteRun.h"
+#include "../src/Core/IntakeCliMac.h"
+#include "../src/Core/IntakeRunFiles.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 
@@ -56,7 +56,7 @@ struct Seen {
     std::atomic<int> spawned{0};
     std::atomic<int> reports{0};
     std::atomic<bool> done{false};
-    pid_t pid = 0;
+    std::int64_t pid = 0;
     bool written = false;
     std::string provisionalAtSpawn;  // the run file's text read in `spawned`
     CliResult result;
@@ -75,7 +75,7 @@ TagWriteRunSpec specFor(const std::string &out, const std::string &stem) {
 
 TagWriteRunHandlers handlersFor(std::shared_ptr<Seen> seen, const std::string &out, const std::string &stem) {
     TagWriteRunHandlers h;
-    h.spawned = [seen, out, stem](pid_t pid, bool written, const std::string &) {
+    h.spawned = [seen, out, stem](std::int64_t pid, bool written, const std::string &) {
         seen->pid = pid;
         seen->written = written;
         seen->provisionalAtSpawn = mock::readFile(out + "/" + runFileName(stem));
@@ -87,6 +87,12 @@ TagWriteRunHandlers handlersFor(std::shared_ptr<Seen> seen, const std::string &o
         seen->done = true;
     };
     return h;
+}
+
+bool start(ProcessRunner &runner, const std::string &state, const CliRequest &request, const TagWriteRunSpec &spec,
+           TagWriteRunHandlers handlers, std::string &refusal) {
+    return startTagWriteRun(runner, cliHostOnMac(), runFilesOnDisk(), mockConfig(state), request, spec, laneOn(g_queue),
+                            std::move(handlers), refusal);
 }
 
 } // namespace
@@ -106,7 +112,7 @@ static void testRun(ProcessRunner &runner) {
     spec.limits = tagCallLimits(request);
     spec.limits.budgetSeconds = 0.5;  // the report, early
     std::string refusal;
-    CHECK(startTagWriteRun(runner, mockConfig(state), request, spec, g_queue, handlersFor(seen, out, stem), refusal),
+    CHECK(start(runner, state, request, spec, handlersFor(seen, out, stem), refusal),
           "started");
     CHECK(mock::waitUntil([&] { return seen->spawned.load() == 1; }, 10), "spawned");
     RunFile file;
@@ -148,8 +154,7 @@ static void testRefused(ProcessRunner &runner) {
     auto seen = std::make_shared<Seen>();
     std::string refusal;
     CliRequest bad = storeRequest("relative/choices.json");  // the args refuse a relative choices file
-    CHECK(!startTagWriteRun(runner, mockConfig(state), bad, specFor(out, stem), g_queue, handlersFor(seen, out, stem),
-                            refusal) &&
+    CHECK(!start(runner, state, bad, specFor(out, stem), handlersFor(seen, out, stem), refusal) &&
               !refusal.empty(),
           "refused with a reason");
     CHECK(!mock::fileExists(out + "/" + runFileName(stem)), "the provisional run file deleted");
@@ -157,8 +162,7 @@ static void testRefused(ProcessRunner &runner) {
     CliRequest dry = storeRequest(out + "/c.json");
     dry.dryRun = true;
     refusal.clear();
-    CHECK(!startTagWriteRun(runner, mockConfig(state), dry, specFor(out, stem), g_queue, handlersFor(seen, out, stem),
-                            refusal) &&
+    CHECK(!start(runner, state, dry, specFor(out, stem), handlersFor(seen, out, stem), refusal) &&
               refusal == "not a tag write",
           "a dry run is not a tag write");
     CHECK(!mock::fileExists(out + "/" + runFileName(stem)), "no run file for it");

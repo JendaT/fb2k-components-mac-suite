@@ -37,13 +37,14 @@
 //     close callback), the frame kept for the next window; while a write
 //     runs, only the picks it doesn't include are asked about.
 //
-// TEST_DEPS: src/UI/IntakeTagReviewWindow.mm src/Core/IntakeTagReview.mm
+// TEST_DEPS: src/UI/IntakeTagReviewWindow.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
 // TEST_FRAMEWORKS: AppKit
 
 #import <AppKit/AppKit.h>
 
 #import "../src/UI/IntakeTagReviewWindow.h"
+#include "JsonTestSupport.h"
 #include "TestHarness.h"
 
 #include <string>
@@ -76,7 +77,7 @@ NSMutableDictionary *loadEntry(const char *dir, const char *id) {
 
 TagRelease releaseFrom(NSDictionary *entry) {
     NSString *ident = entry[@"id"];
-    TagsParseResult r = parseTagsReply(@[ entry ], TagReleaseRef{ident.UTF8String ?: "", ""});
+    TagsParseResult r = parseTagsReply(jsonOf(@[ entry ]), TagReleaseRef{ident.UTF8String ?: "", ""});
     if (!r.ok) printf("  parse failed: %s\n", r.error.c_str());
     return r.release;
 }
@@ -740,7 +741,7 @@ static void testProgressAndNotice() {
                                                           @"itk_000a0005.json",
                                                           testsDir().c_str()]];
     id json = bytes ? [NSJSONSerialization JSONObjectWithData:bytes options:0 error:nil] : nil;
-    [w showPreview:parseTagApplyReply(json)];
+    [w showPreview:parseTagApplyReply(jsonOf(json))];
     CHECK(g_prompts.count == 1 && [g_prompts[0].message isEqualToString:@"Preview: 2 changes"] &&
               [g_prompts[0].lines isEqualToArray:(@[
                   @"ALBUMARTIST: (empty) → UAT Artist (2 files)", @"ARTIST on 01  01 - Test Track One: (empty) → UAT Artist"

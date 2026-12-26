@@ -4,77 +4,56 @@
 //
 
 #import "VectorscopeView.h"
-#include "vectorscope/PhosphorBuffer.h"
-#include "vectorscope/ScopeLayout.h"
-#include "vectorscope/StereoAnalysis.h"
+#include "vectorscope/ScopePicture.h"
 #include "../../../../shared/UIStyles.h"
 #include "../../../../shared/ThemeColor.h"
+#include "Bridge.h"
+#include "MacCanvas.h"
+#include "Services.h"
 #include <algorithm>
-#include <cmath>
 #include <vector>
 
 using namespace jl::vectorscope;
 
-namespace {
-    // Trace image resolution: device pixels, in steps so a live resize does
-    // not reallocate (and clear) the afterglow on every mouse move.
-    const NSInteger kTraceStep = 16;
-    const NSInteger kTraceMinSide = 32;
-    const NSInteger kTraceMaxSide = 1024;
-
-    // Bars ease to new readings over this long.
-    const double kBarEase = 0.08;
-    // A held end of the recent range closes in on the bar over this long.
-    const double kRangeRelease = 0.25;
-
-    const int kMaxRows = 3;
-
-    const CGFloat kRangeAlpha = 0.35;
-
-    // Scopes smaller than this skip the quarter-scale guide.
-    const CGFloat kMinQuarterRingRadius = 80.0;
+// Convert premultiplied RGBA pixels between colour spaces, in place, the way
+// Core Animation would have converted an image of them.
+static void matchPixels(std::span<uint32_t> px, CGColorSpaceRef from, CGColorSpaceRef to) {
+    if (CFEqual(to, from)) return;
+    const size_t n = px.size();
+    const CGBitmapInfo info = (CGBitmapInfo)kCGImageAlphaPremultipliedLast;
+    std::vector<uint32_t> out(n, 0);
+    CGContextRef ctx = CGBitmapContextCreate(out.data(), n, 1, 8, n * 4, to, info);
+    CGDataProviderRef provider = CGDataProviderCreateWithData(NULL, px.data(), n * 4, NULL);
+    CGImageRef image = provider ? CGImageCreate(n, 1, 8, 32, n * 4, from, info,
+                                                provider, NULL, false, kCGRenderingIntentDefault) : NULL;
+    if (ctx && image) {
+        CGContextSetBlendMode(ctx, kCGBlendModeCopy);
+        CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
+        CGContextDrawImage(ctx, CGRectMake(0, 0, n, 1), image);
+        std::copy(out.begin(), out.end(), px.begin());
+    }
+    if (image) CGImageRelease(image);
+    if (provider) CGDataProviderRelease(provider);
+    if (ctx) CGContextRelease(ctx);
 }
 
 @implementation VectorscopeView {
-    // One afterglow layer, or one per band when the trace is coloured by band.
-    PhosphorBuffer _phosphor[kPhosphorBands];
-    uint32_t _lut[256];      // in _imageColorSpace
-    uint32_t _bandMatched[kPhosphorBands];  // band colours in _imageColorSpace
-    bool     _lutDirty;
-    bool     _traceEmpty;
+    std::shared_ptr<ScopeEngine> _engine;
+    std::unique_ptr<ScopePicture> _picture;
     CALayer *_traceLayer;
     CGColorSpaceRef _colorSpace;       // theme colours': Display P3
     CGColorSpaceRef _imageColorSpace;  // the window's, or _colorSpace without a window
-
-    ScopeSettings _settings;
-
-    // Layout (recomputed on resize / settings change)
-    scope_layout::Result _layout;
-    NSRect   _plotRect;      // square the diamond is inscribed in; empty = hidden
-    NSRect   _corrRect;      // correlation meter strip; empty = hidden
-    bool     _labelsVisible;
-
-    // Correlation rows: [0] broadband, or low / mid / high in band mode.
-    float    _target[kMaxRows];
-    bool     _targetSilent[kMaxRows];
-    float    _shown[kMaxRows];
-    bool     _shownSilent[kMaxRows];
-    // How far each shown reading has swung recently; off when the hold is 0.
-    stereo::HeldRange _range[kMaxRows];
 }
 
-- (instancetype)initWithFrame:(NSRect)frameRect {
-    self = [super initWithFrame:frameRect];
+- (instancetype)initWithFrame:(NSRect)frame engine:(std::shared_ptr<ScopeEngine>)engine {
+    self = [super initWithFrame:frame];
     if (self) {
+        _engine = std::move(engine);
+        _picture = std::make_unique<ScopePicture>(jl::makeTextMeasurer());
         self.wantsLayer = YES;
         // The afterglow image is built from theme colours: Display P3.
         _colorSpace = JLCreateThemeColorSpace();
         _imageColorSpace = CGColorSpaceRetain(_colorSpace);
-        _traceEmpty = true;
-        for (int i = 0; i < kMaxRows; ++i) {
-            _target[i] = _shown[i] = 0.0f;
-            _targetSilent[i] = _shownSilent[i] = true;
-        }
 
         _traceLayer = [CALayer layer];
         _traceLayer.contentsGravity = kCAGravityResize;
@@ -85,7 +64,7 @@ namespace {
                                  @"position": [NSNull null], @"hidden": [NSNull null] };
         [self.layer addSublayer:_traceLayer];
 
-        [self applySettings:ScopeSettings()];
+        [self settingsChanged];
     }
     return self;
 }
@@ -97,63 +76,29 @@ namespace {
 
 - (BOOL)isFlipped { return NO; }  // origin bottom-left: y grows upward like the scope
 
-- (void)applySettings:(const ScopeSettings &)settings {
-    if (settings.bandTrace != _settings.bandTrace) {
-        // The layers mean something else now; drop them (and their memory).
-        for (PhosphorBuffer &layer : _phosphor) layer = PhosphorBuffer();
-        _traceEmpty = true;
-        _traceLayer.contents = nil;
-    }
-    _settings = settings;
-    for (int i = 0; i < kMaxRows; ++i) _range[i].configure(_settings.rangeHold, kRangeRelease);
-    _lutDirty = true;
+- (void)settingsChanged {
     [self updateLayout];
     [self setNeedsDisplay:YES];
 }
 
+- (void)show:(ScopeEngine::Changed)changed {
+    if (changed.meter) [self setNeedsDisplayInRect:jl::cg(_engine->layout().meter)];
+    if (changed.trace) [self presentTrace];
+}
+
 #pragma mark - Layout
 
-- (NSInteger)rowCount { return _settings.bandMeters ? 3 : 1; }
-
-- (int)layerCount { return _settings.bandTrace ? kPhosphorBands : 1; }
-
 - (void)updateLayout {
-    const NSRect b = self.bounds;
-
-    scope_layout::Input in;
-    in.width = b.size.width;
-    in.height = b.size.height;
-    in.position = _settings.meterPosition;
-    in.showMeter = _settings.showCorrelation;
-    in.bars = (int)[self rowCount];
-    in.barThickness = _settings.barThickness;
-    in.labels = _settings.showLabels;
-    _layout = scope_layout::layout(in);
-
-    _plotRect = NSMakeRect(_layout.plot.x, _layout.plot.y, _layout.plot.w, _layout.plot.h);
-    _corrRect = NSMakeRect(_layout.meter.x, _layout.meter.y, _layout.meter.w, _layout.meter.h);
-    _labelsVisible = _layout.axisLabels;
+    _engine->resize(jl::size(self.bounds.size), self.window ? self.window.backingScaleFactor : 2.0);
+    const jl::Rect plot = _engine->layout().plot;
 
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    _traceLayer.hidden = NSIsEmptyRect(_plotRect);
-    _traceLayer.frame = _plotRect;
+    _traceLayer.hidden = plot.empty();
+    _traceLayer.frame = jl::cg(plot);
     [CATransaction commit];
-
-    if (!NSIsEmptyRect(_plotRect)) {
-        const CGFloat scale = self.window ? self.window.backingScaleFactor : 2.0;
-        NSInteger px = (NSInteger)std::lround(_plotRect.size.width * scale / kTraceStep) * kTraceStep;
-        px = std::max(kTraceMinSide, std::min(px, kTraceMaxSide));
-        if (px != _phosphor[0].side()) {
-            for (int i = 0; i < [self layerCount]; ++i) _phosphor[i].resize((int)px);
-            _traceEmpty = true;
-            _traceLayer.contents = nil;
-        }
-        // Dot size is set in points; the buffer works in its own pixels.
-        const double pixelsPerPoint = _phosphor[0].side() / _plotRect.size.width;
-        const float dot = (float)(scope_layout::dotSize(_settings.dotSize, _plotRect.size.width) * pixelsPerPoint);
-        for (int i = 0; i < [self layerCount]; ++i) _phosphor[i].setDotSize(dot);
-    }
+    // Another resolution starts empty.
+    if (!_engine->lit()) _traceLayer.contents = nil;
 }
 
 - (void)setFrameSize:(NSSize)newSize {
@@ -194,151 +139,21 @@ namespace {
     if (_imageColorSpace && CFEqual(target, _imageColorSpace)) return;
     if (_imageColorSpace) CGColorSpaceRelease(_imageColorSpace);
     _imageColorSpace = CGColorSpaceRetain(target);
-    _lutDirty = true;
-}
-
-// Convert `n` premultiplied RGBA pixels from the theme colour space to the
-// image's, in place, the way Core Animation would have converted the image.
-- (void)matchPixels:(uint32_t *)px count:(size_t)n {
-    if (!_imageColorSpace || CFEqual(_imageColorSpace, _colorSpace)) return;
-    const CGBitmapInfo info = (CGBitmapInfo)kCGImageAlphaPremultipliedLast;
-    std::vector<uint32_t> out(n, 0);
-    CGContextRef ctx = CGBitmapContextCreate(out.data(), n, 1, 8, n * 4, _imageColorSpace, info);
-    CGDataProviderRef provider = CGDataProviderCreateWithData(NULL, px, n * 4, NULL);
-    CGImageRef image = provider ? CGImageCreate(n, 1, 8, 32, n * 4, _colorSpace, info,
-                                                provider, NULL, false, kCGRenderingIntentDefault) : NULL;
-    if (ctx && image) {
-        CGContextSetBlendMode(ctx, kCGBlendModeCopy);
-        CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
-        CGContextDrawImage(ctx, CGRectMake(0, 0, n, 1), image);
-        std::copy(out.begin(), out.end(), px);
-    }
-    if (image) CGImageRelease(image);
-    if (provider) CGDataProviderRelease(provider);
-    if (ctx) CGContextRelease(ctx);
-}
-
-// Band colours (ARGB, not premultiplied) in the image's colour space. Bands
-// mix per pixel, so their colours are matched rather than the result.
-- (void)matchBandColours:(const uint32_t *)argb {
-    uint8_t rgba[kPhosphorBands][4];
-    for (int b = 0; b < kPhosphorBands; ++b) {
-        rgba[b][0] = (argb[b] >> 16) & 0xFF;
-        rgba[b][1] = (argb[b] >> 8) & 0xFF;
-        rgba[b][2] = argb[b] & 0xFF;
-        rgba[b][3] = 0xFF;
-    }
-    [self matchPixels:(uint32_t *)rgba count:kPhosphorBands];
-    for (int b = 0; b < kPhosphorBands; ++b) {
-        _bandMatched[b] = (argb[b] & 0xFF000000u) | ((uint32_t)rgba[b][0] << 16) |
-                          ((uint32_t)rgba[b][1] << 8) | rgba[b][2];
-    }
-}
-
-#pragma mark - Color helpers
-
-// Theme colours are Display P3 (shared/ThemeColor.h).
-static NSColor *colorFromARGB(uint32_t argb) {
-    return JLColorFromARGB(argb);
-}
-
-// Light mode or Dark mode keeps that colour pair; System follows
-// foobar2000's appearance. The controller pins the panel's appearance to
-// match, so system colours drawn here agree with the pair.
-- (BOOL)usesDarkColours {
-    switch (_settings.colours) {
-        case ColorModeLight: return NO;
-        case ColorModeDark:  return YES;
-        default:             return fb2k_ui::isDarkMode();
-    }
-}
-
-- (const ColourSet &)colours { return [self usesDarkColours] ? _settings.dark : _settings.light; }
-
-- (NSColor *)traceColor { return colorFromARGB([self colours].trace); }
-
-- (NSColor *)bgColor { return colorFromARGB([self colours].background); }
-
-- (NSColor *)gridColor { return colorFromARGB([self colours].grid); }
-
-- (NSColor *)gridLineColor {
-    return [[self gridColor] colorWithAlphaComponent:_settings.gridOpacity / 100.0];
-}
-
-- (NSColor *)gridLabelColor {
-    // Labels track opacity directly so 0% hides the grid entirely. A gentle
-    // boost keeps them a touch more legible than the lines at low settings.
-    CGFloat a = _settings.gridOpacity / 100.0;
-    if (a > 0.0) a = MIN(1.0, a * 1.4);
-    return [[self gridColor] colorWithAlphaComponent:a];
-}
-
-- (NSDictionary *)labelAttrs {
-    return @{
-        NSFontAttributeName: [NSFont monospacedDigitSystemFontOfSize:9 weight:NSFontWeightRegular],
-        NSForegroundColorAttributeName: [self gridLabelColor]
-    };
+    _engine->recolour();
 }
 
 #pragma mark - Trace
 
-- (BOOL)advanceTrace:(const float *)xy
-               bands:(const float * const *)bands
-               count:(NSInteger)count
-          sampleRate:(double)sampleRate
-           deltaTime:(double)dt {
-    [self easeBars:dt];
-
-    if (NSIsEmptyRect(_plotRect) || _phosphor[0].side() < kTraceMinSide) return NO;
-    const int layers = [self layerCount];
-    const float *points[kPhosphorBands] = { xy, NULL, NULL };
-    if (_settings.bandTrace) {
-        for (int i = 0; i < layers; ++i) points[i] = bands ? bands[i] : NULL;
-    }
-    for (int i = 0; i < layers; ++i) if (!points[i]) count = 0;
-    if (sampleRate <= 0) count = 0;
-    if (count <= 0 && _traceEmpty) return NO;
-
-    const float keep = (float)std::exp(-std::max(dt, 0.0) / _settings.persistence);
-    // Energy per sample, normalised so brightness does not depend on the
-    // sample rate or the afterglow time, and only mildly on panel size.
-    const double side = _phosphor[0].side();
-    const float energy = count > 0
-        ? (float)(_settings.brightness * 2.0 * side * std::sqrt(side) / (sampleRate * _settings.persistence)) : 0.0f;
-    float remaining = 0.0f;
-    for (int i = 0; i < layers; ++i) {
-        remaining = std::max(remaining, _phosphor[i].decay(keep));
-        if (count > 0) _phosphor[i].addTrace(points[i], (size_t)count, energy, _settings.connect);
-        else _phosphor[i].breakTrace();
-    }
-    _traceEmpty = (count <= 0 && remaining <= 0.0f);
-
-    [self presentTrace];
-    return !_traceEmpty;
-}
-
 - (void)presentTrace {
-    if (_traceEmpty) {
+    if (!_engine->lit()) {
         _traceLayer.contents = nil;
         return;
     }
-    // The white-hot core only reads as "brighter" on a dark background.
-    const bool hotCore = [self usesDarkColours];
-    if (_lutDirty) {
-        buildPhosphorLUT([self colours].trace, hotCore, _lut);
-        [self matchPixels:_lut count:256];
-        [self matchBandColours:[self colours].bands.data()];
-        _lutDirty = false;
-    }
-
-    const size_t side = (size_t)_phosphor[0].side();
+    const size_t side = (size_t)_engine->side();
     NSMutableData *pixels = [NSMutableData dataWithLength:side * side * 4];
     if (!pixels) return;
-    if (_settings.bandTrace) {
-        renderPhosphorBands(_phosphor, _bandMatched, hotCore, (uint8_t *)pixels.mutableBytes);
-    } else {
-        _phosphor[0].render((uint8_t *)pixels.mutableBytes, _lut);
-    }
+    _engine->render((uint8_t *)pixels.mutableBytes, fb2k_ui::isDarkMode(),
+                    [from = _colorSpace, to = _imageColorSpace](std::span<uint32_t> px) { matchPixels(px, from, to); });
 
     CGDataProviderRef provider = CGDataProviderCreateWithCFData((__bridge CFDataRef)pixels);
     CGImageRef image = CGImageCreate(side, side, 8, 32, side * 4, _imageColorSpace,
@@ -350,271 +165,19 @@ static NSColor *colorFromARGB(uint32_t argb) {
     CGImageRelease(image);
 }
 
-- (void)clearTrace {
-    for (PhosphorBuffer &layer : _phosphor) layer.clear();
-    _traceEmpty = true;
-    _traceLayer.contents = nil;
-    for (int i = 0; i < kMaxRows; ++i) {
-        _target[i] = _shown[i] = 0.0f;
-        _targetSilent[i] = _shownSilent[i] = true;
-        _range[i].reset(0.0f);
-    }
-    [self setNeedsDisplayInRect:_corrRect];
-}
-
-#pragma mark - Correlation
-
-- (void)setCorrelation:(float)wide
-                silent:(BOOL)wideSilent
-                 bands:(const float *)bands
-           bandsSilent:(const BOOL *)bandsSilent {
-    for (int i = 0; i < kMaxRows; ++i) {
-        const bool silent = _settings.bandMeters ? bandsSilent[i] : (i == 0 ? wideSilent : true);
-        const float v = _settings.bandMeters ? bands[i] : (i == 0 ? wide : 0.0f);
-        _targetSilent[i] = silent;
-        _target[i] = silent ? 0.0f : std::max(-1.0f, std::min(1.0f, v));
-    }
-}
-
-- (void)easeBars:(double)dt {
-    const float k = (float)(1.0 - std::exp(-std::max(dt, 0.0) / kBarEase));
-    bool changed = false;
-    for (int i = 0; i < kMaxRows; ++i) {
-        float next = _shown[i] + (_target[i] - _shown[i]) * k;
-        if (std::fabs(_target[i] - next) < 0.002f) next = _target[i];
-        // A silent row keeps its bar until it has eased back to the centre.
-        const bool silent = _targetSilent[i] && next == 0.0f;
-        if (next != _shown[i] || silent != _shownSilent[i]) changed = true;
-        _shown[i] = next;
-        _shownSilent[i] = silent;
-
-        // The range starts afresh when a row comes back from silence.
-        const float low = _range[i].low(), high = _range[i].high();
-        if (silent) _range[i].reset(0.0f);
-        else _range[i].update(next, dt);
-        if (_range[i].low() != low || _range[i].high() != high) changed = true;
-    }
-    if (changed && !NSIsEmptyRect(_corrRect)) [self setNeedsDisplayInRect:_corrRect];
-}
-
 #pragma mark - Drawing
 
 - (void)drawRect:(NSRect)dirtyRect {
     [super drawRect:dirtyRect];
-
-    CGContextRef ctx = [[NSGraphicsContext currentContext] CGContext];
-    if (!_settings.glass) {
-        CGContextSetFillColorWithColor(ctx, [self bgColor].CGColor);
-        CGContextFillRect(ctx, self.bounds);
-    }
-
-    if (!NSIsEmptyRect(_plotRect) && NSIntersectsRect(dirtyRect, NSInsetRect(_plotRect, -scope_layout::kLabelInset, -scope_layout::kLabelInset))) {
-        if (_settings.showGrid) [self drawGridInContext:ctx];
-        if (_labelsVisible) [self drawAxisLabels];
-    }
-    if (!NSIsEmptyRect(_corrRect) && NSIntersectsRect(dirtyRect, _corrRect)) {
-        [self drawCorrelationInContext:ctx];
-    }
-}
-
-// Goniometer: the diamond is full scale at gain 1, the vertical axis mid
-// (L+R), the horizontal side (L-R), the diagonals left-only and right-only.
-// Lissajous is the same picture turned 45 degrees: a square with left along
-// x, right along y, and mid and side on the diagonals.
-- (void)drawGridInContext:(CGContextRef)ctx {
-    const CGFloat cx = NSMidX(_plotRect), cy = NSMidY(_plotRect);
-    const CGFloat r = _plotRect.size.width / 2.0;
-    const bool square = _settings.lissajous;
-
-    // The full-scale outline shrunk to `scale`.
-    auto addOutline = [&](CGFloat scale) {
-        const CGFloat s = std::round(r * scale);
-        if (square) {
-            // Half a pixel in, so the one-pixel stroke stays sharp.
-            CGContextAddRect(ctx, CGRectMake(cx - s + 0.5, cy - s + 0.5, 2.0 * s - 1.0, 2.0 * s - 1.0));
-        } else {
-            CGContextMoveToPoint(ctx, cx, cy + s);
-            CGContextAddLineToPoint(ctx, cx + s, cy);
-            CGContextAddLineToPoint(ctx, cx, cy - s);
-            CGContextAddLineToPoint(ctx, cx - s, cy);
-            CGContextClosePath(ctx);
-        }
-    };
-
-    CGContextSetLineWidth(ctx, 1.0);
-    CGContextSetStrokeColorWithColor(ctx, [self gridLineColor].CGColor);
-
-    CGContextBeginPath(ctx);
-    addOutline(1.0);
-    // Upright axes
-    CGContextMoveToPoint(ctx, cx + 0.5, cy - r);
-    CGContextAddLineToPoint(ctx, cx + 0.5, cy + r);
-    CGContextMoveToPoint(ctx, cx - r, cy + 0.5);
-    CGContextAddLineToPoint(ctx, cx + r, cy + 0.5);
-    // Diagonal axes, out to the outline
-    const CGFloat d = square ? r : r / 2;
-    CGContextMoveToPoint(ctx, cx - d, cy + d);
-    CGContextAddLineToPoint(ctx, cx + d, cy - d);
-    CGContextMoveToPoint(ctx, cx + d, cy + d);
-    CGContextAddLineToPoint(ctx, cx - d, cy - d);
-    CGContextStrokePath(ctx);
-
-    // Half scale (-6 dB) and, where there is room, quarter scale (-12 dB), dashed
-    const CGFloat dash[] = { 2.0, 3.0 };
-    CGContextSaveGState(ctx);
-    CGContextSetLineDash(ctx, 0, dash, 2);
-    CGContextBeginPath(ctx);
-    addOutline(0.5);
-    if (r >= kMinQuarterRingRadius) addOutline(0.25);
-    CGContextStrokePath(ctx);
-    CGContextRestoreGState(ctx);
-}
-
-- (void)drawAxisLabels {
-    NSDictionary *attrs = [self labelAttrs];
-    const CGFloat cx = NSMidX(_plotRect), cy = NSMidY(_plotRect);
-    const CGFloat r = _plotRect.size.width / 2.0;
-
-    auto drawCentered = [&](NSString *s, CGFloat x, CGFloat y) {
-        const NSSize sz = [s sizeWithAttributes:attrs];
-        [s drawAtPoint:NSMakePoint(x - sz.width / 2, y - sz.height / 2) withAttributes:attrs];
-    };
-    const CGFloat off = scope_layout::kLabelInset / 2.0;
-    if (_settings.lissajous) {
-        // Just outside the square, at the positive end of each axis: L on
-        // the right, R on top, M and S off the upper corners.
-        drawCentered(@"L", cx + r + off, cy);
-        drawCentered(@"R", cx, cy + r + off);
-        drawCentered(@"M", cx + r + off, cy + r + off);
-        drawCentered(@"S", cx - r - off, cy + r + off);
-    } else {
-        // Just outside the diamond: M above the top corner, S beside the side
-        // corners, L / R off the middle of the upper edges.
-        drawCentered(@"M", cx, cy + r + off);
-        drawCentered(@"S", cx - r - off, cy);
-        drawCentered(@"S", cx + r + off, cy);
-        drawCentered(@"L", cx - r / 2 - off, cy + r / 2 + off);
-        drawCentered(@"R", cx + r / 2 + off, cy + r / 2 + off);
-    }
-}
-
-- (void)drawCorrelationInContext:(CGContextRef)ctx {
-    using namespace scope_layout;
-    const int rows = _layout.bars;
-    if (rows == 0) return;
-    const bool vertical = _layout.vertical;
-    NSDictionary *attrs = [self labelAttrs];
-
-    NSColor *track = [[self gridColor] colorWithAlphaComponent:0.30];
-    // Band bars take the band colours of a band-coloured trace, so the meter
-    // doubles as its legend.
-    const bool bandColors = _settings.bandTrace && _settings.bandMeters;
-    NSColor *positive = [self traceColor];
-    NSColor *negative = [NSColor systemRedColor];
-    NSColor *tick = [[self gridColor] colorWithAlphaComponent:0.9];
-    static NSString * const kBandNames[3] = { @"Lo", @"Mid", @"Hi" };
-
-    auto drawCentered = [&](NSString *s, CGFloat x, CGFloat y) {
-        const NSSize sz = [s sizeWithAttributes:attrs];
-        [s drawAtPoint:NSMakePoint(x - sz.width / 2, y - sz.height / 2) withAttributes:attrs];
-    };
-
-    for (int i = 0; i < rows; ++i) {
-        const scope_layout::Rect &t = _layout.track[i];
-        CGContextSetFillColorWithColor(ctx, track.CGColor);
-        CGContextFillRect(ctx, CGRectMake(t.x, t.y, t.w, t.h));
-
-        // Along the bar -1 is at `lo` and +1 at `hi`; `across` is its other axis.
-        const CGFloat lo = vertical ? t.y : t.x;
-        const CGFloat hi = lo + (vertical ? t.h : t.w);
-        const CGFloat mid = std::round((lo + hi) / 2.0);
-        const CGFloat half = (hi - lo) / 2.0;
-        const CGFloat across = vertical ? t.x : t.y;
-        const CGFloat thickness = vertical ? t.w : t.h;
-        // Slice of the bar starting at `from`, widened by `grow` on both sides.
-        auto slice = [&](CGFloat from, CGFloat length, CGFloat grow) {
-            return vertical ? CGRectMake(across - grow, from, thickness + 2.0 * grow, length)
-                            : CGRectMake(from, across - grow, length, thickness + 2.0 * grow);
-        };
-
-        const float v = _shown[i];
-        if (!_shownSilent[i]) {
-            const CGFloat p = mid + v * half;
-            if (bandColors) positive = colorFromARGB([self colours].bands[i]);
-            if (_settings.rangeHold > 0.0) {
-                // Recent range, dim behind the bar: where the reading has just been.
-                const CGFloat from = mid + _range[i].low() * half;
-                const CGFloat to = mid + _range[i].high() * half;
-                if (from < mid) {
-                    CGContextSetFillColorWithColor(ctx, [negative colorWithAlphaComponent:kRangeAlpha].CGColor);
-                    CGContextFillRect(ctx, slice(from, std::min(to, mid) - from, 0.0));
-                }
-                if (to > mid) {
-                    CGContextSetFillColorWithColor(ctx, [positive colorWithAlphaComponent:kRangeAlpha].CGColor);
-                    CGContextFillRect(ctx, slice(std::max(from, mid), to - std::max(from, mid), 0.0));
-                }
-            }
-            CGContextSetFillColorWithColor(ctx, (v >= 0 ? positive : negative).CGColor);
-            CGContextFillRect(ctx, slice(std::min(mid, p), std::fabs(p - mid), 0.0));
-            // Cursor stays visible when the reading sits at the centre.
-            CGContextFillRect(ctx, slice(std::max(lo, std::min(hi - 2.0, p - 1.0)), 2.0, 1.0));
-        }
-        CGContextSetFillColorWithColor(ctx, tick.CGColor);
-        CGContextFillRect(ctx, slice(mid - 0.5, 1.0, 1.0));
-
-        if (_settings.showLabels) {
-            NSString *readout = _shownSilent[i] ? @"--" : [NSString stringWithFormat:@"%+.2f", v];
-            if (vertical) {
-                const scope_layout::Rect &line = _layout.legend[i];
-                const CGFloat textY = line.y + line.h / 2.0;
-                if (_settings.bandMeters) {
-                    const NSSize ns = [kBandNames[i] sizeWithAttributes:attrs];
-                    [kBandNames[i] drawAtPoint:NSMakePoint(line.x, textY - ns.height / 2) withAttributes:attrs];
-                    const NSSize sz = [readout sizeWithAttributes:attrs];
-                    [readout drawAtPoint:NSMakePoint(line.x + line.w - sz.width, textY - sz.height / 2) withAttributes:attrs];
-                } else {
-                    drawCentered(readout, line.x + line.w / 2.0, textY);
-                }
-            } else {
-                const CGFloat textY = t.y + t.h / 2.0;
-                if (_settings.bandMeters) {
-                    const NSSize sz = [kBandNames[i] sizeWithAttributes:attrs];
-                    [kBandNames[i] drawAtPoint:NSMakePoint(t.x - kRowLabelWidth, textY - sz.height / 2) withAttributes:attrs];
-                }
-                const NSSize sz = [readout sizeWithAttributes:attrs];
-                [readout drawAtPoint:NSMakePoint(t.x + t.w + kReadoutWidth - sz.width, textY - sz.height / 2) withAttributes:attrs];
-            }
-        }
-    }
-
-    if (_settings.showLabels) {
-        NSString *lo = @"-1", *zero = @"0", *hi = @"+1";
-        const NSSize ls = [lo sizeWithAttributes:attrs];
-        const NSSize zs = [zero sizeWithAttributes:attrs];
-        const NSSize hs = [hi sizeWithAttributes:attrs];
-        const scope_layout::Rect &t = _layout.track[rows - 1];
-        if (vertical) {
-            // Right-aligned in a column on the outer edge of the strip.
-            const CGFloat right = _layout.position == MeterLeft
-                ? NSMinX(_corrRect) + kMeterPad + kScaleWidth - 4.0
-                : NSMaxX(_corrRect) - kMeterPad;
-            [hi drawAtPoint:NSMakePoint(right - hs.width, t.y + t.h - hs.height) withAttributes:attrs];
-            [zero drawAtPoint:NSMakePoint(right - zs.width, std::round(t.y + t.h / 2.0) - zs.height / 2) withAttributes:attrs];
-            [lo drawAtPoint:NSMakePoint(right - ls.width, t.y) withAttributes:attrs];
-        } else {
-            const CGFloat y = t.y - kBarGap / 2.0 - kScaleHeight + 1.0;
-            [lo drawAtPoint:NSMakePoint(t.x, y) withAttributes:attrs];
-            [zero drawAtPoint:NSMakePoint(std::round(t.x + t.w / 2.0) - zs.width / 2, y) withAttributes:attrs];
-            [hi drawAtPoint:NSMakePoint(t.x + t.w - hs.width, y) withAttributes:attrs];
-        }
-    }
+    jl::MacCanvas canvas([[NSGraphicsContext currentContext] CGContext], jl::MacCanvas::Y::Up);
+    _picture->draw(canvas, *_engine, fb2k_ui::isDarkMode(), jl::rect(dirtyRect));
 }
 
 #pragma mark - Appearance changes
 
 - (void)viewDidChangeEffectiveAppearance {
     [super viewDidChangeEffectiveAppearance];
-    _lutDirty = true;
+    _engine->recolour();
     [self setNeedsDisplay:YES];
 }
 

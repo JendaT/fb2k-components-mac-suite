@@ -16,8 +16,8 @@
 #include "IntakeActions.h"
 #include "IntakeMounts.h"
 
-#include "../Core/IntakeAutoScanResult.h"  // the no-progress line
-#include "../Core/IntakeCapabilities.h"
+#include "intake/IntakeAutoScanResult.h"  // the no-progress line
+#include "intake/IntakeCapabilities.h"
 #include "../Core/IntakeLinkReader.h"
 #include "intake/IntakeLog.h"
 
@@ -129,7 +129,7 @@ void scheduleWakeup(DriverState &d);
 // scan left for the next one); the next wakeup follows.
 void endJob(DriverState &d, uint64_t token, const std::string &name, AutoScanExit how,
             const std::vector<std::string> &deferred = {}) {
-    const AutoScanResult result = d.scheduler.exit(token, how, Clock::now(), deferred);
+    const AutoScanResult result = d.scheduler.exited(token, how, Clock::now(), deferred);
     if (result == AutoScanResult::NoProgress) {
         logInfo(autoScanNoProgressLine(name, autoScanDeferredKeys(deferred).size()));
     } else if (result == AutoScanResult::Disabled) {

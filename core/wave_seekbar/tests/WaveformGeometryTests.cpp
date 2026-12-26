@@ -128,6 +128,9 @@ void testAccessibilityNudge() {
     CHECK_NEAR(nudgedPosition(0.5, 100.0, -5.0), 0.45, 1e-9, "decrement moves back by five seconds");
     CHECK_NEAR(nudgedPosition(0.98, 100.0, 5.0), 1.0, 1e-9, "increment clamps at the end");
     CHECK_NEAR(nudgedPosition(0.01, 100.0, -5.0), 0.0, 1e-9, "decrement clamps at the start");
+    CHECK_NEAR(nudgedPosition(1.15, 200.0, -5.0), 1.125, 1e-9, "back from beyond the stored length, by five seconds only");
+    CHECK_NEAR(nudgedPosition(1.05, 200.0, 5.0), 1.0, 1e-9, "forward from there: to the end");
+    CHECK_NEAR(nudgedPosition(-0.1, 200.0, 5.0), -0.075, 1e-9, "the same before the start");
     CHECK_NEAR(nudgedPosition(0.4, 0.0, 5.0), 0.4, 1e-9, "no duration means no movement");
 }
 

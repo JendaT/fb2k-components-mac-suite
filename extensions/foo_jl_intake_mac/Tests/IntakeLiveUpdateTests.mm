@@ -19,28 +19,19 @@
 //  Hermetic: the mock only, temp directories only.
 //
 // TEST_FRAMEWORKS: CoreServices
-// TEST_DEPS: src/Core/IntakeWatcher.mm
-// TEST_DEPS: src/Core/IntakeLoader.mm src/Core/IntakeCliRunner.mm src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeCliChoice.mm
-// TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeProcess.mm
-// TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeErrorMap.mm src/Core/IntakeVersionGate.mm
-// TEST_DEPS: src/Core/IntakeStatusModel.mm src/Core/IntakeSidecarMembers.mm src/Core/IntakeSnapshot.mm
-// TEST_DEPS: src/Core/IntakeDecorationMap.mm src/Core/IntakeReviewRule.mm
-// TEST_DEPS: src/Core/IntakeLoadPolicy.mm src/Core/IntakeView.mm
-// TEST_DEPS: src/Core/IntakeIncome.mm
-// TEST_DEPS: src/Core/IntakeAutoScan.mm
-// TEST_DEPS: src/Core/IntakeGroupBadge.mm
-// TEST_DEPS: src/Core/IntakeSwapPlanner.mm
-// TEST_DEPS: src/Core/IntakeFields.mm
+// TEST_DEPS: src/Core/IntakeWatchStreams.mm
+// TEST_DEPS: src/Core/IntakeLoaderServices.mm src/Core/IntakeCliMac.mm
+// TEST_DEPS: ../../shared/mac/MacExecutor.mm ../../shared/mac/MacClock.cpp
+// TEST_DEPS: src/Core/IntakeProcess.mm
 // TEST_DEPS: src/Core/IntakeLinkReader.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
+// TEST_DEPS: src/Core/IntakeSidecarFiles.mm
 //
 
 #import <Foundation/Foundation.h>
-#include <CoreServices/CoreServices.h>
 
-#include "../src/Core/IntakeLoader.h"
+#include "../src/Core/IntakeLoaderServices.h"
 #include "intake/IntakeLog.h"
-#include "../src/Core/IntakeWatcher.h"
+#include "../src/Core/IntakeWatchStreams.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 
@@ -103,10 +94,6 @@ size_t statusCalls(const std::string &state) {
 
 const char *const kResolvedTrack = "/income/dump/Fixture Artist - Resolved Album/01 - Test Track One.wav";
 
-WatchEventId currentEventId() {
-    return static_cast<WatchEventId>(FSEventsGetCurrentEventId());
-}
-
 // IntakeService's handover.
 void handOver(IntakeWatcher &w, const WatchHandover &handover) {
     if (handover.restart) {
@@ -127,12 +114,12 @@ static void testLiveUpdates() {
     // IntakeService's wiring: batches -> reloadForChanges; watch sets -> setPaths.
     IntakeLoader *loaderSlot = nullptr;
     IntakeLoader **slot = &loaderSlot;
-    auto watcher = std::make_shared<IntakeWatcher>([slot](WatchBatch batch) {
+    auto watcher = std::make_shared<IntakeWatcher>(watchHostOnMac(), [slot](WatchBatch batch) {
         if (IntakeLoader *loader = *slot) loader->reloadForChanges(std::move(batch.directories), batch.rescan);
     });
     std::weak_ptr<IntakeWatcher> weakWatcher = watcher;
 
-    LoaderSettings s;
+    LoaderSettings s = loaderSettingsOnMac();
     s.cli.cliPath = mock::mockPath();
     s.cli.bunSearchDirs = {mock::newDir("nobun")};
     s.cli.baseEnvironment = mock::mockEnv(state);
@@ -148,7 +135,7 @@ static void testLiveUpdates() {
     s.onWatchSet = [weakWatcher](const WatchHandover &handover) {
         if (std::shared_ptr<IntakeWatcher> w = weakWatcher.lock()) handOver(*w, handover);
     };
-    s.currentEventId = [] { return currentEventId(); };
+    s.currentEventId = [] { return currentWatchEventId(); };
     auto loader = std::make_unique<IntakeLoader>(std::move(s));
     loaderSlot = loader.get();
 
@@ -221,7 +208,7 @@ static void testLiveUpdates() {
     loader->shutdown();
     loader.reset();
     watcher.reset();
-    CHECK_EQ(IntakeWatcher::liveStreams(), 0, "no stream left");
+    CHECK_EQ(liveWatchStreams(), 0, "no stream left");
 }
 
 // The startup gap: the stream starts after the first `status` (the handover
@@ -236,12 +223,12 @@ static void testStartupGap() {
 
     IntakeLoader *loaderSlot = nullptr;
     IntakeLoader **slot = &loaderSlot;
-    auto watcher = std::make_shared<IntakeWatcher>([slot](WatchBatch batch) {
+    auto watcher = std::make_shared<IntakeWatcher>(watchHostOnMac(), [slot](WatchBatch batch) {
         if (IntakeLoader *loader = *slot) loader->reloadForChanges(std::move(batch.directories), batch.rescan);
     });
     std::weak_ptr<IntakeWatcher> weakWatcher = watcher;
 
-    LoaderSettings s;
+    LoaderSettings s = loaderSettingsOnMac();
     s.cli.cliPath = mock::mockPath();
     s.cli.bunSearchDirs = {mock::newDir("nobun")};
     s.cli.baseEnvironment = mock::mockEnv(state);
@@ -263,7 +250,7 @@ static void testStartupGap() {
         }
         if (std::shared_ptr<IntakeWatcher> w = weakWatcher.lock()) handOver(*w, handover);
     };
-    s.currentEventId = [] { return currentEventId(); };
+    s.currentEventId = [] { return currentWatchEventId(); };
     auto loader = std::make_unique<IntakeLoader>(std::move(s));
     loaderSlot = loader.get();
 
@@ -284,7 +271,7 @@ static void testStartupGap() {
     loader->shutdown();
     loader.reset();
     watcher.reset();
-    CHECK_EQ(IntakeWatcher::liveStreams(), 0, "no stream left");
+    CHECK_EQ(liveWatchStreams(), 0, "no stream left");
 }
 
 int main(void) {

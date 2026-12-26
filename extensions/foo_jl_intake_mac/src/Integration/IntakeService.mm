@@ -13,25 +13,26 @@
 #include "IntakeActions.h"
 #include "IntakeActivityHub.h"
 #include "IntakeAutoScanDriver.h"
-#include "IntakeConfig.h"
+#include "intake/fb2k/IntakeConfig.h"
 #include "IntakeDecoratorProvider.h"
 #include "IntakeFieldProvider.h"
 #include "IntakeMounts.h"
-#include "IntakeNativePath.h"
+#include "intake/fb2k/IntakeNativePath.h"
+#include "intake/fb2k/IntakePlatform.h"
 #include "IntakeStatusProvider.h"
 #include "IntakeTagFlow.h"
 
-#include "../Core/IntakeCliChoice.h"
-#include "../Core/IntakeCliRunner.h"
-#include "../Core/IntakeCommandArgs.h"
-#include "../Core/IntakeDoctor.h"
-#include "../Core/IntakeErrorMap.h"
-#include "../Core/IntakeLoader.h"
+#include "../Core/IntakeCliMac.h"
+#include "intake/IntakeCommandArgs.h"
+#include "../Core/IntakeEnvironment.h"
+#include "intake/IntakeDoctor.h"
+#include "intake/IntakeErrorMap.h"
+#include "../Core/IntakeLoaderServices.h"
 #include "intake/IntakeLog.h"
-#include "../Core/IntakeSetupModel.h"
-#include "../Core/IntakeTint.h"
-#include "../Core/IntakeVersionGate.h"
-#include "../Core/IntakeWatcher.h"
+#include "intake/IntakeSetupModel.h"
+#include "intake/IntakeTint.h"
+#include "intake/IntakeVersionGate.h"
+#include "../Core/IntakeWatchStreams.h"
 
 #include <algorithm>
 #include <atomic>
@@ -152,6 +153,7 @@ public:
         // watcher's queue. It reads only the driver's own snapshot, and
         // stop() clears it together with the handler.
         watcher_ = std::make_shared<IntakeWatcher>(
+            watchHostOnMac(),
             [loaderSlot](WatchBatch batch) {
                 if (IntakeLoader *loader = *loaderSlot) {
                     loader->reloadForChanges(std::move(batch.directories), batch.rescan);
@@ -160,7 +162,7 @@ public:
             WatcherOptions(), [](const std::vector<AutoScanEvent> &events) { autoScanSink(events); });
 
         cli_ = chosenCli(settings_);
-        LoaderSettings ls;
+        LoaderSettings ls = loaderSettingsOnMac();
         ls.cli = cliConfig();
         ls.readMounts = [] { return readMountTable(); };
         ls.publish = [](std::shared_ptr<const IntakeView> view, bool invalidateAll, PublishReason reason) {
@@ -211,7 +213,7 @@ public:
         };
         // Taken before each `status` call: a stream started from it replays
         // what that call may have missed (IntakeWatcher).
-        ls.currentEventId = [] { return static_cast<WatchEventId>(FSEventsGetCurrentEventId()); };
+        ls.currentEventId = &currentWatchEventId;
         loader_ = std::make_unique<IntakeLoader>(std::move(ls));
         loaderForWatcher_ = loader_.get();
 
@@ -713,3 +715,11 @@ void serviceTestCli(std::function<void(bool ok, const std::string &text)> comple
 }
 
 } // namespace intake
+
+JL_COMPONENT_BEGIN(intake)
+
+std::chrono::steady_clock::time_point steadyNow() {
+    return std::chrono::steady_clock::now();
+}
+
+JL_COMPONENT_END

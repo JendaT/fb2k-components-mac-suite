@@ -9,7 +9,6 @@
 
 #include "Bridge.h"
 #include "Services.h"
-#include "plorg/PlaylistTree.h"
 #include "plorg/fb2k/FoobarPlaylists.h"
 
 #include <optional>
@@ -48,6 +47,10 @@ TreeModelChangeType changeType(TreeChange::Kind kind) {
 @implementation TreeModel {
     std::optional<PlaylistTree> _tree;
     decltype(PlaylistTree::changed)::Token _told;
+}
+
+PlaylistTree &treeOf(TreeModel *model) {
+    return *model->_tree;
 }
 
 + (instancetype)shared {
@@ -152,20 +155,8 @@ TreeModelChangeType changeType(TreeChange::Kind kind) {
     return treeNodeOf(_tree->findPlaylistForFoobarName(jl::str(foobarName)).get());
 }
 
-- (void)migrateToPathEncodedNames {
-    _tree->migrateToEncodedNames();
-}
-
-- (void)migrateFromPathEncodedNames {
-    _tree->migrateFromEncodedNames();
-}
-
 - (void)repairCorruptedFoobarNames {
     _tree->repairCorruptedNames();
-}
-
-- (NSInteger)countPathEncodingCollisions {
-    return _tree->countCollisions();
 }
 
 - (BOOL)renameFoobarPlaylistAtIndex:(NSUInteger)index toName:(NSString *)name {
@@ -198,10 +189,6 @@ TreeModelChangeType changeType(TreeChange::Kind kind) {
 
 - (void)saveToConfig {
     _tree->save();
-}
-
-- (NSString *)toYaml {
-    return PlorgNameText(_tree->text());
 }
 
 @end

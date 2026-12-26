@@ -7,37 +7,21 @@
 
 #import "SimPlaylistStatusPill.h"
 
-#import "IconGlyphs.h"
 #import "SimPlaylistStatusPopover.h"
 #import "../../../../shared/UIStyles.h"
+#include "../../../../shared/mac/Bridge.h"
+#include "../../../../shared/mac/Services.h"
 
 #include <algorithm>
-#include <cmath>
+#include <memory>
 
+using jl::cg, jl::ns;
 using simplaylist::status::Line;
-using simplaylist::status::State;
+using simplaylist::status::PillPlan;
+using simplaylist::status::TextPiece;
+using simplaylist::status::Tint;
 
 namespace {
-
-// Inside the capsule: padding at each end, and the gap between the glyph and the text.
-const CGFloat kPadding = 8;
-const CGFloat kGlyphGap = 4;
-// The fill's opacity, the same in classic, glass and shell.
-const CGFloat kFillAlpha = 0.94;
-// The bar: 2 points high, inset 8 at each side, 3 above the bottom; the pill keeps it at least 48 wide.
-const CGFloat kBarHeight = 2;
-const CGFloat kBarInset = 8;
-const CGFloat kBarBottom = 3;
-const CGFloat kMinBarWidth = 48;
-
-NSFont *textFont() {
-    return [NSFont monospacedDigitSystemFontOfSize:fb2k_ui::kStatusBarFontSize weight:NSFontWeightRegular];
-}
-
-// As List's decoration gutter draws its glyphs: the system font at the text's size.
-NSFont *glyphFont() {
-    return [NSFont systemFontOfSize:fb2k_ui::kStatusBarFontSize];
-}
 
 NSParagraphStyle *truncatingStyle() {
     static NSParagraphStyle *style = [] {
@@ -48,63 +32,25 @@ NSParagraphStyle *truncatingStyle() {
     return style;
 }
 
-NSString *stringFrom(const std::string &utf8) {
-    return [[NSString alloc] initWithBytes:utf8.data() length:utf8.size() encoding:NSUTF8StringEncoding] ?: @"";
-}
-
-bool hasBar(const Line &line) {
-    return simplaylist::status::barFraction(line.done, line.total).has_value();
-}
-
-// The y of a line box for font whose cap height is centred in [top, top + height], in a flipped view.
-CGFloat lineTopCentringCaps(NSFont *font, CGFloat top, CGFloat height) {
-    return std::round(top + (height + font.capHeight) / 2 - font.ascender);
-}
-
-CGFloat lineHeight(NSFont *font) {
-    return std::ceil(font.ascender - font.descender) + 1;
-}
-
 }  // namespace
 
-NSColor *SimPlaylistStatusGlyphColor(State state) {
-    switch (state) {
-        case State::Succeeded: return [NSColor systemGreenColor];
-        case State::Failed: return [NSColor systemRedColor];
-        case State::Queued:
-        case State::Running: break;
+NSColor *SimPlaylistStatusColor(Tint tint) {
+    switch (tint) {
+        case Tint::Text: return fb2k_ui::textColor();
+        case Tint::SecondaryText: return fb2k_ui::secondaryTextColor();
+        case Tint::Accent: return fb2k_ui::accentColor();
+        case Tint::Good: return [NSColor systemGreenColor];
+        case Tint::Bad: return [NSColor systemRedColor];
     }
-    return fb2k_ui::secondaryTextColor();
+    return fb2k_ui::textColor();
 }
 
-NSColor *SimPlaylistStatusBarColor(State state) {
-    switch (state) {
-        case State::Succeeded: return [NSColor systemGreenColor];
-        case State::Failed: return [NSColor systemRedColor];
-        case State::Queued:
-        case State::Running: break;
-    }
-    return fb2k_ui::accentColor();
-}
-
-void SimPlaylistStatusDrawBar(NSRect track, double fraction, State state) {
+void SimPlaylistStatusDrawBar(const simplaylist::status::BarPiece &bar) {
     [fb2k_ui::separatorColor() setFill];
-    [[NSBezierPath bezierPathWithRect:track] fill];
-    const double clamped = std::clamp(fraction, 0.0, 1.0);
-    const CGFloat filled = std::round(NSWidth(track) * clamped);
-    if (filled <= 0) return;
-    [SimPlaylistStatusBarColor(state) setFill];
-    [[NSBezierPath bezierPathWithRect:NSMakeRect(NSMinX(track), NSMinY(track), filled, NSHeight(track))] fill];
-}
-
-BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point) {
-    if (!NSPointInRect(point, rect)) return NO;
-    const CGFloat radius = std::min(NSWidth(rect), NSHeight(rect)) / 2;
-    const CGFloat leftCentre = NSMinX(rect) + radius, rightCentre = NSMaxX(rect) - radius;
-    const CGFloat centreX = point.x < leftCentre ? leftCentre : (point.x > rightCentre ? rightCentre : point.x);
-    const CGFloat centreY = std::clamp(point.y, NSMinY(rect) + radius, NSMaxY(rect) - radius);
-    const CGFloat dx = point.x - centreX, dy = point.y - centreY;
-    return dx * dx + dy * dy <= radius * radius;
+    [[NSBezierPath bezierPathWithRect:cg(bar.track)] fill];
+    if (bar.done.w <= 0) return;
+    [SimPlaylistStatusColor(bar.tint) setFill];
+    [[NSBezierPath bezierPathWithRect:cg(bar.done)] fill];
 }
 
 @interface SimPlaylistStatusPill () <SimPlaylistStatusPopoverDelegate>
@@ -113,14 +59,9 @@ BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point) {
 @implementation SimPlaylistStatusPill {
     __weak NSScrollView *_scrollView;
     __weak NSView *_forwardTarget;
-    Line _line;
-    NSString *_text;     // _line.text
-    NSString *_glyph;    // _line.icon's glyph, nil for none
-    BOOL _hasContent;    // what the layer holds is _line and _stale: a redraw has been asked for since they last changed
-    BOOL _hasFrame;      // the clip has room for the pill (pillFrame)
-    BOOL _goneReported;  // statusPillPanelDidGoAway: sent, and the panel not back yet
+    simplaylist::status::PillModel _model;
+    std::shared_ptr<jl::TextMeasurer> _measurer;
     SimPlaylistStatusPopover *_popover;
-    NSTimeInterval _closingPressTime;  // the timestamp of the press that closed the popover, 0 for none
 }
 
 + (instancetype)pillAboveScrollView:(NSScrollView *)scrollView forwardingTo:(NSView *)playlistView {
@@ -149,6 +90,7 @@ BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point) {
     if (self) {
         _scrollView = scrollView;
         _forwardTarget = playlistView;
+        _measurer = jl::makeTextMeasurer();
         // Hidden until a line shows; set before it has a superview, so no ancestor's hide is read into it.
         self.hidden = YES;
         // Above the layer-backed scroll view; drawn again only when asked (D5).
@@ -177,27 +119,27 @@ BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point) {
 #pragma mark - The line
 
 - (Line)line {
-    return _line;
+    return _model.line();
+}
+
+- (BOOL)stale {
+    return _model.stale();
+}
+
+- (BOOL)showsLine {
+    return _model.showsLine();
 }
 
 - (void)showLine:(const Line &)line stale:(BOOL)stale {
-    const bool changed = !_hasContent || !(line == _line) || stale != _stale;
-    if (changed) {
-        if (line.text != _line.text || !_text) _text = stringFrom(line.text);
-        _glyph = glyphForIconId(static_cast<uint32_t>(line.icon));
-        _line = line;
-        _stale = stale;
-        self.toolTip = _text.length > 0 ? _text : nil;
-    }
-    _showsLine = YES;
+    const bool changed = _model.show(line, stale);
+    if (changed) self.toolTip = line.text.empty() ? nil : ns(line.text);
     const BOOL resized = [self placeReportingResize];
     if (changed || resized) [self requestRedraw];
-    _hasContent = YES;
     [self updateHidden];
 }
 
 - (void)hidePill {
-    _showsLine = NO;
+    _model.hide();
     [self closePopover];
     [self updateHidden];
 }
@@ -206,7 +148,7 @@ BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point) {
 // for the pill (pillFrame) is the other way, which the host can't see, as the panel still reads as visible. The delegate
 // hears that close as any other (statusPillPopoverDidClose:, once), so the host applies the rule and reads again.
 - (void)updateHidden {
-    const BOOL hide = !(_showsLine && _hasFrame);
+    const BOOL hide = _model.hidden();
     if (self.hidden == hide) return;
     self.hidden = hide;
     if (hide) [self closePopover];
@@ -224,18 +166,11 @@ BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point) {
 #pragma mark - Placement
 
 - (CGFloat)naturalWidth {
-    CGFloat content = 0;
-    if (_glyph) content += std::ceil([_glyph sizeWithAttributes:@{NSFontAttributeName: glyphFont()}].width);
-    if (_text.length > 0) {
-        if (content > 0) content += kGlyphGap;
-        content += std::ceil([_text sizeWithAttributes:@{NSFontAttributeName: textFont()}].width);
-    }
-    if (hasBar(_line)) content = std::max(content, kMinBarWidth);
-    return kPadding + content + kPadding;
+    return simplaylist::status::pillWidth(_model.line(), *_measurer);
 }
 
 - (void)placementDidChange:(NSNotification *)notification {
-    if ([self placeReportingResize] && _hasContent) [self requestRedraw];
+    if ([self placeReportingResize] && _model.hasContent()) [self requestRedraw];
 }
 
 // The root's resize moves the pill by its margins after the scroll view's clip, below it, has placed it from its new
@@ -246,7 +181,7 @@ BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point) {
 }
 
 - (void)place {
-    if ([self placeReportingResize] && _hasContent) [self requestRedraw];
+    if ([self placeReportingResize] && _model.hasContent()) [self requestRedraw];
 }
 
 // Sets the frame pillFrame gives for the clip, in the root, with the overlay scroller's thickness when the scroll view's
@@ -268,7 +203,7 @@ BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point) {
                                 : 0;
     const auto frame = simplaylist::status::pillFrame({NSMinX(clip), NSMinY(clip), NSWidth(clip), NSHeight(clip)},
                                                       self.naturalWidth, overlay);
-    _hasFrame = frame.has_value();
+    _model.setRoom(frame.has_value());
     BOOL resized = NO;
     if (frame) {
         const NSRect next = unflip(NSMakeRect(frame->x, frame->y, frame->width, frame->height));
@@ -285,50 +220,32 @@ BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point) {
 #if SIMPLAYLIST_PROBE
     _probeStatusDraws++;
 #endif
-    const NSRect bounds = self.bounds;
-    const CGFloat radius = std::min(NSWidth(bounds), NSHeight(bounds)) / 2;
-    [[fb2k_ui::headerBackgroundColor(fb2k_ui::AccentMode::None) colorWithAlphaComponent:kFillAlpha] setFill];
-    [[NSBezierPath bezierPathWithRoundedRect:bounds xRadius:radius yRadius:radius] fill];
-    NSBezierPath *border = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(bounds, 0.5, 0.5)
-                                                           xRadius:radius - 0.5
-                                                           yRadius:radius - 0.5];
+    const PillPlan plan = simplaylist::status::pillPlan(jl::size(self.bounds.size), _model.line(), _model.stale(), *_measurer);
+    [[fb2k_ui::headerBackgroundColor(fb2k_ui::AccentMode::None) colorWithAlphaComponent:PillPlan::kFillAlpha] setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:plan.radius yRadius:plan.radius] fill];
+    NSBezierPath *border = [NSBezierPath bezierPathWithRoundedRect:cg(plan.border)
+                                                           xRadius:plan.borderRadius
+                                                           yRadius:plan.borderRadius];
     border.lineWidth = 1;
     [fb2k_ui::separatorColor() setStroke];
     [border stroke];
 
-    // With the bar, the text centres in the band above it.
-    const bool bar = hasBar(_line);
-    const CGFloat barTop = NSHeight(bounds) - kBarBottom - kBarHeight;
-    const CGFloat bandHeight = bar ? barTop : NSHeight(bounds);
-    CGFloat x = kPadding;
-    const CGFloat right = NSWidth(bounds) - kPadding;
-
-    if (_glyph) {
-        NSFont *font = glyphFont();
-        NSDictionary *attributes = @{
-            NSFontAttributeName: font,
-            NSForegroundColorAttributeName: SimPlaylistStatusGlyphColor(_line.state),
-        };
-        const CGFloat width = std::ceil([_glyph sizeWithAttributes:attributes].width);
-        // Alone, the glyph sits in the middle.
-        if (_text.length == 0) x = std::round((NSWidth(bounds) - width) / 2);
-        [_glyph drawAtPoint:NSMakePoint(x, lineTopCentringCaps(font, 0, bandHeight)) withAttributes:attributes];
-        x += width + kGlyphGap;
+    if (plan.glyph) {
+        [ns(plan.glyph->text) drawAtPoint:cg(plan.glyph->box).origin
+                           withAttributes:@{
+                               NSFontAttributeName: jl::font(plan.glyph->font),
+                               NSForegroundColorAttributeName: SimPlaylistStatusColor(plan.glyph->tint),
+                           }];
     }
-    if (_text.length > 0 && right > x) {
-        NSFont *font = textFont();
-        NSDictionary *attributes = @{
-            NSFontAttributeName: font,
-            NSForegroundColorAttributeName: _stale ? fb2k_ui::secondaryTextColor() : fb2k_ui::textColor(),
-            NSParagraphStyleAttributeName: truncatingStyle(),
-        };
-        [_text drawInRect:NSMakeRect(x, lineTopCentringCaps(font, 0, bandHeight), right - x, lineHeight(font))
-           withAttributes:attributes];
+    if (plan.text) {
+        [ns(plan.text->text) drawInRect:cg(plan.text->box)
+                         withAttributes:@{
+                             NSFontAttributeName: jl::font(plan.text->font),
+                             NSForegroundColorAttributeName: SimPlaylistStatusColor(plan.text->tint),
+                             NSParagraphStyleAttributeName: truncatingStyle(),
+                         }];
     }
-    if (bar) {
-        SimPlaylistStatusDrawBar(NSMakeRect(kBarInset, barTop, NSWidth(bounds) - 2 * kBarInset, kBarHeight),
-                                 *simplaylist::status::barFraction(_line.done, _line.total), _line.state);
-    }
+    if (plan.bar) SimPlaylistStatusDrawBar(*plan.bar);
 }
 
 #pragma mark - The mouse
@@ -338,17 +255,14 @@ BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point) {
     NSView *hit = [super hitTest:point];
     if (hit != self) return hit;
     const NSPoint local = [self convertPoint:point fromView:self.superview];
-    return SimPlaylistStatusCapsuleContains(self.bounds, local) ? self : nil;
+    return simplaylist::status::capsuleContains(jl::rect(self.bounds), jl::point(local)) ? self : nil;
 }
 
 // A transient popover closes at a press outside it, the pill included, and AppKit then hands that press on here: it
 // doesn't open the popover again, so a click on the pill closes an open popover.
 - (void)mouseDown:(NSEvent *)event {
-    const BOOL closedByThisPress = _closingPressTime > 0 && event.timestamp == _closingPressTime;
-    _closingPressTime = 0;
     // A Control-click is a right-click, which does nothing here.
-    if (closedByThisPress || (event.modifierFlags & NSEventModifierFlagControl) != 0) return;
-    [self openPopover];
+    if (_model.opensList(event.timestamp, (event.modifierFlags & NSEventModifierFlagControl) != 0)) [self openPopover];
 }
 
 - (void)rightMouseDown:(NSEvent *)event {
@@ -433,7 +347,7 @@ BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point) {
 
 - (void)openPopover {
     SimPlaylistStatusPopover *popover = self.popover;
-    if (popover.shown || self.hidden || !_showsLine || ![popover canPresentRelativeToView:self]) return;
+    if (popover.shown || self.hidden || !_model.showsLine() || ![popover canPresentRelativeToView:self]) return;
     [_delegate statusPillWillOpenPopover:self];
     // The delegate may have hidden the pill meanwhile: then it hears the close it was promised.
     if (self.hidden || ![popover showRelativeToView:self]) [_delegate statusPillPopoverDidClose:self];
@@ -450,7 +364,7 @@ BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point) {
 - (void)statusPopoverDidClose:(SimPlaylistStatusPopover *)popover {
     if (popover != _popover) return;
     NSEvent *event = NSApp.currentEvent;
-    _closingPressTime = event.type == NSEventTypeLeftMouseDown ? event.timestamp : 0;
+    _model.listClosed(event.type == NSEventTypeLeftMouseDown ? std::optional<double>(event.timestamp) : std::nullopt);
     [_delegate statusPillPopoverDidClose:self];
 }
 
@@ -464,7 +378,7 @@ BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point) {
 
 - (void)viewDidUnhide {
     [super viewDidUnhide];
-    if (!self.isHiddenOrHasHiddenAncestor) _goneReported = NO;
+    if (!self.isHiddenOrHasHiddenAncestor) _model.panelBack();
 }
 
 // AppKit sends a nil window only when there was one: the panel is leaving it. Moving to another window, the popover
@@ -481,17 +395,14 @@ BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point) {
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
     if (self.window) {
-        _goneReported = NO;
+        _model.panelBack();
     } else {
         [self panelWentAway];
     }
 }
 
 - (void)panelWentAway {
-    if (!_goneReported) {
-        _goneReported = YES;
-        [_delegate statusPillPanelDidGoAway:self];
-    }
+    if (_model.panelGone()) [_delegate statusPillPanelDidGoAway:self];
     [self closePopover];
 }
 
@@ -507,8 +418,7 @@ BOOL SimPlaylistStatusCapsuleContains(NSRect rect, NSPoint point) {
 
 // "<text>, <state word>", or the state word alone for a line with no text.
 - (NSString *)accessibilityLabel {
-    NSString *state = @(simplaylist::status::stateWord(_line.state));
-    return _text.length > 0 ? [NSString stringWithFormat:@"%@, %@", _text, state] : state;
+    return ns(simplaylist::status::pillSpoken(_model.line()));
 }
 
 - (BOOL)accessibilityPerformPress {

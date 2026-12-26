@@ -11,7 +11,7 @@ static std::string inQuotes(std::string_view s) { return '"' + replacedText(repl
 
 std::string deezerUrl(const TrackInfo& track) {
     return "https://api.deezer.com/search/album?" +
-           url::composeQuery({{"q", "artist:" + inQuotes(track.albumArtist) + " album:" + inQuotes(track.album)}, {"limit", "10"}});
+           url::composeQuery({{"q", "artist:" + inQuotes(track.albumArtist) + " album:" + inQuotes(track.album)}, {"limit", "10"}}, url::Allowed::FormValue);
 }
 
 std::vector<RemoteArtwork> deezerArtwork(std::string_view reply) {
@@ -24,6 +24,7 @@ std::vector<RemoteArtwork> deezerArtwork(std::string_view reply) {
         const auto medium = textIn(album, "cover_medium");
         out.push_back({.sourceId = kDeezer.id, .sourceName = kDeezer.name,
                        .thumbnailUrl = url::cleanLikeNSURL(medium.value_or(*full)), .fullUrl = url::cleanLikeNSURL(*full),
+                       .largerUrls = largerLink(*full, replacedText(*full, "1000x1000", "1400x1400")),   // the largest that the server makes
                        .resolution = {1000, 1000}, .imageHash = {}, .variants = {}});
     }
     return out;

@@ -199,6 +199,8 @@ int runTool(NSString *path, NSArray<NSString *> *arguments, NSString **output) {
         release.tag = utf8(tag);
         id title = r[@"name"];
         if ([title isKindOfClass:[NSString class]]) release.title = utf8(title);
+        id notes = r[@"body"];
+        if ([notes isKindOfClass:[NSString class]]) release.notes = utf8(notes);
         // Anything not plainly false counts as a draft / prerelease
         release.draft = ![draft isKindOfClass:[NSNumber class]] || [draft boolValue];
         release.prerelease = ![pre isKindOfClass:[NSNumber class]] || [pre boolValue];
@@ -245,7 +247,8 @@ int runTool(NSString *path, NSArray<NSString *> *arguments, NSString **output) {
     *problem = nil;
     if (status) *status = 0;
     NSURL *url = [NSURL URLWithString:urlString];
-    if (!allowedURL(url)) {
+    // Raw files are anyone's: only this repository's guides, and only for reading
+    if (!allowedURL(url) && !(url && [urlString hasPrefix:[self guideFolderURL]])) {
         *problem = @"The release points somewhere other than GitHub.";
         return nil;
     }
@@ -494,6 +497,21 @@ int runTool(NSString *path, NSArray<NSString *> *arguments, NSString **output) {
             complete = ((NSArray *)root).count < kListPageSize;
         }
         dispatch_async(dispatch_get_main_queue(), ^{ done(all, complete, problem); });
+    });
+}
+
+- (NSString *)guideFolderURL {
+    return [NSString stringWithFormat:@"https://raw.githubusercontent.com/%@/main/docs/", _descriptor.repository];
+}
+
+- (void)readGuideFile:(NSString *)file limit:(NSUInteger)limit done:(void (^)(NSData *, BOOL, NSString *))done {
+    // The caller made this installer for reading: _cancelled stays once set
+    dispatch_async(_queue, ^{
+        NSString *url = [[self guideFolderURL] stringByAppendingString:file];
+        NSInteger status = 0;
+        NSString *problem = nil;
+        NSData *data = [self get:url accept:nil limit:limit status:&status problem:&problem];
+        dispatch_async(dispatch_get_main_queue(), ^{ done(data, status == 404, problem); });
     });
 }
 

@@ -109,8 +109,8 @@ static void testFindBun() {
     const std::string good = makeDir("bun-good");
     makeFile(notExec + "/bun", 0644);
     makeFile(good + "/bun", 0755);
-    CHECK(findBun({none, notExec, good}) == good + "/bun", "the first executable candidate");
-    CHECK(findBun({none, notExec}).empty() && findBun({}).empty(), "none: empty");
+    CHECK(findBun({none, notExec, good}, cliFilesOnDisk()) == good + "/bun", "the first executable candidate");
+    CHECK(findBun({none, notExec}, cliFilesOnDisk()).empty() && findBun({}, cliFilesOnDisk()).empty(), "none: empty");
 }
 
 int main() {

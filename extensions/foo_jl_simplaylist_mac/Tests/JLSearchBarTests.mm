@@ -15,6 +15,8 @@
 #import "../src/UI/JLSearchBar.h"
 #import "TestHarness.h"
 
+#include <cmath>
+
 namespace {
 
 struct Bar {
@@ -231,11 +233,56 @@ void testCharacters() {
     CHECK(!has(@"\U0001D11E", 2), "a character of two UTF-16 units is one");
 }
 
+// The text told once however it changes, Return and Esc, and the field's place in the bar.
+void testReports() {
+    g_context = "what the field tells";
+    const Bar made = makeBar();
+    if (!made.editor) return;
+    JLSearchBar *bar = made.bar;
+    __block NSMutableArray<NSString *> *told = [NSMutableArray array];
+    bar.onTextChanged = ^(NSString *text) {
+        [told addObject:text];
+    };
+    bar.onReturn = ^{
+        [told addObject:@"<return>"];
+    };
+    bar.onEscapeWhenEmpty = ^{
+        [told addObject:@"<escape>"];
+    };
+    [made.editor insertText:@"ab" replacementRange:kAtCaret];
+    [bar.field sendAction:bar.field.action to:bar.field.target];
+    CHECK([told isEqualToArray:@[@"ab"]], "typed: told once, not again by the field's action");
+    [made.editor doCommandBySelector:@selector(insertNewline:)];
+    CHECK([told isEqualToArray:(@[@"ab", @"<return>"])], "Return");
+    [made.editor doCommandBySelector:@selector(cancelOperation:)];
+    CHECK([told isEqualToArray:(@[@"ab", @"<return>", @""])] && bar.text.length == 0, "Esc with text clears it");
+    [made.editor doCommandBySelector:@selector(cancelOperation:)];
+    CHECK([told.lastObject isEqualToString:@"<escape>"] && told.count == 4, "Esc with none");
+    bar.text = @"set";
+    [bar.field sendAction:bar.field.action to:bar.field.target];
+    CHECK(told.count == 4, "a text that was set tells nothing");
+    bar.field.stringValue = @"set, then changed";
+    [made.editor doCommandBySelector:@selector(insertNewline:)];
+    CHECK(told.count == 6 && [told[4] isEqualToString:@"set, then changed"] && [told[5] isEqualToString:@"<return>"],
+          "Return tells a change that wasn't told yet first");
+    bar.field.stringValue = @"\uFEFFabc";
+    [bar.field sendAction:bar.field.action to:bar.field.target];
+    CHECK(told.count == 7 && told[6].length == 4 && [told[6] isEqualToString:bar.text], "a byte order mark in front is told, too");
+
+    g_context = "the field's place";
+    CHECK([JLSearchBar preferredHeight] == 32, "the bar's height");
+    const CGFloat height = bar.field.fittingSize.height;
+    CHECK(NSEqualRects(bar.field.frame, NSMakeRect(8, std::floor((32 - height) / 2), 284, height)), "centred, 8 points in");
+    [bar setFrameSize:NSMakeSize(10, 12)];
+    CHECK(NSEqualRects(bar.field.frame, NSMakeRect(8, 0, 0, 12)), "no higher than the bar, no width below 0");
+}
+
 }  // namespace
 
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
+        testReports();
         testComposing();
         testSourceKeys();
         testStepKeys();

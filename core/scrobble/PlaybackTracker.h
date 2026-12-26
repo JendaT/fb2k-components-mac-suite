@@ -6,7 +6,7 @@
 //  play_callback shell so the timing heuristics are unit-testable.
 //  No foobar2000 SDK and no Foundation: consumes plain doubles/int64_t
 //  event data, emits decisions; the caller owns track metadata,
-//  threading, and dispatch to ScrobbleService.
+//  threading, and submission.
 //
 
 #pragma once
@@ -32,7 +32,7 @@ public:
     /// scrobbled. State then resets for the new track.
     /// @param hasTrack  false if metadata extraction failed (no tracking occurs)
     /// @param duration  track length in seconds
-    /// @param valid     track metadata passes validation (ScrobbleTrack.isValid)
+    /// @param valid     track metadata passes validation (Track::isValid)
     /// @param startTime wall-clock unix time playback starts (becomes the
     ///                  scrobble timestamp for THIS track when it qualifies)
     PlaybackDecision beginTrack(bool hasTrack, double duration, bool valid,

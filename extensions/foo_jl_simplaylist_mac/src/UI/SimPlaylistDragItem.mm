@@ -6,6 +6,7 @@
 #import "SimPlaylistDragItem.h"
 
 #include "../../../../shared/jl_pasteboard.h"
+#include "../../../../shared/mac/Bridge.h"
 
 @interface SimPlaylistDragItem ()
 // What a read worked out: the URL, or NSNull for none. One object, so it can't be seen half set. Atomic: AppKit asks a
@@ -24,7 +25,7 @@
 }
 
 - (instancetype)init {
-    return [self initWithSlowAfter:0.5];
+    return [self initWithSlowAfter:kSlowDragReadSeconds];
 }
 
 - (instancetype)initWithSlowAfter:(double)seconds {
@@ -210,7 +211,7 @@ id<NSPasteboardWriting> simplaylist::trackDragItem(NSString *location, id<NSPast
     if (!entitiesPlist) return nil;
     NSPasteboardItem *item = [[NSPasteboardItem alloc] init];
     [item setPropertyList:entitiesPlist forType:jl_pb::kEntities];
-    if (jl_pb::isAllowedLocation(location) && !jl_pb::isLocalLocation(location)) {
+    if (dragsAsUrl(jl::str(location))) {
         [item setString:location forType:NSPasteboardTypeURL];
         [item setString:location forType:NSPasteboardTypeString];
     }

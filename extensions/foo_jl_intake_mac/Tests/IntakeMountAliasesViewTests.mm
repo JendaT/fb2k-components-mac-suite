@@ -7,22 +7,17 @@
 //  remounts change rows (remountChangesRows). Synthetic mount lists and link
 //  reads only. The table by itself is in the IntakeMountAliases tests of core.
 //
-// TEST_DEPS: src/Core/IntakeView.mm src/Core/IntakeSnapshot.mm
-// TEST_DEPS: src/Core/IntakeDecorationMap.mm
-// TEST_DEPS: src/Core/IntakeReviewRule.mm src/Core/IntakeLoadPolicy.mm src/Core/IntakeErrorMap.mm
-// TEST_DEPS: src/Core/IntakeEnvelope.mm src/Core/IntakeGroupBadge.mm
-// TEST_DEPS: src/Core/IntakeSwapPlanner.mm src/Core/IntakeSidecarMembers.mm
-// TEST_DEPS: src/Core/IntakeFields.mm src/Core/IntakeStatusModel.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeLoadPolicy.h"
+#include "intake/IntakeLoadPolicy.h"
+#include "../src/Core/IntakeNames.h"
 #include "intake/IntakeMountAliases.h"
 #include "intake/IntakePath.h"
-#include "../src/Core/IntakeSwapPlanner.h"
-#include "../src/Core/IntakeView.h"
+#include "intake/IntakeSwapPlanner.h"
+#include "intake/IntakeView.h"
 #include "intake/IntakeWatchSet.h"
 #include "TestHarness.h"
 
@@ -68,7 +63,7 @@ static IntakeRecord record(const std::string &id, const std::string &rootPath, I
     IntakeRecord r;
     r.id = id;
     r.rootPath = rootPath;
-    normalizePath(rootPath, r.rootKey);
+    normalizePath(rootPath, r.rootKey, jl::path::Style::Posix);
     r.status = status;
     return r;
 }

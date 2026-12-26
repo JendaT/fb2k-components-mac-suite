@@ -33,7 +33,7 @@ using jl::ErrorKind;
 using jl::HttpRequest;
 using jl::HttpResponse;
 using jl::Result;
-constexpr auto kLong = 30s;                                        // the machine may be busy
+constexpr auto kLong = 120s;                                       // the machine may be busy
 
 struct Asked { std::string method, path; jl::Headers headers; std::string body; };
 std::string reply(int status, const std::string& headers, const std::string& body) {

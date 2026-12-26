@@ -16,9 +16,19 @@
 
 #import <Foundation/Foundation.h>
 
+#include "simplaylist/SelectionModel.h"
+#include "CoreNames.h"
+
+#include <functional>
+
 NS_ASSUME_NONNULL_BEGIN
 
 @class PlaylistLayoutModel;
+
+namespace simplaylist {
+// The view's track object, known again by -isEqual:. Null for nil.
+JL_HIDDEN PressedTrackPtr pressedTrack(id _Nullable track);
+}
 
 @interface PlaylistSelectionModel : NSObject
 
@@ -85,6 +95,10 @@ NS_ASSUME_NONNULL_BEGIN
 // focus like the original view logic. Returns the display row the view should
 // scroll to, or -1 if no move happened.
 - (NSInteger)moveFocusBy:(NSInteger)delta extendSelection:(BOOL)extend;
+
+// The core's model, to read, and to change in the block alone: selectedIndices follows once it returns.
+- (const simplaylist::SelectionModel &)model;
+- (void)change:(const std::function<void(simplaylist::SelectionModel &)> &)change;
 
 @end
 

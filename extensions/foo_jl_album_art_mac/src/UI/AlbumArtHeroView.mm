@@ -15,22 +15,15 @@
 
 #import <QuartzCore/QuartzCore.h>
 
-#include "album_art/HeroLayout.h"
-#include "album_art/SlideshowGate.h"
+#include "Bridge.h"
+#include "Services.h"
+#include "album_art/HeroGestures.h"
+#include "album_art/HeroLook.h"
+#include "album_art/HeroViewModel.h"
 
 #include <algorithm>
-#include <cmath>
 
 using namespace jl::album_art;
-namespace pal = jl::palette;
-
-static const NSTimeInterval kTrackFade = 0.30;
-static const NSTimeInterval kStepFade = 0.25;
-static const NSTimeInterval kSlideshowFade = 0.60;
-static const NSTimeInterval kArrowFade = 0.15;
-static const double kWheelStepInterval = 0.4;
-static const CGFloat kSwipeThreshold = 40.0;
-static const CGFloat kPlaceholderSymbolFraction = 0.36;
 
 static BOOL ReduceMotion(void) {
     return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
@@ -42,24 +35,6 @@ static BOOL IncreaseContrast(void) {
 
 static NSRect RectOf(const HeroRect &r) {
     return NSMakeRect(r.x, r.y, r.w, r.h);
-}
-
-static NSFontWeight WeightOf(HeroWeight w) {
-    switch (w) {
-        case HeroWeight::Regular: return NSFontWeightRegular;
-        case HeroWeight::Medium: return NSFontWeightMedium;
-        case HeroWeight::Semibold: return NSFontWeightSemibold;
-        case HeroWeight::Bold: return NSFontWeightBold;
-    }
-    return NSFontWeightRegular;
-}
-
-static NSFont *FontOf(const HeroFont &f) {
-    return [NSFont systemFontOfSize:f.size weight:WeightOf(f.weight)];
-}
-
-static NSColor *ColorOf(const jl::Rgba &c, CGFloat alpha = 1.0) {
-    return [NSColor colorWithSRGBRed:c.r green:c.g blue:c.b alpha:alpha];
 }
 
 #pragma mark - Data objects
@@ -83,10 +58,10 @@ static NSColor *ColorOf(const jl::Rgba &c, CGFloat alpha = 1.0) {
 @end
 
 @implementation AlbumArtHeroArt {
-    pal::Palette _palette;
+    jl::palette::Palette _palette;
 }
 
-- (instancetype)initWithPalette:(const pal::Palette &)palette
+- (instancetype)initWithPalette:(const jl::palette::Palette &)palette
                    backdropDark:(CGImageRef)dark
                   backdropLight:(CGImageRef)light {
     self = [super init];
@@ -98,7 +73,7 @@ static NSColor *ColorOf(const jl::Rgba &c, CGFloat alpha = 1.0) {
     return self;
 }
 
-- (const pal::Palette &)palette {
+- (const jl::palette::Palette &)palette {
     return _palette;
 }
 
@@ -132,8 +107,7 @@ static NSColor *ColorOf(const jl::Rgba &c, CGFloat alpha = 1.0) {
 
 @end
 
-// A 28 pt round button with a chevron. Black at 0.40, 0.55 while hovered or
-// pressed, the symbol white.
+// A round button with a chevron.
 @interface AlbumArtHeroArrowButton : NSButton
 @property (nonatomic) NSInteger direction;
 @property (nonatomic) BOOL hovered;
@@ -144,14 +118,14 @@ static NSColor *ColorOf(const jl::Rgba &c, CGFloat alpha = 1.0) {
 }
 
 - (instancetype)initWithDirection:(NSInteger)direction {
-    self = [super initWithFrame:NSMakeRect(0, 0, 28, 28)];
+    self = [super initWithFrame:NSMakeRect(0, 0, kHeroArrowSize, kHeroArrowSize)];
     if (self) {
         _direction = direction;
         self.bordered = NO;
         self.title = @"";
         self.buttonType = NSButtonTypeMomentaryChange;
         self.refusesFirstResponder = YES;
-        self.accessibilityLabel = direction < 0 ? @"Previous Image" : @"Next Image";
+        self.accessibilityLabel = jl::ns(direction < 0 ? kHeroPreviousName : kHeroNextName);
     }
     return self;
 }
@@ -160,7 +134,7 @@ static NSColor *ColorOf(const jl::Rgba &c, CGFloat alpha = 1.0) {
     static NSImage *left = nil, *right = nil;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:13
+        NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:kHeroChevronSize
                                                                                               weight:NSFontWeightSemibold];
         NSImage *(^tinted)(NSString *) = ^NSImage *(NSString *name) {
             NSImage *symbol = [[NSImage imageWithSystemSymbolName:name accessibilityDescription:nil]
@@ -206,7 +180,7 @@ static NSColor *ColorOf(const jl::Rgba &c, CGFloat alpha = 1.0) {
 - (void)drawRect:(NSRect)dirtyRect {
     const NSRect b = self.bounds;
     const BOOL active = self.hovered || self.cell.isHighlighted;
-    [[[NSColor blackColor] colorWithAlphaComponent:active ? 0.55 : 0.40] setFill];
+    [[[NSColor blackColor] colorWithAlphaComponent:active ? kHeroArrowLitOpacity : kHeroArrowOpacity] setFill];
     [[NSBezierPath bezierPathWithOvalInRect:b] fill];
     NSImage *chevron = [AlbumArtHeroArrowButton chevronForDirection:self.direction];
     if (chevron) {
@@ -218,7 +192,7 @@ static NSColor *ColorOf(const jl::Rgba &c, CGFloat alpha = 1.0) {
 
 @end
 
-// One dot: a 6 pt circle in a 14x14 target. The shown image's dot is nearly
+// One dot: a small circle in a larger target. The shown image's dot is nearly
 // opaque, the others faint.
 @interface AlbumArtHeroDotButton : NSButton
 @property (nonatomic) BOOL current;
@@ -243,7 +217,7 @@ static NSColor *ColorOf(const jl::Rgba &c, CGFloat alpha = 1.0) {
     const NSRect b = self.bounds;
     const CGFloat d = kHeroDotSize;
     const NSRect dot = NSMakeRect(NSMidX(b) - d / 2, NSMidY(b) - d / 2, d, d);
-    [[self.dotColor colorWithAlphaComponent:self.current ? 0.95 : 0.35] setFill];
+    [[self.dotColor colorWithAlphaComponent:self.current ? kHeroDotShownOpacity : kHeroDotOpacity] setFill];
     [[NSBezierPath bezierPathWithOvalInRect:dot] fill];
 }
 
@@ -252,9 +226,29 @@ static NSColor *ColorOf(const jl::Rgba &c, CGFloat alpha = 1.0) {
 #pragma mark - Hero view
 
 @interface AlbumArtHeroView ()
+- (HeroViewModel::Surroundings)surroundings;
 @end
 
+namespace {
+struct HeroClient final : HeroViewModel::Client {
+    __weak AlbumArtHeroView *view = nil;
+    HeroViewModel::Surroundings surroundings() const override {
+        AlbumArtHeroView *v = view;
+        return v ? [v surroundings] : HeroViewModel::Surroundings{};
+    }
+    void slideshowTick() override {
+        AlbumArtHeroView *v = view;  // it may go away inside
+        [v.delegate heroViewSlideshowTick];
+    }
+};
+}  // namespace
+
 @implementation AlbumArtHeroView {
+    HeroClient _client;
+    std::unique_ptr<HeroViewModel> _model;
+    std::shared_ptr<jl::TextMeasurer> _measurer;
+    HeroScrolling _scrolling;
+
     AlbumArtHeroBackgroundView *_background;
     CALayer *_baseLayer;
     CALayer *_backdropLayer;
@@ -273,28 +267,14 @@ static NSColor *ColorOf(const jl::Rgba &c, CGFloat alpha = 1.0) {
     AlbumArtHeroArrowButton *_nextButton;
     BOOL _arrowsShown;
 
-    HeroLayout _layout;
-
     AlbumArtHeroArt *_art;
     AlbumArtHeroImage *_cover;
-    BOOL _hasTrack;
-    NSString *_title, *_artist, *_album;
-    NSArray<NSString *> *_pageNames;
-    NSUInteger _currentPage;
 
     NSTrackingArea *_coverTracking;
-    BOOL _pointerOverCover;
     BOOL _reviewPointerOver;
-    BOOL _menuOpen;
-    NSTimer *_timer;
     __weak NSWindow *_observedWindow;
 
     int _symbolAppearance;  // -1 none yet, 0 light, 1 dark
-
-    CGFloat _scrollX, _scrollY;
-    BOOL _scrollStepped;
-    BOOL _scrollVertical;
-    NSTimeInterval _lastWheelStep;
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -314,7 +294,6 @@ static NSColor *ColorOf(const jl::Rgba &c, CGFloat alpha = 1.0) {
 }
 
 - (void)dealloc {
-    [_timer invalidate];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
 }
@@ -334,18 +313,15 @@ static NSColor *ColorOf(const jl::Rgba &c, CGFloat alpha = 1.0) {
 
 - (void)buildViews {
     self.wantsLayer = YES;
-    _footerIdle = YES;
-    _slideshowInterval = 10;
-    _pageNames = @[];
-    _title = @"";
-    _artist = @"";
-    _album = @"";
+    _client.view = self;
+    _model = std::make_unique<HeroViewModel>(jl::makeExecutor(), _client);
+    _measurer = jl::makeTextMeasurer();
     _dots = [NSMutableArray array];
     _symbolAppearance = -1;
 
     self.accessibilityElement = YES;
     self.accessibilityRole = NSAccessibilityGroupRole;
-    self.accessibilityLabel = @"Album Art";
+    self.accessibilityLabel = jl::ns(kHeroViewName);
 
     [self setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
     [self setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationVertical];
@@ -487,33 +463,17 @@ static NSColor *ColorOf(const jl::Rgba &c, CGFloat alpha = 1.0) {
     const BOOL contrast = IncreaseContrast();
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
-    if (_art) {
-        const pal::Scheme &s = dark ? _art.palette.dark : _art.palette.light;
-        NSColor *base = ColorOf(s.base);
-        _baseLayer.backgroundColor = base.CGColor;
-        _backdropLayer.contents = (__bridge id)(dark ? _art.backdropDark : _art.backdropLight);
-        _backdropLayer.hidden = NO;
-        _titleLabel.textColor = ColorOf(s.text);
-        NSColor *secondary = contrast ? ColorOf(s.text) : ColorOf(s.secondaryText);
-        _artistLabel.textColor = secondary;
-        _albumLabel.textColor = secondary;
-        for (AlbumArtHeroDotButton *dot in _dots) {
-            dot.dotColor = ColorOf(s.text);
-            [dot setNeedsDisplay:YES];
-        }
-    } else {
-        _baseLayer.backgroundColor =
-            self.inShellSlot ? CGColorGetConstantColor(kCGColorClear) : [self resolved:[NSColor controlBackgroundColor]];
-        _backdropLayer.contents = nil;
-        _backdropLayer.hidden = YES;
-        _titleLabel.textColor = _hasTrack ? [NSColor labelColor] : [NSColor secondaryLabelColor];
-        _artistLabel.textColor = [NSColor secondaryLabelColor];
-        _albumLabel.textColor = [NSColor secondaryLabelColor];
-    }
-    _shadowLayer.shadowOpacity = dark ? 0.45f : 0.22f;
-    const CGFloat hairlineAlpha = contrast ? 0.25 : 0.10;
-    _coverLayer.borderColor =
-        (dark ? [NSColor colorWithWhite:1 alpha:hairlineAlpha] : [NSColor colorWithWhite:0 alpha:hairlineAlpha]).CGColor;
+    const HeroColours colours = heroColours(_model->hasArt() ? &_art.palette : nullptr, _model->hasTrack(), self.inShellSlot, dark, contrast);
+    _baseLayer.backgroundColor =
+        colours.base ? jl::colour(*colours.base, self.effectiveAppearance).CGColor : CGColorGetConstantColor(kCGColorClear);
+    _backdropLayer.contents = _model->hasArt() ? (__bridge id)(dark ? _art.backdropDark : _art.backdropLight) : nil;
+    _backdropLayer.hidden = !_model->hasArt();
+    _titleLabel.textColor = jl::colour(colours.title, nil);
+    _artistLabel.textColor = jl::colour(colours.secondary, nil);
+    _albumLabel.textColor = jl::colour(colours.secondary, nil);
+    [self colourDots:colours];
+    _shadowLayer.shadowOpacity = (float)colours.shadow;
+    _coverLayer.borderColor = [NSColor colorWithWhite:dark ? 1 : 0 alpha:colours.hairline].CGColor;
     const CGFloat scale = self.window ? self.window.backingScaleFactor : 2.0;
     _coverLayer.borderWidth = 1.0 / scale;
     for (CALayer *layer in @[ _baseLayer, _backdropLayer, _shadowLayer, _coverLayer, _placeholderLayer, _symbolLayer ]) {
@@ -525,6 +485,14 @@ static NSColor *ColorOf(const jl::Rgba &c, CGFloat alpha = 1.0) {
         _symbolLayer.contents = (__bridge id)[self placeholderSymbolImage];
     }
     [CATransaction commit];
+}
+
+- (void)colourDots:(const HeroColours &)colours {
+    if (!colours.dots) return;
+    for (AlbumArtHeroDotButton *dot in _dots) {
+        dot.dotColor = jl::colour(*colours.dots, nil);
+        [dot setNeedsDisplay:YES];
+    }
 }
 
 - (void)viewDidChangeEffectiveAppearance {
@@ -549,31 +517,32 @@ static NSColor *ColorOf(const jl::Rgba &c, CGFloat alpha = 1.0) {
 
 #pragma mark Content
 
-static NSString *NonEmpty(NSString *s) {
-    return s.length > 0 ? s : @"";
+- (void)setTitle:(NSString *)title artist:(NSString *)artist album:(NSString *)album {
+    if (_model->setText({jl::str(title), jl::str(artist), jl::str(album)})) [self showText];
 }
 
-- (void)setTitle:(NSString *)title artist:(NSString *)artist album:(NSString *)album {
-    NSString *t = NonEmpty(title), *a = NonEmpty(artist), *b = NonEmpty(album);
-    if ([t isEqualToString:_title] && [a isEqualToString:_artist] && [b isEqualToString:_album]) return;
-    _title = t;
-    _artist = a;
-    _album = b;
-    _titleLabel.stringValue = t;
-    _artistLabel.stringValue = a;
-    _albumLabel.stringValue = b;
+- (void)showText {
+    const HeroText &text = _model->text();
+    _titleLabel.stringValue = jl::ns(text.title);
+    _artistLabel.stringValue = jl::ns(text.artist);
+    _albumLabel.stringValue = jl::ns(text.album);
     self.needsLayout = YES;
 }
 
 - (void)setPageNames:(NSArray<NSString *> *)names current:(NSUInteger)current {
-    _pageNames = [names copy] ?: @[];
-    _currentPage = current;
-    while (_dots.count > _pageNames.count) {
+    _model->setPages(jl::strs(names), current);
+    [self showPages];
+}
+
+- (void)showPages {
+    const std::vector<std::string> &names = _model->pages();
+    while (_dots.count > names.size()) {
         [_dots.lastObject removeFromSuperview];
         [_dots removeLastObject];
     }
-    while (_dots.count < _pageNames.count) {
-        AlbumArtHeroDotButton *dot = [[AlbumArtHeroDotButton alloc] initWithFrame:NSMakeRect(0, 0, 14, 14)];
+    while (_dots.count < names.size()) {
+        AlbumArtHeroDotButton *dot =
+            [[AlbumArtHeroDotButton alloc] initWithFrame:NSMakeRect(0, 0, kHeroDotPitch, kHeroDotRow)];
         dot.target = self;
         dot.action = @selector(dotClicked:);
         dot.tag = (NSInteger)_dots.count;
@@ -582,34 +551,33 @@ static NSString *NonEmpty(NSString *s) {
     }
     for (NSUInteger i = 0; i < _dots.count; i++) {
         AlbumArtHeroDotButton *dot = _dots[i];
-        dot.current = i == current;
-        dot.accessibilityLabel = _pageNames[i];
-        dot.accessibilityValue = i == current ? @"Shown" : nil;
-        if (_art) dot.dotColor = ColorOf(([self isDark] ? _art.palette.dark : _art.palette.light).text);
+        dot.current = i == _model->currentPage();
+        dot.accessibilityLabel = jl::ns(names[i]);
+        dot.accessibilityValue = dot.current ? jl::ns(kHeroDotShownValue) : nil;
         [dot setNeedsDisplay:YES];
     }
+    [self colourDots:heroColours(_model->hasArt() ? &_art.palette : nullptr, _model->hasTrack(), self.inShellSlot, [self isDark],
+                                 IncreaseContrast())];
     self.needsLayout = YES;
-    [self evaluateSlideshow];
 }
 
 - (BOOL)hasArt {
-    return _art != nil;
+    return _model->hasArt();
 }
 
 - (BOOL)showsTrack {
-    return _hasTrack;
+    return _model->hasTrack();
 }
 
 - (void)showArt:(AlbumArtHeroArt *)art cover:(AlbumArtHeroImage *)cover transition:(AlbumArtHeroTransition)transition {
-    _art = cover ? art : nil;
+    _art = art;
     _cover = cover;
-    _hasTrack = YES;
-    if (!_cover) _pageNames = @[];
+    _model->showArt(art != nil, cover ? std::optional<double>(cover.aspect) : std::nullopt);
     [self commitContentWithTransition:transition];
 }
 
 - (void)showCover:(AlbumArtHeroImage *)cover transition:(AlbumArtHeroTransition)transition {
-    if (!_art || !cover) return;
+    if (!cover || !_model->showCover(cover.aspect)) return;
     _cover = cover;
     [self commitContentWithTransition:transition];
 }
@@ -617,15 +585,14 @@ static NSString *NonEmpty(NSString *s) {
 - (void)showNoTrackWithTransition:(AlbumArtHeroTransition)transition {
     _art = nil;
     _cover = nil;
-    _hasTrack = NO;
-    _pageNames = @[];
-    [self setTitle:@"Not Playing" artist:nil album:nil];
+    _model->showNoTrack();
+    [self showText];
     [self commitContentWithTransition:transition];
 }
 
 // Content, colours and frames in one transaction, with the fade over it.
 - (void)commitContentWithTransition:(AlbumArtHeroTransition)transition {
-    if (_pageNames.count == 0) [self setPageNames:@[] current:0];
+    if (_model->pages().empty()) [self showPages];
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     _coverLayer.contents = _cover ? (__bridge id)_cover.image : nil;
@@ -636,29 +603,20 @@ static NSString *NonEmpty(NSString *s) {
     [self applyLayout];
     [self addTransition:transition];
     [CATransaction commit];
-    [self evaluateSlideshow];
 }
 
 - (void)addTransition:(AlbumArtHeroTransition)transition {
-    if (transition == AlbumArtHeroTransitionNone || ReduceMotion()) return;
+    const HeroFade wanted = heroFade(static_cast<HeroTransition>(transition), ReduceMotion());
+    if (wanted.seconds <= 0) return;
     CATransition *fade = [CATransition animation];
     fade.type = kCATransitionFade;
     fade.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-    switch (transition) {
-        case AlbumArtHeroTransitionTrack:
-            // The whole background, so the base colour and the shadow fade with
-            // the cover and the backdrop rather than snapping under them.
-            fade.duration = kTrackFade;
-            [_background.layer addAnimation:fade forKey:@"heroFade"];
-            break;
-        case AlbumArtHeroTransitionStep:
-        case AlbumArtHeroTransitionSlideshow:
-            fade.duration = transition == AlbumArtHeroTransitionStep ? kStepFade : kSlideshowFade;
-            [_coverLayer addAnimation:fade forKey:@"heroFade"];
-            [_shadowLayer addAnimation:[fade copy] forKey:@"heroFade"];
-            break;
-        case AlbumArtHeroTransitionNone:
-            break;
+    fade.duration = wanted.seconds;
+    if (wanted.everything) {
+        [_background.layer addAnimation:fade forKey:@"heroFade"];
+    } else {
+        [_coverLayer addAnimation:fade forKey:@"heroFade"];
+        [_shadowLayer addAnimation:[fade copy] forKey:@"heroFade"];
     }
 }
 
@@ -679,24 +637,7 @@ static NSString *NonEmpty(NSString *s) {
 
 - (void)applyLayout {
     const NSRect bounds = self.bounds;
-    HeroLayoutInput in;
-    in.width = NSWidth(bounds);
-    in.height = NSHeight(bounds);
-    in.imageAspect = _cover ? _cover.aspect : 1.0;
-    in.hasTitle = _title.length > 0;
-    in.hasArtist = _artist.length > 0;
-    in.hasAlbum = _album.length > 0;
-    in.pageCount = _art ? (int)std::max<NSUInteger>(1, _pageNames.count) : 1;
-    HeroLayout L = heroLayout(in);
-    if (L.sizeClass == HeroClass::Large && !L.title.empty() &&
-        (L.mode == HeroMode::Stacked || L.mode == HeroMode::SideBySide)) {
-        const CGFloat width = [_title sizeWithAttributes:@{NSFontAttributeName : FontOf(L.titleFont)}].width;
-        if (width > L.textWidth) {
-            in.titleLines = 2;
-            L = heroLayout(in);
-        }
-    }
-    _layout = L;
+    const HeroLayout &L = _model->layOut(NSWidth(bounds), NSHeight(bounds), *_measurer);
 
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
@@ -719,9 +660,7 @@ static NSString *NonEmpty(NSString *s) {
     _coverLayer.cornerRadius = L.coverRadius;
     _placeholderLayer.frame = cover;
     _placeholderLayer.cornerRadius = L.coverRadius;
-    const CGFloat symbol = std::round(std::min(cover.size.width, cover.size.height) * kPlaceholderSymbolFraction);
-    _symbolLayer.frame =
-        CGRectMake(std::round((cover.size.width - symbol) / 2), std::round((cover.size.height - symbol) / 2), symbol, symbol);
+    _symbolLayer.frame = RectOf(heroSymbolRect(L.cover));
     [CATransaction commit];
     [self noteFocusRingMaskChanged];  // the ring follows the cover
 
@@ -740,7 +679,7 @@ static NSString *NonEmpty(NSString *s) {
         const BOOL shown = !line.rect->empty() && !L.textHidden;
         label.hidden = !shown;
         if (!shown) continue;
-        label.font = FontOf(*line.font);
+        label.font = jl::font(heroFont(*line.font));
         label.alignment = align;
         if (line.lines > 1) {
             label.maximumNumberOfLines = line.lines;
@@ -755,7 +694,7 @@ static NSString *NonEmpty(NSString *s) {
         label.frame = RectOf(*line.rect);
     }
 
-    _dotsView.hidden = !L.showDots || !_art;
+    _dotsView.hidden = !L.showDots || !_model->hasArt();
     _dotsView.frame = RectOf(L.dots);
     for (NSUInteger i = 0; i < _dots.count; i++) {
         const HeroRect r = heroDotRect(L, (int)i);
@@ -773,7 +712,7 @@ static NSString *NonEmpty(NSString *s) {
 - (void)updateCoverTracking {
     if (_coverTracking) [self removeTrackingArea:_coverTracking];
     _coverTracking = nil;
-    const NSRect cover = RectOf(_layout.cover);
+    const NSRect cover = RectOf(_model->layout().cover);
     if (NSIsEmptyRect(cover)) {
         [self setPointerOver:NO];
         return;
@@ -806,20 +745,17 @@ static NSString *NonEmpty(NSString *s) {
 }
 
 - (void)setPointerOver:(BOOL)over {
-    if (_pointerOverCover == over) return;
-    _pointerOverCover = over;
-    [self updateArrowsAnimated:YES];
-    [self evaluateSlideshow];
+    if (_model->setPointerOverCover(over)) [self updateArrowsAnimated:YES];
 }
 
 - (void)setPointerOverCoverForReview:(BOOL)over {
     _reviewPointerOver = over;
-    _pointerOverCover = over;
+    _model->setPointerOverCover(over);
     [self updateArrowsAnimated:NO];
 }
 
 - (void)updateArrowsAnimated:(BOOL)animated {
-    const BOOL show = _art != nil && _layout.showArrows && _pointerOverCover;
+    const BOOL show = _model->arrowsShown();
     if (show == _arrowsShown && (show ? !_previousButton.hidden : _previousButton.hidden)) return;
     _arrowsShown = show;
     NSArray<NSButton *> *buttons = @[ _previousButton, _nextButton ];
@@ -836,7 +772,7 @@ static NSString *NonEmpty(NSString *s) {
     __weak AlbumArtHeroView *weakSelf = self;
     [NSAnimationContext
         runAnimationGroup:^(NSAnimationContext *context) {
-            context.duration = kArrowFade;
+            context.duration = kHeroArrowFade;
             for (NSButton *b in buttons) b.animator.alphaValue = show ? 1 : 0;
         }
         completionHandler:^{
@@ -884,22 +820,15 @@ static NSString *NonEmpty(NSString *s) {
 }
 
 // With keyboard focus (after Tab), the system focus ring goes around the
-// cover, or the placeholder, with the cover's rounded corners; the whole view
-// when the layout has no cover rect.
-- (NSRect)heroFocusRingRect {
-    const NSRect cover = RectOf(_layout.cover);
-    return NSIsEmptyRect(cover) ? NSInsetRect(self.bounds, 2, 2) : cover;
-}
-
+// cover, or the placeholder, with the cover's rounded corners.
 - (NSRect)focusRingMaskBounds {
-    return [self heroFocusRingRect];
+    return RectOf(heroFocusRing(_model->layout(), NSWidth(self.bounds), NSHeight(self.bounds)).rect);
 }
 
 - (void)drawFocusRingMask {
-    const NSRect ring = [self heroFocusRingRect];
-    if (NSIsEmptyRect(ring)) return;
-    const CGFloat radius = std::min<CGFloat>(_layout.coverRadius, std::min(NSWidth(ring), NSHeight(ring)) / 2);
-    [[NSBezierPath bezierPathWithRoundedRect:ring xRadius:radius yRadius:radius] fill];
+    const HeroRing ring = heroFocusRing(_model->layout(), NSWidth(self.bounds), NSHeight(self.bounds));
+    if (ring.rect.empty()) return;
+    [[NSBezierPath bezierPathWithRoundedRect:RectOf(ring.rect) xRadius:ring.radius yRadius:ring.radius] fill];
 }
 
 - (BOOL)acceptsFirstMouse:(NSEvent *)event {
@@ -920,79 +849,37 @@ static NSString *NonEmpty(NSString *s) {
 }
 
 - (void)menuWillOpen:(NSMenu *)menu {
-    _menuOpen = YES;
-    [self evaluateSlideshow];
+    _model->setMenuOpen(true);
 }
 
 - (void)menuDidClose:(NSMenu *)menu {
-    _menuOpen = NO;
-    [self evaluateSlideshow];
+    _model->setMenuOpen(false);
+}
+
+// NO: the event is for whoever is behind the view.
+- (BOOL)take:(HeroInput)input {
+    if (input.step != 0) [self.delegate heroViewStep:input.step];
+    return !input.passOn;
 }
 
 - (void)keyDown:(NSEvent *)event {
-    const NSEventModifierFlags mods = event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagOption |
-                                                            NSEventModifierFlagControl | NSEventModifierFlagShift);
-    NSString *chars = event.charactersIgnoringModifiers;
-    const unichar c = chars.length > 0 ? [chars characterAtIndex:0] : 0;
-    if (mods == 0 && c == NSLeftArrowFunctionKey) {
-        [self.delegate heroViewStep:-1];
-        return;
-    }
-    if (mods == 0 && c == NSRightArrowFunctionKey) {
-        [self.delegate heroViewStep:1];
-        return;
-    }
-    [super keyDown:event];
+    if (![self take:heroKey(jl::key(event))]) [super keyDown:event];
 }
 
-// Trackpad: one step per horizontal gesture once it has moved 40 pt and is
-// mostly sideways; momentum is ignored. A wheel steps at most every 0.4 s on
-// its horizontal axis. Vertical scrolling goes on to super.
 - (void)scrollWheel:(NSEvent *)event {
-    if (!event.hasPreciseScrollingDeltas) {
-        if (std::fabs(event.scrollingDeltaX) > std::fabs(event.scrollingDeltaY) && event.scrollingDeltaX != 0) {
-            if (event.timestamp - _lastWheelStep >= kWheelStepInterval) {
-                _lastWheelStep = event.timestamp;
-                [self.delegate heroViewStep:event.scrollingDeltaX < 0 ? 1 : -1];
-            }
-            return;
-        }
-        [super scrollWheel:event];
-        return;
-    }
-    if (event.momentumPhase != NSEventPhaseNone) {
-        if (_scrollVertical) [super scrollWheel:event];
-        return;
-    }
-    const NSEventPhase phase = event.phase;
-    if (phase & (NSEventPhaseBegan | NSEventPhaseMayBegin)) {
-        _scrollX = _scrollY = 0;
-        _scrollStepped = NO;
-        _scrollVertical = NO;
-    }
-    _scrollX += event.scrollingDeltaX;
-    _scrollY += event.scrollingDeltaY;
-    if (!_scrollStepped && std::fabs(_scrollY) > std::fabs(_scrollX) && std::fabs(_scrollY) > 2) _scrollVertical = YES;
-    if (_scrollVertical) {
-        [super scrollWheel:event];
-    } else if (!_scrollStepped && std::fabs(_scrollX) >= kSwipeThreshold && std::fabs(_scrollX) >= 1.5 * std::fabs(_scrollY)) {
-        _scrollStepped = YES;
-        [self.delegate heroViewStep:_scrollX < 0 ? 1 : -1];
-    }
-    if (phase & (NSEventPhaseEnded | NSEventPhaseCancelled)) {
-        _scrollX = _scrollY = 0;
-        _scrollStepped = NO;
-    }
+    HeroScroll scroll;
+    scroll.dx = event.scrollingDeltaX;
+    scroll.dy = event.scrollingDeltaY;
+    scroll.precise = event.hasPreciseScrollingDeltas;
+    scroll.momentum = event.momentumPhase != NSEventPhaseNone;
+    scroll.begins = (event.phase & (NSEventPhaseBegan | NSEventPhaseMayBegin)) != 0;
+    scroll.ends = (event.phase & (NSEventPhaseEnded | NSEventPhaseCancelled)) != 0;
+    scroll.seconds = event.timestamp;
+    if (![self take:_scrolling.scroll(scroll)]) [super scrollWheel:event];
 }
 
 - (void)swipeWithEvent:(NSEvent *)event {
-    if (event.deltaX > 0) {
-        [self.delegate heroViewStep:-1];
-    } else if (event.deltaX < 0) {
-        [self.delegate heroViewStep:1];
-    } else {
-        [super swipeWithEvent:event];
-    }
+    if (![self take:heroSwipe(event.deltaX)]) [super swipeWithEvent:event];
 }
 
 #pragma mark Visibility
@@ -1054,83 +941,62 @@ static NSString *NonEmpty(NSString *s) {
 
 #pragma mark Slideshow
 
-- (void)setSlideshowEnabled:(BOOL)slideshowEnabled {
-    _slideshowEnabled = slideshowEnabled;
-    [self evaluateSlideshow];
-}
-
-- (void)setSlideshowInterval:(NSTimeInterval)slideshowInterval {
-    if (_slideshowInterval == slideshowInterval) return;
-    _slideshowInterval = slideshowInterval;
-    [self restartSlideshow];
-}
-
-- (void)setFooterIdle:(BOOL)footerIdle {
-    _footerIdle = footerIdle;
-    [self evaluateSlideshow];
-}
-
-- (void)setExternalMenuOpen:(BOOL)externalMenuOpen {
-    _externalMenuOpen = externalMenuOpen;
-    [self evaluateSlideshow];
-}
-
-- (BOOL)slideshowGateOpen {
+- (HeroViewModel::Surroundings)surroundings {
     NSWindow *window = self.window;
-    SlideshowInputs in;
-    in.enabled = self.slideshowEnabled;
-    in.imageCount = _art ? _pageNames.count : 0;
-    in.inWindow = window != nil;
-    in.hidden = self.hiddenOrHasHiddenAncestor;
-    in.windowVisible = window && (window.occlusionState & NSWindowOcclusionStateVisible);
-    in.pointerOverCover = _pointerOverCover;
-    in.footerIdle = self.footerIdle;
-    in.menuOpen = _menuOpen || self.externalMenuOpen;
-    in.sheetAttached = window.attachedSheet != nil;
-    return slideshowShouldRun(in);
+    HeroViewModel::Surroundings around;
+    around.inWindow = window != nil;
+    around.hidden = self.hiddenOrHasHiddenAncestor;
+    around.windowVisible = window && (window.occlusionState & NSWindowOcclusionStateVisible);
+    around.sheetAttached = window.attachedSheet != nil;
+    return around;
 }
 
 - (void)evaluateSlideshow {
-    const BOOL run = [self slideshowGateOpen];
-    if (run && !_timer) {
-        [self startTimer];
-    } else if (!run && _timer) {
-        [_timer invalidate];
-        _timer = nil;
-    }
+    _model->evaluateSlideshow();
 }
 
-- (void)startTimer {
-    const NSTimeInterval interval = std::max<NSTimeInterval>(1.0, self.slideshowInterval);
-    __weak AlbumArtHeroView *weakSelf = self;
-    _timer = [NSTimer timerWithTimeInterval:interval
-                                    repeats:YES
-                                      block:^(NSTimer *timer) {
-                                          AlbumArtHeroView *strongSelf = weakSelf;
-                                          if (!strongSelf) {
-                                              [timer invalidate];
-                                              return;
-                                          }
-                                          if (![strongSelf slideshowGateOpen]) {
-                                              [strongSelf evaluateSlideshow];
-                                              return;
-                                          }
-                                          [strongSelf.delegate heroViewSlideshowTick];
-                                      }];
-    _timer.tolerance = interval * 0.1;
-    [[NSRunLoop mainRunLoop] addTimer:_timer forMode:NSRunLoopCommonModes];
+- (BOOL)slideshowEnabled {
+    return _model->slideshowOn();
+}
+
+- (void)setSlideshowEnabled:(BOOL)slideshowEnabled {
+    _model->setSlideshowOn(slideshowEnabled);
+}
+
+- (NSTimeInterval)slideshowInterval {
+    return _model->slideshowInterval();
+}
+
+- (void)setSlideshowInterval:(NSTimeInterval)slideshowInterval {
+    _model->setSlideshowInterval(slideshowInterval);
+}
+
+- (BOOL)footerIdle {
+    return _model->footerIdle();
+}
+
+- (void)setFooterIdle:(BOOL)footerIdle {
+    _model->setFooterIdle(footerIdle);
+}
+
+- (BOOL)externalMenuOpen {
+    return _model->otherMenuOpen();
+}
+
+- (void)setExternalMenuOpen:(BOOL)externalMenuOpen {
+    _model->setOtherMenuOpen(externalMenuOpen);
+}
+
+- (BOOL)slideshowGateOpen {
+    return _model->slideshowMayRun();
 }
 
 - (void)restartSlideshow {
-    [_timer invalidate];
-    _timer = nil;
-    [self evaluateSlideshow];
+    _model->restartSlideshow();
 }
 
 - (void)stopSlideshow {
-    [_timer invalidate];
-    _timer = nil;
-    _slideshowEnabled = NO;
+    _model->stopSlideshow();
 }
 
 @end

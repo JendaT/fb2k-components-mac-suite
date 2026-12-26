@@ -1,7 +1,8 @@
 #include "biography/StatusLayout.h"
+#include <algorithm>
 JL_COMPONENT_BEGIN(biography)
 namespace {
-constexpr double kPictureGap = 12, kErrorGap = 8, kErrorTextShare = 0.85;
+constexpr double kPictureGap = 12, kButtonGap = 8, kMessageMargin = 12;
 }
 
 std::vector<Rect> centredStack(Size area, std::span<const Size> items, double gap) {
@@ -20,19 +21,17 @@ std::vector<Rect> centredStack(Size area, std::span<const Size> items, double ga
     return out;
 }
 
+double messageWidth(double width) { return std::max(0.0, width - 2 * kMessageMargin); }
+
 PictureAndText pictureAndText(Size area, double pictureSide, Size text) {
     const Size items[] = {{pictureSide, pictureSide}, text};
     const auto rects = centredStack(area, items, kPictureGap);
     return {rects[0], rects[1]};
 }
 
-double errorTextWidth(double width) { return width * kErrorTextShare; }
-
-ErrorLayout errorLayout(Size area, Size title, std::optional<Size> detail, Size button) {
-    std::vector<Size> items = {title};
-    if (detail) items.push_back(*detail);
-    items.push_back(button);
-    const auto rects = centredStack(area, items, kErrorGap);
-    return {rects.front(), detail ? std::optional(rects[1]) : std::nullopt, rects.back()};
+TextAndButton textAndButton(Size area, Size text, Size button) {
+    const Size items[] = {text, button};
+    const auto rects = centredStack(area, items, kButtonGap);
+    return {rects[0], rects[1]};
 }
 JL_COMPONENT_END

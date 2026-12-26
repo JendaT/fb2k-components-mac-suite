@@ -9,6 +9,8 @@
 
 #include "IntakeProcess.h"
 
+#include "intake/IntakeProcessFiles.h"
+
 #import <Foundation/Foundation.h>
 
 #include <atomic>
@@ -49,32 +51,6 @@ bool leaderHasExited(pid_t pid) {
     return waitid(P_PID, (id_t)pid, &info, WEXITED | WNOHANG | WNOWAIT) == 0 && info.si_pid == pid;
 }
 
-// Reads a run of 1 to 18 decimal digits at `s` and advances past it.
-bool readDigits(const char *&s, long long &value) {
-    const char *start = s;
-    value = 0;
-    while (*s >= '0' && *s <= '9') {
-        if (s - start >= 18) return false;
-        value = value * 10 + (*s - '0');
-        s++;
-    }
-    return s > start;
-}
-
-// The pid in an output file name "intake-<pid>-<seq>-<ms>.out" or ".err",
-// or 0 when `name` is not one.
-pid_t outputFileOwner(const char *name) {
-    static const char prefix[] = "intake-";
-    if (strncmp(name, prefix, sizeof prefix - 1) != 0) return 0;
-    const char *s = name + sizeof prefix - 1;
-    long long pid = 0, seq = 0, ms = 0;
-    if (!readDigits(s, pid) || *s++ != '-') return 0;
-    if (!readDigits(s, seq) || *s++ != '-') return 0;
-    if (!readDigits(s, ms)) return 0;
-    if (strcmp(s, ".out") != 0 && strcmp(s, ".err") != 0) return 0;
-    return pid > 0 && pid <= INT32_MAX ? (pid_t)pid : 0;
-}
-
 // Deletes the output files in `dir` whose creating process no longer
 // exists. A call that outlived foobar2000, or was still abandoned at quit,
 // is never reaped by the process that named its files, so nothing else
@@ -88,7 +64,7 @@ void sweepStaleOutputFiles(const std::string &dir) {
     std::string base = dir;
     if (base.back() != '/') base += '/';
     while (struct dirent *entry = readdir(d)) {
-        pid_t owner = outputFileOwner(entry->d_name);
+        const pid_t owner = static_cast<pid_t>(outputFileOwner(entry->d_name));
         if (owner <= 0 || owner == self) continue;
         if (::kill(owner, 0) == 0 || errno != ESRCH) continue; // alive (EPERM: someone else's)
         std::string path = base + entry->d_name;
@@ -194,12 +170,6 @@ bool hasNul(const std::string &s) {
     return s.find('\0') != std::string::npos;
 }
 
-// A plain file name for a caller-named output file: no '/', not "." or
-// "..", no NUL, not empty.
-bool isPlainFileName(const std::string &name) {
-    return !name.empty() && name != "." && name != ".." && name.find('/') == std::string::npos && !hasNul(name);
-}
-
 void unlinkIfSet(const std::string &path) {
     if (!path.empty()) ::unlink(path.c_str());
 }
@@ -281,6 +251,7 @@ using Impl = ProcessRunner::Impl;
 void Impl::failSpawn(ProcPtr p, const char *stage, int err) {
     p->onSpawn = nullptr;  // nothing was spawned: no report
     p->result.spawnErrno = err;
+    p->result.spawnErrorText = strerror(err);
     p->result.spawnStage = stage;
     p->reaped = true; // nothing to reap
     deliver(p, ProcessEnd::SpawnFailed);
@@ -342,19 +313,14 @@ void Impl::spawn(ProcPtr p) {
                            std::chrono::system_clock::now().time_since_epoch()).count();
         std::string dir = spec.outputDirectory;
         if (dir.back() != '/') dir += '/';
-        std::string base = dir + "intake-" + std::to_string(getpid()) + "-" + std::to_string(++g_outputFileSeq) +
-                           "-" + std::to_string(ms);
-        const bool outCallerNamed = !spec.stdoutFileName.empty();
-        const bool errToNull = spec.stderrToDevNull;
-        const bool errCallerNamed = !errToNull && !spec.stderrFileName.empty();
-        if ((outCallerNamed && !isPlainFileName(spec.stdoutFileName)) ||
-            (errCallerNamed && !isPlainFileName(spec.stderrFileName)) ||
-            (outCallerNamed && errCallerNamed && spec.stdoutFileName == spec.stderrFileName)) {
+        OutputFileNames names;
+        if (!outputFileNames(spec, getpid(), ++g_outputFileSeq, ms, names)) {
             failSpawn(p, "output file", EINVAL);
             return;
         }
-        std::string outPath = outCallerNamed ? dir + spec.stdoutFileName : base + ".out";
-        std::string errPath = errToNull ? std::string() : errCallerNamed ? dir + spec.stderrFileName : base + ".err";
+        const bool errToNull = spec.stderrToDevNull;
+        const std::string outPath = dir + names.out;
+        const std::string errPath = errToNull ? std::string() : dir + names.err;
         // O_EXCL: a name that exists is never reused, and never unlinked here.
         childOut = ::open(outPath.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
         if (childOut < 0) {
@@ -389,8 +355,8 @@ void Impl::spawn(ProcPtr p) {
         }
         p->outPath = outPath;
         p->errPath = errPath;
-        p->outCallerNamed = outCallerNamed;
-        p->errCallerNamed = errCallerNamed;
+        p->outCallerNamed = !spec.stdoutFileName.empty();
+        p->errCallerNamed = !errToNull && !spec.stderrFileName.empty();
     } else {
         int outPipe[2] = {-1, -1}, errPipe[2] = {-1, -1};
         bool ok = ::pipe(outPipe) == 0;

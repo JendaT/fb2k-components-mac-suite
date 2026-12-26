@@ -1,0 +1,410 @@
+title Waveform Seekbar
+== two columns
+page 660 x 1556
+  NSBox 20 1414 620 122 
+  NSBox 338 975 302 326 
+  NSBox 338 52 302 907 
+  NSBox 20 1082 302 316 
+  NSBox 20 904 302 162 
+  NSBox 20 52 302 836 
+  text 20 20 400 20 "Waveform Seekbar" size 15
+  NSButtonoff  size 13 tip "Component details"
+  text 34 66 70 14 "APPEARANCE" size 13
+  text 34 90 274 17 "Category" size 13
+  NSPopUpButton 32 111 278 26 "Classic" [Classic] [Light] [Signal] [Matter] [Structure] [Arcade] [Craft] [Cosmos] size 13
+  text 34 141 274 28 "The seekbar's own styles. The other categories are animated designs drawn by the GPU." size 11 second
+  text 34 181 274 17 "Style" size 13
+  NSPopUpButton 32 202 278 26 "Simple — Two-tone" [Layered — peak + loudness (dBFS)] [Simple — Two-tone] [Simple — Glow] [Simple — Heat] [Classic — Solid] [Classic — Heat map] [Classic — Rainbow] size 13
+  text 34 232 274 28 "Split L/R lanes, linear peak at 50 % with an RMS core." size 11 second
+  text 34 272 274 17 "Body tint" size 13
+  NSPopUpButton 32 293 278 26 "Off" grey [Off] [Subtle] [Strong] size 13
+  text 34 323 274 28 "Layered: the body darker where bass dominates, lighter where highs do." size 11 second
+  text 34 363 274 17 "Gradient bands" size 13
+  NSPopUpButton 32 384 278 26 "8" grey [None (flat)] [2] [4] [8] [12] [16] [24] [32] size 13
+  text 34 414 274 28 "Classic Solid: steps from the centre out; more steps fade more smoothly." size 11 second
+  text 34 454 274 17 "Channels" size 13
+  NSPopUpButton 32 475 278 26 "Stereo (L / R)" [Stereo (L / R)] [Mono (mixed)] [Split (L up, R down)] size 13
+  text 34 505 274 42 "Left and right apart, both mixed into one waveform, or left above and right below one centre line, each at twice the height." size 11 second
+  text 34 559 274 17 "Colours" size 13
+  NSPopUpButton 32 580 278 26 "P4 white" [Custom] [P31 green] [P3 amber] [P4 white] [P7 blue] [Default (Blue)] [Classic (Green)] [Nord] [Dracula] [Gruvbox] [Solarized] [Tokyo Night] [Catppuccin] [Monokai] [Sunset] size 13
+  text 34 614 70 15 "Light mode" size 11
+  NSColorWell 106 610 36 22 FF3C434B
+  text 146 614 70 15 "Wave" size 11
+  NSColorWell 188 610 36 22 FFF4F5F6
+  text 228 614 70 15 "Background" size 11
+  text 34 642 70 15 "Dark mode" size 11
+  NSColorWell 106 638 36 22 FFE6EDF2
+  text 146 642 70 15 "Wave" size 11
+  NSColorWell 188 638 36 22 FF0F1113
+  text 228 642 70 15 "Background" size 11
+  text 34 671 70 15 "Use" size 11
+  NSPopUpButton 104 666 206 26 "System" [System] [Light mode] [Dark mode] size 13
+  text 34 696 274 42 "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." size 11 second
+  NSButton 34 750 274 18 off Glass background size 13
+  text 54 771 254 28 "Translucent blur behind the waveform instead of the background colour." size 11 second
+  NSButton 34 811 274 18 on Locked size follows the screen size 13
+  text 54 832 254 42 "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." size 11 second
+  text 34 918 42 14 "SCALES" size 13
+  NSButton 34 942 274 18 off Time ruler below the waveform size 13
+  text 54 963 254 28 "Ticks and m:ss labels; off gives the waveform full height." size 11 second
+  NSButton 34 1003 274 18 on Level scale on the right size 13
+  text 54 1024 254 28 "dB labels in a gutter; off gives the waveform full width." size 11 second
+  text 34 1096 28 14 "ZOOM" size 13
+  NSButton 34 1120 274 18 on Zoom with pinch and scroll size 13
+  text 54 1141 254 28 "Over the waveform: pinch or scroll vertically to zoom, horizontally to pan." size 11 second
+  NSButton 54 1181 254 18 off Fine detail for deep zoom size 13
+  text 74 1202 234 84 "Keeps 7-8x finer detail per track (more for long mixes), so zoom goes that much deeper. About 1 MB of cache per track, up to 5 MB for long mixes; tracks analysed before are analysed again when played (streams download once more)." size 11 second
+  NSPopUpButton 52 1298 258 26 "Don't follow the cursor" [Don't follow the cursor] [Follow the cursor] [Keep the cursor centred] size 13
+  text 54 1328 254 56 "Zoomed in. Follow: once the cursor is in view the waveform moves under it, and panning sets where it stays. Centred: the cursor stays in the middle, with space beyond the track's ends." size 11 second
+  text 352 66 56 14 "OVERLAYS" size 13
+  text 352 90 274 17 "Text size" size 13
+  NSPopUpButton 350 111 278 26 "Large (14 pt)" [Small (10 pt)] [Medium (12 pt)] [Large (14 pt)] [Extra large (16 pt)] size 13
+  text 352 141 274 28 "Readout, summary, cursor time and the scales' labels." size 11 second
+  text 352 181 274 17 "Controls on hover" size 13
+  NSPopUpButton 350 202 278 26 "No controls" [No controls] [Mixer: beat jumps and loops] [Analytics: loudness and readout] size 13
+  text 352 232 274 42 "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." size 11 second
+  text 372 286 170 15 "Output buffer with the mixer" size 11
+  NSPopUpButton 542 282 84 24 "100 ms" [Unchanged] [50 ms] [100 ms] [150 ms] [200 ms] size 11
+  text 372 310 254 56 "foobar2000's output buffer delays every loop and jump change. While the mixer is on it is set to this; yours comes back after (playback restarts once)." size 11 second
+  NSButton 352 378 274 18 on Readout on hover size 13
+  text 372 399 254 28 "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." size 11 second
+  NSPopUpButton 370 431 258 26 "Follows the mouse" [Follows the mouse] [Top right] [Bottom right, above the summary] size 13
+  NSButton 352 469 274 18 off Elapsed time on the cursor size 13
+  text 372 490 254 14 "m:ss chip beside the playback cursor." size 11 second
+  text 352 516 274 17 "Loudness summary" size 13
+  NSPopUpButton 350 537 278 26 "On hover" [Off] [On hover] [Always] size 13
+  text 352 567 274 28 "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." size 11 second
+  NSButton 352 607 274 18 on Clip markers size 13
+  text 372 628 254 42 "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." size 11 second
+  text 372 677 70 15 "Brightness" size 11
+  text 586 677 40 15 "67%" size 11 second right
+  NSSlider 444 674 136 20 67 of 20 to 100 small
+  NSButton 352 710 274 18 off Phrase markers size 13
+  text 372 731 254 56 "A line every 16 or 32 beats, coloured by how well the music stays on one beat grid: amber drifting, red broken, dashed without a beat. Grids come from BPM Analyzer." size 11 second
+  NSPopUpButton 370 791 258 26 "Every 32 beats" grey [Every 32 beats] [Every 16 beats] size 13
+  NSButton 372 821 254 18 on grey Colour grid breaks size 13
+  text 392 842 234 14 "Off draws every marker in the guide colour." size 11 second
+  NSButton 372 868 254 18 on Follow tempo changes size 13
+  text 392 889 234 56 "Where a new grid begins (a tempo change, an edit), the markers move to it and count phrases from there. Off keeps them on the track's main grid." size 11 second
+  text 352 989 77 14 "PLAYED PART" size 13
+  NSButton 352 1013 274 18 on Shade played portion size 13
+  text 372 1034 254 28 "Dim the part already played with the background colour." size 11 second
+  text 352 1074 274 17 "Dimming" size 13
+  text 566 1074 60 17 "25%" size 13 second right
+  NSSlider 352 1095 274 22 25 of 0 to 100
+  text 352 1133 274 17 "Cursor effect" size 13
+  NSPopUpButton 350 1154 278 26 "None" [None] [Gradient] [Glow] [Scanline] [Pulse] [Shimmer] [Particles (experimental)] [Firewall (experimental)] [Earthcrusher (experimental)] size 13
+  text 352 1184 274 28 "How the dimming meets the cursor; all but None and Gradient animate." size 11 second
+  NSButton 352 1224 274 18 off grey Sync animations to track BPM size 13
+  text 372 1245 254 42 "Animated effects pulse on the beat with a beat grid from BPM Analyzer, else at the tempo of the track's BPM tag." size 11 second
+  text 34 1428 35 14 "CACHE" size 13
+  text 34 1456 52 15 "Max size" size 11
+  text 88 1452 64 22 "2048" size 13 number 1 to 10000 with parts
+  text 156 1456 24 15 "MB" size 11
+  text 194 1456 52 15 "Keep for" size 11
+  text 248 1452 54 22 "180" size 13 number 1 to 3650 with parts
+  text 306 1456 34 15 "days" size 11
+  NSButton 529 1449 97 32 off Clear Cache size 13
+  NSButton 368 1449 153 32 off Clear Missing Files size 13
+  text 34 1480 592 14 "Cache: 0 KB, 0 tracks" size 11 second
+  text 34 1494 592 28 "Analysis results per track; cleared tracks are analysed again when played. Clear Missing Files removes only tracks whose files were deleted or moved." size 11 second
+977 points: 660 wide
+== three columns
+page 978 x 1103
+  NSBox 20 975 938 108 
+  NSBox 656 572 302 316 
+  NSBox 656 394 302 162 
+  NSBox 656 52 302 326 
+  NSBox 338 52 302 907 
+  NSBox 20 52 302 836 
+  text 20 20 400 20 "Waveform Seekbar" size 15
+  NSButtonoff  size 13 tip "Component details"
+  text 34 66 70 14 "APPEARANCE" size 13
+  text 34 90 274 17 "Category" size 13
+  NSPopUpButton 32 111 278 26 "Classic" [Classic] [Light] [Signal] [Matter] [Structure] [Arcade] [Craft] [Cosmos] size 13
+  text 34 141 274 28 "The seekbar's own styles. The other categories are animated designs drawn by the GPU." size 11 second
+  text 34 181 274 17 "Style" size 13
+  NSPopUpButton 32 202 278 26 "Simple — Two-tone" [Layered — peak + loudness (dBFS)] [Simple — Two-tone] [Simple — Glow] [Simple — Heat] [Classic — Solid] [Classic — Heat map] [Classic — Rainbow] size 13
+  text 34 232 274 28 "Split L/R lanes, linear peak at 50 % with an RMS core." size 11 second
+  text 34 272 274 17 "Body tint" size 13
+  NSPopUpButton 32 293 278 26 "Off" grey [Off] [Subtle] [Strong] size 13
+  text 34 323 274 28 "Layered: the body darker where bass dominates, lighter where highs do." size 11 second
+  text 34 363 274 17 "Gradient bands" size 13
+  NSPopUpButton 32 384 278 26 "8" grey [None (flat)] [2] [4] [8] [12] [16] [24] [32] size 13
+  text 34 414 274 28 "Classic Solid: steps from the centre out; more steps fade more smoothly." size 11 second
+  text 34 454 274 17 "Channels" size 13
+  NSPopUpButton 32 475 278 26 "Stereo (L / R)" [Stereo (L / R)] [Mono (mixed)] [Split (L up, R down)] size 13
+  text 34 505 274 42 "Left and right apart, both mixed into one waveform, or left above and right below one centre line, each at twice the height." size 11 second
+  text 34 559 274 17 "Colours" size 13
+  NSPopUpButton 32 580 278 26 "P4 white" [Custom] [P31 green] [P3 amber] [P4 white] [P7 blue] [Default (Blue)] [Classic (Green)] [Nord] [Dracula] [Gruvbox] [Solarized] [Tokyo Night] [Catppuccin] [Monokai] [Sunset] size 13
+  text 34 614 70 15 "Light mode" size 11
+  NSColorWell 106 610 36 22 FF3C434B
+  text 146 614 70 15 "Wave" size 11
+  NSColorWell 188 610 36 22 FFF4F5F6
+  text 228 614 70 15 "Background" size 11
+  text 34 642 70 15 "Dark mode" size 11
+  NSColorWell 106 638 36 22 FFE6EDF2
+  text 146 642 70 15 "Wave" size 11
+  NSColorWell 188 638 36 22 FF0F1113
+  text 228 642 70 15 "Background" size 11
+  text 34 671 70 15 "Use" size 11
+  NSPopUpButton 104 666 206 26 "System" [System] [Light mode] [Dark mode] size 13
+  text 34 696 274 42 "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." size 11 second
+  NSButton 34 750 274 18 off Glass background size 13
+  text 54 771 254 28 "Translucent blur behind the waveform instead of the background colour." size 11 second
+  NSButton 34 811 274 18 on Locked size follows the screen size 13
+  text 54 832 254 42 "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." size 11 second
+  text 352 66 56 14 "OVERLAYS" size 13
+  text 352 90 274 17 "Text size" size 13
+  NSPopUpButton 350 111 278 26 "Large (14 pt)" [Small (10 pt)] [Medium (12 pt)] [Large (14 pt)] [Extra large (16 pt)] size 13
+  text 352 141 274 28 "Readout, summary, cursor time and the scales' labels." size 11 second
+  text 352 181 274 17 "Controls on hover" size 13
+  NSPopUpButton 350 202 278 26 "No controls" [No controls] [Mixer: beat jumps and loops] [Analytics: loudness and readout] size 13
+  text 352 232 274 42 "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." size 11 second
+  text 372 286 170 15 "Output buffer with the mixer" size 11
+  NSPopUpButton 542 282 84 24 "100 ms" [Unchanged] [50 ms] [100 ms] [150 ms] [200 ms] size 11
+  text 372 310 254 56 "foobar2000's output buffer delays every loop and jump change. While the mixer is on it is set to this; yours comes back after (playback restarts once)." size 11 second
+  NSButton 352 378 274 18 on Readout on hover size 13
+  text 372 399 254 28 "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." size 11 second
+  NSPopUpButton 370 431 258 26 "Follows the mouse" [Follows the mouse] [Top right] [Bottom right, above the summary] size 13
+  NSButton 352 469 274 18 off Elapsed time on the cursor size 13
+  text 372 490 254 14 "m:ss chip beside the playback cursor." size 11 second
+  text 352 516 274 17 "Loudness summary" size 13
+  NSPopUpButton 350 537 278 26 "On hover" [Off] [On hover] [Always] size 13
+  text 352 567 274 28 "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." size 11 second
+  NSButton 352 607 274 18 on Clip markers size 13
+  text 372 628 254 42 "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." size 11 second
+  text 372 677 70 15 "Brightness" size 11
+  text 586 677 40 15 "67%" size 11 second right
+  NSSlider 444 674 136 20 67 of 20 to 100 small
+  NSButton 352 710 274 18 off Phrase markers size 13
+  text 372 731 254 56 "A line every 16 or 32 beats, coloured by how well the music stays on one beat grid: amber drifting, red broken, dashed without a beat. Grids come from BPM Analyzer." size 11 second
+  NSPopUpButton 370 791 258 26 "Every 32 beats" grey [Every 32 beats] [Every 16 beats] size 13
+  NSButton 372 821 254 18 on grey Colour grid breaks size 13
+  text 392 842 234 14 "Off draws every marker in the guide colour." size 11 second
+  NSButton 372 868 254 18 on Follow tempo changes size 13
+  text 392 889 234 56 "Where a new grid begins (a tempo change, an edit), the markers move to it and count phrases from there. Off keeps them on the track's main grid." size 11 second
+  text 670 66 77 14 "PLAYED PART" size 13
+  NSButton 670 90 274 18 on Shade played portion size 13
+  text 690 111 254 28 "Dim the part already played with the background colour." size 11 second
+  text 670 151 274 17 "Dimming" size 13
+  text 884 151 60 17 "25%" size 13 second right
+  NSSlider 670 172 274 22 25 of 0 to 100
+  text 670 210 274 17 "Cursor effect" size 13
+  NSPopUpButton 668 231 278 26 "None" [None] [Gradient] [Glow] [Scanline] [Pulse] [Shimmer] [Particles (experimental)] [Firewall (experimental)] [Earthcrusher (experimental)] size 13
+  text 670 261 274 28 "How the dimming meets the cursor; all but None and Gradient animate." size 11 second
+  NSButton 670 301 274 18 off grey Sync animations to track BPM size 13
+  text 690 322 254 42 "Animated effects pulse on the beat with a beat grid from BPM Analyzer, else at the tempo of the track's BPM tag." size 11 second
+  text 670 408 42 14 "SCALES" size 13
+  NSButton 670 432 274 18 off Time ruler below the waveform size 13
+  text 690 453 254 28 "Ticks and m:ss labels; off gives the waveform full height." size 11 second
+  NSButton 670 493 274 18 on Level scale on the right size 13
+  text 690 514 254 28 "dB labels in a gutter; off gives the waveform full width." size 11 second
+  text 670 586 28 14 "ZOOM" size 13
+  NSButton 670 610 274 18 on Zoom with pinch and scroll size 13
+  text 690 631 254 28 "Over the waveform: pinch or scroll vertically to zoom, horizontally to pan." size 11 second
+  NSButton 690 671 254 18 off Fine detail for deep zoom size 13
+  text 710 692 234 84 "Keeps 7-8x finer detail per track (more for long mixes), so zoom goes that much deeper. About 1 MB of cache per track, up to 5 MB for long mixes; tracks analysed before are analysed again when played (streams download once more)." size 11 second
+  NSPopUpButton 688 788 258 26 "Don't follow the cursor" [Don't follow the cursor] [Follow the cursor] [Keep the cursor centred] size 13
+  text 690 818 254 56 "Zoomed in. Follow: once the cursor is in view the waveform moves under it, and panning sets where it stays. Centred: the cursor stays in the middle, with space beyond the track's ends." size 11 second
+  text 34 989 35 14 "CACHE" size 13
+  text 34 1017 52 15 "Max size" size 11
+  text 88 1013 64 22 "2048" size 13 number 1 to 10000 with parts
+  text 156 1017 24 15 "MB" size 11
+  text 194 1017 52 15 "Keep for" size 11
+  text 248 1013 54 22 "180" size 13 number 1 to 3650 with parts
+  text 306 1017 34 15 "days" size 11
+  NSButton 847 1010 97 32 off Clear Cache size 13
+  NSButton 686 1010 153 32 off Clear Missing Files size 13
+  text 34 1041 910 14 "Cache: 0 KB, 0 tracks" size 11 second
+  text 34 1055 910 14 "Analysis results per track; cleared tracks are analysed again when played. Clear Missing Files removes only tracks whose files were deleted or moved." size 11 second
+700 points: 660 wide
+== stored settings
+state 0: "Waveform Seekbar" off "APPEARANCE" "Category" "Classic" "The seekbar's own styles. The other categories are animated designs drawn by the GPU." "Style" "Layered — peak + loudness (dBFS)" "Peak envelope around a loudness body tinted by the music's spectral balance, on a dBFS axis." "Body tint" "Strong" "Layered: the body darker where bass dominates, lighter where highs do." "Gradient bands" "32" grey "Classic Solid: steps from the centre out; more steps fade more smoothly." "Channels" "Split (L up, R down)" "Left and right apart, both mixed into one waveform, or left above and right below one centre line, each at twice the height." "Colours" "Nord" "Light mode" FF5E81AC "Wave" FFECEFF4 "Background" "Dark mode" FF88C0D0 "Wave" FF2E3440 "Background" "Use" "Dark mode" "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." on "Translucent blur behind the waveform instead of the background colour." off "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." "SCALES" on "Ticks and m:ss labels; off gives the waveform full height." off "dB labels in a gutter; off gives the waveform full width." "ZOOM" off "Over the waveform: pinch or scroll vertically to zoom, horizontally to pan." on grey "Keep the cursor centred" grey "OVERLAYS" "Text size" "Small (10 pt)" "Readout, summary, cursor time and the scales' labels." "Controls on hover" "Mixer: beat jumps and loops" "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." "Output buffer with the mixer" "Unchanged" off "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." "Bottom right, above the summary" grey on "m:ss chip beside the playback cursor." "Loudness summary" "Off" "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." off "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." "Brightness" "35%" 35 grey on "Every 16 beats" off "Off draws every marker in the guide colour." off "PLAYED PART" off "Dim the part already played with the background colour." "Dimming" "80%" 80 grey "Cursor effect" "Pulse" grey "How the dimming meets the cursor; all but None and Gradient animate." on grey "Animated effects pulse on the beat with a beat grid from BPM Analyzer, else at the tempo of the track's BPM tag." "CACHE" "Max size" "512" "MB" "Keep for" "30" "days" off off "Cache: 0 KB, 0 tracks"
+state 1: "Waveform Seekbar" off "APPEARANCE" "Category" "Classic" "The seekbar's own styles. The other categories are animated designs drawn by the GPU." "Style" "Simple — Two-tone" "Split L/R lanes, linear peak at 50 % with an RMS core." "Body tint" "Strong" grey "Layered: the body darker where bass dominates, lighter where highs do." "Gradient bands" "None (flat)" grey "Classic Solid: steps from the centre out; more steps fade more smoothly." "Channels" "Stereo (L / R)" "Left and right apart, both mixed into one waveform, or left above and right below one centre line, each at twice the height." "Colours" "Custom" "Light mode" FFFFFFFF "Wave" FFF4F5F6 "Background" "Dark mode" FFE6EDF2 "Wave" FF0F1113 "Background" "Use" "Dark mode" "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." off "Translucent blur behind the waveform instead of the background colour." on "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." "SCALES" off "Ticks and m:ss labels; off gives the waveform full height." on "dB labels in a gutter; off gives the waveform full width." "ZOOM" on "Over the waveform: pinch or scroll vertically to zoom, horizontally to pan." off "Don't follow the cursor" "OVERLAYS" "Text size" "Small (10 pt)" "Readout, summary, cursor time and the scales' labels." "Controls on hover" "Analytics: loudness and readout" "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." "Output buffer with the mixer" "100 ms" on "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." "Bottom right, above the summary" off "m:ss chip beside the playback cursor." "Loudness summary" "Off" "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." on "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." "Brightness" "20%" 20 on "Every 32 beats" on "Off draws every marker in the guide colour." on "PLAYED PART" on "Dim the part already played with the background colour." "Dimming" "100%" 100 "Cursor effect" "Gradient" "How the dimming meets the cursor; all but None and Gradient animate." off grey "Animated effects pulse on the beat with a beat grid from BPM Analyzer, else at the tempo of the track's BPM tag." "CACHE" "Max size" "99999" "MB" "Keep for" "0" "days" off off "Cache: 0 KB, 0 tracks"
+state 2: "Waveform Seekbar" off "APPEARANCE" "Category" "Classic" "The seekbar's own styles. The other categories are animated designs drawn by the GPU." "Style" "Simple — Two-tone" "Split L/R lanes, linear peak at 50 % with an RMS core." "Body tint" "Off" grey "Layered: the body darker where bass dominates, lighter where highs do." "Gradient bands" "None (flat)" grey "Classic Solid: steps from the centre out; more steps fade more smoothly." "Channels" "Stereo (L / R)" "Left and right apart, both mixed into one waveform, or left above and right below one centre line, each at twice the height." "Colours" "Custom" "Light mode" FF3C434B "Wave" FFF4F5F6 "Background" "Dark mode" 12345678 "Wave" FF0F1113 "Background" "Use" "System" "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." off "Translucent blur behind the waveform instead of the background colour." on "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." "SCALES" off "Ticks and m:ss labels; off gives the waveform full height." on "dB labels in a gutter; off gives the waveform full width." "ZOOM" on "Over the waveform: pinch or scroll vertically to zoom, horizontally to pan." off "Keep the cursor centred" "OVERLAYS" "Text size" "Small (10 pt)" "Readout, summary, cursor time and the scales' labels." "Controls on hover" "No controls" "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." "Output buffer with the mixer" "100 ms" on "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." "Follows the mouse" off "m:ss chip beside the playback cursor." "Loudness summary" "Always" "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." on "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." "Brightness" "100%" 100 off "Every 32 beats" grey on grey "Off draws every marker in the guide colour." on "PLAYED PART" on "Dim the part already played with the background colour." "Dimming" "0%" 0 "Cursor effect" "None" "How the dimming meets the cursor; all but None and Gradient animate." off grey "Animated effects pulse on the beat with a beat grid from BPM Analyzer, else at the tempo of the track's BPM tag." "CACHE" "Max size" "-5" "MB" "Keep for" "180" "days" off off "Cache: 0 KB, 0 tracks"
+state 3: "Waveform Seekbar" off "APPEARANCE" "Category" "Classic" "The seekbar's own styles. The other categories are animated designs drawn by the GPU." "Style" "Classic — Solid" "The original style: the theme colour fading from the centre out in steps." "Body tint" "Off" grey "Layered: the body darker where bass dominates, lighter where highs do." "Gradient bands" "None (flat)" "Classic Solid: steps from the centre out; more steps fade more smoothly." "Channels" "Mono (mixed)" "Left and right apart, both mixed into one waveform, or left above and right below one centre line, each at twice the height." "Colours" "P4 white" "Light mode" FF3C434B "Wave" FFF4F5F6 "Background" "Dark mode" FFE6EDF2 "Wave" FF0F1113 "Background" "Use" "System" "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." off "Translucent blur behind the waveform instead of the background colour." on "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." "SCALES" off "Ticks and m:ss labels; off gives the waveform full height." on "dB labels in a gutter; off gives the waveform full width." "ZOOM" on "Over the waveform: pinch or scroll vertically to zoom, horizontally to pan." off "Don't follow the cursor" "OVERLAYS" "Text size" "Large (14 pt)" "Readout, summary, cursor time and the scales' labels." "Controls on hover" "No controls" "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." "Output buffer with the mixer" "100 ms" on "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." "Follows the mouse" off "m:ss chip beside the playback cursor." "Loudness summary" "On hover" "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." on "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." "Brightness" "67%" 67 off "Every 32 beats" grey on grey "Off draws every marker in the guide colour." on "PLAYED PART" on "Dim the part already played with the background colour." "Dimming" "25%" 25 "Cursor effect" "None" "How the dimming meets the cursor; all but None and Gradient animate." off grey "Animated effects pulse on the beat with a beat grid from BPM Analyzer, else at the tempo of the track's BPM tag." "CACHE" "Max size" "2048" "MB" "Keep for" "180" "days" off off "Cache: 0 KB, 0 tracks"
+state 4: "Waveform Seekbar" off "APPEARANCE" "Category" "Classic" "The seekbar's own styles. The other categories are animated designs drawn by the GPU." "Style" "Classic — Heat map" "The original style: each column coloured by its peak, blue → green → yellow → red." "Body tint" "Off" grey "Layered: the body darker where bass dominates, lighter where highs do." "Gradient bands" "8" grey "Classic Solid: steps from the centre out; more steps fade more smoothly." "Channels" "Stereo (L / R)" "Left and right apart, both mixed into one waveform, or left above and right below one centre line, each at twice the height." "Colours" "P4 white" "Light mode" FF3C434B "Wave" FFF4F5F6 "Background" "Dark mode" FFE6EDF2 "Wave" FF0F1113 "Background" "Use" "System" "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." off "Translucent blur behind the waveform instead of the background colour." on "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." "SCALES" off "Ticks and m:ss labels; off gives the waveform full height." on "dB labels in a gutter; off gives the waveform full width." "ZOOM" on "Over the waveform: pinch or scroll vertically to zoom, horizontally to pan." off "Don't follow the cursor" "OVERLAYS" "Text size" "Large (14 pt)" "Readout, summary, cursor time and the scales' labels." "Controls on hover" "No controls" "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." "Output buffer with the mixer" "100 ms" on "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." "Follows the mouse" off "m:ss chip beside the playback cursor." "Loudness summary" "On hover" "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." on "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." "Brightness" "67%" 67 off "Every 32 beats" grey on grey "Off draws every marker in the guide colour." on "PLAYED PART" on "Dim the part already played with the background colour." "Dimming" "25%" 25 "Cursor effect" "Particles (experimental)" "How the dimming meets the cursor; all but None and Gradient animate." off grey "Animated effects pulse on the beat with a beat grid from BPM Analyzer, else at the tempo of the track's BPM tag." "CACHE" "Max size" "2048" "MB" "Keep for" "180" "days" off off "Cache: 0 KB, 0 tracks"
+state 5: "Waveform Seekbar" off "APPEARANCE" "Category" "Classic" "The seekbar's own styles. The other categories are animated designs drawn by the GPU." "Style" "Classic — Rainbow" "The original style: colour runs through the rainbow across the track." "Body tint" "Off" grey "Layered: the body darker where bass dominates, lighter where highs do." "Gradient bands" "8" grey "Classic Solid: steps from the centre out; more steps fade more smoothly." "Channels" "Stereo (L / R)" "Left and right apart, both mixed into one waveform, or left above and right below one centre line, each at twice the height." "Colours" "P4 white" "Light mode" FF3C434B "Wave" FFF4F5F6 "Background" "Dark mode" FFE6EDF2 "Wave" FF0F1113 "Background" "Use" "System" "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." off "Translucent blur behind the waveform instead of the background colour." on "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." "SCALES" off "Ticks and m:ss labels; off gives the waveform full height." on "dB labels in a gutter; off gives the waveform full width." "ZOOM" on "Over the waveform: pinch or scroll vertically to zoom, horizontally to pan." off "Don't follow the cursor" "OVERLAYS" "Text size" "Large (14 pt)" "Readout, summary, cursor time and the scales' labels." "Controls on hover" "No controls" "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." "Output buffer with the mixer" "100 ms" on "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." "Follows the mouse" off "m:ss chip beside the playback cursor." "Loudness summary" "On hover" "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." off "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." "Brightness" "67%" 67 grey off "Every 32 beats" grey on grey "Off draws every marker in the guide colour." on "PLAYED PART" on "Dim the part already played with the background colour." "Dimming" "25%" 25 "Cursor effect" "Earthcrusher (experimental)" "How the dimming meets the cursor; all but None and Gradient animate." off "Animated effects pulse on the beat with a beat grid from BPM Analyzer, else at the tempo of the track's BPM tag." "CACHE" "Max size" "2048" "MB" "Keep for" "180" "days" off off "Cache: 0 KB, 0 tracks"
+state 6: "Waveform Seekbar" off "APPEARANCE" "Category" "Classic" "The seekbar's own styles. The other categories are animated designs drawn by the GPU." "Style" "Simple — Glow" "Split L/R lanes, peaks fade to the tips, hot RMS core." "Body tint" "Off" grey "Layered: the body darker where bass dominates, lighter where highs do." "Gradient bands" "8" grey "Classic Solid: steps from the centre out; more steps fade more smoothly." "Channels" "Stereo (L / R)" "Left and right apart, both mixed into one waveform, or left above and right below one centre line, each at twice the height." "Colours" "P4 white" "Light mode" FF3C434B "Wave" FFF4F5F6 "Background" "Dark mode" FFE6EDF2 "Wave" FF0F1113 "Background" "Use" "System" "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." off "Translucent blur behind the waveform instead of the background colour." on "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." "SCALES" off "Ticks and m:ss labels; off gives the waveform full height." on "dB labels in a gutter; off gives the waveform full width." "ZOOM" on "Over the waveform: pinch or scroll vertically to zoom, horizontally to pan." off "Don't follow the cursor" "OVERLAYS" "Text size" "Large (14 pt)" "Readout, summary, cursor time and the scales' labels." "Controls on hover" "No controls" "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." "Output buffer with the mixer" "100 ms" on "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." "Follows the mouse" off "m:ss chip beside the playback cursor." "Loudness summary" "On hover" "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." on "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." "Brightness" "67%" 67 off "Every 32 beats" grey on grey "Off draws every marker in the guide colour." on "PLAYED PART" on "Dim the part already played with the background colour." "Dimming" "25%" 25 "Cursor effect" "Gradient" "How the dimming meets the cursor; all but None and Gradient animate." off grey "Animated effects pulse on the beat with a beat grid from BPM Analyzer, else at the tempo of the track's BPM tag." "CACHE" "Max size" "2048" "MB" "Keep for" "180" "days" off off "Cache: 0 KB, 0 tracks"
+state 7: "Waveform Seekbar" off "APPEARANCE" "Category" "Classic" "The seekbar's own styles. The other categories are animated designs drawn by the GPU." "Style" "Simple — Heat" "Split L/R lanes, colour by amplitude: deep → accent → hot." "Body tint" "Off" grey "Layered: the body darker where bass dominates, lighter where highs do." "Gradient bands" "8" grey "Classic Solid: steps from the centre out; more steps fade more smoothly." "Channels" "Stereo (L / R)" "Left and right apart, both mixed into one waveform, or left above and right below one centre line, each at twice the height." "Colours" "P4 white" "Light mode" FF3C434B "Wave" FFF4F5F6 "Background" "Dark mode" FFE6EDF2 "Wave" FF0F1113 "Background" "Use" "System" "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." off "Translucent blur behind the waveform instead of the background colour." on "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." "SCALES" off "Ticks and m:ss labels; off gives the waveform full height." on "dB labels in a gutter; off gives the waveform full width." "ZOOM" on "Over the waveform: pinch or scroll vertically to zoom, horizontally to pan." off "Don't follow the cursor" "OVERLAYS" "Text size" "Large (14 pt)" "Readout, summary, cursor time and the scales' labels." "Controls on hover" "No controls" "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." "Output buffer with the mixer" "100 ms" on "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." "Follows the mouse" off "m:ss chip beside the playback cursor." "Loudness summary" "On hover" "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." on "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." "Brightness" "67%" 67 off "Every 32 beats" grey on grey "Off draws every marker in the guide colour." on "PLAYED PART" on "Dim the part already played with the background colour." "Dimming" "25%" 25 "Cursor effect" "Glow" "How the dimming meets the cursor; all but None and Gradient animate." off "Animated effects pulse on the beat with a beat grid from BPM Analyzer, else at the tempo of the track's BPM tag." "CACHE" "Max size" "2048" "MB" "Keep for" "180" "days" off off "Cache: 0 KB, 0 tracks"
+== changes
+  menu 0 item 7: render_category=7 shown told 1
+  menu 0 item 6: render_category=6 shown told 1
+  menu 0 item 5: render_category=5 shown told 1
+  menu 0 item 4: render_category=4 shown told 1
+  menu 0 item 3: render_category=3 shown told 1
+  menu 0 item 2: render_category=2 shown told 1
+  menu 0 item 1: render_category=1 shown told 1
+  menu 0 item 0: render_category=0 shown told 1
+  menu 1 item 6: waveform_style=2 shown #14 "The original style: colour runs through the rainbow across the track." told 1
+  menu 1 item 5: waveform_style=1 shown #14 "The original style: each column coloured by its peak, blue → green → yellow → red." told 1
+  menu 1 item 4: waveform_style=0 shown #14 "The original style: the theme colour fading from the centre out in steps." #19 "8" told 1
+  menu 1 item 3: waveform_style=6 shown #14 "Split L/R lanes, colour by amplitude: deep → accent → hot." #19 "8" grey told 1
+  menu 1 item 2: waveform_style=5 shown #14 "Split L/R lanes, peaks fade to the tips, hot RMS core." told 1
+  menu 1 item 1: waveform_style=4 shown #14 "Split L/R lanes, linear peak at 50 % with an RMS core." told 1
+  menu 1 item 0: waveform_style=3 shown #14 "Peak envelope around a loudness body tinted by the music's spectral balance, on a dBFS axis." #16 "Off" told 1
+  menu 2 item 2: body_tint=2 shown told 1
+  menu 2 item 1: body_tint=1 shown told 1
+  menu 2 item 0: body_tint=0 shown told 1
+  menu 3 item 7: gradient_bands=32 shown told 1
+  menu 3 item 6: gradient_bands=24 shown told 1
+  menu 3 item 5: gradient_bands=16 shown told 1
+  menu 3 item 4: gradient_bands=12 shown told 1
+  menu 3 item 3: gradient_bands=8 shown told 1
+  menu 3 item 2: gradient_bands=4 shown told 1
+  menu 3 item 1: gradient_bands=2 shown told 1
+  menu 3 item 0: gradient_bands=0 shown told 1
+  menu 4 item 2: display_mode=2 shown told 1
+  menu 4 item 1: display_mode=1 shown told 1
+  menu 4 item 0: display_mode=0 shown told 1
+  menu 5 item 14: bg_color_dark=4279897866 bg_color_light=4294964204 wave_color_dark=4294929205 wave_color_light=4293416218 shown #27 FFE8551A #29 FFFFF3EC #32 FFFF6B35 #34 FF1A0F0A told 1
+  menu 5 item 13: bg_color_dark=4280756258 bg_color_light=4294506738 wave_color_dark=4289126958 wave_color_light=4283341318 shown #27 FF4E9A06 #29 FFF8F8F2 #32 FFA6E22E #34 FF272822 told 1
+  menu 5 item 12: bg_color_dark=4280163886 bg_color_light=4293915125 wave_color_dark=4291536631 wave_color_light=4287117807 shown #27 FF8839EF #29 FFEFF1F5 #32 FFCBA6F7 #34 FF1E1E2E told 1
+  menu 5 item 11: bg_color_dark=4279900966 bg_color_light=4292204251 wave_color_dark=4286227191 wave_color_light=4282210721 shown #27 FF3D59A1 #29 FFD5D6DB #32 FF7AA2F7 #34 FF1A1B26 told 1
+  menu 5 item 10: bg_color_dark=4278201142 bg_color_light=4294833891 wave_color_dark=4280716242 wave_color_light=4280716242 shown #27 FF268BD2 #29 FFFDF6E3 #32 FF268BD2 #34 FF002B36 told 1
+  menu 5 item 9: bg_color_dark=4280821800 bg_color_light=4294701511 wave_color_dark=4294869017 wave_color_light=4292238606 shown #27 FFD65D0E #29 FFFBF1C7 #32 FFFE8019 #34 FF282828 told 1
+  menu 5 item 8: bg_color_dark=4280822326 bg_color_light=4294506738 wave_color_dark=4290614265 wave_color_light=4287323382 shown #27 FF8B5CF6 #29 FFF8F8F2 #32 FFBD93F9 #34 FF282A36 told 1
+  menu 5 item 7: bg_color_dark=4281218112 bg_color_light=4293718004 wave_color_dark=4287152336 wave_color_light=4284383660 shown #27 FF5E81AC #29 FFECEFF4 #32 FF88C0D0 #34 FF2E3440 told 1
+  menu 5 item 6: bg_color_dark=4278848010 bg_color_light=4294243572 wave_color_dark=4281597798 wave_color_light=4279994938 shown #27 FF1B8A3A #29 FFF4F4F4 #32 FF33FF66 #34 FF0A0A0A told 1
+  menu 5 item 5: bg_color_dark=4279637526 bg_color_light=4294111986 wave_color_dark=4283278320 wave_color_light=4281236945 shown #27 FF2E7DD1 #29 FFF2F2F2 #32 FF4DA3F0 #34 FF161616 told 1
+  menu 5 item 4: bg_color_dark=4278849045 bg_color_light=4293981433 wave_color_dark=4285511679 wave_color_light=4281167040 shown #27 FF2D6CC0 #29 FFF0F4F9 #32 FF6FB7FF #34 FF0A0E15 told 1
+  menu 5 item 3: bg_color_dark=4279177491 bg_color_light=4294243830 wave_color_dark=4293324274 wave_color_light=4282139467 shown #27 FF3C434B #29 FFF4F5F6 #32 FFE6EDF2 #34 FF0F1113 told 1
+  menu 5 item 2: bg_color_dark=4279439111 bg_color_light=4294439914 wave_color_dark=4294946816 wave_color_light=4290275840 shown #27 FFB86A00 #29 FFF7F3EA #32 FFFFB000 #34 FF130F07 told 1
+  menu 5 item 1: bg_color_dark=4278981134 bg_color_light=4294047218 wave_color_dark=4283236220 wave_color_light=4279994938 shown #27 FF1B8A3A #29 FFF1F5F2 #32 FF4CFF7C #34 FF0C120E told 1
+  menu 5 item 0: shown #25 "P31 green" told 1
+  menu 6 item 2: color_mode=2 shown told 1
+  menu 6 item 1: color_mode=1 shown told 1
+  menu 6 item 0: color_mode=0 shown told 1
+  menu 7 item 2: zoom_follow=2 shown told 1
+  menu 7 item 1: zoom_follow=1 shown told 1
+  menu 7 item 0: zoom_follow=0 shown told 1
+  menu 8 item 3: overlay_text_size=16 shown told 1
+  menu 8 item 2: overlay_text_size=14 shown told 1
+  menu 8 item 1: overlay_text_size=12 shown told 1
+  menu 8 item 0: overlay_text_size=10 shown told 1
+  menu 9 item 2: controls_mode=2 shown told 1
+  menu 9 item 1: controls_mode=1 shown told 1
+  menu 9 item 0: controls_mode=0 shown told 1
+  menu 10 item 4: mixer_output_buffer_ms=200 shown told 1
+  menu 10 item 3: mixer_output_buffer_ms=150 shown told 1
+  menu 10 item 2: mixer_output_buffer_ms=100 shown told 1
+  menu 10 item 1: mixer_output_buffer_ms=50 shown told 1
+  menu 10 item 0: mixer_output_buffer_ms=0 shown told 1
+  menu 11 item 2: readout_position=2 shown told 1
+  menu 11 item 1: readout_position=1 shown told 1
+  menu 11 item 0: readout_position=0 shown told 1
+  menu 12 item 2: loudness_summary=2 shown told 1
+  menu 12 item 1: loudness_summary=1 shown told 1
+  menu 12 item 0: loudness_summary=0 shown told 1
+  menu 13 item 1: phrase_length=16 shown told 1
+  menu 13 item 0: phrase_length=32 shown told 1
+  menu 14 item 8: cursor_effect=9 shown #94 off told 1
+  menu 14 item 7: cursor_effect=8 shown told 1
+  menu 14 item 6: cursor_effect=7 shown #94 off grey told 1
+  menu 14 item 5: cursor_effect=6 shown #94 off told 1
+  menu 14 item 4: cursor_effect=4 shown told 1
+  menu 14 item 3: cursor_effect=3 shown told 1
+  menu 14 item 2: cursor_effect=2 shown told 1
+  menu 14 item 1: cursor_effect=1 shown #94 off grey told 1
+  menu 14 item 0: cursor_effect=0 shown told 1
+  slider 0 at 20: clip_marker_opacity=20 shown #76 "20%" told 1
+  slider 0 at 100: clip_marker_opacity=100 shown #76 "100%" told 1
+  slider 0 at 27.4: clip_marker_opacity=27 shown #76 "27%" told 1
+  slider 0 at 28.6: clip_marker_opacity=28 shown #76 "28%" told 1
+  slider 0 at 99.5: clip_marker_opacity=99 shown #76 "99%" told 1
+  slider 0 at 30.5: clip_marker_opacity=30 shown #76 "30%" told 1
+  slider 1 at 0: played_dimming=0 shown #89 "0%" told 1
+  slider 1 at 100: played_dimming=100 shown #89 "100%" told 1
+  slider 1 at 7.4: played_dimming=7 shown #89 "7%" told 1
+  slider 1 at 8.6: played_dimming=8 shown #89 "8%" told 1
+  slider 1 at 99.5: played_dimming=99 shown #89 "99%" told 1
+  slider 1 at 10.5: played_dimming=10 shown #89 "10%" told 1
+  effect None: shown told 1
+  effect Particles (experimental): cursor_effect=7 shown told 1
+  effect Glow: cursor_effect=2 shown #94 off told 1
+  box 0: glass_background=1 shown told 1
+  box 0: glass_background=0 shown told 1
+  box 1: lock_relative=0 shown told 1
+  box 1: lock_relative=1 shown told 1
+  box 2: time_ruler=1 shown told 1
+  box 2: time_ruler=0 shown told 1
+  box 3: level_scale=0 shown told 1
+  box 3: level_scale=1 shown told 1
+  box 4: zoom_enabled=0 shown #51 off grey #53 "Don't follow the cursor" grey told 1
+  box 4: zoom_enabled=1 shown #51 off #53 "Don't follow the cursor" told 1
+  box 5: zoom_detail=1 shown told 1
+  box 5: zoom_detail=0 shown told 1
+  box 6: hover_readout=0 shown #67 "Follows the mouse" grey told 1
+  box 6: hover_readout=1 shown #67 "Follows the mouse" told 1
+  box 7: cursor_time=1 shown told 1
+  box 7: cursor_time=0 shown told 1
+  box 8: clip_markers=0 shown #77 30.5 grey told 1
+  box 8: clip_markers=1 shown #77 30.5 told 1
+  box 9: phrase_markers=1 shown #80 "Every 32 beats" #81 on told 1
+  box 9: phrase_markers=0 shown #80 "Every 32 beats" grey #81 on grey told 1
+  box 10: phrase_break_colours=0 shown told 1
+  box 10: phrase_break_colours=1 shown told 1
+  box 11: phrase_follow_grid=0 shown told 1
+  box 11: phrase_follow_grid=1 shown told 1
+  box 12: shade_played=0 shown #90 10.5 grey #92 "Glow" grey #94 off grey told 1
+  box 12: shade_played=1 shown #90 10.5 #92 "Glow" #94 off told 1
+  box 13: bpm_sync=1 shown told 1
+  box 13: bpm_sync=0 shown told 1
+  a preset: bg_color_dark=4281218112 bg_color_light=4293718004 wave_color_dark=4287152336 wave_color_light=4284383660 shown #27 FF5E81AC #29 FFECEFF4 #32 FF88C0D0 #34 FF2E3440 told 1
+  colour 0: wave_color_light=3222282288 shown #25 "Custom" told 1
+  colour 0 as it was: wave_color_light=4284383660 shown #25 "Nord" told 1
+  a preset: shown told 1
+  colour 1: bg_color_light=3222282289 shown #25 "Custom" told 1
+  colour 1 as it was: bg_color_light=4293718004 shown #25 "Nord" told 1
+  a preset: shown told 1
+  colour 2: wave_color_dark=3222282290 shown #25 "Custom" told 1
+  colour 2 as it was: wave_color_dark=4287152336 shown #25 "Nord" told 1
+  a preset: shown told 1
+  colour 3: bg_color_dark=3222282291 shown #25 "Custom" told 1
+  colour 3 as it was: bg_color_dark=4281218112 shown #25 "Nord" told 1
+  field 0 "1": cache_size_mb=1 shown told 0
+  field 0 "77": cache_size_mb=77 shown told 0
+  field 0 "": cache_size_mb=0 shown told 0
+  field 1 "1": cache_retention_days=1 shown told 0
+  field 1 "77": cache_retention_days=77 shown told 0
+  field 1 "": cache_retention_days=0 shown told 0
+== the cache
+0 bytes: Cache: 0 KB, 0 tracks
+512 bytes: Cache: 0 KB, 0 tracks (2 with fine detail)
+1023 bytes: Cache: 1 KB, 1 tracks (3 with fine detail)
+1536 bytes: Cache: 2 KB, 1 tracks (1 with fine detail)
+2560 bytes: Cache: 2 KB, 2 tracks
+1048575 bytes: Cache: 1024 KB, 1048 tracks
+1048576 bytes: Cache: 1.0 MB, 1048 tracks (1 with fine detail)
+1310720 bytes: Cache: 1.2 MB, 1310 tracks
+3407872 bytes: Cache: 3.2 MB, 3407 tracks (2 with fine detail)
+5746982912 bytes: Cache: 5480.8 MB, 5746982 tracks (2 with fine detail)
+  alert: Clear Waveform Cache | Are you sure you want to clear all cached waveforms? They will be regenerated as needed. [Clear] [Cancel]
+  clear, then not: shown told 0
+  alert: Clear Waveform Cache | Are you sure you want to clear all cached waveforms? They will be regenerated as needed. [Clear] [Cancel]
+  service: cache cleared
+  clear: shown #105 "Cache: 0 KB, 0 tracks" told 0
+  clear missing files: shown #104 off grey told 0
+  again at once: shown told 0
+  alert: Clear Missing Files | No missing files found. [OK]
+  removed 1 times, on the main thread: 0, the button on, Cache: 0 KB, 100 tracks
+  clear missing files: shown #104 off grey told 0
+  again at once: shown told 0
+  alert: Clear Missing Files | Removed 1 track whose files are gone, freeing 2 KB. [OK]
+  removed 2 times, on the main thread: 0, the button on, Cache: 0 KB, 99 tracks
+  clear missing files: shown #104 off grey told 0
+  again at once: shown told 0
+  alert: Clear Missing Files | Removed 12 tracks whose files are gone, freeing 2.9 MB. [OK]
+  removed 3 times, on the main thread: 0, the button on, Cache: 0 KB, 88 tracks
+  clear missing files: shown #104 off grey told 0
+  in three columns the button is grey
+  and on the next page grey
+  alert: Clear Missing Files | Removed 12 tracks whose files are gone, freeing 2.9 MB. [OK]
+  then on here, grey there
+  clear missing files: shown #104 off grey told 0
+  a page afterwards: on
+== without BPM Analyzer
+shown: "Waveform Seekbar" off "APPEARANCE" "Category" "Classic" "The seekbar's own styles. The other categories are animated designs drawn by the GPU." "Style" "Simple — Two-tone" "Split L/R lanes, linear peak at 50 % with an RMS core." "Body tint" "Off" grey "Layered: the body darker where bass dominates, lighter where highs do." "Gradient bands" "8" grey "Classic Solid: steps from the centre out; more steps fade more smoothly." "Channels" "Stereo (L / R)" "Left and right apart, both mixed into one waveform, or left above and right below one centre line, each at twice the height." "Colours" "P4 white" "Light mode" FF3C434B "Wave" FFF4F5F6 "Background" "Dark mode" FFE6EDF2 "Wave" FF0F1113 "Background" "Use" "System" "Editing a colour switches Colours to Custom. System follows foobar2000's light or dark appearance." off "Translucent blur behind the waveform instead of the background colour." on "With Lock Width or Lock Height (right-click the seekbar), the size stays the same share of the screen on another display or resolution." "SCALES" off "Ticks and m:ss labels; off gives the waveform full height." on "dB labels in a gutter; off gives the waveform full width." "ZOOM" on "Over the waveform: pinch or scroll vertically to zoom, horizontally to pan." off "Don't follow the cursor" "OVERLAYS" "Text size" "Large (14 pt)" "Readout, summary, cursor time and the scales' labels." "Controls on hover" "No controls" "Also on the cog at the bottom right. The mixer needs BPM Analyzer; analytics shows the readout and summary below." "Output buffer with the mixer" "100 ms" on "Time, LUFS-S, peak, crest, correlation, band split; with the analytics controls." "Follows the mouse" off "m:ss chip beside the playback cursor." "Loudness summary" "On hover" "Integrated, LRA, true peak, PLR, clip count; with the analytics controls." on "Red ticks on the top edge where the audio hits full scale (0 dBFS) for 3+ samples in a row: clipping in the master." "Brightness" "67%" 67 on grey "Every 32 beats" grey on grey "Off draws every marker in the guide colour." on grey "PLAYED PART" on "Dim the part already played with the background colour." "Dimming" "25%" 25 "Cursor effect" "None" "How the dimming meets the cursor; all but None and Gradient animate." off grey "Animated effects pulse on the beat with a beat grid from BPM Analyzer, else at the tempo of the track's BPM tag." "CACHE" "Max size" "2048" "MB" "Keep for" "180" "days" off off "Cache: 0 KB, 0 tracks"
+the gate at 372 947 254 55 of a page 1556 high
+  the markers' switch: shown told 1

@@ -1,0 +1,21 @@
+start 7,36,108,108 visible empty side 112 redraws
+tick 7,36,108,108 visible 112x112 kCGColorSpaceDisplayP3 side 112 redraws 121,0,79,180
+tick 7,36,108,108 visible 112x112 kCGColorSpaceDisplayP3 side 112 redraws 121,0,79,180
+tick 7,36,108,108 visible 112x112 kCGColorSpaceDisplayP3 side 112 redraws 121,0,79,180
+a little larger 7,36,110,110 visible 112x112 kCGColorSpaceDisplayP3 side 112 redraws all
+tick 7,36,110,110 visible 112x112 kCGColorSpaceDisplayP3 side 112 redraws 123,0,79,182
+larger 21,50,140,140 visible empty side 144 redraws all
+tick 21,50,140,140 visible 144x144 kCGColorSpaceDisplayP3 side 144 redraws 181,0,79,240
+dense screen 21,50,140,140 visible empty side 288 redraws all 181,0,79,240
+tick 21,50,140,140 visible 288x288 kCGColorSpaceDisplayP3 side 288 redraws 181,0,79,240
+sRGB screen 21,50,140,140 visible empty side 288 redraws all 181,0,79,240
+tick 21,50,140,140 visible 288x288 kCGColorSpaceSRGB side 288 redraws 181,0,79,240
+too small 0,0,0,0 hidden 288x288 kCGColorSpaceSRGB side 288 redraws all
+tick 0,0,0,0 hidden 288x288 kCGColorSpaceSRGB side 288 redraws
+one colour 0,0,0,0 hidden empty side 0 redraws all
+large again 7,36,108,108 visible empty side 224 redraws all
+tick 7,36,108,108 visible 224x224 kCGColorSpaceSRGB side 224 redraws 121,0,79,180
+no meter 30,20,140,140 visible empty side 288 redraws all
+tick 30,20,140,140 visible 288x288 kCGColorSpaceSRGB side 288 redraws
+hidden 30,20,140,140 visible empty side 288 redraws
+hidden with meter 7,36,108,108 visible empty side 224 redraws 121,0,79,180

@@ -16,35 +16,37 @@
 
 #include "IntakeActivityHub.h"
 #include "IntakeAutoScanDriver.h"
-#include "IntakeConfig.h"
+#include "intake/fb2k/IntakeConfig.h"
 #include "IntakeDecoratorProvider.h"
-#include "IntakeNativePath.h"
+#include "intake/fb2k/IntakeNativePath.h"
 #include "IntakeService.h"
 #include "IntakeSetupFlow.h"
 #include "IntakeSwap.h"
 #include "IntakeTagFlow.h"
 
-#include "../Core/IntakeActionTable.h"
-#include "../Core/IntakeActivity.h"
-#include "../Core/IntakeAssignPropose.h"
-#include "../Core/IntakeAutoScanResult.h"
-#include "../Core/IntakeCliRunner.h"
-#include "../Core/IntakeCollectionSearch.h"
-#include "../Core/IntakeCollections.h"
-#include "../Core/IntakeErrorMap.h"
-#include "../Core/IntakeExecuteFollowUp.h"
-#include "../Core/IntakeExecutePlan.h"
-#include "../Core/IntakeExecuteTracker.h"
-#include "../Core/IntakeGcPlan.h"
+#include "intake/IntakeActionTable.h"
+#include "intake/IntakeActivity.h"
+#include "intake/IntakeAssignPropose.h"
+#include "intake/IntakeAutoScanResult.h"
+#include "../Core/IntakeCliMac.h"
+#include "intake/IntakeCollectionSearch.h"
+#include "intake/IntakeCollections.h"
+#include "intake/IntakeErrorMap.h"
+#include "intake/IntakeExecuteFollowUp.h"
+#include "intake/IntakeExecutePlan.h"
+#include "intake/IntakeExecuteTracker.h"
+#include "intake/IntakeGcPlan.h"
 #include "intake/IntakeLog.h"
 #include "intake/IntakeMutationLane.h"
-#include "../Core/IntakeMutationResult.h"
-#include "../Core/IntakeProposeChain.h"
+#include "intake/IntakeMutationResult.h"
+#include "intake/IntakeProposeChain.h"
 #include "intake/IntakeRejectReason.h"
-#include "../Core/IntakeSetupModel.h"
+#include "../Core/IntakeRunFiles.h"
+#include "../Core/IntakeRunProcesses.h"
+#include "intake/IntakeSetupModel.h"
 #include "intake/IntakeSlowVolumeGuard.h"
-#include "../Core/IntakeTagAddress.h"
-#include "../Core/IntakeView.h"
+#include "intake/IntakeTagAddress.h"
+#include "intake/IntakeView.h"
 
 #include <algorithm>
 #include <chrono>
@@ -3009,7 +3011,8 @@ void watchAdoptedRun(const TrackedRun &run) {
     ActionsState &st = actionsState();
     const std::string stem = run.stem;
     const std::string dir = st.outputDirectory;
-    st.exitWatches[stem] = std::make_shared<ProcessExitWatch>(run.pid, run.start, st.queue, [stem, dir]() {
+    const auto pid = static_cast<pid_t>(run.pid);
+    st.exitWatches[stem] = std::make_shared<ProcessExitWatch>(pid, run.start, st.queue, [stem, dir]() {
         // st.queue: the output is complete now.
         std::string text, error;
         if (!readRunOutput(dir, runOutputName(stem), text, error)) text.clear();
@@ -3439,7 +3442,7 @@ void actionsAfterRunScan(std::function<void()> fn) {
 }
 
 RootErrorStore &actionsErrorStore() {
-    static RootErrorStore *store = new RootErrorStore();  // leaked: read by the loader queue
+    static RootErrorStore *store = new RootErrorStore(RootErrorStore::Clock::now);  // leaked: read by the loader queue
     return *store;
 }
 

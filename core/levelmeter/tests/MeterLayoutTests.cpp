@@ -13,16 +13,17 @@
 
 using namespace jl::levelmeter;
 using namespace jl::levelmeter::meter_layout;
+using jl::Rect;
 
 namespace {
 
 bool inside(const Rect &r, double w, double h) {
-    return r.empty() || (r.x >= -0.5 && r.y >= -0.5 && r.maxX() <= w + 0.5 && r.maxY() <= h + 0.5);
+    return r.empty() || (r.x >= -0.5 && r.y >= -0.5 && r.right() <= w + 0.5 && r.bottom() <= h + 0.5);
 }
 
 bool overlaps(const Rect &a, const Rect &b) {
     if (a.empty() || b.empty()) return false;
-    return a.x < b.maxX() - 0.5 && b.x < a.maxX() - 0.5 && a.y < b.maxY() - 0.5 && b.y < a.maxY() - 0.5;
+    return a.x < b.right() - 0.5 && b.x < a.right() - 0.5 && a.y < b.bottom() - 0.5 && b.y < a.bottom() - 0.5;
 }
 
 Input input(double w, double h, Orientation o = Orientation::Auto) {

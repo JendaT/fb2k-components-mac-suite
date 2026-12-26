@@ -13,10 +13,9 @@
 #include <memory>
 
 #include "../Core/IntakeNames.h"
+#include "intake/IntakeView.h"
 
 namespace intake JL_HIDDEN {
-
-class IntakeView;
 
 // Any thread (the loader queue). Swaps the view decorate() reads under a
 // short lock; with `invalidateAll`, then fires every registered host

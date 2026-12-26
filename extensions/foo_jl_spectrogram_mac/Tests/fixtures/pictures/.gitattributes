@@ -1,0 +1,2 @@
+# The tests compare these files byte for byte.
+*.txt -text

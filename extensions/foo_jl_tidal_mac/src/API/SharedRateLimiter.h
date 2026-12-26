@@ -12,20 +12,16 @@
 
 namespace tidal {
 
-// Never destroyed: requests may end while the program does.
-inline RateLimiter &sharedRateLimiter() {
-    static RateLimiter *const limiter = new RateLimiter;
+/// Never destroyed: requests may end while the program does.
+inline const std::shared_ptr<RateLimiter> &sharedRateLimiter() {
+    static const auto *const limiter = new std::shared_ptr<RateLimiter>(std::make_shared<RateLimiter>());
     return *limiter;
 }
 
-inline jl::WallTime limiterNow() {
-    return std::chrono::time_point_cast<std::chrono::microseconds>(std::chrono::system_clock::now());
-}
-
 /// Seconds to wait before the next request.
-inline double rateLimitDelay() { return sharedRateLimiter().currentDelay(limiterNow()); }
-
-/// Record a 429; returns the backoff in seconds.
-inline double recordRateLimitHit() { return sharedRateLimiter().recordRateLimitHit(limiterNow()); }
+inline double rateLimitDelay() {
+    return sharedRateLimiter()->currentDelay(
+        std::chrono::time_point_cast<std::chrono::microseconds>(std::chrono::system_clock::now()));
+}
 
 } // namespace tidal

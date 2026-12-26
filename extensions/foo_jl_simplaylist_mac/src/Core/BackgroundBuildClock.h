@@ -2,7 +2,7 @@
 //  BackgroundBuildClock.h
 //  foo_simplaylist_mac
 //
-//  The clock BackgroundBuildPolicy.h's times are on, and the process's count of detection jobs.
+//  The clock BackgroundBuildPolicy.h's times are on, and the process's activity.
 //
 
 #pragma once
@@ -24,15 +24,5 @@ inline BuildActivity &backgroundBuildActivity() {
     static BuildActivity *activity = new BuildActivity();
     return *activity;
 }
-
-// A detection job, for as long as it's queued or running: owned by what its block owns, so it ends when the block
-// does, whether it ran or was dropped.
-class DetectionJobCount {
-public:
-    DetectionJobCount() { backgroundBuildActivity().jobBegan(); }
-    ~DetectionJobCount() { backgroundBuildActivity().jobEnded(buildClockSeconds()); }
-    DetectionJobCount(const DetectionJobCount &) = delete;
-    DetectionJobCount &operator=(const DetectionJobCount &) = delete;
-};
 
 }  // namespace simplaylist

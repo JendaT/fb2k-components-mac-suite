@@ -5,6 +5,7 @@
 //  Starts the scrobbler with foobar2000 and saves the queue when it quits
 //
 
+#include "common/Text.h"
 #include "fb2k/SdkServices.h"
 #include "scrobble/Scrobbler.h"
 
@@ -19,9 +20,11 @@ public:
             s.log->line("Last.fm Scrobbler initializing...");
             const auto word = [&](const BoolSetting& setting) { return std::string(s.settings.get(setting) ? "enabled" : "disabled"); };
             s.log->line("Scrobbling: " + word(Settings::kScrobbling) + ", Now Playing: " + word(Settings::kNowPlaying));
-            s.submitter.start();
-            if (s.auth.isAuthenticated()) s.log->line("Authenticated as: " + s.auth.session()->username);
-            else s.log->line("Not authenticated - use Preferences to sign in");
+            s.accounts.start();
+            std::vector<std::string> connected;
+            for (const auto& account : s.accounts.all())
+                if (account->isConnected()) connected.emplace_back(account->info().name);
+            s.log->line(connected.empty() ? "No service connected - use Preferences to connect one" : "Connected: " + text::join(connected, ", "));
             s.log->line("Initialized successfully");
         });
     }
@@ -30,7 +33,7 @@ public:
         fb2kx::guarded("[Scrobble] Exception in on_quit", [] {
             Scrobbler& s = scrobbler();
             s.log->line("Shutting down...");
-            s.submitter.stop();
+            s.accounts.stop();
             s.log->line("Shut down complete");
         });
     }

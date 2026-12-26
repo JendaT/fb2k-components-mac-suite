@@ -11,13 +11,13 @@
 //  - TrackSet: how many tracks and an order-free hash of them, the sum mod 2^64 of each track's mixed key, so a track in
 //    twice counts twice. The key is the router's trackKey, a hash of the path and subsong.
 //  - SetMarks: a mark per playlist, moved by the host's callback when items are added, removed or replaced, not when they
-//    are reordered or modified (Integration/LayoutCache.h's markPlaylistItems, beside the layout marks).
+//    are reordered or modified (fb2k/ProfileLayouts.h's markItems, beside the layout marks).
 //  - ShowHold: what a Show left, and holdsShow, which checks it: the generation, then the mark. With the mark unmoved that
 //    is all, in constant time. A moved mark asks for the count, and only an equal count for the hash over the whole
 //    playlist, on main; the answer is kept with the mark it was for, so it is asked once a set change.
 //
-//  Users: Integration/PlayRouterService.mm makes and checks holds, Integration/LocalSourceProvider.mm hashes a resolve's
-//  tracks on its search queue, Integration/SourceHost.mm keeps a session's hold. Tested by tests/ShowHoldTests.cpp;
+//  Users: Integration/PlayRouterService.mm makes and checks holds, fb2k/LocalSource.cpp hashes a resolve's
+//  tracks on its search lane, SearchHost.cpp keeps a session's hold. Tested by tests/ShowHoldTests.cpp;
 //  compiled as plain C++ by Scripts/check_sdk_free.sh.
 //
 //  Header-only, no SDK and no Foundation.

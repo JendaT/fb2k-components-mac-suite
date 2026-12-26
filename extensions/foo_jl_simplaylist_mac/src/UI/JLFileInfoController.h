@@ -5,15 +5,8 @@
 //  The jl_fileinfo element (display-profiles design B, the File Info panel): every tag, the technical info and the
 //  location of one track, in any layout (Integration/FileInfoElement.mm) and later as a JL Shell inspector tab (B.6).
 //
-//  Which track (B.2): the active playlist's focus track when it is selected, else the first selected; with nothing selected
-//  the playing track; else "No track selected or playing". The caption says which: "Selected", "Selected: 3 of 12",
-//  "Playing". The panel only reads the selection: it never acquires a ui_selection_holder and never changes what is
-//  selected.
-//
-//  Updates (B.5): the selection, the focus, a new track or a stop, and a metadb change of the track shown (not a display
-//  hook's) each mark the panel and queue one pass on the main queue; whatever comes before it runs is that one pass. A pass
-//  whose track is the one shown and whose info hasn't changed only sets the caption. While the view is hidden (a JL Shell
-//  tab not selected, or no window) a pass only marks the panel, and the next show runs it.
+//  Which track, and when the panel reads again: core/simplaylist/FileInfoPanel.h. The panel only reads the selection: it
+//  never acquires a ui_selection_holder and never changes what is selected.
 //
 //  Its look: SimPlaylist's background by panelBackground (jl_host=shell leaves the shell's card showing; the Glass
 //  background setting blurs), the row font of display_size; both follow Preferences. It reads glass_background and

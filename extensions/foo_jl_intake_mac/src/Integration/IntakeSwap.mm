@@ -13,15 +13,16 @@
 
 #include "IntakeActivityHub.h"
 #include "IntakeMounts.h"
-#include "IntakeNativePath.h"
+#include "intake/fb2k/IntakeNativePath.h"
 
 #include "intake/IntakeLog.h"
-#include "../Core/IntakeSidecarMembers.h"
+#include "../Core/IntakeSidecarFiles.h"
 #include "intake/IntakeSlowVolumeGuard.h"
-#include "../Core/IntakeView.h"
+#include "intake/IntakeView.h"
 
 #include <cerrno>
 #include <chrono>
+#include <dispatch/dispatch.h>
 #include <strings.h>
 #include <sys/stat.h>
 #include <unordered_map>
@@ -106,13 +107,13 @@ void planOnQueue(SwapJob &job) {
         }
         PlacedRootFiles placed;
         std::string error;
-        int err = 0;
+        jl::Error err;
         if (readPlacedRootFiles(entry.second, posixSidecarFileAccess(), placed, error, &err)) {
             files.emplace(entry.first, std::move(placed));
         } else {
             unreadable[entry.first] = error;
             logInfo("swap: " + entry.first + ": " + error);
-            if (isShareUnreachableError(err)) shareGone = true;
+            if (err.kind == jl::ErrorKind::Unreachable) shareGone = true;
         }
     }
 
@@ -234,7 +235,7 @@ public:
             c.roundTrips = f.roundTrips;
             candidates.push_back(std::move(c));
         }
-        const long pick = chooseCanonicalCandidate(candidates, playlistForms_);
+        const std::int64_t pick = chooseCanonicalCandidate(candidates, playlistForms_);
         if (pick < 0) {
             skip = spent() ? SwapSkip::SlowConversion : SwapSkip::NoMatchingMount;
             if (skip == SwapSkip::NoMatchingMount) {
@@ -750,9 +751,9 @@ void swapReadPlacedFiles(std::vector<IntakeRecord> records,
             if (shareGone) {
                 reply.error = "the share stopped answering";
             } else {
-                int err = 0;
+                jl::Error err;
                 reply.ok = readPlacedRootFiles(record, posixSidecarFileAccess(), reply.files, reply.error, &err);
-                if (!reply.ok && isShareUnreachableError(err)) shareGone = true;
+                if (!reply.ok && err.kind == jl::ErrorKind::Unreachable) shareGone = true;
             }
             replies->push_back(std::move(reply));
         }

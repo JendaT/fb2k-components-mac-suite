@@ -174,6 +174,7 @@ const std::vector<Preset>& presets() {
 SettingRow presetRow() {
     SettingRow r = keyed(Kind::Choice, "", 0, "Preset", "Replaces every setting (colors included) with the preset's; Default restores all defaults");
     r.id = "preset";
+    r.prompt = "Apply preset…";
     for (const Preset& preset : presets()) r.choices.emplace_back(static_cast<std::int64_t>(r.choices.size()), preset.name);
     r.write = [](SettingsStore& store, double index) {
         writeDefaults(store);
@@ -274,7 +275,7 @@ std::vector<SettingRow> settingsRows() {
     add(heading("Appearance"));
     {
         Choices themes;
-        for (const int index : kThemeMenuOrder) themes.emplace_back(index, kThemes[index].name);
+        for (const int index : kVisualThemeMenuOrder) themes.emplace_back(index, kThemes[index].name);
         SettingRow& theme = add(choice(kKeyTheme, kDefaultTheme, "Theme", std::move(themes), "A color preset for levels, background and grid"));
         theme.write = [](SettingsStore& store, double index) {
             store.setInt(kKeyTheme, static_cast<int>(index));
@@ -293,16 +294,6 @@ std::vector<SettingRow> settingsRows() {
         "Which color pair is drawn; System follows foobar2000's light or dark appearance")));
     add(toggle(kKeyGlassBackground, kDefaultGlassBackground, "Glass background", "Translucent blur background instead of a solid color"));
     return rows;
-}
-
-double fieldValue(const SettingRow& row, SettingsStore& store) {
-    return row.read ? row.read(store) : static_cast<double>(store.getInt(row.key, num::toInt64(row.fallback)));
-}
-
-std::string rowText(const SettingRow& row, SettingsStore& store) {
-    if (row.note && row.enabled && !row.enabled(store)) return row.note(store);
-    const double v = fieldValue(row, store);
-    return row.format ? row.format(v) : num::fixed(v, 0) + row.unit;
 }
 
 JL_COMPONENT_END

@@ -19,6 +19,11 @@ NS_ASSUME_NONNULL_BEGIN
 /// request gates with every other client.
 - (instancetype)initWithSessionConfiguration:(NSURLSessionConfiguration *)configuration;
 
+/// Any request, through the pipeline of all others.
+- (JLTidalRequestHandle *)requestWithURL:(NSURL *)url
+                                  method:(NSString *)method
+                              completion:(JLTidalDataCompletion)completion;
+
 /// Slots of the shared request gate (4) taken and not yet given back, across
 /// all clients but source clients.
 + (NSInteger)requestSlotsInUse;

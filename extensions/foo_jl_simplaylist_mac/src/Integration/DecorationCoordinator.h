@@ -2,22 +2,13 @@
 //  DecorationCoordinator.h
 //  foo_simplaylist_mac
 //
-//  SDK-aware bridge between jl_row_decorator_provider services (shared suite
-//  API, intake doc 04 Part A) and the pure DecorationStore the view reads.
+//  core/simplaylist/fb2k/RowDecorators.h for the views: it asks the jl_row_decorator_provider services (shared suite API,
+//  intake doc 04 Part A), and this keeps their answers as the DecorationStore the view reads and makes menu items of what
+//  they offer.
 //
 //  Owned by SimPlaylistRowProvider, one per panel instance. Created ONLY when
 //  at least one provider service is registered (zero-provider guard: the
 //  factory returns nil and nothing else in the panel touches decorations).
-//
-//  Responsibilities:
-//  - enumerate providers once at panel init
-//  - resolve playlist indices to metadb handles and batch-query providers
-//    off the main thread (visible range + overscan, driven by the view's
-//    prepare callback)
-//  - commit results to the DecorationStore on the main thread and trigger a
-//    redraw via the invalidation handler
-//  - observe provider invalidate callbacks and metadb changes
-//  - surface provider context actions as menu items
 //
 //  All public methods are main-thread only.
 //

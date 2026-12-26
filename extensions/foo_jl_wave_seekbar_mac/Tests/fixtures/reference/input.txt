@@ -1,0 +1,2523 @@
+# clicks at 700.5x130, text 10, host 0
+ at -5
+  seek 0.000000
+ at 0
+  seek 0.000000
+ at 33.3
+  seek 6.119449
+ at 350.25
+  seek 64.364472
+ at 640.5
+  seek 117.702910
+ at 650.5
+  seek 119.540582
+ at 699.5
+ at 705.5
+# clicks at 270x61, text 10, host 0
+ at -5
+  seek 0.000000
+ at 0
+  seek 0.000000
+ at 33.3
+  seek 18.000000
+ at 135
+  seek 72.972973
+ at 210
+  seek 113.513514
+ at 220
+  seek 118.918919
+ at 269
+ at 275
+# clicks at 230x44, text 10, host 0
+ at -5
+  seek 0.000000
+ at 0
+  seek 0.000000
+ at 33.3
+  seek 17.373913
+ at 115
+  seek 60.000000
+ at 170
+  seek 88.695652
+ at 180
+  seek 93.913043
+ at 229
+  seek 119.478261
+ at 235
+# clicks at 700.5x130, text 16, host 0
+ at -5
+  seek 0.000000
+ at 0
+  seek 0.000000
+ at 33.3
+  seek 6.403846
+ at 350.25
+  seek 67.355769
+ at 640.5
+ at 650.5
+ at 699.5
+ at 705.5
+# clicks at 270x61, text 16, host 0
+ at -5
+  seek 0.000000
+ at 0
+  seek 0.000000
+ at 33.3
+  seek 14.800000
+ at 135
+  seek 60.000000
+ at 210
+  seek 93.333333
+ at 220
+  seek 97.777778
+ at 269
+  seek 119.555556
+ at 275
+# clicks at 230x44, text 16, host 0
+ at -5
+  seek 0.000000
+ at 0
+  seek 0.000000
+ at 33.3
+  seek 17.373913
+ at 115
+  seek 60.000000
+ at 170
+  seek 88.695652
+ at 180
+  seek 93.913043
+ at 229
+  seek 119.478261
+ at 235
+# clicks at 700.5x130, text 10, host 1
+ at -5
+  seek 0.000000
+ at 0
+  seek 0.000000
+ at 33.3
+  seek 5.704497
+ at 350.25
+  seek 60.000000
+ at 640.5
+  seek 109.721627
+ at 650.5
+  seek 111.434690
+ at 699.5
+  seek 119.828694
+ at 705.5
+# clicks at 270x61, text 10, host 1
+ at -5
+  seek 0.000000
+ at 0
+  seek 0.000000
+ at 33.3
+  seek 14.800000
+ at 135
+  seek 60.000000
+ at 210
+  seek 93.333333
+ at 220
+  seek 97.777778
+ at 269
+  seek 119.555556
+ at 275
+# clicks at 230x44, text 10, host 1
+ at -5
+  seek 0.000000
+ at 0
+  seek 0.000000
+ at 33.3
+  seek 17.373913
+ at 115
+  seek 60.000000
+ at 170
+  seek 88.695652
+ at 180
+  seek 93.913043
+ at 229
+  seek 119.478261
+ at 235
+# clicks at 700.5x130, text 16, host 1
+ at -5
+  seek 0.000000
+ at 0
+  seek 0.000000
+ at 33.3
+  seek 5.704497
+ at 350.25
+  seek 60.000000
+ at 640.5
+  seek 109.721627
+ at 650.5
+  seek 111.434690
+ at 699.5
+  seek 119.828694
+ at 705.5
+# clicks at 270x61, text 16, host 1
+ at -5
+  seek 0.000000
+ at 0
+  seek 0.000000
+ at 33.3
+  seek 14.800000
+ at 135
+  seek 60.000000
+ at 210
+  seek 93.333333
+ at 220
+  seek 97.777778
+ at 269
+  seek 119.555556
+ at 275
+# clicks at 230x44, text 16, host 1
+ at -5
+  seek 0.000000
+ at 0
+  seek 0.000000
+ at 33.3
+  seek 17.373913
+ at 115
+  seek 60.000000
+ at 170
+  seek 88.695652
+ at 180
+  seek 93.913043
+ at 229
+  seek 119.478261
+ at 235
+# clicks at 700.5x130, text 10, host 2
+ at -5
+  seek 0.000000
+ at 0
+  seek 0.000000
+ at 33.3
+  seek 6.119449
+ at 350.25
+  seek 64.364472
+ at 640.5
+  seek 117.702910
+ at 650.5
+  seek 119.540582
+ at 699.5
+ at 705.5
+# clicks at 270x61, text 10, host 2
+ at -5
+  seek 0.000000
+ at 0
+  seek 0.000000
+ at 33.3
+  seek 18.000000
+ at 135
+  seek 72.972973
+ at 210
+  seek 113.513514
+ at 220
+  seek 118.918919
+ at 269
+ at 275
+# clicks at 230x44, text 10, host 2
+ at -5
+  seek 0.000000
+ at 0
+  seek 0.000000
+ at 33.3
+  seek 17.373913
+ at 115
+  seek 60.000000
+ at 170
+  seek 88.695652
+ at 180
+  seek 93.913043
+ at 229
+  seek 119.478261
+ at 235
+# clicks at 700.5x130, text 16, host 2
+ at -5
+  seek 0.000000
+ at 0
+  seek 0.000000
+ at 33.3
+  seek 6.403846
+ at 350.25
+  seek 67.355769
+ at 640.5
+ at 650.5
+ at 699.5
+ at 705.5
+# clicks at 270x61, text 16, host 2
+ at -5
+  seek 0.000000
+ at 0
+  seek 0.000000
+ at 33.3
+  seek 14.800000
+ at 135
+  seek 60.000000
+ at 210
+  seek 93.333333
+ at 220
+  seek 97.777778
+ at 269
+  seek 119.555556
+ at 275
+# clicks at 230x44, text 16, host 2
+ at -5
+  seek 0.000000
+ at 0
+  seek 0.000000
+ at 33.3
+  seek 17.373913
+ at 115
+  seek 60.000000
+ at 170
+  seek 88.695652
+ at 180
+  seek 93.913043
+ at 229
+  seek 119.478261
+ at 235
+# without a track
+  No track loaded
+  steps 0 0
+  1 of 120 seconds
+  seek 6.200000
+  seek 0.000000
+  steps 1 1
+  60 of 120 seconds
+  seek 65.000000
+  seek 55.000000
+  steps 1 1
+  119 of 120 seconds
+  seek 120.000000
+  seek 113.800000
+  steps 1 1
+  context menu at 12 34
+# the bar at 340, controls 0, grid
+ at 10
+  seek 3.529412
+ at 14
+  seek 4.941176
+ at 18
+  seek 6.352941
+ at 22
+  seek 7.764706
+ at 26
+  seek 9.176471
+ at 30
+  seek 10.588235
+ at 34
+  seek 12.000000
+ at 38
+  seek 13.411765
+ at 42
+  seek 14.823529
+ at 46
+  seek 16.235294
+ at 50
+  seek 17.647059
+ at 54
+  seek 19.058824
+ at 58
+  seek 20.470588
+ at 62
+  seek 21.882353
+ at 66
+  seek 23.294118
+ at 70
+  seek 24.705882
+ at 74
+  seek 26.117647
+ at 78
+  seek 27.529412
+ at 82
+  seek 28.941176
+ at 86
+  seek 30.352941
+ at 90
+  seek 31.764706
+ at 94
+  seek 33.176471
+ at 98
+  seek 34.588235
+ at 102
+  seek 36.000000
+ at 106
+  seek 37.411765
+ at 110
+  seek 38.823529
+ at 114
+  seek 40.235294
+ at 118
+  seek 41.647059
+ at 122
+  seek 43.058824
+ at 126
+  seek 44.470588
+ at 130
+  seek 45.882353
+ at 134
+  seek 47.294118
+ at 138
+  seek 48.705882
+ at 142
+  seek 50.117647
+ at 146
+  seek 51.529412
+ at 150
+  seek 52.941176
+ at 154
+  seek 54.352941
+ at 158
+  seek 55.764706
+ at 162
+  seek 57.176471
+ at 166
+  seek 58.588235
+ at 170
+  seek 60.000000
+ at 174
+  seek 61.411765
+ at 178
+  seek 62.823529
+ at 182
+  seek 64.235294
+ at 186
+  seek 65.647059
+ at 190
+  seek 67.058824
+ at 194
+  seek 68.470588
+ at 198
+  seek 69.882353
+ at 202
+  seek 71.294118
+ at 206
+  seek 72.705882
+ at 210
+  seek 74.117647
+ at 214
+  seek 75.529412
+ at 218
+  seek 76.941176
+ at 222
+  seek 78.352941
+ at 226
+  seek 79.764706
+ at 230
+  seek 81.176471
+ at 234
+  seek 82.588235
+ at 238
+  seek 84.000000
+ at 242
+  seek 85.411765
+ at 246
+  seek 86.823529
+ at 250
+  seek 88.235294
+ at 254
+  seek 89.647059
+ at 258
+  seek 91.058824
+ at 262
+  seek 92.470588
+ at 266
+  seek 93.882353
+ at 270
+  seek 95.294118
+ at 274
+  seek 96.705882
+ at 278
+  seek 98.117647
+ at 282
+  seek 99.529412
+ at 286
+  seek 100.941176
+ at 290
+  seek 102.352941
+ at 294
+  seek 103.764706
+ at 298
+  seek 105.176471
+ at 302
+  popup at 300.000 40.000
+    Controls (off)
+    No Controls (chosen)
+    Mixer: Needs BPM Analyzer (off)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 306
+  popup at 300.000 40.000
+    Controls (off)
+    No Controls (chosen)
+    Mixer: Needs BPM Analyzer (off)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 310
+  popup at 300.000 40.000
+    Controls (off)
+    No Controls (chosen)
+    Mixer: Needs BPM Analyzer (off)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 314
+  popup at 300.000 40.000
+    Controls (off)
+    No Controls (chosen)
+    Mixer: Needs BPM Analyzer (off)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 318
+  popup at 300.000 40.000
+    Controls (off)
+    No Controls (chosen)
+    Mixer: Needs BPM Analyzer (off)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 322
+  popup at 300.000 40.000
+    Controls (off)
+    No Controls (chosen)
+    Mixer: Needs BPM Analyzer (off)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 326
+  popup at 300.000 40.000
+    Controls (off)
+    No Controls (chosen)
+    Mixer: Needs BPM Analyzer (off)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 330
+  popup at 300.000 40.000
+    Controls (off)
+    No Controls (chosen)
+    Mixer: Needs BPM Analyzer (off)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 334
+  seek 117.882353
+ at 338
+  seek 119.294118
+# the bar at 460, controls 1, grid
+ at 130
+  seek 40.000000
+ at 134
+  seek 40.000000
+ at 138
+  seek 40.000000
+ at 142
+  seek 40.000000
+ at 146
+  seek 46.000000
+ at 150
+  seek 46.000000
+ at 154
+  seek 46.000000
+ at 158
+  seek 46.000000
+ at 162
+  seek 46.000000
+ at 166
+  seek 46.000000
+ at 170
+  popup at 167.000 40.000
+    1 beat
+    2 beats
+    4 beats (chosen)
+    8 beats
+    16 beats
+    32 beats
+ at 174
+  popup at 167.000 40.000
+    1 beat
+    2 beats
+    4 beats (chosen)
+    8 beats
+    16 beats
+    32 beats
+ at 178
+  popup at 167.000 40.000
+    1 beat
+    2 beats
+    4 beats (chosen)
+    8 beats
+    16 beats
+    32 beats
+ at 182
+  popup at 167.000 40.000
+    1 beat
+    2 beats
+    4 beats (chosen)
+    8 beats
+    16 beats
+    32 beats
+ at 186
+  popup at 167.000 40.000
+    1 beat
+    2 beats
+    4 beats (chosen)
+    8 beats
+    16 beats
+    32 beats
+ at 190
+  popup at 167.000 40.000
+    1 beat
+    2 beats
+    4 beats (chosen)
+    8 beats
+    16 beats
+    32 beats
+ at 194
+  popup at 167.000 40.000
+    1 beat
+    2 beats
+    4 beats (chosen)
+    8 beats
+    16 beats
+    32 beats
+ at 198
+  popup at 167.000 40.000
+    1 beat
+    2 beats
+    4 beats (chosen)
+    8 beats
+    16 beats
+    32 beats
+ at 202
+  seek 50.000000
+ at 206
+  seek 50.000000
+ at 210
+  seek 50.000000
+ at 214
+  seek 50.000000
+ at 218
+  seek 50.000000
+ at 222
+  seek 56.000000
+ at 226
+  seek 56.000000
+ at 230
+  seek 56.000000
+ at 234
+  seek 56.000000
+ at 238
+  seek 56.000000
+ at 242
+  seek 56.000000
+ at 246
+  seek 56.000000
+ at 250
+  seek 56.000000
+ at 254
+  seek 56.000000
+ at 258
+  seek 56.000000
+ at 262
+  seek 64.000000
+ at 266
+  seek 64.000000
+ at 270
+  seek 64.000000
+ at 274
+  seek 64.000000
+ at 278
+  seek 64.000000
+ at 282
+  seek 64.000000
+ at 286
+  seek 64.000000
+ at 290
+  seek 64.000000
+ at 294
+  seek 64.000000
+ at 298
+  seek 64.000000
+ at 302
+ at 306
+ at 310
+ at 314
+  foo_wave_seekbar.snap_to_beat = 1
+ at 318
+  foo_wave_seekbar.snap_to_beat = 1
+ at 322
+  foo_wave_seekbar.snap_to_beat = 1
+ at 326
+  foo_wave_seekbar.snap_to_beat = 1
+ at 330
+  foo_wave_seekbar.snap_to_beat = 1
+ at 334
+  foo_wave_seekbar.snap_to_beat = 1
+ at 338
+  foo_wave_seekbar.snap_to_beat = 1
+ at 342
+  foo_wave_seekbar.snap_to_beat = 1
+ at 346
+  foo_wave_seekbar.snap_to_beat = 1
+ at 350
+  foo_wave_seekbar.snap_to_beat = 1
+ at 354
+  foo_wave_seekbar.snap_to_beat = 1
+ at 358
+  foo_wave_seekbar.snap_to_beat = 1
+ at 362
+  seek 48.250000
+ at 366
+  seek 48.250000
+ at 370
+  seek 48.250000
+ at 374
+  seek 48.250000
+ at 378
+  seek 48.250000
+ at 382
+  seek 48.250000
+ at 386
+  seek 48.250000
+ at 390
+  seek 48.250000
+ at 394
+  seek 48.250000
+ at 398
+  seek 48.250000
+ at 402
+  seek 48.250000
+ at 406
+  seek 48.250000
+ at 410
+ at 414
+ at 418
+ at 422
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 426
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 430
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 434
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 438
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 442
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 446
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 450
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 454
+  seek 118.434783
+ at 458
+  seek 119.478261
+# the bar at 460, controls 1, no grid
+ at 130
+  seek 33.913043
+ at 134
+  seek 34.956522
+ at 138
+  seek 36.000000
+ at 142
+  seek 37.043478
+ at 146
+  seek 38.086957
+ at 150
+  seek 39.130435
+ at 154
+  seek 40.173913
+ at 158
+  seek 41.217391
+ at 162
+  seek 42.260870
+ at 166
+  seek 43.304348
+ at 170
+  seek 44.347826
+ at 174
+  seek 45.391304
+ at 178
+  seek 46.434783
+ at 182
+  seek 47.478261
+ at 186
+  seek 48.521739
+ at 190
+  seek 49.565217
+ at 194
+  seek 50.608696
+ at 198
+  seek 51.652174
+ at 202
+  seek 52.695652
+ at 206
+  seek 53.739130
+ at 210
+  seek 54.782609
+ at 214
+  seek 55.826087
+ at 218
+  seek 56.869565
+ at 222
+  seek 57.913043
+ at 226
+  seek 58.956522
+ at 230
+  seek 60.000000
+ at 234
+  seek 61.043478
+ at 238
+  seek 62.086957
+ at 242
+  seek 63.130435
+ at 246
+  seek 64.173913
+ at 250
+  seek 65.217391
+ at 254
+  seek 66.260870
+ at 258
+  seek 67.304348
+ at 262
+  seek 68.347826
+ at 266
+  seek 69.391304
+ at 270
+  seek 70.434783
+ at 274
+  seek 71.478261
+ at 278
+  seek 72.521739
+ at 282
+  seek 73.565217
+ at 286
+  seek 74.608696
+ at 290
+  seek 75.652174
+ at 294
+  seek 76.695652
+ at 298
+  seek 77.739130
+ at 302
+  seek 78.782609
+ at 306
+  seek 79.826087
+ at 310
+  seek 80.869565
+ at 314
+  seek 81.913043
+ at 318
+  seek 82.956522
+ at 322
+  seek 84.000000
+ at 326
+  seek 85.043478
+ at 330
+  seek 86.086957
+ at 334
+  seek 87.130435
+ at 338
+  seek 88.173913
+ at 342
+  seek 89.217391
+ at 346
+  seek 90.260870
+ at 350
+  seek 91.304348
+ at 354
+  seek 92.347826
+ at 358
+  seek 93.391304
+ at 362
+  seek 94.434783
+ at 366
+  seek 95.478261
+ at 370
+  seek 96.521739
+ at 374
+  seek 97.565217
+ at 378
+  seek 98.608696
+ at 382
+  seek 99.652174
+ at 386
+  seek 100.695652
+ at 390
+  seek 101.739130
+ at 394
+  seek 102.782609
+ at 398
+  seek 103.826087
+ at 402
+  seek 104.869565
+ at 406
+  seek 105.913043
+ at 410
+  seek 106.956522
+ at 414
+  seek 108.000000
+ at 418
+  seek 109.043478
+ at 422
+  popup at 420.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 426
+  popup at 420.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 430
+  popup at 420.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 434
+  popup at 420.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 438
+  popup at 420.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 442
+  popup at 420.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 446
+  popup at 420.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 450
+  popup at 420.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 454
+  seek 118.434783
+ at 458
+  seek 119.478261
+# the bar at 340, controls 1, grid
+ at 10
+  seek 3.529412
+ at 14
+  seek 4.941176
+ at 18
+  seek 6.352941
+ at 22
+  seek 7.764706
+ at 26
+  seek 40.000000
+ at 30
+  seek 40.000000
+ at 34
+  seek 40.000000
+ at 38
+  seek 40.000000
+ at 42
+  seek 40.000000
+ at 46
+  seek 40.000000
+ at 50
+  seek 40.000000
+ at 54
+  seek 40.000000
+ at 58
+  seek 40.000000
+ at 62
+  seek 40.000000
+ at 66
+  seek 46.000000
+ at 70
+  seek 46.000000
+ at 74
+  seek 46.000000
+ at 78
+  seek 46.000000
+ at 82
+  seek 46.000000
+ at 86
+  seek 46.000000
+ at 90
+  popup at 87.000 40.000
+    1 beat
+    2 beats
+    4 beats (chosen)
+    8 beats
+    16 beats
+    32 beats
+ at 94
+  popup at 87.000 40.000
+    1 beat
+    2 beats
+    4 beats (chosen)
+    8 beats
+    16 beats
+    32 beats
+ at 98
+  popup at 87.000 40.000
+    1 beat
+    2 beats
+    4 beats (chosen)
+    8 beats
+    16 beats
+    32 beats
+ at 102
+  popup at 87.000 40.000
+    1 beat
+    2 beats
+    4 beats (chosen)
+    8 beats
+    16 beats
+    32 beats
+ at 106
+  popup at 87.000 40.000
+    1 beat
+    2 beats
+    4 beats (chosen)
+    8 beats
+    16 beats
+    32 beats
+ at 110
+  popup at 87.000 40.000
+    1 beat
+    2 beats
+    4 beats (chosen)
+    8 beats
+    16 beats
+    32 beats
+ at 114
+  popup at 87.000 40.000
+    1 beat
+    2 beats
+    4 beats (chosen)
+    8 beats
+    16 beats
+    32 beats
+ at 118
+  popup at 87.000 40.000
+    1 beat
+    2 beats
+    4 beats (chosen)
+    8 beats
+    16 beats
+    32 beats
+ at 122
+  seek 50.000000
+ at 126
+  seek 50.000000
+ at 130
+  seek 50.000000
+ at 134
+  seek 50.000000
+ at 138
+  seek 50.000000
+ at 142
+  seek 56.000000
+ at 146
+  seek 56.000000
+ at 150
+  seek 56.000000
+ at 154
+  seek 56.000000
+ at 158
+  seek 56.000000
+ at 162
+  seek 56.000000
+ at 166
+  seek 56.000000
+ at 170
+  seek 56.000000
+ at 174
+  seek 56.000000
+ at 178
+  seek 56.000000
+ at 182
+ at 186
+ at 190
+ at 194
+  foo_wave_seekbar.snap_to_beat = 1
+ at 198
+  foo_wave_seekbar.snap_to_beat = 1
+ at 202
+  foo_wave_seekbar.snap_to_beat = 1
+ at 206
+  foo_wave_seekbar.snap_to_beat = 1
+ at 210
+  foo_wave_seekbar.snap_to_beat = 1
+ at 214
+  foo_wave_seekbar.snap_to_beat = 1
+ at 218
+  foo_wave_seekbar.snap_to_beat = 1
+ at 222
+  foo_wave_seekbar.snap_to_beat = 1
+ at 226
+  foo_wave_seekbar.snap_to_beat = 1
+ at 230
+  foo_wave_seekbar.snap_to_beat = 1
+ at 234
+  foo_wave_seekbar.snap_to_beat = 1
+ at 238
+  foo_wave_seekbar.snap_to_beat = 1
+ at 242
+  seek 48.250000
+ at 246
+  seek 48.250000
+ at 250
+  seek 48.250000
+ at 254
+  seek 48.250000
+ at 258
+  seek 48.250000
+ at 262
+  seek 48.250000
+ at 266
+  seek 48.250000
+ at 270
+  seek 48.250000
+ at 274
+  seek 48.250000
+ at 278
+  seek 48.250000
+ at 282
+  seek 48.250000
+ at 286
+  seek 48.250000
+ at 290
+ at 294
+ at 298
+ at 302
+  popup at 299.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 306
+  popup at 299.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 310
+  popup at 299.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 314
+  popup at 299.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 318
+  popup at 299.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 322
+  popup at 299.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 326
+  popup at 299.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 330
+  popup at 299.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 334
+  seek 117.882353
+ at 338
+  seek 119.294118
+# the bar at 340, controls 1, no grid
+ at 10
+  seek 3.529412
+ at 14
+  seek 4.941176
+ at 18
+  seek 6.352941
+ at 22
+  seek 7.764706
+ at 26
+  seek 9.176471
+ at 30
+  seek 10.588235
+ at 34
+  seek 12.000000
+ at 38
+  seek 13.411765
+ at 42
+  seek 14.823529
+ at 46
+  seek 16.235294
+ at 50
+  seek 17.647059
+ at 54
+  seek 19.058824
+ at 58
+  seek 20.470588
+ at 62
+  seek 21.882353
+ at 66
+  seek 23.294118
+ at 70
+  seek 24.705882
+ at 74
+  seek 26.117647
+ at 78
+  seek 27.529412
+ at 82
+  seek 28.941176
+ at 86
+  seek 30.352941
+ at 90
+  seek 31.764706
+ at 94
+  seek 33.176471
+ at 98
+  seek 34.588235
+ at 102
+  seek 36.000000
+ at 106
+  seek 37.411765
+ at 110
+  seek 38.823529
+ at 114
+  seek 40.235294
+ at 118
+  seek 41.647059
+ at 122
+  seek 43.058824
+ at 126
+  seek 44.470588
+ at 130
+  seek 45.882353
+ at 134
+  seek 47.294118
+ at 138
+  seek 48.705882
+ at 142
+  seek 50.117647
+ at 146
+  seek 51.529412
+ at 150
+  seek 52.941176
+ at 154
+  seek 54.352941
+ at 158
+  seek 55.764706
+ at 162
+  seek 57.176471
+ at 166
+  seek 58.588235
+ at 170
+  seek 60.000000
+ at 174
+  seek 61.411765
+ at 178
+  seek 62.823529
+ at 182
+  seek 64.235294
+ at 186
+  seek 65.647059
+ at 190
+  seek 67.058824
+ at 194
+  seek 68.470588
+ at 198
+  seek 69.882353
+ at 202
+  seek 71.294118
+ at 206
+  seek 72.705882
+ at 210
+  seek 74.117647
+ at 214
+  seek 75.529412
+ at 218
+  seek 76.941176
+ at 222
+  seek 78.352941
+ at 226
+  seek 79.764706
+ at 230
+  seek 81.176471
+ at 234
+  seek 82.588235
+ at 238
+  seek 84.000000
+ at 242
+  seek 85.411765
+ at 246
+  seek 86.823529
+ at 250
+  seek 88.235294
+ at 254
+  seek 89.647059
+ at 258
+  seek 91.058824
+ at 262
+  seek 92.470588
+ at 266
+  seek 93.882353
+ at 270
+  seek 95.294118
+ at 274
+  seek 96.705882
+ at 278
+  seek 98.117647
+ at 282
+  seek 99.529412
+ at 286
+  seek 100.941176
+ at 290
+  seek 102.352941
+ at 294
+  seek 103.764706
+ at 298
+  seek 105.176471
+ at 302
+  popup at 300.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 306
+  popup at 300.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 310
+  popup at 300.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 314
+  popup at 300.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 318
+  popup at 300.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 322
+  popup at 300.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 326
+  popup at 300.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 330
+  popup at 300.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 334
+  seek 117.882353
+ at 338
+  seek 119.294118
+# the bar at 150, controls 1, grid
+ at 0
+  seek 0.000000
+ at 4
+  seek 3.200000
+ at 8
+  seek 6.400000
+ at 12
+  seek 9.600000
+ at 16
+  seek 12.800000
+ at 20
+  seek 16.000000
+ at 24
+  seek 19.200000
+ at 28
+  seek 22.400000
+ at 32
+  seek 25.600000
+ at 36
+  seek 28.800000
+ at 40
+  seek 32.000000
+ at 44
+  seek 35.200000
+ at 48
+  seek 38.400000
+ at 52
+  seek 41.600000
+ at 56
+  seek 44.800000
+ at 60
+  seek 48.000000
+ at 64
+  seek 51.200000
+ at 68
+  seek 54.400000
+ at 72
+  seek 57.600000
+ at 76
+  seek 60.800000
+ at 80
+  seek 64.000000
+ at 84
+  seek 67.200000
+ at 88
+  seek 70.400000
+ at 92
+  seek 73.600000
+ at 96
+  seek 76.800000
+ at 100
+  seek 80.000000
+ at 104
+  seek 83.200000
+ at 108
+  seek 86.400000
+ at 112
+  popup at 110.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 116
+  popup at 110.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 120
+  popup at 110.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 124
+  popup at 110.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 128
+  popup at 110.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 132
+  popup at 110.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 136
+  popup at 110.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 140
+  popup at 110.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 144
+  seek 115.200000
+ at 148
+  seek 118.400000
+# the bar at 150, controls 1, no grid
+ at 0
+  seek 0.000000
+ at 4
+  seek 3.200000
+ at 8
+  seek 6.400000
+ at 12
+  seek 9.600000
+ at 16
+  seek 12.800000
+ at 20
+  seek 16.000000
+ at 24
+  seek 19.200000
+ at 28
+  seek 22.400000
+ at 32
+  seek 25.600000
+ at 36
+  seek 28.800000
+ at 40
+  seek 32.000000
+ at 44
+  seek 35.200000
+ at 48
+  seek 38.400000
+ at 52
+  seek 41.600000
+ at 56
+  seek 44.800000
+ at 60
+  seek 48.000000
+ at 64
+  seek 51.200000
+ at 68
+  seek 54.400000
+ at 72
+  seek 57.600000
+ at 76
+  seek 60.800000
+ at 80
+  seek 64.000000
+ at 84
+  seek 67.200000
+ at 88
+  seek 70.400000
+ at 92
+  seek 73.600000
+ at 96
+  seek 76.800000
+ at 100
+  seek 80.000000
+ at 104
+  seek 83.200000
+ at 108
+  seek 86.400000
+ at 112
+  popup at 110.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 116
+  popup at 110.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 120
+  popup at 110.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 124
+  popup at 110.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 128
+  popup at 110.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 132
+  popup at 110.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 136
+  popup at 110.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 140
+  popup at 110.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+ at 144
+  seek 115.200000
+ at 148
+  seek 118.400000
+# the bar at 40, controls 1, grid
+ at 0
+  seek 0.000000
+ at 4
+  seek 12.000000
+ at 8
+  seek 24.000000
+ at 12
+  seek 36.000000
+ at 16
+  seek 48.000000
+ at 20
+  seek 60.000000
+ at 24
+  seek 72.000000
+ at 28
+  seek 84.000000
+ at 32
+  seek 96.000000
+ at 36
+  seek 108.000000
+# the bar at 40, controls 1, no grid
+ at 0
+  seek 0.000000
+ at 4
+  seek 12.000000
+ at 8
+  seek 24.000000
+ at 12
+  seek 36.000000
+ at 16
+  seek 48.000000
+ at 20
+  seek 60.000000
+ at 24
+  seek 72.000000
+ at 28
+  seek 84.000000
+ at 32
+  seek 96.000000
+ at 36
+  seek 108.000000
+# item 0 of the cog's menu
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+  foo_wave_seekbar.controls_mode = 0
+  popup at 420.000 40.000
+    Controls (off)
+    No Controls (chosen)
+    Mixer: Needs BPM Analyzer (off)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+# item 1 of the cog's menu
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+  foo_wave_seekbar.controls_mode = 2
+  popup at 420.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off)
+    Analytics: Loudness and Readout (chosen)
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+# item 2 of the cog's menu
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+  foo_wave_seekbar.zoom_follow = 0
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+# item 3 of the cog's menu
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+  foo_wave_seekbar.zoom_follow = 1
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor
+    Follow the Cursor (chosen)
+    Keep the Cursor Centred
+# item 4 of the cog's menu
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+  foo_wave_seekbar.zoom_follow = 2
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor
+    Follow the Cursor
+    Keep the Cursor Centred (chosen)
+# item 5 of the cog's menu
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+# item 0 of the size menu
+  seek 50.000000
+  seek 52.000000
+  seek 54.000000
+  seek 56.000000
+  seek 58.000000
+  seek 60.000000
+  seek 68.000000
+  seek 76.000000
+  seek 84.000000
+  seek 92.000000
+  seek 100.000000
+  seek 108.000000
+  seek 116.000000
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+  foo_wave_seekbar.controls_mode = 0
+  popup at 420.000 40.000
+    Controls (off)
+    No Controls (chosen)
+    Mixer: Needs BPM Analyzer (off)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+# item 1 of the size menu
+  seek 50.000000
+  seek 52.000000
+  seek 54.000000
+  seek 56.000000
+  seek 58.000000
+  seek 60.000000
+  seek 68.000000
+  seek 76.000000
+  seek 84.000000
+  seek 92.000000
+  seek 100.000000
+  seek 108.000000
+  seek 116.000000
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+  foo_wave_seekbar.controls_mode = 2
+  popup at 420.000 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off)
+    Analytics: Loudness and Readout (chosen)
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+# item 2 of the size menu
+  seek 50.000000
+  seek 52.000000
+  seek 54.000000
+  seek 56.000000
+  seek 58.000000
+  seek 60.000000
+  seek 68.000000
+  seek 76.000000
+  seek 84.000000
+  seek 92.000000
+  seek 100.000000
+  seek 108.000000
+  seek 116.000000
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+  foo_wave_seekbar.zoom_follow = 0
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+# item 3 of the size menu
+  seek 50.000000
+  seek 52.000000
+  seek 54.000000
+  seek 56.000000
+  seek 58.000000
+  seek 60.000000
+  seek 68.000000
+  seek 76.000000
+  seek 84.000000
+  seek 92.000000
+  seek 100.000000
+  seek 108.000000
+  seek 116.000000
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+  foo_wave_seekbar.zoom_follow = 1
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor
+    Follow the Cursor (chosen)
+    Keep the Cursor Centred
+# item 4 of the size menu
+  seek 50.000000
+  seek 52.000000
+  seek 54.000000
+  seek 56.000000
+  seek 58.000000
+  seek 60.000000
+  seek 68.000000
+  seek 76.000000
+  seek 84.000000
+  seek 92.000000
+  seek 100.000000
+  seek 108.000000
+  seek 116.000000
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+  foo_wave_seekbar.zoom_follow = 2
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor
+    Follow the Cursor
+    Keep the Cursor Centred (chosen)
+# item 5 of the size menu
+  seek 50.000000
+  seek 52.000000
+  seek 54.000000
+  seek 56.000000
+  seek 58.000000
+  seek 60.000000
+  seek 68.000000
+  seek 76.000000
+  seek 84.000000
+  seek 92.000000
+  seek 100.000000
+  seek 108.000000
+  seek 116.000000
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  foo_wave_seekbar.snap_to_beat = 1
+  foo_wave_seekbar.snap_to_beat = 0
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  seek 115.750000
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+  popup at 419.600 40.000
+    Controls (off)
+    No Controls
+    Mixer: Needs BPM Analyzer (off) (chosen)
+    Analytics: Loudness and Readout
+    - (off)
+    Zoomed In (off)
+    Don't Follow the Cursor (chosen)
+    Follow the Cursor
+    Keep the Cursor Centred
+# Option-drags of the loop
+  seek 49.750000
+  seek 48.250000
+ loop on by the button at 520
+  grabbing cursor
+  cursor back
+  seek 35.250000
+ loop 35.250000-43.250000
+ with Snap, a drag
+  seek 19.750000
+  seek 20.250000
+  seek 20.750000
+  seek 22.250000
+# zoom, follow 0
+  zoom 1.68179283
+  seek 11.235005
+  seek 44.192246
+  zoom 2.37841423
+  zoom 1.68179283
+  zoom 1.68179283
+  zoom 1.68179283
+  seek 0.000000
+  seek 32.957241
+  zoom 1.68179283
+  seek 48.647573
+  seek 81.604814
+  zoom 5.55196305
+  seek 77.364923
+  seek 87.348284
+ playing on
+  seek 77.364923
+  seek 87.348284
+  seek 77.364923
+  seek 87.348284
+  seek 77.364923
+  seek 87.348284
+  seek 77.364923
+  seek 87.348284
+  seek 77.364923
+  seek 87.348284
+  seek 77.364923
+  seek 87.348284
+  zoom 5.55196305
+  zoom 4.11299539
+ Reset zoom
+  zoom 1
+  left to the views around
+  zoom 1
+  zoom 2.71828183
+  zoom 1
+  left to the views around
+  zoom 1
+  left to the views around
+  zoom 1
+  zoom 2.71828183
+  zoom 1
+  left to the views around
+  zoom 1
+# zoom, follow 1
+  zoom 1.68179283
+  seek 11.205462
+  seek 44.162703
+  zoom 2.37841423
+  zoom 1.68179283
+  zoom 1.68179283
+  zoom 1.68179283
+  seek 3.460510
+  seek 36.417751
+  zoom 1.68179283
+  seek 48.647573
+  seek 81.604814
+  zoom 5.55196305
+  seek 77.364923
+  seek 87.348284
+ playing on
+  seek 77.364923
+  seek 87.348284
+  seek 77.364923
+  seek 87.348284
+  seek 77.364923
+  seek 87.348284
+  seek 77.364923
+  seek 87.348284
+  seek 77.364923
+  seek 87.348284
+  seek 77.364923
+  seek 87.348284
+  zoom 5.55196305
+  zoom 4.11299539
+ Reset zoom
+  foo_wave_seekbar.zoom_follow = 0
+  zoom 1
+  left to the views around
+  zoom 1
+  zoom 2.71828183
+  zoom 1
+  left to the views around
+  zoom 1
+  left to the views around
+  zoom 1
+  zoom 2.71828183
+  zoom 1
+  left to the views around
+  zoom 1
+# zoom, follow 2
+  zoom 1.68179283
+  seek 12.358965
+  seek 45.316206
+  zoom 2.37841423
+  zoom 1.68179283
+  zoom 1.68179283
+  zoom 1.68179283
+  seek 12.358965
+  seek 45.316206
+  zoom 1.68179283
+  seek 12.358965
+  seek 45.316206
+  zoom 5.55196305
+  seek 37.188020
+  seek 47.171381
+ playing on
+  seek 38.386023
+  seek 48.369384
+  seek 39.584027
+  seek 49.567388
+  seek 61.198003
+  seek 71.181364
+  seek 63.594010
+  seek 73.577371
+  seek 107.970050
+  seek 117.953411
+  seek -10.782030
+  seek -0.798669
+  zoom 5.55196305
+  zoom 4.11299539
+ Reset zoom
+  foo_wave_seekbar.zoom_follow = 0
+  zoom 1
+  left to the views around
+  zoom 1
+  zoom 2.71828183
+  zoom 1
+  left to the views around
+  zoom 1
+  left to the views around
+  zoom 1
+  zoom 2.71828183
+  zoom 1
+  left to the views around
+  zoom 1
+# what the console says of phrase markers
+  console: [WaveSeek] Phrase markers: none drawn (switched off)
+  console: [WaveSeek] Phrase markers: 8 every 32 beats, 8 in view, 433 pt wide, 0.2500000 s first, 59 bars
+  zoom 4.48168907
+  console: [WaveSeek] Phrase markers: none drawn (no beat grid in the view)
+  console: [WaveSeek] Phrase markers: none drawn (no track length)

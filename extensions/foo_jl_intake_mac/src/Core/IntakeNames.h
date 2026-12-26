@@ -14,10 +14,12 @@
 #pragma once
 
 #include "common/Base.h"
+#include "common/Json.h"
 
 JL_COMPONENT_BEGIN(intake)
 JL_COMPONENT_END
 
 namespace intake JL_HIDDEN {
 using namespace jl::intake;
+using jl::Json;
 }

@@ -2,19 +2,19 @@
 //  TidalPrefetch.mm
 //  foo_jl_tidal_mac
 //
-//  Warms JLTidalDashCache ahead of playback. When a track starts, resolve
+//  Warms the DASH cache ahead of playback. When a track starts, resolve
 //  and pre-assemble the track that plays after it (the queue head, else the
 //  next entry in the playing playlist) so that when fb2k opens it, its DASH
 //  blob is already in memory.
 //
 
 #include "../fb2k_sdk.h"
-#import "../Core/URLUtils.h"
+#include "tidal/URLUtils.h"
 #include "../Core/TidalNamespace.h"
 #include "tidal/fb2k/TidalConfig.h"
 #import "../Core/TidalModels.h"
 #import "../Services/TidalStreamResolver.h"
-#import "TidalDashCache.h"
+#import "SharedDashCache.h"
 
 namespace {
 
@@ -95,8 +95,8 @@ public:
 
 private:
     void warm(const metadb_handle_ptr &next) {
-        auto parsed = tidal::parseURL(next->get_path());
-        if (!parsed.has_value() || parsed->type != tidal::TidalContentType::Track) {
+        auto parsed = tidal::parseUrl(next->get_path());
+        if (!parsed.has_value() || parsed->type != tidal::ContentType::Track) {
             logSkip("next track is not a Tidal track");
             return;
         }
@@ -107,7 +107,7 @@ private:
         // preference: a "?q=" pin must resolve the same stream the
         // decoder will later ask for.
         JLTidalQuality requested = parsed->quality
-            ? *parsed->quality
+            ? JLTidalQualityFromCore(*parsed->quality)
             : JLTidalQualityFromCore(tidal::TidalConfig::getPreferredQuality());
 
         // Resolve (cached playback info is fast) then warm the blob.
@@ -137,10 +137,7 @@ private:
                                  trackID, JLTidalQualityToString(info.quality),
                                  JLTidalQualityToString(requested),
                                  (long)info.dashSegmentCount] UTF8String]);
-                [[JLTidalDashCache shared] prefetchTrackID:trackID
-                                                   quality:info.quality
-                                             mediaTemplate:info.dashMediaTemplate
-                                              segmentCount:info.dashSegmentCount];
+                tidal::sharedDashCache().prefetch(tidal::dashTrack(jl::str(trackID), *info.core));
             }
         }];
     }

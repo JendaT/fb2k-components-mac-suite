@@ -9,7 +9,7 @@
 
 #include "common/Json.h"
 #include "common/Path.h"
-#include "plorg/Folding.h"
+#include "common/Text.h"
 
 #include <utility>
 
@@ -72,10 +72,10 @@ std::string moveAside(Files &files, const std::string &path) {
 
 // --- JSON to values --------------------------------------------------------
 
-// A byte order mark at the start of a text is no part of it, as in decodedText().
+// A byte order mark at the start of a text is no part of it, as in decodeLikeNSString().
 bool toString(const Json &value, std::string &out) {
     const std::string *s = value.asString();
-    if (s) out = decodedText(*s).value_or(*s);
+    if (s) out = text::decodeLikeNSString(*s).value_or(*s);
     return s != nullptr;
 }
 
@@ -218,7 +218,7 @@ bool parseDocument(const std::string &text, Json &document, std::string &profile
         problem = "it is empty";
         return false;
     }
-    Result<Json> parsed = parseJson(decodedText(text).value_or(text));
+    Result<Json> parsed = parseJson(text::decodeLikeNSString(text).value_or(text));
     if (!parsed || !parsed.value().asObject()) {
         problem = parsed ? "it is not a JSON object" : parsed.error().message;
         return false;
@@ -260,7 +260,7 @@ public:
     std::string problem;
 
     std::string text(const std::string &s) {
-        if (auto decoded = decodedText(s)) return std::move(*decoded);
+        if (auto decoded = text::decodeLikeNSString(s)) return std::move(*decoded);
         if (problem.empty()) problem = "not valid UTF-8: " + s;
         return "";
     }

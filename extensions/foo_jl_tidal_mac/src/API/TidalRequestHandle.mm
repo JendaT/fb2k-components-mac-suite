@@ -2,26 +2,12 @@
 //  TidalRequestHandle.mm
 //  foo_jl_tidal_mac
 //
-//  Objective-C face of tidal/RequestHandle.h
-//
 
 #import "TidalRequestHandle.h"
-#include "tidal/RequestHandle.h"
 
 using namespace jl::tidal;
 
-static_assert((NSInteger)RequestState::Queued == JLTidalRequestStateQueued);
-static_assert((NSInteger)RequestState::Running == JLTidalRequestStateRunning);
-static_assert((NSInteger)RequestState::Cancelled == JLTidalRequestStateCancelled);
-static_assert((NSInteger)RequestState::Done == JLTidalRequestStateDone);
-
 namespace {
-
-struct ObjCTask final : CancellableTask {
-    explicit ObjCTask(id<JLTidalCancellableTask> task) : task_(task) {}
-    void cancel() override { [task_ cancel]; }
-    id<JLTidalCancellableTask> task_;
-};
 
 struct ObjCChild final : Cancellable {
     explicit ObjCChild(id<JLTidalCancellable> child) : child_(child) {}
@@ -33,30 +19,24 @@ struct ObjCChild final : Cancellable {
 }
 
 @implementation JLTidalRequestHandle {
-    RequestHandle _handle;
+    std::shared_ptr<RequestHandle> _core;
 }
 
-- (JLTidalRequestState)state { return static_cast<JLTidalRequestState>(_handle.state()); }
-
-- (BOOL)isCancelled { return _handle.isCancelled(); }
-
-- (void)cancel { _handle.cancel(); }
-
-- (BOOL)slotAcquired { return _handle.slotAcquired(); }
-
-- (BOOL)beginAttemptWithTask:(id<JLTidalCancellableTask>)task {
-    return _handle.beginAttempt(std::make_shared<ObjCTask>(task));
+- (instancetype)initWithCore:(std::shared_ptr<RequestHandle>)core {
+    if ((self = [super init])) _core = std::move(core);
+    return self;
 }
 
-- (JLTidalRequestEnding)finish {
-    const RequestEnding ending = _handle.finish();
-    return {ending.deliver, ending.releaseSlot, ending.asCancelled};
-}
+- (JLTidalRequestState)state { return static_cast<JLTidalRequestState>(_core->state()); }
+
+- (BOOL)isCancelled { return _core->isCancelled(); }
+
+- (void)cancel { _core->cancel(); }
 
 @end
 
 @implementation JLTidalOperationHandle {
-    std::unique_ptr<OperationHandle> _handle;
+    std::shared_ptr<OperationHandle> _core;
 }
 
 - (instancetype)init {
@@ -64,30 +44,32 @@ struct ObjCChild final : Cancellable {
 }
 
 - (instancetype)initWithCancelHandler:(void (^)(void))cancelHandler {
-    if ((self = [super init])) {
-        std::function<void()> handler;
-        if (cancelHandler) {
-            void (^block)(void) = [cancelHandler copy];
-            handler = [block] { block(); };
-        }
-        _handle = std::make_unique<OperationHandle>(std::move(handler));
+    std::function<void()> handler;
+    if (cancelHandler) {
+        void (^block)(void) = [cancelHandler copy];
+        handler = [block] { block(); };
     }
+    return [self initWithCore:std::make_shared<OperationHandle>(std::move(handler))];
+}
+
+- (instancetype)initWithCore:(std::shared_ptr<OperationHandle>)core {
+    if ((self = [super init])) _core = std::move(core);
     return self;
 }
 
-- (BOOL)isCancelled { return _handle->isCancelled(); }
+- (BOOL)isCancelled { return _core->isCancelled(); }
 
-- (BOOL)isFinished { return _handle->isFinished(); }
+- (BOOL)isFinished { return _core->isFinished(); }
 
-- (void)cancel { _handle->cancel(); }
+- (void)cancel { _core->cancel(); }
 
 - (BOOL)addChild:(id<JLTidalCancellable>)child {
     if (!child) return YES;
-    return _handle->addChild(std::make_shared<ObjCChild>(child));
+    return _core->addChild(std::make_shared<ObjCChild>(child));
 }
 
 - (BOOL)finishAsCancelled:(BOOL *)asCancelled {
-    const OperationEnding ending = _handle->finish();
+    const OperationEnding ending = _core->finish();
     if (asCancelled) *asCancelled = ending.asCancelled;
     return ending.first;
 }

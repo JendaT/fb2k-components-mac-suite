@@ -1273,7 +1273,7 @@ cmd_manifest_diff() {
 
 # SimPlaylist's own config keys, which the census prints by name (Z1, p8-design P8-12), without the foo_simplaylist_mac.
 # prefix: every key core/simplaylist/ConfigKeys.h names, in its order (Tests/probe_report_check.py holds the two to the same
-# set), but welcome_seen, then schema (ConfigAnchorStore.mm), welcome_seen (the welcome sheet's, which ConfigKeys.h
+# set), but welcome_seen, then schema (ConfigAnchorStore.cpp), welcome_seen (the welcome sheet's, which ConfigKeys.h
 # names from Z5; kept where Z1 put it, so the census lines keep their order), and the two retired keys 1.6.x left behind
 # and nothing reads (subgroup_height, active_preset_index), so that the "other" family is only keys nobody names; then
 # the flag of the preset added once (P11-2), then album colors (P13 S1), then the search engine (U1-3), then the two kind

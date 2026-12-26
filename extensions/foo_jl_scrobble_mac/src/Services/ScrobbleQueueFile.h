@@ -2,7 +2,7 @@
 //  ScrobbleQueueFile.h
 //  foo_jl_scrobble_mac
 //
-//  The queue of unsent plays on disk, in the format of all releases: an
+//  A service's queue of unsent plays on disk, in the format of all releases: an
 //  NSKeyedArchiver archive of an array of ScrobbleTrack
 //
 
@@ -18,8 +18,8 @@ class JL_HIDDEN ScrobbleQueueFile final : public jl::scrobble::QueueFile {
 public:
     explicit ScrobbleQueueFile(NSString *path) : _path([path copy]) {}
 
-    /// scrobble_cache.plist in foobar2000's folder, which is made if it isn't there
-    static NSString *defaultPath();
+    /// `name`.plist in foobar2000's folder, which is made if it isn't there
+    static NSString *pathOf(NSString *name);
 
     /// Deletes a file that can't be read
     std::optional<std::vector<jl::scrobble::Track>> load() override;

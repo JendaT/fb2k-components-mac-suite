@@ -35,6 +35,38 @@ TEST(bandsOfAPlan) {
     CHECK(!bandOn(plan, Edge::Bottom));
 }
 
+TEST(whichBandsStay) {
+    ShellPlan plan;
+    plan.controls = Region{"playback_controls"};
+    plan.seekbar = Region{"wave"};
+    plan.controlsEdge = plan.seekbarEdge = Edge::Bottom;
+    const auto text = [&](const std::vector<BandModel>& there) {
+        const BandChanges changes = reconcileBands(there, plan);
+        std::string out;
+        for (const std::size_t i : changes.remove) out += "-" + std::to_string(i) + " ";
+        for (const BandModel& band : changes.create) out += (band.edge == Edge::Top ? "+top(" : "+bottom(") + band.controls + "," + band.seekbar + ") ";
+        return out;
+    };
+    CHECK_EQ(text({}), "+bottom(playback_controls,wave) ");
+    CHECK_EQ(text({kBar}), "");
+    plan.seekbarEdge = Edge::Top;
+    const BandModel controls{.controls = "playback_controls", .edge = Edge::Bottom};
+    CHECK_EQ(text({kBar}), "-0 +top(,wave) +bottom(playback_controls,) ");
+    CHECK_EQ(text({kTop, controls}), "");
+    CHECK_EQ(text({controls, kTop}), "");
+    CHECK_EQ(text({controls}), "+top(,wave) ");
+    // The controls move to a footer: the top band stays.
+    plan.controlsEdge = Edge::None;
+    CHECK_EQ(text({kTop, controls}), "-1 ");
+    plan.seekbar.reset();
+    CHECK_EQ(text({kTop, controls}), "-0 -1 ");
+}
+
+TEST(noAnswerCountsAsPlaying) {
+    CHECK(playerStopped(false));
+    CHECK(!playerStopped(true) && !playerStopped(std::nullopt));
+}
+
 TEST(heights) {
     CHECK_EQ(kBar.height(20, true), 76.0);
     CHECK_EQ(kFooter.height(20, true), 76.0);

@@ -24,14 +24,14 @@
 //  Every directory is a fresh temp state (MockCliSupport), nothing real is
 //  touched.
 //
-// TEST_DEPS: src/Core/IntakeTagReview.mm
 // TEST_DEPS: src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeTagReview.h"
+#include "intake/IntakeTagReview.h"
 #include "MockCliSupport.h"
+#include "JsonTestSupport.h"
 #include "TestHarness.h"
 
 #include <sys/stat.h>
@@ -89,14 +89,14 @@ TagsParseResult tagsReply(const std::string &state, const std::string &id, bool 
     args.push_back("--json");
     runMock(state, args, out);
     NSDictionary *env = parse(out);
-    return parseTagsReply(env[@"data"], TagReleaseRef{id, ""});
+    return parseTagsReply(jsonOf(env[@"data"]), TagReleaseRef{id, ""});
 }
 
 TagApplyReply applyReply(const std::string &state, const std::vector<std::string> &args, int *rc = nullptr) {
     std::string out;
     const int code = runMock(state, args, out);
     if (rc) *rc = code;
-    return parseTagApplyReply(parse(out)[@"data"]);
+    return parseTagApplyReply(jsonOf(parse(out)[@"data"]));
 }
 
 std::string choicesFile(const std::string &dir, const char *filesFrom) {

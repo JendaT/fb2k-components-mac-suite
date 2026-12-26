@@ -7,7 +7,7 @@
 //
 
 #import <Foundation/Foundation.h>
-#import "../src/Core/GroupCacheStore.h"
+#import "GroupCacheStore.h"
 #import "TestHarness.h"
 
 #include "../src/Core/AtomicFile.h"

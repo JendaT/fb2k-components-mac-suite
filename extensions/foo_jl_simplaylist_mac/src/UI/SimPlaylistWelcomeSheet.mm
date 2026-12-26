@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 using namespace simplaylist;
 
@@ -43,14 +44,6 @@ bool isCommandPeriod(NSEvent *event) {
                                        ~(NSEventModifierFlagCapsLock | NSEventModifierFlagNumericPad |
                                          NSEventModifierFlagFunction);
     return flags == NSEventModifierFlagCommand && [event.charactersIgnoringModifiers isEqualToString:@"."];
-}
-
-// The Style pop-up's item for a style, -1 for one it doesn't offer.
-NSInteger styleItem(long style) {
-    for (std::size_t item = 0; item < kDisplayStylePrefsStyleCount; item++) {
-        if (kDisplayStylePrefsStyles[item] == style) return (NSInteger)item;
-    }
-    return -1;
 }
 
 // Counts a key event in progress for as long as it lives, whatever unwinds.
@@ -129,15 +122,9 @@ struct KeyDepth {
 @end
 
 @implementation SimPlaylistWelcomeSheet {
-    WelcomeValues _values;
+    std::optional<WelcomeSheetState> _state;
     SimPlaylistWelcomeCompletion _completion;
     __weak NSWindow *_parent;
-    BOOL _begun;
-    BOOL _ended;
-    BOOL _delivered;
-    WelcomeOutcome _outcome;
-    WelcomeValues _endValues;
-    SimPlaylistWelcomeVia _via;
 }
 
 - (instancetype)initWithValues:(WelcomeValues)values {
@@ -148,8 +135,7 @@ struct KeyDepth {
                                                         defer:YES];
     self = [super initWithWindow:window];
     if (self) {
-        // As the controls can hold them.
-        _values = welcomePreselection({values.style, values.rowSize, values.tileSize});
+        _state.emplace(values);
         window.welcomeSheet = self;
         window.releasedWhenClosed = NO;
         // AppKit refuses -[NSApplication terminate:] while a window that prevents it is modal, a sheet included, and asks
@@ -255,59 +241,49 @@ struct KeyDepth {
 
 // The size pop-up for the style the values hold: its label, its three titles, the value it shows.
 - (void)showSizeControl {
-    const WelcomeSizeControl control = welcomeSizeControl(_values.style);
+    const WelcomeSizeControl control = welcomeSizeControl(_state->values().style);
     _sizeLabel.stringValue = @(control.label);
     [_sizePopup removeAllItems];
     for (const char *title : control.titles) {
         [_sizePopup.menu addItemWithTitle:@(title) action:nil keyEquivalent:@""];
     }
-    [_sizePopup selectItemAtIndex:(NSInteger)welcomeSizeValue(_values)];
+    [_sizePopup selectItemAtIndex:(NSInteger)welcomeSizeValue(_state->values())];
 }
 
 - (void)showValues {
-    [_stylePopup selectItemAtIndex:std::max<NSInteger>(styleItem(_values.style), 0)];
+    [_stylePopup selectItemAtIndex:(NSInteger)welcomeStyleItem(_state->values().style).value_or(0)];
     [self showSizeControl];
 }
 
 - (WelcomeValues)values {
-    return _values;
+    return _state->values();
 }
 
 - (BOOL)ended {
-    return _ended;
+    return _state->ended();
 }
 
 - (void)styleChanged:(id)sender {
-    const NSInteger item = _stylePopup.indexOfSelectedItem;
-    if (item < 0 || item >= (NSInteger)kDisplayStylePrefsStyleCount) return;
-    _values.style = kDisplayStylePrefsStyles[item];
+    if (!_state->chooseStyle(_stylePopup.indexOfSelectedItem)) return;
     [self showSizeControl];
     [self valuesChanged];
 }
 
 - (void)sizeChanged:(id)sender {
-    const NSInteger item = _sizePopup.indexOfSelectedItem;
-    if (item < 0 || item > 2) return;
-    if (welcomeSizeControl(_values.style).key == WelcomeKey::GridTileSize) {
-        _values.tileSize = item;
-    } else {
-        _values.rowSize = item;
-    }
-    [self valuesChanged];
+    if (_state->chooseSize(_sizePopup.indexOfSelectedItem)) [self valuesChanged];
 }
 
 // The change handler with what the controls hold now, until the end (D310).
 - (void)valuesChanged {
     SimPlaylistWelcomeChange handler = _changeHandler;
-    if (_ended || !handler) return;
-    handler(_values);
+    if (_state->ended() || !handler) return;
+    handler(_state->values());
 }
 
 #pragma mark - The end
 
 - (void)beginOnWindow:(NSWindow *)parent completion:(SimPlaylistWelcomeCompletion)completion {
-    if (_begun || _ended) return;
-    _begun = YES;
+    if (!_state->begin()) return;
     _completion = [completion copy];
     _parent = parent;
     self.window.initialFirstResponder = _stylePopup;
@@ -318,7 +294,7 @@ struct KeyDepth {
             SimPlaylistWelcomeSheet *strongSelf = weakSelf;
             if (!strongSelf) return;
             // Ended by AppKit, not by an answer: its window went with the sheet still on it.
-            if (!strongSelf->_ended) {
+            if (!strongSelf->_state->ended()) {
                 [strongSelf finish:WelcomeOutcome::Closed via:SimPlaylistWelcomeViaWindow endSheet:NO];
             } else {
                 [strongSelf deliver];
@@ -348,12 +324,8 @@ struct KeyDepth {
 
 // Once: the outcome and the values as they are, the sheet off its window, then the completion.
 - (void)finish:(WelcomeOutcome)outcome via:(SimPlaylistWelcomeVia)via endSheet:(BOOL)endSheet {
-    if (_ended) return;
-    _ended = YES;
+    if (!_state->end(outcome, (WelcomeVia)via)) return;
     _changeHandler = nil;
-    _outcome = outcome;
-    _via = via;
-    _endValues = _values;
     NSWindow *parent = _parent;
     if (endSheet && parent && self.window.sheetParent == parent) {
         [parent endSheet:self.window
@@ -364,11 +336,11 @@ struct KeyDepth {
 
 // The completion, once, whether endSheet: called the sheet's handler at once or later.
 - (void)deliver {
-    if (!_ended || _delivered) return;
-    _delivered = YES;
+    const std::optional<WelcomeAnswer> answer = _state->takeAnswer();
+    if (!answer) return;
     SimPlaylistWelcomeCompletion completion = _completion;
     _completion = nil;
-    if (completion) completion(_outcome, _endValues, _via);
+    if (completion) completion(answer->outcome, answer->values, (SimPlaylistWelcomeVia)answer->via);
 }
 
 @end
@@ -422,9 +394,9 @@ BOOL probeUnparkDefaultButton(NSWindow *window, NSButton *done) {
 @implementation SimPlaylistWelcomeSheet (OpenPathProbe)
 
 - (BOOL)probeChooseStyle:(long)style size:(long)size {
-    const NSInteger item = styleItem(style);
-    if (item < 0 || size < 0 || size > 2) return NO;
-    [self.stylePopup selectItemAtIndex:item];
+    const std::optional<std::size_t> item = welcomeStyleItem(style);
+    if (!item || size < 0 || size > 2) return NO;
+    [self.stylePopup selectItemAtIndex:(NSInteger)*item];
     [self.stylePopup sendAction:self.stylePopup.action to:self.stylePopup.target];
     [self.sizePopup selectItemAtIndex:(NSInteger)size];
     [self.sizePopup sendAction:self.sizePopup.action to:self.sizePopup.target];

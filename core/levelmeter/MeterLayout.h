@@ -10,18 +10,11 @@
 
 #pragma once
 
-#include "common/Base.h"
+#include "common/Geometry.h"
 #include "levelmeter/DisplaySettings.h"
 
 JL_COMPONENT_BEGIN(levelmeter)
 namespace meter_layout {
-
-struct Rect {
-    double x = 0, y = 0, w = 0, h = 0;
-    bool empty() const { return w <= 0 || h <= 0; }
-    double maxX() const { return x + w; }
-    double maxY() const { return y + h; }
-};
 
 enum BarIndex { BarL = 0, BarR = 1, BarM = 2, BarS = 3, BarCount = 4 };
 

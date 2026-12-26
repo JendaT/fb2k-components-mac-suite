@@ -13,8 +13,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface BiographyLoadingView : NSView
 
-/// Set the artist name being loaded
-- (void)setArtistName:(nullable NSString *)name;
+/// Set the text under the spinner
+- (void)setMessage:(NSString *)message;
 
 /// Start the loading animation
 - (void)startAnimating;

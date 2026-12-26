@@ -38,7 +38,7 @@
 // TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm src/Core/ColumnFitter.mm
 // TEST_DEPS: src/Core/SimPlaylistNotifications.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore
-// TEST_DEPS: src/Core/GroupLists.mm ../../shared/mac/MacBridge.mm
+// TEST_DEPS: src/Core/GroupLists.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacText.mm
 // TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 
 #import "ViewFixtures.h"
@@ -858,6 +858,22 @@ void testPanelStackWithBand() {
     CHECK_RECT(stack.scrollView.frame, 0, 0, 400, 300 - 34, "the header gone (a style switch): the scroll view to the band");
 }
 
+// The find bar's room at the top (H4), more than there is too: the scroll view then ends up below the root.
+void testPanelStackUnderAnInset() {
+    const struct {
+        CGFloat inset, band, header, scrollY, scrollHeight;
+    } rows[] = {{30, 242, 214, 0, 214}, {300, -28, -56, -56, 56}, {900, -28, -56, -56, 56}};
+    for (const auto &row : rows) {
+        g_context = "top inset " + std::to_string((int)row.inset);
+        PanelStack stack = panelStack(NSMakeSize(400, 300), YES);
+        [stack.root addSubview:stack.scrollView];
+        SimPlaylistLayoutPanelStack(stack.root, stack.band, stack.header, stack.scrollView, YES, 28, row.inset);
+        CHECK_RECT(stack.band.frame, 0, row.band, 400, 28, "the band under it");
+        CHECK_RECT(stack.header.frame, 0, row.header, 400, 28, "the header under the band");
+        CHECK_RECT(stack.scrollView.frame, 0, row.scrollY, 400, row.scrollHeight, "the scroll view below");
+    }
+}
+
 // The band's text and its optional button (a guid panel's states have none; a role panel's have, W14).
 void testRoleBandButton() {
     g_context = "band: text and button";
@@ -1016,6 +1032,7 @@ int main() {
         startAppKitWithNoWindow();
         testPanelStackWithoutBandIsAsBefore();
         testPanelStackWithBand();
+        testPanelStackUnderAnInset();
         testRoleBandButton();
         testRoleBandMenu();
         testReloadFloorsAtVisibleSize();

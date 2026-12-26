@@ -976,7 +976,7 @@ int main(void) {
 }
 
 {
-    // completeImport is the fake's copy of the sequence PlaylistImport.mm's on_completion runs, kept to it by hand
+    // completeImport is the fake's copy of the sequence TrackImport.cpp's on_completion runs, kept to it by hand
     // (FakePlaylistHost.h says why it isn't shared): these checks hold that copy to the rule, with the product's
     // own planImportInsert inside it. on_completion itself runs in no suite.
     g_context = "imports";
@@ -1004,7 +1004,7 @@ int main(void) {
     CHECK_STR(host.callLog(),
               "importDone A n=1; lockMask A -> 0; undoBackup A; setSelection A none; "
               "insertTracks A at=1 n=1 select=1 -> 1; setFocusItem A 1",
-              "the fake's copy of PlaylistImport.mm's completion: the lock read before any write");
+              "the fake's copy of TrackImport.cpp's completion: the lock read before any write");
 
     host.calls.clear();
     host.completeImport(0, fakeAlbumTracks(2, 1, "x"));

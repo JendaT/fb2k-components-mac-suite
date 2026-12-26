@@ -2,13 +2,14 @@
 //  IntakeLinkReaderTests.mm
 //  foo_jl_intake_mac
 //
-//  posixLinkReader on a real temp directory, through WatchSet::build and
-//  readShareLink.
+//  posixLinkReader on a real temp directory, through WatchSet::build,
+//  readShareLink and classifyIncome.
 //
 //
 
 #import <Foundation/Foundation.h>
 
+#include "intake/IntakeAutoScan.h"
 #include "../src/Core/IntakeLinkReader.h"
 #include "intake/IntakePath.h"
 #include "TestHarness.h"
@@ -28,7 +29,7 @@ const MountEntry kRoot{"/", "/dev/disk3s1s1", "apfs", true};
 
 std::string key(const std::string &path) {
     std::string out;
-    normalizePath(path, out);
+    normalizePath(path, out, jl::path::Style::Posix);
     return out;
 }
 
@@ -106,8 +107,23 @@ static void testRealShareLink() {
     rmdir(dir.c_str());
 }
 
+// The temp folder is under /var -> /private/var.
+static void testRealIncome() {
+    g_context = "real-income";
+    std::string base = NSTemporaryDirectory().UTF8String;
+    if (!base.empty() && base.back() == '/') base.pop_back();
+    char real[PATH_MAX];
+    if (realpath(base.c_str(), real) == nullptr) {
+        CHECK(false, "realpath of the temp folder");
+        return;
+    }
+    const IncomeCheck c = classifyIncome(base, {kRoot}, posixLinkReader);
+    CHECK(c.presence == IncomePresence::Local && c.resolved == real, "a real temp folder: local, resolved like realpath");
+}
+
 int main() {
     @autoreleasepool {
+        testRealIncome();
         testRealTempDirectory();
         testRealShareLink();
     }

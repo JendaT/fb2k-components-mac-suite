@@ -2,84 +2,46 @@
 //  CloudSourceProvider.mm
 //  foo_jl_cloud_streamer_mac
 //
-//  Registers Mixcloud and SoundCloud as search sources. Wiring only: the
-//  decisions are in CloudSourcePolicy, the work in CloudSourceEngine.
+//  Registers Mixcloud and SoundCloud as search sources
+//  (shared/jl_source_api.h). The work is in core/cloud_streamer.
 //
 
-#include "CloudSourceProvider.h"
+#include "../fb2k_sdk.h"
+#include "CloudParts.h"
 #include "ComponentInfo.h"
+#include "cloud_streamer/fb2k/CloudSources.h"
 #include "../../../../shared/jl_source_api.h"
-#import "../../../../shared/NetworkReachability.h"
-#include "../Core/CloudConfig.h"
-#include "../Core/CloudSourcePolicy.h"
-#import "../Services/CloudSearchService.h"
-#import "../Services/CloudSourceEngine.h"
-#import "../Services/CloudTrackSeeder.h"
-#include "../Services/YtDlpWrapper.h"
-
-namespace cloud_streamer {
 
 namespace {
 
-bool networkDown() {
-    return !JLNetworkReachability.sharedInstance.isReachable;
-}
+using namespace cloud_streamer;
 
-metadb_handle_ptr makeHandle(const char* location, uint32_t subsong) {
-    try {
-        return metadb::get()->handle_create(make_playable_location(location, subsong));
-    } catch (...) {
-        return nullptr;
+class CloudSourceTask : public jl_source_task {
+public:
+    CloudSourceTask(CloudSourceEngine* engine, uint64_t id) : m_engine(engine), m_id(id) {}
+    void cancel() override { m_engine->cancel(m_id); }
+
+private:
+    CloudSourceEngine* const m_engine;
+    const uint64_t m_id;
+};
+
+struct HostSearchSink final : SearchSink {
+    explicit HostSearchSink(jl_search_sink::ptr to) : host(std::move(to)) {}
+    void onPage(jl_entity_kind kind, const jl_entity_view* items, size_t count, uint32_t total) override {
+        host->on_page(kind, items, count, total);
     }
-}
+    void onDone(jl_source_status status, const std::string& message) override { host->on_done(status, message.c_str()); }
+    const jl_search_sink::ptr host;
+};
 
-// The read goes to CloudInfoReader, which only looks in the metadata cache. Info
-// with no length is what it makes from the address alone: those are read again,
-// now that the search has filled the cache.
-void loadInfo(metadb_handle_list_cref handles) {
-    try {
-        metadb_handle_list unread;
-        for (size_t i = 0; i < handles.get_count(); ++i) {
-            metadb_info_container::ptr info;
-            if (!handles[i]->get_info_ref(info) || info->info().get_length() <= 0) unread.add_item(handles[i]);
-        }
-        if (unread.get_count() == 0) return;
-        metadb_io_v2::get()->load_info_async(
-            unread, metadb_io::load_info_force, core_api::get_main_window(),
-            metadb_io_v2::op_flag_background | metadb_io_v2::op_flag_delay_ui | metadb_io_v2::op_flag_no_errors |
-                metadb_io_v2::op_flag_silent,
-            nullptr);
-    } catch (...) {
-        console::error("[Cloud Streamer] Could not read the info of search results");
+struct HostResolveSink final : ResolveSink {
+    explicit HostResolveSink(jl_resolve_notify::ptr to) : host(std::move(to)) {}
+    void onResolved(jl_source_status status, const TrackHandles& tracks, const std::string& message) override {
+        host->on_resolved(status, handlesOf(tracks), message.c_str());
     }
-}
-
-CloudSourceHooks hooksFor(CloudServiceType service) {
-    CloudSourceHooks hooks;
-    hooks.start = [service](NSString* query, int maxResults, int timeoutSeconds, CloudSearchCompletion completion) {
-        return [[CloudSearchService shared] startSearch:query
-                                                service:service
-                                                 client:CloudSearchClientProvider
-                                             maxResults:maxResults
-                                         timeoutSeconds:timeoutSeconds
-                                             completion:completion];
-    };
-    hooks.networkDown = networkDown;
-    hooks.seed = [](CloudTrack* track) { seedMetadata(track, false); };
-    hooks.makeHandle = makeHandle;
-    hooks.loadInfo = loadInfo;
-    hooks.log = [](const std::string& line) { console::info(("[Cloud Streamer] " + line).c_str()); };
-    return hooks;
-}
-
-// Main thread. Never destroyed, see CloudSourceEngine.
-CloudSourceEngine& engineFor(CloudService service) {
-    static CloudSourceEngine* mixcloud =
-        new CloudSourceEngine(CloudService::Mixcloud, hooksFor(CloudServiceTypeMixcloud));
-    static CloudSourceEngine* soundcloud =
-        new CloudSourceEngine(CloudService::SoundCloud, hooksFor(CloudServiceTypeSoundCloud));
-    return service == CloudService::Mixcloud ? *mixcloud : *soundcloud;
-}
+    const jl_resolve_notify::ptr host;
+};
 
 class CloudSourceProvider : public jl_source_provider {
 public:
@@ -95,10 +57,7 @@ public:
     uint32_t resolve_deadline_ms() override { return identityFor(m_service).resolveDeadlineMs; }
 
     jl_source_state get_state(pfc::string_base& reason) override {
-        // A setting and a few file checks; Mixcloud searches without yt-dlp.
-        const bool ytDlpUsable = m_service != CloudService::SoundCloud ||
-                                 YtDlpWrapper::isValidYtDlpBinary(CloudConfig::getYtDlpPath());
-        const CloudSourceState state = stateFor(m_service, ytDlpUsable, networkDown());
+        const CloudSourceState state = sourceState(m_service);
         reason = state.reason.c_str();
         return state.state;
     }
@@ -113,11 +72,15 @@ public:
     }
 
     jl_source_task::ptr search(const jl_search_query& query, jl_search_sink::ptr sink) override {
-        return engineFor(m_service).search(query, sink);
+        CloudSourceEngine& engine = engineFor(m_service);
+        const uint64_t id = engine.search(query, sink.is_valid() ? std::make_shared<HostSearchSink>(sink) : nullptr);
+        return fb2k::service_new<CloudSourceTask>(&engine, id);
     }
 
     jl_source_task::ptr resolve(const jl_entity_ref* refs, size_t count, jl_resolve_notify::ptr notify) override {
-        return engineFor(m_service).resolve(refs, count, notify);
+        CloudSourceEngine& engine = engineFor(m_service);
+        const uint64_t id = engine.resolve(refs, count, notify.is_valid() ? std::make_shared<HostResolveSink>(notify) : nullptr);
+        return fb2k::service_new<CloudSourceTask>(&engine, id);
     }
 
 private:
@@ -139,11 +102,3 @@ FB2K_SERVICE_FACTORY(MixcloudSource);
 FB2K_SERVICE_FACTORY(SoundCloudSource);
 
 } // anonymous namespace
-
-void shutdownCloudSources() {
-    // Makes the engines if nothing was searched, so a late search is silent too.
-    engineFor(CloudService::Mixcloud).shutdown();
-    engineFor(CloudService::SoundCloud).shutdown();
-}
-
-} // namespace cloud_streamer

@@ -1,20 +1,14 @@
 #include "biography/LastFmReply.h"
-#include "biography/ApiConstants.h"
-#include "biography/Replacing.h"
 #include "biography/ReplyValues.h"
 #include "common/Text.h"
 #include <algorithm>
-#include <ranges>
 JL_COMPONENT_BEGIN(biography)
 namespace {
 constexpr std::size_t kLongestText = 50000;
 
 std::string_view withoutReadMore(std::string_view s) {
-    for (std::size_t at = s.size(); (at = s.find_last_of("Rr", at)) != s.npos; --at) {
-        if (matchAt(s, at, "Read more on Last.fm", text::FoldCase)) return text::trim(s.substr(0, at));
-        if (at == 0) break;
-    }
-    return s;
+    const auto all = text::findAll(s, "Read more on Last.fm", text::FoldCase);
+    return all.empty() ? s : text::trim(s.substr(0, all.back().at));
 }
 
 // "<", at least one other character, ">". A "<" without that stays.
@@ -50,32 +44,6 @@ struct Reader {
 };
 
 std::optional<std::string> notEmpty(const std::string* s) { return s && !s->empty() ? std::optional(*s) : std::nullopt; }
-
-// The last one that is an address: they go from small to large.
-std::optional<std::string> largestImage(const Json& artist, Reader& read) {
-    const Json::Array* images = arrayIn(artist, "image");
-    if (!images) return std::nullopt;
-    for (const Json& image : std::views::reverse(*images)) {
-        if (!read.object(image)) return std::nullopt;
-        const std::string* address = read.text(image, "#text");
-        if (!address || address->empty()) continue;
-        if (auto url = url::cleanLikeNSURL(*address)) return url;
-    }
-    return std::nullopt;
-}
-
-std::optional<std::string> mediumImage(const Json& artist, Reader& read) {
-    const Json::Array* images = arrayIn(artist, "image");
-    if (!images) return std::nullopt;
-    for (const Json& image : *images) {
-        if (!read.object(image)) return std::nullopt;
-        const std::string* size = read.text(image, "size");
-        if (!size || *size != "medium") continue;
-        const auto address = notEmpty(read.text(image, "#text"));
-        return address ? url::cleanLikeNSURL(*address) : std::nullopt;
-    }
-    return std::nullopt;
-}
 }
 
 std::string cleanBiographyText(std::string_view text) {
@@ -83,8 +51,24 @@ std::string cleanBiographyText(std::string_view text) {
     // Entities before tags, so that no "&lt;script&gt;" comes through; "&amp;lt;" is one of them.
     constexpr std::pair<std::string_view, std::string_view> entities[] = {
         {"&amp;", "&"}, {"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", "\""}, {"&#39;", "'"}, {"&nbsp;", " "}};
-    for (const auto& [entity, character] : entities) s = replaced(s, entity, character);
+    for (const auto& [entity, character] : entities) s = text::replaceLikeNSString(s, entity, character);
     return std::string(withoutReadMore(text::trim(withoutTags(s))));
+}
+
+bool mixesArtists(std::string_view text) {
+    constexpr std::size_t kStart = 1000, kSentence = 120;          // UTF-16 units, bytes
+    const std::string start = text::lower(text::prefixUtf16(text, kStart));
+    const auto has = [](std::string_view s, std::initializer_list<std::string_view> words) {
+        return std::ranges::any_of(words, [&](std::string_view w) { return s.find(w) != s.npos; });
+    };
+    for (const std::string_view opening : {"there are ", "there is more than one ", "there's more than one "}) {
+        for (std::size_t at = start.find(opening); at != start.npos; at = start.find(opening, at + 1)) {
+            std::string_view sentence = std::string_view(start).substr(at, kSentence);
+            sentence = sentence.substr(0, sentence.find_first_of(".\n"));
+            if (has(sentence, {"artist", "band", "group", "act ", "acts ", "musician", "project", "producer"}) && has(sentence, {" name", " called", " known as"})) return true;
+        }
+    }
+    return false;
 }
 
 std::optional<Biography> readLastFmArtist(const Json& artist, std::string_view askedFor, WallTime now) {
@@ -94,6 +78,7 @@ std::optional<Biography> readLastFmArtist(const Json& artist, std::string_view a
     b.artistName = notEmpty(read.text(artist, "name")).value_or(std::string(askedFor));
     b.mbid = notEmpty(read.text(artist, "mbid"));
     b.language = "en";
+    b.pageUrl = notEmpty(textIn(artist, "url"));
 
     if (const Json* bio = artist.find("bio"); bio && read.object(*bio)) {
         if (const auto content = notEmpty(read.text(*bio, "content"))) b.biography = cleanBiographyText(*content);
@@ -104,12 +89,6 @@ std::optional<Biography> readLastFmArtist(const Json& artist, std::string_view a
     if (const Json::Array* names = tags ? arrayIn(*tags, "tag") : nullptr; names && !names->empty()) {
         b.tags.emplace();
         for (const Json& tag : *names) if (const std::string* name = textIn(tag, "name")) b.tags->push_back(*name);
-    }
-
-    // The star that stands for "no picture" isn't one.
-    if (auto image = largestImage(artist, read); image && image->find(kLastFmPlaceholderHash) == image->npos) {
-        b.imageUrl = std::move(image);
-        b.imageSource = BiographySource::LastFm;
     }
 
     if (const Json* stats = artist.find("stats"); stats && read.object(*stats)) {
@@ -124,7 +103,7 @@ std::optional<Biography> readLastFmArtist(const Json& artist, std::string_view a
             if (!read.object(other)) return std::nullopt;
             const auto name = notEmpty(read.text(other, "name"));
             if (!name) continue;
-            SimilarArtist one{.name = *name, .thumbnailUrl = mediumImage(other, read)};
+            SimilarArtist one{.name = *name, .thumbnailUrl = {}, .mbid = {}};
             if (const std::string* mbid = textIn(other, "mbid")) one.mbid = *mbid;
             b.similar->push_back(std::move(one));
         }

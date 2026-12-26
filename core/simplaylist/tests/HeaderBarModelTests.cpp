@@ -55,6 +55,33 @@ TEST(whereThingsAre) {
     CHECK_EQ(b.model.handleAt(0), -1);
 }
 
+// Each handle is 6 wide around its edge. The locked column keeps its own, which moves the next one; as the last it has none.
+TEST(theHandles) {
+    struct Row { double x; int handle; };
+    struct Case { const char* what; double groupWidth, gutter, scroll; int locked; std::vector<Row> rows; };
+    const Case cases[] = {
+        {"plain", 80, 0, 0, -1, {{0, -1}, {76.9, -1}, {77, -2}, {80, -2}, {83, -2}, {83.1, -1}, {120, -1}, {176.9, -1}, {177, 0}, {180, 0}, {183, 0}, {183.1, -1},
+                                 {326.9, -1}, {327, 1}, {330, 1}, {333, 1}, {333.1, -1}, {407, 2}, {410, 2}, {413, 2}, {413.1, -1}, {499, -1}}},
+        {"scrolled", 80, 0, 20, -1, {{56.9, -1}, {57, -2}, {63, -2}, {63.1, -1}, {157, 0}, {163, 0}, {307, 1}, {393, 2}, {393.1, -1}}},
+        {"gutter", 80, 10, 0, -1, {{80, -2}, {86, -1}, {187, 0}, {190, 0}, {193, 0}, {183, -1}, {340, 1}, {420, 2}, {423.1, -1}}},
+        {"no group column", 0, 0, 0, -1, {{0, -1}, {3, -1}, {97, 0}, {103, 0}, {247, 1}, {327, 2}, {333.1, -1}}},
+        {"locked 1", 80, 0, 0, 1, {{326.9, -1}, {327, 1}, {330, 1}, {333, 1}, {333.1, -1}, {176.9, -1}, {177, 0}, {180, 0}, {183, 0}, {183.1, -1}, {406.9, -1},
+                                   {407, 2}, {410, 2}, {413, 2}, {413.1, -1}, {76.9, -1}, {77, -2}, {80, -2}, {83, -2}, {83.1, -1}}},
+        {"locked 0", 80, 0, 0, 0, {{177, 0}, {180, 0}, {183, 0}, {77, -2}, {83, -2}, {327, 1}, {333, 1}, {407, 2}, {413, 2}}},
+        {"locked 2, the last", 80, 0, 0, 2, {{407, -1}, {410, -1}, {413, -1}, {80, -2}, {180, 0}, {327, 1}, {330, 1}, {333, 1}}},
+        {"locked 1, scrolled", 80, 0, 20, 1, {{306.9, -1}, {307, 1}, {310, 1}, {313, 1}, {57, -2}, {63, -2}, {157, 0}, {163, 0}, {387, 2}, {393, 2}}},
+    };
+    for (const Case& c : cases) {
+        HeaderState s = three();
+        s.groupWidth = c.groupWidth;
+        s.gutter = c.gutter;
+        s.scroll = c.scroll;
+        s.locked = c.locked;
+        const Bar b(s);
+        for (const Row& r : c.rows) CHECK_EQ(std::string(c.what) + ' ' + std::to_string(b.model.handleAt(r.x)), std::string(c.what) + ' ' + std::to_string(r.handle));
+    }
+}
+
 TEST(resizing) {
     Bar b;
     b.press(180);
@@ -114,6 +141,62 @@ TEST(otherColumnsEndTheGesture) {
     b.press(180);
     b.release(180);
     CHECK((b.heard.take() == Log{"resize", "widthEnd 0 0"}));
+}
+
+TEST(aPressWithoutARelease) {
+    Bar b;
+    const auto cancelled = [&](double from, double to) {
+        b.press(from);
+        b.drag(to);
+        b.heard.take();
+        b.model.cancel();
+        const Log log = b.heard.take();
+        b.drag(to + 20);                                           // nothing goes on after it
+        b.release(to + 20);
+        b.model.cancel();
+        CHECK(b.heard.take().empty());
+        return log;
+    };
+    CHECK((cancelled(180, 200) == Log{"arrow", "widthEnd 0 0"}));
+    CHECK((cancelled(80, 120) == Log{"arrow", "groupEnd 0 80"}));
+    b.press(100);
+    b.drag(300);
+    const int before = b.heard.redraws;
+    b.model.cancel();
+    CHECK(b.heard.redraws == before + 1 && !b.plan().dragged && !b.plan().dropMark);
+    CHECK(cancelled(100, 300).empty());                            // not moved
+    CHECK(cancelled(100, 100).empty());                            // nor clicked
+    b.model.hover(Point{180, 10});
+    CHECK((b.heard.take() == Log{"resize", "tip Bitrate"}));       // the pointer is followed again
+}
+
+TEST(theSameColumnsSetAnew) {
+    for (double from : {180.0, 100.0, 80.0}) {                     // a column's edge, a column, the group column's edge
+        Bar b;
+        b.model.hover(Point{from, 10});
+        b.press(from);
+        b.heard.take();
+        b.model.setState(three());
+        b.model.columnsReplaced();
+        b.drag(200);
+        b.release(200);
+        const Log log = b.heard.take();
+        if (from == 80) CHECK((log == Log{"tip ", "group 0 200", "arrow", "groupEnd 0 80"}));
+        if (from == 100) CHECK((log == Log{"tip "}));
+        if (from == 180) CHECK((log == Log{"arrow", "tip "}));
+    }
+}
+
+TEST(theCursorAskedFor) {
+    Bar b;
+    for (int i = 0; i < 2; ++i) b.model.cursorWanted({180, 5});
+    b.model.cursorWanted({100, 5});
+    b.model.hover(Point{101, 5});
+    CHECK((b.heard.take() == Log{"resize", "resize", "arrow", "tip Artist"}));
+    b.press(180);
+    b.heard.take();
+    b.model.cursorWanted({100, 5});                                // a resize keeps its own
+    CHECK(b.heard.take().empty());
 }
 
 TEST(clicks) {
@@ -183,6 +266,7 @@ TEST(thePlan) {
     s.scroll = 180;                                                // the first column touches the edge from outside
     Bar scrolled(s);
     CHECK_EQ(scrolled.plan().cells.size(), 2u);
+    CHECK_EQ(scrolled.plan().firstDivider, 1);
     FixedTextMeasurer text(7, 15);
     CHECK_EQ(b.model.plan({500, 28}, 2, {340, 0, 10, 28}, text).cells.size(), 1u);
 }

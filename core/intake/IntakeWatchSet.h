@@ -85,13 +85,14 @@
 
 #include "intake/IntakeMountAliases.h"
 #include "common/Base.h"
+#include "common/Path.h"
 #include "intake/IntakeSettingsParse.h"  // WatchFolderList, parseWatchFolders, lexicalAbsolutePath
 
 JL_COMPONENT_BEGIN(intake)
 
 // The parent of a lexically clean absolute path: "/a" for "/a/b", "/" for
-// "/a", "" for "/" or a relative path.
-std::string parentDirectory(std::string_view path);
+// "/a", "" for a root or a relative path.
+std::string parentDirectory(std::string_view path, path::Style style = path::Style::Posix);
 
 // A mount whose filesystem is not local: MountEntry::local is false, or
 // the type is smbfs, nfs, afpfs, webdav, cifs, ftp, autofs or a FUSE type.
@@ -163,7 +164,8 @@ const char *shareLinkStatusText(ShareLinkStatus status);
 // root_path values; their parents are taken here.
 std::vector<std::string> watchCandidates(const std::vector<std::string> &configured,
                                          const std::vector<std::string> &income,
-                                         const std::vector<std::string> &rootPaths);
+                                         const std::vector<std::string> &rootPaths,
+                                         path::Style style = path::Style::Posix);
 
 class WatchSet {
 public:
@@ -177,8 +179,10 @@ public:
 
     // `readLink` runs only on paths mayResolvePath allows; an empty
     // function resolves nothing.
+    // In the Windows style nothing is resolved: a watcher there reports the
+    // spelling it was given.
     static WatchSet build(const std::vector<std::string> &candidates, const std::vector<MountEntry> &mounts,
-                          const LinkReader &readLink);
+                          const LinkReader &readLink, path::Style style = path::Style::Posix);
 
     // Top-level resolved paths for the stream, sorted.
     const std::vector<std::string> &streamPaths() const { return streamPaths_; }
@@ -192,6 +196,7 @@ public:
                            std::vector<std::string> &keys) const;
 
 private:
+    path::Style style_ = path::Style::Posix;
     std::vector<Entry> entries_;
     std::vector<std::string> streamPaths_;
 };

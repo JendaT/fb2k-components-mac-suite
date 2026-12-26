@@ -127,7 +127,7 @@ struct JL_HIDDEN Row {
     label.frame = NSMakeRect(kLabelX, kTitleY + 33, 120, 17);
     [_page addSubview:label];
     _presetPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(kControlX, kTitleY + 30, 170, 25) pullsDown:YES];
-    [_presetPopup addItemWithTitle:jl::ns(jl::spectrum::kPresetPrompt)];
+    [_presetPopup addItemWithTitle:jl::ns(_presets.prompt)];
     for (const auto &choice : _presets.choices) [_presetPopup addItemWithTitle:jl::ns(choice.second)];
     _presetPopup.toolTip = jl::ns(_presets.help);
     _presetPopup.target = self; _presetPopup.action = @selector(presetChosen:);
@@ -203,7 +203,7 @@ struct JL_HIDDEN Row {
 #pragma mark - Values and layout
 
 - (void)loadValueOfRow:(const Row &)r {
-    const double v = r.control ? jl::spectrum::fieldValue(r.row, store()) : 0;
+    const double v = r.control ? jl::storedSetting(r.row, store()) : 0;
     switch (r.row.kind) {
         case Kind::Choice:
             [(NSPopUpButton *)r.control selectItemWithTag:(NSInteger)jl::settingValue(r.row, store())];
@@ -264,7 +264,7 @@ struct JL_HIDDEN Row {
                 r.control.frame = NSMakeRect(kControlX, y, 150, 22);
                 r.value.frame = NSMakeRect(kValueX, y + 3, kPageWidth - kValueX - 6, 17);
                 // While disabled the value gives way to a note saying why.
-                r.value.stringValue = jl::ns(jl::spectrum::rowText(r.row, store()));
+                r.value.stringValue = jl::ns(jl::storedSettingText(r.row, store()));
                 r.value.textColor = !enabled && r.row.note ? [NSColor secondaryLabelColor] : [NSColor labelColor];
                 y += kRowHeight;
                 break;

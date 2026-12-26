@@ -5,15 +5,15 @@
 
 #include "scrobble/PlaybackWatcher.h"
 
-#include <cstdlib>
+#include "common/Text.h"
 
-#include "scrobble/DecodedText.h"
+#include <cstdlib>
 
 JL_COMPONENT_BEGIN(scrobble)
 
 std::optional<Track> trackFrom(const TrackTags& tags, WallTime now) {
     // A tag that isn't UTF-8 is none
-    const auto text = [](const std::optional<std::string>& tag) { return tag ? decodedText(*tag).value_or("") : std::string(); };
+    const auto text = [](const std::optional<std::string>& tag) { return tag ? text::decodeLikeNSString(*tag).value_or("") : std::string(); };
     std::string artist = text(tags.artist), title = text(tags.title);
     if (artist.empty() || title.empty() || !ScrobbleRules::isTrackLongEnough(tags.length)) return std::nullopt;
 
@@ -24,13 +24,13 @@ std::optional<Track> trackFrom(const TrackTags& tags, WallTime now) {
     return track;
 }
 
-PlaybackWatcher::PlaybackWatcher(Submitter& submitter, std::shared_ptr<Clock> clock, std::shared_ptr<Executor> executor, std::shared_ptr<Log> log)
-    : submitter_(submitter), clock_(std::move(clock)), executor_(std::move(executor)), log_(std::move(log)) {}
+PlaybackWatcher::PlaybackWatcher(Accounts& accounts, std::shared_ptr<Clock> clock, std::shared_ptr<Executor> executor, std::shared_ptr<Log> log)
+    : accounts_(accounts), clock_(std::move(clock)), executor_(std::move(executor)), log_(std::move(log)) {}
 
 /// `startedAt` is the time that Last.fm gets
 void PlaybackWatcher::submit(Track& track, std::int64_t startedAt) {
     track.timestamp = startedAt;
-    later([this, copy = track] { submitter_.submit(copy); });
+    later([this, copy = track] { accounts_.submit(copy); });
 }
 
 void PlaybackWatcher::newTrack(const std::optional<TrackTags>& tags) {
@@ -62,7 +62,7 @@ void PlaybackWatcher::edited(const std::optional<TrackTags>& tags) {
 void PlaybackWatcher::time(double seconds) {
     if (!track_ || !tracker_.onTime(seconds).sendNowPlaying) return;
     log_->line("Sending Now Playing: " + track_->artist + " - " + track_->title);
-    later([this, copy = *track_] { submitter_.sendNowPlaying(copy); });
+    later([this, copy = *track_] { accounts_.sendNowPlaying(copy); });
 }
 
 void PlaybackWatcher::pause(bool on) {
@@ -80,13 +80,13 @@ void PlaybackWatcher::stop(Stop reason) {
             // The main thread doesn't get to what is posted before the process ends
             track_->timestamp = decision.timestamp;
             log_->line("Saving scrobble at shutdown");
-            submitter_.keepForNextStart(*track_);
+            accounts_.keepForNextStart(*track_);
         } else {
             submit(*track_, decision.timestamp);
         }
     }
     track_.reset();
-    later([this] { submitter_.clearNowPlaying(); });
+    later([this] { accounts_.clearNowPlaying(); });
 }
 
 JL_COMPONENT_END

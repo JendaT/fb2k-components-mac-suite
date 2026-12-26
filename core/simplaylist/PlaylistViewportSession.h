@@ -134,7 +134,7 @@ public:
     virtual void save(const PlaylistRef &ref, const ScrollAnchor &anchor) = 0;
 };
 
-// The process's layout cache (Integration/LayoutCache.h): GroupCacheStore's calls an open makes, and the
+// The process's layout cache (fb2k/ProfileLayouts.h): CachedLayouts's calls an open makes, and the
 // metadb epoch they go by. Shared by every panel.
 class LayoutStore {
 public:
@@ -145,7 +145,7 @@ public:
     virtual void put(const PlaylistRef &ref, GroupLayoutPtr full, uint64_t validatedEpoch, uint64_t readMarks) = 0;
     virtual void saveIfNeeded(const PlaylistRef &ref) = 0;
     virtual uint64_t markSequence() = 0;
-    // GroupCacheStore::markedSince: an item event has changed the playlist's list since markSequence() said sequence.
+    // CachedLayouts::markedSince: an item event has changed the playlist's list since markSequence() said sequence.
     virtual bool markedSince(const PlaylistRef &ref, uint64_t sequence) = 0;
     virtual uint64_t metadbEpoch() = 0;
 };

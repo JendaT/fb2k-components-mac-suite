@@ -46,3 +46,15 @@ TEST(remoteNames) {
 }
 
 }  // namespace
+
+TEST(typesBeside) {
+    const std::vector<int> types = {0, 2, 4};
+    CHECK_EQ(typeBeside(types, 0, 1), std::optional(2));
+    CHECK_EQ(typeBeside(types, 4, 1), std::optional(0));
+    CHECK_EQ(typeBeside(types, 2, -1), std::optional(0));
+    CHECK_EQ(typeBeside(types, 0, -1), std::optional(4));
+    CHECK_EQ(typeBeside(types, 3, 1), std::optional(0));
+    CHECK_EQ(typeBeside(types, 3, -1), std::optional(4));
+    CHECK_EQ(typeBeside({1}, 1, 1), std::optional(1));
+    CHECK(!typeBeside({}, 0, 1));
+}

@@ -12,7 +12,7 @@
 //  groups is exact only when the window held every hit; past it, it is unknown (the host then prints rows with "+",
 //  SearchSession's unknownIsPartial).
 //
-//  Users: LocalSourceProvider.mm (on the search queue, the abort checked every kAbortStride hits) and the probe's
+//  Users: fb2k/LocalJobs.cpp (on the search lane, the abort checked every kAbortStride hits) and the probe's
 //  search_flow reference, with the same script. Tested by tests/LocalGroupsTests.cpp; compiled as plain C++ by
 //  Scripts/check_sdk_free.sh.
 //

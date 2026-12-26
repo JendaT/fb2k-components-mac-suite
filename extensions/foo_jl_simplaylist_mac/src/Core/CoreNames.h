@@ -22,6 +22,7 @@ namespace SearchSession {}
 namespace SourceRelations {}
 namespace TagEdit {}
 namespace TagValues {}
+namespace search {}
 namespace simplaylist_config {}
 JL_COMPONENT_END
 
@@ -35,6 +36,9 @@ using namespace jl::simplaylist::art;
 }
 namespace find {
 using namespace jl::simplaylist::find;
+}
+namespace search {
+using namespace jl::simplaylist::search;
 }
 }  // namespace simplaylist
 

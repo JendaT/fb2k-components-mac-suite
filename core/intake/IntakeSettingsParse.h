@@ -20,6 +20,11 @@
 //   - auto_scan (B12): an int read the same way, 0 off, anything else on,
 //     default on (autoScanSetting).
 //
+//  Absolute is a leading '/'; with path::Style::Windows a drive or a share
+//  ("D:\Music", "\nas\music"), written with either separator. "/" is the
+//  root folder. A drive or a share has none: it is what a volume is on the
+//  Mac, and a whole one may be a folder of the user's.
+//
 //  Thread-safety: pure functions; nothing here reads the filesystem.
 //
 
@@ -33,6 +38,7 @@
 #include <vector>
 
 #include "common/Base.h"
+#include "common/Path.h"
 
 JL_COMPONENT_BEGIN(intake)
 
@@ -43,14 +49,22 @@ std::string trimmedSetting(std::string_view text);
 // (staying at "/"), and a trailing '/' removed (except for "/"). Bytes are
 // otherwise kept (no NFC). Empty when `path` is empty or not absolute. No
 // filesystem access. The watch set (IntakeWatchSet) cleans every candidate
-// with it; the folder list checks below use the same rule.
-std::string lexicalAbsolutePath(std::string_view path);
+// with it; the folder list checks below use the same rule. With
+// path::Style::Windows as path::normalize writes it, but a share's root has
+// no "\" at its end ("\\nas\music").
+//
+// The style is Posix unless the caller names another, because most callers
+// know only paths from "/".
+std::string lexicalAbsolutePath(std::string_view path, path::Style style = path::Style::Posix);
+
+// `path` is "/". Never with path::Style::Windows (see the top of this file).
+bool isRootFolder(std::string_view path, path::Style style = path::kNative);
 
 // --- folder lists ---
 
 enum class FolderLineProblem {
     None,
-    NotAbsolute, // does not start with '/' ("~/x" included): ignored
+    NotAbsolute, // "~/x" included: ignored
     Root,        // lexically "/" ("/.", "//", "/a/..", ...): kept, but never watched (IntakeWatchSet)
     Duplicate,   // lexically the same folder as an earlier line ("/a", "/a/"): ignored
 };
@@ -62,7 +76,7 @@ struct FolderLine {
 };
 
 // Every non-blank line of `text`, in order.
-std::vector<FolderLine> parseFolderLines(std::string_view text);
+std::vector<FolderLine> parseFolderLines(std::string_view text, path::Style style = path::kNative);
 
 // "not an absolute path", ... ; empty for None.
 const char *folderLineProblemText(FolderLineProblem problem);
@@ -75,7 +89,7 @@ struct WatchFolderList {
 // The watch_folders setting, from parseFolderLines: lines with no problem or
 // Root go to `folders` (watchCandidates leaves "/" out), NotAbsolute lines
 // to `ignored`, duplicates are dropped.
-WatchFolderList parseWatchFolders(std::string_view text);
+WatchFolderList parseWatchFolders(std::string_view text, path::Style style = path::kNative);
 
 struct ShareLinkList {
     std::vector<std::string> links;    // absolute, lexically clean, in order, each once
@@ -87,7 +101,7 @@ struct ShareLinkList {
 // spelling foobar2000's file://<link>/<rel> items use), NotAbsolute lines
 // to `ignored`; Root lines (every path would lie under "/") and duplicates
 // are dropped.
-ShareLinkList parseShareLinks(std::string_view text);
+ShareLinkList parseShareLinks(std::string_view text, path::Style style = path::kNative);
 
 // --- executables and folders ---
 
@@ -109,18 +123,25 @@ const char *pathCheckText(PathCheck check);
 bool isScriptCliPath(std::string_view path);
 // --- bun ---
 
+// `entry` ("NAME=value") sets the variable `name`. Windows matches names in
+// any case ("Path").
+bool isEnvironmentEntryOf(std::string_view entry, std::string_view name, path::Style style = path::kNative);
+
 // The value of NAME in a "NAME=value" list (the first match, like getenv),
 // or nullopt.
-std::optional<std::string> environmentValue(const std::vector<std::string> &environment, std::string_view name);
+std::optional<std::string> environmentValue(const std::vector<std::string> &environment, std::string_view name,
+                                            path::Style style = path::kNative);
 
 // ~/.bun/bin (from HOME in `environment`, "NAME=value" each; skipped when
-// HOME is unset or not absolute), /opt/homebrew/bin, /usr/local/bin.
-std::vector<std::string> defaultBunSearchDirs(const std::vector<std::string> &environment);
+// HOME is unset or not absolute), /opt/homebrew/bin, /usr/local/bin. On
+// Windows only the first, from USERPROFILE: bun's installer puts it there.
+std::vector<std::string> defaultBunSearchDirs(const std::vector<std::string> &environment,
+                                              path::Style style = path::kNative);
 
-// "<dir>/bun" for every directory that is absolute and holds no NUL byte,
-// trailing slashes dropped ("/bun" for "/"), each once, in order. No
-// filesystem access.
-std::vector<std::string> bunCandidates(const std::vector<std::string> &searchDirs);
+// "<dir>/bun" ("<dir>\bun.exe" on Windows) for every directory that is
+// absolute and holds no NUL byte, trailing slashes dropped ("/bun" for "/"),
+// each once, in order. No filesystem access.
+std::vector<std::string> bunCandidates(const std::vector<std::string> &searchDirs, path::Style style = path::kNative);
 
 // --- confirmations ---
 

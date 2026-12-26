@@ -2,7 +2,7 @@
 //  LastFmApi.h
 //  foo_jl_scrobble_mac
 //
-//  The calls to Last.fm. Main thread, and so are the answers; one that needs no request comes before the call returns.
+//  The calls to Last.fm, or to another server that speaks its protocol. Main thread, and so are the answers; one that needs no request comes before the call returns.
 //
 
 #pragma once
@@ -10,25 +10,26 @@
 #include "common/Executor.h"
 #include "common/Http.h"
 #include "scrobble/ApiReply.h"
+#include "scrobble/ChartItem.h"
+#include "scrobble/LastFmEndpoint.h"
 #include "scrobble/LastFmReply.h"
 #include "scrobble/LastFmRequest.h"
 #include "scrobble/RecentPlay.h"
 
 JL_COMPONENT_BEGIN(scrobble)
 
-struct ApiKeys {
-    std::string key;
-    std::string secret;
-};
-
-enum class ChartKind { Albums, Artists, Tracks };
-
+/// Whether an answer may have got lost with the connection, so that the server has what was sent
+bool mayHaveArrived(const Error& e);
+/// Nothing if the status isn't a redirect
+std::optional<std::string> redirectMessage(const HttpResponse& response);
 /// Why a request failed, in words for the user and without its address, which has the key in it
 ApiError networkError(const Error& e);
 
 class LastFmApi {
 public:
-    LastFmApi(std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor, ApiKeys keys);
+    LastFmApi(std::shared_ptr<HttpClient> http, std::shared_ptr<Executor> executor, LastFmEndpoint endpoint);
+
+    const LastFmEndpoint& endpoint() const { return endpoint_; }
 
     // Signing in
     void requestToken(ApiDone<std::string> done);
@@ -69,13 +70,19 @@ private:
     using JsonDone = std::function<void(const Json& reply, const std::optional<ApiError>& error)>;
     void post(LastFmRequest::Params params, JsonDone done);
     void get(LastFmRequest::Params params, JsonDone done);
-    void send(HttpRequest request, JsonDone done);
+    struct Answer {
+        Json json;
+        std::optional<ApiError> error;
+    };
+    void send(HttpRequest request, Answer (*read)(const HttpResponse& response), JsonDone done);
+    static Answer readPosted(const HttpResponse& response);
+    static Answer readFetched(const HttpResponse& response);
     bool signedIn() const { return session_ && session_->isValid(); }
     void fetchRecentPage(const std::string& user, double fromSeconds, double toSeconds, std::int64_t limit, ApiDone<Json::Array> done);
 
     std::shared_ptr<HttpClient> http_;
     std::shared_ptr<Executor> executor_;
-    ApiKeys keys_;
+    LastFmEndpoint endpoint_;
     std::optional<Session> session_;
     LifeToken life_;
 };

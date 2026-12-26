@@ -1,5 +1,6 @@
 #include "common/tests/Check.h"
 #include "spectrum/HostPresentation.h"
+#include "spectrum/SpectrumSettings.h"
 using namespace jl;
 using namespace jl::spectrum;
 
@@ -51,4 +52,12 @@ TEST(everyShellSlotLeavesThePanelToTheShell) {
         CHECK(!p.requiredMinSize);
         CHECK_EQ(p.containerRadius, 0.0);
     }
+}
+
+TEST(useLightOrDarkPinsTheAppearance) {
+    const bool classic = presentationFor(HostSlot::Classic).honourColourPin, shell = presentationFor(HostSlot::Pane).honourColourPin;
+    CHECK(!pinnedDark(ColorModeSystem, classic));
+    CHECK(pinnedDark(ColorModeLight, classic) == std::optional(false));
+    CHECK(pinnedDark(ColorModeDark, classic) == std::optional(true));
+    for (const int mode : {ColorModeSystem, ColorModeLight, ColorModeDark}) CHECK(!pinnedDark(mode, shell));
 }

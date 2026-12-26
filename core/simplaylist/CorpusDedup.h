@@ -11,7 +11,7 @@
 //  checks its build's abort every kAddChunk). markLibraryEnd() goes between the library's tracks and the playlists';
 //  libraryKept() is then how many of the kept tracks came from the library, the first ones in kept order.
 //
-//  Users: LocalSourceProvider.mm's finishSnapshot and the probe's search_flow reference (OpenPathProbe.mm). Tested by
+//  Users: fb2k/LocalCorpus.cpp's take and the probe's search_flow reference (OpenPathProbe.mm). Tested by
 //  tests/CorpusDedupTests.cpp; compiled as plain C++ by Scripts/check_sdk_free.sh.
 //
 //  No SDK. One thread at a time.

@@ -36,7 +36,7 @@
         _rootPath = [rootPath copy] ?: @"";
         std::string raw;
         intake::copyUTF8(matchPath ?: rootPath, raw);
-        if (intake::normalizePath(raw, _normalizedPath) == intake::PathStatus::Ok) {
+        if (intake::normalizePath(raw, _normalizedPath, jl::path::Style::Posix) == intake::PathStatus::Ok) {
             _matchKey = [[NSString alloc] initWithBytes:_normalizedPath.data()
                                                  length:_normalizedPath.size()
                                                encoding:NSUTF8StringEncoding];
@@ -90,7 +90,7 @@
     if (path == nullptr || _byPath.empty()) return nil;
     std::string buffer;
     std::string_view normalized;
-    if (intake::normalizePath(path, buffer, normalized) != intake::PathStatus::Ok) return nil;
+    if (intake::normalizePath(path, buffer, normalized, jl::path::Style::Posix) != intake::PathStatus::Ok) return nil;
     return [self rootForNormalizedPath:normalized];
 }
 
@@ -100,7 +100,7 @@
     intake::copyUTF8(filePath, raw);
     std::string buffer;
     std::string_view normalized;
-    if (intake::normalizePath(raw, buffer, normalized) != intake::PathStatus::Ok) return nil;
+    if (intake::normalizePath(raw, buffer, normalized, jl::path::Style::Posix) != intake::PathStatus::Ok) return nil;
     return [self rootForNormalizedPath:normalized];
 }
 

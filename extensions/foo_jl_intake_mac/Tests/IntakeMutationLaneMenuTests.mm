@@ -6,14 +6,13 @@
 //  items (IntakeActionTable) until it is free again, and a background scan
 //  is named "(scan running)" there.
 //
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm
-// TEST_DEPS: src/Core/IntakeActionTable.mm src/Core/IntakeCapabilities.mm src/Core/IntakeReviewRule.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm
 //
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeActionTable.h"
+#include "intake/IntakeActionTable.h"
+#include "../src/Core/IntakeNames.h"
 #include "intake/IntakeMutationLane.h"
 #include "TestHarness.h"
 

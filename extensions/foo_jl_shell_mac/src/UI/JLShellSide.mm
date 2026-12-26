@@ -4,25 +4,13 @@
 //
 
 #import "JLShellSide.h"
+#import "JLShellHost.h"
 #import "JLShellPages.h"
 #import "JLShellPanel.h"
 #import "JLShellSlot.h"
 
 #include "Bridge.h"
-#include "shell/ShellMenus.h"
-
-#include <string>
-#include <vector>
-
-/// The drawer candidates' tab titles; "" for any other element, which the
-/// pages then label themselves.
-static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
-    NSMutableArray<NSString*>* titles = [NSMutableArray array];
-    for (NSString* element in tabs) {
-        [titles addObject:@(jl::shell::drawerTitle(std::string(element.UTF8String ?: "")))];
-    }
-    return titles;
-}
+#include "shell/DrawerModel.h"
 
 @implementation JLShellSideViewController {
     BOOL _inspector;
@@ -80,7 +68,7 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
 - (void)setSideShown:(BOOL)sideShown {
     if (_sideShown == sideShown) return;
     _sideShown = sideShown;
-    if (sideShown && self.open) _drawerPages.active = YES;
+    if (jl::shell::drawerTabsActive(self.open, sideShown)) _drawerPages.active = YES;
 }
 
 #pragma mark - Drawer
@@ -99,7 +87,7 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
 
 - (JLShellPagesViewController*)makeDrawerPages:(NSArray<NSString*>*)tabs {
     JLShellPagesViewController* pages = [[JLShellPagesViewController alloc] initWithPageElements:tabs
-                                                                                          titles:JLShellDrawerTabTitles(tabs)
+                                                                                          titles:jl::ns(jl::shell::drawerTabTitles(jl::strs(tabs)))
                                                                                             slot:@"drawer"
                                                                                             lazy:YES
                                                                                      diagnostics:NO];
@@ -119,20 +107,22 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
 
 - (void)setDrawerElements:(NSArray<NSString*>*)tabs {
     NSArray<NSString*>* list = [tabs copy] ?: @[];
-    if ([list isEqualToArray:_drawerElements]) return;
+    using jl::shell::DrawerChange;
+    const DrawerChange change = jl::shell::drawerChange(jl::strs(_drawerElements), jl::strs(list));
+    if (change == DrawerChange::Same) return;
     _drawerElements = list;
     if (self.isViewLoaded) {
-        if (list.count == 0) {
+        if (change == DrawerChange::Remove) {
             [_drawerPages tearDown];  // each tab leaves the window first, while still a child
             [self setBottomController:nil];
             _drawerPanel = nil;
             _drawerPages = nil;
-        } else if (_drawerPanel) {
+        } else if (change == DrawerChange::ReplaceTabs) {
             // New tabs in the same drawer: the old ones go first.
             [_drawerPages tearDown];
             _drawerPages = [self makeDrawerPages:list];
             [_drawerPanel showChild:_drawerPages];
-            _drawerPages.active = self.open && _sideShown;
+            _drawerPages.active = jl::shell::drawerTabsActive(self.open, _sideShown);
         } else {
             [self addDrawer];
         }
@@ -142,20 +132,14 @@ static NSArray<NSString*>* JLShellDrawerTabTitles(NSArray<NSString*>* tabs) {
 
 /// The toggle's label and tips, and whether it sits in the element's header.
 - (void)refreshDrawerChrome {
-    std::vector<std::string> titles;
-    for (NSString* title in JLShellPageTitles(_drawerElements, JLShellDrawerTabTitles(_drawerElements))) {
-        titles.emplace_back(title.UTF8String ?: "");
-    }
-    _drawerTitles = @(jl::shell::joinedTitles(titles).c_str());
-    // A custom drawer may move the queue to the inspector or mix services.
-    BOOL library = _drawerElements.count > 0;
-    for (NSString* element in _drawerElements) {
-        if (![element isEqualToString:@"queue_manager"] && ![element isEqualToString:@"albumlist"]) library = NO;
-    }
-    [self.toggle useSymbol:library ? @"list.bullet.below.rectangle" : @"square.grid.2x2"];
+    const jl::shell::DrawerToggle toggle = jl::shell::drawerToggle(jl::strs(_drawerElements), [](const std::string& element) {
+        return jl::str(JLShellElementDisplayName(jl::ns(element)));
+    });
+    _drawerTitles = jl::ns(toggle.titles);
+    [self.toggle useSymbol:toggle.library ? @"list.bullet.below.rectangle" : @"square.grid.2x2"];
     self.toggle.accessibilityLabel = _drawerTitles;
-    self.showTip = jl::ns(jl::shell::showText(true, jl::str(_drawerTitles)));
-    self.hideTip = jl::ns(jl::shell::showText(false, jl::str(_drawerTitles)));
+    self.showTip = jl::ns(toggle.showTip);
+    self.hideTip = jl::ns(toggle.hideTip);
     _topPages.trailingAccessory = self.hasDrawer ? self.toggle : nil;
 }
 

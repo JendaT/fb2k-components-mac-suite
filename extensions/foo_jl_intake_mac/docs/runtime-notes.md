@@ -2,14 +2,16 @@
 
 How the component runs the intake CLI, watches for changes and matches
 foobar2000's paths. Every statement here comes from the source files named
-in brackets; when this note and a header disagree, the header is right.
+in brackets (`core/intake/` is at the repository root, `src/` in this
+component's folder); when this note and a header disagree, the header is
+right.
 Settings are in [`hidden-options.md`](hidden-options.md).
 
 ## The CLI runner
 
 ### One call
 
-[`src/Core/IntakeCommandArgs.h`, `IntakeProcess.h`, `IntakeCliRunner.h`]
+[`core/intake/IntakeCommandArgs.h`, `src/Core/IntakeProcess.h`, `core/intake/IntakeCliRunner.h`]
 
 - **No shell.** The argv goes to `posix_spawn` as given, so a collection
   name like `[A & B]` or a reject reason reaches the CLI byte for byte.
@@ -49,7 +51,7 @@ Settings are in [`hidden-options.md`](hidden-options.md).
 
 Calls are classified by command, whatever their flags (except `tag-apply
 --dry-run`, which is read-only), as doc 03 v1.3 "Timeouts" requires
-[`IntakeCommandArgs.h` `CommandClass`, `IntakeProcess.h` `ProcessLimits`]:
+[`core/intake/IntakeCommandArgs.h` `CommandClass`, `core/intake/IntakeProcessTypes.h` `ProcessLimits`]:
 
 | Class | Commands | Output | At 10 s | Killed |
 |---|---|---|---|---|
@@ -68,7 +70,7 @@ Calls are classified by command, whatever their flags (except `tag-apply
   dry-run, tag-write and detached calls are left running; their results are
   no longer handled.
 - **Output files** (every class but ReadOnly) go to
-  `~/Library/Caches/foo_jl_intake/` [`IntakeCliRunner.h`
+  `~/Library/Caches/foo_jl_intake/` [`src/Core/IntakeCliMac.h`
   `defaultCliOutputDirectory`]. A mutating call writes
   `intake-<pid>-<seq>-<ms>.out` and `.err`. They are read after exit and
   deleted. A runner's first such call into the folder also deletes
@@ -80,7 +82,7 @@ Calls are classified by command, whatever their flags (except `tag-apply
 
 The CLI locks one album at a time (from 0.4.0; an older one locks nothing)
 and answers `E_LOCKED` when another call holds it. The component still runs
-at most one mutating call at a time [`src/Core/IntakeMutationLane.h`]:
+at most one mutating call at a time [`core/intake/IntakeMutationLane.h`]:
 
 - A real mutating call holds the lane until it exits (or the 15-minute cap
   ends it).
@@ -97,7 +99,7 @@ at most one mutating call at a time [`src/Core/IntakeMutationLane.h`]:
   scan waits.
 - A propose of more than 4 roots (B12; the menu's Propose, the propose
   after an assign, the one after an automatic scan) runs as a chain of
-  chunks of up to 4 roots [`src/Core/IntakeProposeChain.h`
+  chunks of up to 4 roots [`core/intake/IntakeProposeChain.h`
   `kProposeChunkSize`: with a CLI that time-limits the beets shim per root
   (`assign.shim_timeout_s`, default 180 s, on `dev/intake-shim`, not in
   main yet), 4 times 180 s is 720 s, under the cap, while that per-user
@@ -154,7 +156,8 @@ at most one mutating call at a time [`src/Core/IntakeMutationLane.h`]:
 
 ### Detached execute and resume, and the run files
 
-[`src/Core/IntakeExecuteTracker.h`]
+[`core/intake/IntakeExecuteTracker.h`; the Mac's disk and processes:
+`src/Core/IntakeRunFiles.h`, `src/Core/IntakeRunProcesses.h`]
 
 **Files.** Each run uses a stem `execute-YYYYMMDD-HHMMSS-mmm` (local time,
 `-2`, `-3`... if taken) in `~/Library/Caches/foo_jl_intake/`:
@@ -193,8 +196,8 @@ or `[]` is 2; otherwise 1. A truncated or empty output is `E_NO_CLI`.
 
 ### Tag reads and tag writes
 
-[`src/Core/IntakeTagFlowRules.h`, `IntakeTagWriteRun.h`,
-`IntakeTagReread.h`, `IntakeTagAddress.h`, `src/UI/IntakeTagSession.h`,
+[`core/intake/IntakeTagFlowRules.h`, `core/intake/IntakeTagWriteRun.h`,
+`core/intake/IntakeTagReread.h`, `core/intake/IntakeTagAddress.h`, `src/UI/IntakeTagSession.h`,
 `src/Integration/IntakeTagFlow.h`; doc 04 "Tag review"]
 
 - **Two runners.** The window has one for lookups and one for offline reads
@@ -230,8 +233,9 @@ or `[]` is 2; otherwise 1. A truncated or empty output is `E_NO_CLI`.
 
 ## Watching for changes (FSEvents)
 
-[`src/Core/IntakeWatchSet.h`, `IntakeWatcher.h`, `IntakeWatchFilter.h`,
-`IntakeDebounce.h`, `IntakeLoader.h`]
+[`core/intake/IntakeWatchSet.h`, `core/intake/IntakeWatcher.h`,
+`src/Core/IntakeWatchStreams.h`, `core/intake/IntakeWatchFilter.h`,
+`core/intake/IntakeDebounce.h`, `core/intake/IntakeLoader.h`]
 
 **What is watched.** After every load attempt and every remount the loader
 builds the watch set from:
@@ -306,7 +310,7 @@ empty.
 
 ## Automatic income scan (B12)
 
-[`src/Core/IntakeAutoScan.h`, `IntakeAutoScanResult.h`,
+[`core/intake/IntakeAutoScan.h`, `core/intake/IntakeAutoScanResult.h`,
 `src/Integration/IntakeAutoScanDriver.h`, `IntakeActions.h`; doc 04
 "Automatic income scan"]
 
@@ -499,7 +503,7 @@ The measurements are in
 [`docs/intake-mac-paths.md`](../../../docs/intake-mac-paths.md) (the S0
 probe, 2026-11-15). What the component does with them:
 
-- **Converted inline on the decorate path** [`src/Integration/IntakeNativePath.h`]:
+- **Converted inline on the decorate path** [`core/intake/fb2k/IntakeNativePath.h`]:
   - foobar2000 stores share tracks as `mac-volume://<UUID>/<path>`.
     `filesystem::g_get_native_path` turns that into `/Volumes/<mount>/<path>`
     in about 1 µs, with no I/O, and is thread-safe. So each row is
@@ -508,14 +512,14 @@ probe, 2026-11-15). What the component does with them:
     without calling the SDK.
   - Nothing on the decorate path calls `stat`: on the share it took 7 to
     139 ms.
-- **Slow-volume guard** [`src/Core/IntakeSlowVolumeGuard.h`]:
+- **Slow-volume guard** [`core/intake/IntakeSlowVolumeGuard.h`]:
   - The probe only covered mounted volumes. A stale UUID or an unmounted
     share was not measured, so every conversion is timed.
   - Three calls in a row over 20 ms on one UUID mark it slow. Its rows then
     get no match without calling the SDK, with one Info line per UUID.
   - The marks are cleared on a mount change or Refresh, followed by an
     invalidate-all.
-- **The same share mounted twice** [`src/Core/IntakeMountAliases.h`,
+- **The same share mounted twice** [`core/intake/IntakeMountAliases.h`,
   `src/Integration/IntakeMounts.mm`]:
   - The Mac can mount one share at `/Volumes/<share>` and at
     `/Volumes/<share>-1`. Which mount gets which name depends on mount
@@ -535,7 +539,7 @@ probe, 2026-11-15). What the component does with them:
     `mac-volume` form the playlist's items already use. Failing that, it
     uses the mount whose form foobar2000 resolves back to that mount. If
     neither fits, the row is skipped ("no matching mount").
-- **Title-formatting fields** [`src/Core/IntakeVolumeTable.h`,
+- **Title-formatting fields** [`core/intake/IntakeVolumeTable.h`,
   `src/Integration/IntakeFieldProvider.h`]:
   - `process_field` may make no foobar2000 call but reading its handle,
     so it cannot use `g_get_native_path`. A volume table (`<UUID>` ->
@@ -561,8 +565,8 @@ probe, 2026-11-15). What the component does with them:
 
 ## Share links
 
-[`src/Core/IntakeWatchSet.h` (readShareLink), `IntakeMountAliases.h`,
-`IntakeLoader.h`; doc 04 "Share links"]
+[`core/intake/IntakeWatchSet.h` (readShareLink), `core/intake/IntakeMountAliases.h`,
+`core/intake/IntakeLoader.h`; doc 04 "Share links"]
 
 After the plorg migration ([`docs/shadow-link.md`](../../../docs/shadow-link.md))
 foobar2000 keeps share tracks as `file://<link>/<rel>` under a local

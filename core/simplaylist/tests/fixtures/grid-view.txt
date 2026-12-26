@@ -1,0 +1,400 @@
+case 0 tiles 0 size 0 width 400 scale 1
+  shown: top 0 of 2304 open -1 focus -1 from -1 selected none anchor 0 0
+  drag 120,125: top 0 of 2304 open -1 focus 0 from 0 selected 0-1 anchor 0 0
+  left: top 0 of 2304 open -1 focus 0 from 0 selected 0-1 anchor 0 0
+  click 151,41: top 0 of 2304 open -1 focus 0 from 0 selected none anchor 0 0
+  scroll 222: top 222 of 2304 open -1 focus 0 from 0 selected none anchor 18 -130
+    drops 43 redraws 1 (390 367 5 162) 16 redraws 4 (390 367 5 162) (198 191 5 162) 16 redraws 0
+  shift click 94,41: top 222 of 2304 open -1 focus 4 from 0 selected 0-16 anchor 18 -130
+  groups 3 shift 0: top 46 of 2832 open -1 focus 4 from 0 selected 0-16 anchor 18 -130
+  open: top 46 of 2986 open 0 focus 0 from 0 selected 0-16 anchor 0 -162
+  click 387,298: top 46 of 2986 open 0 focus 0 from 0 selected none anchor 0 -162
+  click 15,256: top 46 of 2986 open 0 focus 4 from 4 selected 4-5 anchor 0 -162
+  to 74 -58: top 1328 of 2986 open 0 focus 4 from 4 selected 4-5 anchor 74 -58
+  scroll 584.5: top 584.5 of 2986 open 0 focus 4 from 4 selected 4-5 anchor 30 -97.5
+  scroll 1248.5: top 1248.5 of 2986 open 0 focus 4 from 4 selected 4-5 anchor 70 -137.5
+  home: top 0 of 2986 open 0 focus 0 from 0 selected 0-5 anchor 5 0
+  click 394,114: top 0 of 2986 open 0 focus 0 from 0 selected none anchor 5 0
+  click 202,282: top 0 of 2986 open 0 focus 3 from 3 selected 3-4 anchor 5 0
+  double click 327,88 plays 5: top 0 of 2986 open 1 focus 5 from 5 selected 5-10 anchor 0 0
+  shift right: top 206 of 2986 open 1 focus 10 from 5 selected 5-15 anchor 5 -2
+  scroll 1660.5: top 1660.5 of 2986 open 1 focus 10 from 5 selected 5-15 anchor 90 -77.5
+  width 180: top 3244.5 of 5802 open 1 focus 10 from 5 selected 5-15 anchor 90 -77.5
+  click 68,149: top 3168 of 5802 open 18 focus 90 from 90 selected 90-95 anchor 90 -208
+  right click 55,86 on 90: top 3168 of 5802 open 18 focus 90 from 90 selected 90-95 anchor 90 -208
+  shift click 164,44: top 3168 of 5802 open 18 focus 90 from 90 selected none anchor 90 -208
+    draws (0 3153 180 183) groups 16-20 rows 0-0 covers 1 (16 3184 120 120) tracks none washes 0 wanted 17-20 18-19
+  right: top 3374 of 5802 open 18 focus 95 from 95 selected 95-100 anchor 90 -2
+  up: top 3374 of 5802 open 18 focus 94 from 94 selected 94-95 anchor 90 -2
+  open: top 3374 of 5802 open 18 focus 94 from 94 selected 94-95 anchor 90 -2
+  open: top 3374 of 5802 open 18 focus 94 from 94 selected 94-95 anchor 90 -2
+  click 129,97: top 3374 of 5802 open 18 focus 94 from 94 selected 94-95 anchor 90 -2
+  double click 93,251 plays 95: top 3344 of 5802 open 19 focus 95 from 95 selected 95-100 anchor 95 -208
+  home: top 0 of 5802 open 19 focus 0 from 0 selected 0-5 anchor 0 0
+  click 114,97: top 0 of 5802 open 0 focus 0 from 0 selected 0-5 anchor 0 -208
+    draws (0 196 180 252) groups 0-3 rows 0-5 covers 1 (16 346 120 120) tracks 0-5 washes 0 wanted 0-2 0-1
+  click 94,156: top 0 of 5648 open -1 focus 0 from 0 selected 0-5 anchor 0 0
+    draws (0 271 180 46) groups 0-3 rows 0-0 covers 1 (16 192 120 120) tracks none washes 0 wanted 0-3 0-2
+    drops 5 redraws 1 (142 15 5 162) 10 redraws 4 (142 15 5 162) (142 191 5 162) 5 redraws 4 (142 191 5 162) (6 191 5 162)
+    draws (0 390 180 32) groups 1-4 rows 0-0 covers 1 (16 368 120 120) tracks none washes 0 wanted 0-3 0-2
+  left: top 0 of 5648 open -1 focus 0 from 0 selected 0-5 anchor 0 0
+  left: top 0 of 5648 open -1 focus 0 from 0 selected 0-5 anchor 0 0
+  command click 38,194: top 0 of 5648 open -1 focus 5 from 0 selected 0-10 anchor 0 0
+  to 32 -14: top 1042 of 5648 open -1 focus 5 from 0 selected 0-10 anchor 32 -14
+  shift click 6,190: top 1042 of 5648 open -1 focus 5 from 0 selected none anchor 32 -14
+  shift click 65,123: top 1042 of 5648 open -1 focus 30 from 0 selected 0-35 anchor 32 -14
+  right click 110,85 on 30: top 1042 of 5648 open -1 focus 30 from 0 selected 0-35 anchor 32 -14
+  right: top 1108 of 5648 open -1 focus 35 from 35 selected 35-40 anchor 35 -124
+  right click 149,254 on -1: top 1108 of 5648 open -1 focus 35 from 35 selected 35-40 anchor 35 -124
+  scroll 1960: top 1960 of 5648 open -1 focus 35 from 35 selected 35-40 anchor 60 -152
+  up: top 1056 of 5648 open -1 focus 30 from 30 selected 30-35 anchor 30 0
+case 1 tiles 1 size 0 colours width 600 scale 2
+  shown: top 0 of 2392 open -1 focus -1 from -1 selected none anchor 0 0
+  right: top 0 of 2392 open -1 focus 5 from 5 selected 5-10 anchor 0 0
+  left: top 0 of 2392 open -1 focus 0 from 0 selected 0-5 anchor 0 0
+    draws (0 358 600 38) groups 0-9 rows 0-0 covers 3 (16 232 160 160) (424 232 160 160) tracks none washes 0 wanted 0-9 0-6
+  click 168,288: top 216 of 2546 open 3 focus 15 from 15 selected 15-20 anchor 20 0
+  tiles 2: top 216 of 2546 open 3 focus 15 from 15 selected 15-20 anchor 10 -40
+    drops 5 redraws 1 (297.5 15 5 242) 15 redraws 4 (297.5 15 5 242) (297.5 271 5 242) 15 redraws 0
+  click 411,119: top 216 of 4112 open -1 focus 15 from 15 selected 15-20 anchor 10 -40
+  click 505,228: top 256 of 4266 open 3 focus 15 from 15 selected 15-20 anchor 10 0
+  shift right: top 622 of 4266 open 3 focus 20 from 15 selected 15-25 anchor 19 -10
+  open: top 522 of 4266 open 4 focus 20 from 15 selected 15-25 anchor 20 -278
+  click 187,31: top 522 of 4112 open -1 focus 20 from 20 selected 20-25 anchor 30 -246
+  close: top 522 of 4112 open -1 focus 20 from 20 selected 20-25 anchor 30 -246
+  close: top 522 of 4112 open -1 focus 20 from 20 selected 20-25 anchor 30 -246
+  drag 58,11: top 522 of 4112 open -1 focus 20 from 20 selected 20-25 anchor 30 -246
+  open: top 522 of 4266 open 4 focus 20 from 20 selected 20-25 anchor 20 -278
+  tiles 2: top 522 of 4266 open 4 focus 20 from 20 selected 20-25 anchor 20 -278
+  page up: top 256 of 4266 open 4 focus 10 from 10 selected 10-15 anchor 10 0
+  to 33 -79: top 843 of 4266 open 4 focus 10 from 10 selected 10-15 anchor 33 -79
+  shift click 153,214: top 843 of 4266 open 4 focus 30 from 10 selected 10-35 anchor 33 -79
+  click 307,4: top 843 of 4266 open 4 focus 22 from 22 selected 22-23 anchor 33 -79
+  page up: top 512 of 4266 open 4 focus 20 from 20 selected 20-25 anchor 25 0
+  click 365,10: top 512 of 4266 open 4 focus 20 from 20 selected none anchor 25 0
+  width 600: top 512 of 4266 open 4 focus 20 from 20 selected none anchor 25 0
+  click 318,156: top 512 of 4266 open 4 focus 20 from 20 selected none anchor 25 0
+    draws (0 628 600 142) groups 2-8 rows 0-0 covers 2 (16 528 200 200) (384 528 200 200) tracks none washes 1 (0 768 600 154) wanted 2-8 4-6
+  scroll 938: top 938 of 4266 open 4 focus 20 from 20 selected none anchor 40 -240
+  click 447,195: top 784 of 4266 open 7 focus 35 from 35 selected 35-40 anchor 35 -272
+  left: top 768 of 4266 open 7 focus 30 from 30 selected 30-35 anchor 30 0
+  double click 320,132 plays -1: top 768 of 4266 open 7 focus 30 from 30 selected none anchor 30 0
+  shift click 357,167: top 768 of 4266 open 7 focus 30 from 30 selected none anchor 30 0
+  shift click 279,233: top 768 of 4266 open 7 focus 30 from 30 selected none anchor 30 0
+    draws (0 1131 600 204) groups 6-12 rows 35-40 covers 2 (16 1194 200 200) (384 1194 200 200) tracks 38-40 washes 1 (0 1024 600 154) wanted 4-10 6-8
+  page down: top 778 of 4266 open 7 focus 35 from 35 selected 35-36 anchor 35 -278
+  shift right: top 1134 of 4266 open 7 focus 40 from 35 selected 35-45 anchor 39 -10
+  left: top 768 of 4266 open 7 focus 35 from 35 selected 35-40 anchor 30 0
+    draws (0 1111 600 316) groups 6-12 rows 35-40 covers 2 (16 1194 200 200) (384 1194 200 200) tracks 37-40 washes 1 (0 1024 600 154) wanted 4-10 6-8
+  double click 223,152 plays -1: top 768 of 4266 open 7 focus 35 from 35 selected none anchor 30 0
+  click 236,82: top 768 of 4266 open 7 focus 35 from 35 selected none anchor 30 0
+  width 700: top 512 of 2986 open 7 focus 35 from 35 selected none anchor 30 0
+    drops 40 redraws 1 (464.5 527 5 242) 40 redraws 0 30 redraws 4 (464.5 527 5 242) (5.5 527 5 242)
+  groups 0 shift 0: top 256 of 2320 open -1 focus 35 from 35 selected none anchor 30 0
+  shift click 257,11: top 256 of 2320 open -1 focus 35 from 35 selected none anchor 30 0
+    drops 16 redraws 1 (5.5 271 5 242) 38 redraws 4 (5.5 271 5 242) (464.5 271 5 242) 18 redraws 4 (464.5 271 5 242) (230.5 271 5 242)
+  width 420: top 1024 of 6672 open -1 focus 35 from 35 selected none anchor 30 0
+  double click 44,131 plays 18: top 1024 of 7156 open 4 focus 18 from 18 selected 18-38 anchor 18 -288
+  open: top 1034 of 7156 open 4 focus 18 from 18 selected 18-38 anchor 18 -278
+  double click 21,276 plays -1: top 1034 of 7156 open 4 focus 18 from 18 selected 18-38 anchor 18 -278
+  scroll 1278.5: top 1278.5 of 7156 open 4 focus 18 from 18 selected 18-38 anchor 18 -33.5
+case 2 tiles 2 size 1 width 700 scale 1.5
+  shown: top 0 of 2080 open -1 focus -1 from -1 selected none anchor 0 0
+  to 14 -70: top 0 of 2080 open -1 focus -1 from -1 selected none anchor 14 -70
+  click 211,207: top 0 of 2080 open -1 focus -1 from -1 selected none anchor 14 -70
+  end: top 1764 of 2080 open -1 focus 152 from -1 selected none anchor 152 -42
+  drag 95,137: top 1764 of 2080 open -1 focus 152 from -1 selected none anchor 152 -42
+  width 700: top 1764 of 2080 open -1 focus 152 from -1 selected none anchor 152 -42
+  click 630,30: top 1764 of 2080 open -1 focus 152 from -1 selected none anchor 152 -42
+  page down: top 1764 of 2080 open -1 focus 152 from -1 selected none anchor 152 -42
+  to 155 -16: top 1780 of 2080 open -1 focus 152 from -1 selected none anchor 155 -16
+  width 180: top 5392 of 5692 open -1 focus 152 from -1 selected none anchor 155 -16
+  click 27,235: top 5392 of 5692 open -1 focus 152 from -1 selected none anchor 155 -16
+  width 330.5: top 5392 of 5692 open -1 focus 152 from -1 selected none anchor 155 -16
+  click 223,118: top 5392 of 5692 open -1 focus 152 from -1 selected none anchor 155 -16
+  click 145,93: top 5392 of 5692 open -1 focus 152 from -1 selected none anchor 155 -16
+  click 137,94: top 5392 of 5692 open -1 focus 152 from -1 selected none anchor 155 -16
+  end: top 5392 of 5692 open -1 focus 152 from -1 selected none anchor 155 -16
+  double click 297,285 plays -1: top 5392 of 5692 open -1 focus 152 from -1 selected none anchor 155 -16
+  tiles 2: top 5392 of 5692 open -1 focus 152 from -1 selected none anchor 155 -16
+  click 285,242: top 5392 of 5692 open -1 focus 152 from -1 selected none anchor 155 -16
+  page up: top 4902 of 5692 open -1 focus 136 from -1 selected none anchor 136 0
+  close: top 4902 of 5692 open -1 focus 136 from -1 selected none anchor 136 0
+  right: top 5118 of 5692 open -1 focus 144 from -1 selected none anchor 144 -42
+  shift click 142,162: top 5118 of 5692 open -1 focus 144 from -1 selected none anchor 144 -42
+  double click 220,157 plays -1: top 5118 of 5692 open -1 focus 144 from -1 selected none anchor 144 -42
+  end: top 5376 of 5692 open -1 focus 152 from -1 selected none anchor 152 -42
+  click 262,267: top 5376 of 5692 open -1 focus 152 from -1 selected none anchor 152 -42
+    draws (0 5623 330.5 237) groups 0-0 rows 0-0 covers 0 tracks none washes 0 wanted 17-17 17-17
+  scroll 1531.5: top 1531.5 of 5692 open -1 focus 152 from -1 selected none anchor 41 -16.5
+  down: top 1531.5 of 5692 open -1 focus 152 from -1 selected none anchor 41 -16.5
+  click 71,191: top 1548 of 5802 open 6 focus 41 from 41 selected 41-44 anchor 41 -290
+    drops 41 redraws 1 (5.66666666667 1563 5 244) 44 redraws 4 (5.66666666667 1563 5 244) (221.666666667 1563 5 244) 44 redraws 0
+  to 115 -31: top 4207 of 5802 open 6 focus 41 from 41 selected 41-44 anchor 115 -31
+  right click 164,231 on 102: top 4207 of 5802 open 6 focus 102 from 102 selected 102-120 anchor 115 -31
+  click 278,66: top 4207 of 5802 open 6 focus 102 from 102 selected none anchor 115 -31
+  shift click 249,99: top 4207 of 5802 open 6 focus 102 from 102 selected none anchor 115 -31
+  double click 236,84 plays -1: top 4207 of 5802 open 6 focus 102 from 102 selected none anchor 115 -31
+  page down: top 4454 of 5802 open 6 focus 120 from 102 selected none anchor 120 -42
+  double click 192,263 plays -1: top 4454 of 5802 open 6 focus 120 from 102 selected none anchor 120 -42
+  shift click 66,216: top 4454 of 5802 open 6 focus 120 from 102 selected none anchor 120 -42
+  scroll 261.5: top 261.5 of 5802 open 6 focus 120 from 102 selected none anchor 16 -254.5
+  to 33 -71: top 961 of 5802 open 6 focus 120 from 102 selected none anchor 33 -71
+  click 78,74: top 961 of 5802 open 6 focus 120 from 102 selected none anchor 33 -71
+  click 188,270: top 961 of 5802 open 6 focus 120 from 102 selected none anchor 33 -71
+  scroll 697: top 697 of 5802 open 6 focus 120 from 102 selected none anchor 24 -77
+  shift down: top 4712 of 5802 open 6 focus 128 from 102 selected none anchor 128 -42
+  to 145 -46: top 5224 of 5802 open 6 focus 128 from 102 selected none anchor 145 -46
+  tiles 2: top 5224 of 5802 open 6 focus 128 from 102 selected none anchor 145 -46
+  click 55,16: top 5224 of 5802 open 6 focus 128 from 102 selected none anchor 145 -46
+  click 133,145: top 5224 of 5802 open 6 focus 128 from 102 selected none anchor 145 -46
+case 3 tiles 0 size 1 colours width 330.5 scale 1
+  shown: top 0 of 2330 open -1 focus -1 from -1 selected none anchor 0 0
+  click 269,139: top 0 of 2330 open -1 focus -1 from -1 selected none anchor 0 0
+  shift click 230,193: top 0 of 2330 open -1 focus -1 from -1 selected none anchor 0 0
+  shift click 88,233: top 0 of 2330 open -1 focus 4 from 4 selected 4-16 anchor 0 0
+  drag 271,218: top 0 of 2330 open -1 focus 16 from 16 selected 16-18 anchor 0 0
+  escape: top 0 of 2330 open -1 focus 16 from 16 selected 16-18 anchor 0 0
+  click 207,46: top 0 of 2440 open 1 focus 1 from 1 selected 1-4 anchor 0 0
+  click 29,70: top 0 of 2396 open 0 focus 0 from 0 selected 0-1 anchor 1 0
+  close: top 0 of 2330 open -1 focus 0 from 0 selected 0-1 anchor 0 0
+    draws (0 0 330.5 85) groups 0-4 rows 0-0 covers 2 (16 16 120 120) (195 16 120 120) tracks none washes 0 wanted 0-6 0-4
+  to 155 -30: top 2030 of 2330 open -1 focus 0 from 0 selected 0-1 anchor 155 -30
+  click 165,49: top 2030 of 2330 open -1 focus 0 from 0 selected none anchor 155 -30
+  double click 248,162 plays 150: top 2136 of 2594 open 25 focus 150 from 150 selected 150-160 anchor 148 0
+  tiles 2: top 2136 of 2594 open 25 focus 150 from 150 selected 150-160 anchor 48 -186
+  width 700: top 588 of 2602 open 25 focus 150 from 150 selected 150-160 anchor 48 -186
+  drag 391,115: top 588 of 2602 open 25 focus 44 from 44 selected 44-45 anchor 48 -186
+  width 400: top 2136 of 6988 open 25 focus 44 from 44 selected 44-45 anchor 48 -186
+  right click 139,272 on 48: top 2136 of 6988 open 25 focus 48 from 48 selected 48-60 anchor 48 -186
+  shift right: top 2538 of 6988 open 25 focus 60 from 48 selected 48-62 anchor 60 -42
+  page up: top 2064 of 6988 open 25 focus 45 from 45 selected 45-48 anchor 45 0
+  double click 233,7 plays -1: top 2064 of 6988 open 25 focus 45 from 45 selected none anchor 45 0
+  home: top 0 of 6988 open 25 focus 0 from 0 selected 0-1 anchor 0 0
+  down: top 216 of 6988 open 25 focus 1 from 1 selected 1-4 anchor 1 -42
+  drag 240,161: top 216 of 6988 open 25 focus 1 from 1 selected none anchor 1 -42
+  click 191,87: top 258 of 6834 open 1 focus 1 from 1 selected 1-4 anchor 1 -290
+  shift right: top 584 of 6834 open 1 focus 4 from 1 selected 1-16 anchor 3 -8
+  tiles 0: top 584 of 6834 open 1 focus 4 from 1 selected 1-16 anchor 43 -60
+  scroll 125: top 125 of 6834 open 1 focus 4 from 1 selected 1-16 anchor 1 -85
+  click 6,239: top 125 of 6834 open 1 focus 4 from 1 selected none anchor 1 -85
+  drag 298,121: top 125 of 6834 open 1 focus 2 from 2 selected 2-3 anchor 1 -85
+  click 214,259: top 125 of 6834 open 1 focus 2 from 2 selected none anchor 1 -85
+    drops 18 redraws 1 (390 303 5 164) 1 redraws 4 (390 303 5 164) (198 15 5 164) 1 redraws 0
+    drops 16 redraws 1 (198 303 5 164) 16 redraws 0 4 redraws 4 (198 303 5 164) (6 303 5 164)
+  click 314,237: top 144 of 2418 open 3 focus 16 from 16 selected 16-18 anchor 4 -34
+  click 90,108: top 178 of 2638 open 2 focus 4 from 4 selected 4-16 anchor 16 0
+  page down: top 198 of 2638 open 2 focus 8 from 8 selected 8-9 anchor 4 -190
+  groups 1 shift 5: top 0 of 1974 open -1 focus 8 from 8 selected 8-9 anchor 4 -190
+  groups 2 shift 5: top 0 of 3520 open -1 focus 8 from 8 selected 8-9 anchor 4 -190
+  double click 121,59 plays 2: top 0 of 3520 open -1 focus 2 from 2 selected 2-3 anchor 4 -190
+  end: top 3220 of 3520 open -1 focus 159 from 159 selected 159-160 anchor 147 -14
+  groups 0 shift 5: top 1944 of 2330 open -1 focus 159 from 159 selected 159-160 anchor 147 -14
+  click 286,183: top 1958 of 2638 open 23 focus 136 from 136 selected 136-148 anchor 133 0
+  click 117,283: top 1958 of 2638 open 23 focus 139 from 139 selected 139-140 anchor 133 0
+  click 263,205: top 1958 of 2638 open 23 focus 136 from 136 selected 136-148 anchor 133 0
+  groups 1 shift 5: top 1602 of 1974 open -1 focus 136 from 136 selected 136-148 anchor 133 0
+  click 281,65: top 1602 of 1974 open -1 focus 136 from 136 selected 136-148 anchor 133 0
+    drops 120 redraws 1 (198 1439 5 164) 160 redraws 4 (198 1439 5 164) (390 1795 5 164) 120 redraws 4 (390 1795 5 164) (198 1439 5 164)
+    drops 160 redraws 1 (390 1795 5 164) 120 redraws 4 (390 1795 5 164) (198 1439 5 164) 120 redraws 0
+  open: top 1602 of 1974 open -1 focus 136 from 136 selected 136-148 anchor 133 0
+case 4 tiles 1 size 2 width 180 scale 2
+  shown: top 0 of 7184 open -1 focus -1 from -1 selected none anchor 0 0
+  double click 24,135 plays 0: top 0 of 7338 open 0 focus 0 from 0 selected 0-5 anchor 0 -256
+  left: top 0 of 7338 open 0 focus 0 from 0 selected 0-5 anchor 0 -256
+  shift click 130,209: top 0 of 7338 open 0 focus 0 from 0 selected 0-5 anchor 0 -256
+  click 11,45: top 0 of 7338 open 0 focus 0 from 0 selected none anchor 0 -256
+    drops 5 redraws 1 (181.5 15 5 210) 1 redraws 4 (181.5 15 5 210) (-1 276 182 5) 1 redraws 0
+  scroll 1412.5: top 1412.5 of 7338 open 0 focus 0 from 0 selected none anchor 30 -85.5
+    drops 30 redraws 1 (181.5 1289 5 210) 30 redraws 2 (181.5 1289 5 210) (5.5 1513 5 210) 35 redraws 4 (5.5 1513 5 210) (181.5 1513 5 210)
+  shift click 25,167: top 1412.5 of 7338 open 0 focus 30 from 0 selected 0-35 anchor 30 -85.5
+  escape: top 1268 of 7184 open -1 focus 30 from 0 selected 0-35 anchor 30 -76
+  click 67,252: top 1268 of 7184 open -1 focus 30 from 0 selected none anchor 30 -76
+  shift click 167,269: top 1268 of 7184 open -1 focus 30 from 0 selected 0-35 anchor 30 -76
+    drops 35 redraws 1 (181.5 1359 5 210) 35 redraws 0 35 redraws 0
+  click 31,262: top 1344 of 7338 open 6 focus 30 from 30 selected 30-35 anchor 30 -256
+  shift down: top 1344 of 7338 open 6 focus 30 from 30 selected 30-31 anchor 30 -256
+  right: top 1646 of 7338 open 6 focus 35 from 35 selected 35-40 anchor 33 -20
+  click 70,75: top 1646 of 7338 open 6 focus 35 from 35 selected none anchor 33 -20
+  right click 54,110 on 35: top 1646 of 7338 open 6 focus 35 from 35 selected 35-40 anchor 33 -20
+  shift click 162,143: top 1646 of 7338 open 6 focus 35 from 35 selected 35-40 anchor 33 -20
+    drops 33 redraws 1 (-1 1664 182 5) 35 redraws 4 (-1 1664 182 5) (5.5 1737 5 210) 35 redraws 0
+    drops 35 redraws 1 (5.5 1737 5 210) 35 redraws 2 (5.5 1737 5 210) (-1 1708 182 5) 40 redraws 4 (-1 1708 182 5) (181.5 1737 5 210)
+  tiles 1: top 1646 of 7338 open 6 focus 35 from 35 selected 35-40 anchor 33 -20
+  down: top 1870 of 7338 open 6 focus 40 from 40 selected 40-45 anchor 40 -76
+  double click 84,164 plays 40: top 1792 of 7338 open 8 focus 40 from 40 selected 40-45 anchor 40 -256
+  click 129,242: top 1792 of 7338 open 8 focus 40 from 40 selected 40-45 anchor 40 -256
+  command click 101,136: top 1792 of 7338 open 8 focus 40 from 40 selected none anchor 40 -256
+  width 420: top 896 of 3754 open 8 focus 40 from 40 selected none anchor 40 -256
+  shift right: top 896 of 3754 open 8 focus 45 from 40 selected 40-50 anchor 40 -256
+  click 65,207: top 896 of 3600 open -1 focus 40 from 40 selected 40-45 anchor 40 0
+  end: top 3284 of 3600 open -1 focus 155 from 155 selected 155-160 anchor 150 -76
+  click 87,58: top 3284 of 3754 open 28 focus 140 from 140 selected 140-145 anchor 140 -108
+  click 347,151: top 3284 of 3754 open 28 focus 141 from 141 selected 141-142 anchor 140 -108
+  double click 95,287 plays 150: top 3360 of 3754 open 30 focus 150 from 150 selected 150-155 anchor 155 0
+  width 700: top 2240 of 2634 open 30 focus 150 from 150 selected 150-155 anchor 155 0
+  shift click 244,58: top 2240 of 2634 open 30 focus 150 from 150 selected none anchor 155 0
+    drops 150 redraws 1 (5.5 2255 5 210) 155 redraws 4 (5.5 2255 5 210) (220.5 2255 5 210) 160 redraws 4 (220.5 2255 5 210) (474.5 2255 5 210)
+  end: top 2240 of 2634 open 30 focus 155 from 155 selected 155-160 anchor 155 0
+  to 144 -36: top 1980 of 2634 open 30 focus 155 from 155 selected 155-160 anchor 144 -36
+  page down: top 2262 of 2634 open 30 focus 152 from 152 selected 152-153 anchor 150 -234
+  scroll 1230: top 1230 of 2634 open 30 focus 152 from 152 selected 152-153 anchor 90 -114
+  page down: top 2306 of 2634 open 30 focus 154 from 154 selected 154-155 anchor 150 -190
+  scroll 952.5: top 952.5 of 2634 open 30 focus 154 from 154 selected 154-155 anchor 75 -167.5
+  drag 489,75: top 952.5 of 2634 open 30 focus 154 from 154 selected none anchor 75 -167.5
+  click 117,8: top 952.5 of 2634 open 12 focus 60 from 60 selected 60-65 anchor 60 -199.5
+  double click 261,128 plays -1: top 952.5 of 2634 open 12 focus 60 from 60 selected none anchor 60 -199.5
+  tiles 2: top 952.5 of 2634 open 12 focus 60 from 60 selected none anchor 65 -103.5
+  escape: top 1020 of 2920 open -1 focus 60 from 60 selected none anchor 60 -36
+  width 400: top 3132 of 8464 open -1 focus 60 from 60 selected none anchor 60 -36
+  close: top 3132 of 8464 open -1 focus 60 from 60 selected none anchor 60 -36
+case 5 tiles 2 size 2 colours width 400 scale 1.5
+  shown: top 0 of 3520 open -1 focus -1 from -1 selected none anchor 0 0
+  page up: top 0 of 3520 open -1 focus 0 from 0 selected 0-1 anchor 0 0
+    draws (0 0 400 81) groups 0-0 rows 0-36 covers 0 tracks 0-4 washes 0 wanted 0-0 0-0
+  right: top 0 of 3520 open -1 focus 0 from 0 selected 0-1 anchor 0 0
+  page up: top 0 of 3520 open -1 focus 0 from 0 selected 0-1 anchor 0 0
+  double click 250,52 plays 2: top 0 of 3520 open -1 focus 2 from 2 selected 2-3 anchor 0 0
+    draws (0 62 400 58) groups 0-0 rows 0-38 covers 0 tracks 2-6 washes 0 wanted 0-0 0-0
+  close: top 0 of 3520 open -1 focus 1 from 1 selected 1-2 anchor 0 0
+  down: top 0 of 3520 open -1 focus 2 from 2 selected 2-3 anchor 0 0
+  click 244,248: top 0 of 3520 open -1 focus 11 from 11 selected 11-12 anchor 0 0
+  scroll 1995.5: top 1995.5 of 3520 open -1 focus 11 from 11 selected 11-12 anchor 91 -6.5
+  up: top 220 of 3520 open -1 focus 10 from 10 selected 10-11 anchor 10 0
+  click 346,286: top 220 of 3520 open -1 focus 23 from 23 selected 23-24 anchor 10 0
+  double click 312,235 plays 20: top 220 of 3520 open -1 focus 20 from 20 selected 20-21 anchor 10 0
+  click 36,118: top 220 of 3520 open -1 focus 15 from 15 selected 15-16 anchor 10 0
+  open: top 220 of 3520 open -1 focus 16 from 16 selected 16-17 anchor 10 0
+    draws (0 524 400 256) groups 0-0 rows 0-68 covers 0 tracks 23-36 washes 0 wanted 0-0 0-0
+  drag 7,259: top 220 of 3520 open -1 focus 21 from 21 selected 21-22 anchor 10 0
+  shift click 385,229: top 220 of 3520 open -1 focus 20 from 21 selected 20-22 anchor 10 0
+  click 228,296: top 220 of 3520 open -1 focus 23 from 23 selected 23-24 anchor 10 0
+  tiles 2: top 220 of 3520 open -1 focus 23 from 23 selected 23-24 anchor 10 0
+  close: top 220 of 3520 open -1 focus 22 from 22 selected 22-23 anchor 10 0
+    draws (0 192 400 235) groups 0-0 rows 0-52 covers 0 tracks 8-20 washes 0 wanted 0-0 0-0
+  click 226,106: top 220 of 3520 open -1 focus 14 from 14 selected 14-15 anchor 10 0
+  double click 290,45 plays 12: top 220 of 3520 open -1 focus 12 from 12 selected 12-13 anchor 10 0
+  end: top 3220 of 3520 open -1 focus 159 from 159 selected 159-160 anchor 147 -14
+  click 374,65: top 3220 of 3520 open -1 focus 149 from 149 selected 149-150 anchor 147 -14
+  scroll 544: top 544 of 3520 open -1 focus 149 from 149 selected 149-150 anchor 25 -6
+  click 365,283: top 544 of 3520 open -1 focus 37 from 37 selected 37-38 anchor 25 -6
+  shift click 312,142: top 544 of 3520 open -1 focus 31 from 37 selected 31-38 anchor 25 -6
+  home: top 0 of 3520 open -1 focus 0 from 0 selected 0-1 anchor 0 0
+  command click 373,119: top 0 of 3520 open -1 focus 5 from 0 selected 0-1,5-6 anchor 0 0
+    drops 12 redraws 1 (-1 262 402 5) 1 redraws 4 (-1 262 402 5) (-1 20 402 5) 2 redraws 4 (-1 20 402 5) (-1 42 402 5)
+  double click 304,269 plays 12: top 0 of 3520 open -1 focus 12 from 12 selected 12-13 anchor 0 0
+  click 228,198: top 0 of 3520 open -1 focus 9 from 9 selected 9-10 anchor 0 0
+  double click 177,156 plays 7: top 0 of 3520 open -1 focus 7 from 7 selected 7-8 anchor 0 0
+    drops 7 redraws 1 (-1 152 402 5) 2 redraws 4 (-1 152 402 5) (-1 42 402 5) 4 redraws 4 (-1 42 402 5) (-1 86 402 5)
+  width 700: top 0 of 3520 open -1 focus 7 from 7 selected 7-8 anchor 0 0
+  click 426,18: top 0 of 3520 open -1 focus 0 from 0 selected 0-1 anchor 0 0
+  width 700: top 0 of 3520 open -1 focus 0 from 0 selected 0-1 anchor 0 0
+    draws (0 306 700 230) groups 0-0 rows 0-57 covers 0 tracks 13-25 washes 0 wanted 0-0 0-0
+  shift click 174,160: top 0 of 3520 open -1 focus 7 from 0 selected 0-8 anchor 0 0
+  home: top 0 of 3520 open -1 focus 0 from 0 selected 0-1 anchor 0 0
+  tiles 1: top 0 of 3520 open -1 focus 0 from 0 selected 0-1 anchor 0 0
+  shift down: top 0 of 3520 open -1 focus 1 from 0 selected 0-2 anchor 0 0
+  right click 523,255 on 11: top 0 of 3520 open -1 focus 11 from 11 selected 11-12 anchor 0 0
+  open: top 0 of 3520 open -1 focus 12 from 12 selected 12-13 anchor 0 0
+  command click 184,13: top 0 of 3520 open -1 focus 0 from 12 selected 0-1,12-13 anchor 0 0
+  double click 455,105 plays 4: top 0 of 3520 open -1 focus 4 from 4 selected 4-5 anchor 0 0
+case 6 tiles 0 size 0 width 600 scale 1
+  shown: top 0 of 1072 open -1 focus -1 from -1 selected none anchor 0 0
+  width 180: top 0 of 3888 open -1 focus -1 from -1 selected none anchor 0 0
+  page up: top 0 of 3888 open -1 focus 0 from -1 selected none anchor 0 0
+    drops 40 redraws 1 (6 895 5 162) 40 redraws 0 40 redraws 0
+  click 107,247: top 0 of 3888 open -1 focus 0 from -1 selected none anchor 0 0
+  shift click 50,222: top 0 of 3888 open -1 focus 0 from -1 selected none anchor 0 0
+  width 180: top 0 of 3888 open -1 focus 0 from -1 selected none anchor 0 0
+  width 330.5: top 0 of 1952 open -1 focus 0 from -1 selected none anchor 0 0
+  shift click 121,230: top 0 of 1952 open -1 focus 0 from -1 selected none anchor 0 0
+  scroll 650.5: top 650.5 of 1952 open -1 focus 0 from -1 selected none anchor 56 -53.5
+  click 151,231: top 650.5 of 1952 open -1 focus 0 from -1 selected none anchor 56 -53.5
+  to 63 -2: top 702 of 1952 open -1 focus 0 from -1 selected none anchor 63 -2
+  double click 161,120 plays -1: top 702 of 1952 open -1 focus 0 from -1 selected none anchor 63 -2
+  escape: top 702 of 1952 open -1 focus 0 from -1 selected none anchor 63 -2
+  width 700: top 174 of 896 open -1 focus 0 from -1 selected none anchor 63 -2
+  close: top 174 of 896 open -1 focus 0 from -1 selected none anchor 63 -2
+  width 600: top 350 of 1072 open -1 focus 0 from -1 selected none anchor 63 -2
+  width 400: top 702 of 1952 open -1 focus 0 from -1 selected none anchor 63 -2
+  scroll 110: top 110 of 1952 open -1 focus 0 from -1 selected none anchor 16 -66
+  double click 40,35 plays -1: top 110 of 1952 open -1 focus 0 from -1 selected none anchor 16 -66
+  tiles 2: top 110 of 1952 open -1 focus 0 from -1 selected none anchor 8 -146
+  click 69,68: top 110 of 1952 open -1 focus 0 from -1 selected none anchor 8 -146
+  click 75,241: top 110 of 1952 open -1 focus 0 from -1 selected none anchor 8 -146
+  shift down: top 212 of 1952 open -1 focus 8 from -1 selected none anchor 8 -44
+  click 54,53: top 212 of 1952 open -1 focus 8 from -1 selected none anchor 8 -44
+  double click 113,205 plays -1: top 212 of 1952 open -1 focus 8 from -1 selected none anchor 8 -44
+  shift click 294,275: top 212 of 1952 open -1 focus 8 from -1 selected none anchor 8 -44
+  page up: top 0 of 1952 open -1 focus 0 from -1 selected none anchor 0 0
+  double click 23,19 plays -1: top 0 of 1952 open -1 focus 0 from -1 selected none anchor 0 0
+  shift right: top 212 of 1952 open -1 focus 8 from -1 selected none anchor 8 -44
+    draws (0 397 400 265) groups 0-0 rows 0-0 covers 0 tracks none washes 0 wanted 5-5 5-5
+  down: top 468 of 1952 open -1 focus 16 from -1 selected none anchor 16 -44
+  shift click 110,0: top 468 of 1952 open -1 focus 16 from -1 selected none anchor 16 -44
+  right: top 724 of 1952 open -1 focus 24 from -1 selected none anchor 24 -44
+  scroll 1596: top 1596 of 1952 open -1 focus 24 from -1 selected none anchor 44 -196
+  shift click 292,224: top 1596 of 1952 open -1 focus 24 from -1 selected none anchor 44 -196
+  scroll 465.5: top 465.5 of 1952 open -1 focus 24 from -1 selected none anchor 16 -46.5
+  double click 48,225 plays -1: top 465.5 of 1952 open -1 focus 24 from -1 selected none anchor 16 -46.5
+  scroll 1109.5: top 1109.5 of 1952 open -1 focus 24 from -1 selected none anchor 40 -170.5
+  down: top 1024 of 1952 open -1 focus 32 from -1 selected none anchor 32 0
+  double click 96,175 plays -1: top 1024 of 1952 open -1 focus 32 from -1 selected none anchor 32 0
+  shift click 328,251: top 1024 of 1952 open -1 focus 32 from -1 selected none anchor 32 0
+  scroll 1233: top 1233 of 1952 open -1 focus 32 from -1 selected none anchor 40 -47
+  shift click 184,8: top 1233 of 1952 open -1 focus 32 from -1 selected none anchor 40 -47
+  click 247,216: top 1233 of 1952 open -1 focus 32 from -1 selected none anchor 40 -47
+  shift click 180,45: top 1233 of 1952 open -1 focus 32 from -1 selected none anchor 40 -47
+  click 83,276: top 1280 of 5714 open 5 focus 40 from 40 selected 40-41 anchor 40 -288
+  click 82,239: top 1280 of 5648 open -1 focus 40 from 40 selected 40-41 anchor 40 0
+  escape: top 1280 of 5648 open -1 focus 40 from 40 selected 40-41 anchor 40 0
+case 7 tiles 1 size 0 colours width 700 scale 2
+  shown: top 0 of 2392 open -1 focus -1 from -1 selected none anchor 0 0
+  click 533,149: top 0 of 2546 open 2 focus 10 from 10 selected 10-15 anchor 0 0
+  click 652,27: top 0 of 2392 open -1 focus 10 from 10 selected 10-15 anchor 0 0
+  shift right: top 132 of 2392 open -1 focus 15 from 10 selected 10-20 anchor 15 -84
+  open: top 216 of 2546 open 3 focus 15 from 10 selected 10-20 anchor 20 0
+  click 449,200: top 216 of 2546 open 3 focus 15 from 10 selected none anchor 20 0
+  tiles 0: top 216 of 2546 open 3 focus 15 from 10 selected none anchor 16 -14
+  drag 81,200: top 216 of 2546 open 3 focus 25 from 25 selected 25-30 anchor 16 -14
+    draws (0 406 700 113) groups 5-20 rows 0-0 covers 5 (16 346 120 120) (564 346 120 120) tracks none washes 0 wanted 0-15 3-15
+  scroll 935.5: top 935.5 of 2546 open 3 focus 25 from 25 selected 25-30 anchor 125 -98.5
+  page down: top 506 of 2546 open 3 focus 50 from 50 selected 50-55 anchor 50 0
+  double click 426,256 plays -1: top 506 of 2546 open 3 focus 50 from 50 selected none anchor 50 0
+  shift click 196,74: top 506 of 2546 open 3 focus 55 from 50 selected 50-60 anchor 50 0
+    drops 55 redraws 1 (142 521 5 162) 65 redraws 4 (142 521 5 162) (416 521 5 162) 95 redraws 4 (416 521 5 162) (553 697 5 162)
+  page down: top 558 of 2546 open 3 focus 80 from 80 selected 80-85 anchor 75 -124
+  shift click 298,66: top 558 of 2546 open 3 focus 60 from 80 selected 60-81 anchor 75 -124
+  click 667,22: top 404 of 1402 open 14 focus 70 from 70 selected 70-75 anchor 70 -156
+  shift down: top 404 of 1402 open 14 focus 70 from 70 selected 70-71 anchor 70 -156
+  groups 1 shift 5: top 20 of 896 open -1 focus 70 from 70 selected 70-71 anchor 70 -156
+  shift click 607,77: top 20 of 896 open -1 focus 70 from 70 selected 70-71 anchor 70 -156
+  open: top 176 of 1380 open 9 focus 58 from 70 selected 70-71 anchor 40 0
+  escape: top 176 of 896 open -1 focus 58 from 70 selected 70-71 anchor 40 0
+  drag 127,118: top 176 of 896 open -1 focus 40 from 40 selected 40-41 anchor 40 0
+  end: top 580 of 896 open -1 focus 152 from 40 selected 40-41 anchor 144 -124
+  up: top 528 of 896 open -1 focus 102 from 102 selected 102-120 anchor 100 0
+  close: top 528 of 896 open -1 focus 102 from 102 selected 102-120 anchor 100 0
+  scroll 1731: top 596 of 896 open -1 focus 102 from 102 selected 102-120 anchor 144 -108
+  click 124,27: top 596 of 984 open 15 focus 100 from 100 selected 100-102 anchor 100 -140
+  click 590,299: top 596 of 984 open 15 focus 100 from 100 selected none anchor 100 -140
+  to 1 -45: top 0 of 984 open 15 focus 100 from 100 selected none anchor 1 -45
+  right: top 404 of 984 open 15 focus 102 from 102 selected 102-120 anchor 102 -124
+  shift click 150,52: top 404 of 984 open 15 focus 102 from 102 selected none anchor 102 -124
+  click 486,293: top 404 of 984 open 15 focus 102 from 102 selected none anchor 102 -124
+  click 334,220: top 404 of 984 open 15 focus 102 from 102 selected none anchor 102 -124
+  scroll 614.5: top 614.5 of 984 open 15 focus 102 from 102 selected none anchor 100 -121.5
+  shift click 64,128: top 614.5 of 984 open 15 focus 100 from 102 selected 100-103 anchor 100 -121.5
+  open: top 614.5 of 984 open 15 focus 100 from 102 selected 100-103 anchor 100 -121.5
+  up: top 528 of 984 open 15 focus 100 from 100 selected 100-102 anchor 102 0
+  scroll 808.5: top 684 of 984 open 15 focus 100 from 100 selected 100-102 anchor 100 -52
+  end: top 684 of 984 open 15 focus 152 from 100 selected 100-102 anchor 100 -52
+  tiles 2: top 684 of 984 open 15 focus 152 from 100 selected 100-102 anchor 58 -84
+  click 32,12: top 684 of 2174 open 6 focus 41 from 41 selected 41-44 anchor 41 -116
+  drag 64,53: top 684 of 2174 open 6 focus 41 from 41 selected 41-44 anchor 41 -116
+  click 686,283: top 684 of 2174 open 6 focus 41 from 41 selected none anchor 41 -116
+  width 600: top 940 of 2942 open 6 focus 41 from 41 selected none anchor 41 -116
+  groups 3 shift 10: top 908 of 4112 open -1 focus 41 from 41 selected none anchor 41 -116
+  close: top 908 of 4112 open -1 focus 41 from 41 selected none anchor 41 -116
+  tiles 1: top 908 of 4112 open -1 focus 41 from 41 selected none anchor 75 -172
+  click 147,221: top 1080 of 2546 open 15 focus 75 from 75 selected 75-80 anchor 80 0

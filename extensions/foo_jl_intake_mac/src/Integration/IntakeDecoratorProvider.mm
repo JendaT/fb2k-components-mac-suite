@@ -46,13 +46,13 @@
 #include "IntakeActions.h"
 #include "IntakeDecoratorProvider.h"
 #include "IntakeFieldProvider.h"
-#include "IntakeNativePath.h"
+#include "intake/fb2k/IntakeNativePath.h"
 
 #include "intake/IntakeDecorStats.h"
-#include "../Core/IntakeDecorationMap.h"
-#include "../Core/IntakeGroupBadge.h"
+#include "intake/IntakeDecorationMap.h"
+#include "intake/IntakeGroupBadge.h"
 #include "intake/IntakeLog.h"
-#include "../Core/IntakeView.h"
+#include "intake/IntakeView.h"
 #include "../../../../shared/jl_decorator_api.h"
 
 #include <algorithm>

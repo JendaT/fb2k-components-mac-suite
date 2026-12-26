@@ -3,22 +3,15 @@
 //  foo_simplaylist_mac
 //
 //  The File Info element's view (display-profiles design B.5): a top row with the caption ("Selected", "Selected: 3 of
-//  12", "Playing"), [Copy All] and [Show in Finder], then a scroll view with one non-editable, selectable text view that
-//  holds the three sections as an attributed string. Section titles are semibold at the header font's size, names in the
-//  secondary label colour, values in the label colour at the row font of display_size, as SimPlaylist's rows. A name and
-//  its value share a line through a tab stop; a value's further lines (several values, a value's own line breaks) are line
-//  separators in the same paragraph, so they wrap under the value column. With no track the top row hides and
-//  "No track selected or playing" is centred, as Biography's empty state.
-//
-//  Copy (Cmd+C or the context menu) copies the selected text with each cut value whole: a value longer than
-//  kShownValueLimit shows its first characters and "(N more characters)", and the run carries the whole value, which the
-//  copy puts in its place. The context menu: Copy, Copy All, Copy Path, Show in Finder (enabled for a file only).
+//  12", "Playing"), [Copy All] and [Show in Finder], then a scroll view with one non-editable, selectable text view. With no
+//  track the top row hides and "No track selected or playing" is centred. The text, what copying a part of it gives, the
+//  parts' places and the context menu are core/simplaylist/FileInfoText.h's.
 //
 //  The backdrop is the controller's call (core/simplaylist/PanelHostParams.h, panelBackground): fill draws SimPlaylist's background
 //  colour, ownBlur puts the shared glass container behind everything, neither leaves the host's backdrop showing (JL
 //  Shell's card). The root has no intrinsic size, hugs at 1 and lays out by frames, so nothing inside sizes the element.
 //
-//  No foobar2000 SDK: AppKit and core/simplaylist/FileInfoModel.h only (Scripts/check_sdk_free.sh). Tested by
+//  No foobar2000 SDK: AppKit and core/simplaylist only (Scripts/check_sdk_free.sh). Tested by
 //  Tests/JLFileInfoViewTests.mm.
 //
 
@@ -31,11 +24,8 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// The attribute a cut value's run carries: the whole value, an NSString.
-extern NSAttributedStringKey const JLFileInfoWholeValueAttribute;
-
 @interface JLFileInfoTextView : NSTextView
-// Copy, Copy All, Copy Path and Show in Finder; nil items are left out.
+// The context menu's Copy All, Copy Path and Show in Finder.
 @property (nonatomic, copy, nullable) void (^onCopyAll)(void);
 @property (nonatomic, copy, nullable) void (^onCopyPath)(void);
 @property (nonatomic, copy, nullable) void (^onShowInFinder)(void);
@@ -75,7 +65,7 @@ extern NSAttributedStringKey const JLFileInfoWholeValueAttribute;
 @property (nonatomic, readonly) BOOL isShowing;
 
 #ifdef __cplusplus
-// The view as the model gives it; a cut value keeps its whole text in JLFileInfoWholeValueAttribute.
+// The view as the model gives it.
 - (void)showInfo:(const simplaylist::fileinfo::FileInfoView &)info;
 // The text showInfo: would put in the text view.
 + (NSAttributedString *)attributedTextFor:(const simplaylist::fileinfo::FileInfoView &)info

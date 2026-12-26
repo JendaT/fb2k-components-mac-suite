@@ -2,84 +2,33 @@
 //  TidalSharedServices.mm
 //  foo_jl_tidal_mac
 //
-//  The component's search and resolve services and album artist store, wired
-//  to the shared API client, the auth service's session and the stream
-//  resolver's metadata cache. Kept apart from the services themselves so the unit tests can
-//  build those without the fb2k-bound auth service and resolver.
-//
-//  SimPlaylist's search source gets services on the shared client's
-//  -sourceClient: its requests take a request gate of their own, never one of
-//  the slots the browser, lookups, sync and playback share.
-//
 
-#import "TidalSearchService.h"
-#import "TidalResolveService.h"
-#import "TidalAlbumArtistStore.h"
-#import "TidalAuthService.h"
-#import "TidalStreamResolver.h"
+#include "../fb2k_sdk.h"
+#include "TidalSharedServices.h"
+#import "../../../../shared/mac/Services.h"
 #import "../API/TidalAPI.h"
+#import "../Core/SharedStreamCache.h"
+#import "../Core/TidalErrors.h"
+#import "TidalAuthService.h"
+#include "tidal/fb2k/TidalConfig.h"
 
-static JLTidalSessionCheck sharedSessionCheck(void) {
-    return ^BOOL { return [[JLTidalAuthService shared] hasSession]; };
+namespace tidal {
+
+const TidalServices &sharedServices() {
+    static const auto *const services = new TidalServices(
+        [JLTidalAPI shared].core, jl::makeExecutor(), jl::makeClock(),
+        // Owns nothing: that cache is never destroyed either.
+        std::shared_ptr<StreamCache>(std::shared_ptr<void>(), &sharedStreamCache()),
+        StreamHost{.ensureValidToken =
+                       [](std::function<void(const std::optional<Failure> &)> done) {
+                           [[JLTidalAuthService shared] ensureValidTokenWithCompletion:^(NSError *error) {
+                               done(JLTidalFailure(error));
+                           }];
+                       },
+                   .preferredQuality = [] { return TidalConfig::getPreferredQuality(); },
+                   .isDashEnabled = [] { return TidalConfig::isDASHEnabled(); }},
+        [] { return static_cast<bool>([[JLTidalAuthService shared] hasSession]); });
+    return *services;
 }
 
-static JLTidalTrackSeeder sharedTrackSeeder(void) {
-    return ^(NSArray<JLTidalTrack *> *tracks) {
-        [[JLTidalStreamResolver shared] seedMetadataForTracks:tracks];
-    };
-}
-
-@implementation JLTidalSearchService (Shared)
-
-+ (instancetype)shared {
-    static JLTidalSearchService *service;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        service = [[JLTidalSearchService alloc] initWithAPI:[JLTidalAPI shared]
-                                               sessionCheck:sharedSessionCheck()
-                                                trackSeeder:sharedTrackSeeder()];
-    });
-    return service;
-}
-
-+ (instancetype)sharedForSource {
-    static JLTidalSearchService *service;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        service = [[JLTidalSearchService alloc] initWithAPI:[[JLTidalAPI shared] sourceClient]
-                                               sessionCheck:sharedSessionCheck()
-                                                trackSeeder:sharedTrackSeeder()];
-    });
-    return service;
-}
-
-@end
-
-@implementation JLTidalAlbumArtistStore (Shared)
-
-+ (instancetype)shared {
-    static JLTidalAlbumArtistStore *store;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        store = [[JLTidalAlbumArtistStore alloc] initWithAPI:[JLTidalAPI shared]];
-    });
-    return store;
-}
-
-@end
-
-@implementation JLTidalResolveService (Shared)
-
-+ (instancetype)shared {
-    static JLTidalResolveService *service;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        service = [[JLTidalResolveService alloc] initWithAPI:[[JLTidalAPI shared] sourceClient]
-                                                sessionCheck:sharedSessionCheck()
-                                                 trackSeeder:sharedTrackSeeder()
-                                                albumArtists:[JLTidalAlbumArtistStore shared]];
-    });
-    return service;
-}
-
-@end
+} // namespace tidal

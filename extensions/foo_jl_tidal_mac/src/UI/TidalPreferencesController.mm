@@ -10,7 +10,7 @@
 #include "../fb2k_sdk.h"
 #include "../Core/TidalNamespace.h"
 #include "tidal/fb2k/TidalConfig.h"
-#import "../Core/StreamCache.h"
+#import "../Core/SharedStreamCache.h"
 #import "../Integration/TidalInputDecoder.h"
 #import "../API/TidalConstants.h"
 #import "../../../../shared/PreferencesCommon.h"
@@ -986,7 +986,7 @@ static JLTidalQuality qualityForPopupIndex(NSInteger index) {
     tidal::TidalConfig::setDASHEnabled(enabled);
     // Stream cache may hold pre-DASH entries — clear so the next play re-resolves
     // and picks up DASH-vs-direct selection based on the new setting.
-    tidal::StreamCache::shared().clear();
+    tidal::sharedStreamCache().clear();
 }
 
 - (void)showComponentInfo:(NSButton *)sender {

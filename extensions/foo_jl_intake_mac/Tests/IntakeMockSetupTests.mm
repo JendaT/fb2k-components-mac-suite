@@ -17,20 +17,18 @@
 //
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
-// TEST_DEPS: src/Core/IntakeSetupController.mm src/Core/IntakeSetupModel.mm src/Core/IntakeSetupSpec.mm
-// TEST_DEPS: src/Core/IntakeSetupState.mm src/Core/IntakeDoctor.mm src/Core/IntakeVersionGate.mm
-// TEST_DEPS: src/Core/IntakeCommandArgs.mm src/Core/IntakeEnvelope.mm src/Core/IntakeErrorMap.mm
-// TEST_DEPS: src/Core/IntakeProcess.mm
-// TEST_DEPS: src/Core/IntakeCapabilities.mm src/Core/IntakeCliChoice.mm
-// TEST_DEPS: src/Core/IntakeCliRunner.mm
+// TEST_DEPS: src/Core/IntakeSetupServices.mm ../../shared/mac/MacExecutor.mm ../../shared/mac/MacClock.cpp
+// TEST_DEPS: src/Core/IntakeSetupFiles.mm src/Core/IntakeProcess.mm
+// TEST_DEPS: src/Core/IntakeCliMac.mm
 // TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 //
 
 #import <Foundation/Foundation.h>
 
-#include "../src/Core/IntakeCliRunner.h"
-#include "../src/Core/IntakeSetupController.h"
-#include "../src/Core/IntakeSetupState.h"
+#include "../src/Core/IntakeCliMac.h"
+#include "../src/Core/IntakeSetupServices.h"
+#include "../src/Core/IntakeSetupFiles.h"
+#include "intake/IntakeSetupState.h"
 #include "MockCliSupport.h"
 #include "TestHarness.h"
 
@@ -271,7 +269,7 @@ struct Fixture {
         income = host->state + "/root/income/dump";
         library = host->state + "/root/library";
         rules = host->state + "/rules";
-        c = SetupController::create(makeHost(host), testTiming());
+        c = SetupController::create(setupServicesOnMac(), makeHost(host), testTiming());
     }
     const SetupModel &m() const { return c->model(); }
 
@@ -943,7 +941,7 @@ static void testShutdown() {
     mock::writeFile(dir + "/" + setupSpecFileName(getpid(), 77), "{}");
     auto h = std::make_shared<Host>();
     h->out = dir;
-    auto c = SetupController::create(makeHost(h), testTiming());
+    auto c = SetupController::create(setupServicesOnMac(), makeHost(h), testTiming());
     c->sweepSpecFiles();
     spinFor(0.3);
     CHECK(mock::fileExists(dir + "/" + setupSpecFileName(getpid(), 77)), "this process's file stays");

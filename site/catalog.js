@@ -104,21 +104,25 @@ function demoCatalog(demo) {
       ]
     },
     {
-      id:'scrobble', category:3, name:'Last.fm Scrobbler', version:'1.4.1', date:'12 Oct 2026',
-      layout:'lastfm_scrobbler', doc:'extensions/foo_jl_scrobble_mac/README.md', icon:'M4 20v-6m5 6V4m5 16V9m5 11V6',
-      summary:'See your charts, listening streak, and recent tracks in a Last.fm widget.',
-      lead:'The Last.fm widget puts your listening history next to your playlist. Switch from the track playing now to the albums you’ve had on repeat this month.',
-      setup:'Connect your account in <b>Preferences › Tools › Last.fm Scrobbler</b>. Scrobbling works with or without the widget.',
+      id:'scrobble', category:3, name:'Last.fm Scrobbler', version:'1.5.0', date:'25 Dec 2026',
+      layout:'lastfm_scrobbler', doc:'docs/scrobbler.md', icon:'M4 20v-6m5 6V4m5 16V9m5 11V6',
+      summary:'Scrobble to Last.fm, ListenBrainz, Libre.fm, and more, and see your Last.fm charts in a widget.',
+      lead:'Send every play to one service or several at once: Last.fm, Libre.fm, ListenBrainz, Rocksky, teal.fm, Maloja, Koito, or Pleroma. The optional widget puts your Last.fm history next to your playlist.',
+      setup:'Click <b>Connect</b> beside a service in <b>Preferences › Tools › Last.fm Scrobbler</b>. Scrobbling works with or without the widget, which shows Last.fm data only. Libre.fm, ListenBrainz, Rocksky, and Pleroma are new and not yet tested with real accounts.',
       shots:[
         [scene('history.webp'),'Recent tracks','Now Playing sits above your listening history. The footer shows your streak and today’s scrobbles.'],
         [scene('charts.webp'),'Charts','Compare your most played albums, artists, or tracks by week, month, or all time.'],
-        [scene('bubbles.webp'),'Bubbles','The Playback 2025 view arranges your top albums as bubbles.']
+        [scene('bubbles.webp'),'Bubbles','The Playback 2025 view arranges your top albums as bubbles.'],
+        ['scrobble-services.webp','Services','Connect services in Preferences, switch each one on or off, and see how many plays were sent.']
       ],
       sample:true, featured:true,
       features:[
+        ['Many services','Connect any number of services. Each has its own queue, so an outage at one doesn’t hold up the others.'],
+        ['Your own server','Scrobble to Maloja, Koito, or another server that speaks the ListenBrainz or GNU FM protocol.'],
         ['Recent tracks','See the last 10, 30, or 50 tracks with cover art and timestamps. The current track appears as soon as playback starts.'],
         ['Personal charts','Switch between albums, artists, and tracks. Choose a weekly, monthly, or all-time chart and open an entry on Last.fm.'],
         ['Daily listening','See today’s scrobble count and your current listening streak at the bottom of the widget.'],
+        ['Slideshow','Cycle through recent tracks and your top albums, artists, and tracks. Right-click the button to set the interval and screens.'],
         ['Two chart styles','Browse a ranked grid of covers or switch to bubbles and hover to see each item’s rank.'],
         ['Offline listening','Scrobbles wait in a local queue when you’re offline. Open Preferences to inspect the queue or remove a pending entry.'],
         ['Now Playing','The widget updates immediately from local playback. The scrobbler submits eligible listens when you change tracks, pause, stop, or quit.']
@@ -145,7 +149,7 @@ function demoCatalog(demo) {
       ]
     },
     {
-      id:'waveform', category:1, name:'Waveform Seekbar', version:'2.1.1', date:'4 Dec 2026',
+      id:'waveform', category:1, name:'Waveform Seekbar', version:'2.3.0', date:'25 Dec 2026',
       tag:'waveform-seekbar', asset:'wave_seekbar', layout:'waveform-seekbar',
       summary:'See the whole track, zoom into a passage, and click to seek.',
       setup:'To match the playback preview, choose <b>Keep the cursor centred</b> under <b>Zoom</b> in Waveform Seekbar preferences. Pinch or scroll up on the waveform to zoom in.',
@@ -160,6 +164,7 @@ function demoCatalog(demo) {
       features:[
         ['Seek by sight','Click a quiet intro, a breakdown, or a peak to jump straight to it. An optional label shows elapsed time at the cursor.'],
         ['Zoom and pan','Pinch or scroll vertically over a passage to zoom. Scroll sideways to pan, or let the waveform follow playback.'],
+        ['24 animated designs','Choose from seven categories, from sonar and lasers to woven cloth and fractal cities. Each design has its own settings, and seeking works the same in all of them.'],
         ['Compare channels','Switch between stereo, mono and split views. In split mode the left channel extends up and the right channel down.']
       ]
     },
@@ -337,7 +342,52 @@ function demoCatalog(demo) {
   return components;
 }
 
+// Waveform Seekbar's animated designs. Stills and clips: img/waveform/<file>.webp and .mp4.
+const waveDesigns = [
+  {name:'Light', intro:'Lamps, lasers and lenses, with the cursor as the source of light.', designs:[
+    ['canyon-sun','Canyon Sun','The cursor is the only sun in a dark canyon, and the waveform is the matter it lights. Light has a speed here, so every kick runs down the strip as a bright front.'],
+    ['reference-beam','Reference Beam','A laser shines through a slit shaped like the track, and the strip shows the diffracted light. The played part is sharp and bright, the rest soft, and ripples spread from the cursor.'],
+    ['branched-flow','Branched Flow','The cursor fires a sheet of light into the music still to come. It splits into branches like a river delta, and the branches follow the coming spectrum.'],
+    ['polariscope','Polariscope','The track presses on a bar of clear resin between two polarizers. The colors are the stress inside it: more fringes mean more level.'],
+    ['light-band','Light Band','A lacquer disc is cut from the track and lit by one lamp at the stylus. Diffraction rings cover the played grooves; the uncut lacquer ahead stays black.']
+  ]},
+  {name:'Signal', intro:'Instruments that listen: radio, sonar and particle detectors.', designs:[
+    ['dedispersion','Dedispersion','The unplayed track is a radio signal that has crossed a galaxy, with every hit smeared into a curve. The cursor swings the curves upright, and behind it the beats stand as clean lines.'],
+    ['towfish','Towfish','A side-scan sonar survey. The waveform is the black water under the fish, the spectrum is the seabed beside it, and the part ahead is only a chart.'],
+    ['event-display','Event Display','A particle beam crosses a bubble chamber. Every hit is a collision that throws out curling tracks: wide arcs for bass, tight spirals for highs.']
+  ]},
+  {name:'Matter', intro:'Fluid, growth and ice that the cursor changes for good.', designs:[
+    ['hysteresis','Hysteresis','Black magnetic fluid in the shape of the track. The cursor is a magnet: ahead of it the fluid is a calm mirror, behind it a forest of spikes that stay.'],
+    ['plasmodium','Plasmodium','The track is food on a plate and the cursor is the growing edge of a slime mold. Behind it the veins thin out to the ones it needs, and they pulse with the bass.'],
+    ['draft','Draft','A sheet of sea ice seen from the side; its depth is the loudness. The cursor breaks it into crystals, and sunlight falls through the rubble behind.']
+  ]},
+  {name:'Structure', intro:'How the track is built: repeats, harmony and form.', designs:[
+    ['rhyme-vault','Rhyme Vault','Every arch joins two moments of the track that sound alike. The cursor lights the arches that lead from the passage playing now.'],
+    ['light-cone','Light Cone','A landscape of every possible excerpt of the track, short ones at the bottom and long ones at the top, colored by harmony. The present is a horn that opens upward from the cursor.'],
+    ['changes','Ringing the Changes','The twelve notes of the scale are twelve silk strands that may only swap places with a neighbour. The track becomes a braided rope, and you can watch a key change being plaited.'],
+    ['slit','Slit','Each pixel column is a slice of a different fractal. The harmony picks which one, so the strip shows the path the music takes through them.']
+  ]},
+  {name:'Arcade', intro:'Particles, falling grains and grass that react to every hit.', designs:[
+    ['formation','Formation','The waveform is a docked fleet of bullets. Every hit fires a volley that opens into a turning figure, then drops back in and builds the played wave.'],
+    ['assay','Assay','The unplayed track is raw ore. The cursor cuts it into grains that fall and settle in layers: bass at the bottom, mids above, highs on top.'],
+    ['one-wind','One Wind','A meadow where every blade is one moment of the track. Each gust at the cursor also bends the grass in every other passage that sounds like now.']
+  ]},
+  {name:'Craft', intro:'Ink on water and thread on a loom.', designs:[
+    ['raked-ink','Raked Ink','The track floats as bands of ink on a marbling bath. The cursor is the stylus, and every hit it passes is pulled through the ink.'],
+    ['bar-loom','Bar Loom','The track is folded at its bar length and woven: across is the whole track, down is one bar. A steady kick makes even bands, and a fill shows as a flaw in the cloth.']
+  ]},
+  {name:'Cosmos', intro:'Cosmic architecture made of 3D fractals: the Mandelbulb and its relatives.', designs:[
+    ['basilica','Basilica','One long temple in open space, grown from Mandelbulbs. Its domes stand on the loudest passages. Moonlit stone waits ahead, and behind the cursor, a star inside a living bulb, warm light burns in every window.'],
+    ['hollow-moon','Hollow Moon','A moon hollowed out by the track: ribbed vaults hung with fractal rosettes, and the opening they leave is the waveform. The cursor ignites a nebula in it, coloured by the harmony.'],
+    ['shipyard','Shipyard','A ship as long as the song, still in its dock: bare steel truss ahead of the cursor, a plated and lit hull behind it. Welders at the cursor throw sparks on every hit.'],
+    ['daybreak','Daybreak','A city of fractal towers seen from low orbit; its skyline is the loudness. The cursor is the sunrise: daylight and long shadows behind it, and ahead a night lit by windows.']
+  ]}
+];
+
 const updates = [
+  ['scrobble','Scrobble to Last.fm, ListenBrainz, Libre.fm, and other services at the same time.'],
+  ['waveform','Four new animated designs build cosmic architecture from 3D fractals.'],
+  ['waveform','Twenty animated designs in six categories draw the waveform and the cursor as one picture.','2.2.0','25 Dec 2026'],
   ['simplaylist','List adds space above and below each album. A pointer in Grid shows which album is open.'],
   ['simplaylist','Three display styles and faster opening for long playlists.','2.0.0','8 Dec 2026'],
   ['shell','The compact title bar now curves around the window buttons.'],

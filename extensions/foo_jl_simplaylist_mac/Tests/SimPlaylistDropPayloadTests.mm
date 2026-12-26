@@ -371,6 +371,25 @@ void testEachKind() {
     CHECK_EQ(drop.kind, SimPlaylistDropKindURLs, "URLs");
     checkArray(strings(drop.urls), @[@"mixcloud://show/1"], "the one that does");
     checkArray(drop.notes, @[@"[SimPlaylist] received string URL drop, scheme: mixcloud"], "its scheme");
+
+    // As a text, in an entity list that isn't all local, and as TIDAL's rows.
+    g_context = "hosts in other scripts";
+    for (NSString *address in @[@"http://\u0645\u0648\u0642\u0639.example/a.mp3", @"http://\u0e40\u0e27\u0e47\u0e1a.example/a.mp3",
+                                @"http://\u05d0\u05ea\u05e8.example/a.mp3", @"http://\u0938\u093e\u0907\u091f.example/a.mp3",
+                                @"https://\U0001F3B5.example/a b.mp3",
+                                @"http://shm\u309b.example/a.mp3"]) {  // its text, with a space in the host, doesn't read again
+        NSString *encoded = [NSURL URLWithString:address].absoluteString;
+        CHECK([encoded containsString:@"://xn--"], "the system reads it");
+        drop = read(boardWith(@[NSPasteboardTypeString], @[address]));
+        CHECK_EQ(drop.kind, SimPlaylistDropKindURLs, "a text");
+        checkArray(strings(drop.urls), @[encoded ?: @""], "its URL");
+        CHECK_EQ(drop.notes.count, 1, "and its line");
+        drop = read(boardWith(@[jl_pb::kEntities], @[entityData(@[@[address, @0], @[@"file:///tmp/drop/a b.flac", @0]])]));
+        CHECK_EQ(drop.kind, SimPlaylistDropKindOrderedURLs, "an entity list");
+        checkArray(strings(drop.urls), @[encoded ?: @"", @"file:///tmp/drop/a%20b.flac"], "both URLs");
+        drop = read(boardWith(@[TidalBrowserPasteboardType], @[tidalData(@[address])]));
+        checkArray(strings(drop.urls), @[encoded ?: @""], "TIDAL's rows");
+    }
 }
 
 void testPriority() {

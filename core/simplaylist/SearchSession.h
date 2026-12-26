@@ -946,7 +946,7 @@ private:
 };
 
 // The sources with a fixed place (design 3.2, S47), in their order: TIDAL, Mixcloud, SoundCloud. Their providers' GUIDs, in
-// the text form the host makes of every provider's (SourceHost.mm's textOfGuid: braces, upper-case hex).
+// the text form the host makes of every provider's (SearchProvider::Facts: braces, upper-case hex).
 inline constexpr std::array<std::string_view, 3> kKnownSources = {
     "{2C702F34-34C1-4E83-8391-435BC7E8F823}",
     "{79169E64-91CB-4CA8-8AEC-A5D4A4F38650}",

@@ -19,6 +19,7 @@
 #import "../src/UI/JLSearchStripView.h"
 #import "TestHarness.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -247,9 +248,69 @@ void testSpoken() {
     strip.lines = @[local, other];
     CHECK([strip litLineSpoken] == nil, "none lit");
     other.lit = YES;
+    strip.lines = @[local, other];
     CHECK([[strip litLineSpoken] isEqualToString:@"TIDAL: 2 tracks"], "the lit one, without its sign");
     other.text = @"TIDAL: 2 tracks \u00B7 \u21B5 to show";
+    strip.lines = @[local, other];
     CHECK([[strip litLineSpoken] isEqualToString:@"TIDAL: 2 tracks \u00B7 Return to show"], "the sign as a word");
+}
+
+// Where each part is, at a wide and a narrow strip; the labels' looks, the tooltips and the border.
+void testPlaces() {
+    g_context = "the parts' places";
+    JLSearchStripView *strip = [[JLSearchStripView alloc] initWithFrame:NSMakeRect(0, 0, 420, 90)];
+    JLSearchStripLine *first = [JLSearchStripLine lineWithText:@"Local: 1,204 tracks" action:@"Show" tag:0];
+    first.lit = YES;
+    first.toolTip = @"The library";
+    strip.lines = @[first, [JLSearchStripLine lineWithText:@"A notice" action:@"" tag:-1],
+                    [JLSearchStripLine promptWithText:@"Browsing is off. Turn it on to show results in the Browser panel."
+                                               action:@"Turn On" tag:-3 secondAction:@"Not Now" secondTag:-4]];
+    strip.styleIconsShown = YES;
+    strip.spinning = YES;
+    NSMutableArray<NSTextField *> *labels = [NSMutableArray array];
+    for (NSView *view in strip.subviews) {
+        if ([view isKindOfClass:[NSTextField class]]) [labels addObject:(NSTextField *)view];
+    }
+    CHECK(labels.count == 3, "a label a line");
+    NSButton *show = [strip buttonTitled:@"Show"], *on = [strip buttonTitled:@"Turn On"], *off = [strip buttonTitled:@"Not Now"];
+    const CGFloat icons = strip.styleIcons.fittingSize.width;
+    for (CGFloat width : {420.0, 150.0}) {
+        [strip setFrameSize:NSMakeSize(width, 120)];
+        CHECK_DOUBLE_EQ(NSMinX(strip.styleIcons.frame), std::max<CGFloat>(12, width - 12 - icons), "the icons");
+        CHECK_DOUBLE_EQ(NSMinX(spinnerOf(strip).frame), width - 12 - icons - 6 - 14, "the spinner left of them");
+        CHECK_DOUBLE_EQ(NSMinY(spinnerOf(strip).frame), 7, "in the middle of the first line");
+        const CGFloat right = width - 12 - icons - 6 - 14 - 6;
+        const CGFloat x = std::max<CGFloat>(12, right - show.fittingSize.width);
+        CHECK_DOUBLE_EQ(NSMinX(show.frame), x, "the button left of the spinner");
+        CHECK_DOUBLE_EQ(NSWidth(show.frame), std::min(show.fittingSize.width, right - x), "as wide as there is room");
+        CHECK_DOUBLE_EQ(NSMinY(show.frame), 4 + std::floor((20 - show.fittingSize.height) / 2), "centred");
+        CHECK_DOUBLE_EQ(NSWidth(labels[0].frame), std::max<CGFloat>(0, x - 6 - 12), "the text up to it");
+        CHECK_DOUBLE_EQ(NSWidth(labels[1].frame), width - 24, "a line with no button: the whole width");
+        CHECK_DOUBLE_EQ(NSMinY(labels[1].frame), 24 + std::floor((20 - labels[1].fittingSize.height) / 2), "the second line");
+        CHECK_DOUBLE_EQ(NSMinY(labels[2].frame), 44, "a prompt from its line's top");
+        CHECK_DOUBLE_EQ(NSWidth(labels[2].frame), width - 24, "over the width");
+        CHECK_DOUBLE_EQ(NSMaxX(on.frame), width - 12, "its first button at the right");
+        CHECK_DOUBLE_EQ(NSMaxX(off.frame), NSMinX(on.frame) - 6, "its second left of that");
+        CHECK_DOUBLE_EQ(NSMinY(on.frame), NSMaxY(labels[2].frame) + 2 + std::floor((24 - on.fittingSize.height) / 2), "under the text");
+        CHECK_DOUBLE_EQ([strip preferredHeightForWidth:width], NSMaxY(labels[2].frame) + 2 + 24 + 4, "the height at this width");
+        CHECK([strip lineIndexAtPoint:NSMakePoint(20, NSMaxY(on.frame))] == 2 &&
+                  [strip lineIndexAtPoint:NSMakePoint(width, 10)] == -1,
+              "the buttons are the prompt's line; nothing past the edge");
+    }
+    CHECK([labels[0].textColor isEqual:NSColor.labelColor] && [labels[1].textColor isEqual:NSColor.secondaryLabelColor] &&
+              [labels[0].font isEqual:[NSFont systemFontOfSize:11 weight:NSFontWeightMedium]] &&
+              [labels[1].font isEqual:[NSFont systemFontOfSize:11]],
+          "the lit line stronger");
+    CHECK(labels[2].maximumNumberOfLines == 0 && labels[0].maximumNumberOfLines == 1 &&
+              labels[0].lineBreakMode == NSLineBreakByTruncatingTail,
+          "a prompt wraps, a line is cut");
+    id<NSViewToolTipOwner> owner = (id<NSViewToolTipOwner>)strip;
+    CHECK([[owner view:strip stringForToolTip:0 point:NSZeroPoint userData:(void *)0] isEqualToString:@"The library"] &&
+              [[owner view:strip stringForToolTip:0 point:NSZeroPoint userData:(void *)1] isEqualToString:@""],
+          "a line's tooltip");
+    CHECK([[strip.styleIcons toolTipForSegment:1] isEqualToString:@"Show the search view as Rows"], "an icon's tooltip");
+    strip.lines = @[];
+    CHECK([strip preferredHeightForWidth:420] == 0, "no lines: no height");
 }
 
 }  // namespace
@@ -257,6 +318,7 @@ void testSpoken() {
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
+        testPlaces();
         testIcons();
         testPromptFirst();
         testLineClick();

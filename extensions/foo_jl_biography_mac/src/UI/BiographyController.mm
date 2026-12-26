@@ -2,62 +2,129 @@
 //  BiographyController.mm
 //  foo_jl_biography_mac
 //
-//  Main controller implementation
+//  The panel's views, which core's BiographyPanel tells what to show
 //
 
 #import "BiographyController.h"
-#import "../Core/BiographyCallbackManager.h"
-#import "../Core/BiographyData.h"
-#import "../Core/BiographyRequest.h"
-#import "../Core/BiographyFetcher.h"
-#import "Bridge.h"
-#import "../Core/ArtistGalleryCoordinator.h"
-#import "../Core/ArtistGalleryData.h"
 #import "../Core/ArtistImage.h"
+#import "../Core/ArtistImageCache.h"
+#import "../Core/BiographyServices.h"
+#import "ArtistChooser.h"
+#import "Bridge.h"
 #import "BiographyContentView.h"
 #import "BiographyLoadingView.h"
 #import "BiographyErrorView.h"
 #import "BiographyEmptyView.h"
 #import "LightboxWindowController.h"
 #import <QuartzCore/QuartzCore.h>
-#include "biography/BiographyText.h"
+#include "biography/BiographyPanel.h"
+#include "biography/BiographySettings.h"
+#include "biography/PanelLayout.h"
+#include "biography/fb2k/ArtistWatch.h"
 
-// Debounce delay for rapid track changes (in seconds)
-static const NSTimeInterval kDebounceDelay = 0.3;
+using jl::biography::BiographyPanel;
 
-@interface BiographyController () <BiographyErrorViewDelegate, BiographyContentViewDelegate, ArtistGalleryCoordinatorDelegate>
+/// Around all of the panel's views: where none of them has a menu of its own, this one's comes up.
+@interface BiographyPanelView : NSView
+@property (nonatomic, copy, nullable) NSMenu * (^onMenu)(void);
+@property (nonatomic, copy, nullable) void (^onVisibility)(void);   // it may have changed
+@end
+@implementation BiographyPanelView
+- (NSMenu *)menuForEvent:(NSEvent *)event {
+    return self.onMenu ? self.onMenu() : nil;
+}
+- (void)viewDidHide {
+    [super viewDidHide];
+    if (self.onVisibility) self.onVisibility();
+}
+- (void)viewDidUnhide {
+    [super viewDidUnhide];
+    if (self.onVisibility) self.onVisibility();
+}
+- (void)viewDidMoveToWindow {
+    [super viewDidMoveToWindow];
+    if (self.onVisibility) self.onVisibility();
+}
+@end
+
+@interface BiographyController () <BiographyErrorViewDelegate, BiographyContentViewDelegate>
 
 // State views
-@property (nonatomic, strong) NSView *containerView;
+@property (nonatomic, strong) BiographyPanelView *containerView;
+@property (nonatomic, strong) NSButton *backButton;                // above the state views, while there is a way back
 @property (nonatomic, strong) BiographyContentView *contentView;
 @property (nonatomic, strong) BiographyLoadingView *loadingView;
 @property (nonatomic, strong) BiographyErrorView *errorView;
 @property (nonatomic, strong) BiographyEmptyView *emptyView;
 
-// Current state
-@property (nonatomic, assign, readwrite) BiographyViewState viewState;
-@property (nonatomic, copy, readwrite, nullable) NSString *currentArtist;
-@property (nonatomic, strong, readwrite, nullable) BiographyData *biographyData;
-
-// Debouncing
-@property (nonatomic, strong, nullable) NSTimer *debounceTimer;
-@property (nonatomic, copy, nullable) NSString *pendingArtist;
-
-// Current request (for cancellation)
-@property (nonatomic, strong, nullable) BiographyRequest *currentRequest;
-
 // Layout parameters
 @property (nonatomic, copy, nullable) NSString *displayMode;
-
-// Gallery coordinator
-@property (nonatomic, strong) ArtistGalleryCoordinator *galleryCoordinator;
 
 // Lightbox (retained while showing)
 @property (nonatomic, strong, nullable) LightboxWindowController *lightboxController;
 
+// Who the artist is (retained while open)
+@property (nonatomic, strong, nullable) ArtistChooser *chooser;
+
+- (void)show:(NSView *)view;
+- (void)showBack:(NSString *)title;
+- (void)showChooser:(const jl::biography::ChooserPage &)page;
+- (void)openLightbox:(NSArray<ArtistImage *> *)images at:(NSUInteger)index;
+
 @end
 
-@implementation BiographyController
+namespace {
+NSArray<ArtistImage *> *objects(const std::vector<jl::biography::ArtistImage> &images) {
+    NSMutableArray<ArtistImage *> *all = [NSMutableArray arrayWithCapacity:images.size()];
+    for (const auto &image : images) [all addObject:[[ArtistImage alloc] initWithCore:image]];
+    return all;
+}
+
+struct Views final : jl::biography::PanelView {
+    __weak BiographyController *owner = nil;
+
+    void showPage(const jl::biography::ArtistPage &page) override {
+        [owner.contentView updateWithPage:page calendar:*jl::biography::services().calendar];
+        [owner show:owner.contentView];
+    }
+    void showMessage(const std::string &text, bool retry) override {
+        if (retry) [owner.errorView setMessage:jl::ns(text)];
+        else [owner.emptyView setMessage:jl::ns(text)];
+        [owner show:retry ? owner.errorView : owner.emptyView];
+    }
+    void showLoading(const std::string &text) override {
+        [owner.loadingView setMessage:jl::ns(text)];
+        [owner show:owner.loadingView];
+    }
+    void openLightbox(const std::vector<jl::biography::ArtistImage> &images, std::size_t index) override { [owner openLightbox:objects(images) at:index]; }
+    void showChooser(const jl::biography::ChooserPage &page) override { [owner showChooser:page]; }
+    void closeChooser() override { [owner.chooser close]; }
+    void showBack(const std::string &title) override { [owner showBack:jl::ns(title)]; }
+    void openPage(const std::string &url) override {
+        if (NSURL *page = [NSURL URLWithString:jl::ns(url)]) [NSWorkspace.sharedWorkspace openURL:page];
+    }
+    void openPreferences() override { jl::biography::openPreferences(); }
+    void copyText(const std::string &text) override {
+        [NSPasteboard.generalPasteboard clearContents];
+        [NSPasteboard.generalPasteboard setString:jl::ns(text) forType:NSPasteboardTypeString];
+    }
+    void copyPicture(const jl::biography::ArtistImage &image) override {
+        [ArtistImageCache.shared loadImageFromURL:[NSURL URLWithString:jl::ns(image.url)] size:ArtistImageCacheSizeFull completion:^(NSImage *picture, ArtistImageOutcome) {
+            if (!picture) return;
+            [NSPasteboard.generalPasteboard clearContents];
+            [NSPasteboard.generalPasteboard writeObjects:@[picture]];
+        }];
+    }
+};
+}
+
+@implementation BiographyController {
+    Views _views;
+    std::unique_ptr<BiographyPanel> _panel;                        // from loadView on
+    std::optional<jl::biography::Follow> _follow;                  // what the layout says
+    jl::biography::ArtistWatch::Observers::Token _artist;
+    jl::SettingsChanged::Token _settings;
+}
 
 - (instancetype)init {
     return [self initWithParameters:nil];
@@ -66,34 +133,41 @@ static const NSTimeInterval kDebounceDelay = 0.3;
 - (instancetype)initWithParameters:(NSDictionary<NSString*, NSString*>*)params {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _viewState = (BiographyViewState)-1;  // Uninitialized - forces first transition
         _displayMode = params[@"mode"] ?: @"full";
+        if ([params[@"follow"] isKindOfClass:NSString.class]) _follow = jl::biography::followNamed(jl::str(params[@"follow"]));
     }
     return self;
 }
 
-- (void)dealloc {
-    [self.debounceTimer invalidate];
-    [[BiographyFetcher shared] cancelCurrentRequest];
-    [self.galleryCoordinator cancelCurrentFetch];
-    BiographyCallbackManager::instance().unregisterController(self);
-}
-
 - (void)loadView {
     // Create container view with zero frame - parent will set the size
-    self.containerView = [[NSView alloc] initWithFrame:NSZeroRect];
+    self.containerView = [[BiographyPanelView alloc] initWithFrame:NSZeroRect];
+    __weak typeof(self) weakSelf = self;
+    self.containerView.onMenu = ^NSMenu *{ return [weakSelf panelMenu]; };
+    // Not at once: a panel that is only moved is without a window for a moment.
+    self.containerView.onVisibility = ^{
+        jl::biography::services().executor->postMain([weakSelf] { [weakSelf updateVisibility]; });
+    };
+
+    self.backButton = [NSButton buttonWithTitle:@"" target:self action:@selector(goBack:)];
+    self.backButton.image = [NSImage imageWithSystemSymbolName:@"chevron.left" accessibilityDescription:nil];
+    self.backButton.bordered = NO;
+    self.backButton.imagePosition = NSImageLeading;
+    self.backButton.alignment = NSTextAlignmentLeft;
+    self.backButton.font = [NSFont systemFontOfSize:11];
+    self.backButton.contentTintColor = NSColor.secondaryLabelColor;
+    self.backButton.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.backButton.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
+    self.backButton.hidden = YES;
 
     // Create state views with zero frame
     self.contentView = [[BiographyContentView alloc] initWithFrame:NSZeroRect];
     self.contentView.delegate = self;
+    self.contentView.textSize = jl::biography::readTextSize(jl::biography::settings());
     self.loadingView = [[BiographyLoadingView alloc] initWithFrame:NSZeroRect];
     self.errorView = [[BiographyErrorView alloc] initWithFrame:NSZeroRect];
     self.errorView.delegate = self;
     self.emptyView = [[BiographyEmptyView alloc] initWithFrame:NSZeroRect];
-
-    // Create gallery coordinator
-    self.galleryCoordinator = [[ArtistGalleryCoordinator alloc] init];
-    self.galleryCoordinator.delegate = self;
 
     // Configure autoresizing - views should resize with container
     NSAutoresizingMaskOptions resizing = NSViewWidthSizable | NSViewHeightSizable;
@@ -103,286 +177,163 @@ static const NSTimeInterval kDebounceDelay = 0.3;
     self.errorView.autoresizingMask = resizing;
     self.emptyView.autoresizingMask = resizing;
 
-    // Hide all views initially
-    self.contentView.hidden = YES;
-    self.loadingView.hidden = YES;
-    self.errorView.hidden = YES;
-    self.emptyView.hidden = YES;
-
     // Add all views to container (only one visible at a time)
     [self.containerView addSubview:self.contentView];
     [self.containerView addSubview:self.loadingView];
     [self.containerView addSubview:self.errorView];
     [self.containerView addSubview:self.emptyView];
+    [self.containerView addSubview:self.backButton];
 
     self.view = self.containerView;
 
-    // Show empty state initially
-    [self transitionToState:BiographyViewStateEmpty];
+    _views.owner = self;
+    _panel = std::make_unique<BiographyPanel>(_views, jl::biography::artistPages(), jl::biography::services().executor);
+    _panel->open();
+    _panel->setVisible(false);
+}
+
+- (void)updateVisibility {
+    _panel->setVisible(self.view.window != nil && !self.view.hiddenOrHasHiddenAncestor);
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
 
-    // Register for playback callbacks - will update when playback starts
-    BiographyCallbackManager::instance().registerController(self);
-
-    // Don't attempt to load anything on startup - just show empty state
-    // and wait for playback events. This prevents layout issues.
+    // Nothing is looked up now, to avoid layout issues at the start, but with the next turn of the main loop.
+    __weak typeof(self) weakSelf = self;
+    const auto look = [weakSelf] {
+        typeof(self) strongSelf = weakSelf;                        // through the whole call
+        if (!strongSelf) return;
+        const auto follow = strongSelf->_follow.value_or(jl::biography::readFollow(jl::biography::settings()));
+        strongSelf->_panel->setTrack(jl::biography::artistWatch().artist(follow));
+    };
+    _artist = jl::biography::artistWatch().add(look);
+    _settings = jl::biography::settingsChanged().add([weakSelf, look](const jl::SettingsChange &) { [weakSelf updateTextSize]; look(); });
+    jl::biography::services().executor->postMain(look);
 }
 
-#pragma mark - State Management
+- (void)updateTextSize {
+    const CGFloat size = jl::biography::readTextSize(jl::biography::settings());
+    if (size == self.contentView.textSize) return;
+    self.contentView.textSize = size;
+    _panel->showAgain();
+}
 
-- (void)transitionToState:(BiographyViewState)newState {
-    if (self.viewState == newState) return;
+#pragma mark - What the panel shows
 
-    self.viewState = newState;
-
+- (void)show:(NSView *)view {
     // Disable implicit animations to prevent UI blinking
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
 
-    // Hide all views
-    self.contentView.hidden = YES;
-    self.loadingView.hidden = YES;
-    self.errorView.hidden = YES;
-    self.emptyView.hidden = YES;
-
-    // Show appropriate view
-    switch (newState) {
-        case BiographyViewStateEmpty:
-            self.emptyView.hidden = NO;
-            break;
-        case BiographyViewStateLoading:
-            self.loadingView.hidden = NO;
-            [self.loadingView startAnimating];
-            break;
-        case BiographyViewStateContent:
-            self.contentView.hidden = NO;
-            break;
-        case BiographyViewStateError:
-            self.errorView.hidden = NO;
-            break;
-        case BiographyViewStateOffline:
-            // Show content with offline indicator
-            self.contentView.hidden = NO;
-            break;
-    }
-
-    // Stop loading animation when not loading
-    if (newState != BiographyViewStateLoading) {
-        [self.loadingView stopAnimating];
-    }
+    for (NSView *one in [self stateViews]) one.hidden = one != view;
+    if (view == self.loadingView) [self.loadingView startAnimating];
+    else [self.loadingView stopAnimating];
 
     [CATransaction commit];
 }
 
-#pragma mark - Artist Change Handling
+- (NSArray<NSView *> *)stateViews {
+    return @[self.contentView, self.loadingView, self.errorView, self.emptyView];
+}
 
-- (void)handleArtistChange:(NSString *)artistName {
-    if (!artistName || artistName.length == 0) {
-        [self handlePlaybackStop];
-        return;
-    }
+- (void)showBack:(NSString *)title {
+    self.backButton.title = title;
+    self.backButton.hidden = title.length == 0;
+    [self layoutBack];
+}
 
-    // Check if same artist (no need to refetch)
-    if ([artistName isEqualToString:self.currentArtist]) {
-        return;
-    }
+- (void)layoutBack {
+    const jl::biography::BackLayout layout = jl::biography::backLayout(jl::size(self.containerView.bounds.size), !self.backButton.hidden);
+    self.backButton.frame = jl::cg(layout.button);
+    for (NSView *one in [self stateViews]) one.frame = jl::cg(layout.rest);
+}
 
-    // Debounce rapid changes
-    self.pendingArtist = artistName;
-    [self.debounceTimer invalidate];
+- (void)viewDidLayout {
+    [super viewDidLayout];
+    [self layoutBack];
+}
 
-    // QUAL-14: Block-based timer avoids retaining self as target
+- (void)goBack:(id)sender {
+    _panel->goBack();
+}
+
+- (NSMenu *)menuOf:(const std::vector<jl::MenuItem> &)items {
     __weak typeof(self) weakSelf = self;
-    self.debounceTimer = [NSTimer scheduledTimerWithTimeInterval:kDebounceDelay
-                                                         repeats:NO
-                                                           block:^(NSTimer * _Nonnull timer) {
-        [weakSelf processPendingArtist];
-    }];
-}
-
-- (void)processPendingArtist {
-    NSString *artistName = self.pendingArtist;
-    self.pendingArtist = nil;
-
-    if (!artistName) return;
-
-    // ARCH-5: Cancel via fetcher (single authoritative token system)
-    [[BiographyFetcher shared] cancelCurrentRequest];
-
-    // Update current artist
-    self.currentArtist = artistName;
-
-    // Show loading state
-    [self transitionToState:BiographyViewStateLoading];
-    [self.loadingView setArtistName:artistName];
-
-    // Create request token for staleness checking in completion block
-    self.currentRequest = [[BiographyRequest alloc] initWithArtistName:artistName];
-
-    [self fetchBiographyForRequest:self.currentRequest force:NO];
-}
-
-- (void)handlePlaybackStop {
-    [self.debounceTimer invalidate];
-    self.debounceTimer = nil;
-    self.pendingArtist = nil;
-
-    [[BiographyFetcher shared] cancelCurrentRequest];
-    self.currentRequest = nil;
-
-    self.currentArtist = nil;
-    self.biographyData = nil;
-
-    [self.emptyView setMessage:jl::ns(jl::biography::emptyMessage({}))];
-    [self transitionToState:BiographyViewStateEmpty];
-}
-
-#pragma mark - Fetching
-
-- (void)fetchBiographyForRequest:(BiographyRequest *)request force:(BOOL)force {
-    // QUAL-2: Use weak/strong dance to prevent retain cycle through singleton
-    __weak typeof(self) weakSelf = self;
-    [[BiographyFetcher shared] fetchBiographyForArtist:request.artistName
-                                                 force:force
-                                            completion:^(BiographyData * _Nullable data, NSError * _Nullable error) {
+    return jl::menu(items, [weakSelf](int chosen) {
         typeof(self) strongSelf = weakSelf;
-        if (!strongSelf) return;
-
-        // Check if this request is still current
-        if (strongSelf.currentRequest != request || request.isCancelled) {
-            return;
-        }
-
-        if (error) {
-            if (error.code == BiographyFetcherErrorCodeCancelled) {
-                return;
-            }
-
-            NSString *errorMessage = @"Unable to load biography";
-            NSString *errorDetail = error.localizedDescription;
-
-            if (error.code == BiographyFetcherErrorCodeArtistNotFound) {
-                errorMessage = @"Artist not found";
-                errorDetail = [NSString stringWithFormat:@"No biography found for %@", request.artistName];
-            } else if (error.code == BiographyFetcherErrorCodeNetworkError) {
-                errorDetail = @"Check your internet connection and try again.";
-            }
-
-            [strongSelf.errorView setErrorMessage:errorMessage];
-            [strongSelf.errorView setErrorDetail:errorDetail];
-            [strongSelf transitionToState:BiographyViewStateError];
-            return;
-        }
-
-        // QUAL-13: No biography is not an error - show empty state, naming
-        // the artist so it does not read as "No track playing"
-        if (!data || !data.hasBiography) {
-            [strongSelf.emptyView setMessage:jl::ns(jl::biography::emptyMessage(jl::str(request.artistName)))];
-            [strongSelf transitionToState:BiographyViewStateEmpty];
-            return;
-        }
-
-        // Success - update UI
-        strongSelf.biographyData = data;
-        [strongSelf.contentView updateWithBiographyData:data];
-
-        if (data.isStale) {
-            [strongSelf transitionToState:BiographyViewStateOffline];
-        } else {
-            [strongSelf transitionToState:BiographyViewStateContent];
-        }
-
-        // Fetch gallery images after biography loads
-        [strongSelf fetchGalleryImagesForData:data];
-    }];
+        if (strongSelf) strongSelf->_panel->run(chosen);
+    });
 }
 
-- (void)fetchGalleryImagesForData:(BiographyData *)data {
-    if (!data || !data.artistName) {
-        NSLog(@"[Gallery] fetchGalleryImagesForData: No data or artist name");
-        return;
-    }
-
-    NSLog(@"[Gallery] Fetching gallery for: %@ (mbid: %@, fallback: %@)",
-          data.artistName, data.musicBrainzId ?: @"nil", data.artistImageURL ? @"yes" : @"no");
-
-    // Show loading state in gallery
-    [self.contentView setGalleryLoading:YES];
-
-    // Fetch from FanartTV + AudioDB, with Last.fm image as fallback
-    [self.galleryCoordinator fetchImagesForArtist:data.artistName
-                                             mbid:data.musicBrainzId
-                                 fallbackImageURL:data.artistImageURL];
+- (NSMenu *)panelMenu {
+    return [self menuOf:_panel->menu()];
 }
 
-- (void)forceRefresh {
-    if (self.currentArtist) {
-        [[BiographyFetcher shared] cancelCurrentRequest];
-        self.currentRequest = [[BiographyRequest alloc] initWithArtistName:self.currentArtist];
-        [self transitionToState:BiographyViewStateLoading];
-        [self.loadingView setArtistName:self.currentArtist];
-        [self fetchBiographyForRequest:self.currentRequest force:YES];
-    }
-}
-
-- (void)retryFetch {
-    [self forceRefresh];
-}
-
-#pragma mark - BiographyErrorViewDelegate
-
-- (void)errorViewDidTapRetry:(BiographyErrorView *)errorView {
-    [self retryFetch];
-}
-
-#pragma mark - ArtistGalleryCoordinatorDelegate
-
-- (void)coordinator:(ArtistGalleryCoordinator *)coordinator
-    didUpdateImages:(NSArray<ArtistImage *> *)images {
-    NSLog(@"[Gallery] Received %lu images from coordinator", (unsigned long)images.count);
-    [self.contentView setGalleryLoading:NO];
-    [self.contentView updateGalleryImages:images];
-}
-
-- (void)coordinatorDidStartLoading:(ArtistGalleryCoordinator *)coordinator {
-    [self.contentView setGalleryLoading:YES];
-}
-
-- (void)coordinatorDidFinishLoading:(ArtistGalleryCoordinator *)coordinator {
-    [self.contentView setGalleryLoading:NO];
-}
-
-- (void)coordinator:(ArtistGalleryCoordinator *)coordinator
-   didFailWithError:(NSError *)error {
-    NSLog(@"[Gallery] Coordinator failed with error: %@", error.localizedDescription);
-    // Gallery failures are silent - just hide the gallery
-    [self.contentView setGalleryLoading:NO];
-    [self.contentView updateGalleryImages:@[]];
-}
-
-#pragma mark - BiographyContentViewDelegate
-
-- (void)contentView:(BiographyContentView *)contentView didSelectGalleryImageAtIndex:(NSUInteger)index {
-    NSLog(@"[Gallery/Controller] didSelectGalleryImageAtIndex:%lu", (unsigned long)index);
-    NSArray<ArtistImage *> *images = self.galleryCoordinator.galleryData.images;
-    NSLog(@"[Gallery/Controller] images count: %lu", (unsigned long)images.count);
-    if (!images || index >= images.count) {
-        NSLog(@"[Gallery/Controller] No images or index out of range, aborting");
-        return;
-    }
-
-    // Show lightbox
+- (void)openLightbox:(NSArray<ArtistImage *> *)images at:(NSUInteger)index {
     // QUAL-5: Set onDismiss to nil the strong reference
-    self.lightboxController = [[LightboxWindowController alloc] initWithImages:images
-                                                                  initialIndex:index];
+    self.lightboxController = [[LightboxWindowController alloc] initWithImages:images initialIndex:index];
     __weak typeof(self) weakSelf = self;
     self.lightboxController.onDismiss = ^{
         weakSelf.lightboxController = nil;
     };
     [self.lightboxController showRelativeToWindow:self.view.window];
+}
+
+- (void)showChooser:(const jl::biography::ChooserPage &)page {
+    if (!self.chooser) {
+        ArtistChooser *chooser = [[ArtistChooser alloc] init];
+        __weak typeof(self) weakSelf = self;
+        __weak ArtistChooser *weakChooser = chooser;
+        chooser.view.onChoice = ^(NSUInteger row, BOOL onlyAlbum) {
+            typeof(self) strongSelf = weakSelf;
+            if (strongSelf) strongSelf->_panel->choose(row, onlyAlbum);
+        };
+        chooser.view.onRetry = ^{
+            typeof(self) strongSelf = weakSelf;
+            if (strongSelf) strongSelf->_panel->retryChooser();
+        };
+        chooser.onClose = ^{
+            typeof(self) strongSelf = weakSelf;
+            if (!strongSelf || strongSelf.chooser != weakChooser) return;
+            strongSelf.chooser = nil;
+            strongSelf->_panel->chooserClosed();
+        };
+        self.chooser = chooser;
+    }
+    [self.chooser showPage:page in:self.view];
+}
+
+#pragma mark - BiographyErrorViewDelegate
+
+- (void)errorViewDidTapRetry:(BiographyErrorView *)errorView {
+    _panel->retry();
+}
+
+#pragma mark - BiographyContentViewDelegate
+
+- (void)contentView:(BiographyContentView *)contentView didSelectGalleryImageAtIndex:(NSUInteger)index {
+    _panel->pickImage(index);
+}
+
+- (void)contentView:(BiographyContentView *)contentView didPickSimilarAtIndex:(NSUInteger)index {
+    _panel->pickSimilar(index);
+}
+
+- (NSMenu *)menuOfContentView:(BiographyContentView *)contentView {
+    return [self panelMenu];
+}
+
+- (NSMenu *)contentView:(BiographyContentView *)contentView menuForImageAtIndex:(NSUInteger)index {
+    return [self menuOf:_panel->pictureMenu(index)];
+}
+
+- (void)contentViewWantsChooser:(BiographyContentView *)contentView {
+    _panel->openChooser();
+}
+
+- (void)contentView:(BiographyContentView *)contentView didPickTextOf:(jl::biography::BiographySource)source {
+    _panel->pickText(source);
 }
 
 @end

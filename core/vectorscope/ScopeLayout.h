@@ -10,7 +10,7 @@
 
 #pragma once
 
-#include "common/Base.h"
+#include "common/Geometry.h"
 #include <algorithm>
 #include <cmath>
 
@@ -29,6 +29,7 @@ enum MeterPosition {
 };
 
 constexpr int    kMaxBars = 3;
+constexpr double kMinPanelSide = 60.0;    // the panel asks its host for this width and height at least
 constexpr double kPad = 6.0;              // around the scope square
 constexpr double kLabelInset = 14.0;      // room for L / R / M / S outside the diamond
 constexpr double kMinLabelSide = 120.0;
@@ -63,10 +64,7 @@ inline double dotSize(double configured, double plotSide) {
 }
 
 // Origin bottom-left, y up (the view is not flipped).
-struct Rect {
-    double x = 0.0, y = 0.0, w = 0.0, h = 0.0;
-    bool empty() const { return w <= 0.0 || h <= 0.0; }
-};
+using jl::Rect;
 
 struct Input {
     double width = 0.0, height = 0.0;   // panel size

@@ -7,7 +7,7 @@
 //  and each slot. Compiled standalone (no SDK); gating phase of Scripts/build.sh.
 //
 // TEST_DEPS: ../../shared/mac/MacBridge.mm
-// TEST_LIBS: -DJL_OBJC_PREFIX=foo_jl_spectrum -framework AppKit
+// TEST_LIBS: -framework AppKit
 
 #import "Bridge.h"
 #include "common/tests/Check.h"

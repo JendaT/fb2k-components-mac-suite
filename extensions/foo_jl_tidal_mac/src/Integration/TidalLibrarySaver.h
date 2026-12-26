@@ -13,7 +13,7 @@
 //  track artist, and a track whose album cannot be looked up fails) ->
 //  (library layout only) genre-collection resolution (existing artist
 //  folder on disk > remembered choice > one-time prompt) -> stream download
-//  (DASH blobs come from JLTidalDashCache, so an already-prefetched track is
+//  (DASH blobs come from the DASH cache, so an already-prefetched track is
 //  not re-downloaded) -> ffmpeg stream-copy remux to .flac with tags ->
 //  cover.jpg. Without ffmpeg the raw container is saved untagged. An .m4a
 //  (AAC tiers) then gets TIDAL_TRACK_ID, ISRC, the album artist and the

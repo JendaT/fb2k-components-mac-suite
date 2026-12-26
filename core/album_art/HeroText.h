@@ -1,0 +1,12 @@
+#pragma once
+
+#include "common/Base.h"
+
+JL_COMPONENT_BEGIN(album_art)
+
+// The three lines beside the cover. Empty ones take no room.
+struct HeroText { std::string title, artist, album; bool operator==(const HeroText&) const = default; };
+
+inline constexpr const char* kNotPlaying = "Not Playing";           // the title without a track
+
+JL_COMPONENT_END
