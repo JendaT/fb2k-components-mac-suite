@@ -21,6 +21,7 @@
 // The page asks for neither.
 jl::tidal::TidalPlatform jl::tidal::tidalPlatform() { throw std::logic_error("not here"); }
 extern "C" void JLSuiteAddButton(NSView *, NSButton *) {}
+extern "C" NSButton *JLSuiteGuideButton(NSButton *) { return [[NSButton alloc] init]; }
 
 using namespace jl::tidal;
 using jl::ns;
