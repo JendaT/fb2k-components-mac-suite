@@ -178,3 +178,16 @@ TEST(addresses) {
     CHECK(!url::parseIp(std::string_view("::1\0", 4)));
     CHECK(!url::parseIp("::1%lo0"));                                       // inet_pton on the Mac takes a zone
 }
+
+TEST(messagesWithSignedAddresses) {
+    CHECK_EQ(url::withoutSignatures("HTTP 403 Forbidden"), "HTTP 403 Forbidden");
+    CHECK_EQ(url::withoutSignatures("https://cdn.example/a.mp4?token=x.y~z&e=1"), "https://cdn.example/a.mp4");
+    CHECK_EQ(url::withoutSignatures("https://cdn.example/a.mp4?token=x: HTTP 403"), "https://cdn.example/a.mp4 HTTP 403");
+    CHECK_EQ(url::withoutSignatures("\"https://cdn.example/a.mp4?t=1\" and <https://cdn.example/b.mp4?t=2>\nend"),
+             "\"https://cdn.example/a.mp4\" and <https://cdn.example/b.mp4>\nend");
+    CHECK_EQ(url::withoutSignatures("GET /a.mp4?token=x?y failed"), "GET /a.mp4 failed");
+    CHECK_EQ(url::withoutSignatures("https://cdn.example/a.mp4?bare"), "https://cdn.example/a.mp4");
+    CHECK_EQ(url::withoutSignatures("Is it there? No. ???? ?x=1"), "Is it there? No. ???? ?x=1");
+    CHECK_EQ(url::withoutSignatures("a?"), "a?");
+    CHECK_EQ(url::withoutSignatures(""), "");
+}

@@ -16,7 +16,7 @@ using namespace jl::cloud_streamer;
 namespace {
 ThreadExecutor& executor = *new ThreadExecutor;
 std::atomic<int> lookups{0}, downloads{0};
-std::atomic<bool> found{true}, held{false};
+std::atomic<bool> found{true}, held{false}, namesAddress{false};
 
 // yt-dlp: answers at once, or never while held.
 struct FakeYtDlp final : Processes {
@@ -31,8 +31,8 @@ struct FakeYtDlp final : Processes {
             if (spec.arguments.at(0) == "--version") return done({.output = "2026.12.01\n"});
             ++lookups;
             while (held && !process->stop) std::this_thread::sleep_for(Millis(1));
-            if (!found) return done({.exitCode = 1, .errors = "no such track"});
-            done({.output = R"({"title": "T", "uploader": "U", "duration": 60, "url": "https://cdn.example/a", "thumbnail": "https://img.example/a.jpg"})"});
+            if (!found) return done({.exitCode = 1, .errors = namesAddress ? "HTTP Error 403: https://cdn.example/a.mp3?Signature=SECRET" : "no such track"});
+            done({.output = R"({"title": "T", "uploader": "U", "duration": 60, "url": "https://cdn.example/a.mp3?Policy=SECRET&Signature=SECRET", "thumbnail": "https://img.example/a.jpg"})"});
         }).detach();
         return std::shared_ptr<RunningProcess>(process);
     }
@@ -75,6 +75,23 @@ void addLibrary() {
     static const bool added = [] { host().services.emplace_back(metadb::class_guid, new service_impl_t<EmptyLibrary>()); return true; }();
     (void)added;
 }
+
+// A decoder of foobar2000's that names what it was given.
+const std::string kNamed = "Can't read https://cdn.example/a.mp3?Policy=SECRET&Signature=SECRET: HTTP 500";
+std::atomic<bool> opens{true};
+struct BrokenDecoder : CloudInputDecoder {
+    void initialize(t_uint32, unsigned, abort_callback&) override {}
+    bool run(audio_chunk&, abort_callback&) override { pfc::throw_exception_with_message<exception_io_data>(kNamed.c_str()); }
+    void seek(double, abort_callback&) override { throw std::runtime_error(kNamed); }
+    t_filestats get_file_stats(abort_callback&) override { pfc::throw_exception_with_message<exception_io_not_found>(kNamed.c_str()); }
+};
+struct BrokenInput : CloudInputEntry {
+    bool is_our_path(const char* path, const char*) override { return std::string_view(path).starts_with("https://cdn.example/"); }
+    void open_for_decoding(service_ptr_t<input_decoder>& out, service_ptr_t<file>, const char*, abort_callback&) override {
+        if (!opens) pfc::throw_exception_with_message<exception_io_unsupported_format>(kNamed.c_str());
+        out = new service_impl_t<BrokenDecoder>();
+    }
+};
 
 template <class F> std::string thrown(F body) {
     try { body(); } catch (const std::exception& e) { return e.what(); }
@@ -173,6 +190,35 @@ TEST(notOpened) {
     abort.on = true;
     CHECK_EQ(why("soundcloud://dj-one/slow"), exception_aborted().what());
     held = false;
+}
+
+// Whoever has the query of a stream's address has the file.
+TEST(signedAddressesAreNotTold) {
+    host().services.emplace_back(input_entry::class_guid, new service_impl_t<BrokenInput>());
+    Abort abort;
+    service_impl_t<CloudInputEntry> entry;
+    service_ptr_t<input_decoder> decoder;
+    const auto open = [&] { entry.open_for_decoding(decoder, nullptr, "soundcloud://dj-one/signed", abort); };
+    const std::string told = "Can't read https://cdn.example/a.mp3 HTTP 500";
+    opens = false;
+    bool kept = false;
+    try { open(); } catch (const exception_io_unsupported_format& e) { kept = e.what() == told; } catch (const std::exception&) {}
+    CHECK(kept);                                                   // foobar2000 tells the kinds apart
+    opens = true;
+    CHECK_EQ(thrown(open), "(nothing)");
+    if (decoder.is_empty()) return;
+    decoder->initialize(0, 0, abort);
+    audio_chunk_impl chunk;
+    CHECK_EQ(thrown([&] { decoder->run(chunk, abort); }), told);
+    CHECK_EQ(thrown([&] { decoder->seek(1, abort); }), told);
+    CHECK_EQ(thrown([&] { decoder->get_file_stats(abort); }), told);
+    CHECK(said("Got a stream address at cdn.example"));
+    found = false;
+    namesAddress = true;
+    CHECK_EQ(thrown([&] { entry.open_for_decoding(decoder, nullptr, "soundcloud://dj-one/refused", abort); }), "Failed to resolve stream: HTTP Error 403: https://cdn.example/a.mp3");
+    found = true;
+    namesAddress = false;
+    for (const std::string& line : FakeConsole::lines) CHECK(line.find("SECRET") == std::string::npos);
 }
 
 TEST(links) {

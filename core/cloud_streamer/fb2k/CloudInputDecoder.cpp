@@ -3,10 +3,14 @@
 #include "cloud_streamer/URLUtils.h"
 #include "cloud_streamer/YouTubeLink.h"
 #include "cloud_streamer/fb2k/CloudHost.h"
+#include "fb2k/SignedAddresses.h"
 #include <algorithm>
 #include <cstring>
 
 JL_COMPONENT_BEGIN(cloud_streamer)
+
+// A stream's address is signed, and foobar2000 shows what its decoders throw.
+using fb2kx::withoutSecrets;
 
 // Apply mapper-produced fields to a file_info. The mapping itself lives in the
 // SDK-free TrackTagMapper (unit-tested); this is the thin SDK translation.
@@ -27,6 +31,11 @@ static void applyFields(file_info& p_info, const std::vector<FileInfoField>& fie
                 break;
         }
     }
+}
+
+static std::string hostOf(const std::string& address) {
+    const auto parts = url::split(address);
+    return parts && !parts->host.empty() ? parts->host : "an unknown server";
 }
 
 static double secondsUntil(double availableAt) {
@@ -81,7 +90,7 @@ static RangedInput openYouTubeStream(service_ptr_t<input_decoder>& p_decoder, co
             throw;
         } catch (const std::exception& e) {
             if (p_abort.is_aborting()) throw exception_aborted();
-            reason = e.what();
+            reason = fb2kx::messageOf(e);
             cloud().debug->line("A decoder turned the YouTube stream down: " + reason);
         }
     }
@@ -125,7 +134,7 @@ void CloudInputDecoder::open(const char* p_path, abort_callback& p_abort) {
 
     // Resolve stream URL
     console::info("[Cloud Streamer] Resolving stream URL...");
-    openStream(p_abort);
+    withoutSecrets([&] { openStream(p_abort); });
     console::info("[Cloud Streamer] Stream opened successfully");
 }
 
@@ -137,7 +146,7 @@ void CloudInputDecoder::openStream(abort_callback& p_abort) {
     p_abort.check();
 
     if (!result.success) {
-        std::string errorMsg = "Failed to resolve stream: " + result.errorMessage;
+        std::string errorMsg = "Failed to resolve stream: " + url::withoutSignatures(result.errorMessage);
         console::error(("[Cloud Streamer] " + errorMsg).c_str());
         pfc::throw_exception_with_message<exception_io_data>(errorMsg.c_str());
     }
@@ -145,7 +154,7 @@ void CloudInputDecoder::openStream(abort_callback& p_abort) {
     m_streamURL = result.streamURL;
     m_trackInfo = result.trackInfo;
 
-    console::info(("[Cloud Streamer] Got stream URL: " + m_streamURL.substr(0, 80) + "...").c_str());
+    console::info(("[Cloud Streamer] Got a stream address at " + hostOf(m_streamURL)).c_str());
 
     if (URLUtils::getService(m_internalURL) == CloudService::YouTube) {
         m_ranged = openYouTubeStream(m_decoder, m_internalURL, m_streamURL, result.availableAt, p_abort);
@@ -241,7 +250,7 @@ void CloudInputDecoder::get_info(t_uint32 p_subsong, file_info& p_info, abort_ca
 
 t_filestats CloudInputDecoder::get_file_stats(abort_callback& p_abort) {
     if (m_decoder.is_valid()) {
-        return m_decoder->get_file_stats(p_abort);
+        return withoutSecrets([&] { return m_decoder->get_file_stats(p_abort); });
     }
     t_filestats result;
     result.m_size = filesize_invalid;
@@ -255,7 +264,7 @@ void CloudInputDecoder::initialize(t_uint32 p_subsong, unsigned p_flags, abort_c
     m_initialized = true;
 
     if (m_decoder.is_valid()) {
-        m_decoder->initialize(p_subsong, p_flags, p_abort);
+        withoutSecrets([&] { m_decoder->initialize(p_subsong, p_flags, p_abort); });
     }
 }
 
@@ -271,10 +280,12 @@ bool CloudInputDecoder::run(audio_chunk& p_chunk, abort_callback& p_abort) {
         const char* msg = e.what();
         if (msg && (strstr(msg, "403") || strstr(msg, "Forbidden"))) {
             if (tryReopen(p_abort)) {
-                return m_decoder->run(p_chunk, p_abort);
+                return withoutSecrets([&] { return m_decoder->run(p_chunk, p_abort); });
             }
         }
-        throw;
+        fb2kx::rethrow(e);
+    } catch (const std::exception& e) {
+        fb2kx::rethrow(e);
     }
 }
 
@@ -297,10 +308,9 @@ bool CloudInputDecoder::seekByIndex(double p_seconds, abort_callback& p_abort) {
 }
 
 void CloudInputDecoder::seek(double p_seconds, abort_callback& p_abort) {
-    if (seekByIndex(p_seconds, p_abort)) return;
-    if (m_decoder.is_valid()) {
-        m_decoder->seek(p_seconds, p_abort);
-    }
+    withoutSecrets([&] {
+        if (!seekByIndex(p_seconds, p_abort) && m_decoder.is_valid()) m_decoder->seek(p_seconds, p_abort);
+    });
 }
 
 bool CloudInputDecoder::can_seek() {
@@ -312,21 +322,21 @@ bool CloudInputDecoder::can_seek() {
 
 bool CloudInputDecoder::get_dynamic_info(file_info& p_out, double& p_timestamp_delta) {
     if (m_decoder.is_valid()) {
-        return m_decoder->get_dynamic_info(p_out, p_timestamp_delta);
+        return withoutSecrets([&] { return m_decoder->get_dynamic_info(p_out, p_timestamp_delta); });
     }
     return false;
 }
 
 bool CloudInputDecoder::get_dynamic_info_track(file_info& p_out, double& p_timestamp_delta) {
     if (m_decoder.is_valid()) {
-        return m_decoder->get_dynamic_info_track(p_out, p_timestamp_delta);
+        return withoutSecrets([&] { return m_decoder->get_dynamic_info_track(p_out, p_timestamp_delta); });
     }
     return false;
 }
 
 void CloudInputDecoder::on_idle(abort_callback& p_abort) {
     if (m_decoder.is_valid()) {
-        m_decoder->on_idle(p_abort);
+        withoutSecrets([&] { m_decoder->on_idle(p_abort); });
     }
 }
 

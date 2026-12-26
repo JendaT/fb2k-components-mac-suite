@@ -199,7 +199,7 @@ YtDlpResult YtDlpWrapper::extractMetadata(
         // Get stream URL from parsed trackInfo
         if (result.trackInfo.has_value() && !result.trackInfo->streamURL.empty()) {
             result.streamURL = result.trackInfo->streamURL;
-            debug("Extracted stream URL: " + result.streamURL.substr(0, 80) + "...");
+            debug("Extracted the stream's address");
         } else {
             result.streamURL.clear();
             debug("No stream URL found in metadata");

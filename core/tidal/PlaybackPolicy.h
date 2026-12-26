@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "common/Url.h"
 #include "tidal/Models.h"
 
 JL_COMPONENT_BEGIN(tidal)
@@ -17,12 +18,7 @@ JL_COMPONENT_BEGIN(tidal)
 /// be stripped before the URL touches any SDK path API: a lookup by path sees
 /// the extension "mp4?token=...", and the selected decoder runs the same check
 /// again and rejects the stream.
-std::string withoutQuery(std::string_view address);
-
-/// A message without the queries of the addresses in it. foobar2000 and its
-/// decoders word their errors as they like, and whoever has the query of a
-/// signed address has the file.
-std::string withoutSignatures(std::string_view message);
+using url::withoutQuery;
 
 /// What decoders are looked up by, best guess first: the address's extension on
 /// a synthetic local file name, so only extensions match and no input that takes

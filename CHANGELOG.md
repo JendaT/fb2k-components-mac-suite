@@ -1004,6 +1004,7 @@ Also contains 1.1.0 and 1.0.2, which were not released on their own.
 - **Missing metadata**: A field yt-dlp leaves empty (null) no longer crashes the component.
 - **Chapters**: Mixcloud tracklists and YouTube chapters stay when a track is played again from the cache.
 - **Stop while loading**: Stop or Next during a lookup is answered at once.
+- **Stream addresses**: Error messages and the console no longer show the private part of a stream's address.
 
 ### [0.1.0] - 2025-12-30
 

@@ -18,6 +18,7 @@ All notable changes to Cloud Streamer will be documented in this file.
 - **Missing metadata**: A field yt-dlp leaves empty (null) no longer crashes the component.
 - **Chapters**: Mixcloud tracklists and YouTube chapters stay when a track is played again from the cache.
 - **Stop while loading**: Stop or Next during a lookup is answered at once.
+- **Stream addresses**: Error messages and the console no longer show the private part of a stream's address.
 
 ### Technical
 - **Search jobs**: Each search has its own cancel flag and runs on one queue per client and service; results arrive once on the main thread, never after quit, and quit cancels every search.

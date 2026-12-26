@@ -24,6 +24,10 @@ using Query = std::vector<std::pair<std::string, std::optional<std::string>>>;
 Query parseQuery(std::string_view query);                           // decoded, order and repeats kept; not decoded if a character is invalid
 std::string composeQuery(const Query& q, Allowed valueSet = Allowed::QueryValue);
 std::optional<std::string> resolve(std::string_view base, std::string_view reference);   // redirects; bytes of the reference that aren't UTF-8 are escaped
+std::string withoutQuery(std::string_view address);                  // nor the fragment
+// A message without the queries of the addresses in it, for the log and for the user: decoders word their errors as they like,
+// and whoever has the query of a signed address has the file.
+std::string withoutSignatures(std::string_view message);
 std::string fileUrl(std::string_view absolutePath, path::Style style = path::kNative);
 // Without a trailing slash; %2F, %00 and, with Style::Windows, %5C stay escaped. That style refuses a user, a port and
 // device names, and reads "file://C:/a" as a drive.

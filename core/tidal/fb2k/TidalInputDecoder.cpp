@@ -5,6 +5,7 @@
 #include "tidal/fb2k/TidalInputDecoder.h"
 
 #include "common/Numbers.h"
+#include "fb2k/SignedAddresses.h"
 #include "tidal/Arrival.h"
 #include "tidal/PlaybackPolicy.h"
 #include "tidal/URLUtils.h"
@@ -32,28 +33,10 @@ static std::string elapsed(MonoTime from, MonoTime to) {
 }
 [[noreturn]] static void throwAborted() { pfc::throw_exception_with_message<exception_aborted>("Operation aborted"); }
 
-/// Not for the log or for foobar2000: it may hold the signed address.
-static std::string rawMessageOf(const std::exception &e) { return e.what() ? e.what() : "(no message)"; }
-static std::string messageOf(const std::exception &e) { return withoutSignatures(rawMessageOf(e)); }
-
-/// `e` again, which is being handled. foobar2000 shows its message, so one with
-/// a signed address goes on as another of the kinds that it tells apart.
-[[noreturn]] static void rethrow(const std::exception &e) {
-    const std::string message = messageOf(e);
-    if (message == rawMessageOf(e)) throw;
-    if (dynamic_cast<const exception_io_unsupported_format *>(&e)) pfc::throw_exception_with_message<exception_io_unsupported_format>(message.c_str());
-    if (dynamic_cast<const exception_io_data *>(&e)) pfc::throw_exception_with_message<exception_io_data>(message.c_str());
-    if (dynamic_cast<const exception_io_not_found *>(&e)) pfc::throw_exception_with_message<exception_io_not_found>(message.c_str());
-    if (dynamic_cast<const exception_io *>(&e)) pfc::throw_exception_with_message<exception_io>(message.c_str());
-    throw std::runtime_error(message);
-}
-template <class F> static auto withoutSecrets(F call) {
-    try {
-        return call();
-    } catch (const std::exception &e) {
-        rethrow(e);
-    }
-}
+using fb2kx::messageOf;
+using fb2kx::rawMessageOf;
+using fb2kx::rethrow;
+using fb2kx::withoutSecrets;
 
 // MARK: Foobar2000's decoders
 
