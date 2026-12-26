@@ -18,10 +18,13 @@ public:
     // panel goes on as usual.
     void rebuild(const std::function<void()>& change, const std::function<void()>& failed);
 
+    // For good: the panel stays as it is, whatever comes. foobar2000 quits.
+    void stop();
+
 private:
     std::shared_ptr<Executor> executor_;
     std::function<void()> reload_;
-    bool rebuilding_ = false;
+    bool rebuilding_ = false, stopped_ = false;
     TimerToken timer_;
 };
 

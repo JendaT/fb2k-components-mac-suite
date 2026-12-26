@@ -2,7 +2,7 @@
 JL_COMPONENT_BEGIN(queue_manager)
 
 void PanelReload::queueChanged() {
-    if (rebuilding_) return;
+    if (rebuilding_ || stopped_) return;
     timer_ = executor_->after(kDelay, [this] { reload_(); }, WhileTracking::Wait);
 }
 
@@ -14,7 +14,12 @@ void PanelReload::rebuild(const std::function<void()>& change, const std::functi
         failed();
     }
     rebuilding_ = false;
-    reload_();
+    if (!stopped_) reload_();
+}
+
+void PanelReload::stop() {
+    stopped_ = true;
+    timer_.reset();
 }
 
 JL_COMPONENT_END

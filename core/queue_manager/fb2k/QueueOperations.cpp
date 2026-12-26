@@ -22,6 +22,8 @@ std::unordered_map<std::string, titleformat_object::ptr>& compiledScripts() {
     return cache;
 }
 
+bool g_released = false;
+
 } // namespace
 
 titleformat_object::ptr getCompiledScript(const char* formatString) {
@@ -38,11 +40,12 @@ titleformat_object::ptr getCompiledScript(const char* formatString) {
 
     titleformat_object::ptr script;
     titleformat_compiler::get()->compile_safe(script, formatString);
-    cache[key] = script;
+    if (!g_released) cache[key] = script;
     return script;
 }
 
 void releaseScripts() {
+    g_released = true;
     compiledScripts().clear();
 }
 

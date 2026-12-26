@@ -9,6 +9,7 @@
 #include "common/tests/Check.h"
 #include "queue_manager/QueueConfig.h"
 #include "queue_manager/QueueSettings.h"
+#include "queue_manager/fb2k/QueueCallback.h"
 #include "queue_manager/fb2k/QueueOperations.h"
 
 using namespace jl;
@@ -29,22 +30,36 @@ struct FakeCompiler : titleformat_compiler {
     }
 };
 
+// The services as foobar2000 finds them.
+template <class T, class Do>
+int eachOf(Do what) {
+    int found = 0;
+    for (service_factory_base *f = service_factory_base::__internal__list; f; f = f->__internal__next) {
+        if (f->get_class_guid() != T::class_guid) continue;
+        service_ptr made;
+        f->instance_create(made);
+        what(*static_cast<T *>(made.get_ptr()));
+        found++;
+    }
+    return found;
+}
+
 }  // namespace
 
-TEST(theQuitReleasesTheCompiledPatterns) {
+TEST(theQuit) {
     host().store->ints[storedName(kKeyPersistQueue)] = 0;          // else it asks for the queue, which nobody here has
     host().services.emplace_back(titleformat_compiler::class_guid, new service_impl_t<FakeCompiler>());
     CHECK(queue_ops::getCompiledScript("%title%") == queue_ops::getCompiledScript("%title%"));
     queue_ops::getCompiledScript("%artist%");
     CHECK_EQ(FakeScript::alive, 2);
-    int quits = 0;
-    for (service_factory_base *f = service_factory_base::__internal__list; f; f = f->__internal__next) {
-        if (f->get_class_guid() != initquit::class_guid) continue;
-        service_ptr made;
-        f->instance_create(made);
-        static_cast<initquit *>(made.get_ptr())->on_quit();
-        quits++;
-    }
-    CHECK_EQ(quits, 1);
+    int told = 0;
+    const auto panel = queueQuit().add([&] { told++; });
+    CHECK_EQ(eachOf<initquit>([](initquit &one) { one.on_quit(); }), 1);
+    CHECK_EQ(told, 1);
     CHECK_EQ(FakeScript::alive, 0);
+
+    CHECK(queue_ops::getCompiledScript("%title%").is_valid());     // made, but not kept
+    CHECK_EQ(FakeScript::alive, 0);
+    // The queue isn't asked for its tracks any more: a queue nobody has here would end the program.
+    CHECK_EQ(eachOf<playback_queue_callback>([](playback_queue_callback &one) { one.on_changed(playback_queue_callback::changed_user_added); }), 1);
 }

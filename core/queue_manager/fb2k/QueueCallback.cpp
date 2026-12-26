@@ -19,6 +19,11 @@ ObserverList<>& queueChanges() {
     return observers;
 }
 
+ObserverList<>& queueQuit() {
+    static ObserverList<> observers;
+    return observers;
+}
+
 namespace {
 
 // Playback queue callback implementation
@@ -81,10 +86,10 @@ public:
     }
 
     void on_quit() override {
-        // Panels unregister themselves; only the queue needs saving
         saveQueue();
 
         stop_after_queue::shutdown();
+        queueQuit().notify();
         queue_ops::releaseScripts();
     }
 };

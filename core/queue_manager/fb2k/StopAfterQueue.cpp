@@ -20,10 +20,10 @@ namespace {
 
 StopAfterQueuePolicy g_policy;
 
-// Handles kept alive so their pointers stay valid as policy TrackIds.
-// Never destroyed: a queue change after shutdown() may set them again.
-metadb_handle_ptr& g_lastQueuedTrack = *new metadb_handle_ptr;  // sole queue item as of the last change
-metadb_handle_ptr& g_armedTrack = *new metadb_handle_ptr;       // track the policy armed for
+// Handles kept alive so their pointers stay valid as policy TrackIds
+metadb_handle_ptr g_lastQueuedTrack;  // sole queue item as of the last change
+metadb_handle_ptr g_armedTrack;       // track the policy armed for
+bool g_quitting = false;              // neither is set any more
 
 TrackId trackId(const metadb_handle_ptr& handle) {
     return reinterpret_cast<TrackId>(handle.get_ptr());
@@ -80,6 +80,8 @@ void setOnlyOnce(bool onlyOnce) {
 }
 
 void onQueueChanged(playback_queue_callback::t_change_origin origin) {
+    if (g_quitting) return;
+
     // Remember the sole remaining item so we know which track an advance
     // consumed (an advance removes exactly one item)
     const size_t count = queue_ops::getCount();
@@ -102,6 +104,7 @@ void onQueueChanged(playback_queue_callback::t_change_origin origin) {
 
 void shutdown() {
     // Drop handles while foobar2000 can still take them back
+    g_quitting = true;
     g_lastQueuedTrack.release();
     g_armedTrack.release();
 }
