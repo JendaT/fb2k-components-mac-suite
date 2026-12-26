@@ -5,6 +5,9 @@ All notable changes to Album Art (Extended) will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Automatic covers**: off by default; when the album that plays has no cover, one proved by the track list or a MusicBrainz id is saved to its folder, never over a file. Untested in the app.
+- **Never save in**: folders that automatic covers leave alone; folders Intake works on are left alone too.
+- **Undo**: takes back any picture saved to an album folder and restores the one it replaced, from the panel's menu or the new "Saved covers" list in the preferences. Untested in the app.
 - **TIDAL**: Find covers through the Tidal component when it is installed and signed in, up to the original size; no developer account needed. Existing developer credentials are used only without that component. Untested in the app.
 - **Preferences page**: Display > Album Art now has switches for the four sources, the file name for front covers, where a saved cover goes, the view and the slideshow; a remembered save choice and the view settings are kept.
 - **Keyboard and VoiceOver**: Tab, the arrow keys, Return and Escape work in the search results; VoiceOver finds the picture, the arrows and each result with its source and size. Untested in the app.
@@ -47,6 +50,7 @@ All notable changes to Album Art (Extended) will be documented in this file.
 - **Quitting**: foobar2000 quitting while the component is still at work no longer risks a crash.
 
 ### Changed
+- **Find Cover...**: the new name of "Fetch Missing...", as it also works for albums that have a cover.
 - **Right-click menu**: "Album Art Preferences..." opens the page and replaces "Reset Artwork Save Options"; choose "Ask every time" there.
 - **Cover name**: a new front cover is saved as `cover.jpg` instead of `front.jpg`.
 - **Embedding**: offered for every format that foobar2000 can write pictures to, WAV included.

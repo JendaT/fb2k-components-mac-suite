@@ -598,7 +598,7 @@ void testMenus() {
     panel.choose(@"Back Cover");
     answer({kFront, kBack}, picture(32));
     panel.showMenu();
-    panel.choose(@"Fetch Missing...");
+    panel.choose(@"Find Cover...");
 }
 
 #pragma mark - Thumbnails
@@ -901,6 +901,56 @@ void testPreferences() {
     tidal = jl::album_art::TidalState::Ready;
 }
 
+void testCoverLists() {
+    TEST_CONTEXT("the page's lists");
+    reset("the page's lists");
+    AlbumArtPreferences *page = newPage();
+    CHECK_TRUE(says(page, @"Nothing is saved automatically"), "nothing is automatic");
+    CHECK_FALSE([control(page, @"Smallest size:") isEnabled], "nothing to choose");
+    pick(page, @"When the album I play has no cover", @"Save one to the album folder");
+    CHECK_TRUE([control(page, @"Smallest size:") isEnabled], "now there is");
+    CHECK_STR_EQ([control(page, @"Smallest size:") titleOfSelectedItem], @"500 pixels", "its default");
+    CHECK_TRUE(says(page, @"Nothing saved yet"), "how it stands");
+
+    NSTableView *folders = [page valueForKey:@"folderTable"], *covers = [page valueForKey:@"coverTable"];
+    NSButton *remove = [page valueForKey:@"remove"], *undo = [page valueForKey:@"undo"];
+    jl::album_art::storeSkipFolders(*settings, {"/a", "/b"});
+    jl::album_art::artSettingsChanged().notify();
+    CHECK_EQ(folders.numberOfRows, 2, "the folders");
+    CHECK_FALSE(remove.enabled, "none is selected");
+    [folders selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+    CHECK_TRUE(remove.enabled, "one is");
+    jl::album_art::storeSkipFolders(*settings, {"/b", "/a"});
+    jl::album_art::artSettingsChanged().notify();
+    CHECK_EQ(folders.selectedRow, 0, "the same one");
+    [remove performClick:nil];
+    CHECK_TRUE(jl::album_art::storedSkipFolders(*settings) == std::vector<std::string>{"/a"}, "that one goes");
+    CHECK_FALSE(remove.enabled, "and none is selected");
+
+    jl::album_art::SavedCover cover;
+    cover.id = "first";
+    cover.location = "/a/01.flac";
+    cover.artist = "Artist";
+    cover.album = "Album";
+    cover.file = "cover.jpg";
+    cover.hash = "x";
+    cover.source = "TIDAL";
+    cover.by = jl::album_art::SavedBy::Automatic;
+    CHECK_TRUE((bool)jl::album_art::coverLog()->add(cover), "a cover is saved");
+    settle();
+    CHECK_EQ(covers.numberOfRows, 1, "it shows at once");
+    CHECK_TRUE(says(page, @"Last: Album, from TIDAL, 1970-01-01"), "and in the line");
+    CHECK_FALSE(undo.enabled, "not selected");
+    [covers selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+    const size_t before = story.size();
+    [undo performClick:nil];
+    CHECK_TRUE(told(before, "undo of first"), "the one that is selected");
+    CHECK_STR_EQ([(NSTextField *)[covers viewAtColumn:0 row:0 makeIfNecessary:YES] stringValue], @"Artist - Album", "its album");
+    CHECK_TRUE((bool)jl::album_art::coverLog()->undone("first"), "gone");
+    settle();
+    CHECK_EQ(covers.numberOfRows, 0, "from the list");
+}
+
 #pragma mark - Quit
 
 void testQuit() {
@@ -938,7 +988,7 @@ int main(void) {
         [NSApplication sharedApplication];
         void (*const tests[])() = {testHeroSteps, testHeroArrival, testHeroUndecodable, testHeroSlideshow, testHeroTracks, testHeroRefresh, testHeroHidden,
                                    testViews, testTwoPanels, testParameters, testClassic, testMenus, testThumbnails};
-        for (const auto test : {testDriveComesBack, testHiddenClassic, testDecodedOnTheWorker, testPageLayout, testPageScrolls, testPreferences, testShellAndMenu}) @autoreleasepool { test(); }
+        for (const auto test : {testDriveComesBack, testHiddenClassic, testDecodedOnTheWorker, testPageLayout, testPageScrolls, testPreferences, testCoverLists, testShellAndMenu}) @autoreleasepool { test(); }
         story.clear();
         for (const auto test : tests) @autoreleasepool { test(); }
         @autoreleasepool { testQuit(); }                           // no fetch starts after it

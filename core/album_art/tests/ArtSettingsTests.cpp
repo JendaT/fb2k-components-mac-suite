@@ -60,6 +60,39 @@ TEST(saving) {
     }
 }
 
+TEST(automaticCovers) {
+    const auto store = jl::makeMemorySettings();
+    CHECK(storedAutoMode(*store) == AutoMode::Off);
+    CHECK_EQ(storedSmallest(*store), 500);
+    store->setInt("foo_jl_album_art.auto.mode", 2);
+    CHECK(storedAutoMode(*store) == AutoMode::Save);
+    store->setInt("foo_jl_album_art.auto.min_pixels", 1400);
+    CHECK_EQ(storedSmallest(*store), 1400);
+    for (const int other : {-1, 1, 3}) {                           // from a newer version: never more than was asked for
+        store->setInt("foo_jl_album_art.auto.mode", other);
+        store->setInt("foo_jl_album_art.auto.min_pixels", other);
+        CHECK(storedAutoMode(*store) == AutoMode::Off);
+        CHECK_EQ(storedSmallest(*store), 500);
+    }
+}
+
+TEST(foldersToLeaveAlone) {
+    const auto store = jl::makeMemorySettings();
+    const char* const key = "foo_jl_album_art.auto.skip_folders";
+    using Folders = std::vector<std::string>;
+    CHECK(storedSkipFolders(*store) == Folders{});
+    const Folders two = {"mac-volume://ID/In/Sigur R\xC3\xB3s \"x\"", "file:///Users/me/Income"};
+    storeSkipFolders(*store, two);
+    CHECK_EQ(store->getString(key, ""), "[\"mac-volume://ID/In/Sigur R\xC3\xB3s \\\"x\\\"\",\"file:///Users/me/Income\"]");
+    CHECK(storedSkipFolders(*store) == two);
+    storeSkipFolders(*store, {});
+    CHECK(storedSkipFolders(*store) == Folders{});
+    for (const char* bad : {"", "nonsense", "{}", "[1]", "[\"\"]", "[\"/a\""}) {   // that is never "none"
+        store->setString(key, bad);
+        CHECK(!storedSkipFolders(*store));
+    }
+}
+
 TEST(theOldChoiceIsTakenOverOnce) {
     const auto taken = [](OldSaveChoice old) {
         const auto store = jl::makeMemorySettings();

@@ -34,6 +34,8 @@ struct PanelHost {
     // On a worker, side by side with others: a slow read must not hold up the next track. What the host left to be released
     // later goes before the task does, and so while the task's fetch still has its place.
     virtual void run(Task task) = 0;
+    virtual AlbumNote note(const PanelTrack& track) = 0;
+    virtual void undoSaved(const PanelTrack& track) = 0;           // the picture that note() names
 };
 
 // What the platform makes of the bytes. Any thread; null if they are broken.

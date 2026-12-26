@@ -7,19 +7,19 @@ JL_COMPONENT_BEGIN(album_art)
 
 namespace {
 
-// The host and the disk may write an accent in two ways, and most disks don't tell capitals apart.
-std::string comparable(std::string_view file) { return text::lowerAscii(text::normalize(file, text::Form::Composed)); }
-bool same(std::string_view a, std::string_view b) { return comparable(a) == comparable(b); }
+bool same(std::string_view a, std::string_view b) { return comparablePath(a) == comparablePath(b); }
 
 bool beside(const std::string& file, const std::string& track, path::Style style) {
     if (same(file, track) || !path::isAbsolute(track, style)) return true;
     const std::string folder = path::parent(track, style), around = path::parent(folder, style);
     // Everything is in a disk's root
     const std::string& widest = around == path::root(track, style) ? folder : around;
-    return path::isWithin(comparable(file), comparable(widest), style);
+    return path::isWithin(comparablePath(file), comparablePath(widest), style);
 }
 
 }  // namespace
+
+std::string comparablePath(std::string_view path) { return text::lowerAscii(text::normalize(path, text::Form::Composed)); }
 
 CoverState coverStateOf(const HostCover& cover, const std::string& track, const std::function<bool()>& trackThere, path::Style style) {
     if (cover.answer == HostCover::Answer::Failed) return CoverState::Unreachable;

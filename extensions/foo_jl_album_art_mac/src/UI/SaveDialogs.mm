@@ -11,6 +11,7 @@
 #include "MacPrompts.h"
 #include "album_art/fb2k/ArtworkEmbed.h"
 #include "album_art/fb2k/HostArt.h"
+#include "album_art/fb2k/HostCovers.h"
 #include "album_art/fb2k/HostExecutor.h"
 #include "fb2k/SdkServices.h"
 
@@ -98,6 +99,8 @@ struct MacWriteHost final : WriteHost {
 
 }  // namespace
 
+std::shared_ptr<WriteHost> AlbumArtWriteHost(void) { return std::make_shared<MacWriteHost>(); }
+
 std::shared_ptr<jl::SettingsStore> AlbumArtSettings(void) {
     const std::shared_ptr<jl::SettingsStore> store = jl::fb2kx::makeSettingsStore();
     importSaveChoice(*store, [] {
@@ -114,9 +117,10 @@ void AlbumArtSave(std::vector<ChosenPicture> pictures, const TrackInfo &track, s
     savePictures(std::move(pictures), track, search, {
         .panel = std::move(panel),
         .host = std::make_shared<MacSaveHost>(window),
-        .writer = std::make_shared<MacWriteHost>(),
+        .writer = AlbumArtWriteHost(),
         .art = makeArtHost(files),
         .files = files,
+        .covers = coverLog(),
         .codec = jl::makeImageCodec(),
         .settings = AlbumArtSettings(),
         .executor = {std::shared_ptr<void>(), &hostExecutor()},     // never destroyed

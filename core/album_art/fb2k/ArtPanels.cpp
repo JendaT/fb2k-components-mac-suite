@@ -1,6 +1,8 @@
 #include "album_art/fb2k/ArtPanels.h"
 #include "album_art/HostGate.h"
+#include "album_art/fb2k/HostCovers.h"
 #include "album_art/fb2k/HostExecutor.h"
+#include "album_art/fb2k/TrackInfoReader.h"
 
 JL_COMPONENT_BEGIN(album_art)
 
@@ -77,15 +79,18 @@ void ArtPanels::postChanged() {
 
 void ArtPanels::playingTrack(metadb_handle_ptr track) {
     if (hostIsShuttingDown()) return;                              // one stored after the quit would be released at exit
-    setPlaying(std::move(track));
+    setPlaying(track);
     postChanged();
+    autoCovers().playing(trackInfoOf(track));
 }
 
 void ArtPanels::stopped(play_control::t_stop_reason reason) {
     // The next track replaces this one: telling the panels now would show the selection for a moment
     if (reason == play_control::stop_reason_starting_another) return;
     setPlaying({});
-    if (reason != play_control::stop_reason_shutting_down) postChanged();
+    if (reason == play_control::stop_reason_shutting_down) return;
+    postChanged();
+    autoCovers().playing(std::nullopt);
 }
 
 void ArtPanels::selectionChanged() { postChanged(); }

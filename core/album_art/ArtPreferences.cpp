@@ -64,7 +64,26 @@ std::vector<SettingRow> artPage(const ArtPageHooks& hooks) {
     every.read = [](SettingsStore& store) { return static_cast<double>(storedSlideshow(store).seconds); };
     every.enabled = [](SettingsStore& store) { return storedSlideshow(store).on; };
 
+    SettingRow automatic = choice(settingKey(kAutoModeKey), "Playing album has no cover:", "Ten seconds after a track of it has started", static_cast<int>(AutoMode::Off),
+                                  {{static_cast<int>(AutoMode::Off), "Do nothing"}, {static_cast<int>(AutoMode::Save), "Save one to the album folder"}});
+    automatic.spokenName = "When the album I play has no cover";
+    automatic.read = [](SettingsStore& store) { return static_cast<double>(storedAutoMode(store)); };
+    SettingRow smallest = choice(settingKey(kSmallestKey), "Smallest size:", "Of the shorter side", kSmallestDefault, {});
+    for (const int pixels : kSmallestChoices) smallest.choices.emplace_back(pixels, std::to_string(pixels) + " pixels");
+    smallest.read = [](SettingsStore& store) { return static_cast<double>(storedSmallest(store)); };
+    smallest.enabled = [](SettingsStore& store) { return storedAutoMode(store) != AutoMode::Off; };
+    SettingRow autoState = note(kRowAutoState, "");
+    autoState.format = [ask = hooks.automatic](double) { return ask(); };
+
     return {
+        heading("Automatic covers"),
+        std::move(automatic),
+        note("auto.help", "Only covers proved by the track list or a MusicBrainz id. Never replaces a file, never changes your music files. Singles need a MusicBrainz id."),
+        std::move(smallest),
+        note(kRowSkipFolders, "Never save in:"),
+        note("auto.skip.help", "These folders and all inside. Add your Intake income folders here."),
+        std::move(autoState),
+
         heading("Sources"),
         note("sources", "Look for covers in:"),
         besides(source("caa", "Cover Art Archive (MusicBrainz)")),
@@ -83,6 +102,10 @@ std::vector<SettingRow> artPage(const ArtPageHooks& hooks) {
         std::move(slideshow),
         std::move(every),
         note("view.help", "Per panel: view=hero or view=classic in the layout. In JL Shell each place keeps its own choice, in the panel's right-click menu."),
+
+        heading("Saved covers"),
+        note(kRowSavedCovers, ""),
+        note("saved.help", "The last 200 pictures saved to album folders. Undo moves the file to the Trash and puts a replaced one back. The album then gets no automatic one."),
     };
 }
 

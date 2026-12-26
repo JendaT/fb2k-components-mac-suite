@@ -4,6 +4,7 @@
 #include "album_art/fb2k/ArtFetch.h"
 #include "album_art/fb2k/ArtPanels.h"
 #include "album_art/fb2k/HostCover.h"
+#include "album_art/fb2k/HostCovers.h"
 #include "album_art/fb2k/HostExecutor.h"
 #include "fb2k/SdkServices.h"
 
@@ -64,6 +65,8 @@ public:
     }
     void stop(std::shared_ptr<PanelFetch> fetch) override { artTickets().stop({static_cast<Fetch&>(*fetch).ticket}); }
     void run(Task task) override { postFetch(std::move(task)); }
+    AlbumNote note(const PanelTrack& track) override { return albumNote(handleOf(track)); }
+    void undoSaved(const PanelTrack& track) override { undoSavedCover(handleOf(track)); }
 private:
     bool compiled_ = false;
     titleformat_object::ptr title_, artist_, album_;

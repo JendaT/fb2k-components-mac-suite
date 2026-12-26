@@ -660,7 +660,8 @@
         [x] 20 Seconds (off)
         [ ] 30 Seconds (off)
     ---
-    [ ] Fetch Missing... (off)
+    [ ] Find Cover... (off)
+    [ ] Automatic Covers...
     ---
     [ ] Refresh
     ---
@@ -960,7 +961,8 @@
         [ ] 20 Seconds
         [ ] 30 Seconds
     ---
-    [ ] Fetch Missing... (off)
+    [ ] Find Cover... (off)
+    [ ] Automatic Covers...
     ---
     [ ] Refresh
     ---
@@ -997,7 +999,8 @@
         [ ] 20 Seconds
         [ ] 30 Seconds
     ---
-    [ ] Fetch Missing... (Offline) (off)
+    [ ] Find Cover... (Offline) (off)
+    [ ] Automatic Covers...
     ---
     [ ] Refresh
     ---
@@ -1036,7 +1039,8 @@
         [ ] 20 Seconds (off)
         [x] 30 Seconds (off)
     ---
-    [ ] Fetch Missing...
+    [ ] Find Cover...
+    [ ] Automatic Covers...
     ---
     [ ] Refresh
     ---
@@ -1078,12 +1082,13 @@
     [ ] Icon
     [ ] Artist
     ---
-    [ ] Fetch Missing...
+    [ ] Find Cover...
+    [ ] Automatic Covers...
     ---
     [ ] Refresh
     ---
     [ ] Album Art Preferences...
-- menu: Fetch Missing...
+- menu: Find Cover...
   search: A artist, A album
 - the panel goes
   0 panels left

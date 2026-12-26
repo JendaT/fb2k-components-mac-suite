@@ -116,13 +116,17 @@ Classic:
 - **Click arrows** - Cycle through available artwork types for the current track
 - In JL Shell it draws no background of its own
 
-Both: **Fetch Missing...**, **Refresh** and **Album Art Preferences...** are in
-the right-click menu. VoiceOver
-finds the picture, by the name of its type, and the arrows.
+Both: **Find Cover...**, **Automatic Covers...**, **Refresh** and **Album Art
+Preferences...** are in the right-click menu, **Undo Saved Cover** if a picture
+was saved to this album's folder, and a grey line if there is something to say
+about the album. VoiceOver finds the picture, by the name of its type, and the
+arrows.
 
 ### Preferences
 
 **Preferences > Display > Album Art**:
+- **Automatic covers** - Off, or save one to the album folder; the smallest size;
+  the folders where none is ever saved; what was saved last, or why it rests.
 - **Sources** - A switch for each: Cover Art Archive, TIDAL, iTunes, Deezer.
   Beside TIDAL it says whether it can be asked.
 - **Saving** - The file name for front covers (`cover`, `front` or `folder`),
@@ -130,6 +134,8 @@ finds the picture, by the name of its type, and the arrows.
   file tags, or both. "Remember my choice" in the save dialog sets the same.
 - **View** - Hero or Classic for the panels in layouts, and the slideshow. The
   right-click menu changes the same settings.
+- **Saved covers** - The last 200 pictures saved to album folders, with **Show in
+  Finder** and **Undo**.
 
 ### In JL Shell
 
@@ -139,9 +145,42 @@ draws nothing of its own when a track has no art, so the shell's panel shows
 through; with art, its background is the cover's colours. In JL Shell's Now
 Playing page it follows the playing track.
 
-### Fetch Missing Artwork
+### Automatic Covers
 
-Right-click the panel and choose **Fetch Missing...** to search online sources
+Off until it is switched on. Ten seconds after a track started, if its album has
+no cover, the sources are asked one after the other, for one album at a time. A
+cover is saved only if:
+- the folder holds one album (the tags of its tracks say so) and no `cover`,
+  `front` or `folder` picture, not even an empty one;
+- foobar2000 shows no cover for the track, asked twice, and the drive answers;
+- the online album has the same track list, or the tags name it by a MusicBrainz
+  id;
+- the picture is whole and not smaller than chosen;
+- the folder isn't in **Never save in**, and neither it nor the folder around it
+  has an `.intake*.json` file.
+
+All of this is looked at again right before the save. Nothing is ever replaced.
+
+It rests until foobar2000 starts again if foobar2000 doesn't show a cover it has
+just saved, and on a drive where three saves in a row failed. It also rests while
+the list of saved covers can't be read or written, as nothing could be undone
+then. An album without a certain match is asked for again after 30 days, or if
+another source is on or a smaller size is chosen; if a source didn't answer,
+after half an hour.
+
+### Undo
+
+A picture that was saved to an album folder can be taken back, from the panel's
+menu or in the preferences: it goes to the Trash, and the pictures it replaced
+get their names back. A drive without a Trash asks before it deletes. If the file
+isn't the one that was saved, or an old picture is no longer there, nothing
+changes. After an Undo of a front cover the album is left alone by the automatic
+covers. Not listed: embedded pictures, and those saved to another folder than the
+album's.
+
+### Find Cover
+
+Right-click the panel and choose **Find Cover...** to search online sources
 for artwork matching the current track (artist or album artist + album, or
 MusicBrainz IDs when tagged). Results appear as thumbnails in a bar below the
 artwork; point at one for its source and size. The row scrolls when it is wider
@@ -245,7 +284,7 @@ foo_jl_album_art_mac/
 │   ├── Integration/
 │   │   ├── FileTrash.h/mm          # Moving a file to the Trash
 │   │   ├── HostExecutor.mm         # Main thread and workers for core/album_art/fb2k
-│   │   ├── OnlineSearch.h/mm       # Network, credentials and region for the online sources
+│   │   ├── OnlineSearch.h/mm       # Network, credentials and region for the online sources; the Mac's part of the automatic covers
 │   │   └── Main.mm                 # About text, layout element
 │   ├── fb2k_sdk.h                  # SDK configuration
 │   └── Prefix.pch                  # Precompiled header
@@ -259,7 +298,7 @@ foo_jl_album_art_mac/
 └── README.md
 ```
 
-The artwork types, track info, embed rules and settings, the online sources and the search over them, a panel's views, fetches, steps, menu and thumbnails (`PanelModel`), saving (`PanelSave`, `CoverWriter`, `WriteGate`), and the Hero's layout, image set, slideshow gate and backdrop are plain C++ in `core/album_art`, with their tests. The part that uses the SDK (fetching, callbacks, text, tags, embedding) is in `core/album_art/fb2k`; the palette and the shutdown gate are in `core/common`.
+The artwork types, track info, embed rules and settings, the online sources and the search over them, a panel's views, fetches, steps, menu and thumbnails (`PanelModel`), saving (`PanelSave`, `CoverWriter`, `WriteGate`), the automatic covers (`AutoCovers`), the list of saved ones and its Undo (`CoverLog`, `CoverUndo`), and the Hero's layout, image set, slideshow gate and backdrop are plain C++ in `core/album_art`, with their tests. The part that uses the SDK (fetching, callbacks, text, tags, embedding, `HostCovers`) is in `core/album_art/fb2k`; the palette and the shutdown gate are in `core/common`.
 
 ## Technical Details
 
@@ -293,6 +332,13 @@ Everything is in `fb2k::configStore` under the prefix `foo_jl_album_art.`:
 | `save.manual` | 0 to 3 | Save without asking: 0 asks, 1 folder, 2 tags, 3 both. Versions up to 1.2 kept it in the Mac's defaults; it is taken over once |
 | `source.caa`, `source.tidal`, `source.itunes`, `source.deezer` | 0 off, otherwise on | Whether the source is asked |
 | `save.name` | 0, 1, 2 | Name of a saved front cover: `cover` (also if absent), `front`, `folder` |
+
+| `auto.mode` | 0 off, 2 save | Automatic covers; anything else is off |
+| `auto.min_pixels` | 300, 500, 1000, 1400 | Smallest size of an automatic cover, shorter side; absent is 500 |
+| `auto.skip_folders` | JSON list of folders | Where no automatic cover is saved, as foobar2000 names the folders. If it can't be read, automatic covers rest |
+
+The saved covers, the albums tried without a result and those left alone after an Undo are in `foo_jl_album_art/covers.json` in the
+foobar2000 profile. A damaged file is renamed to `covers-damaged.json` and a new one begun.
 
 Going back to version 1.2: it uses the save choice it had before the update, and it doesn't see a `cover.jpg` or `cover.png` that
 1.3 saved, so it writes `front.jpg` beside it and doesn't ask about replacing.

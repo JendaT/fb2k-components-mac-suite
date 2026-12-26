@@ -340,7 +340,7 @@ void PanelModel::changeType(int type) {
 
 std::vector<MenuItem> PanelModel::menu(bool online) const {
     return artMenu({.hero = hero_, .heroTypes = images_.types(), .heroShown = images_.shownType(), .classicType = type_, .slideshow = slideshow_,
-                    .hasTrack = track_ != nullptr, .online = online});
+                    .hasTrack = track_ != nullptr, .online = online, .album = track_ ? parts_.host->note(track_) : AlbumNote{}});
 }
 
 void PanelModel::choose(int menuId) {
@@ -361,6 +361,10 @@ void PanelModel::choose(int menuId) {
         case What::Refresh:
             if (track_) refresh();
             return;
+        case What::Undo:
+            if (track_) parts_.host->undoSaved(track_);
+            return;
+        case What::Automatic:
         case What::Preferences: return parts_.view->openPreferences();
     }
 }

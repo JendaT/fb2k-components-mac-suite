@@ -1,6 +1,7 @@
 #pragma once
 
 #include "album_art/fb2k/HostCover.h"
+#include "album_art/fb2k/HostCovers.h"
 #include "album_art/fb2k/HostExecutor.h"
 #include "common/tests/Check.h"
 #include "common/tests/Fakes.h"
@@ -232,3 +233,35 @@ const auto kNotFound = [] { throw exception_album_art_not_found(); };
 
 Executor& jl::album_art::hostExecutor() { return executor(); }
 void jl::album_art::postFetch(Task fetch) { executor().post(Priority::Utility, std::move(fetch)); }
+
+namespace {
+
+// The files of World and the platform's part of the automatic covers. Set before the first use, which keeps them.
+struct FakeWriter : WriteHost {
+    bool hasTrash(const std::string&) override { return false; }
+    Result<std::string> moveToTrash(const std::string&) override { return Error{ErrorKind::Failed}; }
+    bool writable(const std::string&) override { return true; }
+    bool tagsTakePictures(const std::string&) override { return true; }
+    EmbedReport embed(const std::string&, RemoteType, ByteView, WriteGate::Turn&) override { return {}; }
+};
+struct FakePrompts : Prompts {
+    std::string asked;
+    void ask(Prompt p, std::function<void(int)>) override { asked = p.message; }
+};
+struct FakeLog : Log {
+    void line(std::string_view) override {}
+};
+std::shared_ptr<MemoryFiles> coverFiles = std::make_shared<MemoryFiles>(nullptr, path::Style::Windows);
+std::shared_ptr<SettingsStore> coverSettings = makeMemorySettings();
+std::shared_ptr<FakePrompts> coverPrompts = std::make_shared<FakePrompts>();
+
+}  // namespace
+
+CoverPlatform jl::album_art::coverPlatform() {
+    const std::shared_ptr<Executor> shared(std::shared_ptr<void>(), &executor());
+    const std::shared_ptr<Clock> clock(std::shared_ptr<void>(), &executor().clock());
+    const auto log = std::make_shared<FakeLog>();
+    return {.finder = std::make_shared<CoverFinder>([] { return ArtworkSources{}; }, std::make_shared<PictureLoader>(std::make_shared<FakeHttp>(), shared, nullptr), nullptr, shared, clock, log),
+            .sources = [] { return std::set<std::string>{}; }, .online = [] { return true; }, .writer = std::make_shared<FakeWriter>(), .files = coverFiles, .settings = coverSettings,
+            .clock = clock, .calendar = std::make_shared<FixedCalendar>(), .prompts = coverPrompts, .log = log, .folder = "C:\\profile"};
+}

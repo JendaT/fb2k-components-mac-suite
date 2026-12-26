@@ -7,9 +7,11 @@
 //
 
 #import "OnlineSearch.h"
+#import "../UI/SaveDialogs.h"
 #include "Bridge.h"
 #include "Services.h"
 #include "album_art/ArtSettings.h"
+#include "album_art/fb2k/HostCovers.h"
 #include "album_art/fb2k/HostExecutor.h"
 #include "album_art/fb2k/SuiteTidal.h"
 #include "fb2k/SdkServices.h"
@@ -76,6 +78,16 @@ ArtworkSources onlineSources() {
     return makeOnlineSources(*services);
 }
 
+std::shared_ptr<CoverFinder> newFinder() {
+    return std::make_shared<CoverFinder>(onlineSources, AlbumArtPictureLoader(), jl::makeImageCodec(), sharedExecutor(), jl::makeClock(), AlbumArtLog());
+}
+
+std::string profileFolder() {
+    pfc::string8 profile;
+    filesystem::g_get_native_path(core_api::get_profile_path(), profile);
+    return jl::path::join(profile.c_str(), "foo_jl_album_art");
+}
+
 }  // namespace
 
 std::shared_ptr<jl::album_art::PictureLoader> AlbumArtPictureLoader(void) {
@@ -99,14 +111,26 @@ std::shared_ptr<OnlineSearch> AlbumArtNewOnlineSearch(SearchEvents events) {
     return std::make_shared<ArtworkSearch>(onlineSources, sharedExecutor(), AlbumArtOnline, AlbumArtLog(), std::move(events));
 }
 
-#if DEBUG
-TrialParts jl::album_art::trialParts() {
-    pfc::string8 profile;
-    filesystem::g_get_native_path(core_api::get_profile_path(), profile);
+CoverPlatform jl::album_art::coverPlatform() {
     return {
-        .finder = std::make_shared<CoverFinder>(onlineSources, AlbumArtPictureLoader(), jl::makeImageCodec(), sharedExecutor(), jl::makeClock(), AlbumArtLog()),
+        .finder = newFinder(),
+        .sources = [] {
+            std::set<std::string> ids;
+            for (const auto &source : onlineSources()) if (source->configured()) ids.insert(source->id());
+            return ids;
+        },
+        .online = AlbumArtOnline,
+        .writer = AlbumArtWriteHost(),
         .files = jl::decomposing(jl::makeFiles()),
-        .folder = jl::path::join(profile.c_str(), "foo_jl_album_art"),
+        .settings = AlbumArtSettings(),
+        .clock = jl::makeClock(),
+        .calendar = jl::makeCalendar({.date = jl::DateStyle::Short, .time = jl::DateStyle::Short}),
+        .prompts = jl::makePrompts(),
+        .log = AlbumArtLog(),
+        .folder = profileFolder(),
     };
 }
+
+#if DEBUG
+TrialParts jl::album_art::trialParts() { return {.finder = newFinder(), .files = jl::decomposing(jl::makeFiles()), .folder = profileFolder()}; }
 #endif

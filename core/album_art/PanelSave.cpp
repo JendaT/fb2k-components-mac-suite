@@ -172,6 +172,9 @@ private:
             Item& item = items_[i];
             item.report = saveCover(*p_.files, moveToTrash, {*folder_, item.chosen.artwork.type, item.chosen.picture, name_, std::move(item.replace)}, style_);
             item.replace.clear();
+            if (item.report->end != SaveEnd::Saved || !inTheFolder(*item.report)) continue;
+            const Status noted = p_.covers->add(savedCoverOf(track_, item.chosen.artwork, item.chosen.picture, *item.report, SavedBy::Hand, p_.clock->wall(), style_));
+            if (!noted) p_.log->line("The list of saved covers can't be written: " + noted.error().message);
         }
     }
     void writeFile(WriteGate::Turn& turn) {

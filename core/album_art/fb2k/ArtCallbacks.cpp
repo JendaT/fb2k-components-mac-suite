@@ -2,6 +2,7 @@
 #include "album_art/fb2k/ArtFetch.h"
 #include "album_art/fb2k/ArtPanels.h"
 #include "album_art/fb2k/ArtworkEmbed.h"
+#include "album_art/fb2k/HostCovers.h"
 #include "album_art/fb2k/SuiteTidal.h"
 
 JL_COMPONENT_BEGIN(album_art)
@@ -68,7 +69,10 @@ FB2K_SERVICE_FACTORY(album_art_playlist_callback);
 
 class album_art_init : public initquit {
 public:
-    void on_init() override { console::info("[AlbumArt] Album Art (Extended) initialized"); }
+    void on_init() override {
+        console::info("[AlbumArt] Album Art (Extended) initialized");
+        startCovers();
+    }
 
     // Nothing here reaches the host from a worker once this begins: the gate refuses new fetches, the panels let go of their
     // tracks, every fetch that is out is aborted, and the wait gives them up to a second to leave. A fetch that outlasts it
@@ -77,6 +81,7 @@ public:
         auto& gate = hostShutdownGate();
         gate.beginShutdown();
         ArtPanels::instance().shutdownForQuit();
+        autoCovers().quit();
         artTickets().stopAll();
         SuiteTidal::quit();
         if (const std::size_t left = gate.waitForDrain(Millis(1000))) {

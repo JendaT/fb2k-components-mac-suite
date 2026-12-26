@@ -60,8 +60,14 @@ std::vector<MenuItem> artMenu(const ArtMenuState& state) {
         menu.push_back(separator());
     }
 
-    menu.push_back(command(What::FetchMissing, state.online ? "Fetch Missing..." : "Fetch Missing... (Offline)"));
+    if (!state.album.line.empty()) {
+        menu.push_back(command(What::None, state.album.line));
+        menu.back().enabled = false;
+    }
+    menu.push_back(command(What::FetchMissing, state.online ? "Find Cover..." : "Find Cover... (Offline)"));
     menu.back().enabled = state.hasTrack && state.online;
+    if (!state.album.undo.empty()) menu.push_back(command(What::Undo, state.album.undoIsFront ? "Undo Saved Cover" : "Undo Saved " + state.album.undo));
+    menu.push_back(command(What::Automatic, "Automatic Covers..."));
     menu.push_back(separator());
     menu.push_back(command(What::Refresh, "Refresh"));
     menu.push_back(separator());

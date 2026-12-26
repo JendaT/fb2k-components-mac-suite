@@ -6,6 +6,13 @@
 
 JL_COMPONENT_BEGIN(album_art)
 
+// What the automatic covers and the list of saved ones have to say about an album.
+struct AlbumNote {
+    std::string line;                                              // empty: nothing
+    std::string undo;                                              // SavedCover::file of what can be taken back, or empty
+    bool undoIsFront = true;
+};
+
 // The panel's context menu.
 struct ArtMenuState {
     bool hero = true;
@@ -14,11 +21,12 @@ struct ArtMenuState {
     ArtworkType classicType = ArtworkType::Front;
     Slideshow slideshow;
     bool hasTrack = false, online = true;
+    AlbumNote album;
 };
 std::vector<MenuItem> artMenu(const ArtMenuState& state);
 
 struct ArtMenuChoice {
-    enum class What { None, View, HeroType, ClassicType, Slideshow, Interval, FetchMissing, Refresh, Preferences } what = What::None;
+    enum class What { None, View, HeroType, ClassicType, Slideshow, Interval, FetchMissing, Refresh, Preferences, Undo, Automatic } what = What::None;
     int value = 0;                                                 // a ViewChoice, an ArtworkType, seconds
     bool operator==(const ArtMenuChoice&) const = default;
 };

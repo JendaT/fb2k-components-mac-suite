@@ -1,5 +1,7 @@
 #include "album_art/ArtSettings.h"
+#include "common/Json.h"
 
+#include <algorithm>
 #include <limits>
 
 JL_COMPONENT_BEGIN(album_art)
@@ -39,6 +41,38 @@ void storeSaveManual(SettingsStore& store, SaveManual where) { store.setInt(sett
 CoverName storedCoverName(SettingsStore& store) {
     const std::int64_t value = store.getInt(settingKey(kSaveNameKey), 0);
     return value >= 0 && value <= 2 ? static_cast<CoverName>(value) : CoverName::Cover;
+}
+
+AutoMode storedAutoMode(SettingsStore& store) {
+    return store.getInt(settingKey(kAutoModeKey), 0) == static_cast<int>(AutoMode::Save) ? AutoMode::Save : AutoMode::Off;
+}
+
+int storedSmallest(SettingsStore& store) {
+    const std::int64_t value = store.getInt(settingKey(kSmallestKey), kSmallestDefault);
+    return std::ranges::find(kSmallestChoices, value) != std::end(kSmallestChoices) ? static_cast<int>(value) : kSmallestDefault;
+}
+
+std::optional<std::vector<std::string>> storedSkipFolders(SettingsStore& store) {
+    const std::string key = settingKey(kSkipFoldersKey);
+    const SettingsStore::Presence presence = store.presence(key);
+    if (presence == SettingsStore::Presence::Absent) return std::vector<std::string>{};
+    if (presence == SettingsStore::Presence::Unreadable) return std::nullopt;
+    const Result<Json> read = parseJson(store.getString(key, ""));
+    const Json::Array* const all = read ? read.value().asArray() : nullptr;
+    if (!all) return std::nullopt;
+    std::vector<std::string> folders;
+    for (const Json& one : *all) {
+        const std::string* const folder = one.asString();
+        if (!folder || folder->empty()) return std::nullopt;
+        folders.push_back(*folder);
+    }
+    return folders;
+}
+
+void storeSkipFolders(SettingsStore& store, const std::vector<std::string>& folders) {
+    Json all = Json::array();
+    for (const std::string& folder : folders) all.push(Json::string(folder));
+    store.setString(settingKey(kSkipFoldersKey), writeJson(all, {.escapeSlashes = false}));
 }
 
 void importSaveChoice(SettingsStore& store, const std::function<OldSaveChoice()>& old) {

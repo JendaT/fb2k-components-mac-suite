@@ -99,7 +99,7 @@ struct Story : SavePanel, SaveHost, WriteHost, ArtHost, Log {
     void save(std::vector<ChosenPicture> pictures) {
         const std::shared_ptr<Story> self(std::shared_ptr<void>(), this);
         savePictures(std::move(pictures), searched ? *searched : playing.value(), 7,
-                     {.panel = self, .host = self, .writer = self, .art = self, .files = files, .codec = std::make_shared<Codec>(), .settings = settings, .executor = executor, .clock = clock, .log = self, .gate = gate}, style);
+                     {.panel = self, .host = self, .writer = self, .art = self, .files = files, .covers = covers, .codec = std::make_shared<Codec>(), .settings = settings, .executor = executor, .clock = clock, .log = self, .gate = gate}, style);
         executor->runAll();
     }
     std::string look() { return std::exchange(lines, {}); }
@@ -117,6 +117,8 @@ struct Story : SavePanel, SaveHost, WriteHost, ArtHost, Log {
     std::shared_ptr<ManualClock> clock = std::make_shared<ManualClock>();
     std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>(clock);
     std::shared_ptr<MemoryFiles> files;
+    std::shared_ptr<MemoryFiles> profile = std::make_shared<MemoryFiles>();
+    std::shared_ptr<CoverLog> covers = std::make_shared<CoverLog>(profile, "/covers.json", executor, path::Style::Posix);
     std::shared_ptr<SettingsStore> settings = makeMemorySettings();
     WriteGate gate{executor->makeLane("files", Priority::Utility)};
     std::optional<TrackInfo> playing, searched;
@@ -195,6 +197,44 @@ TEST(whatFoobar2000ShowsAfterIt) {
     both.embedAnswers = {{EmbedOutcome::SdkError, "Reason"}};
     both.save({chosen(RemoteType::Disc, "D")});
     CHECK(both.look().ends_with("! Artwork Partially Saved: Saved disc.jpg. Not embedded: Reason. foobar2000 still shows the picture in the file's tags.\n"));
+}
+
+TEST(theListOfSavedCovers) {
+    Story s;
+    s.remembers(SaveManual::Both);
+    s.save({chosen(RemoteType::Front, "F"), chosen(RemoteType::Back, "B")});
+    const auto all = s.covers->saved();                            // the embedded ones aren't in it
+    CHECK_EQ(all.size(), 2u);
+    CHECK_EQ(all.at(1).file, "cover.jpg");
+    CHECK_EQ(all.at(1).folder(), "/Music/Album");
+    CHECK(all.at(1).by == SavedBy::Hand && all.at(1).size == 1 && all.at(1).old.empty());
+    CHECK(all.at(0).type == RemoteType::Back);
+
+    // What it replaced, where a Trash is and where none is
+    s.look();
+    s.save({chosen(RemoteType::Front, "G")});
+    s.answers(kSaveToFolder | kSaveToTags);
+    CHECK_EQ(s.has("cover.jpg"), "G");
+    CHECK_EQ(s.covers->saved().at(0).old.size(), 1u);
+    CHECK(s.covers->saved().at(0).old.at(0).trash && s.covers->saved().at(0).old.at(0).now == "/Trash/x" && s.covers->saved().at(0).old.at(0).name == "cover.jpg");
+    s.trash = false;
+    s.save({chosen(RemoteType::Front, "H")});
+    s.answers(kSaveToFolder | kSaveToTags);
+    CHECK(!s.covers->saved().at(0).old.at(0).trash);
+    CHECK_EQ(s.has(s.covers->saved().at(0).old.at(0).now), "G");
+
+    // Not saved, and a list that can't be written, which spoils no save
+    const std::size_t before = s.covers->saved().size();
+    s.remembers(SaveManual::Folder);
+    s.lock(*s.playing->folder);
+    s.save({chosen(RemoteType::Disc, "D")});
+    CHECK_EQ(s.covers->saved().size(), before);
+    s.files->setUnreachable(*s.playing->folder, false);
+    s.profile->setUnreachable("/", true);
+    s.look();
+    s.save({chosen(RemoteType::Icon, "I")});
+    CHECK_EQ(s.has("icon.jpg"), "I");
+    CHECK(s.look().find("log: The list of saved covers can't be written") != std::string::npos);
 }
 
 TEST(savedSomewhereElse) {

@@ -28,6 +28,10 @@ struct ShownInstead {
 // Nothing: it shows the saved file, or none, or didn't say.
 std::optional<ShownInstead> shownInstead(ArtworkType type, const HostCover& cover, const std::string& savedFile, const std::string& track, path::Style style = path::kNative);
 
+// A path or location by which two are the same place: the host and the disk may write an accent in two ways, and most disks don't
+// tell capitals apart.
+std::string comparablePath(std::string_view path);
+
 // Whether a location of the host is a file on a disk, mounted or not, and not a stream or a service's track.
 bool onADisk(std::string_view location);
 

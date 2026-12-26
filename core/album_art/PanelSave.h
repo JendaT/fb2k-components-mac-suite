@@ -2,6 +2,7 @@
 
 #include "album_art/ArtSettings.h"
 #include "album_art/CoverCheck.h"
+#include "album_art/CoverLog.h"
 #include "album_art/EmbedRules.h"
 #include "album_art/LightboxModel.h"
 #include "album_art/TrackInfo.h"
@@ -67,6 +68,7 @@ struct SaveParts {
     std::shared_ptr<WriteHost> writer;
     std::shared_ptr<ArtHost> art;
     std::shared_ptr<Files> files;
+    std::shared_ptr<CoverLog> covers;                              // is told of each picture that goes into the album's own folder
     std::shared_ptr<ImageCodec> codec;
     std::shared_ptr<SettingsStore> settings;
     std::shared_ptr<Executor> executor;

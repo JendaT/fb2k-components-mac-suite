@@ -68,7 +68,11 @@ Right-click for quick access to:
 - Hero View or Classic View
 - Switch to specific artwork type (in Hero: show that image)
 - Slideshow and its interval (Hero)
-- Fetch missing artwork from online sources
+- **Find Cover...**: look for artwork online, also for an album that has a cover
+- **Undo Saved Cover**, when a picture was saved to this album's folder
+- **Automatic Covers...**: opens the preferences
+- A grey line when there is something to say about the album, such as "Cover
+  saved from TIDAL, 1400 x 1400" or "Several albums in this folder"
 
 <!-- Screenshot: Context menu -->
 
@@ -76,13 +80,45 @@ Right-click for quick access to:
 
 *New in 1.3.0.*
 
-**Preferences > Display > Album Art** has the online sources that are asked,
-the file name and place for covers you save, the view for panels in layouts,
-and the slideshow.
+**Preferences > Display > Album Art** has the automatic covers, the online
+sources that are asked, the file name and place for covers you save, the view
+for panels in layouts, the slideshow, and the list of saved covers.
 
-### Fetch Missing Artwork
+### Automatic Covers
 
-Right-click the panel and choose **Fetch Missing...** to look for pictures of
+*New in 1.3.0. Off until you switch it on.*
+
+In **Preferences > Display > Album Art** set **Playing album has no cover** to
+**Save one to the album folder**. Ten seconds after a track starts, the
+component looks for a cover if its album has none. No panel has to be open.
+
+- It saves only a cover that is proved: the online album has the same track list,
+  or your tags name it by its MusicBrainz id. Singles need that id.
+- It never replaces a file and never changes your music files. A folder that
+  holds several albums, or any `cover`, `front` or `folder` picture, is left as
+  it is.
+- Folders under **Never save in** are left alone with all that is in them, and so
+  are folders that Intake works on.
+- An album without a certain match is tried again after 30 days, or when you
+  switch on another source.
+
+### Undo
+
+*New in 1.3.0.*
+
+Pictures saved to an album folder, by you or automatically, are listed under
+**Saved covers** in the preferences (the last 200). **Undo** there, or **Undo
+Saved Cover** in the panel's menu, moves the picture to the Trash and gives a
+replaced one its place back. On a drive without a Trash it asks before it
+deletes. If the picture has changed since, or the old one is gone, nothing is
+touched. An album whose cover you undo gets no automatic one again.
+
+Pictures embedded in the music files can't be undone here.
+
+### Find Cover
+
+Right-click the panel and choose **Find Cover...** (**Fetch Missing...** before
+1.3.0) to look for pictures of
 the current track's album online. What is found appears as a row of small
 pictures under the cover:
 

@@ -25,9 +25,11 @@
 #include "album_art/fb2k/HostAlbum.h"
 #include "album_art/fb2k/HostArt.h"
 #include "album_art/fb2k/HostCover.h"
+#include "album_art/fb2k/HostCovers.h"
 #include "album_art/fb2k/HostExecutor.h"
 #include "album_art/fb2k/TrackInfoReader.h"
 #include "common/Numbers.h"
+#include "common/tests/Fakes.h"
 
 #include <condition_variable>
 #include <deque>
@@ -165,6 +167,7 @@ inline NSHashTable<AlbumArtController *> *controllers() {
     return all;
 }
 inline bool online = true;
+inline jl::album_art::AlbumNote albumNote;
 inline bool searchable = true;
 inline bool driveThere = true;
 inline bool showable = true, gateOpen = true;                      // the views' answers
@@ -251,6 +254,24 @@ struct AlbumReaderFake final : AlbumReader {
 std::shared_ptr<AlbumReader> makeAlbumReader(std::shared_ptr<Files>) { return std::make_shared<AlbumReaderFake>(); }
 
 std::shared_ptr<ArtHost> makeArtHost(std::shared_ptr<Files>) { return std::make_shared<ArtHostFake>(); }
+
+std::shared_ptr<CoverLog> coverLog() {
+    static auto *const log = new auto(std::make_shared<CoverLog>(std::make_shared<MemoryFiles>(), "/covers.json", std::shared_ptr<Executor>(std::shared_ptr<void>(), &hostExecutor())));
+    return *log;
+}
+AlbumNote albumNote(const metadb_handle_ptr &) { return fakes::albumNote; }
+// For the preferences, which only ask it how it stands.
+AutoCovers &autoCovers() {
+    static std::shared_ptr<AutoCovers> one;
+    static auto *const gate = new WriteGate(nullptr);
+    one = std::make_shared<AutoCovers>(AutoParts{.covers = coverLog(), .settings = fakes::settings, .calendar = std::make_shared<FixedCalendar>(), .gate = *gate});
+    return *one;
+}
+void undoSavedCover(const std::string &id) { fakes::note("undo of " + id); }
+std::optional<std::string> fileOf(const SavedCover &) { return std::nullopt; }
+std::string hostFolderOf(const std::string &native) { return native; }
+std::string nativeFolderOf(const std::string &host) { return host; }
+void undoSavedCover(const metadb_handle_ptr &track) { fakes::note("undo for " + track->title); }
 
 JL_COMPONENT_END
 

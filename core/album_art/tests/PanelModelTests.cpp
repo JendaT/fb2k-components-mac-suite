@@ -98,6 +98,8 @@ struct FakeHost final : PanelHost {
     }
     void stop(std::shared_ptr<PanelFetch> fetch) override { static_cast<FakeFetch&>(*fetch).stopped = true; }
     void run(Task task) override { world.executor->post(Priority::UserInitiated, std::move(task)); }
+    AlbumNote note(const PanelTrack& track) override { return {.line = "about " + shown(track), .undo = "cover.jpg"}; }
+    void undoSaved(const PanelTrack& track) override { world.tell("undo for " + shown(track)); }
     World& world;
 };
 
@@ -523,9 +525,23 @@ TEST(menuCommands) {
     w.choose("Slideshow");
     w.choose("30 Seconds");
     w.choose("Slideshow");
-    w.choose("Fetch Missing...");
+    w.choose("Find Cover...");
+    w.choose("Automatic Covers...");
     w.choose("Album Art Preferences...");
-    CHECK_EQ(w.told(), "slideshow 0; slideshow 0; slideshow 30; fetch missing; preferences; ");
+    CHECK_EQ(w.told(), "slideshow 0; slideshow 0; slideshow 30; fetch missing; preferences; preferences; ");
+}
+
+TEST(theMenuKnowsTheAlbum) {
+    World w;
+    w.open();
+    for (const MenuItem& i : w.panel->menu(true)) CHECK(!i.title.starts_with("about") && !i.title.starts_with("Undo"));
+    w.play(w.track("a"));
+    w.executor->runAll();
+    w.told();
+    const auto menu = w.panel->menu(true);
+    CHECK_EQ(std::ranges::count_if(menu, [](const MenuItem& i) { return i.title == "about a" && !i.enabled; }), 1);
+    w.choose("Undo Saved Cover");
+    CHECK_EQ(w.told(), "undo for a; ");
 }
 
 TEST(quit) {

@@ -15,7 +15,7 @@ using Kind = SettingRow::Kind;
 struct Page {
     std::shared_ptr<jl::SettingsStore> store = jl::makeMemorySettings();
     TidalState tidal = TidalState::Ready;
-    std::vector<SettingRow> rows = artPage({.tidal = [this] { return tidal; }});
+    std::vector<SettingRow> rows = artPage({.tidal = [this] { return tidal; }, .automatic = [] { return "Off"; }});
 
     const SettingRow& row(std::string_view id) const {
         const auto found = std::ranges::find(rows, id, &SettingRow::id);
@@ -31,7 +31,7 @@ struct Page {
 // The names and numbers are in the users' stores.
 TEST(defaults) {
     Page p;
-    const std::pair<const char*, double> expected[] = {{"source.caa", 1}, {"source.tidal", 1}, {"source.itunes", 1}, {"source.deezer", 1}, {"save.name", 0},
+    const std::pair<const char*, double> expected[] = {{"auto.mode", 0}, {"auto.min_pixels", 500}, {"source.caa", 1}, {"source.tidal", 1}, {"source.itunes", 1}, {"source.deezer", 1}, {"save.name", 0},
                                                        {"save.manual", 0}, {"view.layout", 0}, {"hero.slideshow", 1}, {"hero.slideshow_seconds", 10}};
     for (const auto& [name, value] : expected) CHECK_EQ(p.value(name), value);
     CHECK_EQ(std::ranges::count_if(p.rows, [](const SettingRow& r) { return !r.key.empty(); }), std::ssize(expected));
@@ -50,9 +50,19 @@ TEST(theRows) {
         CHECK(!row.id.empty() && ids.insert(row.id).second);
         if (!row.key.empty()) CHECK(row.key == row.id && row.key.starts_with(kSettingsPrefix) && keys.insert(row.key).second);
     }
-    CHECK_EQ(headings, "Sources;Saving;View;");
-    // Nothing that isn't built yet.
-    for (const SettingRow& row : p.rows) for (const std::string* text : {&row.label, &row.help}) CHECK(text->find("utomatic") == text->npos && text->find("Undo") == text->npos);
+    CHECK_EQ(headings, "Automatic covers;Sources;Saving;View;Saved covers;");
+    CHECK(ids.contains(std::string(kRowSkipFolders)) && ids.contains(std::string(kRowSavedCovers)));
+}
+
+TEST(automatic) {
+    Page p;
+    CHECK(!p.enabled("auto.min_pixels"));
+    CHECK(!p.change("auto.mode", 1));                              // showing without saving isn't built yet
+    CHECK(p.change("auto.mode", 2) && storedAutoMode(*p.store) == AutoMode::Save);
+    CHECK(p.enabled("auto.min_pixels"));
+    for (const int pixels : {300, 500, 1000, 1400}) CHECK(p.change("auto.min_pixels", pixels) && storedSmallest(*p.store) == pixels);
+    CHECK(!p.change("auto.min_pixels", 600));
+    CHECK_EQ(jl::settingText(p.row(kRowAutoState), *p.store), "Off");
 }
 
 TEST(sources) {
