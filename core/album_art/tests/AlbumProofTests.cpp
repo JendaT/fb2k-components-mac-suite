@@ -98,7 +98,16 @@ TEST(errors) {
     r.source.once = true;
     prove(r, {offer("a", 10), offer("b", 10)});
     CHECK_EQ(r.levels, "LP");
-    CHECK(!r.error);
+    CHECK(r.error && r.error->message == "404");
+
+    // One list fails and the other is of another edition: the likeliest album was never compared.
+    r.source.lists = {{"b", tracks(11)}};
+    r.source.error = SourceError{ArtworkError::ApiError, "500"};
+    r.source.asked.clear();
+    prove(r, {offer("a", 10), offer("b", 10)});
+    CHECK_EQ(r.source.asked, "a b ");
+    CHECK_EQ(r.levels, "LL");
+    CHECK(r.error && r.error->message == "500");
 }
 
 }  // namespace

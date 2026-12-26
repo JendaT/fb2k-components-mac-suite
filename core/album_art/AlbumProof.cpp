@@ -14,6 +14,7 @@ struct Proof {
     std::vector<RemoteArtwork> artwork;
     std::function<void(std::vector<RemoteArtwork>, std::optional<SourceError>)> done;
     std::vector<AlbumClaim> finalists;
+    std::optional<SourceError> error;                              // the first
 };
 
 std::vector<AlbumClaim> finalistsOf(const AlbumFacts& album, const std::vector<RemoteArtwork>& artwork) {
@@ -32,17 +33,18 @@ std::vector<AlbumClaim> finalistsOf(const AlbumFacts& album, const std::vector<R
     return all;
 }
 
-void next(const std::shared_ptr<Proof>& p, std::optional<SourceError> error) {
+void next(const std::shared_ptr<Proof>& p, const std::optional<SourceError>& error) {
+    if (!p->error) p->error = error;
     // Only this album's reply may be broken. If the service can't be reached or is busy, the next won't do better.
     if (p->finalists.empty() || (error && error->code != ArtworkError::ApiError)) {
-        p->done(std::move(p->artwork), std::move(error));
+        p->done(std::move(p->artwork), std::move(p->error));
         return;
     }
     const AlbumClaim claim = std::move(p->finalists.front());
     p->finalists.erase(p->finalists.begin());
     p->source.tracks(claim.id, [p, id = claim.id](std::optional<TrackList> tracks, std::optional<SourceError> failed) {
         if (tracks) for (RemoteArtwork& a : p->artwork) if (a.claim.id == id) a.match = matchAlbum(p->album, a.claim, &*tracks);
-        next(p, std::move(failed));
+        next(p, failed);
     });
 }
 
@@ -56,7 +58,7 @@ void proveAlbum(ArtworkSource& source, AlbumFacts album, std::vector<RemoteArtwo
                 std::function<void(std::vector<RemoteArtwork> artwork, std::optional<SourceError> error)> done) {
     matchArtwork(album, artwork);
     std::vector<AlbumClaim> finalists = finalistsOf(album, artwork);
-    next(std::make_shared<Proof>(Proof{source, std::move(album), std::move(artwork), std::move(done), std::move(finalists)}), std::nullopt);
+    next(std::make_shared<Proof>(Proof{source, std::move(album), std::move(artwork), std::move(done), std::move(finalists), std::nullopt}), std::nullopt);
 }
 
 JL_COMPONENT_END

@@ -37,12 +37,14 @@ struct Source final : ArtworkSource {
     }
     void tracks(const std::string& id, TracksDone done) override {
         const auto list = lists.find(id);
-        done(list == lists.end() ? std::nullopt : std::optional(list->second), listError);
+        const bool fails = listError && (failing.empty() || failing == id);
+        done(list == lists.end() || fails ? std::nullopt : std::optional(list->second), fails ? listError : std::nullopt);
     }
     void cancel() override { ++cancels; }
     std::vector<RemoteArtwork> artwork;
     std::map<std::string, TrackList> lists;
     std::optional<SourceError> error, listError;
+    std::string failing;                                           // whose list has listError. Empty: all
     bool on = true, silent = false;
     int searches = 0, cancels = 0;
     TrackInfo track;
@@ -182,6 +184,12 @@ TEST(whoAnswered) {
     t.a->listError = SourceError{ArtworkError::RateLimited, "busy"};
     t.a->artwork = {offer("a")};
     CHECK_EQ(t.found(), "none, not all answered | a: Same artist and title");
+    t.a->listError = SourceError{ArtworkError::ApiError, "500"};   // of the likeliest album, and the next one doesn't match
+    t.a->failing = "a";
+    t.a->artwork = {offer("a"), offer("a2")};
+    t.a->lists = {{"a2", tracks(11)}};
+    CHECK_EQ(t.found(), "none, not all answered | a: Same artist and title");
+    CHECK_EQ(t.log->lines.back(), "a failed: 500");
     t.a->on = false;
     CHECK_EQ(t.found(), "none");
     t.b->on = t.c->on = false;
