@@ -30,6 +30,7 @@ Unified search, first cut. Untested in the app: these entries wait for a hands-o
 - **Source list by keyboard**: Down and Up in the search field go through the sources and on to the tracks, Tab goes straight to them, and Up on the Browser's first track returns to the field.
 - **Switch sources by keyboard**: With several sources, Right and Left at the end of the search text choose the one Return shows, in the results jump between them, and in the Browser (List and Rows) show the other one's results.
 - **SimPlaylist Preferences in the search view**: Right-click the search field's bar, the source lines or the Browser's title bar.
+- **Note rows**: Your own notes between the tracks in List and Rows, in six styles, a sticky note among them; right-click a track, then Add Note, above the track or its album.
 
 ### Changed
 - **Search source**: A new search starts at the first source again; the chosen source is drawn stronger, and a click on its line shows its results.
