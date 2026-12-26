@@ -852,6 +852,11 @@ void testTextsThatCantBeKept() {
           "the table says so and shows what is");
     [page.page viewWillAppear];
     CHECK(page.custom().enabled, "until the page is opened again");
+
+    g_context = "a name that begins with U+FEFF";
+    documents.values[Cat] = json(@[made(@"custom.1", @"\uFEFFOne", @"%one%")]);
+    [page.page viewWillAppear];
+    CHECK([Page::field(page.custom(), @"name", 0).stringValue characterAtIndex:0] == 0xFEFF, "keeps it in its field");
 }
 
 void testRefusedThenAPostDuringAnEdit() {
@@ -911,6 +916,8 @@ void testLayout() {
     CHECK(NSMinY(list) > NSMaxY(c.addRemoveControl.frame), "both under the custom columns");
     for (SimPlaylistColumnListControls *one in @[c.listColumns, c.rowsColumns]) {
         NSTableView *table = one.tableView;
+        CHECK_DOUBLE_EQ(NSHeight(one.hintLabel.frame), 28, "two lines for its hint");
+        CHECK_DOUBLE_EQ(NSMinY(table.enclosingScrollView.frame), NSMaxY(one.hintLabel.frame) + 8, "and the table 8 under it");
         CGFloat wide = 0;
         for (NSTableColumn *column in table.tableColumns) wide += column.width;
         CHECK(wide <= NSWidth(table.enclosingScrollView.contentView.bounds) + 0.5, "its columns fit it");

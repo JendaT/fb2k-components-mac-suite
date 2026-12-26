@@ -202,6 +202,16 @@ void checksAndDrags() {
     CHECK(drags->drop(Set::Rows, 3), "goes on when its row moves");
     drags.run();
     CHECK_TEXT(ids("rows_columns"), "builtin.codec builtin.bpm builtin.album", "and takes its column");
+
+    start("a drop above a column that has gone meanwhile");
+    keep("rows_columns", {codec(), bpm(), album()});
+    Page above;
+    CHECK(above->beginDrag(Set::Rows, 3), "a drag");
+    keep("rows_columns", {codec(), bpm()});
+    CHECK(above->drop(Set::Rows, 5), "dropped above the third");
+    above.run();
+    CHECK(ids("rows_columns") == "builtin.codec builtin.bpm" && above.told.empty(), "moves nothing");
+    CHECK_TEXT(above.shown(Set::Rows), "Playing*, Title*, Artist*, Codec, BPM", "and shows what is stored");
 }
 
 void widths() {
@@ -279,6 +289,19 @@ void customColumns() {
     edits->setAlignment(0, columns::Alignment::Right);
     edits->rename(7, "None");
     CHECK_TEXT(edits.told, "both both both", "an edit that changes nothing writes nothing");
+
+    start("there and back before the page has read again");
+    keep(kCustom, {one()});
+    Page back;
+    back->rename(0, "Uno");
+    back->rename(0, "One");
+    back->setPattern(0, "%uno%");
+    back->setPattern(0, "%one%");
+    back->setAlignment(0, columns::Alignment::Right);
+    back->setAlignment(0, columns::Alignment::Left);
+    back.run();
+    now = read(kCustom);
+    CHECK(now[0]->name == "One" && now[0]->pattern() == "%one%" && now[0]->alignment == columns::Alignment::Left, "the last edit counts");
 
     start("changed unseen");
     keep(kCustom, {one(), two()});
