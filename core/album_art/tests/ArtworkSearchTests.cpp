@@ -158,7 +158,7 @@ TEST(errors) {
     t.start(track());
     t.a->end({picture("alpha", "a1")});
     t.b->end({}, SourceError{ArtworkError::Timeout, "Request timed out"});
-    CHECK_EQ(t.look(), "start|Searching Alpha, Beta|found a1|Searching Beta|found a1|1 images found|failed 1002 Beta didn't answer in time.");
+    CHECK_EQ(t.look(), "start|Searching Alpha, Beta|found a1|Searching Beta|found a1|1 image found|failed 1002 Beta didn't answer in time.");
     CHECK_EQ(text::join(t.log->lines, "|"), "Beta search failed: Request timed out");
 
     t.start(track());
@@ -205,7 +205,7 @@ TEST(picturesAndAnError) {
     t.start(track());
     t.a->end({picture("alpha", "a")}, SourceError{ArtworkError::Timeout, "Out of time"});
     t.b->end({});
-    CHECK_EQ(t.look(), "start|Searching Alpha, Beta|found a|Searching Beta|found a|1 images found|failed 1002 Alpha didn't answer in time.");
+    CHECK_EQ(t.look(), "start|Searching Alpha, Beta|found a|Searching Beta|found a|1 image found|failed 1002 Alpha didn't answer in time.");
 }
 
 TEST(refused) {
@@ -240,7 +240,7 @@ TEST(sourceThatIsOff) {
     t.b->on = false;
     t.a->atOnce = {picture("alpha", "a")};
     t.start(track());
-    CHECK_EQ(t.look(), "start|Searching Alpha|found a|1 images found");
+    CHECK_EQ(t.look(), "start|Searching Alpha|found a|1 image found");
     CHECK(t.b->artists.empty());
 }
 
@@ -263,7 +263,7 @@ TEST(lateAnswerOfAnOlderSearch) {
     CHECK_EQ(t.look(), "start|Searching Alpha");
     CHECK(t.search->searching());
     t.a->end({picture("alpha", "fresh")});
-    CHECK_EQ(t.look(), "found fresh|1 images found");
+    CHECK_EQ(t.look(), "found fresh|1 image found");
 }
 
 TEST(cancelled) {
@@ -297,7 +297,7 @@ TEST(timeout) {
     t.executor->advance(Millis(44999));
     CHECK_EQ(t.look(), "");
     t.executor->advance(Millis(1));
-    CHECK_EQ(t.look(), "found a|1 images found|failed 1002 Beta didn't answer in time.");   // the pictures stay
+    CHECK_EQ(t.look(), "found a|1 image found|failed 1002 Beta didn't answer in time.");   // the pictures stay
     CHECK_EQ(t.a->cancels, 1);
     CHECK_EQ(t.b->cancels, 1);
     CHECK(!t.search->searching());
@@ -332,7 +332,7 @@ TEST(twoPanels) {
     const auto executor = std::make_shared<ManualExecutor>();
     const auto http = std::make_shared<FakeHttp>([](const HttpRequest&) { return FakeHttp::text(200, R"({"data":[{"cover_xl":"https://img.example/a.jpg"}]})"); });
     const auto deezer = [&] { return ArtworkSources{std::make_shared<AlbumSearchSource>(kDeezer, http, executor, std::shared_ptr<Clock>(executor, &executor->clock()))}; };
-    constexpr const char* kFound = "start|Searching Deezer|found https://img.example/a.jpg|1 images found";
+    constexpr const char* kFound = "start|Searching Deezer|found https://img.example/a.jpg|1 image found";
     Panel one(deezer, executor), two(deezer, executor);
     one.start(track("One"));
     two.start(track("Two"));
@@ -369,7 +369,7 @@ TEST(oneIsOutOfTime) {
     executor->advance(Millis(34999));
     CHECK_EQ(p.look(), "");
     executor->advance(Millis(1));
-    CHECK_EQ(p.look(), "found https://img.example/a.jpg|1 images found|failed 1002 iTunes didn't answer in time.");
+    CHECK_EQ(p.look(), "found https://img.example/a.jpg|1 image found|failed 1002 iTunes didn't answer in time.");
 }
 
 // The album
@@ -418,7 +418,7 @@ TEST(theAlbumComesFirst) {
     t.a->end({cover("alpha", "a")});
     CHECK_EQ(t.a->story, "id-a");
     t.b->end({}, SourceError{ArtworkError::Timeout, "Request timed out"});
-    CHECK_EQ(t.look(), "start|Searching Alpha, Beta|found a|Searching Beta|found a|1 images found|failed 1002 Beta didn't answer in time.");
+    CHECK_EQ(t.look(), "start|Searching Alpha, Beta|found a|Searching Beta|found a|1 image found|failed 1002 Beta didn't answer in time.");
     t.a->endTracks(std::nullopt, SourceError{ArtworkError::Timeout, "Out of time"});
     CHECK_EQ(t.look(), "");                                        // the picture is there all the same
     CHECK_EQ(text::join(t.log->lines, "|"), "Beta search failed: Request timed out|Alpha track list failed: Out of time");
@@ -435,7 +435,7 @@ TEST(onlyOtherAlbums) {
     CHECK_EQ(t.look(), "Comparing the albums");
     CHECK(t.search->searching());
     t.search->setAlbum(std::nullopt);
-    CHECK_EQ(t.look(), "found a|1 images found|failed 1005 Only other albums found.");
+    CHECK_EQ(t.look(), "found a|1 image found|failed 1005 Only other albums found.");
     CHECK(!t.search->searching());
 
     // The folder tells that it is a compilation.
@@ -455,9 +455,9 @@ TEST(onlyOtherAlbums) {
     t.search->search(track());
     t.a->end({cover("alpha", "a")});
     t.b->end({}, SourceError{ArtworkError::ApiError, "x"});
-    CHECK_EQ(t.look(), "start|Searching Alpha, Beta|found a|Searching Beta|found a|1 images found|failed 1003 Beta didn't answer.");
+    CHECK_EQ(t.look(), "start|Searching Alpha, Beta|found a|Searching Beta|found a|1 image found|failed 1003 Beta didn't answer.");
     t.search->setAlbum(compilation);
-    CHECK_EQ(t.look(), "found a|1 images found|failed 1003 Beta didn't answer. Only other albums found.");
+    CHECK_EQ(t.look(), "found a|1 image found|failed 1003 Beta didn't answer. Only other albums found.");
 
     // It doesn't wait for ever.
     t.search->search(track());
@@ -465,7 +465,7 @@ TEST(onlyOtherAlbums) {
     t.b->end({});
     t.look();
     t.executor->advance(Millis(45000));
-    CHECK_EQ(t.look(), "found a|1 images found|failed 1005 Only other albums found.");
+    CHECK_EQ(t.look(), "found a|1 image found|failed 1005 Only other albums found.");
 }
 
 // Two editions with one picture: the one that fits decides, whichever comes first.

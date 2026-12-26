@@ -138,7 +138,7 @@ TEST(askedAgainWhileBusy) {
     CHECK_EQ(s.asked(), 1u);
     s.run(Millis(1));
     CHECK_EQ(s.asked(), 2u);
-    s.run(Millis(4999));
+    s.run(Millis(2999));
     CHECK_EQ(a->calls, 0);
     s.run(Millis(1));
     CHECK_EQ(a->calls, 1);
@@ -167,8 +167,8 @@ TEST(busyToTheEnd) {
     const auto a = s.lookup("a"), hasty = s.lookup("b", {}, Millis(2500));
     s.run(Millis(1000));
     CHECK_EQ(hasty->calls, 1);                                     // no time for another
-    for (int i = 0; i < 16; ++i) s.run(Millis(1000));
-    CHECK_EQ(s.asked(), 5u);
+    for (int i = 0; i < 27; ++i) s.run(Millis(1000));
+    CHECK_EQ(s.asked(), 7u);
     CHECK_EQ(a->calls, 1);
     CHECK(a->error && a->error->code == ArtworkError::RateLimited);
     CHECK_EQ(a->error ? a->error->service : "", "MusicBrainz");

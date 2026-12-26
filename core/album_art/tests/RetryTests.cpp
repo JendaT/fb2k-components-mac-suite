@@ -18,16 +18,17 @@ TEST(whatIsAskedAgain) {
     for (const ArtworkError code : {ArtworkError::NetworkUnavailable, ArtworkError::ApiError}) CHECK(!again(broken(code)));
 }
 
-TEST(threeTimes) {
+TEST(fiveTimes) {
     Retry retry;
     std::string waits;
     while (const auto wait = retry.next(reply(503), Millis(90000))) waits += std::to_string(wait->count()) + " ";
-    CHECK_EQ(waits, "2000 5000 10000 ");
+    CHECK_EQ(waits, "2000 3000 5000 8000 10000 ");
 }
 
 TEST(asTheServerWishes) {
     const auto wait = [](Millis asked, Millis left = Millis(90000)) { return Retry().next(reply(429, asked), left).value_or(Millis(-1)).count(); };
     CHECK_EQ(wait(Millis(7000)), 7000);
+    CHECK_EQ(wait(Millis(1000)), 2000);                            // no sooner than by itself
     CHECK_EQ(wait(Millis(30000)), 30000);
     CHECK_EQ(wait(Millis(31000)), -1);
     CHECK_EQ(wait(Millis(7000), Millis(7001)), 7000);
@@ -67,7 +68,7 @@ TEST(answeredInTheEnd) {
     CHECK_EQ(s.asked(), 1u);
     s.run(Millis(1));
     CHECK_EQ(s.asked(), 2u);
-    s.run(Millis(5000));
+    s.run(Millis(3000));
     CHECK_EQ(s.asked(), 3u);
     CHECK_EQ(s.outcome->calls, 1);
     CHECK_EQ(s.outcome->artwork.size(), 1u);
@@ -79,11 +80,11 @@ TEST(answeredInTheEnd) {
 TEST(busyToTheEnd) {
     Search s;
     s.http->setAnswer([](const HttpRequest&) { return HttpResponse{.status = 503}; });
-    for (const int wait : {2000, 5000, 10000}) {
+    for (const int wait : {2000, 3000, 5000, 8000, 10000}) {
         CHECK_EQ(s.outcome->calls, 0);
         s.run(Millis(wait));
     }
-    CHECK_EQ(s.asked(), 4u);
+    CHECK_EQ(s.asked(), 6u);
     CHECK(s.outcome->calls == 1 && s.outcome->error && s.outcome->error->code == ArtworkError::RateLimited);
 
     Search asksForTooMuch(Millis(20000));
@@ -118,7 +119,7 @@ TEST(silent) {
         }
         s.executor->advance(Millis(500));
     }
-    CHECK_EQ(at, "0 12000 27000 ");
+    CHECK_EQ(at, "0 12000 25000 ");
     CHECK(s.outcome->calls == 1 && s.outcome->error && s.outcome->error->code == ArtworkError::Timeout);
 }
 

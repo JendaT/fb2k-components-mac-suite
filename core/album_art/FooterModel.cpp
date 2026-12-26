@@ -1,4 +1,5 @@
 #include "album_art/FooterModel.h"
+#include "album_art/RemoteArtwork.h"
 
 JL_COMPONENT_BEGIN(album_art)
 
@@ -109,7 +110,7 @@ FooterPlan FooterModel::plan(double width, TextMeasurer& measurer) const {
         }
         case FooterState::Thumbnails: {
             if (thumbnails_.empty()) break;
-            std::string text = std::to_string(thumbnails_.size()) + " images found";
+            std::string text = imagesFound(thumbnails_.size());
             if (!note_.empty()) {
                 text += ". " + note_;
                 if (measurer.measure(text, Font{.size = kCountSize, .weight = 400}).width > room) text = note_;   // the pictures can be counted

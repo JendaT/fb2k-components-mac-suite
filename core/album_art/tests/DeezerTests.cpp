@@ -27,6 +27,39 @@ TEST(noOperatorsFromNames) {
     CHECK_EQ(query("\\\"\\"), "artist:\"A\" album:\"\"");
 }
 
+// The search with fields doesn't know every album.
+TEST(asksAgainWithoutFields) {
+    const auto album = [](std::string artist, std::string title, std::string picture) {
+        return R"({"cover_xl":"https://img.example/)" + picture + R"(.jpg","title":")" + title + R"(","artist":{"name":")" + artist + "\"}}";
+    };
+    const auto searched = [&](std::string strict, std::string plain, int plainStatus = 200) {
+        Bench b;
+        std::string asked;
+        b.http->setAnswer([&](const HttpRequest& r) {
+            const std::string q = url::parseQuery(r.url.substr(r.url.find('?') + 1)).front().second.value_or("");
+            asked += q + "; ";
+            const bool fields = q.starts_with("artist:");
+            return FakeHttp::text(fields ? 200 : plainStatus, "{\"data\":[" + (fields ? strict : plain) + "]}");
+        });
+        TrackInfo t;
+        t.artist = t.albumArtist = "Bj\xC3\xB6rk";
+        t.album = "Post";
+        const auto outcome = std::make_shared<Outcome>();
+        const auto source = make(b);
+        source->search(t, Millis(1000), into(outcome));
+        b.run();
+        CHECK_EQ(outcome->calls, 1);
+        for (const RemoteArtwork& a : outcome->artwork) asked += a.claim.artist + " ";
+        return asked + (outcome->error ? "error" : "");
+    };
+    const std::string fields = "artist:\"Bj\xC3\xB6rk\" album:\"Post\"; ", plain = "\"Bj\xC3\xB6rk\" \"Post\"; ";
+    const std::string right = album("Bj\xC3\xB6rk", "Post", "a"), wrong = album("Urban", "Other", "b");
+    CHECK_EQ(searched(right, ""), fields + "Bj\xC3\xB6rk ");
+    CHECK_EQ(searched("", right), fields + plain + "Bj\xC3\xB6rk ");
+    CHECK_EQ(searched(wrong, wrong + "," + right), fields + plain + "Urban Bj\xC3\xB6rk ");
+    CHECK_EQ(searched(wrong, "", 500), fields + plain + "Urban error");
+}
+
 // What a source does with a cancel, whatever the service.
 TEST(cancel) {
     Bench b;
@@ -177,17 +210,17 @@ TEST(refusals) {
     l.replies[kFirst] = {200, quota};
     auto got = l.tracks();
     l.run(Millis(1999));
-    CHECK_EQ(l.http->requests().size(), 2u);                       // the search, the list
+    CHECK_EQ(l.http->requests().size(), 3u);                       // the search, without fields too, the list
     l.page(kFirst, 2, R"(,"total":2)");
     l.run(Millis(1));
     CHECK(got->calls == 1 && got->tracks && !got->error);
     l.replies[kFirst] = {200, quota};
     got = l.tracks();
-    for (const int wait : {2000, 5000, 10000}) l.run(Millis(wait));
+    for (const int wait : {2000, 3000, 5000, 8000, 10000}) l.run(Millis(wait));
     CHECK(got->calls == 1 && !got->tracks && got->error && got->error->code == ArtworkError::RateLimited);
-    CHECK_EQ(l.http->requests().size(), 7u);
+    CHECK_EQ(l.http->requests().size(), 10u);
 
-    for (const auto& [reply, expected, asked] : {std::tuple(quota, ArtworkError::RateLimited, 4u), std::tuple(std::string(R"({"error":{"code":800}})"), ArtworkError::ApiError, 1u)}) {
+    for (const auto& [reply, expected, asked] : {std::tuple(quota, ArtworkError::RateLimited, 6u), std::tuple(std::string(R"({"error":{"code":800}})"), ArtworkError::ApiError, 1u)}) {
         Bench b;
         b.http->setAnswer([&reply](const HttpRequest&) { return FakeHttp::text(200, reply); });
         const auto source = make(b);
@@ -195,7 +228,7 @@ TEST(refusals) {
         track.artist = track.albumArtist = track.album = "x";
         const auto outcome = std::make_shared<Outcome>();
         source->search(track, kBudget, into(outcome));
-        for (const int wait : {2000, 5000, 10000}) b.run(Millis(wait));
+        for (const int wait : {2000, 3000, 5000, 8000, 10000}) b.run(Millis(wait));
         CHECK(outcome->calls == 1 && outcome->artwork.empty() && outcome->error && outcome->error->code == expected);
         CHECK_EQ(b.http->requests().size(), asked);
     }
@@ -212,7 +245,7 @@ TEST(listsWithinTheBudget) {
     CHECK(got->calls == 1 && got->error && got->error->code == ArtworkError::Timeout);
     const auto late = l.tracks();
     CHECK(late->calls == 1 && late->error && late->error->code == ArtworkError::Timeout);
-    CHECK_EQ(l.http->requests().size(), 2u);
+    CHECK_EQ(l.http->requests().size(), 3u);
 }
 
 TEST(cancelledLists) {

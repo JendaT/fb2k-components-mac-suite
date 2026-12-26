@@ -115,7 +115,7 @@ TEST(words) {
     f.model.showError(std::nullopt);
     CHECK_EQ(f.says(), "Search failed");
     f.model.showThumbnails(pictures(1));
-    CHECK_EQ(f.says(), "1 images found");
+    CHECK_EQ(f.says(), "1 image found");
     f.model.showThumbnails({});
     CHECK_EQ(f.says(), "");
 }

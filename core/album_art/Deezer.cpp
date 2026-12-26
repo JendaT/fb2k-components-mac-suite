@@ -14,6 +14,11 @@ std::string deezerUrl(const TrackInfo& track) {
            url::composeQuery({{"q", "artist:" + inQuotes(track.albumArtist) + " album:" + inQuotes(track.album)}, {"limit", "10"}}, url::Allowed::FormValue);
 }
 
+std::string deezerWiderUrl(const TrackInfo& track) {
+    return "https://api.deezer.com/search/album?" +
+           url::composeQuery({{"q", inQuotes(track.albumArtist) + " " + inQuotes(track.album)}, {"limit", "10"}}, url::Allowed::FormValue);
+}
+
 std::vector<RemoteArtwork> deezerArtwork(std::string_view reply) {
     std::vector<RemoteArtwork> out;
     const Json json = jsonObject(reply);

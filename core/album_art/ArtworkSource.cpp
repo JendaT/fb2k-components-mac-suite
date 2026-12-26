@@ -125,10 +125,20 @@ void AlbumSearchSource::begin(const TrackInfo& track) {
     }
     HttpRequest request;
     request.url = service_.url(track);
-    ask(std::move(request), [this](const SourceReply& reply) {
+    ask(std::move(request), [this, track](const SourceReply& reply) {
         std::optional<SourceError> error = failureOf(reply, service_.name);
         if (!error) found_ = service_.artwork(reply.text());
-        end(std::move(error));
+        const auto isIt = [mine = factsOf(track)](const RemoteArtwork& a) { return matchAlbum(mine, a.claim).level != MatchLevel::Wrong; };
+        if (error || !service_.widerUrl || std::ranges::any_of(found_, isIt)) return end(std::move(error));
+        HttpRequest wider;
+        wider.url = service_.widerUrl(track);
+        ask(std::move(wider), [this](const SourceReply& second) {
+            std::optional<SourceError> failed = failureOf(second, service_.name);
+            if (!failed) {
+                for (RemoteArtwork& a : service_.artwork(second.text())) if (!isRepeated(found_, a)) found_.push_back(std::move(a));
+            }
+            end(std::move(failed));
+        });
     });
 }
 

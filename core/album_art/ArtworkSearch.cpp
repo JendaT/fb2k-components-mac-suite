@@ -19,7 +19,7 @@ std::string joined(const std::vector<std::string>& names) {
 bool onlyOtherAlbums(const std::vector<RemoteArtwork>& artwork) {
     return !artwork.empty() && std::ranges::all_of(artwork, [](const RemoteArtwork& a) { return a.match.level == MatchLevel::Wrong; });
 }
-std::string countOf(const std::vector<RemoteArtwork>& artwork) { return std::to_string(shownAtFirst(artwork)) + " images found"; }
+std::string countOf(const std::vector<RemoteArtwork>& artwork) { return imagesFound(static_cast<std::size_t>(shownAtFirst(artwork))); }
 
 }  // namespace
 

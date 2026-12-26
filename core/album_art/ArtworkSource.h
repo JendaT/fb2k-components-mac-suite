@@ -105,6 +105,7 @@ struct AlbumSearch {
     std::string (*tracksUrl)(std::string_view albumId);
     TrackPage (*tracks)(std::string_view reply);
     std::optional<SourceError> (*refusal)(std::string_view reply) = nullptr;   // if it sends its errors with status 200
+    std::string (*widerUrl)(const TrackInfo& track) = nullptr;     // asked too if url's reply doesn't have the album; both count
 };
 class AlbumSearchSource final : public HttpSource {
 public:

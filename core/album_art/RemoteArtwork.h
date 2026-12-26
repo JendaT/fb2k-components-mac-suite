@@ -20,6 +20,8 @@ enum class ArtworkError : int {
 };
 
 // One picture that a service offers.
+inline std::string imagesFound(std::size_t n) { return std::to_string(n) + (n == 1 ? " image found" : " images found"); }
+
 struct RemoteArtwork {
     std::string sourceId, sourceName;                              // "caa", "Cover Art Archive"
     std::optional<std::string> thumbnailUrl, fullUrl;              // none: the service's link was no URL

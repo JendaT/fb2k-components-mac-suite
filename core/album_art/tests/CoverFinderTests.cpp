@@ -208,7 +208,7 @@ TEST(aServiceThatRefuses) {
     const auto found = [&t] {
         t.find();
         t.run();
-        for (const int wait : {2000, 5000, 10000}) {
+        for (const int wait : {2000, 3000, 5000, 8000, 10000}) {
             t.executor->advance(Millis(wait));
             t.run();
         }
@@ -218,7 +218,7 @@ TEST(aServiceThatRefuses) {
     CHECK_EQ(found(), "none, not all answered");
     t.pictures = {{deezerUrl(track), R"({"data":[{"id":7,"title":"Album","nb_tracks":10,"cover_xl":"https://img.example/a.jpg","artist":{"name":"Artist"}}]})"}, {deezerTracksUrl("7"), quota}};
     CHECK_EQ(found(), "none, not all answered | 7: Same artist and title");
-    t.pictures = {{deezerUrl(track), R"({"data":[],"total":0})"}};
+    t.pictures = {{deezerUrl(track), R"({"data":[],"total":0})"}, {deezerWiderUrl(track), R"({"data":[],"total":0})"}};
     CHECK_EQ(found(), "none");
 }
 
