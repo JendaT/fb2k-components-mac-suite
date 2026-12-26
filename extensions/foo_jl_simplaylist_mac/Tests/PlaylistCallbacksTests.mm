@@ -591,6 +591,20 @@ void testQuit(SimPlaylistController *one) {
 
 }  // namespace
 
+// A panel may be let go of only while exit() runs. Registered before the program's own statics are made, so it runs after
+// what exit() destroys of them; a destroyed mutex throws.
+__attribute__((constructor)) static void registerLast() {
+    atexit([] {
+        try {
+            SimPlaylistCallbackManager_unregisterController(nil);
+        } catch (const std::exception &e) {
+            printf("FAIL the panels' list is gone at exit: %s\n", e.what());
+            fflush(stdout);
+            _Exit(1);
+        }
+    });
+}
+
 int main() {
     @autoreleasepool {
         addPlaylist("A", 10);
