@@ -52,6 +52,7 @@ Unified search, first cut; untested in the app.
 - **Track radio**: "TIDAL Track Radio" in a TIDAL track's menu shows similar tracks in the Browser.
 - **Radio style**: Radios get their own display style, Rows by default, also once saved as a playlist.
 - **Album and artist links of TIDAL tracks**: Go to TIDAL while signed in; the track menu has the library's too.
+- **Note rows**: Your own notes between the tracks in List and Rows, in six styles, a sticky note among them; right-click a track, then Add Note, above the track or its album.
 
 #### Changed
 - **Browsing**: Can be turned on again, from Preferences, a role panel or the search field's prompt.
