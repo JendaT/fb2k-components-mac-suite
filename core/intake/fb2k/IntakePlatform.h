@@ -11,12 +11,14 @@
 
 #include <chrono>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "../../../shared/jl_decorator_api.h"
 #include "common/Base.h"
 #include "common/Executor.h"
 #include "intake/IntakeMountAliases.h"
+#include "intake/IntakeSwapWork.h"
 
 JL_COMPONENT_BEGIN(intake)
 
@@ -30,9 +32,14 @@ std::chrono::steady_clock::time_point steadyNow();
 std::shared_ptr<Executor> intakeExecutor();
 std::shared_ptr<Clock> intakeClock();
 
-// Any thread but the main one: every mounted filesystem, in mount order;
-// empty when the table cannot be read. Must not wait for a share.
+// Any thread, the main one at a click too: every mounted filesystem, in mount
+// order; empty when the table cannot be read. Must not wait for a share.
 std::vector<MountEntry> mountTable();
+
+// Any thread but the main one, both: the sidecars, and what is at a path.
+// They may wait for a share, and say when it doesn't answer.
+SidecarFileAccess &sidecarFiles();
+FileProbe probeFile(const std::string &path);
 
 // Main thread: the menu a host shows for `sel`, and the action it chose. The
 // table built with the menu holds everything the action needs; one that works

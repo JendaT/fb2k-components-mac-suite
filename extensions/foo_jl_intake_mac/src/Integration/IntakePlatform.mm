@@ -11,6 +11,10 @@
 #include "IntakeMounts.h"
 #include "intake/fb2k/IntakePlatform.h"
 #include "Services.h"
+#include "../Core/IntakeSidecarFiles.h"
+
+#include <cerrno>
+#include <sys/stat.h>
 
 JL_COMPONENT_BEGIN(intake)
 
@@ -31,6 +35,16 @@ std::shared_ptr<Clock> intakeClock() {
 
 std::vector<MountEntry> mountTable() {
     return ::intake::readMountTable();
+}
+
+SidecarFileAccess &sidecarFiles() {
+    return ::intake::posixSidecarFileAccess();
+}
+
+FileProbe probeFile(const std::string &path) {
+    struct stat st;
+    if (::stat(path.c_str(), &st) == 0) return S_ISREG(st.st_mode) ? FileProbe::Regular : FileProbe::Other;
+    return ::intake::isShareUnreachableError(errno) ? FileProbe::Unreachable : FileProbe::Missing;
 }
 
 void buildContextActions(metadb_handle_list_cref sel, pfc::list_t<jl_context_action> &out) {

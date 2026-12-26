@@ -10,7 +10,7 @@
 //  the form, the release and the album, written before the spawn without
 //  a pid and rewritten with the pid and start time once the child exists.
 //  The next session adopts a run that is still going and finishes one
-//  that ended (Integration/IntakeTagFlow, through scanLeftoverRuns).
+//  that ended (fb2k/IntakeTagFlow, through scanLeftoverRuns).
 //
 //  startTagWriteRun (call it on a serial lane):
 //   1. writes the provisional run file; when it can't, nothing starts;

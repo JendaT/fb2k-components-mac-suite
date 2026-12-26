@@ -21,8 +21,8 @@
 #include "intake/fb2k/IntakeNativePath.h"
 #include "IntakeService.h"
 #include "IntakeSetupFlow.h"
-#include "IntakeSwap.h"
-#include "IntakeTagFlow.h"
+#include "intake/fb2k/IntakeSwap.h"
+#include "intake/fb2k/IntakeTagFlow.h"
 
 #include "intake/IntakeActionTable.h"
 #include "intake/IntakeActivity.h"

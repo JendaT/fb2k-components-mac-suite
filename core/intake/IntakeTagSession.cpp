@@ -41,6 +41,14 @@ constexpr unsigned kLookupBlocks = kTagControlAllBetter | kTagControlSwitchRelea
 
 } // namespace
 
+TagWriteOutcome tagWriteOutcome(TagWriteForm form, const EnvelopeResult &envelope, const std::string &label) {
+    TagWriteOutcome o;
+    o.envelope = envelope;
+    o.end = tagWriteEnd(form, envelope, label);
+    if (envelope.outcome == CliOutcome::Ok) o.reply = parseTagApplyReply(envelope.data);
+    return o;
+}
+
 std::shared_ptr<TagSession> TagSession::create(TagSessionServices services, TagSessionHost host) {
     std::shared_ptr<TagSession> session(new TagSession(std::move(services), std::move(host)));
     const std::weak_ptr<TagSession> weak = session;

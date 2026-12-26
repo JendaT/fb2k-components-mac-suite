@@ -18,7 +18,7 @@
 #include "intake/fb2k/IntakeFieldProvider.h"
 #include "IntakeMounts.h"
 #include "intake/fb2k/IntakeNativePath.h"
-#include "IntakeTagFlow.h"
+#include "intake/fb2k/IntakeTagFlow.h"
 
 #include "../Core/IntakeCliMac.h"
 #include "intake/IntakeCommandArgs.h"

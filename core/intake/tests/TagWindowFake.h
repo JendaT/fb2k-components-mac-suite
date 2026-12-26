@@ -1,5 +1,9 @@
 // A tag review window without a window: what it was told to show, and a user's hands.
 #pragma once
+#include <fstream>
+#include <sstream>
+
+#include "common/Json.h"
 #include "common/tests/Fakes.h"
 #include "intake/IntakeTagWindow.h"
 
@@ -52,4 +56,12 @@ inline std::shared_ptr<TagViewFake::Seen> watch(const std::shared_ptr<jl::intake
     seen->window = window;
     window->setView(std::make_unique<TagViewFake>(seen));
     return seen;
+}
+
+// A release of the fixture as the CLI's reply.
+inline std::string tagReply(const char *which) {
+    std::ifstream in(JL_FIXTURES "/tagwindow/replies.json", std::ios::binary);
+    std::stringstream all;
+    all << in.rdbuf();
+    return "{\"ok\":true,\"data\":" + jl::writeJson(*jl::parseJson(all.str()).value().find(which)) + ",\"errors\":[]}";
 }

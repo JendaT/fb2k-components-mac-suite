@@ -3,8 +3,9 @@
 //  foo_jl_intake
 //
 //  The tag review flow in foobar2000 (tag plan Part 1 step 5): the three
-//  menu items open a tag review window (core IntakeTagSession), and this
-//  file is its host, the part that needs the SDK or the action state:
+//  menu items open a tag review window (IntakeTagSession), and this
+//  file is its host, the part that needs the SDK or the action state
+//  (TagFlowHost):
 //   - one window at a time: another album asked for while the window is
 //     busy (unapplied picks, a call running) gets the window's line "Another
 //     album was asked for…" and the window comes to the front; else the
@@ -24,7 +25,7 @@
 //     playlist entry through intakeNativePath (NativePathMenuBudget) and the
 //     view's match key, matched against the applied files (or every file
 //     of the release) under every mount of the share, both Unicode forms
-//     and share links (Core IntakeTagReread); also the canonical form
+//     and share links (IntakeTagReread); also the canonical form
 //     (g_get_canonical_path) of each file on a volume form the playlists
 //     already use, and its share-link forms foobar2000 has tags for;
 //     metadb_io_v2::load_info_async with load_info_force,
@@ -44,16 +45,56 @@
 
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
+#include "common/Base.h"
+#include "common/DateTime.h"
 #include "intake/IntakeActionTable.h"
 #include "intake/IntakeEnvelope.h"
 #include "intake/IntakeExecuteTracker.h"
-#include "../Core/IntakeNames.h"
+#include "intake/IntakeExitWatch.h"
+#include "intake/IntakeTagSession.h"
 #include "intake/IntakeView.h"
 
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
+
+// The rest of the component and the system, as the flow uses them. Main
+// thread, but `runFiles` and `sweepChoices`, which the flow's lane uses.
+struct TagFlowHost {
+    // The mutation lane (LaneHolder::TagWrite): why no mutating call can
+    // start now, "" when one can; its token, 0 when it is busy; its release.
+    std::function<std::string()> whyNotStartable;
+    std::function<std::uint64_t()> acquireLane;
+    std::function<void(std::uint64_t token)> releaseLane;
+    // The tooltips on roots after a failed command.
+    std::function<void(const std::string &id)> clearRootError;
+    std::function<void(const std::string &id, const std::string &text, IntakeStatus baseline)> setRootTooltip;
+    // A mutating call's configuration; false when there is none.
+    std::function<bool(CliConfig &config)> config;
+    std::function<std::vector<std::string>()> incomeFolders;
+    std::function<void()> refresh;  // the status again, after a write
+    std::string outputDirectory;  // of run files, their output and choices files
+    // The runner of mutating calls, never cancelled.
+    std::shared_ptr<ProcessService> writes;
+    RunFileAccess *runFiles = nullptr;  // for good
+    std::shared_ptr<const LocalCalendar> calendar;  // of the run files' names
+    CliHost cli;
+    WatchExit watchExit;
+    // Deletes choices files a crash left in `directory`; how many.
+    std::function<std::size_t(const std::string &directory)> sweepChoices;
+    // A session's own runners, its choices files and its window; the flow
+    // fills in the rest.
+    std::function<TagSessionServices()> session;
+};
+
+// From the component's code for each system; the flow asks once, on the main
+// thread.
+TagFlowHost tagFlowHost();
 
 // actionsDispatch: Review tags…, Edit library tags…, Find intake record
 // for this folder…. Returns what happened, for the Debug line.
@@ -69,14 +110,13 @@ void tagFlowFinishLeftover(const LeftoverRun &run, const EnvelopeResult &envelop
 int tagFlowStuckPid();
 
 // Every published view (IntakeService): the open window's root status.
-// By value: the main-thread block keeps its own reference to the view.
+// By value: the main-thread task keeps its own reference to the view.
 void tagFlowViewPublished(std::shared_ptr<const IntakeView> view);
 
 // on_init: deletes choices files a crash left in the output directory.
-// By value: the block on the flow queue keeps its own copy.
-void tagFlowInit(std::string outputDirectory);
+void tagFlowInit(const std::string &outputDirectory);
 
 // actionsShutdown.
 void tagFlowShutdown();
 
-} // namespace intake
+JL_COMPONENT_END

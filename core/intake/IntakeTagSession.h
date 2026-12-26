@@ -113,6 +113,9 @@ struct TagWriteOutcome {
     TagApplyReply reply;   // Ok envelopes: parseTagApplyReply
 };
 
+// Of a write that ended with `envelope`.
+TagWriteOutcome tagWriteOutcome(TagWriteForm form, const EnvelopeResult &envelope, const std::string &label);
+
 struct TagSessionHost {
     // The configuration for a call now; false with `why` when none.
     std::function<bool(CliConfig &config, std::string &why)> config;

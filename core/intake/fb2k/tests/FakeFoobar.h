@@ -10,10 +10,12 @@
 #include "common/tests/Fakes.h"
 #include "fb2k/tests/FakeHost.h"
 #include "intake/fb2k/IntakePlatform.h"
+#include "intake/fb2k/IntakeTagFlow.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -56,7 +58,7 @@ struct Handle : metadb_handle {
         out = info;
         return info.is_valid();
     }
-    bool get_async_info_ref(metadb_info_container::ptr &) const override { return false; }
+    bool get_async_info_ref(metadb_info_container::ptr &out) const override { return get_info_ref(out); }
     void get_browse_info_ref(metadb_info_container::ptr &, metadb_info_container::ptr &) const override {}
     metadb_info_container::ptr get_info_ref() const override { return {}; }
     metadb_info_container::ptr get_async_info_ref() const override { return {}; }
@@ -159,6 +161,11 @@ struct Manager : playlist_manager_v5 {
         for (size_t row = 0; row < count; row++) list.tracks[row] = before.at(order[row]);
         return true;
     }
+    bool playlist_replace_item(t_size i, t_size row, const metadb_handle_ptr &track) override {
+        if (refuses) return false;
+        all.at(i).tracks.at(row) = track->get_path();
+        return true;
+    }
     void playlist_undo_backup(t_size i) override { undo += all.at(i).name; }
     bool playlist_lock_is_present(t_size i) override { return all.at(i).lock.has_value(); }
     t_uint32 playlist_lock_get_filter_mask(t_size i) override { return all.at(i).lock.value_or(0); }
@@ -168,7 +175,6 @@ struct Manager : playlist_manager_v5 {
     bool reorder(const t_size *, t_size) override { return false; }
     t_size playlist_get_focus_item(t_size) override { return pfc_infinite; }
     void playlist_set_selection(t_size, const bit_array &, const bit_array &) override {}
-    bool playlist_replace_item(t_size, t_size, const metadb_handle_ptr &) override { return false; }
     void playlist_set_focus_item(t_size, t_size) override {}
     void playlist_ensure_visible(t_size, t_size) override {}
     bool playlist_undo_restore(t_size) override { return false; }
@@ -254,6 +260,43 @@ struct TagReader : metadb_io_v2 {
     metadb_hint_list::ptr create_hint_list() override { return {}; }
 };
 
+struct Database : metadb {
+    void handle_create(metadb_handle_ptr &out, const playable_location &at) override { out = handle(at); }
+    void database_lock() override {}
+    void database_unlock() override {}
+};
+
+struct Playback : playback_control {
+    std::string playing;  // "": nothing
+    int stops = 0;
+    bool get_now_playing(metadb_handle_ptr &out) override {
+        if (!playing.empty()) out = handle(playing);
+        return !playing.empty();
+    }
+    void stop() override {
+        playing.clear();
+        stops++;
+    }
+
+    // Not asked for.
+    void start(t_track_command, bool) override {}
+    bool is_playing() override { return !playing.empty(); }
+    bool is_paused() override { return false; }
+    void pause(bool) override {}
+    bool get_stop_after_current() override { return false; }
+    void set_stop_after_current(bool) override {}
+    void set_volume(float) override {}
+    float get_volume() override { return 0; }
+    void volume_up() override {}
+    void volume_down() override {}
+    void volume_mute_toggle() override {}
+    void playback_seek(double) override {}
+    void playback_seek_delta(double) override {}
+    bool playback_can_seek() override { return false; }
+    double playback_get_position() override { return 0; }
+    bool playback_format_title(titleformat_hook *, pfc::string_base &, const service_ptr_t<titleformat_object> &, titleformat_text_filter *, t_display_level) override { return false; }
+};
+
 template <typename T, typename Api>
 T &service() {
     static const service_ptr_t<service_impl_t<T>> only = [] {
@@ -288,17 +331,39 @@ jl::ManualExecutor &executor() {
 std::vector<jl::intake::MountEntry> mounts;
 std::string actions;  // what the menu was asked for
 std::atomic<int> executorAsked{0};
+std::chrono::steady_clock::time_point steady;  // steadyNow
+std::function<jl::intake::TagFlowHost()> flowHost;
+// The disk: the files by their path, and those on a share that is gone.
+std::map<std::string, std::string> disk;
+std::vector<std::string> gone;
+struct DiskAccess final : jl::intake::SidecarFileAccess {
+    bool listDirectory(const std::string &, std::vector<std::string> &, jl::Error &) override { return false; }
+    bool readFile(const std::string &path, std::string &contents, jl::Error &error) override {
+        const auto found = disk.find(path);
+        error = {};
+        if (std::ranges::count(gone, path) > 0) error.kind = jl::ErrorKind::Unreachable;
+        else if (found == disk.end()) error.kind = jl::ErrorKind::NotFound;
+        else contents = found->second;
+        return error.kind == jl::ErrorKind::None;
+    }
+} diskAccess;
 
 } // namespace
 
 JL_COMPONENT_BEGIN(intake)
-std::chrono::steady_clock::time_point steadyNow() { return {}; }
+std::chrono::steady_clock::time_point steadyNow() { return steady; }
 std::shared_ptr<Executor> intakeExecutor() {
     executorAsked++;
     return {std::shared_ptr<Executor>(), &executor()};
 }
 std::shared_ptr<Clock> intakeClock() { return {std::shared_ptr<Clock>(), &executor().clock()}; }
 std::vector<MountEntry> mountTable() { return mounts; }
+TagFlowHost tagFlowHost() { return flowHost(); }
+SidecarFileAccess &sidecarFiles() { return diskAccess; }
+FileProbe probeFile(const std::string &path) {
+    if (std::ranges::count(gone, path) > 0) return FileProbe::Unreachable;
+    return disk.contains(path) ? FileProbe::Regular : FileProbe::Missing;
+}
 void buildContextActions(metadb_handle_list_cref sel, pfc::list_t<jl_context_action> &out) {
     jl_context_action one;
     one.title = "Propose";

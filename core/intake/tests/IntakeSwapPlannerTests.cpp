@@ -612,7 +612,7 @@ static void testLinkSpelling() {
     CHECK(linkSpellingFor(noted(lan, {nfc, nfd}), nfd, kPosix) == nfc, "both spellings in the playlist: the first one seen");
 }
 
-// Swap's decision for one row (planOnQueue): the volume-form rule, a skip,
+// Swap's decision for one row (planSwapWork): the volume-form rule, a skip,
 // or the link form.
 static void testLinkDecision() {
     g_context = "link-decision";

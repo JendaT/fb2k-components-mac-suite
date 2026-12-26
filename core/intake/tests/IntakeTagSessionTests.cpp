@@ -11,10 +11,6 @@
 #include "Suite.h"
 #include "TagWindowFake.h"
 
-#include <fstream>
-#include <sstream>
-
-#include "common/Json.h"
 #include "intake/IntakeTagSession.h"
 
 using namespace jl;
@@ -29,19 +25,13 @@ std::string changed(std::string text, const std::string &from, const std::string
     return text.replace(text.find(from), from.size(), to);
 }
 
-// A release of the window's fixture as a reply.
-std::string reply(const char *which = "income") {
-    std::ifstream in(JL_FIXTURES "/tagwindow/replies.json", std::ios::binary);
-    std::stringstream all;
-    all << in.rdbuf();
-    return "{\"ok\":true,\"data\":" + writeJson(*parseJson(all.str()).value().find(which)) + ",\"errors\":[]}";
-}
-
 // The same album, placed: a library album without issues.
 std::string placedReply() {
-    return changed(changed(reply("library"), "\"itk_00000002\"", "\"itk_00000001\""),
+    return changed(changed(tagReply("library"), "\"itk_00000002\"", "\"itk_00000001\""),
                    "\"recovery_pending\",\"write_in_progress\"", "");
 }
+
+std::string reply() { return tagReply("income"); }
 
 std::string refused(const std::string &code) {
     return "{\"ok\":false,\"data\":null,\"errors\":[{\"code\":\"" + code + "\",\"msg\":\"why\"}]}";
@@ -133,11 +123,7 @@ struct Rig {
         executor->runAll();
     }
     bool endWrite(const std::string &json, int code = 0) {
-        TagWriteOutcome o;
-        o.envelope = parseEnvelope(json, code);
-        o.end = tagWriteEnd(jobs.back().form, o.envelope, jobs.back().label);
-        if (o.envelope.outcome == CliOutcome::Ok) o.reply = parseTagApplyReply(o.envelope.data);
-        const bool taken = ended(o);
+        const bool taken = ended(tagWriteOutcome(jobs.back().form, parseEnvelope(json, code), jobs.back().label));
         executor->runAll();
         return taken;
     }

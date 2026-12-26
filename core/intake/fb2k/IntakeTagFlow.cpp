@@ -1,61 +1,42 @@
 //
-//  IntakeTagFlow.mm
+//  IntakeTagFlow.cpp
 //  foo_jl_intake
 //
 //  See IntakeTagFlow.h.
 //
 
-#import "IntakeTagFlow.h"
+#include "intake/fb2k/IntakeTagFlow.h"
 
-#include "IntakeActions.h"
-#include "intake/fb2k/IntakeStatusProvider.h"
-#include "intake/fb2k/IntakeDecoratorProvider.h"
-#include "IntakeMounts.h"
-#include "intake/fb2k/IntakeNativePath.h"
-#include "IntakeService.h"
+#include <SDK/foobar2000.h>
 
+#include <chrono>
+#include <unordered_set>
+#include <utility>
+
+#include "common/Path.h"
 #include "intake/IntakeActivity.h"
 #include "intake/IntakeLog.h"
 #include "intake/IntakeSlowVolumeGuard.h"
 #include "intake/IntakeStatusModel.h"
 #include "intake/IntakeSwapPlanner.h"
 #include "intake/IntakeTagAddress.h"
-#include "../Core/IntakeTagChoicesFiles.h"
 #include "intake/IntakeTagFlowRules.h"
 #include "intake/IntakeTagReread.h"
-#include "../Core/IntakeCliMac.h"
-#include "../Core/IntakeRunFiles.h"
-#include "../Core/IntakeRunProcesses.h"
 #include "intake/IntakeTagWriteRun.h"
-#include "intake/IntakeView.h"
-#include "intake/IntakeTagSession.h"
+#include "intake/fb2k/IntakeDecoratorProvider.h"
+#include "intake/fb2k/IntakeNativePath.h"
 #include "intake/fb2k/IntakePlatform.h"
-#import "../UI/IntakeTagReviewWindow.h"
+#include "intake/fb2k/IntakeStatusProvider.h"
 
-#include <unistd.h>
-
-#include <chrono>
-#include <unordered_set>
-
-namespace intake JL_HIDDEN {
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
 // The menu's 30 min: the status bar deadline and the stuck pid.
-constexpr int64_t kTagWriteDeadlineMs = 30LL * 60 * 1000;
+constexpr std::chrono::milliseconds kTagWriteDeadline = std::chrono::minutes(30);
 
 // The re-read's path conversions in all (main thread; Swap's budget).
 constexpr auto kConvertBudget = std::chrono::milliseconds(200);
-
-dispatch_queue_t flowQueue() {
-    static dispatch_queue_t queue = [] {
-        dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_autorelease_frequency(
-            DISPATCH_QUEUE_SERIAL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM);
-        attr = dispatch_queue_attr_make_with_qos_class(attr, QOS_CLASS_USER_INITIATED, 0);
-        return dispatch_queue_create("com.foobar2000.intake.tagwrite", attr);
-    }();
-    return queue;
-}
 
 // The one tag write (the lane allows one): own or adopted.
 struct RunningWrite {
@@ -70,11 +51,15 @@ struct RunningWrite {
     std::string choicesPath;
     std::int64_t pid = 0;
     bool stuck = false;  // past its 30 min deadline
+    TimerToken deadline;
     std::unique_ptr<ExitWatch> watch;  // adopted runs
     std::function<bool(const TagWriteOutcome &)> done;  // own writes: the session's
 };
 
 struct FlowState {
+    TagFlowHost host = tagFlowHost();
+    std::shared_ptr<Executor> executor = intakeExecutor();
+    std::shared_ptr<Lane> lane = executor->makeLane("intake tagwrite", Priority::UserInitiated);
     bool stopped = false;
     std::shared_ptr<TagSession> session;
     std::unique_ptr<RunningWrite> write;
@@ -84,27 +69,28 @@ struct FlowState {
     std::vector<std::function<void()>> afterFirstView;
 };
 
+// Leaked on purpose: a write's end may come back after on_quit.
 FlowState &flow() {
     static FlowState *state = new FlowState();
     return *state;
 }
 
-std::string lastComponent(std::string path) {
-    while (path.size() > 1 && path.back() == '/') path.pop_back();
-    const size_t slash = path.rfind('/');
-    return slash == std::string::npos ? path : path.substr(slash + 1);
+// The folder's own name, "" for a root.
+std::string folderName(std::string_view folder) {
+    if (path::parent(folder) == folder) return std::string();
+    return std::string(path::fileName(folder));
 }
 
 CliPathMapping currentMapping(const IntakeView *view) {
     CliPathMapping mapping;
-    mapping.mounts = readMountTable();
+    mapping.mounts = mountTable();
     if (view) mapping.links = view->aliases().links();
     return mapping;
 }
 
 std::vector<std::string> currentIncomeGuard() {
     const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    return incomeGuardFolders(serviceActionInfo().incomeFolders, currentMapping(view.get()));
+    return incomeGuardFolders(flow().host.incomeFolders(), currentMapping(view.get()));
 }
 
 IntakeStatus baselineOf(const std::string &id) {
@@ -134,7 +120,7 @@ void rereadWritten(const TagWriteEnd &end, const std::string &writeDir, const st
     const std::string releaseDir = end.releaseDir.empty() ? writeDir : end.releaseDir;
     const bool all = end.reread == TagReread::AllFiles;
     const std::vector<std::string> &paths = all ? trackPaths : end.rereadPaths;
-    const TagRereadTarget target = tagRereadTarget(releaseDir, paths, all, viewKey(view), jl::path::kNative);
+    const TagRereadTarget target = tagRereadTarget(releaseDir, paths, all, viewKey(view), path::kNative);
     if (!target.usable()) {
         logDebug("tag-apply: no files to re-read in foobar2000" + (target.why.empty() ? "" : ": " + target.why));
         return;
@@ -156,7 +142,7 @@ void rereadWritten(const TagWriteEnd &end, const std::string &writeDir, const st
         for (t_size i = 0; i < items.get_count(); i++) {
             if (!items[i].is_valid()) continue;
             const char *path = items[i]->get_path();
-            noteVolumeForm(forms, path, jl::path::kNative);
+            noteVolumeForm(forms, path, path::kNative);
             bool refused = false;
             const char *native = intakeNativePath(path, scratch, &budget, &refused);
             if (native == nullptr) {
@@ -174,7 +160,7 @@ void rereadWritten(const TagWriteEnd &end, const std::string &writeDir, const st
     // Any other would be a new, duplicate metadb entry.
     const CliPathMapping mapping = currentMapping(view.get());
     for (const std::string &mac : target.files) {
-        for (const std::string &link : tagLinkPaths(mac, mapping.mounts, mapping.links, jl::path::kNative)) {
+        for (const std::string &link : tagLinkPaths(mac, mapping.mounts, mapping.links, path::kNative)) {
             const metadb_handle_ptr handle = db->handle_create(link.c_str(), 0);
             metadb_info_container::ptr info;
             if (!handle.is_valid() || !handle->get_async_info_ref(info)) continue;
@@ -184,9 +170,9 @@ void rereadWritten(const TagWriteEnd &end, const std::string &writeDir, const st
     // The canonical form of each known file, on a volume form the
     // playlists already use (Swap's rule: never the plain file:// form,
     // which would add duplicate metadb entries).
-    const auto convertStart = std::chrono::steady_clock::now();
+    const auto convertStart = steadyNow();
     for (const std::string &mac : target.files) {
-        if (std::chrono::steady_clock::now() - convertStart > kConvertBudget) {
+        if (steadyNow() - convertStart > kConvertBudget) {
             logInfo("tag-apply: the re-read's path conversions took too long; files in no playlist may show old tags "
                     "until Reload info");
             break;
@@ -197,7 +183,7 @@ void rereadWritten(const TagWriteEnd &end, const std::string &writeDir, const st
         } catch (...) {
             continue;
         }
-        if (canonical.is_empty() || !hasVolumeForm(forms, canonical.c_str(), jl::path::kNative)) continue;
+        if (canonical.is_empty() || !hasVolumeForm(forms, canonical.c_str(), path::kNative)) continue;
         const metadb_handle_ptr handle = db->handle_create(canonical.c_str(), 0);
         if (handle.is_valid() && seen.insert(handle.get_ptr()).second) handles.add_item(handle);
     }
@@ -225,13 +211,11 @@ void rereadWritten(const TagWriteEnd &end, const std::string &writeDir, const st
 
 // --- the end of a write ---
 
-// By value: a block copies a captured string, but captures a reference
-// parameter as a reference, and the caller's RunningWrite is gone by then.
-void deleteFilesLater(std::string stem, std::string choicesPath) {
-    const std::string dir = actionsOutputDirectory();
-    dispatch_async(flowQueue(), ^{
-        if (!stem.empty()) deleteRunFiles(dir, stem);
-        if (!choicesPath.empty()) ::unlink(choicesPath.c_str());
+void deleteFilesLater(const std::string &stem, const std::string &choicesPath) {
+    const FlowState &f = flow();
+    f.lane->post([files = f.host.runFiles, dir = f.host.outputDirectory, stem, choicesPath] {
+        if (!stem.empty()) deleteRunFiles(*files, dir, stem);
+        if (!choicesPath.empty()) files->remove(choicesPath);
     });
 }
 
@@ -257,11 +241,11 @@ void writeEnded(std::unique_ptr<RunningWrite> w, const TagWriteOutcome &outcome)
             // As for any command that succeeded (the reload below takes the
             // tooltip off the rows): the id called, and the one the reply
             // names for a call by folder.
-            actionsErrorStore().clear(w->id);
-            actionsErrorStore().clear(outcome.reply.id);
+            f.host.clearRootError(w->id);
+            f.host.clearRootError(outcome.reply.id);
         }
         if (!end.rootTooltip.empty() && !w->id.empty()) {
-            actionsSetRootTooltip(w->id, end.rootTooltip, baselineOf(w->id));
+            f.host.setRootTooltip(w->id, end.rootTooltip, baselineOf(w->id));
         }
         if (end.reread != TagReread::None) rereadWritten(end, w->releaseDir, w->trackPaths);
     } else {
@@ -273,22 +257,14 @@ void writeEnded(std::unique_ptr<RunningWrite> w, const TagWriteOutcome &outcome)
         logError("tag-apply: not started: " + outcome.notStarted);
     }
     if (w->watch) w->watch->cancel();
-    if (w->lane != 0) actionsReleaseLane(w->lane);
+    if (w->lane != 0) f.host.releaseLane(w->lane);
     deleteFilesLater(w->stem, w->choicesPath);
-    if (outcome.notStarted.empty() && end.refreshStatus) serviceRefreshAfterCommand();
+    if (outcome.notStarted.empty() && end.refreshStatus) f.host.refresh();
     std::function<bool(const TagWriteOutcome &)> done = std::move(w->done);
     const bool seen = done && done(outcome);
     if (!seen && !end.unseenTooltip.empty() && !w->id.empty()) {
-        actionsSetRootTooltip(w->id, end.unseenTooltip, baselineOf(w->id));
+        f.host.setRootTooltip(w->id, end.unseenTooltip, baselineOf(w->id));
     }
-}
-
-TagWriteOutcome outcomeFor(TagWriteForm form, const EnvelopeResult &envelope, const std::string &label) {
-    TagWriteOutcome o;
-    o.envelope = envelope;
-    o.end = tagWriteEnd(form, envelope, label);
-    if (envelope.outcome == CliOutcome::Ok) o.reply = parseTagApplyReply(envelope.data);
-    return o;
 }
 
 // Main thread: the write `serial` ended; takes it out of the state.
@@ -299,8 +275,8 @@ void ownWriteEnded(uint64_t serial, const TagWriteOutcome &outcome) {
     writeEnded(std::move(w), outcome);
 }
 
-void armStuckTimer(uint64_t serial) {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kTagWriteDeadlineMs * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+void armStuckTimer(RunningWrite &w) {
+    w.deadline = flow().executor->after(kTagWriteDeadline, [serial = w.serial] {
         FlowState &f = flow();
         if (f.stopped || !f.write || f.write->serial != serial) return;
         f.write->stuck = true;
@@ -312,7 +288,7 @@ void beginEntry(const RunningWrite &w) {
     // The run's stem keys the entry: an adopted write may hold no lane token.
     const std::string key = activityRunKey(w.stem);
     activityHub().begin(key, tagActivityKind(w.form), 1, w.label);
-    activityHub().deadline(key, kTagWriteDeadlineMs, tagWriteDeadlineResult());
+    activityHub().deadline(key, kTagWriteDeadline.count(), tagWriteDeadlineResult());
 }
 
 // --- the host ---
@@ -320,12 +296,12 @@ void beginEntry(const RunningWrite &w) {
 std::string startWrite(const TagWriteJob &job, std::function<bool(const TagWriteOutcome &)> done) {
     FlowState &f = flow();
     if (f.stopped) return "Intake is not running.";
-    const std::string why = actionsWhyNotStartable();
+    const std::string why = f.host.whyNotStartable();
     if (!why.empty()) return tagLaneBusyLine(why);
     if (f.write) return tagLaneBusyLine("a tag write is running");
     CliConfig config;
-    if (!serviceMutationConfig(config)) return tagLaneBusyLine("intake is not running or has no CLI path");
-    const uint64_t lane = actionsAcquireTagWriteLane();
+    if (!f.host.config(config)) return tagLaneBusyLine("intake is not running or has no CLI path");
+    const uint64_t lane = f.host.acquireLane();
     if (lane == 0) return tagLaneBusyLine("another intake command is still running");
 
     auto w = std::make_unique<RunningWrite>();
@@ -338,8 +314,8 @@ std::string startWrite(const TagWriteJob &job, std::function<bool(const TagWrite
     w->trackPaths = job.trackPaths;
     w->choicesPath = job.choicesPath;
     w->done = std::move(done);
-    const std::string dir = actionsOutputDirectory();
-    w->stem = uniqueRunStem(dir, std::chrono::system_clock::now(), kTagWriteRunPrefix);
+    const std::string &dir = f.host.outputDirectory;
+    w->stem = uniqueRunStem(*f.host.runFiles, dir, intakeClock()->wall(), *f.host.calendar, kTagWriteRunPrefix);
 
     TagWriteRunSpec spec;
     spec.directory = dir;
@@ -356,61 +332,52 @@ std::string startWrite(const TagWriteJob &job, std::function<bool(const TagWrite
     const TagWriteForm form = job.form;
     const std::string label = job.label;
     TagWriteRunHandlers handlers;
-    handlers.spawned = [serial](std::int64_t pid, bool written, const std::string &error) {
-        dispatch_async(dispatch_get_main_queue(), ^{
+    handlers.spawned = [serial, executor = f.executor](std::int64_t pid, bool written, const std::string &error) {
+        executor->postMain([=] {
             FlowState &st = flow();
             if (st.write && st.write->serial == serial) st.write->pid = pid;
             if (!written) logError("tag-apply: the run file could not be completed (pid " + std::to_string(pid) +
                                    "): " + error);
         });
     };
-    handlers.report = [form] {
-        const std::string line = tagWriteReportLine(form);
-        dispatch_async(dispatch_get_main_queue(), ^{
+    handlers.report = [form, executor = f.executor] {
+        executor->postMain([line = tagWriteReportLine(form)] {
             if (!flow().stopped) logInfo(line);
         });
     };
-    handlers.done = [serial, form, label](CliResult &&result) {
+    handlers.done = [serial, form, label, executor = f.executor](CliResult &&result) {
         logCliResult(result);
-        auto outcome = std::make_shared<TagWriteOutcome>(outcomeFor(form, result.envelope, label));
-        dispatch_async(dispatch_get_main_queue(), ^{
-            ownWriteEnded(serial, *outcome);
+        executor->postMain([serial, outcome = tagWriteOutcome(form, result.envelope, label)] {
+            ownWriteEnded(serial, outcome);
         });
     };
 
     beginEntry(*w);
-    armStuckTimer(serial);
+    armStuckTimer(*w);
     logInfo("tag-apply: " + std::string(tagWriteFormWord(job.form)) + " on " + job.label + " (run file " + w->stem +
             ".run)");
     f.write = std::move(w);
-    auto sharedConfig = std::make_shared<const CliConfig>(std::move(config));
-    auto sharedRequest = std::make_shared<const CliRequest>(job.request);
-    auto sharedSpec = std::make_shared<const TagWriteRunSpec>(spec);
-    auto sharedHandlers = std::make_shared<TagWriteRunHandlers>(std::move(handlers));
-    dispatch_async(flowQueue(), ^{
+    f.lane->post([serial, config = std::move(config), request = job.request, spec = std::move(spec),
+                  handlers = std::move(handlers), writes = f.host.writes, cli = f.host.cli,
+                  store = runFileStore(*f.host.runFiles), lane = f.lane, executor = f.executor] {
         std::string refusal;
-        if (startTagWriteRun(actionsRunner(), cliHostOnMac(), runFilesOnDisk(), *sharedConfig, *sharedRequest,
-                             *sharedSpec, laneOn(flowQueue()), *sharedHandlers, refusal)) {
-            return;
-        }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            TagWriteOutcome o;
-            o.notStarted = refusal.empty() ? std::string("the call could not start") : refusal;
-            ownWriteEnded(serial, o);
-        });
+        if (startTagWriteRun(*writes, cli, store, config, request, spec, lane, handlers, refusal)) return;
+        TagWriteOutcome o;
+        o.notStarted = refusal.empty() ? std::string("the call could not start") : refusal;
+        executor->postMain([serial, o] { ownWriteEnded(serial, o); });
     });
     return std::string();
 }
 
 bool playingInWriteSet(const TagWriteJob &job) {
     // A write that can't start is refused before it would stop playback.
-    if (!actionsWhyNotStartable().empty()) return false;
+    if (!flow().host.whyNotStartable().empty()) return false;
     metadb_handle_ptr playing;
     if (!playback_control::get()->get_now_playing(playing) || !playing.is_valid()) return false;
     const std::shared_ptr<const IntakeView> view = providerCurrentView();
     if (!view) return false;
     const TagRereadTarget target =
-        tagRereadTarget(job.releaseDir, job.writePaths, job.writePaths.empty(), viewKey(view), jl::path::kNative);
+        tagRereadTarget(job.releaseDir, job.writePaths, job.writePaths.empty(), viewKey(view), path::kNative);
     if (!target.usable()) return false;
     pfc::string8 scratch;
     const char *native = intakeNativePath(playing->get_path(), scratch);
@@ -423,7 +390,7 @@ bool playingInWriteSet(const TagWriteJob &job) {
 TagSessionHost makeHost() {
     TagSessionHost host;
     host.config = [](CliConfig &config, std::string &why) {
-        if (flow().stopped || !serviceMutationConfig(config)) {
+        if (flow().stopped || !flow().host.config(config)) {
             why = "intake is not running or has no CLI path";
             return false;
         }
@@ -434,44 +401,34 @@ TagSessionHost makeHost() {
         const std::shared_ptr<const IntakeView> view = providerCurrentView();
         return view && view->snapshot().recordForId(id) != nullptr;
     };
-    host.outputDirectory = actionsOutputDirectory();
+    host.outputDirectory = flow().host.outputDirectory;
     host.startWrite = startWrite;
     host.playing = playingInWriteSet;
     host.stopPlayback = [] { playback_control::get()->stop(); };
     host.rootError = [](const std::string &id, const std::string &text) {
-        actionsSetRootTooltip(id, text, baselineOf(id));
+        flow().host.setRootTooltip(id, text, baselineOf(id));
     };
     return host;
 }
 
 TagSessionServices sessionServices() {
-    TagSessionServices s;
-    s.executor = intakeExecutor();
-    s.lane = s.executor->makeLane("intake tags", jl::Priority::UserInitiated);
-    s.reads = std::make_shared<ProcessRunner>();
-    s.lookups = std::make_shared<ProcessRunner>();
-    s.cli = cliHostOnMac();
+    TagSessionServices s = flow().host.session();
+    s.executor = flow().executor;
+    s.lane = s.executor->makeLane("intake tags", Priority::UserInitiated);
+    s.cli = flow().host.cli;
     s.now = [clock = intakeClock()] { return std::chrono::duration<double>(clock->awake()).count(); };
-    s.choices.write = writeTagChoicesFile;
-    s.choices.remove = [](const std::string &path) { ::unlink(path.c_str()); };
-    s.choices.processId = static_cast<std::uint64_t>(getpid());
-    s.makeWindow = [executor = s.executor, now = s.now] { return makeTagReviewWindow(executor, now); };
     return s;
 }
 
 void watchAdopted(RunningWrite &w, const RunFile &file) {
-    const uint64_t serial = w.serial;
-    const std::string dir = actionsOutputDirectory();
-    const std::string stem = w.stem;
-    const TagWriteForm form = w.form;
-    const std::string label = w.label;
-    w.watch = watchExitOnMac()(file.pid, file.start, laneOn(flowQueue()),
-                               [serial, dir, stem, form, label]() {
+    const FlowState &f = flow();
+    w.watch = f.host.watchExit(file.pid, file.start, f.lane,
+                               [serial = w.serial, files = f.host.runFiles, dir = f.host.outputDirectory,
+                                stem = w.stem, form = w.form, label = w.label, executor = f.executor] {
         std::string text, error;
-        if (!readRunOutput(dir, runOutputName(stem), text, error)) text.clear();
-        auto outcome = std::make_shared<TagWriteOutcome>(outcomeFor(form, parseDetachedOutput(text, error), label));
-        dispatch_async(dispatch_get_main_queue(), ^{
-            ownWriteEnded(serial, *outcome);
+        if (!readRunOutput(*files, dir, runOutputName(stem), text, error)) text.clear();
+        executor->postMain([serial, outcome = tagWriteOutcome(form, parseDetachedOutput(text, error), label)] {
+            ownWriteEnded(serial, outcome);
         });
     });
 }
@@ -503,13 +460,13 @@ std::string tagFlowOpen(const ActionEntry &entry) {
         const std::shared_ptr<const IntakeView> view = providerCurrentView();
         const CliPathMapping mapping = currentMapping(view.get());
         const ReleaseDirResult dir =
-            releaseDirForCli(entry.folder, mapping, incomeGuardFolders(serviceActionInfo().incomeFolders, mapping));
+            releaseDirForCli(entry.folder, mapping, incomeGuardFolders(flow().host.incomeFolders(), mapping));
         if (dir.status != ReleaseDirStatus::Ok) {
             logInfo("find-intake-record: " + entry.folder + ": " + dir.why);
             return "not run: " + dir.why;
         }
         target.releaseDir = dir.dir;
-        target.label = lastComponent(entry.folder);
+        target.label = folderName(entry.folder);
     } else if (entry.action == IntakeAction::ReviewTags || entry.action == IntakeAction::EditLibraryTags) {
         if (entry.roots.size() != 1) return "not run: one album at a time";
         const ActionRoot &root = entry.roots.front();
@@ -549,12 +506,12 @@ void tagFlowAdopt(const LeftoverRun &run) {
         logError("tag-apply: a second running tag write was found (" + run.stem + "); left alone");
         return;
     }
-    w->lane = actionsAcquireTagWriteLane();
+    w->lane = f.host.acquireLane();
     if (w->lane == 0) logDebug("tag-apply: the lane was busy while adopting " + run.stem);
     logInfo("tag-apply: adopted a tag write from an earlier session: pid " + std::to_string(run.file.pid) + ", " +
             w->label + " (run file " + run.stem + ".run); intake commands wait until it ends");
     beginEntry(*w);
-    armStuckTimer(w->serial);
+    armStuckTimer(*w);
     watchAdopted(*w, run.file);
     f.write = std::move(w);
 }
@@ -567,7 +524,7 @@ void tagFlowFinishLeftover(const LeftoverRun &run, const EnvelopeResult &envelop
             (run.file.provisional ? std::string("no pid recorded") : "pid " + std::to_string(run.file.pid)) + ", " +
             w->label + "); applying its result");
     beginEntry(*w);
-    writeEnded(std::move(w), outcomeFor(run.file.tagForm, envelope, run.file.label));
+    writeEnded(std::move(w), tagWriteOutcome(run.file.tagForm, envelope, run.file.label));
 }
 
 int tagFlowStuckPid() {
@@ -577,7 +534,7 @@ int tagFlowStuckPid() {
 
 void tagFlowViewPublished(std::shared_ptr<const IntakeView> view) {
     if (!view) return;
-    dispatch_async(dispatch_get_main_queue(), ^{
+    intakeExecutor()->postMain([view = std::move(view)] {
         FlowState &f = flow();
         if (f.stopped) return;
         std::vector<std::function<void()>> waiting = std::move(f.afterFirstView);
@@ -591,10 +548,11 @@ void tagFlowViewPublished(std::shared_ptr<const IntakeView> view) {
     });
 }
 
-void tagFlowInit(std::string outputDirectory) {
+void tagFlowInit(const std::string &outputDirectory) {
     if (outputDirectory.empty()) return;
-    dispatch_async(flowQueue(), ^{
-        const size_t n = sweepTagChoicesFiles(outputDirectory);
+    const FlowState &f = flow();
+    f.lane->post([sweep = f.host.sweepChoices, outputDirectory] {
+        const size_t n = sweep(outputDirectory);
         if (n > 0) logDebug("tag-apply: removed " + std::to_string(n) + " leftover choices file(s)");
     });
 }
@@ -615,4 +573,4 @@ void tagFlowShutdown() {
     }
 }
 
-} // namespace intake
+JL_COMPONENT_END

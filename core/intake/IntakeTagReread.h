@@ -5,7 +5,7 @@
 //  Which playlist entries a tag write changed (tag plan Part 1 step 6,
 //  "Re-reading the written files"). The CLI keeps each file's mtime to the
 //  nanosecond, so neither foobar2000's file monitor nor the Media Library
-//  notices a tag write: the flow (Integration/IntakeTagFlow) makes
+//  notices a tag write: the flow (fb2k/IntakeTagFlow) makes
 //  foobar2000 read the written files again (metadb_io_v2::load_info_async
 //  with load_info_force). Pure: the SDK side matches and reads.
 //

@@ -7,7 +7,7 @@
 //  PLAN.md B9, 3.8). Pure: the sidecar comes in through SidecarFileAccess,
 //  the mount table as MountEntry rows; Integration stats the result,
 //  converts it with filesystem::g_get_canonical_path and edits the playlist
-//  (IntakeSwap.mm), and the loader builds the library index from it
+//  (fb2k/IntakeSwap), and the loader builds the library index from it
 //  (IntakeLibraryIndex).
 //
 //  The rule (doc 03 v1.2: "Each placed file lands at target_path/<path
@@ -254,7 +254,7 @@ LinkForm linkFormFor(const std::vector<std::string> &candidates, const std::vect
 // the metadb entry that item uses; else `path` itself.
 std::string linkSpellingFor(const PlaylistLinkForms &forms, const std::string &path, path::Style style);
 
-// What Swap does with one row (planOnQueue), from the paths of its library
+// What Swap does with one row (planSwapWork), from the paths of its library
 // copy (the candidates, in order) and the playlist's link forms (rules 1-4
 // at the top of this file):
 //   - `forms` empty: neither field set; the volume-form rule applies;

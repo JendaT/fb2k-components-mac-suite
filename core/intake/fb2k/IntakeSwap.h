@@ -22,7 +22,7 @@
 //      spell only in another letter case counts too, logged at Info).
 //   2. A private serial queue: the mount table (MNT_NOWAIT), each root's
 //      sidecar files[] read afresh (IntakeSwapPlanner readPlacedRootFiles;
-//      a read whose errno says the share is gone ends the reads), each row
+//      a read that says the share is gone ends the reads), each row
 //      planned (planSwap: its files[] entry, shadows and unlisted files
 //      skipped, target_path + "/" + files[].path), then the library file
 //      stat'ed: the planned spelling first, then the other Unicode form
@@ -31,7 +31,7 @@
 //      regular file found; then that spelling under every other mount of
 //      the share is stat'ed too, and only the mounts where it exists stay
 //      candidates (a mount whose stat says the share is gone is not stat'ed
-//      again in this swap). A stat whose errno says the share is gone ends
+//      again in this swap). A stat that says the share is gone ends
 //      the first stats: the remaining rows are skipped. B11: when the
 //      playlist uses a share link, the row's path is its link form
 //      (decideLinkForm: a candidate under a noted link's target, from the
@@ -74,21 +74,23 @@
 
 #pragma once
 
-#include "../Core/IntakeNames.h"
-#include "intake/IntakeView.h"
-#include "intake/IntakeStatusModel.h"
-#include "intake/IntakeSlowVolumeGuard.h"
-#import "../fb2k_sdk.h"
+#include <SDK/foobar2000.h>
 
-#include "intake/IntakeSwapPlanner.h"
-
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
 #include <unordered_set>
 #include <vector>
 
-namespace intake JL_HIDDEN {
+#include "common/Base.h"
+#include "intake/IntakeSlowVolumeGuard.h"
+#include "intake/IntakeStatusModel.h"
+#include "intake/IntakeSwapPlanner.h"
+#include "intake/IntakeSwapWork.h"
+#include "intake/IntakeView.h"
+
+JL_COMPONENT_BEGIN(intake)
 
 // One playlist row to swap, captured on the main thread.
 struct SwapRow {
@@ -167,16 +169,10 @@ bool swapRunning();
 // The sidecar files of `records`, read afresh on a serial queue of their
 // own (readPlacedRootFiles; not the swap's queue); `done` gets them on the
 // main thread, in order, never after on_quit.
-struct PlacedFilesReply {
-    std::string id;
-    bool ok = false;
-    PlacedRootFiles files;
-    std::string error;
-};
 void swapReadPlacedFiles(std::vector<IntakeRecord> records,
                          std::function<void(std::vector<PlacedFilesReply> replies)> done);
 
 // on_quit (actionsShutdown): later results are dropped.
 void swapShutdown();
 
-} // namespace intake
+JL_COMPONENT_END

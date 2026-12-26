@@ -1,341 +1,87 @@
 //
-//  IntakeSwap.mm
+//  IntakeSwap.cpp
 //  foo_jl_intake
 //
-//  See IntakeSwap.h. Threading: SwapState's main fields are touched on the
-//  main thread only; the queue reads sidecars, the mount table and stats,
-//  and hands its result back with dispatch_async(main).
+//  See IntakeSwap.h. Threading: SwapState is touched on the main thread
+//  only; the lanes read sidecars, the mount table and what is on the disk,
+//  and post their results to the main thread.
 //
 
-#import "../fb2k_sdk.h"
+#include "intake/fb2k/IntakeSwap.h"
 
-#include "IntakeSwap.h"
-
-#include "intake/fb2k/IntakeStatusProvider.h"
-#include "IntakeMounts.h"
-#include "intake/fb2k/IntakeNativePath.h"
-
-#include "intake/IntakeLog.h"
-#include "../Core/IntakeSidecarFiles.h"
-#include "intake/IntakeSlowVolumeGuard.h"
-#include "intake/IntakeView.h"
-
-#include <cerrno>
-#include <chrono>
-#include <dispatch/dispatch.h>
-#include <strings.h>
-#include <sys/stat.h>
+#include <optional>
 #include <unordered_map>
-#include <unordered_set>
+#include <utility>
 
-namespace intake JL_HIDDEN {
+#include "common/Text.h"
+#include "intake/IntakeActivity.h"
+#include "intake/IntakeLog.h"
+#include "intake/fb2k/IntakeDecoratorProvider.h"
+#include "intake/fb2k/IntakeNativePath.h"
+#include "intake/fb2k/IntakePlatform.h"
+#include "intake/fb2k/IntakeStatusProvider.h"
+
+JL_COMPONENT_BEGIN(intake)
 
 namespace {
 
-// The main thread's allowance for one swap's SDK path conversions (step 3).
-constexpr uint64_t kConvertBudgetMicros = 200000;
-
 struct SwapState {
-    SwapState() {
-        dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_autorelease_frequency(
-            DISPATCH_QUEUE_SERIAL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM);
-        attr = dispatch_queue_attr_make_with_qos_class(attr, QOS_CLASS_USER_INITIATED, 0);
-        queue = dispatch_queue_create("com.foobar2000.intake.swap", attr);
-        readQueue = dispatch_queue_create("com.foobar2000.intake.swap-read", attr);
-    }
-    // main
     bool stopped = false;
     bool running = false;
     uint64_t serial = 0;  // the last swap's (B14: its status-bar key)
-    // set once
-    dispatch_queue_t queue = nil;      // the swap's reads and stats
-    dispatch_queue_t readQueue = nil;  // swapReadPlacedFiles (the Delete confirmation)
+    std::shared_ptr<Lane> lane = intakeExecutor()->makeLane("intake swap", Priority::UserInitiated);
+    // swapReadPlacedFiles (the Delete confirmation)
+    std::shared_ptr<Lane> readLane = intakeExecutor()->makeLane("intake swap-read", Priority::UserInitiated);
 };
 
-// Leaked on purpose (like the actions' state): a queue result may come back
+// Leaked on purpose (like the actions' state): a lane's result may come back
 // after on_quit.
 SwapState &swapState() {
     static SwapState *state = new SwapState();
     return *state;
 }
 
-// A library file that exists, and the mount point it is under.
-struct MountedPath {
-    std::string path;
-    std::string mount;  // owningMountPoint
-};
-
-// One captured row through the queue.
-struct PlannedRow {
-    SwapRow row;
-    SwapSkip skip = SwapSkip::None;
-    std::string libraryPath;               // the spelling found first
-    std::vector<MountedPath> candidates;   // that spelling under each mount of the share where it exists, it first
-    std::string linkPath;                  // B11: the link form to swap to, used as is (no conversion)
-};
-
 struct SwapJob {
     uint64_t serial = 0;  // activitySwapKey
     PlaylistRef playlist;
     std::vector<std::string> playlistForms;  // the volume forms of the playlist's items at the click
-    PlaylistLinkForms linkForms;             // B11: the share links its items lie under at the click (view's table)
-    std::vector<PlannedRow> rows;
-    std::shared_ptr<const IntakeView> view;
-    std::unordered_map<std::string, IntakeRecord> records;  // the qualifying roots, by id
+    std::vector<SwapRow> rows;
+    SwapWork work;  // its rows are `rows`, one for one
     std::function<void(const SwapResult &)> done;
 };
 
-std::string stripFileScheme(const std::string &path) {
-    if (path.size() >= 7 && strncasecmp(path.c_str(), "file://", 7) == 0) return path.substr(7);
-    return path;
+std::string stripFileScheme(std::string_view path) {
+    constexpr std::string_view kFile = "file://";
+    if (text::startsWithAsciiCase(path, kFile)) path.remove_prefix(kFile.size());
+    return std::string(path);
 }
 
-bool qualifies(const IntakeRecord &r) {
-    return r.status == IntakeStatus::Placed && r.hasPlaced && r.placedVerified;
-}
-
-// Queue: steps 2 of IntakeSwap.h.
-void planOnQueue(SwapJob &job) {
-    const std::vector<MountEntry> mounts = readMountTable();
-    std::unordered_map<std::string, PlacedRootFiles> files;
-    std::unordered_map<std::string, std::string> unreadable;  // id -> why
-    bool shareGone = false;
-    for (const auto &entry : job.records) {
-        if (shareGone) {
-            unreadable[entry.first] = "the share stopped answering";
-            continue;
-        }
-        PlacedRootFiles placed;
-        std::string error;
-        jl::Error err;
-        if (readPlacedRootFiles(entry.second, posixSidecarFileAccess(), placed, error, &err, jl::path::kNative)) {
-            files.emplace(entry.first, std::move(placed));
-        } else {
-            unreadable[entry.first] = error;
-            logInfo("swap: " + entry.first + ": " + error);
-            if (err.kind == jl::ErrorKind::Unreachable) shareGone = true;
-        }
-    }
-
-    ViewScratch scratch;
-    std::string key;
-    bool libraryGone = false;
-    std::unordered_set<std::string> deadMounts;  // alias mounts whose stat said the share is gone
-    for (PlannedRow &p : job.rows) {
-        auto rec = job.records.find(p.row.rootId);
-        if (rec == job.records.end()) {
-            p.skip = SwapSkip::NotPlaced;
-            continue;
-        }
-        auto f = files.find(p.row.rootId);
-        if (f == files.end()) {
-            p.skip = SwapSkip::SidecarUnreadable;
-            continue;
-        }
-        if (!job.view->matchKey(p.row.native, scratch, key)) {
-            p.skip = SwapSkip::NotInSidecar;
-            continue;
-        }
-        const SwapPlan plan = planSwap(f->second, key, jl::path::kNative);
-        if (plan.skip != SwapSkip::None) {
-            p.skip = plan.skip;
-            continue;
-        }
-        if (libraryGone) {
-            p.skip = SwapSkip::ShareUnreachable;
-            continue;
-        }
-        // The planned spelling, then the other Unicode form, under each
-        // mount of the share; the first regular file wins.
-        std::string found;
-        for (const std::string &candidate : aliasMountPaths(mounts, plan.libraryPath, jl::path::kNative)) {
-            for (int form = 0; form < 2 && found.empty() && !libraryGone; form++) {
-                const std::string path = form == 0 ? candidate : otherNormalizationForm(candidate);
-                if (path.empty()) continue;
-                struct stat st;
-                if (::stat(path.c_str(), &st) == 0) {
-                    if (S_ISREG(st.st_mode)) found = path;
-                } else if (isShareUnreachableError(errno)) {
-                    libraryGone = true;
-                }
-            }
-            if (!found.empty() || libraryGone) break;
-        }
-        if (found.empty()) {
-            p.skip = libraryGone ? SwapSkip::ShareUnreachable : SwapSkip::LibraryMissing;
-            if (!libraryGone) logDebug("swap: no library file at " + plan.libraryPath);
-            continue;
-        }
-        p.libraryPath = found;
-        // That spelling under every other mount of the share: only the
-        // mounts where it exists stay candidates.
-        for (const std::string &path : aliasMountPaths(mounts, found, jl::path::kNative)) {
-            const std::string mount = owningMountPoint(mounts, path, jl::path::kNative);
-            if (path != found) {
-                if (deadMounts.count(mount)) continue;
-                struct stat st;
-                if (::stat(path.c_str(), &st) != 0) {
-                    if (isShareUnreachableError(errno)) deadMounts.insert(mount);
-                    continue;
-                }
-                if (!S_ISREG(st.st_mode)) continue;
-            }
-            p.candidates.push_back({path, mount});
-        }
-        // B11: a playlist that uses a share link gets the link form, from
-        // the links of the table the menu matched with (no re-read here),
-        // or nothing: the volume form would be a second spelling of the
-        // file.
-        if (!job.linkForms.empty()) {
-            std::vector<std::string> paths;
-            paths.reserve(p.candidates.size());
-            for (const MountedPath &m : p.candidates) paths.push_back(m.path);
-            const LinkDecision decision = decideLinkForm(paths, job.view->aliases().links(), job.linkForms, jl::path::kNative);
-            if (decision.skip != SwapSkip::None) {
-                p.skip = decision.skip;
-                std::string targets;
-                for (const MountAliases::LinkEntry &link : job.view->aliases().links()) {
-                    for (const std::string &noted : job.linkForms.links) {
-                        if (noted != link.linkKey) continue;
-                        targets += (targets.empty() ? "" : ", ") + link.rawLink + " -> " + link.rawTarget;
-                    }
-                }
-                for (const std::string &other : job.linkForms.otherCase) {
-                    targets += (targets.empty() ? "" : ", ") + other + " in another letter case";
-                }
-                logDebug("swap: " + found + " lies under no target of the share links the playlist uses (" + targets +
-                         ")");
-                continue;
-            }
-            p.linkPath = decision.path;
-        }
-    }
-}
-
-// Main: step 3's conversions for one swap. Each mount's volume form is
-// worked out once (g_get_canonical_path of the first file seen under it,
-// then g_get_native_path of that back); every SDK call is timed and the
-// total kept under kConvertBudgetMicros.
-class SwapConverter {
-public:
-    explicit SwapConverter(const std::vector<std::string> &playlistForms) : playlistForms_(playlistForms) {}
-
-    // The canonical path `p` is swapped to, or "" with `skip` set.
-    std::string canonicalFor(const PlannedRow &p, SwapSkip &skip) {
-        if (spent()) {
-            skip = SwapSkip::SlowConversion;
-            return std::string();
-        }
-        std::vector<CanonicalCandidate> candidates;
-        for (const MountedPath &m : p.candidates) {
-            const Form &f = formOf(m);
-            CanonicalCandidate c;
-            c.path = m.path;
-            c.form = f.form;
-            c.roundTrips = f.roundTrips;
-            candidates.push_back(std::move(c));
-        }
-        const std::int64_t pick = chooseCanonicalCandidate(candidates, playlistForms_, jl::path::kNative);
-        if (pick < 0) {
-            skip = spent() ? SwapSkip::SlowConversion : SwapSkip::NoMatchingMount;
-            if (skip == SwapSkip::NoMatchingMount) {
-                std::string seen;
-                for (const CanonicalCandidate &c : candidates) {
-                    seen += (seen.empty() ? "" : ", ") + c.path + " is " +
-                            (c.form.empty() ? std::string("not converted") : c.form) +
-                            (c.roundTrips ? "" : " (resolved to another mount)");
-                }
-                logDebug("swap: no playlist item uses a volume form of " + p.libraryPath + " and none maps back to its mount: " +
-                         seen);
-            }
-            return std::string();
-        }
-        const CanonicalCandidate &chosen = candidates[static_cast<size_t>(pick)];
-        std::string out;
-        auto cached = canonical_.find(chosen.path);
-        if (cached != canonical_.end()) {
-            out = cached->second;
-        } else if (spent()) {
-            skip = SwapSkip::SlowConversion;
-            return std::string();
-        } else {
-            out = convert(chosen.path);
-        }
-        if (!sameVolumePrefix(canonicalVolumePrefix(out, jl::path::kNative), chosen.form)) {
-            skip = spent() ? SwapSkip::SlowConversion : SwapSkip::NoMatchingMount;
-            logDebug("swap: " + chosen.path + " converted to \"" + out + "\", not on " + chosen.form);
-            return std::string();
-        }
-        if (!hasVolumeForm(playlistForms_, chosen.form, jl::path::kNative)) {
-            logDebug("swap: no playlist item is on " + chosen.form + "; " + chosen.path +
-                     " uses it, the form foobar2000 resolves to its mount");
-        }
-        return out;
-    }
-
-    bool spent() const { return micros_ > kConvertBudgetMicros; }
-
-private:
-    struct Form {
-        std::string form;
-        bool roundTrips = false;
-    };
-
-    // Timed: g_get_canonical_path("file://" + path), "" when it threw.
-    std::string convert(const std::string &path) {
-        const auto start = std::chrono::steady_clock::now();
-        std::string out;
+SwapConversions conversions() {
+    SwapConversions c;
+    c.canonical = [](const std::string &path) {
         try {
             pfc::string8 canonical;
             filesystem::g_get_canonical_path(("file://" + path).c_str(), canonical);
-            out = canonical.c_str();
+            return std::string(canonical.c_str());
         } catch (...) {
-            out.clear();
+            return std::string();
         }
-        note(start);
-        return out;
-    }
-
-    // Timed: g_get_native_path(canonical) lies under `mount`.
-    bool nativeUnder(const std::string &canonical, const std::string &mount) {
-        const auto start = std::chrono::steady_clock::now();
-        bool under = false;
+    };
+    c.native = [](const std::string &canonical) {
         try {
             pfc::string8 native;
-            under = filesystem::g_get_native_path(canonical.c_str(), native) &&
-                    pathUnderMountPoint(native.c_str(), mount, jl::path::kNative);
+            if (filesystem::g_get_native_path(canonical.c_str(), native)) return std::string(native.c_str());
         } catch (...) {
-            under = false;
         }
-        note(start);
-        return under;
-    }
+        return std::string();
+    };
+    c.now = steadyNow;
+    return c;
+}
 
-    void note(std::chrono::steady_clock::time_point start) {
-        micros_ += static_cast<uint64_t>(
-            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
-    }
-
-    // The volume form of `m`'s mount, worked out from `m.path` the first
-    // time (no form once the budget is spent).
-    const Form &formOf(const MountedPath &m) {
-        auto known = forms_.find(m.mount);
-        if (known != forms_.end()) return known->second;
-        Form f;
-        if (!spent()) {
-            const std::string canonical = convert(m.path);
-            canonical_[m.path] = canonical;
-            f.form = canonicalVolumePrefix(canonical, jl::path::kNative);
-            if (!f.form.empty() && !spent()) f.roundTrips = nativeUnder(canonical, m.mount);
-        }
-        return forms_.emplace(m.mount, std::move(f)).first->second;
-    }
-
-    const std::vector<std::string> &playlistForms_;
-    std::unordered_map<std::string, Form> forms_;           // mount point -> its form
-    std::unordered_map<std::string, std::string> canonical_;  // path -> canonical, from formOf
-    uint64_t micros_ = 0;
-};
+const char *readEndText(unsigned code) {
+    return code == metadb_io::load_info_success ? "success" : code == metadb_io::load_info_aborted ? "aborted" : "errors";
+}
 
 void finish(SwapJob &job, SwapResult &result) {
     SwapState &st = swapState();
@@ -363,7 +109,7 @@ void finish(SwapJob &job, SwapResult &result) {
 }
 
 // Main: step 3 of IntakeSwap.h.
-void applyOnMain(std::shared_ptr<SwapJob> job) {
+void applyOnMain(const std::shared_ptr<SwapJob> &job) {
     SwapState &st = swapState();
     if (st.stopped) {
         st.running = false;
@@ -371,10 +117,10 @@ void applyOnMain(std::shared_ptr<SwapJob> job) {
     }
     SwapResult result;
     auto skipAll = [&](SwapSkip reason, const std::string &why) {
-        for (const PlannedRow &p : job->rows) {
+        for (const SwapWorkRow &p : job->work.rows) {
             const SwapSkip shown = p.skip == SwapSkip::None ? reason : p.skip;
             result.tally.skip(shown);
-            logDebug("swap: " + p.row.native + ": " + swapSkipText(shown) + (why.empty() ? "" : " (" + why + ")"));
+            logDebug("swap: " + p.native + ": " + swapSkipText(shown) + (why.empty() ? "" : " (" + why + ")"));
         }
     };
 
@@ -395,8 +141,8 @@ void applyOnMain(std::shared_ptr<SwapJob> job) {
 
     // Where each captured handle is now.
     std::unordered_map<const metadb_handle *, std::vector<t_size>> where;
-    for (const PlannedRow &p : job->rows) {
-        if (p.skip == SwapSkip::None) where[p.row.handle.get_ptr()];
+    for (size_t r = 0; r < job->rows.size(); r++) {
+        if (job->work.rows[r].skip == SwapSkip::None) where[job->rows[r].handle.get_ptr()];
     }
     metadb_handle_list items;
     pm->playlist_get_all_items(playlist, items);
@@ -408,21 +154,23 @@ void applyOnMain(std::shared_ptr<SwapJob> job) {
     struct Replacement {
         t_size index;
         metadb_handle_ptr handle;
-        const PlannedRow *row;
+        const SwapRow *row;
     };
     std::vector<Replacement> replacements;
     auto db = metadb::get();
-    SwapConverter converter(job->playlistForms);
-    for (const PlannedRow &p : job->rows) {
+    SwapConverter converter(job->playlistForms, conversions(), path::kNative);
+    for (size_t r = 0; r < job->rows.size(); r++) {
+        const SwapRow &row = job->rows[r];
+        const SwapWorkRow &p = job->work.rows[r];
         if (p.skip != SwapSkip::None) {
             result.tally.skip(p.skip);
-            logDebug("swap: " + p.row.native + ": " + swapSkipText(p.skip));
+            logDebug("swap: " + row.native + ": " + swapSkipText(p.skip));
             continue;
         }
-        const std::vector<t_size> &indices = where[p.row.handle.get_ptr()];
+        const std::vector<t_size> &indices = where[row.handle.get_ptr()];
         if (indices.empty()) {
             result.tally.skip(SwapSkip::RowGone);
-            logDebug("swap: " + p.row.native + ": " + swapSkipText(SwapSkip::RowGone));
+            logDebug("swap: " + row.native + ": " + swapSkipText(SwapSkip::RowGone));
             continue;
         }
         SwapSkip why = SwapSkip::None;
@@ -431,14 +179,14 @@ void applyOnMain(std::shared_ptr<SwapJob> job) {
         const std::string canonical = p.linkPath.empty() ? converter.canonicalFor(p, why) : p.linkPath;
         if (canonical.empty()) {
             for (size_t k = 0; k < indices.size(); k++) result.tally.skip(why);
-            logDebug("swap: " + p.row.native + ": " + swapSkipText(why) + " for " + p.libraryPath);
+            logDebug("swap: " + row.native + ": " + swapSkipText(why) + " for " + p.libraryPath);
             continue;
         }
-        const metadb_handle_ptr handle = db->handle_create(canonical.c_str(), p.row.subsong);
-        for (t_size index : indices) replacements.push_back({index, handle, &p});
+        const metadb_handle_ptr handle = db->handle_create(canonical.c_str(), row.subsong);
+        for (t_size index : indices) replacements.push_back({index, handle, &row});
     }
     if (result.tally.skippedFor(SwapSkip::SlowConversion) > 0) {
-        logInfo("swap: the path conversions took over " + std::to_string(kConvertBudgetMicros / 1000) + " ms; " +
+        logInfo("swap: the path conversions took over " + std::to_string(SwapConverter::kBudget.count() / 1000) + " ms; " +
                 std::to_string(result.tally.skippedFor(SwapSkip::SlowConversion)) + " row(s) left as they are");
     }
     if (!replacements.empty()) {
@@ -452,7 +200,7 @@ void applyOnMain(std::shared_ptr<SwapJob> job) {
         for (const Replacement &r : replacements) {
             if (pm->playlist_replace_item(playlist, r.index, r.handle)) {
                 result.tally.swapped++;
-                logDebug("swap: row " + std::to_string(r.index) + ": " + r.row->row.native + " -> " +
+                logDebug("swap: row " + std::to_string(r.index) + ": " + r.row->native + " -> " +
                          r.handle->get_path());
                 metadb_info_container::ptr info;
                 if (seen.insert(r.handle.get_ptr()).second && !r.handle->get_info_ref(info)) unread.add_item(r.handle);
@@ -472,17 +220,14 @@ void applyOnMain(std::shared_ptr<SwapJob> job) {
                 metadb_io_v2::op_flag_background | metadb_io_v2::op_flag_delay_ui | metadb_io_v2::op_flag_no_errors,
                 fb2k::makeCompletionNotify([count](unsigned code) {
                     logDebug("swap: tags read for " + std::to_string(count) + " file(s) (" +
-                             (code == metadb_io::load_info_success   ? "success"
-                              : code == metadb_io::load_info_aborted ? "aborted"
-                                                                     : "errors") +
-                             ")");
+                             readEndText(code) + ")");
                 }));
         }
     }
     finish(*job, result);
 }
 
-} // anonymous namespace
+} // namespace
 
 PlaylistRef playlistRefFor(t_size playlist) {
     PlaylistRef ref;
@@ -557,22 +302,22 @@ PlaylistScan scanPlaylist(t_size playlist, const std::unordered_set<std::string>
     metadb_handle_list items;
     pm->playlist_get_all_items(playlist, items);
     // Per handle: the row index, or -1 (no match), or -2 (unchecked).
-    std::unordered_map<const metadb_handle *, long> seen;
+    std::unordered_map<const metadb_handle *, std::int64_t> seen;
     pfc::string8 native;
     ViewScratch scratch;
     for (t_size i = 0; i < items.get_count(); i++) {
-        @autoreleasepool {
+        pfc::inAutoReleasePool([&] {
             const metadb_handle_ptr handle = items[i];
-            if (!handle.is_valid()) continue;
+            if (!handle.is_valid()) return;
             auto known = seen.find(handle.get_ptr());
-            long state;
+            std::int64_t state;
             if (known != seen.end()) {
                 state = known->second;
             } else {
                 SwapRow row;
                 const RowMatch match = matchRow(handle, rootIds, view, budget, native, scratch, row, census);
                 if (match == RowMatch::Income) {
-                    state = static_cast<long>(out.rows.size());
+                    state = static_cast<std::int64_t>(out.rows.size());
                     out.rows.push_back(std::move(row));
                     out.entries.push_back(0);
                 } else {
@@ -586,12 +331,12 @@ PlaylistScan scanPlaylist(t_size playlist, const std::unordered_set<std::string>
             } else if (state == -2) {
                 out.unchecked++;
             }
-        }
+        });
     }
     return out;
 }
 
-} // anonymous namespace
+} // namespace
 
 std::vector<SwapRow> swapRowsFromHandles(metadb_handle_list_cref handles, const std::unordered_set<std::string> &rootIds,
                                          const IntakeView &view, NativePathMenuBudget *budget, size_t *unchecked) {
@@ -601,9 +346,9 @@ std::vector<SwapRow> swapRowsFromHandles(metadb_handle_list_cref handles, const 
     pfc::string8 native;
     ViewScratch scratch;
     for (t_size i = 0; i < handles.get_count(); i++) {
-        @autoreleasepool {
+        pfc::inAutoReleasePool([&] {
             const metadb_handle_ptr handle = handles[i];
-            if (!handle.is_valid() || !seen.insert(handle.get_ptr()).second) continue;
+            if (!handle.is_valid() || !seen.insert(handle.get_ptr()).second) return;
             SwapRow row;
             const RowMatch match = matchRow(handle, rootIds, view, budget, native, scratch, row);
             if (match == RowMatch::Income) {
@@ -611,7 +356,7 @@ std::vector<SwapRow> swapRowsFromHandles(metadb_handle_list_cref handles, const 
             } else if (match == RowMatch::Unchecked && unchecked) {
                 (*unchecked)++;
             }
-        }
+        });
     }
     return out;
 }
@@ -689,45 +434,45 @@ bool swapStart(t_size playlist, std::vector<SwapRow> rows, std::shared_ptr<const
         for (t_size i = 0; i < items.get_count(); i++) {
             if (!items[i].is_valid()) continue;
             const char *path = items[i]->get_path();
-            noteVolumeForm(job->playlistForms, path, jl::path::kNative);
-            if (!links.empty()) noteLinkForm(job->linkForms, links, path, buffer, jl::path::kNative);
+            noteVolumeForm(job->playlistForms, path, path::kNative);
+            if (!links.empty()) noteLinkForm(job->work.linkForms, links, path, buffer, path::kNative);
         }
-        if (!job->linkForms.links.empty()) {
+        if (!job->work.linkForms.links.empty()) {
             std::string used;
-            for (const std::string &linkKey : job->linkForms.links) used += (used.empty() ? "" : ", ") + linkKey;
+            for (const std::string &linkKey : job->work.linkForms.links) used += (used.empty() ? "" : ", ") + linkKey;
             logDebug("swap: the playlist uses share link(s) " + used + ": rows get the link form");
         }
-        if (!job->linkForms.otherCase.empty()) {
+        if (!job->work.linkForms.otherCase.empty()) {
             // Their rows match nothing and the link form cannot be spelled
             // as they spell it: say why, once per swap.
             std::string other;
-            for (const std::string &linkKey : job->linkForms.otherCase) other += (other.empty() ? "" : ", ") + linkKey;
+            for (const std::string &linkKey : job->work.linkForms.otherCase) other += (other.empty() ? "" : ", ") + linkKey;
             logInfo("swap: items of the playlist spell share link(s) " + other +
                     " in another letter case; share_links must spell them as the items do");
         }
     }
     for (SwapRow &row : rows) {
-        if (!job->records.count(row.rootId)) {
+        if (!job->work.records.count(row.rootId)) {
             const IntakeRecord *record = view->snapshot().recordForId(row.rootId);
-            if (record != nullptr && qualifies(*record)) job->records.emplace(row.rootId, *record);
+            if (record != nullptr && swapQualifies(*record)) job->work.records.emplace(row.rootId, *record);
         }
-        PlannedRow planned;
-        planned.row = std::move(row);
-        job->rows.push_back(std::move(planned));
+        SwapWorkRow planned;
+        planned.native = row.native;
+        planned.rootId = row.rootId;
+        job->work.rows.push_back(std::move(planned));
+        job->rows.push_back(std::move(row));
     }
-    job->view = std::move(view);
+    job->work.view = std::move(view);
     job->done = std::move(done);
     st.running = true;
     job->serial = ++st.serial;
     logInfo("swap: starting for " + std::to_string(job->rows.size()) + " row(s) of " +
-            std::to_string(job->records.size()) + " root(s)");
+            std::to_string(job->work.records.size()) + " root(s)");
     // B14: until finish() (or quit, which clears the status bar).
     activityHub().begin(activitySwapKey(job->serial), ActivityKind::Swap, job->rows.size(), std::string());
-    dispatch_async(st.queue, ^{
-        planOnQueue(*job);
-        dispatch_async(dispatch_get_main_queue(), ^{
-            applyOnMain(job);
-        });
+    st.lane->post([job, executor = intakeExecutor()] {
+        planSwapWork(job->work, mountTable(), {sidecarFiles(), probeFile}, path::kNative);
+        executor->postMain([job] { applyOnMain(job); });
     });
     return true;
 }
@@ -740,26 +485,12 @@ void swapReadPlacedFiles(std::vector<IntakeRecord> records,
                          std::function<void(std::vector<PlacedFilesReply> replies)> done) {
     SwapState &st = swapState();
     if (st.stopped) return;
-    auto input = std::make_shared<std::vector<IntakeRecord>>(std::move(records));
-    auto callback = std::make_shared<std::function<void(std::vector<PlacedFilesReply>)>>(std::move(done));
-    dispatch_async(st.readQueue, ^{
-        auto replies = std::make_shared<std::vector<PlacedFilesReply>>();
-        bool shareGone = false;
-        for (const IntakeRecord &record : *input) {
-            PlacedFilesReply reply;
-            reply.id = record.id;
-            if (shareGone) {
-                reply.error = "the share stopped answering";
-            } else {
-                jl::Error err;
-                reply.ok = readPlacedRootFiles(record, posixSidecarFileAccess(), reply.files, reply.error, &err, jl::path::kNative);
-                if (!reply.ok && err.kind == jl::ErrorKind::Unreachable) shareGone = true;
-            }
-            replies->push_back(std::move(reply));
-        }
-        dispatch_async(dispatch_get_main_queue(), ^{
+    st.readLane->post([records = std::move(records), done = std::move(done), executor = intakeExecutor()] {
+        auto replies = std::make_shared<std::vector<PlacedFilesReply>>(
+            readPlacedFiles(records, sidecarFiles(), path::kNative));
+        executor->postMain([replies, done] {
             if (swapState().stopped) return;
-            if (*callback) (*callback)(std::move(*replies));
+            if (done) done(std::move(*replies));
         });
     });
 }
@@ -768,4 +499,4 @@ void swapShutdown() {
     swapState().stopped = true;
 }
 
-} // namespace intake
+JL_COMPONENT_END
