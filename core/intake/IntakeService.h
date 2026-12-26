@@ -7,7 +7,7 @@
 //  them to the component's other parts (ServiceParts), the settings and the
 //  system (ServiceSystem). fb2k/IntakeSession makes the session's one.
 //
-//  start() (on_init): opens the log, reads the settings once, starts the
+//  start() (on_init): reads the settings once, opens the log, starts the
 //  parts, takes the environment snapshot, creates the watcher and the loader
 //  with the provider as its publish target, the watch_folders setting and the
 //  watcher as its watch-set target, and starts the first load. Mounts and
