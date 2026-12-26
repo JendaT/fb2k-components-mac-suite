@@ -1,0 +1,17 @@
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 9 item(s) for 5 roots in 5 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 5 roots, in chunks of 4: itk_00000001 itk_00000002 itk_00000003 itk_00000004 itk_00000005
+0 bar: Proposing 5 albums…
+0 refresh, and tell
+0 Debug [intake] menu: Propose: propose: 5 roots, in chunks of 4
+0 lane: free, a scan may start; build: the propose in chunks
+0 loaded
+0 Info [intake] propose: waiting for the lane (a tag write) before the next chunk
+0 lane: a tag write is running (busy); build: a tag write
+0 quit
+0 bar: -
+0 Info [intake] propose: 5 roots not proposed (quit): itk_00000001 itk_00000002 itk_00000003 itk_00000004 itk_00000005
+0 lane: intake is not running (busy); build: the check for an execute run left by an earlier session
+5000 lane: intake is not running; build: the check for an execute run left by an earlier session
+5000 loaded

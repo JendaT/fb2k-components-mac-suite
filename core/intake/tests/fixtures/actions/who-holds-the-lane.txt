@@ -1,0 +1,84 @@
+0 lane: free, a scan may start; build: 
+
+# a tag write
+0 lane: a tag write is running (busy); build: a tag write
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 menu: [Propose (tag write running) -] [Assign to other collection (tag write running)… -] [Approve (tag write running) -] [Reject (tag write running)… -] [Execute placement (tag write running)… -] [Resume placement (tag write running) -] [Swap to library paths -] [Delete local copy (tag write running)… -] [Refresh intake status]
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 menu: [Propose (tag write running 30+ min, pid 4321) -] [Assign to other collection (tag write running 30+ min, pid 4321)… -] [Approve (tag write running 30+ min, pid 4321) -] [Reject (tag write running 30+ min, pid 4321)… -] [Execute placement (tag write running 30+ min, pid 4321)… -] [Resume placement (tag write running 30+ min, pid 4321) -] [Swap to library paths -] [Delete local copy (tag write running 30+ min, pid 4321)… -] [Refresh intake status]
+0 again: 0
+0 lane: free, a scan may start; build: 
+
+# another intake command
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 lane: another intake command is still running (busy); build: another intake command
+0 again: 0 another intake command
+0 ERROR [intake] propose: not run: another intake command is still running
+0 Debug [intake] menu: Propose: not run: another intake command is still running
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 menu: [Propose -] [Assign to other collection… -] [Approve -] [Reject… -] [Execute placement… -] [Resume placement -] [Swap to library paths -] [Delete local copy… -] [Refresh intake status]
+0 lane: free, a scan may start; build: 
+
+# building collection maps
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 lane: collection maps are being built (busy); build: building collection maps
+0 again: 0 building collection maps
+0 ERROR [intake] propose: not run: collection maps are being built
+0 Debug [intake] menu: Propose: not run: collection maps are being built
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 menu: [Propose (building collection maps) -] [Assign to other collection (building collection maps)… -] [Approve (building collection maps) -] [Reject (building collection maps)… -] [Execute placement (building collection maps)… -] [Resume placement (building collection maps) -] [Swap to library paths -] [Delete local copy (building collection maps)… -] [Refresh intake status]
+0 lane: free, a scan may start; build: 
+
+# the setup's hold
+0 Debug [intake] setup: automatic scans wait for the Maps page
+0 lane: free; build: 
+0 auto-scan of web: lane taken
+0 Debug [intake] setup: automatic scans may run again
+0 lane: free, a scan may start; build: 
+
+# a chain waits for each
+0 Debug [intake] menu: 9 item(s) for 6 roots in 6 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 6 roots, in chunks of 4: itk_00000001 itk_00000002 itk_00000003 itk_00000004 itk_00000005 itk_00000006
+0 bar: Proposing 6 albums…
+0 refresh, and tell
+0 Debug [intake] menu: Propose: propose: 6 roots, in chunks of 4
+0 lane: free, a scan may start; build: the propose in chunks
+0 loaded
+0 Info [intake] propose: waiting for the lane (a tag write) before the next chunk
+0 lane: a tag write is running (busy); build: a tag write
+2000 lane: collection maps are being built (busy); build: building collection maps
+4000 refresh, and tell
+4000 lane: free, a scan may start; build: the propose in chunks
+4000 loaded
+4000 Info [intake] propose: chunk 1 of 2 starting for 4 roots: itk_00000001 itk_00000002 itk_00000003 itk_00000004
+4000 bar: Proposing 6 albums… 0/6
+4000 Debug [intake] run: propose itk_00000001 itk_00000002 itk_00000003 itk_00000004 --json
+4000 runs propose | itk_00000001 | itk_00000002 | itk_00000003 | itk_00000004 | --json > /cache/
+4000 lane: another intake command is still running (busy); build: another intake command
+4000 exit 0
+4000 Debug [intake] propose: ok, exit 0, 0.00 s
+4000 Info [intake] propose: done for 4 roots (chunk 1 of 2)
+4000 bar: Proposing 4/6 4/6
+4000 refresh, and tell
+4000 lane: free, a scan may start; build: the propose in chunks
+4000 loaded
+4000 Info [intake] propose: waiting for the lane (building collection maps) before the next chunk
+4000 lane: collection maps are being built (busy); build: building collection maps
+6000 refresh, and tell
+6000 lane: free, a scan may start; build: the propose in chunks
+6000 loaded
+6000 Info [intake] propose: chunk 2 of 2 starting for 2 roots: itk_00000005 itk_00000006
+6000 bar: Proposing 4/6: Artist 5 – Album 5 4/6
+6000 Debug [intake] run: propose itk_00000005 itk_00000006 --json
+6000 runs propose | itk_00000005 | itk_00000006 | --json > /cache/
+6000 lane: another intake command is still running (busy); build: another intake command
+6000 exit 0
+6000 Debug [intake] propose: ok, exit 0, 0.00 s
+6000 Info [intake] propose: done for 2 roots (chunk 2 of 2)
+6000 bar: Proposing 6/6 6/6
+6000 Info [intake] propose: done for 6 roots in 2 chunks
+6000 bar: Proposing 6 albums…
+6000 bar: Proposed 6 albums [check]
+6000 refresh
+6000 lane: free, a scan may start; build: 

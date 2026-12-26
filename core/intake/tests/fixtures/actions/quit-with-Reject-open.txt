@@ -1,0 +1,10 @@
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 click Reject…
+0 Debug [intake] menu: Reject…: asking for confirmation
+0 lane: free, a scan may start; build: the open question
+0 quit
+0 bar: -
+0 lane: intake is not running; build: the check for an execute run left by an earlier session
+0 the button
+0 Debug [intake] reject: not run: intake is not running

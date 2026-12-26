@@ -1,0 +1,169 @@
+0 lane: free, a scan may start; build: 
+
+# ten albums
+0 Debug [intake] menu: 9 item(s) for 10 roots in 10 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 10 roots, in chunks of 4: itk_00000001 itk_00000002 itk_00000003 itk_00000004 itk_00000005 itk_00000006 itk_00000007 itk_00000008 itk_00000009 itk_00000010
+0 bar: Proposing 10 albums…
+0 refresh, and tell
+0 Debug [intake] menu: Propose: propose: 10 roots, in chunks of 4
+0 lane: free, a scan may start; build: the propose in chunks
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 menu: [Propose] [Assign to other collection…] [Approve -] [Reject…] [Execute placement… -] [Resume placement -] [Swap to library paths -] [Delete local copy… -] [Refresh intake status]
+0 loaded
+0 Info [intake] propose: chunk 1 of 3 starting for 4 roots: itk_00000001 itk_00000002 itk_00000003 itk_00000004
+0 bar: Proposing 10 albums… 0/10
+0 Debug [intake] run: propose itk_00000001 itk_00000002 itk_00000003 itk_00000004 --json
+0 runs propose | itk_00000001 | itk_00000002 | itk_00000003 | itk_00000004 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 10 s have passed
+0 Debug [intake] propose: no exit within the time budget
+0 Info [intake] propose: chunk 1 of 3 still running (E_CLI_TIMEOUT: no reply after 10 s; the chunk continues)
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 click Propose
+0 Debug [intake] menu: Propose: not run: the item is disabled
+0 exit 0
+0 Debug [intake] propose: ok, exit 0, 0.00 s
+0 Info [intake] propose: done for 4 roots (chunk 1 of 3)
+0 bar: Proposing 4/10 4/10
+0 refresh, and tell
+0 lane: free, a scan may start; build: the propose in chunks
+
+# one of them is something else now
+0 loaded
+0 Debug [intake] propose: skipped 1 root not resolved now: itk_00000006 (approved)
+0 Info [intake] propose: chunk 2 of 3 starting for 4 roots: itk_00000005 itk_00000007 itk_00000008 itk_00000009
+0 bar: Proposing 5/10: Artist 5 – Album 5 5/10
+0 Debug [intake] run: propose itk_00000005 itk_00000007 itk_00000008 itk_00000009 --json
+0 runs propose | itk_00000005 | itk_00000007 | itk_00000008 | itk_00000009 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 exit 1
+0 Debug [intake] propose: partial, exit 1, 0.00 s, errors: E_LOCKED
+0 Debug [intake] tooltip itk_00000008 until its status changes: propose: Album busy: no way
+0 Info [intake] propose: done for 2 of 4 roots; Album busy: no way (/Income/8) (chunk 2 of 3)
+0 bar: Proposing 9/10 9/10
+0 refresh, and tell
+0 lane: free, a scan may start; build: the propose in chunks
+    itk_00000008 propose: Album busy: no way
+0 loaded
+0 Info [intake] propose: chunk 3 of 3 starting for 1 root: itk_00000010
+0 bar: Proposing 9/10: Artist 10 – Album 10 9/10
+0 Debug [intake] run: propose itk_00000010 --json
+0 runs propose | itk_00000010 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000008 propose: Album busy: no way
+
+# all of the last chunk fail
+0 exit 2
+0 Debug [intake] propose: failed, exit 2, 0.00 s, errors: E_BAD_STATUS E_BAD_STATUS
+0 Debug [intake] tooltip itk_00000010 until its status changes: propose: Not allowed in the current state: no way
+0 ERROR [intake] propose failed for 1 root: Not allowed in the current state: no way (/Income/9) (+1 more) (chunk 3 of 3)
+0 bar: Proposing 10/10 10/10
+0 Info [intake] propose: done for 6 of 9 roots in 3 chunks; failed: itk_00000008 itk_00000009 itk_00000010; skipped: itk_00000006 (approved)
+0 bar: Proposing 9 albums…
+0 bar: Propose failed: 3 of 9 albums [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000008 propose: Album busy: no way
+    itk_00000010 propose: Not allowed in the current state: no way
+0 loaded
+
+# more join
+0 Debug [intake] menu: 9 item(s) for 5 roots in 5 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 5 roots, in chunks of 4: itk_00000001 itk_00000002 itk_00000003 itk_00000004 itk_00000005
+0 bar: Proposing 5 albums…
+0 refresh, and tell
+0 Debug [intake] menu: Propose: propose: 5 roots, in chunks of 4
+0 lane: free, a scan may start; build: the propose in chunks
+    itk_00000008 propose: Album busy: no way
+    itk_00000010 propose: Not allowed in the current state: no way
+0 loaded
+0 Info [intake] propose: chunk 1 of 2 starting for 4 roots: itk_00000001 itk_00000002 itk_00000003 itk_00000004
+0 bar: Proposing 5 albums… 0/5
+0 Debug [intake] run: propose itk_00000001 itk_00000002 itk_00000003 itk_00000004 --json
+0 runs propose | itk_00000001 | itk_00000002 | itk_00000003 | itk_00000004 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000008 propose: Album busy: no way
+    itk_00000010 propose: Not allowed in the current state: no way
+0 Debug [intake] menu: 9 item(s) for 6 roots in 6 row(s)
+0 click Propose
+0 Debug [intake] menu: Propose: not run: the item is disabled
+0 exit 1
+0 Debug [intake] propose: partial, exit 1, 0.00 s, errors: E_LOCKED E_LOCKED
+0 Debug [intake] tooltip itk_00000003 until its status changes: propose: Album busy: no way
+0 Debug [intake] tooltip itk_00000004 until its status changes: propose: Album busy: no way
+0 Info [intake] propose: done for 2 of 4 roots; Album busy: no way (/Income/3) (+1 more) (chunk 1 of 2)
+0 bar: Proposing 4/5 4/5
+0 refresh, and tell
+0 lane: free, a scan may start; build: the propose in chunks
+    itk_00000003 propose: Album busy: no way
+    itk_00000004 propose: Album busy: no way
+    itk_00000008 propose: Album busy: no way
+    itk_00000010 propose: Not allowed in the current state: no way
+
+# between two chunks
+0 Debug [intake] menu: 9 item(s) for 6 roots in 6 row(s)
+0 click Propose
+0 Info [intake] propose: 1 root join the running propose (6 in all): itk_00000006; 2 roots failed in it already, propose them again after it ends: itk_00000003 itk_00000004
+0 bar: Proposing 6 albums…
+0 bar: Proposing 4/6 4/6
+0 refresh, and tell
+0 Debug [intake] menu: Propose: propose: 1 root join the running propose (6 in all); 2 roots failed in it already, propose them again after it ends: itk_00000003 itk_00000004
+0 Debug [intake] menu: 9 item(s) for 8 roots in 8 row(s)
+0 click Propose
+0 Info [intake] propose: 2 roots join the running propose (8 in all): itk_00000007 itk_00000008; 2 roots failed in it already, propose them again after it ends: itk_00000003 itk_00000004
+0 bar: Proposing 8 albums…
+0 bar: Proposing 4/8 4/8
+0 refresh, and tell
+0 Debug [intake] menu: Propose: propose: 2 roots join the running propose (8 in all); 2 roots failed in it already, propose them again after it ends: itk_00000003 itk_00000004
+0 Debug [intake] menu: 9 item(s) for 6 roots in 6 row(s)
+0 click Propose
+0 Info [intake] propose: 6 roots: already in the running propose; 2 of them failed in it, propose them again after it ends: itk_00000003 itk_00000004
+0 refresh, and tell
+0 Debug [intake] menu: Propose: propose: 6 roots: already in the running propose; 2 of them failed in it, propose them again after it ends: itk_00000003 itk_00000004
+0 loaded
+0 Debug [intake] propose: skipped 1 root not resolved now: itk_00000005 (not in the view)
+0 Info [intake] propose: chunk 2 of 2 starting for 3 roots: itk_00000006 itk_00000007 itk_00000008
+0 bar: Proposing 5/8: Artist 6 – Album 6 5/8
+0 Debug [intake] run: propose itk_00000006 itk_00000007 itk_00000008 --json
+0 runs propose | itk_00000006 | itk_00000007 | itk_00000008 | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+    itk_00000003 propose: Album busy: no way
+    itk_00000004 propose: Album busy: no way
+    itk_00000008 propose: Album busy: no way
+    itk_00000010 propose: Not allowed in the current state: no way
+0 exit 0
+0 Debug [intake] propose: ok, exit 0, 0.00 s
+0 Info [intake] propose: done for 3 roots (chunk 2 of 2)
+0 bar: Proposing 8/8 8/8
+0 Info [intake] propose: done for 5 of 7 roots in 2 chunks; failed: itk_00000003 itk_00000004; skipped: itk_00000005 (not in the view)
+0 bar: Proposing 7 albums…
+0 bar: Propose failed: 2 of 7 albums [cross]
+0 refresh
+0 lane: free, a scan may start; build: 
+    itk_00000003 propose: Album busy: no way
+    itk_00000004 propose: Album busy: no way
+    itk_00000010 propose: Not allowed in the current state: no way
+0 loaded
+
+# nothing is left to do
+0 Debug [intake] menu: 9 item(s) for 5 roots in 5 row(s)
+0 click Propose
+0 Info [intake] propose: starting for 5 roots, in chunks of 4: itk_00000005 itk_00000006 itk_00000007 itk_00000008 itk_00000009
+0 bar: Proposing 5 albums…
+0 refresh, and tell
+0 Debug [intake] menu: Propose: propose: 5 roots, in chunks of 4
+0 lane: free, a scan may start; build: the propose in chunks
+    itk_00000003 propose: Album busy: no way
+    itk_00000004 propose: Album busy: no way
+    itk_00000010 propose: Not allowed in the current state: no way
+0 loaded
+0 Debug [intake] propose: skipped 5 roots not resolved now: itk_00000005 (proposed), itk_00000006 (proposed), itk_00000007 (proposed), itk_00000008 (proposed), itk_00000009 (proposed)
+0 Info [intake] propose: nothing proposed; skipped: itk_00000005 (proposed), itk_00000006 (proposed), itk_00000007 (proposed), itk_00000008 (proposed), itk_00000009 (proposed)
+0 bar: Propose failed: all 5 albums skipped (not resolved now) [cross]
+0 lane: free, a scan may start; build: 
+    itk_00000003 propose: Album busy: no way
+    itk_00000004 propose: Album busy: no way
+    itk_00000010 propose: Not allowed in the current state: no way
+10001 bar: -

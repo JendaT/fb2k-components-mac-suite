@@ -1,0 +1,14 @@
+0 lane: free, a scan may start; build: 
+0 Debug [intake] menu: 11 item(s) for 1 root in 1 row(s)
+0 click Assign to [Ambient]
+0 Info [intake] assign: starting for 1 root: itk_00000001 to "[Ambient]"
+0 bar: Assigning Artist 1 – Album 1…
+0 Debug [intake] menu: Assign to [Ambient]: started for 1 root
+0 Debug [intake] run: assign itk_00000001 --collection [Ambient] --by user --json
+0 runs assign | itk_00000001 | --collection | [Ambient] | --by | user | --json > /cache/
+0 lane: another intake command is still running (busy); build: another intake command
+0 quit
+0 bar: -
+0 lane: intake is not running (busy); build: the check for an execute run left by an earlier session
+0 exit 0
+0 lane: intake is not running; build: the check for an execute run left by an earlier session

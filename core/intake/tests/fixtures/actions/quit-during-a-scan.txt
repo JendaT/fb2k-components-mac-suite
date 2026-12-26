@@ -1,0 +1,14 @@
+0 lane: free, a scan may start; build: 
+0 Info [intake] auto-scan: scanning income web (new files)
+0 bar: Scanning income web…
+0 auto-scan of web: started
+0 Debug [intake] run: scan web --json
+0 runs scan | web | --json > /cache/
+0 lane: a background scan is running (busy); build: a background scan
+0 quit
+0 bar: -
+0 lane: intake is not running (busy); build: the check for an execute run left by an earlier session
+0 10 s have passed
+0 Debug [intake] scan: no exit within the time budget
+0 exit 0
+0 lane: intake is not running; build: the check for an execute run left by an earlier session

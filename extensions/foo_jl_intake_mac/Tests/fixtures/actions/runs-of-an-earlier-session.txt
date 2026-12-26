@@ -1,0 +1,22 @@
+0 Info [intake] execute: adopted a run from an earlier session: pid 99, 1 root: itk_00000001 (run file execute-20260101-000000-1.run); intake commands wait until it ends
+0 bar: Placing Artist 1 – Album 1… 0/1
+0 Info [intake] execute: a run from an earlier session has ended (pid 98, 1 root: itk_00000002, run file execute-20260101-000000-2.run); applying its result
+0 Info [intake] execute: done for 1 root
+0 refresh, and tell
+0 Debug [intake] execute: deleted 2 file(s) of execute-20260101-000000-2
+0 lane: another intake command is still running (execute) (busy); build: execute running
+0 run files: /cache/execute-20260101-000000-1.json /cache/execute-20260101-000000-1.run
+0 Debug [intake] menu: 9 item(s) for 1 root in 1 row(s)
+0 menu: [Propose (execute running) -] [Assign to other collection (execute running)… -] [Approve (execute running) -] [Reject (execute running)… -] [Execute placement (execute running)… -] [Resume placement (execute running) -] [Swap to library paths -] [Delete local copy (execute running)… -] [Refresh intake status]
+0 loaded
+0 Info [intake] run execute-20260101-000000-2: swap/delete as chosen at its start (swap, then delete)
+0 Debug [intake] delete: income-row census over 1 playlist(s): 1 income entries in 1, 0 unchecked
+0 Info [intake] execute: after run execute-20260101-000000-2: swap for 1 root (1 playlist row(s) in 1 playlist(s)), then delete
+0 swap of 1
+0 quit
+0 bar: -
+0 Info [intake] execute: swap, then delete after run execute-20260101-000000-2 not finished: foobar2000 quit first (nothing was deleted; use Swap to library paths, then Delete local copy… by hand)
+0 lane: intake is not running (busy); build: the check for an execute run left by an earlier session
+0 run files: /cache/execute-20260101-000000-1.json /cache/execute-20260101-000000-1.run
+0 the swap ends
+0 the others: tags begin in /cache;setup begins in /cache;tags end;setup ends;swap ends;
