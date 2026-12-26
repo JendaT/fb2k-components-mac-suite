@@ -12,6 +12,7 @@
 #import "../Core/ArtistImageCache.h"
 #import <Carbon/Carbon.h>  // QUAL-4: For named key codes (kVK_*)
 #include "biography/CreditText.h"
+#include "biography/GalleryStrip.h"
 #include "biography/Lightbox.h"
 
 using jl::biography::LightboxAction;
@@ -36,6 +37,7 @@ static const CGFloat kCreditFontSize = 12.0;
 @interface LightboxView : NSView
 
 @property (nonatomic, strong, nullable) NSImage *image;
+@property (nonatomic, assign) BOOL isLogo;                         // set before the image
 @property (nonatomic, assign) BOOL isLoading;
 @property (nonatomic, assign) BOOL hasFailed;
 @property (nonatomic, assign) BOOL showLeftArrow;
@@ -57,6 +59,7 @@ static const CGFloat kCreditFontSize = 12.0;
     jl::biography::LightboxLayout _layout;
     BOOL _isHoveringLeft;
     BOOL _isHoveringRight;
+    BOOL _isOnLight;                                               // a logo that would be lost on black
 }
 
 - (instancetype)initWithFrame:(NSRect)frameRect {
@@ -94,8 +97,21 @@ static const CGFloat kCreditFontSize = 12.0;
     return [NSString stringWithFormat:@"Lightbox image viewer. %@", self.spokenText ?: self.counterText ?: @""];
 }
 
+- (NSArray<NSAccessibilityCustomAction *> *)accessibilityCustomActions {
+    NSMutableArray *all = [NSMutableArray array];
+    __weak typeof(self) weakSelf = self;
+    const auto add = [weakSelf, all](NSString *name, LightboxAction action) {
+        [all addObject:[[NSAccessibilityCustomAction alloc] initWithName:name handler:^BOOL { [weakSelf carryOut:action]; return YES; }]];
+    };
+    if (self.showLeftArrow) add(@"Previous Picture", LightboxAction::Previous);
+    if (self.showRightArrow) add(@"Next Picture", LightboxAction::Next);
+    add(@"Close", LightboxAction::Close);
+    return all;
+}
+
 - (void)setImage:(NSImage *)image {
     _image = image;
+    _isOnLight = self.isLogo && image && BiographyNeedsLightGround(image);
     self.needsLayout = YES;
 }
 
@@ -131,6 +147,10 @@ static const CGFloat kCreditFontSize = 12.0;
     [self updateLayout];
 
     if (self.image) {
+        if (_isOnLight) {
+            [[NSColor colorWithWhite:jl::biography::kLightGround alpha:1.0] setFill];
+            NSRectFill(jl::cg(_layout.image()));
+        }
         [self.image drawInRect:jl::cg(_layout.image())
                       fromRect:NSZeroRect
                      operation:NSCompositingOperationSourceOver
@@ -381,6 +401,7 @@ static const CGFloat kCreditFontSize = 12.0;
 
     ArtistImage *artistImage = self.images[self.currentIndex];
     NSURL *url = artistImage.url;  // Full size for lightbox
+    self.lightboxView.isLogo = !jl::biography::isPhoto(artistImage.core.type);
 
     // Check cache first
     NSImage *cached = [[ArtistImageCache shared] cachedImageForURL:url size:ArtistImageCacheSizeFull];

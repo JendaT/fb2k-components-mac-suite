@@ -11,5 +11,6 @@ struct Rules {
     bool logos = false;                                            // and banners, after the photos
     bool tags = true, similar = true;
     std::chrono::hours keepFor{7 * 24};                            // then a source is asked again; what it said still shows meanwhile
+    bool operator==(const Rules&) const = default;
 };
 JL_COMPONENT_END

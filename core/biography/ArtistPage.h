@@ -24,6 +24,8 @@ struct ArtistPage {
     std::vector<ArtistText> texts = {};                            // the best first, one of each source
     std::vector<ArtistImage> images = {};
     bool imagesNameOnly = false;                                   // as nameOnly, for all of them
+    bool hasMain = false, hasHidden = false;                       // the first image is the user's choice; he has hidden others
+    bool canCorrect = false;                                       // whether the user's corrections can be kept
     std::vector<std::string> tags = {};                            // these two are Last.fm's
     std::vector<SimilarArtist> similar = {};
     std::string lastFmUrl = {};                                    // the artist's page there, if anything here is from it

@@ -11,7 +11,7 @@
 #import "MacImages.h"
 #import "../API/BiographyAPIConstants.h"
 #include "Services.h"
-#include "biography/ApiConstants.h"
+#include "biography/BiographySettings.h"
 #include "biography/ImageCache.h"
 #import <CoreServices/CoreServices.h>
 #import <ImageIO/ImageIO.h>
@@ -71,6 +71,7 @@ ArtistImageOutcome fromCore(PictureOutcome outcome) {
 
 @implementation ArtistImageCache {
     std::unique_ptr<ImageCache> _core;
+    jl::SettingsChanged::Token _changes;
 }
 
 + (instancetype)shared {
@@ -82,9 +83,13 @@ ArtistImageOutcome fromCore(PictureOutcome outcome) {
     self = [super init];
     if (self) {
         const jl::Services &s = jl::biography::services();
-        _core = std::make_unique<ImageCache>(jl::biography::cacheFolder("images"), jl::biography::kMaxPictureBytes, std::make_shared<MacPictureCodec>(),
+        _core = std::make_unique<ImageCache>(jl::biography::cacheFolder("images"), jl::biography::readPictureLimit(jl::biography::settings()), std::make_shared<MacPictureCodec>(),
                                              jl::makeHttpClient({.userAgent = jl::str(kBiographyUserAgent), .cookies = true, .diskCache = true}),
                                              s.files, s.executor, s.clock, s.log);
+        ImageCache *core = _core.get();                            // which outlives the token
+        _changes = jl::biography::settingsChanged().add([core](const jl::SettingsChange &) {
+            core->setLimit(jl::biography::readPictureLimit(jl::biography::settings()));
+        });
     }
     return self;
 }
@@ -106,6 +111,14 @@ ArtistImageOutcome fromCore(PictureOutcome outcome) {
     std::vector<std::string> all;
     for (NSURL *url in urls) all.push_back(jl::str(url.absoluteString));
     _core->loadAhead(all, toCore(size));
+}
+
+- (void)clear {
+    _core->clear();
+}
+
+- (unsigned long long)bytesOnDisk {
+    return _core->bytesOnDisk();
 }
 
 @end

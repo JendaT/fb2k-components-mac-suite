@@ -1,9 +1,23 @@
 #include "biography/ArtistGallery.h"
+#include "common/Text.h"
+#include "common/Url.h"
 #include <algorithm>
 #include <climits>
 #include <tuple>
 #include <unordered_set>
 JL_COMPONENT_BEGIN(biography)
+std::string pictureId(const ArtistImage& image) {
+    if (image.source == BiographySource::WikimediaCommons) {
+        constexpr std::string_view page = "/wiki/File:";
+        const std::string& url = image.credit.pageUrl;
+        if (const std::size_t at = url.find(page); at != url.npos) {
+            const std::string title = url.substr(at + page.size());
+            return "commons:" + text::replaceAll(url::decode(title).value_or(title), "_", " ");
+        }
+    }
+    return image.url.substr(0, image.url.find_first_of("?#"));
+}
+
 void addImages(std::vector<ArtistImage>& images, std::span<const ArtistImage> more) {
     std::unordered_set<std::string> seen;
     for (const ArtistImage& image : images) seen.insert(image.url);

@@ -22,6 +22,7 @@ struct ArtistFinder::Request {
     std::chrono::hours keepFor{};
     CancelToken cancel;
     Found found;
+    ArtistChoices::Choice::Kind choice = ArtistChoices::Choice::Kind::NotMade;
 };
 
 // All of it runs on the lane.
@@ -59,8 +60,12 @@ struct ArtistFinder::State : std::enable_shared_from_this<State> {
     void begin(const Ref& r) {
         if (r->cancel.cancelled()) return;
         if (isNobody(r->name)) { r->found(Error{ErrorKind::NotFound, 0, "Nobody's name"}, true); return; }
+        if (r->choice == ArtistChoices::Choice::Kind::NameOnly) {
+            r->found(ArtistIdentity{.name = r->name, .mbid = {}, .shared = Shared::No}, true);
+            return;
+        }
         if (r->mbid) {
-            askShared(r, {.name = r->name, .mbid = r->mbid, .certainty = Certainty::Tag});
+            askShared(r, {.name = r->name, .mbid = r->mbid, .certainty = r->choice == ArtistChoices::Choice::Kind::Artist ? Certainty::Chosen : Certainty::Tag});
             return;
         }
         const auto kept = keptOf(r);
@@ -197,12 +202,18 @@ ArtistFinder::ArtistFinder(std::shared_ptr<ArtistSources> sources, std::shared_p
                            std::shared_ptr<Clock> clock, std::shared_ptr<Log> log)
     : state_(std::make_shared<State>(std::move(sources), std::move(store), *executor, std::move(clock), std::move(log))) {}
 
-void ArtistFinder::find(const ArtistQuery& query, std::chrono::hours keepFor, const CancelToken& cancel, Found found) {
+void ArtistFinder::find(const ArtistQuery& query, std::chrono::hours keepFor, const CancelToken& cancel, Found found, const ArtistChoices::Choice& choice) {
     auto r = std::make_shared<Request>();
     if (!query.artists.empty()) {
         const ArtistQuery::Credit& first = query.artists.front();
         r->name = std::string(text::trim(first.name));
         if (isSaid(first.mbid)) r->mbid = text::lower(*first.mbid);
+    }
+    if (choice.kind != ArtistChoices::Choice::Kind::NotMade) {
+        // One of a longer credit has a name of its own. Else a name that isn't like the one in the tags is one that this is an alias of.
+        if (matchNames(choice.artist.name, r->name) != NameMatch::None || creditParts(r->name).size() > 1) r->name = choice.artist.name;
+        r->mbid = choice.kind == ArtistChoices::Choice::Kind::Artist ? std::optional(choice.artist.mbid) : std::nullopt;
+        r->choice = choice.kind;
     }
     r->key = nameKey(r->name);
     r->album = std::string(text::trim(query.album));

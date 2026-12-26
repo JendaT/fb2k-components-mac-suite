@@ -36,6 +36,12 @@ TEST(of_a_page) {
     CHECK_EQ(marked(pageCredit(page)), marked(textCredit(wikipedia())) + " \u00B7 Tags [" + std::string(kPowered) + "]" + kMusic);
     page.texts.clear();                                            // the tags alone
     CHECK_EQ(marked(pageCredit(page)), "Tags [" + std::string(kPowered) + "]" + kMusic);
+    page.similar = {{.name = "Tide"}};
+    CHECK_EQ(plain(pageCredit(page)), "Tags and similar artists " + std::string(kPowered));
+    page.tags.clear();
+    CHECK_EQ(plain(pageCredit(page)), "Similar artists " + std::string(kPowered));
+    page.texts = {wikipedia()};
+    CHECK_EQ(marked(pageCredit(page)), marked(textCredit(wikipedia())) + " \u00B7 Similar artists [" + std::string(kPowered) + "]" + kMusic);
     page.texts = {lastFm()};                                       // once is enough
     CHECK(pageCredit(page) == textCredit(lastFm()));
     page.texts = {lastFm(), wikipedia()};

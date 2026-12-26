@@ -1,9 +1,10 @@
 #pragma once
+#include "biography/ArtistChoices.h"
 #include "biography/ArtistSources.h"
 #include "biography/ArtistStore.h"
 JL_COMPONENT_BEGIN(biography)
 // Finds out who a track's artist is. The first of these that has an answer counts:
-//   1. the ID in the tags
+//   1. the user's choice, or else the ID in the tags
 //   2. what was found before for the name and the album
 //   3. the release's ID in the tags, and the artist of that name on it
 //   4. MusicBrainz's artists of that name. If there are several, the album decides, else the best one is a guess
@@ -21,7 +22,7 @@ public:
     ArtistFinder& operator=(const ArtistFinder&) = delete;
 
     // An older guess than keepFor is told and then looked at again; 0: whatever was found before, too.
-    void find(const ArtistQuery& query, std::chrono::hours keepFor, const CancelToken& cancel, Found found);
+    void find(const ArtistQuery& query, std::chrono::hours keepFor, const CancelToken& cancel, Found found, const ArtistChoices::Choice& choice = {});
     // For ten minutes after a failure MusicBrainz isn't asked for that name, and the same error is given at once. This ends it.
     void forgetFailures();
 

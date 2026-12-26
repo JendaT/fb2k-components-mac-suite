@@ -29,6 +29,20 @@ struct View final : PanelView {
         if (whileOpening) whileOpening();
         told.push_back("lightbox" + list(images) + " at " + std::to_string(index));
     }
+    // "chooser: message [Try Again] | a row (its note)* | only: the album*"; "*": it is on.
+    void showChooser(const ChooserPage& page) override {
+        std::string line = "chooser: " + page.message + (page.loading ? " (busy)" : "") + (page.retry ? " [Try Again]" : "");
+        for (const ChooserRow& r : page.rows) line += " | " + r.title + (r.note.empty() ? "" : " (" + r.note + ")") + (r.checked ? "*" : "");
+        if (!page.onlyAlbum.empty()) line += " | " + page.onlyAlbum + (page.isOnlyAlbum ? "*" : "");
+        told.push_back(line);
+    }
+    void closeChooser() override { told.push_back("chooser closed"); }
+    void showBack(const std::string& title) override { if (title != back) told.push_back("[" + title + "]"); back = title; }
+    void openPage(const std::string& url) override { told.push_back("open " + url); }
+    void openPreferences() override { told.push_back("preferences"); }
+    void copyText(const std::string& text) override { told.push_back("copy " + text); }
+    void copyPicture(const ArtistImage& image) override { told.push_back("copy " + image.url); }
+    std::string back;
     static std::string list(const std::vector<ArtistImage>& images) {
         std::string all;
         for (const ArtistImage& i : images) all += " " + i.url;
@@ -386,4 +400,377 @@ TEST(gone) {
         CHECK_EQ(w.view.take(), "");
         CHECK(until > 0 || w.asked().empty());
     }
+}
+
+// ---- Who the artist is
+
+namespace {
+const std::string kOther = "b0000000-0000-0000-0000-000000000000";
+void shared(World& w) {
+    w.services.says("id", R"({"artists": [{"id": ")" + kId + R"(", "name": "Quiet Harbour", "disambiguation": "UK band"}, {"id": ")" + kOther + R"(", "name": "Quiet Harbour"}]})");
+}
+const std::string kNone = " | None of these (search by name only)", kBand = " | Quiet Harbour (UK band)", kUnsaid = " | Quiet Harbour (No description at MusicBrainz)",
+                  kAuto = " | Find out automatically (Takes your choice back)";
+}
+
+TEST(choosing_among_several) {
+    World w;
+    shared(w);
+    w.after("Quiet Harbour");
+    w.forgetAsked();
+    w.panel->openChooser();
+    CHECK_EQ(w.view.take(), "chooser: " + kBand + "*" + kUnsaid + kNone);   // known already
+    w.panel->choose(9, false);
+    CHECK_EQ(w.view.take(), "");
+    w.panel->choose(1, false);
+    CHECK_EQ(w.view.take(), "chooser closed");
+    w.pass(9000);
+    CHECK(w.choices->chosen("quietharbour", "").artist.mbid == kOther);
+    CHECK_EQ(w.view.take(), "Loading biography for Quiet Harbour...; PAGE Quiet Harbour: Slow songs. http://f http://g");
+    w.panel->choose(0, false);                                     // it is closed
+    CHECK(w.choices->chosen("quietharbour", "").artist.mbid == kOther);
+
+    w.panel->openChooser();
+    CHECK_EQ(w.view.take(), "chooser: " + kBand + kUnsaid + "*" + kNone + kAuto);
+    w.panel->choose(3, false);
+    CHECK_EQ(w.settings->getString("foo_jl_biography.choices", ""), "");
+}
+
+TEST(choosing_for_an_album) {
+    World w;
+    shared(w);
+    w.panel->setTrack(by("Quiet Harbour", "Floods"));
+    w.pass(9000);
+    w.view.take();
+    const std::string album = " | Only for the album Floods";
+    w.panel->openChooser();
+    CHECK_EQ(w.view.take(), "chooser: " + kBand + "*" + kUnsaid + kNone + album);
+    w.panel->setTrack(by("Echo"));                                 // the choice is still about the one it was opened for
+    w.pass(9000);
+    w.view.take();
+    w.panel->choose(2, true);
+    CHECK(w.choices->chosen("quietharbour", "floods").kind == ArtistChoices::Choice::Kind::NameOnly);
+    CHECK(w.choices->chosen("quietharbour", "").kind == ArtistChoices::Choice::Kind::NotMade);
+
+    w.panel->setTrack(by("Quiet Harbour", "Floods"));
+    w.pass(9000);
+    w.view.take();
+    w.panel->openChooser();
+    w.pass(9000);
+    CHECK(w.view.take().ends_with(kNone + "*" + kAuto + album + "*"));
+    w.panel->choose(0, false);                                     // for all albums: this one's doesn't stay before it
+    CHECK(w.choices->chosen("quietharbour", "floods").artist.mbid == kId && !w.choices->hasForAlbum("quietharbour", "floods"));
+
+    // Only the general one is there to be taken back.
+    w.pass(9000);
+    w.view.take();
+    w.panel->openChooser();
+    w.pass(9000);
+    CHECK(w.view.take().ends_with(kNone + kAuto + album));
+    w.panel->choose(3, true);
+    CHECK_EQ(w.settings->getString("foo_jl_biography.choices", ""), "");
+}
+
+TEST(choosing_where_nobody_is_known_yet) {
+    World w;
+    w.panel->openChooser();                                        // no track
+    CHECK_EQ(w.view.take(), "");
+    w.after("Quiet Harbour");
+    const std::string asking = "chooser: Looking for artists called Quiet Harbour... (busy)";
+    w.panel->openChooser();
+    CHECK_EQ(w.view.take(), asking);
+    w.pass(3000);
+    CHECK_EQ(w.view.take(), "chooser:  | Quiet Harbour (No description at MusicBrainz)*" + kNone);
+    w.services.says("id", "{}");
+    w.panel->openChooser();
+    w.pass(3000);
+    CHECK_EQ(w.view.take(), asking + "; chooser: MusicBrainz knows nobody called Quiet Harbour." + kNone);
+    w.services.fails("id");
+    w.panel->retryChooser();
+    w.pass(30'000);
+    CHECK_EQ(w.view.take(), asking + "; chooser: MusicBrainz, which knows who is called Quiet Harbour, doesn't answer. [Try Again]" + kNone);
+    w.panel->retryChooser();
+    w.panel->chooserClosed();
+    w.pass(30'000);
+    CHECK_EQ(w.view.take(), asking);                               // the answer comes to nobody
+    w.panel->retryChooser();
+    CHECK_EQ(w.view.take(), "");
+
+    w.settings->setString("foo_jl_biography.choices", "damaged");
+    w.panel->openChooser();
+    CHECK_EQ(w.view.take(), "");
+}
+
+// ---- Going on from there
+
+namespace {
+const std::string kThird = "d0000000-0000-0000-0000-000000000000";
+// Each asks MusicBrainz and Last.fm by name; "Echo" and "Tide" are similar to each other.
+struct Similar : World {
+    Similar() {
+        services.replies.erase("fanarttv");
+        services.http->setAnswer([this](const HttpRequest& r) -> Result<HttpResponse> {
+            const std::string name = FakeServices::nameOf(r);
+            for (const auto& [artist, id, other] : {std::tuple{"Echo", kId, "Tide"}, std::tuple{"Tide", kOther, "Echo"}, std::tuple{"Guest", kThird, "Echo"}}) {
+                if (r.url.find(artist) == r.url.npos) continue;
+                if (name == "id") return FakeHttp::text(200, std::string(R"({"artists": [{"id": ")") + id + R"(", "name": ")" + artist + R"("}]})");
+                if (name == "lastfm")
+                    return FakeHttp::text(200, std::string(R"({"artist": {"name": ")") + artist + R"(", "url": "https://l/)" + artist + R"(", "similar": {"artist": [{"name": ")" + other +
+                                               R"(", "mbid": ")" + kThird + R"("}]}, "bio": {"content": "About )" + artist + R"(."}}})");
+            }
+            const auto found = services.replies.find(name);
+            return found == services.replies.end() ? Result<HttpResponse>(HttpResponse{.status = 404}) : found->second;
+        });
+        show(song("One"));
+    }
+    static ArtistQuery song(const std::string& title, const std::string& artist = "Echo") { return {.artists = {{.name = artist}, {.name = "Guest"}}, .album = "Floods", .title = title}; }
+    std::string show(const std::optional<ArtistQuery>& track) { panel->setTrack(track); return later(); }
+    std::string later() { pass(9000); return view.take(); }
+    std::string similar() { panel->pickSimilar(0); return later(); }
+    std::string run(int command) { (void)panel->menu(); panel->run(command); return later(); }
+    std::string artists() {                                        // of the menu, "*": the one that shows
+        std::string out;
+        for (const MenuItem& i : panel->menu()) for (const MenuItem& c : i.children) if (c.id >= kMenuArtist) out += c.title + (c.checked ? "* " : " ");
+        return out;
+    }
+};
+}
+
+TEST(to_a_similar_artist_and_back) {
+    Similar w;
+    w.forgetAsked();
+    CHECK_EQ(w.similar(), "[Back to Echo]; PAGE Tide: About Tide.");
+    const auto all = w.services.http->requests();
+    CHECK(std::ranges::none_of(all, [](const HttpRequest& r) { return r.url.find(kThird) != r.url.npos; }));   // Last.fm's IDs aren't trusted
+    w.panel->pickSimilar(1);
+    CHECK_EQ(w.view.take(), "");
+    CHECK_EQ(w.similar(), "[Back to Tide]; PAGE Echo: About Echo.");
+    w.panel->goBack();
+    CHECK_EQ(w.later(), "[Back to Echo]; PAGE Tide: About Tide.");
+    CHECK_EQ(w.run(kMenuBack), "[]; PAGE Echo: About Echo.");
+    w.panel->goBack();
+    CHECK_EQ(w.later(), "");
+}
+
+TEST(a_new_track_meanwhile) {
+    Similar w;
+    w.similar();
+    CHECK_EQ(w.show(Similar::song("One")), "");                    // the same one reported again
+    CHECK_EQ(w.show(Similar::song("Two")), "[]; PAGE Echo: About Echo.");   // the next one, though its artist and album are the same
+    w.similar();
+    CHECK_EQ(w.show(Similar::song("Three", "Tide")), "[]; PAGE Tide: About Tide.");
+    w.similar();
+    CHECK_EQ(w.show(std::nullopt), "[]; No track playing");
+}
+
+TEST(staying) {
+    Similar w;
+    CHECK_EQ(w.run(kMenuStay), "");
+    CHECK_EQ(w.show(Similar::song("Two", "Tide")), "");
+    CHECK_EQ(w.show(Similar::song("Three", "Guest")), "");
+    CHECK_EQ(w.run(kMenuStay), "PAGE Guest: About Guest.");        // the last one that came
+    w.panel->stay(true);
+    CHECK_EQ(w.similar(), "[Back to Guest]; PAGE Echo: About Echo.");
+    CHECK_EQ(w.show(Similar::song("Four", "Tide")), "");           // also there
+    CHECK_EQ(w.show(std::nullopt), "");
+    w.panel->stay(false);
+    CHECK_EQ(w.later(), "[]; No track playing");
+
+    // Nothing came meanwhile.
+    w.show(Similar::song("One"));
+    w.panel->stay(true);
+    w.show(Similar::song("Two", "Tide"));
+    w.show(Similar::song("One"));
+    w.panel->stay(false);
+    CHECK_EQ(w.later(), "");
+    // One that was waiting for its moment.
+    w.panel->setTrack(Similar::song("Two", "Tide"));
+    w.panel->stay(true);
+    CHECK_EQ(w.later(), "");
+    w.panel->stay(false);
+    CHECK_EQ(w.later(), "PAGE Tide: About Tide.");
+}
+
+TEST(the_track_s_other_artists) {
+    Similar w;
+    CHECK_EQ(w.artists(), "Echo* Guest ");
+    CHECK_EQ(w.run(kMenuArtist + 1), "[Back to Echo]; PAGE Guest: About Guest.");
+    CHECK_EQ(w.artists(), "Echo Guest* ");
+    CHECK_EQ(w.run(kMenuArtist + 1), "");
+    CHECK_EQ(w.run(kMenuArtist), "[]; PAGE Echo: About Echo.");
+    w.similar();
+    CHECK_EQ(w.artists(), "Echo Guest ");
+    // The same lookup with other guests.
+    ArtistQuery next = Similar::song("Two");
+    next.artists[1].name = "Tide";
+    w.show(next);
+    ArtistQuery third = next;
+    third.artists.pop_back();
+    CHECK_EQ(w.artists(), "Echo* Tide ");
+    w.show(third);
+    CHECK_EQ(w.artists(), "");
+}
+
+TEST(the_panel_s_menu) {
+    Similar w;
+    CHECK_EQ(w.run(kMenuCopyText), "copy About Echo.");
+    CHECK_EQ(w.run(kMenuPreferences), "preferences");
+    CHECK_EQ(w.run(kMenuLink), "open https://l/Echo");
+    CHECK_EQ(w.run(kMenuLink + 1), "open https://musicbrainz.org/artist/" + kId);
+    CHECK_EQ(w.run(kMenuLink + 9), "");
+    w.forgetAsked();
+    w.run(kMenuRefresh);
+    CHECK(w.asked().find("lastfm") != std::string::npos);
+    CHECK_EQ(w.run(kMenuChooseArtist).substr(0, 17), "chooser: Looking ");
+
+    // What the menu said counts, whatever shows by now.
+    (void)w.panel->menu();
+    w.show(Similar::song("Two", "Tide"));
+    w.panel->run(kMenuCopyText);
+    CHECK_EQ(w.view.take(), "copy About Echo.");
+}
+
+TEST(another_text_by_the_menu) {
+    World w;
+    w.wikipedia(std::string(400, 'w'));
+    w.after("Quiet Harbour");
+    (void)w.panel->menu();
+    w.panel->run(kMenuText + static_cast<int>(BiographySource::LastFm));
+    CHECK_EQ(w.view.take(), kWhole);
+    (void)w.panel->menu();
+    w.panel->run(kMenuCopyText);
+    CHECK_EQ(w.view.take(), "copy Slow songs.");
+}
+
+TEST(a_picture_s_menu) {
+    World w;
+    const auto run = [&](std::size_t index, int command) {
+        (void)w.panel->pictureMenu(index);
+        w.panel->run(command);
+        w.pass(100);
+        return w.view.take();
+    };
+    CHECK_EQ(w.panel->pictureMenu(0).front().title, "Refresh");    // there is none
+    w.after("Quiet Harbour");
+    CHECK_EQ(run(1, kMenuFullScreen), "lightbox http://f http://g at 1");
+    CHECK_EQ(run(1, kMenuCopyPicture), "copy http://g");
+    CHECK_EQ(run(1, kMenuPicturePage), "open https://fanart.tv/artist/" + kId + "/");
+    CHECK_EQ(run(1, kMenuMainPicture), "PAGE Quiet Harbour: Slow songs. http://g http://f");
+    CHECK(w.panel->pictureMenu(0)[2].checked && !w.panel->pictureMenu(1)[2].checked);
+    CHECK_EQ(run(0, kMenuMainPicture), kWhole);
+    CHECK_EQ(run(0, kMenuHidePicture), "PAGE Quiet Harbour: Slow songs. http://g");
+    CHECK_EQ(run(0, kMenuHidePicture), "PAGE Quiet Harbour: Slow songs.");
+    (void)w.panel->menu();
+    w.panel->run(kMenuShowHidden);                                 // without a picture to click on
+    w.pass(100);
+    CHECK_EQ(w.view.take(), kWhole);
+    (void)w.panel->pictureMenu(1);
+    (void)w.panel->menu();
+    w.panel->run(kMenuHidePicture);                                // the last menu was the panel's
+    w.pass(100);
+    CHECK_EQ(w.view.take(), "");
+}
+
+TEST(only_pictures_and_all_are_hidden) {
+    World w;
+    w.nobodyKnows();
+    w.namesakes("Seen", {kId});
+    w.fanartTv();
+    w.after("Seen");
+    for (int i = 0; i < 2; ++i) { (void)w.panel->pictureMenu(0); w.panel->run(kMenuHidePicture); w.pass(100); }
+    CHECK(w.view.take().ends_with("Nothing found for Seen"));
+    (void)w.panel->menu();
+    w.panel->run(kMenuShowHidden);
+    w.pass(100);
+    CHECK_EQ(w.view.take(), "PAGE Seen: - http://f http://g");
+}
+
+// Hidden, only the track is noted.
+TEST(a_hidden_panel) {
+    World w;
+    w.panel->setVisible(false);
+    CHECK_EQ(w.after("Other"), "");
+    CHECK_EQ(w.after("Quiet Harbour"), "");
+    CHECK_EQ(w.asked(), "");
+    w.panel->setVisible(true);
+    w.pass(0);
+    CHECK(!w.asked().empty());                                     // without the wait for the next track
+    w.pass(9000);
+    CHECK_EQ(w.view.take(), kWhole);
+    w.panel->setVisible(false);
+    CHECK_EQ(w.after(""), "");
+    w.panel->setVisible(true);
+    CHECK_EQ(w.view.take(), "No track playing");
+}
+
+TEST(hidden_before_its_moment) {
+    World w;
+    w.panel->setTrack(by("Quiet Harbour"));
+    w.panel->setVisible(false);
+    w.pass(9000);
+    CHECK_EQ(w.view.take() + w.asked(), "");
+    w.panel->setVisible(true);
+    w.pass(9000);
+    CHECK_EQ(w.view.take(), kWhole);
+}
+
+TEST(hidden_while_it_loads) {
+    World w;
+    w.panel->setTrack(by("Quiet Harbour"));
+    w.executor->advance(kSettle);
+    w.executor->runAll();
+    w.panel->setVisible(false);
+    w.pass(9000);
+    CHECK_EQ(w.view.take(), "");
+    w.panel->setVisible(true);
+    w.pass(9000);
+    CHECK_EQ(w.view.take(), kWhole);
+}
+
+// What failed isn't asked again while nobody looks.
+TEST(hidden_with_a_failure) {
+    World w;
+    w.allFail();
+    w.after("Quiet Harbour");
+    w.panel->setVisible(false);
+    w.forgetAsked();
+    w.pass(300'000);
+    w.network->set(true);
+    w.pass(1000);
+    CHECK_EQ(w.view.take() + w.asked(), "");
+}
+
+// Shown again, the page stays without a spinner or half a page in between.
+TEST(shown_again) {
+    World w;
+    w.after("Quiet Harbour");
+    w.panel->setVisible(false);
+    w.panel->setVisible(true);
+    w.panel->setVisible(true);
+    w.pass(9000);
+    CHECK_EQ(w.view.take(), kWhole);
+    w.panel->setVisible(false);
+    w.store->clear();                                              // all of it is asked anew
+    w.panel->setVisible(true);
+    w.pass(9000);
+    CHECK_EQ(w.view.take(), kWhole);
+    w.panel->setVisible(false);
+    CHECK_EQ(w.after("Quiet Harbour"), "");
+    w.panel->stay(true);
+    CHECK_EQ(w.after("Other"), "");
+    w.panel->setVisible(true);
+    w.pass(9000);
+    CHECK_EQ(w.view.take(), kWhole);                               // it stays on its artist
+}
+
+TEST(the_view_looks_different) {
+    World w;
+    w.panel->showAgain();
+    CHECK_EQ(w.view.take(), "");
+    w.after("Quiet Harbour");
+    w.panel->showAgain();
+    CHECK_EQ(w.view.take(), kWhole);
+    w.after("");
+    w.panel->showAgain();
+    CHECK_EQ(w.view.take(), "");
 }

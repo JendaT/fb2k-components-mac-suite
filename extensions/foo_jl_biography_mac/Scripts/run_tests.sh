@@ -49,7 +49,8 @@ VIEWS=(UI/ArtistGalleryView.mm UI/BiographyContentView.mm UI/BiographyCreditView
 compile ViewLayout "$CORE_FIXTURES" "${VIEWS[@]}" UI/LightboxWindowController.mm Core/ArtistImage.mm
 # The whole panel, with a foobar2000 of its own: Tests/FakeSdk.
 FLAGS=(-I "$PROJECT_DIR/Tests/FakeSdk")
-compile Panel "$CORE_FIXTURES" Integration/Main.mm UI/BiographyController.mm "${VIEWS[@]}" \
+compile Panel "$CORE_FIXTURES" Integration/Main.mm UI/BiographyController.mm UI/ArtistChooser.mm UI/BiographyPreferences.mm "${VIEWS[@]}" \
+    "$CORE_ROOT/shared/mac/MacPrompts.mm" \
     "$CORE_DIR"/fb2k/{ArtistWatch,BiographyCallbacks}.cpp "${LOOKUP[@]}"
 
 echo "==> Running unit tests..."

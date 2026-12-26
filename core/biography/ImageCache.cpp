@@ -283,7 +283,7 @@ void ImageCache::clear() {
 
 std::uint64_t ImageCache::bytesOnDisk() {
     std::uint64_t bytes = 0;
-    for (const FolderEntry& e : state_->kept()) bytes += e.info.size;
+    state_->writing->runAndWait([&] { for (const FolderEntry& e : state_->kept()) bytes += e.info.size; });
     return bytes;
 }
 JL_COMPONENT_END

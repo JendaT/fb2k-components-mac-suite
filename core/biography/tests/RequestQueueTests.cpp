@@ -53,6 +53,11 @@ TEST(what_is_worth_another_try) {
     CHECK_EQ(of(answered(429, "15"), 1), "15000 again");
     CHECK_EQ(of(answered(429, "16"), 1), "15000");                 // too long to wait for
     CHECK_EQ(of(answered(503), 6, {.tries = 9}), "15000 again");
+    CHECK_EQ(of(answered(503, "1"), 9, {.triesIfTold = 10}), "1000 again");
+    CHECK_EQ(of(answered(503, "1"), 10, {.triesIfTold = 10}), "1000");
+    CHECK_EQ(of(answered(503, "16"), 4, {.triesIfTold = 10}), "15000");
+    CHECK_EQ(of(answered(503), 3, {.triesIfTold = 10}), "6000");   // it didn't say
+    CHECK_EQ(of(lost, 3, {.triesIfTold = 10}), "0");
     CHECK_EQ(of(answered(429), 1, {.leastIfBusy = Millis(5000)}), "5000 again");
     CHECK_EQ(of(answered(429, "2"), 1, {.leastIfBusy = Millis(5000)}), "2000 again");
     CHECK_EQ(of(lost, 1, {.leastIfBusy = Millis(5000)}), "1500 again");

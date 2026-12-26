@@ -1,6 +1,6 @@
 #pragma once
 #include "common/DateTime.h"
-#include "common/Geometry.h"
+#include "common/Input.h"
 #include <map>
 #include <optional>
 JL_COMPONENT_BEGIN(biography)
@@ -13,6 +13,16 @@ Size stripContentSize(Size strip, std::size_t count);              // at least t
 bool loadsThumbnail(const Rect& item, const Rect& visible);        // in sight, or up to two thumbnails away
 Rect thumbnailCrop(Size image, Size item);                         // the part of the image that fills the item
 Rect fittedImage(Size image, Size item);                           // of a logo, which is shown whole, above the caption
+// Which ground more of a logo stands out from. Pixels as red, green, blue and alpha, multiplied by it.
+bool needsLightGround(std::span<const std::uint8_t> pixels);
+inline constexpr double kDarkGround = 0.15, kLightGround = 0.9;   // as greys
+// Where the keyboard goes from this thumbnail; nothing for other keys.
+std::optional<std::size_t> stripFocus(Key key, std::size_t at, std::size_t count);
+// Where an ordinary mouse wheel moves the strip, which is scrolled to x; dy: lines, up is positive. Nothing for what scrolls sideways itself.
+std::optional<double> wheelScroll(double x, const WheelInput& wheel, double strip, double content);
+struct StripFades { double left = 0, right = 0; bool operator==(const StripFades&) const = default; };
+inline constexpr double kFadeWidth = 24;
+StripFades stripFades(double x, double strip, double content);     // how wide the edges fade out behind which there is more, up to kFadeWidth
 Rect placeholderIcon(Size item);
 Rect captionBand(Size item);                                       // dark, at the lower edge
 Rect captionText(Size item, double height);                        // one line of this height in it

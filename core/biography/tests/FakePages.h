@@ -26,6 +26,8 @@ struct PagesWorld {
     TemporaryFile file;
     std::shared_ptr<jl::biography::ArtistSources> sources = std::make_shared<jl::biography::ArtistSources>(services.http, *executor, clock, log, jl::biography::ServiceKeys{});
     std::shared_ptr<jl::biography::ArtistStore> store;
+    std::unique_ptr<jl::SettingsStore> settings = jl::makeMemorySettings();
+    std::shared_ptr<jl::biography::ArtistChoices> choices = std::make_shared<jl::biography::ArtistChoices>(*settings);
 
     explicit PagesWorld(const std::string& database = {}) : file(database.empty() ? TemporaryFile() : TemporaryFile(database)) {
         store = std::make_shared<jl::biography::ArtistStore>(file.path, *executor, clock, log);
@@ -33,7 +35,7 @@ struct PagesWorld {
         services.says("deezer", R"({"data": []})");
     }
     std::shared_ptr<jl::biography::ArtistPages> makePages(jl::biography::Rules rules = {}) {
-        return std::make_shared<jl::biography::ArtistPages>(sources, store, network, executor, clock, log, rules);
+        return std::make_shared<jl::biography::ArtistPages>(sources, store, choices, network, executor, clock, log, rules);
     }
     // Time passes, in tenths of a second.
     void pass(int ms) {

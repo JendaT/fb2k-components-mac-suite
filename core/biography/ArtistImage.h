@@ -19,4 +19,6 @@ struct ArtistImage {
     const std::string& bestThumbnailUrl() const { return thumbnailUrl ? *thumbnailUrl : url; }
     bool operator==(const ArtistImage&) const = default;
 };
+// The same for the picture at any width, to remember it by: "commons:" and the file's title, or the address without its query.
+std::string pictureId(const ArtistImage& image);
 JL_COMPONENT_END

@@ -37,7 +37,7 @@ struct Service {
 constexpr Service kLastFm{.lane = "com.foobar2000.biography.lastfm", .log = "[Biography] ", .rate = kLastFmRate, .timeout = kDefaultRequestTimeout,
                           .notFound = "Artist not found"};
 constexpr Service kMusicBrainz{.lane = "com.foobar2000.biography.musicbrainz", .log = "", .rate = kMusicBrainzRate, .asksForJson = true,
-                               .notFound = "Not found"};
+                               .notFound = "Not found", .retry = {.triesIfTold = 10}};   // often refuses most requests for a while, with "Retry-After: 1"
 constexpr Service kWikipedia{.lane = "com.foobar2000.biography.wikipedia", .log = "", .rate = kWikipediaRate, .asksForJson = true,
                              .notFound = "Not found", .retry = {.leastIfBusy = kWikimediaBusy}, .problemOf = mediaWikiProblem};
 constexpr Service kFanartTv{.lane = "com.foobar2000.biography.fanarttv", .log = "[Gallery/FanartTV] ", .rate = kFanartTvRate,

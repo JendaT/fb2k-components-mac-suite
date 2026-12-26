@@ -80,6 +80,17 @@ TEST(article) {
     CHECK_EQ(flat(page), "No biography available.");
 }
 
+TEST(sizes) {
+    const ArtistPage page{.who = {.name = "Echo", .certainty = Certainty::Guess, .namesakes = {{.mbid = "a"}, {.mbid = "b"}}},
+                          .texts = {{.source = BiographySource::LastFm, .text = "x", .nameOnly = true}}, .canCorrect = true, .similar = {{.name = "Tide"}}};
+    std::vector<double> normal, large;
+    for (const TextRun& run : articleText(page, Calendar())) if (run.font) normal.push_back(run.font->size);
+    for (const TextRun& run : articleText(page, Calendar(), 26)) if (run.font) large.push_back(run.font->size);
+    CHECK(normal == std::vector<double>({16, 11, 11, 11, 11, 13, 12, 12}));
+    CHECK(large == std::vector<double>({32, 22, 22, 22, 22, 26, 24, 24}));
+    CHECK(creditSize(13) == 10 && creditSize(26) == 20 && captionSize(13) == 9 && captionSize(26) == 18);
+}
+
 TEST(notes_under_the_name) {
     ArtistPage page{.who = {.name = "Echo"}, .texts = {{.source = BiographySource::LastFm, .text = "x", .severalArtists = true}}};
     CHECK_EQ(flat(page), "Echo\nThis text may mix several artists called Echo.\n\nx");
@@ -91,4 +102,28 @@ TEST(notes_under_the_name) {
     CHECK_EQ(flat(page), "Echo\n\ny");                             // the one that isn't shown needs no note
     page.imagesNameOnly = true;
     CHECK_EQ(flat(page), "Echo\nMatched by name only\n\ny");
+}
+
+TEST(a_guess_among_several) {
+    ArtistPage page{.who = {.name = "Echo", .mbid = "a", .certainty = Certainty::Guess, .namesakes = {{.mbid = "a", .name = "Echo"}, {.mbid = "b", .name = "Echo"}}},
+                    .texts = {{.source = BiographySource::LastFm, .text = "x", .nameOnly = true}}, .canCorrect = true};
+    CHECK_EQ(flat(page), "Echo\nSeveral artists are called Echo. This may be the wrong one. Choose...\nMatched by name only\n\nx");
+    const std::vector<TextRun> runs = articleText(page, Calendar());
+    CHECK(runs[3].text == "Choose..." && runs[3].action == kChooseArtist && runs[1].action == kNoAction);
+    page.canCorrect = false;
+    CHECK_EQ(flat(page), "Echo\nSeveral artists are called Echo. This may be the wrong one.\nMatched by name only\n\nx");
+    page.who.certainty = Certainty::Release;
+    CHECK_EQ(flat(page), "Echo\nMatched by name only\n\nx");
+    page.who = {.name = "Echo", .mbid = "a", .certainty = Certainty::Guess};   // a near miss: nobody to choose from
+    CHECK_EQ(flat(page), "Echo\nMatched by name only\n\nx");
+}
+
+TEST(similar_artists) {
+    ArtistPage page{.who = {.name = "Echo"}, .texts = {{.source = BiographySource::LastFm, .text = "x"}}, .similar = {{.name = "Tide"}, {.name = "Fjord"}}};
+    CHECK_EQ(flat(page), "Echo\n\nx\n\nSimilar artists: Tide, Fjord");
+    std::string links;
+    for (const TextRun& run : articleText(page, Calendar())) if (run.action != kNoAction) links += run.text + std::to_string(run.action) + " ";
+    CHECK_EQ(links, "Tide0 Fjord1 ");
+    page.texts.clear();
+    CHECK_EQ(flat(page), "Echo\n\nNo biography available.\n\nSimilar artists: Tide, Fjord");
 }

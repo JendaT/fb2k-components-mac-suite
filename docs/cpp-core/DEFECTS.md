@@ -40,7 +40,6 @@ Each one is moved as it is, with a test that records it where the last column na
 | Spectrogram | `SpectrogramEngine.cpp` | One NaN sample makes all levels NaN in each column that hears it | `SpectrogramEngineTests.cpp` |
 | Spectrogram | `SpectrogramColormaps.h` | A stored map number of 23 or more draws Inferno but reads its sRGB numbers as Display P3 | `SpectrogramColormapsTests.cpp` |
 | Spectrogram | `SpectrogramEngine.cpp`, `configure` | A lowest frequency below 5 Hz is raised to 5 in the picture but not on the axis | `SpectrogramEngineTests.cpp` |
-| Biography | `panelLayout` | If the panel is lower than its bar and pictures together, the text covers both | `LayoutTests.cpp` |
 | Cloud Streamer | `buildTracklistQuery` | `"` and `\` in user or slug aren't escaped | `MixcloudParserTests.mm` |
 | Cloud Streamer | `isValidYtDlpBinary` | The allowed folders are a text prefix: `/opt/homebrew/bin/../../../usr/bin/true` passes | `YtDlpWrapperTests.mm` |
 | Cloud Streamer | CUE sheet | A negative start time gives `0-1:0-1:0-37` | `CueSheetTests.cpp` |

@@ -11,10 +11,10 @@ struct World : PagesWorld {
     std::chrono::hours keepFor{7 * 24};
 
     // What is told, as "name ID certainty shared"; "!" after the last one.
-    std::string find(ArtistQuery query, int ms = 8000) {
+    std::string find(ArtistQuery query, int ms = 8000, const ArtistChoices::Choice& choice = {}) {
         std::string out;
         forgetAsked();
-        finder->find(query, keepFor, {}, [&](const Result<ArtistIdentity>& who, bool last) { out += (out.empty() ? "" : "; ") + (who ? line(who.value()) : "error") + (last ? "!" : ""); });
+        finder->find(query, keepFor, {}, [&](const Result<ArtistIdentity>& who, bool last) { out += (out.empty() ? "" : "; ") + (who ? line(who.value()) : "error") + (last ? "!" : ""); }, choice);
         CHECK_EQ(out, "");                                         // never inside the call
         pass(ms);
         return out;
@@ -46,6 +46,25 @@ TEST(the_id_in_the_tags) {
     CHECK_EQ(w.find({.artists = {{.name = "Echo", .mbid = kB}}}), "Echo b Tag ?; Echo b Tag shared!");
     CHECK_EQ(w.find({.artists = {{.name = "Echo", .mbid = kA}}}), "Echo a Tag ?; Echo a Tag alone!");
     CHECK_EQ(w.find({.artists = {{.name = "Echo", .mbid = "nonsense"}}}), "Echo a OnlyOne alone!");
+}
+
+TEST(the_user_s_choice) {
+    using Kind = ArtistChoices::Choice::Kind;
+    World w;
+    w.namesakes("James Murray", {kA, kB});
+    const auto chosen = [](const std::string& name) { return ArtistChoices::Choice{.kind = Kind::Artist, .artist = {.mbid = kB, .name = name}}; };
+    const ArtistQuery tagged{.artists = {{.name = "James Murray", .mbid = kA}}, .album = "Floods"};
+    CHECK_EQ(w.find(tagged, 8000, chosen("James Murray")), "James Murray b Chosen ?; James Murray b Chosen shared!");   // before the tag
+    CHECK_EQ(w.asked(), "id");
+    CHECK_EQ(w.find(named("James Murray")), "James Murray a Guess shared!");   // it isn't kept with what was found
+    // One of a longer credit has a name of its own, an alias stays as it is.
+    CHECK_EQ(w.find(named("James Murray feat. Nobody"), 8000, chosen("James Murray")), "James Murray b Chosen ?; James Murray b Chosen shared!");
+    CHECK_EQ(w.find(named("J. M."), 0, chosen("James Murray")), "J. M. b Chosen ?; J. M. b Chosen alone!");
+
+    const ArtistChoices::Choice nobody{.kind = Kind::NameOnly, .artist = {.mbid = {}, .name = "James Murray"}};
+    CHECK_EQ(w.find(tagged, 8000, nobody), "James Murray - NameOnly alone!");
+    CHECK_EQ(w.find(named("James Murray feat. Nobody"), 8000, nobody), "James Murray - NameOnly alone!");
+    CHECK_EQ(w.asked(), "");
 }
 
 TEST(what_was_found_before) {

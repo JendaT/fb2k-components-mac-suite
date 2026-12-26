@@ -7,7 +7,7 @@
 
 #pragma once
 
-#import <Foundation/Foundation.h>
+#import <Cocoa/Cocoa.h>
 #include "biography/ArtistImage.h"
 
 NS_ASSUME_NONNULL_BEGIN
@@ -25,5 +25,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSURL *)bestThumbnailURL;
 
 @end
+
+/// Whether this logo is lost on a dark ground.
+BOOL BiographyNeedsLightGround(NSImage *logo);
 
 NS_ASSUME_NONNULL_END

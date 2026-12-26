@@ -36,6 +36,12 @@ typedef NS_ENUM(NSInteger, ArtistImageOutcome) {
 
 - (void)prefetchImages:(NSArray<NSURL *> *)urls size:(ArtistImageCacheSize)size;
 
+/// What is in memory goes at once, the files soon.
+- (void)clear;
+
+/// Waits for the disk, also until all is cleared: not on the main thread.
+- (unsigned long long)bytesOnDisk;
+
 @end
 
 NS_ASSUME_NONNULL_END

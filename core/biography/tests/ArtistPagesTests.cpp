@@ -467,6 +467,138 @@ TEST(refresh) {
     CHECK_EQ(p.line(), "Wikipedia long + Last.fm New songs. | http://f http://g http://d");
 }
 
+// ---- The user's corrections
+
+namespace {
+ArtistChoices::Choice chosen(const std::string& id) { return {.kind = ArtistChoices::Choice::Kind::Artist, .artist = {.mbid = id, .name = "Echo"}}; }
+}
+
+TEST(a_choice_reloads_all_panels_with_that_name) {
+    World w;
+    w.famous("Echo");
+    w.namesakes("Echo", {kA, kB});
+    Panel one = w.show("Echo"), album = w.show(ArtistQuery{.artists = {{.name = "ECHO"}}, .album = "Floods"}, 12000), other = w.show("Quiet Harbour");
+    CHECK_EQ(one.line(), "Wikipedia long + Last.fm Slow songs. [several] | http://f http://g");
+    CHECK(one.page.who.certainty == Certainty::Guess && one.page.who.mbid == kA && one.page.canCorrect);
+    const int before = one.told, others = other.told;
+    CHECK(w.choices->choose("echo", std::nullopt, chosen(kB)));
+    w.forgetAsked();
+    w.pages->choicesChanged();
+    CHECK_EQ(one.told, before);                                    // never inside the call
+    w.pass(9000);
+    for (const Panel* p : {&one, &album}) CHECK(p->page.who.certainty == Certainty::Chosen && p->page.who.mbid == kB && !p->page.pending());
+    CHECK_EQ(other.told, others);
+    CHECK_EQ(w.asked(), "audiodb*2 fanarttv*2 links*2 wikidata*2 wikipedia*2");   // each its own lookup
+
+    // None of these: as if nobody shared the name.
+    CHECK(w.choices->choose("echo", "floods", {.kind = ArtistChoices::Choice::Kind::NameOnly, .artist = {.mbid = {}, .name = "Echo"}}));
+    w.pages->choicesChanged();
+    w.pass(9000);
+    CHECK_EQ(album.line(), "Last.fm Slow songs. | http://d");
+    CHECK(one.page.who.mbid == kB);
+
+    // Taken back.
+    CHECK(w.choices->forgetAll());
+    w.pages->choicesChanged();
+    w.pass(9000);
+    CHECK(one.page.who.certainty == Certainty::Guess && one.page.who.mbid == kA && album.page.who.mbid == kA);
+}
+
+// What was still being looked for doesn't take the place of the choice.
+TEST(a_choice_while_it_is_looked_up) {
+    World w;
+    w.famous("Echo");
+    w.namesakes("Echo", {kA, kB});
+    Panel p(w.pages, {.artists = {{.name = "Echo"}}, .album = "Floods"});
+    w.executor->runAll();
+    CHECK(w.choices->choose("echo", std::nullopt, chosen(kB)));
+    w.pages->choicesChanged();
+    w.pass(15000);
+    CHECK(p.page.who.certainty == Certainty::Chosen && p.page.who.mbid == kB && p.page.who.shared == ArtistIdentity::Shared::Yes);
+}
+
+TEST(hidden_pictures) {
+    World w;
+    w.famous("Echo");
+    Panel p = w.show("Echo");
+    CHECK_EQ(p.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+    CHECK(!p.page.hasHidden && !p.page.hasMain);
+    CHECK(w.choices->hide(p.page.who.key(), pictureId(p.page.images.at(0)), true) && w.choices->makeMain(p.page.who.key(), pictureId(p.page.images.at(2))));
+    w.forgetAsked();
+    w.pages->choicesChanged();
+    w.pass(100);
+    CHECK_EQ(p.line(), "Wikipedia long + Last.fm Slow songs. | http://d http://g");
+    CHECK(p.page.hasHidden && p.page.hasMain);
+    CHECK_EQ(w.asked(), "");
+}
+
+TEST(hidden_while_musicbrainz_is_down) {
+    World w;
+    w.famous("Echo");
+    w.services.says("id", "", 503);
+    Panel p = w.show("Echo", 9000);
+    CHECK_EQ(p.line(), "Last.fm Slow songs. [name only] | http://d [name only] | busy");
+    CHECK(w.choices->hide(p.page.who.key(), pictureId(p.page.images.at(0)), true));
+    w.pages->choicesChanged();
+    w.pass(100);
+    CHECK_EQ(p.line(), "Last.fm Slow songs. [name only] | | busy");
+    w.namesakes("Echo", {kA});
+    w.pass(100'000);
+    CHECK(p.page.who.mbid == kA);
+    CHECK_EQ(p.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g");
+    CHECK(w.settings->getString("foo_jl_biography.choices", "").find(kA) != std::string::npos);   // moved to the ID
+}
+
+TEST(a_guess_moves_no_corrections) {
+    World w;
+    w.famous("Echo");
+    w.namesakes("Echo", {kA, kB});
+    CHECK(w.choices->hide("name:echo", "http://f", true));
+    const std::string before = w.settings->getString("foo_jl_biography.choices", "");
+    CHECK_EQ(w.show("Echo").line(), "Wikipedia long + Last.fm Slow songs. [several] | http://g");
+    CHECK_EQ(w.settings->getString("foo_jl_biography.choices", ""), before);
+}
+
+TEST(none_of_these_on_one_album_keeps_its_corrections) {
+    World w;
+    w.famous("Echo");
+    CHECK(w.choices->choose("echo", "floods", {.kind = ArtistChoices::Choice::Kind::NameOnly, .artist = {.mbid = {}, .name = "Echo"}}));
+    const auto on = [&](const std::string& album) { return w.show(ArtistQuery{.artists = {{.name = "Echo"}}, .album = album}, 12000); };
+    {
+        const Panel p = on("Floods");
+        CHECK_EQ(p.line(), "Last.fm Slow songs. | http://d");
+        CHECK(w.choices->hide(p.page.who.key(), pictureId(p.page.images.at(0)), true));
+    }
+    const Panel other = on("Tides");
+    CHECK(other.page.who.mbid == kA && other.page.who.certainty == Certainty::OnlyOne && !other.page.hasHidden);
+    CHECK_EQ(other.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+    const Panel again = on("Floods");
+    CHECK(again.page.images.empty() && again.page.hasHidden);
+    CHECK(w.settings->getString("foo_jl_biography.choices", "").find(kA) == std::string::npos);
+}
+
+TEST(who_has_the_name) {
+    World w;
+    w.namesakes("Echo", {kA, kB});
+    std::string got;
+    const auto ask = [&](const std::string& name) {
+        got.clear();
+        const TimerToken token = w.pages->namesakes(name, [&](const Result<std::vector<Namesake>>& all) { got += all ? std::to_string(all.value().size()) : "error"; });
+        CHECK_EQ(got, "");
+        w.pass(30'000);
+        return got;
+    };
+    CHECK_EQ(ask("Echo"), "2");
+    CHECK_EQ(ask("Echo feat. Nobody"), "2");                       // by its first part
+    CHECK_EQ(ask("Nobody"), "0");
+    w.services.fails("id");
+    CHECK_EQ(ask("Echo"), "error");
+    w.namesakes("Echo", {kA});
+    (void)w.pages->namesakes("Echo", [&](const auto&) { got = "told"; });
+    w.pass(5000);
+    CHECK_EQ(got, "error");
+}
+
 // ---- From one source to the next
 
 namespace {
@@ -655,6 +787,59 @@ TEST(rules) {
     CHECK_EQ(shown({.textFromLastFm = false}), "Wikipedia long | http://f http://g");
     CHECK_EQ(shown({.textFromWikipedia = false, .pictures = false, .tags = false}), "Last.fm Slow songs. |");
     CHECK_EQ(shown({.picturesFromFanartTv = false}), "Wikipedia long + Last.fm Slow songs. | | tags");
+}
+
+TEST(rules_that_change) {
+    World w;
+    w.famous("Echo");
+    w.services.says("wikidata", R"({"entities": {"Q1": {"sitelinks": {"enwiki": {"title": "It"}, "cswiki": {"title": "To"}}}}})");
+    const std::string both = "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d";
+    Panel p = w.show("Echo");
+    CHECK_EQ(p.line(), both);
+    const auto now = [&](const Rules& rules) {
+        w.forgetAsked();
+        const int before = p.told;
+        w.pages->setRules(rules);
+        CHECK_EQ(p.told, before);                                  // never inside the call
+        w.pass(6000);
+        return p.line() + (p.page.tags.empty() ? "" : " | tags");
+    };
+    CHECK_EQ(now({.textFirst = Rules::TextFirst::LastFm}), "Last.fm Slow songs. + Wikipedia long | http://f http://g http://d | tags");
+    CHECK_EQ(now({.textFromLastFm = false}), "Wikipedia long | http://f http://g http://d");
+    CHECK_EQ(now({.textFromLastFm = false, .pictures = false}), "Wikipedia long |");
+    CHECK_EQ(now({.textFromWikipedia = false, .textFromLastFm = false, .textFromAudioDb = false, .pictures = false}), " |");
+    CHECK_EQ(now({.tags = false}), both);
+    CHECK_EQ(w.asked(), "");                                       // all of it is kept
+    const int before = p.told;
+    CHECK_EQ(now({.tags = false}), both);
+    CHECK_EQ(p.told, before);                                      // nothing has changed
+
+    // Another language is another question.
+    CHECK_EQ(now({.languages = {"cs"}}), both + " | tags");
+    CHECK_EQ(w.asked(), "wikipedia");
+    CHECK_EQ(p.page.texts.front().language, "cs");
+
+    // What was new enough isn't any more.
+    w.clock->sleep(std::chrono::days(2));
+    now({.languages = {"cs"}, .tags = false});
+    CHECK_EQ(w.asked(), "");
+    now({.languages = {"cs"}, .keepFor = std::chrono::hours(24)});
+    CHECK_EQ(w.asked(), "audiodb*2 deezer fanarttv lastfm links wikidata wikipedia");
+}
+
+TEST(a_source_that_was_off) {
+    World w;
+    w.famous("Echo");
+    const auto pages = w.makePages({.textFromWikipedia = false, .textFromLastFm = false, .pictures = false});
+    Panel p(pages, {.artists = {{.name = "Echo"}}});
+    w.pass(6000);
+    CHECK_EQ(p.line(), " |");
+    CHECK_EQ(w.asked(), "audiodb id links");
+    w.forgetAsked();
+    pages->setRules({});
+    w.pass(6000);
+    CHECK_EQ(p.line(), "Wikipedia long + Last.fm Slow songs. | http://f http://g http://d");
+    CHECK_EQ(w.asked(), "audiodb deezer fanarttv lastfm wikidata wikipedia");
 }
 
 // ---- Whose it is

@@ -35,8 +35,9 @@ Retry retry(const RetryRule& rule, int tries, const Result<HttpResponse>& answer
     const bool busy = answer && isBusy(answer.value());
     if (!busy && (answer || answer.error().kind != ErrorKind::Unreachable)) return {};
     Millis wait = std::min(rule.first * (1 << std::clamp(tries - 1, 0, 10)), rule.longest);
-    if (busy) wait = retryAfter(answer.value(), now).value_or(std::max(wait, rule.leastIfBusy));
-    const bool again = tries < rule.tries && wait <= rule.longest;
+    const auto told = busy ? retryAfter(answer.value(), now) : std::nullopt;
+    if (busy) wait = told.value_or(std::max(wait, rule.leastIfBusy));
+    const bool again = tries < (told ? std::max(rule.tries, rule.triesIfTold) : rule.tries) && wait <= rule.longest;
     if (!busy && !again) return {};                                // the next one may find a connection
     return {std::min(wait, rule.longest), again};
 }

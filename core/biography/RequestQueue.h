@@ -10,6 +10,7 @@ struct RetryRule {
     int tries = 3;
     Millis first{1500}, longest{15000};
     Millis leastIfBusy{0};                                         // unless the service says how long
+    int triesIfTold = 0;                                           // more tries for a service that says how long
 };
 bool isBusy(const HttpResponse& response);
 std::optional<Millis> retryAfter(const HttpResponse& response, WallTime now);   // what it says, in seconds or as a date
