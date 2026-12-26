@@ -31,6 +31,7 @@ struct ShownRow {
 }
 
 @implementation AlbumArtPreferences {
+    AlbumArtFlippedView *_page;
     std::vector<ShownRow> _rows;                                   // a control's tag is its index here
     std::shared_ptr<jl::SettingsStore> _settings;
     jl::ObserverList<>::Token _changes;
@@ -49,8 +50,17 @@ struct ShownRow {
 }
 
 - (void)loadView {
-    self.view = [[AlbumArtFlippedView alloc] initWithFrame:NSMakeRect(0, 0, kWidth, 0)];
+    _page = [[AlbumArtFlippedView alloc] initWithFrame:NSMakeRect(0, 0, kWidth, 0)];
     [self buildUI];
+    // The page scrolls when the preferences window is shorter than it.
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:_page.frame];
+    scroll.hasVerticalScroller = YES;
+    scroll.autohidesScrollers = YES;
+    scroll.borderType = NSNoBorder;
+    scroll.drawsBackground = NO;
+    scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    scroll.documentView = _page;
+    self.view = scroll;
 }
 
 - (void)viewWillAppear {
@@ -68,7 +78,7 @@ struct ShownRow {
     CGFloat y = kTop;
     NSTextField *title = JLCreatePreferencesTitle(@JL_PREFERENCES_TITLE);
     [self add:title at:NSMakePoint(JLPrefsLeftMargin, y)];
-    JLAddPreferencesInfoButton(self.view, title, self, @selector(showComponentInfo:));
+    JLAddPreferencesInfoButton(_page, title, self, @selector(showComponentInfo:));
     y += 30;
 
     const std::vector<SettingRow> rows = jl::album_art::artPage({.tidal = AlbumArtTidalState});
@@ -77,7 +87,7 @@ struct ShownRow {
         const CGFloat height = [self addRow:rows[i] at:y goesOn:goesOn];
         if (!goesOn) y += height;
     }
-    [self.view setFrameSize:NSMakeSize(kWidth, y + kTop)];
+    [_page setFrameSize:NSMakeSize(kWidth, y + kTop)];
     [self showValues];
 }
 
@@ -96,7 +106,7 @@ struct ShownRow {
                 const CGFloat left = NSMaxX(_rows.back().control.frame) + kGap;
                 control = JLCreateHelperText(@"");
                 control.frame = NSMakeRect(left, y + 3, kWidth - JLPrefsLeftMargin - left, 14);
-                [self.view addSubview:control];
+                [_page addSubview:control];
             } else if (goesOn) {
                 [self addLabel:label at:y];
             } else {
@@ -106,7 +116,7 @@ struct ShownRow {
                 text.selectable = NO;
                 const CGFloat width = kWidth - 2 * JLPrefsLeftMargin - JLPrefsIndent;
                 text.frame = NSMakeRect(JLPrefsLeftMargin + JLPrefsIndent, y + 2, width, ceil([text.cell cellSizeForBounds:NSMakeRect(0, 0, width, CGFLOAT_MAX)].height));
-                [self.view addSubview:text];
+                [_page addSubview:text];
                 height = text.frame.size.height + kGap;
             }
             break;
@@ -123,7 +133,7 @@ struct ShownRow {
                 [popup addItemWithTitle:jl::ns(name)];
                 popup.lastItem.tag = static_cast<NSInteger>(number);
             }
-            [self.view addSubview:popup];
+            [_page addSubview:popup];
             control = popup;
             height = 28;
             break;
@@ -145,7 +155,7 @@ struct ShownRow {
 - (void)add:(NSControl *)control at:(NSPoint)at {
     [control sizeToFit];
     [control setFrameOrigin:at];
-    [self.view addSubview:control];
+    [_page addSubview:control];
 }
 
 - (void)addLabel:(NSString *)text at:(CGFloat)y {

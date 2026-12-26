@@ -760,9 +760,10 @@ AlbumArtPreferences *newPage() {
     [page viewWillAppear];
     return page;
 }
+NSView *rowsOf(AlbumArtPreferences *page) { return static_cast<NSScrollView *>(page.view).documentView; }
 // By its name for VoiceOver.
 id control(AlbumArtPreferences *page, NSString *name) {
-    for (NSView *view in page.view.subviews) if ([view isKindOfClass:NSControl.class] && [view.accessibilityLabel isEqual:name] && [(NSControl *)view action]) return view;
+    for (NSView *view in rowsOf(page).subviews) if ([view isKindOfClass:NSControl.class] && [view.accessibilityLabel isEqual:name] && [(NSControl *)view action]) return view;
     printf("FAIL no control %s\n", name.UTF8String), exit(1);
 }
 void pick(AlbumArtPreferences *page, NSString *name, NSString *choice) {
@@ -776,7 +777,7 @@ void press(AlbumArtPreferences *page, NSString *name) {
     settle();
 }
 bool says(AlbumArtPreferences *page, NSString *text) {
-    for (NSView *view in page.view.subviews) if ([view isKindOfClass:NSTextField.class] && [[(NSTextField *)view stringValue] isEqual:text]) return true;
+    for (NSView *view in rowsOf(page).subviews) if ([view isKindOfClass:NSTextField.class] && [[(NSTextField *)view stringValue] isEqual:text]) return true;
     return false;
 }
 
@@ -790,9 +791,9 @@ void testPageLayout() {
         CHECK_EQ(page.view.frame.size.width, 460.0, "its width");
         CHECK_TRUE(says(page, @(jl::album_art::tidalStateText(state))), "TIDAL's state");
         CHECK_EQ([control(page, @"Covers from TIDAL") isEnabled], state != jl::album_art::TidalState::NotInstalled, "its switch");
-        NSArray<NSView *> *all = page.view.subviews;
+        NSArray<NSView *> *all = rowsOf(page).subviews;
         CHECK_TRUE(all.count > 20, "all of it");
-        const NSRect inside = NSInsetRect(page.view.bounds, 15, 15);
+        const NSRect inside = NSInsetRect(rowsOf(page).bounds, 15, 15);
         for (NSUInteger i = 0; i < all.count; i++) {
             const NSRect frame = [all[i] alignmentRectForFrame:all[i].frame];
             CHECK_TRUE(NSContainsRect(inside, frame), all[i].description.UTF8String);
@@ -806,6 +807,25 @@ void testPageLayout() {
         }
     }
     tidal = jl::album_art::TidalState::Ready;
+}
+
+void testPageScrolls() {
+    TEST_CONTEXT("a window shorter than the page");
+    reset("a window shorter than the page");
+    AlbumArtPreferences *page = newPage();
+    const CGFloat whole = page.view.frame.size.height;
+    CHECK_TRUE(whole > 300, "as high as its rows");
+    NSView *around = [[NSView alloc] initWithFrame:page.view.frame];
+    [around addSubview:page.view];
+    around.frameSize = NSMakeSize(460, 200);
+    [around layoutSubtreeIfNeeded];
+    CHECK_EQ(page.view.frame.size.height, 200.0, "follows the window");
+    CHECK_EQ(rowsOf(page).frame.size.height, whole, "its rows stay");
+    NSView *title = rowsOf(page).subviews.firstObject, *last = control(page, @"Change every:");
+    CHECK_TRUE(NSContainsRect(rowsOf(page).visibleRect, title.frame), "begins at the top");
+    CHECK_FALSE(NSIntersectsRect(rowsOf(page).visibleRect, last.frame), "the last row is below");
+    [last scrollRectToVisible:last.bounds];
+    CHECK_TRUE(NSContainsRect(rowsOf(page).visibleRect, last.frame), "and can be reached");
 }
 
 // Panels and page follow each other, and what the user had chosen before is there.
@@ -898,7 +918,7 @@ int main(void) {
         [NSApplication sharedApplication];
         void (*const tests[])() = {testHeroSteps, testHeroArrival, testHeroUndecodable, testHeroSlideshow, testHeroTracks, testHeroRefresh, testHeroHidden,
                                    testViews, testTwoPanels, testParameters, testClassic, testMenus, testThumbnails};
-        for (const auto test : {testDriveComesBack, testHiddenClassic, testDecodedOnTheWorker, testPageLayout, testPreferences}) @autoreleasepool { test(); }
+        for (const auto test : {testDriveComesBack, testHiddenClassic, testDecodedOnTheWorker, testPageLayout, testPageScrolls, testPreferences}) @autoreleasepool { test(); }
         story.clear();
         for (const auto test : tests) @autoreleasepool { test(); }
         @autoreleasepool { testQuit(); }                           // no fetch starts after it
