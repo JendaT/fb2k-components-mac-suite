@@ -37,7 +37,7 @@ void LightboxModel::start() {
 std::vector<LightboxModel::Filter> LightboxModel::filters() const {
     const auto label = [](const char* name, std::size_t count) { return std::string(name) + " (" + std::to_string(count) + ")"; };
     std::vector<Filter> all{{.type = std::nullopt, .label = label("All", static_cast<std::size_t>(std::ranges::count_if(results_, [this](const RemoteArtwork& a) { return listed(a); }))), .selected = !filter_}};
-    for (const RemoteType type : {RemoteType::Front, RemoteType::Back, RemoteType::Disc, RemoteType::Booklet, RemoteType::Artist, RemoteType::Other}) {
+    for (const RemoteType type : {RemoteType::Front, RemoteType::Back, RemoteType::Disc, RemoteType::Booklet, RemoteType::Artist, RemoteType::Icon, RemoteType::Other}) {
         const auto count = std::count_if(results_.begin(), results_.end(), [this, type](const RemoteArtwork& a) { return a.type == type && listed(a); });
         if (count > 0) all.push_back({.type = type, .label = label(remoteTypeName(type), static_cast<std::size_t>(count)), .selected = filter_ == type});
     }

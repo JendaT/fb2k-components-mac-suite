@@ -12,6 +12,7 @@
 //
 
 #import "AlbumArtHeroView.h"
+#import "KeyboardFocus.h"
 
 #import <QuartzCore/QuartzCore.h>
 
@@ -89,6 +90,7 @@ static NSRect RectOf(const HeroRect &r) {
 // Holds the background layers. Flipped, like the hero, so the layers share its
 // y-down frames.
 @interface AlbumArtHeroBackgroundView : NSView
+@property (nonatomic) NSRect cover;
 @end
 
 @implementation AlbumArtHeroBackgroundView
@@ -101,9 +103,10 @@ static NSRect RectOf(const HeroRect &r) {
     return nil;  // clicks belong to the hero
 }
 
-- (BOOL)isAccessibilityElement {
-    return NO;
-}
+// For VoiceOver it is the cover.
+- (BOOL)isAccessibilityElement { return self.accessibilityLabel.length > 0; }
+- (NSAccessibilityRole)accessibilityRole { return NSAccessibilityImageRole; }
+- (NSRect)accessibilityFrame { return self.window ? [self.window convertRectToScreen:[self convertRect:_cover toView:nil]] : NSZeroRect; }
 
 @end
 
@@ -564,7 +567,13 @@ struct HeroClient final : HeroViewModel::Client {
     }
     [self colourDots:heroColours(_model->hasArt() ? &_art.palette : nullptr, _model->hasTrack(), self.inShellSlot, [self isDark],
                                  IncreaseContrast())];
+    [self nameCover];
     self.needsLayout = YES;
+}
+
+// The notice of a missing drive speaks for itself.
+- (void)nameCover {
+    _background.accessibilityLabel = _driveMissing && !_cover ? @"" : jl::ns(_model->spokenCover());
 }
 
 - (BOOL)hasArt {
@@ -599,6 +608,7 @@ struct HeroClient final : HeroViewModel::Client {
 // Content, colours and frames in one transaction, with the fade over it.
 - (void)commitContentWithTransition:(AlbumArtHeroTransition)transition {
     if (_model->pages().empty()) [self showPages];
+    [self nameCover];
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     _coverLayer.contents = _cover ? (__bridge id)_cover.image : nil;
@@ -613,6 +623,7 @@ struct HeroClient final : HeroViewModel::Client {
 
 - (void)setDriveMissing:(BOOL)driveMissing {
     _driveMissing = driveMissing;
+    [self nameCover];
     [self applyLayout];
 }
 
@@ -657,6 +668,7 @@ struct HeroClient final : HeroViewModel::Client {
     _backdropLayer.frame = RectOf(L.backdrop);
 
     const NSRect cover = RectOf(L.cover);
+    _background.cover = cover;
     _shadowLayer.frame = cover;
     CGPathRef path = CGPathCreateWithRoundedRect(CGRectMake(0, 0, cover.size.width, cover.size.height),
                                                  std::min<CGFloat>(L.coverRadius, cover.size.width / 2),
@@ -810,27 +822,8 @@ struct HeroClient final : HeroViewModel::Client {
     [self.delegate heroViewShowIndex:(NSUInteger)sender.tag];
 }
 
-// Keyboard focus comes only from the keyboard (Tab, the key-view loop), never
-// from a click: a click on the cover, an arrow or a dot leaves the view that
-// had focus (the playlist) focused, so Space, Up/Down and Return keep working
-// there, as with Classic, which never took focus. NSWindow asks this while
-// the click is the current event before it moves focus.
 - (BOOL)acceptsFirstResponder {
-    switch (NSApp.currentEvent.type) {
-        case NSEventTypeLeftMouseDown:
-        case NSEventTypeLeftMouseUp:
-        case NSEventTypeLeftMouseDragged:
-        case NSEventTypeRightMouseDown:
-        case NSEventTypeRightMouseUp:
-        case NSEventTypeRightMouseDragged:
-        case NSEventTypeOtherMouseDown:
-        case NSEventTypeOtherMouseUp:
-        case NSEventTypeOtherMouseDragged:
-        case NSEventTypePressure:
-            return NO;
-        default:
-            return YES;
-    }
+    return AlbumArtFocusIsFromKeyboard();
 }
 
 // With keyboard focus (after Tab), the system focus ring goes around the

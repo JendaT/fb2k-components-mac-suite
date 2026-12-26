@@ -31,6 +31,8 @@ struct Footer final : PanelFooter {
     void setNote(std::string note) override { story += "note " + note + "|"; }
     void showThumbnails(std::vector<FooterThumbnail> thumbnails) override {
         story += "shows";
+        spoken.clear();
+        for (const FooterThumbnail& t : thumbnails) spoken += t.spoken + "|";
         for (const FooterThumbnail& t : thumbnails) story += " " + t.label.value_or("?") + ":" + *static_cast<const std::string*>(t.picture.get()) + ":" + std::to_string(static_cast<int>(t.size.w));
         story += "|";
     }
@@ -38,6 +40,7 @@ struct Footer final : PanelFooter {
     void showPassingError(std::optional<std::string> message) override { story += "passing error " + *message + "|"; }
     void hide() override { story += "hides|"; }
     std::string& story;
+    std::string spoken;
 };
 struct Pictures final : PanelSearch::Client {
     FooterThumbnail thumbnail(SharedBytes bytes) override {
@@ -210,16 +213,31 @@ TEST(whatCannotBeSearchedFor) {
     CHECK_EQ(p.look(), "passing error No cover found.|");
 }
 
-// Not as it should be: the cancelled downloads bring the small pictures back.
-TEST(cancelKeepsTheResults) {
+// Whether by "Cancel" or by closing what was found.
+TEST(cancelled) {
+    for (const bool ended : {false, true}) {                       // the download has come, and only waits for the main thread
+        Panel p;
+        p.events.found({artwork("one"), artwork("two")});
+        p.http->deliver(0);
+        p.executor->runMain();
+        CHECK_EQ(p.look(), "shows Front:one:3|");
+        if (ended) p.http->deliverAll();
+        p.search->cancel();
+        CHECK_EQ(p.look(), "cancel|hides|");
+        p.deliverAll();
+        CHECK_EQ(p.look(), "");
+        CHECK_EQ(p.search->results().size(), 2u);
+    }
+}
+
+TEST(whatAScreenReaderSays) {
     Panel p;
-    p.events.found({artwork("one")});
-    p.search->cancel();
-    CHECK_EQ(p.look(), "cancel|hides|");
-    CHECK_EQ(p.search->results().size(), 1u);
+    RemoteArtwork vinyl = artwork("one"), unknown = artwork("two", RemoteType::Booklet);
+    vinyl.resolution = {1400, 1399.6};
+    vinyl.variants = {"Vinyl"};
+    p.events.found({vinyl, unknown});
     p.deliverAll();
-    CHECK_EQ(p.look(), "shows Front:-:1|");
-    CHECK(p.search->resultAt(0).has_value());
+    CHECK_EQ(p.footer.spoken, "Front Cover (Vinyl), S, 1400 by 1400|Booklet, S|");
 }
 
 TEST(clearForgetsThem) {

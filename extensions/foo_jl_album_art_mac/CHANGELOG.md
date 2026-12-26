@@ -7,8 +7,13 @@ All notable changes to Album Art (Extended) will be documented in this file.
 ### Added
 - **TIDAL**: Find covers through the Tidal component when it is installed and signed in, up to the original size; no developer account needed. Existing developer credentials are used only without that component. Untested in the app.
 - **Preferences page**: Display > Album Art now has switches for the four sources, the file name for front covers, where a saved cover goes, the view and the slideshow; a remembered save choice and the view settings are kept. Untested in the app.
+- **Keyboard and VoiceOver**: Tab, the arrow keys, Return and Escape work in the search results; VoiceOver finds the picture, the arrows and each result with its source and size. Untested in the app.
 
 ### Fixed
+- **Search results**: the row scrolls instead of being cut off, long messages wrap, and a close button or Escape closes it; nothing brings it back after that.
+- **Classic view menu**: also opens with Control-click.
+- **Classic view in JL Shell**: draws no background of its own.
+- **Viewer window**: can be resized from 480 x 420, marks the chosen filter, has one for icons, and follows a change between light and dark.
 - **Save, right album**: covers go to the album that was searched for, also when the track changes while the viewer is open.
 - **Save, right picture**: "Save Selected" saves the picture on screen or ticked by hand, never the one shown before it.
 - **Network and external drives**: covers are saved to the album folder and embedded there too; untested in the app.

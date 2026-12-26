@@ -28,7 +28,7 @@ public:
     PanelSearch& operator=(const PanelSearch&) = delete;
 
     void start(const std::optional<TrackInfo>& track);             // none: nothing happens. What was found before stays if the track can't be searched for
-    void cancel();                                                 // by the user. The results stay, and the downloads it ends show them once more
+    void cancel();                                                 // by the user, or what was found is closed: nothing comes back until the next search
     void clear();                                                  // another track
 
     // Which search the results are from. A save that began with them closes only that one, as another may have come since.

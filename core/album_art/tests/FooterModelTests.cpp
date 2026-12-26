@@ -15,24 +15,21 @@ using namespace jl::album_art;
 
 namespace {
 
-constexpr Size kView{300, 200};                                    // the footer from 120 down, its middle at 160
+constexpr double kWidth = 300;
 
 struct Footer final : FooterModel::Client {
     void footerStateChanged() override { events += "state "; }
-    void footerHeightChanged() override { events += "height "; }
-    void redrawAll() override { events += "all "; }
-    void redrawFooter() override { events += "footer "; }
+    void footerChanged() override { events += "footer "; }
     std::string look() { return std::exchange(events, {}); }
     std::string after(int ms) {
         executor->advance(Millis(ms));
         return look();
     }
-    FooterPlan plan() { return model.plan(kView, text); }
+    FooterPlan plan(double width = kWidth) { return model.plan(width, text); }
     std::string says() {
         const FooterPlan p = plan();
-        return p.texts.empty() ? "" : p.texts[0].text;
+        return p.message ? p.message->text : "";
     }
-    void move(double x, double y) { model.pointerMoved({x, y}, kView, text); }
 
     std::string events;
     std::shared_ptr<ManualExecutor> executor = std::make_shared<ManualExecutor>();
@@ -40,32 +37,31 @@ struct Footer final : FooterModel::Client {
     FooterModel model{executor, *this};
 };
 
-std::vector<FooterThumbnail> pictures(std::size_t n) { return std::vector<FooterThumbnail>(n, {.picture = std::make_shared<int>(1), .size = {40, 20}, .label = "Front"}); }
+std::vector<FooterThumbnail> pictures(std::size_t n) { return std::vector<FooterThumbnail>(n, {.picture = std::make_shared<int>(1), .size = {40, 20}, .label = "Front", .spoken = "Front Cover, S"}); }
 bool same(const Rect& r, double x, double y, double w, double h) { return r == Rect{x, y, w, h}; }
 
-TEST(whatIsDrawnAgain) {
+TEST(whatIsTold) {
     Footer f;
     f.model.hide();
     CHECK_EQ(f.look(), "");
-    CHECK_EQ(f.model.height(), 0.0);
-    CHECK(f.plan().rect.empty());
+    CHECK_EQ(f.model.height(kWidth, f.text), 0.0);
     f.model.searchStarted();
-    CHECK_EQ(f.look(), "state height ");
-    CHECK_EQ(f.model.height(), 80.0);
+    CHECK_EQ(f.look(), "state footer ");
+    CHECK_EQ(f.model.height(kWidth, f.text), 80.0);
     f.model.searching("Searching A");
-    CHECK_EQ(f.look(), "");                                        // the dots show it
+    CHECK_EQ(f.look(), "footer ");
     f.model.showThumbnails(pictures(1));
     CHECK_EQ(f.look(), "state footer ");
     f.model.showThumbnails(pictures(2));
     CHECK_EQ(f.look(), "footer ");
     f.model.showError("No");
-    CHECK_EQ(f.look(), "state all ");
-    f.model.showError("No");
-    CHECK_EQ(f.look(), "all ");
+    CHECK_EQ(f.look(), "state footer ");
+    f.model.showError("No, too");
+    CHECK_EQ(f.look(), "footer ");
     f.model.hide();
-    CHECK_EQ(f.look(), "state height ");
-    f.model.showThumbnails(pictures(1));
-    CHECK_EQ(f.look(), "state height ");
+    CHECK_EQ(f.look(), "state footer ");
+    f.model.hide();
+    CHECK_EQ(f.look(), "");
 }
 
 TEST(dots) {
@@ -97,9 +93,11 @@ TEST(whatStopsTheDots) {
     f.model.searching("On");
     CHECK_EQ(f.says(), "On.");                                     // they go on
     f.model.stopDots();
+    f.look();
     CHECK_EQ(f.after(2000), "");
     CHECK_EQ(f.says(), "On");
     f.model.searching("On");
+    f.look();
     CHECK_EQ(f.after(400), "footer ");
     f.model.showThumbnails(pictures(1));
     f.look();
@@ -130,7 +128,7 @@ TEST(aPassingErrorGoes) {
     f.model.showPassingError("B");                                 // its own three seconds
     f.look();
     CHECK_EQ(f.after(2999), "");
-    CHECK_EQ(f.after(1), "state height ");
+    CHECK_EQ(f.after(1), "state footer ");
     CHECK(f.model.state() == FooterState::Idle);
 }
 
@@ -175,20 +173,20 @@ TEST(aWordTakesThePicturesAway) {
 TEST(aNoteOnTheCount) {
     Footer f;
     f.model.searchStarted();
-    f.model.setNote("T is late.");                                 // the small pictures are still on their way
+    f.model.setNote("T: late.");                                 // the small pictures are still on their way
     CHECK_EQ(f.says(), "Starting search...");
     f.model.showThumbnails(pictures(2));
-    CHECK_EQ(f.says(), "2 images found. T is late.");
+    CHECK_EQ(f.says(), "2 images found. T: late.");
     f.look();
     f.model.setNote("T is late, and U.");                          // too long for both
     CHECK_EQ(f.look(), "footer ");
     CHECK_EQ(f.says(), "T is late, and U.");
-    CHECK(same(f.plan().texts[0].box, 65, 126, 170, 16));
+    CHECK(same(f.plan().message->box, 28, 4, 244, 16));
 
     f.model.searchStarted();
     f.model.showThumbnails(pictures(2));
     CHECK_EQ(f.says(), "2 images found");
-    f.model.setNote("T is late.");
+    f.model.setNote("T: late.");
     f.model.hide();
     f.model.showThumbnails(pictures(2));
     CHECK_EQ(f.says(), "2 images found");
@@ -197,51 +195,46 @@ TEST(aNoteOnTheCount) {
 TEST(layoutOfASearch) {
     Footer f;
     f.model.searching("Go");
-    const FooterPlan p = f.plan();
-    CHECK(same(p.rect, 0, 120, 300, 80));
-    CHECK(same(p.line, 0, 120, 300, 1));
-    CHECK_EQ(p.texts.size(), 2u);
-    CHECK(same(p.texts[0].box, 140, 144, 20, 16));
-    CHECK_EQ(p.texts[0].size, 11.0);
-    CHECK_EQ(p.texts[0].opacity, 0.7);
-    CHECK_EQ(p.texts[1].text, "Cancel");
-    CHECK(same(p.texts[1].box, 120, 162, 60, 16));
-    CHECK_EQ(p.texts[1].size, 10.0);
-    CHECK(p.texts[1].underlined && p.texts[1].role == Role::Text && p.texts[1].opacity == 0.5);
-}
+    FooterPlan p = f.plan();
+    CHECK_EQ(p.height, 80.0);
+    CHECK(same(p.message->box, 28, 19, 244, 16));
+    CHECK_EQ(p.message->size, 11.0);
+    CHECK(p.message->role == Role::SecondaryText);
+    CHECK(same(p.cancel, 116, 41, 68, 20));
+    CHECK(same(p.close, 276, 4, 20, 20));
+    CHECK(p.strip.empty() && p.thumbnails.empty());
 
-TEST(cancel) {
-    Footer f;
-    const auto hit = [&](double x, double y) { return f.model.cancelAt({x, y}, kView, f.text); };
-    CHECK(!hit(150, 170));
-    f.model.searching("Go");
-    CHECK(hit(114, 158));
-    CHECK(!hit(113.9, 170));
-    CHECK(!hit(150, 157.9));
-    CHECK(hit(185.9, 181.9));
-    CHECK(!hit(186, 170));
-    CHECK(!hit(150, 182));
+    f.model.searching("Twenty-two characters.");                   // with the dots one more than fit into 244 points
     f.look();
-    f.move(150, 170);
-    CHECK_EQ(f.look(), "footer ");
-    CHECK(f.plan().texts[1].role == Role::Accent);
-    CHECK_EQ(f.plan().texts[1].opacity, 1.0);
-    f.move(151, 170);
-    CHECK_EQ(f.look(), "");
-    f.model.showError("No");
-    CHECK(!hit(150, 170));
-    f.model.searching("Go");
-    CHECK(f.plan().texts[1].role == Role::Text);                   // until the pointer moves
+    p = f.plan();
+    CHECK(same(p.message->box, 28, 11, 244, 32));
+    f.after(1200);
+    CHECK_EQ(f.says(), "Twenty-two characters....");
+    CHECK(f.plan().message->box == p.message->box && f.plan().cancel == p.cancel);   // nothing jumps
 }
 
 TEST(layoutOfAnError) {
     Footer f;
     f.model.showError("No");
-    const FooterPlan p = f.plan();
-    CHECK_EQ(p.texts.size(), 1u);
-    CHECK(same(p.texts[0].box, 140, 152, 20, 16));
-    CHECK(p.texts[0].role == Role::Red);
-    CHECK_EQ(p.texts[0].opacity, 1.0);
+    FooterPlan p = f.plan();
+    CHECK(same(p.message->box, 28, 32, 244, 16));
+    CHECK(p.message->role == Role::Red);
+    CHECK(p.cancel.empty());
+    CHECK(same(p.close, 276, 4, 20, 20));
+
+    f.model.showError("Cover Art Archive didn't answer in time.");
+    p = f.plan(180);                                               // 12 characters a line
+    CHECK(same(p.message->box, 28, 8, 124, 64));
+    CHECK_EQ(p.height, 80.0);
+    f.model.showError(std::string(60, 'x'));
+    p = f.plan(180);
+    CHECK(same(p.message->box, 28, 8, 124, 80));
+    CHECK_EQ(p.height, 96.0);
+    f.model.showError(std::string(6000, 'x'));
+    p = f.plan(180);
+    CHECK_EQ(p.message->most, 6);
+    CHECK(same(p.message->box, 28, 8, 124, 96));
+    CHECK_EQ(f.plan(10).message->box.w, 40.0);
 }
 
 TEST(layoutOfThumbnails) {
@@ -251,38 +244,40 @@ TEST(layoutOfThumbnails) {
     three[2].label.reset();
     f.model.showThumbnails(three);
     const FooterPlan p = f.plan();
-    CHECK(same(p.texts[0].box, 80, 126, 140, 16));
+    CHECK(same(p.message->box, 28, 4, 244, 16));
+    CHECK_EQ(p.message->size, 10.0);
+    CHECK(same(p.strip, 0, 20, 300, 63));
+    CHECK_EQ(p.height, 83.0);
+    CHECK_EQ(p.row, 300.0);
     CHECK_EQ(p.thumbnails.size(), 3u);
-    CHECK(same(p.thumbnails[0].box, 70, 142, 48, 48));
-    CHECK(same(p.thumbnails[0].fitted, 70, 154, 48, 24));
-    CHECK(same(p.thumbnails[0].label->box, 66, 192, 56, 12));
+    CHECK(same(p.thumbnails[0].box, 70, 3, 48, 48));
+    CHECK(same(p.thumbnails[0].fitted, 70, 15, 48, 24));
+    CHECK(same(p.thumbnails[0].label->box, 66, 52, 56, 11));
     CHECK_EQ(p.thumbnails[0].label->size, 8.0);
-    CHECK_EQ(p.thumbnails[0].label->opacity, 0.5);
-    CHECK(same(p.thumbnails[1].box, 126, 142, 48, 48));
+    CHECK_EQ(p.thumbnails[0].spoken, "Front Cover, S");
+    CHECK(same(p.thumbnails[1].box, 126, 3, 48, 48));
     CHECK(p.thumbnails[1].fitted.empty());
     CHECK(!p.thumbnails[2].label);
     CHECK(p.thumbnails[0].picture == three[0].picture);
+
+    f.model.showThumbnails({});
+    CHECK(!f.plan().close.empty());                                // it can be closed all the same
 }
 
-TEST(pointingAtThumbnails) {
+// Ten pictures are 552 points wide.
+TEST(theRowScrolls) {
     Footer f;
-    f.model.showThumbnails(pictures(3));
-    const auto at = [&](double x, double y) { return f.model.thumbnailAt({x, y}, kView); };
-    CHECK(at(70, 142) == 0u);
-    CHECK(at(117.9, 189.9) == 0u);
-    CHECK(!at(118, 150));
-    CHECK(at(126, 150) == 1u);
-    CHECK(!at(80, 141.9));
-    CHECK(!at(80, 190));
-    f.look();
-    f.move(130, 150);
-    CHECK_EQ(f.look(), "footer ");
-    CHECK(f.plan().thumbnails[1].lit && !f.plan().thumbnails[0].lit);
-    f.model.showThumbnails(pictures(3));
-    CHECK(f.plan().thumbnails[1].lit);
-    f.model.hide();
-    f.model.showThumbnails(pictures(3));
-    CHECK(!f.plan().thumbnails[1].lit);
+    f.model.showThumbnails(pictures(10));
+    for (const double width : {180.0, 240.0, 567.0}) {
+        const FooterPlan p = f.plan(width);
+        CHECK_EQ(p.strip.w, width);
+        CHECK_EQ(p.row, 568.0);
+        CHECK_EQ(p.thumbnails.front().box.x, 8.0);
+        CHECK_EQ(p.thumbnails.back().box.right(), 560.0);
+    }
+    const FooterPlan p = f.plan(600);
+    CHECK_EQ(p.row, 600.0);
+    CHECK_EQ(p.thumbnails.front().box.x, 24.0);
 }
 
 }  // namespace

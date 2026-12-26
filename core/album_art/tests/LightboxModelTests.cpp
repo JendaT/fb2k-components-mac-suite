@@ -114,10 +114,10 @@ TEST(filters) {
         for (const auto& f : b.model->filters()) s += (f.selected ? "<" : "[") + f.label + (f.selected ? ">" : "]");
         return s;
     };
-    CHECK_EQ(labels(), "<All (5)>[Front (1)][Booklet (1)][Artist (2)]");   // an icon has none
+    CHECK_EQ(labels(), "<All (5)>[Front (1)][Booklet (1)][Artist (2)][Icon (1)]");
     b.window->look();
     b.model->showFilter(3);
-    CHECK_EQ(labels(), "[All (5)][Front (1)][Booklet (1)]<Artist (2)>");
+    CHECK_EQ(labels(), "[All (5)][Front (1)][Booklet (1)]<Artist (2)>[Icon (1)]");
     CHECK_EQ(b.window->look(), "filters ");
     CHECK_EQ(b.model->view().info, "1 of 2 \xC2\xB7 Artist \xC2\xB7 S");
     CHECK_EQ(b.last(), "full/c");
@@ -125,8 +125,10 @@ TEST(filters) {
     CHECK_EQ(b.last(), "full/d");
     b.model->showFilter(2);
     CHECK(!b.model->view().canStep);
-    b.model->showFilter(4);                                        // there is none
+    b.model->showFilter(5);                                        // there is none
     CHECK_EQ(b.model->view().info, "1 of 1 \xC2\xB7 Booklet \xC2\xB7 S");
+    b.model->showFilter(4);
+    CHECK_EQ(b.model->view().info, "1 of 1 \xC2\xB7 Icon \xC2\xB7 S");
     b.model->showFilter(0);
     CHECK_EQ(b.model->view().info, "1 of 5 \xC2\xB7 Front \xC2\xB7 S");
 }

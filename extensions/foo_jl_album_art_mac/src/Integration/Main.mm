@@ -30,9 +30,10 @@ JL_COMPONENT_ABOUT(
     "- Front, back, disc, icon and artist artwork\n"
     "- Shows the selected track, falls back to now playing\n"
     "- Classic: hover arrows cycle through the available types, the right-click menu switches type\n"
-    "- Fetch missing artwork: Cover Art Archive, iTunes, Deezer\n"
-    "- Preview results in a lightbox, pick several at once\n"
-    "- Save to the album folder and/or embed in file tags"
+    "- Fetch missing artwork: Cover Art Archive, iTunes, Deezer, and TIDAL with the suite's Tidal component; "
+    "results are compared with the album in the folder\n"
+    "- Look at the results in full size, pick several at once\n"
+    "- Save the original picture to the album folder and/or embed it in file tags; replacing one always asks"
 );
 
 VALIDATE_COMPONENT_FILENAME("foo_jl_album_art.component");

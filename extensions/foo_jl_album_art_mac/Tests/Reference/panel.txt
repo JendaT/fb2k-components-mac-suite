@@ -1134,11 +1134,10 @@
 - a click on the second
   lightbox: 12 results, from r1, for A
   lightbox: as a window
-- cancelled by the user: what was asked for ends, and fails
+- cancelled by the user: what was asked for ends, and shows nothing
   search: cancelled
   footer: hidden
 - a thumbnail comes
-  footer: thumbnails 80 of r0 81 of r1 placeholder of r2
   7 cancelled
 - found nothing more
 - another track

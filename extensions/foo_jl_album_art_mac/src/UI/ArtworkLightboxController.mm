@@ -4,11 +4,23 @@
 //
 
 #import "ArtworkLightboxController.h"
+#import "AlbumArtRowView.h"
 #include "Bridge.h"
+#include "album_art/HeroLook.h"
 
 using jl::album_art::AnyPicture;
 using jl::album_art::ChosenPicture;
 using jl::album_art::LightboxModel;
+
+// Behind the picture. Its colour is made anew for each drawing, and so follows the system's appearance
+@interface AlbumArtLightboxGround : NSView
+@end
+@implementation AlbumArtLightboxGround
+- (void)drawRect:(NSRect)dirtyRect {
+    [[NSColor.labelColor colorWithAlphaComponent:LightboxModel::kPictureShade] setFill];
+    NSRectFillUsingOperation(self.bounds, NSCompositingOperationSourceOver);
+}
+@end
 
 @interface ArtworkLightboxController () <NSWindowDelegate>
 
@@ -16,6 +28,7 @@ using jl::album_art::LightboxModel;
 @property (nonatomic, weak) NSWindow *parentWindow;
 
 @property (nonatomic, strong) NSStackView *typeFilterStack;
+@property (nonatomic, strong) AlbumArtRowView *typeFilterRow;
 @property (nonatomic, strong) NSImageView *imageView;
 @property (nonatomic, strong) NSProgressIndicator *loadingSpinner;
 @property (nonatomic, strong) NSTextField *infoLabel;
@@ -108,13 +121,27 @@ struct LightboxClient final : LightboxModel::Client {
     self.typeFilterStack.spacing = LightboxModel::kFiltersGap;
     self.typeFilterStack.alignment = NSLayoutAttributeCenterY;
     self.typeFilterStack.distribution = NSStackViewDistributionFill;
-    [container addSubview:self.typeFilterStack];
+
+    self.typeFilterRow = [[AlbumArtRowView alloc] init];
+    self.typeFilterRow.translatesAutoresizingMaskIntoConstraints = NO;
+    NSView *filters = [[NSView alloc] init];
+    filters.translatesAutoresizingMaskIntoConstraints = NO;
+    [filters addSubview:self.typeFilterStack];
+    self.typeFilterRow.documentView = filters;
+    [container addSubview:self.typeFilterRow];
+
+    AlbumArtLightboxGround *ground = [[AlbumArtLightboxGround alloc] init];
+    ground.translatesAutoresizingMaskIntoConstraints = NO;
+    [container addSubview:ground];
 
     self.imageView = [[NSImageView alloc] init];
     self.imageView.translatesAutoresizingMaskIntoConstraints = NO;
     self.imageView.imageScaling = NSImageScaleProportionallyUpOrDown;
-    self.imageView.wantsLayer = YES;
-    self.imageView.layer.backgroundColor = [[NSColor blackColor] colorWithAlphaComponent:LightboxModel::kPictureShade].CGColor;
+    // A large picture doesn't make the window large
+    for (const auto orientation : {NSLayoutConstraintOrientationHorizontal, NSLayoutConstraintOrientationVertical}) {
+        [self.imageView setContentHuggingPriority:1 forOrientation:orientation];
+        [self.imageView setContentCompressionResistancePriority:1 forOrientation:orientation];
+    }
     [container addSubview:self.imageView];
 
     self.loadingSpinner = [[NSProgressIndicator alloc] init];
@@ -124,8 +151,8 @@ struct LightboxClient final : LightboxModel::Client {
     self.loadingSpinner.hidden = YES;
     [container addSubview:self.loadingSpinner];
 
-    self.prevButton = [self createNavButtonWithSymbol:@"chevron.left" fallback:@"<" action:@selector(navigateToPrevious)];
-    self.nextButton = [self createNavButtonWithSymbol:@"chevron.right" fallback:@">" action:@selector(navigateToNext)];
+    self.prevButton = [self createNavButtonWithSymbol:@"chevron.left" name:jl::album_art::kHeroPreviousName action:@selector(navigateToPrevious)];
+    self.nextButton = [self createNavButtonWithSymbol:@"chevron.right" name:jl::album_art::kHeroNextName action:@selector(navigateToNext)];
     [container addSubview:self.prevButton];
     [container addSubview:self.nextButton];
 
@@ -133,7 +160,6 @@ struct LightboxClient final : LightboxModel::Client {
     [container addSubview:self.infoLabel];
 
     self.reasonLabel = [self createLabelWithSize:LightboxModel::kReasonSize color:[NSColor secondaryLabelColor]];
-    self.reasonLabel.lineBreakMode = NSLineBreakByTruncatingTail;
     [container addSubview:self.reasonLabel];
 
     self.errorLabel = [self createLabelWithSize:LightboxModel::kErrorSize color:[NSColor systemRedColor]];
@@ -163,12 +189,29 @@ struct LightboxClient final : LightboxModel::Client {
     [self.confirmButton setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
     [bottomBar addSubview:self.confirmButton];
 
+    NSLayoutConstraint *fitting = [filters.widthAnchor constraintEqualToAnchor:self.typeFilterRow.widthAnchor];
+    fitting.priority = NSLayoutPriorityDefaultLow;                 // unless the filters are wider: then they scroll
     [NSLayoutConstraint activateConstraints:@[
-        [self.typeFilterStack.topAnchor constraintEqualToAnchor:container.topAnchor constant:LightboxModel::kFiltersTop],
-        [self.typeFilterStack.centerXAnchor constraintEqualToAnchor:container.centerXAnchor],
+        [self.typeFilterRow.topAnchor constraintEqualToAnchor:container.topAnchor constant:LightboxModel::kFiltersTop],
+        [self.typeFilterRow.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
+        [self.typeFilterRow.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
+        [self.typeFilterRow.heightAnchor constraintEqualToConstant:LightboxModel::kFiltersHeight],
+        [filters.topAnchor constraintEqualToAnchor:self.typeFilterRow.contentView.topAnchor],
+        [filters.leadingAnchor constraintEqualToAnchor:self.typeFilterRow.contentView.leadingAnchor],
+        [filters.heightAnchor constraintEqualToConstant:LightboxModel::kFiltersHeight],
+        [filters.widthAnchor constraintGreaterThanOrEqualToAnchor:self.typeFilterRow.widthAnchor],
+        [filters.widthAnchor constraintGreaterThanOrEqualToAnchor:self.typeFilterStack.widthAnchor constant:2 * LightboxModel::kInfoSide],
+        fitting,
+        [self.typeFilterStack.centerXAnchor constraintEqualToAnchor:filters.centerXAnchor],
+        [self.typeFilterStack.topAnchor constraintEqualToAnchor:filters.topAnchor],
         [self.typeFilterStack.heightAnchor constraintEqualToConstant:LightboxModel::kFiltersHeight],
 
-        [self.imageView.topAnchor constraintEqualToAnchor:self.typeFilterStack.bottomAnchor constant:LightboxModel::kPictureTop],
+        [ground.topAnchor constraintEqualToAnchor:self.imageView.topAnchor],
+        [ground.bottomAnchor constraintEqualToAnchor:self.imageView.bottomAnchor],
+        [ground.leadingAnchor constraintEqualToAnchor:self.imageView.leadingAnchor],
+        [ground.trailingAnchor constraintEqualToAnchor:self.imageView.trailingAnchor],
+
+        [self.imageView.topAnchor constraintEqualToAnchor:self.typeFilterRow.bottomAnchor constant:LightboxModel::kPictureTop],
         [self.imageView.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:LightboxModel::kPictureSide],
         [self.imageView.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-LightboxModel::kPictureSide],
         [self.imageView.bottomAnchor constraintEqualToAnchor:self.infoLabel.topAnchor constant:-LightboxModel::kPictureBottom],
@@ -228,6 +271,8 @@ struct LightboxClient final : LightboxModel::Client {
     label.alignment = NSTextAlignmentCenter;
     label.font = [NSFont systemFontOfSize:size];
     label.textColor = color;
+    label.lineBreakMode = NSLineBreakByTruncatingTail;
+    [label setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
     return label;
 }
 
@@ -239,7 +284,7 @@ struct LightboxClient final : LightboxModel::Client {
     return button;
 }
 
-- (NSButton *)createNavButtonWithSymbol:(NSString *)symbolName fallback:(NSString *)title action:(SEL)action {
+- (NSButton *)createNavButtonWithSymbol:(NSString *)symbolName name:(const char *)name action:(SEL)action {
     NSButton *button = [[NSButton alloc] init];
     button.translatesAutoresizingMaskIntoConstraints = NO;
     button.bezelStyle = NSBezelStyleCircular;
@@ -247,15 +292,10 @@ struct LightboxClient final : LightboxModel::Client {
     button.target = self;
     button.action = action;
 
-    if (@available(macOS 11.0, *)) {
-        NSImage *symbol = [NSImage imageWithSystemSymbolName:symbolName accessibilityDescription:nil];
-        if (symbol) {
-            button.image = symbol;
-        }
-    } else {
-        button.title = title;
-    }
-
+    button.title = @"";
+    button.image = [NSImage imageWithSystemSymbolName:symbolName accessibilityDescription:nil];
+    button.accessibilityLabel = @(name);
+    button.toolTip = button.accessibilityLabel;
     return button;
 }
 
@@ -290,18 +330,18 @@ struct LightboxClient final : LightboxModel::Client {
         [view removeFromSuperview];
     }
     NSInteger place = 0;
+    NSButton *chosen = nil;
     for (const auto &filter : _model->filters()) {
         NSButton *button = [NSButton buttonWithTitle:jl::ns(filter.label) target:self action:@selector(typeFilterButtonClicked:)];
         button.bezelStyle = NSBezelStyleRounded;
         button.tag = place++;
-        if (filter.selected) {
-            button.state = NSControlStateValueOn;
-            if (@available(macOS 10.14, *)) {
-                button.contentTintColor = [NSColor controlAccentColor];
-            }
-        }
+        button.buttonType = NSButtonTypePushOnPushOff;  // or the chosen one looks like the others
+        button.state = filter.selected ? NSControlStateValueOn : NSControlStateValueOff;
         [self.typeFilterStack addArrangedSubview:button];
+        if (filter.selected) chosen = button;
     }
+    [self.view layoutSubtreeIfNeeded];
+    [chosen scrollRectToVisible:chosen.bounds];
 }
 
 - (void)closeWindow {
@@ -351,7 +391,7 @@ struct LightboxClient final : LightboxModel::Client {
 
 - (NSWindow *)makeLightboxWindow {
     NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, LightboxModel::kSize.w, LightboxModel::kSize.h)
-                                                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+                                                   styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable
                                                      backing:NSBackingStoreBuffered
                                                        defer:NO];
     // ARC owns the window through our strong property; the default
@@ -359,6 +399,7 @@ struct LightboxClient final : LightboxModel::Client {
     window.releasedWhenClosed = NO;
     window.title = @(LightboxModel::kTitle);
     window.contentViewController = self;
+    window.contentMinSize = NSMakeSize(LightboxModel::kSmallest.w, LightboxModel::kSmallest.h);
     window.delegate = self;
     return window;
 }

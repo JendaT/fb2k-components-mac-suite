@@ -71,6 +71,18 @@ TEST(content) {
     CHECK(m.text() == (HeroText{"Not Playing", "", ""}));
 }
 
+TEST(whatAScreenReaderSays) {
+    View v;
+    v.model.showNoTrack();
+    CHECK_EQ(v.model.spokenCover(), "");
+    v.model.showArt(true, 1.0);
+    CHECK_EQ(v.model.spokenCover(), "Cover");
+    v.model.setPages({"Front Cover", "Disc"}, 1);
+    CHECK_EQ(v.model.spokenCover(), "Disc");
+    v.model.showArt(false, std::nullopt);
+    CHECK_EQ(v.model.spokenCover(), "No Artwork");
+}
+
 TEST(artNeedsACover) {
     View v;
     v.model.showArt(true, std::nullopt);

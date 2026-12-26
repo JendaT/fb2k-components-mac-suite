@@ -1,4 +1,5 @@
 #include "album_art/PanelSearch.h"
+#include "common/Numbers.h"
 
 JL_COMPONENT_BEGIN(album_art)
 
@@ -24,12 +25,7 @@ void PanelSearch::start(const std::optional<TrackInfo>& track) {
     album_->read(track_, life_.guard([this, id = id_](std::optional<AlbumFacts> album) { if (id == id_) search_->setAlbum(std::move(album)); }));
 }
 
-void PanelSearch::cancel() {
-    search_->cancel();
-    album_->stop();
-    strip_.cancel();
-    footer_.hide();
-}
+void PanelSearch::cancel() { close(id_, false); }
 
 void PanelSearch::close(Id id, bool forget) {
     if (id != id_) return;
@@ -65,7 +61,10 @@ void PanelSearch::showThumbnails(const std::vector<ThumbnailStrip::Item>& items)
     std::vector<FooterThumbnail> thumbnails;
     for (const ThumbnailStrip::Item& item : items) {
         FooterThumbnail t = *static_cast<const FooterThumbnail*>(item.picture.get());
-        t.label = remoteTypeName(strip_.result(item.result).type);
+        const RemoteArtwork& result = strip_.result(item.result);
+        t.label = remoteTypeName(result.type);
+        t.spoken = result.typeText() + ", " + result.sourceName;
+        if (result.resolution.w > 0 && result.resolution.h > 0) t.spoken += ", " + num::fixed(result.resolution.w, 0) + " by " + num::fixed(result.resolution.h, 0);
         thumbnails.push_back(std::move(t));
     }
     footer_.showThumbnails(std::move(thumbnails));

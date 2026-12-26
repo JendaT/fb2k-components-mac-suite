@@ -659,7 +659,7 @@ void testThumbnails() {
     deliver(picture(81));
     act("a click on the second");
     [panel.view() albumArtView:(id)[NSNull null] didSelectThumbnailAtIndex:1];
-    act("cancelled by the user: what was asked for ends, and fails");
+    act("cancelled by the user: what was asked for ends, and shows nothing");
     [panel.view() albumArtViewDidRequestCancelSearch:nil];
     deliver(picture(82));
     note(std::to_string(cancelledRequests()) + " cancelled");

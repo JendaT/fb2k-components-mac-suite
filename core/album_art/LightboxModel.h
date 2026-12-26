@@ -22,10 +22,10 @@ class LightboxModel final : public std::enable_shared_from_this<LightboxModel> {
 public:
     // From the top: the filters, the picture between the arrows, the line about it, why it fits the album, the tick, and the
     // bar with the two buttons, between them the one for the other albums.
-    static constexpr Size kSize{700, 600};
+    static constexpr Size kSize{700, 600}, kSmallest{480, 420};      // it can be resized
     static constexpr double kFiltersTop = 12, kFiltersHeight = 24, kFiltersGap = 8;
     static constexpr double kPictureTop = 12, kPictureSide = 50, kPictureBottom = 8;   // under the filters, over the line
-    static constexpr double kPictureShade = 0.05;                  // black behind it
+    static constexpr double kPictureShade = 0.05;                  // behind it, in the text's colour
     static constexpr double kArrowSide = 8, kArrowSize = 36;
     static constexpr double kInfoSide = 20, kInfoHeight = 18, kInfoSize = 12;
     static constexpr double kReasonHeight = 16, kReasonBottom = 4, kReasonSize = 11;   // right under the line, as wide

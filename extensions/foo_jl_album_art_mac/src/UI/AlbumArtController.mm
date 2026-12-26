@@ -252,6 +252,7 @@ PanelOptions Options(NSDictionary *parameters) {
     self.artView.delegate = self;
     self.artView.isSquare = _options.square;
     self.artView.isZoomable = _options.zoomable;
+    self.artView.inShellSlot = jl::inShell(_options.slot);
     self.view = self.artView;
     _search = std::make_unique<PanelSearch>(AlbumArtNewOnlineSearch, AlbumArtPictureLoader(), self.artView.footer, std::make_shared<Thumbnails>(),
                                             jl::album_art::makeAlbumReader(jl::makeFiles()));
@@ -326,12 +327,18 @@ PanelOptions Options(NSDictionary *parameters) {
 
 #pragma mark - AlbumArtViewDelegate
 
-- (void)albumArtViewRequestsContextMenu:(AlbumArtView*)view atPoint:(NSPoint)point {
+- (NSMenu *)albumArtViewMenu:(AlbumArtView*)view {
     NSMenu *menu = [self contextMenu];
+    menu.delegate = self;
+    return menu;
+}
 
-    // Show menu (it runs until closed; the slideshow waits meanwhile)
+// The slideshow waits meanwhile
+- (void)menuWillOpen:(NSMenu *)menu {
     _heroView.externalMenuOpen = YES;
-    [menu popUpMenuPositioningItem:nil atLocation:point inView:view];
+}
+
+- (void)menuDidClose:(NSMenu *)menu {
     _heroView.externalMenuOpen = NO;
 }
 

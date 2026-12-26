@@ -24,7 +24,7 @@
   sheet: Select Artwork, 700x600
   asks for https://a.example/full/front2
   lightbox: picture none, loading, '2 of 6 · Front (Vinyl, Limited Edition) · Service B', [x] (off), [Save Selected] (off)
-  filters: <All (6)> [Front (2)] [Back (1)] [Booklet (1)] [Other (1)]
+  filters: <All (6)> [Front (2)] [Back (1)] [Booklet (1)] [Icon (1)] [Other (1)]
 - picture 41 arrives
   lightbox: picture 41, '2 of 6 · Front (Vinyl, Limited Edition) · 41 x 20 · Service B', [x], [Save Selected (1)]
 - where things are
@@ -68,13 +68,15 @@
 - filter 3
   asks for https://a.example/full/booklet
   lightbox: picture none, loading, '1 of 1 · Booklet · Service A', no arrows, [ ] (off), [Save Selected (1)]
-  filters: [All (6)] [Front (2)] [Back (1)] <Booklet (1)> [Other (1)]
+  filters: [All (6)] [Front (2)] [Back (1)] <Booklet (1)> [Icon (1)] [Other (1)]
 - picture 45 arrives
   lightbox: picture 45, '1 of 1 · Booklet · 45 x 20 · Service A', no arrows, [ ], [Save Selected (1)]
 - key 53
-  asks for https://a.example/full/other
-  lightbox: picture none, loading, '1 of 1 · Other · Service B', no arrows, [ ] (off), [Save Selected (1)]
+  asks for https://a.example/full/icon
+  lightbox: picture none, loading, '1 of 1 · Icon · Service A', no arrows, [ ] (off), [Save Selected (1)]
 - key 54
+  ended: https://a.example/full/icon
+  asks for https://a.example/full/other
   lightbox: picture none, loading, '1 of 1 · Other · Service B', no arrows, [ ] (off), [Save Selected (1)]
 - key 57
   lightbox: picture none, loading, '1 of 1 · Other · Service B', no arrows, [ ] (off), [Save Selected (1)]
@@ -93,7 +95,7 @@
 - filter 0
   ended: https://a.example/full/other
   lightbox: picture 42, '1 of 6 · Front · 42 x 20 · Service A', [x], [Save Selected (1)]
-  filters: <All (6)> [Front (2)] [Back (1)] [Booklet (1)] [Other (1)]
+  filters: <All (6)> [Front (2)] [Back (1)] [Booklet (1)] [Icon (1)] [Other (1)]
 - a click: cancelButton
   the sheet ends
 - a click on small picture 0
