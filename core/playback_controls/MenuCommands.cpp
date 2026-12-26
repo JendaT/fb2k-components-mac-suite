@@ -10,6 +10,17 @@ std::optional<CommandRef> refOf(const Item& item) {
                       .selection = item.context && item.selection};
 }
 
+Item itemFor(const CommandEntry& entry) {
+    Item item(ItemType::Command);
+    item.context = entry.ref.context;
+    item.selection = entry.ref.selection;
+    item.command = entry.ref.command;
+    if (entry.ref.sub != Uuid{}) item.sub = entry.ref.sub;
+    item.path = entry.path;
+    item.label = entry.name;                                   // the path doesn't tell where a name with a slash begins
+    return item;
+}
+
 std::vector<std::size_t> searchCommands(const std::vector<CommandEntry>& all, std::string_view text) {
     std::vector<std::string> words;
     const std::string trimmed = text::replaceAll(text::trim(text), "/", " ");
@@ -33,6 +44,11 @@ std::vector<std::size_t> searchCommands(const std::vector<CommandEntry>& all, st
 CommandBoard::CommandBoard(std::shared_ptr<Executor> executor, MenuCommands& menus, std::function<bool()> closing)
     : menus_(menus), executor_(std::move(executor)), closing_(std::move(closing)),
       changes_(executor_, kWait, [this] { tell(); }) {}
+
+std::vector<CommandEntry> CommandBoard::list() {
+    if (quit_ || closing_()) return {};
+    return menus_.list();
+}
 
 CommandState CommandBoard::state(const CommandRef& ref) {
     if (quit_ || closing_()) return {};

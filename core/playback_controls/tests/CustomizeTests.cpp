@@ -1,6 +1,7 @@
 #include "common/tests/Check.h"
 #include "playback_controls/BuiltIns.h"
 #include "playback_controls/Customize.h"
+#include <set>
 
 using namespace jl;
 using namespace jl::playback_controls;
@@ -69,8 +70,11 @@ TEST(thePalette) {
     }
     CHECK_EQ(all, "Playback:Previous;Stop;Play/Pause;Next;Random Track;Back 10 Seconds;Forward 10 Seconds;Stop After Current;"
                   "Position:Seek Slider;Time;Volume:Volume;Mute;Track:Text;Cover;Modes:Playback Order;Output;"
-                  "Layout:Space;Flexible Space;Divider;New Row;");
-    CHECK(!sections.back().entries.back().item);
+                  "Layout:Space;Flexible Space;Divider;New Row;Menus:Menu Command...;");
+    for (const PaletteSection& section : sections) {
+        for (const PaletteEntry& e : section.entries) CHECK_EQ(e.item.has_value(), e.does == PaletteEntry::Does::AddItem);
+    }
+    CHECK(sections.at(5).entries.back().does == PaletteEntry::Does::AddRow);
     CHECK(!sections.at(3).entries.at(0).item->top.empty());        // else it would show nothing
     CHECK(sections.at(4).entries.at(1).item->source == kOutput);
 }
@@ -146,6 +150,25 @@ TEST(changes) {
     Setup volume({Item(Volume)});
     volume.set("Width", {.number = 10});
     CHECK_EQ(volume.item().width, 60.0);
+}
+
+TEST(theSymbolField) {
+    const auto usual = [](Item item) {
+        item.symbol = "star";
+        const Setup s({std::move(item)});
+        for (const Field& f : inspector(*s.editor)) if (f.kind == Field::Kind::Symbol) return f.value.text + "," + f.usual;
+        return std::string();
+    };
+    CHECK_EQ(usual(Item(Command)), "star,command");
+    CHECK_EQ(usual(selector()), "star,slider.horizontal.3");
+    const auto all = symbols();
+    CHECK_EQ(all.size(), 64u);
+    CHECK_EQ(std::set<std::string>(all.begin(), all.end()).size(), all.size());
+}
+
+TEST(detailsOfCommands) {
+    CHECK_EQ(detailOf({{}, "View/Console", "Console", ""}), "Main menu");
+    CHECK_EQ(detailOf({{.context = true}, "Copy to...", "Copy to...", "Copies files."}), "Context menu: Copies files.");
 }
 
 TEST(nothingSelected) {

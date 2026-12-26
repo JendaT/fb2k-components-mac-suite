@@ -17,6 +17,7 @@ struct CommandEntry {
     CommandRef ref;
     std::string path, name, description;                       // "Playback/Order/Default" and its last part, which may have a slash
 };
+Item itemFor(const CommandEntry& entry);                       // a button that runs it
 // Those that have every word of the text in their path, by index. First those that have them all in the name.
 std::vector<std::size_t> searchCommands(const std::vector<CommandEntry>& all, std::string_view text);
 
@@ -53,7 +54,7 @@ public:
 
     CommandBoard(std::shared_ptr<Executor> executor, MenuCommands& menus, std::function<bool()> closing);
 
-    MenuCommands& menus() { return menus_; }
+    std::vector<CommandEntry> list();                          // for a picker
     CommandState state(const CommandRef& ref);
     void run(const CommandRef& ref);                           // one turn later, if it is enabled. Then all are told
     void follow(CommandListener& panel, std::vector<CommandRef> refs);   // in place of its refs before

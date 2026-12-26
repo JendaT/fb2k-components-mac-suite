@@ -23,8 +23,10 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 // A symbol, a text or both, without a border. With `pressed` it has the accent
-// colour and is read out as a switch.
+// colour and is read out as a switch. If this macOS doesn't have the symbol there
+// is only the text.
 @interface PlaybackControlsItemButton : NSButton <PlaybackControlsItemView>
+@property (nonatomic, readonly) jl::playback_controls::Face face;  // as it shows now
 - (instancetype)initWithIconSize:(CGFloat)iconSize face:(jl::playback_controls::Face)face
                          onClick:(void (^)(NSView *view))onClick NS_DESIGNATED_INITIALIZER;
 - (instancetype)initWithFrame:(NSRect)frame NS_UNAVAILABLE;

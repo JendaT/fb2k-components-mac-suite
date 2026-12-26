@@ -5,7 +5,7 @@
 //  The palette and the inspector beside a panel that is edited, their window,
 //  and holding the mouse on an empty spot to get there.
 //
-// TEST_DEPS: src/UI/PlaybackControlsCustomizePanel.mm src/UI/PlaybackControlsPalette.mm src/UI/PlaybackControlsPanelView.mm src/UI/PlaybackControlsEditOverlay.mm src/UI/PlaybackControlsItemViews.mm src/UI/PlaybackControlsSlider.mm src/UI/PlaybackPlayButton.mm src/UI/TrackInfoView.mm src/UI/VolumeSliderView.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacImages.mm
+// TEST_DEPS: src/UI/PlaybackControlsCustomizePanel.mm src/UI/PlaybackControlsPalette.mm src/UI/PlaybackControlsPickers.mm src/UI/PlaybackControlsPanelView.mm src/UI/PlaybackControlsEditOverlay.mm src/UI/PlaybackControlsItemViews.mm src/UI/PlaybackControlsSlider.mm src/UI/PlaybackPlayButton.mm src/UI/TrackInfoView.mm src/UI/VolumeSliderView.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacImages.mm
 // TEST_LIBS: -framework Cocoa -framework ImageIO -framework QuartzCore -DJL_OBJC_PREFIX=playback_controls_tests
 
 #import <Cocoa/Cocoa.h>
@@ -246,28 +246,6 @@ static void checkTitleFormat() {
     CHECK(!panel.item(0).bottom, "and one again");
 }
 
-static void checkSymbol() {
-    g_context = "symbol";
-    ModelSetup s;
-    Item selector(ItemType::Selector);
-    selector.source = kOutput;
-    mine(s, {selector});
-    Panel panel(s);
-    panel.customize();
-    panel.editor().select(1);
-    NSButton *shown = find<NSButton>(panel.view, NSButton.class, @"Default");
-    CHECK(shown && !shown.image, "at first only the text");
-    type(@"Symbol", @"no.such.symbol");
-    leave();
-    CHECK(says(@"There is no symbol with this name.") && panel.item(0).symbol.empty(), "the old one stays");
-    type(@"Symbol", @"hifispeaker");
-    leave();
-    pick(@"Icon and text", @"Both");
-    type(@"Label", @"Device");
-    leave();
-    CHECK(panel.item(0).symbol == "hifispeaker" && panel.item(0).face == Face::Both && panel.item(0).name == "Device", "all three");
-}
-
 static void checkPalette() {
     g_context = "palette";
     for (const PaletteSection &section : palette({{kOutput, "Output"}})) {
@@ -495,7 +473,6 @@ int main() {
         });
         checkInspector();
         checkTitleFormat();
-        checkSymbol();
         checkPalette();
         checkUndo();
         checkNoRoom();

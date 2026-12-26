@@ -7,6 +7,7 @@
 
 #import "PlaybackControlsPalette.h"
 #import "PlaybackControlsEditOverlay.h"
+#import "PlaybackControlsPickers.h"
 #include "../../../../shared/PreferencesCommon.h"
 #include "Bridge.h"
 #include "playback_controls/Customize.h"
@@ -131,7 +132,7 @@ static const CGFloat kDragDistance = 3;
 namespace {
 struct FieldRow {
     Field field;
-    NSView *control;          // a pop-up, a switch or a text field
+    NSView *control;          // a pop-up, a switch, a text field or the button of a symbol
     NSStepper *stepper;       // of a number
     NSTextField *hint;        // below a title format or symbol: its text now, or what is wrong
 };
@@ -188,6 +189,8 @@ NSStackView *column(NSArray<NSView *> *views) {
     NSStackView *_fields, *_rest;
     PlaybackControlsFlowView *_actions;
     NSButton *_newRow, *_undo, *_revert;
+    NSPopover *_picker;                // while it is open
+    std::optional<ItemId> _pickedFor;  // what was selected then
 }
 
 - (instancetype)initWithEditor:(std::shared_ptr<ArrangementEditor>)editor model:(PanelModel &)model onDone:(void (^)(void))onDone {
@@ -205,6 +208,7 @@ NSStackView *column(NSArray<NSView *> *views) {
 }
 
 - (void)clearModel {
+    [self closePicker];
     _model = nullptr;
     _typing.reset();
 }
@@ -288,9 +292,8 @@ NSStackView *column(NSArray<NSView *> *views) {
         __weak PlaybackControlsPaletteView *weakSelf = self;
         const NSInteger index = button.tag;
         button.dragged = ^{ return [weakSelf pasteboardItemOf:index]; };
-    } else {
-        _newRow = button;
     }
+    if (entry.does == PaletteEntry::Does::AddRow) _newRow = button;
     _entries.push_back(entry);
     return button;
 }
@@ -326,6 +329,7 @@ NSStackView *column(NSArray<NSView *> *views) {
 #pragma mark - What changes
 
 - (void)update {
+    if (_editor->selected() != _pickedFor) [self closePicker];
     const Arrangement &now = _editor->now();
     _note.stringValue = jl::ns(sharedNote(now));
     _title.stringValue = jl::ns(inspectorTitle(*_editor));
@@ -403,8 +407,20 @@ NSStackView *column(NSArray<NSView *> *views) {
             line = [NSStackView stackViewWithViews:@[ JLCreateLabel(label), text, row.stepper ]];
             break;
         }
+        case Field::Kind::Symbol: {
+            NSButton *button = pushButton(@"", self, @selector(pickSymbol:));
+            button.tag = index;
+            button.imagePosition = NSImageLeading;
+            button.lineBreakMode = NSLineBreakByTruncatingTail;
+            [button.widthAnchor constraintLessThanOrEqualToConstant:kInspectorWidth - 50].active = YES;
+            row.control = button;
+            row.hint = [self hintLabel];
+            NSStackView *stack = column(@[ [NSStackView stackViewWithViews:@[ JLCreateLabel(label), button ]], row.hint ]);
+            stack.spacing = 3;
+            line = stack;
+            break;
+        }
         case Field::Kind::Text:
-        case Field::Kind::Symbol:
         case Field::Kind::Format: {
             NSTextField *text = [self textFieldFor:index];
             [text.widthAnchor constraintEqualToConstant:kInspectorWidth].active = YES;
@@ -412,9 +428,7 @@ NSStackView *column(NSArray<NSView *> *views) {
             NSStackView *stack = column(@[ JLCreateLabel(label), text ]);
             stack.spacing = 3;
             if (field.kind != Field::Kind::Text) {
-                row.hint = JLCreateHelperText(@"");
-                row.hint.lineBreakMode = NSLineBreakByTruncatingTail;
-                [row.hint.widthAnchor constraintLessThanOrEqualToConstant:kInspectorWidth].active = YES;
+                row.hint = [self hintLabel];
                 [stack addArrangedSubview:row.hint];
             }
             line = stack;
@@ -424,6 +438,13 @@ NSStackView *column(NSArray<NSView *> *views) {
     row.control.accessibilityLabel = label;
     _rows.push_back(std::move(row));
     return line;
+}
+
+- (NSTextField *)hintLabel {
+    NSTextField *hint = JLCreateHelperText(@"");
+    hint.lineBreakMode = NSLineBreakByTruncatingTail;
+    [hint.widthAnchor constraintLessThanOrEqualToConstant:kInspectorWidth].active = YES;
+    return hint;
 }
 
 - (NSTextField *)textFieldFor:(NSInteger)index {
@@ -446,28 +467,36 @@ NSStackView *column(NSArray<NSView *> *views) {
             ((NSTextField *)row.control).stringValue = numberText(value.number);
             row.stepper.doubleValue = value.number;
             break;
+        case Field::Kind::Symbol: {
+            NSButton *button = (NSButton *)row.control;
+            button.title = value.text.empty() ? @(kUsualSymbol) : jl::ns(value.text);
+            button.image = PlaybackControlsSymbol(value.text.empty() ? row.field.usual : value.text);
+            button.accessibilityValue = button.title;
+            break;
+        }
         default: ((NSTextField *)row.control).stringValue = jl::ns(value.text);
     }
     [self showHint:row];
 }
 
-// Empty if the text can be taken over
+// Empty if the text can be taken over. A symbol is checked by its picker, but it may come from a newer macOS.
 - (std::string)errorIn:(const FieldRow &)row {
-    NSString *text = ((NSTextField *)row.control).stringValue;
-    if (row.field.kind == Field::Kind::Format && !_model->checkFormat(jl::str(text))) return kWrongFormat;
     if (row.field.kind == Field::Kind::Symbol) {
-        NSString *name = [text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-        if (name.length > 0 && ![NSImage imageWithSystemSymbolName:name accessibilityDescription:nil]) return kWrongSymbol;
+        const std::string &symbol = row.field.value.text;
+        return symbol.empty() || PlaybackControlsSymbol(symbol) ? "" : kWrongSymbol;
     }
-    return {};
+    if (row.field.kind != Field::Kind::Format || _model->checkFormat(jl::str(((NSTextField *)row.control).stringValue))) return {};
+    return kWrongFormat;
 }
 
 - (void)showHint:(const FieldRow &)row {
     if (!row.hint || !_model) return;
     std::string hint = [self errorIn:row];
     const bool wrong = !hint.empty();
-    NSString *text = ((NSTextField *)row.control).stringValue;
-    if (!wrong && row.field.kind == Field::Kind::Format && text.length > 0) hint = _model->result(jl::str(text));
+    if (!wrong && row.field.kind == Field::Kind::Format) {
+        const std::string text = jl::str(((NSTextField *)row.control).stringValue);
+        if (!text.empty()) hint = _model->result(text);
+    }
     row.hint.stringValue = jl::ns(hint);
     row.hint.hidden = hint.empty();
     row.hint.textColor = wrong ? NSColor.systemRedColor : NSColor.secondaryLabelColor;
@@ -542,8 +571,13 @@ NSStackView *column(NSArray<NSView *> *views) {
 - (void)add:(NSButton *)sender {
     [self commitTyping];
     if (!_model) return;
-    if (const auto item = _entries[(size_t)sender.tag].item) {
-        [self report:_editor->add(*item)];
+    const PaletteEntry &entry = _entries[(size_t)sender.tag];
+    if (entry.does == PaletteEntry::Does::PickCommand) {
+        [self pickCommand:sender];
+        return;
+    }
+    if (entry.item) {
+        [self report:_editor->add(*entry.item)];
         return;
     }
     const jl::Status added = _editor->addRow();
@@ -591,6 +625,50 @@ NSStackView *column(NSArray<NSView *> *views) {
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
     if (_model && ![self.window.firstResponder isKindOfClass:NSText.class] && PlaybackControlsUndoByKey(event, *_editor)) return YES;
     return [super performKeyEquivalent:event];
+}
+
+#pragma mark - Pickers
+
+- (void)open:(PlaybackControlsPicker *)picker at:(NSView *)view {
+    [self closePicker];
+    NSViewController *controller = [[NSViewController alloc] initWithNibName:nil bundle:nil];
+    controller.view = picker;
+    _pickedFor = _editor->selected();
+    _picker = [[NSPopover alloc] init];
+    _picker.behavior = NSPopoverBehaviorTransient;
+    _picker.contentViewController = controller;
+    _picker.contentSize = picker.fittingSize;
+    [_picker showRelativeToRect:view.bounds ofView:view preferredEdge:NSRectEdgeMaxY];
+    [picker.window makeKeyWindow];
+    [picker.window makeFirstResponder:picker.firstField];
+}
+
+- (void)closePicker {
+    [std::exchange(_picker, nil) close];
+}
+
+- (void)pickCommand:(NSButton *)sender {
+    __weak PlaybackControlsPaletteView *weakSelf = self;
+    [self open:[[PlaybackControlsCommandPicker alloc] initWithCommands:_model->menuCommands() onChosen:^(const CommandEntry &command) {
+        [weakSelf addCommand:command];
+    }] at:sender];
+}
+
+- (void)addCommand:(const CommandEntry &)command {
+    [self closePicker];
+    if (_model) [self report:_editor->add(itemFor(command))];
+}
+
+- (void)pickSymbol:(NSButton *)sender {
+    const NSInteger index = sender.tag;
+    [self commitTyping];
+    if (!_model || index >= (NSInteger)_rows.size()) return;
+    __weak PlaybackControlsPaletteView *weakSelf = self;
+    [self open:[[PlaybackControlsSymbolPicker alloc] initWithSymbol:_rows[(size_t)index].field.value.text onChosen:^(const std::string &symbol) {
+        PlaybackControlsPaletteView *view = weakSelf;
+        [view closePicker];
+        [view set:index to:{.text = symbol}];
+    }] at:sender];
 }
 
 #pragma mark - Typing

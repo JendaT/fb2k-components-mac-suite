@@ -94,6 +94,7 @@ public:
     // For who edits the arrangement.
     ArrangementStore& store() { return store_; }
     std::vector<std::pair<Uuid, std::string>> selectors() { return selectors_.list(); }
+    std::vector<CommandEntry> menuCommands() { return commands_.list(); }
     bool checkFormat(const std::string& format) { return player_->checkFormat(format); }
     std::string result(const std::string& format);             // of a title format, for the playing track
 

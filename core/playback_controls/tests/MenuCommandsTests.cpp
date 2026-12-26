@@ -52,6 +52,14 @@ TEST(theCommandOfAnItem) {
     CHECK(ref(kSelected).selection && ref(kSelected).context);
 }
 
+TEST(theItemOfAnEntry) {
+    const CommandEntry one{{.context = true, .command = Uuid{{1}}, .sub = Uuid{{7}}}, "Playback/Play/Pause", "Play/Pause", ""};
+    const Item item = itemFor(one);
+    CHECK(ref(item) == one.ref && item.path == one.path);
+    CHECK_EQ(lookOf(item, {}).label, "Play/Pause");
+    CHECK(!itemFor({{.command = Uuid{{1}}}, "View/Console", "Console", ""}).sub);
+}
+
 TEST(search) {
     const auto entry = [](const char* path, const char* name) { return CommandEntry{{}, path, name, ""}; };
     const std::vector<CommandEntry> all = {entry("Playback/Order/Default", "Default"), entry("View/Console", "Console"),
@@ -212,7 +220,10 @@ TEST(quitting) {
     s.take();
     s.commands.changed();
     panel->press(kMain);
+    s.menus.entries = {{ref(kMain), "Menu/Command 1", "Command 1", ""}};
+    CHECK_EQ(panel->menuCommands().size(), 1u);
     s.commands.quit();
+    CHECK(panel->menuCommands().empty());
     CHECK(s.menus.watched.empty());
     s.menus.reads = 0;
     s.executor->advance(Millis(1000));

@@ -1,7 +1,7 @@
 #include <SDK/foobar2000.h>
-#include <SDK/menu_helpers.h>
 #include <algorithm>
 #include "fb2k/SdkServices.h"
+#include "playback_controls/fb2k/ContextCommands.h"
 #include "playback_controls/fb2k/ControlsHost.h"
 
 JL_COMPONENT_BEGIN(playback_controls)
@@ -12,7 +12,6 @@ template <class F> void attempt(const char* what, F f) {
 }
 
 struct MainCommand { mainmenu_commands::ptr owner; t_uint32 index = 0; };
-struct ContextCommand { contextmenu_item::ptr owner; t_uint32 index = 0; };
 
 std::optional<MainCommand> mainCommand(const CommandRef& ref) {
     MainCommand found;
@@ -77,15 +76,14 @@ CommandState mainState(const CommandRef& ref) {
 CommandState contextState(const CommandRef& ref) {
     const auto command = contextCommand(ref);
     if (!command) return {};
-    pfc::string8 text;
     unsigned flags = 0;
-    const bool shows = command->owner->item_get_display_data(text, flags, command->index, fb2kx::toGuid(ref.sub), tracksOf(ref), callerOf(ref));
+    const bool shows = displayOf(*command, fb2kx::toGuid(ref.sub), tracksOf(ref), callerOf(ref), flags);
     CommandState state{.available = true, .enabled = shows && !(flags & contextmenu_item_node::FLAG_DISABLED_GRAYED)};
     if (shows && flags & (contextmenu_item_node::FLAG_CHECKED | contextmenu_item_node::FLAG_RADIOCHECKED)) state.checked = true;
     return state;
 }
 
-void addEntries(const menu_tree_item::ptr& menu, const std::string& path, bool context, std::vector<CommandEntry>& all) {
+void addEntries(const menu_tree_item::ptr& menu, const std::string& path, std::vector<CommandEntry>& all) {
     if (menu.is_empty()) return;
     const std::size_t count = menu->childCount();
     for (std::size_t i = 0; i < count; i++) {
@@ -93,16 +91,16 @@ void addEntries(const menu_tree_item::ptr& menu, const std::string& path, bool c
         if (each.is_empty() || each->isSeparator()) continue;
         const char* text = each->name();
         const std::string name = text ? text : "";
-        const std::string here = path.empty() ? name : path + "/" + name;
+        const std::string here = path + "/" + name;
         if (each->isSubmenu()) {
-            addEntries(each, here, context, all);
+            addEntries(each, here, all);
             continue;
         }
         const GUID command = each->commandGuid();
         if (command == pfc::guid_null || name.empty()) continue;
         pfc::string8 description;
         if (!each->get_description(description)) description.reset();
-        all.push_back({{.context = context, .command = fb2kx::fromGuid(command), .sub = fb2kx::fromGuid(each->subCommandGuid())},
+        all.push_back({{.command = fb2kx::fromGuid(command), .sub = fb2kx::fromGuid(each->subCommandGuid())},
                        here, name, description.c_str()});
     }
 }
@@ -124,20 +122,18 @@ void addMainMenu(std::vector<CommandEntry>& all) {
         mainmenu_manager_v2::ptr manager;
         if (!mainmenu_manager_v2::tryGet(manager)) return;
         manager->instantiate(id);
-        addEntries(manager->generate_menu(mainmenu_manager::flag_view_full), name, false, all);
+        addEntries(manager->generate_menu(mainmenu_manager::flag_view_full), name, all);
     }
 }
 
-// The menu of the playing track. While nothing plays that of the focused one, or of the first in the playlist.
+// Those of the playing track. While nothing plays that of the focused one, or of the first in the playlist.
 void addContextMenu(std::vector<CommandEntry>& all) {
     metadb_handle_ptr track;
     const auto playlists = playlist_manager::get();
     if (!playback_control::get()->get_now_playing(track) && !playlists->activeplaylist_get_focus_item_handle(track)
         && !playlists->activeplaylist_get_item_handle(track, 0)) return;
-    contextmenu_manager_v2::ptr manager;
-    if (!contextmenu_manager_v2::tryGet(manager)) return;
-    manager->init_context_ex(pfc::list_single_ref_t<metadb_handle_ptr>(track), contextmenu_manager::flag_view_full, contextmenu_item::caller_now_playing);
-    addEntries(manager->build_menu(), "", true, all);
+    const auto found = contextCommands(pfc::list_single_ref_t<metadb_handle_ptr>(track), contextmenu_item::caller_now_playing);
+    all.insert(all.end(), found.begin(), found.end());
 }
 
 // The selected tracks may be others.
@@ -180,8 +176,10 @@ public:
         bool ran = false;
         attempt("run a menu command", [&] {
             const GUID command = fb2kx::toGuid(ref.command), sub = fb2kx::toGuid(ref.sub);
-            if (ref.context) ran = menu_helpers::run_command_context_ex(command, sub, tracksOf(ref), callerOf(ref));
-            else if (ref.sub == Uuid{}) ran = mainmenu_commands::g_execute(command);
+            if (ref.context) {
+                const auto found = contextCommand(ref);
+                ran = found && runContextCommand(*found, sub, tracksOf(ref), callerOf(ref));
+            } else if (ref.sub == Uuid{}) ran = mainmenu_commands::g_execute(command);
             else ran = mainmenu_commands::g_execute_dynamic(command, sub);
         });
         return ran;

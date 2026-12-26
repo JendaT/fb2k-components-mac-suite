@@ -73,8 +73,9 @@ struct FakeMenus final : MenuCommands {
     std::size_t selected = 0, playing = 0;                     // tracks
     int reads = 0;
     std::vector<CommandRef> watched;
+    std::vector<CommandEntry> entries;
     explicit FakeMenus(std::string& c) : calls(c) {}
-    std::vector<CommandEntry> list() override { return {}; }
+    std::vector<CommandEntry> list() override { return entries; }
     bool available(const CommandRef& ref) override { return states.contains(ref); }
     CommandState state(const CommandRef& ref) override {
         reads++;

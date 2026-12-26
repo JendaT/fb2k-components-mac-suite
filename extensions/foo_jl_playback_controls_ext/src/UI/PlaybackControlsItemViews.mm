@@ -21,7 +21,7 @@ using namespace jl::playback_controls;
 
 @implementation PlaybackControlsItemButton {
     CGFloat _iconSize;
-    Face _face;
+    Face _wished;
     void (^_onClick)(NSView *);
     std::string _symbol;
     std::optional<bool> _pressed;
@@ -31,11 +31,11 @@ using namespace jl::playback_controls;
     self = [super initWithFrame:NSZeroRect];
     if (self) {
         _iconSize = iconSize;
-        _face = face;
+        _wished = face;
         _onClick = [onClick copy];
         self.title = @"";
         self.bordered = NO;
-        self.imagePosition = face == Face::Icon ? NSImageOnly : face == Face::Text ? NSNoImage : NSImageLeading;
+        [self setFace:face];
         self.lineBreakMode = NSLineBreakByTruncatingTail;
         self.contentTintColor = [NSColor labelColor];
         self.target = self;
@@ -45,6 +45,11 @@ using namespace jl::playback_controls;
     return self;
 }
 
+- (void)setFace:(Face)face {
+    _face = face;
+    self.imagePosition = face == Face::Icon ? NSImageOnly : face == Face::Text ? NSNoImage : NSImageLeading;
+}
+
 - (void)clicked:(id)sender {
     _onClick(self);
 }
@@ -52,7 +57,10 @@ using namespace jl::playback_controls;
 - (void)showLook:(const ItemLook &)look {
     if (_symbol != look.symbol) {
         _symbol = look.symbol;
-        if (_face != Face::Text) self.image = [self symbolImage];  // even with NSNoImage it would lie under the text
+        if (_wished != Face::Text) {  // even with NSNoImage it would lie under the text
+            self.image = [self symbolImage];
+            [self setFace:self.image ? _wished : Face::Text];
+        }
     }
     if (_face != Face::Icon) self.title = jl::ns(look.value);
     self.enabled = look.enabled;

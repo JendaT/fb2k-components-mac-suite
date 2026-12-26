@@ -68,7 +68,9 @@ std::vector<PaletteSection> palette(const std::vector<std::pair<Uuid, std::strin
         {"Volume", entries({Volume, Mute})},
         {"Track", {entry(std::move(text)), entry(Item(Art))}},
         {"Modes", entries({Order})},
-        {"Layout", {entry(Item(Space)), entry(std::move(wide)), entry(Item(Divider)), {.title = "New Row"}}},
+        {"Layout", {entry(Item(Space)), entry(std::move(wide)), entry(Item(Divider)),
+                    {.title = "New Row", .does = PaletteEntry::Does::AddRow}}},
+        {"Menus", {{.title = kPickCommand, .symbol = "command", .does = PaletteEntry::Does::PickCommand}}},
     };
     for (const auto& [id, name] : selectors) {
         if (id == Uuid::parse(kOrderSelector)) continue;
@@ -178,7 +180,9 @@ std::vector<Field> inspector(const ArrangementEditor& editor) {
         case ItemType::Selector:
         case ItemType::Command: {
             const bool isCommand = item.type == ItemType::Command;
-            add({.kind = Kind::Symbol, .label = "Symbol", .value = {.text = item.symbol}},
+            Item plain = item;
+            plain.symbol.clear();
+            add({.kind = Kind::Symbol, .label = "Symbol", .value = {.text = item.symbol}, .usual = lookOf(plain, {}).symbol},
                 [](Item& i, const FieldValue& v) { i.symbol = text::trim(v.text); });
             add({.kind = Kind::Text, .label = "Label", .value = {.text = isCommand ? item.label : item.name}},
                 [=](Item& i, const FieldValue& v) { (isCommand ? i.label : i.name) = text::trim(v.text); });
@@ -205,6 +209,24 @@ std::optional<std::size_t> emptyRow(const Arrangement& a) {
         if (std::ranges::all_of(a.rows[r].zones, [](const auto& zone) { return zone.empty(); })) return r;
     }
     return std::nullopt;
+}
+
+std::span<const char* const> symbols() {
+    static constexpr const char* kAll[] = {
+        "play.fill", "pause.fill", "stop.fill", "playpause.fill", "backward.end.fill", "forward.end.fill", "shuffle", "repeat",
+        "repeat.1", "infinity", "gobackward", "goforward", "arrow.clockwise", "arrow.uturn.backward", "speaker.wave.2.fill", "speaker.slash.fill",
+        "hifispeaker", "headphones", "airplayaudio", "slider.horizontal.3", "slider.vertical.3", "waveform", "music.note", "music.note.list",
+        "music.mic", "guitars", "pianokeys", "opticaldisc", "text.badge.plus", "list.bullet", "star", "heart",
+        "hand.thumbsup", "hand.thumbsdown", "bookmark", "flag", "plus", "minus", "checkmark", "xmark",
+        "pencil", "trash", "magnifyingglass", "info.circle", "folder", "doc", "doc.on.doc", "square.and.arrow.up",
+        "link", "tag", "photo", "gearshape", "command", "keyboard", "terminal", "clock",
+        "moon", "bolt", "eye", "globe", "power", "dice", "macwindow", "sidebar.left"};
+    return kAll;
+}
+
+std::string detailOf(const CommandEntry& entry) {
+    const std::string menu = entry.ref.context ? "Context menu" : "Main menu";
+    return entry.description.empty() ? menu : menu + ": " + entry.description;
 }
 
 std::string sharedNote(const Arrangement& a) {

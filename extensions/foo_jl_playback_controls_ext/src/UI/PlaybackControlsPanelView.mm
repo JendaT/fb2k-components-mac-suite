@@ -167,19 +167,21 @@ __weak PlaybackControlsPanelView *g_edited = nil;
 }
 
 - (void)placeItems {
-    const auto textSize = [&](const Item &item) -> jl::Size {
+    const auto measured = [&](const Item &item) -> Measure {
         const auto shown = std::ranges::find(_shown, item.id, [](const Shown &s) { return s.item.id; });
-        if (shown == _shown.end()) return {};
+        if (shown == _shown.end()) return measureOf(item);
         if (item.type == ItemType::Time) {
             jl::Size size = jl::size(shown->view.intrinsicContentSize);
             if (_overlay && ((NSTextField *)shown->view).stringValue.length == 0) size.w = kEmptyTime;  // else nobody could pick it
-            return size;
+            return measureOf(item, size);
         }
-        if ([shown->view isKindOfClass:NSButton.class]) return jl::size(((NSButton *)shown->view).attributedTitle.size);
-        return {};
+        if (![shown->view isKindOfClass:PlaybackControlsItemButton.class]) return measureOf(item);
+        PlaybackControlsItemButton *button = (PlaybackControlsItemButton *)shown->view;
+        Item now = item;
+        now.face = button.face;
+        return measureOf(now, jl::size(button.attributedTitle.size));
     };
-    Solved solved = solve(_model->arrangement(), [&](const Item &item) { return measureOf(item, textSize(item)); },
-                          jl::size(self.bounds.size), self.window.backingScaleFactor);
+    Solved solved = solve(_model->arrangement(), measured, jl::size(self.bounds.size), self.window.backingScaleFactor);
     for (Shown &shown : _shown) {
         const auto placed = std::ranges::find(solved.items, shown.item.id, &Placed::id);
         if (!shown.view) continue;
