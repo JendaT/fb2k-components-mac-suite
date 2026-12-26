@@ -174,6 +174,43 @@ void testWidths() {
     }
 }
 
+// A panel lower than the bar, with a neighbour on each side
+void testLowPanel() {
+    TEST_CONTEXT("a low panel");
+    const Panel p({300, 250});
+    p.view.frame = NSMakeRect(0, 100, 300, 50);
+    [p.view layoutSubtreeIfNeeded];
+    NSView *around = p.window.contentView;
+    const auto drawnRows = [&] {                                   // from the top; the neighbours are empty
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:300 pixelsHigh:250 bitsPerSample:8 samplesPerPixel:4
+                                                                          hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+        [around cacheDisplayInRect:around.bounds toBitmapImageRep:rep];
+        NSInteger first = -1, last = -1;
+        for (NSInteger y = 0; y < 250; y++) {
+            for (NSInteger x = 0; x < 300; x++) {
+                NSUInteger pixel[5];
+                [rep getPixel:pixel atX:x y:y];
+                if (pixel[3] == 0) continue;
+                if (first < 0) first = y;
+                last = y;
+                break;
+            }
+        }
+        return std::to_string(first) + " to " + std::to_string(last);
+    };
+    const auto check = [&](const char *what) {
+        CHECK_TRUE(p.view.footerHeight > 50, what);
+        CHECK_STR_EQ(jl::ns(drawnRows()), @"100 to 149", what);
+        NSButton *close = p.part<NSButton>(@"_close");
+        const NSPoint middle = [close convertPoint:NSMakePoint(NSMidX(close.bounds), NSMidY(close.bounds)) toView:around];
+        CHECK_TRUE([around hitTest:middle] == close, what);        // "Cancel" may be out of reach; this does the same
+    };
+    p.view.footer.searching("Searching Cover Art Archive, TIDAL, iTunes, Deezer");
+    check("a search");
+    p.show(10);
+    check("results");
+}
+
 void testScrolling() {
     TEST_CONTEXT("scrolling");
     const Panel p;
@@ -230,7 +267,7 @@ int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
-        void (*const tests[])() = {testButtons, testWidths, testScrolling, testKeyboard};
+        void (*const tests[])() = {testButtons, testWidths, testLowPanel, testScrolling, testKeyboard};
         for (const auto test : tests) @autoreleasepool { test(); }
     }
     return test_summary("ResultsBarTests");

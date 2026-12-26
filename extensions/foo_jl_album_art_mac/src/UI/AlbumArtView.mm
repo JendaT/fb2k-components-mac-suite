@@ -145,6 +145,7 @@ void ArtViewClient::footerChanged() { [view layoutParts]; }
 
 - (void)commonInit {
     self.wantsLayer = YES;
+    self.clipsToBounds = YES;                                      // the bar can be higher than the panel
     self.layer.backgroundColor = [[NSColor clearColor] CGColor];
     _client.view = self;
     _model = std::make_unique<ArtViewModel>(jl::makeExecutor(), jl::makeTextMeasurer(), _client);
@@ -250,7 +251,7 @@ void ArtViewClient::footerChanged() { [view layoutParts]; }
 - (void)drawArt:(NSRect)dirtyRect {
     if (!_inShellSlot) {
         [NSColor.controlBackgroundColor setFill];
-        NSRectFill(dirtyRect);
+        NSRectFill(NSIntersectionRect(dirtyRect, self.bounds));
     }
 
     const jl::Rect place = _model->artPlace();

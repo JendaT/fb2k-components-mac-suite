@@ -136,6 +136,7 @@ using namespace jl::album_art;
 - (instancetype)initWithFrame:(NSRect)frame {
     self = [super initWithFrame:frame];
     if (!self) return nil;
+    self.clipsToBounds = YES;
     self.accessibilityElement = YES;
     self.accessibilityRole = NSAccessibilityGroupRole;
     self.accessibilityLabel = @"Cover Search";
