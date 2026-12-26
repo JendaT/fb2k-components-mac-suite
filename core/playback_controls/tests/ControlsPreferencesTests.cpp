@@ -87,6 +87,25 @@ TEST(theSwitches) {
     CHECK(!panel->customizesByHolding());
 }
 
+TEST(theColourOfTheSliders) {
+    fakes::ModelSetup s;
+    const auto panel = s.panel();
+    const SettingRow colour = sliderColourRow(), own = sliderOwnColourRow();
+    CHECK(panel->sliderFill().colour == SliderColour::Accent && !own.visible(*s.settings));
+    CHECK(changeSetting(colour, *s.settings, 1));
+    CHECK(panel->sliderFill().colour == SliderColour::Grey && !own.visible(*s.settings));
+    CHECK(changeSetting(colour, *s.settings, 2));
+    CHECK(panel->sliderFill().colour == SliderColour::Own && own.visible(*s.settings));
+    CHECK_EQ(panel->sliderFill().own, kFirstOwnColour);
+    CHECK_EQ(settingValue(own, *s.settings), double{kFirstOwnColour});
+    CHECK(changeSetting(own, *s.settings, 0xFF123456));
+    CHECK_EQ(panel->sliderFill().own, 0xFF123456u);
+    s.settings->setInt(kSliderColour, 7);                      // of a newer version
+    s.settings->setInt(kSliderOwnColour, 0x00123456);
+    CHECK(panel->sliderFill().colour == SliderColour::Accent);
+    CHECK_EQ(panel->sliderFill().own, 0xFF123456u);            // never see-through
+}
+
 TEST(theWidthOfThePreview) {
     CHECK_EQ(previewWidth(0), 180.0);
     CHECK_EQ(previewWidth(2000), 900.0);

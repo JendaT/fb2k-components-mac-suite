@@ -34,6 +34,14 @@ struct PanelShared {
 
 constexpr const char* kHoldToCustomize = "foo_jl_playback_controls.hold_to_customize";   // bools, on by default
 constexpr const char* kVolumeScroll = "foo_jl_playback_controls.volume_scroll";
+constexpr const char* kSliderColour = "foo_jl_playback_controls.slider_colour";          // a SliderColour
+constexpr const char* kSliderOwnColour = "foo_jl_playback_controls.slider_own_colour";   // ARGB in Display P3
+
+// Of the part left of the knob, of the volume and the position in all panels.
+enum class SliderColour { Accent, Grey, Own };
+constexpr std::uint32_t kFirstOwnColour = 0xFFFFB000;          // the visualisers' amber
+struct SliderFill { SliderColour colour = SliderColour::Accent; std::uint32_t own = kFirstOwnColour; };
+SliderFill sliderFill(SettingsStore& settings);
 
 // An entry of a menu that the model makes. It has the item itself, as the arrangement may change while the menu is open.
 struct MenuChoice {
@@ -86,6 +94,7 @@ public:
     ArrangementMenu contextMenu() const;
     bool customizesByHolding() const;                          // the mouse on an empty spot
     bool turnsByWheel() const { return settings_->getBool(kVolumeScroll, true); }   // the volume, over its control
+    SliderFill sliderFill() const { return playback_controls::sliderFill(*settings_); }
     void useArrangement(const std::string& id);
     std::string nameForNew() const;                            // to suggest for saveAsNew
     Status saveAsNew(const std::string& name);                 // a copy of what it shows, which the panel uses from then on

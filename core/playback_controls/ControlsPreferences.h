@@ -24,6 +24,8 @@ constexpr int kDelete = 0;                                     // its button tha
 Prompt failedPrompt(const char* what, const Error& error);
 
 std::vector<SettingRow> behaviourRows();                       // switches
+SettingRow sliderColourRow();                                  // a choice
+SettingRow sliderOwnColourRow();                               // visible for SliderColour::Own
 
 constexpr double kLeastPreview = 180, kMostPreview = 900;      // width
 constexpr double kPreviewMarks[] = {304, 320};                 // JL Shell's column and its player bar

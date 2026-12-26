@@ -387,6 +387,28 @@ static void run(void (*check)(ModelSetup &s)) {
     CHECK(!g_last && !PlaybackControlsPanelView.edited, "it goes");
 }
 
+static void checkSliderColour(ModelSetup &s) {
+    g_context = "slider colour";
+    Panel panel(s);
+    Page page(s);
+    [panel.view layoutSubtreeIfNeeded];
+    std::vector<NSSlider *> sliders;
+    collect<NSSlider>(panel.view, sliders);
+    CHECK(!sliders.empty() && !sliders[0].trackFillColor, "the system's accent at first");
+    NSColorWell *well = page.all<NSColorWell>().at(0);
+    CHECK(well.hidden, "no colour to choose");
+    page.choose(@"Color of the sliders", @"Grey");
+    CHECK([sliders[0].trackFillColor isEqual:NSColor.secondaryLabelColor], "a live panel follows");
+    page.choose(@"Color of the sliders", @"Own color");
+    CHECK(!well.hidden && [sliders[0].trackFillColor isEqual:well.color], "the well has what shows");
+    NSColor *green = [NSColor colorWithDisplayP3Red:0 green:1 blue:0 alpha:1];
+    well.color = green;
+    [NSApp sendAction:well.action to:well.target from:well];
+    CHECK([sliders[0].trackFillColor isEqual:green], "and one picked there reaches the panel");
+    page.choose(@"Color of the sliders", @"System accent");
+    CHECK(well.hidden && !sliders[0].trackFillColor, "back");
+}
+
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -414,6 +436,7 @@ int main() {
         run(checkNames);
         run(checkSize);
         run(checkSwitches);
+        run(checkSliderColour);
     }
     TEST_MAIN_END();
 }

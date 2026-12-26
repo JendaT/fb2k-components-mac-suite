@@ -68,6 +68,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)initWithFrame:(NSRect)frame NS_UNAVAILABLE;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
 - (void)showVolume:(const jl::playback_controls::VolumeDisplay &)volume;
+@property (nonatomic, strong, nullable) NSColor *fillColor;  // left of the knob; nil for the system's accent
 @property (nonatomic) BOOL collapsed;
 @end
 

@@ -56,6 +56,17 @@ std::vector<SettingRow> behaviourRows() {
             toggle(kHoldToCustomize, "Hold the mouse on an empty spot to customize", "Never on a control, and not in JL Shell's bar.")};
 }
 
+SettingRow sliderColourRow() {
+    return {.kind = SettingRow::Kind::Choice, .id = kSliderColour, .label = "Color of the sliders", .key = kSliderColour,
+            .choices = {{0, "System accent"}, {1, "Grey"}, {2, "Own color"}}};
+}
+
+SettingRow sliderOwnColourRow() {
+    return {.kind = SettingRow::Kind::Colour, .id = kSliderOwnColour, .label = "Own color of the sliders", .key = kSliderOwnColour,
+            .fallback = kFirstOwnColour, .high = 0xFFFFFFFF,
+            .visible = [](SettingsStore& store) { return sliderFill(store).colour == SliderColour::Own; }};
+}
+
 double previewWidth(double slider) {
     constexpr double kHolds = 5;
     double width = std::clamp(std::round(slider), kLeastPreview, kMostPreview), distance = kHolds;

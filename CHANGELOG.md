@@ -1057,6 +1057,7 @@ Also contains 1.1.0 and 1.0.2, which were not released on their own.
 - **Menu commands**: any main menu or context menu command as a button, with a symbol you choose.
 - **Arrangements**: saved under names and chosen per panel, six built in; `instance_id=` in the layout line gives a panel its own.
 - **Preferences page**: arrangements with a live preview, which panel uses which, volume scrolling and holding to customize on or off.
+- **Slider color**: the system's accent, grey or your own, for the volume and seek sliders. Idea by Scannou (#67).
 - **Volume by scrolling**: the wheel or two fingers over the volume control, in foobar2000's own step.
 - **JL Shell**: the player bar can be customized too, from JL Shell's menu (needs a JL Shell newer than 0.2.2).
 
@@ -1064,7 +1065,7 @@ Also contains 1.1.0 and 1.0.2, which were not released on their own.
 - **Your button order**: taken over from 0.2.0 as "My Controls"; the old settings stay.
 - **Edit Layout and Display Mode**: replaced by Customize Controls and the arrangements Classic and Compact.
 - **Little room**: controls that don't fit move into a "..." menu instead of being cut off.
-- **Volume slider**: goes from -60 to 0 dB with silence at the left end; Option slows it down.
+- **Volume slider**: follows how loud things sound (the middle is -18 dB, a quarter -36 dB), with silence at the left end; Option slows it down. The curve is by Scannou (#67).
 - **Slow tracks**: show "Opening..." until they play.
 
 #### Fixed

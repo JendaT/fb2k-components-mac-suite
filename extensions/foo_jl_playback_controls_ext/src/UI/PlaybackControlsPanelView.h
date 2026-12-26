@@ -19,6 +19,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // One is no longer edited. Another may be right after it.
 extern NSNotificationName const PlaybackControlsEditingEndedNotification;
+// The page has changed the colour of the sliders
+extern NSNotificationName const PlaybackControlsSliderFillNotification;
 
 @interface PlaybackControlsPanelView : NSView
 

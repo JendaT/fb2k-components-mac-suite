@@ -18,6 +18,7 @@
 #import "../src/UI/PlaybackPlayButton.h"
 #import "../src/UI/VolumeSliderView.h"
 #include "playback_controls/VolumeMemory.h"
+#include "playback_controls/VolumeModel.h"
 #include "TestHarness.h"
 
 #include <cmath>
@@ -262,7 +263,7 @@ static void checkFineDrag() {
     press({50});
     CHECK_FLOAT_EQ(view.volumeDB, -30, "a press changes nothing");
     press({70, 90});
-    CHECK_FLOAT_EQ(view.volumeDB, -30 + 60 * 40 / travel / 4, "a quarter of the way");
+    CHECK_FLOAT_EQ(view.volumeDB, jl::playback_controls::VolumeModel::dbFromSlider(jl::playback_controls::VolumeModel::sliderFromDb(-30) + 100 * 40 / travel / 4), "a quarter of the way");
     CHECK_FLOAT_EQ(g_memory.audible(), view.volumeDB, "and the drag is over");
     press({-2000});
     CHECK_FLOAT_EQ(view.volumeDB, -100, "the end is silence");

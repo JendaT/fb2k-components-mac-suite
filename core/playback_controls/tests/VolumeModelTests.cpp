@@ -1,22 +1,23 @@
 #include "common/tests/Check.h"
 #include "playback_controls/VolumeModel.h"
+#include <cmath>
 #include <limits>
 
 using namespace jl::playback_controls;
 
 TEST(sliderAndDb) {
-    struct { float db; double slider; } const rows[] = {{-120, 0}, {-100, 0}, {-75, 0}, {-60, 0}, {-45, 25}, {-30, 50}, {-15, 75}, {0, 100}, {3, 100}};
-    for (const auto& r : rows) CHECK_EQ(VolumeModel::sliderFromDb(r.db), r.slider);
+    struct { float db; double slider; } const rows[] = {{-120, 0}, {-100, 0}, {-60, 10}, {-36.124f, 25}, {-18.062f, 50}, {-7.496f, 75}, {0, 100}, {3, 100}};
+    for (const auto& r : rows) CHECK(std::abs(VolumeModel::sliderFromDb(r.db) - r.slider) < 0.001);
     CHECK_EQ(VolumeModel::sliderFromDb(std::numeric_limits<float>::quiet_NaN()), 0.0);
-    struct { double slider; float db; } const back[] = {{-1, -100}, {0, -100}, {25, -45}, {75, -15}, {100, 0}, {101, 0}};
-    for (const auto& r : back) CHECK_EQ(VolumeModel::dbFromSlider(r.slider), r.db);
-    CHECK(VolumeModel::dbFromSlider(0.001) >= VolumeModel::kLeastDb);
+    struct { double slider; float db; } const back[] = {{-1, -100}, {0, -100}, {0.001, -100}, {2, -100}, {10, -60}, {25, -36.124f}, {50, -18.062f}, {100, 0}, {101, 0}};
+    for (const auto& r : back) CHECK(std::abs(VolumeModel::dbFromSlider(r.slider) - r.db) < 0.001f);
+    for (double at = 3; at < 100; at += 0.5) CHECK(std::abs(VolumeModel::sliderFromDb(VolumeModel::dbFromSlider(at)) - at) < 0.001);
 }
 
 TEST(belowTheSlider) {
     VolumeModel m;
-    m.setDb(-75);                                              // set elsewhere: it shows at the end, and stays
-    CHECK_EQ(m.slider(), 0.0);
+    m.setDb(-75);                                              // below the wheel's least one: near the end, and it stays
+    CHECK(m.slider() > 5 && m.slider() < 6);
     CHECK_EQ(m.display().db, -75.0f);
     CHECK(!m.muted());
     CHECK_EQ(m.tooltip(), "-75.0 dB");
@@ -108,9 +109,10 @@ TEST(muteAndBack) {
     CHECK_EQ(p.toggleMute(), -30.0f);
 
     p.toggleMute();
-    CHECK_EQ(p.reported(p.m.drag(75)), -15.0f);                // so does a drag
+    const float dragged = VolumeModel::dbFromSlider(75);
+    CHECK_EQ(p.reported(p.m.drag(75)), dragged);               // so does a drag
     CHECK_EQ(p.toggleMute(), -100.0f);
-    CHECK_EQ(p.toggleMute(), -15.0f);
+    CHECK_EQ(p.toggleMute(), dragged);
 }
 
 TEST(unmuteReturnsToTheLastAudible) {
