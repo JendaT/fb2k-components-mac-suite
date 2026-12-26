@@ -91,7 +91,9 @@ private:
             out.heading = PaintHeading{.subgroup = (int64_t)*subgroup, .row = box, .left = list_.subgroupLeft(), .rule = true};
         } else {
             out.index = layout_.playlistIndexForRow(row);
-            if (out.index < 0) {
+            if (out.index < 0 && layout_.noteIndexForRow(row) >= 0) {
+                if (!(out.note = note(row, box, list_.columnsLeft() + 4))) return;
+            } else if (out.index < 0) {
                 if (!s_.diagnostics) return;
                 trouble(out, PaintRow::Trouble::Unmapped, unmappedRowText(layout_, row));
             } else {
@@ -166,7 +168,11 @@ private:
                 continue;
             }
             out.index = layout_.playlistIndexForRow(row);
-            if (out.index < 0) continue;
+            // Rows has no disc headings and no empty rows, so this is a note, right of the covers.
+            if (out.index < 0) {
+                if (!onlyCovers && (out.note = note(row, out.box, model.textLeft()))) plan_.rows.push_back(std::move(out));
+                continue;
+            }
             const RowDecorationLook look = fills(out);
             if (!onlyCovers) {
                 out.line = model.albumRule(row, isSelected(out.index));
@@ -268,6 +274,12 @@ private:
 
     bool isHeadingHovered(int64_t group) const {
         return links_.hover.place == BrowserLinks::kHeaderPlace && links_.hover.index == startOf(group);
+    }
+
+    std::optional<PaintNote> note(int64_t row, const Rect &box, double left) const {
+        const int64_t number = layout_.noteIndexForRow(row);
+        if (number < 0 || number >= (int64_t)s_.notes.size()) return {};
+        return notePaint(s_.notes[(size_t)number], box, left, s_.displaySize);
     }
 
     void trouble(PaintRow &row, PaintRow::Trouble what, std::string text) const {

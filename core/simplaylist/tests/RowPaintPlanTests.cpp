@@ -9,6 +9,7 @@
 
 #include "FakePaintSource.h"
 #include "simplaylist/GridViewModel.h"
+#include "simplaylist/TextPlaces.h"
 
 using namespace fake_list;
 using BrowserLinks::kArtistLinePlace;
@@ -366,6 +367,50 @@ void testGridMore() {
     CHECK(plan.dropMark && !plan.focus, "a drop before the first");
 }
 
+const PaintRow *noteRow(const RowPaintPlan &plan, const std::string &words) {
+    for (const PaintRow &row : plan.rows) {
+        if (row.note && row.note->words == words) return &row;
+    }
+    return nullptr;
+}
+
+void testNotes() {
+    g_context = "notes";
+    Scene scene;
+    const std::vector<ShownNote> notes = {{.id = 1, .words = "one", .style = "quiet", .at = 1},
+                                          {.id = 2, .words = "two", .style = "sticky", .at = 3},
+                                          {.id = 3, .words = "end", .style = "plain", .at = 10, .lost = true}};
+    scene.state.notes = notes;
+    scene.state.metrics.gutter = 16;
+    scene.state.diagnostics = true;
+    scene.view.layout.setNotes({{1, false, 10}, {3, false, 74}, {10, false, 10}});
+    RowPaintPlan plan = scene.plan({0, 0, 400, 400});
+    const PaintRow *row = noteRow(plan, "one");
+    CHECK(row && row->index == -1 && row->box == scene.view.rowBox(scene.view.layout.rowForNote(0)), "in its own row");
+    CHECK(row && row->texts.empty() && row->trouble == PaintRow::Trouble::None && !row->heading && !row->selection, "and nothing else there");
+    CHECK(row && row->note->left == 80 && row->note->row == row->box, "right of the covers and the gutter");
+    CHECK(noteRow(plan, "two") && noteRow(plan, "two")->note->sticky && noteRow(plan, "end") && !noteRow(plan, "end")->note->mark.empty(), "each");
+    CHECK(rowOf(plan, 1) && rowOf(plan, 9), "beside the tracks");
+    CHECK(scene.asked == "0 1 2 3 4 5 6 7 8 9", "nothing is asked for them");
+    CHECK(!noteRow(scene.plan({0, 0, 60, 400}), "one"), "a draw of the group column has none");
+    scene.view.selected.add({0, 10});
+    CHECK(!noteRow(scene.plan({0, 0, 400, 400}), "one")->selection, "nor are they selected");
+
+    scene.state.style = scene.view.displayStyle = kDisplayStyleRows;
+    scene.state.metrics.groupWidth = scene.state.metrics.gutter = 0;
+    plan = scene.plan({0, 0, 400, 400});
+    row = noteRow(plan, "one");
+    CHECK(row && row->note->left == rowsModel(scene.view.layout, scene.state).textLeft() && row->note->left > 40 && row->box == scene.view.rowBox(scene.view.layout.rowForNote(0)), "Rows: right of the covers");
+    CHECK(noteRow(plan, "two") && noteRow(plan, "end"), "all of them");
+    CHECK(!noteRow(scene.plan({0, 0, 40, 400}), "one"), "a draw of the covers alone has none");
+
+    scene.state.style = scene.view.displayStyle = kDisplayStyleList;
+    scene.view.flat(0);
+    CHECK(noteRow(scene.plan(), "one") && !scene.plan().noTracks, "an emptied list shows its notes");
+    scene.view.layout.setNotes({});
+    CHECK(scene.plan().noTracks, "and says it's empty without them");
+}
+
 }  // namespace
 
 int main() {
@@ -381,5 +426,6 @@ int main() {
     testListTexts();
     testRowsMore();
     testGridMore();
+    testNotes();
     TEST_MAIN_END();
 }

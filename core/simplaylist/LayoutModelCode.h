@@ -299,6 +299,17 @@ bool LayoutModel::hasSubgroupAtPlaylistIndex(int64_t index) const {
     return at < m_subgroupStarts.size() && read(m_subgroupStarts, (int64_t)at) == index;
 }
 
+int64_t LayoutModel::albumStart(int64_t index) const {
+    if (m_groupStarts.empty() || index < 0 || index >= itemCount) return -1;
+    const int64_t group = groupIndexForRow(rowForPlaylistIndex(index));
+    return isGroupDetected(group) ? read(m_groupStarts, group) : -1;
+}
+
+bool LayoutModel::hasHeader(int64_t index) const {
+    if (index < 0 || index >= itemCount) return false;
+    return albumStart(index) == index || hasSubgroupAtPlaylistIndex(index);
+}
+
 bool LayoutModel::baseIsRowSubgroupHeader(int64_t row) const {
     return row >= 0 && subgroupRowAt(row, {0, m_subgroupRows.size()});
 }

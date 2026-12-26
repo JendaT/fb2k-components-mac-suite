@@ -570,6 +570,21 @@ static void testNotes(void) {
     CHECK_EQ(m.playlistIndexForRow(m.rowForNote(1) + 1), 9, "and by the place asked for, now that it exists");
 }
 
+static void testAlbumStart(void) {
+    g_context = "album start";
+    LayoutModel m = buildModel({8, {0, 5}, {0, 3}, {}, 0, 22, 28});
+    m.detectedGroups = {0, 2};
+    m.setNotes({{5, false, 20}, {5, true, 74}});
+    CHECK(m.albumStart(0) == 0 && m.albumStart(4) == 0 && m.albumStart(7) == 5, "the album's first track");
+    CHECK(m.albumStart(8) == -1 && m.albumStart(-1) == -1, "none past the end");
+    CHECK(m.hasHeader(0) && m.hasHeader(3) && m.hasHeader(5), "an album's and a disc's first track");
+    CHECK(!m.hasHeader(1) && !m.hasHeader(6) && !m.hasHeader(8) && !m.hasHeader(-1), "no other has a header");
+    m.detectedGroups = {0, 1};
+    CHECK(m.albumStart(5) == -1 && !m.hasHeader(5), "an estimated album isn't known");
+    const LayoutModel flat = buildModel({3, {}, {}, {}, 0, 22, 28});
+    CHECK(flat.albumStart(0) == -1 && !flat.hasHeader(0), "no groups");
+}
+
 int main(void) {
     {
 
@@ -710,6 +725,7 @@ int main(void) {
     }
 
     testNotes();
+    testAlbumStart();
 
     TEST_MAIN_END();
 

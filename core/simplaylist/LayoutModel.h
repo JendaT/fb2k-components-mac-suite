@@ -98,6 +98,10 @@ public:
     bool isRowSubgroupHeader(int64_t row) const;
     std::optional<size_t> subgroupAtRow(int64_t row) const;  // which subgroup's header is on this row
     int64_t rowForSubgroupAtPlaylistIndex(int64_t index) const;
+    // A track's album: its first track, -1 without groups, past the end and in an estimated one. And whether the track has an
+    // album or disc header above it.
+    int64_t albumStart(int64_t index) const;
+    bool hasHeader(int64_t index) const;
 
     // --- Detected groups ---
     bool isGroupDetected(int64_t group) const;
