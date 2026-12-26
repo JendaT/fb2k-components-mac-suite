@@ -11,11 +11,13 @@
 #include "simplaylist/fb2k/ColumnProviders.h"
 #include "simplaylist/fb2k/SDKGuard.h"
 
-columns::Store &columnStore() {
-    static columns::Store store({simplaylist_config::configIO(), [] { return columns::providedColumns(simplaylist::runGuarded); },
-                                 simplaylist::runGuarded, [] { return jl::Uuid::random().text(true); }});
-    return store;
+columns::Store &simplaylist::columnStore() {
+    static auto *const store = new columns::Store({simplaylist_config::configIO(), [] { return columns::providedColumns(simplaylist::runGuarded); },
+                                                   simplaylist::runGuarded, [] { return jl::Uuid::random().text(true); }});
+    return *store;
 }
+
+using simplaylist::columnStore;
 
 @implementation ColumnDefinition (Store)
 

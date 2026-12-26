@@ -115,6 +115,10 @@ double readGroupColumnWidth(SettingsStore &store) {
     return (double)readInt(store, kGroupColumnWidth, kDefaultGroupColumnWidth);
 }
 
+void storeGroupColumnWidth(SettingsStore &store, double width) {
+    writeInt(store, kGroupColumnWidth, (int64_t)width);
+}
+
 void storeAlbumArtSize(SettingsStore &store, int64_t size, double baseColumnWidth) {
     writeInt(store, kAlbumArtSize, size);
     const double width = groupColumnWidthFittingArt(baseColumnWidth, (double)size);

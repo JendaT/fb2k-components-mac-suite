@@ -46,12 +46,10 @@
 #if SIMPLAYLIST_PROBE
 
 #import "OpenPathProbe.h"
+#import "PanelProbe.h"
+#import "../UI/AlbumArtPlaceholder.h"
+#import "../UI/SimPlaylistTagField.h"
 
-#import "../UI/SimPlaylistController.h"
-#import "../UI/SimPlaylistController+HeaderSort.h"
-#import "../UI/SimPlaylistController+Binding.h"
-#import "../UI/SimPlaylistController+Find.h"
-#import "../UI/SimPlaylistController+Status.h"
 #import "../UI/SimPlaylistBehaviorPreferences.h"
 #import "../UI/SimPlaylistColumnsPage.h"
 #import "../UI/SimPlaylistCustomColumnsPreferences.h"
@@ -63,33 +61,23 @@
 #import "../UI/JLFileInfoController.h"
 #import "../UI/JLSearchStripView.h"
 #import "../UI/PreferencesMenu.h"
-#import "../UI/SimPlaylistController+Links.h"
 #import "../UI/SimPlaylistMenuSearch.h"
 #import "../UI/SimPlaylistPreferences.h"
 #import "../UI/SimPlaylistPrefsCards.h"
 #import "../UI/SimPlaylistPrefsPage.h"
-#import "../UI/SimPlaylistStatusPill.h"
 #import "../UI/SimPlaylistStatusPopover.h"
-#import "../UI/SimPlaylistTrackMenu.h"
-#import "../UI/SimPlaylistView.h"
-#import "../UI/SimPlaylistView+Edit.h"
-#import "../UI/SimPlaylistView+Links.h"
-#import "../UI/SimPlaylistViewHost.h"
-#import "../UI/SimPlaylistView+ListParts.h"
-#import "../UI/SimPlaylistView+Styles.h"
 #import "../UI/SimPlaylistWelcomeSheet.h"
 #import "../UI/IconGlyphs.h"
 #import "../../../../shared/UIStyles.h"
 #import "../Core/AlbumArtCache.h"
 #import "../Core/ColumnDefinition.h"
-#import "../Core/DecorationStore.h"
 #import "../Core/GroupPreset.h"
 #import "../Core/GroupPresetStore.h"
-#import "../Core/PlaylistCommands.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "PlaylistCallbacks.h"
 #include "simplaylist/BrowserLinks.h"
 #include "simplaylist/BrowsingPrefs.h"
+#include "simplaylist/ColumnMenu.h"
 #include "simplaylist/ColumnSort.h"
 #include "../Core/ConfigHelper.h"
 #include "simplaylist/DisplayStyle.h"
@@ -116,6 +104,7 @@
 #include "BackgroundLayoutBuilder.h"
 #include "../Core/ShutdownGate.h"
 #include "simplaylist/SimPlaylistSettings.h"
+#include "../../../../shared/mac/Bridge.h"
 #include "../Core/CoreNames.h"
 #include "DragNativePath.h"
 #include "simplaylist/fb2k/FileInfoReader.h"
@@ -287,14 +276,15 @@ struct DrawnArt {
     bool image;
 };
 std::vector<DrawnArt> g_drawnArt;  // what the draw under way has looked up
-__weak SimPlaylistView *g_artShownView = nil;
+__weak SimPlaylistPanelList *g_artShownView = nil;
+__weak SimPlaylistPanelList *g_drawing = nil;  // the list whose draw began last
 uint64_t g_artShownGeneration = 0;
 std::unordered_map<NSInteger, ArtRectShown> g_artShown;  // by group, in one panel's layout
 std::string g_profilePath;  // what the interlock checked
 std::string g_homePath;
 uint64_t g_drawCount = 0;
 uint64_t g_lastDrawNs = 0;
-__weak SimPlaylistController *g_controller = nil;  // the panel, from its first draw
+__weak SimPlaylistPanelController *g_controller = nil;  // the panel, from its first draw
 double g_loadAtPlanStart[3] = {};
 unsigned g_guardStops = 0;
 bool g_orderedFront = false;
@@ -1601,42 +1591,42 @@ DragPathList dragPathsToSample() {
 }
 
 // What the drag source the app builds a drag with (DragSourceBuilder.h) builds for these tracks, as one drag of them in
-// this order: the writers a drag start puts on its pasteboard, the entity list and the capture. So the read back takes the
+// this order: the writers a drag start puts on its pasteboard, the entity list and the tracks. So the read back takes the
 // promises the app makes, with the path and stats the builder pairs for each track, not a pairing of the sample's own. The
-// capture holds the playlists' own handles, made again from the tracks' locations, as the metadb keeps one a location: a
+// tracks are the playlists' own handles, made again from the tracks' locations, as the metadb keeps one a location: a
 // panel's commands capture only from the playlist on screen while it's the active one, and the sample takes tracks
 // from every playlist. On main, as a drag start: nothing here reads a file, as a mac-volume path is always promised, a
-// link track's local check stops at its link, and a remote one has no file. The capture's handles go with the source, on
+// link track's local check stops at its link, and a remote one has no file. The handles go with the drag, on
 // main. nil with no track.
-SimPlaylistDragSource *dragSourceOf(const std::vector<std::string> &paths, const std::vector<uint32_t> &subsongs) {
+SimPlaylistProbeDrag *dragSourceOf(const std::vector<std::string> &paths, const std::vector<uint32_t> &subsongs) {
     if (paths.empty()) return nil;
     simplaylist::SdkPlaylistHost host;
-    simplaylist::DragCapture capture;
-    capture.tracks = host.tracksFromLocations(paths, subsongs);
-    if (!capture.tracks || capture.tracks->count() == 0) return nil;
-    const size_t count = capture.tracks->count();
-    for (size_t i = 0; i < count; i++) capture.indices.push_back(i);
-    SimPlaylistDragCapture *box = [[SimPlaylistDragCapture alloc] initWithCapture:std::move(capture)];
-    // No playlist and no ref: the payload's, which the sample doesn't read. No console line.
-    return simplaylist::buildDragSource([NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, count)], box, -1, nil, true,
-                                        false);
+    const simplaylist::TrackListPtr tracks = host.tracksFromLocations(paths, subsongs);
+    if (!tracks || tracks->count() == 0) return nil;
+    // No playlist and no ref: the payload's, which the sample doesn't read.
+    simplaylist::PanelDragContent content;
+    content.tracks = simplaylist::handlesOf(*tracks);
+    for (size_t i = 0; i < tracks->count(); i++) content.positions.push_back(i);
+    content.positionsOfActive = true;
+    return [[SimPlaylistProbeDrag alloc] initWithContent:content];
 }
 
 // What readBackDragEntities found.
 struct DragEntitiesBack {
-    size_t captured = 0;     // the capture's tracks
+    size_t captured = 0;     // the drag's tracks
     size_t read = 0;         // locations read back
-    size_t same = 0;         // of those, the ones with the capture's location and subsong at their place
+    size_t same = 0;         // of those, the ones with the track's location and subsong at their place
     bool allLocal = false;   // the reader's allLocal
     const char *first = "none";  // the item: item_promise, item_url, pasteboard_item or none
 };
 
 // W10 (D219, K5): what a drag's one item carries as the JL entity list, read back as another component's drop reads it:
 // the item's kEntities value (the writer's own pasteboardPropertyListForType:, or the plain item's), on a pasteboard of its
-// own through jl_pb::readEntities, against the capture's tracks, place by place. The value goes onto a fresh item rather
+// own through jl_pb::readEntities, against the drag's tracks, place by place. The value goes onto a fresh item rather
 // than the drag's item being written, so no file URL is written and no promise read: nothing here reaches a file. On main.
-DragEntitiesBack readBackDragEntities(id<NSPasteboardWriting> firstItem, id capture) {
+DragEntitiesBack readBackDragEntities(SimPlaylistProbeDrag *drag) {
     DragEntitiesBack back;
+    id<NSPasteboardWriting> firstItem = drag.firstItem;
     id value = nil;
     if ([(NSObject *)firstItem isKindOfClass:[SimPlaylistDragItem class]]) {
         SimPlaylistDragItem *item = (SimPlaylistDragItem *)firstItem;
@@ -1647,13 +1637,10 @@ DragEntitiesBack readBackDragEntities(id<NSPasteboardWriting> firstItem, id capt
         value = [(NSPasteboardItem *)firstItem propertyListForType:jl_pb::kEntities];
     }
     std::vector<std::pair<std::string, uint32_t>> captured;
-    if ([capture isKindOfClass:[SimPlaylistDragCapture class]]) {
-        const simplaylist::DragCapture &held = [(SimPlaylistDragCapture *)capture capture];
-        if (held.tracks) {
-            const metadb_handle_list &handles = simplaylist::handlesOf(*held.tracks);
-            for (t_size i = 0; i < handles.get_count(); i++) {
-                captured.emplace_back(handles[i]->get_path(), handles[i]->get_subsong_index());
-            }
+    if (drag) {
+        const metadb_handle_list &handles = drag.tracks;
+        for (t_size i = 0; i < handles.get_count(); i++) {
+            captured.emplace_back(handles[i]->get_path(), handles[i]->get_subsong_index());
         }
     }
     back.captured = captured.size();
@@ -1680,16 +1667,10 @@ DragEntitiesBack readBackDragEntities(id<NSPasteboardWriting> firstItem, id capt
 }
 
 // The smoke line for a drag source's entity list, read back in process (readBackDragEntities) from the drag's one item as
-// -[SimPlaylistView buildDragStart:] makes it. With no source, nothing captured.
-void noteDragEntities(const char *key, SimPlaylistDragSource *source) {
+// a panel makes it. With no drag, nothing captured.
+void noteDragEntities(const char *key, SimPlaylistProbeDrag *drag) {
     DragEntitiesBack back;
-    if (source) {
-        id<NSPasteboardWriting> first = [SimPlaylistDragItem firstItemForWriters:source.fileWriters
-                                                                    internalData:source.internalData
-                                                                   entitiesPlist:source.entitiesPlist
-                                                                           reads:source.reads];
-        back = readBackDragEntities(first, source.capture);
-    }
+    if (drag) back = readBackDragEntities(drag);
     note("smoke", "%s=%zu of %zu the same, in order, %zu read back, first %s, local %d", key, back.same, back.captured, back.read,
          back.first, back.allLocal ? 1 : 0);
 }
@@ -1698,7 +1679,7 @@ void noteDragEntities(const char *key, SimPlaylistDragSource *source) {
 // made from these locations alone, in no playlist; nothing is looked up for them.
 const char *const kDragRemoteLocations[] = {"tidal://track/3", "tidal://track/1", "tidal://track/2"};
 
-SimPlaylistDragSource *remoteDragSource() {
+SimPlaylistProbeDrag *remoteDragSource() {
     const std::vector<std::string> remote(std::begin(kDragRemoteLocations), std::end(kDragRemoteLocations));
     return dragSourceOf(remote, std::vector<uint32_t>(remote.size(), 0));
 }
@@ -1870,10 +1851,10 @@ void noteDragPaths(dispatch_block_t next) {
     DragPathList list;
     try {
         list = dragPathsToSample();
-        SimPlaylistDragSource *source = dragSourceOf(list.paths, list.subsongs);
-        list.sourceWriters = source ? source.fileWriters : @[];
+        SimPlaylistProbeDrag *drag = dragSourceOf(list.paths, list.subsongs);
+        list.sourceWriters = drag ? drag.source.fileWriters : @[];
         // The sample's drag and K5's scratch list, each read back as another component's drop reads its entities (W10).
-        noteDragEntities("drag_entities", source);
+        noteDragEntities("drag_entities", drag);
         noteDragEntities("drag_entities_remote", remoteDragSource());
     } catch (const std::exception &e) {
         note("smoke", "drag_paths_error=%s", e.what());
@@ -2353,7 +2334,7 @@ size_t resolvePlaylist(NSDictionary *fields, std::string *resolvedBy) {
 // -1: no saved position. -2: not known, as the panel hasn't drawn yet.
 void readSavedAnchor(size_t playlist, NSInteger *outIndex, double *outOffset) {
     *outIndex = -2;
-    SimPlaylistController *controller = g_controller;
+    SimPlaylistPanelController *controller = g_controller;
     if (!controller || playlist == SIZE_MAX) return;
     NSInteger index = -1;
     double offset = 0;
@@ -2838,7 +2819,7 @@ constexpr NSInteger kFlickStepMs = 16;
 constexpr NSInteger kFlickStepPoints = 400;
 
 // Below, with the bound steps' GUID helpers.
-size_t panelPlaylist(SimPlaylistController *panel);
+size_t panelPlaylist(SimPlaylistPanelController *panel);
 
 void endFlick(std::shared_ptr<TimedTrial> trial, const char *status, dispatch_block_t next) {
     const uint64_t endNs = nowNs();
@@ -2873,7 +2854,7 @@ void waitForFlickToSettle(std::shared_ptr<TimedTrial> trial, dispatch_block_t ne
 }
 
 void flickStep(std::shared_ptr<TimedTrial> trial, NSInteger stepsLeft, NSInteger stepMs, NSInteger points, dispatch_block_t next) {
-    SimPlaylistController *controller = g_controller;
+    SimPlaylistPanelController *controller = g_controller;
     if (stepsLeft == 0 || !controller) {
         SPL_MARK(flick_e);
         waitForFlickToSettle(trial, next);
@@ -2951,7 +2932,7 @@ bool sameGuidText(const std::string &a, const std::string &b) {
 }
 
 // Where the playlist the panel shows is now, by the GUID it reports: SIZE_MAX for no panel, none shown, or one gone.
-size_t panelPlaylist(SimPlaylistController *panel) {
+size_t panelPlaylist(SimPlaylistPanelController *panel) {
     if (!panel) return SIZE_MAX;
     NSString *current = [panel probePanelSummary][@"current"];
     return [current isKindOfClass:[NSString class]] ? playlistIndexOfGuidText(current.UTF8String ?: "") : SIZE_MAX;
@@ -3082,7 +3063,7 @@ size_t editsActiveWanted(const EditsTrial &trial) {
 // "# edits_bound", the bound variant's: what the panel showed after each step (step 0 before the first), and what was
 // active, by class (f10k the target, f50k the active one).
 void noteEditsBound(const EditsTrial &trial, int step) {
-    SimPlaylistController *controller = g_controller;
+    SimPlaylistPanelController *controller = g_controller;
     NSDictionary<NSString *, id> *summary = [controller probePanelSummary];
     const std::string current = [summary[@"current"] UTF8String] ?: "";
     auto manager = playlist_manager::get();
@@ -3202,7 +3183,7 @@ void finishPutBack(std::shared_ptr<EditsTrial> trial, dispatch_block_t next) {
         if (trial->focus != SIZE_MAX) playlist_manager::get()->playlist_set_focus_item(trial->timed.target, trial->focus);
         afterMs(kBetweenTrialsMs, ^{
             try {
-                SimPlaylistController *controller = g_controller;
+                SimPlaylistPanelController *controller = g_controller;
                 NSInteger top = -2;
                 double offset = 0;
                 [controller probeAnchorIndex:&top offset:&offset];
@@ -3548,7 +3529,7 @@ void returnStep(const ReturnRunPtr &run, NS_NOESCAPE dispatch_block_t step) {
     }
 }
 
-ReturnArt returnArtOfGroup(SimPlaylistController *controller, NSInteger group) {
+ReturnArt returnArtOfGroup(SimPlaylistPanelController *controller, NSInteger group) {
     BOOL held = NO;
     BOOL noArt = NO;
     [controller probeArtForGroup:group held:&held noArt:&noArt];
@@ -3564,8 +3545,8 @@ struct ReturnTally {
 };
 
 // Each art rect in view, by what the draws so far have painted there, against what memory has for its cover.
-ReturnTally tallyReturnRects(SimPlaylistController *controller) {
-    SimPlaylistView *view = controller.playlistView;
+ReturnTally tallyReturnRects(SimPlaylistPanelController *controller) {
+    SimPlaylistPanelList *view = controller.playlistView;
     const NSRect visible = view.visibleRect;
     __block ReturnTally tally;
     [view probeEachArtRectInView:^(NSInteger group, NSRect rect) {
@@ -3616,21 +3597,21 @@ void writeImagePng(CGImageRef image, const char *name, const char *tag, const st
     note(tag, "status=ok file=%s w=%zu h=%zu%s", name, width, height, tail.c_str());
 }
 
-void writeWindowPng(SimPlaylistController *controller, const char *name, const char *tag) {
+void writeWindowPng(SimPlaylistPanelController *controller, const char *name, const char *tag) {
     CGImageRef image = captureWindowImage(controller.playlistView.window, tag);
     if (!image) return;
     writeImagePng(image, name, tag);
     CGImageRelease(image);
 }
 
-void writeReturnWindowPng(SimPlaylistController *controller, NSUInteger index) {
+void writeReturnWindowPng(SimPlaylistPanelController *controller, NSUInteger index) {
     char name[64];
     snprintf(name, sizeof(name), "return-%lu.png", (unsigned long)index);
     writeWindowPng(controller, name, "return_png");
 }
 
 void endReturn(const ReturnRunPtr &run, const char *status) {
-    SimPlaylistController *controller = g_controller;
+    SimPlaylistPanelController *controller = g_controller;
     const ReturnTally tally = controller ? tallyReturnRects(controller) : ReturnTally();
     SPL_MARK(ret_e, tally.rects, tally.covers, tally.stale + tally.unanswered);
     const uint64_t endNs = nowNs();
@@ -3666,7 +3647,7 @@ void returnWaitAtBack(ReturnRunPtr run) {
 }
 
 void returnGoBack(ReturnRunPtr run) {
-    SimPlaylistController *controller = g_controller;
+    SimPlaylistPanelController *controller = g_controller;
     if (!controller) {
         endReturn(run, "timeout");
         return;
@@ -3707,12 +3688,12 @@ void returnWaitAway(ReturnRunPtr run) {
 
 void returnLeaveR(ReturnRunPtr run) {
     returnStep(run, ^{
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         if (!controller) {
             endReturn(run, "timeout");
             return;
         }
-        SimPlaylistView *view = controller.playlistView;
+        SimPlaylistPanelList *view = controller.playlistView;
         const NSRect visible = view.visibleRect;
         [view probeEachArtRectInView:^(NSInteger group, NSRect rect) {
             if (NSIsEmptyRect(NSIntersectionRect(rect, visible))) return;
@@ -3753,14 +3734,14 @@ void runReturnTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t next)
         run->trial.spec = spec;
         run->next = next;
         returnStep(run, ^{
-            SimPlaylistController *controller = g_controller;
+            SimPlaylistPanelController *controller = g_controller;
             run->trial.target = playlist_manager::get()->get_active_playlist();
             if (!controller || run->trial.target == SIZE_MAX) {
                 note("trial_error", "index=%lu reason=nothing_to_scroll", (unsigned long)index);
                 next();
                 return;
             }
-            SimPlaylistView *view = controller.playlistView;
+            SimPlaylistPanelList *view = controller.playlistView;
             const double startY = [controller probeScrollY];
             const double screen = NSHeight(view.visibleRect);
             run->places = returnPlaces(startY, screen, NSHeight(view.bounds));
@@ -3870,7 +3851,7 @@ void runFixturesTrial(NSUInteger index, NSDictionary *spec, dispatch_block_t nex
 
 // --- Trial kind "shots": the reference set, drawn offscreen. ---
 //
-// One shot panel, a real SimPlaylistController in a private window that is never shown, at a fixed
+// One shot panel, a real SimPlaylistPanelController in a private window that is never shown, at a fixed
 // size and rendered at 2x with cacheDisplayInRect:, whatever the display. See
 // docs/OPEN_PATH_PROBE.md, "Reference shots".
 //
@@ -3920,7 +3901,7 @@ struct ShotDrawNote {
     std::vector<PixelRect> rects;
 };
 ShotDrawNote g_shotDraw;
-__unsafe_unretained SimPlaylistView *g_shotView = nil;  // cleared before the panel goes
+__unsafe_unretained SimPlaylistPanelList *g_shotView = nil;  // cleared before the panel goes
 unsigned g_perturbations = 0;  // h_metadb, the item marks and b_edits (W4): one a flush for each kind it carries
 
 // Never freed: a background save can still write while static destructors run at exit.
@@ -3935,7 +3916,7 @@ struct ShotsRun {
     NSUInteger nextShot = 0;
     NSString *directory = nil;
     NSWindow *window = nil;
-    SimPlaylistController *controller = nil;
+    SimPlaylistPanelController *controller = nil;
     NSDictionary *baseSettings = nil;
     NSDictionary *settings = nil;  // what's in the overlay now
     NSString *appearance = nil;
@@ -4047,7 +4028,7 @@ void finishShot(ShotsRunPtr run, ShotPtr shot, const char *status, bool written 
     if (strcmp(status, "ok") != 0) run->failed++;
     if (written) run->written++;
 
-    SimPlaylistView *view = run->controller.playlistView;
+    SimPlaylistPanelList *view = run->controller.playlistView;
     auto manager = playlist_manager::get();
     const NSInteger groups = [view probeGroupCount];
     const NSInteger subgroups = [view probeSubgroupCount];
@@ -4259,7 +4240,7 @@ bool applyShotState(const ShotsRunPtr &run, const ShotPtr &shot) {
     id gridOpen = shot->spec[@"grid_open"];
     if (gridOpen) {
         const size_t item = shotItem(*shot, gridOpen, items, &ok);
-        SimPlaylistView *view = run->controller.playlistView;
+        SimPlaylistPanelList *view = run->controller.playlistView;
         if (!ok || [view probeGridOpenStart] >= 0 || ![view probeGridToggleGroupAt:(NSInteger)item]) {
             finishShot(run, shot, "bad_grid_open");
             return false;
@@ -4293,7 +4274,7 @@ bool applyShotState(const ShotsRunPtr &run, const ShotPtr &shot) {
 }
 
 void shotStepPosition(ShotsRunPtr run, ShotPtr shot) {
-    SimPlaylistController *controller = run->controller;
+    SimPlaylistPanelController *controller = run->controller;
     NSString *position = stringField(shot->spec, @"position");
     if ([position isEqualToString:@"top"]) {
         [controller probeScrollToTop];
@@ -4508,8 +4489,8 @@ void startShots(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
         return;
     }
 
-    NSArray<SimPlaylistController *> *realPanels = SimPlaylistCallbackManager_probeControllers();
-    for (SimPlaylistController *panel in realPanels) [panel probeDetachFromHost];
+    NSArray<SimPlaylistPanelController *> *realPanels = SimPlaylistProbePanels();
+    for (SimPlaylistPanelController *panel in realPanels) [panel probeDetachFromHost];
     note("shots", "detached_panels=%lu", (unsigned long)realPanels.count);
 
     id base = spec[@"base_settings"];
@@ -4525,7 +4506,7 @@ void startShots(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     NSDictionary *params = [panelParams isKindOfClass:[NSDictionary class]] ? (NSDictionary *)panelParams : nil;
 
     const LayoutMark mark = markLayoutStart();
-    run->controller = [[SimPlaylistController alloc] initWithParameters:params];
+    run->controller = [[SimPlaylistPanelController alloc] initWithParameters:params];
     note("shots", "host_params=%s", [run->controller probeHostParams].UTF8String);
     readShotAnchors(run);
     createShotPanel(run);
@@ -4601,7 +4582,7 @@ constexpr NSInteger kPanelsHoldMaxS = 600;
 // rect passed in is a union. Clears nothing. Each cover drawn counts for the part of the view the view says it stands for
 // (-probeShownRectOfDrawnArt:): its rect in List; in Rows, where each of a group's track rows draws the cover, its cell
 // across the row's full height, so the group's rows join into one run of y as List's one rect is.
-void foldDrawnArt(SimPlaylistView *view, NSRect dirtyRect, std::unordered_map<NSInteger, ArtRectShown> &shownByGroup) {
+void foldDrawnArt(SimPlaylistPanelList *view, NSRect dirtyRect, std::unordered_map<NSInteger, ArtRectShown> &shownByGroup) {
     const NSRect visible = view.visibleRect;
     const NSRect *painted = nullptr;
     NSInteger paintedCount = 0;
@@ -4628,7 +4609,7 @@ void foldDrawnArt(SimPlaylistView *view, NSRect dirtyRect, std::unordered_map<NS
 }
 
 // From onDraw, before the draw's art is cleared.
-void notePanelDraw(SimPlaylistView *view, NSRect dirtyRect) {
+void notePanelDraw(SimPlaylistPanelList *view, NSRect dirtyRect) {
     if (!g_panelsWatch || g_panelsOffscreen) return;
     PanelViewState &state = g_panelViews[(__bridge const void *)view];
     state.draws++;
@@ -4640,13 +4621,13 @@ void notePanelDraw(SimPlaylistView *view, NSRect dirtyRect) {
     foldDrawnArt(view, dirtyRect, state.art);
 }
 
-uint64_t panelDraws(SimPlaylistView *view) {
+uint64_t panelDraws(SimPlaylistPanelList *view) {
     const auto found = g_panelViews.find((__bridge const void *)view);
     return found == g_panelViews.end() ? 0 : found->second.draws;
 }
 
 // Hidden, under a hidden view, or in no window: a tab not chosen may be any of these.
-bool panelHidden(SimPlaylistController *controller) {
+bool panelHidden(SimPlaylistPanelController *controller) {
     NSView *root = controller.view;  // a panel on the list has had its loadView
     return root.isHiddenOrHasHiddenAncestor || root.window == nil;
 }
@@ -4660,8 +4641,8 @@ struct PanelArt {
 };
 
 // Each cover in view, by what memory has for it, and for one that's held, whether the panel's draws left it on screen.
-PanelArt panelArtOf(SimPlaylistController *controller) {
-    SimPlaylistView *view = controller.playlistView;
+PanelArt panelArtOf(SimPlaylistPanelController *controller) {
+    SimPlaylistPanelList *view = controller.playlistView;
     const NSRect visible = view.visibleRect;
     const auto found = g_panelViews.find((__bridge const void *)view);
     const PanelViewState *state =
@@ -4773,7 +4754,7 @@ struct BoundRun {
     // and what it held then, before the focus change, for the step's line: its selected count (whether the host's
     // selection had reached it) and Properties' count. At select_bound the same two once B is first responder, before
     // its click; at edit_bound once A is, before its edit (W6f). "-" at every other step.
-    SimPlaylistController *focusAfterTurn = nil;
+    SimPlaylistPanelController *focusAfterTurn = nil;
     std::string preSel = "-";
     std::string preSelection = "-";
     // drag_bound and drag_bound_active (W5, K6): what the drag's archived payload, the internal data a reader in another
@@ -4870,7 +4851,7 @@ size_t panelOwnPlaylist(NSDictionary<NSString *, id> *summary) {
 }
 
 // The playlist indices of the rows in view, in order: List's and Rows' track rows, Grid's tiles and open tracks.
-std::vector<size_t> panelIndicesInView(SimPlaylistView *view) {
+std::vector<size_t> panelIndicesInView(SimPlaylistPanelList *view) {
     std::vector<size_t> indices;
     if (!view) return indices;
     NSInteger first = 0;
@@ -4905,13 +4886,11 @@ std::string panelRowsHash(const std::vector<size_t> &indices, size_t current) {
 // something in its pattern: not the queue column, nor Playing, whose empty pattern gives "" for every track) against the
 // column's pattern on the panel's own playlist at that index, as playlist_item_format_title formats it. textOkOf: "0" on any
 // cell not the same, "-" with no row in view, no such column, or no compared cell with any text, otherwise "1".
-std::string panelTextOk(SimPlaylistView *view, const std::vector<size_t> &indices, size_t own) {
-    if (!view || indices.empty() || !view.dataSource) return "-";
-    NSArray<ColumnDefinition *> *columns = view.columns;
+std::string panelTextOk(SimPlaylistPanelList *view, const std::vector<size_t> &indices, size_t own) {
+    if (!view || indices.empty() || !view.input) return "-";
     std::vector<std::pair<bool, std::string>> described;
-    described.reserve(columns.count);
-    for (ColumnDefinition *column in columns) {
-        described.emplace_back(column.kind == ColumnKindQueuePosition, column.pattern.UTF8String ?: "");
+    for (const simplaylist::columns::ColumnPtr &column : view.listColumns) {
+        described.emplace_back(column->kind() == simplaylist::columns::Kind::QueuePosition, column->pattern());
     }
     const std::vector<size_t> compared = textOkColumns(described);
     if (compared.empty()) return "-";
@@ -4923,15 +4902,15 @@ std::string panelTextOk(SimPlaylistView *view, const std::vector<size_t> &indice
     std::vector<TextOkCell> cells;
     cells.reserve(indices.size() * compared.size());
     for (size_t index : indices) {
-        NSArray<NSString *> *values = index < ownCount ? [view.dataSource playlistView:view columnValuesForIndex:(NSInteger)index]
-                                                       : nil;
+        const std::vector<std::string> values =
+            index < ownCount ? [view listTextsOf:(NSInteger)index].value_or(std::vector<std::string>{}) : std::vector<std::string>{};
         for (size_t k = 0; k < compared.size(); k++) {
             TextOkCell cell;
-            if (index >= ownCount || values.count <= compared[k]) {
+            if (index >= ownCount || values.size() <= compared[k]) {
                 cell.missing = true;
             } else {
-                cell.shown = values[compared[k]].UTF8String ?: "";
-                // Through NSString as the data source does, which gives "" for text that isn't UTF-8.
+                // Through NSString, which gives "" for text that isn't UTF-8.
+                cell.shown = ([NSString stringWithUTF8String:values[compared[k]].c_str()] ?: @"").UTF8String ?: "";
                 const std::string wanted = simplaylist::TitleFormatHelper::formatWithPlaylistContext(own, index, scripts[k]);
                 cell.wanted = ([NSString stringWithUTF8String:wanted.c_str()] ?: @"").UTF8String ?: "";
             }
@@ -4959,7 +4938,7 @@ std::string widthText(double width) {
 }
 
 // One panel's line, once its step has settled. window and capture are what was captured, empty if nothing was.
-void notePanel(const PanelsRun &run, const char *step, NSUInteger i, SimPlaylistController *controller, NSWindow *window,
+void notePanel(const PanelsRun &run, const char *step, NSUInteger i, SimPlaylistPanelController *controller, NSWindow *window,
                const RgbaImage &capture) {
     NSDictionary<NSString *, id> *summary = [controller probePanelSummary];
     // Before the render below, which draws the same covers from memory.
@@ -5008,7 +4987,7 @@ void notePanel(const PanelsRun &run, const char *step, NSUInteger i, SimPlaylist
         }
     }
 
-    SimPlaylistView *view = controller.playlistView;
+    SimPlaylistPanelList *view = controller.playlistView;
     const auto atStart = run.drawsAtStart.find((__bridge const void *)view);
     const uint64_t draws = panelDraws(view) - (atStart == run.drawsAtStart.end() ? 0 : atStart->second);
     // The display style the panel's view took (DisplayStyle.h), -1 with no view. header_hidden above follows it: Rows and
@@ -5056,16 +5035,16 @@ void panelsEnd(const PanelsRunPtr &run) {
 // What follows a step, after its "# panels_step" (and a bound step's "# bound_step"): the window's image, a "# panel" line
 // per panel, then the image as panels-<step>.png.
 void panelsRecordLines(PanelsRun &run, const char *step) {
-    NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+    NSArray<SimPlaylistPanelController *> *panels = SimPlaylistProbePanels();
     // The first visible panel's window, or failing that the first panel's that has one.
     NSWindow *window = nil;
-    for (SimPlaylistController *controller in panels) {
+    for (SimPlaylistPanelController *controller in panels) {
         if (!panelHidden(controller)) {
             window = controller.view.window;
             break;
         }
     }
-    for (SimPlaylistController *controller in panels) {
+    for (SimPlaylistPanelController *controller in panels) {
         if (window) break;
         window = controller.view.window;
     }
@@ -5100,7 +5079,7 @@ void panelsAfterSteps(PanelsRunPtr run) {
 
 // The records of a step, once it has settled or run out of time, and the next step, or the end.
 void panelsRecordStep(PanelsRunPtr run, const char *settle) {
-    NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+    NSArray<SimPlaylistPanelController *> *panels = SimPlaylistProbePanels();
     run->panels = MAX(run->panels, panels.count);
     const char *step = kPanelsSteps[run->step];
     note("panels_step", "step=%s settle=%s waited_ms=%llu panels=%lu", step, settle,
@@ -5138,13 +5117,13 @@ void panelsFinish(PanelsRunPtr run) {
 
 void panelsWaitForStep(PanelsRunPtr run) {
     try {
-        NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+        NSArray<SimPlaylistPanelController *> *panels = SimPlaylistProbePanels();
         PanelsStepProgress progress;
         progress.settingsStep = run->step != kPanelsResizeStep;
         progress.settingsApplied = g_settingsApplied.load(std::memory_order_relaxed) - run->settingsAppliedAtStart;
         progress.panels = panels.count;
         progress.artRedrawPending = g_artRedrawAwaitingDraw;
-        for (SimPlaylistController *controller in panels) {
+        for (SimPlaylistPanelController *controller in panels) {
             if (panelHidden(controller)) continue;
             if ([controller probeArtRedrawScheduled]) progress.artRedrawPending = true;
             progress.unanswered += (uint64_t)panelArtOf(controller).unanswered;
@@ -5176,7 +5155,7 @@ void panelsWaitForStep(PanelsRunPtr run) {
 
 // The resize step's panel: the first visible one the shell's parameters reached, else the first visible one, else the
 // first.
-NSUInteger panelsResizeTarget(NSArray<SimPlaylistController *> *panels) {
+NSUInteger panelsResizeTarget(NSArray<SimPlaylistPanelController *> *panels) {
     for (NSUInteger i = 0; i < panels.count; i++) {
         if (!panelHidden(panels[i]) && [[panels[i] probeHostParams] hasPrefix:@"shell=1 "]) return i;
     }
@@ -5188,12 +5167,12 @@ NSUInteger panelsResizeTarget(NSArray<SimPlaylistController *> *panels) {
 
 void panelsStartStep(PanelsRunPtr run) {
     try {
-        NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+        NSArray<SimPlaylistPanelController *> *panels = SimPlaylistProbePanels();
         run->stepStartNs = nowNs();
         run->settingsAppliedAtStart = g_settingsApplied.load(std::memory_order_relaxed);
         run->readySinceNs = 0;
         run->drawsAtStart.clear();
-        for (SimPlaylistController *controller in panels) {
+        for (SimPlaylistPanelController *controller in panels) {
             run->drawsAtStart[(__bridge const void *)controller.playlistView] = panelDraws(controller.playlistView);
         }
         if (run->step == kPanelsResizeStep) {
@@ -5241,7 +5220,7 @@ void panelsStartStep(PanelsRunPtr run) {
 }
 
 void startPanels(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
-    NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+    NSArray<SimPlaylistPanelController *> *panels = SimPlaylistProbePanels();
     if (panels.count == 0) {
         note("trial_error", "index=%lu reason=no_panels", (unsigned long)index);
         next();
@@ -5337,16 +5316,16 @@ constexpr NSInteger kBoundSelectLast = 4;  // B's rows 0-4
 const char *const kBoundScratchName = "spl bound S";
 
 // Defined with the list-operations trial below.
-NSEvent *listopsKeyEvent(SimPlaylistView *view, NSString *characters, unsigned short keyCode, NSEventModifierFlags flags);
-std::string listopsTrackPoint(SimPlaylistView *view, NSInteger playlistIndex, bool top, NSPoint *outInWindow);
-std::string dropAcross(SimPlaylistView *source, NSIndexSet *indices, SimPlaylistView *target, NSInteger before, const char **op);
+NSEvent *listopsKeyEvent(SimPlaylistPanelList *view, NSString *characters, unsigned short keyCode, NSEventModifierFlags flags);
+std::string listopsTrackPoint(SimPlaylistPanelList *view, NSInteger playlistIndex, bool top, NSPoint *outInWindow);
+std::string dropAcross(SimPlaylistPanelList *source, NSIndexSet *indices, SimPlaylistPanelList *target, NSInteger before, const char **op);
 // Defined with the search flow trial's links: a point in the window on a track's Artist or Album text, by the view's hit
 // test, which says where a link would be and not whether links are live. False with none on screen.
-bool linkTextPoint(SimPlaylistView *view, NSInteger playlistIndex, NSPoint *outInWindow);
+bool linkTextPoint(SimPlaylistPanelList *view, NSInteger playlistIndex, NSPoint *outInWindow);
 // And its look through the config overlay, the panels told: columns, header style, grouping, and List or Rows; -1 takes
 // it back.
 void linkTrialStyle(int rows);
-NSData *listopsInternalData(SimPlaylistDragStart *start);
+NSData *listopsInternalData(SimPlaylistProbeDrag *start);
 
 void boundWaitForStep(PanelsRunPtr run);
 
@@ -5357,7 +5336,7 @@ struct BoundPanels {
     long active = -1;  // the first visible panel with no GUID in its jl_bind
 };
 
-BoundPanels boundPanels(const PanelsRun &run, NSArray<SimPlaylistController *> *panels) {
+BoundPanels boundPanels(const PanelsRun &run, NSArray<SimPlaylistPanelController *> *panels) {
     BoundPanels out;
     long fifty = -1;
     for (NSUInteger i = 0; i < panels.count; i++) {
@@ -5407,7 +5386,7 @@ uint64_t orderHashFrom(size_t playlist, size_t first) {
     return orderHash(locations);
 }
 
-NSEvent *boundMouseEvent(BoundRun &bound, SimPlaylistView *view, NSEventType type, NSPoint inWindow, NSEventModifierFlags flags) {
+NSEvent *boundMouseEvent(BoundRun &bound, SimPlaylistPanelList *view, NSEventType type, NSPoint inWindow, NSEventModifierFlags flags) {
     return [NSEvent mouseEventWithType:type
                               location:inWindow
                          modifierFlags:flags
@@ -5420,7 +5399,7 @@ NSEvent *boundMouseEvent(BoundRun &bound, SimPlaylistView *view, NSEventType typ
 }
 
 // A click on a track's row through the view's own mouseDown: and mouseUp:, as the list-operations trial clicks.
-std::string boundClick(BoundRun &bound, SimPlaylistView *view, NSInteger playlistIndex, NSEventModifierFlags flags) {
+std::string boundClick(BoundRun &bound, SimPlaylistPanelList *view, NSInteger playlistIndex, NSEventModifierFlags flags) {
     NSPoint inWindow = NSZeroPoint;
     const std::string why = listopsTrackPoint(view, playlistIndex, false, &inWindow);
     if (!why.empty()) return why;
@@ -5430,7 +5409,7 @@ std::string boundClick(BoundRun &bound, SimPlaylistView *view, NSInteger playlis
 }
 
 // The view first responder, what held that first kept for put_back.
-std::string boundFirstResponder(BoundRun &bound, SimPlaylistView *view) {
+std::string boundFirstResponder(BoundRun &bound, SimPlaylistPanelList *view) {
     NSWindow *window = view.window;
     if (!window) return "no_window";
     if (!bound.responderTaken) {
@@ -5441,7 +5420,7 @@ std::string boundFirstResponder(BoundRun &bound, SimPlaylistView *view) {
     return window.firstResponder == view ? "" : "not_first_responder";
 }
 
-SimPlaylistController *boundPanelAt(NSArray<SimPlaylistController *> *panels, long place) {
+SimPlaylistPanelController *boundPanelAt(NSArray<SimPlaylistPanelController *> *panels, long place) {
     return place >= 0 && (NSUInteger)place < panels.count ? panels[(NSUInteger)place] : nil;
 }
 
@@ -5455,12 +5434,12 @@ SimPlaylistController *boundPanelAt(NSArray<SimPlaylistController *> *panels, lo
 // (pre_sel, A's selected count before the focus change, and pre_selection, Properties' then). The 5 reach Properties
 // through D209's set_selection on becoming first responder, as K10 has a bound panel set none while it isn't, which
 // pre_selection shows. Its checks come before it does anything.
-std::string boundSelectBeforeFocus(BoundRun &bound, NSArray<SimPlaylistController *> *panels, const BoundPanels &parts,
+std::string boundSelectBeforeFocus(BoundRun &bound, NSArray<SimPlaylistPanelController *> *panels, const BoundPanels &parts,
                                    size_t f10k) {
     auto manager = playlist_manager::get();
     if (f10k == SIZE_MAX) return "no_fixture";
     if (manager->playlist_get_item_count(f10k) <= (size_t)kBoundSelectLast) return "too_short";
-    SimPlaylistController *active = boundPanelAt(panels, parts.active);
+    SimPlaylistPanelController *active = boundPanelAt(panels, parts.active);
     if (active) {
         const std::string why = boundFirstResponder(bound, active.playlistView);
         if (!why.empty()) return why;
@@ -5498,7 +5477,7 @@ void boundPutBack(PanelsRun &run) {
         if (start != SIZE_MAX) manager->set_active_playlist(start);
     }
     if (bound.responderTaken) {
-        for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
             NSWindow *window = controller.view.window;
             if (window && window.firstResponder == controller.playlistView) {
                 [window makeFirstResponder:bound.responderBefore];
@@ -5514,12 +5493,12 @@ void boundPutBack(PanelsRun &run) {
 // session (-probeBeginDrag:, as the list-operations trial's), and ended at once. Its archived payload, the internal data
 // a reader in another process gets, unarchived and checked as a drop does, into the step's drag_* fields: D220 has a
 // bound panel whose playlist isn't active archive its indices as an empty array, the other keys as they are.
-std::string boundReadDrag(PanelsRun &run, SimPlaylistView *view) {
+std::string boundReadDrag(PanelsRun &run, SimPlaylistPanelList *view) {
     BoundRun &bound = run.bound;
     bound.dragActive = boundRefClassOf(run.refs, playlist_manager::get()->get_active_playlist());
     if (!view.window) return "no_window";
     if (view.itemCount <= kBoundSelectLast) return "too_short";
-    SimPlaylistDragStart *start = [view probeBeginDrag:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, kBoundSelectLast + 1)]];
+    SimPlaylistProbeDrag *start = [view probeBeginDrag:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, kBoundSelectLast + 1)]];
     if (!start) return "no_drag_start";
     NSData *internal = listopsInternalData(start);
     [view probeEndDrag];
@@ -5553,7 +5532,7 @@ std::string boundSelectionCount() {
 }
 
 // What the step does: empty once it has done it, or why it couldn't, and then it has done nothing.
-std::string boundRunStep(PanelsRun &run, NSArray<SimPlaylistController *> *panels) {
+std::string boundRunStep(PanelsRun &run, NSArray<SimPlaylistPanelController *> *panels) {
     auto manager = playlist_manager::get();
     BoundRun &bound = run.bound;
     const BoundPanels parts = boundPanels(run, panels);
@@ -5605,12 +5584,12 @@ std::string boundRunStep(PanelsRun &run, NSArray<SimPlaylistController *> *panel
         // grows by one through an edit the session builds on: what reaches Properties then is editFinished's set, with
         // Properties before it in pre_selection. Its checks come before it does anything.
         if (f10k == SIZE_MAX) return "no_fixture";
-        SimPlaylistController *controller = boundPanelAt(panels, parts.a);
+        SimPlaylistPanelController *controller = boundPanelAt(panels, parts.a);
         if (!controller) return "no_panel";
         metadb_handle_ptr handle;
         if (!manager->playlist_get_item_handle(handle, f10k, 0)) return "no_track";
         bound.via = parts.a;
-        SimPlaylistView *view = controller.playlistView;
+        SimPlaylistPanelList *view = controller.playlistView;
         const std::string why = boundFirstResponder(bound, view);
         if (!why.empty()) return why;
         bound.preSel = formatted("%lu", (unsigned long)view.selectedIndices.count);
@@ -5626,11 +5605,11 @@ std::string boundRunStep(PanelsRun &run, NSArray<SimPlaylistController *> *panel
         return "";
     }
     if (name == "select_bound") {
-        SimPlaylistController *controller = boundPanelAt(panels, parts.b);
+        SimPlaylistPanelController *controller = boundPanelAt(panels, parts.b);
         if (!controller) return "no_panel";
         bound.via = parts.b;
         [controller probeScrollToTop];
-        SimPlaylistView *view = controller.playlistView;
+        SimPlaylistPanelList *view = controller.playlistView;
         NSPoint unused = NSZeroPoint;
         std::string why = listopsTrackPoint(view, 0, false, &unused);
         if (why.empty()) why = listopsTrackPoint(view, kBoundSelectLast, false, &unused);
@@ -5647,27 +5626,27 @@ std::string boundRunStep(PanelsRun &run, NSArray<SimPlaylistController *> *panel
         return boundClick(bound, view, kBoundSelectLast, NSEventModifierFlagShift);
     }
     if (name == "undo_bound") {
-        SimPlaylistController *controller = boundPanelAt(panels, parts.a);
+        SimPlaylistPanelController *controller = boundPanelAt(panels, parts.a);
         if (!controller) return "no_panel";
         bound.via = parts.a;
-        SimPlaylistView *view = controller.playlistView;
+        SimPlaylistPanelList *view = controller.playlistView;
         const std::string why = boundFirstResponder(bound, view);
         if (!why.empty()) return why;
         NSEvent *event = listopsKeyEvent(view, @"z", 6, NSEventModifierFlagCommand);
         return [view performKeyEquivalent:event] ? "" : "key_not_taken";
     }
     if (name == "queue_bound") {
-        SimPlaylistController *controller = boundPanelAt(panels, parts.b);
+        SimPlaylistPanelController *controller = boundPanelAt(panels, parts.b);
         if (!controller) return "no_panel";
         bound.via = parts.b;
-        SimPlaylistView *view = controller.playlistView;
+        SimPlaylistPanelList *view = controller.playlistView;
         if (!view.window) return "no_window";
         [view keyDown:listopsKeyEvent(view, @"q", 12, 0)];
         return "";
     }
     if (name == "focus_bound" || name == "focus_active") {
         const long place = name == "focus_bound" ? parts.b : parts.active;
-        SimPlaylistController *controller = boundPanelAt(panels, place);
+        SimPlaylistPanelController *controller = boundPanelAt(panels, place);
         if (!controller) return "no_panel";
         bound.via = place;
         if (name == "focus_bound" && parts.b == parts.a) {
@@ -5684,7 +5663,7 @@ std::string boundRunStep(PanelsRun &run, NSArray<SimPlaylistController *> *panel
         // (bound-mixed), A's both times.
         const bool first = name == "drag_bound";
         const long place = first ? parts.b : parts.a;
-        SimPlaylistController *controller = boundPanelAt(panels, place);
+        SimPlaylistPanelController *controller = boundPanelAt(panels, place);
         if (!controller) return "no_panel";
         bound.via = place;
         const std::string why = boundReadDrag(run, controller.playlistView);
@@ -5740,7 +5719,7 @@ void boundNoteStep(const PanelsRun &run, const char *settle) {
 }
 
 void boundRecordStep(PanelsRunPtr run, const char *settle) {
-    NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+    NSArray<SimPlaylistPanelController *> *panels = SimPlaylistProbePanels();
     run->panels = MAX(run->panels, panels.count);
     const char *step = kBoundSteps[run->bound.step];
     note("panels_step", "step=%s settle=%s waited_ms=%llu panels=%lu", step, settle,
@@ -5772,12 +5751,12 @@ void boundAbort(PanelsRunPtr run, const char *reason) {
 
 void boundWaitForStep(PanelsRunPtr run) {
     try {
-        NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+        NSArray<SimPlaylistPanelController *> *panels = SimPlaylistProbePanels();
         PanelsStepProgress progress;
         progress.panels = panels.count;
         progress.artRedrawPending = g_artRedrawAwaitingDraw;
         progress.changesPending = SimPlaylistCallbackManager::instance().changesPending();
-        for (SimPlaylistController *controller in panels) {
+        for (SimPlaylistPanelController *controller in panels) {
             if ([controller probeEditWorkPending]) progress.workPending = true;
             if (panelHidden(controller)) continue;
             if ([controller probeArtRedrawScheduled]) progress.artRedrawPending = true;
@@ -5813,9 +5792,9 @@ void boundWaitForStep(PanelsRunPtr run) {
 void boundFocusAfterTurn(PanelsRunPtr run) {
     try {
         BoundRun &bound = run->bound;
-        SimPlaylistController *controller = bound.focusAfterTurn;
+        SimPlaylistPanelController *controller = bound.focusAfterTurn;
         bound.focusAfterTurn = nil;
-        SimPlaylistView *view = controller.playlistView;
+        SimPlaylistPanelList *view = controller.playlistView;
         if (!view) {
             bound.why = "no_panel";
         } else {
@@ -5833,11 +5812,11 @@ void boundFocusAfterTurn(PanelsRunPtr run) {
 
 void boundStartStep(PanelsRunPtr run) {
     try {
-        NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+        NSArray<SimPlaylistPanelController *> *panels = SimPlaylistProbePanels();
         run->stepStartNs = nowNs();
         run->readySinceNs = 0;
         run->drawsAtStart.clear();
-        for (SimPlaylistController *controller in panels) {
+        for (SimPlaylistPanelController *controller in panels) {
             run->drawsAtStart[(__bridge const void *)controller.playlistView] = panelDraws(controller.playlistView);
         }
         run->bound.preSel = "-";
@@ -5902,7 +5881,7 @@ void boundStartStep(PanelsRunPtr run) {
 // that doesn't open the list (PlaylistViewportSession::applyEdits: a window moved, a span, flat rows) changes the groups
 // through commitEditedLayout and applyRawLayout with no rebuild_b, and a span read on main (detectSpanNow) has no
 // job_compile_b either: those mark delta_b and span_sync_b, which probe_report.py's styles verdict reads from the events. A
-// derive is never one: that is the apply span (SimPlaylistPanelSide::push), which a step times. Its renders come after its
+// derive is never one: that is the apply span (PanelSide::push), which a step times. Its renders come after its
 // line and outside its time, as do its file writes. As in the shots, a function that makes a block takes the run by value.
 
 std::atomic<bool> g_stylesCounting{false};
@@ -6010,9 +5989,9 @@ void countForStyles(uint16_t ev, int32_t a, uint64_t t) {
 }
 
 // From onDraw, at the draw's end: the step's first draw of the panel since its post.
-void noteStylesDraw(SimPlaylistView *view, uint64_t t) {
+void noteStylesDraw(SimPlaylistPanelList *view, uint64_t t) {
     if (g_stylesPostNs == 0 || g_stylesFirstDrawNs != 0) return;
-    SimPlaylistController *controller = g_controller;
+    SimPlaylistPanelController *controller = g_controller;
     if (controller && controller.playlistView == view) g_stylesFirstDrawNs = t;
 }
 
@@ -6023,7 +6002,7 @@ struct StylesCounts {
     uint64_t queries = 0;   // query_called
     uint64_t syncs = 0;     // every sync*_b: sync_b, sync_handles_b, sync_compile_b, sync_build_b and the rest
     uint64_t durWalks = 0;  // dur_walk_b
-    uint64_t applies = 0;   // apply_b: the apply spans begun, each a derive (SimPlaylistPanelSide::push)
+    uint64_t applies = 0;   // apply_b: the apply spans begun, each a derive (PanelSide::push)
     uint64_t applyNs = 0;   // the apply spans' time
     uint64_t previews = 0;  // style_preview: the live preview's steps on the panel (Y14)
 };
@@ -6129,14 +6108,14 @@ struct StylesRun {
 using StylesRunPtr = std::shared_ptr<StylesRun>;
 
 // The clip's width in points, -1 with no view or no scroll view.
-double stylesClipWidth(SimPlaylistView *view) {
+double stylesClipWidth(SimPlaylistPanelList *view) {
     NSScrollView *scrollView = view.enclosingScrollView;
     return scrollView ? (double)NSWidth(scrollView.contentView.bounds) : -1;
 }
 
 // The top of the item a track draws in, from the viewport's top: its own row in List and Rows, in Grid its tile row, or its
 // own row in the open group. NAN with no such track or no scroll view.
-double stylesItemY(SimPlaylistView *view, NSInteger index) {
+double stylesItemY(SimPlaylistPanelList *view, NSInteger index) {
     NSScrollView *scrollView = view.enclosingScrollView;
     if (!scrollView || index < 0) return NAN;
     const NSInteger row = [view rowForPlaylistIndex:index];
@@ -6146,7 +6125,7 @@ double stylesItemY(SimPlaylistView *view, NSInteger index) {
 
 // Changes the width of the panel's scroll view by points, in its own superview, and nothing else. False with no scroll
 // view, or none to take from.
-bool stylesSetScrollWidth(SimPlaylistView *view, double points) {
+bool stylesSetScrollWidth(SimPlaylistPanelList *view, double points) {
     NSScrollView *scrollView = view.enclosingScrollView;
     if (!scrollView) return false;
     NSRect frame = scrollView.frame;
@@ -6159,7 +6138,7 @@ bool stylesSetScrollWidth(SimPlaylistView *view, double points) {
 
 // The scroll view's width put back to its superview's, which is what the controller's layout gives it
 // (layoutHeaderAndScrollView: the root's width), if it's another. The points it moved, 0 for none or no scroll view.
-double stylesRestoreScrollWidth(SimPlaylistView *view) {
+double stylesRestoreScrollWidth(SimPlaylistPanelList *view) {
     NSScrollView *scrollView = view.enclosingScrollView;
     NSView *superview = scrollView.superview;
     if (!scrollView || !superview) return 0;
@@ -6179,7 +6158,7 @@ void stylesStartStep(StylesRunPtr run);
 // The panel's scroll view's vertical and horizontal scrollers, where renderPanelOffscreen's render of the root at scale
 // has them: in pixels from its top left, grown to whole pixels, or empty for a scroller that's hidden or not there, and
 // both empty for a panel with no render.
-std::pair<PixelRect, PixelRect> stylesScrollerRects(SimPlaylistController *controller, CGFloat scale) {
+std::pair<PixelRect, PixelRect> stylesScrollerRects(SimPlaylistPanelController *controller, CGFloat scale) {
     if (!controller || panelHidden(controller)) return {};
     NSView *root = controller.view;
     const NSSize size = root.bounds.size;
@@ -6214,7 +6193,7 @@ void stylesEnd(const StylesRunPtr &run, const char *status) {
     g_stylesPostNs = 0;
     if (run->widthStepped) {
         run->widthStepped = false;
-        SimPlaylistView *view = g_controller.playlistView;
+        SimPlaylistPanelList *view = g_controller.playlistView;
         const double moved = view ? stylesRestoreScrollWidth(view) : 0;
         if (moved != 0) note("styles_width", "restored=1 points=%.2f", moved);
     }
@@ -6254,13 +6233,13 @@ void stylesRecordStep(StylesRunPtr run, const char *settle) {
     const unsigned classes = g_stylesClasses.load(std::memory_order_relaxed);
     const unsigned long long applied = g_settingsApplied.load(std::memory_order_relaxed) - run->settingsAppliedAtPost;
     const unsigned long long draws = g_drawCount - run->drawsAtPost;
-    SimPlaylistController *controller = g_controller;
+    SimPlaylistPanelController *controller = g_controller;
     NSInteger top = -1;
     double offset = 0;
     if (![controller probeAnchorIndex:&top offset:&offset]) top = -1;
     const int artBucket = controller.playlistView.artPixels;
     // The settings' display style as the panel's view took it (DisplayStyle.h), -1 with no view.
-    SimPlaylistView *view = controller.playlistView;
+    SimPlaylistPanelList *view = controller.playlistView;
     const long long style = view ? (long long)[view probeDisplayStyle] : -1;
     const bool settled = strcmp(settle, "ok") == 0;
     const std::string firstDraw = firstDrawNs >= postNs && firstDrawNs != 0 ? formatted("%.2f", (double)(firstDrawNs - postNs) / 1e6) : "-";
@@ -6272,7 +6251,7 @@ void stylesRecordStep(StylesRunPtr run, const char *settle) {
     // What the scrollers' pixels showed of the document, in points: its height, which the verdict holds the first and last
     // steps to, and the clip's, the two apart its scroll extent. "-" with no view, or no scroll view for the clip.
     const std::string docHeight = view ? formatted("%.2f", (double)NSHeight(view.frame)) : "-";
-    const std::string clipHeight = view && view.enclosingScrollView ? formatted("%.2f", (double)view.viewportHeight) : "-";
+    const std::string clipHeight = view && view.enclosingScrollView ? formatted("%.2f", (double)NSHeight(view.enclosingScrollView.contentView.bounds)) : "-";
     // Y10: what kind of step, its apply spans, the style the plan asked for, the clip's width and Grid's columns, and in
     // Grid the art window the plan is given; for a width step, what the view had before it, and its anchor's item after.
     const double clipWidth = view ? stylesClipWidth(view) : -1;
@@ -6380,7 +6359,7 @@ void stylesRecordStep(StylesRunPtr run, const char *settle) {
 void stylesWaitForStep(StylesRunPtr run) {
     try {
         const uint64_t now = nowNs();
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         StylesStepProgress progress;
         progress.widthStep = run->width.active;
         progress.openStep = run->openStep.active;
@@ -6422,7 +6401,7 @@ void stylesWaitForStep(StylesRunPtr run) {
 // step (Y10) writes nothing: it takes what the view has, then changes the scroll view's width by its points. It makes a
 // block, so it takes the run by value.
 void stylesStartWidthStep(StylesRunPtr run, NSNumber *points) {
-    SimPlaylistView *view = g_controller.playlistView;
+    SimPlaylistPanelList *view = g_controller.playlistView;
     StylesRun::WidthStep &width = run->width;
     width = StylesRun::WidthStep();
     width.active = true;
@@ -6454,7 +6433,7 @@ void stylesStartWidthStep(StylesRunPtr run, NSNumber *points) {
 // An open step (Y11) writes nothing: it takes what the view has, then clicks the tile of a group beside the anchor's in its
 // tile row, as a plain click's mouse-up does. It makes a block, so it takes the run by value.
 void stylesStartOpenStep(StylesRunPtr run) {
-    SimPlaylistView *view = g_controller.playlistView;
+    SimPlaylistPanelList *view = g_controller.playlistView;
     StylesRun::OpenStep &opening = run->openStep;
     opening = StylesRun::OpenStep();
     opening.active = true;
@@ -6481,8 +6460,8 @@ void stylesStartOpenStep(StylesRunPtr run) {
 
 // A track in the middle of the panel's view, as a right-click there would pin it: the track row under the view's middle,
 // or the first below it; else the viewport's top track. -1 with none.
-NSInteger probeTrackInView(SimPlaylistController *controller) {
-    SimPlaylistView *view = controller.playlistView;
+NSInteger probeTrackInView(SimPlaylistPanelController *controller) {
+    SimPlaylistPanelList *view = controller.playlistView;
     if (!view) return -1;
     const NSRect visible = view.visibleRect;
     for (CGFloat y = NSMidY(visible); y < NSMaxY(visible); y += 4) {
@@ -6512,7 +6491,7 @@ void stylesPreviewPartDone(StylesRunPtr run, bool settled) {
         stylesRecordStep(run, preview.partTimeouts == 0 ? "ok" : "timeout");
         return;
     }
-    SimPlaylistController *controller = g_controller;
+    SimPlaylistPanelController *controller = g_controller;
     NSBitmapImageRep *render = controller && !panelHidden(controller) ? renderPanelOffscreen(controller.view, kShotScale) : nil;
     if (render && render.CGImage) {
         // Its own tag: the step's render, styles_png, comes with its line, as every step's does.
@@ -6534,7 +6513,7 @@ void stylesWaitForPreviewPart(StylesRunPtr run) {
     try {
         const uint64_t now = nowNs();
         const StylesRun::PreviewStep &preview = run->preview;
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         StylesStepProgress progress;
         progress.previewStep = true;
         progress.drawWanted = g_stylesPreviewClasses.load(std::memory_order_relaxed) != 0;
@@ -6571,7 +6550,7 @@ void stylesWaitForPreviewPart(StylesRunPtr run) {
 void stylesPreviewNext(StylesRunPtr run) {
     try {
         StylesRun::PreviewStep &preview = run->preview;
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         preview.drawsAtPart = g_drawCount;
         g_stylesPreviewClasses.store(0, std::memory_order_relaxed);
         preview.partPostNs = nowNs();
@@ -6596,7 +6575,7 @@ void stylesPreviewNext(StylesRunPtr run) {
 // the component writes to the config from here to the step's line is recorded. It makes a block, so it takes the run by
 // value.
 void stylesStartPreviewStep(StylesRunPtr run, NSDictionary *step) {
-    SimPlaylistController *controller = g_controller;
+    SimPlaylistPanelController *controller = g_controller;
     StylesRun::PreviewStep &preview = run->preview;
     preview = StylesRun::PreviewStep();
     preview.active = true;
@@ -6854,7 +6833,7 @@ constexpr uint64_t kMenuQuietNs = NSEC_PER_SEC;
 
 struct MenuPreviewRun {
     NSUInteger target = 0;
-    __weak SimPlaylistController *controller = nil;
+    __weak SimPlaylistPanelController *controller = nil;
     NSInteger track = -1;
     NSBitmapImageRep *first = nil;
     std::vector<PixelRect> firstScrollers;
@@ -6892,7 +6871,7 @@ RenderDiff menuRenderDiff(NSBitmapImageRep *a, NSBitmapImageRep *b, const std::v
                               (int)a.pixelsHigh, leftOut);
 }
 
-std::vector<PixelRect> menuScrollers(SimPlaylistController *controller) {
+std::vector<PixelRect> menuScrollers(SimPlaylistPanelController *controller) {
     const std::pair<PixelRect, PixelRect> rects = stylesScrollerRects(controller, kShotScale);
     std::vector<PixelRect> out;
     if (rects.first.w > 0) out.push_back(rects.first);
@@ -6903,14 +6882,14 @@ std::vector<PixelRect> menuScrollers(SimPlaylistController *controller) {
 // The other panels now against their first renders: the most pixels apart in any, outside their scrollers. compared false
 // if one couldn't be compared.
 uint64_t menuOthersDiff(const MenuPreviewRun &menu, bool *compared) {
-    NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+    NSArray<SimPlaylistPanelController *> *panels = SimPlaylistProbePanels();
     uint64_t most = 0;
     for (const auto &[place, before] : menu.othersFirst) {
         if (place >= panels.count) {
             *compared = false;
             continue;
         }
-        SimPlaylistController *other = panels[place];
+        SimPlaylistPanelController *other = panels[place];
         std::vector<PixelRect> leftOut = menuScrollers(other);
         NSBitmapImageRep *now = panelHidden(other) ? nil : renderPanelOffscreen(other.view, kShotScale);
         const RenderDiff diff = menuRenderDiff(before, now, leftOut);
@@ -6925,7 +6904,7 @@ std::string msSince(uint64_t from, uint64_t to) {
 }
 
 void menuPreviewEnd(PanelsRunPtr run, MenuPreviewRunPtr menu, const char *settle) {
-    SimPlaylistController *controller = menu->controller;
+    SimPlaylistPanelController *controller = menu->controller;
     const std::vector<PixelRect> leftOut = [&] {
         std::vector<PixelRect> rects = menu->firstScrollers;
         for (const PixelRect &rect : menuScrollers(controller)) rects.push_back(rect);
@@ -6965,7 +6944,7 @@ void menuPreviewEnd(PanelsRunPtr run, MenuPreviewRunPtr menu, const char *settle
 // After the return: the session over, the panel's covers in view answered and drawn, then a quiet second.
 void menuPreviewWait(PanelsRunPtr run, MenuPreviewRunPtr menu, uint64_t startNs) {
     try {
-        SimPlaylistController *controller = menu->controller;
+        SimPlaylistPanelController *controller = menu->controller;
         const uint64_t now = nowNs();
         const bool ready = controller && ![controller probeStylePreviewActive] && panelArtOf(controller).unanswered == 0 &&
                            ![controller probeArtRedrawScheduled] && !g_artRedrawAwaitingDraw;
@@ -6998,13 +6977,13 @@ NSTimer *menuTimer(double seconds, void (^block)(void)) {
 
 // Popped from a timer's callout, not a main-queue block: while the menu tracks, the run loop serves the main queue then.
 void menuPreviewPop(PanelsRunPtr run, MenuPreviewRunPtr menu) {
-    SimPlaylistController *controller = menu->controller;
+    SimPlaylistPanelController *controller = menu->controller;
     if (!controller) {
         note("menu_preview", "status=no_panel");
         panelsFinish(run);
         return;
     }
-    SimPlaylistView *view = controller.playlistView;
+    SimPlaylistPanelList *view = controller.playlistView;
     menu->highlightTimer = menuTimer(kMenuHighlightS, ^{
         if (menu->returned) return;
         menu->highlightFired = true;
@@ -7048,7 +7027,7 @@ void menuPreviewPop(PanelsRunPtr run, MenuPreviewRunPtr menu) {
 
 void panelsMenuPreview(PanelsRunPtr run) {
     try {
-        NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+        NSArray<SimPlaylistPanelController *> *panels = SimPlaylistProbePanels();
         if (panels.count == 0) {
             note("menu_preview", "status=no_panel");
             panelsFinish(run);
@@ -7056,7 +7035,7 @@ void panelsMenuPreview(PanelsRunPtr run) {
         }
         auto menu = std::make_shared<MenuPreviewRun>();
         menu->target = panelsResizeTarget(panels);
-        SimPlaylistController *controller = panels[menu->target];
+        SimPlaylistPanelController *controller = panels[menu->target];
         menu->controller = controller;
         if (panelHidden(controller)) {
             note("menu_preview", "status=no_panel i=%lu", (unsigned long)menu->target);
@@ -7579,9 +7558,9 @@ void routerStepFork2(RouterRunPtr run) {
 }
 
 // The first visible panel that shows the playlist with this GUID, or nil.
-SimPlaylistController *routerPanelShowing(const GUID &guid) {
+SimPlaylistPanelController *routerPanelShowing(const GUID &guid) {
     const std::string want = simplaylist::PlaylistRef::fromGuid(guid).toString();
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         if (panelHidden(controller)) continue;
         NSString *current = [controller probePanelSummary][@"current"];
         if ([current isKindOfClass:[NSString class]] && sameGuidText(current.UTF8String ?: "", want)) return controller;
@@ -7590,8 +7569,8 @@ SimPlaylistController *routerPanelShowing(const GUID &guid) {
 }
 
 // The first visible panel whose layout line binds it to this role (role-pair.txt's, W15), or nil.
-SimPlaylistController *routerRolePanel(jl_router::Role role) {
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+SimPlaylistPanelController *routerRolePanel(jl_router::Role role) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         if (panelHidden(controller)) continue;
         NSString *bind = [controller probePanelSummary][@"bind_text"];
         if ([bind isKindOfClass:[NSString class]] && bindRole(bind.UTF8String ?: "") == role) return controller;
@@ -7600,7 +7579,7 @@ SimPlaylistController *routerRolePanel(jl_router::Role role) {
 }
 
 // Whether the panel shows the playlist at this number now.
-bool routerPanelShows(SimPlaylistController *panel, size_t playlist) {
+bool routerPanelShows(SimPlaylistPanelController *panel, size_t playlist) {
     if (!panel || playlist == SIZE_MAX) return false;
     playlist_manager_v5::ptr manager5;
     if (!playlist_manager_v5::tryGet(manager5) || playlist >= manager5->get_playlist_count()) return false;
@@ -7610,7 +7589,7 @@ bool routerPanelShows(SimPlaylistController *panel, size_t playlist) {
 }
 
 // The view first responder, what held that first kept for the cleanup.
-bool routerFirstResponder(RouterRun &run, SimPlaylistView *view) {
+bool routerFirstResponder(RouterRun &run, SimPlaylistPanelList *view) {
     NSWindow *window = view.window;
     if (!window) return false;
     if (!run.responderWindow) {
@@ -7622,7 +7601,7 @@ bool routerFirstResponder(RouterRun &run, SimPlaylistView *view) {
 }
 
 // Cmd+Z, or Cmd+Shift+Z, through the view's performKeyEquivalent:, the view made first responder, as listopsUndo does.
-bool routerUndoKey(RouterRun &run, SimPlaylistView *view, bool redo) {
+bool routerUndoKey(RouterRun &run, SimPlaylistPanelList *view, bool redo) {
     if (!routerFirstResponder(run, view)) return false;
     NSEvent *event = listopsKeyEvent(view, redo ? @"Z" : @"z", 6, NSEventModifierFlagCommand | (redo ? NSEventModifierFlagShift : 0));
     return [view performKeyEquivalent:event];
@@ -7636,9 +7615,9 @@ void routerRestoreResponder(RouterRun &run) {
 
 // The panel browser_undo's keys go through: in the first launch the first visible panel showing the Browser, which the step
 // made active; with role-pair.txt (W15) the role:browser panel, while it shows the Browser, which stays inactive.
-SimPlaylistController *routerBrowserUndoPanel(const RouterRun &run) {
+SimPlaylistPanelController *routerBrowserUndoPanel(const RouterRun &run) {
     if (!run.panels) return routerPanelShowing(run.browser);
-    SimPlaylistController *panel = routerRolePanel(jl_router::Role::Browser);
+    SimPlaylistPanelController *panel = routerRolePanel(jl_router::Role::Browser);
     return routerPanelShows(panel, routerBrowser(run)) ? panel : nil;
 }
 
@@ -7649,7 +7628,7 @@ std::string browserBandExpected(const std::optional<jl_router::Origin> &origin, 
 }
 
 // Whether the panel's band shows that, compared in the panel: only the answer leaves it (probeBandShows:).
-bool bandShowsExpected(SimPlaylistController *panel, const std::optional<jl_router::Origin> &origin, bool holds) {
+bool bandShowsExpected(SimPlaylistPanelController *panel, const std::optional<jl_router::Origin> &origin, bool holds) {
     const std::string expected = browserBandExpected(origin, holds);
     return panel != nil && [panel probeBandShows:@(expected.c_str())];
 }
@@ -7657,7 +7636,7 @@ bool bandShowsExpected(SimPlaylistController *panel, const std::optional<jl_rout
 // W18b: after a key in the Browser panel of the panels' launch, the flush it brings (the bound callback's) has come and
 // nothing of the panel's is out, so the band has been read again (refreshRoleBandForChanges). Launch 1's panel follows the
 // active playlist, whose undo no item callback of the panels' hears (D303), and has no band: nothing to wait for there.
-bool routerBandHeard(const RouterRun &run, SimPlaylistController *panel, uint64_t flushesBefore) {
+bool routerBandHeard(const RouterRun &run, SimPlaylistPanelController *panel, uint64_t flushesBefore) {
     if (!run.panels) return true;
     return g_flushMarks.load(std::memory_order_relaxed) > flushesBefore && ![panel probeEditWorkPending];
 }
@@ -7672,7 +7651,7 @@ void routerStepBrowserUndo(RouterRunPtr run) {
     routerWait(run, nowNs(), kRouterPanelWaitNs, ^bool {
         return routerBrowserUndoPanel(*run) != nil;
     }, ^(bool shown) {
-        SimPlaylistController *panel = shown ? routerBrowserUndoPanel(*run) : nil;
+        SimPlaylistPanelController *panel = shown ? routerBrowserUndoPanel(*run) : nil;
         if (!panel) {
             routerDone(run, "browser_undo", false, "no_panel", "panel=0");
             return;
@@ -7728,7 +7707,7 @@ void routerStepBrowserUndo(RouterRunPtr run) {
 // --- W15: the second launch's steps, with role-pair.txt's role panels (measure_open_path.sh --router, launch 2). ---
 
 // A click on a track's row through the view's own mouseDown: and mouseUp:, as listopsClick makes it.
-NSEvent *routerMouseEvent(RouterRun &run, SimPlaylistView *view, NSEventType type, NSPoint inWindow, NSEventModifierFlags flags) {
+NSEvent *routerMouseEvent(RouterRun &run, SimPlaylistPanelList *view, NSEventType type, NSPoint inWindow, NSEventModifierFlags flags) {
     return [NSEvent mouseEventWithType:type
                               location:inWindow
                          modifierFlags:flags
@@ -7740,7 +7719,7 @@ NSEvent *routerMouseEvent(RouterRun &run, SimPlaylistView *view, NSEventType typ
                               pressure:1.0];
 }
 
-std::string routerClick(RouterRun &run, SimPlaylistView *view, NSInteger playlistIndex, NSEventModifierFlags flags) {
+std::string routerClick(RouterRun &run, SimPlaylistPanelList *view, NSInteger playlistIndex, NSEventModifierFlags flags) {
     NSPoint inWindow = NSZeroPoint;
     const std::string why = listopsTrackPoint(view, playlistIndex, false, &inWindow);
     if (!why.empty()) return why;
@@ -7751,12 +7730,12 @@ std::string routerClick(RouterRun &run, SimPlaylistView *view, NSInteger playlis
 
 // The role panel once it shows its role playlist with that playlist's whole list, laid out from its top: then(the panel,
 // or nil after kRouterPanelWaitNs).
-void routerRolePanelReady(RouterRunPtr run, jl_router::Role role, void (^then)(SimPlaylistController *panel)) {
-    SimPlaylistController *(^ready)(void) = ^SimPlaylistController * {
+void routerRolePanelReady(RouterRunPtr run, jl_router::Role role, void (^then)(SimPlaylistPanelController *panel)) {
+    SimPlaylistPanelController *(^ready)(void) = ^SimPlaylistPanelController * {
         const size_t playlist = role == jl_router::Role::Browser ? routerBrowser(*run) : routerNowPlaying(*run);
-        SimPlaylistController *panel = routerRolePanel(role);
+        SimPlaylistPanelController *panel = routerRolePanel(role);
         if (!routerPanelShows(panel, playlist)) return nil;
-        SimPlaylistView *view = panel.playlistView;
+        SimPlaylistPanelList *view = panel.playlistView;
         const size_t count = playlist_manager::get()->playlist_get_item_count(playlist);
         if (count == 0 || (size_t)view.itemCount != count || [view rowForPlaylistIndex:0] < 0) return nil;
         return panel;
@@ -7769,8 +7748,8 @@ void routerRolePanelReady(RouterRunPtr run, jl_router::Role role, void (^then)(S
 }
 
 // The view first responder, scrolled to its top, and a click on the track at index: the view's focus, and its selection.
-std::string routerFocusRow(RouterRun &run, SimPlaylistController *panel, NSInteger index) {
-    SimPlaylistView *view = panel.playlistView;
+std::string routerFocusRow(RouterRun &run, SimPlaylistPanelController *panel, NSInteger index) {
+    SimPlaylistPanelList *view = panel.playlistView;
     if (!routerFirstResponder(run, view)) return "not_first_responder";
     [panel probeScrollToTop];
     const std::string why = routerClick(run, view, index, 0);
@@ -7857,7 +7836,7 @@ std::string routerKeyFields(const RouterKeyPlay &play) {
 // Return through the Browser panel's keyDown: on the row clicked at item, with the queue empty: the router's fork into Now
 // Playing at that item, recorded (K2). gen is the Show the Browser holds, whose list Now Playing must then hold.
 void routerReturnKey(RouterRunPtr run, const char *step, NSInteger item, uint64_t gen) {
-    routerRolePanelReady(run, jl_router::Role::Browser, ^(SimPlaylistController *panel) {
+    routerRolePanelReady(run, jl_router::Role::Browser, ^(SimPlaylistPanelController *panel) {
         if (!panel) {
             routerDone(run, step, false, "no_panel", "panel=0");
             return;
@@ -7871,7 +7850,7 @@ void routerReturnKey(RouterRunPtr run, const char *step, NSInteger item, uint64_
         }
         const RouterList browserBefore = routerList(routerBrowser(*run));
         const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
-        SimPlaylistView *view = panel.playlistView;
+        SimPlaylistPanelList *view = panel.playlistView;
         [view keyDown:listopsKeyEvent(view, @"\r", 36, 0)];
         const RouterKeyPlay play = routerKeyPlay(*run, at);
         const size_t nowPlaying = routerNowPlaying(*run);
@@ -7900,12 +7879,12 @@ void routerStepKeyReturn(RouterRunPtr run) {
 // which now only starts, as Now Playing holds this Show's list (D214): Now Playing as it was. A toggle would be recorded as
 // play_pause instead, which the verdict holds to none.
 void routerStepKeySpace(RouterRunPtr run) {
-    routerRolePanelReady(run, jl_router::Role::Browser, ^(SimPlaylistController *panel) {
+    routerRolePanelReady(run, jl_router::Role::Browser, ^(SimPlaylistPanelController *panel) {
         if (!panel) {
             routerDone(run, "key_space", false, "no_panel", "panel=0");
             return;
         }
-        SimPlaylistView *view = panel.playlistView;
+        SimPlaylistPanelList *view = panel.playlistView;
         if (!routerFirstResponder(*run, view)) {
             routerDone(run, "key_space", false, "not_first_responder", "panel=1");
             return;
@@ -7941,7 +7920,7 @@ void routerStepKeyReturn2(RouterRunPtr run) {
 // Cmd+Z through the Now Playing panel's performKeyEquivalent: gives back what the second Play replaced, the first Show's
 // list; Cmd+Shift+Z the second's (master phase A's undo, through the panel).
 void routerStepNpUndo(RouterRunPtr run) {
-    routerRolePanelReady(run, jl_router::Role::NowPlaying, ^(SimPlaylistController *panel) {
+    routerRolePanelReady(run, jl_router::Role::NowPlaying, ^(SimPlaylistPanelController *panel) {
         if (!panel) {
             routerDone(run, "np_undo", false, "no_panel", "panel=0");
             return;
@@ -7973,11 +7952,11 @@ bool routerQueuedByHandle(const pfc::list_t<t_playback_queue_item> &queue, size_
 }
 
 // Q through a role panel's keyDown: with its rows 0-last clicked (a click and a shift-click). why: empty when Q was sent.
-std::string routerQueueKey(RouterRun &run, SimPlaylistController *panel, NSInteger last) {
+std::string routerQueueKey(RouterRun &run, SimPlaylistPanelController *panel, NSInteger last) {
     std::string why = routerFocusRow(run, panel, 0);
     if (why.empty()) why = routerClick(run, panel.playlistView, last, NSEventModifierFlagShift);
     if (!why.empty()) return why;
-    SimPlaylistView *view = panel.playlistView;
+    SimPlaylistPanelList *view = panel.playlistView;
     if ((NSInteger)view.selectedIndices.count != last + 1) return "not_selected";
     [view keyDown:listopsKeyEvent(view, @"q", 12, 0)];
     return "";
@@ -7987,7 +7966,7 @@ std::string routerQueueKey(RouterRun &run, SimPlaylistController *panel, NSInteg
 // (queue_map, read through the panel's map); then Q in the Now Playing panel adds its rows 0-1, by handle too. The queue
 // flushed before and after.
 void routerStepKeyQueue(RouterRunPtr run) {
-    routerRolePanelReady(run, jl_router::Role::Browser, ^(SimPlaylistController *browserPanel) {
+    routerRolePanelReady(run, jl_router::Role::Browser, ^(SimPlaylistPanelController *browserPanel) {
         if (!browserPanel) {
             routerDone(run, "key_queue", false, "no_panel", "panel=0");
             return;
@@ -8013,7 +7992,7 @@ void routerStepKeyQueue(RouterRunPtr run) {
         for (NSInteger row = 0; row <= kRouterQueueLast; row++) {
             mapRows = mapRows && [map[@(row)] integerValue] == row + 1;
         }
-        routerRolePanelReady(run, jl_router::Role::NowPlaying, ^(SimPlaylistController *npPanel) {
+        routerRolePanelReady(run, jl_router::Role::NowPlaying, ^(SimPlaylistPanelController *npPanel) {
             auto pm = playlist_manager::get();
             const std::string npWhy = npPanel ? routerQueueKey(*run, npPanel, kRouterNpQueueLast) : "no_np_panel";
             pfc::list_t<t_playback_queue_item> after;
@@ -8038,12 +8017,12 @@ void routerStepKeyQueue(RouterRunPtr run) {
 
 // The first visible panel showing the 10k fixture, once it has the fixture's whole list laid out from its top; nil until
 // then.
-SimPlaylistController *routerFixturePanelReady(const RouterRun &run) {
-    SimPlaylistController *panel = routerPanelShowing(run.f10k);
+SimPlaylistPanelController *routerFixturePanelReady(const RouterRun &run) {
+    SimPlaylistPanelController *panel = routerPanelShowing(run.f10k);
     if (!panel) return nil;
     const size_t fixture = playlistByGuid(run.f10k);
     if (fixture == SIZE_MAX) return nil;
-    SimPlaylistView *view = panel.playlistView;
+    SimPlaylistPanelList *view = panel.playlistView;
     const size_t count = playlist_manager::get()->playlist_get_item_count(fixture);
     if (count == 0 || (size_t)view.itemCount != count || [view rowForPlaylistIndex:0] < 0) return nil;
     return panel;
@@ -8115,22 +8094,32 @@ void routerEditItems(NSMenu *menu, std::vector<std::string> &items) {
     }
 }
 
+// An item of SimPlaylist's own in a track menu: this command, or one of a range of ids.
+bool isTrackCommand(NSMenuItem *item, simplaylist::TrackCommand command) {
+    return SimPlaylistProbeMenuId(item) == (int)command;
+}
+bool isTrackItemIn(NSMenuItem *item, int first, int end) {
+    const int made = SimPlaylistProbeMenuId(item);
+    return made >= first && made < end;
+}
+bool isGoToTag(NSMenuItem *item) { return isTrackItemIn(item, simplaylist::kGoToTagId, simplaylist::kTrackMenuIdEnd); }
+
 // Whether a panel's track menu has SimPlaylist's own Remove.
 bool trackMenuHasRemove(NSMenu *menu) {
     for (NSMenuItem *item in menu.itemArray) {
-        if (item.action == @selector(removeSelectedTracksClicked:)) return true;
+        if (isTrackCommand(item, simplaylist::TrackCommand::Remove)) return true;
     }
     return false;
 }
 
-// A track menu's top-level items that aren't SimPlaylist's own (SimPlaylistTrackMenu.h): the host's commands and the
+// A track menu's top-level items that aren't SimPlaylist's own (core/simplaylist/TrackMenu.h): the host's commands and the
 // decorators' actions. A submenu's action is AppKit's, so SimPlaylist's two go by their titles.
 std::vector<std::string> trackMenuHostItems(NSMenu *menu) {
     std::vector<std::string> titles;
     for (NSMenuItem *item in menu.itemArray) {
-        const SEL action = item.action;
-        if (item.separatorItem || action == @selector(showInBrowserClicked:) || action == @selector(reloadInfoClicked:) ||
-            action == @selector(removeSelectedTracksClicked:) || action == @selector(focusPlayingNowClicked:) ||
+        if (item.separatorItem || isTrackCommand(item, simplaylist::TrackCommand::ShowInBrowser) ||
+            isTrackCommand(item, simplaylist::TrackCommand::ReloadInfo) || isTrackCommand(item, simplaylist::TrackCommand::Remove) ||
+            isTrackCommand(item, simplaylist::TrackCommand::FocusPlayingNow) ||
             (item.submenu && [@[@"Sort", @"Sort Selection", @"Display Style"] containsObject:item.title])) {
             continue;
         }
@@ -8150,7 +8139,7 @@ size_t routerNoteMenuKeys(RouterRun &run) {
     auto manager = playlist_manager::get();
     const size_t browser = routerBrowser(run);
     const size_t active = manager->get_active_playlist();
-    SimPlaylistController *panel = routerBrowserUndoPanel(run);
+    SimPlaylistPanelController *panel = routerBrowserUndoPanel(run);
     if (panel && browser != SIZE_MAX) {
         if (active != browser) manager->set_active_playlist(browser);
         if (routerFirstResponder(run, panel.playlistView)) routerEditItems(mainMenu, edit);
@@ -8185,12 +8174,12 @@ void routerStepKeyShow(RouterRunPtr run) {
     routerWait(run, nowNs(), kRouterPanelWaitNs, ^bool {
         return routerFixturePanelReady(*run) != nil;
     }, ^(bool came) {
-        SimPlaylistController *panel = came ? routerFixturePanelReady(*run) : nil;
+        SimPlaylistPanelController *panel = came ? routerFixturePanelReady(*run) : nil;
         if (!panel) {
             routerDone(run, "key_show", false, "no_panel", formatted("panel=0 menu_keys=%zu", bound));
             return;
         }
-        SimPlaylistView *view = panel.playlistView;
+        SimPlaylistPanelList *view = panel.playlistView;
         const NSInteger picked = kRouterShowLast - kRouterShowFirst + 1;
         std::string why = routerFocusRow(*run, panel, kRouterShowFirst);
         if (why.empty()) why = routerClick(*run, view, kRouterShowLast, NSEventModifierFlagShift);
@@ -8285,12 +8274,12 @@ void routerStepKeyDelete(RouterRunPtr run) {
     routerWait(run, nowNs(), kRouterPanelWaitNs, ^bool {
         return routerFixturePanelReady(*run) != nil;
     }, ^(bool came) {
-        SimPlaylistController *panel = came ? routerFixturePanelReady(*run) : nil;
+        SimPlaylistPanelController *panel = came ? routerFixturePanelReady(*run) : nil;
         if (!panel) {
             routerDone(run, "key_delete", false, "no_panel", "panel=0");
             return;
         }
-        SimPlaylistView *view = panel.playlistView;
+        SimPlaylistPanelList *view = panel.playlistView;
         const size_t picked = (size_t)(kRouterShowLast - kRouterShowFirst + 1);
         std::string why = routerFocusRow(*run, panel, kRouterShowFirst);
         if (why.empty()) why = routerClick(*run, view, kRouterShowLast, NSEventModifierFlagShift);
@@ -8336,13 +8325,13 @@ void routerStepKeyDelete(RouterRunPtr run) {
 // S43, K1, in W15's launch: what keeps the Browser's tracks in it, in a Browser panel with no jl_search anywhere. Then a
 // drop each way between it and the plain panel on the fixture, with no Option held: both copy. Each list compared in order,
 // the dropped tracks where they were dropped, and given back by Cmd+Z in its panel.
-void routerDropBothWays(RouterRunPtr run, SimPlaylistController *panel, SimPlaylistController *plain) {
+void routerDropBothWays(RouterRunPtr run, SimPlaylistPanelController *panel, SimPlaylistPanelController *plain) {
     if (!panel || !plain) {
         routerDone(run, "browser_drop", false, !panel ? "no_panel" : "no_plain_panel", "panel=0");
         return;
     }
-    SimPlaylistView *view = panel.playlistView;
-    SimPlaylistView *plainView = plain.playlistView;
+    SimPlaylistPanelList *view = panel.playlistView;
+    SimPlaylistPanelList *plainView = plain.playlistView;
     const std::string why = routerFocusRow(*run, panel, 0);
     metadb_handle_list browserItems;
     playlist_manager::get()->playlist_get_all_items(routerBrowser(*run), browserItems);
@@ -8402,10 +8391,10 @@ void routerDropBothWays(RouterRunPtr run, SimPlaylistController *panel, SimPlayl
 }
 
 void routerStepBrowserDrop(RouterRunPtr run) {
-    routerRolePanelReady(run, jl_router::Role::Browser, ^(SimPlaylistController *panel) {
+    routerRolePanelReady(run, jl_router::Role::Browser, ^(SimPlaylistPanelController *panel) {
         // key_delete's Cmd+Z may still be on its way to the plain panel.
         routerWait(run, nowNs(), kRouterPanelWaitNs, ^bool {
-            SimPlaylistController *plain = routerFixturePanelReady(*run);
+            SimPlaylistPanelController *plain = routerFixturePanelReady(*run);
             return plain != nil && ![plain probeEditWorkPending];
         }, ^(bool) {
             routerDropBothWays(run, panel, routerFixturePanelReady(*run));
@@ -8417,12 +8406,12 @@ void routerStepBrowserDrop(RouterRunPtr run) {
 // the plain panel and in the Browser's: no link live, no hover and no hand over an artist or album text, neither item in the
 // track menu; and a click on that text in the plain panel selects the row, waits for nothing and brings no Show. The
 // columns are the links trial's (linkTrialStyle), so the texts are there whatever the profile shows.
-void routerNoLinksIn(RouterRunPtr run, SimPlaylistController *plain, SimPlaylistController *browser) {
+void routerNoLinksIn(RouterRunPtr run, SimPlaylistPanelController *plain, SimPlaylistPanelController *browser) {
     unsigned live = 0, hover = 0, hands = 0, items = 0, texts = 0;
-    for (SimPlaylistController *panel in @[plain, browser]) {
-        SimPlaylistView *view = panel.playlistView;
+    for (SimPlaylistPanelController *panel in @[plain, browser]) {
+        SimPlaylistPanelList *view = panel.playlistView;
         [view scrollRectToVisible:[view rectForRow:[view rowForPlaylistIndex:kRouterShowFirst]]];
-        if ([view.delegate playlistViewLinksLive:view]) live++;
+        if ([view linksLive]) live++;
         NSPoint at = NSZeroPoint;
         if (linkTextPoint(view, kRouterShowFirst, &at)) {
             texts++;
@@ -8435,18 +8424,18 @@ void routerNoLinksIn(RouterRunPtr run, SimPlaylistController *plain, SimPlaylist
                                              eventNumber:0
                                               clickCount:0
                                                 pressure:0]];
-            if (view->_links.hover) hover++;
-            if (view->_links.handShown) hands++;
-            [view links_mouseGone];
+            if (view.links.hover) hover++;
+            if (view.links.handShown) hands++;
+            [view mouseGone];
         }
         for (NSMenuItem *item in [panel probeTrackMenuAt:kRouterShowFirst].itemArray) {
-            if (item.action == @selector(goToAlbumClicked:) || item.action == @selector(goToArtistClicked:)) items++;
+            if (isTrackCommand(item, simplaylist::TrackCommand::GoToAlbum) || isTrackCommand(item, simplaylist::TrackCommand::GoToArtist)) items++;
             for (NSMenuItem *tag in item.submenu.itemArray) {  // Go to's year, BPM and genres (S48)
-                if (tag.action == @selector(goToTagClicked:)) items++;
+                if (isGoToTag(tag)) items++;
             }
         }
     }
-    SimPlaylistView *view = plain.playlistView;
+    SimPlaylistPanelList *view = plain.playlistView;
     const unsigned showsBefore = simplaylist::routerProbeCounts().shows;
     const RouterList browserBefore = routerList(routerBrowser(*run));
     NSPoint at = NSZeroPoint;
@@ -8455,7 +8444,7 @@ void routerNoLinksIn(RouterRunPtr run, SimPlaylistController *plain, SimPlaylist
         [view mouseDown:routerMouseEvent(*run, view, NSEventTypeLeftMouseDown, at, 0)];
         [view mouseUp:routerMouseEvent(*run, view, NSEventTypeLeftMouseUp, at, 0)];
     }
-    const bool pending = (bool)view->_links.pending;
+    const bool pending = (bool)view.links.pending;
     const bool selected = view.selectedIndices.count == 1 && [view.selectedIndices containsIndex:(NSUInteger)kRouterShowFirst];
     const uint64_t waitNs = (uint64_t)(NSEvent.doubleClickInterval * NSEC_PER_SEC) + NSEC_PER_SEC;
     routerWait(run, nowNs(), waitNs, ^bool {
@@ -8477,8 +8466,8 @@ void routerStepNoLinks(RouterRunPtr run) {
     const uint64_t appliedBefore = g_settingsApplied.load(std::memory_order_relaxed);
     linkTrialStyle(0);
     routerWait(run, nowNs(), kRouterPanelWaitNs, ^bool {
-        SimPlaylistController *plain = routerFixturePanelReady(*run);
-        SimPlaylistController *browser = routerRolePanel(jl_router::Role::Browser);
+        SimPlaylistPanelController *plain = routerFixturePanelReady(*run);
+        SimPlaylistPanelController *browser = routerRolePanel(jl_router::Role::Browser);
         return g_settingsApplied.load(std::memory_order_relaxed) > appliedBefore && plain && ![plain probeEditWorkPending] &&
                browser && ![browser probeEditWorkPending] && [browser.playlistView rowForPlaylistIndex:kRouterShowFirst] >= 0;
     }, ^(bool came) {
@@ -8600,7 +8589,7 @@ void routerStepModeOff(RouterRunPtr run) {
     // BC-F: an echo on every panel, role or not, which Browsing going off must clear (each panel re-reads its echo at the
     // event). Row 0, whatever the panel shows: the read in mode 0 gives -1 for any.
     size_t panels = 0;
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         [controller.playlistView probeSetEchoIndex:0];
         panels++;
     }
@@ -8619,7 +8608,7 @@ void routerStepModeOff(RouterRunPtr run) {
         const bool nowPlayingTag = routerTag(routerNowPlaying(*run)) == jl_router::Role::NowPlaying;
         const bool roleNone = simplaylist::roleOfIndex(browser) == jl_router::Role::None;
         size_t echoes = 0;
-        for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
             if ([controller.playlistView probeEchoIndex] != -1) echoes++;
         }
         const bool ok = came && !counts.lastEventOn && !simplaylist::browsingOn() && !lock && countSame && browserTag &&
@@ -8855,7 +8844,7 @@ void noteBrowserShow(const EditsTrial &trial, int step) {
     auto manager = playlist_manager::get();
     const size_t browser = playlistByGuid(trial.browserGuid);
     const RouterList held = routerList(browser);
-    SimPlaylistController *controller = g_controller;
+    SimPlaylistPanelController *controller = g_controller;
     NSDictionary<NSString *, id> *summary = [controller probePanelSummary];
     const std::string current = [summary[@"current"] UTF8String] ?: "";
     const char *panelRef = controller ? boundRefClass(trial.refs, current) : "none";
@@ -9417,7 +9406,7 @@ struct RolePanelsSeen {
 
 RolePanelsSeen rolePanelsSeen() {
     RolePanelsSeen seen;
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         NSDictionary<NSString *, id> *summary = [controller probePanelSummary];
         const jl_router::Role role = bindRole([summary[@"bind_text"] UTF8String] ?: "");
         if (role == jl_router::Role::None) continue;
@@ -9481,11 +9470,11 @@ void roleStepsRecord(PanelsRunPtr run, const char *settle);
 
 void roleStepsStart(PanelsRunPtr run) {
     try {
-        NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+        NSArray<SimPlaylistPanelController *> *panels = SimPlaylistProbePanels();
         run->stepStartNs = nowNs();
         run->readySinceNs = 0;
         run->drawsAtStart.clear();
-        for (SimPlaylistController *controller in panels) {
+        for (SimPlaylistPanelController *controller in panels) {
             run->drawsAtStart[(__bridge const void *)controller.playlistView] = panelDraws(controller.playlistView);
         }
         RoleStepsRun &roles = run->roles;
@@ -9511,12 +9500,12 @@ void roleStepsWait(PanelsRunPtr run) {
         role.rolePanels = seen.rolePanels;
         role.showing = seen.showing;
         role.lockOn = rolesOurLocks() > 0;
-        NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+        NSArray<SimPlaylistPanelController *> *panels = SimPlaylistProbePanels();
         PanelsStepProgress progress;
         progress.panels = panels.count;
         progress.artRedrawPending = g_artRedrawAwaitingDraw;
         progress.changesPending = SimPlaylistCallbackManager::instance().changesPending();
-        for (SimPlaylistController *controller in panels) {
+        for (SimPlaylistPanelController *controller in panels) {
             if ([controller probeEditWorkPending]) progress.workPending = true;
             if (panelHidden(controller)) continue;
             if ([controller probeArtRedrawScheduled]) progress.artRedrawPending = true;
@@ -9552,7 +9541,7 @@ void roleStepsWait(PanelsRunPtr run) {
 void roleStepsRecord(PanelsRunPtr run, const char *settle) {
     RoleStepsRun &roles = run->roles;
     const char *step = kRoleSteps[roles.step];
-    NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+    NSArray<SimPlaylistPanelController *> *panels = SimPlaylistProbePanels();
     run->panels = MAX(run->panels, panels.count);
     note("panels_step", "step=%s settle=%s waited_ms=%llu panels=%lu", step, settle,
          (nowNs() - run->stepStartNs) / NSEC_PER_MSEC, (unsigned long)panels.count);
@@ -10433,7 +10422,7 @@ void endEstimated(const EstimatedRunPtr &run, const char *status, long topAfter 
     g_detectionHold.release();
     const EstimatedSpy spy = g_estimatedSpy;
     g_estimatedSpy.on = false;
-    SimPlaylistController *controller = g_controller;
+    SimPlaylistPanelController *controller = g_controller;
     const uint64_t endNs = nowNs();
     NSInteger seed = 0;
     const bool anchorOk = !integerField(run->trial.spec, @"anchor_seed", &seed) || seed == run->trial.anchorIndex;
@@ -10467,7 +10456,7 @@ void estimatedStep(const EstimatedRunPtr &run, NS_NOESCAPE dispatch_block_t step
 // Whether a decoration a draw of what's in view shows is still unanswered: a track row's, a header row's group's, or in
 // List's header style 3, which has no header rows, the group's of each detected group the rows in view meet, while a group
 // column shows its badge under the cover (p9s-design G2).
-bool estimatedDecorationsPending(SimPlaylistView *view) {
+bool estimatedDecorationsPending(SimPlaylistPanelList *view) {
     if (!view.decorationsEnabled) return false;
     NSInteger first = 0;
     NSInteger last = 0;
@@ -10496,7 +10485,7 @@ bool estimatedDecorationsPending(SimPlaylistView *view) {
 // run goes by value, as in returnStep's users.
 void estimatedWaitForStep(EstimatedRunPtr run, dispatch_block_t done) {
     estimatedStep(run, ^{
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         if (!controller) {
             endEstimated(run, "no_panel");
             return;
@@ -10521,14 +10510,14 @@ void estimatedWaitForStep(EstimatedRunPtr run, dispatch_block_t done) {
     });
 }
 
-void estimatedStartStep(const EstimatedRunPtr &run, SimPlaylistView *view) {
+void estimatedStartStep(const EstimatedRunPtr &run, SimPlaylistPanelList *view) {
     run->drawsAtStep = g_drawCount;
     run->stepNs = nowNs();
     // A step that moves nothing still needs its draw.
     [view setNeedsDisplay:YES];
 }
 
-NSEvent *estimatedMouseEvent(const EstimatedRunPtr &run, SimPlaylistView *view, NSEventType type, NSPoint inWindow, NSEventModifierFlags flags) {
+NSEvent *estimatedMouseEvent(const EstimatedRunPtr &run, SimPlaylistPanelList *view, NSEventType type, NSPoint inWindow, NSEventModifierFlags flags) {
     return [NSEvent mouseEventWithType:type
                               location:inWindow
                          modifierFlags:flags
@@ -10540,26 +10529,26 @@ NSEvent *estimatedMouseEvent(const EstimatedRunPtr &run, SimPlaylistView *view, 
                               pressure:1.0];
 }
 
-void estimatedClick(const EstimatedRunPtr &run, SimPlaylistView *view, NSPoint point, NSEventModifierFlags flags) {
+void estimatedClick(const EstimatedRunPtr &run, SimPlaylistPanelList *view, NSPoint point, NSEventModifierFlags flags) {
     const NSPoint inWindow = [view convertPoint:point toView:nil];
     [view mouseDown:estimatedMouseEvent(run, view, NSEventTypeLeftMouseDown, inWindow, flags)];
     [view mouseUp:estimatedMouseEvent(run, view, NSEventTypeLeftMouseUp, inWindow, flags)];
 }
 
-NSRange estimatedTracksOfGroup(SimPlaylistView *view, NSInteger group) {
+NSRange estimatedTracksOfGroup(SimPlaylistPanelList *view, NSInteger group) {
     NSArray<NSNumber *> *starts = view.groupStarts;
     const NSInteger first = starts[(NSUInteger)group].integerValue;
     const NSInteger end = group + 1 < (NSInteger)starts.count ? starts[(NSUInteger)group + 1].integerValue : view.itemCount;
     return NSMakeRange((NSUInteger)first, (NSUInteger)(end - first));
 }
 
-CGFloat estimatedGroupTop(SimPlaylistView *view, NSInteger group) {
+CGFloat estimatedGroupTop(SimPlaylistPanelList *view, NSInteger group) {
     return [view yOffsetForRow:[view rowForGroupHeader:group]];
 }
 
 // What a draw puts in view now, with no layer in between. As the shots render: a draw at the view's own scale, so the
 // report's look is at what a draw does and the PNG at what's on the layer.
-NSBitmapImageRep *estimatedRender(SimPlaylistView *view) {
+NSBitmapImageRep *estimatedRender(SimPlaylistPanelList *view) {
     const NSRect visible = view.visibleRect;
     NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:visible];
     [view.effectiveAppearance performAsCurrentDrawingAppearance:^{
@@ -10577,7 +10566,7 @@ bool estimatedOneColour(NSBitmapImageRep *rep, NSRect visible, NSRect rect, bool
     return pixelsAreOneColour(rep.bitmapData, (size_t)rep.bytesPerRow, (size_t)rep.bitsPerPixel / 8, pixels);
 }
 
-EstimatedLook estimatedLook(SimPlaylistView *view) {
+EstimatedLook estimatedLook(SimPlaylistPanelList *view) {
     EstimatedLook look;
     NSBitmapImageRep *rep = estimatedRender(view);
     const NSRect visible = view.visibleRect;
@@ -10655,7 +10644,7 @@ struct EstimatedClickCase {
 
 // In one estimated group: a click on its band and in the art column on its band and padding, which take no track, and in
 // the art column and past it on a track, plain, cmd and shift. What's out of view isn't there to click on.
-std::vector<EstimatedClickCase> estimatedClickCases(SimPlaylistView *view, NSInteger group) {
+std::vector<EstimatedClickCase> estimatedClickCases(SimPlaylistPanelList *view, NSInteger group) {
     std::vector<EstimatedClickCase> cases;
     const NSRange tracks = estimatedTracksOfGroup(view, group);
     if (tracks.length == 0) return cases;
@@ -10701,7 +10690,7 @@ std::vector<EstimatedClickCase> estimatedClickCases(SimPlaylistView *view, NSInt
 
 // Whether the host's selection on the active playlist is the view's, index for index, by its selection mask. Read once a
 // click's hops are done, when its push has been through the host and back, so 0 is a push that went missing or elsewhere.
-bool hostSelectionIsView(SimPlaylistView *view) {
+bool hostSelectionIsView(SimPlaylistPanelList *view) {
     auto manager = playlist_manager::get();
     const size_t playlist = manager->get_active_playlist();
     if (playlist == SIZE_MAX) return false;
@@ -10719,8 +10708,8 @@ bool hostSelectionIsView(SimPlaylistView *view) {
     return hostSelected == selected.count;
 }
 
-void estimatedNoteClick(const EstimatedRunPtr &run, SimPlaylistView *view, const EstimatedClickCase &c, const char *place, double scrollAtStart) {
-    SimPlaylistController *controller = g_controller;
+void estimatedNoteClick(const EstimatedRunPtr &run, SimPlaylistPanelList *view, const EstimatedClickCase &c, const char *place, double scrollAtStart) {
+    SimPlaylistPanelController *controller = g_controller;
     NSIndexSet *selected = view.selectedIndices;
     const NSRange tracks = estimatedTracksOfGroup(view, c.group);
     const bool scrolled = controller && [controller probeScrollY] != scrollAtStart;
@@ -10737,12 +10726,12 @@ using EstimatedCasesPtr = std::shared_ptr<std::vector<EstimatedClickCase>>;
 // One click per few hops: what it finds has been through the host and back.
 void estimatedRunClicks(EstimatedRunPtr run, EstimatedCasesPtr cases, size_t index, const char *place, double scrollAtStart, dispatch_block_t done) {
     estimatedStep(run, ^{
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         if (!controller) {
             endEstimated(run, "no_panel");
             return;
         }
-        SimPlaylistView *view = controller.playlistView;
+        SimPlaylistPanelList *view = controller.playlistView;
         if (index >= cases->size()) {
             [view deselectAll];
             afterMs(kEstimatedHopMs, done);
@@ -10754,7 +10743,7 @@ void estimatedRunClicks(EstimatedRunPtr run, EstimatedCasesPtr cases, size_t ind
         [view deselectAll];
         afterMs(kEstimatedHopMs, ^{
             estimatedStep(run, ^{
-                SimPlaylistController *clicking = g_controller;
+                SimPlaylistPanelController *clicking = g_controller;
                 if (!clicking) {
                     endEstimated(run, "no_panel");
                     return;
@@ -10762,7 +10751,7 @@ void estimatedRunClicks(EstimatedRunPtr run, EstimatedCasesPtr cases, size_t ind
                 estimatedClick(run, clicking.playlistView, (*cases)[index].point, (*cases)[index].flags);
                 afterMs(kEstimatedHopMs, ^{
                     estimatedStep(run, ^{
-                        SimPlaylistController *reading = g_controller;
+                        SimPlaylistPanelController *reading = g_controller;
                         if (!reading) {
                             endEstimated(run, "no_panel");
                             return;
@@ -10776,7 +10765,7 @@ void estimatedRunClicks(EstimatedRunPtr run, EstimatedCasesPtr cases, size_t ind
     });
 }
 
-void estimatedNotePlace(const EstimatedRunPtr &run, SimPlaylistView *view, const char *place, NSInteger group, const EstimatedLook &look) {
+void estimatedNotePlace(const EstimatedRunPtr &run, SimPlaylistPanelList *view, const char *place, NSInteger group, const EstimatedLook &look) {
     NSInteger firstRow = 0;
     NSInteger lastRow = 0;
     const NSRect visible = view.visibleRect;
@@ -10802,12 +10791,12 @@ void estimatedGoToPlace(EstimatedRunPtr run, bool above);
 
 void estimatedAtPlace(EstimatedRunPtr run, bool above, NSInteger group) {
     estimatedStep(run, ^{
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         if (!controller) {
             endEstimated(run, "no_panel");
             return;
         }
-        SimPlaylistView *view = controller.playlistView;
+        SimPlaylistPanelList *view = controller.playlistView;
         const char *place = estimatedPlaceName(above);
         estimatedNotePlace(run, view, place, group, estimatedLook(view));
         char what[48];
@@ -10829,12 +10818,12 @@ void estimatedAtPlace(EstimatedRunPtr run, bool above, NSInteger group) {
 // the first after it, in the middle of the view, with the window's end above it.
 void estimatedGoToPlace(EstimatedRunPtr run, bool above) {
     estimatedStep(run, ^{
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         if (!controller) {
             endEstimated(run, "no_panel");
             return;
         }
-        SimPlaylistView *view = controller.playlistView;
+        SimPlaylistPanelList *view = controller.playlistView;
         [view deselectAll];
         const NSInteger group = above ? (NSInteger)run->detected.location - 1 : (NSInteger)NSMaxRange(run->detected);
         const CGFloat top = estimatedGroupTop(view, group);
@@ -10880,8 +10869,8 @@ void estimatedNextStyle(EstimatedRunPtr run) {
 
 // How far below the top of the view each of these tracks is, whichever rows it has. Those it can't find aren't compared.
 // The view's top is the same pixel either side of a correction, or these all move. The knob trial's too.
-std::vector<double> windowRowsBelowTop(SimPlaylistController *controller, NSRange tracks) {
-    SimPlaylistView *view = controller.playlistView;
+std::vector<double> windowRowsBelowTop(SimPlaylistPanelController *controller, NSRange tracks) {
+    SimPlaylistPanelList *view = controller.playlistView;
     const double scrollY = [controller probeScrollY];
     std::vector<double> rows;
     rows.reserve(tracks.length);
@@ -10892,31 +10881,31 @@ std::vector<double> windowRowsBelowTop(SimPlaylistController *controller, NSRang
     return rows;
 }
 
-std::vector<double> estimatedWindowRows(const EstimatedRunPtr &run, SimPlaylistController *controller) {
+std::vector<double> estimatedWindowRows(const EstimatedRunPtr &run, SimPlaylistPanelController *controller) {
     return windowRowsBelowTop(controller, run->windowTracks);
 }
 
 // The correction has landed, and the press from before it comes up.
 void estimatedAfterCorrection(EstimatedRunPtr run) {
     estimatedStep(run, ^{
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         if (!controller) {
             endEstimated(run, "no_panel");
             return;
         }
-        SimPlaylistView *view = controller.playlistView;
+        SimPlaylistPanelList *view = controller.playlistView;
         const NSInteger rowAtRelease = [view rowForPlaylistIndex:run->pressTrack];
         if (run->pressTrack >= 0) {
             [view mouseUp:estimatedMouseEvent(run, view, NSEventTypeLeftMouseUp, run->pressInWindow, 0)];
         }
         afterMs(kEstimatedHopMs, ^{
             estimatedStep(run, ^{
-                SimPlaylistController *settling = g_controller;
+                SimPlaylistPanelController *settling = g_controller;
                 if (!settling) {
                     endEstimated(run, "no_panel");
                     return;
                 }
-                SimPlaylistView *settled = settling.playlistView;
+                SimPlaylistPanelList *settled = settling.playlistView;
                 NSIndexSet *selected = settled.selectedIndices;
                 note("estimated_straddle", "track=%ld row_at_press=%ld row_at_release=%ld selected=%lu first=%ld last=%ld host_same=%d",
                      (long)run->pressTrack, (long)run->pressRow, (long)rowAtRelease, (unsigned long)selected.count,
@@ -10926,7 +10915,7 @@ void estimatedAfterCorrection(EstimatedRunPtr run) {
                 estimatedStartStep(run, settled);
                 estimatedWaitForStep(run, ^{
                     estimatedStep(run, ^{
-                        SimPlaylistController *last = g_controller;
+                        SimPlaylistPanelController *last = g_controller;
                         if (!last) {
                             endEstimated(run, "no_panel");
                             return;
@@ -10970,12 +10959,12 @@ void estimatedWaitForCorrection(EstimatedRunPtr run) {
 // correction, as nothing else can have one come at a known moment.
 void estimatedPressAndLetGo(EstimatedRunPtr run) {
     estimatedStep(run, ^{
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         if (!controller) {
             endEstimated(run, "no_panel");
             return;
         }
-        SimPlaylistView *view = controller.playlistView;
+        SimPlaylistPanelList *view = controller.playlistView;
         const NSRect visible = view.visibleRect;
         const NSInteger first = run->landedTop;
         const CGFloat trackX = view.groupColumnWidth + kEstimatedTrackX;
@@ -10998,18 +10987,18 @@ void estimatedPressAndLetGo(EstimatedRunPtr run) {
 // Back where it landed, at the first style, as it was before any of this.
 void estimatedRelease(EstimatedRunPtr run) {
     estimatedApplyStyle(run, run->styles.front(), ^{
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         if (!controller) {
             endEstimated(run, "no_panel");
             return;
         }
-        SimPlaylistView *view = controller.playlistView;
+        SimPlaylistPanelList *view = controller.playlistView;
         [view deselectAll];
         [controller probeScrollToPlaylistIndex:run->landedTop offset:run->landedOffset];
         estimatedStartStep(run, view);
         estimatedWaitForStep(run, ^{
             estimatedStep(run, ^{
-                SimPlaylistController *panel = g_controller;
+                SimPlaylistPanelController *panel = g_controller;
                 if (!panel) {
                     endEstimated(run, "no_panel");
                     return;
@@ -11029,8 +11018,8 @@ void estimatedRelease(EstimatedRunPtr run) {
 // A click on a real group's band and art column first: what shows a group click can be seen at all. A window's first real
 // group is as good as any, and a click finds its row whether that's in view or not.
 void estimatedControlClicks(EstimatedRunPtr run, dispatch_block_t done) {
-    SimPlaylistController *controller = g_controller;
-    SimPlaylistView *view = controller.playlistView;
+    SimPlaylistPanelController *controller = g_controller;
+    SimPlaylistPanelList *view = controller.playlistView;
     auto cases = std::make_shared<std::vector<EstimatedClickCase>>();
     const CGFloat column = view.groupColumnWidth;
     const NSInteger group = (NSInteger)run->detected.location;
@@ -11050,7 +11039,7 @@ void estimatedControlClicks(EstimatedRunPtr run, dispatch_block_t done) {
 // With the worker held and the window up. In a quit_held plan that's all it asked for.
 void estimatedAtWindow(EstimatedRunPtr run) {
     estimatedStep(run, ^{
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         if (!controller) {
             endEstimated(run, "no_panel");
             return;
@@ -11066,7 +11055,7 @@ void estimatedAtWindow(EstimatedRunPtr run) {
             [NSApp terminate:nil];
             return;
         }
-        SimPlaylistView *view = controller.playlistView;
+        SimPlaylistPanelList *view = controller.playlistView;
         [controller probeAnchorIndex:&run->landedTop offset:&run->landedOffset];
         run->detected = view.detectedGroupRange;
         const NSUInteger groups = view.groupStarts.count;
@@ -11093,7 +11082,7 @@ void estimatedWaitForWindow(EstimatedRunPtr run) {
     estimatedStep(run, ^{
         const uint64_t now = nowNs();
         const uint64_t rebuilds = g_rebuildsBegun.load(std::memory_order_relaxed) - run->rebuildsAtOpen;
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         if (rebuilds > 0 && g_detectionHold.workerIsHeld() && controller) {
             estimatedStartStep(run, controller.playlistView);
             estimatedWaitForStep(run, ^{
@@ -11222,7 +11211,7 @@ struct KnobLook {
     uint64_t completions = 0;   // groups_complete since the knob was held
 };
 
-KnobLook knobLook(const KnobRunPtr &run, SimPlaylistController *controller) {
+KnobLook knobLook(const KnobRunPtr &run, SimPlaylistPanelController *controller) {
     KnobLook look;
     [controller probeAnchorIndex:&look.top offset:&look.offset];
     const std::vector<double> rows = windowRowsBelowTop(controller, run->windowTracks);
@@ -11246,7 +11235,7 @@ void endKnob(const KnobRunPtr &run, const char *status) {
     if (run->finished) return;
     run->finished = true;
     g_detectionHold.release();
-    SimPlaylistController *controller = g_controller;
+    SimPlaylistPanelController *controller = g_controller;
     // Never left held for what comes next: what waits is taken, as at a live scroll's end.
     if (run->held && controller) [controller probeSetKnobHeld:NO];
     run->held = false;
@@ -11277,7 +11266,7 @@ void knobStep(const KnobRunPtr &run, NS_NOESCAPE dispatch_block_t step) {
     }
 }
 
-void knobStartStep(const KnobRunPtr &run, SimPlaylistView *view) {
+void knobStartStep(const KnobRunPtr &run, SimPlaylistPanelList *view) {
     run->drawsAtStep = g_drawCount;
     run->stepNs = nowNs();
     [view setNeedsDisplay:YES];
@@ -11286,7 +11275,7 @@ void knobStartStep(const KnobRunPtr &run, SimPlaylistView *view) {
 // As the estimated trial's, with no provider to wait for.
 void knobWaitForStep(KnobRunPtr run, dispatch_block_t done) {
     knobStep(run, ^{
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         if (!controller) {
             endKnob(run, "no_panel");
             return;
@@ -11313,7 +11302,7 @@ void knobWaitForStep(KnobRunPtr run, dispatch_block_t done) {
 // The release has settled: one more look, and the end.
 void knobAfterRelease(KnobRunPtr run) {
     knobStep(run, ^{
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         if (!controller) {
             endKnob(run, "no_panel");
             return;
@@ -11327,7 +11316,7 @@ void knobAfterRelease(KnobRunPtr run) {
 // right after, in the same turn, before any draw.
 void knobLetGo(KnobRunPtr run) {
     knobStep(run, ^{
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         if (!controller) {
             endKnob(run, "no_panel");
             return;
@@ -11349,7 +11338,7 @@ void knobLetGo(KnobRunPtr run) {
 // The worker has been let go with the knob held: its answer comes back to wait, or lands, which is the failure this is for.
 void knobWaitForAnswer(KnobRunPtr run) {
     knobStep(run, ^{
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         if (!controller) {
             endKnob(run, "no_panel");
             return;
@@ -11376,12 +11365,12 @@ void knobWaitForAnswer(KnobRunPtr run) {
 // The window is up and settled, with the worker held: what it's at, then the knob held and the worker let go.
 void knobAtWindow(KnobRunPtr run) {
     knobStep(run, ^{
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         if (!controller) {
             endKnob(run, "no_panel");
             return;
         }
-        SimPlaylistView *view = controller.playlistView;
+        SimPlaylistPanelList *view = controller.playlistView;
         [controller probeAnchorIndex:&run->topBefore offset:&run->offsetBefore];
         run->detected = view.detectedGroupRange;
         const NSUInteger groups = view.groupStarts.count;
@@ -11412,7 +11401,7 @@ void knobAtWindow(KnobRunPtr run) {
 void knobWaitForWindow(KnobRunPtr run) {
     knobStep(run, ^{
         const uint64_t rebuilds = g_rebuildsBegun.load(std::memory_order_relaxed) - run->rebuildsAtOpen;
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         if (rebuilds > 0 && g_detectionHold.workerIsHeld() && controller) {
             knobStartStep(run, controller.playlistView);
             knobWaitForStep(run, ^{
@@ -11612,7 +11601,7 @@ struct ListopsRun;
 struct ListopsStep {
     const char *name;
     // Empty once it has done what it does, or why it couldn't, and then it has done nothing.
-    std::function<std::string(ListopsRun &, SimPlaylistView *)> run;
+    std::function<std::string(ListopsRun &, SimPlaylistPanelList *)> run;
 };
 
 struct ListopsRun {
@@ -11627,7 +11616,7 @@ struct ListopsRun {
     metadb_handle_list tracks;  // the fixture's first kListopsTracksA + kListopsTracksB
     NSResponder *responderBefore = nil;
     bool responderTaken = false;
-    SimPlaylistDragStart *dragStart = nil;  // a probe drag is installed while this is set
+    SimPlaylistProbeDrag *dragStart = nil;  // a probe drag is installed while this is set
     NSInteger eventNumber = 0;
     std::string why;
     const char *op = "-";  // what the view said a drop in this step would do
@@ -11664,7 +11653,7 @@ std::string listopsActivate(const ListopsRun &run, int list) {
     return "";
 }
 
-NSEvent *listopsMouseEvent(ListopsRun &run, SimPlaylistView *view, NSEventType type, NSPoint inWindow, NSEventModifierFlags flags) {
+NSEvent *listopsMouseEvent(ListopsRun &run, SimPlaylistPanelList *view, NSEventType type, NSPoint inWindow, NSEventModifierFlags flags) {
     return [NSEvent mouseEventWithType:type
                               location:inWindow
                          modifierFlags:flags
@@ -11676,7 +11665,7 @@ NSEvent *listopsMouseEvent(ListopsRun &run, SimPlaylistView *view, NSEventType t
                               pressure:1.0];
 }
 
-NSEvent *listopsKeyEvent(SimPlaylistView *view, NSString *characters, unsigned short keyCode, NSEventModifierFlags flags) {
+NSEvent *listopsKeyEvent(SimPlaylistPanelList *view, NSString *characters, unsigned short keyCode, NSEventModifierFlags flags) {
     return [NSEvent keyEventWithType:NSEventTypeKeyDown
                             location:NSZeroPoint
                        modifierFlags:flags
@@ -11691,7 +11680,7 @@ NSEvent *listopsKeyEvent(SimPlaylistView *view, NSString *characters, unsigned s
 
 // A point in the window on the row of the track at this index, past the art column, as the estimated trial clicks: its
 // middle for a click, near its top edge for a drop, which then goes before it.
-std::string listopsTrackPoint(SimPlaylistView *view, NSInteger playlistIndex, bool top, NSPoint *outInWindow) {
+std::string listopsTrackPoint(SimPlaylistPanelList *view, NSInteger playlistIndex, bool top, NSPoint *outInWindow) {
     if (!view.window) return "no_window";
     if (playlistIndex < 0 || playlistIndex >= view.itemCount) return "no_row";
     const NSInteger row = [view rowForPlaylistIndex:playlistIndex];
@@ -11704,7 +11693,7 @@ std::string listopsTrackPoint(SimPlaylistView *view, NSInteger playlistIndex, bo
 
 // A click on a track's row, as real NSEvents through the view's own mouseDown: and mouseUp:. Not through the window,
 // which would bring it to the front.
-std::string listopsClick(ListopsRun &run, SimPlaylistView *view, NSInteger playlistIndex, NSEventModifierFlags flags) {
+std::string listopsClick(ListopsRun &run, SimPlaylistPanelList *view, NSInteger playlistIndex, NSEventModifierFlags flags) {
     NSPoint inWindow = NSZeroPoint;
     const std::string why = listopsTrackPoint(view, playlistIndex, false, &inWindow);
     if (!why.empty()) return why;
@@ -11714,7 +11703,7 @@ std::string listopsClick(ListopsRun &run, SimPlaylistView *view, NSInteger playl
 }
 
 // A plain click on the first and a shift-click on the last. Both rows are checked first, so it's both or neither.
-std::string listopsSelectRange(ListopsRun &run, SimPlaylistView *view, NSInteger first, NSInteger last) {
+std::string listopsSelectRange(ListopsRun &run, SimPlaylistPanelList *view, NSInteger first, NSInteger last) {
     NSPoint unused = NSZeroPoint;
     std::string why = listopsTrackPoint(view, first, false, &unused);
     if (why.empty()) why = listopsTrackPoint(view, last, false, &unused);
@@ -11723,7 +11712,7 @@ std::string listopsSelectRange(ListopsRun &run, SimPlaylistView *view, NSInteger
     return listopsClick(run, view, last, NSEventModifierFlagShift);
 }
 
-std::string listopsSelectEach(ListopsRun &run, SimPlaylistView *view, std::initializer_list<NSInteger> indices) {
+std::string listopsSelectEach(ListopsRun &run, SimPlaylistPanelList *view, std::initializer_list<NSInteger> indices) {
     NSPoint unused = NSZeroPoint;
     for (NSInteger index : indices) {
         const std::string why = listopsTrackPoint(view, index, false, &unused);
@@ -11738,7 +11727,7 @@ std::string listopsSelectEach(ListopsRun &run, SimPlaylistView *view, std::initi
 }
 
 // A key through the view's own keyDown:, as the window would send it with the view first responder.
-std::string listopsKey(SimPlaylistView *view, NSString *characters, unsigned short keyCode) {
+std::string listopsKey(SimPlaylistPanelList *view, NSString *characters, unsigned short keyCode) {
     if (!view.window) return "no_window";
     [view keyDown:listopsKeyEvent(view, characters, keyCode, 0)];
     return "";
@@ -11746,7 +11735,7 @@ std::string listopsKey(SimPlaylistView *view, NSString *characters, unsigned sho
 
 // Cmd+Z or Cmd+Shift+Z through performKeyEquivalent:, which takes it only from the window's first responder. Whatever
 // held that before goes back at the end.
-std::string listopsUndo(ListopsRun &run, SimPlaylistView *view, bool redo) {
+std::string listopsUndo(ListopsRun &run, SimPlaylistPanelList *view, bool redo) {
     NSWindow *window = view.window;
     if (!window) return "no_window";
     if (!run.responderTaken) {
@@ -11788,7 +11777,7 @@ std::string listopsKeyTypes(NSDictionary *payload) {
 }
 
 // The internal data a drag carries for other readers, from its one pasteboard writer: what a drop with no capture reads.
-NSData *listopsInternalData(SimPlaylistDragStart *start) {
+NSData *listopsInternalData(SimPlaylistProbeDrag *start) {
     id first = start.firstItem;
     if ([first isKindOfClass:[SimPlaylistDragItem class]]) return ((SimPlaylistDragItem *)first).internalData;
     if ([first isKindOfClass:[NSPasteboardItem class]]) return [(NSPasteboardItem *)first dataForType:SimPlaylistPasteboardType];
@@ -11798,9 +11787,9 @@ NSData *listopsInternalData(SimPlaylistDragStart *start) {
 // What a drag start built, with no path: its writers, the first one's kind, the internal data by key and type and whether
 // it reads back as the payload, and whether the payload names the playlist on screen by the host's number for it and the
 // indices it was given.
-void listopsNoteDrag(const ListopsRun &run, NSIndexSet *indices, SimPlaylistDragStart *start) {
+void listopsNoteDrag(const ListopsRun &run, NSIndexSet *indices, SimPlaylistProbeDrag *start) {
     unsigned long urls = 0, promises = 0, others = 0;
-    for (id writer in start.fileWriters) {
+    for (id writer in start.source.fileWriters) {
         if ([writer isKindOfClass:[NSURL class]]) {
             urls++;
         } else if ([writer isKindOfClass:[SimPlaylistDragItem class]]) {
@@ -11822,7 +11811,7 @@ void listopsNoteDrag(const ListopsRun &run, NSIndexSet *indices, SimPlaylistDrag
                                                                     fromData:internal
                                                                        error:nil]
                              : nil;
-    NSDictionary *payload = start.dragData;
+    NSDictionary *payload = start.source.dragData;
     const std::string types = [unarchived isKindOfClass:[NSDictionary class]] ? listopsKeyTypes(unarchived) : "none";
     const size_t active = playlist_manager::get()->get_active_playlist();
     id source = payload[@"sourcePlaylist"];
@@ -11835,30 +11824,30 @@ void listopsNoteDrag(const ListopsRun &run, NSIndexSet *indices, SimPlaylistDrag
     note("listops_drag",
          "index=%lu step=%lu name=%s tracks=%lu writers=%lu urls=%lu promises=%lu other=%lu promised=%d first=%s internal=%s internal_same=%d snapshot=%d source_same=%d indices_same=%d paths=%lu",
          (unsigned long)run.trial.index, (unsigned long)run.step, run.steps[run.step].name, (unsigned long)indices.count,
-         (unsigned long)start.fileWriters.count, urls, promises, others, start.promised ? 1 : 0, firstKind, types.c_str(),
-         [unarchived isEqual:payload] ? 1 : 0, start.snapshot ? 1 : 0, sourceSame ? 1 : 0, [payload[@"indices"] isEqual:given] ? 1 : 0,
+         (unsigned long)start.source.fileWriters.count, urls, promises, others, start.source.promised ? 1 : 0, firstKind, types.c_str(),
+         [unarchived isEqual:payload] ? 1 : 0, start.captured ? 1 : 0, sourceSame ? 1 : 0, [payload[@"indices"] isEqual:given] ? 1 : 0,
          [paths isKindOfClass:[NSArray class]] ? (unsigned long)[(NSArray *)paths count] : 0UL);
     // The JL entity list on the drag's one item (W10), read back as another component's drop reads it, on its own line so
     // the record above compares field for field with a label from before it: n read back, against the tracks dragged and
     // the capture's tracks, place by place.
-    const DragEntitiesBack back = readBackDragEntities(start.firstItem, start.snapshot);
+    const DragEntitiesBack back = readBackDragEntities(start);
     note("drag_entities", "index=%lu step=%lu name=%s n=%zu tracks=%lu captured=%zu same=%zu local=%d first=%s",
          (unsigned long)run.trial.index, (unsigned long)run.step, run.steps[run.step].name, back.read,
          (unsigned long)indices.count, back.captured, back.same, back.allLocal ? 1 : 0, back.first);
 }
 
 // A drag of what's selected in the view, begun as -mouseDragged: begins one, with no session.
-std::string listopsBeginDrag(ListopsRun &run, SimPlaylistView *view) {
+std::string listopsBeginDrag(ListopsRun &run, SimPlaylistPanelList *view) {
     if (run.dragStart) return "already_dragging";
     NSIndexSet *indices = [view.selectedIndices copy];
-    SimPlaylistDragStart *start = [view probeBeginDrag:indices];
+    SimPlaylistProbeDrag *start = [view probeBeginDrag:indices];
     if (!start) return "no_drag_start";
     run.dragStart = start;
     listopsNoteDrag(run, indices, start);
     return "";
 }
 
-void listopsEndDrag(ListopsRun &run, SimPlaylistView *view) {
+void listopsEndDrag(ListopsRun &run, SimPlaylistPanelList *view) {
     if (!run.dragStart) return;
     [view probeEndDrag];
     run.dragStart = nil;
@@ -11873,7 +11862,7 @@ const char *listopsOperationName(NSDragOperation operation) {
 
 // A drop as AppKit makes one on the view: entered, updated, prepare, perform and conclude, with a pasteboard of its own,
 // released after. *op is what the view said the drop would do.
-BOOL deliverDrop(SimPlaylistView *view, SplListopsDraggingInfo *info, const char **op) {
+BOOL deliverDrop(SimPlaylistPanelList *view, SplListopsDraggingInfo *info, const char **op) {
     [view draggingEntered:info];
     *op = listopsOperationName([view draggingUpdated:info]);
     BOOL taken = [view prepareForDragOperation:info] && [view performDragOperation:info];
@@ -11882,18 +11871,18 @@ BOOL deliverDrop(SimPlaylistView *view, SplListopsDraggingInfo *info, const char
     return taken;
 }
 
-BOOL listopsDeliverDrop(ListopsRun &run, SimPlaylistView *view, SplListopsDraggingInfo *info) {
+BOOL listopsDeliverDrop(ListopsRun &run, SimPlaylistPanelList *view, SplListopsDraggingInfo *info) {
     return deliverDrop(view, info, &run.op);
 }
 
 // A drag of these rows of one panel's view dropped in another's before the track at this index, with no Option held: a
 // Move, unless the views make it a copy. Begun, delivered and ended in one call, as listopsDrop's. Empty once it was taken.
-std::string dropAcross(SimPlaylistView *source, NSIndexSet *indices, SimPlaylistView *target, NSInteger before, const char **op) {
+std::string dropAcross(SimPlaylistPanelList *source, NSIndexSet *indices, SimPlaylistPanelList *target, NSInteger before, const char **op) {
     *op = "-";
     NSPoint inWindow = NSZeroPoint;
     const std::string why = listopsTrackPoint(target, before, true, &inWindow);
     if (!why.empty()) return why;
-    SimPlaylistDragStart *start = [source probeBeginDrag:indices];
+    SimPlaylistProbeDrag *start = [source probeBeginDrag:indices];
     if (!start) return "no_drag_start";
     SplListopsDraggingInfo *info = [[SplListopsDraggingInfo alloc] init];
     info.source = source;
@@ -11912,7 +11901,7 @@ std::string dropAcross(SimPlaylistView *source, NSIndexSet *indices, SimPlaylist
 
 // The drag under way dropped before the track at this index of the playlist on screen, with Option held or not, and
 // the drag's end. Its pasteboard holds what a drag's does for another process: the internal data.
-std::string listopsDrop(ListopsRun &run, SimPlaylistView *view, NSInteger before, bool option) {
+std::string listopsDrop(ListopsRun &run, SimPlaylistPanelList *view, NSInteger before, bool option) {
     if (!run.dragStart) return "no_drag";
     NSPoint inWindow = NSZeroPoint;
     const std::string why = listopsTrackPoint(view, before, true, &inWindow);
@@ -11936,7 +11925,7 @@ std::string listopsDrop(ListopsRun &run, SimPlaylistView *view, NSInteger before
 
 // What the album list drops: foobar2000 locations, here the fixture's first tracks', from no view of this process. The
 // paths are only on the trial's own pasteboard, which goes when it's done.
-std::string listopsLocationsDrop(ListopsRun &run, SimPlaylistView *view, NSInteger before) {
+std::string listopsLocationsDrop(ListopsRun &run, SimPlaylistPanelList *view, NSInteger before) {
     NSPoint inWindow = NSZeroPoint;
     const std::string why = listopsTrackPoint(view, before, true, &inWindow);
     if (!why.empty()) return why;
@@ -12005,14 +11994,14 @@ std::string listopsRemove(const ListopsRun &run, int list) {
 }
 
 // A drag begun, then what's done before its drop: each part only if the one before it was.
-std::string listopsCapture(ListopsRun &run, SimPlaylistView *view, const std::function<std::string()> &then) {
+std::string listopsCapture(ListopsRun &run, SimPlaylistPanelList *view, const std::function<std::string()> &then) {
     const std::string why = listopsBeginDrag(run, view);
     return why.empty() ? then() : why;
 }
 
 // The way back, on every way out: no drag left installed, the playlist active before active again, the three gone, the
 // queue empty, and the first responder what it was.
-std::string listopsCleanup(ListopsRun &run, SimPlaylistView *view) {
+std::string listopsCleanup(ListopsRun &run, SimPlaylistPanelList *view) {
     if (view) listopsEndDrag(run, view);
     auto manager = playlist_manager::get();
     const size_t start = listopsStartIndex(run);
@@ -12040,7 +12029,7 @@ std::string listopsCleanup(ListopsRun &run, SimPlaylistView *view) {
 
 std::vector<ListopsStep> listopsSteps() {
     using R = ListopsRun;
-    using V = SimPlaylistView;
+    using V = SimPlaylistPanelList;
     const NSEventModifierFlags cmd = NSEventModifierFlagCommand;
     const NSEventModifierFlags shift = NSEventModifierFlagShift;
     return {
@@ -12120,7 +12109,7 @@ std::string listopsListFields(char prefix, size_t playlist) {
 }
 
 // The step's record, then its console lines.
-void listopsNoteStep(ListopsRun &run, SimPlaylistView *view) {
+void listopsNoteStep(ListopsRun &run, SimPlaylistPanelList *view) {
     auto manager = playlist_manager::get();
     const size_t active = manager->get_active_playlist();
     std::string lists;
@@ -12176,7 +12165,7 @@ void listopsAbort(const ListopsRunPtr &run, const char *reason) {
     note("trial_error", "index=%lu reason=%s step=%lu name=%s", (unsigned long)run->trial.index, reason, (unsigned long)run->step, name);
     g_consoleTaking.store(false, std::memory_order_release);
     try {
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         listopsCleanup(*run, controller.playlistView);
     } catch (const std::exception &) {
         note("trial_error", "index=%lu reason=cleanup_failed", (unsigned long)run->trial.index);
@@ -12192,7 +12181,7 @@ void listopsRunStep(ListopsRunPtr run);
 void listopsWaitForStep(ListopsRunPtr run) {
     if (run->finished) return;
     try {
-        SimPlaylistController *controller = g_controller;
+        SimPlaylistPanelController *controller = g_controller;
         if (!controller) {
             listopsAbort(run, "no_panel");
             return;
@@ -12234,7 +12223,7 @@ void listopsRunStep(ListopsRunPtr run) {
         listopsEnd(run, "ok");
         return;
     }
-    SimPlaylistController *controller = g_controller;
+    SimPlaylistPanelController *controller = g_controller;
     if (!controller) {
         listopsAbort(run, "no_panel");
         return;
@@ -12436,10 +12425,10 @@ std::optional<int64_t> welcomeRealSpl(const char *key) {
 }
 
 // The panel the style is read from: the first to draw, if it's shown, else the first shown.
-SimPlaylistController *welcomePanel() {
-    SimPlaylistController *known = g_controller;
+SimPlaylistPanelController *welcomePanel() {
+    SimPlaylistPanelController *known = g_controller;
     if (known && !panelHidden(known)) return known;
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         if (!panelHidden(controller)) return controller;
     }
     return nil;
@@ -12474,8 +12463,8 @@ struct WelcomePanelLooks {
 
 WelcomePanelLooks welcomePanelLooks(long wantStyle, long wantSize) {
     WelcomePanelLooks looks;
-    SimPlaylistController *reference = welcomePanel();
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    SimPlaylistPanelController *reference = welcomePanel();
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         if (panelHidden(controller)) continue;
         NSDictionary<NSString *, NSNumber *> *look = [controller probeAppliedLook];
         const long style = look[@"style"].longValue;
@@ -12763,14 +12752,14 @@ using BrowsingHiddenRunPtr = std::shared_ptr<BrowsingHiddenRun>;
 
 // The first shown panel that follows the active playlist, once it shows that playlist with tracks and the trial's track's
 // row laid out; nil until then.
-SimPlaylistController *browsingHiddenPlainPanel() {
+SimPlaylistPanelController *browsingHiddenPlainPanel() {
     auto manager = playlist_manager::get();
     const size_t active = manager->get_active_playlist();
     if (active == SIZE_MAX) return nil;
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         if (panelHidden(controller) || ![controller probeFollowsActive]) continue;
         if (!routerPanelShows(controller, active)) return nil;
-        SimPlaylistView *view = controller.playlistView;
+        SimPlaylistPanelList *view = controller.playlistView;
         const size_t count = manager->playlist_get_item_count(active);
         if (count <= (size_t)kBrowsingHiddenTrack || (size_t)view.itemCount != count ||
             [view rowForPlaylistIndex:kBrowsingHiddenTrack] < 0) {
@@ -12792,7 +12781,7 @@ struct BrowsingHiddenBands {
 
 BrowsingHiddenBands browsingHiddenBands() {
     BrowsingHiddenBands bands;
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         NSDictionary<NSString *, id> *summary = [controller probePanelSummary];
         if (bindRole([summary[@"bind_text"] UTF8String] ?: "") == jl_router::Role::None) continue;
         bands.panels++;
@@ -12815,7 +12804,7 @@ void browsingHiddenFinish(const BrowsingHiddenRunPtr &run, const char *status) {
 }
 
 void browsingHiddenMeasure(BrowsingHiddenRunPtr run, bool settled, uint64_t waited) {
-    SimPlaylistController *panel = browsingHiddenPlainPanel();
+    SimPlaylistPanelController *panel = browsingHiddenPlainPanel();
     const BrowsingHiddenBands bands = browsingHiddenBands();
     const std::optional<int64_t> stored = welcomeRealInt(jl_router::kModeKey);
     const std::optional<int64_t> legacy = welcomeRealInt(kLegacyModeKey);
@@ -12826,7 +12815,7 @@ void browsingHiddenMeasure(BrowsingHiddenRunPtr run, bool settled, uint64_t wait
     const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
     std::string optReturn = "no_panel";
     if (panel) {
-        SimPlaylistView *view = panel.playlistView;
+        SimPlaylistPanelList *view = panel.playlistView;
         const std::string why = routerFocusRow(run->keys, panel, kBrowsingHiddenTrack);
         if (!why.empty()) {
             optReturn = why;
@@ -13959,11 +13948,11 @@ void waitForLaunchSettled(NSUInteger index, uint64_t startNs, const char *tag, d
     bool done = false;
     // As in waitUntilSettled: libdispatch isn't exception-transparent.
     try {
-        NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
+        NSArray<SimPlaylistPanelController *> *panels = SimPlaylistProbePanels();
         const uint64_t now = nowNs();
         spl_probe::PrefsLaunchSettle settle;
         settle.changesPending = SimPlaylistCallbackManager::instance().changesPending();
-        for (SimPlaylistController *controller in panels) {
+        for (SimPlaylistPanelController *controller in panels) {
             if ([controller probeEditWorkPending]) settle.workPending = true;
         }
         settle.panelSettled = isSettled(progressOf(TimedTrial(), now));
@@ -14168,8 +14157,8 @@ void groupPanelStep(GroupRunPtr run) {
         afterMs(kFirstSettledPollMs, ^{
             groupWaitQuiet(nowNs(), ^(bool quiet) {
                 try {
-                    SimPlaylistController *controller = g_controller;
-                    SimPlaylistView *view = controller.playlistView;
+                    SimPlaylistPanelController *controller = g_controller;
+                    SimPlaylistPanelList *view = controller.playlistView;
                     const std::vector<size_t> starts = groupStartsOf(view.groupStarts);
                     NSString *first = view.groupHeaders.firstObject;
                     const bool shown = controller && (size_t)[controller probeShownPlaylistIndex] == run->scratch;
@@ -14459,7 +14448,7 @@ void groupOpenB(GroupRunPtr run) {
         if (manager->get_active_playlist() != playlist) manager->set_active_playlist(playlist);
         afterMs(kFirstSettledPollMs, ^{
             groupWaitQuiet(nowNs(), ^(bool quiet) {
-                SimPlaylistController *controller = g_controller;
+                SimPlaylistPanelController *controller = g_controller;
                 const bool shown = controller && (size_t)[controller probeShownPlaylistIndex] == playlist;
                 note("group_b_open", "index=%lu target=%s settle=%s shown=%d groups=%lu spec_hash=%s", (unsigned long)run->index,
                      name, quiet ? "ok" : "timeout", shown ? 1 : 0, (unsigned long)controller.playlistView.groupStarts.count,
@@ -14567,7 +14556,7 @@ std::atomic<uint64_t> g_sortReorderNs{0};
 // The draws after a step's reorder, while a step watches them (main thread).
 struct SortDrawWatch {
     bool on = false;
-    __weak SimPlaylistView *view = nil;
+    __weak SimPlaylistPanelList *view = nil;
     size_t playlist = SIZE_MAX;
     titleformat_object::ptr header;
     uint64_t sinceNs = 0;  // the step's start: only a reorder after it counts
@@ -14583,7 +14572,7 @@ SortDrawWatch g_sortDraws;
 
 // From onDraw. Each visible detected group's header against its first track's, formatted now with the panel's header
 // pattern, at most kSortStaleGroups.
-void noteSortDraw(SimPlaylistView *view, uint64_t t) {
+void noteSortDraw(SimPlaylistPanelList *view, uint64_t t) {
     SortDrawWatch &watch = g_sortDraws;
     if (!watch.on || view != watch.view || watch.playlist == SIZE_MAX || watch.header.is_empty()) return;
     const uint64_t reorderNs = std::max(g_sortReorderNs.load(std::memory_order_relaxed), watch.undoNs);
@@ -14702,7 +14691,7 @@ struct SortStep {
     int target;  // index into the run's targets, -1 for none
     Kind kind;
     bool descending;  // a sort step's: which way it must leave the list
-    std::function<std::string(SortRun &, SimPlaylistController *)> run;
+    std::function<std::string(SortRun &, SimPlaylistPanelController *)> run;
 };
 
 struct SortRun {
@@ -14716,7 +14705,7 @@ struct SortRun {
     size_t step = 0;
     GUID start = {};
     bool hasStart = false;
-    __weak SimPlaylistController *panel = nil;  // the panel that sorts: the first one, or in bound the one on the 50k fixture
+    __weak SimPlaylistPanelController *panel = nil;  // the panel that sorts: the first one, or in bound the one on the 50k fixture
     NSResponder *responderBefore = nil;
     bool responderTaken = false;
     service_ptr_t<playlist_lock> lock;
@@ -14774,11 +14763,11 @@ uint64_t sortOrderOf(size_t playlist, size_t *outCount) {
 }
 
 // The panel's sort menu for its column, as the trial reads it: "A+*_D+_U+" (sortMenuText).
-std::string sortMenuOf(SimPlaylistController *panel, NSInteger column) {
+std::string sortMenuOf(SimPlaylistPanelController *panel, NSInteger column) {
     std::vector<SortMenuItemSeen> seen;
     for (NSMenuItem *item in [panel probeSortMenuItemsForColumn:column]) {
         SortMenuItemSeen one;
-        one.kind = item.tag == 0 ? 'A' : item.tag == 1 ? 'D' : 'U';
+        one.kind = item.tag == kSortAscendingId ? 'A' : item.tag == kSortDescendingId ? 'D' : 'U';
         one.enabled = item.enabled;
         one.checked = item.state == NSControlStateValueOn;
         seen.push_back(one);
@@ -14800,7 +14789,7 @@ std::string sortActivate(SortRun &run, int target) {
 }
 
 // Three quarters down its tracks, and its starting order and column taken, the first time.
-std::string sortDeep(SortRun &run, SimPlaylistController *panel, int target) {
+std::string sortDeep(SortRun &run, SimPlaylistPanelController *panel, int target) {
     SortTarget *t = sortTargetOf(run, target);
     const size_t at = sortTargetIndex(run, target);
     if (!t || at == SIZE_MAX) return "no_playlist";
@@ -14826,7 +14815,7 @@ std::string sortDeep(SortRun &run, SimPlaylistController *panel, int target) {
     return t->column < 0 ? "no_column" : "";
 }
 
-std::string sortClick(SortRun &run, SimPlaylistController *panel, int target, NSInteger clickCount = 1) {
+std::string sortClick(SortRun &run, SimPlaylistPanelController *panel, int target, NSInteger clickCount = 1) {
     SortTarget *t = sortTargetOf(run, target);
     if (!t || t->column < 0) return "no_column";
     run.menu = sortMenuOf(panel, t->column);
@@ -14834,27 +14823,27 @@ std::string sortClick(SortRun &run, SimPlaylistController *panel, int target, NS
 }
 
 // A press and release, then a second with clickCount 2, as AppKit sends a double click.
-std::string sortDoubleClick(SortRun &run, SimPlaylistController *panel, int target) {
+std::string sortDoubleClick(SortRun &run, SimPlaylistPanelController *panel, int target) {
     const std::string why = sortClick(run, panel, target, 1);
     if (!why.empty()) return why;
     return sortClick(run, panel, target, 2);
 }
 
-std::string sortClickUnsortable(SortRun &run, SimPlaylistController *panel) {
+std::string sortClickUnsortable(SortRun &run, SimPlaylistPanelController *panel) {
     const NSInteger column = [panel probeUnsortableColumn];
     if (column < 0) return "no_column";
     return [panel probeClickHeaderColumn:column clickCount:1 travel:0] ? "" : "no_header";
 }
 
-// A sort item's action, as the menu sends it when it's clicked: tag 0 ascending, 1 descending, 2 Undo Sort.
-std::string sortMenuItem(SortRun &run, SimPlaylistController *panel, int target, NSInteger tag) {
+// A sort item's action, as the menu sends it when it's clicked: its id in core/simplaylist/ColumnMenu.h.
+std::string sortMenuItem(SortRun &run, SimPlaylistPanelController *panel, int target, NSInteger tag) {
     SortTarget *t = sortTargetOf(run, target);
     if (!t || t->column < 0) return "no_column";
     run.menu = sortMenuOf(panel, t->column);
     for (NSMenuItem *item in [panel probeSortMenuItemsForColumn:t->column]) {
         if (item.tag != tag) continue;
         if (!item.enabled) return "item_disabled";
-        if (tag == 2) g_sortDraws.undoNs = nowNs();
+        if (tag == kUndoSortId) g_sortDraws.undoNs = nowNs();
         return [NSApp sendAction:item.action to:item.target from:item] ? "" : "action_not_sent";
     }
     return "no_item";
@@ -14862,8 +14851,8 @@ std::string sortMenuItem(SortRun &run, SimPlaylistController *panel, int target,
 
 // Cmd+Z through performKeyEquivalent:, which takes it only from the window's first responder: the probe's undo path, as
 // listops' and undo_bound's. Whatever held that before goes back at the end.
-std::string sortUndoKey(SortRun &run, SimPlaylistController *panel) {
-    SimPlaylistView *view = panel.playlistView;
+std::string sortUndoKey(SortRun &run, SimPlaylistPanelController *panel) {
+    SimPlaylistPanelList *view = panel.playlistView;
     NSWindow *window = view.window;
     if (!window) return "no_window";
     if (!run.responderTaken) {
@@ -14942,7 +14931,7 @@ std::string sortRemoveLock(SortRun &run) {
 
 // A click, and right after it, in the same turn, one more track at the end: the sort's order comes back to a playlist
 // that changed, which the sort drops (P9-D11 step 5).
-std::string sortClickThenAdd(SortRun &run, SimPlaylistController *panel, int target) {
+std::string sortClickThenAdd(SortRun &run, SimPlaylistPanelController *panel, int target) {
     const std::string why = sortClick(run, panel, target);
     if (!why.empty()) return why;
     const size_t at = sortTargetIndex(run, target);
@@ -15028,7 +15017,7 @@ void sortCleanup(SortRun &run) {
         if (start != SIZE_MAX) manager->set_active_playlist(start);
     }
     if (run.responderTaken) {
-        SimPlaylistController *panel = run.panel;
+        SimPlaylistPanelController *panel = run.panel;
         NSWindow *window = panel.playlistView.window;
         if (window) [window makeFirstResponder:run.responderBefore];
         run.responderTaken = false;
@@ -15038,7 +15027,7 @@ void sortCleanup(SortRun &run) {
 
 std::vector<SortStep> sortSteps(const std::string &variant) {
     using R = SortRun;
-    using C = SimPlaylistController;
+    using C = SimPlaylistPanelController;
     using K = SortStep::Kind;
     std::vector<SortStep> steps;
     // A fixture's own steps, the menu's and the undos included.
@@ -15049,8 +15038,8 @@ std::vector<SortStep> sortSteps(const std::string &variant) {
         steps.push_back({names[3], t, K::Sort, true, [t](R &r, C *c) { return sortClick(r, c, t); }});
         steps.push_back({names[4], t, K::Plain, false, [](R &r, C *c) { return sortUndoKey(r, c); }});
         steps.push_back({names[5], t, K::Plain, false, [](R &r, C *c) { return sortUndoKey(r, c); }});
-        steps.push_back({names[6], t, K::Sort, true, [t](R &r, C *c) { return sortMenuItem(r, c, t, 1); }});
-        steps.push_back({names[7], t, K::Plain, false, [t](R &r, C *c) { return sortMenuItem(r, c, t, 2); }});
+        steps.push_back({names[6], t, K::Sort, true, [t](R &r, C *c) { return sortMenuItem(r, c, t, kSortDescendingId); }});
+        steps.push_back({names[7], t, K::Plain, false, [t](R &r, C *c) { return sortMenuItem(r, c, t, kUndoSortId); }});
         if (extras) {
             steps.push_back({names[8], t, K::Plain, false, [](R &r, C *c) { return sortClickUnsortable(r, c); }});
             steps.push_back({names[9], t, K::Sort, false, [t](R &r, C *c) { return sortDoubleClick(r, c, t); }});
@@ -15135,7 +15124,7 @@ void sortRunStep(SortRunPtr run);
 // value, as in every function here that hands it to a block: a block captures a C++ reference as a reference, and the
 // caller's pointer is gone by the time the block runs.
 void sortNoteStep(SortRunPtr run, int verified, bool settled, uint64_t gapNs) {
-    SimPlaylistController *panel = run->panel;
+    SimPlaylistPanelController *panel = run->panel;
     const SortStep &step = run->steps[run->step];
     const SortTarget *t = sortTargetOf(*run, step.target);
     const size_t at = sortTargetIndex(*run, step.target);
@@ -15253,7 +15242,7 @@ void sortCheckThenNote(SortRunPtr run, bool settled, uint64_t gapNs) {
 void sortWaitForStep(SortRunPtr run) {
     if (run->finished) return;
     try {
-        SimPlaylistController *panel = run->panel;
+        SimPlaylistPanelController *panel = run->panel;
         if (!panel) {
             sortAbort(run, "no_panel");
             return;
@@ -15292,7 +15281,7 @@ void sortQuitWhenBegun(SortRunPtr run, uint64_t ordersBefore, uint64_t clickNs, 
         });
         return;
     }
-    SimPlaylistController *panel = run->panel;
+    SimPlaylistPanelController *panel = run->panel;
     note("sort_quit",
          "index=%lu count=%lu order=%016llx order_begun=%d running=%d waited_ms=%llu loads_out=%lu rechecks_out=%lu "
          "art_waited_ms=%llu",
@@ -15305,7 +15294,7 @@ void sortQuitWhenBegun(SortRunPtr run, uint64_t ordersBefore, uint64_t clickNs, 
 // The quit variant's click: the scratch playlist as it is now, then the click, and the end once its sort is in the host.
 void sortQuitClick(SortRunPtr run) {
     if (run->finished) return;
-    SimPlaylistController *panel = run->panel;
+    SimPlaylistPanelController *panel = run->panel;
     if (!panel) {
         sortAbort(run, "no_panel");
         return;
@@ -15349,7 +15338,7 @@ void sortQuitWaitForArt(SortRunPtr run, uint64_t startNs) {
 
 void sortRunStep(SortRunPtr run) {
     if (run->finished) return;
-    SimPlaylistController *panel = run->panel;
+    SimPlaylistPanelController *panel = run->panel;
     if (!panel) {
         sortAbort(run, "no_panel");
         return;
@@ -15482,7 +15471,7 @@ void startSort(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
         if (run->variant == "bound") {
             run->panel = nil;
             const size_t fifty = sortTargetIndex(*run, 1);
-            for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+            for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
                 if (![controller probeFollowsActive] && (size_t)[controller probeShownPlaylistIndex] == fifty) {
                     run->panel = controller;
                     break;
@@ -15610,7 +15599,7 @@ std::string shellTrialElementNames(const simplaylist::ShellElements &elements) {
 }
 
 // The panel's host parameters as the panels trial's "# panel" line has them: host= slot= chrome= bind=.
-NSString *shellTrialPanelParams(SimPlaylistController *controller) {
+NSString *shellTrialPanelParams(SimPlaylistPanelController *controller) {
     id params = [controller probePanelSummary][@"params"];
     return [params isKindOfClass:[NSString class]] ? (NSString *)params : @"-";
 }
@@ -15623,7 +15612,7 @@ struct ShellTrialPanels {
 
 ShellTrialPanels shellTrialCountPanels() {
     ShellTrialPanels counts;
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         counts.panels++;
         if (panelHidden(controller)) continue;
         counts.visible++;
@@ -15634,7 +15623,7 @@ ShellTrialPanels shellTrialCountPanels() {
 
 void shellTrialNotePanels(const ShellTrialRun &run, const char *when, bool settled, uint64_t waitedNs) {
     size_t i = 0;
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         note("shell_trial_panel", "index=%lu when=%s i=%zu %s hidden=%d", (unsigned long)run.index, when, i++,
              shellTrialPanelParams(controller).UTF8String ?: "-", panelHidden(controller) ? 1 : 0);
     }
@@ -16158,7 +16147,7 @@ ProbeStatusCalls probeStatusCalls() {
 // pill's frame. From onDraw, main thread.
 struct StatusStormWatch {
     bool on = false;
-    __weak SimPlaylistView *view = nil;
+    __weak SimPlaylistPanelList *view = nil;
     __weak NSView *root = nil;
     NSRect pill = NSZeroRect;
     uint64_t meets = 0;
@@ -16166,7 +16155,7 @@ struct StatusStormWatch {
 };
 StatusStormWatch g_statusStorm;
 
-void noteStatusDraw(SimPlaylistView *view, NSRect dirtyRect) {
+void noteStatusDraw(SimPlaylistPanelList *view, NSRect dirtyRect) {
     if (!g_statusStorm.on || view != g_statusStorm.view) return;
     g_statusStorm.all++;
     NSView *root = g_statusStorm.root;
@@ -16186,11 +16175,11 @@ struct StatusRun {
     StatusRule rule = StatusRule::None;
     bool noguard = false;
     BoundRefs refs;
-    __weak SimPlaylistController *panel = nil;  // the plain steps' panel: the first to draw
+    __weak SimPlaylistPanelController *panel = nil;  // the plain steps' panel: the first to draw
     std::vector<StatusStep> steps;
     size_t step = 0;
     // Each panel's scroll frame, clip bounds and document frame as the trial began, which no step may change.
-    NSMapTable<SimPlaylistController *, NSArray<NSValue *> *> *geometry = nil;
+    NSMapTable<SimPlaylistPanelController *, NSArray<NSValue *> *> *geometry = nil;
 };
 
 const char *statusRuleName(StatusRule rule) {
@@ -16246,7 +16235,7 @@ std::string statusDisplayText(const StatusDisplay &display) {
                      display.locked < 0 ? "-" : (display.locked ? "1" : "0"));
 }
 
-NSArray<NSValue *> *statusGeometryOf(SimPlaylistController *controller) {
+NSArray<NSValue *> *statusGeometryOf(SimPlaylistPanelController *controller) {
     NSDictionary<NSString *, id> *summary = [controller probeStatusSummary];
     return @[[NSValue valueWithRect:statusRect(summary, @"scroll_frame")],
              [NSValue valueWithRect:statusRect(summary, @"clip_bounds")],
@@ -16255,14 +16244,14 @@ NSArray<NSValue *> *statusGeometryOf(SimPlaylistController *controller) {
 
 void statusTakeGeometry(StatusRun &run) {
     run.geometry = [NSMapTable weakToStrongObjectsMapTable];
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         [run.geometry setObject:statusGeometryOf(controller) forKey:controller];
     }
 }
 
 // Whether every panel's scroll frame (0), clip bounds (1) or document frame (2) is as the trial began.
 bool statusGeometrySame(const StatusRun &run, NSUInteger which) {
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         NSArray<NSValue *> *before = [run.geometry objectForKey:controller];
         if (!before) continue;
         if (!NSEqualRects(before[which].rectValue, statusGeometryOf(controller)[which].rectValue)) return false;
@@ -16271,7 +16260,7 @@ bool statusGeometrySame(const StatusRun &run, NSUInteger which) {
 }
 
 // A panel's class: chrome_none, plain, or what its jl_bind names.
-std::string statusPanelClass(const StatusRun &run, SimPlaylistController *controller) {
+std::string statusPanelClass(const StatusRun &run, SimPlaylistPanelController *controller) {
     if (!controller) return "-";
     NSDictionary<NSString *, id> *summary = [controller probePanelSummary];
     NSString *params = summary[@"params"];
@@ -16285,14 +16274,14 @@ std::string statusPanelClass(const StatusRun &run, SimPlaylistController *contro
 // The pills that show, across the panels.
 struct StatusPills {
     unsigned count = 0;
-    SimPlaylistController *first = nil;  // the first panel whose pill shows
+    SimPlaylistPanelController *first = nil;  // the first panel whose pill shows
     bool chromeNone = false;             // a chrome-none panel's pill shows
     unsigned views = 0;                  // status pill views in the panels' roots
 };
 
 StatusPills statusPills(const StatusRun &run) {
     StatusPills pills;
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         NSDictionary<NSString *, id> *summary = [controller probeStatusSummary];
         pills.views += (unsigned)std::max(0L, statusNumber(summary, @"pill_views"));
         if (!statusFlag(summary, @"shown")) continue;
@@ -16303,8 +16292,8 @@ StatusPills statusPills(const StatusRun &run) {
     return pills;
 }
 
-SimPlaylistController *statusPanelOfClass(const StatusRun &run, const std::string &cls) {
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+SimPlaylistPanelController *statusPanelOfClass(const StatusRun &run, const std::string &cls) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         if (statusPanelClass(run, controller) == cls) return controller;
     }
     return nil;
@@ -16397,7 +16386,7 @@ void statusShow(StatusRunPtr run) {
     const uint64_t readsBefore = simplaylistProbeStatusCounts().reads;
     void (^write)(bool, uint64_t) = ^(bool, uint64_t waited) {
         const StatusPills pills = statusPills(*run);
-        SimPlaylistController *on = pills.first;
+        SimPlaylistPanelController *on = pills.first;
         NSDictionary<NSString *, id> *summary = [on probeStatusSummary];
         const NSRect frame = statusRect(summary, @"pill_frame");
         note("status_show",
@@ -16428,7 +16417,7 @@ void statusStorm(StatusRunPtr run) {
         statusNext(run);
         return;
     }
-    SimPlaylistController *on = statusPills(*run).first;
+    SimPlaylistPanelController *on = statusPills(*run).first;
     NSDictionary<NSString *, id> *summary = [on probeStatusSummary];
     g_statusStorm = StatusStormWatch();
     g_statusStorm.on = on != nil;
@@ -16464,15 +16453,15 @@ NSView *statusHitAt(NSView *root, NSPoint inRoot) {
     return [content hitTest:frameView ? [frameView convertPoint:inWindow fromView:nil] : inWindow];
 }
 
-const char *statusHitClass(NSView *hit, SimPlaylistController *panel) {
-    if ([hit isKindOfClass:[SimPlaylistStatusPill class]]) return "pill";
+const char *statusHitClass(NSView *hit, SimPlaylistPanelController *panel) {
+    if (hit && hit == [panel probeStatusPill]) return "pill";
     NSScrollView *scroll = panel.playlistView.enclosingScrollView;
     if (hit && (hit == panel.playlistView || (scroll && [hit isDescendantOf:scroll]))) return "list";
     return "other";
 }
 
 void statusHit(StatusRunPtr run) {
-    SimPlaylistController *on = statusPills(*run).first;
+    SimPlaylistPanelController *on = statusPills(*run).first;
     NSView *pill = [on probeStatusPill];
     if (!g_probeStatus || !pill) {
         note("status_hit", "index=%lu skipped=%s", (unsigned long)run->index, g_probeStatus ? "no_pill" : "no_provider");
@@ -16513,9 +16502,10 @@ void statusHit(StatusRunPtr run) {
 }
 
 // The popover's content drawn by cacheDisplayInRect:, as there is no Screen Recording here (D154).
-void statusPopoverPng(SimPlaylistStatusPill *pill) {
+void statusPopoverPng(SimPlaylistPanelController *on) {
+    NSView *pill = [on probeStatusPill];
     const char *name = "status-popover.png";
-    NSView *content = pill.popoverShown ? pill.popover.scrollView : nil;
+    NSView *content = [on probeStatusList].scrollView;
     const NSRect bounds = content ? content.bounds : NSZeroRect;
     NSBitmapImageRep *rep = NSIsEmptyRect(bounds) ? nil : [content bitmapImageRepForCachingDisplayInRect:bounds];
     if (!rep) {
@@ -16532,8 +16522,8 @@ void statusPopoverPng(SimPlaylistStatusPill *pill) {
 }
 
 void statusPopover(StatusRunPtr run) {
-    SimPlaylistController *on = statusPills(*run).first;
-    SimPlaylistStatusPill *pill = (SimPlaylistStatusPill *)[on probeStatusPill];
+    SimPlaylistPanelController *on = statusPills(*run).first;
+    SimPlaylistPanelPart *pill = [on probeStatusPill];
     if (!g_probeStatus || !pill) {
         note("status_popover", "index=%lu skipped=%s", (unsigned long)run->index, g_probeStatus ? "no_pill" : "no_provider");
         statusNext(run);
@@ -16559,7 +16549,7 @@ void statusPopover(StatusRunPtr run) {
                  (unsigned long)run->index, pressed ? 1 : 0, statusFlag(summary, @"popover") ? 1 : 0,
                  statusNumber(summary, @"rows"), progress.length > 0 ? progress.UTF8String : "-",
                  itemsCalls >= 2 && [progress isEqualToString:want] ? 1 : 0, itemsCalls, kStatusPopoverFires);
-            statusPopoverPng(pill);
+            statusPopoverPng(on);
             // A hide while it is open: the last line stays, dimmed (D9).
             g_probeStatus->setShow(false);
             g_probeStatus->fire(1, 0, probe_status::Fire::Plain, false, ^(uint64_t) {
@@ -16569,7 +16559,7 @@ void statusPopover(StatusRunPtr run) {
                          statusFlag(hidden, @"popover") ? 1 : 0, statusFlag(hidden, @"stale") ? 1 : 0,
                          statusFlag(hidden, @"shown") ? 1 : 0);
                     // Closed: the rule and a read again, and with nothing to show the pill goes.
-                    [pill closePopover];
+                    [[on probeStatusList] close];
                     afterMs(kStatusReadWaitMs, ^{
                         NSDictionary<NSString *, id> *closed = [on probeStatusSummary];
                         note("status_popover_close", "index=%lu open=%d shown=%d", (unsigned long)run->index,
@@ -16625,7 +16615,7 @@ void statusPillCachedPng(NSView *pill, const char *name, const StatusDisplay &di
 // The pill and what is around it, cut from the window's own image (captureWindowImage: no Screen Recording needed for this
 // process's own window), else drawn again from the root (statusPillCachedPng): with the display off the window server
 // doesn't update the window's image, so it isn't tried (P9S-G).
-void statusPillPng(SimPlaylistController *on, const char *name) {
+void statusPillPng(SimPlaylistPanelController *on, const char *name) {
     NSView *pill = [on probeStatusPill];
     NSWindow *window = pill.window;
     if (!pill || pill.hidden || !window) {
@@ -16797,8 +16787,8 @@ void statusRuleMixed(StatusRunPtr run) {
     }
     statusSetActive(playlistIndexOfGuidText(run->refs.f10k));
     statusRuleWait(run, "mixed_f10k", {"plain"}, ^{
-        SimPlaylistController *plain = statusPanelOfClass(*run, "plain");
-        SimPlaylistStatusPill *pill = (SimPlaylistStatusPill *)[plain probeStatusPill];
+        SimPlaylistPanelController *plain = statusPanelOfClass(*run, "plain");
+        SimPlaylistPanelPart *pill = [plain probeStatusPill];
         const BOOL opened = [pill accessibilityPerformPress];
         plain.view.hidden = YES;
         // One hop: the recompute the pill's going away queued runs before this.
@@ -16809,7 +16799,7 @@ void statusRuleMixed(StatusRunPtr run) {
                  "settle=- waited_ms=0",
                  (unsigned long)run->index, opened ? 1 : 0, statusActiveClass(*run).c_str(),
                  statusPanelClass(*run, gone.first).c_str(), gone.count, gone.chromeNone ? 1 : 0,
-                 pill.popoverShown ? 1 : 0, statusGeometrySame(*run, 0) ? 1 : 0);
+                 [plain probeStatusList] ? 1 : 0, statusGeometrySame(*run, 0) ? 1 : 0);
             plain.view.hidden = NO;
             // The view's reveal (SimPlaylistViewRevealedNotification) queues the host's recompute; one hop again.
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -16818,7 +16808,7 @@ void statusRuleMixed(StatusRunPtr run) {
                      "index=%lu step=unhidden active=%s pill_on=%s pills=%u chrome_none_pill=%d popover=%d scroll_same=%d "
                      "settle=- waited_ms=0",
                      (unsigned long)run->index, statusActiveClass(*run).c_str(), statusPanelClass(*run, back.first).c_str(),
-                     back.count, back.chromeNone ? 1 : 0, pill.popoverShown ? 1 : 0, statusGeometrySame(*run, 0) ? 1 : 0);
+                     back.count, back.chromeNone ? 1 : 0, [plain probeStatusList] ? 1 : 0, statusGeometrySame(*run, 0) ? 1 : 0);
                 afterMs(kStatusReadWaitMs, ^{
                     statusNext(run);
                 });
@@ -16845,7 +16835,7 @@ void statusQuit(StatusRunPtr run) {
     }
     statusShowAndWait(run, ^(bool, uint64_t) {
         afterMs(kStatusReadWaitMs, ^{
-            SimPlaylistController *on = statusPills(*run).first;
+            SimPlaylistPanelController *on = statusPills(*run).first;
             const long drawsBefore = statusNumber([on probeStatusSummary], @"draws");
             const uint64_t readsBefore = simplaylistProbeStatusCounts().reads;
             const uint64_t firesBefore = probeStatusCalls().fires;
@@ -16871,8 +16861,8 @@ void statusQuit(StatusRunPtr run) {
 }
 
 void startStatus(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
-    NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
-    SimPlaylistController *panel = g_controller ?: panels.firstObject;
+    NSArray<SimPlaylistPanelController *> *panels = SimPlaylistProbePanels();
+    SimPlaylistPanelController *panel = g_controller ?: panels.firstObject;
     if (!panel) {
         note("trial_error", "index=%lu reason=no_panel", (unsigned long)index);
         note("trial_end", "index=%lu kind=status status=no_panel elapsed_ms=0 guard_stops=%u", (unsigned long)index,
@@ -16970,7 +16960,7 @@ struct DecoratedRun {
     NSUInteger index = 0;
     dispatch_block_t next = nil;
     uint64_t startNs = 0;
-    __weak SimPlaylistController *panel = nil;
+    __weak SimPlaylistPanelController *panel = nil;
     NSArray *steps = nil;
     NSUInteger step = 0;
     uint64_t stepNs = 0;
@@ -16989,7 +16979,7 @@ struct DecoratedLook {
     unsigned stray = 0;      // not decorated, and the place isn't one colour all the same
 };
 
-DecoratedLook decoratedLook(SimPlaylistView *view, NSBitmapImageRep *rep) {
+DecoratedLook decoratedLook(SimPlaylistPanelList *view, NSBitmapImageRep *rep) {
     DecoratedLook look;
     const NSRect visible = view.visibleRect;
     NSInteger first = 0;
@@ -17007,8 +16997,8 @@ DecoratedLook decoratedLook(SimPlaylistView *view, NSBitmapImageRep *rep) {
         const bool blank = estimatedOneColour(rep, visible, slot, &hasPixels);
         if (!hasPixels) continue;
         look.slots++;
-        RowDecoration *decoration = view.decorationsEnabled ? [view probeRowDecorationAt:index] : nil;
-        if (decoration.iconId != 0 && glyphForIconId(decoration.iconId)) {
+        const simplaylist::RowDecorationData *decoration = view.decorationsEnabled ? [view probeRowDecorationAt:index] : nullptr;
+        if (decoration && decoration->iconId != 0 && glyphForIconId(decoration->iconId)) {
             look.decorated++;
             if (!blank) look.inked++;
         } else if (!blank) {
@@ -17030,7 +17020,7 @@ struct DecoratedGroups {
     unsigned badged = 0;   // of the groups in view, those whose badge the cache has
 };
 
-DecoratedGroups decoratedGroups(SimPlaylistView *view, const std::set<NSInteger> &asked) {
+DecoratedGroups decoratedGroups(SimPlaylistPanelList *view, const std::set<NSInteger> &asked) {
     DecoratedGroups out;
     out.asks = (unsigned)asked.size();
     const NSInteger total = [view rowCount];
@@ -17051,8 +17041,8 @@ DecoratedGroups decoratedGroups(SimPlaylistView *view, const std::set<NSInteger>
         if (!asked.count(group)) out.missing++;
         if (group < inFirst || group > inLast) continue;
         out.groups++;
-        GroupDecoration *decoration = view.decorationsEnabled ? [view probeGroupDecorationAt:group] : nil;
-        if (decoration.badgeText.length > 0) out.badged++;
+        const simplaylist::GroupDecorationData *decoration = view.decorationsEnabled ? [view probeGroupDecorationAt:group] : nullptr;
+        if (decoration && !decoration->badgeText.empty()) out.badged++;
     }
     for (const NSInteger group : asked) {
         if (group < reachFirst || group > reachLast) out.outside++;
@@ -17071,8 +17061,8 @@ void decoratedStartStep(DecoratedRunPtr run);
 
 // The step's line and render, then the next step.
 void decoratedLookStep(DecoratedRunPtr run, const char *settle) {
-    SimPlaylistController *panel = run->panel;
-    SimPlaylistView *view = panel.playlistView;
+    SimPlaylistPanelController *panel = run->panel;
+    SimPlaylistPanelList *view = panel.playlistView;
     NSDictionary *step = run->steps[run->step];
     std::string name;
     for (const char *c = (stringField(step, @"name") ?: @"").UTF8String; c && *c; c++) {
@@ -17108,12 +17098,12 @@ void decoratedLookStep(DecoratedRunPtr run, const char *settle) {
 
 void decoratedWait(DecoratedRunPtr run) {
     try {
-        SimPlaylistController *panel = run->panel;
+        SimPlaylistPanelController *panel = run->panel;
         if (!panel) {
             decoratedEnd(run, "no_panel");
             return;
         }
-        SimPlaylistView *view = panel.playlistView;
+        SimPlaylistPanelList *view = panel.playlistView;
         const uint64_t now = nowNs();
         const bool settled = g_settingsApplied.load(std::memory_order_relaxed) > run->appliedAtPost &&
                              (run->asked < 0 || [view probeDisplayStyle] == run->asked) &&
@@ -17138,7 +17128,7 @@ void decoratedStartStep(DecoratedRunPtr run) {
         return;
     }
     try {
-        SimPlaylistController *panel = run->panel;
+        SimPlaylistPanelController *panel = run->panel;
         if (!panel) {
             decoratedEnd(run, "no_panel");
             return;
@@ -17175,7 +17165,7 @@ void decoratedStartStep(DecoratedRunPtr run) {
 }
 
 void startDecorated(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
-    SimPlaylistController *panel = g_controller ?: SimPlaylistCallbackManager_probeControllers().firstObject;
+    SimPlaylistPanelController *panel = g_controller ?: SimPlaylistProbePanels().firstObject;
     id steps = spec[@"steps"];
     auto run = std::make_shared<DecoratedRun>();
     run->index = index;
@@ -17497,7 +17487,7 @@ struct FieldsRun {
     NSUInteger index = 0;
     dispatch_block_t next = nil;
     uint64_t startNs = 0;
-    __weak SimPlaylistController *panel = nil;
+    __weak SimPlaylistPanelController *panel = nil;
     BoundRefs refs;
     std::string back;  // the playlist active as the trial began, as GUID text
     std::vector<FieldsRoundSpec> rounds;
@@ -17533,7 +17523,7 @@ struct FieldsRoundState {
 using FieldsRoundPtr = std::shared_ptr<FieldsRoundState>;
 
 // What the panel has up: every group detected (full), a window, rows with no groups (flat), or no rows (none).
-const char *fieldsUp(SimPlaylistView *view) {
+const char *fieldsUp(SimPlaylistPanelList *view) {
     if (!view || view.itemCount == 0) return "none";
     const NSUInteger groups = view.groupStarts.count;
     if (groups == 0) return "flat";
@@ -17542,7 +17532,7 @@ const char *fieldsUp(SimPlaylistView *view) {
 }
 
 // The playlist indices of the first and the last track row in view; false with none.
-bool fieldsTracksInView(SimPlaylistView *view, size_t *first, size_t *last) {
+bool fieldsTracksInView(SimPlaylistPanelList *view, size_t *first, size_t *last) {
     if (!view) return false;
     NSInteger firstRow = -1, lastRow = -1;
     [view probeRowsInRect:view.visibleRect first:&firstRow last:&lastRow];
@@ -17557,7 +17547,7 @@ bool fieldsTracksInView(SimPlaylistView *view, size_t *first, size_t *last) {
     return any;
 }
 
-size_t fieldsCountInView(SimPlaylistView *view, const std::vector<size_t> &rows) {
+size_t fieldsCountInView(SimPlaylistPanelList *view, const std::vector<size_t> &rows) {
     size_t first = 0, last = 0;
     if (!fieldsTracksInView(view, &first, &last)) return 0;
     return (size_t)std::count_if(rows.begin(), rows.end(), [&](size_t row) { return row >= first && row <= last; });
@@ -17579,7 +17569,7 @@ NSInteger fieldsGroupOf(NSArray<NSNumber *> *starts, size_t index) {
 }
 
 // Whether every watched row's group header, in the view's model, shows token: a detected group whose header ends in it.
-bool fieldsHeadersShow(SimPlaylistView *view, const std::vector<size_t> &rows, const std::string &token) {
+bool fieldsHeadersShow(SimPlaylistPanelList *view, const std::vector<size_t> &rows, const std::string &token) {
     if (!view || rows.empty()) return false;
     NSArray<NSNumber *> *starts = view.groupStarts;
     NSArray<NSString *> *headers = view.groupHeaders;
@@ -17598,7 +17588,7 @@ std::string fieldsShownClass(const FieldsRun &run) {
 
 bool fieldsPanelsQuiet() {
     if (SimPlaylistCallbackManager::instance().changesPending()) return false;
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         if ([controller probeEditWorkPending]) return false;
     }
     return true;
@@ -17740,8 +17730,8 @@ void fieldsRound(FieldsRunPtr run) {
                 return;
             }
         }
-        SimPlaylistController *panel = run->panel;
-        SimPlaylistView *view = panel.playlistView;
+        SimPlaylistPanelController *panel = run->panel;
+        SimPlaylistPanelList *view = panel.playlistView;
         const size_t f10k = playlistIndexOfGuidText(run->refs.f10k);
         if (!panel || f10k == SIZE_MAX || panelPlaylist(panel) != f10k) {
             note("fields_error", "index=%lu reason=fixture_not_shown round=%lu", (unsigned long)run->index,
@@ -17784,7 +17774,7 @@ void fieldsC10End(FieldsRunPtr run, FieldsRoundPtr state, bool quiet) {
     fieldsGuard(run, ^{
         FieldsWatch &w = g_fieldsWatch;
         w.on.store(false, std::memory_order_relaxed);
-        SimPlaylistView *view = run->panel.playlistView;
+        SimPlaylistPanelList *view = run->panel.playlistView;
         note("fields_c10",
              "index=%lu step=back shown=%s hit=%s freshness=%s completion=%s validated=%d val_changed=%s watched=%zu "
              "in_view=%zu main_ms=%.2f reread=%s bg_tracks=%llu reread_ms=%.2f latency_ms=%s updated=%d quiet=%s off_main=%u",
@@ -17876,7 +17866,7 @@ void fieldsC10Refresh(FieldsRunPtr run) {
 
 void fieldsC10(FieldsRunPtr run) {
     fieldsGuard(run, ^{
-        SimPlaylistController *panel = run->panel;
+        SimPlaylistPanelController *panel = run->panel;
         auto manager = playlist_manager::get();
         const size_t f10k = playlistIndexOfGuidText(run->refs.f10k);
         const size_t f50k = playlistIndexOfGuidText(run->refs.f50k);
@@ -17955,7 +17945,7 @@ void fieldsPutBack(FieldsRunPtr run) {
 
 void fieldsReady(FieldsRunPtr run, bool applied) {
     fieldsGuard(run, ^{
-        SimPlaylistView *view = run->panel.playlistView;
+        SimPlaylistPanelList *view = run->panel.playlistView;
         note("fields_ready", "index=%lu shown=%s up=%s count=%ld groups=%lu applied=%d spec_hash=%s",
              (unsigned long)run->index, fieldsShownClass(*run).c_str(), fieldsUp(view), (long)view.itemCount,
              (unsigned long)view.groupStarts.count, applied ? 1 : 0, groupSpecHash().c_str());
@@ -17999,8 +17989,8 @@ void fieldsPlanRounds(FieldsRun &run, NSDictionary *spec) {
 }
 
 void startFields(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
-    NSArray<SimPlaylistController *> *panels = SimPlaylistCallbackManager_probeControllers();
-    SimPlaylistController *panel = g_controller ?: panels.firstObject;
+    NSArray<SimPlaylistPanelController *> *panels = SimPlaylistProbePanels();
+    SimPlaylistPanelController *panel = g_controller ?: panels.firstObject;
     auto manager = playlist_manager::get();
     auto run = std::make_shared<FieldsRun>();
     run->index = index;
@@ -21349,8 +21339,8 @@ void flowShellSearchPage(FlowRunPtr run, void (^then)(bool)) {
 }
 
 // The panel that shows the Browser: the element's embedded one, or the layout's role:browser panel (search-split.txt).
-SimPlaylistController *flowBrowserPanel(const FlowRun &run) {
-    return run.element.browserController ?: routerRolePanel(jl_router::Role::Browser);
+SimPlaylistPanelController *flowBrowserPanel(const FlowRun &run) {
+    return (SimPlaylistPanelController *)run.element.browserController ?: routerRolePanel(jl_router::Role::Browser);
 }
 
 // The field's editor, the field first responder with its text selected.
@@ -21471,9 +21461,9 @@ bool flowUncovered(const FlowRun &run) {
 // The Browser panel's facts as the status host reads them (S21: visible, not hidden, under alpha 0 as before), and
 // whether any visible Browser panel exists.
 std::string flowPillFacts(const FlowRun &run) {
-    SimPlaylistController *panel = flowBrowserPanel(run);
+    SimPlaylistPanelController *panel = flowBrowserPanel(run);
     if (!panel) return "-";
-    const simplaylist::status::PanelFacts facts = [panel statusFactsWithActive:std::nullopt];
+    const simplaylist::status::PanelFacts facts = [panel probeStatusFacts];
     return formatted("visible=%d chrome_none=%d follows=%d any_browser=%d", facts.visible ? 1 : 0,
                      facts.chromeNone ? 1 : 0, facts.followsActive ? 1 : 0, SimPlaylistVisibleBrowserPanelExists() ? 1 : 0);
 }
@@ -22132,7 +22122,7 @@ void flowFocusKeys(FlowRunPtr run) {
         flowAfter(run, kFlowHopMs, ^{
             const bool coverAfterKeys = element.resultsCover;
             // Focus elsewhere: the Browser panel first responder, as a click in it makes it.
-            SimPlaylistController *panel = flowBrowserPanel(*run);
+            SimPlaylistPanelController *panel = flowBrowserPanel(*run);
             if (panel) [window makeFirstResponder:panel.playlistView];
             flowAfter(run, kFlowHopMs, ^{
                 const bool uncovered = panel && flowUncovered(*run);
@@ -22146,7 +22136,7 @@ void flowFocusKeys(FlowRunPtr run) {
                     flowDown(*run);
                     const bool embedded = element.browserController != nil;
                     const int emptyDown =
-                        !embedded ? -1 : (cleared && window.firstResponder == element.browserController.playlistView ? 1 : 0);
+                        !embedded ? -1 : (cleared && window.firstResponder == element.browserController.listView ? 1 : 0);
                     const bool ok = coveredBefore && downRow && markLocal && coverKept && upField && escField &&
                                     coverAfterKeys && uncovered && recovered && emptyDown != 0;
                     flowStep(run, "focus", ok,
@@ -22401,7 +22391,7 @@ void flowShowNext(FlowRunPtr run) {
                         // The strip's usual line after a Show, Local's.
                         const std::string notice = flowStripLast(*run);
                         const bool stripOk = notice.rfind("Local", 0) == 0;
-                        SimPlaylistController *panel = flowBrowserPanel(*run);
+                        SimPlaylistPanelController *panel = flowBrowserPanel(*run);
                         const bool embedded = run->element.browserController != nil;
                         NSWindow *window = panel.playlistView.window;
                         const bool responder = !embedded || (window && window.firstResponder == panel.playlistView);
@@ -22470,7 +22460,7 @@ void flowNoMatch(FlowRunPtr run) {
 
 // 5. Cmd+Z in the Browser panel: the Show before the last; Cmd+Shift+Z: the last.
 void flowUndo(FlowRunPtr run) {
-    SimPlaylistController *panel = flowBrowserPanel(*run);
+    SimPlaylistPanelController *panel = flowBrowserPanel(*run);
     const size_t browser = rolePlaylist(jl_router::Role::Browser);
     if (!panel || browser == SIZE_MAX || !run->previousShow.found) {
         flowStep(run, "undo", false, formatted("why=%s", !panel ? "no_panel" : browser == SIZE_MAX ? "no_browser" : "one_show"));
@@ -22617,7 +22607,7 @@ void flowContainerCount(FlowRunPtr run, bool album, std::string id, void (^then)
 
 // After a verb's Show: Cmd+Z in the Browser panel gives the list before it, Cmd+Shift+Z the Show again (one undo point).
 std::pair<bool, std::string> flowVerbUndo(FlowRun &run, const RouterList &before, const RouterList &after) {
-    SimPlaylistController *panel = flowBrowserPanel(run);
+    SimPlaylistPanelController *panel = flowBrowserPanel(run);
     const size_t browser = rolePlaylist(jl_router::Role::Browser);
     if (!panel || browser == SIZE_MAX) return {false, "undo=0 redo=0"};
     const bool keyUndo = routerUndoKey(*run.router, panel.playlistView, false);
@@ -22757,7 +22747,7 @@ void flowVerbAct(FlowRunPtr run, FlowVerb verb, NSInteger index, std::string row
                 const bool entityOk = origin && origin->entity == wantEntity;
                 const bool genOk = origin && origin->gen != 0 && origin->gen != genBefore;
                 const bool holds = routerHolds(origin, after);
-                SimPlaylistController *panel = flowBrowserPanel(*run);
+                SimPlaylistPanelController *panel = flowBrowserPanel(*run);
                 const bool panelOk = panel && panel.playlistView.itemCount == (NSInteger)after.count;
                 const bool uncovered = flowUncovered(*run);
                 const bool embedded = element.browserController != nil;
@@ -23145,7 +23135,7 @@ NSString *flowBackText(const std::string &text) {
 // a Back, waited for; otherwise a quiet moment. Then a repeat and the release (flowSendKey), and what all that left.
 void flowBackPress(FlowRunPtr run, FlowBackAt at, std::string text, NSEventModifierFlags flags, bool expect,
                    void (^then)(FlowBackSeen)) {
-    SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+    SimPlaylistPanelList *view = flowBrowserPanel(*run).playlistView;
     [view.window makeFirstResponder:view];
     flowAfter(run, kFlowHopMs, ^{
         auto seen = std::make_shared<FlowBackSeen>();
@@ -23319,8 +23309,8 @@ void flowBackRowCase(FlowRunPtr run) {
 void flowBackCommand(FlowRunPtr run) {
     const std::string text = run->candidates[run->plan.back()].text;
     flowBackShow(run, ^(bool shown, FlowBackAt at) {
-        SimPlaylistController *panel = flowBrowserPanel(*run);
-        SimPlaylistView *view = panel.playlistView;
+        SimPlaylistPanelController *panel = flowBrowserPanel(*run);
+        SimPlaylistPanelList *view = panel.playlistView;
         [view.window makeFirstResponder:view];
         [view keyDown:flowDeleteEvent(view, NSEventTypeKeyDown, NSDeleteFunctionKey, 0, false)];
         NSMenu *menu = [panel probeTrackMenu];
@@ -23342,7 +23332,7 @@ void flowBackCommand(FlowRunPtr run) {
 // One sort of the Browser panel by a column: the header's click, or the panel's sort command where no header shows. A list
 // already in that order is clicked once more, for the other direction. then(whether the order changed, how).
 void flowBackSort(FlowRunPtr run, FlowBackAt at, unsigned triesLeft, void (^then)(bool, const char *)) {
-    SimPlaylistController *panel = flowBrowserPanel(*run);
+    SimPlaylistPanelController *panel = flowBrowserPanel(*run);
     NSString *kind = nil;
     NSString *pattern = nil;
     const NSInteger column = [panel probeSortColumnKind:&kind pattern:&pattern];
@@ -23350,9 +23340,9 @@ void flowBackSort(FlowRunPtr run, FlowBackAt at, unsigned triesLeft, void (^then
     const char *by = header ? "header" : column >= 0 ? "commands" : "none";
     if (!header && column >= 0) {
         if (triesLeft > 0) {
-            [[panel headerSortCommands] sortPattern:pattern selectionOnly:NO];
+            [panel probeSortByPattern:pattern];
         } else {
-            [[panel headerSortCommands] reverseSelectionOnly:NO];
+            [panel probeReverse];
         }
     }
     flowWait(run, nowNs(), column >= 0 ? kFlowBrowserWaitNs : 0, ^bool {
@@ -23639,7 +23629,7 @@ void flowAfterFork(FlowRunPtr run) {
 // 7 (mode 1), 5 (mode 0). Return in the Browser panel on a row: the router's fork into Now Playing at that row, its start
 // recorded (K2). np_made: Now Playing was made by this first Play (mode 0's exit row).
 void flowFork(FlowRunPtr run) {
-    SimPlaylistController *panel = flowBrowserPanel(*run);
+    SimPlaylistPanelController *panel = flowBrowserPanel(*run);
     const size_t browser = rolePlaylist(jl_router::Role::Browser);
     if (!panel || browser == SIZE_MAX || playlist_manager::get()->playlist_get_item_count(browser) <= (size_t)kFlowForkItem) {
         flowStep(run, "fork", false, formatted("why=%s", !panel ? "no_panel" : browser == SIZE_MAX ? "no_browser" : "too_short"));
@@ -23661,7 +23651,7 @@ void flowFork(FlowRunPtr run) {
     const bool npBefore = rolePlaylist(jl_router::Role::NowPlaying) != SIZE_MAX;
     const RouterList browserBefore = routerList(browser);
     const simplaylist::RouterProbeCounts at = simplaylist::routerProbeCounts();
-    SimPlaylistView *view = panel.playlistView;
+    SimPlaylistPanelList *view = panel.playlistView;
     [view keyDown:listopsKeyEvent(view, @"\r", 36, 0)];
     const size_t nowPlaying = rolePlaylist(jl_router::Role::NowPlaying);
     if (nowPlaying != SIZE_MAX) {
@@ -23685,16 +23675,16 @@ void flowFind(FlowRunPtr run);
 
 // 8. A drag of the Browser panel's first rows: its entity list read back as another component's drop reads it.
 void flowDrag(FlowRunPtr run) {
-    SimPlaylistController *panel = flowBrowserPanel(*run);
-    SimPlaylistView *view = panel.playlistView;
+    SimPlaylistPanelController *panel = flowBrowserPanel(*run);
+    SimPlaylistPanelList *view = panel.playlistView;
     if (!view || (NSUInteger)view.itemCount < kFlowDragRows) {
         flowStep(run, "drag", false, formatted("why=%s", !view ? "no_panel" : "too_short"));
         flowFind(run);
         return;
     }
-    SimPlaylistDragStart *start = [view probeBeginDrag:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, kFlowDragRows)]];
+    SimPlaylistProbeDrag *start = [view probeBeginDrag:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, kFlowDragRows)]];
     DragEntitiesBack back;
-    if (start) back = readBackDragEntities(start.firstItem, start.snapshot);
+    if (start) back = readBackDragEntities(start);
     [view probeEndDrag];
     const bool ok = start && back.captured == kFlowDragRows && back.read == kFlowDragRows && back.same == kFlowDragRows;
     flowStep(run, "drag", ok, formatted("rows=%lu captured=%zu read=%zu same=%zu first=%s local=%d", (unsigned long)kFlowDragRows,
@@ -23717,8 +23707,8 @@ NSTextView *flowFindEditor(SimPlaylistFindBar *bar) {
 // the bar, the marks gone, that track alone selected and focused, in the view and, a hop later, in the host, the view
 // first responder. Last, Cmd+Shift+F's steps (SearchPageShortcut.h): the element's field takes the focus.
 void flowFind(FlowRunPtr run) {
-    SimPlaylistController *panel = flowBrowserPanel(*run);
-    SimPlaylistView *view = panel.playlistView;
+    SimPlaylistPanelController *panel = flowBrowserPanel(*run);
+    SimPlaylistPanelList *view = panel.playlistView;
     const size_t browser = rolePlaylist(jl_router::Role::Browser);
     if (!view || browser == SIZE_MAX || run->plan.empty() || view.itemCount == 0) {
         flowStep(run, "find", false, formatted("why=%s", !view ? "no_panel" : browser == SIZE_MAX ? "no_browser" :
@@ -24056,7 +24046,7 @@ void flowSplitKeysEnd(FlowRunPtr run, std::shared_ptr<FlowSplitKeys> keys, bool 
 void flowSplitKeysNext(FlowRunPtr run, std::shared_ptr<FlowSplitKeys> keys, std::string text) {
     if (keys->at >= 4) {
         // Elsewhere chosen, then the text typed anew.
-        SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+        SimPlaylistPanelList *view = flowBrowserPanel(*run).playlistView;
         [view keyDown:flowKeyEvent(view, NSRightArrowFunctionKey, 124)];
         flowAfter(run, kFlowQuietMs, ^{
             const bool chosen = flowSplitLine(*run, simplaylist::kPlaylistsOnlyName).marked;
@@ -24076,7 +24066,7 @@ void flowSplitKeysNext(FlowRunPtr run, std::shared_ptr<FlowSplitKeys> keys, std:
         });
         return;
     }
-    SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+    SimPlaylistPanelList *view = flowBrowserPanel(*run).playlistView;
     const size_t want = keys->at == 0 || keys->at == 2 ? keys->elsewhere : keys->library;
     switch (keys->at) {
         case 0: flowReturn(*run); break;
@@ -24433,7 +24423,7 @@ void flowInstantReturn(FlowRunPtr run) {
 
 void flowInstantBack(FlowRunPtr run) {
     const FlowInstantAt at = flowInstantNow(*run);
-    SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+    SimPlaylistPanelList *view = flowBrowserPanel(*run).playlistView;
     const bool focused = view && view.window.firstResponder == view;
     [view keyDown:flowDeleteEvent(view, NSEventTypeKeyDown, NSDeleteCharacter, 0, false)];
     flowAfter(run, kFlowInstantQuietMs, ^{
@@ -24639,7 +24629,7 @@ void flowInstantIme(FlowRunPtr run) {
 }
 
 // A mouse event at the middle of the part of the Browser on screen.
-NSEvent *flowInstantMouse(SimPlaylistView *view, NSEventType type) {
+NSEvent *flowInstantMouse(SimPlaylistPanelList *view, NSEventType type) {
     const NSRect visible = view.visibleRect;
     return [NSEvent mouseEventWithType:type
                               location:[view convertPoint:NSMakePoint(NSMidX(visible), NSMidY(visible)) toView:nil]
@@ -24658,7 +24648,7 @@ void flowInstantMouseDown(FlowRunPtr run) {
     auto ran = std::make_shared<unsigned>(0);
     run->element.probeSettleRuns = ^{
         if (++*ran > 1) return;
-        SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+        SimPlaylistPanelList *view = flowBrowserPanel(*run).playlistView;
         if (!view) return;
         [NSApp sendEvent:flowInstantMouse(view, NSEventTypeLeftMouseDown)];
         [NSApp sendEvent:flowInstantMouse(view, NSEventTypeLeftMouseUp)];
@@ -24681,7 +24671,7 @@ void flowInstantFocus(FlowRunPtr run) {
     auto ran = std::make_shared<unsigned>(0);
     run->element.probeSettleRuns = ^{
         if (++*ran > 1) return;
-        SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+        SimPlaylistPanelList *view = flowBrowserPanel(*run).playlistView;
         if (view) [view.window makeFirstResponder:view];
     };
     const uint64_t typedNs = flowInstantType(run, run->candidates[run->instantPicks.fill].text);
@@ -24832,8 +24822,8 @@ struct FlowLinkSpot {
 };
 
 struct FlowLinkScene {
-    SimPlaylistController *panel = nil;
-    SimPlaylistView *view = nil;
+    SimPlaylistPanelController *panel = nil;
+    SimPlaylistPanelList *view = nil;
     size_t playlist = SIZE_MAX;
     FlowLinkTrack track;
     FlowLinkSpot artist;
@@ -24888,7 +24878,7 @@ FlowLinkTrack flowLinkTrackIn(const FlowRun &run, size_t playlist) {
     return track;
 }
 
-NSEvent *flowLinkEvent(SimPlaylistView *view, NSEventType type, NSPoint inWindow, NSEventModifierFlags flags = 0,
+NSEvent *flowLinkEvent(SimPlaylistPanelList *view, NSEventType type, NSPoint inWindow, NSEventModifierFlags flags = 0,
                        NSInteger clicks = 1) {
     return [NSEvent mouseEventWithType:type
                               location:inWindow
@@ -24903,15 +24893,14 @@ NSEvent *flowLinkEvent(SimPlaylistView *view, NSEventType type, NSPoint inWindow
 
 // The first link of the kind in a row's part on screen, left to right and down, by the view's hit test. header: a heading's.
 // genre: that one's alone, as the tag has it.
-FlowLinkSpot flowLinkSpot(SimPlaylistView *view, NSInteger row, BrowserLinks::LinkKind kind, bool header,
+FlowLinkSpot flowLinkSpot(SimPlaylistPanelList *view, NSInteger row, BrowserLinks::LinkKind kind, bool header,
                           const std::string *genre = nullptr) {
     FlowLinkSpot spot;
     if (row < 0) return spot;
-    simplaylist::ListViewHost host(view);
     const NSRect part = NSIntersectionRect([view rectForRow:row], view.visibleRect);
     for (CGFloat y = NSMinY(part) + 2; y < NSMaxY(part); y += 3) {
         for (CGFloat x = NSMinX(part) + 1; x < NSMaxX(part); x += 3) {
-            const simplaylist::LinkSession::Hit hit = view->_links.linkAt(host, {x, y}, true);
+            const jl::simplaylist::LinkSession::Hit hit = [view linkAt:NSMakePoint(x, y)];
             const BrowserLinks::Link &link = hit.link;
             if (!link || link.kind != kind || (link.place == BrowserLinks::kHeaderPlace) != header) continue;
             if (genre && link.value != *genre) continue;
@@ -24924,7 +24913,7 @@ FlowLinkSpot flowLinkSpot(SimPlaylistView *view, NSInteger row, BrowserLinks::Li
     return spot;
 }
 
-bool linkTextPoint(SimPlaylistView *view, NSInteger playlistIndex, NSPoint *outInWindow) {
+bool linkTextPoint(SimPlaylistPanelList *view, NSInteger playlistIndex, NSPoint *outInWindow) {
     const NSInteger row = [view rowForPlaylistIndex:playlistIndex];
     for (BrowserLinks::LinkKind kind : {BrowserLinks::LinkKind::Artist, BrowserLinks::LinkKind::Album}) {
         const FlowLinkSpot spot = flowLinkSpot(view, row, kind, false);
@@ -24935,7 +24924,7 @@ bool linkTextPoint(SimPlaylistView *view, NSInteger playlistIndex, NSPoint *outI
     return false;
 }
 
-void flowLinkScroll(SimPlaylistView *view, const FlowLinkTrack &track) {
+void flowLinkScroll(SimPlaylistPanelList *view, const FlowLinkTrack &track) {
     if (track.index < 0) return;
     const NSInteger top = [view rowForPlaylistIndex:track.groupFirst];
     const NSInteger row = [view rowForPlaylistIndex:track.index];
@@ -24945,7 +24934,7 @@ void flowLinkScroll(SimPlaylistView *view, const FlowLinkTrack &track) {
 // The panel's list at the track, its group's heading and itself on screen, with where its links are. ready: the panel
 // settled on the list (flowLinkPanelReady). headers: a heading's link is expected, as the panel shows the Browser. why: the
 // first thing missing.
-FlowLinkScene flowLinkScene(const FlowRun &run, SimPlaylistController *panel, size_t playlist, bool ready, bool headers) {
+FlowLinkScene flowLinkScene(const FlowRun &run, SimPlaylistPanelController *panel, size_t playlist, bool ready, bool headers) {
     FlowLinkScene scene;
     scene.panel = panel;
     scene.view = panel.playlistView;
@@ -24963,8 +24952,8 @@ FlowLinkScene flowLinkScene(const FlowRun &run, SimPlaylistController *panel, si
         scene.why = "not_ready";
         return scene;
     }
-    SimPlaylistView *view = scene.view;
-    [view links_mouseGone];
+    SimPlaylistPanelList *view = scene.view;
+    [view mouseGone];
     const NSInteger top = [view rowForPlaylistIndex:scene.track.groupFirst];
     const NSInteger row = [view rowForPlaylistIndex:scene.track.index];
     flowLinkScroll(view, scene.track);
@@ -25005,16 +24994,16 @@ unsigned flowLinkShows(const FlowLinkAt &at) { return simplaylist::routerProbeCo
 
 // A press and its release through the view, the view first responder as AppKit makes it at a press. clicks: the click count.
 // The press goes to the view, not through NSApp, so a wait is told of it here, as its monitor tells it in the app.
-void flowLinkPress(SimPlaylistView *view, NSPoint inWindow, NSEventModifierFlags flags = 0, NSInteger clicks = 1) {
+void flowLinkPress(SimPlaylistPanelList *view, NSPoint inWindow, NSEventModifierFlags flags = 0, NSInteger clicks = 1) {
     ProbeProductCall product;  // U3-2 P1
     if (view.window.firstResponder != view) [view.window makeFirstResponder:view];
     NSEvent *down = flowLinkEvent(view, NSEventTypeLeftMouseDown, inWindow, flags, clicks);
-    [view pendingLinkSawEvent:down];
+    [view sawPress:down];
     [view mouseDown:down];
     [view mouseUp:flowLinkEvent(view, NSEventTypeLeftMouseUp, inWindow, flags, clicks)];
 }
 
-FlowLinkAt flowLinkClick(const FlowRun &run, SimPlaylistView *view, NSPoint inWindow, NSEventModifierFlags flags = 0) {
+FlowLinkAt flowLinkClick(const FlowRun &run, SimPlaylistPanelList *view, NSPoint inWindow, NSEventModifierFlags flags = 0) {
     FlowLinkAt at = flowLinkNow(run);
     flowLinkPress(view, inWindow, flags);
     at.upNs = nowNs();
@@ -25146,7 +25135,7 @@ void flowLinkStyle(FlowRunPtr run, int rows, void (^then)(void)) {
     linkTrialStyle(rows);
     flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
         if (g_settingsApplied.load(std::memory_order_relaxed) <= appliedBefore) return false;
-        for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+        for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
             if ([controller probeEditWorkPending]) return false;
         }
         return true;
@@ -25159,14 +25148,14 @@ void flowLinkStyle(FlowRunPtr run, int rows, void (^then)(void)) {
 
 // The panel once it has the whole list laid out, nothing pending, and the track's group on screen and detected. find is asked
 // at every look, as another panel may come to show the playlist. then(the panel, nil for none; whether it got there).
-void flowLinkPanelReady(FlowRunPtr run, SimPlaylistController *(^find)(void), size_t playlist,
-                        void (^then)(SimPlaylistController *, bool)) {
+void flowLinkPanelReady(FlowRunPtr run, SimPlaylistPanelController *(^find)(void), size_t playlist,
+                        void (^then)(SimPlaylistPanelController *, bool)) {
     flowWait(run, nowNs(), kFlowBrowserWaitNs, ^bool {
-        SimPlaylistController *panel = find();
+        SimPlaylistPanelController *panel = find();
         return panel && routerPanelShows(panel, playlist) && ![panel probeEditWorkPending] &&
                (size_t)panel.playlistView.itemCount == playlist_manager::get()->playlist_get_item_count(playlist);
     }, ^(bool ready) {
-        SimPlaylistController *panel = find();
+        SimPlaylistPanelController *panel = find();
         if (ready) flowLinkScroll(panel.playlistView, flowLinkTrackIn(*run, playlist));
         flowAfter(run, kFlowQuietMs, ^{  // the groups in view, detected off the main thread
             then(panel, ready);
@@ -25178,9 +25167,9 @@ void flowLinkPanelReady(FlowRunPtr run, SimPlaylistController *(^find)(void), si
 void flowLinkInBrowser(FlowRunPtr run, bool fresh, void (^then)(FlowLinkScene)) {
     void (^look)(bool) = ^(bool shown) {
         const size_t browser = rolePlaylist(jl_router::Role::Browser);
-        flowLinkPanelReady(run, ^SimPlaylistController * {
+        flowLinkPanelReady(run, ^SimPlaylistPanelController * {
             return flowBrowserPanel(*run);
-        }, browser, ^(SimPlaylistController *panel, bool ready) {
+        }, browser, ^(SimPlaylistPanelController *panel, bool ready) {
             FlowLinkScene scene = flowLinkScene(*run, panel, browser, ready, true);
             if (!shown) scene.why = "no_show";  // before all the rest
             then(scene);
@@ -25200,9 +25189,9 @@ size_t flowLinkFixture(const FlowRun &run) {
     return run.f10k.empty() ? SIZE_MAX : playlistIndexOfGuidText(run.f10k);
 }
 
-SimPlaylistController *flowPlainPanel(const FlowRun &run) {
+SimPlaylistPanelController *flowPlainPanel(const FlowRun &run) {
     const size_t fixture = flowLinkFixture(run);
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         if (!panelHidden(controller) && controller != run.element.browserController && routerPanelShows(controller, fixture)) {
             return controller;
         }
@@ -25212,9 +25201,9 @@ SimPlaylistController *flowPlainPanel(const FlowRun &run) {
 
 void flowLinkInPlain(FlowRunPtr run, void (^then)(FlowLinkScene)) {
     const size_t fixture = flowLinkFixture(*run);
-    flowLinkPanelReady(run, ^SimPlaylistController * {
+    flowLinkPanelReady(run, ^SimPlaylistPanelController * {
         return flowPlainPanel(*run);
-    }, fixture, ^(SimPlaylistController *panel, bool ready) {
+    }, fixture, ^(SimPlaylistPanelController *panel, bool ready) {
         then(flowLinkScene(*run, panel, fixture, ready, false));
     });
 }
@@ -25263,20 +25252,20 @@ void flowLinkNothing(FlowRunPtr run, FlowLinkAt at, bool listStays, bool before,
 }
 
 // The mouse moved to a point: the hovered link's kind, and whether the hand shows.
-std::pair<const char *, bool> flowLinkMove(SimPlaylistView *view, NSPoint inWindow) {
+std::pair<const char *, bool> flowLinkMove(SimPlaylistPanelList *view, NSPoint inWindow) {
     [view mouseMoved:flowLinkEvent(view, NSEventTypeMouseMoved, inWindow)];
-    return {flowLinkWord(view->_links.hover.kind), view->_links.handShown};
+    return {flowLinkWord(view.links.hover.kind), view.links.handShown};
 }
 
 void flowLinkHover(FlowRunPtr run) {
     flowLinkInBrowser(run, true, ^(FlowLinkScene scene) {
         if (flowLinkMissing(run, scene)) return;
         const auto [text, hand] = flowLinkMove(scene.view, scene.artist.at);
-        const bool index = scene.view->_links.hover.index == scene.track.index;
+        const bool index = scene.view.links.hover.index == scene.track.index;
         const auto [beside, besideHand] = flowLinkMove(scene.view, scene.artist.beside);
         const auto [header, headerHand] = flowLinkMove(scene.view, scene.header.at);
-        [scene.view links_mouseGone];
-        const bool gone = !scene.view->_links.hover;
+        [scene.view mouseGone];
+        const bool gone = !scene.view.links.hover;
         flowLinkLine(run, strcmp(text, "artist") == 0 && hand && index && strcmp(beside, "none") == 0 && !besideHand &&
                               strcmp(header, "album") == 0 && headerHand && gone,
                      formatted("hover=%s hand=%d index_ok=%d beside=%s beside_hand=%d header=%s header_hand=%d gone=%d", text,
@@ -25291,7 +25280,7 @@ void flowLinkCovered(FlowRunPtr run) {
             const bool embedded = run->element.browserController != nil;
             const bool covers = flowSections(*run).covers;
             const auto [hover, hand] = flowLinkMove(scene.view, scene.artist.at);
-            [scene.view links_mouseGone];
+            [scene.view mouseGone];
             const bool ok = embedded ? covers && strcmp(hover, "none") == 0 && !hand : strcmp(hover, "artist") == 0 && hand;
             flowLinkLine(run, typed && ok, formatted("typed=%d embedded=%d covers=%d hover=%s hand=%d", typed ? 1 : 0,
                                                      embedded ? 1 : 0, covers ? 1 : 0, hover, hand ? 1 : 0));
@@ -25347,9 +25336,9 @@ void flowLinkDouble(FlowRunPtr run) {
         router.browser = playlist_manager_v5::get()->playlist_get_guid(scene.playlist);
         router.haveBrowser = true;
         FlowLinkAt at = flowLinkClick(*run, scene.view, scene.album.at);
-        const bool pending = (bool)scene.view->_links.pending;
+        const bool pending = (bool)scene.view.links.pending;
         flowLinkPress(scene.view, scene.album.at, 0, 2);
-        const bool cancelled = !scene.view->_links.pending;
+        const bool cancelled = !scene.view.links.pending;
         at.upNs = nowNs();
         const size_t nowPlaying = rolePlaylist(jl_router::Role::NowPlaying);
         if (nowPlaying != SIZE_MAX) {
@@ -25369,15 +25358,15 @@ void flowLinkKey(FlowRunPtr run) {
     flowLinkInBrowser(run, false, ^(FlowLinkScene scene) {
         if (flowLinkMissing(run, scene)) return;
         const FlowLinkAt at = flowLinkClick(*run, scene.view, scene.album.at);
-        SimPlaylistView *view = scene.view;
+        SimPlaylistPanelList *view = scene.view;
         const NSInteger index = scene.track.index;
         flowAfter(run, kFlowHopMs, ^{
-            const bool pending = (bool)view->_links.pending;
+            const bool pending = (bool)view.links.pending;
             const NSInteger from = view.focusIndex;
             flowSendKeyOnce(view.window, flowKeyEvent(view, NSDownArrowFunctionKey, 125), ^bool {  // through the wait's monitor
                 return view.focusIndex != from;
             });
-            const bool cancelled = !view->_links.pending;
+            const bool cancelled = !view.links.pending;
             flowLinkNothing(run, at, true, pending && cancelled,
                             formatted("pending=%d cancelled=%d ", pending ? 1 : 0, cancelled ? 1 : 0), ^bool(std::string *more) {
                 const NSInteger to = view.focusIndex;
@@ -25393,11 +25382,11 @@ void flowLinkEdit(FlowRunPtr run) {
     flowLinkInBrowser(run, false, ^(FlowLinkScene scene) {
         if (flowLinkMissing(run, scene)) return;
         const FlowLinkAt at = flowLinkClick(*run, scene.view, scene.album.at);
-        SimPlaylistView *view = scene.view;
+        SimPlaylistPanelList *view = scene.view;
         const size_t playlist = scene.playlist;
         const metadb_handle_ptr track = scene.track.handle;
         flowAfter(run, kFlowHopMs, ^{
-            const bool pending = (bool)view->_links.pending;
+            const bool pending = (bool)view.links.pending;
             metadb_handle_list items;
             items.add_item(track);
             auto manager = playlist_manager::get();
@@ -25406,7 +25395,7 @@ void flowLinkEdit(FlowRunPtr run) {
                                manager->playlist_get_item_count(playlist) == count + 1;
             flowLinkNothing(run, at, false, pending && added,
                             formatted("pending=%d added=%d ", pending ? 1 : 0, added ? 1 : 0), ^bool(std::string *more) {
-                const bool cancelled = !view->_links.pending;
+                const bool cancelled = !view.links.pending;
                 *more = formatted(" cancelled=%d", cancelled ? 1 : 0);
                 return cancelled;
             });
@@ -25418,24 +25407,24 @@ void flowLinkCommand(FlowRunPtr run) {
     flowLinkInBrowser(run, false, ^(FlowLinkScene scene) {
         if (flowLinkMissing(run, scene)) return;
         const FlowLinkAt at = flowLinkClick(*run, scene.view, scene.album.at, NSEventModifierFlagCommand);
-        const bool none = !scene.view->_links.pending;
+        const bool none = !scene.view.links.pending;
         flowLinkNothing(run, at, true, none, formatted("none_pending=%d ", none ? 1 : 0), nil);
     });
 }
 
 // A press on the link, a drag begun and ended as the view's drag session does, and the release.
 void flowLinkDragIn(FlowRunPtr run, FlowLinkScene scene, FlowLinkSpot spot) {
-    SimPlaylistView *view = scene.view;
+    SimPlaylistPanelList *view = scene.view;
     FlowLinkAt at = flowLinkNow(*run);
     if (view.window.firstResponder != view) [view.window makeFirstResponder:view];
     [view mouseDown:flowLinkEvent(view, NSEventTypeLeftMouseDown, spot.at)];
-    const bool pressed = (bool)view->_links.pressed;
+    const bool pressed = (bool)view.links.pressed;
     const bool began = [view probeBeginDrag:[NSIndexSet indexSetWithIndex:(NSUInteger)scene.track.index]] != nil;
     [view probeEndDrag];
     [view mouseUp:flowLinkEvent(view, NSEventTypeLeftMouseUp, spot.at)];
     at.upNs = nowNs();
     at.waitNs = flowLinkIntervalNs();
-    const bool none = !view->_links.pending;
+    const bool none = !view.links.pending;
     flowLinkNothing(run, at, true, pressed && began && none,
                     formatted("pressed=%d began=%d none_pending=%d ", pressed ? 1 : 0, began ? 1 : 0, none ? 1 : 0), nil);
 }
@@ -25453,7 +25442,7 @@ void flowLinkHeader(FlowRunPtr run) {
         first.index = scene.track.groupFirst;
         playlist_manager::get()->playlist_get_item_handle(first.handle, scene.playlist, (size_t)first.index);
         first.fields = flowLinkFields(*run, first.handle);
-        SimPlaylistView *view = scene.view;
+        SimPlaylistPanelList *view = scene.view;
         const CGFloat x = [view convertPoint:scene.header.at fromView:nil].x;
         // The mouse over the list's first heading. The probe says where: a recheck of the view's own reads the real mouse.
         void (^overHeading)(void) = ^{
@@ -25465,9 +25454,9 @@ void flowLinkHeader(FlowRunPtr run) {
         // Just after the Show, a pass that works out the new heading's kind; read again once the list is settled.
         flowLinkGo(run, scene, scene.header, first, overHeading, ^(FlowLinkShown shown) {
             overHeading();
-            const BrowserLinks::Link hover = view->_links.hover;
+            const BrowserLinks::Link hover = view.links.hover;
             const bool header = hover.kind == BrowserLinks::LinkKind::Album && hover.place == BrowserLinks::kHeaderPlace;
-            [view links_mouseGone];
+            [view mouseGone];
             flowLinkLine(run, shown.ok && header,
                          shown.fields + formatted(" header=%s link_pass_max_ms=%.2f", flowLinkWord(hover.kind), shown.passMs));
         });
@@ -25497,7 +25486,7 @@ std::vector<std::string> flowGoToDue(const metadb_handle_ptr &track) {
 std::vector<std::string> flowGoToTitles(NSMenuItem *item) {
     std::vector<std::string> titles;
     for (NSMenuItem *tag in item.submenu.itemArray) {
-        const bool goes = tag.action == @selector(goToTagClicked:) && tag.target && tag.enabled;
+        const bool goes = isGoToTag(tag) && tag.target && tag.enabled;
         titles.push_back(tag.isSeparatorItem ? kFlowGoToGap : goes ? tag.title.UTF8String ?: "" : "");
     }
     return titles;
@@ -25511,7 +25500,7 @@ std::pair<NSMenuItem *, NSMenuItem *> flowLinkItems(NSMenu *menu, const metadb_h
     const NSUInteger after = due.empty() ? 2 : 3;
     if (items.count <= after) return {nil, nil};
     if (!due.empty() && (![items[2].title isEqualToString:@"Go to"] || flowGoToTitles(items[2]) != due)) return {nil, nil};
-    if (items[0].action != @selector(goToAlbumClicked:) || items[1].action != @selector(goToArtistClicked:) ||
+    if (!isTrackCommand(items[0], simplaylist::TrackCommand::GoToAlbum) || !isTrackCommand(items[1], simplaylist::TrackCommand::GoToArtist) ||
         !items[after].isSeparatorItem || ![items[0].title hasPrefix:@"Go to Album \""] || ![items[1].title hasPrefix:@"Go to Artist \""]) {
         return {nil, nil};
     }
@@ -25529,7 +25518,7 @@ void flowLinkMenu(FlowRunPtr run) {
         }
         const FlowLinkTrack track = scene.track;
         const BrowserLinks::LinkTarget target = BrowserLinks::linkTarget(BrowserLinks::LinkKind::Album, track.fields);
-        SimPlaylistView *view = scene.view;
+        SimPlaylistPanelList *view = scene.view;
         flowContainerCount(run, true, target.key, ^(std::optional<size_t> want) {
             [view.window makeFirstResponder:view];
             const FlowLinkAt at = flowLinkNow(*run);
@@ -25566,7 +25555,7 @@ void flowPlainShow(FlowRunPtr run, bool album) {
         if (flowLinkMissing(run, scene)) return;
         const FlowPlainAt before = flowPlainNow(*run);
         const NSInteger index = scene.track.index;
-        SimPlaylistView *view = scene.view;
+        SimPlaylistPanelList *view = scene.view;
         flowLinkGo(run, scene, album ? scene.album : scene.artist, scene.track, nil, ^(FlowLinkShown shown) {
             const FlowPlainAt now = flowPlainNow(*run);
             const bool same = sameList(now.list, before.list);
@@ -25588,7 +25577,7 @@ void flowPlainAlbum(FlowRunPtr run) { flowPlainShow(run, true); }
 void flowPlainHeader(FlowRunPtr run) {
     flowLinkInPlain(run, ^(FlowLinkScene scene) {
         if (flowLinkMissing(run, scene)) return;
-        SimPlaylistView *view = scene.view;
+        SimPlaylistPanelList *view = scene.view;
         const NSInteger row = [view rowForPlaylistIndex:scene.track.groupFirst] - 1;
         const BOOL header = row >= 0 && [view isRowGroupHeader:row];
         const NSRect rect = row >= 0 ? [view rectForRow:row] : NSZeroRect;
@@ -25597,7 +25586,7 @@ void flowPlainHeader(FlowRunPtr run) {
         const NSPoint at = [view convertPoint:NSMakePoint(NSMinX(rect) + view.groupColumnWidth + kEstimatedTrackX, NSMidY(rect))
                                        toView:nil];
         const char *hover = flowLinkMove(view, at).first;
-        [view links_mouseGone];
+        [view mouseGone];
         const FlowLinkAt click = flowLinkClick(*run, view, at);
         NSIndexSet *selected = view.selectedIndices;
         const bool group = selected.count >= 2 && selected.firstIndex == (NSUInteger)scene.track.groupFirst &&
@@ -25618,7 +25607,7 @@ void flowPlainDrag(FlowRunPtr run) {
 void flowPlainDouble(FlowRunPtr run) {
     flowLinkInPlain(run, ^(FlowLinkScene scene) {
         if (flowLinkMissing(run, scene)) return;
-        SimPlaylistView *view = scene.view;
+        SimPlaylistPanelList *view = scene.view;
         const NSPoint other = scene.artist.beside;
         playlist_manager::get()->queue_flush();
         const auto play = [&](NSPoint at) {
@@ -25645,7 +25634,7 @@ void flowPlainKey(FlowRunPtr run) {
         auto ran = std::make_shared<unsigned>(0);
         auto dropped = std::make_shared<bool>(false);
         auto from = std::make_shared<NSInteger>(-1);
-        SimPlaylistView *panelView = scene.view;
+        SimPlaylistPanelList *panelView = scene.view;
         run->element.probeNavigationRuns = ^{
             if (++*ran > 1) return;
             *from = panelView.focusIndex;
@@ -25709,8 +25698,8 @@ void flowPlainAdded(FlowRunPtr run) {
         track.fields = flowLinkFields(*run, added);
         const std::string artist = BrowserLinks::linkTarget(BrowserLinks::LinkKind::Artist, like).key;
         const bool tagged = BrowserLinks::linkTarget(BrowserLinks::LinkKind::Artist, track.fields).key == artist;
-        SimPlaylistController *panel = scene.panel;
-        SimPlaylistView *view = scene.view;
+        SimPlaylistPanelController *panel = scene.panel;
+        SimPlaylistPanelList *view = scene.view;
         const size_t fixture = scene.playlist;
         flowContainerCount(run, false, artist, ^(std::optional<size_t> known) {
             auto manager = playlist_manager::get();
@@ -25788,7 +25777,7 @@ void flowShellPage(FlowRunPtr run) {
         const bool hidden = flowElementHidden(*run);
         const bool anyBrowser = SimPlaylistVisibleBrowserPanelExists();
         const auto [hover, hand] = flowLinkMove(scene.view, scene.artist.at);
-        [scene.view links_mouseGone];
+        [scene.view mouseGone];
         NSMenu *menu = [scene.panel probeTrackMenuAt:scene.track.index];
         const bool items = flowLinkItems(menu, scene.track.handle).first != nil;
         const char *reach = hidden && !anyBrowser ? "page" : anyBrowser ? "browser" : "none";
@@ -25903,7 +25892,7 @@ void flowSplitLink(FlowRunPtr run) {
             const bool spans = found->spans;
             const BrowserLinks::LinkTarget target = BrowserLinks::linkTarget(kind, track.fields);
             flowContainerCount(run, kind == BrowserLinks::LinkKind::Album, target.key, ^(std::optional<size_t> want) {
-                SimPlaylistView *view = flowBrowserPanel(*run).playlistView;
+                SimPlaylistPanelList *view = flowBrowserPanel(*run).playlistView;
                 [view.window makeFirstResponder:view];
                 BrowserLinks::Navigation go;
                 go.kind = kind;
@@ -26875,7 +26864,7 @@ void streamSourceRadio(FlowRunPtr run) {
         bool shownOk = false, kindOk = false;
         const std::string shown = streamSourceShown(*run, SourceRelations::Relation::Radio, seed, label, want, &shownOk);
         const std::string kind = streamSourceKind(*run, simplaylist::PlaylistKind::Radio, "", &kindOk);
-        SimPlaylistController *panel = flowBrowserPanel(*run);
+        SimPlaylistPanelController *panel = flowBrowserPanel(*run);
         const RouterList after = streamSourceNow().list;
         const bool keyUndo = routerUndoKey(*run->router, panel.playlistView, false);
         flowAfter(run, kFlowQuietMs, ^{
@@ -26899,8 +26888,10 @@ void streamSourceRadio(FlowRunPtr run) {
 
 NSMenuItem *streamSourceItem(NSMenu *menu, SourceRelations::Relation relation) {
     for (NSMenuItem *item in menu.itemArray) {
-        if (item.action != @selector(goToSourceClicked:)) continue;
-        if (((SimPlaylistSourceItem *)item.representedObject).relation == relation) return item;
+        if (!isTrackItemIn(item, simplaylist::kSourceItemId, simplaylist::kGoToTagId)) continue;
+        const bool album = [item.title hasPrefix:@"Go to Album \""], artist = [item.title hasPrefix:@"Go to Artist \""];
+        const auto is = album ? SourceRelations::Relation::Album : artist ? SourceRelations::Relation::Artist : SourceRelations::Relation::Radio;
+        if (is == relation) return item;
     }
     return nil;
 }
@@ -26910,7 +26901,7 @@ int streamSourcePairs(NSMenu *menu) {
     int pairs = 0;
     NSArray<NSMenuItem *> *items = menu.itemArray;
     for (NSUInteger i = 0; i < items.count; i++) {
-        if (items[i].action != @selector(goToAlbumClicked:) && items[i].action != @selector(goToArtistClicked:)) continue;
+        if (!isTrackCommand(items[i], simplaylist::TrackCommand::GoToAlbum) && !isTrackCommand(items[i], simplaylist::TrackCommand::GoToArtist)) continue;
         NSString *want = [items[i].title stringByAppendingFormat:@" on %s", fake::name(0)];
         if (i + 1 >= items.count || ![items[i + 1].title isEqualToString:want]) return -1;
         pairs++;
@@ -27415,7 +27406,7 @@ void flowBegin(FlowRunPtr run, bool pageAsked) {
         run->mode = simplaylist::browsingModeRead();
         run->engine =
             simplaylist_config::getConfigInt(simplaylist_config::kSearchEngine, simplaylist_config::kDefaultSearchEngine);
-        SimPlaylistController *panel = run->element ? flowBrowserPanel(*run) : nil;
+        SimPlaylistPanelController *panel = run->element ? flowBrowserPanel(*run) : nil;
         note("trial_begin",
              "index=%lu kind=search_flow element=%d params=%s embedded=%d browser_panel=%d mode=%lld engine=%lld playlists=%zu "
              "f10k=%d shell=%d split_plan=%d split_local=%lld instant_plan=%d search_mode=%lld plain_plan=%d page_asked=%d "
@@ -27639,8 +27630,8 @@ const char *kindsStyleName(long style) {
     }
 }
 
-SimPlaylistController *kindsPanelOfView(SimPlaylistView *view) {
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+SimPlaylistPanelController *kindsPanelOfView(SimPlaylistPanelList *view) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         if (controller.playlistView == view) return controller;
     }
     return nil;
@@ -27648,7 +27639,7 @@ SimPlaylistController *kindsPanelOfView(SimPlaylistView *view) {
 
 // A panel's part in the trial, by its layout line: the embedded Browser (role:browser), a bound panel, one with jl_style,
 // else one that follows the active playlist.
-const char *kindsPanelRole(SimPlaylistController *controller) {
+const char *kindsPanelRole(SimPlaylistPanelController *controller) {
     NSString *params = [controller probeHostParams];
     if ([params containsString:@"bind=browser"]) return "browser";
     if ([params containsString:@"bind=guid"]) return "bound";
@@ -27706,9 +27697,9 @@ struct KindsRun {
     std::string f10k;        // the fixture's GUID text
     std::string home;        // the playlist active at the trial's start, made active again at its end
     std::string scratch[4];  // A, B, C, D: GUID texts, "" until made
-    SimPlaylistController *follow = nil;
-    SimPlaylistController *other = nil;    // the bound panel (main) or the jl_style one (search)
-    SimPlaylistController *browser = nil;  // the embedded Browser (search)
+    SimPlaylistPanelController *follow = nil;
+    SimPlaylistPanelController *other = nil;    // the bound panel (main) or the jl_style one (search)
+    SimPlaylistPanelController *browser = nil;  // the embedded Browser (search)
     NSMutableArray *observers = nil;
     KindsCountsAt atStep;
     NSInteger shownBefore = -1;  // the follow panel's playlist before the step
@@ -27742,16 +27733,16 @@ std::string kindsPlaylistName(const KindsRun *run, NSInteger index) {
 }
 
 // From onDraw, main: each view's first draw with a kinds trial planned, and the follow panel's draws while a step runs.
-void noteKindsDraw(SimPlaylistView *view, uint64_t t) {
+void noteKindsDraw(SimPlaylistPanelList *view, uint64_t t) {
     KindsDrawWatch &watch = g_kindsDraws;
     if (!watch.firstWatch && !watch.on) return;
     const void *key = (__bridge const void *)view;
     if (watch.on && key == watch.view) {
-        SimPlaylistController *panel = kindsPanelOfView(view);
+        SimPlaylistPanelController *panel = kindsPanelOfView(view);
         watch.draws.push_back({t, (long)[view probeDisplayStyle], panel ? [panel probeShownPlaylistIndex] : -1});
     }
     if (!watch.firstWatch || std::find(watch.firstSeen.begin(), watch.firstSeen.end(), key) != watch.firstSeen.end()) return;
-    SimPlaylistController *panel = kindsPanelOfView(view);
+    SimPlaylistPanelController *panel = kindsPanelOfView(view);
     if (!panel) return;
     watch.firstSeen.push_back(key);
     NSDictionary *pin = [panel probeKindPin];
@@ -27764,7 +27755,7 @@ void noteKindsDraw(SimPlaylistView *view, uint64_t t) {
 // The top of the item a track draws in, in the window's coordinates (y up, so its rect's max Y): where it is on screen,
 // the column header's band included, which stylesItemY (from the clip's top) leaves out across a style switch. NAN with
 // no such row.
-double kindsItemTopInWindow(SimPlaylistView *view, NSInteger index) {
+double kindsItemTopInWindow(SimPlaylistPanelList *view, NSInteger index) {
     if (!view || index < 0) return NAN;
     const NSInteger row = [view rowForPlaylistIndex:index];
     if (row < 0) return NAN;
@@ -27773,11 +27764,11 @@ double kindsItemTopInWindow(SimPlaylistView *view, NSInteger index) {
 }
 
 // The first track whose item's top is at or below the clip's top (D177's capture), from the top track on; -1 for none.
-NSInteger kindsAnchorTrack(SimPlaylistController *panel) {
+NSInteger kindsAnchorTrack(SimPlaylistPanelController *panel) {
     NSInteger top = -1;
     double offset = 0;
     if (![panel probeAnchorIndex:&top offset:&offset] || top < 0) return -1;
-    SimPlaylistView *view = panel.playlistView;
+    SimPlaylistPanelList *view = panel.playlistView;
     for (NSInteger index = top; index < top + 64; index++) {
         const double y = stylesItemY(view, index);
         if (!std::isnan(y) && y >= 0) return index;
@@ -27812,13 +27803,13 @@ void kindsWelcomeShow(long tileSize = 0) {
     simplaylist::PreviewLook look;
     look.displayStyle = simplaylist::kDisplayStyleGrid;
     if (tileSize > 0) look.gridTileSize = tileSize;
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         [controller welcomePreviewShow:look];
     }
 }
 
 void kindsWelcomeEnd(BOOL keep) {
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         [controller welcomePreviewEndKeeping:keep];
     }
 }
@@ -28099,14 +28090,14 @@ std::vector<KindsStep> kindsSearchSteps() {
 bool kindsQuiet(const KindsRun &run, uint64_t now) {
     const uint64_t last = std::max(g_lastDrawNs, run.stepNs);
     if (now - last < kSettledQuietNs || g_detectionOpen.load(std::memory_order_relaxed)) return false;
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         if ([controller probeEditWorkPending]) return false;
     }
     return [[AlbumArtCache sharedCache] probePendingLoadCount] == 0;
 }
 
 void kindsNoteStyles(const KindsRun &run, const char *name) {
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         NSDictionary *pin = [controller probeKindPin];
         const std::string playlist = kindsPlaylistName(&run, [controller probeShownPlaylistIndex]);
         note("kind_style", "index=%lu step=%zu name=%s panel=%s playlist=%s kind=%s style=%s pin=%s",
@@ -28156,7 +28147,7 @@ void kindsNoteStep(KindsRunPtr run, bool settled) {
     g_kindsDraws.on = false;
     const KindsCountsAt counts = kindsCountsNow();
     const KindsCountsAt &at = run->atStep;
-    SimPlaylistController *follow = run->follow;
+    SimPlaylistPanelController *follow = run->follow;
     NSDictionary *pin = [follow probeKindPin];
     NSDictionary *look = [follow probeAppliedLook];
     NSDictionary *otherLook = run->other ? [run->other probeAppliedLook] : nil;
@@ -28290,7 +28281,7 @@ void startKinds(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     run->startNs = nowNs();
     NSString *variant = stringField(spec, @"variant");
     run->variant = [variant isEqualToString:@"search"] ? "search" : "main";
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         const char *role = kindsPanelRole(controller);
         if (strcmp(role, "follow") == 0 && !run->follow) run->follow = controller;
         if ((strcmp(role, "bound") == 0 || strcmp(role, "styled") == 0) && !run->other) run->other = controller;
@@ -28302,7 +28293,7 @@ void startKinds(NSUInteger index, NSDictionary *spec, dispatch_block_t next) {
     run->f10k = playlistGuidText(f10k);
     run->home = playlistGuidText(playlist_manager::get()->get_active_playlist());
     note("trial_begin", "index=%lu kind=kinds variant=%s panels=%lu follow=%d other=%d browser=%d f10k=%ld",
-         (unsigned long)index, run->variant.c_str(), (unsigned long)SimPlaylistCallbackManager_probeControllers().count,
+         (unsigned long)index, run->variant.c_str(), (unsigned long)SimPlaylistProbePanels().count,
          run->follow ? 1 : 0, run->other ? 1 : 0, run->browser ? 1 : 0, f10k == SIZE_MAX ? -1L : (long)f10k);
     if (f10k == SIZE_MAX) {
         kindsAbort(run, "no_fixture");
@@ -29133,7 +29124,7 @@ size_t tagPlaylist(const GUID &guid) {
 }
 
 bool tagIdle() {
-    SimPlaylistController *panel = g_controller;
+    SimPlaylistPanelController *panel = g_controller;
     return panel && !SimPlaylistCallbackManager::instance().changesPending() && ![panel probeEditWorkPending];
 }
 
@@ -29168,12 +29159,12 @@ std::vector<std::string> tagInMetadb(const metadb_handle_ptr &track, const std::
 
 struct TagText {
     simplaylist::TextPlace place;
-    simplaylist::TextCell cell;
+    NSRect cell = NSZeroRect, shown = NSZeroRect;   // the line it may take, and what is drawn in it
     NSString *text = nil;
 };
 
 // The case's column in the track's row as the view has it now; no place when it isn't there, or has no room.
-TagText tagTextAt(SimPlaylistView *view, const TagCase &one, NSInteger index) {
+TagText tagTextAt(SimPlaylistPanelList *view, const TagCase &one, NSInteger index) {
     TagText out;
     if (index < 0 || [view rowForPlaylistIndex:index] < 0) return out;
     const bool rows = view.displayStyle == simplaylist::kDisplayStyleRows;
@@ -29183,19 +29174,20 @@ TagText tagTextAt(SimPlaylistView *view, const TagCase &one, NSInteger index) {
     } else if (rows && one.column == "builtin.artist") {
         place = BrowserLinks::kArtistLinePlace;
     } else {
-        NSArray<ColumnDefinition *> *columns = rows ? [view rows_shownColumns] : view.columns;
-        for (NSUInteger i = 0; i < columns.count; i++) {
-            if ([columns[i].identifier isEqualToString:@(one.column.c_str())]) place = (int)i;
+        const simplaylist::columns::Columns columns = view.styleColumns;
+        for (size_t i = 0; i < columns.size(); i++) {
+            if (columns[i]->id() == one.column) place = (int)i;
         }
         if (place < 0) return out;
     }
-    NSString *text = nil;
-    out.cell = rows ? [view rows_cellForIndex:index place:place text:&text] : [view cellForIndex:index column:place text:&text];
+    const simplaylist::TextCellPlace at = [view textAt:{index, place}];
+    out.cell = jl::cg(at.cell);
+    out.shown = jl::cg(at.text);
     // Rows leaves a missing value blank, and its slot takes the click.
-    if (NSIsEmptyRect(out.cell.text) && (!rows || place < 0 || NSIsEmptyRect(out.cell.cell))) return out;
-    if (NSIsEmptyRect(out.cell.text)) out.cell.text = out.cell.cell;
+    if (NSIsEmptyRect(out.shown) && (!rows || place < 0 || NSIsEmptyRect(out.cell))) return out;
+    if (NSIsEmptyRect(out.shown)) out.shown = out.cell;
     out.place = {index, place};
-    out.text = text ?: @"";
+    out.text = jl::ns(at.value);
     return out;
 }
 
@@ -29219,7 +29211,7 @@ void tagFinish(const TagRunPtr &run, const char *status) {
     simplaylist::setProbeTagFolder("");
     g_consoleTaking.store(false, std::memory_order_release);
     g_consoleLines.clear();
-    [g_controller.playlistView closeTagEdit];
+    [g_controller.playlistView closeTagField];
     // The playlists stay: with them gone the host would show a cloned one.
     bool ownActive = false;
     try {
@@ -29261,9 +29253,9 @@ NSString *tagTextIn(NSView *view) {
 void tagNoteCase(TagRunPtr run) {
     const TagCase &one = run->cases[run->step];
     TagNow &now = run->now;
-    SimPlaylistView *view = g_controller.playlistView;
-    const bool closed = !view->_edit.field;
-    if (!closed) [view closeTagEdit];
+    SimPlaylistPanelList *view = g_controller.playlistView;
+    const bool closed = !view.tagField;
+    if (!closed) [view closeTagField];
     int popups = 0;
     std::string title = "-", text = "-";
     for (NSWindow *window in [NSApp.windows copy]) {
@@ -29352,8 +29344,8 @@ void tagAwait(TagRunPtr run) {
 void tagTypeAndEnd(TagRunPtr run) {
     const TagCase &one = run->cases[run->step];
     TagNow &now = run->now;
-    SimPlaylistView *view = g_controller.playlistView;
-    SimPlaylistTagField *field = view->_edit.field;
+    SimPlaylistPanelList *view = g_controller.playlistView;
+    SimPlaylistTagField *field = view.tagField;
     now.opened = field != nil;
     if (now.opened) {
         now.start = tagQuoted(field.stringValue);
@@ -29390,7 +29382,7 @@ void tagTypeAndEnd(TagRunPtr run) {
         [editor doCommandBySelector:@selector(cancelOperation:)];
     } else if (one.end == "refused") {
         [editor doCommandBySelector:@selector(insertNewline:)];
-        now.kept = view->_edit.field == field ? 1 : 0;
+        now.kept = view.tagField == field ? 1 : 0;
         if (now.kept) [editor doCommandBySelector:@selector(cancelOperation:)];
     } else if (one.end == "leave") {
         [view.window makeFirstResponder:view];
@@ -29403,7 +29395,7 @@ void tagTypeAndEnd(TagRunPtr run) {
         }, ^(bool there) {
             if (!there) run->now.why = "not_switched";
             // Before the way back, which would close the field too.
-            if (g_controller.playlistView->_edit.field) run->now.why = "field_stayed";
+            if (g_controller.playlistView.tagField) run->now.why = "field_stayed";
             tagAfter(run, kTagNoWriteMs, ^{
                 playlist_manager::get()->set_active_playlist(tagPlaylist(run->scratch));
                 tagAwait(run);
@@ -29416,7 +29408,7 @@ void tagTypeAndEnd(TagRunPtr run) {
     tagAwait(run);
 }
 
-NSEvent *tagMouseEvent(TagRun &run, SimPlaylistView *view, NSEventType type, NSPoint inWindow) {
+NSEvent *tagMouseEvent(TagRun &run, SimPlaylistPanelList *view, NSEventType type, NSPoint inWindow) {
     return [NSEvent mouseEventWithType:type
                               location:inWindow
                          modifierFlags:0
@@ -29432,7 +29424,7 @@ NSEvent *tagMouseEvent(TagRun &run, SimPlaylistView *view, NSEventType type, NSP
 void tagClick(TagRunPtr run) {
     const TagCase &one = run->cases[run->step];
     TagNow &now = run->now;
-    SimPlaylistView *view = g_controller.playlistView;
+    SimPlaylistPanelList *view = g_controller.playlistView;
     const TagText at = tagTextAt(view, one, now.row);
     now.shown = tagQuoted(at.text);
     now.before = tagList(tagInMetadb(now.track, one.field));
@@ -29441,14 +29433,14 @@ void tagClick(TagRunPtr run) {
         tagNoteCase(run);
         return;
     }
-    const NSPoint point = NSMakePoint(NSMidX(at.cell.text), NSMidY(at.cell.text));
-    now.hit = [view edit_placeAt:point] == at.place;
+    const NSPoint point = NSMakePoint(NSMidX(at.shown), NSMidY(at.shown));
+    now.hit = [view tagPlaceAt:point] == at.place;
     const NSPoint inWindow = [view convertPoint:point toView:nil];
     [view mouseDown:tagMouseEvent(*run, view, NSEventTypeLeftMouseDown, inWindow)];
     [view mouseUp:tagMouseEvent(*run, view, NSEventTypeLeftMouseUp, inWindow)];
-    now.waited = [view links_waiting];
+    now.waited = [view linksWaiting];
     if (now.waited) [view firePendingLinkAt:NSProcessInfo.processInfo.systemUptime + NSEvent.doubleClickInterval];
-    tagWait(run, nowNs(), kTagOpenCapNs, ^bool { return ![g_controller.playlistView links_waiting]; }, ^(bool) {
+    tagWait(run, nowNs(), kTagOpenCapNs, ^bool { return ![g_controller.playlistView linksWaiting]; }, ^(bool) {
         tagTypeAndEnd(run);
     });
 }
@@ -29466,14 +29458,14 @@ void tagSelect(TagRunPtr run) {
     manager->playlist_set_selection(playlist, pfc::bit_array_true(), pfc::bit_array_one(index));
     manager->playlist_set_focus_item(playlist, index);
     tagWait(run, nowNs(), kTagReadyCapNs, ^bool {
-        SimPlaylistView *view = g_controller.playlistView;
+        SimPlaylistPanelList *view = g_controller.playlistView;
         if (!tagIdle() || (size_t)[g_controller probeShownPlaylistIndex] != tagPlaylist(run->scratch)) return false;
         const NSInteger row = [view rowForPlaylistIndex:run->now.row];
         if (row < 0) return false;
         [view scrollRectToVisible:[view rectForRow:row]];
         if (view.window.firstResponder != view) [view.window makeFirstResponder:view];
         // A real button held down elsewhere would end the wait.
-        return ![view links_buttonsDown] && view.selectedIndices.count == 1 &&
+        return ![view buttonsDown] && view.selectedIndices.count == 1 &&
                [view.selectedIndices containsIndex:(NSUInteger)run->now.row] &&
                (bool)tagTextAt(view, run->cases[run->step], run->now.row).place;
     }, ^(bool) {
@@ -29827,7 +29819,7 @@ void linksFinish(LinksRunPtr run, const char *status) {
     simplaylist::search::hostProbeRecord(false);
     bool ownActive = false;
     try {
-        if (SimPlaylistController *panel = flowPlainPanel(*flow)) [panel.playlistView closeTagEdit];
+        if (SimPlaylistPanelController *panel = flowPlainPanel(*flow)) [panel.playlistView closeTagField];
         if (flow->element) flowClear(*flow);
         // It stays: with it gone the host would show a cloned one.
         const size_t scratch = tagPlaylist(run->scratch);
@@ -30304,17 +30296,17 @@ size_t linksIndexOf(const LinksRun &run, const metadb_handle_ptr &track) {
 }
 
 // The plain panel's view with the case's row on screen; index -1 when it didn't get there.
-void linksRow(LinksRunPtr run, void (^then)(SimPlaylistController *, SimPlaylistView *, NSInteger)) {
+void linksRow(LinksRunPtr run, void (^then)(SimPlaylistPanelController *, SimPlaylistPanelList *, NSInteger)) {
     const size_t scratch = tagPlaylist(run->scratch);
     const size_t index = linksIndexOf(*run, linksTrack(*run, run->cases[run->at].file));
     flowWait(run->flow, nowNs(), kFlowBrowserWaitNs, ^bool {
-        SimPlaylistController *panel = flowPlainPanel(*run->flow);
+        SimPlaylistPanelController *panel = flowPlainPanel(*run->flow);
         return index != SIZE_MAX && routerPanelShows(panel, scratch) && ![panel probeEditWorkPending] &&
                !SimPlaylistCallbackManager::instance().changesPending() &&
                (size_t)panel.playlistView.itemCount == playlist_manager::get()->playlist_get_item_count(scratch);
     }, ^(bool ready) {
-        SimPlaylistController *panel = flowPlainPanel(*run->flow);
-        SimPlaylistView *view = panel.playlistView;
+        SimPlaylistPanelController *panel = flowPlainPanel(*run->flow);
+        SimPlaylistPanelList *view = panel.playlistView;
         const NSInteger row = ready ? [view rowForPlaylistIndex:(NSInteger)index] : -1;
         if (row >= 0) [view scrollRectToVisible:[view rectForRow:row]];
         flowAfter(run->flow, kFlowHopMs, ^{
@@ -30323,7 +30315,7 @@ void linksRow(LinksRunPtr run, void (^then)(SimPlaylistController *, SimPlaylist
     });
 }
 
-TagText linksText(SimPlaylistView *view, NSInteger index, const char *column) {
+TagText linksText(SimPlaylistPanelList *view, NSInteger index, const char *column) {
     TagCase one;
     one.column = column;
     return tagTextAt(view, one, index);
@@ -30333,7 +30325,7 @@ const char *linksColumn(BrowserLinks::LinkKind kind) {
     return kind == BrowserLinks::LinkKind::Year ? "builtin.date" : kind == BrowserLinks::LinkKind::Genre ? "builtin.genre" : "builtin.bpm";
 }
 
-FlowLinkSpot linksSpot(SimPlaylistView *view, NSInteger index, const LinksCase &one) {
+FlowLinkSpot linksSpot(SimPlaylistPanelList *view, NSInteger index, const LinksCase &one) {
     return flowLinkSpot(view, [view rowForPlaylistIndex:index], one.kind, false,
                         one.kind == BrowserLinks::LinkKind::Genre ? &one.genre : nullptr);
 }
@@ -30366,7 +30358,7 @@ void linksShow(LinksRunPtr run, std::string head, FlowLinkAt (^go)(void)) {
 }
 
 void linksClick(LinksRunPtr run, std::string head) {
-    linksRow(run, ^(SimPlaylistController *, SimPlaylistView *view, NSInteger index) {
+    linksRow(run, ^(SimPlaylistPanelController *, SimPlaylistPanelList *view, NSInteger index) {
         const LinksCase &one = run->cases[run->at];
         const FlowLinkSpot spot = index >= 0 ? linksSpot(view, index, one) : FlowLinkSpot();
         if (!spot.link) {
@@ -30382,7 +30374,7 @@ void linksClick(LinksRunPtr run, std::string head) {
 // The cell's text is the tag's values with ", " between, and each genre has its own hover: its value, the hand, and its own
 // characters underlined.
 void linksHover(LinksRunPtr run) {
-    linksRow(run, ^(SimPlaylistController *, SimPlaylistView *view, NSInteger index) {
+    linksRow(run, ^(SimPlaylistPanelController *, SimPlaylistPanelList *view, NSInteger index) {
         const std::vector<std::string> values = tagInMetadb(linksTrack(*run, run->cases[run->at].file), "GENRE");
         const TagText cell = linksText(view, index, "builtin.genre");
         std::string joined;
@@ -30395,13 +30387,13 @@ void linksHover(LinksRunPtr run) {
                 flowLinkSpot(view, [view rowForPlaylistIndex:index], BrowserLinks::LinkKind::Genre, false, &values[i]);
             if (!spot.link) continue;
             flowLinkMove(view, spot.at);
-            if (view->_links.hover == spot.link) hovers++;
-            if (view->_links.handShown) hands++;
+            if (view.links.hover == spot.link) hovers++;
+            if (view.links.handShown) hands++;
             NSString *before = [NSString stringWithUTF8String:drawn.substr(0, parts[i].begin).c_str()];
             NSString *value = [NSString stringWithUTF8String:values[i].c_str()];
-            if (NSEqualRanges(view->_links.hoverRange(), NSMakeRange(before.length, value.length))) ranges++;
+            if (NSEqualRanges(view.linkHoverRange, NSMakeRange(before.length, value.length))) ranges++;
         }
-        [view links_mouseGone];
+        [view mouseGone];
         const bool one = drawn == joined;
         linksLine(run, index >= 0 && values.size() == 2 && one && parts.size() == 2 && hovers == 2 && hands == 2 && ranges == 2,
                   index < 0 ? "no_row" : "-",
@@ -30412,7 +30404,7 @@ void linksHover(LinksRunPtr run) {
 
 // The link clicked again, whose Show the Browser holds: nothing is written.
 void linksHeld(LinksRunPtr run) {
-    linksRow(run, ^(SimPlaylistController *, SimPlaylistView *view, NSInteger index) {
+    linksRow(run, ^(SimPlaylistPanelController *, SimPlaylistPanelList *view, NSInteger index) {
         const FlowLinkSpot spot = index >= 0 ? linksSpot(view, index, run->cases[run->at]) : FlowLinkSpot();
         if (!spot.link) {
             linksLine(run, false, index < 0 ? "no_row" : "no_link", "");
@@ -30442,7 +30434,7 @@ void linksOverResults(LinksRunPtr run) {
 
 // The menu: Go to Album, Go to Artist, Go to with the plan's titles, a separator; then the genre's item.
 void linksMenu(LinksRunPtr run) {
-    linksRow(run, ^(SimPlaylistController *panel, SimPlaylistView *view, NSInteger index) {
+    linksRow(run, ^(SimPlaylistPanelController *panel, SimPlaylistPanelList *view, NSInteger index) {
         const LinksCase &one = run->cases[run->at];
         NSMenu *menu = index >= 0 ? [panel probeTrackMenuAt:index] : nil;
         const bool items = menu && flowLinkItems(menu, linksTrack(*run, one.file)).first;
@@ -30471,7 +30463,7 @@ void linksMenu(LinksRunPtr run) {
 
 // A date with no year, a BPM that is no number and no genre: drawn, and no link; nor a Go to item.
 void linksNone(LinksRunPtr run) {
-    linksRow(run, ^(SimPlaylistController *panel, SimPlaylistView *view, NSInteger index) {
+    linksRow(run, ^(SimPlaylistPanelController *panel, SimPlaylistPanelList *view, NSInteger index) {
         unsigned drawn = 0, links = 0;
         for (BrowserLinks::LinkKind kind : {BrowserLinks::LinkKind::Year, BrowserLinks::LinkKind::Genre, BrowserLinks::LinkKind::Bpm}) {
             if (linksText(view, index, linksColumn(kind)).text.length > 0) drawn++;
@@ -30531,7 +30523,7 @@ void linksEdited(LinksRunPtr run, std::string head, TagValues::Ref was) {
 // The tag edited as a user does it: the row the only one selected, Option-click on its text, the wait's end, the typing and
 // Return. Then the metadb and the row have it.
 void linksEdit(LinksRunPtr run) {
-    linksRow(run, ^(SimPlaylistController *, SimPlaylistView *view, NSInteger index) {
+    linksRow(run, ^(SimPlaylistPanelController *, SimPlaylistPanelList *view, NSInteger index) {
         const LinksCase &one = run->cases[run->at];
         const metadb_handle_ptr track = linksTrack(*run, one.file);
         const char *column = linksColumn(one.kind);
@@ -30552,15 +30544,15 @@ void linksEdit(LinksRunPtr run) {
         const std::string shown = cell.text.UTF8String ?: "";
         flowWait(run->flow, nowNs(), kTagReadyCapNs, ^bool {
             return view.selectedIndices.count == 1 && [view.selectedIndices containsIndex:(NSUInteger)index] &&
-                   ![view links_buttonsDown];
+                   ![view buttonsDown];
         }, ^(bool) {
-            const NSPoint at = [view convertPoint:NSMakePoint(NSMidX(cell.cell.text), NSMidY(cell.cell.text)) toView:nil];
+            const NSPoint at = [view convertPoint:NSMakePoint(NSMidX(cell.shown), NSMidY(cell.shown)) toView:nil];
             flowLinkPress(view, at, NSEventModifierFlagOption);
-            const bool waited = (bool)view->_links.pendingEdit;
+            const bool waited = (bool)view.links.pendingEdit;
             [view firePendingLinkAt:NSProcessInfo.processInfo.systemUptime + NSEvent.doubleClickInterval];
-            flowWait(run->flow, nowNs(), kTagOpenCapNs, ^bool { return ![view links_waiting]; }, ^(bool) {
+            flowWait(run->flow, nowNs(), kTagOpenCapNs, ^bool { return ![view linksWaiting]; }, ^(bool) {
                 const LinksCase &one = run->cases[run->at];
-                NSText *text = view->_edit.field.currentEditor;
+                NSText *text = view.tagField.currentEditor;
                 NSTextView *editor = [text isKindOfClass:[NSTextView class]] ? (NSTextView *)text : nil;
                 if (!editor) {
                     linksLine(run, false, "not_opened", formatted("waited=%d opened=0", waited ? 1 : 0));
@@ -31397,19 +31389,24 @@ void setDetectedUpTo(int32_t n) {
 }
 
 void noteArt(NSImage *image) {
-    if (image && image == [AlbumArtCache placeholderImage]) g_placeholders++;
+    if (image && image == AlbumArtPlaceholder.placeholderImage) g_placeholders++;
 }
 
-void noteGroupBadgeAsked(SimPlaylistView *view, NSInteger group) {
+void drawBegins(SimPlaylistPanelList *view) {
+    g_drawing = view;
+}
+
+void noteGroupBadgeAsked(NSInteger group) {
     if (!g_estimatedSpy.on) return;
-    if ([view isGroupDetected:group]) {
+    if ([g_drawing isGroupDetected:group]) {
         g_estimatedSpy.badgeReal++;
     } else {
         g_estimatedSpy.badgeEstimated++;
     }
 }
 
-void noteGroupPrepared(SimPlaylistView *view, NSInteger group) {
+void noteGroupPrepared(int64_t group) {
+    SimPlaylistPanelList *view = g_drawing;
     if (g_decoratedGroupSpy.on && (__bridge const void *)view == g_decoratedGroupSpy.view) g_decoratedGroupSpy.asked.insert(group);
     if (!g_estimatedSpy.on) return;
     if ([view isGroupDetected:group]) {
@@ -31426,7 +31423,7 @@ void holdDetectionWorker(const std::function<bool()> &cancelled) {
     SPL_MARK(worker_released, end == DetectionHold::End::Released ? 1 : 0);
 }
 
-void noteArtRect(SimPlaylistView *view, NSInteger group, NSRect rect, NSImage *image) {
+void noteArtRect(SimPlaylistPanelList *view, NSInteger group, NSRect rect, NSImage *image) {
     if (g_estimatedSpy.on) {
         if ([view isGroupDetected:group]) {
             g_estimatedSpy.artReal++;
@@ -31434,11 +31431,11 @@ void noteArtRect(SimPlaylistView *view, NSInteger group, NSRect rect, NSImage *i
             g_estimatedSpy.artEstimated++;
         }
     }
-    g_drawnArt.push_back(DrawnArt{group, rect, image == [AlbumArtCache placeholderImage], image != nil});
+    g_drawnArt.push_back(DrawnArt{group, rect, image == AlbumArtPlaceholder.placeholderImage, image != nil});
     if (view != g_shotView) return;
     if (!image) {
         g_shotDraw.noImage++;
-    } else if (image == [AlbumArtCache placeholderImage]) {
+    } else if (image == AlbumArtPlaceholder.placeholderImage) {
         g_shotDraw.loading++;
     } else {
         g_shotDraw.art++;
@@ -31549,7 +31546,7 @@ bool configOverlayWriteString(const char *key, const char *value) {
 
 // Takes what this draw looked up into what each cover's rect shows, then says how that leaves the view.
 // By the rects the draw really painted: the dirty rect passed in is a union.
-void noteArtShown(SimPlaylistView *view, NSRect dirtyRect, int32_t *outRects, int32_t *outShown, int32_t *outImages) {
+void noteArtShown(SimPlaylistPanelList *view, NSRect dirtyRect, int32_t *outRects, int32_t *outShown, int32_t *outImages) {
     const uint64_t generation = [view probeLayoutGeneration];
     if (view != g_artShownView || generation != g_artShownGeneration) {
         g_artShown.clear();
@@ -31580,16 +31577,16 @@ void noteArtShown(SimPlaylistView *view, NSRect dirtyRect, int32_t *outRects, in
 // The panel whose view this is, from the probe's own list of panels and not from what the view calls its delegate, which
 // phase 4 splits. The first panel to draw stays known, so a shots trial's detaching it from the list leaves its draws read
 // as before. nil for a view no panel has.
-SimPlaylistController *panelOfView(SimPlaylistView *view) {
-    SimPlaylistController *known = g_controller;
+SimPlaylistPanelController *panelOfView(SimPlaylistPanelList *view) {
+    SimPlaylistPanelController *known = g_controller;
     if (known && known.playlistView == view) return known;
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         if (controller.playlistView == view) return controller;
     }
     return nil;
 }
 
-void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
+void onDraw(SimPlaylistPanelList *view, NSRect dirtyRect) {
     g_drawCount++;
     g_artRedrawAwaitingDraw = false;
     g_lastDrawNs = nowNs();
@@ -31603,7 +31600,7 @@ void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
 
     NSInteger topIndex = -1;
     double topOffset = 0;
-    if (SimPlaylistController *controller = panelOfView(view)) {
+    if (SimPlaylistPanelController *controller = panelOfView(view)) {
         if (!g_controller) g_controller = controller;
         [controller probeAnchorIndex:&topIndex offset:&topOffset];
     }
@@ -31639,7 +31636,7 @@ void onDraw(SimPlaylistView *view, NSRect dirtyRect) {
     noteSortDraw(view, g_lastDrawNs);
 }
 
-void onScroll(SimPlaylistView *view) {
+void onScroll(SimPlaylistPanelList *view) {
     if (g_preparedNote.taken || g_drawCount == 0) return;
     g_preparedNote.taken = true;
     g_preparedNote.t = nowNs();

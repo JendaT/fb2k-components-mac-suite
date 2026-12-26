@@ -11,7 +11,6 @@
 // TEST_FRAMEWORKS: AppKit
 //
 
-#import "../src/Core/PlaylistCommands.h"
 #import "../src/Integration/DragSourceBuilder.h"
 #import "../src/UI/SimPlaylistDragItem.h"
 #include "../src/fb2k_sdk.h"
@@ -19,6 +18,7 @@
 #include "common/tests/Fakes.h"
 #include "fb2k/SdkServices.h"
 #include "simplaylist/ComponentNames.h"
+#include "simplaylist/fb2k/DragTracks.h"
 #include "simplaylist/fb2k/SdkPlaylists.h"
 #include "../src/Core/CoreNames.h"
 #import "TestHarness.h"
@@ -46,17 +46,6 @@ bool guarded(const char *where, const std::function<void()> &f) noexcept {
 }  // namespace fb2kx
 JL_END
 
-@implementation SimPlaylistDragCapture {
-    simplaylist::DragCapture _capture;
-}
-- (instancetype)initWithCapture:(simplaylist::DragCapture)capture {
-    self = [super init];
-    if (self) _capture = std::move(capture);
-    return self;
-}
-- (const simplaylist::DragCapture &)capture { return _capture; }
-@end
-
 namespace {
 
 struct Host final : SdkPlaylists {
@@ -68,15 +57,13 @@ struct Host final : SdkPlaylists {
     bool showAt(t_size, const std::vector<size_t> &) override { return false; }
 };
 
-SimPlaylistDragCapture *captureOf(const std::vector<std::string> &paths, const std::vector<uint32_t> &subsongs) {
+std::vector<DragTrack> tracksOf(const std::vector<std::string> &paths, const std::vector<uint32_t> &subsongs) {
     static jl::ManualExecutor executor;
     static jl::ShutdownGate gate;
     static QuitGateOf<jl::ShutdownGate> quit(gate);
     static SortJobs sorts(executor, quit, nullptr);
     static const SdkPlaylists::Services services{quit, sorts, [] { return false; }, nullptr, nullptr};
-    DragCapture capture;
-    capture.tracks = Host(services).tracksFromLocations(paths, subsongs);
-    return [[SimPlaylistDragCapture alloc] initWithCapture:std::move(capture)];
+    return dragTracksOf(*Host(services).tracksFromLocations(paths, subsongs));
 }
 NSURL *urlOf(id writer) {
     return [writer isKindOfClass:NSURL.class] ? writer : ((SimPlaylistDragItem *)writer).fileURL;
@@ -106,10 +93,10 @@ int main() {
         fake_host::stats[linked] = {999, modified};
 
         g_context = "a drag";
-        SimPlaylistDragCapture *capture =
-            captureOf({file, "file:///bad\xff.flac", missing, cloud, linked, unknown, volume}, {0, 1, 2, 3, 4, 5, 6});
+        NSObject *capture = [[NSObject alloc] init];   // only handed on
+        const auto tracks = tracksOf({file, "file:///bad\xff.flac", missing, cloud, linked, unknown, volume}, {0, 1, 2, 3, 4, 5, 6});
         SimPlaylistDragSource *source =
-            buildDragSource([NSIndexSet indexSetWithIndexesInRange:NSMakeRange(2, 7)], capture, 4, @"REF", true, true);
+            buildDragSource([NSIndexSet indexSetWithIndexesInRange:NSMakeRange(2, 7)], tracks, capture, 4, @"REF", true, true);
         NSArray *paths = @[@(file.c_str()), @(missing.c_str()), @(cloud.c_str()), @(linked.c_str()), @(unknown.c_str()), @(volume.c_str())];
         CHECK([source.dragData[@"paths"] isEqual:paths], "every path that is text");
         CHECK([source.dragData[@"indices"] count] == 7 && [source.dragData[@"sourcePlaylist"] isEqual:@4] &&
@@ -163,12 +150,12 @@ int main() {
         CHECK(!dragTrackEntities(@"S", @"track", two, {0}, nil) && !dragTrackEntities(@"S", @"track", two, {0, 0}, @[@"1"]) &&
                   !dragTrackEntities(@"S", @"track", @[], {}, nil), "none if they don't match, or for nothing");
 
-        g_context = "no capture";
-        source = buildDragSource([NSIndexSet indexSetWithIndex:1], nil, -1, nil, false, false);
+        g_context = "no tracks";
+        source = buildDragSource([NSIndexSet indexSetWithIndex:1], std::nullopt, nil, -1, nil, false, false);
         CHECK(!source.dragData[@"paths"] && [source.dragData[@"indices"] count] == 0 && !source.entitiesPlist &&
                   source.fileWriters.count == 0 && !source.promised && !source.capture, "the playlist's part alone");
-        source = buildDragSource([NSIndexSet indexSetWithIndex:1], captureOf({"file:///bad\xff"}, {0}), 0, nil, true, false);
-        CHECK(!source.entitiesPlist && source.fileWriters.count == 0, "a capture with no path that is text");
+        source = buildDragSource([NSIndexSet indexSetWithIndex:1], tracksOf({"file:///bad\xff"}, {0}), nil, 0, nil, true, false);
+        CHECK(!source.entitiesPlist && source.fileWriters.count == 0, "tracks with no path that is text");
         CHECK_EQ(g_console.size(), 1, "nothing said without its setting");
         [NSFileManager.defaultManager removeItemAtPath:folder error:nil];
     }

@@ -34,11 +34,17 @@ struct PanelFrames { Rect list, header, band, findBar; bool headerShown = true, 
 // can see, and whether a saved position can be restored yet.
 struct PanelScene {
     bool inWindow = false;                                         // it has a size that counts
+    // Which window that is, only to be compared: on Windows the topmost one it lies in. In another one than before, what the
+    // user had begun ends as if the panel had left, also when it moved straight there.
+    const void* window = nullptr;
     bool windowShown = false, windowMinimised = false, windowActive = false;
     bool hidden = false;                                           // itself or anything it lies in, as a tab in the background
     bool hasArea = false;                                          // not wholly cut off by what it lies in
     bool shown() const { return inWindow && windowShown && !windowMinimised && !hidden; }   // Windows calls a minimised window visible, the Mac doesn't
     bool onScreen() const { return shown() && hasArea; }
+    // Its place in the layout can be seen. What the user has begun there, a tag field or an open list, ends when this does,
+    // and not with a window that is only minimised or hidden with its program.
+    bool inPlace() const { return inWindow && !hidden; }
 };
 // How the panel is dressed, for the window to paint by.
 struct PanelLook { PanelBackground background; ui::AccentMode accent = ui::AccentMode::None; ui::SizeVariant headerSize = ui::SizeVariant::Normal; };
@@ -96,7 +102,7 @@ struct PanelDrop : DropReader {
     // own formats; hasFiles: files, folders and links, and a text that isSupportedUrlText.
     virtual bool hasEntities() const = 0, hasTracks() const = 0, hasFiles() const = 0;
     virtual metadb_handle_list tracks() { return {}; }             // the host's own formats
-    virtual bool resolveFiles(std::function<void(metadb_handle_list tracks)> /*onMain*/) { return false; }   // later, in the drop's order; keeps the data by itself. False: nothing will come
+    virtual bool resolveFiles(std::function<void(metadb_handle_list tracks)> /*onMain*/) { return false; }   // later, in the drop's order, also when the panel has closed; keeps the data by itself. False: nothing will come
 
     std::optional<drag::OrderedDrop> entities() override { return std::nullopt; }
     std::optional<Payload> payload() override { return std::nullopt; }
@@ -149,7 +155,7 @@ struct PanelView {
     virtual void lookChanged() = 0;                                // look() answers differently: every part is drawn anew
     virtual void focus(PanelPart part) = 0;                        // the find bar: its field, all of it selected
     virtual void setCursor(PanelPart part, Cursor c) = 0;
-    virtual void setToolTip(PanelPart part, std::string text, const Rect& over) = 0;   // empty text: none. The list's is asked for: listToolTip()
+    virtual void setToolTip(PanelPart part, std::string text, const Rect& over) = 0;   // empty text: none. The list's is asked for: listToolTip(). The pill's is its whole line, which may be drawn shortened; it stays set while the pill is hidden
     virtual bool openTagField(const TagFieldSpec& spec) = 0;       // with the focus, all of it selected. False: it can't have it, and there is no field
     virtual void moveTagField(const Rect& frame) = 0;
     virtual std::string tagFieldText() const = 0;                  // as typed, also while a word is being composed
@@ -187,7 +193,7 @@ struct PanelInput {
     // panelSize(), listSize() or overlayBars() isn't what it was at the last call, or at opened(). Only then: the controller
     // places things in here, which may bring one more call inside.
     virtual void resized() = 0;
-    virtual void sceneChanged() = 0;                               // or that of the window it is in
+    virtual void sceneChanged() = 0;                               // or that of the window it is in: also as that becomes the active one or no longer is, and once the panel lies in another window
     virtual void focusChanged(bool focused) = 0;                   // the list's: takes and gives back the host's selection holder
     virtual void themeChanged() = 0;                               // fonts too: every measured thing is stale. Also reducesTransparency()
     // Saves, then lets go of tracks, lists and streams, also if saving throws: EventPanel's saveForQuit and stopForQuit
@@ -198,7 +204,8 @@ struct PanelInput {
     // way has returned.
     virtual void closed() = 0;
     // The jl_* words; anything unknown is ignored. Both at any time: Windows configures a panel before its window is there, and
-    // asks after quitting(). Before opened() and after closed() configure() only keeps the words.
+    // asks after quitting(). Before opened() and after closed() configure() only keeps the words. In an open panel it makes the
+    // panel anew: the tag field closes and is saved, the pill and its list go and may come again, Find stays as it is.
     virtual HostParameters configuration() const = 0; virtual void configure(const HostParameters& words) = 0;
 
     // Painting: asked in paint. The answers may be worked out then, and covers asked for, but nothing is redrawn or placed inside.
@@ -207,8 +214,9 @@ struct PanelInput {
     // What the plan names by a track or a group. Good until the next listPlan.
     virtual std::string_view rowText(std::int64_t track, int place) const = 0;
     virtual std::string_view rowGlyph(std::int64_t track) const = 0;   // a decoration's
-    virtual std::vector<HeadingRun> heading(std::int64_t group, std::int64_t subgroup, bool caption) const = 0;   // subgroup -1: the album's. caption: the one under a cover, which has its duration on a line of its own
+    virtual std::vector<HeadingRun> heading(std::int64_t group, std::int64_t subgroup, bool caption) const = 0;   // subgroup -1: the album's. caption: the one under a cover; Grid's is in the album's face, with its duration on a line of its own
     virtual art::ArtPicturePtr cover(std::int64_t track) const = 0;   // by the first track of its group; null: the placeholder. The platform's own (ArtPictures), album colours in it. One that arrives redraws the list
+    virtual bool coverComes(std::int64_t track) const = 0;   // with no cover yet: one is on its way. The Mac draws its placeholder as it draws a cover, sheen and all
     virtual HeaderPlan headerPlan(Size size, const Rect& dirty) const = 0;
     virtual BandButton bandButton() const = 0;
     virtual RoleBandPlan bandPlan(Size size, std::optional<Rect> button) const = 0;   // button: where the window has put it (roleBandButton)
@@ -250,7 +258,7 @@ struct PanelInput {
     virtual DropEffect dragOver(PanelDrop& drop, Point at, bool copy) = 0;   // sets the drop mark
     virtual void dragLeft() = 0;
     virtual bool dropped(PanelDrop& drop, Point at, bool copy) = 0;   // returns quickly; the source is blocked. False: not taken
-    virtual void dragEnded(DropEffect effect) = 0;                 // of our own drag; Move is never reported by another program
+    virtual void dragEnded(DropEffect effect) = 0;                 // of our own drag, also after closed() if the panel went meanwhile; Move is never reported by another program
 
     // Fields and the status list
     virtual void tagFieldEnded(TagFieldEnd how) = 0;               // the field stays until closeTagField(): after Return a tag that can't be saved leaves it open

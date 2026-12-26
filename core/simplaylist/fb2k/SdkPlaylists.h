@@ -22,6 +22,8 @@ JL_COMPONENT_BEGIN(simplaylist)
 // The handles behind a list from SdkPlaylists, for as long as that list lasts. Any thread. A list
 // from anywhere else throws std::bad_cast.
 const metadb_handle_list &handlesOf(const TrackList &tracks);
+// Such a list of tracks that aren't a playlist's.
+TrackListPtr trackListOf(metadb_handle_list_cref tracks);
 
 // on_changed_sorted's tracks, found in one of SdkPlaylists's lists by identity: no metadb read and
 // no reference counted, so on any thread. Holds them until the last owner lets go, which on a worker

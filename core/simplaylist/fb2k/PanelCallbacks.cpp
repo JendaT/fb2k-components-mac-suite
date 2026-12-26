@@ -5,6 +5,7 @@
 
 #include "PanelCallbacks.h"
 
+#include "OwnDrag.h"
 #include "SDKGuard.h"
 #include "SdkPlaylists.h"
 #include "TitleFormatHelper.h"
@@ -284,6 +285,7 @@ void PanelCallbacks::quit() {
     parts.stopArt();
     parts.stopBuilder();
     m_events.quitPanels();
+    ownDrag() = {};   // also of a panel that has closed since
     parts.flushLayouts();
     parts.stopPlayingGuard();
     m_every.reset();

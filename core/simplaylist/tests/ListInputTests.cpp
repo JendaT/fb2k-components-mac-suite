@@ -2,8 +2,8 @@
 //  ListInputTests.cpp
 //  foo_simplaylist_mac
 //
-//  Presses, keys, commands and the wheel in List and Rows, on a view that writes down what it is told. The Mac view's own
-//  answers to the same are in Tests/SimPlaylistViewInputTests.mm.
+//  Presses, keys, commands and the wheel in List and Rows, on a view that writes down what it is told. How the Mac's
+//  events come to it is Tests/SimPlaylistPanelInputTests.mm's.
 //
 
 #include "FakeListView.h"
@@ -249,12 +249,18 @@ void testOtherSystemsKeys() {
     View view;
     view.selected.focus = 2;
     CHECK(!input.key(view, {.key = Key::Backspace}), "removes nothing");
+    HEARD(view, "delete?");
+    CHECK(input.key(view, {.key = Key::Delete}), "removes");
+    HEARD(view, "delete? remove");
+    view.answersNo.erase("locked");
+    CHECK(input.key(view, {.key = Key::Backspace}), "the playlist's own");
+    HEARD(view, "delete?");
     CHECK(input.key(view, {.key = Key::Return, .modifiers = ModPrimary}), "taken");
     HEARD(view, "browser?2 activate:2");
     input.key(view, {.key = Key::Return, .modifiers = ModAlt});
     HEARD(view, "activate:2");
     view.groupWidth = 100;
-    CHECK(input.wheel(view, WheelPhase::None, {.dy = 1, .modifiers = ModShift}), "resizes");
+    CHECK(input.wheel(view, WheelPhase::None, {.dy = -1, .modifiers = ModShift}), "resizes");
     HEARD(view, "width:110");
 }
 
@@ -288,25 +294,25 @@ void testWheel() {
     const auto wheel = [&](WheelPhase phase, double dy, bool precise, unsigned modifiers) {
         return input.wheel(view, phase, {.dy = dy, .precise = precise, .modifiers = modifiers});
     };
-    CHECK(!wheel(WheelPhase::None, 3, false, ModMacControl), "no column to resize");
+    CHECK(!wheel(WheelPhase::None, -3, false, ModMacControl), "no column to resize");
     view.groupWidth = 100;
-    CHECK(!wheel(WheelPhase::None, 3, false, 0), "a scroll");
-    CHECK(wheel(WheelPhase::None, 3, false, ModMacControl), "a line is ten points");
+    CHECK(!wheel(WheelPhase::None, -3, false, 0), "a scroll");
+    CHECK(wheel(WheelPhase::None, -3, false, ModMacControl), "a line is ten points");
     HEARD(view, "width:130");
-    CHECK(wheel(WheelPhase::Began, -20, true, ModMacControl), "a point half of one");
+    CHECK(wheel(WheelPhase::Began, 20, true, ModMacControl), "a point half of one");
     HEARD(view, "width:120");
-    wheel(WheelPhase::Changed, -400, true, ModMacControl);
+    wheel(WheelPhase::Changed, 400, true, ModMacControl);
     HEARD(view, "width:40");
-    CHECK(wheel(WheelPhase::Changed, -400, true, ModMacControl), "at the end of its way");
+    CHECK(wheel(WheelPhase::Changed, 400, true, ModMacControl), "at the end of its way");
     HEARD(view, "");
-    wheel(WheelPhase::Changed, 4000, true, ModMacControl);
+    wheel(WheelPhase::Changed, -4000, true, ModMacControl);
     HEARD(view, "width:300");
     view.redrawsHeard = true;
-    wheel(WheelPhase::Changed, -20, true, ModMacControl);
+    wheel(WheelPhase::Changed, 20, true, ModMacControl);
     HEARD(view, "width:290 redraw");
     view.redrawsHeard = false;
-    wheel(WheelPhase::Began, 1, true, 0);
-    CHECK(!wheel(WheelPhase::Changed, 1, true, ModMacControl), "a scroll stays one");
+    wheel(WheelPhase::Began, -1, true, 0);
+    CHECK(!wheel(WheelPhase::Changed, -1, true, ModMacControl), "a scroll stays one");
 }
 
 }  // namespace

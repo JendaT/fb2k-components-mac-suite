@@ -43,7 +43,7 @@ public:
     virtual void playPause() = 0;
     virtual void queueSelected() = 0;
     virtual void removeSelected() = 0;
-    virtual bool takesDelete() = 0;                    // a playlist that gives up no track by a key
+    virtual bool takesDelete(const KeyInput &key) = 0; // a playlist that gives up no track by a key. Backspace too, where it removes nothing
     virtual bool showInBrowser(int64_t focus) = 0;
     virtual bool showSource(int step) = 0;             // the Browser's previous or next source
     virtual bool upToField() = 0;                      // to the search field above the rows
@@ -96,7 +96,7 @@ public:
     std::optional<ListCommand> command(const KeyInput &input) const;
     // False: the key is another's.
     bool key(ListHost &host, const KeyInput &input) const;
-    // False: the view scrolls.
+    // dy above 0 is towards the list's end, which makes the group column narrower. False: the view scrolls.
     bool wheel(ListHost &host, WheelPhase phase, const WheelInput &input);
 
 private:

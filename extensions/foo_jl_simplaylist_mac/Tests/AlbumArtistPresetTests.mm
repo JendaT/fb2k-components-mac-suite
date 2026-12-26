@@ -26,7 +26,7 @@
 //  Adding it to a stored list once is in core/simplaylist/tests/GroupPresetsTests.cpp. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/Core/GroupPreset.mm
-// TEST_DEPS: src/Core/GroupLists.mm ../../shared/mac/MacBridge.mm
+// TEST_DEPS: ../../shared/mac/MacBridge.mm
 // TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 // TEST_FRAMEWORKS: AppKit
 

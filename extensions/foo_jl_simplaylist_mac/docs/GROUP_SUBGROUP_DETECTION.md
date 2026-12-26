@@ -24,10 +24,10 @@ once shared, and nothing in it depends on a display setting.
 ### What the view shows (`DisplayLayout`, `deriveDisplayLayout`)
 The raw layout under the display settings, with estimated groups around a window: group starts and headers, `groupPaddingRows`
 (so a short album is as tall as its art), subgroup starts and headers with single ones dropped under hideSingle,
-`subgroupCountPerGroup`, and `detectedGroups`, which of the groups are real. `-[SimPlaylistView applyDisplayLayout:]` is the only
+`subgroupCountPerGroup`, and `detectedGroups`, which of the groups are real. `LayoutModel::setLayout` is the only
 way the view's arrays change. A display setting derives again from the raw layout and never detects.
 
-### Row caches (`PlaylistLayoutModel`)
+### Row caches (`LayoutModel`)
 Built when a layout is applied: the cumulative padding before each group, the header row of each group, and the header row of
 each subgroup with the index of each group's first subgroup (vectors since E1, where an index set and a dictionary of boxed
 rows cost about 2 ms on main per push at 50k).
@@ -35,8 +35,8 @@ rows cost about 2 ms on main per push at 50k).
 ### Detection State (PlaylistViewportSession)
 Since S22 the panel's list is `PlaylistViewportSession` (`src/Core`), one per controller, which works through what the
 controller gives it: `SdkPlaylistHost`, `GroupDetectionService` (behind `LayoutDetector`), `ConfigAnchorStore`, `CacheLayoutStore`
-(`LayoutCache.h`), and the controller's `SimPlaylistPanelSide` (`UI/SimPlaylistPanelSide.h`) for the clip view, the rows and the
-work the panel does around an open or an edit (`ViewportProbe`, `LayoutSink`, `PanelHooks`).
+(`LayoutCache.h`), and the controller's `PanelSide` (`core/simplaylist/PanelSide.h`) for the clip view (`ViewportProbe`), with
+`core/simplaylist/PanelSide.h` for the rows and the work the panel does around an open or an edit (`LayoutSink`, `PanelHooks`).
 - `m_raw` - The groups as detection produced them, the model of record
 - `m_estimatedK` - Tracks to an estimated group while a window's up, 0 otherwise, a window that read the whole list included
 - `m_rawDirty` - What `m_raw` still has to read, when an edit shifted it or a refresh kept it for validation: never cached while set
@@ -300,7 +300,7 @@ a real group checks `isGroupDetected:`:
 | Art plan (`prepareArtForDraw`, `-prepareArtForGroupRange:`) | Only the detected part of what's in reach. See `docs/ART_LOADING.md` |
 | Click on a header or the art column (`mouseDown:`) | Not a group click. The normal click takes a track and ignores any other row |
 | Group decorations (`prepareDecorationsForRowRange:`) | Not asked for. A badge is only asked for by a header's draw, so that goes too |
-| Durations (`SimPlaylistPanelSide::pushDurations`) | `displayGroupDurations` puts the layout's at the view's numbers, 0 for an estimated one, which shows no time |
+| Durations (`PanelSide::pushDurations`) | `displayGroupDurations` puts the layout's at the view's numbers, 0 for an estimated one, which shows no time |
 | Group column fill, style 1 (`fillGroupColumnBackgroundInRect:`) | Unchanged: it's only background |
 | Probe (`probeGroupCount`, `probeEachArtRectInView:`, `draw_estimated_in_view`) | Counts and art rects are detected groups only. A draw with an estimated group in view isn't a grouped paint |
 
@@ -339,7 +339,7 @@ height or the scroll position under it is thrown at the next drag event. So whil
 waits (`PlaylistViewportSession::takeOrWait`), and the live scroll's end takes it, in the order it came, each answer's own routine
 capturing the viewport then (`liveScrollEnded`). One commit lands at the release for one answer.
 
-- **Held** (`-[SimPlaylistKnobWatcher isKnobHeld]`, `UI/SimPlaylistPanelSide.mm`): between
+- **Held** (`PanelView::scrollHeld`, `UI/SimPlaylistPanelWindow.mm`): between
   `NSScrollViewWillStartLiveScrollNotification` and `...DidEndLiveScrollNotification` for the panel's scroll view, with the left
   button down (`NSEvent.pressedMouseButtons & 1`) and the panel in a window. A gesture or a
   wheel is a live scroll too, but scrolls by deltas and has no button down, so its answers land at once. A click held in the slot,
@@ -461,12 +461,12 @@ After a commit the view's caches are rebuilt **IN THIS ORDER**, all in one place
    - Calculates groupPaddingRows, which depend on track count per group
    - Adds estimated groups around a window
 
-2. -[SimPlaylistView applyDisplayLayout:], which sets the above on the model and runs 3 and 4
+2. LayoutModel::setLayout, which sets the above on the model and runs 3 and 4
 
-3. -[PlaylistLayoutModel rebuildPaddingCache]
+3. LayoutModel::rebuildPaddingCache
    - totalPaddingRowsCached and the cumulative padding before each group
 
-4. -[PlaylistLayoutModel rebuildSubgroupRowCache] (MUST BE LAST)
+4. LayoutModel::rebuildSubgroupRowCache (MUST BE LAST)
    - The header row of each group, and of each subgroup with each group's first subgroup, in one pass
    - Reads the cumulative padding: it MUST come after rebuildPaddingCache
 ```

@@ -4581,7 +4581,7 @@ def mixed_checks(launch):
                        caveat)))
     # W6f: an edit of the bound panel's own playlist while its view is first responder. edit_bound makes the panel first
     # responder (pre_sel and pre_selection then), then adds a track at the top, selected: the panel's selection grows by
-    # one through an edit the session builds on, and its set after the edit (SimPlaylistPanelSide::editFinished) is what
+    # one through an edit the session builds on, and its set after the edit (PanelSide::editFinished) is what
     # moves Properties from pre_selection to it. Whether the host also sends a selection change for a track added selected
     # isn't measured; either way it's the panel's set after the edit that Properties shows.
     edit = bound_step_record(launch, "edit_bound")
@@ -4606,7 +4606,7 @@ def mixed_checks(launch):
     # The W6f review: the bound panel is first responder from edit_bound on, and select_active selects S's rows 0-2 through
     # the host. While any holder tracks, the core stores the active playlist's selection again after a change there, which
     # the bound panel never hears, so the Active panel lets go of tracking at the bound panel's set
-    # (SimPlaylistPanelSide::letGoOfTracking), and Properties keeps the bound panel's count, not S's 3. It rests on
+    # (PanelSelection::letGoOfTracking), and Properties keeps the bound panel's count, not S's 3. It rests on
     # edit_bound having made the bound panel first responder (driven, with its pre_sel): a probe from before W6f didn't.
     picked = bound_step_record(launch, "select_active")
     kept_sel = field("select_active", a, "sel") or "-"
@@ -5438,7 +5438,7 @@ LISTOPS_LISTS = (("a", "A"), ("b", "B"), ("c", "C"))
 LISTOPS_NOT_COMPARED = ("index",)
 LISTOPS_DRAG_NOT_COMPARED = ("index", "step", "name")
 LISTOPS_END_COMPARED = ("status", "steps", "driven", "not_driven", "left", "active_ok")
-# SimPlaylistController.mm's words for M5's copy fallback. An insert it couldn't read back has its own line, but the
+# The controller's words for M5's copy fallback. An insert it couldn't read back has its own line, but the
 # answer goes by move_readback's mark, which says the read-back ran either way.
 LISTOPS_COPIED = "source changed during the drag; tracks copied, not moved"
 
@@ -8819,7 +8819,7 @@ def status_flags(launches):
 # way meet (reach), asks outside that reach, groups in reach not asked, and groups in view with a badge (badged). A step the
 # plan marks "groups" (list3, header style 3, which has no header rows) must ask for exactly its reach and each group in view
 # must have its badge: groups asked for only where visible.
-DECORATED_GUTTER = "16"  # SimPlaylistController.mm's gutter with a provider
+DECORATED_GUTTER = "16"  # the controller's gutter with a provider
 DECORATED_STEP_WHAT = {
     "list": "List, the control: every track row in view has its icon in the gutter column",
     "rows": "Rows: every track row in view draws the decorator's icon in its slot left of the length (G1)",

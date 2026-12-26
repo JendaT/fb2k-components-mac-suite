@@ -22,19 +22,11 @@
 //  Renders of List and Rows, light and dark, go to the test build folder as PNGs, for eyes only. Run by
 //  Scripts/build.sh.
 //
-// TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
-// TEST_DEPS: src/UI/SimPlaylistView+Links.mm src/UI/SimPlaylistView+Edit.mm
-// TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
-// TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
-// TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm
-// TEST_DEPS: src/Core/SimPlaylistNotifications.mm
-// TEST_FRAMEWORKS: AppKit QuartzCore CoreGraphics
-// TEST_DEPS: src/Core/GroupLists.mm ../../shared/mac/MacBridge.mm
-// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
+// TEST_LIBS: panel
+//
 
-#import "ViewFixtures.h"
+#import "HostedView.h"
 #import "TestHarness.h"
-#import "../src/UI/SimPlaylistView+Styles.h"
 #import "../src/Core/ArtWashImage.h"
 #include "simplaylist/ArtColumnMarks.h"
 #include "../src/Core/ArtPalette.h"
@@ -60,23 +52,9 @@ using simplaylist::art::WashColor;
 @end
 
 @implementation WashCoverSource
-- (NSImage *)playlistView:(SimPlaylistView *)view albumArtForGroupAtIndex:(NSInteger)playlistIndex {
-    [self.artAsked addObject:@(playlistIndex)];
+- (NSImage *)albumArtForGroupAtIndex:(NSInteger)playlistIndex {
     if (_covers.count == 0 || _groupSize <= 0) return nil;
     return _covers[(NSUInteger)(playlistIndex / _groupSize) % _covers.count];
-}
-@end
-
-// Every rect a redraw is asked for, in order, where the counting view keeps only the last.
-@interface MarkRecordingView : CountingPlaylistView
-@property (nonatomic, readonly) NSMutableArray<NSValue *> *marks;
-@end
-
-@implementation MarkRecordingView
-- (void)setNeedsDisplayInRect:(NSRect)rect {
-    if (!_marks) _marks = [NSMutableArray array];
-    [_marks addObject:[NSValue valueWithRect:rect]];
-    [super setNeedsDisplayInRect:rect];
 }
 @end
 
@@ -162,11 +140,9 @@ simplaylist::SimPlaylistSettings withColors(simplaylist::SimPlaylistSettings s, 
 
 // A List host with the covers source, groups of groupSize from 0.
 HostedView listHost(const simplaylist::SimPlaylistSettings &s, NSArray<NSImage *> *images, NSInteger items,
-                    NSInteger groupSize, NSSize visible = kVisible, const std::vector<int64_t> &padding = {},
-                    Class viewClass = Nil) {
-    HostedView host = hostedView(visible, s, viewClass);
+                    NSInteger groupSize, NSSize visible = kVisible, const std::vector<int64_t> &padding = {}) {
+    HostedView host = hostedView(visible, s);
     WashCoverSource *source = [[WashCoverSource alloc] init];
-    source.columnCount = host.source.columnCount;
     source.covers = images;
     source.groupSize = groupSize;
     host.source = source;
@@ -189,10 +165,9 @@ simplaylist::GroupLayout rawGroups(NSInteger groups, NSInteger size) {
 }
 
 HostedView styledHost(const simplaylist::SimPlaylistSettings &s, NSArray<NSImage *> *images, NSInteger groups,
-                      NSInteger size, NSSize visible = kVisible) {
-    HostedView host = hostedView(visible);
+                      NSInteger size, NSSize visible = kVisible, bool inShell = false) {
+    HostedView host = hostedView(visible, settings(), nil, 1, inShell);
     WashCoverSource *source = [[WashCoverSource alloc] init];
-    source.columnCount = host.source.columnCount;
     source.covers = images;
     source.groupSize = size;
     host.source = source;
@@ -346,7 +321,7 @@ void testOffIsByteIdentical() {
                     [host.view applySelection:[NSIndexSet indexSetWithIndex:2]];
                     host.view.playingIndex = 4;
                     host.view.echoIndex = 9;
-                    bitmaps[i] = drawSlice(host.view, kSlice, appearance);
+                    bitmaps[i] = drawHosted(host.view, kSlice, appearance);
                 }
                 CHECK(bitmaps[0].bytes == bitmaps[1].bytes, "every byte as with plain covers");
             }
@@ -356,7 +331,7 @@ void testOffIsByteIdentical() {
         for (int i = 0; i < 2; i++) {
             HostedView host = styledHost(rowsSettings(false), i ? washed : plain, 4, 5);
             host.view.playingIndex = 2;
-            rows[i] = drawSlice(host.view, kSlice, appearance);
+            rows[i] = drawHosted(host.view, kSlice, appearance);
         }
         CHECK(rows[0].bytes == rows[1].bytes, "every byte as with plain covers");
     }
@@ -410,25 +385,24 @@ void testArrivals() {
     // outside the view, so the part of the column left of it is marked as it is with the option off.
     for (bool on : {false, true}) {
         g_context = std::string("arrivals, List scrolled sideways, ") + (on ? "on" : "off");
-        HostedView side = listHost(withColors(settings(), on), washed, 40, 8, NSMakeSize(200, 300), {},
-                                   [MarkRecordingView class]);
-        MarkRecordingView *view = (MarkRecordingView *)side.view;
+        HostedView side = listHost(withColors(settings(), on), washed, 40, 8, NSMakeSize(200, 300), {});
+        SimPlaylistPanelList *view = side.view;
         const NSSize frame = view.frame.size;
         CHECK(frame.width > 260, "the fixture: columns wider than the panel");
         NSClipView *clip = side.scrollView.contentView;
         [clip scrollToPoint:NSMakePoint(60, 0)];
         [side.scrollView reflectScrolledClipView:clip];
         CHECK(NSEqualRects(view.visibleRect, NSMakeRect(60, 0, 200, 300)), "the fixture: scrolled 60 points right");
-        [view.marks removeAllObjects];
+        [view resetCounts];
         [view markArtColumnOutsideView];
         const simplaylist::art::ArtColumnOutside want =
             on ? simplaylist::art::outsideViewUpTo(frame.width, 1, frame.height, 60, 0, 200, 300)
                : simplaylist::art::artColumnOutsideView(80, 64, 1, frame.height, 60, 0, 200, 300);
-        CHECK_EQ((int)view.marks.count, want.count, on ? "the full width's marks" : "today's marks");
-        bool same = (int)view.marks.count == want.count;
+        CHECK_EQ((int)view.redrawRects.count, want.count, on ? "the full width's marks" : "today's marks");
+        bool same = (int)view.redrawRects.count == want.count;
         bool left = false;
         for (int i = 0; same && i < want.count; i++) {
-            const NSRect got = view.marks[(NSUInteger)i].rectValue;
+            const NSRect got = view.redrawRects[(NSUInteger)i].rectValue;
             const simplaylist::art::ArtMarkRect &r = want.rects[i];
             same = NSEqualRects(got, NSMakeRect(r.x, r.y, r.width, r.height));
             left = left || NSEqualRects(got, NSMakeRect(0, 0, 60, 300));
@@ -437,7 +411,7 @@ void testArrivals() {
         CHECK(left, "the rows in view left of it, the art column there included");
         if (on) {
             bool right = false;
-            for (NSValue *v in view.marks) right = right || NSEqualRects(v.rectValue, NSMakeRect(260, 0, frame.width - 260, 300));
+            for (NSValue *v in view.redrawRects) right = right || NSEqualRects(v.rectValue, NSMakeRect(260, 0, frame.width - 260, 300));
             CHECK(right, "and right of it, the wash's band there");
         }
     }
@@ -463,7 +437,7 @@ void testListBands() {
         HostedView host = listHost(withColors(settings(), true), washed, 40, 8);
         WashCoverSource *source = (WashCoverSource *)host.source;
         [source.artAsked removeAllObjects];
-        const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+        const Bitmap bitmap = drawHosted(host.view, kSlice, appearance);
 
         const WashColor red = washOfCover(washed, 0).forAppearance(dark);
         const WashColor teal = washOfCover(washed, 1).forAppearance(dark);
@@ -505,7 +479,7 @@ void testListBands() {
         CHECK(!sameRGB(bitmap.at(2, 190), background, 2), "the group column washed");
 
         // A data source asked once a group a draw: the wash pass, and the covers drawn from what it looked up.
-        CHECK_EQ(source.artAsked.count, 2u, "groups 0 and 1, once each");
+        CHECK_EQ(source.artAsked.count, 5u, "groups 0 and 1, once each, after the panel looked at 0 to 2");
 
         // A label over the strongest wash keeps 7:1: the floor with any cell's glow over it at full mask.
         const RGBA label = resolved([NSColor labelColor], appearance);
@@ -525,7 +499,7 @@ void testListBands() {
         if (appearance == NSAppearanceNameAqua) {
             g_context = "List bands: the plain fill draws no wash";
             HostedView none = listHost(withColors(settings(), true), covers(false), 40, 8);
-            const Bitmap plainDraw = drawSlice(none.view, kSlice, appearance);
+            const Bitmap plainDraw = drawHosted(none.view, kSlice, appearance);
             CHECK_PIXEL(plainDraw.at(kEmptyX, 150), background, 0, "covers with no wash: the background");
             CHECK_PIXEL(plainDraw.at(76, cy), background, 0, "and no glow");
         }
@@ -540,7 +514,7 @@ void testGlowOrientation() {
     for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
         g_context = std::string("glow orientation, ") + appearanceLabel(appearance);
         HostedView host = listHost(withColors(settings(), true), split, 40, 8);
-        const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+        const Bitmap bitmap = drawHosted(host.view, kSlice, appearance);
         const RGBA top = bitmap.at(2, 42), bottom = bitmap.at(2, 90);
         CHECK((top.r - top.b) > (bottom.r - bottom.b) + 3, "redder beside the cover's top, bluer beside its bottom");
     }
@@ -562,7 +536,7 @@ void testListRowsOverTheWash() {
             [host.view applySelection:[NSIndexSet indexSetWithIndex:2]];
             host.view.playingIndex = 4;
             host.view.echoIndex = 6;
-            bitmaps[on] = drawSlice(host.view, kSlice, appearance);
+            bitmaps[on] = drawHosted(host.view, kSlice, appearance);
         }
         const Bitmap &off = bitmaps[0], &on = bitmaps[1];
         const CGFloat track2 = kHeader + 2 * kRow + kRow / 2, track4 = kHeader + 4 * kRow + kRow / 2;
@@ -589,7 +563,7 @@ void testInlineSpacing() {
         const RGBA background = resolved([NSColor controlBackgroundColor], appearance);
         // Groups of 8 tracks with one spacing row: header 0-22, tracks 22-198, the spacing row 198-220.
         HostedView host = listHost(withColors(settings(2), true), washed, 40, 8, kVisible, {1, 1, 1, 1, 1});
-        const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+        const Bitmap bitmap = drawHosted(host.view, kSlice, appearance);
         const WashColor red = washOfCover(washed, 0).forAppearance(dark);
         CHECK_PIXEL(bitmap.at(kEmptyX, 0), floorAt(red, background), 2, "the band from the header row's top");
         CHECK_PIXEL(bitmap.at(kEmptyX, 196), floorAt(red, background), 2, "to the last track's bottom");
@@ -618,7 +592,7 @@ void testAlbumInset(long style) {
                     s.albumColors = true;
                     s.glass = glass;
                     HostedView host = styledHost(s, washed, 3, tracks, NSMakeSize(400, 200));
-                    SimPlaylistView *v = host.view;
+                    SimPlaylistPanelList *v = host.view;
                     v.groupColumnWidth = 160;
                     const CGFloat h = s.rowHeight;
                     const CGFloat heading = style == 3 ? 0 : s.headerHeight;
@@ -643,8 +617,8 @@ void testAlbumInset(long style) {
                     }
                     [v applySelection:[NSIndexSet indexSetWithIndex:tracks - 1]];
                     for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
-                        const Bitmap b = drawSlice(v, NSMakeRect(0, 0, 400, span + 80), appearance);
-                        const Bitmap strip = drawSlice(v, NSMakeRect(0, span - 6, 400, 12), appearance);
+                        const Bitmap b = drawHosted(v, NSMakeRect(0, 0, 400, span + 80), appearance);
+                        const Bitmap strip = drawHosted(v, NSMakeRect(0, span - 6, 400, 12), appearance);
                         CHECK(sameRegionBytes(b, strip, 0, span - 6, 400, span + 6), "consistent narrow redraw");
                         CHECK_PIXEL(b.at(395, span - 1), b.at(395, 2), 1, "previous tint fills the bottom inset");
                         CHECK_PIXEL(b.at(395, span + 1), b.at(395, span + 15), 1, "next tint fills the top inset");
@@ -677,7 +651,7 @@ void testGlass() {
         const bool dark = appearance == NSAppearanceNameDarkAqua;
         g_context = std::string("glass, ") + appearanceLabel(appearance);
         HostedView host = listHost(withColors(settings(0, true), true), washed, 40, 8);
-        const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+        const Bitmap bitmap = drawHosted(host.view, kSlice, appearance);
         const WashColor red = washOfCover(washed, 0).forAppearance(dark);
         const RGBA top = bitmap.at(kEmptyX, 3);
         const double alpha = red.floorAlpha;
@@ -703,7 +677,7 @@ void testRows() {
         WashCoverSource *source = (WashCoverSource *)host.source;
         host.view.playingIndex = 1;
         [source.artAsked removeAllObjects];
-        const Bitmap bitmap = drawSlice(host.view, kSlice, appearance);
+        const Bitmap bitmap = drawHosted(host.view, kSlice, appearance);
         // Display size 1: 28-point light headers, 48-point tracks. Group 0: 0 to 268, group 1 from 268.
         const double height = [host.view yOffsetForRow:[host.view rowForGroupHeader:1]];
         CHECK_DOUBLE_EQ(height, 28 + 5 * 48.0, "the fixture: group 0 is its header and five tracks");
@@ -725,7 +699,7 @@ void testRows() {
         CHECK_PIXEL(bitmap.at(kEmptyX, playing),
                     over(yellow.r / 255.0, yellow.g / 255.0, yellow.b / 255.0, 0.15, floorAt(red, background)), 3,
                     "the playing row's tint over the wash");
-        CHECK_EQ(source.artAsked.count, 2u, "groups 0 and 1, once each");
+        CHECK_EQ(source.artAsked.count, 5u, "groups 0 and 1, once each, after the panel looked at 0 to 2");
     }
 }
 
@@ -758,7 +732,7 @@ void testOffGridIsByteIdentical() {
             [host.view mouseDown:mouseEvent(NSEventTypeLeftMouseDown, host, point)];
             [host.view mouseUp:mouseEvent(NSEventTypeLeftMouseUp, host, point)];
             host.view.playingIndex = 7;
-            bitmaps[i] = drawSlice(host.view, NSMakeRect(0, 0, 400, 500), appearance);
+            bitmaps[i] = drawHosted(host.view, NSMakeRect(0, 0, 400, 500), appearance);
         }
         CHECK(bitmaps[0].bytes == bitmaps[1].bytes, "every byte as with plain covers");
     }
@@ -783,7 +757,7 @@ void testGrid() {
             CHECK_EQ(host.view.grid_layout->openGroup(), 1, "group 1 open");
             blockTop = host.view.grid_layout->openBlockTop();
             blockHeight = host.view.grid_layout->openBlockHeight();
-            bitmaps[on] = drawSlice(host.view, slice, appearance);
+            bitmaps[on] = drawHosted(host.view, slice, appearance);
         }
         const Bitmap &off = bitmaps[0], &on = bitmaps[1];
         CHECK(blockTop > 0 && blockTop + blockHeight < 500, "the fixture: the block in the slice");
@@ -819,8 +793,8 @@ void testFinishes() {
                     s.albumColors = colors;
                     s.showGroupDuration = colors;
                     s = simplaylist::applyChoice(s, choice);
-                    HostedView host = styledHost(s, washed, 4, 10, slice.size);
-                    SimPlaylistView *view = host.view;
+                    HostedView host = styledHost(s, washed, 4, 10, slice.size, true);
+                    SimPlaylistPanelList *view = host.view;
                     if (s.displayStyle == simplaylist::kDisplayStyleList) view.groupColumnWidth = 124;
                     view.groupDurations = @[@3210, @960, @2000, @3600];
                     if (s.displayStyle == simplaylist::kDisplayStyleGrid) {
@@ -839,10 +813,12 @@ void testFinishes() {
                         g_context = std::string(choice.title) + ", size " + std::to_string(size) +
                                     (colors ? ", wash, " : ", plain, ") + appearanceLabel(appearance);
                         auto styled = simplaylist::styledViewSettings(s);
-                        [view applySettings:styled transparent:YES glassFinish:NO];
-                        const Bitmap plain = drawSlice(view, slice, appearance);
-                        [view applySettings:styled transparent:YES glassFinish:YES];
-                        const Bitmap glass = drawSlice(view, slice, appearance);
+                        styled.glass = false;
+                        [view applySettings:styled];
+                        const Bitmap plain = drawHosted(view, slice, appearance);
+                        styled.glass = true;
+                        [view applySettings:styled];
+                        const Bitmap glass = drawHosted(view, slice, appearance);
                         CHECK(NSEqualRects(first, [view rectForRow:[view rowForPlaylistIndex:1]]), "no reflow");
                         CHECK(!samePixel(plain.at(400, y), glass.at(400, y), 2), "highlight on the first row");
                         CHECK(plain.at(x, y).a < 255, "rounded start");
@@ -865,7 +841,7 @@ void testFinishes() {
                             CHECK(!samePixel(plain.at(20, coverTop + 10), glass.at(20, coverTop + 10), 1),
                                   "a large list sleeve has an upper glint");
                         }
-                        const Bitmap partial = drawSlice(view, second, appearance);
+                        const Bitmap partial = drawHosted(view, second, appearance);
                         CHECK_PIXEL(partial.at(x, join), fill, 1, "join survives a partial redraw");
                     }
                 }
@@ -891,13 +867,13 @@ void testSingleTrackCovers() {
                     s.headerHeight = simplaylist::groupHeaderHeight(s.rowHeight, style, s.groupHeaderSpacing);
                     s.showGroupDuration = true;
                     HostedView host = styledHost(s, washed, 2, 1, NSMakeSize(600, 400));
-                    SimPlaylistView *view = host.view;
+                    SimPlaylistPanelList *view = host.view;
                     view.groupColumnWidth = side + 32;
                     view.groupDurations = @[@180, @240];
                     const double top = (spacing == 3 ? 6 : 0) + (style < 2 ? s.headerHeight + 6 : style == 2 ? 3 : 6);
                     const double x = view.groupColumnWidth / 2;
                     const double next = NSMinY([view rectForRow:[view rowForGroupHeader:1]]);
-                    const Bitmap bitmap = drawSlice(view, NSMakeRect(0, 0, 600, next), NSAppearanceNameDarkAqua);
+                    const Bitmap bitmap = drawHosted(view, NSMakeRect(0, 0, 600, next), NSAppearanceNameDarkAqua);
                     CHECK_PIXEL(bitmap.at(x, top + side / 2), (RGBA{220, 40, 40, 255}), 1, "cover centred");
                     if (style == 1) {
                         CHECK_EQ(opaqueCount(bitmap, 0, 0, 15, top - 6), 0, "heading follows actual art inset");
@@ -909,7 +885,7 @@ void testSingleTrackCovers() {
                     }
                     if (style == 3) {
                         CHECK(opaqueCount(bitmap, 0, top + side + 3, view.groupColumnWidth, next) > 10, "caption fits");
-                        id<NSViewToolTipOwner> owner = view;
+                        id<NSViewToolTipOwner> owner = (id<NSViewToolTipOwner>)view;
                         NSString *tip = [owner view:view stringForToolTip:0 point:NSMakePoint(x, top + 5) userData:nullptr];
                         CHECK([tip containsString:@"Album 0"] && [tip containsString:@"3:00"], "full caption on hover");
                     }
@@ -933,13 +909,13 @@ void writeRenders() {
         HostedView list = listHost(withColors(settings(), true), washed, 48, 6, size);
         [list.view applySelection:[NSIndexSet indexSetWithIndex:8]];
         list.view.playingIndex = 2;
-        CHECK(writePNG(drawSlice(list.view, slice, appearance), "album-colors-list" + suffix), "List written");
+        CHECK(writePNG(drawHosted(list.view, slice, appearance), "album-colors-list" + suffix), "List written");
         HostedView inlineList = listHost(withColors(settings(2), true), washed, 48, 6, size, {1, 1, 1, 1, 1, 1, 1, 1});
-        CHECK(writePNG(drawSlice(inlineList.view, slice, appearance), "album-colors-list-inline" + suffix), "Inline written");
+        CHECK(writePNG(drawHosted(inlineList.view, slice, appearance), "album-colors-list-inline" + suffix), "Inline written");
         HostedView rows = styledHost(rowsSettings(true), washed, 8, 3, size);
         [rows.view applySelection:[NSIndexSet indexSetWithIndex:4]];
         rows.view.playingIndex = 1;
-        CHECK(writePNG(drawSlice(rows.view, slice, appearance), "album-colors-rows" + suffix), "Rows written");
+        CHECK(writePNG(drawHosted(rows.view, slice, appearance), "album-colors-rows" + suffix), "Rows written");
     }
     printf("    renders in %s/album-colors-*.png\n", g_outDir.c_str());
 }
@@ -948,7 +924,7 @@ void writeRenders() {
 
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
-        startAppKitWithNoWindow();
+        startHostedViews();
         if (argc > 0) {
             const std::string self = argv[0];
             const size_t slash = self.rfind('/');

@@ -440,7 +440,7 @@ std::vector<IndexRange> SdkPlaylists::selection(const PlaylistRef &ref) {
     const t_size count = pm->playlist_get_item_count(index);
     pfc::bit_array_bittable mask(count);
     pm->playlist_get_selection_mask(index, mask);
-    // One run a stretch of set bits, so the view takes select-all as one range (PlaylistCommands, hostSelection).
+    // One run a stretch of set bits, so the view takes select-all as one range (PanelCommands::hostSelection).
     t_size i = mask.find_first(true, 0, count);
     while (i < count) {
         const t_size runEnd = mask.find_first(false, i + 1, count);
@@ -548,6 +548,10 @@ SortJobPtr SdkPlaylists::startSortOrder(TrackListPtr tracks, const std::string &
 bool SdkPlaylists::sortByFormat(const PlaylistRef &ref, const char *patternOrNull, bool selectionOnly) {
     const t_size index = indexOf(ref);
     return index != SIZE_MAX && playlist_manager::get()->playlist_sort_by_format(index, patternOrNull, selectionOnly);
+}
+
+TrackListPtr trackListOf(metadb_handle_list_cref tracks) {
+    return std::make_shared<SdkTrackList>(metadb_handle_list(tracks), false);
 }
 
 TrackListPtr SdkPlaylists::tracksFromLocations(const std::vector<std::string> &paths,

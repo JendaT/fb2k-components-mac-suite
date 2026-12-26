@@ -7,8 +7,8 @@
 //  goes, the popover, and the quit. The host is one a process, so each case runs in a process of its own.
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
-// TEST_DEPS: src/Core/SimPlaylistNotifications.mm src/Integration/HostServices.mm src/Integration/SdkPlaylistHost.mm src/Integration/StatusHost.mm
-// TEST_DEPS: ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp ../../core/simplaylist/fb2k/TrackImport.cpp
+// TEST_DEPS: src/Core/SimPlaylistNotifications.mm src/Integration/HostServices.mm src/Integration/SdkPlaylistHost.mm src/Integration/StatusHost.mm ../../core/simplaylist/fb2k/OpenPanels.cpp
+// TEST_DEPS: ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/StatusProvidersSdk.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp ../../core/simplaylist/fb2k/TrackImport.cpp
 // TEST_FRAMEWORKS: AppKit
 
 #import "../src/Core/SimPlaylistNotifications.h"
@@ -17,9 +17,9 @@
 #include "../src/Integration/PlayRouterService.h"
 #import "../src/Integration/PlaylistCallbacks.h"
 #import "../src/Integration/StatusHost.h"
-#import "../src/UI/SimPlaylistController+Status.h"
 #import "../src/UI/SimPlaylistStatusPill.h"
 #include "../../../shared/jl_status_api.h"
+#include "FakePanels.h"
 #include "HostFakes.h"
 
 #include <thread>
@@ -94,79 +94,61 @@ std::shared_ptr<Provider> addProvider(const std::string &line = "") {
     return made;
 }
 
-NSMutableArray<SimPlaylistController *> *g_panels = [NSMutableArray array];
-
 }  // namespace
 
 // --- The panels and their pills ---
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wincomplete-implementation"
-#pragma clang diagnostic ignored "-Wobjc-designated-initializers"
-@implementation SimPlaylistController
-@end
-#pragma clang diagnostic pop
+namespace {
 
-// The host sends it messages alone, so it needn't be a view.
-@interface FakePill : NSObject
-@property (nonatomic) BOOL open;
-@property (nonatomic, weak) SimPlaylistController *panel;
-@property (nonatomic, copy) NSString *name;
-@end
-@implementation FakePill
-- (void)closePopover {
-    if (!self.open) return;
-    self.open = NO;
-    g_log.push_back(std::string(self.name.UTF8String) + " popover closed");
-    simplaylistStatusPillDidClose(self.panel);
-}
-- (void)hidePill {
-    [self closePopover];
-    g_log.push_back(std::string(self.name.UTF8String) + " hidden");
-}
-- (void)setPopoverItems:(const std::vector<simplaylist::status::Item> &)items {
-    std::string line = std::string(self.name.UTF8String) + " items";
-    for (const auto &item : items) {
-        line += " [" + std::to_string(item.id) + "|" + item.title + "|" + item.detail + "|" + std::to_string((int)item.state) + "|" +
-                std::to_string(item.done) + "/" + std::to_string(item.total) + "|" + std::to_string(item.startedMs) + "-" +
-                std::to_string(item.endedMs) + "]";
+struct Panel final : FakePanel {
+    status::PanelFacts statusFacts(const std::optional<PlaylistRef> &active) const override {
+        status::PanelFacts now = facts;
+        now.showsActive = active == shows;
+        return now;
     }
-    g_log.push_back(line);
-}
-@end
-
-@interface FakePanel : SimPlaylistController {
-@public
-    simplaylist::status::PanelFacts facts;
-}
-@property (nonatomic, strong) FakePill *pill;
-@property (nonatomic, copy) NSString *name;
-@property (nonatomic) simplaylist::PlaylistRef shows;
-@end
-@implementation FakePanel
-- (simplaylist::status::PanelId)statusDrawOrder { return facts.drawOrder; }
-- (simplaylist::status::PanelFacts)statusFactsWithActive:(const std::optional<simplaylist::PlaylistRef> &)active {
-    simplaylist::status::PanelFacts now = facts;
-    now.showsActive = active == self.shows;
-    return now;
-}
-- (void)statusShowLine:(const simplaylist::status::Line &)line stale:(BOOL)stale {
-    if (!self.pill) {
-        self.pill = [[FakePill alloc] init];
-        self.pill.panel = self;
-        self.pill.name = self.name;
+    void showLine(const status::Line &line, bool stale) override {
+        pill = true;
+        g_log.push_back(name + " shows " + line.text + "|" + std::to_string(line.done) + "/" + std::to_string(line.total) + "|" +
+                        std::to_string((int)line.icon) + "|" + std::to_string((int)line.state) + (stale ? " stale" : ""));
     }
-    g_log.push_back(std::string(self.name.UTF8String) + " shows " + line.text + "|" + std::to_string(line.done) + "/" +
-                    std::to_string(line.total) + "|" + std::to_string((int)line.icon) + "|" + std::to_string((int)line.state) +
-                    (stale ? " stale" : ""));
-}
-- (void)statusHidePill {
-    if (self.pill) [self.pill hidePill];
-}
-- (SimPlaylistStatusPill *)statusPillView { return (id)self.pill; }
-@end
+    void hidePill() override {
+        if (!pill) return;
+        closeStatusList();
+        g_log.push_back(name + " hidden");
+    }
+    void setStatusItems(const std::vector<status::Item> &items) override {
+        std::string line = name + " items";
+        for (const auto &item : items) {
+            line += " [" + std::to_string(item.id) + "|" + item.title + "|" + item.detail + "|" + std::to_string((int)item.state) + "|" +
+                    std::to_string(item.done) + "/" + std::to_string(item.total) + "|" + std::to_string(item.startedMs) + "-" +
+                    std::to_string(item.endedMs) + "]";
+        }
+        g_log.push_back(line);
+    }
+    void closeStatusList() override {
+        if (!open) return;
+        open = false;
+        g_log.push_back(name + " popover closed");
+        statusFlow()->pillDidClose();
+    }
 
-NSArray<SimPlaylistController *> *SimPlaylistCallbackManager_controllers() { return [g_panels copy]; }
+    std::string name;
+    PlaylistRef shows;
+    status::PanelFacts facts;
+    bool pill = false, open = false;
+};
+using PanelPtr = std::shared_ptr<Panel>;
+
+}  // namespace
+
+OpenPanels &simplaylist::openPanels() {
+    static auto *const panels = new OpenPanels([] {
+        const auto &state = fake_host::state();
+        return state.active < state.playlists.size() ? std::optional(PlaylistRef::fromGuid(state.playlists[state.active].guid))
+                                                     : std::nullopt;
+    });
+    return *panels;
+}
 SimPlaylistCallbackManager &SimPlaylistCallbackManager::instance() {
     static auto *manager = new SimPlaylistCallbackManager();
     return *manager;
@@ -195,23 +177,26 @@ void addPlaylists() {
 }
 PlaylistRef refOf(size_t index) { return PlaylistRef::fromGuid(fake_host::state().playlists.at(index).guid); }
 
-FakePanel *addPanel(NSString *name, size_t playlist, bool drawn = true) {
-    FakePanel *panel = [FakePanel alloc];
-    panel.name = name;
-    panel.shows = refOf(playlist);
+PanelPtr addPanel(const std::string &name, size_t playlist, bool drawn = true) {
+    const auto panel = std::make_shared<Panel>();
+    panel->name = name;
+    panel->shows = refOf(playlist);
     panel->facts.visible = true;
     if (drawn) panel->facts.drawOrder = ++g_lastDrawn;
-    [g_panels addObject:panel];
+    openPanels().add(panel);
     return panel;
 }
-// The panel's first draw, with its hop (SimPlaylistController+Status.mm).
-void firstDraw(FakePanel *panel) {
-    if (simplaylistStatusWantsFirstDraw()) simplaylistStatusPanelDrew(panel);
+bool wantsFirstDraw() { return statusFlow()->wantsFirstDraw(); }
+void panelDrew(const PanelPtr &panel) { statusFlow()->panelDrew(openPanels().holds(panel.get())); }
+// The panel's first draw, with its hop.
+void firstDraw(const PanelPtr &panel) {
+    if (wantsFirstDraw()) panelDrew(panel);
 }
-void openPopover(FakePanel *panel) {
-    panel.pill.open = YES;
-    simplaylistStatusPillWillOpen(panel);
+void openPopover(const PanelPtr &panel) {
+    panel->open = true;
+    statusFlow()->pillWillOpen(panel->facts.drawOrder);
 }
+void panelGone(const PanelPtr &panel) { statusFlow()->pillPanelGone(panel->facts.drawOrder); }
 // Past the interval, so that the next change is read at once.
 void quietInterval() { settle(0.35); }
 
@@ -221,43 +206,43 @@ const std::string kRow = "[1|Row one|Demo Album|1|3/12|1000-61000]";
 
 void noProviders() {
     addPlaylists();
-    CHECK(simplaylistStatusWantsFirstDraw(), "the first draw asks for a hop");
-    CHECK(!simplaylistStatusWantsFirstDraw(), "and no other while that one is out");
-    simplaylistStatusPanelDrew(nil);
-    CHECK(simplaylistStatusWantsFirstDraw(), "a hop with no registered panel drawn gives the turn on");
-    FakePanel *waiting = addPanel(@"A", 0, false);
-    simplaylistStatusPanelDrew(waiting);
-    CHECK(simplaylistStatusWantsFirstDraw(), "as does one for a panel not drawn yet");
+    CHECK(wantsFirstDraw(), "the first draw asks for a hop");
+    CHECK(!wantsFirstDraw(), "and no other while that one is out");
+    panelDrew(nullptr);
+    CHECK(wantsFirstDraw(), "a hop with no registered panel drawn gives the turn on");
+    const PanelPtr waiting = addPanel("A", 0, false);
+    panelDrew(waiting);
+    CHECK(wantsFirstDraw(), "as does one for a panel not drawn yet");
     waiting->facts.drawOrder = ++g_lastDrawn;
-    simplaylistStatusPanelDrew(waiting);
-    CHECK(!simplaylistStatusWantsFirstDraw(), "with no provider there is nothing more to ask");
+    panelDrew(waiting);
+    CHECK(!wantsFirstDraw(), "with no provider there is nothing more to ask");
     simplaylistStatusQueuePanelsChanged();
-    simplaylistStatusPanelsChanged();
-    simplaylistStatusPillWillOpen(waiting);
-    simplaylistStatusPillDidClose(waiting);
-    simplaylistStatusPillPanelGone(waiting);
+    statusFlow()->panelsChanged();
+    statusFlow()->pillWillOpen(waiting->facts.drawOrder);
+    statusFlow()->pillDidClose();
+    panelGone(waiting);
     // Found once: a provider that comes later isn't asked.
     const auto late = addProvider("Late");
-    simplaylistStatusPanelDrew(waiting);
+    panelDrew(waiting);
     settle();
     CHECK_EQ(late->lineReads + late->registered, 0, "nothing looks again");
     expect({}, "and no panel hears of it");
     CHECK_EQ(saidLines(), 0, "nothing on the console");
     simplaylistStopStatusForQuit();
-    CHECK(!simplaylistStatusWantsFirstDraw(), "nor after the quit");
+    CHECK(!wantsFirstDraw(), "nor after the quit");
 }
 
 void lines() {
     addPlaylists();
     const auto quiet = addProvider(), loud = addProvider("Placing\t 3/12 "), last = addProvider("Other");
-    FakePanel *a = addPanel(@"A", 0);
+    const PanelPtr a = addPanel("A", 0);
     firstDraw(a);
     CHECK_EQ(said("[SimPlaylist] 3 status provider(s) registered"), 1, "the console says how many");
     CHECK(quiet->registered == 1 && loud->registered == 1 && last->registered == 1, "each has the callback");
     CHECK(quiet->callback == last->callback, "the same one");
     expect({"A shows Placing 3/12|3/12|8|1"}, "the first that has a line, tidied");
     CHECK_EQ(last->lineReads, 0, "none after it is asked");
-    CHECK(simplaylistStatusWantsFirstDraw(), "each later panel's draw is heard now");
+    CHECK(wantsFirstDraw(), "each later panel's draw is heard now");
     CHECK_EQ(loud->itemReads, 0, "no popover, no items");
 
     // A flood from other threads: one hop, and with the interval still running one read at its end.
@@ -309,7 +294,7 @@ void lines() {
 void panels() {
     addPlaylists();
     const auto provider = addProvider("Busy");
-    FakePanel *a = addPanel(@"A", 1), *b = addPanel(@"B", 0, false);
+    PanelPtr a = addPanel("A", 1), b = addPanel("B", 0, false);
     @autoreleasepool {  // as each of main's turns has
         firstDraw(a);
         expect({"A shows Busy|3/12|8|1"}, "the only panel drawn");
@@ -319,7 +304,7 @@ void panels() {
         expect({"A hidden", "B shows Busy|3/12|8|1"}, "the one that shows the active playlist, at once with the last line");
         CHECK(waitFor([&] { return provider->lineReads == before + 1; }), "and the line is read again");
         expect({}, "which changes nothing");
-        firstDraw([FakePanel alloc]);
+        firstDraw(std::make_shared<Panel>());
         expect({}, "a panel the registry doesn't have changes nothing");
 
         fake_host::state().active = 1;
@@ -335,43 +320,43 @@ void panels() {
         // The pill's panel leaves its window: the pill hides now, the rule applies a hop later.
         b->facts.visible = false;
         a->facts.chromeNone = false;
-        simplaylistStatusPillPanelGone(a);
+        panelGone(a);
         expect({}, "another panel's going changes nothing");
-        simplaylistStatusPillPanelGone(b);
+        panelGone(b);
         expect({"B hidden"}, "it hides in the call");
         settle();
         expect({"A shows Busy|3/12|8|1"}, "and comes up on the panel that is left");
     }
 
     // A panel let go of, with its pill.
-    __weak FakePanel *gone = a;
+    const std::weak_ptr<Panel> gone = a;
     @autoreleasepool {
-        [g_panels removeObject:a];
-        a = nil;
+        openPanels().remove(a.get());
+        a = nullptr;
     }
-    CHECK(!gone, "the host doesn't hold it");
+    CHECK(gone.expired(), "the host doesn't hold it");
     b->facts.visible = true;
-    simplaylistStatusPanelsChanged();
+    statusFlow()->panelsChanged();
     expect({"B shows Busy|3/12|8|1"}, "the next gets the pill");
-    [g_panels removeObject:b];
-    simplaylistStatusPanelsChanged();
+    openPanels().remove(b.get());
+    statusFlow()->panelsChanged();
     expect({"B hidden"}, "one that left the registry loses it");
 }
 
 void popover() {
     addPlaylists();
     const auto first = addProvider(), second = addProvider("Busy");
-    FakePanel *a = addPanel(@"A", 0), *b = addPanel(@"B", 1);
+    PanelPtr a = addPanel("A", 0), b = addPanel("B", 1);
     firstDraw(a);
     expect({"A shows Busy|3/12|8|1"}, "the line");
-    simplaylistStatusPillWillOpen(b);
+    statusFlow()->pillWillOpen(b->facts.drawOrder);
     expect({}, "a panel without the pill opens nothing");
     openPopover(a);
     expect({"A items " + kRow}, "its provider's items, tidied");
 
     // It stays on its panel and with its provider while it is open.
     fake_host::state().active = 1;
-    simplaylistStatusPanelsChanged();
+    statusFlow()->panelsChanged();
     expect({}, "it doesn't move");
     settle(0.4);
     expect({"A items " + kRow}, "each read reads the items");
@@ -398,7 +383,7 @@ void popover() {
     second->items = 1;
 
     // Closed by the user: the rule applies again, and the line is read again.
-    [a.pill closePopover];
+    a->closeStatusList();
     expect({"A popover closed", "A hidden", "B shows Busier|3/12|8|1 stale"}, "it moves with the old line");
     settle(0.4);
     expect({"B shows Busier|3/12|8|1"}, "and is read again");
@@ -408,13 +393,13 @@ void popover() {
     expect({"B items " + kRow}, "open on the other panel");
     b->facts.visible = false;
     quietInterval();
-    simplaylistStatusPanelsChanged();
+    statusFlow()->panelsChanged();
     expect({"B popover closed", "B hidden", "A shows Busier|3/12|8|1"}, "the popover closes and the pill moves");
 
     openPopover(a);
     g_log.clear();
     a->facts.visible = false;
-    simplaylistStatusPillPanelGone(a);
+    panelGone(a);
     expect({"A popover closed", "A hidden"}, "the panel went with it open");
     b->facts.visible = true;
     settle();
@@ -424,7 +409,7 @@ void popover() {
 void quits() {
     addPlaylists();
     const auto provider = addProvider("Busy");
-    FakePanel *a = addPanel(@"A", 0);
+    const PanelPtr a = addPanel("A", 0);
     firstDraw(a);
     openPopover(a);
     g_log.clear();
@@ -442,10 +427,10 @@ void quits() {
     callback->on_status_changed();
     std::thread([&] { callback->on_status_changed(); }).join();
     simplaylistStatusQueuePanelsChanged();
-    simplaylistStatusPanelsChanged();
-    simplaylistStatusPillPanelGone(a);
+    statusFlow()->panelsChanged();
+    panelGone(a);
     [NSNotificationCenter.defaultCenter postNotificationName:SimPlaylistViewRevealedNotification object:nil];
-    CHECK(!simplaylistStatusWantsFirstDraw(), "no draw is heard");
+    CHECK(!wantsFirstDraw(), "no draw is heard");
     settle(0.6);
     CHECK_EQ(provider->lineReads, before, "nothing is read any more");
     CHECK_EQ(provider->late, 0, "nor asked");
@@ -457,16 +442,16 @@ void quits() {
 void gateCloses() {
     addPlaylists();
     const auto provider = addProvider("Busy");
-    FakePanel *a = addPanel(@"A", 0);
+    const PanelPtr a = addPanel("A", 0);
     firstDraw(a);
     const int before = provider->lineReads;
     provider->callback->on_status_changed();
     hostShutdownGate().beginShutdown();
     provider->callback->on_status_changed();
-    simplaylistStatusPanelsChanged();
+    statusFlow()->panelsChanged();
     settle(0.4);
     CHECK_EQ(provider->lineReads, before, "the process's gate alone stops it too");
-    CHECK(!simplaylistStatusWantsFirstDraw(), "and no draw is heard");
+    CHECK(!wantsFirstDraw(), "and no draw is heard");
 }
 
 }  // namespace

@@ -63,6 +63,8 @@ PlaylistKindsReader &reader() {
 
 namespace simplaylist {
 
+PlaylistKindsReader &playlistKindsReader() { return reader(); }
+
 void startPlaylistKinds() { reader().start(); }
 void stopPlaylistKinds() { reader().stop(); }
 void playlistKindsChanged() { reader().changed(); }

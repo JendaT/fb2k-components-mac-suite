@@ -109,9 +109,8 @@
     return [[self urlForReading] pasteboardPropertyListForType:type];
 }
 
-// The single NSDraggingItem's writer. Internal drag data is carried via the view's _currentDragData (retrieved via
-// draggingSource), so the pasteboard writer only needs to handle Finder compatibility. Moved from
-// -[SimPlaylistView buildDragStart:] (B6a).
+// The single NSDraggingItem's writer. The list keeps the drag's own data for a drop in this
+// process (its draggingSource), so the pasteboard writer only needs to handle Finder and other processes.
 + (id<NSPasteboardWriting>)firstItemForWriters:(NSArray<id<NSPasteboardWriting>> *)fileWriters
                                   internalData:(NSData *)internalData
                                  entitiesPlist:(NSArray *)entitiesPlist
@@ -166,29 +165,6 @@
         _reads = reads;
         _promised = promised;
         _capture = capture;
-    }
-    return self;
-}
-
-@end
-
-@implementation SimPlaylistDragStart
-
-// Held as given, not copied: the view keeps the same payload and writers the build made.
-- (instancetype)initWithFirstItem:(id<NSPasteboardWriting>)firstItem
-                      fileWriters:(NSArray<id<NSPasteboardWriting>> *)fileWriters
-                         dragData:(NSDictionary *)dragData
-                         snapshot:(id)snapshot
-                            reads:(SimPlaylistDragReads *)reads
-                         promised:(BOOL)promised {
-    self = [super init];
-    if (self) {
-        _firstItem = firstItem;
-        _fileWriters = fileWriters;
-        _dragData = dragData;
-        _snapshot = snapshot;
-        _reads = reads;
-        _promised = promised;
     }
     return self;
 }

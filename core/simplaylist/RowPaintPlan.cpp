@@ -56,7 +56,7 @@ private:
                 const ArtPlace place = list_.artPlace(g);
                 if (s_.metrics.albumColors) plan_.washes.push_back({g, startOf(g), list_.washBand(g), place.art});
                 plan_.covers.push_back({g, startOf(g), place.art, coverHasSheen(s_.glassFinish, place.art.w),
-                                        list_.headingUnderCover() ? list_.captionBox(place) : Rect{}});
+                                        list_.headingUnderCover() ? list_.captionBox(place) : Rect{}, isHeadingHovered(g)});
             }
         }
         listFonts();
@@ -93,7 +93,7 @@ private:
             out.index = layout_.playlistIndexForRow(row);
             if (out.index < 0) {
                 if (!s_.diagnostics) return;
-                out.trouble = PaintRow::Trouble::Unmapped;
+                trouble(out, PaintRow::Trouble::Unmapped, unmappedRowText(layout_, row));
             } else {
                 listTrack(out);
             }
@@ -105,7 +105,7 @@ private:
         const RowDecorationLook look = fills(out);
         const RowMark mark = rowMark(out.index, s_.playing, s_.echo);
         if (!source_.hasTexts(out.index)) {
-            if (s_.diagnostics) out.trouble = PaintRow::Trouble::NoTexts;
+            if (s_.diagnostics) trouble(out, PaintRow::Trouble::NoTexts, missingValuesText(out.index));
         } else {
             const bool selected = isSelected(out.index);
             if (look.icon && s_.metrics.gutter > 0) {
@@ -266,9 +266,19 @@ private:
     int64_t startOf(int64_t group) const { return layout_.groupStarts()[(size_t)group]; }
     bool isSelected(int64_t index) const { return selection_.selected().contains(index); }
 
+    bool isHeadingHovered(int64_t group) const {
+        return links_.hover.place == BrowserLinks::kHeaderPlace && links_.hover.index == startOf(group);
+    }
+
+    void trouble(PaintRow &row, PaintRow::Trouble what, std::string text) const {
+        row.trouble = what;
+        row.troubleText = std::move(text);
+        row.troubleBox = list_.diagnosticBox(row.box);
+    }
+
     PaintHeading heading(int64_t group, const Rect &row, std::optional<double> left, bool rule) const {
         return {.group = group,
-                .hovered = links_.hover.place == BrowserLinks::kHeaderPlace && links_.hover.index == startOf(group),
+                .hovered = isHeadingHovered(group),
                 .row = row,
                 .left = left,
                 .rule = rule};

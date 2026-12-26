@@ -17,54 +17,38 @@
 //  - A provider's callback, from any thread, queues one main hop at a time; on main the changes are read at most once per
 //    250 ms after the first (StatusLineModel.h's Coalescer, D4), each read inside runGuarded, a throw counting as false.
 //  - The panel rule (D6, D7) is applied on every read and at each hook below (D8), from the facts of the registered panels
-//    (-[SimPlaylistController(Status) statusFactsWithActive:]); a panel the registry doesn't have, as the probe's detached
+//    (OpenPanel::statusFacts); a panel the registry doesn't have, as the probe's detached
 //    ones, is never the pill's. The host holds the pill's panel weakly (C3).
 //  - While the popover is open the pill stays on its panel and the popover's rows are read on every read (D9).
 //
-//  Main thread unless noted. Uses the SDK; the rules are tested in Tests/StatusLineModelTests.cpp and the pill in
-//  Tests/SimPlaylistStatusPillTests.mm.
+//  Main thread unless noted. Uses the SDK; the rules are tested in core/simplaylist/tests.
 //
 
 #pragma once
 
 #import <Foundation/Foundation.h>
 
-@class SimPlaylistController;
+#include "simplaylist/StatusFlow.h"
+#include "../Core/CoreNames.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
-// A panel's view has drawn for the first time (-[SimPlaylistController(Status) playlistViewDidFirstDraw:]): whether its
-// controller queues the one main hop that calls simplaylistStatusPanelDrew. Yes for the first panel to draw in the
-// process, which the hop enumerates for, and for every panel once there are providers; no with none found, and once
-// quitting. Any thread.
-bool simplaylistStatusWantsFirstDraw();
+namespace simplaylist {
+// The process's, never destroyed.
+JL_HIDDEN StatusFlow *statusFlow();
+}
 
-// That hop: the first one enumerates the providers, once a registered panel has drawn (a hop for a panel the registry
-// doesn't have gives the next first draw its turn); with providers, the panel rule is applied again and the line read
-// again through the coalescer. Nothing once quitting.
-void simplaylistStatusPanelDrew(SimPlaylistController *_Nullable controller);
-
-// simplaylistStatusPanelsChanged one main hop from now, only while there are providers (C7): from the active playlist's
+// The panel rule applied again (D8) one main hop from now (StatusFlow::queuePanelsChanged), only while there are providers
+// (C7): from the active playlist's
 // switch and the playlist set's change (PlaylistCallbacks.mm, after their panels' hop), from a controller's dealloc and
 // from SimPlaylistViewRevealedNotification. Nothing is queued before the providers are enumerated, with none, or once
 // quitting. Any thread.
 void simplaylistStatusQueuePanelsChanged();
 
-// The panel rule applied again (D8), the pill moving with its last line, and the line read again through the coalescer
-// (section 5). Nothing with no provider, or once quitting.
-void simplaylistStatusPanelsChanged();
-
 // From SimPlaylistCallbackManager::shutdownCallbacks, right after stopWelcome(): the host stops, the popover closes, the
 // adapter is unregistered from each provider and the providers are dropped. No provider is called after this, and no
 // hop or timer still queued does anything.
 void simplaylistStopStatusForQuit();
-
-// The pill's delegate calls (UI/SimPlaylistStatusPill.h), as the panel's controller forwards them: the popover opening
-// (its items read for it), closed (the panel rule applied and the line read again), and the pill's panel going away (C3:
-// the pill hides, the popover closes, and the rule is applied one hop later, once the panel reads as gone).
-void simplaylistStatusPillWillOpen(SimPlaylistController *controller);
-void simplaylistStatusPillDidClose(SimPlaylistController *controller);
-void simplaylistStatusPillPanelGone(SimPlaylistController *controller);
 
 #if SIMPLAYLIST_PROBE
 // What the probe's status trial reads of the host (p9s-design section 6, S6; D12: probe builds only, and named to match

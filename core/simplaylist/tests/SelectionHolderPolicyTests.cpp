@@ -211,7 +211,7 @@ struct FakeCore {
 };
 
 // A panel's holder in the fake core: acquired at its first call, and again for a take-back anew or a let-go. afterSet is
-// what SimPlaylistPanelSide::setOwnSelection does after its set: it tells the panels on the active playlist.
+// what PanelSelection::setOwnSelection does after its set: it tells the panels on the active playlist.
 class PanelHolder : public SelectionHolderPort {
 public:
     PanelHolder(FakeCore &core, std::string own) : m_core(core), m_own(std::move(own)) {}
@@ -253,7 +253,7 @@ public:
     int anew = 0;
     int sets = 0;
     int lets = 0;
-    bool letGo = false;  // SimPlaylistPanelSide's m_letGo: a let-go gave up a tracking holder, and nothing has tracked since
+    bool letGo = false;  // PanelSelection's m_letGo: a let-go gave up a tracking holder, and nothing has tracked since
     std::function<void()> afterSet;
 
 private:
@@ -285,7 +285,7 @@ void testTwoPanels() {
     auto scene = [&](bool isBound) {
         return SelectionScene{isBound, isBound ? boundFocused : activeFocused, true, boundFocused, !isBound && active.letGo};
     };
-    // SimPlaylistPanelSide::setOwnSelection: after B's set, the panels on the active playlist hear it.
+    // PanelSelection::setOwnSelection: after B's set, the panels on the active playlist hear it.
     bound.afterSet = [&] { followSelection(SelectionMoment::BoundPanelSet, scene(false), active); };
     auto both = [&](SelectionMoment moment) {
         followSelection(moment, scene(false), active);

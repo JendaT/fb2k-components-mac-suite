@@ -11,14 +11,8 @@
 //  with none, and a weak delegate. Run by Scripts/build.sh.
 //
 // TEST_DEPS: src/UI/SimPlaylistStatusPopover.mm src/UI/SimPlaylistStatusPill.mm
-// TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
-// TEST_DEPS: src/UI/SimPlaylistView+Links.mm src/UI/SimPlaylistView+Edit.mm
-// TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
-// TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
-// TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm
-// TEST_DEPS: src/Core/SimPlaylistNotifications.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore
-// TEST_DEPS: src/Core/GroupLists.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacText.mm
+// TEST_DEPS: ../../shared/mac/MacBridge.mm ../../shared/mac/MacText.mm
 // TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
 
 #import "ViewFixtures.h"

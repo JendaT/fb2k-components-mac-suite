@@ -16,7 +16,7 @@
 #import "SimPlaylistColumnsPage.h"
 
 SimPlaylistColumnsPage *SimPlaylistMakeColumnsPage(BOOL showsLists) {
-    return [[SimPlaylistColumnsPage alloc] initWithStore:columnsPageStore(columnStore())
+    return [[SimPlaylistColumnsPage alloc] initWithStore:columnsPageStore(simplaylist::columnStore())
                                                 executor:simplaylist::hostExecutor()
                                               showsLists:showsLists
                                                 showInfo:^(NSButton *sender) {

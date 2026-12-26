@@ -16,7 +16,7 @@
 //    hears SimPlaylistSettingsChangedNotification one hop later, never from inside the caller (an open), and re-resolves
 //    its pin (A.4 case a). A0 found that an in-process write notifies a hop later; the reader is correct without it.
 //  - What the Browser holds (S50) decides between the search view and a radio. A panel on it asks again in the flush that
-//    brings it the change (-[SimPlaylistController refreshBrowserKind]); the search strip, which may have no panel,
+//    brings it the change; the search strip, which may have no panel,
 //    hears SimPlaylistBrowserKindChangedNotification, one hop after the change (noteBrowserContent).
 //  - The reader itself is core/simplaylist/PlaylistKindsReader.h.
 //  - Reads go through simplaylist_config's shared reads, so a probe's overlay and pins answer them.
@@ -33,6 +33,7 @@
 
 #include "simplaylist/KindMarks.h"
 #include "simplaylist/KindStyle.h"
+#include "simplaylist/PlaylistKindsReader.h"
 #include "../Core/CoreNames.h"
 
 #include <cstdint>
@@ -40,6 +41,9 @@
 #include <string_view>
 
 namespace simplaylist {
+
+// What the functions here go through.
+JL_HIDDEN PlaylistKindsReader &playlistKindsReader();
 
 // From SimPlaylistCallbackManager::initCallbacks: the notify and the first read one main-queue hop later (D230).
 void startPlaylistKinds();

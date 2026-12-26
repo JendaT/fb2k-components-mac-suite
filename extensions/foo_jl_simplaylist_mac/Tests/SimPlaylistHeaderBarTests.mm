@@ -4,7 +4,7 @@
 //
 //  The column header bar draws with no window, no SDK and no controller: three columns (100, 150 and 80 points) after
 //  an 80-point group column, -drawRect: straight into a bitmap inside performAsCurrentDrawingAppearance
-//  (Tests/ViewFixtures.h), in light and dark, with glass off and on. Pixel probes at points no text reaches: a cell's
+//  (Tests/ViewFixtures.h) from the plan of core's model, in light and dark, with glass off and on. Pixel probes at points no text reaches: a cell's
 //  interior, the divider at each column's edge and the group column's, the bottom border, the text in the first cell
 //  and a hovered cell. Written before F2a and F2b move SimPlaylist's colours onto shared/UIStyles.h roles, so every
 //  colour the bar draws has to come out as it did. NSRectFill copies, so a fill holds its colour alone, premultiplied,
@@ -13,81 +13,75 @@
 //
 //  The header sort (p9-design P9-7, N14), with no pixel golden: a render with no indicator is the render after an indicator
 //  is set and cleared, byte for byte; the indicator changes pixels only inside its own cell, in light and dark, whichever
-//  column it marks, and none when it names no shown column; and the click table through real NSEvents to mouseDown:,
-//  mouseDragged: and mouseUp:: still and 3 points of travel a click, 5 points none, a double click one click, a drag that
-//  comes back to its column none, a Ctrl-click the menu and no click, a press on the divider a resize and no click.
+//  column it marks, and none when it names no shown column. And a short heading where the full one doesn't fit.
 //
-//  What the bar tells its delegate, as a log: a column dropped before another, at the end and at the start; the group
-//  column's width kept in 40 to 300; and what new columns do to a gesture. The tooltip under the pointer, and a short
-//  heading where the full one doesn't fit.
-//  Run by Scripts/build.sh.
+//  What a press, a drag and the pointer do is core's (HeaderBarModelTests), and how the events reach it is
+//  SimPlaylistPanelInputTests'.
 //
-// TEST_DEPS: src/UI/SimPlaylistHeaderBar.mm
-// TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
-// TEST_DEPS: src/UI/SimPlaylistView+Links.mm src/UI/SimPlaylistView+Edit.mm
-// TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
-// TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
-// TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm
-// TEST_DEPS: src/Core/SimPlaylistNotifications.mm
+// TEST_DEPS: src/UI/SimPlaylistHeaderBar.mm src/Core/ColumnDefinition.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacText.mm
 // TEST_FRAMEWORKS: AppKit QuartzCore
-// TEST_DEPS: src/Core/GroupLists.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacText.mm
-// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
+//
 
 #import "ViewFixtures.h"
 #import "TestHarness.h"
 #import "../src/UI/SimPlaylistHeaderBar.h"
+#include "../../../shared/mac/Bridge.h"
+#include "../../../shared/mac/Services.h"
+#include "common/UiMetrics.h"
+#include "simplaylist/HeaderBarModel.h"
 
 #include <algorithm>
-#include <functional>
-#include <initializer_list>
 #include <set>
 #include <string>
-#include <utility>
-#include <vector>
 
 using namespace fixtures;
 
-// What the bar tells its delegate: each click's column, and each menu's.
-@interface HeaderBarRecorder : NSObject <SimPlaylistHeaderBarDelegate>
-@property (nonatomic) std::vector<NSInteger> clicks;
-@property (nonatomic) std::vector<NSInteger> menus;
-@property (nonatomic) int resizeEnds;
-@property (nonatomic) NSInteger lastResizeEndColumn;
-@property (nonatomic) std::vector<std::pair<NSInteger, CGFloat>> resizes;  // each tick: column, width
-@property (nonatomic) std::string log;  // every call, as words and numbers
+// The header as a panel has it: core's model of these columns, and the drawing of its plan.
+@interface HeaderView : NSView
+@property (nonatomic, copy) NSArray<ColumnDefinition *> *columns;
+@property (nonatomic) CGFloat groupColumnWidth;
+@property (nonatomic) BOOL glassBackground, glassFinish, sortIndicatorDescending;
+@property (nonatomic, copy) NSString *sortIndicatorIdentifier;
+@property (nonatomic, strong) NSNumber *pointer;   // where it is over the header, nil: elsewhere
 @end
-
-@implementation HeaderBarRecorder
-- (void)note:(const char *)what a:(double)a b:(double)b {
-    char text[64];
-    std::snprintf(text, sizeof text, "%s%s %g %g", _log.empty() ? "" : ", ", what, a, b);
-    _log += text;
+@implementation HeaderView
+- (BOOL)isFlipped {
+    return YES;
 }
-- (void)headerBar:(SimPlaylistHeaderBar *)bar didClickColumn:(NSInteger)columnIndex {
-    _clicks.push_back(columnIndex);
-    [self note:"click" a:columnIndex b:0];
-}
-- (void)headerBar:(SimPlaylistHeaderBar *)bar showColumnMenuForColumn:(NSInteger)columnIndex atScreenPoint:(NSPoint)screenPoint {
-    _menus.push_back(columnIndex);
-    [self note:"menu" a:columnIndex b:0];
-}
-- (void)headerBar:(SimPlaylistHeaderBar *)bar didFinishResizingColumn:(NSInteger)columnIndex {
-    _resizeEnds++;
-    _lastResizeEndColumn = columnIndex;
-    [self note:"widthEnd" a:columnIndex b:0];
-}
-- (void)headerBar:(SimPlaylistHeaderBar *)bar didResizeColumn:(NSInteger)columnIndex toWidth:(CGFloat)newWidth {
-    _resizes.push_back({columnIndex, newWidth});
-    [self note:"width" a:columnIndex b:newWidth];
-}
-- (void)headerBar:(SimPlaylistHeaderBar *)bar didReorderColumnFrom:(NSInteger)fromIndex to:(NSInteger)toIndex {
-    [self note:"move" a:fromIndex b:toIndex];
-}
-- (void)headerBar:(SimPlaylistHeaderBar *)bar didResizeGroupColumnToWidth:(CGFloat)newWidth {
-    [self note:"group" a:newWidth b:0];
-}
-- (void)headerBar:(SimPlaylistHeaderBar *)bar didFinishResizingGroupColumn:(CGFloat)finalWidth {
-    [self note:"groupEnd" a:finalWidth b:0];
+- (void)drawRect:(NSRect)dirtyRect {
+    struct Quiet final : jl::simplaylist::HeaderEvents {
+        void groupResized(double) override {}
+        void groupResizeEnded(double) override {}
+        void columnResized(int, double) override {}
+        void columnResizeEnded(int) override {}
+        void columnMoved(int, int) override {}
+        void clicked(int) override {}
+        void menuWanted(int, jl::Point) override {}
+        void redraw() override {}
+        void cursor(jl::Cursor) override {}
+        void toolTip(std::string) override {}
+    } quiet;
+    constexpr auto size = fb2k_ui::SizeVariant::Normal;
+    jl::simplaylist::HeaderMetrics metrics;
+    metrics.height = NSHeight(self.bounds);
+    metrics.chevron = jl::size(SimPlaylistSortChevron(_sortIndicatorDescending).size);
+    metrics.font = {.role = jl::FontRole::Header, .size = jl::ui::headerFontSize(jl::ui::SizeVariant::Normal)};
+    jl::simplaylist::HeaderBarModel model(metrics, quiet);
+    jl::simplaylist::HeaderState state;
+    for (ColumnDefinition *column in _columns) {
+        const jl::Align align = column.alignment == ColumnAlignmentRight    ? jl::Align::Right
+                                : column.alignment == ColumnAlignmentCenter ? jl::Align::Centre
+                                                                            : jl::Align::Left;
+        state.columns.push_back({jl::str(column.identifier), jl::str(column.name), jl::str(column.shortHeading), column.width, align});
+    }
+    state.groupWidth = _groupColumnWidth;
+    state.sortId = jl::str(_sortIndicatorIdentifier);
+    state.sortDescending = _sortIndicatorDescending;
+    model.setState(state);
+    if (_pointer) model.hover(jl::Point{_pointer.doubleValue, 14});
+    const auto fonts = jl::makeTextMeasurer();
+    SimPlaylistDrawHeader(model.plan(jl::size(self.bounds.size), 1, jl::rect(dirtyRect), *fonts), self.bounds, size,
+                          fb2k_ui::AccentMode::None, _glassBackground, _glassFinish);
 }
 @end
 
@@ -111,10 +105,8 @@ const char *appearanceLabel(NSAppearanceName name) {
     return [name isEqualToString:NSAppearanceNameDarkAqua] ? "dark" : "light";
 }
 
-SimPlaylistHeaderBar *makeBar(bool glass) {
-    SimPlaylistHeaderBar *bar = [[SimPlaylistHeaderBar alloc] initWithFrame:kSlice];
-    bar.headerSize = fb2k_ui::SizeVariant::Normal;
-    bar.accentMode = fb2k_ui::AccentMode::None;
+HeaderView *makeBar(bool glass) {
+    HeaderView *bar = [[HeaderView alloc] initWithFrame:kSlice];
     bar.glassBackground = glass;
     bar.groupColumnWidth = 80;
     bar.columns = @[
@@ -183,7 +175,7 @@ void testDrawing() {
     for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
         for (bool glass : {false, true}) {
             g_context = std::string("bar, ") + appearanceLabel(appearance) + (glass ? ", glass" : ", opaque");
-            SimPlaylistHeaderBar *bar = makeBar(glass);
+            HeaderView *bar = makeBar(glass);
             const Bitmap bitmap = drawSlice(bar, kSlice, appearance);
             const RGBA inside = interior(appearance, glass);
             const RGBA separator = overBackground(resolved([NSColor separatorColor], appearance), inside);
@@ -229,25 +221,13 @@ void testDrawing() {
     }
 }
 
-NSEvent *mouseAt(NSEventType type, CGFloat x, NSInteger clickCount, NSEventModifierFlags flags) {
-    return [NSEvent mouseEventWithType:type
-                              location:NSMakePoint(x, kMidY)
-                         modifierFlags:flags
-                             timestamp:0
-                          windowNumber:0
-                               context:nil
-                           eventNumber:0
-                            clickCount:clickCount
-                              pressure:1.0];
-}
-
 // A hovered cell is filled with labelColor at 0.06 over the background, and only that cell.
 void testHoveredCell() {
     for (NSAppearanceName appearance : {NSAppearanceNameAqua, NSAppearanceNameDarkAqua}) {
         for (bool glass : {false, true}) {
             g_context = std::string("hover, ") + appearanceLabel(appearance) + (glass ? ", glass" : ", opaque");
-            SimPlaylistHeaderBar *bar = makeBar(glass);
-            [bar mouseMoved:mouseAt(NSEventTypeMouseMoved, 250, 0, 0)];
+            HeaderView *bar = makeBar(glass);
+            bar.pointer = @250;
             const Bitmap bitmap = drawSlice(bar, kSlice, appearance);
             const RGBA inside = interior(appearance, glass);
             const RGBA hover = overBackground(withAlpha(resolved([NSColor labelColor], appearance), 0.06), inside);
@@ -262,8 +242,8 @@ void testHoveredCell() {
 }
 
 // makeBar's columns with ids, as a panel's have them.
-SimPlaylistHeaderBar *makeSortBar(bool glass) {
-    SimPlaylistHeaderBar *bar = makeBar(glass);
+HeaderView *makeSortBar(bool glass) {
+    HeaderView *bar = makeBar(glass);
     NSArray<NSString *> *ids = @[@"builtin.artist", @"builtin.title", @"builtin.duration"];
     for (NSUInteger i = 0; i < bar.columns.count; i++) bar.columns[i].identifier = ids[i];
     return bar;
@@ -301,9 +281,8 @@ void testSortIndicator() {
         for (bool glass : {false, true}) {
             const std::string label = std::string(appearanceLabel(appearance)) + (glass ? ", glass" : ", opaque");
             g_context = "indicator, " + label;
-            SimPlaylistHeaderBar *bar = makeSortBar(glass);
+            HeaderView *bar = makeSortBar(glass);
             CHECK(bar.sortIndicatorIdentifier == nil, "none by default");
-            CHECK_EQ(bar.lockedColumnIndex, -1, "no column is locked by default");
             const Bitmap plain = drawSlice(bar, kSlice, appearance);
 
             bar.sortIndicatorIdentifier = @"builtin.title";
@@ -340,185 +319,11 @@ void testSortIndicator() {
     }
 
     g_context = "indicator, an id-less column by its name";
-    SimPlaylistHeaderBar *bar = makeBar(false);
-    CHECK([[SimPlaylistHeaderBar sortKeyForColumn:bar.columns[1]] isEqualToString:@"name:Title"], "the key is name:<name>");
+    HeaderView *bar = makeBar(false);
     const Bitmap plain = drawSlice(bar, kSlice, NSAppearanceNameAqua);
     bar.sortIndicatorIdentifier = @"name:Title";
     const std::set<int> changed = differingColumns(drawSlice(bar, kSlice, NSAppearanceNameAqua), plain);
     CHECK(!changed.empty() && *changed.begin() >= 180 && *changed.rbegin() < 329, "drawn in that column's cell");
-}
-
-// One press: down at x, dragged through each of moves, up at the last (x with no moves).
-void press(SimPlaylistHeaderBar *bar, CGFloat x, std::initializer_list<CGFloat> moves, NSInteger clickCount = 1,
-           NSEventModifierFlags flags = 0) {
-    [bar mouseDown:mouseAt(NSEventTypeLeftMouseDown, x, clickCount, flags)];
-    CGFloat last = x;
-    for (CGFloat move : moves) {
-        [bar mouseDragged:mouseAt(NSEventTypeLeftMouseDragged, move, clickCount, flags)];
-        last = move;
-    }
-    [bar mouseUp:mouseAt(NSEventTypeLeftMouseUp, last, clickCount, flags)];
-}
-
-std::string clicksText(const std::vector<NSInteger> &clicks) {
-    std::string out;
-    for (NSInteger click : clicks) out += (out.empty() ? "" : " ") + std::to_string(click);
-    return out.empty() ? "none" : out;
-}
-
-void testClicks() {
-    struct Row {
-        const char *what;
-        std::function<void(SimPlaylistHeaderBar *)> drive;
-        const char *clicks;
-        const char *menus;
-    };
-    const Row rows[] = {
-        {"still", [](SimPlaylistHeaderBar *bar) { press(bar, 250, {}); }, "1", "none"},
-        {"3 points of travel", [](SimPlaylistHeaderBar *bar) { press(bar, 250, {251.5, 253}); }, "1", "none"},
-        {"5 points of travel", [](SimPlaylistHeaderBar *bar) { press(bar, 250, {252, 255}); }, "none", "none"},
-        {"5 points out and back", [](SimPlaylistHeaderBar *bar) { press(bar, 250, {255, 250}); }, "none", "none"},
-        {"a double click",
-         [](SimPlaylistHeaderBar *bar) {
-             press(bar, 250, {}, 1);
-             press(bar, 250, {}, 2);
-         },
-         "1", "none"},
-        {"a drag far and back to its column", [](SimPlaylistHeaderBar *bar) { press(bar, 250, {300, 380, 260, 250}); },
-         "none", "none"},
-        {"a Ctrl-click", [](SimPlaylistHeaderBar *bar) { press(bar, 250, {}, 1, NSEventModifierFlagControl); }, "none",
-         "1"},
-        {"the first column", [](SimPlaylistHeaderBar *bar) { press(bar, 120, {}); }, "0", "none"},
-        {"right of the columns", [](SimPlaylistHeaderBar *bar) { press(bar, 450, {}); }, "none", "none"},
-        {"on a divider: a resize", [](SimPlaylistHeaderBar *bar) { press(bar, 180, {}); }, "none", "none"},
-        {"two clicks", [](SimPlaylistHeaderBar *bar) {
-             press(bar, 250, {});
-             press(bar, 360, {});
-         },
-         "1 2", "none"},
-    };
-    for (const Row &row : rows) {
-        g_context = std::string("click: ") + row.what;
-        SimPlaylistHeaderBar *bar = makeSortBar(false);
-        HeaderBarRecorder *recorder = [[HeaderBarRecorder alloc] init];
-        bar.delegate = recorder;
-        row.drive(bar);
-        CHECK(clicksText(recorder.clicks) == row.clicks, ("clicks: " + clicksText(recorder.clicks)).c_str());
-        CHECK(clicksText(recorder.menus) == row.menus, ("menus: " + clicksText(recorder.menus)).c_str());
-    }
-
-    g_context = "click: a resize ends as before";
-    SimPlaylistHeaderBar *bar = makeSortBar(false);
-    HeaderBarRecorder *recorder = [[HeaderBarRecorder alloc] init];
-    bar.delegate = recorder;
-    press(bar, 180, {190});
-    CHECK_EQ(recorder.resizeEnds, 1, "the resize's end");
-    CHECK(recorder.clicks.empty(), "and no click");
-}
-
-// A drag of a divider resizes the column left of it; the locked column's divider resizes the column right of it,
-// narrower as the pointer goes right, and never under 40 points. Column 2 is 80 points wide, 330-410.
-void testResizeDrags() {
-    struct Row {
-        const char *what;
-        NSInteger locked;
-        std::initializer_list<CGFloat> moves;
-        NSInteger column;
-        std::vector<CGFloat> widths;
-    };
-    const Row rows[] = {
-        {"unlocked: column 1 by its right edge", -1, {350, 300}, 1, {170, 120}},
-        {"locked column 1: column 2 by its left edge", 1, {350, 300}, 2, {60, 110}},
-        {"locked column 1: column 2 kept at 40", 1, {400}, 2, {40}},
-    };
-    for (const Row &row : rows) {
-        g_context = std::string("resize drag: ") + row.what;
-        SimPlaylistHeaderBar *bar = makeSortBar(false);
-        bar.lockedColumnIndex = row.locked;
-        HeaderBarRecorder *recorder = [[HeaderBarRecorder alloc] init];
-        bar.delegate = recorder;
-        press(bar, 330, row.moves);
-        CHECK_EQ(recorder.resizes.size(), row.widths.size(), "one resize a move");
-        for (size_t i = 0; i < recorder.resizes.size() && i < row.widths.size(); i++) {
-            CHECK_EQ(recorder.resizes[i].first, row.column, "the column resized");
-            CHECK_DOUBLE_EQ(recorder.resizes[i].second, row.widths[i], "its width");
-        }
-        CHECK_EQ(recorder.resizeEnds, 1, "one end");
-        CHECK_EQ(recorder.lastResizeEndColumn, row.column, "for that column");
-        CHECK(recorder.clicks.empty(), "and no click");
-    }
-}
-
-// The whole log of a gesture: what is told, and in which order.
-void testGestureLog() {
-    struct Row {
-        const char *what;
-        CGFloat from;
-        std::initializer_list<CGFloat> moves;
-        const char *log;
-    };
-    const Row rows[] = {
-        {"the first column before the last", 120, {200, 350}, "move 0 2"},
-        {"onto the column after it: nowhere", 120, {200}, ""},
-        {"past the last column", 120, {460}, "move 0 3"},
-        {"the last column past itself", 350, {460}, ""},
-        {"left of the columns", 350, {200, 10}, "move 2 0"},
-        {"one to the left", 250, {120}, "move 1 0"},
-        {"the group column", 80, {100, 20, 900, 90}, "group 100 0, group 40 0, group 300 0, group 90 0, groupEnd 80 0"},
-        {"a column to its least", 180, {60}, "width 0 40, widthEnd 0 0"},
-        {"beside everything", 450, {460}, ""},
-    };
-    for (const Row &row : rows) {
-        g_context = std::string("gesture: ") + row.what;
-        SimPlaylistHeaderBar *bar = makeSortBar(false);
-        HeaderBarRecorder *recorder = [[HeaderBarRecorder alloc] init];
-        bar.delegate = recorder;
-        press(bar, row.from, row.moves);
-        CHECK(recorder.log == row.log, recorder.log.c_str());
-    }
-
-    g_context = "gesture: a right click beside the columns";
-    SimPlaylistHeaderBar *bar = makeSortBar(false);
-    HeaderBarRecorder *recorder = [[HeaderBarRecorder alloc] init];
-    bar.delegate = recorder;
-    [bar rightMouseDown:mouseAt(NSEventTypeRightMouseDown, 450, 1, 0)];
-    [bar rightMouseDown:mouseAt(NSEventTypeRightMouseDown, 350, 1, 0)];
-    CHECK(recorder.log == "menu -1 0, menu 2 0", recorder.log.c_str());
-}
-
-// Setting the columns, the same ones too, ends a column's resize and a drag, and leaves the group column's resize.
-void testColumnsReplacedInAGesture() {
-    for (bool same : {true, false}) {
-        for (CGFloat from : {(CGFloat)180, (CGFloat)120, (CGFloat)80}) {
-            g_context = "columns replaced, pressed at " + std::to_string((int)from) + (same ? ", the same ones" : "");
-            SimPlaylistHeaderBar *bar = makeSortBar(false);
-            HeaderBarRecorder *recorder = [[HeaderBarRecorder alloc] init];
-            bar.delegate = recorder;
-            [bar mouseDown:mouseAt(NSEventTypeLeftMouseDown, from, 1, 0)];
-            bar.columns = same ? bar.columns : @[bar.columns[1], bar.columns[2]];
-            [bar mouseDragged:mouseAt(NSEventTypeLeftMouseDragged, 350, 1, 0)];
-            [bar mouseUp:mouseAt(NSEventTypeLeftMouseUp, 350, 1, 0)];
-            CHECK(recorder.log == (from == 80 ? "group 300 0, groupEnd 80 0" : ""), recorder.log.c_str());
-        }
-    }
-}
-
-void testToolTip() {
-    g_context = "tooltip";
-    SimPlaylistHeaderBar *bar = makeSortBar(false);
-    const auto at = [&](CGFloat x) {
-        [bar mouseMoved:mouseAt(NSEventTypeMouseMoved, x, 0, 0)];
-        return std::string(bar.toolTip.UTF8String ?: "none");
-    };
-    CHECK(at(250) == "Title", "the column's name");
-    CHECK(at(120) == "Artist", "the next one's");
-    CHECK(at(450) == "none", "none beside the columns");
-    CHECK(at(250) == "Title", "again");
-    bar.columns = bar.columns;
-    CHECK(bar.toolTip == nil, "none once the columns are set");
-    CHECK(at(250) == "Title", "until the pointer moves");
-    [bar mouseExited:mouseAt(NSEventTypeMouseMoved, 250, 0, 0)];
-    CHECK(bar.toolTip == nil, "none outside");
 }
 
 // A heading that doesn't fit draws as its short one, if there is one.
@@ -529,7 +334,7 @@ void testShortHeading() {
     g_context = "short heading";
     CHECK(shorter.length > 0 && ![shorter isEqualToString:duration.name], "the column has one");
     const auto drawn = [](ColumnDefinition *column) {
-        SimPlaylistHeaderBar *bar = makeBar(false);
+        HeaderView *bar = makeBar(false);
         bar.columns = @[column];
         return drawSlice(bar, kSlice, NSAppearanceNameAqua);
     };
@@ -547,7 +352,7 @@ int main() {
         testDrawing();
         {
             g_context = "glass over a shell header";
-            SimPlaylistHeaderBar *bar = makeBar(true);
+            HeaderView *bar = makeBar(true);
             const Bitmap plain = drawSlice(bar, kSlice, NSAppearanceNameDarkAqua);
             bar.glassFinish = YES;
             const Bitmap glass = drawSlice(bar, kSlice, NSAppearanceNameDarkAqua);
@@ -556,11 +361,6 @@ int main() {
         }
         testHoveredCell();
         testSortIndicator();
-        testClicks();
-        testResizeDrags();
-        testGestureLog();
-        testColumnsReplacedInAGesture();
-        testToolTip();
         testShortHeading();
     }
     TEST_MAIN_END();

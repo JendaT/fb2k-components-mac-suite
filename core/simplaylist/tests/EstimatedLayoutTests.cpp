@@ -182,8 +182,7 @@ DisplayPolicy policyOf(int64_t style, bool hideSingle, double art, double rowHei
     return p;
 }
 
-// The row provider's three loops over what the view gives its art plan (SimPlaylistRowProvider.mm,
-// playlistView:prepareArtForGroupRange:).
+// The three loops over what a draw gives its art plan.
 std::vector<size_t> artPlanAsks(IndexRange groups, IndexRange visible) {
     std::vector<size_t> asks;
     for (size_t g = visible.begin; g < visible.end; g++) asks.push_back(g);

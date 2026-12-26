@@ -4,8 +4,7 @@
 //
 //  What a drop on a playlist view brings, read from its pasteboard and the parts of the source view a drag in this
 //  process has, and the payload a drag from a playlist view carries for other readers. The view passes the source
-//  view's parts and the Option state, so neither a view nor a keyboard is needed to read one. Moved from
-//  SimPlaylistView.mm (B7). Which of it is taken, and what is printed: core/simplaylist/DropPlan.h.
+//  view's parts and the Option state, so neither a view nor a keyboard is needed to read one. Which of it is taken, and what is printed: core/simplaylist/DropPlan.h.
 //
 //  AppKit only, no foobar2000 SDK. Unit tested in Tests/SimPlaylistDropPayloadTests.mm.
 //
@@ -73,7 +72,7 @@ typedef NS_ENUM(NSInteger, SimPlaylistDropKind) {
                                      indices:(NSIndexSet *)indices
                                        paths:(nullable NSArray<NSString *> *)paths;
 // The same, with archivesIndices NO giving indices as an empty array and every other key as above (D220): a drag from a
-// bound panel whose playlist isn't the active one (-[PlaylistCommands dragIndicesNameActivePlaylist]). plorg reads the
+// bound panel whose playlist isn't the active one (PanelCommands::dragIndicesNameActivePlaylist). plorg reads the
 // indices against the active playlist and takes nothing from an empty array; the queue manager takes nothing either, until
 // it reads sourceRef. YES is the four-argument form, byte for byte.
 + (NSDictionary *)dragDataWithSourcePlaylist:(NSInteger)sourcePlaylist

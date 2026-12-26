@@ -14,11 +14,11 @@
 //  step noted (a menu's session), after a release or with no hold, nothing follows, and a restore undoes the drag (the
 //  control). Then the fill column's table. Run by Scripts/build.sh.
 //
-// TEST_DEPS: src/Core/ColumnDefinition.mm src/Core/ColumnMigration.mm
+// TEST_DEPS: Tests/ColumnFitter.mm src/Core/ColumnDefinition.mm src/Core/ColumnMigration.mm
 
 #import <Foundation/Foundation.h>
 #import "ColumnsOverCore.h"
-#import "../src/Core/ColumnFitter.h"
+#import "ColumnFitter.h"
 #import "TestHarness.h"
 
 #include <cmath>

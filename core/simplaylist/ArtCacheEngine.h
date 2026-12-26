@@ -31,6 +31,7 @@
 #include "ArtNegatives.h"
 #include "ArtRequestQueue.h"
 #include "ArtStore.h"
+#include "PanelCovers.h"
 #include "QuitGate.h"
 
 #include <atomic>
@@ -46,10 +47,9 @@
 JL_COMPONENT_BEGIN(simplaylist)
 namespace art {
 
-class ArtCacheEngine {
+class ArtCacheEngine final : public CoverSource {
 public:
     using Queue = ArtRequestQueue<std::shared_ptr<const ArtJob>>;
-    using Want = Queue::Want;
     // On main, for one cover, or null for all of them.
     using Changed = std::function<void(const std::string *cover)>;
 
@@ -69,32 +69,32 @@ public:
     void tracksChanged(std::unique_ptr<ArtChange> change);
 
     // A number for a panel to ask under. It keeps its place among the panels from its first ask.
-    uint64_t newPanel() { return ++m_nextPanel; }
+    uint64_t newPanel() override { return ++m_nextPanel; }
     // Replaces what this panel wants, each list in the order it wants them. Nothing that's in memory and up to date, or
     // known to have no image, belongs here. A load that's running and that no panel wants now runs to its end, as what it
     // finds is kept, and holds its slot until then, counted as background.
-    void setWanted(uint64_t panel, std::vector<Want> visible, std::vector<Want> overscan);
+    void setWanted(uint64_t panel, std::vector<Want> visible, std::vector<Want> overscan) override;
     // The panel is closing, so its keys go. Other panels' are as they were.
-    void removePanel(uint64_t panel);
+    void removePanel(uint64_t panel) override;
     // Whether it's on this panel's lists: waiting for its load, or in one.
-    bool isWanted(uint64_t panel, const std::string &key) const { return m_queue.isWanted(panel, key); }
+    bool isWanted(uint64_t panel, const std::string &key) const override { return m_queue.isWanted(panel, key); }
     // Keys in view of any panel with no answer yet: reading, queued or running. Overscan isn't counted.
     size_t pendingInView() const { return m_queue.pendingVisible(); }
 
     // The cover at exactly this size, or null. Counts as a use, for which to evict first.
-    ArtPicturePtr cached(const std::string &key);
+    ArtPicturePtr cached(const std::string &key) override;
     // Whether what's held at this key is from before a recheck found other bytes. It's still what to draw until the new
     // one lands, but it needs asking for like a key that isn't held.
-    bool isOutOfDate(const std::string &key) const { return m_budget.isOutOfDate(key); }
+    bool isOutOfDate(const std::string &key) const override { return m_budget.isOutOfDate(key); }
     // The cover at another size, for a panel to scale until its own comes, or null. Counts as a use.
-    ArtPicturePtr standIn(const std::string &cover, int pixels);
+    ArtPicturePtr standIn(const std::string &cover, int pixels) override;
     // There's no image to draw for this cover: a load found none and the track was there, or the load said nothing
     // either way and the next try isn't due yet.
-    bool hasNoImage(const std::string &cover) const { return m_negatives.hasNoImage(cover, now()); }
+    bool hasNoImage(const std::string &cover) const override { return m_negatives.hasNoImage(cover, now()); }
     // Of those, the ones a load found none for, with nothing to wait for.
-    bool hasConfirmedNoArt(const std::string &cover) const { return m_negatives.isConfirmed(cover); }
+    bool hasConfirmedNoArt(const std::string &cover) const override { return m_negatives.isConfirmed(cover); }
     // Moves on when what's known about missing art is forgotten or the cache is cleared. Any thread.
-    uint64_t generation() const { return m_generation.load(std::memory_order_acquire); }
+    uint64_t generation() const override { return m_generation.load(std::memory_order_acquire); }
 
     // All images in memory, and everything that's on its way.
     void clear();

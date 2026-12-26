@@ -9,10 +9,7 @@
 #import "JLSearchResultsView.h"
 #import "JLSearchStripView.h"
 #import "SimPlaylistBehaviorPreferences.h"
-#import "SimPlaylistController.h"
-#import "SimPlaylistController+Binding.h"
 #import "SimPlaylistMenuSearch.h"
-#import "SimPlaylistView.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Integration/PlaylistCallbacks.h"
 #if SIMPLAYLIST_PROBE
@@ -159,7 +156,7 @@ public:
     JLSearchBar *bar = nil;
     JLSearchStripView *strip = nil;
     JLSearchResultsView *results = nil;
-    SimPlaylistController *browser = nil;  // nil for jl_browser=none
+    SimPlaylistPanelViewController *browser = nil;  // nil for jl_browser=none
 
     // The results take the Browser's frame, or with jl_browser=none the same rest.
     void place() {
@@ -227,7 +224,7 @@ public:
     void setLitStyle(int64_t style) override { strip.litStyle = (NSInteger)style; }
     void announceLitLine() override { [strip announceLitLine]; }
 
-    bool focusBrowser() override { return [root.window makeFirstResponder:browser.playlistView]; }
+    bool focusBrowser() override { return [root.window makeFirstResponder:browser.listView]; }
 
     bool onScreen() override { return root.window.isVisible && !root.isHiddenOrHasHiddenAncestor; }
     bool seen() override { return simplaylist::searchFieldOwnerShowsIn(root, root.window); }
@@ -386,7 +383,7 @@ uint64_t g_probeRefreshNs = 0;
     return _view->strip;
 }
 
-- (SimPlaylistController *)browserController {
+- (SimPlaylistPanelViewController *)browserController {
     [self view];
     return _view->browser;
 }
@@ -418,7 +415,7 @@ uint64_t g_probeRefreshNs = 0;
     strip.showsBorder = simplaylist::showsStripBorder(_params);
     [root addSubview:strip];
 
-    SimPlaylistController *browser = nil;
+    SimPlaylistPanelViewController *browser = nil;
     if (_params.browser == simplaylist::SearchBrowser::Embedded) {
         NSMutableDictionary *embedded = [NSMutableDictionary dictionary];
         for (const auto &[key, value] : simplaylist::embeddedPanelParameters(_params)) {
@@ -426,14 +423,14 @@ uint64_t g_probeRefreshNs = 0;
         }
         // Its own instantiate mark: the probe counts the embedded Browser as a panel.
         SPL_MARK(instantiate);
-        browser = [[SimPlaylistController alloc] initWithParameters:embedded];
+        browser = SimPlaylistMakePanel(embedded);
         [self addChildViewController:browser];
         [root addSubview:browser.view];
     }
     // A later sibling than the Browser, so it is above it where they overlap (U3-1 D8).
     JLSearchResultsView *results = [[JLSearchResultsView alloc] initWithFrame:NSZeroRect];
     results.hidden = YES;
-    if (browser) [results refuseDragTypes:browser.playlistView.registeredDraggedTypes];
+    if (browser) [results refuseDragTypes:browser.listView.registeredDraggedTypes];
     [root addSubview:results];
 
     _view->root = root;

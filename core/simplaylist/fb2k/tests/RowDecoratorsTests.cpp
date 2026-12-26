@@ -2,8 +2,8 @@
 //  RowDecoratorsTests.cpp
 //  foo_simplaylist_mac
 //
-//  The decorator providers' answers and commands on foobar2000's SDK. The Mac's Tests/DecorationCoordinatorTests.mm has the
-//  rest, with two providers and real threads.
+//  The decorator providers' answers and commands on foobar2000's SDK. Two providers and real
+//  threads are the component's Tests/DecorationProvidersTests.mm.
 //
 
 #include "FakePlaylists.h"
@@ -155,6 +155,18 @@ TEST(commands) {
     Provider::fails = true;
     rig.decorators->run(0, 4);
     CHECK((FakeConsole::lines == Lines{"[SimPlaylist] decorator provider threw in execute_context_action(): why"}));
+}
+
+TEST(noTrackAfterShutdown) {
+    Rig rig;
+    Rig::offer("One", 4);
+    rig.decorators->prepareTracks({{0, 2}}, 0);
+    rig.executor.runAll();
+    CHECK_EQ(rig.decorators->actions(Rig::tracks({0, 1})).size(), 1);   // a menu that was cancelled
+    FakePlaylists::lists.clear();
+    CHECK(FakeTrack::alive > 0);
+    rig.decorators->shutdown();
+    CHECK_EQ(FakeTrack::alive, 0);
 }
 
 TEST(shutdown) {

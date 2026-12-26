@@ -30,7 +30,7 @@ archived is left as it is.
 
 1. **Normal build:** every `SPL_*` macro in `src/Core/OpenPathTimers.h` is empty and its
    arguments aren't evaluated. The generated project also leaves `OpenPathProbe.mm` and the
-   controller's category, `SimPlaylistController+Probe.mm` (since BX2), out, through
+   panel's side, `PanelProbe.mm`, out, through
    `EXCLUDED_SOURCE_FILE_NAMES` (`PROBE_ONLY_SOURCES`), which `Scripts/probe.xcconfig` clears. An `#if`
    around the file isn't enough: the prefix header alone gives a translation unit a static
    initializer from the SDK (`service_by_guid<ui_element>` in `ui_element.h`), which moves
@@ -45,7 +45,7 @@ To check that a normal build has no trace of it:
 ```bash
 BIN=build/Release/foo_jl_simplaylist.component/Contents/MacOS/foo_jl_simplaylist
 nm "$BIN" | grep -c spl_probe                                # 0
-nm "$BIN" | grep -c 'SimPlaylistController(OpenPathProbe)'   # 0: the category's file isn't compiled
+nm "$BIN" | grep -c 'PanelProbe'                         # 0: its file isn't compiled
 otool -arch arm64 -s __TEXT __text "$BIN" | shasum -a 256    # same with and without the macros
 nm -u "$BIN" | grep -c CFRunLoopObserverCreate               # 0: no run-loop observers in a normal build
 nm "$BIN" | grep -cE 'probe_fake|hostProbe|providerThrowLogs|probe_time|probeRows|probeRefresh' # 0: the fake sources and the host's record (U1-4), main's spans (U3-2 P1), the results' rows on record (P3)
@@ -357,7 +357,7 @@ shared reads, so one track with no answer doesn't stop the rest asking:
   `no promise from the drag source`, though `the drag source's promises` leaves it out of its M: `promise read back` counts it instead,
   below M with no URL, and so does `drag paths`.
 - `the drag's entity list: S of C the same, in order, R read back, first F, local L` (W10): the JL entity list on the sampled
-  drag's one item, as `-[SimPlaylistView buildDragStart:]` makes it (`firstItemForWriters:internalData:entitiesPlist:reads:`),
+  drag's one item, as `PanelWindow::dragSource` makes it (`firstItemForWriters:internalData:entitiesPlist:reads:`),
   read back as another component's drop reads it (`jl_pb::readEntities`, on the main thread, from a pasteboard of the probe's own
   holding the item's value, so no promise is read): C the capture's tracks, R the locations read back, S those with the capture's
   location and subsong at their place. S = R = C with `local 1` (the sample's tracks are all on this Mac) passes, 0 of 0 is no
@@ -617,7 +617,7 @@ probe pins with the values `--style list` writes, so a label of the two isn't fl
 launches with no pin, `list (no pin_settings)`.
 
 In Rows a group's cover is in a cell at the left of each of its track rows, so what the art trials read of the view follows it
-(`SimPlaylistView+Rows.mm`, under `SIMPLAYLIST_PROBE`): `-probeEachArtRectInView:` gives, for each detected group with rows in
+(`PanelProbe.mm`): `probeEachArtRectInView:` gives, for each detected group with rows in
 view, its first cell that reaches below the view's top (`rowsFirstCellRowInView`, `DisplayStyle.h`). A cell is 4 pt in from its
 row's top and bottom, so with the view's top in a row's bottom 4 pt the cell is the group's next track row's. It is out of view
 when only the group's light header is in view, as List's art rect beside a header at the bottom of the view is, and when the
@@ -629,8 +629,8 @@ they read List. The rows a draw covers (`-probeRowsInRect:`) needed no Rows bran
 `-rowAtPoint:` at the rect's top and bottom. `art_plan` is the row provider's, with one key per group in view and overscan
 (Rows' plan is List's without the group column's gate), so its `a` is at most the detected groups in view in either style.
 
-In Grid (Y10, `SimPlaylistView+Grid.mm` under `SIMPLAYLIST_PROBE`) a model row is a playlist index and the pixels are
-`GridLayout`'s, so each of the view's readouts has a Grid branch, one first line each in `SimPlaylistView.mm`:
+In Grid (Y10) a model row is a playlist index and the pixels are
+`GridLayout`'s, so each of the readouts has a Grid branch:
 - **The rows a draw covers** (`-probeRowsInRect:`, `draw_r1`): the playlist indices of the tiles of the tile rows the rect
   crosses (`groupsBetween`, as the draw takes them), with the open group's tracks the rect meets (none until Y11), first
   to last. A rect in neither, inside the open group's header or pad, gives the item a capture would, the first whose top is
@@ -1673,7 +1673,7 @@ the hands-on list.
   available. `queue` is the queue's count. `view_*` are the view's count, selection runs and focus. `op` is what the view's
   `draggingUpdated:` said a drop in the step would do. `readback_found` and `readback_missing` count the step's `move_readback`
   marks (BT3f): a Move to another playlist reads its insert back from the index `playlist_insert_items` gave before it takes
-  anything out of the source (`PlaylistCommands.mm`'s local drop since B4a, `removeMovedItems` in `SimPlaylistController.mm`
+  anything out of the source (`PanelCommands.cpp`'s local drop since B4a, the controller's own
   before), and the mark says whether the tracks were there, `a` 1 or 0, with the tracks in `b` and that index in `c`.
   `cross_move`, `tabs_move` and `removed_move` are the steps that make one.
 - `driven=0` is a step the probe couldn't drive, with `why`: `no_window`, `no_row`, `not_first_responder`, `key_not_taken`,
@@ -1742,7 +1742,7 @@ compare the same with `p4-base`, and a difference can be run down to the commit 
 **Run in the host at every phase 4 batch tip.** `p4-base` was recorded twice on BT3f's archive (31331c0, decisions.md D139): 33
 steps, 33 driven, the checks 5 of 5, M5's answer `yes` (the read-back found the tracks where `playlist_insert_items` said), and
 the two runs the same field for field. Every batch tip since compared the same with it, field for field: P4-2 to P4-6 (D141,
-D143, D145, D147, D149), through the moves of every list operation into `PlaylistCommands`, the drop parsing into
+D143, D145, D147, D149), through the moves of every list operation into `PlaylistCommands` (now `PanelCommands`), the drop parsing into
 `SimPlaylistDropPayload`, the drag source to the delegate's side and the split of the view's protocol. P4-7's tip and the phase
 exit are recorded in decisions.md after the batch.
 
@@ -1836,7 +1836,7 @@ the trial_end how many role steps it recorded ("Role panels" below).
 | `header_hidden`, `header_accent` | The header bar's `hidden` and `accentMode`. Hidden with `jl_chrome=none`, and from Y4 in a display style with no column header (Rows, then Grid), whatever the chrome |
 | `scroll_top`, `scroll_h` | The scroll view's top and height in the root, in points from the root's top. At the panel's full height they are 0 and the root's height, which is `frame_px`'s h over the window's scale. From W7 a bound panel's band sits above the header, so its `scroll_top` is `band_h` plus `header_h` (below) |
 | `clip_w`, `content_w`, `band_pt` | The clip view's width; the group column, the gutter and the widths of the view's columns; `band_pt` is the first less the second |
-| `fill_index`, `stored_fill_w` | The column that fills the width (`ColumnFitter`'s fill index), and its width in the stored layout; -1 for none. A classic panel prints -1 for both (its fitter has forceFill NO); a shell panel (`host=1`) prints its fill column (the widest left-aligned one, else the last), and that column's stored width, which the fill never changes |
+| `fill_index`, `stored_fill_w` | The column that fills the width (`columns::Fitter`'s fill index), and its width in the stored layout; -1 for none. A classic panel prints -1 for both (its fitter has forceFill NO); a shell panel (`host=1`) prints its fill column (the widest left-aligned one, else the last), and that column's stored width, which the fill never changes |
 | `alpha0_pct` | The share of alpha-0 pixels in the scroll view's rect, from a render of the panel's root offscreen at the window's scale into a cleared bitmap (`cacheDisplayInRect:`, as a shot). Glass's blur draws an opaque grey there (Reference shots, "Limits"), so a pixel at alpha 0 is one nothing filled; `-` for a hidden panel |
 | `bg_rgb` | The median RGB, in sRGB, of the window's image over the scroll view's pixels where that render holds its most common value: what shows under the list. Reported, judged by no check; `-` where the image isn't of the panel's window or its scale differs |
 | `art_in_view`, `art_held`, `art_noart`, `art_unanswered` | Covers in view, by what memory has for each (`-probeArtForGroup:held:noArt:`) |
@@ -2074,14 +2074,14 @@ failure):
   point's selection, edit_bound's, through the list's reopen); and (W6f) "Properties follow an edit of the bound panel's own
   playlist, its view first responder (W6)": at `edit_bound` the bound panel's `sel` is `pre_sel` + 1 (the track added
   selected), Properties' `selection` equals it, and `pre_selection` was another count, so the panel's set after the edit
-  (`SimPlaylistPanelSide::editFinished`) moved Properties. Whether the host also sends a selection change for a track added
+  (`PanelSide::editFinished`) moved Properties. Whether the host also sends a selection change for a track added
   selected isn't measured; either way Properties shows the panel's set after the edit. A probe from before W6f records no
   `pre_sel` there and fails that check. And (the W6f review) "Properties keep the bound panel's tracks through a selection
   in the active playlist, its view first responder (W6)": with the bound panel first responder from `edit_bound` on
   (driven, with its `pre_sel`), at `select_active` the Active panel's `sel` is 3 (S's rows 0-2), the bound panel's is
   another count, and Properties' `selection` equals the bound panel's. While any holder tracks, the core stores the active
   playlist's selection again after every change there and every switch. The bound panel never hears those, so the
-  Active panel lets go of tracking at the bound panel's set (`SimPlaylistPanelSide::letGoOfTracking`). Without that,
+  Active panel lets go of tracking at the bound panel's set (`PanelSelection::letGoOfTracking`). Without that,
   `selection` reads 3 there. A probe from before W6f (no `pre_sel` at `edit_bound`) fails this check too. K6: W5 gated the
   checks before the Properties ones, W6 those.
   From W5 to W6 the report showed the first Properties check's row as `fail, not gated yet` when it failed
@@ -2371,16 +2371,16 @@ still under way. The plan's two leave the panel at the first step's List, so eve
 | `applied` | `settings_applied` marks since the post |
 | `rebuilds` | Opens of the list and detection jobs started: `rebuild_b` (`PlaylistViewportSession::open`, every open: a switch, a kGrouping change's redetect, an edit planned Redetect, a refresh that opens the list again) plus `job_compile_b` (`GroupDetectionService::detectAsync`, every detection job's start). Never a derive. Not an edit's refresh that doesn't open the list: since S20 `PlaylistViewportSession::applyEdits` moves a window, reads a span or puts up flat rows through `commitEditedLayout` and `applyRawLayout` with no `rebuild_b`, and a span read on main (`detectSpanNow`, `delta_span_inline` or a lookup's) has no `job_compile_b`. The verdict reads those from the events instead (below). The counter is `StylesCounts::rebuilds` |
 | `jobs`, `query_called`, `sync`, `dur_walk` | `job_compile_b` marks, tracks read (`query_called`), every `sync*_b` mark (`sync_b`, `sync_handles_b`, `sync_build_b` and the rest) and `dur_walk_b` marks |
-| `apply_ms` | The `apply` spans' time: `SimPlaylistPanelSide::push`, the derive, the model and the rows |
+| `apply_ms` | The `apply` spans' time: `PanelSide::push`, the derive, the model and the rows |
 | `first_draw_ms`, `art_settled_ms` | From the post to the end of the panel's first draw, and to the end of the last draw before it settled, which put the last cover in view on screen; `-` with no draw |
 | `draws` | Draws since the post |
-| `top_index`, `top_offset` | The top track and its offset once settled, as `-[SimPlaylistView anchorIndex:offset:]` gives them |
+| `top_index`, `top_offset` | The top track and its offset once settled, as `PanelAccess` gives them |
 | `art_bucket` | The pixels the panel asks its covers for (`artPixels`), as in a shot |
 | `style` | The settings' display style as the panel's view took it (`-probeDisplayStyle`, from `SimPlaylistSettings::displayStyle` through `DisplayStyle.h`'s accept): 0 List, 1 Rows, 2 Grid, -1 with no view. Until Y3 it was the configStore key `display_style` as the probe read it, absent 0 |
 | `scroller_v_px`, `scroller_h_px` | The scroll view's vertical and horizontal scrollers in the step's render, `x,y,w,h` in pixels from its top left, grown to whole pixels; `-` for a scroller that's hidden (`autohidesScrollers`) or a panel with no render. From Y4 |
 | `doc_h`, `clip_h` | The view's document height (its frame's) and the clip's (`viewportHeight`), in points once the step settled; the two apart are its scroll extent. `-` with no view, or for the clip with no scroll view. What the scrollers' pixels showed before the round trip left them out. From Y4's fix |
 | `kind` | `settings`, `width` for a width step, or from Y11 `open` for an open step. From Y10; a line without it is a settings step's |
-| `applies` | `apply_b` marks since the post: apply spans begun, each a derive (`SimPlaylistPanelSide::push`). From Y10 |
+| `applies` | `apply_b` marks since the post: apply spans begun, each a derive (`PanelSide::push`). From Y10 |
 | `asked_style` | The display style the plan's settings so far asked for, the last `display_style` a step wrote; -1 before one did. From Y10 |
 | `clip_w`, `columns` | The clip's width in points once the step settled, and Grid's column count (`-probeGridColumns`: 0 outside Grid or with no groups). From Y10 |
 | `grid_tiles_wanted`, `grid_tiles_visible`, `grid_wanted_bytes` | In Grid, the art window the view gives the plan (`-probeGridArtWanted:`): the detected tiles wanted, those in view, and the wanted bytes, tiles x the panel's decode pixels^2 x 4, against D175's 48 MiB (`kGridArtMaxBytes`). `-` outside Grid, with no groups or nothing in view. From Y10 |
@@ -2715,7 +2715,7 @@ $C --identity --set roles                          # what bisect names its sets 
 (`-probeDetachFromHost`): the shot panel is then the only one that rebuilds, the settled tests' counts
 are its own, and the art cache holds only its art. They stay on screen as they were.
 
-The shot panel is a real `SimPlaylistController` in a borderless window at 1280 x 800 pt, never ordered
+The shot panel is a real `SimPlaylistPanelController` in a borderless window at 1280 x 800 pt, never ordered
 in and never first responder, so no focus ring, with its scrollers off, because their style is a system
 preference and an overlay scroller's fade would be in the shot. It renders at 2x whatever the display, and
 its covers are decoded for 2x as well (`-probeSetArtScale:`), or the art would depend on the display too. The
@@ -4261,7 +4261,7 @@ session with the controller's wiring: a sort's own reorder, Cmd+Z and Redo on th
 bound panel's undo and redo), `PlaylistCommandsTests` (the fake host's deferred sort: the lock, a change during the compute, one
 undo point and one reorder, a bound ref, a second request, a pattern that compiles to nothing), `PlaylistDeltaTests` and
 `PlaylistChangeFlushTests` (`movesTracks`, a replace), `SimPlaylistHeaderBarTests` (no pixel golden: the chevron only in its
-cell, none drawn as before; the click table), `SimPlaylistHeaderSortMenuTests` (the items) and `OpenPathProbeCoreTests`
+cell, none drawn as before; the click table), core's `ColumnMenuTests` (the items) and `OpenPathProbeCoreTests`
 (`SortSettle`, `MainGapTicks`, the menu text).
 
 **In the host** (D306, 16410813's archive, `p9v-sort*`, `p9v-ab-*`): `--sort`, `--sort --bound` and `--sort --quit` passed. A
@@ -6350,17 +6350,11 @@ A flush on the playlist on screen applies its deltas where they are (`RefreshPla
   (`rebuild`, `out_save`, `anchor_load`, `cache*`, `val_handles`, `sync*`, `cont_*`, `open_restore`, `restore_deferred`,
   `reload`, `delta*`, `span_sync`, the hops' ends and `groups_complete`), with the same names and the same work inside
   each. What the controller does on the session's behalf keeps its own there: `sel_sync` and `playing` in an open's
-  landing, `apply` in a push, `dur_walk` in the durations. Since B10r the art plan's `art_plan`, the 16 ms batch's
-  `art_redraw` and the decoration notes (`SPL_NOTE_GROUP_BADGE`, `SPL_NOTE_GROUP_PREPARE`) are in `SimPlaylistRowProvider.mm`,
-  in the same methods; the controller's art probe methods forward to that class's `OpenPathProbe` category.
-- The probe reaches the controller and the view only through the `OpenPathProbe`
-  categories in `SimPlaylistController.h` and `SimPlaylistView.h`. The controller's is implemented in
-  `SimPlaylistController+Probe.mm` (since BX2), which reads the controller's state through `SimPlaylistController+Private.h`. The session's state it reads goes through them too
-  (`probeSavedAnchorForPlaylist:`, `probeEditWorkPending`). Since BT1 it doesn't go by the view's `delegate`, which phase 4
-  splits: a draw finds its panel in `SimPlaylistCallbackManager_probeControllers()` by `playlistView` (the first panel to draw
-  stays known, as a shots trial takes it off that list), and the estimated trial's decoration look-ups are the view's
-  `probeRowDecorationAt:` and `probeGroupDecorationAt:`, which ask where its draw asks. The list-operations trial's drags (BT3)
-  go through the view's `probeBeginDrag:`, `probeEndDrag` and `probeSetOptionHeld:`: the first runs `-buildDragStart:` and its
+  landing, `apply` in a push, `dur_walk` in the durations. The art plan's `art_plan` and the 16 ms batch's
+  `art_redraw` are in `core/simplaylist/PanelCovers.cpp`, and the decoration notes (`SPL_NOTE_GROUP_BADGE`, `SPL_NOTE_GROUP_PREPARE`) in `core/simplaylist`.
+- The probe reaches a panel only through `Integration/PanelProbe.h`, compiled by `build_probe.sh` alone, which reads and sets the
+  controller's models by `core/simplaylist/fb2k/PanelAccess.h`. The list-operations trial's drags go through
+  `PanelWindow::dragSource` and its
   install, so a change to how a drag start is built changes what that trial drives with it.
 - Code on main that can print a SimPlaylist line no list operation causes (a timer, a hop of background work, a notification
   from outside, a draw) opens `SPL_CONSOLE_ASIDE()` first, around a `runGuarded` and not inside its block, so the guard's

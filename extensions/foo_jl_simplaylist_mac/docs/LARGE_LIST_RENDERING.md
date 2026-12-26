@@ -20,11 +20,11 @@ Elsewhere:
 |---|---|
 | `Core/PlaylistViewportSession.{h,mm}` | A panel's list: which playlist is up, its groups, where the viewport lands. Opens, commits, re-anchors, applies edits, holds answers while the knob is held. No SDK, main thread, tested with fakes in `Tests/PlaylistViewportSessionTests.mm` |
 | `Core/GroupLayout.{h,mm}` | `GroupLayout`, the groups as detection found them, which is what's compared and cached; `DisplayLayout`, what the view shows of it under the current settings, estimated groups added |
-| `Core/PlaylistLayoutModel.{h,mm}` | Row and pixel arithmetic over the sparse model |
-| `UI/SimPlaylistView.mm` | The drawing, over a `PlaylistLayoutModel`; the only writer of its own frame, with its watch on the clip; the viewport by playlist index. No SDK |
-| `UI/SimPlaylistController.mm` | The panel. Owns the session, the panel side and the knob watcher, and everything they hold |
-| `UI/SimPlaylistPanelSide.{h,mm}` | `SimPlaylistPanelSide`, the session's `ViewportProbe`, `LayoutSink` and `PanelHooks` (the viewport through the view's scroll and anchor methods, the layout pushes, rows, the host's selection, focus and playing row); `SimPlaylistKnobWatcher`, the live scroll and whether the knob is held. Moved from the controller in BX1 |
-| `UI/SimPlaylistRowProvider.{h,mm}` | What the rows show that the view doesn't hold: covers and the art plan, decorations, column values. The view's data source (`SimPlaylistViewDataSource`); the controller is its delegate |
+| `core/simplaylist/LayoutModel.{h,cpp}` | Row and pixel arithmetic over the sparse model |
+| `UI/SimPlaylistPanelList.mm` | The drawing, over a `LayoutModel`; the only writer of its own frame, with its watch on the clip; the viewport by playlist index. No SDK |
+| `core/simplaylist/fb2k/PanelController.cpp` | The panel. Owns the session, the panel side and the knob watcher, and everything they hold |
+| `core/simplaylist/PanelSide.{h,cpp}` | `PanelSide`, the session's `ViewportProbe` through the view's scroll and anchor methods, and the Mac's part of `core/simplaylist/PanelSide.h`, which is its `LayoutSink` and `PanelHooks` (the layout pushes, rows, the host's selection, focus and playing row, in order); `SimPlaylistKnobWatcher`, the live scroll and whether the knob is held. Moved from the controller in BX1 |
+| `core/simplaylist/fb2k/PanelControllerList.cpp` | What the rows show that the view doesn't hold: covers and the art plan, decorations, column values. The view's data source (`SimPlaylistViewDataSource`); the controller is its delegate |
 | `Core/DetectionCore.{h,mm}`, `Integration/GroupDetectionService.{h,mm}` | Detection, as `LayoutDetector`, reading through `metadb_v2` |
 | `Core/GroupCacheStore.{h,mm}` over `core/simplaylist/CachedLayouts` and `LayoutFile`, `Integration/LayoutCache.{h,mm}` | Layout files, the in-memory LRU over them, the metadb epoch and the dirty marks |
 | `Core/PlaylistChangeFlush.h`, `Core/PlaylistDelta.{h,mm}`, `Integration/PlaylistCallbacks.mm` | The host's callbacks, coalesced into one flush a turn, and what a flush does to a layout |
@@ -45,12 +45,12 @@ when asked.
   style, row height and header height.
 - **Rows.** A group header (`headerHeight`; style 3 has none), then per group its subgroup headers, tracks and padding rows,
   all `rowHeight`. Rows = items + groups (not in style 3) + subgroups + padding.
-- **Mapping** (`PlaylistLayoutModel.mm`). The header row of each group and of each subgroup is worked out in one pass when a
+- **Mapping** (`LayoutModel.cpp`). The header row of each group and of each subgroup is worked out in one pass when a
   layout is applied (`rebuildSubgroupRowCache`), with the cumulative padding before each group (`rebuildPaddingCache`, which
   has to run first). A group for a row is a binary search over the header rows, and a row's track is arithmetic inside its
   group. A row's y is `row * rowHeight` plus `(headerHeight - rowHeight)` for each header above it, so `rowAtPoint:` is a
   binary search over rows whose every probe is a search over groups: O(log rows x log groups). The total height is O(1).
-- **Preconditions** (`PlaylistLayoutModel.h`): group starts begin at 0 and rise strictly, subgroup starts rise, the parallel
+- **Preconditions** (`LayoutModel.h`): group starts begin at 0 and rise strictly, subgroup starts rise, the parallel
   arrays match. Detection, `applyDelta` and `deriveDisplayLayout` produce only layouts that meet them, estimated groups
   included; `decodeGroupCache` refuses a file that doesn't.
 - **A push** is `deriveDisplayLayout`, the two cache rebuilds and `-reloadData`, once per commit: 1.5 to 2.1 ms at 50k in the
@@ -92,7 +92,7 @@ one `frame_cb` span.
 `-offsetOfPlaylistIndex:offset:` is `offsetOf()` for a correction's drift, and `viewportHeight` is the window's reach.
 `-scrollViewportToY:` sets the top exactly, clamped to the document, where `-scrollRectToVisible:` would scroll as little as it
 can and let a restored anchor land at the bottom edge. The reads are BOOL with out-parameters, so the session's types stay out
-of the view's header; `SimPlaylistPanelSide` turns them into the `std::optional`s `ViewportProbe` returns. `docs/VIEW_BOUNDARY.md`
+of the view's header; `PanelSide` turns them into the `std::optional`s `ViewportProbe` returns. `docs/VIEW_BOUNDARY.md`
 has both in full.
 
 ## Opening a playlist

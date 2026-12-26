@@ -26,7 +26,7 @@
 //
 //  The live preview (D310): each change of the sheet's controls gives a look (core/simplaylist/WelcomeSheetPolicy.h's
 //  welcomePreviewLook: what Done would write for them against the snapshot), and when it differs from the last, every panel
-//  is given it (SimPlaylistController's welcomePreviewShow:): the panels that follow the global style and are in view begin
+//  is given it (PanelController::previewLook): the panels that follow the global style and are in view begin
 //  the Display Style menu's preview session and show it over the stored settings, at their pin, with nothing written; a
 //  panel pinned by jl_style keeps its own style (W8); a panel that comes or goes while the sheet is up joins at the next
 //  change or leaves nothing behind. A SettingsChanged meanwhile keeps the look over what's stored. At the end, Done writes
@@ -57,15 +57,14 @@
 
 #import <Cocoa/Cocoa.h>
 
-@class SimPlaylistView;
 #if SIMPLAYLIST_PROBE
 @class SimPlaylistWelcomeSheet;
 #endif
 
 namespace simplaylist {
 
-// From SimPlaylistPanelSide::landed(), last: a panel's open has landed. Main.
-void welcomeNoteLanded(SimPlaylistView *view);
+// From PanelSide::landed(), last: a panel's open has landed. Main.
+void welcomeNoteLanded(NSView *view);
 
 // From Preferences' "Welcome Sheet..." button (Z7, p8-design 4.6): the sheet on parent, the Preferences
 // window, preselected from the values as they are now; done runs once it has ended, after its writes, so the page reloads

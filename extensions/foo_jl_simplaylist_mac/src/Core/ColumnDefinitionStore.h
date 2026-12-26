@@ -36,6 +36,11 @@
 
 #ifdef __cplusplus
 #include "simplaylist/ColumnStore.h"
+
+namespace simplaylist {
+// The component's stored columns, which everything below goes through. Never destroyed: a panel let go of at exit still has it.
+JL_HIDDEN columns::Store &columnStore();
+}  // namespace simplaylist
 #endif
 
 NS_ASSUME_NONNULL_BEGIN
@@ -90,10 +95,5 @@ NS_ASSUME_NONNULL_BEGIN
 + (BOOL)saveCustomColumnEdit:(ColumnCatalogueEdit *)edit;
 
 @end
-
-#ifdef __cplusplus
-// What all of the above goes through, for code that has no use for the objects.
-JL_HIDDEN columns::Store &columnStore();
-#endif
 
 NS_ASSUME_NONNULL_END

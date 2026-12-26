@@ -46,6 +46,7 @@ public:
     // end nothing: they are what a resize brings. Every event may call this.
     void setState(HeaderState state);
     void setMetrics(HeaderMetrics metrics);
+    const HeaderState& state() const { return state_; }
     void columnsReplaced();                                        // for a host that ends the gesture even if the new columns look the same
     int columnAt(double x) const;                                  // half-open
     int handleAt(double x) const;                                  // closed interval; kGroupColumn first

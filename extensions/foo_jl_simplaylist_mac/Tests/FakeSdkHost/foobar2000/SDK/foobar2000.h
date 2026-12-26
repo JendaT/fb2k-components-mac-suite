@@ -27,7 +27,9 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <strings.h>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -224,6 +226,16 @@ private:
     std::vector<bool> m_bits;
 };
 
+class bit_array_one : public bit_array {
+public:
+    explicit bit_array_one(t_size at) : m_at(at) {}
+    bool get(t_size n) const override { return n == m_at; }
+
+private:
+    t_size m_at;
+};
+
+inline int stringCompareCaseInsensitive(const char *a, const char *b) { return strcasecmp(a, b); }
 inline constexpr GUID guid_null = {};
 inline GUID GUID_from_text(const char *text) {
     unsigned a = 0, b = 0, c = 0, d[8] = {};
@@ -234,6 +246,11 @@ inline GUID GUID_from_text(const char *text) {
     for (size_t i = 0; i < 8; i++) guid.Data4[i] = (uint8_t)d[i];
     return guid;
 }
+// The same few bytes and a number, so that each is another one.
+inline GUID createGUID() {
+    static uint32_t made = 0;
+    return GUID{0x5150, 1, 1, {(uint8_t)++made, 0, 0, 0, 0, 0, 0, 1}};
+}
 inline string8 print_guid(const GUID &guid) {
     const uint8_t *d = guid.Data4;
     char text[40];
@@ -243,6 +260,7 @@ inline string8 print_guid(const GUID &guid) {
 }
 }  // namespace pfc
 using pfc::bit_array;
+using pfc::bit_array_bittable;
 
 namespace fake_host {
 
@@ -252,6 +270,9 @@ struct Track {
     double length = 0;
     std::map<std::string, std::string> texts;  // by pattern; one that isn't there gives "?"
 };
+
+// A suite's own text of a track, in the place of its texts.
+inline std::function<std::optional<std::string>(const Track &, const std::string &)> textOf;
 
 // The test's: one host call, by the SDK's name for it. It may block, throw and look at the thread it's on.
 void called(const char *what);
@@ -266,13 +287,15 @@ struct FB2K_console_formatter {
     ~FB2K_console_formatter() { fake_host::console(text.str()); }
     template <class T>
     FB2K_console_formatter &operator<<(const T &value) {
-        text << value;
+        if constexpr (std::is_base_of_v<pfc::string_base, T>) text << value.c_str();
+        else text << value;
         return *this;
     }
 };
 
 namespace console {
 inline void error(const char *line) { fake_host::console(line); }
+inline void info(const char *line) { fake_host::console(line); }
 }  // namespace console
 
 // --- Services others register ---
@@ -338,6 +361,10 @@ struct filesystem {
         out.set_string(found->second);
         return true;
     }
+    static bool g_get_native_path(const char *path, pfc::string_base &out, abort_callback &abort) {
+        abort.check();
+        return extract_native_path(path, out) || g_get_native_path(path, out);
+    }
 };
 }  // namespace foobar2000_io
 
@@ -362,6 +389,8 @@ struct titleformat_compiler {
         out = bad && !fallback ? titleformat_object::ptr()
                                : titleformat_object::ptr(std::make_shared<titleformat_object>(bad ? fallback : pattern));
     }
+    void compile_safe(titleformat_object::ptr &out, const char *pattern) { compile_safe_ex(out, pattern, "%filename%"); }
+    bool compile(titleformat_object::ptr &out, const char *pattern) { return compile_safe_ex(out, pattern, nullptr), out.is_valid(); }
 };
 
 struct playable_location {
@@ -382,6 +411,15 @@ struct file_info {
         return found == tags.end() ? 0 : found->second.size();
     }
     const char *meta_get(const char *name, t_size i) const { return tags.at(name).at(i).c_str(); }
+    t_size meta_get_count() const { return tags.size(); }
+    const char *meta_enum_name(t_size i) const { return std::next(tags.begin(), (ptrdiff_t)i)->first.c_str(); }
+    t_size meta_enum_value_count(t_size i) const { return std::next(tags.begin(), (ptrdiff_t)i)->second.size(); }
+    const char *meta_enum_value(t_size i, t_size v) const { return std::next(tags.begin(), (ptrdiff_t)i)->second.at(v).c_str(); }
+    void meta_add(const char *name, const char *value) { tags[name].push_back(value); }
+    template <class F>
+    void meta_remove_if(F which) {
+        std::erase_if(tags, [&](const auto &tag) { return which(tag.first.c_str()); });
+    }
 };
 struct metadb_info_container {
     using ptr = FakeServicePtr<metadb_info_container>;
@@ -413,6 +451,16 @@ public:
             metadb_info_container{{track.length, found == fake_host::tags.end() ? fake_host::Tags() : found->second}});
         return true;
     }
+    metadb_info_container::ptr get_full_info_ref(abort_callback &abort) const {
+        abort.check();
+        metadb_info_container::ptr info;
+        get_info_ref(info);
+        return info;
+    }
+    void format_title_from_external_info(const file_info &, titleformat_hook *, pfc::string_base &out, const titleformat_object::ptr &script,
+                                         titleformat_text_filter *) const {
+        out.set_string(textOf(script));
+    }
     void get_browse_info_ref(metadb_info_container::ptr &info, metadb_info_container::ptr &browse) const {
         get_info_ref(info);
         browse.release();
@@ -427,6 +475,9 @@ public:
         out.set_string(textOf(script));
     }
     std::string textOf(const titleformat_object::ptr &script) const {
+        if (fake_host::textOf) {
+            if (std::optional<std::string> given = fake_host::textOf(track, script->pattern)) return *given;
+        }
         const auto found = track.texts.find(script->pattern);
         return found == track.texts.end() ? "?" : found->second;
     }
@@ -544,10 +595,13 @@ struct State {
     std::vector<std::string> log;  // what changed something, in order
     std::map<std::string, std::string> config;  // texts by full key
     std::map<std::string, int64_t> numbers;
+    uint32_t made = 0;  // playlists ever created, each with an identity of its own
     bool playing = false, paused = false;
+    uint32_t subsongs = 1;  // how many tracks a file says it has inside
     std::string profile;  // a file:// URL, as the host's
     std::vector<std::string> imported;  // the last import's paths, in order
     std::shared_ptr<void> import;       // its notify
+    std::function<void()> changed;      // told of each change of a playlist, where foobar2000 tells its callbacks
 };
 // Main thread.
 inline State &state() {
@@ -575,7 +629,10 @@ struct playlist_manager {
     }
 
     static fake_host::Playlist &at(t_size i) { return fake_host::state().playlists.at(i); }
-    static void log(const std::string &what) { fake_host::state().log.push_back(what); }
+    static void log(const std::string &what) {
+        fake_host::state().log.push_back(what);
+        if (const auto changed = fake_host::state().changed) changed();
+    }
 
     t_size get_playlist_count() { return in("get_playlist_count").playlists.size(); }
     t_size get_active_playlist() { return in("get_active_playlist").active; }
@@ -632,6 +689,17 @@ struct playlist_manager {
         if (found == items.end()) return false;
         out = (t_size)(found - items.begin());
         return true;
+    }
+    void playlist_get_selected_items(t_size i, metadb_handle_list &out) {
+        in("playlist_get_selected_items");
+        out.remove_all();
+        for (t_size n = 0; n < at(i).items.size(); n++) {
+            if (at(i).selected[n]) out.add_item(at(i).items[n]);
+        }
+    }
+    void set_active_playlist(t_size i) {
+        in("set_active_playlist").active = i;
+        log("activate " + std::to_string(i));
     }
     void playlist_enum_items(t_size i, std::function<bool(t_size, const metadb_handle_ptr &, bool)> item, const bit_array &mask) {
         in("playlist_enum_items");
@@ -702,7 +770,7 @@ struct playlist_manager {
     t_size create_playlist(const char *name, t_size, t_size) {
         auto &all = in("create_playlist").playlists;
         fake_host::Playlist made;
-        made.guid = GUID{(uint32_t)all.size() + 1, 9, 9, {1, 2, 3, 4, 5, 6, 7, 8}};
+        made.guid = GUID{++fake_host::state().made, 9, 9, {1, 2, 3, 4, 5, 6, 7, 8}};
         made.name = name;
         all.push_back(std::move(made));
         log(std::string("create ") + name);
@@ -730,9 +798,10 @@ struct playlist_manager {
             left.push_back(at(i).items[n]);
             selected.push_back(at(i).selected[n]);
         }
-        log("remove " + std::to_string(at(i).items.size() - left.size()));
+        const size_t gone = at(i).items.size() - left.size();
         at(i).items = std::move(left);
         at(i).selected = std::move(selected);
+        log("remove " + std::to_string(gone));
         return true;
     }
     bool playlist_reorder_items(t_size i, const t_size *order, t_size count) {
@@ -1146,3 +1215,5 @@ struct library_callback_v2_dynamic {
 struct library_callback_v2_dynamic_impl_base : fake_host::Registration<library_callback_v2_dynamic> {
     library_callback_v2_dynamic_impl_base() : Registration(~0u) {}
 };
+
+#include "panel_services.h"

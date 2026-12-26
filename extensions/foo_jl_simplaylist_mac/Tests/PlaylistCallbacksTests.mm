@@ -7,14 +7,12 @@
 //  The host is Tests/FakeSdkHost; the panels and the other parts only write down that they were called.
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
-// TEST_DEPS: src/Integration/PlaylistCallbacks.mm src/Integration/HostServices.mm src/Integration/SdkPlaylistHost.mm
+// TEST_DEPS: src/Integration/PlaylistCallbacks.mm ../../core/simplaylist/fb2k/OpenPanels.cpp src/Integration/HostServices.mm src/Integration/SdkPlaylistHost.mm
 // TEST_DEPS: ../../core/simplaylist/fb2k/PanelCallbacks.cpp ../../core/simplaylist/fb2k/ProfileLayouts.cpp ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp ../../core/simplaylist/fb2k/TrackImport.cpp
 // TEST_FRAMEWORKS: AppKit
 
 #import "../src/Core/AlbumArtCache.h"
 #import "../src/Integration/PlaylistCallbacks.h"
-#import "../src/UI/SimPlaylistController+Binding.h"
-#import "../src/UI/SimPlaylistController.h"
 #include "../src/Core/ShutdownGate.h"
 #include "../src/Integration/BackgroundLayoutBuilder.h"
 #include "../src/Integration/LayoutCache.h"
@@ -29,6 +27,7 @@
 #include "fb2k/SdkServices.h"
 #include "simplaylist/PlaylistChangeFlush.h"
 #include "simplaylist/fb2k/TitleFormatHelper.h"
+#include "FakePanels.h"
 #import "TestHarness.h"
 
 #include <chrono>
@@ -43,7 +42,6 @@ void note(const std::string &line) { g_log.push_back(line); }
 Lines taken() { return std::exchange(g_log, {}); }
 bool g_quitting = false;
 bool g_saveFails = false;
-std::map<const void *, std::string> g_names;  // the panels'
 
 std::string nameOf(const PlaylistRef &ref) {
     for (const auto &list : fake_host::state().playlists) {
@@ -52,6 +50,7 @@ std::string nameOf(const PlaylistRef &ref) {
     return ref == PlaylistRef() ? "none" : "?";
 }
 std::string nameOf(const std::optional<PlaylistRef> &ref) { return ref ? nameOf(*ref) : "-"; }
+std::string nameOf(std::optional<size_t> track) { return track ? std::to_string(*track) : "-1"; }
 
 std::string shown(const PlaylistChanges &changes) {
     std::string out;
@@ -78,6 +77,39 @@ void expect(const Lines &want, const char *what, const char *file, int line) {
     for (const std::string &one : want) printf("    want %s\n", one.c_str());
 }
 #define EXPECT(what, ...) expect(Lines __VA_ARGS__, what, __FILE__, __LINE__)
+
+struct Panel final : FakePanel {
+    explicit Panel(std::string called) : name(std::move(called)) {}
+    void say(const std::string &what) const {
+        note(name + ": " + what);
+        if (name == "bad") throw std::runtime_error("broken");
+    }
+    void playlistSwitched() override { say("switched"); }
+    void playlistSetChanged() override { say("set changed"); }
+    void changesCame(const PlaylistChangesPtr &changes, const ChangedTracksPtr &tracks) override {
+        say("changes" + shown(*changes) + (tracks ? " with tracks" : ""));
+    }
+    void selectionChanged(const std::optional<PlaylistRef> &playlist, bool bound) override {
+        say("selection " + nameOf(playlist) + (bound ? " bound" : ""));
+    }
+    void focusChanged(std::optional<size_t> from, std::optional<size_t> to, const std::optional<PlaylistRef> &playlist,
+                      bool bound) override {
+        say("focus " + nameOf(from) + ">" + nameOf(to) + " " + nameOf(playlist) + (bound ? " bound" : ""));
+    }
+    void playlistRenamed(const PlaylistRef &playlist) override { say("renamed " + nameOf(playlist)); }
+    void newTrack() override { say("new track"); }
+    void playbackStopped() override { say("stopped"); }
+    void queueChanged() override { say("queue"); }
+    void saveForQuit() override {
+        say("store columns");
+        if (g_saveFails) throw 5;
+        say("store position");
+    }
+    void stopForQuit() override { note(name + ": stop"); }
+
+    std::string name;
+};
+using PanelPtr = std::shared_ptr<Panel>;
 
 }  // namespace
 
@@ -106,43 +138,10 @@ JL_END
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
+#pragma clang diagnostic ignored "-Wprotocol"
+#pragma clang diagnostic ignored "-Wobjc-protocol-property-synthesis"
 #pragma clang diagnostic ignored "-Wobjc-designated-initializers"
 #pragma clang diagnostic ignored "-Wobjc-protocol-method-implementation"
-@implementation SimPlaylistController
-- (void)say:(const std::string &)what {
-    const std::string name = g_names[(__bridge const void *)self];
-    note(name + ": " + what);
-    if (name == "bad") throw std::runtime_error("broken");
-}
-- (void)handlePlaylistSwitched { [self say:"switched"]; }
-- (void)handlePlaylistSetChanged { [self say:"set changed"]; }
-- (void)applyPlaylistChanges:(const std::shared_ptr<const simplaylist::PlaylistChanges> &)changes
-               changedTracks:(const simplaylist::ChangedTracksPtr &)changedTracks {
-    [self say:"changes" + shown(*changes) + (changedTracks ? " with tracks" : "")];
-}
-- (void)handleSelectionChangedInPlaylist:(const std::optional<simplaylist::PlaylistRef> &)ref bound:(BOOL)bound {
-    [self say:"selection " + nameOf(ref) + (bound ? " bound" : "")];
-}
-- (void)handleFocusChanged:(NSInteger)from
-                        to:(NSInteger)to
-                inPlaylist:(const std::optional<simplaylist::PlaylistRef> &)ref
-                     bound:(BOOL)bound {
-    [self say:"focus " + std::to_string((long)from) + ">" + std::to_string((long)to) + " " + nameOf(ref) + (bound ? " bound" : "")];
-}
-- (void)handlePlaybackNewTrack { [self say:"new track"]; }
-- (void)handlePlaybackStopped { [self say:"stopped"]; }
-- (void)handleQueueChanged { [self say:"queue"]; }
-- (void)storeColumnGestureForQuit { [self say:"store columns"]; }
-- (void)persistPositionForQuit {
-    if (g_saveFails) throw 5;
-    [self say:"store position"];
-}
-- (void)cancelGroupDetection { note(g_names[(__bridge const void *)self] + ": cancel detection"); }
-- (void)releaseTracksForQuit { note(g_names[(__bridge const void *)self] + ": release tracks"); }
-@end
-@implementation SimPlaylistController (Binding)
-- (void)handlePlaylistRenamed:(const simplaylist::PlaylistRef &)ref { [self say:"renamed " + nameOf(ref)]; }
-@end
 @implementation AlbumArtCache
 + (void)stopLoadsForHostShutdown { note("stop art"); }
 + (void)tracksDidChange:(metadb_handle_list_cref)tracks { note("art of " + std::to_string(tracks.get_count())); }
@@ -212,11 +211,8 @@ void pump() {
     }
 }
 
-SimPlaylistController *makePanel(const std::string &name) {
-    SimPlaylistController *panel = [SimPlaylistController alloc];
-    g_names[(__bridge const void *)panel] = name;
-    return panel;
-}
+PanelPtr makePanel(const std::string &name) { return std::make_shared<Panel>(name); }
+void watch(const PanelPtr &panel, const std::optional<PlaylistRef> &ref) { panelCallbacks().watch(panel.get(), ref); }
 
 void addPlaylist(const std::string &name, size_t tracks) {
     auto &all = fake_host::state().playlists;
@@ -344,7 +340,7 @@ void testNoPanels() {
     EXPECT("only what outlives the panels", {"browser asked", "art of 2", "status asked", "builder waits", "builder waits"});
 }
 
-void testNotes(SimPlaylistController *) {
+void testNotes() {
     g_context = "notes";
     // Before the store no playlist is marked.
     profileLayouts().store();
@@ -396,8 +392,8 @@ void testNotes(SimPlaylistController *) {
 
 void testFlushFirst() {
     g_context = "the notes first";
-    SimPlaylistController *bad = makePanel("bad");
-    manager().registerController(bad);
+    const PanelPtr bad = makePanel("bad");
+    openPanels().add(bad);
     auto run = [](const char *what, const std::function<void()> &event, const std::string &handler, const Lines &aside = {}) {
         fake_host::tell<Single>(Single::flag_on_items_modified, [](Single &c) { c.on_items_modified(mask(10, {1})); });
         const size_t before = g_log.size();
@@ -447,16 +443,16 @@ void testFlushFirst() {
     CHECK_EQ(taken().size(), 3, "for each panel");
     pump();
     EXPECT("the hop then finds nothing", {});
-    manager().unregisterController(bad);
+    openPanels().remove(bad.get());
 }
 
-void testBound(SimPlaylistController *one) {
+void testBound(const PanelPtr &one) {
     g_context = "bound";
-    SimPlaylistController *other = makePanel("other");
+    const PanelPtr other = makePanel("other");
     const PlaylistRef a = refAt(0), b = refAt(1), c = refAt(2);
-    manager().setWatched(one, b);
-    manager().setWatched(other, b);
-    manager().setWatched(other, b);
+    watch(one, b);
+    watch(other, b);
+    watch(other, b);
     CHECK_EQ(fake_host::callbacks<Every>.size(), 2, "one callback for both");
     CHECK_EQ(fake_host::callbacks<Every>[1].flags,
              Every::flag_on_items_added | Every::flag_on_items_reordered | Every::flag_on_items_removed | Every::flag_on_items_modified |
@@ -464,11 +460,11 @@ void testBound(SimPlaylistController *one) {
                  Every::flag_on_playlist_renamed,
              "what it asks for");
     CHECK(manager().isWatched(b) && !manager().isWatched(a), "which is watched");
-    manager().setWatched(one, c);
+    watch(one, c);
     CHECK(manager().isWatched(b) && manager().isWatched(c), "one of two went on");
-    manager().setWatched(other, std::nullopt);
+    watch(other, std::nullopt);
     CHECK(!manager().isWatched(b), "and the other stopped");
-    manager().setWatched(one, b);
+    watch(one, b);
     CHECK(manager().isWatched(b) && !manager().isWatched(c), "back");
     taken();
 
@@ -515,30 +511,26 @@ void testBound(SimPlaylistController *one) {
     pump();
     EXPECT("a new name, active or not", {"one: renamed B", "one: renamed B"});
 
-    manager().setWatched(one, std::nullopt);
+    watch(one, std::nullopt);
     CHECK_EQ(fake_host::callbacks<Every>.size(), 1, "none once nobody shows one");
-    manager().registerController(other);
-    manager().setWatched(other, b);
-    manager().unregisterController(other);
-    CHECK(!manager().isWatched(b) && fake_host::callbacks<Every>.size() == 1, "a panel's watch goes with it");
 }
 
-void testRegistry(SimPlaylistController *one) {
+void testRegistry(const PanelPtr &one) {
     g_context = "registry";
-    CHECK(SimPlaylistCallbackManager_controllers().count == 1 && SimPlaylistCallbackManager_controllers()[0] == one, "who is there");
-    SimPlaylistController *late = makePanel("late");
-    SimPlaylistCallbackManager_registerController(late);
-    SimPlaylistCallbackManager_registerController(late);
-    CHECK_EQ(SimPlaylistCallbackManager_controllers().count, 2, "each once");
+    CHECK(openPanels().alive() == std::vector<std::shared_ptr<OpenPanel>>{one}, "who is there");
+    const PanelPtr late = makePanel("late");
+    openPanels().add(late);
+    openPanels().add(late);
+    CHECK_EQ(openPanels().alive().size(), 2, "each once");
     tellSelection(0);
-    SimPlaylistCallbackManager_unregisterController(late);
+    openPanels().remove(late.get());
     pump();
     EXPECT("who has gone by the hop hears nothing", {"one: selection -"});
 }
 
-void testQuit(SimPlaylistController *one) {
+void testQuit(const PanelPtr &one) {
     g_context = "quit";
-    manager().setWatched(one, refAt(1));
+    watch(one, refAt(1));
     tellSelection(0);
     tellModified(0, mask(10, {0}), false);
     tellTags(tracksOf(0, 0, 1), true);
@@ -562,7 +554,7 @@ void testQuit(SimPlaylistController *one) {
     CHECK(std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(990), "it is waited for, for a second");
     EXPECT("the parts in turn", {
         "stop router", "stop kinds", "stop sorts", "stop search", "stop welcome", "stop status", "stop art", "stop builder",
-        "one: store columns", "console: [SimPlaylist] Save on shutdown failed", "one: cancel detection", "one: release tracks",
+        "one: store columns", "console: [SimPlaylist] Save on shutdown failed", "one: stop",
         "layouts", "stop playing guard with 1+2+1", "stop library sort with 1+1+1", "stop finder open with 1+1+1",
         "console: [SimPlaylist] 1 background task(s) still running at quit"});
     place.reset();
@@ -570,7 +562,7 @@ void testQuit(SimPlaylistController *one) {
               fake_host::callbacks<metadb_io_callback_dynamic>.empty(), "no callback is left");
     CHECK(!manager().changesPending() && fake_host::tracksAlive == alive && script.expired(), "nothing is kept");
     CHECK(!manager().isWatched(refAt(1)), "nothing is watched");
-    manager().setWatched(one, refAt(1));
+    watch(one, refAt(1));
     CHECK(!manager().isWatched(refAt(1)) && fake_host::callbacks<Every>.empty(), "nor from here on");
     manager().onSelectionChanged();
     pump();
@@ -578,25 +570,25 @@ void testQuit(SimPlaylistController *one) {
 
     // A save that says why, and one that works.
     @autoreleasepool {
-        manager().registerController(makePanel("gone"));
+        openPanels().add(makePanel("gone"));
     }
     g_saveFails = false;
     manager().onShutdown();
-    EXPECT("a panel's quit", {"one: store columns", "one: store position", "one: cancel detection", "one: release tracks"});
-    g_names[(__bridge const void *)one] = "bad";
+    EXPECT("a panel's quit", {"one: store columns", "one: store position", "one: stop"});
+    one->name = "bad";
     manager().onShutdown();
-    EXPECT("a reason", {"bad: store columns", "console: [SimPlaylist] Save on shutdown failed: broken", "bad: cancel detection",
-                        "bad: release tracks"});
+    EXPECT("a reason", {"bad: store columns", "console: [SimPlaylist] Save on shutdown failed: broken", "bad: stop"});
 }
 
 }  // namespace
 
 // A panel may be let go of only while exit() runs. Registered before the program's own statics are made, so it runs after
-// what exit() destroys of them; a destroyed mutex throws.
+// what exit() destroys of them: the panels' list must still be there.
 __attribute__((constructor)) static void registerLast() {
     atexit([] {
         try {
-            SimPlaylistCallbackManager_unregisterController(nil);
+            openPanels().remove(nullptr);
+            (void)openPanels().any();
         } catch (const std::exception &e) {
             printf("FAIL the panels' list is gone at exit: %s\n", e.what());
             fflush(stdout);
@@ -614,9 +606,9 @@ int main() {
         fake_host::state().profile = "file:///nowhere";
         testStart();
         testNoPanels();
-        SimPlaylistController *one = makePanel("one");
-        manager().registerController(one);
-        testNotes(one);
+        const PanelPtr one = makePanel("one");
+        openPanels().add(one);
+        testNotes();
         testFlushFirst();
         testBound(one);
         testRegistry(one);

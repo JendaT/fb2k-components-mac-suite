@@ -8,7 +8,7 @@
 #import "SearchPageShortcut.h"
 
 #import "PlaylistCallbacks.h"
-#import "../UI/SimPlaylistController.h"
+#import "../UI/SimPlaylistPanels.h"
 #import "../UI/SimPlaylistMenuSearch.h"
 #include "../../../../shared/jl_search_page.h"
 
@@ -69,8 +69,8 @@ void runBackStep(NSWindow *window, bool pageRequested) {
 
 bool searchPageShortcutOwns(NSWindow *window) {
     if (!window) return false;
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
-        if (controller.isViewLoaded && controller.view.window == window) return true;
+    for (SimPlaylistPanelViewController *panel in SimPlaylistPanelsNow()) {
+        if (panel.isViewLoaded && panel.view.window == window) return true;
     }
     for (id<SimPlaylistSearchFieldOwner> owner in searchFieldOwners().allObjects) {
         if ([owner searchFieldOwnerView].window == window) return true;

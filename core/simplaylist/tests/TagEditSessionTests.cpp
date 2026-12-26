@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  Which text a press may edit and where its field goes. The wait is LinkSessionTests.cpp's, the Mac's field
-//  Tests/SimPlaylistViewEditTests.mm's.
+//  Tests/SimPlaylistPanelInputTests.mm's.
 //
 
 #include "FakeListView.h"

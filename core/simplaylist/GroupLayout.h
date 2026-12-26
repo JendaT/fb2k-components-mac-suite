@@ -63,7 +63,7 @@ DisplayPolicy displayPolicy(const SimPlaylistSettings &settings);
 
 // Immutable once shared. Nothing here depends on a DisplayPolicy: the subgroup arrays hold
 // single subgroups too, whatever hideSingle says. A full layout meets the
-// model's preconditions (PlaylistLayoutModel.h), and for one that isn't, deriveDisplayLayout makes up
+// model's preconditions (LayoutModel.h), and for one that isn't, deriveDisplayLayout makes up
 // what the rows need.
 struct GroupLayout {
     size_t itemCount = 0;

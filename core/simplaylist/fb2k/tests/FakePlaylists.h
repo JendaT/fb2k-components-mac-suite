@@ -11,6 +11,8 @@
 #include "fb2k/tests/FakeHost.h"
 
 #include <algorithm>
+#include <functional>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -20,7 +22,7 @@ namespace {
 
 [[noreturn]] void unasked() { throw std::logic_error("the fake host has no answer for this"); }
 
-struct FakeTrack : metadb_handle {
+struct FakeTrack : metadb_handle_v2 {   // the SDK takes a track of foobar2000's for one without asking
     inline static int alive = 0;
     const playable_location_impl location;
 
@@ -48,6 +50,9 @@ struct FakeTrack : metadb_handle {
     void get_browse_info_ref(metadb_info_container::ptr&, metadb_info_container::ptr&) const override { unasked(); }
     metadb_info_container::ptr get_info_ref() const override { unasked(); }
     metadb_info_container::ptr get_async_info_ref() const override { unasked(); }
+    rec_t query_v2() const override { unasked(); }
+    t_filestats2 get_stats2() const override { unasked(); }
+    void formatTitle_v2(const rec_t&, titleformat_hook*, pfc::string_base&, const service_ptr_t<titleformat_object>&, titleformat_text_filter*) override { unasked(); }
 };
 inline metadb_handle_ptr trackAt(const std::string &path) { return new service_impl_t<FakeTrack>(path.c_str()); }
 
@@ -61,18 +66,26 @@ struct FakePlaylists : playlist_manager_v5 {
     struct List {
         GUID guid{};
         std::vector<metadb_handle_ptr> items;
+        std::vector<size_t> selected;
     };
     inline static std::vector<List> lists;
     inline static size_t active = 0;
     inline static std::vector<Heard<playlist_callback>> every;
     inline static std::vector<Heard<playlist_callback_single>> single;
+    // Asked for only where a test sets them.
+    inline static std::optional<std::vector<t_playback_queue_item>> queue;
+    inline static std::function<std::string(size_t list, size_t item, const titleformat_object *script)> formatted;
+    inline static std::optional<std::pair<size_t, size_t>> playing;  // its playlist and its place; SIZE_MAX: none plays
+    inline static std::vector<std::string> *changes = nullptr;       // the focus and the selections set, in words
 
     t_size get_playlist_count() override { return lists.size(); }
     t_size get_active_playlist() override { return active; }
     t_size playlist_get_item_count(t_size list) override { return list < lists.size() ? lists[list].items.size() : 0; }
     void playlist_enum_items(t_size list, enum_items_callback &item, const bit_array &mask) override {
         for (size_t i = 0; i < playlist_get_item_count(list); i++) {
-            if (mask.get(i) && !item.on_item(i, lists[list].items[i], false)) return;
+            const std::vector<size_t> &selected = lists[list].selected;
+            const bool on = std::find(selected.begin(), selected.end(), i) != selected.end();
+            if (mask.get(i) && !item.on_item(i, lists[list].items[i], on)) return;
         }
     }
     GUID playlist_get_guid(size_t list) override { return lists.at(list).guid; }
@@ -89,7 +102,10 @@ struct FakePlaylists : playlist_manager_v5 {
         std::erase_if(single, [&](const auto &one) { return one.callback == callback; });
     }
 
-    void set_active_playlist(t_size) override { unasked(); }
+    void set_active_playlist(t_size list) override {
+        if (!changes) unasked();
+        changes->push_back("activate " + std::to_string(list));
+    }
     t_size get_playing_playlist() override { unasked(); }
     void set_playing_playlist(t_size) override { unasked(); }
     bool remove_playlists(const bit_array&) override { unasked(); }
@@ -98,10 +114,18 @@ struct FakePlaylists : playlist_manager_v5 {
     t_size playlist_get_focus_item(t_size) override { unasked(); }
     bool playlist_get_name(t_size, pfc::string_base&) override { unasked(); }
     bool playlist_reorder_items(t_size, const t_size*, t_size) override { unasked(); }
-    void playlist_set_selection(t_size, const bit_array&, const bit_array&) override { unasked(); }
+    void playlist_set_selection(t_size list, const bit_array &affected, const bit_array &on) override {
+        if (!changes) unasked();
+        std::string said = "select";
+        for (size_t i = 0; i < playlist_get_item_count(list); i++) said += !affected.get(i) ? " ." : on.get(i) ? " 1" : " 0";
+        changes->push_back(said);
+    }
     bool playlist_remove_items(t_size, const bit_array&) override { unasked(); }
     bool playlist_replace_item(t_size, t_size, const metadb_handle_ptr&) override { unasked(); }
-    void playlist_set_focus_item(t_size, t_size) override { unasked(); }
+    void playlist_set_focus_item(t_size list, t_size item) override {
+        if (!changes) unasked();
+        changes->push_back("focus " + std::to_string(list) + ":" + std::to_string(item));
+    }
     t_size playlist_insert_items(t_size, t_size, const pfc::list_base_const_t<metadb_handle_ptr>&, const bit_array&) override { unasked(); }
     void playlist_ensure_visible(t_size, t_size) override { unasked(); }
     bool playlist_rename(t_size, const char*, t_size) override { unasked(); }
@@ -110,8 +134,16 @@ struct FakePlaylists : playlist_manager_v5 {
     bool playlist_redo_restore(t_size) override { unasked(); }
     bool playlist_is_undo_available(t_size) override { unasked(); }
     bool playlist_is_redo_available(t_size) override { unasked(); }
-    void playlist_item_format_title(t_size, t_size, titleformat_hook*, pfc::string_base&, const service_ptr_t<titleformat_object>&, titleformat_text_filter*, playback_control::t_display_level) override { unasked(); }
-    bool get_playing_item_location(t_size*, t_size*) override { unasked(); }
+    void playlist_item_format_title(t_size list, t_size item, titleformat_hook*, pfc::string_base &out, const service_ptr_t<titleformat_object> &script, titleformat_text_filter*, playback_control::t_display_level) override {
+        if (!formatted) unasked();
+        out = formatted(list, item, script.get_ptr()).c_str();
+    }
+    bool get_playing_item_location(t_size *list, t_size *item) override {
+        if (!playing) unasked();
+        *list = playing->first;
+        *item = playing->second;
+        return *list != SIZE_MAX;
+    }
     bool playlist_sort_by_format(t_size, const char*, bool) override { unasked(); }
     void on_files_deleted_sorted(const pfc::list_base_const_t<const char*>&) override { unasked(); }
     void on_files_moved_sorted(const pfc::list_base_const_t<const char*>&, const pfc::list_base_const_t<const char*>&) override { unasked(); }
@@ -129,8 +161,15 @@ struct FakePlaylists : playlist_manager_v5 {
     void queue_remove_mask(bit_array const&) override { unasked(); }
     void queue_add_item_playlist(t_size, t_size) override { unasked(); }
     void queue_add_item(metadb_handle_ptr) override { unasked(); }
-    t_size queue_get_count() override { unasked(); }
-    void queue_get_contents(pfc::list_base_t<t_playback_queue_item>&) override { unasked(); }
+    t_size queue_get_count() override {
+        if (!queue) unasked();
+        return queue->size();
+    }
+    void queue_get_contents(pfc::list_base_t<t_playback_queue_item> &out) override {
+        if (!queue) unasked();
+        out.remove_all();
+        for (const t_playback_queue_item &item : *queue) out.add_item(item);
+    }
     t_size queue_find_index(t_playback_queue_item const&) override { unasked(); }
     void modify_callback(playlist_callback*, unsigned) override { unasked(); }
     void modify_callback(playlist_callback_single*, unsigned) override { unasked(); }
@@ -155,6 +194,12 @@ struct FakePlaylists : playlist_manager_v5 {
 
 struct FakeMetadbIo : metadb_io_v3 {
     inline static std::vector<metadb_io_callback_dynamic *> heard;
+    struct Reload {
+        size_t tracks;
+        bool quietly;  // whatever is known of them, in the background
+        completion_notify_ptr done;
+    };
+    inline static std::vector<Reload> reloads;
 
     void register_callback(metadb_io_callback_dynamic *callback) override { heard.push_back(callback); }
     void unregister_callback(metadb_io_callback_dynamic *callback) override { std::erase(heard, callback); }
@@ -172,7 +217,9 @@ struct FakeMetadbIo : metadb_io_v3 {
     void hint_reader(service_ptr_t<input_info_reader>, const char*, abort_callback&) override { unasked(); }
     void path_to_handles_simple(const char*, metadb_handle_list_ref) override { unasked(); }
     void dispatch_refresh(metadb_handle_list_cref) override { unasked(); }
-    void load_info_async(metadb_handle_list_cref, t_load_info_type, fb2k::hwnd_t, t_uint32, completion_notify_ptr) override { unasked(); }
+    void load_info_async(metadb_handle_list_cref tracks, t_load_info_type type, fb2k::hwnd_t, t_uint32 flags, completion_notify_ptr done) override {
+        reloads.push_back({tracks.get_count(), type == load_info_force && flags == (op_flag_background | op_flag_delay_ui), done});
+    }
     void update_info_async(metadb_handle_list_cref, service_ptr_t<file_info_filter>, fb2k::hwnd_t, t_uint32, completion_notify_ptr) override { unasked(); }
     void rewrite_info_async(metadb_handle_list_cref, fb2k::hwnd_t, t_uint32, completion_notify_ptr) override { unasked(); }
     void remove_info_async(metadb_handle_list_cref, fb2k::hwnd_t, t_uint32, completion_notify_ptr) override { unasked(); }

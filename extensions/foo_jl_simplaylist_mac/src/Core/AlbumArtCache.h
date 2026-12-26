@@ -4,7 +4,7 @@
 //
 //  Album art, from a local store where it can be, and held in memory for the whole process.
 //
-//  Panels say what they want: what's in view and what's near it, with -setWantedVisible:overscan:forPanel:.
+//  Panels say what they want: what's in view and what's near it, through coverSource(), below.
 //  A draw only looks up. A serial lane reads wanted keys from the store, and nothing on the way to the screen
 //  touches the network then. Only what the store hasn't got goes to the workers, in view first, up to eight at
 //  once, a key near the view only while fewer than four of them are for keys no panel has in view
@@ -27,15 +27,8 @@
 
 #import <Cocoa/Cocoa.h>
 #include <cstdint>
-#include <string>
-#include <vector>
 #import "../fb2k_sdk.h"
-#include "simplaylist/ArtRequestQueue.h"
-#include "simplaylist/ArtSize.h"
 #include "CoreNames.h"
-
-// A panel's wish: a key and the track to load it for.
-using ArtWant = simplaylist::art::ArtRequestQueue<metadb_handle_ptr>::Want;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -54,50 +47,9 @@ NS_ASSUME_NONNULL_BEGIN
 // nothing. A change of over 2,000 tracks is left to the next launch's recheck. The work is on the lane.
 + (void)tracksDidChange:(metadb_handle_list_cref)tracks;
 
-// A number for a panel to ask under. It keeps its place among the panels from its first ask.
-- (uint64_t)newPanel;
-
-// Replaces what this panel wants, each list in the order it wants them. Nothing that's in memory and
-// up to date, or known to have no image, belongs here. A load that's running and that no panel wants now
-// runs to its end, as what it finds is kept, and holds its slot until then, counted as background: overscan waits while
-// four such loads run, and all eight can be such loads.
-// What's wanted goes to the store's lane at once.
-- (void)setWantedVisible:(std::vector<ArtWant>)visible
-                overscan:(std::vector<ArtWant>)overscan
-                forPanel:(uint64_t)panel;
-
-// The panel is closing, so its keys go. Other panels' are as they were. Any thread: a panel's last
-// release needn't be on main.
-+ (void)removePanel:(uint64_t)panel;
-
-// Whether it's on this panel's lists: waiting for its load, or in one.
-- (BOOL)isKey:(const std::string &)key wantedByPanel:(uint64_t)panel;
-
 // Whether a key in view of any panel still waits for its answer: reading, queued or running. Overscan isn't asked.
 // For the background builder's start (N1).
 - (BOOL)isWaitingForArtInView;
-
-// The cover at exactly this size, or nil. Counts as a use, for which to evict first.
-- (nullable NSImage *)cachedImageForKey:(const std::string &)key;
-
-// Whether what's held at this key is from before a recheck found other bytes. It's still what to draw
-// until the new one lands, but it needs asking for like a key that isn't held.
-- (BOOL)isKeyOutOfDate:(const std::string &)key;
-
-// The cover at another size, for a panel to scale until its own comes, or nil. Counts as a use.
-- (nullable NSImage *)standInImageForCover:(const std::string &)cover pixels:(int)pixels;
-
-// Check if there's no image to draw for this cover: a load found none and the track was
-// there, or the load said nothing either way and the next try isn't due yet.
-- (BOOL)hasNoImageForCover:(const std::string &)cover;
-
-// Of those, the ones a load found none for, with nothing to wait for. One waiting for its next try can still be
-// held at another size: a fetch that failed says nothing about what was found before.
-- (BOOL)hasConfirmedNoArtForCover:(const std::string &)cover;
-
-// Moves on when what's known about missing art is forgotten or the cache is cleared. What a panel
-// worked out from before that needs working out again.
-@property (nonatomic, readonly) uint64_t generation;
 
 // Clear all images in memory, and everything that's on its way.
 - (void)clearCache;
@@ -146,3 +98,14 @@ NS_ASSUME_NONNULL_BEGIN
 #endif
 
 NS_ASSUME_NONNULL_END
+
+namespace jl::simplaylist::art {
+class ArtCacheEngine;
+class CoverSource;
+}
+namespace simplaylist {
+// The shared cache's, made with it.
+JL_HIDDEN jl::simplaylist::art::ArtCacheEngine &artCacheEngine();
+// The same, for what a panel asks and draws (PanelCovers.h).
+JL_HIDDEN jl::simplaylist::art::CoverSource &coverSource();
+}

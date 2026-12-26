@@ -166,10 +166,12 @@ Each one is moved as it is, with a test that records it where the last column na
 | Intake | `LaneRuns::proposeAfterAssignOrEnd` | When the assign succeeded but its propose can't start, the status bar says "Assign failed: propose not started" | session "assign, then propose" |
 | Intake | `ExecuteActions`, `recheckPlaceable` | An album that left the view while the Execute question was open is still handed to `execute`; only the CLI checks it again | session "execute is checked" |
 | Intake | `AfterExecute::removeCopies` | If another run holds the lane when a run's swap ends, the chosen delete is refused for good ("local copy kept") instead of waiting | session "swap and delete after runs" |
+| SimPlaylist | tag field in the list | An edit left in the same turn as the panel hides or closes isn't saved | `a_field_left_as_the_panel_hides_saves_nothing`, for hiding |
+| SimPlaylist | the panel's autoresizing before core's controller | Shrunk to 24 pt and enlarged again, the list was 4 pt too tall. Gone with the new panel | not recorded |
 
 # Corrected: what exit() destroys, and what was kept past the quit
 
-Found by clang's `-Wexit-time-destructors` over all components and by reading. These were corrected on this branch, the only defects that were besides those named so above. None was tried with a real quit of foobar2000.
+Found by clang's `-Wexit-time-destructors` over all components and by reading. All of these are corrected on this branch. None was tried with a real quit of foobar2000.
 
 | Component | Where | What happened | Recorded by |
 |---|---|---|---|
@@ -182,6 +184,7 @@ Found by clang's `-Wexit-time-destructors` over all components and by reading. T
 | SimPlaylist | `TitleFormatHelper`, `LocalSource` | Compiled patterns were kept past the quit | `PlaylistCallbacksTests`, `LocalSourceTests` |
 | SimPlaylist | File Info | The selected, playing and shown tracks were kept past the quit | `FileInfoTracksTests` |
 | SimPlaylist | `SearchHost` | Other components' services and the rows' tracks were kept past the quit | `SearchHostTests`, `SourceHostTests` |
-| SimPlaylist | `g_controllersMutex` | A panel let go of during `exit()` would lock a destroyed mutex | `PlaylistCallbacksTests` |
+| SimPlaylist | list of open panels, now `openPanels()` | A panel let go of during `exit()` would lock a destroyed mutex | `PlaylistCallbacksTests` |
+| SimPlaylist | `RowDecorators`, `TrackLinks` | The decorated and the menu's tracks, and two compiled patterns, were kept past the quit | `RowDecoratorsTests`, the patterns by reading |
 | Biography | `ArtistWatch` | The playing and selected tracks were kept past the quit | `PanelTests` |
 | Album Art | `ArtPanels` | A panel let go of during `exit()` would lock a destroyed mutex | reading |

@@ -24,7 +24,7 @@ UNEXPORTED_CORE = "-Wl,-unexported_symbol,__Z*N2jl*"
 # An #if around the whole file isn't enough to keep a normal build unchanged: the
 # prefix header alone gives a translation unit a static initializer from the SDK.
 # Space-separated, as EXCLUDED_SOURCE_FILE_NAMES takes it.
-PROBE_ONLY_SOURCES = "OpenPathProbe.mm SimPlaylistController+Probe.mm SearchProbeFake.mm"
+PROBE_ONLY_SOURCES = "OpenPathProbe.mm PanelProbe.mm SearchProbeFake.mm"
 
 # Version from shared/version.h (single source of truth)
 COMPONENT_VERSION = Fb2kVersions.get("simplaylist")
@@ -180,7 +180,7 @@ PBXPROJ
       'text'
     end
 
-    # Quoted when it has a character a bare plist string can't hold (the + in SimPlaylistController+Probe.mm).
+    # Quoted when it has a character a bare plist string can't hold (the + in PanelProbe.mm).
     path_value = file =~ /[^A-Za-z0-9_.]/ ? "\"#{file}\"" : file
     pbxproj_content += "\t\t#{file_ref_uuids[file]} /* #{file} */ = {isa = PBXFileReference; lastKnownFileType = #{file_type}; path = #{path_value}; sourceTree = \"<group>\"; };\n"
   end

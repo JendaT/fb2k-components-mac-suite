@@ -104,6 +104,12 @@ jl::TextMeasurer &measurer() {
 
 @end
 
+static NSArray<SimPlaylistStatusRow *> *rowsOf(std::vector<ListRow> listRows) {
+    NSMutableArray<SimPlaylistStatusRow *> *rows = [NSMutableArray array];
+    for (ListRow &row : listRows) [rows addObject:[[SimPlaylistStatusRow alloc] initWithRow:std::move(row)]];
+    return [rows copy];
+}
+
 #pragma mark - A row's cell
 
 // Drawn by itself, from its row, with the colours resolved at each draw so a change of appearance follows. Flipped.
@@ -171,7 +177,7 @@ jl::TextMeasurer &measurer() {
 - (instancetype)init {
     self = [super init];
     if (self) {
-        _rows = [self rowsFor:{}];
+        _rows = rowsOf(simplaylist::status::listRows({}, {}));
         [self makeContent];
     }
     return self;
@@ -232,17 +238,13 @@ jl::TextMeasurer &measurer() {
 }
 
 - (void)setItems:(const std::vector<Item> &)items {
-    _rows = [self rowsFor:items];
-    [_tableView reloadData];
-    [self applyContentSize];
+    [self setListRows:simplaylist::status::listRows(items, [&](int64_t ms) { return jl::str([self clockText:ms]); })];
 }
 
-- (NSArray<SimPlaylistStatusRow *> *)rowsFor:(const std::vector<Item> &)items {
-    NSMutableArray<SimPlaylistStatusRow *> *rows = [NSMutableArray array];
-    for (ListRow &row : simplaylist::status::listRows(items, [&](int64_t ms) { return jl::str([self clockText:ms]); })) {
-        [rows addObject:[[SimPlaylistStatusRow alloc] initWithRow:std::move(row)]];
-    }
-    return [rows copy];
+- (void)setListRows:(std::vector<ListRow>)listRows {
+    _rows = rowsOf(std::move(listRows));
+    [_tableView reloadData];
+    [self applyContentSize];
 }
 
 - (void)applyContentSize {

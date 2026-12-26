@@ -138,6 +138,8 @@ private:
 // Where the view's top goes, for a row or a tile in any display style.
 double clampedTop(double top, double contentHeight, double viewHeight);
 double centringTop(const Rect &item, double viewHeight);
-std::optional<double> revealingTop(const Rect &item, const Rect &visible);  // nothing if all of it is in view already
+// Nothing if all of it is in view already. The first goes no further than it takes, the second to the middle.
+std::optional<double> nearestTop(const Rect &item, const Rect &visible);
+std::optional<double> revealingTop(const Rect &item, const Rect &visible);
 
 JL_COMPONENT_END

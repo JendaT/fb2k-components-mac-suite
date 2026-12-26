@@ -11,14 +11,13 @@
 //  runner counts this suite as one program.
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
-// TEST_DEPS: src/Integration/BackgroundLayoutBuilder.mm src/Integration/GroupDetectionService.mm src/Integration/HostServices.mm src/Integration/LayoutCache.mm src/Integration/SdkPlaylistHost.mm
+// TEST_DEPS: src/Integration/BackgroundLayoutBuilder.mm src/Integration/GroupDetectionService.mm src/Integration/HostServices.mm src/Integration/LayoutCache.mm src/Integration/SdkPlaylistHost.mm ../../core/simplaylist/fb2k/OpenPanels.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/BackgroundBuildHost.cpp ../../core/simplaylist/fb2k/LayoutDetection.cpp ../../core/simplaylist/fb2k/ProfileLayouts.cpp ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp ../../core/simplaylist/fb2k/TrackImport.cpp
 // TEST_FRAMEWORKS: AppKit
 
 #import "../src/Core/AlbumArtCache.h"
 #import "../src/Core/ImportURLString.h"
 #import "../src/Integration/PlaylistCallbacks.h"
-#import "../src/UI/SimPlaylistController.h"
 #include "../src/Core/BackgroundBuildClock.h"
 #include "../src/Core/ShutdownGate.h"
 #include "../src/Integration/BackgroundLayoutBuilder.h"
@@ -31,6 +30,7 @@
 #include "simplaylist/PlaylistDelta.h"
 #include "simplaylist/SchemaRunner.h"
 #include "simplaylist/tests/FixtureFile.h"
+#include "FakePanels.h"
 #import "TestHarness.h"
 
 #include <chrono>
@@ -118,11 +118,9 @@ bool SimPlaylistCallbackManager::isWatched(const PlaylistRef &) const { return f
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
+#pragma clang diagnostic ignored "-Wprotocol"
+#pragma clang diagnostic ignored "-Wobjc-protocol-property-synthesis"
 #pragma clang diagnostic ignored "-Wobjc-designated-initializers"
-@implementation SimPlaylistController
-- (simplaylist::GroupSpec)backgroundBuildSpec { return g_panelSpec; }
-- (BOOL)isIdleForBackgroundBuild { return YES; }
-@end
 @implementation AlbumArtCache
 + (instancetype)sharedCache { return nil; }
 - (BOOL)isWaitingForArtInView { return NO; }
@@ -130,9 +128,19 @@ bool SimPlaylistCallbackManager::isWatched(const PlaylistRef &) const { return f
 @end
 #pragma clang diagnostic pop
 
-NSArray<SimPlaylistController *> *SimPlaylistCallbackManager_controllers() {
-    static NSArray *panels = @[[SimPlaylistController alloc]];
-    return panels;
+namespace {
+struct Panel final : FakePanel {
+    GroupSpec buildSpec() const override { return g_panelSpec; }
+};
+}  // namespace
+OpenPanels &simplaylist::openPanels() {
+    static const auto panel = std::make_shared<Panel>();
+    static auto *const panels = [] {
+        auto *made = new OpenPanels([] { return std::optional<PlaylistRef>(); });
+        made->add(panel);
+        return made;
+    }();
+    return *panels;
 }
 
 namespace {

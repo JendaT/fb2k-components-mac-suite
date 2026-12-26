@@ -10,7 +10,7 @@
 #pragma once
 
 #import "../src/Core/ColumnDefinition.h"
-#import "../src/Core/ColumnFitter.h"
+#import "ColumnFitter.h"
 #import "../src/Core/ColumnMigration.h"
 
 #include "Bridge.h"

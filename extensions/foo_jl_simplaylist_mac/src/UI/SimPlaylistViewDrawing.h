@@ -10,13 +10,18 @@
 #import <Cocoa/Cocoa.h>
 #import "../../../../shared/UIStyles.h"
 #include "Bridge.h"
+#import "../Core/ArtWashImage.h"
+#include "simplaylist/GridPaintRules.h"
 #include "simplaylist/HeadingText.h"
 #include "simplaylist/ListPaintRules.h"
 #include "../Core/CoreNames.h"
 
 #include <CoreText/CoreText.h>
+#include <array>
 #include <cstdint>
 #include <vector>
+
+NS_ASSUME_NONNULL_BEGIN
 
 namespace simplaylist::drawing {
 
@@ -26,7 +31,7 @@ inline NSColor *markColor(MarkColour colour) {
         case MarkColour::Find: return NSColor.findHighlightColor;
         case MarkColour::Drop: return fb2k_ui::dropIndicatorColor();
     }
-    return nil;
+    return NSColor.systemYellowColor;
 }
 
 // The playing row's and its echo's (p7-design D225, W17), find's and the drop mark's.
@@ -60,7 +65,7 @@ inline void ringFindMatch(NSRect cover, bool current) {
 }
 
 // Decoration RGBA (0xRRGGBBAA from jl_decorator_api) to NSColor; 0 = nil.
-inline NSColor *colorFromRGBA(uint32_t rgba) {
+inline NSColor *_Nullable colorFromRGBA(uint32_t rgba) {
     if (rgba == 0) return nil;
     return [NSColor colorWithSRGBRed:((rgba >> 24) & 0xFF) / 255.0
                                green:((rgba >> 16) & 0xFF) / 255.0
@@ -73,15 +78,15 @@ inline NSFont *albumFont(NSInteger displaySize) {
 }
 
 // A windowless view is also used for offscreen rendering.
-inline bool inactive(NSWindow *window) {
+inline bool inactive(NSWindow *_Nullable window) {
     return window && !window.isKeyWindow;
 }
 
-inline NSColor *selectionText(NSWindow *window) {
+inline NSColor *selectionText(NSWindow *_Nullable window) {
     return selectionLook(!inactive(window)).plainText ? NSColor.unemphasizedSelectedTextColor : fb2k_ui::selectedTextColor();
 }
 
-inline NSColor *selectionFill(NSWindow *window) {
+inline NSColor *selectionFill(NSWindow *_Nullable window) {
     const SelectionLook look = selectionLook(!inactive(window));
     NSColor *fill = jl::colour({look.fill}, nil);
     return look.black > 0 ? fb2k_ui::blendColors(fill, NSColor.blackColor, look.black) : fill;
@@ -89,7 +94,7 @@ inline NSColor *selectionFill(NSWindow *window) {
 
 // The system's colours take the drawing's appearance as they are painted, even if a panel moves between windows. The window
 // says which text a selected row has.
-inline NSColor *inkColor(const Ink &ink, NSWindow *window) {
+inline NSColor *inkColor(const Ink &ink, NSWindow *_Nullable window) {
     NSColor *color = colorFromRGBA(ink.rgba);
     if (!color) color = ink.role == jl::Role::HighlightText ? selectionText(window) : jl::colour({ink.role}, nil);
     return ink.alpha ? [color colorWithAlphaComponent:*ink.alpha] : color;
@@ -223,4 +228,170 @@ inline void drawHeading(NSAttributedString *text, NSRect rect, CGFloat left, boo
     if (place->rule) fillLine(*place->rule);
 }
 
+// Text with what is in () and [] in the dimmed colour.
+inline NSMutableAttributedString *dimmedBrackets(NSString *text, NSFont *font, NSColor *textColor, NSColor *dimmedColor,
+                                                 NSParagraphStyle *style) {
+    NSMutableAttributedString *result = [[NSMutableAttributedString alloc] initWithString:text attributes:@{
+        NSFontAttributeName: font,
+        NSForegroundColorAttributeName: textColor,
+        NSParagraphStyleAttributeName: style
+    }];
+
+    // Copy the UTF-16 units out once: this runs per cell in the draw path, and a message per unit adds up. Cell values are
+    // short, so the common case stays on the stack: the heap buffer is only for outliers.
+    const NSUInteger length = text.length;
+    constexpr NSUInteger kStackChars = 256;
+    char16_t stackChars[kStackChars];
+    std::vector<char16_t> heapChars;
+    char16_t *chars = stackChars;
+    if (length > kStackChars) {
+        heapChars.resize(length);
+        chars = heapChars.data();
+    }
+    [text getCharacters:reinterpret_cast<unichar *>(chars) range:NSMakeRange(0, length)];
+    eachDimmedRun(std::u16string_view(chars, length), [&](size_t begin, size_t end) {
+        [result addAttribute:NSForegroundColorAttributeName value:dimmedColor range:NSMakeRange(begin, end - begin)];
+    });
+    return result;
+}
+
+inline void drawEmptyList(NSRect visible) {
+    NSString *text = jl::ns(kEmptyListText);
+    NSDictionary *attrs = @{
+        NSFontAttributeName: jl::font(emptyListFont()),
+        NSForegroundColorAttributeName: fb2k_ui::secondaryTextColor()
+    };
+    // Center within the visible rect, not the dirty rect (partial redraws
+    // would otherwise shift the message)
+    const jl::Point at = centredText(jl::size([text sizeWithAttributes:attrs]), jl::rect(visible));
+    [text drawAtPoint:jl::cg(at) withAttributes:attrs];
+}
+
+// Which scheme's wash a cover gets.
+inline bool drawsDark() {
+    NSAppearanceName name = [NSAppearance.currentDrawingAppearance
+        bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
+    return [name isEqualToString:NSAppearanceNameDarkAqua];
+}
+
+// The glow's round mask, made once.
+inline CGImageRef albumGlowMask() {
+    static CGImageRef mask = [] {
+        constexpr int side = kGlowMaskSide;
+        std::vector<uint8_t> grey = glowMask();
+        CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
+        CGContextRef context = gray ? CGBitmapContextCreate(grey.data(), side, side, 8, side, gray,
+                                                            (CGBitmapInfo)kCGImageAlphaNone)
+                                    : nullptr;
+        CGImageRef image = context ? CGBitmapContextCreateImage(context) : nullptr;
+        if (context) CGContextRelease(context);
+        if (gray) CGColorSpaceRelease(gray);
+        return image;
+    }();
+    return mask;
+}
+
+// The cover's colours over a band, inside it and the dirty rect. coverRect: beside the band, empty for none.
+inline void fillWash(NSImage *_Nullable cover, NSRect band, NSRect coverRect, NSRect dirtyRect, bool dark) {
+    art::ArtWash wash;
+    if (!art::washOf(cover, &wash)) return;
+    const art::WashColor &colour = wash.forAppearance(dark);
+    const NSRect clip = NSIntersectionRect(band, dirtyRect);
+    if (NSIsEmptyRect(clip) || !(colour.topAlpha > 0)) return;
+    CGContextRef context = NSGraphicsContext.currentContext.CGContext;
+    if (!context) return;
+    static CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextSaveGState(context);
+    CGContextSetBlendMode(context, kCGBlendModeNormal);
+    CGContextClipToRect(context, clip);
+    if (!NSIsEmptyRect(coverRect)) {
+        // Even across the band at the floor alpha.
+        const CGFloat components[4] = {colour.r, colour.g, colour.b, colour.floorAlpha};
+        CGColorRef even = CGColorCreate(srgb, components);
+        if (even) {
+            CGContextSetFillColorWithColor(context, even);
+            CGContextFillRect(context, clip);
+            CGColorRelease(even);
+        }
+        // Then the cover's colours around it: its 4 x 4 cells scaled smoothly to the square, through the round mask.
+        const CGRect glow = jl::cg(glowSquare(jl::rect(coverRect)));
+        if (colour.glowAlpha > 0 && CGRectIntersectsRect(glow, clip)) {
+            CGImageRef cells = art::glowImageOf(cover, dark);
+            CGImageRef mask = albumGlowMask();
+            if (cells && mask) {
+                // The view is flipped: turned over within the square, the cells' top row, the cover's top, is drawn at
+                // the top. The mask is round, so it reads the same either way.
+                CGContextTranslateCTM(context, 0, CGRectGetMinY(glow) + CGRectGetMaxY(glow));
+                CGContextScaleCTM(context, 1, -1);
+                CGContextClipToMask(context, glow, mask);
+                CGContextSetAlpha(context, colour.glowAlpha);
+                CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
+                CGContextDrawImage(context, glow, cells);
+            }
+        }
+    } else {
+        // No cover beside the band (Grid's open block): from topAlpha at its top to floorAlpha.
+        const CGFloat components[8] = {colour.r, colour.g, colour.b, colour.topAlpha,
+                                       colour.r, colour.g, colour.b, colour.floorAlpha};
+        const CGFloat locations[2] = {0, 1};
+        CGGradientRef gradient = CGGradientCreateWithColorComponents(srgb, components, locations, 2);
+        if (gradient) {
+            const CGFloat fade = washFade(NSHeight(band));
+            // y grows downward in the view, so the top is the gradient's start; past its end the floor alpha holds.
+            CGContextDrawLinearGradient(context, gradient, CGPointMake(NSMinX(band), NSMinY(band)),
+                                        CGPointMake(NSMinX(band), NSMinY(band) + fade),
+                                        kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
+            CGGradientRelease(gradient);
+        }
+    }
+    CGContextRestoreGState(context);
+}
+
+// Immutable, one for the process: the caption wraps at words, and the draw cuts its last line short.
+inline NSParagraphStyle *captionParagraphStyle() {
+    static NSParagraphStyle *style;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSMutableParagraphStyle *mutableStyle = [[NSMutableParagraphStyle alloc] init];
+        mutableStyle.lineBreakMode = NSLineBreakByWordWrapping;
+        mutableStyle.alignment = NSTextAlignmentLeft;
+        style = [mutableStyle copy];
+    });
+    return style;
+}
+
+inline NSBezierPath *trianglePath(const std::array<jl::Point, 3> &points) {
+    NSBezierPath *path = [NSBezierPath bezierPath];
+    [path moveToPoint:jl::cg(points[0])];
+    [path lineToPoint:jl::cg(points[1])];
+    [path lineToPoint:jl::cg(points[2])];
+    [path closePath];
+    return path;
+}
+
+inline void drawPlayBadge(const GridBadge &badge) {
+    [fb2k_ui::accentColor() setFill];
+    [[NSBezierPath bezierPathWithOvalInRect:jl::cg(badge.disc)] fill];
+    [[NSColor whiteColor] setFill];
+    [trianglePath(badge.triangle) fill];
+}
+
+// The echo's (W17, D225), in outline, over a dark wash so it reads on any cover.
+inline void drawEchoBadge(const GridBadge &badge) {
+    const CGFloat ring = kEchoRingWidth;
+    NSBezierPath *circle = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(jl::cg(badge.disc), ring / 2, ring / 2)];
+    [[NSColor colorWithWhite:0 alpha:kEchoDiscAlpha] setFill];
+    [circle fill];
+    [fb2k_ui::accentColor() setStroke];
+    circle.lineWidth = ring;
+    [circle stroke];
+    NSBezierPath *triangle = trianglePath(badge.triangle);
+    triangle.lineWidth = kEchoTriangleWidth;
+    triangle.lineJoinStyle = NSLineJoinStyleRound;
+    [[NSColor whiteColor] setStroke];
+    [triangle stroke];
+}
+
 }  // namespace simplaylist::drawing
+
+NS_ASSUME_NONNULL_END

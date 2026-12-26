@@ -16,11 +16,14 @@
 
 JL_COMPONENT_BEGIN(simplaylist)
 struct DisplayStyleKeyWrite;  // core/simplaylist/DisplayStyleOptions.h
+struct GroupingPatterns;      // core/simplaylist/SettingsReader.h
 enum class PlaylistKind;      // core/simplaylist/KindStyle.h
 JL_COMPONENT_END
 
 namespace simplaylist {
 
+// The chosen preset's.
+GroupingPatterns activeGroupingPatterns();
 SimPlaylistSettings loadSettings();
 
 // The group column width, which isn't in the settings: see SimPlaylistSettings.h.

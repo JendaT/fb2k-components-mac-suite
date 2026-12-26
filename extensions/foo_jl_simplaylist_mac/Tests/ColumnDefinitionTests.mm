@@ -17,7 +17,7 @@
 //  confirm removing it is safe.
 //
 
-// TEST_DEPS: src/Core/ColumnFitter.mm src/Core/ColumnMigration.mm
+// TEST_DEPS: Tests/ColumnFitter.mm src/Core/ColumnMigration.mm
 
 #import <Foundation/Foundation.h>
 #import "ColumnsOverCore.h"

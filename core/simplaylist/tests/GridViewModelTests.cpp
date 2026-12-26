@@ -2,8 +2,7 @@
 //  GridViewModelTests.cpp
 //  foo_simplaylist_mac
 //
-//  The Grid style's state, viewport and input: over fixtures/grid-view.txt, which the Mac view answers too
-//  (Tests/SimPlaylistViewStylesTests.mm), and what the fixture doesn't tell apart. GridPaintRules.h has its own tests.
+//  The Grid style's state, viewport and input: over fixtures/grid-view.txt, recorded from the Mac view, and what the fixture doesn't tell apart. GridPaintRules.h has its own tests.
 //
 
 #define _CRT_SECURE_NO_WARNINGS  // getenv

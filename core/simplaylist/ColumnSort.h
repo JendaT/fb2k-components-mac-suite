@@ -84,8 +84,7 @@ struct SortMark {
     bool madeUndoPoint = false;
 };
 
-// The panel's mark and what ends it (P9-D14, N14, D303), for the controller's header sort category to keep
-// (UI/SimPlaylistController+HeaderSort.mm). Each call returns whether the mark changed, for the header bar's chevron to
+// The panel's mark and what ends it (P9-D14, N14, D303), for the panel's controller to keep. Each call returns whether the mark changed, for the header bar's chevron to
 // follow. Main thread.
 //
 // The host's undo and redo, Cmd+Z and Undo Sort among them, reach a panel in one of two ways, measured in the sandbox

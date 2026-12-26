@@ -2,8 +2,7 @@
 //  TextPlacesTests.cpp
 //  foo_simplaylist_mac
 //
-//  A text is hit where it is painted: TextPlaces.h's answers against the plan's lines, in List and Rows. The Mac's, with its
-//  own fonts and pixels, are in Tests/SimPlaylistViewNavigateTests.mm and SimPlaylistViewEditTests.mm.
+//  A text is hit where it is painted: TextPlaces.h's answers against the plan's lines, in List and Rows.
 //
 
 #include "FakePaintSource.h"

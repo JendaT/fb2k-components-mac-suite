@@ -14,6 +14,7 @@
 #include "common/Executor.h"
 #include "simplaylist/DecorationRequests.h"
 #include "simplaylist/IndexRuns.h"
+#include "simplaylist/PanelDecorations.h"
 #include "simplaylist/QuitGate.h"
 
 #include "../../../shared/jl_decorator_api.h"
@@ -51,7 +52,7 @@ struct DecoratorAction {
     bool enabled = true;
 };
 
-class RowDecorators {
+class RowDecorators final : public DecorationAsks {
 public:
     // The executor and the gate are never destroyed, as a provider's late call still asks them; the rest outlives this.
     // changed: rows in view should be prepared and drawn again.
@@ -72,14 +73,14 @@ public:
     void shutdown();
 
     // Rows that come into view, at these places of the playlist. Those asked about already cost nothing.
-    void prepareTracks(const std::vector<IndexRange> &places, size_t playlist);
+    void prepareTracks(const std::vector<IndexRange> &places, size_t playlist) override;
     // A group's header as it's shown, and its tracks' places.
-    void prepareGroup(int64_t group, const std::string &header, IndexRange places, size_t playlist);
+    void prepareGroup(int64_t group, const std::string &header, IndexRange places, size_t playlist) override;
 
     // The playlist's content, order or grouping changed: every answer goes, and a screen is one batch.
-    void mappingChanged();
+    void mappingChanged() override;
     // The groups alone changed: the tracks' answers stay. Those on their way are dropped, and the next draw asks again.
-    void groupsChanged();
+    void groupsChanged() override;
     void tagsChanged(metadb_handle_list_cref tracks);
 
     // What the providers offer for these tracks, which are kept until one is run or the next menu.

@@ -2,7 +2,7 @@
 //  PlaylistViewportSession.cpp
 //  foo_simplaylist_mac
 //
-//  See PlaylistViewportSession.h. Moved from SimPlaylistController.mm in S22 with its timers, which keep
+//  See PlaylistViewportSession.h. Moved from the panel's controller in S22 with its timers, which keep
 //  their names and what they time.
 //
 

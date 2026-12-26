@@ -8,8 +8,8 @@
 //
 //  A style reaches the view through one fold, styledViewSettings, the identity for List, and the derive through
 //  DisplayPolicy::displayStyle (GroupLayout.h). The loader accepts a style only from the commit where it can draw: List,
-//  Rows and Grid. Rows draws in its own category, UI/SimPlaylistView+Rows.mm (Y6), at its own metrics; Grid in
-//  UI/SimPlaylistView+Grid.mm (Y9), with its geometry from GridLayout.h.
+//  Rows and Grid. Rows is RowsViewModel.h's, at its own metrics; Grid is
+//  GridViewModel.h's, with its geometry from GridLayout.h.
 //
 //  One panel can fix its own style with the layout parameter jl_style (p7-design D221, PanelHostParams.h): the
 //  controller folds every load through withLayoutStyle, so that panel ignores the stored display_style.
@@ -156,8 +156,7 @@ inline ScrollAnchor anchorAcrossStyles(const ScrollAnchor &anchor, bool sameStyl
 
 // Before a style switch's re-base: the first track whose row starts at or below the viewport's top. A capture names the
 // track in the row at the top, which in List and Rows can start above it (offset > 0); the next track then takes its place,
-// at nextOffset, the offset it reads as if it were the first in view, which is below 0 (-[SimPlaylistView
-// offsetOfPlaylistIndex:offset:]). None for the last track: it stays. So no switch loses a positive offset to the re-base's
+// at nextOffset, the offset it reads as if it were the first in view, which is below 0. None for the last track: it stays. So no switch loses a positive offset to the re-base's
 // clamp (Grid's capture does the same by itself, D177). In Rows the row at the top after a switch is often the track above
 // the anchor's, and this names the anchor's track again, so a round trip with no scroll, List -> Rows light -> Rows none ->
 // List as the styles trial runs it, comes back to the same track and offset from a track row's top at the viewport's top

@@ -42,7 +42,9 @@ void testList() {
     CHECK_EQ(rowOf(plan, 4)->texts.size(), 2, "an empty text isn't painted");
     CHECK(rowOf(plan, 5)->texts.empty() && rowOf(plan, 5)->trouble == PaintRow::Trouble::None, "nor one that isn't there");
     scene.state.diagnostics = true;
-    CHECK(rowOf(scene.plan(), 5)->trouble == PaintRow::Trouble::NoTexts, "which the diagnostics tell");
+    plan = scene.plan();
+    CHECK(rowOf(plan, 5)->trouble == PaintRow::Trouble::NoTexts && rowOf(plan, 5)->troubleText == "NIL VALUES idx5", "which the diagnostics tell");
+    CHECK(rowOf(plan, 5)->troubleBox == ListGeometry(scene.view.layout, scene.state.metrics).diagnosticBox(rowOf(plan, 5)->box), "in their place");
 
     plan = scene.plan({0, 85, 400, 10});
     CHECK(plan.rows.size() == 2 && plan.rows[0].index == 3 && plan.rows[1].index == 4, "only the rows the draw meets");
@@ -128,6 +130,7 @@ void testHover() {
         if (row.heading) CHECK(row.heading->hovered == (row.heading->group == 1), "a heading");
         else CHECK(!row.texts[0].hovered, "no text");
     }
+    CHECK(!plan.covers[0].hovered && plan.covers[1].hovered, "nor the caption under another cover");
 }
 
 void testFocusAndDrop() {

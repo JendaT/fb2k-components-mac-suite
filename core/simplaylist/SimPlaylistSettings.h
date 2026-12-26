@@ -5,7 +5,7 @@
 //  One value holding the panel settings, and what a change to each of them costs.
 //  Integration/SimPlaylistSettingsLoader.mm fills it from config. No SDK here, so the
 //  diff is tested standalone. Columns and the group column width aren't in it:
-//  SimPlaylistColumnsController owns those, and it knows when a gesture is under way.
+//  PanelColumns.h owns those, and it knows when a gesture is under way.
 //
 
 #pragma once

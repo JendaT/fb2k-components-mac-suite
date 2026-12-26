@@ -6,7 +6,7 @@
 //  its title has "search" in it, in any case, anywhere in the title, and it has an action, enabled or not; the walk looks
 //  one level down, in each top item's submenu, in menu order, and never at a top item or deeper; the first match is the
 //  one that runs, and is the first the probe's M8 step logs, as both go through the same walk; a stop ends it. Each case
-//  is the walk as it was in SimPlaylistView's performKeyEquivalent:. Run by Scripts/build.sh.
+//  is the walk as it was in the list's performKeyEquivalent:. Run by Scripts/build.sh.
 //
 //  U2-3 (unified-search design 2.5, S29) and S37 (H5): searchPageStep, the registry of jl_search elements and which one
 //  counts in a window (its view in that window, the window visible, nothing on the way up hidden, the element still

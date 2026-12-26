@@ -12,8 +12,12 @@
 //  custom-column editor both posted into the void. Declaring the names here
 //  makes an orphan a missing symbol at build time instead of silence at runtime.
 //
+//  What they mean is the same for C++ parts, which hear and post them through one hub (simplaylistNotices(),
+//  core/simplaylist/Notices.h): each post of a name below but ViewRevealed and ShellSwitched reaches it, and each notice
+//  posted there goes out under its name, all before the post returns.
+//
 //  This header is deliberately free of any SDK or AppKit-view dependency so the
-//  preferences panes can import it without pulling in SimPlaylistView.h.
+//  preferences panes can import it without pulling in the views.
 //
 //  Channel contract:
 //
@@ -56,7 +60,7 @@
 //                       ancestor shown again (a shell page selected, which only
 //                       toggles hidden) or the view put back into a window (a tab
 //                       view's tab selected). Neither opens a playlist, so neither
-//                       lands. Posted on main by UI/SimPlaylistView.mm, object: the
+//                       lands. Posted on main by the panel's window, object: the
 //                       view. The welcome sheet's coordinator re-checks on it while
 //                       the sheet is unanswered (p8-design L8).
 //    ShellSwitched    — Try JL Shell's install switched the window to JL Shell from its
@@ -68,6 +72,9 @@
 //
 
 #import <Foundation/Foundation.h>
+
+#include "simplaylist/Notices.h"
+#include "CoreNames.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -86,5 +93,9 @@ extern NSString *const SimPlaylistBrowserKindChangedNotification;
 extern NSString *const SimPlaylistViewRevealedNotification;
 extern NSString *const SimPlaylistShellSwitchedNotification;
 extern NSString *const SimPlaylistShellSwitchRestartFailedKey;
+
+// The component's hub. A notice posted there has no object: its sender is Notice::from, which for one posted under a name
+// is that post's object. Main thread.
+simplaylist::Notices &simplaylistNotices();
 
 NS_ASSUME_NONNULL_END

@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  What a role panel (jl_bind=role:browser or role:nowplaying, p7-design W14) shows and does, from what the controller
-//  reads (UI/SimPlaylistController+Binding.mm): its band's state (Core/RoleBandText.h), and whether it asks the router to
+//  reads (fb2k/PanelControllerBand.cpp): its band's state (RoleBandText.h), and whether it asks the router to
 //  make its playlist, ensure(role, PanelOpen), one hop later (K17: never from inside an open).
 //
 //  - Before the router has applied the mode (its start hop, a hop after on_init, D230) the panel waits, empty, with an

@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  A panel's find bar (H4, unified-search design S37): Cmd+F in the panel opens it at the panel's top, over the band and
-//  the column header (SimPlaylistController+Find.h). A search field, "n of m", previous and next buttons and Done.
+//  the column header (core/simplaylist/fb2k/PanelControllerFind.cpp). A search field, "n of m", previous and next buttons and Done.
 //  It reports the text on every change and its keys: Return the next match, Shift+Return the previous one, Esc. Cmd+G,
 //  Cmd+Shift+G and Cmd+F work here while the field has the focus; the view's own Cmd+G and Cmd+Shift+G while it has.
 //  Typing goes through the field editor as anywhere in AppKit, so the probe's search_flow trial types with its

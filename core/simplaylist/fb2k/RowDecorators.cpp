@@ -107,6 +107,8 @@ void RowDecorators::shutdown() {
         runGuarded("Decorator provider unregister", [&] { provider->unregister_invalidate_callback(m_listener); });
     }
     m_providers.clear();
+    m_kept.clear();
+    m_menuTracks.remove_all();
 }
 
 void RowDecorators::prepareTracks(const std::vector<IndexRange> &places, size_t playlist) {

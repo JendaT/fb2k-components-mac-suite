@@ -4,7 +4,7 @@
 //
 //  The layout parameters a host hands the panel at instantiate: the words after the element's name on a layout line
 //  (`simplaylist jl_host=shell jl_slot=main`), or what the shell passes. foobar2000 on the Mac wraps
-//  them as an NSDictionary; Main.mm unwraps it and SimPlaylistController's -initWithParameters: parses it here, once.
+//  them as an NSDictionary; Main.mm unwraps it and the panel parses it here, once.
 //
 //  The keys (knowledge_base/15_SHELL_READINESS.md):
 //    jl_host   shell                                              hosted by the shell; absent is the layout editor
@@ -30,7 +30,7 @@
 //  showsBand its band above the header (D224). A role bind shows the play router's Browser or Now Playing with Browsing on,
 //  and an empty list with "Browsing is off" with it off (W14, D226). Unknown shows the active playlist, as with no jl_bind.
 //  style (jl_style) fixes the panel's display style: the controller folds it into every load (core/simplaylist/DisplayStyle.h,
-//  withLayoutStyle), and that panel's Display Style menu has the other two styles disabled (UI/SimPlaylistStyleMenu.h).
+//  withLayoutStyle), and that panel's Display Style menu has the other two styles disabled (StyleMenu.h).
 //
 //  No SDK.
 //  Tested by tests/PanelHostParamsTests.cpp.

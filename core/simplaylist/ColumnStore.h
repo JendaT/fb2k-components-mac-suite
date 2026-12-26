@@ -42,6 +42,8 @@ public:
     // False if it wasn't saved, which the console says with the reason of the save.
     bool save(const Columns &columns, Set set, const char *reason);
 
+    // What there is of other components' columns, to choose from. Fewer than all if asking for them failed on the way.
+    Columns components() const { return m_host.provided().columns; }
     CatalogueEdit customColumns();
     // Refused as well for a text that isn't UTF-8: the document would have another text in its place.
     bool saveCustomColumns(CatalogueEdit &edit);
@@ -49,6 +51,9 @@ public:
 
     // What other components offer, as far as asking for it got.
     Columns providedColumns() const { return m_host.provided().columns; }
+
+    // A line in the console, for who decides not to save.
+    void say(const std::string &line) const { m_host.config.log(line); }
 
 private:
     void ensureMigrated();

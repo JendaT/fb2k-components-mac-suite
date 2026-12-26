@@ -8,7 +8,6 @@
 #import "DragSourceBuilder.h"
 
 #include "../fb2k_sdk.h"
-#import "../Core/PlaylistCommands.h"
 #include "../Core/VolumeLocality.h"
 #import "../UI/SimPlaylistDragItem.h"
 #import "../UI/SimPlaylistDropPayload.h"
@@ -16,7 +15,6 @@
 #include "ComponentInfo.h"
 #include "DragNativePath.h"
 #include "SDKGuard.h"
-#include "simplaylist/fb2k/DragTracks.h"
 #include "../Core/CoreNames.h"
 
 #include <vector>
@@ -56,14 +54,14 @@ NSArray *simplaylist::dragTrackEntities(NSString *source, NSString *kind, NSArra
     return plistOf(dragEntities(textOf(source), textOf(kind), tracks, ids ? &names : nullptr));
 }
 
-SimPlaylistDragSource *simplaylist::buildDragSource(NSIndexSet *indices, SimPlaylistDragCapture *capture,
+SimPlaylistDragSource *simplaylist::buildDragSource(NSIndexSet *indices, std::optional<std::vector<DragTrack>> read, id capture,
                                                     NSInteger sourcePlaylist, NSString *sourceRef, bool archivesIndices,
                                                     bool debugRendering) {
     // Capture file paths for Finder and for readers of the archived payload, and what the host keeps for each file
     std::vector<DragTrack> tracks;
     NSMutableArray<NSString *> *paths = nil;
-    if (capture && [capture capture].tracks) {
-        tracks = dragTracksOf(*[capture capture].tracks);
+    if (read) {
+        tracks = std::move(*read);
         paths = [NSMutableArray arrayWithCapacity:tracks.size()];
         for (const DragTrack &track : tracks) [paths addObject:stringFrom(track.path)];
     }

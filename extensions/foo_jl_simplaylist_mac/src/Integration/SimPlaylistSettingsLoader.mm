@@ -29,7 +29,7 @@ double loadGroupColumnWidth() {
     return readGroupColumnWidth(hostSettings());
 }
 
-SimPlaylistSettings loadSettings() {
+GroupingPatterns activeGroupingPatterns() {
     // The list and the index go through the Store, and the index is clamped here rather
     // than trusted: an out-of-range value would otherwise mean no preset and no grouping.
     NSArray<GroupPreset *> *presets = [GroupPreset defaultPresets];
@@ -40,7 +40,11 @@ SimPlaylistSettings loadSettings() {
     patterns.header = active.headerPattern.UTF8String ?: "";
     patterns.subgroup = active.subgroupPattern.UTF8String ?: "";
     patterns.group = active.effectiveGroupingPattern.UTF8String ?: "";
-    return readSettings(hostSettings(), std::move(patterns), [](int64_t displaySize) {
+    return patterns;
+}
+
+SimPlaylistSettings loadSettings() {
+    return readSettings(hostSettings(), activeGroupingPatterns(), [](int64_t displaySize) {
         return (double)fb2k_ui::rowHeight(static_cast<fb2k_ui::SizeVariant>(displaySize));
     });
 }

@@ -143,7 +143,7 @@ void ListInput::release(ListHost &host, int clicks) {
 bool ListInput::wheel(ListHost &host, WheelPhase phase, const WheelInput &input) {
     const double width = host.groupColumn();
     if (!m_route.resizes(phase, input.momentum, (input.modifiers & m_keys.resizeColumn) != 0 && width > 0)) return false;
-    const double wanted = std::clamp(width + input.dy * (input.precise ? kPerPoint : kPerLine), kNarrowestColumn, kWidestColumn);
+    const double wanted = std::clamp(width - input.dy * (input.precise ? kPerPoint : kPerLine), kNarrowestColumn, kWidestColumn);
     if (wanted != width) {
         host.resizeGroupColumn(wanted);
         host.redraw();
@@ -189,10 +189,10 @@ bool ListInput::key(ListHost &host, const KeyInput &input) const {
             if (focus >= 0 && host.rows().rowForPlaylistIndex(focus) >= 0) host.activate(focus);
             return true;
         case Key::Backspace:
-            if (!m_keys.backspaceRemoves) return false;
-            [[fallthrough]];
         case Key::Delete:
-            if (!host.takesDelete()) host.removeSelected();
+            if (host.takesDelete(input)) return true;
+            if (input.key == Key::Backspace && !m_keys.backspaceRemoves) return false;
+            host.removeSelected();
             return true;
         default: break;
     }
