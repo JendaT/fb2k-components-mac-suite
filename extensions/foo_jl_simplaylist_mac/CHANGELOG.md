@@ -28,6 +28,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Source list by keyboard**: Down and Up in the search field go through the sources and on to the tracks, Tab goes straight to them, and Up on the Browser's first track returns to the field.
 - **Switch sources by keyboard**: With several sources, Right and Left at the end of the search text choose the one Return shows, in the results jump between them, and in the Browser (List and Rows) show the other one's results.
 - **SimPlaylist Preferences in the search view**: Right-click the search field's bar, the source lines or the Browser's title bar.
+- **Back in the Browser**: A button in its title bar, or Cmd+[, brings back what the Browser showed before, up to 20 steps.
 - **Suite popover**: The download button beside "?" installs or updates the suite's other components.
 
 ### Changed

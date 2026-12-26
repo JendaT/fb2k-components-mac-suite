@@ -1,7 +1,7 @@
 # Unified search (master design phase C): the design to build
 
 **Created**: 2026-11-17
-**Status**: Adopted design (D276); corrections S15-S51 after SimPlaylist 2.0.0
+**Status**: Adopted design (D276); corrections S15-S52 after SimPlaylist 2.0.0
 **Reviewed**: 2026-12-14 by a fresh reviewer; findings applied (D458).
 **Source**: main at simplaylist-v2.0.0 (8ebce19d)
 **Related**: `docs/design/2026-10-30-sources-search-playlists.md` (master design, sections 6, 7, 12 and 13), `docs/design/2026-11-17-play-router-and-drag-contract.md` (the adoption doc: router, drag contract, and the briefs as sent), `shared/JLPlayRouterCore.h`, `knowledge_base/15_SHELL_READINESS.md`
@@ -34,7 +34,7 @@ Line numbers are hints. Find code by name.
 
 ---
 
-## Corrections after 2.0.0 (S15-S51)
+## Corrections after 2.0.0 (S15-S52)
 
 Checked against main at simplaylist-v2.0.0 (8ebce19d) on 2026-12-14 and adopted as D453. The design's fresh review the same day amended S16, S20-S24, S26 and S28 and added S29 (D458). S30 records U1-0's numbers and the user's answer to section 9 item 2 (D479), S31 the rules U1-2 chose where the design was open (D482), S32 U1-3's (D483), S33 U1-4's (D488), S34 U2-1's (D489, D490), S35 U2-2's and U2-3's (D492-D498), S36 the fresh review of S31-S35, the default engine and the shell's Search page (D499-D501, D503), S37 the user's hands-on change to Cmd+F and Cmd+Shift+F (D521, D522), S38 the shell's Search page renamed Browser (D539), S39 the 50k Show cap's removal (D545), S40 U3-1 as built: result sections, row verbs, track-row drags and the Local split (D524, D547-D559), S41 the rule for a main-thread pass while typing (D561; P1b's page-in stall, run23, D563), and S43 the user's hands-on of U3-1, approved before its code: back to the results, no removal from the Browser, the search mode (Preview or Instant), the settings' places, and going to an album or artist from any playlist (D564, D567, D569, D570, D571, D572, D574-D576). S42 is reserved for U3-2's exit. **They win over the body text they amend.** The body below reads as corrections S1-S14 left it (they are folded in; see "Folded corrections" at the end), apart from stale facts the review fixed in place, and U1-0's measurement text (5.5, 6, 7), brought in line with the trial as built at aba7a9b2. Where S15-S43 amend the body, the body has not been rewritten: read these first.
 
@@ -1040,6 +1040,25 @@ right-click menu stays as it is. Choices marked (choice) fill gaps the plan left
 - **Asked at a click and a menu only,** never for a row drawn or pointed at: the underline and the cursor don't know which of the two
   a click goes to. A library file costs each provider one look at its location per relation.
 - **`entity`:** `"{guid}/album/<location>"` or `"{guid}/artist/<location>"`, as the radio's.
+
+**S52 (2026-12-25, the user's request): Back in the Browser.**
+- **What it does:** a button at the left end of the Browser's title bar, and Cmd+[ in any panel that shows the Browser, bring back the
+  screen the Browser had before, up to 20. Backspace is as in S43: it goes to the search results and leaves the Browser as it is.
+- **An entry is the tracks themselves,** their handles with the router's origin and the focused place (`core/simplaylist/BrowserHistory.h`), never
+  a request to run again: no network, and a sorted or edited list comes back as it was left. An edited one comes back without its
+  title, as K18 has it; a sorted one with it. One history for the process, in memory, gone at quit and when Browsing goes off.
+- **What makes one:** every Show of SimPlaylist's that writes. Not a settle over a settle that stood under 3 s unedited, not the same
+  tracks shown again as the same thing, not an empty Browser. A Finder open that replaces the tracks of an active Browser isn't a
+  Show, so it makes none.
+- **The write** is the router's `restore`: as `show`, one undo point included, but with the origin's own generation, so the playing row
+  is marked again and a Play needs no copy. It never makes a Browser. A refusal beeps and changes nothing. There is no Forward;
+  Cmd+Z after a Back returns to the list left, without its title.
+- **After the host's undo** the Browser holds the newest entry's tracks already, so Back passes over an entry with the same set, but only
+  while the Browser doesn't hold its Show: an album and then its artist with the same tracks are two screens.
+- **Sets on main:** no list over 10,000 tracks is hashed for this. Its set is then unknown and counts as different.
+- **The search element:** Back drops a running Show, settle or navigation of every element, never a Play or a Queue. An element whose
+  own Show comes back takes it up again, so Backspace, Left and Right work there as after the Show itself.
+- **Left out:** the mouse's back button, a menu item, Forward, the scroll offset, and the field's text.
 
 ## Decisions this design rests on
 
