@@ -47,7 +47,9 @@ struct ListView : BrowserView {
     IndexSet selection() override { return {}; }
     void select(const IndexSet &) override {}
     std::int64_t selectedRow() override { return -1; }
+    std::string searchWords() override { return words; }
     void leaveSearchField() override {}
+    std::string words;
 };
 
 /// Its field ends the typing when it is left, as a real one does.
@@ -92,6 +94,33 @@ struct Program {
                                    .memory = {.load = [] { return SavedSearch{.type = 1, .query = "q"}; }, .save = [held = life](const SavedSearch &) {}}});
     }
 };
+/// One thread, which the test drives.
+struct Panel {
+    ServiceHarness h;
+    TidalServices services{h.api, h.executor, std::shared_ptr<Clock>(h.executor, &h.executor->clock()), std::make_shared<StreamCache>(), StreamHost{}, h.hasSession()};
+    SyncRunner sync{SyncRunnerDeps{.executor = h.executor, .hasSession = h.hasSession(), .sync = {}, .confirm = {}, .showMessage = {}}};
+    FieldView view;
+    std::shared_ptr<BrowserModel> model = BrowserModel::make({.api = h.api,
+                                                              .executor = h.executor,
+                                                              .search = services.search,
+                                                              .streams = services.streams,
+                                                              .albumTracks = services.albumTracks,
+                                                              .sync = sync,
+                                                              .playlists = std::make_shared<NotedPlaylists>(),
+                                                              .hasSession = h.hasSession(),
+                                                              .signInDisplay = [] { return 0; },
+                                                              .copy = {},
+                                                              .memory = {.load = [] { return SavedSearch{}; }, .save = [](const SavedSearch &) {}}});
+    Panel() {
+        view.model = model.get();
+        model->open(view);
+    }
+    ~Panel() { model->close(); }
+    void type(const std::string &words) {
+        view.words = words;
+        model->type(words);
+    }
+};
 /// Never destroyed: its threads may outlive a test.
 Program &program() { return *new Program; }
 
@@ -134,41 +163,34 @@ TEST(lastAnswerAfterThePanelClosed) {
 }
 
 TEST(openedAlbum) {
-    ServiceHarness h;
-    h.respond([](const std::string &url) -> Result<HttpResponse> {
+    Panel p;
+    p.h.respond([](const std::string &url) -> Result<HttpResponse> {
         if (pathOf(url) == "/v1/albums/1") return json(R"({"id":1,"title":"A","artist":{"name":"N"}})");
         if (pathOf(url) == "/v1/albums/1/tracks") return json(itemsOf(trackItems(11, 2)));
         if (pathOf(url) == "/v1/tracks/12") return json(R"({"id":12,"title":"t12","album":{"id":1,"title":"A"}})");
         return refusal(404);
     });
-    const std::shared_ptr<Clock> clock(h.executor, &h.executor->clock());
-    const TidalServices services{h.api, h.executor, clock, std::make_shared<StreamCache>(), StreamHost{}, h.hasSession()};
-    SyncRunner sync{SyncRunnerDeps{.executor = h.executor, .hasSession = h.hasSession(), .sync = {}, .confirm = {}, .showMessage = {}}};
-    FieldView view;
-    const auto model = BrowserModel::make({.api = h.api,
-                                           .executor = h.executor,
-                                           .search = services.search,
-                                           .streams = services.streams,
-                                           .albumTracks = services.albumTracks,
-                                           .sync = sync,
-                                           .playlists = std::make_shared<NotedPlaylists>(),
-                                           .hasSession = h.hasSession(),
-                                           .signInDisplay = [] { return 0; },
-                                           .copy = {},
-                                           .memory = {.load = [] { return SavedSearch{}; }, .save = [](const SavedSearch &) {}}});
-    view.model = model.get();
-    model->open(view);
-    model->type("https://tidal.com/browse/track/12");
-    model->endTyping(true);
+    p.type("https://tidal.com/browse/track/12");
+    p.model->endTyping(true);
     // More is typed before the answer. That the field is left for the track doesn't search for it.
-    model->type("more");
-    h.answerAll();
-    CHECK_EQ(view.left, 1);
-    CHECK_EQ(model->rowCount(), std::int64_t(2));
-    CHECK_EQ(h.sentTo("/v1/search"), 0u);
+    p.type("more");
+    p.h.answerAll();
+    CHECK_EQ(p.view.left, 1);
+    CHECK_EQ(p.model->rowCount(), std::int64_t(2));
+    CHECK_EQ(p.h.sentTo("/v1/search"), 0u);
     // A drag of the album has nothing to ask for.
-    CHECK(services.albumTracks.cachedTracks("1") != nullptr);
-    h.pass(5000);
-    CHECK_EQ(h.sentTo("/v1/search"), 1u);
-    model->close();
+    CHECK(p.services.albumTracks.cachedTracks("1") != nullptr);
+    p.h.pass(5000);
+    CHECK_EQ(p.h.sentTo("/v1/search"), 1u);
+}
+
+TEST(linkToATrackWithAMalformedCount) {
+    Panel p;
+    p.h.respond([](const std::string &) { return json(R"({"id":5,"title":"t5","duration":null,"album":{"id":1,"title":"A"}})"); });
+    p.type("tidal://track/5");
+    p.model->endTyping(true);
+    p.h.answerAll();
+    CHECK_EQ(p.model->panel().status, "Failed to open TIDAL link: the track has no album");
+    CHECK(!p.model->panel().isBusy);
+    CHECK_EQ(p.h.sentTo("/v1/albums/1"), 0u);
 }

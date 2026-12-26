@@ -49,6 +49,9 @@ public:
     virtual void panelChanged() = 0;
     /// columns() are others, with their first widths.
     virtual void columnsChanged() = 0;
+    /// Every row may be another one. The list drops its selection without a
+    /// call of selectionChanged(), and stays where it is scrolled to as far as
+    /// the new rows reach: a further page comes this way too.
     virtual void rowsChanged() = 0;
 
     virtual void scrollToTop() = 0;
@@ -57,10 +60,15 @@ public:
     virtual void reveal(std::int64_t row) = 0;
 
     virtual IndexSet selection() = 0;
+    /// In place of what was selected. Calls selectionChanged() if that differs,
+    /// as a selection by the user does.
     virtual void select(const IndexSet &rows) = 0;
     /// The one selected last, or -1.
     virtual std::int64_t selectedRow() = 0;
 
+    /// What the search field holds. It may have changed without a call of type():
+    /// on the Mac its X reports nothing while the keyboard is elsewhere.
+    virtual std::string searchWords() = 0;
     /// The keyboard goes to the list if the search field has it, else nowhere.
     virtual void leaveSearchField() = 0;
 };
@@ -117,6 +125,7 @@ public:
     // MARK: To show
 
     const BrowserPanel &panel() const { return panel_; }
+    /// For the search field, before open().
     const std::string &searchText() const { return searchText_; }
     std::span<const BrowserColumn> columns() const { return browserColumns(list()); }
     std::int64_t rowCount() const;
@@ -201,6 +210,8 @@ private:
     bool isInside() const { return isDrillDown(mode_); }
     BrowserList list() const;
 
+    /// What is in the search field now, trimmed.
+    std::string readSearchField();
     void setStatus(std::string status);
     void setBusy(bool isBusy);
     void showSignIn();

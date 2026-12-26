@@ -2638,3 +2638,60 @@
   log PlaylistSync: preview complete - 1 new
   question Pull from TIDAL
     Pull and Push
+== cleared without editing
+  > open
+    columns art "" 40/40/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    controls [Search] Library, "", [Tracks] Albums Artists
+    0 rows
+    selected nothing
+    from row 0
+    status "Signed in as ada@example.com"
+  > type "lamp"
+    controls [Search] Library, "lamp", [Tracks] Albums Artists
+  > Enter
+  log Searching Tidal for: lamp (type=0)
+    status "Searching for "lamp"..."
+    busy
+  > answers
+  GET /v1/search?query=lamp&types=TRACKS&limit=50&offset=0
+  log Seeded metadata cache with 3 track(s), now 451
+    3 rows
+    | [c-70] | Ada | Ember | Lossless | 3:05
+    | [c-70] | Bo | Dusk | Lossless | 62:05
+    | [c-70] | Cyr | Tide | Lossless | 0:59
+    status "3 tracks"
+    not busy
+  > click elsewhere
+  > X of the search field
+    controls [Search] Library, "", [Tracks] Albums Artists
+  > Enter
+  > answers
+  > type "t6002"
+    controls [Search] Library, "t6002", [Tracks] Albums Artists
+  > Enter
+  log Opening pasted link: track=6002 album=-
+    0 rows
+    status "Opening TIDAL link..."
+    busy
+  > type "lamp"
+    controls [Search] Library, "lamp", [Tracks] Albums Artists
+  > answers
+  GET /v1/tracks/6002
+  GET /v1/albums/70
+  GET /v1/albums/70/tracks?limit=100&offset=0
+  log Album 70 page at 0: 3 tracks
+  log Seeded metadata cache with 3 track(s), now 451
+    columns art "" 40/40/40, tracknum "#" 30/30/40, artist "Artist" 150/80, title "Title" 200/100, trackquality "Quality" 60/50/80, duration "Duration" 50/50/60
+    trail "Ada - Lamps", back (Back to search results)
+    3 rows
+    | [c-70] | 1 | Ada | Song 1 | Lossless | 3:05
+    | [c-70] | 2 | Ada | Song 2 | Lossless | 3:05
+    | [c-70] | 3 | Ada | Song 3 | Lossless | 3:05
+    selected 1
+    status "3 tracks"
+    not busy
+  in the list
+  > X of the search field
+    controls [Search] Library, "", [Tracks] Albums Artists
+  > 1000 ms
+  > answers

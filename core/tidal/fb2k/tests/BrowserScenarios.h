@@ -202,6 +202,8 @@ struct Rig {
     virtual void chooseSection(LibrarySection section) = 0;
     /// The search field gets the keyboard, and its text changes to this.
     virtual void type(const std::string &text) = 0;
+    /// The field's X while the keyboard is elsewhere: no change is reported.
+    virtual void clearField() = 0;
     /// Enter, or the keyboard goes elsewhere.
     virtual void endTyping(bool isEnter) = 0;
     virtual bool isTyping() = 0;
@@ -303,6 +305,9 @@ public:
     }
     void endTyping(bool isEnter) {
         does(isEnter ? "Enter" : "click elsewhere", [&] { rig_.endTyping(isEnter); });
+    }
+    void clearField() {
+        does("X of the search field", [&] { rig_.clearField(); });
     }
     void search(const std::string &what) {
         type(what);
@@ -1113,6 +1118,27 @@ inline std::vector<Scenario> scenarios() {
              p.sync(true);
              p.rig().open();
              p.show();
+             p.answers();
+         }},
+        {"cleared without editing",
+         [](Panel &p) {
+             usualTracks(p);
+             usualAlbum(70, 6001, 3);
+             catalogue().objects["/v1/tracks/6002"] = songJson({6002, "Song 2"});
+             p.open();
+             p.search("lamp");
+             p.endTyping(false);
+             p.clearField();
+             p.endTyping(true);
+             p.answers();
+             // The field is left for the link's track while more is typed.
+             p.type("tidal://track/6002");
+             p.endTyping(true);
+             p.type("lamp");
+             p.answers();
+             line(p.rig().isTyping() ? "still typing" : "in the list");
+             p.clearField();
+             p.pass(1000);
              p.answers();
          }},
     };

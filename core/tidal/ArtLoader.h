@@ -57,7 +57,7 @@ public:
         const std::shared_ptr<State> &s = state_;
         const auto answer = [&s, &done](Picture picture) { s->executor->postMain([done = std::move(done), picture = std::move(picture)] { done(picture); }); };
         if (id.empty()) return answer(Picture{});
-        const std::string key = keyOf(id, artSize(size, kind));
+        const std::string key = keyOf(id, size, kind);
         const std::string url = coverUrl(id, artSize(artSize(size, kind), ArtKind::Album));
         if (url.empty()) {
             logDebug("Invalid cover ID rejected: " + id);
@@ -79,14 +79,15 @@ public:
         s->http->send(std::move(request), {}, [s, key](Result<HttpResponse> r) { s->arrived(key, std::move(r)); });
     }
 
-    Picture kept(const std::string &id, int size) const {
+    /// What load() with the same arguments has got; none if it isn't there yet.
+    Picture kept(const std::string &id, int size, ArtKind kind) const {
         const std::lock_guard lock(state_->mutex);
-        const Picture *const kept = state_->pictures.get(keyOf(id, size));
+        const Picture *const kept = state_->pictures.get(keyOf(id, size, kind));
         return kept ? *kept : Picture{};
     }
 
 private:
-    static std::string keyOf(const std::string &id, int size) { return id + "_" + std::to_string(artSize(size, ArtKind::Album)); }
+    static std::string keyOf(const std::string &id, int size, ArtKind kind) { return id + "_" + std::to_string(artSize(artSize(size, kind), ArtKind::Album)); }
 
     struct State {
         State(std::shared_ptr<HttpClient> h, std::shared_ptr<Executor> e, Decode d) : http(std::move(h)), executor(std::move(e)), decode(std::move(d)) {}

@@ -24,6 +24,7 @@ struct TextRig final : Rig, BrowserView {
     SavedSearch stored;
     bool hasStoredType = false, hasStoredQuery = false;
     bool isOpen = false, isInField = false;
+    std::string words;  // in the search field
 
     std::vector<BrowserColumn> columns;
     std::int64_t count = 0;  // as at the last reload
@@ -52,6 +53,7 @@ struct TextRig final : Rig, BrowserView {
     IndexSet selection() override { return chosen; }
     void select(const IndexSet &rows) override { choose(rows); }
     std::int64_t selectedRow() override { return lastChosen; }
+    std::string searchWords() override { return words; }
     void leaveSearchField() override {
         if (isInField) endTyping(false);
     }
@@ -78,6 +80,7 @@ struct TextRig final : Rig, BrowserView {
                                           stored = search;
                                           hasStoredType = hasStoredQuery = true;
                                       }});
+        words = model->searchText();
         model->open(*this);
         isOpen = true;
     }
@@ -98,10 +101,12 @@ struct TextRig final : Rig, BrowserView {
     void choosePanel(PanelMode mode) override { model->choosePanel(mode); }
     void chooseType(SearchType type) override { model->chooseSearchType(type); }
     void chooseSection(LibrarySection section) override { model->chooseSection(section); }
-    void type(const std::string &words) override {
+    void type(const std::string &typed) override {
         isInField = true;
+        words = typed;
         model->type(words);
     }
+    void clearField() override { words.clear(); }
     void endTyping(bool isEnter) override {
         isInField = isInField && isEnter;
         model->endTyping(isEnter);
@@ -208,7 +213,7 @@ struct TextRig final : Rig, BrowserView {
         for (std::int64_t i = 0; i < count; ++i) out.rows.push_back(row(i, false));
         out.controls = segments(browser::kPanelModes, panel.mode) + ", ";
         if (panel.mode == PanelMode::Search) {
-            out.controls += "\"" + text::replaceAll(model->searchText(), "\n", " ") + "\", " + segments(browser::kSearchTypes, panel.searchType);
+            out.controls += "\"" + text::replaceAll(words, "\n", " ") + "\", " + segments(browser::kSearchTypes, panel.searchType);
         } else {
             out.controls += segments(browser::kSections, panel.section) + ", " + browser::kPull + ", " + browser::kPush;
         }

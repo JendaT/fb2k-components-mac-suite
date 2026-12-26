@@ -67,7 +67,7 @@ static void replaceSystem() {
     });
 
     // No picture is there, and what is asked for shows with the cell.
-    replace([JLTidalAlbumArtCache class], @selector(cachedImageForCoverID:size:), NO, ^NSImage *(id, NSString *, NSInteger) { return nil; });
+    replace([JLTidalAlbumArtCache class], @selector(cachedImageForCoverID:size:kind:), NO, ^NSImage *(id, NSString *, NSInteger, ArtKind) { return nil; });
     replace([JLTidalAlbumArtCache class], @selector(loadImageForCoverID:size:kind:completion:), NO,
             ^(id, NSString *, NSInteger size, ArtKind kind, void (^)(NSImage *)) {
         static constexpr const char *kKinds[] = {"album", "artist", "playlist"};
@@ -131,6 +131,12 @@ struct MacRig final : Rig {
         if (!isTyping()) [window makeFirstResponder:field];
         field.currentEditor.string = ns(text);
         [controller controlTextDidChange:[NSNotification notificationWithName:NSControlTextDidChangeNotification object:field]];
+    }
+    void clearField() override {
+        NSSearchField *const field = part<NSSearchField>("searchField");
+        NSButtonCell *const x = static_cast<NSSearchFieldCell *>(field.cell).cancelButtonCell;
+        if (isTyping()) line("!! the keyboard is in the field");
+        [NSApp sendAction:x.action to:x.target from:field];
     }
     void endTyping(bool isEnter) override {
         // The field's own editing goes on after Enter, as it does in the program.

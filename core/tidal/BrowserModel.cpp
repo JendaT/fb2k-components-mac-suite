@@ -35,6 +35,7 @@ struct NoView final : BrowserView {
     IndexSet selection() override { return {}; }
     void select(const IndexSet &) override {}
     std::int64_t selectedRow() override { return -1; }
+    std::string searchWords() override { return {}; }
     void leaveSearchField() override {}
 };
 /// Never destroyed: an answer may come while the program ends.
@@ -308,6 +309,12 @@ void BrowserModel::chooseSearchType(SearchType type) {
 
 // MARK: The search field
 
+std::string BrowserModel::readSearchField() {
+    // Without a panel, what was typed last counts.
+    if (view_ != &noView()) searchText_ = view_->searchWords();
+    return std::string(text::trim(searchText_));
+}
+
 void BrowserModel::type(std::string words) {
     searchText_ = std::move(words);
     searchTimer_.reset();
@@ -318,8 +325,10 @@ void BrowserModel::type(std::string words) {
         [self = shared_from_this()] {
             const std::shared_ptr<BrowserModel> me = self;  // the task goes with its token
             me->searchTimer_.reset();
+            const std::string query = me->readSearchField();
+            if (query.empty()) return;
             me->leaveAll();
-            me->search(std::string(text::trim(me->searchText_)));
+            me->search(query);
         },
         WhileTracking::Wait);
 }
@@ -327,7 +336,7 @@ void BrowserModel::type(std::string words) {
 void BrowserModel::endTyping(bool isEnter) {
     if (isLeavingField_ || !searchesAtEndOfEditing(isEnter, static_cast<bool>(searchTimer_))) return;
     searchTimer_.reset();
-    const std::string query(text::trim(searchText_));
+    const std::string query = readSearchField();
     leaveAll();
     if (!query.empty()) search(query);
 }

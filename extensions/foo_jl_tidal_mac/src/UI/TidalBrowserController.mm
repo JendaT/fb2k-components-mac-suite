@@ -7,7 +7,7 @@
 #import "TidalAlbumArtCache.h"
 #include "../fb2k_sdk.h"
 #include "../Core/TidalNamespace.h"
-#include "tidal/ArtLoader.h"
+#include "tidal/TidalLog.h"
 #include "tidal/fb2k/TidalBrowser.h"
 #import "../Services/TidalAuthService.h"
 #import "../../../../shared/UIStyles.h"
@@ -123,6 +123,7 @@ public:
     void select(const jl::IndexSet &rows) override { [table() selectRowIndexes:jl::ns(rows) byExtendingSelection:NO]; }
     std::int64_t selectedRow() override { return table().selectedRow; }
 
+    std::string searchWords() override { return jl::str(controller_.searchField.stringValue); }
     void leaveSearchField() override {
         NSText *const editor = controller_.searchField.currentEditor;
         NSWindow *const window = controller_.view.window;
@@ -566,10 +567,9 @@ private:
     cell.imageView.identifier = coverID.length > 0 ? coverID : @"";
 
     const tidal::ArtKind artKind = _model->pictureKind();
-    const NSInteger artSize = tidal::artSize(browser::kPicturePixels, artKind);
 
     if (coverID.length > 0) {
-        NSImage *cached = [[JLTidalAlbumArtCache shared] cachedImageForCoverID:coverID size:artSize];
+        NSImage *cached = [[JLTidalAlbumArtCache shared] cachedImageForCoverID:coverID size:browser::kPicturePixels kind:artKind];
         if (cached) {
             cell.imageView.image = cached;
             cell.imageView.contentTintColor = nil;

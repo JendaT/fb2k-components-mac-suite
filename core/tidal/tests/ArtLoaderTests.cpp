@@ -53,10 +53,12 @@ TEST(askedForOnce) {
     CHECK_EQ(h.sent(), 2u);
     CHECK_EQ(h.url(0), "https://resources.tidal.com/images/a/b/80x80.jpg");
     CHECK(h.http->requests()[0].idleTimeout == Millis(15000) && h.http->requests()[0].totalTimeout == Millis(30000));
-    CHECK(!h.loader.kept("a-b", 80));
+    CHECK(!h.loader.kept("a-b", 80, ArtKind::Album) && !h.loader.kept("a-b", 80, ArtKind::Artist));
     h.answerAll();
     CHECK_EQ(h.takeHeard(), "a-b 80x80.jpg, a-b 80x80.jpg, a-b 160x160.jpg");
-    CHECK_EQ(*h.loader.kept("a-b", 100), "160x160.jpg");
+    CHECK_EQ(*h.loader.kept("a-b", 80, ArtKind::Album), "80x80.jpg");
+    CHECK_EQ(*h.loader.kept("a-b", 80, ArtKind::Artist), "160x160.jpg");  // the size it was asked for with
+    CHECK_EQ(*h.loader.kept("a-b", 100, ArtKind::Album), "160x160.jpg");
 
     h.load("a-b", 80);
     CHECK_EQ(h.takeHeard(), "");  // never inside the call
@@ -95,6 +97,6 @@ TEST(bounded) {
     h.cost = 20 * 1024 * 1024;
     for (const char *id : {"a", "b", "c"}) h.load(id, 80);
     h.answerAll();
-    CHECK(!h.loader.kept("a", 80));
-    CHECK(h.loader.kept("b", 80) && h.loader.kept("c", 80));
+    CHECK(!h.loader.kept("a", 80, ArtKind::Album));
+    CHECK(h.loader.kept("b", 80, ArtKind::Album) && h.loader.kept("c", 80, ArtKind::Album));
 }

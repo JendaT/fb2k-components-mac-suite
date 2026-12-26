@@ -73,7 +73,7 @@ static void testJoined(void) {
     JLTidalAlbumArtCache *const cache = newCache();
     Outcome *const first = load(cache, @"c-1", 80), *const second = load(cache, @"c-1", 40), *const other = load(cache, @"c-1", 80, ArtKind::Artist);
     CHECK(waitUntil(10, ^BOOL { return StubURLProtocol.requests.count == 2; }), "two sizes asked for");
-    CHECK([cache cachedImageForCoverID:@"c-1" size:80] == nil, "nothing yet");
+    CHECK([cache cachedImageForCoverID:@"c-1" size:80 kind:ArtKind::Album] == nil, "nothing yet");
     [StubURLProtocol releaseHungWithStatus:404 json:nil];
     CHECK(answered(first) && answered(second) && answered(other), "all answered");
     CHECK(first.value == nil && second.value == nil && first.onMain && second.onMain, "without a picture, on the main thread");
@@ -93,8 +93,9 @@ static void testKept(void) {
     CHECK(answered(first) && first.onMain, "answered");
     NSImage *const image = first.value;
     CHECK(image && image.size.width == 3 && image.size.height == 2, "the picture");
-    CHECK([cache cachedImageForCoverID:@"c-1" size:100] == image, "kept");
-    CHECK([cache cachedImageForCoverID:@"c-1" size:80] == nil && [cache cachedImageForCoverID:@"" size:160] == nil, "only in its size");
+    CHECK([cache cachedImageForCoverID:@"c-1" size:100 kind:ArtKind::Album] == image, "kept");
+    CHECK([cache cachedImageForCoverID:@"c-1" size:80 kind:ArtKind::Artist] == image, "kept in the size that artists have");
+    CHECK([cache cachedImageForCoverID:@"c-1" size:80 kind:ArtKind::Album] == nil && [cache cachedImageForCoverID:@"" size:160 kind:ArtKind::Album] == nil, "only in its size");
     Outcome *const second = load(cache, @"c-1", 80, ArtKind::Playlist);
     CHECK_EQ(second.calls, 0, "never before the call returns");
     CHECK(answered(second) && second.value == image, "the kept one, for another kind too");

@@ -25,8 +25,8 @@ NS_ASSUME_NONNULL_BEGIN
                        kind:(jl::tidal::ArtKind)kind
                  completion:(void (^)(NSImage *_Nullable image))completion;
 
-/// nil if it isn't there yet.
-- (nullable NSImage *)cachedImageForCoverID:(NSString *)coverID size:(NSInteger)size;
+/// What a load with the same arguments has got; nil if it isn't there yet.
+- (nullable NSImage *)cachedImageForCoverID:(NSString *)coverID size:(NSInteger)size kind:(jl::tidal::ArtKind)kind;
 
 @end
 

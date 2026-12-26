@@ -48,8 +48,8 @@ static std::shared_ptr<jl::HttpClient> artHttp() {
     _loader->load(jl::str(coverID), static_cast<int>(size), kind, completion);
 }
 
-- (NSImage *)cachedImageForCoverID:(NSString *)coverID size:(NSInteger)size {
-    return _loader->kept(jl::str(coverID), static_cast<int>(size));
+- (NSImage *)cachedImageForCoverID:(NSString *)coverID size:(NSInteger)size kind:(ArtKind)kind {
+    return _loader->kept(jl::str(coverID), static_cast<int>(size), kind);
 }
 
 @end
