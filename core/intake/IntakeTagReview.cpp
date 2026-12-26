@@ -410,14 +410,6 @@ std::string pathKey(std::string_view path, path::Style style) {
     return normalizePath(path, out, style) == PathStatus::Ok ? out : std::string(path);
 }
 
-std::string lastComponent(const std::string &path, path::Style style) {
-    const std::string_view separators = style == path::Style::Windows ? "/\\" : "/";
-    size_t end = path.size();
-    while (end > 1 && separators.find(path[end - 1]) != std::string_view::npos) end--;
-    const size_t slash = path.find_last_of(separators, end - 1);
-    return slash == std::string::npos ? path.substr(0, end) : path.substr(slash + 1, end - slash - 1);
-}
-
 std::string capitalised(std::string text) {
     if (!text.empty() && text[0] >= 'a' && text[0] <= 'z') text[0] = char(text[0] - 'a' + 'A');
     return text;

@@ -49,6 +49,7 @@ inline std::vector<int> range(int from, int to) {
 
 // The system and the rest of the component. The paths have "/", unless `drive` begins them.
 struct World {
+    const jl::path::Style style;
     std::shared_ptr<jl::ManualExecutor> executor = std::make_shared<jl::ManualExecutor>();
     std::shared_ptr<ProcessesFake> processes = std::make_shared<ProcessesFake>(executor);
     Texts seen;
@@ -63,9 +64,9 @@ struct World {
     int stuckTagWrite = 0;
     std::uint64_t mutes = 0;
     bool scanWanted = true;
-    ActivityHub hub{{executor, std::shared_ptr<jl::Clock>(executor, &executor->clock()), [this] { return view; }}};
+    ActivityHub hub{{executor, std::shared_ptr<jl::Clock>(executor, &executor->clock()), [this] { return view; }, style}};
 
-    World() {
+    explicit World(jl::path::Style s = jl::path::Style::Posix) : style(s) {
         info.running = info.cliConfigured = true;
         info.cli.cli = "0.4.0";
         info.cli.hasCommands = true;

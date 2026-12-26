@@ -883,7 +883,7 @@ std::string startDetachedRun(CliCommand command, const std::vector<ActionRoot> &
     st.tracker.begin(stem, command, request->ids, *rootPaths, followUps);
     // B14: the status bar's entry for this run, until finishRun or
     // onRunRefused; its n/m follows the published views.
-    activityHub().beginRun(stem, command, request->ids, albumLabel(roots.front()));
+    activityHub().beginRun(stem, command, request->ids, albumLabel(roots.front(), path::kNative));
     logInfo(std::string(cliCommandName(command)) + ": starting for " + rootCountText(request->ids.size()) + ": " +
             idList(request->ids) +
             (hasFollowUps(followUps) ? (followUps.deleteLocal ? " (then swap and delete)" : " (then swap)") : ""));
@@ -1810,7 +1810,7 @@ std::string actionsExecutePlacement(const ActionEntry &entry) {
     // at the mutating calls' hard cap the entry ends failed, and an answer
     // after that is ignored like any double end.
     activityHub().begin(activityLaneKey(token), ActivityKind::ExecuteDryRun, request.ids.size(),
-                        albumLabel(entry.roots.front()));  // request.ids follow entry.roots
+                        albumLabel(entry.roots.front(), path::kNative));  // request.ids follow entry.roots
     {
         const double capSeconds = ProcessLimits().hardCapSeconds;
         const std::string minutes = std::to_string(static_cast<long>(capSeconds / 60.0));
@@ -1914,7 +1914,7 @@ std::string actionsDeleteLocal(const ActionEntry &entry) {
     const bool dryRun = flow->dryRun != 0;
     // B14: the census entry, until the sheet opens or the 10 s below.
     activityHub().begin(activityCensusKey(serial), dryRun ? ActivityKind::DeleteCheck : ActivityKind::DeleteCensus,
-                        eligible.roots.size(), albumLabel(eligible.roots.front()));
+                        eligible.roots.size(), albumLabel(eligible.roots.front(), path::kNative));
     swapReadPlacedFiles(std::move(records), [serial](std::vector<PlacedFilesReply> replies) {
         onDeleteFilesRead(serial, replies);
     });

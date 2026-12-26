@@ -180,7 +180,7 @@ std::string gcConfirmTitle(size_t roots) {
 }
 
 std::string gcConfirmText(const std::vector<GcConfirmRoot> &roots, const GcIncomeRows &income,
-                          const GcListState &list, size_t maxListed) {
+                          const GcListState &list, size_t maxListed, path::Style style) {
     const std::vector<std::string> paths = gcAllPaths(roots);
     std::string out;
     const size_t listed = std::min(paths.size(), maxListed);
@@ -203,7 +203,7 @@ std::string gcConfirmText(const std::vector<GcConfirmRoot> &roots, const GcIncom
     if (!note.empty()) notes += "\n\n" + note;
     for (const GcConfirmRoot &r : roots) {
         if (r.listed || r.listError.empty()) continue;
-        notes += "\n\nIntake's exact list for " + albumLabel(r.root) + " could not be read: " + r.listError +
+        notes += "\n\nIntake's exact list for " + albumLabel(r.root, style) + " could not be read: " + r.listError +
                  (r.filesKnown ? "; its files are listed from its record." : ".");
     }
     const bool anyWhole = std::any_of(roots.begin(), roots.end(), [](const GcConfirmRoot &r) {
@@ -215,7 +215,7 @@ std::string gcConfirmText(const std::vector<GcConfirmRoot> &roots, const GcIncom
     }
     for (const GcConfirmRoot &r : roots) {
         if (r.listed || r.filesKnown) continue;
-        notes += "\n\nThe file list of " + albumLabel(r.root) + " could not be read: " + r.filesError + ".";
+        notes += "\n\nThe file list of " + albumLabel(r.root, style) + " could not be read: " + r.filesError + ".";
     }
     const size_t rows = income.rows;
     if (rows > 0) {

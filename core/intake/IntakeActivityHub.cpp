@@ -57,7 +57,7 @@ void ActivityHub::notifyChanged() {
 std::string ActivityHub::labelIn(const IntakeView *view, const std::string &id) const {
     if (id.empty()) return std::string();
     if (const IntakeRecord *record = view != nullptr ? view->snapshot().recordForId(id) : nullptr) {
-        return albumLabel(actionRootFor(*record));
+        return albumLabel(actionRootFor(*record), services_.style);
     }
     return labelFor(id);
 }
@@ -145,12 +145,12 @@ void ActivityHub::viewPublished(const std::shared_ptr<const IntakeView> &view) {
 std::string ActivityHub::labelFor(const std::string &id, const std::string &rootPath) const {
     const std::shared_ptr<const IntakeView> view = services_.currentView();
     if (const IntakeRecord *record = view ? view->snapshot().recordForId(id) : nullptr) {
-        return albumLabel(actionRootFor(*record));
+        return albumLabel(actionRootFor(*record), services_.style);
     }
     ActionRoot root;
     root.id = id;
     root.rootPath = rootPath;
-    return albumLabel(root);
+    return albumLabel(root, services_.style);
 }
 
 JL_COMPONENT_END

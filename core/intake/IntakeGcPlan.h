@@ -160,7 +160,8 @@ std::string gcConfirmTitle(size_t roots);
 // Delete was opened from, else "in N playlists"), those without a library
 // copy, the unchecked ones; then that the library copies stay.
 std::string gcConfirmText(const std::vector<GcConfirmRoot> &roots, const GcIncomeRows &income,
-                          const GcListState &list = GcListState(), size_t maxListed = 10);
+                          const GcListState &list = GcListState(), size_t maxListed = 10,
+                          path::Style style = path::kNative);
 
 // One line for logs: "N path(s): a | b | c (+K more); Swap, then
 // delete offered (R income row(s)[ in P playlist(s)])", "...; Swap, then

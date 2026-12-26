@@ -9,9 +9,9 @@
 
 JL_COMPONENT_BEGIN(intake)
 
-RejectForm::RejectForm(const std::vector<ActionRoot> &roots, std::size_t lastChoice)
+RejectForm::RejectForm(const std::vector<ActionRoot> &roots, std::size_t lastChoice, path::Style style)
     : title_(roots.size() == 1 ? "Reject this album?" : "Reject " + std::to_string(roots.size()) + " albums?"),
-      message_(affectedAlbumsText(roots) + "\n\nReject only changes the intake state. No files are deleted."),
+      message_(affectedAlbumsText(roots, style) + "\n\nReject only changes the intake state. No files are deleted."),
       choice_(rejectInitialChoice(lastChoice)) {}
 
 bool RejectForm::freeText() const {

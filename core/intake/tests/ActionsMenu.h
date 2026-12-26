@@ -68,13 +68,13 @@ struct PickerSheet final : Sheet {
     void answer(bool confirm) override { answered(confirm); }
 };
 
-inline LaneRunsHost hostOf(World &world, RootErrorStore &errors, jl::path::Style style) {
+inline LaneRunsHost hostOf(World &world, RootErrorStore &errors) {
     LaneRunsHost host;
     host.executor = world.executor;
     host.lane = world.executor->makeLane("intake mutation", jl::Priority::UserInitiated);
     host.processes = world.processes;
     host.cli.files = filesOf({world.config.cliPath});
-    host.cli.style = style;
+    host.cli.style = world.style;
     host.outputDirectory = world.outputDirectory;
     host.hub = &world.hub;
     host.errors = &errors;
@@ -88,8 +88,7 @@ inline LaneRunsHost hostOf(World &world, RootErrorStore &errors, jl::path::Style
     host.stuckTagWrite = [&world] { return world.stuckTagWrite; };
     host.liveRunIds = [] { return std::vector<std::string>(); };
     host.followUps = [] { return false; };
-    host.asking = nullptr;  // Menu
-    host.ended = [](std::uint64_t) {};
+    host.asking = nullptr;  // Menu, and ended
     return host;
 }
 
@@ -102,16 +101,18 @@ struct Menu final : Subject {
     std::vector<std::shared_ptr<Sheet>> sheets;  // open, the latest last
     ActionTable table;
     bool scanned = false;
+    int ended = 0;  // calls LaneRunsHost::ended told of
 
-    explicit Menu(World &w, jl::path::Style style = jl::path::Style::Posix) : world(w), runs(laneHost(style)), asking(runs, askingHost(style)) {}
+    explicit Menu(World &w) : world(w), runs(laneHost()), asking(runs, askingHost()) {}
 
-    LaneRunsHost laneHost(jl::path::Style style) {
-        LaneRunsHost host = hostOf(world, store, style);
+    LaneRunsHost laneHost() {
+        LaneRunsHost host = hostOf(world, store);
         host.asking = [this] { return asking.asking(); };
+        host.ended = [this](std::uint64_t) { ended++; };
         return host;
     }
-    AskingHost askingHost(jl::path::Style style) {
-        const LaneRunsHost lane = hostOf(world, store, style);
+    AskingHost askingHost() {
+        const LaneRunsHost lane = hostOf(world, store);
         AskingHost host;
         host.executor = lane.executor;
         host.lane = lane.lane;

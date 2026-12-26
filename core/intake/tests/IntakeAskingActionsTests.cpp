@@ -13,7 +13,7 @@ TEST(besideTheRows) {
     g_context = "picker";
     ActionRoot root;
     root.targetCollection = "[Dub]";
-    CollectionPicker picker({root}, {"[Dub]", "[Goa]"}, "");
+    CollectionPicker picker({root}, {"[Dub]", "[Goa]"}, "", kPosix);
     picker.type("goa");
     CHECK_EQ(picker.choice(), std::string("[Goa]"), "the first match");
     picker.click(-1);

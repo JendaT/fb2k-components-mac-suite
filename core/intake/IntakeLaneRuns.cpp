@@ -191,7 +191,7 @@ std::string LaneRuns::run(const ActionEntry &entry, const std::string &reason, s
         // gc's E_VERIFY names placed.target_path.
         const std::string &target = gc && !r.placedTargetPath.empty() ? r.placedTargetPath : r.targetPath;
         roots.push_back({r.id, r.rootPath, r.status, target});
-        if (firstLabel.empty()) firstLabel = albumLabel(r);
+        if (firstLabel.empty()) firstLabel = albumLabel(r, host_.cli.style);
     }
     logInfo(std::string(cliCommandName(request.command)) + ": starting for " + rootCountText(request.ids.size()) +
             ": " + idList(request.ids) +

@@ -130,6 +130,15 @@ static void testText() {
     CHECK(gcConfirmText(virtualOnly, inActive(0)).find("covers, cues") == std::string::npos,
           "a virtual root has no artifacts: no whole-folder note");
     std::vector<GcConfirmRoot> unreadable = {gcConfirmRoot(a, nullptr, "no sidecar for itk_00000012", kPosix)};
+    ActionRoot loose;
+    loose.id = "itk_00000017";
+    loose.rootPath = "C:\\income\\Loose";
+    GcConfirmRoot unlisted = gcConfirmRoot(loose, nullptr, "gone", kWindows);
+    CHECK(gcConfirmText({unlisted}, inActive(0), GcListState(), 10, kWindows).find("The file list of Loose could not be read: gone.") != std::string::npos,
+          "a folder on Windows");
+    unlisted.listError = "locked";
+    CHECK(gcConfirmText({unlisted}, inActive(0), GcListState(), 10, kWindows).find("exact list for Loose could not be read: locked.") != std::string::npos,
+          "and for gc's own list");
     const std::string none = gcConfirmText(unreadable, inActive(0));
     CHECK(none.find("No local file list could be read.") == 0 &&
               none.find("The file list of Fixture Artist \xE2\x80\x93 Placed Album could not be read: no sidecar for "

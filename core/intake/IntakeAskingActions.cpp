@@ -28,7 +28,7 @@ std::string AskingActions::reject(const ActionEntry &entry) {
     if (!host_.confirmReject()) return runs_.run(entry, std::string());
     const std::string why = runs_.whyNotStartable();
     if (!why.empty()) return notRun(entry.action, why);
-    auto form = std::make_shared<RejectForm>(entry.roots, lastReason_);
+    auto form = std::make_shared<RejectForm>(entry.roots, lastReason_, host_.cli.style);
     rejectsOpen_++;
     host_.askReject(form, [this, entry, form](bool confirmed) {
         rejectsOpen_--;
@@ -116,7 +116,8 @@ void AskingActions::onCollections(const std::shared_ptr<Assign> &assign, const R
         return noQuestion(assign, parsed.skipped > 0 ? "the CLI lists no usable collection"
                                                      : "the CLI lists no collections");
     }
-    auto picker = std::make_shared<CollectionPicker>(assign->entry.roots, reply.names, host_.recentCollections());
+    auto picker = std::make_shared<CollectionPicker>(assign->entry.roots, reply.names, host_.recentCollections(),
+                                                     host_.cli.style);
     assign->ask(picker, [this, assign, picker](bool confirmed) { answered(assign, *picker, confirmed); });
 }
 

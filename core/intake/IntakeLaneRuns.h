@@ -82,8 +82,9 @@ struct LaneRunsHost {
     std::function<std::vector<std::string>()> liveRunIds;
     std::function<bool()> followUps;
     std::function<bool()> asking;
-    // A call on `token` has ended or never started, and it was no chunk and no
-    // part of an auto-scan.
+    // A call on `token` has ended, or was refused. Not for a chunk or a part
+    // of an auto-scan, and not after stop(). Not for an assign that ended
+    // either, whatever its result: only a propose that follows it is told of.
     std::function<void(std::uint64_t token)> ended;
 };
 

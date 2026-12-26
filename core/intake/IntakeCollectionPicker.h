@@ -46,7 +46,7 @@ public:
     // `names`: the listed collections. `storedRecent`: the recent_collections
     // setting.
     CollectionPicker(const std::vector<ActionRoot> &roots, std::vector<std::string> names,
-                     const std::string &storedRecent);
+                     const std::string &storedRecent, path::Style style);
 
     const std::string &title() const { return title_; }
     const std::string &message() const { return message_; }

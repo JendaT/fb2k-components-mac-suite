@@ -44,7 +44,7 @@ struct AskingHost {
     std::shared_ptr<Executor> executor;
     std::shared_ptr<Lane> lane;
     std::shared_ptr<ProcessService> processes;
-    CliHost cli;
+    CliHost cli;  // its style is the paths'
     std::function<bool()> confirmReject;
     std::function<bool(CliConfig &config)> config;  // false: none
     std::function<std::string()> recentCollections;  // the setting, and its new value

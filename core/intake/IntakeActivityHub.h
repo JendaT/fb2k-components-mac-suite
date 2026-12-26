@@ -77,6 +77,7 @@
 
 #include "common/Base.h"
 #include "common/Executor.h"
+#include "common/Path.h"
 
 #include <atomic>
 #include <functional>
@@ -99,6 +100,7 @@ public:
         std::shared_ptr<Clock> clock;
         // The view the rows show now (null before the first).
         std::function<std::shared_ptr<const IntakeView>()> currentView;
+        path::Style style = path::kNative;  // of the roots' paths
     };
     explicit ActivityHub(Services services);
     ActivityHub(const ActivityHub &) = delete;

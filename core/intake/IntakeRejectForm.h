@@ -33,7 +33,7 @@ inline constexpr const char *kRejectPlaceholder = "Reason (optional)";
 class RejectForm {
 public:
     // `lastChoice`: rejectInitialChoice's.
-    RejectForm(const std::vector<ActionRoot> &roots, std::size_t lastChoice);
+    RejectForm(const std::vector<ActionRoot> &roots, std::size_t lastChoice, path::Style style);
 
     const std::string &title() const { return title_; }
     const std::string &message() const { return message_; }

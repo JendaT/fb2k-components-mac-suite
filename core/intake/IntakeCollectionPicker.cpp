@@ -12,11 +12,11 @@
 JL_COMPONENT_BEGIN(intake)
 
 CollectionPicker::CollectionPicker(const std::vector<ActionRoot> &roots, std::vector<std::string> names,
-                                   const std::string &storedRecent)
+                                   const std::string &storedRecent, path::Style style)
     : names_(std::move(names)) {
     const std::size_t n = roots.size();
     title_ = n == 1 ? "Assign to another collection" : "Assign " + std::to_string(n) + " albums to another collection";
-    message_ = affectedAlbumsText(roots);
+    message_ = affectedAlbumsText(roots, style);
     if (n == 1 && !roots[0].targetCollection.empty()) {
         message_ += "\n\nNow: \xE2\x86\x92 " + roots[0].targetCollection;  // U+2192
     }

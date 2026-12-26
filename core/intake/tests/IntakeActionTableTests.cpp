@@ -794,18 +794,27 @@ static void testLabels() {
     full.albumartist = "Fixture Artist";
     full.album = "Resolved Album";
     full.rootPath = "/income/dump/Fixture Artist - Resolved Album";
-    CHECK(albumLabel(full) == "Fixture Artist \xE2\x80\x93 Resolved Album", "artist – album");
+    CHECK(albumLabel(full, kPosix) == "Fixture Artist \xE2\x80\x93 Resolved Album", "artist – album");
     ActionRoot noAlbum = full;
     noAlbum.album.clear();
-    CHECK(albumLabel(noAlbum) == "Fixture Artist", "only the artist");
+    CHECK(albumLabel(noAlbum, kPosix) == "Fixture Artist", "only the artist");
     ActionRoot onlyAlbum = full;
     onlyAlbum.albumartist.clear();
-    CHECK(albumLabel(onlyAlbum) == "Resolved Album", "only the album");
+    CHECK(albumLabel(onlyAlbum, kPosix) == "Resolved Album", "only the album");
     ActionRoot folder = full;
     folder.albumartist.clear();
     folder.album.clear();
     folder.rootPath = "/income/shop/Loose Tracks/";
-    CHECK(albumLabel(folder) == "Loose Tracks", "neither: the folder name");
+    CHECK(albumLabel(folder, kPosix) == "Loose Tracks", "neither: the folder name");
+    folder.rootPath = "/income/a\\b";
+    CHECK(albumLabel(folder, kPosix) == "a\\b", "a backslash is part of a name");
+    CHECK(albumLabel(folder, kWindows) == "b", "and none on Windows");
+    folder.rootPath = "C:\\income\\shop/Loose Tracks\\";
+    CHECK(affectedAlbumsText({folder, full}, kWindows) == "Loose Tracks\nFixture Artist \xE2\x80\x93 Resolved Album", "of a drive's folder");
+    folder.rootPath = "\\\\nas\\music\\Loose Tracks";
+    CHECK(albumLabel(folder, kWindows) == "Loose Tracks", "of a share's");
+    folder.rootPath = "/";
+    CHECK(albumLabel(folder, kPosix) == folder.id, "none: the id");
 
     std::vector<ActionRoot> twelve;
     for (int i = 0; i < 12; i++) {
@@ -813,13 +822,13 @@ static void testLabels() {
         r.album = "Album " + std::to_string(i);
         twelve.push_back(r);
     }
-    const std::string text = affectedAlbumsText(twelve);
+    const std::string text = affectedAlbumsText(twelve, kPosix);
     size_t lines = 1;
     for (char c : text) lines += c == '\n';
     CHECK(lines == 11, "10 albums, then one more line");
     CHECK(text.substr(text.rfind('\n') + 1) == "and 2 more", "and N more");
     std::vector<ActionRoot> three(twelve.begin(), twelve.begin() + 3);
-    CHECK(affectedAlbumsText(three).find("more") == std::string::npos, "three albums: all listed");
+    CHECK(affectedAlbumsText(three, kPosix).find("more") == std::string::npos, "three albums: all listed");
 }
 
 static void testActionIds() {
