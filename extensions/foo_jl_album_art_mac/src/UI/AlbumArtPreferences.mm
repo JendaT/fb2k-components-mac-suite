@@ -19,7 +19,7 @@
 using jl::SettingRow;
 using Kind = jl::SettingRow::Kind;
 
-static const CGFloat kWidth = 460, kTop = 20, kControlLeft = 200, kGap = 8, kListRow = 18;
+static const CGFloat kWidth = 460, kTop = 20, kControlLeft = 200, kGap = 8, kListRow = 18, kLongNote = 28, kNoteButton = 56;
 
 @interface AlbumArtFlippedView : NSView
 @end
@@ -95,7 +95,8 @@ struct ShownRow {
     JLAddPreferencesInfoButton(_page, title, self, @selector(showComponentInfo:));
     y += 30;
 
-    const std::vector<SettingRow> rows = jl::album_art::artPage({.tidal = AlbumArtTidalState, .automatic = [] { return jl::album_art::autoCovers().state(); }});
+    const std::vector<SettingRow> rows = jl::album_art::artPage({.tidal = AlbumArtTidalState, .automatic = [] { return jl::album_art::autoCovers().state(); },
+                                                                         .selected = [] { return jl::album_art::autoCovers().selected(); }});
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const BOOL goesOn = i + 1 < rows.size() && rows[i + 1].sameLine;
         const CGFloat height = [self addRow:rows[i] at:y goesOn:goesOn];
@@ -125,10 +126,10 @@ struct ShownRow {
                 text.lineBreakMode = NSLineBreakByWordWrapping;
                 text.maximumNumberOfLines = 2;
                 text.cell.truncatesLastVisibleLine = YES;
-                text.frame = NSMakeRect(JLPrefsLeftMargin + JLPrefsIndent, y + 2, kWidth - 2 * JLPrefsLeftMargin - JLPrefsIndent, 28);
+                text.frame = NSMakeRect(JLPrefsLeftMargin + JLPrefsIndent, y + 2, kWidth - 2 * JLPrefsLeftMargin - JLPrefsIndent - (goesOn ? kNoteButton + kGap : 0), kLongNote);
                 [_page addSubview:text];
                 control = text;
-                height = 28 + kGap;
+                height = kLongNote + kGap;
             } else if (row.format) {                               // beside the control before it, up to the margin
                 const CGFloat left = NSMaxX(_rows.back().control.frame) + kGap;
                 control = JLCreateHelperText(@"");
@@ -167,10 +168,18 @@ struct ShownRow {
             height = 28;
             break;
         }
+        case Kind::Button: {                                       // beside a long note
+            NSButton *button = [self addButton:label action:@selector(stopSelected:) at:NSZeroPoint];
+            button.frame = NSMakeRect(kWidth - JLPrefsLeftMargin - kNoteButton, y, kNoteButton, NSHeight(button.frame));
+            button.accessibilityLabel = jl::ns(row.spokenName);
+            control = button;
+            height = kLongNote + kGap;
+            break;
+        }
         default:
             break;
     }
-    if (control && row.kind != Kind::Note) {
+    if (control && row.kind != Kind::Note && row.kind != Kind::Button) {
         if (!row.help.empty()) control.toolTip = jl::ns(row.help);
         control.accessibilityLabel = jl::ns(row.spokenName.empty() ? row.label : row.spokenName);
         control.tag = static_cast<NSInteger>(_rows.size());
@@ -356,6 +365,10 @@ struct ListColumn { NSString *name, *title; CGFloat width; };
             shown.control.stringValue = jl::ns(jl::settingText(shown.row, *_settings));
             continue;
         }
+        if (shown.row.kind == Kind::Button) {
+            shown.control.hidden = !shown.row.visible(*_settings);
+            continue;
+        }
         const double value = jl::settingValue(shown.row, *_settings);
         if (shown.row.kind == Kind::Toggle) static_cast<NSButton *>(shown.control).state = value != 0 ? NSControlStateValueOn : NSControlStateValueOff;
         else [static_cast<NSPopUpButton *>(shown.control) selectItemWithTag:static_cast<NSInteger>(value)];
@@ -370,6 +383,8 @@ struct ListColumn { NSString *name, *title; CGFloat width; };
     jl::changeSetting(row, *_settings, value);
     jl::album_art::artSettingsChanged().notify();                  // this page too
 }
+
+- (void)stopSelected:(NSButton *)sender { jl::album_art::autoCovers().stopSelected(); }
 
 - (void)showComponentInfo:(NSButton *)sender {
     JLShowComponentInfo(sender, JLComponentInfoRows());

@@ -28,6 +28,7 @@ CoverPlatform coverPlatform();                                     // each platf
 std::shared_ptr<CoverLog> coverLog();
 void startCovers();                                                // when foobar2000 has started
 AutoCovers& autoCovers();
+void findCoversOf(metadb_handle_list_cref tracks);                 // of their albums, once the user has agreed
 
 AlbumNote albumNote(const metadb_handle_ptr& track);               // of the folder it is in
 void undoSavedCover(const metadb_handle_ptr& track);               // the one that albumNote names

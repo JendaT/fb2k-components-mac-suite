@@ -102,6 +102,22 @@ component looks for a cover if its album has none. No panel has to be open.
 - An album without a certain match is tried again after 30 days, or when you
   switch on another source.
 
+### Find Covers for Selected Albums
+
+*New in 1.3.0.*
+
+Select albums in any list and choose **Find Covers for Selected Albums** in the
+right-click menu. They are done one after another by the same strict rules as
+**Automatic Covers**, which can stay off. Up to 200 albums at a time.
+
+- It asks before it starts, and saves only where there is no cover yet.
+- The panel's right-click menu and the preferences show how far it is, such as
+  "12 of 34, 7 saved", and have a button or an item to stop it.
+- At the end it says what was saved and why the others got nothing. Albums without
+  a certain match can be opened in a playlist, so you can try **Find Cover...**
+  on each.
+- If you quit foobar2000 meanwhile, it ends and doesn't go on later.
+
 ### Undo
 
 *New in 1.3.0.*

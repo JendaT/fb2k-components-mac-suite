@@ -3,6 +3,7 @@
 #include "album_art/fb2k/ArtPanels.h"
 #include "album_art/fb2k/ArtworkEmbed.h"
 #include "album_art/fb2k/HostAlbum.h"
+#include "common/Text.h"
 
 namespace {
 
@@ -87,6 +88,29 @@ TEST(undoFromTheMenu) {
     CHECK(coverFiles->exists(kFolder + "cover.jpg"));
 }
 
+TEST(selectedAlbums) {
+    host();
+    World w;
+    addAlbum(w, *coverFiles);
+    coverFiles->remove(kFolder + "cover.jpg");
+    coverSettings->setInt("foo_jl_album_art.auto.mode", 0);
+    coverSources = {"none"};
+    w.art.answers = {{kNotFound, {}}};
+    metadb_handle_list tracks;
+    for (const std::string& path : {kSong, "file://" + kFolder + "02.flac", std::string("http://radio/x")}) tracks.add_item(w.track(path));
+    findCoversOf(tracks);
+    CHECK_EQ(coverPrompts->asked, "Covers are saved to the album folders. Nothing is replaced.");
+    coverPrompts->answer(0);
+    CHECK_EQ(autoCovers().selected(), "0 of 1, 0 saved");
+    executor().runAll();
+    CHECK_EQ(coverPrompts->asked.substr(0, coverPrompts->asked.find('\n')), "1 had no certain match.");
+    CHECK(w.playlists.all.size() == 1);
+    coverPrompts->answer(1);
+    CHECK(w.playlists.all.size() == 2 && w.playlists.active == 1);
+    CHECK_EQ(w.playlists.all.back().first, "No Certain Cover");
+    CHECK_EQ(jl::text::join(w.playlists.all.back().second, ";"), kSong);
+}
+
 TEST(quit) {
     host();
     World w;
@@ -97,5 +121,11 @@ TEST(quit) {
     executor().advance(Millis(20000));
     executor().runAll();
     CHECK_EQ(w.art.asked, 0);
+    coverPrompts->asked.clear();
+    metadb_handle_list tracks;
+    tracks.add_item(w.track());
+    findCoversOf(tracks);
+    coverPrompts->answer(1);                                       // the question of before
+    CHECK(coverPrompts->asked.empty() && w.playlists.all.size() == 1);
     artWrites().close();
 }

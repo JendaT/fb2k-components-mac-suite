@@ -67,6 +67,8 @@ public:
     void run(Task task) override { postFetch(std::move(task)); }
     AlbumNote note(const PanelTrack& track) override { return albumNote(handleOf(track)); }
     void undoSaved(const PanelTrack& track) override { undoSavedCover(handleOf(track)); }
+    std::string selectedCovers() const override { return autoCovers().selected(); }
+    void stopSelectedCovers() override { autoCovers().stopSelected(); }
 private:
     bool compiled_ = false;
     titleformat_object::ptr title_, artist_, album_;

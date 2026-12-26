@@ -9,15 +9,17 @@ JL_COMPONENT_BEGIN(album_art)
 struct ArtPageHooks {
     std::function<TidalState()> tidal;
     std::function<std::string()> automatic;                        // AutoCovers::state
+    std::function<std::string()> selected;                         // AutoCovers::selected
 };
 
 // The preferences page, Display > Album Art, from top to bottom. A Note with a format is read again
 // with the values: settingText. Any other Note is a text of its own, or, if a row on the same line follows it, that line's
 // label. Two Notes stand for a list that each platform draws itself, with the Note's label above it: kRowSkipFolders, whose folders
-// are storedSkipFolders, and kRowSavedCovers, whose rows are savedRows.
+// are storedSkipFolders, and kRowSavedCovers, whose rows are savedRows. The one Button, kRowStopSelected, is at the right end of the
+// line of the Note before it, and calls AutoCovers::stopSelected.
 std::vector<SettingRow> artPage(const ArtPageHooks& hooks);
 
-inline constexpr std::string_view kRowTidalState = "tidal.state", kRowAutoState = "auto.state", kRowSkipFolders = "auto.skip", kRowSavedCovers = "saved.list";
+inline constexpr std::string_view kRowTidalState = "tidal.state", kRowAutoState = "auto.state", kRowSelected = "auto.selected", kRowStopSelected = "auto.selected.stop", kRowSkipFolders = "auto.skip", kRowSavedCovers = "saved.list";
 const char* tidalStateText(TidalState state);
 
 JL_COMPONENT_END

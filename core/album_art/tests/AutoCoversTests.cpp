@@ -23,6 +23,9 @@ struct Source final : ArtworkSource {
     bool configured() const override { return true; }
     void search(const TrackInfo& t, Millis, Done done) override {
         asked += t.album + ";";
+        if (has) {                                                 // one for each album it has, and none for the others
+            for (RemoteArtwork& a : artwork) a.claim.album = has(t.album) ? t.album : "Another";
+        }
         if (silent) waiting = std::move(done);
         else done(artwork, error);
     }
@@ -32,6 +35,7 @@ struct Source final : ArtworkSource {
     TrackList list = ::tracks(10);
     std::optional<SourceError> error;
     std::string asked;
+    std::function<bool(const std::string& album)> has;
     bool silent = false;
     int cancels = 0;
     Done waiting;
@@ -455,6 +459,238 @@ TEST(theListCantBeWritten) {
     b.play(Bench::track("Music/B", "B"));
     CHECK_EQ(b.source->asked, "Album;");
     CHECK(b.covers->state().starts_with("They rest: "));
+}
+
+// What was selected
+
+struct Selection : Bench {
+    explicit Selection(std::vector<std::string> names = {"A", "B", "D"}, int mode = 0) {
+        settings->setInt("foo_jl_album_art.auto.mode", mode);
+        for (const std::string& n : names) {
+            addAlbum("Music/" + n);
+            wanted.push_back(track("Music/" + n, n));
+        }
+        source->has = [](const std::string& album) { return album != "None"; };
+    }
+    bool begin() {
+        return covers->lookFor(wanted, [this](const SelectedReport& r) {
+            ++reports;
+            report = r;
+        });
+    }
+    void run() {
+        CHECK(begin());
+        settle();
+    }
+    void answer() {                                                // of the source, for the album it is asked about
+        source->waiting(source->artwork, std::nullopt);
+        settle();
+    }
+    std::vector<TrackInfo> wanted;
+    SelectedReport report;
+    int reports = 0;
+};
+
+TEST(selectedOnes) {
+    Selection b({"A", "Has", "None", "D"});                        // the mode is off, and nothing plays
+    b.files->addFile(kMount + "/Music/Has/cover.jpg", jpeg("Mine"));
+    CHECK_EQ(b.covers->selected(), "");
+    b.run();
+    CHECK_EQ(b.source->asked, "A;None;D;");
+    CHECK(b.cover("Music/A") == "C" && b.cover("Music/Has") == "Mine" && b.cover("Music/None") == "none" && b.cover("Music/D") == "C");
+    CHECK_EQ(b.reports, 1);
+    CHECK(b.report.all == 4 && b.report.done == 4 && b.report.saved == 2 && b.report.had == 1 && b.report.others.empty() && b.report.ended.empty());
+    CHECK(b.report.unsure.size() == 1 && b.report.unsure.at(0).album == "None" && b.report.unsure.at(0).location == "mac-volume://ID/Music/None/01.flac");
+    CHECK_EQ(b.log->saved().size(), 2u);                           // each can be undone
+    CHECK_EQ(b.said("Music/None"), "No certain match. Try Find Cover...");
+    CHECK_EQ(b.covers->selected(), "");
+    CHECK_EQ(b.covers->state(), "Nothing is saved automatically");
+
+    b.run();                                                       // those tried before are tried again
+    CHECK_EQ(b.source->asked, "A;None;D;None;");
+    CHECK(b.report.had == 3 && b.report.unsure.size() == 1 && b.reports == 2);
+}
+
+TEST(selectedOnesByTheSameRules) {
+    Selection b({"Undone", "Intake", "Alone", "Picture", "B"});
+    b.files->addFile(kMount + "/Music/Intake/.intake.json", "{}");
+    b.files->addFile(kMount + "/Music/Picture/folder.png", jpeg("Mine"));
+    storeSkipFolders(*b.settings, {"mac-volume://ID/Music/Alone"});
+    b.settings->setInt("foo_jl_album_art.auto.mode", 2);
+    b.play(Bench::track("Music/Undone", "Undone"));
+    b.files->remove(kMount + "/Music/Undone/cover.jpg");
+    b.log->undone(b.log->saved().at(0).id);
+    b.source->asked.clear();
+    b.run();
+    CHECK_EQ(b.source->asked, "B;");
+    CHECK(b.report.done == 5 && b.report.saved == 1);
+    CHECK((b.report.others == std::map<std::string, int>{{"A cover was undone here. Try Find Cover...", 1}, {"Automatic covers leave this folder alone", 1}, {"Intake works on this folder", 1},
+                                                         {"folder.png is there, but foobar2000 doesn't show it", 1}}));
+
+    Selection mixed({"A", "B"});
+    mixed.verdict = FolderVerdict{false, "Several albums in this folder", {}};
+    mixed.run();
+    CHECK((mixed.report.others == std::map<std::string, int>{{"Several albums in this folder", 2}}));
+
+    Selection away({"A"});
+    away.state = CoverState::Unreachable;
+    away.run();
+    CHECK((away.report.had == 0 && away.report.others == std::map<std::string, int>{{"The folder can't be read", 1}}));
+}
+
+TEST(selectedOnesNotAnswered) {
+    Selection b({"A"});
+    b.source->error = SourceError{};
+    b.source->has = [](const std::string&) { return false; };
+    b.run();
+    b.run();                                                       // without a pause
+    CHECK_EQ(b.source->asked, "A;A;");
+    CHECK((b.report.unsure.empty() && b.report.others == std::map<std::string, int>{{"Not every source answered", 1}}));
+}
+
+TEST(oneSelectionAtATime) {
+    Selection b;
+    b.source->silent = true;
+    b.run();
+    CHECK_EQ(b.covers->selected(), "0 of 3, 0 saved");
+    CHECK(!b.begin());
+    b.answer();
+    CHECK_EQ(b.covers->selected(), "1 of 3, 1 saved");
+    CHECK_EQ(b.source->asked, "A;B;");                             // never two at once
+}
+
+TEST(stopTheSelectedOnes) {
+    Selection b;
+    b.covers->stopSelected();                                      // nothing to stop
+    b.source->silent = true;
+    b.run();
+    b.answer();
+    b.covers->stopSelected();
+    CHECK_EQ(b.covers->selected(), "");
+    CHECK(b.source->cancels > 0);
+    b.answer();                                                    // too late
+    CHECK(b.cover("Music/B") == "none" && b.cover("Music/D") == "none");
+    CHECK_EQ(b.source->asked, "A;B;");
+    CHECK(b.reports == 1 && b.report.ended == "Stopped" && b.report.done == 1 && b.report.saved == 1 && b.report.others.empty());
+
+    Selection waits({"A", "B"});                                   // for its turn to write
+    waits.beforeLook = [&](int n) { if (n == 3) waits.executor->stallLane("files", true); };
+    waits.run();
+    waits.covers->stopSelected();
+    waits.executor->stallLane("files", false);
+    waits.settle();
+    CHECK(waits.cover("Music/A") == "none" && waits.source->asked == "A;");
+    CHECK(waits.reports == 1 && waits.report.done == 0 && waits.report.ended == "Stopped");
+
+    Selection written({"A", "B"});                                 // it was saved already: that counts
+    written.beforeLook = [&](int n) { if (n == 4) written.covers->stopSelected(); };
+    written.run();
+    CHECK(written.cover("Music/A") == "C" && written.source->asked == "A;");
+    CHECK(written.reports == 1 && written.report.saved == 1 && written.report.done == 1 && written.report.ended == "Stopped");
+}
+
+TEST(theOneThatPlaysGoesBetween) {
+    Selection b({"A", "B"}, 2);
+    b.addAlbum("Music/P");
+    b.source->silent = true;
+    b.run();
+    b.play(Bench::track("Music/P", "P"));
+    b.answer();
+    CHECK_EQ(b.source->asked, "A;P;");
+    b.covers->playing(std::nullopt);
+    b.answer();
+    b.answer();
+    CHECK_EQ(b.source->asked, "A;P;B;");
+    CHECK(b.cover("Music/P") == "C" && b.cover("Music/B") == "C");
+    CHECK(b.reports == 1 && b.report.done == 2 && b.report.saved == 2);
+
+    // Switched off, the one that plays ends, and the selected ones go on. And a stop leaves the one that plays alone.
+    for (const bool off : {true, false}) {
+        Selection c({"A", "B"}, 2);
+        c.addAlbum("Music/P");
+        c.source->silent = true;
+        c.play(Bench::track("Music/P", "P"));
+        c.run();
+        if (off) {
+            c.settings->setInt("foo_jl_album_art.auto.mode", 0);
+            c.covers->settingsChanged();
+        } else c.covers->stopSelected();
+        c.settle();
+        CHECK_EQ(c.source->asked, off ? "P;A;" : "P;");
+        CHECK_EQ(c.reports, off ? 0 : 1);
+        c.answer();
+        CHECK_EQ(c.cover("Music/P"), off ? "none" : "C");
+        CHECK_EQ(c.cover("Music/A"), off ? "C" : "none");
+    }
+}
+
+TEST(theModeChangesMeanwhile) {
+    Selection b({"A", "B"}, 2);
+    b.covers->playing(std::nullopt);
+    b.source->silent = true;
+    b.run();
+    b.settings->setInt("foo_jl_album_art.auto.mode", 0);           // the selected ones don't mind
+    b.covers->settingsChanged();
+    b.answer();
+    CHECK_EQ(b.cover("Music/A"), "C");
+    b.settings->setInt("foo_jl_album_art.auto.mode", 2);
+    b.addAlbum("Music/P");
+    b.play(Bench::track("Music/P", "P"));                          // waits, and is off before its turn comes
+    b.settings->setInt("foo_jl_album_art.auto.mode", 0);
+    b.answer();
+    CHECK(b.source->asked == "A;B;" && b.cover("Music/P") == "none" && b.report.saved == 2);
+}
+
+// What keeps every album from a cover ends it, and is told once.
+TEST(theSelectedOnesCantGoOn) {
+    const auto ended = [](Selection& b, std::string_view why, std::size_t done) {
+        b.run();
+        CHECK(b.report.ended.starts_with(why) && b.report.done == done && b.report.others.empty() && b.reports == 1);
+    };
+    Selection offline;
+    offline.files->addFile(kMount + "/Music/A/cover.jpg", jpeg("Mine"));
+    offline.online = false;
+    ended(offline, "There is no network", 1);
+    CHECK(offline.source->asked.empty() && offline.report.had == 1);
+
+    Selection nobody;
+    nobody.ids.clear();
+    ended(nobody, "No source to ask", 0);
+
+    Selection folders;
+    folders.settings->setString("foo_jl_album_art.auto.skip_folders", "nonsense");
+    ended(folders, "Nothing is saved: the list of folders", 0);
+
+    Selection list;
+    list.profile->addFile("/covers.json", "{}");
+    list.profile->setUnreachable("/covers.json", true);
+    ended(list, "Nothing is saved: the list of saved covers", 0);
+
+    Selection blind;
+    blind.blind = true;
+    ended(blind, "Nothing more is saved until foobar2000 starts again: it doesn't show cover.jpg", 1);
+    CHECK(blind.report.saved == 1 && blind.source->asked == "A;");
+    CHECK(blind.begin());
+    blind.settle();
+    CHECK(blind.reports == 2 && blind.report.done == 0 && blind.report.ended.starts_with("Nothing is saved until foobar2000 starts again") && blind.source->asked == "A;");
+}
+
+TEST(quitEndsTheSelectedOnes) {
+    Selection b;
+    b.source->silent = true;
+    b.run();
+    b.covers->quit();
+    b.answer();
+    CHECK(b.cover("Music/A") == "none" && b.source->asked == "A;" && b.reports == 0);
+    CHECK(!b.begin());
+
+    Selection last({"A"});                                         // it has just ended
+    last.source->silent = true;
+    last.run();
+    last.covers->stopSelected();
+    last.covers->quit();
+    last.settle();
+    CHECK_EQ(last.reports, 0);
 }
 
 TEST(quit) {

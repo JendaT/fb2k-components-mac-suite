@@ -6,6 +6,7 @@ All notable changes to Album Art (Extended) will be documented in this file.
 
 ### Added
 - **Automatic covers**: off by default; when the album that plays has no cover, one proved by the track list or a MusicBrainz id is saved to its folder, never over a file. Untested in the app.
+- **Find Covers for Selected Albums**: in the right-click menu of tracks in any list; up to 200 albums one after another by the rules of automatic covers, also while those are off, with progress, Stop and a result. Untested in the app.
 - **Never save in**: folders that automatic covers leave alone; folders Intake works on are left alone too.
 - **Undo**: takes back any picture saved to an album folder and restores the one it replaced, from the panel's menu or the new "Saved covers" list in the preferences. Untested in the app.
 - **TIDAL**: Find covers through the Tidal component when it is installed and signed in, up to the original size; no developer account needed. Existing developer credentials are used only without that component. Untested in the app.

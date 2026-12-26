@@ -36,6 +36,8 @@ struct PanelHost {
     virtual void run(Task task) = 0;
     virtual AlbumNote note(const PanelTrack& track) = 0;
     virtual void undoSaved(const PanelTrack& track) = 0;           // the picture that note() names
+    virtual std::string selectedCovers() const = 0;                // AutoCovers::selected
+    virtual void stopSelectedCovers() = 0;
 };
 
 // What the platform makes of the bytes. Any thread; null if they are broken.

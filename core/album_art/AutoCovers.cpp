@@ -9,9 +9,11 @@ namespace {
 
 constexpr const char* kNoMatch = "No certain match. Try Find Cover...";
 constexpr const char* kUnanswered = "Not every source answered. It will be tried again";
+constexpr const char* kUnansweredOnce = "Not every source answered";
+constexpr const char* kUnreadable = "The folder can't be read";
 constexpr const char* kLeftAlone = "Automatic covers leave this folder alone";
-constexpr const char* kListUnreadable = "They rest: the list of folders to leave alone can't be read. Please add them again";
-constexpr const char* kLogUnusable = "They rest: the list of saved covers can't be read or written, so nothing could be undone";
+constexpr const char* kListUnreadable = "the list of folders to leave alone can't be read. Please add them again";
+constexpr const char* kLogUnusable = "the list of saved covers can't be read or written, so nothing could be undone";
 
 // "mac-volume://<id>/Music/Album": a drive that is mounted twice, or gets another id, is still the same folder.
 std::string_view withoutDrive(std::string_view hostFolder) {
@@ -31,7 +33,7 @@ bool isIntakeMark(std::string_view name) { return text::startsWithAsciiCase(name
 }  // namespace
 
 std::optional<FolderRefusal> refusesCovers(Files& files, WriteHost& writer, const std::string& hostFolder, const std::string& folder, const std::vector<SkipFolder>& skip, path::Style style) {
-    const FolderRefusal unreachable{"The folder can't be read", true};
+    const FolderRefusal unreachable{kUnreadable, true};
     const Result<std::string> real = files.realPath(folder);
     if (!real) return unreachable;
     for (const SkipFolder& s : skip) {
@@ -78,20 +80,27 @@ void AutoCovers::settingsChanged() {
     const bool now = on();
     if (std::exchange(wasOn_, now) != now) {
         if (now) wait();
-        else stop();
+        else stopPlaying();
     }
     p_.covers->changed().notify();
 }
 
 void AutoCovers::quit() {
     over_ = true;
-    stop();
+    selected_.reset();
+    stopPlaying();
+    dropJob();
     ++step_;
 }
 
-void AutoCovers::stop() {
+void AutoCovers::stopPlaying() {
     timer_.reset();
     next_.reset();
+    if (job_ && !job_->selected) dropJob();
+    next();
+}
+
+void AutoCovers::dropJob() {
     writes_.cancel();
     if (!job_ || writing_) return;
     ++step_;
@@ -104,23 +113,63 @@ void AutoCovers::wait() {
     timer_.reset();
     if (!on() || !playing_ || !playing_->folder) return;
     timer_ = p_.executor->after(kPlayedFor, [this] {
-        if (!on() || !playing_) return;
-        if (job_) next_ = playing_;
-        else start(*playing_);
+        if (!on() || !playing_ || !resting_.empty()) return;
+        next_ = playing_;
+        next();
     });
+}
+
+// What was selected
+
+bool AutoCovers::lookFor(std::vector<TrackInfo> albums, Ended ended) {
+    if (selected_ || over_) return false;
+    selected_ = Selected{.waiting = {std::make_move_iterator(albums.begin()), std::make_move_iterator(albums.end())}, .report = {.all = albums.size()}, .ended = std::move(ended)};
+    if (!resting_.empty()) giveUpSelected("Nothing is saved until foobar2000 starts again: " + resting_);
+    next();
+    p_.covers->changed().notify();
+    return true;
+}
+
+void AutoCovers::stopSelected() {
+    if (!selected_) return;
+    giveUpSelected("Stopped");
+    if (job_ && job_->selected) dropJob();
+    next();
+    p_.covers->changed().notify();
+}
+
+void AutoCovers::giveUpSelected(const std::string& why) {
+    if (!selected_) return;
+    selected_->waiting.clear();
+    if (selected_->report.ended.empty()) selected_->report.ended = why;
 }
 
 // One album
 
-void AutoCovers::start(TrackInfo track) {
-    if (!resting_.empty()) return;
+void AutoCovers::next() {
+    if (selected_ && selected_->waiting.empty() && !(job_ && job_->selected)) {
+        p_.executor->postMain([weak = weak_from_this(), report = std::move(selected_->report), ended = std::move(selected_->ended)] {
+            if (const auto self = weak.lock(); self && !self->over_) ended(report);
+        });
+        selected_.reset();
+    }
+    if (job_) return;
+    if (!on()) next_.reset();
+    if (next_) return start(*std::exchange(next_, std::nullopt), false);
+    if (!selected_) return;
+    TrackInfo track = std::move(selected_->waiting.front());
+    selected_->waiting.pop_front();
+    start(std::move(track), true);
+}
+
+void AutoCovers::start(TrackInfo track, bool selected) {
     ++step_;
     const std::string folder = siblingOf(track.location, "", style_);
-    job_ = Job{.track = std::move(track), .folder = folder, .key = {}, .album = {}};
+    job_ = Job{.track = std::move(track), .selected = selected, .folder = folder, .key = {}, .album = {}};
     // Until the file has been read nobody knows what is to be left alone.
     post([covers = p_.covers, executor = p_.executor, read = current([this] {
         if (p_.covers->usable()) check();
-        else end();
+        else endAll(std::string("Nothing is saved: ") + kLogUnusable);
     })](WriteGate::Turn& turn) {
         if (!turn.begin()) return;
         (void)covers->load();
@@ -128,21 +177,37 @@ void AutoCovers::start(TrackInfo track) {
     });
 }
 
-void AutoCovers::end(std::optional<std::string> line) {
+void AutoCovers::end(End how, const std::string& why, bool keep) {
     ++step_;
-    if (line) lines_[job_->folder] = std::move(*line);
+    if (keep) lines_[job_->folder] = why;
     else lines_.erase(job_->folder);
+    // What was cut off isn't counted, but a cover that was saved is.
+    if (job_->selected && (how == End::Saved || selected_->report.ended.empty())) {
+        SelectedReport& r = selected_->report;
+        ++r.done;
+        switch (how) {
+            case End::Saved: ++r.saved; break;
+            case End::Had: ++r.had; break;
+            case End::Unsure: r.unsure.push_back(std::move(job_->track)); break;
+            case End::Other: ++r.others[why]; break;
+        }
+    }
     job_.reset();
     writing_ = false;
+    next();
     p_.covers->changed().notify();
-    if (!on()) next_.reset();
-    if (next_) start(*std::exchange(next_, std::nullopt));
+}
+
+void AutoCovers::endAll(const std::string& why, bool keep) {
+    if (job_->selected) giveUpSelected(why);
+    end(End::Other, why, keep);
 }
 
 void AutoCovers::rest(std::string why) {
-    p_.log->line("Automatic covers: " + why);
+    p_.log->line("Automatic covers rest until foobar2000 starts again: " + why);
     resting_ = std::move(why);
     next_.reset();
+    giveUpSelected("Nothing more is saved until foobar2000 starts again: " + resting_);
 }
 
 // An Undo knows the album as the track named it or as the folder did, and the two differ if the tracks name the discs of one folder.
@@ -156,17 +221,24 @@ std::optional<std::vector<SkipFolder>> AutoCovers::skipFolders() {
     return skip;
 }
 
+bool AutoCovers::hasOrHides(const AlbumLook& look) {
+    if (look.cover == CoverState::Missing) return false;
+    if (look.cover == CoverState::Has) end(End::Had);
+    else end(End::Other, kUnreadable);
+    return true;
+}
+
 // First what costs least.
 void AutoCovers::check() {
     ++step_;
     const auto skip = skipFolders();
-    if (!skip) return end();
+    if (!skip) return endAll(std::string("Nothing is saved: ") + kListUnreadable);
     p_.host->look(job_->track, true, current([this, skip = *skip](AlbumLook look) {
-        if (look.cover != CoverState::Missing) return end();
+        if (hasOrHides(look)) return;
         const auto answer = current([this](std::uint64_t volume, std::optional<FolderRefusal> refused) {
             const auto errors = errors_.find(volume);
-            if (refused) end(refused->unreachable ? std::nullopt : std::optional(refused->why));
-            else if (errors != errors_.end() && errors->second >= kMostErrors) end("Saving to this drive has failed several times. Nothing more is saved there until foobar2000 starts again");
+            if (refused) end(End::Other, refused->why, !refused->unreachable);
+            else if (errors != errors_.end() && errors->second >= kMostErrors) end(End::Other, "Saving to this drive has failed several times. Nothing more is saved there until foobar2000 starts again", true);
             else this->look();
         });
         p_.executor->post(Priority::Utility, [files = p_.files, writer = p_.writer, executor = p_.executor, host = job_->folder, folder = *job_->track.folder, skip, style = style_, answer] {
@@ -179,8 +251,8 @@ void AutoCovers::check() {
 void AutoCovers::look() {
     ++step_;
     p_.host->look(job_->track, false, current([this](AlbumLook look) {
-        if (look.cover != CoverState::Missing) return end();
-        if (!look.album.oneAlbum) return end(look.album.why);
+        if (hasOrHides(look)) return;
+        if (!look.album.oneAlbum) return end(End::Other, look.album.why, true);
         job_->album = std::move(look.album.album);
         job_->key = albumKey(job_->folder, job_->album.album);
         search();
@@ -189,24 +261,26 @@ void AutoCovers::look() {
 
 void AutoCovers::search() {
     ++step_;
-    if (leftAlone()) return end("A cover was undone here. Try Find Cover...");
+    if (leftAlone()) return end(End::Other, "A cover was undone here. Try Find Cover...", true);
     const std::set<std::string> sources = p_.sources();
     const int smallest = storedSmallest(*p_.settings);
-    if (sources.empty()) return end("No source to ask. See Automatic Covers...");
-    if (p_.covers->wasTried(job_->key, sources, smallest, p_.clock->wall())) return end(kNoMatch);
-    if (const auto last = unanswered_.find(job_->key); last != unanswered_.end() && p_.clock->awake() - last->second < kAskAgain) return end(kUnanswered);
-    if (!p_.online()) return end();
+    if (sources.empty()) return endAll("No source to ask. See Automatic Covers...", true);
+    if (!job_->selected) {
+        if (p_.covers->wasTried(job_->key, sources, smallest, p_.clock->wall())) return end(End::Unsure, kNoMatch, true);
+        if (const auto last = unanswered_.find(job_->key); last != unanswered_.end() && p_.clock->awake() - last->second < kAskAgain) return end(End::Other, kUnanswered, true);
+    }
+    if (!p_.online()) return endAll("There is no network");
     p_.finder->find(job_->album, smallest, current([this, sources, smallest](FinderResult result) {
         if (result.cover && result.cover->artwork.match.level <= MatchLevel::Proved) return found(std::move(result));
         if (!result.everySourceAnswered) {
             unanswered_[job_->key] = p_.clock->awake();
-            return end(kUnanswered);
+            return end(End::Other, job_->selected ? kUnansweredOnce : kUnanswered, true);
         }
         post([covers = p_.covers, log = p_.log, key = job_->key, tried = Tried{p_.clock->wall(), sources, smallest}](WriteGate::Turn& turn) {
             if (!turn.begin()) return;
             if (const Status noted = covers->noteTried(key, tried); !noted) log->line("The list of saved covers can't be written: " + noted.error().message);
         });
-        end(kNoMatch);
+        end(End::Unsure, kNoMatch, true);
     }));
 }
 
@@ -214,10 +288,10 @@ void AutoCovers::search() {
 void AutoCovers::found(FinderResult result) {
     ++step_;
     p_.host->look(job_->track, false, current([this, cover = std::move(*result.cover)](AlbumLook look) {
-        if (look.cover != CoverState::Missing) return end();
-        if (!look.album.oneAlbum) return end(look.album.why);
+        if (hasOrHides(look)) return;
+        if (!look.album.oneAlbum) return end(End::Other, look.album.why, true);
         const AlbumFacts& now = look.album.album;
-        if (now.artist != job_->album.artist || now.album != job_->album.album || now.tracks.size() != job_->album.tracks.size()) return end();   // the next track begins afresh
+        if (now.artist != job_->album.artist || now.album != job_->album.album || now.tracks.size() != job_->album.tracks.size()) return end(End::Other, "The folder has changed meanwhile");   // the next track begins afresh
         save(cover);
     }));
 }
@@ -225,7 +299,7 @@ void AutoCovers::found(FinderResult result) {
 void AutoCovers::save(FoundCover cover) {
     ++step_;
     const auto skip = skipFolders();
-    if (!skip || !p_.covers->usable() || leftAlone()) return end();
+    if (!skip || !p_.covers->usable() || leftAlone()) return end(End::Other, "It was to be left alone meanwhile");
     writing_ = true;
     writes_ = {};
     TrackInfo track = job_->track;                                 // as the list shows it
@@ -237,7 +311,7 @@ void AutoCovers::save(FoundCover cover) {
         const std::string& folder = *track.folder;
         const Result<FileInfo> song = p.files->stat(*track.file);
         if (song) result.volume = song.value().volume;
-        result.refused = song && !off.cancelled() ? refusesCovers(*p.files, *p.writer, host, folder, skip, style) : FolderRefusal{"The folder can't be read", true};
+        result.refused = song && !off.cancelled() ? refusesCovers(*p.files, *p.writer, host, folder, skip, style) : FolderRefusal{kUnreadable, true};
         if (!result.refused) {
             if (!turn.begin()) return;
             result.report = saveCover(*p.files, {}, {.folder = folder, .type = RemoteType::Front, .picture = cover.picture, .name = name, .replace = {}}, style);
@@ -250,22 +324,22 @@ void AutoCovers::save(FoundCover cover) {
 
 void AutoCovers::written(const FoundCover& cover, const Written& result) {
     ++step_;
-    if (!result.report) return end(result.refused->unreachable ? std::nullopt : std::optional(result.refused->why));
+    if (!result.report) return end(End::Other, result.refused->why, !result.refused->unreachable);
     const SaveReport& report = *result.report;
     const std::string name(path::fileName(report.path, style_));
     // The log is the system's, so it gets names and no paths.
-    if (report.end == SaveEnd::Exists) return end();
+    if (report.end == SaveEnd::Exists) return end(End::Had);
     if (report.end != SaveEnd::Saved) {
         p_.log->line("Failed to save " + name + " automatically: " + report.message);
         ++errors_[result.volume];
-        return end("Not saved: " + report.message);
+        return end(End::Other, "Not saved: " + report.message, true);
     }
     errors_.erase(result.volume);
     p_.log->line("Saved " + name + " automatically, from " + cover.artwork.sourceName);
     p_.host->look(job_->track, true, current([this, report, name](AlbumLook look) {
-        if (look.cover == CoverState::Missing) rest("They rest until foobar2000 starts again: it doesn't show " + name + ", which was saved last");
+        if (look.cover == CoverState::Missing) rest("it doesn't show " + name + ", which was saved last");
         p_.art->artSaved(job_->track, {{ArtworkType::Front, report.path}}, [](std::vector<ShownInstead>) {});
-        end();
+        end(End::Saved);
     }));
 }
 
@@ -277,11 +351,17 @@ std::string AutoCovers::line(const std::string& hostFolder) const {
     return found == lines_.end() ? "" : found->second;
 }
 
+std::string AutoCovers::selected() const {
+    if (!selected_) return "";
+    const SelectedReport& r = selected_->report;
+    return std::to_string(r.done) + " of " + std::to_string(r.all) + ", " + std::to_string(r.saved) + " saved";
+}
+
 std::string AutoCovers::state() const {
     if (!on()) return "Nothing is saved automatically";
-    if (!resting_.empty()) return resting_;
-    if (!storedSkipFolders(*p_.settings)) return kListUnreadable;
-    if (!p_.covers->usable()) return kLogUnusable;
+    if (!resting_.empty()) return "They rest until foobar2000 starts again: " + resting_;
+    if (!storedSkipFolders(*p_.settings)) return std::string("They rest: ") + kListUnreadable;
+    if (!p_.covers->usable()) return std::string("They rest: ") + kLogUnusable;
     for (const SavedCover& c : p_.covers->saved()) if (c.by == SavedBy::Automatic) return "Last: " + c.album + ", from " + c.source + ", " + p_.calendar->displayDate(c.when);
     return "Nothing saved yet";
 }

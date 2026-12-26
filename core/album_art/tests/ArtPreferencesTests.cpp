@@ -15,7 +15,8 @@ using Kind = SettingRow::Kind;
 struct Page {
     std::shared_ptr<jl::SettingsStore> store = jl::makeMemorySettings();
     TidalState tidal = TidalState::Ready;
-    std::vector<SettingRow> rows = artPage({.tidal = [this] { return tidal; }, .automatic = [] { return "Off"; }});
+    std::string selected;
+    std::vector<SettingRow> rows = artPage({.tidal = [this] { return tidal; }, .automatic = [] { return "Off"; }, .selected = [this] { return selected; }});
 
     const SettingRow& row(std::string_view id) const {
         const auto found = std::ranges::find(rows, id, &SettingRow::id);
@@ -56,13 +57,23 @@ TEST(theRows) {
 
 TEST(automatic) {
     Page p;
-    CHECK(!p.enabled("auto.min_pixels"));
+    CHECK(p.enabled("auto.min_pixels"));                           // it holds for the selected albums too
     CHECK(!p.change("auto.mode", 1));                              // showing without saving isn't built yet
     CHECK(p.change("auto.mode", 2) && storedAutoMode(*p.store) == AutoMode::Save);
-    CHECK(p.enabled("auto.min_pixels"));
     for (const int pixels : {300, 500, 1000, 1400}) CHECK(p.change("auto.min_pixels", pixels) && storedSmallest(*p.store) == pixels);
     CHECK(!p.change("auto.min_pixels", 600));
     CHECK_EQ(jl::settingText(p.row(kRowAutoState), *p.store), "Off");
+}
+
+TEST(selectedAlbums) {
+    Page p;
+    const SettingRow &state = p.row(kRowSelected), &stop = p.row(kRowStopSelected);
+    CHECK(stop.sameLine && stop.kind == Kind::Button && &stop == &state + 1);
+    CHECK(jl::settingText(state, *p.store).find("\"Find Covers for Selected Albums\"") != std::string::npos);
+    CHECK(!stop.visible(*p.store));
+    p.selected = "12 of 34, 7 saved";
+    CHECK_EQ(jl::settingText(state, *p.store), "Selected albums: 12 of 34, 7 saved");
+    CHECK(stop.visible(*p.store));
 }
 
 TEST(sources) {

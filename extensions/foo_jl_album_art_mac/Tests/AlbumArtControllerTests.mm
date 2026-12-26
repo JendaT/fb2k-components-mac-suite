@@ -906,9 +906,9 @@ void testCoverLists() {
     reset("the page's lists");
     AlbumArtPreferences *page = newPage();
     CHECK_TRUE(says(page, @"Nothing is saved automatically"), "nothing is automatic");
-    CHECK_FALSE([control(page, @"Smallest size:") isEnabled], "nothing to choose");
+    CHECK_TRUE([control(page, @"Smallest size:") isEnabled], "it holds for selected albums too");
+    CHECK_TRUE([control(page, @"Stop looking for covers for the selected albums") isHidden], "nothing to stop");
     pick(page, @"When the album I play has no cover", @"Save one to the album folder");
-    CHECK_TRUE([control(page, @"Smallest size:") isEnabled], "now there is");
     CHECK_STR_EQ([control(page, @"Smallest size:") titleOfSelectedItem], @"500 pixels", "its default");
     CHECK_TRUE(says(page, @"Nothing saved yet"), "how it stands");
 

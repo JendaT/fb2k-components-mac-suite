@@ -1,11 +1,13 @@
 #include "album_art/fb2k/HostCovers.h"
 #include "album_art/CoverUndo.h"
 #include "album_art/HostGate.h"
+#include "album_art/SelectedCovers.h"
 #include "album_art/fb2k/ArtworkEmbed.h"
 #include "album_art/fb2k/HostAlbum.h"
 #include "album_art/fb2k/HostArt.h"
 #include "album_art/fb2k/HostExecutor.h"
 #include "album_art/fb2k/HostPanel.h"
+#include "album_art/fb2k/TrackInfoReader.h"
 
 JL_COMPONENT_BEGIN(album_art)
 
@@ -39,6 +41,17 @@ Covers& covers() {
     return *all;
 }
 
+void openPlaylist(const std::vector<TrackInfo>& tracks) {
+    if (hostIsShuttingDown()) return;
+    metadb_handle_list handles;
+    for (const TrackInfo& t : tracks) handles.add_item(metadb::get()->handle_create(t.location.c_str(), t.subsong));
+    const auto playlists = playlist_manager::get();
+    const t_size playlist = playlists->create_playlist(kUnsurePlaylist, SIZE_MAX, SIZE_MAX);
+    if (playlist == SIZE_MAX) return;
+    playlists->playlist_add_items(playlist, handles, bit_array_false());
+    playlists->set_active_playlist(playlist);
+}
+
 }  // namespace
 
 std::shared_ptr<CoverLog> coverLog() { return covers().log; }
@@ -46,6 +59,12 @@ AutoCovers& autoCovers() { return *covers().automatic; }
 
 void startCovers() {
     artWrites().post([log = coverLog()](WriteGate::Turn& turn) { if (turn.begin()) (void)log->load(); });
+}
+
+void findCoversOf(metadb_handle_list_cref tracks) {
+    if (hostIsShuttingDown()) return;
+    findSelected(selectedAlbums(tracks.get_count(), [&](std::size_t i) { return std::string(tracks[i]->get_path()); }, [&](std::size_t i) { return trackInfoOf(tracks[i]); }),
+                 {.automatic = covers().automatic, .prompts = covers().p.prompts, .openPlaylist = openPlaylist});
 }
 
 AlbumNote albumNote(const metadb_handle_ptr& track) {

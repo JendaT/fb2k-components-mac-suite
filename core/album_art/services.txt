@@ -1,4 +1,5 @@
 JLSuiteLaunch
+album_art_covers_menu
 album_art_ext_ui_element
 album_art_init
 album_art_metadb_callback

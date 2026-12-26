@@ -71,9 +71,17 @@ std::vector<SettingRow> artPage(const ArtPageHooks& hooks) {
     SettingRow smallest = choice(settingKey(kSmallestKey), "Smallest size:", "Of the shorter side", kSmallestDefault, {});
     for (const int pixels : kSmallestChoices) smallest.choices.emplace_back(pixels, std::to_string(pixels) + " pixels");
     smallest.read = [](SettingsStore& store) { return static_cast<double>(storedSmallest(store)); };
-    smallest.enabled = [](SettingsStore& store) { return storedAutoMode(store) != AutoMode::Off; };
     SettingRow autoState = note(kRowAutoState, "");
     autoState.format = [ask = hooks.automatic](double) { return ask(); };
+
+    SettingRow selected = note(kRowSelected, "");
+    selected.format = [ask = hooks.selected](double) {
+        const std::string now = ask();
+        return now.empty() ? "For other albums: select them in a list and choose \"Find Covers for Selected Albums\" in the right-click menu" : "Selected albums: " + now;
+    };
+    SettingRow stop{.kind = Kind::Button, .id = std::string(kRowStopSelected), .label = "Stop", .sameLine = true};
+    stop.spokenName = "Stop looking for covers for the selected albums";
+    stop.visible = [ask = hooks.selected](SettingsStore&) { return !ask().empty(); };
 
     return {
         heading("Automatic covers"),
@@ -83,6 +91,8 @@ std::vector<SettingRow> artPage(const ArtPageHooks& hooks) {
         note(kRowSkipFolders, "Never save in:"),
         note("auto.skip.help", "These folders and all inside. Add your Intake income folders here."),
         std::move(autoState),
+        std::move(selected),
+        std::move(stop),
 
         heading("Sources"),
         note("sources", "Look for covers in:"),

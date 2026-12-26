@@ -55,6 +55,14 @@ TEST(whatThereIsToSay) {
     }
 }
 
+TEST(selectedAlbumsAtWork) {
+    for (const bool hero : {true, false}) {
+        const std::string all = text(artMenu({.hero = hero, .selected = "12 of 34, 7 saved"}));   // also without a track
+        CHECK(all.find("|Automatic Covers...|--|Selected albums: 12 of 34, 7 saved (off)|Stop Looking for Covers|--|Refresh|") != std::string::npos);
+    }
+    CHECK(artMenuChoice(item(artMenu({.selected = "0 of 1, 0 saved"}), "Stop Looking for Covers").id) == ArtMenuChoice{What::StopSelected});
+}
+
 TEST(choices) {
     const auto hero = artMenu({}), classic = artMenu({.hero = false});
     const auto chosen = [](const auto& menu, std::string_view title) { return artMenuChoice(item(menu, title).id); };

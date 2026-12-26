@@ -22,11 +22,12 @@ struct ArtMenuState {
     Slideshow slideshow;
     bool hasTrack = false, online = true;
     AlbumNote album;
+    std::string selected;                                          // AutoCovers::selected
 };
 std::vector<MenuItem> artMenu(const ArtMenuState& state);
 
 struct ArtMenuChoice {
-    enum class What { None, View, HeroType, ClassicType, Slideshow, Interval, FetchMissing, Refresh, Preferences, Undo, Automatic } what = What::None;
+    enum class What { None, View, HeroType, ClassicType, Slideshow, Interval, FetchMissing, Refresh, Preferences, Undo, Automatic, StopSelected } what = What::None;
     int value = 0;                                                 // a ViewChoice, an ArtworkType, seconds
     bool operator==(const ArtMenuChoice&) const = default;
 };

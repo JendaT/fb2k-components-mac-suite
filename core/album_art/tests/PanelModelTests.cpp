@@ -100,6 +100,8 @@ struct FakeHost final : PanelHost {
     void run(Task task) override { world.executor->post(Priority::UserInitiated, std::move(task)); }
     AlbumNote note(const PanelTrack& track) override { return {.line = "about " + shown(track), .undo = "cover.jpg"}; }
     void undoSaved(const PanelTrack& track) override { world.tell("undo for " + shown(track)); }
+    std::string selectedCovers() const override { return "3 of 9, 1 saved"; }
+    void stopSelectedCovers() override { world.tell("no more covers"); }
     World& world;
 };
 
@@ -542,6 +544,8 @@ TEST(theMenuKnowsTheAlbum) {
     CHECK_EQ(std::ranges::count_if(menu, [](const MenuItem& i) { return i.title == "about a" && !i.enabled; }), 1);
     w.choose("Undo Saved Cover");
     CHECK_EQ(w.told(), "undo for a; ");
+    w.choose("Stop Looking for Covers");
+    CHECK_EQ(w.told(), "no more covers; ");
 }
 
 TEST(quit) {

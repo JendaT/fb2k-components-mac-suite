@@ -126,7 +126,8 @@ arrows.
 
 **Preferences > Display > Album Art**:
 - **Automatic covers** - Off, or save one to the album folder; the smallest size;
-  the folders where none is ever saved; what was saved last, or why it rests.
+  the folders where none is ever saved; what was saved last, or why it rests;
+  how far the selected albums are, with **Stop**.
 - **Sources** - A switch for each: Cover Art Archive, TIDAL, iTunes, Deezer.
   Beside TIDAL it says whether it can be asked.
 - **Saving** - The file name for front covers (`cover`, `front` or `folder`),
@@ -167,6 +168,22 @@ the list of saved covers can't be read or written, as nothing could be undone
 then. An album without a certain match is asked for again after 30 days, or if
 another source is on or a smaller size is chosen; if a source didn't answer,
 after half an hour.
+
+### Find Covers for Selected Albums
+
+In the right-click menu of tracks in any list. It looks at each folder of the
+selected tracks once, one after another, by the same rules, skips and list as the
+automatic covers, but also while those are off, without the ten seconds, and for
+albums that were tried before. At most 200 folders at a time; tracks that are in
+no folder (streams, archives) are left out.
+
+It asks before it starts. While it runs, the panel's right-click menu and the
+preferences say how far it is (`12 of 34, 7 saved`) and can stop it. An album that
+starts to play goes before the next one, if automatic covers are on. At the end it
+says how many covers were saved, how many albums had one, and why the others got
+none; those without a certain match can be opened in a playlist, one track of
+each, for **Find Cover...**. It ends early without a network, without a source to
+ask, and where automatic covers rest. After a quit it doesn't go on.
 
 ### Undo
 
@@ -298,7 +315,7 @@ foo_jl_album_art_mac/
 └── README.md
 ```
 
-The artwork types, track info, embed rules and settings, the online sources and the search over them, a panel's views, fetches, steps, menu and thumbnails (`PanelModel`), saving (`PanelSave`, `CoverWriter`, `WriteGate`), the automatic covers (`AutoCovers`), the list of saved ones and its Undo (`CoverLog`, `CoverUndo`), and the Hero's layout, image set, slideshow gate and backdrop are plain C++ in `core/album_art`, with their tests. The part that uses the SDK (fetching, callbacks, text, tags, embedding, `HostCovers`) is in `core/album_art/fb2k`; the palette and the shutdown gate are in `core/common`.
+The artwork types, track info, embed rules and settings, the online sources and the search over them, a panel's views, fetches, steps, menu and thumbnails (`PanelModel`), saving (`PanelSave`, `CoverWriter`, `WriteGate`), the automatic covers and those for selected albums (`AutoCovers`, `SelectedCovers`), the list of saved ones and its Undo (`CoverLog`, `CoverUndo`), and the Hero's layout, image set, slideshow gate and backdrop are plain C++ in `core/album_art`, with their tests. The part that uses the SDK (fetching, callbacks, text, tags, embedding, `HostCovers`, `CoversMenu`) is in `core/album_art/fb2k`; the palette and the shutdown gate are in `core/common`.
 
 ## Technical Details
 
@@ -334,7 +351,7 @@ Everything is in `fb2k::configStore` under the prefix `foo_jl_album_art.`:
 | `save.name` | 0, 1, 2 | Name of a saved front cover: `cover` (also if absent), `front`, `folder` |
 
 | `auto.mode` | 0 off, 2 save | Automatic covers; anything else is off |
-| `auto.min_pixels` | 300, 500, 1000, 1400 | Smallest size of an automatic cover, shorter side; absent is 500 |
+| `auto.min_pixels` | 300, 500, 1000, 1400 | Smallest size of a cover that is saved automatically or for selected albums, shorter side; absent is 500 |
 | `auto.skip_folders` | JSON list of folders | Where no automatic cover is saved, as foobar2000 names the folders. If it can't be read, automatic covers rest |
 
 The saved covers, the albums tried without a result and those left alone after an Undo are in `foo_jl_album_art/covers.json` in the

@@ -185,6 +185,90 @@ struct Inputs : input_manager_v2 {
     }
 };
 
+struct Playlists : playlist_manager_v4 {
+    std::vector<std::pair<std::string, Strings>> all{{"Default", {}}};
+    t_size active = 0;
+    t_size get_playlist_count() override { return all.size(); }
+    t_size get_active_playlist() override { return active; }
+    void set_active_playlist(t_size i) override { active = i; }
+    t_size create_playlist(const char* name, t_size length, t_size) override {
+        all.push_back({{name, strnlen(name, length)}, {}});
+        return all.size() - 1;
+    }
+    t_size playlist_get_item_count(t_size i) override { return all.at(i).second.size(); }
+    t_size playlist_insert_items(t_size i, t_size at, const pfc::list_base_const_t<metadb_handle_ptr>& tracks, const bit_array&) override {
+        for (t_size n = 0; n < tracks.get_count(); ++n) all.at(i).second.push_back(tracks[n]->get_path());
+        return at;
+    }
+
+    // Not asked for.
+    t_size get_playing_playlist() override { return SIZE_MAX; }
+    bool remove_playlists(const bit_array&) override { return false; }
+    void playlist_enum_items(t_size, enum_items_callback&, const bit_array&) override {}
+    bool playlist_get_name(t_size, pfc::string_base&) override { return false; }
+    bool playlist_rename(t_size, const char*, t_size) override { return false; }
+    bool playlist_remove_items(t_size, const bit_array&) override { return false; }
+    bool playlist_reorder_items(t_size, const t_size*, t_size) override { return false; }
+    bool playlist_replace_item(t_size, t_size, const metadb_handle_ptr&) override { return false; }
+    void playlist_undo_backup(t_size) override {}
+    bool playlist_lock_is_present(t_size) override { return false; }
+    t_uint32 playlist_lock_get_filter_mask(t_size) override { return 0; }
+    void set_playing_playlist(t_size) override {}
+    bool reorder(const t_size*, t_size) override { return false; }
+    t_size playlist_get_focus_item(t_size) override { return pfc_infinite; }
+    void playlist_set_selection(t_size, const bit_array&, const bit_array&) override {}
+    void playlist_set_focus_item(t_size, t_size) override {}
+    void playlist_ensure_visible(t_size, t_size) override {}
+    bool playlist_undo_restore(t_size) override { return false; }
+    bool playlist_redo_restore(t_size) override { return false; }
+    bool playlist_is_undo_available(t_size) override { return false; }
+    bool playlist_is_redo_available(t_size) override { return false; }
+    void playlist_item_format_title(t_size, t_size, titleformat_hook*, pfc::string_base&, const service_ptr_t<titleformat_object>&, titleformat_text_filter*,
+                                    playback_control::t_display_level) override {}
+    bool get_playing_item_location(t_size*, t_size*) override { return false; }
+    bool playlist_sort_by_format(t_size, const char*, bool) override { return false; }
+    void on_files_deleted_sorted(const pfc::list_base_const_t<const char*>&) override {}
+    void on_files_moved_sorted(const pfc::list_base_const_t<const char*>&, const pfc::list_base_const_t<const char*>&) override {}
+    bool playlist_lock_install(t_size, const service_ptr_t<playlist_lock>&) override { return false; }
+    bool playlist_lock_uninstall(t_size, const service_ptr_t<playlist_lock>&) override { return false; }
+    bool playlist_lock_query_name(t_size, pfc::string_base&) override { return false; }
+    bool playlist_lock_show_ui(t_size) override { return false; }
+    t_size playback_order_get_count() override { return 0; }
+    const char* playback_order_get_name(t_size) override { return ""; }
+    GUID playback_order_get_guid(t_size) override { return pfc::guid_null; }
+    t_size playback_order_get_active() override { return 0; }
+    void playback_order_set_active(t_size) override {}
+    void queue_remove_mask(bit_array const&) override {}
+    void queue_add_item_playlist(t_size, t_size) override {}
+    void queue_add_item(metadb_handle_ptr) override {}
+    t_size queue_get_count() override { return 0; }
+    void queue_get_contents(pfc::list_base_t<t_playback_queue_item>&) override {}
+    t_size queue_find_index(t_playback_queue_item const&) override { return pfc_infinite; }
+    void register_callback(playlist_callback*, unsigned) override {}
+    void register_callback(playlist_callback_single*, unsigned) override {}
+    void unregister_callback(playlist_callback*) override {}
+    void unregister_callback(playlist_callback_single*) override {}
+    void modify_callback(playlist_callback*, unsigned) override {}
+    void modify_callback(playlist_callback_single*, unsigned) override {}
+    bool playlist_execute_default_action(t_size, t_size) override { return false; }
+    void playlist_set_property(t_size, const GUID&, stream_reader*, t_size, abort_callback&) override {}
+    bool playlist_get_property(t_size, const GUID&, stream_writer*, abort_callback&) override { return false; }
+    bool playlist_have_property(t_size, const GUID&) override { return false; }
+    bool playlist_remove_property(t_size, const GUID&) override { return false; }
+    void playlist_set_runtime_property(t_size, const GUID&, service_ptr_t<service_base>) override {}
+    bool playlist_get_runtime_property(t_size, const GUID&, service_ptr_t<service_base>&) override { return false; }
+    bool playlist_have_runtime_property(t_size, const GUID&) override { return false; }
+    bool playlist_remove_runtime_property(t_size, const GUID&) override { return false; }
+    t_size recycler_get_count() override { return 0; }
+    void recycler_get_content(t_size, metadb_handle_list_ref) override {}
+    void recycler_get_name(t_size, pfc::string_base&) override {}
+    t_uint32 recycler_get_id(t_size) override { return 0; }
+    void recycler_purge(const bit_array&) override {}
+    void recycler_restore(t_size) override {}
+    void playlist_get_sideinfo(t_size, stream_writer*, abort_callback&) override {}
+    t_size create_playlist_ex(const char*, t_size, t_size, metadb_handle_list_cref, stream_reader*, abort_callback&) override { return pfc_infinite; }
+};
+
 template <class T, class Api> T& service() {
     static const service_ptr_t<service_impl_t<T>> only = [] {
         const service_ptr_t<service_impl_t<T>> made = new service_impl_t<T>();
@@ -203,6 +287,8 @@ struct World {
         database.all.clear();
         refreshes.calls.clear();
         inputs.opened.clear();
+        playlists.all.resize(1);
+        playlists.active = 0;
         (void)service<Formats, input_entry>();
     }
     metadb_handle_ptr track(const std::string& path = kSong) { return database.at_(path, 0); }
@@ -218,6 +304,7 @@ struct World {
     Art& art = service<Art, album_art_manager_v2>();
     Database& database = service<Database, metadb>();
     Refreshes& refreshes = service<Refreshes, metadb_io>();
+    Playlists& playlists = service<Playlists, playlist_manager>();
     Inputs& inputs = service<Inputs, input_manager>();
     std::shared_ptr<MemoryFiles> files = std::make_shared<MemoryFiles>(nullptr, path::Style::Windows);
     abort_callback_impl abort;
@@ -246,11 +333,23 @@ struct FakeWriter : WriteHost {
 };
 struct FakePrompts : Prompts {
     std::string asked;
-    void ask(Prompt p, std::function<void(int)>) override { asked = p.message; }
+    std::function<void(int)> answer;
+    void ask(Prompt p, std::function<void(int)> answered) override {
+        asked = p.message;
+        answer = std::move(answered);
+    }
 };
 struct FakeLog : Log {
     void line(std::string_view) override {}
 };
+struct NoCovers : ArtworkSource {
+    const char* id() const override { return "none"; }
+    const char* name() const override { return "None"; }
+    void search(const TrackInfo&, Millis, Done done) override { done({}, SourceError{.code = ArtworkError::NoResults}); }
+    void tracks(const std::string&, TracksDone done) override { done({}, std::nullopt); }
+    void cancel() override {}
+};
+std::set<std::string> coverSources;
 std::shared_ptr<MemoryFiles> coverFiles = std::make_shared<MemoryFiles>(nullptr, path::Style::Windows);
 std::shared_ptr<SettingsStore> coverSettings = makeMemorySettings();
 std::shared_ptr<FakePrompts> coverPrompts = std::make_shared<FakePrompts>();
@@ -261,7 +360,7 @@ CoverPlatform jl::album_art::coverPlatform() {
     const std::shared_ptr<Executor> shared(std::shared_ptr<void>(), &executor());
     const std::shared_ptr<Clock> clock(std::shared_ptr<void>(), &executor().clock());
     const auto log = std::make_shared<FakeLog>();
-    return {.finder = std::make_shared<CoverFinder>([] { return ArtworkSources{}; }, std::make_shared<PictureLoader>(std::make_shared<FakeHttp>(), shared, nullptr), nullptr, shared, clock, log),
-            .sources = [] { return std::set<std::string>{}; }, .online = [] { return true; }, .writer = std::make_shared<FakeWriter>(), .files = coverFiles, .settings = coverSettings,
+    return {.finder = std::make_shared<CoverFinder>([] { return ArtworkSources{std::make_shared<NoCovers>()}; }, std::make_shared<PictureLoader>(std::make_shared<FakeHttp>(), shared, nullptr), nullptr, shared, clock, log),
+            .sources = [] { return coverSources; }, .online = [] { return true; }, .writer = std::make_shared<FakeWriter>(), .files = coverFiles, .settings = coverSettings,
             .clock = clock, .calendar = std::make_shared<FixedCalendar>(), .prompts = coverPrompts, .log = log, .folder = "C:\\profile"};
 }

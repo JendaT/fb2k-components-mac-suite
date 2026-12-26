@@ -35,6 +35,7 @@ JL_COMPONENT_ABOUT(
     "- Look at the results in full size, pick several at once\n"
     "- Save the original picture to the album folder and/or embed it in file tags; replacing one always asks\n"
     "- Automatic covers (off by default): saves a cover when the album that plays has none, only a proved one and never over a file\n"
+    "- Find Covers for Selected Albums, in the right-click menu of tracks in any list: the same for the albums you select\n"
     "- Undo for every picture saved to a folder"
 );
 

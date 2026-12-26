@@ -68,6 +68,12 @@ std::vector<MenuItem> artMenu(const ArtMenuState& state) {
     menu.back().enabled = state.hasTrack && state.online;
     if (!state.album.undo.empty()) menu.push_back(command(What::Undo, state.album.undoIsFront ? "Undo Saved Cover" : "Undo Saved " + state.album.undo));
     menu.push_back(command(What::Automatic, "Automatic Covers..."));
+    if (!state.selected.empty()) {
+        menu.push_back(separator());
+        menu.push_back(command(What::None, "Selected albums: " + state.selected));
+        menu.back().enabled = false;
+        menu.push_back(command(What::StopSelected, "Stop Looking for Covers"));
+    }
     menu.push_back(separator());
     menu.push_back(command(What::Refresh, "Refresh"));
     menu.push_back(separator());
