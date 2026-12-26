@@ -114,6 +114,7 @@ public:
         w.written.clear();
         w.files.clear();
         w.rejecting.clear();
+        w.failing.clear();
         w.seekRefusal = w.oddFailure = w.innerAlbumArtist = w.playlistFailure = w.hintFailure = "";
         w.canSeek = true;
         w.infoFails = false;
@@ -1207,6 +1208,22 @@ inline std::string saidOfSignedAddresses(Rig &rig) {
     h.play(second, 1);
     h.w.seekRefusal = "no such place in https://cdn.example/a.mp4?token=hidden";
     h.seek(second, 1);
+    abort_callback_dummy never;
+    file_info_impl moving;
+    double delta = 0;
+    const auto fails = [&](const char *call, const std::function<void()> &body) {
+        h.w.failing[call] = std::string(call) + ", " + failure;
+        h.attempt(body);
+    };
+    fails("seek", [&] { second->seek(1, never); });
+    fails("dynamic info", [&] { second->get_dynamic_info(moving, delta); });
+    fails("dynamic track info", [&] { second->get_dynamic_info_track(moving, delta); });
+    fails("idle", [&] { second->on_idle(never); });
+    fails("stats", [&] { second->get_file_stats(never); });
+
+    playable("1955")->sizeFailure = failure;
+    const auto unsized = h.open("tidal://track/1955");
+    fails("initialize", [&] { unsized->initialize(0, input_flag_playback, never); });
 
     NetFile *const marked = playable("1954");
     marked->failsAt = 8;
@@ -1245,6 +1262,13 @@ inline constexpr const char *kSaidOfSignedAddresses =
     "  ! other: HTTP 403: https://cdn.example/a.mp4 refused\n"
     "  log E Seek failed for track 1953: no such place in https://cdn.example/a.mp4\n"
     "  ! i/o: no such place in https://cdn.example/a.mp4\n"
+    "  ! other: seek, HTTP 403: https://cdn.example/a.mp4 refused\n"
+    "  ! other: dynamic info, HTTP 403: https://cdn.example/a.mp4 refused\n"
+    "  ! other: dynamic track info, HTTP 403: https://cdn.example/a.mp4 refused\n"
+    "  ! other: idle, HTTP 403: https://cdn.example/a.mp4 refused\n"
+    "  ! other: stats, HTTP 403: https://cdn.example/a.mp4 refused\n"
+    "  log E get_size failed: HTTP 403: https://cdn.example/a.mp4 refused\n"
+    "  ! other: initialize, HTTP 403: https://cdn.example/a.mp4 refused\n"
     // The only mark of a link that has run out may be in what is left out.
     "  log E Decoder run() exception_io for track 1954: gone: https://cdn.example/a.mp4\n"
     "  log Trying to re-resolve stream (403 retry)\n"

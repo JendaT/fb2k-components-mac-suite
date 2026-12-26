@@ -438,6 +438,8 @@ void TidalInputDecoder::seek(double seconds, abort_callback &abort) {
     } catch (const exception_io &e) {
         logError(("Seek failed for track " + m_trackId + ": " + messageOf(e)).c_str());
         if (!isExpiredLink(rawMessageOf(e))) rethrow(e);
+    } catch (const std::exception &e) {
+        rethrow(e);
     }
 
     m_decodedSeconds = seconds;  // where the new stream goes on
@@ -520,15 +522,15 @@ bool TidalInputDecoder::can_seek() {
 }
 
 bool TidalInputDecoder::get_dynamic_info(file_info &out, double &timestampDelta) {
-    return m_decoder.is_valid() && m_decoder->get_dynamic_info(out, timestampDelta);
+    return m_decoder.is_valid() && withoutSecrets([&] { return m_decoder->get_dynamic_info(out, timestampDelta); });
 }
 
 bool TidalInputDecoder::get_dynamic_info_track(file_info &out, double &timestampDelta) {
-    return m_decoder.is_valid() && m_decoder->get_dynamic_info_track(out, timestampDelta);
+    return m_decoder.is_valid() && withoutSecrets([&] { return m_decoder->get_dynamic_info_track(out, timestampDelta); });
 }
 
 void TidalInputDecoder::on_idle(abort_callback &abort) {
-    if (m_decoder.is_valid()) m_decoder->on_idle(abort);
+    if (m_decoder.is_valid()) withoutSecrets([&] { m_decoder->on_idle(abort); });
 }
 
 bool TidalInputDecoder::run_raw(audio_chunk &, mem_block_container &, abort_callback &) { throw pfc::exception_not_implemented(); }
@@ -563,7 +565,7 @@ void TidalInputDecoder::get_info(t_uint32 subsong, file_info &info, abort_callba
 }
 
 t_filestats TidalInputDecoder::get_file_stats(abort_callback &abort) {
-    return m_decoder.is_valid() ? m_decoder->get_file_stats(abort) : unknownStats();
+    return m_decoder.is_valid() ? withoutSecrets([&] { return m_decoder->get_file_stats(abort); }) : unknownStats();
 }
 
 // MARK: Info of what doesn't

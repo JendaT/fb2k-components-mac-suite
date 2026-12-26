@@ -32,6 +32,7 @@ struct NetFile {                           // what the network has at an address
     std::string refusal;                   // opening throws this
     std::size_t failsAt = SIZE_MAX;        // reading this byte throws failure
     std::string failure;
+    std::string sizeFailure;               // asking for the size throws this
     bool abortsOnOpen = false;             // as a network layer that makes a text of an abort
 };
 
@@ -46,6 +47,7 @@ struct World {
     bool canSeek = true;
     bool infoFails = false;
     std::string oddFailure;                            // the next run throws this, and it is no exception_io
+    std::map<std::string, std::string> failing;        // the next such call of an inner decoder throws this, and it is no exception_io
     std::string innerAlbumArtist;                      // a tag of the file itself
     replaygain_info innerGain = replaygain_info_invalid;
     std::function<void()> onOpen;                      // while a file is being opened
@@ -101,7 +103,10 @@ struct NetStream : file {
         return count;
     }
     void write(const void *, t_size, abort_callback &) override { throw exception_io_denied(); }
-    t_filesize get_size(abort_callback &) override { return from.shownSize; }
+    t_filesize get_size(abort_callback &) override {
+        if (!from.sizeFailure.empty()) pfc::throw_exception_with_message<exception_io>(from.sizeFailure.c_str());
+        return from.shownSize;
+    }
     t_filesize get_position(abort_callback &) override { return at; }
     void resize(t_filesize, abort_callback &) override { throw exception_io_denied(); }
     void seek(t_filesize to, abort_callback &) override {
@@ -162,6 +167,10 @@ struct InnerDecoder : input_decoder {
     std::size_t at = 0;
     std::size_t start = 0;     // of the sound in the file
 
+    static void failIfAsked(const char *call) {
+        if (const auto why = world().failing.extract(call)) throw std::runtime_error(why.mapped());
+    }
+
     void take(bool wantsFlac, abort_callback &abort) {
         std::string head(8, '\0');
         head.resize(source->read(head.data(), wantsFlac ? 4 : 8, abort));
@@ -198,9 +207,13 @@ struct InnerDecoder : input_decoder {
         if (!world().innerAlbumArtist.empty()) info.meta_set("ALBUM ARTIST", world().innerAlbumArtist.c_str());
         info.set_replaygain(world().innerGain);
     }
-    t_filestats get_file_stats(abort_callback &abort) override { return {source->get_size(abort), 1234}; }
+    t_filestats get_file_stats(abort_callback &abort) override {
+        failIfAsked("stats");
+        return {source->get_size(abort), 1234};
+    }
     void initialize(t_uint32 subsong, unsigned flags, abort_callback &) override {
         world().line(name + ": initialize " + std::to_string(subsong) + " flags " + std::to_string(flags));
+        failIfAsked("initialize");
         at = 0;
         if (!isWhole) {
             abort_callback_dummy none;
@@ -228,6 +241,7 @@ struct InnerDecoder : input_decoder {
     }
     void seek(double to, abort_callback &abort) override {
         world().line(name + ": seek " + num::fixed(to, 2));
+        failIfAsked("seek");
         if (!world().seekRefusal.empty()) {
             const std::string why = std::exchange(world().seekRefusal, {});
             if (why == "abort") throw exception_aborted();
@@ -238,16 +252,21 @@ struct InnerDecoder : input_decoder {
     }
     bool can_seek() override { return world().canSeek; }
     bool get_dynamic_info(file_info &out, double &delta) override {
+        failIfAsked("dynamic info");
         out.info_set_int("bitrate_dynamic", 321);
         delta = 0.5;
         return true;
     }
     bool get_dynamic_info_track(file_info &out, double &delta) override {
+        failIfAsked("dynamic track info");
         out.meta_set("TITLE", "dynamic");
         delta = 0.25;
         return true;
     }
-    void on_idle(abort_callback &) override { world().line(name + ": idle"); }
+    void on_idle(abort_callback &) override {
+        world().line(name + ": idle");
+        failIfAsked("idle");
+    }
 };
 
 struct Input : input_entry_v2 {
