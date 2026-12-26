@@ -131,7 +131,7 @@ Organizer makeOrganizer(PlaylistTree &tree) {
     return {.tree = tree,
             .playlists = makeFoobarPlaylists({.log = log, .stored = throughLink, .dropArrived = dropArrived}),
             .settings = plorg_config::sharedSettings(),
-            .files = jl::makeFiles(),
+            .files = jl::decomposing(jl::makeFiles()),  // the exported tree has the name that the user gives it
             .log = log,
             .clock = jl::makeClock(),
             .calendar = jl::makeCalendar(),

@@ -19,7 +19,7 @@ source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 
 core_begin -O1
 
-echo "==> Compiling unit tests (TreeNode, PlorgVolumeSyncLogic, MirrorWalk, XMLCheck, TraktorCollectionFile, LinkStore, TraktorProcess)..."
+echo "==> Compiling unit tests (TreeNode, PlorgVolumeSyncLogic, MirrorWalk, XMLCheck, TraktorCollectionFile, LinkStore, TraktorProcess, ExportTree)..."
 
 core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/TreeNodeTests.mm" \
@@ -106,6 +106,15 @@ core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     -o "$TEST_BUILD_DIR/traktorprocess_tests" &
 TRAKTORPROCESS_PID=$!
 
+core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
+    "$PROJECT_DIR/Tests/ExportTreeTests.mm" \
+    "$PROJECT_DIR"/../../shared/mac/{MacBridge,MacDecomposing}.mm \
+    "$PROJECT_DIR"/../../shared/mac/{MacFiles,MacProcesses}.cpp \
+    -DJL_OBJC_PREFIX=foo_jl_plorg \
+    -framework Cocoa \
+    -o "$TEST_BUILD_DIR/exporttree_tests" &
+EXPORTTREE_PID=$!
+
 COMPILE_FAILED=0
 wait "$TREENODE_PID"   || { echo "ERROR: TreeNode tests failed to compile" >&2;            COMPILE_FAILED=1; }
 wait "$LINKPATHS_PID"  || { echo "ERROR: link paths core tests failed to compile" >&2;     COMPILE_FAILED=1; }
@@ -116,6 +125,7 @@ wait "$XMLCHECK_PID"    || { echo "ERROR: XMLCheck tests failed to compile" >&2;
 wait "$TRAKTORFILE_PID" || { echo "ERROR: TraktorCollectionFile tests failed to compile" >&2; COMPILE_FAILED=1; }
 wait "$LINKSTORE_PID"   || { echo "ERROR: LinkStore tests failed to compile" >&2;             COMPILE_FAILED=1; }
 wait "$TRAKTORPROCESS_PID" || { echo "ERROR: TraktorProcess tests failed to compile" >&2;           COMPILE_FAILED=1; }
+wait "$EXPORTTREE_PID" || { echo "ERROR: ExportTree tests failed to compile" >&2;           COMPILE_FAILED=1; }
 
 if [ "$COMPILE_FAILED" -ne 0 ]; then
     echo "ERROR: unit test compilation failed" >&2
@@ -131,6 +141,7 @@ echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/traktorfile_tests"
 "$TEST_BUILD_DIR/linkstore_tests"
 "$TEST_BUILD_DIR/traktorprocess_tests"
+"$TEST_BUILD_DIR/exporttree_tests"
 
 core_tests_build
 core_tests_run
