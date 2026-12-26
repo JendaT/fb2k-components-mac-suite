@@ -23,6 +23,7 @@
 #include "simplaylist/LayoutModel.h"
 #include "TestHarness.h"
 
+#include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <string>
@@ -371,6 +372,204 @@ static Fixture randomFixture(int64_t style) {
     return f;
 }
 
+// ---------------------------------------------------------------------------
+// Notes: the rows of the layout without them, with a row more for each note
+// ---------------------------------------------------------------------------
+
+static std::vector<LayoutNote> notesOf(const std::vector<int64_t> &places, const std::vector<bool> &under,
+                                       const std::vector<double> &heights) {
+    std::vector<LayoutNote> notes;
+    for (size_t k = 0; k < places.size(); k++) notes.push_back({places[k], under[k], heights[k]});
+    return notes;
+}
+
+// Every answer of a model with notes against the same model without them, row by row. under: which stand directly above
+// their track; of those at one place they are the last.
+static void verifyNotes(const Fixture &f, double inset, const std::vector<int64_t> &places, const char *name,
+                        std::vector<bool> under = {}) {
+    under.resize(places.size());
+    g_context = std::string(name) + " notes, style=" + std::to_string(f.style) + " inset=" + std::to_string(inset);
+    std::vector<double> noteHeights, tops = {0};
+    for (size_t note = 0; note < places.size(); note++) {
+        noteHeights.push_back(note % 3 == 1 ? 74 : 31);
+        tops.push_back(tops.back() + noteHeights.back());
+    }
+    LayoutModel plain = buildModel(f);
+    LayoutModel m = buildModel(f);
+    for (LayoutModel *model : {&plain, &m}) {
+        model->setAlbumInset(inset);
+        model->rebuildPaddingCache();
+        model->rebuildSubgroupRowCache();
+    }
+    m.setNotes(notesOf(places, under, noteHeights));
+
+    // The walk: note k is above the header and disc header that lead to its track, or right above the track.
+    struct Shown {
+        int64_t note;  // -1 for one of the plain model's rows
+        int64_t row;   // that row, or the one the note stands above
+    };
+    const int64_t plainRows = plain.rowCount();
+    std::vector<int64_t> above;
+    for (size_t note = 0; note < places.size(); note++) {
+        const int64_t place = places[note];
+        int64_t row = place >= f.itemCount ? plainRows : plain.rowForPlaylistIndex(place);
+        while (!under[note] && row > 0 && row < plainRows && (plain.isRowGroupHeader(row - 1) || plain.isRowSubgroupHeader(row - 1))) row--;
+        above.push_back(row);
+    }
+    std::vector<Shown> shown;
+    size_t k = 0;
+    for (int64_t row = 0; row <= plainRows; row++) {
+        for (; k < above.size() && above[k] == row; k++) shown.push_back({(int64_t)k, row});
+        if (row < plainRows) shown.push_back({-1, row});
+    }
+    CHECK_EQ(m.rowCount(), (int64_t)shown.size(), "rowCount");
+
+    std::vector<int64_t> groupRows(f.groupStarts.size(), 0);
+    std::vector<double> groupHeights(f.groupStarts.size(), 0);
+    double y = 0, notesAbove = 0;
+    for (size_t r = 0; r < shown.size(); r++) {
+        const int64_t row = (int64_t)r, base = shown[r].row;
+        const bool isNote = shown[r].note >= 0;
+        const double height = isNote ? noteHeights[(size_t)shown[r].note] : plain.heightForRow(base);
+        CHECK_EQ(m.noteIndexForRow(row), shown[r].note, "noteIndexForRow");
+        CHECK_FLOAT_EQ(m.yOffsetForRow(row), y, "yOffsetForRow");
+        CHECK_FLOAT_EQ(m.heightForRow(row), height, "heightForRow");
+        CHECK_EQ(m.groupIndexForRow(row), plain.groupIndexForRow(base), "groupIndexForRow");
+        CHECK_EQ(m.playlistIndexForRow(row), isNote ? -1 : plain.playlistIndexForRow(base), "playlistIndexForRow");
+        CHECK_EQ(m.isRowGroupHeader(row), !isNote && plain.isRowGroupHeader(base), "isRowGroupHeader");
+        CHECK_EQ(m.isRowSubgroupHeader(row), !isNote && plain.isRowSubgroupHeader(base), "isRowSubgroupHeader");
+        CHECK_EQ(m.isRowPaddingRow(row), !isNote && plain.isRowPaddingRow(base), "isRowPaddingRow");
+        CHECK(m.subgroupAtRow(row) == (isNote ? std::nullopt : plain.subgroupAtRow(base)), "subgroupAtRow");
+        if (isNote) {
+            CHECK_EQ(m.rowForNote(shown[r].note), row, "rowForNote");
+            const int64_t place = places[(size_t)shown[r].note];
+            CHECK_EQ(m.insertionPlaylistIndexForDropRow(row), place >= f.itemCount ? -1 : place, "a drop at a note");
+        } else {
+            const int64_t index = plain.playlistIndexForRow(base);
+            if (index >= 0) CHECK_EQ(m.rowForPlaylistIndex(index), row, "rowForPlaylistIndex");
+            if (index >= 0 && plain.hasSubgroupAtPlaylistIndex(index)) {
+                int64_t below = m.rowForSubgroupAtPlaylistIndex(index) + 1;
+                while (m.noteIndexForRow(below) >= 0) below++;
+                CHECK_EQ(m.playlistIndexForRow(below), index, "rowForSubgroup");
+                CHECK(m.isRowSubgroupHeader(m.rowForSubgroupAtPlaylistIndex(index)), "and it is a disc header");
+            }
+            CHECK_EQ(m.insertionPlaylistIndexForDropRow(row), plain.insertionPlaylistIndexForDropRow(base), "a drop");
+        }
+        // A group holds its own rows and the notes that have one of them on both sides.
+        const int64_t group = plain.groupIndexForRow(base);
+        // One directly above the first track of a group without a header row is the group's first row.
+        const bool between = isNote && (base == plainRows || (base == plain.rowForGroupHeader(group) &&
+                                                             !under[(size_t)shown[r].note]));
+        CHECK_EQ(m.isNoteInsideGroup(shown[r].note), isNote && group >= 0 && !between, "isNoteInsideGroup");
+        if (group >= 0 && !between) {
+            groupRows[(size_t)group]++;
+            groupHeights[(size_t)group] += height;
+        }
+        for (const double into : {(double)0, height / 2, height - (double)0.5}) {
+            CHECK_EQ(m.rowAtY(y + into), row, "rowAtPoint");
+            // The drop search as without notes, at the same distance from the rows; then above the notes there.
+            const int64_t position = plain.dropPositionNearY(isNote ? y - notesAbove : y + into - notesAbove, kDropRadius);
+            const int64_t index = plain.insertionPlaylistIndexForDropRow(position);
+            const int64_t got = m.dropPositionNearY(y + into, kDropRadius);
+            CHECK_EQ(m.insertionPlaylistIndexForDropRow(got), index, "a drop lands where it would without notes");
+            const int64_t place = index < 0 ? f.itemCount : index;
+            const auto first = std::find_if(places.begin(), places.end(), [&](int64_t p) {
+                return std::min(p, f.itemCount) == place;
+            });
+            const size_t at = (size_t)(first - places.begin());
+            if (first != places.end() && (!under[at] || position >= above[at])) {
+                CHECK_EQ(m.noteIndexForRow(got), first - places.begin(), "and shows above the notes there");
+            } else {
+                CHECK_FLOAT_EQ(m.yOffsetForRow(got) -
+                                   tops[(size_t)(std::upper_bound(above.begin(), above.end(), position) - above.begin())],
+                               plain.yOffsetForRow(position), "or at the same row");
+            }
+        }
+        y += height;
+        if (isNote) notesAbove += height;
+    }
+    CHECK_FLOAT_EQ(m.totalContentHeight(), y, "the heights' sum");
+    CHECK_EQ(m.rowAtY(y), -1, "nothing below the end");
+    CHECK_EQ(m.rowAtY(-1), -1, "nor above the start");
+    CHECK_FLOAT_EQ(m.yOffsetForRow((int64_t)shown.size() + 3), y, "yOffsetForRow past the end");
+    CHECK_EQ(m.playlistIndexForRow((int64_t)shown.size()), -1, "no track past the end");
+    CHECK_EQ(m.noteIndexForRow((int64_t)shown.size()), -1, "nor a note");
+    CHECK_EQ(m.insertionPlaylistIndexForDropRow((int64_t)shown.size()), -1, "a drop there appends");
+    for (size_t g = 0; g < f.groupStarts.size(); g++) {
+        CHECK_EQ(m.totalRowsInGroup((int64_t)g), groupRows[g], "totalRowsInGroup");
+        CHECK_FLOAT_EQ(m.pixelHeightForGroup((int64_t)g), groupHeights[g], "pixelHeightForGroup");
+        const int64_t header = m.rowForGroupHeader((int64_t)g);
+        const int64_t first = shown[(size_t)header].note;
+        CHECK((first < 0 || under[(size_t)first]) && shown[(size_t)header].row == plain.rowForGroupHeader((int64_t)g),
+              "rowForGroupHeader");
+    }
+
+    // Without notes again it is the plain model.
+    m.setNotes({});
+    CHECK_EQ(m.rowCount(), plainRows, "rowCount without notes");
+    for (int64_t row = 0; row < plainRows; row++) {
+        CHECK_DOUBLE_EQ(m.yOffsetForRow(row), plain.yOffsetForRow(row), "yOffsetForRow without notes");
+        CHECK_EQ(m.playlistIndexForRow(row), plain.playlistIndexForRow(row), "playlistIndexForRow without notes");
+    }
+}
+
+static void testNotes(void) {
+    // Two albums, the first with two discs from its first track on. Notes at a first track, inside, at a disc header,
+    // at the last track and at the end, several at one place.
+    for (int64_t style = 0; style <= 3; style++) {
+        for (const double inset : {(double)0, (double)10}) {
+            const Fixture f = {8, {0, 5}, {0, 3}, {1, 2}, style, 22, 28};
+            verifyNotes(f, inset, {0}, "first track");
+            verifyNotes(f, inset, {2}, "inside");
+            verifyNotes(f, inset, {3}, "disc header");
+            verifyNotes(f, inset, {5}, "between albums");
+            verifyNotes(f, inset, {7}, "last track");
+            verifyNotes(f, inset, {8}, "end");
+            verifyNotes(f, inset, {0, 0, 2, 3, 3, 3, 5, 5, 7, 8, 8}, "several");
+            const Fixture one = {1, {0}, {}, {4}, style, 22, 28};
+            verifyNotes(one, inset, {0, 0, 1, 1}, "one track");
+            verifyNotes(f, inset, {0}, "under the first header", {true});
+            verifyNotes(f, inset, {3}, "under a disc header", {true});
+            verifyNotes(f, inset, {0, 0, 2, 3, 3, 5, 5, 5}, "above and under",
+                        {false, true, true, false, true, false, true, true});
+        }
+    }
+    verifyNotes({6, {}, {}, {}, 0, 22, 28}, 0, {0, 3, 3, 6}, "no groups");
+    verifyNotes({0, {}, {}, {}, 0, 22, 28}, 0, {0, 0}, "empty list");
+
+    seedRng(0x00073500);
+    for (int i = 0; i < 150; i++) {
+        const Fixture f = randomFixture((int64_t)(nextRand() % 4));
+        std::vector<int64_t> places;
+        const int64_t notes = randRange(1, 12);
+        for (int64_t n = 0; n < notes; n++) places.push_back(randRange(0, f.itemCount));
+        std::sort(places.begin(), places.end());
+        std::vector<bool> under;
+        for (size_t n = 0; n < places.size(); n++) {
+            const bool after = n > 0 && places[n - 1] == places[n] && under[n - 1];
+            under.push_back(places[n] < f.itemCount && (after || nextRand() % 2));
+        }
+        char name[32];
+        snprintf(name, sizeof(name), "rand#%d", i);
+        verifyNotes(f, 0, places, name);
+        verifyNotes(f, 0, places, name, under);
+    }
+
+    g_context = "note places";
+    LayoutModel m = buildModel({4, {0, 2}, {}, {0, 0}, 0, 22, 28});
+    m.setNotes({{1, false, 20}, {9, false, 20}});
+    CHECK_EQ(m.rowForNote(1), m.rowCount() - 1, "one past the item count is at the end");
+    CHECK_EQ(m.insertionPlaylistIndexForDropRow(m.rowForNote(1)), -1, "and a drop there appends");
+    CHECK_EQ(m.rowForNote(2), -1, "no such note");
+    CHECK_EQ(m.rowForNote(-1), -1, "nor this one");
+    m.setGroupStarts({0, 1});
+    m.itemCount = 12;
+    m.rebuildPaddingCache();
+    m.rebuildSubgroupRowCache();
+    CHECK_EQ(m.rowForNote(0), 2, "another layout places them anew: above the second header");
+    CHECK_EQ(m.playlistIndexForRow(m.rowForNote(1) + 1), 9, "and by the place asked for, now that it exists");
+}
+
 int main(void) {
     {
 
@@ -509,6 +708,8 @@ int main(void) {
         snprintf(name, sizeof(name), "rand#%d", i);
         verifyFixture(f, name);
     }
+
+    testNotes();
 
     TEST_MAIN_END();
 

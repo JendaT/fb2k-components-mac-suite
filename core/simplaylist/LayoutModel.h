@@ -21,6 +21,13 @@
 
 JL_COMPONENT_BEGIN(simplaylist)
 
+// A row of its own between the others, as tall as its height: above the track at its position, or at the end.
+struct LayoutNote {
+    int64_t at = 0;            // one past the item count is at the end
+    bool underHeader = false;  // directly above the track, below its group and disc header; else above the header
+    double height = 0;
+};
+
 // PRECONDITIONS the row arithmetic relies on (not enforced at runtime - the
 // producer must guarantee them, and persisted data must be validated first):
 //   - groupStarts[0] == 0 and groupStarts is strictly increasing, in-range
@@ -65,6 +72,16 @@ public:
     void rebuildPaddingCache();      // the padding before each group, and all of it
     void rebuildSubgroupRowCache();  // each subgroup's header row, one pass (run AFTER rebuildPaddingCache)
 
+    // --- Notes (docs/NOTES.md of the component) ---
+    // In order: positions rise, and of those at one track the ones under the header come last. They hold across the
+    // rebuilds above. Every row and pixel function below counts them; a note's row has playlist index -1, is no header,
+    // subgroup or padding, and is in the group of the row it stands above. A group's rows and height hold only the notes
+    // between its own rows and, in a group without a header row, those directly above its first track: it starts there.
+    void setNotes(std::vector<LayoutNote> notes);
+    int64_t noteIndexForRow(int64_t row) const;  // -1 for a row that isn't a note
+    int64_t rowForNote(int64_t note) const;      // -1 for no such note
+    bool isNoteInsideGroup(int64_t note) const;  // among one group's own rows, so not between two, nor at the end
+
     // --- Row mapping. -1 is no row, no group or no track ---
     int64_t rowCount() const;
     int64_t cumulativePaddingBeforeGroup(int64_t group) const;
@@ -99,7 +116,7 @@ public:
     // Closest valid drop position to y: before a track, or after the last track of a group.
     // Position N means "insert before row N"; N == rowCount is the end of the list.
     // Searches +/- radius rows around the row at y, and returns rowCount if none of them
-    // is valid. No rows returns 0.
+    // is valid. No rows returns 0. Where the place has notes, the row of the first: a drop lands above them.
     int64_t dropPositionNearY(double y, int64_t radius) const;
     // Playlist index a drop at this row inserts before; header, subgroup and padding rows
     // resolve to the next track. -1 means append: out of range, or no track follows.
@@ -113,8 +130,36 @@ private:
     int64_t groupEnd(int64_t group) const;
     int64_t groupHoldingIndex(int64_t index) const;
     void rebuildGroupHeaderRows() const;
+    void rebuildSubgroupRows();
     IndexRange subgroupRowsOfGroup(int64_t group) const;
     bool subgroupRowAt(int64_t row, IndexRange within) const;
+
+    // The layout without notes.
+    int64_t baseRowCount() const;
+    int64_t baseTotalRowsInGroup(int64_t group) const;
+    int64_t baseGroupIndexForRow(int64_t row) const;
+    int64_t baseRowForGroupHeader(int64_t group) const;
+    bool baseIsRowGroupHeader(int64_t row) const;
+    bool baseIsRowPaddingRow(int64_t row) const;
+    int64_t basePlaylistIndexForRow(int64_t row) const;
+    int64_t baseRowForPlaylistIndex(int64_t index) const;
+    bool baseIsRowSubgroupHeader(int64_t row) const;
+    std::optional<size_t> baseSubgroupAtRow(int64_t row) const;
+    int64_t baseRowForSubgroupAtPlaylistIndex(int64_t index) const;
+    double baseHeightForRow(int64_t row) const;
+    double baseYOffsetForRow(int64_t row) const;
+    double baseTotalContentHeight() const;
+    double basePixelHeightForGroup(int64_t group) const;
+    int64_t baseRowAtY(double y) const;
+    int64_t baseDropPositionNearY(double y, int64_t radius) const;
+    int64_t baseInsertionPlaylistIndexForDropRow(int64_t row) const;
+
+    void rebuildNoteRows();
+    int64_t notesAboveRow(int64_t row) const;
+    int64_t rowForBaseRow(int64_t row) const;
+    size_t firstNoteInsideGroupAtRow(int64_t row) const;
+    IndexRange notesInsideGroup(int64_t group) const;
+    int64_t firstNoteEndingBelow(double y) const;
 
     SharedList<int64_t> m_groupStarts;
     SharedList<int64_t> m_groupPaddingRows;
@@ -138,6 +183,14 @@ private:
     // query reads them with a binary search, inside its group's subgroups where it knows the group.
     std::vector<int64_t> m_subgroupRows;
     std::vector<int64_t> m_groupFirstSubgroup;
+
+    // The notes as asked for, and of each the place in this list, the row of the layout without notes it stands above, and
+    // whether it is under the header of a group without a header row, whose first row it is.
+    std::vector<LayoutNote> m_notes;
+    std::vector<int64_t> m_notePlaces;
+    std::vector<int64_t> m_noteBaseRows;
+    std::vector<bool> m_noteOpensGroup;
+    std::vector<double> m_noteTops;  // the heights of the notes before each, and of all last
 };
 
 JL_COMPONENT_END
