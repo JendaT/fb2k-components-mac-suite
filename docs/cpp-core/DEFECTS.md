@@ -40,6 +40,7 @@ Each one is moved as it is, with a test that records it where the last column na
 | Cloud Streamer | `buildTracklistQuery` | `"` and `\` in user or slug aren't escaped | `MixcloudParserTests.mm` |
 | Cloud Streamer | `isValidYtDlpBinary` | The allowed folders are a text prefix: `/opt/homebrew/bin/../../../usr/bin/true` passes | `YtDlpWrapperTests.mm` |
 | Cloud Streamer | `CloudParts`, `decomposing` | Accented letters reach yt-dlp decomposed, as `NSTask` passed them on: a search for "Björk" is sent as "Bjo" + U+0308 + "rk", and an address with such a letter gets another escape. Whether SoundCloud and Mixcloud take both alike wasn't tried | `CachesTests.mm`, `argumentsOfYtDlp` |
+| Cloud Streamer | `CloudInputDecoder`, SoundCloud and Mixcloud | The decoder gets the whole signed stream address as its path, and its errors go to foobar2000 unchanged, so a message that names the path shows the signature. `openStream` also writes the first 80 characters of the address to the console, always, which with a short host and path includes the start of the query. Tidal's decoder takes the query out (`withoutSignatures`) | reading only |
 | Cloud Streamer | CUE sheet | A negative start time gives `0-1:0-1:0-37` | `CueSheetTests.cpp` |
 | Waveform Seekbar | `getDatabasePath` | Cuts `file://` without decoding percent escapes | reading only |
 
