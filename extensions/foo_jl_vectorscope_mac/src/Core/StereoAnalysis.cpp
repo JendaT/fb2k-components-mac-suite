@@ -19,6 +19,12 @@ namespace {
     const double kAutoGainEase = 0.15;   // seconds
     // A released extreme this close to the reading lands on it.
     const float  kRangeSnap = 0.002f;
+
+    // Damaged float files can hold NaN, infinite or absurdly large samples.
+    // Beyond +60 dBFS reads as silence, as in the Spectrum Analyzer.
+    inline float cleanSample(float v) {
+        return std::fabs(v) <= 1000.0f ? v : 0.0f;
+    }
 }
 
 void goniometerPoints(const float* lr, size_t frames, float gain, float* xy) {
@@ -260,8 +266,20 @@ void StereoAnalyzer::rebuild() {
     _dirty = false;
 }
 
+const float* StereoAnalyzer::cleanSamples(const float* lr, size_t frames) {
+    const size_t n = frames * 2;
+    size_t i = 0;
+    while (i < n && cleanSample(lr[i]) == lr[i]) ++i;
+    if (i == n) return lr;
+    // The band filters and the auto gain would never let go of one.
+    _clean.resize(n);
+    std::transform(lr, lr + n, _clean.begin(), cleanSample);
+    return _clean.data();
+}
+
 void StereoAnalyzer::process(const float* lr, size_t frames, double sampleRate, float* xy) {
     if (frames == 0 || sampleRate <= 0.0) return;
+    lr = cleanSamples(lr, frames);
     if (sampleRate != _sampleRate) {
         _sampleRate = sampleRate;
         _wide.reset();
