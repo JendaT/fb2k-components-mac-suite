@@ -12,6 +12,7 @@
 #import "PlorgOutlineView.h"
 #import "PathMappingWindowController.h"
 #import "StrawberryImportPreviewController.h"
+#import "../Core/OrganizerFiles.h"
 #import "../Core/TreeModel.h"
 #import "../Core/TreeNode.h"
 #import "../Core/PlorgPathCodec.h"
@@ -131,7 +132,7 @@ Organizer makeOrganizer(PlaylistTree &tree) {
     return {.tree = tree,
             .playlists = makeFoobarPlaylists({.log = log, .stored = throughLink, .dropArrived = dropArrived}),
             .settings = plorg_config::sharedSettings(),
-            .files = jl::decomposing(jl::makeFiles()),  // the exported tree has the name that the user gives it
+            .files = organizerFiles(),
             .log = log,
             .clock = jl::makeClock(),
             .calendar = jl::makeCalendar(),

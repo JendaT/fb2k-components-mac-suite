@@ -7,6 +7,7 @@
 //
 
 #import <Foundation/Foundation.h>
+#include "../src/Core/OrganizerFiles.h"
 #include "../../../shared/mac/Bridge.h"
 #include "../../../shared/mac/Services.h"
 #include "common/tests/Check.h"
@@ -34,7 +35,7 @@ TEST(exportedNames) {
 
         organizer_cases::World world;
         organizer_cases::FakePanel panel(world);
-        panel.organizer.files = jl::decomposing(jl::makeFiles());
+        panel.organizer.files = organizerFiles();
         panel.tree.appendRoot(makeNode(PlaylistNode::Kind::Playlist, "A"));
         for (int turn = 0; turn < 2; ++turn) {  // the second over the first
             panel.commands.exportTree(str(ours) + "/" + name);
