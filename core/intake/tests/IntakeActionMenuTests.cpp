@@ -120,5 +120,5 @@ TEST(quitStopsWatching) {
 
 TEST(everySessionIsReplayed) {
     // Those of PlacementScenario.h: one that is added is listed in a test of core as well.
-    CHECK_EQ(actions::PlacementScript::cases().size(), 27u, "9 in IntakeExecuteActionsTests, 16 in IntakeDeleteActionsTests, 2 here");
+    CHECK_EQ(actions::PlacementScript::cases().size(), 29u, "11 in IntakeExecuteActionsTests, 16 in IntakeDeleteActionsTests, 2 here");
 }

@@ -30,6 +30,7 @@ public:
     void afterRuns();
     void leftovers();
     void leftoversEnd();
+    void leftoversWithoutPaths();
     void noFolder();
     void folderCantBeRead();
     void deletes();
@@ -44,6 +45,7 @@ public:
     void quitExecuteSheet();
     void quitRun();
     void quitRunScan();
+    void quitAdoptedRun();
     void quitFollowUpGc();
     void quitDeleteReads();
     void quitDeleteSheet();
@@ -158,14 +160,16 @@ protected:
     }
     // A run file of an earlier session, with its output.
     void left(const std::string &stem, const std::vector<int> &roots, std::int64_t pid, const std::string &output,
-              CliCommand command = CliCommand::Execute, bool followUps = true) {
+              CliCommand command = CliCommand::Execute, bool followUps = true, bool paths = true) {
         RunFile file;
         file.command = command;
         file.provisional = pid == 0;
         file.pid = pid;
         file.start.seconds = pid == 0 ? 0 : 5;
         file.ids = idsOf(roots);
-        for (int n : roots) file.rootPaths.push_back("/Income/" + std::to_string(n));
+        for (int n : roots) {
+            if (paths) file.rootPaths.push_back("/Income/" + std::to_string(n));
+        }
         file.output = runOutputName(stem);
         if (followUps) file.followUps.recorded = file.followUps.swap = file.followUps.deleteLocal = true;
         std::string error;
@@ -184,6 +188,7 @@ inline const std::vector<PlacementScript::Case> &PlacementScript::cases() {
         {"swap and delete after runs", &PlacementScript::afterRuns},
         {"runs of an earlier session", &PlacementScript::leftovers},
         {"runs of an earlier session end", &PlacementScript::leftoversEnd},
+        {"runs of an earlier session without paths", &PlacementScript::leftoversWithoutPaths},
         {"no folder for run files", &PlacementScript::noFolder},
         {"a folder that can't be read", &PlacementScript::folderCantBeRead},
         {"delete local copy", &PlacementScript::deletes},
@@ -198,6 +203,7 @@ inline const std::vector<PlacementScript::Case> &PlacementScript::cases() {
         {"quit with Execute open", &PlacementScript::quitExecuteSheet},
         {"quit during a run", &PlacementScript::quitRun},
         {"quit during the run scan", &PlacementScript::quitRunScan},
+        {"quit as an adopted run ends", &PlacementScript::quitAdoptedRun},
         {"quit during the gc after a run", &PlacementScript::quitFollowUpGc},
         {"quit while Delete reads", &PlacementScript::quitDeleteReads},
         {"quit with Delete open", &PlacementScript::quitDeleteSheet},
@@ -721,6 +727,19 @@ inline void PlacementScript::leftoversEnd() {
     ends(0, rows({4}));
     loaded();
     files();
+}
+
+// An error that names only a folder still finds its album.
+inline void PlacementScript::leftoversWithoutPaths() {
+    for (int n : range(1, 4)) approved(n);
+    w_.live = {90};
+    const auto failed = [](int placed, int other) { return "{\"ok\":false,\"data\":" + rows({placed}) + ",\"errors\":[" + error("E_IO", other) + "]}"; };
+    left("execute-20260101-000000-1", {1, 2}, 80, failed(1, 2), CliCommand::Execute, false, false);
+    left("execute-20260101-000000-2", {3, 4}, 90, failed(3, 4), CliCommand::Execute, false, false);
+    begin();
+    loaded();
+    exited(90);
+    loaded();
 }
 
 inline void PlacementScript::noFolder() {
@@ -1270,6 +1289,20 @@ inline void PlacementScript::quitRunScan() {
     ownQuit();
     files();
     watching();
+}
+
+// The end is reported already, too late to be cancelled: the run is the next session's.
+inline void PlacementScript::quitAdoptedRun() {
+    approved(1);
+    w_.live = {90};
+    left("execute-20260101-000000-1", {1}, 90, reply({1}));
+    begin();
+    w_.say("the process 90 ends");
+    w_.live.erase(90);
+    w_.exits.at(90)();
+    ownQuit();
+    watching();
+    files();
 }
 
 inline void PlacementScript::quitFollowUpGc() {

@@ -8,7 +8,8 @@ using actions::Texts;
 
 TEST(sessions) {
     actions::asRecorded({"no execute", "how runs end", "no folder for run files", "a folder that can't be read", "quit during a dry run",
-                         "quit with Execute open", "quit during a run", "quit during the run scan", "execute is checked"});
+                         "quit with Execute open", "quit during a run", "quit during the run scan", "execute is checked",
+                         "runs of an earlier session without paths", "quit as an adopted run ends"});
 }
 
 TEST(theTicks) {
@@ -64,6 +65,7 @@ public:
         pressButton(0);
         CHECK(!said("left out"), "the same target in the CLI's spelling is no change");
         CHECK(said("Placing 2 albums"), "the status bar");
+        CHECK(w_.processes->calls.back().spec.stderrToDevNull, "nothing keeps its stderr, which could grow without end");
         const std::string file = "C:\\cache\\execute-20241004-000000-000.run";
         CHECK(w_.runFiles.files.contains(file), "the run file");
         CHECK(!w_.runFiles.files.empty() && w_.runFiles.files.begin()->second.find("\"pid\"") == std::string::npos, "without a pid before the start");

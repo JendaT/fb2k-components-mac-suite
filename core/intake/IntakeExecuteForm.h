@@ -8,6 +8,9 @@
 //  unticked while it can't be clicked; ticking the first again brings its tick
 //  back. It starts unticked every time.
 //
+//  The buttons, in this order: Execute, which Return presses, and "Cancel",
+//  which Escape presses.
+//
 //  Main thread only.
 //
 

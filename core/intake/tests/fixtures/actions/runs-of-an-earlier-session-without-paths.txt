@@ -1,0 +1,22 @@
+0 Info [intake] execute: adopted a run from an earlier session: pid 90, 2 roots: itk_00000003 itk_00000004 (run file execute-20260101-000000-2.run); intake commands wait until it ends
+0 bar: Placing 2 albums… 0/2
+0 Info [intake] execute: a run from an earlier session has ended (pid 80, 2 roots: itk_00000001 itk_00000002, run file execute-20260101-000000-1.run); applying its result
+0 Debug [intake] tooltip itk_00000002 until its status changes: execute: File error: no way
+0 ERROR [intake] execute: done for 1 of 2 roots; File error: no way (/Income/2)
+0 refresh
+0 Debug [intake] execute: deleted 2 file(s) of execute-20260101-000000-1
+0 lane: another intake command is still running (execute) (busy); build: execute running
+    itk_00000002 execute: File error: no way
+0 loaded
+0 the process 90 ends
+0 Info [intake] execute: the run adopted from an earlier session (pid 90) has ended
+0 Debug [intake] tooltip itk_00000004 until its status changes: execute: File error: no way
+0 ERROR [intake] execute: done for 1 of 2 roots; File error: no way (/Income/4)
+0 refresh
+0 bar: Execute failed: 1 of 2 albums [cross]
+0 Debug [intake] execute: deleted 2 file(s) of execute-20260101-000000-2
+0 lane: free, a scan may start; build: 
+    itk_00000002 execute: File error: no way
+    itk_00000004 execute: File error: no way
+0 loaded
+0 the others: tags begin in /cache;setup begins in /cache;

@@ -7,6 +7,9 @@
 //  a swap can move every one of those rows. gc's own list may come while the
 //  question is open: the text changes then, never the buttons.
 //
+//  The buttons, in this order: Delete, marked as destructive; "Cancel", which
+//  Escape presses; "Swap, then delete", if it is offered. Return presses none.
+//
 //  Main thread only.
 //
 
