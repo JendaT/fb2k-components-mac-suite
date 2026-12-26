@@ -12,6 +12,9 @@
 #include "album_art/fb2k/HostExecutor.h"
 #include "album_art/fb2k/SuiteTidal.h"
 #include "tidal/fb2k/TidalSourceGuid.h"
+#if DEBUG
+#include "album_art/fb2k/MatchTrial.h"
+#endif
 
 using namespace jl::album_art;
 
@@ -63,6 +66,11 @@ OnlineServices makeServices() {
     };
 }
 
+ArtworkSources onlineSources() {
+    static const auto *const services = new OnlineServices(makeServices());
+    return makeOnlineSources(*services);
+}
+
 }  // namespace
 
 std::shared_ptr<jl::album_art::PictureLoader> AlbumArtPictureLoader(void) {
@@ -78,6 +86,17 @@ bool AlbumArtOnline(void) {
 std::shared_ptr<jl::Log> AlbumArtLog(void) { return std::make_shared<SystemLog>(); }
 
 std::shared_ptr<OnlineSearch> AlbumArtNewOnlineSearch(SearchEvents events) {
-    static const auto *const services = new OnlineServices(makeServices());
-    return std::make_shared<ArtworkSearch>([] { return makeOnlineSources(*services); }, sharedExecutor(), AlbumArtOnline, AlbumArtLog(), std::move(events));
+    return std::make_shared<ArtworkSearch>(onlineSources, sharedExecutor(), AlbumArtOnline, AlbumArtLog(), std::move(events));
 }
+
+#if DEBUG
+TrialParts jl::album_art::trialParts() {
+    pfc::string8 profile;
+    filesystem::g_get_native_path(core_api::get_profile_path(), profile);
+    return {
+        .finder = std::make_shared<CoverFinder>(onlineSources, AlbumArtPictureLoader(), jl::makeImageCodec(), sharedExecutor(), jl::makeClock(), AlbumArtLog()),
+        .files = jl::makeFiles(),
+        .folder = jl::path::join(profile.c_str(), "foo_jl_album_art"),
+    };
+}
+#endif
