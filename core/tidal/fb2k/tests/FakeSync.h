@@ -266,9 +266,19 @@ struct SyncImports : playlist_incoming_item_filter_v2 {
     bool process_locations(const pfc::list_base_const_t<const char *> &, pfc::list_base_t<metadb_handle_ptr> &, bool, const char *, const char *, fb2k::hwnd_t) override { return false; }
 };
 
+/// Whether foobar2000's own queue runs this. It isn't the executor's: see
+/// SaverHost::onHostMain.
+inline bool &isInHostQueue() {
+    static bool is = false;
+    return is;
+}
 struct MainThread : main_thread_callback_manager {
     void add_callback(service_ptr_t<main_thread_callback> callback) override {
-        executor()->postMain([callback] { callback->callback_run(); });
+        executor()->postMain([callback] {
+            const bool before = std::exchange(isInHostQueue(), true);
+            callback->callback_run();
+            isInHostQueue() = before;
+        });
     }
 };
 

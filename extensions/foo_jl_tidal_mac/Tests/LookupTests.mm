@@ -65,6 +65,8 @@ static void testScenarios() {
         }
     }
     CHECK_EQ(recorded.size(), all.size(), "every scenario recorded");
+    const std::string damaged = damagedTags(rig);
+    CHECK(damaged == kDamagedTags, "%s", damaged.c_str());
     [NSFileManager.defaultManager removeItemAtPath:folder error:nil];
 }
 

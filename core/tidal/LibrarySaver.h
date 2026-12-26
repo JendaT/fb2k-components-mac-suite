@@ -23,6 +23,10 @@
 
 JL_COMPONENT_BEGIN(tidal)
 
+/// Of a transfer, for audio and covers. One that stalls would hold the lane,
+/// and with it every other batch.
+inline constexpr Millis kDownloadIdleTimeout{60000}, kDownloadTotalTimeout{240000};
+
 enum class SaveOutcome { Saved, Skipped, Failed, Cancelled };
 
 /// The rows that a batch's files replace: a playlist, by its GUID as text, and
@@ -81,6 +85,11 @@ struct SaverHost {
     /// Asked once.
     std::function<std::optional<std::string>()> findFfmpeg;
     NameOrder comesBefore;
+    /// Runs `task` later on the main thread, in foobar2000's own queue. A dialog
+    /// that a task of the executor has opened, such as the preview of a Pull,
+    /// holds up the executor's other tasks but not this queue. Events, tag
+    /// writes and swaps go here, in one order.
+    std::function<void(Task task)> onHostMain;
 
     // Main thread.
     /// Returns when it is answered.

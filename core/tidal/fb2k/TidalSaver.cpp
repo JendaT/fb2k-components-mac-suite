@@ -18,6 +18,7 @@ SaverHost saverHost(std::shared_ptr<Files> files, std::shared_ptr<Processes> pro
             .setGenreMap = TidalConfig::setGenreMapJSON,
             .findFfmpeg = [files = std::move(files), processes = std::move(processes)] { return findFfmpeg(*files, *processes); },
             .comesBefore = std::move(comesBefore),
+            .onHostMain = [](Task task) { fb2k::inMainThread(std::move(task)); },
             .askForCollection = askForCollection,
             .writeTags = writeFileTags,
             .swapRows = swapPlaylistRows};

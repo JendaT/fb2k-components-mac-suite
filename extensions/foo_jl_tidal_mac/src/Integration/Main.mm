@@ -15,6 +15,7 @@
 #include "tidal/fb2k/TidalSaver.h"
 #include "../Core/TidalConvert.h"
 #include "../Core/TidalNamespace.h"
+#include "DecomposedNames.h"
 #include "LookupCacheArchive.h"
 #include "SharedDashCache.h"
 #include "SyncMapArchive.h"
@@ -79,8 +80,8 @@ static std::shared_ptr<jl::HttpClient> coverHttp() {
 // For the audio and covers of saved tracks.
 static std::shared_ptr<jl::HttpClient> downloadHttp() {
     NSURLSessionConfiguration *configuration = [NSURLSessionConfiguration defaultSessionConfiguration];
-    configuration.timeoutIntervalForRequest = 60;
-    configuration.timeoutIntervalForResource = 240;
+    configuration.timeoutIntervalForRequest = std::chrono::duration<double>(kDownloadIdleTimeout).count();
+    configuration.timeoutIntervalForResource = std::chrono::duration<double>(kDownloadTotalTimeout).count();
     return std::make_shared<SessionHttpClient>(configuration);
 }
 
@@ -107,8 +108,8 @@ TidalPlatform tidalPlatform() {
             .syncMapFile = ::tidal::syncMapFile(),
             .lookupCacheFile = ::tidal::lookupCacheFile(),
             .downloadHttp = downloadHttp(),
-            .files = jl::makeFiles(),
-            .processes = jl::makeProcesses(),
+            .files = decomposing(jl::makeFiles()),
+            .processes = decomposing(jl::makeProcesses()),
             .temporaryFolder = jl::str(NSTemporaryDirectory()),
             .comesBefore = ::tidal::comesBefore,
             .hasSession = [] { return static_cast<bool>([JLTidalAuthService shared].hasSession); },

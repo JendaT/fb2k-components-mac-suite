@@ -46,4 +46,7 @@ TEST(scenarios) {
     const std::vector<Scenario> all = saving::scenarios();
     for (const Scenario &scenario : all) CHECK_EQ(differenceFrom(recorded, rig, scenario), "");
     CHECK_EQ(recorded.size(), all.size());
+    for (const Check &check : checks()) CHECK_EQ(check.got(rig), check.wanted);
+    CHECK_EQ(waysOfWriting(rig), kWaysOfWriting);
+    CHECK_EQ(accents(rig), wantedAccents("\u00e9", "\u00ef", "\u00f6"));
 }

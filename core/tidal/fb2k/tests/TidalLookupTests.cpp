@@ -47,4 +47,5 @@ TEST(scenarios) {
     const std::vector<Scenario> all = lookups::scenarios();
     for (const Scenario &scenario : all) CHECK_EQ(differenceFrom(recorded, rig, scenario), "");
     CHECK_EQ(recorded.size(), all.size());
+    CHECK_EQ(damagedTags(rig), kDamagedTags);
 }

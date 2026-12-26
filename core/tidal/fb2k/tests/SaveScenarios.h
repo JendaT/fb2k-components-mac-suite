@@ -275,6 +275,82 @@ inline std::string outcome(Rig &rig, const Scenario &scenario) {
     return saving.written();
 }
 
+// MARK: Beside the recording
+
+inline std::string linesWith(const std::string &all, std::string_view part) {
+    std::string out;
+    for (const std::string_view line : text::split(all, "\n")) {
+        if (line.find(part) != std::string_view::npos) out += std::string(text::trim(line, text::TrimSet::Whitespace)) + "\n";
+    }
+    return out;
+}
+
+struct Check {
+    const char *name;
+    std::string (*got)(Rig &rig);
+    std::string wanted;
+};
+inline const std::vector<Check> &checks() {
+    static const std::vector<Check> all = {
+        {"TIDAL doesn't answer: the audio",
+         [](Rig &rig) {
+             Saving s(rig);
+             s.songs({"1"});
+             s.never(Saving::audio("1"));
+             const double before = now();
+             s.save({.keys = {"1"}});
+             return linesWith(workerLines(), "log E") + "after " + num::fixed(now() - before, 0) + " s";
+         },
+         "log E download failed: Ada - Song 1\nafter 300 s"},
+        {"an old part is gone before ffmpeg starts",
+         [](Rig &rig) {
+             Saving s(rig);
+             s.songs({"1"});
+             static std::string found;
+             put(inRoot("picked/Ada [2021] Lamps/.01 - Song 1.part.flac"), "old");
+             ffmpeg().whileRunning = [] { found = contentOf(inRoot("picked/Ada [2021] Lamps/.01 - Song 1.part.flac")); };
+             s.save({.keys = {"1"}});
+             return found;
+         },
+         "(nothing)"},
+    };
+    return all;
+}
+
+/// What names with accents become: the files on the disk, the tags for ffmpeg,
+/// and the rows, which have the paths that foobar2000 is given.
+inline std::string accents(Rig &rig) {
+    Saving s(rig);
+    s.record({.title = "\u00e9t\u00e9", .artist = "Bj\u00f6rk"});
+    s.song({.id = "1", .title = "Caf\u00e9", .artist = "Bj\u00f6rk"});
+    s.song({.id = "2", .title = "Na\u00efve", .artist = "Bj\u00f6rk", .number = 2});
+    const auto swap = [](const std::string &id) { return Swap{1, {{id, {"tidal://track/" + id}}}}; };
+    s.list("Mine", {"tidal://track/1", "tidal://track/2"});
+    s.save({.keys = {"1"}, .into = Into::Intake, .swap = swap("1")});
+    std::string out;
+    const std::string ran = linesWith(workerLines(), "runs ");
+    for (const std::string_view argument : text::split(ran, " | ")) {
+        for (const char *tag : {"title=", "artist=", "album=", "album_artist="}) {
+            if (argument.starts_with(tag)) out += std::string(argument) + "\n";
+        }
+    }
+    s.rig.restart();
+    ffmpeg().installed.clear();
+    s.save({.keys = {"2"}, .into = Into::Intake, .swap = swap("2")});
+    for (const std::string &file : everythingIn(inRoot("intake"))) out += file + "\n";
+    for (const std::string &row : local().lists[0].rows) out += row + "\n";
+    return shown(out);
+}
+/// The accented letters of names and tags as the platform writes them, composed
+/// or not. The paths that foobar2000 is given are always as TIDAL has them.
+inline std::string wantedAccents(const std::string &e, const std::string &i, const std::string &o) {
+    const std::string folder = "ROOT/intake/Bj" + o + "rk [2021] " + e + "t" + e + "/";
+    const std::string row = "file://ROOT/intake/Bj\u00f6rk [2021] \u00e9t\u00e9/";
+    return "album=" + e + "t" + e + "\nalbum_artist=Bj" + o + "rk\nartist=Bj" + o + "rk\ntitle=Caf" + e + "\n" +
+           folder + "01 - Caf" + e + ".flac: remuxed <1/a.flac>\n" + folder + "02 - Na" + i + "ve.flac: <2/a.flac>\n" +
+           folder + "cover.jpg: <images/c0/70/1280x1280.jpg>\n" + row + "01 - Caf\u00e9.flac\n" + row + "02 - Na\u00efve.flac\n";
+}
+
 // MARK: The scenarios
 
 inline std::string tidalPath(const std::string &id) { return "tidal://track/" + id; }

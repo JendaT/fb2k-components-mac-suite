@@ -143,7 +143,13 @@ inline void ask(const std::string &url, CancelToken cancel, HttpDone done) {
     }
 }
 struct ShopServer final : HttpClient {
-    void send(HttpRequest request, CancelToken cancel, HttpDone done) override { ask(request.url, std::move(cancel), std::move(done)); }
+    void send(HttpRequest request, CancelToken cancel, HttpDone done) override {
+        const std::string key = keyOf(request.url);
+        // Segments have limits of their own.
+        const bool isDownload = key.ends_with("/a.flac") || key.ends_with("/a.mp4") || key.starts_with("https://resources.tidal.com/");
+        if (isDownload && (request.idleTimeout != std::chrono::seconds(60) || request.totalTimeout != std::chrono::seconds(240))) note("!! other time limits");
+        ask(request.url, std::move(cancel), std::move(done));
+    }
     Result<HttpResponse> sendAndWait(HttpRequest, const std::function<bool()> &) override { return Error{ErrorKind::Failed, 0, "not asked for"}; }
 };
 

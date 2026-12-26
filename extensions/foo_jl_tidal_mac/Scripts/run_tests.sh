@@ -110,7 +110,7 @@ echo "==> Compiling unit tests (Player)..."
 core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/PlayerTests.mm" \
     "$PROJECT_DIR/src/Integration/Main.mm" \
-    "$PROJECT_DIR"/src/Integration/{LookupCacheArchive,SharedDashCache,SyncMapArchive}.mm \
+    "$PROJECT_DIR"/src/Integration/{DecomposedNames,LookupCacheArchive,SharedDashCache,SyncMapArchive}.mm \
     "$PROJECT_DIR/src/Integration/TidalSourceProvider.mm" \
     "$PROJECT_DIR/src/Services/TidalSharedServices.mm" \
     "$CORE_DIR"/fb2k/{TidalAlbumArtExtractor,TidalConfig,TidalDashFlacFile,TidalHost,TidalInputDecoder}.cpp \
@@ -133,9 +133,9 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
 echo "==> Compiling unit tests (Saver)..."
 core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/SaverTests.mm" \
-    "$PROJECT_DIR/src/Integration/TidalMenuActions.mm" \
+    "$PROJECT_DIR"/src/Integration/{DecomposedNames,TidalMenuActions}.mm \
     "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalSavedFiles,TidalSaveMenu,TidalSaver}.cpp \
-    -Xlinker "$TEST_BUILD_DIR/MacFiles.o" \
+    -Xlinker "$TEST_BUILD_DIR/MacFiles.o" -Xlinker "$TEST_BUILD_DIR/MacProcesses.o" \
     "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/saver_tests"
 

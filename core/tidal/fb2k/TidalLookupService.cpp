@@ -4,6 +4,7 @@
 
 #include "tidal/fb2k/TidalLookupService.h"
 
+#include "common/Text.h"
 #include "tidal/fb2k/TidalHost.h"
 
 JL_COMPONENT_BEGIN(tidal)
@@ -24,18 +25,20 @@ LookupEngine &lookupEngine() {
 
 namespace {
 
-std::string textOf(const char *s) { return s ? s : ""; }
+/// Empty if there is none or it is no UTF-8: TIDAL isn't searched for a damaged
+/// name.
+std::string tagText(const char *s) { return s ? text::decodeLikeNSString(s).value_or("") : ""; }
 
 LookupItem itemOf(const metadb_handle_ptr &handle) {
-    LookupItem item{.path = textOf(handle->get_path())};
+    LookupItem item{.path = handle->get_path()};
     metadb_info_container::ptr info;
     if (!handle->get_info_ref(info)) return item;
     const file_info &tags = info->info();
     item.hasInfo = true;
-    item.isrc = textOf(tags.meta_get("ISRC", 0));
+    item.isrc = tagText(tags.meta_get("ISRC", 0));
     const t_size artists = tags.meta_get_count_by_name("ARTIST");
-    for (t_size i = 0; i < artists; ++i) item.artists.push_back(textOf(tags.meta_get("ARTIST", i)));
-    item.title = textOf(tags.meta_get("TITLE", 0));
+    for (t_size i = 0; i < artists; ++i) item.artists.push_back(tagText(tags.meta_get("ARTIST", i)));
+    item.title = tagText(tags.meta_get("TITLE", 0));
     item.length = tags.get_length();
     return item;
 }

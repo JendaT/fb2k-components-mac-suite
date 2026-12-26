@@ -16,8 +16,7 @@ JL_COMPONENT_BEGIN(tidal)
 using namespace std::chrono_literals;
 
 static constexpr Millis kTrackLimit = 30s, kAlbumLimit = 60s, kStreamLimit = 60s, kTagLimit = 30s;
-// A stalled transfer would hold the lane, and with it every other batch.
-static constexpr Millis kDownloadIdle = 60s, kDownloadTotal = 240s, kDownloadLimit = 300s;
+static constexpr Millis kDownloadLimit = 300s;  // should the client's own limits fail
 static constexpr Millis kCancelledLimit = 5s;  // for a request that was cancelled
 static constexpr Millis kFfmpegGrace = 5s;
 
@@ -81,7 +80,7 @@ LibrarySaver::LibrarySaver(LibrarySaverDeps deps)
 void LibrarySaver::post(SaveEvent event) {
     if (isQuitting_) return;
     // Also from the main thread: observers never run inside save().
-    deps_.executor->postMain([this, event = std::move(event)] {
+    deps_.host.onHostMain([this, event = std::move(event)] {
         if (!isQuitting_) events.notify(event);
     });
 }
@@ -445,7 +444,7 @@ LibrarySaver::Remux LibrarySaver::remux(ByteView audio, std::string_view extensi
 bool LibrarySaver::writeTags(const std::string &path, Metadata tags) {
     if (isQuitting_ || tags.empty() || tags.front().first != kMetadataTrackId) return false;
     const auto arrival = std::make_shared<Arrival<TagWriteResult>>();
-    deps_.executor->postMain([this, arrival, path, tags = std::move(tags)] {
+    deps_.host.onHostMain([this, arrival, path, tags = std::move(tags)] {
         if (isQuitting_) return arrival->bring({});
         deps_.host.writeTags(path, tags, [arrival](TagWriteResult result) { arrival->bring(result); });
     });
@@ -463,7 +462,7 @@ void LibrarySaver::swapRows(const Batch &batch, const std::string &key, const st
     if (!batch.options.swap || isQuitting_) return;
     const auto rows = batch.options.swap->pathsByKey.find(key);
     if (rows == batch.options.swap->pathsByKey.end() || rows->second.empty()) return;
-    deps_.executor->postMain([this, swap = batch.options.swap, &wanted = rows->second, path] {
+    deps_.host.onHostMain([this, swap = batch.options.swap, &wanted = rows->second, path] {
         if (!isQuitting_) deps_.host.swapRows(swap->playlist, wanted, path);
     });
 }
@@ -527,8 +526,8 @@ Shared<PlaybackInfo> LibrarySaver::resolve(const std::string &trackId, std::opti
 SharedBytes LibrarySaver::download(const std::string &url, std::uint64_t batch) {
     HttpRequest request;
     request.url = url;
-    request.idleTimeout = kDownloadIdle;
-    request.totalTimeout = kDownloadTotal;
+    request.idleTimeout = kDownloadIdleTimeout;
+    request.totalTimeout = kDownloadTotalTimeout;
     const CancelToken cancel;
     const auto arrival = std::make_shared<Arrival<SharedBytes>>();
     deps_.http->send(std::move(request), cancel, [arrival](Result<HttpResponse> r) {

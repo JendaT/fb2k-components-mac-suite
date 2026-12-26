@@ -222,6 +222,31 @@ inline std::string outcome(Rig &rig, const Scenario &scenario) {
     return world().written;
 }
 
+/// Tags that are no UTF-8. Beside the recording: it was made without them.
+inline std::string damagedTags(Rig &rig) {
+    Lookups s(rig);
+    s.search({s.trackBody("7", R"("bpm":128)")});
+    const std::string damaged = "\xE9t\xE9";
+    s.lookup({s.file("/title.flac", 200, {{"ARTIST", "Ada"}, {"TITLE", damaged}}), s.file("/artist.flac", 200, {{"ARTIST", damaged}, {"TITLE", "First Light"}}),
+              s.file("/isrc.flac", 200, {{"ISRC", damaged}})});
+    s.lookup({s.file("/second.flac", 200, {{"ARTIST", damaged}, {"ARTIST", "Ada"}, {"TITLE", "\xEF\xBB\xBF" "First Light"}})});
+    return world().written;
+}
+inline constexpr const char *kDamagedTags = R"(  > A asks for /title.flac /artist.flac /isrc.flac
+  > asked
+  A: /title.flac not found
+  A: /artist.flac not found
+  A: /isrc.flac not found
+  A: done
+  > A asks for /second.flac
+  > asked
+  GET /v1/search?query=Ada%20First%20Light&types=TRACKS&limit=10&offset=0
+  < 200 GET /v1/search
+  log Lookup search:ada	first light	200: found via search, bpm 128.0, key ''
+  A: /second.flac found by search, 128.000 BPM, track 7
+  A: done
+)";
+
 inline const std::vector<Scenario> &scenarios() {
     static const std::vector<Scenario> all = {
         {"tracks of TIDAL's",
