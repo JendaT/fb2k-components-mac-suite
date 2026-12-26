@@ -66,6 +66,7 @@ void FooterModel::showPassingError(std::optional<std::string> message) {
 }
 
 void FooterModel::hide() {
+    errorTimer_.reset();
     note_.clear();
     set(FooterState::Idle, std::nullopt);
 }

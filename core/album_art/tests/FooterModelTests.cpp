@@ -141,6 +141,17 @@ TEST(aPassingErrorLeavesOtherThings) {
     CHECK(f.model.state() == FooterState::Thumbnails);
 }
 
+TEST(aClosedErrorTakesNothingAlong) {
+    Footer f;
+    f.model.showPassingError("A");
+    f.after(2000);
+    f.model.hide();
+    f.model.showError("B");
+    f.look();
+    CHECK_EQ(f.after(5000), "");
+    CHECK(f.model.state() == FooterState::Error);
+}
+
 // As it is, not as it should be: map defects 3, 5 and 6
 TEST(anErrorThatNeverGoes) {
     Footer f;
