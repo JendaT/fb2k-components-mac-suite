@@ -8,7 +8,6 @@
 
 #import "../fb2k_sdk.h"
 
-#include "IntakeActions.h"
 #include "IntakeAutoScanHost.h"
 #include "IntakeMounts.h"
 #include "IntakeService.h"
@@ -18,6 +17,7 @@
 #include "../Core/IntakeLoaderServices.h"
 #include "../Core/IntakeWatchStreams.h"
 #include "Services.h"
+#include "intake/fb2k/IntakeActionFlow.h"
 #include "intake/fb2k/IntakePlatform.h"
 
 #include <sys/stat.h>
@@ -71,9 +71,9 @@ SessionHost sessionHost() {
     host.system = systemOnMac();
     host.logFile = logFileOnMac();
     host.autoScan = &::intake::autoScanDriver();
-    host.errors = &::intake::actionsErrorStore();
-    host.startRunScan = &::intake::actionsStartRunScan;
-    host.stopActions = &::intake::actionsShutdown;
+    host.errors = &actionErrors();
+    host.startRunScan = [] { actionMenu().start(); };
+    host.stopActions = [] { actionMenu().shutdown(); };
     return host;
 }
 

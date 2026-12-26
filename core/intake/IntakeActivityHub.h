@@ -49,7 +49,7 @@
 //     openDeleteSheet (activityReadsResult: failed when an album has no
 //     list, neither gc's nor its record's) or the 10 s timeout of the
 //     reads end. A dry run that outlives its sheet has no entry.
-//   - quit: actionsShutdown calls clear(), which drops everything
+//   - quit: ActionMenu::shutdown calls clear(), which drops everything
 //     and fires the change handler once; later hooks do nothing.
 //  Loads and Refresh are not entries.
 //

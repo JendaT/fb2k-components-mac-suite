@@ -232,7 +232,7 @@ struct Actions final : actions::Subject {
     metadb_handle_list rows;
     std::vector<uint32_t> ids;
 
-    void startRunScan() override { ::intake::actionsStartRunScan(); }
+    void startRunScan() override { jl::intake::actionMenu().start(); }
     actions::ActionTable menu(const std::vector<int> &roots) override {
         actions::Texts paths;
         for (int n : roots) paths.push_back("/Income/" + std::to_string(n) + "/a.flac");
@@ -258,22 +258,22 @@ struct Actions final : actions::Subject {
         if (item < ids.size()) jl::intake::executeContextAction(ids[item], rows);
         else if (!ids.empty()) jl::intake::executeContextAction(ids[0] - 256, rows);
     }
-    jl::intake::RootErrorStore &errors() override { return ::intake::actionsErrorStore(); }
-    bool laneBusy() override { return ::intake::actionsLaneBusy(); }
-    bool laneFree() override { return ::intake::actionsLaneFree(); }
-    std::string whyNotStartable() override { return ::intake::actionsWhyNotStartable(); }
-    std::string whyNoBootstrap() override { return ::intake::actionsWhyNoBootstrap(); }
-    void afterRunScan(std::function<void()> fn) override { ::intake::actionsAfterRunScan(std::move(fn)); }
+    jl::intake::RootErrorStore &errors() override { return jl::intake::actionErrors(); }
+    bool laneBusy() override { return jl::intake::actionMenu().runs().lane().busy(); }
+    bool laneFree() override { return jl::intake::actionMenu().runs().laneFree(); }
+    std::string whyNotStartable() override { return jl::intake::actionMenu().runs().whyNotStartable(); }
+    std::string whyNoBootstrap() override { return jl::intake::actionMenu().runs().whyNoBootstrap(); }
+    void afterRunScan(std::function<void()> fn) override { jl::intake::actionMenu().runs().afterRunScan(std::move(fn)); }
     jl::intake::AutoScanStart startAutoScan(const jl::intake::AutoScanJob &job, jl::intake::AutoScanDone done) override {
-        return ::intake::actionsStartAutoScan(job, std::move(done));
+        return jl::intake::actionMenu().runs().startAutoScan(job, std::move(done));
     }
-    std::uint64_t acquireTagWriteLane() override { return ::intake::actionsAcquireTagWriteLane(); }
-    std::uint64_t acquireSetupLane(jl::intake::LaneHolder holder, std::string &why) override { return ::intake::actionsAcquireSetupLane(holder, why); }
-    void releaseLane(std::uint64_t token) override { ::intake::actionsReleaseLane(token); }
-    void setSetupHold(bool on) override { ::intake::actionsSetSetupHold(on); }
-    void tooltip(int root, const std::string &said) override { ::intake::actionsSetRootTooltip(actions::id(root), said, jl::intake::IntakeStatus::Unknown); }
+    std::uint64_t acquireTagWriteLane() override { return jl::intake::actionMenu().runs().acquireTagWriteLane(); }
+    std::uint64_t acquireSetupLane(jl::intake::LaneHolder holder, std::string &why) override { return jl::intake::actionMenu().runs().acquireSetupLane(holder, why); }
+    void releaseLane(std::uint64_t token) override { jl::intake::actionMenu().runs().releaseLane(token); }
+    void setSetupHold(bool on) override { jl::intake::actionMenu().runs().setSetupHold(on); }
+    void tooltip(int root, const std::string &said) override { jl::intake::actionMenu().runs().setRootTooltip(actions::id(root), said, jl::intake::IntakeStatus::Unknown, false); }
     std::shared_ptr<actions::Sheet> sheet() override { return g_alerts.empty() ? nullptr : std::make_shared<AlertSheet>(g_alerts.back().alert); }
-    void shutdown() override { ::intake::actionsShutdown(); }
+    void shutdown() override { jl::intake::actionMenu().shutdown(); }
 };
 
 } // namespace host

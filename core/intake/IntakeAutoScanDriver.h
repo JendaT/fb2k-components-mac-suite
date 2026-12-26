@@ -74,7 +74,7 @@
 //  under a network mount point, and Host::isFolder when the
 //  folder is local.
 //
-//  Shutdown (shutdown(), on_quit right after actionsShutdown): the
+//  Shutdown (shutdown(), on_quit right after ActionMenu::shutdown): the
 //  scheduler is turned off, the snapshot and the mutes emptied and a
 //  stopped flag set; every task on the main thread (sink posts, presence results,
 //  scan exits, wakeups, mute timers) checks it. A scan still running goes
@@ -172,7 +172,7 @@ public:
     // Main thread: that gc has exited (or did not start). 0 does nothing.
     void unmuteGc(uint64_t muteId);
 
-    // Main thread (on_quit, after actionsShutdown). Idempotent.
+    // Main thread (on_quit, after ActionMenu::shutdown). Idempotent.
     void shutdown();
 
 private:

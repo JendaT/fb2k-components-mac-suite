@@ -116,7 +116,7 @@ void tagFlowViewPublished(std::shared_ptr<const IntakeView> view);
 // on_init: deletes choices files a crash left in the output directory.
 void tagFlowInit(const std::string &outputDirectory);
 
-// actionsShutdown.
+// ActionMenu::shutdown.
 void tagFlowShutdown();
 
 JL_COMPONENT_END

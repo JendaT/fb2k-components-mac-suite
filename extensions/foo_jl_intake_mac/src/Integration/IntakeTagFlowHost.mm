@@ -10,6 +10,7 @@
 
 #include "IntakeActions.h"
 #include "IntakeService.h"
+#include "intake/fb2k/IntakeActionFlow.h"
 #include "intake/fb2k/IntakeTagFlow.h"
 
 #include "../Core/IntakeCliMac.h"
@@ -26,15 +27,17 @@ JL_COMPONENT_BEGIN(intake)
 
 TagFlowHost tagFlowHost() {
     TagFlowHost host;
-    host.whyNotStartable = ::intake::actionsWhyNotStartable;
-    host.acquireLane = ::intake::actionsAcquireTagWriteLane;
-    host.releaseLane = ::intake::actionsReleaseLane;
-    host.clearRootError = [](const std::string &id) { ::intake::actionsErrorStore().clear(id); };
-    host.setRootTooltip = ::intake::actionsSetRootTooltip;
+    host.whyNotStartable = [] { return actionMenu().runs().whyNotStartable(); };
+    host.acquireLane = [] { return actionMenu().runs().acquireTagWriteLane(); };
+    host.releaseLane = [](std::uint64_t token) { actionMenu().runs().releaseLane(token); };
+    host.clearRootError = [](const std::string &id) { actionErrors().clear(id); };
+    host.setRootTooltip = [](const std::string &id, const std::string &said, IntakeStatus baseline) {
+        actionMenu().runs().setRootTooltip(id, said, baseline, false);
+    };
     host.config = ::intake::serviceMutationConfig;
     host.incomeFolders = [] { return ::intake::serviceActionInfo().incomeFolders; };
     host.refresh = [] { ::intake::serviceRefreshAfterCommand(); };
-    host.outputDirectory = ::intake::actionsOutputDirectory();
+    host.outputDirectory = actionMenu().runs().host().outputDirectory;
     // The actions' own, and leaked with them.
     host.writes = {std::shared_ptr<ProcessService>(), &::intake::actionsRunner()};
     host.runFiles = &::intake::posixRunFileAccess();

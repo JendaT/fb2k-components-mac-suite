@@ -3,8 +3,8 @@
 //  foo_jl_intake
 //
 //  The actions on the Mac: their questions as alerts (IntakeActions.mm), and
-//  the session's menu and lane (core's IntakeActionMenu, wired up in
-//  fb2k/IntakeActionFlow) for the rest of this component. What follows is how
+//  the runner of the calls that write. The session's menu and lane are core's
+//  IntakeActionMenu (actionMenu() in fb2k/IntakeActionFlow). What follows is how
 //  the actions behave, core's part included (PLAN.md B6 to B9; doc 04 v1.2
 //  "Context actions", "CLI invocation", "Failure behavior").
 //
@@ -199,13 +199,13 @@
 //  delete, a refusal, gc's exit). One chain at a time, queued in the order
 //  the refreshes come back; a chain ends when its gc ends. A quit drops
 //  the chains not done, and the next start cannot do them (the run file
-//  went when the run's result was read): actionsShutdown logs one Info
+//  went when the run's result was read): ActionMenu::shutdown logs one Info
 //  line per run whose follow-ups had not finished, from its end to its
 //  chain's end (waiting for the refresh, queued, or swapping; nothing was
 //  deleted; IntakeExecuteFollowUp followUpQuitLine). A gc already running
 //  is not stopped and finishes on its own: no line for it.
 //
-//  Leftover runs (actionsStartRunScan, from on_init, once): the cache
+//  Leftover runs (ActionMenu::start, from on_init, once): the cache
 //  folder is scanned on the mutation queue (IntakeExecuteTracker
 //  scanLeftoverRuns). A live run is adopted (lane held, its roots marked
 //  running, its pid watched; one Info line with the pid and ids) and
@@ -213,7 +213,7 @@
 //  line, then its console line); orphan files are deleted (one Info line
 //  with the count). Until the scan is done no mutating call starts (the
 //  menu shows mutating items disabled), and the auto-scan's startup check
-//  (B12) waits for it (actionsAfterRunScan).
+//  (B12) waits for it (LaneRuns::afterRunScan).
 //
 //  Mutation lane (IntakeLaneRuns, IntakeMutationLane; main thread): one mutating call at a
 //  time. A call that finds the lane busy is not started (one Error line).
@@ -232,7 +232,7 @@
 //  E_CLI_TIMEOUT on every root. Both are timeout errors
 //  (RootErrorStore::setTimeout, chosen by the outcome, never the text):
 //  Refresh clears them too. A dry run's 10 s report releases the lane and its late result
-//  is dropped (the execute dry run, B8). After on_quit (actionsShutdown)
+//  is dropped (the execute dry run, B8). After on_quit (ActionMenu::shutdown)
 //  results are dropped: no refresh, no UI; the processes keep running
 //  (doc 03: mutating calls are not killed before the 15-minute cap, the
 //  runner enforces it).
@@ -278,7 +278,7 @@
 //  lane for every auto-scan, and so does an action that asks first (Delete
 //  local copy…, Execute placement…, Reject…, Assign to other collection…)
 //  from its click until its question is answered: a scan that took the lane
-//  meanwhile would refuse the confirmed action (actionsLaneFree).
+//  meanwhile would refuse the confirmed action (LaneRuns::laneFree).
 //
 //  Chunked propose (B12, IntakeLaneRuns, IntakeProposeChain): a propose of more than
 //  kProposeChunkSize (4) roots (the user's Propose, the propose after an
@@ -338,13 +338,13 @@
 //  Artist – Album"; "Proposed 49 albums" or "Propose failed: 3 of 49
 //  albums"); the dry run's entry outlives its
 //  10 s report until its answer, at most 15 minutes, and the scan's its 10 s
-//  report until its exit. actionsShutdown clears them. The list of pairs is
-//  in IntakeActivityHub.h.
+//  report until its exit. ActionMenu::shutdown clears them. The list of pairs is
+//  in core's IntakeActivityHub.h.
 //
 //  Nothing here is modal for an error, and no error makes the provider
 //  inert.
 //
-//  On quit (actionsShutdown) a running `collections` call is killed (the
+//  On quit (ActionMenu::shutdown) a running `collections` call is killed (the
 //  picker's read lane is closed) and an open picker does nothing when it
 //  ends.
 //
@@ -353,85 +353,12 @@
 
 #import "../fb2k_sdk.h"
 
-#include "intake/IntakeAutoScanDriver.h"
-#include "intake/IntakeMutationLane.h"
 #include "../Core/IntakeNames.h"
 #include "../Core/IntakeProcess.h"
-#include "intake/IntakeRootErrors.h"
 
 namespace intake JL_HIDDEN {
 
-// Main thread (on_init, after the service started): the leftover-run scan,
-// once per session (see the top of this file).
-void actionsStartRunScan();
-
-// Main thread: runs `fn` once the leftover-run scan is done (at once when
-// it is); never after on_quit. B12: the auto-scan's startup check waits
-// here, so a live execute run adopted by the scan holds the lane before
-// the startup scans ask for it.
-void actionsAfterRunScan(std::function<void()> fn);
-
-// Any thread: the per-root command errors (the loader's annotator).
-RootErrorStore &actionsErrorStore();
-
-// Main thread: the mutation lane holds a call.
-bool actionsLaneBusy();
-
-// Main thread (B12, the auto-scan's laneFree): a mutating call could take
-// the lane now: on_quit has not run, the leftover-run scan is done, no call
-// holds the lane, and no Execute follow-up (swap, then delete) is waiting
-// for its reload or running: the lane is free between those steps, and the
-// delete step refuses while a scan holds it. With CLI 0.5.0 a chunked
-// propose counts as busy too, from its start to its end, and so does an
-// action that asks first, until it is answered (Core autoScanLaneFree): a
-// scan may run for 10 minutes, and taking the lane between two chunks it
-// would hold up the rest of them, and during a question refuse the answer.
-bool actionsLaneFree();
-
-// Main thread (B12, IntakeAutoScanDriver): `scan <income> --json` for
-// `job` on the mutation lane (see "Auto-scan" at the top of this file).
-// `done` runs once on the main thread with the exit, after the lane is
-// released at the end of the run (the propose after the scan included) and
-// the refresh asked for when the scan ran, never after
-// on_quit; it never runs when this returns anything but Started. Its
-// `deferred`: the archives the scan left for the next one (CLI 0.5.0). With
-// some, the run ends only with the chunked propose after the scan, if any.
-AutoScanStart actionsStartAutoScan(const AutoScanJob &job, AutoScanDone done);
-
-// Main thread (on_quit): later results are dropped; nothing is killed
-// (detached runs and their files stay for the next session).
-void actionsShutdown();
-
-// The tag review flow (IntakeTagFlow, main thread): the mutation lane for a
-// real tag-apply (LaneHolder::TagWrite; 0 when it is busy or after quit)
-// and its release; why a mutating call can't start now ("" when it can);
-// the output directory for run files and choices files; the runner of
-// mutating calls (never cancelled); a root's tooltip (baseline: see
-// IntakeRootErrors.h).
-uint64_t actionsAcquireTagWriteLane();
-void actionsReleaseLane(uint64_t token);
-std::string actionsWhyNotStartable();
-const std::string &actionsOutputDirectory();
+// The runner of the calls that write, which are never cancelled. Main thread.
 ProcessRunner &actionsRunner();
-void actionsSetRootTooltip(const std::string &id, const std::string &text, IntakeStatus baseline);
-
-// The setup flow (IntakeSetupFlow, main thread; doc 04 "Setup"):
-//  - actionsAcquireSetupLane: the mutation lane for the real `init`
-//    (LaneHolder::Mutating) or `bootstrap` (LaneHolder::Bootstrap), without
-//    a configured CLI (the setup config is the flow's). 0 with `why` after
-//    quit, before the leftover-run scan is done ("Intake is still
-//    starting"), or while the lane is busy (its holder, as the chain's
-//    waiting line names it). Released with actionsReleaseLane.
-//  - actionsWhyNoBootstrap: the first condition that keeps a build from
-//    starting (Core bootstrapBlocker: the leftover-run scan, the lane's
-//    holder, Execute follow-ups, a chunked propose, an open question), ""
-//    when it may start. As actionsLaneFree without defersScans and the
-//    setup hold.
-//  - actionsSetSetupHold: the auto-scan hold (AutoScanLane.setupHold) from
-//    Create, while the Maps page is open, until the sheet has closed and no
-//    build runs. A propose chain does not wait for it.
-uint64_t actionsAcquireSetupLane(LaneHolder holder, std::string &why);
-std::string actionsWhyNoBootstrap();
-void actionsSetSetupHold(bool on);
 
 } // namespace intake

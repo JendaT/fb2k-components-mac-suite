@@ -163,7 +163,7 @@ bool swapRunning();
 void swapReadPlacedFiles(std::vector<IntakeRecord> records,
                          std::function<void(std::vector<PlacedFilesReply> replies)> done);
 
-// on_quit (actionsShutdown): later results are dropped.
+// on_quit (ActionMenu::shutdown): later results are dropped.
 void swapShutdown();
 
 JL_COMPONENT_END

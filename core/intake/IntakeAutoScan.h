@@ -289,7 +289,7 @@ enum class AutoScanResult {
 };
 
 // What can keep an auto-scan off the mutation lane; Integration fills it in
-// (IntakeActions actionsLaneFree).
+// (LaneRuns::laneFree).
 struct AutoScanLane {
     bool ready = false;         // the leftover-run scan is done, on_quit has not run
     bool busy = false;          // a call holds the lane

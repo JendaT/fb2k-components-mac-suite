@@ -26,7 +26,7 @@
 //     `init`; then (doc 04 "Create" step 5) the hold, the console lines,
 //     the settings, Maps or Done. An Ok after the sheet closed applies the
 //     settings only when they are unchanged since Create (lateInitApplies).
-//   - Build: actionsWhyNoBootstrap must be empty (rechecked every second
+//   - Build: LaneRuns::whyNoBootstrap must be empty (rechecked every second
 //     while blocked), then the lane (Bootstrap) and `bootstrap` (killed at
 //     15 min and at quit). settingsChanged() SIGTERMs it when Intake was
 //     turned off or the rules folder changed (cancelReadLane on the
@@ -69,12 +69,12 @@ struct SetupDefaults {
 struct SetupHost {
     // serviceSetupConfig: false with `why` when there is no usable CLI.
     std::function<bool(CliConfig &config, std::string &why)> setupConfig;
-    // actionsAcquireSetupLane: false with `why` when busy.
+    // LaneRuns::acquireSetupLane: false with `why` when busy.
     std::function<bool(LaneHolder holder, std::string &why)> acquireLane;
     std::function<void()> releaseLane;
-    // actionsWhyNoBootstrap: "" when a build may start.
+    // LaneRuns::whyNoBootstrap: "" when a build may start.
     std::function<std::string()> whyNoBootstrap;
-    // actionsSetSetupHold.
+    // LaneRuns::setSetupHold.
     std::function<void(bool on)> setHold;
     // rules_dir, cli_path and use_bundled_cli as saved now.
     std::function<SetupSettings()> settings;
@@ -98,7 +98,7 @@ struct SetupHost {
     std::function<std::vector<MountEntry>()> mounts;
     // busy() or busyText() changed (card 2 row 2; optional).
     std::function<void()> busyChanged;
-    // Where spec files go (actionsOutputDirectory).
+    // Where spec files go (LaneRunsHost::outputDirectory).
     std::string outputDirectory;
 };
 
