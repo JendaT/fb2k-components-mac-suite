@@ -3394,6 +3394,11 @@ TEST(grid_keeps_the_notes_and_shows_none) {
     rig.set(simplaylist_config::kDisplaySize, 2);
     rig.settingsWritten();
     CHECK_EQ(window.paint().rows[0].box.h, panel.rows().rowHeight);
+    // Before any rows come: a row in Grid is a track.
+    SimPlaylistSettings grid = panel.settings();
+    grid.displayStyle = kDisplayStyleGrid;
+    panel.takeSettings(grid);
+    CHECK(panel.rows().noteIndexForRow(0) == -1 && panel.rows().playlistIndexForRow(0) == 0);
 }
 
 TEST(a_note_that_comes_leaves_the_rows_where_they_are) {
