@@ -110,7 +110,7 @@ std::shared_ptr<jl::SettingsStore> AlbumArtSettings(void) {
 }
 
 void AlbumArtSave(std::vector<ChosenPicture> pictures, const TrackInfo &track, std::uint64_t search, std::shared_ptr<SavePanel> panel, NSWindow *window) {
-    const std::shared_ptr<jl::Files> files = jl::makeFiles();
+    const std::shared_ptr<jl::Files> files = jl::decomposing(jl::makeFiles());
     savePictures(std::move(pictures), track, search, {
         .panel = std::move(panel),
         .host = std::make_shared<MacSaveHost>(window),

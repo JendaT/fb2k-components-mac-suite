@@ -105,7 +105,7 @@ TrialParts jl::album_art::trialParts() {
     filesystem::g_get_native_path(core_api::get_profile_path(), profile);
     return {
         .finder = std::make_shared<CoverFinder>(onlineSources, AlbumArtPictureLoader(), jl::makeImageCodec(), sharedExecutor(), jl::makeClock(), AlbumArtLog()),
-        .files = jl::makeFiles(),
+        .files = jl::decomposing(jl::makeFiles()),
         .folder = jl::path::join(profile.c_str(), "foo_jl_album_art"),
     };
 }

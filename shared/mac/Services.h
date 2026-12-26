@@ -5,6 +5,11 @@ std::shared_ptr<Clock> makeClock();
 std::shared_ptr<Executor> makeExecutor();
 std::shared_ptr<Files> makeFiles();
 std::shared_ptr<Processes> makeProcesses();
+// The same with accented letters decomposed in the paths and arguments they are given, as NSFileManager and NSTask pass them on. New names
+// are then written like the rest of a library. And on an SMB share it is the spelling that always works: once a folder has been opened in
+// both, the system can say of the composed one that nothing is there. What they give back is as it is on the disk.
+std::shared_ptr<Files> decomposing(std::shared_ptr<Files> files);
+std::shared_ptr<Processes> decomposing(std::shared_ptr<Processes> processes);
 std::shared_ptr<HttpClient> makeHttpClient(const HttpClientOptions& options = {});
 std::shared_ptr<SecretStore> makeSecretStore(std::string service);  // the service as the Keychain shows it: a component keeps the one it has
 

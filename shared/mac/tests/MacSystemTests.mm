@@ -319,3 +319,16 @@ TEST(theRealNetworkAnswers) {
     CHECK_EQ(r->online(), answer == 1);
     nw_path_monitor_cancel(monitor);
 }
+
+// A composed path given to it finds what is there, and makes names as NSFileManager does.
+TEST(decomposedNames) {
+    TemporaryFolder folder;
+    const std::string composed = path::join(folder.path, "Caf\xC3\xA9"), decomposed = path::join(folder.path, "Cafe\xCC\x81");
+    const auto files = decomposing(makeFiles());
+    CHECK(files->makeFolder(composed, false));
+    CHECK(files->write(path::join(composed, "Ob\xC3\xA1lka.jpg"), Bytes{1}, {.createNew = true}));
+    CHECK(files->write(path::join(decomposed, "Oba\xCC\x81lka.jpg"), Bytes{1, 2}));
+    const auto folders = makeFiles()->list(folder.path), names = makeFiles()->list(decomposed);
+    CHECK(folders && folders.value().size() == 1 && folders.value()[0].name == "Cafe\xCC\x81");
+    CHECK(names && names.value().size() == 1 && names.value()[0].name == "Oba\xCC\x81lka.jpg" && names.value()[0].info.size == 2);
+}
