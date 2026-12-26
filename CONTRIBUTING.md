@@ -2,6 +2,10 @@
 
 ## Code Standards
 
+### Shared C++ First
+
+What can feasibly be shared C++ goes into `core/`, so macOS and Windows use the same code. The extension folder holds only what needs the platform: views, drawing, dialogs. The table in `CLAUDE.md`, "Shared C++ First", says what goes where; `docs/cpp-core/` has the details.
+
 ### Naming Conventions
 
 | Type | Pattern | Example |
@@ -126,9 +130,14 @@ Use shared utilities from `shared/PreferencesCommon.h`:
 ### File Organization
 
 ```
-foo_myext_mac/
+core/myext/
+├── CMakeLists.txt      # jl_component(myext)
+├── *.h, *.cpp          # Logic without the SDK or the platform
+├── fb2k/               # What talks to the foobar2000 SDK
+└── tests/              # <Module>Tests.cpp
+
+extensions/foo_jl_myext_mac/
 ├── src/
-│   ├── Core/           # Platform-agnostic C++ logic
 │   ├── UI/             # Cocoa views and controllers
 │   ├── Integration/    # SDK service registration
 │   ├── fb2k_sdk.h      # SDK wrapper header

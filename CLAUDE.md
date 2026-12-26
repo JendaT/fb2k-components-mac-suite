@@ -7,7 +7,28 @@ Determine the component from the git branch name:
 - Branch `dev/scrobble` -> component `scrobble`, directory `foo_jl_scrobble_mac`
 - Branch `main` -> no specific component (repo root)
 
-Pattern: branch `dev/<name>` maps to `extensions/foo_jl_<name>_mac/`.
+Pattern: branch `dev/<name>` maps to `extensions/foo_jl_<name>_mac/`, and its shared C++ to `core/<name>/` (underscores for hyphens).
+
+## Shared C++ First (CRITICAL)
+
+The suite is built for macOS and Windows from one C++ core. **What can feasibly be shared C++ goes into `core/`**: new features, fixes and rewrites alike. The extension folder holds only what needs the platform.
+
+| Where | What |
+|-------|------|
+| `core/<name>/` | Rules, models, parsing, formats, settings, layout and hit-test geometry, what a click, key, menu or drop does, texts. C++20 and the standard library only, UTF-8 |
+| `core/<name>/fb2k/` | Whatever talks to the foobar2000 SDK: services, callbacks, playlists, configStore |
+| `core/common/`, `core/fb2k/` | The same for more than one component. Look here before writing a helper: HTTP, JSON, text, paths, dates, FFT, timers and drags exist |
+| `shared/mac/` | Mac implementations of core's interfaces |
+| `extensions/foo_jl_<name>_mac/src/` | AppKit views and drawing, Metal, dialogs, menus on screen, Keychain, `Main.mm` |
+| `windows/` (not on main yet) | The same for Windows |
+
+- **Test for a new piece of code:** would Windows need the same decision? Then it's core. If the platform is needed for one step only, core decides and calls an interface for that step.
+- **Touching old logic in a `.mm` file:** move the part you change into core with it, if it's feasible. Say in your report what stayed and why.
+- **Tests go with the code:** `core/<name>/tests/<Module>Tests.cpp`, without AppKit. A fix gets a test that fails without it.
+- **`core/check_layers.sh` refuses platform code in core.** It runs in the component's build. Don't add an exception to get past it.
+- **After a change in `core/common`, `core/fb2k` or `shared/mac`:** every component compiles them, so build all that use the changed file.
+- **Background:** `docs/cpp-core/PLAN.md` (layers, build), `CONVERSION.md` (what is where, what stays on the Mac and why), `COMMON-NOTES.md` (the common library's pitfalls), `DEFECTS.md` (known defects).
+- **Branches from before the core** (no `core/` folder) must take in main before any new work. Many old files are gone: move each change to where its code lives now, don't bring the old file back.
 
 ## Naming Convention
 | Item | Pattern | Example |
@@ -192,6 +213,7 @@ The main session orchestrates and sub-agents do the multi-file work. If this sec
 ### Briefs
 A sub-agent knows only its brief. Each brief states:
 - **Goal**, the facts already verified, and what is ruled out.
+- **Shared C++ first:** which part of the work belongs in `core/`. The report lists new logic outside `core/`, with the reason.
 - **Where to look:** absolute paths of files, specs and docs. Don't paste their content.
 - **Scope**, including what is out of scope.
 - **Rules:** worktree path and branch, gates to run, its scratch folder, commit message format, the never-list below.
@@ -199,7 +221,7 @@ A sub-agent knows only its brief. Each brief states:
 - **Clean up:** stop background jobs before reporting.
 
 ### What Sub-agents May Run
-- **Allowed:** `./Scripts/build.sh` with `--debug`, `--release`, `--clean` or `--regenerate`; `./Scripts/run_tests.sh`; read-only git; `git add <explicit paths>`; `git commit`. `build.sh` already runs the tests where a component has them. Effects DSP's `build.sh` takes no flags.
+- **Allowed:** `./Scripts/build.sh` with `--debug`, `--release`, `--clean` or `--regenerate`; `./Scripts/run_tests.sh`; read-only git; `git add <explicit paths>`; `git commit`. `build.sh` already runs the tests where a component has them.
 - **Never:**
   - `--install`, `install.sh`, `test_install.sh`, direct `xcodebuild`
   - any other git command that changes state: `push`, `merge`, `rebase`, `stash`, `reset`, `clean`, `restore`, `checkout`, `switch`, `add -A`
@@ -211,7 +233,7 @@ A sub-agent knows only its brief. Each brief states:
 
 ### Parallelism
 - **At most 5 agents at once.** Spawn them unnamed, in the background. Wait for completion notices; don't poll.
-- **Parallel only if work units touch different files.** `shared/` counts as touching every component. Otherwise run in sequence.
+- **Parallel only if work units touch different files.** `shared/`, `core/common/` and `core/fb2k/` count as touching every component. Otherwise run in sequence.
 - **Never two builds, test runs or installs at once.** At most one running agent may build. The others report "not built"; the orchestrator then builds each in turn and sends failures back.
 - **Default: the session's own worktree.** `build.sh` compiles a component's whole tree, including another agent's half-done edits, and the git index is shared. So in one worktree, run in parallel only read-only work or changes to different components. Same-component implementation runs in sequence.
 - **Separate worktrees:** only for parallel implementation in one component. The orchestrator creates them, one per agent. Don't use the Agent tool's `isolation: "worktree"`: it lands in `.claude/worktrees/` rather than `Foobar2000-worktrees/`, with no SDK link.
@@ -236,7 +258,7 @@ A sub-agent knows only its brief. Each brief states:
 - Merge one branch at a time:
   1. Commit your work and move untracked files out of the tree: `ff-merge.sh` refuses anything else.
   2. Rebase per the Safe Worktree Rebase Procedure.
-  3. Run `./Scripts/build.sh` for each component the branch changes or that uses a changed `shared/` file.
+  3. Run `./Scripts/build.sh` for each component the branch changes or that uses a changed file of `shared/`, `core/common/` or `core/fb2k/`.
   4. Run `./Scripts/ff-merge.sh <name>` from the main checkout. If it refuses because main moved, go back to step 2.
   5. Confirm `git ls-remote origin main` matches the branch tip. With fast-forward merges, step 3 was the build of main.
 - Stashes are shared by all worktrees. Before the procedure's `git stash pop`, check `git stash list`: if your stash isn't on top, pop it by exact ref.

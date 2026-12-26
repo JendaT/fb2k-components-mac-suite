@@ -13,7 +13,7 @@
 #   6. Add to Scripts/init-worktree-docs.sh
 #   7. Update ~/.local/bin/fb2k-dev
 #   8. Update ~/.zsh/completions/_fb2k-dev
-#   9. Create extension directory structure
+#   9. Create extension directory structure and core/<name> for its shared C++
 #   10. Create worktree
 #   11. Add to README.md
 
@@ -115,7 +115,12 @@ sed -i '' "/\"playback-controls:/a\\
 
 echo "Step 9: Creating extension directory structure..."
 EXT_DIR="$PROJECT_ROOT/extensions/foo_jl_${COMPONENT_UNDERSCORE}_mac"
-mkdir -p "$EXT_DIR"/{src/{Core,UI,Integration},Resources,Scripts,build}
+mkdir -p "$EXT_DIR"/{src/{UI,Integration},Resources,Scripts,build}
+
+# Shared C++, for macOS and Windows: CLAUDE.md, "Shared C++ First"
+CORE_DIR="$PROJECT_ROOT/core/${COMPONENT_UNDERSCORE}"
+mkdir -p "$CORE_DIR/tests"
+echo "jl_component(${COMPONENT_UNDERSCORE})" > "$CORE_DIR/CMakeLists.txt"
 
 # Create basic files
 cat > "$EXT_DIR/README.md" << EOF
@@ -212,7 +217,8 @@ echo "=== Component Created Successfully ==="
 echo ""
 echo "Next steps:"
 echo "  1. Create generate_xcode_project.rb in $EXT_DIR/Scripts/"
-echo "  2. Implement the extension in $EXT_DIR/src/"
+echo "     (add the core with shared/core_sources.rb, as the other components do)"
+echo "  2. Implement the logic in $CORE_DIR/, with tests, and the views in $EXT_DIR/src/"
 echo "  3. Add to README.md Extensions table"
 echo "  4. Start development: fb2k-dev $COMPONENT_HYPHEN"
 echo ""

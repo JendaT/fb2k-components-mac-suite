@@ -4,6 +4,9 @@ How SimPlaylist (1.5.0) and the Last.fm Scrobbler (post-1.4.0) structure logic
 so it is unit-testable without the foobar2000 SDK, Xcode, or a running host.
 Apply this pattern when adding logic to any component.
 
+**Since December 2026 the pure logic lives in `core/<name>/`**, shared by macOS and Windows, in standard C++ without
+Foundation types: see "Shared C++ First" in `CLAUDE.md`. Read `src/Core/` below as that folder.
+
 ## The rules
 
 1. **Pure logic lives in `src/Core/` (or a pure header next to its service)
