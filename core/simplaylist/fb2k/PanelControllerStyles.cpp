@@ -7,6 +7,7 @@
 #include "PanelControllerSides.h"
 
 #include "simplaylist/SettingsReader.h"
+#include "simplaylist/WelcomeSheetPolicy.h"
 
 JL_COMPONENT_BEGIN(simplaylist)
 
@@ -48,6 +49,7 @@ void PanelController::settingsChanged() {
 
 void PanelController::foldStored() {
     const SimPlaylistSettings stored = storedSettings();
+    endLookIfPinnedAway();
     const SimPlaylistSettings next = withLayoutStyle(m_preview.overlay(stored), m_params.style);
     if (const unsigned classes = diffSettings(m_settings, next)) applySettings(next, classes);
     loadRowsIfShown();
@@ -139,9 +141,10 @@ void PanelController::adoptStyle(const std::optional<PlaylistRef> &ref) {
     if (m_parts->kinds) m_parts->kinds->refresh();
     const KindPin before = std::exchange(m_kind, kindPinFor(m_target.role ? std::nullopt : ref));
     if (m_kind.style == before.style) return;
+    const bool endedLook = endLookIfPinnedAway();
     const SimPlaylistSettings stored = withLayoutStyle(read(), m_kind.style);
     const SimPlaylistSettings folded = withLayoutStyle(m_preview.overlay(stored), m_params.style);
-    const std::optional<SimPlaylistSettings> next = adoptedSettings(m_settings, folded, false);
+    const std::optional<SimPlaylistSettings> next = adoptedSettings(m_settings, folded, endedLook);
     if (!next) {
         loadRowsIfShown();
         return;
@@ -240,7 +243,11 @@ void PanelController::commitStyle(std::int64_t choice) {
 
 void PanelController::beginPreview() {
     if (m_preview.active() || m_params.style) return;
-    m_preview.begin(previewPin(), StylePreviewOwner::Menu);
+    beginPreview(StylePreviewOwner::Menu);
+}
+
+void PanelController::beginPreview(StylePreviewOwner owner) {
+    m_preview.begin(previewPin(), owner);
     m_columns->holdWidths();
     if (m_settings.displayStyle == kDisplayStyleList) m_columns->holdScroll();
 }
@@ -251,9 +258,11 @@ void PanelController::preview(std::int64_t choice) {
                                 choice == kStyleChoiceSameAsPlaylists ? std::optional(readDisplayStyle(store())) : std::nullopt));
 }
 
-void PanelController::revertPreview() {
+void PanelController::revertPreview() { revertPreview(StylePreviewOwner::Menu); }
+
+void PanelController::revertPreview(StylePreviewOwner owner) {
     const std::optional<StylePreviewStep> step =
-        m_preview.revert(storedSettings(), [this](const SimPlaylistSettings &s) { return headerTopFor(s); });
+        m_preview.revert(storedSettings(), [this](const SimPlaylistSettings &s) { return headerTopFor(s); }, owner);
     if (!step) return;
     applyStep(*step);
     m_columns->releaseHolds();
@@ -277,6 +286,68 @@ void PanelController::applyStep(const StylePreviewStep &step) {
     if (m_columns->restoreWidths() && anchor) apply(*anchor);
     if (step.settings.displayStyle == kDisplayStyleList) m_columns->restoreScroll();
     m_view->drawNow();
+}
+
+// MARK: - The welcome sheet's look
+
+void PanelController::previewLook(const PreviewLook &look) {
+    if (!open()) return;
+    const PanelScene scene = m_view->scene();
+    const bool ours = m_preview.active() && m_preview.owner() == StylePreviewOwner::Welcome;
+    WelcomePreviewPanel panel;
+    panel.previewing = ours;
+    panel.otherPreview = m_preview.active() && !ours;
+    panel.layoutStyle = welcomeLeavesPanel(m_params.style.has_value(), m_kind);
+    panel.visible = !scene.hidden && scene.windowShown && !scene.windowMinimised;
+    switch (welcomePreviewStep(panel)) {
+        case WelcomePreviewStep::None: return;
+        case WelcomePreviewStep::Begin:
+            if (look == PreviewLook{}) return;
+            beginPreview(StylePreviewOwner::Welcome);
+            break;
+        case WelcomePreviewStep::Show:
+            if (m_preview.look() && *m_preview.look() == look) return;
+            followLook();
+            break;
+    }
+    applyStep(m_preview.previewLook(storedSettings(), look, [this](const SimPlaylistSettings &s) { return headerTopFor(s); }));
+    m_preview.landed(mark(), [this](size_t index) { return offsetOf(index); });
+    m_columns->noteStepLanded();
+}
+
+void PanelController::endLook(bool keep) {
+    if (!open() || !m_preview.active() || m_preview.owner() != StylePreviewOwner::Welcome) return;
+    followLook();
+    if (!keep) {
+        revertPreview(StylePreviewOwner::Welcome);
+        return;
+    }
+    const std::optional<StylePreviewStep> step =
+        m_preview.keep(storedSettings(), [this](const SimPlaylistSettings &s) { return headerTopFor(s); });
+    if (step) applyStep(*step);
+    m_switchPin.holdCommitted(m_preview.pin(), mark(), previewInSamePlaylist());
+    m_pinHeldAtPreview = false;
+    m_preview.end(StylePreviewOwner::Welcome);
+    m_columns->releaseHolds();
+    loadRowsIfShown();
+}
+
+// The panels stay in use while the sheet is up: what was scrolled, switched or resized since the last step is kept.
+void PanelController::followLook() {
+    if (!m_preview.pinHolds(mark(), previewInSamePlaylist(), [this](size_t index) { return offsetOf(index); })) {
+        m_preview.repin(previewPin());
+    }
+    m_columns->holdAgainIfMoved(m_settings.displayStyle == kDisplayStyleList);
+}
+
+// The look is that of ordinary playlists: it goes, with no step of its own, from one whose kind has another style.
+bool PanelController::endLookIfPinnedAway() {
+    const bool welcome = m_preview.active() && m_preview.owner() == StylePreviewOwner::Welcome;
+    if (!welcomeLookEnds(m_kind, welcome)) return false;
+    m_pinHeldAtPreview = false;
+    m_preview.end(StylePreviewOwner::Welcome);
+    m_columns->releaseHolds();
+    return true;
 }
 
 // MARK: - What a preview keeps in place

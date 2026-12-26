@@ -144,6 +144,8 @@ public:
     GroupSpec buildSpec() const override;
     bool idleForBuild() const override;
     bool showsBrowserOnScreen() const override;
+    void previewLook(const PreviewLook &look) override;
+    void endLook(bool keep) override;
 
 private:
     class HeaderSide;
@@ -267,6 +269,10 @@ private:
     std::optional<double> offsetAfter(const ScrollAnchor &anchor);
     bool previewInSamePlaylist() const { return m_previewPlaylist == m_shownRef; }
     void applyStep(const StylePreviewStep &step);
+    void beginPreview(StylePreviewOwner owner);
+    void revertPreview(StylePreviewOwner owner);
+    void followLook();
+    bool endLookIfPinnedAway();
     void commitStyle(std::int64_t choice);
     void toggleAlbumColors();
     void tellSettings();

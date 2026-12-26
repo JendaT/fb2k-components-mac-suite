@@ -1209,6 +1209,45 @@ TEST(a_chosen_style_is_stored_and_every_panel_has_it) {
     CHECK(!window.frames.headerShown && fixed.frames.headerShown);
 }
 
+TEST(the_welcome_sheets_look_shows_and_goes_again) {
+    for (const bool keep : {false, true}) {
+        reset();
+        addAlbums("A", 300);
+        Rig rig;
+        FakeWindow &window = rig.open(), &fixed = rig.open({{"jl_style", "list"}}), &hidden = rig.open();
+        hidden.seen.hidden = true;
+        window.scroll(3000);
+        const auto first = [&]() -> int64_t {
+            for (const PaintRow &row : window.paint().rows) if (row.index >= 0) return row.index;
+            return -1;
+        };
+        const int64_t before = first();
+        const auto show = [&](const PreviewLook &look) { for (const auto &panel : rig.panels.alive()) panel->previewLook(look); };
+        window.said();
+        show({});
+        CHECK(window.said().empty());              // nothing to show, so nothing begins
+        const PreviewLook rows{.displayStyle = kDisplayStyleRows};
+        show(rows);
+        CHECK(window.paint().style == kDisplayStyleRows);
+        CHECK(fixed.paint().style == kDisplayStyleList && hidden.paint().style == kDisplayStyleList);
+        CHECK_EQ(rig.get(simplaylist_config::kDisplayStyle), int64_t(-1));
+        window.scroll(500);                                       // the panel stays in use
+        const int64_t top = first();
+        if (keep) {
+            rig.set(simplaylist_config::kDisplayStyle, kDisplayStyleRows);
+            rig.settingsWritten();
+        }
+        for (const auto &panel : rig.panels.alive()) panel->endLook(keep);
+        CHECK(window.paint().style == (keep ? kDisplayStyleRows : kDisplayStyleList));
+        CHECK(hidden.paint().style == (keep ? kDisplayStyleRows : kDisplayStyleList));
+        CHECK(std::abs(first() - top) <= 4);   // it isn't sent back to where the sheet came up
+        CHECK(before > top + 20);
+        show(rows);
+        for (const auto &panel : rig.panels.alive()) panel->endLook(false);
+        CHECK(window.paint().style == (keep ? kDisplayStyleRows : kDisplayStyleList));
+    }
+}
+
 TEST(a_changed_setting_keeps_the_place) {
     reset();
     addAlbums("A", 300);

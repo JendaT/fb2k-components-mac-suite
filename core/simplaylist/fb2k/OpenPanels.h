@@ -10,6 +10,7 @@
 #include "simplaylist/BackgroundBuilder.h"
 #include "simplaylist/PanelEvents.h"
 #include "simplaylist/StatusFlow.h"
+#include "simplaylist/StylePreview.h"
 
 #include <functional>
 #include <memory>
@@ -29,6 +30,10 @@ public:
     virtual GroupSpec buildSpec() const = 0;
     virtual bool idleForBuild() const = 0;
     virtual bool showsBrowserOnScreen() const = 0;
+
+    // The welcome sheet's look, shown over the stored settings while the sheet is up, and its end: kept once it is stored.
+    virtual void previewLook(const PreviewLook &look) = 0;
+    virtual void endLook(bool keep) = 0;
 };
 
 class OpenPanels final : public EventPanels, public StatusPanels {
@@ -39,6 +44,7 @@ public:
     void add(const std::shared_ptr<OpenPanel> &panel);
     void remove(const OpenPanel *panel);
     bool holds(const OpenPanel *panel) const;
+    std::vector<std::shared_ptr<OpenPanel>> alive() const;
     // The number of the panel that has just drawn for the first time.
     status::PanelId nextDrawOrder() { return ++m_drawn; }
 
@@ -65,7 +71,6 @@ private:
         const OpenPanel *key;
         std::weak_ptr<OpenPanel> panel;
     };
-    std::vector<std::shared_ptr<OpenPanel>> alive() const;
     std::shared_ptr<OpenPanel> withId(status::PanelId panel) const;
 
     const std::function<std::optional<PlaylistRef>()> m_active;
