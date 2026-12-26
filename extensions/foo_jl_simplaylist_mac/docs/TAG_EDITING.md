@@ -31,6 +31,8 @@ the view. The controller and the writer ran in one sandbox trial (s47tag, 2026-1
 - **By the track.** A save goes by the handle the field opened with, so no change of the list can aim it at another file.
 - **Only what the user did saves.** Return and leaving the field do. A playlist switch, the track moved or gone, other columns,
   another style or row size, the view hidden or out of its window and the quit close the field with nothing saved.
+- **Leaving never removes a tag.** A field left with no value in it saves nothing; Return on it removes the tag
+  (`TagEdit::leavingSaves`).
 - **Unchanged writes nothing,** by text and by values.
 
 ## What can be clicked

@@ -107,12 +107,12 @@ int main(void) {
 
         sel.select(5, false);
         checkSelection(sel, singleSet(5), "single select");
-        CHECK_EQ(sel.anchor, 5, "anchor after single");
+        CHECK_EQ(sel.anchor(), 5, "anchor after single");
         CHECK_EQ(sel.focus, 5, "focus after single");
 
         sel.select(9, true);
         checkSelection(sel, rangeSet(5, 9), "extend down");
-        CHECK_EQ(sel.anchor, 5, "anchor preserved on extend");
+        CHECK_EQ(sel.anchor(), 5, "anchor preserved on extend");
         CHECK_EQ(sel.focus, 9, "focus follows extend");
 
         sel.select(2, true);
@@ -124,7 +124,7 @@ int main(void) {
         SelectionModel sel(layout);
         sel.select(3, true);  // no anchor yet
         checkSelection(sel, singleSet(3), "falls back to single select");
-        CHECK_EQ(sel.anchor, 3, "anchor set by fallback");
+        CHECK_EQ(sel.anchor(), 3, "anchor set by fallback");
     }
     {
         g_context = "toggle";
@@ -135,7 +135,7 @@ int main(void) {
         threeAndFive.add({5, 6});
         checkSelection(sel, threeAndFive, "toggle adds");
         CHECK_EQ(sel.focus, 5, "toggle leaves focus");
-        CHECK_EQ(sel.anchor, 5, "toggle leaves anchor");
+        CHECK_EQ(sel.anchor(), 5, "toggle leaves anchor");
         sel.toggle(3);
         checkSelection(sel, singleSet(5), "toggle removes");
     }
@@ -147,7 +147,7 @@ int main(void) {
         IndexSet expected = singleSet(1);
         expected.add({4, 7});
         checkSelection(sel, expected, "range added on top of existing selection");
-        CHECK_EQ(sel.anchor, 1, "add leaves anchor");
+        CHECK_EQ(sel.anchor(), 1, "add leaves anchor");
         CHECK_EQ(sel.focus, 1, "add leaves focus");
     }
 
@@ -158,12 +158,12 @@ int main(void) {
         sel.select(2, false);
         sel.selectAll();
         checkSelection(sel, rangeSet(0, 11), "selectAll covers all tracks");
-        CHECK_EQ(sel.anchor, 2, "selectAll leaves anchor");
+        CHECK_EQ(sel.anchor(), 2, "selectAll leaves anchor");
         CHECK_EQ(sel.focus, 2, "selectAll leaves focus");
 
         sel.deselectAll();
         checkSelection(sel, {}, "deselectAll clears");
-        CHECK_EQ(sel.anchor, 2, "deselectAll leaves anchor");
+        CHECK_EQ(sel.anchor(), 2, "deselectAll leaves anchor");
         CHECK_EQ(sel.focus, 2, "deselectAll leaves focus");
     }
     {
@@ -180,7 +180,7 @@ int main(void) {
         sel.select(5, false);
         sel.replace(rangeSet(7, 40));
         checkSelection(sel, rangeSet(7, 40), "the host's selection, as it is, past the end too");
-        CHECK_EQ(sel.anchor, 5, "replace leaves anchor");
+        CHECK_EQ(sel.anchor(), 5, "replace leaves anchor");
         CHECK_EQ(sel.focus, 5, "replace leaves focus");
         sel.replace({});
         checkSelection(sel, {}, "an empty one clears");
@@ -194,7 +194,7 @@ int main(void) {
 
         sel.clickGroup(g1, false, false);
         checkSelection(sel, rangeSet(4, 9), "regular click selects group");
-        CHECK_EQ(sel.anchor, 4, "anchor at group start");
+        CHECK_EQ(sel.anchor(), 4, "anchor at group start");
         CHECK_EQ(sel.focus, 4, "focus at group start");
 
         sel.clickGroup(g1, true, false);
@@ -208,7 +208,7 @@ int main(void) {
         sel.select(0, false);  // anchor 0
         sel.clickGroup(g1, false, true);
         checkSelection(sel, rangeSet(0, 9), "shift extends from anchor to group end");
-        CHECK_EQ(sel.anchor, 0, "shift keeps anchor");
+        CHECK_EQ(sel.anchor(), 0, "shift keeps anchor");
         CHECK_EQ(sel.focus, 4, "shift moves focus to group start");
 
         sel.select(11, false);  // anchor 11 (past group)
@@ -220,7 +220,7 @@ int main(void) {
         SelectionModel sel(layout);
         sel.clickGroup({4, 10}, false, true);
         checkSelection(sel, rangeSet(4, 9), "shift without anchor behaves like regular");
-        CHECK_EQ(sel.anchor, 4, "anchor set by fallback branch");
+        CHECK_EQ(sel.anchor(), 4, "anchor set by fallback branch");
     }
 
     // --- Keyboard focus navigation (rows documented in the fixture header) ---
@@ -260,7 +260,7 @@ int main(void) {
         sel.select(4, false);
         sel.moveFocusBy(1, true);
         checkSelection(sel, rangeSet(4, 5), "shift+down extends by one track");
-        CHECK_EQ(sel.anchor, 4, "anchor preserved");
+        CHECK_EQ(sel.anchor(), 4, "anchor preserved");
         CHECK_EQ(sel.focus, 5, "focus advanced");
     }
     {
@@ -270,7 +270,7 @@ int main(void) {
         sel.focus = 3;
         sel.moveFocusBy(1, true);
         checkSelection(sel, rangeSet(3, 4), "shift+down with a focus only extends from the focus");
-        CHECK_EQ(sel.anchor, 3, "the focus becomes the anchor");
+        CHECK_EQ(sel.anchor(), 3, "the focus becomes the anchor");
         CHECK_EQ(sel.focus, 4, "focus advanced");
     }
     {
@@ -350,7 +350,7 @@ int main(void) {
         sel.moveFocusBy(-5, true);
         // row 12 - 5 = row 7 = track 4
         checkSelection(sel, rangeSet(4, 8), "shift + multi-row up extends to the landing track");
-        CHECK_EQ(sel.anchor, 8, "anchor preserved across a multi-row move");
+        CHECK_EQ(sel.anchor(), 8, "anchor preserved across a multi-row move");
         CHECK_EQ(sel.focus, 4, "focus at the landing track");
     }
 
@@ -375,7 +375,7 @@ int main(void) {
         CHECK(sel.commitHeldClick(), "the mouse comes up");
         checkSelection(sel, singleSet(4), "the track that was under it");
         CHECK_EQ(sel.focus, 4, "focus follows, as for a single click");
-        CHECK_EQ(sel.anchor, 4, "and the anchor");
+        CHECK_EQ(sel.anchor(), 4, "and the anchor");
         CHECK(!sel.commitHeldClick(), "and it's held no longer");
         CHECK_EQ(sel.pressed(), 4, "the press is still there for a double-click");
         sel.dropPress();
@@ -459,6 +459,49 @@ int main(void) {
             CHECK(false, "nothing pressed: nothing asked");
             return nullptr;
         });
+    }
+
+    {
+        g_context = "the anchor across an edit that kept its track there";
+        SelectionModel sel(layout);
+        sel.select(5, false);
+        sel.noteAnchorTrack(track("track 5"));
+        sel.keepAnchorIfTrackIsAt([](int64_t index) { return track(("track " + std::to_string(index)).c_str()); });
+        sel.focus = 9;
+        sel.select(7, true);
+        checkSelection(sel, rangeSet(5, 7), "extends from the anchor, not the focus");
+    }
+    {
+        g_context = "the anchor across an edit that put another track there";
+        SelectionModel sel(layout);
+        const auto lose = [&] {
+            sel.select(5, false);
+            sel.noteAnchorTrack(track("track 5"));
+            sel.keepAnchorIfTrackIsAt([](int64_t) { return track("track 6"); });
+        };
+        lose();
+        CHECK_EQ(sel.anchor(), -1, "it goes");
+        sel.focus = 2;  // where the edit left it, told after
+        sel.select(4, true);
+        checkSelection(sel, rangeSet(2, 4), "the next extend starts at the focus");
+        sel.select(0, true);
+        checkSelection(sel, rangeSet(0, 2), "and the one after from there too");
+
+        lose();
+        sel.focus = 1;
+        sel.clickGroup({4, 7}, false, true);
+        checkSelection(sel, rangeSet(1, 6), "a group's click does as well");
+
+        lose();
+        sel.focus = -1;
+        sel.select(4, true);
+        checkSelection(sel, singleSet(4), "no focus: one track");
+
+        lose();
+        sel.setAnchor(-1);  // another playlist
+        sel.focus = 2;
+        sel.select(4, true);
+        checkSelection(sel, singleSet(4), "none in another playlist: one track, as before");
     }
 
     TEST_MAIN_END();

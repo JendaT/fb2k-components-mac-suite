@@ -333,9 +333,8 @@ void hostWrites() {
     CHECK(!host.insertTracks(a, 0, *two, false) && !host.removeItems(a, {{0, 1}}), "a lock refuses");
     expect({"insert 2 at 1", "insert 2 at 6", "insert 2 at 8"}, "three inserts");
 
-    host.executeDefaultAction(a, 9);
-    host.executeDefaultAction(a, 10);
-    host.executeDefaultAction(gone, 0);
+    CHECK(host.executeDefaultAction(a, 9), "asked");
+    CHECK(!host.executeDefaultAction(a, 10) && !host.executeDefaultAction(gone, 0), "a place that is gone isn't");
     host.queueItem(a, 0);
     host.queueItem(a, 10);
     expect({"play 0:9", "queue 0:0"}, "a place past the end does nothing");

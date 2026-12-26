@@ -226,9 +226,10 @@ void PanelController::endTagEdit(bool focusAtOnce) {
 void PanelController::leaveTagField() {
     if (!m_edit.open()) return;
     saveLeftTag();
-    m_leftTag = LeftTag{m_tag, m_view->tagFieldText(), m_away};
+    std::string typed = m_view->tagFieldText();
+    if (TagEdit::leavingSaves(typed)) m_leftTag = LeftTag{m_tag, std::move(typed), m_away};
     endTagEdit(false);
-    hop([this] { saveLeftTag(); });
+    if (m_leftTag) hop([this] { saveLeftTag(); });
 }
 
 void PanelController::saveLeftTag() {

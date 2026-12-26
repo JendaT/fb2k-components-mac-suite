@@ -298,6 +298,12 @@ inline Start startText(const std::vector<std::string> &rawValues) {
     return {true, text};
 }
 
+// Whether leaving the field, by a click elsewhere or another way that isn't Return, saves this text. One with no value in it
+// doesn't: a stray key over the selected text and a click away would remove the tag. Return removes it.
+inline bool leavingSaves(std::string_view text) {
+    return !split(withoutControls(text)).empty();
+}
+
 enum class Refusal { None, TrackTotal };
 
 struct Change {

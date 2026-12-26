@@ -724,6 +724,53 @@ TEST(delete_removes_what_is_selected_and_its_undo_is_the_hosts) {
     CHECK(std::count(did.begin(), did.end(), std::string("undo point")) == 1);
 }
 
+TEST(delete_takes_an_edit_that_still_waits_first) {
+    for (const PanelCommand how : {PanelCommand::Remove, PanelCommand::Cut}) {
+        reset();
+        addAlbums("A", 9);
+        Rig rig;
+        FakeWindow &window = rig.open();
+        click(rig, window, at(window, 5));
+        Playlist &list = playlists()[0];
+        const metadb_handle_ptr cut = list.items[5];
+        list.items.erase(list.items.begin(), list.items.begin() + 2);
+        list.selected.erase(list.selected.begin(), list.selected.begin() + 2);
+        list.focus = 3;
+        rig.announce();                                       // told, and the panel's rows are from before
+        window.input->run(how);
+        rig.tell();
+        CHECK_EQ(order(0), std::string("2 3 4 6 7 8"));
+        if (how != PanelCommand::Cut) continue;
+        CHECK(window.clip.has_value());
+        if (window.clip) CHECK(window.clip->tracks.get_count() == 1 && window.clip->tracks[0] == cut);
+    }
+}
+
+TEST(a_shift_click_after_an_edit_starts_at_the_focused_track) {
+    for (const bool moved : {false, true}) {
+        reset();
+        addAlbums("A", 9);
+        Rig rig;
+        FakeWindow &window = rig.open();
+        click(rig, window, at(window, 6));
+        Playlist &list = playlists()[0];
+        if (moved) {                                          // the two tracks at the top go
+            list.items.erase(list.items.begin(), list.items.begin() + 2);
+            list.selected.erase(list.selected.begin(), list.selected.begin() + 2);
+        } else {
+            list.items.pop_back();
+            list.selected.pop_back();
+        }
+        list.focus = 3;
+        rig.tell();
+        click(rig, window, at(window, 5), ModShift);
+        const Playlist &now = playlists()[0];
+        std::string selected;
+        for (size_t i = 0; i < now.selected.size(); i++) selected += now.selected[i] ? '1' : '0';
+        CHECK_EQ(selected, std::string(moved ? "0001110" : "00000110"));
+    }
+}
+
 TEST(a_locked_playlist_gives_up_no_track) {
     reset();
     addAlbums("A", 9);
@@ -1753,6 +1800,27 @@ TEST(escape_saves_nothing_and_leaving_saves_a_turn_later) {
     rig.settle();
     CHECK_EQ(writes(), size_t(1));
     CHECK_EQ(window.count("field closes at once"), 1);        // Escape's
+}
+
+TEST(leaving_an_emptied_field_keeps_the_tag_and_return_removes_it) {
+    reset();
+    addAlbums("A", 9);
+    Editing rig;
+    FakeWindow &window = rig.opened();
+    for (const char *nothing : {"", "  ", " ; "}) {
+        window.typed = nothing;
+        window.endField(TagFieldEnd::Left);
+        CHECK(!window.field.has_value());
+        rig.settle();
+        CHECK_EQ(writes(), size_t(0));
+        rig.ask(1);
+        CHECK(window.field.has_value());
+        said();
+    }
+    window.typed = "";
+    window.endField(TagFieldEnd::Return);
+    CHECK_EQ(writes(), size_t(1));
+    CHECK(written("TITLE").empty());
 }
 
 TEST(a_menu_a_press_and_a_drop_end_the_field) {

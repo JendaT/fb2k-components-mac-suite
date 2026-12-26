@@ -344,14 +344,15 @@ bool GridViewModel::key(GridHost &host, const KeyInput &input) {
     const int64_t group = grid.groupOf(to.index);
     const bool shift = (input.modifiers & ModShift) != 0;
     host.changeSelection([&](SelectionModel &selection) {
+        const int64_t anchor = shift ? selection.anchorForExtend() : -1;
         // An estimated tile takes the focus alone, as a click selects nothing there.
         if (*move == GridMove::Open || *move == GridMove::Close || (to.onTile && !grid.isDetected(group))) {
             selection.focus = to.index;
         } else if (!to.onTile) {
             selection.select(to.index, shift);
-        } else if (shift && selection.anchor >= 0 && selection.anchor < grid.itemCount()) {
+        } else if (anchor >= 0 && anchor < grid.itemCount()) {
             // Whole albums from the anchor's, which stays. From an estimated one, from the nearest that is detected.
-            const int64_t from = std::clamp(grid.groupOf(selection.anchor), grid.detectedBegin(), grid.detectedEnd() - 1);
+            const int64_t from = std::clamp(grid.groupOf(anchor), grid.detectedBegin(), grid.detectedEnd() - 1);
             selection.deselectAll();
             selection.add({(size_t)grid.groupStart(std::min(from, group)), (size_t)grid.groupEnd(std::max(from, group))});
             selection.focus = to.index;

@@ -1005,6 +1005,17 @@ int main() {
     }
 
     {
+        g_context = "activate: a place past the end starts nothing and replays nothing";
+        Rig rig;
+        rig.host->queueItem(rig.a, 1);
+        pumped(*rig.host);
+        rig.commands->activate((int64_t)rig.host->itemCount(rig.a), true);
+        pumped(*rig.host);
+        CHECK_EQ(rig.host->defaultActions.size(), 0, "nothing played");
+        CHECK_EQ(rig.host->queueCount(), 1, "the queue isn't doubled");
+    }
+
+    {
         g_context = "activate: the call-log order with the queue kept";
         Rig rig;
         rig.host->logLockReads = true;
@@ -2251,6 +2262,20 @@ int main() {
         Rig past;
         past.commands->receive(*past.commands->capture(indicesOf({1, 2})), 99, true);
         CHECK_STR(listed(*past.host, past.a), "a0 a3 a4 a5 a6 a7 a8 a9 a1 a2", "past the end: the end");
+    }
+
+    {
+        g_context = "local drop: a Move to where the tracks already are";
+        Rig rig;
+        rig.commands->receive(*rig.commands->capture(indicesOf({1, 2})), 1, true);
+        CHECK_STR(rig.host->callLog(), "setFocusItem A 1; setSelection A [1,3)",
+                  "nothing moves: no undo point, which would drop redo, and no reorder");
+        CHECK_STR(listed(*rig.host, rig.a), "a0 a1 a2 a3 a4 a5 a6 a7 a8 a9", "the order kept");
+        CHECK_EQ(rig.host->undoDepth(rig.a), 0, "no undo point");
+        Rig after;
+        after.commands->receive(*after.commands->capture(indicesOf({1, 2})), 3, true);
+        CHECK_STR(after.host->callLog(), "setFocusItem A 1; setSelection A [1,3)", "right after them: the same");
+        CHECK_EQ(after.host->undoDepth(after.a), 0, "and no undo point");
     }
 
     {

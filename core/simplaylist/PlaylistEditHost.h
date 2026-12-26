@@ -134,7 +134,8 @@ public:
 
     // --- Playback and queue ---
 
-    virtual void executeDefaultAction(const PlaylistRef &ref, size_t item) = 0;
+    // False when there is no such item, so nothing was asked of the host.
+    virtual bool executeDefaultAction(const PlaylistRef &ref, size_t item) = 0;
     virtual size_t queueCount() = 0;
     // Never null: an empty queue saves as one with nothing to replay.
     virtual QueueSnapshotPtr saveQueue() = 0;

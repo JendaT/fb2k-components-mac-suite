@@ -6,6 +6,7 @@
 #include "SearchResultsModel.h"
 
 #include "HostText.h"
+#include "TagEditRules.h"
 #include "common/Numbers.h"
 
 #include <algorithm>
@@ -41,6 +42,9 @@ std::string shownText(const std::string &text) {
     return readHostText(std::string_view(text.c_str())).value_or("");
 }
 
+// A row's, which is drawn on one line: a line break or tab in a tag or a source's text becomes a space.
+std::string lineText(const std::string &text) { return TagEdit::withoutControls(shownText(text)); }
+
 // Nothing for a box with no width: no text, not even an ellipsis.
 void addText(SearchResultLine &line, std::vector<SearchResultRun> runs, const Font &font, const Rect &box) {
     if (box.w > 0) line.texts.push_back({std::move(runs), font, box});
@@ -66,11 +70,11 @@ SearchResultItem searchResultItem(const SearchSession::LayoutItem &layout, const
     if (layout.type != ItemType::Row) {
         item.title = shownText(layout.text);
     } else if (row) {
-        item.title = shownText(row->title);
-        item.subtitle = shownText(row->subtitle);
-        item.detail = shownText(row->detail);
+        item.title = lineText(row->title);
+        item.subtitle = lineText(row->subtitle);
+        item.detail = lineText(row->detail);
         item.duration = row->duration;
-        item.badge = shownText(row->badge);
+        item.badge = lineText(row->badge);
         item.badgeNote = shownText(row->badgeNote);
     }
     return item;

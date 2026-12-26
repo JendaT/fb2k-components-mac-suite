@@ -171,8 +171,6 @@ private:
             if (!onlyCovers) {
                 out.line = model.albumRule(row, isSelected(out.index));
                 if (source_.hasTexts(out.index)) rowsTexts(out, *tracks, look);
-            } else {
-                out.current.reset();
             }
             if (model.grouped() && layout_.isGroupDetected(group)) {
                 plan_.covers.push_back({group, startOf(group), model.coverBox(out.box), false, {}});

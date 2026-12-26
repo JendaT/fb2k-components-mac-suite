@@ -245,11 +245,10 @@ void PanelCommands::play(size_t index, const PlaylistRef &ref, bool fromBrowser,
     }
 }
 
-// False only for a fork the router didn't run. The default action reports nothing and counts as made, as it always has.
+// False for a fork the router didn't run, or a place that is gone. What the default action itself did isn't reported.
 bool PanelCommands::startPlay(size_t index, const PlaylistRef &ref, bool fromBrowser) {
     if (fromBrowser) return m_host.playFromBrowser(ref, index);
-    m_host.executeDefaultAction(ref, index);
-    return true;
+    return m_host.executeDefaultAction(ref, index);
 }
 
 void PanelCommands::playPause(int64_t focus, const IndexSet &selection, bool preserveQueue) {
@@ -561,10 +560,13 @@ void PanelCommands::reorder(const std::vector<size_t> &sources, const PlaylistRe
     const std::vector<size_t> order = planReorder(itemCount, sources, destIndex);
     const size_t adjustedDest = adjustedReorderDestination(sources, destIndex);
 
-    m_host.undoBackup(ref);
-    if (!m_host.reorderItems(ref, order)) {
-        logLine("[SimPlaylist] Reordering " + std::to_string(sources.size()) + " dropped tracks failed");
-        return;
+    // Dropped where they already are: nothing moves, so no undo point, which would drop redo (as a sort, P9-D12).
+    if (!isIdentityOrder(order)) {
+        m_host.undoBackup(ref);
+        if (!m_host.reorderItems(ref, order)) {
+            logLine("[SimPlaylist] Reordering " + std::to_string(sources.size()) + " dropped tracks failed");
+            return;
+        }
     }
 
     // Set focus and selection to the moved items at their new position

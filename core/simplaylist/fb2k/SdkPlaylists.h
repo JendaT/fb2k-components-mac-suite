@@ -129,7 +129,7 @@ public:
     void importPaths(const PlaylistRef &ref, std::optional<size_t> at, std::vector<std::string> paths) override;
 
     // Nothing for a place past the end, as for a gone playlist.
-    void executeDefaultAction(const PlaylistRef &ref, size_t item) override;
+    bool executeDefaultAction(const PlaylistRef &ref, size_t item) override;
     size_t queueCount() override;
     // queue_get_contents. Its replay is the double click's, one entry at a time: queue_add_item_playlist at the
     // saved numbers when decideQueueReplay keeps them, queue_add_item with the saved track otherwise.
