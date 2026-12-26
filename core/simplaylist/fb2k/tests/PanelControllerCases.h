@@ -3257,14 +3257,19 @@ TEST(the_browser_takes_no_note_and_a_closed_playlist_keeps_none) {
     rig.browse(true);
     CHECK(store.allowed(refOf(1)) == NotesAllowed::NotHere);
     CHECK_EQ(store.beginDraft(refOf(1), 0), 0u);
+
     const PlaylistRef a = refOf(0);
     const uint64_t draft = store.beginDraft(a, 1);
-    CHECK(draft != 0);
+    CHECK(store.edit(a, draft, "n", "plain") == NoteSave::Saved);
+    Playlist again = playlists()[0];
+    again.properties.clear();
     playlists().erase(playlists().begin());
     active() = 0;
+    rig.router.browser = 0;
     const pfc::bit_array_one first(0);
     eachPlaylist(playlist_callback::flag_on_playlists_removed, [&](playlist_callback &c) { c.on_playlists_removed(first, 2, 1); });
-    CHECK(store.edit(a, draft, "n", "plain") == NoteSave::Gone);
+    CHECK(store.edit(a, draft, "m", "plain") == NoteSave::Gone);
+    playlists().push_back(again);                            // another with its identity and no notes
     CHECK(store.notesOf(a).empty());
 }
 

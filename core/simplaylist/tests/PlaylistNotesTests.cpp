@@ -213,6 +213,17 @@ void testUndoThroughRefill() {
     same.refill("aaaa");
     CHECK_SHOWN(same, "a[1]aa[2]a[e]");
 
+    g_context = "undo of the last 63 changes";
+    List longAgo("aaaa");
+    longAgo.note("n", 1);
+    longAgo.settle();
+    for (int i = 0; i < 63; i++) {
+        longAgo.add(0, "a");
+        longAgo.settle();
+    }
+    longAgo.refill("aaaa");
+    CHECK_SHOWN(longAgo, "a[n]aaa");
+
     g_context = "both undos in one turn";
     List quick = abcdWithNotes();
     quick.settle();
