@@ -241,8 +241,8 @@ SimPlaylistPanelViewController *SimPlaylistMakePanel(NSDictionary *words) { retu
     self.view = [[TracedBrowserView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
     g_browserView = self.view;
 }
-- (SimPlaylistView *)playlistView {
-    return (SimPlaylistView *)self.view;
+- (NSView *)listView {
+    return self.view;
 }
 @end
 

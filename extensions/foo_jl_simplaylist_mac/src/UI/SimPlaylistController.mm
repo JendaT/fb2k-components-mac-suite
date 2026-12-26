@@ -1173,6 +1173,10 @@
     return [self showsBrowserPlaylist];
 }
 
+- (NSView *)listView {
+    return _playlistView;
+}
+
 - (BOOL)isBrowserPanel {
     return _hostParams.bind == simplaylist::PanelBindKind::Browser;
 }

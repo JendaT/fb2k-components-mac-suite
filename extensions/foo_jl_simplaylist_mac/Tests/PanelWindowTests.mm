@@ -41,6 +41,7 @@
 //
 
 #import "PanelFixture.h"
+#import <objc/runtime.h>
 #include "../../../shared/mac/Bridge.h"
 #include "../src/Integration/HostServices.h"
 #include "../../../shared/mac/Services.h"
@@ -53,11 +54,34 @@
 #import "../src/UI/SimPlaylistPanelWindow.h"
 #import "../src/UI/SimPlaylistRoleBand.h"
 #import "../src/UI/SimPlaylistTagField.h"
+#import "../src/UI/SimPlaylistView+Styles.h"
 #include "simplaylist/RowPaintPlan.h"
 #include "simplaylist/fb2k/PanelController.h"
 #include "simplaylist/fb2k/PanelParts.h"
 
 using namespace panel_fixture;
+
+// A drag as its destination has it.
+@interface HandDrag : NSObject <NSDraggingInfo>
+@property (nonatomic) NSPoint draggingLocation;
+@property (nonatomic, strong) NSPasteboard *draggingPasteboard;
+@property (nonatomic, strong) id draggingSource;
+@end
+
+@implementation HandDrag
+@synthesize draggingFormation, animatesToDestination, numberOfValidItemsForDrop;
+- (NSWindow *)draggingDestinationWindow { return nil; }
+- (NSDragOperation)draggingSourceOperationMask { return NSDragOperationCopy | NSDragOperationMove; }
+- (NSPoint)draggedImageLocation { return self.draggingLocation; }
+- (NSImage *)draggedImage { return nil; }
+- (NSInteger)draggingSequenceNumber { return 1; }
+- (void)slideDraggedImageTo:(NSPoint)point {}
+- (NSSpringLoadingHighlight)springLoadingHighlight { return NSSpringLoadingHighlightNone; }
+- (void)resetSpringLoading {}
+- (void)enumerateDraggingItemsWithOptions:(NSDraggingItemEnumerationOptions)options forView:(NSView *)view classes:(NSArray<Class> *)classes
+                            searchOptions:(NSDictionary *)search usingBlock:(void (^)(NSDraggingItem *, NSInteger, BOOL *))block {}
+@end
+
 using jl::simplaylist::PanelInput;
 using jl::simplaylist::PanelPart;
 using jl::simplaylist::RowPaintPlan;
@@ -363,6 +387,17 @@ static void testSelection() {
     CHECK(std::ranges::count_if(state().log, [](const std::string &line) { return line.starts_with("play"); }) == 1, "a double click plays");
 }
 
+// Where a track is in a panel of this size scrolled to the top, in its window; in Grid its tile.
+static NSPoint placeOf(const Panel &panel, int track) {
+    SimPlaylistView *view = panel.view();
+    if (view.displayStyle != simplaylist::kDisplayStyleGrid) {
+        const NSRect row = [view rectForRow:[view rowForPlaylistIndex:track]];
+        return [view convertPoint:NSMakePoint(300, NSMidY(row)) toView:nil];
+    }
+    const NSRect tile = [view grid_rectForIndex:track];
+    return [view convertPoint:NSMakePoint(NSMidX(tile), NSMinY(tile) + 20) toView:nil];
+}
+
 // The same hands on both: what each step makes the host do, what is selected and where the list is.
 static void testHands() {
     struct Step { const char *what; unichar key; NSEventModifierFlags flags; int track = -1, clicks = 1; };
@@ -392,7 +427,7 @@ static void testHands() {
             NSView *list = scroll.documentView;
             NSWindow *window = list.window;
             [window makeFirstResponder:list];
-            const NewPanel shown;   // tells where a track's row is
+            const Panel shown;
             Lines did;
             static NSInteger number = 0;
             for (const Step &step : steps) {
@@ -408,8 +443,7 @@ static void testHands() {
                 } else {
                     [scroll.contentView scrollToPoint:NSZeroPoint];
                     [scroll reflectScrolledClipView:scroll.contentView];
-                    const std::optional<NSPoint> row = step.track >= 0 ? shown.track(step.track, style == 2 ? 50 : 300) : std::nullopt;
-                    const NSPoint at = row.value_or(NSMakePoint(590, 5));
+                    const NSPoint at = step.track >= 0 ? placeOf(shown, step.track) : NSMakePoint(590, 5);
                     for (int click = 1; click <= step.clicks; click++) {
                         const auto event = [&](NSEventType type) {
                             return [NSEvent mouseEventWithType:type location:at modifierFlags:step.flags timestamp:1 windowNumber:window.windowNumber
@@ -424,15 +458,135 @@ static void testHands() {
                               std::to_string((int)state().playlists[0].focus) + " beeps " + std::to_string(g_beeps) + " " + chosen(0));
                 for (const std::string &line : state().log) did.push_back("  " + line);
             }
+            CHECK(std::ranges::count_if(did, [](const std::string &line) { return line.starts_with("  play 0:"); }) >= 3, "played");
             all.push_back(std::move(did));
         }
-        CHECK(all[0].size() > steps.size() + 10, "the host is asked for things");
         for (size_t i = 0; i < std::max(all[0].size(), all[1].size()); i++) {
             const std::string was = i < all[0].size() ? all[0][i] : "", is = i < all[1].size() ? all[1][i] : "";
             CHECK_STR(is, was, "as before");
             if (was != is) break;
         }
     }
+}
+
+static NSPasteboard *g_dragBoard;
+static NSEvent *g_event;
+
+// Rows moved in their own panel, and what comes from outside: the same edits and the same tracks, in the same order.
+static void testDrops() {
+    g_dragBoard = [NSPasteboard pasteboardWithUniqueName];
+    const Method begin = class_getInstanceMethod(NSView.class, @selector(beginDraggingSessionWithItems:event:source:));
+    const Method current = class_getInstanceMethod(NSApplication.class, @selector(currentEvent));
+    const IMP systemBegin = method_setImplementation(begin, imp_implementationWithBlock(^NSDraggingSession *(NSView *, NSArray<NSDraggingItem *> *items, NSEvent *, id) {
+        [g_dragBoard clearContents];
+        NSMutableArray *writers = [NSMutableArray array];
+        for (NSDraggingItem *item in items) [writers addObject:item.item];
+        [g_dragBoard writeObjects:writers];
+        return nil;
+    }));
+    const IMP systemEvent = method_setImplementation(current, imp_implementationWithBlock(^NSEvent *(NSApplication *) { return g_event; }));
+    struct Drop { int first, last, to; bool below; };
+    for (const int style : {0, 1, 2}) {
+        std::vector<Lines> all;
+        for (const bool now : {false, true}) {
+            state().playlists.clear();
+            storeNumber("display_style", style);
+            addPlaylist("A", 90);
+            state().active = 0;
+            std::unique_ptr<Panel> before;
+            std::unique_ptr<NewPanel> after;
+            if (now) after = std::make_unique<NewPanel>();
+            else before = std::make_unique<Panel>();
+            NSView *list = now ? after->on().scroll().documentView : before->scroll().documentView;
+            NSWindow *window = list.window;
+            Lines did;
+            std::vector<metadb_handle_ptr> started = state().playlists[0].items;
+            const auto order = [&] {
+                std::string line;
+                for (const metadb_handle_ptr &item : state().playlists[0].items) {
+                    line += std::to_string(std::ranges::find(started, item) - started.begin()) + " ";
+                }
+                return line;
+            };
+            const auto note = [&](const std::string &what) {
+                settle(0.05);
+                did.push_back(what + ": " + order() + chosen(0) + " focus " + std::to_string((int)state().playlists[0].focus));
+                for (const std::string &line : state().log) if (!line.starts_with("holder")) did.push_back("  " + line);   // numbered across both
+                state().log.clear();
+            };
+            static NSInteger number = 0;
+            const auto mouse = [&](NSEventType type, NSPoint at, NSEventModifierFlags flags = 0) {
+                settle(0.005);   // a turn for each event, as in the application: the selection goes to the host a turn later
+                return g_event = [NSEvent mouseEventWithType:type location:at modifierFlags:flags timestamp:1 windowNumber:window.windowNumber
+                                                     context:nil eventNumber:++number clickCount:1 pressure:1];
+            };
+            const auto drop = [&](NSPoint at, id source) {
+                settle(0.005);
+                HandDrag *drag = [HandDrag new];
+                drag.draggingPasteboard = g_dragBoard;
+                drag.draggingLocation = at;
+                drag.draggingSource = source;
+                const NSDragOperation entered = [list draggingEntered:drag], over = [list draggingUpdated:drag];
+                const BOOL ready = over != NSDragOperationNone && [list prepareForDragOperation:drag];
+                const BOOL took = ready && [list performDragOperation:drag];
+                if (ready) [list concludeDragOperation:drag];
+                else [list draggingExited:drag];
+                did.push_back("  over " + std::to_string(entered) + " " + std::to_string(over) + " took " + std::to_string(took));
+            };
+            const Panel shown;
+            for (const int width : style == 2 ? std::vector<int>{3, 1} : std::vector<int>{1})   // a tile is an album of three
+            for (const Drop &each : {Drop{2, 2, 5, false}, Drop{1, 3, 6, true}, Drop{4, 5, 0, false}, Drop{0, 2, 1, true}}) {
+                const auto at = [&](int track) { return placeOf(shown, track * width); };
+                [list mouseDown:mouse(NSEventTypeLeftMouseDown, at(each.first))];
+                [list mouseUp:mouse(NSEventTypeLeftMouseUp, at(each.first))];
+                [list mouseDown:mouse(NSEventTypeLeftMouseDown, at(each.last), NSEventModifierFlagShift)];
+                [list mouseUp:mouse(NSEventTypeLeftMouseUp, at(each.last), NSEventModifierFlagShift)];
+                [g_dragBoard clearContents];
+                NSPoint from = at(each.first), to = at(each.to);
+                if (style == 2) to.x += each.below ? 40 : -40;
+                else to.y += each.below ? -6 : 6;
+                [list mouseDown:mouse(NSEventTypeLeftMouseDown, from)];
+                for (const double part : {3.0, 9.0, 15.0}) [list mouseDragged:mouse(NSEventTypeLeftMouseDragged, NSMakePoint(from.x + part, from.y - part))];
+                did.push_back("  carries " + std::to_string(g_dragBoard.pasteboardItems.firstObject.types.count) + " types");
+                drop(to, list);
+                [(id<NSDraggingSource>)list draggingSession:(NSDraggingSession *)(id)NSNull.null endedAtPoint:NSZeroPoint operation:NSDragOperationMove];
+                note("rows");
+                (void)waitFor([&] { return simplaylist::openPanels().forBuilder().idle; });
+            }
+            const NSPoint middle = placeOf(shown, 3);
+            const auto outside = [&](const char *what, id<NSPasteboardWriting> writer) {
+                state().imported.clear();
+                [g_dragBoard clearContents];
+                [g_dragBoard writeObjects:@[writer]];
+                drop(middle, nil);
+                settle(0.1);
+                for (const std::string &path : state().imported) did.push_back("  asked for " + path);
+                if (state().import) {
+                    metadb_handle_list tracks;
+                    tracks.add_item(started[80]);
+                    tracks.add_item(started[81]);
+                    const auto landing = std::static_pointer_cast<process_locations_notify>(std::move(state().import));
+                    state().import = nullptr;
+                    landing->on_completion(tracks);
+                }
+                note(what);
+            };
+            outside("a file", [NSURL fileURLWithPath:@"/Music/One.flac"]);
+            outside("a stream", @"https://example.com/radio.mp3");
+            outside("words", @"nothing to play");
+            all.push_back(std::move(did));
+        }
+        CHECK_EQ(std::ranges::count_if(all[0], [](const std::string &line) { return line.ends_with("took 1"); }), style == 2 ? 10 : 6, "each drop but the words is taken");
+        for (size_t i = 0; i < std::max(all[0].size(), all[1].size()); i++) {
+            const std::string was = i < all[0].size() ? all[0][i] : "", is = i < all[1].size() ? all[1][i] : "";
+            CHECK_STR(is, was, "as before");
+            if (was != is) break;
+        }
+    }
+    method_setImplementation(begin, systemBegin);
+    method_setImplementation(current, systemEvent);
+    g_event = nil;
+    [g_dragBoard releaseGlobally];
 }
 
 // --- The header and the columns ---
@@ -696,7 +850,7 @@ int main(int argc, char **argv) {
     g_art.placeholder = AlbumArtPlaceholder.placeholderImage;
     return runCases(argc, argv,
                     {{"looks", testLooks}, {"settings", testSettings}, {"sizes", testSizes}, {"bare", testBare}, {"band", testBand},
-                     {"playlists", testPlaylists}, {"closed", testClosed}, {"quit", testQuit}, {"selection", testSelection}, {"hands", testHands},
+                     {"playlists", testPlaylists}, {"closed", testClosed}, {"quit", testQuit}, {"selection", testSelection}, {"hands", testHands}, {"drops", testDrops},
                      {"columns", testColumns}, {"menus", testMenus}, {"find", testFind}, {"tag field", testTagField}, {"browser", testBrowser}, {"welcome", testWelcome}, {"status", testStatus},
                      {"scrolling", testScrolling}});
 }

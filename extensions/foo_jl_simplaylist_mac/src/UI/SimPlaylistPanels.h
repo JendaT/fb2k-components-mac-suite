@@ -14,7 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @protocol SimPlaylistPanel <NSObject>
 // The list, which has the keys.
-@property (nonatomic, readonly) NSView *playlistView;
+@property (nonatomic, readonly) NSView *listView;
 // The search element a panel is embedded in: its results again, its other source (NO: it has none), its field.
 @property (nonatomic, copy, nullable) void (^backToResults)(void);
 @property (nonatomic, copy, nullable) BOOL (^switchSource)(NSInteger delta);

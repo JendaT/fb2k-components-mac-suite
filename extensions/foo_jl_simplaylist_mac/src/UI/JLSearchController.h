@@ -21,6 +21,8 @@
 
 #import <Cocoa/Cocoa.h>
 
+#import "SimPlaylistPanels.h"
+
 #if SIMPLAYLIST_PROBE
 #include "simplaylist/SearchSession.h"
 #include "../Core/CoreNames.h"

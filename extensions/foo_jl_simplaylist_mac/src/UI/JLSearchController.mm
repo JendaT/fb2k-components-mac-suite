@@ -227,7 +227,7 @@ public:
     void setLitStyle(int64_t style) override { strip.litStyle = (NSInteger)style; }
     void announceLitLine() override { [strip announceLitLine]; }
 
-    bool focusBrowser() override { return [root.window makeFirstResponder:browser.playlistView]; }
+    bool focusBrowser() override { return [root.window makeFirstResponder:browser.listView]; }
 
     bool onScreen() override { return root.window.isVisible && !root.isHiddenOrHasHiddenAncestor; }
     bool seen() override { return simplaylist::searchFieldOwnerShowsIn(root, root.window); }
@@ -433,7 +433,7 @@ uint64_t g_probeRefreshNs = 0;
     // A later sibling than the Browser, so it is above it where they overlap (U3-1 D8).
     JLSearchResultsView *results = [[JLSearchResultsView alloc] initWithFrame:NSZeroRect];
     results.hidden = YES;
-    if (browser) [results refuseDragTypes:browser.playlistView.registeredDraggedTypes];
+    if (browser) [results refuseDragTypes:browser.listView.registeredDraggedTypes];
     [root addSubview:results];
 
     _view->root = root;

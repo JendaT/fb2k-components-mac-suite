@@ -21361,7 +21361,7 @@ void flowShellSearchPage(FlowRunPtr run, void (^then)(bool)) {
 
 // The panel that shows the Browser: the element's embedded one, or the layout's role:browser panel (search-split.txt).
 SimPlaylistController *flowBrowserPanel(const FlowRun &run) {
-    return run.element.browserController ?: routerRolePanel(jl_router::Role::Browser);
+    return (SimPlaylistController *)run.element.browserController ?: routerRolePanel(jl_router::Role::Browser);
 }
 
 // The field's editor, the field first responder with its text selected.
@@ -22157,7 +22157,7 @@ void flowFocusKeys(FlowRunPtr run) {
                     flowDown(*run);
                     const bool embedded = element.browserController != nil;
                     const int emptyDown =
-                        !embedded ? -1 : (cleared && window.firstResponder == element.browserController.playlistView ? 1 : 0);
+                        !embedded ? -1 : (cleared && window.firstResponder == element.browserController.listView ? 1 : 0);
                     const bool ok = coveredBefore && downRow && markLocal && coverKept && upField && escField &&
                                     coverAfterKeys && uncovered && recovered && emptyDown != 0;
                     flowStep(run, "focus", ok,

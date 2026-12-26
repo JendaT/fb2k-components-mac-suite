@@ -73,7 +73,7 @@ using jl::simplaylist::SearchMove;
     return std::nullopt;
 }
 
-- (NSView *)playlistView {
+- (NSView *)listView {
     (void)self.view;
     return _window->list();
 }
@@ -98,5 +98,10 @@ using jl::simplaylist::SearchMove;
 @end
 
 SimPlaylistPanelViewController *SimPlaylistMakePanel(NSDictionary *words) {
+#if SIMPLAYLIST_PROBE
+    // The probe reads the parts of this one.
     return [[SimPlaylistController alloc] initWithParameters:words];
+#else
+    return [[SimPlaylistPanelController alloc] initWithParameters:words];
+#endif
 }
