@@ -26,7 +26,7 @@ struct Holder : ui_selection_holder {
     const int number = ++made;
     void say(const std::string &what) const { g_log.push_back(std::to_string(number) + " " + what); }
 
-    ~Holder() { say("goes"); }
+    ~Holder() { say("goes, " + std::to_string(made) + " made"); }   // so that one made to take its place shows
     void set_selection(metadb_handle_list_cref tracks) override {
         std::string line = "sets";
         for (size_t i = 0; i < tracks.get_count(); i++) line += std::string(" ") + pfc::string_filename(tracks[i]->get_path()).get_ptr();
@@ -87,7 +87,7 @@ TEST(onTheActivePlaylist) {
     panel.follow(SelectionMoment::SelectionChanged);
     CHECK(said().empty());
     panel.selection.reset();
-    CHECK((said() == Lines{"1 goes"}));
+    CHECK((said() == Lines{"1 goes, 1 made"}));
 }
 
 TEST(aBoundPanelTakesOver) {
@@ -99,8 +99,7 @@ TEST(aBoundPanelTakesOver) {
     FakePlaylists::lists[1].selected = {1, 3};
     bound.focused = true;
     bound.follow(SelectionMoment::BecameFirstResponder);
-    CHECK((said() == Lines{"2 sets t1 t3", "1 goes"}));            // number 3 took its place before it went
-    CHECK_EQ(Holder::made, 3);
+    CHECK((said() == Lines{"2 sets t1 t3", "1 goes, 3 made"}));    // the third took its place before it went
     active.follow(SelectionMoment::NewTrack);
     CHECK(said().empty());
     FakePlaylists::lists[1].selected.clear();
@@ -113,7 +112,7 @@ TEST(aBoundPanelTakesOver) {
     bound.focused = false;
     active.focused = true;
     active.follow(SelectionMoment::BecameFirstResponder);
-    CHECK((said() == Lines{"4 tracks", "3 goes"}));
+    CHECK((said() == Lines{"4 tracks", "3 goes, 4 made"}));
 }
 
 TEST(theBoundPanelGoes) {
@@ -125,9 +124,9 @@ TEST(theBoundPanelGoes) {
     bound->follow(SelectionMoment::BecameFirstResponder);
     said();
     bound.reset();
-    CHECK((said() == Lines{"2 goes"}));
+    CHECK((said() == Lines{"2 goes, 3 made"}));
     active.follow(SelectionMoment::SelectionChanged);
-    CHECK((said() == Lines{"4 tracks", "3 goes"}));                // it takes back what it let go of
+    CHECK((said() == Lines{"4 tracks", "3 goes, 4 made"}));        // it takes back what it let go of
     active.follow(SelectionMoment::SelectionChanged);
     CHECK(said().empty());                                         // once
 }
