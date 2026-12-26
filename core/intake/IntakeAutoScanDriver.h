@@ -59,7 +59,7 @@
 //
 //  gc mutes (PLAN-B12 step 6): gc renames a root's files into its staging
 //  folder, and those renames at the old paths would look like arrivals.
-//  IntakeActions' runMutation calls muteGc before it dispatches a
+//  IntakeLaneRuns' run calls muteGc before it dispatches a
 //  gc (a click, or the Execute follow-up's delete on its held token): the
 //  roots' folders, rewritten to the spelling FSEvents reports through the
 //  income entries (autoScanMutePaths), are muted from the current FSEvents
@@ -162,7 +162,7 @@ public:
     // flight and not dropped, so the archives its scan left bring a rescan.
     bool wanted(uint64_t token) const;
 
-    // Main thread (IntakeActions runMutation): a gc on `rootPaths` (the CLI's
+    // Main thread (IntakeLaneRuns run): a gc on `rootPaths` (the CLI's
     // spelling) is about to be dispatched; its renames under those folders are
     // no arrivals from now on (see the top of this file). Returns the mute's
     // handle for unmuteGc, or 0 when nothing was muted (no root in an

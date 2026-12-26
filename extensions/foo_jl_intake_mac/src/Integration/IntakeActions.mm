@@ -2,7 +2,8 @@
 //  IntakeActions.mm
 //  foo_jl_intake
 //
-//  See IntakeActions.h. Threading: everything in ActionsState marked "main"
+//  See IntakeActions.h; the lane's calls and the auto-scan are IntakeLaneRuns.
+//  Threading: everything in ActionsState marked "main"
 //  is touched on the main thread only; the private queue only builds and
 //  starts CLI calls (and parses a `collections` reply) and hands every
 //  result back to main with dispatch_async.
@@ -19,6 +20,7 @@
 #include "intake/fb2k/IntakeConfig.h"
 #include "intake/fb2k/IntakeDecoratorProvider.h"
 #include "intake/fb2k/IntakeNativePath.h"
+#include "intake/fb2k/IntakePlatform.h"
 #include "IntakeService.h"
 #include "IntakeSetupFlow.h"
 #include "intake/fb2k/IntakeSwap.h"
@@ -26,8 +28,6 @@
 
 #include "intake/IntakeActionTable.h"
 #include "intake/IntakeActivity.h"
-#include "intake/IntakeAssignPropose.h"
-#include "intake/IntakeAutoScanResult.h"
 #include "../Core/IntakeCliMac.h"
 #include "intake/IntakeCollectionSearch.h"
 #include "intake/IntakeCollections.h"
@@ -36,16 +36,13 @@
 #include "intake/IntakeExecutePlan.h"
 #include "intake/IntakeExecuteTracker.h"
 #include "intake/IntakeGcPlan.h"
+#include "intake/IntakeLaneRuns.h"
 #include "intake/IntakeLog.h"
-#include "intake/IntakeMutationLane.h"
 #include "intake/IntakeMutationResult.h"
-#include "intake/IntakeProposeChain.h"
 #include "intake/IntakeRejectReason.h"
 #include "../Core/IntakeRunFiles.h"
 #include "../Core/IntakeRunProcesses.h"
-#include "intake/IntakeSetupModel.h"
 #include "intake/IntakeSlowVolumeGuard.h"
-#include "intake/IntakeTagAddress.h"
 #include "intake/IntakeView.h"
 
 #include <algorithm>
@@ -383,43 +380,6 @@ NSString *NSStr(const std::string &s) {
     return out ?: @"";
 }
 
-std::string rootCountText(size_t n) {
-    return std::to_string(n) + (n == 1 ? " root" : " roots");
-}
-
-std::string idList(const std::vector<std::string> &ids) {
-    std::string out;
-    for (const std::string &id : ids) out += (out.empty() ? "" : " ") + id;
-    return out;
-}
-
-// B14: the status-bar result of an operation that did not start (a caller
-// bug or a run file that could not be written; the console line says more).
-ActivityResult activityNotStarted(const std::string &why) {
-    ActivityResult r;
-    r.succeeded = false;
-    r.reason = "not started";
-    r.detail = why;
-    return r;
-}
-
-// A failed root's tooltip (baseline: see IntakeRootErrors.h), with its
-// Debug line. `timedOut`: the call's envelope outcome is Timeout (a
-// mutating call is killed only at the hard cap, and summarizeMutation then
-// gives every failed root the host-synthesized E_CLI_TIMEOUT). Such a
-// tooltip says nothing about the root itself, so Refresh clears it too
-// (RootErrorStore::setTimeout). Decided by the outcome, never by the text.
-void setRootTooltip(const std::string &id, const std::string &text, IntakeStatus baseline, bool timedOut) {
-    RootErrorStore &errors = actionsErrorStore();
-    if (timedOut) {
-        errors.setTimeout(id, text, baseline);
-        logDebug("tooltip " + id + " until its status changes or Refresh: " + text);
-        return;
-    }
-    errors.set(id, text, baseline);
-    logDebug("tooltip " + id + " until its status changes: " + text);
-}
-
 struct PickerFlow;
 struct ExecuteFlow;
 struct DeleteFlow;
@@ -442,48 +402,15 @@ struct ActionsState {
         attr = dispatch_queue_attr_make_with_qos_class(attr, QOS_CLASS_USER_INITIATED, 0);
         queue = dispatch_queue_create("com.foobar2000.intake.mutation", attr);
         outputDirectory = defaultCliOutputDirectory();
+        runs = std::make_unique<LaneRuns>(laneRunsHost());
     }
 
-    // main
-    MutationLane lane;
-    bool stopped = false;
-    // The setup sheet's hold (actionsSetSetupHold): no automatic scan from
-    // Create until the sheet has closed and no build runs.
-    bool setupHold = false;
+    LaneRunsHost laneRunsHost();
+
+    // main. The lane, every call on it but execute's, and auto-scan.
+    std::unique_ptr<LaneRuns> runs;
     uint32_t menuSerial = 0;
     ActionTable menuTable;
-    // The call whose 10 s report put E_CLI_TIMEOUT on its roots (0: none);
-    // its finish replaces those errors.
-    uint64_t timeoutReported = 0;
-    // B14: the status-bar result of the assign whose propose runs on
-    // assignToken (0: none); that propose's end folds it in
-    // (activityAfterAssign), so a partly failed assign never ends with the
-    // check icon.
-    uint64_t assignToken = 0;
-    ActivityResult assignResult;
-    // B12: the auto-scan holding the lane on autoScanToken (0: none), its
-    // income's name for the lines and path for the auto-propose, and the
-    // driver's `done`, called once when its run ends (endAutoScanRun).
-    uint64_t autoScanToken = 0;
-    std::string autoScanIncome;
-    std::string autoScanIncomePath;
-    AutoScanDone autoScanDone;
-    // CLI 0.5.0: that run's job (the driver's token, and what the scan
-    // before it left), the view when it started (a written root it holds
-    // was rebuilt), and the archives the scan left, for autoScanDone.
-    uint64_t autoScanJob = 0;
-    std::vector<std::string> autoScanDeferredBefore;
-    std::shared_ptr<const IntakeView> autoScanView;
-    std::vector<std::string> autoScanDeferred;
-    // B12: the scan's status-bar result while the propose after it runs on
-    // autoScanToken; that propose's end folds it in (activityAfterScan), so
-    // a scan with errors never ends with the check icon.
-    ActivityResult autoScanResult;
-    // B12: the auto-scan mute (IntakeAutoScanDriver muteGc) of the
-    // gc holding the lane on gcMuteToken (0: none); gc's exit or refusal
-    // ends it (endGcMute).
-    uint64_t gcMuteToken = 0;
-    uint64_t gcMute = 0;
     // The picker flow in progress (`collections` running or the sheet
     // open), or null: at most one (B7).
     std::shared_ptr<PickerFlow> picker;
@@ -510,11 +437,7 @@ struct ActionsState {
     // the 15-minute cap). At most one (gcDryRunUse).
     uint64_t gcDryRunToken = 0;
     std::shared_ptr<const std::vector<MutationRoot>> gcDryRunRoots;
-    // B8: the leftover-run scan (actionsStartRunScan). No mutating call
-    // starts before it is done.
-    bool runScanStarted = false;
-    bool runScanDone = false;
-    std::vector<std::function<void()>> afterRunScan;  // waiting for it: B12's startup check (actionsAfterRunScan)
+    bool runScanStarted = false;  // actionsStartRunScan
     // The Execute follow-ups of ended runs, queued once their reload is
     // back: one chain at a time (swap, then the delete census and gc), the
     // running one in followUpActive (null: none). The chain's gc holds the
@@ -528,27 +451,6 @@ struct ActionsState {
     // reload failed (queueFollowUp). Their run files are already gone, so
     // actionsShutdown logs one Info line for each.
     std::vector<std::shared_ptr<FollowUpJob>> followUpsUnfinished;
-    // B12: the chunked propose (see "chunked propose" below): one chain at
-    // a time, chainSerial 0 for none; its model; the lane token of the chunk
-    // running (0: none); the refresh whose end runs the next chunk (0: none
-    // on its way) and the lane's use when it was asked for (chainLaneMark,
-    // see chainRefreshThenNext); whether this wait for the lane has been
-    // logged; and the 2 s retry on its way (never two; it clears the flag
-    // when it fires, whichever chain is current then).
-    uint64_t chainSerial = 0;
-    uint64_t chainSerialNext = 0;
-    ProposeChain chain;
-    uint64_t chainToken = 0;
-    uint64_t chainRefresh = 0;
-    uint64_t chainRefreshNext = 0;
-    uint64_t chainLaneMark = 0;
-    bool chainWaitLogged = false;
-    bool chainRetryArmed = false;
-    // CLI 0.5.0: the end of the auto-scan's run the chain proposes for,
-    // when that scan left archives for the next one; called when the chain
-    // ends (clearChain), not after on_quit.
-    std::function<void()> chainDone;
-
     // Set once above, then read on the queue.
     dispatch_queue_t queue = nil;
     std::string outputDirectory;
@@ -580,979 +482,32 @@ ActionsState &actionsState() {
     return *state;
 }
 
-ActionContext liveContext(const IntakeView *view) {
-    const ServiceActionInfo info = serviceActionInfo();
-    ActionsState &st = actionsState();
-    ActionContext c;
-    c.cliConfigured = info.running && info.cliConfigured && !st.stopped;
-    c.inert = view != nullptr && view->isInert();
-    c.cli = info.cli;
-    // Until the leftover-run scan is done nothing mutating may start (a
-    // live run found there takes the lane).
-    c.laneBusy = st.lane.busy() || !st.runScanDone;
-    c.executeRunning = st.lane.executeRunning();
-    c.scanRunning = st.lane.scanRunning();
-    c.tagWriteRunning = st.lane.tagWriteRunning();
-    c.bootstrapRunning = st.lane.bootstrapRunning();
-    c.stuckTagWritePid = tagFlowStuckPid();
-    c.liveRunIds = st.tracker.liveRunIds();
-    c.confirmReject = info.confirmReject;
-    c.confirmGc = info.confirmGc;
-    return c;
-}
-
-// Why a mutating call cannot start now, or "" (main thread; the lane and
-// the configuration, as runMutation checks them).
-std::string whyNotStartable() {
-    ActionsState &st = actionsState();
-    if (st.stopped) return "intake is not running";
-    const ServiceActionInfo info = serviceActionInfo();
-    if (!info.running || !info.cliConfigured) return "intake is not running or has no CLI path";
-    if (!st.runScanDone) return "intake is still checking for an execute run left by an earlier session";
-    if (st.lane.busy()) {
-        if (st.lane.executeRunning()) return "another intake command is still running (execute)";
-        if (st.lane.scanRunning()) return "a background scan is running";
-        if (st.lane.tagWriteRunning()) return "a tag write is running";
-        if (st.lane.bootstrapRunning()) return "collection maps are being built";
-        return "another intake command is still running";
-    }
-    return std::string();
-}
-
-// --- results (main) ---
-
-// Where a call stands in its lane run. An assign from "Assign to X" or the
-// picker is followed by `propose` for the roots that were resolved
-// (IntakeAssignPropose), on the same lane token: the lane is held from the
-// assign's start to the propose's end, and released on every other path.
-// B12: an auto-scan is followed the same way by `propose` for the resolved
-// roots it wrote (IntakeAutoScanResult proposeAfterScan); the scan itself
-// runs outside startOnQueue (startAutoScanOnQueue), so only its propose is
-// a LaneRun here. A propose of more than kProposeChunkSize roots (any of
-// the three) runs as a chain of chunks instead, each its own lane run
-// (ProposeChunk; see "chunked propose" below).
-enum class LaneRun {
-    Single,             // one call: its finish releases the lane and refreshes
-    AssignThenPropose,  // an assign; its finish may start the propose
-    ProposeAfterAssign, // that propose; its finish (or refusal) ends the run
-    ProposeAfterScan,   // B12: the propose after an auto-scan; its finish (or refusal) ends the run (endAutoScanRun)
-    ProposeChunk,       // B12: one chunk of the chunked propose; its finish (or refusal) releases the lane
-};
-
-void startOnQueue(uint64_t token, std::shared_ptr<const CliConfig> config, std::shared_ptr<const CliRequest> request,
-                  std::shared_ptr<const std::vector<MutationRoot>> roots, LaneRun run = LaneRun::Single);
-
-// B12, the chunked propose (defined below): starts the chain for `roots`
-// or adds them to the one running; the chunk handlers.
-std::string chainJoin(const std::vector<MutationRoot> &roots, const std::string &origin);
-void onChunkBudget(uint64_t token);
-void onChunkFinished(uint64_t token, const std::vector<MutationRoot> &roots, const CliResult &result);
-void onChunkRefused(uint64_t token, const std::string &refusal);
-
 // The Execute follow-up's gc on `token` has ended (or never started): its
 // chain ends (see the Execute follow-ups below).
 void followUpGcEnded(uint64_t token);
 
-// B14: the status-bar result of the propose after the assign on `token`,
-// with the assign's result folded in (activityAfterAssign); `propose` alone
-// when no assign result is kept for `token`.
-ActivityResult afterAssignResult(uint64_t token, const ActivityResult &propose) {
-    ActionsState &st = actionsState();
-    if (st.assignToken != token) return propose;
-    const ActivityResult assign = st.assignResult;
-    st.assignToken = 0;
-    st.assignResult = ActivityResult();
-    return activityAfterAssign(assign, propose);
-}
-
-// B12: the status-bar result of the propose after the auto-scan on `token`,
-// with the scan's result folded in (activityAfterScan); `propose` alone
-// when `token` is not the auto-scan's.
-ActivityResult afterScanResult(uint64_t token, const ActivityResult &propose) {
-    ActionsState &st = actionsState();
-    if (token == 0 || st.autoScanToken != token) return propose;
-    return activityAfterScan(st.autoScanResult, propose);
-}
-
-// B12: every path that lets go of the auto-scan's lane token (see the
-// auto-scan section below).
-void endAutoScanRun(uint64_t token, const ActivityResult &activity, std::optional<size_t> count, AutoScanExit how,
-                    bool refresh);
-
-// The assign of an AssignThenPropose run finished (its errors and console
-// line are already out): starts the propose on `token`, or releases the
-// lane and refreshes once when there is nothing to propose or it cannot
-// start. `assignResult`: the assign's status-bar result, the entry's end
-// when no propose follows; a propose that follows renames the entry
-// (AssignThenPropose), and its own finish or refusal ends it with the
-// assign's result folded in (afterAssignResult).
-void proposeAfterAssignOrEnd(uint64_t token, const std::vector<MutationRoot> &assigned, const CliResult &result,
-                             const MutationOutcome &outcome, const ActivityResult &assignResult) {
-    ActionsState &st = actionsState();
-    const AssignFollowUp next =
-        proposeAfterAssign(assigned, result.envelope.outcome, outcome, result.envelope.errors);
-    if (!next.skippedLine.empty()) logDebug(next.skippedLine);
-    auto endRun = [&st, token](const ActivityResult &activity) {
-        st.lane.finish(token);
-        activityHub().end(activityLaneKey(token), activity);
-        serviceRefreshAfterCommand();
-    };
-    if (next.propose.empty()) {
-        endRun(assignResult);
-        return;
-    }
-    if (next.propose.size() > kProposeChunkSize) {
-        // B12: many roots go to the chunked propose. The assign's run ends
-        // here as when nothing is proposed; the chain's refresh (no chunk
-        // runs: the assign held the lane) shows what the assign changed, and
-        // its end starts the first chunk.
-        st.lane.finish(token);
-        activityHub().end(activityLaneKey(token), assignResult);
-        chainJoin(next.roots, " after assign");
-        return;
-    }
-    CliConfig config;
-    if (!serviceMutationConfig(config)) {
-        logError("propose: not run after assign: intake is not running or has no CLI path");
-        ActivityResult notStarted;
-        notStarted.succeeded = false;
-        notStarted.reason = "propose not started";
-        notStarted.detail = "propose: not run after assign: intake is not running or has no CLI path";
-        endRun(activityAfterAssign(assignResult, notStarted));
-        return;
-    }
-    st.assignToken = token;
-    st.assignResult = assignResult;
-    CliRequest request;
-    request.command = CliCommand::Propose;
-    request.ids = next.propose;
-    logInfo("propose: starting after assign for " + rootCountText(request.ids.size()) + ": " + idList(request.ids));
-    activityHub().rename(activityLaneKey(token), ActivityKind::AssignThenPropose, request.ids.size(),
-                         next.roots.empty() ? activityHub().labelFor(request.ids.front())
-                                            : activityHub().labelFor(next.roots.front().id, next.roots.front().rootPath));
-    auto sharedConfig = std::make_shared<const CliConfig>(std::move(config));
-    auto sharedRequest = std::make_shared<const CliRequest>(std::move(request));
-    auto sharedRoots = std::make_shared<const std::vector<MutationRoot>>(next.roots);
-    dispatch_async(st.queue, ^{
-        startOnQueue(token, sharedConfig, sharedRequest, sharedRoots, LaneRun::ProposeAfterAssign);
-    });
-}
-
-// B12: the gc on `token` has exited or was refused: its auto-scan mute
-// ends. Any other token does nothing.
-void endGcMute(uint64_t token) {
-    ActionsState &st = actionsState();
-    if (token == 0 || token != st.gcMuteToken) return;
-    const uint64_t mute = st.gcMute;
-    st.gcMuteToken = 0;
-    st.gcMute = 0;
-    autoScanDriver().unmuteGc(mute);
-}
-
-void onBudget(uint64_t token, CliCommand command, const std::vector<MutationRoot> &roots, CliBudgetEvent event,
-              LaneRun run = LaneRun::Single) {
-    ActionsState &st = actionsState();
-    if (st.stopped) return;
-    if (run == LaneRun::ProposeChunk) {
-        onChunkBudget(token);
-        return;
-    }
-    if (run == LaneRun::ProposeAfterScan) {
-        // B12: like the scan's own 10 s report: one Info line, no tooltip
-        // and no refresh (the auto-scan's run reloads once, at its end);
-        // its status-bar entry stays until it exits.
-        if (token == st.autoScanToken) logInfo(autoScanProposeBudgetLine(st.autoScanIncome));
-        return;
-    }
-    const std::string name = cliCommandName(command);
-    // B14: the lane is released here for a dry run, but its status-bar entry
-    // stays until the answer arrives (onExecuteDryRun, Q2); a real call
-    // keeps running and keeps its entry.
-    if (st.lane.reportBudget(token)) {
-        logInfo(name + " dry run: no answer within 10 s; the lane is free again and its late result will be ignored");
-    } else if (event == CliBudgetEvent::Timeout) {
-        // doc 03 v1.2 "Timeouts": report E_CLI_TIMEOUT, keep it running.
-        // Per command (doc 04 "Failure behavior"): a console line and a
-        // tooltip on each of its roots until it exits (or a Refresh: it
-        // says nothing about the root, so it is a timeout error); the
-        // refresh shows the tooltips (status as of now, the call's writes
-        // so far).
-        CliError timeout;
-        timeout.code = "E_CLI_TIMEOUT";
-        timeout.msg = "still running after 10 s; it is not stopped, and intake refreshes when it exits";
-        const std::string text = name + ": " + renderError(timeout);
-        RootErrorStore &errors = actionsErrorStore();
-        for (const MutationRoot &r : roots) errors.setTimeout(r.id, text, r.status);
-        st.timeoutReported = token;
-        logError(text + " (" + rootCountText(roots.size()) + ")");
-        serviceRefreshAfterCommand();
-    }
-}
-
-void onFinished(uint64_t token, CliCommand command, const std::vector<MutationRoot> &roots, const CliResult &result,
-                LaneRun run = LaneRun::Single) {
-    if (run == LaneRun::ProposeChunk) {
-        onChunkFinished(token, roots, result);
-        return;
-    }
-    ActionsState &st = actionsState();
-    endGcMute(token);
-    if (st.stopped) {
-        // B12: only releases the lane after quit.
-        if (run == LaneRun::ProposeAfterScan) {
-            endAutoScanRun(token, ActivityResult(), std::nullopt, AutoScanExit::Finished, false);
-            return;
-        }
-        // A run of two calls lets go of the lane here: no propose after quit.
-        if (run != LaneRun::Single) st.lane.finish(token);
-        return;
-    }
-    const std::string name = cliCommandName(command);
-    logCliResult(result);
-    // The assign of a two-call run keeps the lane for its propose (a real
-    // assign is never released early: only dry runs are).
-    const bool proposeNext = run == LaneRun::AssignThenPropose && command == CliCommand::Assign;
-    const MutationOutcome outcome = summarizeMutation(command, roots, result.envelope);
-    // B14: the status-bar result of this call (the entry of its lane token);
-    // the propose after an assign folds in the assign's, the one after an
-    // auto-scan the scan's. A call killed at the hard cap reads "<X> failed:
-    // hit the 15-min limit" (outcome.hardCap); its tooltips and console line
-    // keep the full E_CLI_TIMEOUT text.
-    const ActivityResult own = activityResultFor(outcome, roots.size(), name);
-    const ActivityResult activity = run == LaneRun::ProposeAfterAssign ? afterAssignResult(token, own)
-                                    : run == LaneRun::ProposeAfterScan ? afterScanResult(token, own)
-                                                                       : own;
-    if (!proposeNext && !st.lane.finish(token)) {
-        activityHub().end(activityLaneKey(token), activity);
-        logInfo(name + ": a late dry-run result was ignored");
-        return;
-    }
-    RootErrorStore &errors = actionsErrorStore();
-    if (st.timeoutReported == token) {
-        // The 10 s report's E_CLI_TIMEOUT (which replaced any older error
-        // of these roots; a Refresh since may have cleared it already)
-        // gives way to the result: their errors are cleared, timeout mark
-        // or not.
-        st.timeoutReported = 0;
-        for (const MutationRoot &r : roots) errors.clear(r.id);
-    }
-    std::unordered_map<std::string, IntakeStatus> menuStatus;
-    for (const MutationRoot &r : roots) menuStatus.emplace(r.id, r.status);
-    for (const std::string &id : outcome.succeeded) errors.clear(id);
-    // Killed at the hard cap: every root's error is the host's E_CLI_TIMEOUT.
-    const bool timedOut = result.envelope.outcome == CliOutcome::Timeout;
-    for (const auto &entry : outcome.rootErrors) {
-        // Baseline: the status the menu showed, so a root the CLI changed
-        // anyway, or one already past it (a stale menu), drops it at the
-        // next load (IntakeRootErrors.h).
-        auto status = menuStatus.find(entry.first);
-        setRootTooltip(entry.first, entry.second, status == menuStatus.end() ? IntakeStatus::Unknown : status->second,
-                       timedOut);
-    }
-    // B12: everything the auto-scan's run logs is Info (its errors also
-    // show as tooltips and in the status bar).
-    if (outcome.isError && run != LaneRun::ProposeAfterScan) {
-        logError(outcome.consoleLine);
-    } else {
-        logInfo(outcome.consoleLine);
-    }
-    if (proposeNext) {
-        proposeAfterAssignOrEnd(token, roots, result, outcome, activity);  // one refresh, after the propose
-        return;
-    }
-    if (run == LaneRun::ProposeAfterScan) {
-        // The end of the auto-scan's run: its entry (the count stays the
-        // propose's), one refresh, then the driver's exit.
-        endAutoScanRun(token, activity, std::nullopt, AutoScanExit::Finished, true);
-        return;
-    }
-    activityHub().end(activityLaneKey(token), activity);
-    serviceRefreshAfterCommand();
-    followUpGcEnded(token);
-}
-
-void onRefused(uint64_t token, CliCommand command, const std::string &refusal, LaneRun run = LaneRun::Single) {
-    if (run == LaneRun::ProposeChunk) {
-        onChunkRefused(token, refusal);
-        return;
-    }
-    ActionsState &st = actionsState();
-    if (run == LaneRun::ProposeAfterScan) {
-        // B12: Info, like the rest of the auto-scan's run (a caller bug, so
-        // no tooltip); the scan before it did run, so the run still
-        // refreshes once (after on_quit endAutoScanRun only frees the lane).
-        if (!st.stopped && token != 0 && token == st.autoScanToken) {
-            logInfo("propose: not started after auto-scan of " + st.autoScanIncome + " (" + refusal + ")");
-        }
-        endAutoScanRun(token, afterScanResult(token, activityNotStarted(refusal)), std::nullopt,
-                       AutoScanExit::Finished, true);
-        return;
-    }
-    endGcMute(token);
-    st.lane.finish(token);
-    const ActivityResult notStarted = activityNotStarted(refusal);
-    activityHub().end(activityLaneKey(token),
-                      run == LaneRun::ProposeAfterAssign ? afterAssignResult(token, notStarted) : notStarted);
-    if (st.stopped) return;
-    // The only console line for it (IntakeCliRunner logs it at Debug);
-    // a caller bug, not a root's error, so no tooltip.
-    logError(std::string(cliCommandName(command)) + ": not started (" + refusal + ")");
-    // The assign before it did run: show what it changed.
-    if (run == LaneRun::ProposeAfterAssign) serviceRefreshAfterCommand();
-    followUpGcEnded(token);
-}
-
-// --- start (queue) ---
-
-void startOnQueue(uint64_t token, std::shared_ptr<const CliConfig> config, std::shared_ptr<const CliRequest> request,
-                  std::shared_ptr<const std::vector<MutationRoot>> roots, LaneRun run) {
-    ActionsState &st = actionsState();
-    CliRunOptions options;
-    options.outputDirectory = st.outputDirectory;
-    const CliCommand command = request->command;
-    std::string refusal;
-    const bool started = startCliCommand(
-        st.runner, *config, *request, options, st.queue,
-        [token, command, roots, run](CliBudgetEvent event) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                onBudget(token, command, *roots, event, run);
-            });
-        },
-        [token, command, roots, run](CliResult &&result) {
-            auto shared = std::make_shared<CliResult>(std::move(result));
-            dispatch_async(dispatch_get_main_queue(), ^{
-                onFinished(token, command, *roots, *shared, run);
-            });
-        },
-        &refusal);
-    if (!started) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            onRefused(token, command, refusal, run);
-        });
-    }
-}
-
-// --- chunked propose (B12, main) ---
-//
-// A propose of more than kProposeChunkSize roots (the user's Propose, the
-// propose after an assign, the auto-propose after a scan) runs as a chain
-// of `propose` calls of up to kProposeChunkSize (4) roots
-// (IntakeProposeChain), each its own lane run (LaneRun::ProposeChunk,
-// LaneHolder::Mutating): the lane is free between chunks, and a chunk
-// killed at the hard cap stops the chain having lost only that chunk. One
-// chain at a time; a propose of more than kProposeChunkSize roots asked for
-// while it runs joins it (chainJoin), a smaller one runs as its own call in
-// a gap between chunks (the chain waits for it). Each chunk starts after a
-// refresh that succeeded: the one after the chunk before, the one
-// chainJoin asks for when roots join while no chunk runs (a new chain
-// included), the one after a wait for the lane, or one more when a call
-// held or took the lane while the refresh ran, so the status re-check sees
-// what the last call, the scan, the assign or the lane's other holder
-// wrote; a refresh that fails stops the chain (its statuses would be the
-// old view's). A busy lane, or an Execute follow-up still to run (as
-// actionsLaneFree), is waited for with a 2 s retry (one timer at most, one
-// Info line per wait), never a queued call. A chain with nothing left
-// finishes without the lane. The status bar has one entry for the whole
-// chain (activityChainKey).
-
-// The lane as the chain may take it: actionsLaneFree without the chain
-// itself and without the open confirmations (the caller checks
-// st.stopped): between an execute run's end and its follow-up's gc the lane
-// is free, and a chunk taking it then would make the delete step refuse and
-// keep the local copies.
-bool chainLaneFree() {
-    const ActionsState &st = actionsState();
-    return st.runScanDone && !st.lane.busy() && st.followUpsUnfinished.empty() && !st.followUpActive;
-}
-
-// Who holds the lane, for the waiting line.
-std::string chainLaneHolderText() {
-    ActionsState &st = actionsState();
-    if (!st.runScanDone) return "the check for an execute run left by an earlier session";
-    if (!st.lane.busy() && (!st.followUpsUnfinished.empty() || st.followUpActive)) {
-        return "the swap and delete after an execute run";
-    }
-    const std::string holder = laneHolderText(st.lane.holder());
-    return holder.empty() ? std::string("busy") : holder;
-}
-
-// "chunk 2 of 13" (the count is the model's estimate now).
-std::string chainChunkText(size_t number) {
-    return "chunk " + std::to_string(number) + " of " + std::to_string(actionsState().chain.chunkCount());
-}
-
-// The status bar's n/m, with the album the chunk running starts with once
-// something was handled.
-void chainShowProgress() {
-    ActionsState &st = actionsState();
-    const ProposeChainProgress p = st.chain.progress();
-    const std::string label =
-        p.current.id.empty() ? std::string() : activityHub().labelFor(p.current.id, p.current.rootPath);
-    activityHub().progress(activityChainKey(st.chainSerial), p.done, p.total, label);
-}
-
-void clearChain() {
-    ActionsState &st = actionsState();
-    st.chainSerial = 0;
-    st.chain = ProposeChain();
-    st.chainToken = 0;
-    st.chainRefresh = 0;  // a refresh still on its way does nothing
-    st.chainWaitLogged = false;
-    // chainRetryArmed stays: the timer on its way clears it.
-    std::function<void()> done = std::move(st.chainDone);
-    st.chainDone = nullptr;
-    if (done && !st.stopped) done();
-}
-
-// Stops the chain: one Info line (the tally so far and the roots not
-// proposed), the status bar entry ends failed. `shortReason`: the status
-// bar's reason when it differs from `reason` (the hard cap:
-// ProposeChain::stopShortReason); the line and the entry's detail keep
-// `reason`.
-void stopChain(const std::string &reason, const std::string &shortReason = std::string()) {
-    ActionsState &st = actionsState();
-    if (st.chainSerial == 0) return;
-    const std::string line = st.chain.stopLine(reason);
-    logInfo(line);
-    ActivityResult stopped;
-    stopped.succeeded = false;
-    stopped.reason = shortReason.empty() ? reason : shortReason;
-    stopped.detail = line;
-    activityHub().end(activityChainKey(st.chainSerial), stopped);
-    clearChain();
-}
-
-// Every root handled: the summary line and the aggregate result. Its count
-// is the roots proposed or failed (skipped ones excluded), its label the
-// first of them (the album named when it is one).
-void finishChain() {
-    ActionsState &st = actionsState();
-    logInfo(st.chain.summaryLine());
-    const std::string key = activityChainKey(st.chainSerial);
-    if (const MutationRoot *named = st.chain.firstNamed()) {
-        activityHub().rename(key, ActivityKind::Propose, st.chain.named(),
-                             activityHub().labelFor(named->id, named->rootPath));
-    }
-    activityHub().end(key, st.chain.result(), st.chain.named());
-    clearChain();
-}
-
-void runNextChunk();
-void chainRefreshThenNext();
-
-// The lane is busy: the next chunk is tried again in 2 s.
-void chainRetryLater() {
-    ActionsState &st = actionsState();
-    if (!st.chainWaitLogged) {
-        logInfo("propose: waiting for the lane (" + chainLaneHolderText() + ") before the next chunk");
-        st.chainWaitLogged = true;
-    }
-    if (st.chainRetryArmed) return;
-    st.chainRetryArmed = true;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * static_cast<int64_t>(NSEC_PER_SEC)), dispatch_get_main_queue(),
-                   ^{
-                       ActionsState &now = actionsState();
-                       now.chainRetryArmed = false;
-                       // A refresh on its way runs the next chunk itself;
-                       // a chunk running needs no retry.
-                       if (now.stopped || now.chainSerial == 0 || now.chainRefresh != 0 || now.chainToken != 0) {
-                           return;
-                       }
-                       if (!chainLaneFree()) {
-                           chainRetryLater();
-                           return;
-                       }
-                       // The wait is over: a refresh first (what the lane's
-                       // holder wrote), then the next chunk.
-                       chainRefreshThenNext();
-                   });
-}
-
-// A refresh, whose end runs the next chunk (unless the chain moved on). A
-// refresh that did not succeed stops the chain: the view kept is the old
-// one, where the roots a scan or an assign just wrote are missing and would
-// be skipped. A call that held the lane when the refresh was asked for, or
-// took it before the refresh ended, may have written after the load read
-// its roots (a Reject in the gap between chunks): when the lane is free
-// again at the end, one more refresh runs before the chunk; when it is
-// still busy, runNextChunk waits, and that wait ends with a refresh too.
-void chainRefreshThenNext() {
-    ActionsState &st = actionsState();
-    const uint64_t serial = st.chainSerial;
-    const uint64_t refresh = ++st.chainRefreshNext;
-    st.chainRefresh = refresh;
-    // The lane's uses so far, minus the holder now if there is one: it may
-    // still write, so it counts as a use after this mark.
-    st.chainLaneMark = st.lane.acquisitions() - (st.lane.busy() ? 1 : 0);
-    serviceRefreshAfterCommand([serial, refresh](const LoaderStatus &status) {
-        ActionsState &now = actionsState();
-        if (now.stopped || now.chainSerial != serial || now.chainRefresh != refresh) return;
-        now.chainRefresh = 0;
-        if (!now.chain.finished() && status.state != LoaderState::Ready) {
-            stopChain(std::string("the status reload failed (") + loaderStateName(status.state) +
-                      (status.error.empty() ? std::string() : ": " + status.error) + ")");
-            return;
-        }
-        if (!now.chain.finished() && now.lane.acquisitions() != now.chainLaneMark && chainLaneFree()) {
-            chainRefreshThenNext();
-            return;
-        }
-        // A retry on its way finds a chunk running, or the lane still busy.
-        runNextChunk();
-    });
-}
-
-// The next chunk, on the statuses of the current view; finishes the chain
-// when nothing is left (without the lane) or nothing resolved is, waits when
-// the lane is busy.
-void runNextChunk() {
-    ActionsState &st = actionsState();
-    if (st.stopped || st.chainSerial == 0 || st.chainToken != 0 || st.chainRefresh != 0) return;
-    if (st.chain.finished()) {
-        finishChain();
-        return;
-    }
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    if (!view) {
-        stopChain("no intake data");
-        return;
-    }
-    if (view->isInert()) {
-        stopChain("intake is inert: " + view->inertReason());
-        return;
-    }
-    CliConfig config;
-    if (!serviceMutationConfig(config)) {
-        stopChain("intake is not running or has no CLI path");
-        return;
-    }
-    const uint64_t token = chainLaneFree() ? st.lane.acquire(LaneHolder::Mutating) : 0;
-    if (token == 0) {
-        chainRetryLater();
-        return;
-    }
-    const ProposeChunk chunk = st.chain.nextChunk([&view](const std::string &id) -> std::optional<IntakeStatus> {
-        const IntakeRecord *record = view->snapshot().recordForId(id);
-        if (record == nullptr) return std::nullopt;
-        return record->status;
-    });
-    if (!chunk.skippedLine.empty()) logDebug(chunk.skippedLine);
-    if (chunk.roots.empty()) {
-        // Nothing resolved is pending (nextChunk took every pending root).
-        st.lane.finish(token);
-        finishChain();
-        return;
-    }
-    st.chainToken = token;
-    st.chainWaitLogged = false;
-    CliRequest request;
-    request.command = CliCommand::Propose;
-    request.ids = chunk.ids();
-    logInfo("propose: " + chainChunkText(chunk.number) + " starting for " + rootCountText(request.ids.size()) + ": " +
-            idList(request.ids));
-    chainShowProgress();
-    auto sharedConfig = std::make_shared<const CliConfig>(std::move(config));
-    auto sharedRequest = std::make_shared<const CliRequest>(std::move(request));
-    auto sharedRoots = std::make_shared<const std::vector<MutationRoot>>(chunk.roots);
-    dispatch_async(st.queue, ^{
-        startOnQueue(token, sharedConfig, sharedRequest, sharedRoots, LaneRun::ProposeChunk);
-    });
-}
-
-// `origin`: "" (the user's Propose), " after assign", " after auto-scan of
-// <income>". Returns a short line for the log.
-std::string chainJoin(const std::vector<MutationRoot> &roots, const std::string &origin) {
-    ActionsState &st = actionsState();
-    if (st.stopped) return "not run: intake is not running";
-    const std::string chunks = ", in chunks of " + std::to_string(kProposeChunkSize);
-    if (st.chainSerial == 0) {
-        st.chain = ProposeChain();
-        const size_t added = st.chain.add(roots);
-        if (added == 0) return "nothing to propose";
-        st.chainSerial = ++st.chainSerialNext;
-        st.chainWaitLogged = false;
-        logInfo("propose: starting" + origin + " for " + rootCountText(added) + chunks + ": " +
-                idList(st.chain.pendingIds()));
-        const MutationRoot *first = st.chain.firstRoot();
-        activityHub().begin(activityChainKey(st.chainSerial), ActivityKind::Propose, st.chain.total(),
-                            activityHub().labelFor(first->id, first->rootPath));
-        chainRefreshThenNext();
-        return "propose: " + rootCountText(added) + chunks;
-    }
-    // Roots this chain already failed do not join again (a retry of them
-    // waits for its end): the line says so, with their ids. Roots it
-    // skipped join again (ProposeChain::add).
-    const std::vector<std::string> failedBefore = st.chain.failedAmong(roots);
-    const size_t added = st.chain.add(roots);
-    std::string what;
-    if (added == 0) {
-        what = "propose: " + rootCountText(roots.size()) + origin + ": already in the running propose";
-        if (!failedBefore.empty()) {
-            what += "; " + std::to_string(failedBefore.size()) +
-                    " of them failed in it, propose them again after it ends: " + idList(failedBefore);
-        }
-        logInfo(what);
-    } else {
-        // The roots added are the last pending ones.
-        const std::vector<std::string> pending = st.chain.pendingIds();
-        const std::vector<std::string> joined(pending.end() - static_cast<std::ptrdiff_t>(added), pending.end());
-        what = "propose: " + rootCountText(added) + origin + " join the running propose (" +
-               std::to_string(st.chain.total()) + " in all)";
-        std::string line = what + ": " + idList(joined);
-        if (!failedBefore.empty()) {
-            const std::string again = "; " + rootCountText(failedBefore.size()) +
-                                      " failed in it already, propose them again after it ends: " +
-                                      idList(failedBefore);
-            what += again;
-            line += again;
-        }
-        logInfo(line);
-        const MutationRoot *first = st.chain.firstRoot();
-        activityHub().rename(activityChainKey(st.chainSerial), ActivityKind::Propose, st.chain.total(),
-                             activityHub().labelFor(first->id, first->rootPath));
-        chainShowProgress();
-    }
-    // No chunk runs: refresh first (the scan's or the assign's writes), then
-    // the next chunk. A chunk running refreshes when it ends.
-    if (st.chainToken == 0) chainRefreshThenNext();
-    return what;
-}
-
-void onChunkBudget(uint64_t token) {
-    ActionsState &st = actionsState();
-    if (st.stopped || token == 0 || token != st.chainToken) return;
-    // Like the propose after an auto-scan: one Info line, no tooltip, no
-    // refresh; the lane stays held until the chunk exits.
-    logInfo("propose: " + chainChunkText(st.chain.chunksStarted()) +
-            " still running (E_CLI_TIMEOUT: no reply after 10 s; the chunk continues)");
-}
-
-void onChunkFinished(uint64_t token, const std::vector<MutationRoot> &roots, const CliResult &result) {
-    ActionsState &st = actionsState();
-    st.lane.finish(token);
-    // After on_quit (the chain is dropped) only the lane is released.
-    if (st.stopped || token == 0 || token != st.chainToken) return;
-    st.chainToken = 0;
-    logCliResult(result);
-    const MutationOutcome outcome = summarizeMutation(CliCommand::Propose, roots, result.envelope);
-    // Errors and tooltips as for any propose: baseline Resolved (the
-    // chunk's roots were resolved when it started); a chunk killed at the
-    // hard cap leaves timeout errors (setRootTooltip).
-    RootErrorStore &errors = actionsErrorStore();
-    std::unordered_map<std::string, IntakeStatus> baseline;
-    for (const MutationRoot &r : roots) baseline.emplace(r.id, r.status);
-    for (const std::string &id : outcome.succeeded) errors.clear(id);
-    const bool timedOut = result.envelope.outcome == CliOutcome::Timeout;
-    for (const auto &entry : outcome.rootErrors) {
-        auto status = baseline.find(entry.first);
-        setRootTooltip(entry.first, entry.second, status == baseline.end() ? IntakeStatus::Resolved : status->second,
-                       timedOut);
-    }
-    const std::string what =
-        outcome.consoleLine.empty() ? "propose: " + std::string(cliOutcomeName(result.envelope.outcome))
-                                    : outcome.consoleLine;
-    const std::string line = what + " (" + chainChunkText(st.chain.chunksStarted()) + ")";
-    if (outcome.isError && outcome.succeeded.empty()) {
-        logError(line);
-    } else {
-        logInfo(line);
-    }
-    st.chain.record(roots, outcome);
-    chainShowProgress();
-    const ProposeChainStop stop = proposeChainStopFor(result.envelope);
-    if (stop.stop || st.chain.finished()) {
-        // Stopped, or nothing left: the chain ends now, without the lane.
-        if (stop.stop) {
-            stopChain(stop.reason, st.chain.stopShortReason(stop));
-        } else {
-            finishChain();
-        }
-        serviceRefreshAfterCommand();  // the chunk's tooltips and what it wrote
-        return;
-    }
-    chainRefreshThenNext();
-}
-
-void onChunkRefused(uint64_t token, const std::string &refusal) {
-    ActionsState &st = actionsState();
-    st.lane.finish(token);
-    if (st.stopped || token == 0 || token != st.chainToken) return;
-    st.chainToken = 0;
-    stopChain("not started: " + refusal);
-}
-
-// --- auto-scan (B12, main unless noted) ---
-
-// Every path that lets go of the auto-scan's lane token: releases the lane,
-// ends its status-bar entry (`count`: the roots it wrote, for the result
-// text), asks for the refresh when a process ran (`refresh`), then hands
-// the exit to the driver (its scheduler's exit and next wakeup). After
-// on_quit only the lane is released.
-void endAutoScanRun(uint64_t token, const ActivityResult &activity, std::optional<size_t> count, AutoScanExit how,
-                    bool refresh) {
-    ActionsState &st = actionsState();
-    st.lane.finish(token);
-    if (token == 0 || token != st.autoScanToken) return;
-    const AutoScanDone done = std::move(st.autoScanDone);
-    const std::vector<std::string> deferred = std::move(st.autoScanDeferred);
-    st.autoScanToken = 0;
-    st.autoScanIncome.clear();
-    st.autoScanIncomePath.clear();
-    st.autoScanDone = nullptr;
-    st.autoScanJob = 0;
-    st.autoScanDeferredBefore.clear();
-    st.autoScanView.reset();
-    st.autoScanDeferred.clear();
-    st.autoScanResult = ActivityResult();
-    activityHub().end(activityLaneKey(token), activity, count);
-    if (st.stopped) return;
-    if (refresh) serviceRefreshAfterCommand();
-    if (done) done(how, deferred);
-}
-
-// The scan on `token` finished (exit Finished: any envelope outcome but
-// E_NO_CLI and the cap kill) and its line is out. PLAN-B12 scope addition
-// 1: `propose` for the resolved roots it wrote (proposeAfterScan) on the
-// same token, like the propose after an assign (proposeAfterAssignOrEnd):
-// the lane (still LaneHolder::Scan, so the menu keeps " (scan running)")
-// and the status-bar entry (renamed ScanThenPropose) are kept until that
-// propose's finish or refusal ends the run with the scan's result folded
-// in (afterScanResult). When there is nothing to propose, or it cannot
-// start, the run ends here. Either way one refresh, at the end.
-void proposeAfterScanOrEnd(uint64_t token, const AutoScanOutcome &outcome, CliOutcome scanOutcome) {
-    ActionsState &st = actionsState();
-    const ScanFollowUp next = proposeAfterScan(st.autoScanIncome, st.autoScanIncomePath, scanOutcome, outcome.reply,
-                                               cliReportsBlockers(serviceActionInfo().cli));
-    if (!next.skippedLine.empty()) logDebug(next.skippedLine);
-    if (next.propose.empty()) {
-        endAutoScanRun(token, outcome.activity, outcome.newRoots, outcome.exit, true);
-        return;
-    }
-    // Like a user's propose: nothing mutating goes to the CLI when the
-    // provider went inert while the scan ran.
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    CliConfig config;
-    std::string why;
-    if (view && view->isInert()) {
-        why = "intake is inert: " + view->inertReason();
-    } else if (!serviceMutationConfig(config)) {
-        why = "intake is not running or has no CLI path";
-    }
-    if (!why.empty()) {
-        const std::string line = "propose: not run after auto-scan of " + st.autoScanIncome + ": " + why;
-        logInfo(line);
-        ActivityResult notStarted = activityNotStarted(line);
-        notStarted.kind = ActivityKind::Propose;  // the entry is still the scan's
-        endAutoScanRun(token, activityAfterScan(outcome.activity, notStarted), outcome.newRoots, outcome.exit, true);
-        return;
-    }
-    if (next.propose.size() > kProposeChunkSize) {
-        // B12: many roots go to the chunked propose. The auto-scan's run
-        // ends with the scan's own result, as when nothing is proposed (the
-        // driver's exit included), but without a refresh of its own: the
-        // chain's refresh is the run's one refresh, and its end starts the
-        // first chunk with the roots the scan wrote in the view. With
-        // archives left (CLI 0.5.0) the driver's exit waits for the
-        // chain's end: the rescan is due 5 s after the last chunk.
-        const std::string origin = " after auto-scan of " + st.autoScanIncome;
-        if (!st.autoScanDeferred.empty() && st.autoScanDone) {
-            st.chainDone = [done = std::move(st.autoScanDone), how = outcome.exit,
-                            deferred = std::move(st.autoScanDeferred)] { done(how, deferred); };
-            st.autoScanDone = nullptr;
-        }
-        endAutoScanRun(token, outcome.activity, outcome.newRoots, outcome.exit, false);
-        chainJoin(next.roots, origin);
-        // Not expected: no chain, so nothing to wait for.
-        if (st.chainSerial == 0) clearChain();
-        return;
-    }
-    st.autoScanResult = outcome.activity;
-    CliRequest request;
-    request.command = CliCommand::Propose;
-    request.ids = next.propose;
-    logInfo(autoScanProposeStartLine(st.autoScanIncome, request.ids));
-    activityHub().rename(activityLaneKey(token), ActivityKind::ScanThenPropose, request.ids.size(), st.autoScanIncome);
-    auto sharedConfig = std::make_shared<const CliConfig>(std::move(config));
-    auto sharedRequest = std::make_shared<const CliRequest>(std::move(request));
-    auto sharedRoots = std::make_shared<const std::vector<MutationRoot>>(next.roots);
-    dispatch_async(st.queue, ^{
-        startOnQueue(token, sharedConfig, sharedRequest, sharedRoots, LaneRun::ProposeAfterScan);
-    });
-}
-
-void onAutoScanBudget(uint64_t token) {
-    ActionsState &st = actionsState();
-    if (st.stopped || token == 0 || token != st.autoScanToken) return;
-    // doc 03 "Timeouts": E_CLI_TIMEOUT is reported and the scan goes on.
-    // No tooltip (a scan names no roots), no refresh, no Error line; its
-    // status-bar entry stays until it exits.
-    logInfo(autoScanBudgetLine(st.autoScanIncome));
-}
-
-void onAutoScanFinished(uint64_t token, const CliResult &result) {
-    ActionsState &st = actionsState();
-    if (st.stopped || token == 0 || token != st.autoScanToken) {
-        // After on_quit the result is dropped (the lane is still released).
-        endAutoScanRun(token, ActivityResult(), std::nullopt, AutoScanExit::Finished, false);
-        return;
-    }
-    logCliResult(result);
-    AutoScanContext context;
-    const CliVersionInfo cli = serviceActionInfo().cli;
-    context.defersScans = cliDefersScans(cli);
-    context.deferredBefore = st.autoScanDeferredBefore;
-    context.rescans = autoScanDriver().wanted(st.autoScanJob);
-    if (cliRebuildsGrownRoots(cli) && st.autoScanView) {
-        context.knownRoot = [view = st.autoScanView](const std::string &id) {
-            return view->snapshot().recordForId(id) != nullptr;
-        };
-    }
-    const AutoScanOutcome outcome = autoScanOutcome(st.autoScanIncome, result, context);
-    st.autoScanDeferred = outcome.deferred;
-    logInfo(outcome.line);
-    if (outcome.exit != AutoScanExit::Finished) {
-        // E_NO_CLI or the cap kill: nothing to propose.
-        endAutoScanRun(token, outcome.activity, outcome.newRoots, outcome.exit, true);
-        return;
-    }
-    proposeAfterScanOrEnd(token, outcome, result.envelope.outcome);
-}
-
-// startCliCommand refused the request (nothing ran: no refresh).
-void onAutoScanRefused(uint64_t token, const std::string &refusal) {
-    ActionsState &st = actionsState();
-    if (!st.stopped && token != 0 && token == st.autoScanToken) {
-        logInfo("auto-scan: " + st.autoScanIncome + " not started (" + refusal + ")");
-    }
-    endAutoScanRun(token, activityNotStarted(refusal), std::nullopt, AutoScanExit::Refused, false);
-}
-
-// Queue: starts the scan like startOnQueue, with the auto-scan's own budget
-// handler and completion.
-void startAutoScanOnQueue(uint64_t token, std::shared_ptr<const CliConfig> config,
-                          std::shared_ptr<const CliRequest> request) {
-    ActionsState &st = actionsState();
-    CliRunOptions options;
-    options.outputDirectory = st.outputDirectory;
-    std::string refusal;
-    const bool started = startCliCommand(
-        st.runner, *config, *request, options, st.queue,
-        [token](CliBudgetEvent) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                onAutoScanBudget(token);
-            });
-        },
-        [token](CliResult &&result) {
-            auto shared = std::make_shared<CliResult>(std::move(result));
-            dispatch_async(dispatch_get_main_queue(), ^{
-                onAutoScanFinished(token, *shared);
-            });
-        },
-        &refusal);
-    if (!started) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            onAutoScanRefused(token, refusal);
-        });
-    }
-}
-
-// --- dispatch (main) ---
-
-// A click (or a confirmed Reject) that runs nothing gets one Error line:
-// at the default log levels the user would otherwise see nothing happen.
-std::string notRun(IntakeAction action, const std::string &why) {
-    logError(std::string(actionName(action)) + ": not run: " + why);
-    return "not run: " + why;
-}
-
-// `heldToken` (the Execute follow-up's gc): a lane token the caller already
-// holds, used instead of taking one; it is released on every path that
-// starts nothing.
-std::string runMutation(const ActionEntry &entry, const std::string &reason, uint64_t heldToken = 0) {
-    ActionsState &st = actionsState();
-    auto refuse = [&](const std::string &why) {
-        if (heldToken != 0) st.lane.finish(heldToken);
-        return notRun(entry.action, why);
-    };
-    if (st.stopped) {
-        if (heldToken != 0) st.lane.finish(heldToken);
-        return "not run: intake is not running";
-    }
-    CliRequest request;
-    std::string why;
-    if (!requestForEntry(entry, reason, request, &why)) return refuse(why);
-    CliConfig config;
-    if (!serviceMutationConfig(config)) return refuse("intake is not running or has no CLI path");
-    if (!st.runScanDone) {
-        return refuse("intake is still checking for an execute run left by an earlier session");
-    }
-    if (request.command == CliCommand::Propose && heldToken == 0 && request.ids.size() > kProposeChunkSize) {
-        // B12: the chunked propose: starts the chain, or joins the one
-        // running (the lane is free between its chunks).
-        if (st.chainSerial == 0 && st.lane.busy()) return notRun(entry.action, whyNotStartable());
-        std::vector<MutationRoot> chained;
-        for (const std::string &id : request.ids) {
-            auto r = std::find_if(entry.roots.begin(), entry.roots.end(),
-                                  [&id](const ActionRoot &a) { return a.id == id; });
-            if (r != entry.roots.end()) chained.push_back({r->id, r->rootPath, r->status, r->targetPath});
-        }
-        return chainJoin(chained, std::string());
-    }
-    const std::string name = cliCommandName(request.command);
-    const uint64_t token = heldToken != 0 ? heldToken : st.lane.acquire(laneHolderFor(request));
-    if (token == 0) {
-        if (st.lane.scanRunning()) return notRun(entry.action, "a background scan is running");
-        if (st.lane.tagWriteRunning()) return notRun(entry.action, "a tag write is running");
-        if (st.lane.bootstrapRunning()) return notRun(entry.action, "collection maps are being built");
-        return notRun(entry.action, st.lane.executeRunning() ? "another intake command is still running (execute)"
-                                                             : "another intake command is still running");
-    }
-    auto roots = std::make_shared<std::vector<MutationRoot>>();
-    const bool gc = request.command == CliCommand::Gc;
-    std::string firstLabel;  // the status bar's album for one root
-    for (const ActionRoot &r : entry.roots) {
-        // Only the roots the request names (gc: the guard may have left
-        // some out). gc's E_VERIFY names placed.target_path: rule 1c.
-        if (std::find(request.ids.begin(), request.ids.end(), r.id) == request.ids.end()) continue;
-        if (std::find_if(roots->begin(), roots->end(), [&r](const MutationRoot &m) { return m.id == r.id; }) !=
-            roots->end()) {
-            continue;
-        }
-        const std::string &target = gc && !r.placedTargetPath.empty() ? r.placedTargetPath : r.targetPath;
-        roots->push_back({r.id, r.rootPath, r.status, target});
-        if (firstLabel.empty()) firstLabel = albumLabel(r);
-    }
-    logInfo(name + ": starting for " + rootCountText(request.ids.size()) + ": " + idList(request.ids) +
-            (request.collection.empty() ? std::string() : " to \"" + request.collection + "\"") +
-            (request.reason.empty() ? std::string() : " (with a reason)"));
-    // B14: the status bar's entry for this lane token, from here to every
-    // path that releases it (onFinished, onRefused, proposeAfterAssignOrEnd).
-    ActivityKind kind = ActivityKind::Propose;
-    if (activityKindFor(request.command, request.dryRun, kind)) {
-        activityHub().begin(activityLaneKey(token), kind, request.ids.size(), firstLabel);
-    }
-    if (gc) {
-        // B12: gc's renames in income folders are no arrivals for the
-        // auto-scan: muted from before it is dispatched until it exits or
-        // is refused (onFinished, onRefused). The Execute follow-up's gc
-        // (heldToken) comes through here too.
-        std::vector<std::string> rootPaths;
-        for (const MutationRoot &r : *roots) rootPaths.push_back(r.rootPath);
-        const uint64_t mute = autoScanDriver().muteGc(rootPaths);
-        if (mute != 0) {
-            st.gcMuteToken = token;
-            st.gcMute = mute;
-        }
-    }
-    auto sharedConfig = std::make_shared<const CliConfig>(std::move(config));
-    auto sharedRequest = std::make_shared<const CliRequest>(request);
-    std::shared_ptr<const std::vector<MutationRoot>> sharedRoots = roots;
-    // Assign to X and the picker's Assign: propose follows for resolved roots.
-    const LaneRun run = request.command == CliCommand::Assign ? LaneRun::AssignThenPropose : LaneRun::Single;
-    dispatch_async(st.queue, ^{
-        startOnQueue(token, sharedConfig, sharedRequest, sharedRoots, run);
-    });
-    return "started for " + rootCountText(request.ids.size());
+LaneRunsHost ActionsState::laneRunsHost() {
+    LaneRunsHost host;
+    host.executor = intakeExecutor();
+    host.lane = laneOn(queue);
+    host.processes = {std::shared_ptr<ProcessService>(), &runner};  // leaked with this
+    host.cli = cliHostOnMac();
+    host.outputDirectory = outputDirectory;
+    host.hub = &activityHub();
+    host.errors = &actionsErrorStore();
+    host.info = serviceActionInfo;
+    host.config = serviceMutationConfig;
+    host.view = providerCurrentView;
+    host.refresh = serviceRefreshAfterCommand;
+    host.scanWanted = [](std::uint64_t job) { return autoScanDriver().wanted(job); };
+    host.muteGc = [](const std::vector<std::string> &rootPaths) { return autoScanDriver().muteGc(rootPaths); };
+    host.unmuteGc = [](std::uint64_t mute) { autoScanDriver().unmuteGc(mute); };
+    host.stuckTagWrite = tagFlowStuckPid;
+    host.liveRunIds = [this] { return tracker.liveRunIds(); };
+    host.followUps = [this] { return !followUpsUnfinished.empty() || followUpActive != nullptr; };
+    host.asking = [this] { return deleteFlow || executeFlow || picker || rejectSheets > 0; };
+    host.ended = followUpGcEnded;
+    return host;
 }
 
 bool usableSheetHost(NSWindow *w) {
@@ -1647,9 +602,9 @@ void confirmReject(const ActionEntry &entry) {
             return;
         }
         g_lastRejectChoice = [reason choice];
-        // runMutation logs an Error line when it cannot start (the lane or
+        // run logs an Error line when it cannot start (the lane or
         // the CLI path changed while the alert was open).
-        const std::string what = runMutation(captured, [reason reason]);
+        const std::string what = actionsState().runs->run(captured, [reason reason]);
         logDebug("reject: " + what);
     };
     actionsState().rejectSheets++;
@@ -1686,11 +641,11 @@ void pickerFailed(std::shared_ptr<PickerFlow> flow, const std::string &cause) {
 // The sheet's OK: the lane and the configuration again, then the assign on
 // the captured roots.
 std::string assignChosen(const ActionEntry &entry, const std::string &collection) {
-    const std::string why = whyNotStartable();
+    const std::string why = actionsState().runs->whyNotStartable();
     if (!why.empty()) return notRun(entry.action, why);
     ActionEntry chosen = entry;
     chosen.collection = collection;
-    return runMutation(chosen, std::string());
+    return actionsState().runs->run(chosen, std::string());
 }
 
 // The user confirmed Assign to `chosen`: it goes to the front of the
@@ -1777,7 +732,7 @@ void showPicker(const std::shared_ptr<PickerFlow> &flow) {
         // The highlighted name, else the listed name the field holds.
         const std::string text = [helper chosenName];
         endPicker(current);
-        if (actionsState().stopped) return;  // quit started: drop it
+        if (actionsState().runs->stopped()) return;  // quit started: drop it
         if (response != NSAlertFirstButtonReturn) {
             logDebug("assign-other: cancelled in the picker");
         } else if (const std::string *listed = listedCollectionFor(current->names, text)) {
@@ -1806,7 +761,7 @@ void showPicker(const std::shared_ptr<PickerFlow> &flow) {
     // would wait until the alert closes. From a run-loop callout the modal
     // loop drains it as usual.
     CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
-        if (actionsState().stopped) {  // quit started meanwhile: no alert
+        if (actionsState().runs->stopped()) {  // quit started meanwhile: no alert
             endPicker(current);
             return;
         }
@@ -1817,7 +772,7 @@ void showPicker(const std::shared_ptr<PickerFlow> &flow) {
 
 void onCollectionsBudget(uint64_t serial) {
     ActionsState &st = actionsState();
-    if (st.stopped || !st.picker || st.picker->serial != serial) return;
+    if (st.runs->stopped() || !st.picker || st.picker->serial != serial) return;
     // doc 03 v1.2 "Timeouts": read-only, reported at 10 s and killed (the
     // runner does that); its completion is then dropped.
     CliError timeout;
@@ -1836,7 +791,7 @@ struct CollectionsReply {
 
 void onCollections(uint64_t serial, CollectionsReply &reply) {
     ActionsState &st = actionsState();
-    if (st.stopped) return;
+    if (st.runs->stopped()) return;
     const CliResult &result = reply.result;
     logCliResult(result);
     if (!st.picker || st.picker->serial != serial) {
@@ -1896,7 +851,7 @@ void startCollectionsOnQueue(uint64_t serial, std::shared_ptr<const CliConfig> c
     if (!started) {
         dispatch_async(dispatch_get_main_queue(), ^{
             ActionsState &main = actionsState();
-            if (main.stopped || !main.picker || main.picker->serial != serial) return;
+            if (main.runs->stopped() || !main.picker || main.picker->serial != serial) return;
             pickerFailed(main.picker, "collections: not started (" + refusal + ")");
         });
     }
@@ -1933,14 +888,14 @@ void endExecuteFlow(std::shared_ptr<ExecuteFlow> flow) {
 bool holdRunLane() {
     ActionsState &st = actionsState();
     if (st.runLaneToken != 0) return true;
-    st.runLaneToken = st.lane.acquire(LaneHolder::Execute);
+    st.runLaneToken = st.runs->lane().acquire(LaneHolder::Execute);
     return st.runLaneToken != 0;
 }
 
 void releaseRunLaneIfIdle() {
     ActionsState &st = actionsState();
     if (!st.tracker.empty() || st.runLaneToken == 0) return;
-    st.lane.finish(st.runLaneToken);
+    st.runs->lane().finish(st.runLaneToken);
     st.runLaneToken = 0;
 }
 
@@ -1988,7 +943,8 @@ RunSummary applyRunResult(CliCommand command, const std::vector<MutationRoot> &r
         // Baseline: a reverted resume root ended approved; any other failed
         // root takes the status of the next load (approved again, still
         // placing, ...), and the tooltip stays until it leaves it.
-        setRootTooltip(entry.first, entry.second, reverted ? IntakeStatus::Approved : IntakeStatus::Unknown, timedOut);
+        actionsState().runs->setRootTooltip(entry.first, entry.second,
+                                            reverted ? IntakeStatus::Approved : IntakeStatus::Unknown, timedOut);
     }
     if (summary.outcome.isError) {
         logError(summary.outcome.consoleLine);
@@ -2040,7 +996,7 @@ void deleteRunFilesLater(const std::string &stem) {
 // lane when it was the last, delete its files.
 void finishRun(const std::string &stem, const EnvelopeResult &envelope, bool adopted) {
     ActionsState &st = actionsState();
-    if (st.stopped) return;  // the files stay: the next session finishes it
+    if (st.runs->stopped()) return;  // the files stay: the next session finishes it
     const TrackedRun *found = st.tracker.find(stem);
     if (found == nullptr) return;
     const TrackedRun run = *found;
@@ -2057,7 +1013,7 @@ void finishRun(const std::string &stem, const EnvelopeResult &envelope, bool ado
 void onRunSpawned(const std::string &stem, pid_t pid, bool startKnown, const ProcessStartTime &start,
                   bool runFileWritten, const std::string &runFileError) {
     ActionsState &st = actionsState();
-    if (st.stopped) return;
+    if (st.runs->stopped()) return;
     if (!st.tracker.spawned(stem, pid, start)) return;
     const TrackedRun *run = st.tracker.find(stem);
     const std::string name = cliCommandName(run->command);
@@ -2077,7 +1033,7 @@ void onRunSpawned(const std::string &stem, pid_t pid, bool startKnown, const Pro
 
 void onOwnRunEnded(const std::string &stem, const CliResult &result) {
     ActionsState &st = actionsState();
-    if (st.stopped) return;
+    if (st.runs->stopped()) return;
     logCliResult(result);
     st.tracker.exited(stem);
     finishRun(stem, result.envelope, false);
@@ -2090,8 +1046,8 @@ void onRunRefused(const std::string &stem, const std::string &refusal) {
     st.tracker.remove(stem);
     activityHub().end(activityRunKey(stem), activityNotStarted(refusal));
     releaseRunLaneIfIdle();
-    if (st.stopped) return;
-    // A caller bug, not a root's error: no tooltip (as onRefused).
+    if (st.runs->stopped()) return;
+    // A caller bug, not a root's error: no tooltip (as LaneRuns onRefused).
     logError(name + ": not started (" + refusal + ")");
 }
 
@@ -2175,8 +1131,8 @@ std::string startDetachedRun(CliCommand command, const std::vector<ActionRoot> &
         logDebug(std::string(cliCommandName(command)) + ": " + what);
         return what;
     };
-    if (st.stopped) return refuse("intake is not running");
-    const std::string why = whyNotStartable();
+    if (st.runs->stopped()) return refuse("intake is not running");
+    const std::string why = actionsState().runs->whyNotStartable();
     if (!why.empty()) return refuse(why);
     auto request = std::make_shared<CliRequest>();
     request->command = command;
@@ -2248,7 +1204,7 @@ void showExecuteSheet(const std::shared_ptr<ExecuteFlow> &flow) {
     void (^finish)(NSModalResponse) = ^(NSModalResponse response) {
         const RunFollowUps choice = [current->followUps choice];
         endExecuteFlow(current);
-        if (actionsState().stopped) return;  // quit started: drop it
+        if (actionsState().runs->stopped()) return;  // quit started: drop it
         if (response != NSAlertFirstButtonReturn) {
             logDebug("execute: cancelled in the sheet");
         } else {
@@ -2268,7 +1224,7 @@ void showExecuteSheet(const std::shared_ptr<ExecuteFlow> &flow) {
     // App-modal from a run-loop callout, never inside this main-queue block
     // (see showPicker: the main queue must keep draining while it is up).
     CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
-        if (actionsState().stopped) {
+        if (actionsState().runs->stopped()) {
             endExecuteFlow(current);
             return;
         }
@@ -2280,12 +1236,12 @@ void showExecuteSheet(const std::shared_ptr<ExecuteFlow> &flow) {
 void onExecuteDryRunBudget(uint64_t serial, uint64_t token, const std::vector<MutationRoot> &roots,
                            CliBudgetEvent event) {
     ActionsState &st = actionsState();
-    if (st.stopped) return;
+    if (st.runs->stopped()) return;
     // The lane release and its Info line (no E_CLI_TIMEOUT: doc 03 excepts
     // execute); the late result is dropped. The confirmation still comes and
     // says the check did not finish in 10 s (doc 04 v1.2 "Mutation lane"):
     // every captured root, unchecked; execute checks each again.
-    onBudget(token, CliCommand::Execute, roots, event);
+    st.runs->reportBudget(token, CliCommand::Execute, roots, event);
     if (!st.executeFlow || st.executeFlow->serial != serial) return;
     std::shared_ptr<ExecuteFlow> flow = st.executeFlow;
     flow->plan = planUnchecked(flow->entry.roots);
@@ -2295,14 +1251,14 @@ void onExecuteDryRunBudget(uint64_t serial, uint64_t token, const std::vector<Mu
 
 void onExecuteDryRun(uint64_t serial, uint64_t token, const std::vector<MutationRoot> &roots, const CliResult &result) {
     ActionsState &st = actionsState();
-    if (st.stopped) return;
+    if (st.runs->stopped()) return;
     logCliResult(result);
     // B14: the dry run's entry ends with its answer, a late one included
     // (Q2: it shows until then, even after the 10 s report freed the lane).
     activityHub().end(activityLaneKey(token),
                       activityResultFor(summarizeMutation(CliCommand::Execute, roots, result.envelope, kExecuteDryRunName),
                                         roots.size(), kExecuteDryRunName));
-    if (!st.lane.finish(token)) {
+    if (!st.runs->lane().finish(token)) {
         logInfo("execute: a late dry-run result was ignored");
         return;
     }
@@ -2361,9 +1317,9 @@ void startExecuteDryRunOnQueue(uint64_t serial, uint64_t token, std::shared_ptr<
         &refusal);
     if (!started) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            onRefused(token, CliCommand::Execute, refusal);
             ActionsState &main = actionsState();
-            if (!main.stopped && main.executeFlow && main.executeFlow->serial == serial) {
+            main.runs->refused(token, CliCommand::Execute, refusal);
+            if (!main.runs->stopped() && main.executeFlow && main.executeFlow->serial == serial) {
                 endExecuteFlow(main.executeFlow);
             }
         });
@@ -2495,7 +1451,7 @@ void deleteConfirmed(std::shared_ptr<DeleteFlow> flow) {
         endDeleteFlow(flow);
         return;
     }
-    const std::string why = whyNotStartable();
+    const std::string why = actionsState().runs->whyNotStartable();
     if (!why.empty()) {
         notRun(IntakeAction::DeleteLocal, why);
         endDeleteFlow(flow);
@@ -2503,7 +1459,7 @@ void deleteConfirmed(std::shared_ptr<DeleteFlow> flow) {
     }
     ActionEntry kept = flow->entry;
     kept.roots = recheck.keep;
-    const std::string what = runMutation(kept, std::string());
+    const std::string what = actionsState().runs->run(kept, std::string());
     logDebug("delete-local: " + what);
     endDeleteFlow(flow);
 }
@@ -2551,7 +1507,7 @@ struct SwapChain {
 
 // One step: the next playlist of `chain` from `next` on.
 void swapChainNext(std::shared_ptr<SwapChain> chain, size_t next) {
-    if (actionsState().stopped) return;
+    if (actionsState().runs->stopped()) return;
     const std::shared_ptr<const IntakeView> view = providerCurrentView();
     while (view && next < chain->pending.size()) {
         const t_size playlist = findPlaylist(chain->pending[next++]);
@@ -2563,7 +1519,7 @@ void swapChainNext(std::shared_ptr<SwapChain> chain, size_t next) {
         const bool started = swapStart(
             playlist, std::move(rows), view,
             [chain, next](const SwapResult &) {
-                if (actionsState().stopped) return;
+                if (actionsState().runs->stopped()) return;
                 swapChainNext(chain, next);
             },
             why);
@@ -2615,7 +1571,7 @@ void showDeleteSheet(const std::shared_ptr<DeleteFlow> &flow) {
     std::shared_ptr<DeleteFlow> current = flow;
     void (^finish)(NSModalResponse) = ^(NSModalResponse response) {
         current->sheetClosed = true;
-        if (actionsState().stopped) {  // quit started: drop it
+        if (actionsState().runs->stopped()) {  // quit started: drop it
             endDeleteFlow(current);
             return;
         }
@@ -2639,7 +1595,7 @@ void showDeleteSheet(const std::shared_ptr<DeleteFlow> &flow) {
     // App-modal from a run-loop callout, never inside this main-queue block
     // (see showPicker: the main queue must keep draining while it is up).
     CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
-        if (actionsState().stopped) {
+        if (actionsState().runs->stopped()) {
             endDeleteFlow(current);
             return;
         }
@@ -2679,7 +1635,7 @@ void openDeleteSheet(const std::shared_ptr<DeleteFlow> &flow) {
 // The dry run on `token` lets go of the lane, when it still holds it: at
 // its 10 s report, or when the sheet opens without it.
 void releaseGcDryRun(uint64_t token) {
-    if (token == 0 || !actionsState().lane.reportBudget(token)) return;
+    if (token == 0 || !actionsState().runs->lane().reportBudget(token)) return;
     logInfo(std::string(kGcDryRunName) +
             ": no answer within 10 s; the lane is free again, and its list is shown if it comes while the "
             "confirmation is open");
@@ -2716,7 +1672,7 @@ void onGcList(uint64_t token, std::shared_ptr<const std::vector<MutationRoot>> r
 // (null when it is not the one running).
 std::shared_ptr<const std::vector<MutationRoot>> endGcDryRun(uint64_t token) {
     ActionsState &st = actionsState();
-    st.lane.finish(token);
+    st.runs->lane().finish(token);
     if (st.gcDryRunToken != token) return nullptr;
     st.gcDryRunToken = 0;
     return std::move(st.gcDryRunRoots);
@@ -2734,14 +1690,14 @@ void startGcDryRunOnQueue(uint64_t token, std::shared_ptr<const CliConfig> confi
         [token](CliBudgetEvent) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 // No E_CLI_TIMEOUT on its roots: nothing is waiting but a sheet.
-                if (!actionsState().stopped) releaseGcDryRun(token);
+                if (!actionsState().runs->stopped()) releaseGcDryRun(token);
             });
         },
         [token](CliResult &&result) {
             auto shared = std::make_shared<CliResult>(std::move(result));
             dispatch_async(dispatch_get_main_queue(), ^{
                 auto roots = endGcDryRun(token);
-                if (actionsState().stopped) return;
+                if (actionsState().runs->stopped()) return;
                 logCliResult(*shared);
                 onGcList(token, std::move(roots), shared->envelope);
             });
@@ -2750,8 +1706,8 @@ void startGcDryRunOnQueue(uint64_t token, std::shared_ptr<const CliConfig> confi
     if (started) return;
     dispatch_async(dispatch_get_main_queue(), ^{
         auto roots = endGcDryRun(token);
-        if (actionsState().stopped) return;
-        // A caller bug, as in onRefused; the sheet opens on the records.
+        if (actionsState().runs->stopped()) return;
+        // A caller bug, as in LaneRuns onRefused; the sheet opens on the records.
         logError(std::string(kGcDryRunName) + ": not started (" + refusal + ")");
         EnvelopeResult failed;
         failed.outcome = CliOutcome::Failed;
@@ -2789,7 +1745,7 @@ void startGcDryRun(const std::shared_ptr<DeleteFlow> &flow) {
             return;
         case GcDryRunUse::Start: break;
     }
-    const uint64_t token = st.lane.acquire(laneHolderFor(request));
+    const uint64_t token = st.runs->lane().acquire(laneHolderFor(request));
     if (token == 0) {  // checked by the caller (whyNotStartable)
         flow->list.list = GcList::Failed;
         flow->list.error = "another intake command is still running";
@@ -2816,7 +1772,7 @@ void onDeleteFilesRead(uint64_t serial, std::vector<PlacedFilesReply> &replies) 
     ActionsState &st = actionsState();
     // B14: a reply after the 10 s timeout, or the quit, finds its entry
     // ended already.
-    if (st.stopped || !st.deleteFlow || st.deleteFlow->serial != serial) {
+    if (st.runs->stopped() || !st.deleteFlow || st.deleteFlow->serial != serial) {
         std::vector<std::string> unread;
         for (const PlacedFilesReply &r : replies) {
             if (!r.ok) unread.push_back(r.error);
@@ -2881,7 +1837,7 @@ void followUpGcEnded(uint64_t token) {
 // failed (the statuses it would go by are not the run's).
 void queueFollowUp(std::shared_ptr<FollowUpJob> job, const LoaderStatus &status) {
     ActionsState &st = actionsState();
-    if (st.stopped) return;
+    if (st.runs->stopped()) return;
     if (status.state != LoaderState::Ready) {
         logInfo("execute: no swap or delete after run " + job->stem + ": the reload after it did not succeed (" +
                 loaderStateName(status.state) + (status.error.empty() ? std::string() : ": " + status.error) + ")");
@@ -2896,18 +1852,18 @@ void queueFollowUp(std::shared_ptr<FollowUpJob> job, const LoaderStatus &status)
 // that pass; every path ends the chain (a started gc ends it when it ends).
 void followUpDelete(std::shared_ptr<FollowUpJob> job) {
     ActionsState &st = actionsState();
-    if (st.stopped) return;
+    if (st.runs->stopped()) return;
     if (!job->choice.deleteLocal) {
         endFollowUp();
         return;
     }
     const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    std::string refusal = whyNotStartable();
+    std::string refusal = actionsState().runs->whyNotStartable();
     if (refusal.empty() && !view) refusal = "no intake data to check the playlists";
     if (refusal.empty() && view->isInert()) refusal = "intake is inert: " + view->inertReason();
     uint64_t token = 0;
     if (refusal.empty()) {
-        token = st.lane.acquire(LaneHolder::Mutating);
+        token = st.runs->lane().acquire(LaneHolder::Mutating);
         if (token == 0) refusal = "another intake command is still running";
     }
     // After the swap, so swapped rows count as library rows.
@@ -2940,11 +1896,11 @@ void followUpDelete(std::shared_ptr<FollowUpJob> job) {
         logDebug("delete-local: \"Then delete the local copies\" in the Execute sheet confirms gc for " +
                  rootCountText(plan.gc.size()) + " of run " + job->stem);
         st.followUpGcToken = token;
-        runMutation(entry, std::string(), token);  // logs its start, or why not (and releases the token)
-        if (st.lane.busy()) return;                // gc runs: followUpGcEnded ends the chain
+        actionsState().runs->run(entry, std::string(), token);  // logs its start, or why not (and releases the token)
+        if (st.runs->lane().busy()) return;                // gc runs: followUpGcEnded ends the chain
         st.followUpGcToken = 0;
     } else if (token != 0) {
-        st.lane.finish(token);
+        st.runs->lane().finish(token);
     }
     if (!plan.skipped.empty()) serviceRefreshAfterCommand();  // shows the tooltips
     endFollowUp();
@@ -2952,7 +1908,7 @@ void followUpDelete(std::shared_ptr<FollowUpJob> job) {
 
 void startNextFollowUp() {
     ActionsState &st = actionsState();
-    if (st.stopped || st.followUpActive || st.followUps.empty()) return;
+    if (st.runs->stopped() || st.followUpActive || st.followUps.empty()) return;
     std::shared_ptr<FollowUpJob> job = st.followUps.front();
     st.followUps.pop_front();
     st.followUpActive = job;
@@ -2999,7 +1955,7 @@ void startNextFollowUp() {
 // Queue -> main: an adopted run's process has ended.
 void onAdoptedRunEnded(const std::string &stem, const EnvelopeResult &envelope) {
     ActionsState &st = actionsState();
-    if (st.stopped) return;
+    if (st.runs->stopped()) return;
     const TrackedRun *run = st.tracker.find(stem);
     if (run == nullptr) return;
     logInfo(std::string(cliCommandName(run->command)) + ": the run adopted from an earlier session (pid " +
@@ -3028,18 +1984,9 @@ struct RunScanResult {
     std::vector<EnvelopeResult> finished;  // aligned with scan.finish
 };
 
-// Main thread: the leftover-run scan is done; the callers waiting for it
-// (actionsAfterRunScan) run now, in order.
-void runScanFinished(ActionsState &st) {
-    st.runScanDone = true;
-    std::vector<std::function<void()>> waiting = std::move(st.afterRunScan);
-    st.afterRunScan.clear();
-    for (std::function<void()> &fn : waiting) fn();
-}
-
 void onRunScan(const std::shared_ptr<RunScanResult> &result) {
     ActionsState &st = actionsState();
-    if (st.stopped) return;
+    if (st.runs->stopped()) return;
     const LeftoverScan &scan = result->scan;
     if (!scan.error.empty()) logError("execute: cannot check for leftover runs: " + scan.error);
     for (const std::string &note : scan.notes) logDebug("execute: removed " + note);
@@ -3088,14 +2035,14 @@ void onRunScan(const std::shared_ptr<RunScanResult> &result) {
                        followUpsAfterReload(run.stem, run.file.command, run.file.ids, run.file.followUps, true));
         deleteRunFilesLater(run.stem);
     }
-    runScanFinished(st);
+    st.runs->runScanDone();
 }
 
 // Main thread: the "Assign to other collection…" flow for `entry` (see the
 // top of IntakeActions.h). Returns what happened so far, for a log line.
 std::string actionsAssignOther(const ActionEntry &entry) {
     ActionsState &st = actionsState();
-    if (st.stopped) return "not run: intake is not running";
+    if (st.runs->stopped()) return "not run: intake is not running";
     if (!entry.enabled) return "not run: the item is disabled";
     if (entry.roots.empty()) return "not run: no qualifying root";
     if (st.picker) {
@@ -3103,7 +2050,7 @@ std::string actionsAssignOther(const ActionEntry &entry) {
         return "ignored: the collection picker is already open or loading";
     }
     // No collections call (and no sheet) for an assign that could not start.
-    const std::string why = whyNotStartable();
+    const std::string why = actionsState().runs->whyNotStartable();
     if (!why.empty()) return notRun(entry.action, why);
     CliConfig config;
     if (!serviceMutationConfig(config)) {
@@ -3127,7 +2074,7 @@ std::string actionsAssignOther(const ActionEntry &entry) {
 // IntakeActions.h). Returns what happened so far.
 std::string actionsExecutePlacement(const ActionEntry &entry) {
     ActionsState &st = actionsState();
-    if (st.stopped) return "not run: intake is not running";
+    if (st.runs->stopped()) return "not run: intake is not running";
     if (!entry.enabled) return "not run: the item is disabled";
     if (entry.roots.empty()) return "not run: no qualifying root";
     if (st.executeFlow) {
@@ -3135,7 +2082,7 @@ std::string actionsExecutePlacement(const ActionEntry &entry) {
         return "ignored: the execute sheet is already open or its dry run is running";
     }
     // No dry run (and no sheet) for a run that could not start.
-    const std::string why = whyNotStartable();
+    const std::string why = actionsState().runs->whyNotStartable();
     if (!why.empty()) return notRun(entry.action, why);
     CliRequest request;
     std::string refusal;
@@ -3145,7 +2092,7 @@ std::string actionsExecutePlacement(const ActionEntry &entry) {
     if (!serviceMutationConfig(config)) {
         return notRun(entry.action, "intake is not running or has no CLI path");
     }
-    const uint64_t token = st.lane.acquire(laneHolderFor(request));
+    const uint64_t token = st.runs->lane().acquire(laneHolderFor(request));
     if (token == 0) return notRun(entry.action, "another intake command is still running");
     auto flow = std::make_shared<ExecuteFlow>();
     flow->serial = ++st.executeSerial;
@@ -3156,7 +2103,7 @@ std::string actionsExecutePlacement(const ActionEntry &entry) {
     logInfo(std::string(kExecuteDryRunName) + ": starting for " + rootCountText(request.ids.size()) + ": " +
             idList(request.ids));
     // B14: until its answer (onExecuteDryRun, late or not) or its refusal
-    // (onRefused); the 10 s report does not end it. The runner never kills
+    // (LaneRuns); the 10 s report does not end it. The runner never kills
     // a dry run (ReportOnly), so an answer may never come (a hung share):
     // at the mutating calls' hard cap the entry ends failed, and an answer
     // after that is ignored like any double end.
@@ -3187,7 +2134,7 @@ std::string actionsExecutePlacement(const ActionEntry &entry) {
 // Main thread: Resume placement for `entry`. Returns what happened so far.
 std::string actionsResume(const ActionEntry &entry) {
     ActionsState &st = actionsState();
-    if (st.stopped) return "not run: intake is not running";
+    if (st.runs->stopped()) return "not run: intake is not running";
     if (!entry.enabled || entry.roots.empty()) {
         const std::string what = !entry.enabled ? "not run: the item is disabled" : "not run: no qualifying root";
         return what;
@@ -3199,7 +2146,7 @@ std::string actionsResume(const ActionEntry &entry) {
 // (see the top of IntakeActions.h). Returns what happened so far.
 std::string actionsSwap(const ActionEntry &entry, metadb_handle_list_cref handles) {
     ActionsState &st = actionsState();
-    if (st.stopped) return "not run: intake is not running";
+    if (st.runs->stopped()) return "not run: intake is not running";
     if (!entry.enabled) return "not run: the item is disabled";
     if (entry.roots.empty()) return "not run: no qualifying root";
     const std::shared_ptr<const IntakeView> view = providerCurrentView();
@@ -3226,7 +2173,7 @@ std::string actionsSwap(const ActionEntry &entry, metadb_handle_list_cref handle
 // Main thread: Delete local copy… for `entry`. Returns what happened so far.
 std::string actionsDeleteLocal(const ActionEntry &entry) {
     ActionsState &st = actionsState();
-    if (st.stopped) return "not run: intake is not running";
+    if (st.runs->stopped()) return "not run: intake is not running";
     if (!entry.enabled) return "not run: the item is disabled";
     if (entry.roots.empty()) return "not run: no qualifying root";
     // The permanent guard first: placed, verified roots only
@@ -3239,12 +2186,12 @@ std::string actionsDeleteLocal(const ActionEntry &entry) {
         return "ignored: the delete confirmation is already open or being prepared";
     }
     // No confirmation for a call that could not start anyway.
-    const std::string why = whyNotStartable();
+    const std::string why = actionsState().runs->whyNotStartable();
     if (!why.empty()) return notRun(entry.action, why);
     const std::shared_ptr<const IntakeView> view = providerCurrentView();
     if (view && view->isInert()) return notRun(entry.action, "intake is inert: " + view->inertReason());
     if (!serviceActionInfo().confirmGc) {
-        const std::string what = runMutation(eligible, std::string());
+        const std::string what = actionsState().runs->run(eligible, std::string());
         return "no confirmation (confirm_gc 0); gc: " + what;
     }
     std::vector<IntakeRecord> records;
@@ -3278,7 +2225,7 @@ std::string actionsDeleteLocal(const ActionEntry &entry) {
                    dispatch_get_main_queue(), ^{
                        std::shared_ptr<DeleteFlow> late = weakFlow.lock();
                        ActionsState &now = actionsState();
-                       if (!late || now.stopped || now.deleteFlow != late || late->sheetOpened) return;
+                       if (!late || now.runs->stopped() || now.deleteFlow != late || late->sheetOpened) return;
                        releaseGcDryRun(late->dryRun);
                        if (late->filesRead) {
                            late->list.list = GcList::Late;
@@ -3302,7 +2249,7 @@ std::string actionsDeleteLocal(const ActionEntry &entry) {
 // happened, for a log line.
 std::string actionsDispatch(const ActionEntry &entry) {
     ActionsState &st = actionsState();
-    if (st.stopped) return "not run: intake is not running";
+    if (st.runs->stopped()) return "not run: intake is not running";
     if (entry.action == IntakeAction::Refresh) {
         logInfo("refresh requested");
         // Tooltips from E_CLI_TIMEOUT (a 10 s report, a call killed at the
@@ -3329,13 +2276,13 @@ std::string actionsDispatch(const ActionEntry &entry) {
     if (entry.action == IntakeAction::Reject) {
         if (serviceActionInfo().confirmReject) {
             // No confirmation for a call that could not start anyway.
-            const std::string why = whyNotStartable();
+            const std::string why = actionsState().runs->whyNotStartable();
             if (!why.empty()) return notRun(entry.action, why);
             confirmReject(entry);
             return "asking for confirmation";
         }
         // confirm_reject 0: no dialog, no reason.
-        return runMutation(entry, std::string());
+        return actionsState().runs->run(entry, std::string());
     }
     if (entry.action == IntakeAction::AssignOther) return actionsAssignOther(entry);
     if (entry.action == IntakeAction::Execute) return actionsExecutePlacement(entry);
@@ -3343,20 +2290,20 @@ std::string actionsDispatch(const ActionEntry &entry) {
     if (entry.action == IntakeAction::DeleteLocal) return actionsDeleteLocal(entry);
     if (entry.action == IntakeAction::Swap) return "not run: Swap needs the selected rows (actionsSwap)";
     // Propose, Approve, Assign to X (its collection is in the entry).
-    return runMutation(entry, std::string());
+    return actionsState().runs->run(entry, std::string());
 }
 
 } // anonymous namespace
 
 void actionsStartRunScan() {
     ActionsState &st = actionsState();
-    if (st.stopped || st.runScanStarted) return;
+    if (st.runs->stopped() || st.runScanStarted) return;
     st.runScanStarted = true;
     const std::string dir = st.outputDirectory;
     tagFlowInit(dir);
     setupFlowInit(dir);
     if (dir.empty()) {
-        runScanFinished(st);
+        st.runs->runScanDone();
         return;
     }
     dispatch_async(st.queue, ^{
@@ -3372,50 +2319,27 @@ void actionsStartRunScan() {
 }
 
 uint64_t actionsAcquireTagWriteLane() {
-    ActionsState &st = actionsState();
-    if (st.stopped) return 0;
-    return st.lane.acquire(LaneHolder::TagWrite);
+    return actionsState().runs->acquireTagWriteLane();
 }
 
 void actionsReleaseLane(uint64_t token) {
-    if (token != 0) actionsState().lane.finish(token);
+    actionsState().runs->releaseLane(token);
 }
 
 std::string actionsWhyNotStartable() {
-    return whyNotStartable();
+    return actionsState().runs->whyNotStartable();
 }
 
 uint64_t actionsAcquireSetupLane(LaneHolder holder, std::string &why) {
-    ActionsState &st = actionsState();
-    if (st.stopped) {
-        why = "Intake is quitting";
-        return 0;
-    }
-    if (!st.runScanDone) {
-        why = "Intake is still starting";
-        return 0;
-    }
-    const uint64_t token = st.lane.acquire(holder);
-    if (token == 0) why = chainLaneHolderText();
-    return token;
+    return actionsState().runs->acquireSetupLane(holder, why);
 }
 
 std::string actionsWhyNoBootstrap() {
-    const ActionsState &st = actionsState();
-    BootstrapLaneInput in;
-    in.ready = !st.stopped && st.runScanDone;
-    in.holder = st.lane.holder();
-    in.followUps = !st.followUpsUnfinished.empty() || st.followUpActive;
-    in.proposeChain = st.chainSerial != 0;
-    in.confirmation = st.deleteFlow || st.executeFlow || st.picker || st.rejectSheets > 0;
-    return bootstrapBlocker(in);
+    return actionsState().runs->whyNoBootstrap();
 }
 
 void actionsSetSetupHold(bool on) {
-    ActionsState &st = actionsState();
-    if (st.setupHold == on) return;
-    st.setupHold = on;
-    logDebug(on ? "setup: automatic scans wait for the Maps page" : "setup: automatic scans may run again");
+    actionsState().runs->setSetupHold(on);
 }
 
 const std::string &actionsOutputDirectory() {
@@ -3427,18 +2351,11 @@ ProcessRunner &actionsRunner() {
 }
 
 void actionsSetRootTooltip(const std::string &id, const std::string &text, IntakeStatus baseline) {
-    setRootTooltip(id, text, baseline, false);
+    actionsState().runs->setRootTooltip(id, text, baseline, false);
 }
 
 void actionsAfterRunScan(std::function<void()> fn) {
-    if (!fn) return;
-    ActionsState &st = actionsState();
-    if (st.stopped) return;
-    if (st.runScanDone) {
-        fn();
-        return;
-    }
-    st.afterRunScan.push_back(std::move(fn));
+    actionsState().runs->afterRunScan(std::move(fn));
 }
 
 RootErrorStore &actionsErrorStore() {
@@ -3447,63 +2364,15 @@ RootErrorStore &actionsErrorStore() {
 }
 
 bool actionsLaneBusy() {
-    return actionsState().lane.busy();
+    return actionsState().runs->lane().busy();
 }
 
 bool actionsLaneFree() {
-    const ActionsState &st = actionsState();
-    AutoScanLane lane;
-    lane.ready = !st.stopped && st.runScanDone;
-    lane.busy = st.lane.busy();
-    lane.followUps = !st.followUpsUnfinished.empty() || st.followUpActive;
-    lane.proposeChain = st.chainSerial != 0;
-    // From the click to the answer; the Delete flow also during the swap of
-    // "Swap, then delete".
-    lane.confirmation = st.deleteFlow || st.executeFlow || st.picker || st.rejectSheets > 0;
-    lane.defersScans = cliDefersScans(serviceActionInfo().cli);
-    lane.setupHold = st.setupHold;
-    return autoScanLaneFree(lane);
+    return actionsState().runs->laneFree();
 }
 
 AutoScanStart actionsStartAutoScan(const AutoScanJob &job, AutoScanDone done) {
-    ActionsState &st = actionsState();
-    if (!actionsLaneFree()) return AutoScanStart::LaneTaken;
-    const std::string &name = job.income.name;
-    // The driver gives the scheduler no incomes while the provider is
-    // inert; this covers a job checked before that load's status reached it.
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    if (view && view->isInert()) {
-        logInfo("auto-scan: " + name + " not started: intake is inert: " + view->inertReason());
-        return AutoScanStart::Refused;
-    }
-    CliConfig config;
-    if (!serviceMutationConfig(config)) {
-        logInfo("auto-scan: " + name + " not started: intake is not running or has no CLI path");
-        return AutoScanStart::Refused;
-    }
-    CliRequest request;
-    request.command = CliCommand::Scan;
-    request.income = name;
-    request.incomePath = job.income.path;  // sent instead of a name starting with '-'
-    const uint64_t token = st.lane.acquire(LaneHolder::Scan);
-    if (token == 0) return AutoScanStart::LaneTaken;
-    st.autoScanToken = token;
-    st.autoScanIncome = name;
-    st.autoScanIncomePath = job.income.path;
-    st.autoScanDone = std::move(done);
-    st.autoScanJob = job.token;
-    st.autoScanDeferredBefore = job.deferredBefore;
-    st.autoScanView = view;
-    logInfo(autoScanStartLine(name, job.startup, job.rescan));
-    // B14: from here to every path that releases the lane (endAutoScanRun).
-    // The count stays 0: the result's count is the roots the scan wrote.
-    activityHub().begin(activityLaneKey(token), ActivityKind::Scan, 0, name);
-    auto sharedConfig = std::make_shared<const CliConfig>(std::move(config));
-    auto sharedRequest = std::make_shared<const CliRequest>(std::move(request));
-    dispatch_async(st.queue, ^{
-        startAutoScanOnQueue(token, sharedConfig, sharedRequest);
-    });
-    return AutoScanStart::Started;
+    return actionsState().runs->startAutoScan(job, std::move(done));
 }
 
 // The menu's table for `sel` (main thread): each row by its income path,
@@ -3555,7 +2424,7 @@ static ActionTable menuTableFor(metadb_handle_list_cref sel, size_t &rootCount) 
     }
     const std::vector<const IntakeRecord *> roots = selectionRoots(rows);
     const std::vector<const IntakeRecord *> libraryRoots = libraryOnlyRoots(roots, libraryRows);
-    ActionContext context = liveContext(view.get());
+    ActionContext context = actionsState().runs->context(view.get());
     // Rows left out may be other roots: no one-root quick assign.
     context.selectionIncomplete = budget.skipped() > 0;
     rootCount = roots.size() + libraryRoots.size();
@@ -3573,7 +2442,7 @@ void actionsBuildMenu(metadb_handle_list_cref sel, pfc::list_t<jl_context_action
     out.remove_all();
     ActionsState &st = actionsState();
     st.menuTable = ActionTable();
-    if (st.stopped) return;
+    if (st.runs->stopped()) return;
 
     size_t rootCount = 0;
     st.menuTable = menuTableFor(sel, rootCount);
@@ -3594,7 +2463,7 @@ void actionsBuildMenu(metadb_handle_list_cref sel, pfc::list_t<jl_context_action
 
 void actionsExecute(uint32_t actionId, metadb_handle_list_cref sel) {
     ActionsState &st = actionsState();
-    if (st.stopped) return;
+    if (st.runs->stopped()) return;
     uint32_t serial = 0;
     size_t index = 0;
     if (!decodeActionId(actionId, serial, index) || serial != st.menuSerial || index >= st.menuTable.entries.size()) {
@@ -3611,7 +2480,7 @@ void actionsExecute(uint32_t actionId, metadb_handle_list_cref sel) {
 
 void actionsShutdown() {
     ActionsState &st = actionsState();
-    st.stopped = true;
+    st.runs->stop();
     // The tag window closes without asking and its reads are killed; a tag
     // write goes on (its run file stays for the next session).
     tagFlowShutdown();
@@ -3630,11 +2499,7 @@ void actionsShutdown() {
     // B12: the chunked propose is dropped. A chunk running goes on (a quit
     // never stops a mutating call; its finish only releases the lane); the
     // roots not handed out yet are not proposed in this session.
-    if (st.chainSerial != 0) {
-        const std::vector<std::string> left = st.chain.pendingIds();
-        if (!left.empty()) logInfo("propose: " + rootCountText(left.size()) + " not proposed (quit): " + idList(left));
-        clearChain();
-    }
+    st.runs->dropChain();
     // Follow-ups not finished are dropped: those waiting for their reload,
     // queued, or swapping (nothing is deleted). Their run files are gone,
     // so the next start cannot do them: one Info line per run (the log

@@ -19,7 +19,6 @@
 #include <spawn.h>
 #include <sys/wait.h>
 
-#include <algorithm>
 #include <fstream>
 #include <iterator>
 
@@ -111,11 +110,7 @@ std::string ownProcess(const std::string &session) {
 
 void isAsRecorded(const std::string &is, const std::string &file) {
     if (std::getenv("INTAKE_RECORD") != nullptr) std::ofstream(file, std::ios::binary) << is;
-    const std::string was = contents(file);
-    CHECK(was.size() > 100, "the recorded session is there");
-    const size_t at = static_cast<size_t>(std::ranges::mismatch(is, was).in1 - is.begin());
-    const size_t line = is.rfind('\n', at == 0 ? 0 : at - 1) + 1;
-    CHECK_EQ(is.substr(line, is == was ? 0 : 300), was.substr(line, is == was ? 0 : 300), "as recorded, from the first line that differs");
+    actions::compare(is, contents(file));
 }
 
 using namespace jl::intake;
@@ -473,7 +468,7 @@ TEST(sessions) {
             CHECK(false, e.what());
         }
         jl::intake::setLogBackend(nullptr);
-        std::ofstream(std::getenv("ACTIONS_OUT"), std::ios::binary) << actions::joined(world().seen, "\n") + "\n";
+        std::ofstream(std::getenv("ACTIONS_OUT"), std::ios::binary) << actions::record(world());
         CHECK(!world().seen.empty(), "something was seen");
     }
 }

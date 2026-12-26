@@ -206,7 +206,7 @@
 //  rows of its roots now placed with placed.verified are swapped in every
 //  playlist (the chain "Swap, then delete" uses, IntakeSwap, no lane);
 //  with delete on, the lane is taken, the Delete census counts the entries
-//  still on their income paths, and gc runs (runMutation on that token)
+//  still on their income paths, and gc runs (LaneRuns run on that token)
 //  for the roots that pass the gc guard and whose census is clear: the
 //  checkbox is their confirm_gc confirmation, no sheet. The others get one
 //  Info line and a tooltip each (baseline: their status then) and a
@@ -230,7 +230,7 @@
 //  menu shows mutating items disabled), and the auto-scan's startup check
 //  (B12) waits for it (actionsAfterRunScan).
 //
-//  Mutation lane (IntakeMutationLane, main thread): one mutating call at a
+//  Mutation lane (IntakeLaneRuns, IntakeMutationLane; main thread): one mutating call at a
 //  time. A call that finds the lane busy is not started (one Error line).
 //  Calls are built and started on a private serial queue (building stats
 //  the CLI and bun paths), with output files in
@@ -252,7 +252,7 @@
 //  (doc 03: mutating calls are not killed before the 15-minute cap, the
 //  runner enforces it).
 //
-//  Auto-scan (B12, actionsStartAutoScan; IntakeAutoScanDriver decides when
+//  Auto-scan (B12, IntakeLaneRuns; IntakeAutoScanDriver decides when
 //  and which income): `scan <income> --json` (the income's absolute path
 //  instead of a name starting with '-') holds the lane as LaneHolder::Scan
 //  from its start to its exit, like a real mutating call (class Mutating:
@@ -295,7 +295,7 @@
 //  from its click until its question is answered: a scan that took the lane
 //  meanwhile would refuse the confirmed action (actionsLaneFree).
 //
-//  Chunked propose (B12, IntakeProposeChain): a propose of more than
+//  Chunked propose (B12, IntakeLaneRuns, IntakeProposeChain): a propose of more than
 //  kProposeChunkSize (4) roots (the user's Propose, the propose after an
 //  assign, the auto-propose after a scan) runs as a chain of `propose`
 //  calls of up to 4 roots, each its own lane run (LaneHolder::Mutating), so
@@ -335,7 +335,7 @@
 //  yet get one Info line "propose: M roots not proposed (quit): <ids>".
 //
 //  gc mute (B12): every gc (Delete local copy…, confirmed or not, and the
-//  Execute follow-up's delete on its held token) goes through runMutation,
+//  Execute follow-up's delete on its held token) goes through LaneRuns run,
 //  which asks the driver to mute the roots' folders (autoScanMuteGc) right
 //  before it dispatches gc and ends the mute (autoScanUnmuteGc) when gc
 //  exits or is refused.

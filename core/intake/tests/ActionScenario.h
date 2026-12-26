@@ -15,9 +15,11 @@
 #include "intake/IntakeMutationLane.h"
 #include "intake/IntakeRootErrors.h"
 #include "intake/IntakeService.h"
+#include "intake/IntakeSetupModel.h"
 #include "intake/IntakeView.h"
 #include "intake/tests/CliFilesFake.h"
 #include "intake/tests/ProcessesFake.h"
+#include "intake/tests/Suite.h"
 
 namespace actions {
 
@@ -154,6 +156,17 @@ inline void listen(World &world) {
     setLogBackend([](LogLevel level, const char *line) {
         g_world->say(std::string(level == LogLevel::Error ? "ERROR " : level == LogLevel::Info ? "Info " : "Debug ") + line);
     });
+}
+
+inline std::string record(const World &world) { return joined(world.seen, "\n") + "\n"; }
+
+// A session against its record, from the first line that differs.
+inline void compare(const std::string &is, const std::string &was) {
+    CHECK(was.size() > 100, "the recorded session is there");
+    if (is == was) return;
+    const size_t at = static_cast<size_t>(std::ranges::mismatch(is, was).in1 - is.begin());
+    const size_t line = at == 0 ? 0 : is.rfind('\n', at - 1) + 1;
+    CHECK_EQ(is.substr(line, 300), was.substr(line, 300), "as recorded");
 }
 
 // A question on the screen, as the user has it before them.

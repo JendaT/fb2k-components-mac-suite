@@ -11,7 +11,7 @@
 //  needs (the lane token, the run stem, the swap); end() wherever it
 //  lets go of it, on every path: result, refusal, timeout. The pairs, by key
 //  (IntakeActivity.h):
-//   - lane token: runMutation begins (propose, assign, approve, reject, gc;
+//   - lane token: LaneRuns run begins (propose, assign, approve, reject, gc;
 //     the Execute follow-up's gc too); onFinished, onRefused and
 //     proposeAfterAssignOrEnd's end of the run end it; the propose after an
 //     assign renames it (AssignThenPropose), and its end folds in the
@@ -24,13 +24,13 @@
 //     mutating calls' 15-minute cap (ProcessLimits::hardCapSeconds), where
 //     it ends failed "no answer within 15 min"; an answer after that finds
 //     it ended. reportBudget never ends an entry.
-//   - lane token, B12's auto-scan: actionsStartAutoScan begins it ("Scanning
-//     income <name>…") once it holds the lane; endAutoScanRun ends it on
+//   - lane token, B12's auto-scan: startAutoScan begins it ("Scanning
+//     income <name>…") once it holds the lane; endScanRun ends it on
 //     every path that releases the lane (its finish, with the roots it
 //     wrote as the count; a refused request; E_NO_CLI; the cap kill). The
 //     propose after it (proposeAfterScanOrEnd) renames it (ScanThenPropose,
 //     "Proposing N albums…"), and that propose's finish or refusal ends it
-//     through endAutoScanRun with the scan's result folded in
+//     through endScanRun with the scan's result folded in
 //     (activityAfterScan: a scan with errors ends the entry failed). The
 //     10 s reports do not end it.
 //   - chain serial, B12's chunked propose (IntakeProposeChain): the chain's

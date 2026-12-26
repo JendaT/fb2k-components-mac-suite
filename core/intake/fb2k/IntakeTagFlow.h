@@ -105,7 +105,7 @@ std::string tagFlowOpen(const ActionEntry &entry);
 void tagFlowAdopt(const LeftoverRun &run);
 void tagFlowFinishLeftover(const LeftoverRun &run, const EnvelopeResult &envelope);
 
-// A tag write past its 30 min deadline: its pid (liveContext's
+// A tag write past its 30 min deadline: its pid (ActionContext
 // stuckTagWritePid), else 0.
 int tagFlowStuckPid();
 
