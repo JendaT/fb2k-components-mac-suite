@@ -1,10 +1,12 @@
 // The actions of core as a subject of tests/ActionScenario.h, with questions that are only models.
 #pragma once
+#include <fstream>
+#include <sstream>
+
 #include "intake/IntakeAskingActions.h"
 #include "intake/IntakeLaneRuns.h"
 #include "intake/IntakeRejectReason.h"
 #include "intake/tests/ActionScenario.h"
-#include "intake/tests/RecordedCases.h"
 
 namespace actions {
 
@@ -206,7 +208,9 @@ inline void asRecorded(const std::vector<const char *> &names) {
         Menu menu(world);
         Script(world, menu).run(name);
         setLogBackend(nullptr);
-        compare(record(world), recorded::readFile(std::string(JL_FIXTURES) + "/actions/" + fileName(name)));
+        std::ostringstream was;
+        was << std::ifstream(std::string(JL_FIXTURES) + "/actions/" + fileName(name), std::ios::binary).rdbuf();
+        compare(record(world), was.str());
     }
 }
 
