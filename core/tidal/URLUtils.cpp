@@ -190,4 +190,16 @@ std::optional<std::vector<std::string>> urlPathParts(std::string_view url) {
     return std::vector<std::string>(names.begin(), names.end());
 }
 
+std::string loggedHost(std::string_view url) {
+    const auto parts = url::splitLikeNSURL(url);
+    const auto host = parts ? url::decode(parts->host) : std::nullopt;
+    return host && !host->empty() ? *host : "?";
+}
+
+std::string loggedFileName(std::string_view url) {
+    auto names = urlPathParts(url).value_or(std::vector<std::string>());
+    std::erase(names, "");
+    return names.empty() ? "?" : names.back();
+}
+
 JL_COMPONENT_END

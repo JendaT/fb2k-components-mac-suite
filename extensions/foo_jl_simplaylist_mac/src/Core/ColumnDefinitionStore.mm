@@ -8,11 +8,10 @@
 #import "ConfigHelper.h"
 #include "Bridge.h"
 #include "common/Codec.h"
-#include "simplaylist/ColumnStore.h"
 #include "simplaylist/fb2k/ColumnProviders.h"
 #include "simplaylist/fb2k/SDKGuard.h"
 
-static columns::Store &columnStore() {
+columns::Store &columnStore() {
     static columns::Store store({simplaylist_config::configIO(), [] { return columns::providedColumns(simplaylist::runGuarded); },
                                  simplaylist::runGuarded, [] { return jl::Uuid::random().text(true); }});
     return store;

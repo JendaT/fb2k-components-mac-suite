@@ -1,0 +1,152 @@
+# The Mac's preferences page: its texts from the top, what is stored and what is done. See
+# Tests/PrefsTests.mm of the Mac component. Recorded, never edited.
+== the page
+  "Tidal Integration"
+  button 
+  "Account"
+  "Not signed in"
+  "Sign in to play Tidal music"
+  ""
+  ""
+  ""
+  button Reconnect
+  button Sign in with browser (FLAC)
+  button Sign in with device code (AAC only)
+  "Sign in in the browser. When TIDAL shows a page that says it can't be found or similar, copy that page's address and paste it here."
+  "" (https://tidal.com/android/login/auth?code=...)
+  button Finish sign-in
+  button Cancel
+  ""
+  "Audio Quality"
+  popup: HiFi Plus (up to 24-bit/192kHz) | Lossless (16-bit/44.1kHz FLAC) | High (320kbps AAC) | Normal (96kbps AAC) at 0
+  "Actual quality depends on your Tidal subscription. DRM-protected HiFi content falls back to lower quality."
+  [x] Use TIDAL ReplayGain
+  "Turn off if your local files have no ReplayGain tags: with foobar2000's ReplayGain processing on, Tidal tracks would otherwise play quieter."
+  "Advanced"
+  [ ] Enable debug logging
+  [x] Download LOSSLESS via DASH segments
+  "Browser status line:"
+  popup: Show nothing | Show email | Show username at 1
+== the page with downloads
+  "Tidal Integration"
+  button 
+  "Account"
+  "Not signed in"
+  "Sign in to play Tidal music"
+  ""
+  ""
+  ""
+  button Reconnect
+  button Sign in with browser (FLAC)
+  button Sign in with device code (AAC only)
+  "Sign in in the browser. When TIDAL shows a page that says it can't be found or similar, copy that page's address and paste it here."
+  "" (https://tidal.com/android/login/auth?code=...)
+  button Finish sign-in
+  button Cancel
+  ""
+  "Audio Quality"
+  popup: HiFi Plus (up to 24-bit/192kHz) | Lossless (16-bit/44.1kHz FLAC) | High (320kbps AAC) | Normal (96kbps AAC) at 0
+  "Actual quality depends on your Tidal subscription. DRM-protected HiFi content falls back to lower quality."
+  [x] Use TIDAL ReplayGain
+  "Turn off if your local files have no ReplayGain tags: with foobar2000's ReplayGain processing on, Tidal tracks would otherwise play quieter."
+  "Advanced"
+  [ ] Enable debug logging
+  [x] Download LOSSLESS via DASH segments
+  "Browser status line:"
+  popup: Show nothing | Show email | Show username at 1
+  "Library"
+  "Not configured"
+  button Choose…
+  button Clear
+  "Enables "Save to library" in the playlist context menu: selected tracks are downloaded into this folder using the music.hq layout. Leave unset to disable the feature."
+  "Intake folder:"
+  "/music/in"
+  button Choose…
+  button Clear
+  "Enables "Save to intake folder": tracks are saved here in album folders and their playlist entries switch to the saved files. Run intake scan to file them."
+  Not configured (secondary)
+  /music/in (label)
+  stored "", "/music/in"
+== qualities
+  stored 0: 3
+  stored 1: 2
+  stored 2: 1
+  stored 3: 1
+  stored 4: 0
+  stored 5: 0
+  stored 6: 0
+  chosen 0: 4
+  chosen 1: 2
+  chosen 2: 1
+  chosen 3: 0
+== the status line
+  stored -1: 1
+  stored 0: 0
+  stored 1: 1
+  stored 2: 2
+  stored 3: 1
+  chosen 0: 0, told 1
+  chosen 1: 1, told 2
+  chosen 2: 2, told 3
+== boxes
+> debugCheckbox on
+  debug on, DASH on, ReplayGain on
+> debugCheckbox off
+  debug off, DASH on, ReplayGain on
+> dashCheckbox off
+  streams cleared 1
+  debug off, DASH off, ReplayGain on
+> dashCheckbox on
+  streams cleared 1
+  debug off, DASH on, ReplayGain on
+> replayGainCheckbox off
+  hint for tidal://track/1, fresh, size 77
+    length 0.000
+  hint for tidal://track/2, fresh, size 77
+    length 0.000
+  hints done
+  log TIDAL ReplayGain off: cleared stored values on 2 track(s)
+  debug off, DASH on, ReplayGain off
+> replayGainCheckbox on
+  log TIDAL ReplayGain on: applies from the next track opened
+  debug off, DASH on, ReplayGain on
+> replayGainCheckbox off
+  log TIDAL ReplayGain off: cleared stored values on 0 track(s)
+  debug off, DASH on, ReplayGain off
+> replayGainCheckbox on
+  log TIDAL ReplayGain on: applies from the next track opened
+  debug off, DASH on, ReplayGain on
+> replayGainCheckbox off
+  log E TIDAL ReplayGain off: could not clear stored values: no hints
+  debug off, DASH on, ReplayGain off
+== folders
+> Choose… 0
+  panel "Choose the music library root (e.g. music.hq)" in ""
+  Not configured (secondary)
+  /music/in (label)
+  stored "", "/music/in"
+> Choose… 0
+  panel "Choose the music library root (e.g. music.hq)" in ""
+  /music/Složka 0 (label)
+  /music/in (label)
+  stored "/music/Složka 0", "/music/in"
+> Choose… 1
+  panel "Choose intake's income folder" in "/music/in"
+  /music/Složka 0 (label)
+  /music/in (label)
+  stored "/music/Složka 0", "/music/in"
+> Choose… 1
+  panel "Choose intake's income folder" in "/music/in"
+  /music/Složka 0 (label)
+  /music/Složka 1 (label)
+  stored "/music/Složka 0", "/music/Složka 1"
+> Clear 0
+  Not configured (secondary)
+  /music/Složka 1 (label)
+  stored "", "/music/Složka 1"
+> Clear 1
+  Not configured (secondary)
+  Not configured (secondary)
+  stored "", ""
+> Choose… 1
+  panel "Choose intake's income folder" in ""

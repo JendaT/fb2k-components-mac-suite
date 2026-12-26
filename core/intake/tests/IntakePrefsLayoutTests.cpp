@@ -47,6 +47,7 @@ const double kTop = 70;
 
 void testWidths() {
     g_context = "widths";
+    CHECK_FLOAT_EQ(cardsTop(18, 13), 71, "the cards start under the title and the intro");
     CHECK_FLOAT_EQ(pageWidth(1), 342, "one column");
     CHECK_FLOAT_EQ(pageWidth(2), 660, "two columns");
     CHECK_FLOAT_EQ(pageWidth(3), 978, "three columns");

@@ -261,6 +261,25 @@ static void testQuitCancelNotRetried(void) {
     CHECK(slotsBack(), "after quitting: slots back");
 }
 
+// More queued requests than the process has worker threads, while the first
+// four wait for their retry: the retries must still run and every request end.
+static void testRetryBehindManyQueued(void) {
+    const int count = 300;
+    [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) {
+        return i < 4 ? [StubReply failWithCode:NSURLErrorNetworkConnectionLost] : [StubReply status:200 json:@{@"ok": @1}];
+    }];
+    JLTidalAPI *api = makeStubbedAPI();
+    Outcome *o = [Outcome new];
+    for (int i = 0; i < count; ++i) {
+        [api requestWithURL:apiURL(@"/v1/many") method:@"GET" completion:^(NSDictionary *json, NSError *error) {
+            [o record:json error:error];
+        }];
+    }
+    CHECK(waitUntil(60, ^BOOL { return o.calls >= count; }), "many queued: all complete (%ld of %d)", (long)o.calls, count);
+    CHECK_EQ([StubURLProtocol requests].count, 304u, "many queued: four sent twice");
+    CHECK(slotsBack(), "many queued: slots back");
+}
+
 // The transport alone.
 static void testHttpClient(void) {
     NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
@@ -750,6 +769,7 @@ int main(void) {
         testCancelDuringRefresh();
         testRefreshReplayUncancelled();
         testQuitCancelNotRetried();
+        testRetryBehindManyQueued();
         testHttpClient();
         testTransportFailureCarriesCode();
         testPagedFetchCancel();

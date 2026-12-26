@@ -16,7 +16,7 @@
 JL_COMPONENT_BEGIN(shell)
 
 struct PrefsRow {
-    /// Heading, Choice or Toggle. A row's id is its key, with ".0" and so on
+    /// Heading, Choice, Toggle or Slider. A row's id is its key, with ".0" and so on
     /// for the drawers' tabs and ".<element>" for the visualisations. The
     /// number of a choice is its value's place in the list or enum; -1 is a
     /// drawer tab's None.

@@ -1217,7 +1217,12 @@ void checkCustomColumnsPage() {
     CHECK([c.tableView.identifier isEqualToString:SimPlaylistPrefsCustomColumnsTableId], "the table's id");
     CHECK(c.tableView.dataSource == nil, "its data source is the controller's to set");
     CHECK_DOUBLE_EQ(NSMinX(c.addRemoveControl.frame), NSMinX(c.tableScrollView.frame), "+/- at the table's left");
-    CHECK(NSMinY(c.addRemoveControl.frame) > NSMaxY(c.tableScrollView.frame), "under it");
+    CHECK_DOUBLE_EQ(NSMinY(c.addRemoveControl.frame), NSMaxY(c.tableScrollView.frame) + 6, "6 under it");
+    CHECK(NSEqualSizes(c.addRemoveControl.frame.size, NSMakeSize(48, 24)), "48 x 24");
+    CHECK([c.addRemoveControl widthForSegment:0] == 24 && [c.addRemoveControl widthForSegment:1] == 24, "half each");
+    CHECK_DOUBLE_EQ(NSMaxY(card.frame), NSMaxY(c.addRemoveControl.frame) + kCardPad, "the card ends under it");
+    CHECK_DOUBLE_EQ(NSHeight(c.hintLabel.frame), 14, "a line for the hint");
+    CHECK_DOUBLE_EQ(NSMinY(c.tableScrollView.frame), NSMaxY(c.hintLabel.frame) + 8, "and the table 8 under it");
     CHECK(c.addRemoveControl.target == target && c.addRemoveControl.action == @selector(addRemoveClicked:), "its action");
     CHECK([c.addRemoveControl isEnabledForSegment:0] && ![c.addRemoveControl isEnabledForSegment:1], "- off at first");
     CHECK(NSEqualRects(page.frame, NSMakeRect(0, 0, pageWidth(2), c.pageHeight)), "660 wide");

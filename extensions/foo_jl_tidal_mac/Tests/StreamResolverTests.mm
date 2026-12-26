@@ -2,23 +2,21 @@
 //  StreamResolverTests.mm
 //  foo_jl_tidal_mac
 //
-//  JLTidalStreamResolver, JLTidalAlbumTrackStore and JLTidalSearchService over
-//  the real API client and an NSURLProtocol stub: which qualities are asked for
-//  and in which order, what is remembered, what fails at once, what the console
-//  says, how the album lists of a drag are fetched and waited for, and what the
-//  browser's search hands back. The sign-in, the settings and the shared API
-//  client are stand-ins.
+//  The component's one set of services over the real API client and an
+//  NSURLProtocol stub: which qualities are asked for and in which order, what is
+//  remembered, what fails at once, what the console says, how the album lists of
+//  a drag are fetched and waited for, and what the browser's search hands back.
+//  The sign-in, the settings and the shared API client are stand-ins.
 //
 
 #include "../src/fb2k_sdk.h"
 #import <Foundation/Foundation.h>
 #import "../src/Core/SharedStreamCache.h"
 #import "../src/Core/TidalErrors.h"
-#import "../src/Services/TidalAlbumTrackStore.h"
+#import "../src/Core/TidalModels.h"
+#import "../src/Core/TidalSearchResults.h"
 #import "../src/Services/TidalAuthService.h"
-#import "../src/Services/TidalSearchService.h"
 #import "../src/Services/TidalSharedServices.h"
-#import "../src/Services/TidalStreamResolver.h"
 #include "tidal/TidalLog.h"
 #include "tidal/fb2k/TidalConfig.h"
 #import "StubURLProtocol.h"
@@ -152,13 +150,29 @@ static void answerWith(NSDictionary<NSString *, id> *answers) {
     takeLog();
 }
 
-static JLTidalStreamResolver *resolver(void) { return [JLTidalStreamResolver shared]; }
+static const tidal::StreamResolver &streams(void) { return tidal::sharedServices().streams; }
+
+static NSError *errorFrom(const std::optional<tidal::Failure> &failure) { return failure ? JLTidalErrorFrom(*failure) : nil; }
+
+static JLTidalTrack *trackFrom(const tidal::Shared<tidal::Track> &track) { return track ? [[JLTidalTrack alloc] initWithCore:track] : nil; }
+
+static JLTidalTrack *cachedTrack(NSString *trackID) { return trackFrom(streams().cachedTrack(jl::str(trackID))); }
+
+static tidal::ListOf<tidal::Track> coreTracks(NSArray<JLTidalTrack *> *tracks) {
+    tidal::ListOf<tidal::Track> list;
+    for (JLTidalTrack *track in tracks) list.push_back(track.core);
+    return list;
+}
+
+static tidal::StreamDone recorder(Outcome *o) {
+    return [o](const tidal::Shared<tidal::PlaybackInfo> &info, const std::optional<tidal::Failure> &failure) {
+        [o record:info ? [[JLTidalPlaybackInfo alloc] initWithCore:info] : nil error:errorFrom(failure)];
+    };
+}
 
 static Outcome *resolve(NSString *trackID, JLTidalQuality quality) {
     Outcome *o = [Outcome new];
-    [resolver() resolveStreamForTrackID:trackID quality:quality completion:^(JLTidalPlaybackInfo *info, NSError *error) {
-        [o record:info error:error];
-    }];
+    streams().resolveStream(jl::str(trackID), JLTidalCoreQuality(quality), recorder(o));
     return o;
 }
 
@@ -198,7 +212,7 @@ static void testRemembered(void) {
     CHECK(answered(pinned) && streamOf(pinned) == "https://cdn.example/HIGH", "another quality: a stream of its own");
     CHECK(asked() == "LOSSLESS HIGH", "remembered: %s", asked().c_str());
 
-    [resolver() invalidateCacheForTrackID:@"100"];
+    streams().forgetStreams("100");
     CHECK(answered(resolve(@"100", JLTidalQualityLossless)) && answered(resolve(@"100", JLTidalQualityHigh)), "forgotten: resolved");
     CHECK(asked() == "LOSSLESS HIGH LOSSLESS HIGH", "forgotten: every quality asked again: %s", asked().c_str());
 }
@@ -207,9 +221,7 @@ static void testPreferredQuality(void) {
     answerWith(@{@"HIGH": direct(@"HIGH")});
     g_preferred = tidal::Quality::High;
     Outcome *o = [Outcome new];
-    [resolver() resolveStreamForTrackID:@"100" completion:^(JLTidalPlaybackInfo *info, NSError *error) {
-        [o record:info error:error];
-    }];
+    streams().resolveStream("100", recorder(o));
     CHECK(answered(o) && asked() == "HIGH", "preferred quality: asked for");
     CHECK(isRemembered(@"100", JLTidalQualityHigh), "preferred quality: remembered as that quality");
     g_preferred = tidal::Quality::HiResLossless;
@@ -313,9 +325,9 @@ static void testDash(void) {
 
 static void testNotStarted(void) {
     answerWith(@{@"LOSSLESS": direct(@"LOSSLESS")});
-    [resolver() seedMetadataForTracks:@[track(@{@"id": @201, @"allowStreaming": @NO}), track(@{@"id": @202, @"streamReady": @NO}),
-                                        track(@{@"id": @203})]];
-    CHECK([resolver() cachedTrackForID:@"203"] != nil, "withdrawn: known");
+    streams().seedTracks(coreTracks(@[track(@{@"id": @201, @"allowStreaming": @NO}), track(@{@"id": @202, @"streamReady": @NO}),
+                                        track(@{@"id": @203})]));
+    CHECK(cachedTrack(@"203") != nil, "withdrawn: known");
     takeLog();
     for (NSString *trackID in @[@"201", @"202"]) {
         Outcome *o = resolve(trackID, JLTidalQualityLossless);
@@ -355,19 +367,21 @@ static void testClearedMeanwhile(void) {
 
 static Outcome *metadata(NSString *trackID) {
     Outcome *o = [Outcome new];
-    [resolver() getMetadataForTrackID:trackID completion:^(JLTidalTrack *t, NSError *error) { [o record:t error:error]; }];
+    streams().fetchTrack(jl::str(trackID), [o](const tidal::Shared<tidal::Track> &t, const std::optional<tidal::Failure> &failure) {
+        [o record:trackFrom(t) error:errorFrom(failure)];
+    });
     return o;
 }
 
 static void testMetadata(void) {
     answerWith(@{@"/v1/tracks/301": @{@"id": @301, @"title": @"Tide", @"artist": @{@"id": @9, @"name": @"Ondra"}},
                  @"/v1/tracks/302": @{@"title": @"No id"}});
-    CHECK([resolver() cachedTrackForID:@"301"] == nil && [resolver() cachedTrackForID:@""] == nil, "metadata: unknown at first");
+    CHECK(cachedTrack(@"301") == nil && cachedTrack(@"") == nil, "metadata: unknown at first");
     Outcome *o = metadata(@"301");
     CHECK(answered(o) && o.error == nil, "metadata: answered");
     CHECK(!o.onMain, "metadata: never through main");
     CHECK_STREQ(((JLTidalTrack *)o.value).title, @"Tide", "metadata: the track");
-    CHECK_STREQ([resolver() cachedTrackForID:@"301"].title, @"Tide", "metadata: known now");
+    CHECK_STREQ(cachedTrack(@"301").title, @"Tide", "metadata: known now");
     CHECK_EQ(metadata(@"301").calls, 1, "metadata: then answered inside the call");
     CHECK(asked() == "/v1/tracks/301", "metadata: asked once");
     checkLog({"getMetadataForTrackID: 301", "getMetadataForTrackID: token valid, fetching from API",
@@ -377,7 +391,7 @@ static void testMetadata(void) {
     // An answer without an id is neither a track nor an error.
     Outcome *none = metadata(@"302");
     CHECK(answered(none) && none.value == nil && none.error == nil, "metadata without an id: nothing");
-    CHECK([resolver() cachedTrackForID:@"302"] == nil, "metadata without an id: not kept");
+    CHECK(cachedTrack(@"302") == nil, "metadata without an id: not kept");
     checkLog({"getMetadataForTrackID: 302", "getMetadataForTrackID: token valid, fetching from API",
               "getMetadataForTrackID: got JSON with 1 keys", "getMetadataForTrackID: parsed track - title=(nil), artist=(nil)"},
              "metadata without an id");
@@ -396,11 +410,11 @@ static void testMetadata(void) {
 
 static void testSeeds(void) {
     answerWith(@{});
-    [resolver() seedMetadataForTracks:@[]];
-    [resolver() seedMetadataForTracks:@[track(@{@"id": @401, @"title": @"A"}), track(@{@"id": @402, @"title": @"B"})]];
-    CHECK_STREQ([resolver() cachedTrackForID:@"402"].title, @"B", "seeds: known at once");
-    [resolver() seedMetadataForTracks:@[track(@{@"id": @401, @"title": @"Other"})]];
-    CHECK_STREQ([resolver() cachedTrackForID:@"401"].title, @"A", "seeds: never over what is there");
+    streams().seedTracks(coreTracks(@[]));
+    streams().seedTracks(coreTracks(@[track(@{@"id": @401, @"title": @"A"}), track(@{@"id": @402, @"title": @"B"})]));
+    CHECK_STREQ(cachedTrack(@"402").title, @"B", "seeds: known at once");
+    streams().seedTracks(coreTracks(@[track(@{@"id": @401, @"title": @"Other"})]));
+    CHECK_STREQ(cachedTrack(@"401").title, @"A", "seeds: never over what is there");
     const Lines lines = takeLog();
     CHECK(lines.size() == 2 && lines[0].starts_with("Seeded metadata cache with 2 track(s), now ") &&
           lines[1].starts_with("Seeded metadata cache with 1 track(s), now "), "seeds: log");
@@ -409,7 +423,18 @@ static void testSeeds(void) {
 
 #pragma mark - Album lists
 
-static JLTidalAlbumTrackStore *albums(void) { return [JLTidalAlbumTrackStore shared]; }
+static const tidal::AlbumTrackStore &albums(void) { return tidal::sharedServices().albumTracks; }
+
+static NSArray<JLTidalTrack *> *cachedAlbum(const char *albumID) {
+    const tidal::TrackList tracks = albums().cachedTracks(albumID);
+    return tracks ? JLTidalTracks(*tracks) : nil;
+}
+
+static NSDictionary<NSString *, NSArray<JLTidalTrack *> *> *waitForAlbums(NSArray<NSString *> *albumIDs, jl::Millis limit) {
+    NSMutableDictionary *found = [NSMutableDictionary dictionary];
+    for (const auto &[albumID, tracks] : albums().waitForAlbums(jl::strs(albumIDs), limit)) found[jl::ns(albumID)] = JLTidalTracks(*tracks);
+    return found;
+}
 
 static NSString *titles(NSArray<JLTidalTrack *> *tracks) {
     return tracks ? [[tracks valueForKey:@"title"] componentsJoinedByString:@" "] : nil;
@@ -418,34 +443,34 @@ static NSString *titles(NSArray<JLTidalTrack *> *tracks) {
 static void testAlbumLists(void) {
     NSDictionary *list = @{@"items": @[@{@"id": @501, @"title": @"One"}, @{@"id": @502, @"title": @"Two"}]};
     answerWith(@{@"/v1/albums/1/tracks": list, @"/v1/albums/3/tracks": @{@"items": @[]}});
-    CHECK([albums() cachedTracksForAlbumID:@"1"] == nil && [albums() cachedTracksForAlbumID:@""] == nil, "album: unknown at first");
+    CHECK(cachedAlbum("1") == nil && cachedAlbum("") == nil, "album: unknown at first");
     // Main waits here, so nothing of the fetch may need it.
-    NSDictionary *found = [albums() waitForAlbumIDs:@[@"1", @"2", @"3", @"", @"1"] timeout:10];
+    NSDictionary *found = waitForAlbums(@[@"1", @"2", @"3", @"", @"1"], jl::Millis(10000));
     CHECK_EQ(found.count, 2u, "album: the lists that arrived");
     CHECK_STREQ(titles(found[@"1"]), @"One Two", "album: in order");
     CHECK(found[@"3"] != nil && [found[@"3"] count] == 0, "album: an empty one is an answer");
     CHECK_EQ([StubURLProtocol requests].count, 3u, "album: asked once each");
-    CHECK_STREQ([resolver() cachedTrackForID:@"502"].title, @"Two", "album: its tracks are known to the reader");
+    CHECK_STREQ(cachedTrack(@"502").title, @"Two", "album: its tracks are known to the reader");
     const Lines lines = takeLog();
     CHECK(std::ranges::count(lines, "Album 2 track list not fetched: Subscription required") == 1, "album: failure in the log");
 
-    CHECK_STREQ(titles([albums() cachedTracksForAlbumID:@"1"]), @"One Two", "album: known now");
-    [albums() prefetchAlbumID:@"1"];
-    [albums() prefetchAlbumID:@""];
-    CHECK_EQ([albums() waitForAlbumIDs:@[@"1"] timeout:10].count, 1u, "album: known, not waited for");
+    CHECK_STREQ(titles(cachedAlbum("1")), @"One Two", "album: known now");
+    albums().prefetch("1");
+    albums().prefetch("");
+    CHECK_EQ(waitForAlbums(@[@"1"], jl::Millis(10000)).count, 1u, "album: known, not waited for");
     CHECK_EQ([StubURLProtocol requests].count, 3u, "album: not asked again");
-    CHECK_EQ([albums() waitForAlbumIDs:@[@"2"] timeout:10].count, 0u, "album: the failed one fails again");
+    CHECK_EQ(waitForAlbums(@[@"2"], jl::Millis(10000)).count, 0u, "album: the failed one fails again");
     CHECK_EQ([StubURLProtocol requests].count, 4u, "album: after being asked again");
 }
 
 static void testAlbumWait(void) {
     [StubURLProtocol resetWithResponder:^StubReply *(NSURLRequest *r, NSInteger i) { return [StubReply hang]; }];
-    [albums() prefetchAlbumID:@"11"];
-    [albums() prefetchAlbumID:@"11"];
-    [albums() setTracks:@[track(@{@"id": @601, @"title": @"Given"})] forAlbumID:@"12"];
-    [albums() setTracks:@[] forAlbumID:@""];
+    albums().prefetch("11");
+    albums().prefetch("11");
+    albums().setTracks("12", coreTracks(@[track(@{@"id": @601, @"title": @"Given"})]));
+    albums().setTracks("", coreTracks(@[]));
     NSDate *start = [NSDate date];
-    NSDictionary *found = [albums() waitForAlbumIDs:@[@"11", @"12", @"13"] timeout:0.3];
+    NSDictionary *found = waitForAlbums(@[@"11", @"12", @"13"], jl::Millis(300));
     const NSTimeInterval waited = -start.timeIntervalSinceNow;
     CHECK(waited >= 0.29, "wait: as long as allowed (%.3f s)", waited);
     CHECK(found.count == 1 && [titles(found[@"12"]) isEqualToString:@"Given"], "wait: what is known");
@@ -456,7 +481,7 @@ static void testAlbumWait(void) {
         [StubURLProtocol releaseHungWithStatus:200 json:@{@"items": @[@{@"id": @602, @"title": @"Late"}]}];
     });
     start = [NSDate date];
-    found = [albums() waitForAlbumIDs:@[@"11", @"13"] timeout:60];
+    found = waitForAlbums(@[@"11", @"13"], jl::Millis(60000));
     // The lists are found at the limit too, so only the time tells who ended the wait.
     CHECK(-start.timeIntervalSinceNow < 30, "wait: over with the last answer");
     CHECK(found.count == 2 && [titles(found[@"11"]) isEqualToString:@"Late"], "wait: joined the running fetches");
@@ -465,19 +490,13 @@ static void testAlbumWait(void) {
 
 #pragma mark - Search
 
-@interface SearchOutcome : Outcome
-@property (atomic) NSUInteger generation;
-@end
-@implementation SearchOutcome
-@end
-
-static SearchOutcome *search(NSString *text, JLTidalSearchKinds kinds, NSUInteger generation) {
-    SearchOutcome *o = [SearchOutcome new];
-    [[JLTidalSearchService shared] searchText:text kinds:kinds limit:50 offset:100 generation:generation
-                                   completion:^(JLTidalSearchResults *results, NSError *error, NSUInteger given) {
-        o.generation = given;
-        [o record:results error:error];
-    }];
+static Outcome *search(const char *words, tidal::SearchKinds kinds) {
+    Outcome *o = [Outcome new];
+    tidal::sharedServices().search->search(
+        {.text = words, .kinds = kinds, .limit = 50, .offset = 100},
+        [o](const tidal::Shared<tidal::SearchResults> &results, const std::optional<tidal::Failure> &failure) {
+            [o record:results ? [[JLTidalSearchResults alloc] initWithCore:*results] : nil error:errorFrom(failure)];
+        });
     CHECK_EQ(o.calls, 0, "search: never answered inside the call");
     CHECK(answered(o), "search: answered");
     CHECK(o.onMain, "search: on main");
@@ -486,9 +505,8 @@ static SearchOutcome *search(NSString *text, JLTidalSearchKinds kinds, NSUIntege
 
 static void testSearch(void) {
     answerWith(@{@"/v1/search": @{@"tracks": @{@"items": @[@{@"id": @801, @"title": @"Blue"}], @"totalNumberOfItems": @40}}});
-    SearchOutcome *found = search(@"blue train", JLTidalSearchKindTracks, 42);
+    Outcome *found = search("blue train", tidal::SearchTracks);
     JLTidalSearchResults *results = found.value;
-    CHECK_EQ(found.generation, 42u, "search: the caller's generation");
     CHECK(found.error == nil && results.tracks.count == 1 && results.totalTracks == 40, "search: results");
     CHECK_STREQ(results.tracks.firstObject.title, @"Blue", "search: the track");
     CHECK_EQ(results.requestedKinds, JLTidalSearchKindTracks, "search: kinds");
@@ -500,15 +518,13 @@ static void testSearch(void) {
     CHECK_STREQ(queryValue(url, @"offset"), @"100", "search: offset");
 
     answerWith(@{});
-    SearchOutcome *refused = search(@"q", JLTidalSearchKindTracks, 43);
-    CHECK_EQ(refused.generation, 43u, "search refused: generation");
+    Outcome *refused = search("q", tidal::SearchTracks);
     CHECK(refused.value == nil && refused.error.code == JLTidalErrorSubscriptionRequired, "search refused: error");
     CHECK_STREQ(refused.error.localizedDescription, @"Subscription required", "search refused: text");
 
     g_signedIn = false;
-    SearchOutcome *signedOut = search(@"q", JLTidalSearchKindTracks, 44);
+    Outcome *signedOut = search("q", tidal::SearchTracks);
     g_signedIn = true;
-    CHECK_EQ(signedOut.generation, 44u, "search signed out: generation");
     CHECK(signedOut.value == nil && signedOut.error.code == JLTidalErrorNotAuthenticated, "search signed out: error");
     CHECK_EQ([StubURLProtocol requests].count, 1u, "search signed out: nothing asked");
 }
@@ -518,12 +534,12 @@ static void testSearch(void) {
 static void testShutdown(void) {
     answerWith(@{@"LOSSLESS": direct(@"LOSSLESS")});
     CHECK(answered(resolve(@"100", JLTidalQualityLossless)), "shutdown: resolved before");
-    [resolver() seedMetadataForTracks:@[track(@{@"id": @701})]];
-    CHECK([resolver() cachedTrackForID:@"701"] != nil, "shutdown: known before");
+    streams().seedTracks(coreTracks(@[track(@{@"id": @701})]));
+    CHECK(cachedTrack(@"701") != nil, "shutdown: known before");
     takeLog();
     tidal::sharedServices().streams.shutdown();
     checkLog({"StreamResolver shutdown"}, "shutdown");
-    CHECK([resolver() cachedTrackForID:@"701"] == nil, "shutdown: no track kept");
+    CHECK(cachedTrack(@"701") == nil, "shutdown: no track kept");
     CHECK(!isRemembered(@"100", JLTidalQualityLossless), "shutdown: no stream kept");
 }
 

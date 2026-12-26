@@ -121,6 +121,9 @@ public:
 
     // The stored presets, or the default ones (ConfigDefaults.h).
     std::vector<Preset> load();
+    // The same without setting a damaged document aside, so it never writes: for a page over a draft, where a look must
+    // not count as a change. The save still sets it aside.
+    std::vector<Preset> read() const;
     // The index belongs to the stored list's "active_index" field and nowhere else.
     std::int64_t loadActiveIndex() const;
     // A failed read or a failed copy of a damaged document stops the save, since that is then the only one there is. False

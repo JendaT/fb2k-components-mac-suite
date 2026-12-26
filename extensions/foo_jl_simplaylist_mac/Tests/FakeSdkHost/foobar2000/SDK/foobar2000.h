@@ -613,6 +613,15 @@ struct playlist_manager {
         out = at(i).items[item];
         return true;
     }
+    metadb_handle_ptr playlist_get_item_handle(t_size i, t_size item) {
+        metadb_handle_ptr out;
+        playlist_get_item_handle(out, i, item);
+        return out;
+    }
+    bool playlist_get_focus_item_handle(metadb_handle_ptr &out, t_size i) {
+        const t_size item = playlist_get_focus_item(i);
+        return item != SIZE_MAX && playlist_get_item_handle(out, i, item);
+    }
     bool playlist_find_item(t_size i, const metadb_handle_ptr &track, t_size &out) {
         in("playlist_find_item");
         const auto &items = at(i).items;

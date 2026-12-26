@@ -4,12 +4,14 @@
 //
 //  Volume control: a dB slider with a mute button or, for an output with
 //  foobar2000's custom volume (a UPnP renderer, for one), "-", the device's
-//  value and "+" in the same width. See core/playback_controls/StepVolume.h.
+//  value and "+" in the same width, with a mute button before them if there
+//  is room. See core/playback_controls/StepVolume.h.
 //
 
 #pragma once
 
 #import <Cocoa/Cocoa.h>
+#include "playback_controls/VolumeMemory.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -25,6 +27,12 @@ typedef NS_ENUM(NSInteger, VolumeSliderOrientation) {
 - (void)volumeSliderView:(VolumeSliderView *)view didChangeVolume:(float)volumeDB;
 // direction is +1 for "+", -1 for "-": one unit of the device's volume.
 - (void)volumeSliderView:(VolumeSliderView *)view didStepVolume:(int)direction;
+// The mouse wheel or two fingers over the control: +1 louder, -1 quieter.
+- (void)volumeSliderView:(VolumeSliderView *)view didTurnWheel:(int)direction;
+// Without it, YES
+- (BOOL)volumeSliderViewTakesWheel:(VolumeSliderView *)view;
+// The mute button beside the steps
+- (void)volumeSliderViewDidToggleDeviceMute:(VolumeSliderView *)view;
 @end
 
 @interface VolumeSliderView : NSView
@@ -41,11 +49,19 @@ typedef NS_ENUM(NSInteger, VolumeSliderOrientation) {
 // Set volume (updates slider position) and shows the slider
 - (void)setVolumeDB:(float)volumeDB;
 
-// Shows "-" value "+" in place of the slider and the mute button
-- (void)setStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp;
+// For a view that stands in for this one. NO: the event is for the host.
+- (BOOL)takeWheel:(NSEvent *)event;
 
-// Initialize with orientation
-- (instancetype)initWithOrientation:(VolumeSliderOrientation)orientation;
+// Shows "-" value "+" in place of the slider. deviceMuted is a BOOL, or nil if the device can't tell.
+- (void)setStepVolume:(int)value canStepDown:(BOOL)canStepDown canStepUp:(BOOL)canStepUp
+          deviceMuted:(nullable NSNumber *)deviceMuted;
+
+// The memory has to outlive the view
+- (instancetype)initWithOrientation:(VolumeSliderOrientation)orientation
+                             memory:(jl::playback_controls::VolumeMemory &)memory NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithFrame:(NSRect)frameRect NS_UNAVAILABLE;
+- (nullable instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
+- (instancetype)init NS_UNAVAILABLE;
 
 @end
 

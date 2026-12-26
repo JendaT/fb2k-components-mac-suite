@@ -7,150 +7,83 @@
 
 #include <foobar2000/SDK/foobar2000.h>
 #import "PlaybackControlsController.h"
-#import "PlaybackControlsDisplay.h"
-#import "PlaybackControlsView.h"
-#import "PlaybackControlsStackedView.h"
+#import "PlaybackControlsCustomizePanel.h"
+#import "PlaybackControlsDialogs.h"
+#import "PlaybackControlsPanelView.h"
+#include "../Integration/PreferencesPage.h"
 #include "Bridge.h"
-#include "playback_controls/ControlsPanel.h"
+#include "playback_controls/ControlsPreferences.h"
 #include "playback_controls/fb2k/ControlsHost.h"
 #include "playback_controls/fb2k/SdkPlayer.h"
 
 namespace controls = jl::playback_controls;
 
-// The classic view already implements the display methods; this says so
-// without touching its header.
-@interface PlaybackControlsView (PlaybackControlsDisplay) <PlaybackControlsDisplay>
-@end
-
-@implementation PlaybackControlsView (PlaybackControlsDisplay)
-@end
-
-NSNotificationName const PlaybackControlsStateDidChangeNotification = @"PlaybackControlsStateDidChangeNotification";
-
-namespace {
-
-struct ViewDisplay final : controls::ControlsDisplay {
-    __weak NSView<PlaybackControlsDisplay> *view;
-    __weak PlaybackControlsView *classic;
-
-    void showPlayback(const controls::ControlsState &state) override {
-        [view updatePlayPauseState:state.playing isPaused:state.paused];
-    }
-    void showTrack(const controls::ControlsState &state) override {
-        [view updateTrackInfoWithTopRow:jl::ns(state.topRow) bottomRow:jl::ns(state.bottomRow)];
-    }
-    void showVolume(const controls::VolumeDisplay &volume) override {
-        if (volume.stepped) {
-            [view updateStepVolume:volume.value canStepDown:volume.canStepDown canStepUp:volume.canStepUp];
-        } else {
-            [view updateVolume:volume.db];
-        }
-    }
-    void showEditing(bool editing) override {
-        if (editing) {
-            [classic enterEditingMode];
-        } else {
-            [classic exitEditingMode];
-        }
-    }
-};
-
-}  // namespace
-
-@interface PlaybackControlsController () <PlaybackControlsViewDelegate>
-@end
-
 @implementation PlaybackControlsController {
-    ViewDisplay _display;
-    std::unique_ptr<controls::ControlsPanel> _panel;  // after _display, which it uses
+    PlaybackControlsPanelDisplay _display;
+    std::unique_ptr<controls::PanelModel> _model;  // after _display, which it uses
 }
 
 - (instancetype)initWithParameters:(nullable NSDictionary<NSString*, NSString*>*)params {
     self = [super initWithNibName:nil bundle:nil];
     if (self) {
-        _panel = std::make_unique<controls::ControlsPanel>(jl::hostParameters(params), controls::services().settings,
-                                                           controls::services().log, std::make_unique<controls::SdkPlayer>(),
-                                                           controls::playerUpdates(), _display);
+        _model = std::make_unique<controls::PanelModel>(jl::hostParameters(params), controls::panelShared(), std::make_unique<controls::SdkPlayer>(), _display);
     }
     return self;
 }
 
+- (void)dealloc {
+    [_display.view clearModel];  // the host may keep the view longer
+}
+
 - (void)loadView {
-    _panel->open();
-    NSView<PlaybackControlsDisplay> *view = nil;
-    if (_panel->layout() == controls::Layout::Stacked) {
-        view = [[PlaybackControlsStackedView alloc] init];
-    } else {
-        PlaybackControlsView *classic = [[PlaybackControlsView alloc] initWithOrder:_panel->order()];
-        _display.classic = classic;
-        view = classic;
-    }
-    view.delegate = self;
+    PlaybackControlsPanelView *view = [[PlaybackControlsPanelView alloc] initWithModel:*_model memory:controls::volumeMemory()];
+    __weak PlaybackControlsController *weakSelf = self;
+    view.onMenuCommand = ^(int command) { [weakSelf chooseMenuCommand:command]; };
     _display.view = view;
     self.view = view;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    _panel->shown();
+    _model->refresh();
 }
 
 - (void)viewWillAppear {
     [super viewWillAppear];
-    _panel->shown();
+    _model->shown();
 }
 
 - (void)viewDidDisappear {
     [super viewDidDisappear];
-    _panel->hidden();
+    [_display.view endEditing];
+    _model->hidden();
 }
 
-#pragma mark - PlaybackControlsViewDelegate
+#pragma mark - Context menu
 
-- (void)controlsViewDidTapPlayPause:(NSView *)view {
-    _panel->player().playOrPause();
+- (void)chooseMenuCommand:(int)command {
+    switch (command) {
+        case controls::MenuCustomize: [self playbackControlsCustomize:nil]; break;
+        case controls::MenuSaveAsNew: [self saveAsNew]; break;
+        case controls::MenuSeparate: PlaybackControlsOfferLine(*controls::services().prompts, _model->separateLine()); break;
+        case controls::MenuSettings: ui_control::get()->show_preferences(kPlaybackControlsPreferencesPage); break;
+    }
 }
 
-- (void)controlsViewDidTapStop:(NSView *)view {
-    _panel->player().stop();
+- (void)playbackControlsCustomize:(id)sender {
+    if (_display.view) [PlaybackControlsCustomizePanel customize:_display.view model:*_model];
 }
 
-- (void)controlsViewDidTapPrevious:(NSView *)view {
-    _panel->player().previous();
-}
-
-- (void)controlsViewDidTapNext:(NSView *)view {
-    _panel->player().next();
-}
-
-- (void)controlsView:(NSView *)view didChangeVolume:(float)volume {
-    _panel->setVolume(volume);
-}
-
-- (void)controlsView:(NSView *)view didStepVolume:(int)direction {
-    _panel->stepVolume(direction);
-}
-
-- (void)controlsViewDidTapTrackInfo:(NSView *)view {
-    _panel->player().showPlayingTrack();
-}
-
-- (void)controlsViewDidRequestEditMode:(NSView *)view {
-    _panel->toggleEditing();
-}
-
-- (void)controlsViewDidChangeButtonOrder:(NSView *)view {
-    _panel->saveOrder();
-}
-
-- (void)controlsViewDidRequestContextMenu:(NSView *)view atPoint:(NSPoint)point {
+- (void)saveAsNew {
     __weak PlaybackControlsController *weakSelf = self;
-    NSMenu *menu = jl::menu(_panel->menu(), [weakSelf](int command) {
+    PlaybackControlsAskName(self.view.window, @"Save the arrangement as", @"This panel uses the new one from then on.", @"Save",
+                            jl::ns(_model->nameForNew()), ^(NSString *name) {
         PlaybackControlsController *controller = weakSelf;
-        if (controller) controller->_panel->choose(command);
+        if (!controller) return;
+        if (const jl::Status saved = controller->_model->saveAsNew(jl::str(name)); !saved) {
+            controls::services().prompts->ask(controls::failedPrompt("The arrangement wasn't saved", saved.error()), {});
+        }
     });
-    menu.title = @"Playback Controls";
-    [menu popUpMenuPositioningItem:nil atLocation:point inView:view];
 }
 
 @end

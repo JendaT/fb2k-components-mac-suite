@@ -83,6 +83,19 @@ BrowseMode rootMode(PanelMode mode) {
     return mode == PanelMode::Library ? BrowseMode::LibraryList : BrowseMode::SearchResults;
 }
 
+// MARK: Rows and the search field
+
+std::vector<std::int64_t> contextMenuRows(std::int64_t clickedRow, std::span<const std::int64_t> selection) {
+    if (clickedRow >= 0 && std::ranges::find(selection, clickedRow) == selection.end()) return {clickedRow};
+    return {selection.begin(), selection.end()};
+}
+
+std::int64_t contextMenuRow(std::int64_t clickedRow, std::int64_t selectedRow) {
+    return clickedRow >= 0 ? clickedRow : selectedRow;
+}
+
+bool searchesAtEndOfEditing(bool isEnter, bool isSearchWaiting) { return isEnter || isSearchWaiting; }
+
 // MARK: Pagination
 
 bool shouldLoadMore(const ScrollState &state) {
@@ -97,14 +110,6 @@ std::int64_t offsetAfterSearchPage(std::int64_t requestOffset, std::int64_t retu
 
 bool hasMorePages(std::int64_t returnedCount, std::int64_t pageSize) {
     return returnedCount >= pageSize;
-}
-
-// MARK: Navigation
-
-bool backReturnsToArtistAlbums(BrowseMode mode, bool hasArtist) {
-    // Both of these are reached *from* an artist's album list, so back belongs
-    // there. Playlist tracks and library drill-downs have no artist level.
-    return hasArtist && (mode == BrowseMode::ArtistTopTracks || mode == BrowseMode::AlbumTracks);
 }
 
 // MARK: Quality badge

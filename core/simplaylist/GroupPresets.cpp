@@ -45,6 +45,10 @@ const Json::Array *presetEntries(const Json &root) {
     return entries ? entries->asArray() : nullptr;
 }
 
+std::vector<Preset> orDefault(std::vector<Preset> presets) {
+    return !presets.empty() ? std::move(presets) : parse(simplaylist_config::getDefaultGroupPresetsJSON());
+}
+
 }  // namespace
 
 Display displayFromText(std::string_view text) {
@@ -205,16 +209,18 @@ bool Store::copyAsideIfDamaged(const std::string &stored) {
 
 std::vector<Preset> Store::load() {
     std::string stored;
-    if (m_io.read(simplaylist_config::kGroupPresets, stored) == ConfigRead::Value) {
-        // Once a launch: this runs at every settings load. A save checks again.
-        if (!m_checked) {
-            m_checked = true;
-            copyAsideIfDamaged(stored);
-        }
-        std::vector<Preset> presets = parse(stored);
-        if (!presets.empty()) return presets;
+    if (m_io.read(simplaylist_config::kGroupPresets, stored) != ConfigRead::Value) return orDefault({});
+    // Once a launch: this runs at every settings load. A save checks again.
+    if (!m_checked) {
+        m_checked = true;
+        copyAsideIfDamaged(stored);
     }
-    return parse(simplaylist_config::getDefaultGroupPresetsJSON());
+    return orDefault(parse(stored));
+}
+
+std::vector<Preset> Store::read() const {
+    std::string stored;
+    return orDefault(m_io.read(simplaylist_config::kGroupPresets, stored) == ConfigRead::Value ? parse(stored) : std::vector<Preset>());
 }
 
 std::int64_t Store::loadActiveIndex() const {

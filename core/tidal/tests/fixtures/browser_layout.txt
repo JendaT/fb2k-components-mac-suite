@@ -1,0 +1,31 @@
+# Where the parts of the Mac's browser panel are. See Tests/BrowserTests.mm of the Mac
+# component. Recorded, never edited.
+== layout
+  400.0 x 300.0
+    panelModeControl x 8.0 y 272.0 h 20.0
+    loadingSpinner x 376.0 y 274.0 h 16.0 w 16.0
+    searchField x 8.0 y 242.0 h 24.0 w 384.0
+    searchTypeControl x 8.0 y 216.0 h 20.0
+    librarySectionControl x 8.0 y 246.0 h 20.0
+    syncPushButton to 392.0 y 246.0 h 20.0
+    navigationBar x 8.0 y 192.0 h 20.0 w 384.0
+    backButton x 8.0 y 191.0 h 22.0 w 18.0
+    scrollView x 8.0 y 24.0 h 164.0 w 384.0
+    statusLabel x 6.0 y 4.0 h 16.0 w 388.0
+    between Pull and Push 4.0, back and trail 6.0
+  250.0 x 500.0
+    panelModeControl x 8.0 y 472.0 h 20.0
+    loadingSpinner x 226.0 y 474.0 h 16.0 w 16.0
+    searchField x 8.0 y 442.0 h 24.0 w 234.0
+    searchTypeControl x 8.0 y 416.0 h 20.0
+    librarySectionControl x 8.0 y 446.0 h 20.0
+    syncPushButton to 242.0 y 446.0 h 20.0
+    navigationBar x 8.0 y 392.0 h 20.0 w 234.0
+    backButton x 8.0 y 391.0 h 22.0 w 18.0
+    scrollView x 8.0 y 24.0 h 364.0 w 234.0
+    statusLabel x 6.0 y 4.0 h 16.0 w 238.0
+    between Pull and Push 4.0, back and trail 6.0
+  rows 44.0, between 4.0 x 2.0
+  trail spacing 4.0
+  picture x 32.0 w 36.0 middle 22.0 h 36.0 round 4.0
+  text x 4.0 w 92.0 middle 22.0

@@ -96,10 +96,8 @@ static void testPathChecks() {
               checkDirectory("rules") == PathCheck::NotAbsolute,
           "missing, empty, relative");
 
-    CHECK(checkCliPath(script) == PathCheck::Ok, "a .ts CLI only needs to be readable");
-    CHECK(checkCliPath(plain) == PathCheck::NotExecutable, "any other CLI must be executable");
-    CHECK(checkCliPath(exec) == PathCheck::Ok, "an executable CLI");
-    CHECK(checkCliPath(dir + "/missing.ts") == PathCheck::Missing, "a missing .ts");
+    CHECK(checkReadableFile(script) == PathCheck::Ok, "a .ts CLI only needs to be readable");
+    CHECK(checkReadableFile(dir + "/missing.ts") == PathCheck::Missing, "a missing .ts");
 }
 
 static void testFindBun() {

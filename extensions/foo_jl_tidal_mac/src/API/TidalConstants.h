@@ -23,11 +23,6 @@ typedef NS_ENUM(NSInteger, JLTidalClientKind) {
     JLTidalClientKindPKCE = (NSInteger)jl::tidal::ClientKind::Pkce,
 };
 
-/// Log name of a client kind ("TIDAL session: browser (PKCE)").
-static inline NSString * JLTidalClientKindLogName(JLTidalClientKind kind) {
-    return jl::ns(jl::tidal::clientLogName(static_cast<jl::tidal::ClientKind>(kind)));
-}
-
 #pragma mark - Protocol Constants
 
 // Metadata field names
@@ -77,17 +72,5 @@ static const JLTidalQuality kTidalQualityFallbackOrder[] = {
     JLTidalQualityLow
 };
 static const NSInteger kTidalQualityFallbackCount = 5;
-
-#pragma mark - Timing Constants
-
-static const NSTimeInterval kTidalDeviceCodePollInterval = jl::tidal::kDeviceCodePollInterval;
-
-static const NSTimeInterval kTidalTokenRefreshBuffer = jl::tidal::kTokenRefreshBuffer;
-
-#pragma mark - Keychain Configuration
-
-static NSString * const kTidalKeychainService = jl::ns(jl::tidal::kKeychainService);
-static NSString * const kTidalKeychainAccessTokenKey = jl::ns(jl::tidal::kKeychainAccessTokenKey);
-static NSString * const kTidalKeychainRefreshTokenKey = jl::ns(jl::tidal::kKeychainRefreshTokenKey);
 
 NS_ASSUME_NONNULL_END

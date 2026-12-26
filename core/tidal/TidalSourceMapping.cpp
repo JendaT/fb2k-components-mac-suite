@@ -5,7 +5,9 @@
 #include "tidal/TidalSourceMapping.h"
 
 #include "common/Text.h"
+#include "common/Url.h"
 #include "tidal/BrowserLogic.h"
+#include "tidal/CharacterSets.h"
 #include "tidal/ReleaseDate.h"
 #include "tidal/TextRules.h"
 #include "tidal/URLUtils.h"
@@ -38,14 +40,27 @@ static bool isShownHiRes(const OptionalText &audioQuality, const MediaTags &medi
     return shown == "HI_RES_LOSSLESS" || shown == "HI_RES";
 }
 
+static std::string imageUrl(std::string path, int size) {
+    std::ranges::replace(path, '-', '/');
+    const std::string side = std::to_string(size);
+    return "https://resources.tidal.com/images/" + path + "/" + side + "x" + side + ".jpg";
+}
+
 std::string artworkUrl(const OptionalText &imageId) {
     if (!imageId || imageId->empty() ||
         imageId->find_first_not_of("0123456789abcdefABCDEF-") != std::string::npos) {
         return {};
     }
-    std::string path = *imageId;
-    std::ranges::replace(path, '-', '/');
-    return "https://resources.tidal.com/images/" + path + "/320x320.jpg";
+    return imageUrl(*imageId, 320);
+}
+
+std::string coverUrl(std::string_view coverId, int size) {
+    if (coverId.empty()) return {};
+    for (std::size_t at = 0; at < coverId.size();) {
+        const char32_t c = readCharacter(coverId, at);
+        if (c != U'-' && !isAlphanumeric(c)) return {};
+    }
+    return url::cleanLikeNSURL(imageUrl(std::string(coverId), size)).value_or("");
 }
 
 std::string qualityBadge(const OptionalText &audioQuality, const MediaTags &mediaTags) {

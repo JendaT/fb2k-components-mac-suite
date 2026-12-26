@@ -7,79 +7,18 @@
 //  one SimPlaylist's and Waveform Seekbar's pages use): rounded cards 302 pt
 //  wide in 1 to 3 columns, as many as the pane's width allows, each setting's
 //  name above its field; semantic colours only (dark mode), no glass in form
-//  content. The cards come from UI/IntakePrefsCards.h; UI/IntakePrefsPage.h
-//  places them, switches the columns and re-measures them when a text
-//  changes; Core/IntakePrefsLayout.h says where each card goes.
+//  content.
 //
-//  Cards (1-8, the order of Core/IntakePrefsLayout.h's Card):
-//   1. Command-line tool: "Use the bundled CLI" (use_bundled_cli, default
-//      off; the CLI's version and whether it runs under it), the
-//      Requirements section (doc 04 "Card 1 Requirements section": `doctor`
-//      through serviceDoctor while a CLI is in use and lists it, when the
-//      page appears, when the CLI in use changes, and on Check Again; the
-//      line and the missing programs, UI/IntakePrefsSetup.h), then, behind
-//      the disclosure "Use another CLI (advanced)" (open at first when one
-//      of its fields is filled), CLI path (a .ts path runs through bun) and
-//      bun path (empty: auto-detected, the result as the placeholder), each
-//      a heading with Browse… at its right, the field, the path check line.
-//   2. Rules: the rules folder (empty: the CLI's own configuration), same
-//      shape. The path checks stat files, so they run on a private
-//      background queue and never on the main thread. Under it the setup
-//      section (doc 04 "Card 2 states", rulesCardState): from the loader's
-//      status, the saved settings, setupFlowBusy() and two lstats on the
-//      saved rules_dir made on the same queue (<rules_dir>/income.yaml while
-//      no CLI is chosen; genre-map.yaml and label-map.yaml), run again on
-//      every status change and after every settings change. Set Up… saves
-//      the fields first, then opens the setup sheet (setupFlowOpen, Full,
-//      the state's folder); Build Maps… opens it in MapsOnly; Show in
-//      Finder reveals the state's path. When the flow changed the settings
-//      (its notification object), the page reads its fields again, at once
-//      or when it is shown next (IntakePrefsSettingsWatch).
-//   3. Status: state, CLI version, roots ("Releases") and last error from
-//      the loader (statusDisplay), refreshed on
-//      IntakeStatusDidChangeNotification while the page is visible (no
-//      timer); Test CLI (`version --json`, built and run on a background
-//      queue) and Reload now (serviceReload; "Reload finished." when the load
-//      serving the click has ended, not on the first status change).
-//   4. Watched folders: one absolute path per line; problem lines are
-//      highlighted in place and listed under the field (lexical checks
-//      only, no filesystem access: these folders are usually on a share).
-//   5. Share links (B11): local symlinks to the music share (the plorg
-//      shadow link), one absolute path per line. Every line gets a flag
-//      under the field, after the hint: where the link points
-//      ("→ <target> (share <name>)" / "(not on a share)") or why it is not
-//      used ("not a symlink", "missing", "on a network volume: ignored",
-//      ...), with the unused lines highlighted. The links are read on the
-//      check queue with the same rules as the loader (readShareLink: the
-//      mount table first, lstat/readlink only on local paths, never inside a
-//      network mount; summarizeShareLink), when the page loads or appears
-//      and after every edit.
-//   6. Row colours (B10): one NSColorWell per tint_* key (New, Needs
-//      review, Proposed, Approved / placing, Placed, Rejected), a "No tint"
-//      checkbox beside each (stores 0) and Reset colours (removes the six
-//      keys, so the defaults apply). A well's colour is converted to sRGB
-//      (a colour that cannot be converted keeps the stored value) and packed
-//      to 0xRRGGBBAA (IntakeTint packRgba); while a well is active the shared
-//      colour panel shows its opacity slider (IntakePrefsColorWell). Changes
-//      while the panel is dragged are written 0.25 s after the last one, so
-//      the rows are rebuilt once, not per mouse move.
-//   7. Behaviour. Confirmations (B6, B10): "Ask before Delete local copy"
-//      (confirm_gc) and "Ask before Reject" (confirm_reject), both default
-//      on, with the note that Execute always asks. The menu titles' ellipsis
-//      follows them at the next menu (serviceActionInfo), no restart.
-//      Logging: the log level.
-//   8. Income folders, the wide card under the columns: "Scan income folders
-//      automatically" (auto_scan, B12, default on; applied at once,
-//      IntakeAutoScanDriver), then the folders, read-only (incomeDisplay):
-//      `intake income` when the CLI offers it (a failed call is named, never
-//      shown as an empty list), otherwise the folders holding the loaded
-//      roots; the note under them wraps, so a long CLI error stays inside.
+//  What stands on the page is core/intake/IntakePrefsRows.h, what its
+//  controls do core/intake/IntakePrefsModel.h. Here the controls are made
+//  from the rows (UI/IntakePrefsCards.h), and PageControls shows what the
+//  model says. UI/IntakePrefsPage.h places the cards, switches the columns
+//  and measures them again when a text changes.
 //
-//  Applying changes: a text field is written to configStore when editing
-//  ends (Return, Tab, focus loss, and when the page goes away), the popup
-//  and the checkboxes at once, a colour well 0.25 s after its last change
-//  (or when the page goes away); then IntakeSettingsDidChangeNotification
-//  is posted and IntakeService applies it without a restart.
+//  While a colour well is active the shared colour panel shows its opacity
+//  slider (IntakePrefsColorWell). The settings, the loader's status and the
+//  setup sheet come through PrefsPageServices, so the page runs without
+//  foobar2000 in Tests/IntakePreferencesControllerTests.mm.
 //
 //  Keyboard: the key view order runs through every control by card, 1 to 8
 //  (Tab in the watched folders and share links fields moves on instead of
@@ -116,10 +55,7 @@
 //  width they are measured at is the width they are drawn at, so no line is
 //  cut off. A hint is a sentence, often with paths in it: cut in the middle
 //  it loses its point, so only the fields and table cells that hold a bare
-//  path truncate in the middle. The bun hint's fixed path list keeps each
-//  path on one line (IntakePrefsUnbrokenPaths; its tooltip and the field's
-//  accessibility help are the plain text). The Test CLI result is hidden
-//  while it is empty.
+//  path truncate in the middle.
 //
 
 #import "IntakePreferencesController.h"
@@ -127,45 +63,26 @@
 #import "IntakePrefsPage.h"
 #import "IntakePrefsSetup.h"
 
-#include "intake/fb2k/IntakeConfig.h"
-#include "../Integration/IntakeMounts.h"
-#include "../Integration/IntakeService.h"
-#include "../Integration/IntakeSetupFlow.h"
-
-#include "intake/IntakeCommandArgs.h"
-#include "../Core/IntakeEnvironment.h"
-#include "../Core/IntakeLinkReader.h"
-#include "intake/IntakeLoadPolicy.h"
-#include "intake/IntakeMountAliases.h"
-#include "intake/IntakeLog.h"
-#include "../Core/IntakePathChecks.h"
-#include "intake/IntakeSettingsParse.h"
-#include "intake/IntakeSetupModel.h"
-#include "intake/IntakeSetupState.h"
-#include "intake/IntakeTint.h"
-#include "intake/IntakeWatchSet.h"
+#include "Bridge.h"
 
 #import "../../../../shared/PreferencesCommon.h"
 #include "../Integration/ComponentInfo.h"
 
-#include <sys/stat.h>
-
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <map>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace intake;
+using namespace intake::prefs_layout;
+using jl::ns;
+using Kind = PrefsItem::Kind;
 
 namespace {
-
-constexpr size_t kMaxListedProblems = 6;
-constexpr CGFloat kPathListHeight = 78;    // the watched folders and share links boxes
-constexpr CGFloat kIncomeTableHeight = 112;
-constexpr CGFloat kFieldGap = 4;           // under a field, a box or a pop-up, above its hint
-constexpr CGFloat kButtonsGap = 4;         // more above a row of buttons
-// A colour well's change is written this long after the last one.
-constexpr NSTimeInterval kTintWriteDelay = 0.25;
 
 // A stored tint (0xRRGGBBAA, sRGB) as a colour for a well.
 NSColor *ColourForTint(IntakeRgba rgba) {
@@ -173,160 +90,13 @@ NSColor *ColourForTint(IntakeRgba rgba) {
     return [NSColor colorWithSRGBRed:u.red green:u.green blue:u.blue alpha:u.alpha];
 }
 
-NSString *NSStr(const std::string &s) {
-    NSString *out = [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding];
-    return out ?: @"";
+// Nothing for a text that has no UTF-8 form.
+std::string Typed(NSString *s) {
+    return jl::strictStr(s).value_or(std::string());
 }
 
-std::string StdStr(NSString *s) {
-    const char *c = s.UTF8String;
-    return c ? std::string(c) : std::string();
-}
-
-NSString *Trimmed(NSString *s) {
-    return [s stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-}
-
-// A hint's colour when it says nothing is wrong (the card design's hint).
-NSColor *HintColor() {
-    return [NSColor secondaryLabelColor];
-}
-
-NSColor *ToneColor(StatusTone tone) {
-    switch (tone) {
-        case StatusTone::Good: return [NSColor systemGreenColor];
-        case StatusTone::Warning: return [NSColor systemOrangeColor];
-        case StatusTone::Error: return [NSColor systemRedColor];
-        case StatusTone::Neutral: break;
-    }
-    return [NSColor secondaryLabelColor];
-}
-
-// The results of the path checks (background queue).
-struct PathHints {
-    PathCheck cli = PathCheck::Empty;
-    bool script = false;
-    PathCheck bun = PathCheck::Empty;
-    std::string autoBun;  // findBun over the default directories; "" when none
-    PathCheck rules = PathCheck::Empty;
-    bool bundled = false;  // the component's own CLI is there
-};
-
-// The lstats card 2's setup section needs (background queue), on the saved
-// rules_dir: income.yaml while no CLI is chosen, and both maps. Any entry
-// counts, a symlink too.
-struct SetupProbes {
-    std::string rulesDir;  // what they were made for
-    bool bundledPresent = true;
-    FileProbe rulesFound = FileProbe::Unknown;
-    MapsPresence maps;
-};
-
-bool EntryExists(const std::string &path) {
-    struct stat st;
-    return lstat(path.c_str(), &st) == 0;
-}
-
-SetupProbes ComputeSetupProbes(const std::string &rulesDir, bool cliChosen, const std::string &bundledCli) {
-    SetupProbes p;
-    p.rulesDir = rulesDir;
-    p.bundledPresent = isReadableFile(bundledCli);
-    if (rulesDir.empty()) return p;
-    if (!cliChosen) p.rulesFound = EntryExists(rulesDir + "/income.yaml") ? FileProbe::Present : FileProbe::Missing;
-    p.maps.genre = EntryExists(rulesDir + "/genre-map.yaml");
-    p.maps.label = EntryExists(rulesDir + "/label-map.yaml");
-    p.maps.known = true;
-    return p;
-}
-
-PathHints ComputePathHints(const std::string &cli, const std::string &bun, const std::string &rules,
-                           const std::string &bundledCli, const std::vector<std::string> &environment) {
-    PathHints h;
-    h.bundled = isReadableFile(bundledCli);
-    h.script = isScriptCliPath(cli);
-    h.cli = cli.empty() ? PathCheck::Empty : checkCliPath(cli);
-    h.bun = bun.empty() ? PathCheck::Empty : checkExecutable(bun);
-    h.autoBun = findBun(defaultBunSearchDirs(environment), cliFilesOnDisk());
-    h.rules = rules.empty() ? PathCheck::Empty : checkDirectory(rules);
-    return h;
-}
-
-// Line ranges of `text`, split exactly like parseFolderLines ("\r\n", "\n"
-// and a lone "\r" each end a line), so FolderLine::line indexes them.
-NSArray<NSValue *> *LineRanges(NSString *text) {
-    NSMutableArray<NSValue *> *out = [NSMutableArray array];
-    const NSUInteger length = text.length;
-    NSUInteger start = 0;
-    NSUInteger i = 0;
-    while (i < length) {
-        const unichar c = [text characterAtIndex:i];
-        if (c == '\n' || c == '\r') {
-            [out addObject:[NSValue valueWithRange:NSMakeRange(start, i - start)]];
-            if (c == '\r' && i + 1 < length && [text characterAtIndex:i + 1] == '\n') i++;
-            i++;
-            start = i;
-        } else {
-            i++;
-        }
-    }
-    [out addObject:[NSValue valueWithRange:NSMakeRange(start, length - start)]];
-    return out;
-}
-
-// B11: the line under the share links field before the flags. A flag can
-// only say what the link is: whether foobar2000's items spell it the same
-// way, letter case included, is not checked here, hence the second sentence.
-NSString *const kShareLinksHint = @"Symlinks to the music share, one per line. Spell each link as foobar2000's items "
-                                  @"do, letter case included. Their rows match the share's releases while the link "
-                                  @"points at a mounted share.";
-
-// One share links line and its flag (B11).
-struct ShareLinkFlag {
-    size_t line = 0;   // FolderLine::line
-    std::string text;  // the line as typed, trimmed
-    std::string flag;
-    // Neutral: the loader uses the link; Warning: it does not (or the line
-    // repeats an earlier one); Error: not a usable path.
-    StatusTone tone = StatusTone::Neutral;
-};
-
-// Check queue only: reads the links (readShareLink: lstat/readlink on local
-// paths only, decided from the mount table first) and says what the
-// loader's table makes of each (summarizeShareLink).
-std::vector<ShareLinkFlag> ComputeShareLinkFlags(const std::string &text) {
-    std::vector<ShareLinkFlag> out;
-    const std::vector<FolderLine> lines = parseFolderLines(text);
-    if (lines.empty()) return out;
-    const std::vector<MountEntry> mounts = readMountTable();
-    const LinkReader reader = &posixLinkReader;
-    for (const FolderLine &line : lines) {
-        ShareLinkFlag f;
-        f.line = line.line;
-        f.text = line.text;
-        switch (line.problem) {
-            case FolderLineProblem::NotAbsolute:
-                f.flag = folderLineProblemText(line.problem);
-                f.tone = StatusTone::Error;
-                break;
-            case FolderLineProblem::Root:
-                // parseShareLinks drops it (every path lies under "/").
-                f.flag = "the root folder (ignored)";
-                f.tone = StatusTone::Error;
-                break;
-            case FolderLineProblem::Duplicate:
-                f.flag = folderLineProblemText(line.problem);
-                f.tone = StatusTone::Warning;
-                break;
-            case FolderLineProblem::None: {
-                const ShareLinkSummary summary = summarizeShareLink(readShareLink(line.text, mounts, reader), mounts);
-                f.flag = summary.text;
-                f.tone = summary.used ? StatusTone::Neutral : StatusTone::Warning;
-                break;
-            }
-        }
-        out.push_back(std::move(f));
-    }
-    return out;
+NSControlStateValue StateFor(bool on) {
+    return on ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
 } // anonymous namespace
@@ -361,93 +131,152 @@ static BOOL g_savedShowsAlpha = NO;
 }
 @end
 
+namespace {
+
+// The page's controls, by part: what the model reads and sets.
+class PageControls final : public PrefsView {
+public:
+    struct Part {
+        Kind kind = Kind::Note;
+        NSButton *checkbox = nil;            // Toggle
+        NSTextField *field = nil;            // Path
+        NSTextView *box = nil;               // List
+        NSPopUpButton *popup = nil;          // Choice
+        IntakePrefsDisclosure *disclosure = nil;
+        NSTextField *label = nil;            // the hint, note or value
+
+        // Whose help the hint is.
+        NSView *control() const {
+            NSView *of = checkbox;
+            return of ?: field ?: (NSView *)box;
+        }
+    };
+    std::map<PrefsPart, Part> parts;
+    std::array<NSColorWell *, kTintSlotCount> wells;
+    std::array<NSButton *, kTintSlotCount> noTint;
+    IntakePrefsRequirementsSection *requirements = nil;
+    IntakePrefsRulesSection *rulesSetup = nil;
+    NSButton *testButton = nil;
+    NSProgressIndicator *spinner = nil;
+    NSTableView *incomeTable = nil;
+    std::vector<PrefsIncomeRow> incomeRows;
+    __weak NSView *root = nil;
+    std::function<bool(NSWindow *, SetupMode, const SetupDefaults &, std::string *)> setupOpener;
+    std::function<void()> beeper;
+
+    std::string typed(PrefsPart part) override {
+        const Part &p = parts[part];
+        return Typed(p.box ? p.box.string : p.field.stringValue);
+    }
+    std::optional<IntakeRgba> tint(std::size_t slot) override {
+        NSColor *srgb = [wells[slot].color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+        if (srgb == nil) return std::nullopt;
+        return packRgba(srgb.redComponent, srgb.greenComponent, srgb.blueComponent, srgb.alphaComponent);
+    }
+    void finishEditing() override {
+        NSWindow *window = root.window;
+        NSResponder *responder = window.firstResponder;
+        if ([responder isKindOfClass:[NSView class]] && [(NSView *)responder isDescendantOf:root]) {
+            [window makeFirstResponder:nil];
+        }
+    }
+
+    void setTyped(PrefsPart part, const std::string &value) override {
+        const Part &p = parts[part];
+        if (p.box) p.box.string = ns(value);
+        else p.field.stringValue = ns(value);
+    }
+    void setPrompt(PrefsPart part, const std::string &prompt) override {
+        parts[part].field.placeholderString = ns(prompt);
+    }
+    void setOn(PrefsPart part, bool on) override {
+        const Part &p = parts[part];
+        if (p.disclosure) p.disclosure.open = on;
+        else p.checkbox.state = StateFor(on);
+    }
+    void setChoice(PrefsPart part, std::size_t index) override {
+        [parts[part].popup selectItemAtIndex:static_cast<NSInteger>(index)];
+    }
+    void setTint(std::size_t slot, IntakeRgba colour) override { wells[slot].color = ColourForTint(colour); }
+    void setTintOff(std::size_t slot, bool off) override {
+        wells[slot].enabled = !off;
+        noTint[slot].state = StateFor(off);
+    }
+    void closeColourPicker(std::size_t slot) override { [wells[slot] deactivate]; }
+
+    void setWords(PrefsPart part, const PrefsWords &words) override {
+        const Part &p = parts[part];
+        NSTextField *label = p.label;
+        if (words.runs.size() == 1) {
+            NSString *shown = ns(words.runs[0].words);
+            label.stringValue = words.wholePaths ? IntakePrefsUnbrokenPaths(shown) : shown;
+            label.textColor = IntakePrefsToneColour(words.runs[0].tone);
+        } else {
+            NSMutableAttributedString *all = [[NSMutableAttributedString alloc] init];
+            for (const PrefsRun &run : words.runs) {
+                [all appendAttributedString:[[NSAttributedString alloc]
+                                                initWithString:ns(run.words)
+                                                    attributes:@{
+                                                        NSFontAttributeName : label.font,
+                                                        NSForegroundColorAttributeName : IntakePrefsToneColour(run.tone)
+                                                    }]];
+            }
+            label.attributedStringValue = all;
+        }
+        NSString *plain = ns(words.all());
+        if (p.kind == Kind::Toggle || p.kind == Kind::Path) label.toolTip = plain;
+        p.control().accessibilityHelp = plain;
+    }
+    void setMarks(PrefsPart part, const std::vector<PrefsMark> &marks) override {
+        NSTextView *box = parts[part].box;
+        NSLayoutManager *layout = box.layoutManager;
+        [layout removeTemporaryAttribute:NSBackgroundColorAttributeName
+                       forCharacterRange:NSMakeRange(0, box.string.length)];
+        const std::string all = Typed(box.string);
+        for (const PrefsMark &mark : marks) {
+            [layout addTemporaryAttribute:NSBackgroundColorAttributeName
+                                    value:[IntakePrefsToneColour(mark.tone) colorWithAlphaComponent:kMarkAlpha]
+                        forCharacterRange:jl::utf16Range(all, mark.range)];
+        }
+    }
+    void setRequirements(const RequirementsState &state) override { [requirements show:state]; }
+    void setRulesSection(const RulesSection &section) override { [rulesSetup show:section]; }
+    void setIncome(const std::vector<PrefsIncomeRow> &rows) override {
+        incomeRows = rows;
+        [incomeTable reloadData];
+    }
+    void setTesting(bool on) override {
+        testButton.enabled = !on;
+        if (on) [spinner startAnimation:nil];
+        else [spinner stopAnimation:nil];
+    }
+
+    bool openSetup(SetupMode mode, const SetupDefaults &defaults, std::string &why) override {
+        return setupOpener(root.window, mode, defaults, &why);
+    }
+    void reveal(const std::string &path) override {
+        [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[ [NSURL fileURLWithPath:ns(path)] ]];
+    }
+    void beep() override { beeper(); }
+};
+
+} // anonymous namespace
+
 @interface IntakePreferencesController () <NSTextFieldDelegate, NSTextViewDelegate, NSTableViewDataSource,
                                            NSTableViewDelegate>
-@property (nonatomic, strong) IntakePrefsPageView *page;
-@property (nonatomic, strong) NSButton *infoButton;
-
-@property (nonatomic, strong) NSButton *bundledCheckbox;
-@property (nonatomic, strong) NSTextField *bundledHint;
-@property (nonatomic, strong) IntakePrefsDisclosure *ownCli;
-@property (nonatomic, strong) NSTextField *cliField;
-@property (nonatomic, strong) NSButton *cliBrowseButton;
-@property (nonatomic, strong) NSTextField *cliHint;
-@property (nonatomic, strong) NSTextField *bunField;
-@property (nonatomic, strong) NSButton *bunBrowseButton;
-@property (nonatomic, strong) NSTextField *bunHint;
-@property (nonatomic, strong) NSTextField *rulesField;
-@property (nonatomic, strong) NSButton *rulesBrowseButton;
-@property (nonatomic, strong) NSTextField *rulesHint;
-
-@property (nonatomic, strong) NSTextView *foldersTextView;
-@property (nonatomic, strong) NSTextField *foldersHint;
-
-@property (nonatomic, strong) NSTextView *shareLinksTextView;  // B11
-@property (nonatomic, strong) NSTextField *shareLinksHint;
-
-@property (nonatomic, copy) NSArray<NSColorWell *> *tintWells;     // in kTintSlots order
-@property (nonatomic, copy) NSArray<NSButton *> *tintOffCheckboxes; // in kTintSlots order
-@property (nonatomic, strong) NSButton *resetColoursButton;
-
-@property (nonatomic, strong) NSButton *confirmGcCheckbox;
-@property (nonatomic, strong) NSButton *confirmRejectCheckbox;
-
-@property (nonatomic, strong) NSPopUpButton *logLevelPopup;
-
-@property (nonatomic, strong) NSTextField *stateValue;
-@property (nonatomic, strong) NSTextField *cliVersionValue;
-@property (nonatomic, strong) NSTextField *rootsValue;
-@property (nonatomic, strong) NSTextField *errorValue;
-@property (nonatomic, strong) NSButton *testButton;
-@property (nonatomic, strong) NSButton *reloadButton;
-@property (nonatomic, strong) NSProgressIndicator *testSpinner;
-@property (nonatomic, strong) NSTextField *actionResult;
-
-@property (nonatomic, strong) NSButton *autoScanCheckbox;  // B12
-@property (nonatomic, strong) NSTableView *incomeTable;
-@property (nonatomic, strong) NSTextField *incomeNote;
-@property (nonatomic, copy) NSArray<NSArray<NSString *> *> *incomeRows;  // name, path, state
-@property (nonatomic, copy) NSIndexSet *missingIncomeRows;
-
-// The values last written (or read), to write and notify only on change.
-@property (nonatomic, copy) NSString *savedCli;
-@property (nonatomic, copy) NSString *savedBun;
-@property (nonatomic, copy) NSString *savedRules;
-@property (nonatomic, copy) NSString *savedFolders;
-@property (nonatomic, copy) NSString *savedShareLinks;
-
-// Setup (doc 04 "Setup"): card 1's Requirements, card 2's setup section.
-@property (nonatomic, strong) IntakePrefsRequirementsSection *requirements;
-@property (nonatomic, strong) IntakePrefsRulesSection *rulesSetup;
-@property (nonatomic, strong) IntakePrefsSettingsWatch *flowWatch;
-@property (nonatomic, assign) NSUInteger probeGeneration;
-@property (nonatomic, assign) NSUInteger doctorGeneration;
-// The CLI the last doctor ran for; nil: run at the next refresh.
-@property (nonatomic, copy, nullable) NSString *doctorKey;
-@property (nonatomic, assign) BOOL shownBefore;  // viewWillAppear has run once
-
-@property (nonatomic, assign) BOOL observingStatus;
-@property (nonatomic, assign) NSUInteger reloadToken;  // the latest Reload now click
-@property (nonatomic, assign) NSUInteger hintGeneration;
-@property (nonatomic, assign) NSUInteger linkFlagGeneration;  // the latest share link check
 @end
 
 @implementation IntakePreferencesController {
-    dispatch_queue_t _checkQueue;  // path checks (stat) and share link reads, off the main thread
-    IntakePalette _savedTints;     // the tint_* values last written (or read)
-    IntakePalette _pendingTints;   // well colours not written yet
-    uint32_t _pendingTintMask;     // bit i: kTintSlots[i] is pending
-    SetupProbes _probes;           // the last lstats for card 2
-    BOOL _probesKnown;
+    PrefsPageServices _services;
+    std::unique_ptr<PageControls> _controls;
+    std::unique_ptr<PrefsModel> _model;
+    NSMutableArray<NSView *> *_tabOrder;  // while the page is built
+    BOOL _observingStatus;
 }
 
-- (instancetype)init {
+- (instancetype)initWithServices:(const PrefsPageServices &)services {
     self = [super initWithNibName:nil bundle:nil];
-    if (self) {
-        _checkQueue = dispatch_queue_create("com.foobar2000.intake.prefs-checks", DISPATCH_QUEUE_SERIAL);
-        _incomeRows = @[];
-        _missingIncomeRows = [NSIndexSet indexSet];
-    }
+    if (self) _services = services;
     return self;
 }
 
@@ -457,279 +286,221 @@ static BOOL g_savedShowsAlpha = NO;
 
 #pragma mark - Building
 
-- (NSTextField *)fieldWithPlaceholder:(NSString *)placeholder accessibilityLabel:(NSString *)label {
-    NSTextField *field = [[NSTextField alloc] initWithFrame:NSZeroRect];
-    field.placeholderString = placeholder;
-    field.delegate = self;
-    field.lineBreakMode = NSLineBreakByTruncatingMiddle;
-    field.usesSingleLineMode = YES;
-    field.accessibilityLabel = label;
-    return field;
+- (void)loadView {
+    _controls = std::make_unique<PageControls>();
+    _controls->setupOpener = _services.openSetup;
+    _controls->beeper = _services.beep;
+    _model = std::make_unique<PrefsModel>(_services.host, *_controls);
+    const PrefsPage &rows = _model->page();
+
+    _tabOrder = [NSMutableArray array];
+    NSMutableArray<IntakePrefsCard *> *cards = [NSMutableArray array];
+    for (std::size_t i = 0; i < rows.cards.size(); i++) {
+        const CGFloat width = i == kIncomeCard ? wideCardWidth(2) : kColumnWidth;
+        [cards addObject:[self cardFor:rows.cards[i] width:width]];
+    }
+    IntakePrefsPageView *page = [[IntakePrefsPageView alloc] initWithTitle:ns(rows.title)
+                                                                     intro:ns(rows.intro)
+                                                                     cards:cards
+                                                                infoTarget:self
+                                                                infoAction:@selector(showComponentInfo:)];
+    page.infoButton.accessibilityLabel = @(kPrefsInfoLabel);
+    // Fills the host's area; fits the page's columns whenever the host or
+    // the window sets its frame.
+    self.view = [[IntakePrefsScrollView alloc] initWithPage:page];
+    _controls->root = self.view;
+    // The info button first and the income table last, where
+    // joinWindowKeyViewLoop joins the host's loop. Built once; a column
+    // switch moves the cards and leaves this alone.
+    [_tabOrder insertObject:page.infoButton atIndex:0];
+    [page chainKeyViews:_tabOrder];
+    _tabOrder = nil;
 }
 
-- (NSButton *)buttonWithTitle:(NSString *)title action:(SEL)action accessibilityLabel:(NSString *)label {
-    NSButton *button = [NSButton buttonWithTitle:title target:self action:action];
-    button.accessibilityLabel = label;
+- (IntakePrefsCard *)cardFor:(const PrefsCard &)rows width:(CGFloat)width {
+    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:width];
+    [card addTitle:ns(rows.title)];
+    // The names of a card's values are as wide as the widest, and so are
+    // those of its colours.
+    CGFloat nameWidth = 0;
+    for (const PrefsItem &item : rows.items) {
+        if (item.kind != Kind::Value && item.kind != Kind::Tint) continue;
+        NSTextField *name = [IntakePrefsCard smallLabel:ns(item.row.label)];
+        if (item.kind == Kind::Tint) name.font = [NSFont systemFontOfSize:kLabelFontSize];
+        nameWidth = std::max(nameWidth, std::ceil(name.intrinsicContentSize.width));
+    }
+    BOOL inside = NO;
+    for (const PrefsItem &item : rows.items) {
+        if (inside && !item.inside) [card endDisclosure];
+        inside = item.inside;
+        [self add:item to:card nameWidth:nameWidth];
+        if (item.gap > 0) [card addGap:item.gap];
+    }
+    if (inside) [card endDisclosure];
+    return card;
+}
+
+- (void)add:(const PrefsItem &)item to:(IntakePrefsCard *)card nameWidth:(CGFloat)nameWidth {
+    PageControls::Part part;
+    part.kind = item.kind;
+    NSString *label = ns(item.row.label), *name = ns(item.row.spokenName), *hint = ns(item.row.help);
+    switch (item.kind) {
+        case Kind::Subsection: [card addSubsection:label]; return;
+        case Kind::Toggle:
+            part.checkbox = [card addCheckbox:label hint:hint target:self action:@selector(toggled:)];
+            part.checkbox.tag = static_cast<NSInteger>(item.part);
+            part.checkbox.accessibilityLabel = name;
+            part.label = card.stack.arrangedSubviews.lastObject;
+            [_tabOrder addObject:part.checkbox];
+            break;
+        case Kind::Requirements:
+            _controls->requirements = [[IntakePrefsRequirementsSection alloc] initInCard:card
+                                                                                  target:self
+                                                                                  action:@selector(buttonPressed:)];
+            _controls->requirements.button.tag = static_cast<NSInteger>(item.part);
+            [_tabOrder addObject:_controls->requirements.button];
+            break;
+        case Kind::Disclosure:
+            part.disclosure = [card addDisclosure:label open:NO];
+            [_tabOrder addObject:part.disclosure.button];
+            break;
+        case Kind::Path: {
+            part.field = [self fieldFor:item];
+            NSButton *browse = [self buttonFor:item.buttons[0] action:@selector(browse:)];
+            [card addHeading:label trailingView:browse];
+            [card addView:part.field indent:0 fullWidth:YES gap:kFieldGap];
+            part.label = [card addHint:hint];
+            [_tabOrder addObjectsFromArray:@[ part.field, browse ]];
+            break;
+        }
+        case Kind::RulesSetup:
+            _controls->rulesSetup = [[IntakePrefsRulesSection alloc] initInCard:card
+                                                                         target:self
+                                                                         action:@selector(buttonPressed:)];
+            _controls->rulesSetup.button.tag = static_cast<NSInteger>(item.part);
+            [_tabOrder addObject:_controls->rulesSetup.button];
+            break;
+        case Kind::Value:
+            part.label = [card addValueRow:label labelWidth:nameWidth];
+            part.label.accessibilityLabel = name;
+            break;
+        case Kind::Buttons: [self addButtons:item to:card]; break;
+        case Kind::Note: {
+            IntakePrefsCardLabel *note = [card addHint:hint];
+            if (item.result) {
+                // Hidden, it leaves no empty line under the buttons (the card
+                // is measured again when it shows).
+                note.selectable = YES;
+                note.hidesWhenEmpty = YES;
+                note.accessibilityLabel = name;
+            }
+            part.label = note;
+            break;
+        }
+        case Kind::List: {
+            NSScrollView *scroll = [self pathListWithLabel:name];
+            part.box = scroll.documentView;
+            [card addView:scroll indent:0 fullWidth:YES gap:kFieldGap];
+            part.label = [card addHint:hint];
+            [_tabOrder addObject:part.box];
+            break;
+        }
+        case Kind::Tint: [self addTint:item to:card nameWidth:nameWidth]; return;
+        case Kind::Choice:
+            [card addHeading:label];
+            part.popup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+            for (const auto &choice : item.row.choices) [part.popup addItemWithTitle:ns(choice.second)];
+            part.popup.target = self;
+            part.popup.action = @selector(choicePicked:);
+            part.popup.tag = static_cast<NSInteger>(item.part);
+            part.popup.accessibilityLabel = name;
+            [card addView:part.popup indent:0 fullWidth:YES gap:kFieldGap];
+            part.label = [card addHint:hint];
+            [_tabOrder addObject:part.popup];
+            break;
+        case Kind::Table: {
+            NSScrollView *scroll = [self incomeTableWithLabel:name];
+            [card addView:scroll indent:0 fullWidth:YES gap:kFieldGap];
+            [_tabOrder addObject:_controls->incomeTable];
+            break;
+        }
+    }
+    if (item.part != PrefsPart::None) _controls->parts[item.part] = part;
+}
+
+- (NSButton *)buttonFor:(const PrefsButton &)row action:(SEL)action {
+    NSButton *button = [NSButton buttonWithTitle:ns(row.title) target:self action:action];
+    button.tag = static_cast<NSInteger>(row.part);
+    button.accessibilityLabel = ns(row.label);
     return button;
 }
 
-// A hint under a field or a box: the card's hint style, not selectable.
-- (IntakePrefsCardLabel *)addHint:(NSString *)text to:(IntakePrefsCard *)card {
-    IntakePrefsCardLabel *hint = [card addHint:text];
-    hint.selectable = NO;
-    return hint;
+- (NSTextField *)fieldFor:(const PrefsItem &)item {
+    NSTextField *field = [[NSTextField alloc] initWithFrame:NSZeroRect];
+    field.placeholderString = ns(item.row.prompt);
+    field.delegate = self;
+    field.tag = static_cast<NSInteger>(item.part);
+    field.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    field.usesSingleLineMode = YES;
+    field.accessibilityLabel = ns(item.row.spokenName);
+    return field;
 }
 
-// A path field as wide as the card's content, under its heading.
-- (void)addField:(NSTextField *)field to:(IntakePrefsCard *)card {
-    [card addView:field indent:0 fullWidth:YES gap:kFieldGap];
-}
-
-- (void)loadView {
-    NSArray<IntakePrefsCard *> *cards = @[
-        [self buildToolCard],    [self buildRulesCard],         [self buildStatusCard],
-        [self buildWatchedCard], [self buildShareLinksCard],    [self buildColoursCard],
-        [self buildBehaviourCard], [self buildIncomeCard],
-    ];
-    self.page = [[IntakePrefsPageView alloc] initWithTitle:@"Intake"
-                                                     intro:@"Tints SimPlaylist rows by music intake status. "
-                                                           @"Changes apply at once."
-                                                     cards:cards
-                                                infoTarget:self
-                                                infoAction:@selector(showComponentInfo:)];
-    self.infoButton = self.page.infoButton;
-    self.infoButton.accessibilityLabel = @"Component details";
-    // Fills the host's area; fits the page's columns whenever the host or
-    // the window sets its frame.
-    self.view = [[IntakePrefsScrollView alloc] initWithPage:self.page];
-    [self buildKeyViewLoop];
-}
-
-// 1. Command-line tool: the bundled CLI; the user's own and its bun behind
-// the disclosure.
-- (IntakePrefsCard *)buildToolCard {
-    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::kColumnWidth];
-    [card addTitle:@"Command-line tool"];
-
-    self.bundledCheckbox = [card addCheckbox:@(kUseBundledCliTitle)
-                                        hint:@""
-                                      target:self
-                                      action:@selector(useBundledChanged:)];
-    self.bundledHint = card.stack.arrangedSubviews.lastObject;
-
-    self.requirements = [[IntakePrefsRequirementsSection alloc] initInCard:card
-                                                                    target:self
-                                                                    action:@selector(checkRequirements:)];
-
-    self.ownCli = [card addDisclosure:@(kOwnCliTitle) open:NO];
-    self.cliField = [self fieldWithPlaceholder:@"Absolute path of the intake CLI (or its cli.ts)"
-                            accessibilityLabel:@"Intake CLI path"];
-    self.cliBrowseButton = [self buttonWithTitle:@"Browse…"
-                                          action:@selector(browseCli:)
-                              accessibilityLabel:@"Choose the intake CLI"];
-    [card addHeading:@"CLI path" trailingView:self.cliBrowseButton];
-    [self addField:self.cliField to:card];
-    self.cliHint = [self addHint:@"" to:card];
-    [card addRowGap];
-
-    self.bunField = [self fieldWithPlaceholder:@"Automatic" accessibilityLabel:@"bun path"];
-    self.bunBrowseButton = [self buttonWithTitle:@"Browse…"
-                                          action:@selector(browseBun:)
-                              accessibilityLabel:@"Choose bun"];
-    [card addHeading:@"bun" trailingView:self.bunBrowseButton];
-    [self addField:self.bunField to:card];
-    self.bunHint = [self addHint:@"" to:card];
-    [card endDisclosure];
-    return card;
-}
-
-// 2. Rules: the rules folder, and the setup section under it.
-- (IntakePrefsCard *)buildRulesCard {
-    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::kColumnWidth];
-    [card addTitle:@"Rules"];
-    self.rulesField = [self fieldWithPlaceholder:@"The CLI's own configuration" accessibilityLabel:@"Rules folder"];
-    self.rulesBrowseButton = [self buttonWithTitle:@"Browse…"
-                                            action:@selector(browseRules:)
-                                accessibilityLabel:@"Choose the rules folder"];
-    [card addHeading:@"Rules folder" trailingView:self.rulesBrowseButton];
-    [self addField:self.rulesField to:card];
-    self.rulesHint = [self addHint:@"" to:card];
-    self.rulesSetup = [[IntakePrefsRulesSection alloc] initInCard:card
-                                                           target:self
-                                                           action:@selector(rulesSetupPressed:)];
-    return card;
-}
-
-// 3. Status: the loader's values, Test CLI and Reload now, the result line.
-- (IntakePrefsCard *)buildStatusCard {
-    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::kColumnWidth];
-    [card addTitle:@"Status"];
-    NSArray<NSString *> *names = @[ @"State:", @"CLI version:", @"Releases:", @"Last error:" ];
-    CGFloat labelWidth = 0;
-    for (NSString *name in names) {
-        labelWidth = std::max(labelWidth, std::ceil([IntakePrefsCard smallLabel:name].intrinsicContentSize.width));
+- (void)addButtons:(const PrefsItem &)item to:(IntakePrefsCard *)card {
+    NSMutableArray<NSView *> *views = [NSMutableArray array];
+    for (const PrefsButton &row : item.buttons) {
+        NSButton *button = [self buttonFor:row action:@selector(buttonPressed:)];
+        if (row.part == PrefsPart::TestCli) _controls->testButton = button;
+        [views addObject:button];
+        [_tabOrder addObject:button];
     }
-    self.stateValue = [card addValueRow:names[0] labelWidth:labelWidth];
-    self.stateValue.accessibilityLabel = @"State";
-    self.cliVersionValue = [card addValueRow:names[1] labelWidth:labelWidth];
-    self.cliVersionValue.accessibilityLabel = @"CLI version";
-    self.rootsValue = [card addValueRow:names[2] labelWidth:labelWidth];
-    self.rootsValue.accessibilityLabel = @"Releases";
-    self.errorValue = [card addValueRow:names[3] labelWidth:labelWidth];
-    self.errorValue.accessibilityLabel = @"Last error";
-    [card addGap:kButtonsGap];
-
-    self.testButton = [self buttonWithTitle:@"Test CLI"
-                                     action:@selector(testCli:)
-                         accessibilityLabel:@"Test CLI: run intake version"];
-    self.reloadButton = [self buttonWithTitle:@"Reload now"
-                                       action:@selector(reloadNow:)
-                           accessibilityLabel:@"Reload now"];
-    self.testSpinner = [[NSProgressIndicator alloc] init];
-    self.testSpinner.style = NSProgressIndicatorStyleSpinning;
-    self.testSpinner.controlSize = NSControlSizeSmall;
-    self.testSpinner.displayedWhenStopped = NO;
-    self.testSpinner.accessibilityLabel = @"Test CLI running";
-    [card addRowWithLeading:@[ self.testButton, self.reloadButton, self.testSpinner ]
-                   trailing:@[]
+    if (item.spinner) {
+        NSProgressIndicator *spinner = [[NSProgressIndicator alloc] init];
+        spinner.style = NSProgressIndicatorStyleSpinning;
+        spinner.controlSize = NSControlSizeSmall;
+        spinner.displayedWhenStopped = NO;
+        spinner.accessibilityLabel = @(kPrefsBusyLabel);
+        _controls->spinner = spinner;
+        [views addObject:spinner];
+    }
+    [card addRowWithLeading:item.atEnd ? @[] : views
+                   trailing:item.atEnd ? views : @[]
                   alignment:NSLayoutAttributeCenterY];
-    IntakePrefsCardLabel *result = [card addHint:@""];
-    result.selectable = YES;  // as before the cards: the result can be copied
-    result.accessibilityLabel = @"Test CLI result";
-    // Empty until Test CLI or Reload now runs: hidden, it leaves no empty
-    // line under the buttons (the card is measured again when it shows).
-    result.hidesWhenEmpty = YES;
-    self.actionResult = result;
-    return card;
 }
 
-// 4. Watched folders: the box, then its hint or its problem lines.
-- (IntakePrefsCard *)buildWatchedCard {
-    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::kColumnWidth];
-    [card addTitle:@"Watched folders"];
-    NSScrollView *foldersScroll =
-        [self buildPathListWithAccessibilityLabel:@"Watched folders, one absolute path per line"];
-    self.foldersTextView = foldersScroll.documentView;
-    [card addView:foldersScroll indent:0 fullWidth:YES gap:kFieldGap];
-    self.foldersHint = [self addHint:@"" to:card];
-    return card;
-}
-
-// 5. Share links (B11): the box, then its hint and a flag per line.
-- (IntakePrefsCard *)buildShareLinksCard {
-    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::kColumnWidth];
-    [card addTitle:@"Share links"];
-    NSScrollView *linksScroll =
-        [self buildPathListWithAccessibilityLabel:@"Share links, one absolute symlink path per line"];
-    self.shareLinksTextView = linksScroll.documentView;
-    [card addView:linksScroll indent:0 fullWidth:YES gap:kFieldGap];
-    self.shareLinksHint = [self addHint:kShareLinksHint to:card];  // the flags follow once the links are read
-    return card;
-}
-
-// 6. Row colours (B10): a row per tint (name, well, No tint), Reset colours.
-- (IntakePrefsCard *)buildColoursCard {
-    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::kColumnWidth];
-    [card addTitle:@"Row colours"];
-    NSMutableArray<NSTextField *> *names = [NSMutableArray array];
-    CGFloat nameWidth = 0;
-    for (TintSlot slot : kTintSlots) {
-        NSTextField *name = [NSTextField labelWithString:[@(tintLabel(slot)) stringByAppendingString:@":"]];
-        name.font = [NSFont systemFontOfSize:13];
-        name.lineBreakMode = NSLineBreakByTruncatingTail;
-        nameWidth = std::max(nameWidth, std::ceil(name.intrinsicContentSize.width));
-        [names addObject:name];
-    }
-    NSMutableArray<NSColorWell *> *wells = [NSMutableArray array];
-    NSMutableArray<NSButton *> *offBoxes = [NSMutableArray array];
-    for (size_t i = 0; i < kTintSlotCount; i++) {
-        NSString *label = @(tintLabel(kTintSlots[i]));
-        NSTextField *name = names[i];
-        name.translatesAutoresizingMaskIntoConstraints = NO;
-        [name.widthAnchor constraintEqualToConstant:nameWidth].active = YES;
-        IntakePrefsColorWell *well = [[IntakePrefsColorWell alloc] initWithFrame:NSMakeRect(0, 0, 44, 22)];
-        well.target = self;
-        well.action = @selector(tintWellChanged:);
-        well.accessibilityLabel = [NSString stringWithFormat:@"%@ row colour", label];
-        well.translatesAutoresizingMaskIntoConstraints = NO;
-        [well.widthAnchor constraintEqualToConstant:44].active = YES;
-        [well.heightAnchor constraintEqualToConstant:22].active = YES;
-        NSButton *off = [NSButton checkboxWithTitle:@"No tint" target:self action:@selector(tintOffChanged:)];
-        off.font = [NSFont systemFontOfSize:13];
-        off.accessibilityLabel = [NSString stringWithFormat:@"No tint for %@ rows", label];
-        [card addRowWithLeading:@[ name, well, off ] trailing:@[] alignment:NSLayoutAttributeCenterY];
-        [wells addObject:well];
-        [offBoxes addObject:off];
-    }
-    self.tintWells = wells;
-    self.tintOffCheckboxes = offBoxes;
-    [card addGap:kButtonsGap];
-    self.resetColoursButton = [self buttonWithTitle:@"Reset colours"
-                                             action:@selector(resetColours:)
-                                 accessibilityLabel:@"Reset the row colours to the defaults"];
-    [card addRowWithLeading:@[] trailing:@[ self.resetColoursButton ] alignment:NSLayoutAttributeCenterY];
-    [self addHint:@"Row backgrounds, with opacity. Icons that take a colour use it at full opacity; on a tint of 60% "
-                  @"opacity or more they use the text colour. No tint: normal background, normal icon colour."
-               to:card];
-    return card;
-}
-
-// 7. Behaviour: the confirmations (B6, B10) and the log level.
-- (IntakePrefsCard *)buildBehaviourCard {
-    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::kColumnWidth];
-    [card addTitle:@"Behaviour"];
-
-    [card addSubsection:@"Confirmations"];
-    self.confirmGcCheckbox =
-        [card addCheckbox:@"Ask before Delete local copy"
-                     hint:@"Lists the local files and offers Swap, then delete. Off: the local copy is deleted at once."
-                   target:self
-                   action:@selector(confirmGcChanged:)];
-    self.confirmGcCheckbox.accessibilityLabel = @"Ask before Delete local copy";
-    self.confirmRejectCheckbox =
-        [card addCheckbox:@"Ask before Reject"
-                     hint:@"Lists the albums and asks for an optional reason. Off: Reject runs at once, without a "
-                          @"reason."
-                   target:self
-                   action:@selector(confirmRejectChanged:)];
-    self.confirmRejectCheckbox.accessibilityLabel = @"Ask before Reject";
-    [self addHint:@"Execute placement always asks: it lists what it will place." to:card];
-    [card addRowGap];
-
-    [card addSubsection:@"Logging"];
-    [card addHeading:@"Log level"];
-    self.logLevelPopup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-    [self.logLevelPopup addItemsWithTitles:@[ @"Error", @"Info", @"Debug" ]];
-    self.logLevelPopup.target = self;
-    self.logLevelPopup.action = @selector(logLevelChanged:);
-    self.logLevelPopup.accessibilityLabel = @"Log level";
-    [card addView:self.logLevelPopup indent:0 fullWidth:YES gap:kFieldGap];
-    [self addHint:@"Messages appear in View > Console with an [intake] prefix." to:card];
-    return card;
-}
-
-// 8. Income folders, the wide card: the automatic scan (B12), the folders,
-// the note under them.
-- (IntakePrefsCard *)buildIncomeCard {
-    IntakePrefsCard *card = [[IntakePrefsCard alloc] initWithWidth:prefs_layout::wideCardWidth(2)];
-    [card addTitle:@"Income folders"];
-    self.autoScanCheckbox =
-        [card addCheckbox:@"Scan income folders automatically"
-                     hint:@"Runs intake scan on an income folder 60 s after new files stop arriving there. Folders "
-                          @"on this Mac are also scanned once at startup."
-                   target:self
-                   action:@selector(autoScanChanged:)];
-    self.autoScanCheckbox.accessibilityLabel = @"Scan income folders automatically";
-    [card addView:[self buildIncomeTable] indent:0 fullWidth:YES gap:kFieldGap];
-    self.incomeNote = [self addHint:@"" to:card];
-    return card;
+// A name, a well, No tint.
+- (void)addTint:(const PrefsItem &)item to:(IntakePrefsCard *)card nameWidth:(CGFloat)nameWidth {
+    NSTextField *name = [NSTextField labelWithString:ns(item.row.label)];
+    name.font = [NSFont systemFontOfSize:kLabelFontSize];
+    name.lineBreakMode = NSLineBreakByTruncatingTail;
+    name.translatesAutoresizingMaskIntoConstraints = NO;
+    [name.widthAnchor constraintEqualToConstant:nameWidth].active = YES;
+    IntakePrefsColorWell *well =
+        [[IntakePrefsColorWell alloc] initWithFrame:NSMakeRect(0, 0, kColourWellWidth, kColourWellHeight)];
+    well.target = self;
+    well.action = @selector(tintPicked:);
+    well.tag = static_cast<NSInteger>(item.slot);
+    well.accessibilityLabel = ns(item.row.spokenName);
+    well.translatesAutoresizingMaskIntoConstraints = NO;
+    [well.widthAnchor constraintEqualToConstant:kColourWellWidth].active = YES;
+    [well.heightAnchor constraintEqualToConstant:kColourWellHeight].active = YES;
+    NSButton *off = [NSButton checkboxWithTitle:ns(item.buttons[0].title)
+                                         target:self
+                                         action:@selector(tintSwitchedOff:)];
+    off.font = [NSFont systemFontOfSize:kLabelFontSize];
+    off.tag = static_cast<NSInteger>(item.slot);
+    off.accessibilityLabel = ns(item.buttons[0].label);
+    [card addRowWithLeading:@[ name, well, off ] trailing:@[] alignment:NSLayoutAttributeCenterY];
+    _controls->wells[item.slot] = well;
+    _controls->noTint[item.slot] = off;
+    [_tabOrder addObjectsFromArray:@[ well, off ]];
 }
 
 // A multi-line path list (watched folders, share links); the text view is
 // the scroll view's documentView. The card sets its width.
-- (NSScrollView *)buildPathListWithAccessibilityLabel:(NSString *)label {
+- (NSScrollView *)pathListWithLabel:(NSString *)label {
     NSScrollView *scroll =
-        [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, prefs_layout::kInnerWidth, kPathListHeight)];
+        [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, kInnerWidth, kPathListHeight)];
     scroll.borderType = NSBezelBorder;
     scroll.hasVerticalScroller = YES;
     scroll.autohidesScrollers = YES;
@@ -747,7 +518,7 @@ static BOOL g_savedShowsAlpha = NO;
     textView.richText = NO;
     textView.importsGraphics = NO;
     textView.allowsUndo = YES;
-    textView.font = [NSFont systemFontOfSize:11];
+    textView.font = [NSFont systemFontOfSize:kHintFontSize];
     textView.textColor = [NSColor textColor];
     // Paths: no substitutions or corrections.
     textView.automaticQuoteSubstitutionEnabled = NO;
@@ -770,29 +541,28 @@ static BOOL g_savedShowsAlpha = NO;
 // The income folders table in its scroll view; the card sets its width (592
 // at 2 and 3 columns, 274 at 1). The last column (Folder) takes what the
 // others leave; when they need more, the table scrolls sideways.
-- (NSScrollView *)buildIncomeTable {
+- (NSScrollView *)incomeTableWithLabel:(NSString *)label {
     NSTableView *table = [[NSTableView alloc] initWithFrame:NSZeroRect];
     table.dataSource = self;
     table.delegate = self;
-    table.rowHeight = 18;
+    table.rowHeight = kIncomeRowHeight;
     table.style = NSTableViewStylePlain;
     table.usesAlternatingRowBackgroundColors = YES;
     table.allowsEmptySelection = YES;
     table.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
-    table.accessibilityLabel = @"Income folders";
-    NSArray *columns = @[ @[ @"name", @"Name", @90 ], @[ @"state", @"State", @92 ], @[ @"path", @"Folder", @260 ] ];
-    for (NSArray *spec in columns) {
-        NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:spec[0]];
-        column.title = spec[1];
-        column.width = [spec[2] doubleValue];
-        column.minWidth = 50;
+    table.accessibilityLabel = label;
+    for (const PrefsColumn &spec : kIncomeColumns) {
+        NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:@(spec.id)];
+        column.title = @(spec.title);
+        column.width = spec.width;
+        column.minWidth = kIncomeColumnMinWidth;
         column.editable = NO;
         [table addTableColumn:column];
     }
-    self.incomeTable = table;
+    _controls->incomeTable = table;
 
     NSScrollView *scroll =
-        [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, prefs_layout::kInnerWidth, kIncomeTableHeight)];
+        [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, kInnerWidth, kIncomeTableHeight)];
     scroll.documentView = table;
     scroll.hasVerticalScroller = YES;
     scroll.hasHorizontalScroller = YES;
@@ -803,70 +573,29 @@ static BOOL g_savedShowsAlpha = NO;
     return scroll;
 }
 
-// By card, 1 to 8: the info button first and the income table last, where
-// joinWindowKeyViewLoop joins the host's loop. Built once; a column switch
-// moves the cards and leaves this alone.
-- (void)buildKeyViewLoop {
-    NSMutableArray<NSView *> *order = [NSMutableArray arrayWithArray:@[
-        self.infoButton,
-        self.bundledCheckbox, self.requirements.button, self.ownCli.button,        // 1
-        self.cliField, self.cliBrowseButton, self.bunField, self.bunBrowseButton,  // 1
-        self.rulesField, self.rulesBrowseButton, self.rulesSetup.button,           // 2
-        self.testButton, self.reloadButton,                                        // 3
-        self.foldersTextView,                                                      // 4
-        self.shareLinksTextView,                                                   // 5
-    ]];
-    for (NSUInteger i = 0; i < self.tintWells.count; i++) {  // 6
-        [order addObject:self.tintWells[i]];
-        [order addObject:self.tintOffCheckboxes[i]];
-    }
-    [order addObjectsFromArray:@[
-        self.resetColoursButton,                                                   // 6
-        self.confirmGcCheckbox, self.confirmRejectCheckbox, self.logLevelPopup,    // 7
-        self.autoScanCheckbox, self.incomeTable,                                   // 8
-    ]];
-    [self.page chainKeyViews:order];
-}
-
 #pragma mark - Lifecycle
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    // The flow's settings change (Create): read the fields again, now or
-    // when the page is shown next. The page's own posts carry no object.
-    __weak IntakePreferencesController *weakSelf = self;
-    self.flowWatch = [[IntakePrefsSettingsWatch alloc] initWithName:IntakeSettingsDidChangeNotification
-                                                             object:setupFlowNotificationObject()
-                                                             reread:^{
-                                                                 [weakSelf rereadSettings];
-                                                             }];
-    [self loadSettings];
-    [self refreshFolderFlags];
-    [self refreshShareLinkFlags];
-    [self refreshPathHints];
-    [self refreshStatus];
+    // The setup sheet's changes; the page's own posts have another object.
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(settingsWritten:)
+                                                 name:_services.settingsChangedName
+                                               object:_services.setupFlow];
+    _model->load();
 }
 
 - (void)viewWillAppear {
     [super viewWillAppear];
-    self.flowWatch.pageShown = YES;
-    // Card 1's requirements are checked again when the page is shown again.
-    // Not at the first show: viewDidLoad's refreshStatus has just run doctor
-    // (two doctor calls at once otherwise).
-    if (self.shownBefore) self.doctorKey = nil;
-    self.shownBefore = YES;
-    if (!self.observingStatus) {
+    if (!_observingStatus) {
         [[NSNotificationCenter defaultCenter] addObserver:self
                                                  selector:@selector(statusChanged:)
-                                                     name:IntakeStatusDidChangeNotification
+                                                     name:_services.statusChangedName
                                                    object:nil];
-        self.observingStatus = YES;
+        _observingStatus = YES;
     }
     [self joinWindowKeyViewLoop];
-    [self refreshStatus];
-    [self refreshPathHints];
-    // B11: the mount agent may have re-pointed a link meanwhile.
-    [self refreshShareLinkFlags];
+    _model->willAppear();
 }
 
 // Again after the window's first-show recalculation, which runs between
@@ -889,172 +618,53 @@ static BOOL g_savedShowsAlpha = NO;
 - (void)viewWillDisappear {
     // An edit in progress is kept: the page may go away without the field
     // ending its editing first.
-    [self saveAllFields];
+    _model->save();
     // The colour panel must not keep editing a well that is going away.
-    for (NSColorWell *well in self.tintWells) [well deactivate];
+    for (NSColorWell *well : _controls->wells) [well deactivate];
     [super viewWillDisappear];
 }
 
 - (void)viewDidDisappear {
     [super viewDidDisappear];
-    self.flowWatch.pageShown = NO;
-    if (self.observingStatus) {
-        [[NSNotificationCenter defaultCenter] removeObserver:self name:IntakeStatusDidChangeNotification object:nil];
-        self.observingStatus = NO;
+    _model->didDisappear();
+    if (_observingStatus) {
+        [[NSNotificationCenter defaultCenter] removeObserver:self name:_services.statusChangedName object:nil];
+        _observingStatus = NO;
     }
 }
 
-#pragma mark - Settings
-
-// After the setup flow wrote rules_dir (and use_bundled_cli).
-- (void)rereadSettings {
-    if (!self.isViewLoaded) return;
-    logDebug("prefs: settings changed by the setup flow; fields read again");
-    [self loadSettings];
-    [self refreshFolderFlags];
-    [self refreshShareLinkFlags];
-    [self refreshPathHints];
-    [self refreshStatus];
+- (void)settingsWritten:(NSNotification *)notification {
+    _model->settingsWrittenBySetup();
 }
 
-- (void)loadSettings {
-    self.savedCli = NSStr(trimmedSetting(config::getString(config::kCliPath, "")));
-    self.savedBun = NSStr(trimmedSetting(config::getString(config::kBunPath, "")));
-    self.savedRules = NSStr(trimmedSetting(config::getString(config::kRulesDir, "")));
-    self.savedFolders = NSStr(config::getString(config::kWatchFolders, ""));
-    self.savedShareLinks = NSStr(config::getString(config::kShareLinks, ""));
-
-    self.bundledCheckbox.state =
-        config::getInt(config::kUseBundledCli, 0) != 0 ? NSControlStateValueOn : NSControlStateValueOff;
-    self.ownCli.open = self.savedCli.length > 0 || self.savedBun.length > 0;
-    self.cliField.stringValue = self.savedCli;
-    self.bunField.stringValue = self.savedBun;
-    self.rulesField.stringValue = self.savedRules;
-    self.foldersTextView.string = self.savedFolders;
-    self.shareLinksTextView.string = self.savedShareLinks;
-
-    int64_t level = config::getInt(config::kLogLevel, config::defaultLogLevel());
-    if (level < 0) level = 0;
-    if (level > 2) level = 2;
-    [self.logLevelPopup selectItemAtIndex:static_cast<NSInteger>(level)];
-
-    self.confirmRejectCheckbox.state =
-        confirmSetting(config::getInt(config::kConfirmReject, kConfirmSettingDefault)) ? NSControlStateValueOn
-                                                                                       : NSControlStateValueOff;
-    self.confirmGcCheckbox.state =
-        confirmSetting(config::getInt(config::kConfirmGc, kConfirmSettingDefault)) ? NSControlStateValueOn
-                                                                                   : NSControlStateValueOff;
-    self.autoScanCheckbox.state =
-        autoScanSetting(config::getInt(config::kAutoScan, kAutoScanSettingDefault)) ? NSControlStateValueOn
-                                                                                    : NSControlStateValueOff;
-    [self loadTints];
-}
-
-// The wells and checkboxes from the stored tint_* values. A tint of 0 shows
-// the default colour in a disabled well, so unticking No tint brings it
-// back.
-- (void)loadTints {
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(flushTints) object:nil];
-    _pendingTintMask = 0;
-    _savedTints = config::loadPalette();
-    const IntakePalette defaults;
-    for (size_t i = 0; i < kTintSlotCount && i < self.tintWells.count; i++) {
-        const IntakeRgba value = tintOf(_savedTints, kTintSlots[i]);
-        const BOOL off = value == 0;
-        self.tintWells[i].color = ColourForTint(off ? tintOf(defaults, kTintSlots[i]) : value);
-        self.tintWells[i].enabled = !off;
-        self.tintOffCheckboxes[i].state = off ? NSControlStateValueOn : NSControlStateValueOff;
-    }
-}
-
-- (void)notifySettingsChanged {
-    [[NSNotificationCenter defaultCenter] postNotificationName:IntakeSettingsDidChangeNotification object:nil];
-}
-
-// Writes `value` under `key` when it differs from `saved`. Returns whether
-// it wrote.
-- (BOOL)saveString:(NSString *)value key:(const char *)key saved:(NSString *)saved {
-    if ([value isEqualToString:saved ?: @""]) return NO;
-    config::setString(key, StdStr(value));
-    return YES;
-}
-
-// Every text control and the pending well colours, written when changed;
-// one notification for all.
-- (void)saveAllFields {
-    if (!self.isViewLoaded) return;
-    BOOL changed = [self writePendingTints];
-    BOOL pathsChanged = NO;
-
-    NSString *cli = Trimmed(self.cliField.stringValue);
-    if ([self saveString:cli key:config::kCliPath saved:self.savedCli]) {
-        self.savedCli = cli;
-        changed = pathsChanged = YES;
-    }
-    NSString *bun = Trimmed(self.bunField.stringValue);
-    if ([self saveString:bun key:config::kBunPath saved:self.savedBun]) {
-        self.savedBun = bun;
-        changed = pathsChanged = YES;
-    }
-    NSString *rules = Trimmed(self.rulesField.stringValue);
-    if ([self saveString:rules key:config::kRulesDir saved:self.savedRules]) {
-        self.savedRules = rules;
-        changed = pathsChanged = YES;
-    }
-    NSString *folders = [self.foldersTextView.string copy];
-    if ([self saveString:folders key:config::kWatchFolders saved:self.savedFolders]) {
-        self.savedFolders = folders;
-        changed = YES;
-    }
-    // B11: stored as typed, like watch_folders (parseShareLinks cleans
-    // each line when the settings are read).
-    NSString *links = [self.shareLinksTextView.string copy];
-    if ([self saveString:links key:config::kShareLinks saved:self.savedShareLinks]) {
-        self.savedShareLinks = links;
-        changed = YES;
-    }
-
-    if (pathsChanged) [self refreshPathHints];
-    if (changed) [self notifySettingsChanged];
-}
-
-// Ends editing in the page (so the field editor hands its text over), then
-// writes what changed.
-- (void)commitEdits {
-    NSWindow *window = self.view.window;
-    NSResponder *responder = window.firstResponder;
-    if ([responder isKindOfClass:[NSView class]] && [(NSView *)responder isDescendantOf:self.view]) {
-        [window makeFirstResponder:nil];
-    }
-    [self saveAllFields];
+- (void)statusChanged:(NSNotification *)notification {
+    _model->statusChanged();
 }
 
 #pragma mark - Text editing
 
 - (void)controlTextDidEndEditing:(NSNotification *)notification {
-    id field = notification.object;
-    if ([field isKindOfClass:[NSTextField class]]) {
-        NSTextField *textField = field;
-        NSString *clean = Trimmed(textField.stringValue);
-        if (![clean isEqualToString:textField.stringValue]) textField.stringValue = clean;
+    _model->editingEnded(static_cast<PrefsPart>([(NSTextField *)notification.object tag]));
+}
+
+- (PrefsPart)listOf:(id)textView {
+    for (const auto &[part, controls] : _controls->parts) {
+        if (controls.box != nil && controls.box == textView) return part;
     }
-    [self saveAllFields];
+    return PrefsPart::None;
 }
 
 - (void)textDidChange:(NSNotification *)notification {
-    if (notification.object == self.foldersTextView) [self refreshFolderFlags];
-    if (notification.object == self.shareLinksTextView) [self refreshShareLinkFlags];
+    _model->listEdited([self listOf:notification.object]);
 }
 
 - (void)textDidEndEditing:(NSNotification *)notification {
-    if (notification.object == self.foldersTextView || notification.object == self.shareLinksTextView) {
-        [self saveAllFields];
-    }
+    const PrefsPart part = [self listOf:notification.object];
+    if (part != PrefsPart::None) _model->editingEnded(part);
 }
 
 // Tab and Shift-Tab move through the form instead of inserting a tab.
 - (BOOL)textView:(NSTextView *)textView doCommandBySelector:(SEL)selector {
-    if (textView != self.foldersTextView && textView != self.shareLinksTextView) return NO;
     if (selector == @selector(insertTab:)) {
         [textView.window selectNextKeyView:nil];
         return YES;
@@ -1066,599 +676,52 @@ static BOOL g_savedShowsAlpha = NO;
     return NO;
 }
 
-#pragma mark - Hints
-
-// `text` may hold word joiners (IntakePrefsUnbrokenPaths); the tooltip does
-// not.
-- (void)setHint:(NSTextField *)hint text:(NSString *)text tone:(StatusTone)tone neutralIsHelper:(BOOL)helper {
-    hint.stringValue = text;
-    hint.toolTip = IntakePrefsPlainText(text);
-    hint.textColor = (tone == StatusTone::Neutral && helper) ? HintColor() : ToneColor(tone);
-}
-
-- (void)refreshPathHints {
-    const std::string cli = StdStr(Trimmed(self.cliField.stringValue));
-    const std::string bun = StdStr(Trimmed(self.bunField.stringValue));
-    const std::string rules = StdStr(Trimmed(self.rulesField.stringValue));
-    const std::string bundledCli = serviceBundledCli().path;
-    const std::vector<std::string> environment = processEnvironmentSnapshot();  // main thread only
-    const NSUInteger generation = ++self.hintGeneration;
-    __weak IntakePreferencesController *weakSelf = self;
-    dispatch_async(_checkQueue, ^{
-        const PathHints hints = ComputePathHints(cli, bun, rules, bundledCli, environment);
-        dispatch_async(dispatch_get_main_queue(), ^{
-            IntakePreferencesController *strongSelf = weakSelf;
-            if (strongSelf == nil || generation != strongSelf.hintGeneration) return;
-            [strongSelf applyPathHints:hints];
-        });
-    });
-    [self refreshSetupProbes];
-}
-
-// Card 2's lstats on the saved rules_dir (check queue), then the section.
-- (void)refreshSetupProbes {
-    const std::string rulesDir = trimmedSetting(config::getString(config::kRulesDir, ""));
-    const bool cliChosen = !trimmedSetting(config::getString(config::kCliPath, "")).empty() ||
-                           config::getInt(config::kUseBundledCli, 0) != 0;
-    const std::string bundledCli = serviceBundledCli().path;
-    const NSUInteger generation = ++self.probeGeneration;
-    __weak IntakePreferencesController *weakSelf = self;
-    dispatch_async(_checkQueue, ^{
-        auto probes = std::make_shared<SetupProbes>(ComputeSetupProbes(rulesDir, cliChosen, bundledCli));
-        dispatch_async(dispatch_get_main_queue(), ^{
-            IntakePreferencesController *strongSelf = weakSelf;
-            if (strongSelf == nil || generation != strongSelf.probeGeneration) return;
-            strongSelf->_probes = *probes;
-            strongSelf->_probesKnown = YES;
-            [strongSelf refreshSetupSection];
-        });
-    });
-}
-
-// Card 2's setup section (rulesCardState) from what is known now.
-- (void)refreshSetupSection {
-    if (!self.isViewLoaded) return;
-    const LoaderStatus status = serviceStatus();
-    RulesCardInput in;
-    in.loaderState = status.state;
-    in.noCliReason = status.noCliReason;
-    in.cliInfo = status.cliInfo;
-    in.rulesError = status.rulesError;
-    in.setupBusy = setupFlowBusy();
-    in.setupBusyText = setupFlowBusyText();
-    in.cliPath = trimmedSetting(config::getString(config::kCliPath, ""));
-    in.useBundledCli = config::getInt(config::kUseBundledCli, 0) != 0;
-    in.savedRulesDir = trimmedSetting(config::getString(config::kRulesDir, ""));
-    const bool probed = _probesKnown && _probes.rulesDir == in.savedRulesDir;
-    in.bundledPresent = _probesKnown ? _probes.bundledPresent : true;
-    in.rulesFound = probed ? _probes.rulesFound : FileProbe::Unknown;
-    in.maps = probed ? _probes.maps : MapsPresence();
-    in.home = StdStr(NSHomeDirectory());
-    [self.rulesSetup show:rulesCardState(in)];
-}
-
-// Card 1's requirements: doctor once per CLI in use (and when the page is
-// shown again, which forgets the key); while the CLI has not answered
-// `version` yet, no call.
-- (void)refreshRequirements {
-    if (!self.isViewLoaded) return;
-    const LoaderStatus status = serviceStatus();
-    const std::string cliPath = trimmedSetting(config::getString(config::kCliPath, ""));
-    const bool bundled = config::getInt(config::kUseBundledCli, 0) != 0;
-    const bool chosen = !cliPath.empty() || bundled;
-    if (chosen && status.cliInfo.cli.empty() && !status.cliInfo.hasCommands) {
-        self.doctorKey = nil;
-        ++self.doctorGeneration;
-        if (status.state == LoaderState::Loading) {
-            [self.requirements showRunning];
-        } else {
-            [self.requirements showNotRun:@(kDoctorNoCliText)];
-        }
-        return;
-    }
-    NSString *key = chosen ? [NSString stringWithFormat:@"%@|%d|%@|%d", NSStr(cliPath), bundled ? 1 : 0,
-                                                        NSStr(status.cliInfo.cli), doctorListed(status.cliInfo) ? 1 : 0]
-                           : @"none";
-    if ([key isEqualToString:self.doctorKey]) return;
-    self.doctorKey = key;
-    [self runDoctor];
-}
-
-- (void)runDoctor {
-    const NSUInteger generation = ++self.doctorGeneration;
-    [self.requirements showRunning];
-    __weak IntakePreferencesController *weakSelf = self;
-    serviceDoctor([weakSelf, generation](const ServiceDoctorResult &result) {
-        IntakePreferencesController *strongSelf = weakSelf;
-        if (strongSelf == nil || generation != strongSelf.doctorGeneration) return;
-        if (!result.notRun.empty()) {
-            [strongSelf.requirements showNotRun:NSStr(result.notRun)];
-        } else if (!result.error.empty()) {
-            [strongSelf.requirements showError:result.error];
-        } else {
-            [strongSelf.requirements showFindings:result.findings];
-        }
-    });
-}
-
-- (void)checkRequirements:(id)sender {
-    [self runDoctor];
-}
-
-// Set Up…, Build Maps… or Show in Finder, by the state shown.
-- (void)rulesSetupPressed:(id)sender {
-    const RulesCardState state = self.rulesSetup.state;
-    switch (state.button) {
-        case RulesCardButton::None: return;
-        case RulesCardButton::ShowInFinder:
-            if (!state.revealPath.empty()) {
-                [[NSWorkspace sharedWorkspace]
-                    activateFileViewerSelectingURLs:@[ [NSURL fileURLWithPath:NSStr(state.revealPath)] ]];
-            }
-            return;
-        case RulesCardButton::SetUp:
-        case RulesCardButton::BuildMaps: break;
-    }
-    // Set Up first saves the fields, so no stale field overwrites what
-    // Create writes. A Rules folder or CLI path typed but not saved yet
-    // changes what the card offers: then the card is refreshed for it and
-    // nothing opens (the user clicks the new button).
-    const std::string rulesBefore = trimmedSetting(config::getString(config::kRulesDir, ""));
-    const std::string cliBefore = trimmedSetting(config::getString(config::kCliPath, ""));
-    [self commitEdits];
-    if (trimmedSetting(config::getString(config::kRulesDir, "")) != rulesBefore ||
-        trimmedSetting(config::getString(config::kCliPath, "")) != cliBefore) {
-        [self refreshSetupProbes];
-        [self refreshSetupSection];
-        return;
-    }
-    SetupDefaults defaults;
-    defaults.rulesDir = state.setUpFolder;
-    const SetupMode mode = state.button == RulesCardButton::SetUp ? SetupMode::Full : SetupMode::MapsOnly;
-    std::string why;
-    if (!setupFlowOpen(self.view.window, mode, defaults, &why)) {
-        logInfo("setup: the sheet did not open: " + why);
-        NSBeep();
-    }
-}
-
-- (void)applyPathHints:(const PathHints &)h {
-    const bool bunAvailable = h.bun == PathCheck::Ok || (h.bun == PathCheck::Empty && !h.autoBun.empty());
-
-    // The bundled CLI
-    const bool useBundled = self.bundledCheckbox.state == NSControlStateValueOn;
-    if (!h.bundled) {
-        [self setHint:self.bundledHint
-                       text:@"Missing from this copy of Intake: reinstall it."
-                       tone:useBundled && h.cli == PathCheck::Empty ? StatusTone::Error : StatusTone::Warning
-            neutralIsHelper:NO];
-    } else {
-        NSMutableString *text = [NSMutableString stringWithString:@"Bundled CLI"];
-        const std::string &version = serviceBundledCli().version;
-        if (!version.empty()) [text appendFormat:@" %@", NSStr(version)];
-        [text appendString:@"."];
-        if (h.cli != PathCheck::Empty) {
-            [text appendString:@" Not used: a CLI path is set below."];
-        } else if (!useBundled) {
-            [text appendString:@" Not turned on: nothing runs and no row is tinted."];
-        }
-        [self setHint:self.bundledHint text:text tone:StatusTone::Neutral neutralIsHelper:YES];
-    }
-    self.bundledCheckbox.accessibilityHelp = self.bundledHint.stringValue;
-
-    // CLI path
-    if (h.cli == PathCheck::Empty) {
-        [self setHint:self.cliHint
-                       text:@"Leave empty to use the CLI that comes with Intake."
-                       tone:StatusTone::Neutral
-            neutralIsHelper:YES];
-    } else if (h.cli != PathCheck::Ok) {
-        [self setHint:self.cliHint
-                       text:[NSString stringWithFormat:@"Cannot run: %s.", pathCheckText(h.cli)]
-                       tone:StatusTone::Error
-            neutralIsHelper:NO];
-    } else if (h.script && !bunAvailable) {
-        [self setHint:self.cliHint
-                       text:@"A .ts script runs through bun, and bun was not found."
-                       tone:StatusTone::Warning
-            neutralIsHelper:NO];
-    } else {
-        [self setHint:self.cliHint
-                       text:h.script ? @"A .ts script: runs through bun." : @"An executable file."
-                       tone:StatusTone::Neutral
-            neutralIsHelper:YES];
-    }
-
-    // bun
-    self.bunField.placeholderString =
-        h.autoBun.empty() ? @"Automatic: not found" : [NSString stringWithFormat:@"Automatic: %@", NSStr(h.autoBun)];
-    if (h.bun == PathCheck::Empty) {
-        // Each path kept on one line (AppKit breaks after a "/" otherwise).
-        [self setHint:self.bunHint
-                       text:IntakePrefsUnbrokenPaths(@"Empty: looks in ~/.bun/bin, /opt/homebrew/bin and /usr/local/bin.")
-                       tone:StatusTone::Neutral
-            neutralIsHelper:YES];
-    } else if (h.bun == PathCheck::Ok) {
-        [self setHint:self.bunHint text:@"An executable file." tone:StatusTone::Neutral neutralIsHelper:YES];
-    } else {
-        NSString *text =
-            h.script ? [NSString stringWithFormat:@"Cannot run: %s; the .ts CLI needs it.", pathCheckText(h.bun)]
-                     : [NSString stringWithFormat:@"Cannot run: %s; ignored, this CLI does not need bun.",
-                                                  pathCheckText(h.bun)];
-        [self setHint:self.bunHint text:text tone:h.script ? StatusTone::Error : StatusTone::Warning neutralIsHelper:NO];
-    }
-
-    // Rules folder
-    if (h.rules == PathCheck::Empty) {
-        [self setHint:self.rulesHint
-                       text:@"Empty: the CLI uses its own rules setting."
-                       tone:StatusTone::Neutral
-            neutralIsHelper:YES];
-    } else if (h.rules == PathCheck::Ok) {
-        [self setHint:self.rulesHint
-                       text:@"The CLI reads its rules from this folder."
-                       tone:StatusTone::Neutral
-            neutralIsHelper:YES];
-    } else {
-        [self setHint:self.rulesHint
-                       text:[NSString stringWithFormat:@"Not usable: %s.", pathCheckText(h.rules)]
-                       tone:StatusTone::Error
-            neutralIsHelper:NO];
-    }
-
-    self.cliField.accessibilityHelp = IntakePrefsPlainText(self.cliHint.stringValue);
-    self.bunField.accessibilityHelp = IntakePrefsPlainText(self.bunHint.stringValue);
-    self.rulesField.accessibilityHelp = IntakePrefsPlainText(self.rulesHint.stringValue);
-}
-
-// Highlights problem lines in place and lists them under the field.
-- (void)refreshFolderFlags {
-    NSTextView *textView = self.foldersTextView;
-    NSString *text = textView.string ?: @"";
-    const std::vector<FolderLine> lines = parseFolderLines(StdStr(text));
-
-    NSLayoutManager *layout = textView.layoutManager;
-    const NSRange all = NSMakeRange(0, text.length);
-    [layout removeTemporaryAttribute:NSBackgroundColorAttributeName forCharacterRange:all];
-    NSArray<NSValue *> *ranges = LineRanges(text);
-
-    // One line per problem: red for an ignored line, orange for a warning.
-    NSMutableAttributedString *listing = [[NSMutableAttributedString alloc] init];
-    NSFont *font = self.foldersHint.font ?: [NSFont systemFontOfSize:10];
-    size_t problemCount = 0;
-    size_t listed = 0;
-    for (const FolderLine &line : lines) {
-        if (line.problem == FolderLineProblem::None) continue;
-        problemCount++;
-        NSColor *color = line.problem == FolderLineProblem::NotAbsolute ? [NSColor systemRedColor]
-                                                                        : [NSColor systemOrangeColor];
-        if (line.line >= 1 && line.line <= ranges.count) {
-            const NSRange range = ranges[line.line - 1].rangeValue;
-            if (range.length > 0) {
-                [layout addTemporaryAttribute:NSBackgroundColorAttributeName
-                                        value:[color colorWithAlphaComponent:0.22]
-                            forCharacterRange:range];
-            }
-        }
-        if (listed < kMaxListedProblems) {
-            NSString *entry = [NSString stringWithFormat:@"%@Line %zu (%@): %s", listing.length ? @"\n" : @"",
-                                                         line.line, NSStr(line.text),
-                                                         folderLineProblemText(line.problem)];
-            [listing appendAttributedString:[[NSAttributedString alloc]
-                                                initWithString:entry
-                                                    attributes:@{NSFontAttributeName : font,
-                                                                 NSForegroundColorAttributeName : color}]];
-            listed++;
-        }
-    }
-    if (problemCount > listed) {
-        NSString *more = [NSString stringWithFormat:@"\n… and %zu more", problemCount - listed];
-        [listing appendAttributedString:[[NSAttributedString alloc]
-                                            initWithString:more
-                                                attributes:@{NSFontAttributeName : font,
-                                                             NSForegroundColorAttributeName :
-                                                                 [NSColor secondaryLabelColor]}]];
-    }
-
-    if (problemCount == 0) {
-        self.foldersHint.stringValue = @"One absolute path per line, added to the income folders and the folders of "
-                                       @"known releases, which are always watched.";
-        self.foldersHint.textColor = HintColor();
-    } else {
-        self.foldersHint.attributedStringValue = listing;
-    }
-    textView.accessibilityHelp = self.foldersHint.stringValue;
-}
-
-// B11: reads the share links on the check queue (the field may name a path
-// under a symlink into a share: readShareLink decides from the mount table
-// before it examines anything), then shows one flag per line. A newer edit
-// supersedes a check still running.
-- (void)refreshShareLinkFlags {
-    const std::string text = StdStr(self.shareLinksTextView.string ?: @"");
-    const NSUInteger generation = ++self.linkFlagGeneration;
-    __weak IntakePreferencesController *weakSelf = self;
-    dispatch_async(_checkQueue, ^{
-        auto flags = std::make_shared<std::vector<ShareLinkFlag>>(ComputeShareLinkFlags(text));
-        dispatch_async(dispatch_get_main_queue(), ^{
-            IntakePreferencesController *strongSelf = weakSelf;
-            if (strongSelf == nil || generation != strongSelf.linkFlagGeneration) return;
-            [strongSelf applyShareLinkFlags:*flags];
-        });
-    });
-}
-
-// The hint, then one line per link: unused links in orange (highlighted in
-// the field), lines that are not usable paths in red, used links in the
-// secondary colour. The text is the one the flags were read from: every
-// edit starts a newer check, which discards this one.
-- (void)applyShareLinkFlags:(const std::vector<ShareLinkFlag> &)flags {
-    NSTextView *textView = self.shareLinksTextView;
-    NSString *text = textView.string ?: @"";
-    NSLayoutManager *layout = textView.layoutManager;
-    [layout removeTemporaryAttribute:NSBackgroundColorAttributeName forCharacterRange:NSMakeRange(0, text.length)];
-    NSArray<NSValue *> *ranges = LineRanges(text);
-
-    NSFont *font = self.shareLinksHint.font ?: [NSFont systemFontOfSize:10];
-    NSMutableAttributedString *listing = [[NSMutableAttributedString alloc]
-        initWithString:kShareLinksHint
-            attributes:@{NSFontAttributeName : font, NSForegroundColorAttributeName : HintColor()}];
-    size_t listed = 0;
-    for (const ShareLinkFlag &f : flags) {
-        NSColor *color = f.tone == StatusTone::Neutral ? [NSColor secondaryLabelColor] : ToneColor(f.tone);
-        if (f.tone != StatusTone::Neutral && f.line >= 1 && f.line <= ranges.count) {
-            const NSRange range = ranges[f.line - 1].rangeValue;
-            if (range.length > 0 && NSMaxRange(range) <= text.length) {
-                [layout addTemporaryAttribute:NSBackgroundColorAttributeName
-                                        value:[color colorWithAlphaComponent:0.22]
-                            forCharacterRange:range];
-            }
-        }
-        if (listed < kMaxListedProblems) {
-            NSString *entry =
-                [NSString stringWithFormat:@"\nLine %zu (%@): %@", f.line, NSStr(f.text), NSStr(f.flag)];
-            [listing appendAttributedString:[[NSAttributedString alloc]
-                                                initWithString:entry
-                                                    attributes:@{NSFontAttributeName : font,
-                                                                 NSForegroundColorAttributeName : color}]];
-            listed++;
-        }
-    }
-    if (flags.size() > listed) {
-        NSString *more = [NSString stringWithFormat:@"\n… and %zu more", flags.size() - listed];
-        [listing appendAttributedString:[[NSAttributedString alloc]
-                                            initWithString:more
-                                                attributes:@{NSFontAttributeName : font,
-                                                             NSForegroundColorAttributeName :
-                                                                 [NSColor secondaryLabelColor]}]];
-    }
-    self.shareLinksHint.attributedStringValue = listing;
-    textView.accessibilityHelp = self.shareLinksHint.stringValue;
-}
-
 #pragma mark - Actions
 
-- (void)runOpenPanel:(NSOpenPanel *)panel completion:(void (^)(NSURL *url))completion {
+- (void)toggled:(NSButton *)sender {
+    _model->switched(static_cast<PrefsPart>(sender.tag), sender.state == NSControlStateValueOn);
+}
+
+- (void)choicePicked:(NSPopUpButton *)sender {
+    if (sender.indexOfSelectedItem < 0) return;
+    _model->picked(static_cast<PrefsPart>(sender.tag), static_cast<std::size_t>(sender.indexOfSelectedItem));
+}
+
+- (void)buttonPressed:(NSButton *)sender {
+    _model->pressed(static_cast<PrefsPart>(sender.tag));
+}
+
+- (void)tintPicked:(NSColorWell *)sender {
+    _model->tintPicked(static_cast<std::size_t>(sender.tag));
+}
+
+- (void)tintSwitchedOff:(NSButton *)sender {
+    _model->tintSwitchedOff(static_cast<std::size_t>(sender.tag), sender.state == NSControlStateValueOn);
+}
+
+- (void)browse:(NSButton *)sender {
+    const PrefsPart part = static_cast<PrefsPart>(sender.tag);
+    const PrefsChooser chooser = _model->chooser(part);
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.canChooseFiles = !chooser.folder;
+    panel.canChooseDirectories = chooser.folder;
+    if (chooser.folder) panel.canCreateDirectories = NO;
+    panel.message = ns(chooser.message);
+    panel.directoryURL = chooser.start.empty() ? nil : [NSURL fileURLWithPath:ns(chooser.start) isDirectory:YES];
     panel.allowsMultipleSelection = NO;
     panel.showsHiddenFiles = YES;
+    __weak IntakePreferencesController *weakSelf = self;
+    void (^done)(NSModalResponse) = ^(NSModalResponse result) {
+        IntakePreferencesController *strongSelf = weakSelf;
+        if (strongSelf == nil || result != NSModalResponseOK || panel.URL == nil) return;
+        strongSelf->_model->chosen(part, Typed(panel.URL.path));
+    };
     NSWindow *window = self.view.window;
     if (window) {
-        [panel beginSheetModalForWindow:window
-                      completionHandler:^(NSModalResponse result) {
-                          if (result == NSModalResponseOK && panel.URL) completion(panel.URL);
-                      }];
-    } else if ([panel runModal] == NSModalResponseOK && panel.URL) {
-        completion(panel.URL);
-    }
-}
-
-- (NSURL *)directoryURLForField:(NSTextField *)field fallback:(NSString *)fallback {
-    NSString *current = Trimmed(field.stringValue);
-    NSString *directory = current.length ? current.stringByDeletingLastPathComponent : fallback;
-    return directory.length ? [NSURL fileURLWithPath:directory isDirectory:YES] : nil;
-}
-
-- (void)browseCli:(id)sender {
-    NSOpenPanel *panel = [NSOpenPanel openPanel];
-    panel.canChooseFiles = YES;
-    panel.canChooseDirectories = NO;
-    panel.message = @"Choose the intake CLI: an executable, or a .ts script that runs through bun.";
-    panel.directoryURL = [self directoryURLForField:self.cliField fallback:NSHomeDirectory()];
-    __weak IntakePreferencesController *weakSelf = self;
-    [self runOpenPanel:panel
-            completion:^(NSURL *url) {
-                weakSelf.cliField.stringValue = url.path;
-                [weakSelf saveAllFields];
-            }];
-}
-
-- (void)browseBun:(id)sender {
-    NSOpenPanel *panel = [NSOpenPanel openPanel];
-    panel.canChooseFiles = YES;
-    panel.canChooseDirectories = NO;
-    panel.message = @"Choose the bun executable.";
-    panel.directoryURL = [self directoryURLForField:self.bunField
-                                           fallback:[NSHomeDirectory() stringByAppendingPathComponent:@".bun/bin"]];
-    __weak IntakePreferencesController *weakSelf = self;
-    [self runOpenPanel:panel
-            completion:^(NSURL *url) {
-                weakSelf.bunField.stringValue = url.path;
-                [weakSelf saveAllFields];
-            }];
-}
-
-- (void)browseRules:(id)sender {
-    NSOpenPanel *panel = [NSOpenPanel openPanel];
-    panel.canChooseFiles = NO;
-    panel.canChooseDirectories = YES;
-    panel.canCreateDirectories = NO;
-    panel.message = @"Choose the folder that holds the intake rules.";
-    NSString *current = Trimmed(self.rulesField.stringValue);
-    panel.directoryURL = [NSURL fileURLWithPath:current.length ? current : NSHomeDirectory() isDirectory:YES];
-    __weak IntakePreferencesController *weakSelf = self;
-    [self runOpenPanel:panel
-            completion:^(NSURL *url) {
-                weakSelf.rulesField.stringValue = url.path;
-                [weakSelf saveAllFields];
-            }];
-}
-
-- (void)useBundledChanged:(id)sender {
-    config::setInt(config::kUseBundledCli, self.bundledCheckbox.state == NSControlStateValueOn ? 1 : 0);
-    [self refreshPathHints];
-    [self refreshSetupSection];
-    [self notifySettingsChanged];
-}
-
-- (void)logLevelChanged:(id)sender {
-    const NSInteger index = self.logLevelPopup.indexOfSelectedItem;
-    if (index < 0 || index > 2) return;
-    config::setInt(config::kLogLevel, index);
-    [self notifySettingsChanged];
-}
-
-- (void)confirmRejectChanged:(id)sender {
-    config::setInt(config::kConfirmReject, self.confirmRejectCheckbox.state == NSControlStateValueOn ? 1 : 0);
-    [self notifySettingsChanged];
-}
-
-- (void)confirmGcChanged:(id)sender {
-    config::setInt(config::kConfirmGc, self.confirmGcCheckbox.state == NSControlStateValueOn ? 1 : 0);
-    [self notifySettingsChanged];
-}
-
-- (void)autoScanChanged:(id)sender {
-    config::setInt(config::kAutoScan, self.autoScanCheckbox.state == NSControlStateValueOn ? 1 : 0);
-    [self notifySettingsChanged];
-}
-
-#pragma mark - Row colours
-
-// The well's colour in sRGB, packed; false when it cannot be converted (a
-// pattern colour, for one).
-- (BOOL)packedColourOf:(NSColorWell *)well into:(IntakeRgba *)out {
-    NSColor *srgb = [well.color colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
-    if (srgb == nil) return NO;
-    *out = packRgba(srgb.redComponent, srgb.greenComponent, srgb.blueComponent, srgb.alphaComponent);
-    return YES;
-}
-
-- (void)tintWellChanged:(NSColorWell *)well {
-    const NSUInteger index = [self.tintWells indexOfObjectIdenticalTo:well];
-    if (index == NSNotFound || index >= kTintSlotCount) return;
-    const TintSlot slot = kTintSlots[index];
-    IntakeRgba packed = 0;
-    if (![self packedColourOf:well into:&packed]) {
-        // Not convertible to sRGB: the stored value stays, and so does the
-        // colour shown for it.
-        const IntakeRgba kept = (_pendingTintMask & (1u << index)) ? tintOf(_pendingTints, slot) : tintOf(_savedTints, slot);
-        well.color = ColourForTint(kept != 0 ? kept : tintOf(IntakePalette(), slot));
-        return;
-    }
-    setTint(_pendingTints, slot, packed);
-    _pendingTintMask |= 1u << index;
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(flushTints) object:nil];
-    [self performSelector:@selector(flushTints) withObject:nil afterDelay:kTintWriteDelay];
-}
-
-- (void)flushTints {
-    if ([self writePendingTints]) [self notifySettingsChanged];
-}
-
-// Writes the pending well colours that differ from the stored ones. A well
-// that came out fully transparent black packs to 0, which means no tint:
-// the page shows it as such. Returns whether it wrote.
-- (BOOL)writePendingTints {
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(flushTints) object:nil];
-    if (_pendingTintMask == 0) return NO;
-    BOOL wrote = NO;
-    for (size_t i = 0; i < kTintSlotCount; i++) {
-        if (!(_pendingTintMask & (1u << i))) continue;
-        const TintSlot slot = kTintSlots[i];
-        const IntakeRgba value = tintOf(_pendingTints, slot);
-        if (value == 0 && i < self.tintWells.count) {
-            self.tintOffCheckboxes[i].state = NSControlStateValueOn;
-            [self.tintWells[i] deactivate];
-            self.tintWells[i].color = ColourForTint(tintOf(IntakePalette(), slot));
-            self.tintWells[i].enabled = NO;
-        }
-        if (value == tintOf(_savedTints, slot)) continue;
-        config::setInt(tintKey(slot), static_cast<int64_t>(value));
-        setTint(_savedTints, slot, value);
-        wrote = YES;
-    }
-    _pendingTintMask = 0;
-    return wrote;
-}
-
-- (void)tintOffChanged:(NSButton *)sender {
-    const NSUInteger index = [self.tintOffCheckboxes indexOfObjectIdenticalTo:sender];
-    if (index == NSNotFound || index >= kTintSlotCount || index >= self.tintWells.count) return;
-    const TintSlot slot = kTintSlots[index];
-    // Other wells' pending colours go first; this slot's is replaced.
-    _pendingTintMask &= ~(1u << index);
-    BOOL changed = [self writePendingTints];
-    NSColorWell *well = self.tintWells[index];
-    IntakeRgba value = 0;
-    if (sender.state == NSControlStateValueOn) {
-        [well deactivate];
-        well.enabled = NO;
+        [panel beginSheetModalForWindow:window completionHandler:done];
     } else {
-        well.enabled = YES;
-        if (![self packedColourOf:well into:&value] || value == 0) value = tintOf(IntakePalette(), slot);
-        well.color = ColourForTint(value);
+        done([panel runModal]);
     }
-    if (value != tintOf(_savedTints, slot)) {
-        config::setInt(tintKey(slot), static_cast<int64_t>(value));
-        setTint(_savedTints, slot, value);
-        changed = YES;
-    }
-    if (changed) [self notifySettingsChanged];
-}
-
-// Removes the six keys: the defaults apply again.
-- (void)resetColours:(id)sender {
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(flushTints) object:nil];
-    _pendingTintMask = 0;
-    for (NSColorWell *well in self.tintWells) [well deactivate];
-    for (TintSlot slot : kTintSlots) config::deleteInt(tintKey(slot));
-    const BOOL changed = !(_savedTints == IntakePalette());
-    [self loadTints];
-    if (changed) [self notifySettingsChanged];
-}
-
-- (void)testCli:(id)sender {
-    [self commitEdits];
-    self.testButton.enabled = NO;
-    [self.testSpinner startAnimation:nil];
-    self.actionResult.stringValue = @"Running intake version…";
-    self.actionResult.textColor = [NSColor secondaryLabelColor];
-    __weak IntakePreferencesController *weakSelf = self;
-    serviceTestCli(^(bool ok, const std::string &text) {
-        IntakePreferencesController *strongSelf = weakSelf;
-        if (strongSelf == nil) return;
-        strongSelf.testButton.enabled = YES;
-        [strongSelf.testSpinner stopAnimation:nil];
-        strongSelf.actionResult.stringValue = [NSString stringWithFormat:@"Test CLI: %@", NSStr(text)];
-        strongSelf.actionResult.textColor = ok ? [NSColor systemGreenColor] : [NSColor systemRedColor];
-    });
-}
-
-- (void)reloadNow:(id)sender {
-    [self commitEdits];
-    // Only the latest click reports; an earlier one finishing is not it.
-    const NSUInteger token = ++self.reloadToken;
-    self.actionResult.stringValue = @"Reloading…";
-    self.actionResult.textColor = [NSColor secondaryLabelColor];
-    __weak IntakePreferencesController *weakSelf = self;
-    serviceReload(true, ^(const LoaderStatus &status) {
-        IntakePreferencesController *strongSelf = weakSelf;
-        if (strongSelf == nil || token != strongSelf.reloadToken) return;
-        strongSelf.actionResult.stringValue =
-            status.state == LoaderState::Stopped ? @"Not running." : @"Reload finished.";
-        strongSelf.actionResult.textColor = [NSColor secondaryLabelColor];
-        [strongSelf refreshStatus];
-    });
 }
 
 - (void)showComponentInfo:(NSButton *)sender {
@@ -1670,68 +733,32 @@ static BOOL g_savedShowsAlpha = NO;
     ]);
 }
 
-#pragma mark - Status
-
-- (void)statusChanged:(NSNotification *)notification {
-    [self refreshStatus];
-    [self refreshSetupProbes];
-}
-
-- (void)refreshStatus {
-    if (!self.isViewLoaded) return;
-    const LoaderStatus status = serviceStatus();
-    const StatusDisplay display = statusDisplay(status);
-    self.stateValue.stringValue = NSStr(display.state);
-    self.stateValue.textColor = display.tone == StatusTone::Neutral ? [NSColor labelColor] : ToneColor(display.tone);
-    self.cliVersionValue.stringValue = NSStr(display.cliVersion);
-    self.rootsValue.stringValue = NSStr(display.roots);
-    self.errorValue.stringValue = NSStr(display.lastError);
-    self.errorValue.textColor = status.error.empty() ? [NSColor labelColor] : ToneColor(display.tone);
-
-    const IncomeDisplay income = incomeDisplay(status);
-    NSMutableArray<NSArray<NSString *> *> *rows = [NSMutableArray array];
-    NSMutableIndexSet *missing = [NSMutableIndexSet indexSet];
-    for (const IncomeDisplayRow &row : income.rows) {
-        NSString *state = income.fromCli ? (row.exists ? @"Found" : @"Missing") : @"Has releases";
-        if (!row.exists) [missing addIndex:rows.count];
-        [rows addObject:@[ NSStr(row.name), NSStr(row.path), state ]];
-    }
-    self.incomeRows = rows;
-    self.missingIncomeRows = missing;
-    [self.incomeTable reloadData];
-    self.incomeNote.stringValue = NSStr(income.note);
-    [self refreshSetupSection];
-    [self refreshRequirements];
-}
-
 #pragma mark - Income table
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
-    return static_cast<NSInteger>(self.incomeRows.count);
+    return static_cast<NSInteger>(_controls->incomeRows.size());
 }
 
-- (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
+- (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)column row:(NSInteger)index {
     NSTextField *cell = [tableView makeViewWithIdentifier:column.identifier owner:self];
     if (cell == nil) {
         cell = [NSTextField labelWithString:@""];
         cell.identifier = column.identifier;
-        cell.font = [NSFont systemFontOfSize:11];
+        cell.font = [NSFont systemFontOfSize:kHintFontSize];
         cell.lineBreakMode = NSLineBreakByTruncatingMiddle;
     }
-    if (row < 0 || static_cast<NSUInteger>(row) >= self.incomeRows.count) return cell;
-    NSArray<NSString *> *values = self.incomeRows[static_cast<NSUInteger>(row)];
-    NSString *identifier = column.identifier;
-    const BOOL missing = [self.missingIncomeRows containsIndex:static_cast<NSUInteger>(row)];
-    if ([identifier isEqualToString:@"name"]) {
-        cell.stringValue = values[0];
-        cell.textColor = [NSColor labelColor];
-    } else if ([identifier isEqualToString:@"path"]) {
-        cell.stringValue = values[1];
-        cell.toolTip = values[1];
-        cell.textColor = missing ? [NSColor secondaryLabelColor] : [NSColor labelColor];
+    if (index < 0 || static_cast<std::size_t>(index) >= _controls->incomeRows.size()) return cell;
+    const PrefsIncomeRow &row = _controls->incomeRows[static_cast<std::size_t>(index)];
+    if ([column.identifier isEqualToString:@"name"]) {
+        cell.stringValue = ns(row.name);
+        cell.textColor = IntakePrefsToneColour(PrefsTone::Plain);
+    } else if ([column.identifier isEqualToString:@"path"]) {
+        cell.stringValue = ns(row.path);
+        cell.toolTip = cell.stringValue;
+        cell.textColor = IntakePrefsToneColour(row.pathTone);
     } else {
-        cell.stringValue = values[2];
-        cell.textColor = missing ? [NSColor systemOrangeColor] : [NSColor secondaryLabelColor];
+        cell.stringValue = ns(row.state);
+        cell.textColor = IntakePrefsToneColour(row.stateTone);
     }
     return cell;
 }

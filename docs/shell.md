@@ -57,6 +57,7 @@ A tab starts only when you first show it, so Tidal, for example, does not search
 Right-click a gap between the panels for:
 - **Show Visualisations** / **Hide Visualisations**, and the three modes
 - **Show** or **Hide** for each drawer, named after its tabs, for example **Show Queue and Library**
+- **Customize Playback Controls…**, with Playback Controls 0.3.0 or later
 - **JL Shell Preferences…**
 
 ### Look
@@ -85,6 +86,7 @@ Access settings via **Preferences > Display > JL Shell**, or right-click a gap b
 |---------|-------------|---------|
 | Layout | The preset | Player bar at the bottom |
 | Playback controls | Where the controls sit under Waveform on top: Bar along the bottom, or Bottom of the sidebar, middle column or inspector | Bar along the bottom |
+| Controls width | Room for the controls beside the waveform, 320 to 640 pt; not used under Waveform on top | 320 pt |
 | Sidebar | Playlist Organizer, or Playlists (foobar2000) | Playlist Organizer |
 | Playlist page | SimPlaylist, or Playlist (foobar2000) | SimPlaylist |
 

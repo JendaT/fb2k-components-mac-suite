@@ -10,13 +10,15 @@
 //  long paths truncating in their fields; the income table with 1 and 8
 //  rows; the Rules page with 8 income rows and three E_EXISTS lines
 //  scrolling inside its box; long error texts wrapping; the Tab order and
-//  the accessibility labels; edits reported to the delegate (fields, the
-//  table, + and −, Same as library) and left alone by later renders.
+//  the accessibility labels; edits reported to the events (fields, the
+//  table, + and −, Same as library) and left alone by later renders; and
+//  every page of SetupSheetCases.h against the recorded one, which core's
+//  IntakeSetupPagesTests compares its page plan with.
 //
 //  Compiled standalone under ASan+UBSan; see Scripts/run_tests.sh.
 //
 // TEST_DEPS: src/UI/IntakeSetupSheet.mm
-// TEST_DEPS: src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
+// TEST_DEPS: ../../shared/mac/MacBridge.mm
 // TEST_FRAMEWORKS: AppKit
 //
 
@@ -24,6 +26,8 @@
 
 #import "../src/UI/IntakeSetupSheet.h"
 #include "../src/Core/IntakeNames.h"
+#include "../../../core/intake/tests/RecordedCases.h"
+#include "../../../core/intake/tests/SetupSheetCases.h"
 #include "TestHarness.h"
 
 #include <string>
@@ -31,8 +35,8 @@
 
 using namespace intake;
 
-// Records what the sheet tells its delegate.
-@interface SheetTestDelegate : NSObject <JLIntakeSetupSheetDelegate>
+// What the sheet tells the flow.
+@interface SheetTestDelegate : NSObject
 @property (nonatomic) int continues;
 @property (nonatomic) int backs;
 @property (nonatomic) int closes;
@@ -40,47 +44,36 @@ using namespace intake;
 @property (nonatomic) int creates;
 @property (nonatomic) int builds;
 @property (nonatomic) int specs;
-@property (nonatomic) int journals;
-@property (nonatomic) int rulesDirs;
+- (std::shared_ptr<SetupSheetEvents>)events;
 - (const SetupSpec &)spec;
 - (const std::string &)journal;
 - (const std::string &)rulesDir;
 @end
 
 @implementation SheetTestDelegate {
+@public
     SetupSpec _spec;
     std::string _journal;
     std::string _rulesDir;
 }
-- (void)setupSheetContinue:(JLIntakeSetupSheet *)sheet {
-    _continues++;
-}
-- (void)setupSheetBack:(JLIntakeSetupSheet *)sheet {
-    _backs++;
-}
-- (void)setupSheetClose:(JLIntakeSetupSheet *)sheet {
-    _closes++;
-}
-- (void)setupSheetCheckAgain:(JLIntakeSetupSheet *)sheet {
-    _checks++;
-}
-- (void)setupSheetCreate:(JLIntakeSetupSheet *)sheet {
-    _creates++;
-}
-- (void)setupSheetBuild:(JLIntakeSetupSheet *)sheet {
-    _builds++;
-}
-- (void)setupSheet:(JLIntakeSetupSheet *)sheet changedSpec:(const SetupSpec &)spec {
-    _specs++;
-    _spec = spec;
-}
-- (void)setupSheet:(JLIntakeSetupSheet *)sheet changedJournal:(const std::string &)path {
-    _journals++;
-    _journal = path;
-}
-- (void)setupSheet:(JLIntakeSetupSheet *)sheet changedRulesDir:(const std::string &)path {
-    _rulesDirs++;
-    _rulesDir = path;
+- (std::shared_ptr<SetupSheetEvents>)events {
+    struct Events final : SetupSheetEvents {
+        SheetTestDelegate *d;
+        explicit Events(SheetTestDelegate *delegate) : d(delegate) {}
+        void continuePressed() override { d.continues++; }
+        void back() override { d.backs++; }
+        void closePressed() override { d.closes++; }
+        void checkAgain() override { d.checks++; }
+        void createPressed() override { d.creates++; }
+        void buildPressed() override { d.builds++; }
+        void setSpec(const SetupSpec &spec) override {
+            d.specs++;
+            d->_spec = spec;
+        }
+        void setJournalPath(const std::string &path) override { d->_journal = path; }
+        void setRulesDir(const std::string &path) override { d->_rulesDir = path; }
+    };
+    return std::make_shared<Events>(self);
 }
 - (const SetupSpec &)spec {
     return _spec;
@@ -96,6 +89,11 @@ using namespace intake;
 namespace {
 
 const CGFloat kTol = 0.5;
+
+NSString *JLIntakeSetupLabel(NSString *name) {
+    return [@"Intake setup " stringByAppendingString:name];
+}
+
 const std::string kLibrary = "/Volumes/music/fixture-library/music.hq";
 const std::string kRules = "/Volumes/music/fixture-library/music.meta/rules";
 const std::string kLongPath =
@@ -143,8 +141,7 @@ void dryRunOk(SetupModel &m) {
 }
 
 JLIntakeSetupSheet *newSheet(SheetTestDelegate *delegate) {
-    JLIntakeSetupSheet *sheet = [[JLIntakeSetupSheet alloc] init];
-    sheet.delegate = delegate;
+    JLIntakeSetupSheet *sheet = [[JLIntakeSetupSheet alloc] initWithEvents:[delegate events]];
     sheet.clock = ^double {
         return 1000.0;
     };
@@ -698,6 +695,12 @@ static void testRulesScrolls() {
     CHECK(showsTextContaining(sheet, @"No rules file was written."), "the error line");
     CHECK(!showsText(sheet, S(kDryRunRunningText)), "no Checking… while nothing runs");
     CHECK(!sheet.rightButton.enabled, "Create disabled until a check passes");
+
+    g_context = "rules page: a line that is not UTF-8";
+    failedCreate.create.errorLines = {"bad \xff", "good"};
+    sheet = newSheet(d);
+    [sheet render:failedCreate];
+    CHECK(showsText(sheet, @"\ngood"), "only that line is empty");
 }
 
 // Long texts wrap: CheckFailed, a failed doctor, a failed build.
@@ -785,7 +788,7 @@ static void testErrorTextsWrap() {
     maps.build.startedAt = 1000.0 - 130;
     [sheet render:maps];
     checkFrame(sheet, "building");
-    CHECK(showsText(sheet, JLIntakeSetupReadingText), "Reading… while the layout is read");
+    CHECK(showsText(sheet, @"Reading…"), "Reading… while the layout is read");
     CHECK(showsText(sheet, S(buildRunningText(1000.0 - 130, 1000.0))), "the running line from the clock");
     maps.build = BuildState();
     maps.build.blocker = "a scan is running";
@@ -833,7 +836,7 @@ static void testKeyOrder() {
     CHECK([order[1].accessibilityLabel isEqualToString:JLIntakeSetupLabel(@"Add income folders")], "then +");
 }
 
-// Edits go to the delegate at once; a render of the same page leaves what
+// Edits go to the events at once; a render of the same page leaves what
 // is typed alone.
 static void testEdits() {
     SheetTestDelegate *d = [[SheetTestDelegate alloc] init];
@@ -902,6 +905,171 @@ static void testEnd() {
     CHECK(weak == nil, "then released");
 }
 
+// --- the recorded pages ---
+
+namespace {
+
+std::string quotedText(NSString *s) {
+    return setup_cases::inQuotes((s ?: @"").UTF8String);
+}
+
+std::string colourName(NSColor *colour) {
+    if ([colour isEqual:[NSColor labelColor]]) return "plain";
+    if ([colour isEqual:[NSColor secondaryLabelColor]]) return "grey";
+    if ([colour isEqual:[NSColor systemRedColor]]) return "red";
+    if ([colour isEqual:[NSColor systemOrangeColor]]) return "orange";
+    if ([colour isEqual:[NSColor systemGreenColor]]) return "green";
+    if ([colour isEqual:[NSColor systemBlueColor]]) return "blue";
+    return "?";
+}
+
+std::string plainNumber(CGFloat n) {
+    return std::to_string(std::lround(n));
+}
+
+// The page's lines, as fixtures/setup-sheet.txt has them.
+struct PageLines {
+    std::string out;
+
+    void line(const std::string &s) { out += s + "\n"; }
+
+    // Word joiners keep the Mac's lines from breaking at a "/".
+    static std::string said(NSTextField *label) {
+        return quotedText([label.stringValue stringByReplacingOccurrencesOfString:@"\u2060" withString:@""]);
+    }
+
+    static CGFloat boxWidth() {
+        const NSSize size = [NSScrollView contentSizeForFrameSize:NSMakeSize(520, 200)
+                                          horizontalScrollerClass:nil
+                                            verticalScrollerClass:[NSScroller class]
+                                                       borderType:NSBezelBorder
+                                                      controlSize:NSControlSizeRegular
+                                                    scrollerStyle:NSScrollerStyleLegacy];
+        return std::floor(size.width) - 12;
+    }
+
+    void label(NSTextField *label) {
+        std::string s = "line " + plainNumber(label.font.pointSize);
+        const bool wraps = label.lineBreakMode == NSLineBreakByWordWrapping;
+        if (wraps) {
+            const CGFloat less = (insideClipView(label) ? boxWidth() : 520) - label.preferredMaxLayoutWidth;
+            s += " wrap" + (less == 0 ? std::string() : " less " + plainNumber(less));
+        }
+        if (label.selectable) s += " select";
+        NSAttributedString *text = label.attributedStringValue;
+        __block int runs = 0;
+        __block std::string coloured;
+        [text enumerateAttribute:NSForegroundColorAttributeName
+                         inRange:NSMakeRange(0, text.length)
+                         options:0
+                      usingBlock:^(NSColor *colour, NSRange range, BOOL *) {
+                          runs++;
+                          coloured += " " + colourName(colour) + " " +
+                                      quotedText([text.string substringWithRange:range]);
+                      }];
+        line(s + (runs > 1 ? coloured : " " + colourName(label.textColor) + " " + said(label)));
+    }
+
+    void view(NSView *view) {
+        if (view.hidden) return;
+        const std::string name = quotedText(view.accessibilityLabel);
+        if ([view isKindOfClass:[NSStackView class]]) {
+            for (NSView *child in ((NSStackView *)view).arrangedSubviews) this->view(child);
+        } else if ([view isKindOfClass:[NSScrollView class]]) {
+            NSView *document = ((NSScrollView *)view).documentView;
+            if ([document isKindOfClass:[NSTableView class]]) return table((NSTableView *)document);
+            line("box " + name);
+            stack((NSStackView *)document.subviews.firstObject);
+            line("end");
+        } else if ([view isKindOfClass:[NSPopUpButton class]]) {
+            NSPopUpButton *popup = (NSPopUpButton *)view;
+            line("choice " + name + " " + quotedText(popup.titleOfSelectedItem) + " of " +
+                 quotedText([popup.itemTitles componentsJoinedByString:@", "]));
+        } else if ([view isKindOfClass:[NSButton class]]) {
+            NSButton *button = (NSButton *)view;
+            const bool box = [button.cell.accessibilityRole isEqualToString:NSAccessibilityCheckBoxRole];
+            line((box ? (button.state == NSControlStateValueOn ? "ticked " : "unticked ") : "button ") +
+                 quotedText(button.imagePosition == NSImageOnly ? @"" : button.title) + " " + name + (button.enabled ? " on" : " off"));
+        } else if ([view isKindOfClass:[NSImageView class]]) {
+            line("mark " + name + " " + colourName(((NSImageView *)view).contentTintColor));
+        } else if ([view isKindOfClass:[NSProgressIndicator class]]) {
+            line("busy " + name);
+        } else if ([view isKindOfClass:[NSTextField class]]) {
+            NSTextField *field = (NSTextField *)view;
+            if (!field.editable) return label(field);
+            line("field " + name + " " + quotedText(field.stringValue) + " hint " + quotedText(field.placeholderString) +
+                 (field.enabled ? " on" : " off"));
+        } else if (view.class == [NSView class]) {
+            line("rest");
+        } else {
+            line(std::string("? ") + NSStringFromClass(view.class).UTF8String);
+        }
+    }
+
+    void table(NSTableView *table) {
+        std::string s = "table " + quotedText(table.accessibilityLabel);
+        for (NSTableColumn *column in table.tableColumns) {
+            s += " " + quotedText(column.title) + " " + plainNumber(column.width);
+        }
+        line(s);
+        for (NSInteger row = 0; row < table.numberOfRows; row++) {
+            for (NSInteger column = 0; column < table.numberOfColumns; column++) {
+                view([table viewAtColumn:column row:row makeIfNecessary:YES].subviews.firstObject);
+            }
+        }
+    }
+
+    // The gap under each view with it.
+    void stack(NSStackView *stack) {
+        for (NSView *child in stack.arrangedSubviews) {
+            if (child.hidden) continue;
+            view(child);
+            const CGFloat gap = [stack customSpacingAfterView:child];
+            line("gap " + plainNumber(gap == NSStackViewSpacingUseDefault ? stack.spacing : gap));
+        }
+    }
+
+    void footer(const char *place, NSButton *button) {
+        if (button.hidden) return;
+        line(std::string(place) + " " + quotedText(button.title) + " " + quotedText(button.accessibilityLabel) +
+             (button.enabled ? " on" : " off"));
+    }
+
+    explicit PageLines(JLIntakeSetupSheet *sheet) {
+        line("title " + quotedText(sheet.titleLabel.stringValue));
+        if (!sheet.stepLabel.hidden) line("step " + quotedText(sheet.stepLabel.stringValue));
+        stack((NSStackView *)sheet.pageView);
+        footer("left", sheet.leftButton);
+        footer("back", sheet.backButton);
+        footer("right", sheet.rightButton);
+        if (!sheet.footnote.hidden) line("footnote " + quotedText(sheet.footnote.stringValue));
+        std::string keys = "keys";
+        const NSInteger own = static_cast<NSInteger>(sheet.keyOrder.count) - 3;  // the footer's come last
+        for (NSInteger i = 0; i < own; i++) keys += " " + quotedText(sheet.keyOrder[i].accessibilityLabel);
+        line(keys);
+        line("first " + quotedText(sheet.window.initialFirstResponder == sheet.rightButton
+                                       ? @"the default button"
+                                       : ((NSView *)sheet.window.initialFirstResponder).accessibilityLabel));
+    }
+};
+
+} // anonymous namespace
+
+static void testRecordedPages() {
+    SheetTestDelegate *d = [[SheetTestDelegate alloc] init];
+    std::string now;
+    for (const setup_cases::Case &c : setup_cases::all()) {
+        JLIntakeSetupSheet *sheet = newSheet(d);
+        [sheet render:c.model];
+        checkFrame(sheet, c.name);
+        now += "# " + c.name + "\n" + PageLines(sheet).out;
+    }
+    g_context = "recorded pages";
+    const std::string here = __FILE__;
+    recorded::compare(here.substr(0, here.rfind('/')) + "/../../../core/intake/tests/fixtures/setup-sheet.txt", now,
+                      [](const std::string &what, bool same) { CHECK(same, what.c_str()); });
+}
+
 int main() {
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -914,6 +1082,7 @@ int main() {
         testKeyOrder();
         testEdits();
         testEnd();
+        testRecordedPages();
     }
     TEST_MAIN_END();
 }

@@ -79,4 +79,9 @@ bool mayBeTidalUrl(std::string_view text);
 /// if the text is no URL or its path can't be decoded.
 std::optional<std::vector<std::string>> urlPathParts(std::string_view url);
 
+/// What the log may show of a stream address, whose query is a signature: its
+/// host, or the last part of its path. "?" if there is none.
+std::string loggedHost(std::string_view url);
+std::string loggedFileName(std::string_view url);
+
 JL_COMPONENT_END

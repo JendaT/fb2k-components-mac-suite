@@ -11,14 +11,14 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Notification posted when playback state changes
-extern NSNotificationName const PlaybackControlsStateDidChangeNotification;
-
-// Joins the views to core's ControlsPanel, which holds the state and decides.
+// Joins the view to core's PanelModel, which holds the state and decides.
 @interface PlaybackControlsController : NSViewController
 
 // The dictionary that foobar2000's layout or JL Shell hands over at instantiate
 - (instancetype)initWithParameters:(nullable NSDictionary<NSString*, NSString*>*)params;
+
+// "Customize Controls...". JL Shell's menu calls it by this name: the panel has no menu in the shell's bar.
+- (void)playbackControlsCustomize:(nullable id)sender;
 
 @end
 

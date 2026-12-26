@@ -10,6 +10,9 @@
 
 #import "GroupPreset.h"
 
+// The one store of this launch, never destroyed.
+JL_HIDDEN presets::Store &presetStore();
+
 NS_ASSUME_NONNULL_BEGIN
 
 @interface GroupPreset (Store)

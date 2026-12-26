@@ -15,7 +15,7 @@ Each one is moved as it is, with a test that records it where the last column na
 | Effects DSP | SoundTouch `FIFOSampleBuffer::setChannels` | Keeps the read position: a switch to more channels can read past the buffer | recorded |
 | Effects DSP | rate of exactly -100 % | Loops or writes out of bounds, by the map. Not run | - |
 | Tidal | `parseURL` | Never returns for a web link with a malformed escape (`https://tidal.com/browse/track/%FF`) | recorded |
-| Tidal | response parsing | A null, array or object as a count raises an exception; a count above 2^63 becomes negative | recorded |
+| Tidal | response parsing | A null, array or object as a count raises an exception (no longer for a pasted track link); a count above 2^63 becomes negative | recorded |
 | Tidal | `FlacFromFmp4` | A 64-bit box length isn't checked for overflow, so parsing can jump backwards | recorded |
 | Cloud Streamer | `MixcloudParser`, `YtDlpParser` formats, `MetadataCache` | `"data": null`, a `format_id` that isn't text, wrong types in the cache file, or a tag that isn't UTF-8 raise an exception | `Tests/` of the component |
 | Waveform Seekbar | `requestWaveform` | Calls listeners with `m_pendingMutex` held in its second cache check | reading only |
@@ -29,9 +29,6 @@ Each one is moved as it is, with a test that records it where the last column na
 | Effects DSP | IIR, WahWah | Unstable above half the sample rate | recorded |
 | Effects DSP | tag overrides `pitch_amt`, `tempo_amt`, `pbrate_amt` | Never apply: nothing calls `on_new_track` | reading only |
 | Effects DSP | stretch effects | The tail of a stream isn't played at the end | the map |
-| Playback Controls | `VolumeModel::toggleMute` | The button knows only the volume of its own last mute. If the player was silenced another way, unmuting sends 0 dB (full volume) or an old value | `VolumeModelTests.cpp` |
-| Playback Controls | `ButtonOrder::move` | A drop in the compact view saves the order without Stop and track info; both are then missing in the full view | `ButtonOrderTests.cpp` |
-| Playback Controls | `ClassicLayout` | Edit mode mixes view and row coordinates: drop line and presses are 8 points off | `ClassicLayoutTests.cpp` |
 | Queue Manager | `StopAfterQueuePolicy::onQueueAdvancedToEmpty` | Doesn't know whether Stop After Current was already set, so a later refill or skip can clear a flag the user had set | in part; needs a look in the app |
 | Level Meter | `MeterRenderer.mm`, Theme face with glass | The face turns opaque black in light appearance too | `preview.sh --check` |
 | Level Meter | `MeterRenderer.mm`, LED segments with glass | The gaps between segments are opaque black instead of clear | `preview.sh --check` |
@@ -78,6 +75,11 @@ Each one is moved as it is, with a test that records it where the last column na
 | Intake | `findOutputWriter` | Asks the system with no time limit: one process stuck in the kernel blocks it, and the scan for leftover runs with it | - |
 | Intake | `IntakeLoader` `applyReconfigure` / `armParseRetry` | New settings within the second before an E_PARSE retry leave `parseRetryArmed` set: the next unreadable sidecar logs "retrying in 1 s", but no retry comes | core `IntakeLoaderTests`, `theRetryLostToNewSettings` |
 | Intake | `IntakeWatcher::stop` | Called from inside the handler, it destroys that handler while it runs, captures included | core `IntakeWatcherTests`, `stopping` |
+| Tidal | `AuthFlow::finishRefresh`, `signOut` | Signing out while renewed tokens are being saved leaves tokens or personal details stored; the next start can be signed in again | "sign out: while the refreshed tokens are being saved", "... between the two tokens being saved" |
+| Tidal | `AuthFlow::finishRefresh`, `install` | A new sign-in while renewed tokens are being saved: the old session overwrites the stored new one | "browser: signed in while refreshed tokens are being saved" |
+| Tidal | `ApiClient::close`, `AuthFlow::finishRefresh` | Renewed tokens are lost when the program quits during the renewal, and count as a success when they can't be saved; the next start uses the old refresh token, which TIDAL may no longer accept | "quit: during a refresh", "refresh: new tokens that can't be saved" |
+| Tidal | Pull, quitting | A pull in its preview goes on after the client is closed: it still asks, and after Apply it removes playlists | "pull: the program quits" |
+| Tidal | Pull, import | A new playlist that gets only some of its tracks isn't reported, nor is one that foobar2000 refuses to create | "pull: imports that fail", "pull: foobar2000 refuses" |
 
 ## Everything else
 
@@ -93,8 +95,6 @@ Each one is moved as it is, with a test that records it where the last column na
 | Level Meter | `MeterSession::tick` | If the panel was at rest and sound comes and goes while its window is covered, the old maxima and loudness stay on screen after uncovering, until something else redraws them | `MeterSessionTests.cpp` |
 | Level Meter | preferences page | A stored style other than 0 or 1 can show the other style's page than the meter draws (-1: Analog page, digital meter) | `MeterPreferencesTests.cpp` |
 | Level Meter | preferences page | Numbers are cut to 32 bits and shown unclamped, e.g. "RMS window -2147483648 ms" | `preferences.txt` |
-| Playback Controls | `PlayerUpdates` | Only the panel shown last follows the player; when it goes, no other panel takes over until one is shown again | `PlayerUpdatesTests.cpp` |
-| Playback Controls | stacked view narrower than 238 points | Which edge was cut off depended on earlier sizes. Settled by step 4: the right edge always stays | `StackedLayoutTests.cpp` |
 | Plorg | - | A quote followed by a combining mark is written unescaped; a real YAML parser may refuse it | `TreeTextTests`, lost names |
 | Plorg | - | The model doesn't stop a folder from being moved into itself; only the drop code checks | none |
 | Plorg | - | Turning path encoding off can rename a node (`P (2)`) without saving the tree or telling the panels | `migrationThereAndBack`, the rename only |
@@ -125,7 +125,6 @@ Each one is moved as it is, with a test that records it where the last column na
 | SimPlaylist | `SimPlaylistView.mm` `performKeyEquivalent:` | With Caps Lock on, the list doesn't take Cmd+Z, Cmd+Shift+Z, Cmd+F or Cmd+G | `SimPlaylistViewInputTests` |
 | Spectrum | - | Emptying Lowest frequency and pressing Return stores `min_hz=0`: the field shows 0, the panel draws from 10 Hz. Emptying Highest frequency stores lowest + 100 Hz. | `SettingsPageTests`: `anEmptiedFrequencyIsZero`, `changesAsRecorded` |
 | Tidal | `ManifestParser` | The sum of SegmentTimeline durations overflows and wraps (`d=INT64_MAX r=1` gives -2) | recorded |
-| Tidal | `ManifestParser` | The signed BaseURL is written to the debug log | kept, no test |
 | Tidal | `parsePastedCode` | If the query or fragment holds a character needing an escape, the code in it stays undecoded (`code=a%2Bb&state=x y` gives `a%2Bb`) | recorded |
 | Tidal | `updatedDate` | A playlist's `lastUpdated` on 30 February reads as 1 or 2 March; nothing uses the date | recorded |
 | Vectorscope | preferences, crossover fields | Emptying a field stores 0. The field stays empty, while drawing and a reopened page use the lowest value | `Tests/fixtures/page-actions.txt`, `core/vectorscope/tests/ScopePageTests.cpp` |
@@ -136,3 +135,24 @@ Each one is moved as it is, with a test that records it where the last column na
 | Waveform Seekbar | `MixerController::beginLoopDrag` | Tests the loop before `ready()`, which can end it: after a change of the grid setting an Option-drag with the bar hidden drags an empty loop and the click does nothing | `mixer.txt`, "an Option-drag just after the grid's setting changed" |
 | Waveform Seekbar | `RenderGate::begin` | Request 0 counts as failed from the start, so a view without any design never draws its background. The session always sets a design with the view, so it doesn't show | `DesignFrameTests`, "without any design" |
 | Waveform Seekbar | `findBeat` in `TrackFeatureAnalyzer.cpp` | With hardly any onsets, rounding decides the beat's phase | Surround.flac in `features.txt` |
+| Tidal | `AuthFlow::showCode`, `fail` | A device code that arrives after Cancel still opens the browser and can sign in; a failure after Cancel shows Error | "device code: cancelled before the code came", "... before a failure came" |
+| Tidal | `AuthFlow::showCode`, `fail` | Two overlapping code sign-ins: the first one's timers are never stopped, and its timeout puts a signed-in user into Error. If the first gets no code, its failure is reported as the second's, whose own end is then not reported, and the error text stays after signing in | "device code: started twice", "... no code for the first" |
+| Tidal | `AuthFlow::start`, `cancel` | A code sign-in started while signed in, then Cancel: the state is Cancelled although the session works | "device code: started while signed in" |
+| Tidal | `AuthFlow::succeed` | Tokens that arrive just before Cancel still sign in | "device code: cancelled between the tokens and the main thread" |
+| Tidal | `AuthFlow::loadStoredSession`, `poll` | The start's refresh succeeds while a device code waits: the approved sign-in is dropped, then the timeout puts a signed-in user into Error | "device code: the refresh at the start ends while the code waits" |
+| Tidal | `AuthFlow::loadStoredSession` | Signing out during the refresh at the start: the state becomes signed in without a session, with a retry every 300 s | "sign out: during the refresh at the start" |
+| Tidal | `AuthFlow::armRefresh` | Signing out during the timer's refresh, or just after its answer: a failing retry every 300 s until the program ends | "sign out: during the timer's refresh", "... between the refresh's answer and the main thread" |
+| Tidal | `SessionStore::load` | With only the refresh token stored the start is signed out, although the log promised a refresh; a Keychain that can't be read looks like never signed in, and nothing is logged | "start: one token of the two", "start: the secrets can't be read" |
+| Tidal | `TidalInputDecoder::tryReopen` | If the new stream can't be sought or fails to start, the old decoder is already replaced, so a further `run` would play from the beginning | reading |
+| Tidal | `TidalInputDecoder::tryReopen` | A link is renewed only once per open, so a second expiry in a long track ends it | "a link that has run out: only once" |
+| Tidal | `TidalInputDecoder::openStream` | An abort while waiting for the metadata is only logged; the file is still opened and the abort shows there | "aborted while the metadata is on its way" |
+| Tidal | Pull, import | If foobar2000 delivers an import twice, a new playlist has each track twice | "pull: imports that arrive twice" |
+| Tidal | `DownloadSession` | A new session shows the last track of the previous one until its first track starts | `download_scenarios.txt`, "batches after each other" |
+| Tidal | `AccountPanel` | The 15 s update during Reconnect puts the old status back and enables the button while the refresh still runs | `account_scenarios.txt`, "reconnect" |
+| Tidal | `LibrarySaver` | Quitting while ffmpeg runs leaves an empty album folder | `save_scenarios.txt`, "quit while ffmpeg runs" |
+| Tidal | `BrowserModel::sectionPage` | If a further page of favourites fails, the status stays "Loading more..." and no error shows | reading |
+| Tidal | `BrowserModel::type` | A search typed just before the panel closes is still sent | `browser_scenarios.txt`, "closed while it loads" |
+| Tidal | `BrowserModel::changeFavorites` | "Added ... to favorites" shows before TIDAL answers; a refusal is only logged | text recorded, refusal not |
+| Tidal | `BrowserModel::addAll`, `import` | "Adding 1 tracks from ...", "with 1 tracks" | `browser_scenarios.txt` |
+| SimPlaylist | `SimPlaylistPreferences.mm`, `loadSettings` | Two presets with the same name share one item in the Preset pop-up, so picking an item after them selects another preset | `PreferencesPagesTests.mm`, "odd presets" |
+| SimPlaylist | `ColumnsPage::changedElsewhere` | After a refused save, a change made elsewhere while a field is being edited is read, but the table stays disabled until the next change or until the page is opened again | `ColumnsPageTests`, `SimPlaylistColumnsPageTests.mm` |

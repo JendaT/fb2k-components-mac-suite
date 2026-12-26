@@ -15,20 +15,6 @@ using namespace intake::prefs_layout;
 
 namespace {
 
-constexpr CGFloat kCornerRadius = 8.0;
-constexpr CGFloat kBorderWidth = 1.0;
-constexpr CGFloat kFillAlpha = 0.035;
-constexpr CGFloat kTitleKern = 0.6;
-constexpr CGFloat kAfterTitle = 10.0;
-constexpr CGFloat kAboveSubsection = 4.0;
-constexpr CGFloat kAfterSubsection = 6.0;
-constexpr CGFloat kAfterHeading = 4.0;   // Waveform's heading: 17 high, advances 21
-constexpr CGFloat kAfterControl = 4.0;   // its pop-up 26 / 30, SimPlaylist's text field 22 / 26
-constexpr CGFloat kAfterCheckbox = 3.0;  // its checkbox: 18 high, advances 21
-constexpr CGFloat kNilHintGap = 8.0;     // what a checkbox with no hint adds instead of the hint and row gap
-constexpr CGFloat kRowSpacing = 8.0;     // between the views of a row
-constexpr CGFloat kTriangleSpacing = 2.0; // between a disclosure's triangle and its title
-
 // A view the card keeps as wide as its content less `indent`: a label by its
 // wrap width, any other view by its width constraint.
 struct FullWidthView {
@@ -59,7 +45,7 @@ void tellReflowingAncestor(NSView *view, NSTextField *label) {
 
 + (instancetype)labelWithText:(NSString *)text wrapWidth:(CGFloat)width {
     IntakePrefsCardLabel *label = [self wrappingLabelWithString:text];
-    label.font = [NSFont systemFontOfSize:11];
+    label.font = [NSFont systemFontOfSize:kHintFontSize];
     label.textColor = [NSColor secondaryLabelColor];
     label.selectable = NO;  // hints ignore clicks; a value opts in
     label.translatesAutoresizingMaskIntoConstraints = NO;
@@ -167,7 +153,7 @@ NSString *IntakePrefsPlainText(NSString *text) {
         // For the mouse only: the triangle is the control.
         _title = [NSButton buttonWithTitle:title target:self action:@selector(toggle:)];
         _title.bordered = NO;
-        _title.font = [NSFont systemFontOfSize:13];
+        _title.font = [NSFont systemFontOfSize:kLabelFontSize];
         _title.refusesFirstResponder = YES;
         _title.accessibilityElement = NO;
     }
@@ -368,7 +354,7 @@ NSString *IntakePrefsPlainText(NSString *text) {
     NSTextField *label = [NSTextField labelWithAttributedString:[[NSAttributedString alloc]
         initWithString:title.uppercaseString
             attributes:@{
-                NSFontAttributeName : [NSFont systemFontOfSize:11 weight:NSFontWeightMedium],
+                NSFontAttributeName : [NSFont systemFontOfSize:kTitleFontSize weight:NSFontWeightMedium],
                 NSForegroundColorAttributeName : [NSColor secondaryLabelColor],
                 NSKernAttributeName : @(kTitleKern),
             }]];
@@ -379,7 +365,7 @@ NSString *IntakePrefsPlainText(NSString *text) {
 - (NSTextField *)addSubsection:(NSString *)text {
     [self addGap:kAboveSubsection];
     NSTextField *label = [NSTextField labelWithString:text];
-    label.font = [NSFont systemFontOfSize:12 weight:NSFontWeightSemibold];
+    label.font = [NSFont systemFontOfSize:kSubsectionFontSize weight:NSFontWeightSemibold];
     label.textColor = [NSColor labelColor];
     label.lineBreakMode = NSLineBreakByTruncatingTail;
     [self addView:label indent:0 fullWidth:YES gap:kAfterSubsection];
@@ -388,7 +374,7 @@ NSString *IntakePrefsPlainText(NSString *text) {
 
 - (NSTextField *)addHeading:(NSString *)text {
     NSTextField *label = [NSTextField labelWithString:text];
-    label.font = [NSFont systemFontOfSize:13];
+    label.font = [NSFont systemFontOfSize:kLabelFontSize];
     label.lineBreakMode = NSLineBreakByTruncatingTail;
     [self addView:label indent:0 fullWidth:YES gap:kAfterHeading];
     return label;
@@ -396,7 +382,7 @@ NSString *IntakePrefsPlainText(NSString *text) {
 
 - (NSTextField *)addHeading:(NSString *)text trailingView:(NSView *)view {
     NSTextField *label = [NSTextField labelWithString:text];
-    label.font = [NSFont systemFontOfSize:13];
+    label.font = [NSFont systemFontOfSize:kLabelFontSize];
     label.lineBreakMode = NSLineBreakByTruncatingTail;
     [label setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
                                     forOrientation:NSLayoutConstraintOrientationHorizontal];
@@ -418,7 +404,7 @@ NSString *IntakePrefsPlainText(NSString *text) {
 
 - (NSButton *)addCheckbox:(NSString *)title hint:(NSString *)hint target:(id)target action:(SEL)action {
     NSButton *box = [NSButton checkboxWithTitle:title target:target action:action];
-    box.font = [NSFont systemFontOfSize:13];
+    box.font = [NSFont systemFontOfSize:kLabelFontSize];
     [self addView:box indent:0 fullWidth:NO gap:kAfterCheckbox];
     if (hint == nil) {
         [self addGap:kNilHintGap];
@@ -447,7 +433,7 @@ NSString *IntakePrefsPlainText(NSString *text) {
 
 + (NSTextField *)smallLabel:(NSString *)text {
     NSTextField *label = [NSTextField labelWithString:text];
-    label.font = [NSFont systemFontOfSize:11];
+    label.font = [NSFont systemFontOfSize:kHintFontSize];
     return label;
 }
 

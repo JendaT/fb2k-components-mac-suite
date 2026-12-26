@@ -7,7 +7,6 @@
 
 #import "../src/API/TidalConstants.h"
 #import "../src/API/TidalSession.h"
-#import "../src/Core/BrowserState.h"
 #import "../src/Core/TidalConvert.h"
 #import "../src/Core/TidalErrors.h"
 #include "TestHarness.h"
@@ -29,9 +28,6 @@ static void testLists(void) {
 static void testConstants(void) {
     CHECK_STREQ(kTidalMetadataQuality, @"TIDAL_QUALITY", "quality field");
     CHECK_STREQ(kTidalMetadataTrackID, @"TIDAL_TRACK_ID", "track id field");
-    CHECK_STREQ(kTidalKeychainService, @"com.foobar2000.tidal", "Keychain service");
-    CHECK_STREQ(kTidalKeychainAccessTokenKey, @"access_token", "Keychain access token");
-    CHECK_STREQ(kTidalKeychainRefreshTokenKey, @"refresh_token", "Keychain refresh token");
 }
 
 static void testQuality(void) {

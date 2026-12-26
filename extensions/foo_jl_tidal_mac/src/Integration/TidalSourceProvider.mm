@@ -2,30 +2,23 @@
 //  TidalSourceProvider.mm
 //  foo_jl_tidal_mac
 //
-//  Converts between jl_source_api_v2.h's types and tidal::SourceEngine's, and
-//  stores track info in the metadb before a resolve delivers: nothing else
-//  reads it for the host, and a handle without info has no title.
+//  TIDAL as a source in SimPlaylist's search (shared/jl_source_api.h). Converts
+//  between jl_source_api_v2.h's types and those of tidal/SourceEngine.h, where
+//  the rules are, and tidal/fb2k/TidalSources.h
 //
 
+#import <Foundation/Foundation.h>
 #include "../fb2k_sdk.h"
 #include "../../../../shared/jl_source_api_v2.h"
-#include "TidalSourceProvider.h"
-#include "TidalInputDecoder.h"
-#import "../../../../shared/mac/Services.h"
-#import "../API/SharedRateLimiter.h"
 #include "../Core/TidalNamespace.h"
-#include "tidal/SourceEngine.h"
-#include "tidal/TidalLog.h"
 #include "tidal/TidalQuit.h"
-#include "tidal/TidalRelated.h"
+#include "tidal/fb2k/TidalHost.h"
 #include "tidal/fb2k/TidalPrefsGuid.h"
 #include "tidal/fb2k/TidalSourceGuid.h"
-#include "tidal/URLUtils.h"
-#import "../Services/TidalAuthService.h"
-#import "../Services/TidalSharedServices.h"
+#include "tidal/fb2k/TidalSources.h"
 #include <memory>
+#include <stdexcept>
 #include <string>
-#include <unordered_set>
 #include <vector>
 
 namespace tidal {
@@ -55,52 +48,20 @@ static_assert(ts_total_unknown == jl_total_unknown && jl_total_unknown == UINT32
 template <class Body>
 bool guarded(const char *what, Body &&body) noexcept {
     @autoreleasepool {
-        std::string reason;
-        try {
+        return guardedSource(what, [&] {
+            std::string reason;
             @try {
                 body();
-                return true;
+                return;
             } @catch (NSException *exception) {
                 reason = exception.reason.UTF8String ?: "Objective-C exception";
             }
-        } catch (const std::exception &e) {
-            reason = e.what();
-        } catch (...) {
-            reason = "unknown exception";
-        }
-        logError((std::string("TIDAL source: ") + what + " failed: " + reason).c_str());
-        return false;
+            throw std::runtime_error(reason);
+        });
     }
 }
 
-// Empty when it isn't UTF-8.
-std::string stringFrom(const char *utf8) {
-    return jl::str(utf8 ? [NSString stringWithUTF8String:utf8] : nil);
-}
-
-TidalRefresh lastRefresh() {
-    JLTidalAuthService *auth = [JLTidalAuthService shared];
-    if (auth.lastRefreshWasTerminal) return TidalRefresh::rejected;
-    return auth.lastRefreshError ? TidalRefresh::failed : TidalRefresh::ok;
-}
-
-// Main thread. Never destroyed: a static destructor would run after
-// foobar2000's services are gone.
-SourceEngine *g_engine = nullptr;
-
-SourceEngine &engine() {
-    if (!g_engine) {
-        SourceEngineDeps deps;
-        deps.executor = jl::makeExecutor();
-        deps.search = sharedServices().sourceSearch;
-        deps.resolve = sharedServices().sourceResolve;
-        deps.hasSession = [] { return (bool)[JLTidalAuthService shared].hasSession; };
-        deps.lastRefresh = lastRefresh;
-        deps.rateLimitDelay = tidal::rateLimitDelay;
-        g_engine = new SourceEngine(std::move(deps));
-    }
-    return *g_engine;
-}
+SourceEngine &engine() { return component().sourceEngine(); }
 
 class TidalSourceTask : public jl_source_task {
 public:
@@ -129,7 +90,7 @@ template <class Delivery>
 std::function<void()> cancelOf(const std::shared_ptr<Delivery> &delivery) {
     std::weak_ptr<Delivery> weak = delivery;
     return [weak] {
-        if (auto alive = weak.lock()) alive->state.cancel();
+        if (auto alive = weak.lock()) alive->cancel();
     };
 }
 
@@ -139,6 +100,8 @@ std::function<void()> cancelOf(const std::shared_ptr<Delivery> &delivery) {
 struct SearchDelivery {
     jl_search_sink::ptr sink;
     SourceDelivery state;
+
+    void cancel() { state.cancel(); }
 
     void page(ts_kind kind, const std::vector<TidalEntityView> &rows, uint32_t total) {
         if (!state.mayPage()) return;
@@ -171,88 +134,11 @@ struct SearchDelivery {
     }
 };
 
-// What the worker makes of a resolve; main reads it once the worker is done.
-struct Prepared {
-    metadb_handle_list handles;     // play order
-    metadb_handle_list unread;      // no info stored, and no track known for them
-    metadb_hint_list::ptr hints;
-    size_t hintCount = 0;
-    bool failed = false;
-};
-
-// Worker thread. Info for the handles that have none: stored info may come
-// from the richer per-track request, so it is never replaced.
-void prepareTracks(Prepared &prepared, const ResolvedTracks &tracks, const std::function<bool()> &shouldStop) {
-    if (shouldStop()) return;
-    auto db = metadb::get();
-    prepared.hints = metadb_io_v2::get()->create_hint_list();
-    // As TidalInfoReader::get_file_stats reports.
-    t_filestats stats;
-    stats.m_size = filesize_invalid;
-    stats.m_timestamp = filetimestamp_invalid;
-    std::unordered_set<metadb_handle *> seen;
-    for (const std::string &path : tracks.locations) {
-        if (shouldStop()) return;
-        @autoreleasepool {
-            metadb_handle_ptr handle;
-            db->handle_create(handle, make_playable_location(path.c_str(), 0));
-            prepared.handles.add_item(handle);
-            if (!seen.insert(handle.get_ptr()).second) continue;
-            metadb_info_container::ptr stored;
-            if (handle->get_info_ref(stored)) continue;
-
-            const auto found = tracks.tracksByLocation.find(path);
-            Shared<Track> track = found == tracks.tracksByLocation.end() ? nullptr : found->second;
-            if (!track) {
-                const auto parsed = parseUrl(path);
-                if (parsed) track = sharedServices().streams.cachedTrack(parsed->id);
-            }
-            if (!track) {
-                prepared.unread.add_item(handle);
-                continue;
-            }
-            file_info_impl info;
-            fillTidalTrackInfo(info, [[JLTidalTrack alloc] initWithCore:track]);
-            // Fresh: this is what reading the track would give.
-            prepared.hints->add_hint(handle, info, stats, true);
-            ++prepared.hintCount;
-        }
-    }
-}
-
-struct ResolveDelivery {
-    jl_resolve_notify::ptr notify;
-    std::shared_ptr<Prepared> prepared = std::make_shared<Prepared>();
-    SourceDelivery state;
-
-    void done(ts_status status, std::string message) {
-        if (!state.complete(status, message)) return;
-        if (status == ts_status_ok && prepared->failed) status = ts_status_failed;
-        if (status != ts_status_ok) {
-            // The worker may still be in it after a cancel.
-            notify->on_resolved((jl_source_status)status, metadb_handle_list(), message.c_str());
-            return;
-        }
-        if (prepared->hintCount > 0) {
-            guarded("storing track info", [&] { prepared->hints->on_done(); });
-        }
-        notify->on_resolved(jl_source_ok, prepared->handles, message.c_str());
-        if (prepared->unread.get_count() > 0 && !isQuitting()) {
-            // Tracks nothing is known about: foobar2000 reads them after the
-            // delivery, so the host doesn't wait on the network.
-            metadb_io_v2::get()->load_info_async(
-                prepared->unread, metadb_io::load_info_default, core_api::get_main_window(),
-                metadb_io_v2::op_flag_silent | metadb_io_v2::op_flag_no_errors | metadb_io_v2::op_flag_background,
-                nullptr);
-        }
-    }
-};
-
 // Completes a task whose call threw, a hop later as every completion: failed,
 // or cancelled when the host cancelled in between.
 template <class Delivery>
 void failLater(std::shared_ptr<Delivery> delivery) {
-    dispatch_async(dispatch_get_main_queue(), ^{
+    component().platform.executor->postMain([delivery] {
         if (isQuitting()) return;
         guarded("completion", [&] { delivery->done(ts_status_failed, std::string()); });
     });
@@ -297,30 +183,25 @@ public:
             out.done = [delivery](ts_status status, const std::string &message) {
                 guarded("on_done", [&] { delivery->done(status, message); });
             };
-            task = engine().search(stringFrom(query.text), query.kinds, query.limit, std::move(out));
+            task = engine().search(textFromHost(query.text), query.kinds, query.limit, std::move(out));
         });
         if (!started) failLater(delivery);
         return fb2k::service_new<TidalSourceTask>(task, cancelOf(delivery));
     }
 
     jl_source_task::ptr resolve(const jl_entity_ref *refs, size_t count, jl_resolve_notify::ptr notify) override {
-        auto delivery = std::make_shared<ResolveDelivery>();
-        delivery->notify = notify;
+        const auto delivery = std::make_shared<TidalResolve>(
+            [notify](ts_status status, metadb_handle_list_cref tracks, const std::string &message) {
+                notify->on_resolved((jl_source_status)status, tracks, message.c_str());
+            });
         std::shared_ptr<SourceTask> task;
         const bool started = guarded("resolve", [&] {
             // A track needs only its id, which gives back its row's location.
             std::vector<ResolveRef> wanted;
-            for (size_t i = 0; i < count; ++i) wanted.push_back({(ts_kind)refs[i].kind, stringFrom(refs[i].id)});
-            const std::shared_ptr<Prepared> prepared = delivery->prepared;
-            task = engine().resolve(std::move(wanted),
-                [prepared](const ResolvedTracks &tracks, const std::function<bool()> &shouldStop) {
-                    if (!guarded("preparing tracks", [&] { prepareTracks(*prepared, tracks, shouldStop); })) {
-                        prepared->failed = true;
-                    }
-                },
-                [delivery](ts_status status, const std::string &message) {
-                    guarded("on_resolved", [&] { delivery->done(status, message); });
-                });
+            for (size_t i = 0; i < count; ++i) wanted.push_back({(ts_kind)refs[i].kind, textFromHost(refs[i].id)});
+            task = engine().resolve(std::move(wanted), delivery->prepare(), [delivery](ts_status status, const std::string &message) {
+                guarded("on_resolved", [&] { delivery->done(status, message); });
+            });
         });
         if (!started) failLater(delivery);
         return fb2k::service_new<TidalSourceTask>(task, cancelOf(delivery));
@@ -331,9 +212,7 @@ public:
                  pfc::string_base &id) override {
         bool found = false;
         guarded("related", [&] {
-            const auto ref = relatedRef((ts_relation)relation, location ? location : "", [](const std::string &trackId) {
-                return sharedServices().streams.cachedTrack(trackId);
-            });
+            const auto ref = relatedToTrack((ts_relation)relation, location);
             if (!ref) return;
             id = ref->id.c_str();
             kind = (jl_entity_kind)ref->kind;
@@ -346,9 +225,4 @@ public:
 FB2K_SERVICE_FACTORY(TidalSourceProvider);
 
 } // namespace
-
-void shutdownSourceProvider() {
-    if (g_engine) g_engine->shutdown();
-}
-
 } // namespace tidal

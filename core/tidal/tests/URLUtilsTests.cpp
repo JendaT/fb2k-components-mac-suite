@@ -188,3 +188,26 @@ TEST(shareLinks) {
     CHECK(trackShareUrls({}).empty());  // empty selection yields no links
     CHECK(trackShareUrls(std::vector<std::string>{"/Users/x/a.flac", "tidal://playlist/abc-def"}).empty());  // selection without TIDAL tracks yields no links
 }
+
+TEST(loggedParts) {
+    struct { const char *url, *host, *fileName; } cases[] = {
+        {"https://cdn.example/s/0.mp4?token=a/b=", "cdn.example", "0.mp4"},
+        {"https://user:secret@cdn.example:8443/s/a%20b.mp4#c/d", "cdn.example", "a b.mp4"},
+        {"https://cdn.example/s/", "cdn.example", "s"},
+        {"https://cdn.example//s//?token=x/y", "cdn.example", "s"},
+        {"https://cdn.example/a%2F/", "cdn.example", "a"},
+        {"https://cdn.example///", "cdn.example", "?"},
+        {"https://[::1]:8443/0.mp4", "[::1]", "0.mp4"},
+        {"https://cdn.example/$Number$.mp4?token=x y", "cdn.example", "$Number$.mp4"},
+        {"https://cdn.example/?token=x/y", "cdn.example", "?"},
+        {"https://cdn.example?token=x/y", "cdn.example", "?"},
+        {"https://cdn.example/%FF?token=x/y", "cdn.example", "?"},
+        {"https://?token=x/y", "?", "?"},
+        {"0.mp4?token=x/y", "?", "0.mp4"},
+        {"", "?", "?"},
+    };
+    for (const auto &c : cases) {
+        CHECK_EQ(loggedHost(c.url), c.host);
+        CHECK_EQ(loggedFileName(c.url), c.fileName);
+    }
+}

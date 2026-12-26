@@ -24,6 +24,9 @@ struct Host {
     std::optional<bool> playing = true;
     bool mouseDown = false;
     bool reduceMotion = true;
+    /// Playback Controls answers to playbackControlsCustomize:, as from 0.3.0 on.
+    bool controlsCustomize = false;
+    int customized = 0;
     std::string trace;
     /// The most instances of Playback Controls that were in the window at once.
     int controlsNow = 0, controlsMost = 0;

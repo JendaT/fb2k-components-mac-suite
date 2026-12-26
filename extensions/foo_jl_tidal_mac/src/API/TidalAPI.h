@@ -68,11 +68,11 @@ typedef void (^JLTidalSearchResultsCompletion)(JLTidalSearchResults * _Nullable 
 // moments for a request in flight, and for one still waiting for a request
 // slot as soon as it gets one (it then sends nothing).
 
-/// Current session, a new object each time. Readonly: JLTidalAuthService is
-/// the sole writer (via -updateSession: in TidalAPIPrivate.h).
+/// Current session, a new object each time. Readonly: tidal::AuthFlow is
+/// the sole writer.
 @property (nonatomic, readonly, nullable) JLTidalSession *session;
 
-/// Installed once by JLTidalAuthService. Invoked when a request needs a
+/// tidal::AuthFlow sets its own on the core client. Invoked when a request needs a
 /// token refresh (expired-session pre-check, 401 retry). Keeps the API
 /// layer free of any dependency on the Services layer. The completion
 /// must always be called exactly once.

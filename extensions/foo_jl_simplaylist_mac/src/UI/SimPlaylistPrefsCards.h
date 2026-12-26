@@ -3,8 +3,8 @@
 //  foo_simplaylist_mac
 //
 //  The Preferences page's layout helpers (p9-design P9-3, P9-D5): columns of cards on a flipped page, as Waveform
-//  Seekbar's preferences lay theirs out, and the rule for how many columns a pane's width gives (P10-2). The constants
-//  but the column rule's, and the first seven methods, are copied from origin/main's
+//  Seekbar's preferences lay theirs out. The constants (core/simplaylist/PrefsLayout.h, with the rule for how
+//  many columns a pane's width gives) and the first seven methods are copied from origin/main's
 //  extensions/foo_jl_wave_seekbar_mac/src/UI/WaveformPreferences.mm with the same bodies, except that:
 //  - a control's target is the target given at init, not the helper (they were the page controller's own methods there);
 //  - addCheckbox: takes its action (it was always checkboxChanged: there), and a nil hint adds 8 pt instead of the hint
@@ -25,45 +25,12 @@
 
 #import <Cocoa/Cocoa.h>
 
-#include <algorithm>
-#include <cstdint>
+#include "simplaylist/PrefsLayout.h"
 
 namespace simplaylist::prefs_cards {
 
-inline constexpr CGFloat kMargin = 20.0;
-inline constexpr CGFloat kColumnGap = 16.0;
-inline constexpr CGFloat kColumnWidth = 302.0;
-// 660 for two columns, 978 for three, 1296 for four
-constexpr CGFloat pageWidth(int columns) {
-    return 2 * kMargin + columns * kColumnWidth + (columns - 1) * kColumnGap;
-}
-
-// How many columns SimPlaylist's page shows (P10-2, P10-D1): two to four.
-inline constexpr int kMinColumns = 2, kMaxColumns = 4;
-inline constexpr CGFloat kColumnHysteresis = 16.0;  // a column comes only this far past where it fits
-// The columns for a scroll view whose frame, less a legacy vertical scroller, is `usable` wide, coming from `current`:
-// one more once usable reaches pageWidth(n + 1) + kColumnHysteresis, one fewer once usable is under pageWidth(n). The
-// page's height plays no part, so the count never feeds back into itself; a page that no longer fits drops a column at
-// once, so from 660 up no horizontal scroller shows. Below 660 it stays at two and the pane scrolls sideways.
-constexpr int columnsForWidth(CGFloat usable, int current) {
-    int n = std::clamp(current, kMinColumns, kMaxColumns);
-    while (n < kMaxColumns && usable >= pageWidth(n + 1) + kColumnHysteresis) n++;
-    while (n > kMinColumns && !(usable >= pageWidth(n))) n--;  // NaN gives 2
-    return n;
-}
-inline constexpr CGFloat kCardGap = 16.0;
-inline constexpr CGFloat kCardPad = 14.0;
-inline constexpr CGFloat kRowGap = 12.0;
-inline constexpr CGFloat kHintIndent = 20.0;  // under a checkbox's title
-
-// Selects the item at index, the nearest one for an index outside the list: the indices come from the config store, and
-// an out-of-range value (a corrupt or hand-edited store) would raise NSRangeException on every open of the page.
-inline void selectClampedItem(NSPopUpButton *_Nonnull popup, int64_t index) {
-    if (popup.numberOfItems == 0) return;
-    if (index < 0) index = 0;
-    if (index >= popup.numberOfItems) index = popup.numberOfItems - 1;
-    [popup selectItemAtIndex:(NSInteger)index];
-}
+// The page's margins, columns, gaps and how many columns fit are core's.
+using namespace jl::simplaylist::prefs_layout;
 
 }  // namespace simplaylist::prefs_cards
 

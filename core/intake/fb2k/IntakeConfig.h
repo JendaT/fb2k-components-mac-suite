@@ -31,6 +31,10 @@ namespace config {
 inline constexpr GUID kPreferencesPageGuid = {
     0xb5b6ab95, 0xdb13, 0x45d9, {0xa9, 0xf1, 0xa8, 0x5e, 0x01, 0x4c, 0x08, 0xc8}};
 
+// foobar2000's configStore under the rules above; never destroyed. Its keys
+// are storedKey's.
+SettingsStore &store();
+
 // `key` without the prefix.
 int64_t getInt(const char *key, int64_t defaultValue);
 std::string getString(const char *key, const char *defaultValue);

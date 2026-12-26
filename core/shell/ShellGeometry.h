@@ -10,8 +10,9 @@
 //  - the bottom bar (76) holds the regions on Edge::Bottom, the top band
 //    (136) those on Edge::Top; each band pads its slots 12 left and right,
 //    8 top and bottom, so a bar slot is 60 tall and a top slot 120;
-//  - controls and seekbar in one band: the controls get kControlsWidth,
-//    kSlotGap, then the seekbar takes the rest; one region alone spans it;
+//  - controls and seekbar in one band: the controls get their set width
+//    (kControlsWidth unless changed), kSlotGap, then the seekbar takes the
+//    rest; one region alone spans it;
 //  - the top row (the top band, or the split without one) starts at
 //    topOffset(safe area top): below a full-bleed titlebar, never under it;
 //    with the Compact titlebar (P13c) at kGap from the window top, its
@@ -53,8 +54,8 @@ inline constexpr double kTopBandHeight = 136;
 inline constexpr double kIdleBandHeight = 46;  // waveform placeholder including a normal Compact strip
 inline constexpr double kBandPaddingX = 12;
 inline constexpr double kBandPaddingY = 8;
-inline constexpr double kControlsWidth = 320;  // controls beside the seekbar in one band
-inline constexpr double kSlotGap = 12;         // between the controls slot and the seekbar slot
+inline constexpr double kSlotGap = 12;             // between the controls slot and the seekbar slot
+inline constexpr double kSeekbarMinWidth = 240;    // what wider controls leave the seekbar
 
 struct SideMetrics {
     double minimum, maximum, initial;
@@ -126,9 +127,11 @@ struct BandSlots {
 /// Slot frames inside a band `bandWidth` wide; y is measured from the
 /// band's bottom (the padding is the same at the top). A slot is absent when
 /// its region is; widths never go negative in a band too narrow for both.
+/// Beside a seekbar the controls get `controlsWidth`, but above
+/// kControlsWidth only what leaves the seekbar kSeekbarMinWidth.
 /// A band with a strip (bandHeight(edge, strip)) uses the same frames: from
 /// its top they sit `strip` lower, wholly below the strip.
-BandSlots bandSlots(double bandWidth, Edge edge, bool controls, bool seekbar);
+BandSlots bandSlots(double bandWidth, Edge edge, bool controls, bool seekbar, double controlsWidth = kControlsWidth);
 
 /// The controls' slot in a column footer `width` wide; y is measured from
 /// the footer's bottom: {8, 8, width - 16, 60}, the width never negative.

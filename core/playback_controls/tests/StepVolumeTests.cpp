@@ -4,11 +4,12 @@
 //  What the volume control shows (StepVolume.h): the dB slider when
 //  custom volume is off, "-" value "+" when it is on, the buttons at the ends
 //  of the device's range and a device with no usable range. Then the
-//  stepper's width against the slider widths it replaces.
+//  stepper's size against the sliders it replaces.
 //
 
 #include "common/tests/Check.h"
-#include "playback_controls/ClassicLayout.h"
+#include "playback_controls/ArrangementLayout.h"
+#include "playback_controls/BuiltIns.h"
 #include "playback_controls/StepVolume.h"
 
 using namespace jl::playback_controls;
@@ -53,6 +54,23 @@ TEST(oddRanges) {
 
 TEST(stepperWidth) {
     CHECK_EQ(stepper::kMinWidth, 60.0);               // 16 + 2 + 24 + 2 + 16
-    CHECK(stepper::kMinWidth <= classic::volumeWidth(false));
-    CHECK(stepper::kMinWidth <= classic::volumeWidth(true));
+    int sliders = 0;
+    for (const Arrangement& a : builtIns()) {
+        eachItem(a, [&](const Item& i) {
+            if (i.type != ItemType::Volume) return;
+            sliders++;
+            CHECK(stepper::kMinWidth <= i.width);
+            CHECK(stepper::kButtonHeight <= measureOf(i).height);
+        });
+    }
+    CHECK_EQ(sliders, 6);
+}
+
+TEST(muteBesideTheSteps) {
+    const VolumeDisplay on = displayFor(true, 0.0f, 40, 0, 100, false), muted = displayFor(true, 0.0f, 40, 0, 100, true);
+    CHECK(on.deviceMuted == std::optional(false) && muted.deviceMuted == std::optional(true));
+    CHECK(stepper::showsMute(on, 84) && stepper::showsMute(muted, 84));
+    CHECK(!stepper::showsMute(on, 83) && !stepper::showsMute(muted, 83));
+    CHECK(!stepper::showsMute(displayFor(true, 0.0f, 40, 0, 100), 200));   // the device can't tell
+    CHECK(!displayFor(false, 0.0f, 40, 0, 100, true).deviceMuted);
 }

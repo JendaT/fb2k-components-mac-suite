@@ -129,12 +129,24 @@ std::optional<WallTime> updatedDate(std::string_view text) {
     return albumReleaseDate(text);
 }
 
-int calendarYear(WallTime date) {
+static Date calendarDate(WallTime date) {
     const std::int64_t day = std::chrono::floor<std::chrono::days>(date).time_since_epoch().count();
-    if (day >= dayNumber(kFirstGregorianDay)) return dateOfDayNumber(day).year;
+    if (day >= dayNumber(kFirstGregorianDay)) return dateOfDayNumber(day);
     const std::int64_t count = day + kJulianDayOf1970 + 32082, year = (4 * count + 3) / 1461;
-    const std::int64_t month = (5 * (count - 1461 * year / 4) + 2) / 153;
-    return static_cast<int>(year - 4800 + month / 10);
+    const std::int64_t dayOfYear = count - 1461 * year / 4, month = (5 * dayOfYear + 2) / 153;  // both from 1 March
+    return {static_cast<int>(year - 4800 + month / 10), static_cast<int>(month + 3 - 12 * (month / 10)),
+            static_cast<int>(dayOfYear - (153 * month + 2) / 5 + 1)};
+}
+
+int calendarYear(WallTime date) { return calendarDate(date).year; }
+
+std::string dateText(WallTime date) {
+    const Date day = calendarDate(date);
+    const auto padded = [](int number, std::size_t width) {
+        std::string digits = std::to_string(number);
+        return digits.size() < width ? std::string(width - digits.size(), '0') + digits : digits;
+    };
+    return padded(day.year, 4) + "-" + padded(day.month, 2) + "-" + padded(day.day, 2);
 }
 
 JL_COMPONENT_END

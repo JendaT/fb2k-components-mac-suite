@@ -2,6 +2,8 @@
 #include "tidal/ManifestParser.h"
 #include "common/Codec.h"
 #include "common/tests/Check.h"
+#include "tidal/TidalLog.h"
+#include <algorithm>
 #include <stdexcept>
 
 using namespace jl;
@@ -138,6 +140,41 @@ TEST(baseUrl) {
     CHECK(withAddress("\xC2\xA0http://a\n\t").streamUrl == "http://a");
     for (const char* bad : {"", "https://", "ftp://a", "HTTPS://a", "https://a<b>"}) CHECK(!withAddress(bad).streamUrl);
     CHECK(withAddress("</BaseURL><BaseURL>https://second").streamUrl == "https://second");
+}
+
+// Stream addresses are signed: the log gets the host at most.
+TEST(addressesInTheLog) {
+    static std::vector<std::string> log;
+    const auto logOf = [](const std::string& manifest, const std::string& mime) {
+        log.clear();
+        parse(manifest, mime);
+        for (const std::string& line : log) CHECK(line.find("secret") == std::string::npos);
+        return log;
+    };
+    const auto isLogged = [](const std::string& line) { return std::ranges::count(log, "[Tidal] " + line) == 1; };
+    const auto direct = [](const std::string& address) { return "<MPD><BaseURL>" + address + "</BaseURL></MPD>"; };
+    debugLoggingCacheRef() = true;
+    setLogBackend([](LogLevel, const char* message) { log.emplace_back(message); });
+
+    CHECK(!logOf(direct("https://user:secret@cdn.example/secret.flac?token=secret"), kDash).empty());
+    CHECK(isLogged("DASH BaseURL on cdn.example"));
+    logOf(direct("https://?token=secret"), kDash);
+    CHECK(isLogged("DASH BaseURL on ?"));
+
+    const std::string noNumber = "https://cdn.example/secret.mp4?token=secret", whole = "https://cdn.example/$Number$.mp4?token=secret";
+    logOf(mpd("<S d=\"100\" r=\"5\"/>", "flac", noNumber), kDash);
+    CHECK(isLogged("DASH SegmentTemplate parse incomplete: media=cdn.example count=7"));
+    logOf(mpd("", "flac", whole), kDash);
+    CHECK(isLogged("DASH SegmentTemplate parse incomplete: media=cdn.example count=1"));
+    logOf("<MPD><SegmentTemplate timescale=\"1\"/></MPD>", kDash);
+    CHECK(isLogged("DASH SegmentTemplate parse incomplete: media=(nil) count=1"));
+    logOf(mpd("<S d=\"100\" r=\"5\"/>", "flac", whole), kDash);
+    CHECK(isLogged("DASH SegmentTemplate: 7 segments (incl. init at $Number$=0)"));
+    logOf(R"({"mimeType":"audio/flac","urls":["https://cdn.example/secret.flac?token=secret"]})", kBts);
+    logOf(R"({"urls":["https://cdn.example/secret.flac?token=secret")", kBts);  // broken off
+
+    setLogBackend(nullptr);
+    debugLoggingCacheRef() = false;
 }
 
 TEST(codecNames) {

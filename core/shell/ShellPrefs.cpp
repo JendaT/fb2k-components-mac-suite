@@ -52,6 +52,8 @@ constexpr Choice<Titlebar> kTitlebars[] = {
 constexpr const char* kControlsPlaceHelp =
     "Waveform on top only. A side column is 320 pt wide while it holds them; if that column is hidden, they go back "
     "to the bar.";
+constexpr const char* kControlsWidthHelp =
+    "Room for the controls beside the waveform, which keeps at least 240 pt. Not used under Waveform on top.";
 constexpr const char* kChoicesHelp =
     "SimPlaylist with Browser adds a Browser page after the Playlist page (SimPlaylist 2.1 or "
     "later). Under From the layout line, the line's sidebar= and pages= come first.";
@@ -297,6 +299,22 @@ std::vector<PrefsRow> ShellPrefs::rows() {
     addChoices(rows.back(), kControlsPlaces, shown_.controlsPlace);
     rows.back().spokenName = rows.back().setting.label;
     setHelp(rows.back(), kControlsPlaceHelp, 2);
+    // Under Waveform on top they never share a band.
+    rows.push_back(choiceRow(keys::kControlsWidth, "Controls width", 0, shown_.preset != Preset::WaveTop, [this](int value) {
+        shown_.controlsWidth = value;
+        if (shown_.controlsWidth == config_.loadSettings().controlsWidth) return;
+        config_.saveInt(keys::kControlsWidth, value);
+        config_.postChanged();
+    }));
+    SettingRow& width = rows.back().setting;
+    width.kind = SettingRow::Kind::Slider;
+    width.unit = " pt";
+    width.low = kControlsWidth;
+    width.high = kControlsWidthMost;
+    width.step = 10;
+    width.read = [this](SettingsStore&) { return shown_.controlsWidth; };
+    rows.back().spokenName = "Playback controls width";
+    setHelp(rows.back(), kControlsWidthHelp, 2);
     // Enabled in every preset and with the sidebar off: they are stored
     // defaults, and under From the layout line they fill in what it leaves out.
     rows.push_back(elementRow(keys::kSidebarElement, "Sidebar", sidebarElementChoices(), &ShellSettings::sidebarElement));

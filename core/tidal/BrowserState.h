@@ -40,4 +40,11 @@ enum class BrowseMode : int {
     PlaylistTracks,   // Tracks within a playlist
 };
 
+/// Which picture set an id belongs to: TIDAL has other sizes for each
+enum class ArtKind : int {
+    Album = 0,
+    Artist = 1,
+    Playlist = 2,
+};
+
 JL_COMPONENT_END

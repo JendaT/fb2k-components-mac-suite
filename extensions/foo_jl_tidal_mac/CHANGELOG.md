@@ -18,6 +18,10 @@ All notable changes to TIDAL Integration will be documented in this file.
 - **Device-code sign-in**: Labelled "AAC only"; an existing device-code session keeps working, and "Switch to browser sign-in" replaces it once the new one is saved.
 
 ### Fixed
+- **Search field**: Clicking, double-clicking or dragging a result right after a search works the first time and keeps loaded pages; leaving the field no longer repeats the search.
+- **Browser context menu**: Commands act on the right-clicked row when it is outside the selection, no longer on the selected ones.
+- **Many requests at once**: Pull, Push and adding many favorites no longer risk blocking every TIDAL request until a restart.
+- **Quitting**: A TIDAL request started while foobar2000 quits no longer risks a crash.
 - **Missing titles**: Tracks from searches and lists no longer miss their titles when the track cache is full.
 - **Renamed playlists**: Pull and Push find a synced playlist after you rename it; it keeps your name, and stays when its TIDAL playlist is deleted.*
 - **Pull removals**: Only playlists the sync knows are removed, and only when TIDAL's listing was read completely; a "TIDAL » ..." playlist of your own stays.*
@@ -33,6 +37,8 @@ All notable changes to TIDAL Integration will be documented in this file.
 \* Not tested against a TIDAL account; only the planning and the reading of TIDAL's answers have unit tests.
 
 ### Technical
+- **Request gate**: Queued requests wait in a list, not in blocked threads.
+- **Console**: The signed query of a stream address is never written.
 - **Cancellable requests**: Every API request returns a handle; a cancel drops a queued request without sending it, aborts one in flight, stops retries and token-refresh replays, and reports error 901. Cancelled tasks are never retried.
 - **Multi-kind search**: One `/v1/search` request can ask for tracks, albums, artists and playlists; a single kind sends the same URL as before.
 - **Pipeline tests**: The API client runs against an NSURLProtocol stub; cancel while queued, in flight, in the retry wait and during a 401 refresh, with a request-slot check after each.

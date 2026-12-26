@@ -150,6 +150,9 @@ inline constexpr const char *kColumnsUnavailable =
 inline constexpr const char *kAlwaysShown = "Always shown";
 inline constexpr const char *kAutoWidth = "Auto";
 inline constexpr const char *kRowsWidthTooltip = "20 to 400 points. Duration alone is as wide as its text.";
+inline constexpr const char *kWidthSpoken = " width";  // after the column's name, for a screen reader
+inline constexpr const char *kNewColumnName = "New Column";
+inline constexpr const char *kNewColumnPattern = "%field%";
 
 // Button titles
 inline constexpr const char *kClearButton = "Clear";
@@ -383,6 +386,7 @@ inline constexpr const char *kQueueColumnItems[] = {"Brackets [1]", "Accent colo
 inline constexpr const char *kLinkClickItems[] = {"Opens it in the Browser", "Edits the tag"};
 inline constexpr const char *kFinderOpenItems[] = {"Replace active playlist", "Append to active playlist",
                                                    "Send to named playlist"};
+inline constexpr const char *kColumnAlignmentItems[] = {"Left", "Center", "Right"};  // by columns::Alignment
 
 // Every text above once, for the tests. help marks a (?) text.
 struct PrefsTextEntry {
@@ -470,6 +474,9 @@ inline constexpr PrefsTextEntry kPrefsTexts[] = {
     {"kAlwaysShown", kAlwaysShown, false},
     {"kAutoWidth", kAutoWidth, false},
     {"kRowsWidthTooltip", kRowsWidthTooltip, false},
+    {"kWidthSpoken", kWidthSpoken, false},
+    {"kNewColumnName", kNewColumnName, false},
+    {"kNewColumnPattern", kNewColumnPattern, false},
     {"kClearButton", kClearButton, false},
     {"kCopyLineButton", kCopyLineButton, false},
     {"kPatternSyntaxTopic", kPatternSyntaxTopic, false},
@@ -560,6 +567,7 @@ inline constexpr PrefsItemList kPrefsItemLists[] = {
     {"kQueueColumnItems", kQueueColumnItems, std::size(kQueueColumnItems)},
     {"kLinkClickItems", kLinkClickItems, std::size(kLinkClickItems)},
     {"kFinderOpenItems", kFinderOpenItems, std::size(kFinderOpenItems)},
+    {"kColumnAlignmentItems", kColumnAlignmentItems, std::size(kColumnAlignmentItems)},
 };
 
 }  // namespace prefs_text

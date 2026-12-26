@@ -3,8 +3,8 @@
 //
 //  Logging funnel with a pluggable backend. No foobar2000
 //  SDK dependency, so modules that log (ManifestParser, URLUtils, StreamCache)
-//  compile standalone for unit tests. The default backend is a no-op; Main.mm
-//  installs the fb2k console backend at component init.
+//  compile standalone for unit tests. The default backend is a no-op;
+//  fb2k/TidalHost.cpp installs foobar2000's console when it starts.
 //
 
 #pragma once
