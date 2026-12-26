@@ -22,7 +22,7 @@ namespace {
 
 [[noreturn]] void unasked() { throw std::logic_error("the fake host has no answer for this"); }
 
-struct FakeTrack : metadb_handle {
+struct FakeTrack : metadb_handle_v2 {   // the SDK takes a track of foobar2000's for one without asking
     inline static int alive = 0;
     const playable_location_impl location;
 
@@ -50,6 +50,9 @@ struct FakeTrack : metadb_handle {
     void get_browse_info_ref(metadb_info_container::ptr&, metadb_info_container::ptr&) const override { unasked(); }
     metadb_info_container::ptr get_info_ref() const override { unasked(); }
     metadb_info_container::ptr get_async_info_ref() const override { unasked(); }
+    rec_t query_v2() const override { unasked(); }
+    t_filestats2 get_stats2() const override { unasked(); }
+    void formatTitle_v2(const rec_t&, titleformat_hook*, pfc::string_base&, const service_ptr_t<titleformat_object>&, titleformat_text_filter*) override { unasked(); }
 };
 inline metadb_handle_ptr trackAt(const std::string &path) { return new service_impl_t<FakeTrack>(path.c_str()); }
 
