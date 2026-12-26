@@ -610,7 +610,10 @@ void PanelController::released(PanelPart part, const PanelPointer &p) {
     const Point from = *std::exchange(m_pressed, std::nullopt);
     if (style() == kDisplayStyleGrid) m_grid.release(*m_gridHost, p.clicks, {p.at.x - from.x, p.at.y - from.y}, m_dragging);
     ListInput::release(*m_list, p.clicks);
-    if (open()) m_links.release(*m_list, m_edit, p.at, p, p.time);
+    if (!open()) return;
+    PointerInput input = p;
+    input.at = m_list->toDocument(p.at);
+    m_links.release(*m_list, m_edit, p.at, input, p.time);
 }
 
 void PanelController::pressCancelled(PanelPart part) {

@@ -52,6 +52,7 @@ struct PanelParts {
     BuildActivity *activity = nullptr;     // always: what the builder waits for, on buildClock
     std::function<double()> buildClock;    // always
     std::function<void(const Cancelled &)> beforeRead;     // on a worker, before a playlist's tracks are read
+    std::function<void(bool applied)> styleAsked;          // a switch to a playlist of another style. May be empty
     search::SearchHost *search = nullptr;                  // whether a track's own source has its album or its artist
     std::function<GroupingPatterns()> grouping;            // the chosen preset's. None: no groups
     std::function<std::string(const metadb_handle_ptr &)> findText;   // what Find looks in

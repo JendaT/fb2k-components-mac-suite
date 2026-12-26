@@ -1696,6 +1696,27 @@ TEST(a_tag_is_edited_in_its_cell) {
     CHECK_EQ(window.count("field closes at once"), 1);
 }
 
+TEST(a_tag_is_edited_in_a_list_that_has_scrolled) {
+    for (const char *style : {"list", "rows"}) {
+        reset();
+        addAlbums("A", 300);
+        Editing rig;
+        rig.window = &rig.open({{"jl_style", style}});
+        FakeWindow &window = *rig.window;
+        window.scroll(900);
+        const RowPaintPlan plan = window.paint();
+        int64_t track = -1;
+        for (const PaintRow &row : plan.rows) {
+            if (row.box.y > window.offset.y + 60 && !row.texts.empty()) track = std::max(track, (int64_t)row.index);
+        }
+        CHECK(track > 9);
+        if (track < 0) continue;
+        rig.ask(track, std::string(style) == "rows" ? BrowserLinks::kTitleLinePlace : kTitle);
+        CHECK(window.field.has_value());
+        if (window.field) CHECK_EQ(window.field->text, "A track " + std::to_string(track));
+    }
+}
+
 TEST(a_tag_that_cannot_be_saved_leaves_the_field_after_return_alone) {
     reset();
     addAlbums("A", 9);

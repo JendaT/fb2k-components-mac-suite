@@ -28006,7 +28006,9 @@ std::vector<KindsStep> kindsMainSteps() {
 
 constexpr size_t kKindsRadioTracks = 40;
 
-// The router doesn't have this trial's Browser (K15), so its Show is done by hand.
+// The router doesn't have this trial's Browser (K15), so its Show is done by hand. For the same reason the Finder-open
+// policy doesn't skip its clear and add as a role playlist's (D217), and with the override on it would undo the Show and
+// append the tracks: k12_radio pins the override off, and k12_end takes the pin out.
 std::string kindsShowRadio(const KindsRun &run) {
     auto manager = playlist_manager::get();
     const size_t browser = playlistIndexOfGuidText(g_kindsBrowserGuid);
@@ -28069,6 +28071,7 @@ std::vector<KindsStep> kindsSearchSteps() {
              return std::string();
          }},
         {"k12_radio", kDisplayStyleGrid, kDisplayStyleList, false, [](KindsRun &run) {
+             configOverlay().pinInt(simplaylist_config::kFinderOpenBehavior, 0);
              configOverlay().pinInt(simplaylist_config::kRadioDisplayStyle, simplaylist::kDisplayStyleGrid);
              return kindsShowRadio(run);
          }},
@@ -28077,6 +28080,7 @@ std::vector<KindsStep> kindsSearchSteps() {
         {"k12_end", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &) {
              const std::string why = kindsBrowserUndo(false);
              configOverlay().pinInt(simplaylist_config::kRadioDisplayStyle, simplaylist_config::kDefaultRadioDisplayStyle);
+             configOverlay().unpinInt(simplaylist_config::kFinderOpenBehavior);
              return why;
          }},
         {"cleanup", kDisplayStyleRows, kDisplayStyleList, false, [](KindsRun &run) {

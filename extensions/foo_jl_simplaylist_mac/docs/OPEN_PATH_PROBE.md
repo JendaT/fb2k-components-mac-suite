@@ -5716,7 +5716,8 @@ an adopt applied), `k9_back` (the Browser active again: Search, Rows, an adopt a
 switch in the target's style and an open with one derive in it in each of the two panels that follow the active playlist,
 every other derive a landing's; `k10_off` and `k10_on` (Browsing pinned off and on through `browsingChanged`: Main's
 List, then Rows through case (a)); `k12_radio` (a source's radio put into the active Browser as a Show does, the Radio
-kind's style pinned to Grid: Radio, Grid), `k12_undo`, `k12_redo` and `k12_end` (the host's undo, redo and undo, which reach the
+kind's style pinned to Grid: Radio, Grid; `finder_open_behavior` is pinned to 0 until `k12_end`, as this Browser carries no role
+tag and the Finder-open override would undo the Show and append its tracks, D217), `k12_undo`, `k12_redo` and `k12_end` (the host's undo, redo and undo, which reach the
 panel as two switches and no item event, D303: Search in Rows, Radio in Grid, Search in Rows; the embedded Browser, which
 shows no playlist here, isn't judged in these four), `cleanup`.
 

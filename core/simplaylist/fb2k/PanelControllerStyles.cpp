@@ -149,6 +149,7 @@ void PanelController::adoptStyle(const std::optional<PlaylistRef> &ref) {
     const SimPlaylistSettings stored = withLayoutStyle(read(), m_kind.style);
     const SimPlaylistSettings folded = withLayoutStyle(m_preview.overlay(stored), m_params.style);
     const std::optional<SimPlaylistSettings> next = adoptedSettings(m_settings, folded, endedLook);
+    if (m_parts->styleAsked) m_parts->styleAsked(next.has_value());
     if (!next) {
         loadRowsIfShown();
         return;

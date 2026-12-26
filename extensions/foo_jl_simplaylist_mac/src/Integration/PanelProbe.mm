@@ -169,7 +169,7 @@ static_assert((int32_t)simplaylist::Correction::Window == spl_probe::correction_
 
 - (NSIndexSet *)findMatches {
     const auto panel = [self access];
-    return panel ? jl::ns(panel->matches()) : [NSIndexSet indexSet];
+    return panel && [self panelWindow]->findBar() ? jl::ns(panel->matches()) : nil;
 }
 
 - (NSInteger)findCurrentIndex {

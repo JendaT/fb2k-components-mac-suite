@@ -13,6 +13,10 @@
 #include "BackgroundLayoutBuilder.h"
 #include "HostServices.h"
 #include "LayoutCache.h"
+#if SIMPLAYLIST_PROBE
+#include "../Core/OpenPathTimers.h"
+#import "OpenPathProbe.h"
+#endif
 #import "PlaylistCallbacks.h"
 #include "PlaylistKindsService.h"
 #include "PlayRouterService.h"
@@ -87,6 +91,12 @@ std::shared_ptr<const jl::simplaylist::PanelParts> panelParts() {
         made->behaviorPage = kBehaviorPage;
         made->customColumnsPage = kCustomColumnsPage;
         made->component = componentGuidText();
+#if SIMPLAYLIST_PROBE
+        made->beforeRead = [](const jl::simplaylist::Cancelled &cancelled) {
+            if (SPL_PROBE_ARMED()) spl_probe::holdDetectionWorker(cancelled);
+        };
+        made->styleAsked = notePlaylistKindsAdopt;
+#endif
         return new std::shared_ptr<const jl::simplaylist::PanelParts>(std::move(made));
     }();
     return *parts;
