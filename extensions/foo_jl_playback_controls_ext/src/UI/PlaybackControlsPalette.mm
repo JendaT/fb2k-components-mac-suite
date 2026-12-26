@@ -509,7 +509,8 @@ NSStackView *column(NSArray<NSView *> *views) {
     const NotShown all = notShown(_editor->now(), places);
     std::vector<ItemId> ids;
     std::string text;
-    const std::pair<const char *, const std::vector<Unplaced> &> lists[] = {{kNoRoom, all.noRoom}, {kUnknownItems, all.unknown}};
+    const std::pair<const char *, const std::vector<Unplaced> &> lists[] = {
+        {kNoRoom, all.noRoom}, {kHiddenSpaces, all.spaces}, {kUnknownItems, all.unknown}};
     for (const auto &[heading, items] : lists) {
         for (const Unplaced &item : items) {
             ids.push_back(item.id);

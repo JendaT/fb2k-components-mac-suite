@@ -193,6 +193,17 @@ TEST(rowsWithoutItems) {
     CHECK(static_cast<bool>(s.editor->remove(1)));
     CHECK(static_cast<bool>(s.editor->removeRow(1)));
     CHECK(!emptyRow(s.editor->now()));                             // the last row stays
+
+    // Spaces alone don't show, in a group neither.
+    Item group(Group);
+    group.children = {Item(Space)};
+    CHECK(static_cast<bool>(s.editor->addRow()));
+    const auto fill = [&](Item item) { CHECK(static_cast<bool>(s.editor->insert(std::move(item), {.row = 1, .zone = Zone::Right}))); };
+    fill(Item(Space));
+    fill(group);
+    CHECK(emptyRow(s.editor->now()) == 1u);
+    fill(Item(Divider));
+    CHECK(emptyRow(s.editor->now()) == 0u);
 }
 
 TEST(whomItConcerns) {
@@ -210,4 +221,25 @@ TEST(whatDoesNotShow) {
     CHECK_EQ(narrow.unknown.at(0).title, "rating");
     const NotShown wide = notShown(a, solve(a, [](const Item& i) { return measureOf(i); }, {600, 40}, 1));
     CHECK(wide.noRoom.empty() && wide.unknown.size() == 1);
+    CHECK(narrow.spaces.empty() && wide.spaces.empty());           // the one at the end shows
+}
+
+TEST(spacesThatDoNotShow) {
+    Item group(Group), flexible(Space);
+    group.children = {Item(Space)};
+    flexible.flexible = true;
+    Setup s({Item(Stop), group, Item(Space)});
+    CHECK(static_cast<bool>(s.editor->addRow()));
+    CHECK(static_cast<bool>(s.editor->insert(flexible, {.row = 1})));
+    const auto list = [&] {
+        const Arrangement& a = s.editor->now();
+        const NotShown all = notShown(a, solve(a, [](const Item& i) { return measureOf(i); }, {300, 60}, 1));
+        CHECK(all.noRoom.empty() && all.unknown.empty());
+        std::string text;
+        for (const Unplaced& u : all.spaces) text += std::to_string(u.id) + " " + u.title + ";";
+        return text;
+    };
+    CHECK_EQ(list(), "3 Space;5 Flexible Space;");
+    CHECK(static_cast<bool>(s.editor->remove(1)));                 // with nothing beside it the other one goes too
+    CHECK_EQ(list(), "2 Space;3 Space;4 Flexible Space;");
 }

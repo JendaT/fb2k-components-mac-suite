@@ -114,6 +114,14 @@ template <class View> static View *find(NSView *root, Class kind, NSString *name
     return nil;
 }
 static NSButton *button(NSString *title) { return find<NSButton>(g_window.contentView, NSButton.class, title); }
+// Of an item that doesn't show, not the palette's button of the same name
+static NSButton *listed(NSView *root, NSString *title) {
+    for (NSView *view in root.subviews) {
+        if ([view isMemberOfClass:NSButton.class] && [((NSButton *)view).title isEqual:title]) return (NSButton *)view;
+        if (NSButton *found = listed(view, title)) return found;
+    }
+    return nil;
+}
 static NSTextField *field(NSString *label) { return find<NSTextField>(g_window.contentView, NSTextField.class, label); }
 static BOOL says(NSView *root, NSString *text) {
     for (NSView *view in root.subviews) {
@@ -321,6 +329,20 @@ static void checkPalette() {
     CHECK(!button(@"New Row").enabled, "there are three at most");
     click(button(@"Remove Empty Row"));
     CHECK(panel.model->arrangement().rows.size() == 2 && !button(@"Remove Empty Row"), "gone");
+
+    // A space alone shows nowhere in the panel.
+    click(button(@"New Row"));
+    click(button(@"Space"));
+    const auto space = panel.editor().selected();
+    panel.editor().select(std::nullopt);
+    panel.layOut();
+    CHECK(space && says(@"Hidden spaces") && button(@"Remove Empty Row"), "it is listed, and its row can go");
+    click(listed(g_window.contentView, @"Space"));
+    CHECK(panel.editor().selected() == space, "it can be selected again");
+    panel.editor().select(std::nullopt);
+    click(button(@"Remove Empty Row"));
+    panel.layOut();
+    CHECK(panel.model->arrangement().rows.size() == 2 && !says(@"Hidden spaces"), "gone with it");
 }
 
 static void checkUndo() {

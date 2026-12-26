@@ -41,7 +41,7 @@ struct Field {
 std::string inspectorTitle(const ArrangementEditor& editor);
 std::vector<Field> inspector(const ArrangementEditor& editor);   // of the whole arrangement if nothing is selected
 bool isGroupSelected(const ArrangementEditor& editor);
-std::optional<std::size_t> emptyRow(const Arrangement& a);     // the last one that could go
+std::optional<std::size_t> emptyRow(const Arrangement& a);     // the last one that could go. One with only spaces shows nothing either
 
 // To choose from. All are in macOS 12.
 std::span<const char* const> symbols();
@@ -52,6 +52,7 @@ std::string sharedNote(const Arrangement& a);                  // whom a change 
 struct Unplaced { ItemId id; std::string title; };
 struct NotShown {
     std::vector<Unplaced> noRoom;
+    std::vector<Unplaced> spaces;                              // that show only beside a control that shows
     std::vector<Unplaced> unknown;                             // from a newer version
 };
 NotShown notShown(const Arrangement& a, const Solved& solved);
@@ -65,6 +66,7 @@ constexpr const char* kNoCommands = "No menu command found";
 constexpr const char* kSymbolName = "Symbol name";
 constexpr const char* kUsualSymbol = "Default";
 constexpr const char* kNoRoom = "No room at this size";
+constexpr const char* kHiddenSpaces = "Hidden spaces";
 constexpr const char* kUnknownItems = "Not available";
 constexpr const char* kWrongFormat = "This title format has an error.";
 constexpr const char* kWrongSymbol = "There is no symbol with this name.";

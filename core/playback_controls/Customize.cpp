@@ -29,6 +29,10 @@ std::optional<Item> selectedItem(const ArrangementEditor& editor) {
     return found;
 }
 
+bool showsNothing(const Item& item) {
+    return item.type == ItemType::Space || (item.type == ItemType::Group && std::ranges::all_of(item.children, showsNothing));
+}
+
 // An art in a block is as high as the rows.
 bool hasSize(const Item& item, const Arrangement& a) {
     switch (item.type) {
@@ -206,7 +210,7 @@ std::vector<Field> inspector(const ArrangementEditor& editor) {
 std::optional<std::size_t> emptyRow(const Arrangement& a) {
     if (a.rows.size() < 2) return std::nullopt;
     for (std::size_t r = a.rows.size(); r-- > 0;) {
-        if (std::ranges::all_of(a.rows[r].zones, [](const auto& zone) { return zone.empty(); })) return r;
+        if (std::ranges::all_of(a.rows[r].zones, [](const auto& zone) { return std::ranges::all_of(zone, showsNothing); })) return r;
     }
     return std::nullopt;
 }
@@ -241,6 +245,8 @@ NotShown notShown(const Arrangement& a, const Solved& solved) {
             all.unknown.push_back({i.id, type.empty() ? "Unknown" : type});
         } else if (std::ranges::count(solved.overflow, i.id) + std::ranges::count(solved.hidden, i.id) > 0) {
             all.noRoom.push_back({i.id, titleOf(i)});
+        } else if (i.type == ItemType::Space && std::ranges::find(solved.items, i.id, &Placed::id) == solved.items.end()) {
+            all.spaces.push_back({i.id, titleOf(i)});
         }
     });
     return all;
