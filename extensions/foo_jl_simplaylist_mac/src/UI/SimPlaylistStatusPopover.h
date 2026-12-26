@@ -56,6 +56,7 @@ NS_ASSUME_NONNULL_BEGIN
 // The rows for these items (core/simplaylist/StatusViews.h's listRows), reloaded in place: the table
 // keeps its scroll offset. Sizes the popover to them.
 - (void)setItems:(const std::vector<simplaylist::status::Item> &)items;
+- (void)setListRows:(std::vector<simplaylist::status::ListRow>)rows;   // already worked out
 @property (nonatomic, readonly) NSArray<SimPlaylistStatusRow *> *rows;
 // 340 points wide; rows x 36 + 12 high, at most 360. With no items, one row's height, for the message.
 @property (nonatomic, readonly) NSSize contentSize;

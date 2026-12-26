@@ -13,6 +13,32 @@
 
 using jl::cg, jl::rect, jl::size;
 
+// The column header's background, its top highlight and its bottom line, then the text from the left, up to the button.
+void SimPlaylistDrawBand(const jl::simplaylist::RoleBandPlan &plan, NSRect bounds, fb2k_ui::AccentMode accent, BOOL glass) {
+    NSColor *background = glass ? fb2k_ui::headerBackgroundColorForGlass(accent) : fb2k_ui::headerBackgroundColor(accent);
+    if (background) {
+        [background setFill];
+        NSRectFill(bounds);
+    }
+    NSColor *highlight = glass ? fb2k_ui::headerTopHighlightColorForGlass(accent) : fb2k_ui::headerTopHighlightColor(accent);
+    if (highlight) {
+        [highlight setFill];
+        NSRectFill(NSMakeRect(0, 0, NSWidth(bounds), 1));
+    }
+    [fb2k_ui::headerBottomBorderColor() setFill];
+    NSRectFill(cg(plan.bottomLine));
+
+    if (plan.text.empty()) return;
+    NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
+    style.lineBreakMode = NSLineBreakByTruncatingTail;
+    [jl::ns(plan.text) drawInRect:cg(plan.textBox)
+                   withAttributes:@{
+                       NSFontAttributeName: jl::font(plan.font),
+                       NSForegroundColorAttributeName: fb2k_ui::textColor(),
+                       NSParagraphStyleAttributeName: style,
+                   }];
+}
+
 @implementation SimPlaylistRoleBand {
     NSButton *_button;
     std::shared_ptr<jl::TextMeasurer> _measurer;
@@ -120,35 +146,10 @@ using jl::cg, jl::rect, jl::size;
     _button.frame = cg(jl::simplaylist::roleBandButton(size(self.bounds.size), size(_button.frame.size)));
 }
 
-// The column header's background, its top highlight and its bottom line, then the text from the left, up to the button.
 - (void)drawRect:(NSRect)dirtyRect {
-    const NSRect bounds = self.bounds;
-    NSColor *background = _glassBackground ? fb2k_ui::headerBackgroundColorForGlass(_accentMode)
-                                           : fb2k_ui::headerBackgroundColor(_accentMode);
-    if (background) {
-        [background setFill];
-        NSRectFill(bounds);
-    }
-    NSColor *highlight = _glassBackground ? fb2k_ui::headerTopHighlightColorForGlass(_accentMode)
-                                          : fb2k_ui::headerTopHighlightColor(_accentMode);
-    if (highlight) {
-        [highlight setFill];
-        NSRectFill(NSMakeRect(0, 0, NSWidth(bounds), 1));
-    }
-    const jl::simplaylist::RoleBandPlan plan = jl::simplaylist::roleBandPlan(
-        size(bounds.size), _headerSize, jl::str(_text), _button.hidden ? std::nullopt : std::optional(rect(_button.frame)), *_measurer);
-    [fb2k_ui::headerBottomBorderColor() setFill];
-    NSRectFill(cg(plan.bottomLine));
-
-    if (plan.text.empty()) return;
-    NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
-    style.lineBreakMode = NSLineBreakByTruncatingTail;
-    [_text drawInRect:cg(plan.textBox)
-        withAttributes:@{
-            NSFontAttributeName: jl::font(plan.font),
-            NSForegroundColorAttributeName: fb2k_ui::textColor(),
-            NSParagraphStyleAttributeName: style,
-        }];
+    SimPlaylistDrawBand(jl::simplaylist::roleBandPlan(size(self.bounds.size), _headerSize, jl::str(_text),
+                                                      _button.hidden ? std::nullopt : std::optional(rect(_button.frame)), *_measurer),
+                        self.bounds, _accentMode, _glassBackground);
 }
 
 @end

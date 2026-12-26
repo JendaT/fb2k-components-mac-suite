@@ -98,5 +98,7 @@ NS_ASSUME_NONNULL_BEGIN
 NSColor *SimPlaylistStatusColor(simplaylist::status::Tint tint) JL_HIDDEN;
 // The track in the separator colour, then what is done, both blended over what is there.
 void SimPlaylistStatusDrawBar(const simplaylist::status::BarPiece &bar) JL_HIDDEN;
+// The capsule and its line, into the flipped view whose bounds these are.
+void SimPlaylistStatusDrawPill(const simplaylist::status::PillPlan &plan, NSRect bounds) JL_HIDDEN;
 
 NS_ASSUME_NONNULL_END

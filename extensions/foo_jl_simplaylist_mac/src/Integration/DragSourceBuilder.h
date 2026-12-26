@@ -14,7 +14,10 @@
 
 #import <Foundation/Foundation.h>
 
+#include "simplaylist/DragPlan.h"
+
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 @class SimPlaylistDragCapture;
@@ -36,6 +39,10 @@ namespace simplaylist {
 SimPlaylistDragSource *buildDragSource(NSIndexSet *indices, SimPlaylistDragCapture *_Nullable capture,
                                        NSInteger sourcePlaylist, NSString *_Nullable sourceRef, bool archivesIndices,
                                        bool debugRendering);
+// The same from the tracks themselves, none if they couldn't be read; capture is only handed on.
+SimPlaylistDragSource *buildDragSource(NSIndexSet *indices, std::optional<std::vector<jl::simplaylist::DragTrack>> tracks,
+                                       id _Nullable capture, NSInteger sourcePlaylist, NSString *_Nullable sourceRef,
+                                       bool archivesIndices, bool debugRendering);
 
 // The JL entity list (shared/jl_pasteboard.h, p7-design 3.10, D219) of these tracks, in the order given: one entity of the
 // kind each ("track", or "mix" for a result's playable mix, S47), its location, its subsong and, when ids has one at its

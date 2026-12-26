@@ -17,14 +17,129 @@ using jl::cg, jl::ns, jl::pointer, jl::rect, jl::size, jl::str;
 
 static const CGFloat kChevronPointSize = 8;
 
+// chevron.up or chevron.down at kChevronPointSize, a template image: tinted at draw time, so an appearance change needs no
+// rebuild. Nil if the system has no such symbol.
+NSImage *SimPlaylistSortChevron(BOOL descending) {
+    static NSImage *made[2];
+    NSImage *__strong &image = made[descending ? 1 : 0];
+    if (!image) {
+        NSImage *symbol = [NSImage imageWithSystemSymbolName:(descending ? @"chevron.down" : @"chevron.up")
+                                    accessibilityDescription:(descending ? @"Sorted descending" : @"Sorted ascending")];
+        NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:kChevronPointSize
+                                                                                             weight:NSFontWeightSemibold];
+        image = [symbol imageWithSymbolConfiguration:config];
+    }
+    return image;
+}
+
+namespace {
+
+void drawDivider(NSRect divider) {
+    [fb2k_ui::headerDividerColor() setFill];
+    NSRectFillUsingOperation(divider, NSCompositingOperationSourceOver);
+}
+
+void drawChevron(BOOL descending, NSRect target) {
+    NSImage *chevron = SimPlaylistSortChevron(descending);
+    // The symbol's own pixels as a mask for the colour: what a template image draws as.
+    NSImage *tinted = [NSImage imageWithSize:target.size
+                                     flipped:NO
+                              drawingHandler:^BOOL(NSRect bounds) {
+                                  [chevron drawInRect:bounds];
+                                  [[NSColor secondaryLabelColor] set];
+                                  NSRectFillUsingOperation(bounds, NSCompositingOperationSourceAtop);
+                                  return YES;
+                              }];
+    [tinted drawInRect:target fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0
+        respectFlipped:YES hints:nil];
+}
+
+// One set for each header size, for good: a draw asks once per column, on a live resize too. The colour is dynamic.
+NSDictionary *cellAttributes(fb2k_ui::SizeVariant size) {
+    static NSMutableDictionary<NSNumber *, NSDictionary *> *made = [NSMutableDictionary dictionary];
+    NSDictionary *attrs = made[@((int)size)];
+    if (!attrs) {
+        NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
+        style.lineBreakMode = NSLineBreakByTruncatingTail;
+        attrs = @{NSFontAttributeName: fb2k_ui::headerFont(size), NSForegroundColorAttributeName: fb2k_ui::headerTextColor(),
+                  NSParagraphStyleAttributeName: style};
+        made[@((int)size)] = attrs;
+    }
+    return attrs;
+}
+
+void drawCell(const HeaderCell &cell, fb2k_ui::SizeVariant size) {
+    if (cell.highlighted) {
+        [[fb2k_ui::textColor() colorWithAlphaComponent:0.06] setFill];
+        NSRectFillUsingOperation(cg(cell.box), NSCompositingOperationSourceOver);
+    }
+    if (cell.chevron) drawChevron(cell.chevronDown, cg(*cell.chevron));
+    if (!cell.title.empty()) [ns(cell.title) drawInRect:cg(cell.titleBox) withAttributes:cellAttributes(size)];
+}
+
+}  // namespace
+
+void SimPlaylistDrawHeader(const HeaderPlan &plan, NSRect bounds, fb2k_ui::SizeVariant size, fb2k_ui::AccentMode accent,
+                           BOOL glass, BOOL finish) {
+    // Background - use glass-aware colors (returns nil for full transparency, semi-opaque for accessibility)
+    NSColor *bgColor = glass
+        ? fb2k_ui::headerBackgroundColorForGlass(accent)
+        : fb2k_ui::headerBackgroundColor(accent);
+    if (bgColor) {
+        [bgColor setFill];
+        NSRectFill(bounds);
+    }
+
+    // Top highlight line (subtle lighter edge like native headers)
+    NSColor *highlight = glass
+        ? fb2k_ui::headerTopHighlightColorForGlass(accent)
+        : fb2k_ui::headerTopHighlightColor(accent);
+    if (highlight) {
+        [highlight setFill];
+        NSRectFillUsingOperation(NSMakeRect(0, 0, NSWidth(bounds), 1), NSCompositingOperationSourceOver);
+    }
+
+    if (finish) {
+        static NSGradient *shine;
+        static dispatch_once_t once;
+        dispatch_once(&once, ^{
+            shine = [[NSGradient alloc] initWithStartingColor:[NSColor colorWithWhite:1 alpha:0.09]
+                                                 endingColor:[NSColor colorWithWhite:1 alpha:0]];
+        });
+        [shine drawInRect:bounds angle:90];
+    }
+
+    if (plan.groupDivider) drawDivider(cg(*plan.groupDivider));
+    // Column by column: at a width that isn't whole a cell's fill meets the divider before it.
+    auto cell = plan.cells.begin();
+    int column = plan.firstDivider;
+    for (const jl::Rect &divider : plan.dividers) {
+        if (cell != plan.cells.end() && cell->column == column) drawCell(*cell++, size);
+        drawDivider(cg(divider));
+        column++;
+    }
+
+    // Drop indicator during drag
+    if (plan.dropMark) {
+        [fb2k_ui::focusRingColor() setFill];
+        NSRectFill(cg(*plan.dropMark));
+    }
+    if (plan.dragged) {
+        [[fb2k_ui::headerBackgroundColor(accent) colorWithAlphaComponent:plan.draggedAlpha] setFill];
+        NSRectFill(cg(plan.dragged->box));
+        drawCell(*plan.dragged, size);
+        [fb2k_ui::focusRingColor() setStroke];
+        [[NSBezierPath bezierPathWithRect:cg(plan.draggedBorder)] stroke];
+    }
+
+    // Bottom border (darker separator line)
+    [fb2k_ui::headerBottomBorderColor() setFill];
+    NSRectFillUsingOperation(cg(plan.bottomLine), NSCompositingOperationSourceOver);
+}
+
 @interface SimPlaylistHeaderBar ()
 @property (nonatomic, assign) CGFloat scrollOffset;
 @property (nonatomic, strong) NSTrackingArea *trackingArea;
-@property (nonatomic, strong, nullable) NSDictionary *headerTextAttrs;
-@property (nonatomic, assign) fb2k_ui::SizeVariant headerTextAttrsSize;
-// The chevron as last made, by direction: rebuilt only when that changes.
-@property (nonatomic, strong, nullable) NSImage *chevronImage;
-@property (nonatomic, assign) BOOL chevronImageDescending;
 - (void)modelWantsRedraw;
 @end
 
@@ -122,7 +237,7 @@ struct BarEvents final : HeaderEvents {
     metrics.height = fb2k_ui::headerHeight(_headerSize);
     metrics.handle = fb2k_ui::kResizeHandleWidth;
     metrics.font.size = fb2k_ui::headerFontSize(_headerSize);
-    if (_sortIndicatorIdentifier.length > 0) metrics.chevron = size([self chevronForDescending:_sortIndicatorDescending].size);
+    if (_sortIndicatorIdentifier.length > 0) metrics.chevron = size(SimPlaylistSortChevron(_sortIndicatorDescending).size);
     if (metrics.height != _metrics.height || metrics.font != _metrics.font || metrics.chevron != _metrics.chevron) {
         _metrics = metrics;
         _model->setMetrics(metrics);
@@ -195,65 +310,7 @@ struct BarEvents final : HeaderEvents {
     _drawing = NO;
     const HeaderPlan plan = _model->plan(size(self.bounds.size), self.window.backingScaleFactor, rect(dirtyRect), *_measurer);
 
-    // Background - use glass-aware colors (returns nil for full transparency, semi-opaque for accessibility)
-    NSColor *bgColor = _glassBackground
-        ? fb2k_ui::headerBackgroundColorForGlass(_accentMode)
-        : fb2k_ui::headerBackgroundColor(_accentMode);
-    if (bgColor) {
-        [bgColor setFill];
-        NSRectFill(self.bounds);
-    }
-
-    // Top highlight line (subtle lighter edge like native headers)
-    NSColor *highlight = _glassBackground
-        ? fb2k_ui::headerTopHighlightColorForGlass(_accentMode)
-        : fb2k_ui::headerTopHighlightColor(_accentMode);
-    if (highlight) {
-        [highlight setFill];
-        NSRectFillUsingOperation(NSMakeRect(0, 0, NSWidth(self.bounds), 1), NSCompositingOperationSourceOver);
-    }
-
-    if (_glassFinish) {
-        static NSGradient *shine;
-        static dispatch_once_t once;
-        dispatch_once(&once, ^{
-            shine = [[NSGradient alloc] initWithStartingColor:[NSColor colorWithWhite:1 alpha:0.09]
-                                                 endingColor:[NSColor colorWithWhite:1 alpha:0]];
-        });
-        [shine drawInRect:self.bounds angle:90];
-    }
-
-    if (plan.groupDivider) [self drawDivider:cg(*plan.groupDivider)];
-    // Column by column: at a width that isn't whole a cell's fill meets the divider before it.
-    auto cell = plan.cells.begin();
-    int column = plan.firstDivider;
-    for (const jl::Rect &divider : plan.dividers) {
-        if (cell != plan.cells.end() && cell->column == column) [self drawHeaderCell:*cell++];
-        [self drawDivider:cg(divider)];
-        column++;
-    }
-
-    // Drop indicator during drag
-    if (plan.dropMark) {
-        [fb2k_ui::focusRingColor() setFill];
-        NSRectFill(cg(*plan.dropMark));
-    }
-    if (plan.dragged) {
-        [[fb2k_ui::headerBackgroundColor(_accentMode) colorWithAlphaComponent:plan.draggedAlpha] setFill];
-        NSRectFill(cg(plan.dragged->box));
-        [self drawHeaderCell:*plan.dragged];
-        [fb2k_ui::focusRingColor() setStroke];
-        [[NSBezierPath bezierPathWithRect:cg(plan.draggedBorder)] stroke];
-    }
-
-    // Bottom border (darker separator line)
-    [fb2k_ui::headerBottomBorderColor() setFill];
-    NSRectFillUsingOperation(cg(plan.bottomLine), NSCompositingOperationSourceOver);
-}
-
-- (void)drawDivider:(NSRect)divider {
-    [fb2k_ui::headerDividerColor() setFill];
-    NSRectFillUsingOperation(divider, NSCompositingOperationSourceOver);
+    SimPlaylistDrawHeader(plan, self.bounds, _headerSize, _accentMode, _glassBackground, _glassFinish);
 }
 
 - (void)setSortIndicatorIdentifier:(NSString *)identifier {
@@ -270,60 +327,6 @@ struct BarEvents final : HeaderEvents {
 
 + (NSString *)sortKeyForColumn:(ColumnDefinition *)column {
     return ns(HeaderColumn{.id = str(column.identifier), .name = str(column.name)}.sortKey());
-}
-
-// chevron.up or chevron.down at kChevronPointSize, tinted secondaryLabelColor: a template image drawn in the colour,
-// resolved at draw time, so an appearance change needs no rebuild. Nil if the system has no such symbol.
-- (NSImage *)chevronForDescending:(BOOL)descending {
-    if (!_chevronImage || _chevronImageDescending != descending) {
-        NSImage *symbol = [NSImage imageWithSystemSymbolName:(descending ? @"chevron.down" : @"chevron.up")
-                                    accessibilityDescription:(descending ? @"Sorted descending" : @"Sorted ascending")];
-        NSImageSymbolConfiguration *config = [NSImageSymbolConfiguration configurationWithPointSize:kChevronPointSize
-                                                                                             weight:NSFontWeightSemibold];
-        _chevronImage = [symbol imageWithSymbolConfiguration:config];
-        _chevronImageDescending = descending;
-    }
-    return _chevronImage;
-}
-
-- (void)drawSortChevron:(BOOL)descending inRect:(NSRect)target {
-    NSImage *chevron = [self chevronForDescending:descending];
-    // The symbol's own pixels as a mask for the colour: what a template image draws as.
-    NSImage *tinted = [NSImage imageWithSize:target.size
-                                     flipped:NO
-                              drawingHandler:^BOOL(NSRect bounds) {
-                                  [chevron drawInRect:bounds];
-                                  [[NSColor secondaryLabelColor] set];
-                                  NSRectFillUsingOperation(bounds, NSCompositingOperationSourceAtop);
-                                  return YES;
-                              }];
-    [tinted drawInRect:target fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0
-        respectFlipped:YES hints:nil];
-}
-
-- (void)drawHeaderCell:(const HeaderCell &)cell {
-    if (cell.highlighted) {
-        [[fb2k_ui::textColor() colorWithAlphaComponent:0.06] setFill];
-        NSRectFillUsingOperation(cg(cell.box), NSCompositingOperationSourceOver);
-    }
-    if (cell.chevron) [self drawSortChevron:cell.chevronDown inRect:cg(*cell.chevron)];
-    if (cell.title.empty()) return;
-
-    // Rebuilt only when the header size changes: drawRect: reaches this method
-    // once per column per frame, on a live resize/drag path. The stored colour
-    // is a dynamic system colour, so appearance changes still resolve at draw
-    // time without a rebuild.
-    if (!_headerTextAttrs || _headerTextAttrsSize != _headerSize) {
-        NSMutableParagraphStyle *style = [[NSMutableParagraphStyle alloc] init];
-        style.lineBreakMode = NSLineBreakByTruncatingTail;
-        _headerTextAttrs = @{
-            NSFontAttributeName: fb2k_ui::headerFont(_headerSize),
-            NSForegroundColorAttributeName: fb2k_ui::headerTextColor(),
-            NSParagraphStyleAttributeName: style
-        };
-        _headerTextAttrsSize = _headerSize;
-    }
-    [ns(cell.title) drawInRect:cg(cell.titleBox) withAttributes:_headerTextAttrs];
 }
 
 #pragma mark - Mouse Events

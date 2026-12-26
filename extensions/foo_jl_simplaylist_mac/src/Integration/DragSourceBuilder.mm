@@ -59,11 +59,19 @@ NSArray *simplaylist::dragTrackEntities(NSString *source, NSString *kind, NSArra
 SimPlaylistDragSource *simplaylist::buildDragSource(NSIndexSet *indices, SimPlaylistDragCapture *capture,
                                                     NSInteger sourcePlaylist, NSString *sourceRef, bool archivesIndices,
                                                     bool debugRendering) {
+    const bool read = capture && [capture capture].tracks;
+    return buildDragSource(indices, read ? std::optional(dragTracksOf(*[capture capture].tracks)) : std::nullopt, capture,
+                           sourcePlaylist, sourceRef, archivesIndices, debugRendering);
+}
+
+SimPlaylistDragSource *simplaylist::buildDragSource(NSIndexSet *indices, std::optional<std::vector<DragTrack>> read, id capture,
+                                                    NSInteger sourcePlaylist, NSString *sourceRef, bool archivesIndices,
+                                                    bool debugRendering) {
     // Capture file paths for Finder and for readers of the archived payload, and what the host keeps for each file
     std::vector<DragTrack> tracks;
     NSMutableArray<NSString *> *paths = nil;
-    if (capture && [capture capture].tracks) {
-        tracks = dragTracksOf(*[capture capture].tracks);
+    if (read) {
+        tracks = std::move(*read);
         paths = [NSMutableArray arrayWithCapacity:tracks.size()];
         for (const DragTrack &track : tracks) [paths addObject:stringFrom(track.path)];
     }

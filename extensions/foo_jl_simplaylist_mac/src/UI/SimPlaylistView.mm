@@ -30,6 +30,7 @@
 #include "simplaylist/SimPlaylistSettings.h"
 #import "../Core/SimPlaylistNotifications.h"
 #include "simplaylist/ListInput.h"
+#import "SimPlaylistListEvents.h"
 #include "../Core/CoreNames.h"
 #if SIMPLAYLIST_PROBE
 #import "../Integration/OpenPathProbe.h"
@@ -41,47 +42,6 @@
 #include <vector>
 
 using simplaylist::drawing::colorFromRGBA;
-
-// Whether a mouse-down at this point would hit one of this app's windows, out of every app's, which the
-// window server answers. So no volume comes into it, and the drag image doesn't count, as it lets the mouse through.
-static BOOL isOverThisAppsWindow(NSPoint screenPoint) {
-    return [NSApp windowWithWindowNumber:[NSWindow windowNumberAtPoint:screenPoint belowWindowWithWindowNumber:0]] != nil;
-}
-
-// Goes round until dragPromiseRetractWait says it's time. Anything else on the pasteboard since is another
-// drag's, and not ours to clear.
-static void retractDragPromisesAfterGrace(NSPasteboard *pasteboard, NSInteger written, SimPlaylistDragReads *reads, double endedAt) {
-    if (pasteboard.changeCount != written) return;
-    const double wait = dragPromiseRetractWait([NSProcessInfo processInfo].systemUptime, endedAt, reads.lastReadAt);
-    if (wait <= 0) {
-        [pasteboard clearContents];
-        return;
-    }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        retractDragPromisesAfterGrace(pasteboard, written, reads, endedAt);
-    });
-}
-
-// AppKit reads in every promise nobody has read before it posts its will-terminate, on main, so a quit
-// would pay the stat a promise put off, and the resolver's wait, per track, with no flag or gate that could
-// stop it. So they go once nobody can want them: at once if nothing was dropped, or if the drop was inside
-// this app, as its views read what they want during the drop, and otherwise after the grace, which each read
-// starts again, up to a limit. A quit before then still pays. A wrong "inside" costs a slow reader its URLs,
-// so the session's end point and the cursor both have to say so: no real drag has shown which of them the end
-// point is.
-static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NSDragOperation operation, SimPlaylistDragReads *reads) {
-    NSPasteboard *pasteboard = session.draggingPasteboard;
-    const NSInteger written = pasteboard.changeCount;
-    const BOOL noReaderLeft = operation == NSDragOperationNone ||
-                              (isOverThisAppsWindow(endPoint) && isOverThisAppsWindow(session.draggingLocation));
-    if (!noReaderLeft) {
-        retractDragPromisesAfterGrace(pasteboard, written, reads, [NSProcessInfo processInfo].systemUptime);
-        return;
-    }
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (pasteboard.changeCount == written) [pasteboard clearContents];
-    });
-}
 
 @interface SimPlaylistView ()
 // Where the mouse went down, in the window: a correction moves the rows under a mouse that hasn't moved.
@@ -126,16 +86,6 @@ static void retractDragPromises(NSDraggingSession *session, NSPoint endPoint, NS
 - (simplaylist::ListGeometry)listGeometry;
 - (simplaylist::ListMetrics)listMetrics;
 @end
-
-// NSEventPhase, one phase at a time as a scroll event has it, as ListInput takes it.
-static simplaylist::WheelPhase wheelPhaseOf(NSEventPhase phase) {
-    if (phase & NSEventPhaseMayBegin) return simplaylist::WheelPhase::MayBegin;
-    if (phase & NSEventPhaseBegan) return simplaylist::WheelPhase::Began;
-    if (phase & (NSEventPhaseChanged | NSEventPhaseStationary)) return simplaylist::WheelPhase::Changed;
-    if (phase & NSEventPhaseEnded) return simplaylist::WheelPhase::Ended;
-    if (phase & NSEventPhaseCancelled) return simplaylist::WheelPhase::Cancelled;
-    return simplaylist::WheelPhase::None;
-}
 
 @implementation SimPlaylistView {
     simplaylist::ListInput _input;
@@ -1518,12 +1468,7 @@ static void postRevealedIfShown(SimPlaylistView *view) {
     // its end, Ctrl pressed partway or not, so it sees the gesture's end and its momentum's and ends its live scroll,
     // which the controller's knob test reads (S23). A Ctrl gesture and a wheel go as before (WheelRoute.h).
     simplaylist::ListViewHost host(self);
-    // AppKit's deltas are above 0 towards the start, a WheelInput's towards the end.
-    const jl::WheelInput wheel{.dx = -event.scrollingDeltaX, .dy = -event.scrollingDeltaY,
-                               .precise = static_cast<bool>(event.hasPreciseScrollingDeltas),
-                               .momentum = event.momentumPhase != NSEventPhaseNone,
-                               .modifiers = jl::modifiers(event.modifierFlags)};
-    if (_input.wheel(host, wheelPhaseOf(event.phase), wheel)) return;
+    if (_input.wheel(host, simplaylist::wheelPhaseOf(event.phase), simplaylist::wheelInput(event))) return;
 #if SIMPLAYLIST_PROBE
     _probeStatusWheelCount++;
 #endif
@@ -1532,25 +1477,13 @@ static void postRevealedIfShown(SimPlaylistView *view) {
 
 #pragma mark - Keyboard Events
 
-// The key as ListInput takes it: a letter is the one without modifiers, as Option's and Control's type others, a dead key
-// none, and Command's with a Cyrillic layout a Latin one. A line feed is no Return here.
-static std::optional<jl::KeyInput> listKey(NSEvent *event) {
-    NSString *plain = event.charactersIgnoringModifiers;
-    const unichar first = plain.length > 0 ? [plain characterAtIndex:0] : 0;
-    if (first == '\n') return {};
-    const bool named = first <= ' ' || first == NSDeleteCharacter || (first >= 0xF700 && first <= 0xF8FF);  // AppKit's function keys
-    if (named) return jl::key(event);
-    return jl::KeyInput{.key = jl::Key::Character, .text = jl::str(plain), .modifiers = jl::modifiers(event.modifierFlags),
-                        .repeat = static_cast<bool>(event.isARepeat)};
-}
-
 - (BOOL)performKeyEquivalent:(NSEvent *)event {
     // Key equivalents walk the whole view tree, focused or not. Without this
     // gate Cmd+Z in another panel's text field would undo the playlist instead.
     if (self.window.firstResponder != self) return [super performKeyEquivalent:event];
 
     // With no delegate, no key is the view's.
-    const std::optional<jl::KeyInput> key = _delegate ? listKey(event) : std::nullopt;
+    const std::optional<jl::KeyInput> key = _delegate ? simplaylist::listKey(event) : std::nullopt;
     if (!key) return [super performKeyEquivalent:event];
 
     const NSEventModifierFlags others = NSEventModifierFlagDeviceIndependentFlagsMask &
@@ -1581,7 +1514,7 @@ static std::optional<jl::KeyInput> listKey(NSEvent *event) {
 - (void)keyDown:(NSEvent *)event {
     [self pendingLinkSawEvent:event];
     if (_displayStyle == simplaylist::kDisplayStyleGrid && [self grid_keyDown:event]) return;
-    const std::optional<jl::KeyInput> key = listKey(event);
+    const std::optional<jl::KeyInput> key = simplaylist::listKey(event);
     simplaylist::ListViewHost host(self, event);
     // With no delegate there is nobody to play or pause.
     if (key && !(key->key == jl::Key::Space && !_delegate) && _input.key(host, *key)) return;
@@ -1613,7 +1546,7 @@ static std::optional<jl::KeyInput> listKey(NSEvent *event) {
     if (_dragPromiseReads) {
         SimPlaylistDragReads *reads = _dragPromiseReads;
         _dragPromiseReads = nil;
-        retractDragPromises(session, screenPoint, operation, reads);
+        simplaylist::retractDragPromises(session, screenPoint, operation, reads);
     }
     // Suppress focus ring briefly to avoid flash on wrong item during rebuild
     _suppressFocusRing = YES;

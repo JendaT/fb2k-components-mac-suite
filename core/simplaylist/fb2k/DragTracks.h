@@ -14,8 +14,7 @@ JL_COMPONENT_BEGIN(simplaylist)
 
 // In the list's order, without those that have no path or one that isn't text. Their files' stats are what the host last saw,
 // from memory: no file access.
-inline std::vector<DragTrack> dragTracksOf(const TrackList &list) {
-    const metadb_handle_list &handles = handlesOf(list);
+inline std::vector<DragTrack> dragTracksOf(metadb_handle_list_cref handles) {
     std::vector<DragTrack> tracks;
     tracks.reserve(handles.get_count());
     for (t_size i = 0; i < handles.get_count(); i++) {
@@ -29,5 +28,6 @@ inline std::vector<DragTrack> dragTracksOf(const TrackList &list) {
     }
     return tracks;
 }
+inline std::vector<DragTrack> dragTracksOf(const TrackList &list) { return dragTracksOf(handlesOf(list)); }
 
 JL_COMPONENT_END

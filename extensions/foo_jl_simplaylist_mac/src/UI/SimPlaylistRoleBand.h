@@ -24,6 +24,11 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+namespace jl::simplaylist { struct RoleBandPlan; }
+
+// The band by core's plan (core/simplaylist/RoleBandPlan.h), into the flipped view whose bounds these are.
+void SimPlaylistDrawBand(const jl::simplaylist::RoleBandPlan &plan, NSRect bounds, fb2k_ui::AccentMode accent, BOOL glass);
+
 @interface SimPlaylistRoleBand : NSView
 
 // The one line, truncated at its tail where it doesn't fit. Empty to start with, and nil sets it empty.

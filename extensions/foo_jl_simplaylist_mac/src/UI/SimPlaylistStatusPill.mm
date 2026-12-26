@@ -53,6 +53,34 @@ void SimPlaylistStatusDrawBar(const simplaylist::status::BarPiece &bar) {
     [[NSBezierPath bezierPathWithRect:cg(bar.done)] fill];
 }
 
+void SimPlaylistStatusDrawPill(const PillPlan &plan, NSRect bounds) {
+    [[fb2k_ui::headerBackgroundColor(fb2k_ui::AccentMode::None) colorWithAlphaComponent:PillPlan::kFillAlpha] setFill];
+    [[NSBezierPath bezierPathWithRoundedRect:bounds xRadius:plan.radius yRadius:plan.radius] fill];
+    NSBezierPath *border = [NSBezierPath bezierPathWithRoundedRect:cg(plan.border)
+                                                           xRadius:plan.borderRadius
+                                                           yRadius:plan.borderRadius];
+    border.lineWidth = 1;
+    [fb2k_ui::separatorColor() setStroke];
+    [border stroke];
+
+    if (plan.glyph) {
+        [ns(plan.glyph->text) drawAtPoint:cg(plan.glyph->box).origin
+                           withAttributes:@{
+                               NSFontAttributeName: jl::font(plan.glyph->font),
+                               NSForegroundColorAttributeName: SimPlaylistStatusColor(plan.glyph->tint),
+                           }];
+    }
+    if (plan.text) {
+        [ns(plan.text->text) drawInRect:cg(plan.text->box)
+                         withAttributes:@{
+                             NSFontAttributeName: jl::font(plan.text->font),
+                             NSForegroundColorAttributeName: SimPlaylistStatusColor(plan.text->tint),
+                             NSParagraphStyleAttributeName: truncatingStyle(),
+                         }];
+    }
+    if (plan.bar) SimPlaylistStatusDrawBar(*plan.bar);
+}
+
 @interface SimPlaylistStatusPill () <SimPlaylistStatusPopoverDelegate>
 @end
 
@@ -221,31 +249,7 @@ void SimPlaylistStatusDrawBar(const simplaylist::status::BarPiece &bar) {
     _probeStatusDraws++;
 #endif
     const PillPlan plan = simplaylist::status::pillPlan(jl::size(self.bounds.size), _model.line(), _model.stale(), *_measurer);
-    [[fb2k_ui::headerBackgroundColor(fb2k_ui::AccentMode::None) colorWithAlphaComponent:PillPlan::kFillAlpha] setFill];
-    [[NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:plan.radius yRadius:plan.radius] fill];
-    NSBezierPath *border = [NSBezierPath bezierPathWithRoundedRect:cg(plan.border)
-                                                           xRadius:plan.borderRadius
-                                                           yRadius:plan.borderRadius];
-    border.lineWidth = 1;
-    [fb2k_ui::separatorColor() setStroke];
-    [border stroke];
-
-    if (plan.glyph) {
-        [ns(plan.glyph->text) drawAtPoint:cg(plan.glyph->box).origin
-                           withAttributes:@{
-                               NSFontAttributeName: jl::font(plan.glyph->font),
-                               NSForegroundColorAttributeName: SimPlaylistStatusColor(plan.glyph->tint),
-                           }];
-    }
-    if (plan.text) {
-        [ns(plan.text->text) drawInRect:cg(plan.text->box)
-                         withAttributes:@{
-                             NSFontAttributeName: jl::font(plan.text->font),
-                             NSForegroundColorAttributeName: SimPlaylistStatusColor(plan.text->tint),
-                             NSParagraphStyleAttributeName: truncatingStyle(),
-                         }];
-    }
-    if (plan.bar) SimPlaylistStatusDrawBar(*plan.bar);
+    SimPlaylistStatusDrawPill(plan, self.bounds);
 }
 
 #pragma mark - The mouse

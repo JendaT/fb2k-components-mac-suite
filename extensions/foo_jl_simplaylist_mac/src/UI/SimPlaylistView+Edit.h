@@ -18,19 +18,13 @@
 
 #import "SimPlaylistView.h"
 #import "SimPlaylistTagEdit.h"
+#import "SimPlaylistTagField.h"
 #import "SimPlaylistView+Links.h"
 #include "simplaylist/TagEditSession.h"
 
 #include <cstdint>
 
 NS_ASSUME_NONNULL_BEGIN
-
-// The field over a cell. It has a field editor of its own, with its own undo and none of the substitutions macOS can make
-// while typing, so what is saved is what was typed.
-@interface SimPlaylistTagField : NSTextField
-// Whether typing goes to it.
-@property (nonatomic, readonly) BOOL hasFocus;
-@end
 
 namespace simplaylist {
 
