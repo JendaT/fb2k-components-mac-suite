@@ -56,6 +56,7 @@ struct SetupIncome {
     std::string name;
     std::string path;
     std::string sourceType = "web";
+    bool operator==(const SetupIncome &) const = default;
 };
 
 struct SetupSpec {

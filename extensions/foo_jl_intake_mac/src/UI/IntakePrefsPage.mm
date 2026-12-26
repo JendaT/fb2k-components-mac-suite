@@ -18,9 +18,6 @@ using namespace intake::prefs_layout;
 
 namespace {
 
-constexpr CGFloat kTitleY = kMargin;     // as SimPlaylist's and foobar2000's own pages
-constexpr CGFloat kIntroGap = 4;         // the title's bottom to the intro's top
-constexpr CGFloat kIntroBelow = kCardGap;  // the intro's bottom to the first cards
 // A walk along nextKeyView stops after this many views even without a repeat.
 constexpr NSUInteger kMaxKeyViewWalk = 100000;
 
@@ -143,7 +140,7 @@ NSView *HostViewBefore(NSView *root, NSView *after) {
 - (CGFloat)cardsTop {
     const CGFloat title = std::ceil(_titleLabel.intrinsicContentSize.height);
     const CGFloat intro = std::ceil(_intro.intrinsicContentSize.height);
-    return kTitleY + title + kIntroGap + intro + kIntroBelow;
+    return intake::prefs_layout::cardsTop(title, intro);
 }
 
 #pragma mark - Columns and placing

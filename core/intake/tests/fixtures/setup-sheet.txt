@@ -1,0 +1,1018 @@
+# checking
+title "Set Up Intake"
+busy "Intake setup Checking"
+line 13 plain "Checking the command-line tool…"
+gap 0
+rest
+gap 0
+left "Cancel" "Intake setup Cancel" on
+right "Continue" "Intake setup Continue" off
+keys
+first "the default button"
+# checking, maps only
+title "Build Collection Maps"
+busy "Intake setup Checking"
+line 13 plain "Checking the command-line tool…"
+gap 0
+rest
+gap 0
+left "Cancel" "Intake setup Cancel" on
+right "Continue" "Intake setup Continue" off
+keys
+first "the default button"
+# check failed
+title "Set Up Intake"
+line 13 wrap select plain "It can't run."
+gap 0
+rest
+gap 0
+right "Close" "Intake setup Close" on
+keys
+first "the default button"
+# requirements, running
+title "Requirements"
+step "Step 1 of 6"
+line 13 wrap plain "Intake runs these programs. A missing one limits what Intake can do. You can continue and install it later."
+gap 10
+box "Intake setup Requirements"
+end
+gap 8
+busy "Intake setup Checking the requirements"
+line 11 wrap less 152 select grey "Checking…"
+button "Check Again" "Intake setup Check Again" off
+gap 0
+left "Cancel" "Intake setup Cancel" on
+right "Continue" "Intake setup Continue" on
+keys "Intake setup Check Again"
+first "the default button"
+# requirements, failed
+title "Requirements"
+step "Step 1 of 6"
+line 13 wrap plain "Intake runs these programs. A missing one limits what Intake can do. You can continue and install it later."
+gap 10
+box "Intake setup Requirements"
+end
+gap 8
+line 11 wrap less 152 select red "The requirements could not be checked: no answer."
+button "Check Again" "Intake setup Check Again" on
+gap 0
+left "Cancel" "Intake setup Cancel" on
+right "Continue" "Intake setup Continue" on
+keys "Intake setup Check Again"
+first "the default button"
+# requirements, found
+title "Requirements"
+step "Step 1 of 6"
+line 13 wrap plain "Intake runs these programs. A missing one limits what Intake can do. You can continue and install it later."
+gap 10
+box "Intake setup Requirements"
+mark "Found" green
+line 13 plain "Python"
+line 11 wrap less 24 select grey "3.13 at /usr/bin/python3"
+gap 8
+mark "Missing" orange
+line 13 plain "beets"
+line 11 wrap less 24 select grey "beets not found."
+gap 8
+mark "Problem" orange
+line 13 plain "mutagen"
+line 11 wrap less 24 select grey "Too old."
+gap 8
+mark "Info" blue
+line 13 plain "Shim"
+line 11 wrap less 24 select grey "Set by you."
+gap 8
+end
+gap 8
+button "Check Again" "Intake setup Check Again" on
+gap 0
+left "Cancel" "Intake setup Cancel" on
+right "Continue" "Intake setup Continue" on
+keys "Intake setup Check Again"
+first "the default button"
+# income
+title "Income folders"
+step "Step 2 of 6"
+line 13 wrap plain "The folders where new downloads arrive. Intake scans them for new releases and, once you approve them, places them in your library. Type is a label Intake keeps with each release."
+gap 10
+table "Intake setup Income folders" "Name" 100 "Folder" 256 "Type" 92
+field "Intake setup Name, row 1" "incoming" hint "" on
+field "Intake setup Folder, row 1" "/Users/x/Music/incoming" hint "" on
+choice "Intake setup Type, row 1" "web" of "web, soulseek, manual"
+field "Intake setup Name, row 2" "shared" hint "" on
+field "Intake setup Folder, row 2" "/Users/x/Music/shared/" hint "" on
+choice "Intake setup Type, row 2" "soulseek" of "web, soulseek, manual"
+gap 6
+button "" "Intake setup Add income folders" on
+button "" "Intake setup Remove income folders" off
+gap 6
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Continue" "Intake setup Continue" on
+keys "Intake setup Income folders" "Intake setup Add income folders" "Intake setup Remove income folders"
+first "Intake setup Income folders"
+# income, none
+title "Income folders"
+step "Step 2 of 6"
+line 13 wrap plain "The folders where new downloads arrive. Intake scans them for new releases and, once you approve them, places them in your library. Type is a label Intake keeps with each release."
+gap 10
+table "Intake setup Income folders" "Name" 100 "Folder" 256 "Type" 92
+gap 6
+button "" "Intake setup Add income folders" on
+button "" "Intake setup Remove income folders" off
+gap 6
+line 11 wrap select grey "Add at least one income folder."
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Continue" "Intake setup Continue" off
+keys "Intake setup Income folders" "Intake setup Add income folders" "Intake setup Remove income folders"
+first "Intake setup Income folders"
+# income, problems
+title "Income folders"
+step "Step 2 of 6"
+line 13 wrap plain "The folders where new downloads arrive. Intake scans them for new releases and, once you approve them, places them in your library. Type is a label Intake keeps with each release."
+gap 10
+table "Intake setup Income folders" "Name" 100 "Folder" 256 "Type" 92
+field "Intake setup Name, row 1" "" hint "" on
+field "Intake setup Folder, row 1" "/Users/x/a" hint "" on
+choice "Intake setup Type, row 1" "web" of "web, soulseek, manual"
+field "Intake setup Name, row 2" "b" hint "" on
+field "Intake setup Folder, row 2" "b" hint "" on
+choice "Intake setup Type, row 2" "vinyl" of "web, soulseek, manual, vinyl"
+field "Intake setup Name, row 3" "c" hint "" on
+field "Intake setup Folder, row 3" "/Users/x/c" hint "" on
+choice "Intake setup Type, row 3" "manual" of "web, soulseek, manual"
+gap 6
+button "" "Intake setup Add income folders" on
+button "" "Intake setup Remove income folders" off
+gap 6
+line 11 wrap select red "Row 1: Give this folder a name.\nRow 2: Use a full path starting with "/", without "." or "..".\nRow 3: Not found, or not a folder."
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Continue" "Intake setup Continue" off
+keys "Intake setup Income folders" "Intake setup Add income folders" "Intake setup Remove income folders"
+first "Intake setup Income folders"
+# income, disk check
+title "Income folders"
+step "Step 2 of 6"
+line 13 wrap plain "The folders where new downloads arrive. Intake scans them for new releases and, once you approve them, places them in your library. Type is a label Intake keeps with each release."
+gap 10
+table "Intake setup Income folders" "Name" 100 "Folder" 256 "Type" 92
+field "Intake setup Name, row 1" "incoming" hint "" on
+field "Intake setup Folder, row 1" "/Users/x/Music/incoming" hint "" on
+choice "Intake setup Type, row 1" "web" of "web, soulseek, manual"
+field "Intake setup Name, row 2" "shared" hint "" on
+field "Intake setup Folder, row 2" "/Users/x/Music/shared/" hint "" on
+choice "Intake setup Type, row 2" "soulseek" of "web, soulseek, manual"
+gap 6
+button "" "Intake setup Add income folders" on
+button "" "Intake setup Remove income folders" off
+gap 6
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Checking…" "Intake setup Checking" off
+keys "Intake setup Income folders" "Intake setup Add income folders" "Intake setup Remove income folders"
+first "Intake setup Income folders"
+# income, no doctor
+title "Income folders"
+step "Step 1 of 5"
+line 13 wrap plain "The folders where new downloads arrive. Intake scans them for new releases and, once you approve them, places them in your library. Type is a label Intake keeps with each release."
+gap 10
+table "Intake setup Income folders" "Name" 100 "Folder" 256 "Type" 92
+field "Intake setup Name, row 1" "incoming" hint "" on
+field "Intake setup Folder, row 1" "/Users/x/Music/incoming" hint "" on
+choice "Intake setup Type, row 1" "web" of "web, soulseek, manual"
+field "Intake setup Name, row 2" "shared" hint "" on
+field "Intake setup Folder, row 2" "/Users/x/Music/shared/" hint "" on
+choice "Intake setup Type, row 2" "soulseek" of "web, soulseek, manual"
+gap 6
+button "" "Intake setup Add income folders" on
+button "" "Intake setup Remove income folders" off
+gap 6
+left "Cancel" "Intake setup Cancel" on
+right "Continue" "Intake setup Continue" on
+keys "Intake setup Income folders" "Intake setup Add income folders" "Intake setup Remove income folders"
+first "Intake setup Income folders"
+# library
+title "Library"
+step "Step 3 of 6"
+line 13 wrap plain "Where finished releases go. Intake expects <library>/[Collection]/<Artist>/<release>."
+gap 12
+line 13 plain "Library folder"
+gap 4
+field "Intake setup Library folder" "/Volumes/tunes/library" hint "/Volumes/music/music.hq" on
+button "Browse…" "Intake setup Choose library folder" on
+gap 4
+line 11 wrap grey "Releases go here (music.hq in the rules)."
+gap 2
+line 13 plain "Hi-res library folder"
+gap 4
+field "Intake setup Hi-res library folder" "" hint "Same as library" off
+button "Browse…" "Intake setup Choose hi-res library folder" off
+gap 4
+ticked "Same as library" "Intake setup Same as library" on
+gap 2
+line 11 wrap grey "Hi-res releases go here (music.uhq). With Same as library they go to the library folder."
+gap 2
+rest
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Continue" "Intake setup Continue" on
+keys "Intake setup Library folder" "Intake setup Choose library folder" "Intake setup Hi-res library folder" "Intake setup Choose hi-res library folder" "Intake setup Same as library"
+first "Intake setup Library folder"
+# library, empty
+title "Library"
+step "Step 3 of 6"
+line 13 wrap plain "Where finished releases go. Intake expects <library>/[Collection]/<Artist>/<release>."
+gap 12
+line 13 plain "Library folder"
+gap 4
+field "Intake setup Library folder" "" hint "/Volumes/music/music.hq" on
+button "Browse…" "Intake setup Choose library folder" on
+gap 4
+line 11 wrap grey "Releases go here (music.hq in the rules)."
+gap 2
+line 13 plain "Hi-res library folder"
+gap 4
+field "Intake setup Hi-res library folder" "" hint "Same as library" off
+button "Browse…" "Intake setup Choose hi-res library folder" off
+gap 4
+ticked "Same as library" "Intake setup Same as library" on
+gap 2
+line 11 wrap grey "Hi-res releases go here (music.uhq). With Same as library they go to the library folder."
+gap 2
+rest
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Continue" "Intake setup Continue" off
+keys "Intake setup Library folder" "Intake setup Choose library folder" "Intake setup Hi-res library folder" "Intake setup Choose hi-res library folder" "Intake setup Same as library"
+first "Intake setup Library folder"
+# library, two folders
+title "Library"
+step "Step 3 of 6"
+line 13 wrap plain "Where finished releases go. Intake expects <library>/[Collection]/<Artist>/<release>."
+gap 12
+line 13 plain "Library folder"
+gap 4
+field "Intake setup Library folder" "/Volumes/tunes/library" hint "/Volumes/music/music.hq" on
+button "Browse…" "Intake setup Choose library folder" on
+gap 4
+line 11 wrap grey "Releases go here (music.hq in the rules)."
+gap 2
+line 13 plain "Hi-res library folder"
+gap 4
+field "Intake setup Hi-res library folder" "/Volumes/tunes/hires" hint "/Volumes/music/music.uhq" on
+button "Browse…" "Intake setup Choose hi-res library folder" on
+gap 4
+unticked "Same as library" "Intake setup Same as library" on
+gap 2
+line 11 wrap grey "Hi-res releases go here (music.uhq). With Same as library they go to the library folder."
+gap 2
+rest
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Continue" "Intake setup Continue" on
+keys "Intake setup Library folder" "Intake setup Choose library folder" "Intake setup Hi-res library folder" "Intake setup Choose hi-res library folder" "Intake setup Same as library"
+first "Intake setup Library folder"
+# library, problems
+title "Library"
+step "Step 3 of 6"
+line 13 wrap plain "Where finished releases go. Intake expects <library>/[Collection]/<Artist>/<release>."
+gap 12
+line 13 plain "Library folder"
+gap 4
+field "Intake setup Library folder" "library" hint "/Volumes/music/music.hq" on
+button "Browse…" "Intake setup Choose library folder" on
+gap 4
+line 11 wrap grey "Releases go here (music.hq in the rules)."
+gap 2
+line 11 wrap select red "Use a full path starting with "/", without "." or ".."."
+gap 14
+line 13 plain "Hi-res library folder"
+gap 4
+field "Intake setup Hi-res library folder" "/Volumes/tunes/../hires" hint "/Volumes/music/music.uhq" on
+button "Browse…" "Intake setup Choose hi-res library folder" on
+gap 4
+unticked "Same as library" "Intake setup Same as library" on
+gap 2
+line 11 wrap grey "Hi-res releases go here (music.uhq). With Same as library they go to the library folder."
+gap 2
+line 11 wrap select red "Use a full path starting with "/", without "." or "..".\nThe volume tunes is not mounted."
+gap 0
+rest
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Continue" "Intake setup Continue" off
+keys "Intake setup Library folder" "Intake setup Choose library folder" "Intake setup Hi-res library folder" "Intake setup Choose hi-res library folder" "Intake setup Same as library"
+first "Intake setup Library folder"
+# library, maps only
+title "Library"
+step "Step 1 of 2"
+line 13 wrap plain "The library folders to build the maps from."
+gap 12
+line 13 plain "Library folder"
+gap 4
+field "Intake setup Library folder" "/Volumes/tunes/library" hint "/Volumes/music/music.hq" on
+button "Browse…" "Intake setup Choose library folder" on
+gap 4
+line 11 wrap grey "Releases go here (music.hq in the rules)."
+gap 2
+line 13 plain "Hi-res library folder"
+gap 4
+field "Intake setup Hi-res library folder" "" hint "Same as library" off
+button "Browse…" "Intake setup Choose hi-res library folder" off
+gap 4
+ticked "Same as library" "Intake setup Same as library" on
+gap 2
+line 11 wrap grey "Hi-res releases go here (music.uhq). With Same as library they go to the library folder."
+gap 2
+rest
+gap 0
+left "Cancel" "Intake setup Cancel" on
+right "Continue" "Intake setup Continue" on
+keys "Intake setup Library folder" "Intake setup Choose library folder" "Intake setup Hi-res library folder" "Intake setup Choose hi-res library folder" "Intake setup Same as library"
+first "Intake setup Library folder"
+# library, maps only, over an income folder
+title "Library"
+step "Step 1 of 2"
+line 13 wrap plain "The library folders to build the maps from."
+gap 12
+line 13 plain "Library folder"
+gap 4
+field "Intake setup Library folder" "/Users/x/Music" hint "/Volumes/music/music.hq" on
+button "Browse…" "Intake setup Choose library folder" on
+gap 4
+line 11 wrap grey "Releases go here (music.hq in the rules)."
+gap 2
+line 11 wrap select red "A library folder cannot be an income folder or hold one."
+gap 14
+line 13 plain "Hi-res library folder"
+gap 4
+field "Intake setup Hi-res library folder" "" hint "Same as library" off
+button "Browse…" "Intake setup Choose hi-res library folder" off
+gap 4
+ticked "Same as library" "Intake setup Same as library" on
+gap 2
+line 11 wrap grey "Hi-res releases go here (music.uhq). With Same as library they go to the library folder."
+gap 2
+rest
+gap 0
+left "Cancel" "Intake setup Cancel" on
+right "Continue" "Intake setup Continue" off
+keys "Intake setup Library folder" "Intake setup Choose library folder" "Intake setup Hi-res library folder" "Intake setup Choose hi-res library folder" "Intake setup Same as library"
+first "Intake setup Library folder"
+# journal
+title "Journal"
+step "Step 4 of 6"
+line 13 wrap plain "Intake writes a line to the journal for every release it places. The file is created at the first placement."
+gap 12
+line 13 plain "Journal file"
+gap 4
+field "Intake setup Journal file" "/Volumes/tunes/music.meta/intake-journal.ndjson" hint "" on
+button "Choose Folder…" "Intake setup Choose journal folder" on
+gap 4
+line 11 wrap grey "Default: next to the library, in music.meta."
+gap 2
+rest
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Continue" "Intake setup Continue" on
+keys "Intake setup Journal file" "Intake setup Choose journal folder"
+first "Intake setup Journal file"
+# journal, empty
+title "Journal"
+step "Step 4 of 6"
+line 13 wrap plain "Intake writes a line to the journal for every release it places. The file is created at the first placement."
+gap 12
+line 13 plain "Journal file"
+gap 4
+field "Intake setup Journal file" "" hint "" on
+button "Choose Folder…" "Intake setup Choose journal folder" on
+gap 4
+line 11 wrap grey "Default: next to the library, in music.meta."
+gap 2
+rest
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Continue" "Intake setup Continue" off
+keys "Intake setup Journal file" "Intake setup Choose journal folder"
+first "Intake setup Journal file"
+# journal, a folder
+title "Journal"
+step "Step 4 of 6"
+line 13 wrap plain "Intake writes a line to the journal for every release it places. The file is created at the first placement."
+gap 12
+line 13 plain "Journal file"
+gap 4
+field "Intake setup Journal file" "/Volumes/tunes/music.meta/intake-journal.ndjson" hint "" on
+button "Choose Folder…" "Intake setup Choose journal folder" on
+gap 4
+line 11 wrap grey "Default: next to the library, in music.meta."
+gap 2
+line 11 wrap select red "This is a folder; the journal is a file."
+gap 0
+rest
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Continue" "Intake setup Continue" on
+keys "Intake setup Journal file" "Intake setup Choose journal folder"
+first "Intake setup Journal file"
+# rules, before the check
+title "Rules folder"
+step "Step 5 of 6"
+line 13 plain "Rules folder"
+gap 4
+field "Intake setup Rules folder" "/Volumes/tunes/music.meta/rules" hint "" on
+button "Browse…" "Intake setup Choose rules folder" on
+gap 4
+line 11 wrap grey "Intake keeps its rules here and uses this folder from now on."
+gap 2
+box "Intake setup Summary"
+line 12 wrap select grey "Income folders:" plain "\n" grey "incoming (web): " plain "/Users/x/Music/incoming\n" grey "shared (soulseek): " plain "/Users/x/Music/shared" grey "\nLibrary: " plain "/Volumes/tunes/library" grey "\nHi-res library: " plain "Same as library" grey "\nJournal: " plain "/Volumes/tunes/music.meta/intake-journal.ndjson"
+gap 10
+busy "Intake setup Checking the setup"
+line 12 wrap less 24 select plain "Checking…"
+gap 6
+button "Check Again" "Intake setup Check Again" on
+gap 0
+end
+gap 10
+line 12 wrap plain "Create turns Intake on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Create" "Intake setup Create" off
+keys "Intake setup Rules folder" "Intake setup Choose rules folder" "Intake setup Check Again"
+first "Intake setup Rules folder"
+# rules, checking
+title "Rules folder"
+step "Step 5 of 6"
+line 13 plain "Rules folder"
+gap 4
+field "Intake setup Rules folder" "/Volumes/tunes/music.meta/rules" hint "" on
+button "Browse…" "Intake setup Choose rules folder" on
+gap 4
+line 11 wrap grey "Intake keeps its rules here and uses this folder from now on."
+gap 2
+box "Intake setup Summary"
+line 12 wrap select grey "Income folders:" plain "\n" grey "incoming (web): " plain "/Users/x/Music/incoming\n" grey "shared (soulseek): " plain "/Users/x/Music/shared" grey "\nLibrary: " plain "/Volumes/tunes/library" grey "\nHi-res library: " plain "Same as library" grey "\nJournal: " plain "/Volumes/tunes/music.meta/intake-journal.ndjson"
+gap 10
+busy "Intake setup Checking the setup"
+line 12 wrap less 24 select plain "Checking…"
+gap 6
+button "Check Again" "Intake setup Check Again" off
+gap 0
+end
+gap 10
+line 12 wrap plain "Create turns Intake on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Create" "Intake setup Create" off
+keys "Intake setup Rules folder" "Intake setup Choose rules folder" "Intake setup Check Again"
+first "Intake setup Rules folder"
+# rules, still checking
+title "Rules folder"
+step "Step 5 of 6"
+line 13 plain "Rules folder"
+gap 4
+field "Intake setup Rules folder" "/Volumes/tunes/music.meta/rules" hint "" on
+button "Browse…" "Intake setup Choose rules folder" on
+gap 4
+line 11 wrap grey "Intake keeps its rules here and uses this folder from now on."
+gap 2
+box "Intake setup Summary"
+line 12 wrap select grey "Income folders:" plain "\n" grey "incoming (web): " plain "/Users/x/Music/incoming\n" grey "shared (soulseek): " plain "/Users/x/Music/shared" grey "\nLibrary: " plain "/Volumes/tunes/library" grey "\nHi-res library: " plain "Same as library" grey "\nJournal: " plain "/Volumes/tunes/music.meta/intake-journal.ndjson"
+gap 10
+busy "Intake setup Checking the setup"
+line 12 wrap less 24 select plain "Still checking…"
+gap 6
+button "Check Again" "Intake setup Check Again" off
+gap 0
+end
+gap 10
+line 12 wrap plain "Create turns Intake on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Create" "Intake setup Create" off
+keys "Intake setup Rules folder" "Intake setup Choose rules folder" "Intake setup Check Again"
+first "Intake setup Rules folder"
+# rules, fine
+title "Rules folder"
+step "Step 5 of 6"
+line 13 plain "Rules folder"
+gap 4
+field "Intake setup Rules folder" "/Volumes/tunes/music.meta/rules" hint "" on
+button "Browse…" "Intake setup Choose rules folder" on
+gap 4
+line 11 wrap grey "Intake keeps its rules here and uses this folder from now on."
+gap 2
+box "Intake setup Summary"
+line 12 wrap select grey "Income folders:" plain "\n" grey "incoming (web): " plain "/Users/x/Music/incoming\n" grey "shared (soulseek): " plain "/Users/x/Music/shared" grey "\nLibrary: " plain "/Volumes/tunes/library" grey "\nHi-res library: " plain "/Volumes/tunes/hires" grey "\nJournal: " plain "/Volumes/tunes/music.meta/intake-journal.ndjson"
+gap 10
+line 12 wrap less 24 select plain "Intake will write income.yaml, styles.yaml in /Volumes/tunes/music.meta/rules."
+gap 6
+button "Check Again" "Intake setup Check Again" on
+gap 0
+end
+gap 10
+line 12 wrap plain "Create turns Intake on; automatic scan is off, so it scans nothing by itself and nothing goes into your library until you approve and execute it."
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Create" "Intake setup Create" on
+keys "Intake setup Rules folder" "Intake setup Choose rules folder" "Intake setup Check Again"
+first "Intake setup Rules folder"
+# rules, refused
+title "Rules folder"
+step "Step 5 of 6"
+line 13 plain "Rules folder"
+gap 4
+field "Intake setup Rules folder" "/Volumes/tunes/music.meta/rules" hint "" on
+button "Browse…" "Intake setup Choose rules folder" on
+gap 4
+line 11 wrap grey "Intake keeps its rules here and uses this folder from now on."
+gap 2
+box "Intake setup Summary"
+line 12 wrap select grey "Income folders:" plain "\n" grey "incoming (web): " plain "/Users/x/Music/incoming\n" grey "shared (soulseek): " plain "/Users/x/Music/shared" grey "\nLibrary: " plain "/Volumes/tunes/library" grey "\nHi-res library: " plain "Same as library" grey "\nJournal: " plain "/Volumes/tunes/music.meta/intake-journal.ndjson"
+gap 10
+line 12 wrap select red "The first reason.\nThe second reason."
+gap 6
+button "Check Again" "Intake setup Check Again" on
+gap 0
+end
+gap 10
+line 12 wrap plain "Create turns Intake on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Create" "Intake setup Create" off
+keys "Intake setup Rules folder" "Intake setup Choose rules folder" "Intake setup Check Again"
+first "Intake setup Rules folder"
+# rules, an old answer
+title "Rules folder"
+step "Step 5 of 6"
+line 13 plain "Rules folder"
+gap 4
+field "Intake setup Rules folder" "/Volumes/tunes/music.meta/rules2" hint "" on
+button "Browse…" "Intake setup Choose rules folder" on
+gap 4
+line 11 wrap grey "Intake keeps its rules here and uses this folder from now on."
+gap 2
+box "Intake setup Summary"
+line 12 wrap select grey "Income folders:" plain "\n" grey "incoming (web): " plain "/Users/x/Music/incoming\n" grey "shared (soulseek): " plain "/Users/x/Music/shared" grey "\nLibrary: " plain "/Volumes/tunes/library" grey "\nHi-res library: " plain "Same as library" grey "\nJournal: " plain "/Volumes/tunes/music.meta/intake-journal.ndjson"
+gap 10
+busy "Intake setup Checking the setup"
+line 12 wrap less 24 select plain "Checking…"
+gap 6
+button "Check Again" "Intake setup Check Again" on
+gap 0
+end
+gap 10
+line 12 wrap plain "Create turns Intake on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Create" "Intake setup Create" off
+keys "Intake setup Rules folder" "Intake setup Choose rules folder" "Intake setup Check Again"
+first "Intake setup Rules folder"
+# rules, checked again
+title "Rules folder"
+step "Step 5 of 6"
+line 13 plain "Rules folder"
+gap 4
+field "Intake setup Rules folder" "/Volumes/tunes/music.meta/rules" hint "" on
+button "Browse…" "Intake setup Choose rules folder" on
+gap 4
+line 11 wrap grey "Intake keeps its rules here and uses this folder from now on."
+gap 2
+box "Intake setup Summary"
+line 12 wrap select grey "Income folders:" plain "\n" grey "incoming (web): " plain "/Users/x/Music/incoming\n" grey "shared (soulseek): " plain "/Users/x/Music/shared" grey "\nLibrary: " plain "/Volumes/tunes/library" grey "\nHi-res library: " plain "Same as library" grey "\nJournal: " plain "/Volumes/tunes/music.meta/intake-journal.ndjson"
+gap 10
+busy "Intake setup Checking the setup"
+line 12 wrap less 24 select plain "Checking…"
+gap 6
+button "Check Again" "Intake setup Check Again" off
+gap 0
+end
+gap 10
+line 12 wrap plain "Create turns Intake on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Create" "Intake setup Create" off
+keys "Intake setup Rules folder" "Intake setup Choose rules folder" "Intake setup Check Again"
+first "Intake setup Rules folder"
+# rules, inside the library
+title "Rules folder"
+step "Step 5 of 6"
+line 13 plain "Rules folder"
+gap 4
+field "Intake setup Rules folder" "/Volumes/tunes/library/rules" hint "" on
+button "Browse…" "Intake setup Choose rules folder" on
+gap 4
+line 11 wrap grey "Intake keeps its rules here and uses this folder from now on."
+gap 2
+line 11 wrap select red "The rules folder cannot be an income or library folder, or inside one."
+gap 8
+box "Intake setup Summary"
+line 12 wrap select grey "Income folders:" plain "\n" grey "incoming (web): " plain "/Users/x/Music/incoming\n" grey "shared (soulseek): " plain "/Users/x/Music/shared" grey "\nLibrary: " plain "/Volumes/tunes/library" grey "\nHi-res library: " plain "Same as library" grey "\nJournal: " plain "/Volumes/tunes/music.meta/intake-journal.ndjson"
+gap 10
+button "Check Again" "Intake setup Check Again" off
+gap 0
+end
+gap 10
+line 12 wrap plain "Create turns Intake on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Create" "Intake setup Create" off
+keys "Intake setup Rules folder" "Intake setup Choose rules folder" "Intake setup Check Again"
+first "Intake setup Rules folder"
+# rules, no folder
+title "Rules folder"
+step "Step 5 of 6"
+line 13 plain "Rules folder"
+gap 4
+field "Intake setup Rules folder" "/" hint "" on
+button "Browse…" "Intake setup Choose rules folder" on
+gap 4
+line 11 wrap grey "Intake keeps its rules here and uses this folder from now on."
+gap 2
+line 11 wrap select red "Use a full path starting with "/", without "." or ".."."
+gap 8
+box "Intake setup Summary"
+line 12 wrap select grey "Income folders:" plain "\n" grey "incoming (web): " plain "/Users/x/Music/incoming\n" grey "shared (soulseek): " plain "/Users/x/Music/shared" grey "\nLibrary: " plain "/Volumes/tunes/library" grey "\nHi-res library: " plain "Same as library" grey "\nJournal: " plain "/Volumes/tunes/music.meta/intake-journal.ndjson"
+gap 10
+button "Check Again" "Intake setup Check Again" off
+gap 0
+end
+gap 10
+line 12 wrap plain "Create turns Intake on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Create" "Intake setup Create" off
+keys "Intake setup Rules folder" "Intake setup Choose rules folder" "Intake setup Check Again"
+first "Intake setup Rules folder"
+# rules, busy
+title "Rules folder"
+step "Step 5 of 6"
+line 13 plain "Rules folder"
+gap 4
+field "Intake setup Rules folder" "/Volumes/tunes/music.meta/rules" hint "" on
+button "Browse…" "Intake setup Choose rules folder" on
+gap 4
+line 11 wrap grey "Intake keeps its rules here and uses this folder from now on."
+gap 2
+box "Intake setup Summary"
+line 12 wrap select grey "Income folders:" plain "\n" grey "incoming (web): " plain "/Users/x/Music/incoming\n" grey "shared (soulseek): " plain "/Users/x/Music/shared" grey "\nLibrary: " plain "/Volumes/tunes/library" grey "\nHi-res library: " plain "Same as library" grey "\nJournal: " plain "/Volumes/tunes/music.meta/intake-journal.ndjson"
+gap 10
+line 12 wrap less 24 select plain "Intake will write income.yaml, styles.yaml in /Volumes/tunes/music.meta/rules."
+gap 6
+line 12 wrap select red "Intake is busy (a scan). Try again when it ends."
+gap 6
+button "Check Again" "Intake setup Check Again" on
+gap 0
+end
+gap 10
+line 12 wrap plain "Create turns Intake on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Create" "Intake setup Create" on
+keys "Intake setup Rules folder" "Intake setup Choose rules folder" "Intake setup Check Again"
+first "Intake setup Rules folder"
+# rules, creating
+title "Rules folder"
+step "Step 5 of 6"
+line 13 plain "Rules folder"
+gap 4
+field "Intake setup Rules folder" "/Volumes/tunes/music.meta/rules" hint "" off
+button "Browse…" "Intake setup Choose rules folder" off
+gap 4
+line 11 wrap grey "Intake keeps its rules here and uses this folder from now on."
+gap 2
+box "Intake setup Summary"
+line 12 wrap select grey "Income folders:" plain "\n" grey "incoming (web): " plain "/Users/x/Music/incoming\n" grey "shared (soulseek): " plain "/Users/x/Music/shared" grey "\nLibrary: " plain "/Volumes/tunes/library" grey "\nHi-res library: " plain "Same as library" grey "\nJournal: " plain "/Volumes/tunes/music.meta/intake-journal.ndjson"
+gap 10
+busy "Intake setup Checking the setup"
+line 12 wrap less 24 select plain "Creating the rules…"
+gap 6
+end
+gap 10
+line 12 wrap plain "Create turns Intake on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 0
+keys "Intake setup Rules folder" "Intake setup Choose rules folder" "Intake setup Check Again"
+first "Intake setup Rules folder"
+# rules, creating for long
+title "Rules folder"
+step "Step 5 of 6"
+line 13 plain "Rules folder"
+gap 4
+field "Intake setup Rules folder" "/Volumes/tunes/music.meta/rules" hint "" off
+button "Browse…" "Intake setup Choose rules folder" off
+gap 4
+line 11 wrap grey "Intake keeps its rules here and uses this folder from now on."
+gap 2
+box "Intake setup Summary"
+line 12 wrap select grey "Income folders:" plain "\n" grey "incoming (web): " plain "/Users/x/Music/incoming\n" grey "shared (soulseek): " plain "/Users/x/Music/shared" grey "\nLibrary: " plain "/Volumes/tunes/library" grey "\nHi-res library: " plain "Same as library" grey "\nJournal: " plain "/Volumes/tunes/music.meta/intake-journal.ndjson"
+gap 10
+line 12 wrap less 24 select plain "The CLI has not finished after 10 s. Intake does not stop it. If it finishes and Intake's settings are unchanged, Intake uses the new rules."
+gap 6
+end
+gap 10
+line 12 wrap plain "Create turns Intake on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 0
+right "Close" "Intake setup Close" on
+keys "Intake setup Rules folder" "Intake setup Choose rules folder" "Intake setup Check Again"
+first "Intake setup Rules folder"
+# rules, not created
+title "Rules folder"
+step "Step 5 of 6"
+line 13 plain "Rules folder"
+gap 4
+field "Intake setup Rules folder" "/Volumes/tunes/music.meta/rules" hint "" on
+button "Browse…" "Intake setup Choose rules folder" on
+gap 4
+line 11 wrap grey "Intake keeps its rules here and uses this folder from now on."
+gap 2
+box "Intake setup Summary"
+line 12 wrap select grey "Income folders:" plain "\n" grey "incoming (web): " plain "/Users/x/Music/incoming\n" grey "shared (soulseek): " plain "/Users/x/Music/shared" grey "\nLibrary: " plain "/Volumes/tunes/library" grey "\nHi-res library: " plain "Same as library" grey "\nJournal: " plain "/Volumes/tunes/music.meta/intake-journal.ndjson"
+gap 10
+line 12 wrap select red "It could not be written."
+gap 6
+button "Check Again" "Intake setup Check Again" on
+gap 0
+end
+gap 10
+line 12 wrap plain "Create turns Intake on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Create" "Intake setup Create" off
+keys "Intake setup Rules folder" "Intake setup Choose rules folder" "Intake setup Check Again"
+first "Intake setup Rules folder"
+# rules, not created, checked again
+title "Rules folder"
+step "Step 5 of 6"
+line 13 plain "Rules folder"
+gap 4
+field "Intake setup Rules folder" "/Volumes/tunes/music.meta/rules" hint "" on
+button "Browse…" "Intake setup Choose rules folder" on
+gap 4
+line 11 wrap grey "Intake keeps its rules here and uses this folder from now on."
+gap 2
+box "Intake setup Summary"
+line 12 wrap select grey "Income folders:" plain "\n" grey "incoming (web): " plain "/Users/x/Music/incoming\n" grey "shared (soulseek): " plain "/Users/x/Music/shared" grey "\nLibrary: " plain "/Volumes/tunes/library" grey "\nHi-res library: " plain "Same as library" grey "\nJournal: " plain "/Volumes/tunes/music.meta/intake-journal.ndjson"
+gap 10
+line 12 wrap select red "The first reason.\nThe second reason."
+gap 6
+button "Check Again" "Intake setup Check Again" on
+gap 0
+end
+gap 10
+line 12 wrap plain "Create turns Intake on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Create" "Intake setup Create" off
+keys "Intake setup Rules folder" "Intake setup Choose rules folder" "Intake setup Check Again"
+first "Intake setup Rules folder"
+# rules, not created, being checked
+title "Rules folder"
+step "Step 5 of 6"
+line 13 plain "Rules folder"
+gap 4
+field "Intake setup Rules folder" "/Volumes/tunes/music.meta/rules" hint "" on
+button "Browse…" "Intake setup Choose rules folder" on
+gap 4
+line 11 wrap grey "Intake keeps its rules here and uses this folder from now on."
+gap 2
+box "Intake setup Summary"
+line 12 wrap select grey "Income folders:" plain "\n" grey "incoming (web): " plain "/Users/x/Music/incoming\n" grey "shared (soulseek): " plain "/Users/x/Music/shared" grey "\nLibrary: " plain "/Volumes/tunes/library" grey "\nHi-res library: " plain "Same as library" grey "\nJournal: " plain "/Volumes/tunes/music.meta/intake-journal.ndjson"
+gap 10
+busy "Intake setup Checking the setup"
+line 12 wrap less 24 select plain "Checking…"
+gap 6
+line 12 wrap select red "It could not be written."
+gap 6
+button "Check Again" "Intake setup Check Again" off
+gap 0
+end
+gap 10
+line 12 wrap plain "Create turns Intake on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Create" "Intake setup Create" off
+keys "Intake setup Rules folder" "Intake setup Choose rules folder" "Intake setup Check Again"
+first "Intake setup Rules folder"
+# maps
+title "Collection maps"
+step "Step 6 of 6"
+line 12 wrap select plain "Intake is set up. Rules written to /Volumes/tunes/music.meta/rules; Intake now uses them. Intake is on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 10
+line 13 wrap plain "Build collection maps from your library now? This reads every library folder and can take several minutes on a network share. Intake's other commands wait until it ends."
+gap 10
+box "Intake setup Library layout"
+line 12 wrap plain "Intake expects <library>/[Collection]/<Artist>/<release>. Top-level folders:"
+gap 4
+line 11 wrap select grey "/Volumes/tunes/library: [A], [B]\n/Volumes/tunes/hires: No folders found."
+gap 12
+end
+gap 0
+left "Later" "Intake setup Later" on
+right "Build" "Intake setup Build" on
+footnote "Build them now if you can. Once Intake has assigned or placed a release, it keeps its own genre map, and Build Maps is no longer offered; the maps can then only be rebuilt from Terminal."
+keys "Intake setup Show name variants in Finder"
+first "the default button"
+# maps, reading
+title "Collection maps"
+step "Step 6 of 6"
+line 12 wrap select plain "Intake is set up. Rules written to /Volumes/tunes/music.meta/rules; Intake now uses them. Intake is on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 10
+line 13 wrap plain "Build collection maps from your library now? This reads every library folder and can take several minutes on a network share. Intake's other commands wait until it ends."
+gap 10
+box "Intake setup Library layout"
+line 12 wrap plain "Intake expects <library>/[Collection]/<Artist>/<release>. Top-level folders:"
+gap 4
+line 11 wrap select grey "Reading…"
+gap 12
+end
+gap 0
+left "Later" "Intake setup Later" on
+right "Build" "Intake setup Build" on
+footnote "Build them now if you can. Once Intake has assigned or placed a release, it keeps its own genre map, and Build Maps is no longer offered; the maps can then only be rebuilt from Terminal."
+keys "Intake setup Show name variants in Finder"
+first "the default button"
+# maps, waiting
+title "Collection maps"
+step "Step 6 of 6"
+line 12 wrap select plain "Intake is set up. Rules written to /Volumes/tunes/music.meta/rules; Intake now uses them. Intake is on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it. The bundled CLI is turned on. The collection maps already in the folder are kept."
+gap 10
+line 13 wrap plain "Build collection maps from your library now? This reads every library folder and can take several minutes on a network share. Intake's other commands wait until it ends."
+gap 10
+box "Intake setup Library layout"
+line 12 wrap plain "Intake expects <library>/[Collection]/<Artist>/<release>. Top-level folders:"
+gap 4
+line 11 wrap select grey "/Volumes/tunes/library: [A], [B]\n/Volumes/tunes/hires: No folders found."
+gap 12
+line 12 wrap less 24 select orange "Build waits: a scan."
+gap 6
+end
+gap 0
+left "Later" "Intake setup Later" on
+right "Build" "Intake setup Build" off
+footnote "Build them now if you can. Once Intake has assigned or placed a release, it keeps its own genre map, and Build Maps is no longer offered; the maps can then only be rebuilt from Terminal."
+keys "Intake setup Show name variants in Finder"
+first "the default button"
+# maps, building
+title "Collection maps"
+step "Step 6 of 6"
+line 12 wrap select plain "Intake is set up. Rules written to /Volumes/tunes/music.meta/rules; Intake now uses them. Intake is on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 10
+line 13 wrap plain "Build collection maps from your library now? This reads every library folder and can take several minutes on a network share. Intake's other commands wait until it ends."
+gap 10
+box "Intake setup Library layout"
+line 12 wrap plain "Intake expects <library>/[Collection]/<Artist>/<release>. Top-level folders:"
+gap 4
+line 11 wrap select grey "/Volumes/tunes/library: [A], [B]\n/Volumes/tunes/hires: No folders found."
+gap 12
+busy "Intake setup Building collection maps"
+line 12 wrap less 24 select plain "Building collection maps… Started 2 min ago."
+gap 6
+end
+gap 0
+left "Close" "Intake setup Close" on
+footnote "Build them now if you can. Once Intake has assigned or placed a release, it keeps its own genre map, and Build Maps is no longer offered; the maps can then only be rebuilt from Terminal."
+keys "Intake setup Show name variants in Finder"
+first "the default button"
+# maps, built
+title "Collection maps"
+step "Step 6 of 6"
+line 12 wrap select plain "Intake is set up. Rules written to /Volumes/tunes/music.meta/rules; Intake now uses them. Intake is on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 10
+line 13 wrap plain "Build collection maps from your library now? This reads every library folder and can take several minutes on a network share. Intake's other commands wait until it ends."
+gap 10
+box "Intake setup Library layout"
+line 12 wrap plain "Intake expects <library>/[Collection]/<Artist>/<release>. Top-level folders:"
+gap 4
+line 11 wrap select grey "/Volumes/tunes/library: [A], [B]\n/Volumes/tunes/hires: No folders found."
+gap 12
+line 12 wrap less 24 select plain "Maps built."
+gap 6
+button "Show in Finder" "Intake setup Show name variants in Finder" on
+gap 0
+end
+gap 0
+right "Done" "Intake setup Done" on
+footnote "Build them now if you can. Once Intake has assigned or placed a release, it keeps its own genre map, and Build Maps is no longer offered; the maps can then only be rebuilt from Terminal."
+keys "Intake setup Show name variants in Finder"
+first "the default button"
+# maps, not built
+title "Collection maps"
+step "Step 6 of 6"
+line 12 wrap select plain "Intake is set up. Rules written to /Volumes/tunes/music.meta/rules; Intake now uses them. Intake is on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 10
+line 13 wrap plain "Build collection maps from your library now? This reads every library folder and can take several minutes on a network share. Intake's other commands wait until it ends."
+gap 10
+box "Intake setup Library layout"
+line 12 wrap plain "Intake expects <library>/[Collection]/<Artist>/<release>. Top-level folders:"
+gap 4
+line 11 wrap select grey "/Volumes/tunes/library: [A], [B]\n/Volumes/tunes/hires: No folders found."
+gap 12
+line 12 wrap less 24 select red "They could not be built."
+gap 6
+end
+gap 0
+left "Later" "Intake setup Later" on
+right "Build" "Intake setup Build" on
+footnote "Build them now if you can. Once Intake has assigned or placed a release, it keeps its own genre map, and Build Maps is no longer offered; the maps can then only be rebuilt from Terminal."
+keys "Intake setup Show name variants in Finder"
+first "the default button"
+# maps only
+title "Collection maps"
+step "Step 2 of 2"
+line 13 wrap plain "Build collection maps from your library now? This reads every library folder and can take several minutes on a network share. Intake's other commands wait until it ends."
+gap 10
+box "Intake setup Library layout"
+line 12 wrap plain "Intake expects <library>/[Collection]/<Artist>/<release>. Top-level folders:"
+gap 4
+line 11 wrap select grey "Reading…"
+gap 12
+end
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Build" "Intake setup Build" on
+footnote "Build them now if you can. Once Intake has assigned or placed a release, it keeps its own genre map, and Build Maps is no longer offered; the maps can then only be rebuilt from Terminal."
+keys "Intake setup Show name variants in Finder"
+first "the default button"
+# maps only, problems
+title "Collection maps"
+step "Step 2 of 2"
+line 13 wrap plain "Build collection maps from your library now? This reads every library folder and can take several minutes on a network share. Intake's other commands wait until it ends."
+gap 10
+box "Intake setup Library layout"
+line 12 wrap plain "Intake expects <library>/[Collection]/<Artist>/<release>. Top-level folders:"
+gap 4
+line 11 wrap select grey "Reading…"
+gap 12
+line 12 wrap less 24 select red "A library folder cannot be an income folder or hold one."
+gap 6
+end
+gap 0
+left "Cancel" "Intake setup Cancel" on
+back "Back" "Intake setup Back" on
+right "Build" "Intake setup Build" off
+footnote "Build them now if you can. Once Intake has assigned or placed a release, it keeps its own genre map, and Build Maps is no longer offered; the maps can then only be rebuilt from Terminal."
+keys "Intake setup Show name variants in Finder"
+first "the default button"
+# maps only, not built
+title "Collection maps"
+step "Step 2 of 2"
+line 13 wrap plain "Build collection maps from your library now? This reads every library folder and can take several minutes on a network share. Intake's other commands wait until it ends."
+gap 10
+box "Intake setup Library layout"
+line 12 wrap plain "Intake expects <library>/[Collection]/<Artist>/<release>. Top-level folders:"
+gap 4
+line 11 wrap select grey "Reading…"
+gap 12
+line 12 wrap less 24 select red "They could not be built."
+gap 6
+end
+gap 0
+left "Cancel" "Intake setup Cancel" on
+right "Build" "Intake setup Build" on
+footnote "Build them now if you can. Once Intake has assigned or placed a release, it keeps its own genre map, and Build Maps is no longer offered; the maps can then only be rebuilt from Terminal."
+keys "Intake setup Show name variants in Finder"
+first "the default button"
+# done
+title "Done"
+line 13 wrap select plain "Intake is set up. Rules written to /Volumes/tunes/music.meta/rules; Intake now uses them. Intake is on: it scans these income folders now and whenever new files arrive, writing a small .intake.json in each release folder and unpacking archives next to them, and nothing goes into your library until you approve and execute it."
+gap 0
+rest
+gap 0
+right "Done" "Intake setup Done" on
+keys
+first "the default button"
+# done, the bundled CLI
+title "Done"
+line 13 wrap select plain "Intake is set up. Rules written to /Volumes/tunes/music.meta/rules; Intake now uses them. Intake is on; automatic scan is off, so it scans nothing by itself. The bundled CLI is turned on. The collection maps already in the folder are kept."
+gap 0
+rest
+gap 0
+right "Done" "Intake setup Done" on
+keys
+first "the default button"

@@ -244,6 +244,9 @@ inline constexpr const char *kMapsIntroText =
 inline constexpr const char *kMapsLaterText =
     "Build them now if you can. Once Intake has assigned or placed a release, it keeps its own genre map, and Build "
     "Maps is no longer offered; the maps can then only be rebuilt from Terminal.";
+inline constexpr const char *kMapsLaterTextWindows =
+    "Build them now if you can. Once Intake has assigned or placed a release, it keeps its own genre map, and Build "
+    "Maps is no longer offered; the maps can then only be rebuilt from a terminal.";
 inline constexpr const char *kBuildBusyText = "Building collection maps…";
 
 // What failed on Checking (`why` from serviceSetupConfig, a failed version

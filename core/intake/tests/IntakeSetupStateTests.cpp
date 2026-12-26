@@ -313,9 +313,21 @@ static void testDefaultFolder() {
     CHECK(setupRulesFolderDefault("", "", "", kPosix).empty(), "no home: nothing");
     CHECK(setupRulesFolderDefault("", "", "C:\\Users\\x", kWindows) == "C:\\Users\\x\\.config\\intake\\rules",
           "in Windows' spelling");
-    CHECK(std::string(kSetUpButtonLabel) == "Intake Set Up" && std::string(kBuildMapsButtonLabel) == "Intake Build Maps" &&
-              std::string(kShowRulesButtonLabel) == "Intake Show rules in Finder",
-          "the accessibility labels");
+}
+
+static void testButtons() {
+    g_context = "buttons";
+    const auto is = [](RulesCardButton b, jl::path::Style style, const char *title, const char *label) {
+        CHECK_EQ(std::string(rulesButtonTitle(b, style)), std::string(title), "the title");
+        CHECK_EQ(std::string(rulesButtonLabel(b, style)), std::string(label), "the accessibility label");
+    };
+    for (const auto style : {kPosix, kWindows}) {
+        is(RulesCardButton::None, style, "", "");
+        is(RulesCardButton::SetUp, style, "Set Up…", "Intake Set Up");
+        is(RulesCardButton::BuildMaps, style, "Build Maps…", "Intake Build Maps");
+    }
+    is(RulesCardButton::ShowInFinder, kPosix, "Show in Finder", "Intake Show rules in Finder");
+    is(RulesCardButton::ShowInFinder, kWindows, "Show in Explorer", "Intake Show rules in Explorer");
 }
 
 TEST(suite) {
@@ -324,4 +336,5 @@ TEST(suite) {
     testNoRulesRows();
     testLoadedRows();
     testDefaultFolder();
+    testButtons();
 }

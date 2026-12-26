@@ -7,57 +7,25 @@
 
 #import "IntakeSetupSheet.h"
 
-#include "intake/IntakeDoctor.h"
-#include "intake/IntakeSetupSpec.h"
+#include "Bridge.h"
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
 
 using namespace intake;
-
-NSString *const JLIntakeSetupIncomeIntro =
-    @"The folders where new downloads arrive. Intake scans them for new releases and, once you approve them, places "
-    @"them in your library. Type is a label Intake keeps with each release.";
-NSString *const JLIntakeSetupLibraryIntro =
-    @"Where finished releases go. Intake expects <library>/[Collection]/<Artist>/<release>.";
-NSString *const JLIntakeSetupMapsOnlyLibraryIntro = @"The library folders to build the maps from.";
-NSString *const JLIntakeSetupLibraryHint = @"Releases go here (music.hq in the rules).";
-NSString *const JLIntakeSetupHiresHint =
-    @"Hi-res releases go here (music.uhq). With Same as library they go to the library folder.";
-NSString *const JLIntakeSetupJournalIntro = @"Intake writes a line to the journal for every release it places. The "
-                                            @"file is created at the first placement.";
-NSString *const JLIntakeSetupJournalHint = @"Default: next to the library, in music.meta.";
-NSString *const JLIntakeSetupRulesHint = @"Intake keeps its rules here and uses this folder from now on.";
-NSString *const JLIntakeSetupLayoutText =
-    @"Intake expects <library>/[Collection]/<Artist>/<release>. Top-level folders:";
-NSString *const JLIntakeSetupReadingText = @"Reading…";
-
-NSString *JLIntakeSetupLabel(NSString *name) {
-    return [@"Intake setup " stringByAppendingString:name];
-}
+using namespace intake::setup_layout;
+using jl::Role;
+using jl::ns;
 
 namespace {
 
-constexpr CGFloat kContentWidth = 560;
-constexpr CGFloat kContentHeight = 440;
-constexpr CGFloat kMargin = 20;
-constexpr CGFloat kBodyWidth = kContentWidth - 2 * kMargin;  // 520
-constexpr CGFloat kDocInset = 6;      // inside a page's scroll view
-constexpr CGFloat kButtonGap = 12;    // between Back and the default button
-constexpr CGFloat kMinButtonWidth = 86;
-constexpr CGFloat kIconSize = 16;
-constexpr CGFloat kTableMinHeight = 96;
 // A row's hugging: above its views' alignment (260) and the page's
 // stretching views (1), below their compression resistance (750).
 constexpr NSLayoutPriority kRowHugging = 500;
-
-NSString *NSStr(const std::string &s) {
-    NSString *out = [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding];
-    return out ?: @"";
-}
 
 std::string StdStr(NSString *s) {
     const char *c = s.UTF8String;
@@ -74,10 +42,12 @@ NSString *Plain(NSString *text) {
     return [text stringByReplacingOccurrencesOfString:@"⁠" withString:@""];
 }
 
-NSString *Joined(const std::vector<std::string> &lines) {
-    NSMutableArray<NSString *> *out = [NSMutableArray array];
-    for (const std::string &line : lines) [out addObject:NSStr(line)];
-    return [out componentsJoinedByString:@"\n"];
+NSString *Label(std::string_view name) {
+    return ns(setupControlLabel(name));
+}
+
+NSColor *ColourOf(Role role) {
+    return jl::colour({role}, nil);
 }
 
 // The content width of a page scroll view with a legacy scroller showing,
@@ -89,7 +59,7 @@ CGFloat DocWrapWidth() {
                                                    borderType:NSBezelBorder
                                                   controlSize:NSControlSizeRegular
                                                 scrollerStyle:NSScrollerStyleLegacy];
-    return std::floor(size.width) - 2 * kDocInset;
+    return std::floor(size.width) - 2 * kBoxInset;
 }
 
 // A wrapping label measured at the width it is drawn at (the card labels'
@@ -117,14 +87,12 @@ NSTextField *OneLineLabel(NSString *text, CGFloat size, NSColor *color) {
     return label;
 }
 
-// Sets a label's text (and its visibility) only when it changes.
-void SetText(NSTextField *label, NSString *text, BOOL hideWhenEmpty = YES) {
-    if (label == nil) return;
+// Sets a label's text and its visibility (hidden without a text) only when
+// they change.
+void SetText(NSTextField *label, NSString *text) {
     if (![label.stringValue isEqualToString:text]) label.stringValue = text;
-    if (hideWhenEmpty) {
-        const BOOL hidden = text.length == 0;
-        if (label.hidden != hidden) label.hidden = hidden;
-    }
+    const BOOL hidden = text.length == 0;
+    if (label.hidden != hidden) label.hidden = hidden;
 }
 
 NSView *Spacer() {
@@ -139,20 +107,20 @@ NSView *Spacer() {
     return view;
 }
 
-NSProgressIndicator *Spinner(NSString *label) {
-    NSProgressIndicator *spinner = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(0, 0, 16, 16)];
+NSProgressIndicator *Spinner(const std::string &name) {
+    NSProgressIndicator *spinner =
+        [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(0, 0, kSpinnerSize, kSpinnerSize)];
     spinner.style = NSProgressIndicatorStyleSpinning;
     spinner.controlSize = NSControlSizeSmall;
     spinner.displayedWhenStopped = NO;
     spinner.translatesAutoresizingMaskIntoConstraints = NO;
-    spinner.accessibilityLabel = JLIntakeSetupLabel(label);
-    [spinner.widthAnchor constraintEqualToConstant:16].active = YES;
-    [spinner.heightAnchor constraintEqualToConstant:16].active = YES;
+    spinner.accessibilityLabel = Label(name);
+    [spinner.widthAnchor constraintEqualToConstant:kSpinnerSize].active = YES;
+    [spinner.heightAnchor constraintEqualToConstant:kSpinnerSize].active = YES;
     return spinner;
 }
 
 void SetSpinning(NSProgressIndicator *spinner, bool on) {
-    if (spinner == nil) return;
     if (on) {
         spinner.hidden = NO;
         [spinner startAnimation:nil];
@@ -177,7 +145,7 @@ NSStackView *HStack(NSArray<NSView *> *views, NSLayoutAttribute alignment) {
     NSStackView *row = [NSStackView stackViewWithViews:views];
     row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     row.alignment = alignment;
-    row.spacing = 8;
+    row.spacing = kRowGap;
     row.translatesAutoresizingMaskIntoConstraints = NO;
     [row setHuggingPriority:kRowHugging forOrientation:NSLayoutConstraintOrientationVertical];
     [row setHuggingPriority:kRowHugging forOrientation:NSLayoutConstraintOrientationHorizontal];
@@ -189,7 +157,7 @@ NSStackView *GravityRow(NSArray<NSView *> *leading, NSArray<NSView *> *trailing,
     NSStackView *row = [[NSStackView alloc] init];
     row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     row.alignment = NSLayoutAttributeCenterY;
-    row.spacing = 8;
+    row.spacing = kRowGap;
     row.translatesAutoresizingMaskIntoConstraints = NO;
     [row setHuggingPriority:kRowHugging forOrientation:NSLayoutConstraintOrientationVertical];
     for (NSView *view in leading) [row addView:view inGravity:NSStackViewGravityLeading];
@@ -201,103 +169,6 @@ NSStackView *GravityRow(NSArray<NSView *> *leading, NSArray<NSView *> *trailing,
 void Add(NSStackView *stack, NSView *view, CGFloat after) {
     [stack addArrangedSubview:view];
     [stack setCustomSpacing:after afterView:view];
-}
-
-bool SameIncome(const std::vector<SetupIncome> &a, const std::vector<SetupIncome> &b) {
-    if (a.size() != b.size()) return false;
-    for (size_t i = 0; i < a.size(); i++) {
-        if (a[i].name != b[i].name || a[i].path != b[i].path || a[i].sourceType != b[i].sourceType) return false;
-    }
-    return true;
-}
-
-bool SameFindings(const std::vector<DoctorFinding> &a, const std::vector<DoctorFinding> &b) {
-    if (a.size() != b.size()) return false;
-    for (size_t i = 0; i < a.size(); i++) {
-        if (a[i].key != b[i].key || a[i].state != b[i].state || a[i].title != b[i].title ||
-            a[i].detail != b[i].detail) {
-            return false;
-        }
-    }
-    return true;
-}
-
-// What the default button does.
-enum class RightAction {
-    None,
-    Continue,
-    Create,
-    Build,
-    Close,
-};
-
-struct Footer {
-    NSString *left = nil;  // nil: none
-    bool back = false;
-    NSString *right = nil;  // nil: none
-    RightAction action = RightAction::None;
-    bool rightEnabled = true;
-};
-
-Footer FooterFor(const SetupModel &m) {
-    Footer f;
-    const bool back = previousPage(m).has_value();
-    switch (m.page) {
-        case SetupPage::Checking:
-            f.left = @"Cancel";
-            f.right = @"Continue";
-            f.action = RightAction::Continue;
-            f.rightEnabled = false;
-            break;
-        case SetupPage::CheckFailed:
-            f.right = @"Close";
-            f.action = RightAction::Close;
-            break;
-        case SetupPage::Requirements:
-        case SetupPage::Income:
-        case SetupPage::Library:
-        case SetupPage::Journal:
-            f.left = @"Cancel";
-            f.back = back;
-            f.right = m.diskChecking ? @"Checking…" : @"Continue";
-            f.action = RightAction::Continue;
-            f.rightEnabled = !m.diskChecking && canContinue(m);
-            break;
-        case SetupPage::Rules:
-            if (m.create.phase == CreatePhase::Running) break;  // no button until it ends or reports
-            if (m.create.phase == CreatePhase::Reported) {
-                f.right = @"Close";
-                f.action = RightAction::Close;
-                break;
-            }
-            f.left = @"Cancel";
-            f.back = back;
-            f.right = @"Create";
-            f.action = RightAction::Create;
-            f.rightEnabled = canCreate(m);
-            break;
-        case SetupPage::Maps:
-            if (m.build.phase == BuildPhase::Running) {
-                f.left = @"Close";
-                break;
-            }
-            if (m.build.phase == BuildPhase::Finished && m.build.result.buttons == MapsButtons::Done) {
-                f.right = @"Done";
-                f.action = RightAction::Close;
-                break;
-            }
-            f.left = m.mode == SetupMode::Full ? @"Later" : @"Cancel";
-            f.back = back && m.mode == SetupMode::MapsOnly;  // Full: the rules are written, no way back
-            f.right = @"Build";
-            f.action = RightAction::Build;
-            f.rightEnabled = canBuild(m);
-            break;
-        case SetupPage::Done:
-            f.right = @"Done";
-            f.action = RightAction::Close;
-            break;
-    }
-    return f;
 }
 
 } // anonymous namespace
@@ -336,11 +207,7 @@ Footer FooterFor(const SetupModel &m) {
 @end
 
 @implementation JLIntakeSetupSheet {
-    SetupModel _model;
-    bool _built;
-    SetupPage _page;
-    SetupMode _mode;
-    RightAction _rightAction;
+    std::unique_ptr<SetupSheetModel> _model;
     __weak NSWindow *_host;
     id _hostObserver;
     BOOL _ended;
@@ -356,74 +223,34 @@ Footer FooterFor(const SetupModel &m) {
     NSLayoutConstraint *_buttonsAtBottom;
     NSLayoutConstraint *_buttonsAboveFootnote;
     NSArray<NSView *> *_keyOrder;
-    NSArray<NSView *> *_pageKeys;
 
-    // The page's views (nil when not on the page).
-    NSProgressIndicator *_spinner;
-    NSTextField *_mainText;       // Checking, CheckFailed, Done; Maps: the Done text
-    NSStackView *_findingsStack;  // Requirements
+    // The page's views.
+    std::map<SetupPart, NSView *> _parts;
+    NSProgressIndicator *_spinner;  // beside Status, in _statusRow
+    NSView *_statusRow;
+    NSStackView *_findingsStack;
     std::vector<DoctorFinding> _shownFindings;
-    NSTextField *_statusText;     // Requirements, Rules (dry-run line), Maps (build line)
-    NSView *_statusRow;           // the spinner and _statusText
-    NSButton *_checkAgain;
-    NSTableView *_incomeTable;
-    NSButton *_addButton;
-    NSButton *_removeButton;
-    std::vector<SetupIncome> _income;
-    NSTextField *_problems;       // Income (rows), Rules (rules folder), Journal
-    NSTextField *_libraryField;
-    NSButton *_libraryBrowse;
-    NSTextField *_libraryProblems;
-    NSButton *_sameAsLibrary;
-    NSTextField *_hiresField;
-    NSButton *_hiresBrowse;
-    NSTextField *_hiresProblems;
-    NSTextField *_journalField;
-    NSButton *_journalChoose;
-    NSTextField *_rulesField;
-    NSButton *_rulesBrowse;
-    NSTextField *_summary;
-    NSTextField *_errorLines;
-    NSTextField *_createSentence;
-    NSTextField *_layoutLines;
-    NSButton *_reportButton;
-    std::string _reportPath;
 }
 
-+ (NSString *)titleForPage:(SetupPage)page mode:(SetupMode)mode {
-    switch (page) {
-        case SetupPage::Checking:
-        case SetupPage::CheckFailed: return mode == SetupMode::Full ? @"Set Up Intake" : @"Build Collection Maps";
-        case SetupPage::Requirements: return @"Requirements";
-        case SetupPage::Income: return @"Income folders";
-        case SetupPage::Library: return @"Library";
-        case SetupPage::Journal: return @"Journal";
-        case SetupPage::Rules: return @"Rules folder";
-        case SetupPage::Maps: return @"Collection maps";
-        case SetupPage::Done: return @"Done";
-    }
-    return @"Set Up Intake";
-}
-
-- (instancetype)init {
+- (instancetype)initWithEvents:(std::shared_ptr<SetupSheetEvents>)events {
     JLIntakeSetupWindow *window =
         [[JLIntakeSetupWindow alloc] initWithContentRect:NSMakeRect(0, 0, kContentWidth, kContentHeight)
                                                styleMask:NSWindowStyleMaskTitled
                                                  backing:NSBackingStoreBuffered
                                                    defer:YES];
-    window.title = @"Set Up Intake";
+    window.title = @(kSetupWindowTitle);
     window.releasedWhenClosed = NO;
     window.autorecalculatesKeyViewLoop = NO;
     self = [super initWithWindow:window];
     if (self) {
-        _clock = [^double { return CFAbsoluteTimeGetCurrent(); } copy];
-        _reveal = [^(NSString *path) {
-            [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[ [NSURL fileURLWithPath:path] ]];
-        } copy];
+        _model = std::make_unique<SetupSheetModel>(std::move(events));
         __weak JLIntakeSetupSheet *weakSelf = self;
+        _model->onRows = [weakSelf] { [weakSelf reloadRows]; };
         window.escape = ^{
             [weakSelf escapePressed];
         };
+        self.clock = nil;
+        self.reveal = nil;
         [self buildFrame];
     }
     return self;
@@ -456,23 +283,23 @@ Footer FooterFor(const SetupModel &m) {
 - (void)buildFrame {
     NSView *content = self.window.contentView;
 
-    _titleLabel = OneLineLabel(@"", 15, [NSColor labelColor]);
-    _titleLabel.font = [NSFont boldSystemFontOfSize:15];
+    _titleLabel = OneLineLabel(@"", kTitleSize, [NSColor labelColor]);
+    _titleLabel.font = [NSFont boldSystemFontOfSize:kTitleSize];
     [_titleLabel setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
                                           forOrientation:NSLayoutConstraintOrientationHorizontal];
-    _stepLabel = OneLineLabel(@"", 12, [NSColor secondaryLabelColor]);
+    _stepLabel = OneLineLabel(@"", kStepSize, [NSColor secondaryLabelColor]);
     [_stepLabel setContentCompressionResistancePriority:NSLayoutPriorityRequired
                                          forOrientation:NSLayoutConstraintOrientationHorizontal];
 
     _leftButton = [self footerButton:@selector(leftPressed:)];
     _leftButton.keyEquivalent = @"\e";
     _backButton = [self footerButton:@selector(backPressed:)];
-    _backButton.title = @"Back";
-    _backButton.accessibilityLabel = JLIntakeSetupLabel(@"Back");
+    _backButton.title = @(kSetupBackTitle);
+    _backButton.accessibilityLabel = Label(kSetupBackTitle);
     _rightButton = [self footerButton:@selector(rightPressed:)];
     _rightButton.keyEquivalent = @"\r";
 
-    _footnote = WrapLabel(NSStr(kMapsLaterText), 11, [NSColor secondaryLabelColor], kBodyWidth);
+    _footnote = WrapLabel(@"", kFootnoteSize, [NSColor secondaryLabelColor], kBodyWidth);
     _footnote.hidden = YES;
 
     _pageContainer = [[NSView alloc] initWithFrame:NSZeroRect];
@@ -481,19 +308,19 @@ Footer FooterFor(const SetupModel &m) {
     for (NSView *view in @[ _titleLabel, _stepLabel, _pageContainer, _leftButton, _backButton, _rightButton, _footnote ]) {
         [content addSubview:view];
     }
-    _buttonsAtBottom = [_leftButton.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-18];
-    _buttonsAboveFootnote = [_leftButton.bottomAnchor constraintEqualToAnchor:_footnote.topAnchor constant:-10];
+    _buttonsAtBottom = [_leftButton.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-kButtonsBottom];
+    _buttonsAboveFootnote = [_leftButton.bottomAnchor constraintEqualToAnchor:_footnote.topAnchor constant:-kFootnoteTop];
     [NSLayoutConstraint activateConstraints:@[
         [_titleLabel.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:kMargin],
-        [_titleLabel.topAnchor constraintEqualToAnchor:content.topAnchor constant:16],
+        [_titleLabel.topAnchor constraintEqualToAnchor:content.topAnchor constant:kTitleTop],
         [_stepLabel.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-kMargin],
         [_stepLabel.firstBaselineAnchor constraintEqualToAnchor:_titleLabel.firstBaselineAnchor],
-        [_stepLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:_titleLabel.trailingAnchor constant:12],
+        [_stepLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:_titleLabel.trailingAnchor constant:kStepGap],
 
-        [_pageContainer.topAnchor constraintEqualToAnchor:_titleLabel.bottomAnchor constant:14],
+        [_pageContainer.topAnchor constraintEqualToAnchor:_titleLabel.bottomAnchor constant:kPageTop],
         [_pageContainer.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:kMargin],
         [_pageContainer.widthAnchor constraintEqualToConstant:kBodyWidth],
-        [_pageContainer.bottomAnchor constraintEqualToAnchor:_rightButton.topAnchor constant:-16],
+        [_pageContainer.bottomAnchor constraintEqualToAnchor:_rightButton.topAnchor constant:-kPageBottom],
 
         [_leftButton.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:kMargin],
         _buttonsAtBottom,
@@ -503,7 +330,7 @@ Footer FooterFor(const SetupModel &m) {
         [_backButton.centerYAnchor constraintEqualToAnchor:_leftButton.centerYAnchor],
 
         [_footnote.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:kMargin],
-        [_footnote.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-14],
+        [_footnote.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-kFootnoteBottom],
     ]];
 }
 
@@ -519,7 +346,7 @@ Footer FooterFor(const SetupModel &m) {
                                                                   usingBlock:^(NSNotification *) {
                                                                       JLIntakeSetupSheet *strongSelf = weakSelf;
                                                                       if (strongSelf == nil || strongSelf->_ended) return;
-                                                                      [strongSelf.delegate setupSheetClose:strongSelf];
+                                                                      strongSelf->_model->ownerClosed();
                                                                   }];
     [host beginSheet:self.window completionHandler:nil];
 }
@@ -551,41 +378,33 @@ Footer FooterFor(const SetupModel &m) {
 
 - (void)render:(const SetupModel &)model {
     if (_ended) return;
-    _model = model;
-    if (!_built || model.page != _page || model.mode != _mode) [self buildPage];
-    [self updateHeader];
+    if (_model->show(model)) [self buildPage];
+    SetText(_titleLabel, @(setupPageTitle(model.page, model.mode)));
+    SetText(_stepLabel, ns(setupStepLine(model)));
     [self updatePage];
     [self updateFooter];
 }
 
-- (void)updateHeader {
-    SetText(_titleLabel, [JLIntakeSetupSheet titleForPage:_model.page mode:_model.mode], NO);
-    const int step = setupStepNumber(_model);
-    const size_t steps = setupSteps(_model).size();
-    SetText(_stepLabel, step > 0 ? [NSString stringWithFormat:@"Step %d of %zu", step, steps] : @"");
-}
-
-- (void)setFooterButton:(NSButton *)button title:(NSString *)title enabled:(bool)enabled key:(NSString *)key {
-    button.hidden = title == nil;
+- (void)setFooterButton:(NSButton *)button title:(const std::string &)title enabled:(bool)enabled key:(NSString *)key {
+    const BOOL shown = !title.empty();
+    button.hidden = !shown;
     // A hidden button keeps no key equivalent: Return and Escape go to the
     // buttons shown.
-    button.keyEquivalent = title == nil ? @"" : key;
-    if (title == nil) return;
-    if (![button.title isEqualToString:title]) button.title = title;
-    NSString *name = [title stringByReplacingOccurrencesOfString:@"…" withString:@""];
-    button.accessibilityLabel = JLIntakeSetupLabel(name);
+    button.keyEquivalent = shown ? key : @"";
+    if (!shown) return;
+    if (![button.title isEqualToString:ns(title)]) button.title = ns(title);
+    button.accessibilityLabel = ns(setupButtonLabel(title));
     button.enabled = enabled;
 }
 
 - (void)updateFooter {
-    const Footer f = FooterFor(_model);
+    const SetupFooter f = _model->footer();
     [self setFooterButton:_leftButton title:f.left enabled:true key:@"\e"];
     _backButton.hidden = !f.back;
     [self setFooterButton:_rightButton title:f.right enabled:f.rightEnabled key:@"\r"];
-    _rightAction = f.right ? f.action : RightAction::None;
-    const BOOL footnote = _model.page == SetupPage::Maps;
+    const BOOL footnote = !f.footnote.empty();
     if (_footnote.hidden == footnote) {
-        _footnote.hidden = !footnote;
+        SetText(_footnote, ns(f.footnote));
         _buttonsAtBottom.active = !footnote;
         _buttonsAboveFootnote.active = footnote;
     }
@@ -599,60 +418,23 @@ Footer FooterFor(const SetupModel &m) {
     if ([responder isKindOfClass:[NSView class]] && _pageView != nil && [(NSView *)responder isDescendantOf:_pageView]) {
         [window makeFirstResponder:nil];
     }
-    _incomeTable.dataSource = nil;
-    _incomeTable.delegate = nil;
+    self.incomeTable.dataSource = nil;
+    self.incomeTable.delegate = nil;
     [_pageView removeFromSuperview];
     _pageView = nil;
+    _parts.clear();
     _spinner = nil;
-    _mainText = nil;
+    _statusRow = nil;
     _findingsStack = nil;
     _shownFindings.clear();
-    _statusText = nil;
-    _statusRow = nil;
-    _checkAgain = nil;
-    _incomeTable = nil;
-    _addButton = nil;
-    _removeButton = nil;
-    _income.clear();
-    _problems = nil;
-    _libraryField = nil;
-    _libraryBrowse = nil;
-    _libraryProblems = nil;
-    _sameAsLibrary = nil;
-    _hiresField = nil;
-    _hiresBrowse = nil;
-    _hiresProblems = nil;
-    _journalField = nil;
-    _journalChoose = nil;
-    _rulesField = nil;
-    _rulesBrowse = nil;
-    _summary = nil;
-    _errorLines = nil;
-    _createSentence = nil;
-    _layoutLines = nil;
-    _reportButton = nil;
-    _reportPath.clear();
-    _pageKeys = @[];
 }
 
 - (void)buildPage {
     [self clearPage];
-    _built = true;
-    _page = _model.page;
-    _mode = _model.mode;
-
+    const SetupModel &m = _model->shown();
+    const std::vector<SetupItem> items = setupPageItems(m.page, m.mode, m.style);
     NSStackView *stack = VStack();
-    switch (_page) {
-        case SetupPage::Checking: [self buildChecking:stack]; break;
-        case SetupPage::CheckFailed: [self buildTextPage:stack]; break;
-        case SetupPage::Requirements: [self buildRequirements:stack]; break;
-        case SetupPage::Income: [self buildIncome:stack]; break;
-        case SetupPage::Library: [self buildLibrary:stack]; break;
-        case SetupPage::Journal: [self buildJournal:stack]; break;
-        case SetupPage::Rules: [self buildRules:stack]; break;
-        case SetupPage::Maps: [self buildMaps:stack]; break;
-        case SetupPage::Done: [self buildTextPage:stack]; break;
-    }
+    [self build:items in:stack width:kBodyWidth];
     _pageView = stack;
     [_pageContainer addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[
@@ -661,77 +443,143 @@ Footer FooterFor(const SetupModel &m) {
         [stack.trailingAnchor constraintEqualToAnchor:_pageContainer.trailingAnchor],
         [stack.bottomAnchor constraintEqualToAnchor:_pageContainer.bottomAnchor],
     ]];
-    [self linkKeyViews];
+    [self linkKeyViews:items];
 }
 
-// The page's controls, then the footer's, in a loop; the first field (else
-// the default button) takes the focus.
-- (void)linkKeyViews {
-    NSMutableArray<NSView *> *order = [NSMutableArray arrayWithArray:_pageKeys ?: @[]];
+- (void)linkKeyViews:(const std::vector<SetupItem> &)items {
+    NSMutableArray<NSView *> *order = [NSMutableArray array];
+    for (const SetupPart part : setupKeyOrder(items)) [order addObject:[self part:part]];
     [order addObjectsFromArray:@[ _leftButton, _backButton, _rightButton ]];
     for (NSUInteger i = 0; i < order.count; i++) order[i].nextKeyView = order[(i + 1) % order.count];
     _keyOrder = [order copy];
-    NSView *first = nil;
-    for (NSView *view in _pageKeys) {
-        if ([view isKindOfClass:[NSTextField class]] || [view isKindOfClass:[NSTableView class]]) {
-            first = view;
-            break;
-        }
-    }
+    NSView *first = [self part:setupFirstKey(items)];
     self.window.initialFirstResponder = first ?: _rightButton;
     [self.window makeFirstResponder:first];
 }
 
-- (NSTextField *)pathField:(NSString *)name {
+- (NSView *)part:(SetupPart)part {
+    const auto found = _parts.find(part);
+    return found == _parts.end() ? nil : found->second;
+}
+
+- (SetupPart)partOf:(NSView *)view {
+    for (const auto &[part, own] : _parts) {
+        if (own == view) return part;
+    }
+    return SetupPart::None;
+}
+
+- (void)build:(const std::vector<SetupItem> &)items in:(NSStackView *)stack width:(CGFloat)width {
+    for (const SetupItem &item : items) Add(stack, [self viewFor:item width:width], item.after);
+}
+
+- (NSView *)viewFor:(const SetupItem &)item width:(CGFloat)width {
+    switch (item.kind) {
+        case SetupItemKind::Paragraph: return [self paragraph:item width:width];
+        case SetupItemKind::Line: return OneLineLabel(ns(item.content), item.size, ColourOf(item.colour));
+        case SetupItemKind::Busy: {
+            NSProgressIndicator *spinner = Spinner(item.name);
+            NSTextField *line = OneLineLabel(ns(item.content), item.size, ColourOf(item.colour));
+            SetSpinning(spinner, true);
+            return HStack(@[ spinner, line ], NSLayoutAttributeCenterY);
+        }
+        case SetupItemKind::Field: return [self fieldRow:item];
+        case SetupItemKind::Checkbox: return [self checkbox:item];
+        case SetupItemKind::Button: return [self pageButton:item.part title:item.content name:item.name];
+        case SetupItemKind::Table: return [self table:item];
+        case SetupItemKind::RowButtons: return [self rowButtons];
+        case SetupItemKind::Status: return [self statusRow:item width:width];
+        case SetupItemKind::Box: return [self box:item];
+        case SetupItemKind::Rest: return Spacer();
+    }
+    return Spacer();
+}
+
+- (NSTextField *)paragraph:(const SetupItem &)item width:(CGFloat)width {
+    NSString *content = ns(item.content);
+    NSTextField *label = WrapLabel(item.whole ? Unbroken(content) : content, item.size, ColourOf(item.colour),
+                                   width - item.narrower);
+    label.selectable = item.selectable;
+    if (item.part != SetupPart::None) {
+        label.hidden = YES;
+        _parts[item.part] = label;
+    }
+    return label;
+}
+
+- (NSButton *)pageButton:(SetupPart)part title:(const std::string &)title name:(const std::string &)name {
+    NSButton *button = [NSButton buttonWithTitle:ns(title) target:self action:@selector(pageButtonPressed:)];
+    button.bezelStyle = NSBezelStyleRounded;
+    button.accessibilityLabel = Label(name);
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    [button setContentCompressionResistancePriority:NSLayoutPriorityRequired
+                                     forOrientation:NSLayoutConstraintOrientationHorizontal];
+    _parts[part] = button;
+    return button;
+}
+
+- (NSStackView *)fieldRow:(const SetupItem &)item {
     NSTextField *field = [[NSTextField alloc] initWithFrame:NSZeroRect];
     field.lineBreakMode = NSLineBreakByTruncatingMiddle;
     field.usesSingleLineMode = YES;
-    field.font = [NSFont systemFontOfSize:13];
+    field.font = [NSFont systemFontOfSize:kFieldSize];
     field.delegate = self;
-    field.accessibilityLabel = JLIntakeSetupLabel(name);
+    field.accessibilityLabel = Label(item.name);
     field.translatesAutoresizingMaskIntoConstraints = NO;
     [field setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
     [field setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
                                     forOrientation:NSLayoutConstraintOrientationHorizontal];
-    return field;
-}
-
-- (NSButton *)pageButton:(NSString *)title label:(NSString *)name action:(SEL)action {
-    NSButton *button = [NSButton buttonWithTitle:title target:self action:action];
-    button.bezelStyle = NSBezelStyleRounded;
-    button.accessibilityLabel = JLIntakeSetupLabel(name);
-    button.translatesAutoresizingMaskIntoConstraints = NO;
-    [button setContentCompressionResistancePriority:NSLayoutPriorityRequired
-                                     forOrientation:NSLayoutConstraintOrientationHorizontal];
-    return button;
-}
-
-// A field with its button to the right, as wide as the page.
-- (NSStackView *)fieldRow:(NSTextField *)field button:(NSButton *)button {
+    field.stringValue = ns(setupInput(_model->inputs(), item.part));
+    _parts[item.part] = field;
+    NSButton *button = [self pageButton:item.button title:item.buttonTitle name:item.buttonName];
     NSStackView *row = HStack(@[ field, button ], NSLayoutAttributeCenterY);
     [row.widthAnchor constraintEqualToConstant:kBodyWidth].active = YES;
     return row;
 }
 
-- (NSTextField *)problemLabel:(CGFloat)width {
-    NSTextField *label = WrapLabel(@"", 11, [NSColor systemRedColor], width);
-    label.selectable = YES;
-    label.hidden = YES;
-    return label;
+- (NSButton *)checkbox:(const SetupItem &)item {
+    NSButton *box = [NSButton checkboxWithTitle:ns(item.content) target:self action:@selector(sameAsLibraryChanged:)];
+    box.accessibilityLabel = Label(item.name);
+    box.state = _model->inputs().sameAsLibrary ? NSControlStateValueOn : NSControlStateValueOff;
+    _parts[item.part] = box;
+    return box;
+}
+
+- (NSStackView *)statusRow:(const SetupItem &)item width:(CGFloat)width {
+    _spinner = Spinner(item.name);
+    NSTextField *line = [self paragraph:item width:width];
+    NSStackView *row = item.button == SetupPart::None
+                           ? HStack(@[ _spinner, line ], NSLayoutAttributeTop)
+                           : GravityRow(@[ _spinner, line ],
+                                        @[ [self pageButton:item.button title:item.buttonTitle name:item.buttonName] ],
+                                        width);
+    _statusRow = row;
+    return row;
+}
+
+- (NSScrollView *)box:(const SetupItem &)item {
+    NSStackView *inner = nil;
+    NSScrollView *scroll = [self pageScroll:&inner label:Label(item.name)];
+    if (item.part == SetupPart::Findings) {
+        inner.spacing = kFindingGap;
+        _findingsStack = inner;
+    }
+    [self build:item.inside in:inner width:DocWrapWidth()];
+    return scroll;
 }
 
 // A scroll view as wide as the page that takes the height left, holding a
 // vertical stack (returned in `inner`).
-- (NSScrollView *)pageScroll:(NSStackView *__strong *)inner label:(NSString *)name {
+- (NSScrollView *)pageScroll:(NSStackView *__strong *)inner label:(NSString *)label {
     NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, kBodyWidth, 120)];
     scroll.borderType = NSBezelBorder;
     scroll.hasVerticalScroller = YES;
     scroll.autohidesScrollers = YES;
     scroll.drawsBackground = NO;
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
-    scroll.accessibilityLabel = JLIntakeSetupLabel(name);
+    scroll.accessibilityLabel = label;
     [scroll.widthAnchor constraintEqualToConstant:kBodyWidth].active = YES;
-    NSLayoutConstraint *min = [scroll.heightAnchor constraintGreaterThanOrEqualToConstant:60];
+    NSLayoutConstraint *min = [scroll.heightAnchor constraintGreaterThanOrEqualToConstant:kBoxMinHeight];
     min.active = YES;
     [scroll setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationVertical];
     [scroll setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
@@ -742,66 +590,30 @@ Footer FooterFor(const SetupModel &m) {
     scroll.documentView = doc;
     NSClipView *clip = scroll.contentView;
     NSStackView *stack = VStack();
-    stack.spacing = 6;
     [doc addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[
         [doc.leadingAnchor constraintEqualToAnchor:clip.leadingAnchor],
         [doc.trailingAnchor constraintEqualToAnchor:clip.trailingAnchor],
         [doc.topAnchor constraintEqualToAnchor:clip.topAnchor],
-        [stack.topAnchor constraintEqualToAnchor:doc.topAnchor constant:kDocInset],
-        [stack.leadingAnchor constraintEqualToAnchor:doc.leadingAnchor constant:kDocInset],
-        [stack.trailingAnchor constraintLessThanOrEqualToAnchor:doc.trailingAnchor constant:-kDocInset],
-        [stack.bottomAnchor constraintEqualToAnchor:doc.bottomAnchor constant:-kDocInset],
+        [stack.topAnchor constraintEqualToAnchor:doc.topAnchor constant:kBoxInset],
+        [stack.leadingAnchor constraintEqualToAnchor:doc.leadingAnchor constant:kBoxInset],
+        [stack.trailingAnchor constraintLessThanOrEqualToAnchor:doc.trailingAnchor constant:-kBoxInset],
+        [stack.bottomAnchor constraintEqualToAnchor:doc.bottomAnchor constant:-kBoxInset],
     ]];
     *inner = stack;
     return scroll;
 }
 
-- (void)buildChecking:(NSStackView *)stack {
-    _spinner = Spinner(@"Checking");
-    NSTextField *text = OneLineLabel(NSStr(kSetupCheckingText), 13, [NSColor labelColor]);
-    NSStackView *row = HStack(@[ _spinner, text ], NSLayoutAttributeCenterY);
-    Add(stack, row, 0);
-    Add(stack, Spacer(), 0);
-    SetSpinning(_spinner, true);
-}
-
-// CheckFailed and Done: one text.
-- (void)buildTextPage:(NSStackView *)stack {
-    _mainText = WrapLabel(@"", 13, [NSColor labelColor], kBodyWidth);
-    _mainText.selectable = YES;
-    Add(stack, _mainText, 0);
-    Add(stack, Spacer(), 0);
-}
-
-- (void)buildRequirements:(NSStackView *)stack {
-    Add(stack, WrapLabel(NSStr(kDoctorIntroText), 13, [NSColor labelColor], kBodyWidth), 10);
-    NSStackView *inner = nil;
-    NSScrollView *scroll = [self pageScroll:&inner label:@"Requirements"];
-    _findingsStack = inner;
-    _findingsStack.spacing = 8;
-    Add(stack, scroll, 8);
-    _spinner = Spinner(@"Checking the requirements");
-    _statusText = WrapLabel(@"", 11, [NSColor secondaryLabelColor], kBodyWidth - 16 - 8 - 120 - 8);
-    _statusText.selectable = YES;
-    _checkAgain = [self pageButton:@"Check Again" label:@"Check Again" action:@selector(checkAgainPressed:)];
-    NSStackView *row = GravityRow(@[ _spinner, _statusText ], @[ _checkAgain ], kBodyWidth);
-    _statusRow = row;
-    Add(stack, row, 0);
-    _pageKeys = @[ _checkAgain ];
-}
-
 - (NSView *)findingRow:(const DoctorFinding &)finding width:(CGFloat)width {
     NSString *symbol = @"checkmark.circle.fill";
     NSColor *tint = [NSColor systemGreenColor];
-    switch (finding.state) {
-        case DoctorState::Found: break;
-        case DoctorState::Missing:
-        case DoctorState::Problem:
+    switch (setupMark(finding.state)) {
+        case SetupMark::Check: break;
+        case SetupMark::Warning:
             symbol = @"exclamationmark.triangle.fill";
             tint = [NSColor systemOrangeColor];
             break;
-        case DoctorState::Info:
+        case SetupMark::Info:
             symbol = @"info.circle";
             tint = [NSColor systemBlueColor];
             break;
@@ -812,41 +624,36 @@ Footer FooterFor(const SetupModel &m) {
     icon.contentTintColor = tint;
     icon.accessibilityLabel = word;
     icon.translatesAutoresizingMaskIntoConstraints = NO;
-    [icon.widthAnchor constraintEqualToConstant:kIconSize].active = YES;
-    [icon.heightAnchor constraintEqualToConstant:kIconSize].active = YES;
+    [icon.widthAnchor constraintEqualToConstant:kMarkSize].active = YES;
+    [icon.heightAnchor constraintEqualToConstant:kMarkSize].active = YES;
 
-    const CGFloat textWidth = width - kIconSize - 8;
-    NSTextField *title = OneLineLabel(NSStr(finding.title), 13, [NSColor labelColor]);
+    const CGFloat textWidth = width - kMarkSize - kRowGap;
+    NSTextField *title = OneLineLabel(ns(finding.title), kFindingTitleSize, [NSColor labelColor]);
     [title.widthAnchor constraintLessThanOrEqualToConstant:textWidth].active = YES;
-    NSTextField *detail = WrapLabel(NSStr(finding.detail), 11, [NSColor secondaryLabelColor], textWidth);
+    NSTextField *detail = WrapLabel(ns(finding.detail), kFindingDetailSize, [NSColor secondaryLabelColor], textWidth);
     detail.selectable = YES;
     NSStackView *texts = VStack();
-    texts.spacing = 1;
-    Add(texts, title, 1);
+    texts.spacing = kFindingLineGap;
+    Add(texts, title, kFindingLineGap);
     Add(texts, detail, 0);
     NSStackView *row = HStack(@[ icon, texts ], NSLayoutAttributeTop);
     return row;
 }
 
-- (void)buildIncome:(NSStackView *)stack {
-    Add(stack, WrapLabel(JLIntakeSetupIncomeIntro, 13, [NSColor labelColor], kBodyWidth), 10);
-
+- (NSScrollView *)table:(const SetupItem &)item {
     NSTableView *table = [[NSTableView alloc] initWithFrame:NSZeroRect];
-    table.rowHeight = 24;
+    table.rowHeight = kTableRowHeight;
     table.style = NSTableViewStylePlain;
     table.usesAlternatingRowBackgroundColors = YES;
     table.allowsMultipleSelection = YES;
     table.allowsEmptySelection = YES;
     table.columnAutoresizingStyle = NSTableViewLastColumnOnlyAutoresizingStyle;
-    table.accessibilityLabel = JLIntakeSetupLabel(@"Income folders");
-    // With the cells' spacing (17 each), under the width left by a legacy
-    // scroller (503); the last column takes what is left over.
-    NSArray *columns = @[ @[ @"name", @"Name", @100 ], @[ @"path", @"Folder", @256 ], @[ @"type", @"Type", @92 ] ];
-    for (NSArray *spec in columns) {
-        NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:spec[0]];
-        column.title = spec[1];
-        column.width = [spec[2] doubleValue];
-        column.minWidth = 60;
+    table.accessibilityLabel = Label(item.name);
+    for (const SetupColumn &c : setupColumns()) {
+        NSTableColumn *column = [[NSTableColumn alloc] initWithIdentifier:@(c.id)];
+        column.title = @(c.title);
+        column.width = c.width;
+        column.minWidth = kTableMinColumn;
         [table addTableColumn:column];
     }
     NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, kBodyWidth, 160)];
@@ -860,469 +667,169 @@ Footer FooterFor(const SetupModel &m) {
     [scroll setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationVertical];
     [scroll setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
                                      forOrientation:NSLayoutConstraintOrientationVertical];
-    _incomeTable = table;
-    _income = _model.spec.income;
+    _parts[item.part] = table;
     table.dataSource = self;
     table.delegate = self;
-    Add(stack, scroll, 6);
-
-    _addButton = [NSButton buttonWithImage:[NSImage imageNamed:NSImageNameAddTemplate]
-                                    target:self
-                                    action:@selector(addPressed:)];
-    _addButton.bezelStyle = NSBezelStyleSmallSquare;
-    _addButton.accessibilityLabel = JLIntakeSetupLabel(@"Add income folders");
-    _removeButton = [NSButton buttonWithImage:[NSImage imageNamed:NSImageNameRemoveTemplate]
-                                       target:self
-                                       action:@selector(removePressed:)];
-    _removeButton.bezelStyle = NSBezelStyleSmallSquare;
-    _removeButton.accessibilityLabel = JLIntakeSetupLabel(@"Remove income folders");
-    _removeButton.enabled = NO;
-    for (NSButton *b in @[ _addButton, _removeButton ]) {
-        b.translatesAutoresizingMaskIntoConstraints = NO;
-        [b.widthAnchor constraintEqualToConstant:24].active = YES;
-        [b.heightAnchor constraintEqualToConstant:22].active = YES;
-    }
-    NSStackView *buttons = HStack(@[ _addButton, _removeButton ], NSLayoutAttributeCenterY);
-    buttons.spacing = 0;
-    Add(stack, buttons, 6);
-
-    _problems = [self problemLabel:kBodyWidth];
-    Add(stack, _problems, 0);
     [table reloadData];
-    _pageKeys = @[ table, _addButton, _removeButton ];
+    return scroll;
 }
 
-- (void)buildLibrary:(NSStackView *)stack {
-    NSString *intro = _mode == SetupMode::MapsOnly ? JLIntakeSetupMapsOnlyLibraryIntro : Unbroken(JLIntakeSetupLibraryIntro);
-    Add(stack, WrapLabel(intro, 13, [NSColor labelColor], kBodyWidth), 12);
-
-    Add(stack, OneLineLabel(@"Library folder", 13, [NSColor labelColor]), 4);
-    _libraryField = [self pathField:@"Library folder"];
-    _libraryField.placeholderString = @"/Volumes/music/music.hq";
-    _libraryBrowse = [self pageButton:@"Browse…" label:@"Choose library folder" action:@selector(browseLibrary:)];
-    Add(stack, [self fieldRow:_libraryField button:_libraryBrowse], 4);
-    Add(stack, WrapLabel(JLIntakeSetupLibraryHint, 11, [NSColor secondaryLabelColor], kBodyWidth), 2);
-    _libraryProblems = [self problemLabel:kBodyWidth];
-    Add(stack, _libraryProblems, 14);
-
-    Add(stack, OneLineLabel(@"Hi-res library folder", 13, [NSColor labelColor]), 4);
-    _hiresField = [self pathField:@"Hi-res library folder"];
-    _hiresBrowse = [self pageButton:@"Browse…" label:@"Choose hi-res library folder" action:@selector(browseHires:)];
-    Add(stack, [self fieldRow:_hiresField button:_hiresBrowse], 4);
-    _sameAsLibrary = [NSButton checkboxWithTitle:@"Same as library" target:self action:@selector(sameAsLibraryChanged:)];
-    _sameAsLibrary.accessibilityLabel = JLIntakeSetupLabel(@"Same as library");
-    Add(stack, _sameAsLibrary, 2);
-    Add(stack, WrapLabel(JLIntakeSetupHiresHint, 11, [NSColor secondaryLabelColor], kBodyWidth), 2);
-    _hiresProblems = [self problemLabel:kBodyWidth];
-    Add(stack, _hiresProblems, 0);
-    Add(stack, Spacer(), 0);
-
-    _libraryField.stringValue = NSStr(_model.spec.library);
-    const bool same = _model.spec.hiresLibrary.empty();
-    _sameAsLibrary.state = same ? NSControlStateValueOn : NSControlStateValueOff;
-    _hiresField.stringValue = NSStr(_model.spec.hiresLibrary);
-    [self applySameAsLibrary];
-    _pageKeys = @[ _libraryField, _libraryBrowse, _hiresField, _hiresBrowse, _sameAsLibrary ];
+- (NSButton *)rowButton:(SetupPart)part image:(NSImageName)image name:(const char *)name action:(SEL)action {
+    NSButton *button = [NSButton buttonWithImage:[NSImage imageNamed:image] target:self action:action];
+    button.bezelStyle = NSBezelStyleSmallSquare;
+    button.accessibilityLabel = Label(name);
+    button.translatesAutoresizingMaskIntoConstraints = NO;
+    [button.widthAnchor constraintEqualToConstant:kRowButtonWidth].active = YES;
+    [button.heightAnchor constraintEqualToConstant:kRowButtonHeight].active = YES;
+    _parts[part] = button;
+    return button;
 }
 
-- (void)applySameAsLibrary {
-    const BOOL same = _sameAsLibrary.state == NSControlStateValueOn;
-    _hiresField.enabled = !same;
-    _hiresBrowse.enabled = !same;
-    _hiresField.placeholderString = same ? @"Same as library" : @"/Volumes/music/music.uhq";
-}
-
-- (void)buildJournal:(NSStackView *)stack {
-    Add(stack, WrapLabel(JLIntakeSetupJournalIntro, 13, [NSColor labelColor], kBodyWidth), 12);
-    Add(stack, OneLineLabel(@"Journal file", 13, [NSColor labelColor]), 4);
-    _journalField = [self pathField:@"Journal file"];
-    _journalChoose = [self pageButton:@"Choose Folder…" label:@"Choose journal folder" action:@selector(chooseJournalFolder:)];
-    Add(stack, [self fieldRow:_journalField button:_journalChoose], 4);
-    Add(stack, WrapLabel(JLIntakeSetupJournalHint, 11, [NSColor secondaryLabelColor], kBodyWidth), 2);
-    _problems = [self problemLabel:kBodyWidth];
-    Add(stack, _problems, 0);
-    Add(stack, Spacer(), 0);
-    _journalField.stringValue = NSStr(_model.spec.journalPath);
-    _pageKeys = @[ _journalField, _journalChoose ];
-}
-
-- (void)buildRules:(NSStackView *)stack {
-    Add(stack, OneLineLabel(@"Rules folder", 13, [NSColor labelColor]), 4);
-    _rulesField = [self pathField:@"Rules folder"];
-    _rulesBrowse = [self pageButton:@"Browse…" label:@"Choose rules folder" action:@selector(browseRules:)];
-    Add(stack, [self fieldRow:_rulesField button:_rulesBrowse], 4);
-    Add(stack, WrapLabel(JLIntakeSetupRulesHint, 11, [NSColor secondaryLabelColor], kBodyWidth), 2);
-    _problems = [self problemLabel:kBodyWidth];
-    Add(stack, _problems, 8);
-
-    NSStackView *inner = nil;
-    NSScrollView *scroll = [self pageScroll:&inner label:@"Summary"];
-    const CGFloat wrap = DocWrapWidth();
-    _summary = WrapLabel(@"", 12, [NSColor labelColor], wrap);
-    _summary.selectable = YES;
-    Add(inner, _summary, 10);
-    _spinner = Spinner(@"Checking the setup");
-    _statusText = WrapLabel(@"", 12, [NSColor labelColor], wrap - 16 - 8);
-    _statusText.selectable = YES;
-    NSStackView *statusRow = HStack(@[ _spinner, _statusText ], NSLayoutAttributeTop);
-    _statusRow = statusRow;
-    Add(inner, statusRow, 6);
-    _errorLines = WrapLabel(@"", 12, [NSColor systemRedColor], wrap);
-    _errorLines.selectable = YES;
-    Add(inner, _errorLines, 6);
-    _checkAgain = [self pageButton:@"Check Again" label:@"Check Again" action:@selector(checkAgainPressed:)];
-    Add(inner, _checkAgain, 0);
-    Add(stack, scroll, 10);
-
-    _createSentence = WrapLabel(@"", 12, [NSColor labelColor], kBodyWidth);
-    Add(stack, _createSentence, 0);
-
-    _rulesField.stringValue = NSStr(_model.rulesDir);
-    _pageKeys = @[ _rulesField, _rulesBrowse, _checkAgain ];
-}
-
-- (void)buildMaps:(NSStackView *)stack {
-    _mainText = WrapLabel(@"", 12, [NSColor labelColor], kBodyWidth);
-    _mainText.selectable = YES;
-    _mainText.hidden = YES;
-    Add(stack, _mainText, 10);
-    Add(stack, WrapLabel(NSStr(kMapsIntroText), 13, [NSColor labelColor], kBodyWidth), 10);
-
-    NSStackView *inner = nil;
-    NSScrollView *scroll = [self pageScroll:&inner label:@"Library layout"];
-    const CGFloat wrap = DocWrapWidth();
-    Add(inner, WrapLabel(Unbroken(JLIntakeSetupLayoutText), 12, [NSColor labelColor], wrap), 4);
-    _layoutLines = WrapLabel(@"", 11, [NSColor secondaryLabelColor], wrap);
-    _layoutLines.selectable = YES;
-    Add(inner, _layoutLines, 12);
-    _spinner = Spinner(@"Building collection maps");
-    _statusText = WrapLabel(@"", 12, [NSColor labelColor], wrap - 16 - 8);
-    _statusText.selectable = YES;
-    _statusRow = HStack(@[ _spinner, _statusText ], NSLayoutAttributeTop);
-    Add(inner, _statusRow, 6);
-    _reportButton = [self pageButton:@"Show in Finder"
-                               label:@"Show name variants in Finder"
-                              action:@selector(showReport:)];
-    _reportButton.hidden = YES;
-    Add(inner, _reportButton, 0);
-    Add(stack, scroll, 0);
-    _pageKeys = @[ _reportButton ];
+- (NSStackView *)rowButtons {
+    NSStackView *buttons = HStack(@[
+        [self rowButton:SetupPart::AddIncome
+                  image:NSImageNameAddTemplate
+                   name:kSetupAddIncomeName
+                 action:@selector(addPressed:)],
+        [self rowButton:SetupPart::RemoveIncome
+                  image:NSImageNameRemoveTemplate
+                   name:kSetupRemoveIncomeName
+                 action:@selector(removePressed:)],
+    ],
+                                  NSLayoutAttributeCenterY);
+    buttons.spacing = 0;
+    return buttons;
 }
 
 #pragma mark - Updating a page
 
 - (void)updatePage {
-    switch (_page) {
-        case SetupPage::Checking: break;
-        case SetupPage::CheckFailed: SetText(_mainText, NSStr(_model.checkFailedText), NO); break;
-        case SetupPage::Requirements: [self updateRequirements]; break;
-        case SetupPage::Income: [self updateIncome]; break;
-        case SetupPage::Library: [self updateLibrary]; break;
-        case SetupPage::Journal: [self updateJournal]; break;
-        case SetupPage::Rules: [self updateRules]; break;
-        case SetupPage::Maps: [self updateMaps]; break;
-        case SetupPage::Done:
-            SetText(_mainText,
-                    NSStr(setupDoneText(_model.create.folder, _model.autoScanOn, _model.create.turnedOnBundled,
-                                        _model.create.mapsKept)),
-                    NO);
-            break;
-    }
-}
-
-- (void)updateRequirements {
-    const SetupModel &m = _model;
-    if (!SameFindings(m.findings, _shownFindings)) {
-        _shownFindings = m.findings;
-        for (NSView *view in [_findingsStack.arrangedSubviews copy]) {
-            [_findingsStack removeArrangedSubview:view];
-            [view removeFromSuperview];
+    [self updateFindings];
+    _model->selectRows(self.incomeTable.selectedRowIndexes.count);
+    for (const SetupPartState &state : _model->state(self.clock())) {
+        NSView *view = [self part:state.part];
+        if ([view isKindOfClass:[NSButton class]]) {
+            view.hidden = !state.shown;
+            ((NSButton *)view).enabled = state.enabled;
+            continue;
         }
-        const CGFloat wrap = DocWrapWidth();
-        for (const DoctorFinding &finding : m.findings) {
-            [_findingsStack addArrangedSubview:[self findingRow:finding width:wrap]];
+        NSTextField *field = (NSTextField *)view;
+        if (field.editable) {
+            field.enabled = state.enabled;
+            if (![field.placeholderString ?: @"" isEqualToString:ns(state.hint)]) field.placeholderString = ns(state.hint);
+        } else if (!state.runs.empty()) {
+            [self show:state.runs in:field];
+        } else {
+            field.textColor = ColourOf(state.colour);
+            SetText(field, ns(state.content));
+        }
+        if (state.part == SetupPart::Status) {
+            SetSpinning(_spinner, state.busy);
+            _statusRow.hidden = !state.shown;
         }
     }
-    SetSpinning(_spinner, m.doctorRunning);
-    NSString *status = @"";
-    _statusText.textColor = [NSColor secondaryLabelColor];
-    if (m.doctorRunning) {
-        status = NSStr(kDoctorRunningText);
-    } else if (!m.doctorError.empty()) {
-        status = NSStr(doctorFailedSheetText(m.doctorError));
-        _statusText.textColor = [NSColor systemRedColor];
-    }
-    SetText(_statusText, status);
-    _checkAgain.enabled = !m.doctorRunning;
 }
 
-// `lines` under a field: shown once the field holds text.
-- (void)showProblems:(const std::vector<SetupProblem> &)problems
-               field:(SetupField)field
-                  in:(NSTextField *)label
-               typed:(NSString *)typed {
-    std::vector<std::string> lines;
-    if (typed.length > 0 && !cleanTypedPath(StdStr(typed)).empty()) {
-        for (const SetupProblem &p : problems) {
-            if (p.field == field) lines.push_back(setupProblemLine(p));
-        }
+- (void)show:(const std::vector<SetupRun> &)runs in:(NSTextField *)label {
+    NSMutableAttributedString *all = [[NSMutableAttributedString alloc] init];
+    for (const SetupRun &run : runs) {
+        NSDictionary *attributes = @{
+            NSFontAttributeName : label.font,
+            NSForegroundColorAttributeName : ColourOf(run.colour),
+        };
+        [all appendAttributedString:[[NSAttributedString alloc] initWithString:ns(run.content) attributes:attributes]];
     }
-    SetText(label, Joined(lines));
+    if (![label.attributedStringValue isEqualToAttributedString:all]) label.attributedStringValue = all;
+    label.hidden = NO;
 }
 
-- (std::vector<SetupProblem>)problemsOnPage {
-    std::vector<SetupProblem> all = pageProblems(_model);
-    all.insert(all.end(), _model.diskProblems.begin(), _model.diskProblems.end());
-    return all;
+- (void)updateFindings {
+    const std::vector<DoctorFinding> &findings = _model->shown().findings;
+    if (_findingsStack == nil || findings == _shownFindings) return;
+    _shownFindings = findings;
+    for (NSView *view in [_findingsStack.arrangedSubviews copy]) {
+        [_findingsStack removeArrangedSubview:view];
+        [view removeFromSuperview];
+    }
+    const CGFloat wrap = DocWrapWidth();
+    for (const DoctorFinding &finding : findings) {
+        [_findingsStack addArrangedSubview:[self findingRow:finding width:wrap]];
+    }
 }
 
-- (void)updateIncome {
-    if (!SameIncome(_model.spec.income, _income)) {
-        _income = _model.spec.income;
-        NSResponder *responder = self.window.firstResponder;
-        const BOOL editing = [responder isKindOfClass:[NSText class]] &&
-                             [((NSText *)responder).delegate isKindOfClass:[NSView class]] &&
-                             [(NSView *)((NSText *)responder).delegate isDescendantOf:_incomeTable];
-        if (!editing) [_incomeTable reloadData];
-    }
-    const std::vector<SetupProblem> problems = [self problemsOnPage];
-    std::vector<std::string> lines;
-    bool onlyNoIncome = true;
-    for (const SetupProblem &p : problems) {
-        if (p.field != SetupField::Income) continue;
-        lines.push_back(setupProblemLine(p));
-        if (p.text != kSetupNoIncomeText) onlyNoIncome = false;
-    }
-    _problems.textColor = onlyNoIncome ? [NSColor secondaryLabelColor] : [NSColor systemRedColor];
-    SetText(_problems, Joined(lines));
-    _removeButton.enabled = _incomeTable.selectedRowIndexes.count > 0;
-}
-
-- (void)updateLibrary {
-    const std::vector<SetupProblem> problems = [self problemsOnPage];
-    [self showProblems:problems field:SetupField::Library in:_libraryProblems typed:_libraryField.stringValue];
-    const BOOL same = _sameAsLibrary.state == NSControlStateValueOn;
-    [self showProblems:problems
-                 field:SetupField::HiresLibrary
-                    in:_hiresProblems
-                 typed:same ? @"" : _hiresField.stringValue];
-}
-
-- (void)updateJournal {
-    [self showProblems:[self problemsOnPage] field:SetupField::Journal in:_problems typed:_journalField.stringValue];
-}
-
-- (NSAttributedString *)summaryText {
-    const SetupSpec &s = _model.spec;
-    NSDictionary *name = @{
-        NSFontAttributeName : [NSFont systemFontOfSize:12],
-        NSForegroundColorAttributeName : [NSColor secondaryLabelColor],
-    };
-    NSDictionary *value = @{
-        NSFontAttributeName : [NSFont systemFontOfSize:12],
-        NSForegroundColorAttributeName : [NSColor labelColor],
-    };
-    NSMutableAttributedString *out = [[NSMutableAttributedString alloc] init];
-    auto add = [&](NSString *text, NSDictionary *attrs) {
-        [out appendAttributedString:[[NSAttributedString alloc] initWithString:text attributes:attrs]];
-    };
-    add(@"Income folders:", name);
-    for (const SetupIncome &income : s.income) {
-        add(@"\n", value);
-        add([NSString stringWithFormat:@"%@ (%@): ", NSStr(income.name), NSStr(income.sourceType)], name);
-        add(NSStr(cleanTypedPath(income.path)), value);
-    }
-    add(@"\nLibrary: ", name);
-    add(NSStr(cleanTypedPath(s.library)), value);
-    add(@"\nHi-res library: ", name);
-    add(s.hiresLibrary.empty() ? @"Same as library" : NSStr(cleanTypedPath(s.hiresLibrary)), value);
-    add(@"\nJournal: ", name);
-    add(NSStr(cleanTypedPath(s.journalPath)), value);
-    return out;
-}
-
-- (void)updateRules {
-    const SetupModel &m = _model;
-    const DryRunState &d = m.dryRun;
-    const CreateState &c = m.create;
-    const bool problems = !pageProblems(m).empty();
-    const bool current = !d.resultKey.empty() && d.resultKey == dryRunKey(m.spec, m.rulesDir);
-    const bool creating = c.phase == CreatePhase::Running || c.phase == CreatePhase::Reported;
-
-    [self showProblems:[self problemsOnPage] field:SetupField::Rules in:_problems typed:_rulesField.stringValue];
-    NSAttributedString *summary = [self summaryText];
-    if (![_summary.attributedStringValue isEqualToAttributedString:summary]) _summary.attributedStringValue = summary;
-
-    bool spinning = false;
-    NSString *status = @"";
-    if (c.phase == CreatePhase::Running) {
-        spinning = true;
-        status = NSStr(kCreateRunningText);
-    } else if (c.phase == CreatePhase::Reported) {
-        status = NSStr(kInitSlowText);
-    } else if (problems) {
-        status = @"";
-    } else if (d.running) {
-        spinning = true;
-        status = NSStr(d.slow ? kDryRunSlowText : kDryRunRunningText);
-    } else if (current && d.resultOk) {
-        status = NSStr(dryRunOkText(d.result, m.rulesDir));
-    } else if (!current && c.phase != CreatePhase::Failed) {
-        // The dry run 0.5 s after the last edit. A failed Create schedules
-        // none: its error lines show and Check Again runs the next one.
-        spinning = true;
-        status = NSStr(kDryRunRunningText);
-    }
-    SetSpinning(_spinner, spinning);
-    SetText(_statusText, status);
-    _statusRow.hidden = status.length == 0;
-
-    std::vector<std::string> errors;
-    const bool laneBusy = c.phase == CreatePhase::Idle && !c.errorLines.empty();
-    const bool initFailed = c.phase == CreatePhase::Failed && !(current && !d.running);
-    if (laneBusy || initFailed) errors = c.errorLines;
-    if (!creating && !problems && current && !d.running && !d.resultOk) {
-        errors.insert(errors.end(), d.errorLines.begin(), d.errorLines.end());
-    }
-    SetText(_errorLines, Joined(errors));
-
-    _checkAgain.hidden = creating;
-    _checkAgain.enabled = !d.running && !problems;
-    _rulesField.enabled = !creating;
-    _rulesBrowse.enabled = !creating;
-    SetText(_createSentence, NSStr(setupCreateSentence(m.autoScanOn)));
-}
-
-- (void)updateMaps {
-    const SetupModel &m = _model;
-    const BuildState &b = m.build;
-    NSString *done = @"";
-    if (m.mode == SetupMode::Full && m.create.phase == CreatePhase::Done) {
-        done = NSStr(setupDoneText(m.create.folder, m.autoScanOn, m.create.turnedOnBundled, m.create.mapsKept));
-    }
-    SetText(_mainText, done);
-    SetText(_layoutLines, b.layoutReading || b.layoutLines.empty() ? JLIntakeSetupReadingText : Joined(b.layoutLines), NO);
-
-    bool spinning = false;
-    NSString *status = @"";
-    NSColor *color = [NSColor labelColor];
-    std::string report;
-    switch (b.phase) {
-        case BuildPhase::Running:
-            spinning = true;
-            status = NSStr(buildRunningText(b.startedAt, self.clock()));
-            break;
-        case BuildPhase::Finished:
-            status = NSStr(b.result.text);
-            if (b.result.buttons == MapsButtons::LaterBuild) color = [NSColor systemRedColor];
-            report = b.result.reportPath;
-            break;
-        case BuildPhase::Idle: {
-            if (!b.blocker.empty()) {
-                status = NSStr(buildBlockedText(b.blocker));
-                color = [NSColor systemOrangeColor];
-            } else if (m.mode == SetupMode::MapsOnly) {
-                std::vector<std::string> lines;
-                for (const SetupProblem &p : pageProblems(m)) lines.push_back(setupProblemLine(p));
-                status = Joined(lines);
-                color = [NSColor systemRedColor];
-            }
-            break;
-        }
-    }
-    SetSpinning(_spinner, spinning);
-    _statusText.textColor = color;
-    SetText(_statusText, status);
-    _statusRow.hidden = status.length == 0;
-    _reportPath = report;
-    _reportButton.hidden = report.empty();
+// Not while a cell is being edited: it would lose its field editor.
+- (void)reloadRows {
+    NSTableView *table = self.incomeTable;
+    NSResponder *responder = self.window.firstResponder;
+    const BOOL editing = [responder isKindOfClass:[NSText class]] &&
+                         [((NSText *)responder).delegate isKindOfClass:[NSView class]] &&
+                         [(NSView *)((NSText *)responder).delegate isDescendantOf:table];
+    if (!editing) [table reloadData];
 }
 
 #pragma mark - Actions
 
-- (std::optional<SetupSpec>)specFromPage {
-    SetupSpec spec = _model.spec;
-    switch (_page) {
-        case SetupPage::Income: spec.income = _income; break;
-        case SetupPage::Library:
-            spec.library = StdStr(_libraryField.stringValue);
-            spec.hiresLibrary =
-                _sameAsLibrary.state == NSControlStateValueOn ? std::string() : StdStr(_hiresField.stringValue);
-            break;
-        default: return std::nullopt;
-    }
-    return spec;
-}
-
-- (void)reportSpec {
-    if (std::optional<SetupSpec> spec = [self specFromPage]) [self.delegate setupSheet:self changedSpec:*spec];
-}
-
 - (void)controlTextDidChange:(NSNotification *)notification {
     NSTextField *field = notification.object;
-    if (field == _libraryField || field == _hiresField) {
-        [self reportSpec];
-    } else if (field == _journalField) {
-        [self.delegate setupSheet:self changedJournal:StdStr(field.stringValue)];
-    } else if (field == _rulesField) {
-        [self.delegate setupSheet:self changedRulesDir:StdStr(field.stringValue)];
-    } else if (_incomeTable != nil && [field isDescendantOf:_incomeTable]) {
-        const NSInteger row = [_incomeTable rowForView:field];
-        const NSInteger column = [_incomeTable columnForView:field];
-        if (row < 0 || static_cast<size_t>(row) >= _income.size() || column < 0) return;
-        NSString *identifier = _incomeTable.tableColumns[static_cast<NSUInteger>(column)].identifier;
-        SetupIncome &income = _income[static_cast<size_t>(row)];
-        if ([identifier isEqualToString:@"name"]) {
-            income.name = StdStr(field.stringValue);
-        } else if ([identifier isEqualToString:@"path"]) {
-            income.path = StdStr(field.stringValue);
-            field.toolTip = field.stringValue;
-        }
-        [self reportSpec];
+    NSTableView *table = self.incomeTable;
+    if (table == nil || ![field isDescendantOf:table]) {
+        _model->typed([self partOf:field], StdStr(field.stringValue));
+        return;
     }
+    const NSInteger row = [table rowForView:field];
+    const NSInteger column = [table columnForView:field];
+    if (row < 0 || column < 0) return;
+    const SetupCell cell = [self cellOf:table.tableColumns[static_cast<NSUInteger>(column)]];
+    if (cell == SetupCell::Folder) field.toolTip = field.stringValue;
+    _model->typedInRow(static_cast<size_t>(row), cell, StdStr(field.stringValue));
+}
+
+- (SetupCell)cellOf:(NSTableColumn *)column {
+    for (const SetupColumn &c : setupColumns()) {
+        if ([column.identifier isEqualToString:@(c.id)]) return c.cell;
+    }
+    return SetupCell::Name;
 }
 
 - (void)leftPressed:(id)sender {
-    [self.delegate setupSheetClose:self];
+    _model->leftPressed();
 }
 
 - (void)backPressed:(id)sender {
     [self.window makeFirstResponder:nil];
-    [self.delegate setupSheetBack:self];
+    _model->backPressed();
 }
 
 - (void)rightPressed:(id)sender {
     // Hand an edit in progress over first (its text already went out with
     // each keystroke; this ends the field editor).
-    if (_rightAction != RightAction::Close) [self.window makeFirstResponder:nil];
-    switch (_rightAction) {
-        case RightAction::None: break;
-        case RightAction::Continue: [self.delegate setupSheetContinue:self]; break;
-        case RightAction::Create: [self.delegate setupSheetCreate:self]; break;
-        case RightAction::Build: [self.delegate setupSheetBuild:self]; break;
-        case RightAction::Close: [self.delegate setupSheetClose:self]; break;
-    }
+    if (_model->footer().action != SetupAction::Close) [self.window makeFirstResponder:nil];
+    _model->rightPressed();
 }
 
 - (void)escapePressed {
-    if (!_leftButton.hidden && _leftButton.enabled) {
-        [_leftButton performClick:nil];
-    } else if (!_rightButton.hidden && _rightButton.enabled && _rightAction == RightAction::Close) {
-        [_rightButton performClick:nil];
+    switch (setupEscape(_model->footer())) {
+        case SetupEscape::None: break;
+        case SetupEscape::Left: [_leftButton performClick:nil]; break;
+        case SetupEscape::Right: [_rightButton performClick:nil]; break;
     }
 }
 
-- (void)checkAgainPressed:(id)sender {
-    [self.delegate setupSheetCheckAgain:self];
+// Check Again, Show in Finder and the Browse buttons.
+- (void)pageButtonPressed:(NSButton *)sender {
+    const SetupPart part = [self partOf:sender];
+    if (part == SetupPart::CheckAgain) {
+        _model->checkAgainPressed();
+    } else if (part == SetupPart::ShowReport) {
+        if (self.reveal) self.reveal(ns(_model->shown().build.result.reportPath));
+    } else {
+        [self browse:part];
+    }
 }
 
-- (void)showReport:(id)sender {
-    if (!_reportPath.empty() && self.reveal) self.reveal(NSStr(_reportPath));
-}
-
-- (void)sameAsLibraryChanged:(id)sender {
-    [self applySameAsLibrary];
-    [self reportSpec];
+- (void)sameAsLibraryChanged:(NSButton *)sender {
+    _model->setSameAsLibrary(sender.state == NSControlStateValueOn);
+    [self updatePage];
 }
 
 - (void)runPanel:(NSOpenPanel *)panel completion:(void (^)(NSArray<NSURL *> *urls))completion {
@@ -1337,63 +844,38 @@ Footer FooterFor(const SetupModel &m) {
     }
 }
 
-- (NSOpenPanel *)folderPanel:(NSString *)message start:(NSString *)start {
+- (NSOpenPanel *)folderPanel:(SetupPart)button {
+    const SetupChooser chooser = setupChooser(button, _model->inputs(), _model->shown().style);
     NSOpenPanel *panel = [NSOpenPanel openPanel];
     panel.canChooseFiles = NO;
     panel.canChooseDirectories = YES;
-    panel.canCreateDirectories = YES;
-    panel.allowsMultipleSelection = NO;
-    panel.message = message;
-    NSString *dir = start.length ? start : NSHomeDirectory();
+    panel.canCreateDirectories = chooser.createFolders;
+    panel.allowsMultipleSelection = chooser.several;
+    panel.message = ns(chooser.message);
+    NSString *dir = chooser.start.empty() ? NSHomeDirectory() : ns(chooser.start);
     panel.directoryURL = [NSURL fileURLWithPath:dir isDirectory:YES];
     return panel;
 }
 
-- (void)browseInto:(NSTextField *)field message:(NSString *)message {
+- (void)browse:(SetupPart)button {
+    const SetupPart part = setupFieldOf(button);
     __weak JLIntakeSetupSheet *weakSelf = self;
-    __weak NSTextField *weakField = field;
-    [self runPanel:[self folderPanel:message start:field.stringValue]
+    __weak NSTextField *weakField = (NSTextField *)[self part:part];
+    [self runPanel:[self folderPanel:button]
         completion:^(NSArray<NSURL *> *urls) {
             JLIntakeSetupSheet *strongSelf = weakSelf;
-            NSTextField *strongField = weakField;
-            if (strongSelf == nil || strongField == nil || urls.count == 0) return;
-            strongField.stringValue = urls.firstObject.path;
-            [strongSelf controlTextDidChange:[NSNotification notificationWithName:NSControlTextDidChangeNotification
-                                                                           object:strongField]];
-        }];
-}
-
-- (void)browseLibrary:(id)sender {
-    [self browseInto:_libraryField message:@"Choose the library folder."];
-}
-
-- (void)browseHires:(id)sender {
-    [self browseInto:_hiresField message:@"Choose the hi-res library folder."];
-}
-
-- (void)browseRules:(id)sender {
-    [self browseInto:_rulesField message:@"Choose the folder for the intake rules."];
-}
-
-- (void)chooseJournalFolder:(id)sender {
-    __weak JLIntakeSetupSheet *weakSelf = self;
-    NSString *current = _journalField.stringValue.stringByDeletingLastPathComponent;
-    [self runPanel:[self folderPanel:@"Choose the folder for the journal file." start:current]
-        completion:^(NSArray<NSURL *> *urls) {
-            JLIntakeSetupSheet *strongSelf = weakSelf;
-            if (strongSelf == nil || strongSelf->_journalField == nil || urls.count == 0) return;
-            strongSelf->_journalField.stringValue =
-                [urls.firstObject.path stringByAppendingPathComponent:@"intake-journal.ndjson"];
-            [strongSelf.delegate setupSheet:strongSelf changedJournal:StdStr(strongSelf->_journalField.stringValue)];
+            NSTextField *field = weakField;
+            if (strongSelf == nil || field == nil || urls.count == 0) return;
+            const std::string path =
+                setupChosenPath(part, StdStr(urls.firstObject.path), strongSelf->_model->shown().style);
+            field.stringValue = ns(path);
+            strongSelf->_model->typed(part, path);
         }];
 }
 
 - (void)addPressed:(id)sender {
-    NSOpenPanel *panel = [self folderPanel:@"Choose the income folders." start:nil];
-    panel.allowsMultipleSelection = YES;
-    panel.canCreateDirectories = NO;
     __weak JLIntakeSetupSheet *weakSelf = self;
-    [self runPanel:panel
+    [self runPanel:[self folderPanel:SetupPart::AddIncome]
         completion:^(NSArray<NSURL *> *urls) {
             NSMutableArray<NSString *> *paths = [NSMutableArray array];
             for (NSURL *url in urls) [paths addObject:url.path];
@@ -1402,80 +884,66 @@ Footer FooterFor(const SetupModel &m) {
 }
 
 - (void)addIncomeFolders:(NSArray<NSString *> *)paths {
-    if (_incomeTable == nil || paths.count == 0) return;
+    if (self.incomeTable == nil || paths.count == 0) return;
     [self.window makeFirstResponder:nil];
-    for (NSString *path in paths) {
-        SetupIncome income;
-        income.path = StdStr(path);
-        income.name = defaultIncomeName(income.path);
-        income.sourceType = setupSourceTypes().front();
-        _income.push_back(income);
-    }
-    [_incomeTable reloadData];
-    [self reportSpec];
+    std::vector<std::string> folders;
+    for (NSString *path in paths) folders.push_back(StdStr(path));
+    _model->addFolders(folders);
 }
 
 - (void)removePressed:(id)sender {
-    NSIndexSet *rows = _incomeTable.selectedRowIndexes;
-    if (rows.count == 0) return;
+    std::vector<size_t> rows;
+    NSIndexSet *selected = self.incomeTable.selectedRowIndexes;
+    for (NSUInteger i = selected.firstIndex; i != NSNotFound; i = [selected indexGreaterThanIndex:i]) rows.push_back(i);
+    if (rows.empty()) return;
     [self.window makeFirstResponder:nil];
-    std::vector<SetupIncome> kept;
-    for (size_t i = 0; i < _income.size(); i++) {
-        if (![rows containsIndex:i]) kept.push_back(_income[i]);
-    }
-    _income = kept;
-    [_incomeTable deselectAll:nil];
-    [_incomeTable reloadData];
-    [self reportSpec];
+    [self.incomeTable deselectAll:nil];
+    _model->removeRows(rows);
 }
 
 - (void)typeChanged:(NSPopUpButton *)popup {
-    const NSInteger row = [_incomeTable rowForView:popup];
-    if (row < 0 || static_cast<size_t>(row) >= _income.size()) return;
-    _income[static_cast<size_t>(row)].sourceType = StdStr(popup.titleOfSelectedItem ?: @"");
-    [self reportSpec];
+    const NSInteger row = [self.incomeTable rowForView:popup];
+    if (row >= 0) _model->typedInRow(static_cast<size_t>(row), SetupCell::Type, StdStr(popup.titleOfSelectedItem));
 }
 
 #pragma mark - The income table
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView {
-    return static_cast<NSInteger>(_income.size());
+    return static_cast<NSInteger>(_model->inputs().income.size());
 }
 
 - (NSView *)tableView:(NSTableView *)tableView viewForTableColumn:(NSTableColumn *)column row:(NSInteger)row {
-    if (row < 0 || static_cast<size_t>(row) >= _income.size()) return nil;
-    const SetupIncome &income = _income[static_cast<size_t>(row)];
-    NSString *identifier = column.identifier;
-    NSString *rowName = [NSString stringWithFormat:@"row %ld", static_cast<long>(row + 1)];
-    if ([identifier isEqualToString:@"type"]) {
+    const std::vector<SetupIncome> &rows = _model->inputs().income;
+    if (row < 0 || static_cast<size_t>(row) >= rows.size()) return nil;
+    const SetupIncome &income = rows[static_cast<size_t>(row)];
+    const SetupCell cell = [self cellOf:column];
+    NSString *label = Label(setupCellName(cell, static_cast<size_t>(row)));
+    if (cell == SetupCell::Type) {
         NSPopUpButton *popup = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
         popup.controlSize = NSControlSizeSmall;
         popup.font = [NSFont systemFontOfSize:[NSFont systemFontSizeForControlSize:NSControlSizeSmall]];
-        for (const std::string &type : setupSourceTypes()) [popup addItemWithTitle:NSStr(type)];
-        NSString *current = NSStr(income.sourceType);
-        if ([popup itemWithTitle:current] == nil) [popup addItemWithTitle:current];
-        [popup selectItemWithTitle:current];
+        for (const std::string &type : setupTypeChoices(income.sourceType)) [popup addItemWithTitle:ns(type)];
+        [popup selectItemWithTitle:ns(income.sourceType)];
         popup.target = self;
         popup.action = @selector(typeChanged:);
-        popup.accessibilityLabel = JLIntakeSetupLabel([@"Type, " stringByAppendingString:rowName]);
+        popup.accessibilityLabel = label;
         return [self cellHolding:popup];
     }
     NSTextField *field = [NSTextField textFieldWithString:@""];
     field.bordered = NO;
     field.drawsBackground = NO;
     field.editable = YES;
-    field.font = [NSFont systemFontOfSize:12];
+    field.font = [NSFont systemFontOfSize:kTableTextSize];
     field.usesSingleLineMode = YES;
     field.delegate = self;
-    if ([identifier isEqualToString:@"name"]) {
-        field.stringValue = NSStr(income.name);
+    field.accessibilityLabel = label;
+    if (cell == SetupCell::Name) {
+        field.stringValue = ns(income.name);
         field.lineBreakMode = NSLineBreakByTruncatingTail;
-        field.accessibilityLabel = JLIntakeSetupLabel([@"Name, " stringByAppendingString:rowName]);
     } else {
-        field.stringValue = NSStr(income.path);
+        field.stringValue = ns(income.path);
         field.toolTip = field.stringValue;
         field.lineBreakMode = NSLineBreakByTruncatingMiddle;
-        field.accessibilityLabel = JLIntakeSetupLabel([@"Folder, " stringByAppendingString:rowName]);
     }
     return [self cellHolding:field];
 }
@@ -1487,21 +955,21 @@ Footer FooterFor(const SetupModel &m) {
     [cell addSubview:control];
     if ([control isKindOfClass:[NSTextField class]]) cell.textField = (NSTextField *)control;
     [NSLayoutConstraint activateConstraints:@[
-        [control.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor constant:2],
-        [control.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-2],
+        [control.leadingAnchor constraintEqualToAnchor:cell.leadingAnchor constant:kTableCellInset],
+        [control.trailingAnchor constraintEqualToAnchor:cell.trailingAnchor constant:-kTableCellInset],
         [control.centerYAnchor constraintEqualToAnchor:cell.centerYAnchor],
     ]];
     return cell;
 }
 
 - (void)tableViewSelectionDidChange:(NSNotification *)notification {
-    _removeButton.enabled = _incomeTable.selectedRowIndexes.count > 0;
+    [self updatePage];
 }
 
 #pragma mark - For the tests and the UAT aid
 
 - (SetupPage)shownPage {
-    return _page;
+    return _model->shown().page;
 }
 
 - (NSTextField *)titleLabel {
@@ -1533,7 +1001,7 @@ Footer FooterFor(const SetupModel &m) {
 }
 
 - (NSTableView *)incomeTable {
-    return _incomeTable;
+    return (NSTableView *)[self part:SetupPart::IncomeTable];
 }
 
 - (NSArray<NSView *> *)keyOrder {
@@ -1593,7 +1061,7 @@ static void Walk(NSView *view, void (^visit)(NSView *)) {
 }
 
 - (NSControl *)controlWithLabel:(NSString *)label {
-    NSString *full = [label hasPrefix:@"Intake setup "] ? label : JLIntakeSetupLabel(label);
+    NSString *full = [label hasPrefix:Label("")] ? label : Label(StdStr(label));
     __block NSControl *found = nil;
     void (^visit)(NSView *) = ^(NSView *view) {
         if (found == nil && [view isKindOfClass:[NSControl class]] &&

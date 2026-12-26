@@ -20,6 +20,7 @@
 
 #import "../UI/IntakePreferencesController.h"
 #include "ComponentInfo.h"
+#include "IntakePrefsHost.h"
 #include "intake/fb2k/IntakeConfig.h"
 
 JL_COMPONENT_ABOUT(
@@ -54,7 +55,8 @@ class intake_preferences_page : public preferences_page {
 public:
     service_ptr instantiate() override {
         @autoreleasepool {
-            return fb2k::wrapNSObject([[IntakePreferencesController alloc] init]);
+            return fb2k::wrapNSObject(
+                [[IntakePreferencesController alloc] initWithServices:intake::prefsPageServices()]);
         }
     }
 
