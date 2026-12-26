@@ -132,7 +132,7 @@ static_assert((NSInteger)ColumnSortEnd::Sorted == ColumnSortResultSorted &&
     return pressed;
 }
 
-- (const PanelCommands &)core {
+- (PanelCommands &)core {
     return *_commands;
 }
 

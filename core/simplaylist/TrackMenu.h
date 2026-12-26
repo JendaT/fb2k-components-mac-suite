@@ -32,6 +32,7 @@ enum class TrackCommand : int {
 // The ids of the other items. The Display Style submenu's own (StyleMenu.h) start above them, and a host's commands have
 // to start at kTrackMenuIdEnd.
 inline constexpr int kSortEntryId = 0x40, kSelectionSortEntryId = 0x60;   // and the entry's index
+inline constexpr int kDecoratorActionId = 0x800;                          // and the index in what the decorators offer, up to the next
 inline constexpr int kSourceItemId = 0x1000, kGoToTagId = 0x2000;         // and the index in the facts
 inline constexpr int kTrackMenuIdEnd = 0x7000;                            // items beyond it are left out
 

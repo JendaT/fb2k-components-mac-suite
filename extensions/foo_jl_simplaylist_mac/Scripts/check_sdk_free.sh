@@ -62,7 +62,7 @@ fi
 # Album links' (K6), and SimPlaylistView+Edit.mm in-place tag editing's (S47), with SimPlaylistTagEdit.h.
 # SimPlaylistStyleMenu.mm covers
 # SimPlaylistStyleMenu.h and core/simplaylist/DisplayStyleOptions.h. SimPlaylistRoleBand.mm, the band (W7), covers its header, and
-# SimPlaylistTrackMenu.mm, the track menu's own items (W16), its header and Core/PlaylistCommands.h.
+# SimPlaylistTrackMenu.mm, the track menu's own items (W16), its header.
 # SimPlaylistWelcomeSheet.mm, the welcome sheet (Z5), covers its header and, as Objective-C++, core/simplaylist/WelcomeSheetPolicy.h.
 # SimPlaylistPrefsCards.mm, the Preferences page's card helpers (p9-design P9-3), covers its header, and
 # SimPlaylistPrefsPage.mm, the pages laid out in cards (P9-4), its header and core/simplaylist/PrefsText.h, PrefsRules.h and, through

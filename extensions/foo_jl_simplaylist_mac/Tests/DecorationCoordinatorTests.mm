@@ -14,6 +14,7 @@
 #include "../src/Core/ShutdownGate.h"
 #include "../../../shared/jl_decorator_api.h"
 #include "fb2k/SdkServices.h"
+#include "simplaylist/fb2k/RowDecorators.h"
 #import "TestHarness.h"
 
 #include <condition_variable>
@@ -137,12 +138,21 @@ jl_context_action command(const char *title, uint32_t id, bool enabled = true) {
     action.enabled = enabled;
     return action;
 }
-void choose(NSMenuItem *item) {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
-    [item.target performSelector:item.action withObject:item];
-#pragma clang diagnostic pop
+// What the providers offer, after a separator as in the track menu. An item's representedObject runs it.
+BOOL append(DecorationCoordinator *coordinator, NSMenu *menu, metadb_handle_list_cref tracks) {
+    const auto actions = coordinator.decorators->actions(tracks);
+    if (actions.empty()) return NO;
+    [menu addItem:[NSMenuItem separatorItem]];
+    for (const DecoratorAction &each : actions) {
+        const DecoratorAction action = each;  // the block copies this, not the list's
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:@(action.title.c_str()) action:nil keyEquivalent:@""];
+        item.enabled = action.enabled;
+        item.representedObject = ^{ coordinator.decorators->run(action.provider, action.id); };
+        [menu addItem:item];
+    }
+    return YES;
 }
+void choose(NSMenuItem *item) { ((void (^)(void))item.representedObject)(); }
 
 bool waitFor(const std::function<bool()> &done, std::chrono::duration<double> limit = kLong) {
     const auto end = std::chrono::steady_clock::now() + limit;
@@ -337,8 +347,8 @@ int main() {
             Panel panel;
             panel.first->offers = panel.second->offers = {command("", 0), command("Off", 7, false)};
             NSMenu *menu = [[NSMenu alloc] init];
-            CHECK(![panel.coordinator appendContextActionsToMenu:menu forHandles:metadb_handle_list()], "nothing for no tracks");
-            CHECK([panel.coordinator appendContextActionsToMenu:menu forHandles:panel.tracks({0})], "added");
+            CHECK(!append(panel.coordinator, menu, metadb_handle_list()), "nothing for no tracks");
+            CHECK(append(panel.coordinator, menu, panel.tracks({0})), "added");
             CHECK(menu.numberOfItems == 3 && menu.itemArray[0].isSeparatorItem && [menu.itemArray[1].title isEqual:@"Off"] &&
                       !menu.itemArray[1].enabled, "after a separator, those with a title");
         }
@@ -347,10 +357,10 @@ int main() {
             Panel panel;
             panel.first->offers = {command("bad\xFF", 1), command("\xEF\xBB\xBF", 2), command("\xED\xA0\x80", 3), command("\xC5\x98", 4)};
             NSMenu *menu = [[NSMenu alloc] init];
-            CHECK([panel.coordinator appendContextActionsToMenu:menu forHandles:panel.tracks({0})] && menu.numberOfItems == 2 &&
+            CHECK(append(panel.coordinator, menu, panel.tracks({0})) && menu.numberOfItems == 2 &&
                       [menu.itemArray[1].title isEqual:@"\u0158"], "one that isn't UTF-8, or has nothing to read, is left out");
             panel.first->offers.pop_back();
-            CHECK(![panel.coordinator appendContextActionsToMenu:menu forHandles:panel.tracks({0})] && menu.numberOfItems == 2,
+            CHECK(!append(panel.coordinator, menu, panel.tracks({0})) && menu.numberOfItems == 2,
                   "with none left there is no separator");
         }
         {
@@ -361,7 +371,7 @@ int main() {
             panel.second->offers = {command("Two", 4000000000u), command("Three", 3)};
             const auto open = [&](std::vector<size_t> places) {
                 NSMenu *menu = [[NSMenu alloc] init];
-                [panel.coordinator appendContextActionsToMenu:menu forHandles:panel.tracks(places)];
+                append(panel.coordinator, menu, panel.tracks(places));
                 return menu;
             };
             NSMenu *menu = open({0, 2});

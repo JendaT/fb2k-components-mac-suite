@@ -59,7 +59,7 @@ typedef NS_ENUM(NSInteger, ColumnSortResult) {
                          hop:(nullable void (^)(dispatch_block_t block))hop
                          log:(nullable void (^)(NSString *line))log NS_DESIGNATED_INITIALIZER;
 // What the methods below call, for what needs no Mac type.
-- (const simplaylist::PanelCommands &)core;
+- (simplaylist::PanelCommands &)core;
 // With no target: the active playlist's commands.
 - (instancetype)initWithHost:(std::shared_ptr<simplaylist::PlaylistEditHost>)host
                     playlist:(std::optional<simplaylist::PlaylistRef> (^)(void))playlist

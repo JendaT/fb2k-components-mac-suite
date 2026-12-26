@@ -8116,10 +8116,20 @@ void routerEditItems(NSMenu *menu, std::vector<std::string> &items) {
     }
 }
 
+// An item of SimPlaylist's own in a track menu: this command, or one of a range of ids.
+bool isTrackCommand(NSMenuItem *item, simplaylist::TrackCommand command) {
+    return [SimPlaylistTrackMenu idOf:item] == (int)command;
+}
+bool isTrackItemIn(NSMenuItem *item, int first, int end) {
+    const int made = [SimPlaylistTrackMenu idOf:item];
+    return made >= first && made < end;
+}
+bool isGoToTag(NSMenuItem *item) { return isTrackItemIn(item, simplaylist::kGoToTagId, simplaylist::kTrackMenuIdEnd); }
+
 // Whether a panel's track menu has SimPlaylist's own Remove.
 bool trackMenuHasRemove(NSMenu *menu) {
     for (NSMenuItem *item in menu.itemArray) {
-        if (item.action == @selector(removeSelectedTracksClicked:)) return true;
+        if (isTrackCommand(item, simplaylist::TrackCommand::Remove)) return true;
     }
     return false;
 }
@@ -8129,9 +8139,9 @@ bool trackMenuHasRemove(NSMenu *menu) {
 std::vector<std::string> trackMenuHostItems(NSMenu *menu) {
     std::vector<std::string> titles;
     for (NSMenuItem *item in menu.itemArray) {
-        const SEL action = item.action;
-        if (item.separatorItem || action == @selector(showInBrowserClicked:) || action == @selector(reloadInfoClicked:) ||
-            action == @selector(removeSelectedTracksClicked:) || action == @selector(focusPlayingNowClicked:) ||
+        if (item.separatorItem || isTrackCommand(item, simplaylist::TrackCommand::ShowInBrowser) ||
+            isTrackCommand(item, simplaylist::TrackCommand::ReloadInfo) || isTrackCommand(item, simplaylist::TrackCommand::Remove) ||
+            isTrackCommand(item, simplaylist::TrackCommand::FocusPlayingNow) ||
             (item.submenu && [@[@"Sort", @"Sort Selection", @"Display Style"] containsObject:item.title])) {
             continue;
         }
@@ -8441,9 +8451,9 @@ void routerNoLinksIn(RouterRunPtr run, SimPlaylistController *plain, SimPlaylist
             [view links_mouseGone];
         }
         for (NSMenuItem *item in [panel probeTrackMenuAt:kRouterShowFirst].itemArray) {
-            if (item.action == @selector(goToAlbumClicked:) || item.action == @selector(goToArtistClicked:)) items++;
+            if (isTrackCommand(item, simplaylist::TrackCommand::GoToAlbum) || isTrackCommand(item, simplaylist::TrackCommand::GoToArtist)) items++;
             for (NSMenuItem *tag in item.submenu.itemArray) {  // Go to's year, BPM and genres (S48)
-                if (tag.action == @selector(goToTagClicked:)) items++;
+                if (isGoToTag(tag)) items++;
             }
         }
     }
@@ -25498,7 +25508,7 @@ std::vector<std::string> flowGoToDue(const metadb_handle_ptr &track) {
 std::vector<std::string> flowGoToTitles(NSMenuItem *item) {
     std::vector<std::string> titles;
     for (NSMenuItem *tag in item.submenu.itemArray) {
-        const bool goes = tag.action == @selector(goToTagClicked:) && tag.target && tag.enabled;
+        const bool goes = isGoToTag(tag) && tag.target && tag.enabled;
         titles.push_back(tag.isSeparatorItem ? kFlowGoToGap : goes ? tag.title.UTF8String ?: "" : "");
     }
     return titles;
@@ -25512,7 +25522,7 @@ std::pair<NSMenuItem *, NSMenuItem *> flowLinkItems(NSMenu *menu, const metadb_h
     const NSUInteger after = due.empty() ? 2 : 3;
     if (items.count <= after) return {nil, nil};
     if (!due.empty() && (![items[2].title isEqualToString:@"Go to"] || flowGoToTitles(items[2]) != due)) return {nil, nil};
-    if (items[0].action != @selector(goToAlbumClicked:) || items[1].action != @selector(goToArtistClicked:) ||
+    if (!isTrackCommand(items[0], simplaylist::TrackCommand::GoToAlbum) || !isTrackCommand(items[1], simplaylist::TrackCommand::GoToArtist) ||
         !items[after].isSeparatorItem || ![items[0].title hasPrefix:@"Go to Album \""] || ![items[1].title hasPrefix:@"Go to Artist \""]) {
         return {nil, nil};
     }
@@ -26900,8 +26910,10 @@ void streamSourceRadio(FlowRunPtr run) {
 
 NSMenuItem *streamSourceItem(NSMenu *menu, SourceRelations::Relation relation) {
     for (NSMenuItem *item in menu.itemArray) {
-        if (item.action != @selector(goToSourceClicked:)) continue;
-        if (((SimPlaylistSourceItem *)item.representedObject).relation == relation) return item;
+        if (!isTrackItemIn(item, simplaylist::kSourceItemId, simplaylist::kGoToTagId)) continue;
+        const bool album = [item.title hasPrefix:@"Go to Album \""], artist = [item.title hasPrefix:@"Go to Artist \""];
+        const auto is = album ? SourceRelations::Relation::Album : artist ? SourceRelations::Relation::Artist : SourceRelations::Relation::Radio;
+        if (is == relation) return item;
     }
     return nil;
 }
@@ -26911,7 +26923,7 @@ int streamSourcePairs(NSMenu *menu) {
     int pairs = 0;
     NSArray<NSMenuItem *> *items = menu.itemArray;
     for (NSUInteger i = 0; i < items.count; i++) {
-        if (items[i].action != @selector(goToAlbumClicked:) && items[i].action != @selector(goToArtistClicked:)) continue;
+        if (!isTrackCommand(items[i], simplaylist::TrackCommand::GoToAlbum) && !isTrackCommand(items[i], simplaylist::TrackCommand::GoToArtist)) continue;
         NSString *want = [items[i].title stringByAppendingFormat:@" on %s", fake::name(0)];
         if (i + 1 >= items.count || ![items[i + 1].title isEqualToString:want]) return -1;
         pairs++;

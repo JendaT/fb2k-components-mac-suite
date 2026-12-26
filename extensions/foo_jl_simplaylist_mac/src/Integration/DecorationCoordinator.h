@@ -22,6 +22,10 @@
 #include "simplaylist/PanelDecorations.h"
 #include "../Core/CoreNames.h"
 
+JL_COMPONENT_BEGIN(simplaylist)
+class RowDecorators;
+JL_COMPONENT_END
+
 NS_ASSUME_NONNULL_BEGIN
 
 @interface DecorationCoordinator : NSObject
@@ -39,11 +43,8 @@ NS_ASSUME_NONNULL_BEGIN
 // foobar2000 reported metadata changes for these handles.
 - (void)handleMetadbChanged:(metadb_handle_list_cref)changed;
 
-// Appends provider context actions for the selection to the menu (after a
-// separator). Returns YES if anything was added. The selection is retained
-// until an action is invoked or the next menu is built.
-- (BOOL)appendContextActionsToMenu:(NSMenu *)menu
-                        forHandles:(metadb_handle_list_cref)handles;
+// For what the providers offer in the track menu (PanelTrackMenu.h).
+@property (nonatomic, readonly) simplaylist::RowDecorators *decorators;
 
 // Unregister provider callbacks. Called from the owner's -detach, the first call in its panel's dealloc.
 - (void)shutdown;

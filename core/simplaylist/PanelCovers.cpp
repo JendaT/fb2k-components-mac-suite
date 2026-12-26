@@ -91,7 +91,7 @@ void PanelCovers::prepare(IndexRange groups, IndexRange visible, const SharedLis
     if (groups.end > groups.begin && !(playlist = m_host.view.playlist())) return;
 
     SPL_BEGIN(art_plan);
-    std::vector<CoverSource::Want> inView, near;
+    std::vector<CoverSource::Want> inView, nearby;
     std::unordered_set<std::string> names;
     const auto ask = [&](size_t group, std::vector<CoverSource::Want> &list, bool isInView) {
         if (!playlist || group >= starts.size()) return;
@@ -109,13 +109,13 @@ void PanelCovers::prepare(IndexRange groups, IndexRange visible, const SharedLis
 
     for (size_t g = visible.begin; g < visible.end; g++) ask(g, inView, true);
     // Below first, as that's the way a list is read. Then above, nearest first.
-    for (size_t g = visible.end; g < groups.end; g++) ask(g, near, false);
-    for (size_t g = visible.begin; g > groups.begin; g--) ask(g - 1, near, false);
+    for (size_t g = visible.end; g < groups.end; g++) ask(g, nearby, false);
+    for (size_t g = visible.begin; g > groups.begin; g--) ask(g - 1, nearby, false);
 
     [[maybe_unused]] const auto inViewCount = static_cast<int32_t>(inView.size());
-    [[maybe_unused]] const auto nearCount = static_cast<int32_t>(near.size());
+    [[maybe_unused]] const auto nearCount = static_cast<int32_t>(nearby.size());
     if (m_panel == 0) m_panel = source.newPanel();
-    source.setWanted(m_panel, std::move(inView), std::move(near));
+    source.setWanted(m_panel, std::move(inView), std::move(nearby));
     m_plan = std::move(inputs);
     m_visibleNames = std::move(names);
     m_stale = false;

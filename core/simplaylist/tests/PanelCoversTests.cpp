@@ -120,11 +120,11 @@ struct Box {
     }
 };
 
-std::string asks(std::initializer_list<size_t> inView, std::initializer_list<size_t> near = {}, int pixels = 64) {
+std::string asks(std::initializer_list<size_t> inView, std::initializer_list<size_t> nearby = {}, int pixels = 64) {
     std::string line = "ask 7:";
     for (size_t i : inView) line += " " + key(i, pixels);
-    if (near.size()) line += " then";
-    for (size_t i : near) line += " " + key(i, pixels);
+    if (nearby.size()) line += " then";
+    for (size_t i : nearby) line += " " + key(i, pixels);
     return line;
 }
 

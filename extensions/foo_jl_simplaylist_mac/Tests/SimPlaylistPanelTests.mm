@@ -27,7 +27,7 @@
 // TEST_DEPS: ../../core/simplaylist/fb2k/BrowsingVerbs.cpp ../../core/simplaylist/fb2k/ColumnProviders.cpp ../../core/simplaylist/fb2k/ColumnTexts.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/ConfigAnchorStore.cpp ../../core/simplaylist/fb2k/ConfigStore.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/FindIndex.cpp ../../core/simplaylist/fb2k/LayoutDetection.cpp
-// TEST_DEPS: ../../core/simplaylist/fb2k/PanelCallbacks.cpp ../../core/simplaylist/fb2k/PanelSelection.cpp ../../core/simplaylist/fb2k/ProfileLayouts.cpp
+// TEST_DEPS: ../../core/simplaylist/fb2k/PanelCallbacks.cpp ../../core/simplaylist/fb2k/PanelSelection.cpp ../../core/simplaylist/fb2k/PanelTrackMenu.cpp ../../core/simplaylist/fb2k/RowDecorators.cpp ../../core/simplaylist/fb2k/TrackLinks.cpp ../../core/simplaylist/fb2k/ProfileLayouts.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/RowSources.cpp ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkKindsHost.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/TagRead.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/TagWriter.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp
@@ -39,6 +39,7 @@
 #import "../src/Core/ColumnDefinition.h"
 #include "../src/Integration/PlaylistKindsService.h"
 #include "simplaylist/PlaylistChangeFlush.h"
+#include "simplaylist/fb2k/TrackLinks.h"
 #import "../src/UI/SimPlaylistController+Binding.h"
 #import "../src/UI/SimPlaylistController+Find.h"
 #import "../src/UI/SimPlaylistController+Links.h"
@@ -674,7 +675,7 @@ static void testLinks() {
     addPlaylist("A", 6);
     Panel p;
     g_beeps = 0;
-    [p.controller goTo:BrowserLinks::LinkKind::Artist value:@"" fromTrack:state().playlists[0].items[1]];
+    [p.controller navigate:simplaylist::wayTo(BrowserLinks::LinkKind::Artist, "", state().playlists[0].items[1])];
     CHECK_EQ(g_beeps, 1, "no search: a beep");
     browsingOn();
     CHECK(simplaylist::ensureRole(PanelRole::Browser, simplaylist::RoleEnsure::UserAsked).has_value(), "a Browser");
@@ -688,17 +689,17 @@ static void testLinks() {
     simplaylist::registerSearchFieldOwner(there);
     CHECK([p.view().delegate playlistViewLinksLive:p.view()], "links with one");
     g_log.clear();
-    [p.controller goTo:BrowserLinks::LinkKind::Artist value:@"" fromTrack:state().playlists[0].items[1]];
+    [p.controller navigate:simplaylist::wayTo(BrowserLinks::LinkKind::Artist, "", state().playlists[0].items[1])];
     EXPECT("any search in a window", {"there goes to A key A from /music/A/1"});
     [p.window.contentView addSubview:here];
     simplaylist::registerSearchFieldOwner(here);
-    [p.controller goTo:BrowserLinks::LinkKind::Artist value:@"" fromTrack:state().playlists[0].items[1]];
+    [p.controller navigate:simplaylist::wayTo(BrowserLinks::LinkKind::Artist, "", state().playlists[0].items[1])];
     EXPECT("the one in its window first", {"here goes to A key A from /music/A/1"});
     there.back = YES;
-    [p.controller goTo:BrowserLinks::LinkKind::Artist value:@"" fromTrack:state().playlists[0].items[1]];
+    [p.controller navigate:simplaylist::wayTo(BrowserLinks::LinkKind::Artist, "", state().playlists[0].items[1])];
     EXPECT("which another's Show doesn't change", {"here goes to A key A from /music/A/1"});
     g_beeps = 0;
-    [p.controller goTo:BrowserLinks::LinkKind::Artist value:@"" fromTrack:metadb_handle_ptr()];
+    [p.controller navigate:simplaylist::wayTo(BrowserLinks::LinkKind::Artist, "", metadb_handle_ptr())];
     CHECK_EQ(g_beeps, 1, "no track: a beep");
     EXPECT("and nothing goes", {});
     jl::simplaylist::search::TrackSource source;

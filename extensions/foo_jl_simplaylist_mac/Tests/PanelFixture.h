@@ -180,6 +180,7 @@ struct Asks final : DecorationAsks {
     panel_fixture::g_decorationsChanged = [handler copy];
     return [[self alloc] init];
 }
+- (simplaylist::RowDecorators *)decorators { return nullptr; }
 - (DecorationStore *)store {
     static DecorationStore *store = [[DecorationStore alloc] init];
     return store;
@@ -190,10 +191,6 @@ struct Asks final : DecorationAsks {
 }
 - (void)handleMetadbChanged:(metadb_handle_list_cref)changed {
     panel_fixture::note("decorations: changed" + fake_host::pathsOf(changed));
-}
-- (BOOL)appendContextActionsToMenu:(NSMenu *)menu forHandles:(metadb_handle_list_cref)handles {
-    [menu addItemWithTitle:@"Decorator's" action:nil keyEquivalent:@""];
-    return YES;
 }
 - (void)shutdown { panel_fixture::note("decorations: shutdown"); }
 @end

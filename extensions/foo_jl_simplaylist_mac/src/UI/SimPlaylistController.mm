@@ -161,7 +161,7 @@
             }];
         // Nothing calls the panel side before this: the session's constructor only keeps it.
         _panel.bind(self, _session.get(), _host.get(), _commands, _knobWatcher, &_settings);
-        _contextMenu = [[SimPlaylistContextMenu alloc] initWithHost:self commands:_commands];
+        _contextMenu = [[SimPlaylistContextMenu alloc] initWithHost:self commands:_commands session:_session.get()];
         _styleMenu = [[SimPlaylistStyleMenu alloc] initWithHost:self];
     }
     return self;
@@ -690,6 +690,7 @@
     // plan and the decorator providers' callbacks go (-[SimPlaylistRowProvider detach]).
     [_rows detach];
     [_knobWatcher stopKnobWatch];
+    [_contextMenu detach];
     [self cancelGroupDetection];
     // Remove notification observers, the knob watcher's live scroll ones with this controller's
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
@@ -1277,47 +1278,12 @@
     });
 }
 
-// The menu's Go to items (K6): SimPlaylistController+Links.h's.
-- (nullable NSString *)contextMenuGoToTitleOfKind:(BrowserLinks::LinkKind)kind forTrack:(const metadb_handle_ptr &)track {
-    return [self goToTitleOfKind:kind forTrack:track];
+- (BOOL)contextMenuLinksLive {
+    return [self linksLive];
 }
 
-- (NSArray<SimPlaylistGoToTag *> *)contextMenuGoToTagsForTrack:(const metadb_handle_ptr &)track {
-    return [self goToTagsForTrack:track];
-}
-
-- (NSArray<SimPlaylistSourceItem *> *)contextMenuSourceItemsForTrack:(const metadb_handle_ptr &)track {
-    return [self sourceItemsForTrack:track];
-}
-
-- (void)contextMenuGoToSource:(SimPlaylistSourceItem *)item fromTrack:(const metadb_handle_ptr &)track {
-    [self goToSource:item fromTrack:track];
-}
-
-- (void)contextMenuGoTo:(BrowserLinks::LinkKind)kind value:(NSString *)value fromTrack:(const metadb_handle_ptr &)track {
-    [self goTo:kind value:value fromTrack:track];
-}
-
-- (void)contextMenuCenterPlaylistIndex:(NSInteger)index inPlaylist:(t_size)playlist {
-    const std::optional<simplaylist::PlaylistRef> target = _host->refAt(playlist);
-    if (!target) return;
-    // A bound panel centres only its own playlist, on screen, and never makes another one active (p7-design 3.3): the
-    // menu offers it nothing else (-contextMenuMayFocusPlayingIn:).
-    if (!_session->followsActive()) {
-        if (target == _session->current()) _session->requestCenter(*target, (size_t)index);
-        return;
-    }
-    // Centred at once if it's on screen, otherwise once the target playlist has opened, ahead of its saved anchor.
-    // The index is the playing item's, which the menu has checked is in the list.
-    if (_session->requestCenter(*target, (size_t)index)) playlist_manager::get()->set_active_playlist(playlist);
-}
-
-// Focus Playing Now: in a panel that follows the active playlist, whichever playlist plays, as before; in a bound panel only
-// while it plays the playlist on screen.
-- (BOOL)contextMenuMayFocusPlayingIn:(t_size)playlist {
-    if (_session->followsActive()) return YES;
-    t_size own = SIZE_MAX;
-    return [self resolvePanelPlaylist:&own] && own == playlist;
+- (void)contextMenuNavigate:(const BrowserLinks::Navigation &)go {
+    [self navigate:go];
 }
 
 - (DecorationCoordinator *)contextMenuDecorationCoordinator {

@@ -332,7 +332,7 @@ ends, a centre, a negative offset showing the header, an anchor round trip, and 
   `SimPlaylistTagEdit.h` and `TagEditRules.h`, which a one-line file also compiles as plain C++),
   `SimPlaylistDropPayload.mm`, `SimPlaylistDragItem.mm`, `AlbumArtPlaceholder.mm`, `SimPlaylistHeaderBar.mm`,
   `SimPlaylistRoleBand.mm` (W7, the band), `SimPlaylistStyleMenu.mm` (Y13, with `DisplayStyleOptions.h`),
-  `SimPlaylistTrackMenu.mm` (W16, with `PlaylistCommands.h`), `SimPlaylistWelcomeSheet.mm` (Z5, the welcome sheet, with
+  `SimPlaylistTrackMenu.mm` (W16), `SimPlaylistWelcomeSheet.mm` (Z5, the welcome sheet, with
   `WelcomeSheetPolicy.h` as Objective-C++), `SimPlaylistPrefsCards.mm` (P9-3, the Preferences page's card helpers),
   `SimPlaylistPrefsPage.mm` (P9-4, the Preferences pages in cards), (since
   P9-S, S4) `SimPlaylistStatusPill.mm` and `SimPlaylistStatusPopover.mm` (with `StatusLineModel.h` as Objective-C++),

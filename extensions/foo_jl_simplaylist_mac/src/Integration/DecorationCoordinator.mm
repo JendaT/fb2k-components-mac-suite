@@ -91,39 +91,8 @@ public:
     _decorators->tagsChanged(changed);
 }
 
-#pragma mark - Context actions
-
-- (BOOL)appendContextActionsToMenu:(NSMenu *)menu forHandles:(metadb_handle_list_cref)handles {
-    const std::vector<DecoratorAction> actions = _decorators->actions(handles);
-    if (actions.empty()) return NO;
-    [menu addItem:[NSMenuItem separatorItem]];
-    for (const DecoratorAction &action : actions) {
-        NSMenuItem *item = [[NSMenuItem alloc]
-            initWithTitle:[NSString stringWithUTF8String:action.title.c_str()] ?: @""
-                   action:@selector(decorationActionInvoked:)
-            keyEquivalent:@""];
-        item.target = self;
-        item.enabled = action.enabled;  // Host menus disable auto-enablement
-        item.representedObject = @[@(action.provider), @(action.id), @(action.enabled)];
-        [menu addItem:item];
-    }
-    return YES;
-}
-
-// NSMenu auto-enablement path: honor the provider's enabled flag.
-- (BOOL)validateMenuItem:(NSMenuItem *)item {
-    if (item.action == @selector(decorationActionInvoked:)) {
-        NSArray *context = item.representedObject;
-        if (![context isKindOfClass:[NSArray class]]) return YES;
-        return context.count < 3 || [context[2] boolValue];
-    }
-    return YES;
-}
-
-- (void)decorationActionInvoked:(NSMenuItem *)item {
-    NSArray *context = item.representedObject;
-    if (![context isKindOfClass:[NSArray class]] || context.count != 3) return;
-    _decorators->run([context[0] unsignedLongValue], [context[1] unsignedIntValue]);
+- (simplaylist::RowDecorators *)decorators {
+    return _decorators.get();
 }
 
 @end
