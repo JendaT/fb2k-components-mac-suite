@@ -396,6 +396,145 @@ static void testMenus() {
     CHECK(g_menu != nil, "the style menu where there is no header");
 }
 
+@interface FakeSearch : NSView <SimPlaylistSearchFieldOwner>
+@property (nonatomic) std::string label;
+@property (nonatomic) BOOL back;
+@end
+@implementation FakeSearch
+- (NSView *)searchFieldOwnerView { return self; }
+- (void)focusField {}
+- (BOOL)canGoBackFromBrowser { return self.back; }
+- (void)navigateTo:(const BrowserLinks::Navigation &)go {
+    note(self.label + " goes to " + go.target.label + " key " + go.target.key + " from " + go.location + (go.fromBrowserPanel ? " in the Browser" : "") +
+         (go.provider.empty() ? "" : " of " + go.provider));
+}
+@end
+
+// The menu for these tracks, clicked on the first.
+static NSMenu *trackMenu(const Panel &p, NSRange tracks) {
+    g_menu = nil;
+    [p.view().delegate playlistView:p.view() contextMenuForIndices:[NSIndexSet indexSetWithIndexesInRange:tracks] clickedIndex:(NSInteger)tracks.location atPoint:NSMakePoint(5, 60)];
+    state().log.clear();
+    return g_menu;
+}
+// What "Sort by..." is answered with, and what it showed.
+static NSString *g_typed;
+static std::string g_prompt;
+static NSModalResponse answerPrompt(NSAlert *alert, SEL) {
+    NSTextField *field = (NSTextField *)alert.accessoryView;
+    g_prompt = std::string(alert.messageText.UTF8String) + " | " + alert.informativeText.UTF8String + " |";
+    for (NSButton *button in alert.buttons) g_prompt += std::string(" ") + button.title.UTF8String;
+    g_prompt += std::string(" | ") + field.stringValue.UTF8String;
+    if (!g_typed) return NSAlertSecondButtonReturn;
+    field.stringValue = g_typed;
+    return NSAlertFirstButtonReturn;
+}
+
+static void testMenuSort() {
+    method_setImplementation(class_getInstanceMethod([NSAlert class], @selector(runModal)), (IMP)answerPrompt);
+    addPlaylist("A", 4);
+    Panel p;
+    const auto sort = [&](NSUInteger tracks, NSString *title) {
+        NSMenu *menu = trackMenu(p, NSMakeRange(1, tracks));
+        choose(itemNamed(itemNamed(menu, tracks > 1 ? @"Sort Selection" : @"Sort").submenu, title));
+    };
+    sort(1, @"Sort by album");
+    EXPECT_HOST("a pattern",
+           {"undo point", "sort %album%"});
+    sort(2, @"Sort by disc and track number");
+    EXPECT_HOST("of the selection",
+           {"undo point", "sort $num(%discnumber%,3)$num(%tracknumber%,4) selection"});
+    sort(1, @"Randomize");
+    EXPECT_HOST("shuffled",
+           {"undo point", "sort (random)"});
+    sort(1, @"Reverse");
+    EXPECT_HOST("reversed",
+           {"undo point", "reorder 3 2 1 0"});
+    g_typed = nil;
+    sort(1, @"Sort by...");
+    EXPECT_HOST("the prompt cancelled", {});
+    g_log = {g_prompt};
+    EXPECT("what it asks",
+           {"Sort by | Title formatting pattern, for example %album artist% - %date% - %album% | Sort Cancel | %artist%"});
+    g_typed = @" \n\u00a0";
+    sort(1, @"Sort by...");
+    EXPECT_HOST("answered with nothing", {});
+    g_typed = @" %codec%\u00a0\n";
+    sort(2, @"Sort by...");
+    EXPECT_HOST("answered",
+           {"undo point", "sort %codec% selection"});
+    g_typed = nil;
+    sort(1, @"Sort by...");
+    CHECK(g_prompt.ends_with(" | %codec%"), "it is there the next time");
+}
+
+static void testMenuActions() {
+    addPlaylist("A", 4);
+    Panel p;
+    NSMenu *menu = trackMenu(p, NSMakeRange(1, 2));
+    choose(itemNamed(menu, @"Reload Info"));
+    EXPECT_HOST("the menu's tracks are read again",
+           {"reload info of /music/A/1 /music/A/2"});
+    menu = trackMenu(p, NSMakeRange(0, 1));
+    CHECK(itemNamed(menu, @"Reloading: 0 / 2") && !itemNamed(menu, @"Reloading: 0 / 2").enabled, "said while it goes on");
+    fake_host::reloads.at(0)->on_completion(0);
+    CHECK(itemNamed(trackMenu(p, NSMakeRange(0, 1)), @"Reloading: 0 / 2") != nil, "to the end of this turn");
+    settle(0.05);
+    CHECK(!itemNamed(trackMenu(p, NSMakeRange(0, 1)), @"Reloading: 0 / 2"), "then not");
+
+    browsingOn();
+    CHECK(simplaylist::ensureRole(PanelRole::Browser, simplaylist::RoleEnsure::UserAsked).has_value(), "a Browser");
+    Panel browser(@{@"jl_bind": @"role:browser"});
+    settle(0.05);
+    FakeSearch *search = [[FakeSearch alloc] initWithFrame:NSMakeRect(0, 0, 50, 20)];
+    [p.window.contentView addSubview:search];
+    simplaylist::registerSearchFieldOwner(search);
+    fake_host::tags["/music/A/1"] = {{"date", {"2001-05-06"}}, {"bpm", {"128.0"}}, {"genre", {"House", "Dub", "house"}}};
+    jl::simplaylist::search::TrackSource source;
+    source.provider = "{P}";
+    source.name = "Tide";
+    source.has = {SourceRelations::Relation::Album, SourceRelations::Relation::Radio};
+    g_sourceOfTrack = [&] { return source; };
+    menu = trackMenu(p, NSMakeRange(1, 1));
+    g_log = linesOf(menu);
+    g_log.resize(std::min<size_t>(g_log.size(), 14));
+    EXPECT("where it goes",
+           {"Go to Album \"A 0\"", "Go to Album \"A 0\" on Tide", "Go to Artist \"A\"", "Go to", "  Year 2001",
+            "  128 BPM", "  -", "  Genre \"House\"", "  Genre \"Dub\"", "Tide Track Radio", "-",
+            "Show in Browser <key>", "-", "Reload Info"});
+    for (NSString *title in @[@"Go to Album \"A 0\"", @"Go to Album \"A 0\" on Tide", @"Go to Artist \"A\"", @"Tide Track Radio"]) choose(itemNamed(menu, title));
+    NSMenu *tags = itemNamed(menu, @"Go to").submenu;
+    for (NSMenuItem *item in tags.itemArray) if (!item.separatorItem) choose(item);
+    EXPECT("each goes there",
+           {" goes to A 0 key A|A 0 from /music/A/1", " goes to A 0 key  from /music/A/1 of {P}",
+            " goes to A key A from /music/A/1", " goes to Radio: A track 1 key  from /music/A/1 of {P}",
+            " goes to 2001 key 2001 from /music/A/1", " goes to 128 BPM key 128 from /music/A/1",
+            " goes to House key house from /music/A/1", " goes to Dub key dub from /music/A/1"});
+    source.state = SearchSession::SourceState::SignedOut;
+    menu = trackMenu(p, NSMakeRange(1, 2));
+    g_log = linesOf(menu);
+    g_log.resize(std::min<size_t>(g_log.size(), 14));
+    EXPECT("a source signed out, for two",
+           {"Go to Album \"A 0\"", "Go to Artist \"A\"", "Go to", "  Year 2001", "  128 BPM", "  -",
+            "  Genre \"House\"", "  Genre \"Dub\"", "-", "Show in Browser <key>", "-", "Reload Info", "Remove", "-"});
+    CHECK(!itemNamed(trackMenu(p, NSMakeRange(1, 1)), @"Tide Track Radio").enabled, "its radio is off for one");
+    [p.view() selectAndFocusPlaylistIndex:1];
+    settle(0.05);
+    state().log.clear();
+    choose(itemNamed(menu, @"Show in Browser"));
+    EXPECT_HOST("the selection shown in the Browser",
+           {"undo point", "clear 1", "insert 1 at 0"});
+    fake_host::trackMenu = {{"Properties", 7, 0, {}}, {"", 0, 0, {}}, {"More", 0, 0, {{"Deeper", 8, 0, {}}}}};
+    menu = trackMenu(p, NSMakeRange(3, 1));
+    g_log = linesOf(menu);
+    g_log.erase(g_log.begin(), g_log.end() - std::min<ptrdiff_t>((ptrdiff_t)g_log.size(), 8));
+    EXPECT("the host's own commands",
+           {"Display Style", "-", "Properties", "-", "More", "  Deeper", "-", "Focus Playing Now (off)"});
+    choose(itemNamed(menu, @"Properties"));
+    EXPECT_HOST("which are the host's to run",
+           {"track menu command 7"});
+}
+
 // --- The tag field ---
 
 static SimPlaylistTagField *fieldOf(const Panel &p) {
@@ -530,20 +669,6 @@ static void testFind() {
 }
 
 // --- Links ---
-
-@interface FakeSearch : NSView <SimPlaylistSearchFieldOwner>
-@property (nonatomic) std::string label;
-@property (nonatomic) BOOL back;
-@end
-@implementation FakeSearch
-- (NSView *)searchFieldOwnerView { return self; }
-- (void)focusField {}
-- (BOOL)canGoBackFromBrowser { return self.back; }
-- (void)navigateTo:(const BrowserLinks::Navigation &)go {
-    note(self.label + " goes to " + go.target.label + " key " + go.target.key + " from " + go.location + (go.fromBrowserPanel ? " in the Browser" : "") +
-         (go.provider.empty() ? "" : " of " + go.provider));
-}
-@end
 
 static void testLinks() {
     addPlaylist("A", 6);
@@ -774,6 +899,8 @@ int main(int argc, char **argv) {
                      {"holder", testHolder},
                      {"role", testRole},
                      {"menus", testMenus},
+                     {"menu sort", testMenuSort},
+                     {"menu actions", testMenuActions},
                      {"tag field", testTagField},
                      {"find", testFind},
                      {"links", testLinks},

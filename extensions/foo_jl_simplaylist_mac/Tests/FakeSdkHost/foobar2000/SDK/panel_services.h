@@ -204,6 +204,9 @@ struct file_info_filter : std::enable_shared_from_this<file_info_filter> {
         return std::shared_ptr<file_info_filter>(made);
     }
 };
+namespace fake_host {
+inline std::vector<completion_notify::ptr> reloads;  // those asked for, which a test ends
+}
 struct metadb_io {
     enum t_load_info_type { load_info_default, load_info_force };
     enum t_update_info_state { update_info_success, update_info_aborted, update_info_errors };
@@ -211,8 +214,9 @@ struct metadb_io {
 struct metadb_io_v2 : metadb_io {
     enum { op_flag_background = 1, op_flag_delay_ui = 2 };
     static FakeServicePtr<metadb_io_v2> get() { return std::make_shared<metadb_io_v2>(); }
-    void load_info_async(metadb_handle_list_cref tracks, t_load_info_type, void *, uint32_t, completion_notify::ptr) {
+    void load_info_async(metadb_handle_list_cref tracks, t_load_info_type, void *, uint32_t, completion_notify::ptr notify) {
         fake_host::logged("reload info of" + fake_host::pathsOf(tracks));
+        fake_host::reloads.push_back(notify);
     }
     void update_info_async(metadb_handle_list_cref tracks, file_info_filter::ptr filter, void *, uint32_t, completion_notify::ptr notify) {
         fake_host::logged("write tags of" + fake_host::pathsOf(tracks));
