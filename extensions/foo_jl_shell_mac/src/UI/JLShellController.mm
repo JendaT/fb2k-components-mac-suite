@@ -257,6 +257,11 @@ static void JLShellShowPreferences(void) {
 
 #pragma mark - Controller
 
+/// What Playback Controls answers to from 0.3.0 on.
+@protocol JLShellCustomizableControls
+- (void)playbackControlsCustomize:(nullable id)sender;
+@end
+
 @interface JLShellController () <JLShellRootViewDelegate, JLShellMenuProvider>
 @end
 
@@ -1331,6 +1336,13 @@ static NSSize JLShellNotchSize(const jl::shell::Notch& notch) {
 
 #pragma mark - JLShellMenuProvider
 
+/// The playback controls in a band or a footer, if they can be customized.
+- (nullable NSViewController<JLShellCustomizableControls>*)customizableControls {
+    NSViewController* controls = _footerBand.hostedControls;
+    for (JLShellBandViewController* band in _bands) controls = controls ?: band.hostedControls;
+    return [controls respondsToSelector:@selector(playbackControlsCustomize:)] ? (NSViewController<JLShellCustomizableControls>*)controls : nil;
+}
+
 - (jl::shell::ShellMenuState)menuState {
     jl::shell::ShellMenuState state;
     state.hasPane = _column.hasPane;
@@ -1341,6 +1353,7 @@ static NSSize JLShellNotchSize(const jl::shell::Notch& notch) {
     };
     state.sidebar = drawer([self sideOfItem:_sidebarItem], _plan.sidebarShown);
     state.inspector = drawer([self sideOfItem:_inspectorItem], _plan.inspectorShown);
+    state.customizeControls = [self customizableControls] != nil;
     return state;
 }
 
@@ -1372,6 +1385,8 @@ static NSSize JLShellNotchSize(const jl::shell::Notch& notch) {
 - (void)runCommand:(jl::shell::ShellCommand)command {
     if (command == jl::shell::ShellCommand::Preferences) {
         JLShellShowPreferences();
+    } else if (command == jl::shell::ShellCommand::CustomizeControls) {
+        [[self customizableControls] playbackControlsCustomize:nil];
     } else if (const auto mode = jl::shell::paneModeOf(command)) {
         // Every open shell applies it, and this one opens its pane.
         jl::shell::choosePaneMode(jl::shell::config(), jl::shell::shellLog(), *mode);

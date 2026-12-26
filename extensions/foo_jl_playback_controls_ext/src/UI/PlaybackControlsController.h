@@ -17,6 +17,9 @@ NS_ASSUME_NONNULL_BEGIN
 // The dictionary that foobar2000's layout or JL Shell hands over at instantiate
 - (instancetype)initWithParameters:(nullable NSDictionary<NSString*, NSString*>*)params;
 
+// "Customize Controls...". JL Shell's menu calls it by this name: the panel has no menu in the shell's bar.
+- (void)playbackControlsCustomize:(nullable id)sender;
+
 @end
 
 NS_ASSUME_NONNULL_END

@@ -26,6 +26,12 @@ using namespace jl::shell;
 @property (nonatomic, copy) NSString* text;  // "name@slot"
 @end
 
+@interface ShellTestControls : NSViewController
+@end
+@implementation ShellTestControls
+- (void)playbackControlsCustomize:(id)sender { ++shelltest::host().customized; }
+@end
+
 static NSHashTable<ShellTestElementView*>* elementsInWindow() {
     static NSHashTable* const table = [NSHashTable weakObjectsHashTable];
     return table;
@@ -160,7 +166,8 @@ NSViewController* JLShellInstantiateElement(NSString* name, NSDictionary<NSStrin
     }
     ShellTestElementView* view = [[ShellTestElementView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
     view.text = [NSString stringWithFormat:@"%@@%@", name, params[@"jl_slot"]];
-    NSViewController* controller = [[NSViewController alloc] initWithNibName:nil bundle:nil];
+    const bool customizes = shelltest::host().controlsCustomize && [name isEqualToString:@"playback_controls"];
+    NSViewController* controller = [[(customizes ? ShellTestControls.class : NSViewController.class) alloc] initWithNibName:nil bundle:nil];
     controller.view = view;
     return controller;
 }

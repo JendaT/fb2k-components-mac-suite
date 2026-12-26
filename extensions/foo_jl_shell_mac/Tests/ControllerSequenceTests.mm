@@ -263,6 +263,26 @@ TEST(widthsOfNewSides) {
     compare("new_sides");
 }
 
+TEST(theControlsAreCustomizedFromTheMenu) {
+    for (const bool can : {false, true}) {
+        shelltest::reset();
+        host().controlsCustomize = can;
+        waveTop("bar");
+        Shell shell;
+        const auto entry = [&] { return [[(id<JLShellMenuProvider>)shell.controller shellMenu] indexOfItemWithTitle:@"Customize Playback Controls\u2026"] >= 0; };
+        int times = 0;
+        for (const char* place : {"bar", "sidebar", "middle", "bar"}) {
+            shell.change(place, [&] { set(keys::kControlsPlace, place); });
+            CHECK_EQ(entry(), can);
+            shell.choose(@"Customize");
+            CHECK_EQ(host().customized, can ? ++times : 0);
+        }
+        // Beside the waveform.
+        shell.change("bar at the bottom", [] { set(keys::kLayoutPreset, "bar_bottom"); });
+        CHECK_EQ(entry(), can);
+    }
+}
+
 TEST(startedInANarrowWindow) {
     shelltest::reset();
     waveTop("inspector");

@@ -182,6 +182,7 @@ API_AVAILABLE(macos(26.0))
     jl::shell::BandModel _model;
     NSView* _surfaceView;
     JLShellBandContentView* _contentView;
+    __weak JLShellSlotViewController* _controls;
     NSArray<NSLayoutConstraint*>* _placement;
     NSLayoutConstraint* _heightConstraint;  // a band's (not a footer's) height
     NSArray<NSLayoutConstraint*>* _stripAccessoryConstraints;
@@ -314,7 +315,7 @@ static jl::shell::Notch JLShellBandNotch(NSSize size) {
     }
 }
 
-- (nullable NSView*)addSlotForElement:(const std::string&)element toContent:(NSView*)content {
+- (nullable JLShellSlotViewController*)addSlotForElement:(const std::string&)element toContent:(NSView*)content {
     if (element.empty()) return nil;
     JLShellSlotViewController* slot =
         [[JLShellSlotViewController alloc] initWithElementName:jl::ns(element) slot:@(jl::shell::slotFor(_model.edge))];
@@ -322,7 +323,11 @@ static jl::shell::Notch JLShellBandNotch(NSSize size) {
     NSView* view = slot.view;
     view.autoresizingMask = NSViewNotSizable;  // placed by frame in -layout
     [content addSubview:view];
-    return view;
+    return slot;
+}
+
+- (NSViewController*)hostedControls {
+    return _controls.hostedController;
 }
 
 - (void)viewDidLoad {
@@ -343,8 +348,9 @@ static jl::shell::Notch JLShellBandNotch(NSSize size) {
     content.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [band addSubview:content];  // subview 1, above the surface
 
-    content.controlsSlot = [self addSlotForElement:_model.controls toContent:content];
-    content.seekbarSlot = [self addSlotForElement:_model.seekbar toContent:content];
+    _controls = [self addSlotForElement:_model.controls toContent:content];
+    content.controlsSlot = _controls.view;
+    content.seekbarSlot = [self addSlotForElement:_model.seekbar toContent:content].view;
     content.seekbarSlot.hidden = _idleWaveform;
     content.idleWaveform = _idleWaveform;
 

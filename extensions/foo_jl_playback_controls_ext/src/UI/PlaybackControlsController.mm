@@ -63,13 +63,15 @@ namespace controls = jl::playback_controls;
 
 - (void)chooseMenuCommand:(int)command {
     switch (command) {
-        case controls::MenuCustomize:
-            if (_display.view) [PlaybackControlsCustomizePanel customize:_display.view model:*_model];
-            break;
+        case controls::MenuCustomize: [self playbackControlsCustomize:nil]; break;
         case controls::MenuSaveAsNew: [self saveAsNew]; break;
         case controls::MenuSeparate: PlaybackControlsOfferLine(*controls::services().prompts, _model->separateLine()); break;
         case controls::MenuSettings: ui_control::get()->show_preferences(kPlaybackControlsPreferencesPage); break;
     }
+}
+
+- (void)playbackControlsCustomize:(id)sender {
+    if (_display.view) [PlaybackControlsCustomizePanel customize:_display.view model:*_model];
 }
 
 - (void)saveAsNew {
