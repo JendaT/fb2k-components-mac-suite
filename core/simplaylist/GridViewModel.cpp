@@ -344,9 +344,11 @@ bool GridViewModel::key(GridHost &host, const KeyInput &input) {
     const int64_t group = grid.groupOf(to.index);
     const bool shift = (input.modifiers & ModShift) != 0;
     host.changeSelection([&](SelectionModel &selection) {
-        const int64_t anchor = shift ? selection.anchorForExtend() : -1;
+        // Only a move to a tile asks for the anchor here: asking makes the focus the anchor if an edit took it.
+        const bool toggles = *move == GridMove::Open || *move == GridMove::Close;
+        const int64_t anchor = shift && to.onTile && !toggles ? selection.anchorForExtend() : -1;
         // An estimated tile takes the focus alone, as a click selects nothing there.
-        if (*move == GridMove::Open || *move == GridMove::Close || (to.onTile && !grid.isDetected(group))) {
+        if (toggles || (to.onTile && !grid.isDetected(group))) {
             selection.focus = to.index;
         } else if (!to.onTile) {
             selection.select(to.index, shift);

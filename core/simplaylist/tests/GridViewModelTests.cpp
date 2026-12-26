@@ -580,6 +580,22 @@ void testKeys() {
     v.selected.focus = 5;
     key(Key::Right, jl::ModShift);
     CHECK(v.chosen() == "5-15", "from the focus once an edit took the anchor");
+    // Opening and closing with Shift extend nothing: the anchor an edit took is still to be found at the focus they leave.
+    const auto extendedAfter = [&](Key k, unsigned modifiers, bool open) {
+        v.model.otherPlaylist();
+        v.resizeDocument();
+        if (open) v.model.toggle(v, 1);
+        v.selected.setAnchor(150);
+        v.selected.keepAnchorIfTrackIsAt([](int64_t) { return PressedTrackPtr(); });
+        v.selected.focus = 8;
+        CHECK(key(k, modifiers | jl::ModShift) && v.selected.focus == 5, "goes to the album's first track");
+        CHECK_EQ(v.model.openStart(), open ? -1 : 5, "closed or opened");
+        v.selected.select(30, true);
+        return v.chosen();
+    };
+    CHECK(extendedAfter(Key::Escape, 0, true) == "5-31", "Shift+Escape leaves the anchor to the next extend");
+    CHECK(extendedAfter(Key::Up, jl::ModPrimary, true) == "5-31", "the closing key too");
+    CHECK(extendedAfter(Key::Down, jl::ModPrimary, false) == "5-31", "and the opening one");
     v.selected.clickGroup({0, 5}, false, false);
     key(Key::Home);
     const int told = v.told;
