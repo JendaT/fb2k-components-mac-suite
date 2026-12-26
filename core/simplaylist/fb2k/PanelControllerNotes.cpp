@@ -264,10 +264,11 @@ void PanelController::dragCorner(Point at) {
     if (const auto look = m_noteHold.drag(papers(), at, lineOf(stickyNoteFont(m_styled.displaySize)))) showLook(*m_notePress, *look);
 }
 
-void PanelController::releaseNote(Point at, int clicks) {
+void PanelController::releaseNote(const PanelPointer &p) {
     const uint64_t note = *std::exchange(m_notePress, std::nullopt);   // before the editor, which may run the event loop
+    showCornerCursor(m_view->isAt(p.at) ? std::optional(p.at) : std::nullopt);   // the corner may have stopped short of the mouse
     if (!showsNotes()) return;
-    const NotePress::Outcome outcome = m_noteHold.end(papers(), at, clicks);
+    const NotePress::Outcome outcome = m_noteHold.end(papers(), m_list->toDocument(p.at), p.clicks);
     if (outcome.look) changeLook(note, *outcome.look);
     else if (outcome.edits) editNote(note);
 }

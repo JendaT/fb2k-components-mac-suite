@@ -392,7 +392,7 @@ private:
     const ShownNote *noteOverTrackAt(Point inDocument) const;
     void showLook(uint64_t id, const NoteLook &look);
     void dragCorner(Point at);
-    void releaseNote(Point at, int clicks);
+    void releaseNote(const PanelPointer &p);
     void changeLook(uint64_t id, const NoteLook &look);
     std::optional<Cursor> cornerCursor(Point at) const;
     bool showCornerCursor(std::optional<Point> at);   // true: the pointer is on a corner

@@ -4247,8 +4247,34 @@ TEST(a_sticky_notes_corner_has_its_cursor) {
     drag(rig, window, corner, *window.pointer);
     CHECK_EQ(lookIn(rig, id), "310x2");
     CHECK(window.cursor == Cursor::ResizeBottomRight);
-    window.input->hovered(PanelPart::List, std::nullopt);
+    // The corner stops at the least width, the mouse goes on.
+    const Rect wide = panel.paperOf(id);
+    window.pointer = Point{wide.x + 20, wide.bottom() - 4};
+    drag(rig, window, {wide.right() - 4, wide.bottom() - 4}, *window.pointer);
+    CHECK_EQ(lookIn(rig, id), "80x2");
     CHECK(window.cursor == Cursor::Arrow);
+}
+
+TEST(a_note_let_go_of_in_grid_keeps_its_size) {
+    reset();
+    addAlbums("A", 9);
+    Rig rig;
+    const uint64_t id = addSticky(rig, 2, "n", false);
+    FakeWindow &window = rig.open();
+    const PanelAccess panel(*window.input);
+    const Rect paper = panel.paperOf(id);
+    const Point corner{paper.right() - 4, paper.bottom() - 4}, to{corner.x - 50, corner.y};
+    window.input->pressed(PanelPart::List, pointer(corner));
+    window.input->dragged(PanelPart::List, pointer(to));
+    CHECK_EQ(panel.paperOf(id).w, 200.0);
+    rig.set(simplaylist_config::kDisplayStyle, kDisplayStyleGrid);
+    rig.settingsWritten();
+    CHECK(panel.paperOf(id).empty());                         // Grid shows no notes
+    window.input->released(PanelPart::List, pointer(to));
+    rig.set(simplaylist_config::kDisplayStyle, kDisplayStyleList);
+    rig.settingsWritten();
+    CHECK_EQ(lookIn(rig, id), "250x2");
+    CHECK_EQ(panel.paperOf(id).w, 250.0);
 }
 
 TEST(a_note_over_a_track_covers_its_links) {
