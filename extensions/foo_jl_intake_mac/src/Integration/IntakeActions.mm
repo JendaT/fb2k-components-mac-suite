@@ -2,12 +2,8 @@
 //  IntakeActions.mm
 //  foo_jl_intake
 //
-//  See IntakeActions.h; the lane's calls and the auto-scan are IntakeLaneRuns,
-//  Reject… and Assign to other collection… IntakeAskingActions.
-//  Threading: everything in ActionsState marked "main"
-//  is touched on the main thread only; the private queue only builds and
-//  starts CLI calls (and parses a `collections` reply) and hands every
-//  result back to main with dispatch_async.
+//  The questions of the actions as alerts, and what core's action flow
+//  (fb2k/IntakeActionFlow) needs from the Mac.
 //
 
 #import "../fb2k_sdk.h"
@@ -16,46 +12,22 @@
 
 #include "IntakeActions.h"
 
-#include "intake/fb2k/IntakeStatusProvider.h"
-#include "IntakeAutoScanHost.h"
-#include "intake/fb2k/IntakeConfig.h"
-#include "intake/fb2k/IntakeDecoratorProvider.h"
-#include "intake/fb2k/IntakeNativePath.h"
-#include "intake/fb2k/IntakePlatform.h"
-#include "IntakeService.h"
-#include "IntakeSetupFlow.h"
-#include "Services.h"
-#include "intake/fb2k/IntakeSwap.h"
-#include "intake/fb2k/IntakeTagFlow.h"
-
-#include "intake/IntakeActionTable.h"
-#include "intake/IntakeActivity.h"
 #include "../Core/IntakeCliMac.h"
-#include "intake/IntakeAfterExecute.h"
-#include "intake/IntakeAskingActions.h"
-#include "intake/IntakeDeleteActions.h"
-#include "intake/IntakeDeleteForm.h"
-#include "intake/IntakeErrorMap.h"
-#include "intake/IntakeExecuteActions.h"
-#include "intake/IntakeExecuteForm.h"
-#include "intake/IntakeIncomeSwap.h"
-#include "intake/IntakeLaneRuns.h"
-#include "intake/IntakeLog.h"
-#include "intake/IntakeMutationResult.h"
-#include "intake/IntakeRejectReason.h"
 #include "../Core/IntakeRunFiles.h"
 #include "../Core/IntakeRunProcesses.h"
-#include "intake/IntakeSlowVolumeGuard.h"
-#include "intake/IntakeView.h"
+#include "IntakeAutoScanHost.h"
+#include "IntakeSetupFlow.h"
+#include "Services.h"
+#include "intake/fb2k/IntakeActionFlow.h"
 
-#include <algorithm>
-#include <chrono>
-#include <cstdio>
-#include <deque>
+#include "intake/IntakeAskingActions.h"
+#include "intake/IntakeDeleteForm.h"
+#include "intake/IntakeExecuteForm.h"
+#include "intake/IntakeRejectReason.h"
+
 #include <memory>
-#include <optional>
-#include <unordered_map>
-#include <unordered_set>
+#include <string>
+#include <utility>
 
 static NSString *JLIntakeNSString(const std::string &s) {
     NSString *out = [[NSString alloc] initWithBytes:s.data() length:s.size() encoding:NSUTF8StringEncoding];
@@ -278,79 +250,6 @@ NSString *NSStr(const std::string &s) {
     return out ?: @"";
 }
 
-// Leaked on purpose (like the provider's state): a CLI completion may come
-// back after on_quit, and static destructors run at exit.
-struct ActionsState {
-    ActionsState() {
-        dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_autorelease_frequency(
-            DISPATCH_QUEUE_SERIAL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM);
-        attr = dispatch_queue_attr_make_with_qos_class(attr, QOS_CLASS_USER_INITIATED, 0);
-        queue = dispatch_queue_create("com.foobar2000.intake.mutation", attr);
-        outputDirectory = defaultCliOutputDirectory();
-        runs = std::make_unique<LaneRuns>(laneRunsHost());
-        asking = std::make_unique<AskingActions>(*runs, askingHost());
-        execute = std::make_unique<ExecuteActions>(*runs, executeHost());
-        incomeSwap = std::make_unique<IncomeSwap>(*runs, incomeSwapHost());
-        afterExecute = std::make_unique<AfterExecute>(*runs, *incomeSwap);
-        remove = std::make_unique<DeleteActions>(*runs, *incomeSwap, deleteHost());
-    }
-
-    LaneRunsHost laneRunsHost();
-    AskingHost askingHost();
-    ExecuteHost executeHost();
-    DeleteHost deleteHost();
-
-    // main. The lane, every call on it but execute's, and auto-scan.
-    std::unique_ptr<LaneRuns> runs;
-    uint32_t menuSerial = 0;
-    ActionTable menuTable;
-    std::unique_ptr<AskingActions> asking;  // Reject… and Assign to other collection…
-    std::unique_ptr<ExecuteActions> execute;  // Execute placement…, Resume and the detached runs
-    std::unique_ptr<IncomeSwap> incomeSwap;
-    std::unique_ptr<AfterExecute> afterExecute;  // what an execute run's sheet chose to follow it
-    std::unique_ptr<DeleteActions> remove;       // Delete local copy…
-    bool runScanStarted = false;  // actionsStartRunScan
-    // Set once above, then read on the queue.
-    dispatch_queue_t queue = nil;
-    std::string outputDirectory;
-    // Mutating calls and detached runs. Never cancelled: destroying or
-    // keeping it never signals a process (IntakeProcess), so calls outlive
-    // on_quit.
-    ProcessRunner runner;
-    // The picker's read-only `collections` calls: killed at the 10 s budget
-    // (KillAtBudget) and on quit.
-    ProcessRunner pickerRunner;
-};
-
-ActionsState &actionsState() {
-    static ActionsState *state = new ActionsState();
-    return *state;
-}
-
-LaneRunsHost ActionsState::laneRunsHost() {
-    LaneRunsHost host;
-    host.executor = intakeExecutor();
-    host.lane = laneOn(queue);
-    host.processes = {std::shared_ptr<ProcessService>(), &runner};  // leaked with this
-    host.cli = cliHostOnMac();
-    host.outputDirectory = outputDirectory;
-    host.hub = &activityHub();
-    host.errors = &actionsErrorStore();
-    host.info = serviceActionInfo;
-    host.config = serviceMutationConfig;
-    host.view = providerCurrentView;
-    host.refresh = serviceRefreshAfterCommand;
-    host.scanWanted = [](std::uint64_t job) { return autoScanDriver().wanted(job); };
-    host.muteGc = [](const std::vector<std::string> &rootPaths) { return autoScanDriver().muteGc(rootPaths); };
-    host.unmuteGc = [](std::uint64_t mute) { autoScanDriver().unmuteGc(mute); };
-    host.stuckTagWrite = tagFlowStuckPid;
-    host.liveRunIds = [this] { return execute->liveRunIds(); };
-    host.followUps = [this] { return afterExecute->pending(); };
-    host.asking = [this] { return remove->asking() || execute->asking() || asking->asking(); };
-    host.ended = [this](std::uint64_t token) { afterExecute->callEnded(token); };
-    return host;
-}
-
 bool usableSheetHost(NSWindow *w) {
     return w != nil && w.visible && !w.miniaturized && !w.sheet && w.attachedSheet == nil && w.canBecomeKeyWindow;
 }
@@ -450,7 +349,7 @@ void showAlert(NSAlert *alert, NSWindow *host, void (^finish)(NSModalResponse)) 
     // main thread would wait until the alert closes. From a run-loop callout
     // it is drained as usual.
     CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
-        if (actionsState().runs->stopped()) return;  // quit meanwhile: no alert
+        if (actionMenu().runs().stopped()) return;  // quit meanwhile: no alert
         finish([alert runModal]);
     });
     CFRunLoopWakeUp(CFRunLoopGetMain());
@@ -524,26 +423,6 @@ void askCollection(NSWindow *host, std::shared_ptr<CollectionPicker> picker, Ans
     showAlert(alert, host, finish);
 }
 
-AskingHost ActionsState::askingHost() {
-    AskingHost host;
-    host.executor = intakeExecutor();
-    host.lane = laneOn(queue);
-    host.processes = {std::shared_ptr<ProcessService>(), &pickerRunner};  // leaked with this
-    host.cli = cliHostOnMac();
-    host.confirmReject = [] { return serviceActionInfo().confirmReject; };
-    host.config = serviceMutationConfig;
-    host.recentCollections = [] { return config::getString(config::kRecentCollections, ""); };
-    host.setRecentCollections = [](const std::string &names) { config::setString(config::kRecentCollections, names); };
-    host.askReject = askReject;
-    host.collectionQuestion = [] {
-        __weak NSWindow *window = sheetHostWindow();
-        return [window](std::shared_ptr<CollectionPicker> picker, Answered answered) {
-            askCollection(window, std::move(picker), std::move(answered));
-        };
-    };
-    return host;
-}
-
 // Execute placement…: the sheet on `host`, the window chosen at the click; if
 // it can't take one any more, on the main or key window of now, else an alert.
 void askExecute(NSWindow *host, std::shared_ptr<ExecuteForm> form, Answered answered) {
@@ -565,29 +444,6 @@ void askExecute(NSWindow *host, std::shared_ptr<ExecuteForm> form, Answered answ
         answered(response == NSAlertFirstButtonReturn);
     };
     showAlert(alert, host, finish);
-}
-
-ExecuteHost ActionsState::executeHost() {
-    ExecuteHost host;
-    host.clock = intakeClock();
-    host.calendar = jl::makeCalendar();
-    host.runFiles = &posixRunFileAccess();
-    host.live = processIsLive;
-    host.writer = findOutputWriter;
-    host.watchExit = watchExitOnMac();
-    host.swapAfter = [] { return config::getInt(config::kExecuteSwapAfter, kExecuteSwapAfterDefault); };
-    host.setSwapAfter = [](std::int64_t on) { config::setInt(config::kExecuteSwapAfter, on); };
-    host.question = []() -> AskExecute {
-        __weak NSWindow *window = sheetHostWindow();
-        return [window](std::shared_ptr<ExecuteForm> form, Answered answered) {
-            askExecute(window, std::move(form), std::move(answered));
-        };
-    };
-    host.afterRun = [this](const std::string &stem, const std::vector<std::string> &ids, const RunFollowUps &choice,
-                           bool earlierSession) { return afterExecute->after(stem, ids, choice, earlierSession); };
-    host.adoptTagWrite = tagFlowAdopt;
-    host.finishTagWrite = tagFlowFinishLeftover;
-    return host;
 }
 
 // Delete local copy…: as askExecute. Its text may change while it is open.
@@ -618,282 +474,122 @@ void askDelete(NSWindow *host, std::shared_ptr<DeleteForm> form, std::function<v
     showAlert(alert, host, finish);
 }
 
-DeleteHost ActionsState::deleteHost() {
-    DeleteHost host;
-    host.readSidecars = swapReadPlacedFiles;
-    host.question = []() -> AskDelete {
+// The runners of calls. Leaked on purpose: calls outlive on_quit.
+std::shared_ptr<ProcessService> readRunner() {
+    static auto *runner = new ProcessRunner();
+    return {std::shared_ptr<ProcessService>(), runner};
+}
+
+dispatch_queue_t callQueue() {
+    dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_autorelease_frequency(
+        DISPATCH_QUEUE_SERIAL, DISPATCH_AUTORELEASE_FREQUENCY_WORK_ITEM);
+    attr = dispatch_queue_attr_make_with_qos_class(attr, QOS_CLASS_USER_INITIATED, 0);
+    return dispatch_queue_create("com.foobar2000.intake.mutation", attr);
+}
+
+// A question on the window chosen now, at the click.
+template <class Form, class Answer>
+auto onWindowOfNow(void (*ask)(NSWindow *, std::shared_ptr<Form>, std::function<void(Answer)>)) {
+    return [ask] {
         __weak NSWindow *window = sheetHostWindow();
-        return [window](std::shared_ptr<DeleteForm> form, std::function<void(DeleteAnswer)> answered) {
-            askDelete(window, std::move(form), std::move(answered));
+        return [ask, window](std::shared_ptr<Form> form, std::function<void(Answer)> answered) {
+            ask(window, std::move(form), std::move(answered));
         };
     };
-    return host;
-}
-
-// Main thread: Swap to library paths for `entry` on the rows of `handles`
-// (see the top of IntakeActions.h). Returns what happened so far.
-std::string actionsSwap(const ActionEntry &entry, metadb_handle_list_cref handles) {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped()) return "not run: intake is not running";
-    if (!entry.enabled) return "not run: the item is disabled";
-    if (entry.roots.empty()) return "not run: no qualifying root";
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    if (!view) return notRun(entry.action, "no intake data yet");
-    // The host frees `handles` when this returns: the rows are copied now.
-    NativePathMenuBudget budget;
-    size_t unchecked = 0;
-    std::vector<SwapRow> rows = swapRowsFromHandles(handles, rootIdSet(entry.roots), *view, &budget, &unchecked);
-    if (unchecked > 0) {
-        logInfo("swap: " + std::to_string(unchecked) +
-                " selected row(s) on a slow volume could not be checked and are left as they are");
-    }
-    if (rows.empty()) {
-        return notRun(entry.action, "none of the selected rows points at an income path of these roots");
-    }
-    std::string why;
-    const size_t count = rows.size();
-    const bool started = swapStart(
-        activePlaylist(), std::move(rows), view, [](const SwapResult &) {}, why);
-    if (!started) return notRun(entry.action, why);
-    return "swapping " + std::to_string(count) + " row(s)";
-}
-
-// Main thread: runs `entry` as a click on its menu item does. Returns what
-// happened, for a log line.
-std::string actionsDispatch(const ActionEntry &entry) {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped()) return "not run: intake is not running";
-    if (entry.action == IntakeAction::Refresh) {
-        logInfo("refresh requested");
-        // Tooltips from E_CLI_TIMEOUT (a 10 s report, a call killed at the
-        // hard cap) say nothing about their roots: cleared first, so this
-        // reload drops them from the rows. Per-root CLI errors stay until
-        // the status changes. Only here: the preferences' Reload now keeps
-        // them.
-        const size_t cleared = actionsErrorStore().clearTimeouts();
-        if (cleared > 0) {
-            logInfo("refresh: cleared " + std::to_string(cleared) +
-                    (cleared == 1 ? " timeout tooltip" : " timeout tooltips"));
-        }
-        serviceReload(true);
-        return "refresh requested";
-    }
-    // The tag review items open the window (IntakeTagFlow); Find intake
-    // record has a folder, no root.
-    if (entry.action == IntakeAction::ReviewTags || entry.action == IntakeAction::EditLibraryTags ||
-        entry.action == IntakeAction::FindIntakeRecord) {
-        return tagFlowOpen(entry);
-    }
-    if (!entry.enabled) return "not run: the item is disabled";
-    if (entry.roots.empty()) return "not run: no qualifying root";
-    if (entry.action == IntakeAction::Reject) return st.asking->reject(entry);
-    if (entry.action == IntakeAction::AssignOther) return st.asking->assignToOther(entry);
-    if (entry.action == IntakeAction::Execute) return st.execute->place(entry);
-    if (entry.action == IntakeAction::Resume) return st.execute->resume(entry);
-    if (entry.action == IntakeAction::DeleteLocal) return st.remove->remove(entry);
-    if (entry.action == IntakeAction::Swap) return "not run: Swap needs the selected rows (actionsSwap)";
-    // Propose, Approve, Assign to X (its collection is in the entry).
-    return actionsState().runs->run(entry, std::string());
 }
 
 } // anonymous namespace
 
-void actionsStartRunScan() {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped() || st.runScanStarted) return;
-    st.runScanStarted = true;
-    const std::string dir = st.outputDirectory;
-    tagFlowInit(dir);
-    setupFlowInit(dir);
-    st.execute->scanLeftovers();
-}
-
-uint64_t actionsAcquireTagWriteLane() {
-    return actionsState().runs->acquireTagWriteLane();
-}
-
-void actionsReleaseLane(uint64_t token) {
-    actionsState().runs->releaseLane(token);
-}
-
-std::string actionsWhyNotStartable() {
-    return actionsState().runs->whyNotStartable();
-}
-
-uint64_t actionsAcquireSetupLane(LaneHolder holder, std::string &why) {
-    return actionsState().runs->acquireSetupLane(holder, why);
-}
-
-std::string actionsWhyNoBootstrap() {
-    return actionsState().runs->whyNoBootstrap();
-}
-
-void actionsSetSetupHold(bool on) {
-    actionsState().runs->setSetupHold(on);
-}
-
-const std::string &actionsOutputDirectory() {
-    return actionsState().outputDirectory;
-}
-
 ProcessRunner &actionsRunner() {
-    return actionsState().runner;
+    static auto *runner = new ProcessRunner();
+    return *runner;
 }
 
-void actionsSetRootTooltip(const std::string &id, const std::string &text, IntakeStatus baseline) {
-    actionsState().runs->setRootTooltip(id, text, baseline, false);
-}
-
-void actionsAfterRunScan(std::function<void()> fn) {
-    actionsState().runs->afterRunScan(std::move(fn));
-}
-
-RootErrorStore &actionsErrorStore() {
-    static RootErrorStore *store = new RootErrorStore(RootErrorStore::Clock::now);  // leaked: read by the loader queue
-    return *store;
-}
-
-bool actionsLaneBusy() {
-    return actionsState().runs->lane().busy();
-}
-
-bool actionsLaneFree() {
-    return actionsState().runs->laneFree();
-}
-
-AutoScanStart actionsStartAutoScan(const AutoScanJob &job, AutoScanDone done) {
-    return actionsState().runs->startAutoScan(job, std::move(done));
-}
-
-// The menu's table for `sel` (main thread): each row by its income path,
-// else (B9) through the library index; `rootCount` gets the number of roots.
-static ActionTable menuTableFor(metadb_handle_list_cref sel, size_t &rootCount) {
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    std::vector<const IntakeRecord *> rows;
-    std::vector<const IntakeRecord *> libraryRows;
-    // Find intake record for this folder…: the rows' paths while none maps
-    // to a root (cleared, and not collected further, at the first that
-    // does, or that could not be mapped).
-    const ServiceActionInfo info = serviceActionInfo();
-    bool folderRows = cliHasTagCommands(info.cli);
-    std::vector<std::string> unmatched;
-    // Main thread: at most 3 slow mac-volume conversions per volume in this
-    // menu (IntakeSlowVolumeGuard.h, NativePathMenuBudget).
-    NativePathMenuBudget budget;
-    if (view && !view->rendersNothing()) {
-        const t_size count = sel.get_count();
-        rows.reserve(count);
-        pfc::string8 native;
-        ViewScratch scratch;
-        for (t_size i = 0; i < count; i++) {
-            @autoreleasepool {
-                const metadb_handle_ptr handle = sel[i];
-                const char *path =
-                    handle.is_valid() ? intakeNativePath(handle->get_path(), native, &budget) : nullptr;
-                const IntakeRecord *record = path != nullptr ? view->recordFor(path, scratch) : nullptr;
-                rows.push_back(record);
-                // A row already swapped to its library copy: Delete only.
-                const IntakeRecord *library =
-                    record == nullptr && path != nullptr ? view->libraryRecordFor(path, scratch) : nullptr;
-                if (record == nullptr && path != nullptr) libraryRows.push_back(library);
-                if (folderRows) {
-                    if (path == nullptr || record != nullptr || library != nullptr) {
-                        folderRows = false;
-                        unmatched.clear();
-                    } else {
-                        unmatched.emplace_back(path);
-                    }
-                }
-            }
-        }
-    }
-    if (budget.spent()) {
-        logInfo("menu: " + std::to_string(kSlowCallsToMark) + " mac-volume path conversions took over " +
-                std::to_string(kSlowNativePathMicros / 1000) + " ms on one volume; " + std::to_string(budget.skipped()) +
-                " row(s) on that volume were left out");
-    }
-    const std::vector<const IntakeRecord *> roots = selectionRoots(rows);
-    const std::vector<const IntakeRecord *> libraryRoots = libraryOnlyRoots(roots, libraryRows);
-    ActionContext context = actionsState().runs->context(view.get());
-    // Rows left out may be other roots: no one-root quick assign.
-    context.selectionIncomplete = budget.skipped() > 0;
-    rootCount = roots.size() + libraryRoots.size();
-    std::string recordFolder;
-    if (folderRows && rootCount == 0 && !unmatched.empty() && view && !context.inert) {
-        const std::string folder = tagAlbumFolder(unmatched);
-        if (!folder.empty() && findRecordOffered(folder, info.incomeFolders, &view->aliases())) {
-            recordFolder = folder;
-        }
-    }
-    return buildActionTable(roots, context, menuActions(), libraryRoots, recordFolder);
-}
-
-void actionsBuildMenu(metadb_handle_list_cref sel, pfc::list_t<jl_context_action> &out) {
-    out.remove_all();
-    ActionsState &st = actionsState();
-    st.menuTable = ActionTable();
-    if (st.runs->stopped()) return;
-
-    size_t rootCount = 0;
-    st.menuTable = menuTableFor(sel, rootCount);
-    st.menuSerial = nextMenuSerial(st.menuSerial);
-    for (size_t i = 0; i < st.menuTable.entries.size(); i++) {
-        const ActionEntry &e = st.menuTable.entries[i];
-        jl_context_action action;
-        action.title.set_string(e.title.data(), e.title.size());
-        action.action_id = encodeActionId(st.menuSerial, i);
-        action.enabled = e.enabled;
-        out.add_item(action);
-    }
-    if (isLogEnabled(LogLevel::Debug)) {
-        logDebug("menu: " + std::to_string(st.menuTable.entries.size()) + " item(s) for " +
-                 rootCountText(rootCount) + " in " + std::to_string(sel.get_count()) + " row(s)");
-    }
-}
-
-void actionsExecute(uint32_t actionId, metadb_handle_list_cref sel) {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped()) return;
-    uint32_t serial = 0;
-    size_t index = 0;
-    if (!decodeActionId(actionId, serial, index) || serial != st.menuSerial || index >= st.menuTable.entries.size()) {
-        logInfo("context action " + std::to_string(actionId) + " ignored: not from the latest intake menu");
-        return;
-    }
-    // A copy: the table may be replaced while a confirmation is open.
-    const ActionEntry entry = st.menuTable.entries[index];
-    // Swap is the one action that works on rows: they are copied now (the
-    // host frees `sel` when this returns).
-    const std::string what = entry.action == IntakeAction::Swap ? actionsSwap(entry, sel) : actionsDispatch(entry);
-    logDebug("menu: " + entry.title + ": " + what);
+void actionsStartRunScan() {
+    actionMenu().start();
 }
 
 void actionsShutdown() {
-    ActionsState &st = actionsState();
-    st.runs->stop();
-    // The tag window closes without asking and its reads are killed; a tag
-    // write goes on (its run file stays for the next session).
-    tagFlowShutdown();
-    // The setup sheet ends; version, doctor and a build are SIGTERMed, a
-    // real init goes on without its settings steps; the hold goes.
-    setupFlowShutdown();
-    // B14: the status bar empties at once (one change notification); no
-    // hook adds to it afterwards.
-    activityHub().clear();
-    st.menuTable = ActionTable();
-    st.asking->stop();
-    // A swap's result is dropped (the playlist stays as it is).
-    swapShutdown();
-    st.remove->stop();
-    // B12: the chunked propose is dropped. A chunk running goes on (a quit
-    // never stops a mutating call; its finish only releases the lane); the
-    // roots not handed out yet are not proposed in this session.
-    st.runs->dropChain();
-    // The log backend goes only after this (IntakeService on_quit).
-    st.afterExecute->stop();
-    // Detached runs keep running and keep their files (the next session
-    // adopts or finishes them); only the watching stops.
-    st.execute->stop();
+    actionMenu().shutdown();
+}
+
+RootErrorStore &actionsErrorStore() {
+    return actionErrors();
+}
+
+uint64_t actionsAcquireTagWriteLane() {
+    return actionMenu().runs().acquireTagWriteLane();
+}
+
+void actionsReleaseLane(uint64_t token) {
+    actionMenu().runs().releaseLane(token);
+}
+
+std::string actionsWhyNotStartable() {
+    return actionMenu().runs().whyNotStartable();
+}
+
+uint64_t actionsAcquireSetupLane(LaneHolder holder, std::string &why) {
+    return actionMenu().runs().acquireSetupLane(holder, why);
+}
+
+std::string actionsWhyNoBootstrap() {
+    return actionMenu().runs().whyNoBootstrap();
+}
+
+void actionsSetSetupHold(bool on) {
+    actionMenu().runs().setSetupHold(on);
+}
+
+const std::string &actionsOutputDirectory() {
+    return actionMenu().runs().host().outputDirectory;
+}
+
+void actionsSetRootTooltip(const std::string &id, const std::string &text, IntakeStatus baseline) {
+    actionMenu().runs().setRootTooltip(id, text, baseline, false);
+}
+
+void actionsAfterRunScan(std::function<void()> fn) {
+    actionMenu().runs().afterRunScan(std::move(fn));
+}
+
+bool actionsLaneBusy() {
+    return actionMenu().runs().lane().busy();
+}
+
+bool actionsLaneFree() {
+    return actionMenu().runs().laneFree();
+}
+
+AutoScanStart actionsStartAutoScan(const AutoScanJob &job, AutoScanDone done) {
+    return actionMenu().runs().startAutoScan(job, std::move(done));
 }
 
 } // namespace intake
+
+JL_COMPONENT_BEGIN(intake)
+
+ActionFlowHost actionFlowHost() {
+    using namespace ::intake;
+    ActionFlowHost host;
+    host.calls = {std::shared_ptr<ProcessService>(), &actionsRunner()};
+    host.reads = readRunner();
+    host.lane = laneOn(callQueue());
+    host.cli = cliHostOnMac();
+    host.outputDirectory = defaultCliOutputDirectory();
+    host.calendar = jl::makeCalendar();
+    host.runFiles = &posixRunFileAccess();
+    host.live = processIsLive;
+    host.writer = findOutputWriter;
+    host.watchExit = watchExitOnMac();
+    host.askReject = askReject;
+    host.collectionQuestion = onWindowOfNow(askCollection);
+    host.executeQuestion = onWindowOfNow(askExecute);
+    host.deleteQuestion = onWindowOfNow(askDelete);
+    host.autoScan = []() -> AutoScanDriver & { return autoScanDriver(); };
+    host.startSetup = setupFlowInit;
+    host.stopSetup = setupFlowShutdown;
+    return host;
+}
+
+JL_COMPONENT_END

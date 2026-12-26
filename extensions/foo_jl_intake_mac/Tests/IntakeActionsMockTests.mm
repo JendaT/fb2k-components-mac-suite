@@ -7,7 +7,7 @@
 //  reject with a reason, and an automatic scan whose six albums are proposed
 //  in two chunks. What each step asks and says is IntakeActionsTests'.
 //
-// TEST_DEPS: src/Integration/IntakeActions.mm src/Core/IntakeProcess.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
+// TEST_DEPS: src/Integration/IntakeActions.mm ../../core/intake/fb2k/IntakeActionFlow.cpp src/Core/IntakeProcess.mm src/Core/IntakePathChecks.mm src/Core/IntakePathNS.mm
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdk
 // TEST_FRAMEWORKS: AppKit
 //
@@ -85,11 +85,11 @@ void click(host::Actions &subject, const std::string &folder, const std::string 
     }
     CHECK_EQ(rows.get_count(), size_t(1), folder.c_str());
     pfc::list_t<jl_context_action> items;
-    ::intake::actionsBuildMenu(rows, items);
+    jl::intake::buildContextActions(rows, items);
     for (size_t i = 0; i < items.get_count(); i++) {
         if (!std::string(items[i].title.c_str()).starts_with(title)) continue;
         CHECK(items[i].enabled, title.c_str());
-        ::intake::actionsExecute(items[i].action_id, rows);
+        jl::intake::executeContextAction(items[i].action_id, rows);
         return;
     }
     CHECK_EQ(std::string("no such item"), title, "the menu");

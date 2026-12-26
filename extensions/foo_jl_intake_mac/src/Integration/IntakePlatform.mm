@@ -7,7 +7,6 @@
 
 #import "../fb2k_sdk.h"
 
-#include "IntakeActions.h"
 #include "IntakeMounts.h"
 #include "intake/fb2k/IntakePlatform.h"
 #include "Services.h"
@@ -45,14 +44,6 @@ FileProbe probeFile(const std::string &path) {
     struct stat st;
     if (::stat(path.c_str(), &st) == 0) return S_ISREG(st.st_mode) ? FileProbe::Regular : FileProbe::Other;
     return ::intake::isShareUnreachableError(errno) ? FileProbe::Unreachable : FileProbe::Missing;
-}
-
-void buildContextActions(metadb_handle_list_cref sel, pfc::list_t<jl_context_action> &out) {
-    ::intake::actionsBuildMenu(sel, out);
-}
-
-void executeContextAction(uint32_t id, metadb_handle_list_cref sel) {
-    ::intake::actionsExecute(id, sel);
 }
 
 JL_COMPONENT_END

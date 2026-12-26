@@ -14,7 +14,6 @@
 #include <string>
 #include <vector>
 
-#include "../../../shared/jl_decorator_api.h"
 #include "common/Base.h"
 #include "common/Executor.h"
 #include "intake/IntakeMountAliases.h"
@@ -40,11 +39,5 @@ std::vector<MountEntry> mountTable();
 // They may wait for a share, and say when it doesn't answer.
 SidecarFileAccess &sidecarFiles();
 FileProbe probeFile(const std::string &path);
-
-// Main thread: the menu a host shows for `sel`, and the action it chose. The
-// table built with the menu holds everything the action needs; one that works
-// on rows copies them at once: the host releases `sel` when this returns.
-void buildContextActions(metadb_handle_list_cref sel, pfc::list_t<jl_context_action> &out);
-void executeContextAction(uint32_t id, metadb_handle_list_cref sel);
 
 JL_COMPONENT_END

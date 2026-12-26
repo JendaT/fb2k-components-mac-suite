@@ -124,12 +124,6 @@ TEST(rows) {
     providerInvalidateAll();
     CHECK(late.rows == 1 && early.rows == 2, "gone before its turn");
     provider.unregister_invalidate_callback(&early);
-
-    g_context = "menu";
-    pfc::list_t<jl_context_action> menu;
-    provider.context_actions(tracks({kRows[0]}), menu);
-    provider.execute_context_action(7, tracks({kRows[0], kRows[2]}));
-    CHECK(menu.get_count() == 1 && actions == "menu for 1;run 7 on 2;", "handed on");
 }
 
 TEST(statusLine) {

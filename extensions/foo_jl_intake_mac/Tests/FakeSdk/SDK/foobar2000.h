@@ -1,5 +1,6 @@
 #pragma once
-// What the files under test need of foobar2000's SDK: core/intake/fb2k/IntakeSession.cpp and src/Integration/IntakeActions.mm.
+// What the files under test need of foobar2000's SDK: core/intake/fb2k/IntakeSession.cpp and IntakeActionFlow.cpp, and
+// src/Integration/IntakeActions.mm.
 
 #include <cstddef>
 #include <cstdint>
@@ -40,6 +41,9 @@ public:
 private:
     std::vector<T> all_;
 };
+
+template <typename Work>
+void inAutoReleasePool(Work work) { work(); }
 } // namespace pfc
 
 struct service_base {
@@ -85,9 +89,3 @@ void error(const char *message);
 namespace core_api {
 void *get_main_window();
 }
-
-struct playlist_manager {
-    static playlist_manager *get();
-    t_size get_playlist_count();
-    t_size get_active_playlist();
-};

@@ -23,6 +23,7 @@
 #include "../src/Integration/IntakeAutoScanHost.h"
 #include "../src/Integration/IntakeService.h"
 #include "../src/Integration/IntakeSetupFlow.h"
+#include "intake/fb2k/IntakeActionFlow.h"
 #include "intake/fb2k/IntakeConfig.h"
 #include "intake/fb2k/IntakeDecoratorProvider.h"
 #include "intake/fb2k/IntakeNativePath.h"
@@ -240,7 +241,7 @@ struct Actions final : actions::Subject {
     actions::ActionTable menuOf(const actions::Texts &paths) override {
         rows = rowsOf(paths);
         pfc::list_t<jl_context_action> items;
-        ::intake::actionsBuildMenu(rows, items);
+        jl::intake::buildContextActions(rows, items);
         actions::ActionTable table;
         ids.clear();
         for (size_t i = 0; i < items.get_count(); i++) {
@@ -254,8 +255,8 @@ struct Actions final : actions::Subject {
     }
     void click(size_t item) override {
         // Beyond them: an item of an older menu.
-        if (item < ids.size()) ::intake::actionsExecute(ids[item], rows);
-        else if (!ids.empty()) ::intake::actionsExecute(ids[0] - 256, rows);
+        if (item < ids.size()) jl::intake::executeContextAction(ids[item], rows);
+        else if (!ids.empty()) jl::intake::executeContextAction(ids[0] - 256, rows);
     }
     jl::intake::RootErrorStore &errors() override { return ::intake::actionsErrorStore(); }
     bool laneBusy() override { return ::intake::actionsLaneBusy(); }
@@ -280,12 +281,6 @@ struct Actions final : actions::Subject {
 // --- foobar2000 ---
 
 void *core_api::get_main_window() { return (__bridge void *)host::g_window; }
-playlist_manager *playlist_manager::get() {
-    static playlist_manager one;
-    return &one;
-}
-t_size playlist_manager::get_playlist_count() { return world().playlists; }
-t_size playlist_manager::get_active_playlist() { return 0; }
 
 // --- the rest of the component ---
 

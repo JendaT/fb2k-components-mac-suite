@@ -8,7 +8,7 @@
 //  core/intake/tests/ActionScenario.h and PlacementScenario.h. Their state lasts for the program, so
 //  each session is one: this program starts itself again with ACTIONS_SESSION.
 //
-// TEST_DEPS: src/Integration/IntakeActions.mm
+// TEST_DEPS: src/Integration/IntakeActions.mm ../../core/intake/fb2k/IntakeActionFlow.cpp
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdk -include @PROJECT@/Tests/FakeSdk/Dispatch.h
 // TEST_FRAMEWORKS: AppKit
 //

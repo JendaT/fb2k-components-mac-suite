@@ -1,13 +1,10 @@
 // The actions of core as a subject of tests/ActionScenario.h, with questions that are only models.
 #pragma once
 #include <fstream>
+#include <optional>
 #include <sstream>
 
-#include "intake/IntakeAfterExecute.h"
-#include "intake/IntakeAskingActions.h"
-#include "intake/IntakeDeleteActions.h"
-#include "intake/IntakeExecuteActions.h"
-#include "intake/IntakeLaneRuns.h"
+#include "intake/IntakeActionMenu.h"
 #include "intake/IntakeRejectReason.h"
 #include "intake/tests/PlacementScenario.h"
 
@@ -156,37 +153,47 @@ inline LaneRunsHost hostOf(World &world, RootErrorStore &errors) {
     host.unmuteGc = [&world](std::uint64_t mute) { world.unmute(mute); };
     host.stuckTagWrite = [&world] { return world.stuckTagWrite; };
     host.liveRunIds = [] { return std::vector<std::string>(); };
-    host.followUps = [] { return false; };
-    host.asking = nullptr;  // Menu, and ended
+    host.followUps = host.asking = [] { return false; };
     return host;
 }
 
-// The component's menu, as far as these sessions click it.
+// Core's menu, clicked with paths for a selection.
 struct Menu final : Subject {
     World &world;
     RootErrorStore store{RootErrorStore::Clock::now};
-    LaneRuns runs;
-    AskingActions asking;
-    ExecuteActions execute;
-    IncomeSwap swap;
-    AfterExecute after;
-    DeleteActions remove;
-    std::vector<std::shared_ptr<Sheet>> sheets;  // open, the latest last
-    ActionTable table;
-    bool scanned = false;
     int ended = 0;  // calls LaneRunsHost::ended told of
+    std::vector<std::shared_ptr<Sheet>> sheets;  // open, the latest last
+    std::optional<ActionMenu> made;  // when first asked for, as in the component: the session changes `world` before
+    Texts rows;
+    std::vector<std::uint32_t> ids;
 
-    explicit Menu(World &w) : world(w), runs(laneHost()), asking(runs, askingHost()), execute(runs, executeHost()), swap(runs, world.playlistsHost()), after(runs, swap), remove(runs, swap, deleteHost()) {}
+    explicit Menu(World &w) : world(w) {}
 
-    LaneRunsHost laneHost() {
-        LaneRunsHost host = hostOf(world, store);
-        host.asking = [this] { return asking.asking() || execute.asking() || remove.asking(); };
-        host.followUps = [this] { return after.pending(); };
-        host.liveRunIds = [this] { return execute.liveRunIds(); };
-        host.ended = [this](std::uint64_t token) {
-            ended++;
-            after.callEnded(token);
+    ActionMenu &core() { return made ? *made : made.emplace(menuHost()); }
+    LaneRuns &runs() { return core().runs(); }
+
+    ActionMenuHost menuHost() {
+        const auto part = [this](const char *what) { return [this, what] { world.parts += std::string(what) + ";"; }; };
+        const auto partIn = [this](const char *what) {
+            return [this, what](const std::string &directory) { world.parts += what + (" in " + directory) + ";"; };
         };
+        ActionMenuHost host;
+        host.lane = hostOf(world, store);
+        host.lane.ended = [this](std::uint64_t) { ended++; };
+        host.asking = askingHost();
+        host.execute = executeHost();
+        host.swaps = world.playlistsHost();
+        host.remove = deleteHost();
+        host.reload = [this] {
+            world.say("reload, the version too");
+            world.refreshes.push_back(nullptr);
+        };
+        host.openTags = [](const ActionEntry &entry) { return "tags: " + entry.title; };
+        host.startTags = partIn("tags begin");
+        host.startSetup = partIn("setup begins");
+        host.stopTags = part("tags end");
+        host.stopSetup = part("setup ends");
+        host.stopSwaps = part("swap ends");
         return host;
     }
     AskingHost askingHost() {
@@ -227,7 +234,6 @@ struct Menu final : Subject {
                 sheets.push_back(std::make_shared<ExecuteSheet>(form, closing(std::move(answered))));
             };
         };
-        host.afterRun = [this](const std::string &stem, const Texts &ids, const RunFollowUps &choice, bool earlier) { return after.after(stem, ids, choice, earlier); };
         host.adoptTagWrite = [this](const LeftoverRun &run) { world.parts += "tags adopt " + run.stem + ";"; };
         host.finishTagWrite = [this](const LeftoverRun &run, const EnvelopeResult &) { world.parts += "tags finish " + run.stem + ";"; };
         return host;
@@ -253,73 +259,62 @@ struct Menu final : Subject {
         };
     }
 
-    void startRunScan() override {
-        if (std::exchange(scanned, true)) return;
-        for (const char *part : {"tags", "setup"}) world.parts += std::string(part) + (part[0] == 't' ? " begin in " : " begins in ") + world.outputDirectory + ";";
-        execute.scanLeftovers();
-    }
+    static bool isSlow(const std::string &path) { return !macVolumeUuid(path).empty(); }
+
+    void startRunScan() override { core().start(); }
     ActionTable menu(const std::vector<int> &roots) override {
-        table = {};
-        if (runs.stopped()) return table;
-        std::vector<const IntakeRecord *> rows;
-        for (int n : roots) {
-            const IntakeRecord *r = world.view->snapshot().recordForId(world.records.at(n).id);
-            if (!world.view->rendersNothing()) rows.push_back(r);
+        Texts paths;
+        for (int n : roots) paths.push_back(world.pathOf({n, 0, "a.flac"}));
+        return menuOf(paths);
+    }
+    ActionTable menuOf(const Texts &paths) override {
+        rows = paths;
+        ids.clear();
+        ActionTable table;
+        for (const MenuItem &item : core().items(paths.size(), [&paths](NativePathMenuBudget &budget, const auto &row) {
+                 for (const std::string &path : paths) {
+                     if (isSlow(path) && budget.allows("slow")) budget.note("slow", 2 * kSlowNativePathMicros);
+                     row(path.empty() || isSlow(path) ? nullptr : path.c_str());
+                 }
+             })) {
+            ActionEntry e;
+            e.title = item.title;
+            e.enabled = item.enabled;
+            table.entries.push_back(e);
+            ids.push_back(item.id);
         }
-        table = buildActionTable(selectionRoots(rows), runs.context(world.view.get()), menuActions());
-        logDebug("menu: " + std::to_string(table.entries.size()) + " item(s) for " + rootCountText(roots.size()) + " in " +
-                 std::to_string(roots.size()) + " row(s)");
         return table;
     }
-    ActionTable menuOf(const Texts &) override { return {}; }
-    std::string chosen(const ActionEntry &entry) {
-        if (entry.action == IntakeAction::Refresh) {
-            logInfo("refresh requested");
-            if (const size_t n = store.clearTimeouts(); n > 0) {
-                logInfo("refresh: cleared " + std::to_string(n) + (n == 1 ? " timeout tooltip" : " timeout tooltips"));
-            }
-            world.say("reload, the version too");
-            world.refreshes.push_back(nullptr);
-            return "refresh requested";
-        }
-        if (!entry.enabled) return "not run: the item is disabled";
-        if (entry.action == IntakeAction::Reject) return asking.reject(entry);
-        if (entry.action == IntakeAction::AssignOther) return asking.assignToOther(entry);
-        if (entry.action == IntakeAction::Execute) return execute.place(entry);
-        if (entry.action == IntakeAction::Resume) return execute.resume(entry);
-        if (entry.action == IntakeAction::DeleteLocal) return remove.remove(entry);
-        return runs.run(entry, std::string());
-    }
     void click(size_t item) override {
-        if (runs.stopped() || item >= table.entries.size()) return;
-        const ActionEntry entry = table.entries[item];
-        logDebug("menu: " + entry.title + ": " + chosen(entry));
+        // Beyond them: an item of an older menu.
+        if (item >= ids.size() && ids.empty()) return;
+        core().choose(item < ids.size() ? ids[item] : ids[0] - 256, [this](const RootIds &roots, const std::shared_ptr<const IntakeView> &view) {
+            SelectedIncomeRows out;
+            RootIds found;
+            ViewScratch scratch;
+            for (const std::string &path : rows) {
+                const IntakeRecord *r = view->recordFor(path, scratch);
+                if (isSlow(path)) out.unchecked++;
+                else if (r != nullptr && roots.contains(r->id)) out.rows++, found.insert(r->id);
+            }
+            out.start = [this, found, count = out.rows](std::string &why) { return world.startSwap(0, count, found, [] {}, why); };
+            return out;
+        });
     }
     RootErrorStore &errors() override { return store; }
-    bool laneBusy() override { return runs.lane().busy(); }
-    bool laneFree() override { return runs.laneFree(); }
-    std::string whyNotStartable() override { return runs.whyNotStartable(); }
-    std::string whyNoBootstrap() override { return runs.whyNoBootstrap(); }
-    void afterRunScan(std::function<void()> fn) override { runs.afterRunScan(std::move(fn)); }
-    AutoScanStart startAutoScan(const AutoScanJob &job, AutoScanDone done) override { return runs.startAutoScan(job, std::move(done)); }
-    std::uint64_t acquireTagWriteLane() override { return runs.acquireTagWriteLane(); }
-    std::uint64_t acquireSetupLane(LaneHolder holder, std::string &why) override { return runs.acquireSetupLane(holder, why); }
-    void releaseLane(std::uint64_t token) override { runs.releaseLane(token); }
-    void setSetupHold(bool on) override { runs.setSetupHold(on); }
-    void tooltip(int root, const std::string &text) override { runs.setRootTooltip(id(root), text, IntakeStatus::Unknown, false); }
+    bool laneBusy() override { return runs().lane().busy(); }
+    bool laneFree() override { return runs().laneFree(); }
+    std::string whyNotStartable() override { return runs().whyNotStartable(); }
+    std::string whyNoBootstrap() override { return runs().whyNoBootstrap(); }
+    void afterRunScan(std::function<void()> fn) override { runs().afterRunScan(std::move(fn)); }
+    AutoScanStart startAutoScan(const AutoScanJob &job, AutoScanDone done) override { return runs().startAutoScan(job, std::move(done)); }
+    std::uint64_t acquireTagWriteLane() override { return runs().acquireTagWriteLane(); }
+    std::uint64_t acquireSetupLane(LaneHolder holder, std::string &why) override { return runs().acquireSetupLane(holder, why); }
+    void releaseLane(std::uint64_t token) override { runs().releaseLane(token); }
+    void setSetupHold(bool on) override { runs().setSetupHold(on); }
+    void tooltip(int root, const std::string &text) override { runs().setRootTooltip(id(root), text, IntakeStatus::Unknown, false); }
     std::shared_ptr<Sheet> sheet() override { return sheets.empty() ? nullptr : sheets.back(); }
-    void shutdown() override {
-        runs.stop();
-        world.parts += "tags end;setup ends;";
-        world.hub.clear();
-        table = {};
-        asking.stop();
-        world.parts += "swap ends;";
-        remove.stop();
-        runs.dropChain();
-        after.stop();
-        execute.stop();
-    }
+    void shutdown() override { core().shutdown(); }
 };
 
 // The sessions, each against its record.

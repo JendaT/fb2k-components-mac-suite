@@ -165,7 +165,7 @@ struct World {
             }
             library = LibraryIndex::build(placed, *MountAliases::none(), style);
         }
-        view = IntakeView::make(IntakeSnapshot::build(std::move(all), MemberTable()), nullptr, inertReason, library, style);
+        view = IntakeView::make(IntakeSnapshot::build(std::move(all), MemberTable(), IntakePalette(), style), nullptr, inertReason, library, style);
     }
 
     // --- the playlists and the sidecars ---

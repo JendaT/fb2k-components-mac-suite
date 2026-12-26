@@ -96,7 +96,7 @@ struct TagFlowHost {
 // thread.
 TagFlowHost tagFlowHost();
 
-// actionsDispatch: Review tags…, Edit library tags…, Find intake record
+// ActionMenu: Review tags…, Edit library tags…, Find intake record
 // for this folder…. Returns what happened, for the Debug line.
 std::string tagFlowOpen(const ActionEntry &entry);
 

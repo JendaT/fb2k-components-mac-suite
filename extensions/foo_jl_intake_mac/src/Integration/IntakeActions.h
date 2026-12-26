@@ -2,26 +2,11 @@
 //  IntakeActions.h
 //  foo_jl_intake
 //
-//  The intake context menu, the mutation lane, the collection picker, the
-//  detached execute and resume runs, Swap to library paths and Delete local
-//  copy (PLAN.md B6, B7, B8, B9; doc 04 v1.2 "Context actions", "CLI
-//  invocation", "Failure behavior").
-//
-//  Menu (main thread, from the provider's context_actions): the selected
-//  rows go through the decorate pipeline (IntakeNativePath, IntakeView), the
-//  roots they map to and the live context (CLI path set, CLI features from
-//  the last `version`, inert view, lane busy, confirm_reject, confirm_gc)
-//  build an ActionTable (IntakeActionTable), which is kept until the next
-//  menu. B9: a row that maps to no root by its path but is a placed root's
-//  library copy (the view's library index, IntakeView libraryRecordFor:
-//  a row already swapped) adds that root for Delete local copy… only. Each
-//  item's action_id encodes the menu serial and its index, so a click on an
-//  item of an older menu does nothing. The rows may include ones decorate()
-//  never saw, so mac-volume conversions run under a per-menu budget
-//  (NativePathMenuBudget): a volume with 3 slow conversions in the menu
-//  makes no more calls, and its remaining rows map to nothing (one Info
-//  line). Such a menu has no quick assign (ActionContext
-//  selectionIncomplete): the rows left out may be other roots.
+//  The actions on the Mac: their questions as alerts (IntakeActions.mm), and
+//  the session's menu and lane (core's IntakeActionMenu, wired up in
+//  fb2k/IntakeActionFlow) for the rest of this component. What follows is how
+//  the actions behave, core's part included (PLAN.md B6 to B9; doc 04 v1.2
+//  "Context actions", "CLI invocation", "Failure behavior").
 //
 //  Dispatch (main thread, from execute_context_action): the item's entry is
 //  copied out of the kept table; the host's selection is used only by Swap,
@@ -368,8 +353,6 @@
 
 #import "../fb2k_sdk.h"
 
-#include "../../../../shared/jl_decorator_api.h"
-
 #include "intake/IntakeAutoScanDriver.h"
 #include "intake/IntakeMutationLane.h"
 #include "../Core/IntakeNames.h"
@@ -377,13 +360,6 @@
 #include "intake/IntakeRootErrors.h"
 
 namespace intake JL_HIDDEN {
-
-// Main thread (provider context_actions).
-void actionsBuildMenu(metadb_handle_list_cref sel, pfc::list_t<jl_context_action> &out);
-
-// Main thread (provider execute_context_action). `sel` is used only by
-// Swap, which copies the rows it needs before returning.
-void actionsExecute(uint32_t actionId, metadb_handle_list_cref sel);
 
 // Main thread (on_init, after the service started): the leftover-run scan,
 // once per session (see the top of this file).

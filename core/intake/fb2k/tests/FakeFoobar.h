@@ -9,6 +9,7 @@
 
 #include "common/tests/Fakes.h"
 #include "fb2k/tests/FakeHost.h"
+#include "intake/fb2k/IntakeActionFlow.h"
 #include "intake/fb2k/IntakePlatform.h"
 #include "intake/fb2k/IntakeSession.h"
 #include "intake/fb2k/IntakeTagFlow.h"
@@ -330,11 +331,11 @@ jl::ManualExecutor &executor() {
     return *only;
 }
 std::vector<jl::intake::MountEntry> mounts;
-std::string actions;  // what the menu was asked for
 std::atomic<int> executorAsked{0};
 std::chrono::steady_clock::time_point steady;  // steadyNow
 std::function<jl::intake::TagFlowHost()> flowHost;
 std::function<jl::intake::SessionHost()> ownSessionHost;
+std::function<jl::intake::ActionFlowHost()> ownActionHost;
 // The disk: the files by their path, and those on a share that is gone.
 std::map<std::string, std::string> disk;
 std::vector<std::string> gone;
@@ -367,14 +368,5 @@ FileProbe probeFile(const std::string &path) {
     if (std::ranges::count(gone, path) > 0) return FileProbe::Unreachable;
     return disk.contains(path) ? FileProbe::Regular : FileProbe::Missing;
 }
-void buildContextActions(metadb_handle_list_cref sel, pfc::list_t<jl_context_action> &out) {
-    jl_context_action one;
-    one.title = "Propose";
-    one.action_id = 7;
-    out.add_item(one);
-    actions += "menu for " + std::to_string(sel.get_count()) + ";";
-}
-void executeContextAction(uint32_t id, metadb_handle_list_cref sel) {
-    actions += "run " + std::to_string(id) + " on " + std::to_string(sel.get_count()) + ";";
-}
+ActionFlowHost actionFlowHost() { return ownActionHost(); }
 JL_COMPONENT_END

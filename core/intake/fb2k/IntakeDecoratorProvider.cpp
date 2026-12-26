@@ -46,6 +46,7 @@
 #include <SDK/foobar2000.h>
 
 #include "../../../shared/jl_decorator_api.h"
+#include "intake/fb2k/IntakeActionFlow.h"
 #include "intake/fb2k/IntakeFieldProvider.h"
 #include "intake/fb2k/IntakeNativePath.h"
 #include "intake/fb2k/IntakePlatform.h"

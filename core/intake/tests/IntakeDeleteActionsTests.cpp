@@ -114,13 +114,15 @@ TEST(guards) {
     Menu menu(world);
     menu.startRunScan();
     world.executor->runAll();
+    IncomeSwap swap(menu.runs(), world.playlistsHost());
+    DeleteActions remove(menu.runs(), swap, menu.deleteHost());
     ActionEntry entry;
     entry.action = IntakeAction::DeleteLocal;
     entry.enabled = true;
     for (int n : {2, 3}) entry.roots.push_back(actionRootFor(world.records[n]));
-    CHECK_EQ(menu.remove.remove(entry), "not run: no placed root with placed.verified", "none is placed and verified");
+    CHECK_EQ(remove.remove(entry), "not run: no placed root with placed.verified", "none is placed and verified");
     entry.roots.push_back(actionRootFor(world.records[1]));
-    CHECK_EQ(menu.remove.remove(entry), "reading the file lists of 1 root", "only the one that is");
+    CHECK_EQ(remove.remove(entry), "reading the file lists of 1 root", "only the one that is");
     world.executor->runAll();
     CHECK(menu.sheets.size() == 1 && menu.sheets[0]->asked().find("Delete the local copy of this album?") != std::string::npos, "asked for it alone");
     if (menu.sheets.empty()) return;
@@ -128,7 +130,7 @@ TEST(guards) {
     CHECK(!sheet->form->offersSwap(), "no row, no swap");
     sheet->answered(DeleteAnswer::SwapThenDelete);
     world.executor->runAll();
-    CHECK(!menu.remove.asking() && world.processes->calls.empty(), "a swap that was not offered deletes nothing");
+    CHECK(!remove.asking() && world.processes->calls.empty(), "a swap that was not offered deletes nothing");
     setLogBackend(nullptr);
 }
 
