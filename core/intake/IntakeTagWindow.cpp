@@ -613,7 +613,7 @@ std::optional<std::string> TagWindow::beginTyping(const TagTableRow &row) {
     std::string start;
     if (const TagPick *p = model_.pick(row.path, row.field)) start = tagValueText(p->value);
     else if (f->current.size() == 1) start = tagValueText(f->current[0].value);
-    typing_ = Typing{row.path, row.field, start};
+    typing_ = Typing{row.path, row.field};
     return start;
 }
 
@@ -621,12 +621,12 @@ void TagWindow::commitTyping() {
     if (typing_) view_->endTyping(true);
 }
 
-void TagWindow::endTyping(bool keep, const std::string &text) {
+void TagWindow::endTyping(bool keep, const std::string &shown, const std::string &text) {
     if (!typing_) return;
     const Typing typing = *std::exchange(typing_, std::nullopt);
     // The start text picks nothing: a pick there stays as it was, with its
     // source.
-    const bool changed = keep && text != typing.start && picksAllowed() &&
+    const bool changed = keep && text != shown && picksAllowed() &&
                          model_.pickTyped(typing.path, typing.field, text) == TagPickStatus::Ok;
     if (reloadPending_) {
         if (changed) picksChanged(nullptr);

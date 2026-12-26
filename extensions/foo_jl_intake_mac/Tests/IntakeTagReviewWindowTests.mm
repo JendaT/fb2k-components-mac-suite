@@ -450,6 +450,14 @@ static void testTyping() {
     CHECK(p && p->source == TagSource::User && p->value == TagValue({"UAT Artist 2"}), "a changed text is a typed pick");
     [w pickAtRow:albumArtist column:TagColumn::Current];
 
+    // The field drops a leading U+FEFF, which is no change by the user.
+    const NSInteger marked = [w rowForPath:kT2 field:"TITLE"];
+    const std::string withMark = "\xEF\xBB\xBFMarked";
+    CHECK(w.model->pickTyped(kT2, "TITLE", withMark) == TagPickStatus::Ok, "a value with a mark");
+    CHECK([w beginTypingAtRow:marked] && [editorOf(w, marked).string isEqualToString:@"Marked"], "shown without it");
+    [w.window makeFirstResponder:w.outlineView];
+    CHECK(w.model->pick(kT2, "TITLE")->value == TagValue({withMark}), "nothing typed: it stays");
+
     const NSInteger title = [w rowForPath:kT1 field:"TITLE"];
     CHECK([w beginTypingAtRow:title], "Escape test");
     editorOf(w, title).string = @"dropped";

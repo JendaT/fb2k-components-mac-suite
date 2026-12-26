@@ -68,9 +68,9 @@ struct Rig {
         return window->key({k, {}, modifiers, false}, on.get());
     }
     bool type(const char *path, const char *field, const char *text) {
-        if (!window->beginTyping(*row(path, field))) return false;
-        view->typed = text;
-        window->endTyping(true, text);
+        const std::optional<std::string> start = window->beginTyping(*row(path, field));
+        if (!start) return false;
+        window->endTyping(true, *start, text);
         return true;
     }
 };
@@ -319,7 +319,7 @@ TEST(typing) {
     const TagTableRowPtr artist = rig.row("01.wav", "ARTIST"), title = rig.row("01.wav", "TITLE");
     CHECK_EQ(w.beginTyping(*artist).value_or("?"), "A; B", "from the current value");
     CHECK(w.typing() && !w.mayType(*title) && !w.beginTyping(*title), "one at a time");
-    w.endTyping(true, "A; B");
+    w.endTyping(true, "A; B", "A; B");
     CHECK(!w.typing() && !rig.picked("01.wav", "ARTIST") && rig.picks == 0, "the start text picks nothing");
     CHECK(rig.type("01.wav", "ARTIST", "A; C; D") && rig.picked("01.wav", "ARTIST")->value == TagValue({"A", "C", "D"}),
           "artists are split");
@@ -327,31 +327,37 @@ TEST(typing) {
     CHECK(rig.type("01.wav", "TITLE", "") && rig.picked("01.wav", "TITLE")->value.empty(), "an empty text removes");
     CHECK_EQ(rig.picks, 2, "both reported");
     w.beginTyping(*title);
-    w.endTyping(false, "dropped");
+    w.endTyping(false, "", "dropped");
     CHECK(rig.picked("01.wav", "TITLE")->value.empty() && rig.picks == 2, "Escape drops the typing");
     CHECK_EQ(w.beginTyping(*rig.row("", "ALBUM")).value_or("?"), "", "nothing to start from where the files disagree");
-    w.endTyping(false, "");
+    w.endTyping(false, "", "");
     CHECK(!w.mayType(*rig.row("03.m4a", "TITLE")) && !w.mayType(*w.rows()[0]), "no typing there");
     CHECK_EQ(w.beginTyping(*rig.row("", "DATE")).value_or("?"), "2026-03-01", "from the pick");
-    w.endTyping(true, "2026-03-01");
+    w.endTyping(true, "2026-03-01", "2026-03-01");
     CHECK(rig.picked("", "DATE")->source == TagSource::Mb && rig.picked("", "DATE")->applied, "which stays as it was");
+
+    // A control that can't show the start text as it is.
+    CHECK(w.model().pickTyped("02.wav", "TITLE", "\uFEFFMarked") == TagPickStatus::Ok, "a value with a mark");
+    CHECK_EQ(w.beginTyping(*rig.row("02.wav", "TITLE")).value_or("?"), "\uFEFFMarked", "the start text has it");
+    w.endTyping(true, "Marked", "Marked");
+    CHECK(rig.picked("02.wav", "TITLE")->value == TagValue({"\uFEFFMarked"}) && rig.picks == 2, "the field's own change picks nothing");
 
     // A reply waits for the end of the typing.
     w.beginTyping(*title);
     rig.view->shown.clear();
     w.merge(reply("income"), TagReviewModel::MergeKind::Reread);
     CHECK_EQ(rig.view->count("table"), 0u, "the table stays while typing");
-    w.endTyping(true, "Kept");
+    w.endTyping(true, "", "Kept");
     CHECK_EQ(rig.view->count("table"), 1u, "and is shown after it, once");
     CHECK(rig.picked("01.wav", "TITLE")->value == TagValue({"Kept"}), "with the typed value");
     w.beginTyping(*rig.row("01.wav", "TITLE"));
     rig.view->shown.clear();
     w.modelChanged();
-    w.endTyping(false, "");
+    w.endTyping(false, "", "");
     CHECK_EQ(rig.view->count("table"), 1u, "dropped typing: after it too");
     w.beginTyping(*rig.row("01.wav", "TITLE"));
     rig.view->shown.clear();
-    w.endTyping(false, "");
+    w.endTyping(false, "", "");
     CHECK_EQ(rig.view->shown.size(), 1u, "without a reply only the row");
 
     // A button pressed while typing takes the typed value first.
@@ -362,8 +368,28 @@ TEST(typing) {
     // Blocked meanwhile: the typed text is lost.
     w.beginTyping(*rig.row("02.wav", "TITLE"));
     w.block(kTagControlPicks, "Writing tags");
-    w.endTyping(true, "Too late");
+    w.endTyping(true, "By Apply", "Too late");
     CHECK(rig.picked("02.wav", "TITLE")->value == TagValue({"By Apply"}), "picks blocked while typing");
+}
+
+TEST(dismissedPrompts) {
+    g_context = "dismissed prompts";
+    Rig rig("income");
+    TagWindow &w = *rig.window;
+    CHECK(rig.type("01.wav", "TITLE", "Typed"), "a pick to lose");
+    rig.view->answer = -1;
+    for (const int dismissed : {1, -1, -1000}) {
+        w.requestClose();
+        CHECK(!w.mayClose() && rig.view->open.size() == 2, "both ways to close ask");
+        for (const auto &done : std::exchange(rig.view->open, {})) done(dismissed);
+        CHECK(!w.closed() && rig.view->closes == 0, "nothing chosen: it stays");
+    }
+
+    // The close box may close it, and quit comes before it has: one close is enough.
+    Rig quit("income");
+    CHECK(quit.window->mayClose(), "nothing to lose");
+    quit.window->closeWithoutAsking();
+    CHECK_EQ(quit.view->closes, 0, "it closes already");
 }
 
 TEST(aColumn) {

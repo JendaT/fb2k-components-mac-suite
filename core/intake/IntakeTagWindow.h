@@ -230,7 +230,12 @@ public:
     virtual void showNotice() = 0;
     // Hands the text to TagWindow::endTyping and gives the table the keyboard.
     virtual void endTyping(bool keep) = 0;
-    // `done` gets the index of the button chosen.
+    // `done` gets the index of the button chosen, once, on the main thread.
+    // Button 0 is the one that acts, so a prompt that goes away without a
+    // choice (Escape, its close box, its window closing) reports the last
+    // button or a negative number, and 0 only when there is one button. A
+    // prompt that is open when the window closes may also report nothing.
+    // Works while the window is hidden.
     virtual void ask(const TagPrompt &prompt, std::function<void(int chosen)> done) = 0;
     virtual void bringToFront() = 0;
     // Closes the window without asking and reports it (windowClosed).
@@ -350,7 +355,10 @@ public:
     // The text to start with; nothing when the row takes no pick.
     std::optional<std::string> beginTyping(const TagTableRow &row);
     // The field is a cell again by now.
-    void endTyping(bool keep, const std::string &text);
+    // `shown`: what the field showed before the user typed, read back from it,
+    // since a control may alter the start text (NSString drops a leading
+    // U+FEFF). `text`: what it holds now.
+    void endTyping(bool keep, const std::string &shown, const std::string &text);
     bool typing() const { return typing_.has_value(); }
 
     // The close box: whether the window may close now. If not, it has asked.
@@ -360,7 +368,7 @@ public:
 
 private:
     struct Typing {
-        std::string path, field, start;
+        std::string path, field;
     };
     struct Progress {
         std::string activity, detail;

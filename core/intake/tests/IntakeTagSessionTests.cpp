@@ -283,8 +283,10 @@ TEST(writing) {
     CHECK(again.endWrite(kStored), "taken by the window");
     CHECK(!again.session->writeRunning() && again.reads->calls.size() == 2 && again.reads->passes(1, "--offline"), "read again");
     const size_t lookups = again.lookups->calls.size();
+    const std::string said = again.line();
     again.answer(*again.reads, reply());
     CHECK_EQ(again.lookups->calls.size(), lookups + 1, "and looked up again, once");
+    CHECK(!said.empty() && again.line() == said, "what the write did stays in view");
 
     // E_LOCKED reads nothing again, so the dropped lookup runs again by itself.
     Rig locked;
@@ -328,7 +330,7 @@ TEST(playback) {
     rig.playing = true;
     TagWindow &w = rig.session->window();
     w.beginTyping(*w.rowAt(tagRowKey("01.wav", "TITLE")));
-    w.endTyping(true, "Typed");
+    w.endTyping(true, "", "Typed");
     rig.press(TagRequest::Apply);
     CHECK(rig.jobs.empty() && rig.stops == 0 && rig.view->prompts.size() == 1, "Cancel: nothing");
     CHECK_EQ(rig.view->prompts[0].message, "Stop playback and write tags?", "the question");
@@ -336,6 +338,21 @@ TEST(playback) {
     rig.press(TagRequest::Apply);
     CHECK(rig.stops == 1 && rig.jobs.size() == 1 && rig.jobs[0].form == TagWriteForm::Write, "stopped, then written");
     CHECK(rig.jobs[0].writePaths == std::vector<std::string>({"01.wav"}), "the file it changes");
+
+    // Asked twice, and both prompts answered.
+    Rig twice;
+    twice.open("placed");
+    twice.answer(*twice.reads, library);
+    twice.answer(*twice.lookups, library);
+    twice.playing = true;
+    twice.view->answer = -1;
+    for (int i = 0; i < 3; i++) twice.session->window().events.undo("u_000000000001");
+    CHECK(twice.view->open.size() == 3 && twice.jobs.empty(), "each asks");
+    twice.view->open[0](-1000);
+    CHECK(twice.stops == 0 && twice.jobs.empty(), "a dismissed one writes nothing");
+    twice.view->open[1](0);
+    twice.view->open[2](0);
+    CHECK_EQ(twice.jobs.size(), 1u, "one write");
 }
 
 TEST(placedMeanwhile) {
@@ -432,6 +449,19 @@ TEST(aFolder) {
     CHECK(rig.session->shows(byId), "and the id's");
     rig.press(TagRequest::ReadAgain);
     CHECK(rig.reads->calls.size() == 2 && !rig.reads->passes(1, "--offline"), "each read is a full one");
+    rig.answer(*rig.reads, placedReply());
+
+    // The first write puts the folder's path into the journal.
+    TagWindow &w = rig.session->window();
+    w.beginTyping(*w.rowAt(tagRowKey("01.wav", "TITLE")));
+    w.endTyping(true, "", "Typed");
+    rig.press(TagRequest::Apply);
+    CHECK(rig.jobs.size() == 1 && rig.jobs[0].request.releaseDir == "/library/One", "the write goes by the folder");
+    rig.endWrite(changed(changed(kStored, "null", "\"/library/One\""), "\"store\"", "\"write\""));
+    CHECK(!rig.session->address().byAudio && w.header().note.empty(), "from then on by the id");
+    CHECK(rig.reads->calls.size() == 3 && rig.reads->passes(2, "--offline") && rig.reads->passes(2, kId) &&
+              !rig.reads->passes(2, "--release-dir"),
+          "the read after it too");
 }
 
 TEST(theLastReference) {

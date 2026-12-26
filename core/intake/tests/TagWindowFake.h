@@ -16,7 +16,7 @@ struct TagViewFake final : jl::intake::TagWindowView {
         std::vector<std::function<void(int)>> open;  // prompts not answered yet, when `answer` is below 0
         int answer = 1;                           // the button every prompt gets
         std::string selected;                     // the key of the selected row
-        std::string typed;                        // the text in the field being typed in
+        std::string start, typed;                 // the field being typed in: what it showed first, and its text
         int fronts = 0, closes = 0;
 
         size_t count(const std::string &what) const {
@@ -34,7 +34,7 @@ struct TagViewFake final : jl::intake::TagWindowView {
     void showProgress() override { seen_->shown.push_back("progress"); }
     void showNotice() override { seen_->shown.push_back("notice"); }
     void endTyping(bool keep) override {
-        if (const auto w = seen_->window.lock()) w->endTyping(keep, seen_->typed);
+        if (const auto w = seen_->window.lock()) w->endTyping(keep, seen_->start, seen_->typed);
     }
     void ask(const jl::intake::TagPrompt &prompt, std::function<void(int)> done) override {
         seen_->prompts.push_back(prompt);

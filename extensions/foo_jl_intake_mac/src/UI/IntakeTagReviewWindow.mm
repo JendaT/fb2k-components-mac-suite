@@ -392,6 +392,7 @@ NSScrollView *makeTextList(NSTextView *__strong *outText, NSLayoutConstraint *__
     // typing New value
     IntakeTagItem *_editing;
     IntakeTagEditField *_editField;
+    std::string _editShown;  // its text before the user typed
 
     BOOL _tornDown;
 
@@ -1067,6 +1068,7 @@ NSScrollView *makeTextList(NSTextView *__strong *outText, NSLayoutConstraint *__
     _editField.backgroundColor = [NSColor textBackgroundColor];
     _editField.textColor = [NSColor labelColor];
     _editField.stringValue = jl::ns(*start);
+    _editShown = jl::str(_editField.stringValue);
     _editField.placeholderString = jl::ns(kTagTypingHint);
     _editField.cell.scrollable = YES;  // a long value scrolls while typed
     _editField.lineBreakMode = NSLineBreakByClipping;
@@ -1108,7 +1110,7 @@ NSScrollView *makeTextList(NSTextView *__strong *outText, NSLayoutConstraint *__
     field.placeholderString = nil;
     field.cell.scrollable = NO;
     field.lineBreakMode = NSLineBreakByTruncatingTail;
-    if (const auto model = _model.lock()) model->endTyping(keep, typed);
+    if (const auto model = _model.lock()) model->endTyping(keep, _editShown, typed);
 }
 
 - (void)typingEnded:(IntakeTagEditField *)field movement:(NSInteger)movement {

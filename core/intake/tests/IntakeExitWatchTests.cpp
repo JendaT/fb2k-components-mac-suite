@@ -24,6 +24,7 @@ struct System {
     ProcessStartTime started{100, 5};  // of the process that has pid 7 now
     bool alive = true;
     int armed = 0;
+    bool atOnce = false;  // the end is seen and reported while the watch is being armed
 
     std::unique_ptr<ExitWatch> watch(ProcessStartTime start) {
         ExitWatchSystem system;
@@ -31,6 +32,10 @@ struct System {
             log += "arm " + std::to_string(pid) + ";";
             seen = std::move(tell);
             armed++;
+            if (atOnce) {
+                seen();
+                executor.runAll();
+            }
             return std::shared_ptr<void>(&armed, [](void *count) { --*static_cast<int *>(count); });
         };
         system.live = [this](std::int64_t, const ProcessStartTime &expected) {
@@ -74,6 +79,12 @@ TEST(oneThatHasEnded) {
     reused.executor.runAll();
     CHECK_EQ(reused.take(), "arm 7;check;gone 7;report;", "another process has its pid");
     CHECK_EQ(gone.armed + reused.armed, 0, "nothing stays armed");
+    System fast;
+    fast.atOnce = true;
+    const auto during = fast.watch({100, 5});
+    fast.executor.runAll();
+    CHECK_EQ(fast.take(), "arm 7;seen 7;report;", "while it is being armed");
+    CHECK_EQ(fast.armed, 0, "let go all the same");
     System both;
     both.alive = false;
     const auto third = both.watch({100, 5});
