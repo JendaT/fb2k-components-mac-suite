@@ -8,7 +8,6 @@
 #import "DragSourceBuilder.h"
 
 #include "../fb2k_sdk.h"
-#import "../Core/PlaylistCommands.h"
 #include "../Core/VolumeLocality.h"
 #import "../UI/SimPlaylistDragItem.h"
 #import "../UI/SimPlaylistDropPayload.h"
@@ -16,7 +15,6 @@
 #include "ComponentInfo.h"
 #include "DragNativePath.h"
 #include "SDKGuard.h"
-#include "simplaylist/fb2k/DragTracks.h"
 #include "../Core/CoreNames.h"
 
 #include <vector>
@@ -54,14 +52,6 @@ NSArray *simplaylist::dragTrackEntities(NSString *source, NSString *kind, NSArra
     std::vector<std::string> names;
     for (NSString *name in ids) names.push_back(textOf(name));
     return plistOf(dragEntities(textOf(source), textOf(kind), tracks, ids ? &names : nullptr));
-}
-
-SimPlaylistDragSource *simplaylist::buildDragSource(NSIndexSet *indices, SimPlaylistDragCapture *capture,
-                                                    NSInteger sourcePlaylist, NSString *sourceRef, bool archivesIndices,
-                                                    bool debugRendering) {
-    const bool read = capture && [capture capture].tracks;
-    return buildDragSource(indices, read ? std::optional(dragTracksOf(*[capture capture].tracks)) : std::nullopt, capture,
-                           sourcePlaylist, sourceRef, archivesIndices, debugRendering);
 }
 
 SimPlaylistDragSource *simplaylist::buildDragSource(NSIndexSet *indices, std::optional<std::vector<DragTrack>> read, id capture,

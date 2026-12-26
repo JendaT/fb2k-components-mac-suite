@@ -2,8 +2,8 @@
 //  ListInputTests.cpp
 //  foo_simplaylist_mac
 //
-//  Presses, keys, commands and the wheel in List and Rows, on a view that writes down what it is told. The Mac view's own
-//  answers to the same are in Tests/SimPlaylistViewInputTests.mm.
+//  Presses, keys, commands and the wheel in List and Rows, on a view that writes down what it is told. How the Mac's
+//  events come to it is Tests/SimPlaylistPanelInputTests.mm's.
 //
 
 #include "FakeListView.h"

@@ -15,6 +15,7 @@
 #include "simplaylist/DragPlan.h"
 #include "simplaylist/DropPlan.h"
 #include "simplaylist/ListPaintRules.h"
+#include "simplaylist/OpenPathMarks.h"
 #include "simplaylist/PreferencesMenu.h"
 #include "simplaylist/TrackMenu.h"
 #include "simplaylist/fb2k/ColumnProviders.h"
@@ -77,7 +78,7 @@ void PanelController::run(PanelCommand c) {
             runGuarded("Copy", [&] {
                 const std::optional<DragCapture> capture = m_commands->capture(m_selection.selected());
                 if (!capture) return;
-                PanelDragContent content = dragContent(capture);
+                PanelDragContent content = dragContent(m_selection.selected(), capture);
                 content.movesFiles = false;
                 m_view->setClipboard(std::move(content));
                 if (c == PanelCommand::Cut) removeSelection();
@@ -145,18 +146,25 @@ void PanelController::leaveForInput(bool focusesList) {
 
 void PanelController::withStyleMenu(PanelMenu &menu, int submenu, std::function<void(int id)> chosen) {
     // Anything else under the pointer shows the panel as it is.
-    menu.highlighted = m_alive.guard([this](int id) { m_styleMenu->highlighted(styleChoiceOf(id).value_or(-1)); });
+    menu.highlighted = m_alive.guard([this](int id) {
+        const std::int64_t choice = styleChoiceOf(id).value_or(-1);
+        SPL_MARK(style_menu, spl_probe::style_menu_highlight, (int32_t)choice);
+        m_styleMenu->highlighted(choice);
+    });
     menu.submenu = m_alive.guard([this, submenu](int id, bool opened) {
         if (id != submenu) return;
         if (opened) {
+            SPL_MARK(style_menu, spl_probe::style_menu_open);
             m_styleMenu->menuOpened();
         } else {
+            SPL_MARK(style_menu, spl_probe::style_menu_close);
             m_styleMenu->menuClosed();
         }
     });
     menu.chosen = m_alive.guard([this, chosen = std::move(chosen)](int id) {
         if (id != 0) chosen(id);
         if (!open()) return;
+        SPL_MARK(style_menu, spl_probe::style_menu_return);
         m_pinFrom = PinFrom::Selection;
         m_pinTrack = -1;
         m_styleMenu->menuReturned();
@@ -232,28 +240,37 @@ void PanelController::menuWanted(PanelPart part, std::optional<Point> at) {
         case RightClickMenu::Tracks: break;
     }
     pinAt(m_list->toDocument(where));
+    PanelMenu menu = trackMenu(tracks, trackAt(clicked));
+    if (!menu.items.empty()) m_view->showMenu(part, where, std::move(menu));
+}
+
+PanelMenu PanelController::trackMenu(metadb_handle_list_cref tracks, const metadb_handle_ptr &clicked) {
     PanelMenu menu;
-    runGuarded("Context menu build", [&] { menu.items = m_trackMenu->open(tracks, trackAt(clicked)); });
-    if (menu.items.empty()) return;
+    runGuarded("Context menu build", [&] { menu.items = m_trackMenu->open(tracks, clicked); });
+    if (menu.items.empty()) return menu;
     menu.host = HostMenu{tracks, selectionType(), (int)TrackCommand::HostCommands,
                          m_alive.guard([this](std::vector<MenuItem> &items) { m_trackMenu->hostCommandsMade(items); })};
     menu.keys = {{(int)TrackCommand::ShowInBrowser, {.key = Key::Return, .modifiers = ModAlt}}};
     withStyleMenu(menu, (int)TrackCommand::StyleMenu, [this](int id) {
         if (!m_trackMenu->choose(id)) styleChosen(id);
     });
-    m_view->showMenu(part, where, std::move(menu));
+    return menu;
 }
 
 void PanelController::showColumnMenu(int column, Point at) {
     m_pinFrom = PinFrom::Selection;
     m_pinTrack = -1;
+    m_view->showMenu(PanelPart::Header, at, columnMenu(column));
+}
+
+PanelMenu PanelController::columnMenu(int column) {
     PanelMenu menu;
     menu.items = m_columns->menu(column, styleItems());
     menu.keys = {{kUndoSortId, {.key = Key::Character, .text = "z", .modifiers = ModPrimary}}};
     withStyleMenu(menu, kStyleSubmenuId, [this](int id) {
         if (!styleChosen(id)) m_columns->menuChosen(id);
     });
-    m_view->showMenu(PanelPart::Header, at, std::move(menu));
+    return menu;
 }
 
 // MARK: - Columns
@@ -364,7 +381,9 @@ void PanelController::sortEnded(ColumnSortEnd end, const PlaylistRef &ref, const
         const OwnReorder ownReorder{*m_session};
         if (end == ColumnSortEnd::Refused || end == ColumnSortEnd::NoPattern) m_view->beep();
         if (end != ColumnSortEnd::Sorted && end != ColumnSortEnd::AlreadyInOrder) return;
+        SPL_BEGIN(sort_flush);
         flush();
+        SPL_END(sort_flush, end == ColumnSortEnd::Sorted ? 1 : 0);
         if (m_sortMark.set({ref, key, descending, end == ColumnSortEnd::Sorted}, m_session->current())) updateHeader();
     });
 }
@@ -393,7 +412,7 @@ HeaderPlan PanelController::headerPlan(Size size, const Rect &dirty) const {
 
 // MARK: - Drags
 
-PanelDragContent PanelController::dragContent(const std::optional<DragCapture> &capture) const {
+PanelDragContent PanelController::dragContent(const IndexSet &indices, const std::optional<DragCapture> &capture) const {
     PanelDragContent content;
     content.captured = capture.has_value();
     std::vector<DragTrack> tracks;
@@ -402,7 +421,7 @@ PanelDragContent PanelController::dragContent(const std::optional<DragCapture> &
         content.positions = capture->indices;
         tracks = dragTracksOf(*capture->tracks);
     } else {
-        for (const IndexSet::Range &range : m_selection.selected().ranges()) {
+        for (const IndexSet::Range &range : indices.ranges()) {
             for (int64_t i = range.begin; i < range.end; i++) content.positions.push_back((size_t)i);
         }
     }
@@ -417,14 +436,18 @@ PanelDragContent PanelController::dragContent(const std::optional<DragCapture> &
 
 void PanelController::letGoOfDrag() { ownDrag() = {}; }
 
-void PanelController::startDrag() {
+PanelDragContent PanelController::takeForDrag(const IndexSet &indices) {
     OwnDrag &own = ownDrag();
     own = {};
     runGuarded("Drag snapshot", [&] {
         own.fromBrowser = m_commands->showsBrowser();
-        own.capture = m_commands->capture(m_selection.selected());
+        own.capture = m_commands->capture(indices);
     });
-    if (m_view->startDrag(dragContent(own.capture))) return;
+    return dragContent(indices, own.capture);
+}
+
+void PanelController::startDrag() {
+    if (m_view->startDrag(takeForDrag(m_selection.selected()))) return;
     m_dragging = false;
     ownDrag() = {};
 }

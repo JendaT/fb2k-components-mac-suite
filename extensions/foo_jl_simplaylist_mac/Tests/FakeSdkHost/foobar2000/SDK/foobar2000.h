@@ -271,6 +271,9 @@ struct Track {
     std::map<std::string, std::string> texts;  // by pattern; one that isn't there gives "?"
 };
 
+// A suite's own text of a track, in the place of its texts.
+inline std::function<std::optional<std::string>(const Track &, const std::string &)> textOf;
+
 // The test's: one host call, by the SDK's name for it. It may block, throw and look at the thread it's on.
 void called(const char *what);
 void console(const std::string &line);
@@ -469,6 +472,9 @@ public:
         out.set_string(textOf(script));
     }
     std::string textOf(const titleformat_object::ptr &script) const {
+        if (fake_host::textOf) {
+            if (std::optional<std::string> given = fake_host::textOf(track, script->pattern)) return *given;
+        }
         const auto found = track.texts.find(script->pattern);
         return found == track.texts.end() ? "?" : found->second;
     }

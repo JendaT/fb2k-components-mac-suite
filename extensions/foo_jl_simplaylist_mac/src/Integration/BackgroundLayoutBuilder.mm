@@ -7,7 +7,6 @@
 
 #include "BackgroundLayoutBuilder.h"
 
-#import "../UI/SimPlaylistController.h"
 #import "../Core/AlbumArtCache.h"
 #import "PlaylistCallbacks.h"
 #include "../Core/BackgroundBuildClock.h"
@@ -44,14 +43,7 @@ public:
         return kBackgroundBuilderEnabled;
     }
     double now() override { return buildClockSeconds(); }
-    BackgroundBuilder::Panels panels() override {
-        BackgroundBuilder::Panels all = openPanels().forBuilder();
-        for (SimPlaylistController *panel in SimPlaylistCallbackManager_controllers()) {
-            all.specs.push_back([panel backgroundBuildSpec]);
-            if (![panel isIdleForBackgroundBuild]) all.idle = false;
-        }
-        return all;
-    }
+    BackgroundBuilder::Panels panels() override { return openPanels().forBuilder(); }
     // It takes the cache's lock.
     bool isWaitingForArtInView() override { return [[AlbumArtCache sharedCache] isWaitingForArtInView]; }
     uint64_t threadMicroseconds() override { return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) / 1000; }

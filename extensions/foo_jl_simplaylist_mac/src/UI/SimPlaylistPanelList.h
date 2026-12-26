@@ -31,6 +31,12 @@ NS_ASSUME_NONNULL_BEGIN
 // One of this process's lists has a drag going on. The pasteboard doesn't say so.
 @property (nonatomic, readonly) BOOL dragging;
 
+// The Option key of a drop, in the keyboard's place: the probe's and a test's. nil: the keyboard's.
+@property (nonatomic, nullable) NSNumber *optionHeld;
+#if SIMPLAYLIST_PROBE
+@property (nonatomic, readonly) NSUInteger probeWheels;   // the wheel events it has scrolled by
+#endif
+
 // Where a point of the controller's, from the corner of what is seen, lies in the view.
 - (NSPoint)documentPoint:(jl::Point)visible;
 
@@ -48,6 +54,9 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, nullable) NSButton *button;
 // Asks the controller for the band's button again and draws.
 - (void)renew;
+#if SIMPLAYLIST_PROBE
+@property (nonatomic, readonly) NSUInteger probeDraws;
+#endif
 
 @end
 

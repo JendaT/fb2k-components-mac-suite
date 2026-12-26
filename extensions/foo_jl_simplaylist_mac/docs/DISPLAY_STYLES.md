@@ -25,13 +25,11 @@ Elsewhere:
 | `Core/GroupColumnShown.h` | no | The group column the panel shows: 0 in Rows and Grid, never stored, no gesture |
 | `Core/DisplayStyleOptions.h` | no | The nine choices of the menu and the Preferences box, `applyChoice`, `choiceMatches`, the key writes |
 | `Core/StylePreview.h` | no | The live preview's session and pin, and the pin a run of committed switches keeps (D190) |
-| `UI/SimPlaylistView+Styles.h` | no | The view's style state (a class extension, Grid's as one `GridViewModel`) and each style's entry points (a category per style) |
-| `UI/SimPlaylistView+Rows.mm`, `UI/SimPlaylistView+Grid.mm` | no | Rows' and Grid's draws, art plans, art marks; Grid's hosting of the core's viewport, input and drops. The rules are `core/simplaylist`'s `RowsViewModel`, `GridViewModel` and `GridPaintRules` |
-| `UI/SimPlaylistView+ListParts.h`, `UI/SimPlaylistViewDrawing.h` | no | List's private methods the style files reuse (declarations only), and copies of the file-static drawing helpers they need |
-| `UI/SimPlaylistView+Links.{h,mm}` | no | The Artist and Album links in List and Rows, none in Grid (unified-search S43, K6); what the Rows file draws of them it asks from here |
-| `UI/SimPlaylistView+Edit.{h,mm}` | no | In-place tag editing (S47) in List and Rows, none in Grid. Rows' title and artist lines are texts of their own beside its columns: `BrowserLinks::kTitleLinePlace` and `kArtistLinePlace`, placed by `rows_cellForIndex:place:text:` |
-| `UI/SimPlaylistStyleMenu.{h,mm}` | no | The Display Style submenu and the standalone menu; the menus' delegate, which drives the preview |
-| `UI/SimPlaylistController+Styles.{h,mm}` | header no, .mm yes | The menu's host: the preview steps, the pin, the commit's key writes |
+| `core/simplaylist/RowsViewModel.{h,cpp}`, `GridViewModel.{h,cpp}` | no | Rows' and Grid's geometry, input and what they draw; `UI/SimPlaylistPlanPainter.h` draws it |
+| `core/simplaylist/LinkSession.h` | no | The Artist and Album links in List and Rows, none in Grid (unified-search S43, K6); what the Rows file draws of them it asks from here |
+| `core/simplaylist/TagEditSession.h` | no | In-place tag editing (S47) in List and Rows, none in Grid. Rows' title and artist lines are texts of their own beside its columns: `BrowserLinks::kTitleLinePlace` and `kArtistLinePlace`, placed by `rows_cellForIndex:place:text:` |
+| `core/simplaylist/StyleMenu.{h,cpp}` | no | The Display Style submenu and the standalone menu; the menus' delegate, which drives the preview |
+| `core/simplaylist/fb2k/PanelControllerStyles.cpp` | header no, .mm yes | The menu's host: the preview steps, the pin, the commit's key writes |
 | `Integration/SimPlaylistSettingsLoader.mm` | yes | Reads the three keys; `storeDisplayStyleKeyWrite`, the one key mapping the menu and Preferences write through |
 | `UI/SimPlaylistPreferences.mm` | yes | The Display Style box |
 
@@ -57,7 +55,7 @@ field of the derive's policy, not of the groups, so a switch changes what is der
   model's header style 0 (light) or 3 (none). Grid: header style 3, List's `rowHeight` kept for the open group's rows. The
   controller passes `styledViewSettings(_settings)` through `-applyViewSettings` with separate background and finish
   flags. It keeps and diffs the settings as loaded and derives with `displayPolicy(_settings)`.
-- **`PlaylistLayoutModel` is shared.** Rows feeds it Rows' metrics (D171): a row is a track or a light header, so hit
+- **`LayoutModel` is shared.** Rows feeds it Rows' metrics (D171): a row is a track or a light header, so hit
   testing, keys, selection, drops, the anchor API and the benchmark checksum carry over. Grid feeds it header style 3 with
   no padding and no subgroups (D172), so a model row is a playlist index and every outside user of the row API (the
   selection, the decorations, the controller's focus echo, double-click and Return, the drop's insertion index) works
@@ -108,70 +106,31 @@ custom columns. With nothing stored it is Duration alone, worked out and not wri
 The look values (cell and text positions, the caption's font, the ring, the play badge) are provisional until the hands-on
 look (D168, D189, D193).
 
-## The dispatch table, as built
+## Who does what, by style
 
-The view stays one class, SDK-free and the only writer of its frame. Rows and Grid live in their own category files; each
-List method that hands over gains one added line, either a first-line guard that returns or an inserted line that doesn't.
-This is what `SimPlaylistView.mm` holds against c624231 (91 lines added, none removed or changed).
+The controller asks `RowsViewModel` in Rows, `GridViewModel` in Grid and the `ListGeometry`, `ListInput` and `LayoutModel` they share
+in List; the Mac draws the `RowPaintPlan` that comes out, whichever style it is (`UI/SimPlaylistPlanPainter.h`). Rules that are easy
+to miss:
 
-| Entry point in `SimPlaylistView.mm` | Rows | Grid |
-|---|---|---|
-| `#import` | `SimPlaylistView+Styles.h` | same |
-| `commonInit` | 2 inserted lines: `rowsTextCache`, count limit 1,000 | — |
-| `takeSettings:` | 2 appended lines: the style and the tile size | same |
-| `clipFrameDidChange:` | — | inserted at the top: `grid_clipFrameWillChange` (the outermost call captures the anchor with the layout built for the old width). Inserted after `updateDocumentSize`: `grid_clipFrameChangeEnded` (scrolls the anchor's item back if the column count changed) |
-| `applyDisplayLayout:` | — | inserted, in any style: the open group kept while a detected group still starts at its first track and that index still gives the track it opened on |
-| `clearFormattedValuesCache` | appended: `rowsTextCache` emptied | same |
-| `calculatedContentSize` | `{0, model height}`: the document is the clip's width | `grid_contentSize`: `{0, GridLayout height}` |
-| `yOffsetForRow:`, `rectForRow:`, `rowAtPoint:` | — | `grid_yOffsetForIndex:`, `grid_rectForIndex:`, `grid_indexAtPoint:` |
-| new `windowPointsPerTrack` | `rowHeight` | `grid_windowPointsPerTrack` |
-| new `reloadGeneration` | the layout generation, for the switch pin (Y14) | same |
-| `anchorIndex:offset:` | — | `grid_anchorIndex:offset:`: the hint, else `anchorAt` |
-| `scrollToPlaylistIndex:pixelOffset:` | — | inserted at the end: `grid_noteAppliedIndex:offset:` records the hint |
-| `drawPlanInRect:` paints `core/simplaylist/RowPaintPlan.h` | the same | the same, the tiles and the open album by `grid_drawTilesOf:inRect:` |
-| `prepareArtForDraw` | `rows_prepareArtForDraw` | `grid_prepareArtForDraw` |
-| `configuredArtSize` | `rowsArtSide` | `gridCoverSide` |
-| `artColumnRectInView`, `markArtColumnOutsideView` | `rows_…`: `ArtColumnMarks` with the cell column | `grid_…`: the visible rect; the full width outside it |
-| `tracksMayHaveChanged` | — | 3 inserted lines: the tile press dropped with List's, a double-click's tile dropped, the anchor hint kept only while its index gives its track (D194, D196) |
-| `dropPress` | — | inserted: the tile press and the double-click's tile dropped; the anchor hint dropped and its track let go of, and the open group's track, as the quit calls it (a host handle mustn't outlive `on_quit`) |
-| `setPlaylistToken:` | — | 3 inserted lines, in any style: the open group closed and its track let go of, the tile press and double-click's tile dropped |
-| `mouseDown:` | — | guard: tiles, the open header, estimated tiles. Open rows, gaps and a Ctrl+click fall through to List's body |
-| `mouseUp:` | — | inserted first line: a plain single click with no drag on a tile selects its group alone if its press kept a multi-selection, then opens or closes it; List's body then commits a held click and sends a double-click's `activateIndex` |
-| `rightMouseDown:` | — | guard for detected tiles |
-| `keyDown:` | — | guard: arrows, Page, Home, End, Cmd+Down, Cmd+Up, Escape; with no groups, none of them |
-| `invalidateDropIndicatorAtRow:`, `dropRowForInfo:` | — | `grid_invalidateDropIndicatorAtRow:`, `grid_dropRowForInfo:` (`GridLayout::dropTarget`) |
-| probe only: `probeRowsInRect:first:last:`, `probeEstimatedGroupInView`, `probeEachArtRectInView:` | `probeEachArtRectInView:` | all three |
-| probe only, new | `probeDisplayStyle`, `probeShownRectOfDrawnArt:`, `probeRowsColumnsDrawn` (K3) | `probeGridColumns`, `probeGridTileRect:`, `probeGridArtWanted:visible:bytes:`, `probeGridToggleGroupAt:`, `probeGridOpenStart`, `probeGridGroupStartBeside:` |
-
-Where the code differs from the design's table (p6-design §2.2):
-
-- **Grid's state is one struct ivar**, `GridViewModel` (`core/simplaylist`), not separate ivars (D193). Its group starts are shared by
-  `shared_ptr`, copied from the model once per layout generation.
-- **Rows' content size** has no floor of its own: `-updateDocumentSize` already sizes no smaller than the clip.
-- **Lines the design didn't list:** the open group kept across a push (`applyDisplayLayout:`, from §2.4's text), the tile
-  press and double-click resets in `tracksMayHaveChanged`, `dropPress` and `setPlaylistToken:` (D194), the hint's check in
-  `tracksMayHaveChanged` (D196), `reloadGeneration` (D190's pin, Y14) and the probe's Grid readouts (Y10, Y11).
-  `setPlaylistToken:`'s lines run in every style, so a switch to List and back never finds another playlist's group open.
+- **The open group** stays open over a push while a detected group still starts at its first track, and closes when the
+  panel shows another playlist, in every style: a switch to List and back never finds another playlist's group open.
 - **Right-click on a tile** asks the menu for the selection, as List's right-click does (D193). **Escape and Cmd+Up** are
   taken in Grid with nothing open; Cmd+Down, Cmd+Up and Escape move focus only (D193). Keys onto an estimated tile move the
   focus and leave the selection (D194).
-- **The data source gained two `@required` methods**: `rowsTextForIndex:` (Y5, asked only by Rows' draw) and
-  `prepareDecorationsForGroupRange:` (D194, asked only by Grid's draw, for the badges in its captions and open header, as
-  Grid's model has no header rows to name a group).
-- **The group column and gesture rules** are a pure header, `GroupColumnShown.h`, so a suite can test them; the columns
-  controller (SDK) goes by it (D189).
+- **The anchor hint** is kept only while its index still gives its track (D196).
+- **The group column and gesture rules** are `GroupColumnShown.h`, which `PanelColumns.h` goes by (D189).
 
 ## The L-rule, and how it was enforced
 
 **List's code was left as it was** for all of phase 6 (D182): zero diff in List's model files, additions only in
-`SimPlaylistView.{h,mm}`, `GroupLayout.{h,mm}` and `SimPlaylistRowProvider.mm`. What held it:
+the view, the derive and the row provider of the time. What held it:
 
 - **`Scripts/check_list_paths.sh`** (Y2, C1), a `run_tests.sh` suite from Y2 to Y15, so every `build.sh` and
   `build_probe.sh` ran it. Each guarded file is pinned by its git blob id at c624231, not the commit, as the pre-merge rebase
   rewrites commits and a blob id survives it. 18 files had to hash to their recorded ids; 5 had to show no removed or changed
   line in `diff -U0` against theirs. A negative control of its diff parser runs first. **Y16 took it out of the build's suite
-  list** (C1), so phases 7-8 and bug fixes can edit List's code. The script stays, as the record of phase 6's guard, and runs
-  by hand: `./Scripts/check_list_paths.sh`. At Y16 it still passes: 18 unchanged, 5 additions only.
+  list** (C1), so phases 7-8 and bug fixes can edit List's code. At Y16 it still passed:
+  18 unchanged, 5 additions only. It went when the files it guarded did.
 - **List's goldens** (`SimPlaylistViewListGoldenTests`, Y2 and its 2x fix), recorded on c624231's product code: List's
   geometry and input as FNV-1a 64 checksums over 96 cases, and a third table at a 2x backing scale. They stay as ordinary
   tests; re-recording takes a logged decision.
@@ -255,7 +214,7 @@ both size through `-updateDocumentSize`, and both keep the anchor. The session n
 - **Choosing** writes the style key and its option's key (`storeDisplayStyleKeyWrite`) and posts
   `SimPlaylistSettingsChangedNotification`, as Preferences' Header Display does: every panel applies the kLayout difference
   and none detects. The panel the menu was on already shows the choice, so its own load finds nothing to apply.
-- **The live preview** (D179, Y14) runs in the panel itself. `SimPlaylistStyleMenu` is the delegate of every menu it builds:
+- **The live preview** (D179, Y14) runs in the panel itself. `StyleMenu.h` is the delegate of every menu it builds:
   `menuWillOpen:` begins or resumes the session and cancels a pending revert; a highlight asks for the preview after 80 ms
   in the run loop's common modes, a later highlight replacing a waiting one; `menuDidClose:` asks for the revert a run-loop
   turn later, which an action or a reopening cancels. The controller's return from a menu it popped asks the style menu

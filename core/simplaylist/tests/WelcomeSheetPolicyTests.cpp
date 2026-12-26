@@ -214,7 +214,7 @@ std::string describe(const PreviewLook &look) {
     return out;
 }
 
-// A panel as the controller runs the welcome sheet's preview on it (SimPlaylistController+Styles.mm's welcomePreviewShow:
+// A panel as the controller runs the welcome sheet's preview on it (once welcomePreviewShow:
 // and welcomePreviewEndKeeping:), its session the menu's StylePreview, its draws counted. The panel stays in use while the
 // sheet is up: it can scroll or show another playlist between two changes, and its pin is read again then
 // (welcomePreviewFollow); its rows can reload with nothing moving on screen, and the pin holds through that (D313). Done's

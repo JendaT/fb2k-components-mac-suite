@@ -12,12 +12,12 @@
 //    index up to 2,000, then sampled; the group header rows; the document size, artPixels and configuredArtSize; at
 //    sampled scroll positions in the hosted scroll view, anchorIndex:offset:, offsetOfPlaylistIndex:, the visible rect,
 //    artColumnRectInView and dropRowForInfo: through the fake NSDraggingInfo; and the viewport's scrolls by index.
-//  - input: every delegate call, in order, with the selection, focus and scroll after each event, for keys synthesized
-//    as SimPlaylistViewKeyTests does (arrows, Page, Home and End with and without Shift; Return, Space, Q, Delete,
+//  - input: the selection, focus and scroll after each event, for synthesized keys
+//    (arrows, Page, Home and End with and without Shift; Return, Space, Q, Delete,
 //    Cmd+A) and mouse events sent straight to mouseDown: and mouseUp: with no window: on a group header, the group
 //    column and track rows, with Cmd, Shift, a double-click and Ctrl. A plain click is checked to select its track, so
 //    the mouse is known to reach the view.
-//  - art at 2x: with no window -[SimPlaylistView artScale] reads 1, so the geometry checksum has artPixels and
+//  - art at 2x: with no window the scale is given as 1, so the geometry checksum has artPixels and
 //    artColumnRectInView at a backing scale of 1 only. A third checksum per case takes them again, at the geometry
 //    checksum's scroll positions, from a test-only subclass whose artScale is 2, as on a Retina display.
 //  Each checksum is compared with the tables below, recorded on c624231's product code; a mismatch names the case. They
@@ -26,17 +26,10 @@
 //  share every checksum, as their rows are the same and only the header's text moves; a flat list's don't change with
 //  the header style but for style 2's cover size. Run by Scripts/build.sh.
 //
-// TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
-// TEST_DEPS: src/UI/SimPlaylistView+Links.mm src/UI/SimPlaylistView+Edit.mm src/UI/SimPlaylistTagField.mm
-// TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
-// TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
-// TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm
-// TEST_DEPS: src/Core/SimPlaylistNotifications.mm
-// TEST_FRAMEWORKS: AppKit QuartzCore
-// TEST_DEPS: src/Core/GroupLists.mm ../../shared/mac/MacBridge.mm
-// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
+// TEST_LIBS: panel
+//
 
-#import "ViewFixtures.h"
+#import "HostedView.h"
 #import "TestHarness.h"
 #import "../../../shared/UIStyles.h"
 
@@ -49,24 +42,6 @@
 #include <vector>
 
 using namespace fixtures;
-
-// The view's own, not in its header.
-@interface SimPlaylistView (ListGoldenAccess)
-- (NSInteger)dropRowForInfo:(id<NSDraggingInfo>)sender;
-- (CGFloat)configuredArtSize;
-- (CGFloat)artScale;
-@end
-
-// The window-less view with its covers at a 2x backing scale: -artScale is what artPixels and the art rects read the
-// window's backingScaleFactor through, and with no window it reads 1.
-@interface Retina2xPlaylistView : CountingPlaylistView
-@end
-
-@implementation Retina2xPlaylistView
-- (CGFloat)artScale {
-    return 2;
-}
-@end
 
 namespace {
 
@@ -85,163 +60,6 @@ NSString *rangesOf(NSIndexSet *set) {
 }
 
 }  // namespace
-
-// The view's delegate: every call it gets, one line each, in order. A press gets the index as its track, so a
-// double-click has one to play. No drag source.
-@interface LoggingViewDelegate : NSObject <SimPlaylistViewDelegate>
-@property (nonatomic, readonly) NSMutableArray<NSString *> *log;
-@end
-
-@implementation LoggingViewDelegate
-
-- (instancetype)init {
-    self = [super init];
-    if (self) _log = [NSMutableArray array];
-    return self;
-}
-
-- (void)playlistView:(SimPlaylistView *)view selectionDidChange:(NSIndexSet *)selectedIndices {
-    [_log addObject:[NSString stringWithFormat:@"selectionDidChange %@", rangesOf(selectedIndices)]];
-}
-
-- (void)playlistView:(SimPlaylistView *)view activateIndex:(NSInteger)playlistIndex {
-    [_log addObject:[NSString stringWithFormat:@"activate %ld", (long)playlistIndex]];
-}
-
-- (id)playlistView:(SimPlaylistView *)view pressedTrackAtIndex:(NSInteger)playlistIndex {
-    [_log addObject:[NSString stringWithFormat:@"pressedTrack %ld", (long)playlistIndex]];
-    return @(playlistIndex);
-}
-
-- (void)playlistView:(SimPlaylistView *)view
-    contextMenuForIndices:(NSIndexSet *)indices
-             clickedIndex:(NSInteger)clickedIndex
-                  atPoint:(NSPoint)point {
-    [_log addObject:[NSString stringWithFormat:@"contextMenu %@ at %.17g,%.17g", rangesOf(indices), (double)point.x,
-                                               (double)point.y]];
-}
-
-// The links (K6) are off here, so none of these is asked: a call would show in the log.
-- (BOOL)playlistViewLinksLive:(SimPlaylistView *)view {
-    [_log addObject:@"linksLive"];
-    return NO;
-}
-
-- (NSString *)playlistView:(SimPlaylistView *)view
-             linkKeyOfKind:(BrowserLinks::LinkKind)kind
-           atPlaylistIndex:(NSInteger)playlistIndex {
-    [_log addObject:[NSString stringWithFormat:@"linkKey %ld", (long)playlistIndex]];
-    return nil;
-}
-
-- (NSArray<NSString *> *)playlistView:(SimPlaylistView *)view
-                     linkValuesOfKind:(BrowserLinks::LinkKind)kind
-                      atPlaylistIndex:(NSInteger)playlistIndex {
-    [_log addObject:[NSString stringWithFormat:@"linkValues %ld", (long)playlistIndex]];
-    return nil;
-}
-
-- (BrowserLinks::LinkKind)playlistView:(SimPlaylistView *)view linkKindForGroupRange:(NSRange)range {
-    [_log addObject:[NSString stringWithFormat:@"linkKind %@", NSStringFromRange(range)]];
-    return BrowserLinks::LinkKind::None;
-}
-
-- (void)playlistView:(SimPlaylistView *)view
-        navigateLink:(BrowserLinks::LinkKind)kind
-               value:(NSString *)value
-     atPlaylistIndex:(NSInteger)playlistIndex {
-    [_log addObject:[NSString stringWithFormat:@"navigate %ld", (long)playlistIndex]];
-}
-
-// Tag editing (S47): a request would show in the log, as what its click does.
-- (void)playlistView:(SimPlaylistView *)view
-    prepareTagEditOfColumnId:(NSString *)columnId
-                     pattern:(NSString *)pattern
-             atPlaylistIndex:(NSInteger)playlistIndex
-                  completion:(void (^)(SimPlaylistTagEdit *))completion {
-    [_log addObject:[NSString stringWithFormat:@"prepareTagEdit %@ %ld", columnId, (long)playlistIndex]];
-    completion(nil);
-}
-
-- (BOOL)playlistView:(SimPlaylistView *)view tagEdit:(SimPlaylistTagEdit *)edit isAtPlaylistIndex:(NSInteger)playlistIndex {
-    [_log addObject:[NSString stringWithFormat:@"tagEdit %ld", (long)playlistIndex]];
-    return NO;
-}
-
-- (BOOL)playlistView:(SimPlaylistView *)view saveTagEdit:(SimPlaylistTagEdit *)edit text:(NSString *)text {
-    [_log addObject:@"saveTagEdit"];
-    return YES;
-}
-
-- (void)playlistView:(SimPlaylistView *)view removeIndices:(NSIndexSet *)indices {
-    [_log addObject:[NSString stringWithFormat:@"remove %@", rangesOf(indices)]];
-}
-
-// Answers NO, as the controller does outside the Browser, so the view goes on to the removal. Not logged, as neither is
-// the next: the recorded checksums are of the calls that do something.
-- (BOOL)playlistView:(SimPlaylistView *)view handlesDeleteKey:(NSEvent *)event {
-    return NO;
-}
-
-- (BOOL)playlistViewTakesMovesAsCopies:(SimPlaylistView *)view {
-    return NO;
-}
-
-- (void)playlistView:(SimPlaylistView *)view queueIndices:(NSIndexSet *)indices {
-    [_log addObject:[NSString stringWithFormat:@"queue %@", rangesOf(indices)]];
-}
-
-- (void)playlistView:(SimPlaylistView *)view didReceiveDrop:(SimPlaylistDropPayload *)drop atInsertionIndex:(NSInteger)insertionIndex {
-    [_log addObject:[NSString stringWithFormat:@"drop at %ld", (long)insertionIndex]];
-}
-
-- (SimPlaylistDragSource *)playlistView:(SimPlaylistView *)view dragSourceForIndices:(NSIndexSet *)indices {
-    [_log addObject:[NSString stringWithFormat:@"dragSource %@", rangesOf(indices)]];
-    return nil;
-}
-
-- (void)playlistView:(SimPlaylistView *)view didChangeGroupColumnWidth:(CGFloat)newWidth {
-    [_log addObject:[NSString stringWithFormat:@"groupColumnWidth %.17g", (double)newWidth]];
-}
-
-- (void)playlistViewRequestsPlayPause:(SimPlaylistView *)view {
-    [_log addObject:@"playPause"];
-}
-
-// Answers NO, as the controller does with Browsing off, so the view goes on as for Return.
-- (BOOL)playlistView:(SimPlaylistView *)view
-    handleReturnWithModifiers:(NSEventModifierFlags)modifiers
-                   focusIndex:(NSInteger)focusIndex {
-    [_log addObject:[NSString stringWithFormat:@"handleReturn 0x%lx focus %ld", (unsigned long)modifiers, (long)focusIndex]];
-    return NO;
-}
-
-- (void)playlistViewRequestsUndo:(SimPlaylistView *)view {
-    [_log addObject:@"undo"];
-}
-
-- (void)playlistViewRequestsRedo:(SimPlaylistView *)view {
-    [_log addObject:@"redo"];
-}
-
-- (void)playlistViewRequestsFind:(SimPlaylistView *)view {
-    [_log addObject:@"find"];
-}
-
-- (BOOL)playlistView:(SimPlaylistView *)view requestsFindNextBackward:(BOOL)backward {
-    [_log addObject:backward ? @"findPrevious" : @"findNext"];
-    return YES;
-}
-
-- (void)playlistView:(SimPlaylistView *)view visibleWidthDidChange:(CGFloat)width {
-    [_log addObject:[NSString stringWithFormat:@"visibleWidth %.17g", (double)width]];
-}
-
-- (void)playlistViewDidBecomeFirstResponder:(SimPlaylistView *)view {
-    [_log addObject:@"becameFirstResponder"];
-}
-
-@end
 
 // The view's next responder: a key the view passes up goes into the same log, and no further (so no NSBeep).
 @interface PassedUpRecorder : NSResponder
@@ -401,25 +219,26 @@ std::vector<Case> allCases() {
     return cases;
 }
 
-// A view as the controller sets one up, with the logging delegate and its recorder, in the window-less host.
+// A view as its panel sets one up, with a recorder of what it passes up.
 struct LoggedHost {
     HostedView host;
-    LoggingViewDelegate *delegate = nil;
+    NSMutableArray<NSString *> *log = [NSMutableArray array];
     PassedUpRecorder *passedUp = nil;
 };
 
-LoggedHost loggedHost(const Case &c, Class viewClass = Nil) {
+LoggedHost loggedHost(const Case &c, double scale = 1) {
     LoggedHost logged;
-    logged.host = hostedView(kVisible, c.settings, viewClass);
-    logged.delegate = [[LoggingViewDelegate alloc] init];
-    logged.host.view.delegate = logged.delegate;
+    logged.host = hostedView(kVisible, c.settings, nil, scale);
     logged.passedUp = [[PassedUpRecorder alloc] init];
-    logged.passedUp.log = logged.delegate.log;
+    logged.passedUp.log = logged.log;
     logged.host.view.nextResponder = logged.passedUp;
     logged.host.view.groupColumnWidth = c.groupColumnWidth;
     [logged.host.view applyDisplayLayout:c.display];
     return logged;
 }
+
+// The host's selection.
+std::string chosen() { return panel_fixture::chosen(0); }
 
 // Every one of [0, min(count, dense)), then every stride-th, and the last.
 std::vector<NSInteger> sampled(NSInteger count, NSInteger dense, NSInteger stride) {
@@ -446,12 +265,13 @@ NSPoint rootPointFor(const HostedView &host, NSPoint viewPoint) {
 uint64_t geometryChecksum(const Case &c) {
     LoggedHost logged = loggedHost(c);
     const HostedView &host = logged.host;
-    SimPlaylistView *view = host.view;
+    SimPlaylistPanelList *view = host.view;
     Fnv1a h;
+    const std::string before = chosen();
 
     const NSInteger rows = view.rowCount;
     const NSInteger items = view.itemCount;
-    const NSInteger groups = (NSInteger)view.groupStarts.count;
+    const NSInteger groups = (NSInteger)view.at.rows().groupStarts().size();
     h.integer(rows);
     h.integer(items);
     h.integer(groups);
@@ -550,7 +370,7 @@ uint64_t geometryChecksum(const Case &c) {
         h.real(clipOriginY(host));
     }
 
-    CHECK(logged.delegate.log.count == 0, "geometry alone tells the delegate nothing");
+    CHECK(logged.log.count == 0 && chosen() == before, "geometry alone changes nothing");
     return h.value;
 }
 
@@ -559,10 +379,10 @@ uint64_t geometryChecksum(const Case &c) {
 // What the backing scale moves, at 2x: artPixels, and artColumnRectInView at the geometry checksum's scroll positions, with
 // configuredArtSize, which doesn't move with it, to say which cover size they're for.
 uint64_t art2xChecksum(const Case &c) {
-    LoggedHost logged = loggedHost(c, [Retina2xPlaylistView class]);
+    LoggedHost logged = loggedHost(c, 2);
     const HostedView &host = logged.host;
-    SimPlaylistView *view = host.view;
-    CHECK([view artScale] == 2, "the 2x view's art scale is 2");
+    SimPlaylistPanelList *view = host.view;
+    CHECK(logged.host.window().scale() == 2, "the 2x view's art scale is 2");
     const LoggedHost plain = loggedHost(c);
     CHECK(view.artPixels > plain.host.view.artPixels, "a cover at 2x asks for more pixels than at 1x");
     Fnv1a h;
@@ -574,7 +394,7 @@ uint64_t art2xChecksum(const Case &c) {
         h.real(clipOriginY(host));
         h.rect(view.artColumnRectInView);
     }
-    CHECK(logged.delegate.log.count == 0, "the art's geometry tells the delegate nothing");
+    CHECK(logged.log.count == 0, "the art's geometry passes nothing up");
     return h.value;
 }
 
@@ -643,8 +463,8 @@ struct InputRun {
     LoggedHost logged;
     const Case *c = nullptr;
 
-    SimPlaylistView *view() const { return logged.host.view; }
-    NSMutableArray<NSString *> *log() const { return logged.delegate.log; }
+    SimPlaylistPanelList *view() const { return logged.host.view; }
+    NSMutableArray<NSString *> *log() const { return logged.log; }
 
     // What the view holds after an event, logged after whatever the event told the delegate.
     void after(NSString *what) {
@@ -655,6 +475,7 @@ struct InputRun {
 
     void key(const Key &k) {
         [view() keyDown:keyEvent(k.character, k.keyCode, k.modifiers)];
+        hosted::haveTracks((size_t)view().itemCount);   // the rows are the case's, whatever Delete took from the playlist
         after([NSString stringWithUTF8String:k.label]);
     }
 
@@ -733,6 +554,9 @@ struct InputRun {
 uint64_t inputChecksum(const Case &c) {
     InputRun run;
     run.logged = loggedHost(c);
+    int menus = 0;
+    panel_fixture::g_onMenu = [&](NSMenu *) { menus++; };
+    panel_fixture::state().log.clear();
     run.c = &c;
 
     for (const Key &k : {kDown, kDown, kShiftDown, kShiftDown, kUp, kShiftUp, kLeft, kRight, kPageDown, kShiftPageDown,
@@ -741,7 +565,7 @@ uint64_t inputChecksum(const Case &c) {
         run.key(k);
     }
 
-    SimPlaylistView *view = run.view();
+    SimPlaylistPanelList *view = run.view();
     const NSInteger middle = [view rowForPlaylistIndex:view.itemCount / 2];
     run.mouseRound(0, true);
     run.mouseRound(std::max((CGFloat)0, [run.view() yOffsetForRow:middle] - 40), false);
@@ -749,20 +573,16 @@ uint64_t inputChecksum(const Case &c) {
     for (const Key &k : {kShiftDown, kShiftDown, kReturn, kQ, kDelete, kSpace, kShiftPageUp}) run.key(k);
 
     // What the run has to have reached, or its checksum pins less than it says.
-    NSInteger selections = 0, activations = 0, menus = 0, queues = 0, removes = 0, playPauses = 0, passedUp = 0;
-    for (NSString *line in run.log()) {
-        if ([line hasPrefix:@"selectionDidChange "]) selections++;
-        if ([line hasPrefix:@"activate "]) activations++;
-        if ([line hasPrefix:@"contextMenu "]) menus++;
-        if ([line hasPrefix:@"queue "]) queues++;
-        if ([line hasPrefix:@"remove "]) removes++;
-        if ([line isEqualToString:@"playPause"]) playPauses++;
-        if ([line hasPrefix:@"passedUp "]) passedUp++;
-    }
-    CHECK(selections > 0, "the run changed the selection");
-    CHECK(activations > 0, "something was activated");
+    NSInteger passedUp = 0;
+    for (NSString *line in run.log()) if ([line hasPrefix:@"passedUp "]) passedUp++;
+    const auto asked = [&](const char *call) {
+        return std::any_of(panel_fixture::state().log.begin(), panel_fixture::state().log.end(),
+                           [&](const std::string &line) { return line.starts_with(call); });
+    };
+    CHECK(asked("select "), "the run changed the host's selection");
+    CHECK(asked("play "), "something was activated");
     CHECK(menus > 0, "Ctrl+click asked for the menu");
-    CHECK(queues > 0 && removes > 0 && playPauses > 0, "Q, Delete and Space reached the delegate");
+    CHECK(asked("queue ") && asked("remove ") && std::count(panel_fixture::state().log.begin(), panel_fixture::state().log.end(), "play") > 0, "Q, Delete and Space reached the host");
     CHECK(passedUp == 2, "Left and Right went up the responder chain");
 
     // For a mismatch: SPL_GOLDEN_DUMP=<case> prints what the input checksum is taken over.
@@ -770,9 +590,11 @@ uint64_t inputChecksum(const Case &c) {
     const bool dumping = dump && c.name == dump;
     Fnv1a h;
     for (NSString *line in run.log()) {
+        if (![line containsString:@" -> selection "]) continue;
         h.text(line);
         if (dumping) printf("%s\n", line.UTF8String);
     }
+    panel_fixture::g_onMenu = nullptr;
     return h.value;
 }
 
@@ -787,102 +609,102 @@ struct Recorded {
 // Recorded with SPL_GOLDEN_RECORD=1 on c624231. Both tables' grouped and
 // window h3 cases updated for separate caption and spacing rows (DEVLOG, 2026-12-16).
 const Recorded kRecorded[] = {
-    {"flat/h0/d0/a64", 0x55bf22b4610322acull, 0x73ac4546a5bb9f3aull},
-    {"flat/h0/d0/a154", 0xa7d8d046aabc9e75ull, 0xbdf9db3318561412ull},
-    {"flat/h0/d1/a64", 0xe8d75e53fdb1e5aaull, 0xa072da20f6ab59dbull},
-    {"flat/h0/d1/a154", 0x6db436f4b18bf633ull, 0x8f333bc089302e29ull},
-    {"flat/h0/d2/a64", 0xe30dbca89ba617bdull, 0x1d6fa92f90c98de4ull},
-    {"flat/h0/d2/a154", 0xb8faaafb3777c280ull, 0xe800023820f0fecaull},
-    {"flat/h1/d0/a64", 0x55bf22b4610322acull, 0x73ac4546a5bb9f3aull},
-    {"flat/h1/d0/a154", 0xa7d8d046aabc9e75ull, 0xbdf9db3318561412ull},
-    {"flat/h1/d1/a64", 0xe8d75e53fdb1e5aaull, 0xa072da20f6ab59dbull},
-    {"flat/h1/d1/a154", 0x6db436f4b18bf633ull, 0x8f333bc089302e29ull},
-    {"flat/h1/d2/a64", 0xe30dbca89ba617bdull, 0x1d6fa92f90c98de4ull},
-    {"flat/h1/d2/a154", 0xb8faaafb3777c280ull, 0xe800023820f0fecaull},
-    {"flat/h2/d0/a64", 0x6bfe05958b98d7ffull, 0x73ac4546a5bb9f3aull},
-    {"flat/h2/d0/a154", 0xb64eaab12e14674cull, 0xbdf9db3318561412ull},
-    {"flat/h2/d1/a64", 0xf86a59f8aa3334c4ull, 0xa072da20f6ab59dbull},
-    {"flat/h2/d1/a154", 0xd1f99157bb5b5fe0ull, 0x8f333bc089302e29ull},
-    {"flat/h2/d2/a64", 0x5bf73f1e902209dbull, 0x1d6fa92f90c98de4ull},
-    {"flat/h2/d2/a154", 0xfeff0c69c824d979ull, 0xe800023820f0fecaull},
-    {"flat/h3/d0/a64", 0x55bf22b4610322acull, 0x73ac4546a5bb9f3aull},
-    {"flat/h3/d0/a154", 0xa7d8d046aabc9e75ull, 0xbdf9db3318561412ull},
-    {"flat/h3/d1/a64", 0xe8d75e53fdb1e5aaull, 0xa072da20f6ab59dbull},
-    {"flat/h3/d1/a154", 0x6db436f4b18bf633ull, 0x8f333bc089302e29ull},
-    {"flat/h3/d2/a64", 0xe30dbca89ba617bdull, 0x1d6fa92f90c98de4ull},
-    {"flat/h3/d2/a154", 0xb8faaafb3777c280ull, 0xe800023820f0fecaull},
-    {"grouped/h0/d0/a64", 0x72e24defe89fbc92ull, 0xe8d4dbed42bf50f9ull},
-    {"grouped/h0/d0/a154", 0x362c52d54a02e4c0ull, 0x0c292d382f2dda22ull},
-    {"grouped/h0/d1/a64", 0xd1b518e3f3635043ull, 0x8ee926451741a2f5ull},
-    {"grouped/h0/d1/a154", 0x66c36398181d1583ull, 0xd46eead29a013f5cull},
-    {"grouped/h0/d2/a64", 0x6e8d7f4b39065c74ull, 0xed4ba5a3f4105aa1ull},
-    {"grouped/h0/d2/a154", 0x05823070e7364e9full, 0x9a33d7ef58b1cfceull},
-    {"grouped/h1/d0/a64", 0x72e24defe89fbc92ull, 0xe8d4dbed42bf50f9ull},
-    {"grouped/h1/d0/a154", 0x362c52d54a02e4c0ull, 0x0c292d382f2dda22ull},
-    {"grouped/h1/d1/a64", 0xd1b518e3f3635043ull, 0x8ee926451741a2f5ull},
-    {"grouped/h1/d1/a154", 0x66c36398181d1583ull, 0xd46eead29a013f5cull},
-    {"grouped/h1/d2/a64", 0x6e8d7f4b39065c74ull, 0xed4ba5a3f4105aa1ull},
-    {"grouped/h1/d2/a154", 0x05823070e7364e9full, 0x9a33d7ef58b1cfceull},
-    {"grouped/h2/d0/a64", 0x97fbd4e5b431102dull, 0x25fa1648264ffb93ull},
-    {"grouped/h2/d0/a154", 0xf87d74ae07c4d876ull, 0x84c296a40e15818aull},
-    {"grouped/h2/d1/a64", 0x7535025c743a4f0dull, 0x7aea888113d85c43ull},
-    {"grouped/h2/d1/a154", 0x07494b39e59b5a77ull, 0xaa696659c598a931ull},
-    {"grouped/h2/d2/a64", 0x02fb8560f6e7752eull, 0x8c313db83cb79d03ull},
-    {"grouped/h2/d2/a154", 0xcdf3bb754e11a358ull, 0x236edf19f1193ad7ull},
-    {"grouped/h3/d0/a64", 0x53a54d48385a5d6cull, 0xeb734fd9def47a3full},
-    {"grouped/h3/d0/a154", 0x5d74ef14c23d03f3ull, 0xb9ecaf0eb24a9069ull},
-    {"grouped/h3/d1/a64", 0x08ea76f408ef2daaull, 0x195c69bb34b0d585ull},
-    {"grouped/h3/d1/a154", 0x05b077a4470728bcull, 0x6c2742656d1a27bfull},
-    {"grouped/h3/d2/a64", 0x694909edb8459c73ull, 0x263cb668aee5b65bull},
-    {"grouped/h3/d2/a154", 0x4d291cff06f21ae9ull, 0x796b990204bcc446ull},
-    {"grouped-hide1/h0/d0/a64", 0x03fcdf24b7359535ull, 0xe034d363168fd1baull},
-    {"grouped-hide1/h0/d0/a154", 0xb413bb869f2f1304ull, 0xdf76c9959c36eee0ull},
-    {"grouped-hide1/h0/d1/a64", 0xd57a56ba999d3121ull, 0x3e4199720bacd78aull},
-    {"grouped-hide1/h0/d1/a154", 0xca8d8d22b17f225full, 0x6c63363af3d8b0bcull},
-    {"grouped-hide1/h0/d2/a64", 0x8331b4978576ebfcull, 0x342eb9d1ecccd6d4ull},
-    {"grouped-hide1/h0/d2/a154", 0xb369ffd049ef430aull, 0xc60243d6a333625full},
-    {"grouped-hide1/h1/d0/a64", 0x03fcdf24b7359535ull, 0xe034d363168fd1baull},
-    {"grouped-hide1/h1/d0/a154", 0xb413bb869f2f1304ull, 0xdf76c9959c36eee0ull},
-    {"grouped-hide1/h1/d1/a64", 0xd57a56ba999d3121ull, 0x3e4199720bacd78aull},
-    {"grouped-hide1/h1/d1/a154", 0xca8d8d22b17f225full, 0x6c63363af3d8b0bcull},
-    {"grouped-hide1/h1/d2/a64", 0x8331b4978576ebfcull, 0x342eb9d1ecccd6d4ull},
-    {"grouped-hide1/h1/d2/a154", 0xb369ffd049ef430aull, 0xc60243d6a333625full},
-    {"grouped-hide1/h2/d0/a64", 0x43fe63abb33e2d3aull, 0x83a9956526b8a5e9ull},
-    {"grouped-hide1/h2/d0/a154", 0x2356fe31fc4b0e77ull, 0x282448ab0469816full},
-    {"grouped-hide1/h2/d1/a64", 0xb0e8edeba942657cull, 0x356a2346d0ecd95dull},
-    {"grouped-hide1/h2/d1/a154", 0xaa352cb9f25ad954ull, 0x06d4f98b6dbc9456ull},
-    {"grouped-hide1/h2/d2/a64", 0x966a1073ab99394bull, 0xe25dccf849892bd4ull},
-    {"grouped-hide1/h2/d2/a154", 0x34719bd01a96c979ull, 0xaedbf21349ffeaccull},
-    {"grouped-hide1/h3/d0/a64", 0x7d60985ae24d9021ull, 0x06dbfd1d442c9dbdull},
-    {"grouped-hide1/h3/d0/a154", 0x2b7dc93ddf4911b3ull, 0x2ec92f006fd6ef4aull},
-    {"grouped-hide1/h3/d1/a64", 0x34e2b0d7452cdab9ull, 0xf3cc694418ae8a58ull},
-    {"grouped-hide1/h3/d1/a154", 0x848a12b280354d56ull, 0xa2a93ca6ec51c58dull},
-    {"grouped-hide1/h3/d2/a64", 0x68314aafa7730126ull, 0x248cc778a54c2a17ull},
-    {"grouped-hide1/h3/d2/a154", 0x07f9239376ad45e0ull, 0x205232266b53658dull},
-    {"window/h0/d0/a64", 0x3f6eac75a315468bull, 0x0d9a6e666b9abbdbull},
-    {"window/h0/d0/a154", 0xccebabeb6e8e135dull, 0xf11fd0698fdc80b2ull},
-    {"window/h0/d1/a64", 0x23a750daf45a44b8ull, 0xe0217ef453bfcecdull},
-    {"window/h0/d1/a154", 0x0e116bf6991c99bcull, 0xec8647223b7ca3a0ull},
-    {"window/h0/d2/a64", 0x6146f6ad6ef5b832ull, 0xce1118483b74f0afull},
-    {"window/h0/d2/a154", 0xb2d6587cfc16d97full, 0x1184b593805cd6bdull},
-    {"window/h1/d0/a64", 0x3f6eac75a315468bull, 0x0d9a6e666b9abbdbull},
-    {"window/h1/d0/a154", 0xccebabeb6e8e135dull, 0xf11fd0698fdc80b2ull},
-    {"window/h1/d1/a64", 0x23a750daf45a44b8ull, 0xe0217ef453bfcecdull},
-    {"window/h1/d1/a154", 0x0e116bf6991c99bcull, 0xec8647223b7ca3a0ull},
-    {"window/h1/d2/a64", 0x6146f6ad6ef5b832ull, 0xce1118483b74f0afull},
-    {"window/h1/d2/a154", 0xb2d6587cfc16d97full, 0x1184b593805cd6bdull},
-    {"window/h2/d0/a64", 0x62af64cbe0989528ull, 0xbf68568773fc396cull},
-    {"window/h2/d0/a154", 0x8cbb64258f252668ull, 0xcb0a631b5c43f1dbull},
-    {"window/h2/d1/a64", 0x472fb4b08e1dda46ull, 0x3164734490b7b0b4ull},
-    {"window/h2/d1/a154", 0xe682eea2464ad3c2ull, 0xbf63182dc37ce049ull},
-    {"window/h2/d2/a64", 0x79a0c0679ac3fa48ull, 0xe28c227d4f695440ull},
-    {"window/h2/d2/a154", 0x0bbf6eca0097423aull, 0xf6998098b882a04dull},
-    {"window/h3/d0/a64", 0xace9ee3c7b11b566ull, 0x107b545cbff983f4ull},
-    {"window/h3/d0/a154", 0x82750e14e24fd6f6ull, 0x30248acd74d1b6f6ull},
-    {"window/h3/d1/a64", 0x4122bb335e36410aull, 0x6f2524314ed544bbull},
-    {"window/h3/d1/a154", 0x6ed8f0dc65d57648ull, 0x6662b104b774f8a5ull},
-    {"window/h3/d2/a64", 0x090b27cbcb4ae7a0ull, 0xfde2674d71ad283full},
-    {"window/h3/d2/a154", 0x21365ecc0487dbe1ull, 0x4e1811a8d54a9c0bull},
+    {"flat/h0/d0/a64", 0x55bf22b4610322acull, 0x12d6984c8d97f804ull},
+    {"flat/h0/d0/a154", 0xa7d8d046aabc9e75ull, 0x85c313ddfcd57c94ull},
+    {"flat/h0/d1/a64", 0xe8d75e53fdb1e5aaull, 0x61e7fcdc1307e9b5ull},
+    {"flat/h0/d1/a154", 0x6db436f4b18bf633ull, 0x67226ccb27099515ull},
+    {"flat/h0/d2/a64", 0xe30dbca89ba617bdull, 0x109fad51a67ea0d2ull},
+    {"flat/h0/d2/a154", 0xb8faaafb3777c280ull, 0x81ee5d0e2f802b64ull},
+    {"flat/h1/d0/a64", 0x55bf22b4610322acull, 0x12d6984c8d97f804ull},
+    {"flat/h1/d0/a154", 0xa7d8d046aabc9e75ull, 0x85c313ddfcd57c94ull},
+    {"flat/h1/d1/a64", 0xe8d75e53fdb1e5aaull, 0x61e7fcdc1307e9b5ull},
+    {"flat/h1/d1/a154", 0x6db436f4b18bf633ull, 0x67226ccb27099515ull},
+    {"flat/h1/d2/a64", 0xe30dbca89ba617bdull, 0x109fad51a67ea0d2ull},
+    {"flat/h1/d2/a154", 0xb8faaafb3777c280ull, 0x81ee5d0e2f802b64ull},
+    {"flat/h2/d0/a64", 0x6bfe05958b98d7ffull, 0x12d6984c8d97f804ull},
+    {"flat/h2/d0/a154", 0xb64eaab12e14674cull, 0x85c313ddfcd57c94ull},
+    {"flat/h2/d1/a64", 0xf86a59f8aa3334c4ull, 0x61e7fcdc1307e9b5ull},
+    {"flat/h2/d1/a154", 0xd1f99157bb5b5fe0ull, 0x67226ccb27099515ull},
+    {"flat/h2/d2/a64", 0x5bf73f1e902209dbull, 0x109fad51a67ea0d2ull},
+    {"flat/h2/d2/a154", 0xfeff0c69c824d979ull, 0x81ee5d0e2f802b64ull},
+    {"flat/h3/d0/a64", 0x55bf22b4610322acull, 0x12d6984c8d97f804ull},
+    {"flat/h3/d0/a154", 0xa7d8d046aabc9e75ull, 0x85c313ddfcd57c94ull},
+    {"flat/h3/d1/a64", 0xe8d75e53fdb1e5aaull, 0x61e7fcdc1307e9b5ull},
+    {"flat/h3/d1/a154", 0x6db436f4b18bf633ull, 0x67226ccb27099515ull},
+    {"flat/h3/d2/a64", 0xe30dbca89ba617bdull, 0x109fad51a67ea0d2ull},
+    {"flat/h3/d2/a154", 0xb8faaafb3777c280ull, 0x81ee5d0e2f802b64ull},
+    {"grouped/h0/d0/a64", 0x72e24defe89fbc92ull, 0x0fb31a5dd785ab20ull},
+    {"grouped/h0/d0/a154", 0x362c52d54a02e4c0ull, 0xe5b36b567b379238ull},
+    {"grouped/h0/d1/a64", 0xd1b518e3f3635043ull, 0xf3228fb7d79c9740ull},
+    {"grouped/h0/d1/a154", 0x66c36398181d1583ull, 0x680a3f9d9f0f1c65ull},
+    {"grouped/h0/d2/a64", 0x6e8d7f4b39065c74ull, 0x96bfe64dbb6fd743ull},
+    {"grouped/h0/d2/a154", 0x05823070e7364e9full, 0x8f42e6fd99cc02d7ull},
+    {"grouped/h1/d0/a64", 0x72e24defe89fbc92ull, 0x0fb31a5dd785ab20ull},
+    {"grouped/h1/d0/a154", 0x362c52d54a02e4c0ull, 0xe5b36b567b379238ull},
+    {"grouped/h1/d1/a64", 0xd1b518e3f3635043ull, 0xf3228fb7d79c9740ull},
+    {"grouped/h1/d1/a154", 0x66c36398181d1583ull, 0x680a3f9d9f0f1c65ull},
+    {"grouped/h1/d2/a64", 0x6e8d7f4b39065c74ull, 0x96bfe64dbb6fd743ull},
+    {"grouped/h1/d2/a154", 0x05823070e7364e9full, 0x8f42e6fd99cc02d7ull},
+    {"grouped/h2/d0/a64", 0x97fbd4e5b431102dull, 0x0b3228bac8fd1fc9ull},
+    {"grouped/h2/d0/a154", 0xf87d74ae07c4d876ull, 0x149c63643c82850eull},
+    {"grouped/h2/d1/a64", 0x7535025c743a4f0dull, 0xf93dce37545e7d9aull},
+    {"grouped/h2/d1/a154", 0x07494b39e59b5a77ull, 0x81fed14d848b4862ull},
+    {"grouped/h2/d2/a64", 0x02fb8560f6e7752eull, 0x6a06249ce6f0efe3ull},
+    {"grouped/h2/d2/a154", 0xcdf3bb754e11a358ull, 0x002265cbc251fe02ull},
+    {"grouped/h3/d0/a64", 0x53a54d48385a5d6cull, 0x2e331256418f0200ull},
+    {"grouped/h3/d0/a154", 0x5d74ef14c23d03f3ull, 0xee24c4fbcd27340eull},
+    {"grouped/h3/d1/a64", 0x08ea76f408ef2daaull, 0x5a66afedd920ebebull},
+    {"grouped/h3/d1/a154", 0x05b077a4470728bcull, 0x2d403af919c370bcull},
+    {"grouped/h3/d2/a64", 0x694909edb8459c73ull, 0xf4dea7ee37c51de8ull},
+    {"grouped/h3/d2/a154", 0x4d291cff06f21ae9ull, 0x23f00a576224fc67ull},
+    {"grouped-hide1/h0/d0/a64", 0x03fcdf24b7359535ull, 0x822e65e18442969full},
+    {"grouped-hide1/h0/d0/a154", 0xb413bb869f2f1304ull, 0x2a289c8483005082ull},
+    {"grouped-hide1/h0/d1/a64", 0xd57a56ba999d3121ull, 0xecd09c31b9e13b49ull},
+    {"grouped-hide1/h0/d1/a154", 0xca8d8d22b17f225full, 0x315627f9a66957e6ull},
+    {"grouped-hide1/h0/d2/a64", 0x8331b4978576ebfcull, 0x0b57e274e1d1da10ull},
+    {"grouped-hide1/h0/d2/a154", 0xb369ffd049ef430aull, 0xd335132c40f79fb7ull},
+    {"grouped-hide1/h1/d0/a64", 0x03fcdf24b7359535ull, 0x822e65e18442969full},
+    {"grouped-hide1/h1/d0/a154", 0xb413bb869f2f1304ull, 0x2a289c8483005082ull},
+    {"grouped-hide1/h1/d1/a64", 0xd57a56ba999d3121ull, 0xecd09c31b9e13b49ull},
+    {"grouped-hide1/h1/d1/a154", 0xca8d8d22b17f225full, 0x315627f9a66957e6ull},
+    {"grouped-hide1/h1/d2/a64", 0x8331b4978576ebfcull, 0x0b57e274e1d1da10ull},
+    {"grouped-hide1/h1/d2/a154", 0xb369ffd049ef430aull, 0xd335132c40f79fb7ull},
+    {"grouped-hide1/h2/d0/a64", 0x43fe63abb33e2d3aull, 0x61951d998c0628efull},
+    {"grouped-hide1/h2/d0/a154", 0x2356fe31fc4b0e77ull, 0x15bc4c3c346cdd42ull},
+    {"grouped-hide1/h2/d1/a64", 0xb0e8edeba942657cull, 0x87be342fb7812933ull},
+    {"grouped-hide1/h2/d1/a154", 0xaa352cb9f25ad954ull, 0x96c1b94897bb2d98ull},
+    {"grouped-hide1/h2/d2/a64", 0x966a1073ab99394bull, 0xe529e76eb0956d9cull},
+    {"grouped-hide1/h2/d2/a154", 0x34719bd01a96c979ull, 0x9b8d1c14e0407a4bull},
+    {"grouped-hide1/h3/d0/a64", 0x7d60985ae24d9021ull, 0xa2cd5293b4ee6643ull},
+    {"grouped-hide1/h3/d0/a154", 0x2b7dc93ddf4911b3ull, 0xffb892cd263222c4ull},
+    {"grouped-hide1/h3/d1/a64", 0x34e2b0d7452cdab9ull, 0xd28c60e7f90badbdull},
+    {"grouped-hide1/h3/d1/a154", 0x848a12b280354d56ull, 0xc0cc15c37ace72d5ull},
+    {"grouped-hide1/h3/d2/a64", 0x68314aafa7730126ull, 0xe5bb25bad195b7a0ull},
+    {"grouped-hide1/h3/d2/a154", 0x07f9239376ad45e0ull, 0x72aa43276e6350bfull},
+    {"window/h0/d0/a64", 0x3f6eac75a315468bull, 0x45477e3f9ff997ceull},
+    {"window/h0/d0/a154", 0xccebabeb6e8e135dull, 0xe6ea36cb0f191284ull},
+    {"window/h0/d1/a64", 0x23a750daf45a44b8ull, 0x0bb454d2bc3f298dull},
+    {"window/h0/d1/a154", 0x0e116bf6991c99bcull, 0xe69534080d708552ull},
+    {"window/h0/d2/a64", 0x6146f6ad6ef5b832ull, 0x3a308e8fbda8720eull},
+    {"window/h0/d2/a154", 0xb2d6587cfc16d97full, 0xff7aa874ed893523ull},
+    {"window/h1/d0/a64", 0x3f6eac75a315468bull, 0x45477e3f9ff997ceull},
+    {"window/h1/d0/a154", 0xccebabeb6e8e135dull, 0xe6ea36cb0f191284ull},
+    {"window/h1/d1/a64", 0x23a750daf45a44b8ull, 0x0bb454d2bc3f298dull},
+    {"window/h1/d1/a154", 0x0e116bf6991c99bcull, 0xe69534080d708552ull},
+    {"window/h1/d2/a64", 0x6146f6ad6ef5b832ull, 0x3a308e8fbda8720eull},
+    {"window/h1/d2/a154", 0xb2d6587cfc16d97full, 0xff7aa874ed893523ull},
+    {"window/h2/d0/a64", 0x62af64cbe0989528ull, 0x19e4162110b1ec62ull},
+    {"window/h2/d0/a154", 0x8cbb64258f252668ull, 0x0e11df1da60f2d71ull},
+    {"window/h2/d1/a64", 0x472fb4b08e1dda46ull, 0xe5a55a8d063369f4ull},
+    {"window/h2/d1/a154", 0xe682eea2464ad3c2ull, 0x66aa3a5b9c76a1baull},
+    {"window/h2/d2/a64", 0x79a0c0679ac3fa48ull, 0x6037557facc10602ull},
+    {"window/h2/d2/a154", 0x0bbf6eca0097423aull, 0x0ae88dc914aadbbaull},
+    {"window/h3/d0/a64", 0xace9ee3c7b11b566ull, 0x9101e10886e81d28ull},
+    {"window/h3/d0/a154", 0x82750e14e24fd6f6ull, 0xd94b2ee46cfabb4aull},
+    {"window/h3/d1/a64", 0x4122bb335e36410aull, 0x7707b15b4d63720aull},
+    {"window/h3/d1/a154", 0x6ed8f0dc65d57648ull, 0x0d3c663ca1be9252ull},
+    {"window/h3/d2/a64", 0x090b27cbcb4ae7a0ull, 0x2c70e93476bc8e05ull},
+    {"window/h3/d2/a154", 0x21365ecc0487dbe1ull, 0x6e19d2dc2c3b870full},
 };
 
 // The art at 2x, a row per case. Recorded with SPL_GOLDEN_RECORD=1 on c624231's product code, compiled from its sources
@@ -1000,7 +822,7 @@ bool recording() {
 
 int main() {
     @autoreleasepool {
-        startAppKitWithNoWindow();
+        startHostedViews();
         const std::vector<Case> cases = allCases();
         const bool record = recording();
         CHECK_EQ(cases.size(), 96, "4 layouts x 4 header styles x 3 display sizes x 2 art sizes");

@@ -2,7 +2,7 @@
 //  PanelColumnsTests.cpp
 //
 //  A panel's columns over a stand-in for the header and the list, in the order things happen: what a gesture shows, writes and
-//  tells. The component's Tests/SimPlaylistColumnsControllerTests.mm goes through the same with the real ones.
+//  tells. A whole panel is in fb2k/tests/PanelControllerTests.cpp.
 //
 
 #define _CRT_SECURE_NO_WARNINGS  // getenv

@@ -2,7 +2,7 @@
 #
 # run_benchmark.sh - Compile and run the scroll-fill benchmark.
 #
-# Standalone (Foundation only, no SDK) like run_tests.sh, but built -O2 and
+# Standalone (no SDK) like run_tests.sh, but built -O2 and
 # NOT a gating phase of build.sh: numbers are machine-specific and compared
 # manually before/after a change. Output is tee'd to build/benchmarks/ with
 # a timestamped name, or to the file given as $1.
@@ -26,13 +26,7 @@ core_begin -O2
 OUT_FILE="${1:-$BENCH_BUILD_DIR/scroll-fill-$(date +%Y%m%d-%H%M%S).txt}"
 
 echo "==> Compiling scroll-fill benchmark (-O2)..."
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O2 -Wall -DJL_OBJC_PREFIX=foo_jl_simplaylist \
-    "$PROJECT_DIR/Tests/ScrollFillBenchmark.mm" \
-    "$PROJECT_DIR/src/Core/PlaylistLayoutModel.mm" \
-    "$PROJECT_DIR/src/Core/GroupLists.mm" \
-    "$PROJECT_DIR/../../shared/mac/MacBridge.mm" \
-    "$PROJECT_DIR/src/Core/DecorationStore.mm" \
-    -framework AppKit \
+core_cxx -x c++ -std=c++20 -O2 -Wall "$PROJECT_DIR/Tests/ScrollFillBenchmark.cpp" \
     -o "$BENCH_BUILD_DIR/scroll_fill_benchmark"
 
 echo "==> Running benchmark (output: $OUT_FILE)..."

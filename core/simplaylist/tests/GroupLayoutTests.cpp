@@ -39,7 +39,7 @@ int64_t randRange(int64_t lo, int64_t hi) {  // inclusive
 }
 
 // ---------------------------------------------------------------------------
-// The oracle: SimPlaylistController's -updateSubgroupCountPerGroup,
+// The oracle: the old controller's -updateSubgroupCountPerGroup,
 // -filterSingleSubgroupsIfNeeded and the padding loop of -applyGroupData:, as they were
 // before derive, with the view's arrays turned into this struct's.
 // ---------------------------------------------------------------------------

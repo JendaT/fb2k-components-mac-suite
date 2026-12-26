@@ -37,7 +37,7 @@ foo_jl_simplaylist_mac/
 ├── src/
 │   ├── Core/           # Logic, mostly SDK-free and unit-tested: layout model, grouping,
 │   │                   # display styles, settings and their rules, config and art stores
-│   ├── UI/             # SimPlaylistView and its styles, Controller, menus, Preferences,
+│   ├── UI/             # The panel's window, list and menus, Preferences,
 │   │                   # welcome sheet, Try JL Shell card, status pill
 │   ├── Integration/    # SDK registration, callbacks, background services, the open-path probe
 │   ├── fb2k_sdk.h

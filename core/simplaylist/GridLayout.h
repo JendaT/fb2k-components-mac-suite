@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  The Grid style's geometry (p6-design 2.2, D172): one tile per group, in rows of as many columns as the width holds,
-//  and under the open group's row of tiles that group's tracks as a list. Grid feeds PlaylistLayoutModel with no header
+//  and under the open group's row of tiles that group's tracks as a list. Grid feeds LayoutModel with no header
 //  rows, no padding and no subgroups, so a model row is a playlist index and the row API keeps its meaning; this holds
 //  only what's Grid's own: the pixels, the hit test, the keys' moves, the drops (D181), the art window (D175) and the
 //  detection window's points per track (D178).
@@ -73,7 +73,7 @@ struct GridMetrics {
 
 struct GridInputs {
     int64_t itemCount = 0;
-    // Ascending, the first 0, every one below itemCount: the model's precondition (PlaylistLayoutModel.h), estimated
+    // Ascending, the first 0, every one below itemCount: the model's precondition (LayoutModel.h), estimated
     // groups included. Null or empty: no groups.
     std::shared_ptr<const std::vector<int64_t>> groupStarts;
     // The detected groups, [detectedBegin, detectedEnd), as group indices (DisplayLayout::detectedGroups).
@@ -109,9 +109,9 @@ struct GridFocus {
     bool moved = false;
 };
 
-// Where a drop goes. row is the model row to insert before, itemCount for the end, as -[PlaylistLayoutModel
-// dropPositionNearY:radius:] gives it; index is the playlist index to insert at, -1 for the end, as
-// -insertionPlaylistIndexForDropRow: gives it for that row. The caret is a line: between tiles a vertical one (zero
+// Where a drop goes. row is the model row to insert before, itemCount for the end, as LayoutModel::dropPositionNearY
+// gives it; index is the playlist index to insert at, -1 for the end, as
+// insertionPlaylistIndexForDropRow gives it for that row. The caret is a line: between tiles a vertical one (zero
 // width), between the open group's tracks a horizontal bar across the width (zero height).
 struct GridDrop {
     int64_t row = 0;
@@ -129,7 +129,7 @@ struct GridGroupRange {
     bool empty() const { return end <= begin; }
 };
 
-// What -[SimPlaylistView prepareArtForDraw] passes on: wanted holds visible, both detected groups only.
+// What a draw asks covers for: wanted holds visible, both detected groups only.
 struct GridArtWindow {
     GridGroupRange wanted;
     GridGroupRange visible;
@@ -535,7 +535,7 @@ private:
         return GridAnchor{start(group), top - rowTop(row)};
     }
 
-    // As -[PlaylistLayoutModel detectedPartOfGroupRange:]: both ends into the detected groups, so with none of them an
+    // As LayoutModel::detectedPartOf: both ends into the detected groups, so with none of them an
     // empty range at their nearest end, and an empty range among them stays where it is.
     GridGroupRange detectedPart(GridGroupRange range) const {
         return GridGroupRange{std::clamp(range.begin, m_detectedBegin, m_detectedEnd),

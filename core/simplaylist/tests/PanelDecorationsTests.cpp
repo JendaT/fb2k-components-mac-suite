@@ -2,8 +2,8 @@
 //  PanelDecorationsTests.cpp
 //  foo_simplaylist_mac
 //
-//  Which rows and groups a draw has prepared, and what a change makes it prepare again. The component's
-//  SimPlaylistRowProviderTests has the same with a whole panel.
+//  Which rows and groups a draw has prepared, and what a change makes it prepare again. A whole panel is in
+//  fb2k/tests/PanelControllerTests.cpp.
 //
 
 #include "TestHarness.h"

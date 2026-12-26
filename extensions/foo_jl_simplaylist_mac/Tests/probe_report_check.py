@@ -3847,7 +3847,7 @@ check("mixed: a probe from before the poll, with neither recorded (nor at select
       [M_PROPERTIES, M_CLICK, M_EDIT, M_KEEP])
 # D209's other half (the W6 review): the bound panel's own selection changing while its view is first responder. The
 # click: select_bound makes the panel first responder before it, as the app's -[NSWindow sendEvent:] does, so the clicked
-# 5 reach Properties only through the selection change (SimPlaylistController's -handleSelectionChangedInPlaylist:bound:).
+# 5 reach Properties only through the selection change (the panel's controller).
 check("mixed: Properties left where becoming first responder put them, before the click", bound_failing(
     MIXED_OK, "mixed", bound_set("select_bound", selection="0")), [M_CLICK, M_UNDO_PROPERTIES])
 check("mixed: which is every check that fails then", mixed_failing_all(bound_set("select_bound", selection="0")),
@@ -3865,7 +3865,7 @@ check("mixed: a click that didn't give the bound panel the 5 tells nothing, nor 
 check("mixed: the click not driven", bound_failing(MIXED_OK, "mixed", bound_set(
     "select_bound", driven="0", why="not_first_responder")), [B_RAN, M_CLICK])
 # Cmd+Z, the panel still first responder: the undo point's selection (edit_bound's, from before the click) reaches
-# Properties through the list's reopen (SimPlaylistPanelSide::landed).
+# Properties through the list's reopen (PanelController::landed).
 check("mixed: Properties keeping the clicked 5 after Cmd+Z", bound_failing(MIXED_OK, "mixed", bound_set(
     "undo_bound", selection="5")), [M_UNDO_PROPERTIES])
 check("mixed: Cmd+Z leaving the bound panel's 5 tells nothing", bound_failing(MIXED_OK, "mixed", both(
@@ -3875,7 +3875,7 @@ check("mixed: Properties not read at undo_bound", bound_failing(MIXED_OK, "mixed
 check("mixed: Cmd+Z not driven", bound_failing(MIXED_OK, "mixed", bound_set(
     "undo_bound", driven="0", why="key_not_taken")), [B_RAN, M_UNDO_PROPERTIES])
 # W6f: edit_bound makes the bound panel first responder, then adds a track at its top, selected: the panel's set after an
-# edit the session builds on (SimPlaylistPanelSide::editFinished) moves Properties from pre_selection to its selection.
+# edit the session builds on (PanelSide::editFinished) moves Properties from pre_selection to its selection.
 check("mixed: Properties left where becoming first responder put them, after the edit", bound_failing(
     MIXED_OK, "mixed", bound_set("edit_bound", selection="0")), [M_EDIT])
 check("mixed: which is every check that fails then", mixed_failing_all(bound_set("edit_bound", selection="0")), [M_EDIT])
@@ -3897,7 +3897,7 @@ check("mixed: the edit not driven", bound_failing(MIXED_OK, "mixed", bound_set(
     "edit_bound", driven="0", why="not_first_responder")), [B_RAN, M_REOPEN, M_EDIT, M_KEEP])
 # The W6f review: the bound panel first responder from edit_bound on, select_active selects S's rows 0-2 through the host.
 # The core stores the active playlist's selection again after a change there while any holder tracks, so the Active
-# panel lets go of tracking at the bound panel's set (SimPlaylistPanelSide::letGoOfTracking) and Properties keeps the
+# panel lets go of tracking at the bound panel's set (PanelSelection::letGoOfTracking) and Properties keeps the
 # bound panel's count.
 check("mixed: Properties showing S's 3 after the selection in the active playlist (the core's refresh over the set)",
       bound_failing(MIXED_OK, "mixed", bound_set("select_active", selection="3")), [M_KEEP])

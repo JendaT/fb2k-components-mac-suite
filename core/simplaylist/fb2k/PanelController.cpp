@@ -6,6 +6,7 @@
 
 #include "SDKGuard.h"
 #include "common/Log.h"
+#include "simplaylist/OpenPathMarks.h"
 #include "simplaylist/PlaylistDelta.h"
 #include "simplaylist/RoleBandPlan.h"
 
@@ -131,6 +132,12 @@ void PanelController::opened() {
     if (m_life == Life::New) begin();
 }
 
+void PanelController::decorate(bool on) {
+    m_gutter = on ? kGutter : 0;
+    m_decorations = !on ? nullptr : std::make_unique<PanelDecorations>(PanelDecorations::Host{
+        *m_decorators, [this] { return shownPlaylist(); }, [this](int64_t group) { return headingTitle(group); }});
+}
+
 void PanelController::closed() {
     if (open()) end();
 }
@@ -202,11 +209,7 @@ void PanelController::begin() {
         m_decorations->prepareAgain();
         redraw();
     }});
-    if (m_decorators) {
-        m_gutter = kGutter;
-        m_decorations = std::make_unique<PanelDecorations>(PanelDecorations::Host{
-            *m_decorators, [this] { return shownPlaylist(); }, [this](int64_t group) { return headingTitle(group); }});
-    }
+    decorate(m_decorators != nullptr);
 
     m_kind = kindPinFor(kindShown());
     m_settings = withLayoutStyle(read(), m_kind.style);
@@ -385,6 +388,7 @@ void PanelController::placeParts() {
 
 void PanelController::resized() {
     if (!open()) return;
+    SPL_SCOPE(frame_cb);
     placeParts();
     takeListSize();
     placePill();
@@ -496,6 +500,7 @@ void PanelController::playlistOpened() {
 
 void PanelController::playlistSwitched() {
     if (!open()) return;
+    SPL_MARK(h_switch);
     if (m_session->openIfDifferent()) playlistOpened();
     m_view->commandsChanged();
 }
@@ -554,6 +559,7 @@ void PanelController::selectionChanged(const std::optional<PlaylistRef> &playlis
 void PanelController::focusChanged(std::optional<size_t>, std::optional<size_t> to, const std::optional<PlaylistRef> &playlist, bool bound) {
     if (!open() || !m_session->takesChangeIn(playlist, bound)) return;
     const int64_t track = to ? (int64_t)*to : -1;
+    SPL_MARK(h_focus, (int32_t)track);
     const FocusEchoAction action = m_session->followsActive() ? m_commands->focusEcho(track) : m_commands->focusEchoIn(playlist, track);
     if (action == FocusEchoAction::Ignore) return;
     if (m_selection.focus != track) setFocus(track);

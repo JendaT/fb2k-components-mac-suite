@@ -2,7 +2,7 @@
 //  ImportURLStringTests.mm
 //  foo_simplaylist_mac
 //
-//  The round trip a dropped URL makes across PlaylistEditHost (ImportURLString.h): PlaylistCommands writes it with
+//  The round trip a dropped URL makes across PlaylistEditHost (ImportURLString.h): the panel's window writes it with
 //  importURLString, and what SdkPlaylistHost::importURLs reads of it is what a URL made of it again has. Each kind of URL
 //  a drop brings comes back the same in everything an import reads: the string, whether it's a file URL, its scheme, its path (which a file reference URL resolves through the file
 //  system), its last path component (the sort's key), and so which branch it takes and the string it hands the read.

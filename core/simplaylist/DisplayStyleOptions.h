@@ -11,8 +11,8 @@
 //
 //  What a choice does to the settings, applyChoice, is what the loader reads after its key writes, choiceKeyWrites:
 //  Integration/SimPlaylistSettingsLoader.mm recomputes headerHeight from the header style the same way. choiceMatches is
-//  the check mark. UI/SimPlaylistStyleMenu.mm builds the menu from this table; the controller stores a choice's writes
-//  (SimPlaylistController+Styles.mm) through the loader's storeDisplayStyleKeyWrite.
+//  the check mark. StyleMenu.h builds the menu from this table; the controller stores a choice's writes
+//  (fb2k/PanelControllerStyles.cpp) through the loader's storeDisplayStyleKeyWrite.
 //
 //  Preferences' Display Style box (Y15) shows the same options as three pop-ups, one key each: the prefs* functions at the
 //  end, from this table, with the menu's titles and values. UI/SimPlaylistPreferences.mm builds the box from them and
@@ -154,7 +154,7 @@ constexpr std::array<DisplayStyleKeyWrite, 2> choiceKeyWrites(const DisplayStyle
 }
 
 // What choosing it stores from a panel, by the style its layout line fixes (jl_style, p7-design D221): none, both of
-// choiceKeyWrites. A panel with one has only that style's options enabled (UI/SimPlaylistStyleMenu.mm): such a choice
+// choiceKeyWrites. A panel with one has only that style's options enabled (StyleMenu.h): such a choice
 // stores its option alone, as Preferences' option pop-ups do, so the stored display_style, which the other panels show,
 // stays as it is, and the option, global, reaches every panel. A choice of another style stores nothing.
 inline std::vector<DisplayStyleKeyWrite> panelChoiceKeyWrites(const DisplayStyleChoice &choice,

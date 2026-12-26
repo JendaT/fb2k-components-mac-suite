@@ -4,9 +4,7 @@
 //
 
 #import "SimPlaylistPanels.h"
-#import "SimPlaylistController.h"
 #import "SimPlaylistMenuSearch.h"
-#import "../Integration/PlaylistCallbacks.h"
 
 namespace {
 
@@ -28,8 +26,7 @@ bool onScreen(SimPlaylistPanelViewController *panel) {
 void SimPlaylistNotePanel(SimPlaylistPanelViewController *panel) { [noted() addObject:panel]; }
 
 NSArray<SimPlaylistPanelViewController *> *SimPlaylistPanelsNow(void) {
-    NSArray<SimPlaylistPanelViewController *> *registered = SimPlaylistCallbackManager_controllers();
-    return [registered arrayByAddingObjectsFromArray:noted().allObjects];
+    return noted().allObjects;
 }
 
 BOOL SimPlaylistVisibleBrowserPanelExists(void) {

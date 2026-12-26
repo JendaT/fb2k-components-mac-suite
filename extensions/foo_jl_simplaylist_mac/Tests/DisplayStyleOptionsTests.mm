@@ -453,7 +453,7 @@ void testPrefsEnabled() {
     }
 
     // Why: in Rows and Grid the view's header style and header height come out the same whatever List's header display and
-    // group header spacing are, and Grid's header style has no header row (PlaylistLayoutModel: style 3).
+    // group header spacing are, and Grid's header style has no header row (LayoutModel: style 3).
     for (long style : {(long)kDisplayStyleRows, (long)kDisplayStyleGrid}) {
         for (long displaySize = 0; displaySize <= 2; displaySize++) {
             g_context = "List's header settings unread, style " + std::to_string(style) + ", size " +

@@ -4,7 +4,7 @@
 //
 
 #import "SimPlaylistPanelController.h"
-#import "SimPlaylistController.h"
+#include "../Core/OpenPathTimers.h"
 #include "../Integration/PanelPartsService.h"
 #include "../Integration/PlayRouterService.h"
 #include "../Integration/SearchPageShortcut.h"
@@ -49,6 +49,7 @@ using jl::simplaylist::SearchMove;
 }
 
 - (void)loadView {
+    SPL_SCOPE(load_view);
     self.view = _window->open(_input);
     SimPlaylistNotePanel(self);
     // Cmd+Shift+F in this window goes to its search field: the app's one monitor, from the first panel.
@@ -98,10 +99,5 @@ using jl::simplaylist::SearchMove;
 @end
 
 SimPlaylistPanelViewController *SimPlaylistMakePanel(NSDictionary *words) {
-#if SIMPLAYLIST_PROBE
-    // The probe reads the parts of this one.
-    return [[SimPlaylistController alloc] initWithParameters:words];
-#else
     return [[SimPlaylistPanelController alloc] initWithParameters:words];
-#endif
 }

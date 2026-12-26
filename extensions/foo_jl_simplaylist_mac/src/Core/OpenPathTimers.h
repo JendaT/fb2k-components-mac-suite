@@ -88,7 +88,7 @@
 //   finder_exit        applyFinderOpenOverride returned, a hop after a detect. a = FinderExit, b = the mode (1 append,
 //                      2 send to a playlist), c = 1 for finder_locked when it was the target playlist's lock
 //   move_readback      a Move to another playlist read its insert back, before anything is taken out of the source
-//                      (PanelCommands.cpp's local drop, from B4a; removeMovedItems in SimPlaylistController.mm
+//                      (PanelCommands.cpp's local drop, from B4a; the controller's own
 //                      at BT3f). a = 1 if the tracks were where playlist_insert_items said it put them, 0 if not
 //                      (then they're copied, not moved); b = the tracks; c = the first index the insert gave
 //   worker_held        the estimated trial's hold has a detection worker, before its first query
@@ -231,7 +231,7 @@
 //                      flush it takes first and the answer's commit. cont_hop, val_main and span_hop begin off main as the
 //                      answer is queued, so they hold the wait for main too; this doesn't. a = 1 a continuation's, 2 a
 //                      validation's, 3 a span's. None for an answer cancelled before its hop ran (P9S-F)
-//   frame_cb           the view's watch on its clip's frame (-[SimPlaylistView clipFrameDidChange:]), with the
+//   frame_cb           the view's watch on its clip's frame (the panel's window), with the
 //                      refit in it through the delegate. A refit can change the clip again, so they nest: the report
 //                      takes the outermost. Until B1a the controller had two, the scroll view's and the clip's
 //   win_order          -[NSWindow makeKeyAndOrderFront:] and orderWindow:relativeTo:, until the first draw with
@@ -258,9 +258,9 @@
 //                      a = 1 if the host took it, b = tracks
 //   sort_flush         the panel's flush right after a Sorted reorder (the flush-first rule), before it sets its mark: every
 //                      panel's refresh of the reorder. a = 1 for the panel that sorted
-//   band               a role panel's band read again (-[SimPlaylistController refreshRoleBand], W18b): its plan, its label
-//                      and its text. a = order hashes made in it (band_hash), b = 1 if it shows a label, c = the playlist's
-//                      count (0 with none). An open's nests inside its delta; a flush's own comes after it
+//   band               a role panel's band read again (PanelController::refreshRoleBand, W18b): its plan, its label and its
+//                      text, with the order hashes made for it (band_hash) inside. An open's nests inside its delta; a
+//                      flush's own comes after it
 //   band_hash          the label's check over every track (SdkRoleReads::orderHash, K18): the list taken and each track's key
 //                      hashed. a = tracks
 #define SPL_PROBE_SPANS(X)                                                         \
@@ -408,7 +408,7 @@ enum WindowNote : int32_t {
 
 // What style_menu's a says (Y14).
 enum StyleMenuEvent : int32_t {
-    style_menu_open = 1,       // a menu built by SimPlaylistStyleMenu opened (menuWillOpen:)
+    style_menu_open = 1,       // a menu built for the Display Style choices opened (menuWillOpen:)
     style_menu_highlight = 2,  // an option, a title or nothing highlighted (menu:willHighlightItem:); b = the choice
     style_menu_close = 3,      // that menu closed (menuDidClose:)
     style_menu_action = 4,     // an option's action; b = the choice
@@ -439,6 +439,9 @@ struct ConsoleAside {
     ConsoleAside &operator=(const ConsoleAside &) = delete;
 };
 
+// A group was sent to the providers by the list that draws now. Main thread. Core asks for this too.
+void noteGroupPrepared(int64_t group);
+
 // For functions with several returns.
 struct Scope {
     uint16_t e;
@@ -468,8 +471,10 @@ struct Scope {
 #define SPL_ON_SCROLL(view)        do { if (SPL_PROBE_ARMED()) spl_probe::onScroll((view)); } while (0)
 #define SPL_NOTE_ART_RECT(view, group, rect, image) \
     do { if (SPL_PROBE_ARMED()) spl_probe::noteArtRect((view), (group), (rect), (image)); } while (0)
-#define SPL_NOTE_GROUP_BADGE(view, group)   do { if (SPL_PROBE_ARMED()) spl_probe::noteGroupBadgeAsked((view), (group)); } while (0)
-#define SPL_NOTE_GROUP_PREPARE(view, group) do { if (SPL_PROBE_ARMED()) spl_probe::noteGroupPrepared((view), (group)); } while (0)
+// Of the list that says so with SPL_DRAWS at the start of its draw.
+#define SPL_DRAWS(view)               do { if (SPL_PROBE_ARMED()) spl_probe::drawBegins((view)); } while (0)
+#define SPL_NOTE_GROUP_BADGE(group)   do { if (SPL_PROBE_ARMED()) spl_probe::noteGroupBadgeAsked((group)); } while (0)
+#define SPL_NOTE_GROUP_PREPARE(group) do { if (SPL_PROBE_ARMED()) spl_probe::noteGroupPrepared((group)); } while (0)
 
 #else  // !SIMPLAYLIST_PROBE
 
@@ -483,7 +488,8 @@ struct Scope {
 #define SPL_NOTE_ART(image)        ((void)0)
 #define SPL_ON_SCROLL(view)        ((void)0)
 #define SPL_NOTE_ART_RECT(view, group, rect, image) ((void)0)
-#define SPL_NOTE_GROUP_BADGE(view, group)   ((void)0)
-#define SPL_NOTE_GROUP_PREPARE(view, group) ((void)0)
+#define SPL_DRAWS(view)               ((void)0)
+#define SPL_NOTE_GROUP_BADGE(group)   ((void)0)
+#define SPL_NOTE_GROUP_PREPARE(group) ((void)0)
 
 #endif  // SIMPLAYLIST_PROBE

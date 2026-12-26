@@ -2,8 +2,7 @@
 //  HeadingTextTests.cpp
 //  foo_simplaylist_mac
 //
-//  Headings, captions and dimmed brackets over fixtures/heading-text.tsv, which the Mac view answers too
-//  (Tests/SimPlaylistViewGeometryTests.mm).
+//  Headings, captions and dimmed brackets over fixtures/heading-text.tsv, recorded from the Mac view.
 //
 
 #define _CRT_SECURE_NO_WARNINGS  // getenv

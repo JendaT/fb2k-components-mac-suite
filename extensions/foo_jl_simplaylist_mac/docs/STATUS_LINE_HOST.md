@@ -17,10 +17,10 @@ Where the code is (paths under `src/` unless they start with `shared/` or `Tests
 | `shared/jl_status_api.h` | The API. Intake's header, taken byte for byte (C1); SimPlaylist never edits it |
 | `Core/StatusLineModel.h` | The rules, plain C++ with no SDK and no Foundation |
 | `Integration/StatusHost.{h,mm}` | The host: enumeration, the callback adapter, reads, the timer, the quit's stop |
-| `UI/SimPlaylistController+Status.{h,mm}` | The panel's side: draw order, facts for the rule, the pill, its delegate |
+| `core/simplaylist/fb2k/PanelControllerStatus.cpp` | The panel's side: draw order, facts for the rule, the pill, its delegate |
 | `UI/SimPlaylistStatusPill.{h,mm}` | The pill |
 | `UI/SimPlaylistStatusPopover.{h,mm}` | The popover |
-| `UI/SimPlaylistView.mm` | `-noteFirstDraw`: tells the controller once that the first `drawRect:` has ended |
+| `UI/SimPlaylistPanelList.mm` | Tells the controller (`firstDrawn`) once that the first `drawRect:` has ended |
 | `Integration/PlaylistCallbacks.mm` | The switch and playlist-set hooks, and the quit's stop in `shutdownCallbacks` |
 | `Integration/OpenPathProbe.mm` | The dummy provider and the status trial, probe builds only (D12) |
 

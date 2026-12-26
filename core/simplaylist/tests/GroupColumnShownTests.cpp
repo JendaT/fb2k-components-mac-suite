@@ -2,7 +2,7 @@
 //  GroupColumnShownTests.cpp
 //  foo_simplaylist_mac
 //
-//  The group column a panel shows and when its width is stored (GroupColumnShown.h), as SimPlaylistColumnsController
+//  The group column a panel shows and when its width is stored (GroupColumnShown.h), as PanelColumns
 //  goes by it: List's gestures as before, and a hidden column (Rows and Grid, D173) at 0, never stored, taking no
 //  gesture, and back at the stored width when shown again. Pure C++, compiled standalone; run by Scripts/build.sh.
 //

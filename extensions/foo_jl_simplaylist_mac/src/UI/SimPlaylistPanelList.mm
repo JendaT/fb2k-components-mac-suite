@@ -5,7 +5,11 @@
 
 #import "SimPlaylistPanelList.h"
 #import "../Core/ArtPlatform.h"
+#include "../Core/OpenPathTimers.h"
 #import "../Core/SimPlaylistNotifications.h"
+#if SIMPLAYLIST_PROBE
+#import "../Integration/OpenPathProbe.h"
+#endif
 #import "AlbumArtPlaceholder.h"
 #import "SimPlaylistDragItem.h"
 #import "SimPlaylistDropPayload.h"
@@ -27,7 +31,7 @@ namespace {
 
 // What the plan names, asked of the controller.
 struct InputTexts final : simplaylist::PlanTexts {
-    explicit InputTexts(PanelInput &i) : input(i) {}
+    InputTexts(PanelInput &i, SimPlaylistPanelList *v) : input(i), view(v) {}
     NSString *shown(int64_t index, int place) override { return jl::ns(input.rowText(index, place)); }
     NSString *glyph(int64_t index) override {
         const std::string_view glyph = input.rowGlyph(index);
@@ -37,8 +41,17 @@ struct InputTexts final : simplaylist::PlanTexts {
         if (NSImage *image = simplaylist::art::imageOf(input.cover(start))) return image;
         return input.coverComes(start) ? AlbumArtPlaceholder.placeholderImage : nil;
     }
-    std::vector<HeadingRun> heading(int64_t group, int64_t subgroup, bool caption) override { return input.heading(group, subgroup, caption); }
+    void painted([[maybe_unused]] int64_t group, [[maybe_unused]] NSRect box, [[maybe_unused]] NSImage *cover) override {
+        if (std::exchange(noted, group) != group) SPL_NOTE_ART(cover);
+        SPL_NOTE_ART_RECT(view, (NSInteger)group, box, cover);
+    }
+    std::vector<HeadingRun> heading(int64_t group, int64_t subgroup, bool caption) override {
+        if (subgroup < 0) SPL_NOTE_GROUP_BADGE(group);
+        return input.heading(group, subgroup, caption);
+    }
     PanelInput &input;
+    [[maybe_unused]] SimPlaylistPanelList *const view;
+    int64_t noted = -1;
 };
 
 struct PasteboardDrop final : simplaylist::PasteboardReader<PanelDrop> {
@@ -149,6 +162,9 @@ PanelPointer pointerOf(NSEvent *event, NSView *view, jl::Point at) {
 #pragma mark Drawing
 
 - (void)drawRect:(NSRect)dirtyRect {
+    SPL_CONSOLE_ASIDE();
+    SPL_DRAWS(self);
+    SPL_BEGIN(draw);
     [super drawRect:dirtyRect];
     if (_fillsBackground) {
         [fb2k_ui::backgroundColor() setFill];
@@ -158,9 +174,11 @@ PanelPointer pointerOf(NSEvent *event, NSView *view, jl::Point at) {
     if (!input) return;
     // Its rows come from the dirty rect: on a scroll AppKit asks for the strip that came into view alone.
     const RowPaintPlan plan = input->listPlan(jl::rect(self.visibleRect), jl::rect(dirtyRect));
-    InputTexts texts(*input);
+    InputTexts texts(*input, self);
     NSWindow *window = self.window;
     simplaylist::PlanPainter(window, window ? window.backingScaleFactor : 1, plan, texts).paint(self.visibleRect, dirtyRect);
+    SPL_END(draw);
+    SPL_ON_DRAW(self, dirtyRect);
     if (_drawn) return;
     _drawn = YES;
     __weak SimPlaylistPanelList *weakSelf = self;
@@ -312,6 +330,9 @@ PanelPointer pointerOf(NSEvent *event, NSView *view, jl::Point at) {
 - (void)scrollWheel:(NSEvent *)event {
     const std::shared_ptr<PanelInput> input = _input;
     if (input && input->wheel(simplaylist::wheelInput(event), simplaylist::wheelPhaseOf(event.phase))) return;
+#if SIMPLAYLIST_PROBE
+    _probeWheels++;
+#endif
     [super scrollWheel:event];
 }
 
@@ -395,7 +416,7 @@ PanelPointer pointerOf(NSEvent *event, NSView *view, jl::Point at) {
 }
 
 - (BOOL)copies {
-    return (NSEvent.modifierFlags & NSEventModifierFlagOption) != 0;
+    return _optionHeld ? _optionHeld.boolValue : (NSEvent.modifierFlags & NSEventModifierFlagOption) != 0;
 }
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)info {
@@ -507,6 +528,9 @@ PanelPointer pointerOf(NSEvent *event, NSView *view, jl::Point at) {
     [super drawRect:dirtyRect];
     const std::shared_ptr<PanelInput> input = _input;
     if (!input) return;
+#if SIMPLAYLIST_PROBE
+    _probeDraws++;
+#endif
     const NSRect bounds = self.bounds;
     const jl::Size size = jl::size(bounds.size);
     const PanelLook look = input->look();

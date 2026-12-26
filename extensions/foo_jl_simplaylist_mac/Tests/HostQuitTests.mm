@@ -18,7 +18,6 @@
 #import "../src/Core/AlbumArtCache.h"
 #import "../src/Core/ImportURLString.h"
 #import "../src/Integration/PlaylistCallbacks.h"
-#import "../src/UI/SimPlaylistController.h"
 #include "../src/Core/BackgroundBuildClock.h"
 #include "../src/Core/ShutdownGate.h"
 #include "../src/Integration/BackgroundLayoutBuilder.h"
@@ -31,6 +30,7 @@
 #include "simplaylist/PlaylistDelta.h"
 #include "simplaylist/SchemaRunner.h"
 #include "simplaylist/tests/FixtureFile.h"
+#include "FakePanels.h"
 #import "TestHarness.h"
 
 #include <chrono>
@@ -121,10 +121,6 @@ bool SimPlaylistCallbackManager::isWatched(const PlaylistRef &) const { return f
 #pragma clang diagnostic ignored "-Wprotocol"
 #pragma clang diagnostic ignored "-Wobjc-protocol-property-synthesis"
 #pragma clang diagnostic ignored "-Wobjc-designated-initializers"
-@implementation SimPlaylistController
-- (simplaylist::GroupSpec)backgroundBuildSpec { return g_panelSpec; }
-- (BOOL)isIdleForBackgroundBuild { return YES; }
-@end
 @implementation AlbumArtCache
 + (instancetype)sharedCache { return nil; }
 - (BOOL)isWaitingForArtInView { return NO; }
@@ -132,13 +128,19 @@ bool SimPlaylistCallbackManager::isWatched(const PlaylistRef &) const { return f
 @end
 #pragma clang diagnostic pop
 
+namespace {
+struct Panel final : FakePanel {
+    GroupSpec buildSpec() const override { return g_panelSpec; }
+};
+}  // namespace
 OpenPanels &simplaylist::openPanels() {
-    static auto *const none = new OpenPanels([] { return std::optional<PlaylistRef>(); });
-    return *none;
-}
-NSArray<SimPlaylistController *> *SimPlaylistCallbackManager_controllers() {
-    static NSArray *panels = @[[SimPlaylistController alloc]];
-    return panels;
+    static const auto panel = std::make_shared<Panel>();
+    static auto *const panels = [] {
+        auto *made = new OpenPanels([] { return std::optional<PlaylistRef>(); });
+        made->add(panel);
+        return made;
+    }();
+    return *panels;
 }
 
 namespace {

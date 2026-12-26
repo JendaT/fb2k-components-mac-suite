@@ -21,6 +21,8 @@
 #include <utility>
 #include <vector>
 
+NS_ASSUME_NONNULL_BEGIN
+
 namespace simplaylist {
 
 class RowTexts {
@@ -312,3 +314,5 @@ private:
 };
 
 }  // namespace simplaylist
+
+NS_ASSUME_NONNULL_END

@@ -14,8 +14,8 @@ Where the code is:
 |---|---|
 | `Core/PanelHostParams.{h,mm}` | Parses the parameters once; `panelBackground`, `showsHeader`, `headerAccent`, `showsBand` |
 | `core/simplaylist/ColumnWidths.{h,cpp}` | The stored column list, the display list the header and the view draw, and the fill |
-| `UI/SimPlaylistController.mm` | `-initWithParameters:`, `-applyViewSettings`, `-layoutHeaderAndScrollView` (the header also goes by the display style: hidden in Rows and Grid) |
-| `UI/SimPlaylistColumnsController.mm` | Hands the display list to the header and the view, locks the fill column's handle, refills per drag tick |
+| `core/simplaylist/fb2k/PanelController.cpp` | `-initWithParameters:`, `-applyViewSettings`, `-layoutHeaderAndScrollView` (the header also goes by the display style: hidden in Rows and Grid) |
+| `core/simplaylist/PanelColumns.h` | Hands the display list to the header and the view, locks the fill column's handle, refills per drag tick |
 | `UI/SimPlaylistHeaderBar.mm` | `lockedColumnIndex`; the header's fill through `fb2k_ui::headerBackgroundColorForGlass` |
 | `UI/SimPlaylistRoleBand.mm` | A bound panel's band, filled as the header is, and the panel's stack (W7) |
 
@@ -99,7 +99,7 @@ screen's, else 2).
 - When the columns are wider than the room the copy is the stored width, and the list scrolls sideways as in classic.
 
 **Invariants**, each pinned by `Tests/ColumnFitterTests.mm` unless it says otherwise (the last two live in
-`SimPlaylistColumnsController.mm`, an SDK file no suite runs, so no test pins them):
+`PanelColumns.cpp`, an SDK file no suite runs, so no test pins them):
 - A stored width never takes the copy's slack. Neither a fit nor a refill changes the stored fill width, and the copy is in
   no list the layout is saved from.
 - Every display entry but the fill one is the stored object itself. The copy is made from the stored column, with its
@@ -255,7 +255,7 @@ the roles trial's part 2 and launch 3 check what the panels show ("Role panels" 
   none, SimPlaylist posts `JLSearchPageRequest` (`shared/jl_search_page.h`, the object the window), which the shell
   answers by showing its `jl_search` page, and tries again on the next run-loop turn; still none, foobar2000's search item
   runs (`UI/SimPlaylistMenuSearch.h`, `Integration/SearchPageShortcut.h`).
-- **Cmd+F** (H4, S37): finds in the panel's own playlist, the embedded Browser included (`UI/SimPlaylistController+Find.h`).
+- **Cmd+F** (H4, S37): finds in the panel's own playlist, the embedded Browser included (`core/simplaylist/fb2k/PanelControllerFind.cpp`).
   In the element's field it selects the field's text.
 - **Show in Browser** (S21): offered, and Option+Return shows, only while some Browser panel is visible in the process: a
   role:browser panel or an embedded one, in a visible window, not hidden and not collapsed to no size.
@@ -488,7 +488,7 @@ rewrites the file are hands-on checks (N14).
   above); Preferences' Layout Lines box copies a playlist's line. From W14 the role binds show the play router's playlists
   ("Role panels" above); "Playing from …", Save and the echo come with W17.
 - `jl_theme`: no theme service exists. When one lands, the title and subgroup text attribute dictionaries in
-  `SimPlaylistView.mm`, static today and correct because they hold dynamic system colours, have to be rebuilt per view on
+  `SimPlaylistPlanPainter.h`, static today and correct because they hold dynamic system colours, have to be rebuilt per view on
   a palette change (KB 15 §5 has the theme owner's notes).
 - Live resize with the fill on is unmeasured in the shell (59 fps was measured before the fill, shell run 2).
 - Hands-on, waiting for an install: Reduce transparency in the shell, legacy scrollers over a clear background, the glass

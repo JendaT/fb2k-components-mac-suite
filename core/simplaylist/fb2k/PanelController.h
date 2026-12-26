@@ -148,6 +148,7 @@ public:
     void endLook(bool keep) override;
 
 private:
+    friend class PanelAccess;
     class HeaderSide;
     class ColumnsSide;
     class CoverSide;
@@ -230,6 +231,7 @@ private:
     void begin();
     void end();
     void leaveWindow();
+    void decorate(bool on);
     void observe();
     void saveState();
     void stopState();
@@ -256,7 +258,7 @@ private:
     KindRoleBind kindRole() const;
     KindPin kindPinFor(const std::optional<PlaylistRef> &shown) const;
     void settingsChanged();
-    void foldStored();
+    unsigned foldStored();   // the classes that differed (SettingsReader.h)
     void applySettings(const SimPlaylistSettings &next, unsigned classes);
     void applySettings(const SimPlaylistSettings &next, unsigned classes, const std::optional<ScrollAnchor> &anchor);
     void takeSettings(const SimPlaylistSettings &next);
@@ -268,7 +270,7 @@ private:
     std::optional<ScrollAnchor> selectedInView();
     std::optional<double> offsetAfter(const ScrollAnchor &anchor);
     bool previewInSamePlaylist() const { return m_previewPlaylist == m_shownRef; }
-    void applyStep(const StylePreviewStep &step);
+    void applyStep(const StylePreviewStep &step, StylePreviewKind kind, std::int64_t choice = -1);
     void beginPreview(StylePreviewOwner owner);
     void revertPreview(StylePreviewOwner owner);
     void followLook();
@@ -343,7 +345,10 @@ private:
     metadb_handle_list tracksAt(const IndexSet &indices) const;
     metadb_handle_ptr trackAt(int64_t index) const;
     void leaveForInput(bool focusesList);
-    PanelDragContent dragContent(const std::optional<DragCapture> &capture) const;   // of the selection; no capture: it couldn't be read
+    PanelMenu trackMenu(metadb_handle_list_cref tracks, const metadb_handle_ptr &clicked);
+    PanelMenu columnMenu(int column);
+    PanelDragContent dragContent(const IndexSet &indices, const std::optional<DragCapture> &capture) const;   // no capture: they couldn't be read
+    PanelDragContent takeForDrag(const IndexSet &indices);   // kept as well, for a drop in this process
     void startDrag();
     bool receive(PanelDrop &drop, int64_t index, bool copy, bool captured);
     bool canStepFind() const { return m_find.open && m_find.model.model().count() > 0; }

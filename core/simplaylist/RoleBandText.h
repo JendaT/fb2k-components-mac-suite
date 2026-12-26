@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  What a bound panel's band says (p7-design D224, 3.9): one line above the column header, which the controller sets on
-//  UI/SimPlaylistRoleBand.h from UI/SimPlaylistController+Binding.mm. Each state's text, and the title of its button,
+//  UI/SimPlaylistRoleBand.h from fb2k/PanelControllerBand.cpp. Each state's text, and the title of its button,
 //  empty for none. W7 has a guid panel's two: the playlist's name, and "Playlist not found" once it's gone (D205). W14 has
 //  a role panel's (jl_bind=role:browser, role:nowplaying): "Browsing is off" with [Turn On...] (D226), a role playlist
 //  removed with [Create], and "Browser" or "Now Playing" with the label of the list it holds (K18: none once it holds

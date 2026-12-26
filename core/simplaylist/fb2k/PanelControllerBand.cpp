@@ -8,6 +8,7 @@
 #include "PanelControllerSides.h"
 
 #include "simplaylist/BrowsingOffered.h"
+#include "simplaylist/OpenPathMarks.h"
 #include "simplaylist/RoleBandPlan.h"
 #include "simplaylist/RolePanelPlan.h"
 
@@ -27,6 +28,7 @@ size_t PanelController::bandPlaylist() const {
 void PanelController::refreshBand() {
     if (!open() || !hasBand()) return;
     if (m_target.role) {
+        SPL_SCOPE(band);
         refreshRoleBand();
         return;
     }

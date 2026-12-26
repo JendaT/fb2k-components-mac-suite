@@ -2,8 +2,8 @@
 //  GroupColumnShown.h
 //  foo_simplaylist_mac
 //
-//  The group column one panel shows, and when its width is stored: the rules SimPlaylistColumnsController, the one
-//  writer of the width on the panel's view and header, goes by. The width shown is the stored one, or a gesture's
+//  The group column one panel shows, and when its width is stored: the rules PanelColumns, the one
+//  writer of the width a panel shows, goes by. The width shown is the stored one, or a gesture's
 //  (a header drag, a Ctrl+scroll) ahead of it until the gesture ends and stores it. While the display style has no group
 //  column (Rows and Grid, D173) the panel shows 0, which is never stored, takes no gesture, and shows the stored width
 //  again when the column comes back.

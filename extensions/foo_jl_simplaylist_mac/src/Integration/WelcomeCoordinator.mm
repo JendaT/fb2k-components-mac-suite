@@ -8,8 +8,9 @@
 
 #import "WelcomeCoordinator.h"
 
-#import "../UI/SimPlaylistController.h"
-#import "../UI/SimPlaylistView.h"
+#if SIMPLAYLIST_PROBE
+#import "PanelProbe.h"
+#endif
 #import "../UI/SimPlaylistWelcomeSheet.h"
 #include "../Core/ShutdownGate.h"
 #import "../Core/SimPlaylistNotifications.h"
@@ -33,7 +34,7 @@ using namespace simplaylist;
 #if SIMPLAYLIST_PROBE
 // The panel's host for the welcome_shown note: shell when its layout line says jl_host=shell.
 const char *hostOf(NSView *view) {
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
+    for (SimPlaylistPanelController *controller in SimPlaylistProbePanels()) {
         if (controller.playlistView != view) continue;
         return [[controller probeHostParams] containsString:@"shell=1"] ? "shell" : "classic";
     }
@@ -123,19 +124,13 @@ public:
     }
 
     // Each panel guarded on its own. A panel previewing already shows it; a visible one that follows the global style begins
-    // its preview (SimPlaylistController's welcomePreviewShow:); one with no preview has nothing to end.
+    // its preview (PanelController::previewLook); one with no preview has nothing to end.
     void preview(const PreviewLook &look) override {
-        for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
-            guarded("The welcome sheet's preview", [&] { [controller welcomePreviewShow:look]; });
-        }
         for (const auto &panel : openPanels().alive()) {
             guarded("The welcome sheet's preview", [&] { panel->previewLook(look); });
         }
     }
     void endPreviews(bool keep) override {
-        for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
-            guarded("Ending the welcome sheet's preview", [&] { [controller welcomePreviewEndKeeping:keep]; });
-        }
         for (const auto &panel : openPanels().alive()) {
             guarded("Ending the welcome sheet's preview", [&] { panel->endLook(keep); });
         }

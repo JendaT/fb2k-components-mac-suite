@@ -2,8 +2,7 @@
 //  ListGeometryTests.cpp
 //  foo_simplaylist_mac
 //
-//  List's rectangles and scroll targets: over fixtures/list-geometry.txt, which the Mac view answers too
-//  (Tests/SimPlaylistViewGeometryTests.mm), and the hit tests, fills and marks the fixture doesn't have.
+//  List's rectangles and scroll targets: over fixtures/list-geometry.txt, recorded from the Mac view, and the hit tests, fills and marks the fixture doesn't have.
 //
 
 #define _CRT_SECURE_NO_WARNINGS  // getenv

@@ -25,6 +25,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Opens it there and tells core what was chosen, once, also when there is no menu.
 - (void)showAtScreenPoint:(NSPoint)point;
+// Core's id of an item, 0 for one of the host's or the layout's and for a submenu.
+- (int)idOf:(nullable NSMenuItem *)item;
+#if SIMPLAYLIST_PROBE
+// It is never shown: an item's action is told at once, and more than one may be.
+@property (nonatomic) BOOL unshown;
+#endif
 
 @end
 

@@ -2,8 +2,8 @@
 //  RowDecoratorsTests.cpp
 //  foo_simplaylist_mac
 //
-//  The decorator providers' answers and commands on foobar2000's SDK. The Mac's Tests/DecorationCoordinatorTests.mm has the
-//  rest, with two providers and real threads.
+//  The decorator providers' answers and commands on foobar2000's SDK. Two providers and real
+//  threads are the component's Tests/DecorationProvidersTests.mm.
 //
 
 #include "FakePlaylists.h"

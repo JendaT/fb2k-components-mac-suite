@@ -5,8 +5,8 @@
 //  menu; the group column's width; and a Display Style preview's hold of all that. It decides when a layout is saved and the
 //  other panels are told. Rows' own set too, from its first use on: loaded and shown here, changed only in the Preferences.
 //
-//  Main thread. No SDK. Tested by tests/PanelColumnsTests.cpp, and by the component's Tests/SimPlaylistColumnsControllerTests.mm
-//  with the real header and list.
+//  Main thread. No SDK. Tested by tests/PanelColumnsTests.cpp, and with the panel by
+//  fb2k/tests/PanelControllerTests.cpp.
 //
 
 #pragma once

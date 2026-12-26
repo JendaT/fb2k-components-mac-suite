@@ -4,13 +4,12 @@
 //
 //  The live style preview (p6-design 2.7, D179) and the pin a run of committed style switches keeps (D190).
 //
-//  A pin is the item a style change keeps in place: the right-clicked track, read where it is on screen
-//  (-[SimPlaylistView offsetOfPlaylistIndex:offset:]), or the viewport's own capture (-anchorIndex:offset:). A step into
+//  A pin is the item a style change keeps in place: the right-clicked track, read where it is on screen, or the viewport's own capture. A step into
 //  the pin's own display style applies it exactly, so a revert puts the panel back as it was; a step into another style
 //  re-bases it for the column header that goes or comes (anchorAcrossStyles, D177), from the first track at or below the
 //  viewport's top for a capture (anchorAtOrBelowTop).
 //
-//  StylePreview is the session while the Display Style menu is open (UI/SimPlaylistStyleMenu.h): each highlighted option
+//  StylePreview is the session while the Display Style menu is open (StyleMenu.h): each highlighted option
 //  is the settings as stored with that choice taken, at the pin; nothing is written, so no other panel moves. On a panel
 //  showing a linked playlist or the search view, "Same as Playlists" is the settings as stored in the ordinary style,
 //  display_style, which the caller hands in (display-profiles design A.5, answer 4). A
@@ -173,7 +172,7 @@ inline bool samePinPlace(const PinPlace &a, const PinPlace &b) {
            same(a.anchor, b.anchor) && same(a.across, b.across);
 }
 
-// List's sideways scroll as a preview session holds it (SimPlaylistColumnsController's -holdHorizontalOriginForPreview):
+// List's sideways scroll as a preview session holds it (the panel's controller):
 // taken as a session begins in List, put back when a step lands in List again (Rows and Grid take it to 0), let go at the
 // session's end. The welcome sheet's steps note where they left it (landed); before its next step, the keep or the revert,
 // a sideways scroll in List since then is the user's, and the hold takes it (follow, D313), so neither puts back what the

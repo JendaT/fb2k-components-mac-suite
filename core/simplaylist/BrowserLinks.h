@@ -14,7 +14,7 @@
 //    scrollCancels, fireCancels).
 //  - Which jl_search element runs it (pickElement).
 //
-//  Users: LinkSession.h (the links and the wait), SimPlaylistController+Links.mm (the kinds, the targets, the
+//  Users: LinkSession.h (the links and the wait), the panel's controller (the kinds, the targets, the
 //  element, the menu items' titles) and SimPlaylistMenuSearch.h (pickElement). Modifiers are common/Input.h's.
 //
 //  Header-only, no SDK and no Foundation. Tested by tests/BrowserLinksTests.cpp; compiled as plain C++ by

@@ -16,9 +16,8 @@
 #import "../src/Core/SimPlaylistNotifications.h"
 #import "../src/Integration/PlaylistCallbacks.h"
 #import "../src/Integration/WelcomeCoordinator.h"
-#import "../src/UI/SimPlaylistController.h"
-#import "../src/UI/SimPlaylistView.h"
 #import "../src/UI/SimPlaylistWelcomeSheet.h"
+#include "FakePanels.h"
 #include "HostFakes.h"
 
 using namespace simplaylist;
@@ -85,15 +84,6 @@ size_t sheets() { return g_sheets.count; }
 #pragma clang diagnostic ignored "-Wobjc-protocol-property-synthesis"
 #pragma clang diagnostic ignored "-Wobjc-designated-initializers"
 #pragma clang diagnostic ignored "-Wobjc-property-implementation"
-@implementation SimPlaylistController
-- (void)welcomePreviewShow:(const PreviewLook &)look {
-    g_log.push_back("preview " + (look.displayStyle ? std::to_string(*look.displayStyle) : "-") + "/" +
-                    (look.displaySize ? std::to_string(*look.displaySize) + "@" + std::to_string((int)look.rowHeight) : "-") + "/" +
-                    (look.gridTileSize ? std::to_string(*look.gridTileSize) : "-"));
-}
-- (void)welcomePreviewEndKeeping:(BOOL)keep { g_log.push_back(keep ? "preview kept" : "preview taken back"); }
-@end
-
 @implementation SimPlaylistWelcomeSheet {
     WelcomeValues _now;
     SimPlaylistWelcomeCompletion _completion;
@@ -137,13 +127,24 @@ size_t sheets() { return g_sheets.count; }
 @end
 #pragma clang diagnostic pop
 
+namespace {
+struct Panel final : FakePanel {
+    void previewLook(const PreviewLook &look) override {
+        g_log.push_back("preview " + (look.displayStyle ? std::to_string(*look.displayStyle) : "-") + "/" +
+                        (look.displaySize ? std::to_string(*look.displaySize) + "@" + std::to_string((int)look.rowHeight) : "-") + "/" +
+                        (look.gridTileSize ? std::to_string(*look.gridTileSize) : "-"));
+    }
+    void endLook(bool keep) override { g_log.push_back(keep ? "preview kept" : "preview taken back"); }
+};
+}  // namespace
 OpenPanels &simplaylist::openPanels() {
-    static auto *const none = new OpenPanels([] { return std::optional<PlaylistRef>(); });
-    return *none;
-}
-NSArray<SimPlaylistController *> *SimPlaylistCallbackManager_controllers() {
-    static NSArray *panels = @[[SimPlaylistController alloc]];
-    return panels;
+    static const auto panel = std::make_shared<Panel>();
+    static auto *const panels = [] {
+        auto *made = new OpenPanels([] { return std::optional<PlaylistRef>(); });
+        made->add(panel);
+        return made;
+    }();
+    return *panels;
 }
 
 namespace {
@@ -163,7 +164,7 @@ FakeView *makeView(FakeWindow *window) {
     view.window = window;
     return view;
 }
-void land(FakeView *view) { welcomeNoteLanded((SimPlaylistView *)(id)view); }
+void land(FakeView *view) { welcomeNoteLanded((NSView *)(id)view); }
 void post(NSString *name, id object) { [NSNotificationCenter.defaultCenter postNotificationName:name object:object]; }
 
 // Counts the posts of a changed setting from now on.

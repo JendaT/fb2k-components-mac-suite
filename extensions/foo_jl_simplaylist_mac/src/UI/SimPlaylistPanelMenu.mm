@@ -81,7 +81,12 @@ NSEventModifierFlags maskOf(unsigned modifiers) {
     }
     __weak SimPlaylistPanelMenu *weakSelf = self;
     NSMenu *menu = jl::menu(items, [weakSelf](int id) {
-        if (SimPlaylistPanelMenu *strongSelf = weakSelf) strongSelf->_taken = id;
+        SimPlaylistPanelMenu *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf->_taken = id;
+#if SIMPLAYLIST_PROBE
+        if (strongSelf->_unshown && strongSelf->_asked.chosen) strongSelf->_asked.chosen(id);
+#endif
     });
     for (const jl::simplaylist::MenuKey &key : _asked.keys) {
         NSMenuItem *item = [menu itemWithTag:key.id];
@@ -125,6 +130,10 @@ NSEventModifierFlags maskOf(unsigned modifiers) {
     if (const auto chosen = std::exchange(_asked.chosen, nullptr)) chosen(_taken);
 }
 
+- (int)idOf:(nullable NSMenuItem *)item {
+    return item && ![_foreign containsObject:item] ? (int)item.tag : 0;
+}
+
 #pragma mark - While it is open
 
 - (void)menuWillOpen:(NSMenu *)menu {
@@ -132,7 +141,7 @@ NSEventModifierFlags maskOf(unsigned modifiers) {
 }
 
 - (void)menu:(NSMenu *)menu willHighlightItem:(nullable NSMenuItem *)item {
-    if (_asked.highlighted) _asked.highlighted(item && ![_foreign containsObject:item] ? (int)item.tag : 0);
+    if (_asked.highlighted) _asked.highlighted([self idOf:item]);
 }
 
 - (void)menuDidClose:(NSMenu *)menu {

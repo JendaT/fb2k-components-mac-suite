@@ -17,7 +17,7 @@
 //  posted there goes out under its name, all before the post returns.
 //
 //  This header is deliberately free of any SDK or AppKit-view dependency so the
-//  preferences panes can import it without pulling in SimPlaylistView.h.
+//  preferences panes can import it without pulling in the views.
 //
 //  Channel contract:
 //
@@ -60,7 +60,7 @@
 //                       ancestor shown again (a shell page selected, which only
 //                       toggles hidden) or the view put back into a window (a tab
 //                       view's tab selected). Neither opens a playlist, so neither
-//                       lands. Posted on main by UI/SimPlaylistView.mm, object: the
+//                       lands. Posted on main by the panel's window, object: the
 //                       view. The welcome sheet's coordinator re-checks on it while
 //                       the sheet is unanswered (p8-design L8).
 //    ShellSwitched    — Try JL Shell's install switched the window to JL Shell from its

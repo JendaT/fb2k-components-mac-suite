@@ -15,7 +15,7 @@
 //       logs them all through the same walk.
 //  The elements register here, weakly; one counts only while its view is in that window, the window visible, and neither
 //  the view nor an ancestor hidden, so one on a hidden shell page doesn't (KB 15 section 3). Cmd+F in a panel finds in its
-//  playlist (H4, SimPlaylistController+Find.h); in jl_search's own field it selects the field's text
+//  playlist (H4, the panel's controller); in jl_search's own field it selects the field's text
 //  (isSearchKeyEquivalent). Tests/SimPlaylistMenuSearchTests.mm holds the rules.
 //
 //  Back to the results (S43): Backspace in a Browser panel that is no jl_search's own goes to the element in its window

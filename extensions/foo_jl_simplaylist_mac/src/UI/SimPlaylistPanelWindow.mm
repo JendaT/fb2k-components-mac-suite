@@ -5,7 +5,11 @@
 
 #import "SimPlaylistPanelWindow.h"
 #import "../Core/ConfigHelper.h"
+#include "../Core/OpenPathTimers.h"
 #import "../Integration/DragSourceBuilder.h"
+#if SIMPLAYLIST_PROBE
+#import "../Integration/OpenPathProbe.h"
+#endif
 #import "SimPlaylistDragItem.h"
 #import "SimPlaylistFindBar.h"
 #import "SimPlaylistHeaderBar.h"
@@ -208,7 +212,9 @@ void PanelWindow::sizesMayHaveChanged() {
 }
 
 void PanelWindow::clipMoved() {
-    if (m_open && !m_placing) m_input->scrolled(jl::point(m_scroll.contentView.bounds.origin));
+    if (!m_open || m_placing) return;
+    m_input->scrolled(jl::point(m_scroll.contentView.bounds.origin));
+    SPL_ON_SCROLL(m_list);
 }
 
 void PanelWindow::holdChanged(bool held) {
@@ -239,8 +245,14 @@ jl::Size PanelWindow::panelSize() const { return jl::size(m_root.bounds.size); }
 jl::Size PanelWindow::listSize() const { return jl::size(m_scroll.contentView.bounds.size); }
 
 double PanelWindow::scale() const {
-    NSWindow *window = m_root.window;
-    return window ? window.backingScaleFactor : NSScreen.mainScreen ? NSScreen.mainScreen.backingScaleFactor : 1;
+    if (around.scale) return *around.scale;
+    if (NSWindow *window = m_root.window) {
+        m_screenScale.reset();
+        return window.backingScaleFactor;
+    }
+    // Once while there is no window: a panel that opens asks many times, and the main screen is slow to say.
+    if (!m_screenScale) m_screenScale = NSScreen.mainScreen ? NSScreen.mainScreen.backingScaleFactor : 1;
+    return *m_screenScale;
 }
 
 double PanelWindow::screenHeight() const { return NSHeight(NSScreen.mainScreen.frame); }
@@ -268,7 +280,9 @@ double PanelWindow::overlayBars() const {
 }
 
 // A live scroll is a gesture's too: only one with the button down holds the bar.
-bool PanelWindow::scrollHeld() const { return m_held && (NSEvent.pressedMouseButtons & 1) != 0 && m_root.window != nil; }
+bool PanelWindow::scrollHeld() const {
+    return around.knobHeld.value_or(m_held && (NSEvent.pressedMouseButtons & 1) != 0 && m_root.window != nil);
+}
 void PanelWindow::endScrollHold() { m_held = false; }
 
 std::optional<jl::Point> PanelWindow::mouse() const {
@@ -393,6 +407,7 @@ void PanelWindow::setDocument(jl::Size content, jl::Point offset) {
     if (!NSEqualPoints(clip.bounds.origin, jl::cg(offset))) [clip scrollToPoint:jl::cg(offset)];
     [m_scroll reflectScrolledClipView:clip];
     m_placing = outer;
+    SPL_ON_SCROLL(m_list);
     sizesMayHaveChanged();
 }
 
@@ -521,21 +536,26 @@ void PanelWindow::showMenu(PanelPart part, jl::Point at, PanelMenu menu) {
     const NSPoint local = part == PanelPart::List ? [m_list documentPoint:at] : jl::cg(at);
     const NSPoint screen = [view.window convertPointToScreen:[view convertPoint:local toView:nil]];
     SimPlaylistPanelMenu *made = [[SimPlaylistPanelMenu alloc] initWithMenu:std::move(menu) layoutMenu:layout];
+#if SIMPLAYLIST_PROBE
+    openMenu = made;
+#endif
     if (around.showMenu) around.showMenu(made, screen);
     else [made showAtScreenPoint:screen];
 }
 
-bool PanelWindow::startDrag(PanelDragContent content) {
+SimPlaylistDragSource *PanelWindow::dragSource(const PanelDragContent &content) {
     NSMutableIndexSet *positions = [NSMutableIndexSet indexSet];
     for (const size_t position : content.positions) [positions addIndex:position];
     std::optional<std::vector<DragTrack>> tracks;
     if (content.captured) tracks = dragTracksOf(content.tracks);
-    m_list.dragMovesFiles = content.movesFiles;
     const bool notes = simplaylist_config::getConfigBool(simplaylist_config::kDebugRendering, false);
-    SimPlaylistDragSource *source =
-        buildDragSource(positions, std::move(tracks), nil, (NSInteger)content.playlistIndex,
-                        content.playlist.empty() ? nil : ns(content.playlist), content.positionsOfActive, notes);
-    return [m_list beginDragOf:source count:content.positions.size()];
+    return buildDragSource(positions, std::move(tracks), nil, (NSInteger)content.playlistIndex,
+                           content.playlist.empty() ? nil : ns(content.playlist), content.positionsOfActive, notes);
+}
+
+bool PanelWindow::startDrag(PanelDragContent content) {
+    m_list.dragMovesFiles = content.movesFiles;
+    return [m_list beginDragOf:dragSource(content) count:content.positions.size()];
 }
 
 // The Mac's list has neither Copy nor Paste.

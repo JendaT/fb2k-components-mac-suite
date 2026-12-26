@@ -2,8 +2,7 @@
 //  WheelRoute.h
 //  foo_simplaylist_mac
 //
-//  Where a scroll-wheel event over the list goes: the group column's Ctrl resize, or the scroll view
-//  (SimPlaylistView's -scrollWheel:). NSScrollView begins a live scroll at a gesture's began phase and ends it
+//  Where a scroll-wheel event over the list goes: the group column's Ctrl resize, or the scroll view (ListInput.h). NSScrollView begins a live scroll at a gesture's began phase and ends it
 //  once the gesture and its momentum are over, so a gesture it saw begin and never saw end leaves its live scroll
 //  open, and the panel's knob test (S23) with it. So a gesture that began without Ctrl is the scroll view's to its
 //  end, Ctrl pressed partway or not, its momentum included. One that began with Ctrl is a resize while Ctrl is

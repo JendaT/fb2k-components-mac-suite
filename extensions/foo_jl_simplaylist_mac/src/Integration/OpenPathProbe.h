@@ -5,8 +5,8 @@
 //  Interface of the open-path probe to the rest of the component. The whole file
 //  is empty without SIMPLAYLIST_PROBE. See docs/OPEN_PATH_PROBE.md.
 //
-//  The probe reaches the controller and the view only through the OpenPathProbe
-//  categories declared in SimPlaylistController.h and SimPlaylistView.h.
+//  The probe reaches a panel only through PanelProbe.h, which reads core's models by
+//  core/simplaylist/fb2k/PanelAccess.h.
 //
 
 #pragma once
@@ -20,25 +20,26 @@
 #include <functional>
 #include <string>
 
-@class SimPlaylistView;
+@class SimPlaylistPanelList;
 
 namespace spl_probe {
 
 // Writes the draw record (draw_r1, draw_r2, draw_r3, draw_r4, and in Grid draw_r5). Main thread, after draw_e, inside
 // drawRect:.
-void onDraw(SimPlaylistView *view, NSRect dirtyRect);
+void onDraw(SimPlaylistPanelList *view, NSRect dirtyRect);
 
 // Counts one group's art result, for the next draw record. Main thread.
 void noteArt(NSImage *image);
 
 // One group's art in a draw: where it went and what it was, for the draw record and the reference shots.
 // Main thread.
-void noteArtRect(SimPlaylistView *view, NSInteger group, NSRect rect, NSImage *image);
+void noteArtRect(SimPlaylistPanelList *view, NSInteger group, NSRect rect, NSImage *image);
 
-// A provider's badge for a group was looked up, and a group was sent to the providers. Main thread. What the estimated
-// trial reads, against what's estimated at that moment.
-void noteGroupBadgeAsked(SimPlaylistView *view, NSInteger group);
-void noteGroupPrepared(SimPlaylistView *view, NSInteger group);
+// A list begins to draw. What a provider's badge is looked up for (noteGroupBadgeAsked) and which group is sent to the
+// providers (OpenPathTimers.h's noteGroupPrepared) until the next one is this list's. Main thread. The estimated trial
+// reads them, against what's estimated at that moment.
+void drawBegins(SimPlaylistPanelList *view);
+void noteGroupBadgeAsked(NSInteger group);
 
 // On a detection worker, before its first query. Stays here while the estimated trial wants the correction held, and
 // goes on once it lets go or once cancelled says so, which at quit it does: see DetectionTokens.
@@ -46,7 +47,7 @@ void holdDetectionWorker(const std::function<bool()> &cancelled);
 
 // The clip view's bounds have changed. Keeps what AppKit has prepared at the first scroll after a draw, for
 // the next flush. Main thread.
-void onScroll(SimPlaylistView *view);
+void onScroll(SimPlaylistPanelList *view);
 
 // Appends what the ring holds to the events file. Main queue. trialHeader, if not
 // null, is written first, with the load average beside it.

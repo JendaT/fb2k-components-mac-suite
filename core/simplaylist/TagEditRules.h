@@ -13,7 +13,7 @@
 //  The tag as stored is the only value here. What foobar2000 formats for a cell can be a fallback, such as a file name for
 //  a missing title, or padded, such as 03 for 3, and must never be saved.
 //
-//  Users: ColumnDefinition.mm (the Key column's pattern), SimPlaylistView+Edit.mm (the columns and the click), SimPlaylistController+TagEdit.mm (the start and the change)
+//  Users: ColumnDefinition.mm (the Key column's pattern), TagEditSession.h (the columns and the click), the panel's controller (the start and the change)
 //  and fb2k/TagWriter.cpp (the filter).
 //
 //  Header-only, no SDK and no Foundation. Tested by tests/TagEditRulesTests.cpp; compiled as plain C++ by

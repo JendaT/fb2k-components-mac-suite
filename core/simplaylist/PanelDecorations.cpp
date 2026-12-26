@@ -6,6 +6,7 @@
 #include "PanelDecorations.h"
 
 #include "IndexRuns.h"
+#include "OpenPathMarks.h"
 
 #include <algorithm>
 
@@ -41,6 +42,7 @@ void PanelDecorations::prepareGroups(const LayoutModel &layout, IndexRange group
 void PanelDecorations::prepareGroup(const LayoutModel &layout, int64_t group, size_t playlist) {
     if (!layout.isGroupDetected(group)) return;
     if (const auto places = layout.playlistIndexRangeForGroup(group)) {
+        SPL_NOTE_GROUP_PREPARE(group);
         m_host.asks.prepareGroup(group, m_host.header(group), *places, playlist);
     }
 }

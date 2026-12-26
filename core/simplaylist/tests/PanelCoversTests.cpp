@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  A panel's plan for its covers, what it draws meanwhile and when it draws again, over covers that only write down what
-//  they're asked. The component's SimPlaylistRowProviderTests has the same with a whole panel.
+//  they're asked. fb2k/tests/PanelControllerTests.cpp has a whole panel.
 //
 
 #include "TestHarness.h"

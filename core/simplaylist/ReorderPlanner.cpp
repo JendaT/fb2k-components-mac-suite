@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  Pure reorder permutation — see ReorderPlanner.h.
-//  Algorithm moved verbatim from SimPlaylistController; behavior unchanged.
+//  Algorithm moved verbatim from the panel's controller; behavior unchanged.
 //
 
 #include "ReorderPlanner.h"

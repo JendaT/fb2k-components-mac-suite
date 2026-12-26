@@ -4,8 +4,6 @@
 //
 
 #import "PlaylistCallbacks.h"
-#import "../UI/SimPlaylistController.h"
-#import "../UI/SimPlaylistController+Binding.h"
 #import "../Core/AlbumArtCache.h"
 #include "BackgroundLayoutBuilder.h"
 #include "HostServices.h"
@@ -24,75 +22,9 @@
 #if SIMPLAYLIST_PROBE
 #import "OpenPathProbe.h"
 #endif
-#import <mutex>
 
 // Global controller storage - NSHashTable with weak memory properly supports ARC zeroing
-static std::mutex g_controllersMutex;
-static NSHashTable<SimPlaylistController *> *g_controllers;
-
-// Snapshot the registry so handlers run OUTSIDE the (non-recursive) mutex:
-// a handler that re-enters register/unregisterController on the same thread
-// would deadlock, and mutating the table mid-enumeration would throw. The
-// returned array holds strong references, keeping controllers alive while
-// their handlers run.
-static NSArray<SimPlaylistController *> *copyControllers() {
-    std::lock_guard<std::mutex> lock(g_controllersMutex);
-    return g_controllers.allObjects ?: @[];
-}
-
 namespace {
-
-NSInteger rowOf(std::optional<size_t> item) { return item ? (NSInteger)*item : -1; }
-
-class ControllerPanel final : public EventPanel {
-public:
-    explicit ControllerPanel(SimPlaylistController *controller) : m_controller(controller) {}
-
-    void playlistSwitched() override { [m_controller handlePlaylistSwitched]; }
-    void playlistSetChanged() override { [m_controller handlePlaylistSetChanged]; }
-    void changesCame(const PlaylistChangesPtr &changes, const ChangedTracksPtr &tracks) override {
-        [m_controller applyPlaylistChanges:changes changedTracks:tracks];
-    }
-    void selectionChanged(const std::optional<PlaylistRef> &playlist, bool bound) override {
-        [m_controller handleSelectionChangedInPlaylist:playlist bound:bound];
-    }
-    void focusChanged(std::optional<size_t> from, std::optional<size_t> to, const std::optional<PlaylistRef> &playlist,
-                      bool bound) override {
-        [m_controller handleFocusChanged:rowOf(from) to:rowOf(to) inPlaylist:playlist bound:bound];
-    }
-    void playlistRenamed(const PlaylistRef &playlist) override { [m_controller handlePlaylistRenamed:playlist]; }
-    void newTrack() override { [m_controller handlePlaybackNewTrack]; }
-    void playbackStopped() override { [m_controller handlePlaybackStopped]; }
-    void queueChanged() override { [m_controller handleQueueChanged]; }
-    void saveForQuit() override {
-        [m_controller storeColumnGestureForQuit];
-        [m_controller persistPositionForQuit];
-    }
-    void stopForQuit() override {
-        [m_controller cancelGroupDetection];
-        [m_controller releaseTracksForQuit];
-    }
-
-private:
-    SimPlaylistController *const m_controller;
-};
-
-class ControllerPanels final : public EventPanels {
-public:
-    bool any() override {
-        if (simplaylist::openPanels().any()) return true;
-        std::lock_guard<std::mutex> lock(g_controllersMutex);
-        return g_controllers.count > 0;
-    }
-    std::vector<std::shared_ptr<EventPanel>> all() override {
-        std::vector<std::shared_ptr<EventPanel>> panels;
-        for (SimPlaylistController *controller in copyControllers()) {
-            panels.push_back(std::make_shared<ControllerPanel>(controller));
-        }
-        for (std::shared_ptr<EventPanel> &panel : simplaylist::openPanels().all()) panels.push_back(std::move(panel));
-        return panels;
-    }
-};
 
 class Parts final : public PanelCallbackParts {
 public:
@@ -161,7 +93,7 @@ PanelCallbacks &callbacks() {
     static PanelCallbacks *held = new PanelCallbacks({
         simplaylist::hostExecutor(),
         simplaylist::hostQuitGate(),
-        *new ControllerPanels(),
+        simplaylist::openPanels(),
         *new Parts(),
         *new Trace(),
         simplaylist::profileLayouts(),
@@ -183,28 +115,6 @@ SimPlaylistCallbackManager& SimPlaylistCallbackManager::instance() {
     return manager;
 }
 
-void SimPlaylistCallbackManager::registerController(SimPlaylistController* controller) {
-    std::lock_guard<std::mutex> lock(g_controllersMutex);
-    if (!g_controllers) {
-        g_controllers = [NSHashTable weakObjectsHashTable];
-    }
-    [g_controllers addObject:controller];
-}
-
-void SimPlaylistCallbackManager::unregisterController(SimPlaylistController* controller) {
-    {
-        std::lock_guard<std::mutex> lock(g_controllersMutex);
-        [g_controllers removeObject:controller];
-    }
-    // Outside the lock: the last watch's going deletes a callback.
-    setWatched(controller, std::nullopt);
-}
-
-void SimPlaylistCallbackManager::setWatched(SimPlaylistController *controller,
-                                            const std::optional<simplaylist::PlaylistRef> &ref) {
-    callbacks().watch((__bridge const void *)controller, ref);
-}
-
 bool SimPlaylistCallbackManager::isWatched(const simplaylist::PlaylistRef &ref) const {
     return callbacks().events().isWatched(ref);
 }
@@ -215,22 +125,3 @@ bool SimPlaylistCallbackManager::changesPending() const { return callbacks().eve
 void SimPlaylistCallbackManager::initCallbacks() { callbacks().start(); }
 void SimPlaylistCallbackManager::shutdownCallbacks() { callbacks().quit(); }
 void SimPlaylistCallbackManager::onShutdown() { callbacks().events().quitPanels(); }
-
-// Convenience functions
-void SimPlaylistCallbackManager_registerController(SimPlaylistController* controller) {
-    SimPlaylistCallbackManager::instance().registerController(controller);
-}
-
-void SimPlaylistCallbackManager_unregisterController(SimPlaylistController* controller) {
-    SimPlaylistCallbackManager::instance().unregisterController(controller);
-}
-
-NSArray<SimPlaylistController *> *SimPlaylistCallbackManager_controllers() {
-    return copyControllers();
-}
-
-#if SIMPLAYLIST_PROBE
-NSArray<SimPlaylistController *> *SimPlaylistCallbackManager_probeControllers() {
-    return copyControllers();
-}
-#endif

@@ -3,7 +3,7 @@
 //  foo_simplaylist_mac
 //
 //  Subgroup (disc-header) detection state machine, which buildGroups runs for
-//  every detection. Moved out of SimPlaylistController and switched from
+//  every detection. Moved out of the panel's controller and switched from
 //  pfc::string8 to std::string so it compiles without the foobar2000 SDK and is
 //  unit-testable standalone.
 //

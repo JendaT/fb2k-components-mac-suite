@@ -6,6 +6,7 @@
 
 #include "PanelControllerSides.h"
 
+#include "simplaylist/OpenPathMarks.h"
 #include "simplaylist/SettingsReader.h"
 #include "simplaylist/WelcomeSheetPolicy.h"
 
@@ -44,15 +45,18 @@ SimPlaylistSettings PanelController::storedSettings() {
 void PanelController::settingsChanged() {
     if (!open()) return;
     m_columns->showStoredGroupWidth();
-    foldStored();
+    [[maybe_unused]] const unsigned classes = foldStored();
+    SPL_MARK(settings_applied, (int32_t)classes);
 }
 
-void PanelController::foldStored() {
+unsigned PanelController::foldStored() {
     const SimPlaylistSettings stored = storedSettings();
     endLookIfPinnedAway();
     const SimPlaylistSettings next = withLayoutStyle(m_preview.overlay(stored), m_params.style);
-    if (const unsigned classes = diffSettings(m_settings, next)) applySettings(next, classes);
+    const unsigned classes = diffSettings(m_settings, next);
+    if (classes != 0) applySettings(next, classes);
     loadRowsIfShown();
+    return classes;
 }
 
 // The Rows style's columns, read once it's the style. A preview only looks: it repairs nothing.
@@ -212,6 +216,7 @@ bool PanelController::styleChosen(int id) {
     }
     const std::optional<std::int64_t> choice = styleChoiceOf(id);
     if (!choice) return false;
+    SPL_MARK(style_menu, spl_probe::style_menu_action, (int32_t)*choice);
     m_styleMenu->choiceTaken();
     commitStyle(*choice);
     return true;
@@ -232,7 +237,7 @@ void PanelController::commitStyle(std::int64_t choice) {
     const std::optional<StylePreviewStep> step =
         m_preview.commit(stored, choice, [this](const SimPlaylistSettings &s) { return headerTopFor(s); },
                          choice == kStyleChoiceSameAsPlaylists ? std::optional(readDisplayStyle(store())) : std::nullopt);
-    if (step) applyStep(*step);
+    if (step) applyStep(*step, StylePreviewKind::Commit, choice);
     for (const DisplayStyleKeyWrite &write : writes) storeDisplayStyleKeyWrite(store(), write);
     tellSettings();
     if (!step) return;
@@ -255,16 +260,20 @@ void PanelController::beginPreview(StylePreviewOwner owner) {
 void PanelController::preview(std::int64_t choice) {
     if (!m_preview.active() || m_preview.committed() || m_preview.owner() != StylePreviewOwner::Menu) return;
     applyStep(m_preview.preview(storedSettings(), choice, [this](const SimPlaylistSettings &s) { return headerTopFor(s); },
-                                choice == kStyleChoiceSameAsPlaylists ? std::optional(readDisplayStyle(store())) : std::nullopt));
+                                choice == kStyleChoiceSameAsPlaylists ? std::optional(readDisplayStyle(store())) : std::nullopt),
+              StylePreviewKind::Choice, choice);
 }
 
-void PanelController::revertPreview() { revertPreview(StylePreviewOwner::Menu); }
+void PanelController::revertPreview() {
+    SPL_MARK(style_menu, spl_probe::style_menu_revert);
+    revertPreview(StylePreviewOwner::Menu);
+}
 
 void PanelController::revertPreview(StylePreviewOwner owner) {
     const std::optional<StylePreviewStep> step =
         m_preview.revert(storedSettings(), [this](const SimPlaylistSettings &s) { return headerTopFor(s); }, owner);
     if (!step) return;
-    applyStep(*step);
+    applyStep(*step, StylePreviewKind::Revert);
     m_columns->releaseHolds();
     loadRowsIfShown();
     if (m_pinHeldAtPreview) m_switchPin.keepThroughRevert(m_previewMark, mark(), previewInSamePlaylist());
@@ -272,20 +281,29 @@ void PanelController::revertPreview(StylePreviewOwner owner) {
 }
 
 void PanelController::endPreview() {
-    if (m_preview.active() && m_preview.owner() != StylePreviewOwner::Menu) return;
-    if (m_preview.active() && !m_preview.committed()) revertPreview();
+    if (m_preview.active() && m_preview.owner() != StylePreviewOwner::Menu) {
+        SPL_MARK(style_menu, spl_probe::style_menu_end, 0);
+        return;
+    }
+    const bool reverting = m_preview.active() && !m_preview.committed();
+    if (reverting) revertPreview(StylePreviewOwner::Menu);
     m_preview.end();
     m_columns->releaseHolds();
+    SPL_MARK(style_menu, spl_probe::style_menu_end, reverting ? 1 : 0);
 }
 
-void PanelController::applyStep(const StylePreviewStep &step) {
+void PanelController::applyStep(const StylePreviewStep &step, [[maybe_unused]] StylePreviewKind kind, [[maybe_unused]] std::int64_t choice) {
     const unsigned classes = diffSettings(m_settings, step.settings);
-    if (classes == 0) return;
+    if (classes == 0) {
+        SPL_MARK(style_preview, 0, (int32_t)choice, (int32_t)kind);
+        return;
+    }
     const std::optional<ScrollAnchor> anchor = previewInSamePlaylist() ? std::optional(step.anchor) : std::nullopt;
     applySettings(step.settings, classes, anchor);
     if (m_columns->restoreWidths() && anchor) apply(*anchor);
     if (step.settings.displayStyle == kDisplayStyleList) m_columns->restoreScroll();
     m_view->drawNow();
+    SPL_MARK(style_preview, (int32_t)classes, (int32_t)choice, (int32_t)kind);
 }
 
 // MARK: - The welcome sheet's look
@@ -310,7 +328,7 @@ void PanelController::previewLook(const PreviewLook &look) {
             followLook();
             break;
     }
-    applyStep(m_preview.previewLook(storedSettings(), look, [this](const SimPlaylistSettings &s) { return headerTopFor(s); }));
+    applyStep(m_preview.previewLook(storedSettings(), look, [this](const SimPlaylistSettings &s) { return headerTopFor(s); }), StylePreviewKind::Look);
     m_preview.landed(mark(), [this](size_t index) { return offsetOf(index); });
     m_columns->noteStepLanded();
 }
@@ -324,7 +342,7 @@ void PanelController::endLook(bool keep) {
     }
     const std::optional<StylePreviewStep> step =
         m_preview.keep(storedSettings(), [this](const SimPlaylistSettings &s) { return headerTopFor(s); });
-    if (step) applyStep(*step);
+    if (step) applyStep(*step, StylePreviewKind::Commit);
     m_switchPin.holdCommitted(m_preview.pin(), mark(), previewInSamePlaylist());
     m_pinHeldAtPreview = false;
     m_preview.end(StylePreviewOwner::Welcome);

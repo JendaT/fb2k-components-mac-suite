@@ -3,7 +3,7 @@
 How a cover gets from the track to the screen. Code, in `core/simplaylist`: `ArtCacheEngine.{h,cpp}`,
 `ArtFetch.{h,cpp}`, `ArtRequestQueue.h`, `ArtBudget.h`, `ArtSize.h`, `ArtNegatives.h`, and `fb2k/ArtHostTracks.cpp`, which asks
 the host. On the Mac `Core/AlbumArtCache.mm` puts them behind the class the panels use, with the Album Art part of
-`core/simplaylist/PanelCovers.h`, the panel's side: its plan, the hold of a new size and the redraws. `UI/SimPlaylistRowProvider.mm` hands it the Mac's view. The local store has
+`core/simplaylist/PanelCovers.h`, the panel's side: its plan, the hold of a new size and the redraws. `core/simplaylist/fb2k/PanelControllerList.cpp` hands it the Mac's view. The local store has
 `docs/ART_STORE.md`. What the Rows and Grid display styles ask for is under "Sizes per display style".
 
 ## The flow

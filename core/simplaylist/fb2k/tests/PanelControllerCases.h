@@ -1526,6 +1526,9 @@ TEST(a_bound_panel_names_its_playlist) {
     click(rig, window, at(window, 4));
     CHECK_EQ(selected(1), std::string("000010"));
     CHECK_EQ(selected(0), std::string("000000000"));
+    CHECK(rig.callbacks->events().isWatched(*playlistRefAt(1)));
+    window.input->closed();
+    CHECK(!rig.callbacks->events().isWatched(*playlistRefAt(1)));
 }
 
 TEST(the_list_with_the_focus_has_the_hosts_selection) {
@@ -1828,6 +1831,31 @@ TEST(a_minimised_window_keeps_the_field_and_what_is_typed) {
         window.endField(TagFieldEnd::Return);
         CHECK_EQ(writes(), size_t(1));
         if (writes() == 1) CHECK(written("TITLE") == std::vector<std::string>{"Better"});
+    }
+}
+
+TEST(another_look_or_playlist_ends_the_field_unsaved_and_the_rest_leaves_it) {
+    struct Case { const char *name; bool ends; std::function<void(Rig &)> act; };
+    const Case cases[] = {
+        {"another row size", true, [](Rig &rig) { rig.set(simplaylist_config::kDisplaySize, 2); rig.settingsWritten(); }},
+        {"another style", true, [](Rig &rig) { rig.set(simplaylist_config::kDisplayStyle, kDisplayStyleRows); rig.settingsWritten(); }},
+        {"another playlist", true, [](Rig &rig) { active() = 1; rig.tell(); }},
+        {"the same settings again", false, [](Rig &rig) { rig.settingsWritten(); }},
+        {"a new track playing", false, [](Rig &rig) { world::setPlaying(0, 1); rig.callbacks->events().newTrack(); }},
+        {"another track's tags", false, [](Rig &rig) { rig.tellTags(0, 5); }},
+    };
+    for (const Case &c : cases) {
+        reset();
+        addAlbums("A", 9);
+        addAlbums("B", 6);
+        Editing rig;
+        FakeWindow &window = rig.opened();
+        window.typed = "Better";
+        c.act(rig);
+        rig.settle();
+        CHECK_EQ(std::string(c.name) + (window.field ? " leaves it" : " ends it"), std::string(c.name) + (c.ends ? " ends it" : " leaves it"));
+        CHECK_EQ(writes(), size_t(0));
+        CHECK_EQ(window.typed, std::string("Better"));
     }
 }
 

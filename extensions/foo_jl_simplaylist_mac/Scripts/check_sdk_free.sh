@@ -1,10 +1,9 @@
 #!/bin/bash
 #
-# check_sdk_free.sh - The view, and what it draws and drops with, compile with no foobar2000 SDK, and so do the column
-# header bar, the band (W7), the column fitter, the Display Style menu, the track menu's own items (W16), the welcome
-# sheet (Z5), the Preferences page's card helpers (P9-3), its pages in cards (P9-4), the header menu's sort items (P9-7),
+# check_sdk_free.sh - What the panel draws and drops with compiles with no foobar2000 SDK, and so do the column header bar, the band
+# (W7), the welcome sheet (Z5), the Preferences page's card helpers (P9-3), its pages in cards (P9-4),
 # the status pill and its popover (p9s-design S4), Try JL Shell's drawing (P16), Try JL Shell's install confirmation
-# (P17), the File Info element's view (display-profiles design B.5) and the controllers' headers;
+# (P17), the File Info element's view (display-profiles design B.5) and the search and File Info controllers' headers;
 # and the shared play router core, shared/JLPlayRouterCore.h (W11), the welcome sheet's rules,
 # core/simplaylist/WelcomeSheetPolicy.h (Z3), the status pill's rules, core/simplaylist/StatusLineModel.h (p9s-design S3), the
 # search sources' contract checker, shared/jl_source_contract.h (search design U1-1), the playlist kinds contract,
@@ -40,7 +39,6 @@
 # about the foobar2000 SDK.
 #
 # Run by run_tests.sh as the suite check_sdk_free, so build.sh and build_probe.sh run it on every build.
-# Tests/SimPlaylistViewLinkTests.mm is the link half: it links the view with none of src/Integration.
 #
 # Usage: check_sdk_free.sh
 # Exits non-zero if the control compiles or any file fails to.
@@ -56,13 +54,9 @@ if [ $# -gt 0 ]; then
     exit 1
 fi
 
-# Project-relative. SimPlaylistView.mm covers SimPlaylistView.h and SimPlaylistView+Styles.h (and through it
-# core/simplaylist/GridLayout.h), and IconGlyphs.h, the jl_icon glyph table (p9s-design S2); SimPlaylistView+Rows.mm, the Rows style's category, covers SimPlaylistView+ListParts.h and
-# SimPlaylistViewDrawing.h, and with SimPlaylistView.mm SimPlaylistRowPainter.h and SimPlaylistPlanPainter.h; SimPlaylistView+Grid.mm is the Grid style's category, SimPlaylistView+Links.mm the Artist and
-# Album links' (K6), and SimPlaylistView+Edit.mm in-place tag editing's (S47), with SimPlaylistTagEdit.h, and SimPlaylistTagField.mm its field.
-# SimPlaylistStyleMenu.mm covers
-# SimPlaylistStyleMenu.h and core/simplaylist/DisplayStyleOptions.h. SimPlaylistRoleBand.mm, the band (W7), covers its header, and
-# SimPlaylistTrackMenu.mm, the track menu's own items (W16), its header.
+# Project-relative. The panel's own views (SimPlaylistPanelWindow.mm, SimPlaylistPanelList.mm, SimPlaylistPanelMenu.mm) aren't
+# here: they are core/simplaylist/fb2k/PanelView.h's, which names the SDK's tracks. What they draw with is: SimPlaylistTagField.mm,
+# in-place tag editing's field (S47), SimPlaylistRoleBand.mm, the band (W7), and the header bar and the pill below.
 # SimPlaylistWelcomeSheet.mm, the welcome sheet (Z5), covers its header and, as Objective-C++, core/simplaylist/WelcomeSheetPolicy.h.
 # SimPlaylistPrefsCards.mm, the Preferences page's card helpers (p9-design P9-3), covers its header, and
 # SimPlaylistPrefsPage.mm, the pages laid out in cards (P9-4), its header and core/simplaylist/PrefsText.h, PrefsRules.h and, through
@@ -73,28 +67,16 @@ fi
 # covers its header and Core/ShellDependencyRules.h with the shared jl_dependency core it includes.
 # SimPlaylistHeaderBar.mm draws the sort chevron (p9-design P9-7).
 # SimPlaylistStatusPill.mm and SimPlaylistStatusPopover.mm, the status pill and its popover (p9s-design S4), cover their
-# headers and, as Objective-C++, core/simplaylist/StatusLineModel.h. The
-# controller's .mm files are the SDK side, so its headers are checked alone, through CONTROLLER_HEADER,
-# CONTROLLER_PRIVATE_HEADER (what the probe category reads, core/simplaylist/RoleBandText.h and core/simplaylist/ColumnSort.h through it),
-# CONTROLLER_STYLES_HEADER (the display style glue's category), CONTROLLER_BINDING_HEADER (the binding glue's, W7),
-# CONTROLLER_HEADERSORT_HEADER (the header sort's, P9-7) and CONTROLLER_STATUS_HEADER (the status line's, p9s-design S5,
-# with the pill's header and core/simplaylist/StatusLineModel.h): one line each, written below as the control is.
-# shared/jl_pasteboard.h (W9) is checked the same way, through PASTEBOARD_HEADER, alone: since W10 the view,
-# SimPlaylistDropPayload.mm and SimPlaylistDragItem.mm include it too.
+# headers and, as Objective-C++, core/simplaylist/StatusLineModel.h.
+# shared/jl_pasteboard.h (W9) is checked alone, through PASTEBOARD_HEADER, one line written below as the control is.
 # The jl_search element's views (unified-search U2-1), JLSearchBar.mm and JLSearchStripView.mm, and its result sections
-# (U3-1 P3), JLSearchResultsView.mm, are checked as the view is; its controller's .mm is the SDK side, so
+# (U3-1 P3), JLSearchResultsView.mm, are checked as the panel's are; its controller's .mm is the SDK side, so
 # JLSearchController.h is checked alone, through SEARCH_CONTROLLER_HEADER.
-# Find in the playlist (H4): the find bar, SimPlaylistFindBar.mm, as the view is; core/simplaylist/PlaylistFind.cpp, its matcher and
-# model, as plain C++ (CONTROLLER_PRIVATE_HEADER covers its header, which the controller's ivars hold, as Objective-C++).
-# The File Info element (display-profiles design B.4, B.5): its view, JLFileInfoView.mm, as the view is; its model,
+# Find in the playlist (H4): the find bar, SimPlaylistFindBar.mm, as the panel's views are; core/simplaylist/PlaylistFind.cpp, its matcher and
+# model, as plain C++.
+# The File Info element (display-profiles design B.4, B.5): its view, JLFileInfoView.mm, as the panel's are; its model,
 # core/simplaylist/FileInfoModel.cpp, as plain C++; its controller's .mm is the SDK side, so JLFileInfoController.h is checked alone,
 # through FILEINFO_CONTROLLER_HEADER.
-CONTROLLER_HEADER=build/tests/check_sdk_free_controller_header.mm
-CONTROLLER_PRIVATE_HEADER=build/tests/check_sdk_free_controller_private_header.mm
-CONTROLLER_STYLES_HEADER=build/tests/check_sdk_free_controller_styles_header.mm
-CONTROLLER_BINDING_HEADER=build/tests/check_sdk_free_controller_binding_header.mm
-CONTROLLER_HEADERSORT_HEADER=build/tests/check_sdk_free_controller_headersort_header.mm
-CONTROLLER_STATUS_HEADER=build/tests/check_sdk_free_controller_status_header.mm
 ROUTER_CORE=build/tests/check_sdk_free_router_core.cpp
 WELCOME_POLICY=build/tests/check_sdk_free_welcome_policy.cpp
 STATUS_MODEL=build/tests/check_sdk_free_status_model.cpp
@@ -120,19 +102,12 @@ PASTEBOARD_HEADER=build/tests/check_sdk_free_pasteboard_header.mm
 SEARCH_CONTROLLER_HEADER=build/tests/check_sdk_free_search_controller_header.mm
 FILEINFO_CONTROLLER_HEADER=build/tests/check_sdk_free_fileinfo_controller_header.mm
 FILES=(
-    src/UI/SimPlaylistView.mm
-    src/UI/SimPlaylistView+Rows.mm
-    src/UI/SimPlaylistView+Grid.mm
-    src/UI/SimPlaylistView+Links.mm
-    src/UI/SimPlaylistView+Edit.mm
     src/UI/SimPlaylistTagField.mm
     src/UI/SimPlaylistDropPayload.mm
     src/UI/SimPlaylistDragItem.mm
     src/UI/AlbumArtPlaceholder.mm
     src/UI/SimPlaylistHeaderBar.mm
     src/UI/SimPlaylistRoleBand.mm
-    src/UI/SimPlaylistStyleMenu.mm
-    src/UI/SimPlaylistTrackMenu.mm
     src/UI/SimPlaylistWelcomeSheet.mm
     src/UI/SimPlaylistPrefsCards.mm
     src/UI/SimPlaylistPrefsPage.mm
@@ -141,13 +116,6 @@ FILES=(
     src/UI/SimPlaylistShellSetConfirmView.mm
     src/UI/SimPlaylistStatusPill.mm
     src/UI/SimPlaylistStatusPopover.mm
-    src/Core/PlaylistCommands.mm
-    "$CONTROLLER_HEADER"
-    "$CONTROLLER_PRIVATE_HEADER"
-    "$CONTROLLER_STYLES_HEADER"
-    "$CONTROLLER_BINDING_HEADER"
-    "$CONTROLLER_HEADERSORT_HEADER"
-    "$CONTROLLER_STATUS_HEADER"
     "$PASTEBOARD_HEADER"
     src/UI/JLSearchBar.mm
     src/UI/JLSearchStripView.mm
@@ -196,14 +164,8 @@ VARIANT_DEFINES=("" -DSIMPLAYLIST_PROBE=1)
 mkdir -p "$TEST_BUILD_DIR"
 CONTROL="$TEST_BUILD_DIR/check_sdk_free_control.mm"
 printf '#include "../../src/fb2k_sdk.h"\n' > "$CONTROL"
-printf '#import "../../src/UI/SimPlaylistController.h"\n' > "$PROJECT_DIR/$CONTROLLER_HEADER"
-printf '#import "../../src/UI/SimPlaylistController+Private.h"\n' > "$PROJECT_DIR/$CONTROLLER_PRIVATE_HEADER"
-printf '#import "../../src/UI/SimPlaylistController+Styles.h"\n' > "$PROJECT_DIR/$CONTROLLER_STYLES_HEADER"
-printf '#import "../../src/UI/SimPlaylistController+Binding.h"\n' > "$PROJECT_DIR/$CONTROLLER_BINDING_HEADER"
 printf '#import "../../src/UI/JLSearchController.h"\n' > "$PROJECT_DIR/$SEARCH_CONTROLLER_HEADER"
 printf '#import "../../src/UI/JLFileInfoController.h"\n' > "$PROJECT_DIR/$FILEINFO_CONTROLLER_HEADER"
-printf '#import "../../src/UI/SimPlaylistController+HeaderSort.h"\n' > "$PROJECT_DIR/$CONTROLLER_HEADERSORT_HEADER"
-printf '#import "../../src/UI/SimPlaylistController+Status.h"\n' > "$PROJECT_DIR/$CONTROLLER_STATUS_HEADER"
 printf '#include "../../../../shared/JLPlayRouterCore.h"\n' > "$PROJECT_DIR/$ROUTER_CORE"
 printf '#include "simplaylist/WelcomeSheetPolicy.h"\n' > "$PROJECT_DIR/$WELCOME_POLICY"
 printf '#include "simplaylist/StatusLineModel.h"\n' > "$PROJECT_DIR/$STATUS_MODEL"

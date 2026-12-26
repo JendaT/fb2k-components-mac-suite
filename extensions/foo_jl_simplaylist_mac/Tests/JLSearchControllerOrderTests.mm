@@ -119,8 +119,7 @@ void afterOnTestClock(int64_t delayMs, dispatch_block_t block) {
 @end
 
 // The controller itself, with the traced views in place of its own and its beeps written down. Its other headers come first, so that nothing but the controller reads the replacements.
-#import "../src/UI/SimPlaylistController.h"
-#import "../src/UI/SimPlaylistController+Binding.h"
+#import "../src/UI/SimPlaylistPanels.h"
 #import "../src/UI/SimPlaylistMenuSearch.h"
 #import "../src/Integration/PlaylistCallbacks.h"
 #include "../src/Integration/DragNativePath.h"
@@ -228,17 +227,10 @@ BOOL SimPlaylistViewIsInBrowserPanel(NSView *view) { return g_browserView && [vi
 @end
 
 // What the element makes for its embedded Browser: none of the panel's other methods is called here.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wincomplete-implementation"
-#pragma clang diagnostic ignored "-Wprotocol"
-#pragma clang diagnostic ignored "-Wobjc-protocol-property-synthesis"
-SimPlaylistPanelViewController *SimPlaylistMakePanel(NSDictionary *words) { return [[SimPlaylistController alloc] initWithParameters:words]; }
-
-@implementation SimPlaylistController
+@interface TracedBrowserPanel : NSViewController <SimPlaylistPanel>
+@end
+@implementation TracedBrowserPanel
 @synthesize backToResults, switchSource, toField;
-- (instancetype)initWithParameters:(NSDictionary *)params {
-    return [super initWithNibName:nil bundle:nil];
-}
 - (void)loadView {
     self.view = [[TracedBrowserView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)];
     g_browserView = self.view;
@@ -246,9 +238,14 @@ SimPlaylistPanelViewController *SimPlaylistMakePanel(NSDictionary *words) { retu
 - (NSView *)listView {
     return self.view;
 }
+- (BOOL)showsBrowserPlaylist {
+    return YES;
+}
+- (BOOL)isBrowserPanel {
+    return YES;
+}
 @end
-
-#pragma clang diagnostic pop
+SimPlaylistPanelViewController *SimPlaylistMakePanel(NSDictionary *) { return [[TracedBrowserPanel alloc] initWithNibName:nil bundle:nil]; }
 
 // Reads as shown, for the conditions that ask, without ever being on screen.
 @interface TracedWindow : NSWindow

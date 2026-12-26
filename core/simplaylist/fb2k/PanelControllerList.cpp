@@ -12,6 +12,7 @@
 #include "simplaylist/ConfigValues.h"
 #include "simplaylist/GridPaintRules.h"
 #include "simplaylist/IconGlyphs.h"
+#include "simplaylist/OpenPathMarks.h"
 #include "simplaylist/RowsViewModel.h"
 #include "simplaylist/SearchKeys.h"
 
@@ -172,10 +173,14 @@ void PanelController::setLayout(const DisplayLayout &layout) {
     m_headings.assign(layout.groupHeaders.begin(), layout.groupHeaders.end());
     m_generation++;
     m_grid.rowsChanged(*m_gridHost);
+    SPL_BEGIN(apply_cache);
     m_rows.rebuildPaddingCache();
     m_rows.rebuildSubgroupRowCache();
+    SPL_END(apply_cache);
     m_dropRow = -1;
+    SPL_BEGIN(frame);
     reload();
+    SPL_END(frame);
 }
 
 void PanelController::setDurations(const std::optional<SharedList<double>> &seconds) {
@@ -492,6 +497,7 @@ bool PanelController::redrawCovers() {
 // The Mac may have drawn ahead of what is seen, with covers that weren't in yet.
 void PanelController::markCoversOutside() {
     if (!m_covers) return;
+    SPL_SCOPE(art_mark);
     const Rect seen = visibleRect();
     if (const GridLayout *tiles = grid()) {
         for (const Rect &area : gridArtOutside(*tiles, seen, m_documentSize, m_view->scale())) m_view->redraw(PanelPart::List, area);

@@ -2,8 +2,8 @@
 //  LinkSessionTests.cpp
 //  foo_simplaylist_mac
 //
-//  The links under the mouse and the wait of a click, on a list that writes down what it is asked. The Mac view's own
-//  answers are in Tests/SimPlaylistViewNavigateTests.mm.
+//  The links under the mouse and the wait of a click, on a list that writes down what it is asked. A panel's
+//  answers are in fb2k/tests/PanelControllerTests.cpp.
 //
 
 #include "FakeListView.h"

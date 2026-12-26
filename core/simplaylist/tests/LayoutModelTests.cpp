@@ -102,7 +102,7 @@ static std::vector<RefRow> buildReferenceRows(const Fixture &f) {
     return rows;
 }
 
-// Build a model exactly the way SimPlaylistController feeds the view:
+// Build a model exactly the way a panel feeds it:
 // set inputs, then rebuildPaddingCache, then rebuildSubgroupRowCache.
 static LayoutModel buildModel(const Fixture &f) {
     LayoutModel m;

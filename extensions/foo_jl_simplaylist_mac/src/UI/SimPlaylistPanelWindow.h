@@ -29,7 +29,11 @@ struct PanelAround {
     // The search the panel is part of, asked before any other in its window. None: it is in none.
     std::function<std::optional<bool>(jl::simplaylist::SearchMove)> embeddedSearch;
     std::function<void()> backToResults;                           // the window's search, whose results the Browser shows
-    std::function<void(SimPlaylistPanelMenu *, NSPoint)> showMenu;  // in place of opening it: a test's
+    // In the system's place, for a picture of the panel or a test: opening a menu, the pixels in a point, and whether a
+    // scroller's knob is held.
+    std::function<void(SimPlaylistPanelMenu *, NSPoint)> showMenu;
+    std::optional<double> scale;
+    std::optional<bool> knobHeld;
 };
 
 class PanelWindow final : public jl::simplaylist::PanelView {
@@ -51,7 +55,12 @@ public:
     SimPlaylistTagField *_Nullable tagField() const { return m_tag; }
     SimPlaylistStatusPopover *statusList();
     void setStatusList(SimPlaylistStatusPopover *list);
+    // What a drag of these offers other views and apps.
+    static SimPlaylistDragSource *dragSource(const jl::simplaylist::PanelDragContent &content);
     PanelAround around;
+#if SIMPLAYLIST_PROBE
+    __weak SimPlaylistPanelMenu *_Nullable openMenu = nil;
+#endif
 
     // The system's side, from the views' delegate.
     void sizesMayHaveChanged();
@@ -133,6 +142,7 @@ private:
     id m_hears = nil;                         // the views' delegate and observer
     id m_monitor = nil;
     Sizes m_told;
+    mutable std::optional<double> m_screenScale;   // while in no window
     bool m_open = false, m_held = false, m_placing = false, m_tagEnding = false, m_inMonitor = false;
 };
 

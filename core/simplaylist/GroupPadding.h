@@ -37,7 +37,7 @@ inline double inlineArtSize(double albumArtSize, double rowHeight) {
 
 // First reserve full rows for the cover and any caption. Then add spacing
 // below whichever ends lower. Inset reserves one final row, shortened by
-// PlaylistLayoutModel without changing the height of the cover rows.
+// LayoutModel without changing the height of the cover rows.
 inline int64_t paddingRowsForGroup(int64_t trackCount, int64_t subgroupCount, double albumArtSize,
                                 double rowHeight, int64_t headerStyle, int64_t spacingRows) {
     albumArtSize = std::clamp(albumArtSize, 0.0, 1000.0);

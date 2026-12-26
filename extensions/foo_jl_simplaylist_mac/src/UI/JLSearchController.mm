@@ -9,10 +9,7 @@
 #import "JLSearchResultsView.h"
 #import "JLSearchStripView.h"
 #import "SimPlaylistBehaviorPreferences.h"
-#import "SimPlaylistController.h"
-#import "SimPlaylistController+Binding.h"
 #import "SimPlaylistMenuSearch.h"
-#import "SimPlaylistView.h"
 #import "../Core/SimPlaylistNotifications.h"
 #import "../Integration/PlaylistCallbacks.h"
 #if SIMPLAYLIST_PROBE

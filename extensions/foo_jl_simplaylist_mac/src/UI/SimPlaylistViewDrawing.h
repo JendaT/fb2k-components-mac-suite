@@ -21,6 +21,8 @@
 #include <cstdint>
 #include <vector>
 
+NS_ASSUME_NONNULL_BEGIN
+
 namespace simplaylist::drawing {
 
 inline NSColor *markColor(MarkColour colour) {
@@ -29,7 +31,7 @@ inline NSColor *markColor(MarkColour colour) {
         case MarkColour::Find: return NSColor.findHighlightColor;
         case MarkColour::Drop: return fb2k_ui::dropIndicatorColor();
     }
-    return nil;
+    return NSColor.systemYellowColor;
 }
 
 // The playing row's and its echo's (p7-design D225, W17), find's and the drop mark's.
@@ -63,7 +65,7 @@ inline void ringFindMatch(NSRect cover, bool current) {
 }
 
 // Decoration RGBA (0xRRGGBBAA from jl_decorator_api) to NSColor; 0 = nil.
-inline NSColor *colorFromRGBA(uint32_t rgba) {
+inline NSColor *_Nullable colorFromRGBA(uint32_t rgba) {
     if (rgba == 0) return nil;
     return [NSColor colorWithSRGBRed:((rgba >> 24) & 0xFF) / 255.0
                                green:((rgba >> 16) & 0xFF) / 255.0
@@ -76,15 +78,15 @@ inline NSFont *albumFont(NSInteger displaySize) {
 }
 
 // A windowless view is also used for offscreen rendering.
-inline bool inactive(NSWindow *window) {
+inline bool inactive(NSWindow *_Nullable window) {
     return window && !window.isKeyWindow;
 }
 
-inline NSColor *selectionText(NSWindow *window) {
+inline NSColor *selectionText(NSWindow *_Nullable window) {
     return selectionLook(!inactive(window)).plainText ? NSColor.unemphasizedSelectedTextColor : fb2k_ui::selectedTextColor();
 }
 
-inline NSColor *selectionFill(NSWindow *window) {
+inline NSColor *selectionFill(NSWindow *_Nullable window) {
     const SelectionLook look = selectionLook(!inactive(window));
     NSColor *fill = jl::colour({look.fill}, nil);
     return look.black > 0 ? fb2k_ui::blendColors(fill, NSColor.blackColor, look.black) : fill;
@@ -92,7 +94,7 @@ inline NSColor *selectionFill(NSWindow *window) {
 
 // The system's colours take the drawing's appearance as they are painted, even if a panel moves between windows. The window
 // says which text a selected row has.
-inline NSColor *inkColor(const Ink &ink, NSWindow *window) {
+inline NSColor *inkColor(const Ink &ink, NSWindow *_Nullable window) {
     NSColor *color = colorFromRGBA(ink.rgba);
     if (!color) color = ink.role == jl::Role::HighlightText ? selectionText(window) : jl::colour({ink.role}, nil);
     return ink.alpha ? [color colorWithAlphaComponent:*ink.alpha] : color;
@@ -391,3 +393,5 @@ inline void drawEchoBadge(const GridBadge &badge) {
 }
 
 }  // namespace simplaylist::drawing
+
+NS_ASSUME_NONNULL_END

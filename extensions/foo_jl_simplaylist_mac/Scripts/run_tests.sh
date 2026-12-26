@@ -25,10 +25,12 @@
 # becomes one binary. For FooTests.*, src/Core/Foo.mm or src/Core/Foo.cpp is
 # linked automatically when it exists (header-only modules need nothing).
 # A test file declares anything else with comment lines:
-#   // TEST_DEPS: src/Core/PlaylistLayoutModel.mm    extra sources, project-relative
+#   // TEST_DEPS: src/Core/ColumnDefinition.mm       extra sources, project-relative
 #   // TEST_CFLAGS: -DSOME_DEFINE                    extra flags, for all the test's sources; @PROJECT@ in one
 #                                                    stands for this component's folder
 #   // TEST_FRAMEWORKS: AppKit                       extra frameworks
+#   // TEST_LIBS: panel                              the whole panel against Tests/FakeSdkHost (PANEL_SOURCES below), of
+#                                                    which a suite takes what it doesn't stand in for itself
 #   // TEST_RUN: alone                               run by itself, after the others (above)
 # Values are whitespace-split, so they can't contain spaces.
 # .mm tests compile as Objective-C++ with Foundation; .cpp tests as plain C++.
@@ -41,8 +43,8 @@
 # Tests/probe_report_check.py checks Scripts/probe_report.py the same way: python3 comes
 # with the Command Line Tools, like clang.
 #
-# Scripts/check_sdk_free.sh is a suite too, check_sdk_free: the view and what it draws
-# and drops with compile with no SDK, plain and as the probe build, after a negative
+# Scripts/check_sdk_free.sh is a suite too, check_sdk_free: what the panel's views draw and drop
+# with compiles with no SDK, plain and as the probe build, after a negative
 # control that shows the SDK can't be reached; shared/JLPlayRouterCore.h,
 # shared/jl_playlist_kinds.h, core/simplaylist/WelcomeSheetPolicy.h and core/simplaylist/StatusLineModel.h
 # compile as plain C++, and shared/jl_pasteboard.h with Foundation and AppKit alone.
@@ -56,11 +58,6 @@
 # dylibs built from the header with different version constants, loaded into one process, each
 # report their own version, and a control without the header's visibility pragmas shows the
 # loader would mix them.
-#
-# Scripts/check_list_paths.sh, phase 6's List guard, was a suite here from Y2 to Y15. Phase 6's
-# exit (Y16, p6-design correction C1) took it out, so phases 7-8 and bug fixes can edit List's
-# code; the script stays as the record of that guard and runs by hand. List's golden checksums
-# (Tests/SimPlaylistViewListGoldenTests.mm) stay here as an ordinary suite.
 #
 # core/common and core/<component>, the shared C++ core, are the suite core_tests once the component has a folder there
 # (shared/scripts/core_tests.sh); a module or a TEST_DEPS file that has moved there comes from libcore.a. An
@@ -130,6 +127,41 @@ for source in MacBridge.mm MacClock.cpp MacExecutor.mm MacFiles.cpp MacText.mm; 
     mac_objects+=("$TEST_BUILD_DIR/$source.o")
 done
 xcrun libtool -static -o "$MAC_LIB" "${mac_objects[@]}"
+
+# The panel's own sources and those of core that need the SDK, compiled once for the suites that say TEST_LIBS: panel.
+PANEL_LIB="$TEST_BUILD_DIR/libpanel.a"
+PANEL_FLAGS=("-I$PROJECT_DIR/Tests/FakeSdkHost")
+PANEL_FRAMEWORKS=(-framework AppKit -framework QuartzCore)
+PANEL_SOURCES=(
+    src/Core/ColumnDefinition.mm src/Core/ColumnDefinitionStore.mm src/Core/ColumnMigration.mm
+    src/Core/GroupPreset.mm src/Core/GroupPresetStore.mm src/Core/SimPlaylistNotifications.mm
+    src/Integration/DragSourceBuilder.mm src/Integration/GroupDetectionService.mm src/Integration/HostServices.mm
+    src/Integration/LayoutCache.mm src/Integration/PanelPartsService.mm src/Integration/PlayRouterService.mm
+    src/Integration/PlaylistCallbacks.mm src/Integration/PlaylistKindsService.mm src/Integration/SdkPlaylistHost.mm
+    src/Integration/SimPlaylistSettingsLoader.mm
+    src/UI/AlbumArtPlaceholder.mm src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
+    src/UI/SimPlaylistFindBar.mm src/UI/SimPlaylistHeaderBar.mm src/UI/SimPlaylistHostCommands.mm
+    src/UI/SimPlaylistPanelController.mm src/UI/SimPlaylistPanelList.mm src/UI/SimPlaylistPanelMenu.mm
+    src/UI/SimPlaylistPanelWindow.mm src/UI/SimPlaylistPanels.mm src/UI/SimPlaylistRoleBand.mm
+    src/UI/SimPlaylistStatusPill.mm src/UI/SimPlaylistStatusPopover.mm src/UI/SimPlaylistTagField.mm
+    ../../shared/mac/MacCalendar.mm ../../shared/mac/MacPrompts.mm
+    ../../core/simplaylist/fb2k/BrowsingVerbs.cpp ../../core/simplaylist/fb2k/ColumnProviders.cpp
+    ../../core/simplaylist/fb2k/ColumnTexts.cpp ../../core/simplaylist/fb2k/ConfigAnchorStore.cpp
+    ../../core/simplaylist/fb2k/ConfigStore.cpp ../../core/simplaylist/fb2k/FindIndex.cpp
+    ../../core/simplaylist/fb2k/LayoutDetection.cpp ../../core/simplaylist/fb2k/LocalCorpus.cpp
+    ../../core/simplaylist/fb2k/OpenPanels.cpp ../../core/simplaylist/fb2k/PanelCallbacks.cpp
+    ../../core/simplaylist/fb2k/PanelController.cpp ../../core/simplaylist/fb2k/PanelControllerBand.cpp
+    ../../core/simplaylist/fb2k/PanelControllerFind.cpp ../../core/simplaylist/fb2k/PanelControllerLinks.cpp
+    ../../core/simplaylist/fb2k/PanelControllerList.cpp ../../core/simplaylist/fb2k/PanelControllerMenus.cpp
+    ../../core/simplaylist/fb2k/PanelControllerStatus.cpp ../../core/simplaylist/fb2k/PanelControllerStyles.cpp
+    ../../core/simplaylist/fb2k/PanelControllerTagEdit.cpp ../../core/simplaylist/fb2k/PanelSelection.cpp
+    ../../core/simplaylist/fb2k/PanelTrackMenu.cpp ../../core/simplaylist/fb2k/ProfileLayouts.cpp
+    ../../core/simplaylist/fb2k/RowDecorators.cpp ../../core/simplaylist/fb2k/RowSources.cpp
+    ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkKindsHost.cpp
+    ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/TagRead.cpp
+    ../../core/simplaylist/fb2k/TagWriter.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp
+    ../../core/simplaylist/fb2k/TrackImport.cpp ../../core/simplaylist/fb2k/TrackLinks.cpp
+)
 
 # The values of a test file's "// <name>: <value> [<value>...]" lines.
 directive_values() {
@@ -325,6 +357,14 @@ compile_suite() {
     core_cxx "${compile_flags[@]}" "${sources[@]}" ${link_flags[@]+"${link_flags[@]}"} -o "$out"
 }
 
+# compile_panel_source <source> <object>
+compile_panel_source() {
+    local kind=()
+    [[ "$1" != *.mm ]] || kind=(-x objective-c++ -fobjc-arc "$MAC_DEFINE")
+    core_cxx ${kind[@]+"${kind[@]}"} -std=gnu++20 -mmacosx-version-min=12.0 "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
+        "${PANEL_FLAGS[@]}" -c "$PROJECT_DIR/$1" -o "$2"
+}
+
 core_suite() {
     core_tests_build && core_tests_run
 }
@@ -350,6 +390,26 @@ start_job script.shared_versions "$SCRIPT_DIR/check_shared_versions.sh"
 start_job script.block_captures python3 -I -B "$SCRIPT_DIR/check_block_captures.py"
 
 [ "$CORE_ACTIVE" = 0 ] || start_job script.core_tests core_suite
+
+# The panel's library, before the suites that link it.
+panel_objects=()
+for source in "${PANEL_SOURCES[@]}"; do
+    object="$TEST_BUILD_DIR/panel.$(basename "$source").o"
+    rm -f "$object"
+    panel_objects+=("$object")
+    start_job "panel.$(basename "$source")" compile_panel_source "$source" "$object"
+done
+for source in "${PANEL_SOURCES[@]}"; do
+    job="panel.$(basename "$source")"
+    while ! job_done "$job"; do sleep 0.05; done
+    cat "$LOG_DIR/$job.log"
+    if [ "$(job_status "$job")" != "0" ]; then
+        echo "ERROR: $source doesn't compile" >&2
+        exit 1
+    fi
+done
+rm -f "$PANEL_LIB"
+xcrun libtool -static -no_warning_for_no_symbols -o "$PANEL_LIB" "${panel_objects[@]}"
 
 for test_file in ${TEST_FILES[@]+"${TEST_FILES[@]}"}; do
     base="$(basename "$test_file")"
@@ -400,6 +460,14 @@ for test_file in ${TEST_FILES[@]+"${TEST_FILES[@]}"}; do
     done
     for framework in $(directive_values TEST_FRAMEWORKS "$test_file"); do
         link_flags+=(-framework "$framework")
+    done
+    for value in $(directive_values TEST_LIBS "$test_file"); do
+        if [ "$value" = "panel" ]; then
+            compile_flags+=("${PANEL_FLAGS[@]}")
+            link_flags+=(-ObjC -Xlinker "$PANEL_LIB" "${PANEL_FRAMEWORKS[@]}")
+        elif [ -z "${SUITE_REFUSAL[$i]}" ]; then
+            SUITE_REFUSAL[$i]="$base declares TEST_LIBS: $value, and the only value is panel"
+        fi
     done
     for value in $(directive_values TEST_RUN "$test_file"); do
         if [ "$value" = "alone" ]; then

@@ -2,7 +2,7 @@
 //  RowsViewModelTests.cpp
 //  foo_simplaylist_mac
 //
-//  The Rows style: over fixtures/rows-view.txt, which the Mac view answers too (Tests/SimPlaylistViewStylesTests.mm), and
+//  The Rows style: over fixtures/rows-view.txt, recorded from the Mac view, and
 //  the texts' heights, fonts and colours, and the rules between albums, which the fixture doesn't have.
 //
 

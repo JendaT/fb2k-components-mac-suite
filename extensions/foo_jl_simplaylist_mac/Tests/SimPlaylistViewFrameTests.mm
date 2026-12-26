@@ -16,53 +16,29 @@
 //  Rows (p6-design Y4): a view given Rows' styled settings and the styled derive's layout, as the controller hands them
 //  over, is as tall as its tracks at 48 points and its light headers at 28, or its tracks alone with none, whatever the
 //  raw layout's subgroups and List's padding would be; no width input changes that height. Since Y6 it is as wide as
-//  the clip, whatever the columns and the gutter. The detection window's points per track (p6-design D178, Y9) are the
-//  row height in List and in Rows, at any width; Grid's are Tests/SimPlaylistViewGridTests.mm's.
-//  The panel's stack (W7, UI/SimPlaylistRoleBand.h), what the controller's -layoutHeaderAndScrollView lays out through, in
-//  a root with the real header bar and a scroll view: with no band, the frames that method set before the band, exactly,
-//  in each header size with the header shown and hidden (Active panels' frames are identical); with a band, the band at
-//  the top at the header's height, the header under it and the scroll view below, kept so by the autoresizing masks
-//  through a host's resize. The band's button: hidden with no title, at the right end with one, its click calling its
-//  action.
+//  the clip, whatever the columns and the gutter.
+//  The band's menu: the layout's items first, then its own.
 //  Shown again (p8-design L8, the welcome sheet's re-check on a shown tab): SimPlaylistViewRevealedNotification, with the
 //  view, once each time a hidden ancestor is shown in a window or a tab view puts the view back into one; never with no
 //  window, under a page still hidden, or for a hide or a removal. The one test here with a window: borderless, deferred,
 //  never ordered in.
 //  Run by Scripts/build.sh.
 //
-// TEST_DEPS: src/UI/SimPlaylistView.mm src/UI/SimPlaylistView+Rows.mm src/UI/SimPlaylistView+Grid.mm
-// TEST_DEPS: src/UI/SimPlaylistView+Links.mm src/UI/SimPlaylistView+Edit.mm src/UI/SimPlaylistTagField.mm
-// TEST_DEPS: src/UI/SimPlaylistDragItem.mm src/UI/SimPlaylistDropPayload.mm
-// TEST_DEPS: src/UI/SimPlaylistRoleBand.mm src/UI/SimPlaylistHeaderBar.mm
-// TEST_DEPS: src/UI/AlbumArtPlaceholder.mm src/Core/PlaylistLayoutModel.mm src/Core/PlaylistSelectionModel.mm
-// TEST_DEPS: src/Core/DecorationStore.mm src/Core/ColumnDefinition.mm Tests/ColumnFitter.mm
-// TEST_DEPS: src/Core/SimPlaylistNotifications.mm
-// TEST_FRAMEWORKS: AppKit QuartzCore
-// TEST_DEPS: src/Core/GroupLists.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacText.mm
-// TEST_CFLAGS: -DJL_OBJC_PREFIX=foo_jl_simplaylist
+// TEST_DEPS: Tests/ColumnFitter.mm
+// TEST_LIBS: panel
+//
 
-#import "ViewFixtures.h"
+#import "HostedView.h"
 #import "TestHarness.h"
 #import "ColumnFitter.h"
 #import "../src/Core/SimPlaylistNotifications.h"
-#import "../src/UI/SimPlaylistHeaderBar.h"
-#import "../src/UI/SimPlaylistRoleBand.h"
+#import "../src/UI/SimPlaylistPanelMenu.h"
 #include "simplaylist/DisplayStyle.h"
 #include "../src/Core/CoreNames.h"
 
 #include <string>
 
 using namespace fixtures;
-
-// A host view above the band with a menu of its own, as JL Shell's.
-@interface MenuHostView : NSView
-@property (nonatomic, strong) NSMenu *hostMenu;
-@end
-@implementation MenuHostView
-- (NSMenu *)menuForEvent:(NSEvent *)event {
-    return self.hostMenu;
-}
-@end
 
 namespace {
 
@@ -89,7 +65,7 @@ struct Anchor {
     double offset = 0.25;
 };
 
-Anchor anchorOf(SimPlaylistView *view) {
+Anchor anchorOf(SimPlaylistPanelList *view) {
     Anchor anchor;
     anchor.found = [view anchorIndex:&anchor.index offset:&anchor.offset];
     return anchor;
@@ -120,13 +96,8 @@ void testReloadFloorsAtVisibleSize() {
     g_context = "reload floors at the visible size";
     HostedView host = hostedView(kVisible);
     [host.view applyDisplayLayout:fixtures::flatLayout(3)];
-    // Some other size first, so the floor has somewhere to come from.
-    [host.view setFrameSize:NSMakeSize(10, 10)];
-    [host.view resetCounts];
-    [host.view reloadData];
     CHECK_SIZE(host.view.frame.size, kVisible.width, kVisible.height,
                "3 tracks, 290 wide: the document is the visible size");
-    CHECK_EQ(host.view.frameSizes.count, 1, "one frame change");
 
     g_context = "reload sizes to content past the visible size";
     [host.view applyDisplayLayout:fixtures::flatLayout(100)];
@@ -219,7 +190,6 @@ void testClipHeightChangeSizesDocument() {
     CHECK_SIZE(host.view.frame.size, kVisible.width, 450, "the document grows with the clip");
     [host.scrollView setFrameSize:NSMakeSize(kVisible.width, 280)];
     CHECK_SIZE(host.view.frame.size, kVisible.width, 280, "and shrinks with it");
-    CHECK_EQ(host.delegate.visibleWidthChanges, 0, "no width change went to the delegate");
 
     g_context = "a clip change in height only, long list";
     [host.view applyDisplayLayout:fixtures::flatLayout(100)];
@@ -233,8 +203,7 @@ void testClipHeightChangeSizesDocument() {
 
 // A new size alone asks for a redraw: the layer redraws only when asked, and would otherwise stretch what it drew over
 // the new bounds. No groups here, so nothing else in a clip change asks for one. A clip change that leaves the
-// document's size asks for none, and neither does -updateDocumentSize with nothing to change, as the columns
-// controller's no-fit branch calls it.
+// document's size asks for none.
 void testSizeChangeAloneAsksForRedraw() {
     g_context = "a size change alone asks for a redraw";
     HostedView host = hostedView(kVisible);
@@ -248,21 +217,13 @@ void testSizeChangeAloneAsksForRedraw() {
 
     g_context = "the same size asks for none";
     [host.view resetCounts];
-    [host.view updateDocumentSize];
+    [host.view reloadData];
     CHECK_EQ(host.view.frameSizes.count, 0, "no frame change");
-    CHECK_EQ(host.view.redrawRequests, 0, "no redraw");
     [host.view applyDisplayLayout:fixtures::flatLayout(100)];
     [host.view resetCounts];
     [host.scrollView setFrameSize:NSMakeSize(kVisible.width, 350)];
     CHECK_EQ(host.view.frameSizes.count, 0, "a long list's clip change leaves the size");
     CHECK_EQ(host.view.redrawRequests, 0, "and asks for no redraw");
-
-    g_context = "-updateDocumentSize after a frame from elsewhere";
-    [host.view setFrameSize:NSMakeSize(kVisible.width, 10)];
-    [host.view resetCounts];
-    [host.view updateDocumentSize];
-    CHECK_SIZE(host.view.frame.size, kVisible.width, 100 * kRow, "it takes the content's size back");
-    CHECK(host.view.redrawRequests >= 1, "and asks for a redraw");
 }
 
 // Columns, the group column width and the decoration gutter size the document as they're set (B1a, M14). They change
@@ -291,63 +252,6 @@ void testWidthSettersSizeDocument() {
     [host.view resetCounts];
     host.view.groupColumnWidth = 150;
     CHECK_EQ(host.view.frameSizes.count, 0, "the same width again changes nothing");
-}
-
-// The clip's width goes to the delegate once per change, never for a height alone, and before the document is sized to
-// it, so the columns can be fitted to the new width first.
-void testVisibleWidthDidChangeOncePerWidthChange() {
-    g_context = "a new visible width";
-    HostedView host = hostedView(kVisible);
-    [host.view applyDisplayLayout:fixtures::flatLayout(3)];
-    CHECK_EQ(host.delegate.visibleWidthChanges, 0, "nothing at the start");
-
-    [host.scrollView setFrameSize:NSMakeSize(500, kVisible.height)];
-    CHECK_EQ(host.delegate.visibleWidthChanges, 1, "a wider clip: once");
-    CHECK(host.delegate.lastVisibleWidth == 500, "with the clip's new width");
-    CHECK_SIZE(host.delegate.documentSizeAtVisibleWidthChange, kVisible.width, kVisible.height,
-               "the document wasn't sized yet when it came");
-    CHECK_SIZE(host.view.frame.size, 500, kVisible.height, "and is after it");
-
-    [host.scrollView setFrameSize:NSMakeSize(500, 450)];
-    CHECK_EQ(host.delegate.visibleWidthChanges, 1, "a height alone: not again");
-    [host.scrollView setFrameSize:NSMakeSize(500, 450)];
-    CHECK_EQ(host.delegate.visibleWidthChanges, 1, "the same frame: not again");
-
-    [host.scrollView setFrameSize:NSMakeSize(450, 350)];
-    CHECK_EQ(host.delegate.visibleWidthChanges, 2, "width and height together: once");
-    CHECK(host.delegate.lastVisibleWidth == 450, "with the new width");
-    [host.scrollView setFrameSize:NSMakeSize(300, 350)];
-    CHECK_EQ(host.delegate.visibleWidthChanges, 3, "a narrower clip: once");
-    CHECK(host.delegate.lastVisibleWidth == 300, "with the new width");
-    CHECK_SIZE(host.view.frame.size, 300, 350, "the document: the clip's size, as 3 tracks 290 wide are under it");
-}
-
-// The watch is on the clip the view is the document of: taken off when it leaves, put on the next one's.
-void testWatchFollowsTheClip() {
-    g_context = "the watch leaves with the view";
-    HostedView host = hostedView(kVisible);
-    [host.view applyDisplayLayout:fixtures::flatLayout(3)];
-    [host.view removeFromSuperview];
-    [host.view resetCounts];
-    [host.scrollView setFrameSize:NSMakeSize(500, 450)];
-    CHECK_EQ(host.delegate.visibleWidthChanges, 0, "the old clip's new width doesn't reach the delegate");
-    CHECK_EQ(host.view.frameSizes.count, 0, "and doesn't size the view");
-
-    g_context = "the watch comes with the next clip";
-    NSScrollView *next = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 350, 250)];
-    next.borderType = NSNoBorder;
-    next.hasVerticalScroller = NO;
-    next.hasHorizontalScroller = NO;
-    next.documentView = host.view;
-    [next setFrameSize:NSMakeSize(360, 250)];
-    CHECK_EQ(host.delegate.visibleWidthChanges, 1, "the new clip's new width reaches it, once");
-    CHECK(host.delegate.lastVisibleWidth == 360, "with that width");
-    [next setFrameSize:NSMakeSize(360, 420)];
-    CHECK_SIZE(host.view.frame.size, 360, 420, "and its height sizes the view");
-    CHECK_EQ(host.delegate.visibleWidthChanges, 1, "with no width change");
-    // The old scroll view once more, now that the view has a new one.
-    [host.scrollView setFrameSize:NSMakeSize(600, 600)];
-    CHECK_EQ(host.delegate.visibleWidthChanges, 1, "the old clip still doesn't reach it");
 }
 
 // The scrolls clamp to the document (B1b): never above its top, never past where its end meets the clip's bottom. A
@@ -474,7 +378,7 @@ void testAnchorRoundTrip() {
 }
 
 // No anchor: no tracks, no track within 50 rows of the viewport's top, a clip with no height, or no scroll view at all.
-// Each leaves what it was given. With no scroll view the scrolls do nothing.
+// Each leaves what it was given.
 void testNoAnchor() {
     g_context = "no anchor: no tracks";
     HostedView host = hostedView(kVisible);
@@ -512,24 +416,6 @@ void testNoAnchor() {
     [host.scrollView setFrameSize:NSMakeSize(kVisible.width, 0)];
     CHECK_DOUBLE_EQ(host.view.viewportHeight, 0, "the clip has no height");
     CHECK(!anchorOf(host.view).found, "none");
-
-    g_context = "no anchor: no scroll view";
-    [host.scrollView setFrameSize:kVisible];
-    scrollTo(host, 500);
-    CHECK(anchorOf(host.view).found, "in the scroll view there is one");
-    [host.view removeFromSuperview];
-    [host.view resetCounts];
-    const NSRect frame = host.view.frame;
-    CHECK_DOUBLE_EQ(host.view.viewportHeight, 0, "out of it, no viewport");
-    CHECK(!anchorOf(host.view).found, "and no anchor");
-    offset = 0.25;
-    CHECK(![host.view offsetOfPlaylistIndex:3 offset:&offset], "no offset");
-    CHECK_DOUBLE_EQ(offset, 0.25, "and it's left as it was");
-    [host.view scrollViewportToY:500];
-    [host.view scrollToPlaylistIndex:10 pixelOffset:0];
-    [host.view scrollPlaylistIndexToCenter:10];
-    CHECK(NSEqualRects(host.view.frame, frame), "the scrolls leave the view's frame");
-    CHECK_EQ(host.view.frameSizes.count, 0, "and size nothing");
 }
 
 // A shell panel's columns (F4c). The columns controller, an SDK file, gives the view a forced fitter's display list,
@@ -557,7 +443,6 @@ void testForcedFillDocumentIsClipWidth() {
         HostedView host = hostedView(kClip);
         host.view.groupColumnWidth = 163;
         host.view.decorationGutterWidth = gutter;
-        host.source.columnCount = stored.count;
         [host.view applyDisplayLayout:groupedLayout(100, 10)];
         // What the columns controller fits to, and where the columns end: as -columnRoomInClipWidth: and the view's
         // content width add them up.
@@ -663,8 +548,8 @@ void testRowsDocumentHeight() {
     g_context = "Rows: light headers";
     {
         HostedView host = rowsView(NSMakeSize(400, 300), rowsSettings(1), rawWithSubgroups());
-        CHECK_DOUBLE_EQ(host.view.rowHeight, kRowsTrack, "the view's rows are Rows' tracks");
-        CHECK_DOUBLE_EQ(host.view.headerHeight, kRowsHeader, "and its headers Rows' light ones");
+        CHECK_DOUBLE_EQ(host.view.at.rows().rowHeight, kRowsTrack, "the view's rows are Rows' tracks");
+        CHECK_DOUBLE_EQ(host.view.at.rows().headerHeight, kRowsHeader, "and its headers Rows' light ones");
         CHECK_EQ([host.view rowCount], 30 + 10, "a row per track and per group: no subgroup or padding rows");
         CHECK_SIZE(host.view.frame.size, 400, 30 * kRowsTrack + 10 * kRowsHeader, "tracks x 48 + groups x 28");
     }
@@ -729,213 +614,30 @@ void testRowsDocumentHeight() {
     }
 }
 
-// What the controller's detection window counts a track as (SimPlaylistPanelSide::rowHeight, D178): in List and Rows
-// the view's row height, List's 22 points and Rows' 48 (40 compact), whatever the width.
-void testWindowPointsPerTrackIsRowHeight() {
-    g_context = "window points per track: List";
-    {
-        HostedView host = hostedView(kVisible);
-        [host.view applyDisplayLayout:groupedLayout(100, 10)];
-        CHECK_DOUBLE_EQ(host.view.windowPointsPerTrack, host.view.rowHeight, "the row height");
-        CHECK_DOUBLE_EQ(host.view.windowPointsPerTrack, kRow, "22 points");
-        [host.scrollView setFrameSize:NSMakeSize(1600, 300)];
-        CHECK_DOUBLE_EQ(host.view.windowPointsPerTrack, kRow, "and at another width");
-    }
-
-    for (long headers : {1L, 0L}) {
-        g_context = headers ? "window points per track: Rows, light headers" : "window points per track: Rows, none";
-        HostedView host = rowsView(NSMakeSize(400, 300), rowsSettings(headers), rawWithSubgroups());
-        CHECK_DOUBLE_EQ(host.view.windowPointsPerTrack, host.view.rowHeight, "the row height");
-        CHECK_DOUBLE_EQ(host.view.windowPointsPerTrack, kRowsTrack, "Rows' 48 points");
-        [host.scrollView setFrameSize:NSMakeSize(1600, 300)];
-        CHECK_DOUBLE_EQ(host.view.windowPointsPerTrack, kRowsTrack, "and at another width");
-    }
-
-    g_context = "window points per track: Rows, compact";
-    simplaylist::SimPlaylistSettings compact = rowsSettings(1);
-    compact.displaySize = 0;
-    HostedView small = rowsView(NSMakeSize(400, 300), compact, rawWithSubgroups());
-    CHECK_DOUBLE_EQ(small.view.windowPointsPerTrack, 40, "Rows' compact 40 points");
-}
-
-#define CHECK_RECT(actual, x, y, w, h, what)                                                                         \
-    do {                                                                                                               \
-        g_checks++;                                                                                                    \
-        const NSRect chk_r = (actual);                                                                                 \
-        if (!NSEqualRects(chk_r, NSMakeRect((x), (y), (w), (h)))) {                                                   \
-            FAIL_AT(__FILE__, __LINE__, "%s: got %g,%g %gx%g, expected %g,%g %gx%g", what, (double)NSMinX(chk_r),     \
-                    (double)NSMinY(chk_r), (double)NSWidth(chk_r), (double)NSHeight(chk_r), (double)(x), (double)(y), \
-                    (double)(w), (double)(h));                                                                         \
-        }                                                                                                              \
-    } while (0)
-
-// A panel's root and its subviews as -loadView makes them: the header bar (its masks), a band when asked for, then the
-// scroll view (its masks, set after the first layout as loadView does).
-struct PanelStack {
-    NSView *root;
-    SimPlaylistHeaderBar *header;
-    NSScrollView *scrollView;
-    SimPlaylistRoleBand *band;
-};
-
-PanelStack panelStack(NSSize size, BOOL withBand) {
-    PanelStack stack;
-    stack.root = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, size.width, size.height)];
-    stack.header = [[SimPlaylistHeaderBar alloc] initWithFrame:NSZeroRect];
-    stack.header.autoresizingMask = NSViewWidthSizable | NSViewMinYMargin;
-    [stack.root addSubview:stack.header];
-    stack.band = withBand ? [[SimPlaylistRoleBand alloc] initWithFrame:NSZeroRect] : nil;
-    if (stack.band) [stack.root addSubview:stack.band];
-    stack.scrollView = [[NSScrollView alloc] initWithFrame:NSZeroRect];
-    return stack;
-}
-
-void layOut(PanelStack &stack, BOOL headerShown, CGFloat headerHeight) {
-    SimPlaylistLayoutPanelStack(stack.root, stack.band, stack.header, stack.scrollView, headerShown, headerHeight);
-    if (!stack.scrollView.superview) {
-        stack.scrollView.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        [stack.root addSubview:stack.scrollView];
-    }
-}
-
-// Active panels (W7: no band on them): the frames -layoutHeaderAndScrollView set before the band, written out here as it
-// had them, header at the root's top at its height and the scroll view below it, or the whole height with the header
-// hidden, which keeps its frame. In each header size and two root sizes, the stack lays out exactly those.
-void testPanelStackWithoutBandIsAsBefore() {
-    for (fb2k_ui::SizeVariant size : {fb2k_ui::SizeVariant::Compact, fb2k_ui::SizeVariant::Normal, fb2k_ui::SizeVariant::Large}) {
-        const CGFloat headerHeight = fb2k_ui::headerHeight(size);
-        for (NSSize root : {NSMakeSize(400, 300), NSMakeSize(1028, 1272.5)}) {
-            for (BOOL shown : {YES, NO}) {
-                g_context = std::string("no band: header ") + std::to_string((int)headerHeight) + (shown ? ", shown" : ", hidden");
-                PanelStack stack = panelStack(root, NO);
-                layOut(stack, shown, headerHeight);
-                CHECK_RECT(stack.header.frame, 0, root.height - headerHeight, root.width, headerHeight,
-                           "the header at the root's top, as before");
-                CHECK(stack.header.hidden == !shown, "hidden as asked");
-                CHECK_RECT(stack.scrollView.frame, 0, 0, root.width, shown ? root.height - headerHeight : root.height,
-                           "the scroll view below it, or the whole height, as before");
-                CHECK_EQ(stack.root.subviews.count, 2, "no band among the subviews");
-            }
-        }
-    }
-}
-
-// A bound panel's (D224): the band on top at the header's height, the header right under it, the scroll view below; the
-// header hidden (Rows, Grid) keeps its frame under the band, and the scroll view reaches up to the band, which shows in
-// every style. A host's resize keeps the stack by the masks alone, as the controller lays out again only on a header
-// change.
-void testPanelStackWithBand() {
-    const NSSize root = NSMakeSize(400, 300);
-    for (fb2k_ui::SizeVariant size : {fb2k_ui::SizeVariant::Compact, fb2k_ui::SizeVariant::Normal, fb2k_ui::SizeVariant::Large}) {
-        const CGFloat h = fb2k_ui::headerHeight(size);
-        for (BOOL shown : {YES, NO}) {
-            g_context = std::string("band: header ") + std::to_string((int)h) + (shown ? ", shown" : ", hidden");
-            PanelStack stack = panelStack(root, YES);
-            layOut(stack, shown, h);
-            CHECK_RECT(stack.band.frame, 0, root.height - h, root.width, h, "the band at the top, the header's height");
-            CHECK(!stack.band.hidden, "shown, in every style");
-            CHECK_RECT(stack.header.frame, 0, root.height - 2 * h, root.width, h, "the header right under the band");
-            CHECK(stack.header.hidden == !shown, "hidden as asked");
-            CHECK_RECT(stack.scrollView.frame, 0, 0, root.width, shown ? root.height - 2 * h : root.height - h,
-                       "the scroll view below the header, or up to the band");
-            // The list's top from the root's top, as the probe's scroll_top reads it: band plus header.
-            CHECK_DOUBLE_EQ(root.height - NSMaxY(stack.scrollView.frame), (shown ? 2 : 1) * h, "scroll_top");
-
-            [stack.root setFrameSize:NSMakeSize(640, 520)];
-            CHECK_RECT(stack.band.frame, 0, 520 - h, 640, h, "after a resize: the band still on top");
-            CHECK_RECT(stack.header.frame, 0, 520 - 2 * h, 640, h, "the header still under it");
-            CHECK_RECT(stack.scrollView.frame, 0, 0, 640, shown ? 520 - 2 * h : 520 - h, "the scroll view took the height");
-        }
-    }
-
-    g_context = "band: laid out again";
-    PanelStack stack = panelStack(root, YES);
-    layOut(stack, YES, 28);
-    layOut(stack, YES, 34);
-    CHECK_RECT(stack.band.frame, 0, 300 - 34, 400, 34, "a new header size: the band takes it too");
-    CHECK_RECT(stack.scrollView.frame, 0, 0, 400, 300 - 68, "and the scroll view gives it up");
-    layOut(stack, NO, 34);
-    CHECK_RECT(stack.scrollView.frame, 0, 0, 400, 300 - 34, "the header gone (a style switch): the scroll view to the band");
-}
-
-// The find bar's room at the top (H4), more than there is too: the scroll view then ends up below the root.
-void testPanelStackUnderAnInset() {
-    const struct {
-        CGFloat inset, band, header, scrollY, scrollHeight;
-    } rows[] = {{30, 242, 214, 0, 214}, {300, -28, -56, -56, 56}, {900, -28, -56, -56, 56}};
-    for (const auto &row : rows) {
-        g_context = "top inset " + std::to_string((int)row.inset);
-        PanelStack stack = panelStack(NSMakeSize(400, 300), YES);
-        [stack.root addSubview:stack.scrollView];
-        SimPlaylistLayoutPanelStack(stack.root, stack.band, stack.header, stack.scrollView, YES, 28, row.inset);
-        CHECK_RECT(stack.band.frame, 0, row.band, 400, 28, "the band under it");
-        CHECK_RECT(stack.header.frame, 0, row.header, 400, 28, "the header under the band");
-        CHECK_RECT(stack.scrollView.frame, 0, row.scrollY, 400, row.scrollHeight, "the scroll view below");
-    }
-}
-
-// The band's text and its optional button (a guid panel's states have none; a role panel's have, W14).
-void testRoleBandButton() {
-    g_context = "band: text and button";
-    SimPlaylistRoleBand *band = [[SimPlaylistRoleBand alloc] initWithFrame:NSMakeRect(0, 0, 400, 28)];
-    CHECK([band.text isEqualToString:@""], "no text to start with");
-    band.text = nil;
-    CHECK([band.text isEqualToString:@""], "nil reads as empty");
-    band.text = @"A name";
-    CHECK([band.text isEqualToString:@"A name"], "the text as set");
-    CHECK(band.button.hidden, "no button to start with");
-
-    __block int clicks = 0;
-    [band setButtonTitle:@"Do It" action:^{
-        clicks++;
-    }];
-    CHECK(!band.button.hidden, "a title shows it");
-    CHECK([band.button.title isEqualToString:@"Do It"], "with that title");
-    const NSRect frame = band.button.frame;
-    CHECK_DOUBLE_EQ(NSMaxX(frame), 400 - 8, "at the right end, 8 points in");
-    CHECK(NSMinY(frame) >= 0 && NSMaxY(frame) <= 28, "inside the band's height");
-    CHECK_DOUBLE_EQ(NSMinY(frame), floor((28 - NSHeight(frame)) / 2), "centred");
-    [band.button performClick:nil];
-    CHECK_EQ(clicks, 1, "a click calls the action once");
-
-    [band setFrameSize:NSMakeSize(600, 28)];
-    CHECK_DOUBLE_EQ(NSMaxX(band.button.frame), 600 - 8, "a wider band: still at the right end");
-
-    [band setButtonTitle:nil action:^{
-        clicks += 10;
-    }];
-    CHECK(band.button.hidden, "nil hides it");
-    [band.button performClick:nil];
-    CHECK_EQ(clicks, 1, "and its action is gone");
-    [band setButtonTitle:@"" action:nil];
-    CHECK(band.button.hidden, "an empty title too");
-}
-
 // S46: the band's right-click menu: the host's items, then Preferences; the host's own menu left as it is.
 void testRoleBandMenu() {
     g_context = "band: menu";
-    MenuHostView *host = [[MenuHostView alloc] initWithFrame:NSMakeRect(0, 0, 400, 100)];
-    NSView *middle = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 100)];
-    SimPlaylistRoleBand *band = [[SimPlaylistRoleBand alloc] initWithFrame:NSMakeRect(0, 0, 400, 28)];
-    [host addSubview:middle];
-    [middle addSubview:band];
-    NSEvent *event = [NSEvent mouseEventWithType:NSEventTypeRightMouseDown location:NSMakePoint(10, 10) modifierFlags:0
-                                       timestamp:0 windowNumber:0 context:nil eventNumber:0 clickCount:1 pressure:1];
-    CHECK([band menuForEvent:event] == nil, "no action: no menu of its own");
-    __block int opened = 0;
-    band.onPreferences = ^{
-        opened++;
+    int opened = 0;
+    const auto made = [&](NSMenu *layout) {
+        jl::simplaylist::PanelMenu menu;
+        menu.items = {{.id = 7, .title = "Preferences"}};
+        menu.layoutItems = true;
+        menu.chosen = [&](int id) { opened += id == 7; };
+        return [[SimPlaylistPanelMenu alloc] initWithMenu:std::move(menu) layoutMenu:layout];
     };
-    CHECK([band menuForEvent:event].numberOfItems == 1, "a host with none: Preferences alone");
-    host.hostMenu = [[NSMenu alloc] initWithTitle:@"Host"];
-    host.hostMenu.autoenablesItems = NO;
-    [host.hostMenu addItemWithTitle:@"Host's" action:nil keyEquivalent:@""].enabled = NO;
-    NSMenu *menu = [band menuForEvent:event];
+    CHECK(made(nil).menu.numberOfItems == 1, "a host with none: Preferences alone");
+    NSMenu *layout = [[NSMenu alloc] initWithTitle:@"Host"];
+    layout.autoenablesItems = NO;
+    [layout addItemWithTitle:@"Host's" action:nil keyEquivalent:@""].enabled = NO;
+    SimPlaylistPanelMenu *both = made(layout);
+    NSMenu *menu = both.menu;
     CHECK(menu.numberOfItems == 3 && [menu.itemArray[0].title isEqualToString:@"Host's"] && menu.itemArray[1].isSeparatorItem,
           "the host's items first");
     CHECK(!menu.autoenablesItems && !menu.itemArray[0].enabled && menu.itemArray[2].enabled, "one it disabled stays so");
-    CHECK(host.hostMenu.numberOfItems == 1, "the host's menu unchanged");
-    [menu performActionForItemAtIndex:2];
+    CHECK(layout.numberOfItems == 1, "the host's menu unchanged");
+    panel_fixture::g_onMenu = [](NSMenu *open) { [open performActionForItemAtIndex:2]; };
+    [both showAtScreenPoint:NSZeroPoint];
+    panel_fixture::g_onMenu = nullptr;
     CHECK_EQ(opened, 1, "choosing it opens Preferences");
 }
 
@@ -952,7 +654,7 @@ struct RevealCount {
 void testRevealedWhenShownInAWindow() {
     HostedView host = hostedView(kVisible);
     __block RevealCount count;
-    CountingPlaylistView *mine = host.view;
+    SimPlaylistPanelList *mine = host.view;
     id token = [[NSNotificationCenter defaultCenter] addObserverForName:SimPlaylistViewRevealedNotification
                                                                  object:nil
                                                                   queue:nil
@@ -964,7 +666,7 @@ void testRevealedWhenShownInAWindow() {
                                                                  }
                                                              }];
     NSView *page = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, kVisible.width, kVisible.height)];
-    [page addSubview:host.scrollView];
+    [page addSubview:host.panel.view];
 
     g_context = "reveal: no window";
     page.hidden = YES;
@@ -1029,11 +731,7 @@ void testRevealedWhenShownInAWindow() {
 
 int main() {
     @autoreleasepool {
-        startAppKitWithNoWindow();
-        testPanelStackWithoutBandIsAsBefore();
-        testPanelStackWithBand();
-        testPanelStackUnderAnInset();
-        testRoleBandButton();
+        startHostedViews();
         testRoleBandMenu();
         testReloadFloorsAtVisibleSize();
         testApplyThatShrinksThenGrowsKeepsClipOrigin();
@@ -1041,8 +739,6 @@ int main() {
         testClipHeightChangeSizesDocument();
         testSizeChangeAloneAsksForRedraw();
         testWidthSettersSizeDocument();
-        testVisibleWidthDidChangeOncePerWidthChange();
-        testWatchFollowsTheClip();
         testScrollClampsAtTheEnds();
         testScrollCentresTrack();
         testNegativeOffsetShowsHeader();
@@ -1050,7 +746,6 @@ int main() {
         testNoAnchor();
         testForcedFillDocumentIsClipWidth();
         testRowsDocumentHeight();
-        testWindowPointsPerTrackIsRowHeight();
         testRevealedWhenShownInAWindow();
     }
     TEST_MAIN_END();

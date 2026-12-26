@@ -11,7 +11,6 @@
 #include "../../../../shared/version.h"
 #include "../Core/OpenPathTimers.h"
 
-#import "../UI/SimPlaylistView.h"
 #import "../UI/SimPlaylistPanels.h"
 #import "PlaylistCallbacks.h"
 #include "simplaylist/fb2k/FileInfoReader.h"
