@@ -880,6 +880,9 @@ static void testQuit() {
     check(!artistWatch().artist(Follow::Playing) && !artistWatch().artist(Follow::SelectionFirst), @"neither is kept");
     check(fake::console.empty(), @"and nothing is said");
     check(fake::services<ui_selection_callback>().empty() && fake::services<metadb_io_callback_dynamic_impl_base>().empty(), @"nor heard any more");
+    player()->on_playback_new_track(by("Later One"));
+    select({by("Chosen Later")});
+    check(!artistWatch().artist(Follow::Playing) && !artistWatch().artist(Follow::SelectionFirst), @"nor is one that comes later");
 }
 
 int main() {
