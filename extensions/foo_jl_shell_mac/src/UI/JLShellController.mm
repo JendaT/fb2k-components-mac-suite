@@ -351,6 +351,7 @@ private:
     // The Compact titlebar's top row (P13c).
     JLShellOutputButton* _outputButton;  // the corner button, Compact only
     BOOL _playerStopped;
+    double _controlsWidth;
     jl::shell::TopRow _topRow;
     std::unique_ptr<PlaylistFollower> _playlistFollower;
     jl::SettingsChanged::Token _settingsToken;
@@ -391,6 +392,7 @@ private:
 
     const jl::shell::ShellSettings settings = [self settingsForPlan];
     [self noteSettings:settings];
+    _controlsWidth = settings.controlsWidth;
     _plan = jl::shell::makePlan(settings, _layout, JLShellResolver(), JLShellIdentity());
     _columns = std::make_unique<ControllerColumns>(self);
     _widths = std::make_unique<jl::shell::SideWidthState>(*_columns, jl::shell::config(), jl::shell::shellLog(),
@@ -712,6 +714,7 @@ private:
     band.idleWaveform = _playerStopped && edge == jl::shell::Edge::Top;
     band.compactStrip = edge == jl::shell::Edge::Top ? _topRow.strip() : 0;
     band.dragsWindow = _topRow.compact() && edge == jl::shell::Edge::Top;
+    band.controlsWidth = _controlsWidth;
     [self addChildViewController:band];
     [band placeInView:self.view];
     [_bands addObject:band];
@@ -764,6 +767,9 @@ private:
     const jl::shell::ShellPlan target = jl::shell::makePlan(settings, _layout, JLShellResolver(), JLShellIdentity());
     const unsigned changes = jl::shell::diff(_plan, target);
     const BOOL leftOutChanged = target.leftOut != _plan.leftOut;  // diagnostics only, not in diff
+    const BOOL widthChanged = settings.controlsWidth != _controlsWidth;
+    _controlsWidth = settings.controlsWidth;
+    for (JLShellBandViewController* band in _bands) band.controlsWidth = _controlsWidth;
 
     for (const jl::shell::ApplyStep& step : jl::shell::applySteps(_plan, target, changes)) [self take:step target:target changes:changes];
 
@@ -774,6 +780,8 @@ private:
         return;
     }
     [self noteSettings:settings];
+    // The slider moving: no log line for each step.
+    if (widthChanged && !changes && !leftOutChanged && !_openPaneAfterApply) return;
     // New pages, sides or bands get Compact's top row; a titlebar change sets it.
     [self updateTopRowChromeFor:_plan];
     // A mode chosen from a menu: the pane opens in it (choosing the current

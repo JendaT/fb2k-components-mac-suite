@@ -43,6 +43,7 @@ constexpr CGFloat kPopupWidth = 260;
 constexpr CGFloat kSecondRadioX = 236;
 constexpr CGFloat kRadioWidth = 80;
 constexpr CGFloat kVariantRadioWidth = 78;  // Frosted, Clear, Standard, Large
+constexpr CGFloat kSliderWidth = 200;
 constexpr CGFloat kTabPopupWidth = 106;
 constexpr CGFloat kTabPopupGap = 9;   // three pop-ups end at the page's right margin (480)
 constexpr CGFloat kPopupRowGap = 4;   // between stacked pop-up rows
@@ -63,9 +64,11 @@ public:
 };
 
 /// A row's controls: one, or a button per choice for radios. An item's or
-/// radio's tag is its choice's number.
+/// radio's tag is its choice's number. A slider has its value beside it.
 struct RowControls {
     std::vector<NSButton*> buttons;
+    NSSlider* slider = nil;
+    NSTextField* value = nil;
     NSTextField* helper = nil;
 };
 
@@ -144,15 +147,16 @@ bool isPopup(const PrefsRow& row) { return row.setting.kind == SettingRow::Kind:
 - (void)addLineFrom:(size_t)first to:(size_t)end {
     const PrefsRow& row = _rows[first];
     // Pop-ups are taller than the row: a gap below each, and above one that
-    // follows a helper or radios.
+    // follows a helper or radios. Above a slider too.
     const PrefsRow& before = _rows[first - 1];  // a heading comes first
-    if (isPopup(row) && before.setting.kind != SettingRow::Kind::Heading && (!isPopup(before) || !before.helps.empty())) _y += kPopupRowGap;
+    if ((isPopup(row) || row.setting.kind == SettingRow::Kind::Slider) && before.setting.kind != SettingRow::Kind::Heading && (!isPopup(before) || !before.helps.empty())) _y += kPopupRowGap;
     const CGFloat top = _y;
     _y += JLPrefsRowHeight;
 
     for (size_t i = first; i < end; ++i) [self addControlsOfRow:i place:i - first of:end - first top:top];
-    NSButton* control = _controls[first].buttons.front();
-    if (row.setting.kind == SettingRow::Kind::Choice) [self addLabel:jl::ns(row.setting.label + ":") beside:control];
+    const RowControls& controls = _controls[first];
+    NSView* control = controls.slider ? (NSView*)controls.value : controls.buttons.front();
+    if (row.setting.kind != SettingRow::Kind::Toggle) [self addLabel:jl::ns(row.setting.label + ":") beside:control];
     if (isPopup(row)) _y += kPopupRowGap;
 
     const PrefsRow& last = _rows[end - 1];
@@ -168,7 +172,19 @@ bool isPopup(const PrefsRow& row) { return row.setting.kind == SettingRow::Kind:
 - (void)addControlsOfRow:(size_t)index place:(size_t)place of:(size_t)count top:(CGFloat)top {
     const PrefsRow& row = _rows[index];
     std::vector<NSButton*>& buttons = _controls[index].buttons;
-    if (isPopup(row)) {
+    if (row.setting.kind == SettingRow::Kind::Slider) {
+        NSSlider* slider = [NSSlider sliderWithValue:row.setting.low minValue:row.setting.low maxValue:row.setting.high
+                                              target:self action:@selector(sliderChanged:)];
+        slider.frame = NSMakeRect(kControlX, top + 1, kSliderWidth, 20);
+        slider.accessibilityLabel = jl::ns(row.spokenName);
+        NSTextField* value = [NSTextField labelWithString:@""];
+        value.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
+        value.frame = NSMakeRect(NSMaxX(slider.frame) + 8, top + 3, 80, 17);
+        [_page addSubview:slider];
+        [_page addSubview:value];
+        _controls[index].slider = slider;
+        _controls[index].value = value;
+    } else if (isPopup(row)) {
         const NSRect frame = count == 1 ? NSMakeRect(kControlX, top, kPopupWidth, 25)
                                         : NSMakeRect(kControlX + place * (kTabPopupWidth + kTabPopupGap), top, kTabPopupWidth, 25);
         NSPopUpButton* popup = [[NSPopUpButton alloc] initWithFrame:frame pullsDown:NO];
@@ -273,15 +289,22 @@ bool isPopup(const PrefsRow& row) { return row.setting.kind == SettingRow::Kind:
                 if (!row.radios) button.title = jl::ns(row.setting.label);
             }
         }
+        if (controls.slider) {
+            controls.slider.doubleValue = shown;
+            controls.slider.enabled = _model->enabled(row);
+            controls.slider.accessibilityValueDescription = jl::ns(jl::settingText(row.setting, jl::shell::config().store()));
+            controls.value.stringValue = controls.slider.accessibilityValueDescription;
+            controls.value.textColor = controls.slider.enabled ? NSColor.labelColor : NSColor.disabledControlTextColor;
+        }
         controls.helper.hidden = row.help.empty();
         if (!row.help.empty()) controls.helper.stringValue = jl::ns(row.help);
     }
 }
 
-- (void)change:(NSButton*)sender to:(double)value {
+- (void)change:(NSControl*)sender to:(double)value {
     for (size_t i = 0; i < _controls.size(); ++i) {
         const auto& buttons = _controls[i].buttons;
-        if (std::find(buttons.begin(), buttons.end(), sender) == buttons.end()) continue;
+        if (sender != _controls[i].slider && std::find(buttons.begin(), buttons.end(), sender) == buttons.end()) continue;
         const PrefsRow row = _rows[i];
         _model->change(row, value);
         [self showRows];
@@ -291,6 +314,10 @@ bool isPopup(const PrefsRow& row) { return row.setting.kind == SettingRow::Kind:
 
 - (void)popupChanged:(NSPopUpButton*)sender {
     [self change:sender to:sender.selectedTag];
+}
+
+- (void)sliderChanged:(NSSlider*)sender {
+    [self change:sender to:sender.doubleValue];
 }
 
 - (void)checkboxChanged:(NSButton*)sender {

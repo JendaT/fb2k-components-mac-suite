@@ -31,16 +31,17 @@ double bandSlotHeight(Edge edge) {
     return height > 0 ? height - 2 * kBandPaddingY : 0;
 }
 
-BandSlots bandSlots(double bandWidth, Edge edge, bool controls, bool seekbar) {
+BandSlots bandSlots(double bandWidth, Edge edge, bool controls, bool seekbar, double controlsWidth) {
     BandSlots slots;
     const double height = bandSlotHeight(edge);
     if (height <= 0) return slots;
     const double inner = std::max(0.0, bandWidth - 2 * kBandPaddingX);
 
     if (controls && seekbar) {
-        const double controlsWidth = std::min(kControlsWidth, inner);
-        slots.controls = SlotFrame{kBandPaddingX, kBandPaddingY, controlsWidth, height};
-        const double seekbarX = kBandPaddingX + controlsWidth + kSlotGap;
+        const double least = std::min(kControlsWidth, inner);
+        const double width = std::clamp(controlsWidth, least, std::max(least, inner - kSlotGap - kSeekbarMinWidth));
+        slots.controls = SlotFrame{kBandPaddingX, kBandPaddingY, width, height};
+        const double seekbarX = kBandPaddingX + width + kSlotGap;
         slots.seekbar = SlotFrame{seekbarX, kBandPaddingY,
                                   std::max(0.0, bandWidth - kBandPaddingX - seekbarX), height};
     } else if (controls) {

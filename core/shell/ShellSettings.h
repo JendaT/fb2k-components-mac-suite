@@ -55,6 +55,7 @@ inline constexpr const char* kGlass = "glass";                      // string: f
 inline constexpr const char* kSidebarElement = "sidebar_element";   // string: plorg, playlist-picker
 inline constexpr const char* kPlaylistElement = "playlist_element"; // string: simplaylist, playlist, jl_search
 inline constexpr const char* kControlsPlace = "controls_place";     // string: bar, sidebar, middle, inspector
+inline constexpr const char* kControlsWidth = "controls_width";     // int pt
 // State the shell writes itself, with no notification (not in settingKeys).
 inline constexpr const char* kSidebarWidth = "sidebar_width";     // int pt, 0 = initial width
 inline constexpr const char* kInspectorWidth = "inspector_width"; // int pt, 0 = initial width
@@ -149,6 +150,9 @@ const std::vector<ElementChoice>& sidebarElementChoices();
 /// and SimPlaylist 2.1's search element gets a page after it, the Browser page.
 const std::vector<ElementChoice>& playlistElementChoices();
 
+/// The room of the controls beside the seekbar, in points.
+inline constexpr double kControlsWidth = 320, kControlsWidthMost = 640;
+
 struct ShellSettings {
     Preset preset = Preset::BarBottom;
     Look look = Look::Solid;  // Refined by default. Preserve both stored names.
@@ -166,6 +170,8 @@ struct ShellSettings {
     std::string playlistElement = playlistElementChoices().front().element;
     /// Counts only under Preset::WaveTop (core/shell/ShellPlan.h).
     ControlsPlace controlsPlace = ControlsPlace::Bar;
+    /// Counts only where the controls and the seekbar share a band.
+    double controlsWidth = kControlsWidth;
 };
 
 /// `stored` maps a key name to its stored value as text (ints as decimal);
@@ -178,6 +184,7 @@ struct ShellSettings {
 /// order, without duplicates, at most kDrawerTabsMax; a list with no
 /// candidate reads as the default. sidebar_element and playlist_element are
 /// enum values too, each one of its choices' elements; so is controls_place.
+/// controls_width: a whole number, brought within its range.
 /// titlebar: a valid value wins; otherwise the legacy full_bleed decides,
 /// "0" Standard, "1" FullBleed, absent or anything else FullBleed.
 ShellSettings parseSettings(const std::map<std::string, std::string>& stored);

@@ -283,6 +283,26 @@ TEST(theControlsAreCustomizedFromTheMenu) {
     }
 }
 
+TEST(theControlsWidthMovesTheSlotsOnly) {
+    shelltest::reset();
+    set(keys::kLayoutPreset, "bar_bottom");
+    set(keys::kTitlebar, "standard");
+    set(keys::kControlsWidth, 400);
+    Shell shell;  // 1200 wide: 1160 for both
+    const auto has = [&](const char* line) { return shell.shown.find(line) != std::string::npos; };
+    CHECK(has("playback_controls@bar 20,16 400x60") && has("waveform-seekbar@bar 432,16 748x60"));
+    host().trace.clear();
+    shell.change("wider", [] { set(keys::kControlsWidth, 640); });
+    CHECK(has("playback_controls@bar 20,16 640x60") && has("waveform-seekbar@bar 672,16 508x60"));
+    CHECK_EQ(host().trace, "> wider\n    playback_controls@bar 20,16 640x60\n    waveform-seekbar@bar 672,16 508x60\n");
+    shell.change("waveform on top", [] { set(keys::kLayoutPreset, "wave_top"); });
+    CHECK(has("playback_controls@bar 20,16 1160x60"));
+    shell.change("bar at the bottom", [] { set(keys::kLayoutPreset, "bar_bottom"); });
+    CHECK(has("playback_controls@bar 20,16 640x60"));
+    shell.change("standard", [] { set(keys::kControlsWidth, 320); });
+    CHECK(has("playback_controls@bar 20,16 320x60") && has("waveform-seekbar@bar 352,16 828x60"));
+}
+
 TEST(startedInANarrowWindow) {
     shelltest::reset();
     waveTop("inspector");

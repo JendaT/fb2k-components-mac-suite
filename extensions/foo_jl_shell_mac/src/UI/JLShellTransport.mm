@@ -72,6 +72,7 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
 @interface JLShellBandContentView : NSView
 @property (nonatomic) jl::shell::Edge edge;
 @property (nonatomic) BOOL idleWaveform;
+@property (nonatomic) CGFloat controlsWidth;
 @property (nonatomic) BOOL footer;  // the controls alone in columnFooterSlot
 @property (nonatomic) BOOL dragsWindow;  // Compact: empty space drags the window
 @property (nonatomic, weak, nullable) NSView* controlsSlot;
@@ -128,7 +129,7 @@ NSArray<NSLayoutConstraint*>* JLShellTopOffsetConstraints(NSView* view, NSView* 
         return;
     }
     const jl::shell::BandSlots slots =
-        jl::shell::bandSlots(NSWidth(self.bounds), self.edge, self.controlsSlot != nil, self.seekbarSlot != nil);
+        jl::shell::bandSlots(NSWidth(self.bounds), self.edge, self.controlsSlot != nil, self.seekbarSlot != nil, self.controlsWidth);
     [self placeSlot:self.controlsSlot frame:slots.controls];
     [self placeSlot:self.seekbarSlot frame:slots.seekbar];
 }
@@ -192,6 +193,7 @@ API_AVAILABLE(macos(26.0))
     if ((self = [super initWithNibName:nil bundle:nil])) {
         _model = model;
         _style = style;
+        _controlsWidth = jl::shell::kControlsWidth;
     }
     return self;
 }
@@ -344,6 +346,7 @@ static jl::shell::Notch JLShellBandNotch(NSSize size) {
     content.edge = _model.edge;
     content.footer = _model.isFooter();
     content.dragsWindow = _dragsWindow;
+    content.controlsWidth = _controlsWidth;
     _contentView = content;
     content.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [band addSubview:content];  // subview 1, above the surface
@@ -419,6 +422,13 @@ static jl::shell::Notch JLShellBandNotch(NSSize size) {
     if (strip == _compactStrip) return;
     _compactStrip = strip;
     _heightConstraint.constant = [self bandHeightNow];
+}
+
+- (void)setControlsWidth:(CGFloat)controlsWidth {
+    if (controlsWidth == _controlsWidth) return;
+    _controlsWidth = controlsWidth;
+    _contentView.controlsWidth = controlsWidth;
+    _contentView.needsLayout = YES;
 }
 
 - (void)setDragsWindow:(BOOL)dragsWindow {
