@@ -4,9 +4,10 @@
 #include <sstream>
 
 #include "intake/IntakeAskingActions.h"
+#include "intake/IntakeExecuteActions.h"
 #include "intake/IntakeLaneRuns.h"
 #include "intake/IntakeRejectReason.h"
-#include "intake/tests/ActionScenario.h"
+#include "intake/tests/PlacementScenario.h"
 
 namespace actions {
 
@@ -68,6 +69,51 @@ struct PickerSheet final : Sheet {
     void answer(bool confirm) override { answered(confirm); }
 };
 
+inline std::string asked(const std::string &title, const std::string &message, const Texts &buttons) {
+    std::string out = "    " + title + "\n    " + message + "\n    buttons:";
+    for (const std::string &button : buttons) out += " [" + button + "]";
+    return out;
+}
+
+// Of a question that isn't Reject… nor the picker.
+struct AlertSheet : Sheet {
+    std::string shown() override { return asked(); }
+    void type(const std::string &) override {}
+    std::string focus() override { return {}; }
+    void choose(size_t) override {}
+    void key(Key) override {}
+    void click(size_t, bool) override {}
+    void press(bool confirm) override { answer(confirm); }
+    void answer(bool confirm) override { pressButton(confirm ? 0 : 1); }
+};
+
+struct ExecuteSheet final : AlertSheet {
+    ExecuteSheet(std::shared_ptr<ExecuteForm> f, Answered a) : form(std::move(f)), answered(std::move(a)) {}
+    std::shared_ptr<ExecuteForm> form;
+    Answered answered;
+
+    static std::string box(bool on, const char *title, bool enabled) {
+        return std::string("\n    ") + (on ? "[x] " : "[ ] ") + title + (enabled ? "" : " -");
+    }
+    std::string asked() override {
+        const FollowUpCheckboxes boxes = form->boxes();
+        return actions::asked(form->title(), form->message(), {kExecuteButton, "Cancel"}) +
+               box(boxes.swapOn, kExecuteSwapBox, true) + box(boxes.deleteOn, kExecuteDeleteBox, boxes.deleteEnabled);
+    }
+    void tick(size_t which) override {
+        if (which == 0) form->tickSwap(!form->boxes().swapOn);
+        else form->tickDelete(!form->boxes().deleteOn);
+    }
+    std::string button(size_t index) override { return index == 0 ? kExecuteButton : "Cancel"; }
+    void pressButton(size_t index) override { answered(index == 0); }
+};
+
+struct Utc final : jl::LocalCalendar {
+    jl::CivilTime local(jl::WallTime t) const override { return jl::utcCivil(t); }
+    jl::WallTime startOfDay(jl::Date) const override { return {}; }
+    std::string displayDate(jl::WallTime) const override { return {}; }
+};
+
 inline LaneRunsHost hostOf(World &world, RootErrorStore &errors) {
     LaneRunsHost host;
     host.executor = world.executor;
@@ -98,16 +144,18 @@ struct Menu final : Subject {
     RootErrorStore store{RootErrorStore::Clock::now};
     LaneRuns runs;
     AskingActions asking;
+    ExecuteActions execute;
     std::vector<std::shared_ptr<Sheet>> sheets;  // open, the latest last
     ActionTable table;
     bool scanned = false;
     int ended = 0;  // calls LaneRunsHost::ended told of
 
-    explicit Menu(World &w) : world(w), runs(laneHost()), asking(runs, askingHost()) {}
+    explicit Menu(World &w) : world(w), runs(laneHost()), asking(runs, askingHost()), execute(runs, executeHost()) {}
 
     LaneRunsHost laneHost() {
         LaneRunsHost host = hostOf(world, store);
-        host.asking = [this] { return asking.asking(); };
+        host.asking = [this] { return asking.asking() || execute.asking(); };
+        host.liveRunIds = [this] { return execute.liveRunIds(); };
         host.ended = [this](std::uint64_t) { ended++; };
         return host;
     }
@@ -132,6 +180,28 @@ struct Menu final : Subject {
         };
         return host;
     }
+    ExecuteHost executeHost() {
+        ExecuteHost host;
+        host.clock = {world.executor, &world.executor->clock()};
+        host.calendar = std::make_shared<Utc>();
+        host.runFiles = &world.runFiles;
+        host.live = [this](std::int64_t pid, const ProcessStartTime &) { return world.isLive(pid); };
+        host.writer = [this](const std::string &path, std::int64_t &pid, ProcessStartTime &start) { return world.writerOf(path, pid, start); };
+        host.watchExit = [this](std::int64_t pid, const ProcessStartTime &, std::shared_ptr<jl::Lane> lane, jl::Task onExit) {
+            return world.watch(pid, std::move(lane), std::move(onExit));
+        };
+        host.swapAfter = [this] { return world.stored.contains("execute_swap_after") ? std::stoll(world.setting("execute_swap_after")) : kExecuteSwapAfterDefault; };
+        host.setSwapAfter = [this](std::int64_t on) { world.stored["execute_swap_after"] = std::to_string(on); };
+        host.question = [this] {
+            return [this](std::shared_ptr<ExecuteForm> form, Answered answered) {
+                sheets.push_back(std::make_shared<ExecuteSheet>(form, closing(std::move(answered))));
+            };
+        };
+        host.afterRun = [](const std::string &, const Texts &, const RunFollowUps &, bool) { return [](const LoaderStatus &) {}; };
+        host.adoptTagWrite = [this](const LeftoverRun &run) { world.parts += "tags adopt " + run.stem + ";"; };
+        host.finishTagWrite = [this](const LeftoverRun &run, const EnvelopeResult &) { world.parts += "tags finish " + run.stem + ";"; };
+        return host;
+    }
     // A button closes the latest sheet, then its answer goes out.
     Answered closing(Answered answered) {
         return [this, answered](bool confirmed) {
@@ -142,7 +212,9 @@ struct Menu final : Subject {
     }
 
     void startRunScan() override {
-        if (!std::exchange(scanned, true)) world.executor->postMain([this] { runs.runScanDone(); });
+        if (std::exchange(scanned, true)) return;
+        for (const char *part : {"tags", "setup"}) world.parts += std::string(part) + (part[0] == 't' ? " begin in " : " begins in ") + world.outputDirectory + ";";
+        execute.scanLeftovers();
     }
     ActionTable menu(const std::vector<int> &roots) override {
         table = {};
@@ -171,6 +243,8 @@ struct Menu final : Subject {
         if (!entry.enabled) return "not run: the item is disabled";
         if (entry.action == IntakeAction::Reject) return asking.reject(entry);
         if (entry.action == IntakeAction::AssignOther) return asking.assignToOther(entry);
+        if (entry.action == IntakeAction::Execute) return execute.place(entry);
+        if (entry.action == IntakeAction::Resume) return execute.resume(entry);
         const std::string first = entry.action == IntakeAction::DeleteLocal ? "no confirmation (confirm_gc 0); gc: " : "";
         return first + runs.run(entry, std::string());
     }
@@ -194,10 +268,13 @@ struct Menu final : Subject {
     std::shared_ptr<Sheet> sheet() override { return sheets.empty() ? nullptr : sheets.back(); }
     void shutdown() override {
         runs.stop();
+        world.parts += "tags end;setup ends;";
         world.hub.clear();
         table = {};
         asking.stop();
+        world.parts += "swap ends;";
         runs.dropChain();
+        execute.stop();
     }
 };
 
@@ -208,7 +285,9 @@ inline void asRecorded(const std::vector<const char *> &names) {
         World world;
         listen(world);
         Menu menu(world);
-        Script(world, menu).run(name);
+        PlacementScript script(world, menu);
+        script.run(name);
+        script.runCase(name);
         setLogBackend(nullptr);
         std::ostringstream was;
         was << std::ifstream(std::string(JL_FIXTURES) + "/actions/" + fileName(name), std::ios::binary).rdbuf();

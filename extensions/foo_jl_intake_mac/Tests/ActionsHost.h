@@ -15,6 +15,7 @@
 #import <AppKit/AppKit.h>
 #import <objc/runtime.h>
 
+#include "Services.h"
 #include "../src/Core/IntakeCliMac.h"
 #include "../src/Core/IntakeRunFiles.h"
 #include "../src/Core/IntakeRunProcesses.h"
@@ -380,6 +381,10 @@ void swapShutdown() { world().parts += "swap ends;"; }
 
 JL_COMPONENT_END
 
+JL_BEGIN
+std::shared_ptr<LocalCalendar> makeCalendar(DateText) { return std::make_shared<host::Utc>(); }
+JL_END
+
 namespace intake JL_HIDDEN {
 
 AutoScanDriver &autoScanDriver() {
@@ -390,19 +395,6 @@ void setupFlowInit(const std::string &directory) { world().parts += "setup begin
 void setupFlowShutdown() { world().parts += "setup ends;"; }
 
 RunFileAccess &posixRunFileAccess() { return world().runFiles; }
-std::string uniqueRunStem(const std::string &dir, std::chrono::system_clock::time_point, const char *prefix) {
-    return jl::intake::uniqueRunStem(world().runFiles, dir, world().executor->clock().wall(), host::Utc(), prefix);
-}
-bool writeRunFile(const std::string &dir, const std::string &stem, const RunFile &file, std::string &error) {
-    return jl::intake::writeRunFile(world().runFiles, dir, stem, file, error);
-}
-bool readRunOutput(const std::string &dir, const std::string &name, std::string &text, std::string &error) {
-    return jl::intake::readRunOutput(world().runFiles, dir, name, text, error);
-}
-size_t deleteRunFiles(const std::string &dir, const std::string &stem) { return jl::intake::deleteRunFiles(world().runFiles, dir, stem); }
-LeftoverScan scanLeftoverRuns(const std::string &dir, const LivenessCheck &live, const OutputWriterLookup &writer) {
-    return jl::intake::scanLeftoverRuns(world().runFiles, dir, live, writer);
-}
 bool processIsLive(std::int64_t pid, const ProcessStartTime &) { return world().isLive(pid); }
 bool findOutputWriter(const std::string &path, std::int64_t &pid, ProcessStartTime &start) { return world().writerOf(path, pid, start); }
 const WatchExit &watchExitOnMac() {

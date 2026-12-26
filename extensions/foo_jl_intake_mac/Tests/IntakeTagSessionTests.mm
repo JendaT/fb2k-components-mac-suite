@@ -51,8 +51,8 @@
 
 #include "intake/IntakeTagAddress.h"
 #include "../src/Core/IntakeCliMac.h"
-#include "../src/Core/IntakeRunFiles.h"
 #include "intake/IntakeTagWriteRun.h"
+#include "RunFilesOnDisk.h"
 #include "MockCliSupport.h"
 #include "TagWindowSupport.h"
 #include "TestHarness.h"

@@ -94,6 +94,9 @@ public:
     LaneRuns(const LaneRuns &) = delete;
     LaneRuns &operator=(const LaneRuns &) = delete;
 
+    // For the actions that call the CLI on the lane themselves.
+    const LaneRunsHost &host() const { return host_; }
+
     MutationLane &lane() { return lane_; }
     const MutationLane &lane() const { return lane_; }
 

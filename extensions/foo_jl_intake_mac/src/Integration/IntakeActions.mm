@@ -24,6 +24,7 @@
 #include "intake/fb2k/IntakePlatform.h"
 #include "IntakeService.h"
 #include "IntakeSetupFlow.h"
+#include "Services.h"
 #include "intake/fb2k/IntakeSwap.h"
 #include "intake/fb2k/IntakeTagFlow.h"
 
@@ -32,9 +33,9 @@
 #include "../Core/IntakeCliMac.h"
 #include "intake/IntakeAskingActions.h"
 #include "intake/IntakeErrorMap.h"
+#include "intake/IntakeExecuteActions.h"
 #include "intake/IntakeExecuteFollowUp.h"
-#include "intake/IntakeExecutePlan.h"
-#include "intake/IntakeExecuteTracker.h"
+#include "intake/IntakeExecuteForm.h"
 #include "intake/IntakeGcPlan.h"
 #include "intake/IntakeLaneRuns.h"
 #include "intake/IntakeLog.h"
@@ -216,39 +217,26 @@ static std::string JLIntakeText(NSTextField *field) {
 
 @end
 
-// The Execute sheet's follow-ups (IntakeExecuteFollowUp), its accessory
-// view: "Swap playlist rows to the library copies when done" and, indented
-// under it, "Then delete the local copies", enabled only while the first is
-// ticked and shown unticked while disabled (followUpCheckboxes); ticking
-// the first again brings back the second's tick. The second always starts
-// unticked (never saved).
+// The checkboxes of an ExecuteForm.
 @interface JLIntakeExecuteFollowUps : NSObject
 @property(nonatomic, strong, readonly) NSView *view;
-- (instancetype)initWithSwap:(BOOL)swap;
-- (void)swapChanged:(id)sender;
-- (void)deleteChanged:(id)sender;
-// The choice the run records (chosenFollowUps).
-- (intake::RunFollowUps)choice;
+- (instancetype)initWithForm:(std::shared_ptr<intake::ExecuteForm>)form;
 @end
 
 @implementation JLIntakeExecuteFollowUps {
+    std::shared_ptr<intake::ExecuteForm> _form;
     NSButton *_swapBox;
     NSButton *_deleteBox;
-    BOOL _deleteWanted;  // the delete tick, kept while swap is unticked
 }
 
-- (instancetype)initWithSwap:(BOOL)swap {
+- (instancetype)initWithForm:(std::shared_ptr<intake::ExecuteForm>)form {
     if ((self = [super init])) {
-        _deleteWanted = NO;
-        _swapBox = [NSButton checkboxWithTitle:@"Swap playlist rows to the library copies when done"
-                                        target:self
-                                        action:@selector(swapChanged:)];
-        _deleteBox = [NSButton checkboxWithTitle:@"Then delete the local copies"
-                                          target:self
-                                          action:@selector(deleteChanged:)];
+        _form = std::move(form);
+        _swapBox = [NSButton checkboxWithTitle:@(intake::kExecuteSwapBox) target:self action:@selector(swapChanged:)];
+        _deleteBox = [NSButton checkboxWithTitle:@(intake::kExecuteDeleteBox) target:self action:@selector(deleteChanged:)];
         [_swapBox sizeToFit];
         [_deleteBox sizeToFit];
-        const CGFloat indent = 18, gap = 6;
+        const CGFloat indent = intake::ExecuteFormLayout::kIndent, gap = intake::ExecuteFormLayout::kGap;
         const CGFloat swapHeight = NSHeight(_swapBox.frame), deleteHeight = NSHeight(_deleteBox.frame);
         const CGFloat width = MAX(NSWidth(_swapBox.frame), indent + NSWidth(_deleteBox.frame));
         _view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, width, swapHeight + gap + deleteHeight)];
@@ -256,30 +244,25 @@ static std::string JLIntakeText(NSTextField *field) {
         [_deleteBox setFrameOrigin:NSMakePoint(indent, 0)];
         [_view addSubview:_swapBox];
         [_view addSubview:_deleteBox];
-        _swapBox.state = swap ? NSControlStateValueOn : NSControlStateValueOff;
         [self show];
     }
     return self;
 }
 
 - (void)show {
-    const intake::FollowUpCheckboxes boxes =
-        intake::followUpCheckboxes(_swapBox.state == NSControlStateValueOn, _deleteWanted);
+    const intake::FollowUpCheckboxes boxes = _form->boxes();
+    _swapBox.state = boxes.swapOn ? NSControlStateValueOn : NSControlStateValueOff;
     _deleteBox.enabled = boxes.deleteEnabled;
     _deleteBox.state = boxes.deleteOn ? NSControlStateValueOn : NSControlStateValueOff;
 }
 
 - (void)swapChanged:(id)sender {
+    _form->tickSwap(_swapBox.state == NSControlStateValueOn);
     [self show];
 }
 
 - (void)deleteChanged:(id)sender {
-    _deleteWanted = _deleteBox.state == NSControlStateValueOn;
-}
-
-- (intake::RunFollowUps)choice {
-    return intake::chosenFollowUps(_swapBox.state == NSControlStateValueOn,
-                                   _deleteBox.enabled && _deleteBox.state == NSControlStateValueOn);
+    _form->tickDelete(_deleteBox.state == NSControlStateValueOn);
 }
 
 @end
@@ -293,7 +276,6 @@ NSString *NSStr(const std::string &s) {
     return out ?: @"";
 }
 
-struct ExecuteFlow;
 struct DeleteFlow;
 
 // One ended run's follow-ups (IntakeExecuteFollowUp; main thread).
@@ -316,25 +298,19 @@ struct ActionsState {
         outputDirectory = defaultCliOutputDirectory();
         runs = std::make_unique<LaneRuns>(laneRunsHost());
         asking = std::make_unique<AskingActions>(*runs, askingHost());
+        execute = std::make_unique<ExecuteActions>(*runs, executeHost());
     }
 
     LaneRunsHost laneRunsHost();
     AskingHost askingHost();
+    ExecuteHost executeHost();
 
     // main. The lane, every call on it but execute's, and auto-scan.
     std::unique_ptr<LaneRuns> runs;
     uint32_t menuSerial = 0;
     ActionTable menuTable;
     std::unique_ptr<AskingActions> asking;  // Reject… and Assign to other collection…
-    // B8: the Execute placement… flow in progress (dry run running or sheet
-    // open), or null: at most one.
-    std::shared_ptr<ExecuteFlow> executeFlow;
-    uint64_t executeSerial = 0;
-    // B8: the detached runs (own and adopted) and the lane token they hold
-    // together (0: none); taken with the first run, released with the last.
-    ExecuteTracker tracker;
-    uint64_t runLaneToken = 0;
-    std::unordered_map<std::string, std::unique_ptr<ExitWatch>> exitWatches;  // adopted runs, by stem
+    std::unique_ptr<ExecuteActions> execute;  // Execute placement…, Resume and the detached runs
     // B9: the Delete local copy… flow in progress (sidecars being read, the
     // sheet open, or its swap running), or null: at most one.
     std::shared_ptr<DeleteFlow> deleteFlow;
@@ -397,9 +373,9 @@ LaneRunsHost ActionsState::laneRunsHost() {
     host.muteGc = [](const std::vector<std::string> &rootPaths) { return autoScanDriver().muteGc(rootPaths); };
     host.unmuteGc = [](std::uint64_t mute) { autoScanDriver().unmuteGc(mute); };
     host.stuckTagWrite = tagFlowStuckPid;
-    host.liveRunIds = [this] { return tracker.liveRunIds(); };
+    host.liveRunIds = [this] { return execute->liveRunIds(); };
     host.followUps = [this] { return !followUpsUnfinished.empty() || followUpActive != nullptr; };
-    host.asking = [this] { return deleteFlow || executeFlow || asking->asking(); };
+    host.asking = [this] { return deleteFlow || execute->asking() || asking->asking(); };
     host.ended = followUpGcEnded;
     return host;
 }
@@ -490,6 +466,25 @@ void askReject(std::shared_ptr<RejectForm> form, Answered answered) {
     }
 }
 
+// The alert as a sheet on `host`; if that can't take one any more, on the main
+// or key window of now, else app-modal.
+void showAlert(NSAlert *alert, NSWindow *host, void (^finish)(NSModalResponse)) {
+    if (!usableSheetHost(host)) host = activeSheetHost();
+    if (host != nil) {
+        [alert beginSheetModalForWindow:host completionHandler:finish];
+        return;
+    }
+    // Not from here: this is a main-queue block, and libdispatch doesn't drain
+    // the main queue from a run loop nested in one, so all that waits for the
+    // main thread would wait until the alert closes. From a run-loop callout
+    // it is drained as usual.
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
+        if (actionsState().runs->stopped()) return;  // quit meanwhile: no alert
+        finish([alert runModal]);
+    });
+    CFRunLoopWakeUp(CFRunLoopGetMain());
+}
+
 // Assign to other collection…: the sheet on `host`, the window chosen at the
 // click; if it can't take one any more, on the main or key window of now, else
 // an alert.
@@ -555,20 +550,7 @@ void askCollection(NSWindow *host, std::shared_ptr<CollectionPicker> picker, Ans
         });
         answered(response == NSAlertFirstButtonReturn);
     };
-    if (!usableSheetHost(host)) host = activeSheetHost();
-    if (host != nil) {
-        [alert beginSheetModalForWindow:host completionHandler:finish];
-        return;
-    }
-    // Not from here: this is a main-queue block, and libdispatch doesn't drain
-    // the main queue from a run loop nested in one, so all that waits for the
-    // main thread would wait until the alert closes. From a run-loop callout
-    // it is drained as usual.
-    CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
-        if (actionsState().runs->stopped()) return;  // quit meanwhile: no alert
-        finish([alert runModal]);
-    });
-    CFRunLoopWakeUp(CFRunLoopGetMain());
+    showAlert(alert, host, finish);
 }
 
 AskingHost ActionsState::askingHost() {
@@ -591,112 +573,12 @@ AskingHost ActionsState::askingHost() {
     return host;
 }
 
-// One Execute placement… flow (main thread).
-struct ExecuteFlow {
-    uint64_t serial = 0;
-    ActionEntry entry;  // as the menu captured it
-    // The sheet's window, chosen at the click.
-    __weak NSWindow *hostWindow = nil;
-    uint64_t laneToken = 0;  // the dry run's
-    ExecutePlan plan;
-    // While the sheet is up (released on a later main-queue turn).
-    NSAlert *alert = nil;
-    JLIntakeExecuteFollowUps *followUps = nil;  // its checkboxes
-};
-
-// Ends `flow` if it is still the current one; its alert is released on a
-// later main-queue turn. By value: the reset below empties the caller's
-// own pointer.
-void endExecuteFlow(std::shared_ptr<ExecuteFlow> flow) {
-    if (!flow) return;
-    ActionsState &st = actionsState();
-    if (st.executeFlow == flow) st.executeFlow.reset();
-    dispatch_async(dispatch_get_main_queue(), ^{
-        flow->alert = nil;
-        flow->followUps = nil;
-    });
-}
-
-// The lane token every run holds together.
-bool holdRunLane() {
-    ActionsState &st = actionsState();
-    if (st.runLaneToken != 0) return true;
-    st.runLaneToken = st.runs->lane().acquire(LaneHolder::Execute);
-    return st.runLaneToken != 0;
-}
-
-void releaseRunLaneIfIdle() {
-    ActionsState &st = actionsState();
-    if (!st.tracker.empty() || st.runLaneToken == 0) return;
-    st.runs->lane().finish(st.runLaneToken);
-    st.runLaneToken = 0;
-}
-
-std::string runFileText(const std::string &stem) {
-    return runFileName(stem);
-}
-
-// The roots of a run as MutationRoots: the root paths it was started with,
-// else the ones the current snapshot has, and the target paths the
-// snapshot has (errors that name the target, IntakeMutationResult rule 1c);
-// no menu status (the run took minutes, so the first load after it decides
-// the baseline).
-std::vector<MutationRoot> runRoots(const std::vector<std::string> &ids, const std::vector<std::string> &rootPaths) {
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    std::vector<MutationRoot> out;
-    for (size_t i = 0; i < ids.size(); i++) {
-        MutationRoot r;
-        r.id = ids[i];
-        if (i < rootPaths.size()) r.rootPath = rootPaths[i];
-        if (const IntakeRecord *record = view ? view->snapshot().recordForId(r.id) : nullptr) {
-            if (r.rootPath.empty()) r.rootPath = record->rootPath;
-            if (record->hasProposal && record->proposal.targetPathState == TargetPathState::Set) {
-                r.targetPath = record->proposal.targetPath;
-            }
-        }
-        out.push_back(std::move(r));
-    }
-    return out;
-}
-
-// A finished run's result: per-root errors, one console line, a refresh;
-// `reloaded` (optional: the Execute follow-ups) runs on the main thread
-// when that refresh has ended. Returns the summary (the status bar's
-// result).
-RunSummary applyRunResult(CliCommand command, const std::vector<MutationRoot> &roots, const EnvelopeResult &envelope,
-                          std::function<void(const LoaderStatus &status)> reloaded = nullptr) {
-    const RunSummary summary = summarizeRun(command, roots, envelope);
-    RootErrorStore &errors = actionsErrorStore();
-    for (const std::string &id : summary.outcome.succeeded) errors.clear(id);
-    // A run is never killed, so never Timeout; kept generic, as onFinished.
-    const bool timedOut = envelope.outcome == CliOutcome::Timeout;
-    for (const auto &entry : summary.outcome.rootErrors) {
-        const bool reverted =
-            std::find(summary.reverted.begin(), summary.reverted.end(), entry.first) != summary.reverted.end();
-        // Baseline: a reverted resume root ended approved; any other failed
-        // root takes the status of the next load (approved again, still
-        // placing, ...), and the tooltip stays until it leaves it.
-        actionsState().runs->setRootTooltip(entry.first, entry.second,
-                                            reverted ? IntakeStatus::Approved : IntakeStatus::Unknown, timedOut);
-    }
-    if (summary.outcome.isError) {
-        logError(summary.outcome.consoleLine);
-    } else {
-        logInfo(summary.outcome.consoleLine);
-    }
-    serviceRefreshAfterCommand(std::move(reloaded));
-    return summary;
-}
-
 void queueFollowUp(std::shared_ptr<FollowUpJob> job, const LoaderStatus &status);
 
-// What applyRunResult waits for when an execute run has follow-ups (null:
-// none): their job, queued once the reload after the run is back. From
-// here the job counts as unfinished (followUpsUnfinished).
-std::function<void(const LoaderStatus &)> followUpsAfterReload(const std::string &stem, CliCommand command,
-                                                               const std::vector<std::string> &ids,
-                                                               const RunFollowUps &choice, bool earlierSession) {
-    if (command != CliCommand::Execute || !hasFollowUps(choice)) return nullptr;
+// ExecuteHost::afterRun: the run's job, queued once the reload after the run
+// is back. From here it counts as unfinished (followUpsUnfinished).
+Reloaded followUpsAfterReload(const std::string &stem, const std::vector<std::string> &ids, const RunFollowUps &choice,
+                              bool earlierSession) {
     auto job = std::make_shared<FollowUpJob>();
     job->stem = stem;
     job->ids = ids;
@@ -706,357 +588,56 @@ std::function<void(const LoaderStatus &)> followUpsAfterReload(const std::string
     return [job](const LoaderStatus &status) { queueFollowUp(job, status); };
 }
 
+// Execute placement…: the sheet on `host`, the window chosen at the click; if
+// it can't take one any more, on the main or key window of now, else an alert.
+void askExecute(NSWindow *host, std::shared_ptr<ExecuteForm> form, Answered answered) {
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.alertStyle = NSAlertStyleInformational;
+    alert.messageText = NSStr(form->title());
+    alert.informativeText = NSStr(form->message());
+    [alert addButtonWithTitle:@(kExecuteButton)];
+    [alert addButtonWithTitle:@"Cancel"];  // Escape (NSAlert's Cancel rule)
+    JLIntakeExecuteFollowUps *followUps = [[JLIntakeExecuteFollowUps alloc] initWithForm:form];
+    alert.accessoryView = followUps.view;
+
+    void (^finish)(NSModalResponse) = ^(NSModalResponse response) {
+        // Released on a later turn, never inside the alert's own handler.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            (void)alert;
+            (void)followUps;
+        });
+        answered(response == NSAlertFirstButtonReturn);
+    };
+    showAlert(alert, host, finish);
+}
+
+ExecuteHost ActionsState::executeHost() {
+    ExecuteHost host;
+    host.clock = intakeClock();
+    host.calendar = jl::makeCalendar();
+    host.runFiles = &posixRunFileAccess();
+    host.live = processIsLive;
+    host.writer = findOutputWriter;
+    host.watchExit = watchExitOnMac();
+    host.swapAfter = [] { return config::getInt(config::kExecuteSwapAfter, kExecuteSwapAfterDefault); };
+    host.setSwapAfter = [](std::int64_t on) { config::setInt(config::kExecuteSwapAfter, on); };
+    host.question = []() -> AskExecute {
+        __weak NSWindow *window = sheetHostWindow();
+        return [window](std::shared_ptr<ExecuteForm> form, Answered answered) {
+            askExecute(window, std::move(form), std::move(answered));
+        };
+    };
+    host.afterRun = followUpsAfterReload;
+    host.adoptTagWrite = tagFlowAdopt;
+    host.finishTagWrite = tagFlowFinishLeftover;
+    return host;
+}
+
 // `job` is finished (its chain ended, or its reload failed): no line for
 // it at quit.
 void forgetFollowUp(const std::shared_ptr<FollowUpJob> &job) {
     std::vector<std::shared_ptr<FollowUpJob>> &unfinished = actionsState().followUpsUnfinished;
     unfinished.erase(std::remove(unfinished.begin(), unfinished.end(), job), unfinished.end());
-}
-
-// Queue: deletes a finished run's files.
-void deleteRunFilesLater(const std::string &stem) {
-    ActionsState &st = actionsState();
-    const std::string dir = st.outputDirectory;
-    const std::string name = stem;
-    dispatch_async(st.queue, ^{
-        const size_t n = deleteRunFiles(dir, name);
-        logDebug("execute: deleted " + std::to_string(n) + " file(s) of " + name);
-    });
-}
-
-// A tracked run has ended (own or adopted) with `envelope`: apply it (its
-// follow-ups wait for the reload after it), forget the run, release the
-// lane when it was the last, delete its files.
-void finishRun(const std::string &stem, const EnvelopeResult &envelope, bool adopted) {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped()) return;  // the files stay: the next session finishes it
-    const TrackedRun *found = st.tracker.find(stem);
-    if (found == nullptr) return;
-    const TrackedRun run = *found;
-    st.exitWatches.erase(stem);
-    const std::vector<MutationRoot> roots = runRoots(run.ids, run.rootPaths);
-    const RunSummary summary = applyRunResult(run.command, roots, envelope,
-                                              followUpsAfterReload(stem, run.command, run.ids, run.followUps, adopted));
-    st.tracker.remove(stem);
-    activityHub().end(activityRunKey(stem), activityResultFor(summary.outcome, roots.size(), cliCommandName(run.command)));
-    releaseRunLaneIfIdle();
-    deleteRunFilesLater(stem);
-}
-
-void onRunSpawned(const std::string &stem, pid_t pid, bool startKnown, const ProcessStartTime &start,
-                  bool runFileWritten, const std::string &runFileError) {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped()) return;
-    if (!st.tracker.spawned(stem, pid, start)) return;
-    const TrackedRun *run = st.tracker.find(stem);
-    const std::string name = cliCommandName(run->command);
-    std::string where;
-    if (runFileWritten) {
-        where = "run file " + runFileText(stem);
-    } else if (!startKnown) {
-        where = "run file " + runFileText(stem) + " without its pid: it had already exited";
-    } else {
-        where = "run file " + runFileText(stem) + " without its pid";
-        logError(name + ": the pid could not be added to the run file " + runFileText(stem) + " (" + runFileError +
-                 "); if foobar2000 quits before the run ends, the next start finds it by its output file");
-    }
-    logInfo(name + ": started for " + rootCountText(run->ids.size()) + ": " + idList(run->ids) + " (pid " +
-            std::to_string(pid) + ", " + where + ")");
-}
-
-void onOwnRunEnded(const std::string &stem, const CliResult &result) {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped()) return;
-    logCliResult(result);
-    st.tracker.exited(stem);
-    finishRun(stem, result.envelope, false);
-}
-
-void onRunRefused(const std::string &stem, const std::string &refusal) {
-    ActionsState &st = actionsState();
-    const TrackedRun *run = st.tracker.find(stem);
-    const std::string name = run != nullptr ? cliCommandName(run->command) : "execute";
-    st.tracker.remove(stem);
-    activityHub().end(activityRunKey(stem), activityNotStarted(refusal));
-    releaseRunLaneIfIdle();
-    if (st.runs->stopped()) return;
-    // A caller bug, not a root's error: no tooltip (as LaneRuns onRefused).
-    logError(name + ": not started (" + refusal + ")");
-}
-
-// Queue: writes the provisional run file (no pid yet), builds and spawns the
-// detached run, and rewrites the run file with the pid and start time as
-// soon as the child exists. Nothing is spawned when the run file cannot be
-// written: a run the next session could not find must not start.
-// `stem` by value: the refusal blocks below run on the main thread after the
-// caller's block (whose copy a reference would point at) has been released.
-void startRunOnQueue(std::string stem, std::shared_ptr<const CliConfig> config,
-                     std::shared_ptr<const CliRequest> request,
-                     std::shared_ptr<const std::vector<std::string>> rootPaths, RunFollowUps followUps) {
-    ActionsState &st = actionsState();
-    const std::string dir = st.outputDirectory;
-    CliRunOptions options;
-    options.outputDirectory = dir;
-    options.stdoutFileName = runOutputName(stem);
-    options.stderrToDevNull = true;  // PLAN.md 3.7 step 3: nothing reads it, and it could grow unbounded
-    const CliCommand command = request->command;
-    const std::vector<std::string> ids = request->ids;
-    RunFile provisional;
-    provisional.command = command;
-    provisional.provisional = true;
-    provisional.ids = ids;
-    provisional.rootPaths = *rootPaths;
-    provisional.output = runOutputName(stem);
-    provisional.followUps = followUps;  // the Execute sheet's choice, from the start
-    std::string provisionalError;
-    if (!writeRunFile(dir, stem, provisional, provisionalError)) {
-        const std::string refusal = "the run file could not be written: " + provisionalError;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            onRunRefused(stem, refusal);
-        });
-        return;
-    }
-    options.onSpawn = [stem, dir, provisional](const ProcessSpawnInfo &info) {
-        // st.queue, before the completion.
-        std::string error;
-        bool written = false;
-        if (info.startTimeKnown) {
-            RunFile file = provisional;
-            file.provisional = false;
-            file.pid = static_cast<pid_t>(info.pid);
-            file.start = info.startTime;
-            written = writeRunFile(dir, stem, file, error);
-        }
-        const auto pid = static_cast<pid_t>(info.pid);
-        const bool startKnown = info.startTimeKnown;
-        const ProcessStartTime start = info.startTime;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            onRunSpawned(stem, pid, startKnown, start, written, error);
-        });
-    };
-    std::string refusal;
-    const bool started = startCliCommand(
-        st.runner, *config, *request, options, st.queue, nullptr,
-        [stem](CliResult &&result) {
-            auto shared = std::make_shared<CliResult>(std::move(result));
-            dispatch_async(dispatch_get_main_queue(), ^{
-                onOwnRunEnded(stem, *shared);
-            });
-        },
-        &refusal);
-    if (!started) {
-        deleteRunFiles(dir, stem);  // the provisional run file; nothing ran
-        dispatch_async(dispatch_get_main_queue(), ^{
-            onRunRefused(stem, refusal);
-        });
-    }
-}
-
-// Starts `command` (Execute or Resume) on `roots` as a detached run: the
-// lane and the configuration first. `followUps`: the Execute sheet's choice
-// (a resume has none).
-std::string startDetachedRun(CliCommand command, const std::vector<ActionRoot> &roots,
-                             RunFollowUps followUps = RunFollowUps()) {
-    ActionsState &st = actionsState();
-    const IntakeAction action = command == CliCommand::Resume ? IntakeAction::Resume : IntakeAction::Execute;
-    auto refuse = [&](const std::string &why) {
-        const std::string what = notRun(action, why);
-        logDebug(std::string(cliCommandName(command)) + ": " + what);
-        return what;
-    };
-    if (st.runs->stopped()) return refuse("intake is not running");
-    const std::string why = actionsState().runs->whyNotStartable();
-    if (!why.empty()) return refuse(why);
-    auto request = std::make_shared<CliRequest>();
-    request->command = command;
-    auto rootPaths = std::make_shared<std::vector<std::string>>();
-    for (const ActionRoot &r : roots) {
-        if (std::find(request->ids.begin(), request->ids.end(), r.id) != request->ids.end()) continue;
-        request->ids.push_back(r.id);
-        rootPaths->push_back(r.rootPath);
-    }
-    if (request->ids.empty()) return refuse("no qualifying root");
-    auto config = std::make_shared<CliConfig>();
-    if (!serviceMutationConfig(*config)) return refuse("intake is not running or has no CLI path");
-    if (!holdRunLane()) return refuse("another intake command is still running");
-    const std::string stem = uniqueRunStem(st.outputDirectory, std::chrono::system_clock::now());
-    st.tracker.begin(stem, command, request->ids, *rootPaths, followUps);
-    // B14: the status bar's entry for this run, until finishRun or
-    // onRunRefused; its n/m follows the published views.
-    activityHub().beginRun(stem, command, request->ids, albumLabel(roots.front(), jl::path::kNative));
-    logInfo(std::string(cliCommandName(command)) + ": starting for " + rootCountText(request->ids.size()) + ": " +
-            idList(request->ids) +
-            (hasFollowUps(followUps) ? (followUps.deleteLocal ? " (then swap and delete)" : " (then swap)") : ""));
-    std::shared_ptr<const CliConfig> sharedConfig = config;
-    std::shared_ptr<const CliRequest> sharedRequest = request;
-    std::shared_ptr<const std::vector<std::string>> sharedPaths = rootPaths;
-    dispatch_async(st.queue, ^{
-        startRunOnQueue(stem, sharedConfig, sharedRequest, sharedPaths, followUps);
-    });
-    return "starting for " + rootCountText(request->ids.size());
-}
-
-// The sheet's Execute. The lane was free while the sheet was up, so roots
-// that changed meanwhile (no longer approved, another target) are left out
-// first, one Error line each (IntakeExecutePlan recheckPlaceable); then the
-// lane and the configuration again (startDetachedRun), with the sheet's
-// follow-ups.
-void confirmExecute(const std::shared_ptr<ExecuteFlow> &flow, const RunFollowUps &followUps) {
-    const std::shared_ptr<const IntakeView> view = providerCurrentView();
-    const ExecuteRecheck recheck =
-        recheckPlaceable(flow->plan, [&view](const std::string &id) -> const IntakeRecord * {
-            return view ? view->snapshot().recordForId(id) : nullptr;
-        });
-    for (const auto &dropped : recheck.dropped) {
-        logError("execute: " + dropped.first + " left out: " + dropped.second);
-    }
-    if (recheck.keep.empty()) {
-        const std::string what = notRun(IntakeAction::Execute, "every root changed while the sheet was open");
-        logDebug("execute: " + what);
-        return;
-    }
-    startDetachedRun(CliCommand::Execute, recheck.keep, followUps);  // logs its start or refusal
-}
-
-void showExecuteSheet(const std::shared_ptr<ExecuteFlow> &flow) {
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.alertStyle = NSAlertStyleInformational;
-    alert.messageText = NSStr(executeSheetTitle(flow->plan));
-    alert.informativeText = NSStr(executeSheetText(flow->plan));
-    [alert addButtonWithTitle:@"Execute"];
-    [alert addButtonWithTitle:@"Cancel"];  // Escape (NSAlert's Cancel rule)
-    // The follow-ups: swap as last confirmed (hidden configInt), delete
-    // unticked.
-    JLIntakeExecuteFollowUps *followUps = [[JLIntakeExecuteFollowUps alloc]
-        initWithSwap:followUpSetting(config::getInt(config::kExecuteSwapAfter, kExecuteSwapAfterDefault))];
-    alert.accessoryView = followUps.view;
-    flow->alert = alert;
-    flow->followUps = followUps;
-
-    std::shared_ptr<ExecuteFlow> current = flow;
-    void (^finish)(NSModalResponse) = ^(NSModalResponse response) {
-        const RunFollowUps choice = [current->followUps choice];
-        endExecuteFlow(current);
-        if (actionsState().runs->stopped()) return;  // quit started: drop it
-        if (response != NSAlertFirstButtonReturn) {
-            logDebug("execute: cancelled in the sheet");
-        } else {
-            config::setInt(config::kExecuteSwapAfter, choice.swap ? 1 : 0);  // delete is never saved
-            // The lane and the configuration again (startDetachedRun).
-            confirmExecute(current, choice);
-        }
-    };
-    // The window chosen at the click; if it can no longer take a sheet, the
-    // main or key window as they are now.
-    NSWindow *host = flow->hostWindow;
-    if (!usableSheetHost(host)) host = activeSheetHost();
-    if (host != nil) {
-        [alert beginSheetModalForWindow:host completionHandler:finish];
-        return;
-    }
-    // App-modal from a run-loop callout, never inside this main-queue block
-    // (see showPicker: the main queue must keep draining while it is up).
-    CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
-        if (actionsState().runs->stopped()) {
-            endExecuteFlow(current);
-            return;
-        }
-        finish([alert runModal]);
-    });
-    CFRunLoopWakeUp(CFRunLoopGetMain());
-}
-
-void onExecuteDryRunBudget(uint64_t serial, uint64_t token, const std::vector<MutationRoot> &roots,
-                           CliBudgetEvent event) {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped()) return;
-    // The lane release and its Info line (no E_CLI_TIMEOUT: doc 03 excepts
-    // execute); the late result is dropped. The confirmation still comes and
-    // says the check did not finish in 10 s (doc 04 v1.2 "Mutation lane"):
-    // every captured root, unchecked; execute checks each again.
-    st.runs->reportBudget(token, CliCommand::Execute, roots, event);
-    if (!st.executeFlow || st.executeFlow->serial != serial) return;
-    std::shared_ptr<ExecuteFlow> flow = st.executeFlow;
-    flow->plan = planUnchecked(flow->entry.roots);
-    logDebug(std::string(kExecuteDryRunName) + ": " + executeSheetSummary(flow->plan));
-    showExecuteSheet(flow);
-}
-
-void onExecuteDryRun(uint64_t serial, uint64_t token, const std::vector<MutationRoot> &roots, const CliResult &result) {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped()) return;
-    logCliResult(result);
-    // B14: the dry run's entry ends with its answer, a late one included
-    // (Q2: it shows until then, even after the 10 s report freed the lane).
-    activityHub().end(activityLaneKey(token),
-                      activityResultFor(summarizeMutation(CliCommand::Execute, roots, result.envelope, kExecuteDryRunName),
-                                        roots.size(), kExecuteDryRunName));
-    if (!st.runs->lane().finish(token)) {
-        logInfo("execute: a late dry-run result was ignored");
-        return;
-    }
-    if (!st.executeFlow || st.executeFlow->serial != serial) return;
-    std::shared_ptr<ExecuteFlow> flow = st.executeFlow;
-    flow->plan = planExecute(flow->entry.roots, result.envelope);
-    const ExecutePlan &plan = flow->plan;
-
-    // Roots the dry run refused: their error as a tooltip (doc 04 "Failure
-    // behavior"), baseline the menu's status, and a refresh to show it.
-    if (!plan.outcome.rootErrors.empty()) {
-        std::unordered_map<std::string, IntakeStatus> menuStatus;
-        for (const ActionRoot &r : flow->entry.roots) menuStatus.emplace(r.id, r.status);
-        RootErrorStore &errors = actionsErrorStore();
-        for (const auto &entry : plan.outcome.rootErrors) {
-            auto status = menuStatus.find(entry.first);
-            errors.set(entry.first, entry.second, status == menuStatus.end() ? IntakeStatus::Unknown : status->second);
-            logDebug("tooltip " + entry.first + " until its status changes: " + entry.second);
-        }
-        serviceRefreshAfterCommand();
-    }
-    const bool reported = !plan.outcome.rootErrors.empty() || plan.outcome.isError;
-    if (reported) logError(plan.outcome.consoleLine);
-    if (plan.placeable.empty()) {
-        if (!reported) {
-            logError(std::string(kExecuteDryRunName) + ": no root can be placed (the dry run listed none of them)");
-        }
-        endExecuteFlow(flow);
-        return;
-    }
-    logDebug(std::string(kExecuteDryRunName) + ": " + executeSheetSummary(plan));
-    showExecuteSheet(flow);
-}
-
-// Queue: builds and starts `execute <ids> --dry-run --json`.
-void startExecuteDryRunOnQueue(uint64_t serial, uint64_t token, std::shared_ptr<const CliConfig> config,
-                               std::shared_ptr<const CliRequest> request,
-                               std::shared_ptr<const std::vector<MutationRoot>> roots) {
-    ActionsState &st = actionsState();
-    CliRunOptions options;  // ExecuteDryRun: output files, a lane release at the budget, never killed
-    options.outputDirectory = st.outputDirectory;
-    std::string refusal;
-    const bool started = startCliCommand(
-        st.runner, *config, *request, options, st.queue,
-        [serial, token, roots](CliBudgetEvent event) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                onExecuteDryRunBudget(serial, token, *roots, event);
-            });
-        },
-        [serial, token, roots](CliResult &&result) {
-            auto shared = std::make_shared<CliResult>(std::move(result));
-            dispatch_async(dispatch_get_main_queue(), ^{
-                onExecuteDryRun(serial, token, *roots, *shared);
-            });
-        },
-        &refusal);
-    if (!started) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            ActionsState &main = actionsState();
-            main.runs->refused(token, CliCommand::Execute, refusal);
-            if (!main.runs->stopped() && main.executeFlow && main.executeFlow->serial == serial) {
-                endExecuteFlow(main.executeFlow);
-            }
-        });
-    }
 }
 
 // --- Swap to library paths and Delete local copy… (B9, main unless noted) ---
@@ -1684,166 +1265,6 @@ void startNextFollowUp() {
     swapChainNext(chain, 0);
 }
 
-// --- leftover runs (B8) ---
-
-// Queue -> main: an adopted run's process has ended.
-void onAdoptedRunEnded(const std::string &stem, const EnvelopeResult &envelope) {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped()) return;
-    const TrackedRun *run = st.tracker.find(stem);
-    if (run == nullptr) return;
-    logInfo(std::string(cliCommandName(run->command)) + ": the run adopted from an earlier session (pid " +
-            std::to_string(run->pid) + ") has ended");
-    st.tracker.exited(stem);
-    finishRun(stem, envelope, true);
-}
-
-void watchAdoptedRun(const TrackedRun &run) {
-    ActionsState &st = actionsState();
-    const std::string stem = run.stem;
-    const std::string dir = st.outputDirectory;
-    st.exitWatches[stem] = watchExitOnMac()(run.pid, run.start, laneOn(st.queue), [stem, dir]() {
-        // st.queue: the output is complete now.
-        std::string text, error;
-        if (!readRunOutput(dir, runOutputName(stem), text, error)) text.clear();
-        auto envelope = std::make_shared<EnvelopeResult>(parseDetachedOutput(text, error));
-        dispatch_async(dispatch_get_main_queue(), ^{
-            onAdoptedRunEnded(stem, *envelope);
-        });
-    });
-}
-
-struct RunScanResult {
-    LeftoverScan scan;
-    std::vector<EnvelopeResult> finished;  // aligned with scan.finish
-};
-
-void onRunScan(const std::shared_ptr<RunScanResult> &result) {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped()) return;
-    const LeftoverScan &scan = result->scan;
-    if (!scan.error.empty()) logError("execute: cannot check for leftover runs: " + scan.error);
-    for (const std::string &note : scan.notes) logDebug("execute: removed " + note);
-    if (!scan.swept.empty()) {
-        logInfo("execute: removed " + std::to_string(scan.swept.size()) + " leftover file(s) from " +
-                st.outputDirectory + " that belonged to no run");
-    }
-    for (const LeftoverRun &run : scan.adopt) {
-        // Tag writes go to the tag flow; they never enter the tracker.
-        if (isTagWriteStem(run.stem)) {
-            tagFlowAdopt(run);
-            continue;
-        }
-        if (!st.tracker.adopt(run.stem, run.file)) continue;
-        if (!holdRunLane()) logDebug("execute: the lane was busy while adopting " + run.stem);
-        const std::string name = cliCommandName(run.file.command);
-        if (run.byOutput) {
-            logDebug(name + ": the run file " + runFileText(run.stem) +
-                     " has no pid (written before its start); pid " + std::to_string(run.file.pid) +
-                     " still has its output open");
-        }
-        logInfo(name + ": adopted a run from an earlier session: pid " + std::to_string(run.file.pid) + ", " +
-                rootCountText(run.file.ids.size()) + ": " + idList(run.file.ids) + " (run file " +
-                runFileText(run.stem) + "); intake commands wait until it ends");
-        // B14: an entry like an own run's, ended by finishRun.
-        if (!run.file.ids.empty()) {
-            activityHub().beginRun(run.stem, run.file.command, run.file.ids,
-                                   activityHub().labelFor(run.file.ids.front(),
-                                                          run.file.rootPaths.empty() ? std::string() : run.file.rootPaths.front()));
-        }
-        watchAdoptedRun(*st.tracker.find(run.stem));
-    }
-    for (size_t i = 0; i < scan.finish.size(); i++) {
-        const LeftoverRun &run = scan.finish[i];
-        if (isTagWriteStem(run.stem)) {
-            tagFlowFinishLeftover(run, result->finished[i]);
-            continue;
-        }
-        const std::string name = cliCommandName(run.file.command);
-        const std::string pid = run.file.provisional ? std::string("no pid recorded")
-                                                     : "pid " + std::to_string(run.file.pid);
-        logInfo(name + ": a run from an earlier session has ended (" + pid + ", " +
-                rootCountText(run.file.ids.size()) + ": " + idList(run.file.ids) + ", run file " +
-                runFileText(run.stem) + "); applying its result");
-        applyRunResult(run.file.command, runRoots(run.file.ids, run.file.rootPaths), result->finished[i],
-                       followUpsAfterReload(run.stem, run.file.command, run.file.ids, run.file.followUps, true));
-        deleteRunFilesLater(run.stem);
-    }
-    st.runs->runScanDone();
-}
-
-// Main thread: Execute placement… for `entry` (see the top of
-// IntakeActions.h). Returns what happened so far.
-std::string actionsExecutePlacement(const ActionEntry &entry) {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped()) return "not run: intake is not running";
-    if (!entry.enabled) return "not run: the item is disabled";
-    if (entry.roots.empty()) return "not run: no qualifying root";
-    if (st.executeFlow) {
-        logInfo("execute: the execute sheet is already open or its dry run is running; this request is ignored");
-        return "ignored: the execute sheet is already open or its dry run is running";
-    }
-    // No dry run (and no sheet) for a run that could not start.
-    const std::string why = actionsState().runs->whyNotStartable();
-    if (!why.empty()) return notRun(entry.action, why);
-    CliRequest request;
-    std::string refusal;
-    if (!requestForEntry(entry, std::string(), request, &refusal)) return notRun(entry.action, refusal);
-    request.dryRun = true;
-    CliConfig config;
-    if (!serviceMutationConfig(config)) {
-        return notRun(entry.action, "intake is not running or has no CLI path");
-    }
-    const uint64_t token = st.runs->lane().acquire(laneHolderFor(request));
-    if (token == 0) return notRun(entry.action, "another intake command is still running");
-    auto flow = std::make_shared<ExecuteFlow>();
-    flow->serial = ++st.executeSerial;
-    flow->entry = entry;
-    flow->hostWindow = sheetHostWindow();  // now, while the pointer is where the menu was
-    flow->laneToken = token;
-    st.executeFlow = flow;
-    logInfo(std::string(kExecuteDryRunName) + ": starting for " + rootCountText(request.ids.size()) + ": " +
-            idList(request.ids));
-    // B14: until its answer (onExecuteDryRun, late or not) or its refusal
-    // (LaneRuns); the 10 s report does not end it. The runner never kills
-    // a dry run (ReportOnly), so an answer may never come (a hung share):
-    // at the mutating calls' hard cap the entry ends failed, and an answer
-    // after that is ignored like any double end.
-    activityHub().begin(activityLaneKey(token), ActivityKind::ExecuteDryRun, request.ids.size(),
-                        albumLabel(entry.roots.front(), jl::path::kNative));  // request.ids follow entry.roots
-    {
-        const double capSeconds = ProcessLimits().hardCapSeconds;
-        const std::string minutes = std::to_string(static_cast<long>(capSeconds / 60.0));
-        ActivityResult noAnswer;
-        noAnswer.succeeded = false;
-        noAnswer.reason = "no answer within " + minutes + " min";
-        noAnswer.detail = std::string(kExecuteDryRunName) + ": no answer after " + minutes +
-                          " minutes (it may still be running); a later answer is ignored";
-        activityHub().deadline(activityLaneKey(token), static_cast<int64_t>(capSeconds * 1000.0), noAnswer);
-    }
-    auto roots = std::make_shared<std::vector<MutationRoot>>();
-    for (const ActionRoot &r : entry.roots) roots->push_back({r.id, r.rootPath, r.status, r.targetPath});
-    const uint64_t serial = flow->serial;
-    auto sharedConfig = std::make_shared<const CliConfig>(std::move(config));
-    auto sharedRequest = std::make_shared<const CliRequest>(request);
-    std::shared_ptr<const std::vector<MutationRoot>> sharedRoots = roots;
-    dispatch_async(st.queue, ^{
-        startExecuteDryRunOnQueue(serial, token, sharedConfig, sharedRequest, sharedRoots);
-    });
-    return "checking " + rootCountText(request.ids.size()) + " with a dry run";
-}
-
-// Main thread: Resume placement for `entry`. Returns what happened so far.
-std::string actionsResume(const ActionEntry &entry) {
-    ActionsState &st = actionsState();
-    if (st.runs->stopped()) return "not run: intake is not running";
-    if (!entry.enabled || entry.roots.empty()) {
-        const std::string what = !entry.enabled ? "not run: the item is disabled" : "not run: no qualifying root";
-        return what;
-    }
-    return startDetachedRun(CliCommand::Resume, entry.roots);
-}
-
 // Main thread: Swap to library paths for `entry` on the rows of `handles`
 // (see the top of IntakeActions.h). Returns what happened so far.
 std::string actionsSwap(const ActionEntry &entry, metadb_handle_list_cref handles) {
@@ -1977,8 +1398,8 @@ std::string actionsDispatch(const ActionEntry &entry) {
     if (entry.roots.empty()) return "not run: no qualifying root";
     if (entry.action == IntakeAction::Reject) return st.asking->reject(entry);
     if (entry.action == IntakeAction::AssignOther) return st.asking->assignToOther(entry);
-    if (entry.action == IntakeAction::Execute) return actionsExecutePlacement(entry);
-    if (entry.action == IntakeAction::Resume) return actionsResume(entry);
+    if (entry.action == IntakeAction::Execute) return st.execute->place(entry);
+    if (entry.action == IntakeAction::Resume) return st.execute->resume(entry);
     if (entry.action == IntakeAction::DeleteLocal) return actionsDeleteLocal(entry);
     if (entry.action == IntakeAction::Swap) return "not run: Swap needs the selected rows (actionsSwap)";
     // Propose, Approve, Assign to X (its collection is in the entry).
@@ -1994,20 +1415,7 @@ void actionsStartRunScan() {
     const std::string dir = st.outputDirectory;
     tagFlowInit(dir);
     setupFlowInit(dir);
-    if (dir.empty()) {
-        st.runs->runScanDone();
-        return;
-    }
-    dispatch_async(st.queue, ^{
-        auto result = std::make_shared<RunScanResult>();
-        result->scan = scanLeftoverRuns(dir, processIsLive);
-        for (const LeftoverRun &run : result->scan.finish) {
-            result->finished.push_back(parseDetachedOutput(run.output, run.outputError));
-        }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            onRunScan(result);
-        });
-    });
+    st.execute->scanLeftovers();
 }
 
 uint64_t actionsAcquireTagWriteLane() {
@@ -2205,8 +1613,7 @@ void actionsShutdown() {
     st.followUps.clear();
     // Detached runs keep running and keep their files (the next session
     // adopts or finishes them); only the watching stops.
-    for (auto &watch : st.exitWatches) watch.second->cancel();
-    st.exitWatches.clear();
+    st.execute->stop();
 }
 
 } // namespace intake

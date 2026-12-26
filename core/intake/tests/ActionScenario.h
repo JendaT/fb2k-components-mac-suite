@@ -101,6 +101,7 @@ struct World {
 
     explicit World(jl::path::Style s = jl::path::Style::Posix)
         : style(s), runFiles(s == jl::path::Style::Windows ? "C:\\cache\\" : "/cache/") {
+        if (style == jl::path::Style::Windows) outputDirectory = "C:\\cache";
         info.running = info.cliConfigured = true;
         info.cli.cli = "0.4.0";
         info.cli.hasCommands = true;
