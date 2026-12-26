@@ -33,6 +33,7 @@ using namespace prefs_record;
 
 // The suite's button beside "?" is the component's own object.
 extern "C" __attribute__((visibility("hidden"))) void JLSuiteAddButton(NSView *, NSButton *) {}
+extern "C" __attribute__((visibility("hidden"))) NSButton *JLSuiteGuideButton(NSButton *) { return [[NSButton alloc] init]; }
 
 namespace {
 

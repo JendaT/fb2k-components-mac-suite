@@ -90,6 +90,7 @@ NSNotificationName const JLDependencyStateDidChange = @"PrefsTestDependency";
 #pragma clang diagnostic pop
 JLDependencyManager *simplaylistShellDependency(void) { return (JLDependencyManager *_Nonnull)nil; }
 extern "C" void JLSuiteAddButton(NSView *, NSButton *) {}
+extern "C" __attribute__((visibility("hidden"))) NSButton *JLSuiteGuideButton(NSButton *) { return [[NSButton alloc] init]; }
 
 namespace simplaylist {
 void showWelcomeFromPreferences(NSWindow *, dispatch_block_t done) {
