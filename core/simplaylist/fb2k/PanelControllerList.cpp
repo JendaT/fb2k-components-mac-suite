@@ -633,7 +633,7 @@ void PanelController::released(PanelPart part, const PanelPointer &p) {
     if (!open()) return;
     if (part == PanelPart::Header) m_header->release(p);
     if (part == PanelPart::List && m_notePress) {
-        releaseNote(m_list->toDocument(p.at), p.clicks);
+        releaseNote(p);
         return;
     }
     if (part != PanelPart::List || !m_pressed) return;
