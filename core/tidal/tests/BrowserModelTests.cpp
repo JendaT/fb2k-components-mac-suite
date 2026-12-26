@@ -36,7 +36,7 @@ struct NotedPlaylists final : BrowserPlaylists {
     void addAsNew(const std::string &, const std::vector<std::string> &) override {}
 };
 
-struct ListView final : BrowserView {
+struct ListView : BrowserView {
     void panelChanged() override {}
     void columnsChanged() override {}
     void rowsChanged() override {}
@@ -48,6 +48,16 @@ struct ListView final : BrowserView {
     void select(const IndexSet &) override {}
     std::int64_t selectedRow() override { return -1; }
     void leaveSearchField() override {}
+};
+
+/// Its field ends the typing when it is left, as a real one does.
+struct FieldView final : ListView {
+    BrowserModel *model = nullptr;
+    int left = 0;
+    void leaveSearchField() override {
+        ++left;
+        model->endTyping(false);
+    }
 };
 
 struct Program {
@@ -121,4 +131,44 @@ TEST(lastAnswerAfterThePanelClosed) {
     CHECK(p.executor->spinUntil([&] { return p.life.use_count() == 1; }));
     CHECK_EQ(text::join(p.playlists->added, " "), "tidal://track/11 tidal://track/12");
     CHECK(p.playlists->wasOnMain);
+}
+
+TEST(openedAlbum) {
+    ServiceHarness h;
+    h.respond([](const std::string &url) -> Result<HttpResponse> {
+        if (pathOf(url) == "/v1/albums/1") return json(R"({"id":1,"title":"A","artist":{"name":"N"}})");
+        if (pathOf(url) == "/v1/albums/1/tracks") return json(itemsOf(trackItems(11, 2)));
+        if (pathOf(url) == "/v1/tracks/12") return json(R"({"id":12,"title":"t12","album":{"id":1,"title":"A"}})");
+        return refusal(404);
+    });
+    const std::shared_ptr<Clock> clock(h.executor, &h.executor->clock());
+    const TidalServices services{h.api, h.executor, clock, std::make_shared<StreamCache>(), StreamHost{}, h.hasSession()};
+    SyncRunner sync{SyncRunnerDeps{.executor = h.executor, .hasSession = h.hasSession(), .sync = {}, .confirm = {}, .showMessage = {}}};
+    FieldView view;
+    const auto model = BrowserModel::make({.api = h.api,
+                                           .executor = h.executor,
+                                           .search = services.search,
+                                           .streams = services.streams,
+                                           .albumTracks = services.albumTracks,
+                                           .sync = sync,
+                                           .playlists = std::make_shared<NotedPlaylists>(),
+                                           .hasSession = h.hasSession(),
+                                           .signInDisplay = [] { return 0; },
+                                           .copy = {},
+                                           .memory = {.load = [] { return SavedSearch{}; }, .save = [](const SavedSearch &) {}}});
+    view.model = model.get();
+    model->open(view);
+    model->type("https://tidal.com/browse/track/12");
+    model->endTyping(true);
+    // More is typed before the answer. That the field is left for the track doesn't search for it.
+    model->type("more");
+    h.answerAll();
+    CHECK_EQ(view.left, 1);
+    CHECK_EQ(model->rowCount(), std::int64_t(2));
+    CHECK_EQ(h.sentTo("/v1/search"), 0u);
+    // A drag of the album has nothing to ask for.
+    CHECK(services.albumTracks.cachedTracks("1") != nullptr);
+    h.pass(5000);
+    CHECK_EQ(h.sentTo("/v1/search"), 1u);
+    model->close();
 }
