@@ -1002,6 +1002,28 @@ void lifetime() {
     turn();
 }
 
+// foobar2000's objects go before exit(), the panels may stay.
+void quit() {
+    fresh("the quit");
+    TEST_CASE("the quit");
+    const auto one = newTrack(kOne, 60.0, "128");
+    @autoreleasepool {
+        Panel p;
+        events().newTrack(one);
+        turn();
+        CHECK(g_grids.listeners.size() == 1, "listens for grids");
+        const auto held = one->service_add_ref();
+        one->service_release();
+        events().quit();
+        CHECK(g_grids.listeners.empty(), "no longer");
+        const auto left = one->service_add_ref();
+        one->service_release();
+        CHECK(left < held, "nor holds the track");
+        settingsChanged();
+        turn();
+    }
+}
+
 #include "DesignScenario.h"
 
 void swap(Class type, SEL a, SEL b) {
@@ -1033,6 +1055,7 @@ int main() {
         requests();
         lifetime();
         referencelines::compare("controller.txt", g_log);
+        quit();
         g_log.clear();
         fakedesigns::note = [](const std::string &line) { g_log += line + "\n"; };
         designs();

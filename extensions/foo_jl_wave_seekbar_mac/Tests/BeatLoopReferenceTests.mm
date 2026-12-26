@@ -21,6 +21,7 @@
 #import <Foundation/Foundation.h>
 #include <chrono>
 #include <cmath>
+#include <thread>
 
 #include "wave_seekbar/fb2k/BeatLoop.cpp"
 #include "../src/Core/SdkNames.h"
@@ -437,7 +438,22 @@ void testHostSettings() {
 
 }  // namespace
 
+// foobar2000 may still play while exit() runs. Registered before the desk's first use, so it runs after what exit() destroys
+// of it; a destroyed mutex throws.
+static void playOnAtExit() {
+    std::thread([] {
+        try {
+            beatloop::status();
+        } catch (const std::exception &e) {
+            printf("FAIL the DSP's desk is gone at exit: %s\n", e.what());
+            fflush(stdout);
+            _Exit(1);
+        }
+    }).join();
+}
+
 int main() {
+    atexit(playOnAtExit);
     @autoreleasepool {
         fakehost::services = {
             { dsp_config_manager::class_guid, &g_dsps },

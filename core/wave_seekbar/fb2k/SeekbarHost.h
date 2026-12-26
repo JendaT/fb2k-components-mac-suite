@@ -48,6 +48,7 @@ private:
     void showPreferences() override;
 
     void newTrack(const metadb_handle_ptr &track, double duration, double bpm);
+    void letGoOfGrids();
     bool isCurrent(const metadb_handle_ptr &track) const;
 
     metadb_handle_ptr _track;
