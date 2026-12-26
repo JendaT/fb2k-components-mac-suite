@@ -6643,7 +6643,7 @@ void tableBound() {
     // Cmd+Z in B is a clear, then the undo point's tracks added at 0 (M4), which no edit builds on: B opens again, and
     // the panel reads B's selection, the point's, where that open lands, never in editFinished. Whether the host fires a
     // selection event for it isn't measured (the fake fires none), so a bound panel whose view is first responder tells
-    // its holder from landed() too (SimPlaylistPanelSide, D209).
+    // its holder from landed() too (PanelSide, D209).
     g_context = "bound: an undo in B opens it again and lands, with no editFinished";
     {
         FakeTarget target;

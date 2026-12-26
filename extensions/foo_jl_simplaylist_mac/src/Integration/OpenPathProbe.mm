@@ -5903,7 +5903,7 @@ void boundStartStep(PanelsRunPtr run) {
 // that doesn't open the list (PlaylistViewportSession::applyEdits: a window moved, a span, flat rows) changes the groups
 // through commitEditedLayout and applyRawLayout with no rebuild_b, and a span read on main (detectSpanNow) has no
 // job_compile_b either: those mark delta_b and span_sync_b, which probe_report.py's styles verdict reads from the events. A
-// derive is never one: that is the apply span (SimPlaylistPanelSide::push), which a step times. Its renders come after its
+// derive is never one: that is the apply span (PanelSide::push), which a step times. Its renders come after its
 // line and outside its time, as do its file writes. As in the shots, a function that makes a block takes the run by value.
 
 std::atomic<bool> g_stylesCounting{false};
@@ -6024,7 +6024,7 @@ struct StylesCounts {
     uint64_t queries = 0;   // query_called
     uint64_t syncs = 0;     // every sync*_b: sync_b, sync_handles_b, sync_compile_b, sync_build_b and the rest
     uint64_t durWalks = 0;  // dur_walk_b
-    uint64_t applies = 0;   // apply_b: the apply spans begun, each a derive (SimPlaylistPanelSide::push)
+    uint64_t applies = 0;   // apply_b: the apply spans begun, each a derive (PanelSide::push)
     uint64_t applyNs = 0;   // the apply spans' time
     uint64_t previews = 0;  // style_preview: the live preview's steps on the panel (Y14)
 };

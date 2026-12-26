@@ -23,7 +23,7 @@ Elsewhere:
 | `Core/PlaylistLayoutModel.{h,mm}` | Row and pixel arithmetic over the sparse model |
 | `UI/SimPlaylistView.mm` | The drawing, over a `PlaylistLayoutModel`; the only writer of its own frame, with its watch on the clip; the viewport by playlist index. No SDK |
 | `UI/SimPlaylistController.mm` | The panel. Owns the session, the panel side and the knob watcher, and everything they hold |
-| `UI/SimPlaylistPanelSide.{h,mm}` | `SimPlaylistPanelSide`, the session's `ViewportProbe`, `LayoutSink` and `PanelHooks` (the viewport through the view's scroll and anchor methods, the layout pushes, rows, the host's selection, focus and playing row); `SimPlaylistKnobWatcher`, the live scroll and whether the knob is held. Moved from the controller in BX1 |
+| `UI/SimPlaylistPanelSide.{h,mm}` | `SimPlaylistPanelSide`, the session's `ViewportProbe` through the view's scroll and anchor methods, and the Mac's part of `core/simplaylist/PanelSide.h`, which is its `LayoutSink` and `PanelHooks` (the layout pushes, rows, the host's selection, focus and playing row, in order); `SimPlaylistKnobWatcher`, the live scroll and whether the knob is held. Moved from the controller in BX1 |
 | `UI/SimPlaylistRowProvider.{h,mm}` | What the rows show that the view doesn't hold: covers and the art plan, decorations, column values. The view's data source (`SimPlaylistViewDataSource`); the controller is its delegate |
 | `Core/DetectionCore.{h,mm}`, `Integration/GroupDetectionService.{h,mm}` | Detection, as `LayoutDetector`, reading through `metadb_v2` |
 | `Core/GroupCacheStore.{h,mm}` over `core/simplaylist/CachedLayouts` and `LayoutFile`, `Integration/LayoutCache.{h,mm}` | Layout files, the in-memory LRU over them, the metadb epoch and the dirty marks |

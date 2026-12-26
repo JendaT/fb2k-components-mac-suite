@@ -27,7 +27,7 @@ public:
     void unregisterController(SimPlaylistController* controller);
 
     // The playlist a bound panel shows (D207, p7-design 3.2), nullopt for none, in place of what it showed before. For
-    // bound panels only (SimPlaylistPanelSide::showing). Nothing new is watched once on_quit has begun. Main thread.
+    // bound panels only (PanelSide::showing). Nothing new is watched once on_quit has begun. Main thread.
     void setWatched(SimPlaylistController *controller, const std::optional<simplaylist::PlaylistRef> &ref);
     // A bound panel shows this playlist now (setWatched). Main thread.
     bool isWatched(const simplaylist::PlaylistRef &ref) const;

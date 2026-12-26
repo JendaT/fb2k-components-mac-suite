@@ -58,6 +58,8 @@ typedef NS_ENUM(NSInteger, ColumnSortResult) {
                       target:(nullable std::optional<simplaylist::PlaylistRef> (^)(void))target
                          hop:(nullable void (^)(dispatch_block_t block))hop
                          log:(nullable void (^)(NSString *line))log NS_DESIGNATED_INITIALIZER;
+// What the methods below call, for what needs no Mac type.
+- (const simplaylist::PanelCommands &)core;
 // With no target: the active playlist's commands.
 - (instancetype)initWithHost:(std::shared_ptr<simplaylist::PlaylistEditHost>)host
                     playlist:(std::optional<simplaylist::PlaylistRef> (^)(void))playlist
@@ -73,15 +75,11 @@ typedef NS_ENUM(NSInteger, ColumnSortResult) {
 - (simplaylist::FocusEchoAction)focusEchoFor:(NSInteger)to
                                    inPlaylist:(const std::optional<simplaylist::PlaylistRef> &)ref;
 - (simplaylist::FocusEchoAction)focusEchoFor:(NSInteger)to;  // in the playlist on screen
-+ (void)forgetPushedFocusIn:(const std::optional<simplaylist::PlaylistRef> &)ref;
 + (void)forgetPushedFocus;
 
 // Equal under isEqual: to another exactly when both are the same playlist and the same host track. It holds the host's
 // track until it's let go of, so a view drops it when a drag ends and at quit.
 - (nullable id)pressedTrackAt:(NSInteger)playlistIndex;
-
-- (nullable NSMutableIndexSet *)hostSelection;  // a new set the caller keeps; nil when there's no such playlist
-- (NSInteger)hostFocus;                         // -1 for none
 
 - (void)undoPanelPlaylist;
 - (void)redoPanelPlaylist;

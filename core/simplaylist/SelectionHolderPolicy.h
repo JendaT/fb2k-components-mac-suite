@@ -24,7 +24,7 @@
 //  selection again after every change in the active playlist and every switch, over a bound panel's set. Only a
 //  holder's last release clears its flag, so a panel lets go by giving up its holder for one acquired then.
 //
-//  SimPlaylistPanelSide reads the scene and is the holder (UI/SimPlaylistPanelSide.h). Pure C++, no SDK; unit tested
+//  fb2k/PanelSelection.h reads the scene and is the holder. Pure C++, no SDK; unit tested
 //  over a fake holder in tests/SelectionHolderPolicyTests.cpp. Main thread only.
 //
 

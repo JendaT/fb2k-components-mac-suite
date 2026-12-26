@@ -2074,14 +2074,14 @@ failure):
   point's selection, edit_bound's, through the list's reopen); and (W6f) "Properties follow an edit of the bound panel's own
   playlist, its view first responder (W6)": at `edit_bound` the bound panel's `sel` is `pre_sel` + 1 (the track added
   selected), Properties' `selection` equals it, and `pre_selection` was another count, so the panel's set after the edit
-  (`SimPlaylistPanelSide::editFinished`) moved Properties. Whether the host also sends a selection change for a track added
+  (`PanelSide::editFinished`) moved Properties. Whether the host also sends a selection change for a track added
   selected isn't measured; either way Properties shows the panel's set after the edit. A probe from before W6f records no
   `pre_sel` there and fails that check. And (the W6f review) "Properties keep the bound panel's tracks through a selection
   in the active playlist, its view first responder (W6)": with the bound panel first responder from `edit_bound` on
   (driven, with its `pre_sel`), at `select_active` the Active panel's `sel` is 3 (S's rows 0-2), the bound panel's is
   another count, and Properties' `selection` equals the bound panel's. While any holder tracks, the core stores the active
   playlist's selection again after every change there and every switch. The bound panel never hears those, so the
-  Active panel lets go of tracking at the bound panel's set (`SimPlaylistPanelSide::letGoOfTracking`). Without that,
+  Active panel lets go of tracking at the bound panel's set (`PanelSelection::letGoOfTracking`). Without that,
   `selection` reads 3 there. A probe from before W6f (no `pre_sel` at `edit_bound`) fails this check too. K6: W5 gated the
   checks before the Properties ones, W6 those.
   From W5 to W6 the report showed the first Properties check's row as `fail, not gated yet` when it failed
@@ -2371,7 +2371,7 @@ still under way. The plan's two leave the panel at the first step's List, so eve
 | `applied` | `settings_applied` marks since the post |
 | `rebuilds` | Opens of the list and detection jobs started: `rebuild_b` (`PlaylistViewportSession::open`, every open: a switch, a kGrouping change's redetect, an edit planned Redetect, a refresh that opens the list again) plus `job_compile_b` (`GroupDetectionService::detectAsync`, every detection job's start). Never a derive. Not an edit's refresh that doesn't open the list: since S20 `PlaylistViewportSession::applyEdits` moves a window, reads a span or puts up flat rows through `commitEditedLayout` and `applyRawLayout` with no `rebuild_b`, and a span read on main (`detectSpanNow`, `delta_span_inline` or a lookup's) has no `job_compile_b`. The verdict reads those from the events instead (below). The counter is `StylesCounts::rebuilds` |
 | `jobs`, `query_called`, `sync`, `dur_walk` | `job_compile_b` marks, tracks read (`query_called`), every `sync*_b` mark (`sync_b`, `sync_handles_b`, `sync_build_b` and the rest) and `dur_walk_b` marks |
-| `apply_ms` | The `apply` spans' time: `SimPlaylistPanelSide::push`, the derive, the model and the rows |
+| `apply_ms` | The `apply` spans' time: `PanelSide::push`, the derive, the model and the rows |
 | `first_draw_ms`, `art_settled_ms` | From the post to the end of the panel's first draw, and to the end of the last draw before it settled, which put the last cover in view on screen; `-` with no draw |
 | `draws` | Draws since the post |
 | `top_index`, `top_offset` | The top track and its offset once settled, as `-[SimPlaylistView anchorIndex:offset:]` gives them |
@@ -2380,7 +2380,7 @@ still under way. The plan's two leave the panel at the first step's List, so eve
 | `scroller_v_px`, `scroller_h_px` | The scroll view's vertical and horizontal scrollers in the step's render, `x,y,w,h` in pixels from its top left, grown to whole pixels; `-` for a scroller that's hidden (`autohidesScrollers`) or a panel with no render. From Y4 |
 | `doc_h`, `clip_h` | The view's document height (its frame's) and the clip's (`viewportHeight`), in points once the step settled; the two apart are its scroll extent. `-` with no view, or for the clip with no scroll view. What the scrollers' pixels showed before the round trip left them out. From Y4's fix |
 | `kind` | `settings`, `width` for a width step, or from Y11 `open` for an open step. From Y10; a line without it is a settings step's |
-| `applies` | `apply_b` marks since the post: apply spans begun, each a derive (`SimPlaylistPanelSide::push`). From Y10 |
+| `applies` | `apply_b` marks since the post: apply spans begun, each a derive (`PanelSide::push`). From Y10 |
 | `asked_style` | The display style the plan's settings so far asked for, the last `display_style` a step wrote; -1 before one did. From Y10 |
 | `clip_w`, `columns` | The clip's width in points once the step settled, and Grid's column count (`-probeGridColumns`: 0 outside Grid or with no groups). From Y10 |
 | `grid_tiles_wanted`, `grid_tiles_visible`, `grid_wanted_bytes` | In Grid, the art window the view gives the plan (`-probeGridArtWanted:`): the detected tiles wanted, those in view, and the wanted bytes, tiles x the panel's decode pixels^2 x 4, against D175's 48 MiB (`kGridArtMaxBytes`). `-` outside Grid, with no groups or nothing in view. From Y10 |

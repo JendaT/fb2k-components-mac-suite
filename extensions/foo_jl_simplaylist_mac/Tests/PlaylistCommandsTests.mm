@@ -15,6 +15,7 @@
 
 #import <Foundation/Foundation.h>
 #import "../src/Core/PlaylistCommands.h"
+#import "Bridge.h"
 #include "simplaylist/tests/FakePlaylistHost.h"
 #import "TestHarness.h"
 
@@ -126,7 +127,7 @@ int main(void) {
         CHECK_STR(rig.calls(), "setFocusItem A 2; setSelection A [1,3)", "what was given, with the focus after the hop");
         CHECK([rig.commands focusEchoFor:2] == FocusEchoAction::Ignore, "its own push");
         CHECK([rig.make(false) focusEchoFor:2 inPlaylist:rig.a] == FocusEchoAction::Set, "another panel's");
-        [PlaylistCommands forgetPushedFocusIn:rig.a];
+        jl::simplaylist::PanelCommands::forgetPushedFocusIn(rig.a);
         CHECK([rig.commands focusEchoFor:2] == FocusEchoAction::SetAndScroll, "forgotten");
     }
 
@@ -168,13 +169,13 @@ int main(void) {
         CHECK([rig.commands gatedPlaylist] == std::optional<PlaylistRef>(rig.a), "the gate");
         rig.host->setSelection(rig.a, {{1, 3}, {5, 6}});
         rig.host->setFocusItem(rig.a, 5);
-        NSMutableIndexSet *selection = [rig.commands hostSelection];
+        std::optional<jl::IndexSet> selection = rig.commands.core.hostSelection();
         NSMutableIndexSet *expected = [range(1, 2) mutableCopy];
         [expected addIndex:5];
-        CHECK([selection isEqualToIndexSet:expected], "the host's selection");
-        [selection addIndex:7];
-        CHECK([[rig.commands hostSelection] isEqualToIndexSet:expected], "a new set each time");
-        CHECK_EQ([rig.commands hostFocus], 5, "its focus");
+        CHECK(selection && [jl::ns(*selection) isEqualToIndexSet:expected], "the host's selection");
+        selection->add({7, 8});
+        CHECK([jl::ns(*rig.commands.core.hostSelection()) isEqualToIndexSet:expected], "a new set each time");
+        CHECK_EQ(rig.commands.core.hostFocus(), 5, "its focus");
         rig.host->undoBackup(rig.a);
         rig.calls();
         [rig.commands undoPanelPlaylist];
@@ -182,8 +183,8 @@ int main(void) {
         [rig.commands redoPanelPlaylist];
         CHECK_EQ(rig.host->redoDepth(rig.a), 0, "and redone");
         rig.host->activate(std::nullopt);
-        CHECK([rig.commands hostSelection] == nil, "nothing active: nil");
-        CHECK_EQ([rig.commands hostFocus], -1, "and no focus");
+        CHECK(!rig.commands.core.hostSelection(), "nothing active: none");
+        CHECK_EQ(rig.commands.core.hostFocus(), -1, "and no focus");
         CHECK([rig.commands dragIndicesNameActivePlaylist], "a nil target: today's payload whatever is active");
         CHECK(![rig.make(true) dragIndicesNameActivePlaylist], "a target: only while it's the active one");
     }

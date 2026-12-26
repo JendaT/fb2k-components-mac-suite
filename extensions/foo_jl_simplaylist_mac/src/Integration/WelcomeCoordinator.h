@@ -64,7 +64,7 @@
 
 namespace simplaylist {
 
-// From SimPlaylistPanelSide::landed(), last: a panel's open has landed. Main.
+// From PanelSide::landed(), last: a panel's open has landed. Main.
 void welcomeNoteLanded(SimPlaylistView *view);
 
 // From Preferences' "Welcome Sheet..." button (Z7, p8-design 4.6): the sheet on parent, the Preferences

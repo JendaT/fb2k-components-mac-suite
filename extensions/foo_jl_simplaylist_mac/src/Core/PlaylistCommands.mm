@@ -120,10 +120,6 @@ static_assert((NSInteger)ColumnSortEnd::Sorted == ColumnSortResultSorted &&
     return _commands->focusEcho(to);
 }
 
-+ (void)forgetPushedFocusIn:(const std::optional<PlaylistRef> &)ref {
-    PanelCommands::forgetPushedFocusIn(ref);
-}
-
 + (void)forgetPushedFocus {
     PanelCommands::forgetPushedFocus();
 }
@@ -136,13 +132,8 @@ static_assert((NSInteger)ColumnSortEnd::Sorted == ColumnSortResultSorted &&
     return pressed;
 }
 
-- (NSMutableIndexSet *)hostSelection {
-    const std::optional<jl::IndexSet> selection = _commands->hostSelection();
-    return selection ? [jl::ns(*selection) mutableCopy] : nil;
-}
-
-- (NSInteger)hostFocus {
-    return _commands->hostFocus();
+- (const PanelCommands &)core {
+    return *_commands;
 }
 
 - (void)undoPanelPlaylist {

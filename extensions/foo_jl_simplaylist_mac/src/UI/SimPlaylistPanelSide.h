@@ -2,23 +2,19 @@
 //  SimPlaylistPanelSide.h
 //  foo_simplaylist_mac
 //
-//  The controller's side of its PlaylistViewportSession (SimPlaylistPanelSide): the clip view, the rows, and what the
-//  panel does around an open or an edit, with the host's selection, focus and playing row it puts on the view. And the
-//  knob watch (SimPlaylistKnobWatcher): the scroll view's live scroll and whether its knob is held (S23). Moved from
-//  SimPlaylistController.mm (BX1, docs/DEVLOG.md): the bodies are the controller's methods', in the same order, with
-//  the same marks. The controller owns this, the watcher and everything either holds, and sets what they hold once.
-//
-//  Uses the SDK (the playing item, the selection holder), so it has no unit tests; the session's side of these
-//  interfaces is tested with fakes in core/simplaylist/tests/PlaylistViewportSessionTests.cpp, and what the holder is told when
-//  (core/simplaylist/SelectionHolderPolicy.h) over a fake holder in Tests/SelectionHolderPolicyTests.cpp.
+//  The Mac's part of what the panel does around an open or an edit of its PlaylistViewportSession: the clip view, the rows
+//  and the panel's other parts, as core/simplaylist/PanelSide.h calls them in its order, with the panel's selection holder
+//  (fb2k/PanelSelection.h). And the scroll view's live scroll with whether its knob is held (SimPlaylistKnobWatcher). The
+//  controller owns this, the watcher and everything either holds, and sets what they hold once.
 //
 
 #pragma once
 
 #import <Cocoa/Cocoa.h>
 #include "../fb2k_sdk.h"
+#include "simplaylist/PanelSide.h"
 #include "simplaylist/PlaylistViewportSession.h"
-#include "simplaylist/SelectionHolderPolicy.h"
+#include "simplaylist/fb2k/PanelSelection.h"
 #include "../Core/CoreNames.h"
 
 #include <memory>
@@ -66,20 +62,19 @@ JL_COMPONENT_END
 // The controller's side of its PlaylistViewportSession. The controller holds this and the session, and hands this what
 // it reads: itself, its view, rows, commands, settings, host, selection holder and knob watcher. They are the
 // controller's, set once and never retained here; nothing calls this once the controller's -dealloc has run.
-class SimPlaylistPanelSide final : public simplaylist::ViewportProbe,
-                                   public simplaylist::LayoutSink,
-                                   public simplaylist::PanelHooks,
-                                   public simplaylist::SelectionHolderPort {
+class JL_HIDDEN SimPlaylistPanelSide final : public simplaylist::ViewportProbe, private simplaylist::PanelSidePort {
 public:
+    // The session's rows and hooks.
+    simplaylist::PanelSide side;
+
     // From -initWithParameters:, once the session, the host, the commands and the knob watcher exist. controller: the
-    // panel, by which the callbacks know what a bound panel shows (showing).
+    // panel, by which the callbacks know what a bound panel shows.
     void bind(SimPlaylistController *controller, simplaylist::PlaylistViewportSession *session,
               simplaylist::SdkPlaylistHost *host, PlaylistCommands *commands, SimPlaylistKnobWatcher *knobWatcher,
-              const simplaylist::SimPlaylistSettings *settings, ui_selection_holder::ptr *selectionHolder);
+              const simplaylist::SimPlaylistSettings *settings);
     // From -loadView, once the view and the rows exist. Nil before, as the controller's properties were.
     void attach(SimPlaylistView *view, SimPlaylistRowProvider *rows);
-    // First in the controller's -dealloc: what was queued for a later turn finds this gone from then on, as it found the
-    // controller gone when it held that weakly.
+    // First in the controller's -dealloc: what was queued for a later turn doesn't come any more.
     void detach();
 
     // ViewportProbe: the clip-view bodies are the view's (SimPlaylistView.h, the viewport by playlist index).
@@ -94,75 +89,51 @@ public:
     bool isKnobHeld() override;
     std::optional<double> offsetOf(size_t index) override;
 
-    // LayoutSink
-    void push(const simplaylist::GroupLayout &raw, size_t estimatedK, bool groupsChanged) override;
-    void pushDurations(const simplaylist::GroupLayout &raw) override;
-    void reload() override;
-    void redraw() override;
-    size_t groupCount() override;
-
-    // PanelHooks
-    simplaylist::GroupSpec groupSpec() override;
-    void openWillBegin() override;
-    void openBegan(const std::optional<simplaylist::PlaylistRef> &active) override;
-    void leftPlaylist() override;
-    void rowsMayHaveMoved() override;
-    void showing(const std::optional<simplaylist::PlaylistRef> &ref, bool switching) override;
-    void landed() override;
-    void restoreEnded() override;
-    void scheduleSecondRun(const simplaylist::PlaylistRef &target) override;
-    void activeOpened(const std::optional<simplaylist::PlaylistRef> &left) override;
-    void editFinished() override;
-    void tracksChanged(const simplaylist::TrackList &tracks, const std::vector<simplaylist::IndexRange> &positions,
-                       bool byTrack) override;
-    void flushNoted() override;
-    void watchKnobRelease() override;
-
-    // SelectionHolderPort: the panel's selection holder, acquired at its first call, and acquired again for a take-back
-    // (trackPlaylistSelectionAnew: at first responder while a bound panel exists, and at first responder or a selection
-    // change after a let-go, whether or not one is left) and for a let-go when a bound panel sets its tracks
-    // (letGoOfTracking).
-    void trackPlaylistSelection() override;
-    void trackPlaylistSelectionAnew() override;
-    void setOwnSelection() override;
-    void letGoOfTracking() override;
-
-    // What the controller's handlers call too.
+    // The number the host has for the playlist on screen right now. -1 if there's none or it's gone.
     NSInteger currentPlaylistIndex();
-    void syncSelectionFromPlaylist();
-    void updatePlayingIndicator();
-    // The echo (W17, D225): the Browser row Now Playing is playing, in a panel showing the Browser
-    // (Integration/PlayRouterService.h's browserEchoAt); -1 everywhere else. With Browsing off nothing is read, and the
-    // view's echoIndex stays -1. Wherever updatePlayingIndicator() runs, and on a flush that names another playlist.
-    void updateEchoIndicator();
-    // What the selection holder is told at this moment (core/simplaylist/SelectionHolderPolicy.h, D209, K10), from what this panel
-    // and the bound panels read now.
-    void followSelection(simplaylist::SelectionMoment moment);
+    // What the selection holder is told at this moment, from what this panel and the bound panels read now.
+    void followSelection(simplaylist::SelectionMoment moment) override;
 
 private:
-    bool viewIsFirstResponder() const;
-    simplaylist::SelectionScene selectionScene() const;
+    void setLayout(const simplaylist::DisplayLayout &layout) override;
+    size_t groupCount() override;
+    simplaylist::IndexRange detectedGroups() override;
+    void setDurations(const std::optional<simplaylist::SharedList<double>> &seconds) override;
+    void reload() override;
+    void redraw() override;
+    void setSelection(const jl::IndexSet &selection) override;
+    void setFocus(int64_t track) override;
+    void setPlaying(int64_t track) override;
+    void setEcho(int64_t track) override;
+    void tracksMayHaveChanged() override;
+    void closeTagEdit() override;
+    void setPlaylist(const std::optional<simplaylist::PlaylistRef> &ref) override;
+    void rowsGroupsChanged() override;
+    void rowsReplaced() override;
+    void rowsMayHaveMoved() override;
+    void rowsEdited() override;
+    void rowsLeft() override;
+    void rowsAtPlace() override;
+    void rowsTagged(const simplaylist::TrackList &tracks, const std::vector<simplaylist::IndexRange> &positions,
+                    bool byTrack) override;
+    void adoptStyle(const std::optional<simplaylist::PlaylistRef> &ref) override;
+    void headerSortShows(const std::optional<simplaylist::PlaylistRef> &ref) override;
+    void linksShow(const std::optional<simplaylist::PlaylistRef> &ref) override;
+    void findShows() override;
+    void boundShows(const std::optional<simplaylist::PlaylistRef> &ref) override;
+    void openWillBegin() override;
+    void openBegan(const std::optional<simplaylist::PlaylistRef> &ref) override;
+    void landed() override;
+    void flushNoted() override;
+    void watchKnobRelease() override;
+    std::optional<size_t> playing(const simplaylist::PlaylistRef &ref) override;
+    std::optional<size_t> echo(const simplaylist::PlaylistRef &ref) override;
 
     __unsafe_unretained SimPlaylistController *m_controller = nil;
     simplaylist::PlaylistViewportSession *m_session = nullptr;
     simplaylist::SdkPlaylistHost *m_host = nullptr;
-    __unsafe_unretained PlaylistCommands *m_commands = nil;
     __unsafe_unretained SimPlaylistKnobWatcher *m_knobWatcher = nil;
-    const simplaylist::SimPlaylistSettings *m_settings = nullptr;
-    ui_selection_holder::ptr *m_selectionHolder = nullptr;
     __unsafe_unretained SimPlaylistView *m_view = nil;
     __unsafe_unretained SimPlaylistRowProvider *m_rows = nil;
-    // What a block queued for a later turn checks before it reaches this: reset by detach().
-    std::shared_ptr<char> m_alive = std::make_shared<char>(0);
-    // This panel shows a playlist by jl_bind (its session has a target): set by bind(), which then counts it among the
-    // bound panels every panel's selectionScene() reads, until detach(). Otherwise bind() counts it among the panels on
-    // the active playlist, which a bound panel's set tells (setOwnSelection).
-    bool m_bound = false;
-    // The holder in *m_selectionHolder was told to track: set by trackPlaylistSelection() and trackPlaylistSelectionAnew(),
-    // cleared by letGoOfTracking(), which does nothing without it.
-    bool m_tracks = false;
-    // letGoOfTracking() gave up a tracking holder and nothing has told the new one to track yet: set there, cleared by
-    // trackPlaylistSelection() and trackPlaylistSelectionAnew(). selectionScene() passes it on with or without a bound
-    // panel (BC-F). Never set in a panel that has never seen a bound panel's set, so classic never reads it as set.
-    bool m_letGo = false;
+    std::optional<simplaylist::PanelSelection> m_selection;
 };

@@ -75,7 +75,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)undoWithHeaderSortMark;
 
 // What clears the mark: a flush's changes, from the panel's apply path; the playlist the panel now shows, from its open
-// (SimPlaylistPanelSide::showing); an open the session made for a host event or a rebind (its openIfDifferent returned
+// (PanelSide::showing); an open the session made for a host event or a rebind (its openIfDifferent returned
 // true: the switch and set-change handlers, a role target's change); a change of the panel's columns.
 - (void)headerSortNoteChanges:(const simplaylist::PlaylistChanges &)changes;
 - (void)headerSortNoteShowing:(const std::optional<simplaylist::PlaylistRef> &)ref;

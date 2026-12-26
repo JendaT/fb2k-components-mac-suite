@@ -89,9 +89,6 @@
     // isn't the host (-applyViewSettings). A subview of the controller's permanent root view — see
     // -updateGlassEffectView: for why the root is never replaced.
     NSVisualEffectView *_glassEffectView;
-    // Selection holder — drives Selection Properties (sections=metadata) panel. Acquired and told to track, or a bound
-    // panel's own tracks, by the panel side's followSelection (core/simplaylist/SelectionHolderPolicy.h).
-    ui_selection_holder::ptr _selectionHolder;
     // Per panel: there can be several at once, and one's rebuild mustn't cancel another's
     // detection. What it's running doesn't keep this controller alive.
     simplaylist::GroupDetectionService _detector;
@@ -138,7 +135,7 @@
         _columnsController = [[SimPlaylistColumnsController alloc] initWithHost:self forceFill:_hostParams.shell];
         _host = std::make_shared<simplaylist::SdkPlaylistHost>();
         _session = std::make_unique<simplaylist::PlaylistViewportSession>(*_host, _anchorStore, _layoutStore, _detector,
-                                                                          _panel, _panel, _panel);
+                                                                          _panel, _panel.side, _panel.side);
         [self bindTarget];
         _knobWatcher = [[SimPlaylistKnobWatcher alloc] initWithSession:_session.get()];
         __weak SimPlaylistController *weakSelf = self;
@@ -163,7 +160,7 @@
                 console::info(line.UTF8String);
             }];
         // Nothing calls the panel side before this: the session's constructor only keeps it.
-        _panel.bind(self, _session.get(), _host.get(), _commands, _knobWatcher, &_settings, &_selectionHolder);
+        _panel.bind(self, _session.get(), _host.get(), _commands, _knobWatcher, &_settings);
         _contextMenu = [[SimPlaylistContextMenu alloc] initWithHost:self commands:_commands];
         _styleMenu = [[SimPlaylistStyleMenu alloc] initWithHost:self];
     }
@@ -173,7 +170,7 @@
 // jl_bind's playlist (D205): a guid bind gets a GuidTarget, so the panel shows that playlist whichever is active, and an
 // empty list once it's gone. A role bind gets a RoleTarget (W14): the play router's playlist for the role with Browsing
 // on, none with it off, so the panel shows an empty list under "Browsing is off" (D226) and nothing is read. Either way
-// the panel is bound: it registers as one with the callbacks (SimPlaylistPanelSide::showing). One that doesn't parse
+// the panel is bound: it registers as one with the callbacks (PanelSide::showing). One that doesn't parse
 // (Unknown) shows the active playlist, as before, and says so once, here. Before the first open.
 - (void)bindTarget {
     // The host is stateless and the controller's for its lifetime; the target goes with the controller.
@@ -651,7 +648,7 @@
     // stored option itself, from the same SettingsChanged, panel or none (AlbumArtCache.h).
 
     if (previous.showGroupDuration != _settings.showGroupDuration) {
-        _panel.pushDurations(_session->raw());
+        _panel.side.pushDurations(_session->raw());
     }
 
     // The queue style is in the strings. The view has already asked for its redraw.
@@ -846,7 +843,7 @@
 }
 
 // After a flush, with Browsing on (W17, D225): a panel whose flush names a playlist other than its own, Now Playing when it
-// shows the Browser, reads its echo again (SimPlaylistPanelSide::updateEchoIndicator, which reads nothing more while
+// shows the Browser, reads its echo again (PanelSide::readEcho, which reads nothing more while
 // nothing plays). Its own playlist's edits reach it through the session's refresh. With Browsing off nothing is read but
 // the cached mode.
 - (void)refreshEchoForChanges:(const simplaylist::PlaylistChanges &)changes {
@@ -854,7 +851,7 @@
     const std::optional<simplaylist::PlaylistRef> &current = _session->current();
     for (const simplaylist::PlaylistDelta &delta : changes.deltas) {
         if (!current || delta.ref != *current) {
-            _panel.updateEchoIndicator();
+            _panel.side.readEcho();
             return;
         }
     }
@@ -871,7 +868,7 @@
     // appearing to do nothing while stale albums stayed highlighted). The
     // sync is a cheap batch mask read; self-initiated changes are visual
     // no-ops because pm already holds exactly what the view shows.
-    _panel.syncSelectionFromPlaylist();
+    _panel.side.readSelection();
     [_playlistView setNeedsDisplay:YES];
     // A bound panel whose view is first responder sets its tracks again (D209); tracking follows the active playlist, and
     // a panel on it that let go of tracking at a bound panel's set takes it back (BC-F).
@@ -918,9 +915,9 @@
     // Clear cached column values so %isplaying%-based columns (e.g. ">" in the Playing
     // column) are re-evaluated for the new track rather than showing stale results.
     [_playlistView clearFormattedValuesCache];
-    _panel.updatePlayingIndicator();
+    _panel.side.readPlaying();
     // The echo and Now Playing's band follow the new track (W17); with Browsing off neither reads anything.
-    _panel.updateEchoIndicator();
+    _panel.side.readEcho();
     [self refreshBandForPlayback];
     // Tracking taken back, as another component's set may have ended it; not by a bound panel, nor while a bound panel's
     // view is first responder, which sets its own tracks again then (K10).
@@ -945,7 +942,7 @@
 // welcome look previewing on the Browser ends there once Browsing on takes it to the search view's style (I2). In mode 0
 // nothing reads an owner key, so a classic panel finds the same pin and does nothing more.
 - (void)handleBrowsingChangedEcho:(NSNotification *)notification {
-    _panel.updateEchoIndicator();
+    _panel.side.readEcho();
     simplaylist::runGuarded("Browsing change", ^{
         [self linksNoteBrowsing];  // K6: off with it, on again in every panel with a playlist
         simplaylist::refreshPlaylistKinds();

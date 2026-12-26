@@ -35,8 +35,8 @@ rows cost about 2 ms on main per push at 50k).
 ### Detection State (PlaylistViewportSession)
 Since S22 the panel's list is `PlaylistViewportSession` (`src/Core`), one per controller, which works through what the
 controller gives it: `SdkPlaylistHost`, `GroupDetectionService` (behind `LayoutDetector`), `ConfigAnchorStore`, `CacheLayoutStore`
-(`LayoutCache.h`), and the controller's `SimPlaylistPanelSide` (`UI/SimPlaylistPanelSide.h`) for the clip view, the rows and the
-work the panel does around an open or an edit (`ViewportProbe`, `LayoutSink`, `PanelHooks`).
+(`LayoutCache.h`), and the controller's `SimPlaylistPanelSide` (`UI/SimPlaylistPanelSide.h`) for the clip view (`ViewportProbe`), with
+`core/simplaylist/PanelSide.h` for the rows and the work the panel does around an open or an edit (`LayoutSink`, `PanelHooks`).
 - `m_raw` - The groups as detection produced them, the model of record
 - `m_estimatedK` - Tracks to an estimated group while a window's up, 0 otherwise, a window that read the whole list included
 - `m_rawDirty` - What `m_raw` still has to read, when an edit shifted it or a refresh kept it for validation: never cached while set
@@ -300,7 +300,7 @@ a real group checks `isGroupDetected:`:
 | Art plan (`prepareArtForDraw`, `-prepareArtForGroupRange:`) | Only the detected part of what's in reach. See `docs/ART_LOADING.md` |
 | Click on a header or the art column (`mouseDown:`) | Not a group click. The normal click takes a track and ignores any other row |
 | Group decorations (`prepareDecorationsForRowRange:`) | Not asked for. A badge is only asked for by a header's draw, so that goes too |
-| Durations (`SimPlaylistPanelSide::pushDurations`) | `displayGroupDurations` puts the layout's at the view's numbers, 0 for an estimated one, which shows no time |
+| Durations (`PanelSide::pushDurations`) | `displayGroupDurations` puts the layout's at the view's numbers, 0 for an estimated one, which shows no time |
 | Group column fill, style 1 (`fillGroupColumnBackgroundInRect:`) | Unchanged: it's only background |
 | Probe (`probeGroupCount`, `probeEachArtRectInView:`, `draw_estimated_in_view`) | Counts and art rects are detected groups only. A draw with an estimated group in view isn't a grouped paint |
 
