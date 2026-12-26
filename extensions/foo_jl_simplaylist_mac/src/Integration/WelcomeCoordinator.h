@@ -57,7 +57,6 @@
 
 #import <Cocoa/Cocoa.h>
 
-@class SimPlaylistView;
 #if SIMPLAYLIST_PROBE
 @class SimPlaylistWelcomeSheet;
 #endif
@@ -65,7 +64,7 @@
 namespace simplaylist {
 
 // From PanelSide::landed(), last: a panel's open has landed. Main.
-void welcomeNoteLanded(SimPlaylistView *view);
+void welcomeNoteLanded(NSView *view);
 
 // From Preferences' "Welcome Sheet..." button (Z7, p8-design 4.6): the sheet on parent, the Preferences
 // window, preselected from the values as they are now; done runs once it has ended, after its writes, so the page reloads

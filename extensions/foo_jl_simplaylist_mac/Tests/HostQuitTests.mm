@@ -11,7 +11,7 @@
 //  runner counts this suite as one program.
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
-// TEST_DEPS: src/Integration/BackgroundLayoutBuilder.mm src/Integration/GroupDetectionService.mm src/Integration/HostServices.mm src/Integration/LayoutCache.mm src/Integration/SdkPlaylistHost.mm
+// TEST_DEPS: src/Integration/BackgroundLayoutBuilder.mm src/Integration/GroupDetectionService.mm src/Integration/HostServices.mm src/Integration/LayoutCache.mm src/Integration/SdkPlaylistHost.mm ../../core/simplaylist/fb2k/OpenPanels.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/BackgroundBuildHost.cpp ../../core/simplaylist/fb2k/LayoutDetection.cpp ../../core/simplaylist/fb2k/ProfileLayouts.cpp ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp ../../core/simplaylist/fb2k/TrackImport.cpp
 // TEST_FRAMEWORKS: AppKit
 
@@ -130,6 +130,10 @@ bool SimPlaylistCallbackManager::isWatched(const PlaylistRef &) const { return f
 @end
 #pragma clang diagnostic pop
 
+OpenPanels &simplaylist::openPanels() {
+    static auto *const none = new OpenPanels([] { return std::optional<PlaylistRef>(); });
+    return *none;
+}
 NSArray<SimPlaylistController *> *SimPlaylistCallbackManager_controllers() {
     static NSArray *panels = @[[SimPlaylistController alloc]];
     return panels;

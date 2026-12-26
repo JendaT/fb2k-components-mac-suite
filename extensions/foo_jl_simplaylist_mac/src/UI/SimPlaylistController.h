@@ -8,6 +8,7 @@
 #pragma once
 
 #import <Cocoa/Cocoa.h>
+#import "SimPlaylistPanels.h"
 #include "simplaylist/GroupLayout.h"
 #include "simplaylist/PlaylistHost.h"
 #include "../Core/CoreNames.h"
@@ -21,7 +22,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @class SimPlaylistView;
 
-@interface SimPlaylistController : NSViewController
+@interface SimPlaylistController : NSViewController <SimPlaylistPanel>
 
 // params: the layout parameters the host wrapped for instantiate, or nil. Anything that isn't a dictionary gives the
 // defaults; inside a dictionary, any key or value that isn't a string is skipped (core/simplaylist/PanelHostParams.h). -init is

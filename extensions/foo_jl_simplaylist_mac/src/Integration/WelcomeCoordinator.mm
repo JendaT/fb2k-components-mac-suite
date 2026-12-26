@@ -32,7 +32,7 @@ using namespace simplaylist;
 
 #if SIMPLAYLIST_PROBE
 // The panel's host for the welcome_shown note: shell when its layout line says jl_host=shell.
-const char *hostOf(SimPlaylistView *view) {
+const char *hostOf(NSView *view) {
     for (SimPlaylistController *controller in SimPlaylistCallbackManager_probeControllers()) {
         if (controller.playlistView != view) continue;
         return [[controller probeHostParams] containsString:@"shell=1"] ? "shell" : "classic";
@@ -46,7 +46,7 @@ public:
     // Set once, right after the flow is made with this.
     WelcomeFlow *flow = nullptr;
 
-    void remember(SimPlaylistView *view) {
+    void remember(NSView *view) {
         if (!remembered(view)) m_panels.push_back(view);
     }
     SimPlaylistWelcomeSheet *sheet() const { return m_sheet; }
@@ -81,9 +81,9 @@ public:
 
     std::vector<WelcomePanel> panels() override {
         std::vector<WelcomePanel> panels;
-        std::vector<__weak SimPlaylistView *> alive;
+        std::vector<__weak NSView *> alive;
         m_checked.clear();
-        for (SimPlaylistView *view : m_panels) {
+        for (NSView *view : m_panels) {
             if (!view) continue;
             alive.push_back(view);
             m_checked.push_back(view);
@@ -102,7 +102,7 @@ public:
     }
     bool appModal() override { return NSApp.modalWindow != nil; }
     void beginOnPanel(size_t panel, const WelcomeValues &preselected) override {
-        SimPlaylistView *view = m_checked.at(panel);
+        NSView *view = m_checked.at(panel);
         begin(view.window, preselected);
     }
     void sheetGone() override {
@@ -128,10 +128,16 @@ public:
         for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
             guarded("The welcome sheet's preview", [&] { [controller welcomePreviewShow:look]; });
         }
+        for (const auto &panel : openPanels().alive()) {
+            guarded("The welcome sheet's preview", [&] { panel->previewLook(look); });
+        }
     }
     void endPreviews(bool keep) override {
         for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
             guarded("Ending the welcome sheet's preview", [&] { [controller welcomePreviewEndKeeping:keep]; });
+        }
+        for (const auto &panel : openPanels().alive()) {
+            guarded("Ending the welcome sheet's preview", [&] { panel->endLook(keep); });
         }
     }
 
@@ -156,7 +162,7 @@ public:
 #if SIMPLAYLIST_PROBE
     void note(const char *tag, const std::string &line) override { spl_probe::noteWelcome(tag, line); }
     std::string panelNote(size_t panel) override {
-        SimPlaylistView *view = m_checked.at(panel);
+        NSView *view = m_checked.at(panel);
         return std::string("host=") + hostOf(view);
     }
     // Z6's negative control (p8-design L5), only with the plan's welcome_fault: Skip writes display_size too, a size other
@@ -174,14 +180,14 @@ private:
     bool isUp(SimPlaylistWelcomeSheet *sheet) const { return sheet && sheet == m_sheet; }
     bool remembered(id view) const {
         if (!view) return false;
-        for (SimPlaylistView *known : m_panels) {
+        for (NSView *known : m_panels) {
             if (known == view) return true;
         }
         return false;
     }
     bool windowRemembered(NSWindow *window) const {
         if (!window) return false;
-        for (SimPlaylistView *view : m_panels) {
+        for (NSView *view : m_panels) {
             if (view && view.window == window) return true;
         }
         return false;
@@ -199,8 +205,8 @@ private:
                                                                              }]];
     }
 
-    std::vector<__weak SimPlaylistView *> m_panels;  // in the order they first landed
-    std::vector<__weak SimPlaylistView *> m_checked; // those panels() last told of
+    std::vector<__weak NSView *> m_panels;  // in the order they first landed
+    std::vector<__weak NSView *> m_checked; // those panels() last told of
     // Entering or leaving full screen, each window with when its will-notification came.
     NSMapTable<NSWindow *, NSNumber *> *m_inTransition = [NSMapTable weakToStrongObjectsMapTable];
     NSMutableArray<id> *m_observers = [NSMutableArray array];
@@ -268,7 +274,7 @@ Welcome &welcome() {
 
 namespace simplaylist {
 
-void welcomeNoteLanded(SimPlaylistView *view) {
+void welcomeNoteLanded(NSView *view) {
     if (!view || welcome().flow.finished()) return;
     runGuarded("The welcome sheet", ^{
         if (welcome().flow.landed()) welcome().windows.remember(view);

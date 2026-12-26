@@ -587,7 +587,7 @@ void PanelWindow::landed() {
 void PanelWindow::beep() { NSBeep(); }
 
 bool PanelWindow::toSearch(SearchMove move) {
-    if (around.embeddedSearch) return around.embeddedSearch(move);
+    if (const std::optional<bool> taken = around.embeddedSearch ? around.embeddedSearch(move) : std::nullopt) return *taken;
     if (move == SearchMove::Field) return false;
     if (move == SearchMove::Back) {
         if (!backOwner(m_root.window)) return false;

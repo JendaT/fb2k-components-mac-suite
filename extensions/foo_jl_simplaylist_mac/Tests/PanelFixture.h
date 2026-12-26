@@ -204,6 +204,8 @@ inline std::function<std::optional<jl::simplaylist::search::TrackSource>()> g_so
 inline int g_backs = 0;
 }
 
+namespace panel_fixture { inline StatusFlow *g_status = nullptr; }   // a suite's own
+StatusFlow *simplaylist::statusFlow() { return panel_fixture::g_status; }
 bool simplaylistStatusWantsFirstDraw() { return false; }
 void simplaylistStatusPanelDrew(SimPlaylistController *) {}
 void simplaylistStatusQueuePanelsChanged() {}
@@ -216,11 +218,12 @@ void SimPlaylistShowPreferencesPage(void) { panel_fixture::note("preferences pag
 void SimPlaylistShowBehaviorPage(void) { panel_fixture::note("behavior page"); }
 
 namespace simplaylist {
-void welcomeNoteLanded(SimPlaylistView *) {}
+void welcomeNoteLanded(NSView *) {}
 void stopWelcome() { panel_fixture::note("welcome: stop"); }
 void installSearchPageShortcut() {}
 void stopSearchPageShortcut() {}
 void runBackToResults(NSWindow *) { panel_fixture::g_backs++; }
+BackgroundBuilder *backgroundBuilder() { return nullptr; }
 void backgroundBuilderNoteOpen(const std::optional<PlaylistRef> &) {}
 void backgroundBuilderNoteActivity() {}
 void backgroundBuilderNoteEdited(const PlaylistRef &) {}
@@ -233,6 +236,7 @@ void startLibrarySelectionSort() {}
 void stopLibrarySelectionSort() {}
 void sortLibrarySelection() {}
 namespace search {
+SearchHost *searchHost() { return nullptr; }
 void stopSearchForQuit() { panel_fixture::note("search: stop"); }
 std::optional<TrackSource> sourceOfTrack(const std::string &, uint32_t, const std::vector<SourceRelations::Relation> &) {
     return panel_fixture::g_sourceOfTrack ? panel_fixture::g_sourceOfTrack() : std::nullopt;

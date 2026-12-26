@@ -35,31 +35,37 @@ namespace {
 
 // --- The panels ---
 
+// Those that core's controller runs, which are told first, and the others.
 class Panels final : public StatusPanels {
 public:
     // With the active playlist read once (section 3, "Facts").
     std::vector<status::PanelFacts> facts() override {
         const std::optional<simplaylist::PlaylistRef> active = simplaylist::SdkPlaylistHost().activePlaylist();
-        std::vector<status::PanelFacts> facts;
+        std::vector<status::PanelFacts> facts = m_open.facts();
         for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
             facts.push_back([controller statusFactsWithActive:active]);
         }
         return facts;
     }
     bool anyDrawn() override {
+        if (m_open.anyDrawn()) return true;
         for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
             if (controller.statusDrawOrder != status::kNoPanel) return true;
         }
         return false;
     }
-    bool has(status::PanelId panel) override { return withId(panel) != nil; }
+    bool has(status::PanelId panel) override { return m_open.has(panel) || withId(panel) != nil; }
     status::PanelId pillPanel() override {
         SimPlaylistController *panel = m_pillPanel;
-        return panel ? panel.statusDrawOrder : status::kNoPanel;
+        return panel ? panel.statusDrawOrder : m_open.pillPanel();
     }
 
-    void closePopover() override { [m_pill closePopover]; }
+    void closePopover() override {
+        m_open.closePopover();
+        [m_pill closePopover];
+    }
     void hidePill() override {
+        m_open.hidePill();
         if (SimPlaylistController *panel = m_pillPanel) {
             [panel statusHidePill];
         } else {
@@ -67,6 +73,7 @@ public:
         }
     }
     void showLine(status::PanelId panel, const status::Line &line, bool stale) override {
+        m_open.showLine(panel, line, stale);
         [withId(panel) statusShowLine:line stale:stale];
     }
     bool setPillPanel(status::PanelId panel, bool shownNow) override {
@@ -76,9 +83,13 @@ public:
         }
         m_pillPanel = target;
         m_pill = [target statusPillView];
-        return m_pill != nil;
+        const bool open = m_open.setPillPanel(target ? status::kNoPanel : panel, shownNow);
+        return open || m_pill != nil;
     }
-    void setItems(const std::vector<status::Item> &items) override { [m_pill setPopoverItems:items]; }
+    void setItems(const std::vector<status::Item> &items) override {
+        m_open.setItems(items);
+        [m_pill setPopoverItems:items];
+    }
 
     void found(size_t providers) override {
         SPL_MARK(status_enum, (int32_t)providers);
@@ -102,7 +113,7 @@ public:
     void stop() override {
         if (m_revealObserver) [[NSNotificationCenter defaultCenter] removeObserver:m_revealObserver];
         m_revealObserver = nil;
-        [m_pill closePopover];
+        closePopover();
     }
 
 private:
@@ -117,6 +128,7 @@ private:
         return nil;
     }
 
+    OpenPanels &m_open = simplaylist::openPanels();
     // Weak (C3), so a panel let go of goes, its dealloc's hook with it.
     __weak SimPlaylistController *m_pillPanel = nil;
     __weak SimPlaylistStatusPill *m_pill = nil;
@@ -144,6 +156,8 @@ bool registered(SimPlaylistController *controller) {
 }
 
 }  // namespace
+
+StatusFlow *simplaylist::statusFlow() { return &host().flow; }
 
 bool simplaylistStatusWantsFirstDraw() { return host().flow.wantsFirstDraw(); }
 

@@ -5,6 +5,7 @@
 
 #import "SimPlaylistPanelList.h"
 #import "../Core/ArtPlatform.h"
+#import "../Core/SimPlaylistNotifications.h"
 #import "AlbumArtPlaceholder.h"
 #import "SimPlaylistDragItem.h"
 #import "SimPlaylistDropPayload.h"
@@ -182,6 +183,7 @@ PanelPointer pointerOf(NSEvent *event, NSView *view, jl::Point at) {
 - (void)viewDidUnhide {
     [super viewDidUnhide];
     [self sceneChanged];
+    [self revealed];
 }
 
 - (void)viewWillMoveToWindow:(NSWindow *)newWindow {
@@ -201,6 +203,13 @@ PanelPointer pointerOf(NSEvent *event, NSView *view, jl::Point at) {
 - (void)viewDidMoveToWindow {
     [super viewDidMoveToWindow];
     [self sceneChanged];
+    [self revealed];
+}
+
+// The welcome sheet may be waiting for a panel that can be seen.
+- (void)revealed {
+    if (!self.window || self.isHiddenOrHasHiddenAncestor) return;
+    [NSNotificationCenter.defaultCenter postNotificationName:SimPlaylistViewRevealedNotification object:self];
 }
 
 - (void)dealloc {

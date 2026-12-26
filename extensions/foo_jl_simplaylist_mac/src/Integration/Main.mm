@@ -12,7 +12,7 @@
 #include "../Core/OpenPathTimers.h"
 
 #import "../UI/SimPlaylistView.h"
-#import "../UI/SimPlaylistController.h"
+#import "../UI/SimPlaylistPanels.h"
 #import "PlaylistCallbacks.h"
 #include "simplaylist/fb2k/FileInfoReader.h"
 #include "fb2k/SdkServices.h"
@@ -60,7 +60,7 @@ namespace {
                     }
                 }
 
-                SimPlaylistController* controller = [[SimPlaylistController alloc] initWithParameters:params];
+                NSViewController* controller = SimPlaylistMakePanel(params);
                 return fb2k::wrapNSObject(controller);
             }
         }

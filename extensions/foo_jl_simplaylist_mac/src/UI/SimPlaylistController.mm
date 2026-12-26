@@ -1173,6 +1173,10 @@
     return [self showsBrowserPlaylist];
 }
 
+- (BOOL)isBrowserPanel {
+    return _hostParams.bind == simplaylist::PanelBindKind::Browser;
+}
+
 - (BOOL)showsBrowserPlaylist {
     __block BOOL browser = NO;
     simplaylist::runGuarded("Browser panel", ^{

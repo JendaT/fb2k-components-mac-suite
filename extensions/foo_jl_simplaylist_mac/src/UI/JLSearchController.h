@@ -34,7 +34,6 @@ NS_ASSUME_NONNULL_BEGIN
 @class JLSearchBar;
 @class JLSearchResultsView;
 @class JLSearchStripView;
-@class SimPlaylistController;
 
 #if SIMPLAYLIST_PROBE
 // U3-2 P3: the results as they are on screen: each line of the layout, its row's id ("" for none; never logged) and its
@@ -64,7 +63,7 @@ struct JLSearchProbeRows {
 @property (nonatomic, readonly) JLSearchBar *searchBar;
 @property (nonatomic, readonly) JLSearchStripView *strip;
 // The embedded Browser panel; nil for jl_browser=none.
-@property (nonatomic, readonly, nullable) SimPlaylistController *browserController;
+@property (nonatomic, readonly, nullable) SimPlaylistPanelViewController *browserController;
 // The result sections (U3-1), and whether they show now (covering the embedded Browser, when there is one).
 @property (nonatomic, readonly) JLSearchResultsView *resultsView;
 @property (nonatomic, readonly) BOOL resultsCover;

@@ -53,25 +53,6 @@ NS_ASSUME_NONNULL_BEGIN
 // "Now Playing" once it doesn't (D224). Nothing for any other panel.
 - (void)refreshBandForPlayback;
 
-// A Browser panel the user can see (unified-search design S21, 2.4): bound to role:browser, the embedded Browser of a
-// jl_search included, its view in a visible window, neither it nor an ancestor hidden (a hidden shell page's isn't) and
-// some of it not clipped away (a pane collapsed to no size doesn't count). Main thread.
-- (BOOL)isVisibleBrowserPanel;
-// The same of its place on screen alone, whatever the panel shows.
-- (BOOL)isOnScreen;
-
 @end
-
-// Whether any panel in the process is one (S21): Show in Browser is offered, and Option+Return shows, only then. A
-// jl_search with jl_browser=none has no panel of its own, so it doesn't count. Main thread.
-BOOL SimPlaylistVisibleBrowserPanelExists(void);
-
-// The same, or any other panel on screen that shows the Browser playlist now, one that follows the active playlist among
-// them: where a navigation clicked in such a panel can land (S50). Main thread.
-BOOL SimPlaylistBrowserOnScreen(void);
-
-// Whether a view is in a panel that shows the Browser playlist, its header, band and scrollers included: where a click, a
-// key or the focus is the user acting in the Browser (S43, K2). Main thread.
-BOOL SimPlaylistViewIsInBrowserPanel(NSView *_Nullable view);
 
 NS_ASSUME_NONNULL_END

@@ -7,7 +7,7 @@
 //  case runs in a process of its own.
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
-// TEST_DEPS: src/Core/SimPlaylistNotifications.mm src/Integration/HostServices.mm src/Integration/WelcomeCoordinator.mm
+// TEST_DEPS: src/Core/SimPlaylistNotifications.mm src/Integration/HostServices.mm src/Integration/WelcomeCoordinator.mm ../../core/simplaylist/fb2k/OpenPanels.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/WelcomeTransaction.cpp
 // TEST_FRAMEWORKS: AppKit
 
@@ -135,6 +135,10 @@ size_t sheets() { return g_sheets.count; }
 @end
 #pragma clang diagnostic pop
 
+OpenPanels &simplaylist::openPanels() {
+    static auto *const none = new OpenPanels([] { return std::optional<PlaylistRef>(); });
+    return *none;
+}
 NSArray<SimPlaylistController *> *SimPlaylistCallbackManager_controllers() {
     static NSArray *panels = @[[SimPlaylistController alloc]];
     return panels;

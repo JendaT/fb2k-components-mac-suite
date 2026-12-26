@@ -20,6 +20,9 @@
 
 namespace simplaylist {
 
+// Never destroyed.
+JL_HIDDEN BackgroundBuilder *backgroundBuilder();
+
 // A panel opened a list or refreshed the one it has: activity. The first one starts the clock on the builder's delay.
 // A build of that playlist stops, as the panel's own detection saves it.
 void backgroundBuilderNoteOpen(const std::optional<PlaylistRef> &ref);

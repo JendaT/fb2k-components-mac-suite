@@ -322,6 +322,8 @@ size_t providerIndex(const SearchProvider *service) {
 
 }  // namespace
 
+SearchHost *searchHost() { return &host(); }
+
 std::shared_ptr<HostSession> openSearchSession(std::function<void()> changed) { return host().open(std::move(changed)); }
 
 std::optional<TrackSource> sourceOfTrack(const std::string &location, uint32_t subsong,

@@ -26,8 +26,8 @@ namespace simplaylist {
 // What the window's surroundings do for it. All but none may be empty.
 struct PanelAround {
     std::function<void()> landed;
-    // The search the panel is part of, asked before any other in its window; empty for a panel that is in none.
-    std::function<bool(jl::simplaylist::SearchMove)> embeddedSearch;
+    // The search the panel is part of, asked before any other in its window. None: it is in none.
+    std::function<std::optional<bool>(jl::simplaylist::SearchMove)> embeddedSearch;
     std::function<void()> backToResults;                           // the window's search, whose results the Browser shows
     std::function<void(SimPlaylistPanelMenu *, NSPoint)> showMenu;  // in place of opening it: a test's
 };

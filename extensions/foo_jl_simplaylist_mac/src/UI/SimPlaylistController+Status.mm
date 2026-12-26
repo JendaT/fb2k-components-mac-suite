@@ -13,15 +13,8 @@
 #include "../Core/CoreNames.h"
 #include "simplaylist/PlaylistViewportSession.h"
 #include "../Integration/SDKGuard.h"
+#import "../Integration/PlaylistCallbacks.h"
 #import "../Integration/StatusHost.h"
-
-namespace {
-
-// The last draw order given (statusDrawOrder): a global counter, as the registry of panels is unordered (D7). Main thread,
-// as the view's draws are.
-simplaylist::status::PanelId g_lastStatusDrawOrder = simplaylist::status::kNoPanel;
-
-}  // namespace
 
 @implementation SimPlaylistController (Status)
 
@@ -32,7 +25,7 @@ simplaylist::status::PanelId g_lastStatusDrawOrder = simplaylist::status::kNoPan
 // enumerates the providers, and for every panel once there are providers. With none, nothing more.
 - (void)playlistViewDidFirstDraw:(SimPlaylistView *)view {
     if (_statusDrawOrder != simplaylist::status::kNoPanel) return;
-    _statusDrawOrder = ++g_lastStatusDrawOrder;
+    _statusDrawOrder = simplaylist::openPanels().nextDrawOrder();
     if (!simplaylistStatusWantsFirstDraw()) return;
     __weak SimPlaylistController *weakSelf = self;
     simplaylist::dispatchAsyncGuarded(dispatch_get_main_queue(), "Status first draw", ^{

@@ -7,7 +7,7 @@
 //  goes, the popover, and the quit. The host is one a process, so each case runs in a process of its own.
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
-// TEST_DEPS: src/Core/SimPlaylistNotifications.mm src/Integration/HostServices.mm src/Integration/SdkPlaylistHost.mm src/Integration/StatusHost.mm
+// TEST_DEPS: src/Core/SimPlaylistNotifications.mm src/Integration/HostServices.mm src/Integration/SdkPlaylistHost.mm src/Integration/StatusHost.mm ../../core/simplaylist/fb2k/OpenPanels.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/SDKGuard.cpp ../../core/simplaylist/fb2k/SdkPlaylists.cpp ../../core/simplaylist/fb2k/StatusProvidersSdk.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp ../../core/simplaylist/fb2k/TrackImport.cpp
 // TEST_FRAMEWORKS: AppKit
 
@@ -166,6 +166,10 @@ NSMutableArray<SimPlaylistController *> *g_panels = [NSMutableArray array];
 - (SimPlaylistStatusPill *)statusPillView { return (id)self.pill; }
 @end
 
+OpenPanels &simplaylist::openPanels() {
+    static auto *const none = new OpenPanels([] { return std::optional<PlaylistRef>(); });
+    return *none;
+}
 NSArray<SimPlaylistController *> *SimPlaylistCallbackManager_controllers() { return [g_panels copy]; }
 SimPlaylistCallbackManager &SimPlaylistCallbackManager::instance() {
     static auto *manager = new SimPlaylistCallbackManager();

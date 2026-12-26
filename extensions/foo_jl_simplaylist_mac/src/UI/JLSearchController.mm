@@ -159,7 +159,7 @@ public:
     JLSearchBar *bar = nil;
     JLSearchStripView *strip = nil;
     JLSearchResultsView *results = nil;
-    SimPlaylistController *browser = nil;  // nil for jl_browser=none
+    SimPlaylistPanelViewController *browser = nil;  // nil for jl_browser=none
 
     // The results take the Browser's frame, or with jl_browser=none the same rest.
     void place() {
@@ -386,7 +386,7 @@ uint64_t g_probeRefreshNs = 0;
     return _view->strip;
 }
 
-- (SimPlaylistController *)browserController {
+- (SimPlaylistPanelViewController *)browserController {
     [self view];
     return _view->browser;
 }
@@ -418,7 +418,7 @@ uint64_t g_probeRefreshNs = 0;
     strip.showsBorder = simplaylist::showsStripBorder(_params);
     [root addSubview:strip];
 
-    SimPlaylistController *browser = nil;
+    SimPlaylistPanelViewController *browser = nil;
     if (_params.browser == simplaylist::SearchBrowser::Embedded) {
         NSMutableDictionary *embedded = [NSMutableDictionary dictionary];
         for (const auto &[key, value] : simplaylist::embeddedPanelParameters(_params)) {
@@ -426,7 +426,7 @@ uint64_t g_probeRefreshNs = 0;
         }
         // Its own instantiate mark: the probe counts the embedded Browser as a panel.
         SPL_MARK(instantiate);
-        browser = [[SimPlaylistController alloc] initWithParameters:embedded];
+        browser = SimPlaylistMakePanel(embedded);
         [self addChildViewController:browser];
         [root addSubview:browser.view];
     }

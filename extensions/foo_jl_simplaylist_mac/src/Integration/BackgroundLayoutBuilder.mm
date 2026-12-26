@@ -45,7 +45,7 @@ public:
     }
     double now() override { return buildClockSeconds(); }
     BackgroundBuilder::Panels panels() override {
-        BackgroundBuilder::Panels all;
+        BackgroundBuilder::Panels all = openPanels().forBuilder();
         for (SimPlaylistController *panel in SimPlaylistCallbackManager_controllers()) {
             all.specs.push_back([panel backgroundBuildSpec]);
             if (![panel isIdleForBackgroundBuild]) all.idle = false;
@@ -85,6 +85,8 @@ Process &process() {
 }
 
 }  // namespace
+
+BackgroundBuilder *backgroundBuilder() { return &process().builder; }
 
 void backgroundBuilderNoteOpen(const std::optional<PlaylistRef> &ref) { process().builder.noteOpen(ref); }
 

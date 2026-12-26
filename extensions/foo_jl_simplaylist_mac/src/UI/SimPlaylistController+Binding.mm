@@ -261,38 +261,4 @@ static const int64_t kBandNoteSeconds = 3;
     }
 }
 
-- (BOOL)isVisibleBrowserPanel {
-    return _hostParams.bind == simplaylist::PanelBindKind::Browser && [self isOnScreen];
-}
-
-- (BOOL)isOnScreen {
-    if (!self.isViewLoaded) return NO;
-    NSView *view = self.view;
-    // As SimPlaylistMenuSearch.h's searchFieldOwnerShowsIn: a pane collapsed to no size doesn't count.
-    return view.window != nil && view.window.isVisible && !view.isHiddenOrHasHiddenAncestor &&
-           simplaylist::viewHasVisibleArea(view);
-}
-
 @end
-
-BOOL SimPlaylistVisibleBrowserPanelExists(void) {
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
-        if ([controller isVisibleBrowserPanel]) return YES;
-    }
-    return NO;
-}
-
-BOOL SimPlaylistBrowserOnScreen(void) {
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
-        if ([controller isVisibleBrowserPanel] || ([controller isOnScreen] && [controller showsBrowserPlaylist])) return YES;
-    }
-    return NO;
-}
-
-BOOL SimPlaylistViewIsInBrowserPanel(NSView *view) {
-    if (!view) return NO;
-    for (SimPlaylistController *controller in SimPlaylistCallbackManager_controllers()) {
-        if (controller.isViewLoaded && [view isDescendantOf:controller.view]) return [controller showsBrowserPlaylist];
-    }
-    return NO;
-}

@@ -7,7 +7,7 @@
 //  and to leave the host the same.
 //
 // TEST_CFLAGS: -I@PROJECT@/Tests/FakeSdkHost
-// TEST_DEPS: src/UI/SimPlaylistController.mm src/UI/SimPlaylistController+Binding.mm src/UI/SimPlaylistController+Find.mm
+// TEST_DEPS: src/UI/SimPlaylistController.mm src/UI/SimPlaylistController+Binding.mm src/UI/SimPlaylistPanels.mm src/UI/SimPlaylistController+Find.mm
 // TEST_DEPS: src/UI/SimPlaylistController+HeaderSort.mm src/UI/SimPlaylistController+Links.mm src/UI/SimPlaylistController+Status.mm
 // TEST_DEPS: src/UI/SimPlaylistController+Styles.mm src/UI/SimPlaylistController+TagEdit.mm
 // TEST_DEPS: src/UI/SimPlaylistColumnsController.mm src/UI/SimPlaylistContextMenu.mm src/UI/SimPlaylistHostCommands.mm src/UI/SimPlaylistFindBar.mm
@@ -33,7 +33,7 @@
 // TEST_DEPS: ../../core/simplaylist/fb2k/TagWriter.cpp ../../core/simplaylist/fb2k/TitleFormatHelper.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/LocalCorpus.cpp ../../core/simplaylist/fb2k/TrackImport.cpp
 // TEST_DEPS: ../../shared/mac/MacCalendar.mm ../../shared/mac/MacPrompts.mm
-// TEST_DEPS: src/UI/SimPlaylistPanelList.mm src/UI/SimPlaylistPanelMenu.mm src/UI/SimPlaylistPanelWindow.mm
+// TEST_DEPS: src/UI/SimPlaylistPanelController.mm src/UI/SimPlaylistPanelList.mm src/UI/SimPlaylistPanelMenu.mm src/UI/SimPlaylistPanelWindow.mm
 // TEST_DEPS: ../../core/simplaylist/fb2k/PanelController.cpp ../../core/simplaylist/fb2k/PanelControllerBand.cpp ../../core/simplaylist/fb2k/PanelControllerFind.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/PanelControllerLinks.cpp ../../core/simplaylist/fb2k/PanelControllerList.cpp ../../core/simplaylist/fb2k/PanelControllerMenus.cpp
 // TEST_DEPS: ../../core/simplaylist/fb2k/PanelControllerStatus.cpp ../../core/simplaylist/fb2k/PanelControllerStyles.cpp ../../core/simplaylist/fb2k/PanelControllerTagEdit.cpp
@@ -42,10 +42,13 @@
 
 #import "PanelFixture.h"
 #include "../../../shared/mac/Bridge.h"
-#include "../src/Integration/PanelPartsService.h"
+#include "../src/Integration/HostServices.h"
+#include "../../../shared/mac/Services.h"
+#include "../src/Integration/PlayRouterService.h"
 #import "../src/UI/AlbumArtPlaceholder.h"
 #import "../src/UI/SimPlaylistController+Find.h"
 #import "../src/UI/SimPlaylistFindBar.h"
+#import "../src/UI/SimPlaylistPanelController.h"
 #import "../src/UI/SimPlaylistPanelMenu.h"
 #import "../src/UI/SimPlaylistPanelWindow.h"
 #import "../src/UI/SimPlaylistRoleBand.h"
@@ -58,52 +61,49 @@ using namespace panel_fixture;
 using jl::simplaylist::PanelInput;
 using jl::simplaylist::PanelPart;
 using jl::simplaylist::RowPaintPlan;
-using simplaylist::PanelWindow;
 
 #define CHECK_NEAR(got, want, tolerance, what) CHECK(std::abs((got) - (want)) <= (tolerance), what)
 
 namespace {
 
 struct NewPanel {
-    PanelWindow panel;
+    SimPlaylistPanelController *controller = nil;
     NSWindow *window = nil;
     std::shared_ptr<PanelInput> input;
-    int landed = 0;
     NSMenu *menu = nil;                    // the last one that would have opened
     std::function<void(NSMenu *)> whileMenu;
+    int landed = 0;
 
-    explicit NewPanel(const jl::HostParameters &words = {}, NSSize size = NSMakeSize(600, 400))
-        : panel(simplaylist::PanelAround{.landed = [this] { landed++; }}) {
-        panel.around.showMenu = [this](SimPlaylistPanelMenu *made, NSPoint at) {
+    explicit NewPanel(NSDictionary *words = nil, NSSize size = NSMakeSize(600, 400))
+        : controller([[SimPlaylistPanelController alloc] initWithParameters:words]), input(controller.input) {
+        [controller window].around.showMenu = [this](SimPlaylistPanelMenu *made, NSPoint at) {
             menu = made.menu;
             g_onMenu = whileMenu;
             [made showAtScreenPoint:at];
             g_onMenu = nullptr;
         };
-        input = jl::simplaylist::makePanelController(panel, simplaylist::panelParts(), words);
+        [controller window].around.landed = [this] { landed++; };
         window = [[QuietWindow alloc] initWithContentRect:NSMakeRect(0, 0, size.width, size.height)
                                                 styleMask:NSWindowStyleMaskBorderless
                                                   backing:NSBackingStoreBuffered
                                                     defer:YES];
         window.releasedWhenClosed = NO;
-        NSView *root = panel.open(input);
+        NSView *root = controller.view;
         root.frame = NSMakeRect(0, 0, size.width, size.height);
         [window.contentView addSubview:root];
         settled();
     }
-    ~NewPanel() {
-        panel.close();
-        [panel.root() removeFromSuperview];
-    }
+    ~NewPanel() { [controller.view removeFromSuperview]; }
     void settled() const {
         CHECK(waitFor([&] { return simplaylist::openPanels().forBuilder().idle; }), "the panel comes to rest");
         settle(0.02);
     }
-    NSClipView *clip() const { return panel.scroll().contentView; }
+    simplaylist::PanelWindow &on() const { return [controller window]; }
+    NSClipView *clip() const { return on().scroll().contentView; }
     double top() const { return NSMinY(clip().bounds); }
     void scrollTo(double y) const {
         [clip() scrollToPoint:NSMakePoint(0, y)];
-        [panel.scroll() reflectScrolledClipView:clip()];
+        [on().scroll() reflectScrolledClipView:clip()];
     }
     RowPaintPlan plan() const {
         const jl::Rect seen = jl::rect(clip().bounds);
@@ -113,7 +113,7 @@ struct NewPanel {
     std::optional<NSPoint> track(int64_t index, double x = 300) const {
         for (const jl::simplaylist::PaintRow &row : plan().rows) {
             if (row.index != index || row.heading) continue;
-            return [panel.list() convertPoint:NSMakePoint(x, row.content.y + row.content.h / 2) toView:nil];
+            return [on().list() convertPoint:NSMakePoint(x, row.content.y + row.content.h / 2) toView:nil];
         }
         return std::nullopt;
     }
@@ -164,15 +164,15 @@ void alike(const Panel &before, const NewPanel &after, const char *what) {
     printf("  %s\n", what);
     before.settled();
     after.settled();
-    CHECK_STR(jl::str(NSStringFromRect(after.panel.scroll().frame)), jl::str(NSStringFromRect(before.scroll().frame)), "the list lies where it did");
-    CHECK(NSEqualSizes(before.view().frame.size, after.panel.list().frame.size), "and is as large");
+    CHECK_STR(jl::str(NSStringFromRect(after.on().scroll().frame)), jl::str(NSStringFromRect(before.scroll().frame)), "the list lies where it did");
+    CHECK(NSEqualSizes(before.view().frame.size, after.on().list().frame.size), "and is as large");
     CHECK_NEAR(NSMinY(before.scroll().contentView.bounds), after.top(), 0.01, "at the same place");
-    CHECK(before.header().hidden == after.panel.part(PanelPart::Header).hidden, "the header shows or not");
-    CHECK_SAME(pixels(before.view(), before.view().visibleRect), pixels(after.panel.list(), after.panel.list().visibleRect), "the list");
+    CHECK(before.header().hidden == after.on().part(PanelPart::Header).hidden, "the header shows or not");
+    CHECK_SAME(pixels(before.view(), before.view().visibleRect), pixels(after.on().list(), after.on().list().visibleRect), "the list");
     if (!before.header().hidden) {
-        CHECK(NSEqualRects(before.header().frame, after.panel.part(PanelPart::Header).frame), "the header lies where it did");
+        CHECK(NSEqualRects(before.header().frame, after.on().part(PanelPart::Header).frame), "the header lies where it did");
         CHECK_SAME(pixels(before.header(), before.header().bounds),
-                   pixels(after.panel.part(PanelPart::Header), after.panel.part(PanelPart::Header).bounds), "the header");
+                   pixels(after.on().part(PanelPart::Header), after.on().part(PanelPart::Header).bounds), "the header");
     }
 }
 
@@ -192,7 +192,7 @@ static void testLooks() {
         CHECK(after.landed > 0, "it says that its rows are in");
         for (NSWindow *window in @[before.window, after.window]) [window makeFirstResponder:nil];
         [before.window makeFirstResponder:before.view()];
-        [after.window makeFirstResponder:after.panel.list()];
+        [after.window makeFirstResponder:after.on().list()];
         alike(before, after, "with the focus");
     }
 }
@@ -221,14 +221,14 @@ static void testSizes() {
     NewPanel after;
     for (const NSSize size : {NSMakeSize(420, 300), NSMakeSize(900, 700), NSMakeSize(600, 400)}) {
         before.controller.view.frame = NSMakeRect(0, 0, size.width, size.height);
-        after.panel.root().frame = NSMakeRect(0, 0, size.width, size.height);
+        after.on().root().frame = NSMakeRect(0, 0, size.width, size.height);
         alike(before, after, "another size");
     }
 }
 
 static void testBare() {
     Panel before(@{@"jl_chrome": @"none"});
-    NewPanel after({{"jl_chrome", "none"}});
+    NewPanel after(@{@"jl_chrome": @"none"});
     alike(before, after, "no playlist and no header");
     addPlaylist("Empty", 0);
     active(0);
@@ -241,10 +241,10 @@ static void testBand() {
     addPlaylist("B", 9);
     NSString *bind = @(("guid:{" + simplaylist::PlaylistRef::fromGuid(state().playlists[1].guid).toString() + "}").c_str());
     Panel before(@{@"jl_bind": bind});
-    NewPanel after({{"jl_bind", jl::str(bind)}});
+    NewPanel after(@{@"jl_bind": bind});
     alike(before, after, "a panel of one playlist");
     SimPlaylistRoleBand *band = before.part<SimPlaylistRoleBand>("_band");
-    SimPlaylistPanelPart *now = after.panel.part(PanelPart::Band);
+    SimPlaylistPanelPart *now = after.on().part(PanelPart::Band);
     CHECK(!now.hidden, "its band");
     CHECK_STR(jl::str(NSStringFromRect(now.frame)), jl::str(NSStringFromRect(band.frame)), "lies where it did");
     CHECK_SAME(pixels(band, band.bounds), pixels(now, now.bounds), "looks as before");
@@ -289,13 +289,16 @@ static void testClosed() {
     addPlaylist("A", 90);
     SimPlaylistCallbackManager::instance().initCallbacks();
     settle(0.05);
-    auto panel = std::make_unique<NewPanel>();
-    const std::weak_ptr<PanelInput> input = panel->input;
-    CHECK(simplaylist::openPanels().any(), "it is among the open ones");
-    NSView *list = panel->panel.list();
-    panel.reset();
+    NSView *list = nil;
+    std::weak_ptr<PanelInput> input;
+    @autoreleasepool {
+        NewPanel panel;
+        input = panel.input;
+        list = panel.on().list();
+        CHECK(simplaylist::openPanels().any() && SimPlaylistPanelsNow().count == 1, "it is among the open ones");
+    }
     settle(0.05);
-    CHECK(input.expired() && !simplaylist::openPanels().any(), "and goes when it closes");
+    CHECK(input.expired() && !simplaylist::openPanels().any() && SimPlaylistPanelsNow().count == 0, "and goes when it closes");
     [list setNeedsDisplay:YES];
     pixels(list, NSMakeRect(0, 0, 50, 50));
     active(0);
@@ -303,12 +306,38 @@ static void testClosed() {
     CHECK(true, "a view that outlives it does no harm");
 }
 
+static void testQuit() {
+    addPlaylist("A", 3000);
+    SimPlaylistCallbackManager::instance().initCallbacks();
+    settle(0.05);
+    std::string old, now;
+    for (std::string *stored : {&old, &now}) {
+        // Each at another place, so that what is stored is its own.
+        std::unique_ptr<Panel> before;
+        std::unique_ptr<NewPanel> after;
+        if (stored == &old) before = std::make_unique<Panel>();
+        else after = std::make_unique<NewPanel>();
+        NSScrollView *scroll = before ? before->scroll() : after->on().scroll();
+        [scroll.contentView scrollToPoint:NSMakePoint(0, 20000)];
+        [scroll reflectScrolledClipView:scroll.contentView];
+        settle(0.05);
+        const std::map<std::string, std::string> kept = state().config;
+        SimPlaylistCallbackManager::instance().onShutdown();
+        for (const auto &[key, value] : state().config) {
+            if (!kept.contains(key) || kept.at(key) != value) *stored += key + "=" + value + "\n";
+        }
+        state().config = kept;
+    }
+    CHECK(!old.empty(), "today's panel stores its place at the quit");
+    CHECK_STR(now, old, "and so does this one, the same");
+}
+
 // --- Selection and focus ---
 
 static void testSelection() {
     addPlaylist("A", 90);
     NewPanel p;
-    SimPlaylistPanelList *list = p.panel.list();
+    SimPlaylistPanelList *list = p.on().list();
     [p.window makeFirstResponder:list];
     p.click(list, *p.track(4));
     CHECK_STR(chosen(0).substr(0, 9), "000010000", "a click selects");
@@ -325,7 +354,7 @@ static void testSelection() {
     settle(0.02);
     CHECK_EQ((size_t)std::ranges::count(chosen(0), '1'), 90, "is every track");
     [p.window makeFirstResponder:nil];
-    CHECK(![list performKeyEquivalent:p.key(@"f", NSEventModifierFlagCommand)] && !p.panel.findBar(), "no key without the focus");
+    CHECK(![list performKeyEquivalent:p.key(@"f", NSEventModifierFlagCommand)] && !p.on().findBar(), "no key without the focus");
 
     state().playlists[0].selected.assign(90, false);
     state().log.clear();
@@ -351,7 +380,7 @@ static void testColumns() {
     NewPanel after;
     // The same hands on the panel of today and on this one have to leave the same columns behind.
     const auto hands = [](const NewPanel &shown, NSView *header) {
-        const jl::Rect bar = jl::rect(shown.panel.part(PanelPart::Header).bounds);
+        const jl::Rect bar = jl::rect(shown.on().part(PanelPart::Header).bounds);
         const auto now = shown.input->headerPlan({bar.w, bar.h}, bar).cells;
         const double edge = now[1].box.x + now[1].box.w, middle = NSMidY(header.bounds);
         drag(shown, header, NSMakePoint(edge, middle), NSMakePoint(edge - 60, middle));
@@ -370,7 +399,7 @@ static void testColumns() {
     [NSNotificationCenter.defaultCenter postNotificationName:SimPlaylistSettingsChangedNotification object:nil];
     settle(0.1);
     NewPanel other;
-    SimPlaylistPanelPart *header = other.panel.part(PanelPart::Header);
+    SimPlaylistPanelPart *header = other.on().part(PanelPart::Header);
     hands(other, header);
     for (const auto &[key, value] : stored) {
         if (fresh.contains(key) && fresh.at(key) == value) continue;
@@ -413,11 +442,11 @@ static void testMenus() {
     [before.view() rightMouseDown:after.mouse(NSEventTypeRightMouseDown, row)];
     const std::string tracks = std::exchange(shown, "");
     CHECK(!tracks.empty(), "today's track menu");
-    [after.panel.list() rightMouseDown:after.mouse(NSEventTypeRightMouseDown, row)];
+    [after.on().list() rightMouseDown:after.mouse(NSEventTypeRightMouseDown, row)];
     CHECK_STR(shown, tracks, "the same track menu");
     CHECK_STR(chosen(0).substr(0, 9), "000011000", "for the same tracks");
 
-    SimPlaylistPanelPart *bar = after.panel.part(PanelPart::Header);
+    SimPlaylistPanelPart *bar = after.on().part(PanelPart::Header);
     const NSPoint onBar = [bar convertPoint:NSMakePoint(300, 10) toView:nil];
     g_onMenu = after.whileMenu;
     shown.clear();
@@ -435,10 +464,10 @@ static void testFind() {
     for (const auto &item : state().playlists[0].items) fake_host::tags[item->get_path()] = {{"title", {item->track.texts.at("%title%")}}};
     Panel before;
     NewPanel p;
-    [p.window makeFirstResponder:p.panel.list()];
-    CHECK([p.panel.list() performKeyEquivalent:p.key(@"f", NSEventModifierFlagCommand)], "Command+F");
+    [p.window makeFirstResponder:p.on().list()];
+    CHECK([p.on().list() performKeyEquivalent:p.key(@"f", NSEventModifierFlagCommand)], "Command+F");
     settle(0.02);
-    SimPlaylistFindBar *bar = p.panel.findBar();
+    SimPlaylistFindBar *bar = p.on().findBar();
     CHECK(bar && bar.hasFocus, "opens the bar");
     if (!bar) return;
     [before.controller findOpen];
@@ -450,31 +479,118 @@ static void testFind() {
     CHECK(bar.canStep && bar.status.length > 0, "and counted");
     bar.onEscape();
     settle(0.02);
-    CHECK(!p.panel.findBar() && p.window.firstResponder == p.panel.list(), "Escape closes it");
+    CHECK(!p.on().findBar() && p.window.firstResponder == p.on().list(), "Escape closes it");
     [before.controller findCloseSelectingCurrent:NO];
-    CHECK(NSEqualRects(before.scroll().frame, p.panel.scroll().frame), "and the list has its room back");
+    CHECK(NSEqualRects(before.scroll().frame, p.on().scroll().frame), "and the list has its room back");
 }
 
 static void testTagField() {
     addPlaylist("A", 90);
     NewPanel p;
     const auto open = [&]() -> SimPlaylistTagField * {
-        CHECK(p.panel.openTagField({.frame = {200, 40, 120, 22}, .text = "Old"}), "opens");
-        return p.panel.tagField();
+        CHECK(p.on().openTagField({.frame = {200, 40, 120, 22}, .text = "Old"}), "opens");
+        return p.on().tagField();
     };
     SimPlaylistTagField *field = open();
     CHECK(field.hasFocus && [field.stringValue isEqualToString:@"Old"], "with the focus and the text");
     field.currentEditor.string = @"New";
-    CHECK_STR(p.panel.tagFieldText(), "New", "what is typed");
-    p.panel.moveTagField({200, 80, 120, 22});
+    CHECK_STR(p.on().tagFieldText(), "New", "what is typed");
+    p.on().moveTagField({200, 80, 120, 22});
     CHECK(NSMinY(field.frame) == 80 && field.hasFocus, "moves with its row");
-    p.panel.closeTagField(true);
-    CHECK(!field.superview && !p.panel.tagField() && p.window.firstResponder == p.panel.list(), "closes to the list at once");
+    p.on().closeTagField(true);
+    CHECK(!field.superview && !p.on().tagField() && p.window.firstResponder == p.on().list(), "closes to the list at once");
     field = open();
-    p.panel.closeTagField(false);
+    p.on().closeTagField(false);
     CHECK(!field.superview, "or in the next turn");
     settle(0.02);
-    CHECK(p.window.firstResponder == p.panel.list(), "to the list too");
+    CHECK(p.window.firstResponder == p.on().list(), "to the list too");
+}
+
+// --- Around the panel ---
+
+static void testBrowser() {
+    addPlaylist("A", 60);
+    state().numbers["jl.browsing.enabled"] = 1;
+    SimPlaylistCallbackManager::instance().initCallbacks();
+    simplaylist::startPlayRouter();
+    settle(0.05);
+    NewPanel first(@{@"jl_bind": @"role:browser"});
+    settle(0.05);
+    CHECK_EQ(state().playlists.size(), 2, "a panel that opens has the Browser made");
+    // The fake host tells of neither the playlist that was made nor its tracks: these find both.
+    CHECK(simplaylist::showTracksAt(0, {1, 2, 3, 4}), "a Show");
+    settle(0.05);
+    Panel before(@{@"jl_bind": @"role:browser"});
+    NewPanel after(@{@"jl_bind": @"role:browser"}), plain;
+    CHECK(after.track(0).has_value(), "its tracks");
+    alike(before, after, "the Browser");
+    SimPlaylistRoleBand *band = before.part<SimPlaylistRoleBand>("_band");
+    SimPlaylistPanelPart *now = after.on().part(PanelPart::Band);
+    CHECK_STR(jl::str(now.button.title), jl::str(band.button.title), "the band's button");
+    CHECK(!now.button.hidden, "which shows");
+    CHECK_SAME(pixels(band, band.bounds), pixels(now, now.bounds), "looks as before");
+    CHECK([after.controller isBrowserPanel] && [after.controller showsBrowserPlaylist], "it says that it shows the Browser");
+    CHECK(![plain.controller isBrowserPanel] && ![plain.controller showsBrowserPlaylist], "another doesn't");
+    CHECK(SimPlaylistViewIsInBrowserPanel(now.button) && !SimPlaylistViewIsInBrowserPanel(plain.on().list()), "nor do its views");
+    CHECK(SimPlaylistVisibleBrowserPanelExists() && SimPlaylistBrowserOnScreen(), "it can be seen");
+    NSMutableArray<NSString *> *went = [NSMutableArray array];
+    after.controller.backToResults = ^{ [went addObject:@"back"]; };
+    after.controller.switchSource = ^BOOL(NSInteger delta) { [went addObject:delta < 0 ? @"left" : @"right"]; return YES; };
+    after.controller.toField = ^{ [went addObject:@"field"]; };
+    SimPlaylistPanelList *list = after.on().list();
+    [after.window makeFirstResponder:list];
+    const auto press = [&](unichar key, NSEventModifierFlags flags) { [list keyDown:after.key([NSString stringWithFormat:@"%C", key], flags)]; };
+    after.click(list, *after.track(0));
+    press(NSLeftArrowFunctionKey, NSEventModifierFlagFunction | NSEventModifierFlagNumericPad);
+    press(NSRightArrowFunctionKey, NSEventModifierFlagFunction | NSEventModifierFlagNumericPad);
+    press(NSUpArrowFunctionKey, NSEventModifierFlagFunction | NSEventModifierFlagNumericPad);
+    CHECK_STR(jl::str([went componentsJoinedByString:@" "]), "left right field", "its keys reach the search it is part of");
+}
+
+static void testWelcome() {
+    addPlaylist("A", 300);
+    Panel before;
+    NewPanel after;
+    const auto look = [&](const jl::simplaylist::PreviewLook &shown, const char *what) {
+        [before.controller welcomePreviewShow:shown];
+        for (const auto &panel : simplaylist::openPanels().alive()) panel->previewLook(shown);
+        alike(before, after, what);
+    };
+    look({.displayStyle = 1}, "the welcome sheet shows Rows");
+    look({.displayStyle = 2, .gridTileSize = 0}, "and Grid");
+    look({.displayStyle = 0, .displaySize = 2, .rowHeight = 28}, "and a large List");
+    [before.controller welcomePreviewEndKeeping:NO];
+    for (const auto &panel : simplaylist::openPanels().alive()) panel->endLook(false);
+    alike(before, after, "Skip");
+}
+
+struct Providers final : jl::simplaylist::StatusProviders {
+    std::function<void()> changed;
+    size_t find(std::function<void()> tell) override { return changed = std::move(tell), 1; }
+    bool line(size_t, jl::simplaylist::status::Line &out) override { return out = {.text = "Copying", .done = 2, .total = 8}, true; }
+    std::vector<jl::simplaylist::status::Item> items(size_t) override { return {{.id = 1, .title = "One"}, {.id = 2, .title = "Two"}}; }
+    void takeBack() override {}
+    void forget() override {}
+    bool guarded(const char *, const std::function<void()> &body) override { return body(), true; }
+};
+
+static void testStatus() {
+    addPlaylist("A", 60);
+    static auto *const providers = new Providers();
+    static const std::shared_ptr<jl::Clock> clock = jl::makeClock();
+    g_status = new jl::simplaylist::StatusFlow(*providers, simplaylist::openPanels(), simplaylist::hostExecutor(), *clock, simplaylist::hostQuitGate());
+    NewPanel p;
+    SimPlaylistPanelPart *pill = p.on().part(PanelPart::StatusPill);
+    CHECK(pill.hidden, "no pill before the first draw");
+    pixels(p.on().list(), p.on().list().visibleRect);
+    CHECK(waitFor([&] { return !pill.hidden; }), "the line shows after it");
+    const NSRect list = p.on().scroll().frame;
+    CHECK(NSContainsRect(list, pill.frame) && NSMidX(pill.frame) > NSMidX(list) && NSMidY(pill.frame) < NSMidY(list), "in the list's lower right corner");
+    pixels(p.on().list(), p.on().list().visibleRect);
+    p.controller.view.frame = NSMakeRect(0, 0, 800, 500);
+    settle(0.02);
+    CHECK(NSMaxX(pill.frame) > 600, "it follows the corner");
+    g_status->stopForQuit();
 }
 
 // --- Scrolling ---
@@ -482,23 +598,23 @@ static void testTagField() {
 static void testScrolling() {
     addPlaylist("A", 3000);
     NewPanel p;
-    const double whole = NSHeight(p.panel.list().frame), seen = NSHeight(p.clip().bounds);
+    const double whole = NSHeight(p.on().list().frame), seen = NSHeight(p.clip().bounds);
     p.scrollTo(whole - seen);
     CHECK(p.track(2999), "the end is there");
     p.scrollTo(30000);
     const int64_t first = p.plan().rows.front().index;
     CHECK(first > 500, "the middle has its rows");
-    p.panel.setDocument({600, whole}, {0, 1000});
+    p.on().setDocument({600, whole}, {0, 1000});
     CHECK_NEAR(p.top(), 1000, 0.01, "the controller's own move");
     CHECK(p.plan().rows.front().index < first, "is drawn there");
-    const jl::Size size = p.panel.listSize();
+    const jl::Size size = p.on().listSize();
     CHECK_NEAR(size.w, NSWidth(p.clip().bounds), 0.01, "the size without the bars");
-    CHECK(!p.panel.scrollHeld(), "nobody holds the bar");
-    [NSNotificationCenter.defaultCenter postNotificationName:NSScrollViewWillStartLiveScrollNotification object:p.panel.scroll()];
-    CHECK(!p.panel.scrollHeld(), "nor in a gesture, with no button down");
-    [NSNotificationCenter.defaultCenter postNotificationName:NSScrollViewDidEndLiveScrollNotification object:p.panel.scroll()];
-    [p.window makeFirstResponder:p.panel.list()];
-    [p.panel.list() keyDown:p.key([NSString stringWithFormat:@"%C", (unichar)NSEndFunctionKey], NSEventModifierFlagFunction)];
+    CHECK(!p.on().scrollHeld(), "nobody holds the bar");
+    [NSNotificationCenter.defaultCenter postNotificationName:NSScrollViewWillStartLiveScrollNotification object:p.on().scroll()];
+    CHECK(!p.on().scrollHeld(), "nor in a gesture, with no button down");
+    [NSNotificationCenter.defaultCenter postNotificationName:NSScrollViewDidEndLiveScrollNotification object:p.on().scroll()];
+    [p.window makeFirstResponder:p.on().list()];
+    [p.on().list() keyDown:p.key([NSString stringWithFormat:@"%C", (unichar)NSEndFunctionKey], NSEventModifierFlagFunction)];
     p.settled();
     CHECK(p.track(2999), "End");
 }
@@ -508,6 +624,7 @@ int main(int argc, char **argv) {
     g_art.placeholder = AlbumArtPlaceholder.placeholderImage;
     return runCases(argc, argv,
                     {{"looks", testLooks}, {"settings", testSettings}, {"sizes", testSizes}, {"bare", testBare}, {"band", testBand},
-                     {"playlists", testPlaylists}, {"closed", testClosed}, {"selection", testSelection},
-                     {"columns", testColumns}, {"menus", testMenus}, {"find", testFind}, {"tag field", testTagField}, {"scrolling", testScrolling}});
+                     {"playlists", testPlaylists}, {"closed", testClosed}, {"quit", testQuit}, {"selection", testSelection},
+                     {"columns", testColumns}, {"menus", testMenus}, {"find", testFind}, {"tag field", testTagField}, {"browser", testBrowser}, {"welcome", testWelcome}, {"status", testStatus},
+                     {"scrolling", testScrolling}});
 }

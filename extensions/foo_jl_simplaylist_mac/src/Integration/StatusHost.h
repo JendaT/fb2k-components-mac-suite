@@ -29,9 +29,17 @@
 
 #import <Foundation/Foundation.h>
 
+#include "simplaylist/StatusFlow.h"
+#include "../Core/CoreNames.h"
+
 @class SimPlaylistController;
 
 NS_ASSUME_NONNULL_BEGIN
+
+namespace simplaylist {
+// The process's, never destroyed.
+JL_HIDDEN StatusFlow *statusFlow();
+}
 
 // A panel's view has drawn for the first time (-[SimPlaylistController(Status) playlistViewDidFirstDraw:]): whether its
 // controller queues the one main hop that calls simplaylistStatusPanelDrew. Yes for the first panel to draw in the
