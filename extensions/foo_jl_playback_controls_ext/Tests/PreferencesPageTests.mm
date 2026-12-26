@@ -5,11 +5,12 @@
 //  The preferences page with a preview, beside panels that live: what is chosen
 //  or edited there reaches them, and only one of them all is edited at a time.
 //
-// TEST_DEPS: src/UI/PlaybackControlsPreferences.mm src/UI/PlaybackControlsDialogs.mm src/UI/PlaybackControlsPalette.mm src/UI/PlaybackControlsPickers.mm src/UI/PlaybackControlsPanelView.mm src/UI/PlaybackControlsEditOverlay.mm src/UI/PlaybackControlsItemViews.mm src/UI/PlaybackControlsSlider.mm src/UI/PlaybackPlayButton.mm src/UI/TrackInfoView.mm src/UI/VolumeSliderView.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacImages.mm ../../shared/mac/MacPrompts.mm
+// TEST_DEPS: src/UI/PlaybackControlsPreferences.mm src/UI/PlaybackControlsCustomizePanel.mm src/UI/PlaybackControlsDialogs.mm src/UI/PlaybackControlsPalette.mm src/UI/PlaybackControlsPickers.mm src/UI/PlaybackControlsPanelView.mm src/UI/PlaybackControlsEditOverlay.mm src/UI/PlaybackControlsItemViews.mm src/UI/PlaybackControlsSlider.mm src/UI/PlaybackPlayButton.mm src/UI/TrackInfoView.mm src/UI/VolumeSliderView.mm ../../shared/mac/MacBridge.mm ../../shared/mac/MacImages.mm ../../shared/mac/MacPrompts.mm
 // TEST_LIBS: -framework Cocoa -framework ImageIO -framework QuartzCore -DJL_OBJC_PREFIX=playback_controls_tests
 
 #import <Cocoa/Cocoa.h>
 #import <objc/runtime.h>
+#import "../src/UI/PlaybackControlsCustomizePanel.h"
 #import "../src/UI/PlaybackControlsEditOverlay.h"
 #import "../src/UI/PlaybackControlsPalette.h"
 #import "../src/UI/PlaybackControlsPanelView.h"
@@ -255,6 +256,33 @@ static void checkOneAtATime(ModelSetup &s) {
     CHECK(PlaybackControlsPanelView.edited == other.view && page.says(kEditedElsewhere), "but not between two panels");
 }
 
+static void checkTypingThenCustomize(ModelSetup &s) {
+    g_context = "typing, then customize";
+    Arrangement a;
+    a.id = a.name = "mine";
+    a.rows.push_back({.zones = {{std::vector<Item>{Item(ItemType::Volume), Item(ItemType::Mute)}}}});
+    CHECK(static_cast<bool>(s.store.save(a)) && static_cast<bool>(s.store.choose({"main"}, "mine")), "stored");
+    Panel panel(s);
+    Page page(s);
+    page.choose(@"Arrangement", @"mine");
+    page.editor().select(page.editor().now().rows.at(0).zones[0].at(0).id);
+    NSTextField *width = nil;
+    for (NSTextField *field : page.all<NSTextField>()) if ([field.accessibilityLabel isEqual:@"Width"]) width = field;
+    CHECK(width && [page.window makeFirstResponder:width], "it takes the keys");
+    NSText *typed = width.currentEditor;
+    [typed selectAll:nil];
+    [(NSTextView *)typed insertText:@"150" replacementRange:typed.selectedRange];
+
+    [PlaybackControlsCustomizePanel customize:panel.view model:*panel.model];
+    CHECK(PlaybackControlsPanelView.edited == panel.view && page.says(kEditedElsewhere), "the panel takes it");
+    PlaybackControlsEditOverlay *overlay = (PlaybackControlsEditOverlay *)panel.view.subviews.lastObject;
+    CHECK(static_cast<bool>(const_cast<ArrangementEditor &>(overlay.editor).add(Item(ItemType::Stop))), "a change there");
+    const auto stored = s.store.find("mine");
+    CHECK(stored && stored->rows.at(0).zones[0].size() == 3, "is stored");
+    CHECK_FLOAT_EQ(stored->rows.at(0).zones[0].at(0).width, 150, "with what was typed on the page");
+    [panel.view endEditing];
+}
+
 static void checkNames(ModelSetup &s) {
     g_context = "names";
     Panel panel(s);
@@ -369,6 +397,10 @@ int main() {
             if (g_typed) field.stringValue = g_typed;
             ended(g_typed ? NSAlertFirstButtonReturn : NSAlertSecondButtonReturn);
         }));
+        // Nothing comes on screen.
+        Method front = class_getInstanceMethod(PlaybackControlsCustomizePanel.class, @selector(orderFront:));
+        class_replaceMethod(PlaybackControlsCustomizePanel.class, @selector(orderFront:),
+                            imp_implementationWithBlock(^(PlaybackControlsCustomizePanel *panel, id sender) {}), method_getTypeEncoding(front));
         // A real drag needs the real mouse.
         Method drag = class_getInstanceMethod(PlaybackControlsEditOverlay.class, @selector(beginDraggingSessionWithItems:event:source:));
         class_replaceMethod(PlaybackControlsEditOverlay.class, @selector(beginDraggingSessionWithItems:event:source:),
@@ -378,6 +410,7 @@ int main() {
         run(checkUses);
         run(checkEditing);
         run(checkOneAtATime);
+        run(checkTypingThenCustomize);
         run(checkNames);
         run(checkSize);
         run(checkSwitches);
