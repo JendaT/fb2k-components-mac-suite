@@ -10,6 +10,7 @@
 #include "common/tests/Fakes.h"
 #include "fb2k/tests/FakeHost.h"
 #include "intake/fb2k/IntakePlatform.h"
+#include "intake/fb2k/IntakeSession.h"
 #include "intake/fb2k/IntakeTagFlow.h"
 
 #include <algorithm>
@@ -333,6 +334,7 @@ std::string actions;  // what the menu was asked for
 std::atomic<int> executorAsked{0};
 std::chrono::steady_clock::time_point steady;  // steadyNow
 std::function<jl::intake::TagFlowHost()> flowHost;
+std::function<jl::intake::SessionHost()> ownSessionHost;
 // The disk: the files by their path, and those on a share that is gone.
 std::map<std::string, std::string> disk;
 std::vector<std::string> gone;
@@ -359,6 +361,7 @@ std::shared_ptr<Executor> intakeExecutor() {
 std::shared_ptr<Clock> intakeClock() { return {std::shared_ptr<Clock>(), &executor().clock()}; }
 std::vector<MountEntry> mountTable() { return mounts; }
 TagFlowHost tagFlowHost() { return flowHost(); }
+SessionHost sessionHost() { return ownSessionHost(); }
 SidecarFileAccess &sidecarFiles() { return diskAccess; }
 FileProbe probeFile(const std::string &path) {
     if (std::ranges::count(gone, path) > 0) return FileProbe::Unreachable;

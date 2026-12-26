@@ -7,7 +7,7 @@
 //
 //  This component has no layout element of its own in v1: it exists entirely
 //  through SimPlaylist decorations (IntakeDecoratorProvider, fed by the
-//  loader that IntakeService.mm starts in on_init), the title-formatting
+//  loader that IntakeService starts in on_init), the title-formatting
 //  fields (IntakeFieldProvider) and the status line SimPlaylist shows
 //  (IntakeStatusProvider, B14). Its settings live on the
 //  Tools > Intake preferences page (IntakePreferencesController, B5). The

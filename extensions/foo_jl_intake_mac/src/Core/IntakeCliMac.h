@@ -29,10 +29,10 @@ namespace intake JL_HIDDEN {
 // Contents/Resources/intake/cli-version.
 BundledCli bundledCliIn(const std::string &bundleDir);
 
-// chooseCli on the disk. Choosing the bundled CLI also gives it back the
-// owner's execute bit when an installer dropped it, with one console line; no
-// other file is ever touched.
-CliChoice chooseCli(const std::string &cliPath, bool useBundled, const std::string &bundledPath);
+// Whether the bundled CLI can run, for chooseCli. Gives it back the owner's
+// execute bit when an installer dropped it, with one console line; no other
+// file is ever touched.
+PathCheck checkBundledCli(const std::string &path);
 
 // The bundled CLI at `path` could not be spawned on this processor, or macOS
 // stopped it while its file is quarantined.

@@ -65,6 +65,10 @@ bool contains(const std::string &text, const char *part) {
     return text.find(part) != std::string::npos;
 }
 
+CliChoice chooseCli(const std::string &cliPath, bool useBundled, const std::string &bundledPath) {
+    return jl::intake::chooseCli(cliPath, useBundled, bundledPath, checkBundledCli);
+}
+
 ProcessResult spawnFailure(int err, const char *stage = "spawn") {
     ProcessResult r;
     r.end = ProcessEnd::SpawnFailed;
