@@ -212,6 +212,11 @@ void testStyles() {
     CHECK_DOUBLE_EQ(configuredArtSide(kDisplayStyleGrid, 0, 64, 22, 1, 2), gridCoverSide(2), "Grid's by the tile size");
     CHECK_DOUBLE_EQ(clampedTop(500, 200, 300), 0, "a short document doesn't scroll");
     CHECK(!revealingTop({}, {0, 50, 10, 10}), "nothing to show");
+    const Rect view{0, 50, 10, 10};
+    CHECK(!nearestTop({}, view) && !nearestTop({0, 50, 10, 4}, view) && !nearestTop({0, 40, 10, 30}, view), "nothing to show, in view, all over the view");
+    CHECK(nearestTop({0, 20, 10, 4}, view) == 20 && nearestTop({0, 48, 10, 4}, view) == 48, "an item above goes to the top");
+    CHECK(nearestTop({0, 80, 10, 4}, view) == 74 && nearestTop({0, 58, 10, 4}, view) == 52, "one below to the bottom");
+    CHECK(nearestTop({0, 30, 10, 25}, view) == 45 && nearestTop({0, 55, 10, 25}, view) == 55, "of a taller one the nearer end");
     CHECK(revealingTop({0, 0, 10, 4}, {0, 50, 10, 10}) == -3, "an item above the view goes to its middle, before the clamp");
 }
 

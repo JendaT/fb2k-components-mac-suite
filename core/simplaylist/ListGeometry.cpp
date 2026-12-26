@@ -260,6 +260,14 @@ double clampedTop(double top, double contentHeight, double viewHeight) {
 
 double centringTop(const Rect &item, double viewHeight) { return item.centre().y - viewHeight / 2; }
 
+std::optional<double> nearestTop(const Rect &item, const Rect &visible) {
+    if (item.empty()) return {};
+    const bool above = item.y < visible.y, below = item.bottom() > visible.bottom();
+    if (above == below) return {};  // in view, or taller than the view and all over it
+    const double atTop = item.y, atBottom = item.bottom() - visible.h;
+    return above ? std::max(atTop, atBottom) : std::min(atTop, atBottom);
+}
+
 std::optional<double> revealingTop(const Rect &item, const Rect &visible) {
     if (item.empty() || (item.y >= visible.y && item.bottom() <= visible.bottom())) return {};
     return centringTop(item, visible.h);

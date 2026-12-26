@@ -363,6 +363,78 @@ static void testSelection() {
     CHECK(std::ranges::count_if(state().log, [](const std::string &line) { return line.starts_with("play"); }) == 1, "a double click plays");
 }
 
+// The same hands on both: what each step makes the host do, what is selected and where the list is.
+static void testHands() {
+    struct Step { const char *what; unichar key; NSEventModifierFlags flags; int track = -1, clicks = 1; };
+    constexpr NSEventModifierFlags arrow = NSEventModifierFlagFunction | NSEventModifierFlagNumericPad, function = NSEventModifierFlagFunction;
+    constexpr NSEventModifierFlags shift = NSEventModifierFlagShift, primary = NSEventModifierFlagCommand, option = NSEventModifierFlagOption;
+    const std::vector<Step> steps = {
+        {"click", 0, 0, 4}, {"shift click", 0, shift, 8}, {"command click", 0, primary, 6}, {"click in the selection", 0, 0, 7},
+        {"down", NSDownArrowFunctionKey, arrow}, {"shift down", NSDownArrowFunctionKey, arrow | shift}, {"up", NSUpArrowFunctionKey, arrow},
+        {"page down", NSPageDownFunctionKey, function}, {"shift page down", NSPageDownFunctionKey, function | shift}, {"page up", NSPageUpFunctionKey, function},
+        {"end", NSEndFunctionKey, function}, {"home", NSHomeFunctionKey, function}, {"shift end", NSEndFunctionKey, function | shift},
+        {"left", NSLeftArrowFunctionKey, arrow}, {"right", NSRightArrowFunctionKey, arrow}, {"home again", NSHomeFunctionKey, function},
+        {"return", '\r', 0}, {"option return", '\r', option}, {"space", ' ', 0}, {"q", 'q', 0}, {"command a", 'a', primary}, {"escape", 0x1b, 0},
+        {"click", 0, 0, 3}, {"double click", 0, 0, 3, 2}, {"delete", 0x7f, 0}, {"command z", 'z', primary}, {"forward delete", NSDeleteFunctionKey, function},
+        {"command up", NSUpArrowFunctionKey, arrow | primary}, {"command down", NSDownArrowFunctionKey, arrow | primary}, {"empty space", 0, 0, -2}};
+    for (const int style : {0, 1, 2}) {
+        std::vector<Lines> all;
+        for (const bool now : {false, true}) {
+            state().playlists.clear();
+            storeNumber("display_style", style);
+            addPlaylist("A", 90);
+            state().active = 0;
+            std::unique_ptr<Panel> before;
+            std::unique_ptr<NewPanel> after;
+            if (now) after = std::make_unique<NewPanel>();
+            else before = std::make_unique<Panel>();
+            NSScrollView *scroll = now ? after->on().scroll() : before->scroll();
+            NSView *list = scroll.documentView;
+            NSWindow *window = list.window;
+            [window makeFirstResponder:list];
+            const NewPanel shown;   // tells where a track's row is
+            Lines did;
+            static NSInteger number = 0;
+            for (const Step &step : steps) {
+                state().log.clear();
+                g_beeps = 0;
+                if (step.key) {
+                    NSString *text = [NSString stringWithFormat:@"%C", step.key];
+                    const auto event = [&](NSEventType type) {
+                        return [NSEvent keyEventWithType:type location:NSZeroPoint modifierFlags:step.flags timestamp:1 windowNumber:window.windowNumber
+                                                 context:nil characters:text charactersIgnoringModifiers:text isARepeat:NO keyCode:0];
+                    };
+                    if (![list performKeyEquivalent:event(NSEventTypeKeyDown)]) [list keyDown:event(NSEventTypeKeyDown)];
+                } else {
+                    [scroll.contentView scrollToPoint:NSZeroPoint];
+                    [scroll reflectScrolledClipView:scroll.contentView];
+                    const std::optional<NSPoint> row = step.track >= 0 ? shown.track(step.track, style == 2 ? 50 : 300) : std::nullopt;
+                    const NSPoint at = row.value_or(NSMakePoint(590, 5));
+                    for (int click = 1; click <= step.clicks; click++) {
+                        const auto event = [&](NSEventType type) {
+                            return [NSEvent mouseEventWithType:type location:at modifierFlags:step.flags timestamp:1 windowNumber:window.windowNumber
+                                                       context:nil eventNumber:++number clickCount:click pressure:1];
+                        };
+                        [list mouseDown:event(NSEventTypeLeftMouseDown)];
+                        [list mouseUp:event(NSEventTypeLeftMouseUp)];
+                    }
+                }
+                settle(0.01);
+                did.push_back(std::string(step.what) + ": " + std::to_string((int)NSMinY(scroll.contentView.bounds)) + " focus " +
+                              std::to_string((int)state().playlists[0].focus) + " beeps " + std::to_string(g_beeps) + " " + chosen(0));
+                for (const std::string &line : state().log) did.push_back("  " + line);
+            }
+            all.push_back(std::move(did));
+        }
+        CHECK(all[0].size() > steps.size() + 10, "the host is asked for things");
+        for (size_t i = 0; i < std::max(all[0].size(), all[1].size()); i++) {
+            const std::string was = i < all[0].size() ? all[0][i] : "", is = i < all[1].size() ? all[1][i] : "";
+            CHECK_STR(is, was, "as before");
+            if (was != is) break;
+        }
+    }
+}
+
 // --- The header and the columns ---
 
 static void drag(const NewPanel &p, NSView *view, NSPoint from, NSPoint to) {
@@ -624,7 +696,7 @@ int main(int argc, char **argv) {
     g_art.placeholder = AlbumArtPlaceholder.placeholderImage;
     return runCases(argc, argv,
                     {{"looks", testLooks}, {"settings", testSettings}, {"sizes", testSizes}, {"bare", testBare}, {"band", testBand},
-                     {"playlists", testPlaylists}, {"closed", testClosed}, {"quit", testQuit}, {"selection", testSelection},
+                     {"playlists", testPlaylists}, {"closed", testClosed}, {"quit", testQuit}, {"selection", testSelection}, {"hands", testHands},
                      {"columns", testColumns}, {"menus", testMenus}, {"find", testFind}, {"tag field", testTagField}, {"browser", testBrowser}, {"welcome", testWelcome}, {"status", testStatus},
                      {"scrolling", testScrolling}});
 }

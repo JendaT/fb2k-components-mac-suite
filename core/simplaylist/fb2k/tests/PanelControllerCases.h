@@ -364,6 +364,30 @@ TEST(a_panel_too_low_for_its_parts_has_a_list_below_nothing) {
     CHECK(rowOf(window.paint(), 0) != nullptr);
 }
 
+TEST(a_key_scrolls_no_further_than_its_row) {
+    reset();
+    addAlbums("A", 300);
+    Rig rig;
+    FakeWindow &window = rig.open();
+    click(rig, window, at(window, 0));
+    const auto row = [&](int64_t index) {
+        const RowPaintPlan plan = window.paint();
+        const PaintRow *found = rowOf(plan, index);
+        return found ? found->box : Rect{};
+    };
+    double top = window.offset.y;
+    for (int64_t index = 1; index < 60; index++) {
+        type(rig, window, pressed(Key::Down));
+        CHECK_NEAR(window.offset.y, std::max(top, row(index).bottom() - window.listSize().h), 0.01);
+        top = window.offset.y;
+    }
+    CHECK(top > 0);
+    type(rig, window, pressed(Key::Up));
+    CHECK_NEAR(window.offset.y, top, 0.01);   // still in view
+    type(rig, window, pressed(Key::Home));
+    CHECK_NEAR(window.offset.y, row(0).y, 0.01);
+}
+
 TEST(the_offset_stays_within_the_document_as_it_shrinks) {
     reset();
     addAlbums("A", 300);

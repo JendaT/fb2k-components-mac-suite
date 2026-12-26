@@ -97,6 +97,10 @@ void PanelController::scrollHeldChanged(bool held) {
 }
 
 void PanelController::reveal(const Rect &item) {
+    if (const std::optional<double> top = nearestTop(item, visibleRect())) scrollTo(*top);
+}
+
+void PanelController::revealInMiddle(const Rect &item) {
     if (const std::optional<double> top = revealingTop(item, visibleRect())) scrollTo(*top);
 }
 
@@ -554,7 +558,7 @@ void PanelController::selectAndShow(int64_t index) {
     if (index < 0 || index >= m_rows.itemCount) return;
     m_selection.select(index, false);
     const int64_t row = m_rows.rowForPlaylistIndex(index);
-    if (row >= 0) reveal(rowBox(row));
+    if (row >= 0) revealInMiddle(rowBox(row));
     pushSelection();
     redraw();
 }

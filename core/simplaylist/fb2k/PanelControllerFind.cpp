@@ -61,7 +61,7 @@ void PanelController::showMatches() {
 
 void PanelController::revealMatch() {
     const int64_t row = m_find.current >= 0 ? m_rows.rowForPlaylistIndex(m_find.current) : -1;
-    if (row >= 0) reveal(rowBox(row));
+    if (row >= 0) revealInMiddle(rowBox(row));
 }
 
 bool PanelController::stepFind(bool backward) {

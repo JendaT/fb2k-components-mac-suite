@@ -297,7 +297,8 @@ private:
     void document() { document(m_offset); }
     void document(Point offset);
     void scrollTo(double top) { document({m_offset.x, top}); }
-    void reveal(const Rect &item);
+    void reveal(const Rect &item);          // scrolls as little as it takes
+    void revealInMiddle(const Rect &item);
     ListMetrics listMetrics() const;
     PaintState paintState() const;
     const columns::Columns &shownColumns() const;
