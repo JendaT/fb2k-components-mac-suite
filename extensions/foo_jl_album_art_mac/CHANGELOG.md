@@ -44,6 +44,7 @@ All notable changes to Album Art (Extended) will be documented in this file.
 - **Slow drives**: after a second without an answer the previous album's cover goes away.
 - **Drive not available**: said in place of the picture when the track's drive is gone; the cover comes back when the drive is mounted or the Mac wakes; untested in the app.
 - **Classic view**: decodes pictures in the background, and loads nothing while hidden.
+- **Quitting**: foobar2000 quitting while the component is still at work no longer risks a crash.
 
 ### Changed
 - **Right-click menu**: "Album Art Preferences..." opens the page and replaces "Reset Artwork Save Options"; choose "Ask every time" there.

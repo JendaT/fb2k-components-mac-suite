@@ -70,6 +70,7 @@ All notable changes to SimPlaylist will be documented in this file.
 - **Shift-click after an edit**: Starts at the focused track when removing, sorting or moving tracks put another one where you last clicked.
 - **Layout Lines**: The playlist menu is read again each time it opens.
 - **Huge covers**: An image over 100 megapixels is skipped, with a line in the console.
+- **Quitting**: foobar2000 quitting while the component is still at work no longer risks a crash.
 
 ## [2.0.1] - 2026-12-16
 

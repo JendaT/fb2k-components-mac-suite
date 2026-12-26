@@ -4,6 +4,9 @@ All notable changes to Waveform Seekbar will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- **Quitting**: foobar2000 quitting while the component is still at work no longer risks a crash.
+
 ## [2.3.0] - 2026-12-25
 
 ### Added

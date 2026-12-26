@@ -4,6 +4,7 @@
 
 ### Fixed
 - **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
+- **Quitting**: foobar2000 quitting while the component is still at work no longer risks a crash.
 
 ## [1.2.1] - 2026-11-07
 

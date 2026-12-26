@@ -97,6 +97,7 @@ Unified search, first cut; untested in the app.
 - **Shift-click after an edit**: Starts at the focused track when removing, sorting or moving tracks put another one where you last clicked.
 - **Layout Lines**: The playlist menu is read again each time it opens.
 - **Huge covers**: An image over 100 megapixels is skipped, with a line in the console.
+- **Quitting**: foobar2000 quitting while the component is still at work no longer risks a crash.
 
 ### [2.0.1] - 2026-12-16
 
@@ -517,6 +518,11 @@ Sort and Remove in the right-click menu, album list drops, and a large bug-fix p
 
 ## Waveform Seekbar
 
+### [Unreleased]
+
+#### Fixed
+- **Quitting**: foobar2000 quitting while the component is still at work no longer risks a crash.
+
 ### [2.3.0] - 2026-12-25
 
 #### Added
@@ -812,6 +818,7 @@ Redesign and Display P3 colours contributed by @Scannou (#49, #55).
 - **Slow drives**: after a second without an answer the previous album's cover goes away.
 - **Drive not available**: said in place of the picture when the track's drive is gone; the cover comes back with the drive; untested in the app.
 - **Classic view**: decodes pictures in the background, and loads nothing while hidden.
+- **Quitting**: foobar2000 quitting while the component is still at work no longer risks a crash.
 
 #### Changed
 - **Right-click menu**: "Album Art Preferences..." replaces "Reset Artwork Save Options"; choose "Ask every time" there.
@@ -883,6 +890,7 @@ Also contains 1.1.0 and 1.0.2, which were not released on their own.
 
 #### Fixed
 - **Preferences**: The page title sits as far from the top as on foobar2000's own pages.
+- **Quitting**: foobar2000 quitting while the component is still at work no longer risks a crash.
 
 ### [1.2.1] - 2026-11-07
 
@@ -970,6 +978,7 @@ Also contains 1.1.0 and 1.0.2, which were not released on their own.
 
 #### Fixed
 - **No biography**: An artist with no biography on Last.fm or Wikipedia now shows "No biography found for <artist>" instead of "No track playing".
+- **Quitting**: foobar2000 quitting while the component is still at work no longer risks a crash.
 
 ### [1.1.0] - 2026-07-17
 

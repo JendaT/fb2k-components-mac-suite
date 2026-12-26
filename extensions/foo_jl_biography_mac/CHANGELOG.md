@@ -4,6 +4,7 @@
 
 ### Fixed
 - **No biography**: An artist with no biography on Last.fm or Wikipedia now shows "No biography found for <artist>" instead of "No track playing".
+- **Quitting**: foobar2000 quitting while the component is still at work no longer risks a crash.
 
 ## [1.1.0] - 2026-07-17
 
