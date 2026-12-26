@@ -510,7 +510,8 @@ TEST(drops) {
         {{225, 20}, 1, Zone::Left, 6, 207},   {{250, 20}, 1, Zone::Right, 0, 240}, {{300, 20}, 1, Zone::Right, 1, 317},
         {{100, 50}, 0, Zone::Left, 0, 0},     {{290, 50}, 0, Zone::Left, 1, 317},  {{300, 50}, 0, Zone::Right, 0, 317},
         {{100, 900}, 0, Zone::Left, 0, 0},    {{100, -9}, 1, Zone::Left, 3, 101.5},
-        {{3, 20}, 1, Zone::Lead, 0, 0},       {{315, 20}, 1, Zone::Trail, 0, 317}};
+        {{3, 20}, 1, Zone::Lead, 0, 0},       {{315, 20}, 1, Zone::Right, 1, 317},
+        {{317, 20}, 1, Zone::Trail, 0, 317}};
     for (const auto& r : rows) {
         const auto place = dropAt(a, s, r.p);
         CHECK(place.has_value());
@@ -574,6 +575,41 @@ TEST(dropsOnItems) {
     CHECK(beside(at(s, 3).centre().x) && !beside(at(s, 3).centre().x)->group);
     CHECK_EQ(beside(at(s, 3).centre().x)->index, 0u);
     CHECK_EQ(beside(at(s, 4).centre().x)->index, 1u);
+}
+
+// At each end, from the edge on: beside all rows, beside the item in its row, and only then a group with it.
+TEST(dropsBesideTheFirstAndTheLast) {
+    const auto check = [](const std::vector<Item>& items, bool margins) {
+        const Arrangement a = Build{.rows = {{{{items}, {}, {items}}}}, .margins = margins}.make();
+        const Solved s = solved(a, {300, 60});
+        const double edge = margins ? 8 : 4;
+        CHECK(s.lead == (Rect{0, 0, edge, 60}));
+        CHECK(s.trail == (Rect{300 - edge, 0, edge, 60}));
+        for (const double in : {0.5, edge - 0.5}) {
+            CHECK_EQ(dropAt(a, s, {in, 30})->zone, Zone::Lead);
+            CHECK_EQ(dropAt(a, s, {300 - in, 30})->zone, Zone::Trail);
+        }
+        for (const double in : {edge + 0.5, edge + 5.5}) {
+            CHECK(!groupAt(a, s, {in, 30}) && !groupAt(a, s, {300 - in, 30}));
+            const auto first = dropAt(a, s, {in, 30}), last = dropAt(a, s, {300 - in, 30});
+            CHECK(first->zone == Zone::Left && first->index == 0 && !first->group);
+            CHECK(last->zone == Zone::Right && last->index == items.size() && !last->group);
+        }
+    };
+    for (const bool margins : {false, true}) {
+        for (const ItemSize size : {ItemSize::Small, ItemSize::Medium, ItemSize::Large}) {
+            check({sized(Stop, size)}, margins);
+            check({sized(Stop, size), sized(Next, size)}, margins);
+            check({group({sized(Stop, size)})}, margins);
+            check({group({sized(Stop, size), sized(Next, size)}, true)}, margins);
+        }
+        check({Item(Divider), Item(Next), Item(Divider)}, margins);
+    }
+
+    // No wider than the item: each half is a side.
+    const Arrangement a = Build{.rows = {{{{sized(Stop, ItemSize::Small)}, {}, {}}}}}.make();
+    const Solved s = solved(a, {20, 20});
+    CHECK(!groupAt(a, s, {9.5, 10}) && dropAt(a, s, {9.5, 10})->index == 0);
 }
 
 TEST(measures) {

@@ -17,7 +17,9 @@ constexpr double kZoneGap = 12;                                // between zones,
 constexpr double kLeastRowGap = 2;
 constexpr double kOverflowSize = 28;                           // of the "..." button; lower in a low row
 constexpr double kGroupPaddingX = 4, kGroupPaddingY = 2;       // with a background
-constexpr double kLeastTargetWidth = 24, kBlockTargetWidth = 8;   // of an empty zone and an empty block, for a drop
+constexpr double kLeastTargetWidth = 24, kRowTargetHeight = 8;   // of an empty zone and an empty row, for a drop
+constexpr double kBlockTargetWidth = 4;                        // of an empty block without margins. With them it is the margin
+constexpr double kLeastBesideTarget = 6;                       // between a block and the middle of a row's first or last item
 constexpr double kDropLineWidth = 3;
 constexpr double kMostGroupTarget = 24;                       // of an item's middle, which is half of it or this
 
@@ -39,7 +41,7 @@ struct Solved {
     // that is always shown.
     std::optional<Rect> overflowButton;
     // Drop targets. Of each row, empty if the row has no room; an empty zone lies over what fills its place. The blocks'
-    // are strips at the ends if they are empty.
+    // are strips at the panel's edges if they are empty.
     std::vector<std::array<Rect, 3>> zones;
     Rect lead, trail;
 };

@@ -468,7 +468,7 @@ private:
             const Lane& lane = lanes_[r];
             if (lane.shown) edge = lane.bottom;
             if (!lane.pieces.empty()) continue;
-            const double h = none ? slice : std::min(kBlockTargetWidth, height_);
+            const double h = none ? slice : std::min(kRowTargetHeight, height_);
             const double y = none ? height_ - slice * static_cast<double>(r + 1) : std::clamp(edge - gap_ / 2 - h / 2, 0.0, height_ - h);
             const double third = std::max(0.0, right_ - left_) / 3;
             for (std::size_t z = 0; z < 3; z++) out_.zones[r][z] = {left_ + third * static_cast<double>(z), y, third, h};
@@ -479,8 +479,9 @@ private:
         const Band all{0, height_};
         const auto block = [&](const Items& items, bool atEnd) {
             const bool empty = shownOf(items).empty();
-            const double w = empty ? std::min(kBlockTargetWidth, width_) : widthOf(items);
-            const double x = atEnd ? x_ + width_ - w : x_;
+            const double w = empty ? std::min(x_ > 0 ? x_ : kBlockTargetWidth, width_) : widthOf(items);
+            const double edge = empty ? 0 : x_;
+            const double x = atEnd ? 2 * x_ + width_ - edge - w : edge;
             place(items, x, 0, all);
             return Rect{x, 0, w, height_};
         };
@@ -526,16 +527,22 @@ const Rect* frameOf(const Solved& solved, ItemId id) {
     }
     return nullptr;
 }
+// Outside of these a drop goes before or after all that the row has there, however narrow or grouped its items are.
+struct Ends { double left, right; };
+Ends endsOf(const Solved& solved) {
+    const double middle = (solved.lead.right() + solved.trail.x) / 2;
+    return {std::min(solved.lead.right() + kLeastBesideTarget, middle), std::max(solved.trail.x - kLeastBesideTarget, middle)};
+}
 double distance(double v, double low, double high) { return v < low ? low - v : v > high ? v - high : 0; }
 
 // Before or after which item of a list. `area` is where the line may be.
-void dropIn(const Items& items, const Solved& solved, double x, const Rect& area, double emptyX, DropPlace& place) {
+void dropIn(const Items& items, const Solved& solved, double x, const Rect& area, double emptyX, const Ends& ends, DropPlace& place) {
     const Rect *before = nullptr, *after = nullptr;
     place.index = 0;
     for (std::size_t i = 0; i < items.size() && !after; i++) {
         const Rect* frame = frameOf(solved, items[i].id);
         if (!frame) continue;
-        if (x > frame->centre().x) {
+        if (x >= ends.left && (x > frame->centre().x || x >= ends.right)) {
             before = frame;
             place.index = i + 1;
         } else {
@@ -580,7 +587,7 @@ std::optional<DropPlace> dropAt(const Arrangement& a, const Solved& solved, Poin
     for (std::size_t r = 0; r < rows; r++) {
         const Rect here = rowRect(r);
         if (here.empty()) continue;
-        const auto isStrip = [&] { return here.h <= kBlockTargetWidth && distance(p.y, here.y, here.bottom()) == 0; };
+        const auto isStrip = [&] { return here.h <= kRowTargetHeight && distance(p.y, here.y, here.bottom()) == 0; };
         if (!row || isStrip() || distance(p.y, here.y, here.bottom()) < distance(p.y, rowRect(*row).y, rowRect(*row).bottom())) row = r;
         if (isStrip()) break;
     }
@@ -589,6 +596,7 @@ std::optional<DropPlace> dropAt(const Arrangement& a, const Solved& solved, Poin
     DropPlace place{.row = *row};
     const Items* items = nullptr;
     Rect target;
+    Ends ends{-HUGE_VAL, HUGE_VAL};
     if (p.x < solved.lead.right() || p.x >= solved.trail.x) {
         const bool lead = p.x < solved.lead.right();
         place.zone = lead ? Zone::Lead : Zone::Trail;
@@ -612,6 +620,7 @@ std::optional<DropPlace> dropAt(const Arrangement& a, const Solved& solved, Poin
         place.zone = static_cast<Zone>(*zone);
         items = &lists[*zone];
         target = zones[*zone];
+        ends = endsOf(solved);
     }
 
     const double emptyX = place.zone == Zone::Left || place.zone == Zone::Lead ? target.x
@@ -619,12 +628,12 @@ std::optional<DropPlace> dropAt(const Arrangement& a, const Solved& solved, Poin
     for (const Item& i : *items) {
         const Rect* frame = intoGroups && i.type == ItemType::Group ? frameOf(solved, i.id) : nullptr;
         const double edge = frame ? std::min(6.0, frame->w / 4) : 0;   // outside it a drop goes beside the group
-        if (!frame || p.x < frame->x + edge || p.x >= frame->right() - edge) continue;
+        if (!frame || p.x < std::max(frame->x + edge, ends.left) || p.x >= std::min(frame->right() - edge, ends.right)) continue;
         place.group = i.id;
-        dropIn(i.children, solved, p.x, *frame, emptyX, place);
+        dropIn(i.children, solved, p.x, *frame, emptyX, ends, place);
         return place;
     }
-    dropIn(*items, solved, p.x, target, emptyX, place);
+    dropIn(*items, solved, p.x, target, emptyX, ends, place);
     return place;
 }
 
@@ -638,8 +647,11 @@ std::optional<ItemId> groupAt(const Arrangement& a, const Solved& solved, Point 
             if (std::abs(p.x - frame->centre().x) < std::min(frame->w / 2, kMostGroupTarget) / 2) found = i.id;
         }
     };
+    const Ends ends = endsOf(solved);
+    if (p.x >= ends.left && p.x < ends.right) {
+        for (const Row& row : a.rows) for (const Items& zone : row.zones) look(zone);
+    }
     look(a.lead);
-    for (const Row& row : a.rows) for (const Items& zone : row.zones) look(zone);
     look(a.trail);
     return found;
 }

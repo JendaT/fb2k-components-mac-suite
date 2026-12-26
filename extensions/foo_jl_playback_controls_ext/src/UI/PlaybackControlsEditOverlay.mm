@@ -458,7 +458,7 @@ static NSBezierPath *roundedPath(const jl::Rect &rect, double inset, bool dashed
         }
     }
     for (const jl::Rect &block : {_places.lead, _places.trail}) {
-        const bool strip = block.w <= kBlockTargetWidth;  // an empty one, there only for a drop
+        const bool strip = block.w <= std::max(kBlockTargetWidth, kMarginX);  // an empty one, there only for a drop
         if (block.empty() || (strip && !dragging)) continue;
         if (dragging) {
             [[accent colorWithAlphaComponent:0.25] setFill];

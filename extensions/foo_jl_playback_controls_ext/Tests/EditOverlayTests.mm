@@ -320,17 +320,52 @@ static void checkDropLine() {
     for (size_t i = 0; i < std::size(row); i++) {
         const NSRect frame = panel.frame(row[i]);
         for (const bool after : {false, true}) {
-            const NSPoint at = NSMakePoint(after ? NSMaxX(frame) - 2 : NSMinX(frame) + (i == 0 ? 9 : 2), NSMidY(frame));
+            const NSPoint at = NSMakePoint(after ? NSMaxX(frame) - 2 : NSMinX(frame) + (i == 0 ? 6 : 2), NSMidY(frame));
             panel.click(at);
             const ItemId picked = panel.editor->selected().value_or(0);
             const Solved solved = solve(panel.model->arrangement(), [&](const Item &item) { return measureOf(item, panel.timeSize()); }, {400, 60}, 1);
             const auto place = dropAt(panel.editor->now(), solved, jl::point(at));
-            if (i == 0 && !after) continue;  // the block's place comes first there
             CHECK(place && place->row == 1 && place->zone == Zone::Left, "in the same row");
             if (!place) continue;
             const auto &items = panel.editor->now().rows[1].zones[0];
             CHECK_EQ(items[place->index - (after ? 1 : 0)].id, picked, "the line is beside the item that a press picks");
-            CHECK(after ? place->line.right() >= NSMaxX(frame) : place->line.right() <= NSMinX(frame) + 0.51, "on that side");
+            const double before = i == 0 ? NSMinX(frame) + kDropLineWidth : NSMinX(frame) + 0.51;  // at the panel's edge it lies on the item
+            CHECK(after ? place->line.right() >= NSMaxX(frame) : place->line.right() <= before, "on that side");
+        }
+    }
+}
+
+// In front of a row's first item and behind its last, at the middle of their height
+static void checkDropAtEnds() {
+    g_context = "drop at the ends";
+    for (const bool margins : {false, true}) {
+        for (const ItemSize size : {ItemSize::Small, ItemSize::Medium, ItemSize::Large}) {
+            ModelSetup s;
+            Arrangement a;
+            a.id = a.name = "mine";
+            a.margins = margins;
+            const auto item = [&](ItemType type) { Item i(type); i.size = size; return i; };
+            a.rows.push_back({.zones = {{{item(ItemType::Previous), item(ItemType::Stop)}, {}, {item(ItemType::Next), item(ItemType::Mute)}}}});
+            CHECK(static_cast<bool>(s.store.save(a)) && static_cast<bool>(s.store.choose({"main"}, "mine")), "stored");
+            // As high as the items: there is no way in from above.
+            Panel panel(s, {}, NSMakeSize(300, points(size)));
+            const double middleY = points(size) / 2, edge = margins ? 8 : 4;
+            for (const double in : {edge + 1, edge + 5}) {
+                panel.drop(panel.drag(middle(panel.frame(ItemType::Stop))), NSMakePoint(in, middleY));
+                CHECK(panel.shown() == " | [ Stop Previous ] [ ] [ Next Mute ] |", panel.shown().c_str());
+                CHECK(panel.editor->undo(), "back");
+                panel.layOut();
+                panel.drop(panel.drag(middle(panel.frame(ItemType::Next))), NSMakePoint(300 - in, middleY));
+                CHECK(panel.shown() == " | [ Previous Stop ] [ ] [ Mute Next ] |", panel.shown().c_str());
+                CHECK(panel.editor->undo(), "back");
+                panel.layOut();
+            }
+            panel.drop(panel.drag(middle(panel.frame(ItemType::Stop))), middle(panel.frame(ItemType::Previous)));
+            CHECK(panel.shown() == " | [ Group( Previous Stop ) ] [ ] [ Next Mute ] |", "a group all the same");
+            CHECK(panel.editor->undo(), "back");
+            panel.layOut();
+            panel.drop(panel.drag(middle(panel.frame(ItemType::Stop))), NSMakePoint(1, middleY));
+            CHECK(panel.shown() == " Stop | [ Previous ] [ ] [ Next Mute ] |", "and beside all rows");
         }
     }
 }
@@ -508,6 +543,7 @@ int main() {
         checkNothingFires();
         checkDrag();
         checkDropLine();
+        checkDropAtEnds();
         checkForeignDrag();
         checkKeys();
         checkVoiceOver();
