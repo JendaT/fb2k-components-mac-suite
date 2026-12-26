@@ -85,9 +85,8 @@ inline std::vector<Case> all() {
             {run(44100, 2, 900), run(44100, 6, 500), run(88200, 6, 500), flush(), run(88200, 6, 300)}, {}},
         {"wahwah", "nan-range", preset(1.5f, 0.7f, 2.5f, 700.0f, nan), {run(44100, 1, 300)}, {}},
 
-        // With feedback the output grows without limit and is NaN after some 50 frames, by default too.
-        {"phaser", "default", {}, {run(44100, 2, 48, {20})}, {}},
-        {"phaser", "default-to-nan", {}, {run(44100, 2, 6000)}, {}},
+        {"phaser", "default", {}, {run(44100, 2, 6000)}, {}},
+        {"phaser", "8-khz", preset(5.0f, 1.0f, 0.7f, std::int32_t{6}, 0.5f), {run(8000, 2, 6000)}, {}},
         {"phaser", "no-feedback", preset(0.5f, 0.7f, 0.0f, std::int32_t{6}, 0.5f), {run(44100, 2, 6000)}, {}},
         {"phaser", "one-stage", preset(5.0f, 1.0f, 0.0f, std::int32_t{1}, 1.0f), {run(48000, 1, 10000, uneven)}, {}},
         {"phaser", "strongest", preset(5.0f, 1.0f, 0.99f, std::int32_t{12}, 1.0f), {run(48000, 1, 4000, uneven)}, {}},
@@ -134,10 +133,10 @@ inline std::vector<Case> all() {
         c.push_back({e, "flush", preset(middle), {run(44100, 2, 10000), flush(), run(44100, 2, 10000)}, {}});
         c.push_back({e, "end-of-playback", preset(middle),
             {run(44100, 2, 10000), endOfPlayback(), run(44100, 2, 10000), endOfPlayback(), flush(), run(44100, 2, 9000)}, {}});
-        // Nothing is cleared: what is left of one format comes out in the next. Only towards fewer channels, since the
-        // other way the library reads past its buffer (StretchProcessorTests), with a different result each time.
+        // What is left of one rate comes out in the next; with other channels it is dropped.
         c.push_back({e, "formats", preset(middle),
             {run(44100, 6, 9000), run(96000, 6, 16000), run(96000, 2, 16000), run(48000, 1, 9000)}, {}});
+        c.push_back({e, "more-channels", preset(middle), {run(44100, 1, 9000), run(44100, 2, 9000), run(44100, 6, 9000)}, {}});
         c.push_back({e, "192-khz", preset(middle), {run(192000, 2, 50000, {4096})}, {}});
         c.push_back({e, "15-channels", preset(middle), {run(44100, 15, 9000)}, {}});
         // The new format is remembered before the library refuses it, so only the first chunk throws at 0.

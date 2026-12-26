@@ -2,6 +2,13 @@
 
 All notable changes to Effects DSP will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- **Phaser**: No longer breaks into noise and silence almost at once at the default settings.
+- **Pitch, Tempo and Rate Shift**: No loud noise any more when a track with more channels follows.
+
 ## [1.0.0] - 2026-02-14
 
 ### Initial Release

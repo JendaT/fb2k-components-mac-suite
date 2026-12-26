@@ -26,7 +26,8 @@ void PhaserProcessor::process(double* data, std::size_t frames, unsigned channel
 
     for (std::size_t s = 0; s < frames; ++s) {
         const float lfo = lfo_.tick();
-        const double sweep = lowest + (highest - lowest) * 0.5 * (1.0 + lfo * depth);
+        // Below half the sample rate: the filters are unstable from there on.
+        const double sweep = std::min(lowest + (highest - lowest) * 0.5 * (1.0 + lfo * depth), 0.45 * sampleRate_);
         const double w = 2.0 * std::numbers::pi * sweep / sampleRate_;
         const float coeff = static_cast<float>((1.0 - std::tan(w * 0.5)) / (1.0 + std::tan(w * 0.5)));
 
@@ -34,13 +35,11 @@ void PhaserProcessor::process(double* data, std::size_t frames, unsigned channel
             const std::size_t i = s * channels + ch;
             float value = static_cast<float>(data[i] + feedback_[ch] * feedback);
 
-            // Chain of allpass filters, simplified 1st order: y = coeff * (x - y_prev) + x_prev
+            // First-order allpass filters: they shift the phase and leave the loudness, so feedback below 1 dies away.
             for (int st = 0; st < stages; ++st) {
                 float& state = state_[ch][st];
-                const float tmp = coeff * (value - state);
-                value = state + tmp + coeff * value;
-                const float out = coeff * value + state;
-                state = value;
+                const float out = state - coeff * value;
+                state = value + coeff * out;
                 value = out;
             }
 

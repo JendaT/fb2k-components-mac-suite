@@ -6,10 +6,14 @@ StretchProcessor::Result StretchProcessor::process(const double* data, std::size
                                                    unsigned sampleRate, float amount) {
     if (sampleRate != sampleRate_ || channels != channels_) {
         // Remembered before the library accepts it: after a throw the next chunk doesn't try again.
+        const bool otherChannels = channels_ != 0 && channels != channels_;
         sampleRate_ = sampleRate;
         channels_ = channels;
-        library_.setSampleRate(sampleRate);
+        // The channels first, so a refused rate can't leave the library with the old ones for the new chunks.
         library_.setChannels(channels);
+        // It would play what it holds with the new channels, and from a place past its buffers when there are more of them.
+        if (otherChannels) library_.clear();
+        library_.setSampleRate(sampleRate);
     }
 
     if (amount == 0.0f) return Result::Unchanged;

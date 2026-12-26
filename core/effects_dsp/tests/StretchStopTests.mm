@@ -65,9 +65,9 @@ TEST(noFalseAlarm) {
     }
 }
 
-// Today's result: after a refused rate the library keeps the channels it had, and with fewer it reads past the input.
-// Only the address sanitizer stops there. The component's build runs the tests with it, core's own build doesn't.
-TEST(refusedRateReadsPastTheInput) {
+// With the channels the library had before, it would read past the input. Only the address sanitizer stops there. The
+// component's build runs the tests with it, core's own build doesn't.
+TEST(refusedRateReadsOnlyTheInput) {
     if (!dlsym(RTLD_DEFAULT, "__asan_init")) return;
     const auto afterRate = [](unsigned rate) {
         return stopOf([rate] {
@@ -78,8 +78,6 @@ TEST(refusedRateReadsPastTheInput) {
             stretch.process(data.data(), 9000, 2, rate, 10);
         });
     };
-    const std::string text = afterRate(352800);
-    CHECK(text.find("heap-buffer-overflow") != std::string::npos);
-    CHECK(text.find("READ of size 216000") != std::string::npos);
+    CHECK_EQ(afterRate(352800), "");
     CHECK_EQ(afterRate(96000), "");
 }

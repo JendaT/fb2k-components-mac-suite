@@ -2,17 +2,14 @@
 
 Each one is moved as it is, with a test that records it where the last column names one. Fixing is the user's decision, in commits of its own. The maps in `map/` list more that nobody has met again yet.
 
-**First to decide:** the four marked with a star. They lose data, end the player, or are probably audible.
+**First to decide:** the three marked with a star. They lose data, end the player, or are probably audible.
 
 ## Loses data, crashes or hangs
 
 | Component | Where | What happens | Recorded by |
 |---|---|---|---|
 | * Effects DSP | stretch effects, SoundTouch's asserts | They end the player: exactly 16 channels; rate below -100 %; stereo tempo shift in chunks of 1 or 31 frames (arm64) | `StretchStopTests` |
-| * Effects DSP | phaser | Each stage amplifies: at the default settings the output grows without limit and becomes NaN after about 50 frames | reference output |
 | Effects DSP | stretch effects | The first chunk throws above 192 kHz or at 17 or more channels, even at amount 0 | recorded |
-| Effects DSP | stretch effects | After a refused rate that comes with another channel count, the library keeps the old count and reads past the input | recorded in part |
-| Effects DSP | SoundTouch `FIFOSampleBuffer::setChannels` | Keeps the read position: a switch to more channels can read past the buffer | recorded |
 | Effects DSP | rate of exactly -100 % | Loops or writes out of bounds, by the map. Not run | - |
 | Tidal | `parseURL` | Never returns for a web link with a malformed escape (`https://tidal.com/browse/track/%FF`) | recorded |
 | Tidal | response parsing | A null, array or object as a count raises an exception (no longer for a pasted track link); a count above 2^63 becomes negative | recorded |
@@ -193,3 +190,13 @@ Found by clang's `-Wexit-time-destructors` over all components and by reading. A
 | Component | Where | What happened | Recorded by |
 |---|---|---|---|
 | Cloud Streamer | `CloudInputDecoder`, SoundCloud and Mixcloud | A decoder's or yt-dlp's error that named the signed stream address went to foobar2000 and the console unchanged, and the console always got the address's first 80 characters. Tidal's clean-up now serves both (`core/fb2k/SignedAddresses.h`) | `signedAddressesAreNotTold` |
+
+# Corrected: two effects of Effects DSP
+
+Corrected on 2026-12-26 with the user's OK, for the Mac and Windows. Neither was listened to in foobar2000.
+
+| Component | Where | What happened | Recorded by |
+|---|---|---|---|
+| Effects DSP | phaser | Each stage amplified instead of only shifting the phase, so at the default settings the output grew without limit and became NaN after about 50 frames | `PhaserProcessorTests` |
+| Effects DSP | Pitch, Tempo and Rate Shift | When a track with more channels followed, SoundTouch read past its buffers and played what was there, at any level. The library is now emptied when the channels change; up to about a tenth of a second of the track before is dropped | `StretchProcessorTests` |
+| Effects DSP | Pitch, Tempo and Rate Shift | After a refused rate that came with another channel count, the library kept the old count and read past the input | `StretchProcessorTests`, `StretchStopTests` |

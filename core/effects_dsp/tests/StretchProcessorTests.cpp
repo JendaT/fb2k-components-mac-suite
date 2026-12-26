@@ -55,7 +55,7 @@ TEST(refusedFormatsThrowOnce) {
     }
 }
 
-// Today's result: the library's buffer counts its read position in frames and keeps the number when the channels change.
+// Why StretchProcessor empties the library when the channels change: its buffer counts its read position in frames and keeps the number when the channels change.
 // With more channels it then points too far, and past the end of the buffer if there was more to read.
 TEST(moreChannelsMoveTheReadPosition) {
     soundtouch::FIFOSampleBuffer buffer(1);
@@ -69,9 +69,8 @@ TEST(moreChannelsMoveTheReadPosition) {
     CHECK_EQ(buffer.ptrBegin()[0], 20.0f);                 // 10 would be right
 }
 
-// Today's result: the library refuses the rate before it hears of the channels, so it takes the 6 channels that follow
-// for the stereo it had. With fewer channels it reads past the input: StretchStopTests.
-TEST(refusedRateKeepsTheChannels) {
+// After a refused rate the library has the new channels all the same.
+TEST(refusedRateTakesTheChannels) {
     StretchProcessor stretch(Stretch::Rate);
     const std::vector<double> data(9000 * 6, 1.0);
     stretch.process(data.data(), 9000, 2, 44100, 10);
@@ -79,9 +78,29 @@ TEST(refusedRateKeepsTheChannels) {
     try { stretch.process(data.data(), 9000, 6, 352800, 10); } catch (const std::runtime_error&) { threw = true; }
     CHECK(threw);
     CHECK(stretch.process(data.data(), 9000, 6, 352800, 10) == Result::Replaced);
-    const auto out = stretch.output();
-    const std::size_t written = out.size() / 3;             // 2 of 6 channels; the rest stays silent
-    CHECK(written > 100);
-    CHECK_NEAR(out[written - 1], 1.0f, 0.01f);
-    CHECK(std::all_of(out.begin() + static_cast<std::ptrdiff_t>(written), out.end(), [](float v) { return v == 0; }));
+    CHECK_NEAR(stretch.output().back(), 1.0f, 0.01f);
+}
+
+// With another number of channels the effect starts afresh, as after a seek. (A new one differs by some 20 frames: the
+// library fills in the silence before the start for stereo, before it hears of the channels.)
+TEST(otherChannelsStartAfresh) {
+    std::vector<double> data(9000 * 6);
+    for (std::size_t i = 0; i < data.size(); ++i) data[i] = 0.4 * std::sin(0.013 * static_cast<double>(i));
+    struct Kind { Stretch kind; float amount; };
+    for (const Kind k : {Kind{Stretch::Pitch, 3.5f}, Kind{Stretch::Tempo, 12.5f}, Kind{Stretch::Rate, 12.5f}}) {
+        for (const auto& [before, after] : {std::pair{1u, 2u}, std::pair{1u, 6u}, std::pair{2u, 6u}, std::pair{6u, 2u}}) {
+            StretchProcessor used(k.kind), fresh(k.kind);
+            for (int i = 0; i < 3; ++i) used.process(data.data(), 7000, before, 44100, k.amount);
+            fresh.process(data.data(), 7000, after, 44100, k.amount);
+            fresh.reset();
+            for (int i = 0; i < 4; ++i) {
+                const Result a = used.process(data.data(), 9000, after, 44100, k.amount);
+                const Result b = fresh.process(data.data(), 9000, after, 44100, k.amount);
+                CHECK(a == b);
+                if (a != Result::Replaced || b != Result::Replaced) continue;
+                CHECK_EQ(used.output().size(), fresh.output().size());
+                CHECK(std::ranges::equal(used.output(), fresh.output()));
+            }
+        }
+    }
 }
