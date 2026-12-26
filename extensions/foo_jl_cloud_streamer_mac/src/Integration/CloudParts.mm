@@ -17,7 +17,7 @@ CloudPlatform macPlatform(std::shared_ptr<SettingsStore> settings, std::shared_p
         .clock = makeClock(),
         .executor = executor,
         .files = makeFiles(),
-        .processes = makeProcesses(),
+        .processes = decomposing(makeProcesses()),
         .reachability = makeReachability(executor),
         .settings = std::move(settings),
         .console = std::move(console),

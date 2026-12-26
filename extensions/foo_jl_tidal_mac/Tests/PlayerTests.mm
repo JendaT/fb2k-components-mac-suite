@@ -447,6 +447,8 @@ int main(int argc, const char *argv[]) {
                     testCancelWhilePreparing(rig);
                     testSearchWithByteOrderMark(rig);
                     testCoverIdBeyondHex(rig);
+                    const std::string said = saidOfSignedAddresses(rig);
+                    CHECK(said == kSaidOfSignedAddresses, "%s", said.c_str());
                 }
                 if (argc > 1) {
                     (void)difference(rig, scenario, {});

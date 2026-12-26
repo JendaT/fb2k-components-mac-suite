@@ -6,8 +6,8 @@
 //  to what the Mac has:
 //   - the CLI: serviceSetupConfig (the CLI path, else the bundled CLI even
 //     while "Use the bundled CLI" is off);
-//   - the lane: actionsAcquireSetupLane / actionsReleaseLane,
-//     actionsWhyNoBootstrap, actionsSetSetupHold;
+//   - the lane: LaneRuns::acquireSetupLane / LaneRuns::releaseLane,
+//     LaneRuns::whyNoBootstrap, LaneRuns::setSetupHold;
 //   - the settings: what Create writes goes out as
 //     IntakeSettingsDidChangeNotification with
 //     setupFlowNotificationObject(), so the preferences page can tell the
@@ -36,7 +36,7 @@
 
 namespace intake JL_HIDDEN {
 
-// actionsStartRunScan, next to tagFlowInit: starts the session, which
+// ActionMenu::start, next to tagFlowInit: starts the session, which
 // deletes the spec files (setupspec-<pid>-<serial>.json) of processes no
 // longer alive from `outputDirectory`, on its queue.
 void setupFlowInit(const std::string &outputDirectory);
@@ -46,7 +46,7 @@ void setupFlowInit(const std::string &outputDirectory);
 // the session refuses (SetupSession::open, which has `defaults` too).
 bool setupFlowOpen(NSWindow *host, SetupMode mode, const SetupDefaults &defaults, std::string *why = nullptr);
 
-// actionsShutdown, next to tagFlowShutdown: ends the sheet without a
+// ActionMenu::shutdown, next to tagFlowShutdown: ends the sheet without a
 // result, SIGTERMs version, doctor and bootstrap, leaves a real init alone
 // (its settings steps do not run), releases the hold.
 void setupFlowShutdown();

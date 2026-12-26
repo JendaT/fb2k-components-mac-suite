@@ -121,7 +121,7 @@ at most one mutating call at a time [`core/intake/IntakeMutationLane.h`]:
   request (a holder then counts as one more) and, when the lane is free
   again, runs one more reload before the chunk. A busy lane (a click took
   it between chunks, or before CLI 0.5.0 an automatic scan), or an Execute
-  follow-up still to run (the same rule as `actionsLaneFree`, so the follow-up's gc finds
+  follow-up still to run (the same rule as `LaneRuns::laneFree`, so the follow-up's gc finds
   the lane free), is retried with one `dispatch_after` of 2 s on the main queue,
   never two at once, never after quit, with one Info line per wait; no CLI
   call is queued. When the wait ends, a reload runs before the chunk. After
@@ -374,7 +374,7 @@ never scanned.
   by an earlier one. While the lane is busy a due income is retried every
   5 s.
 - **Startup.** After the session's first Ready load, with `auto_scan` on,
-  once the leftover-run scan is done (`actionsAfterRunScan`), every income
+  once the leftover-run scan is done (`LaneRuns::afterRunScan`), every income
   folder the presence check finds local is due at once. One on a network
   volume waits for events; a missing one gets nothing.
 
@@ -388,7 +388,7 @@ gets one `lstat`, which must show a directory. A folder on a mounted share
 counts as present unexamined. Missing (an absent folder, an unmounted
 share, a symlink loop): no scan, one Debug line.
 
-**The run** (`actionsStartAutoScan`, main thread).
+**The run** (`LaneRuns::startAutoScan`, main thread).
 
 - It starts only when the lane is free (not after quit, the leftover-run
   scan done, nothing holding the lane, no Execute follow-up waiting for its
@@ -396,7 +396,7 @@ share, a symlink loop): no scan, one Debug line.
   follow-up's delete refuses while a scan holds it; with CLI 0.5.0 also no
   propose chain running, and no confirmation open or being prepared, as the
   scan would refuse the confirmed command: the Delete, Execute and picker
-  flows and the Reject sheet; `actionsLaneFree`, `autoScanLaneFree`), the
+  flows and the Reject sheet; `LaneRuns::laneFree`, `autoScanLaneFree`), the
   CLI is configured and the provider is not inert. It takes the lane as
   `LaneHolder::Scan`, begins its status-bar entry and starts
   `scan <name> --json` (class Mutating: output files in the cache folder,
@@ -439,7 +439,7 @@ after gc ended.
 service starts, and at once on a change (one Info line): off drops the
 pending scans and the sink matches nothing, while a running scan finishes
 with the propose after it; on starts nothing until the next counted event.
-`on_quit` calls `autoScanShutdown` right after `actionsShutdown`: nothing
+`on_quit` calls `autoScanShutdown` right after `ActionMenu::shutdown`: nothing
 is scheduled or started afterwards, a running scan goes on (mutating calls
 are not killed before the cap) and its result only releases the lane. The
 driver's state is leaked like IntakeActions', and every main-queue block

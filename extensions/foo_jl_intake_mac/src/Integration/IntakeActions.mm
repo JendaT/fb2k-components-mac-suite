@@ -505,66 +505,6 @@ ProcessRunner &actionsRunner() {
     return *runner;
 }
 
-void actionsStartRunScan() {
-    actionMenu().start();
-}
-
-void actionsShutdown() {
-    actionMenu().shutdown();
-}
-
-RootErrorStore &actionsErrorStore() {
-    return actionErrors();
-}
-
-uint64_t actionsAcquireTagWriteLane() {
-    return actionMenu().runs().acquireTagWriteLane();
-}
-
-void actionsReleaseLane(uint64_t token) {
-    actionMenu().runs().releaseLane(token);
-}
-
-std::string actionsWhyNotStartable() {
-    return actionMenu().runs().whyNotStartable();
-}
-
-uint64_t actionsAcquireSetupLane(LaneHolder holder, std::string &why) {
-    return actionMenu().runs().acquireSetupLane(holder, why);
-}
-
-std::string actionsWhyNoBootstrap() {
-    return actionMenu().runs().whyNoBootstrap();
-}
-
-void actionsSetSetupHold(bool on) {
-    actionMenu().runs().setSetupHold(on);
-}
-
-const std::string &actionsOutputDirectory() {
-    return actionMenu().runs().host().outputDirectory;
-}
-
-void actionsSetRootTooltip(const std::string &id, const std::string &text, IntakeStatus baseline) {
-    actionMenu().runs().setRootTooltip(id, text, baseline, false);
-}
-
-void actionsAfterRunScan(std::function<void()> fn) {
-    actionMenu().runs().afterRunScan(std::move(fn));
-}
-
-bool actionsLaneBusy() {
-    return actionMenu().runs().lane().busy();
-}
-
-bool actionsLaneFree() {
-    return actionMenu().runs().laneFree();
-}
-
-AutoScanStart actionsStartAutoScan(const AutoScanJob &job, AutoScanDone done) {
-    return actionMenu().runs().startAutoScan(job, std::move(done));
-}
-
 } // namespace intake
 
 JL_COMPONENT_BEGIN(intake)

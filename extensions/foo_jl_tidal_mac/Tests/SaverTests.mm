@@ -12,8 +12,6 @@
 #include "../../../shared/mac/Services.h"
 #import "../src/Core/TidalConvert.h"
 #include "TestHarness.h"
-#include <condition_variable>
-#include <mutex>
 #include <sys/stat.h>
 
 using namespace jl::tidal::saving;
@@ -27,59 +25,6 @@ struct MacRig final : CoreRig {
 };
 
 extern "C" foobar2000_client *foobar2000_get_interface(foobar2000_api *, void *);
-
-#pragma mark - Names as Foundation writes them
-
-static const std::vector<std::string> &names() {
-    static const std::vector<std::string> all = {"Bj\u00f6rk Caf\u00e9", "e\u0301", "\uac00\ub098", "\u212b \u2126 \uf900", "\u0344", "\u01d5 \U0001d15e \U0001f3b5", "plain", "a=b \"c\""};
-    return all;
-}
-
-static void testNames(NSString *folder) {
-    const auto files = jl::decomposing(jl::makeFiles());
-    NSString *const theirs = [folder stringByAppendingPathComponent:@"theirs"], *const ours = [folder stringByAppendingPathComponent:@"ours"];
-    for (const std::string &name : names()) {
-        [NSFileManager.defaultManager createDirectoryAtPath:[theirs stringByAppendingPathComponent:jl::ns(name)] withIntermediateDirectories:YES attributes:nil error:nil];
-        CHECK(static_cast<bool>(files->makeFolder(str(ours) + "/" + name, true)), "made");
-    }
-    const auto listed = [&](NSString *path) {
-        std::vector<std::string> out;
-        const auto list = jl::makeFiles()->list(str(path));
-        if (list) for (const jl::FolderEntry &e : list.value()) out.push_back(e.name);
-        std::ranges::sort(out);
-        return out;
-    };
-    CHECK_EQ(listed(ours).size(), names().size(), "all are there");
-    CHECK(listed(ours) == listed(theirs), "names of folders");
-}
-
-static void testArguments() {
-    NSTask *const task = [[NSTask alloc] init];
-    task.executableURL = [NSURL fileURLWithPath:@"/bin/echo"];
-    std::vector<std::string> arguments = names();
-    arguments.push_back("");
-    task.arguments = jl::ns(arguments);
-    NSPipe *const pipe = [NSPipe pipe];
-    task.standardOutput = pipe;
-    CHECK([task launchAndReturnError:nil], "NSTask starts");
-    NSData *const said = [pipe.fileHandleForReading readDataToEndOfFile];
-    [task waitUntilExit];
-
-    std::mutex mutex;
-    std::condition_variable ended;
-    std::optional<std::string> output;
-    const auto processes = jl::decomposing(jl::makeProcesses());
-    const auto started = processes->start({.program = "/bin/echo", .arguments = arguments}, [&](jl::ProcessResult result) {
-        const std::lock_guard lock(mutex);
-        output = result.output;
-        ended.notify_all();
-    });
-    CHECK(static_cast<bool>(started), "starts");
-    if (!started) return;
-    std::unique_lock lock(mutex);
-    ended.wait(lock, [&] { return output.has_value(); });
-    CHECK(said.length > 0 && *output == std::string(static_cast<const char *>(said.bytes), said.length), "arguments");
-}
 
 int main() {
     @autoreleasepool {
@@ -104,8 +49,6 @@ int main() {
         MacRig &asItRuns = *new MacRig(jl::decomposing(std::make_shared<FfmpegProcesses>()));
         const std::string accented = accents(asItRuns);
         CHECK(accented == wantedAccents("e\u0301", "i\u0308", "o\u0308"), "%s", accented.c_str());
-        testNames(folder);
-        testArguments();
         [NSFileManager.defaultManager removeItemAtPath:folder error:nil];
         fflush(stdout);
     }

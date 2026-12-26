@@ -29,7 +29,7 @@ FRAMEWORKS="-framework Foundation -framework AppKit -framework UniformTypeIdenti
 
 # Compiled once for all. To the linker by name: -x objective-c++ would take them for sources.
 MAC_OBJECTS=()
-for name in MacBridge MacDecomposed MacExecutor MacImages MacPrompts MacText; do
+for name in MacBridge MacDecomposing MacExecutor MacImages MacPrompts MacText; do
     core_cxx $CXXFLAGS -c "$SHARED_DIR/mac/$name.mm" -o "$TEST_BUILD_DIR/$name.o"
     MAC_OBJECTS+=(-Xlinker "$TEST_BUILD_DIR/$name.o")
 done

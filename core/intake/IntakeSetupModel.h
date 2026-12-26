@@ -136,7 +136,7 @@ struct BuildResultText {
 struct BuildState {
     BuildPhase phase = BuildPhase::Idle;
     double startedAt = 0;       // seconds, on the clock of buildRunningText's now
-    std::string blocker;        // actionsWhyNoBootstrap(), "" when Build may start
+    std::string blocker;        // LaneRuns::whyNoBootstrap(), "" when Build may start
     BuildResultText result;     // Finished
     // The layout block: one topLevelLine per tree; empty while reading.
     bool layoutReading = false;
@@ -333,7 +333,7 @@ bool lateInitApplies(const SetupSettings &atCreate, const SetupSettings &now);
 // "Settings change during a build"); None when it may go on.
 BuildStop buildStopFor(const SetupSettings &now, const std::string &out);
 
-// What actionsWhyNoBootstrap() reads.
+// What LaneRuns::whyNoBootstrap() reads.
 struct BootstrapLaneInput {
     bool ready = true;          // the leftover-run scan is done
     LaneHolder holder = LaneHolder::None;

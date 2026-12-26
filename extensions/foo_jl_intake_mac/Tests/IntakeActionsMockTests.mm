@@ -95,7 +95,7 @@ void click(host::Actions &subject, const std::string &folder, const std::string 
     CHECK_EQ(std::string("no such item"), title, "the menu");
 }
 
-bool ended() { return pumpUntil([] { return !::intake::actionsLaneBusy() && !world().refreshes.empty(); }); }
+bool ended() { return pumpUntil([] { return !jl::intake::actionMenu().runs().lane().busy() && !world().refreshes.empty(); }); }
 
 } // namespace
 

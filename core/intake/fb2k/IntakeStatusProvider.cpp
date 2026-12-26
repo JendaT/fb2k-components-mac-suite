@@ -45,7 +45,7 @@
 //  pass over a handful of entries and a string copy), then finds no
 //  callback under one uncontended lock and stops.
 //
-//  Quit: actionsShutdown empties the model and the hub calls the handler
+//  Quit: ActionMenu::shutdown empties the model and the hub calls the handler
 //  once (the line goes, callbacks fire once); the hub then calls it never
 //  again, so the provider answers false and an empty list, and fires
 //  nothing. Its state is leaked on purpose (no static destructor): a host

@@ -9,8 +9,8 @@
 
 #include "../Core/IntakeLinkReader.h"
 #include "../Core/IntakeWatchStreams.h"
-#include "IntakeActions.h"
 #include "IntakeMounts.h"
+#include "intake/fb2k/IntakeActionFlow.h"
 #include "intake/fb2k/IntakePlatform.h"
 
 #include <sys/stat.h>
@@ -29,9 +29,9 @@ AutoScanDriver &autoScanDriver() {
             return lstat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
         };
         host.currentEventId = &currentWatchEventId;
-        host.laneFree = &actionsLaneFree;
-        host.startScan = &actionsStartAutoScan;
-        host.afterRunScan = &actionsAfterRunScan;
+        host.laneFree = [] { return actionMenu().runs().laneFree(); };
+        host.startScan = [](const AutoScanJob &job, AutoScanDone done) { return actionMenu().runs().startAutoScan(job, std::move(done)); };
+        host.afterRunScan = [](std::function<void()> fn) { actionMenu().runs().afterRunScan(std::move(fn)); };
         return new AutoScanDriver(std::move(host));
     }();
     return *driver;

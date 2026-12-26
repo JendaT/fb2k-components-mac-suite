@@ -9,9 +9,9 @@
 
 #include "IntakeSetupFlow.h"
 
-#include "IntakeActions.h"
-#include "IntakeActivityHub.h"
+#include "intake/fb2k/IntakeActionFlow.h"
 #include "intake/fb2k/IntakeConfig.h"
+#include "intake/fb2k/IntakeStatusProvider.h"
 #include "IntakeMounts.h"
 #include "IntakeService.h"
 
@@ -29,10 +29,10 @@ id g_settingsObserver = nil;
 SetupSessionHost makeHost() {
     SetupSessionHost host;
     host.setupConfig = [](CliConfig &config, std::string &why) { return serviceSetupConfig(config, why); };
-    host.acquireLane = [](LaneHolder holder, std::string &why) { return actionsAcquireSetupLane(holder, why); };
-    host.releaseLane = [](uint64_t token) { actionsReleaseLane(token); };
-    host.whyNoBootstrap = [] { return actionsWhyNoBootstrap(); };
-    host.setHold = [](bool on) { actionsSetSetupHold(on); };
+    host.acquireLane = [](LaneHolder holder, std::string &why) { return actionMenu().runs().acquireSetupLane(holder, why); };
+    host.releaseLane = [](uint64_t token) { actionMenu().runs().releaseLane(token); };
+    host.whyNoBootstrap = [] { return actionMenu().runs().whyNoBootstrap(); };
+    host.setHold = [](bool on) { actionMenu().runs().setSetupHold(on); };
     host.settings = &config::store();
     host.settingsWritten = [] {
         [[NSNotificationCenter defaultCenter] postNotificationName:IntakeSettingsDidChangeNotification
@@ -41,9 +41,9 @@ SetupSessionHost makeHost() {
     host.statusChanged = [] {
         [[NSNotificationCenter defaultCenter] postNotificationName:IntakeStatusDidChangeNotification object:nil];
     };
-    host.activityBegin = [](const std::string &key, ActivityKind kind) { activityBegin(key, kind, 0, std::string()); };
+    host.activityBegin = [](const std::string &key, ActivityKind kind) { activityHub().begin(key, kind, 0, std::string()); };
     host.activityEnd = [](const std::string &key, const ActivityResult &result, std::optional<size_t> count) {
-        activityEnd(key, result, count);
+        activityHub().end(key, result, count);
     };
     host.refresh = [] { serviceRefreshAfterCommand(); };
     host.incomeFolders = [] { return serviceActionInfo().incomeFolders; };

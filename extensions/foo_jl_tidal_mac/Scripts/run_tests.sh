@@ -25,7 +25,7 @@ OBJCXX_FLAGS=(-x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall
               -fsanitize=address,undefined -fno-omit-frame-pointer -DJL_OBJC_PREFIX=foo_jl_tidal)
 
 echo "==> Compiling shared/mac..."
-for name in MacBridge.mm MacExecutor.mm MacDecomposed.mm MacClock.cpp MacFiles.cpp MacProcesses.cpp; do
+for name in MacBridge.mm MacExecutor.mm MacDecomposing.mm MacClock.cpp MacFiles.cpp MacProcesses.cpp; do
     clang++ "$CORE_TARGET" "${CORE_INCLUDES[@]}" "${OBJCXX_FLAGS[@]}" -c "$CORE_ROOT/shared/mac/$name" \
         -o "$TEST_BUILD_DIR/${name%.*}.o"
 done
@@ -113,7 +113,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$CORE_DIR"/fb2k/{TidalAlbumArtExtractor,TidalConfig,TidalDashFlacFile,TidalHost,TidalInputDecoder,TidalPlaylistLock}.cpp \
     "$CORE_DIR"/fb2k/{TidalMemoryFile,TidalPrefetch,TidalSources,TidalTrackInfo}.cpp \
     "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
-    -Xlinker "$TEST_BUILD_DIR/MacFiles.o" -Xlinker "$TEST_BUILD_DIR/MacDecomposed.o" -Xlinker "$TEST_BUILD_DIR/MacProcesses.o" \
+    -Xlinker "$TEST_BUILD_DIR/MacFiles.o" -Xlinker "$TEST_BUILD_DIR/MacDecomposing.o" -Xlinker "$TEST_BUILD_DIR/MacProcesses.o" \
     "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/player_tests"
 
@@ -132,7 +132,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/SaverTests.mm" \
     "$PROJECT_DIR/src/Integration/TidalMenuActions.mm" \
     "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalPlaylistLock,TidalSavedFiles,TidalSaveMenu,TidalSaver}.cpp \
-    -Xlinker "$TEST_BUILD_DIR/MacFiles.o" -Xlinker "$TEST_BUILD_DIR/MacDecomposed.o" -Xlinker "$TEST_BUILD_DIR/MacProcesses.o" \
+    -Xlinker "$TEST_BUILD_DIR/MacFiles.o" -Xlinker "$TEST_BUILD_DIR/MacDecomposing.o" -Xlinker "$TEST_BUILD_DIR/MacProcesses.o" \
     "${SDK_FLAGS[@]}" "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/saver_tests"
 
