@@ -14,7 +14,7 @@ public:
 
     // left: of the time for all of it. Nothing: the reply is the last word.
     std::optional<Millis> next(const SourceReply& reply, Millis left) {
-        const bool again = reply.error ? reply.error->code == ArtworkError::Timeout : reply.busy();
+        const bool again = reply.busy() || (reply.error && reply.error->code == ArtworkError::Timeout);
         if (!again || tries_ == kWaits.size()) return std::nullopt;
         const Millis wait = reply.retryAfter.value_or(kWaits[tries_]);
         if (wait > kLongestAsked || wait >= left) return std::nullopt;

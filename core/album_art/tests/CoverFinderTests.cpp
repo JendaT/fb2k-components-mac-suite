@@ -1,4 +1,5 @@
 #include "album_art/CoverFinder.h"
+#include "album_art/Deezer.h"
 #include "common/Text.h"
 #include "common/tests/Check.h"
 #include "PictureSamples.h"
@@ -101,8 +102,11 @@ struct Bench {
     std::shared_ptr<TestLog> log = std::make_shared<TestLog>();
     std::map<std::string, std::string> pictures;
     std::shared_ptr<Source> a = std::make_shared<Source>("a"), b = std::make_shared<Source>("b"), c = std::make_shared<Source>("c");
-    std::shared_ptr<CoverFinder> finder = std::make_shared<CoverFinder>([this] { return ArtworkSources{a, b, c}; }, std::make_shared<PictureLoader>(http, executor, codec), codec,
-                                                                        executor, std::shared_ptr<Clock>(std::shared_ptr<void>(), &executor->clock()), log);
+    std::shared_ptr<Clock> clock{std::shared_ptr<void>(), &executor->clock()};
+    std::shared_ptr<CoverFinder> finderOf(CoverFinder::MakeSources sources) {
+        return std::make_shared<CoverFinder>(std::move(sources), std::make_shared<PictureLoader>(http, executor, codec), codec, executor, clock, log);
+    }
+    std::shared_ptr<CoverFinder> finder = finderOf([this] { return ArtworkSources{a, b, c}; });
     FinderResult result;
     std::string said;
     int calls = 0;
@@ -182,6 +186,31 @@ TEST(whoAnswered) {
     CHECK_EQ(t.found(), "none");
     t.b->on = t.c->on = false;
     CHECK_EQ(t.found(), "none, not all answered");
+}
+
+// Over http, with Deezer's quota error, which comes with status 200: another day may bring a cover.
+TEST(aServiceThatRefuses) {
+    Bench t;
+    t.finder = t.finderOf([&t] { return ArtworkSources{std::make_shared<AlbumSearchSource>(kDeezer, t.http, t.executor, t.clock)}; });
+    TrackInfo track;
+    track.artist = track.albumArtist = "Artist";
+    track.album = "Album";
+    const std::string quota = R"({"error":{"message":"Quota limit exceeded","code":4}})";
+    const auto found = [&t] {
+        t.find();
+        t.run();
+        for (const int wait : {2000, 5000, 10000}) {
+            t.executor->advance(Millis(wait));
+            t.run();
+        }
+        return t.said;
+    };
+    t.pictures = {{deezerUrl(track), quota}};
+    CHECK_EQ(found(), "none, not all answered");
+    t.pictures = {{deezerUrl(track), R"({"data":[{"id":7,"title":"Album","nb_tracks":10,"cover_xl":"https://img.example/a.jpg","artist":{"name":"Artist"}}]})"}, {deezerTracksUrl("7"), quota}};
+    CHECK_EQ(found(), "none, not all answered | 7: Same artist and title");
+    t.pictures = {{deezerUrl(track), R"({"data":[],"total":0})"}};
+    CHECK_EQ(found(), "none");
 }
 
 // The source ends itself. What it had found still counts, but there is no time for a picture.

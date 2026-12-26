@@ -39,7 +39,7 @@ struct SourceReply {
     Bytes body;
     std::optional<Millis> retryAfter = {};                         // the server's wish. Nothing also if it named a date
 
-    bool busy() const { return !error && (status == 429 || status == 503); }
+    bool busy() const { return error ? error->code == ArtworkError::RateLimited : status == 429 || status == 503; }
     std::string_view text() const { return {reinterpret_cast<const char*>(body.data()), body.size()}; }
 };
 SourceReply sourceReply(Result<HttpResponse> response);
@@ -60,6 +60,7 @@ public:
 
 protected:
     virtual void begin(const TrackInfo& track) = 0;                // asks, and calls end in the end
+    virtual std::optional<SourceError> refusalIn(const SourceReply& reply) const { (void)reply; return std::nullopt; }   // an error that comes with status 200
     virtual void beginTracks(const std::string& albumId) { (void)albumId; endTracks({}); }   // asks, and calls endTracks in the end
     void end(std::optional<SourceError> error = {});               // with found_. The last call of whoever makes it
 
@@ -103,6 +104,7 @@ struct AlbumSearch {
     std::vector<RemoteArtwork> (*artwork)(std::string_view reply);
     std::string (*tracksUrl)(std::string_view albumId);
     TrackPage (*tracks)(std::string_view reply);
+    std::optional<SourceError> (*refusal)(std::string_view reply) = nullptr;   // if it sends its errors with status 200
 };
 class AlbumSearchSource final : public HttpSource {
 public:
@@ -114,6 +116,7 @@ public:
 private:
     static constexpr std::size_t kMostPages = 3;
 
+    std::optional<SourceError> refusalIn(const SourceReply& reply) const override { return service_.refusal ? service_.refusal(reply.text()) : std::nullopt; }
     void begin(const TrackInfo& track) override;
     void beginTracks(const std::string& albumId) override;
     void askPage(std::string url, TrackList before, std::size_t page);

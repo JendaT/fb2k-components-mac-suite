@@ -50,4 +50,14 @@ TrackPage deezerTracks(std::string_view reply) {
     return page;
 }
 
+std::optional<SourceError> deezerRefusal(std::string_view reply) {
+    constexpr int kQuota = 4;                                      // 50 requests in 5 seconds
+    const Json json = jsonObject(reply);
+    const Json* error = json.find("error");
+    if (!error || !error->asObject()) return std::nullopt;
+    const int code = countIn(*error, "code");
+    if (code == kQuota) return SourceError{ArtworkError::RateLimited, std::string("Rate limited by ") + kDeezer.name};
+    return SourceError{ArtworkError::ApiError, std::string(kDeezer.name) + " error: " + std::to_string(code)};
+}
+
 JL_COMPONENT_END

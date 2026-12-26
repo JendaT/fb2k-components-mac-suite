@@ -104,9 +104,10 @@ void HttpSource::ask(HttpRequest request, std::function<void(const SourceReply&)
 void HttpSource::send(std::shared_ptr<Request> request) {
     http_->send(request->http, running_, [weak = weak_from_this(), executor = executor_, token = running_, request](Result<HttpResponse> response) {
         // The source may go only on the main thread, so it isn't held here.
-        executor->postMain([weak, token, request, reply = sourceReply(std::move(response))] {
+        executor->postMain([weak, token, request, reply = sourceReply(std::move(response))]() mutable {
             const auto self = weak.lock();
             if (!self || token.cancelled()) return;
+            if (!reply.error && reply.status == 200) reply.error = self->refusalIn(reply);
             const std::optional<Millis> wait = request->retry.next(reply, self->left());
             if (!wait) {
                 request->answer(reply);

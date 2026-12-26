@@ -164,6 +164,43 @@ TEST(listsThatFail) {
     CHECK(got->calls == 1 && !got->tracks && got->error && got->error->code == ArtworkError::ApiError);
 }
 
+// Deezer sends its errors with status 200.
+TEST(refusals) {
+    const std::string quota = R"({"error":{"type":"Exception","message":"Quota limit exceeded","code":4}})";
+    const auto code = [](std::string_view reply) { const auto e = deezerRefusal(reply); return e ? e->message : "-"; };
+    CHECK_EQ(code(quota), "Rate limited by Deezer");
+    CHECK_EQ(code(R"({"error":{"type":"DataException","message":"no data","code":800}})"), "Deezer error: 800");
+    CHECK_EQ(code(R"({"error":{}})"), "Deezer error: 0");
+    for (const char* other : {R"({"data":[],"total":0})", R"({"error":[]})", "[]", "oops", ""}) CHECK_EQ(code(other), "-");
+
+    Lists l;
+    l.replies[kFirst] = {200, quota};
+    auto got = l.tracks();
+    l.run(Millis(1999));
+    CHECK_EQ(l.http->requests().size(), 2u);                       // the search, the list
+    l.page(kFirst, 2, R"(,"total":2)");
+    l.run(Millis(1));
+    CHECK(got->calls == 1 && got->tracks && !got->error);
+    l.replies[kFirst] = {200, quota};
+    got = l.tracks();
+    for (const int wait : {2000, 5000, 10000}) l.run(Millis(wait));
+    CHECK(got->calls == 1 && !got->tracks && got->error && got->error->code == ArtworkError::RateLimited);
+    CHECK_EQ(l.http->requests().size(), 7u);
+
+    for (const auto& [reply, expected, asked] : {std::tuple(quota, ArtworkError::RateLimited, 4u), std::tuple(std::string(R"({"error":{"code":800}})"), ArtworkError::ApiError, 1u)}) {
+        Bench b;
+        b.http->setAnswer([&reply](const HttpRequest&) { return FakeHttp::text(200, reply); });
+        const auto source = make(b);
+        TrackInfo track;
+        track.artist = track.albumArtist = track.album = "x";
+        const auto outcome = std::make_shared<Outcome>();
+        source->search(track, kBudget, into(outcome));
+        for (const int wait : {2000, 5000, 10000}) b.run(Millis(wait));
+        CHECK(outcome->calls == 1 && outcome->artwork.empty() && outcome->error && outcome->error->code == expected);
+        CHECK_EQ(b.http->requests().size(), asked);
+    }
+}
+
 // The time of the search counts for its track lists too.
 TEST(listsWithinTheBudget) {
     Lists l;
