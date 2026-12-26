@@ -21,6 +21,7 @@
 #import "../src/UI/TidalBrowserController.h"
 #include "TestHarness.h"
 #include <objc/runtime.h>
+#include <mach/mach_time.h>
 
 using namespace jl::tidal;
 using namespace jl::tidal::browsing;
@@ -74,7 +75,10 @@ struct Later {
 static std::vector<Later> g_later;
 // In place of the system's.
 extern "C" void dispatch_after(dispatch_time_t when, dispatch_queue_t, dispatch_block_t block) {
-    const double seconds = static_cast<double>(when - dispatch_time(DISPATCH_TIME_NOW, 0)) / NSEC_PER_SEC;
+    // It counts in the clock's own ticks.
+    mach_timebase_info_data_t tick;
+    mach_timebase_info(&tick);
+    const double seconds = static_cast<double>(when - dispatch_time(DISPATCH_TIME_NOW, 0)) * tick.numer / tick.denom / NSEC_PER_SEC;
     g_later.push_back({g_now + std::round(seconds * 100) / 100, [block copy]});
 }
 

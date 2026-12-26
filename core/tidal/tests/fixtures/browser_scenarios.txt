@@ -1891,6 +1891,7 @@
   DELETE /v1/users/1/favorites/tracks/715
   log Removed track 715 from favorites
   > 400 ms
+  > 200 ms
   GET /v1/users/1/favorites/tracks?limit=50&offset=0
     3 rows
     | (none) | (none) | (none) | (none) | (none)
@@ -1898,7 +1899,6 @@
     | (none) | (none) | (none) | (none) | (none)
     status "Loading favorites..."
     busy
-  > 200 ms
   > answers
   log Got 3 favorite tracks
   log Seeded metadata cache with 3 track(s), now 431
