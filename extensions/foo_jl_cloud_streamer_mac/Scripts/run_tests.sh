@@ -25,25 +25,26 @@ MAC=("$MAC_DIR/MacBridge.mm" "$MAC_DIR/MacClock.cpp" "$MAC_DIR/MacDecomposing.mm
     "$MAC_DIR/MacHttp.mm" "$MAC_DIR/MacProcesses.cpp" "$MAC_DIR/MacReachability.mm")
 
 echo "==> Compiling unit tests (YtDlpProcess)..."
-core_cxx "${CXXFLAGS[@]}" "${MAC[@]}" \
+core_later "${CXXFLAGS[@]}" "${MAC[@]}" \
     "$PROJECT_DIR/Tests/YtDlpProcessTests.mm" \
     -o "$TEST_BUILD_DIR/ytdlp_process_tests"
 
 echo "==> Compiling unit tests (Caches)..."
-core_cxx "${CXXFLAGS[@]}" "${MAC[@]}" \
+core_later "${CXXFLAGS[@]}" "${MAC[@]}" \
     "$PROJECT_DIR/Tests/CachesTests.mm" \
     "$PROJECT_DIR/src/Integration/CloudParts.mm" \
     -o "$TEST_BUILD_DIR/caches_tests"
 
 for view in CloudBrowser CloudPreferences; do
     echo "==> Compiling unit tests ($view)..."
-    core_cxx "${CXXFLAGS[@]}" -I "$PROJECT_DIR/Tests/SdkStandIn" "$MAC_DIR/MacBridge.mm" \
+    core_later "${CXXFLAGS[@]}" -I "$PROJECT_DIR/Tests/SdkStandIn" "$MAC_DIR/MacBridge.mm" \
         "$PROJECT_DIR/Tests/${view}Tests.mm" \
         "$PROJECT_DIR/src/UI/${view}Controller.mm" \
         "$CORE_DIR/fb2k/AddToPlaylist.cpp" \
         -o "$TEST_BUILD_DIR/${view}_tests"
 done
 
+core_wait
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/ytdlp_process_tests"
 "$TEST_BUILD_DIR/caches_tests"

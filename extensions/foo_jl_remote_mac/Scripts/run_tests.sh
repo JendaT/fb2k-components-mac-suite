@@ -99,12 +99,12 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp;
     out="$TEST_BUILD_DIR/$name"
     echo "==> Compiling unit tests ($module)..."
     if [[ "$test_file" == *.mm ]]; then
-        core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
+        core_later -x objective-c++ -std=gnu++20 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
             "${sources[@]}" \
             -framework Foundation -framework Network \
             -o "$out"
     else
-        core_cxx -std=gnu++20 "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
+        core_later -std=gnu++20 "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
             -I "$PROJECT_DIR/Tests/SdkStandIn" \
             "${sources[@]}" \
             -o "$out"
@@ -112,6 +112,7 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp;
     BINARIES+=("$out")
 done
 
+core_wait
 core_tests_build
 if [ "${#BINARIES[@]}" -eq 0 ] && [ "$CORE_OWN_TESTS" -eq 0 ]; then
     echo "ERROR: no tests discovered in $PROJECT_DIR/Tests or $CORE_DIR/tests" >&2

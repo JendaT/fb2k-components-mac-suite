@@ -30,23 +30,24 @@ FRAMEWORKS="-framework Foundation -framework AppKit -framework UniformTypeIdenti
 # Compiled once for all. To the linker by name: -x objective-c++ would take them for sources.
 MAC_OBJECTS=()
 for name in MacBridge MacDecomposing MacExecutor MacImages MacPrompts MacText; do
-    core_cxx $CXXFLAGS -c "$SHARED_DIR/mac/$name.mm" -o "$TEST_BUILD_DIR/$name.o"
+    core_later $CXXFLAGS -c "$SHARED_DIR/mac/$name.mm" -o "$TEST_BUILD_DIR/$name.o"
     MAC_OBJECTS+=(-Xlinker "$TEST_BUILD_DIR/$name.o")
 done
 for name in MacClock MacFiles; do
-    core_cxx -std=gnu++20 -O1 -Wall -c "$SHARED_DIR/mac/$name.cpp" -o "$TEST_BUILD_DIR/$name.o"
+    core_later -std=gnu++20 -O1 -Wall -c "$SHARED_DIR/mac/$name.cpp" -o "$TEST_BUILD_DIR/$name.o"
     MAC_OBJECTS+=(-Xlinker "$TEST_BUILD_DIR/$name.o")
 done
 
 if [ "$1" = "--renders" ]; then
     RENDER_BINARY="$TEST_BUILD_DIR/herorendertests"
     echo "==> Compiling Hero renders..."
-    core_cxx $CXXFLAGS \
+    core_later $CXXFLAGS \
         "$PROJECT_DIR/Tests/Render/HeroRenderTests.mm" \
         "$PROJECT_DIR/src/UI/AlbumArtHeroView.mm" \
         -framework Foundation -framework AppKit -framework QuartzCore -framework CoreGraphics \
         -framework ImageIO -framework Metal "${MAC_OBJECTS[@]}" \
         -o "$RENDER_BINARY"
+    core_wait
     echo "==> Rendering..."
     "$RENDER_BINARY" "$TEST_BUILD_DIR/renders"
     exit $?
@@ -60,7 +61,7 @@ for test_src in "$PROJECT_DIR"/Tests/*.mm; do
     test_binary="$TEST_BUILD_DIR/$(echo "$test_name" | tr '[:upper:]' '[:lower:]')"
 
     echo "==> Compiling unit tests ($test_name)..."
-    core_cxx $CXXFLAGS \
+    core_later $CXXFLAGS \
         -I "$PROJECT_DIR/Tests/FakeSdk" -I "$PROJECT_DIR/Tests/FakeSdk/foobar2000" \
         "$test_src" \
         $FRAMEWORKS "${MAC_OBJECTS[@]}" \
@@ -69,6 +70,7 @@ for test_src in "$PROJECT_DIR"/Tests/*.mm; do
     TEST_BINARIES+=("$test_binary")
 done
 
+core_wait
 echo "==> Running unit tests..."
 for test_binary in "${TEST_BINARIES[@]}"; do
     "$test_binary"

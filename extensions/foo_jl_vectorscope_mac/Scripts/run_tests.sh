@@ -104,7 +104,7 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp;
     out="$TEST_BUILD_DIR/$name"
     echo "==> Compiling unit tests ($module)..."
     if [[ "$test_file" == *.mm ]]; then
-        core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
+        core_later -x objective-c++ -std=gnu++20 -fobjc-arc "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
             -I "$PROJECT_DIR/Tests/FakeSdk" -I "$PROJECT_DIR/Tests/FakeSdk/foobar2000" -include "$PROJECT_DIR/src/Prefix.pch" \
             "-DJL_FIXTURES=\"$PROJECT_DIR/Tests/fixtures\"" \
             -DJL_OBJC_PREFIX=foo_jl_vectorscope \
@@ -112,13 +112,14 @@ for test_file in "$PROJECT_DIR"/Tests/*Tests.mm "$PROJECT_DIR"/Tests/*Tests.cpp;
             -framework Cocoa -framework QuartzCore \
             -o "$out"
     else
-        core_cxx -std=gnu++20 "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
+        core_later -std=gnu++20 "$OPT_FLAG" -Wall "${INSTRUMENT_FLAGS[@]}" \
             "${sources[@]}" \
             -o "$out"
     fi
     BINARIES+=("$out")
 done
 
+core_wait
 core_tests_build
 if [ "${#BINARIES[@]}" -eq 0 ] && [ "$CORE_OWN_TESTS" -eq 0 ]; then
     echo "ERROR: no tests discovered in $PROJECT_DIR/Tests or $CORE_DIR/tests" >&2

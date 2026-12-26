@@ -30,7 +30,7 @@ compile() {
     done
     echo "==> Compiling unit tests ($name)..."
     # The renamed function keeps the database out of the user's folders; the test that needs it defines it.
-    core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall -DJL_OBJC_PREFIX=foo_jl_biography \
+    core_later -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall -DJL_OBJC_PREFIX=foo_jl_biography \
         -DNSSearchPathForDirectoriesInDomains=BiographyTestFolders "-DJL_FIXTURES=\"$fixtures\"" ${FLAGS[@]+"${FLAGS[@]}"} \
         "$PROJECT_DIR/Tests/${name}Tests.mm" "${sources[@]}" "$CORE_ROOT/shared/mac/MacBridge.mm" \
         -framework Cocoa -framework QuartzCore -framework ImageIO -framework CoreServices \
@@ -53,6 +53,7 @@ compile Panel "$CORE_FIXTURES" Integration/Main.mm UI/BiographyController.mm UI/
     "$CORE_ROOT/shared/mac/MacPrompts.mm" \
     "$CORE_DIR"/fb2k/{ArtistWatch,BiographyCallbacks}.cpp "${LOOKUP[@]}"
 
+core_wait
 echo "==> Running unit tests..."
 for test in "${TESTS[@]}"; do
     echo "    $(basename "$test")"

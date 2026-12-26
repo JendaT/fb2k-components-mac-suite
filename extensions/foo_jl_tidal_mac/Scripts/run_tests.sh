@@ -26,7 +26,7 @@ OBJCXX_FLAGS=(-x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall
 
 echo "==> Compiling shared/mac..."
 for name in MacBridge.mm MacExecutor.mm MacDecomposing.mm MacClock.cpp MacFiles.cpp MacProcesses.cpp; do
-    clang++ "$CORE_TARGET" "${CORE_INCLUDES[@]}" "${OBJCXX_FLAGS[@]}" -c "$CORE_ROOT/shared/mac/$name" \
+    core_later "$CORE_TARGET" "${OBJCXX_FLAGS[@]}" -c "$CORE_ROOT/shared/mac/$name" \
         -o "$TEST_BUILD_DIR/${name%.*}.o"
 done
 
@@ -34,7 +34,7 @@ done
 LINK_FLAGS=(-Xlinker "$TEST_BUILD_DIR/MacBridge.o" -framework AppKit -framework Foundation -framework Security)
 
 echo "==> Compiling unit tests (RequestHandle)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
+core_later "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/RequestHandleTests.mm" \
     "$PROJECT_DIR/src/API/TidalRequestHandle.mm" \
     "${LINK_FLAGS[@]}" \
@@ -53,7 +53,7 @@ API_CLIENT_SOURCES=(
 API_CLIENT_LINK=(-Xlinker "$TEST_BUILD_DIR/MacExecutor.o" -Xlinker "$TEST_BUILD_DIR/MacClock.o")
 
 echo "==> Compiling unit tests (RequestCancel)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
+core_later "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/RequestCancelTests.mm" \
     "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
     "${LINK_FLAGS[@]}" \
@@ -61,14 +61,14 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
 
 # What each call sends, compared with core/tidal/tests/fixtures.
 echo "==> Compiling unit tests (RecordedRequests)..."
-core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+core_later "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/RecordedRequestsTests.mm" \
     "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/recorded_requests_tests"
 
 echo "==> Compiling unit tests (SourceEngine)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
+core_later "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/SourceEngineTests.mm" \
     "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
     "${LINK_FLAGS[@]}" \
@@ -77,7 +77,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
 # The settings behind it are the SDK's; the test stands in for them.
 SDK_DIR="${FB2K_SDK_PATH:-$CORE_ROOT/SDK-2026-10-01}"
 echo "==> Compiling unit tests (StreamResolver)..."
-core_cxx "${OBJCXX_FLAGS[@]}" -isystem "$SDK_DIR" -isystem "$SDK_DIR/foobar2000" \
+core_later "${OBJCXX_FLAGS[@]}" -isystem "$SDK_DIR" -isystem "$SDK_DIR/foobar2000" \
     "$PROJECT_DIR/Tests/StreamResolverTests.mm" \
     "$PROJECT_DIR/src/Services/TidalSharedServices.mm" \
     "${API_CLIENT_SOURCES[@]}" "${API_CLIENT_LINK[@]}" \
@@ -87,9 +87,9 @@ core_cxx "${OBJCXX_FLAGS[@]}" -isystem "$SDK_DIR" -isystem "$SDK_DIR/foobar2000"
 # The recorded sign-in scenarios. The test stands in for the clock, so MacClock.o stays out, and
 # puts something of its own between the service and the Keychain's store.
 echo "==> Compiling unit tests (AuthService)..."
-clang++ "$CORE_TARGET" "${CORE_INCLUDES[@]}" "${OBJCXX_FLAGS[@]}" -DmakeSecretStore=makeKeychain \
+core_later "$CORE_TARGET" "${OBJCXX_FLAGS[@]}" -DmakeSecretStore=makeKeychain \
     -c "$CORE_ROOT/shared/mac/MacSecrets.cpp" -o "$TEST_BUILD_DIR/MacSecrets.o"
-core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+core_later "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/AuthServiceTests.mm" \
     "$PROJECT_DIR/src/Services/TidalAuthService.mm" \
     "${API_CLIENT_SOURCES[@]}" -Xlinker "$TEST_BUILD_DIR/MacExecutor.o" -Xlinker "$TEST_BUILD_DIR/MacSecrets.o" \
@@ -104,7 +104,7 @@ SDK_FLAGS=(-DFOOBAR2000_HAVE_CFG_VAR_LEGACY=1 -isystem "$SDK_DIR" -isystem "$SDK
     -Xlinker "$SDK_DIR/foobar2000/shared/build/Release/libshared.a"
     -Xlinker "$SDK_DIR/pfc/build/Release/libpfc.a" -framework Cocoa)
 echo "==> Compiling unit tests (Player)..."
-core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+core_later "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/PlayerTests.mm" \
     "$PROJECT_DIR/src/Integration/Main.mm" \
     "$PROJECT_DIR"/src/Integration/{LookupCacheArchive,SharedDashCache,SyncMapArchive}.mm \
@@ -119,7 +119,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
 
 # What a pull and a push do with the playlists, on one thread that the test drives.
 echo "==> Compiling unit tests (Sync)..."
-core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+core_later "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/SyncTests.mm" \
     "$PROJECT_DIR/src/Integration/SyncMapArchive.mm" \
     "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalPlaylistHost,TidalPlaylistLock,TidalSources,TidalSync,TidalTrackInfo}.cpp \
@@ -128,7 +128,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
 
 # What saving tracks leaves on the disk, on one thread that the test drives. The network and ffmpeg are the test's.
 echo "==> Compiling unit tests (Saver)..."
-core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+core_later "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/SaverTests.mm" \
     "$PROJECT_DIR/src/Integration/TidalMenuActions.mm" \
     "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalPlaylistLock,TidalSavedFiles,TidalSaveMenu,TidalSaver}.cpp \
@@ -137,14 +137,14 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     -o "$TEST_BUILD_DIR/saver_tests"
 
 echo "==> Compiling unit tests (DownloadPanel)..."
-core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+core_later "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/DownloadPanelTests.mm" \
     "$PROJECT_DIR/src/UI/TidalDownloadPanel.mm" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/download_panel_tests"
 
 echo "==> Compiling unit tests (Lookup)..."
-core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+core_later "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/LookupTests.mm" \
     "$PROJECT_DIR/src/Integration/LookupCacheArchive.mm" \
     "$CORE_DIR"/fb2k/{TidalConfig,TidalHost,TidalLookupService,TidalPlaylistLock}.cpp \
@@ -153,7 +153,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
 
 # The preferences page, with the sign-in's rig. The test stands in for the clock.
 echo "==> Compiling unit tests (Prefs)..."
-core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+core_later "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/PrefsTests.mm" \
     "$PROJECT_DIR/src/UI/TidalPreferencesController.mm" \
     "$PROJECT_DIR/src/Services/TidalAuthService.mm" \
@@ -164,7 +164,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
 
 # The browser panel, over the SDK's playlists. The network and the sign-in are the test's.
 echo "==> Compiling unit tests (Browser)..."
-core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+core_later "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/BrowserTests.mm" \
     "$PROJECT_DIR"/src/UI/{TidalAlbumArtCache,TidalBrowserController}.mm \
     "$CORE_DIR"/fb2k/{TidalBrowser,TidalConfig,TidalHost,TidalPlaylistHost,TidalPlaylistLock,TidalSources,TidalSync,TidalTrackInfo}.cpp \
@@ -173,7 +173,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     -o "$TEST_BUILD_DIR/browser_tests"
 
 echo "==> Compiling unit tests (ArtCache)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
+core_later "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/ArtCacheTests.mm" \
     "$PROJECT_DIR/src/UI/TidalAlbumArtCache.mm" \
     "$CORE_DIR/fb2k/TidalConfig.cpp" \
@@ -182,7 +182,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/art_cache_tests"
 
 echo "==> Compiling unit tests (Bridge)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
+core_later "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/BridgeTests.mm" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
@@ -191,7 +191,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/bridge_tests"
 
 echo "==> Compiling unit tests (DashCache)..."
-core_cxx "${OBJCXX_FLAGS[@]}" \
+core_later "${OBJCXX_FLAGS[@]}" \
     "$PROJECT_DIR/Tests/DashCacheTests.mm" \
     "$PROJECT_DIR/src/Integration/SharedDashCache.mm" \
     "$PROJECT_DIR/src/API/TidalHttpClient.mm" "${API_CLIENT_LINK[@]}" \
@@ -200,14 +200,14 @@ core_cxx "${OBJCXX_FLAGS[@]}" \
 
 # Compares with the results recorded in core/tidal/tests/fixtures.
 echo "==> Compiling unit tests (RecordedBehaviour)..."
-core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+core_later "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/RecordedBehaviourTests.mm" \
     "$PROJECT_DIR/src/Core/TidalModels.mm" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/recorded_behaviour_tests"
 
 echo "==> Compiling unit tests (RecordedAnswers)..."
-core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
+core_later "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "$PROJECT_DIR/Tests/RecordedAnswersTests.mm" \
     "$PROJECT_DIR/src/API/TidalSession.mm" \
     "$PROJECT_DIR/src/Core/TidalErrors.mm" \
@@ -216,6 +216,7 @@ core_cxx "${OBJCXX_FLAGS[@]}" "-DJL_FIXTURES=\"$CORE_DIR/tests/fixtures\"" \
     "${LINK_FLAGS[@]}" \
     -o "$TEST_BUILD_DIR/recorded_answers_tests"
 
+core_wait
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/recorded_answers_tests"
 "$TEST_BUILD_DIR/recorded_behaviour_tests"

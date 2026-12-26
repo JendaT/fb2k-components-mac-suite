@@ -7,6 +7,8 @@
 #   source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 #   core_begin -O1 [sanitizer flags]    check the layers, build build/tests/core/libcore.a
 #   core_cxx <clang++ arguments>        clang++ with core's include paths, linked with libcore.a
+#   core_later <clang++ arguments>      the same for later: compiles up to JL_COMPILE_JOBS sources at once
+#   core_wait                           finish what core_later started, fail if anything of it failed
 #   core_tests_build                    build the tests of core/<component>; build and run those of core/common
 #   core_tests_run                      run the component's
 #
@@ -22,6 +24,9 @@
 #       CORE_TEST_BINARIES    after core_tests_build; core_tests_run writes <binary>.profraw in a coverage build
 #       CORE_OWN_TESTS        how many of them are the component's own
 #       CORE_COVERAGE_SOURCES the files of src/Core and core/<component> that exist
+#
+# A source that several core_later programs name with the same flags is compiled once and linked into each. The objects
+# live for one run only: they are deleted at the start of the next, so none can be older than its sources.
 #
 # Works with bash 3.2 and set -euo pipefail.
 
@@ -74,13 +79,88 @@ core_has() {
     [ "$CORE_ACTIVE" = 1 ] && { [ -f "$CORE_DIR/${1%.*}.cpp" ] || [ -f "$CORE_DIR/${1%.*}.h" ]; }
 }
 
-# _core_wait <pid>...: waits for each, fails if one failed.
-_core_wait() {
-    local pid failed=0
-    for pid in "$@"; do
-        wait "$pid" || failed=1
+CORE_JOBS="${JL_COMPILE_JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
+CORE_OBJECT_DIR="$TEST_BUILD_DIR/objects"
+CORE_OBJECT_KEYS=()
+CORE_JOB_PIDS=()
+CORE_JOB_LOGS=()
+CORE_LATER_LINKS=()
+rm -rf "$CORE_OBJECT_DIR"
+mkdir -p "$CORE_OBJECT_DIR"
+
+# _core_job <command>...: starts it once fewer than CORE_JOBS run. Its output is printed when it is waited for.
+_core_job() {
+    local log="$CORE_OBJECT_DIR/job${#CORE_JOB_PIDS[@]}.log"
+    while [ "$(jobs -rp | wc -l)" -ge "$CORE_JOBS" ]; do sleep 0.02; done
+    "$@" > "$log" 2>&1 &
+    CORE_JOB_PIDS+=("$!")
+    CORE_JOB_LOGS+=("$log")
+}
+
+# Waits for every job, prints their output in the order they started, fails if one failed.
+_core_jobs_end() {
+    local i failed=0
+    for ((i = 0; i < ${#CORE_JOB_PIDS[@]}; i++)); do
+        wait "${CORE_JOB_PIDS[$i]}" || failed=1
+        cat "${CORE_JOB_LOGS[$i]}"
     done
+    CORE_JOB_PIDS=()
+    CORE_JOB_LOGS=()
     return $failed
+}
+
+# clang++ in one step would compile the sources one after another, and again for the next program.
+core_later() {
+    local compile=("${CORE_INCLUDES[@]}") link=() sources=() only=0 out="" source key i line program=(clang++)
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -c) only=1 ;;
+            -o) out="$2"; shift ;;
+            # What clang takes with a value of its own. Any other such option would leave its value as a source below.
+            -x|-I|-isystem|-include) compile+=("$1" "$2"); shift ;;
+            -framework|-Xlinker) link+=("$1" "$2"); shift ;;
+            -ObjC|-l*|*.a|*.o) link+=("$1") ;;
+            -*) compile+=("$1"); link+=("$1") ;;
+            *.cpp|*.mm|*.c) sources+=("$1"); link+=("source:$1") ;;
+            *) echo "ERROR: core_later doesn't know the argument $1" >&2; return 1 ;;
+        esac
+        shift
+    done
+    [ -n "$out" ] || { echo "ERROR: core_later needs -o" >&2; return 1; }
+    if [ "$only" = 1 ]; then
+        [ "${#sources[@]}" = 1 ] || { echo "ERROR: core_later -c takes one source" >&2; return 1; }
+        _core_job clang++ "${compile[@]}" -c "${sources[0]}" -o "$out"
+        return
+    fi
+    for source in ${link[@]+"${link[@]}"}; do
+        if [[ "$source" != source:* ]]; then
+            program+=("$source")
+            continue
+        fi
+        source="${source#source:}"
+        [ -f "$source" ] || { echo "ERROR: no such file: $source" >&2; return 1; }
+        printf -v key '%q ' "${compile[@]}" "$source"
+        for ((i = 0; i < ${#CORE_OBJECT_KEYS[@]}; i++)); do
+            [ "${CORE_OBJECT_KEYS[$i]}" != "$key" ] || break
+        done
+        if [ "$i" = "${#CORE_OBJECT_KEYS[@]}" ]; then
+            CORE_OBJECT_KEYS+=("$key")
+            _core_job clang++ "${compile[@]}" -c "$source" -o "$CORE_OBJECT_DIR/$i.o"
+        fi
+        program+=("$CORE_OBJECT_DIR/$i.o")
+    done
+    printf -v line '%q ' "${program[@]}" ${CORE_LINK[@]+"${CORE_LINK[@]}"} -o "$out"
+    CORE_LATER_LINKS+=("$line")
+}
+
+core_wait() {
+    local line links=(${CORE_LATER_LINKS[@]+"${CORE_LATER_LINKS[@]}"})
+    CORE_LATER_LINKS=()
+    _core_jobs_end || { echo "ERROR: the tests didn't compile" >&2; return 1; }
+    for line in ${links[@]+"${links[@]}"}; do
+        eval "_core_job $line"
+    done
+    _core_jobs_end || { echo "ERROR: the tests didn't link" >&2; return 1; }
 }
 
 core_begin() {
@@ -88,8 +168,7 @@ core_begin() {
     CORE_FLAGS=("$@")
     "$CORE_ROOT/core/check_layers.sh" || return 1
 
-    local jobs source object kind objects=() pids=() sources=()
-    jobs="${JL_COMPILE_JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
+    local source object kind objects=() sources=()
     CORE_LINK=(-Xlinker "$CORE_LIB" -framework Accelerate)
     sources=("$CORE_ROOT"/core/common/*.cpp "$CORE_DIR"/*.cpp)
     if core_uses sqlite; then
@@ -121,17 +200,10 @@ core_begin() {
         kind=("$CORE_TARGET" -std=gnu++20 -Wall)
         [[ "$source" != *.c ]] || kind=("$CORE_TARGET")
         [[ "$source" != */third_party/* ]] || kind+=(-w)
-        clang++ $([[ "$source" != *.c ]] || echo "-x c") "${kind[@]}" \
-            ${CORE_FLAGS[@]+"${CORE_FLAGS[@]}"} "${CORE_INCLUDES[@]}" -c "$source" -o "$object" &
-        pids+=("$!")
-        if [ "${#pids[@]}" -ge "$jobs" ]; then
-            _core_wait "${pids[@]}" || { echo "ERROR: core didn't compile" >&2; return 1; }
-            pids=()
-        fi
+        _core_job clang++ $([[ "$source" != *.c ]] || echo "-x c") "${kind[@]}" \
+            ${CORE_FLAGS[@]+"${CORE_FLAGS[@]}"} "${CORE_INCLUDES[@]}" -c "$source" -o "$object"
     done
-    if [ "${#pids[@]}" -gt 0 ]; then
-        _core_wait "${pids[@]}" || { echo "ERROR: core didn't compile" >&2; return 1; }
-    fi
+    _core_jobs_end || { echo "ERROR: core didn't compile" >&2; return 1; }
     # libtool says which objects are empty; the header-only ones are.
     xcrun libtool -static -no_warning_for_no_symbols -o "$CORE_LIB" "${objects[@]}"
 }
@@ -152,8 +224,7 @@ core_cxx() {
 
 # _core_compile_tests <folder>...: adds the programs to CORE_BUILT.
 _core_compile_tests() {
-    local folder test_file name kind pids=() jobs
-    jobs="${JL_COMPILE_JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
+    local folder test_file name kind
     CORE_BUILT=()
     for folder in "$@"; do
         for test_file in "$folder"/*Tests.cpp "$folder"/*Tests.mm; do
@@ -162,27 +233,21 @@ _core_compile_tests() {
             name="$(basename "$(dirname "$folder")")_${name%.*}"
             kind=("$CORE_TARGET" -std=gnu++20 -Wall)
             [[ "$test_file" != *.mm ]] || kind+=(-x objective-c++ -fobjc-arc -framework Foundation)
-            core_cxx "${kind[@]}" ${CORE_FLAGS[@]+"${CORE_FLAGS[@]}"} "-DJL_FIXTURES=\"$folder/fixtures\"" \
-                "$test_file" -o "$CORE_BUILD_DIR/$name" &
-            pids+=("$!")
+            core_later "${kind[@]}" ${CORE_FLAGS[@]+"${CORE_FLAGS[@]}"} "-DJL_FIXTURES=\"$folder/fixtures\"" \
+                "$test_file" -o "$CORE_BUILD_DIR/$name" || return 1
             CORE_BUILT+=("$CORE_BUILD_DIR/$name")
-            if [ "${#pids[@]}" -ge "$jobs" ]; then
-                _core_wait "${pids[@]}" || { echo "ERROR: core tests didn't compile" >&2; return 1; }
-                pids=()
-            fi
         done
     done
-    if [ "${#pids[@]}" -gt 0 ]; then
-        _core_wait "${pids[@]}" || { echo "ERROR: core tests didn't compile" >&2; return 1; }
-    fi
+    core_wait
 }
 
-# _core_common_key: everything the result of core/common's tests depends on.
+# _core_common_key <folder>: everything the result of the tests in that folder of core/common depends on. The folder
+# decides, not the component: libcore.a gives a test only the objects it uses.
 _core_common_key() {
     {
         clang++ --version
         sw_vers
-        echo "${CORE_FLAGS[*]-} $CORE_TARGET sqlite=$(core_uses sqlite && echo 1) gzip=$(core_uses gzip && echo 1)"
+        echo "${CORE_FLAGS[*]-} $CORE_TARGET ${1#"$CORE_ROOT"/}"
         cat "$CORE_ROOT/shared/scripts/core_tests.sh"
         cd "$CORE_ROOT" && find core/common -type f ! -name .DS_Store -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256
     } | shasum -a 256 | cut -d' ' -f1
@@ -190,33 +255,44 @@ _core_common_key() {
 
 core_tests_build() {
     [ "$CORE_ACTIVE" = 1 ] || return 0
-    local folders=("$CORE_ROOT/core/common/tests") key passed="$HOME/Library/Caches/jl-core-tests"
+    local folders=("$CORE_ROOT/core/common/tests") folder key passed="$HOME/Library/Caches/jl-core-tests"
     ! core_uses sqlite || folders+=("$CORE_ROOT/core/common/sqlite/tests")
     ! core_uses gzip || folders+=("$CORE_ROOT/core/common/gzip/tests")
-    key="$(_core_common_key)" || return 1
-    if [ -f "$passed/$key" ] && [ -z "${JL_CORE_TESTS_ALWAYS:-}" ]; then
-        echo "==> Tests of core/common: passed before with this code, compiler and flags (${key:0:12})"
-    else
-        echo "==> Compiling tests of core/common..."
-        _core_compile_tests "${folders[@]}" || return 1
-        CORE_TEST_BINARIES=(${CORE_BUILT[@]+"${CORE_BUILT[@]}"})
-        core_tests_run || return 1
-        mkdir -p "$passed" && touch "$passed/$key"
-    fi
+    mkdir -p "$passed/locks" || return 1
+    for folder in "${folders[@]}"; do
+        key="$(_core_common_key "$folder")" || return 1
+        # Another component may be at the same tests: wait for its result. The lock goes when this process ends.
+        exec 8>>"$passed/locks/$key" || return 1
+        lockf -s 8 || return 1
+        if [ -f "$passed/$key" ] && [ -z "${JL_CORE_TESTS_ALWAYS:-}" ]; then
+            echo "==> Tests of ${folder#"$CORE_ROOT"/}: passed before with this code, compiler and flags (${key:0:12})"
+        else
+            echo "==> Compiling ${folder#"$CORE_ROOT"/}..."
+            _core_compile_tests "$folder" || return 1
+            CORE_TEST_BINARIES=(${CORE_BUILT[@]+"${CORE_BUILT[@]}"})
+            core_tests_run || return 1
+            touch "$passed/$key" || return 1
+        fi
+        exec 8>&-
+    done
     echo "==> Compiling core tests..."
     _core_compile_tests "$CORE_DIR/tests" || return 1
     CORE_TEST_BINARIES=(${CORE_BUILT[@]+"${CORE_BUILT[@]}"})
     CORE_OWN_TESTS=${#CORE_TEST_BINARIES[@]}
 }
 
-# Runs them all, then fails if one failed.
+_core_run_test() {
+    echo "    $(basename "$1")"
+    LLVM_PROFILE_FILE="$1.profraw" "$1" || { echo "FAIL $(basename "$1")"; return 1; }
+}
+
+# Runs them all, then fails if one failed. As many at once as the build slot allows ctest, one outside a slot.
 core_tests_run() {
     [ "$CORE_ACTIVE" = 1 ] || return 0
-    local binary failed=0
+    local binary CORE_JOBS="${CTEST_PARALLEL_LEVEL:-1}"
     echo "==> Running core tests..."
     for binary in ${CORE_TEST_BINARIES[@]+"${CORE_TEST_BINARIES[@]}"}; do
-        echo "    $(basename "$binary")"
-        LLVM_PROFILE_FILE="$binary.profraw" "$binary" || { echo "FAIL $(basename "$binary")"; failed=1; }
+        _core_job _core_run_test "$binary"
     done
-    return $failed
+    _core_jobs_end
 }

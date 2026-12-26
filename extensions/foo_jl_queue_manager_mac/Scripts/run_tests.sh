@@ -21,12 +21,13 @@ source "$PROJECT_DIR/../../shared/scripts/core_tests.sh"
 core_begin -O1
 
 echo "==> Compiling unit tests (QueueDropParser)..."
-core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
+core_later -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
     "$PROJECT_DIR/Tests/QueueDropParserTests.mm" \
     "$PROJECT_DIR/src/Core/QueueDropParser.mm" \
     -framework Foundation \
     -o "$TEST_BUILD_DIR/dropparser_tests"
 
+core_wait
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/dropparser_tests"
 

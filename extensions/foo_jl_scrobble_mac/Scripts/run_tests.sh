@@ -22,7 +22,7 @@ core_begin -O1
 mac_test() {
     local program="$1" test_file="$2"
     shift 2
-    core_cxx -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
+    core_later -x objective-c++ -std=gnu++20 -fobjc-arc -O1 -Wall \
         -I "$PROJECT_DIR/Tests/stub/foobar2000" -DJL_OBJC_PREFIX=foo_jl_scrobble "-DJL_FIXTURES=\"${TEST_FIXTURES:-$PROJECT_DIR/Tests/fixtures}\"" \
         "$PROJECT_DIR/Tests/$test_file" "${@/#/$PROJECT_DIR/src/}" "$CORE_ROOT/shared/mac/MacBridge.mm" \
         -framework AppKit -framework QuartzCore -framework CoreText \
@@ -61,6 +61,7 @@ TEST_FIXTURES="$CORE_DIR/tests/fixtures" mac_test preferences_page_tests Prefere
 echo "==> Compiling unit tests (Colours)..."
 mac_test color_utils_tests ColorUtilsTests.mm
 
+core_wait
 echo "==> Running unit tests..."
 "$TEST_BUILD_DIR/system_calendar_tests"
 "$TEST_BUILD_DIR/track_archive_tests"
